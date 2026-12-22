@@ -4,7 +4,7 @@ item(id: :budget_spec_lags_g4, title: "spec/budget bounds the largest heap objec
   body(text: """
     Design section 6 (One resolver, What a process holds): a process block gains a start map of one
     bit per word of the heap and of the scratch, the construction record and the collector's
-    state; an admitted image gains the start map of its constant section, beside the advances. A
+    state; an admitted image gains the start map of its constant section. A
     process block is smaller than 2^31 bytes and so is a constant section (references are 31-bit
     offsets). Lines and limits with a case each.
     Second revision (first external review of G4, M7): admission's working memory is two bits per
@@ -22,7 +22,7 @@ item(id: :budget_spec_lags_g4, title: "spec/budget bounds the largest heap objec
     operation as part of the control base, of fixed size; the block limit as
     design_constant process_block_limit (2^31) and process_block_too_large, with a broken case.
     The constant section's start map and its 2^31 limit are per-image lines and moved to
-    budget_lacks_advances_line. What remains here: heap_object_cap below and the status.
+    budget_lacks_start_map_line. What remains here: heap_object_cap below and the status.
     Status: spec/budget is a draft on stand-in structure sizes (design section 18) and its
     control lines are illustrative until measured sizes exist; design 16 states the target
     only, and this item carries the status (drift review 3,

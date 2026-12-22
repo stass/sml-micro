@@ -36,8 +36,7 @@ class TestMeasurements < Minitest::Test
   end
 
   def test_the_loop_records_follow_the_firmware
-    assert_equal ["window step_charged_ram", "figure step_charged_ram", "figure step_charged_ram_branches",
-                  "window block_charged_ram", "figure block_charged_ram", "figure block_charged_ram_branches",
+    assert_equal ["window loop_ram", "figure loop_ram", "figure loop_ram_branches",
                   "figure stack_admit", "figure stack_interpret"], M.loops("ram", events: ["branches"])
   end
 

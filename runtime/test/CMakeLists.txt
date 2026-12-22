@@ -81,8 +81,8 @@ add_test(NAME shared_words_lock_free_refuse_port COMMAND ${CMAKE_COMMAND}
 # constant section is, fails as no writable_t.
 # test_admission.c, test_process.c and test_object.c hold the calls that
 # compile.  Inside the interpreter, neither a step nor a strategy can
-# rebind the call's constants (the pointers to the process, its object
-# memory and the advances) or the code bytes: the home holds the constants
+# rebind the call's constants (the pointers to the process and its object
+# memory) or the code bytes: the home holds the constants
 # as a const member, and the hot state reaches them through a const pointer
 # to const and holds the code as a const member.  One seed for each
 # qualifier, each failing on that qualifier; the interpreter's own reads
@@ -125,9 +125,8 @@ add_test(NAME dispatch_not_offered_refused COMMAND ${CMAKE_COMMAND}
 
 # The runtime's test-only archive: the selected strategy as smlm_interpret,
 # plus every strategy through smlm_interpret_by (src/interp.h), which the
-# tests call and which also reports the call's fuel work, for the counting
-# test of block fuel charging.  No archive that
-# ships counts it.
+# tests call and which also reports the call's work, for the counting tests.
+# No archive that ships counts it.
 # Only the targets that name a strategy, or reach one through the test
 # support, link this archive; every other test links smlmicro, the archive
 # that ships.
@@ -146,15 +145,6 @@ add_test(NAME opcode_names COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/opcode_names.rb)
 set_tests_properties(opcode_names PROPERTIES ENVIRONMENT
     "SMLM_ISA_HEADER=${smlm_tables_dir}/smlm_isa.h;SMLM_RUNTIME_ROOT=${PROJECT_SOURCE_DIR}")
-
-# The build check on the width of an entry of the advances: the runtime's build
-# passes it, and a
-# configuration whose POLL an entry cannot hold must fail.
-add_test(NAME advance_below_poll_refused COMMAND ${CMAKE_COMMAND}
-    "-DCOMMAND=${syntax_check}|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
-    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/advance_below_poll.c
-    "-DEXPECT=cannot hold POLL"
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 
 # Values of different units are of different types (src/units.h), so one
 # passed or stored where another is expected does not compile.  A bare
@@ -187,8 +177,8 @@ target_include_directories(smlm_unit PRIVATE ${PROJECT_SOURCE_DIR}/src
     ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(smlm_unit PRIVATE smlm_tables smlm_vectors)
 # What the interpreter's tests and the fuzz target share, naming the
-# strategies: support.h, and the modes the interpreter suites run under.
-add_library(smlm_support STATIC support.c modes.c)
+# strategies: support.h, and the runner of a suite under each (strategies.h).
+add_library(smlm_support STATIC support.c strategies.c)
 target_include_directories(smlm_support PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(smlm_support PRIVATE smlm_unit smlmicro_counting
     smlm_tables)
@@ -587,7 +577,6 @@ foreach(seed_case IN ITEMS
     "object|cross_phase|test_object|test_collect_in_steps|test_object\.c:[0-9]+"
     "steps|phase_unpaid|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"
     "steps|pc_early|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"
-    "steps|advance_mid_collection|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"
     "object|change_mid_collection|test_object|test_collection_refuses_changes|test_object\.c:[0-9]+"
     "object|store_mid_collection|test_object|test_step_store_mid_collection|test_object\.c:[0-9]+"
     "object|create_under_build|test_build|test_build_refuses_moves|test_build\.c:[0-9]+"
@@ -670,7 +659,7 @@ if(SMLM_X86_32)
 			target_compile_options(${archive} PRIVATE ${x87_flags})
 		endif()
 		set(name test_process_seed_${seed})
-		add_executable(${name} test_process.c support.c modes.c)
+		add_executable(${name} test_process.c support.c strategies.c)
 		target_include_directories(${name} PRIVATE
 		    ${PROJECT_SOURCE_DIR}/src)
 		target_link_libraries(${name} PRIVATE smlm_unit ${archive}
@@ -688,13 +677,14 @@ target_link_libraries(test_soft_sqrt PRIVATE m)
 
 # The runtime as a core with no FPU builds it (SMLM_NO_FPU), its square
 # roots its own: the process vectors, the float vectors among them, run
-# against it on this host in every mode, as test_process runs them against
-# the archive with the host's square root.  test_soft_sqrt compares the
-# runtime's own square root with this host's correctly rounded one.
+# against it on this host under every strategy, as test_process runs them
+# against the archive with the host's square root.  test_soft_sqrt compares
+# the runtime's own square root with this host's correctly rounded one.
 if(NOT SMLM_NO_FPU)
 	smlm_runtime_archive(smlmicro_no_fpu ${SMLM_DISPATCH_DEFINITION}
 	    SMLM_EVERY_DISPATCH SMLM_NO_FPU)
-	add_executable(test_process_no_fpu test_process.c support.c modes.c)
+	add_executable(test_process_no_fpu test_process.c support.c
+	    strategies.c)
 	target_include_directories(test_process_no_fpu PRIVATE
 	    ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(test_process_no_fpu PRIVATE smlm_unit
@@ -780,8 +770,8 @@ endif()
 # The differential test runner (differential_runner.c), which the compiler's
 # differential harness runs (make check-differential): a program of the host
 # test build, never installed or staged beside the tools.  Its seeded build
-# makes one mode spend one more fuel, so the harness sees the runner catch
-# modes that disagree.
+# makes one strategy spend one more fuel, so the harness sees the runner
+# catch strategies that disagree.
 foreach(runner IN ITEMS differential_runner differential_runner_seeded)
 	add_executable(${runner} differential_runner.c runner_start.c shadow.c)
 	target_include_directories(${runner} PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -791,6 +781,42 @@ foreach(runner IN ITEMS differential_runner differential_runner_seeded)
 endforeach()
 target_compile_definitions(differential_runner_seeded PRIVATE
     SMLM_DIFFERENTIAL_SEED_DISAGREE)
+# At the runner's cap on fuel, over sections that
+# differential_runner_sections.c writes: a program whose last step spends the
+# last of the cap ends under every strategy and schedule, one whose last step
+# costs one more than is left gives no verdict, and a strategy that cannot
+# pay the last step of the first program disagrees with one that can.
+add_executable(differential_runner_sections differential_runner_sections.c)
+target_link_libraries(differential_runner_sections PRIVATE smlm_tables)
+set(fuel_cap 1048576)
+set(cap_sections ${CMAKE_CURRENT_BINARY_DIR}/cap_sections)
+add_test(NAME differential_runner_sections_dir COMMAND ${CMAKE_COMMAND}
+    -E make_directory ${cap_sections})
+add_test(NAME differential_runner_sections COMMAND
+    differential_runner_sections ${cap_sections} ${fuel_cap})
+set_tests_properties(differential_runner_sections_dir PROPERTIES
+    FIXTURES_SETUP cap_sections_dir)
+set_tests_properties(differential_runner_sections PROPERTIES
+    FIXTURES_REQUIRED cap_sections_dir FIXTURES_SETUP cap_sections)
+foreach(case_expect IN ITEMS
+    "differential_runner|at_cap|^returned 00000000 fuel ${fuel_cap} loads 0 "
+    "differential_runner|past_cap|^no verdict: fuel cap\n$"
+    "differential_runner_seeded|at_cap|^disagree: tail, schedule 0: capped ")
+	string(REPLACE "|" ";" case_expect "${case_expect}")
+	list(GET case_expect 0 runner)
+	list(GET case_expect 1 case)
+	list(GET case_expect 2 expect)
+	set(empty ${cap_sections}/empty)
+	add_test(NAME ${runner}_${case} COMMAND ${runner}
+	    ${cap_sections}/functions ${cap_sections}/${case} ${empty} ${empty}
+	    ${empty} 1)
+	set_tests_properties(${runner}_${case} PROPERTIES
+	    FIXTURES_REQUIRED cap_sections PASS_REGULAR_EXPRESSION "${expect}")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${runner}_${case} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
 # Its NaN-test seeded build runs a runtime whose float steps keep the NaN
 # a core gives (src/steps.h, SMLM_STEPS_SEED_NAN_TEST), so the harness sees
 # its float programs catch a step that does not make a NaN canonical.  It
@@ -799,7 +825,7 @@ target_compile_definitions(differential_runner_seeded PRIVATE
 smlm_runtime_archive(smlmicro_seed_nan_test ${SMLM_DISPATCH_DEFINITION}
     SMLM_EVERY_DISPATCH SMLM_STEPS_SEED_NAN_TEST)
 add_executable(differential_runner_seeded_nan differential_runner.c
-    runner_start.c shadow.c support.c modes.c)
+    runner_start.c shadow.c support.c strategies.c)
 target_include_directories(differential_runner_seeded_nan PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(differential_runner_seeded_nan PRIVATE
@@ -811,7 +837,7 @@ target_compile_definitions(differential_runner_seeded_nan PRIVATE
 # seeds below), so the harness sees its forged views catch a load that
 # reads the byte behind a view's owner.
 add_executable(differential_runner_seeded_start_only differential_runner.c
-    runner_start.c shadow.c support.c modes.c)
+    runner_start.c shadow.c support.c strategies.c)
 target_include_directories(differential_runner_seeded_start_only PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(differential_runner_seeded_start_only PRIVATE
@@ -1070,37 +1096,31 @@ endforeach()
 # archive with every dispatch strategy, compiled with one fault, which passes
 # only if the named case fails.  A window filled without a poll lets more than
 # POLL be spent between two; a poll made for a step that the call cannot pay
-# falls where its caller's next one does; a draw that drops what the window
-# had left loses fuel, and one that pays the step pays it twice; a stop
-# answered after the payment has fuel paid ahead; a draw for a run that does
-# not fit falls at another fuel with block charging than without; a fault that
-# keeps what its run holds returns too little; a per-step path that returns to
-# a check point inside its window pays a run there, after the collection that
-# sent it there; a draw that begins no check point pays no run after the first
-# window; and a step that drew in place and is paid besides its run is paid
-# for twice.
+# falls where its caller's next one does; a draw that drops what the window had
+# left loses fuel, and one that pays the step pays it twice, a step of a
+# collection or a construction too; a stop answered after the payment has fuel
+# paid ahead; and a price checked twice is fuel work done twice.
 foreach(seed_case IN ITEMS
     "fuel_window|no_poll|test_schedules|test_polls_of_a_loop"
     "fuel_window|poll_too_dear|test_schedules|test_no_poll_for_a_step_too_dear"
     "fuel_window|drop_rest|test_schedules|test_no_poll_for_a_step_too_dear"
-    "fuel_window|draw_pays|test_schedules|test_run_longer_than_a_window"
+    "fuel_window|draw_pays|test_schedules|test_steps_past_a_window"
+    "fuel_window|draw_pays|test_object|test_step_windows_in_operations"
     "fuel_window|stop_paid|test_schedules|test_stop_at_every_fuel"
-    "steps|draw_for_run|test_schedules|test_polls_of_a_loop"
-    "steps|no_give_back|test_schedules|test_run_longer_than_a_window"
-    "steps|draw_no_check_point|test_schedules|test_per_step_to_the_window_end"
-    "steps|check_point_in_window|test_object|test_step_windows_in_operations"
-    "steps|paid_twice|test_object|test_step_windows_in_operations")
+    "steps|checked_twice|test_schedules|test_fuel_work")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)
 	list(GET seed_case 1 seed)
 	list(GET seed_case 2 test)
 	list(GET seed_case 3 case)
 	string(TOUPPER "${module}_seed_${seed}" seed_macro)
-	set(archive smlmicro_seed_${seed})
+	set(archive smlmicro_${module}_seed_${seed})
 	set(name ${test}_seed_${seed})
-	smlm_runtime_archive(${archive} ${SMLM_DISPATCH_DEFINITION}
-	    SMLM_EVERY_DISPATCH SMLM_${seed_macro})
-	add_executable(${name} ${test}.c support.c modes.c)
+	if(NOT TARGET ${archive})
+		smlm_runtime_archive(${archive} ${SMLM_DISPATCH_DEFINITION}
+		    SMLM_EVERY_DISPATCH SMLM_${seed_macro})
+	endif()
+	add_executable(${name} ${test}.c support.c strategies.c)
 	if(test STREQUAL test_object)
 		target_sources(${name} PRIVATE shadow.c)
 	endif()
@@ -1145,12 +1165,10 @@ endif()
 
 # The seeded faults of a turn as one call: test_turn over a runtime archive
 # compiled with one fault, which passes only if the named case fails on a check
-# of test_turn.c: a window wider than POLL, a draw for a whole run of steps
-# under block charging, so that the polls depend on the mode, and an alarm
-# armed only once the first call has returned.
+# of test_turn.c: a window wider than POLL, and an alarm armed only once the
+# first call has returned.
 foreach(seed_case IN ITEMS
     "FUEL_WINDOW_SEED_WIDE|test_polls_of_a_turn"
-    "STEPS_SEED_DRAW_FOR_RUN|test_trace_of_both_charging_modes"
     "ENGINE_SEED_ARM_LATE|test_alarm_in_a_call")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed_macro)

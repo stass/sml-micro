@@ -67,8 +67,6 @@ static bool
 add_app(smlm_config_t *config, const smlm_app_program_t *program,
     smlm_container_t *container)
 {
-	const bool by_block =
-	    (config->options & SMLM_OPTION_NO_BLOCK_CHARGING) == 0;
 	smlm_container_rule_t rule;
 	smlm_sections_t sections;
 	smlm_demand_t demand;
@@ -79,7 +77,7 @@ add_app(smlm_config_t *config, const smlm_app_program_t *program,
 		return (smlm_port_test_fail(program->name, "container",
 		    (uint32_t)rule));
 	sections = smlm_image_sections(container);
-	err = smlm_load_demand(&sections, by_block, &demand);
+	err = smlm_load_demand(&sections, &demand);
 	if (err != SMLM_OK)
 		return (smlm_port_test_fail(program->name, "demand", err));
 	config->apps++;
@@ -157,7 +155,7 @@ returned(const smlm_engine_t *engine, uint32_t slot,
 static bool
 test_program(const smlm_app_program_t *program)
 {
-	smlm_config_t config = { .options = smlm_port_test_options };
+	smlm_config_t config = { 0 };
 	smlm_container_t container;
 	smlm_engine_t *engine;
 	uint64_t began, loaded, ended;
@@ -247,7 +245,7 @@ test_refused_images(void)
 {
 	static alignas(8) uint8_t copy[COPY_BYTES];
 	const smlm_app_program_t *good = &smlm_app_programs[0];
-	smlm_config_t config = { .options = smlm_port_test_options };
+	smlm_config_t config = { 0 };
 	smlm_container_t container;
 	smlm_engine_t *engine;
 	smlm_layout_t layout;
@@ -288,7 +286,7 @@ test_fault_beside_return(void)
 	static const char name[] = "heap_limit_beside_return";
 	const smlm_app_program_t *full = FULL;
 	const smlm_app_program_t *good = &smlm_app_programs[0];
-	smlm_config_t config = { .options = smlm_port_test_options };
+	smlm_config_t config = { 0 };
 	smlm_container_t container;
 	const uint32_t *stack;
 	smlm_engine_t *engine;

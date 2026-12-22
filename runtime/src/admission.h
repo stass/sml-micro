@@ -19,14 +19,6 @@
  * as a process's storage is: the caller lends it for as long and leaves its
  * bytes alone, and nothing checks that.  The scratch memory is lent for one
  * call.
- *
- * Admission also derives the advances of block fuel charging, when its caller
- * lends storage for
- * them: one entry for each code unit, the advance of the run at that PC, or
- * zero where none is kept.  That storage is lent as the storage of admitted
- * code is, and admission writes it only once every function has been
- * admitted.  Code admitted without that storage has no advances, and the
- * interpreter charges each of its steps by itself: that is the off switch.
  */
 
 #ifndef SMLM_ADMISSION_H
@@ -43,8 +35,8 @@
 #include "units.h"
 
 /*
- * Admitted code: a role, a function table, a code section and, when block
- * charging is on, the advances derived from them.
+ * Admitted code: a role, a function table and a code section, with the
+ * tables its instructions name.
  *
  * The role (smlm_isa_role_t, generated from spec/isa) says how the caller
  * will use the code.  Test-only instructions such as HALT are admitted in
@@ -77,25 +69,6 @@ struct smlm_code_storage {
  * the image is admitted, and admitted code reads it from then on.
  */
 typedef struct smlm_sections smlm_sections_t;
-
-/*
- * An entry of the advances: the fuel of a run, from 1 to SMLM_ADVANCE_MAX,
- * or zero where no advance is kept: where the sum is too large for an
- * entry, and where the run would reach a step whose price the table does
- * not fix, which belongs to no run.  An entry must hold every advance up to
- * POLL, the most fuel a window of a call holds, so that an advance too large
- * for an entry could not be paid from any window either; a build
- * whose POLL an entry cannot hold fails here instead of breaking that bound.
- */
-typedef uint8_t smlm_advance_t;
-
-/* The largest advance an entry holds: every bit of its unsigned type set. */
-#define	SMLM_ADVANCE_MAX	((smlm_advance_t)-1)
-
-static_assert(SMLM_ADVANCE_MAX > 0, "smlm_advance_t must be unsigned");
-
-static_assert(SMLM_ISA_POLL <= SMLM_ADVANCE_MAX,
-    "an entry of the advances cannot hold POLL: widen smlm_advance_t");
 
 struct smlm_sections {
 	const uint8_t	*table;
@@ -175,12 +148,6 @@ typedef enum smlm_admission_outcome {
 	 * section too large for any map is refused by its size alone.
 	 */
 	SMLM_SCRATCH_TOO_SMALL,
-	/*
-	 * Storage for the advances was lent, with fewer entries than
-	 * smlm_admission_advance_count asks for.  Like the error above, no
-	 * byte of the sections was read, and nothing was written.
-	 */
-	SMLM_ADVANCES_TOO_SMALL,
 	/*
 	 * The storage lent for the start map has fewer words than
 	 * smlm_admission_start_words asks for, or words but no address; as
@@ -310,13 +277,6 @@ struct smlm_function {
 size_t		smlm_admission_scratch_bytes(size_t code_bytes);
 
 /*
- * The entries of the advances that admission of a code section of
- * code_bytes bytes needs: one for each whole code unit, and none for a
- * section of more units than any code section may hold.
- */
-size_t		smlm_admission_advance_count(size_t code_bytes);
-
-/*
  * The words of the start map that admission of a constant section of
  * constants_bytes bytes needs: one bit for each whole word, and none for a
  * section larger than any constant section may be.
@@ -335,16 +295,13 @@ size_t		smlm_admission_start_words(size_t constants_bytes);
  * second, the lowest PC and the instruction rule of lowest rank, then the
  * root-map rules by rank, then the classes in table order, each by the class
  * rule of lowest rank; or
- * SMLM_SCRATCH_TOO_SMALL, SMLM_ADVANCES_TOO_SMALL or SMLM_STARTS_TOO_SMALL,
- * in that order.  Admitted code has advances, written into the
- * advance_count entries at advances, exactly when advances is not NULL, and
- * the start map of its constant section, written into the sections' starts.
+ * SMLM_SCRATCH_TOO_SMALL or SMLM_STARTS_TOO_SMALL, in that order.  Admission
+ * writes the start map of the constant section into the sections' starts.
  * Nothing else is written, and a refusal leaves nothing behind: neither
- * *storage nor the advances nor the start map.
+ * *storage nor the start map.
  */
 smlm_admission_outcome_t smlm_admit(smlm_isa_role_t role,
     const smlm_sections_t *sections, void *scratch, size_t scratch_bytes,
-    smlm_advance_t *advances, size_t advance_count,
     smlm_code_storage_t *storage, const smlm_code_t **code,
     smlm_refusal_t *refusal);
 
@@ -368,11 +325,6 @@ smlm_code_units_t smlm_code_length(const smlm_code_t *code);
  */
 const uint8_t	*smlm_code_bytes(const smlm_code_t *code);
 
-/*
- * The advances of the code, one entry for each code unit, indexed by the
- * PC; NULL for code admitted without them.
- */
-const smlm_advance_t *smlm_code_advances(const smlm_code_t *code);
 uint32_t	smlm_code_function_count(const smlm_code_t *code);
 
 /*
@@ -518,33 +470,6 @@ bool		smlm_code_function_at(const smlm_code_t *code,
     smlm_code_units_t pc, smlm_function_t *function);
 
 /*
- * Whether a step of op is plain: its price is fixed, it goes on to the
- * next instruction unless it faults, it takes no intake and it does not
- * resume (a step of it can leave a pending operation and continue at the
- * same PC, so it moves its own PC).  A collection point resumes, as the
- * opcode table requires of every row that is one, since the collection it
- * begins is such an operation.  Every row of the
- * generated table states each of these facts.  Every pricing kind of the
- * table is fixed (smlm_price() below), whose assertion stops the build when
- * a kind is added, so that this function, smlm_price() and admission's
- * derive_advances() learn whether a step of it is fixed.  A run is the plain
- * steps from an instruction start up to and including the first step that
- * is not plain, when that step's price is fixed.  Admission derives the
- * advances from this and the interpreter ends a paid run by it, so the two
- * cannot disagree on where a run ends.  Called with a constant op, it
- * folds to a constant.
- */
-static inline bool
-smlm_plain(smlm_isa_opcode_t op)
-{
-	smlm_isa_opcode_info_t info = { .flow = SMLM_ISA_FLOW_END };
-
-	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-	return (info.flow == SMLM_ISA_FLOW_SEQ && !info.intake &&
-	    !info.resumes);
-}
-
-/*
  * Whether an instruction of the row info has an edge: a target that its
  * trailing unit names as a delta, where
  * it continues other than at the next instruction.  Admission checks that
@@ -599,12 +524,8 @@ uint32_t	smlm_code_creation_inputs(const smlm_code_t *code,
  * plus B for the kind that includes a count;
  * plus smlm_code_creation_words() for a creation; plus
  * smlm_code_element_words() for an element.  This is the one price
- * function: admission sums it into the advances, the per-step path charges
- * it and a fault inside a paid run gives back the advance less it, so no
- * two of them can price a step differently.  Every kind of spec/isa is
- * fixed, the opcode, the operands and the admitted shape table giving the
- * price; the assertion fails the build when a kind is added, so that this
- * function and smlm_plain() learn whether it is.  Admission keeps a count
+ * function.  The opcode, the operands and the admitted shape table give the
+ * price of every kind, so it is one figure per PC.  Admission keeps a count
  * at most MAXSTEP less the cost, spec/isa a creation's cost plus its
  * chunk and an element row's cost plus the element bound at most MAXSTEP,
  * and spec/image an element at most that bound, so the price is at most
@@ -613,11 +534,6 @@ uint32_t	smlm_code_creation_inputs(const smlm_code_t *code,
  * The seeded fault SMLM_ADMISSION_SEED_ROW_PRICE (test/CMakeLists.txt)
  * prices a creation step by the row's cost alone.
  */
-static_assert(SMLM_ISA_PRICING_COUNT == 4,
-    "smlm_price(), smlm_plain() and derive_advances() know the fixed "
-    "kinds table, table_plus_count, creation and element only; a kind the "
-    "state sets belongs to no run");
-
 static inline uint32_t
 smlm_price(const smlm_code_t *code, smlm_isa_opcode_t op,
     const smlm_operands_t *o)

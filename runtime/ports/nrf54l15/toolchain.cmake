@@ -16,10 +16,9 @@
 # SMLM_NO_FPU_DP, so the runtime computes a real's square root itself.  The
 # core has exclusive access, so the shared words are lock-free atomics.
 #
-# The switch loop is the board's default dispatch strategy: none leads on
-# every program measured on it, and switch takes the fewest cycles by
-# geometric mean
-# (records:measurements/2026-12-21-boards-real-programs.md@eae9568).
+# The switch loop is the board's default dispatch strategy, the fewest cycles
+# by geometric mean over the programs measured on it
+# (records:measurements/2026-12-22-one-way-of-charging.md@5cfa939).
 
 set(SMLM_DISPATCH_DEFAULT switch)
 set(CMAKE_SYSTEM_NAME Generic)

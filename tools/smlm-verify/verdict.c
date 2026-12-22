@@ -233,8 +233,8 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 		return ((image_verdict_t){ .kind = IMAGE_UNJUDGED,
 		    .unjudged = "out of memory" });
 	}
-	switch (smlm_admit(role, &sections, scratch, scratch_bytes, NULL, 0,
-	    &storage, &admitted, &v.refusal)) {
+	switch (smlm_admit(role, &sections, scratch, scratch_bytes, &storage,
+	    &admitted, &v.refusal)) {
 	case SMLM_ADMITTED:
 		free(scratch);
 		v = verified(admitted);
@@ -260,7 +260,6 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 		}
 		break;
 	case SMLM_SCRATCH_TOO_SMALL:
-	case SMLM_ADVANCES_TOO_SMALL:
 	case SMLM_STARTS_TOO_SMALL:
 	default:
 		/* The memory lent is what admission asked for: a tool bug. */

@@ -26,8 +26,7 @@ class TestProgramFigures < Minitest::Test
   end
 
   def test_the_records_of_a_program_in_order
-    assert_equal ["window p_step_turn", "figure p_step_turn", "window p_step_whole", "figure p_step_whole", "figure p_step_collections", "figure p_step_missed",
-                  "window p_block_turn", "figure p_block_turn", "window p_block_whole", "figure p_block_whole", "figure p_block_collections", "figure p_block_missed"],
+    assert_equal ["window p_turn", "figure p_turn", "window p_whole", "figure p_whole", "figure p_collections", "figure p_missed"],
                  ProgramFigures.records(%w[p], %w[missed])
   end
 
@@ -41,7 +40,7 @@ class TestProgramFigures < Minitest::Test
     assert_includes table, "| p | 40.00 | 20.00 (-50.0%) |"
     assert_includes table, "| q | 10.00 | 80.00 (+700.0%) |"
     assert_includes table, "| geometric mean | 20.00 | 40.00 (+100.0%) |"
-    assert_includes table, "step_turn, cycles per step, farthest from the median 10.000%"
+    assert_includes table, "turn, cycles per step, farthest from the median 10.000%"
   end
 
   def test_a_run_of_other_programs_is_refused_whole
@@ -49,16 +48,16 @@ class TestProgramFigures < Minitest::Test
     assert_nil figures.add("switch", run_of(40, 10))
     assert_match(/steps are/, figures.add("switch", run_of(80, 80, steps: 200)))
     assert_includes figures.to_s, "runs: switch 1"
-    assert_in_delta 40, figures.median("switch", "p_step_turn")
+    assert_in_delta 40, figures.median("switch", "p_turn")
   end
 
   def test_an_even_number_of_rounds_takes_the_middle_two
     figures = ProgramFigures.new(%w[p], %w[switch], [])
-    [10, 20, 40, 50].each { |p| figures.add("switch", [figure("p_step_turn", p)]) }
-    assert_in_delta 30, figures.median("switch", "p_step_turn")
+    [10, 20, 40, 50].each { |p| figures.add("switch", [figure("p_turn", p)]) }
+    assert_in_delta 30, figures.median("switch", "p_turn")
   end
 
   def test_a_strategy_never_run_has_no_median
-    assert_raises(KeyError) { ProgramFigures.new(%w[p], %w[switch], []).median("switch", "p_step_turn") }
+    assert_raises(KeyError) { ProgramFigures.new(%w[p], %w[switch], []).median("switch", "p_turn") }
   end
 end

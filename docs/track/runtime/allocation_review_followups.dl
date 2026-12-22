@@ -1,4 +1,4 @@
-item(id: :allocation_review_followups, title: "Follow-ups of the static allocation review: pending-operation ownership, check point, off-switch coverage", severity: :medium) {
+item(id: :allocation_review_followups, title: "Follow-ups of the static allocation review: pending-operation ownership and coverage", severity: :medium) {
   tag(name: :simplify).
   body(text: """
     Deep review of M5.1d2b. (M1) ALLOC continues any creation under way in the object memory
@@ -9,20 +9,15 @@ item(id: :allocation_review_followups, title: "Follow-ups of the static allocati
     and continue only one that names this step. M1 is decided in design 6 ("The pending
     operation names its owner"): a step that finds an operation not naming it writes nothing and
     faults Bounds; test: a creation pending at one ALLOC reached by another, seeded by removing
-    the comparison; to land in M5.1d2b. (M2) check_point reads the advance at the PC
-    even while an operation is pending; right only because a resuming row ends its run, so its
-    advance equals its one price. Have check_point take the per-step path whenever an operation
-    is pending, before the collector, whose steps are priced apart. (M4) test_object's fixture
-    admits with advances, so the step tests no longer run per step; run them both ways. (L1)
+    the comparison; to land in M5.1d2b. (L1)
     the abandon in smlm_objects_bind has no test (begin a creation, start, ALLOC, check shape
     and payload). (L2) smlm_heap_has_room and smlm_create_begin each write the room test: one
     static function. (L3) steps.h's hot-state comment says no step calls a helper that can
     allocate; ALLOC does (it reads no PC or fuel), so move the obligation of
     hot_state_write_back to the collector. (L4) balance_effect derives :takes from the payload
-    role and :passes by default: base :takes on the space allocated in, constrain :passes rows
-    to intake 0, and add broken variants for its one per mnemonic and balance's lone per. (L5)
+    role and :passes by default: base :takes on the space allocated in, and add broken variants for its one per mnemonic and balance's lone per. (L5)
     no test of RESERVE 0 and RESERVE k>0 or ALLOC with no object memory, nor of RESERVE 65535.
-    (L6) name smlm_creating smlm_creation_pending; the smlm_plain comment should list resumes.
+    (L6) name smlm_creating smlm_creation_pending.
     Astra's review of the design revision
     (records:reviews/2026-12-18-gpt-6.3-astra-m51d2b-design-revision.md): the ownership
     invariant (design 6, invariant table) said the PC stays at the instruction whose operation is
@@ -32,16 +27,15 @@ item(id: :allocation_review_followups, title: "Follow-ups of the static allocati
     (unused_field_nonzero), with a forbidden sample in spec/isa (plan M5.1d2b).
     Done in M5.1d2b: M1 (smlm_owner_t, kind and PC, recorded by smlm_create_begin and compared
     by smlm_create_step, SMLM_CREATE_NOT_OWNER faulting Bounds; test_step_alloc_other_owner,
-    seed any_owner), L6 (smlm_creation_pending; smlm_plain's comment lists resumes), and the
-    zero-payload B (sample allocation_zero_payload_b, admission's shape_operand_breach). Open:
-    M2, M4, L1 to L5.
+    seed any_owner), L6, and the
+    zero-payload B (sample allocation_zero_payload_b, admission's shape_operand_breach). M2 and M4 were
+    about paying a run of steps at once, which the runtime does not do. Open: L1 to L5.
     Deep review of the completed M5.1d2b: (M5) the multi-step creation runs under the default
     dispatch strategy only (test_object's ALLOC tests call smlm_interpret): run them through
     smlm_interpret_by for each strategy; and fuzz_admission starts its processes with no object
     memory, so every RESERVE k>0 and ALLOC faults HeapLimit at once and the cross-strategy
     comparison never reaches a pending creation: give the fuzz processes an object memory.
-    (L7) no test asserts the fuel left around an ALLOC: a paid run whose plain step faults
-    before an ALLOC gives back the creation price (assert call.left). Fixed in M5.1d2b: the
+    (L7) no test asserts the fuel left around an ALLOC (assert call.left). Fixed in M5.1d2b: the
     creation_without_resumes rule (M), the stale frame comment, the seed patterns' escaping,
     the prototype width, step()'s price comment.
     """).

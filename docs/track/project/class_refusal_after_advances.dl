@@ -13,4 +13,5 @@ item(id: :class_refusal_after_advances, title: "Whether a refused process class 
     pattern beforehand. Lands with the class rules (M4.2, isa_call_family_spec). External review
     of the integer and call revision of design 9, finding 5 (Medium).
     """).
+  closed(as: :superseded, note: "Admission writes no advances, so a refusal of a class leaves none; the start map is written only once every rule has passed.").
 }

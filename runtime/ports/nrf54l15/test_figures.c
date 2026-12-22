@@ -24,8 +24,7 @@
  *             counter is off for part of a window;
  *   dispatch  the interpreter over a hand-assembled loop of three steps,
  *             its bytecode in RRAM, read through the cache, and in RAM,
- *             with fuel charged at every step and by block, the
- *             interpreter's own code always in RRAM; and how far the main
+ *             the interpreter's own code always in RRAM; and how far the main
  *             stack grows over admission and over the interpreter's call;
  *             built once for each dispatch strategy;
  *   programs  the interpreter over compiled programs (measure_programs.h),
@@ -358,10 +357,8 @@ run_case(void)
 	for (size_t i = 0; i < sizeof(ram); i++)
 		ram[i] = rram[i];
 	smlm_measure_check_mark();
-	smlm_measure_loop("step_charged_rram", rram, false);
-	smlm_measure_loop("block_charged_rram", rram, true);
-	smlm_measure_loop("step_charged_ram", ram, false);
-	smlm_measure_loop("block_charged_ram", ram, true);
+	smlm_measure_loop("loop_rram", rram);
+	smlm_measure_loop("loop_ram", ram);
 	smlm_measure_loop_stacks();
 }
 

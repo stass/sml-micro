@@ -27,7 +27,6 @@ static_assert(SMLM_MEASURE_LOOP_BYTES == CODE_BYTES &&
     SMLM_MEASURE_LOOP_DISPATCHES == DISPATCHES, "the timed loop's sizes");
 
 static uint8_t scratch[CODE_BYTES];
-static smlm_advance_t advances[CODE_UNITS];
 static smlm_code_storage_t code_storage;
 static smlm_process_storage_t process_storage;
 static uint32_t slots[SLOTS];
@@ -42,7 +41,7 @@ smlm_measure_loop_code(void)
 }
 
 const smlm_code_t *
-smlm_measure_loop_admit(const uint8_t code[], bool by_block)
+smlm_measure_loop_admit(const uint8_t code[])
 {
 	const smlm_sections_t sections = {
 		.table = table,
@@ -56,8 +55,8 @@ smlm_measure_loop_admit(const uint8_t code[], bool by_block)
 	smlm_measure_stack_paint();
 	if (smlm_admission_scratch_bytes(CODE_BYTES) > sizeof(scratch) ||
 	    smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
-	    sizeof(scratch), by_block ? advances : NULL, CODE_UNITS,
-	    &code_storage, &admitted, &refusal) != SMLM_ADMITTED)
+	    sizeof(scratch), &code_storage, &admitted, &refusal) !=
+	    SMLM_ADMITTED)
 		smlm_measure_give_up(SMLM_MEASURE_IMPOSSIBLE,
 		    "the program was refused");
 	smlm_measure_sample_mark(&stack_admit);
@@ -90,9 +89,9 @@ smlm_measure_loop_check(smlm_call_t call)
 }
 
 void
-smlm_measure_loop(const char *name, const uint8_t code[], bool by_block)
+smlm_measure_loop(const char *name, const uint8_t code[])
 {
-	const smlm_code_t *admitted = smlm_measure_loop_admit(code, by_block);
+	const smlm_code_t *admitted = smlm_measure_loop_admit(code);
 	smlm_measure_figure_t figure = { 0 };
 	smlm_measure_edge_t open = smlm_measure_edge();
 

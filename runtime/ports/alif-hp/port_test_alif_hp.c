@@ -24,8 +24,6 @@ static_assert(SMLM_ALIF_HP_TICK_HZ == SMLM_ALIF_HP_BUS_HZ,
 const uint32_t smlm_port_test_ms = SMLM_ALIF_HP_TICK_HZ / 1000;
 const bool smlm_port_test_board_clock = true;
 const bool smlm_port_test_idle_keeps_mask = false;
-/* Programs on this board are charged fuel step by step. */
-const uint32_t smlm_port_test_options = SMLM_OPTION_NO_BLOCK_CHARGING;
 
 static smlm_alif_hp_run_t run;
 

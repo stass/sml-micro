@@ -1,10 +1,9 @@
 item(id: :window_specs_lag, title: "Two specifications do not state polls inside a call yet", severity: :medium) {
   tag(name: :spec).
   body(text: """
-    Design 9 ("Block fuel charging") and 11 ("Four amounts of fuel", "Windows", "Polls", "One
+    Design 9 ("Charging by step") and 11 ("Four amounts of fuel", "Windows", "Polls", "One
     decision after each answer and each observation") hand a worker its whole quantum, have it
-    pay from a window of at most POLL and draw in place where a unit does not fit, at the same
-    fuel counts in both charging modes, and add the answer stopped; design 14 ("The alarm") has
+    pay from a window of at most POLL and draw in place where a unit does not fit, and add the answer stopped; design 14 ("The alarm") has
     the operation that changes the first scope deadline arm within the unit's cost. The scheduler
     model, its pair module, the window module, spec/sched and spec/isa state it, and the
     scheduler, its tests, the replay of the model's traces and the bounded check of the

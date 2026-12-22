@@ -9,7 +9,7 @@ item(id: :bench_runner_stopgap, title: "Host interpreter timings run on a privat
     installed or staged in $(BUILD)/bin; one runner per dispatch strategy, each linking an
     archive with smlmicro's own definitions but the strategy (no test counters, no watchdog);
     fixed argv IMAGE, no option and no mode; the image read by the tools' bounded reader and
-    the container reader, admitted in the app role with block charging, verified, and one
+    the container reader, admitted in the app role, verified, and one
     process started at function 0 on the fixed stack and object memory it shares with the
     differential runner (runtime/test/runner_start.c); the engine's turn quantum per call,
     collection on, fuel counted in 64 bits with no cap, the deadline the harness's

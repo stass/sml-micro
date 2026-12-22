@@ -11,20 +11,18 @@
  * SMLM_MEASURE_LOOP_BYTES of them, where the link put them; the functions
  * take a copy of them at any address.
  *
- * loop measures one placement and one way of charging fuel: a window over
- * several calls, each a process started afresh and run to its HALT, which
- * is a sample spread over the program's SMLM_MEASURE_LOOP_DISPATCHES.  The
- * parts it is made of are here for a firmware that counts something else of
- * a call: admit; start, giving a process at the program's entry; and check,
- * which ends the run unless the call halted with the loop's sum.
- * loop_stacks writes how far the stack grew in the admissions and in loop's
- * calls so far.
+ * loop measures one placement: a window over several calls, each a process
+ * started afresh and run to its HALT, which is a sample spread over the
+ * program's SMLM_MEASURE_LOOP_DISPATCHES.  The parts it is made of are here
+ * for a firmware that counts something else of a call: admit; start, giving a
+ * process at the program's entry; and check, which ends the run unless the
+ * call halted with the loop's sum.  loop_stacks writes how far the stack grew
+ * in the admissions and in loop's calls so far.
  */
 
 #ifndef SMLM_MEASURE_LOOP_H
 #define SMLM_MEASURE_LOOP_H
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #include "admission.h"
@@ -38,13 +36,12 @@ enum {
 };
 
 const uint8_t		*smlm_measure_loop_code(void);
-const smlm_code_t	*smlm_measure_loop_admit(const uint8_t code[],
-			    bool by_block);
+const smlm_code_t	*smlm_measure_loop_admit(const uint8_t code[]);
 smlm_process_t		*smlm_measure_loop_start(
 			    const smlm_code_t *admitted);
 void			smlm_measure_loop_check(smlm_call_t call);
 void			smlm_measure_loop(const char *name,
-			    const uint8_t code[], bool by_block);
+			    const uint8_t code[]);
 void			smlm_measure_loop_stacks(void);
 
 #endif /* SMLM_MEASURE_LOOP_H */

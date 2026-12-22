@@ -11,8 +11,6 @@
  *
  * - admission: it answers for any input, and the instructions of admitted
  *   code hold what the interpreter relies on (walk_admitted);
- * - admission with the advances of block fuel charging: it gives the same
- *   verdict as without them, and a refusal leaves their storage as it was;
  * - the verifier (verifier.h): it answers for any admitted code, whatever
  *   its scratch held, and a breach names an instruction start of a
  *   function of the code (verify_admitted);
@@ -24,18 +22,15 @@
  *   an instruction start of a function of the code (the entry function or
  *   one reached from it by CALL or TAILCALL); out of fuel names the cost of
  *   the pending step, which is more than the fuel left;
- * - the dispatch strategies: the
- *   code admitted with advances runs under the schedule once for each,
+ * - the dispatch strategies: the code runs under the schedule once for each,
  *   side by side, and every call gives the same answer and fuel work under
  *   each, polls at the same fuel, never more than POLL apart, and leaves the
  *   same saved state, slots included;
  * - an ended process: a call returns the same end and spends nothing;
  * - the fuel the scheduled runs spend, each call's quantum less the fuel
- *   it left: one more process, of the code admitted without advances and
- *   so in the reference mode of support.h, given that fuel in as few calls
- *   as its yields allow, spends exactly that and stops in the same state,
- *   slots included, and at the same end.  Block charging and the per-step
- *   path must agree.
+ *   it left: one more process under the reference strategy of support.h,
+ *   given that fuel in as few calls as its yields allow, spends exactly that
+ *   and stops in the same state, slots included, and at the same end.
  *
  * Each process lives in allocations of exactly its size, so a read or write
  * outside its stack or storage is a sanitizer report, and it is started from
@@ -90,9 +85,8 @@ static smlm_start_outcome_t lend(fuzz_process_t *p, const smlm_code_t *code,
 static smlm_fuel_t quantum(const fuzz_schedule_t *schedule, uint32_t call);
 static void	 release(fuzz_process_t *p);
 static void	 require(bool holds, const char *broken);
-static void	 run_entry_function(const smlm_code_t *charged,
-    const smlm_code_t *per_step, const bool *starts,
-    const fuzz_schedule_t *schedule,
+static void	 run_entry_function(const smlm_code_t *code,
+    const bool *starts, const fuzz_schedule_t *schedule,
     smlm_fuzz_report_t *report);
 static uint32_t	 run_reference(smlm_process_t *process, uint32_t fuel,
     smlm_call_t *last);
@@ -100,7 +94,6 @@ static uint32_t	 run_scheduled(const smlm_code_t *code, const bool *starts,
     fuzz_process_t *scheduled, uint32_t words,
     const fuzz_schedule_t *schedule, smlm_fuzz_report_t *report,
     smlm_call_t *last);
-static bool	 same_refusal(const smlm_refusal_t *a, const smlm_refusal_t *b);
 static smlm_watch_t scheduled_watch(size_t i, uint32_t call,
     smlm_polls_t *polls);
 static bool stopped(const fuzz_schedule_t *schedule, uint32_t call);
@@ -110,26 +103,21 @@ static bool	 walk_admitted(const smlm_code_t *code, bool *starts);
 /* The scratch size of every process, a number with no memory behind it. */
 #define	SCRATCH_BYTES	64
 
-/* The byte the storage of the advances holds before admission. */
-#define	PATTERN		0xa5
-
 smlm_admission_outcome_t
 smlm_fuzz_admission(const uint8_t *data, size_t size,
     smlm_fuzz_report_t *report)
 {
-	smlm_code_storage_t charged_storage, storage;
-	smlm_admission_outcome_t charged_outcome, outcome;
+	smlm_code_storage_t storage;
+	smlm_admission_outcome_t outcome;
 	fuzz_schedule_t schedule;
 	smlm_sections_t sections;
-	smlm_refusal_t charged_refusal;
 	smlm_isa_role_t role;
-	const smlm_code_t *charged, *code;
+	const smlm_code_t *code;
 	const uint8_t *code_at, *schedule_at, *shapes_at, *table_at;
-	smlm_advance_t *advances;
 	uint8_t *code_copy, *schedule_copy, *scratch, *shapes_copy;
 	uint8_t *table_copy;
-	size_t code_bytes, count, header, i, scratch_bytes, shapes_bytes;
-	size_t starts_bytes, table_bytes;
+	size_t code_bytes, header, scratch_bytes, shapes_bytes, starts_bytes;
+	size_t table_bytes;
 	bool *starts;
 
 	bzero(report, sizeof(*report));
@@ -174,29 +162,14 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 		.shapes_bytes = shapes_bytes,
 	};
 	scratch_bytes = smlm_admission_scratch_bytes(code_bytes);
-	/* Every bit set before each admission: admission must clear its map. */
+	/* Every bit set: admission must clear its map. */
 	scratch = allocate(scratch_bytes);
 	memset(scratch, 0xFF, scratch_bytes);
 
-	outcome = smlm_admit(role, &sections, scratch, scratch_bytes, NULL, 0,
+	outcome = smlm_admit(role, &sections, scratch, scratch_bytes,
 	    &storage, &code, &report->refusal);
 	require(outcome == SMLM_ADMITTED || outcome == SMLM_REFUSED,
 	    "admission gave no verdict");
-
-	/* The advances, in an allocation of exactly their count. */
-	count = smlm_admission_advance_count(code_bytes);
-	advances = allocate(count * sizeof(*advances));
-	memset(advances, PATTERN, count * sizeof(*advances));
-	memset(scratch, 0xFF, scratch_bytes);
-	charged_outcome = smlm_admit(role, &sections, scratch, scratch_bytes,
-	    advances, count, &charged_storage, &charged, &charged_refusal);
-	require(charged_outcome == outcome && (outcome == SMLM_ADMITTED ||
-	    same_refusal(&charged_refusal, &report->refusal)),
-	    "admission with advances gave another verdict");
-	for (i = 0; outcome != SMLM_ADMITTED && i < count * sizeof(*advances);
-	    i++)
-		require(((const uint8_t *)advances)[i] == PATTERN,
-		    "a refusal wrote the storage of the advances");
 
 	if (outcome == SMLM_ADMITTED) {
 		starts_bytes = ((size_t)smlm_code_length(code).raw + 1) *
@@ -206,10 +179,9 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 		require(walk_admitted(code, starts),
 		    "admission admitted what the interpreter cannot run");
 		verify_admitted(code, starts);
-		run_entry_function(charged, code, starts, &schedule, report);
+		run_entry_function(code, starts, &schedule, report);
 		free(starts);
 	}
-	free(advances);
 	require((table_bytes == 0 ||
 	    bcmp(table_copy, table_at, table_bytes) == 0) &&
 	    (shapes_bytes == 0 ||
@@ -400,17 +372,14 @@ branches_land(const smlm_code_t *code, const smlm_function_t *function,
 }
 
 /*
- * Starts function 0 of the admitted code once for each dispatch strategy,
- * from the code admitted with advances, and runs those processes side by
- * side under the schedule (run_scheduled); then starts it once more, from
- * the code admitted without them, as the reference that checks the fuel
- * they spent.  None has object memory, so a window load faults with
- * Bounds in each.
+ * Starts function 0 of the admitted code once for each dispatch strategy and
+ * runs those processes side by side under the schedule (run_scheduled); then
+ * starts it once more as the reference that checks the fuel they spent.
+ * None has object memory, so a window load faults with Bounds in each.
  */
 static void
-run_entry_function(const smlm_code_t *charged, const smlm_code_t *per_step,
-    const bool *starts, const fuzz_schedule_t *schedule,
-    smlm_fuzz_report_t *report)
+run_entry_function(const smlm_code_t *code, const bool *starts,
+    const fuzz_schedule_t *schedule, smlm_fuzz_report_t *report)
 {
 	smlm_call_t last, reference_last;
 	smlm_function_t entry;
@@ -419,12 +388,11 @@ run_entry_function(const smlm_code_t *charged, const smlm_code_t *per_step,
 	size_t i, started;
 	bool has_entry;
 
-	has_entry = smlm_code_function(per_step, smlm_function_id(0), &entry);
+	has_entry = smlm_code_function(code, smlm_function_id(0), &entry);
 	/* With no function 0 the start refuses before it looks at the stack. */
 	words = has_entry ? entry.last_slot.raw + 1 : 1;
 	for (started = 0; started < SMLM_STRATEGIES; started++) {
-		report->start = lend(&scheduled[started], charged,
-		    words);
+		report->start = lend(&scheduled[started], code, words);
 		require(has_entry ? report->start.started :
 		    !report->start.started && report->start.refused ==
 		    SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING,
@@ -435,10 +403,10 @@ run_entry_function(const smlm_code_t *charged, const smlm_code_t *per_step,
 		}
 	}
 	if (started == SMLM_STRATEGIES) {
-		require(lend(&reference, per_step, words).started,
+		require(lend(&reference, code, words).started,
 		    "a second start of the same code was refused");
-		spent = run_scheduled(charged, starts, scheduled, words,
-		    schedule, report, &last);
+		spent = run_scheduled(code, starts, scheduled, words, schedule,
+		    report, &last);
 		require(run_reference(reference.process, spent,
 		    &reference_last) == spent,
 		    "the reference spent other fuel than the scheduled runs");
@@ -570,10 +538,7 @@ scheduled_watch(size_t i, uint32_t call, smlm_polls_t *polls)
 	return ((smlm_watch_t){
 		.what = "a fuzz input under its schedule",
 		.call = call,
-		.mode = {
-			.strategy = smlm_strategies[i],
-			.block_charging = true,
-		},
+		.strategy = smlm_strategies[i],
 		.polls = polls,
 	});
 }
@@ -673,8 +638,8 @@ check_call(const smlm_code_t *code, const bool *starts,
 }
 
 /*
- * Runs the process on fuel, in one call or more where it yields, in the
- * reference mode (support.h), and returns the fuel it spent, with the last
+ * Runs the process on fuel, in one call or more where it yields, under the
+ * reference strategy (support.h), and returns the fuel it spent, with the last
  * call in *last.  The fuel is what a run under some schedule spent, so the
  * process stops where that run did: the saved state is a function of the
  * fuel spent alone, whatever the quanta (spec/isa, relations call and
@@ -691,7 +656,7 @@ run_reference(smlm_process_t *process, uint32_t fuel, smlm_call_t *last)
 
 	watch = (smlm_watch_t){
 		.what = "the reference of a fuzz input",
-		.mode = smlm_reference_mode,
+		.strategy = SMLM_REFERENCE_STRATEGY,
 	};
 	spent = 0;
 	do {
@@ -727,19 +692,4 @@ stopped(const fuzz_schedule_t *schedule, uint32_t call)
 {
 	return (schedule->count != 0 &&
 	    schedule->bytes[call % schedule->count] >= SMLM_FUZZ_STOPPED);
-}
-
-/* The same rule and the same place. */
-static bool
-same_refusal(const smlm_refusal_t *a, const smlm_refusal_t *b)
-{
-	if (a->kind != b->kind)
-		return (false);
-	if (a->kind == SMLM_REFUSAL_FORM)
-		return (a->form.rule == b->form.rule &&
-		    a->form.names_function == b->form.names_function &&
-		    a->form.function.raw == b->form.function.raw);
-	return (a->instruction.rule == b->instruction.rule &&
-	    a->instruction.function.raw == b->instruction.function.raw &&
-	    a->instruction.pc.raw == b->instruction.pc.raw);
 }

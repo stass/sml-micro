@@ -73,7 +73,7 @@
 #define TICK_HZ_MIN	1000u
 #define TICK_HZ_MAX	1000000000u
 
-#define OPTIONS		(SMLM_OPTION_SINGLE_STEP | SMLM_OPTION_NO_BLOCK_CHARGING)
+#define OPTIONS		SMLM_OPTION_SINGLE_STEP
 
 typedef struct smlm_app_slot smlm_app_slot_t;
 typedef struct smlm_space smlm_space_t;
@@ -695,12 +695,6 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 	e->apps[slot].process = admitted.process;
 	e->apps[slot].stack = admitted.stack;
 	return (SMLM_OK);
-}
-
-bool
-smlm_engine_charges_blocks(const smlm_engine_t *e)
-{
-	return ((e->config.options & SMLM_OPTION_NO_BLOCK_CHARGING) == 0);
 }
 
 bool

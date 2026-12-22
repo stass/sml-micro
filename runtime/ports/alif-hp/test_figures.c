@@ -21,8 +21,8 @@
  *             cycle counter is off for part of a window; built over a port
  *             that states half its tick rate, no window agrees;
  *   dispatch  the interpreter over a hand-assembled loop of three steps,
- *             its bytecode in ITCM and in DTCM, with fuel charged at every
- *             step and by block, the interpreter's own code always in ITCM;
+ *             its bytecode in ITCM and in DTCM, the interpreter's own code
+ *             always in ITCM;
  *             what the core's event counters count over the same calls; and
  *             how far the main stack grows over admission and over the
  *             interpreter's call; built once for each dispatch strategy;
@@ -412,9 +412,9 @@ run_case(void)
 
 /* name, a figure's; its events are named after it. */
 static void
-measure_events(const char *name, const uint8_t code[], bool by_block)
+measure_events(const char *name, const uint8_t code[])
 {
-	const smlm_code_t *admitted = smlm_measure_loop_admit(code, by_block);
+	const smlm_code_t *admitted = smlm_measure_loop_admit(code);
 
 	for (size_t e = 0; e < sizeof(events) / sizeof(events[0]); e++) {
 		smlm_measure_figure_t figure = { 0 };
@@ -444,12 +444,10 @@ measure_events(const char *name, const uint8_t code[], bool by_block)
 }
 
 static void
-measure_placement(const char *step, const char *block, const uint8_t code[])
+measure_placement(const char *name, const uint8_t code[])
 {
-	smlm_measure_loop(step, code, false);
-	measure_events(step, code, false);
-	smlm_measure_loop(block, code, true);
-	measure_events(block, code, true);
+	smlm_measure_loop(name, code);
+	measure_events(name, code);
 }
 
 /* The program's bytes in the load image startup copied to DTCM. */
@@ -475,9 +473,8 @@ run_case(void)
 	smlm_measure_check_mark();
 	events_init();
 	check_refill();
-	measure_placement("step_charged_itcm", "block_charged_itcm",
-	    loaded_from(dtcm));
-	measure_placement("step_charged_dtcm", "block_charged_dtcm", dtcm);
+	measure_placement("loop_itcm", loaded_from(dtcm));
+	measure_placement("loop_dtcm", dtcm);
 	smlm_measure_loop_stacks();
 }
 

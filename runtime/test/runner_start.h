@@ -51,19 +51,17 @@
 typedef struct runner_lent {
 	smlm_code_storage_t	 code_storage;
 	const smlm_code_t	*code;
-	smlm_advance_t		*advances;
 	uint32_t		*stack;
 	uint32_t		*block;
 } runner_lent_t;
 
 /*
- * Admits sections in the app role, with advances when block_charging is
- * set, verifies the admitted code and lends the stack and the block.
- * Returns false, with the refusal printed and nothing left lent, when
- * admission or the verifier refuses the code.
+ * Admits sections in the app role, verifies the admitted code and lends the
+ * stack and the block.  Returns false, with the refusal printed and nothing
+ * left lent, when admission or the verifier refuses the code.
  */
 bool	runner_admit(const char *tool, const smlm_sections_t *sections,
-    bool block_charging, runner_lent_t *lent);
+    runner_lent_t *lent);
 
 /* Gives back what runner_admit lent. */
 void	runner_release(runner_lent_t *lent);

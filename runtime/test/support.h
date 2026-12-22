@@ -6,9 +6,8 @@
 
 /*
  * What the interpreter's tests and the fuzz target share (hosted): the
- * modes a process runs in, each dispatch strategy of the host test build
- * with block fuel charging off and on; the comparison of two answers and of
- * two saved states; and the one way they call the interpreter, under a
+ * dispatch strategies of the host test build; the comparison of two answers
+ * and of two saved states; and the one way they call the interpreter, under a
  * watchdog that names a call that never returns.
  *
  * The watchdog is a timer of the program's CPU time that ticks every
@@ -36,31 +35,10 @@ extern const smlm_dispatch_t	smlm_strategies[3];
 	(sizeof(smlm_strategies) / sizeof(smlm_strategies[0]))
 
 /*
- * A mode: a dispatch strategy, and whether the code is admitted with
- * advances, which turns block charging on.
+ * The strategy of every reference run: the switch, which every platform
+ * offers.
  */
-typedef struct smlm_mode smlm_mode_t;
-
-struct smlm_mode {
-	smlm_dispatch_t	strategy;
-	bool		block_charging;
-};
-
-/* The count of modes: each strategy with block charging off and on. */
-#define	SMLM_MODES	(2 * SMLM_STRATEGIES)
-
-/*
- * Mode n, from 0 to SMLM_MODES - 1: strategy n / 2, with block charging
- * off for an even n and on for an odd one.
- */
-smlm_mode_t	smlm_mode_number(size_t n);
-
-/*
- * The mode of every reference run: the switch strategy, which every
- * platform offers, with block charging off, so that each step pays for
- * itself.
- */
-extern const smlm_mode_t	smlm_reference_mode;
+#define	SMLM_REFERENCE_STRATEGY	SMLM_DISPATCH_SWITCH
 
 const char	*smlm_strategy_name(smlm_dispatch_t strategy);
 
@@ -73,10 +51,7 @@ bool	smlm_same_end(const smlm_call_t *a, const smlm_call_t *b);
 /* The same answer: the result, its payload and the fuel left. */
 bool	smlm_same_answer(const smlm_call_t *a, const smlm_call_t *b);
 
-/*
- * The same fuel work: the charges of runs, the checks of single steps and
- * the count of polls.
- */
+/* The same fuel work: the checks of steps and the count of polls. */
 bool	smlm_same_work(const smlm_call_work_t *a, const smlm_call_work_t *b);
 
 /* The saved state of a process as the readers of interp.h give it. */
@@ -149,57 +124,45 @@ bool	smlm_same_polls(const smlm_polls_t *a, const smlm_polls_t *b);
 bool	smlm_polls_apart(const smlm_polls_t *polls, uint32_t spent);
 
 /*
- * The fuel work one call must do in one mode, worked out from the steps that
- * a reference runs over the fuel the call spent, each told to
- * smlm_work_step() before it runs.  Code without
- * advances (advances NULL) checks the fuel of every step by itself.  Code
- * with them has a check point where a window begins and after each step of
- * a paid run that is not plain: there the run is paid if its advance is
- * kept, no collection is under way and the window holds it, and otherwise the
- * rest of the window is on the per-step path, which checks every step by
- * itself.  A step that the window does not hold and the call can pay is
- * checked, draws, and is then paid like the first step of a call.  A call
- * that ends out of fuel also checks the pending step, which does not fit, and
- * one that is stopped ends at the poll of its draw.
+ * The fuel work one call must do, under every strategy, worked out from the
+ * steps that a reference runs over the fuel the call spent, each told to
+ * smlm_work_step() before it runs.  Every step checks the fuel.  One that the
+ * window does not hold and the call can pay is checked, draws, and is then
+ * checked against the new window.  A call that ends out of fuel also checks
+ * the pending step, which does not fit, and one that is stopped ends at the
+ * poll of its draw.
  */
 typedef struct smlm_work_model smlm_work_model_t;
 
 struct smlm_work_model {
-	const smlm_advance_t	*advances;
 	smlm_call_work_t	 work;
 	smlm_polls_t		 polls;
 	uint32_t		 quantum;
-	uint32_t		 window;	/* under per-step charging */
-	bool			 per_step;
-	bool			 at_check_point;
+	uint32_t		 window;
 };
 
 /*
  * A step pending when a call has spent spent of its quantum, or the one
  * at which the call ended: stopped by the poll of its draw when stopped is
- * set, else out of fuel.  resumes is set for a step of a collection under way.
+ * set, else out of fuel.
  */
 typedef struct smlm_work_pending smlm_work_pending_t;
 
 struct smlm_work_pending {
-	uint32_t	pc;
-	uint32_t	op;
 	uint32_t	price;
 	uint32_t	spent;
-	bool		resumes;
 	bool		stopped;
 };
 
-/* The model of a call of quantum on code with the advances given. */
-smlm_work_model_t smlm_work_begin(const smlm_advance_t *advances,
-    uint32_t quantum);
+/* The model of a call of quantum. */
+smlm_work_model_t smlm_work_begin(uint32_t quantum);
 void	smlm_work_step(smlm_work_model_t *m, const smlm_work_pending_t *s);
 
 /*
  * What a call of the interpreter is for, which the watchdog names: the
  * test or input (NULL when the caller names none), the seed of a random
  * test (0 when none), the number of the call in its run, from 0, and the
- * mode of the process.  polls records the call's polls and may stop it, or
+ * strategy it runs under.  polls records the call's polls and may stop it, or
  * is NULL for a call whose polls nothing observes: they find no stop, or
  * with stopped set the first one does.
  */
@@ -209,13 +172,13 @@ struct smlm_watch {
 	const char	*what;
 	uint64_t	 seed;
 	uint32_t	 call;
-	smlm_mode_t	 mode;
+	smlm_dispatch_t	 strategy;
 	smlm_polls_t	*polls;
 	bool		 stopped;
 };
 
 /*
- * smlm_interpret_by under the strategy of watch->mode, watched as above,
+ * smlm_interpret_by under watch->strategy, watched as above,
  * which writes the call's fuel work to *work and, unless pc_counts is
  * NULL, adds the instructions the call starts to it.  Every call of the
  * interpreter that a test or the fuzz target makes goes through this.

@@ -1,0 +1,11 @@
+item(id: :permute_tail_calls_without_second_copy, title: "Permute is 9 to 11% slower under tail calls on the nRF54L15 with one copy of each step", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    On the nRF54L15-PDK (Cortex-M33, RRAM, three link layouts) permute under tail calls takes 9 to
+    11% more cycles in the runtime with one copy of each step than charged by step beside a second
+    copy, where the mean of 13 programs moves by +0.5 to +1.3%
+    (records:measurements/2026-12-22-one-way-of-charging.md@5cfa939). The cause is unknown. Switch is the
+    board's default, so no shipped figure depends on it.
+  """).
+  idea(name: :permute_flash_cache_placement, claim: "The steps that permute runs most fall on RRAM cache lines that evict each other once the second copy no longer spreads them; cache misses per run of permute from the core's counters or its code in RAM, both builds, settle it", verdict: :untested, evidence: "").
+}

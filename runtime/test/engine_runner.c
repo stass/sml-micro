@@ -77,8 +77,7 @@ run(const section_file_t *file, uint32_t fuel, uint32_t options)
 		return (STATUS_REFUSED);
 	}
 	sections = smlm_image_sections(&container);
-	err = smlm_load_demand(&sections,
-	    (options & SMLM_OPTION_NO_BLOCK_CHARGING) == 0, &demand);
+	err = smlm_load_demand(&sections, &demand);
 	if (err != SMLM_OK) {
 		printf("not loaded: error %d\n", (int)err);
 		return (STATUS_REFUSED);

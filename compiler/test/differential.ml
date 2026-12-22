@@ -3,7 +3,7 @@
    drawn too, and each of the written float programs below runs on the reference
    evaluator, which applies [main ()], and is compiled by [Driver.program] and
    run by the differential test runner of the runtime's host tests
-   (runtime/test/differential_runner.c), which runs it in every mode and
+   (runtime/test/differential_runner.c), which runs it under every strategy and
    schedule of the VM and checks the VM against itself.  The two answers must
    agree:
 
@@ -57,9 +57,9 @@
 
    Anything else fails the run, the smallest failing program shown by
    QCheck's shrinking: an internal error of the compiler, code the runtime
-   refuses, modes of the VM that disagree, a value, fault or word that
+   refuses, strategies of the VM that disagree, a value, fault or word that
    differs.  The programs come from fixed seeds, so a run is
-   deterministic; the runner's seeded build, whose modes disagree by
+   deterministic; the runner's seeded build, whose strategies disagree by
    construction, is run once to see the runner catch it.
 
      differential.exe RUNNER SEEDED_RUNNER NAN_SEEDED_RUNNER START_ONLY_RUNNER
@@ -80,6 +80,9 @@ let seed = 4_808
 let runner_ended = 0
 
 let runner_disagree = 1
+
+(* How a failure for [runner_disagree] begins. *)
+let strategies_disagree = "the VM's strategies disagree"
 
 let runner_refused = 2
 
@@ -568,7 +571,7 @@ let run_working ?counts runner ~function_table ~code ~shapes ~constants ~root_ma
           | None -> fail "the runner's line is unreadable: %S" line)
       | Exited status when status = runner_no_verdict -> (Vm_no_verdict line, None)
       | Exited status when status = runner_disagree ->
-          fail "the VM's modes disagree: %s" line
+          fail "%s: %s" strategies_disagree line
       | Exited status when status = runner_refused ->
           fail "the runtime refuses the compiled code: %s" line
       | Exited status -> fail "the runner exited %d: %s" status line
@@ -4006,8 +4009,8 @@ fun main () = app (fn (x : int) => x + 1)|}
            constant_size_mismatch, constant at byte 0"
         why
 
-(* The runner's seeded build makes one mode spend one more fuel: on a
-   program that ends, it must report modes that disagree. *)
+(* The runner's seeded build makes one strategy spend one more fuel: on a
+   program that ends, it must report strategies that disagree. *)
 let seeded_runner_bites seeded =
   let compiled =
     match Driver.program Driver.chosen ~path:"seeded.sml" "fun main () = 1 + 2\n" with
@@ -4017,7 +4020,7 @@ let seeded_runner_bites seeded =
   match run_vm seeded compiled with
   | _ -> false
   | exception Failed why ->
-      String.starts_with ~prefix:"the VM's modes disagree" why
+      String.starts_with ~prefix:strategies_disagree why
 
 (* The closure counters of one run of [text]: closures built, the closures
    built by the count of leaves each captures (in ascending order of that
@@ -5206,7 +5209,7 @@ let () =
     prerr_endline "differential: the decoder accepts or misreads words of its checks";
     exit 1);
   if not (seeded_runner_bites { path = seeded; work_dir }) then (
-    prerr_endline "differential: the seeded runner's disagreeing modes were not caught";
+    prerr_endline "differential: the seeded runner's disagreeing strategies were not caught";
     exit 1);
   bit_programs_agree { path = runner; work_dir } ~vectors:bit_vectors ~telemetry;
   written_programs_agree { path = runner; work_dir };

@@ -10,10 +10,9 @@
  * installed or staged beside the tools.  It drives one process in
  * isolation and grows only by that process's own inputs: it calls
  * smlm_admit, smlm_verify_code, smlm_objects_init, smlm_process_start and
- * the interpreter in
- * its test modes, and nothing that crosses a process boundary (output, a
- * second process, mailboxes, timers, grants, the loader, images) until
- * smlm takes its place.
+ * the interpreter under each dispatch strategy, and nothing that crosses a
+ * process boundary (output, a second process, mailboxes, timers, grants, the
+ * loader, images) until smlm takes its place.
  *
  *	differential_runner FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY [COUNTS]
  *
@@ -25,25 +24,24 @@
  * files; ENTRY is the decimal ID of the function to start.  The code is
  * admitted with its shapes, constants and root maps in the app role and
  * verified, as smlmc build verifies every image it keeps, and one process
- * starts at
- * ENTRY on the fixed stack, scratch and object memory of
- * runner_start.h, the object memory made fresh for
- * the admitted code at every start.  The stack and the heap are far
+ * starts at ENTRY on the fixed stack, scratch and object memory of
+ * runner_start.h, the object memory made fresh for the admitted code at
+ * every start.  The stack and the heap are far
  * above what the generator's programs use, so only the checked run below
  * collects; a run that passes the heap or the scratch faults HeapLimit or
- * RegionLimit, a resource fault the harness counts as no verdict.  It runs in every test mode of the
- * interpreter (each dispatch strategy, block fuel charging off and
- * on) under every schedule of quanta below, each from a fresh start; a
- * YIELD is resumed by the next call.  Every run must end the same way,
- * with the same returned words or fault, after the same fuel: the VM is
- * checked against itself.  Then, where the first run gave a verdict, it
- * runs once more collecting at every reservation, one step at a time,
- * under a root-map check that compares every frame's root map with the slots that
- * hold references at each collection; that run must agree with the maps
- * and end as the first did.  Every run of every mode and schedule also
- * counts the instructions it starts at each PC, and must count the same
- * as the first run, and make the same window loads, owner resolutions and
- * range tests as it, which the interpreter counts at each call and the run
+ * RegionLimit, a resource fault the harness counts as no verdict.  It runs
+ * under every dispatch strategy of the interpreter and every schedule of
+ * quanta below, each from a fresh start; a YIELD is resumed by the next
+ * call.  Every run must end the same way, with the same returned words or
+ * fault, after the same fuel: the VM is checked against itself.  Then, where
+ * the first run gave a verdict, it runs once more collecting at every
+ * reservation, one step at a time, under a root-map check that compares
+ * every frame's root map with the slots that hold references at each
+ * collection; that run must agree with the maps and end as the first did.
+ * Every run of every strategy and schedule also counts the instructions it
+ * starts at each PC, and must count the same as the first run, and make the
+ * same window loads, owner resolutions and range tests as it, which the
+ * interpreter counts at each call and the run
  * sums over its calls.  Given COUNTS, the runner writes there, when the
  * program ends, one line "PC COUNT" in decimal for each PC of the code
  * whose instruction the first run started, in order of PC.
@@ -60,17 +58,16 @@
  *	                  name in spec/isa; F the fuel the run spent, L, R
  *	                  and T the window loads, owner resolutions and
  *	                  range tests it made, each in decimal
- *	1  disagree       "disagree: ..." naming the mode and schedule whose
- *	                  run differs from the first run, or the root map,
+ *	1  disagree       "disagree: ..." naming the strategy and schedule
+ *	                  whose run differs from the first run, or the root map,
  *	                  PC and slot the check found wrong
  *	2  refused        "refused at admission: RULE...", "refused at
  *	                  verification: RULE..." or "refused at
  *	                  start: RULE", the rule's name in spec/image or
  *	                  spec/isa: code smlmc wrote that the runtime refuses
  *	                  is a compiler bug
- *	3  no verdict     "no verdict: fuel cap...": the first run spent
- *	                  FUEL_CAP fuel without ending, or ended within
- *	                  CAP_MARGIN of it and another run passed it
+ *	3  no verdict     "no verdict: fuel cap...": every run was left with a
+ *	                  step that costs more than is left of its cap
  *	4  usage          a usage error, a file that cannot be read or no
  *	                  memory; a diagnostic on standard error
  *
@@ -111,19 +108,10 @@ enum {
 
 /*
  * The most fuel one run may spend: far above the generator's common
- * programs, low enough that a run of single steps in six modes takes a
- * few seconds at most.
+ * programs, low enough that a run of single steps under every
+ * strategy takes a few seconds at most.
  */
 #define	FUEL_CAP	(UINT32_C(1) << 20)
-
-/*
- * How near the cap a first run may end and another run still pass it
- * without a disagreement: one paid run's advance, which block charging
- * asks for whole, and one step.  A run that passes the cap when the first
- * ended below FUEL_CAP - CAP_MARGIN spent more fuel than the first: the
- * modes disagree.
- */
-#define	CAP_MARGIN	((uint32_t)SMLM_ADVANCE_MAX + SMLM_ISA_MAXSTEP)
 
 /*
  * The most fuel the checked run may spend: it also pays for a collection
@@ -138,8 +126,7 @@ enum {
  * steps; then a fixed sweep, the engine's POLL among them; then one
  * derived from the input.  A call is never given less than the fuel the
  * step its previous call left pending needs, so every schedule makes
- * progress: under single steps each call commits one step, or one paid
- * run when block charging is on.
+ * progress: under single steps each call commits one step.
  */
 static const uint32_t	sweep[] = { FUEL_CAP, 1, 2, 3, 7, SMLM_ISA_POLL,
     100, 4096 };
@@ -208,15 +195,9 @@ typedef struct program {
 	size_t		 start_words;
 } program_t;
 
-/* The admitted code and its process's memory, in one mode. */
-typedef struct lent {
-	runner_lent_t	 held;
-	smlm_mode_t	 mode;
-} lent_t;
-
-static bool		 admit(const program_t *program, smlm_mode_t mode,
-			    lent_t *lent);
-static int		 checked(const program_t *program,
+static bool		 admit(const program_t *program,
+			    runner_lent_t *lent);
+static int		 checked(const runner_lent_t *lent,
 			    smlm_function_id_t entry, const end_t *first,
 			    const uint32_t *first_words,
 			    const uint64_t *first_counts, uint64_t *counts,
@@ -230,7 +211,8 @@ static uint32_t		 input_hash(const program_t *program,
 			    uint32_t entry);
 static void		 print_end(const char *prefix, const end_t *end,
 			    const uint32_t *words);
-static int		 run(const lent_t *lent, smlm_function_id_t entry,
+static int		 run(const runner_lent_t *lent,
+			    smlm_function_id_t entry, smlm_dispatch_t strategy,
 			    size_t schedule, uint32_t hash, end_t *end,
 			    uint64_t *counts);
 static bool		 write_counts(const char *path, const uint64_t *counts,
@@ -286,12 +268,9 @@ next_derived(derived_t *derived)
 	return (1 + (x >> 3) % 64);
 }
 
-/*
- * Admits the sections and lends their process's memory in mode
- * (runner_admit).
- */
+/* Admits the sections and lends their process's memory (runner_admit). */
 static bool
-admit(const program_t *program, smlm_mode_t mode, lent_t *lent)
+admit(const program_t *program, runner_lent_t *lent)
 {
 	smlm_sections_t sections = {
 		.table = program->table.bytes,
@@ -308,29 +287,29 @@ admit(const program_t *program, smlm_mode_t mode, lent_t *lent)
 		.start_words = program->start_words,
 	};
 
-	lent->mode = mode;
-	return (runner_admit(TOOL, &sections, mode.block_charging,
-	    &lent->held));
+	return (runner_admit(TOOL, &sections, lent));
 }
 
 /*
- * Starts the process of lent at entry and runs it under the schedule until
- * it ends or spends FUEL_CAP, writing the end, with the window work of all
- * its calls, to *end and the instructions
- * it starts at each PC to counts, one count for each unit of the code.
- * Returns
- * STATUS_ENDED, or STATUS_REFUSED, with the refusal printed, when the
- * start refuses the request.
+ * Starts the process of lent at entry and runs it with strategy under the
+ * schedule until it ends or its pending step costs more than is left of
+ * FUEL_CAP, writing the end, with the window work of all its calls, to *end
+ * and the instructions it starts at each PC to counts, one count for each
+ * unit of the code.  Every step is paid by its own price, so runs that make
+ * the same steps end, or stop short of the cap, at the same fuel whatever
+ * their calls.  Returns STATUS_ENDED, or STATUS_REFUSED, with the refusal
+ * printed, when the start refuses the request.
  */
 static int
-run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
-    uint32_t hash, end_t *end, uint64_t *counts)
+run(const runner_lent_t *lent, smlm_function_id_t entry,
+    smlm_dispatch_t strategy, size_t schedule, uint32_t hash, end_t *end,
+    uint64_t *counts)
 {
 	smlm_objects_storage_t objects_storage;
 	smlm_process_storage_t storage;
 	smlm_objects_t *objects;
 	smlm_process_t *process;
-	smlm_watch_t watch = { .what = TOOL, .mode = lent->mode };
+	smlm_watch_t watch = { .what = TOOL, .strategy = strategy };
 	smlm_call_work_t work;
 	smlm_pc_counts_t pc_counts;
 	derived_t derived = { .state = hash == 0 ? 1 : hash };
@@ -339,13 +318,18 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 	uint64_t spent;
 	uint32_t quantum, needed;
 
-	if (!runner_start(TOOL, &lent->held, entry, &objects_storage,
+	if (!runner_start(TOOL, lent, entry, &objects_storage,
 	    &storage, &objects, &process))
 		return (STATUS_REFUSED);
 	pc_counts = (smlm_pc_counts_t){ .counts = counts,
-	    .units = smlm_code_length(lent->held.code).raw };
+	    .units = smlm_code_length(lent->code).raw };
 	memset(counts, 0, (size_t)pc_counts.units * sizeof(*counts));
 	spent = 0;
+#ifdef SMLM_DIFFERENTIAL_SEED_DISAGREE
+	/* The seeded fault: the last strategy begins with one fuel spent. */
+	if (strategy == smlm_strategies[SMLM_STRATEGIES - 1])
+		spent = 1;
+#endif
 	needed = 0;
 	for (;;) {
 		quantum = schedule < SWEEP_COUNT ? sweep[schedule] :
@@ -382,7 +366,7 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 		case SMLM_ISA_RESULT_FAULTED:
 			*end = (end_t){ ENDING_FAULTED, (uint32_t)got.fault,
 			    spent, window,
-			    frames_of(process, lent->held.stack) };
+			    frames_of(process, lent->stack) };
 			return (STATUS_ENDED);
 		case SMLM_ISA_RESULT_HALTED:
 			*end = (end_t){ ENDING_HALTED, got.value, spent,
@@ -397,7 +381,7 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 
 /*
  * The root-map check: the program run once more, with the switch
- * strategy and block charging off so each call commits one step, collecting at every reservation, one step at a time,
+ * strategy, collecting at every reservation, one step at a time,
  * with every frame's root map compared with the shadow of its stack at
  * each collection.  It must find no disagreement and, where it ends within
  * FUEL_CAP, end as the first run did, with the same returned words or
@@ -411,7 +395,7 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
  * a check that did not finish is no pass.
  */
 static int
-checked(const program_t *program, smlm_function_id_t entry,
+checked(const runner_lent_t *lent, smlm_function_id_t entry,
     const end_t *first, const uint32_t *first_words,
     const uint64_t *first_counts, uint64_t *counts, uint32_t units)
 {
@@ -423,17 +407,14 @@ checked(const program_t *program, smlm_function_id_t entry,
 	smlm_objects_t *objects;
 	smlm_process_t *process;
 	smlm_call_t got;
-	lent_t lent;
 	end_t end;
 	uint64_t spent;
 	uint32_t pc;
 	int status;
 
-	if (!admit(program, (smlm_mode_t){ .strategy = SMLM_DISPATCH_SWITCH,
-	    .block_charging = false }, &lent) ||
-	    !runner_start(TOOL, &lent.held, entry, &objects_storage,
-	    &storage, &objects, &process)) {
-		/* Admitted and started in every mode already: a runner bug. */
+	if (!runner_start(TOOL, lent, entry, &objects_storage, &storage,
+	    &objects, &process)) {
+		/* Started under every strategy already: a runner bug. */
 		fputs(TOOL ": the checked run was refused\n", stderr);
 		exit(STATUS_USAGE);
 	}
@@ -445,8 +426,8 @@ checked(const program_t *program, smlm_function_id_t entry,
 	smlm_objects_collect_always(objects);
 	memset(counts, 0, (size_t)units * sizeof(*counts));
 	got = smlm_shadow_check(&(smlm_shadow_run_t){
-	    .process = process, .objects = objects, .code = lent.held.code,
-	    .stack = lent.held.stack, .words = words,
+	    .process = process, .objects = objects, .code = lent->code,
+	    .stack = lent->stack, .words = words,
 	    .stack_words = RUNNER_STACK_WORDS,
 	    .fuel_cap = CHECKED_FUEL_CAP, .pc_counts = &pc_counts }, &spent,
 	    &report);
@@ -462,7 +443,7 @@ checked(const program_t *program, smlm_function_id_t entry,
 		for (uint32_t i = 0; i < got.words && i < RUNNER_STACK_WORDS;
 		    i++)
 			if (words[i].kind == SMLM_SHADOW_REFERENCE)
-				lent.held.stack[i] = first_words[i];
+				lent->stack[i] = first_words[i];
 	if (got.result == SMLM_ISA_RESULT_RETURNED)
 		end = (end_t){ ENDING_RETURNED, got.words, first->fuel,
 		    first->window, { 0 } };
@@ -480,9 +461,9 @@ checked(const program_t *program, smlm_function_id_t entry,
 	} else if (end.ending == ENDING_CAPPED) {
 		puts("no verdict: fuel cap of the checked run");
 		status = STATUS_NO_VERDICT;
-	} else if (!same_end(first, first_words, &end, lent.held.stack)) {
+	} else if (!same_end(first, first_words, &end, lent->stack)) {
 		fputs("disagree: collecting at every reservation: ", stdout);
-		print_end("", &end, lent.held.stack);
+		print_end("", &end, lent->stack);
 		print_end("; first: ", first, first_words);
 		putchar('\n');
 		status = STATUS_DISAGREE;
@@ -496,7 +477,6 @@ checked(const program_t *program, smlm_function_id_t entry,
 		status = STATUS_DISAGREE;
 	}
 	free(words);
-	runner_release(&lent.held);
 	return (status);
 }
 
@@ -596,113 +576,81 @@ print_end(const char *prefix, const end_t *end, const uint32_t *words)
 }
 
 /*
- * Runs every mode under every schedule and compares each end, and the
- * instructions it starts at each PC, with the first run's; then the
- * checked run.  When all agree, writes the first run's counts to
- * counts_path, unless it is NULL.  Returns the exit status, its line
- * printed.
+ * Runs every strategy under every schedule and compares each end, one at
+ * the cap included, and the instructions it starts at each PC with the
+ * first run's; then the checked run, where the first run ended.  When all
+ * agree, writes the first run's counts to counts_path, unless it is NULL.
+ * Returns the exit status, its line printed.
  */
 static int
 runner(const program_t *program, uint32_t entry, const char *counts_path)
 {
-	lent_t lent;
+	runner_lent_t lent;
 	end_t first = { .ending = ENDING_CAPPED }, end;
-	uint64_t *first_counts = NULL, *counts = NULL;
-	uint32_t *first_words, hash, pc, units = 0;
-	size_t m, s;
-	bool capped;
+	uint64_t *first_counts, *counts;
+	uint32_t *first_words, hash, pc, units;
+	smlm_dispatch_t strategy;
+	size_t i, s;
 	int status;
 
+	if (!admit(program, &lent))
+		return (STATUS_REFUSED);
 	hash = input_hash(program, entry);
+	units = smlm_code_length(lent.code).raw;
 	first_words = calloc(RUNNER_STACK_WORDS, sizeof(*first_words));
-	if (first_words == NULL) {
-		fputs(TOOL ": out of memory\n", stderr);
-		return (STATUS_USAGE);
-	}
-	capped = false;
+	/* calloc(0, ...) may return NULL; one more costs nothing. */
+	first_counts = calloc((size_t)units + 1, sizeof(*first_counts));
+	counts = calloc((size_t)units + 1, sizeof(*counts));
 	status = STATUS_ENDED;
-	for (m = 0; m < SMLM_MODES && status == STATUS_ENDED; m++) {
-		if (!admit(program, smlm_mode_number(m), &lent))
-			status = STATUS_REFUSED;
-		else if (m == 0) {
-			units = smlm_code_length(lent.held.code).raw;
-			/* calloc(0, ...) may return NULL; one more costs nothing. */
-			first_counts = calloc((size_t)units + 1,
-			    sizeof(*first_counts));
-			counts = calloc((size_t)units + 1, sizeof(*counts));
-			if (first_counts == NULL || counts == NULL) {
-				fputs(TOOL ": out of memory\n", stderr);
-				status = STATUS_USAGE;
-			}
-		}
-		for (s = 0; s < SCHEDULES && status == STATUS_ENDED; s++) {
-			status = run(&lent, smlm_function_id(entry), s, hash,
-			    &end, m == 0 && s == 0 ? first_counts : counts);
-			if (status != STATUS_ENDED)
-				break;
-#ifdef SMLM_DIFFERENTIAL_SEED_DISAGREE
-			/* The seeded fault: the last mode spends one more. */
-			if (m == SMLM_MODES - 1)
-				end.fuel++;
-#endif
-			if (m == 0 && s == 0) {
-				first = end;
-				capped = end.ending == ENDING_CAPPED;
-				if (end.ending == ENDING_RETURNED)
-					memcpy(first_words, lent.held.stack,
-					    (size_t)end.payload *
-					    sizeof(*first_words));
-			} else if (capped) {
-				/* The first run gave no verdict to compare. */
-			} else if (end.ending == ENDING_CAPPED &&
-			    first.fuel > FUEL_CAP - CAP_MARGIN) {
-				/*
-				 * The first run ended so near the cap that a
-				 * paid run's advance could pass it: no verdict.
-				 */
-				capped = true;
-			} else if (!same_end(&first, first_words, &end,
-			    lent.held.stack)) {
-				printf("disagree: %s, block charging %s, "
-				    "schedule %zu: ",
-				    smlm_strategy_name(lent.mode.strategy),
-				    lent.mode.block_charging ? "on" : "off",
-				    s);
-				print_end("", &end, lent.held.stack);
-				print_end("; first: ", &first, first_words);
-				putchar('\n');
-				status = STATUS_DISAGREE;
-			} else if (memcmp(counts, first_counts,
-			    (size_t)units * sizeof(*counts)) != 0) {
-				pc = first_difference(counts, first_counts);
-				printf("disagree: %s, block charging %s, "
-				    "schedule %zu: instructions started at pc %lu "
-				    "%llu; first: %llu\n",
-				    smlm_strategy_name(lent.mode.strategy),
-				    lent.mode.block_charging ? "on" : "off", s,
-				    (unsigned long)pc,
-				    (unsigned long long)counts[pc],
-				    (unsigned long long)first_counts[pc]);
-				status = STATUS_DISAGREE;
-			}
-		}
-		runner_release(&lent.held);
+	if (first_words == NULL || first_counts == NULL || counts == NULL) {
+		fputs(TOOL ": out of memory\n", stderr);
+		status = STATUS_USAGE;
 	}
-	if (status == STATUS_ENDED && !capped)
-		status = checked(program, smlm_function_id(entry), &first,
-		    first_words, first_counts, counts, units);
-	if (status == STATUS_ENDED && capped) {
+	for (i = 0; i < SMLM_STRATEGIES * SCHEDULES && status == STATUS_ENDED;
+	    i++) {
+		strategy = smlm_strategies[i / SCHEDULES];
+		s = i % SCHEDULES;
+		status = run(&lent, smlm_function_id(entry), strategy, s,
+		    hash, &end, i == 0 ? first_counts : counts);
+		if (status != STATUS_ENDED)
+			break;
+		if (i == 0) {
+			first = end;
+			if (end.ending == ENDING_RETURNED)
+				memcpy(first_words, lent.stack,
+				    (size_t)end.payload * sizeof(*first_words));
+		} else if (!same_end(&first, first_words, &end, lent.stack)) {
+			printf("disagree: %s, schedule %zu: ",
+			    smlm_strategy_name(strategy), s);
+			print_end("", &end, lent.stack);
+			print_end("; first: ", &first, first_words);
+			putchar('\n');
+			status = STATUS_DISAGREE;
+		} else if (memcmp(counts, first_counts,
+		    (size_t)units * sizeof(*counts)) != 0) {
+			pc = first_difference(counts, first_counts);
+			printf("disagree: %s, schedule %zu: instructions "
+			    "started at pc %lu %llu; first: %llu\n",
+			    smlm_strategy_name(strategy), s,
+			    (unsigned long)pc, (unsigned long long)counts[pc],
+			    (unsigned long long)first_counts[pc]);
+			status = STATUS_DISAGREE;
+		}
+	}
+	if (status == STATUS_ENDED && first.ending == ENDING_CAPPED) {
 		puts("no verdict: fuel cap");
 		status = STATUS_NO_VERDICT;
-	} else if (status == STATUS_ENDED) {
-		if (counts_path != NULL &&
-		    !write_counts(counts_path, first_counts, units))
-			status = STATUS_USAGE;
-		else {
-			print_end("", &first, first_words);
-			putchar('\n');
-		}
+	} else if (status == STATUS_ENDED)
+		status = checked(&lent, smlm_function_id(entry), &first,
+		    first_words, first_counts, counts, units);
+	if (status == STATUS_ENDED && counts_path != NULL &&
+	    !write_counts(counts_path, first_counts, units))
+		status = STATUS_USAGE;
+	if (status == STATUS_ENDED) {
+		print_end("", &first, first_words);
+		putchar('\n');
 	}
+	runner_release(&lent);
 	free(first_words);
 	free(first_counts);
 	free(counts);

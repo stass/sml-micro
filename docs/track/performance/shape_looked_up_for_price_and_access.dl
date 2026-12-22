@@ -1,0 +1,12 @@
+item(id: :shape_looked_up_for_price_and_access, title: "An element or creation step looks its shape up twice: for its price and for its access", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    The price of an element or a creation step comes from the shape it names
+    (smlm_code_element_words(), smlm_code_creation_words(), runtime/src/admission.c), found by an
+    out-of-line lookup, and the access or the creation then finds the same shape again
+    (runtime/src/object.c). Every such step does both, since every step prices itself.
+    interp_shape_lookup_held_table covers the creation's own lookup, not the price's.
+    Found by records:reviews/2026-12-22-charging-mode-opus-max.md, finding 2.
+    """).
+  idea(name: :one_lookup_for_price_and_access, claim: "Looking the shape up once for each element and creation step, the price and the access reading the one result, saves about 55 cycles a step on the Alif DevKit's HP core and 93 on the nRF54L15; cycles per run of the tuning programs on both boards, before and after, settle it", verdict: :untested, evidence: "The figures are a reviewer's fit over eight programs, not a measurement; on a Mac host reading the price in line gained about 0.5 to 1 point.").
+}

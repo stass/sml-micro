@@ -5,8 +5,8 @@
 # with smlm_load and run by the engine, must return what the private bench
 # runner says the same image returns:
 #
-#   - by engine_runner, in one large grant, in grants that preempt it often,
-#     in single steps and with fuel charged by instruction;
+#   - by engine_runner, in one large grant, in grants that preempt it often
+#     and in single steps;
 #   - by engine_runner_collects, which collects at every collection point;
 #   - and smlm must run it to its end and exit 0 in silence.
 #
@@ -28,9 +28,9 @@ require "zlib"
 
 module Apps
   PROGRAMS = { "list" => "list", "richards" => "richards", "binary-trees" => "binary_trees" }.freeze
-  # Fuel of each grant, option bits (smlmicro.h: 1 single step, 2 no block
-  # charging), as engine_runner takes them.
-  RUNS = [[1_000_000_000, 0], [97, 0], [1000, 1], [1000, 2]].freeze
+  # Fuel of each grant, option bits (smlmicro.h: 1 single step), as
+  # engine_runner takes them.
+  RUNS = [[1_000_000_000, 0], [97, 0], [1000, 1]].freeze
   # Seconds after which a runner counts as hung.  The slowest takes about 45
   # on an idle host and several times that on a loaded one.
   DEADLINE = 600

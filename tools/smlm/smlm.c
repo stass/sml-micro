@@ -341,9 +341,7 @@ size_engine(const image_t images[], size_t count, smlm_config_t *cfg)
 	*cfg = (smlm_config_t){ .apps = (uint32_t)count };
 	fits = count <= UINT32_MAX;
 	for (size_t i = 0; fits && i < count; i++) {
-		err = smlm_load_demand(&images[i].sections,
-		    (cfg->options & SMLM_OPTION_NO_BLOCK_CHARGING) == 0,
-		    &demand);
+		err = smlm_load_demand(&images[i].sections, &demand);
 		if (err == SMLM_ERR_MEMORY) {
 			say(images[i].path, "not loaded: its process needs a "
 			    "block of 2 GiB or more, the most references span");

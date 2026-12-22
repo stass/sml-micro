@@ -29,19 +29,15 @@
  * second model of the instructions here would be a second copy of their meaning
  * to keep in step with the first.
  *
- * The reference runs in one fixed mode, the switch strategy with every step
- * paying for itself (support.h), whatever is under test.  Every test that
- * compares calls with the reference runs its program in a lineup: one
- * process in each of the six modes (each dispatch strategy with block fuel
- * charging off and on) under the same quanta, all compared with
- * each other and with the reference after every call.  So the strategies
- * and the two charging settings are compared call by call, against a
- * reference whose mode is that of the first process but whose schedule, a
+ * The reference runs under one fixed strategy, the switch (support.h),
+ * whatever is under test.  Every test that compares calls with the reference
+ * runs its program in a lineup: one process under each dispatch strategy, all
+ * under the same quanta and compared with each other and with the reference
+ * after every call.  So the strategies are compared call by call, against a
+ * reference whose strategy is that of the first process but whose schedule, a
  * single step per call, is independent of every quantum under test.  Those
- * tests run once; the tests that check one
- * process at a time run in each mode (modes.h).  Code is admitted only by
- * open_process(), which derives the advances when the mode it is given has
- * block charging on.
+ * tests run once; the tests that check one process at a time run under each
+ * strategy (strategies.h).  Code is admitted only by open_process().
  *
  * A seeded failure of a check is an edited program, or an adapter put around
  * the interpreter that breaks the contract; none needs an option in the
@@ -51,7 +47,7 @@
  * that a call leave them byte-identical.  So a build of the runtime that
  * dispatches steps another way runs these tests unchanged.  Every call is
  * watched (support.h): one that escapes its fuel and never returns aborts
- * the test, naming the program, the seed, the mode and the call.
+ * the test, naming the program, the seed, the strategy and the call.
  *
  * The random tests run a fixed range of seeds.  A failure prints its seed,
  * and SMLM_SEED=<seed> in the environment runs that seed alone;
@@ -69,7 +65,7 @@
 #include "instr.h"
 #include "interp.h"
 #include "memory.h"
-#include "modes.h"
+#include "strategies.h"
 #include "smlm_admission_vectors.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -96,8 +92,8 @@
 #define	SEEDS		2000
 
 /*
- * The code units a program of this file can hold, room for a run longer
- * than an entry of the advances holds, and the largest frame.
+ * The code units a program of this file can hold, room for the steps
+ * of two windows and more, and the largest frame.
  */
 #define	CODE_ROOM	512
 #define	MAX_FRAME	256
@@ -422,11 +418,10 @@ sections_of(const program_t *p)
 
 /*
  * A process and what it is lent: the storage of its admitted code, which
- * this file keeps to read instructions from, the advances of that code when
- * its mode has block charging on (else NULL), its process storage and a
- * stack of exactly its entry function's frame.  The advances and the stack
- * are allocations of exactly their size, so that an access past one is a
- * sanitizer report.  watch holds its mode and names its next call for the
+ * this file keeps to read instructions from, its process storage and a stack
+ * of exactly its entry function's frame, an allocation of exactly its size,
+ * so that an access past it is a sanitizer report.  watch holds its strategy
+ * and names its next call for the
  * watchdog (support.h); call() counts the calls, and keeps the fuel work of
  * the last in work and its polls, which it can stop, in polls.  A process
  * that has opened stays where it is: watch points at its polls.
@@ -437,7 +432,6 @@ struct process {
 	smlm_code_storage_t	 code_storage;
 	smlm_process_storage_t	 storage;
 	const smlm_code_t	*code;
-	smlm_advance_t		*advances;
 	smlm_memory_t		*memory;
 	smlm_process_t		*process;
 	uint32_t		*stack;
@@ -452,26 +446,23 @@ struct process {
 static void
 close_process(process_t *p)
 {
-	free(p->advances);
 	free(p->memory);
 	free(p->stack);
-	p->advances = NULL;
 	p->memory = NULL;
 	p->stack = NULL;
 }
 
 /*
- * Admits the sections in the role, with advances when the mode has block
- * charging on, makes the object memory of code with a constant section
- * (memory.h), whose heap holds a byte string of owner_bytes when heap
- * is set, and starts the entry function on a stack of its frame, with the
- * scratch size given, to run in the mode.  Returns false, holding nothing
- * to close, if admission, the object memory or the start refuses, or if
- * the frame is larger than MAX_FRAME.  The sections must outlive the
- * process.  This is the one place this file admits code.
+ * Admits the sections in the role, makes the object memory of code with a
+ * constant section (memory.h), whose heap holds a byte string of owner_bytes
+ * when heap is set, and starts the entry function on a stack of its frame,
+ * with the scratch size given, to run under the strategy.  Returns false,
+ * holding nothing to close, if admission, the object memory or the start
+ * refuses, or if the frame is larger than MAX_FRAME.  The sections must
+ * outlive the process.  This is the one place this file admits code.
  */
 static bool
-open_process(smlm_mode_t mode, smlm_isa_role_t role,
+open_process(smlm_dispatch_t strategy, smlm_isa_role_t role,
     const smlm_sections_t *sections, uint32_t entry, uint32_t stack_words,
     uint32_t scratch, bool heap, process_t *p)
 {
@@ -479,27 +470,22 @@ open_process(smlm_mode_t mode, smlm_isa_role_t role,
 	smlm_refusal_t refusal;
 	smlm_sections_t lent;
 	uint8_t *map;
-	size_t count, map_bytes;
+	size_t map_bytes;
 	uint32_t owner;
 	bool admitted;
 
 	p->polls = (smlm_polls_t){ .count = 0 };
 	p->unobserved = false;
-	p->watch = (smlm_watch_t){ .mode = mode, .polls = &p->polls };
+	p->watch = (smlm_watch_t){ .strategy = strategy, .polls = &p->polls };
 	map_bytes = smlm_admission_scratch_bytes(sections->code_bytes);
 	map = smlm_unit_alloc(map_bytes);
 	/* Every bit set: admission must clear the map it is lent. */
 	memset(map, 0xFF, map_bytes);
-	p->advances = NULL;
-	count = smlm_admission_advance_count(sections->code_bytes);
-	if (mode.block_charging) {
-		p->advances = smlm_unit_alloc(count * sizeof(*p->advances));
-	}
 	p->memory = smlm_unit_alloc(sizeof(*p->memory));
 	lent = *sections;
 	admitted = smlm_memory_lend(p->memory, &lent) &&
-	    smlm_admit(role, &lent, map, map_bytes, p->advances,
-	    count, &p->code_storage, &p->code, &refusal) == SMLM_ADMITTED &&
+	    smlm_admit(role, &lent, map, map_bytes, &p->code_storage,
+	    &p->code, &refusal) == SMLM_ADMITTED &&
 	    smlm_memory_open(p->memory, p->code);
 	free(map);
 	p->stack = NULL;
@@ -548,7 +534,7 @@ vector_sections(const smlm_vector_t *program)
 	});
 }
 
-/* A process of spec/isa in the mode being run, named for the watchdog. */
+/* A process of spec/isa under the strategy run now, named for the watchdog. */
 static bool
 open_vector(const smlm_process_vector_t *v, const smlm_vector_t *program,
     process_t *p)
@@ -556,7 +542,7 @@ open_vector(const smlm_process_vector_t *v, const smlm_vector_t *program,
 	smlm_sections_t sections;
 
 	sections = vector_sections(program);
-	if (!open_process(smlm_mode(), program->role, &sections, v->entry,
+	if (!open_process(smlm_strategy(), program->role, &sections, v->entry,
 	    v->stack_words, v->scratch, false, p))
 		return (false);
 	p->watch.what = v->name;
@@ -578,9 +564,10 @@ struct interp {
 };
 
 /*
- * A call of p in its mode, its fuel work kept in p->work.  With p->unobserved
- * set nothing is told of its polls, so its steps draw where nothing observes
- * them; its work still counts the polls, and p->polls holds none.
+ * A call of p under its strategy, its fuel work kept in p->work.  With
+ * p->unobserved set nothing is told of its polls, so its steps draw where
+ * nothing observes them; its work still counts the polls, and p->polls holds
+ * none.
  */
 static smlm_call_t
 call(interp_t *in, process_t *p, uint32_t quantum)
@@ -641,36 +628,33 @@ one_more_left(interp_t *self SMLM_UNUSED, const smlm_watch_t *watch,
 }
 
 /*
- * A seeded failure in one mode: under the tail strategy with block charging
- * on, a call that spent fuel reports one more fuel left than it did.
+ * A seeded failure under one strategy: under the tail strategy, a call that
+ * spent fuel reports one more fuel left than it did.
  */
 static smlm_call_t
-tail_charged_one_more_left(interp_t *self, const smlm_watch_t *watch,
+tail_one_more_left(interp_t *self, const smlm_watch_t *watch,
     smlm_process_t *process, smlm_fuel_t quantum, smlm_call_work_t *work)
 {
-	if (watch->mode.strategy == SMLM_DISPATCH_TAIL &&
-	    watch->mode.block_charging)
+	if (watch->strategy == SMLM_DISPATCH_TAIL)
 		return (one_more_left(self, watch, process, quantum, work));
 	return (smlm_watched_interpret(watch, process, quantum, work,
 	    NULL));
 }
 
 /*
- * A seeded failure in one mode: under the goto strategy with block charging
- * on, a call reports one more charge of a run than it made.
+ * A seeded failure under one strategy: under the goto strategy, a call
+ * reports one more check of a step than it made.
  */
 static smlm_call_t
-goto_charged_one_more_charge(interp_t *self SMLM_UNUSED,
-    const smlm_watch_t *watch, smlm_process_t *process, smlm_fuel_t quantum,
-    smlm_call_work_t *work)
+goto_one_more_check(interp_t *self SMLM_UNUSED, const smlm_watch_t *watch,
+    smlm_process_t *process, smlm_fuel_t quantum, smlm_call_work_t *work)
 {
 	smlm_call_t got;
 
 	got = smlm_watched_interpret(watch, process, quantum, work,
 	    NULL);
-	if (watch->mode.strategy == SMLM_DISPATCH_GOTO &&
-	    watch->mode.block_charging)
-		work->run_charges++;
+	if (watch->strategy == SMLM_DISPATCH_GOTO)
+		work->step_checks++;
 	return (got);
 }
 
@@ -1471,7 +1455,7 @@ random_schedule(rng_t *r, uint32_t *quanta)
 
 /*
  * A promise broken, or none (promise NULL), with the process that broke it
- * named for a report: a mode of a lineup, the reference, or the lineup when
+ * named for a report: a strategy of a lineup, the reference, or the lineup when
  * no one process did.
  */
 typedef struct breach breach_t;
@@ -1556,23 +1540,22 @@ static const char not_the_reference_work[] =
 static const char not_the_reference_polls[] =
     "the polls are not where the reference's steps put them";
 static const char not_the_first_answer[] =
-    "the answer differs from the first mode's";
+    "the answer differs from the first strategy's";
 static const char not_the_first_polls[] =
-    "the polls differ from the first mode's";
+    "the polls differ from the first strategy's";
 
 /*
- * A program run in every mode against one reference: under_test holds a
- * process in each mode, in the order of smlm_mode_number(), all under the
- * same quanta, and reference a process of the same program in the
- * reference mode (support.h) under the single-step schedule, which
- * reference_steps drives.  The processes under test are called through
- * in, which a seeded failure replaces and which must keep no state from
- * one call to the next, since all six share it; the reference is always
- * called through honest.  spent is the fuel each process under test has
- * spent, and end the end they returned once ended is set.
- * reference_steps points into the lineup, so an open lineup is never
- * copied.  A run stops at MAX_FUEL, so neither the modes nor the reference
- * are compared past it.
+ * A program run under every strategy against one reference: under_test holds
+ * a process under each, in the order of smlm_strategies, all under the same
+ * quanta, and reference a process of the same program under the reference
+ * strategy (support.h) and the single-step schedule, which reference_steps
+ * drives.  The processes under test are called through in, which a seeded
+ * failure replaces and which must keep no state from one call to the next,
+ * since all of them share it; the reference is always called through honest.
+ * spent is the fuel each process under test has spent, and end the end they
+ * returned once ended is set.  reference_steps points into the lineup, so an
+ * open lineup is never copied.  A run stops at MAX_FUEL, so nothing is
+ * compared past it.
  */
 typedef struct lineup lineup_t;
 
@@ -1580,7 +1563,7 @@ struct lineup {
 	interp_t	*in;
 	interp_t	 honest;
 	costs_t		 costs;
-	process_t	 under_test[SMLM_MODES];
+	process_t	 under_test[SMLM_STRATEGIES];
 	process_t	 reference;
 	stepper_t	 reference_steps;
 	smlm_call_t	 end;
@@ -1605,9 +1588,7 @@ breach(const lineup_t *l, const process_t *p, const char *promise)
 		snprintf(b.culprit, sizeof(b.culprit), "the reference");
 	else
 		snprintf(b.culprit, sizeof(b.culprit),
-		    "%s, block charging %s",
-		    smlm_strategy_name(p->watch.mode.strategy),
-		    p->watch.mode.block_charging ? "on" : "off");
+		    "%s", smlm_strategy_name(p->watch.strategy));
 	return (b);
 }
 
@@ -1627,20 +1608,20 @@ open_lineup(lineup_t *l, interp_t *in, const char *what, uint64_t seed,
 
 	*l = (lineup_t){ .in = in, .honest = { .run = honest } };
 	l->costs = table_costs();
-	if (!open_process(smlm_reference_mode, SMLM_ISA_ROLE_TEST, sections,
+	if (!open_process(SMLM_REFERENCE_STRATEGY, SMLM_ISA_ROLE_TEST, sections,
 	    entry, stack_words, scratch, heap, &l->reference))
 		return (false);
 	l->reference.watch.what = what;
 	l->reference.watch.seed = seed;
-	for (opened = 0; opened < SMLM_MODES; opened++) {
-		if (!open_process(smlm_mode_number(opened), SMLM_ISA_ROLE_TEST,
+	for (opened = 0; opened < SMLM_STRATEGIES; opened++) {
+		if (!open_process(smlm_strategies[opened], SMLM_ISA_ROLE_TEST,
 		    sections, entry, stack_words, scratch, heap,
 		    &l->under_test[opened]))
 			break;
 		l->under_test[opened].watch.what = what;
 		l->under_test[opened].watch.seed = seed;
 	}
-	if (opened < SMLM_MODES) {
+	if (opened < SMLM_STRATEGIES) {
 		while (opened > 0)
 			close_process(&l->under_test[--opened]);
 		close_process(&l->reference);
@@ -1656,7 +1637,7 @@ close_lineup(lineup_t *l)
 {
 	size_t i;
 
-	for (i = 0; i < SMLM_MODES; i++)
+	for (i = 0; i < SMLM_STRATEGIES; i++)
 		close_process(&l->under_test[i]);
 	close_process(&l->reference);
 }
@@ -1669,16 +1650,16 @@ close_lineup(lineup_t *l)
  * polls.  *got is the first process's answer.
  */
 static breach_t
-call_every_mode(lineup_t *l, uint32_t quantum, smlm_call_t *got)
+call_every_strategy(lineup_t *l, uint32_t quantum, smlm_call_t *got)
 {
-	smlm_call_t answers[SMLM_MODES];
+	smlm_call_t answers[SMLM_STRATEGIES];
 	snapshot_t before;
 	process_t *p;
 	uint32_t cost;
 	size_t i;
 	const char *promise;
 
-	for (i = 0; i < SMLM_MODES; i++) {
+	for (i = 0; i < SMLM_STRATEGIES; i++) {
 		p = &l->under_test[i];
 		cost = l->ended ? 0 : pending_cost(p, &l->costs);
 		if (!l->ended && quantum < cost)
@@ -1711,24 +1692,18 @@ call_every_mode(lineup_t *l, uint32_t quantum, smlm_call_t *got)
 }
 
 /*
- * Tells each mode's model of l the reference's pending step, before which
+ * Tells the model of l's call the reference's pending step, before which
  * the call has spent spent; stopped, that the call was stopped at it.
  */
 static void
-work_steps(const lineup_t *l, smlm_work_model_t *models, uint32_t spent,
+work_step(const lineup_t *l, smlm_work_model_t *model, uint32_t spent,
     bool stopped)
 {
-	smlm_work_pending_t s = {
-		.pc = smlm_process_pc(l->reference.process).raw,
-		.op = pending_op(&l->reference),
+	smlm_work_step(model, &(smlm_work_pending_t){
 		.price = pending_cost(&l->reference, &l->costs),
 		.spent = spent,
 		.stopped = stopped,
-	};
-	size_t i;
-
-	for (i = 0; i < SMLM_MODES; i++)
-		smlm_work_step(&models[i], &s);
+	});
 }
 
 /*
@@ -1736,24 +1711,22 @@ work_steps(const lineup_t *l, smlm_work_model_t *models, uint32_t spent,
  * the reference is stepped to the fuel the processes under test have now
  * spent, which it must reach exactly, and each of them must be in its
  * saved state and have done the fuel work and made the polls that the
- * reference's steps imply in its mode (support.h); a first end must be the
+ * reference's steps imply (support.h); a first end must be the
  * reference's end.
  */
 static breach_t
 catch_up_reference(lineup_t *l, uint32_t quantum, const smlm_call_t *got)
 {
-	smlm_work_model_t models[SMLM_MODES];
+	smlm_work_model_t model = smlm_work_begin(quantum);
 	stepper_t *s;
 	uint32_t begun;
 	size_t i;
 	const char *promise;
 
-	for (i = 0; i < SMLM_MODES; i++)
-		models[i] = smlm_work_begin(l->under_test[i].advances, quantum);
 	s = &l->reference_steps;
 	begun = s->spent;
 	while (!s->ended && s->spent < l->spent) {
-		work_steps(l, models, s->spent - begun, false);
+		work_step(l, &model, s->spent - begun, false);
 		promise = single_step(s);
 		if (promise != NULL)
 			return (breach(l, &l->reference, promise));
@@ -1761,21 +1734,21 @@ catch_up_reference(lineup_t *l, uint32_t quantum, const smlm_call_t *got)
 	/* The processes under test agree, so a fuel no step ends is theirs. */
 	if (s->spent != l->spent)
 		return (breach(l, NULL, not_the_reference));
-	for (i = 0; i < SMLM_MODES; i++)
+	for (i = 0; i < SMLM_STRATEGIES; i++)
 		if (!same_state(&l->under_test[i], &l->reference))
 			return (breach(l, &l->under_test[i],
 			    not_the_reference));
 	if (got->result == SMLM_ISA_RESULT_OUT_OF_FUEL ||
 	    got->result == SMLM_ISA_RESULT_STOPPED)
-		work_steps(l, models, s->spent - begun,
+		work_step(l, &model, s->spent - begun,
 		    got->result == SMLM_ISA_RESULT_STOPPED);
-	for (i = 0; i < SMLM_MODES; i++)
+	for (i = 0; i < SMLM_STRATEGIES; i++)
 		if (!l->under_test[i].unobserved &&
-		    !smlm_same_polls(&l->under_test[i].polls, &models[i].polls))
+		    !smlm_same_polls(&l->under_test[i].polls, &model.polls))
 			return (breach(l, &l->under_test[i],
 			    not_the_reference_polls));
-	for (i = 0; i < SMLM_MODES; i++)
-		if (!smlm_same_work(&l->under_test[i].work, &models[i].work))
+	for (i = 0; i < SMLM_STRATEGIES; i++)
+		if (!smlm_same_work(&l->under_test[i].work, &model.work))
 			return (breach(l, &l->under_test[i],
 			    not_the_reference_work));
 	if (smlm_is_end(got->result) && !l->ended) {
@@ -1797,7 +1770,7 @@ lineup_call(lineup_t *l, uint32_t quantum, smlm_call_t *got)
 {
 	breach_t b;
 
-	b = call_every_mode(l, quantum, got);
+	b = call_every_strategy(l, quantum, got);
 	if (b.promise != NULL)
 		return (b);
 	l->spent += quantum - got->left.raw;
@@ -1829,7 +1802,7 @@ run_with_stops(interp_t *in, const char *what, uint64_t seed,
 	}
 	while (v.breach.promise == NULL && v.calls < count &&
 	    l.spent < MAX_FUEL) {
-		for (i = 0; stops != NULL && i < SMLM_MODES; i++) {
+		for (i = 0; stops != NULL && i < SMLM_STRATEGIES; i++) {
 			l.under_test[i].polls.stops = true;
 			l.under_test[i].polls.stop_from = stops[v.calls];
 		}
@@ -1927,10 +1900,10 @@ test_equal_prefixes(smlm_unit_t *unit)
  * adapter that reports one more fuel left than a call returned claims a
  * fuel at which the reference is in another state: the call of 16 halts
  * after 13, and the adapter claims 12, at which the reference is ready at
- * the HALT.  The same lie told in one mode alone, tail with block charging
- * on, is an answer that differs from the first mode's, and a charge of a
- * run more told by goto with block charging on is fuel work that the
- * reference's steps do not imply; both name the mode that lied.  Honest,
+ * the HALT.  The same lie told under tail alone is an answer that differs
+ * from the first strategy's, and a check of a step more told by goto is fuel
+ * work that the reference's steps do not imply; both name the strategy that
+ * lied.  Honest,
  * the same schedule passes.
  */
 static void
@@ -1939,8 +1912,8 @@ test_equal_prefixes_seeded_failure(smlm_unit_t *unit)
 	static const uint32_t quanta[] = { 16 };
 	smlm_sections_t sections;
 	interp_t in = { .run = honest }, liar = { .run = one_more_left },
-	    tail_liar = { .run = tail_charged_one_more_left },
-	    goto_liar = { .run = goto_charged_one_more_charge };
+	    tail_liar = { .run = tail_one_more_left },
+	    goto_liar = { .run = goto_one_more_check };
 	verdict_t got;
 
 	sections = vector_sections(
@@ -1956,21 +1929,19 @@ test_equal_prefixes_seeded_failure(smlm_unit_t *unit)
 
 	got = run_against_reference(&tail_liar, "golden", 0, &sections, 0, quanta, 1);
 	SMLM_CHECK(unit, got.breach.promise == not_the_first_answer);
-	SMLM_CHECK(unit, strcmp(got.breach.culprit,
-	    "tail, block charging on") == 0);
+	SMLM_CHECK(unit, strcmp(got.breach.culprit, "tail") == 0);
 
 	got = run_against_reference(&goto_liar, "golden", 0, &sections, 0, quanta, 1);
 	SMLM_CHECK(unit, got.breach.promise == not_the_reference_work);
-	SMLM_CHECK(unit, strcmp(got.breach.culprit,
-	    "goto, block charging on") == 0);
+	SMLM_CHECK(unit, strcmp(got.breach.culprit, "goto") == 0);
 }
 
 /*
- * A seeded failure in every mode with block charging on: a call that ends
- * out of fuel reports one more check of a single step than it made.
+ * A seeded failure under every strategy: a call that ends out of fuel
+ * reports one more check of a step than it made.
  */
 static smlm_call_t
-charged_one_more_check(interp_t *self SMLM_UNUSED,
+out_of_fuel_one_more_check(interp_t *self SMLM_UNUSED,
     const smlm_watch_t *watch, smlm_process_t *process, smlm_fuel_t quantum,
     smlm_call_work_t *work)
 {
@@ -1978,20 +1949,17 @@ charged_one_more_check(interp_t *self SMLM_UNUSED,
 
 	got = smlm_watched_interpret(watch, process, quantum, work,
 	    NULL);
-	if (watch->mode.block_charging &&
-	    got.result == SMLM_ISA_RESULT_OUT_OF_FUEL)
+	if (got.result == SMLM_ISA_RESULT_OUT_OF_FUEL)
 		work->step_checks++;
 	return (got);
 }
 
 /*
  * The fuel work of every call is exact, the calls that end out of fuel
- * included: the golden program under quanta of 5 runs out of fuel at the
- * first check point, whose advance of 6 does not fit, and goes on step by
- * step.  An adapter that adds a check to each such call with block
- * charging on, the same in every strategy, is fuel work the reference's
- * steps do not imply, and the first such mode is named.  Honest, the same
- * schedule passes.
+ * included: the golden program runs out of fuel under quanta of 5.  An
+ * adapter that adds a check to each such call, the same under every strategy,
+ * is fuel work the reference's steps do not imply, and the first strategy is
+ * named.  Honest, the same schedule passes.
  */
 static void
 test_exact_work_seeded_failure(smlm_unit_t *unit)
@@ -1999,7 +1967,7 @@ test_exact_work_seeded_failure(smlm_unit_t *unit)
 	static const uint32_t quanta[] = { 5, 5, 5, 5 };
 	smlm_sections_t sections;
 	interp_t in = { .run = honest },
-	    liar = { .run = charged_one_more_check };
+	    liar = { .run = out_of_fuel_one_more_check };
 	verdict_t got;
 
 	sections = vector_sections(
@@ -2011,8 +1979,7 @@ test_exact_work_seeded_failure(smlm_unit_t *unit)
 	got = run_against_reference(&liar, "golden", 0, &sections, 0,
 	    quanta, COUNT(quanta));
 	SMLM_CHECK(unit, got.breach.promise == not_the_reference_work);
-	SMLM_CHECK(unit, strcmp(got.breach.culprit,
-	    "switch, block charging on") == 0);
+	SMLM_CHECK(unit, strcmp(got.breach.culprit, "switch") == 0);
 	SMLM_CHECK_EQ(unit, got.calls, 0);
 }
 
@@ -2395,7 +2362,7 @@ static const string_t strings[] = {
  * the owner word is the reference word of one of strings[], and offset +
  * displacement + width is at most its extent.  Then the HALT returns the
  * window's bits, the first most significant, and otherwise LDW faults with
- * Bounds at its PC.  The lineup's comparison makes every mode and the
+ * Bounds at its PC.  The lineup's comparison makes every strategy and the
  * reference agree; the watchdog names the calls what, with the seed.
  * Returns what went wrong, if anything; *reads is whether the window was
  * expected to read.
@@ -2536,61 +2503,42 @@ test_hostile_owner(smlm_unit_t *unit)
 }
 
 /*
- * The counting test of block fuel charging: the golden program, run with one
- * quantum of 13, halts with 6.  With advances it pays 6 at PC 0, 3 at PC 6
- * twice and 1 at PC 10, four charges, and checks the fuel of no single step;
- * without them it checks each of its thirteen steps and pays no run.
+ * The counting test of the fuel work: a call that needs no draw checks the
+ * fuel once for each step, whatever the steps are, and polls never.  The
+ * golden program halts with 6 after thirteen steps; LI and RET of one word
+ * are two; and a CALL, its callee and the return through both are six.
  */
 static void
 test_fuel_work(smlm_unit_t *unit)
 {
+	static const struct {
+		const char	*name;
+		uint32_t	 quantum, steps;
+	} runs[] = {
+		{ "isa/golden/golden", 13, 13 },
+		{ "isa/ret/ret_in_place", 5, 2 },
+		{ "isa/calls/call_sum", 14, 6 },
+	};
 	const smlm_process_vector_t *v;
 	interp_t in = { .run = honest };
 	smlm_call_t got;
 	process_t p;
-	bool charging;
 
-	charging = smlm_mode().block_charging;
-	v = smlm_process_vector_named("isa/golden/golden");
-	SMLM_CHECK(unit, open_vector(v, v->program, &p));
-	got = call(&in, &p, 13);
-	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
-	SMLM_CHECK_EQ(unit, got.value, 6);
-	SMLM_CHECK_EQ(unit, got.left.raw, 0);
-	SMLM_CHECK_EQ(unit, (intmax_t)p.work.run_charges, charging ? 4 : 0);
-	SMLM_CHECK_EQ(unit, (intmax_t)p.work.step_checks, charging ? 0 : 13);
-	close_process(&p);
-
-	/*
-	 * A function whose last run
-	 * ends in a RET of one word (LI r0,4; RET r0,1, price 1 + 4) is paid
-	 * by one charge, the price plus a count being fixed.
-	 */
-	v = smlm_process_vector_named("isa/ret/ret_in_place");
-	SMLM_CHECK(unit, open_vector(v, v->program, &p));
-	got = call(&in, &p, 5);
-	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_RETURNED);
-	SMLM_CHECK_EQ(unit, got.left.raw, 0);
-	SMLM_CHECK_EQ(unit, (intmax_t)p.work.run_charges, charging ? 1 : 0);
-	SMLM_CHECK_EQ(unit, (intmax_t)p.work.step_checks, charging ? 0 : 2);
-	close_process(&p);
-
-	/*
-	 * A CALL and a RET below the entry frame each end their run: LI, LI
-	 * and CALL (5), ADD and RET in the callee (5), RET in the caller (4).
-	 */
-	v = smlm_process_vector_named("isa/calls/call_sum");
-	SMLM_CHECK(unit, open_vector(v, v->program, &p));
-	got = call(&in, &p, 14);
-	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_RETURNED);
-	SMLM_CHECK_EQ(unit, got.left.raw, 0);
-	SMLM_CHECK_EQ(unit, (intmax_t)p.work.run_charges, charging ? 3 : 0);
-	SMLM_CHECK_EQ(unit, (intmax_t)p.work.step_checks, charging ? 0 : 6);
-	close_process(&p);
+	for (size_t i = 0; i < COUNT(runs); i++) {
+		v = smlm_process_vector_named(runs[i].name);
+		SMLM_CHECK(unit, open_vector(v, v->program, &p));
+		got = call(&in, &p, runs[i].quantum);
+		SMLM_CHECK(unit, smlm_is_end(got.result));
+		SMLM_CHECK_EQ(unit, got.left.raw, 0);
+		SMLM_CHECK_EQ(unit, (intmax_t)p.work.step_checks,
+		    runs[i].steps);
+		SMLM_CHECK_EQ(unit, (intmax_t)p.work.polls, 0);
+		close_process(&p);
+	}
 }
 
 /*
- * A process of a program of this file in the mode being run: admitted in
+ * A process of a program of this file under the strategy being run: admitted in
  * the test role, started at function 0 with no heap string and no scratch.
  */
 static bool
@@ -2599,38 +2547,15 @@ open_program(const program_t *program, process_t *p)
 	smlm_sections_t sections;
 
 	sections = sections_of(program);
-	return (open_process(smlm_mode(), SMLM_ISA_ROLE_TEST, &sections, 0, 0, 0,
+	return (open_process(smlm_strategy(), SMLM_ISA_ROLE_TEST, &sections, 0, 0, 0,
 	    false, p));
 }
 
 /*
- * One call of quantum q on a fresh process of the program (open_program),
- * its answer in *got and its fuel work in *work.
- */
-static bool
-one_call(const program_t *program, uint32_t q, smlm_call_t *got,
-    smlm_call_work_t *work)
-{
-	interp_t in = { .run = honest };
-	process_t p;
-
-	if (!open_program(program, &p))
-		return (false);
-	*got = call(&in, &p, q);
-	*work = p.work;
-	close_process(&p);
-	return (true);
-}
-
-/*
- * Two LIs,
- * then a TAILCALL of thirteen words, price 16, to a function whose frame
+ * Two LIs, then a TAILCALL of thirteen words, price 16, to a function whose frame
  * does not fit the stack.  A quantum of the LIs' prices plus 15 commits the
  * LIs and runs out of fuel needing 16; plus 16, the TAILCALL faults with
- * StackLimit, leaving no fuel and the stack as the LIs left it.  With
- * block charging on, the second is a paid run of 18 whose last step
- * faults and gives nothing back: a give-back of the row's cost alone
- * leaves 13.
+ * StackLimit, leaving no fuel and the stack as the LIs left it.
  */
 static void
 test_tail_call_fault(smlm_unit_t *unit)
@@ -2664,31 +2589,33 @@ test_tail_call_fault(smlm_unit_t *unit)
 }
 
 /*
- * A quantum below a run's advance but at least the price of its first step:
- * LEAVE then HALT, with no region
- * open, has an advance of 3.  Quanta of 0 and 1 are out of fuel needing 2;
- * quanta of 2, 3 and 4 fault with RegionLimit, leaving 0, 1 and 2.  A check
- * point that answered out of fuel with the advance as the need would fail
- * at a quantum of 2.
+ * A fault is found by a step that has been paid for: LEAVE, of price 2, then
+ * HALT, with no region open.  Quanta of 0 and 1 are out of fuel needing 2 and
+ * change nothing; quanta of 2, 3 and 4 fault with RegionLimit, leaving 0, 1
+ * and 2.
  */
 static void
-test_run_that_does_not_fit(smlm_unit_t *unit)
+test_fault_is_paid(smlm_unit_t *unit)
 {
+	interp_t in = { .run = honest };
 	program_t program;
+	snapshot_t before;
 	smlm_call_t got;
-	smlm_call_work_t work;
-	uint32_t q;
+	process_t p;
 
 	begin(&program, 0);
 	emit(&program, SMLM_ISA_OPCODE_LEAVE, 0, 0, 0);
 	emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
-	for (q = 0; q <= 4; q++) {
-		SMLM_CHECK(unit, one_call(&program, q, &got, &work));
+	for (uint32_t q = 0; q <= 4; q++) {
+		SMLM_CHECK(unit, open_program(&program, &p));
+		take(&p, &before);
+		got = call(&in, &p, q);
 		if (q < 2) {
 			SMLM_CHECK_EQ(unit, got.result,
 			    SMLM_ISA_RESULT_OUT_OF_FUEL);
 			SMLM_CHECK_EQ(unit, got.needed.raw, 2);
 			SMLM_CHECK_EQ(unit, got.left.raw, q);
+			SMLM_CHECK(unit, unchanged(&p, &before));
 		} else {
 			SMLM_CHECK_EQ(unit, got.result,
 			    SMLM_ISA_RESULT_FAULTED);
@@ -2696,24 +2623,22 @@ test_run_that_does_not_fit(smlm_unit_t *unit)
 			    SMLM_ISA_FAULT_REGION_LIMIT);
 			SMLM_CHECK_EQ(unit, got.left.raw, q - 2);
 		}
+		close_process(&p);
 	}
 }
 
 /*
- * A fault at each position of a run: a run of
- * four steps, one of which faults, the others NOP, then HALT.  The step
+ * A fault at each of four steps, the others NOP, then HALT.  The step
  * that faults is LEAVE with no region open, LDW of a base with a null
  * owner, ENTER with every mark in use, or ADDOI of 1 to the largest int.  A
  * prefix of REGION_MARKS ENTERs fills the marks, and one of LI and LIH loads
- * slot 1; a JMP to the next instruction ends the prefix's run, and the first
- * call pays exactly the prefix.  Under every second
- * quantum from below the run's advance to above it, then quanta of
- * MAXSTEP, every call in every mode of a lineup agrees with the single-step
- * reference, the fuel left at the fault included.  A give-back that also
- * returned the faulting step's price would leave that much more.
+ * slot 1; the first call pays exactly the prefix.  Under every second quantum
+ * up to 8, more than any of the programs spends after its prefix, then quanta
+ * of MAXSTEP, every call under every strategy of a lineup agrees with the
+ * single-step reference, the fuel left at the fault included.
  */
 static void
-test_fault_in_run(smlm_unit_t *unit)
+test_fault_at_each_step(smlm_unit_t *unit)
 {
 	static const uint32_t faulting[] = {
 		SMLM_ISA_OPCODE_LEAVE, SMLM_ISA_OPCODE_LDW,
@@ -2739,16 +2664,14 @@ test_fault_in_run(smlm_unit_t *unit)
 				for (i = 0; i < SMLM_ISA_REGION_MARKS; i++)
 					emit(&program, SMLM_ISA_OPCODE_ENTER, 0,
 					    0, 0);
-				emit(&program, SMLM_ISA_OPCODE_JMP, 0, 0, 0);
-				prefix = 2 * SMLM_ISA_REGION_MARKS + 1;
+				prefix = 2 * SMLM_ISA_REGION_MARKS;
 			}
 			if (faulting[f] == SMLM_ISA_OPCODE_ADDOI) {
 				emit(&program, SMLM_ISA_OPCODE_LI, 1, 0,
 				    0xFFFF);
 				emit(&program, SMLM_ISA_OPCODE_LIH, 1, 0,
 				    0x7FFF);
-				emit(&program, SMLM_ISA_OPCODE_JMP, 0, 0, 0);
-				prefix = 3;
+				prefix = 2;
 			}
 			for (i = 0; i < 4; i++)
 				if (i != at)
@@ -2764,7 +2687,7 @@ test_fault_in_run(smlm_unit_t *unit)
 				quanta[1] = q;
 				for (i = 2; i < COUNT(quanta); i++)
 					quanta[i] = SMLM_ISA_MAXSTEP;
-				v = run_against_reference(&in, "fault in a run",
+				v = run_against_reference(&in, "fault at a step",
 				    0, &sections, 0, quanta,
 				    COUNT(quanta));
 				if (v.breach.promise == NULL && !v.ended)
@@ -2785,21 +2708,18 @@ test_fault_in_run(smlm_unit_t *unit)
 }
 
 /*
- * A run that ends in each row that compares and branches, taken and not: LI
- * and ADDOI, then the branch, a run of the price RUN; then LI, which a taken
- * branch skips, and HALT.  Slot 0 is 1 or 2 at the branch and what it is
- * compared with is 2: slot 1, which the LI loads, or a number.  Under every
- * first quantum up to RUN and 3 more, past the HALT, then quanta of MAXSTEP,
- * every call in every mode of a lineup agrees with the single-step reference.
- * With advances, a first quantum of RUN pays the run by one charge and stops
- * at the check point after the branch, whichever way it went.  A branch taken
- * for a plain step would carry the advance on to the HALT: a quantum of RUN
- * would not pay it.
+ * Each row that compares and branches, taken and not: LI and ADDOI, then the
+ * branch, together of the price PAID; then LI, which a taken branch skips,
+ * and HALT.  Slot 0 is 1 or 2 at the branch and what it is compared with is
+ * 2: slot 1, which the LI loads, or a number.  Under every first quantum up to
+ * PAID and 3 more, past the HALT, then quanta of MAXSTEP, every call under
+ * every strategy of a lineup agrees with the single-step reference.  A first
+ * quantum of PAID stops at the instruction the branch went to.
  */
 static void
-test_run_ends_in_branch(smlm_unit_t *unit)
+test_compare_and_branch(smlm_unit_t *unit)
 {
-	enum { RUN = 1 + 1 + 2 };	/* LI, ADDOI and the branch */
+	enum { PAID = 1 + 1 + 2 };	/* LI, ADDOI and the branch */
 	static const struct {
 		uint32_t	op, b, k;
 		bool		taken;
@@ -2829,11 +2749,11 @@ test_run_ends_in_branch(smlm_unit_t *unit)
 		emit(&program, SMLM_ISA_OPCODE_LI, 2, 0, 7);
 		emit(&program, SMLM_ISA_OPCODE_HALT, 2, 0, 0);
 		sections = sections_of(&program);
-		for (q = 0; q <= RUN + 3; q++) {
+		for (q = 0; q <= PAID + 3; q++) {
 			quanta[0] = q;
 			for (i = 1; i < COUNT(quanta); i++)
 				quanta[i] = SMLM_ISA_MAXSTEP;
-			v = run_against_reference(&in, "run ends in a branch",
+			v = run_against_reference(&in, "compare and branch",
 			    0, &sections, 0, quanta, COUNT(quanta));
 			if (v.breach.promise == NULL && !v.ended)
 				v.breach = breach(NULL, NULL,
@@ -2848,11 +2768,9 @@ test_run_ends_in_branch(smlm_unit_t *unit)
 		}
 
 		SMLM_CHECK(unit, open_program(&program, &p));
-		got = call(&in, &p, RUN);
+		got = call(&in, &p, PAID);
 		SMLM_CHECK(unit, got.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    got.needed.raw == 1 && got.left.raw == 0);
-		SMLM_CHECK_EQ(unit, (intmax_t)p.work.run_charges,
-		    smlm_mode().block_charging ? 1 : 0);
 		got = call(&in, &p, SMLM_ISA_MAXSTEP);
 		SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
 		SMLM_CHECK_EQ(unit, got.value, ends[e].taken ? 0 : 7);
@@ -2861,24 +2779,25 @@ test_run_ends_in_branch(smlm_unit_t *unit)
 }
 
 /*
- * Prefixed steps in paid runs: a frame of 256 slots, so that every operand
- * naming slot 200 takes a WIDE prefix, and a loop of three rounds.  LI
- * r200,3 (prefixed, the first step at the entry's check point) and LI r1,1;
- * then NOP, SUB r200,r1 (prefixed, inside the run) and JNZ r200 back to the
- * NOP (prefixed, the run's last step); then HALT r200 (prefixed): twelve
- * steps of price 1.  Under every first quantum from 0 to 13, the price plus
- * one, so that the last first call ends the program, then quanta of
- * MAXSTEP, every call in every mode of a lineup agrees with the single-step
- * reference by the fuel left and by the fuel work.  A prefix entry of a
- * paid table that led to the per-step steps would charge the prefixed
- * step, and every step after it in the call, once more.
+ * Prefixed steps: a frame of 256 slots, so that every operand naming slot 200
+ * takes a WIDE prefix, and a loop of three rounds.  LI r200,3 (prefixed) and
+ * LI r1,1; then NOP, SUB r200,r1 (prefixed) and JNZ r200 back to the NOP
+ * (prefixed); then HALT r200 (prefixed): twelve steps of price 1.  Under every
+ * first quantum from 0 to 13, the price plus one, so that the last first call
+ * ends the program, then quanta of MAXSTEP, every call under every strategy
+ * of a lineup agrees with the single-step reference by the fuel left and by
+ * the fuel work, which shows a prefix charged as a step of its own under one
+ * strategy.  A call of twelve then halts with nothing left, which shows one
+ * charged so under all of them.
  */
 static void
-test_wide_in_paid_run(smlm_unit_t *unit)
+test_prefixed_steps(smlm_unit_t *unit)
 {
 	interp_t in = { .run = honest };
 	smlm_sections_t sections;
 	program_t program;
+	process_t p;
+	smlm_call_t end;
 	verdict_t v;
 	uint32_t i, q, quanta[5];
 
@@ -2895,7 +2814,7 @@ test_wide_in_paid_run(smlm_unit_t *unit)
 		quanta[0] = q;
 		for (i = 1; i < COUNT(quanta); i++)
 			quanta[i] = SMLM_ISA_MAXSTEP;
-		v = run_against_reference(&in, "prefixed steps in paid runs", 0,
+		v = run_against_reference(&in, "prefixed steps", 0,
 		    &sections, 0, quanta, COUNT(quanta));
 		if (v.breach.promise == NULL && !v.ended)
 			v.breach = breach(NULL, NULL, "the program did not end");
@@ -2906,14 +2825,18 @@ test_wide_in_paid_run(smlm_unit_t *unit)
 			SMLM_CHECK(unit, false);
 		}
 	}
+	SMLM_CHECK(unit, open_program(&program, &p));
+	end = call(&in, &p, 12);
+	SMLM_CHECK_EQ(unit, end.result, SMLM_ISA_RESULT_HALTED);
+	SMLM_CHECK_EQ(unit, end.left.raw, 0);
+	close_process(&p);
 }
 
 /*
- * The polls of a loop, in every mode at once: rounds of a run of 11 and one
- * of 9, so that a window ends inside each at one time or another, some of
- * the runs fitting what the call has left and not the window.  Each mode
- * must poll where the reference's steps put the polls, and so where every
- * other mode does, under quanta that end inside a window and at its end.
+ * The polls of a loop, under every strategy at once: a round of 20, which
+ * does not divide a window, so that windows end at different steps of it.
+ * Each strategy must poll where the reference's steps put the polls, under
+ * quanta that end inside a window and at its end.
  */
 static void
 test_polls_of_a_loop(smlm_unit_t *unit)
@@ -2954,81 +2877,33 @@ test_polls_of_a_loop(smlm_unit_t *unit)
 }
 
 /*
- * A run whose advance exceeds what an entry holds: 44 NOPs, ENTER r0 and
- * LEAVE (2 each), 252 NOPs and a
- * HALT cost 301.  The advance at the LEAVE is 255, the most an entry
- * holds, and is kept; none before it is: the one at the ENTER would be
- * 257.  The admitted entries are read themselves, since a window pays no
- * advance above SMLM_ISA_POLL and so no answer shows one that saturated at
- * 255 or wrapped (257 is 1 modulo 256).  A call of 1,000 halts leaving 699,
- * and one of 300 runs out of fuel at the HALT, needing 1 with none left.
+ * A window runs to its end and no further: a window of NOPs, as much again
+ * and a HALT.  Each step is checked, and the first past each full window
+ * draws and is checked twice.
  */
 static void
-test_advance_beyond_entry(smlm_unit_t *unit)
+test_steps_to_the_window_end(smlm_unit_t *unit)
 {
 	program_t program;
 	smlm_call_t got;
-	smlm_call_work_t work;
 	process_t p;
+	interp_t in = { .run = honest };
 	uint32_t i;
 
 	begin(&program, 0);
-	for (i = 0; i < 44; i++)
-		emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_ENTER, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_LEAVE, 0, 0, 0);
-	for (i = 0; i < 252; i++)
+	for (i = 0; i < 2 * SMLM_ISA_POLL; i++)
 		emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
 	emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
-	SMLM_CHECK(unit, one_call(&program, 1000, &got, &work));
-	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
-	SMLM_CHECK_EQ(unit, got.left.raw, 699);
-	SMLM_CHECK(unit, one_call(&program, 300, &got, &work));
-	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_OUT_OF_FUEL);
-	SMLM_CHECK_EQ(unit, got.needed.raw, 1);
-	SMLM_CHECK_EQ(unit, got.left.raw, 0);
-
 	SMLM_CHECK(unit, open_program(&program, &p));
-	for (i = 0; p.advances != NULL && i < 45; i++)
-		SMLM_CHECK_EQ(unit, p.advances[i], 0);
-	if (p.advances != NULL)
-		SMLM_CHECK_EQ(unit, p.advances[45], 255);
-	close_process(&p);
-}
-
-/*
- * The per-step path runs to the end of its window and no further:
- * half a window of NOPs and a JMP to the next instruction, then a window of
- * NOPs and a HALT.  The first run is paid at once.  The second does not fit
- * what the window has left, so the steps that do are paid one by one, half - 1
- * of them, and the next is checked and draws; what is left of the run fits
- * the new window, whose check point pays it at once.  Without advances each
- * step is checked, the one that draws twice.
- */
-static void
-test_per_step_to_the_window_end(smlm_unit_t *unit)
-{
-	const uint32_t half = SMLM_ISA_POLL / 2;
-	bool charging = smlm_mode().block_charging;
-	program_t program;
-	smlm_call_t got;
-	smlm_call_work_t work;
-	uint32_t i;
-
-	begin(&program, 0);
-	for (i = 0; i < half; i++)
-		emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_JMP, 0, 0, 0);
-	for (i = 0; i < SMLM_ISA_POLL; i++)
-		emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
-	SMLM_CHECK(unit, one_call(&program, 1000, &got, &work));
+	got = call(&in, &p, 1000);
 	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
-	SMLM_CHECK_EQ(unit, got.left.raw, 1000 - (half + SMLM_ISA_POLL + 2));
-	SMLM_CHECK_EQ(unit, (intmax_t)work.polls, 1);
-	SMLM_CHECK_EQ(unit, (intmax_t)work.run_charges, charging ? 2 : 0);
-	SMLM_CHECK_EQ(unit, (intmax_t)work.step_checks, charging ? half :
-	    half + SMLM_ISA_POLL + 3);
+	SMLM_CHECK_EQ(unit, got.left.raw, 1000 - (2 * SMLM_ISA_POLL + 1));
+	SMLM_CHECK_EQ(unit, (intmax_t)p.work.polls, 2);
+	SMLM_CHECK_EQ(unit, (intmax_t)p.work.step_checks,
+	    2 * SMLM_ISA_POLL + 1 + 2);
+	SMLM_CHECK_EQ(unit, p.polls.at[0], SMLM_ISA_POLL);
+	SMLM_CHECK_EQ(unit, p.polls.at[1], 2 * SMLM_ISA_POLL);
+	close_process(&p);
 }
 
 /*
@@ -3071,12 +2946,11 @@ test_no_poll_for_a_step_too_dear(smlm_unit_t *unit)
 }
 
 /*
- * A run longer than a window: LI and LIH load the largest int into slot 1
- * and a JMP ends their run; then LONG_RUN steps ADDOI of price 1, each of
- * which can fault, and a YIELD.  A first call pays the prefix.  A quantum of
- * 128 then pays the first SMLM_ISA_POLL steps one by one, draws there, and
- * pays the rest and the YIELD by one advance.  The step at faulting adds 1 to
- * slot 1 and faults; the others add to slot 0.
+ * More steps than a window holds: LI and LIH load the largest int into slot
+ * 1; then LONG_RUN steps ADDOI of price 1, each of which can fault, and a
+ * YIELD.  A first call pays the prefix.  A quantum of 128 then draws after the
+ * first SMLM_ISA_POLL steps.  The step at faulting adds 1 to slot 1 and
+ * faults; the others add to slot 0.
  */
 #define	LONG_RUN	(SMLM_ISA_POLL + 8)
 
@@ -3089,20 +2963,18 @@ open_long_run(uint32_t faulting, program_t *program, process_t *p)
 	begin(program, 1);
 	emit(program, SMLM_ISA_OPCODE_LI, 1, 0, 0xFFFF);
 	emit(program, SMLM_ISA_OPCODE_LIH, 1, 0, 0x7FFF);
-	emit(program, SMLM_ISA_OPCODE_JMP, 0, 0, 0);
 	for (i = 0; i < LONG_RUN; i++)
 		emit(program, SMLM_ISA_OPCODE_ADDOI, 0, i == faulting ? 1 : 0,
 		    1);
 	emit(program, SMLM_ISA_OPCODE_YIELD, 0, 0, 0);
 	emit(program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
-	return (open_program(program, p) && call(&in, p, 3).left.raw == 0);
+	return (open_program(program, p) && call(&in, p, 2).left.raw == 0);
 }
 
 static void
-test_run_longer_than_a_window(smlm_unit_t *unit)
+test_steps_past_a_window(smlm_unit_t *unit)
 {
 	const uint32_t none = LONG_RUN;
-	bool charging = smlm_mode().block_charging;
 	interp_t in = { .run = honest };
 	program_t program;
 	smlm_call_t got;
@@ -3115,12 +2987,10 @@ test_run_longer_than_a_window(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, got.left.raw, 128 - (LONG_RUN + 1));
 	SMLM_CHECK_EQ(unit, p.polls.count, 1);
 	SMLM_CHECK_EQ(unit, p.polls.at[0], SMLM_ISA_POLL);
-	SMLM_CHECK_EQ(unit, (intmax_t)p.work.run_charges, charging ? 1 : 0);
-	SMLM_CHECK_EQ(unit, (intmax_t)p.work.step_checks, charging ?
-	    SMLM_ISA_POLL + 1 : LONG_RUN + 2);
+	SMLM_CHECK_EQ(unit, (intmax_t)p.work.step_checks, LONG_RUN + 2);
 	close_process(&p);
 
-	/* A fault after the draw gives back what the advance held past it. */
+	/* A fault after the draw leaves what the steps before it left. */
 	for (at = SMLM_ISA_POLL; at < LONG_RUN; at++) {
 		SMLM_CHECK(unit, open_long_run(at, &program, &p));
 		got = call(&in, &p, 128);
@@ -3130,7 +3000,7 @@ test_run_longer_than_a_window(smlm_unit_t *unit)
 		close_process(&p);
 	}
 
-	/* The flag set at the draw: nothing is paid ahead. */
+	/* The flag set at the draw: the pending step is not paid. */
 	SMLM_CHECK(unit, open_long_run(none, &program, &p));
 	p.polls.stops = true;
 	got = call(&in, &p, 128);
@@ -3147,7 +3017,7 @@ test_run_longer_than_a_window(smlm_unit_t *unit)
 
 /*
  * A stop asked for at every fuel count of a program: a loop of seven rounds
- * of steps of two prices, whose runs do not divide a window.  The call is
+ * of steps of two prices, a round that does not divide a window.  The call is
  * stopped by its first poll at that fuel or later, if it makes one, and has
  * then spent what the uninterrupted call had spent at the same poll; its
  * process is as a call whose quantum was that fuel leaves it; and a call of
@@ -3216,20 +3086,19 @@ test_stop_at_every_fuel(smlm_unit_t *unit)
 	close_process(&whole);
 }
 
-/* The tests of one process at a time, run in each mode. */
-static const smlm_unit_case_t each_mode[] = {
+/* The tests of one process at a time, run under each strategy. */
+static const smlm_unit_case_t each_strategy[] = {
 	SMLM_UNIT_CASE(test_single_step),
 	SMLM_UNIT_CASE(test_below_cost),
 	SMLM_UNIT_CASE(test_golden_every_quantum),
 	SMLM_UNIT_CASE(test_step_changes_nothing),
 	SMLM_UNIT_CASE(test_fuel_work),
+	SMLM_UNIT_CASE(test_fault_is_paid),
 	SMLM_UNIT_CASE(test_tail_call_fault),
-	SMLM_UNIT_CASE(test_run_that_does_not_fit),
-	SMLM_UNIT_CASE(test_run_ends_in_branch),
-	SMLM_UNIT_CASE(test_advance_beyond_entry),
-	SMLM_UNIT_CASE(test_per_step_to_the_window_end),
+	SMLM_UNIT_CASE(test_compare_and_branch),
+	SMLM_UNIT_CASE(test_steps_to_the_window_end),
 	SMLM_UNIT_CASE(test_no_poll_for_a_step_too_dear),
-	SMLM_UNIT_CASE(test_run_longer_than_a_window),
+	SMLM_UNIT_CASE(test_steps_past_a_window),
 	SMLM_UNIT_CASE(test_stop_at_every_fuel),
 };
 
@@ -3243,14 +3112,14 @@ static const smlm_unit_case_t once[] = {
 	SMLM_UNIT_CASE(test_equal_prefixes_seeded_failure),
 	SMLM_UNIT_CASE(test_exact_work_seeded_failure),
 	SMLM_UNIT_CASE(test_hostile_owner),
-	SMLM_UNIT_CASE(test_fault_in_run),
-	SMLM_UNIT_CASE(test_wide_in_paid_run),
+	SMLM_UNIT_CASE(test_fault_at_each_step),
+	SMLM_UNIT_CASE(test_prefixed_steps),
 	SMLM_UNIT_CASE(test_polls_of_a_loop),
 };
 
 int
 main(int argc, char *argv[])
 {
-	return (smlm_modes_main(each_mode, COUNT(each_mode), once, COUNT(once),
-	    argc, argv));
+	return (smlm_strategies_main(each_strategy, COUNT(each_strategy), once,
+	    COUNT(once), argc, argv));
 }

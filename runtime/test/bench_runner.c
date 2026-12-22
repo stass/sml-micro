@@ -13,7 +13,7 @@
  * counters, no watchdog.  Built with SMLM_EVERY_DISPATCH, over the runtime
  * that counts, it is the bench counter instead, whose line for a program
  * that ended closes with "steps N", the instructions the run started, the
- * same under every strategy, way of charging and heap size.  Given --starts,
+ * same under every strategy and heap size.  Given --starts,
  * the counter then lists the code, one line for each instruction in the
  * order of the PC, as the runtime's one reader of operands reads it:
  *
@@ -29,15 +29,14 @@
  *	bench_runner IMAGE
  *	bench_counter [--starts] IMAGE
  *
- * IMAGE is an image as smlmc build writes it, read by the tools' one
- * reader of files under the image cap and by the runtime's container
- * reader.  Its sections are admitted in the app role with the advances of
- * block fuel charging and verified, and one process starts at function 0,
- * the program's main, on the fixed stack, scratch and object memory of
- * runner_start.h.  It runs with block charging on and collection on,
- * given the engine's turn quantum per call, a YIELD resumed by the next
- * call, until it ends.  The fuel is counted in 64 bits with no cap: the
- * deadline is the harness's, and the runner reads no clock.
+ * IMAGE is an image as smlmc build writes it, read by the tools' one reader of
+ * files under the image cap and by the runtime's container reader.  Its
+ * sections are admitted in the app role and verified, and one process starts
+ * at function 0, the program's main, on the fixed stack, scratch and object
+ * memory of runner_start.h.  It runs with collection on, given the engine's
+ * turn quantum per call, a YIELD resumed by the next call, until it ends.  The
+ * fuel is counted in 64 bits with no cap: the deadline is the harness's, and
+ * the runner reads no clock.
  *
  * It prints one line on standard output, and the exit status says which:
  *
@@ -150,7 +149,7 @@ runner(const uint8_t *bytes, size_t size)
 		fputs(TOOL ": out of memory\n", stderr);
 		return (STATUS_USAGE);
 	}
-	if (!runner_admit(TOOL, &sections, true, &lent))
+	if (!runner_admit(TOOL, &sections, &lent))
 		status = STATUS_REFUSED;
 	else {
 		status = run(&lent, sections.code_bytes);
@@ -322,10 +321,7 @@ run(const runner_lent_t *lent, size_t code_bytes)
 		quantum = SMLM_ISA_TURN_SIZE;
 		switch (got.result) {
 		case SMLM_ISA_RESULT_OUT_OF_FUEL:
-			/*
-			 * A paid run's advance is asked for whole: the next
-			 * call gives at least the fuel the pending step needs.
-			 */
+			/* The next call gives what the pending step needs. */
 			if (got.needed.raw > quantum)
 				quantum = got.needed.raw;
 			continue;

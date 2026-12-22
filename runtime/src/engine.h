@@ -67,6 +67,8 @@ bool		smlm_engine_layout(const smlm_config_t *cfg, size_t limit,
  * What one load asks of the arenas, in bytes, which the funnel rounds up
  * to SMLM_ARENA_ALIGN: a block it keeps in FAST and one in NORMAL, and
  * admission's working memory in NORMAL, which it holds for the call alone.
+ * The block in FAST is for a process of that memory class: smlm_load() reads
+ * no image that names one, and asks for none.
  */
 typedef struct smlm_demand smlm_demand_t;
 
@@ -77,16 +79,15 @@ struct smlm_demand {
 };
 
 /*
- * What smlm_load() asks of the arenas for the sections of an image, with
- * advances when the configuration charges fuel by blocks, set in *out: the
- * loader's one statement of it, which a host also reads to size the shares
- * of its configuration for the images it will load.  Returns SMLM_OK, or the
- * error a load of the image gives for its class table: SMLM_ERR_IMAGE when it
- * breaks a rule, SMLM_ERR_UNSUPPORTED for more classes than an app of this
- * build may have (SMLM_LOADED_CLASSES), and SMLM_ERR_MEMORY for a process
+ * What smlm_load() asks of the arenas for the sections of an image, set in
+ * *out: the loader's one statement of it, which a host also reads to size the
+ * shares of its configuration for the images it will load.  Returns SMLM_OK,
+ * or the error a load of the image gives for its class table: SMLM_ERR_IMAGE
+ * when it breaks a rule, SMLM_ERR_UNSUPPORTED for more classes than an app of
+ * this build may have (SMLM_LOADED_CLASSES), and SMLM_ERR_MEMORY for a process
  * block too large for any arena.
  */
-smlm_err	smlm_load_demand(const smlm_sections_t *sections, bool advances,
+smlm_err	smlm_load_demand(const smlm_sections_t *sections,
     smlm_demand_t *out);
 
 /*
@@ -149,9 +150,6 @@ typedef smlm_err smlm_fill_t(void *ctx, const smlm_grant_t *grant,
  */
 smlm_err	smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
     smlm_fill_t *fill, void *ctx);
-
-/* Whether the configuration charges fuel by blocks. */
-bool		smlm_engine_charges_blocks(const smlm_engine_t *e);
 
 /*
  * Whether the size bytes at bytes wrap the address space or share a byte

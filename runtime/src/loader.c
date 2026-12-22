@@ -15,9 +15,8 @@
  * (smlm_engine_load), which gives everything back when admission of the code
  * refuses it. Admitted code borrows the image's code section and function
  * table, its shape section, its constant section and its root-map table: a
- * load copies no byte
- * of the image, and keeps in the arenas only the admitted code with the start
- * map of its constants and, under block charging, its advances.
+ * load copies no byte of the image, and keeps in the arenas only the admitted
+ * code with the start map of its constants.
  *
  * This build offers no policy, no catalog and no imports: an
  * image that needs a section or a count of process classes past what it
@@ -44,14 +43,12 @@
 #include "smlmicro.h"
 
 /*
- * What admission reads; whether it derives advances; and, for an app with a
- * process class, the class as read once, before anything was reserved, and
- * the process's block, whose bytes follow the admitted code in the NORMAL
- * block at process_at.
+ * What admission reads and, for an app with a process class, the class as read
+ * once, before anything was reserved, and the process's block, whose bytes
+ * follow the admitted code in the NORMAL block at process_at.
  */
 typedef struct load {
 	smlm_sections_t		 sections;
-	bool			 advances;
 	bool			 has_process;
 	smlm_class_t		 class;
 	smlm_process_block_t	 block;
@@ -66,8 +63,7 @@ static size_t	round_up(size_t bytes);
 /* The funnel's blocks are aligned enough for what admission writes. */
 static_assert(alignof(smlm_code_storage_t) <= SMLM_ARENA_ALIGN,
     "the NORMAL block holds the admitted code");
-static_assert(alignof(smlm_advance_t) <= SMLM_ARENA_ALIGN,
-    "the FAST block holds the advances");
+
 /* bytes rounded up to SMLM_ARENA_ALIGN; bytes is far below SIZE_MAX. */
 static size_t
 round_up(size_t bytes)
@@ -94,28 +90,18 @@ smlm_loads_section(smlm_image_section_kind_t kind)
 
 /*
  * Admits the code into the blocks of the grant: the admitted code and the
- * start map of its constants in the NORMAL block, its advances in the
- * FAST block when the load asked for them, and the instruction-start map in
- * the working memory; then starts the app's process, if it has one, in its
- * block.
+ * start map of its constants in the NORMAL block, and the instruction-start
+ * map in the working memory; then starts the app's process, if it has one, in
+ * its block.
  */
 static smlm_err
 admit_into(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 {
 	const load_t *load = ctx;
-	smlm_advance_t *advances;
 	smlm_refusal_t refusal;
 	smlm_sections_t sections;
-	size_t code_bytes, count;
 	void *process;
 
-	code_bytes = load->sections.code_bytes;
-	advances = NULL;
-	count = 0;
-	if (load->advances) {
-		advances = grant->fast;
-		count = smlm_admission_advance_count(code_bytes);
-	}
 	/* The start map follows the admitted code in the NORMAL block. */
 	sections = load->sections;
 	sections.starts = (uint32_t *)(void *)((uint8_t *)grant->normal +
@@ -123,8 +109,8 @@ admit_into(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 	sections.start_words =
 	    smlm_admission_start_words(sections.constants_bytes);
 	switch (smlm_admit(SMLM_ISA_ROLE_APP, &sections, grant->scratch,
-	    smlm_admission_scratch_bytes(code_bytes), advances, count,
-	    grant->normal, &out->code, &refusal)) {
+	    smlm_admission_scratch_bytes(sections.code_bytes), grant->normal,
+	    &out->code, &refusal)) {
 	case SMLM_ADMITTED:
 		if (!load->has_process)
 			return (SMLM_OK);
@@ -138,7 +124,6 @@ admit_into(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 	case SMLM_REFUSED:
 		return (SMLM_ERR_IMAGE);
 	case SMLM_SCRATCH_TOO_SMALL:
-	case SMLM_ADVANCES_TOO_SMALL:
 	case SMLM_STARTS_TOO_SMALL:
 		break;
 	}
@@ -166,8 +151,7 @@ plan(load_t *load, smlm_demand_t *demand)
 	/*
 	 * No size can overflow: each count is at most one for each code unit,
 	 * below 2^24, or one bit for each word of a constant section below
-	 * 2^31 bytes, and zero for a section too large to admit, and an advance
-	 * entry is a few bytes at most.
+	 * 2^31 bytes, and zero for a section too large to admit.
 	 */
 	*demand = (smlm_demand_t){
 		.normal = round_up(sizeof(smlm_code_storage_t)) +
@@ -175,9 +159,6 @@ plan(load_t *load, smlm_demand_t *demand)
 		    sizeof(uint32_t),
 		.scratch = smlm_admission_scratch_bytes(sections->code_bytes),
 	};
-	if (load->advances)
-		demand->fast = smlm_admission_advance_count(
-		    sections->code_bytes) * sizeof(smlm_advance_t);
 	load->has_process = sections->class_count > 0;
 	if (!load->has_process)
 		return (SMLM_OK);
@@ -191,10 +172,9 @@ plan(load_t *load, smlm_demand_t *demand)
 }
 
 smlm_err
-smlm_load_demand(const smlm_sections_t *sections, bool advances,
-    smlm_demand_t *out)
+smlm_load_demand(const smlm_sections_t *sections, smlm_demand_t *out)
 {
-	load_t load = { .sections = *sections, .advances = advances };
+	load_t load = { .sections = *sections };
 
 	return (plan(&load, out));
 }
@@ -228,8 +208,7 @@ smlm_load(smlm_engine_t *e, const smlm_image_t *image,
 		    (smlm_image_section_kind_t)kind).size != 0)
 			return (SMLM_ERR_UNSUPPORTED);
 
-	load = (load_t){ .sections = smlm_image_sections(&container),
-	    .advances = smlm_engine_charges_blocks(e) };
+	load = (load_t){ .sections = smlm_image_sections(&container) };
 	err = plan(&load, &demand);
 	if (err != SMLM_OK)
 		return (err);

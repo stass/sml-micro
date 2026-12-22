@@ -379,7 +379,7 @@ test_init_refuses_config(smlm_unit_t *unit)
 	f.cfg.period = (uint64_t)1 << 62;
 	check_refused(unit, &f, SMLM_ERR_CONFIG);
 	f.cfg = base_config();
-	f.cfg.options = SMLM_OPTION_NO_BLOCK_CHARGING << 1;
+	f.cfg.options = SMLM_OPTION_SINGLE_STEP << 1;
 	check_refused(unit, &f, SMLM_ERR_CONFIG);
 	free(f.pool);
 }
@@ -583,8 +583,7 @@ test_init_writes_only_tables(smlm_unit_t *unit)
 	f.port.tick_hz = 1000;
 	f.cfg.service_cap = SMLM_ISA_MAXSTEP;
 	f.cfg.period = CLOCK_END;
-	f.cfg.options = SMLM_OPTION_SINGLE_STEP |
-	    SMLM_OPTION_NO_BLOCK_CHARGING;
+	f.cfg.options = SMLM_OPTION_SINGLE_STEP;
 	SMLM_CHECK_EQ(unit, fixture_call(&f), SMLM_OK);
 	normal = f.arenas[0].base;
 	SMLM_CHECK(unit, (uint8_t *)f.out == normal);

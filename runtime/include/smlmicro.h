@@ -65,11 +65,12 @@ enum {
 };
 
 /*
- * The kind of RAM an arena is: an SMLM_MEMORY_ constant.  FAST holds process
- * blocks that should sit in the core's fastest data memory, NORMAL the
- * engine's tables and the other process blocks, DMA the pool blocks and
- * transfer records that devices reach.  Numbering starts at 1, so that a
- * zeroed arena descriptor names no class.
+ * The kind of RAM an arena is: an SMLM_MEMORY_ constant.  FAST is for process
+ * blocks that should sit in the core's fastest data memory, though this
+ * runtime reads no image that asks for one there, so no load takes from it.
+ * NORMAL holds the engine's tables and the other process blocks, DMA the pool
+ * blocks and transfer records that devices reach.  Numbering starts at 1, so
+ * that a zeroed arena descriptor names no class.
  */
 typedef uint32_t smlm_memory_class;
 
@@ -97,8 +98,6 @@ enum {
 enum {
 	/* Each hand-out of fuel is the cost of one unit. */
 	SMLM_OPTION_SINGLE_STEP = 1u << 0,
-	/* Admitted code is charged per step, never per block. */
-	SMLM_OPTION_NO_BLOCK_CHARGING = 1u << 1,
 };
 
 /* No deadline, no wake time. */

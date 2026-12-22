@@ -46,10 +46,10 @@ module Measurements
   MEASURED = { "figure" => Figure, "window" => Window }.freeze
 
   # The records of the timed loop's firmware: for each placement of the
-  # bytecode, fuel by step and by block, each a window, its figure and the
-  # figures of the events counted beside it; then the stack's growth.
+  # bytecode, a window, its figure and the figures of the events counted
+  # beside it; then the stack's growth.
   def loops(*placements, events: [])
-    names = placements.flat_map { ["step_charged_#{_1}", "block_charged_#{_1}"] }
+    names = placements.map { "loop_#{_1}" }
     names.flat_map { |n| ["window #{n}", "figure #{n}", *events.map { "figure #{n}_#{_1}" }] } +
       ["figure stack_admit", "figure stack_interpret"]
   end

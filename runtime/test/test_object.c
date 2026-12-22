@@ -113,8 +113,6 @@ struct fixture {
 	 */
 	smlm_process_storage_t	 process;
 	uint32_t		 starts[1];
-	/* Block charging on for the step programs, which fit (fixture_of). */
-	smlm_advance_t		 advances[PROGRAM_UNITS];
 	uint32_t		 block[BLOCK_WORDS];
 };
 
@@ -210,10 +208,6 @@ static fixture_t *
 fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
     size_t table_bytes, const uint8_t *code, size_t code_bytes,
     const uint8_t *maps, size_t maps_bytes);
-static fixture_t *
-fixture_admitted(smlm_unit_t *unit, smlm_isa_role_t role,
-    const uint8_t *table, size_t table_bytes, const uint8_t *code,
-    size_t code_bytes, const uint8_t *maps, size_t maps_bytes, bool paid);
 
 static fixture_t *
 fixture_of(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
@@ -223,34 +217,13 @@ fixture_of(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 	    code_bytes, NULL, 0));
 }
 
-/* Set while a test wants its fixtures' steps to pay for themselves. */
-static bool	paid_by_step;
-
-/*
- * As fixture_of(), with the root-map table maps, and with block charging on
- * unless paid_by_step.
- */
+/* As fixture_of(), with the root-map table maps. */
 static fixture_t *
 fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
     size_t table_bytes, const uint8_t *code, size_t code_bytes,
     const uint8_t *maps, size_t maps_bytes)
 {
-	return (fixture_admitted(unit, role, table, table_bytes, code,
-	    code_bytes, maps, maps_bytes, !paid_by_step));
-}
-
-/*
- * As fixture_mapped(), with block charging on when paid and code that fits,
- * and off otherwise, where every step pays for itself.
- */
-static fixture_t *
-fixture_admitted(smlm_unit_t *unit, smlm_isa_role_t role,
-    const uint8_t *table, size_t table_bytes, const uint8_t *code,
-    size_t code_bytes, const uint8_t *maps, size_t maps_bytes, bool paid)
-{
 	smlm_sections_t sections;
-	size_t advances = smlm_admission_advance_count(code_bytes);
-	bool charged = paid && advances <= PROGRAM_UNITS;
 	fixture_t *f;
 
 	f = smlm_unit_alloc(sizeof(*f));
@@ -270,7 +243,6 @@ fixture_admitted(smlm_unit_t *unit, smlm_isa_role_t role,
 	    code_bytes) + 1);
 	if (smlm_admit(role, &sections, f->scratch,
 	    smlm_admission_scratch_bytes(code_bytes),
-	    charged ? f->advances : NULL, charged ? advances : 0,
 	    &f->code_storage, &f->code, &f->refusal) != SMLM_ADMITTED)
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture not admitted"), exit(1);
 	if (!smlm_objects_init(&f->storage, f->block, BLOCK_WORDS, &LAYOUT,
@@ -3554,9 +3526,9 @@ test_counts_resumed_once(smlm_unit_t *unit)
 	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
 	put_le(m.functions + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 11) |
 	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, 0));
-	f = fixture_admitted(unit, SMLM_ISA_ROLE_TEST, m.functions,
+	f = fixture_mapped(unit, SMLM_ISA_ROLE_TEST, m.functions,
 	    sizeof(m.functions), p.code, p.units * SMLM_ISA_CODE_UNIT_BYTES,
-	    m.bytes, m.count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES, false);
+	    m.bytes, m.count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES);
 	SMLM_CHECK(unit, p.units <= sizeof(counts) / sizeof(counts[0]));
 	pc_counts = (smlm_pc_counts_t){ .counts = counts, .units = p.units };
 	memset(words, 0, sizeof(words));
@@ -3586,9 +3558,9 @@ test_counts_resumed_once(smlm_unit_t *unit)
 #endif
 
 /*
- * The program p of a root-map check's case, admitted without advances with
- * its maps: function 0 of STEP_SLOTS slots from unit 0, function 1 from unit
- * callee, whose last slot is last.
+ * The program p of a root-map check's case, admitted with its maps:
+ * function 0 of STEP_SLOTS slots from unit 0, function 1 from unit callee,
+ * whose last slot is last.
  */
 static fixture_t *
 shadow_admitted(smlm_unit_t *unit, program_t *p, maps_t *m, uint32_t callee,
@@ -3598,19 +3570,18 @@ shadow_admitted(smlm_unit_t *unit, program_t *p, maps_t *m, uint32_t callee,
 	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
 	put_le(m->functions + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, callee) |
 	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, last));
-	return (fixture_admitted(unit, SMLM_ISA_ROLE_TEST, m->functions,
+	return (fixture_mapped(unit, SMLM_ISA_ROLE_TEST, m->functions,
 	    sizeof(m->functions), p->code, p->units * SMLM_ISA_CODE_UNIT_BYTES,
-	    m->bytes, m->count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES, false));
+	    m->bytes, m->count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES));
 }
 
 /*
- * The program of the root-map check's cases, admitted without advances:
- * function 0 makes slot 3 a scalar, then a PAIR (7, null) of the heap, and
- * calls function 1 with its record in slot 10; function 1 reserves, which
- * collects at every reservation, and returns; function 0 then halts with
- * slot 3.  The PAIR lives across the call, so the map at the call's
- * continuation, PC 13, lists slot 3 when listed is true and omits it
- * otherwise.
+ * The program of the root-map check's cases: function 0 makes slot 3 a
+ * scalar, then a PAIR (7, null) of the heap, and calls function 1 with its
+ * record in slot 10; function 1 reserves, which collects at every
+ * reservation, and returns; function 0 then halts with slot 3.  The PAIR
+ * lives across the call, so the map at the call's continuation, PC 13, lists
+ * slot 3 when listed is true and omits it otherwise.
  */
 static fixture_t *
 shadow_fixture(smlm_unit_t *unit, program_t *p, maps_t *m, bool listed)
@@ -4503,8 +4474,8 @@ collect_in_turns(smlm_unit_t *unit, bool called, bool always)
 /*
  * A program whose collection, or whose construction in chunks, a window
  * ends in: the collecting one makes a pair and reserves room that a dead
- * array has taken, as turns_fixture()'s does, and then runs short runs and a
- * long one; the other builds an array of 6 elements of FIVE in three
+ * array has taken, as turns_fixture()'s does, and then runs steps of more
+ * than a window; the other builds an array of 6 elements of FIVE in three
  * chunks.  Both halt with a reference to what they made.
  */
 static fixture_t *
@@ -4527,11 +4498,6 @@ windows_fixture(smlm_unit_t *unit, program_t *p, maps_t *m, bool collects)
 	emit_reserve(p, 3);				/* 2 */
 	emit_alloc(p, 1, 2, PAIR);			/* 4 */
 	emit_reserve(p, 6);				/* 6 */
-	for (uint32_t run = 0; run < 3; run++) {
-		emit_word(p, SMLM_ISA_OPCODE_NOP, 0, 0);
-		emit_word(p, SMLM_ISA_OPCODE_JMP, 0, 0);
-		emit_unit(p, 0);
-	}
 	for (uint32_t i = 0; i < SMLM_ISA_POLL; i++)
 		emit_word(p, SMLM_ISA_OPCODE_NOP, 0, 0);
 	emit_word(p, SMLM_ISA_OPCODE_HALT, 1, 0);
@@ -4592,23 +4558,17 @@ see(void *ctx)
  * of a run of one step per call, and what that run leaves.
  */
 static smlm_work_model_t
-modeled(smlm_unit_t *unit, fixture_t *f, const program_t *p, uint32_t quantum,
-    left_t *left)
+modeled(smlm_unit_t *unit, fixture_t *f, uint32_t quantum, left_t *left)
 {
 	uint32_t stack[STEP_SLOTS];
 	smlm_process_t *process = turns_start(unit, f, stack);
-	smlm_work_model_t m = smlm_work_begin(paid_by_step ? NULL : f->advances,
-	    quantum);
+	smlm_work_model_t m = smlm_work_begin(quantum);
 	smlm_work_pending_t s = { .spent = 0 };
 	smlm_call_t call;
 
 	do {
 		call = smlm_interpret(process, smlm_fuel(0), &smlm_unstopped);
-		s.pc = smlm_process_pc(process).raw;
-		s.op = smlm_unit_field(smlm_code_unit_at(p->code, s.pc),
-		    SMLM_ISA_WORD_FIELD_OP);
 		s.price = call.needed.raw;
-		s.resumes = smlm_collection_pending(f->objects);
 		smlm_work_step(&m, &s);
 		s.spent += s.price;
 		call = smlm_interpret(process, call.needed, &smlm_unstopped);
@@ -4620,12 +4580,10 @@ modeled(smlm_unit_t *unit, fixture_t *f, const program_t *p, uint32_t quantum,
 
 /*
  * One call of a quantum of several windows through a collection, and
- * through a construction in chunks, under each strategy and with block
- * charging off and on.  It polls and does the fuel work that the steps of a
- * run of one step per call imply: the polls at the same fuel in every mode,
- * one of them inside the operation, and after the collection the per-step
- * path to the end of the window, the short runs behind it included, and a
- * run paid where the next window begins.  Stopped at each poll in turn, the
+ * through a construction in chunks, under each strategy.  It polls and does
+ * the fuel work that the steps of a run of one step per call imply: the
+ * polls at the same fuel under every strategy, one of them inside the
+ * operation.  Stopped at each poll in turn, the
  * operation under way or not, and called again with what it left, it leaves
  * what the uninterrupted call does.
  */
@@ -4649,19 +4607,18 @@ test_step_windows_in_operations(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (uint32_t c = 0; c < 2; c++) {
-		for (size_t n = 0; n < SMLM_MODES; n++) {
-			smlm_mode_t mode = smlm_mode_number(n);
+		for (size_t n = 0; n < SMLM_STRATEGIES; n++) {
+			smlm_dispatch_t strategy = smlm_strategies[n];
 
-			paid_by_step = !mode.block_charging;
 			f = windows_fixture(unit, &p, &m, c == 0);
-			model = modeled(unit, f, &p, quantum, &golden);
+			model = modeled(unit, f, quantum, &golden);
 			release(f);
 
 			f = windows_fixture(unit, &p, &m, c == 0);
 			process = turns_start(unit, f, stack);
 			seen = (seen_t){ .objects = f->objects };
 			polls = (smlm_polls_t){ .at_poll = see, .ctx = &seen };
-			call = smlm_interpret_by(mode.strategy, process,
+			call = smlm_interpret_by(strategy, process,
 			    smlm_fuel(quantum), &reader, &work, NULL);
 			leave(f, stack, call, &whole);
 			release(f);
@@ -4678,11 +4635,11 @@ test_step_windows_in_operations(smlm_unit_t *unit)
 
 			/* With nothing told of the polls, as many are made. */
 			f = windows_fixture(unit, &p, &m, c == 0);
-			model = modeled(unit, f, &p, quantum, &golden);
+			model = modeled(unit, f, quantum, &golden);
 			release(f);
 			f = windows_fixture(unit, &p, &m, c == 0);
 			process = turns_start(unit, f, stack);
-			call = smlm_interpret_by(mode.strategy, process,
+			call = smlm_interpret_by(strategy, process,
 			    smlm_fuel(quantum), &smlm_unstopped, &work, NULL);
 			leave(f, stack, call, &cut);
 			release(f);
@@ -4697,7 +4654,7 @@ test_step_windows_in_operations(smlm_unit_t *unit)
 			do {
 				uint32_t before = call.left.raw;
 
-				call = smlm_interpret_by(mode.strategy, process,
+				call = smlm_interpret_by(strategy, process,
 				    call.left, &stopping, &work, NULL);
 				SMLM_CHECK(unit, before > call.left.raw &&
 				    before - call.left.raw <= SMLM_ISA_POLL);
@@ -4711,13 +4668,13 @@ test_step_windows_in_operations(smlm_unit_t *unit)
 				process = turns_start(unit, f, stack);
 				polls = (smlm_polls_t){ .stops = true,
 				    .stop_from = first.at[k] };
-				call = smlm_interpret_by(mode.strategy, process,
+				call = smlm_interpret_by(strategy, process,
 				    smlm_fuel(quantum), &reader, &work, NULL);
 				SMLM_CHECK(unit, call.result ==
 				    SMLM_ISA_RESULT_STOPPED &&
 				    call.left.raw == quantum - first.at[k]);
 				polls.stops = false;
-				call = smlm_interpret_by(mode.strategy, process,
+				call = smlm_interpret_by(strategy, process,
 				    call.left, &reader, &work, NULL);
 				leave(f, stack, call, &cut);
 				SMLM_CHECK(unit, same_left(&cut, &whole));
@@ -4725,7 +4682,6 @@ test_step_windows_in_operations(smlm_unit_t *unit)
 			}
 		}
 	}
-	paid_by_step = false;
 }
 #endif
 

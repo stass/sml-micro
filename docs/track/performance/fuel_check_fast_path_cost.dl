@@ -26,9 +26,8 @@ item(id: :fuel_check_fast_path_cost, title: "Each interpreter step should charge
     That is a new form of generated output, so it waits for the owner's or the consult's OK.
     Until it lands, design 9 "A slot machine" (the cost of a step is a constant of that step,
     taken from the generated table at build time) states the target, which the code reaches only where the compiler folds.
-    Section 16 optimization item 4 now states block charging (block_fuel_charging); this item's
-    immediate-cost idea applies to the per-step loop, which is block charging's fallback path and
-    its off switch.
+    Every step charges for itself (design 9, "Charging by step"), so this check is on the path of
+    every step.
     Simplicity review at the M1 exit:
     records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.

@@ -5,8 +5,6 @@ item(id: :ported_app_test_followups, title: "The ports' app test: what its code 
 
     - app_images.rb and bench/images.rb each build, run and embed programs; one generator
       with one row type needs the measurement's images built with their manifests.
-    - The HP core's programs are loaded with fuel charged by step alone, so the advances and
-      the fast share are loaded on the AN547 and the nRF54L15 only.
     - SMLM_ERR_IMAGE comes from three stages of a load; the test does not see which refused.
     - make check-qemu, check-alif-hp and check-nrf54l15 build the programs before they look for ARM_TOOLCHAIN.
     """).

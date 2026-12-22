@@ -39,9 +39,6 @@ extern const bool	smlm_port_test_board_clock;
  */
 extern const bool	smlm_port_test_idle_keeps_mask;
 
-/* The SMLM_OPTION_ bits of a configuration that runs programs here. */
-extern const uint32_t	smlm_port_test_options;
-
 /* The port's functions of the same names. */
 uint64_t	smlm_port_test_now(void);
 void		smlm_port_test_doorbell_ring(void);

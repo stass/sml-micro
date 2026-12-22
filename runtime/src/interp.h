@@ -196,10 +196,8 @@ typedef enum smlm_dispatch {
 
 /*
  * The work of one call of the interpreter, which the counting tests read.
- * Its fuel work, which the counting test of block fuel charging reads: the
- * charges of paid runs, the fuel checks of steps that pay for themselves,
- * the check that finds a step too dear for the window included, and the
- * polls.  Its work on window loads,
+ * Its fuel work: the fuel checks of steps, the check that finds a step too
+ * dear for the window included, and the polls.  Its work on window loads,
  * which the counting tests of binary data read: the window loads
  * started, the owner resolutions and the range tests they made and the
  * bytes of an owner they read; and of the last load, the index in its
@@ -214,7 +212,6 @@ typedef enum smlm_dispatch {
  * and nine reads for each load: a count wider than the fuel holds it.
  */
 struct smlm_call_work {
-	uint64_t	run_charges;
 	uint64_t	step_checks;
 	uint64_t	polls;
 	uint64_t	window_loads;
@@ -226,9 +223,7 @@ struct smlm_call_work {
 	uint32_t	last_reads;
 };
 
-static_assert(sizeof(((smlm_call_work_t){}).run_charges) >
-    sizeof(((smlm_fuel_t){}).raw) &&
-    sizeof(((smlm_call_work_t){}).step_checks) >
+static_assert(sizeof(((smlm_call_work_t){}).step_checks) >
     sizeof(((smlm_fuel_t){}).raw) &&
     sizeof(((smlm_call_work_t){}).bytes_read) >
     sizeof(((smlm_fuel_t){}).raw),

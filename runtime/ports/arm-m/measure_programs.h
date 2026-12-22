@@ -10,14 +10,13 @@
  * admission and the verifier as a host runner's file does, then one process
  * runs from function 0 to its end, measured in the windows of measure.h.
  *
- * Each program is timed four ways, the figures and windows named
- * PROGRAM_CHARGING_QUANTUM: fuel charged at every step (step) or by block
- * (block); and calls of a turn's quantum, as the scheduler makes them
+ * Each program is timed two ways, the figures and windows named
+ * PROGRAM_QUANTUM: calls of a turn's quantum, as the scheduler makes them
  * (turn), or of one quantum so large that only a yield ends one (whole).  A
  * sample is the cycles from before the first call to after the last, the
  * program's collections among them and the start of its process not, spread
  * over the steps the host counted.  The collections a run finished follow
- * (PROGRAM_CHARGING_collections); then, for the turn's quantum, what each
+ * (PROGRAM_collections); then, for the turn's quantum, what each
  * of the board's events counts over a run of its own.
  *
  * A run whose program does not return the word the host's returned, or whose

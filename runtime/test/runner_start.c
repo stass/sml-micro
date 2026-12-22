@@ -122,28 +122,23 @@ no_memory(const char *tool)
 
 bool
 runner_admit(const char *tool, const smlm_sections_t *sections,
-    bool block_charging, runner_lent_t *lent)
+    runner_lent_t *lent)
 {
 	smlm_refusal_t refusal;
 	smlm_admission_outcome_t outcome;
-	size_t scratch_bytes, count;
+	size_t scratch_bytes;
 	void *scratch;
 
 	*lent = (runner_lent_t){ .code = NULL };
 	scratch_bytes = smlm_admission_scratch_bytes(sections->code_bytes);
-	count = smlm_admission_advance_count(sections->code_bytes);
 	/* malloc(0) may return NULL; one more costs nothing. */
 	scratch = malloc(scratch_bytes + 1);
-	lent->advances = block_charging ?
-	    calloc(count + 1, sizeof(*lent->advances)) : NULL;
 	lent->stack = calloc(RUNNER_STACK_WORDS, sizeof(*lent->stack));
 	lent->block = calloc(BLOCK_WORDS, sizeof(*lent->block));
-	if (scratch == NULL || lent->stack == NULL || lent->block == NULL ||
-	    (block_charging && lent->advances == NULL))
+	if (scratch == NULL || lent->stack == NULL || lent->block == NULL)
 		no_memory(tool);
 	outcome = smlm_admit(SMLM_ISA_ROLE_APP, sections, scratch,
-	    scratch_bytes, lent->advances, lent->advances == NULL ? 0 : count,
-	    &lent->code_storage, &lent->code, &refusal);
+	    scratch_bytes, &lent->code_storage, &lent->code, &refusal);
 	free(scratch);
 	if (outcome == SMLM_ADMITTED && verified(tool, lent->code))
 		return (true);
@@ -162,7 +157,6 @@ runner_admit(const char *tool, const smlm_sections_t *sections,
 void
 runner_release(runner_lent_t *lent)
 {
-	free(lent->advances);
 	free(lent->stack);
 	free(lent->block);
 	*lent = (runner_lent_t){ .code = NULL };

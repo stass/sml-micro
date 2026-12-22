@@ -22,4 +22,5 @@ item(id: :run_at_unfixed_price_step, title: "A check point at a step whose price
     M4.2 part 1, finding M3). What remains is
     the state-set kind.
     """).
+  closed(as: :superseded, note: "Fuel is charged by step alone: paying a run at once, and its advances, are gone (records:measurements/2026-12-22-one-way-of-charging.md@5cfa939). A step of any pricing kind prices and pays for itself.").
 }

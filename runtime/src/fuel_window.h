@@ -7,10 +7,9 @@
 /*
  * The fuel of one call of the interpreter.  A call spends its quantum
  * through a window of at most SMLM_ISA_POLL fuel, and the rest of the
- * quantum waits in the reserve.  Every step, every run of steps paid at
- * once and every chunk of an instruction that works in chunks is paid from
- * the window (smlm_fuel_window_pay()); the only other changes are the give-back
- * of a fault inside a paid run (smlm_fuel_window_give_back()) and a draw
+ * quantum waits in the reserve.  Every step, and so every chunk of an
+ * instruction that works in chunks, is paid from the window
+ * (smlm_fuel_window_pay()); the only other change is a draw
  * (smlm_fuel_window_draw()), which fills the window from the reserve behind a
  * poll of the stop flag.  So at most SMLM_ISA_POLL fuel is spent between
  * two polls, the poll its caller made before the call being the first.
@@ -105,13 +104,6 @@ smlm_fuel_window_pay(smlm_fuel_window_t *window, uint32_t price)
 		return (false);
 	window->window_only -= price;
 	return (true);
-}
-
-/* Returns fuel to the window that a run paid for and its steps did not use. */
-[[gnu::always_inline]] static inline void
-smlm_fuel_window_give_back(smlm_fuel_window_t *window, uint32_t fuel)
-{
-	window->window_only += fuel;
 }
 
 /*

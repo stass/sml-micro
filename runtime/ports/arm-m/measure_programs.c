@@ -40,7 +40,6 @@ enum {
 
 static alignas(8) uint8_t work[WORK_BYTES];
 static uint32_t starts[START_WORDS];
-static smlm_advance_t advances[CODE_BYTES / SMLM_ISA_CODE_UNIT_BYTES];
 static uint32_t stack[SMLM_MEASURE_PROCESS_WORDS];
 static uint32_t block[OBJECT_BLOCK_WORDS(SMLM_MEASURE_HEAP_WORDS,
     SCRATCH_WORDS)];
@@ -57,14 +56,13 @@ require(bool held, const char *what)
 }
 
 static const smlm_code_t *
-admit(const smlm_measure_program_t *program, bool by_block)
+admit(const smlm_measure_program_t *program)
 {
 	smlm_container_t container;
 	smlm_sections_t sections;
 	const smlm_code_t *code;
 	smlm_refusal_t refusal;
 	smlm_breach_t breach;
-	size_t count;
 
 	require(smlm_container_read(program->image, program->bytes,
 	    &container) == SMLM_CONTAINER_ACCEPTED, "the container was refused");
@@ -72,14 +70,12 @@ admit(const smlm_measure_program_t *program, bool by_block)
 	sections.start_words =
 	    smlm_admission_start_words(sections.constants_bytes);
 	sections.starts = starts;
-	count = smlm_admission_advance_count(sections.code_bytes);
 	require(sections.start_words <= START_WORDS &&
-	    count <= sizeof(advances) / sizeof(advances[0]) &&
 	    smlm_admission_scratch_bytes(sections.code_bytes) <= sizeof(work),
 	    "the image needs more memory than the firmware lends");
 	require(smlm_admit(SMLM_ISA_ROLE_APP, &sections, work, sizeof(work),
-	    by_block ? advances : NULL, by_block ? count : 0, &code_storage,
-	    &code, &refusal) == SMLM_ADMITTED, "admission refused the image");
+	    &code_storage, &code, &refusal) == SMLM_ADMITTED,
+	    "admission refused the image");
 	require(smlm_verifier_scratch_bytes(code) <= sizeof(work) &&
 	    smlm_verify_code(code, work, sizeof(work), &breach) ==
 	    SMLM_VERIFIED, "the verifier refused the image");
@@ -138,12 +134,11 @@ check(const smlm_measure_program_t *program, smlm_call_t end)
 	    stack[0] == program->returned, "the program's result is wrong");
 }
 
-/* PROGRAM and suffix, joined, in name. */
+/* PROGRAM_SUFFIX in name. */
 static const char *
-join(char name[static NAME_BYTES], const char *program, const char *charging,
-    const char *suffix)
+join(char name[static NAME_BYTES], const char *program, const char *suffix)
 {
-	const char *parts[] = { program, charging, suffix };
+	const char *parts[] = { program, "_", suffix };
 	size_t length = 0;
 
 	for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
@@ -182,8 +177,7 @@ write_collections(const char *name)
 }
 
 static void
-count_events(const smlm_measure_program_t *program, const smlm_code_t *code,
-    const char *charging)
+count_events(const smlm_measure_program_t *program, const smlm_code_t *code)
 {
 	const char *event;
 
@@ -197,8 +191,8 @@ count_events(const smlm_measure_program_t *program, const smlm_code_t *code,
 		end = run(process, SMLM_ISA_TURN_SIZE);
 		smlm_measure_sample(&figure, smlm_measure_event_stop());
 		check(program, end);
-		smlm_measure_write_figure(join(name, program->name, charging,
-		    event), "events", program->steps, &figure);
+		smlm_measure_write_figure(join(name, program->name, event), "events",
+		    program->steps, &figure);
 	}
 }
 
@@ -208,19 +202,14 @@ smlm_measure_run_programs(void)
 	for (size_t i = 0; i < smlm_measure_program_count; i++) {
 		const smlm_measure_program_t *program =
 		    &smlm_measure_programs[i];
+		const smlm_code_t *code = admit(program);
 		char name[NAME_BYTES];
 
-		for (int by_block = 0; by_block < 2; by_block++) {
-			const smlm_code_t *code = admit(program, by_block);
-			const char *charging = by_block ? "_block_" : "_step_";
-
-			time_program(program, code, join(name, program->name,
-			    charging, "turn"), SMLM_ISA_TURN_SIZE);
-			time_program(program, code, join(name, program->name,
-			    charging, "whole"), WHOLE);
-			write_collections(join(name, program->name, charging,
-			    "collections"));
-			count_events(program, code, charging);
-		}
+		time_program(program, code, join(name, program->name, "turn"),
+		    SMLM_ISA_TURN_SIZE);
+		time_program(program, code, join(name, program->name, "whole"),
+		    WHOLE);
+		write_collections(join(name, program->name, "collections"));
+		count_events(program, code);
 	}
 }

@@ -20,11 +20,9 @@
  * a sanitizer report, and is filled with a pattern before the start, so a
  * word the start fails to clear shows.
  *
- * The tests that interpret code run in each mode, each dispatch strategy
- * with block fuel charging off and on (modes.h): lend() admits the code with
- * advances when the mode has block charging on, and the model's calls are the
- * same in every mode.  The start's rules, which interpret no code, and the
- * seeded failure run once.
+ * The tests that interpret code run under each dispatch strategy
+ * (strategies.h), and the model's calls are the same under every one.  The
+ * start's rules, which interpret no code, and the seeded failure run once.
  *
  * On the 32-bit x86 build the float vectors run with the x87 precision
  * control set to SMLM_TEST_X87_PRECISION bits (runtime/test/CMakeLists.txt):
@@ -42,9 +40,9 @@
 #include "admission.h"
 #include "interp.h"
 #include "memory.h"
-#include "modes.h"
 #include "smlm_admission_vectors.h"
 #include "smlm_process_vectors.h"
+#include "strategies.h"
 #include "unit.h"
 #include "units.h"
 #include "vectors.h"
@@ -59,10 +57,10 @@
 #define	PATTERN_WORD	0xA5A5A5A5u
 
 /*
- * A process and the storage lent to it: the admitted code with its storage
- * and its advances (NULL when block charging is off), the process storage,
- * and a stack of stack_words words; watch holds the mode it was lent in
- * and names its calls for the watchdog (support.h).
+ * A process and the storage lent to it: the admitted code with its
+ * storage, the process storage, and a stack of stack_words words; watch
+ * holds the strategy its calls run under and names them for the watchdog
+ * (support.h).
  */
 typedef struct lent lent_t;
 
@@ -70,7 +68,6 @@ struct lent {
 	smlm_code_storage_t	 code_storage;
 	smlm_process_storage_t	 storage;
 	const smlm_code_t	*code;
-	smlm_advance_t		*advances;
 	/* The object memory of a program with byte strings (memory.h). */
 	smlm_memory_t		*memory;
 	smlm_process_t		*process;
@@ -91,7 +88,7 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 	smlm_refusal_t refusal;
 	smlm_sections_t sections;
 	uint8_t *scratch;
-	size_t count, scratch_bytes;
+	size_t scratch_bytes;
 
 	sections = (smlm_sections_t){
 		.table = v->table,
@@ -106,16 +103,11 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 	scratch = smlm_unit_alloc(scratch_bytes);
 	/* Every bit set: admission must clear the map it is lent. */
 	memset(scratch, 0xFF, scratch_bytes);
-	count = smlm_admission_advance_count(v->code_bytes);
-	out->watch = (smlm_watch_t){ .what = v->name, .mode = smlm_mode() };
-	out->advances = NULL;
-	if (out->watch.mode.block_charging) {
-		out->advances = smlm_unit_alloc(count *
-		    sizeof(*out->advances));
-	}
+	out->watch = (smlm_watch_t){ .what = v->name,
+	    .strategy = smlm_strategy() };
 	outcome = smlm_memory_lend(out->memory, &sections) ?
 	    smlm_admit(v->role, &sections, scratch, scratch_bytes,
-	    out->advances, count, &out->code_storage, &out->code, &refusal) :
+	    &out->code_storage, &out->code, &refusal) :
 	    SMLM_REFUSED;
 	free(scratch);
 	if (outcome != SMLM_ADMITTED ||
@@ -134,7 +126,6 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 static void
 release(lent_t *l)
 {
-	free(l->advances);
 	free(l->memory);
 	free(l->stack);
 }
@@ -562,8 +553,8 @@ test_runs_seed(smlm_unit_t *unit)
 	SMLM_CHECK(unit, false);
 }
 
-/* The cases that interpret code, run in each mode. */
-static const smlm_unit_case_t each_mode[] = {
+/* The cases that interpret code, run under each strategy. */
+static const smlm_unit_case_t each_strategy[] = {
 	SMLM_UNIT_CASE(test_runs),
 };
 
@@ -606,7 +597,7 @@ main(int argc, char *argv[])
 #if defined(SMLM_TEST_X87_PRECISION)
 	set_x87_precision();
 #endif
-	return (smlm_modes_main(each_mode, sizeof(each_mode) /
-	    sizeof(each_mode[0]), once, sizeof(once) / sizeof(once[0]), argc,
-	    argv));
+	return (smlm_strategies_main(each_strategy, sizeof(each_strategy) /
+	    sizeof(each_strategy[0]), once, sizeof(once) / sizeof(once[0]),
+	    argc, argv));
 }

@@ -87,7 +87,6 @@ struct fixture {
 	uint8_t			*scratch;
 	uint8_t			 table[4 * FUNCTIONS];
 	uint8_t			 shapes[SHAPE_BYTES];
-	smlm_advance_t		 advances[PROGRAM_UNITS + 1];
 	/* Where function 1 begins; 0 while there is none. */
 	uint32_t		 second;
 	smlm_process_storage_t	 process_storage;
@@ -203,15 +202,14 @@ emit_map(fixture_t *f, uint32_t roots)
 }
 
 /*
- * Admits the code emitted into f, ended by HALT r0, with block fuel
- * charging when paid, and makes its object memory, both spaces empty, every
- * word of its block and maps noise.
+ * Admits the code emitted into f, ended by HALT r0, and makes its object
+ * memory, both spaces empty, every word of its block and maps noise.
  */
 static void
-admit(smlm_unit_t *unit, fixture_t *f, uint32_t noise, bool paid)
+admit(smlm_unit_t *unit, fixture_t *f, uint32_t noise)
 {
 	smlm_sections_t sections;
-	size_t scratch_bytes, advances;
+	size_t scratch_bytes;
 
 	emit(f, SMLM_ISA_OPCODE_HALT, 0, 0);
 	for (uint32_t w = 0; w < BLOCK_WORDS; w++)
@@ -230,11 +228,9 @@ admit(smlm_unit_t *unit, fixture_t *f, uint32_t noise, bool paid)
 	};
 	scratch_bytes = smlm_admission_scratch_bytes(sections.code_bytes);
 	f->scratch = smlm_unit_alloc(scratch_bytes);
-	advances = paid ? smlm_admission_advance_count(sections.code_bytes) : 0;
-	if (advances > PROGRAM_UNITS + 1 ||
-	    smlm_admit(SMLM_ISA_ROLE_TEST, &sections, f->scratch,
-	    scratch_bytes, paid ? f->advances : NULL, advances,
-	    &f->code_storage, &f->code, &f->refusal) != SMLM_ADMITTED ||
+	if (smlm_admit(SMLM_ISA_ROLE_TEST, &sections, f->scratch,
+	    scratch_bytes, &f->code_storage, &f->code, &f->refusal) !=
+	    SMLM_ADMITTED ||
 	    !smlm_objects_init(&f->storage, f->block, BLOCK_WORDS, &LAYOUT,
 	    f->code, &f->objects))
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture"), exit(1);
@@ -251,7 +247,7 @@ interface_fixture(smlm_unit_t *unit, uint32_t noise)
 
 	memset(f, 0, sizeof(*f));
 	emit_map(f, 1);
-	admit(unit, f, noise, false);
+	admit(unit, f, noise);
 	f->regions = smlm_regions_init(&f->region_storage, UINT32_MAX);
 	smlm_objects_bind(f->objects, f->code, f->regions);
 	return (f);
@@ -675,7 +671,7 @@ emit_two_functions(fixture_t *f, smlm_isa_opcode_t reserve, uint32_t shape)
  */
 static void
 run_two_functions(smlm_unit_t *unit, uint32_t s, smlm_dispatch_t strategy,
-    uint32_t noise, bool paid, bool always, bool stepped)
+    uint32_t noise, bool always, bool stepped)
 {
 	smlm_shape_id_t shape = s == 0 ? BITS : BYTES;
 	fixture_t *f = smlm_unit_alloc(sizeof(*f));
@@ -689,7 +685,7 @@ run_two_functions(smlm_unit_t *unit, uint32_t s, smlm_dispatch_t strategy,
 
 	memset(f, 0, sizeof(*f));
 	emit_two_functions(f, reserves[s], shape.raw);
-	admit(unit, f, noise, paid);
+	admit(unit, f, noise);
 	if (always)
 		smlm_objects_collect_always(f->objects);
 	process = start(unit, f, f->objects);
@@ -723,12 +719,12 @@ run_two_functions(smlm_unit_t *unit, uint32_t s, smlm_dispatch_t strategy,
 static void
 test_step_build_any_pause(smlm_unit_t *unit)
 {
-	for (uint32_t c = 0; c < 32; c++)
+	for (uint32_t c = 0; c < 16; c++)
 		for (size_t d = 0; d < sizeof(strategies) /
 		    sizeof(strategies[0]); d++)
 			run_two_functions(unit, c & 1, strategies[d],
 			    (c & 2) != 0 ? UINT32_MAX : 0, (c & 4) != 0,
-			    (c & 8) != 0, (c & 16) != 0);
+			    (c & 8) != 0);
 }
 
 /*
@@ -744,7 +740,7 @@ expect_fault(smlm_unit_t *unit, fixture_t *f, smlm_dispatch_t strategy,
 	smlm_call_work_t work;
 	smlm_call_t call;
 
-	admit(unit, f, UINT32_MAX, false);
+	admit(unit, f, UINT32_MAX);
 	process = start(unit, f, memory ? f->objects : NULL);
 	call = smlm_interpret_by(strategy, process, smlm_fuel(1000),
 	    &smlm_unstopped, &work,
@@ -811,7 +807,7 @@ test_step_build_collects_live(smlm_unit_t *unit)
 	/* The second string made; the slots of function 1 start at 3. */
 	const uint32_t live = 4 * (HEAP_AT + 3), callee = 3;
 
-	for (uint32_t c = 0; c < 12; c++) {
+	for (uint32_t c = 0; c < 6; c++) {
 		fixture_t *f = smlm_unit_alloc(sizeof(*f));
 		bool fits = c % 2 == 0;
 		smlm_call_work_t work;
@@ -822,7 +818,7 @@ test_step_build_collects_live(smlm_unit_t *unit)
 		memset(f, 0, sizeof(*f));
 		pc = emit_live(f, live, fits ? 64 : 32 * (HEAP_WORDS - 3 -
 		    HEAD_WORDS + 1));
-		admit(unit, f, UINT32_MAX, c >= 6);
+		admit(unit, f, UINT32_MAX);
 		f->regions = smlm_regions_init(&f->region_storage, UINT32_MAX);
 		smlm_objects_bind(f->objects, f->code, f->regions);
 		heap_word(unit, f, 0xDEADDEAD, &word);
@@ -831,7 +827,7 @@ test_step_build_collects_live(smlm_unit_t *unit)
 		while (smlm_heap_has_room(f->objects, 3))
 			heap_word(unit, f, 0xDEADDEAD, &word);
 		process = start(unit, f, f->objects);
-		call = smlm_interpret_by(strategies[c / 2 % 3], process,
+		call = smlm_interpret_by(strategies[c / 2], process,
 		    smlm_fuel(100000), &smlm_unstopped, &work, NULL);
 		if (fits) {
 			SMLM_CHECK(unit, call.result ==
@@ -1017,7 +1013,7 @@ test_step_objects_under_build(smlm_unit_t *unit)
 		emit_unit(f, VECTOR);
 		emit(f, SMLM_ISA_OPCODE_PUT, 4, 7);
 		emit(f, SMLM_ISA_OPCODE_SEAL, 5, 0);
-		admit(unit, f, UINT32_MAX, false);
+		admit(unit, f, UINT32_MAX);
 		/* The array is a header, a count and one word of bytes. */
 		at = s == 0 ? HEAP_AT : SCRATCH_AT + 3;
 		call = smlm_interpret_by(strategies[c % 3],

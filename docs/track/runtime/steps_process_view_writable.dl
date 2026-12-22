@@ -2,12 +2,11 @@ item(id: :steps_process_view_writable, title: "A step can write the process's bi
   tag(name: :simplify).
   body(text: """
     The call's constants (smlm_call_constants_t in runtime/src/steps.h) are const, so no step or
-    strategy can rebind the process, object memory or advances pointers, and four negative
+    strategy can rebind the process or object memory pointers, and negative
     compile seeds prove it. The process they point at is writable, as a step must write its end
     (status, value, fault); so a step could also write process->objects, ->code, ->stack or
     ->stack_words, and the constants' copy of the object memory would then disagree with the
-    process, while after() reads the advances from the copy and the price from
-    process->code. No step does. A narrower view for steps (the end fields writable, the
+    process. No step does. A narrower view for steps (the end fields writable, the
     bindings read-only, e.g. a const process pointer in the constants plus one fault funnel that
     writes the end) would make that hold by construction. Found by the pre-commit review of
     reading the call's constants in place.

@@ -1,0 +1,11 @@
+item(id: :host_measurements_over_alignments, title: "A host figure for a dispatch strategy can be one link layout's luck", severity: :low) {
+  body(text: """
+    Moving the text section by 16 bytes changes the switch strategy's CPU time on p620
+    (Threadripper PRO 5995WX) by up to about 10%, more than most changes it is asked to judge: one
+    alignment gave the runtime with one copy of each step +6.9% against the same code beside a second
+    copy, and over four alignments the difference ran from -6.1 to +7.7%, +2.1% in the mean
+    (records:measurements/2026-12-22-one-way-of-charging.md@5cfa939). The boards move by about 1% and are
+    measured over layouts already. What is owed: the host procedure of bench/README.md runs each
+    build at the four alignments and gives the mean and the range.
+    """).
+}

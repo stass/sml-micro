@@ -7,8 +7,7 @@
 /*
  * The interpreter: the start of a process, the passing of control from one
  * step to the next, and the saved state.  What each instruction does, the
- * check point of block fuel charging, the draw of a window, the step that
- * every instruction shares and the decision after each step are in steps.h,
+ * draw of a window and the step that every instruction shares are in steps.h,
  * the interpreter's own header; the process type is complete there and here
  * alone.  The window that a call spends its fuel through is
  * fuel_window.h's.
@@ -38,13 +37,8 @@
  * tail-call strategy has it answer SMLM_STEP_COLD and runs the leg in a
  * step function of its own (cold_step()), so that a hot step function
  * makes no call (smlm_layout_t), and draws in the step function itself where
- * the draw calls nothing.  Each strategy
- * instantiates its dispatch once for each payment of smlm_payment_t, with
- * the payment a constant.  Code with advances starts at a check point and
- * goes from paid run to check point while the window holds each run; code
- * without them, and a check point that cannot pay its run, go to the
- * per-step path, which runs to the end of the window.  There a draw ends
- * the call or begins a window, which starts like the call.
+ * the draw calls nothing.  After a draw that begins a window, the step at the
+ * PC is paid like any other.
  *
  * - switch_call(): a loop that selects the step with a switch.
  * - goto_call(): each step ends by jumping through a table of label
@@ -75,9 +69,8 @@
 /*
  * smlm_interpret_by reports the work of its call and the instructions it
  * starts at each PC, so the build that offers it counts them (steps.h,
- * count_run(), count_check(), count_poll(), count_start() and the counts of
- * the window loads), and no
- * other build does.
+ * count_check(), count_poll(), count_start() and the counts of the window
+ * loads), and no other build does.
  */
 #ifdef SMLM_EVERY_DISPATCH
 #define	SMLM_COUNT_WORK
@@ -102,10 +95,9 @@
 #endif
 
 /*
- * A dispatch strategy's run of a call: from the PC of the hot state in
- * *home to the end of the call, paid as its advances allow, with the hot
- * state written back.  Returns how the call ended: out of fuel, stopped,
- * yielded or ended.
+ * A dispatch strategy's run of a call: from the PC of the hot state in *home
+ * to the end of the call, with the hot state written back.  Returns how the
+ * call ended: out of fuel, stopped, yielded or ended.
  */
 typedef smlm_step_next_t smlm_strategy_t(smlm_home_t *home);
 
@@ -161,20 +153,18 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 /* The step of an opcode: a case for each member of the generated list. */
 #define	SWITCH_CASE(opcode, name)					\
 	case opcode:							\
-		return (take_step(payment, SMLM_ONE_FUNCTION, opcode,	\
+		return (take_step(SMLM_ONE_FUNCTION, opcode,		\
 		    meaning_##name, home, r));
 
 /*
- * Runs the step at the PC, paid by payment, selected by byte, the opcode
- * byte at the PC.  The WIDE case selects once more by the byte of the word
- * after the prefix, which prefixed_opcode_byte() traps on if it is a
- * prefix too, so the loop turns at most twice.  The cases come from the
- * generated list, so none can be missing; no default: admission lets no
- * other byte through.
+ * Runs the step at the PC, selected by byte, the opcode byte at the PC.  The
+ * WIDE case selects once more by the byte of the word after the prefix, which
+ * prefixed_opcode_byte() traps on if it is a prefix too, so the loop turns at
+ * most twice.  The cases come from the generated list, so none can be missing;
+ * no default: admission lets no other byte through.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-switch_step(smlm_payment_t payment, uint8_t byte, smlm_home_t *home,
-    smlm_hot_t *r)
+switch_step(uint8_t byte, smlm_home_t *home, smlm_hot_t *r)
 {
 	for (;;) {
 		switch (byte) {
@@ -191,26 +181,9 @@ switch_step(smlm_payment_t payment, uint8_t byte, smlm_home_t *home,
 #undef SWITCH_CASE
 
 /*
- * The steps from the PC paid by payment, up to the first that goes on to a
- * check point, does not fit the window or ends the call.
- */
-[[gnu::always_inline]] static inline smlm_step_next_t
-switch_steps(smlm_payment_t payment, smlm_home_t *home, smlm_hot_t *r)
-{
-	smlm_step_next_t next;
-
-	do
-		next = switch_step(payment, opcode_byte(r->code, r->pc), home,
-		    r);
-	while (next == SMLM_STEP_GO_ON);
-	return (next);
-}
-
-/*
- * A turn of the outer loop is a window.  Paid runs follow one another while
- * the window holds each; then, or at once for code without advances, the
- * per-step path runs to the end of the window, where a draw begins the next
- * or ends the call.  Each payment's steps appear once.
+ * The test for a step that goes on stands first and alone, so that clang
+ * sends each case straight back to the selection: a loop condition that a
+ * draw shares makes every step report through one test of its answer.
  */
 static smlm_step_next_t
 switch_call(smlm_home_t *home)
@@ -218,18 +191,15 @@ switch_call(smlm_home_t *home)
 	smlm_hot_t r = home->hot;
 	smlm_step_next_t next;
 
-	do {
-		next = SMLM_STEP_CHECK_POINT;
-		if (window_payment(home, &r) == SMLM_PAID_RUN)
-			do
-				next = switch_steps(SMLM_PAID_RUN, home, &r);
-			while (next == SMLM_STEP_CHECK_POINT &&
-			    check_point(&r) == SMLM_PAID_RUN);
-		if (next == SMLM_STEP_CHECK_POINT)
-			next = switch_steps(SMLM_PER_STEP, home, &r);
+	for (;;) {
+		next = switch_step(opcode_byte(r.code, r.pc), home, &r);
+		if (next == SMLM_STEP_GO_ON)
+			continue;
 		if (next == SMLM_STEP_DRAW)
 			next = draw(home, &r);
-	} while (next == SMLM_STEP_CHECK_POINT);
+		if (next != SMLM_STEP_GO_ON)
+			break;
+	}
 	write_back(home, &r, next);
 	return (next);
 }
@@ -241,52 +211,29 @@ switch_call(smlm_home_t *home)
 #ifdef SMLM_BUILD_GOTO
 
 /*
- * One label per payment and opcode, per_step_name and paid_name, and a
- * table of their addresses per payment, per_step and paid, indexed by the
- * opcode byte.  A byte that names no opcode leads to no_opcode, but the
- * WIDE prefix's, which leads to the payment's prefix label, per_step_wide
- * or paid_wide.  Labels as values and the indirect goto are clang
- * extensions that -Wpedantic flags; they are used in goto_call() alone.
+ * One label per opcode, step_name, and a table of their addresses, steps,
+ * indexed by the opcode byte.  A byte that names no opcode leads to
+ * no_opcode, but the WIDE prefix's, which leads to the prefix label, wide.
+ * Labels as values and the indirect goto are clang extensions that -Wpedantic
+ * flags; they are used in goto_call() alone.
  */
-#define	GOTO_PER_STEP_LABEL(opcode, name)	&&per_step_##name,
-#define	GOTO_PAID_LABEL(opcode, name)		&&paid_##name,
-#define	GOTO_NONE(table, byte)						\
-	(byte) == SMLM_ISA_WIDE_PREFIX ? &&table##_wide : &&no_opcode,
-#define	GOTO_PER_STEP_NONE(byte)	GOTO_NONE(per_step, byte)
-#define	GOTO_PAID_NONE(byte)		GOTO_NONE(paid, byte)
+#define	GOTO_LABEL(opcode, name)	&&step_##name,
+#define	GOTO_NONE(byte)							\
+	(byte) == SMLM_ISA_WIDE_PREFIX ? &&wide : &&no_opcode,
 
-/* Jumps to the label in table of the opcode byte at the PC. */
-#define	GOTO_NEXT(table)	goto *table[opcode_byte(h.code, h.pc)]
+/* Jumps to the label of the opcode byte at the PC. */
+#define	GOTO_NEXT	goto *steps[opcode_byte(h.code, h.pc)]
 
-/*
- * The block of opcode paid by payment: its step, then where after() sends
- * control.  On the per-step path after() never answers a check point, and
- * only there does it answer a draw.
- */
-#define	GOTO_STEP(table, payment, opcode, name)				\
-table##_##name:								\
-	next = take_step(payment, SMLM_ONE_FUNCTION, opcode,		\
-	    meaning_##name, home, &h);					\
+/* The block of opcode: its step, then where that sends control. */
+#define	GOTO_STEP(opcode, name)						\
+step_##name:								\
+	next = take_step(SMLM_ONE_FUNCTION, opcode, meaning_##name,	\
+	    home, &h);							\
 	if (next == SMLM_STEP_GO_ON)					\
-		GOTO_NEXT(table);					\
-	if (next == SMLM_STEP_CHECK_POINT)				\
-		goto at_check_point;					\
+		GOTO_NEXT;						\
 	if (next == SMLM_STEP_DRAW)					\
 		goto at_draw;						\
 	goto out;
-
-#define	GOTO_PER_STEP(opcode, name)					\
-	GOTO_STEP(per_step, SMLM_PER_STEP, opcode, name)
-#define	GOTO_PAID(opcode, name)						\
-	GOTO_STEP(paid, SMLM_PAID_RUN, opcode, name)
-
-/*
- * The prefix label of table: jumps to the label in table of the opcode of
- * the word after the WIDE prefix at the PC.
- */
-#define	GOTO_WIDE(table)						\
-table##_wide:								\
-	goto *table[prefixed_opcode_byte(h.code, h.pc)];
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wgnu-label-as-value"
@@ -294,39 +241,25 @@ table##_wide:								\
 static smlm_step_next_t
 goto_call(smlm_home_t *home)
 {
-	static const void *const per_step[] = {
-		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_PER_STEP_LABEL,
-		    GOTO_PER_STEP_NONE)
+	static const void *const steps[] = {
+		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_LABEL, GOTO_NONE)
 	};
-	static const void *const paid[] = {
-		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_PAID_LABEL, GOTO_PAID_NONE)
-	};
-	static_assert(sizeof(per_step) == 256 * sizeof(per_step[0]) &&
-	    sizeof(paid) == 256 * sizeof(paid[0]),
-	    "a label table has no entry for some opcode byte");
+	static_assert(sizeof(steps) == 256 * sizeof(steps[0]),
+	    "the label table has no entry for some opcode byte");
 	smlm_hot_t h = home->hot;
 	smlm_step_next_t next;
 
-at_window:
-	if (window_payment(home, &h) == SMLM_PAID_RUN)
-		GOTO_NEXT(paid);
-	GOTO_NEXT(per_step);
-at_check_point:
-	if (check_point(&h) == SMLM_PAID_RUN)
-		GOTO_NEXT(paid);
-	GOTO_NEXT(per_step);
+	GOTO_NEXT;
 at_draw:
 	next = draw(home, &h);
-	if (next == SMLM_STEP_CHECK_POINT)
-		goto at_window;
+	if (next == SMLM_STEP_GO_ON)
+		GOTO_NEXT;
 	goto out;
 
-	SMLM_ISA_OPCODE_LIST(GOTO_PER_STEP)
-	SMLM_ISA_OPCODE_LIST(GOTO_PAID)
+	SMLM_ISA_OPCODE_LIST(GOTO_STEP)
 
-	GOTO_WIDE(per_step)
-	GOTO_WIDE(paid)
-
+wide:
+	goto *steps[prefixed_opcode_byte(h.code, h.pc)];
 no_opcode:
 	/* Not reached but by a broken loan (see the top of the file). */
 	__builtin_trap();
@@ -337,16 +270,10 @@ out:
 
 #pragma clang diagnostic pop
 
-#undef GOTO_PER_STEP_LABEL
-#undef GOTO_PAID_LABEL
+#undef GOTO_LABEL
 #undef GOTO_NONE
-#undef GOTO_PER_STEP_NONE
-#undef GOTO_PAID_NONE
 #undef GOTO_NEXT
 #undef GOTO_STEP
-#undef GOTO_PER_STEP
-#undef GOTO_PAID
-#undef GOTO_WIDE
 
 #endif /* SMLM_BUILD_GOTO */
 
@@ -389,42 +316,27 @@ typedef smlm_step_next_t smlm_tail_t(smlm_home_t *home, const uint8_t *code,
 	uint32_t pc, smlm_fuel_window_t window
 
 /*
- * One step function per payment and opcode, tail_per_step_name and
- * tail_paid_name.  A byte that names no opcode leads to tail_no_opcode,
- * but the WIDE prefix's, which leads to the payment's prefix function,
- * tail_per_step_wide or tail_paid_wide.
+ * One step function per opcode, tail_step_name.  A byte that names no opcode
+ * leads to tail_no_opcode, but the WIDE prefix's, which leads to tail_wide.
  */
-#define	TAIL_DECLARE(opcode, name)					\
-	static smlm_tail_t tail_per_step_##name;			\
-	static smlm_tail_t tail_paid_##name;
-#define	TAIL_PER_STEP_ENTRY(opcode, name)	tail_per_step_##name,
-#define	TAIL_PAID_ENTRY(opcode, name)		tail_paid_##name,
-#define	TAIL_NONE(table, byte)						\
-	(byte) == SMLM_ISA_WIDE_PREFIX ? table##_wide : tail_no_opcode,
-#define	TAIL_PER_STEP_NONE(byte)	TAIL_NONE(tail_per_step, byte)
-#define	TAIL_PAID_NONE(byte)		TAIL_NONE(tail_paid, byte)
+#define	TAIL_DECLARE(opcode, name)	static smlm_tail_t tail_step_##name;
+#define	TAIL_ENTRY(opcode, name)	tail_step_##name,
+#define	TAIL_NONE(byte)							\
+	(byte) == SMLM_ISA_WIDE_PREFIX ? tail_wide : tail_no_opcode,
 
 SMLM_ISA_OPCODE_LIST(TAIL_DECLARE)
-static smlm_tail_t tail_per_step_wide;
-static smlm_tail_t tail_paid_wide;
-static smlm_tail_t tail_per_step_cold;
-static smlm_tail_t tail_paid_cold;
-static smlm_tail_t tail_check_point;
-static smlm_tail_t tail_window;
+static smlm_tail_t tail_wide;
+static smlm_tail_t tail_cold;
 static smlm_tail_t tail_draw;
 static smlm_tail_t tail_stopped;
 static smlm_tail_t tail_no_opcode;
 
-/* The step functions of each payment, indexed by the opcode byte. */
-static smlm_tail_t *const tail_per_step[] = {
-	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_PER_STEP_ENTRY, TAIL_PER_STEP_NONE)
+/* The step functions, indexed by the opcode byte. */
+static smlm_tail_t *const tail_steps[] = {
+	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_ENTRY, TAIL_NONE)
 };
-static smlm_tail_t *const tail_paid[] = {
-	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_PAID_ENTRY, TAIL_PAID_NONE)
-};
-static_assert(sizeof(tail_per_step) == 256 * sizeof(tail_per_step[0]) &&
-    sizeof(tail_paid) == 256 * sizeof(tail_paid[0]),
-    "a step-function table has no entry for some opcode byte");
+static_assert(sizeof(tail_steps) == 256 * sizeof(tail_steps[0]),
+    "the step-function table has no entry for some opcode byte");
 
 /*
  * The hot state of a step function: its arguments, the constants in *home
@@ -468,25 +380,20 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
 } while (0)
 
 /* Passes control to the step function of the instruction at r's PC. */
-#define	TAIL_NEXT(table)	TAIL_PASS(table[opcode_byte(r.code, r.pc)])
+#define	TAIL_NEXT	TAIL_PASS(tail_steps[opcode_byte(r.code, r.pc)])
 
 /*
- * Passes control where a step function of table goes after its step told
- * it next: the next step, a check point, the cold leg of the same step in
- * the payment's cold function (table_cold), a draw, which is told the price
+ * Passes control where a step function goes after its step told it next: the
+ * next step, the cold leg of the same step, a draw, which is told the price
  * of the pending step in *home, or out of the call, which for a step that a
  * poll in place stopped is a function of its own (tail_stopped()), so that
- * the many steps that draw share it.  On the per-step path
- * after() never answers a check point, and only there does it answer a
- * draw.
+ * the many steps that draw share it.
  */
-#define	TAIL_AFTER(table, next) do {					\
+#define	TAIL_AFTER(next) do {						\
 	if ((next) == SMLM_STEP_GO_ON)					\
-		TAIL_NEXT(table);					\
-	if ((next) == SMLM_STEP_CHECK_POINT)				\
-		TAIL_PASS(tail_check_point);				\
+		TAIL_NEXT;						\
 	if ((next) == SMLM_STEP_COLD)					\
-		TAIL_PASS(table##_cold);				\
+		TAIL_PASS(tail_cold);					\
 	if ((next) == SMLM_STEP_STOPPED)				\
 		TAIL_PASS(tail_stopped);				\
 	if ((next) == SMLM_STEP_DRAW) {					\
@@ -497,92 +404,50 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
 	return (next);							\
 } while (0)
 
-/*
- * The step function of opcode paid by payment.  A step of the per-step path
- * that drew a window whose check point paid the run at the step passes
- * control to its own function on the paid path, by name.
- */
-#define	TAIL_STEP(table, payment, opcode, name)				\
+/* The step function of opcode. */
+#define	TAIL_STEP(opcode, name)						\
 static smlm_step_next_t							\
-table##_##name(TAIL_PARAMS)						\
+tail_step_##name(TAIL_PARAMS)						\
 {									\
 	smlm_hot_t r = tail_hot(home, code, slots, pc, window);		\
 	smlm_step_next_t next;						\
 									\
-	next = take_step(payment, SMLM_STEP_FUNCTIONS, opcode,		\
-	    meaning_##name, home, &r);					\
-	if (next == SMLM_STEP_RUN_PAID)					\
-		TAIL_PASS(tail_paid_##name);				\
-	TAIL_AFTER(table, next);					\
+	next = take_step(SMLM_STEP_FUNCTIONS, opcode, meaning_##name,	\
+	    home, &r);							\
+	TAIL_AFTER(next);						\
 }
 
-#define	TAIL_PER_STEP(opcode, name)					\
-	TAIL_STEP(tail_per_step, SMLM_PER_STEP, opcode, name)
-#define	TAIL_PAID(opcode, name)						\
-	TAIL_STEP(tail_paid, SMLM_PAID_RUN, opcode, name)
-
-SMLM_ISA_OPCODE_LIST(TAIL_PER_STEP)
-SMLM_ISA_OPCODE_LIST(TAIL_PAID)
+SMLM_ISA_OPCODE_LIST(TAIL_STEP)
 
 /*
- * The function of a WIDE prefix in table: passes control to the step
- * function in table of the opcode of the word after the prefix.
+ * The function of a WIDE prefix: passes control to the step function of the
+ * opcode of the word after the prefix.
  */
-#define	TAIL_WIDE(table)						\
-static smlm_step_next_t							\
-table##_wide(TAIL_PARAMS)						\
-{									\
-	[[clang::musttail]] return (table[prefixed_opcode_byte(code,	\
-	    pc)](home, code, slots, pc, window));			\
+static smlm_step_next_t
+tail_wide(TAIL_PARAMS)
+{
+	[[clang::musttail]] return (tail_steps[prefixed_opcode_byte(code,
+	    pc)](home, code, slots, pc, window));
 }
-
-TAIL_WIDE(tail_per_step)
-TAIL_WIDE(tail_paid)
 
 /*
- * The cold function of table: the cold leg (cold_step()) of the step at the
- * PC, paid by payment, whose step function was told SMLM_STEP_COLD and
- * passed control here with its hot state as the step left it, charged and
- * started.  The opcode is read again from the code, through a WIDE prefix.
+ * The cold leg (cold_step()) of the step at the PC, whose step function was
+ * told SMLM_STEP_COLD and passed control here with its hot state as the step
+ * left it, charged and started.  The opcode is read again from the code,
+ * through a WIDE prefix.
  */
-#define	TAIL_COLD(table, payment)					\
-static smlm_step_next_t							\
-table##_cold(TAIL_PARAMS)						\
-{									\
-	smlm_hot_t r = tail_hot(home, code, slots, pc, window);		\
-	smlm_step_next_t next;						\
-	uint8_t byte;							\
-									\
-	byte = opcode_byte(code, pc);					\
-	if (byte == SMLM_ISA_WIDE_PREFIX)				\
-		byte = prefixed_opcode_byte(code, pc);			\
-	next = cold_step(payment, (smlm_isa_opcode_t)byte, &r);		\
-	TAIL_AFTER(table, next);					\
-}
-
-TAIL_COLD(tail_per_step, SMLM_PER_STEP)
-TAIL_COLD(tail_paid, SMLM_PAID_RUN)
-
-/* A check point, then the step at the PC paid as it chooses. */
 static smlm_step_next_t
-tail_check_point(TAIL_PARAMS)
+tail_cold(TAIL_PARAMS)
 {
 	smlm_hot_t r = tail_hot(home, code, slots, pc, window);
+	smlm_step_next_t next;
+	uint8_t byte;
 
-	if (check_point(&r) == SMLM_PAID_RUN)
-		TAIL_NEXT(tail_paid);
-	TAIL_NEXT(tail_per_step);
-}
-
-/* The beginning of a window, then the step at the PC paid as it chooses. */
-static smlm_step_next_t
-tail_window(TAIL_PARAMS)
-{
-	smlm_hot_t r = tail_hot(home, code, slots, pc, window);
-
-	if (window_payment(home, &r) == SMLM_PAID_RUN)
-		TAIL_NEXT(tail_paid);
-	TAIL_NEXT(tail_per_step);
+	byte = opcode_byte(code, pc);
+	if (byte == SMLM_ISA_WIDE_PREFIX)
+		byte = prefixed_opcode_byte(code, pc);
+	next = cold_step((smlm_isa_opcode_t)byte, &r);
+	TAIL_AFTER(next);
 }
 
 /*
@@ -600,10 +465,9 @@ tail_poll(smlm_home_t *home, smlm_fuel_window_t window)
 
 /*
  * The end of a window that its last step function did not draw in place
- * (draw_in_place()): a draw for the step at the PC, whose price that
- * function left in *home, then the beginning of the next window, or the end
- * of the call.  Never inlined, so that a step function only passes control
- * here.
+ * (draw_in_place()): a draw for the step at the PC, whose price that function
+ * left in *home, then that step again, or the end of the call.  Never inlined,
+ * so that a step function only passes control here.
  */
 [[gnu::noinline]] static smlm_step_next_t
 tail_draw(TAIL_PARAMS)
@@ -611,8 +475,8 @@ tail_draw(TAIL_PARAMS)
 	smlm_step_next_t next = tail_poll(home, window);
 	smlm_hot_t r = tail_hot(home, code, slots, pc, home->hot.window);
 
-	if (next == SMLM_STEP_CHECK_POINT)
-		TAIL_PASS(tail_window);
+	if (next == SMLM_STEP_GO_ON)
+		TAIL_NEXT;
 	r.need = home->hot.need;
 	write_back(home, &r, next);
 	return (next);
@@ -641,37 +505,31 @@ tail_no_opcode(TAIL_PARAMS)
 }
 
 /*
- * The way into the step functions, with the target's own convention: it
- * saves the registers that its caller expects kept and the steps do not
- * keep.  Never inlined, because clang on arm64 (seen with 22 and 23) does
- * not save the base pointer of a caller that has one (interpret() under
- * AddressSanitizer) around a call of a preserve_none function, and the
- * steps overwrite it.
+ * The way into the step functions, to that of the instruction at the PC, with
+ * the target's own convention: it saves the registers that its caller expects
+ * kept and the steps do not keep.  Never inlined, because clang on arm64 (seen
+ * with 22 and 23) does not save the base pointer of a caller that has one
+ * (interpret() under AddressSanitizer) around a call of a preserve_none
+ * function, and the steps overwrite it.
  */
 [[gnu::noinline]] static smlm_step_next_t
 tail_call(smlm_home_t *home)
 {
 	const smlm_hot_t *h = &home->hot;
 
-	return (tail_window(home, h->code, h->slots, h->pc, h->window));
+	return (tail_steps[opcode_byte(h->code, h->pc)](home, h->code,
+	    h->slots, h->pc, h->window));
 }
 
 #undef TAIL_CONVENTION
 #undef TAIL_PARAMS
 #undef TAIL_DECLARE
-#undef TAIL_PER_STEP_ENTRY
-#undef TAIL_PAID_ENTRY
+#undef TAIL_ENTRY
 #undef TAIL_NONE
-#undef TAIL_PER_STEP_NONE
-#undef TAIL_PAID_NONE
 #undef TAIL_PASS
 #undef TAIL_NEXT
 #undef TAIL_AFTER
 #undef TAIL_STEP
-#undef TAIL_COLD
-#undef TAIL_PER_STEP
-#undef TAIL_PAID
-#undef TAIL_WIDE
 
 #endif /* SMLM_BUILD_TAIL */
 
@@ -763,7 +621,6 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 		.constants = {
 			.process = process,
 			.objects = process->objects,
-			.advances = smlm_code_advances(process->code),
 			.functions = smlm_code_functions(process->code),
 #ifdef SMLM_COUNT_WORK
 			.pc_counts = pc_counts,

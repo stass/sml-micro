@@ -28,9 +28,8 @@
  * is kept, so the order at a PC is the generated one.
  *
  * Once every function has been admitted, and only then, admission derives
- * the advances of block fuel charging when its caller lends storage for
- * them (derive_advances), and the constant section's start map
- * (derive_starts), so refused code leaves neither behind.
+ * the constant section's start map (derive_starts), so refused code leaves
+ * none behind.
  *
  * Every field position, width, opcode, operand role, flow and bound comes
  * from the generated tables; a code unit and a function word are read
@@ -55,8 +54,7 @@
  * Admitted code. Its counts were judged by the rules on form and shapes, so
  * the count of functions (up to 65,536, one more than a function ID) and the
  * count of units (up to 2^24) both fit in 32 bits. The role is one of the
- * two. The advances, when the code has them, are one entry for each unit.
- * The shape table is shape_count entries after the head of the shape
+ * two. The shape table is shape_count entries after the head of the shape
  * section, then bitmap_words words of bitmaps (held at UINT32_MAX;
  * shapes_admitted).  The constant section is constant_words words (below
  * 2^29, its size judged first) and starts its start map, lent by the
@@ -67,7 +65,6 @@
 struct smlm_code {
 	smlm_function_table_t	 functions;
 	const uint8_t		*code;
-	const smlm_advance_t	*advances;	/* NULL: none */
 	const uint8_t		*shapes;
 	const uint8_t		*constants;
 	const uint32_t		*starts;	/* NULL: no constant */
@@ -152,8 +149,6 @@ static bool	code_element_shape(const smlm_code_t *code, smlm_shape_id_t id,
     smlm_shape_t *array);
 static bool	decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
     smlm_decoded_t *decoded, smlm_isa_reason_t *rule);
-static void	derive_advances(const smlm_code_t *code, const uint8_t *map,
-    smlm_advance_t *advances);
 static bool	entry_tiles(uint32_t id, uint32_t entry, uint32_t previous,
     uint32_t units);
 static bool	falls_through(const smlm_decoded_t *decoded);
@@ -212,23 +207,10 @@ smlm_admission_scratch_bytes(size_t code_bytes)
 	return ((units + 7) / 8);
 }
 
-size_t
-smlm_admission_advance_count(size_t code_bytes)
-{
-	size_t units;
-
-	/* As for the map: a section too large is refused by its size alone. */
-	units = code_bytes / SMLM_ISA_CODE_UNIT_BYTES;
-	if (units > SMLM_IMAGE_MAX_CODE_UNITS)
-		return (0);
-	return (units);
-}
-
 smlm_admission_outcome_t
 smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
-    size_t scratch_bytes, smlm_advance_t *advances, size_t advance_count,
-    smlm_code_storage_t *storage, const smlm_code_t **code,
-    smlm_refusal_t *refusal)
+    size_t scratch_bytes, smlm_code_storage_t *storage,
+    const smlm_code_t **code, smlm_refusal_t *refusal)
 {
 	smlm_function_t function;
 	smlm_code_t candidate;
@@ -241,9 +223,6 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 	map_bytes = smlm_admission_scratch_bytes(sections->code_bytes);
 	if (scratch_bytes < map_bytes)
 		return (SMLM_SCRATCH_TOO_SMALL);
-	if (advances != NULL && advance_count <
-	    smlm_admission_advance_count(sections->code_bytes))
-		return (SMLM_ADVANCES_TOO_SMALL);
 	if (sections->start_words <
 	    smlm_admission_start_words(sections->constants_bytes) ||
 	    (sections->start_words > 0 && sections->starts == NULL))
@@ -276,10 +255,6 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 		return (SMLM_REFUSED);
 
 	/* Every table is admitted: from here on nothing refuses. */
-	if (advances != NULL) {
-		derive_advances(&candidate, map, advances);
-		candidate.advances = advances;
-	}
 	if (candidate.constant_words > 0) {
 		derive_starts(&candidate, sections->starts);
 		candidate.starts = sections->starts;
@@ -714,12 +689,6 @@ smlm_code_bytes(const smlm_code_t *code)
 	return (code->code);
 }
 
-const smlm_advance_t *
-smlm_code_advances(const smlm_code_t *code)
-{
-	return (code->advances);
-}
-
 uint32_t
 smlm_code_function_count(const smlm_code_t *code)
 {
@@ -879,7 +848,6 @@ form_admitted(smlm_isa_role_t role, const smlm_sections_t *sections,
 			.count = (uint32_t)functions,
 		},
 		.code = sections->code,
-		.advances = NULL,
 		.units = (uint32_t)units,
 		.role = role == SMLM_ISA_ROLE_TEST ? SMLM_ISA_ROLE_TEST :
 		    SMLM_ISA_ROLE_APP,
@@ -1010,63 +978,6 @@ branch_lands(const smlm_function_t *function, const uint8_t *map,
 	return (decoded->target >= function->entry.raw &&
 	    decoded->target < function->end.raw &&
 	    map_has(map, decoded->target));
-}
-
-/*
- * The advances of admitted code, into its count of units entries: the advance
- * of the run at
- * each instruction start, and zero at every other unit.  One pass from the
- * last unit to the first carries one running sum, the advance of the run at
- * the start it passed last.  A step that is not plain ends its run, so it
- * starts a new sum with its price; a plain step adds its price to the sum,
- * which is that of the next start, in the same function: a plain step is
- * never the last of its function (runs_off_end).  Every price is the one
- * price function's (smlm_price()), from the step's opcode and operands and
- * the shape table, which admission has judged by then, so a count is
- * within its range and a creation's shape is of the table.
- *
- * An entry is zero, no advance kept, where the sum is past what it holds,
- * so that an entry is never cut down to a figure that would charge a run
- * less than its price.  A sum only grows toward the start of its run, so
- * no advance is kept that contains one not kept.
- */
-
-/* A price is at most MAXSTEP, so no sum of a section's prices wraps. */
-static_assert((uint64_t)SMLM_IMAGE_MAX_CODE_UNITS * SMLM_ISA_MAXSTEP <=
-    UINT32_MAX,
-    "the sum of a run could wrap: a section's prices sum past 32 bits");
-
-static void
-derive_advances(const smlm_code_t *code, const uint8_t *map,
-    smlm_advance_t *advances)
-{
-	smlm_isa_opcode_t op;
-	smlm_operands_t o;
-	uint32_t at, sum;
-
-	/*
-	 * The last start of the code is the last of a function, so it is not
-	 * plain (runs_off_end): it sets the sum before any price is added.
-	 */
-	sum = 0;
-	for (at = code->units; at > 0; at--) {
-		advances[at - 1] = 0;
-		if (!map_has(map, at - 1))
-			continue;
-		/*
-		 * A start that decode() admitted: its instruction word lies in
-		 * the code, as smlm_operands_at requires (load.h), and its
-		 * opcode has a row.
-		 */
-		smlm_operands_at(code->code, at - 1, &o);
-		op = (smlm_isa_opcode_t)o.op;
-		if (smlm_plain(op))
-			sum += smlm_price(code, op, &o);
-		else
-			sum = smlm_price(code, op, &o);
-		if (sum <= SMLM_ADVANCE_MAX)
-			advances[at - 1] = (smlm_advance_t)sum;
-	}
 }
 
 /* Whether the next instruction in the code can follow this one. */

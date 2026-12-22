@@ -18,12 +18,8 @@ item(id: :interp_interface_followups, title: "Interpreter loop: an exhaustive en
     (5) the frame base is process state: done with CALL (M4.2), process->base is written
     back with the PC and read at the start of a call (smlm_process_base());
     (6) the returned result: done with RET, ended() reports it;
-    (7) one price function: done with RET, smlm_price() in admission.h serves charge(),
-    derive_advances() and the give-back in after(), and its static assertion names both kinds.
+    (7) one price function: done with RET, smlm_price() in admission.h serves the charge and
+    the need a call reports, and its switch names every kind.
     What remains: (2) and (3).
-
-    Also smlm_code_advances() (admission.h; admission.c ~245) hands any includer a bare,
-    length-less pointer to the advances, used only by interp.c and test_admission.c: fold it
-    into item (3)'s fix. (Drift review 2, records:reviews/2026-12-17-opus-drift-review-2.md.)
     """).
 }

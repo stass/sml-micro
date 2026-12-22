@@ -41,9 +41,6 @@
  * from the operand.  A creation's inputs beyond its first slot are not
  * counted as reads, so a stale input there goes unreported here; the
  * differential runner's comparison of results stands behind it.
- *
- * The code must be admitted without advances, so that each call of the
- * interpreter with the fuel of one step commits at most one step.
  */
 
 #ifndef SMLM_SHADOW_H

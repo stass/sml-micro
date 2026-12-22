@@ -250,8 +250,8 @@ admit(smlm_unit_t *unit, fixture_t *f, bool heap)
 	scratch_bytes = smlm_admission_scratch_bytes(sections.code_bytes);
 	f->scratch = smlm_unit_alloc(scratch_bytes);
 	if (smlm_admit(SMLM_ISA_ROLE_TEST, &sections, f->scratch,
-	    scratch_bytes, NULL, 0, &f->code_storage, &f->code,
-	    &f->refusal) != SMLM_ADMITTED ||
+	    scratch_bytes, &f->code_storage, &f->code, &f->refusal) !=
+	    SMLM_ADMITTED ||
 	    !smlm_objects_init(&f->storage, f->block, BLOCK_WORDS, &LAYOUT,
 	    f->code, &f->objects))
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture"), exit(1);

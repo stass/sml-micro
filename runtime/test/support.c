@@ -36,19 +36,12 @@ static void	add_number(message_t *m, uint64_t n);
 static void	add_text(message_t *m, const char *s);
 static void	on_tick(int number);
 static void	poll(void *ctx, smlm_fuel_t spent);
-static void	work_check_point(smlm_work_model_t *m,
-    const smlm_work_pending_t *s);
 static void	start_watchdog(void);
 
 const smlm_dispatch_t smlm_strategies[3] = {
 	SMLM_DISPATCH_SWITCH,
 	SMLM_DISPATCH_GOTO,
 	SMLM_DISPATCH_TAIL,
-};
-
-const smlm_mode_t smlm_reference_mode = {
-	.strategy = SMLM_DISPATCH_SWITCH,
-	.block_charging = false,
 };
 
 /*
@@ -60,15 +53,6 @@ static volatile sig_atomic_t	calling;
 static volatile sig_atomic_t	begun;
 static volatile smlm_watch_t	watching;
 static bool			watchdog_started;
-
-smlm_mode_t
-smlm_mode_number(size_t n)
-{
-	return ((smlm_mode_t){
-		.strategy = smlm_strategies[n / 2],
-		.block_charging = n % 2 == 1,
-	});
-}
 
 const char *
 smlm_strategy_name(smlm_dispatch_t strategy)
@@ -128,8 +112,7 @@ smlm_same_answer(const smlm_call_t *a, const smlm_call_t *b)
 bool
 smlm_same_work(const smlm_call_work_t *a, const smlm_call_work_t *b)
 {
-	return (a->run_charges == b->run_charges &&
-	    a->step_checks == b->step_checks && a->polls == b->polls);
+	return (a->step_checks == b->step_checks && a->polls == b->polls);
 }
 
 smlm_stop_reader_t
@@ -182,31 +165,12 @@ smlm_polls_apart(const smlm_polls_t *polls, uint32_t spent)
 }
 
 smlm_work_model_t
-smlm_work_begin(const smlm_advance_t *advances, uint32_t quantum)
+smlm_work_begin(uint32_t quantum)
 {
 	return ((smlm_work_model_t){
-		.advances = advances,
 		.quantum = quantum,
 		.window = quantum < SMLM_ISA_POLL ? quantum : SMLM_ISA_POLL,
-		.per_step = advances == NULL,
-		.at_check_point = true,
 	});
-}
-
-/*
- * A check point at the step s, or the per-step path for code without
- * advances.  The window there equals the interpreter's, since each paid
- * advance is the sum of its run's prices; inside a paid run the interpreter's
- * is lower.
- */
-static void
-work_check_point(smlm_work_model_t *m, const smlm_work_pending_t *s)
-{
-	m->per_step = m->advances == NULL || s->resumes ||
-	    m->advances[s->pc] == 0 ||
-	    m->advances[s->pc] > m->window;
-	if (!m->per_step)
-		m->work.run_charges++;
 }
 
 void
@@ -214,24 +178,17 @@ smlm_work_step(smlm_work_model_t *m, const smlm_work_pending_t *s)
 {
 	uint32_t left = m->quantum - s->spent;
 
-	if (!m->per_step && m->at_check_point)
-		work_check_point(m, s);
-	if (m->per_step) {
+	m->work.step_checks++;
+	if (s->price > m->window && s->price <= left) {
+		m->work.polls++;
+		m->polls.at[m->polls.count++] = s->spent;
+		if (s->stopped)
+			return;
+		m->window = left < SMLM_ISA_POLL ? left : SMLM_ISA_POLL;
 		m->work.step_checks++;
-		if (s->price > m->window && s->price <= left) {
-			m->work.polls++;
-			m->polls.at[m->polls.count++] = s->spent;
-			if (s->stopped)
-				return;
-			m->window = left < SMLM_ISA_POLL ? left : SMLM_ISA_POLL;
-			work_check_point(m, s);
-			if (m->per_step)
-				m->work.step_checks++;
-		}
 	}
 	if (s->price <= m->window)
 		m->window -= s->price;
-	m->at_check_point = !smlm_plain((smlm_isa_opcode_t)s->op);
 }
 
 bool
@@ -299,7 +256,7 @@ smlm_watched_interpret(const smlm_watch_t *watch, smlm_process_t *process,
 	watching = *watch;
 	begun = 1;
 	calling = 1;
-	got = smlm_interpret_by(watch->mode.strategy, process, quantum, &stop,
+	got = smlm_interpret_by(watch->strategy, process, quantum, &stop,
 	    work, pc_counts);
 	calling = 0;
 	return (got);
@@ -346,9 +303,8 @@ on_tick(int number SMLM_UNUSED)
 		add_text(&m, ": call ");
 		add_number(&m, watching.call);
 		add_text(&m, " under the ");
-		add_text(&m, smlm_strategy_name(watching.mode.strategy));
-		add_text(&m, " strategy with block charging ");
-		add_text(&m, watching.mode.block_charging ? "on" : "off");
+		add_text(&m, smlm_strategy_name(watching.strategy));
+		add_text(&m, " strategy");
 		add_text(&m, " has run for a second of CPU time without "
 		    "returning: a run that escapes its fuel?");
 		if (watching.seed != 0) {

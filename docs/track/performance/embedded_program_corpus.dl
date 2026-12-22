@@ -20,8 +20,8 @@ item(id: :embedded_program_corpus, title: "No corpus of embedded-style programs 
     One corpus walk settles the related instruction-set questions (OCaml bytecode lessons,
     records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62): dynamic opcode pairs and
     triples, operand distributions, constant values by consuming opcode and width, uses of
-    comparison results, dynamic WIDE share, MOVs by cause, loop shapes, switch case
-    distributions, and the share of each sequence executed inside fully paid runs. The record
+    comparison results, dynamic WIDE share, MOVs by cause, loop shapes and switch case
+    distributions. The record
     states dispatches, committed steps and logical fuel separately, and host and each board separately.
     """).
 }

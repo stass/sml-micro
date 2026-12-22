@@ -5,8 +5,8 @@ item(id: :random_programs_fault_early, title: "Random programs of test_schedules
     opcode that ends most runs (HALT, LDW, LEAVE: mostly_ends()) a quarter as often. The six
     divisions fault with DivideByZero whenever B is 0, which every slot is at the start, and
     a fit to a small width faults on most random words, so a random run may now end at its
-    first division or fit, and fewer runs reach the later steps, the check points and the
-    block-charging paths the lineups compare. A run-length count settles it.
+    first division or fit, and fewer runs reach the later steps and the
+    draws that the lineups compare. A run-length count settles it.
     """).
   idea(name: :faulting_rows_drawn_less, claim: "Drawing the rows whose faults column is 1 a quarter as often, in place of the opcodes mostly_ends() names, keeps the median random run as long as before the integer family (median steps per run over seeds 1-2000 within 10 percent of the count at dc2060f)", verdict: :untested, evidence: "").
 }

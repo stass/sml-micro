@@ -1973,8 +1973,8 @@ each test's comment names its seed).
   port, descriptors (stored = checked); `loader.c` = M2.4b `smlm_load`:
   image outside arenas -> container -> no policy, only sections
   `smlm_loads_section()` offers, class table, at most
-  `SMLM_LOADED_CLASSES` (else UNSUPPORTED) -> funnel w/ admission (app role, advances in FAST
-  when charging) as fill; code borrowed from image (no copy); `*out` not
+  `SMLM_LOADED_CLASSES` (else UNSUPPORTED) -> funnel w/ admission (app role)
+  as fill; code borrowed from image (no copy); `*out` not
   written (G8a); test `test_load.c` (images: `smlm_sample_program`,
   `smlm_sample_app` w/ classes in `container_samples.c`); `ring.{h,c}` = a queue's ring (design 14 "The
   queues"): shared words published/released/lost (C11 atomics, no RMW in
@@ -2020,8 +2020,7 @@ each test's comment names its seed).
   worker doubles pay by `double_fuel.h` (window, own poll, STOPPED; written
   apart from `fuel_window.h` on purpose); `test_turn` = whole turns under the
   engine (polls vs the rule computed from a single-step run, a stop at every
-  fuel count, every grant size, a deadline inside a call; the whole trace by
-  block = by step but `init`'s options), `test_turn_loads` = the same file over
+  fuel count, every grant size, a deadline inside a call), `test_turn_loads` = the same file over
   an engine whose stop-flag loads are counted (`stop_loads.h`),
   `test_sched_replay` (G2 model's exported traces step by step; the
   runtime build runs the trace rows of spec/tla/run.sh, so it needs a JVM
@@ -2082,7 +2081,7 @@ each test's comment names its seed).
   view in 3 slots, one row for both spaces. No admission or verifier
   rule on their order: a misplaced step faults Bounds as it runs.
   Tests `test_build.c` (interface + hand-made programs: every strategy,
-  charging mode, pause, collect-always), seeds `create_under_build`,
+  pause, collect-always), seeds `create_under_build`,
   `build_starts_kept`, `seal_short`; the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
   "One resolver" row: inline in `object_access.h` as `resolve_word`
   (heap leg inline; `smlm_resolve_outside_heap` = scratch + image, out
@@ -2095,7 +2094,7 @@ each test's comment names its seed).
   `HEAP_FIELD_OUTSIDE`, or no object memory -> the LDF/STF meaning answers
   `SMLM_STEP_COLD`); `smlm_layout_t` (steps.h)
   says where the cold leg `cold_meaning` runs: switch + goto in place in
-  `step`, tail-call in its own step function `tail_{paid,per_step}_cold`
+  `take_step`, tail-call in its own step function `tail_cold`
   (`cold_step`), so the hot tail LDF/STF functions
   make no call; the cold leg calls `smlm_{load,store}_field_outside_heap`
   in object.c, which are `load_resolved_field`/`store_resolved_field`; exported out of line
@@ -2145,8 +2144,8 @@ each test's comment names its seed).
   collection (`pending.owner.kind`) only the collector changes the object
   memory. One predicate, `collection_pending`
   (object_access.h, inline; out of line = `smlm_collection_pending` for
-  callers seeing `smlm_objects_t` opaque): every check point asks it inline
-  (no advance while pending), and `changes_refused` (built on it) refuses `smlm_create_begin` (BUSY), `writable_of` (every
+  callers seeing `smlm_objects_t` opaque): the pricing of a step asks it inline
+  (pending -> its phase's price), and `changes_refused` (built on it) refuses `smlm_create_begin` (BUSY), `writable_of` (every
   store, element store, freeze) and `smlm_region_enter`/`_leave` (via
   `smlm_regions_t.bound`, set by `smlm_objects_bind`); a new mutating
   entry asks it first; seed `change_mid_collection`, test
@@ -2189,8 +2188,8 @@ each test's comment names its seed).
   RESERVE/ALLOC: `smlm_heap_has_room`; ALLOC's pending construction =
   the object memory's one creation (`smlm_creation_pending`), PC stays at the
   ALLOC until the last chunk; each step priced by spec/isa kind `:creation`
-  (cost + object words w/ header, up to the chunk: `smlm_code_creation_words`); spec/isa column `resumes` makes it not plain
-  (ends its run). ALLOCN (computed length, array shapes only): same
+  (cost + object words w/ header, up to the chunk: `smlm_code_creation_words`); spec/isa column `resumes`: the
+  step moves its own PC (`moves_to_next()`). ALLOCN (computed length, array shapes only): same
   path (`create_in` + `create_array` in steps.h: count from slot B, element from
   B + 1, a packed element = one slot whose low bits fill it,
   `packed_fill` in object.c); every step = cost + whole chunk (array =>
@@ -2273,7 +2272,7 @@ each test's comment names its seed).
   `image_constants`, from spec/image constant samples) read by
   test_admission, test_verifier, test_smlm_verify, test_fuzz_shapes. The public
   `smlm_verify(image)` stays unsupported. Step tests over created objects:
-  `test_object.c` `test_step_*` (fixture admits w/ advances);
+  `test_object.c` `test_step_*`;
   `admission.{h,c}` = M1.1
   decoder `smlm_admit`: role + function table + code section + shape
   section (`shapes`, may be empty) + constant section (`constants`, may be
@@ -2299,17 +2298,10 @@ each test's comment names its seed).
   `smlm_code_bytes` (code section, for the interpreter), `smlm_code_functions`
   (function table: bytes + count, copied into the call's constants; every
   function word read by `smlm_function_word_at` in `load.h`, ID below the count
-  = the caller's test, `function_word()` in steps.h for the call steps); block charging
-  (M1.6, design 9): caller lends
-  `smlm_advance_t[smlm_admission_advance_count()]` (NULL = off switch),
-  `derive_advances()` fills it once every function passed (backward running sum,
-  zero = not kept), `smlm_code_advances()` for the interpreter,
-  `smlm_plain()` (admission.h) = the one plainness rule both use,
+  = the caller's test, `function_word()` in steps.h for the call steps);
   `smlm_price(code, op, o)` (admission.h) = the one price function (cost, + B
-  for `:table_plus_count`, + creation words for `:creation`) of advances, per-step charge + give-back; its
-  `static_assert` names every pricing kind; entry
-  max `SMLM_ADVANCE_MAX` derived from `smlm_advance_t`, checked vs
-  `SMLM_ISA_POLL` by `static_assert`; `load.h` = the
+  for `:table_plus_count`, + creation words for `:creation`) of a step's charge
+  + the need a call reports; its `switch` names every pricing kind; `load.h` = the
   one load function `smlm_load_le` (every
   code unit + function word, admission + interpreter) + unit fields from
   `smlm_isa.h` + the one operand reader `smlm_operands_at` (WIDE prefix +
@@ -2352,7 +2344,7 @@ each test's comment names its seed).
   `last_reads`, by `count_window_load()` etc.), counted only where `interp.c` derives
   `SMLM_COUNT_WORK` from `SMLM_EVERY_DISPATCH`; same build: `smlm_pc_counts_t`
   buffer (one `uint64_t` per code unit, caller's, NULL = none) of instructions started per PC,
-  `count_start()` in `step()`: counts a paid step unless `resuming`, which `count_resumption()`
+  `count_start()`: counts a paid step unless `resuming`, which `count_resumption()`
   sets after a step of a `resumes` opcode that left its PC short of the next instruction; case
   `test_counts_resumed_once`, so `test_object` is a counting test); `steps.h` (`#error` unless the includer
   defines `SMLM_INTERPRETER`, which only `interp.c` does;
@@ -2360,15 +2352,14 @@ each test's comment names its seed).
   meaning `meaning_<mnemonic>(r, o, end)` per instruction (type
   `smlm_meaning_t`; `end` = PC past it; checks + commit only, names no
   opcode; answers `SMLM_STEP_GO_ON` when it commits + goes on (moves
-  the PC itself only if not plain), `YIELDED` or `ENDED`) run through
-  the one `step(payment, op, meaning, r, o)` (charge of `smlm_price()`
-  on the per-step path, then the meaning, then the one place a plain
-  step moves its PC; same run vs check point); a strategy passes `op` +
+  the PC itself only where `moves_to_next()` is false), `YIELDED` or `ENDED`) run through
+  the one `take_step(layout, op, meaning, ...)` (`charge()` of `smlm_price()`,
+  then the meaning, then `step_end()`, the one place a step that goes on
+  moves its PC); a strategy passes `op` +
   `meaning_##name` from one generated list entry, so the interpreter's
   part of a new instruction = one meaning (rest: CLAUDE.md "New
-  instruction family"); trap: a new pricing kind fails the
-  `static_assert` beside `smlm_price()`, which (+ `smlm_plain()`) must
-  learn it; the call family (`meaning_call`, `meaning_tailcall`,
+  instruction family"); trap: a new pricing kind fails
+  `-Wswitch-enum` in `smlm_price()`, which must learn it; the call family (`meaning_call`, `meaning_tailcall`,
   `meaning_ret`): the frame base is process state (`base`, written back
   with the PC; `smlm_process_base()`), the hot `slots` pointer is
   `stack + base`, a CALL checks `room()` (stack words from the base)
@@ -2383,44 +2374,42 @@ each test's comment names its seed).
   a count's range top is derived (MAXSTEP - cost; row states
   0): admission's `immediate_high()`, test oracles `instr.c`,
   `test_schedules.c` `draw_field()` + `pending_cost()`, `fuzz_admission.c`;
-  `smlm_payment_t` constant per instantiation (`SMLM_PER_STEP` = the
-  per-step path: off switch + a run the window does not hold, runs to the
-  end of the window, meets no check point; `SMLM_PAID_RUN`); all always
+  all always
   inlined (`[[gnu::always_inline]]`, a GNU attribute; c-style note
   under "C23 used"; meanings reached through a constant pointer, so
   out of line at -O0 only); `fuel_window.h` = the fuel of a call, its one owner:
   window (at most POLL, the `window` of `smlm_hot_t`) + reserve (in
-  `smlm_home_t`), ops open/fill, `smlm_fuel_window_pay()`, `_give_back()`,
-  `_draw()`, `_left()`; `check_point()` (pays a run the window holds or
-  sends the steps to the per-step path), `draw()` (SMLM_STEP_DRAW: the
-  window does not hold the pending step's own price: out of fuel w/o a
-  poll, or poll -> stopped, or a new window), `draw_in_place()` (tail calls
-  only: the draw inside the step function where it calls nothing; its
-  check point pays the run -> jump to `tail_paid_<name>`, or the step pays
-  for itself + runs; else `tail_draw`. No table pointer in RAM: the stack
-  bound follows constant tables only), `window_payment()` (where a
-  window begins); seeds `SMLM_FUEL_WINDOW_SEED_*` + `SMLM_STEPS_SEED_{DRAW_*,
-  CHECK_POINT_IN_WINDOW, NO_GIVE_BACK, PAID_TWICE}` =
+  `smlm_home_t`), ops open/fill, `smlm_fuel_window_pay()`,
+  `_draw()`, `_left()`, `_draw_is_plain()`; charging = by step alone, nothing
+  paid ahead: `charge()` pays the step's price from the window before its
+  meaning, else `draw()` (SMLM_STEP_DRAW: the
+  window does not hold the pending step's price: out of fuel w/o a
+  poll, or poll -> stopped, or a new window, from which the step is paid
+  like any other), `draw_in_place()` (tail calls
+  only: the draw inside the step function where it calls nothing, then the
+  step pays + runs; else `tail_draw`. No table pointer in RAM: the stack
+  bound follows constant tables only); seeds `SMLM_FUEL_WINDOW_SEED_{DRAW_PAYS,
+  DROP_REST, NO_POLL, POLL_TOO_DEAR, STOP_PAID, WIDE}` + `SMLM_STEPS_SEED_POLL_AGAIN` =
   `test_schedules_seed_*`, `test_object_seed_*`; `stop_poll.h` = one poll:
   the flag's only load, after its observer (engine: `tell_port`, only w/ a
   port `poll()`) is told; an unobserved call takes another path through a
-  draw, so test both; + `after()` (where
-  control goes after a step; give-back on an end in a paid run) shared
+  draw, so test both; + `step_end()` (moves the PC of a step that goes on:
+  `moves_to_next()` = flow `:seq` + not `resumes`) shared
   by every strategy;
   `interp.c` = the dispatch strategies (design 9 "Dispatch
   strategies"), each `<s>_call(home)` running a call to its end; each
   selects by `opcode_byte()` alone, WIDE has its own entry per table
-  (switch case, goto `<table>_wide`, tail `tail_<payment>_wide`) that
+  (switch case, goto label `wide`, tail `tail_wide`) that
   reselects by `prefixed_opcode_byte()` (traps on a second prefix), and
   `take_step()` (`steps.h`) = the one place a step reads its operands,
   after selection: `switch_call` (switch from generated
   `SMLM_ISA_OPCODE_LIST`),
-  `goto_call` (one function, a label table per payment from
-  `SMLM_ISA_OPCODE_BY_NUMBER`, 256 entries, WIDE -> the table's prefix
-  label, other non-opcodes trap;
-  labels as values cannot be inlined, so one function holds both
-  payments), `tail_call` (step functions `tail_<payment>_<mnemonic>`
-  ending in `[[clang::musttail]]` through a table per payment; slots, PC, fuel,
+  `goto_call` (one function, one label table `steps` from
+  `SMLM_ISA_OPCODE_BY_NUMBER`, 256 entries, WIDE -> the prefix
+  label `wide`, other non-opcodes trap; one copy of each step: w/ a second
+  copy in the function clang merges the indirect jumps), `tail_call` (step
+  functions `tail_step_<mnemonic>`
+  ending in `[[clang::musttail]]` through one table; slots, PC, fuel,
   code in arguments; `[[clang::preserve_none]]` where `dispatch.cmake`'s second
   compile of `dispatch_tail_probe.c` finds it (x86-64, arm64; build definition
   `SMLM_TAIL_PRESERVE_NONE`, a compile of `interp.c` by hand must pass it);
@@ -2430,7 +2419,7 @@ each test's comment names its seed).
   sets up no frame, so a stack walked by frame pointers misses `tail_call()`;
   whole only from `-g` info: freestanding objects have no `.eh_frame`); hot state `smlm_hot_t` (steps.h) = what steps change +
   const `call` pointer to the call's constants (`smlm_call_constants_t`:
-  process, objects, advances, function table), which live as a const member of `smlm_home_t`
+  process, objects, function table), which live as a const member of `smlm_home_t`
   in `interpret()`'s frame and are read in place, never copied; every
   strategy ends through `write_back()`; one compile seed per const qualifier
   (`step_writes_call_constants`, `step_rebinds_call_constants`,
@@ -2478,15 +2467,14 @@ each test's comment names its seed).
   `gen.rb c` into `<build>/gen/c` (custom command, inputs globbed;
   interface lib `smlm_tables` carries include dir + dependency; Ruby
   required for every build); `test/` hosted: `support.{h,c}` (lib
-  `smlm_support`, shared by suites + fuzz target: strategy list,
-  `smlm_mode_t` = strategy x block charging, `smlm_mode_number()` the
-  six, `smlm_reference_mode` = switch w/o advances, answer + saved-state
+  `smlm_support`, shared by suites + fuzz target: strategy list
+  `smlm_strategies[3]` + `smlm_strategy_name()`, answer + saved-state
   comparisons, `smlm_watched_interpret()` = the one way tests call the
   interpreter: CPU-time watchdog aborts a call after 1-2 s, naming
-  what/seed/mode/call) + `modes.{h,c}` (same lib;
-  `smlm_modes_main()` takes two case lists: each-mode list run in all
-  six modes, once list run once in the first mode; `smlm_mode()` = the
-  mode being run) + `instr.{h,c}` (lib `smlm_unit`, names no strategy,
+  what/seed/strategy/call) + `strategies.{h,c}` (same lib;
+  `smlm_strategies_main()` takes two case lists: each-strategy list run
+  under all three, once list run once under the first; `smlm_strategy()` = the
+  strategy being run) + `instr.{h,c}` (lib `smlm_unit`, names no strategy,
   links no RT archive: each executable links its own;
   `smlm_test_instr_at()` = an admitted instruction read via
   `smlm_operands_at` + generated tables, for tests + fuzz target) +
@@ -2500,42 +2488,39 @@ each test's comment names its seed).
   = a failed lookup of `smlm_isa.h` leaves its output; `test_admission.c`
   = every vector of generated `smlm_admission_vectors.h` + bounds
   (2^24 units plain build only), scratch, odd address;
-  `admit_at()` admits w/o + w/ advances: same verdict, refusal leaves
-  the pattern, advances = a forward sum per run;
   `test_process.c` = start of every process of generated
   `smlm_process_vectors.h`, its calls + saved state under every schedule
   of `spec/isa`, every `smlm_start_vectors` start (refusal = spec's
-  first `class_rule`), the two start rules; calls run in each mode, start
-  rules + seeded failure once (`modes.h`; `lend()`);
+  first `class_rule`), the two start rules; calls run under each strategy, start
+  rules + seeded failure once (`strategies.h`; `lend()`);
   `test_schedules.c` = M1.4: design 9's fuel contract under quanta
   (single step + table costs, below-cost calls,
   random programs under random quanta vs a single-step reference
   process, window-load edits (`test_window_edits`) incl. short object +
   owner word 0, hostile owner (random base + window vs a bit-by-bit
   expectation);
-  expected-call tables = `case_run_t`); `lineup_t` = one process per mode
+  expected-call tables = `case_run_t`); `lineup_t` = one process per strategy
   under the same
-  quanta + one reference in `smlm_reference_mode` under the single-step
+  quanta + one reference under the single-step
   schedule; `lineup_call()` checks every call (answer = first process's,
   state = reference's at the fuel spent, fuel work + polls = what
-  `smlm_work_model_t` (`support.h`) derives from the reference's steps in each
-  mode, exact; `run_with_stops()` stops call i at its first poll past
-  `stops[i]`), a failure = `breach_t` (promise + mode named); random
-  programs, expected-call cases, hostile owner, fault in a run =
-  lineups, run once; one-process tests run in each mode; seeded
+  `smlm_work_model_t` (`support.h`) derives from the reference's steps,
+  exact; `run_with_stops()` stops call i at its first poll past
+  `stops[i]`), a failure = `breach_t` (promise + strategy named); random
+  programs, expected-call cases, hostile owner =
+  lineups, run once; one-process tests run under each strategy; seeded
   failures = edited programs or adapters (`interp_t`) around
   `smlm_watched_interpret`, never runtime options; code admitted only by
-  `open_process()`, w/ advances when its mode has block charging;
-  block charging's own cases (counting test, run that does not fit,
-  fault in a run, advance past an entry);
-  random tests = seeds 1-2000, failure prints its seed + mode,
+  `open_process()`; the counting test (one check per step that runs, one
+  more where the window does not hold the pending step, the draws);
+  random tests = seeds 1-2000, failure prints its seed + strategy,
   `SMLM_SEED=<n>` reruns one, `SMLM_SEED=<a>-<b>` a range: `make soak`),
   `fuzz_admission.{h,c}` (fuzz target, `LLVMFuzzerTestOneInput`; input
   format (header byte 3 = shape section bytes) + schedule in header; admits, then runs function 0 under the
-  input's quanta, one process per strategy side by side (code w/
-  advances; compared call by call), then one reference process (code w/o
-  advances, reference mode) given their fuel in as few calls as its
-  yields allow (cross-mode check);
+  input's quanta, one process per strategy side by side
+  (compared call by call), then one reference process
+  given their fuel in as few calls as its
+  yields allow (cross-schedule check);
   promises it aborts on listed atop the `.c`) + `test_fuzz_admission.c`
   (seed corpus `fuzz_seeds.{h,c}` = vectors + shaped programs
   (`smlm_fuzz_seed_vector`) w/ one schedule, reaching
@@ -2640,8 +2625,7 @@ each test's comment names its seed).
   `code_declared.c` = admitted code made outside admission,
   `process_declared.c` = a process made outside the interpreter,
   `steps_outside_interpreter.c` = `steps.h`
-  included elsewhere, `advance_below_poll.c` = POLL one past
-  `SMLM_ADVANCE_MAX`, `start_*_as_*.c`, `function_id_as_pc.c`, `*fuel*.c` =
+  included elsewhere, `start_*_as_*.c`, `function_id_as_pc.c`, `*fuel*.c` =
   units
   mixed, run w/ `SMLM_WARNINGS` (its `-Wmissing-braces` refuses a bare
   integer in an initializer)).
@@ -2756,7 +2740,7 @@ each test's comment names its seed).
   text, form in its README;
   `test_bytes.rb` runs under `make spec` / `make check C=spec/bytes`.
 * `spec/tla/`: `run.sh` runner; `Sched.tla` scheduler model + `SchedPair.tla`
-  pair module + `Window.tla` one call paid step by step vs run by run (README
+  pair module + `Window.tla` one call's windows, polls + stops (README
   "The scheduler model"); `export_trace.rb` writes
   exported traces (build outputs, `$(BUILD)/tla-traces/<config>.trace`,
   format in README "Exported traces"; M2 engine tests read them).
@@ -3050,8 +3034,7 @@ Run from repo root.
   every mark, room and slot). A refused load that keeps its marks: host
   seed `test_engine_seed_keep_marks` (`SMLM_ENGINE_SEED_KEEP_MARKS`), after
   which `take()` refuses rather than pass the arena's end. Prints per program image/fast/
-  normal bytes, load + run ticks. Port gives `smlm_port_test_options` (HP:
-  fuel by step). Arena = the port's `smlm_port_test_init` (HP: 128 KiB
+  normal bytes, load + run ticks. Arena = the port's `smlm_port_test_init` (HP: 128 KiB
   `.bss` in `test_support.c`; nRF54L15: all RAM past the stacks). Seeds `*_app_seed_{wrong_word,no_start,
   room_enough}`.
   A port w/o it: `port_test_<port>.c` as for loop/post, link
@@ -3406,7 +3389,7 @@ Run from repo root.
 * Board measurements (M-profile): shared `runtime/ports/arm-m/measure.h` =
   `measure.c` (cycle counter, windows, stack paint/mark, `window NAME TICKS
   CYCLES` / `figure NAME UNIT SAMPLES PER MIN MAX SUM` lines, hex) +
-  `measure_loop.{h,c}` (interpreter over `runtime/test/loop_program.h` via
+  `measure_loop.{h,c}` (figures `loop_<placement>`: `loop_rram`, `loop_ram`, `loop_itcm`, `loop_dtcm`; interpreter over `runtime/test/loop_program.h` via
   `smlm_admit` / `smlm_process_start` / `smlm_interpret`: no image loads);
   pure check `measure_window.h` (host test `measure_window_*`,
   `arm-m/host_tests.cmake`). Port gives `measure_port.h` (CMSIS device
@@ -3447,7 +3430,7 @@ Run from repo root.
   `SMLM_BENCH_PROGRAMS`, never set by a check): one ELF per strategy, all
   programs in it, stack-bounded; `tools/board/programs.rb --board` (rounds,
   strategies alternated), tables `program_figures.rb`. Firmware part
-  `arm-m/measure_programs.{h,c}`: the board gives `smlm_measure_event_*`
+  `arm-m/measure_programs.{h,c}` (figures `PROGRAM_turn`, `PROGRAM_whole`, `PROGRAM_collections`): the board gives `smlm_measure_event_*`
   (Alif: PMU; nRF54L15: the RRAM cache's counters),
   `smlm_measure_programs(PORT HEAP PROCESS)` (`arm-m/programs.cmake`) + a
   `programs` case in its `test_figures.c`; the board's suite gives `BOARD`, `EVENTS`,
@@ -3889,7 +3872,7 @@ Run from repo root.
   objects_allocated uncounted` (exit 0, also for `faulted NAME`/`halted W`
   in place of `returned`: trap, a time counts only from `returned` w/ the
   check value; 2 refused: `refused at container: rule N` or runner_start's
-  lines; 4 usage). Entry = function 0 (main). Block charging, collection on,
+  lines; 4 usage). Entry = function 0 (main). Collection on,
   `TURN_SIZE` per call, 64-bit fuel, no cap, no clock: the harness times the
   process + compares the value w/ the C version's (`bench/<b>/<b>.c`, count
   as its one argument, exit 2 on a bad count). Numbers = interim,

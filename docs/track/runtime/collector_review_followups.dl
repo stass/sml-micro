@@ -47,15 +47,7 @@ item(id: :collector_review_followups, title: "Findings of the review of the coll
     would make the spec state that the figures exist.
       From the review of the pending collection (a collection point's collection run in
     steps of one phase at its price), MEDIUM and LOW, none fixed there:
-    P1 (cost, design): check_point() skips the advance only while a collection is pending, a
-    list of one kind; a construction is excused only because a non-plain instruction is a
-    run of one, so its advance equals its price. Admission could mark the advance entry of
-    every PC whose row resumes, and check_point() ask the object memory only there: one bit
-    test on a value already loaded, correct for every resumable kind. The ad-hoc timing of
-    the check point (NOP/JMP loops) showed no slowdown from the out-of-line test, so this is
-    for correctness by construction, not speed. Every collection point resumes
-    (spec/isa refuses one that does not), so the PCs P1 would mark are exactly those whose
-    row resumes.
+    P1 closed: it was about paying a run of steps at once, which the runtime does not do.
     P3 (simplify, security): smlm_collection_begin and smlm_collection_step take a whole
     smlm_owner_t and store or compare its kind, so a caller could begin a collection under a
     creation kind; take the collection point's PC and set the kind inside. PENDING_NONE is a

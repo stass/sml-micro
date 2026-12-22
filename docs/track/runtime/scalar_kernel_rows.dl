@@ -16,8 +16,7 @@ item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest 
     function and how the virtual machine runs it. The SMLMicro body stays the definition (the
     evaluator runs it; same bits everywhere). Design 22's family widens from a loop over arrays
     to a loop over arrays or a bounded function of scalars. A scalar row has scalar parameters
-    and results only, so it is one item, one chunk and one plain step at its row's price, with
-    no pending operation; its price is at most MAXSTEP and its worst path at most MAXSTEP x R; a
+    and results only, so it is one item, one chunk and one step at its row's price, with no pending operation; its price is at most MAXSTEP and its worst path at most MAXSTEP x R; a
     function that does not fit is split by its Basis function into rows or keeps its rare path
     as Basis code (the reduction of a very large argument of sin and cos stays Basis code); by
     the owner's decision of 21 December 2026 (design section 20; design 16, "The overhead
@@ -42,11 +41,10 @@ item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest 
     deterministic alternatives); the owner confirmed this rule on 18 December 2026.
 
     Remains, the amendment's follow-through:
-    - runtime: plainness derived from the decoded instruction, opcode and selected kernel
-      row together, by one function that admission and execution both use. smlm_plain takes
-      only an opcode, which is right while no kernel row exists and wrong from the first
-      scalar row: admission and execution would disagree, or both would treat a scalar row
-      as ending its run;
+    - runtime: whether a step resumes, and so whether the dispatch moves the PC past it, taken
+      from the decoded instruction, opcode and selected kernel row together. moves_to_next()
+      (runtime/src/steps.h) takes only an opcode, which is right while no kernel row exists and
+      wrong from the first scalar row: its PC would stay and the row would run again;
     - compiler: what the image carries follows kernel replacement (a row-only use carries
       none of the body's private helpers or tables, a shared use keeps them), with its
       counting test;
@@ -55,8 +53,8 @@ item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest 
       every pattern of a split row's intermediate parameters. Branch coverage prices
       nothing; a row whose worst work cannot be bounded by argument stays Basis code;
     - each row's vectors on each board's firmware as linked, against the evaluator's bits;
-    - spec/isa: a row of scalar parameters and results only, its plain step derived from its
-      roles by the generator (with plan M9b.12; the kernel table itself is M9b.9's);
+    - spec/isa: a row of scalar parameters and results only, that its step does not resume derived
+      from its roles by the generator (with plan M9b.12; the kernel table itself is M9b.9's);
     - the one generator of the constants and tables that a body and its row's C share, and
       where its source is kept;
     - the gate's coverage check of the vectors over each row's C, and the exhaustive f32

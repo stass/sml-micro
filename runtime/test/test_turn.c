@@ -67,11 +67,9 @@ uint32_t smlm_stop_loads;
 uint32_t smlm_stop_set_from = UINT32_MAX;
 #endif
 
-/* A charging mode or the single-step mode, by the options that select it. */
-static const uint32_t options[] = {
-	0, SMLM_OPTION_NO_BLOCK_CHARGING, SMLM_OPTION_SINGLE_STEP,
-};
-#define MODES		(sizeof(options) / sizeof(options[0]))
+/* The options an engine runs under: none, and single steps. */
+static const uint32_t options[] = { 0, SMLM_OPTION_SINGLE_STEP };
+#define OPTIONS_COUNT	(sizeof(options) / sizeof(options[0]))
 
 /*
  * The host.  Its poll() keeps the fuel it is told of each poll of the run
@@ -100,7 +98,6 @@ typedef struct {
 typedef struct {
 	host_t		 host;
 	uint8_t		*normal;
-	uint8_t		*fast;
 	/* The apps' images, which the engine runs in place. */
 	uint8_t		 images[APPS][SMLM_SAMPLE_MAX];
 	uint32_t	 spent;		/* over the runs */
@@ -177,31 +174,27 @@ loop_image(uint32_t count, uint8_t out[SMLM_SAMPLE_MAX])
 }
 
 /*
- * An engine with both apps loaded and started, under the mode's options, whose
- * port has poll(), or none.
+ * An engine with both apps loaded and started, under engine_options, whose port
+ * has poll(), or none.
  */
 static void
-begin_with(smlm_unit_t *unit, play_t *p, uint32_t mode_options,
+begin_with(smlm_unit_t *unit, play_t *p, uint32_t engine_options,
     void (*port_poll)(void *ctx, uint32_t spent))
 {
-	const smlm_config_t cfg = { .apps = APPS, .options = mode_options,
-	    .fast_bytes = ARENA_BYTES / 2, .normal_bytes = ARENA_BYTES / 2 };
+	const smlm_config_t cfg = { .apps = APPS, .options = engine_options,
+	    .normal_bytes = ARENA_BYTES };
 	const smlm_port_t port = { .ctx = &p->host, .now = now, .alarm = alarm,
 	    .trace = take, .poll = port_poll, .tick_hz = 1000000 };
-	smlm_arena_t arenas[2];
+	smlm_arena_t arena;
 
 	memset(p, 0, sizeof(*p));
 	p->host.stop_from = NO_STOP;
 	p->host.alarm = SMLM_NEVER;
 	p->normal = smlm_unit_alloc(smlm_required(&cfg, SMLM_MEMORY_NORMAL));
-	p->fast = smlm_unit_alloc(smlm_required(&cfg, SMLM_MEMORY_FAST));
-	arenas[0] = (smlm_arena_t){ .base = p->normal,
+	arena = (smlm_arena_t){ .base = p->normal,
 	    .bytes = smlm_required(&cfg, SMLM_MEMORY_NORMAL),
 	    .memory_class = SMLM_MEMORY_NORMAL };
-	arenas[1] = (smlm_arena_t){ .base = p->fast,
-	    .bytes = smlm_required(&cfg, SMLM_MEMORY_FAST),
-	    .memory_class = SMLM_MEMORY_FAST };
-	SMLM_CHECK_EQ(unit, smlm_init(&p->host.e, arenas, 2, &cfg, &port),
+	SMLM_CHECK_EQ(unit, smlm_init(&p->host.e, &arena, 1, &cfg, &port),
 	    SMLM_OK);
 	for (uint32_t i = 0; i < APPS; i++) {
 		const smlm_image_t image = { .bytes = p->images[i],
@@ -214,9 +207,9 @@ begin_with(smlm_unit_t *unit, play_t *p, uint32_t mode_options,
 }
 
 static void
-begin(smlm_unit_t *unit, play_t *p, uint32_t mode_options)
+begin(smlm_unit_t *unit, play_t *p, uint32_t engine_options)
 {
-	begin_with(unit, p, mode_options, poll);
+	begin_with(unit, p, engine_options, poll);
 }
 
 static uint64_t
@@ -294,16 +287,15 @@ finish(smlm_unit_t *unit, play_t *p)
 		    stack[0] == rounds[i] * (rounds[i] + 1) / 2);
 	read_decisions(unit, p);
 	free(p->normal);
-	free(p->fast);
 }
 
 /* Both apps run to their ends in one run, with no stop. */
 static play_t *
-uncut(smlm_unit_t *unit, uint32_t mode_options)
+uncut(smlm_unit_t *unit, uint32_t engine_options)
 {
 	play_t *p = smlm_unit_alloc(sizeof(*p));
 
-	begin(unit, p, mode_options);
+	begin(unit, p, engine_options);
 	finish(unit, p);
 	return (p);
 }
@@ -315,43 +307,6 @@ same_sequence(const play_t *a, const play_t *b)
 	return (a->spent == b->spent &&
 	    a->decision_count == b->decision_count &&
 	    memcmp(a->decisions, b->decisions, sizeof(a->decisions)) == 0);
-}
-
-/*
- * Whether two records are one, the options that init records aside: they name
- * the mode.
- */
-static bool
-same_record(const smlm_trace_record_t *a, const smlm_trace_record_t *b)
-{
-	const size_t options_end = SMLM_TRACE_INIT_OPTIONS_OFFSET +
-	    SMLM_TRACE_INIT_OPTIONS_SIZE;
-
-	if (a->kind != b->kind || a->fuel != b->fuel || a->length != b->length)
-		return (false);
-	if (a->kind != SMLM_TRACE_KIND_INIT)
-		return (memcmp(a->payload, b->payload, a->length) == 0);
-	return (memcmp(a->payload, b->payload,
-	    SMLM_TRACE_INIT_OPTIONS_OFFSET) == 0 &&
-	    memcmp(a->payload + options_end, b->payload + options_end,
-	    a->length - options_end) == 0);
-}
-
-/* Whether the whole traces of a and b differ in the options alone. */
-static bool
-same_trace(const play_t *a, const play_t *b)
-{
-	smlm_trace_reader_t of_a, of_b;
-	smlm_trace_record_t rec_a, rec_b;
-
-	open_trace(&of_a, a);
-	open_trace(&of_b, b);
-	while (smlm_trace_next(&of_a, &rec_a) == SMLM_TRACE_STATUS_RECORD)
-		if (smlm_trace_next(&of_b, &rec_b) !=
-		    SMLM_TRACE_STATUS_RECORD || !same_record(&rec_a, &rec_b))
-			return (false);
-	return (of_a.status == SMLM_TRACE_STATUS_COMPLETE &&
-	    smlm_trace_next(&of_b, &rec_b) == SMLM_TRACE_STATUS_COMPLETE);
 }
 
 /* The end of the turn that holds the unit after fuel, UINT32_MAX for none. */
@@ -387,65 +342,29 @@ next_poll(const play_t *steps, uint32_t fuel)
 }
 
 /*
- * The polls of a run over several turns are those of the rule, in both
- * charging modes: at most POLL of fuel apart, no two at one fuel, and several
- * inside a turn.  Both modes and the single steps make one sequence of units
- * and decisions.
+ * The polls of a run over several turns are those of the rule: at most POLL
+ * of fuel apart, no two at one fuel, and several inside a turn.  The run and
+ * the one in single steps make one sequence of units and decisions.
  */
 static void
 test_polls_of_a_turn(smlm_unit_t *unit)
 {
-	play_t *steps = uncut(unit, SMLM_OPTION_SINGLE_STEP), *p;
-	uint32_t at;
+	play_t *steps = uncut(unit, SMLM_OPTION_SINGLE_STEP);
+	play_t *p = uncut(unit, 0);
+	uint32_t at = 0;
 
-	for (size_t mode = 0; mode < 2; mode++) {
-		p = uncut(unit, options[mode]);
-		SMLM_CHECK(unit, same_sequence(p, steps));
-		/* Turns longer than two windows, and more than one of them. */
-		SMLM_CHECK(unit, turn_end(p, 0) > 2 * SMLM_ISA_POLL);
-		SMLM_CHECK(unit, p->spent > 2 * SMLM_ISA_TURN_SIZE);
-		at = 0;
-		for (uint32_t i = 0; i < p->host.polls; i++) {
-			SMLM_CHECK_EQ(unit, p->host.poll_at[i], at);
-			at = next_poll(steps, at);
-		}
-		/* The last poll is the one behind which nothing is runnable. */
-		SMLM_CHECK_EQ(unit, at, p->spent);
-		free(p);
+	SMLM_CHECK(unit, same_sequence(p, steps));
+	/* Turns longer than two windows, and more than one of them. */
+	SMLM_CHECK(unit, turn_end(p, 0) > 2 * SMLM_ISA_POLL);
+	SMLM_CHECK(unit, p->spent > 2 * SMLM_ISA_TURN_SIZE);
+	for (uint32_t i = 0; i < p->host.polls; i++) {
+		SMLM_CHECK_EQ(unit, p->host.poll_at[i], at);
+		at = next_poll(steps, at);
 	}
+	/* The last poll is the one behind which nothing is runnable. */
+	SMLM_CHECK_EQ(unit, at, p->spent);
+	free(p);
 	free(steps);
-}
-
-/*
- * One schedule charged by block and by step gives one trace, but for the
- * options that name the mode: a stop at every fuel count of a run, behind it a
- * grant of a step up to one of a little more than a turn, then a run to the
- * end.
- */
-static void
-test_trace_of_both_charging_modes(smlm_unit_t *unit)
-{
-	play_t *by_block = uncut(unit, 0);
-	play_t *by_step = smlm_unit_alloc(sizeof(*by_step));
-	uint32_t spent = by_block->spent;
-
-	for (uint32_t stop = 0; stop <= spent; stop++) {
-		for (size_t mode = 0; mode < 2; mode++) {
-			play_t *p = mode == 0 ? by_block : by_step;
-
-			begin(unit, p, options[mode]);
-			p->host.stop_from = stop;
-			SMLM_CHECK_EQ(unit, run(p, GRANT, SMLM_NEVER).reason,
-			    SMLM_RUN_STOP);
-			p->host.stop_from = NO_STOP;
-			(void)run(p, SMLM_ISA_MAXSTEP +
-			    stop % SMLM_ISA_TURN_SIZE, SMLM_NEVER);
-			finish(unit, p);
-		}
-		SMLM_CHECK(unit, same_trace(by_block, by_step));
-	}
-	free(by_step);
-	free(by_block);
 }
 
 /*
@@ -461,13 +380,13 @@ test_stop_at_every_count(smlm_unit_t *unit)
 	smlm_result_t r;
 	uint32_t i;
 
-	for (size_t mode = 0; mode < MODES; mode++) {
-		whole = uncut(unit, options[mode]);
+	for (size_t o = 0; o < OPTIONS_COUNT; o++) {
+		whole = uncut(unit, options[o]);
 		i = 0;
 		for (uint32_t stop = 0; stop <= whole->spent; stop++) {
 			while (whole->host.poll_at[i] < stop)
 				i++;
-			begin(unit, cut, options[mode]);
+			begin(unit, cut, options[o]);
 			cut->host.stop_from = stop;
 			r = run(cut, GRANT, SMLM_NEVER);
 			SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_STOP);
@@ -550,35 +469,31 @@ test_alarm_in_a_call(smlm_unit_t *unit)
 static void
 test_one_load_a_poll(smlm_unit_t *unit)
 {
-	play_t *steps = uncut(unit, SMLM_OPTION_SINGLE_STEP), *p;
+	play_t *steps = uncut(unit, SMLM_OPTION_SINGLE_STEP);
+	play_t *p = smlm_unit_alloc(sizeof(*p));
 	smlm_result_t r;
-	uint32_t at, polls;	/* the rule's last poll, and how many */
+	uint32_t at = 0, polls = 1;	/* the rule's last poll, and how many */
 
-	for (size_t mode = 0; mode < 2; mode++) {
-		p = smlm_unit_alloc(sizeof(*p));
-		at = 0;
-		polls = 1;
-		for (uint32_t stop = 0; stop <= steps->spent; stop++) {
-			if (at < stop) {
-				at = next_poll(steps, at);
-				polls++;
-			}
-			/* The rule's polls go on to the end of the run. */
-			SMLM_CHECK(unit, at >= stop);
-			begin(unit, p, options[mode]);
-			p->host.stop_from = stop;
-			smlm_stop_loads = 0;
-			r = run(p, GRANT, SMLM_NEVER);
-			SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_STOP);
-			SMLM_CHECK_EQ(unit, r.spent, at);
-			SMLM_CHECK_EQ(unit, smlm_stop_loads, polls);
-			finish(unit, p);
+	for (uint32_t stop = 0; stop <= steps->spent; stop++) {
+		if (at < stop) {
+			at = next_poll(steps, at);
+			polls++;
 		}
-		free(p);
+		/* The rule's polls go on to the end of the run. */
+		SMLM_CHECK(unit, at >= stop);
+		begin(unit, p, 0);
+		p->host.stop_from = stop;
 		smlm_stop_loads = 0;
-		free(uncut(unit, options[mode]));
+		r = run(p, GRANT, SMLM_NEVER);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_STOP);
+		SMLM_CHECK_EQ(unit, r.spent, at);
 		SMLM_CHECK_EQ(unit, smlm_stop_loads, polls);
+		finish(unit, p);
 	}
+	free(p);
+	smlm_stop_loads = 0;
+	free(uncut(unit, 0));
+	SMLM_CHECK_EQ(unit, smlm_stop_loads, polls);
 	free(steps);
 }
 #endif
@@ -593,33 +508,30 @@ test_one_load_a_poll(smlm_unit_t *unit)
 static void
 test_stop_with_no_port_poll(smlm_unit_t *unit)
 {
-	play_t *steps = uncut(unit, SMLM_OPTION_SINGLE_STEP), *p;
+	play_t *steps = uncut(unit, SMLM_OPTION_SINGLE_STEP);
+	play_t *p = smlm_unit_alloc(sizeof(*p));
 	smlm_result_t r;
-	uint32_t at, polls;	/* the rule's poll under way, and its number */
+	uint32_t at = 0, polls;	/* the rule's poll under way, and its number */
 
-	for (size_t mode = 0; mode < 2; mode++) {
-		p = smlm_unit_alloc(sizeof(*p));
-		at = 0;
-		for (polls = 1;; polls++) {
-			begin_with(unit, p, options[mode], NULL);
-			smlm_stop_loads = 0;
-			smlm_stop_set_from = polls;
-			r = run(p, GRANT, SMLM_NEVER);
-			smlm_stop_set_from = UINT32_MAX;
-			if (r.reason != SMLM_RUN_STOP)
-				break;
-			SMLM_CHECK_EQ(unit, r.spent, at);
-			SMLM_CHECK_EQ(unit, smlm_stop_loads, polls);
-			finish(unit, p);
-			at = next_poll(steps, at);
-		}
-		SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
-		SMLM_CHECK_EQ(unit, r.spent, steps->spent);
-		SMLM_CHECK_EQ(unit, smlm_stop_loads, polls - 1);
-		SMLM_CHECK_EQ(unit, at, steps->spent);
+	for (polls = 1;; polls++) {
+		begin_with(unit, p, 0, NULL);
+		smlm_stop_loads = 0;
+		smlm_stop_set_from = polls;
+		r = run(p, GRANT, SMLM_NEVER);
+		smlm_stop_set_from = UINT32_MAX;
+		if (r.reason != SMLM_RUN_STOP)
+			break;
+		SMLM_CHECK_EQ(unit, r.spent, at);
+		SMLM_CHECK_EQ(unit, smlm_stop_loads, polls);
 		finish(unit, p);
-		free(p);
+		at = next_poll(steps, at);
 	}
+	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
+	SMLM_CHECK_EQ(unit, r.spent, steps->spent);
+	SMLM_CHECK_EQ(unit, smlm_stop_loads, polls - 1);
+	SMLM_CHECK_EQ(unit, at, steps->spent);
+	finish(unit, p);
+	free(p);
 	free(steps);
 }
 #endif
@@ -630,7 +542,6 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_one_load_a_poll),
 #endif
 	SMLM_UNIT_CASE(test_polls_of_a_turn),
-	SMLM_UNIT_CASE(test_trace_of_both_charging_modes),
 	SMLM_UNIT_CASE(test_stop_at_every_count),
 	SMLM_UNIT_CASE(test_every_grant),
 	SMLM_UNIT_CASE(test_alarm_in_a_call),

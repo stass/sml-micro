@@ -14,12 +14,6 @@
  *
  * Every input is copied into an allocation of exactly its size, so a read
  * past a section is a sanitizer report.
- *
- * Every admission here is made twice, without and with the advances of
- * block fuel charging: both must give the same verdict, a refusal must leave
- * the
- * storage of the advances as it was, and the advances of admitted code must
- * be those that summing the table's prices forward over each run gives.
  */
 
 #include <stdbool.h>
@@ -41,7 +35,7 @@
 #define	SHAPE_VECTOR_COUNT \
 	(sizeof(smlm_shape_vectors) / sizeof(smlm_shape_vectors[0]))
 
-/* The byte the storage of the advances holds before admission. */
+/* The byte the start map of the constants holds before admission. */
 #define	PATTERN		0xa5
 
 /*
@@ -58,14 +52,6 @@ struct admission {
 	uint8_t				*code_bytes;
 	uint8_t				*shapes;
 	smlm_admission_outcome_t	 outcome;
-	/*
-	 * The admission without advances is the one above.  The one with
-	 * them gave the same verdict, and either wrote the advances the
-	 * sections hold (admitted) or left the pattern (refused).
-	 */
-	bool				 modes_agree;
-	/* The advances, when admitted and v is given; else NULL. */
-	smlm_advance_t			*advances;
 };
 
 /* A copy of n bytes at offset bytes into an allocation of offset + n. */
@@ -83,14 +69,14 @@ copy_at(const uint8_t *bytes, size_t n, size_t offset)
 static bool	refusal_is(const smlm_refusal_t *got,
     const smlm_refusal_t *want);
 
-/* Whether every byte of the count entries at advances holds the pattern. */
+/* Whether every one of the size bytes at storage holds the pattern. */
 static bool
-untouched(const smlm_advance_t *advances, size_t count)
+untouched(const void *storage, size_t size)
 {
-	const uint8_t *bytes = (const uint8_t *)advances;
+	const uint8_t *bytes = storage;
 	size_t i;
 
-	for (i = 0; i < count * sizeof(*advances); i++)
+	for (i = 0; i < size; i++)
 		if (bytes[i] != PATTERN)
 			return (false);
 	return (true);
@@ -98,22 +84,16 @@ untouched(const smlm_advance_t *advances, size_t count)
 
 /*
  * Admits the sections, each in an allocation of its own placed offset bytes
- * in, with exactly the scratch they need, without advances and then with
- * them in an allocation of exactly their count.  The advances are kept in
- * out->advances for the caller to free, or freed when the code is refused.
+ * in, with exactly the scratch they need.
  */
 static void
 admit_at(smlm_isa_role_t role, const uint8_t *table, size_t table_bytes,
     const uint8_t *code, size_t code_bytes, const uint8_t *shapes,
     size_t shapes_bytes, size_t offset, admission_t *out)
 {
-	smlm_code_storage_t storage;
-	smlm_admission_outcome_t outcome;
-	smlm_refusal_t refusal;
 	smlm_sections_t sections;
-	const smlm_code_t *with;
 	uint8_t *code_copy, *scratch, *shapes_copy, *table_copy;
-	size_t count, scratch_bytes;
+	size_t scratch_bytes;
 
 	table_copy = copy_at(table, table_bytes, offset);
 	code_copy = copy_at(code, code_bytes, offset);
@@ -121,7 +101,7 @@ admit_at(smlm_isa_role_t role, const uint8_t *table, size_t table_bytes,
 	scratch_bytes = smlm_admission_scratch_bytes(code_bytes);
 	/*
 	 * An exact allocation: an access past the map is a sanitizer report.
-	 * Every bit set before each admission marks every unit a start, so a
+	 * Every bit set before the admission marks every unit a start, so a
 	 * map admission did not clear admits a branch into an instruction.
 	 */
 	scratch = smlm_unit_alloc(scratch_bytes);
@@ -139,116 +119,17 @@ admit_at(smlm_isa_role_t role, const uint8_t *table, size_t table_bytes,
 	out->table = table_copy;
 	out->code_bytes = code_copy;
 	out->outcome = smlm_admit(role, &sections, scratch, scratch_bytes,
-	    NULL, 0, &out->storage, &out->code, &out->refusal);
-
-	count = smlm_admission_advance_count(code_bytes);
-	out->advances = smlm_unit_alloc(count * sizeof(*out->advances));
-	memset(out->advances, PATTERN, count * sizeof(*out->advances));
-	with = NULL;
-	refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_FORM };
-	memset(scratch, 0xFF, scratch_bytes);
-	outcome = smlm_admit(role, &sections, scratch, scratch_bytes,
-	    out->advances, count, &storage, &with, &refusal);
+	    &out->storage, &out->code, &out->refusal);
 	free(scratch);
-	out->modes_agree = outcome == out->outcome;
-	if (outcome == SMLM_ADMITTED)
-		out->modes_agree = out->modes_agree &&
-		    smlm_code_advances(with) == out->advances &&
-		    smlm_code_advances(out->code) == NULL;
-	else {
-		out->modes_agree = out->modes_agree &&
-		    untouched(out->advances, count) &&
-		    (outcome != SMLM_REFUSED ||
-		    refusal_is(&refusal, &out->refusal));
-		free(out->advances);
-		out->advances = NULL;
-	}
 }
 
 /* Ends the loan of the sections: the admitted code is not used again. */
 static void
 release(admission_t *a)
 {
-	free(a->advances);
 	free(a->code_bytes);
 	free(a->shapes);
 	free(a->table);
-}
-
-/*
- * The price of a step of op whose B is b and whose trailing unit is imm,
- * from the generated tables and the shape table of code, and whether it is
- * plain: the row's cost, plus b where the price counts it, plus the words
- * of a created object with its header up to the creation chunk, or the
- * whole chunk for an array, whose length a slot gives, or one element's
- * slots for an element row, a packed element one, computed here apart from
- * smlm_price().  code is
- * NULL for a row priced without a shape.
- */
-static uint32_t
-price(const smlm_code_t *code, smlm_isa_opcode_t op, uint32_t b,
-    int32_t imm, bool *plain)
-{
-	smlm_isa_opcode_info_t info = { .cost = 0 };
-	smlm_shape_t shape = { .slots = 0 };
-	uint32_t words;
-
-	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-	*plain = smlm_plain(op);
-	if (info.pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT)
-		return ((uint32_t)info.cost + b);
-	if (info.pricing == SMLM_ISA_PRICING_CREATION) {
-		if (code == NULL || !smlm_code_shape(code,
-		    smlm_shape_id((uint32_t)imm), &shape))
-			return (UINT32_MAX);
-		words = shape.slots + 1;
-		if (words > SMLM_ISA_CREATION_CHUNK ||
-		    shape.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY)
-			words = SMLM_ISA_CREATION_CHUNK;
-		return ((uint32_t)info.cost + words);
-	}
-	if (info.pricing == SMLM_ISA_PRICING_ELEMENT) {
-		if (code == NULL || !smlm_code_shape(code,
-		    smlm_shape_id((uint32_t)imm), &shape) ||
-		    (shape.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR &&
-		    !smlm_code_shape(code, smlm_shape_id(shape.link), &shape)))
-			return (UINT32_MAX);
-		return ((uint32_t)info.cost + (shape.width > 0 ? 1 : shape.slots));
-	}
-	return ((uint32_t)info.cost);
-}
-
-/*
- * Whether the advances of admitted code are those of the vector's
- * instructions: at each start, the prices of the steps from there up to and
- * including the first that is not plain, summed forward, or zero when the
- * sum is past what an entry holds; zero at every other unit.  The forward
- * sum is a second derivation, independent of admission's backward pass.
- */
-static bool
-advances_are(const smlm_code_t *code, const smlm_advance_t *advances,
-    const smlm_vector_t *v)
-{
-	uint32_t pc, sum, want;
-	size_t m, n;
-	bool plain;
-
-	n = 0;
-	for (pc = 0; pc < v->code_bytes / SMLM_ISA_CODE_UNIT_BYTES; pc++) {
-		want = 0;
-		if (n < v->instr_count && v->instrs[n].pc == pc) {
-			sum = 0;
-			plain = true;
-			for (m = n; m < v->instr_count && plain; m++)
-				sum += price(code, v->instrs[m].op,
-				    v->instrs[m].b, v->instrs[m].imm, &plain);
-			want = sum <= SMLM_ADVANCE_MAX ? sum : 0;
-			n++;
-		}
-		if (advances[pc] != want)
-			return (false);
-	}
-	return (true);
 }
 
 static void
@@ -350,8 +231,7 @@ verdict_holds(const smlm_vector_t *v, size_t offset)
 		holds = a.outcome == SMLM_ADMITTED &&
 		    smlm_code_role(a.code) == v->role &&
 		    smlm_code_length(a.code).raw * SMLM_ISA_CODE_UNIT_BYTES ==
-		    v->code_bytes && instrs_are(a.code, v) &&
-		    advances_are(a.code, a.advances, v);
+		    v->code_bytes && instrs_are(a.code, v);
 		break;
 	case SMLM_VECTOR_REFUSED:
 		holds = a.outcome == SMLM_REFUSED &&
@@ -366,7 +246,6 @@ verdict_holds(const smlm_vector_t *v, size_t offset)
 		holds = false;
 		break;
 	}
-	holds = holds && a.modes_agree;
 	release(&a);
 	return (holds);
 }
@@ -378,10 +257,7 @@ verdict_holds(const smlm_vector_t *v, size_t offset)
  * vectors through the fuzz target and checks that their refusals reach
  * every rule, so each rule has a forbidden sample.
  *
- * The sample g3_halt is refused at function 1, its last, after function 0
- * passed: it shows that code refused at its last function leaves the
- * advances as they were (admit_at()), and the
- * test checks it is still refused there.  The sample wide_past_code
+ * The sample wide_past_code
  * branches to unit 8 of eight, just past the bits of a one-byte map: with
  * the bound on a function's end dropped from admission's branch check, the
  * map is read a byte past its allocation, which the sanitizer build
@@ -391,8 +267,6 @@ verdict_holds(const smlm_vector_t *v, size_t offset)
 static void
 test_vectors(smlm_unit_t *unit)
 {
-	const smlm_vector_t *g3 = smlm_vector_named("isa/sample/g3_halt");
-	smlm_image_word_info_t word = { .bytes = 0 };
 	size_t i;
 
 	for (i = 0; i < VECTOR_COUNT; i++)
@@ -405,12 +279,6 @@ test_vectors(smlm_unit_t *unit)
 		    !verdict_holds(&smlm_shaped_programs[i], 1))
 			smlm_unit_fail(unit, __FILE__, __LINE__,
 			    smlm_shaped_programs[i].name);
-	/* Two function words: function 1 is the last. */
-	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word);
-	SMLM_CHECK(unit, g3->table_bytes == 2 * (size_t)word.bytes);
-	SMLM_CHECK(unit, g3->verdict == SMLM_VECTOR_REFUSED &&
-	    g3->refusal.kind == SMLM_REFUSAL_INSTRUCTION &&
-	    g3->refusal.instruction.function.raw == 1);
 }
 
 /*
@@ -453,12 +321,12 @@ test_scratch_too_small(smlm_unit_t *unit)
 		.code = golden->code, .code_bytes = golden->code_bytes,
 	};
 	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
-	    need - 1, NULL, 0, &storage, &code, &untouched),
+	    need - 1, &storage, &code, &untouched),
 	    SMLM_SCRATCH_TOO_SMALL);
 	SMLM_CHECK(unit, code == NULL);
 	SMLM_CHECK_EQ(unit, untouched.kind, SMLM_REFUSAL_FORM);
 	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
-	    need, NULL, 0, &storage, &code, &untouched), SMLM_ADMITTED);
+	    need, &storage, &code, &untouched), SMLM_ADMITTED);
 
 	/* 0310 alone, with no scratch: the error, not runs_off_end. */
 	sections = (smlm_sections_t){
@@ -466,197 +334,10 @@ test_scratch_too_small(smlm_unit_t *unit)
 		.code = alone->code, .code_bytes = alone->code_bytes,
 	};
 	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, NULL, 0,
-	    NULL, 0, &storage, &code, &untouched), SMLM_SCRATCH_TOO_SMALL);
+	    &storage, &code, &untouched), SMLM_SCRATCH_TOO_SMALL);
 	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
-	    1, NULL, 0, &storage, &code, &untouched), SMLM_REFUSED);
+	    1, &storage, &code, &untouched), SMLM_REFUSED);
 	SMLM_CHECK(unit, refusal_is(&untouched, &alone->refusal));
-}
-
-/*
- * Storage for the advances one entry short of a unit for each code unit is
- * an error of the call, not a verdict, even for code that breaks a rule,
- * and writes nothing; enough gives the verdict.  Too little scratch is
- * reported first.
- */
-static void
-test_advances_too_small(smlm_unit_t *unit)
-{
-	const smlm_vector_t *golden = smlm_vector_named("isa/golden/golden");
-	const smlm_vector_t *alone =
-	    smlm_vector_named("isa/refusals/add_alone");
-	smlm_refusal_t refusal = { .kind = SMLM_REFUSAL_FORM };
-	smlm_code_storage_t storage;
-	smlm_sections_t sections;
-	const smlm_code_t *code = NULL;
-	smlm_advance_t advances[11];
-	uint8_t scratch[2] = { 0xFF, 0xFF };
-	size_t need;
-
-	need = smlm_admission_advance_count(golden->code_bytes);
-	SMLM_CHECK(unit, need == 11);
-	sections = (smlm_sections_t){
-		.table = golden->table, .table_bytes = golden->table_bytes,
-		.code = golden->code, .code_bytes = golden->code_bytes,
-	};
-	memset(advances, PATTERN, sizeof(advances));
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
-	    sizeof(scratch), advances, need - 1, &storage, &code, &refusal),
-	    SMLM_ADVANCES_TOO_SMALL);
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
-	    1, advances, need - 1, &storage, &code, &refusal),
-	    SMLM_SCRATCH_TOO_SMALL);
-	SMLM_CHECK(unit, code == NULL && refusal.kind == SMLM_REFUSAL_FORM &&
-	    untouched(advances, need));
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
-	    sizeof(scratch), advances, need, &storage, &code, &refusal),
-	    SMLM_ADMITTED);
-
-	sections = (smlm_sections_t){
-		.table = alone->table, .table_bytes = alone->table_bytes,
-		.code = alone->code, .code_bytes = alone->code_bytes,
-	};
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
-	    sizeof(scratch), NULL, 0, &storage, &code, &refusal),
-	    SMLM_REFUSED);
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
-	    sizeof(scratch), advances, 0, &storage, &code, &refusal),
-	    SMLM_ADVANCES_TOO_SMALL);
-}
-
-/*
- * The advances of the golden program: 6, 5, 4, 3, 2, 1 and 1 at PCs 0, 2, 4,
- * 6, 7, 8 and 10, and
- * zero at the trailing units.
- */
-static void
-test_golden_advances(smlm_unit_t *unit)
-{
-	static const smlm_advance_t want[11] = {
-		6, 0, 5, 0, 4, 0, 3, 2, 1, 0, 1,
-	};
-	admission_t a;
-	size_t pc;
-
-	admit_vector(smlm_vector_named("isa/golden/golden"), 0, &a);
-	SMLM_CHECK(unit, a.outcome == SMLM_ADMITTED && a.modes_agree);
-	for (pc = 0; pc < 11; pc++)
-		if (a.advances[pc] != want[pc])
-			break;
-	release(&a);
-	SMLM_CHECK(unit, pc == 11);
-}
-
-/*
- * The units admit_run() places ahead of its long run: two NOPs and a YIELD,
- * which is not plain and goes on to the next instruction, so it ends a
- * short run of its own and the long run begins after it.
- */
-#define	RUN_LEAD	3
-
-/* Writes one code unit holding the opcode op at pc. */
-static void
-put_op(uint8_t *code, size_t pc, smlm_isa_opcode_t op, uint32_t shift)
-{
-	uint32_t unit = (uint32_t)op << shift;
-
-	code[pc * SMLM_ISA_CODE_UNIT_BYTES] = (uint8_t)unit;
-	code[pc * SMLM_ISA_CODE_UNIT_BYTES + 1] = (uint8_t)(unit >> 8);
-}
-
-/*
- * One function of the given count of units, every last slot 0, admitted in
- * the test role: NOP, NOP and YIELD, then NOPs up to a HALT in its last
- * unit.  Two runs: one of RUN_LEAD units and one of the rest.
- */
-static void
-admit_run(size_t units, admission_t *out)
-{
-	smlm_isa_word_field_info_t op = { .width = 0 };
-	smlm_image_word_info_t word = { .bytes = 0 };
-	uint8_t *code, *table;
-
-	if (!smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word) ||
-	    !smlm_isa_word_field_lookup(SMLM_ISA_WORD_FIELD_OP, &op)) {
-		fprintf(stderr, "test_admission: no function word or opcode\n");
-		exit(1);
-	}
-	/* Zeroed: entry 0 and last slot 0; a code unit of zero is a NOP. */
-	table = smlm_unit_alloc(word.bytes);
-	code = smlm_unit_alloc(units * SMLM_ISA_CODE_UNIT_BYTES);
-	put_op(code, RUN_LEAD - 1, SMLM_ISA_OPCODE_YIELD, op.shift);
-	put_op(code, units - 1, SMLM_ISA_OPCODE_HALT, op.shift);
-	admit_at(SMLM_ISA_ROLE_TEST, table, word.bytes, code,
-	    units * SMLM_ISA_CODE_UNIT_BYTES, NULL, 0, 0, out);
-	free(code);
-	free(table);
-}
-
-/*
- * The price of a step of op with B 0 from the generated tables; plainness
- * is not asked.
- */
-static uint64_t
-price_of(smlm_isa_opcode_t op)
-{
-	bool plain;
-
-	return (price(NULL, op, 0, 0, &plain));
-}
-
-/*
- * Whether the advances of admit_run()'s code of the given count of units
- * are the sums of the prices from each unit to the end of its run, where
- * an entry holds them, and zero at every unit whose sum it does not hold:
- * the sum at a unit contains the
- * sum at every later unit of its run, and no entry is cut down.  Each sum
- * is counted from the run's shape, apart from admission's backward walk.
- */
-static bool
-run_advances_are(const smlm_advance_t *advances, size_t units)
-{
-	uint64_t sum;
-	size_t pc;
-
-	for (pc = 0; pc < units; pc++) {
-		if (pc < RUN_LEAD)
-			sum = (RUN_LEAD - 1 - pc) * price_of(SMLM_ISA_OPCODE_NOP) +
-			    price_of(SMLM_ISA_OPCODE_YIELD);
-		else
-			sum = (units - 1 - pc) * price_of(SMLM_ISA_OPCODE_NOP) +
-			    price_of(SMLM_ISA_OPCODE_HALT);
-		if (advances[pc] != (sum <= SMLM_ADVANCE_MAX ? sum : 0))
-			return (false);
-	}
-	return (true);
-}
-
-/*
- * A run longer than an entry holds: its advance is not kept at the units
- * whose sum is past SMLM_ADVANCE_MAX, and is kept from the first that fits.
- * The short run ahead of it is kept whole: a step that is not plain starts
- * a new sum however large the one after it.  The code of 2^24 units, the
- * most a code section holds, gives the largest sum admission makes from the
- * cheapest steps; it is admitted in the plain build alone, for the reason
- * test_bounds gives.
- */
-static void
-test_long_run(smlm_unit_t *unit)
-{
-	admission_t a;
-	size_t units;
-
-	units = RUN_LEAD + (size_t)SMLM_ADVANCE_MAX + 2;
-	admit_run(units, &a);
-	SMLM_CHECK(unit, a.outcome == SMLM_ADMITTED && a.modes_agree &&
-	    run_advances_are(a.advances, units));
-	release(&a);
-
-#ifndef SMLM_SANITIZED
-	admit_run(SMLM_IMAGE_MAX_CODE_UNITS, &a);
-	SMLM_CHECK(unit, a.outcome == SMLM_ADMITTED && a.modes_agree &&
-	    run_advances_are(a.advances, SMLM_IMAGE_MAX_CODE_UNITS));
-	release(&a);
-#endif
 }
 
 /*
@@ -951,16 +632,15 @@ constant_verdict_holds(const smlm_vector_t *v)
 	if (words > 0) {
 		sections.start_words = words - 1;
 		holds = smlm_admit(v->role, &sections, scratch, scratch_bytes,
-		    NULL, 0, &storage, &code, &refusal) == SMLM_STARTS_TOO_SMALL;
+		    &storage, &code, &refusal) == SMLM_STARTS_TOO_SMALL;
 		sections.start_words = words;
 	}
-	outcome = smlm_admit(v->role, &sections, scratch, scratch_bytes, NULL,
-	    0, &storage, &code, &refusal);
+	outcome = smlm_admit(v->role, &sections, scratch, scratch_bytes,
+	    &storage, &code, &refusal);
 	if (v->verdict == SMLM_VECTOR_REFUSED)
 		holds = holds && outcome == SMLM_REFUSED &&
 		    refusal_is(&refusal, &v->refusal) &&
-		    untouched((const smlm_advance_t *)(void *)starts,
-		    words * sizeof(*starts));
+		    untouched(starts, words * sizeof(*starts));
 	else {
 		holds = holds && outcome == SMLM_ADMITTED;
 		k = smlm_code_constants(code);
@@ -1049,7 +729,7 @@ test_root_map_vectors(smlm_unit_t *unit)
 		    .root_maps_bytes = v->root_maps_bytes, .starts = starts,
 		    .start_words = words };
 		outcome = smlm_admit(v->role, &sections, scratch,
-		    scratch_bytes, NULL, 0, &storage, &code, &refusal);
+		    scratch_bytes, &storage, &code, &refusal);
 		if (v->verdict == SMLM_VECTOR_REFUSED) {
 			holds = outcome == SMLM_REFUSED &&
 			    refusal_is(&refusal, &v->refusal);
@@ -1120,7 +800,7 @@ test_constant_section_past_bound(smlm_unit_t *unit)
 	SMLM_CHECK(unit,
 	    smlm_admission_start_words(sections.constants_bytes) == 0);
 	SMLM_CHECK_EQ(unit, smlm_admit(v->role, &sections, scratch,
-	    scratch_bytes, NULL, 0, &storage, &code, &refusal), SMLM_REFUSED);
+	    scratch_bytes, &storage, &code, &refusal), SMLM_REFUSED);
 	SMLM_CHECK(unit, refusal.kind == SMLM_REFUSAL_CONSTANT &&
 	    refusal.constant.rule ==
 	    SMLM_IMAGE_CONSTANT_RULE_CONSTANT_SECTION_SIZE &&
@@ -1185,14 +865,14 @@ test_class_rules(smlm_unit_t *unit)
 		    .classes_bytes = samples[i].bytes,
 		    .class_count = samples[i].count };
 		SMLM_CHECK_EQ(unit, smlm_admit(v->role, &sections, scratch,
-		    scratch_bytes, NULL, 0, &storage, &code, &refusal),
+		    scratch_bytes, &storage, &code, &refusal),
 		    SMLM_REFUSED);
 		SMLM_CHECK(unit, refusal_is(&refusal, &samples[i].want));
 		/* On code refused too, the table's rules come first. */
 		sections.table = bad_table;
 		sections.table_bytes = sizeof(bad_table);
 		SMLM_CHECK_EQ(unit, smlm_admit(v->role, &sections, scratch,
-		    scratch_bytes, NULL, 0, &storage, &code, &refusal),
+		    scratch_bytes, &storage, &code, &refusal),
 		    SMLM_REFUSED);
 		SMLM_CHECK(unit, (refusal.kind == SMLM_REFUSAL_FORM) ==
 		    (samples[i].want.kind == SMLM_REFUSAL_CLASS));
@@ -1209,9 +889,6 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_class_rules),
 	SMLM_UNIT_CASE(test_sections_at_any_address),
 	SMLM_UNIT_CASE(test_scratch_too_small),
-	SMLM_UNIT_CASE(test_advances_too_small),
-	SMLM_UNIT_CASE(test_golden_advances),
-	SMLM_UNIT_CASE(test_long_run),
 	SMLM_UNIT_CASE(test_branch_below_zero),
 	SMLM_UNIT_CASE(test_bounds),
 	SMLM_UNIT_CASE(test_role_fails_closed),

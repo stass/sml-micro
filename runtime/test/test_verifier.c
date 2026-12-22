@@ -79,8 +79,8 @@ verify_vector(const smlm_vector_t *v, size_t scratch_bytes,
 	    .start_words = start_words };
 	map_bytes = smlm_admission_scratch_bytes(v->code_bytes);
 	map = smlm_unit_alloc(map_bytes);
-	admitted = smlm_admit(v->role, &sections, map, map_bytes, NULL, 0,
-	    &storage, &code, &refusal) == SMLM_ADMITTED;
+	admitted = smlm_admit(v->role, &sections, map, map_bytes, &storage,
+	    &code, &refusal) == SMLM_ADMITTED;
 	free(map);
 	if (admitted) {
 		if (scratch_bytes == SIZE_MAX)

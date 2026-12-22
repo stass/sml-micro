@@ -5,8 +5,7 @@ item(id: :code_copy_and_code_loan_overlap, title: "Design 9 keeps admitted-code 
     long as the code bytes are lent; the start copies the admitted-code descriptor into the process
     (smlm_code_copy) so that it need not outlive the start. Opus (L3, simplicity review at the M1
     exit, records:reviews/2026-12-16-opus-simplicity-m1.md) proposes keeping one of the two; Astra
-    keeps the copy. Resolve by stating in design 9 that only the code bytes (and the advances)
-    stay lent, and the descriptor storage is free once the start returns; or drop the copy. Found
+    keeps the copy. Resolve by stating in design 9 that only the code bytes stay lent, and the descriptor storage is free once the start returns; or drop the copy. Found
     again while folding the G1 note.
     """).
 }

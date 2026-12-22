@@ -3,7 +3,7 @@ item(id: :fuel_price_calibration, title: "How prices are calibrated against cycl
   body(text: """
     B1.3 measures the worst cycles of every path for the cost floor (design 11, design 16
     "Converting work into service bounds"). Mean costs (a family's cycles per unit of fuel, poll
-    and turn overhead, block charging) need a second, cheaper method, and the figures need a
+    and turn overhead) need a second, cheaper method, and the figures need a
     screen before board time, a report that shows overcharge, and triggers that rerun them.
     Method for means: a family's cycles per fuel is (cycles at N rounds - cycles at 0 rounds) /
     (fuel at N - fuel at 0), with the 0-round copy building the same input; a per-turn cost is the

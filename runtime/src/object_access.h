@@ -270,7 +270,7 @@ map_has(const uint32_t *map, uint32_t bit)
  * Whether a collection is under way in objects, an object memory or NULL:
  * its pending operation is a collection.  smlm_collection_pending() gives
  * it to the callers that see smlm_objects_t opaque; the interpreter's
- * steps ask it here, inline, at every check point and collection point.
+ * steps ask it here, inline, at every collection point.
  */
 [[gnu::always_inline]] static inline bool
 collection_pending(const smlm_objects_t *objects)

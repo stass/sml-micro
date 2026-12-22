@@ -1,0 +1,13 @@
+item(id: :host_default_strategy, title: "The hosts build the switch strategy, and it is not their fastest", severity: :medium) {
+  body(text: """
+    runtime/cmake/dispatch.cmake asks for each platform's fastest measured strategy, and the hosts
+    set none, so they get switch. Tail calls take about 28% less CPU time than switch on
+    p620 (Threadripper PRO 5995WX) and computed goto about 8% less, over 19 tuning programs and four
+    text alignments, and tail calls about 17% fewer cycles on the
+    Mac (Xeon W-3245; derived: 21% below charging by block under switch, less the 4.4% that switch
+    itself gained), a weak figure
+    from one layout on a loaded host (records:measurements/2026-12-22-one-way-of-charging.md@5cfa939).
+    What is owed: the default of each measured host platform beside its record, the suites and the
+    sanitizers under it, and a figure for arm64 macOS.
+    """).
+}

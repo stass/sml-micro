@@ -17,8 +17,7 @@ item(id: :smlm_idle_end_stands_in, title: "smlm ends with success on an idle eng
     smlm signaled while asleep once a timer exists); hold_console() keeps no record of which
     standard descriptors were closed, which design 21's console grants need; smlm-verify's
     no-verdict text no longer carries admission's outcome number (verdict.c). smlm sizes its
-    engine from the private smlm_load_demand() (runtime/src/engine.h) and repeats the
-    block-charging predicate of smlm_engine_charges_blocks(), so an embedding program, which
+    engine from the private smlm_load_demand() (runtime/src/engine.h), so an embedding program, which
     design 21 says uses smlmicro.h unchanged, cannot size an engine for its images: a public
     sizing query is G8a's to decide, with policy.
 

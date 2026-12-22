@@ -130,8 +130,8 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	    .starts = starts, .start_words = start_words };
 
 	outcome = smlm_admit(SMLM_ISA_ROLE_TEST, &sections, map,
-	    smlm_admission_scratch_bytes(sizeof(unit)), NULL, 0, &storage,
-	    &code, refusal);
+	    smlm_admission_scratch_bytes(sizeof(unit)), &storage, &code,
+	    refusal);
 	require(outcome == SMLM_ADMITTED || (outcome == SMLM_REFUSED &&
 	    (refusal->kind == SMLM_REFUSAL_SHAPE ||
 	    refusal->kind == SMLM_REFUSAL_CONSTANT ||

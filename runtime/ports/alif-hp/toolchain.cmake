@@ -15,10 +15,10 @@
 # float formats and exclusive access, so no build option of the portable
 # runtime changes.
 #
-# Tail calls are the board's default dispatch strategy, the fastest of the
-# three on every program measured on it, with interpreter, bytecode and data
-# in the tightly coupled memories
-# (records:measurements/2026-12-21-boards-real-programs.md@eae9568).
+# Tail calls are the board's default dispatch strategy, the fewest cycles by
+# geometric mean over the programs measured on it, with interpreter, bytecode
+# and data in the tightly coupled memories
+# (records:measurements/2026-12-22-one-way-of-charging.md@5cfa939).
 
 set(SMLM_DISPATCH_DEFAULT tail)
 set(CMAKE_SYSTEM_NAME Generic)

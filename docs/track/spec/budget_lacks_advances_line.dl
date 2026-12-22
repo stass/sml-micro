@@ -11,4 +11,5 @@ item(id: :budget_lacks_advances_line, title: "spec/budget has no line for the ad
     section of 64 KiB, beside its advances, and the limit that a constant section is smaller than
     2^31 bytes. Both need a constant-section size per image, as the advances need a code size.
     """).
+  closed(as: :superseded, note: "The advances are gone, so the ledger owes no line for them; the start map's line is budget_lacks_start_map_line.").
 }
