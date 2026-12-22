@@ -13,6 +13,6 @@ item(id: :added_constant_crossing_quadratic, title: "Slot assignment unites ever
     guides which slot a result prefers, so the work for each call is bounded. Refusing the frame there
     instead would refuse a function whose call stands in a block the code never goes to. A test counts the words the heap gives while functions of 1,500 and 6,000 such
     calls are refused: 7.8 times as many for the larger before, and under 5 now
-    (records:measurements/2026-12-22-inlining-figures.md).
+    (records:measurements/2026-12-22-inlining-figures.md@a115eb0).
   """).
 }

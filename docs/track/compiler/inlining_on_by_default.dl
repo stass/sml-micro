@@ -3,17 +3,21 @@ item(id: :inlining_on_by_default, title: "Whether inlining is on in every build,
     Design 8, "Inlining", makes the pass an optimization with the off switch `Keep_calls` and
     states no budget in flash: its rule bounds growth linearly, the listing states the copies
     made and the size report the bytes. Decided, as mainstream optimizing
-    compilers do: on by default once the figures of plan row M7.9b are in and the held-out
-    group agrees, with the off switch as the only size lever; no percentage budget, which
+    compilers do: on by default once the figures are chosen, the held-out group agrees, both of
+    which hold, and the boards' cycles agree, which are left; with the off switch as the only size lever; no percentage budget, which
     would make the copies depend on the order it is spent in; the flash budget stays checked
     on the size report.
     Counted before any simplification, copies of callees of at most 16 emitted instructions
     add 0% to 37% of code units on the nineteen tuning programs (control-loop +124 units of
     337, frame-decoder +20%, life +17%, richards +14%) for ceilings of up to 41% of executed
-    steps (records:measurements/2026-12-22-what-inlining-could-remove.md@b9cd72e). Plan row
-    M7.9b measures both, choosing on the tuning group and judging once on the held-out group,
-    and the default changes in the commit that records them. Needs
-    general_inlining.
+    steps (records:measurements/2026-12-22-what-inlining-could-remove.md@b9cd72e).
+    Measured at the figures chosen, `small` 8 and `spread` 128, off against on, means of the 22
+    tuning programs (records:measurements/2026-12-22-inlining-figures.md@a115eb0): steps -7.1%, code
+    units +7.4% (most: navier-stokes +33.4%, control-loop +29.1%), image bytes +3.9%, largest
+    frame 32 to 36 slots, compile time +3.4%, no program refused or built twice; p620 cycles
+    -6.9% with computed goto and -5.8% with tail calls, and with both instruction families on
+    -8.4% and -7.4%. The held-out group, judged once: steps -6.0%, p620 cycles
+    -7.5% and -7.1%, and -8.3% and -7.4% with the families on.
     """).
   needs(on: :general_inlining).
 }

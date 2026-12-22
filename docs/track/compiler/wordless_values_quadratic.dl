@@ -4,7 +4,7 @@ item(id: :wordless_values_quadratic, title: "Many live values of no word take sl
     limits how many are live at once, and slot assignment walks the whole live set at each
     instruction (Slots `words`). A function of 2,000 calls whose results are such values, all live to the end,
     takes 13.5 s of processor time to compile and one of 8,000 over 100 s, one run each on the loaded Mac build host
-    (records:measurements/2026-12-22-inlining-figures.md), with an added
+    (records:measurements/2026-12-22-inlining-figures.md@a115eb0), with an added
     constant selected or not; 8,000 calls that give integers are refused in 2 s. Only a program written
     for it has so many. Fix: leave values of no word out of the live sets, where Liveness makes
     them, with the refusal's test of growth over such values.

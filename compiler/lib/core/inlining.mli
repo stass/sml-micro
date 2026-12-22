@@ -30,9 +30,9 @@
     [spread] beyond that size, all sites together. *)
 type figures = { small : int; spread : int }
 
-(** The figures the measurements start from.  They are not yet chosen from
-    executed steps. *)
-val starting_figures : figures
+(** The figures the compiler copies by, chosen from the steps the tuning
+    programs of the benchmarks run and the code they take. *)
+val chosen_figures : figures
 
 (** Copies by the rule at the given figures, or the off switch,
     [Keep_calls], which keeps every call and leaves the program as it is. *)

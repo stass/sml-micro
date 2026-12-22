@@ -17,7 +17,7 @@ let raised ?(basis = false) text =
 
 type copied = { input : Core_ir.program; output : Core_check.t; report : Inlining.report }
 
-let copied ?(figures = Inlining.starting_figures) ?basis text =
+let copied ?(figures = Inlining.chosen_figures) ?basis text =
   let names, layout, input = raised ?basis text in
   let output, report = Inlining.program (Copy_calls figures) names layout input in
   { input = Core_check.program input; output; report }
@@ -115,7 +115,7 @@ let growth_is_bounded () =
     ^ String.concat "" (List.init links (fun i -> link (i + 1)))
     ^ Printf.sprintf "fun main () = f%d 1\n" links
   in
-  let figures = Inlining.starting_figures in
+  let figures = Inlining.chosen_figures in
   let t = copied text in
   let sites = (2 * links) + 1 in
   let bound = nodes t.input + (sites * (figures.small + figures.spread)) in
@@ -145,9 +145,11 @@ fun main () =
       Alcotest.(check bool) (name ^ " is no callee") false (List.mem_assoc name (callees t)))
     [ "direct"; "even"; "odd"; "closed"; "captured" ]
 
+(* The figures copy [small] and keep the calls of [pick], whose guard is
+   then read in [pick] itself. *)
 let guards_are_left_alone () =
   let t =
-    copied
+    copied ~figures:{ small = 8; spread = 16 }
       {|fun small (x : int) = x < 9
 fun pick (n : int) = case n of 0 => 1 | m if small m => 2 | _ => if small (n + 1) then 3 else 4
 fun main () = pick 3 + pick 20 + pick 7
@@ -328,7 +330,7 @@ let places_in_copies () =
     "fun part (x : int, y : int) =\n  x div y\nfun main () = part (6, 2) + part (3, 0)\n"
   in
   let listed calls = divisions (accepted (Driver.listing (accepted (compiled calls text)))) in
-  match (listed Keep_calls, listed (Copy_calls Inlining.starting_figures)) with
+  match (listed Keep_calls, listed (Copy_calls Inlining.chosen_figures)) with
   | [ place ], places ->
       Alcotest.(check bool) "in the callee" true (mentions "test.sml:2:" place);
       Alcotest.(check (list string)) "each copy's division is entered at its own call"

@@ -1738,7 +1738,7 @@ each test's comment names its seed).
   = operands a block reads (+ whether a `Call_value` callee).
   Inlining (`lib/core/inlining.ml`; driver `Inlining.program options.calls` after
   `Arity_raising`, before `Match_compile`): `Keep_calls` (the choice, input returned) |
-  `Copy_calls {small; spread}` (`starting_figures` 8, 16 = hypotheses). No splice: a chosen
+  `Copy_calls {small; spread}` (`chosen_figures` 8, 128, from the tuning group). No splice: a chosen
   call names a fresh copy, `Ssa_build` builds it in place since it has one call. Steps: cut to
   live functions (`live_only`; roots = entries + closures of constant objects, objects never
   dropped: numbers = places), `One_continuation.derive`, its `parent` -> groups,

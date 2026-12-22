@@ -1580,7 +1580,7 @@ let every_choice_given_up () =
        fun main () = f (frame, true) + f (frame, false) + small 1 + small 2\n"
   in
   let compiled options copies = Driver.program options ~path:"test.sml" (text copies) in
-  let copied = { Driver.chosen with calls = Copy_calls Inlining.starting_figures } in
+  let copied = { Driver.chosen with calls = Copy_calls Inlining.chosen_figures } in
   let accepted = function
     | Ok t -> t
     | Error (Driver.Refused texts) -> Alcotest.fail (String.concat "; " texts)

@@ -4343,7 +4343,7 @@ let copied_calls_hold runner =
     (started_of [ Opcode_call ] compiled started, returned)
   in
   let kept, answer = calls Keep_calls in
-  let copied, same = calls (Copy_calls Inlining.starting_figures) in
+  let copied, same = calls (Copy_calls Inlining.chosen_figures) in
   if kept <> 3 || copied <> 0 || answer <> same then (
     Printf.eprintf
       "differential: a small callee's calls ran %d CALLs kept and %d copied; expected 3 and none\n"
@@ -4428,7 +4428,7 @@ let copies_meet_later_passes runner =
     let compiled, started, _, returned = counted_run runner options ~what text in
     (List.map (fun opcode -> started_of opcode compiled started) opcodes, returned)
   in
-  let copies = Inlining.Copy_calls Inlining.starting_figures in
+  let copies = Inlining.Copy_calls Inlining.chosen_figures in
   let expect what counts expected =
     if counts <> expected then (
       let text counts = String.concat ", " (List.map string_of_int counts) in

@@ -15,7 +15,7 @@ module Func_set = Set.Make (Func_order)
 
 type figures = { small : int; spread : int }
 
-let starting_figures = { small = 8; spread = 16 }
+let chosen_figures = { small = 8; spread = 128 }
 
 type switch = Keep_calls | Copy_calls of figures
 
