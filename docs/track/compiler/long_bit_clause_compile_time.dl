@@ -1,0 +1,10 @@
+item(id: :long_bit_clause_compile_time, title: "Compile time grows with the square of a bit pattern's fields", severity: :low) {
+  body(text: """
+    One clause of n pairs `1:u8, _:u8` before a `_` compiles in 1.1 s for n = 1,000 and is
+    refused, its function too large, after 4.5 s for 2,000, 11 s for 3,000 and 80 s for 8,000,
+    with bit tests shared or not (Mac development host, other work running). A profile at 3,000
+    shows the layout check of typing (Bit_layout_check.field_findings, which looks through the
+    fields again for each field) and Core_tree.uses under Bit_code.check. Nothing bounds the
+    fields of a pattern before that work.
+    """).
+}

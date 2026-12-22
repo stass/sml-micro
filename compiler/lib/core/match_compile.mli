@@ -27,20 +27,23 @@ type column_choice = Heuristic | Leftmost
 
 (** Who makes the loads and content checks of a bit pattern's fields at
     constant positions.  [Shared]: the tree, each once on a path, so rows
-    whose patterns begin alike share them.  [Each_rule] is the off switch:
-    each rule makes its own (Bit_rule).  Both select the same rule for
-    every value, and neither changes how a view's length is tested. *)
+    whose patterns begin alike share them.  A match whose shared tree
+    passes the limit is compiled as with [Each_rule].  [Each_rule] is the off switch: each rule makes its own
+    (Bit_rule).  Both select the same rule for every value, and neither
+    changes how a view's length is tested. *)
 type bit_tests = Shared | Each_rule
 
 (** The work one match's tree may take to build, the compiler's limit: the
-    cells of every row of every matrix the pass builds, with the fields and
-    undecided tests of the bit patterns in them, the arguments of every
-    jump, the bindings of the tree's steps and tests of contents, and the
-    code of every copy of a guard. *)
+    cells of every row of every matrix the pass builds, with the tests the
+    bit patterns in them have left undecided, the fields of a bit pattern
+    where a row first holds it, the arguments of every jump, the bindings
+    of the tree's steps and tests of contents, and the code of every copy
+    of a guard.  A match built twice, its bit tests shared and then not, is
+    counted afresh the second time, so it takes at most twice the limit. *)
 val max_work : int
 
 (** A refusal: the match the binding at [span] makes takes more than
-    [limit] to compile (tracker [match_tree_limit]). *)
+    [limit] to compile, its bit tests shared or not (tracker [match_tree_limit]). *)
 type error = { span : Span.t; limit : int }
 
 (** [describe_error error] is the refusal as one line, without its span. *)

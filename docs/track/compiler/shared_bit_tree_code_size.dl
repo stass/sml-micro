@@ -1,0 +1,21 @@
+item(id: :shared_bit_tree_code_size, title: "A match under the work limit can have a tree of shared bit tests far larger than its rules' own code, past what a function can hold", severity: :high) {
+  body(text: """
+    The work limit alone decides whether a match shares its bit tests, and 65,536 cells can be
+    64 KB of code. Ten clauses that each test two bytes of their own of 20
+    (`<<1:u8, _:u8, ...>>`, clause i the bytes i and 10 + i) take 44,444 bytes of code with the
+    tests shared and 644 with each rule making its own; seven clauses over two bytes views with
+    5 to 14 fields each take 40,000 and 6,166. A function with the ten-clause match twice is
+    1,328 bytes with the switch off and refused with it on: a branch of its code reaches past
+    the span of a branch. The fallback of the work limit does not see it, since each match is
+    within the limit. The cause is the copy of the rows after a test under both of its
+    outcomes, which small matches show too: two clauses that differ in a byte order go
+    from 130 to 156 bytes, since the second's load and test follow the first's failed literal
+    and its failed guard. Of 9,775 programs of the differential and compiler suites that compile, 176 are
+    smaller with the tests shared and 12 larger, two by this copy (20 and 26 bytes) and ten by
+    the 2 bytes of whole_window_field_truncation. The user's way out is to move each match
+    into a function of its own, or to order the clauses so that each tests what the one before
+    it does. A bound in terms of each rule's own code would bound the flash a match takes as
+    well as end the refusal, and changes the images of matches within the limit.
+    """).
+  idea(name: :bound_by_each_rule_count, claim: "A match keeps its shared tree only where the tree counts at most k times the match with each rule making its own, both builds under the limit; settled by the code bytes and the loads of the differential programs for k of 2, 4 and 8, and by no program accepted with the switch off being refused with it on.", verdict: :untested, evidence: "").
+}

@@ -1,0 +1,10 @@
+item(id: :whole_window_field_truncation, title: "A field that fills its window is truncated to its own width after the load", severity: :low) {
+  body(text: """
+    A window load of 8 bits gives a u32 below 256, and the cut of a u8 field that is the whole
+    window still emits its truncation (ZEXT): one code unit and one instruction. With bit tests
+    shared a clause of one literal byte, `<<0x7E:u8>> => 5 | _ => 0`, switches on the cut field
+    and takes 90 bytes where each rule's own comparison of the window's bits takes 88. An
+    unsigned field of the window's width needs no cut (Bit_code.cut_field), and dropping it
+    changes the code of the binders of both settings.
+    """).
+}

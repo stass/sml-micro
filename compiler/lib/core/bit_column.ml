@@ -55,9 +55,10 @@ let cell (bits : Core_ir.bit_pattern) =
   in
   { bits; test; fields; static; starts; length; undecided }
 
-let size cell =
-  Array.length cell.fields + Int_set.cardinal cell.undecided
-  + Option.fold ~none:0 ~some:(fun _ -> 1) cell.length
+let fields cell = Array.length cell.fields
+
+let undecided cell =
+  Int_set.cardinal cell.undecided + Option.fold ~none:0 ~some:(fun _ -> 1) cell.length
 
 let tests cell = Option.is_some cell.length || not (Int_set.is_empty cell.undecided)
 let length cell = cell.length
@@ -87,6 +88,21 @@ let holds window cell j =
 
 let held reads cell j = List.find_opt (fun window -> holds window cell j) reads.windows
 
+(* The windows of [reads], each with the fields it holds for [cell].  The
+   windows loaded for one pattern share one comparison of it with
+   [cell]'s. *)
+let all_held reads cell =
+  let holding (known, windows) window =
+    let known =
+      if List.mem_assq window.read_for known then known
+      else (window.read_for, Bit_test.shared_fields window.read_for cell.test) :: known
+    in
+    let shared = List.assq window.read_for known in
+    let held = List.filter (fun (j, _) -> j < shared) (Int_map.bindings window.distances) in
+    (known, List.map fst held :: windows)
+  in
+  List.rev (snd (List.fold_left holding ([], []) reads.windows))
+
 type planned = { start : int; window : Bit_windows.t }
 
 (* Whether [cell] gives field [j] a value: tests its content or binds it. *)
@@ -101,9 +117,10 @@ let plan reads first rows =
   if Option.is_some first.length then
     Internal_error.at first.bits.span "a window planned before the view is long enough";
   let sharing = List.map (fun row -> (row, Bit_test.shared_fields first.test row.test)) rows in
+  let held = Int_set.of_list (List.concat (all_held reads first)) in
   let has_value j =
     j < first.static
-    && Option.is_none (held reads first j)
+    && (not (Int_set.mem j held))
     && (gives_value first j
        || List.exists (fun (row, shared) -> shared > j && gives_value row j) sharing)
   in
@@ -180,19 +197,14 @@ let adjacent fields =
 
 let runs reads first rows =
   let undecided j = Int_set.mem j first.undecided in
-  let of_loaded window =
-    Int_map.bindings window.distances
-    |> List.filter_map (fun (j, _) ->
-           if undecided j && holds window first j then Some j else None)
-    |> adjacent
-  in
   let of_planned { start = _; window } =
     adjacent (List.filter undecided (List.map fst window.Bit_windows.fields))
   in
   let planned =
     if Option.is_none first.length then plan reads first rows else []
   in
-  List.concat_map of_loaded reads.windows @ List.concat_map of_planned planned
+  let of_loaded fields = adjacent (List.filter undecided fields) in
+  List.concat_map of_loaded (all_held reads first) @ List.concat_map of_planned planned
   |> List.sort (fun a b -> Int.compare (first_field a) (first_field b))
 
 let member window cell j =
@@ -224,8 +236,11 @@ let literals cell run = List.for_all (fun j -> Bit_test.is_literal (content cell
 let still_tests cell ~shared agrees j =
   j < shared && Int_set.mem j cell.undecided && agrees (content cell j)
 
-let makes ~first run cell =
-  let shared = Bit_test.shared_fields first.test cell.test in
+type beside = { cell : cell; shared : int }
+
+let beside ~first cell = { cell; shared = Bit_test.shared_fields first.test cell.test }
+
+let makes ~first run { cell; shared } =
   let same j content_there =
     Bit_test.same_content (content first j) content_there
   in

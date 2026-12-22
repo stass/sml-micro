@@ -21,9 +21,14 @@ val cell : Core_ir.bit_pattern -> cell
 (** [pattern cell]: the pattern [cell] was made of. *)
 val pattern : cell -> Core_ir.bit_pattern
 
-(** [size cell]: the fields and the undecided tests, the work of a row
-    that carries [cell]. *)
-val size : cell -> int
+(** [fields cell]: how many fields the pattern has, the work of making
+    [cell]. *)
+val fields : cell -> int
+
+(** [undecided cell]: how many tests the path has left undecided, the
+    length's and those of contents, the work of a row that carries
+    [cell]. *)
+val undecided : cell -> int
 
 (** [tests cell]: the path has left something of [cell] to test. *)
 val tests : cell -> bool
@@ -126,10 +131,17 @@ val contents : cell -> run -> contents
 (** [literals cell run]: every field of [run] is a literal in [cell]. *)
 val literals : cell -> run -> bool
 
-(** [makes ~first run cell]: [cell] still makes the test of [first]'s
-    [run] on the same fields: that of the same contents, or, where the run
-    is of literals, of literals of its own, which a switch tells apart. *)
-val makes : first:cell -> run -> cell -> bool
+(** A cell beside the first row's: [cell], and how many fields from the
+    start the two patterns agree on. *)
+type beside = private { cell : cell; shared : int }
+
+val beside : first:cell -> cell -> beside
+
+(** [makes ~first run (beside ~first cell)]: [cell] still makes the test of
+    [first]'s [run] on the same fields: that of the same contents, or,
+    where the run is of literals, of literals of its own, which a switch
+    tells apart. *)
+val makes : first:cell -> run -> beside -> bool
 
 (** What a test of a run of [first]'s established: the fields hold these
     contents, or not all of any of these. *)

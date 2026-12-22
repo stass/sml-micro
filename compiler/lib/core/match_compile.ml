@@ -35,16 +35,25 @@
    stands in and the cell keeps what the pattern tests.
 
    The work of one match is the count the limit is stated in: the cells
-   of every row built, with the fields and undecided tests of its bit
-   patterns, the arguments of every jump, the bindings of every step and
-   content test, and the bindings, operands and pattern nodes of every
-   guard copy, with the work of the matches inside those copies, against
-   [limit], the module's one refusal, raised as [Too_large] and caught by
-   [program].  The rest of the work is bounded by that count up to
-   logarithmic factors (sorts, map lookups, set unions), but for weighing
-   the runs of a bit pattern, which compares the row's fields with every
-   row's once for each run: cells are arrays, so weighing a column walks the rows of a
-   matrix whose cells were counted when it was built; a switch sorts its
+   of every row built, with the tests its bit patterns have left
+   undecided, the fields of a bit pattern where its cell is made, the
+   arguments of every jump, the bindings of every step and content test,
+   and the bindings, operands and pattern nodes of every guard copy, with
+   the work of the matches inside those copies, against [limit], raised
+   as [Too_large] where it is passed.  A match whose tree shares its bit
+   tests and passes the limit is compiled again, its count started
+   afresh, with each rule making its own ([decision]), so a match costs
+   at most the limit twice; the matches in its rules' blocks have counts
+   of their own and are compiled once, before it.  A match past the limit
+   with no test shared is the module's one refusal, caught by [program].
+
+   The rest of the work is bounded by that count up to logarithmic
+   factors (sorts, map lookups, set unions), but for the fields of a bit
+   pattern: a node compares those of the first row's with each row's and
+   with those of the patterns its path loaded windows for, a fixed number
+   of times, and a jump looks through a row's, so there the bound is the
+   count times the fields of the widest pattern: cells are arrays, so weighing a column walks the rows of
+   a matrix whose cells were counted when it was built; a switch sorts its
    rows by the value they name once and hands each case its rows, and a
    case of no columns takes only its rows through the first unguarded
    one, the last a guard's failure can reach; a row carries its join
@@ -91,11 +100,12 @@ end)
 module Int_set = Set.Make (Int)
 
 (* What the pass knows of the program: the supply of new variables, the
-   column choice, the work limit and the constructors of each datatype,
-   in declaration order. *)
+   settings of its two switches, the work limit and the constructors of
+   each datatype, in declaration order. *)
 type env = {
   names : Core_name.supply;
   choice : column_choice;
+  bit_tests : bit_tests;
   limit : int;
   datatypes : Core_ir.constructor_declaration array Datatype_map.t;
 }
@@ -362,7 +372,7 @@ let rec cell_of bound column (pattern : Core_ir.pattern) =
 
 (* [cells_of cx bound columns patterns] is the cells of [patterns], one
    for each of [columns], with the variables they bind added to
-   [bound]. *)
+   [bound].  Making the cell of a bit pattern counts its fields. *)
 let cells_of cx bound columns patterns =
   if List.compare_lengths columns patterns <> 0 then
     Internal_error.at cx.at "a rule with a pattern for each leaf it lacks";
@@ -370,17 +380,20 @@ let cells_of cx bound columns patterns =
     List.fold_left2
       (fun (bound, cells) (column : column) pattern ->
         let bound, cell = cell_of bound column.operand pattern in
+        (match cell with
+        | Bits bits -> spend cx (Bit_column.fields bits)
+        | Any | Scalar _ | Built _ | Length _ -> ());
         (bound, cell :: cells))
       (bound, []) columns patterns
   in
   (bound, Array.of_list (List.rev cells))
 
-(* The work a row of [cells] carries: one for each cell, and the fields
-   and undecided tests of its bit patterns. *)
+(* The work a row of [cells] carries: one for each cell, and the tests its
+   bit patterns have left undecided. *)
 let row_work cells =
   let cell_work = function
     | Any | Scalar _ | Built _ | Length _ -> 1
-    | Bits bits -> 1 + Bit_column.size bits
+    | Bits bits -> 1 + Bit_column.undecided bits
   in
   Array.fold_left (fun work cell -> work + cell_work cell) 0 cells
 
@@ -570,16 +583,35 @@ let prefix makes rows =
   in
   count 0 rows
 
-(* The groups of the literals of [run], a run of literals of [first]'s
-   bit pattern at column [index]: the value a switch on it reads for each
-   row that has literals there, in ascending order. *)
-let literal_rows cx index first run rows =
-  bits_at cx index rows
-  |> List.filter (Bit_column.makes ~first run)
-  |> List.map (fun bits -> (Bit_column.literal_value bits run, bits))
+(* The groups of the literals of [run], a run of literals of the bit
+   pattern [first]: the value a switch on it reads for each of [others], a
+   column's bit patterns beside [first], that has literals there, in
+   ascending order. *)
+let literal_rows first run others =
+  List.filter (Bit_column.makes ~first run) others
+  |> List.map (fun ({ cell; shared = _ } : Bit_column.beside) ->
+         (Bit_column.literal_value cell run, cell))
   |> List.sort_uniq (fun (a, _) (b, _) -> Exact.compare a b)
 
-let weigh cx columns rows test =
+(* The bit patterns of [rows] beside that of [first], the first row, at
+   each column, compared once for all the tests a node weighs. *)
+let rows_beside cx columns rows first =
+  let beside index =
+    match cell_at cx index first with
+    | Any | Scalar _ | Built _ | Length _ -> []
+    | Bits first ->
+        List.map
+          (fun row ->
+            match cell_at cx index row with
+            | Bits bits -> Some (Bit_column.beside ~first bits)
+            | Any | Scalar _ | Built _ | Length _ -> None)
+          rows
+  in
+  Array.init (Array.length columns) (fun index -> lazy (beside index))
+
+(* [weigh cx columns rows beside test]: [test], one the first of [rows]
+   makes, with [beside] the [rows_beside] of that row. *)
+let weigh cx columns rows beside test =
   match test with
   | Length_of (index, _) ->
       let tested row = Option.is_some (length_tested (cell_at cx index row)) in
@@ -594,17 +626,14 @@ let weigh cx columns rows test =
         branches = List.length heads + default;
       }
   | Contents_of (index, first, run) ->
-      let makes row =
-        match cell_at cx index row with
-        | Bits bits -> Bit_column.makes ~first run bits
-        | Any | Scalar _ | Built _ | Length _ -> false
-      in
+      let beside = Lazy.force beside.(index) in
+      let makes = Option.fold ~none:false ~some:(Bit_column.makes ~first run) in
       let cases =
         if Bit_column.literals first run then
-          List.length (literal_rows cx index first run rows)
+          List.length (literal_rows first run (List.filter_map Fun.id beside))
         else 1
       in
-      { test; prefix = prefix makes rows; branches = cases + 1 }
+      { test; prefix = prefix makes beside; branches = cases + 1 }
 
 (* [choose cx columns rows first] is the test to make, one that the first
    row makes: by [cx.env.choice], the leftmost, or the one with the
@@ -623,7 +652,7 @@ let choose cx columns rows first =
   | Leftmost, test :: _ -> test
   | Heuristic, [ test ] -> test
   | Heuristic, test :: rest ->
-      let weigh = weigh cx columns rows in
+      let weigh = weigh cx columns rows (rows_beside cx columns rows first) in
       let best =
         List.fold_left
           (fun best test ->
@@ -1034,7 +1063,8 @@ and contents_switch cx columns rows index bits run value =
     | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
         Internal_error.at cx.at "a field of other than an integer type"
   in
-  let named = literal_rows cx index bits run rows in
+  let others = List.map (Bit_column.beside ~first:bits) (bits_at cx index rows) in
+  let named = literal_rows bits run others in
   let subtree_after outcome =
     compile cx columns (contents_decided cx index bits outcome rows)
   in
@@ -1235,29 +1265,47 @@ and binding env ~budget (binding : Core_ir.binding) : Core_ir.binding =
   | Call_with_environment _ | Fn _ | Call_value _ | Decide _ | Region_block _ ->
       { binding with computation = Core_ir.map_sub_blocks (bindings env ~budget) binding.computation }
 
-(* [decision env ~budget span subjects rules]: the rules' blocks, their
-   own matches compiled first, become join points, and the tree compiles
-   the matrix of the rules' patterns, each guard copied where the tree
-   tries it, all against [budget] when it is given. *)
+(* [decision env ~budget span subjects rules]: a rule's block holds no part
+   of its match's tree, so its own matches are compiled first, once.  A
+   match inside a guard copy counts toward [budget], the copying match's,
+   and its rules take what they do of their bit patterns already, as that
+   guard was made.  Any other match has a count of its own.  Where the
+   tree that shares its bit tests passes the limit, the tree is built
+   again from the rules as they were with each making its own tests, as
+   the off switch builds it, against a new count, so the limit refuses no
+   match with the switch on that it admits with it off. *)
 and decision env ~budget span subjects rules : Core_ir.computation =
-  let joined =
+  let blocks = List.map (fun (rule : Core_ir.rule) -> block env ~budget rule.body) rules in
+  match budget with
+  | Some budget ->
+      let compiled (rule : Core_ir.rule) body = { rule with body } in
+      selection { env; at = span; budget } subjects (List.map2 compiled rules blocks)
+  | None -> (
+      let taking taken =
+        let cx = { env; at = span; budget = { owner = span; spent = 0 } } in
+        let compiled rule body = Bit_rule.rule env.names taken rule ~body in
+        selection cx subjects (List.map2 compiled rules blocks)
+      in
+      match env.bit_tests with
+      | Each_rule -> taking Every_field
+      | Shared -> (
+          match taking Late_fields with
+          | shared -> shared
+          | exception Too_large _ -> taking Every_field))
+
+(* [selection cx subjects rules]: [rules], whose blocks hold no match,
+   become join points, and the tree compiles the matrix of their patterns,
+   each guard copied where the tree tries it. *)
+and selection cx subjects rules : Core_ir.computation =
+  let joins =
     List.map
-      (fun (rule : Core_ir.rule) ->
-        let join : Core_ir.join =
-          {
-            join_parameters = bound_by rule.patterns @ given_by rule.guard;
-            join_body = block env ~budget rule.body;
-          }
-        in
-        (rule, join))
+      (fun (rule : Core_ir.rule) : Core_ir.join ->
+        {
+          join_parameters = bound_by rule.patterns @ given_by rule.guard;
+          join_body = rule.body;
+        })
       rules
   in
-  let budget =
-    match budget with
-    | Some budget -> budget
-    | None -> { owner = span; spent = 0 }
-  in
-  let cx = { env; at = span; budget } in
   let rows =
     List.mapi
       (fun index ((rule : Core_ir.rule), (join : Core_ir.join)) ->
@@ -1265,9 +1313,8 @@ and decision env ~budget span subjects rules : Core_ir.computation =
           ~guard:rule.guard
           (List.map new_column subjects)
           rule.patterns)
-      joined
+      (List.combine rules joins)
   in
-  let joins = List.map snd joined in
   let columns = Array.of_list (List.map new_column subjects) in
   Decide { joins; tree = (compile cx columns rows).tree }
 
@@ -1275,13 +1322,7 @@ let func env (func : Core_ir.func) =
   Core_ir.updated func ~bindings:(bindings env ~budget:None func.body.bindings)
 
 let program names choice bit_tests ~limit checked =
-  (* What a rule takes of its bit patterns itself becomes its code before
-     any tree is built, so a guard's copy counts the code of the bit
-     patterns inside it. *)
-  let taken : Bit_rule.taken =
-    match bit_tests with Shared -> Late_fields | Each_rule -> Every_field
-  in
-  let program = Bit_rule.program names taken (Core_check.program checked) in
+  let program = Core_check.program checked in
   let datatypes =
     List.fold_left
       (fun datatypes (declaration : Core_ir.datatype_declaration) ->
@@ -1290,7 +1331,7 @@ let program names choice bit_tests ~limit checked =
           datatypes)
       Datatype_map.empty program.datatypes
   in
-  let env = { names; choice; limit; datatypes } in
+  let env = { names; choice; bit_tests; limit; datatypes } in
   match List.map (func env) program.functions with
   | functions -> Ok { program with functions }
   | exception Too_large span -> Error { span; limit }

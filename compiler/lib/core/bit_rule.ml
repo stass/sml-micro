@@ -4,7 +4,7 @@
    style: a check is a match on its [bool] whose [true] block holds all
    that follows and whose [false] block is the guard's failure, so
    nothing after a failed check runs.  [walk] is what the fields taken so
-   far gave.  Entry point: [program], at the end. *)
+   far gave.  Entry points: [rule] and [program], at the end. *)
 
 module Core_map = Map.Make (struct
   type t = Core_name.var
@@ -510,11 +510,14 @@ let body_of names patterns (body : Core_ir.block) =
          Bit_code.append builder body.bindings;
          body.result))
 
-(* [rule] with its own bit patterns made code; those of the matches inside
-   it stay. *)
-let every_field names (rule : Core_ir.rule) : Core_ir.rule =
+(* [every_field] and [late_fields] make the bit patterns of [rule] itself
+   code; those of the matches inside it stay.  [body] stands for the
+   rule's block in the result, and [rule.body] says what that block reads
+   of the patterns. *)
+
+let every_field names (rule : Core_ir.rule) ~body : Core_ir.rule =
   match Core_tree.bit_patterns rule.patterns with
-  | [] -> rule
+  | [] -> { rule with body }
   | bits -> (
       let patterns = List.map (map_bits length_only) rule.patterns in
       let tested (pattern : Core_ir.bit_pattern) =
@@ -522,10 +525,10 @@ let every_field names (rule : Core_ir.rule) : Core_ir.rule =
       in
       match rule.guard with
       | None when not (List.exists tested bits) ->
-          { patterns; guard = None; body = body_of names bits rule.body }
+          { patterns; guard = None; body = body_of names bits body }
       | (None | Some _) as guard ->
           let guard = guard_of names Every_field bits guard (read_by rule.body bits) in
-          { patterns; guard = Some guard; body = rule.body })
+          { patterns; guard = Some guard; body })
 
 (* [bits] with [f j named] in place of what each field [j] names. *)
 let map_named f (bits : Core_ir.bit_pattern) = { bits with fields = List.mapi f bits.fields }
@@ -562,13 +565,13 @@ let sizes_named names (bits : Core_ir.bit_pattern) =
 (* [rule] with the late fields of its bit patterns taken by its guard,
    which reads what sizes name of the static fields as the rule's guard
    reads any variable of its patterns. *)
-let late_fields names (rule : Core_ir.rule) : Core_ir.rule =
+let late_fields names (rule : Core_ir.rule) ~body : Core_ir.rule =
   let named (bits : Core_ir.bit_pattern) : Core_ir.pattern =
     Pat_bits (if has_late bits then sizes_named names bits else bits)
   in
   let patterns = List.map (map_bits named) rule.patterns in
   match List.filter has_late (Core_tree.bit_patterns patterns) with
-  | [] -> { rule with patterns }
+  | [] -> { rule with patterns; body }
   | late ->
       let unnamed_where hidden bits =
         let static = static_fields bits in
@@ -586,13 +589,13 @@ let late_fields names (rule : Core_ir.rule) : Core_ir.rule =
       {
         patterns = List.map (map_bits static_only) patterns;
         guard = Some (guard_of names Late_fields late rule.guard given);
-        body = rule.body;
+        body;
       }
 
-let expanded names taken rule =
+let expanded names taken rule ~body =
   match taken with
-  | Every_field -> every_field names rule
-  | Late_fields -> late_fields names rule
+  | Every_field -> every_field names rule ~body
+  | Late_fields -> late_fields names rule ~body
 
 let rec bindings names taken = List.map (binding names taken)
 
@@ -600,7 +603,8 @@ and binding names taken (binding : Core_ir.binding) : Core_ir.binding =
   let computation =
     match binding.computation with
     | Match { subjects; rules } ->
-        Core_ir.Match { subjects; rules = List.map (expanded names taken) rules }
+        let expanded (rule : Core_ir.rule) = expanded names taken rule ~body:rule.body in
+        Core_ir.Match { subjects; rules = List.map expanded rules }
     | ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
       | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
@@ -609,6 +613,13 @@ and binding names taken (binding : Core_ir.binding) : Core_ir.binding =
         other
   in
   { binding with computation = Core_ir.map_sub_blocks (bindings names taken) computation }
+
+let rule names taken rule ~body : Core_ir.rule =
+  let inside (guard : Core_ir.guard) =
+    { guard with test = { guard.test with bindings = bindings names taken guard.test.bindings } }
+  in
+  let rule = expanded names taken rule ~body in
+  { rule with guard = Option.map inside rule.guard }
 
 let program names taken (program : Core_ir.program) =
   let func (func : Core_ir.func) =

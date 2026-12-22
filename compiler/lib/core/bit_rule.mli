@@ -16,29 +16,35 @@
     width is read from the input, and every field after one. *)
 type taken = Every_field | Late_fields
 
-(** [program names Late_fields p] is [p] where each bit pattern of each
-    rule, at any depth, names nothing for its late fields, and the guard of
-    a rule that has such fields takes them, once its patterns match, then
-    runs the rule's own guard.  A binder of a static field that a size
-    reads is a variable of the pattern then, whether or not the rule reads
-    it.
+(** [rule names taken r ~body] is [r] with what [taken] says of its bit
+    patterns taken by code of the rule, and so in every match inside its
+    guard.  [body] stands for [r]'s block in the result, which may be that
+    block with its matches compiled; [r]'s own block says what it reads of
+    the patterns.
 
-    [program names Every_field p] is [p] with each bit pattern of each
-    rule, at any
-    depth, replaced by its length pattern, or by a wildcard where it
-    admits every length.
+    With [Late_fields] a bit pattern names nothing for its late fields, and
+    the guard of a rule that has such fields takes them, once its patterns
+    match, then runs the rule's own guard.  A binder of a static field that
+    a size reads is a variable of the pattern then, whether or not the rule
+    reads it.
 
-    Where some bit pattern of a rule makes a further check, or the rule
-    has a guard, the new guard loads and cuts, in field order, every field
-    the rule reads, makes each check once the fields it reads are taken
-    and the presence of what it reads is established, and then runs the
-    rule's own guard; it stops at the first check that fails.  It gives
-    the block the leaves of the fields that the block reads, so no field
-    is loaded twice for one rule.  Otherwise nothing taken from the input
-    can reject the rule, whose length patterns established the presence of
-    every field, and its block takes the fields it reads before anything
-    else.
+    With [Every_field] a bit pattern is replaced by its length pattern, or
+    by a wildcard where it admits every length.  Where some bit pattern of a
+    rule makes a further check, or the rule has a guard, the new guard loads
+    and cuts, in field order, every field the rule reads, makes each check
+    once the fields it reads are taken and the presence of what it reads is
+    established, and then runs the rule's own guard; it stops at the first
+    check that fails.  It gives the block the leaves of the fields that the
+    block reads, so no field is loaded twice for one rule.  Otherwise
+    nothing taken from the input can reject the rule, whose length patterns
+    established the presence of every field, and its block takes the fields
+    it reads before anything else.
 
-    [names], the supply the variables of [p] come from, gives the new
+    [names], the supply the variables of [r] come from, gives the new
     ones. *)
+val rule :
+  Core_name.supply -> taken -> Core_ir.rule -> body:Core_ir.block -> Core_ir.rule
+
+(** [program names taken p] is [p] with every rule, at any depth, made so
+    with its own block. *)
 val program : Core_name.supply -> taken -> Core_ir.program -> Core_ir.program

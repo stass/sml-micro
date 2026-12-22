@@ -905,7 +905,10 @@ each test's comment names its seed).
   Maranget clause matrix; `Heuristic` / `Leftmost` = off switch; refuses
   a match whose design-8 count (row cells built + jump arguments) passes
   `~limit` (`max_work` in a build; tests pass another to read a match's
-  count); trap: any other per-step charge makes the count disagree w/
+  count); `decision` = the fallback: a match outside guard copies compiles its rules'
+  blocks once, then its tree by `Late_fields` (tests shared), and on `Too_large` again from
+  the rules as written by `Every_field`, count from 0 (guards' own matches included: they
+  share the count, so have no fallback of their own); trap: any other per-step charge makes the count disagree w/
   design 8 (work count test); coverage never re-decided: empty row set =
   `Internal_error`). Tests:
   `test/test_core.ml` (one program using every form, printed exactly;
@@ -1292,16 +1295,19 @@ each test's comment names its seed).
   `contents_test` (literal run -> switch, pin in it -> `Test`). Which
   fields / contents are one = `Bit_test.shared_fields`, `same_content`,
   `excludes` only. Late fields (after a width read from input, not the
-  rest) = the rule's guard, `Bit_rule.program names Late_fields`. Trap:
+  rest) = the rule's guard, `Bit_rule.rule names Late_fields`. Trap:
   only rows through the first untested unguarded one are `live` when a
   load is planned; a load needs presence from the path's lengths.
   Tests: `test_match_compile` "contents of bit patterns select as first
   match" (random rows, both switches; oracle `bits_match` reads bits one
-  by one; `loads_twice`), differential `shared_counts_hold`.
+  by one; `loads_twice`), "a limit that admits each rule's own tests admits shared ones" +
+  "past the limit with bit tests shared" (fallback; `compiled_by` tells it from sharing by the
+  listing of the off switch), differential `shared_counts_hold`.
   Bit code of a rule (`Each_rule`, and `Shared`'s late fields) = `core/bit_rule.ml`,
-  `Bit_rule.program`, first step of `Match_compile.program`, every rule
-  at any depth before any tree (so a guard's copy counts the code of the
-  bit patterns inside it toward the limit; what loads, cuts and compares
+  `Bit_rule.rule`, called by `Match_compile.decision` for one rule and every match
+  inside its guard, before the match's tree (so a guard's copy counts the code of the
+  bit patterns inside it toward the limit; `~body` = the rule's block already compiled;
+  `Bit_rule.program` = a whole program so, for tests; what loads, cuts and compares
   = `core/bit_code.ml`): `Pat_bits` -> `Pat_length` (wildcard at 0); `Bit_test.tested`
   false + no source guard -> loads + cuts start the body (no guard: a
   guard there leaves a `false` subtree no row covers); else the rule's

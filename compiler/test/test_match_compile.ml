@@ -378,16 +378,15 @@ let pairs n =
     (String.concat " | " (List.init n rule))
     n
 
+let refused_by_limit message =
+  let prefix = Printf.sprintf "the match takes more than %d cells" Match_compile.max_work in
+  Alcotest.(check bool) message true (String.starts_with ~prefix message)
+
 let work_limit choice () =
   let call _ = "f true" in
   ignore (compiled_exn ~choice (with_main (call 6) (pairs 6)));
   match compiled choice (checked_exn (with_main (call 12) (pairs 12))) with
-  | Error message ->
-      let prefix =
-        Printf.sprintf "the match takes more than %d cells"
-          Match_compile.max_work
-      in
-      Alcotest.(check bool) message true (String.starts_with ~prefix message)
+  | Error message -> refused_by_limit message
   | Ok _ -> Alcotest.fail "a tree over the work limit was compiled"
 
 (* Matches an ordinary program writes, far below the limit in Match_compile's
@@ -426,21 +425,25 @@ let ordinary choice () =
     (fun text -> ignore (compiled_exn ~choice text))
     [ list_pattern 7; cons_prefix 7; booleans 36 ]
 
+(* The least limit every match of [closed], which the compiler's limit
+   admits, compiles under. *)
+let least_limit ?bit_tests choice closed =
+  let within limit = Result.is_ok (compiled_within ~limit ?bit_tests choice closed) in
+  let rec least refused compiles =
+    if compiles - refused = 1 then compiles
+    else
+      let middle = (refused + compiles) / 2 in
+      if within middle then least refused middle else least middle compiles
+  in
+  least 0 Match_compile.max_work
+
 (* [check_work ~text work] checks that the one match of [text] takes
-   [work] by the compiler's count with the heuristic on and off: the least
-   limit it compiles under. *)
+   [work] by the compiler's count with the heuristic on and off. *)
 let check_work ?basis ?bit_tests ~text work =
   List.iter
     (fun choice ->
-      let closed = checked_exn ?basis text in
-      let within limit = Result.is_ok (compiled_within ~limit ?bit_tests choice closed) in
-      let rec least refused compiles =
-        if compiles - refused = 1 then compiles
-        else
-          let middle = (refused + compiles) / 2 in
-          if within middle then least refused middle else least middle compiles
-      in
-      Alcotest.(check int) "the work" work (least 0 Match_compile.max_work))
+      Alcotest.(check int) "the work" work
+        (least_limit ?bit_tests choice (checked_exn ?basis text)))
     [ Match_compile.Heuristic; Match_compile.Leftmost ]
 
 (* A rule whose guard matches bits.  Where each rule makes its bit tests,
@@ -450,10 +453,10 @@ let check_work ?basis ?bit_tests ~text work =
    bindings, operands and pattern nodes with the rest of the guard, and
    the tree of its match counts its own work after it: rows of 9, three
    cells with four fields and two tests, and of 3; the length's comparison
-   3, and for its two outcomes 3 each and the first row's 8 where it
-   passed; the load and the cut 1 each; and the first row looked at in the
-   case and the default, 2, and written in the case, 7.  With the outer
-   match's three cells, 65. *)
+   3, and for its two outcomes 3 each and the first row's 4 where it
+   passed, one test left; the load and the cut 1 each; and the first row
+   looked at in the case and the default, 2, and written in the case, 3.
+   With the outer match's three cells, 57. *)
 let guarded_bits =
   with_main "case frame of <<b:bits>> => f (1, b)"
     "val frame = Bytes.buildHeap <<1:u8>>\n\
@@ -491,7 +494,7 @@ let work_count () =
   check_work 121 ~text:(list_pattern 7);
   check_work 101 ~text:(cons_prefix 7);
   check_work 68 ~basis:true ~bit_tests:Each_rule ~text:guarded_bits;
-  check_work 65 ~basis:true ~bit_tests:Shared ~text:guarded_bits
+  check_work 57 ~basis:true ~bit_tests:Shared ~text:guarded_bits
 
 (* Guard copies count toward the limit.  [guarded_pairs ~depth ~size]:
    [pairs 8]'s rules, then a guarded wildcard row the tree reaches on
@@ -1932,6 +1935,167 @@ let contents_select =
                        (Core_print.program program)))
            settings))
 
+(* The fallback.  [own_bytes ~pairs n]: rule [i] of [n] tests bytes [i] and
+   [n + i] of the subject alone, so with the tests shared every rule is
+   copied under both outcomes of the first test of the one before it, and
+   the tree doubles with each rule, where the code of each rule for itself
+   is two checks.  With [pairs], the rules test the pairs of the work
+   limit's match as well, which double the tree whatever is shared. *)
+let own_bytes ?(pairs = false) n =
+  let column i = Printf.sprintf "x%d" i in
+  let columns = if pairs then List.init (2 * n) column else [] in
+  let tuple cells =
+    match cells with [ cell ] -> cell | [] | _ :: _ -> "(" ^ String.concat ", " cells ^ ")"
+  in
+  let rule i =
+    let byte j = if j mod n = i then "1:u8" else "_:u8" in
+    Printf.sprintf "%s => %d"
+      (tuple
+         (("<<" ^ String.concat ", " (List.init (2 * n) byte) ^ ">>")
+         :: List.mapi (fun c _ -> if c / 2 = i then "true" else "_") columns))
+      i
+  in
+  let values = List.map (fun column -> "val " ^ column ^ " = c = true") columns in
+  with_main "f (frame, true)"
+    (Printf.sprintf
+       "val frame = Bytes.buildHeap <<1:u8>>\n\
+        fun f (b : bytes, c : bool) = let %s in case %s of %s | _ => %d end\n"
+       (String.concat " " values)
+       (tuple ("b" :: columns))
+       (String.concat " | " (List.init n rule))
+       n)
+
+(* Rules that test bytes of their own as those of [own_bytes] do, each with
+   what else a rule can hold: a binder its guard, its block and the match
+   inside the block read, a field whose width is read from the input, a
+   guard that matches bits, and a block whose own match has such rules. *)
+let nested_own_bytes n =
+  let bytes i = List.init (2 * n) (fun j -> if j mod n = i then "1:u8" else "_:u8") in
+  let clauses clause = String.concat " | " (List.init n clause) in
+  let inner i =
+    Printf.sprintf "<<%s, z:u8, _:bytes>> => U8.toInt a + U8.toInt z + %d"
+      (String.concat ", " (bytes i)) i
+  in
+  let outer i =
+    Printf.sprintf
+      "<<%s, a:u8, m:u8, p:bytes(m), r:bytes>>\n\
+      \    if (case r of <<5:u8, _:bytes>> => U8.toInt a > 0 | _ => false) =>\n\
+      \    (case p of %s | _ => %d)"
+      (String.concat ", " (bytes i)) (clauses inner) i
+  in
+  with_main "f frame"
+    (Printf.sprintf
+       "val frame = Bytes.buildHeap <<1:u8>>\nfun f (b : bytes) = case b of %s | _ => 99\n"
+       (clauses outer))
+
+(* One clause of [n] literals, no two adjacent, before a [_]. *)
+let spread_literals n =
+  with_main "f frame"
+    (Printf.sprintf
+       "val frame = Bytes.buildHeap <<1:u8>>\n\
+        fun f (b : bytes) = case b of <<%s>> => 1 | _ => 0\n"
+       (String.concat ", " (List.init n (fun _ -> "1:u4, _:u4"))))
+
+(* The listing of [program] with its variables numbered in the order they
+   first stand there, so two builds of one program give one text. *)
+let renumbered program =
+  let numbers = Hashtbl.create 64 in
+  let number digits =
+    match Hashtbl.find_opt numbers digits with
+    | Some number -> number
+    | None ->
+        let number = string_of_int (Hashtbl.length numbers) in
+        Hashtbl.add numbers digits number;
+        number
+  in
+  (* [part] follows a dot, where a variable's number stands. *)
+  let part text =
+    let digits = String.to_seq text |> Seq.take_while Char.Ascii.is_digit |> String.of_seq in
+    let length = String.length digits in
+    if length = 0 then text
+    else number digits ^ String.sub text length (String.length text - length)
+  in
+  match String.split_on_char '.' (Core_print.program program) with
+  | [] -> ""
+  | first :: parts -> String.concat "." (first :: List.map part parts)
+
+type by = Sharing | Fallback
+
+(* What compiled the matches of [closed] under [limit] with the bit tests
+   shared, a limit that admits the program with each rule making its own:
+   the fallback, where the program is the one that setting gives, or the
+   tree that shares the tests, which selects as first match. *)
+let compiled_by ~limit choice closed =
+  let at bit_tests =
+    match compiled_within ~limit ~bit_tests choice closed with
+    | Ok pair -> pair
+    | Error message -> Alcotest.fail (Printf.sprintf "limit %d: %s" limit message)
+  in
+  let _, each_rule = at Match_compile.Each_rule in
+  let source, shared = at Match_compile.Shared in
+  if String.equal (renumbered each_rule) (renumbered shared) then Fallback
+  else
+    match compare_programs source shared with
+    | None -> Sharing
+    | Some problem -> Alcotest.fail (problem ^ ":\n" ^ Core_print.program shared)
+
+(* A match whose tree passes the limit with its bit tests shared compiles
+   as each rule makes its own, and one that passes it both ways is refused
+   by the limit's diagnostic, with the tests shared or not. *)
+let fallback () =
+  let closed text = checked_exn ~basis:true text in
+  List.iter
+    (fun choice ->
+      List.iter
+        (fun (name, by, text) ->
+          Alcotest.(check bool) name true
+            (compiled_by ~limit:Match_compile.max_work choice (closed text) = by))
+        [
+          ("rules of two bytes each", Fallback, own_bytes 14);
+          ("rules with guards, late fields and matches", Fallback, nested_own_bytes 12);
+          ("200 literals", Sharing, spread_literals 200);
+          ("1,000 literals", Fallback, spread_literals 1_000);
+        ];
+      List.iter
+        (fun bit_tests ->
+          match compiled ~bit_tests choice (closed (own_bytes ~pairs:true 12)) with
+          | Error message -> refused_by_limit message
+          | Ok _ -> Alcotest.fail "a match past the limit both ways was compiled")
+        [ Match_compile.Shared; Match_compile.Each_rule ])
+    [ Match_compile.Heuristic; Match_compile.Leftmost ]
+
+(* Every limit that admits a program where each rule makes its own bit
+   tests admits it with them shared: at the least such limit some matches
+   are compiled by the fallback and others by sharing. *)
+let shared_within_each_rule () =
+  let row =
+    QCheck2.Gen.(
+      let segment = pair (oneof_weighted [ (2, int_range 0 6); (3, pure 7) ]) (int_range 0 9) in
+      map3
+        (fun segments rest guarded -> { segments; rest; row_guarded = guarded = 0 })
+        (list_size (int_range 3 8) segment)
+        bool (int_range 0 5))
+  in
+  let seen = ref [] in
+  let admitted (grid, rows) =
+    let _, closed = content_checked ~grid rows in
+    List.iter
+      (fun choice ->
+        let limit = least_limit ~bit_tests:Each_rule choice closed in
+        seen := compiled_by ~limit choice closed :: !seen)
+      [ Match_compile.Heuristic; Match_compile.Leftmost ];
+    true
+  in
+  QCheck2.Test.check_exn
+    ~rand:(Random.State.make [| 53 |])
+    (QCheck2.Test.make ~count:60
+       ~print:(fun (grid, rows) -> content_match ~grid ~all_guarded:false rows)
+       QCheck2.Gen.(pair bool (list_size (int_range 3 9) row))
+       admitted);
+  Alcotest.(check (pair bool bool))
+    "some by the fallback, some by sharing" (true, true)
+    (List.mem Fallback !seen, List.mem Sharing !seen)
+
 (* A rule's guard that reads the fields its body reads gives the body the
    offset it cut, and each copy of the guard gives its own: the jump
    where the copy passed passes what the copy gave. *)
@@ -2009,6 +2173,9 @@ let () =
           Alcotest.test_case "ordinary matches, leftmost" `Quick
             (ordinary Match_compile.Leftmost);
           Alcotest.test_case "work count" `Quick work_count;
+          Alcotest.test_case "past the limit with bit tests shared" `Quick fallback;
+          Alcotest.test_case "a limit that admits each rule's own tests" `Quick
+            shared_within_each_rule;
           Alcotest.test_case "work limit, heuristic" `Quick
             (work_limit Match_compile.Heuristic);
           Alcotest.test_case "work limit, leftmost" `Quick

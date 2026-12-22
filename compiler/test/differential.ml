@@ -3830,7 +3830,11 @@ fun main () = f frame
    established, over an owner that ends there.  A header's literals, its
    rule's guard and its block read one load.  A pin before a run of literals
    leaves the byte it read to be tested alone, loaded once.  Fields of one
-   number that differ in byte order or in place share nothing. *)
+   number that differ in byte order or in place share nothing.  Clauses that
+   each test two bytes of their own make a tree past the work limit where
+   they share, so the match is compiled as each clause makes its own: a
+   load and a comparison for each clause whose first test fails, two of
+   each for the one that matches, and the length's comparison. *)
 let shared_counts_hold runner =
   let expect name text ~value counts =
     List.iter
@@ -3921,7 +3925,22 @@ fun f (b : bytes, p : u8) =
 fun main () = f (frame, 0)
 |}
     ~value:2
-    (both (2, 5) (2, 4))
+    (both (2, 5) (2, 4));
+  let rules = 12 in
+  let clause i =
+    let byte j = if j mod rules = i then "1:u8" else "_:u8" in
+    Printf.sprintf "<<%s>> => %d" (String.concat ", " (List.init (2 * rules) byte)) i
+  in
+  let subject = List.init (2 * rules) (fun j -> if (j + 1) mod rules = 0 then "1:u8" else "0:u8") in
+  expect "a match past the work limit with its tests shared"
+    (Printf.sprintf
+       "val frame = Bytes.buildHeap <<%s>>\n\
+        fun f (b : bytes) = case b of %s | _ => 99\n\
+        fun main () = f frame\n"
+       (String.concat ", " subject)
+       (String.concat " | " (List.init rules clause)))
+    ~value:(rules - 1)
+    (both (13, 14) (13, 14))
 
 (* Views the compiler never makes, against compiled matchers.  Each
    program's subject is a top-level view whose length main loads with an
