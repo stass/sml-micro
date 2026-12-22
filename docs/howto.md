@@ -2868,7 +2868,7 @@ Run from repo root.
   shell variable.
 * Alif DevKit runner (`tools/board/alif_hp.rb`, macOS): `make board
   ALIF_HP_CONFIG=FILE BUILD=... CC=... ARM_TOOLCHAIN=...` = check-alif-hp,
-  then `alif_hp_frame` twice; by hand `ruby tools/board/alif_hp.rb --config
+  then this board's cases (`alif_hp_suite.rb`, some 90 s); by hand `ruby tools/board/alif_hp.rb --config
   FILE --elf ELF [--elf ELF ...] --logs DIR [--deadline S]` (`ELF.build` =
   build id beside it; stops at a board that needs a hand). Config, outside the tree, 4 lines: `probe SERIAL` (decimal, no
   leading zero), `bridge usbmodemNNN` (the device name less its channel
@@ -2903,8 +2903,19 @@ Run from repo root.
   board's commands: `alif_hp_command.rb` (config, qualification, refusals,
   locks, begun mark, one debugger process, logs), host cases'
   `alif_hp_host.rb`. Host cases `test_alif_hp.rb`,
-  `test_alif_hp_setup_check.rb`; fuzz `fuzz_alif_hp.rb`; transcripts
+  `test_alif_hp_setup_check.rb`, `test_alif_hp_suite.rb`; fuzz `fuzz_alif_hp.rb`; transcripts
   `tools/board/transcripts/`.
+  Suites: `board_suite.rb` = consoles that damage a start line, report
+  parts, checks + seeds shared by the boards' suites; new case = a line in
+  the board's `CASES` + firmware by `smlm_alif_hp_test_firmware`
+  (`runtime/ports/alif-hp/CMakeLists.txt`). `OtherStart` = a runner whose
+  load has other commands for its reset (seeds of `test_start.c`'s pair:
+  `alif_hp_start`, `alif_hp_start_moved`, tables w/ other stack + entry).
+  J-Link Commander: `wreg MSP, 0x..` (comma; `R13` refused), `setpc 0x..`.
+  Attended recovery case (qualification of a new setup): a person writes
+  a boot table w/ no HP entry, cold-boots, runs one ELF -> "needs a hand"
+  after one pulse, both loads "may have been reset"; then the setup
+  playbook, setup check, one run -> clean, no pulse.
 * Cortex-M33 build (`runtime/ports/nrf54l15/`):
   `make check C=nrf54l15 BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE root>`
   -> RT archive for `-mcpu=cortex-m33 -mfpu=fpv5-sp-d16
@@ -3046,7 +3057,7 @@ Run from repo root.
   `$(BUILD)/board`); lockup case `nrf54l15_lockup` (FAULTMASK + UDF)
   accepts a restart reporting `00000080` or an unended block
   (`interrupted`), and says which. The firmware's line cases run the
-  runner over `Nrf54l15Suite::Replacing`, a console that damages one
+  runner over `BoardSuite::Replacing`, a console that damages one
   runner line (truncated, CRC-32 digit changed, damaged line + good one,
   stale bytes first; the reset line swapped for a start line on the
   watchdog firmware); seed `nrf54l15_seed_line_unchecked` must pass the

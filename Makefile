@@ -158,6 +158,7 @@ check-runner:
 	$(RUBY) tools/board/test_nrf54l15_suite.rb
 	$(RUBY) tools/board/test_alif_hp.rb
 	$(RUBY) tools/board/test_alif_hp_setup_check.rb
+	$(RUBY) tools/board/test_alif_hp_suite.rb
 
 # The host benchmark harness (bench/run.rb): its readers of counter-tool
 # and benchmark output.
@@ -480,13 +481,12 @@ board-nrf54l15: check-nrf54l15
 	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm' \
 	    --nm '$(ARM_TOOLCHAIN)/bin/llvm-nm'
 
-# The run frame's firmware on the Alif DevKit that ALIF_HP_CONFIG names
-# (probe, bridge, J-Link program, qualification record), twice, so the
-# second run shows that the first's load token starts nothing in it. One
-# invocation, which starts no run on a board that needs a hand.
+# The board cases on the Alif DevKit that ALIF_HP_CONFIG names (probe,
+# bridge, J-Link program, qualification record), over the port's firmware
+# that check-alif-hp builds, with the runner's logs in BOARD_LOGS.  It
+# starts no run on a board that needs a hand.
 board-alif-hp: check-alif-hp
 	mkdir -p '$(BOARD_LOGS)'
-	$(RUBY) tools/board/alif_hp.rb --config '$(ALIF_HP_CONFIG)' \
-	    --elf '$(BUILD)/runtime/alif-hp/ports/alif-hp/alif_hp_frame.elf' \
-	    --elf '$(BUILD)/runtime/alif-hp/ports/alif-hp/alif_hp_frame.elf' \
+	$(RUBY) tools/board/alif_hp_suite.rb --config '$(ALIF_HP_CONFIG)' \
+	    --firmware '$(BUILD)/runtime/alif-hp/ports/alif-hp' \
 	    --logs '$(BOARD_LOGS)'

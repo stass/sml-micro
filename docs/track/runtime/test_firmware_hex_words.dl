@@ -1,0 +1,10 @@
+item(id: :test_firmware_hex_words, title: "Each port's test firmware writes a word in hexadecimal by its own loop", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    The nRF54L15's startup.c, test_boot.c and test_port.c, and the Alif DevKit's
+    test_start.c each hold a loop that writes "NAME HHHHHHHH" as an out line. The run
+    format's writer (runtime/src/run_write.c) already has the digits: one function there
+    that makes an out line of a name and a word would replace the four, and give the
+    suites' readers of such lines one writer to agree with.
+  """).
+}

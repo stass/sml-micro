@@ -134,25 +134,43 @@ smlm_alif_hp_firmware(alif_hp_probe_utimer SOURCES probe_utimer.c
 target_link_options(alif_hp_probe_utimer PRIVATE
     -Wl,--entry=smlm_alif_hp_reset)
 
-# The run frame's firmware (test_frame.c) and one per seed.  Its build
-# identifier is the first word of the SHA-256 of its name, as the other
-# boards' firmware's, written beside the ELF as ELF.build for the board
+# A test firmware for the board runner, over one of the frame's variants.
+# Its build identifier is the first word of the SHA-256 of its name, as the
+# other boards' firmware's, written beside the ELF as ELF.build for the
 # runner.
-foreach(variant IN ITEMS plain SEED_NO_BOUND SEED_LINE_UNCHECKED)
-	if(variant STREQUAL plain)
-		set(name alif_hp_frame)
-	else()
-		string(TOLOWER alif_hp_frame_${variant} name)
-	endif()
+function(smlm_alif_hp_test_firmware name)
+	cmake_parse_arguments(PARSE_ARGV 1 arg "" "SOURCE;FRAME;ENTRY" "DEFINITIONS")
 	string(SHA256 build ${name})
 	string(SUBSTRING ${build} 0 8 build)
-	smlm_alif_hp_firmware(${name} SOURCES test_frame.c
-	    LIBRARIES smlm_alif_hp_run_${variant})
+	smlm_alif_hp_firmware(${name} SOURCES ${arg_SOURCE}
+	    LIBRARIES smlm_alif_hp_run_${arg_FRAME})
 	target_compile_definitions(${name} PRIVATE
-	    SMLM_ALIF_HP_BUILD=0x${build}u)
-	target_link_options(${name} PRIVATE -Wl,--entry=smlm_alif_hp_reset)
+	    SMLM_ALIF_HP_BUILD=0x${build}u ${arg_DEFINITIONS})
+	target_link_options(${name} PRIVATE -Wl,--entry=${arg_ENTRY})
 	file(GENERATE OUTPUT $<TARGET_FILE:${name}>.build CONTENT "${build}\n")
+endfunction()
+
+# The run frame's firmware (test_frame.c), one per seed of the receive, and
+# one that puts a constant in the load token's place.
+smlm_alif_hp_test_firmware(alif_hp_frame SOURCE test_frame.c FRAME plain
+    ENTRY smlm_alif_hp_reset)
+foreach(variant IN ITEMS SEED_NO_BOUND SEED_LINE_UNCHECKED)
+	string(TOLOWER alif_hp_frame_${variant} name)
+	smlm_alif_hp_test_firmware(${name} SOURCE test_frame.c FRAME ${variant}
+	    ENTRY smlm_alif_hp_reset)
 endforeach()
+smlm_alif_hp_test_firmware(alif_hp_frame_seed_token SOURCE test_frame.c
+    FRAME plain ENTRY smlm_alif_hp_reset
+    DEFINITIONS SMLM_ALIF_HP_SEED_TOKEN)
+
+# The start's two firmwares (test_start.c), whose vector tables name
+# different entries and different stacks.
+smlm_alif_hp_test_firmware(alif_hp_start SOURCE test_start.c FRAME plain
+    ENTRY smlm_alif_hp_start_entry
+    DEFINITIONS SMLM_ALIF_HP_START_SLED=0 SMLM_ALIF_HP_START_BELOW=2)
+smlm_alif_hp_test_firmware(alif_hp_start_moved SOURCE test_start.c FRAME plain
+    ENTRY smlm_alif_hp_start_entry
+    DEFINITIONS SMLM_ALIF_HP_START_SLED=64 SMLM_ALIF_HP_START_BELOW=34)
 
 # No code stores to the MRAM range through a constant address
 # (store_check.rb), in any archive or firmware of the build but the seeds.

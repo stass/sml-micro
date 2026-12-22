@@ -2,7 +2,7 @@ item(id: :alif_runner_review_followups, title: "What the reviews of the Alif Dev
   idea(name: :pulse_exit_without_probe, claim: "The J-Link software exits with a failure when it cannot open the probe for the pulse's command file, so a pulse reported as made was made; settled by one pulse process given a serial number that is attached to nothing",
        verdict: :untested, evidence: "The report's word made rests on the exit status alone; seen only for a pulse that worked").
   idea(name: :boot_wait_margin, claim: "The HP can be reached within 3 s of the pulse's end on every cold boot; settled by the time from the pulse to the first connect that succeeds, over some tens of pulses",
-       verdict: :untested, evidence: "Enough in the one recovery run through the board (records:measurements/2026-12-21-alif-devkit-make-board.md)").
+       verdict: :untested, evidence: "Enough both times it was tried, in one recovery run and after one pulse by hand (records:measurements/2026-12-21-alif-devkit-make-board.md, records:measurements/2026-12-21-alif-devkit-board-suite.md)").
   body(text: """
     A runner killed outright leaves the directory of its debugger process (image, load
     token, read-back) in the log directory, and nothing removes it. A command interrupted
@@ -13,6 +13,8 @@ item(id: :alif_runner_review_followups, title: "What the reviews of the Alif Dev
     finds the probe and the console by macOS's names only; another host needs its own
     lookup of both. The check that one class starts the J-Link software looks for names
     and for uses of the program's path, so a start spelled in another way passes it and is
-    left to review.
+    left to review. The board's suite has no case of a start line with a framing error; the
+    receive's decision on one has host cases, and one was seen refused on the board by hand
+    (records:measurements/2026-12-21-alif-devkit-console.md).
   """).
 }

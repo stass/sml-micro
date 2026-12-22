@@ -1,0 +1,257 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+# The Alif DevKit's board cases: each one run of the runner (alif_hp.rb)
+# with the report the case expects, in order, since a case may rely on the
+# image or the report the one before it left.
+#
+#   ruby tools/board/alif_hp_suite.rb --config FILE --firmware DIR --logs DIR
+#
+# DIR holds the port's test firmwares (alif_hp_<case>.elf and their .build
+# files). Every report is printed; the suite exits 1 when one is not what
+# its case expects. A board that needs a hand gets no further run, whatever
+# its case expected.
+#
+# The start's cases compare the stack pointer and the entry a firmware
+# found at its first instruction with the vector table of the ELF that was
+# loaded. Their seeds run the runner with the load's reset replaced
+# by commands of the seed's own.
+#
+# The line cases run the runner over a console that damages its start line,
+# so what a case sees is the firmware's own check of the line; their seeds
+# are firmwares built without a part of that check.
+
+require "optparse"
+require_relative "alif_hp"
+require_relative "board_suite"
+
+module AlifHpSuite
+  extend BoardSuite
+
+  # run: what makes the run from the runner's arguments; console: nil for
+  # the runner's own, else a lambda from the console's path to the console
+  # the run uses; expect: a check of the report and the Context.
+  Case = Data.define(:name, :firmware, :run, :console, :expect)
+
+  # What a case's check may use besides its report: the reports of the
+  # cases before it by name, its firmware's ELF, and the firmware's
+  # directory.
+  Context = Data.define(:earlier, :elf, :firmware)
+
+  # A run's deadline: every firmware here ends its block in well under a
+  # second, and a refused line keeps the runner listening until then.
+  DEADLINE = 5
+
+  # Longer than the firmware waits for the rest of a line it has begun.
+  SPLIT_SECONDS = 0.5
+
+  # The console that stops partway through each runner line and sends the
+  # rest once the firmware's wait for it is over.
+  class Splitting
+    def initialize(console, pause: Kernel.method(:sleep))
+      @console = console
+      @pause = pause
+    end
+
+    def read(seconds) = @console.read(seconds)
+    def close = @console.close
+
+    def write(bytes)
+      half = bytes.bytesize / 2
+      @console.write(bytes.byteslice(0, half))
+      @pause.call(SPLIT_SECONDS)
+      @console.write(bytes.byteslice(half..))
+    end
+  end
+
+  # A seeded runner: its load has no reset, and instead either nothing,
+  # which starts the core with what it was halted with, or commands that set
+  # the entry the vector table names and a stack a number of bytes below the
+  # table's. When the debugger printed exactly what those commands print,
+  # the output is read as if the reset had printed its lines there, so the
+  # run goes on to the start line and only the case's check can find the
+  # start wrong; any other output is read as it is. The log keeps it as it was.
+  class OtherStart < AlifHp::Run
+    RESET = "r\n"
+    PRINTED = "J-Link>r\nReset delay: 0 ms\n#{JLink::CORE_RESET}".freeze
+    SAVED = "bytes from addr 0x00000000 into file...O.K.\n"
+    GO = "J-Link>go\n"
+
+    # below: the bytes from the table's stack to the one set, nil to set
+    # nothing.
+    def initialize(below:, **run)
+      super(**run)
+      @below = below
+    end
+
+    private
+
+    def work(tool)
+      commands, @printed = instead(*AlifHpSuite.vectors(@elf))
+      super(lambda do |argv, seconds, **options|
+        file = File.join(options[:chdir], "load.jlink") if options[:chdir]
+        File.write(file, File.read(file).sub(/^#{RESET}/o, commands)) if file && File.file?(file)
+        tool.call(argv, seconds, **options)
+      end)
+    end
+
+    # The commands in the reset's place, and what the debugger prints of them.
+    def instead(sp, entry)
+      return ["", ""] if @below.nil?
+
+      sp -= @below
+      [format("wreg MSP, 0x%08x\nsetpc 0x%08x\n", sp, entry),
+       format("J-Link>wreg MSP, 0x%08x\nMSP = %08X\nJ-Link>setpc 0x%08x\n", sp, sp, entry)]
+    end
+
+    def reading_of(outcome, *rest, **named)
+      output = outcome.output.sub([SAVED, @printed, GO].join.b, [SAVED, PRINTED, GO].join.b)
+      super(outcome.with(output:), *rest, **named)
+    end
+  end
+
+  module_function
+
+  def other_start(below: nil) = ->(**run) { OtherStart.new(below:, **run) }
+
+  # The first two words of the table the ELF loads at the base of ITCM: the
+  # initial stack pointer and the entry, whose low bit only says Thumb.
+  def vectors(elf)
+    sp, entry = BoardRun.elf(elf).loaded(AlifHp::ITCM).unpack("V2")
+    [sp, entry & ~1]
+  end
+
+  def hex(words) = words.map { _1 ? format("%08x", _1) : "missing" }.join(", ")
+
+  # The stack and the entry the firmware found at its first instruction.
+  def begun(report) = [word(report, "start sp"), word(report, "start pc")]
+
+  def began_with(report, want)
+    outcome(:passed).call(report) ||
+      (begun(report) == want ? nil : "the core began with stack and entry #{hex(begun(report))}, not #{hex(want)}")
+  end
+
+  # The core began with the stack and at the entry its image's table names.
+  def started_from_table(report, context) = began_with(report, vectors(context.elf))
+
+  # The same, for the second image of the pair, whose table must name
+  # another stack and another entry than the first's for the pair to show
+  # anything.
+  def started_from_another_table(report, context)
+    first = vectors(File.join(context.firmware, "alif_hp_start.elf"))
+    return "the two images start alike" if first.zip(vectors(context.elf)).any? { _1 == _2 }
+
+    started_from_table(report, context)
+  end
+
+  # A seed's run began with the stack and at the entry the seed gives, by a
+  # lambda from the context, and the check of the start finds them wrong.
+  def seeded_start(want)
+    lambda do |report, context|
+      began_with(report, want.call(context)) ||
+        (started_from_table(report, context) ? nil : "the seed went unnoticed")
+    end
+  end
+
+  SEED_BELOW = 256 # bytes
+
+  STACK_SET = lambda do |context|
+    sp, entry = vectors(context.elf)
+    [sp - SEED_BELOW, entry]
+  end
+
+  # The first image's stack, which the core was halted with, and the entry
+  # its no-ops lead to in the second.
+  HALTED_WITH = ->(context) { [vectors(File.join(context.firmware, "alif_hp_start.elf"))[0], vectors(context.elf)[1]] }
+
+  # The same ELF run again: both runs passed, each showing a token of its
+  # own.
+  def another_token(first)
+    lambda do |report, context|
+      runs = [context.earlier.fetch(first), report]
+      tokens = runs.map { shown(_1).last&.values&.fetch(:token) }
+      runs.filter_map { outcome(:passed).call(_1) }.first ||
+        (tokens.compact.uniq.size == 2 ? nil : "the runs showed the tokens #{tokens.inspect}")
+    end
+  end
+
+  def token_refused(report, _context = nil)
+    outcome(:other_token).call(report) || (report.execution ? "a start line was sent" : nil)
+  end
+
+  SPLIT = ->(path, **options) { Splitting.new(SerialConsole.open(path, **options)) }
+
+  def line_case(name, console, firmware: "frame", expect: not_run(:refused))
+    Case.new("line #{name}", firmware, AlifHp::Run.method(:new), console, expect)
+  end
+
+  def damaged(damage) = replacing(:start, BoardSuite::DAMAGE.fetch(damage))
+
+  def plain_case(name, firmware, expect) = Case.new(name, firmware, AlifHp::Run.method(:new), nil, expect)
+
+  CASES = [
+    plain_case("load token", "frame", outcome(:passed)),
+    plain_case("load token, the same ELF again", "frame", another_token("load token")),
+    plain_case("load token, seed: a constant in its place", "frame_seed_token", method(:token_refused)),
+    line_case("truncated", damaged(:truncated)),
+    line_case("with a wrong CRC-32", damaged(:wrong_crc)),
+    line_case("second in its boot", damaged(:second_line)),
+    line_case("after stale bytes", damaged(:stale_bytes)),
+    line_case("in two parts, the second late", SPLIT),
+    line_case("with a wrong CRC-32, seed: unchecked", damaged(:wrong_crc), firmware: "frame_seed_line_unchecked",
+                                                                          expect: seed(not_run(:refused))),
+    line_case("in two parts, seed: no bound", SPLIT, firmware: "frame_seed_no_bound", expect: seed(not_run(:refused))),
+    plain_case("start from the vector table", "start", method(:started_from_table)),
+    plain_case("start from another image's table", "start_moved", method(:started_from_another_table)),
+    Case.new("start, seed: the runner sets the stack and the entry", "start",
+             other_start(below: SEED_BELOW), nil, seeded_start(STACK_SET)),
+    Case.new("start, seed: no reset after the load", "start_moved", other_start, nil, seeded_start(HALTED_WITH))
+  ].freeze
+
+  # An ELF a check could not read is that case's own failure.
+  def judge(kase, report, context)
+    kase.expect.call(report, context)
+  rescue AlifHp::Refusal, ElfImage::Malformed => e
+    e.message
+  end
+
+  # Runs the cases in order, run giving each one's report, until one leaves
+  # a board that needs a hand; returns whether every case was as expected.
+  def run_cases(cases, firmware:, out: $stdout)
+    reports = {}
+    failures = 0
+    cases.each do |c|
+      elf = File.join(firmware, "alif_hp_#{c.firmware}.elf")
+      report = reports[c.name] = yield(c, elf)
+      wrong = judge(c, report, Context.new(earlier: reports, elf:, firmware:))
+      failures += 1 if wrong
+      out.puts verdict(c.name, wrong)
+      break if report.session.state == :needs_hand
+    end
+    left = cases.drop(reports.size).map(&:name)
+    out.puts "not run, since the board needs a hand: #{left.join('; ')}" unless left.empty?
+    out.puts "#{reports.size - failures} of #{cases.size} cases as expected"
+    failures.zero? && left.empty?
+  end
+
+  def main(argv)
+    options = {}
+    OptionParser.new do |o|
+      %i[config firmware logs].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } }
+    end.parse!(argv)
+    abort "alif_hp_suite.rb: give --config, --firmware and --logs" unless options.size == 3
+
+    config = AlifHp.config(BoardRun.config_text(options[:config]))
+    passed = run_cases(CASES, firmware: options[:firmware]) do |c, elf|
+      c.run.call(config:, elf:, logs: options[:logs], deadline: DEADLINE, console: c.console || SerialConsole.method(:open))
+       .call { AlifHp.print_report(_1) }
+    end
+    passed ? 0 : 1
+  rescue AlifHp::Refusal, Errno::ENOENT, Errno::EACCES, Errno::EISDIR => e
+    AlifHp.print_report(BoardRun::Report.not_run(AlifHp::Session.refused(e.message)))
+    1
+  end
+end
+
+exit AlifHpSuite.main(ARGV) if $PROGRAM_NAME == __FILE__

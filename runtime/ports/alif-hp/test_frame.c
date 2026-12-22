@@ -12,7 +12,9 @@
  * the load token, how the boot takes or refuses its line, and a whole result
  * block with its CRC-32.  The seeds build it with the receive's decisions
  * broken (receive.c): one acts on a line whose CRC-32 is wrong, one has no
- * time bound and completes a line that stops partway.
+ * time bound and completes a line that stops partway.  Another seed puts a
+ * constant in the load token's place, as an image the runner did not write
+ * would carry.
  */
 
 #include <stdint.h>
@@ -23,9 +25,13 @@
 void
 smlm_alif_hp_firmware(void)
 {
-	smlm_alif_hp_run_t run = smlm_alif_hp_run_begin(SMLM_ALIF_HP_BUILD);
+	smlm_alif_hp_run_t run;
 	uint32_t since;
 
+#ifdef SMLM_ALIF_HP_SEED_TOKEN
+	smlm_alif_hp_load_token = 0x5eed;
+#endif
+	run = smlm_alif_hp_run_begin(SMLM_ALIF_HP_BUILD);
 	smlm_alif_hp_run_out(&run, "frame test ran");
 	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 	since = DWT->CYCCNT;
