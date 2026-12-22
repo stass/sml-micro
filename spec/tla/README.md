@@ -456,22 +456,17 @@ the logs.
 ### The window module
 
 `Window.tla` is one call of a worker as a function of its script, its
-quantum and the fuel count from which its polls find the flag set, computed
-in two ways: every step paid by its own price, and block fuel charging, which
-at a check point pays the advance of the run that starts there when the
-window holds it (design section 9). The initial states are all calls of a
-script of four steps, each of price 1 or 2 and of one of four kinds (goes on,
-faults, ends a run, belongs to no run), with quanta to 8 and `POLL` 3; there
-are no transitions. It is why the scheduler model needs no charging mode.
+quantum and the fuel count from which its polls find the flag set. The
+initial states are all calls of a script of four steps, each of price 1 or
+2, with quanta to 8 and `POLL` 3; there are no transitions. A call that ends
+before the end of its script, as at a fault, is the same up to there and
+adds no case.
 
 | Property | What it says | Broken by |
 |---|---|---|
-| `SamePolls` | Both ways poll at the same fuel counts | `draw_by_run`: a run that does not fit the window draws |
-| `SameAnswer` | Both commit the same steps and give the same answer with the same fuel left | `no_give_back`: a fault keeps the fuel held for the steps behind it |
 | `PollGap` | 1 to `POLL` fuel between two polls, and at most `POLL` behind the last | `wide_window`: a draw fills the window with all that is left |
 | `OneWindow` | A call not stopped gives the result of one window as large as its quantum | `rest_lost`: a draw fills the window from the reserve alone |
 | `StopIsPrefix` | A stopped call has committed the steps of a call whose quantum ends at the same fuel | `pay_first`: a step's price is taken before the poll of its draw |
 
-`Window_witness_stopped.cfg` shows that a call paid by runs is stopped at its
-second draw.
+`Window_witness_stopped.cfg` shows that a call is stopped at its second draw.
 

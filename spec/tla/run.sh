@@ -328,8 +328,6 @@ SchedPair             SchedPair_broken_credit_by_left.cfg  VIOLATION:SameSequenc
 SchedPair             SchedPair_broken_entry_acts.cfg      VIOLATION:SameAtSameSpend                  plain  always
 Window                Window.cfg                           PASS                                       plain  always
 Window                Window_witness_stopped.cfg           VIOLATION:StoppedAtSecondDraw              plain  always
-Window                Window_broken_draw_by_run.cfg        VIOLATION:SamePolls                        plain  always
-Window                Window_broken_no_give_back.cfg       VIOLATION:SameAnswer                       plain  always
 Window                Window_broken_wide_window.cfg        VIOLATION:PollGap                          plain  always
 Window                Window_broken_rest_lost.cfg          VIOLATION:OneWindow                        plain  always
 Window                Window_broken_pay_first.cfg          VIOLATION:StopIsPrefix                     plain  always
