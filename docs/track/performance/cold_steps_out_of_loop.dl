@@ -18,7 +18,7 @@ item(id: :cold_steps_out_of_loop, title: "Cold steps and the per-step path share
     step in or out of the loop. Related: operand_reader_code_size (cold_prefixed_reader) moves
     the prefixed operand branch out of line on the same reasoning.
 
-    Plan M4.16a adds five rows to the dispatch (design 9, "Compare and branch, add a constant").
+    Plan M7.8a adds five rows to the dispatch (design 9, "Compare and branch, add a constant").
     Its before and after for images that use none of them is a measurement of this item's
     question: ten unused rows cost the p620 switch strategy 1.0% of its instructions and the
     other two nothing (records:measurements/2026-12-21-more-work-per-step.md@12187e4).

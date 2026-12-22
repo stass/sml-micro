@@ -11,7 +11,7 @@ item(id: :beam_ideas_instruction_specialization, title: "Ideas borrowed from BEA
     match-context reuse is already cited as prior art for bit syntax.
 
     Design 9, "Compare and branch, add a constant", adds the first such forms, five rows chosen
-    from this project's step counts (plan M4.16a to M4.16c); every further combination stays
+    from this project's step counts (plan M7.8a, M7.8b and B3.5); every further combination stays
     under this item and the rule of design 9, "Instructions that a sequence already gives".
     """).
   idea(name: :combined_instructions_pay, claim: "On the bench/ workloads, the five most frequent adjacent instruction pairs combined into single instructions cut board cycles by at least 10% for under 2 KiB of engine text.", verdict: :untested, evidence: "").

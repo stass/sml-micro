@@ -1,16 +1,23 @@
-item(id: :compare_branch_spec_isa_lags, title: "spec/isa lags design 9: compare-and-branch and add-constant rows, the kind of an immediate, the range B0-BF", severity: :medium) {
+item(id: :compare_branch_spec_isa_lags, title: "spec/isa and spec/image lag design 9: compare-and-branch and add-constant rows, the immediate of a branch, the range B0-BF", severity: :medium) {
   body(text: """
     Design 9, "Compare and branch, add a constant", states five rows (JEQ, JLT, JEQI, JLTI,
-    ADDOI) that spec/isa does not hold, and three facts that spec/isa states otherwise:
-    - immediate_reaches_width binds every immediate below the width of A; the design binds a
-      count of bits only, has every immediate state its kind (bits, bytes, words or a
-      constant) and refuses a row whose immediate states none;
+    ADDOI) that spec/isa does not hold, and facts that the specifications state otherwise:
+    - immediate_reaches_width binds every immediate below the width of A; the design keeps
+      it for every row but a conditional branch, whose immediate is a constant of 0 to 255,
+      an exception derived from the row's flow (fault_range_not_the_faults and every other
+      range constraint stay);
     - family_range gives 80-BF to the floats; the design gives them 80-AF and B0-BF to the
       new rows;
-    - no row has an immediate that is a constant, of range 0 to 255.
+    - the execution model decides every conditional flow by testing A against zero, JNZ's
+      predicate; each conditional row needs its own predicate, with exactly one next PC;
+    - a trailing constant unit is read unsigned; ADDOI reads it signed in its arithmetic,
+      without becoming a branch delta;
+    - the rows, and later their prices, change what identifies an image's code (design 10;
+      spec/image, tracker native_kernel_interface_timing): an image built under the working
+      prices is refused once they change.
     Also lagging: the samples, the byte fixture, the fuzz corpus and the generated tables that
     follow the rows, and docs/howto.md where it lists the families.
-    Aligned once, in plan M4.16a, after M7.5c, which is changing spec/isa.
+    Aligned once, in plan M7.8a, after M7.5c, which is changing spec/isa; the prices in B3.5.
     """).
   tag(name: :spec).
 }

@@ -30,7 +30,7 @@ item(id: :two_address_mov_share, title: "Share of MOVs and of comparisons that f
     that a sequence already gives"; derived_instruction_fuel_equivalence).
 
     Design 9, "Compare and branch, add a constant", takes the compare-and-branch rows and the
-    addition of a constant from any source slot (plan M4.16a to M4.16c). The element access with
+    addition of a constant from any source slot (plan M7.8a, M7.8b and B3.5). The element access with
     its index in a slot of its own and the move of two neighboring slots stay ideas of this item,
     and so does writing a value where its one MOV would put it, which needs no instruction.
     """).
