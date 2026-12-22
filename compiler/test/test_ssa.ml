@@ -2255,9 +2255,19 @@ let trivial_join_exit_text =
   \  in a + b end\n\
    fun main () = f (1, true) + f (2, false)\n"
 
-let exit_keeps_trivial_join () =
-  let _, _, ssa = held_exn trivial_join_exit_text in
-  let f = function_named ssa "f" in
+(* A region body whose result is the parameter of a function built in place,
+   which is passed the parameter of another: removing that one leaves what
+   the exit passes with one source, and keeps it all the same. *)
+let trivial_argument_exit_text =
+  "fun main () =\n\
+  \  let\n\
+  \    fun first (a : int) : int = region r limit 64 in a end\n\
+  \    fun second (b : int) : int = first b + 1\n\
+  \  in second 3 end\n"
+
+let exit_keeps text name () =
+  let _, _, ssa = held_exn text in
+  let f = function_named ssa name in
   let parameters = List.concat_map (fun (block : Ssa_ir.block) -> block.parameters) f.blocks in
   let passes_parameter (block : Ssa_ir.block) =
     match block.terminator with
@@ -2274,7 +2284,7 @@ let exit_keeps_trivial_join () =
         false
   in
   Alcotest.(check bool)
-    ("an exit passes the join's parameter\n" ^ Ssa_print.program ssa)
+    ("an exit passes a parameter\n" ^ Ssa_print.program ssa)
     true
     (List.exists passes_parameter f.blocks)
 
@@ -2297,7 +2307,9 @@ let () =
           Alcotest.test_case "listing of a loop" `Quick loop_listing;
           Alcotest.test_case "a self tail call is a jump" `Quick self_jump;
           Alcotest.test_case "an exit keeps a trivial join's parameter" `Quick
-            exit_keeps_trivial_join;
+            (exit_keeps trivial_join_exit_text "f");
+          Alcotest.test_case "a region's exit passes an argument passed on" `Quick
+            (exit_keeps trivial_argument_exit_text "main");
           Alcotest.test_case "the off switch keeps the tail call" `Quick
             self_tail_call_off;
           Alcotest.test_case "a decision that continues" `Quick continuation;

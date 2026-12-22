@@ -57,7 +57,8 @@ let sources removed parameter operands =
 
 (* The edges into a function's candidate parameters: the operands each
    is passed, in no particular order; the candidates each variable is
-   passed to; and the candidates in label order. *)
+   passed to, the only parameters that a removal rechecks; and the
+   candidates in label order. *)
 type edges = {
   incoming : Core_ir.operand list Var_map.t;
   receivers : Core_name.var list Var_map.t;
@@ -130,21 +131,21 @@ let add_edge edges (parameter, (operand : Core_ir.operand)) =
 let edges (blocks : Ssa_ir.block array) =
   let targets, pinned = fixed_targets blocks in
   let excluded = Label_set.add 0 targets in
+  let removable parameter = not (Var_set.mem parameter pinned) in
   let candidates =
     List.concat
       (List.mapi
          (fun label (block : Ssa_ir.block) ->
            if Label_set.mem label excluded then []
-           else
-             List.filter
-               (fun parameter -> not (Var_set.mem parameter pinned))
-               block.parameters)
+           else List.filter removable block.parameters)
          (Array.to_list blocks))
   in
   let add_jump edges (block : Ssa_ir.block) =
     match block.terminator with
     | Jump { target; arguments } when not (Label_set.mem target excluded) ->
-        List.fold_left add_edge edges (passed_to blocks (Place.span block.place) target arguments)
+        passed_to blocks (Place.span block.place) target arguments
+        |> List.filter (fun (parameter, _) -> removable parameter)
+        |> List.fold_left add_edge edges
     | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
     | Tail_call_with_environment _
     | Tail_call_value _ | Fault _ ->
