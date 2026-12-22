@@ -1153,18 +1153,13 @@ let assign coalescing branches additions layout ~constructor_of func =
   | exception Refused Frame_full when coalescing = Coalesce ->
       assign_function Keep_moves branches additions layout ~constructor_of func
 
-let program coalescing ~apart branches additions layout checked =
+let program coalescing branches additions layout checked =
   let ssa = Ssa_check.program checked in
   let constructor_of = Select.object_constructor ssa.objects in
   let rec each assigned (functions : Ssa_ir.func list) =
     match functions with
     | [] -> Ok { Slots_ir.functions = List.rev assigned }
     | func :: rest -> (
-        let branches, additions =
-          if List.exists (Core_name.same_func func.name) apart then
-            (Slots_ir.Compare_then_branch, Load_constant)
-          else (branches, additions)
-        in
         match assign coalescing branches additions layout ~constructor_of func with
         | slots -> each (slots :: assigned) rest
         | exception Refused reason -> Error { func = func.name; reason })

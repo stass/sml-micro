@@ -214,30 +214,15 @@ let validated_slots layout checked slots =
   | Error failure ->
       internal ("Slots_check: " ^ Slots_check.invariant_name failure.invariant)
 
-(* The slots of [built] under the two families of instructions
-   [options.branches] and [options.additions] turn on.  Either can need a
-   slot more than going without: a test made at its branch keeps two
-   operands live where one result was, and places taken one by one can fall
-   out worse for a smaller need.  So a function whose frame is too large
-   under them is compiled as if both were off, one of [apart], and is
-   refused only if it is too large so. *)
+(* The slots of [built], its tests made at their branches first where
+   [options.branches] says so. *)
 let assigned options layout built =
-  let rec assign apart =
-    let checked =
-      validated_ssa "after branch fusion: "
-        (Branch_fusion.program options.branches layout ~apart built)
-    in
-    match
-      Slots.program options.coalescing ~apart options.branches options.additions layout checked
-    with
-    | Ok slots -> validated_slots layout checked slots
-    | Error { func; _ }
-      when (options.branches = Compare_and_branch || options.additions = Add_constant)
-           && not (List.exists (Core_name.same_func func) apart) ->
-        assign (func :: apart)
-    | Error refusal -> refuse (Slots.describe refusal)
+  let checked =
+    validated_ssa "after branch fusion: " (Branch_fusion.program options.branches layout built)
   in
-  assign []
+  match Slots.program options.coalescing options.branches options.additions layout checked with
+  | Ok slots -> validated_slots layout checked slots
+  | Error refusal -> refuse (Slots.describe refusal)
 
 (* The validated core program, after the verdict on the limits of a call,
    with the calls through a value of known code made direct as
@@ -337,7 +322,7 @@ let compiled options ~entry ~path text =
   let functions_as_code = functions_as_code expansion mono options.closures in
   let raised = raised options names layout (Locality_check.program accepted) in
   let decided_by bit_tests = decided bit_tests names raised in
-  let built decided =
+  let build options decided =
     let assigned =
       assigned options layout
         (ssa options layout names (Ssa_check.captures accepted) decided)
@@ -354,22 +339,28 @@ let compiled options ~entry ~path text =
       functions_as_code;
     }
   in
-  (* Trees that share bit tests can take more code and more slots than each
-     rule's own, and many small ones in a function can pass what a branch
-     spans or a frame holds, which only the stages after them count.  So a
-     program they refuse is built again with no test shared; where that is
-     refused too, for a match that compiles only shared perhaps, the first
-     refusal is the program's. *)
-  let first = decided_by options.bit_tests in
-  match options.bit_tests with
-  | Each_rule -> built first
-  | Shared -> (
-      match built first with
-      | shared -> shared
-      | exception (Stopped (Refused _) as refusal) -> (
-          match built (decided_by Each_rule) with
-          | own -> own
-          | exception Stopped (Refused _) -> raise refusal))
+  (* A test made at its branch keeps two operands live where one result was,
+     an added constant's place can leave a later value less room, and trees
+     that share bit tests can take more code and more slots than each rule's
+     own.  Only the stages after the choice count what a frame holds and a
+     branch spans.  So a program they refuse is built again without the two
+     families of instructions, then with no bit test shared; where the
+     simplest build is refused too, the first refusal is the program's. *)
+  let rec built options decided =
+    match build options decided with
+    | program -> program
+    | exception (Stopped (Refused _) as refusal) -> (
+        try
+          if options.branches = Compare_and_branch || options.additions = Add_constant then
+            built
+              { options with branches = Compare_then_branch; additions = Load_constant }
+              decided
+          else if options.bit_tests = Shared then
+            built { options with bit_tests = Each_rule } (decided_by Each_rule)
+          else raise refusal
+        with Stopped (Refused _) -> raise refusal)
+  in
+  built options (decided_by options.bit_tests)
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as
    its [refusal]. *)

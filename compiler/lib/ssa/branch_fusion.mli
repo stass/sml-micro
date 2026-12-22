@@ -13,14 +13,12 @@
     The program it gives is checked again: a result something still read
     would be a use with no definition. *)
 
-(** [program branches layout ~apart checked]: under [Compare_and_branch],
-    the program [checked] holds with its tests and branches fused as
-    above in every function but those of [apart], checked again, or the
-    first invariant it breaks (a compiler error); under
-    [Compare_then_branch], [checked] itself.  Pure. *)
+(** [program branches layout checked]: under [Compare_and_branch], the
+    program [checked] holds with its tests and branches fused as above,
+    checked again, or the first invariant it breaks (a compiler error);
+    under [Compare_then_branch], [checked] itself.  Pure. *)
 val program :
   Slots_ir.branches ->
   Layout.t ->
-  apart:Core_name.func list ->
   Ssa_check.t ->
   (Ssa_check.t, Ssa_check.failure) result

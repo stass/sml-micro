@@ -60,13 +60,10 @@ let func layout (func : Ssa_ir.func) =
   let read_once = Switch_folding.read_once func in
   { func with blocks = List.map (block layout ~read_once) func.blocks }
 
-let program (branches : Slots_ir.branches) layout ~apart checked =
+let program (branches : Slots_ir.branches) layout checked =
   match branches with
   | Compare_then_branch -> Ok checked
   | Compare_and_branch ->
       let program = Ssa_check.program checked in
-      let fused (each : Ssa_ir.func) =
-        if List.exists (Core_name.same_func each.name) apart then each else func layout each
-      in
       Ssa_check.check (Ssa_check.captures_held checked)
-        { program with functions = List.map fused program.functions }
+        { program with functions = List.map (func layout) program.functions }

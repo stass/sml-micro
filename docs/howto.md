@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `coalescing` + `closures` + `branches` + `additions`, each w/ its off switch (last two default to theirs: boards decide): `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Keep_moves`, `Keep_closures` (the default; `Give_code` lowers + checks the program w/ functions as code too, lists its instances + verdict, compiles nothing from it), `Compare_then_branch`, `Load_constant`; combinator expansion has none: part of the core program)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `field_loads` + `coalescing` + `bit_tests` + `closures` + `branches` + `additions`, each w/ its off switch (last two default to theirs: boards decide): `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Keep_loads`, `Keep_moves`, `Each_rule`, `Keep_closures` (the default; `Give_code` lowers + checks the program w/ functions as code too, lists its instances + verdict, compiles nothing from it), `Compare_then_branch`, `Load_constant`; a program refused after match compilation is built again w/o `branches` + `additions`, then w/o shared `bit_tests` too: `built` in `compiled`, the one retry; combinator expansion has none: part of the core program)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -1253,8 +1253,9 @@ each test's comment names its seed).
   (`Switch_folding.read_once`), `Select.fuses` -> terminator
   `Compare_branch`; row, operands, which outcome branches = `Select.branch`.
   Liveness, root maps, checker see operands as terminator reads, no special
-  case. Frame overflow under either family -> driver compiles that
-  function w/ both off (`~apart`; test `crowded_frames_compile`). Tests: `test_select` (rows, edges of the fields), `test_slots`
+  case. Runs after `Load_sinking`: a load may stand between comparison and
+  switch. Frame overflow under either family -> the driver's retry (test
+  `crowded_frames_compile`). Tests: `test_select` (rows, edges of the fields), `test_slots`
   (operands live to the branch), `test_emit` `one_step_branches`,
   `test/row_programs.ml` + counting test `row_counts_hold` +
   `full_frames_compile` in differential. Trap: a `Driver.options` default

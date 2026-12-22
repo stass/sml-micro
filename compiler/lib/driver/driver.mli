@@ -64,8 +64,7 @@ type t
     off switch [Compare_then_branch]), and [additions] whether a checked
     addition or subtraction of a small constant is one instruction
     ([Add_constant], see Select.added_constant, or its off switch
-    [Load_constant]).  No choice refuses a program the off switches
-    compile. *)
+    [Load_constant]). *)
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
@@ -88,10 +87,11 @@ val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled
     after the Basis with [entry] as its one entry, or its refusal.
-    With [Shared] bit tests, a program that a stage after match compilation
-    refuses is built again as with [Each_rule], and refused only where that
-    build is too, with the first build's diagnostic: so [Shared] refuses no program that
-    [Each_rule] compiles.
+    A program that a stage after match compilation refuses is built again
+    with both [branches] and [additions] off, then as with [Each_rule] too,
+    and refused only where every build is, with the first one's diagnostic:
+    so none of these three choices refuses a program that its off switch
+    compiles.
     [path] names the file in every diagnostic.  [text] and [path] are
     untrusted: any strings get an answer.  The same arguments give the
     same bytes. *)

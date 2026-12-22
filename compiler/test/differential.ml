@@ -3905,24 +3905,25 @@ let crowded_frame seed =
     (String.concat " + " !longs)
 
 (* Crowded frames in which a constant added in one step would leave a later
-   value no room, where the off switch leaves it some: each compiles under
-   both families and under that one. *)
+   value no room, where the off switch leaves it some: under both families
+   and under that one each is built again without either, so to what the
+   off switches build. *)
 let crowded_seeds = [ 34; 143 ]
 
 let crowded_frames_compile () =
   List.iter
     (fun seed ->
-      let compiles options =
+      let built what options =
         match Driver.program options ~path:"crowded.sml" (crowded_frame seed) with
-        | Ok _ -> true
-        | Error (Refused _) -> false
+        | Ok compiled -> runner_input compiled
+        | Error (Refused _) -> fail "the crowded frame %d is refused %s" seed what
         | Error (Internal why) -> fail "a crowded frame, internal error: %s" why
       in
-      if not (compiles Driver.chosen) then fail "the crowded frame %d does not compile" seed;
+      let off = built "with both families off" Driver.chosen in
       List.iter
         (fun (what, options) ->
-          if not (compiles options) then
-            fail "the crowded frame %d compiles, and is refused %s" seed what)
+          if not (same_runner_input off (built what options)) then
+            fail "the crowded frame %d has room %s, so it tests no second build" seed what)
         [
           both_rows;
           ( "with an added constant one step",

@@ -22,12 +22,12 @@ let parse_exn text =
 let slotted ?(branches = Slots_ir.Compare_then_branch) ?(additions = Slots.Load_constant) layout
     shapes checked =
   let checked =
-    match Branch_fusion.program branches layout ~apart:[] checked with
+    match Branch_fusion.program branches layout checked with
     | Ok fused -> fused
     | Error failure ->
         Alcotest.fail (Ssa_check.invariant_name failure.invariant ^ ": " ^ failure.what)
   in
-  match Slots.program Coalesce ~apart:[] branches additions layout checked with
+  match Slots.program Coalesce branches additions layout checked with
   | Error refusal -> Error (Slots.describe refusal)
   | Ok slots -> (
       match Slots_check.check layout checked slots with

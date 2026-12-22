@@ -275,7 +275,7 @@ let slot_of_the_object () =
     Var_set.choose (Liveness.var_set (Liveness.operands wide.span ~parameters:[] wide.operation))
   in
   let slots =
-    match Slots.program Coalesce ~apart:[] Compare_then_branch Load_constant layout checked with
+    match Slots.program Coalesce Compare_then_branch Load_constant layout checked with
     | Ok slots -> slots
     | Error refusal -> Alcotest.fail (Slots.describe refusal)
   in
@@ -301,9 +301,41 @@ let slot_of_the_object () =
         "a two-word load over its object" "operand overlap"
         (Slots_check.invariant_name failure.invariant)
 
+(* The load two arms' uses meet above stands between the comparison and the
+   switch on it, and the two are one terminator all the same. *)
+let between_a_test_and_its_branch () =
+  let layout, checked =
+    with_layout_exn Sink
+      (tree
+      ^ "fun f (t, n : int) =\n\
+        \  case t of E => 0\n\
+        \  | T (a, _, _, _) => let val x = if n = 0 then a else n in x * a end"
+      ^ called (t ^ ", 1"))
+  in
+  let one_step (block : Ssa_ir.block) =
+    match block.terminator with
+    | Compare_branch _ -> true
+    | Switch _ | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _
+    | Tail_call_value _ | Fault _ ->
+        false
+  in
+  let loading (block : Ssa_ir.block) = loads_of [ block ] <> [] in
+  let one_steps checked =
+    List.map one_step
+      (List.filter loading (function_named (Ssa_check.program checked) "f").blocks)
+  in
+  Alcotest.(check (list bool)) "before" [ false ] (one_steps checked);
+  match Branch_fusion.program Compare_and_branch layout checked with
+  | Error failure -> Alcotest.fail (Ssa_check.invariant_name failure.invariant)
+  | Ok fused -> Alcotest.(check (list bool)) "after" [ true ] (one_steps fused)
+
 (* The generator *)
 
 let loads_moved = ref 0
+
+(* Both families of instructions, whose tests take the operands the moved
+   loads give and whose results share the places of their objects. *)
+let families = [ (Slots_ir.Compare_then_branch, Slots.Load_constant); (Compare_and_branch, Add_constant) ]
 
 let moves_and_checks (generated : Program_gen.t) =
   match Ssa_pipeline.typed ~basis:true generated.program with
@@ -322,20 +354,25 @@ let moves_and_checks (generated : Program_gen.t) =
                 QCheck2.Test.fail_reportf "a trivial parameter is left\n%s"
                   (Ssa_print.program ssa))
             ssa.functions;
+          let assigned (branches, additions) coalescing =
+            match Branch_fusion.program branches layout checked with
+            | Error failure ->
+                QCheck2.Test.fail_reportf "Ssa_check after branch fusion: %s"
+                  (Ssa_check.invariant_name failure.invariant)
+            | Ok fused -> (
+                match Slots.program coalescing branches additions layout fused with
+                | Error refusal -> QCheck2.Test.fail_report (Slots.describe refusal)
+                | Ok slots -> (
+                    match Slots_check.check layout fused slots with
+                    | Ok _ -> true
+                    | Error failure ->
+                        QCheck2.Test.fail_reportf "Slots_check: %s\n%s"
+                          (Slots_check.invariant_name failure.invariant)
+                          (Slots_print.program (Ssa_check.program fused) slots)))
+          in
           List.for_all
-            (fun coalescing ->
-              match
-                Slots.program coalescing ~apart:[] Compare_then_branch Load_constant layout checked
-              with
-              | Error refusal -> QCheck2.Test.fail_report (Slots.describe refusal)
-              | Ok slots -> (
-                  match Slots_check.check layout checked slots with
-                  | Ok _ -> true
-                  | Error failure ->
-                      QCheck2.Test.fail_reportf "Slots_check: %s\n%s"
-                        (Slots_check.invariant_name failure.invariant)
-                        (Slots_print.program ssa slots)))
-            [ Slots.Coalesce; Keep_moves ])
+            (fun family -> List.for_all (assigned family) [ Slots.Coalesce; Keep_moves ])
+            families)
 
 let generated =
   QCheck_alcotest.to_alcotest
@@ -356,6 +393,8 @@ let () =
           Alcotest.test_case "a load above its case" `Quick above_its_case;
           Alcotest.test_case "a load of another constructor" `Quick of_another_constructor;
           Alcotest.test_case "a load over its object" `Quick slot_of_the_object;
+          Alcotest.test_case "a load between a test and its branch" `Quick
+            between_a_test_and_its_branch;
         ] );
       ( "generator",
         [ generated; Alcotest.test_case "the generator reaches loads" `Quick generator_reaches ]

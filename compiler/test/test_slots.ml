@@ -43,21 +43,21 @@ let describe_failure (failure : Slots_check.failure) =
 
 (* [checked] with its tests and branches fused as [branches] says. *)
 let fused_exn branches layout checked =
-  match Branch_fusion.program branches layout ~apart:[] checked with
+  match Branch_fusion.program branches layout checked with
   | Ok fused -> fused
   | Error failure ->
       Alcotest.fail (Ssa_check.invariant_name failure.invariant ^ ": " ^ failure.what)
 
 (* The slots of [checked] with the instructions off by default left off. *)
 let slots_of coalescing layout checked =
-  Slots.program coalescing ~apart:[] Compare_then_branch Load_constant layout checked
+  Slots.program coalescing Compare_then_branch Load_constant layout checked
 
 (* The slots of [text], checked. *)
 let assigned_exn ?basis ?(coalescing = Slots.Coalesce)
     ?(branches = Slots_ir.Compare_then_branch) ?(additions = Slots.Load_constant) text =
   let layout, checked = compiled_exn ?basis text in
   let checked = fused_exn branches layout checked in
-  match Slots.program coalescing ~apart:[] branches additions layout checked with
+  match Slots.program coalescing branches additions layout checked with
   | Error refusal -> Alcotest.fail (Slots.describe refusal)
   | Ok slots -> (
       match Slots_check.check layout checked slots with

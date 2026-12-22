@@ -157,6 +157,12 @@ let written =
       \      val c = a - b\n\
       \  in if below then c * 2 else c * 3 end\n\
        fun main () = f (1, 2) + 100 * f (5, 4) + 10000 * f (4, 4)\n" );
+    ( "a field loaded between a comparison and its branch",
+      "datatype shape = Point | Box of int * int\n\
+       fun f (Point, x : int, y : int) = x - y\n\
+      \  | f (Box (a, b), x, y) =\n\
+      \      let val z = if x < y then a * 3 else y in z + a - b end\n\
+       fun main () = f (Box (7, 1), 1, 2) + 100 * f (Box (8, 3), 5, 4) + 10000 * f (Point, 4, 1)\n" );
     ( "comparisons of two constants",
       "fun below (x : int) = if x < 1000 then 1 else 2\n\
        fun above (x : int) = if x > 7 then 1 else 2\n\
