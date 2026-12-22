@@ -26,7 +26,7 @@ constant(name: :record_pc_bits, value: n) if pc(bits: n). # 9: a frame record's 
 # Exploration bounds of the run (spec/README.md rule): no run spends more
 # fuel than `fuel`, and no schedule has more quanta than `calls`.
 relation explore(name: symbol, value: integer) lone per name.
-explore(name: :fuel, value: 64).
+explore(name: :fuel, value: 96).
 explore(name: :calls, value: 64).
 
 # 11: the poll quantum and the turn must each hold at least one maximal step.
@@ -556,12 +556,13 @@ opcode(number: 0x54, mnemonic: "SEAL", trailing: :none, a: :view_out, b: :none, 
 # against the number n in B, 0 to every value of the field. The four write
 # nothing and never fault. ADDOI A,B,k writes to A the sum of B read signed
 # and k read as a signed code unit, and faults with Overflow, before it
-# writes, when the sum lies outside the signed range. The prices are
-# provisional until a board measurement sets them.
-opcode(number: 0xB0, mnemonic: "JEQ", trailing: :s, a: :read, b: :read, low: 0, high: 0, flow: :cond, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xB1, mnemonic: "JLT", trailing: :s, a: :read, b: :read, low: 0, high: 0, flow: :cond, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xB2, mnemonic: "JEQI", trailing: :s, a: :read, b: :immediate, low: 0, high: 255, flow: :cond, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xB3, mnemonic: "JLTI", trailing: :s, a: :read, b: :immediate, low: 0, high: 255, flow: :cond, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+# writes, when the sum lies outside the signed range. The prices are those the
+# boards' cycles give: a test and its branch in one step takes more on each
+# measured board than JNZ does, and the branch rows cost 2.
+opcode(number: 0xB0, mnemonic: "JEQ", trailing: :s, a: :read, b: :read, low: 0, high: 0, flow: :cond, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xB1, mnemonic: "JLT", trailing: :s, a: :read, b: :read, low: 0, high: 0, flow: :cond, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xB2, mnemonic: "JEQI", trailing: :s, a: :read, b: :immediate, low: 0, high: 255, flow: :cond, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xB3, mnemonic: "JLTI", trailing: :s, a: :read, b: :immediate, low: 0, high: 255, flow: :cond, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xB4, mnemonic: "ADDOI", trailing: :k, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 
 # FAULT n ends the process with the language fault whose number is n (`fault`

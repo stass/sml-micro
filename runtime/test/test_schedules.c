@@ -2767,18 +2767,20 @@ test_fault_in_run(smlm_unit_t *unit)
 
 /*
  * A run that ends in each row that compares and branches, taken and not: LI
- * and ADDOI, then the branch, a run of three; then LI, which a taken branch
- * skips, and HALT.  Slot 0 is 1 or 2 at the branch and what it is compared
- * with is 2: slot 1, which the LI loads, or a number.  Under every first
- * quantum from 0 to 6, then quanta of MAXSTEP, every call in every mode of
- * a lineup agrees with the single-step reference.  With advances, a first
- * quantum of 3 pays the run by one charge and stops at the check point after
- * the branch, whichever way it went.  A branch taken for a plain step would
- * carry the advance on to the HALT: a quantum of 3 would not pay it.
+ * and ADDOI, then the branch, a run of the price RUN; then LI, which a taken
+ * branch skips, and HALT.  Slot 0 is 1 or 2 at the branch and what it is
+ * compared with is 2: slot 1, which the LI loads, or a number.  Under every
+ * first quantum up to RUN and 3 more, past the HALT, then quanta of MAXSTEP,
+ * every call in every mode of a lineup agrees with the single-step reference.
+ * With advances, a first quantum of RUN pays the run by one charge and stops
+ * at the check point after the branch, whichever way it went.  A branch taken
+ * for a plain step would carry the advance on to the HALT: a quantum of RUN
+ * would not pay it.
  */
 static void
 test_run_ends_in_branch(smlm_unit_t *unit)
 {
+	enum { RUN = 1 + 1 + 2 };	/* LI, ADDOI and the branch */
 	static const struct {
 		uint32_t	op, b, k;
 		bool		taken;
@@ -2808,7 +2810,7 @@ test_run_ends_in_branch(smlm_unit_t *unit)
 		emit(&program, SMLM_ISA_OPCODE_LI, 2, 0, 7);
 		emit(&program, SMLM_ISA_OPCODE_HALT, 2, 0, 0);
 		sections = sections_of(&program);
-		for (q = 0; q <= 6; q++) {
+		for (q = 0; q <= RUN + 3; q++) {
 			quanta[0] = q;
 			for (i = 1; i < COUNT(quanta); i++)
 				quanta[i] = SMLM_ISA_MAXSTEP;
@@ -2827,7 +2829,7 @@ test_run_ends_in_branch(smlm_unit_t *unit)
 		}
 
 		SMLM_CHECK(unit, open_program(&program, &p));
-		got = call(&in, &p, 3);
+		got = call(&in, &p, RUN);
 		SMLM_CHECK(unit, got.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    got.needed.raw == 1 && got.left.raw == 0);
 		SMLM_CHECK_EQ(unit, (intmax_t)p.work.run_charges,

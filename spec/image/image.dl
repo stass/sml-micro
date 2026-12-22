@@ -36,7 +36,7 @@ constant(name: :import_abi, value: 1).     # the only one
 # new digest. A digest restated beside the old version passes, so the two
 # stand on one line, where such an edit shows.
 relation instruction_set(minor: 0..255, table: string) one.
-instruction_set(minor: 1, table: "8aa05e0314d3fcb56fd582b700da1fdd9568152d071e48fe07ceedcaa9683eef").
+instruction_set(minor: 2, table: "159b62d9ffb9ce9c57c4cdba6a16f10e7f9fa39af4a5eb678f52b45cf1db4d6d").
 
 # A fixed-size record layout: the header and the directory record.
 relation layout(name: symbol, bytes: integer) lone per name.

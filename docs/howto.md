@@ -2690,7 +2690,7 @@ each test's comment names its seed).
   `fault_range_not_the_faults`: a new fault = a `fault` row + FAULT's
   `high`; vector cases = one process per
   function, a faulting function still ends in HALT (`runs_off_end`); run
-  of a process stops at fuel 64 (`bound`): a vector function fits in it; a
+  of a process stops at fuel 96 (`explore`): a vector function fits in it; a
   program case joins `samples.rb` `PROGRAM_CASES` -> runtime admission +
   process vectors + fuzz seeds (fuzz input's function table cap
   `SMLM_FUZZ_MAX_TABLE` = 63 functions)),

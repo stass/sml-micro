@@ -87,7 +87,8 @@ let image_with_code () =
   Alcotest.(check string) "magic" "SMLM" (String.sub image 0 4);
   Alcotest.(check (list int))
     "header"
-    [ 1; 1; header_bytes; String.length image; 0; header_bytes; 7; 1; 0; 1 ]
+    [ Image.major_version; Image.minor_version; header_bytes; String.length image; 0;
+      header_bytes; 7; 1; 0; 1 ]
     [ Char.code image.[4]; Char.code image.[5]; u16 image 6; u32 image 8;
       u32 image 12; u32 image 16; u16 image 20; u16 image 22; u16 image 24;
       u16 image 26 ];

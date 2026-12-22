@@ -4,14 +4,14 @@
 
 # Header, 32 bytes
 53 4D 4C 4D              # magic
-01 01                    # major, minor
+01 02                    # major, minor
 20 00                    # header bytes
 74 00 00 00              # total bytes
 00 00 00 00              # required features
 20 00 00 00              # directory offset
 07 00 01 00              # section count, cost profile
 00 00 01 00              # process class count, import ABI
-85 09 A6 0A              # CRC32
+36 7E 14 6A              # CRC32
 
 # Directory: seven records of kind, flags, offset, bytes
 01 00 00 00 74 00 00 00 00 00 00 00

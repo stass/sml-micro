@@ -135,7 +135,7 @@ class TestIsa < Minitest::Test
     assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD RESERVE TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
-    assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xB3, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal 10, m.rows(:family).count
     assert_equal [*0..10, *12..15], m.rows(:family_of, family: :bringup).map(&:number).sort
@@ -600,7 +600,7 @@ class TestIsa < Minitest::Test
     # stops out of fuel needing 16; a quantum of 16 runs it.
     assert_equal [[:out_of_fuel, 14, 16, 1], [:out_of_fuel, 15, 16, 1]], calls(m, :ret_thirteen, "u15")[0, 2]
     assert_equal [[:out_of_fuel, 15, 16, 1], [:returned, 0, 0, 17]], calls(m, :ret_thirteen, "u16")[0, 2]
-    assert_equal [[:returned, 47, 0, 17]], calls(m, :ret_thirteen, "whole")
+    assert_equal [[:returned, 79, 0, 17]], calls(m, :ret_thirteen, "whole")
   end
 
   # The counts and spans of RET: a count above its top is refused before a
@@ -670,7 +670,7 @@ class TestIsa < Minitest::Test
     assert_equal [0, 0, 0x0200_0006, 5, 6, 0, 0, 0], stack_at(m, :call_sum, 5)
     assert_equal [5, 6], slots(m, :call_sum, 5)
     assert_equal [11, 0, 0x0200_0006, 11, 6, 0, 0, 0], stack_at(m, :call_sum, 14)
-    assert_equal [[:returned, 50, 0, 14]], calls(m, :call_sum, "whole")
+    assert_equal [[:returned, 82, 0, 14]], calls(m, :call_sum, "whole")
     # The CALL costs 3, and it ends the call of the interpreter only when
     # the next step does not fit.
     assert_equal [[:out_of_fuel, 1, 3, 2], [:out_of_fuel, 0, 1, 5]], calls(m, :call_sum, "u3")[0, 2]
@@ -689,7 +689,7 @@ class TestIsa < Minitest::Test
     assert_equal [0, record, 0, record, 0, record, 0, 0], stack_at(m, :call_deep, 12)
     assert_equal stack_at(m, :call_deep, 9), stack_at(m, :call_deep, 12)
     assert_equal :stack_limit, m.fetch(:fault_name, proc: :call_deep).fault
-    assert_equal [[:faulted, 52, 0, 12]], calls(m, :call_deep, "whole")
+    assert_equal [[:faulted, 84, 0, 12]], calls(m, :call_deep, "whole")
   end
 
   # TAILCALL r2,2,1 moves its two words to slots 0 and 1 and continues in
@@ -720,7 +720,7 @@ class TestIsa < Minitest::Test
     assert_equal [0, 2, 2, 2, 5, 5, 2, 0, 0, 0, 4, 4, 0, 0], bases(m, :two_levels)
     assert_equal [0, 0x0100_0022, 0, 0, 0x0200_0006, 11, 6, 0, 0, 0], stack_at(m, :two_levels, 13)
     assert_equal [15, 0x0100_0022, 11, 0x0300_0027, 15, 15, 6, 0, 0, 0], stack_at(m, :two_levels, 31)
-    assert_equal [[:returned, 33, 0, 31]], calls(m, :two_levels, "whole")
+    assert_equal [[:returned, 65, 0, 31]], calls(m, :two_levels, "whole")
   end
 
   # Two LIs, then a TAILCALL of
@@ -804,7 +804,7 @@ class TestIsa < Minitest::Test
     assert_equal [[:out_of_fuel, 0, 1, 1]], calls(m, :fault_bounds, "one")
     # A call of an ended process pays nothing and answers its end again.
     assert_equal [[:faulted, 0, 0, 2]] + [[:faulted, 2, 0, 2]] * 2, calls(m, :fault_bounds, "twos")
-    assert_equal [[:faulted, 62, 0, 2]], calls(m, :fault_bounds, "whole")
+    assert_equal [[:faulted, 94, 0, 2]], calls(m, :fault_bounds, "whole")
     assert_equal [[:out_of_fuel, 0, 1, 0]], calls(m, :fault_unreachable, "zero")
     assert_equal [[:faulted, 0, 0, 1]], calls(m, :fault_unreachable, "one")
   end
@@ -1560,19 +1560,19 @@ class TestIsa < Minitest::Test
 
   # A branch to the first instruction of its function and one to the last: the
   # counter in r0 stops at the limit, and the LI that the forward branch skips
-  # leaves r4 at 0. A branch to itself pays 1 a step and changes nothing, for
+  # leaves r4 at 0. A branch to itself pays 2 a step and changes nothing, for
   # as long as the fuel lasts.
   def test_branch_ends
     m = model("compare_branch")
     { ends_jeq: [2, 1], ends_jlt: [2, 2], ends_jeqi: [2, 1], ends_jlti: [2, 2] }.each do |proc, (count, limit)|
       spent, pc, status = ending(m, proc)
-      assert_equal [8, 10, :halted], [spent, pc - points(m, proc)[0][1], status], proc
+      assert_equal [11, 10, :halted], [spent, pc - points(m, proc)[0][1], status], proc
       assert_equal [count, limit, 0, 0, 0], last_slots(m, proc), proc
     end
     %i[self_jeq self_jlt self_jeqi self_jlti].each do |proc|
       loads = proc == :self_jlt ? 1 : 0
       at = points(m, proc).drop(loads)
-      assert_equal (loads..64).to_a, at.map(&:first), proc
+      assert_equal (loads..96).step(2).to_a, at.map(&:first), proc
       assert_equal [at[0].drop(1)], at.map { _1.drop(1) }.uniq, proc
       assert_equal [0, loads], last_slots(m, proc), proc
     end
@@ -1587,7 +1587,7 @@ class TestIsa < Minitest::Test
     slots = last_slots(m, :branch_wide)
     assert_equal [5, 9, 0, 1, 0, 1, 0, 0, 1, 6], slots[0, 10]
     assert_equal [6, 4], slots[254, 2]
-    assert_equal [5, :halted], ending(m, :branch_one_slot).values_at(0, 2)
+    assert_equal [9, :halted], ending(m, :branch_one_slot).values_at(0, 2)
   end
 
   # Each sum of integer_vectors.rb in its slot, its source as it was; and
@@ -1928,7 +1928,7 @@ class TestIsa < Minitest::Test
       halted = runs.index { _1.first == :halted }
       assert_equal 13, runs[halted].last, "quantum #{g}"
       assert_equal [[:halted, g, 0, 13]] * (runs.size - halted - 1), runs[(halted + 1)..], "quantum #{g}"
-      assert_equal [[64 / g, 13]], final(m, :golden, "u#{g}"), "quantum #{g}"
+      assert_equal [[[64, 96 / g].min, 13]], final(m, :golden, "u#{g}"), "quantum #{g}"
     end
   end
 
@@ -1962,7 +1962,7 @@ class TestIsa < Minitest::Test
     assert_equal [[:yielded, 14, 0, 2]], calls(m, :yield, "sixteen")
     assert_equal [[:yielded, 14, 0, 2], [:out_of_fuel, 0, 1, 2]], calls(m, :yield, "sixteen_zero")
     assert_equal [[:yielded, 14, 0, 2], [:halted, 15, 0, 3]], calls(m, :yield, "sixteens")
-    assert_equal [[:yielded, 62, 0, 2]], calls(m, :yield, "whole")
+    assert_equal [[:yielded, 94, 0, 2]], calls(m, :yield, "whole")
     assert_equal [[0, 0, :ready], [1, 2, :ready], [2, 3, :ready], [3, 3, :halted]], points(m, :yield)
   end
 
@@ -1990,7 +1990,7 @@ class TestIsa < Minitest::Test
     assert_equal [[0, 0, :ready], [2, 0, :faulted]], points(m, :leave_unopened)
     assert_equal :region_limit, m.fetch(:fault_name, proc: :leave_unopened).fault
     assert_equal [[:out_of_fuel, 1, 2, 0]], calls(m, :leave_unopened, "one")
-    assert_equal [[:faulted, 62, 0, 2]], calls(m, :leave_unopened, "whole")
+    assert_equal [[:faulted, 94, 0, 2]], calls(m, :leave_unopened, "whole")
   end
 
   def test_regions_and_marks
@@ -2083,10 +2083,10 @@ class TestIsa < Minitest::Test
     assert_equal [2, 2, :halted], ending(m, :two)
     assert_equal 9, m.fetch(:halt_value, proc: :two).value
     loop_points = points(m, :two_1)
-    assert_equal (0..64).to_a, loop_points.map(&:first)
-    assert_equal (0..64).map { [_1.even? ? 3 : 4, :ready] }, loop_points.map { _1.drop(1) }
-    assert_equal [[0, 0]], (0..64).map { slots(m, :two_1, _1) }.uniq
-    assert_equal [[:out_of_fuel, 0, 1, 64]], calls(m, :two_1, "whole")
+    assert_equal (0..96).to_a, loop_points.map(&:first)
+    assert_equal (0..96).map { [_1.even? ? 3 : 4, :ready] }, loop_points.map { _1.drop(1) }
+    assert_equal [[0, 0]], (0..96).map { slots(m, :two_1, _1) }.uniq
+    assert_equal [[:out_of_fuel, 0, 1, 96]], calls(m, :two_1, "whole")
     assert_equal [], m.rows(:halts, proc: :two_1).to_a
   end
 
@@ -2098,7 +2098,7 @@ class TestIsa < Minitest::Test
     assert_equal [[2, :ready]], points(m, :jmps).drop(1).map { _1.drop(1) }.uniq
     assert_equal [[0]], (0..64).map { slots(m, :jmps, _1) }.uniq
     assert_equal [[:out_of_fuel, 0, 1, 0]], calls(m, :jmps, "zero")
-    assert_equal [[:out_of_fuel, 0, 1, 64]], calls(m, :jmps, "whole")
+    assert_equal [[:out_of_fuel, 0, 1, 96]], calls(m, :jmps, "whole")
   end
 
   # ---- broken variants: each declaration and constraint of the run fires ------
@@ -2258,8 +2258,8 @@ class TestIsa < Minitest::Test
         [[:duplicate, :quantum, { sched: "same", index: 1 }]],
       %(sched(name: "many") { #{(1..65).map { "quantum(index: #{_1}, size: 0)." }.join(' ')} }) =>
         [[:violation, :schedule_above_call_bound, { s: "many", n: 65, m: 64 }]],
-      %(sched(name: "long") { quantum(index: 1, size: 64). quantum(index: 2, size: 1). }) =>
-        [[:violation, :schedule_above_fuel_bound, { s: "long", t: 65, m: 64 }]],
+      %(sched(name: "long") { quantum(index: 1, size: 96). quantum(index: 2, size: 1). }) =>
+        [[:violation, :schedule_above_fuel_bound, { s: "long", t: 97, m: 96 }]],
       # The call after the gap has no call before it to start from.
       %(sched(name: "gap") { quantum(index: 1, size: 1). quantum(index: 3, size: 1). }) =>
         [[:violation, :quantum_gap, { s: "gap", i: 3, j: 2 }], [:missing, :call, { proc: :x, sched: "gap", index: 3 }]],
