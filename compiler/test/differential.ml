@@ -931,8 +931,17 @@ let stop_shown compiled = function
 
 let shown places = String.concat " <- " (List.map Place.describe places)
 
-(* Whether two builds of one program name one construct by [a] and [b]. *)
-let same_place (a : Place.t) (b : Place.t) = Place.describe a = Place.describe b
+(* Whether two builds of one program name one construct by [a] and [b].  A
+   stop in a [while] names the function that holds the loop where the loop is
+   built in place, and the loop where it is a function of its own.  So where
+   one names a loop, the construct must lie in that loop, and the function the
+   other names is not compared. *)
+let same_place (a : Place.t) (b : Place.t) =
+  let in_loop (place : Place.t) =
+    Core_name.is_loop place.written_in
+    && within (Core_name.func_span place.written_in) place.span
+  in
+  a.span = b.span && (Place.describe a = Place.describe b || in_loop a || in_loop b)
 
 (* Whether the stop [copied] of a build with copies shows every place that
    [kept] shows, of the same program with every call kept, in its order, the
@@ -1408,7 +1417,25 @@ let written_programs : (string * Program_gen.ty * string) list =
      [real], assigned whole; a ref of a list, of a boxed datatype; a ref of
      a ref; a ref of [unit], whose read and write move nothing; and an
      assignment of constants, loaded into scratch words first. *)
-  [ (* What a call given a copy of its callee must keep: arguments that
+  [ (* The [fn] and the call that raises its arity both hold the loop.  Where a
+       build keeps both, the loop is a function of its own; where it keeps one,
+       the loop is made where it stands. *)
+    ( "a fault in a function built in place in a while of a function that returns a fn",
+      Integer I32,
+      "fun h (z : int) = fn (n : int) =>\n\
+      \  let val i = ref 0 in\n\
+      \    while !i < 1 do\n\
+      \      let fun once (y : int) = y div n in i := once (!i) end;\n\
+      \    !i end\n\
+       fun main () = let val r = ref 0 in h 0 (!r) + h 2 (!r) end\n" );
+    ( "a fault in a while of a function that returns a fn",
+      Integer I32,
+      "fun h (f : int -> unit) = fn (n : int, a : int array) =>\n\
+      \  let val i = ref 0 in\n\
+      \    while !i < n do (f 1; f 2; Array.update (a, 3, 0); i := !i + 1); !i end\n\
+       fun main () =\n\
+      \  h (fn _ => ()) (0, Array.array (1, 0)) + h (fn _ => ()) (1, Array.array (1, 0))\n" );
+    (* What a call given a copy of its callee must keep: arguments that
        write, in their order and once; a callee with a loop of its own, one
        that opens a region, one that calls another small one; and a fault
        in a callee after its caller has written. *)

@@ -1,12 +1,25 @@
-item(id: :stop_comparison_residuals, title: "Four checks the comparison of stops between copies on and off does not make", severity: :low) {
+item(id: :stop_comparison_residuals, title: "Checks the comparison of stops between builds does not make", severity: :low) {
   body(text: """
     The differential suite holds the places a fault shows with functions copied to those it shows
-    with every call kept. Of the 104 stops it compares on 2,000 generated programs one is in a copy,
-    so the six written programs carry the check: the generator writes few small functions that
-    fault. Left out besides: a place shown in addition is accepted wherever it stands, so on
-    generated programs a link added at a tail call passes, and only the written programs catch it;
-    the written programs have no region block and no nested function reached from two tail calls;
-    and the runner does not compare a fault's frames between its modes and schedules, whose ends
-    it compares otherwise.
+    with every call kept. Of the 196 stops of 2,000 generated programs 15 are in a copy,
+    beside those of six written programs. Left out besides: a place shown in addition is accepted
+    wherever it stands, so on generated programs a link added at a tail call passes, and only the
+    written programs catch it; the written programs have no region block and no nested function
+    reached from two tail calls; and the runner does not compare a fault's frames between its modes
+    and schedules, whose ends it compares otherwise.
+
+    A stop in a `while` that is a function of its own in one build is held to the other's by its
+    span, which must lie in the loop, and not by the function the other names
+    (`stop_names_shared_while`), so a wrong host's name passes there. Do: put the
+    written program of that shape ("a fault in a while of a function that returns a fn") among the
+    programs whose stops are written out for each build, and check that two places of different
+    functions, or a loop and a place outside it, are refused.
+
+    A build with copies whose calls differ from the run as written is held to the same build with
+    every call kept. A stage that refuses a build gives up its code and its copies together, so one
+    of the two can fall back without the other, and their calls then differ in a correct compiler.
+    No program is known that does it. And where the build with most functions copied is the same as
+    the chosen one, its stop is counted without asking whether the chosen run gave a verdict, so the
+    count can be a little high.
   """).
 }

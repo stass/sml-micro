@@ -1,0 +1,14 @@
+item(id: :stop_names_shared_while, title: "A stop in a `while` that two calls reach names `while` and not the function that holds it", severity: :low) {
+  body(text: """
+    `Place` says that a construct of a `while` is written in the function that holds the loop. That
+    holds where the loop is built as blocks of its host (`Ssa_build` reads `Core_name.is_loop`
+    there). A loop that two calls reach is a function of its own, and a stop in it prints
+    `in while`, then the call that entered the loop: in a function that returns a `fn` holding the
+    loop, both the `fn` and the call that arity raising made direct reach it. So the same fault
+    prints a different function under different choices. The location is right in each; the
+    differential suite compares places by it where either is in a loop. Do: give the loop's name
+    the function it is written in when lowering makes it, and print that, or say in `Place` that a
+    loop that is a function of its own is named `while`. Found by a generated program that gives
+    functions to such a loop.
+    """).
+}
