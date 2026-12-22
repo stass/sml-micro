@@ -168,7 +168,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
       | None, None -> Con (con.index, None)
       | Some ty, Some arg -> Con (con.index, Some (of_value ty arg))
       | None, Some _ | Some _, None -> mismatch ())
-  | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> object_result ()
+  | Text | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> object_result ()
   | Float format -> (
       match value with
       | Float pattern when Float_pattern.format pattern = format -> Flt pattern
@@ -198,7 +198,7 @@ type layouts = {
 let rec datatypes_of (ty : Program_gen.ty) found =
   match ty with
   | Integer _ | Float _ | Bool -> found
-  | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> object_result ()
+  | Text | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> object_result ()
   | Tuple tys -> List.fold_left (fun found ty -> datatypes_of ty found) found tys
   | Data datatype ->
       if List.mem_assoc datatype.datatype_name found then found
@@ -223,7 +223,7 @@ let rec leaves instances (ty : Program_gen.ty) : Core_type.leaf list =
   | Tuple tys -> List.concat_map (leaves instances) tys
   | Data datatype -> [ Datatype (instance instances datatype) ]
   | Float format -> [ Float format ]
-  | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> object_result ()
+  | Text | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> object_result ()
 
 let layouts_of ty =
   let datatypes = datatypes_of ty [] in
@@ -320,7 +320,7 @@ let rec decode layouts (ty : Program_gen.ty) words =
       in
       (Tup (List.rev parts), words)
   | Data datatype -> decode_data layouts datatype words
-  | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> object_result ()
+  | Text | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> object_result ()
   | Float F32 ->
       let word, words = next words in
       (Flt (Float_pattern.of_bits F32 (Int64.of_int word)), words)

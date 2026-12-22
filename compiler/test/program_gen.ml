@@ -26,14 +26,16 @@
    it, so the lowering tests, which floats do not reach yet, see the same
    programs.
 
-   With [~objects:true] the types include objects as well: lists, refs,
-   arrays, vectors and functions, and datatypes whose constructors carry
+   With [~objects:true] the types include objects as well: texts, lists,
+   refs, arrays, vectors and functions, and datatypes whose constructors carry
    them.  They are built (list literals and [::], [ref], [Array.array],
    [Vector.fromList], [fn] closing over the variables in scope, and a
    function declared without fuel named as a value) and read back
    ([case] over [[]] and [::], [!], [Array.sub], [Vector.sub], the
    lengths, application, and an assignment or [Array.update] of a ref or
-   array in scope before an expression).  A function declared without
+   array in scope before an expression).  A text is a literal, two joined
+   by [^] or the start of one ([substring]); it is compared by every
+   operator, matched with literals and measured ([size]).  A function declared without
    fuel may be curried, [fun f params last = e] or [fun f params = fn
    last => e] (its body one [fn]); it is called with all its arguments
    ([f params last]), with its first group only, or named as a value.  A
@@ -149,6 +151,7 @@ type ty =
   | Bool
   | Tuple of ty list
   | Data of datatype
+  | Text  (** [string] *)
   | List of ty
   | Ref of ty
   | Array of ty
@@ -334,6 +337,7 @@ let rec ast_ty_gen : ty -> Ast.ty Gen.t = function
         (fun tys -> node (Ast.Ty_tuple tys))
         (Gen.flatten_list (List.map ast_ty_gen components))
   | Data datatype -> Gen.return (named_ty datatype.datatype_name)
+  | Text -> Gen.return (named_ty "string")
   | List element -> container_ty_gen "list" element
   | Ref element -> container_ty_gen "ref" element
   | Array element -> container_ty_gen "array" element
@@ -359,6 +363,7 @@ let rec allowed objects = function
         (fun { argument; _ } ->
           Option.fold ~none:true ~some:(allowed objects) argument)
         datatype.constructors
+  | Text -> objects <> No_objects
   | List element | Ref element | Array element | Vector element ->
       objects <> No_objects && allowed objects element
   | Arrow { domain; range } ->
@@ -377,6 +382,7 @@ let rec ty_gen ~floats ~objects datatypes depth =
         (1, Gen.map (fun ty -> Ref ty) (element Without_functions));
         (1, Gen.map (fun ty -> Array ty) (element Without_functions)) ]
   in
+  let texts = if objects = No_objects then [] else [ (2, Gen.return Text) ] in
   let functions =
     if depth <= 0 || objects <> With_functions then []
     else
@@ -389,7 +395,7 @@ let rec ty_gen ~floats ~objects datatypes depth =
   in
   Gen.oneof_weighted
     (plain_ty_weights ~floats ~objects drawable depth
-    @ containers @ functions)
+    @ texts @ containers @ functions)
 
 (* The weights of the types other than objects. *)
 and plain_ty_weights ~floats ~objects datatypes depth =
@@ -433,17 +439,22 @@ let is_enum datatype =
     (fun { argument; _ } -> Option.is_none argument)
     datatype.constructors
 
-(* The types [=] applies to: integers, [bool] and enums. *)
-let equality_types datatypes =
+(* [string], where objects may be drawn. *)
+let text_types cx = if cx.objects = No_objects then [] else [ Text ]
+
+(* The types [=] applies to: integers, [bool], [string] and enums. *)
+let equality_types cx =
   List.map (fun integer -> Integer integer) integers
-  @ [ Bool ]
+  @ [ Bool ] @ text_types cx
   @ List.filter_map
       (fun datatype -> if is_enum datatype then Some (Data datatype) else None)
-      datatypes
+      cx.datatypes
 
-(* The types ordering applies to: integers, and floats when [cx.floats]. *)
+(* The types ordering applies to: integers, [string], and floats when
+   [cx.floats]. *)
 let ordered_types cx =
   List.map (fun integer -> Integer integer) integers
+  @ text_types cx
   @
   if cx.floats then List.map (fun format -> Float format) float_formats
   else []
@@ -523,6 +534,17 @@ let float_literal_exp_gen ~typed_by_context format =
   | Types.F64 -> optional
   | F32 -> if typed_by_context then optional else constrained exp (Float format)
 
+(* A text literal, one of a few, so that two drawn apart are often equal or
+   share a prefix: of up to two words and one byte, and with bytes above 127. *)
+let text_literal_gen =
+  Gen.map
+    (fun text ->
+      match Source_text.of_utf_8 text with
+      | Some text -> Ast.String text
+      | None -> invalid_arg "Program_gen: a literal that is not UTF-8")
+    (Gen.oneof_list
+       [ ""; "a"; "b"; "ab"; "abcd"; "abce"; "abcdefgh"; "abcdefghi"; "\xC3\xA9"; "ab\xC3\xA9" ])
+
 (* Patterns *)
 
 (* A pattern before its binders are named. *)
@@ -592,6 +614,13 @@ and refined_cover_gen depth = function
          values as eight.  Up to eight, so that a switch's search splits
          its keys. *)
       let+ literals = Gen.list_size (Gen.int_range 1 8) (literal_gen integer)
+      and+ last = catch_all_gen ty in
+      List.map
+        (fun literal -> Literal_pattern literal)
+        (List.sort_uniq compare literals)
+      @ [ last ]
+  | Text as ty ->
+      let+ literals = Gen.list_size (Gen.int_range 1 5) text_literal_gen
       and+ last = catch_all_gen ty in
       List.map
         (fun literal -> Literal_pattern literal)
@@ -684,7 +713,7 @@ let rec borrows ty =
   | Integer _ | Float _ | Bool -> false
   | Tuple components -> List.exists borrows components
   | Data datatype -> not (is_enum datatype)
-  | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> true
+  | Text | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> true
 
 (* [cx] with [bindings] in scope that may borrow from a region in scope:
    those of a type that borrows are locals, the rest plain values. *)
@@ -768,7 +797,7 @@ let placeable_constructors datatype =
   let wide = function
     | Integer (I64 | U64) | Float F64 -> true
     | Integer (I8 | I16 | I32 | U8 | U16 | U32) | Float F32 | Bool | Tuple _
-    | Data _ | List _ | Ref _ | Array _ | Vector _ | Arrow _ ->
+    | Data _ | Text | List _ | Ref _ | Array _ | Vector _ | Arrow _ ->
         false
   in
   List.filter
@@ -777,7 +806,7 @@ let placeable_constructors datatype =
       | Some (Tuple components) ->
           List.length (List.filter wide components) >= 2
       | Some
-          ( Integer _ | Float _ | Bool | Data _ | List _ | Ref _ | Array _
+          ( Integer _ | Float _ | Bool | Data _ | Text | List _ | Ref _ | Array _
           | Vector _ | Arrow _ )
       | None ->
           false)
@@ -786,7 +815,7 @@ let placeable_constructors datatype =
 (* The domain and range of a function type. *)
 let arrow = function
   | Arrow { domain; range } -> Some (domain, range)
-  | Integer _ | Float _ | Bool | Tuple _ | Data _ | List _ | Ref _ | Array _
+  | Integer _ | Float _ | Bool | Tuple _ | Data _ | Text | List _ | Ref _ | Array _
   | Vector _ ->
       None
 
@@ -851,7 +880,9 @@ type form =
   | Fn_form of { domain : ty; range : ty }
   | Deref  (** [!] of a ref *)
   | Subscript  (** [Array.sub] or [Vector.sub] *)
-  | Length  (** of a list, an array or a vector *)
+  | Join  (** [^] *)
+  | Cut  (** [substring] from the start *)
+  | Length  (** of a list, an array, a vector or a text *)
   | Application  (** of a function value *)
   | Full_call of { signature : signature; last : ty }
       (** [f args last] of a function whose result is a function *)
@@ -871,6 +902,7 @@ let shaped_forms = function
   | Bool -> [ (3, Comparison); (2, Equality); (1, Andalso); (1, Orelse) ]
   | Tuple components -> [ (2, Tuple_form components) ]
   | Data datatype -> [ (2, Construction datatype) ]
+  | Text -> [ (2, Join); (1, Cut) ]
   | List element -> [ (3, List_form element) ]
   | Ref element -> [ (2, Ref_form element) ]
   | Array element -> [ (2, Array_form element) ]
@@ -888,7 +920,7 @@ let mutable_values cx =
       match ty with
       | Ref element -> Some (name, Ref_cell element)
       | Array element -> Some (name, Array_cells element)
-      | Integer _ | Float _ | Bool | Tuple _ | Data _ | List _ | Vector _
+      | Integer _ | Float _ | Bool | Tuple _ | Data _ | Text | List _ | Vector _
       | Arrow _ ->
           None)
     (cx.values @ cx.locals)
@@ -1047,6 +1079,7 @@ let rec width = function
   | Integer (I8 | I16 | I32 | U8 | U16 | U32) | Float F32 | Bool | List _
   | Ref _ | Array _ | Vector _ | Arrow _ ->
       1
+  | Text -> 3
   | Tuple components ->
       List.fold_left (fun sum ty -> sum + width ty) 0 components
   | Data { constructors; _ } ->
@@ -1117,7 +1150,7 @@ let basis_loop_gen cx =
     match container with
     | List _ -> [ map; filter ]
     | Array _ -> [ appi; foldli; modify ]
-    | Integer _ | Float _ | Bool | Tuple _ | Data _ | Ref _ | Vector _
+    | Integer _ | Float _ | Bool | Tuple _ | Data _ | Text | Ref _ | Vector _
     | Arrow _ ->
         [ map; appi; foldli ]
   in
@@ -1157,7 +1190,7 @@ type given_kind =
 
 (* Whether two values of [ty] can be compared, by order or by equality. *)
 let comparable cx ty =
-  List.mem ty (ordered_types cx) || List.mem ty (equality_types cx.datatypes)
+  List.mem ty (ordered_types cx) || List.mem ty (equality_types cx)
 
 let construct_gen argument_gen constructor =
   match constructor.argument with
@@ -1201,9 +1234,11 @@ let index_gen =
   Gen.oneof_weighted
     [ (6, Gen.return 0); (3, Gen.return 1); (1, Gen.int_range 2 3) ]
 
-(* The type of a value that a loop carries. *)
+(* The type of a value that a loop carries: of two words at most. *)
 let carried_ty_gen cx =
-  let* element = Gen.oneof_list (ordered_types cx) in
+  let* element =
+    Gen.oneof_list (List.filter (fun ty -> width ty <= 2) (ordered_types cx))
+  in
   Gen.oneof_list [ element; List element ]
 
 (* A variable or a constant. *)
@@ -1232,6 +1267,7 @@ and constant_gen cx = function
   | Data datatype ->
       let* constructor = Gen.oneof_list datatype.constructors in
       construct_gen (leaf_gen (fixed cx)) constructor
+  | Text -> Gen.map (fun literal -> node (Ast.Literal literal)) text_literal_gen
   | List element as ty ->
       let* elements = Gen.list_size length_gen (leaf_gen cx element) in
       list_literal cx ty elements
@@ -1277,7 +1313,7 @@ and form_gen cx depth ty form =
       let operators =
         match ty with
         | Float _ -> float_operators
-        | Integer _ | Bool | Tuple _ | Data _ | List _ | Ref _ | Array _
+        | Integer _ | Bool | Tuple _ | Data _ | Text | List _ | Ref _ | Array _
         | Vector _ | Arrow _ ->
             arithmetic_operators
       in
@@ -1297,7 +1333,7 @@ and form_gen cx depth ty form =
       infix operator left right
   | Equality ->
       let operand = exp_gen (unfixed cx) (depth - 1) in
-      let* operand_ty = Gen.oneof_list (equality_types cx.datatypes) in
+      let* operand_ty = Gen.oneof_list (equality_types cx) in
       let+ operator = Gen.oneof_list [ Infix.Equal; Not_equal ]
       and+ left = operand operand_ty
       and+ right = operand operand_ty in
@@ -1359,6 +1395,12 @@ and form_gen cx depth ty form =
       let+ container = subject_gen cx (depth - 1) container
       and+ index = index_gen in
       apply_basis structure "sub" [ container; int_literal index ]
+  | Join ->
+      let+ left = inner Text and+ right = inner Text in
+      infix Infix.Concat left right
+  | Cut ->
+      let+ whole = inner Text and+ size = index_gen in
+      apply "substring" [ whole; int_literal 0; int_literal size ]
   | Length ->
       (* Nothing fixes the element's type but the container itself. *)
       let* element =
@@ -1373,7 +1415,8 @@ and form_gen cx depth ty form =
       Gen.oneof
         [ length "List" (List element);
           length "Array" (Array element);
-          length "Vector" (Vector element) ]
+          length "Vector" (Vector element);
+          Gen.map (fun exp -> apply "size" [ exp ]) (container Text) ]
   | Application ->
       let* domain = cx_ty_gen cx 0 in
       (* A local closure's result may borrow from what it captured. *)
@@ -1530,7 +1573,7 @@ and placed_gen cx depth region ty =
         (fun list ->
           apply_basis "Vector" "fromListIn" [ name_exp region; list ])
         (stored (List element))
-  | Integer _ | Float _ | Bool | Tuple _ ->
+  | Integer _ | Float _ | Bool | Tuple _ | Text ->
       invalid_arg "Program_gen.placed_gen: a type that builds no object"
 
 and let_gen ?kind cx depth ty =
@@ -1994,7 +2037,7 @@ and given_gen cx depth ~level ~tag ~cell ~parameters ~kind domain range =
       (fun index ty -> (binder_name level (tag + index), ty))
       (match domain with
       | Tuple components -> components
-      | Integer _ | Float _ | Bool | Data _ | List _ | Ref _ | Array _
+      | Integer _ | Float _ | Bool | Data _ | Text | List _ | Ref _ | Array _
       | Vector _ | Arrow _ ->
           [ domain ])
   in
@@ -2212,7 +2255,7 @@ and loop_calls_gen cx depth =
   let* loop = any_loop_gen cx in
   let* leaves_held = leaves_held_gen loop in
   let* cell_drawn = Gen.oneof_list_weighted [ (3, true); (1, false) ] in
-  let comparable_types = ordered_types cx @ equality_types cx.datatypes in
+  let comparable_types = ordered_types cx @ equality_types cx in
   let ty =
     match leaves_held with
     | None -> Gen.oneof_list comparable_types
@@ -2899,6 +2942,17 @@ let shown_gen cx (name, ty) =
   match ty with
   | Integer _ | Float _ | Bool | Tuple _ | Data _ when allowed No_objects ty ->
       Some (Gen.return (exp, ty))
+  | Text ->
+      (* Its size, below zero where it orders after a constant. *)
+      let size = apply "size" [ exp ] in
+      Some
+        (Gen.map
+           (fun literal ->
+             ( if_exp
+                 (infix Infix.Less exp (node (Ast.Literal literal)))
+                 size (apply "~" [ size ]),
+               int_ty ))
+           text_literal_gen)
   | Ref element when allowed No_objects element ->
       Some (Gen.return (apply "!" [ exp ], element))
   | List element when allowed No_objects element ->

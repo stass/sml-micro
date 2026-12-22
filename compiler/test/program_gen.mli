@@ -12,6 +12,7 @@ type ty =
   | Bool
   | Tuple of ty list  (** two or three components *)
   | Data of datatype
+  | Text  (** [string] *)
   | List of ty
   | Ref of ty
   | Array of ty

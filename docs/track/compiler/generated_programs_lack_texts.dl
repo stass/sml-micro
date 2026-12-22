@@ -7,4 +7,5 @@ item(id: :generated_programs_lack_texts, title: "The generator of differential p
     and captures, and observed through a digest, since a result type reaches no object. A
     `bytes` type would share all of it but the literals.
     """).
+  closed(as: :done, note: "Program_gen.ty has Text, drawn where objects are: literals, `^`, `substring` from the start, `size`, every comparison and literal patterns; not `bytes`.").
 }

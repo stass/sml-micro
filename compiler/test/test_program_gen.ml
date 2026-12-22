@@ -71,6 +71,7 @@ let rec shape_of_ty : Program_gen.ty -> shape = function
   | Bool -> Bool_shape
   | Tuple components -> Tuple_shape (List.map shape_of_ty components)
   | Data datatype -> Datatype_shape datatype.datatype_name
+  | Text -> Other_shape "string"
   | List element -> container_shape_of_ty "list" element
   | Ref element -> container_shape_of_ty "ref" element
   | Array element -> container_shape_of_ty "array" element
