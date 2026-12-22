@@ -6,5 +6,10 @@ item(id: :whole_window_field_truncation, title: "A field that fills its window i
     and takes 90 bytes where each rule's own comparison of the window's bits takes 88. An
     unsigned field of the window's width needs no cut (Bit_code.cut_field), and dropping it
     changes the code of the binders of both settings.
+    In a loop over 16-bit words it is one step of seven: bench/ethernet-udp starts 10,894 such
+    truncations in an iteration of 173,506 steps, 6.3% (ruby bench/starts.rb).
     """).
+  idea(name: :no_cut_of_a_whole_window,
+    claim: "Leaving out the truncation of an unsigned field that is its whole window takes 6% off the steps of ethernet-udp and lengthens no program of the tuning group; settled by step counts before and after",
+    verdict: :untested, evidence: "").
 }

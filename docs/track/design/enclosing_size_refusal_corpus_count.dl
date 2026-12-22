@@ -8,6 +8,9 @@ item(id: :enclosing_size_refusal_corpus_count, title: "How often a pattern size 
     No change is proposed: the slice and the match are sound and give the error an offset. When
     the M7 corpus exists, count the layouts that need the slice, and revise the user impact
     line, or bring the refusal to the owner as a scope question, if they are common.
+    In bench/ethernet-udp two layouts met the refusal, both in the code that cuts and
+    damages test frames, none in the parser. With no slice named in the Basis yet, that code puts
+    the length before the frame with a build and matches it from there, one copy more.
     Source: records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (K3).
     """).
   idea(name: :enclosing_size_is_rare, claim: "Fewer than one layout in ten of the M7 parser corpus needs a slice before its match because a size would name an enclosing variable: settled by a count over the corpus",

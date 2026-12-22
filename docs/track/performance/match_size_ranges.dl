@@ -1,0 +1,17 @@
+item(id: :match_size_ranges, title: "A pattern's computed sizes are worked out in 64 bits and tested after every operation, whatever their names can hold", severity: :medium) {
+  body(text: """
+    A size such as words * 4 - 20 with `words:u4` lies between -20 and 40, yet each of its
+    operations is a MULO64 or SUBO64 followed by two LT64 against the bounds of int, each bound
+    two or three constant loads, and the width in bits is one more 64-bit product and sum.
+    The second field of the same pattern whose size names words * 4 computes and tests it again.
+    One iteration of bench/ethernet-udp (ruby bench/starts.rb) spends some 15,900 of its 173,506
+    steps so, 9.2%: some 95 steps for the two sizes of an IPv4 header and 33 for the one of a UDP
+    header, and most of the code of both matches. The least form is one 32-bit operation for
+    each operator, one test for a size that can be negative and one for the presence of the
+    field. build_size_checks is the same want in a build, and Bit_parse.greatest_size a bound
+    both could use.
+  """).
+  idea(name: :narrow_sizes_by_range,
+    claim: "Computing a size in one slot, without the test of int's bounds, wherever the ranges of its names' fields show that no operation leaves int, and once for equal sizes of one pattern, removes at least 7% of the steps of ethernet-udp; settled by its step count before and after",
+    verdict: :untested, evidence: "").
+}

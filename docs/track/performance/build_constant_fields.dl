@@ -11,6 +11,9 @@ item(id: :build_constant_fields, title: "A build's constant fields cost steps th
     the function its code ended in and not the build (the message: frame_over_256_slots_diagnostic).
     A copied view that is a constant has a constant length that no sum folds. Each distinct view a
     build copies takes three scratch words, so one of about 85 is refused in the same way.
+    The IPv4 header of bench/ethernet-udp has eight constant fields among its thirteen. A
+    build of it is 13 PUT and 6 LI of 32 steps, twice for each frame made, 6,272 of 173,506 steps in
+    all (3.6%); six of the constants are neighbors, and joining them would leave 8 PUT.
   """).
   idea(name: :fold_constant_build_fields,
     claim: "Folding a check, a conversion and a byte reversal of a constant where switch folding runs, and joining adjacent constant fields into one write of at most 64 bits, saves steps in the frame programs of the benchmarks; settled by their step counts before and after",

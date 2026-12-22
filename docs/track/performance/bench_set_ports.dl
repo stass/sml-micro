@@ -25,12 +25,12 @@ item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", se
     Ported, each with its check value from the evaluator, the VM and native C in its ORIGIN.md:
     Tak, Towers, Queens, Permute, List, Storage, Bounce, binary-trees, Richards, fannkuch,
     Life, twenty-four, mpuz, Knuth-Bendix, Splay, psdes-random, stream-sieve, Sieve,
-    Mandelbrot, DeltaBlue, Havlak, Boyer, Crypto, NavierStokes, and five of our own: charger,
-    control-loop, frame-decoder, md5, ui. Every program whose needs the compiler meets is
+    Mandelbrot, DeltaBlue, Havlak, Boyer, Crypto, NavierStokes, and six of our own: charger,
+    control-loop, ethernet-udp, frame-decoder, md5, ui. Every program whose needs the compiler meets is
     ported. resource-server, the processes' tuning family, is ours to write when processes
-    exist (bench/README.md, "Tuning and held-out programs"). Json, CBOR,
-    inflate and the frames of Ethernet wait for byte strings, the bit builders or bit parsing in
-    the compiled program; NBody, spectral-norm, CD and RayTrace for a square root
+    exist (bench/README.md, "Tuning and held-out programs"). CBOR and
+    inflate need only bit syntax, which compiles, and are ready to be written. Json waits for
+    byte access in the Basis structure Bytes; NBody, spectral-norm, CD and RayTrace for a square root
     (float_square_root_name); pingpong, cml-sieve, ring and resource-server for processes.
     make check C=bench-programs reruns every port on the evaluator, the VM and native C (Tak
     at smaller arguments of the same value) and compares the check values. A port's smallest

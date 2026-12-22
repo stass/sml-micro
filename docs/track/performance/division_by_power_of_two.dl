@@ -1,0 +1,12 @@
+item(id: :division_by_power_of_two, title: "div and mod by a constant power of two run as a division", severity: :low) {
+  body(text: """
+    `sum div 65536` and `sum mod 65536` at int load the constant in two steps and run DIV and MOD,
+    where an arithmetic shift right by 16 and an and with 0xFFFF give the same floored quotient
+    and remainder for every sum, negative ones included, in one step each. The fold of the
+    internet checksum in bench/ethernet-udp runs each 406 times in an iteration of 173,506 steps:
+    few steps, but each a hardware division, which Armv6-M does not have.
+  """).
+  idea(name: :shift_for_constant_division,
+    claim: "Replacing div and mod by a constant power of two with a shift and an and takes cycles off the programs of the tuning group that divide so on a board without a divider; settled by the count of such divisions over the group and their cycles on the RP2040",
+    verdict: :untested, evidence: "").
+}

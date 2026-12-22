@@ -1,0 +1,14 @@
+item(id: :view_loop_two_counters, title: "A loop over a byte string moves its offset and its length by one step each", severity: :low) {
+  body(text: """
+    The loop `case b of <<x:u16, rest:bytes>> => loop (rest, ...)` keeps the view's owner, offset
+    and length in slots, and every pass adds the field's width to the offset and takes it from
+    the length. In bench/ethernet-udp (ruby bench/starts.rb, one iteration of 173,506 steps) the
+    checksum's loop takes seven steps for two bytes, two of them these additions, and the loops
+    over a view run 13,830 passes: one addition of each is 8.0% of all steps. Only the
+    length is tested, so a loop that compares the offset with where the last whole field can start
+    needs one addition, and its exit computes the length again where a later clause reads it.
+  """).
+  idea(name: :one_counter_for_a_view,
+    claim: "Keeping one of the offset and the length of a view that a loop only shortens from the front saves one step a pass and takes at least 6% of the steps of ethernet-udp, with no program of the tuning group longer; settled by step counts before and after",
+    verdict: :untested, evidence: "").
+}

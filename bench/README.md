@@ -166,17 +166,12 @@ plan whose features it needs, or what it waits on, until it is ported:
 - **M5**: heap data, closures and collection.
 - **square root**: waits on a Basis name for the square root (tracker
   `float_square_root_name`).
-- **M7**: bit syntax.
+- **M7**: byte access in the Basis structure `Bytes`.
 - **M8**: processes and messages.
 - **license**: waits on the owner's decision about its source.
 
-Bit patterns in `case` and the `parse` form compile; a build with bit
-syntax does not, other than a top-level value that is made when the program
-is built. So the telemetry parse is ready, over frames that are top-level
-values. Of the tuning programs, `ethernet-udp` waits on nothing: what it
-parses and what it builds both compile, and the program and its C twin are
-still to be written. `frame-decoder` never waited: it reads arrays of
-bytes.
+Bit patterns in `case`, the `parse` form and builds with bit syntax compile,
+so a program that needs only bit syntax is ready.
 
 ## Tier 1: Are We Fast Yet
 
@@ -292,14 +287,14 @@ and wire formats.
 | Numeric loop, indirect map, tag dispatch | Protocol table | BSD-2-Clause | Integer loops, arrays, datatype dispatch | M4; hand-assembled at B1 | Written |
 | List and tree churn | Protocol table | BSD-2-Clause | Allocation with set survival rates, regions on and off | M5 | Written |
 | Telemetry parse | Protocol table | BSD-2-Clause | Bit syntax over the telemetry frame | ready | Written |
-| Ethernet, IPv4 and UDP | Ours, from RFC 791 and RFC 768 framing | BSD-2-Clause | Bit syntax parse and build, checksums | M7 | Written |
-| CBOR | Ours, from RFC 8949 | BSD-2-Clause | Bit syntax, recursive decode and encode | M7 | Written |
+| ethernet-udp | Ours, from RFC 791 and RFC 768 framing | BSD-2-Clause | Bit syntax over Ethernet, IPv4 and UDP headers, parsed and built; checksums | ported | Written with the SMLMicro program |
+| CBOR | Ours, from RFC 8949 | BSD-2-Clause | Bit syntax, recursive decode and encode | ready | Written |
 | CRC-32 | Protocol table | BSD-2-Clause | Bytes, table and bitwise forms | M5 | Written |
 | control-loop | Ours | BSD-2-Clause | Fixed-point arithmetic, records, calls: a motor's speed and current controllers over a simulated motor | ported | Written with the SMLMicro program |
 | charger | Ours | BSD-2-Clause | A battery charger's state machine: a datatype of states, debounced inputs, timers | ported | Written with the SMLMicro program |
 | frame-decoder | Ours, after RFC 1662 framing | BSD-2-Clause | Byte arrays, byte stuffing, CRC-16, a decoder fed one byte at a time | ported | Written with the SMLMicro program |
 | md5 | Ours, from RFC 1321's description of the algorithm; not from its reference code, nor from MLton's `md5.sml`, whose header states no license | BSD-2-Clause | 32-bit word operations over bytes, tables of constants | ported | Written with the SMLMicro program |
-| inflate | RFC 1951; `puff` [P7] | zlib for `puff` | Bit-level reading, Huffman tables, a large output buffer | M7 | `puff.c`, its `longjmp` exit on short input replaced by a status return like the SMLMicro port's `result`, and marked as altered as its license requires |
+| inflate | RFC 1951; `puff` [P7] | zlib for `puff` | Bit-level reading, Huffman tables, a large output buffer | ready | `puff.c`, its `longjmp` exit on short input replaced by a status return like the SMLMicro port's `result`, and marked as altered as its license requires |
 
 Open decision (tracker `bench_set_ports`): the C baseline of the message
 workloads. WebAssembly interpreters run one thread, so the C version is a
