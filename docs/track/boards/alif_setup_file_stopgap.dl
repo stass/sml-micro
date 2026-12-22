@@ -1,7 +1,7 @@
 item(id: :alif_setup_file_stopgap, title: "The Alif DevKit's J-Link setup file is the owner's script, a stopgap outside every repository", severity: :high) {
   serves(criterion: "inputs for A1").
   tag(name: :stopgap).
-  asks(question: "Where does the J-Link setup script used for the Alif DevKit's HP come from, and under what license? The port's own setup file must write the register that turns the reset handshake off, and its address (0x1A60_0024) is known only from that script; the E3 manual does not name it. If the script may be cited, the port's file takes the register from it; if not, the address stands as a fact seen on the board, with the bring-up record as its source. Recommended: say where it came from").
+idea(name: :aircr_stalls_with_handshake, claim: "An AIRCR reset of the HP with PPU-HP's PTCR bit 0 (WARM_RST_DEVREQEN) set stalls the core, so the setup file's clear of that bit is needed; settled by one attended reset with the bit left set and the core's state read afterward", verdict: :untested, evidence: "").
   body(text: """
     Design 25 ('What the port takes from outside', 'Unattended control') makes every connect
     to the HP through a setup file of the port's own: it names the HP's access port by its
@@ -17,7 +17,11 @@ item(id: :alif_setup_file_stopgap, title: "The Alif DevKit's J-Link setup file i
     it: loads are made by a person, attended, and `make board` on this board waits for the
     port's own file and its qualification with all four findings (plan A1.2). Severity high
     for that reason. Replacing it needs the probe of tracker alif_bringup_probes (idea
-    setup_file_compares_first). An earlier proposal, jlink_connect_identifies_core (a check
+    setup_file_compares_first). The register is PPU-HP's PPU_PTCR: PPU-HP reads as an Arm
+    PPU v1.1 (implementer 0x43B, architecture 0x11), so ARM DEN 0051E 5.2.9 defines it, and
+    bit 0 enables the warm-reset handshake; the setup file clears that bit alone by
+    read-modify-write while the HP is on (records:measurements/2026-12-21-alif-devkit-ppu-ids.md@23a22f5).
+    An earlier proposal, jlink_connect_identifies_core (a check
     after connect that the halted core is the HP), is answered by this file's check.
     """).
 }

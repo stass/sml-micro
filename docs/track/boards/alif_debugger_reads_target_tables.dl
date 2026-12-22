@@ -1,8 +1,11 @@
 item(id: :alif_debugger_reads_target_tables, title: "J-Link follows the target's own debug tables at every connect to the Alif DevKit's HP", severity: :medium) {
   tag(name: :security).
   tag(name: :question).
-  asks(question: "Design 25 commits that a run on the Alif DevKit reads no memory at an address the target supplies. SEGGER's J-Link software follows the core's table of debug components at every connect, so with it the commitment can hold only for the reads the runner itself asks for. Confirm that narrowing as part of keeping J-Link (recommended), or keep the commitment whole, which needs a debugger whose connect reads at fixed addresses only?").
   body(text: """
+    Decided with the owner's decision to keep J-Link for connects and accept its reset
+    (design 20, 'Connects on the Alif bench', 21 December 2026): the commitment covers the
+    reads the runner asks for; the debugger's own walk of the debug tables at connect is part
+    of the accepted tool.
     At a connect J-Link reads the access port's ROM base and walks the table it finds there
     (records:measurements/2026-12-21-alif-e7-hp-attach.md@ddb3797: 'AHB-AP ROM base:
     0xE00FF000' and the list of components). Those addresses come from the target. Design 25
@@ -11,4 +14,5 @@ item(id: :alif_debugger_reads_target_tables, title: "J-Link follows the target's
     owner's to confirm (design 25, 'Risks and open questions'). The target is a development
     board in its open life-cycle state, cabled once.
     """).
+  closed(as: :done, note: "The commitment is narrowed to the runner's own reads as part of the owner's decision to keep J-Link (design 20, 21 December 2026).").
 }
