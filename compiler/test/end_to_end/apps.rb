@@ -162,10 +162,8 @@ module Apps
     end
 
     def other_answers(good)
-      manifest = File.read(File.join(@bench, "binary-trees/app.toml")).sub(/^heap_space_bytes = .*/, "heap_space_bytes = 256")
-      small = File.join(@output, "small.toml")
-      File.write(small, manifest)
-      full = built(small, File.join(@bench, "binary-trees/binary_trees.sml"), "small") or return
+      trees = File.join(@bench, "binary-trees")
+      full = built(File.join(trees, "small_heap.toml"), File.join(trees, "binary_trees.sml"), "small") or return
       check("a fault beside a return", Apps.run(tool("smlm"), good, full), FAULTED, "",
             "smlm: #{full}: its process ended by a fault: heap_limit\n")
 

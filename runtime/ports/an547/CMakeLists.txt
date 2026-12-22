@@ -90,22 +90,37 @@ endforeach()
 smlm_an547_firmware(an547_reset test_reset.c)
 smlm_an547_test(an547_reset 0)
 
-# A compiled program with heap data, the image of bench/richards, which the
-# Makefile builds with smlmc and names in SMLM_RICHARDS_IMAGE: loaded, run by
-# the engine, and held to the count of packets the benchmark defines.
-set(SMLM_RICHARDS_IMAGE "" CACHE FILEPATH "the image of bench/richards")
-if(NOT EXISTS "${SMLM_RICHARDS_IMAGE}")
-	message(FATAL_ERROR "The app test loads the image of bench/richards: set "
-	    "SMLM_RICHARDS_IMAGE to it (make check C=qemu builds it)")
+# The compiled programs of the ports' shared app test (arm-m/test_app.c), in
+# the source that the Makefile has app_images.rb write; and its seeds, a word
+# expected that no program returned, apps never started, and a heap that
+# holds what should fill it, each failing at its own line.
+set(SMLM_APP_IMAGES "" CACHE FILEPATH
+    "The app test's programs, app_images.c as app_images.rb wrote it")
+if(NOT EXISTS "${SMLM_APP_IMAGES}")
+	message(FATAL_ERROR "The app test loads compiled programs: set "
+	    "SMLM_APP_IMAGES to their source (make check C=qemu writes it)")
 endif()
-smlm_an547_firmware(an547_app test_app.c)
-target_include_directories(an547_app PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(an547_app PRIVATE smlm_tables)
-target_compile_definitions(an547_app PRIVATE SMLM_AN547_RESULT=23246u
-    SMLM_AN547_IMAGE="${SMLM_RICHARDS_IMAGE}")
-set_source_files_properties(test_app.c PROPERTIES
-    OBJECT_DEPENDS ${SMLM_RICHARDS_IMAGE})
+function(smlm_an547_app name)
+	smlm_an547_firmware(${name} port_test_an547.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/test_app.c ${SMLM_APP_IMAGES})
+	target_compile_definitions(${name} PRIVATE ${ARGN})
+	target_include_directories(${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_run_lines smlm_tables)
+endfunction()
+function(smlm_an547_app_seed seed line)
+	string(TOUPPER ${seed} definition)
+	smlm_an547_app(an547_app_seed_${seed} SMLM_APP_SEED_${definition})
+	smlm_an547_test(an547_app_seed_${seed} 1)
+	set_tests_properties(qemu_an547_app_seed_${seed} PROPERTIES
+	    PASS_REGULAR_EXPRESSION "${line} [0-9a-f]+")
+endfunction()
+smlm_an547_app(an547_app)
 smlm_an547_test(an547_app 0)
+smlm_an547_app_seed(wrong_word "richards: returned")
+smlm_an547_app_seed(no_start "richards: not ended")
+smlm_an547_app_seed(room_enough "heap_limit_beside_return: ended by")
 
 # The scripted mode: one firmware per schedule of ports/scripted/schedules/,
 # which test_script.c links in by #embed, each replayed under QEMU and by

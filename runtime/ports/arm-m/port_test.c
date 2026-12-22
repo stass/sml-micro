@@ -26,8 +26,8 @@ add(char line[], size_t at, const char *text)
 	return (at);
 }
 
-bool
-smlm_port_test_fail(const char *name, const char *what, uint32_t value)
+void
+smlm_port_test_value(const char *name, const char *what, uint32_t value)
 {
 	static const char digit[] = "0123456789abcdef";
 	char line[LINE_CHARS];
@@ -38,6 +38,12 @@ smlm_port_test_fail(const char *name, const char *what, uint32_t value)
 		line[at++] = digit[(value >> shift) & 0xfu];
 	line[at] = '\0';
 	smlm_port_test_say(line);
+}
+
+bool
+smlm_port_test_fail(const char *name, const char *what, uint32_t value)
+{
+	smlm_port_test_value(name, what, value);
 	return (false);
 }
 

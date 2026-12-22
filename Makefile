@@ -54,7 +54,7 @@ endif
 	check-comments \
 	check-ascii check-region-authority check-jlink-starts fetch \
 	board-nrf54l15 board-alif-hp board-host-smlm \
-	measure-tools alif-hp-programs measure-alif-hp \
+	app-images image-tools alif-hp-programs measure-alif-hp \
 	nrf54l15-programs measure-nrf54l15
 
 help:
@@ -327,6 +327,16 @@ $(RUNTIME_BUILDS:%=check-runtime-%): check-runtime-%:
 check-cbmc:
 	CBMC='$(CBMC)' $(RUBY) runtime/test/cbmc/run.rb '$(BUILD)/cbmc'
 
+# The programs of the ports' shared app test (runtime/ports/arm-m/test_app.c),
+# each built from its source and manifest and run on this host.
+APP_IMAGES = $(abspath $(BUILD))/app-images/app_images.c
+
+app-images: image-tools
+	$(RUBY) runtime/ports/arm-m/app_images.rb \
+	    --smlmc '$(abspath $(BUILD))/bin/smlmc' \
+	    --runner '$(abspath $(BUILD))/runtime/plain/test/engine_runner' \
+	    --out '$(dir $(APP_IMAGES))'
+
 # The AN547 port (runtime/ports/an547): the runtime and the port built for the
 # Cortex-M55 by CC, linked by lld with the run-time library of Arm Toolchain
 # for Embedded at ARM_TOOLCHAIN, each firmware run
@@ -336,23 +346,14 @@ check-cbmc:
 ARM_TOOLCHAIN ?=
 ARM_MULTILIB = lib/clang-runtimes/arm-none-eabi/armv8.1m.main_hard_fpdp_nomve_unaligned
 
-check-qemu:
+check-qemu: app-images
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-qemu: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded' >&2; exit 2; }
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/an547-host' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DSMLM_RUBY:STRING=$(RUBY)'
-	$(CMAKE) --build '$(BUILD)/runtime/an547-host' --target smlm smlm-verify
-	mkdir -p '$(abspath $(BUILD))/qemu-app'
-	RUBY='$(RUBY)' $(DUNE) build --root . \
-	  --build-dir '$(abspath $(BUILD))/compiler' compiler/bin/smlmc.exe
-	cp -f '$(abspath $(BUILD))/compiler/default/compiler/bin/smlmc.exe' \
-	    '$(abspath $(BUILD))/qemu-app/smlmc'
-	cp -f '$(BUILD)/runtime/an547-host/smlm-verify' \
-	    '$(abspath $(BUILD))/qemu-app/smlm-verify'
-	'$(abspath $(BUILD))/qemu-app/smlmc' build bench/richards/app.toml \
-	    bench/richards/richards.sml '$(abspath $(BUILD))/qemu-app/richards.img'
+	$(CMAKE) --build '$(BUILD)/runtime/an547-host' --target smlm
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/an547' -G Ninja \
 	    '-DSMLM_HOST_SMLM=$(abspath $(BUILD))/runtime/an547-host/smlm' \
-	    '-DSMLM_RICHARDS_IMAGE=$(abspath $(BUILD))/qemu-app/richards.img' \
+	    '-DSMLM_APP_IMAGES=$(APP_IMAGES)' \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=an547 \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/an547/toolchain.cmake)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)' \
@@ -427,12 +428,13 @@ check-nrf54l15:
 # check that the build reads no header from outside its named inputs, with
 # its seed.  It takes the same ARM_TOOLCHAIN as check-qemu, so the gate
 # runs it wherever that is present.
-check-alif-hp:
+check-alif-hp: app-images
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-alif-hp: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
 	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)/lib/libclang_rt.builtins.a' || { echo 'make check-alif-hp: $(ARM_TOOLCHAIN) has no multilib armv8.1m.main_hard_fpdp_nomve_unaligned' >&2; exit 2; }
 	@test -d '$(CMSIS)' || { echo 'make check-alif-hp: CMSIS-Core $(CMSIS_VERSION) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/alif-hp' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=alif-hp \
+	    '-DSMLM_APP_IMAGES=$(APP_IMAGES)' \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/alif-hp/toolchain.cmake)' \
 	    '-DSMLM_CMSIS=$(CMSIS)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)' \
@@ -540,17 +542,12 @@ ALIF_HP_PROGRAMS ?= richards=1 bounce=1 list=1 permute=1 queens=1 towers=1 stora
 NRF54L15_PROGRAMS ?= richards=1 bounce=1 list=1 permute=1 queens=1 towers=1 binary-trees=10
 ROUNDS ?= 5
 
-# smlmc, and the bench counter, which gives each program's result and steps.
-measure-tools:
-	mkdir -p '$(abspath $(BUILD))/bin'
-	RUBY='$(RUBY)' $(DUNE) build --root . \
-	  --build-dir '$(abspath $(BUILD))/compiler' compiler/bin/smlmc.exe
-	cp -f '$(abspath $(BUILD))/compiler/default/compiler/bin/smlmc.exe' \
-	    '$(abspath $(BUILD))/bin/smlmc'
-	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
-	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
-	$(CMAKE) --build '$(BUILD)/runtime/plain' --target smlm-verify bench_counter
-	cp -f '$(BUILD)/runtime/plain/smlm-verify' '$(abspath $(BUILD))/bin/smlm-verify'
+# This host's runners of smlmc's images, beside smlmc itself: the bench
+# counter, which gives a program's result and steps, and the engine runner,
+# which loads an image as firmware does.
+image-tools: stage-smlmc
+	$(CMAKE) --build '$(BUILD)/runtime/plain' \
+	    --target bench_counter engine_runner
 
 # The firmwares of the port $(1), whose targets are named $(2), over the
 # programs $(3), configured with the flags $(4).
@@ -577,13 +574,13 @@ define run_programs
 	    $(foreach program,$(3),$(firstword $(subst =, ,$(program))))
 endef
 
-alif-hp-programs: measure-tools
+alif-hp-programs: image-tools
 	$(call build_programs,alif-hp,alif_hp,$(ALIF_HP_PROGRAMS),'-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)')
 
 measure-alif-hp: alif-hp-programs
 	$(call run_programs,alif-hp,alif_hp,$(ALIF_HP_PROGRAMS),$(ALIF_HP_CONFIG))
 
-nrf54l15-programs: measure-tools
+nrf54l15-programs: image-tools
 	$(call build_programs,nrf54l15,nrf54l15,$(NRF54L15_PROGRAMS),'-DSMLM_NRFX=$(NRFX)' '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)')
 
 measure-nrf54l15: nrf54l15-programs

@@ -56,7 +56,8 @@ smlm_alif_hp_test_fail(smlm_alif_hp_run_t *run, const char *what,
 smlm_err
 smlm_alif_hp_test_init(smlm_engine_t **out, const smlm_config_t *config)
 {
-	alignas(SMLM_ARENA_ALIGN) static uint8_t normal[64 * 1024];
+	/* DTCM the link gives to nothing else; room for two loaded programs. */
+	alignas(SMLM_ARENA_ALIGN) static uint8_t normal[128 * 1024];
 	const smlm_arena_t arenas[] = {
 		{ normal, sizeof normal, SMLM_MEMORY_NORMAL },
 	};

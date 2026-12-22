@@ -7,7 +7,8 @@
 /*
  * The tests every M-profile port runs over its own clock, doorbell, idle
  * and posting: the host loop's (test_loop.c) and posting's (test_post.c),
- * each a firmware of the port over an engine with nothing loaded.  The port
+ * each a firmware of the port over an engine with nothing loaded; and the
+ * compiled programs' (test_app.c), loaded and run by the engine.  The port
  * gives what is declared first, and a firmware that calls run after its
  * start and ends with its result.
  */
@@ -37,6 +38,9 @@ extern const bool	smlm_port_test_board_clock;
  * with interrupts unmasked.
  */
 extern const bool	smlm_port_test_idle_keeps_mask;
+
+/* The SMLM_OPTION_ bits of a configuration that runs programs here. */
+extern const uint32_t	smlm_port_test_options;
 
 /* The port's functions of the same names. */
 uint64_t	smlm_port_test_now(void);
@@ -82,6 +86,10 @@ void		smlm_port_test_device_irq(void);
 
 /* Writes "NAME: WHAT HHHHHHHH" for a check that failed; returns false. */
 bool		smlm_port_test_fail(const char *name, const char *what,
+		    uint32_t value);
+
+/* Writes "NAME: WHAT HHHHHHHH", a figure the test found. */
+void		smlm_port_test_value(const char *name, const char *what,
 		    uint32_t value);
 
 /* Writes "NAME ok" when ok; returns ok. */

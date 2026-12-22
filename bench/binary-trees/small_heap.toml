@@ -1,0 +1,9 @@
+# The benchmark on a heap that cannot hold it: the process ends by the fault
+# heap_limit, for the tests of a process that faults.
+[[process]]
+name = "bench"
+entry = "main"
+start = 1
+stack_bytes = 8192
+heap_space_bytes = 256
+scratch_bytes = 4096

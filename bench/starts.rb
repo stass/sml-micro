@@ -9,7 +9,7 @@
 # must be the program's check value. OUT/NAME.starts then holds the counter's
 # listing, one line for each instruction of the image in the order of the PC:
 #   PC MNEMONIC A B IMM FIELD STARTS
-# BUILD is make's build directory, holding what make measure-tools builds.
+# BUILD is make's build directory, holding what make image-tools builds.
 # A held-out program is refused, since its instructions are never counted.
 
 require_relative 'images'

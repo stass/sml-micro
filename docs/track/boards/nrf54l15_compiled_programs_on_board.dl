@@ -1,0 +1,15 @@
+item(id: :nrf54l15_compiled_programs_on_board, title: "No nRF54L15 firmware loads a compiled program and runs it on the engine", severity: :medium) {
+  serves(criterion: "inputs for N1").
+  tag(name: :residual).
+  body(text: """
+    The ports' shared app test (runtime/ports/arm-m/test_app.c: compiled programs through
+    smlm_load and the engine, the refused images, a heap_limit beside a return) runs on the
+    AN547 under QEMU and on the Alif DevKit's HP core, not on the nRF54L15. The port's side
+    (port_test_nrf54l15.c) already gives what the test asks for, its arena too. Missing: the
+    test's firmware and its two seeds in the port's CMakeLists.txt; app-images before
+    check-nrf54l15 and SMLM_APP_IMAGES in its configuration; and the cases in
+    tools/board/nrf54l15_suite.rb. The test's largest configuration (binary-trees, fuel by
+    block) asks for 85,320 bytes beside the engine's tables, to be held against the normal
+    arena the link leaves of 256 KB of RAM.
+    """).
+}

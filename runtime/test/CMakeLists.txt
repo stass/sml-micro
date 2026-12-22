@@ -1019,12 +1019,13 @@ target_link_libraries(fuzz_container_seeds PRIVATE smlm_container_samples
     smlm_vectors smlmicro smlm_tables)
 
 # Only the container reader reads an image's header and directory: the
-# check refuses any C source of the tree but the reader's and the tests'
-# that names a field of either (chokepoint_check.rb).  Its seed tree holds a
+# check refuses any C source of the tree but the reader's and the tests',
+# the ports' app test among them, which seals an image it has changed, that
+# names a field of either (chokepoint_check.rb).  Its seed tree holds a
 # reader, which may, and a source that reads one, which is refused by name.
 add_test(NAME container_chokepoint COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb container ${smlm_root}
-    runtime/src/container.c runtime/test)
+    runtime/src/container.c,runtime/ports/arm-m/test_app.c runtime/test)
 add_test(NAME container_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb container
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds src/container.c)

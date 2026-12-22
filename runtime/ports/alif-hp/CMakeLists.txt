@@ -298,6 +298,25 @@ smlm_alif_hp_port_test(post_seed_init_unchecked post seed_init_unchecked)
 smlm_alif_hp_port_test(post_seed_quiesce_stops_clock post
     seed_quiesce_stops_clock)
 
+# The compiled programs of the ports' shared app test (arm-m/test_app.c),
+# when a build is given them: the Makefile's check-alif-hp has app_images.rb
+# write their source.  Their seeds: a word expected that no program returned,
+# apps never started, and a heap that holds what should fill it.
+set(SMLM_APP_IMAGES "" CACHE FILEPATH
+    "The app test's programs, app_images.c as app_images.rb wrote it")
+if(SMLM_APP_IMAGES)
+	smlm_alif_hp_port_test(app app plain)
+	target_sources(alif_hp_app PRIVATE ${SMLM_APP_IMAGES})
+	foreach(seed IN ITEMS wrong_word no_start room_enough)
+		smlm_alif_hp_port_test(app_seed_${seed} app plain)
+		target_sources(alif_hp_app_seed_${seed} PRIVATE ${SMLM_APP_IMAGES})
+		string(TOUPPER ${seed} definition)
+		target_compile_definitions(alif_hp_app_seed_${seed} PRIVATE
+		    SMLM_APP_SEED_${definition})
+	endforeach()
+	get_filename_component(smlm_app_images_dir ${SMLM_APP_IMAGES} DIRECTORY)
+endif()
+
 # The scripted mode (ports/scripted, shared with the other bare-metal
 # ports): one firmware per schedule and one of the changed schedule, whose
 # traces the board suite compares with smlm's.
@@ -395,8 +414,8 @@ set_tests_properties(alif_hp_mpu_chokepoint_seed_refused PROPERTIES
 # The build reads no header from outside its named inputs
 # (include_check.rb), so no file of Alif's device pack: the allowed roots
 # are the runtime's sources, CMSIS-Core's headers, the compiler's own
-# headers, the generated sources and the schedule changed for its seed.  Every target but the seeds is
-# checked.  Its seed: a library whose source includes a stand-in header
+# headers, the generated sources, the schedule changed for its seed and the
+# compiled programs.  Every target but the seeds is checked.  Its seed: a library whose source includes a stand-in header
 # from a directory outside those roots, refused.
 execute_process(COMMAND ${CMAKE_C_COMPILER} -print-resource-dir
     OUTPUT_VARIABLE smlm_resource_dir OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -405,7 +424,8 @@ set(smlm_include_roots ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src
     ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/ports/arm-m
     ${smlm_scripted} ${smlm_changed_schedule}
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${smlm_cmsis_core} ${smlm_resource_dir} ${PROJECT_BINARY_DIR}/gen)
+    ${smlm_cmsis_core} ${smlm_resource_dir} ${PROJECT_BINARY_DIR}/gen
+    ${smlm_app_images_dir})
 add_test(NAME alif_hp_include_check COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/include_check.rb ${CMAKE_MAKE_PROGRAM}
     ${CMAKE_BINARY_DIR} --except alif_hp_seed_ ${smlm_include_roots})

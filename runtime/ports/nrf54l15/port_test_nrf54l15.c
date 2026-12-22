@@ -16,6 +16,7 @@
 const uint32_t smlm_port_test_ms = SMLM_NRF54L15_TICK_HZ / 1000;
 const bool smlm_port_test_board_clock = true;
 const bool smlm_port_test_idle_keeps_mask = true;
+const uint32_t smlm_port_test_options = 0;
 
 uint64_t
 smlm_port_test_now(void)

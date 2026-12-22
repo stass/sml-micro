@@ -2871,10 +2871,25 @@ Run from repo root.
   idle + host loop, `test_post.c` posting): each port gives its side in
   `port_test_<port>.c` (its functions, a device that interrupts, the
   sources an init must refuse, its firmware's entry) -> firmware
-  `an547_{loop,post}`, `nrf54l15_{loop,post}`, `alif_hp_{loop,post}`. A
+  `an547_{loop,post,app}`, `nrf54l15_{loop,post}`, `alif_hp_{loop,post,app}`. A
   change there -> `make check C=qemu`, both boards' builds, and both board
   suites. HP device = SysTick (own table via
   `SMLM_ALIF_HP_NOT_SYSTICK_VECTORS`).
+* App test on the ports (`arm-m/test_app.c`, over `port_test.h`): compiled
+  images through `smlm_load` + engine. `make app-images` (`app_images.rb`):
+  `PROGRAMS` of bench/ + `bench/binary-trees/small_heap.toml` ->
+  `BUILD/app-images/app_images.c` (`#embed`s, host's word by
+  `engine_runner`), passed as `-DSMLM_APP_IMAGES`; add a program = a row
+  there. Shares = the images' demand exactly (`smlm_load_demand`); a
+  refused load must leave the engine's tables' CRC as it was (they hold
+  every mark, room and slot; the arena's marks are checked by nothing
+  else, `take()` included). Prints per program image/fast/
+  normal bytes, load + run ticks. Port gives `smlm_port_test_options` (HP:
+  fuel by step). Arena = the port's `smlm_port_test_init` (HP: 128 KiB
+  `.bss` in `test_support.c`). Seeds `*_app_seed_{wrong_word,no_start,
+  room_enough}`.
+  A port w/o it: `port_test_<port>.c` as for loop/post, link
+  `smlm_run_lines`, a suite `CASES` line, `app-images` before its check.
 * HP park image: its bytes = what a set-up board holds in MRAM (70 bytes,
   SHA-256 160e17d7...881b); a change to `park.c` or its link that alters
   them makes the setup check refuse every board until its setup is redone.
@@ -3251,7 +3266,7 @@ Run from repo root.
   `make fetch` once, then `make measure-alif-hp ALIF_HP_CONFIG=FILE` or
   `make measure-nrf54l15 NRF54L15_CONFIG=FILE`, w/ `BUILD=... CC=...
   ARM_TOOLCHAIN=... DUNE=...` (`ROUNDS=5`, some 10 min; reports + tables
-  to stdout). Legs: `measure-tools` (smlmc, `bench_counter` = `bench_runner.c`
+  to stdout). Legs: `image-tools` (smlmc, `bench_counter` = `bench_runner.c`
   over `smlmicro_counting`, adds "steps N", w/ `--starts` lists the code);
   `bench/images.rb` (images +
   `BUILD/programs/BOARD/programs.c`, `#embed`, result + steps from the
@@ -3666,8 +3681,8 @@ Run from repo root.
   `$BUILD/runtime/plain/test/engine_runner x.img FUEL OPTIONS` prints what the
   process returned; `engine_runner_collects` = archive w/
   `SMLM_STRESS_COLLECT`, a collection at every point. Test:
-  `compiler/test/end_to_end/apps.rb` (`make check-end-to-end`); QEMU:
-  `an547/test_app.c`. Trap: a sanitizer-built `smlm-verify` beside `smlmc`
+  `compiler/test/end_to_end/apps.rb` (`make check-end-to-end`); QEMU +
+  HP board: `arm-m/test_app.c`. Trap: a sanitizer-built `smlm-verify` beside `smlmc`
   fails every build (it writes to stderr).
 * **Run a benchmark on the bench runner** (stopgap `bench_runner_stopgap`,
   until `smlm` starts a process w/ an object memory; design 16 "Host
@@ -3693,7 +3708,7 @@ Run from repo root.
   as its one argument, exit 2 on a bad count). Numbers = interim,
   interpreter only.
 * **Count each instruction's starts** (`bench/starts.rb`; tuning programs
-  only, a held-out name is refused): `make measure-tools BUILD=...`, then
+  only, a held-out name is refused): `make image-tools BUILD=...`, then
   `ruby bench/starts.rb $BUILD OUT [NAME...]` (all: under a minute on the
   Mac, most of it Tak) -> `OUT/NAME.starts`, a line `PC MNEMONIC A B IMM
   FIELD STARTS` per instruction of the image (prefix folded in, absent operand
