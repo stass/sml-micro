@@ -247,8 +247,12 @@ commit(const smlm_shadow_run_t *run, instruction_t at, bool committed,
 			    (size_t)o.b * sizeof(*run->words));
 		return (true);
 	}
-	count = info.a == SMLM_ISA_OPERAND_ELEMENT_OUT ? elements :
-	    roles[0].writes;
+	count = roles[0].writes;
+	if (info.a == SMLM_ISA_OPERAND_ELEMENT_OUT)
+		count = elements;
+	else if (info.a == SMLM_ISA_OPERAND_WINDOW_OUT)
+		count = smlm_window_slots(smlm_code_unit_at(
+		    smlm_code_bytes(run->code), o.word_at + 1));
 	for (uint32_t j = 0; j < count; j++) {
 		if (at.base + o.a + j >= run->stack_words)
 			break;
