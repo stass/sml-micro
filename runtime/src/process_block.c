@@ -5,15 +5,17 @@
  */
 
 /*
- * The block of one process: process_block.h.
+ * The memory of processes: process_block.h.
  */
 
 #include <stdbool.h>
+#include <stdckdint.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "defs.h"
 #include "process_block.h"
+#include "scheduler.h"
 #include "smlm_image.h"
 #include "smlmicro.h"
 
@@ -29,6 +31,11 @@ static_assert(sizeof(smlm_process_storage_t) %
     alignof(uint32_t) == 0,
     "each part of a block follows the one before it aligned");
 static_assert(BLOCK_LIMIT <= SIZE_MAX, "a size_t holds every block's size");
+static_assert(alignof(smlm_process_slot_t) <= SMLM_ARENA_ALIGN &&
+    sizeof(smlm_process_slot_t) % alignof(uint32_t) == 0,
+    "the slots begin aligned, and the ready words follow them");
+
+static bool	append(size_t *end, size_t bytes, size_t *at);
 
 bool
 smlm_process_block(const smlm_class_t *c, smlm_process_block_t *out)
@@ -105,4 +112,54 @@ const uint32_t *
 smlm_process_block_stack(const smlm_process_block_t *block, const void *base)
 {
 	return ((const void *)((const uint8_t *)base + block->stack_at));
+}
+
+/*
+ * Appends bytes at the first multiple of SMLM_ARENA_ALIGN from *end on: *at is
+ * where they lie and *end what follows them.  False, changing nothing, when an
+ * offset passes SIZE_MAX.
+ */
+static bool
+append(size_t *end, size_t bytes, size_t *at)
+{
+	size_t start, past;
+
+	if (ckd_add(&start, *end, (size_t)SMLM_ARENA_ALIGN - 1))
+		return (false);
+	start &= ~((size_t)SMLM_ARENA_ALIGN - 1);
+	if (ckd_add(&past, start, bytes))
+		return (false);
+	*at = start;
+	*end = past;
+	return (true);
+}
+
+bool
+smlm_app_layout(size_t at, uint32_t slots, smlm_app_layout_t *l)
+{
+	const uint32_t words = smlm_sched_ready_words(slots);
+	size_t bytes, slots_at;
+
+	if (ckd_mul(&bytes, (size_t)slots, sizeof(smlm_process_slot_t)) ||
+	    ckd_add(&bytes, bytes, (size_t)words * sizeof(uint32_t)) ||
+	    !append(&at, bytes, &slots_at))
+		return (false);
+	*l = (smlm_app_layout_t){
+		.slots_at = slots_at,
+		.ready_at = slots_at + slots * sizeof(smlm_process_slot_t),
+		.normal = at,
+	};
+	return (true);
+}
+
+bool
+smlm_app_layout_process(smlm_app_layout_t *l, smlm_memory_class memory,
+    size_t bytes, size_t *at)
+{
+#ifdef SMLM_PROCESS_BLOCK_SEED_OVERLAP
+	/* Seeded fault: a block's last word is its neighbor's first. */
+	bytes -= sizeof(uint32_t);
+#endif
+	return (append(memory == SMLM_MEMORY_FAST ? &l->fast : &l->normal,
+	    bytes, at));
 }

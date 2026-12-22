@@ -240,7 +240,7 @@ returned(const fixture_t *f, uint32_t slot, uint32_t value)
 	const uint32_t *stack;
 	smlm_call_t end;
 
-	return (smlm_engine_ended(f->e, slot, &end, &stack) &&
+	return (smlm_engine_ended(f->e, slot, 0, &end, &stack) &&
 	    end.result == SMLM_ISA_RESULT_RETURNED && end.words == 1 &&
 	    stack[0] == value);
 }
@@ -252,7 +252,7 @@ ended(const fixture_t *f, uint32_t slot)
 	const uint32_t *stack;
 	smlm_call_t end;
 
-	return (smlm_engine_ended(f->e, slot, &end, &stack));
+	return (smlm_engine_ended(f->e, slot, 0, &end, &stack));
 }
 
 /* The image of the yield program as an app's, returning value. */
@@ -296,6 +296,46 @@ yield_cost(smlm_unit_t *unit, uint32_t *cost)
 	r = smlm_run(f.e, 1000, SMLM_NEVER);
 	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
 	*cost = r.spent;
+	fixture_free(&f);
+	free(image.bytes);
+}
+
+/*
+ * An image of three classes: each has its process in a slot of its own before
+ * the start, the stacks lie apart, and every process comes to its end.
+ */
+static void
+test_several_classes(smlm_unit_t *unit)
+{
+	smlm_class_t classes[3];
+	const uint32_t *stack, *before = NULL;
+	smlm_call_t end;
+	fixture_t f;
+	image_t image;
+
+	for (uint32_t p = 0; p < 3; p++) {
+		classes[p] = class_of(yield_process(), yield_process()->entry);
+		classes[p].stack_bytes += 4 * p;
+	}
+	fixture_init(unit, &f, 0);
+	image = app_image_with(7, classes, 3);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_engine_processes(f.e, 0), 3);
+	/* A process without its place would stop the engine, not the case. */
+	for (uint32_t p = 0; p < 3; p++)
+		SMLM_CHECK(unit, !smlm_engine_ended(f.e, 0, p, &end, &stack));
+	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_run(f.e, 1000, SMLM_NEVER).reason,
+	    SMLM_RUN_IDLE);
+	for (uint32_t p = 0; p < 3; p++) {
+		SMLM_CHECK(unit, smlm_engine_ended(f.e, 0, p, &end, &stack));
+		SMLM_CHECK(unit, end.result == SMLM_ISA_RESULT_RETURNED &&
+		    end.words == 1 && stack[0] == 7);
+		SMLM_CHECK(unit, before == NULL ||
+		    stack >= before + classes[p - 1].stack_bytes / 4);
+		before = stack;
+	}
+	SMLM_CHECK(unit, !smlm_engine_ended(f.e, 0, 3, &end, &stack));
 	fixture_free(&f);
 	free(image.bytes);
 }
@@ -985,6 +1025,7 @@ test_worker_stopped(smlm_unit_t *unit)
 
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_runs_after_start),
+	SMLM_UNIT_CASE(test_several_classes),
 	SMLM_UNIT_CASE(test_grants_preempt),
 	SMLM_UNIT_CASE(test_stop),
 	SMLM_UNIT_CASE(test_deadline),

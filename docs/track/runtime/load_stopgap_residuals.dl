@@ -3,12 +3,12 @@ item(id: :load_stopgap_residuals, title: "smlm_load has no policy, catalog or im
   needs(on: :g8a_admission_activation).
   body(text: """
     runtime/src/loader.c reads the container, refuses an image that shares a byte with an
-    arena, and admits the code and its tables, with the block of the app's one process, through the
+    arena, and admits the code and its tables, with the blocks of the app's processes, through the
     reservation funnel. What design
     10 "Verification" adds before reservation is gate G8a's and not built: the policy (a
     non-null policy is SMLM_ERR_UNSUPPORTED), the comparison of requested quotas with it,
     import resolution, and the check against the firmware catalog. An image with
-    message schemas or a second process class is SMLM_ERR_UNSUPPORTED (engine.h,
+    message schemas is SMLM_ERR_UNSUPPORTED (engine.h,
     smlm_loads_section), so nothing is loaded without the part that reads it. A block of 2^31
     bytes or more is SMLM_ERR_MEMORY, without spec/budget's process_block_too_large. The app's identity is G8a's too (app_id_type_name), so *out is not written.
     A refusal of the container or of admission names a rule and a place, but smlm_load returns

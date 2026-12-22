@@ -15,6 +15,7 @@ The test takes about three and a half minutes.
 | `sched.dl` | The names (closed domains), configuration relations, the transition rules (`reach`), the halt's tranches, the collector's steps, and 51 constraints under 44 labels. |
 | `cases/explore_*.dl` | Explorations over scaled constants. In every case the facts of one app are a block under its `app` fact. |
 | `cases/share_*.dl`, `cutoff_78.dl`, `cutoff_88.dl`, `period_144.dl`, `period_overshoot_q.dl`, `yield_112.dl`, `review_cap17.dl`, `books_in_flight.dl`, `collect_phase_price.dl`, `remainder_two_procs.dl`, `remainder_three_procs.dl`, `halt_20_slots.dl` | Worked examples with the design's constants, and the cases of the external reviews. |
+| `cases/uncapped_*.dl` | The books of an engine whose images state no weight and no cap, on the prices of a counting loop: the replay of processes that the interpreter runs (`runtime/test/test_processes.c`) reads their states. |
 | `cases/cap_sweep.dl` | The base of the sweep over caps 16 to 32. |
 | `variant_*.dl` | Twenty deliberately broken rule sets. |
 | `test_sched.rb` | For every case: no finding, the exact number of states, the standings reached. For every variant: the constraints that fire. |
@@ -120,10 +121,12 @@ The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn
 | `books_in_flight` | 5,654 | Cap 17; costs 2 and 16; a cutoff with 15 left or none; period boundaries |
 | `remainder_two_procs` | 6,431 | Cap 17; two processes, costs 2 and 16; processes wait and wake; period boundaries |
 | `remainder_three_procs` | 20,314 | The same with three processes |
+| `uncapped_two_apps` | 6,703 | Three processes beside one of another app, cost 1; processes end |
+| `uncapped_remainder` | 9,185 | Two processes, costs 1 and 2; processes end |
 | `halt_20_slots` | 2 | None (no process; the halt's tranches are derived, not explored) |
 | `cap_sweep`, caps 16 to 32 | 3,077 in 17 runs | Costs 1, 6, 16; cutoffs |
 
-That is 194,936 states under the rules of `sched.dl`, with no finding.
+That is 210,824 states under the rules of `sched.dl`, with no finding.
 
 The test asserts each count. It also checks `cutoff_78` with the host cutting at every step boundary and with no cutoff, `period_144` with no cutoff, and `explore_cut` and `cutoff_88` in the single-step mode.
 

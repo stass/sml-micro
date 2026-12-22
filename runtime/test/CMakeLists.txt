@@ -230,7 +230,8 @@ target_include_directories(smlm_trace_vectors INTERFACE
 # The scheduler vectors (smlm_sched_vectors.h): the configuration of each
 # case of spec/sched that runs processes and every state its model reaches,
 # which tools/gen/sched_vectors.rb writes into a directory it owns.  Deriving
-# the states takes about a minute, so only test_sched depends on it.
+# the states takes about a minute, so only the tests that replay
+# them depend on it.
 set(smlm_sched_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/sched)
 add_custom_command(
     OUTPUT ${smlm_sched_vectors_dir}/smlm_sched_vectors.h
@@ -1301,6 +1302,117 @@ foreach(seed_case IN ITEMS "" "unasked|SMLM_TRACE_WRITER_SEED_UNASKED"
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
 endforeach()
+
+# Several processes of an app (test_processes.c), over an engine whose turn is
+# that of the cases of spec/sched whose states its replay reads.
+smlm_runtime_archive(smlmicro_short_turns ${SMLM_DISPATCH_DEFINITION}
+    SMLM_ENGINE_TURN=32)
+add_executable(test_processes_short_turns test_processes.c)
+target_compile_definitions(test_processes_short_turns PRIVATE
+    SMLM_SHORT_TURNS)
+target_include_directories(test_processes_short_turns PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(test_processes_short_turns PRIVATE smlm_unit
+    smlm_tables smlm_vectors smlm_sched_vectors smlm_trace_readers
+    smlmicro_short_turns)
+add_test(NAME test_processes_short_turns
+    COMMAND test_processes_short_turns test_replay)
+if(SMLM_SANITIZE)
+	set_tests_properties(test_processes_short_turns PROPERTIES
+	    ENVIRONMENT "${sanitizer_env}")
+endif()
+
+# The same tests over the archive whose processes collect at every collection
+# point: a stop and the end of a turn at every step of those collections.
+add_executable(test_processes_collects test_processes.c)
+target_include_directories(test_processes_collects PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(test_processes_collects PRIVATE smlm_unit smlm_tables
+    smlm_vectors smlm_trace_readers smlmicro_collects)
+add_test(NAME test_processes_collects COMMAND test_processes_collects)
+if(SMLM_SANITIZE)
+	target_compile_definitions(test_processes_collects PRIVATE
+	    SMLM_SANITIZED)
+	set_tests_properties(test_processes_collects PROPERTIES
+	    ENVIRONMENT "${sanitizer_env}")
+endif()
+
+# The seeded faults of several processes, each a runtime archive compiled with
+# one: a block that overlaps its neighbor by a word, an end charged to another
+# process, a process that goes on with another's state, and a
+# refused load that keeps its blocks.  Each passes only if its case fails on a
+# check of test_processes.c.
+foreach(seed_case IN ITEMS
+    "PROCESS_BLOCK_SEED_OVERLAP|test_layout"
+    "ENGINE_SEED_OTHER_END|test_each_as_alone"
+    "ENGINE_SEED_OTHER_STATE|test_each_as_alone"
+    "ENGINE_SEED_KEEP_MARKS|test_refused_load")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed_macro)
+	list(GET seed_case 1 case)
+	string(TOLOWER "${seed_macro}" seed)
+	set(name test_processes_${seed})
+	smlm_runtime_archive(smlmicro_processes_${seed}
+	    ${SMLM_DISPATCH_DEFINITION} SMLM_${seed_macro})
+	add_executable(${name} test_processes.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_vectors smlm_trace_readers smlmicro_processes_${seed})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*test_processes\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
+# The seeded fault of the loader's table of processes: every one put in the
+# first slot, which a run of an image of several classes finds.
+smlm_runtime_archive(smlmicro_loader_one_slot ${SMLM_DISPATCH_DEFINITION}
+    SMLM_LOADER_SEED_ONE_SLOT)
+add_executable(test_run_seed_one_slot test_run.c)
+target_include_directories(test_run_seed_one_slot PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(test_run_seed_one_slot PRIVATE smlm_unit smlm_tables
+    smlm_vectors smlm_container_samples smlm_trace_readers
+    smlmicro_loader_one_slot)
+add_test(NAME test_run_seed_one_slot
+    COMMAND test_run_seed_one_slot test_several_classes)
+set_tests_properties(test_run_seed_one_slot PROPERTIES
+    PASS_REGULAR_EXPRESSION "FAIL test_several_classes: .*test_run\\.c:[0-9]+")
+
+# An image whose bytes change inside a load (changed_classes.c): the loader
+# with its call of admission renamed to the test's, which enlarges a class.  It
+# passes as it is, and fails without the loader's bound on the second walk.
+foreach(seed IN ITEMS "" SMLM_LOADER_SEED_UNBOUNDED)
+	set(name test_changed_classes)
+	if(seed)
+		string(APPEND name _seed_unbounded)
+	endif()
+	add_library(${name}_loader OBJECT ${PROJECT_SOURCE_DIR}/src/loader.c)
+	target_include_directories(${name}_loader PRIVATE
+	    ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${name}_loader PRIVATE smlm_tables)
+	target_compile_options(${name}_loader PRIVATE ${SMLM_FREESTANDING})
+	target_compile_definitions(${name}_loader PRIVATE
+	    smlm_admit=meddling_admit ${seed})
+	add_executable(${name} changed_classes.c
+	    $<TARGET_OBJECTS:${name}_loader>)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_container_samples smlmicro)
+	add_test(NAME ${name} COMMAND ${name})
+	if(seed)
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL test_grown_class: .*changed_classes\\.c:[0-9]+")
+	endif()
+endforeach()
+if(SMLM_SANITIZE)
+	set_tests_properties(test_run_seed_one_slot test_changed_classes
+	    test_changed_classes_seed_unbounded PROPERTIES
+	    ENVIRONMENT "${sanitizer_env}")
+endif()
 
 # The seeded fault of a load (src/engine.c): a refused load that keeps its
 # blocks, which test_rollback of test_engine finds; and with it, the load

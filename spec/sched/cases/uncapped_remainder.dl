@@ -1,0 +1,18 @@
+# One app of weight 1 without a cap and with two processes, on steps of two
+# prices: a turn ends with a credit of 1 when the next step costs 2, and a
+# process that ends hands what is left of its turn to the other, if that
+# one's step fits. The replay of processes that the interpreter runs reads
+# its states.
+quantum(fuel: 32).
+maxstep(fuel: 16).
+poll(fuel: 32).
+
+app(id: :a, weight: 1, procs: 2) {
+  boot().
+  step_cost(fuel: 1).
+  step_cost(fuel: 2).
+  blocks().
+}
+app(id: :b, weight: 1, procs: 0).
+
+host_grant(fuel: 512).

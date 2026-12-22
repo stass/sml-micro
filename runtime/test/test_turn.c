@@ -282,7 +282,7 @@ finish(smlm_unit_t *unit, play_t *p)
 	p->host.stop_from = NO_STOP;
 	SMLM_CHECK_EQ(unit, run(p, GRANT, SMLM_NEVER).reason, SMLM_RUN_IDLE);
 	for (uint32_t i = 0; i < APPS; i++)
-		SMLM_CHECK(unit, smlm_engine_ended(p->host.e, i, &end, &stack) &&
+		SMLM_CHECK(unit, smlm_engine_ended(p->host.e, i, 0, &end, &stack) &&
 		    end.result == SMLM_ISA_RESULT_RETURNED &&
 		    stack[0] == rounds[i] * (rounds[i] + 1) / 2);
 	read_decisions(unit, p);

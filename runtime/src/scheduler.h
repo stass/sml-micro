@@ -76,10 +76,11 @@ struct smlm_sched_config {
 
 /*
  * A rotation: a cursor over a fixed order of workers, with a bit for each
- * worker that has a pending unit.  The host passes count and ready,
- * (count + 31) / 32 words; smlm_sched_init() clears them and sets the
- * rest.  ready_count is the number of bits set: a wake function and the
- * worker's waiting answer are its only writers.
+ * worker that has a pending unit, in smlm_sched_ready_words(count) words at
+ * ready.  smlm_sched_init() takes the count and ready that the host passes,
+ * and smlm_sched_give_slots() sets those of an app that began with none; both
+ * clear the rest.  ready_count is the number of bits set: after that a wake
+ * function and the worker's waiting answer are its only writers.
  */
 struct smlm_sched_rotation {
 	uint32_t	 count;		/* workers */
@@ -88,9 +89,17 @@ struct smlm_sched_rotation {
 	uint32_t	*ready;		/* a bit per worker */
 };
 
+/* The words that hold a ready bit for each of count workers. */
+static inline uint32_t
+smlm_sched_ready_words(uint32_t count)
+{
+	return (count / 32 + (count % 32 != 0));
+}
+
 /*
  * An app's books and the rotation over its process slots.  The host passes
- * weight, cap and the rotation's count and ready.
+ * weight, cap and the rotation's count and ready, a count of 0 for an app
+ * whose slots come later (smlm_sched_give_slots).
  */
 struct smlm_sched_app {
 	uint32_t		weight;		/* 1 to SMLM_SCHED_WEIGHT_MAX */
@@ -347,6 +356,15 @@ struct smlm_sched_result {
 bool		smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
     smlm_sched_app_t *apps, uint32_t app_count,
     smlm_sched_service_t *service);
+
+/*
+ * Gives an app that has none its count process slots, none of them ready:
+ * ready is smlm_sched_ready_words(count) words, which this clears.  Called
+ * between runs.  False, changing nothing, when app is out of range or has
+ * slots.
+ */
+bool		smlm_sched_give_slots(smlm_sched_t *s, uint32_t app,
+    uint32_t count, uint32_t *ready);
 
 /*
  * The wake functions: the process in slot of app, or the source, has a

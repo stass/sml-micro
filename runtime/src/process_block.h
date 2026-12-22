@@ -5,9 +5,11 @@
  */
 
 /*
- * The block of one process: where its records, its stack and its object
- * memory lie in one contiguous run of bytes, from the sizes its class
- * states.
+ * The memory of processes: the block of one, where its records, its stack
+ * and its object memory lie in one contiguous run of bytes, from the sizes
+ * its class states; and the layout of an app's processes, whose blocks lie
+ * one after another in the memory of their classes, behind the app's table
+ * of process slots.
  */
 
 #ifndef SMLM_PROCESS_BLOCK_H
@@ -20,6 +22,7 @@
 #include "admission.h"
 #include "interp.h"
 #include "object.h"
+#include "smlmicro.h"
 #include "units.h"
 
 /*
@@ -70,5 +73,51 @@ smlm_start_outcome_t smlm_process_block_start(const smlm_process_block_t *block,
 /* The stack of a process started in the block at base. */
 const uint32_t	*smlm_process_block_stack(const smlm_process_block_t *block,
     const void *base);
+
+/*
+ * What the engine keeps of a process outside its block: the process while it
+ * has steps to run, NULL once it has ended, by the call end; and its stack,
+ * whose words stay as the end left them.
+ */
+typedef struct smlm_process_slot smlm_process_slot_t;
+
+struct smlm_process_slot {
+	smlm_process_t	*process;
+	const uint32_t	*stack;
+	smlm_call_t	 end;
+};
+
+/*
+ * Where the processes of an app lie in the blocks its load takes: the table of
+ * their slots and the words that hold a ready bit for each, in the NORMAL
+ * block; then the block of each process, in the block of its memory class.
+ * normal and fast are the bytes laid out so far.
+ */
+typedef struct smlm_app_layout smlm_app_layout_t;
+
+struct smlm_app_layout {
+	size_t	slots_at;
+	size_t	ready_at;
+	size_t	normal;
+	size_t	fast;
+};
+
+/*
+ * Begins the layout of an app of slots process slots, whose tables follow the
+ * first at bytes of its NORMAL block.  Returns false, with *l unchanged, when
+ * the size passes the target's.
+ */
+bool		smlm_app_layout(size_t at, uint32_t slots,
+    smlm_app_layout_t *l);
+
+/*
+ * Lays out the block of the app's next process, of bytes bytes, in memory
+ * class memory, FAST or NORMAL, and sets *at to its offset in the load's block
+ * of that class: a multiple of SMLM_ARENA_ALIGN at or past the end of every
+ * block before it.  Returns false, with *l and *at unchanged, when the size
+ * passes the target's.
+ */
+bool		smlm_app_layout_process(smlm_app_layout_t *l,
+    smlm_memory_class memory, size_t bytes, size_t *at);
 
 #endif

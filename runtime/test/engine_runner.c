@@ -102,7 +102,7 @@ run(const section_file_t *file, uint32_t fuel, uint32_t options)
 	}
 	if (smlm_start(e) != SMLM_OK)
 		return (STATUS_FAILED);
-	while (!smlm_engine_ended(e, 0, &end, &stack)) {
+	while (!smlm_engine_ended(e, 0, 0, &end, &stack)) {
 		r = smlm_run(e, fuel, SMLM_NEVER);
 		if (r.spent != 0)
 			continue;

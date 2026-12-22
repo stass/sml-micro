@@ -1,0 +1,9 @@
+item(id: :smlm_unsupported_text_untested, title: "No test reads what smlm says of an image with a section a load does not offer", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    say_load_refusal (tools/smlm/smlm.c) names the sections this build does not load. The
+    end-to-end case that read the text used an image of two process classes, which a load now
+    takes, so a wrong or empty list of sections would go unnoticed. An image with a byte in its
+    message schemas that the verifier admits settles it (compiler/test/end_to_end/apps.rb).
+    """).
+}

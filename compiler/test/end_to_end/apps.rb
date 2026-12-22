@@ -12,8 +12,8 @@
 #
 # Then engine_runner must end with status 4 where a run spends nothing. Then
 # smlm's other answers: a process that faults, beside one that returns,
-# gives status 123 and names the image and the fault; an image with a second
-# process class is unsupported; a process of 2 GiB is not loaded; and
+# gives status 123 and names the image, the process and the fault; an image of
+# two process classes runs both; a process of 2 GiB is not loaded; and
 # smlm-verify names the rule and the class of each fault seeded in the table
 # of process classes.
 #
@@ -182,14 +182,17 @@ module Apps
       trees = File.join(@bench, "binary-trees")
       full = built(File.join(trees, "small_heap.toml"), File.join(trees, "binary_trees.sml"), "small") or return
       check("a fault beside a return", Apps.run(tool("smlm"), good, full), FAULTED, "",
-            "smlm: #{full}: its process ended by a fault: heap_limit\n")
+            "smlm: #{full}: process 0 ended by a fault: heap_limit\n")
 
       bytes = File.binread(good)
-      check("two classes", Apps.run(tool("smlm"), written("two", Apps.two_classes(bytes))), REFUSED, "",
-            /: not loaded \(unsupported\): this build loads at most 1 process class of an app, and none of these sections: message_schemas$/)
+      two = Apps.two_classes(bytes)
+      check("two classes", Apps.run(tool("smlm"), written("two", two)), 0, "", "")
       table = Apps.class_table_at(bytes)
+      short = written("short", Apps.sealed(Apps.with_u32(two, table + CLASS_BYTES + 8, 16)))
+      check("two classes, the second short of heap", Apps.run(tool("smlm"), short), FAULTED, "",
+            "smlm: #{short}: process 1 ended by a fault: heap_limit\n")
       large = Apps.sealed(Apps.with_u32(bytes, table + STACK_AT, 1 << 31))
-      check("2 GiB", Apps.run(tool("smlm"), written("large", large)), REFUSED, "", /not loaded: its process needs a block of 2 GiB or more/)
+      check("2 GiB", Apps.run(tool("smlm"), written("large", large)), REFUSED, "", /not loaded: its processes need a block of 2 GiB or more/)
       { [0, 9999] => "entry_function_missing, process class 0", [STACK_AT, 4] => "entry_frame_exceeds_stack, process class 0",
         [STACK_AT, 6] => "class_size_misaligned, process class 0", [8, 0] => "class_size_zero, process class 0" }.each do |(at, value), rule|
         broken = written("broken", Apps.sealed(Apps.with_u32(bytes, table + at, value)))

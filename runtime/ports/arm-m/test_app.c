@@ -139,7 +139,7 @@ returned(const smlm_engine_t *engine, uint32_t slot,
 	const uint32_t *stack;
 	smlm_call_t end;
 
-	if (!smlm_engine_ended(engine, slot, &end, &stack))
+	if (!smlm_engine_ended(engine, slot, 0, &end, &stack))
 		return (smlm_port_test_fail(program->name, "not ended", slot));
 	if (end.result != SMLM_ISA_RESULT_RETURNED)
 		return (smlm_port_test_fail(program->name, "ended by",
@@ -299,7 +299,7 @@ test_fault_beside_return(void)
 	if (engine == NULL || !load_program(engine, full) ||
 	    !load_program(engine, good) || !run_apps(engine, name))
 		return (false);
-	if (!smlm_engine_ended(engine, 0, &end, &stack))
+	if (!smlm_engine_ended(engine, 0, 0, &end, &stack))
 		return (smlm_port_test_fail(name, "not ended", 0));
 	if (end.result != SMLM_ISA_RESULT_FAULTED)
 		return (smlm_port_test_fail(name, "ended by",

@@ -236,7 +236,7 @@ scenario(smlm_unit_t *unit, bool sink, uint32_t refuse_at, done_t *done)
 	done->stopped = smlm_run(e, 1000, SMLM_NEVER);
 	done->last = smlm_run(e, 1000, SMLM_NEVER);
 	for (uint32_t i = 0; i < cfg.apps; i++)
-		done->ended += smlm_engine_ended(e, i, &end, &stack);
+		done->ended += smlm_engine_ended(e, i, 0, &end, &stack);
 	SMLM_CHECK_EQ(unit, done->stopped.reason, SMLM_RUN_STOP);
 	SMLM_CHECK_EQ(unit, done->last.reason, SMLM_RUN_IDLE);
 	SMLM_CHECK_EQ(unit, done->ended, cfg.apps);

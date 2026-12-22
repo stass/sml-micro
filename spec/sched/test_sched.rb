@@ -43,6 +43,8 @@ class TestSched < Minitest::Test
     "remainder_three_procs" => { states: 20_314, standings: %i[asleep eligible retired waiting] },
     "yield_112" => { states: 79, standings: %i[eligible retired waiting] },
     "cap_sweep" => { states: 125, standings: %i[asleep eligible retired waiting] },
+    "uncapped_two_apps" => { states: 6_703, standings: %i[eligible retired waiting] },
+    "uncapped_remainder" => { states: 9_185, standings: %i[eligible retired waiting] },
     "halt_20_slots" => { states: 2, standings: %i[waiting] }
   }.freeze
 

@@ -140,6 +140,7 @@ static uint32_t		 allowance_of(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
 static uint32_t		 at_ring(const smlm_sched_t *s, uint32_t from,
     uint32_t i);
+static void		 clear(smlm_sched_rotation_t *r);
 static bool		 first_ready(const smlm_sched_rotation_t *r,
     uint32_t *at);
 static uint32_t		 hand_out(uint32_t credit, uint32_t left);
@@ -241,6 +242,16 @@ set_ready(smlm_sched_rotation_t *r, uint32_t i)
 		r->ready[i / 32] |= 1u << (i % 32);
 		r->ready_count++;
 	}
+}
+
+/* The rotation with no worker ready, at its first worker. */
+static void
+clear(smlm_sched_rotation_t *r)
+{
+	for (uint32_t w = 0; w < smlm_sched_ready_words(r->count); w++)
+		r->ready[w] = 0;
+	r->cursor = 0;
+	r->ready_count = 0;
 }
 
 /*
@@ -467,7 +478,6 @@ smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
     smlm_sched_app_t *apps, uint32_t app_count,
     smlm_sched_service_t *service)
 {
-	smlm_sched_rotation_t *r;
 	uint32_t grant, bound;
 
 	if (cfg->maxstep == 0 || cfg->maxstep > cfg->quantum || app_count == 0)
@@ -485,14 +495,9 @@ smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
 		    apps[i].weight > SMLM_SCHED_WEIGHT_MAX ||
 		    (apps[i].cap != 0 && apps[i].cap < cfg->maxstep))
 			return (false);
-	for (uint32_t i = 0; i <= app_count; i++) {
-		r = i < app_count ? &apps[i].slots : &service->sources;
-		for (uint32_t w = 0; w < (r->count + 31) / 32; w++)
-			r->ready[w] = 0;
-		r->cursor = 0;
-		r->ready_count = 0;
-	}
+	clear(&service->sources);
 	for (uint32_t i = 0; i < app_count; i++) {
+		clear(&apps[i].slots);
 		apps[i].deficit = 0;
 		apps[i].allowance = apps[i].cap;
 	}
@@ -506,6 +511,21 @@ smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
 		.round_first = app_count - 1,
 		.last_kind = SMLM_SCHED_SLOT,
 	};
+	return (true);
+}
+
+bool
+smlm_sched_give_slots(smlm_sched_t *s, uint32_t app, uint32_t count,
+    uint32_t *ready)
+{
+	smlm_sched_rotation_t *r;
+
+	if (app >= s->app_count || s->apps[app].slots.count != 0)
+		return (false);
+	r = &s->apps[app].slots;
+	r->count = count;
+	r->ready = ready;
+	clear(r);
 	return (true);
 }
 

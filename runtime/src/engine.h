@@ -32,7 +32,9 @@
 
 #include "admission.h"
 #include "interp.h"
+#include "process_block.h"
 #include "ring.h"
+#include "scheduler.h"
 #include "smlmicro.h"
 #include "units.h"
 
@@ -67,8 +69,8 @@ bool		smlm_engine_layout(const smlm_config_t *cfg, size_t limit,
  * What one load asks of the arenas, in bytes, which the funnel rounds up
  * to SMLM_ARENA_ALIGN: a block it keeps in FAST and one in NORMAL, and
  * admission's working memory in NORMAL, which it holds for the call alone.
- * The block in FAST is for a process of that memory class: smlm_load() reads
- * no image that names one, and asks for none.
+ * The block in FAST is for the processes of that memory class: no image
+ * names it, so smlm_load() asks for none.
  */
 typedef struct smlm_demand smlm_demand_t;
 
@@ -83,22 +85,18 @@ struct smlm_demand {
  * *out: the loader's one statement of it, which a host also reads to size the
  * shares of its configuration for the images it will load.  Returns SMLM_OK,
  * or the error a load of the image gives for its class table: SMLM_ERR_IMAGE
- * when it breaks a rule, SMLM_ERR_UNSUPPORTED for more classes than an app of
- * this build may have (SMLM_LOADED_CLASSES), and SMLM_ERR_MEMORY for a process
- * block too large for any arena.
+ * when it breaks a rule, and SMLM_ERR_MEMORY for a process block, or for all of
+ * them together, too large for any arena.
  */
 smlm_err	smlm_load_demand(const smlm_sections_t *sections,
     smlm_demand_t *out);
 
 /*
  * What a load of this build offers, the one statement of it: an image with a
- * byte in a section that smlm_loads_section() denies, or with more process
- * classes than SMLM_LOADED_CLASSES, is SMLM_ERR_UNSUPPORTED, never loaded
- * without the part that reads it.  A tool that explains the refusal asks
- * here.
+ * byte in a section that smlm_loads_section() denies is SMLM_ERR_UNSUPPORTED,
+ * never loaded without the part that reads it.  A tool that explains the
+ * refusal asks here.
  */
-#define	SMLM_LOADED_CLASSES	UINT32_C(1)
-
 bool		smlm_loads_section(smlm_image_section_kind_t kind);
 
 /*
@@ -116,15 +114,18 @@ struct smlm_grant {
 
 /*
  * What a load admits into its app slot: the admitted code, which lies in
- * the blocks of its grant or in the image, and the app's process and its
- * stack, in the blocks, or NULL for an app whose image has no class.
+ * the blocks of its grant or in the image; and the app's processes, count
+ * slots at slots, each with its process started, with the words of their
+ * ready bits at ready, all in the blocks.  An app whose image has no class
+ * has a count of 0 and no slot.
  */
 typedef struct smlm_admitted smlm_admitted_t;
 
 struct smlm_admitted {
 	const smlm_code_t	*code;
-	smlm_process_t		*process;
-	const uint32_t		*stack;
+	smlm_process_slot_t	*slots;
+	uint32_t		*ready;
+	uint32_t		 count;
 };
 
 /*
@@ -169,14 +170,21 @@ smlm_ring_t	*smlm_engine_ring(smlm_engine_t *e, uint32_t queue);
 /* The admitted code of the app in slot, or NULL when the slot holds none. */
 const smlm_code_t *smlm_engine_app(const smlm_engine_t *e, uint32_t slot);
 
+/* The count of processes of the app in slot, 0 when the slot holds none. */
+uint32_t	smlm_engine_processes(const smlm_engine_t *e, uint32_t slot);
+
 /*
- * Whether the process of the app in slot has ended, and if so the call of
- * the interpreter that ended it in *end and its stack in *stack, whose
- * first end->words words a RET of the entry frame returned: the stopgap
+ * Whether the process numbered process of the app in slot has ended, and if so
+ * the call of the interpreter that ended it in *end and its stack in *stack,
+ * whose first end->words words a RET of the entry frame returned: the stopgap
  * through which a host test reads what a body computed, since no other way
- * lets a host learn of an app's end.
+ * lets a host learn of an app's end.  An app's processes are numbered in the
+ * order of its image's classes.
  */
 bool		smlm_engine_ended(const smlm_engine_t *e, uint32_t slot,
-    smlm_call_t *end, const uint32_t **stack);
+    uint32_t process, smlm_call_t *end, const uint32_t **stack);
+
+/* The scheduler of e, for the tests that compare its books with the rules. */
+const smlm_sched_t *smlm_engine_scheduler(const smlm_engine_t *e);
 
 #endif

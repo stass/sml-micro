@@ -2048,15 +2048,21 @@ each test's comment names its seed).
   configured share, not the arena), taken cleared (FAST w/o arena ->
   NORMAL, scratch last), `fill` runs, failure -> marks restored + no
   slot, success -> scratch given back + slot holds `smlm_admitted_t`
-  (code, process, stack); no other reserver; an app's process = its image's
-  one process class (`smlm_class_t`, `admission.h`), its block laid out by
+  (code, process slots, ready words, count; the count + ready words go to
+  the scheduler by `smlm_sched_give_slots`); no other reserver; an app's
+  processes = its image's process classes (`smlm_class_t`, `admission.h`),
+  one each, numbered in table order; `smlm_app_layout` +
+  `smlm_app_layout_process` = the one layout of their slot table, ready words
+  + blocks (NORMAL or FAST; the loader passes NORMAL, tests FAST through a
+  fill of their own), each block laid out by
   `process_block.{h,c}` (records, stack, object memory; pure, < 2^31 bytes)
-  in NORMAL, started at load, `smlm_engine_ended(e, slot, &call, &stack)` = how tests read
+  started at load; slot (`smlm_process_slot_t`) = process (NULL once ended),
+  stack, end; `smlm_engine_processes(e, slot)`,
+  `smlm_engine_ended(e, slot, process, &call, &stack)` = how tests read
   the result (stopgap, `host_learns_app_end`); test `test_run.c`; `smlm_engine_app(e, slot)`; `smlm_init` checks copies of cfg,
   port, descriptors (stored = checked); `loader.c` = M2.4b `smlm_load`:
   image outside arenas -> container -> no policy, only sections
-  `smlm_loads_section()` offers, class table, at most
-  `SMLM_LOADED_CLASSES` (else UNSUPPORTED) -> funnel w/ admission (app role)
+  `smlm_loads_section()` offers (else UNSUPPORTED), class table -> funnel w/ admission (app role)
   as fill; code borrowed from image (no copy); `*out` not
   written (G8a); test `test_load.c` (images: `smlm_sample_program`,
   `smlm_sample_app` w/ classes in `container_samples.c`); `ring.{h,c}` = a queue's ring (design 14 "The
@@ -2100,6 +2106,15 @@ each test's comment names its seed).
   `smlm_sched_work`), `test_sched_service`
   (synthetic engine "rig": slots, scopes, mandatory queue, sources; rig
   checks overtaking, books moved by a tranche, hand-outs, pass counts),
+  `test_processes` = several real processes of an app + of two apps, each
+  ending as alone (end, stack, fuel by the trace) at every grant + stop,
+  every program of spec/isa's process vectors as one app, refused loads,
+  block limits; its `test_processes_short_turns` = the same file over an
+  engine w/ `SMLM_ENGINE_TURN` 32, replaying real processes against the
+  states of spec/sched `cases/uncapped_*.dl`, `test_processes_collects` =
+  over the archive that collects at every collection point; the loader's walk
+  = `test_several_classes` (test_run) + `changed_classes.c`; seeds
+  `test_processes_{process_block,engine}_seed_*`;
   worker doubles pay by `double_fuel.h` (window, own poll, STOPPED; written
   apart from `fuel_window.h` on purpose); `test_turn` = whole turns under the
   engine (polls vs the rule computed from a single-step run, a stop at every

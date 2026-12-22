@@ -86,6 +86,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdckdint.h>
@@ -343,8 +344,9 @@ size_engine(const image_t images[], size_t count, smlm_config_t *cfg)
 	for (size_t i = 0; fits && i < count; i++) {
 		err = smlm_load_demand(&images[i].sections, &demand);
 		if (err == SMLM_ERR_MEMORY) {
-			say(images[i].path, "not loaded: its process needs a "
-			    "block of 2 GiB or more, the most references span");
+			say(images[i].path, "not loaded: its processes need "
+			    "a block of 2 GiB or more, the most references "
+			    "span");
 			return (false);
 		}
 		if (err != SMLM_OK) {
@@ -395,9 +397,8 @@ say_load_refusal(const char *path, smlm_err err)
 	switch (err) {
 	case SMLM_ERR_UNSUPPORTED:
 		say_prefix(path);
-		fprintf(stderr, "not loaded (unsupported): this build loads at "
-		    "most %lu process class of an app, and none of these "
-		    "sections", (unsigned long)SMLM_LOADED_CLASSES);
+		fputs("not loaded (unsupported): this build loads none of "
+		    "these sections", stderr);
 		for (uint32_t kind = 1; kind <= SMLM_IMAGE_SECTION_KIND_COUNT;
 		    kind++)
 			if (!smlm_loads_section(
@@ -431,8 +432,8 @@ say_load_refusal(const char *path, smlm_err err)
 
 /*
  * The status of an engine that has gone idle: HOST_EXIT_FAILED when a
- * process ended by a fault, each one named with its image and fault, and
- * HOST_EXIT_SUCCESS otherwise.
+ * process ended by a fault, each one named with its image, its number in the
+ * app and its fault, and HOST_EXIT_SUCCESS otherwise.
  */
 static int
 idle_status(const smlm_engine_t *e, const image_t images[], size_t count)
@@ -441,15 +442,16 @@ idle_status(const smlm_engine_t *e, const image_t images[], size_t count)
 	smlm_call_t end;
 	int status = HOST_EXIT_SUCCESS;
 
-	for (size_t i = 0; i < count; i++) {
-		if (!smlm_engine_ended(e, (uint32_t)i, &end, &stack) ||
-		    end.result != SMLM_ISA_RESULT_FAULTED)
-			continue;
-		say_prefix(images[i].path);
-		fprintf(stderr, "its process ended by a fault: %s\n",
-		    fault_name(end.fault));
-		status = HOST_EXIT_FAILED;
-	}
+	for (uint32_t i = 0; i < count; i++)
+		for (uint32_t p = 0; p < smlm_engine_processes(e, i); p++) {
+			if (!smlm_engine_ended(e, i, p, &end, &stack) ||
+			    end.result != SMLM_ISA_RESULT_FAULTED)
+				continue;
+			say_prefix(images[i].path);
+			fprintf(stderr, "process %" PRIu32 " ended by a "
+			    "fault: %s\n", p, fault_name(end.fault));
+			status = HOST_EXIT_FAILED;
+		}
 	return (status);
 }
 

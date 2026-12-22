@@ -504,9 +504,9 @@ test_process_block_limit(smlm_unit_t *unit)
 }
 
 /*
- * What the table of process classes makes a load answer: each rule broken,
- * more classes than a load takes, a section of another kind, and a block no
- * arena holds.  None leaves anything reserved.
+ * What the table of process classes makes a load answer: each rule broken, by
+ * the first class or by the last, and a block no arena holds.  None leaves
+ * anything reserved.
  */
 static void
 test_load_class_refusals(smlm_unit_t *unit)
@@ -527,7 +527,9 @@ test_load_class_refusals(smlm_unit_t *unit)
 		{ { { 0, 0, 64, 0 } }, 1, SMLM_ERR_IMAGE },
 		{ { { 0, SMLM_APP_STACK, 0, 0 } }, 1, SMLM_ERR_IMAGE },
 		{ { good, { 0, SMLM_APP_STACK, 0, 0 } }, 2, SMLM_ERR_IMAGE },
-		{ { good, good }, 2, SMLM_ERR_UNSUPPORTED },
+		{ { good, { 1, SMLM_APP_STACK, 64, 0 } }, 2, SMLM_ERR_IMAGE },
+		{ { good, { 0, SMLM_APP_STACK, 1u << 20, 0 } }, 2,
+		    SMLM_ERR_MEMORY },
 		{ { { 0, UINT32_MAX - 3, UINT32_MAX - 3, UINT32_MAX - 3 } },
 		    1, SMLM_ERR_MEMORY },
 		{ { { 0, SMLM_APP_STACK, 1u << 20, 0 } }, 1,
@@ -536,7 +538,8 @@ test_load_class_refusals(smlm_unit_t *unit)
 	smlm_config_t cfg = small_config();
 	image_t image;
 
-	cfg.normal_bytes += 4096;
+	/* Room for the blocks of two good classes. */
+	cfg.normal_bytes += 8192;
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		image = app(cases[i].classes, cases[i].count);
 		check_fails(unit, cfg, 0, &image, cases[i].want);
@@ -552,25 +555,34 @@ test_load_class_refusals(smlm_unit_t *unit)
 }
 
 /*
- * The process's block is reserved with the rest, whole or not at all: the
- * exact share holds it, one alignment unit less refuses the load and leaves
+ * The processes' blocks are reserved with the rest, whole or not at all: the
+ * exact share holds them, one alignment unit less refuses the load and leaves
  * nothing.  Two apps' blocks lie apart, and nothing of the image is
  * copied into either.
  */
 static void
-test_load_reserves_process(smlm_unit_t *unit)
+test_load_reserves_processes(smlm_unit_t *unit)
 {
-	const smlm_class_t c = { .stack_bytes = SMLM_APP_STACK,
-	    .heap_space_bytes = 1026 * 4, .scratch_bytes = 33 * 4 };
-	image_t image = app(&c, 1);
+	const smlm_class_t classes[] = {
+		{ .stack_bytes = SMLM_APP_STACK,
+		    .heap_space_bytes = 1026 * 4, .scratch_bytes = 33 * 4 },
+		{ .stack_bytes = SMLM_APP_STACK + 4, .heap_space_bytes = 4 },
+		{ .stack_bytes = SMLM_APP_STACK, .heap_space_bytes = 64 },
+	};
+	image_t image = app(classes, 3);
+	smlm_app_layout_t l;
 	smlm_config_t cfg = small_config();
 	smlm_process_block_t b;
 	uint8_t *copy;
 	fixture_t f;
-	size_t kept;
+	size_t at, kept;
 
-	SMLM_CHECK(unit, smlm_process_block(&c, &b));
-	kept = normal_kept() + round_up(b.bytes);
+	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 3, &l));
+	for (size_t i = 0; i < 3; i++)
+		SMLM_CHECK(unit, smlm_process_block(&classes[i], &b) &&
+		    smlm_app_layout_process(&l, SMLM_MEMORY_NORMAL, b.bytes,
+		    &at));
+	kept = round_up(l.normal);
 	cfg.normal_bytes = (uint32_t)(2 * kept + scratch(SMALL));
 	copy = smlm_unit_alloc(image.size);
 	memcpy(copy, image.bytes, image.size);
@@ -579,6 +591,7 @@ test_load_reserves_process(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
 	SMLM_CHECK(unit, (const uint8_t *)smlm_engine_app(f.e, 1) -
 	    (const uint8_t *)smlm_engine_app(f.e, 0) == (ptrdiff_t)kept);
+	SMLM_CHECK_EQ(unit, smlm_engine_processes(f.e, 0), 3);
 	SMLM_CHECK(unit, memcmp(copy, image.bytes, image.size) == 0);
 	fixture_free(&f);
 
@@ -670,7 +683,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_process_block_parts),
 	SMLM_UNIT_CASE(test_process_block_limit),
 	SMLM_UNIT_CASE(test_load_class_refusals),
-	SMLM_UNIT_CASE(test_load_reserves_process),
+	SMLM_UNIT_CASE(test_load_reserves_processes),
 	SMLM_UNIT_CASE(test_load_failures_leave_nothing),
 	SMLM_UNIT_CASE(test_load_share_is_exact),
 	SMLM_UNIT_CASE(test_load_constants),
