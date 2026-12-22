@@ -34,7 +34,7 @@ module CommentReferences
     return :hash if %w[Makefile CMakeLists.txt].include?(base)
     return :semicolon if base == "dune" || base == "dune-project"
     case File.extname(path)
-    when ".c", ".h" then :c
+    when ".c", ".h", ".jlinkscript" then :c
     when ".ml", ".mli", ".mll", ".mly", ".sml", ".sig", ".fun" then :ml
     when ".tla" then :tla
     when ".rb", ".sh", ".cmake", ".dl", ".mk", ".cfg" then :hash

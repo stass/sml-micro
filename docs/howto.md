@@ -2784,10 +2784,19 @@ Run from repo root.
   Every debugger step drives J-Link: bring-up probes, the setup check,
   the runner (design 25). JLinkExe from an argv, `-USB <probe serial>`
   (select the probe by serial), `-ExitOnError 1` (one command file = one
-  connect attempt, which may still pulse more than once), setup file = the owner's script (stopgap, outside
-  every repo, loads by hand + attended only: it writes the handshake
-  register after the connect, names no access port, checks nothing;
-  tracker `alif_setup_file_stopgap`). Trap: a failed connect
+  connect attempt, which may still pulse more than once), `-JLinkScriptFile
+  runtime/ports/alif-hp/hp_setup.jlinkscript` (the port's own: one AP map
+  entry, the HP's AP by address 0x00200000; InitTarget checks DPIDR + that
+  AP's IDR/BASE and fails the connect otherwise; SetupTarget clears PPU-HP
+  PTCR bit 0 by RMW, logs PTCR before/after, skips the write when bit 0 is
+  clear. HP + HE APs identify alike: only the address tells them apart, and
+  the log line "User specified AP map and usage" shows the map was used;
+  a refusal = failed connect = J-Link pin reset). Until the qualification
+  records it, loads by hand + attended only (tracker
+  `alif_setup_file_stopgap`). The owner's script it replaces
+  (`~/alif-tools-e7/JLink/m55-hp_setup.jlinkscript`) may be copied/cited
+  (design 20). Script language: no preprocessor, no `!`, `/`, `%`, `++`,
+  `?:`; globals w/ initializers OK (SEGGER J-Link_Script_Files). Trap: a failed connect
   may cold-boot the whole chip (J-Link connects under reset by itself;
   `InhibitConnectRetries` does not stop it; owner accepted it, design
   20 "Connects on the Alif bench"): report it as "the chip may have been
@@ -2795,7 +2804,7 @@ Run from repo root.
   the HP = the access port at 0x0020_0000 (HE 0x0030_0000); a device
   name, an AP index and a connect that succeeded identify nothing (HE-only
   boot table + a script of ours: the HP device name attached to the HE). Trap: J-Link
-  `loadbin` and `r` reset the HP (AIRCR.SYSRESETREQ w/ the setup script;
+  `loadbin` and `r` reset the HP (AIRCR.SYSRESETREQ w/ the setup file;
   core reset, ITCM kept).
   Bring-up probes (test set, never shipped; record in DTCM, saved by
   `savebin` at the record symbol's address from `llvm-nm -S`):

@@ -1,0 +1,217 @@
+/*
+ * J-Link setup file for the M55-HP of the Alif DevKit.
+ *
+ * Every debugger session with the HP goes through this file. It does three
+ * things, in this order, and each later step runs only if the earlier ones
+ * passed:
+ *
+ *   1. ConfigTargetSettings gives the debugger a map of exactly one access
+ *      port, the one at base address 0x0020_0000 of the debug port, and makes
+ *      it the port the session uses, so the debugger searches for no other.
+ *      The HE's port, at 0x0030_0000, answers with the same identification,
+ *      so the address is the only thing that tells the two cores apart:
+ *      nothing read from a core afterward can. The debugger logs the map it
+ *      used ("User specified AP map and usage").
+ *   2. InitTarget, before the debugger's own core connect, refuses unless
+ *      the map was accepted, the debug port's identification is the
+ *      expected one, and the port at 0x0020_0000 answers with the expected
+ *      identification and debug base. Before the identification matches it
+ *      writes nothing; after, it writes only debug port registers (clear
+ *      sticky errors, select a register window, request debug power). A
+ *      probe cabled to another kind of target, or an HP that is powered off,
+ *      ends here: no core is halted and no memory is written.
+ *   3. SetupTarget, after the connect has passed, clears bit 0 of the HP
+ *      power policy unit's transition configuration register and leaves its
+ *      other bits as they were.
+ *
+ * A failed connect is reported by a negative return value; the debugger may
+ * then try again under reset, which pulses the board's reset line. That pulse
+ * is the debugger's own and this file cannot prevent it.
+ *
+ * Comparisons are written against 0: SEGGER documents that some compares
+ * between two nonzero values can go wrong in its script language.
+ *
+ * Sources: SEGGER's J-Link script file and command string pages (V10.14)
+ * for every function and command used here; Arm CoreSight ADIv6 for the
+ * debug port registers; Arm PPU Architecture Specification, DEN 0051E,
+ * 5.2.9, for the transition configuration register. The handshake write
+ * itself is the one the board's first setup script made
+ * (b0_hp_jlink_patch.jlinkscript, "Disable WARM_RST handshakes in the PPU
+ * to fix resets through AIRCR"), here as a read-modify-write of one bit.
+ */
+
+/* The debug port's DPIDR: a DPv3 (ADIv6) debug port designed by Arm. */
+U32 ExpectedDpidr = 0x4C013477;
+
+/* Base address of the HP's access port in the debug port's address space.
+ * The command string in ConfigTargetSettings names the same address. */
+U32 HpApBase = 0x00200000;
+
+/* The HP's access port: IDR of an AHB5 MEM-AP, and BASE naming the
+ * Cortex-M ROM table at 0xE00FF000 with its "entry present" bit set. */
+U32 ExpectedApIdr = 0x34770008;
+U32 ExpectedApBase = 0xE00FF003;
+
+/* PPU-HP's PPU_PTCR. Bit 0, WARM_RST_DEVREQEN, makes a warm reset wait for
+ * a handshake from the HP's devices; set, an AIRCR reset of the HP does not
+ * complete. */
+U32 PtcrAddr = 0x1A600024;
+U32 PtcrWarmRstDevReqEn = 0x00000001;
+
+/* What a failed read returns (-1 as a U32). No register this file compares
+ * is expected to hold it. */
+U32 ReadFailed = 0xFFFFFFFF;
+
+/* Debug port register indices (ADIv6, SWD) and values. With DPBANKSEL 0,
+ * SELECT's bits 31:4 name a 16-byte window of an access port's registers
+ * by address, and an AP access's index (0..3) picks the word in it. */
+int DpRegDpidr = 0;
+int DpRegAbort = 0;
+int DpRegCtrlStat = 1;
+int DpRegSelect = 2;
+U32 AbortClearSticky = 0x1E;
+U32 CtrlPowerUpReq = 0x50000000; /* CSYSPWRUPREQ | CDBGPWRUPREQ */
+U32 CtrlPowerUpAck = 0xA0000000; /* CSYSPWRUPACK | CDBGPWRUPACK */
+
+/* Offset, within an access port, of the 16-byte window holding CFG, BASE
+ * and IDR, and the indices of BASE and IDR in it. */
+U32 ApIdWindow = 0x00000DF0;
+int ApIdxBase = 2;
+int ApIdxIdr = 3;
+
+/* Set by ConfigTargetSettings once both map commands were accepted, so
+ * InitTarget refuses a session whose map was not set, whatever the debugger
+ * does with ConfigTargetSettings' own return value. */
+U32 ApMapSet = 0;
+
+int ConfigTargetSettings(void) {
+  int r;
+
+  /* Only target configuration here: the debugger forbids target access in
+   * this function. The map names the port by address, never by an index the
+   * debugger would assign by enumerating ports. */
+  ApMapSet = 0;
+  r = JLINK_ExecCommand("CORESIGHT_AddAP = Index=0 Type=AHB-AP Addr=0x00200000");
+  if (r < 0) {
+    JLINK_SYS_Report("hp_setup: refused: the HP access port could not be configured");
+    return -1;
+  }
+  r = JLINK_ExecCommand("CORESIGHT_SetIndexAHBAPToUse = 0");
+  if (r < 0) {
+    JLINK_SYS_Report("hp_setup: refused: the HP access port could not be selected");
+    return -1;
+  }
+  ApMapSet = 1;
+  return 0;
+}
+
+/* Writes one debug port register; a negative result is a failed write. */
+int WriteDpChecked(int RegIndex, U32 Data) {
+  int r;
+
+  r = JLINK_CORESIGHT_WriteDP(RegIndex, Data);
+  if (r < 0) {
+    JLINK_SYS_Report1("hp_setup: refused: debug port write failed, register ", RegIndex);
+    return -1;
+  }
+  return 0;
+}
+
+int InitTarget(void) {
+  U32 v;
+  U32 idr;
+  U32 base;
+
+  /* The debugger runs the core-specific connect only for the core named
+   * here, and only after this function returns success. */
+  CPU = CORTEX_M55;
+
+  if (ApMapSet == 0) {
+    JLINK_SYS_Report("hp_setup: refused: the access port map was not set");
+    return -1;
+  }
+
+  JLINK_CORESIGHT_Configure("");
+
+  /* Wrong kind of target: refuse before anything is written. A failed read
+   * gives ReadFailed, which never matches. */
+  v = JLINK_CORESIGHT_ReadDP(DpRegDpidr);
+  JLINK_SYS_Report1("hp_setup: DPIDR ", v);
+  if ((v ^ ExpectedDpidr) != 0) {
+    JLINK_SYS_Report("hp_setup: refused: unexpected debug port identification");
+    return -1;
+  }
+
+  /* The access ports answer only with the debug and system power domains
+   * up; earlier sticky errors would fail every later access. The CTRL/STAT
+   * write is a whole-register write: every other field goes to 0. */
+  if (WriteDpChecked(DpRegAbort, AbortClearSticky) < 0) {
+    return -1;
+  }
+  if (WriteDpChecked(DpRegSelect, 0) < 0) {
+    return -1;
+  }
+  if (WriteDpChecked(DpRegCtrlStat, CtrlPowerUpReq) < 0) {
+    return -1;
+  }
+  v = JLINK_CORESIGHT_ReadDP(DpRegCtrlStat);
+  if ((v ^ ReadFailed) == 0 || (~v & CtrlPowerUpAck) != 0) {
+    JLINK_SYS_Report1("hp_setup: refused: power-up not acknowledged, CTRL/STAT ", v);
+    return -1;
+  }
+
+  /* The port at the HP's address must answer as the expected MEM-AP. While
+   * the HP is off it reads 0xFFFFFFFF or faults, so this is also the check
+   * that the HP is there to connect to. SELECT must hold the HP's window
+   * when the two reads are made, or they would read another port. */
+  if (WriteDpChecked(DpRegSelect, HpApBase | ApIdWindow) < 0) {
+    WriteDpChecked(DpRegSelect, 0);
+    return -1;
+  }
+  idr = JLINK_CORESIGHT_ReadAP(ApIdxIdr);
+  base = JLINK_CORESIGHT_ReadAP(ApIdxBase);
+  if (WriteDpChecked(DpRegSelect, 0) < 0) {
+    return -1;
+  }
+  JLINK_SYS_Report1("hp_setup: access port at ", HpApBase);
+  JLINK_SYS_Report1("hp_setup:   IDR ", idr);
+  JLINK_SYS_Report1("hp_setup:   BASE ", base);
+  if ((idr ^ ExpectedApIdr) != 0) {
+    JLINK_SYS_Report("hp_setup: refused: the HP access port does not answer as expected");
+    return -1;
+  }
+  if ((base ^ ExpectedApBase) != 0) {
+    JLINK_SYS_Report("hp_setup: refused: the HP access port names an unexpected debug base");
+    return -1;
+  }
+  JLINK_SYS_Report("hp_setup: identification passed");
+  return 0;
+}
+
+int SetupTarget(void) {
+  U32 before;
+  U32 wanted;
+  U32 after;
+
+  /* Read-modify-write: only the handshake enable changes. A read that
+   * failed would write garbage back, so it ends the session instead; a bit
+   * already clear needs no write. */
+  before = JLINK_MEM_ReadU32(PtcrAddr);
+  JLINK_SYS_Report1("hp_setup: PPU-HP PTCR before ", before);
+  if ((before ^ ReadFailed) == 0) {
+    JLINK_SYS_Report("hp_setup: failed: PTCR could not be read");
+    return -1;
+  }
+  if ((before & PtcrWarmRstDevReqEn) == 0) {
+    return 0;
+  }
+  wanted = before & ~PtcrWarmRstDevReqEn;
+  JLINK_MEM_WriteU32(PtcrAddr, wanted);
+  after = JLINK_MEM_ReadU32(PtcrAddr);
+  JLINK_SYS_Report1("hp_setup: PPU-HP PTCR after ", after);
+  if ((after ^ wanted) != 0) {
+    JLINK_SYS_Report("hp_setup: failed: PTCR does not hold the value written");
+    return -1;
+  }
+  return 0;
+}

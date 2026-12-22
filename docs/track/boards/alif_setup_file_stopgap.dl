@@ -1,27 +1,45 @@
-item(id: :alif_setup_file_stopgap, title: "The Alif DevKit's J-Link setup file is the owner's script, a stopgap outside every repository", severity: :high) {
+item(id: :alif_setup_file_stopgap, title: "The Alif DevKit's own J-Link setup file is unqualified, so its loads stay attended", severity: :high) {
   serves(criterion: "inputs for A1").
   tag(name: :stopgap).
-idea(name: :aircr_stalls_with_handshake, claim: "An AIRCR reset of the HP with PPU-HP's PTCR bit 0 (WARM_RST_DEVREQEN) set stalls the core, so the setup file's clear of that bit is needed; settled by one attended reset with the bit left set and the core's state read afterward", verdict: :untested, evidence: "").
+idea(name: :aircr_stalls_with_handshake, claim: "An AIRCR reset of the HP with PPU-HP's PTCR bit 0 (WARM_RST_DEVREQEN) set stalls the core, so the setup file's clear of that bit is needed; settled by one attended reset with the bit left set and the core's state read afterward", verdict: :untested, evidence: "Only the other half is shown: with the bit cleared by the port's file, an AIRCR reset completes and the park image runs from its vector (idea own_file_reset_completes). The reset with the bit set was not made.").
+  idea(name: :own_file_reaches_hp_by_address, claim: "Under the park image's boot table the port's setup file passes its checks (DPIDR, and IDR and BASE of the port at 0x0020_0000), the debugger then uses the one-entry map it was given, and the file clears PTCR bit 0 alone; settled by sessions that read PTCR before and after and read back the park image",
+       verdict: :confirmed, evidence: "records:measurements/2026-12-21-alif-devkit-setup-file.md, logs 01, 03, 04 and 06 (J-Link V10.14, probe firmware V12 Dec 15 2026): InitTarget reported DPIDR 0x4C013477, AP 0x00200000 IDR 0x34770008, BASE 0xE00FF003; J-Link then logged 'AP map detection skipped. User specified AP map and usage. AP[0]: Core found', Cortex-M55 r1p0; SetupTarget read PTCR 0x0 before and 0x0 after (log 01, bit 0 already clear from earlier sessions; the final file then skips the write, log 04) and 0x1 before and 0x0 after (logs 03 and 06, each after a seed's pin reset); the 70 bytes read back from ITCM 0x0 equal alif_hp_park.bin (cmp) in every session. That the core reached is the HP rests on the address alone: the HE's port identifies alike").
+  idea(name: :own_file_refuses_unanswering_port, claim: "A copy of the port's file that checks a port address where nothing answers fails the connect in InitTarget, so the identification reads go to the port SELECT names and not to the debugger's current one; settled by one session with base 0x0040_0000",
+       verdict: :confirmed, evidence: "records:measurements/2026-12-21-alif-devkit-setup-file.md, log 05 (seed-wrong-ap-base.jlinkscript): IDR and BASE read 0xFFFFFFFF, InitTarget refused in both attempts with J-Link's pin reset between, connect failed, exit 1, no SetupTarget line. Its report lines still named 0x00200000 (a fixed label, since replaced by the address checked)").
+  idea(name: :own_file_reset_completes, claim: "With PTCR bit 0 cleared by the port's file, an AIRCR.SYSRESETREQ of the HP completes and the HP runs the park image from its vector again; settled by a session that marks the core's state, writes AIRCR and halts it afterward",
+       verdict: :confirmed, evidence: "records:measurements/2026-12-21-alif-devkit-setup-file.md, log 01: halted at PC 0x44 with PRIMASK 1, set PRIMASK 0, go, w4 0xE000ED0C 0x05FA0004, sleep 300 ms, halt: PC 0x44, PRIMASK 1 (the image's cpsid at its reset vector ran again), SP 0x20002000, PTCR still 0x0").
+  idea(name: :own_file_refuses_wrong_dpidr, claim: "A copy of the port's file that expects another DPIDR fails the connect in InitTarget, before SetupTarget runs; settled by one session with that copy",
+       verdict: :confirmed, evidence: "records:measurements/2026-12-21-alif-devkit-setup-file.md, log 02 (seed-wrong-dpidr.jlinkscript, expects 0x4C013478): InitTarget refused twice, J-Link logged 'Connect failed. Resetting via Reset pin and trying again.' between the two, then 'InitTarget() returned with error code -1 ... Could not connect', exit 1; no SetupTarget line and no command of the command file ran. The pin reset reset the chip, inferred from PTCR (the Secure Enclave's UART was not watched): the next session read 0x1, its reset value, where the session before had left 0x0. That reset also means PTCR after the seed cannot show the seed did not write it; the log is the evidence").
+  idea(name: :map_used_on_retry, claim: "When a refused first attempt is followed by J-Link's retry under reset, ConfigTargetSettings runs again (seen in logs 02 and 05) and the retry still uses a map of the one port at 0x0020_0000, not that port added twice or the device description's own map; settled by a qualification session whose first attempt fails and whose retry succeeds, its log showing 'User specified AP map and usage' and AP[0] alone",
+       verdict: :untested, evidence: "Code review of the port's file: never observed, since no retry has succeeded. The file's refusals for an unset map, a failed debug port write, an unacknowledged power-up and a failed SetupTarget are also not yet exercised on the board (records:measurements/2026-12-21-alif-devkit-setup-file.md, Limits)").
   body(text: """
     Design 25 ('What the port takes from outside', 'Unattended control') makes every connect
     to the HP through a setup file of the port's own: it names the HP's access port by its
     base address, 0x0020_0000, checks the debug port's identification and that the session's
     port is the one at that address and answers, and only then turns the reset handshake off.
-    The board's sessions so far used the owner's setup script, in no repository, its origin
-    and license not established, so nothing of it enters the tree or the records. It defines
-    one function, called after the connect, which writes 0 to 0x1A60_0024 and returns; it
-    names no access port and reads and compares nothing
-    (records:measurements/2026-12-21-alif-devkit-bringup-probes.md@84f97a9, section 7).
-    Under it the access port is the debugger's own choice, by the device name, and the
-    register is written on whatever the connect reached. So the runner makes no run under
-    it: loads are made by a person, attended, and `make board` on this board waits for the
-    port's own file and its qualification with all four findings (plan A1.2). Severity high
-    for that reason. Replacing it needs the probe of tracker alif_bringup_probes (idea
-    setup_file_compares_first). The register is PPU-HP's PPU_PTCR: PPU-HP reads as an Arm
-    PPU v1.1 (implementer 0x43B, architecture 0x11), so ARM DEN 0051E 5.2.9 defines it, and
-    bit 0 enables the warm-reset handshake; the setup file clears that bit alone by
-    read-modify-write while the HP is on (records:measurements/2026-12-21-alif-devkit-ppu-ids.md@23a22f5).
-    An earlier proposal, jlink_connect_identifies_core (a check
-    after connect that the halted core is the HP), is answered by this file's check.
+    That file is runtime/ports/alif-hp/hp_setup.jlinkscript: it gives the debugger a map of
+    that one port, checks the identification of the debug port and of the port at that
+    address before the core connect, and clears the bit by read-modify-write; its board
+    check passed (ideas above). That the session then used that port is shown by the
+    debugger's log ('User specified AP map and usage'), not checked by the file. The runner still makes no run under it: `make board` on this board waits
+    for its qualification with all four findings (design 25 'Qualification', plan A1.2),
+    which needs boot tables that release each core alone (owner's OK; toolkit writes) and a
+    person at the Secure Enclave's UART. Until then loads are made by a person, attended.
+    Severity high for that reason. Close when the qualification record names the file's
+    SHA-256.
+
+    The file replaces the owner's setup script (~/alif-tools-e7/JLink/m55-hp_setup.jlinkscript,
+    which the owner allows to be copied and cited: design 20, 'The owner's J-Link setup script
+    may be cited'). That script defines one function, called after the connect, which writes
+    0 to 0x1A60_0024 and returns; it names no access port and reads and compares nothing
+    (records:measurements/2026-12-21-alif-devkit-bringup-probes.md@84f97a9, section 7), so
+    under it the access port is the debugger's own choice, by the device name. The register
+    is PPU-HP's PPU_PTCR: PPU-HP reads as an Arm PPU v1.1 (implementer 0x43B, architecture
+    0x11), so ARM DEN 0051E 5.2.9 defines it, and bit 0 enables the warm-reset handshake;
+    the port's file clears that bit alone by read-modify-write
+    (records:measurements/2026-12-21-alif-devkit-ppu-ids.md@23a22f5). An earlier proposal,
+    jlink_connect_identifies_core (a check after connect that the halted core is the HP),
+    cannot be met by reading the core, since the HP and the HE identify alike; this file
+    identifies the HP by its port's address instead.
     """).
 }
