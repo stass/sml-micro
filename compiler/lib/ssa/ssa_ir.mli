@@ -47,6 +47,13 @@ type label = int
     makes an [Enter_region], a [Leave_region] or an [Exit] (Ssa_region). *)
 type operation =
   | Compute of Core_ir.computation
+  | Load_field of { subject : Core_name.var; constructor : Core_ir.constructor; field : int }
+      (** the payload leaf [field] (from 0) of the object [subject], which
+          [constructor], a constructor whose payload is in its object,
+          built: the leaf a constructor case's edge would pass, read here
+          instead.  It stands only where [constructor] is known to have
+          built [subject] (Ssa_check), so it cannot fault, and no program
+          can change what it reads.  Only Load_sinking makes one. *)
   | Enter_region of Ssa_region.enter
   | Leave_region of Ssa_region.leave
 

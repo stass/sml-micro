@@ -935,9 +935,51 @@ let left =
         [ { opcode = Opcode_leave; a = Immediate 0; second = Immediate 0 } ];
     }
 
+type payload_source = Subject_words | Fields of Layout.subject
+
+let payload_source layout (constructor : Core_ir.constructor) =
+  match Layout.placement layout constructor.datatype constructor.index with
+  | Object_built | Image_singleton ->
+      Fields (Constructor (constructor.datatype, constructor.index))
+  | In_slots -> Subject_words
+
+let tag_words layout (constructor : Core_ir.constructor) =
+  match (payload_source layout constructor, Layout.representation layout constructor.datatype) with
+  | Subject_words, (Enumeration | Flat { tagged = true; _ }) -> 1
+  | Subject_words, (Nullable _ | Flat { tagged = false; _ } | Boxed _) -> 0
+  | Fields _, _ ->
+      Internal_error.unlocated
+        "selection read the slots of a constructor's payload, which is in its object"
+
+let payload_words_before layout (constructor : Core_ir.constructor) field =
+  let same (declaration : Core_ir.datatype_declaration) =
+    Core_type.same_datatype declaration.declared constructor.datatype
+  in
+  match List.find_opt same (Layout.declarations layout) with
+  | None -> Internal_error.unlocated "selection met a datatype the program does not declare"
+  | Some declaration -> (
+      match List.nth_opt declaration.constructors constructor.index with
+      | None -> Internal_error.unlocated "selection met a constructor its datatype does not declare"
+      | Some declared ->
+          Layout.count layout (List.filteri (fun index _ -> index < field) declared.payload_types))
+
+(* The words of a payload leaf that is in its object, each loaded from it
+   to the result's place. *)
+let payload_fields layout subject constructor field =
+  match payload_source layout constructor with
+  | Fields cell ->
+      let before = payload_words_before layout constructor in
+      let start = before field in
+      List.init (before (field + 1) - start) (fun word ->
+          { cell; ref = subject; index = start + word; access = Load { word } })
+  | Subject_words ->
+      Internal_error.unlocated "selection met a field load from a value that is no object"
+
 let computation ?(exchanged = false) layout (operation : Ssa_ir.operation) =
   match operation with
   | Compute computation -> leaf ~exchanged layout computation
+  | Load_field { subject; constructor; field } ->
+      Selected { nothing with fields = payload_fields layout subject constructor field }
   | Enter_region { region = _; limit } -> entered limit
   | Leave_region _ -> left
 
@@ -964,7 +1006,7 @@ let leaf_window (computation : Core_ir.computation) =
 let call_window (operation : Ssa_ir.operation) =
   match operation with
   | Compute computation -> leaf_window computation
-  | Enter_region _ | Leave_region _ -> None
+  | Load_field _ | Enter_region _ | Leave_region _ -> None
 
 let tail_call_window (terminator : Ssa_ir.terminator) =
   match terminator with
@@ -976,10 +1018,18 @@ let tail_call_window (terminator : Ssa_ir.terminator) =
 
 let window_operands window = Option.to_list window.closure @ window.arguments
 
+(* A load of one word reads its object's reference before it writes its
+   result, so the word may replace the reference. *)
 let first t =
-  match t.parts with
-  | { operand = Var var; _ } :: _ -> Some var
-  | { operand = Constant _; _ } :: _ | [] -> None
+  let loaded_from field =
+    match (field.access, field.cell) with
+    | Load _, Constructor _ -> Some field.ref
+    | Load _, (Object _ | Closure _) | Store _, (Object _ | Closure _ | Constructor _) -> None
+  in
+  match (t.parts, t.fields) with
+  | { operand = Var var; _ } :: _, _ -> Some var
+  | [], [ field ] -> loaded_from field
+  | { operand = Constant _; _ } :: _, _ | [], ([] | _ :: _ :: _) -> None
 
 let placed t = placed_words t.parts
 
@@ -1037,34 +1087,6 @@ type switch =
   | Branch
   | Compare of { equal : Isa.opcode; below : Isa.opcode }
   | Tag of { null : bool }
-
-type payload_source = Subject_words | Fields of Layout.subject
-
-let payload_source layout (constructor : Core_ir.constructor) =
-  match Layout.placement layout constructor.datatype constructor.index with
-  | Object_built | Image_singleton ->
-      Fields (Constructor (constructor.datatype, constructor.index))
-  | In_slots -> Subject_words
-
-let tag_words layout (constructor : Core_ir.constructor) =
-  match (payload_source layout constructor, Layout.representation layout constructor.datatype) with
-  | Subject_words, (Enumeration | Flat { tagged = true; _ }) -> 1
-  | Subject_words, (Nullable _ | Flat { tagged = false; _ } | Boxed _) -> 0
-  | Fields _, _ ->
-      Internal_error.unlocated
-        "selection read the slots of a constructor's payload, which is in its object"
-
-let payload_words_before layout (constructor : Core_ir.constructor) field =
-  let same (declaration : Core_ir.datatype_declaration) =
-    Core_type.same_datatype declaration.declared constructor.datatype
-  in
-  match List.find_opt same (Layout.declarations layout) with
-  | None -> Internal_error.unlocated "selection met a datatype the program does not declare"
-  | Some declaration -> (
-      match List.nth_opt declaration.constructors constructor.index with
-      | None -> Internal_error.unlocated "selection met a constructor its datatype does not declare"
-      | Some declared ->
-          Layout.count layout (List.filteri (fun index _ -> index < field) declared.payload_types))
 
 (* A constructor's number, a character's ordinal and an unsigned
    integer's words compare unsigned; a signed integer's, signed. *)

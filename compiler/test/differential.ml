@@ -671,6 +671,9 @@ let unshared_runs = ref 0
 (* The programs run again with every move of slot assignment kept. *)
 let uncoalesced_runs = ref 0
 
+(* The programs run again with every field loaded at its match. *)
+let unsunk_runs = ref 0
+
 (* [again runner ty answer compiled options ~text ~what ~runs]: the
    program [compiled] is built with [options] and run again where
    anything the runner receives differs: the other build, and why the
@@ -727,9 +730,10 @@ let check ?(refusal = Refusal_no_verdict) runner ~basis ty text =
          every full application of a function that builds a closure two
          calls, with every call through a value left a call through it,
          with every switch on a known constant or a negated comparison
-         kept unfolded, with every value moved to where it is used, and
+         kept unfolded, with every value moved to where it is used,
          with each rule of a match making its own loads and content
-         checks of bit patterns.
+         checks of bit patterns, and with every field loaded at its
+         match.
          An off switch does more work at run time, so its build can stop
          at a limit the chosen build did not reach; a program the chosen
          build gives a verdict on then gives none, counted under the off
@@ -785,10 +789,17 @@ let check ?(refusal = Refusal_no_verdict) runner ~basis ty text =
           ~text ~what:"with no bit test shared"
           ~runs:unshared_runs
       in
+      let _, unsunk_stop =
+        again runner ty answer compiled
+          { Driver.chosen with field_loads = Keep_loads }
+          ~text ~what:"with every field loaded at its match"
+          ~runs:unsunk_runs
+      in
       (* The first off switch that gave no verdict names the program's. *)
       let stops =
         [ chain_stop; ssa_order_stop; unmerged_stop; unraised_stop; indirect_stop;
-          unfolded_stop; uncoalesced_stop; unshared_stop ]
+          unfolded_stop; uncoalesced_stop; unshared_stop;
+          unsunk_stop ]
       in
       (match (verdict, List.filter_map Fun.id stops) with
        | Agreed _, why :: _ -> No_verdict why
@@ -824,7 +835,7 @@ let region_program_reruns = ref 0
 let reruns () =
   !chain_runs + !ssa_order_runs + !unmerged_runs + !unraised_runs
   + !indirect_runs + !unfolded_runs + !uncoalesced_runs
-  + !unshared_runs
+  + !unshared_runs + !unsunk_runs
 
 (* Whether a generated program uses a region: [region] is a reserved word,
    and no name the generator writes holds it, so it is in the text exactly
@@ -1057,6 +1068,34 @@ fun g (n : int) =
 fun main () =
   e true + e false + 10 * (if f true then 1 else if f false then 2 else 3)
   + 100 * g 4|} );
+    (* Fields loaded below their match: past a store, while the contents of
+       the ref beside them are read where the program reads them; and at
+       uses on each side of a loop. *)
+    ( "a field read after a store to the ref beside it",
+      int,
+      {|datatype t = E | T of int ref * int * t
+fun f (t, n : int) =
+  case t of
+    E => 0
+  | T (r, k, _) =>
+      let val x = !r in (r := 10 * n; if n > 1 then x + k + !r else k) end
+fun main () =
+  let val r = ref 7
+  in f (T (r, 100, E), 3) + 1000 * f (T (r, 5, E), 1) + 10000 * f (E, !r) end|} );
+    ( "fields read in a loop, after it and never",
+      int,
+      {|datatype t = E | T of int * int * int * t
+fun f (t, n : int) =
+  case t of
+    E => 0
+  | T (a, b, c, rest) =>
+      let
+        fun go (i : int, s : int, u : int) = if i = 0 then s else go (i - 1, s + a, u)
+        val s = go (n, 0, c)
+      in if s > 20 then s + b else case rest of E => s | T (d, _, _, _) => s + d end
+fun main () =
+  let val t = T (3, 1000, 7, T (50, 0, 0, E))
+  in f (t, 2) + f (t, 9) + 10000 * f (T (1, 2, 3, E), 4) end|} );
     ( "guards in order",
       int,
       {|fun tick (c : int ref, b : bool) = (c := !c + 1; b)
@@ -2200,7 +2239,23 @@ fun main () = pick NONE|} ) ]
    it gives no verdict. *)
 let stress_programs : (string * Program_gen.ty * string) list =
   let int = Program_gen.Integer I32 in
-  [ (* A tree kept in a local, an array, a list of closures and a ref
+  [ (* Fields read after a call that collects: of an object nothing else
+       reads after it, and of one that lives across it. *)
+    ( "fields read after a collection",
+      int,
+      {|datatype t = E | T of int ref * int * t
+fun churn (n : int, r) = if n = 0 then !r else churn (n - 1, ref (!r + 1))
+fun size t = case t of E => 0 | T (_, _, u) => 1 + size u
+fun gone t = case t of E => 0 | T (r, k, u) => churn (20, ref 0) + k + !r + size u
+fun kept (t, b) =
+  case t of
+    E => 0
+  | T (r, k, u) =>
+      let val n = churn (20, ref 0) in if b then n + k else n + size t + !r end
+fun main () =
+  gone (T (ref 3, 100, T (ref 0, 0, E))) + 1000 * kept (T (ref 3, 100, E), true)
+  + 1000000 * kept (T (ref 3, 100, E), false)|} );
+    (* A tree kept in a local, an array, a list of closures and a ref
        while garbage drives collections; the fn given to List.foldl
        captures nothing, and is made where slot 0 of main holds a dead
        reference. *)
@@ -3698,7 +3753,11 @@ let block_order_counts_hold runner =
    three calls on Node (Empty, Empty), to the recursive case in the one on
    the outer tree, 56 instructions in all.  Started at the inner switch's
    block, which no block goes on to, both cases follow their predecessors
-   and the run is 52. *)
+   and the run is 52, with every field loaded at its match.  With each
+   loaded at its first use it is 45: the three calls whose left subtree is
+   Empty do not load the right one, and the branch to the Node case goes
+   to that case's block itself, where the edge's loads ended in a jump to
+   it in each of the four calls. *)
 let chain_start_counts_hold runner =
   let text =
     "datatype tree = Empty | Node of tree * tree\n\
@@ -3708,11 +3767,18 @@ let chain_start_counts_hold runner =
      fun main () = check (Node (Node (Empty, Empty), Node (Empty, Empty))) + \
      check (Node (Empty, Empty))\n"
   in
-  let _, started, _, _ = counted_run runner Driver.chosen ~what:"chain start" text in
-  let executed = List.fold_left (fun total (_, n) -> total + n) 0 started in
-  if executed <> 52 then (
+  let executed field_loads =
+    let _, started, _, _ =
+      counted_run runner { Driver.chosen with field_loads } ~what:"chain start" text
+    in
+    List.fold_left (fun total (_, n) -> total + n) 0 started
+  in
+  let at_the_match = executed Keep_loads and at_first_use = executed Sink in
+  if at_the_match <> 52 || at_first_use <> 45 then (
     Printf.eprintf
-      "differential: the nested match ran %d instructions; expected 52\n" executed;
+      "differential: the nested match ran %d instructions with its fields loaded at the match \
+       and %d at their first use; expected 52 and 45\n"
+      at_the_match at_first_use;
     exit 1)
 
 (* The comparisons [compiled]'s run made: the instructions it started, of
@@ -4358,6 +4424,7 @@ let () =
       Printf.printf "%d run again with every switch kept unfolded\n" !unfolded_runs;
       Printf.printf "%d run again with every move of slot assignment kept\n" !uncoalesced_runs;
       Printf.printf "%d run again with no bit test shared\n" !unshared_runs;
+      Printf.printf "%d run again with every field loaded at its match\n" !unsunk_runs;
       Printf.printf "%d use a region, %d of them agreed, run again %d times\n"
         !region_programs_drawn !region_programs_agreed !region_program_reruns;
       if share > max_no_verdict_share then (

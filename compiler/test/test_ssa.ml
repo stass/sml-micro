@@ -17,8 +17,8 @@
 let leaf_of (instruction : Ssa_ir.instruction) =
   match instruction.operation with
   | Compute computation -> computation
-  | Enter_region _ | Leave_region _ ->
-      Alcotest.fail "an instruction of a region"
+  | Load_field _ | Enter_region _ | Leave_region _ ->
+      Alcotest.fail "an instruction that is no leaf computation of the core program"
 
 let at line =
   { Span.file = Source_text.path "test.sml";
@@ -1929,7 +1929,7 @@ let instructions (program : Ssa_ir.program) =
 let the_allocation program =
   match List.filter_map (fun i -> allocation_of (leaf_of i)) (List.filter
     (fun (i : Ssa_ir.instruction) ->
-      match i.operation with Compute _ -> true | Enter_region _ | Leave_region _ -> false)
+      match i.operation with Compute _ -> true | Load_field _ | Enter_region _ | Leave_region _ -> false)
     (instructions program)) with
   | [ allocation ] -> allocation
   | _ -> Alcotest.fail "not one closure allocation"
@@ -1952,7 +1952,7 @@ let recaptured (program : Ssa_ir.program) ~code ~captures ~entry ~allocated =
                 ~code ~placement:(Core_ir.heap authority) ~captures:allocated);
             }
         | Some _ | None -> i)
-    | Enter_region _ | Leave_region _ -> i
+    | Load_field _ | Enter_region _ | Leave_region _ -> i
   in
   let recaptured (func : Ssa_ir.func) =
     let blocks =
@@ -1982,7 +1982,7 @@ let refused_at_allocation captures program =
       (fun (i : Ssa_ir.instruction) ->
         match i.operation with
         | Compute computation -> Option.map (fun _ -> i.span) (allocation_of computation)
-        | Enter_region _ | Leave_region _ -> None)
+        | Load_field _ | Enter_region _ | Leave_region _ -> None)
       (instructions program)
   in
   match Ssa_check.check captures program with
@@ -2015,7 +2015,7 @@ let region_value_captured () =
           match (i.defined, i.operation) with
           | [ defined ], Compute computation when Core_name.same_var defined held ->
               read_of computation
-          | _, (Compute _ | Enter_region _ | Leave_region _) -> None)
+          | _, (Compute _ | Load_field _ | Enter_region _ | Leave_region _) -> None)
         (instructions ssa)
     with
     | Some cell -> cell
@@ -2158,7 +2158,7 @@ let direct_code_closed () =
                 i;
               ]
           | Some _ | None -> [ i ])
-      | Enter_region _ | Leave_region _ -> [ i ]
+      | Load_field _ | Enter_region _ | Leave_region _ -> [ i ]
     in
     { block with instructions = List.concat_map before block.instructions }
   in

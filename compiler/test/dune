@@ -337,6 +337,24 @@
   qcheck-core
   qcheck-alcotest))
 
+(test
+ (name test_load_sinking)
+ (modules test_load_sinking)
+ (libraries
+  syntax
+  syntax_testing
+  typing
+  scalar
+  core
+  eval
+  lower
+  ssa
+  ssa_testing
+  program_testing
+  alcotest
+  qcheck-core
+  qcheck-alcotest))
+
 ; Select's tables, each row derived by hand from designs 8 and 9.
 
 (test

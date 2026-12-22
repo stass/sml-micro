@@ -100,6 +100,7 @@ let vars operands =
    leave gives. *)
 let operands ~parameters (operation : Ssa_ir.operation) =
   match operation with
+  | Load_field { subject; constructor = _; field = _ } -> [ Core_ir.Var subject ]
   | Enter_region { region = _; limit } -> Core_tree.limit_operands limit
   | Leave_region { region = _ } -> List.map (fun var -> Core_ir.Var var) parameters
   | Compute computation -> (
@@ -665,7 +666,7 @@ let operand_overlap fx =
          written. *)
       match (call_parts instruction.operation, instruction.operation) with
       | Some _, _ | None, Leave_region _ -> ()
-      | None, (Compute _ | Enter_region _) ->
+      | None, (Compute _ | Load_field _ | Enter_region _) ->
           List.iter
             (fun result ->
               disjoint_words fx Operand_overlap "the result" result
@@ -729,7 +730,7 @@ let result_run fx =
   iter_instructions fx
     (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
       match (slots, instruction.operation, instruction.defined) with
-      | Compute _, (Compute _ | Enter_region _), (_ :: _ :: _ as defined) ->
+      | Compute _, (Compute _ | Load_field _ | Enter_region _), (_ :: _ :: _ as defined) ->
           ignore
             (List.fold_left
                (fun expected result ->
@@ -870,7 +871,7 @@ let simultaneous fx =
               leave_placement fx label index instruction
                 (List.map (fun var -> Core_ir.Var var) fx.blocks.(label).parameters)
                 moves scratch
-          | Compute _ | Enter_region _ ->
+          | Compute _ | Load_field _ | Enter_region _ ->
               compute_placement fx label index instruction
                 (Select.assigned fx.layout instruction.operation slots)
                 moves scratch)

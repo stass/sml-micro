@@ -190,49 +190,30 @@ let rewritten (blocks : Ssa_ir.block array) removed =
     | Var var -> Option.value (Var_map.find_opt var removed) ~default:operand
   in
   let kept var = not (Var_map.mem var removed) in
-  let terminator span (terminator : Ssa_ir.terminator) : Ssa_ir.terminator =
-    match terminator with
-    | Jump { target; arguments } ->
-        Jump
-          {
-            target;
-            arguments =
-              List.filter_map
-                (fun (parameter, argument) ->
-                  if kept parameter then Some (operand argument) else None)
-                (passed_to blocks span target arguments);
-          }
-    | Switch switch -> Switch { switch with subject = operand switch.subject }
-    | Return results -> Return (List.map operand results)
-    | Tail_call call -> Tail_call { call with arguments = List.map operand call.arguments }
-    | Tail_call_with_environment call ->
-        Tail_call_with_environment
-          {
-            call with
-            environment = operand call.environment;
-            arguments = List.map operand call.arguments;
-          }
-    | Tail_call_value { callee; arguments } ->
-        Tail_call_value { callee = operand callee; arguments = List.map operand arguments }
-    | Exit _ | Fault _ -> terminator
-  in
-  let instruction (instruction : Ssa_ir.instruction) =
-    match instruction.operation with
-    | Compute computation ->
-        {
-          instruction with
-          operation = Compute (Core_ir.map_operands operand computation);
-        }
-    | Leave_region _ -> instruction
-    | Enter_region enter ->
-        { instruction with operation = Enter_region (Ssa_region.map_enter operand enter) }
+  let terminator span (terminator : Ssa_ir.terminator) =
+    let kept_arguments : Ssa_ir.terminator =
+      match terminator with
+      | Jump { target; arguments } ->
+          Jump
+            {
+              target;
+              arguments =
+                List.filter_map
+                  (fun (parameter, argument) -> if kept parameter then Some argument else None)
+                  (passed_to blocks span target arguments);
+            }
+      | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
+      | Exit _ | Fault _ ->
+          terminator
+    in
+    Ssa_operands.terminator operand kept_arguments
   in
   List.map
     (fun (block : Ssa_ir.block) ->
       {
         block with
         parameters = List.filter kept block.parameters;
-        instructions = List.map instruction block.instructions;
+        instructions = List.map (Ssa_operands.instruction operand) block.instructions;
         terminator = terminator block.span block.terminator;
       })
     (Array.to_list blocks)

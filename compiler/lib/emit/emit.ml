@@ -355,7 +355,7 @@ let destination (operation : Ssa_ir.operation) : Core_ir.array_placement option 
       | Freeze _ | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Match _
       | Decide _ | Region_block _ )
-  | Enter_region _ | Leave_region _ ->
+  | Load_field _ | Enter_region _ | Leave_region _ ->
       None
 
 (* The opcodes that allocate in [destination]. *)
@@ -436,7 +436,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
           | Freeze _ | Read_element _ | Write_element _ | Length _
           | Load_window _ | Reverse_bytes _ | Match _
           | Decide _ | Region_block _ )
-      | Enter_region _ | Leave_region _ ->
+      | Load_field _ | Enter_region _ | Leave_region _ ->
           ());
       List.iter
         (fun (step : Select.step) ->
@@ -485,7 +485,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
       | Length _
       | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ )
-  | Enter_region _ | Leave_region _ ->
+  | Load_field _ | Enter_region _ | Leave_region _ ->
       Internal_error.at instruction.span "emission met a call slot of no call"
 
 let write_instruction cx (instruction : Ssa_ir.instruction)

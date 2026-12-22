@@ -25,11 +25,14 @@ val decided :
 
 (** [compiled self closed] is the layout of [closed], the shapes of its
     objects and its validated SSA form, a self tail call built as [self]
-    says and its switches folded as [switches] says (default [Fold], the
-    compiler's choice), or the stage before slot assignment that refused it, its name first ("Ssa_check: ..." for the
+    says, its switches folded as [switches] says (default [Fold], the
+    compiler's choice) and its field loads moved as [field_loads] says
+    (default [Keep_loads], since a test of another stage reads its loads
+    off the edges), or the stage before slot assignment that refused it, its name first ("Ssa_check: ..." for the
     SSA checker). *)
 val compiled :
   ?switches:Switch_folding.switch ->
+  ?field_loads:Load_sinking.switch ->
   Ssa_build.self_tail_call ->
   Match_check.checked ->
   (Layout.t * Layout.shapes * Ssa_check.t, string) result

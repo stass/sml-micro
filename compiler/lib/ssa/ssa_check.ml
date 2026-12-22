@@ -47,6 +47,7 @@ type invariant =
   | Reachable
   | Region_stack
   | Exits
+  | Built
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 
@@ -103,6 +104,7 @@ let invariant_name = function
   | Reachable -> "reachable"
   | Region_stack -> "region stack"
   | Exits -> "exits"
+  | Built -> "built"
 
 let fail invariant span what = raise (Violation { invariant; span; what })
 
@@ -120,12 +122,14 @@ type cx = {
 
 (* What a point of a function sees: the values in scope, those its
    dominators define, each found only as the very value its definition made
-   and with the regions open at its definition; and the regions open at the
+   and with the regions open at its definition; the regions open at the
    point, innermost first, the function's region parameter at the bottom
-   where it takes one. *)
+   where it takes one; and the constructor that built each value a
+   dominating case tested. *)
 type scope = {
   values : (Core_name.var * Core_name.region list) Var_map.t;
   regions : Core_name.region list;
+  built : Core_ir.constructor Var_map.t;
 }
 
 (* Guards on types and counts *)
@@ -292,7 +296,7 @@ let tail_passes scope ~takes =
    the function entered, not its region parameter [base]. *)
 let region_step ~base regions (instruction : Ssa_ir.instruction) =
   match instruction.operation with
-  | Compute _ -> regions
+  | Compute _ | Load_field _ -> regions
   | Enter_region { region; limit = _ } -> region :: regions
   | Leave_region { region } -> (
       let named = Core_name.region_text region in
@@ -534,6 +538,39 @@ let closure cx scope span code captures : Core_type.leaf =
     expected captures;
   closure_type span declaration
 
+(* [read_fields span payload_types fields] is the types of the payload
+   leaves at [fields], which ascend and lie in the payload. *)
+let read_fields span payload_types fields =
+  let rec ascending = function
+    | a :: (b :: _ as rest) -> a < b && ascending rest
+    | [ _ ] | [] -> true
+  in
+  let count = List.length payload_types in
+  if
+    (not (ascending fields))
+    || List.exists (fun field -> field < 0 || field >= count) fields
+  then fail Exact_edges span "the fields read are not ascending payload leaves";
+  List.map (List.nth payload_types) fields
+
+(* [expect_built cx scope span subject constructor]: [constructor] built
+   [subject] wherever [scope] is seen, because its datatype has no other
+   constructor or a dominating case tested it ([Built]). *)
+let expect_built cx scope span subject (constructor : Core_ir.constructor) =
+  let only =
+    match (declaration cx span constructor.datatype).constructors with
+    | [ _ ] -> true
+    | [] | _ :: _ :: _ -> false
+  in
+  let tested =
+    match Var_map.find_opt subject scope.built with
+    | Some (built : Core_ir.constructor) -> built.index = constructor.index
+    | None -> false
+  in
+  if not (only || tested) then
+    fail Built span
+      (Printf.sprintf "a field load from %s where constructor %d is not known to have built it"
+         (Core_name.var_text subject) constructor.index)
+
 (* [check_instruction cx ~base ~parameters scope instruction]:
    [instruction] is checked where [scope] is seen, and the scope after it
    is returned; [base] is the function's region parameter and
@@ -550,6 +587,13 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
           leaves cx scope span ~what:"a region limit" [ Integer U32 ] [ count ]);
       gives []
   | Leave_region { region = _ } -> gives (List.map Core_name.var_type parameters)
+  | Load_field { subject; constructor; field } ->
+      leaves cx scope span ~what:"a field load's subject"
+        [ Datatype constructor.datatype ]
+        [ Var subject ];
+      let payload_types = constructor_payload cx span constructor in
+      expect_built cx scope span subject constructor;
+      gives (read_fields span payload_types [ field ])
   | Compute computation -> (
   match computation with
   | Operation { at; _ } ->
@@ -696,20 +740,6 @@ let check_total cx span ~(subject : Core_type.leaf) cases default =
       fail Total_switch span
         "the switch has no default and its cases do not name every value"
 
-(* [read_fields span payload_types fields] is the types of the payload
-   leaves at [fields], which ascend and lie in the payload. *)
-let read_fields span payload_types fields =
-  let rec ascending = function
-    | a :: (b :: _ as rest) -> a < b && ascending rest
-    | [ _ ] | [] -> true
-  in
-  let count = List.length payload_types in
-  if
-    (not (ascending fields))
-    || List.exists (fun field -> field < 0 || field >= count) fields
-  then fail Exact_edges span "the case's fields are not ascending payload leaves";
-  List.map (List.nth payload_types) fields
-
 let check_case cx span blocks ~subject (case : Ssa_ir.case) =
   match case with
   | Value_case { value = Constructed _; _ } ->
@@ -831,7 +861,7 @@ let entered_once (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
                 entered"
                (Core_name.region_text region))
         else region :: entered
-    | Compute _ | Leave_region _ -> entered
+    | Compute _ | Load_field _ | Leave_region _ -> entered
   in
   ignore
     (Array.fold_left
@@ -887,7 +917,7 @@ let region_stacks (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
 let leaves_region (block : Ssa_ir.block) =
   match block.instructions with
   | { operation = Leave_region _; _ } :: _ -> true
-  | { operation = Compute _ | Enter_region _; _ } :: _ | [] -> false
+  | { operation = Compute _ | Load_field _ | Enter_region _; _ } :: _ | [] -> false
 
 (* [check_exits blocks] ([Exits]): a leave heads its block, which only
    exits enter, and an exit enters only such a block.  So what a leave
@@ -906,7 +936,7 @@ let check_exits (blocks : Ssa_ir.block array) =
                 (Printf.sprintf
                    "a leave of %s that is instruction %d of block %d, not its first"
                    (Core_name.region_text region) index label)
-          | Leave_region _ | Compute _ | Enter_region _ -> ())
+          | Leave_region _ | Compute _ | Load_field _ | Enter_region _ -> ())
         block.instructions;
       let by_exit =
         match block.terminator with
@@ -931,6 +961,36 @@ let check_exits (blocks : Ssa_ir.block array) =
         (successors block.terminator))
     blocks
 
+(* [tested_cases blocks]: for each block that one edge alone enters, a
+   constructor case of a switch on a variable, that variable and the
+   constructor: the case's constructor built the variable's object in the
+   block and wherever the block dominates.  The entry is entered by a
+   call too. *)
+let tested_cases (blocks : Ssa_ir.block array) =
+  let entered = Array.make (Array.length blocks) 0 in
+  let tested = Array.make (Array.length blocks) None in
+  entered.(0) <- 1;
+  Array.iter
+    (fun (block : Ssa_ir.block) ->
+      List.iter
+        (fun target -> entered.(target) <- entered.(target) + 1)
+        (successors block.terminator);
+      match block.terminator with
+      | Switch { subject = Var subject; cases; default = _ } ->
+          List.iter
+            (fun (case : Ssa_ir.case) ->
+              match case with
+              | Constructor_case { constructor; fields = _; target } ->
+                  tested.(target) <- Some (subject, constructor)
+              | Value_case _ -> ())
+            cases
+      | Switch { subject = Constant _; _ }
+      | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _
+      | Tail_call_value _ | Fault _ ->
+          ())
+    blocks;
+  Array.map2 (fun edges tested -> if edges = 1 then tested else None) entered tested
+
 let check_function cx (func : Ssa_ir.func) =
   let span = Core_name.func_span func.name in
   ignore (entry span func);
@@ -939,6 +999,7 @@ let check_function cx (func : Ssa_ir.func) =
   let { Dominators.order; idom } = dominators blocks in
   check_exits blocks;
   let stacks = region_stacks func blocks in
+  let tested = tested_cases blocks in
   let base = Option.to_list func.region in
   let children = Array.make (Array.length blocks) [] in
   List.iter
@@ -949,7 +1010,14 @@ let check_function cx (func : Ssa_ir.func) =
     let block : Ssa_ir.block = blocks.(label) in
     let scope =
       List.fold_left (define cx block.span)
-        { scope with regions = stacks.(label) }
+        {
+          scope with
+          regions = stacks.(label);
+          built =
+            (match tested.(label) with
+            | Some (subject, constructor) -> Var_map.add subject constructor scope.built
+            | None -> scope.built);
+        }
         block.parameters
     in
     let scope =
@@ -968,7 +1036,7 @@ let check_function cx (func : Ssa_ir.func) =
   in
   walk
     (List.fold_left (define cx span)
-       { values = Var_map.empty; regions = base }
+       { values = Var_map.empty; regions = base; built = Var_map.empty }
        captures)
     0
 

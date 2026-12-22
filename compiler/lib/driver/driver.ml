@@ -13,8 +13,9 @@
    (Arity_raising), which validates its output, and match compilation
    (Match_compile), validated; SSA construction (Ssa_build),
    validated (Ssa_check), its closures held to the captures the locality
-   check read, and switch folding (Switch_folding), which takes
-   that verdict and validates its own output; slot assignment
+   check read, and switch folding (Switch_folding) and the sinking of
+   field loads (Load_sinking), each of which takes
+   the verdict before it and validates its own output; slot assignment
    (Slots), validated (Slots_check); emission (Emit); and the
    sections (Code_sections).  A self tail call is built as a jump to the
    function's entry and a match compiled by the column heuristic, the
@@ -44,6 +45,31 @@ exception Stopped of refusal
 let max_path_bytes = 4096
 
 let entry = { Ast.qualifiers = []; name = "main" }
+
+type options = {
+  search : Emit.switch_search;
+  order : Emit.block_order;
+  merging : Emit.merging;
+  arity : Arity_raising.switch;
+  value_calls : Known_closures.calls;
+  switches : Switch_folding.switch;
+  field_loads : Load_sinking.switch;
+  coalescing : Slots.coalescing;
+  bit_tests : Match_compile.bit_tests;
+}
+
+let chosen =
+  {
+    search = Search_tree;
+    order = Chained;
+    merging = Merge_equal;
+    arity = Raise;
+    value_calls = All;
+    switches = Fold;
+    field_loads = Sink;
+    coalescing = Coalesce;
+    bit_tests = Shared;
+  }
 
 let refuse_each texts = raise (Stopped (Refused texts))
 
@@ -165,12 +191,16 @@ let validated_ssa stage (verdict : (Ssa_check.t, Ssa_check.failure) result) =
 (* The SSA form of [decided], whose values [names] numbered, its closures
    held to [captures], those of the core program the locality verdict
    read. *)
-let ssa switches names captures decided =
+let ssa options layout names captures decided =
   let built =
     validated_ssa ""
       (Ssa_check.check captures (Ssa_build.program Jump_to_entry names decided))
   in
-  validated_ssa "after switch folding: " (Switch_folding.program switches built)
+  let folded =
+    validated_ssa "after switch folding: " (Switch_folding.program options.switches built)
+  in
+  validated_ssa "after load sinking: "
+    (Load_sinking.program options.field_loads layout names folded)
 
 let validated_slots layout checked slots =
   match Slots_check.check layout checked slots with
@@ -182,29 +212,6 @@ let assigned coalescing layout checked =
   match Slots.program coalescing layout checked with
   | Ok slots -> validated_slots layout checked slots
   | Error refusal -> refuse (Slots.describe refusal)
-
-type options = {
-  search : Emit.switch_search;
-  order : Emit.block_order;
-  merging : Emit.merging;
-  arity : Arity_raising.switch;
-  value_calls : Known_closures.calls;
-  switches : Switch_folding.switch;
-  coalescing : Slots.coalescing;
-  bit_tests : Match_compile.bit_tests;
-}
-
-let chosen =
-  {
-    search = Search_tree;
-    order = Chained;
-    merging = Merge_equal;
-    arity = Raise;
-    value_calls = All;
-    switches = Fold;
-    coalescing = Coalesce;
-    bit_tests = Shared;
-  }
 
 (* The validated core program, after the verdict on the limits of a call,
    with the calls through a value of known code made direct as
@@ -282,7 +289,7 @@ let compiled options ~entry ~path text =
   let built decided =
     let assigned =
       assigned options.coalescing layout
-        (ssa options.switches names (Ssa_check.captures accepted) decided)
+        (ssa options layout names (Ssa_check.captures accepted) decided)
     in
     let constants = placed_constants shapes assigned in
     let emitted = emitted options layout shapes constants assigned in

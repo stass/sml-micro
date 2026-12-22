@@ -77,6 +77,11 @@ type invariant =
           exits ([Ssa_ir.Exit]) enter, and an exit enters only such a
           block: what a region gives is what its exits pass, which only
           SSA building makes and no pass changes *)
+  | Built
+      (** a field load names a constructor known to have built its
+          subject: the only one of its datatype, or the one a constructor
+          case tested whose edge alone enters a block that dominates the
+          load.  So the load finds the shape it names and cannot fault *)
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 

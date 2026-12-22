@@ -2,8 +2,7 @@
    each function (Slots_ir) out, or the first function whose frame exceeds 256
    slots.
 
-   For each function: liveness by backward dataflow over the blocks to a
-   fixed point, then the live set after each instruction; then one walk of
+   For each function: its liveness (Liveness); then one walk of
    the blocks in reverse postorder that places each value at its
    definition in the lowest run of slots free there, after trying the
    places its uses prefer; then the moves of each terminator, once every
@@ -33,15 +32,13 @@ module Var_map = Map.Make (struct
   let compare = Core_name.compare_var
 end)
 
-module Var_set = Set.Make (struct
-  type t = Core_name.var
-
-  let compare = Core_name.compare_var
-end)
+module Var_set = Liveness.Var_set
 
 module Int_set = Set.Make (Int)
 
 let operand_leaf = Select.operand_leaf
+let var_set = Liveness.var_set
+let operands = Liveness.operands
 
 (* Parallel moves *)
 
@@ -135,44 +132,6 @@ let reference_offsets layout var =
          | Scalar -> [])
        (Layout.words layout (Core_name.var_type var)))
 
-let vars operands =
-  List.filter_map
-    (fun (operand : Core_ir.operand) ->
-      match operand with Var var -> Some var | Constant _ -> None)
-    operands
-
-let var_set operands = Var_set.of_list (vars operands)
-
-(* [operands span ~parameters operation]: what [operation] reads, in an
-   instruction of the block whose parameters are [parameters], which a
-   leave gives. *)
-let operands span ~parameters (operation : Ssa_ir.operation) =
-  match operation with
-  | Enter_region { region = _; limit } -> Core_tree.limit_operands limit
-  | Leave_region { region = _ } -> List.map (fun var -> Core_ir.Var var) parameters
-  | Compute computation -> (
-  match computation with
-  | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
-      [ left; right ]
-  | Convert { operand; _ } | Reverse_bytes { operand; _ } -> [ operand ]
-  | Load_window { owner; offset; _ } -> [ owner; offset ]
-  | Call _ | Call_value _ | Call_with_environment _ ->
-      Select.window_operands (Option.get (Select.call_window operation))
-  | Fn { captures; _ } -> captures
-  | Construct { payload; _ } -> payload
-  | New_ref { contents; _ } -> contents
-  | Read_ref { ref; _ } -> [ ref ]
-  | Write_ref { ref; value; _ } -> [ ref; value ]
-  | New_array { length; initial; placement = _ } -> length :: initial
-  | New_zeroed_array { length; _ } -> [ length ]
-  | Freeze array -> [ array ]
-  | Read_element { indexed; index } -> [ indexed; index ]
-  | Write_element { array; index; value } -> array :: index :: value
-  | Length indexed -> [ indexed ]
-  | Fault _ | Match _ | Decide _ | Region_block _ ->
-      Internal_error.at span
-        "slot assignment met an instruction that is not a leaf computation")
-
 (* The words an instruction writes from its result's first slot: the result's
    own, or the words of its selection's parts placed there when more (a
    comparison of two 64-bit values writes two). *)
@@ -181,115 +140,6 @@ let written_width layout (selection : Select.selection) result =
   match selection with
   | Selected selection -> max own (Select.placed selection)
   | By_convention -> own
-
-let case_target (case : Ssa_ir.case) =
-  match case with
-  | Value_case { target; _ } | Constructor_case { target; _ } -> target
-
-let successors (terminator : Ssa_ir.terminator) =
-  match terminator with
-  | Jump { target; _ } | Exit { target; _ } -> [ target ]
-  | Switch { cases; default; _ } ->
-      List.map case_target cases @ Option.to_list default
-  | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> []
-
-(* Blocks in reverse postorder from the entry, so a block follows its
-   dominator.  The order follows every edge a terminator names, so every
-   block of the function is in it and gets its slots, even a case's block
-   that a switch whose case is known never goes to; liveness follows only
-   the edges the code can take (Select.flow). *)
-let reverse_postorder (blocks : Ssa_ir.block array) =
-  let seen = Array.make (Array.length blocks) false in
-  let order = ref [] in
-  let rec visit label =
-    if not seen.(label) then begin
-      seen.(label) <- true;
-      List.iter visit (successors blocks.(label).terminator);
-      order := label :: !order
-    end
-  in
-  visit 0;
-  !order
-
-(* Liveness *)
-
-(* [terminator_uses blocks entry flow terminator]: the variables
-   [terminator] reads, given what is live on entry to each block
-   ([entry]) and its [flow]: what that says it reads.  A jump
-   reads an argument only where the parameter it is passed to is live
-   there: passed to a dead parameter, the argument is moved nowhere, so
-   it is no use: a value used last by such a jump is dead before it, so
-   no root map after its last real use lists it.  Liveness is the
-   least solution, so a parameter a loop only passes back to itself is
-   dead. *)
-let terminator_uses (blocks : Ssa_ir.block array) entry (flow : Select.flow)
-    (terminator : Ssa_ir.terminator) =
-  match terminator with
-  | Jump { target; arguments } | Exit { target; arguments } ->
-      var_set
-        (List.concat
-           (List.map2
-              (fun parameter argument ->
-                if Var_set.mem parameter entry.(target) then [ argument ] else [])
-              blocks.(target).parameters arguments))
-  | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Switch _ | Return _
-  | Fault _ ->
-      var_set flow.reads
-
-let live_before_terminator blocks entry flow (block : Ssa_ir.block) live_out =
-  Var_set.union live_out (terminator_uses blocks entry flow block.terminator)
-
-(* The live sets after each instruction of [block], given what is live
-   on entry to each block and after [block]'s terminator. *)
-let live_after_instructions blocks entry flow (block : Ssa_ir.block) live_out =
-  let instructions = Array.of_list block.instructions in
-  let after = Array.make (Array.length instructions) Var_set.empty in
-  let live = ref (live_before_terminator blocks entry flow block live_out) in
-  for index = Array.length instructions - 1 downto 0 do
-    let instruction = instructions.(index) in
-    after.(index) <- !live;
-    live :=
-      Var_set.union
-        (var_set
-           (operands instruction.span ~parameters:block.parameters instruction.operation))
-        (Var_set.diff !live (Var_set.of_list instruction.defined))
-  done;
-  (after, !live)
-
-let entry_live blocks entry flow (block : Ssa_ir.block) live_out =
-  snd (live_after_instructions blocks entry flow block live_out)
-
-let liveness (flows : Select.flow array) (blocks : Ssa_ir.block array) order =
-  let count = Array.length blocks in
-  let entry = Array.make count Var_set.empty in
-  let out = Array.make count Var_set.empty in
-  let changed = ref true in
-  let postorder = List.rev order in
-  while !changed do
-    changed := false;
-    List.iter
-      (fun label ->
-        let block = blocks.(label) in
-        let live_out =
-          List.fold_left
-            (fun live target ->
-              Var_set.union live
-                (Var_set.diff entry.(target)
-                   (Var_set.of_list blocks.(target).parameters)))
-            Var_set.empty
-            flows.(label).targets
-        in
-        let live_in = entry_live blocks entry flows.(label) block live_out in
-        if not (Var_set.equal live_out out.(label) && Var_set.equal live_in entry.(label))
-        then begin
-          changed := true;
-          out.(label) <- live_out;
-          entry.(label) <- live_in
-        end)
-      postorder
-  done;
-  (entry, out)
-
 
 (* Words of values and operands *)
 
@@ -396,6 +246,19 @@ let preferred_by_uses cx var =
   match Var_map.find_opt var cx.uses with
   | None -> []
   | Some uses -> List.concat_map (preferred_by_use cx) uses
+
+(* The lowest places [var] can take in the windows of its uses by calls
+   not all of whose live values have a place yet: above as many words as
+   those values have. *)
+let lowest_windows cx var =
+  let lowest use =
+    match use with
+    | Window { across; offset } when not (placed_all cx across) ->
+        let below = Var_set.fold (fun var words -> words + width cx.layout var) across 0 in
+        Some (below + 1 + offset)
+    | Window _ | Argument _ | Span_word _ | Run_word _ -> None
+  in
+  List.filter_map lowest (Option.value (Var_map.find_opt var cx.uses) ~default:[])
 
 (* Whether [width] slots from [start] avoid every slot of [avoid], and
    either start at [shared]'s first slot or avoid its words. *)
@@ -627,12 +490,23 @@ let place_results cx label (instruction : Ssa_ir.instruction) selection ~scratch
           (slot cx first))
   in
   let shared_slot = Option.to_list (Option.map fst shared) in
+  (* An operand copied to the result's place saves that copy where it is
+     already there; the object a field is loaded from is not copied, so the
+     places the field's uses want, which save a move, come first, and those
+     a call's window may have. *)
+  let preferred result =
+    match (instruction.operation, shared_slot) with
+    | Load_field _, _ :: _ ->
+        preferred_by_uses cx result @ lowest_windows cx result @ shared_slot
+    | Load_field _, [] | (Compute _ | Enter_region _ | Leave_region _), _ ->
+        shared_slot @ preferred_by_uses cx result
+  in
   match instruction.defined with
   | [] | [ _ ] ->
       List.iter
         (fun result ->
           place cx ~avoid ~shared
-            ~preferred:(shared_slot @ preferred_by_uses cx result)
+            ~preferred:(preferred result)
             ~written:(written_width cx.layout (Selected selection) result)
             result)
         instruction.defined
@@ -923,7 +797,7 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
       | Freeze _ | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Fault _
       | Match _ | Decide _ | Region_block _ )
-  | Enter_region _ -> (
+  | Load_field _ | Enter_region _ -> (
       (* A run of operands is placed before the results where no part is
          placed at a result: an operand can keep its slot in the run, and
          a result is as well anywhere else. *)
@@ -1148,7 +1022,7 @@ let use_sites coalescing layout blocks order live_after =
         | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
         | Length _
         | Load_window _ | Reverse_bytes _ | Fault _ | Match _ | Decide _ | Region_block _ )
-    | Enter_region _ | Leave_region _ ->
+    | Load_field _ | Enter_region _ | Leave_region _ ->
         add_run instruction
   in
   let add_terminator (terminator : Ssa_ir.terminator) =
@@ -1198,20 +1072,9 @@ let edges (blocks : Ssa_ir.block array) =
 
 let assign_function coalescing layout ~constructor_of (func : Ssa_ir.func) : Slots_ir.func =
   let blocks = Array.of_list func.blocks in
-  let order = reverse_postorder blocks in
-  let parameters target = blocks.(target).Ssa_ir.parameters in
-  let flows =
-    Array.map
-      (fun (block : Ssa_ir.block) ->
-        Select.flow layout ~constructor_of ~parameters block.terminator)
-      blocks
-  in
-  let entry_live, live_out = liveness flows blocks order in
-  let live_after =
-    Array.mapi
-      (fun label block ->
-        fst (live_after_instructions blocks entry_live flows.(label) block live_out.(label)))
-      blocks
+  let order = Liveness.reverse_postorder blocks in
+  let { Liveness.entry = entry_live; out = live_out; after = live_after } =
+    Liveness.of_blocks layout ~constructor_of blocks
   in
   let incoming, payloads = edges blocks in
   let cx =

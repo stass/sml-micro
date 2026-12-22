@@ -14,8 +14,8 @@
 let leaf_of (instruction : Ssa_ir.instruction) =
   match instruction.operation with
   | Compute computation -> computation
-  | Enter_region _ | Leave_region _ ->
-      Alcotest.fail "an instruction of a region"
+  | Load_field _ | Enter_region _ | Leave_region _ ->
+      Alcotest.fail "an instruction that is no leaf computation of the core program"
 
 let parse_exn text =
   match Parse.program ~path:"test.sml" text with
@@ -334,7 +334,7 @@ let map_region_moves (ssa : Ssa_ir.func) ~exit ~leave (f : Slots_ir.func) =
                   match (instruction.operation, slots) with
                   | Leave_region _, Compute compute ->
                       Slots_ir.Compute { compute with moves = leave compute.moves }
-                  | (Compute _ | Enter_region _ | Leave_region _), (Compute _ | Call _) -> slots)
+                  | (Compute _ | Load_field _ | Enter_region _ | Leave_region _), (Compute _ | Call _) -> slots)
                 block.instructions assigned.instructions;
           })
         ssa.blocks f.blocks;

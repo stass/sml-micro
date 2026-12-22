@@ -1177,7 +1177,20 @@ each test's comment names its seed).
   float; off switch `Keep_switches` = `Driver.options.switches`; this is
   what removes a contified `not`; `test_emit` "what switch folding leaves
   alone", differential pinned "switch folding through an entry and a loop
-  header"). Tests:
+  header"), `Load_sinking` (after folding, same verdict-in/verdict-out;
+  `Keep_loads` = `Driver.options.field_loads`; each payload leaf a
+  constructor case's edge loads from an object -> `Ssa_ir.Load_field` at its
+  first use per path; the only maker of `Load_field`, which `Ssa_check`
+  `Built` holds to a constructor known to have built the object; never past
+  a collecting instruction (`Select.reserved` / `collects` / a call) where
+  the object is not live otherwise, nor a region's entry / leave; trap: two
+  graphs: whether a field is READ below = every named edge
+  (`Liveness.of_named_edges`, as dominators), whether the object is KEPT =
+  edges the code takes (`Liveness.of_blocks`, as root maps); mixing them
+  puts a load inside a region or past a call; its test = `test_load_sinking`;
+  `Ssa_pipeline.compiled` defaults to `Keep_loads`, the driver to `Sink`),
+  `Liveness` (shared by `Slots` + `Load_sinking`; `Slots_check` has its own),
+  `Ssa_operands` (reads of a terminator, substitution of operands). Tests:
   `test/test_ssa.ml` (hand-built
   program + each invariant broken once, a loop listing, `while` in place
   / nested / continuing / in tail, trivial parameters (match join,

@@ -44,6 +44,9 @@ type t
     constant a jump already knows, or on a negated comparison, is
     folded ([Fold], see Switch_folding, or
     its off switch [Keep_switches]),
+    [field_loads] whether a field a match binds is loaded at its first use
+    on each path ([Sink], see Load_sinking, or its off switch
+    [Keep_loads]),
     [coalescing] whether slot assignment puts a value where its one move
     would take it ([Coalesce], see Slots, or its off switch
     [Keep_moves]), and
@@ -57,12 +60,14 @@ type options = {
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
   switches : Switch_folding.switch;
+  field_loads : Load_sinking.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
 }
 
 (** The compiler's choice of each option: [Search_tree], [Chained],
-    [Merge_equal], [Raise], [All], [Fold], [Coalesce] and [Shared]. *)
+    [Merge_equal], [Raise], [All], [Fold], [Sink], [Coalesce] and
+    [Shared]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled

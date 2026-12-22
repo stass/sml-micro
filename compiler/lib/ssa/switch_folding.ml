@@ -16,18 +16,6 @@ module Var_map = Map.Make (struct
   let compare = Core_name.compare_var
 end)
 
-(* The operands [terminator] reads. *)
-let terminator_operands (terminator : Ssa_ir.terminator) =
-  match terminator with
-  | Jump { target = _; arguments } | Exit { target = _; arguments } -> arguments
-  | Switch { subject; cases = _; default = _ } -> [ subject ]
-  | Return operands -> operands
-  | Tail_call { callee = _; arguments } -> arguments
-  | Tail_call_with_environment { callee = _; environment; arguments } ->
-      environment :: arguments
-  | Tail_call_value { callee; arguments } -> callee :: arguments
-  | Fault _ -> []
-
 (* How many times each variable of [func] is read, by its instructions
    and its terminators.  An instruction computes a leaf computation, whose
    operands Core_ir.map_operands visits, enters a region, reading its
@@ -55,12 +43,13 @@ let reads (func : Ssa_ir.func) =
                      operand)
                    computation
                   : Core_ir.computation)
+          | Load_field { subject; constructor = _; field = _ } -> read (Var subject)
           | Leave_region { region = _ } ->
               List.iter (fun parameter -> read (Var parameter)) block.parameters
           | Enter_region { region = _; limit } ->
               List.iter read (Core_tree.limit_operands limit))
         block.instructions;
-      List.iter read (terminator_operands block.terminator))
+      List.iter read (Ssa_operands.of_terminator block.terminator))
     func.blocks;
   !counts
 
@@ -125,7 +114,7 @@ let plain_comparisons counts (func : Ssa_ir.func) =
                 match plain computation with
                 | Some computation -> Var_map.add var computation forms
                 | None -> forms)
-            | _, (Compute _ | Enter_region _ | Leave_region _) -> forms)
+            | _, (Compute _ | Load_field _ | Enter_region _ | Leave_region _) -> forms)
           forms block.instructions)
       Var_map.empty func.blocks
   in

@@ -643,9 +643,9 @@ let placement_report_names_no_invented_region () =
     \    48  the heap: no region named, 8 bytes ; p.sml:12:19\n\
     \    53  the region of the block at 10:5: named by the program, 8 bytes, closure of \
      1 capture ; p.sml:13:20\n\
-    \   111  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26\n\
-    \   167  the heap: no region named, 12 bytes ; p.sml:3:24\n\
-    \   174  the region passed to the function at 2:5: named by the program, 12 bytes \
+    \   112  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26\n\
+    \   160  the heap: no region named, 12 bytes ; p.sml:3:24\n\
+    \   167  the region passed to the function at 2:5: named by the program, 12 bytes \
      ; p.sml:2:37"
     (placement_part ~path:"p.sml" more_placements)
 

@@ -3,8 +3,9 @@
 ; printer (Ssa_print), its construction from the program match
 ; compilation leaves, with tail calls selected as it walks (Ssa_build),
 ; the removal of trivial block parameters construction and every pass
-; editing edges run (Trivial_parameters), and switch folding
-; (Switch_folding).
+; editing edges run (Trivial_parameters), the substitution of operands
+; (Ssa_operands), switch folding (Switch_folding), liveness (Liveness),
+; and the sinking of field loads (Load_sinking).
 ; Pure: no I/O.
 
 (library
