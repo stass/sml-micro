@@ -262,10 +262,10 @@ and wire formats.
 | Ethernet, IPv4 and UDP | Ours, from RFC 791 and RFC 768 framing | BSD-2-Clause | Bit syntax parse and build, checksums | M7 | Written |
 | CBOR | Ours, from RFC 8949 | BSD-2-Clause | Bit syntax, recursive decode and encode | M7 | Written |
 | CRC-32 | Protocol table | BSD-2-Clause | Bytes, table and bitwise forms | M5 | Written |
-| control-loop | Ours | BSD-2-Clause | Fixed-point arithmetic, records, calls: a motor's speed and current controllers over a simulated motor | ready | Written with the SMLMicro program |
-| charger | Ours | BSD-2-Clause | A battery charger's state machine: a datatype of states, debounced inputs, timers | ready | Written with the SMLMicro program |
-| frame-decoder | Ours, after RFC 1662 framing | BSD-2-Clause | Byte arrays, byte stuffing, CRC-16, a decoder fed one byte at a time | ready | Written with the SMLMicro program |
-| md5 | Ours, from RFC 1321's description of the algorithm; not from its reference code, nor from MLton's `md5.sml`, whose header states no license | BSD-2-Clause | 32-bit word operations over bytes, tables of constants | ready | Written with the SMLMicro program |
+| control-loop | Ours | BSD-2-Clause | Fixed-point arithmetic, records, calls: a motor's speed and current controllers over a simulated motor | ported | Written with the SMLMicro program |
+| charger | Ours | BSD-2-Clause | A battery charger's state machine: a datatype of states, debounced inputs, timers | ported | Written with the SMLMicro program |
+| frame-decoder | Ours, after RFC 1662 framing | BSD-2-Clause | Byte arrays, byte stuffing, CRC-16, a decoder fed one byte at a time | ported | Written with the SMLMicro program |
+| md5 | Ours, from RFC 1321's description of the algorithm; not from its reference code, nor from MLton's `md5.sml`, whose header states no license | BSD-2-Clause | 32-bit word operations over bytes, tables of constants | ported | Written with the SMLMicro program |
 | inflate | RFC 1951; `puff` [P7] | zlib for `puff` | Bit-level reading, Huffman tables, an output buffer larger than the heap object cap, in a region | M7 | `puff.c`, its `longjmp` exit on short input replaced by a status return like the SMLMicro port's `result`, and marked as altered as its license requires |
 
 Open decision (tracker `bench_set_ports`): the C baseline of the message

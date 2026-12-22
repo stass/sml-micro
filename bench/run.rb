@@ -129,7 +129,9 @@ module BenchRun
       Program.new(name: name, stem: name, constant: 'innerIterations', awfy: name.capitalize, bg: nil,
                   c_result: C_VALUE)
     end,
-    Program.new(name: 'tak', stem: 'tak', constant: 'iterations', awfy: nil, bg: nil, c_result: C_VALUE),
+    *%w[tak charger control-loop frame-decoder md5].map do |name|
+      Program.new(name: name, stem: name.tr('-', '_'), constant: 'iterations', awfy: nil, bg: nil, c_result: C_VALUE)
+    end,
     Program.new(name: 'binary-trees', stem: 'binary_trees', constant: 'n', awfy: nil, bg: 'binarytrees',
                 c_result: /\Asum of checks: (-?\d+)\z/)
   ].freeze
