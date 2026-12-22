@@ -5,8 +5,9 @@ item(id: :alif_interrupted_load_containment, title: "A killed Alif DevKit load c
     a cold boot; containment is not designed; owner accepted it as a dev-bench limitation, 21
     December 2026: 'ok' to 'no result is ever reported from unverified bytes, and the next load
     or a power cycle clears it'. Design 25 ("Unattended control", invariant 5) states the
-    limitation: the command file resets the core before the runner compares the read-back, and
-    a debugger killed after the halt may release the core. Containing it, so that no core ever
+    limitation: the download's own session resets the core before the runner compares the
+    read-back, and a tool killed once the download has begun may leave the core halted,
+    released where it stood or running. Containing it, so that no core ever
     runs unverified bytes, is owed only if a bench needs more than a development bench.
     """).
 }

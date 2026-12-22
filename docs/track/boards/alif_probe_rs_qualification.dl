@@ -1,0 +1,43 @@
+item(id: :alif_probe_rs_qualification, title: "probe-rs is not yet qualified as the Alif DevKit's debugger, so no run there is unattended", severity: :high) {
+  serves(criterion: "inputs for A1").
+  tag(name: :hypothesis).
+  idea(name: :failed_attach_leaves_line, claim: "With the HP unreachable, every operation of a load that probe-rs makes against the HP's access port fails without moving J16's reset line, also when the person's working directory and home hold a configuration whose default preset asks for an attach under reset; settled attended under a boot table that releases only the HE, the Secure Enclave's UART watched for a cold boot, the watch proven first by one explicit pulse",
+       verdict: :untested, evidence: "Not run. Source read at v0.32.0 (design appendix C, H36): session.rs asserts the reset line only for AttachMethod::UnderReset, and its re-attach detaches and attaches with no reset").
+  idea(name: :adiv6_ap_by_address_over_jlink, claim: "probe-rs 0.32.0 reaches an ADIv6 access port named by its base address, 0x0020_0000, through the J-Link probe on this board's debug port; settled by an attach through the port's own description of the part, the part named, under the park image's boot table, reading the park image from the base of ITCM",
+       verdict: :untested, evidence: "Not run. probe-rs-target/src/chip.rs at v0.32.0 names an ADIv6 access port by a base address within the root debug port's memory space").
+  idea(name: :download_reset_restarts_from_itcm, claim: "probe-rs's download with its reset option resets the HP after the last byte, in the same session, and the HP restarts from the vector table in ITCM with ITCM kept, tried first without the reset handshake's write and then with it; settled by a download of a firmware whose console shows nothing before the ready line of that reset",
+       verdict: :untested, evidence: "Not run. util/cli.rs at v0.32.0 resets core 0 after the flash, in the download's session, when the download's reset option is given. A core reset through AIRCR was seen only with J-Link, after its setup had written the handshake register (records:measurements/2026-12-21-alif-e7-hp-attach.md@ddb3797)").
+  idea(name: :identification_three_readings, claim: "One probe-rs operation gives, on this debug port, a positive reading of each of: an expected debug port with a core at 0x0020_0000; an expected debug port with nothing answering there; neither. It halts no core, writes nothing to the target's memory and reads at no address the target supplies; settled by running the candidates (the info command; an attach through the port's description) under the park image's table against a firmware that writes the console steadily, and under a table that releases only the HE",
+       verdict: :untested, evidence: "Not run. rpc/functions/info.rs at v0.32.0 reads the target identifier only for a version 2 debug port, and this one is version 3 (records:measurements/2026-12-21-alif-e7-jlink-probe.md@bc1791b), so the expected kind may rest on the debug port's identification alone. A review's reading of the same file, not repeated for the design: the command drops the chip description, follows the target's ROM tables, opens the memory access ports it finds and reads their cores' CPUID, and may leave out a component whose read failed. If no operation qualifies, design 25 leaves an HP that does not answer to a person, with no pulse by the runner, and whether to relax the fixed-address commitment is the owner's").
+  idea(name: :ap_address_names_core_both_ways, claim: "The access port at 0x0020_0000 is the HP's and the one at 0x0030_0000 the HE's; settled both ways with probe-rs: under a boot table that releases only the HE the first is silent and the second answers, and under the park image's table the first answers and the bytes read through it from the base of ITCM are the park image",
+       verdict: :untested, evidence: "Half seen with J-Link: under a table that booted only the HE, 0x0020_0000 did not answer and 0x0030_0000 did (records:measurements/2026-12-21-alif-e7-jlink-probe.md@bc1791b), and a connect by the HP's device name attached to the core at 0x0030_0000 (records:measurements/2026-12-21-alif-devkit-qualification-2.md@726ba64). Not run with probe-rs").
+  body(text: """
+    Design 25 makes every connect to the Alif DevKit's HP through probe-rs over the J-Link
+    probe, with the core chosen by the address of its access port, and keeps SEGGER's software
+    for the explicit reset pulse alone (design 20, 'Connects on the Alif bench'; tracker
+    jlink_connect_under_reset_fallback). That rests on a reading of probe-rs's source and on
+    nothing run against the board, so every Alif run stays attended until the qualification of
+    design 25 ('Qualification') has a record. Each idea is one fact the qualification settles.
+    The second qualification record proposed an item jlink_connect_identifies_core, a check
+    after connect that the halted core is the HP; design 25 answers it by construction (the
+    access port's address, invariant 10), and what remains of it is the idea
+    ap_address_names_core_both_ways here.
+    Found while reading the source for the design, and owed by the runner (plan A1.6): the
+    request for an attach under reset can also come from the environment variable
+    PROBE_RS_CONNECT_UNDER_RESET, from a preset named by an argument or by
+    PROBE_RS_CONFIG_PRESET, or from a preset named default in a .probe-rs configuration file
+    in the working directory, beside the executable or in the home directory (main.rs,
+    load_config), so the runner gives the tool its environment, working directory and home
+    as well as its argument vector, and refuses a configuration file beside the executable.
+    A process that names no chip lets the tool detect one, so every process names the part.
+    The J-Link driver releases the reset line at every attach (probe/jlink/mod.rs, attach),
+    so the runner marks a pulse before it makes it and touches no board whose mark stands.
+    The same driver reads the probe's firmware version at every attach without updating it,
+    which may give tracker alif_probe_swap_unattended its check.
+    From the consult and not taken up: watching J16's reset line on an instrument during the
+    qualification, beside the Secure Enclave's UART; and a readable DTCM size as a second
+    discriminator between the two cores.
+    If a fact here is refuted, the fallback is the pin override (tracker
+    jlink_connect_under_reset_fallback, idea pin_override).
+    """).
+}
