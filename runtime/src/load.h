@@ -138,6 +138,14 @@ struct smlm_operands {
 	uint32_t	word_at;
 };
 
+/* Whether unit, the first of an instruction, is a WIDE prefix. */
+static inline bool
+smlm_is_prefix(uint32_t unit)
+{
+	return (smlm_unit_field(unit, SMLM_ISA_WORD_FIELD_OP) ==
+	    SMLM_ISA_WIDE_PREFIX);
+}
+
 /*
  * The position of the instruction word of the instruction that starts at
  * pc: pc, or pc + 1 when pc holds a WIDE prefix, since a prefix and the
@@ -147,8 +155,7 @@ struct smlm_operands {
 static inline uint32_t
 smlm_word_at(const uint8_t *code, uint32_t pc)
 {
-	return (smlm_unit_field(smlm_code_unit_at(code, pc),
-	    SMLM_ISA_WORD_FIELD_OP) == SMLM_ISA_WIDE_PREFIX ? pc + 1 : pc);
+	return (smlm_is_prefix(smlm_code_unit_at(code, pc)) ? pc + 1 : pc);
 }
 
 /*
@@ -167,7 +174,10 @@ smlm_word_at(const uint8_t *code, uint32_t pc)
  * An instruction without a prefix, the common case, takes its operands
  * from its one unit and returns; only a prefixed one reads a second unit
  * and joins the nibbles.  So an unprefixed step of the interpreter pays
- * for the prefix only by one test of its opcode byte.
+ * for the prefix only by one test of its opcode byte.  The attribute keeps
+ * the unprefixed side the fall-through: without it clang puts the prefixed
+ * side between the test and the step, a jump on every step, and in a step
+ * that uses word_at alone computes it by arithmetic instead of a branch.
  */
 static inline void
 smlm_operands_at(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
@@ -175,14 +185,14 @@ smlm_operands_at(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
 	uint32_t first, word;
 
 	first = smlm_code_unit_at(code, pc);
-	o->word_at = smlm_word_at(code, pc);
-	/* The word lies past pc exactly when pc holds a prefix. */
-	if (o->word_at == pc) {
+	if (!smlm_is_prefix(first)) [[clang::likely]] {
+		o->word_at = pc;
 		o->op = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_OP);
 		o->a = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_A);
 		o->b = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_B);
 		return;
 	}
+	o->word_at = pc + 1;
 	word = smlm_code_unit_at(code, o->word_at);
 	o->op = smlm_unit_field(word, SMLM_ISA_WORD_FIELD_OP);
 	o->a = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_A) <<

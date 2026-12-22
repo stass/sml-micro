@@ -49,6 +49,9 @@ Imported code keeps upstream style. No formatter.
   `[[clang::musttail]]`: only in the interpreter's dispatch strategies
   (design 9), which configure probes per target. A label table is
   `static const`, never written (link check `static_state`).
+  `[[clang::likely]]`: only on a branch every step runs, where the
+  disassembly shows clang otherwise turns it into a select or lays the
+  rare side in the hot path (`load.h` `smlm_operands_at()`).
 * C23 avoided: `<stdbit.h>` (a C library header; no library checked ships
   it, RT sees compiler headers only); `_BitInt` (GCC 14 lacks it on Arm32,
   Xtensa, RISC-V, so never in host-compiled code; no RT consumer);
