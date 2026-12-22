@@ -43,7 +43,7 @@ type t
     [switches] whether a switch on an integer, [bool] or character
     constant a jump already knows, or on a negated comparison, is
     folded ([Fold], see Switch_folding, or
-    its off switch [Keep_switches]), and
+    its off switch [Keep_switches]),
     [coalescing] whether slot assignment puts a value where its one move
     would take it ([Coalesce], see Slots, or its off switch
     [Keep_moves]), and
@@ -67,6 +67,10 @@ val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled
     after the Basis with [entry] as its one entry, or its refusal.
+    With [Shared] bit tests, a program that a stage after match compilation
+    refuses is built again as with [Each_rule], and refused only where that
+    build is too, with the first build's diagnostic: so [Shared] refuses no program that
+    [Each_rule] compiles.
     [path] names the file in every diagnostic.  [text] and [path] are
     untrusted: any strings get an answer.  The same arguments give the
     same bytes. *)

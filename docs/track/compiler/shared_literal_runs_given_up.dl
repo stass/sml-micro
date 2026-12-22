@@ -1,0 +1,11 @@
+item(id: :shared_literal_runs_given_up, title: "Rules that share more than some forty separate literals lose their shared tree, though it is the smaller", severity: :low) {
+  body(text: """
+    The size test of shared bit tests compares the counts of work, and a count weighs each
+    row's undecided tests at every node: with n literals that no window joins, `7:u8, _:u8`
+    repeated, the shared count grows with the square of n and the rules' own with n. At 40
+    such literals the ratio is 1.8 and sharing is kept (4 rules: 1,128 bytes and 10 loads,
+    5,232 and 40 unshared); at some 45 it passes 2 and the larger code is taken. Real
+    headers have fewer fields, and adjacent literals join in one test.
+    """).
+  idea(name: :compare_tree_sizes, claim: "Comparing the nodes and bindings of the two trees, not their counts, keeps these and gives up the matches the counts do; settled by the code bytes of written matches of both kinds.", verdict: :untested, evidence: "").
+}

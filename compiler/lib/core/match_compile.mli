@@ -28,9 +28,11 @@ type column_choice = Heuristic | Leftmost
 (** Who makes the loads and content checks of a bit pattern's fields at
     constant positions.  [Shared]: the tree, each once on a path, so rows
     whose patterns begin alike share them.  A match whose shared tree
-    passes the limit is compiled as with [Each_rule].  [Each_rule] is the off switch: each rule makes its own
-    (Bit_rule).  Both select the same rule for every value, and neither
-    changes how a view's length is tested. *)
+    passes the limit, or takes more than twice the work of the tree
+    [Each_rule] gives it, is compiled as with [Each_rule].  [Each_rule] is
+    the off switch: each rule makes its own (Bit_rule).  Both select the
+    same rule for every value, and neither changes how a view's length is
+    tested. *)
 type bit_tests = Shared | Each_rule
 
 (** The work one match's tree may take to build, the compiler's limit: the
@@ -38,8 +40,9 @@ type bit_tests = Shared | Each_rule
     bit patterns in them have left undecided, the fields of a bit pattern
     where a row first holds it, the arguments of every jump, the bindings
     of the tree's steps and tests of contents, and the code of every copy
-    of a guard.  A match built twice, its bit tests shared and then not, is
-    counted afresh the second time, so it takes at most twice the limit. *)
+    of a guard.  A match built twice, its bit tests its rules' own and then
+    shared, is counted afresh the second time, so it takes at most twice the
+    limit. *)
 val max_work : int
 
 (** A refusal: the match the binding at [span] makes takes more than

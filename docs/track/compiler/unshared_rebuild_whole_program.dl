@@ -1,0 +1,11 @@
+item(id: :unshared_rebuild_whole_program, title: "One function past a limit takes shared bit tests from every match of the program", severity: :medium) {
+  body(text: """
+    A program that a stage after match compilation refuses with bit tests shared is built
+    again with each rule making its own in every match (Driver.compiled), and nothing says so.
+    With a function of 500 small matches past a branch's reach and an unrelated match of ten
+    tagged rules, that match goes from 424 bytes to 30,842 and the image to 88,910, about
+    58,500 with sharing given up in the first function alone. A match that compiles only with
+    sharing then also refuses the program, though giving up the first function's would do.
+    """).
+  idea(name: :unshare_refused_function, claim: "The refusals of slots and emission name their function, so the second build can give up sharing in that function alone, repeated for each function refused; settled by that program's code bytes and by the property that sharing refuses nothing.", verdict: :untested, evidence: "").
+}

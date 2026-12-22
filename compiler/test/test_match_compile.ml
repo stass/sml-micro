@@ -69,13 +69,19 @@ let lowered (closed : Match_check.checked) =
           | Ok checked -> Ok (names, checked)
           | Error failure -> Error (refused failure program)))
 
+(* A lowered program before match compilation, with what the rules of each
+   match may take of their bit patterns: one of [takings], the choice of the
+   pass at each match apart.  [names] numbers what the rules so made
+   define. *)
+type source = {
+  lowered : Core_ir.program;
+  names : Core_name.supply;
+  takings : Bit_rule.taken list;
+}
+
 (* [compiled_within ~limit choice typed] is the lowered program and the
    program match compilation makes of it under the work [limit], which
-   Core_check accepts; [compiled] is it under the compiler's limit.  The
-   lowered program has what a rule takes of its bit patterns itself made
-   code by the pass's own Bit_rule, so a comparison of the two judges the
-   trees, never that code, which the differential suite and the counts of
-   loads and cuts judge. *)
+   Core_check accepts; [compiled] is it under the compiler's limit. *)
 let compiled_within ~limit ?(bit_tests = Match_compile.Shared) choice closed =
   match lowered closed with
   | Error message -> Error message
@@ -85,10 +91,12 @@ let compiled_within ~limit ?(bit_tests = Match_compile.Shared) choice closed =
       | Ok program -> (
           match Core_check.check program with
           | Ok _ ->
-              let taken : Bit_rule.taken =
-                match bit_tests with Shared -> Late_fields | Each_rule -> Every_field
+              let takings : Bit_rule.taken list =
+                match bit_tests with
+                | Shared -> [ Late_fields; Every_field ]
+                | Each_rule -> [ Every_field ]
               in
-              Ok (Bit_rule.program names taken (Core_check.program checked), program)
+              Ok ({ lowered = Core_check.program checked; names; takings }, program)
           | Error failure -> Error (refused failure program)))
 
 let compiled ?bit_tests choice closed =
@@ -1197,12 +1205,17 @@ let aliased subjects =
 (* [compare_programs source compiled] walks the program before and after
    match compilation side by side and answers the first problem: a match
    left, a binding added or lost, or a decision that fails a check
-   above. *)
-let compare_programs (source : Core_ir.program) (compiled : Core_ir.program) =
+   above.  What a rule takes of its bit patterns itself is made code by the
+   pass's own Bit_rule, so the comparison judges the trees, never that
+   code, which the differential suite and the counts of loads and cuts
+   judge; a decision holds where it does for one of the [takings], and
+   where it holds for none, the problem is that of the first. *)
+let compare_programs { lowered = source; names; takings } (compiled : Core_ir.program) =
   let problem = ref None in
   let report text = if Option.is_none !problem then problem := Some text in
   (* [~renamed]: [b] is a guard's copy, whose variables are new, so
-     first-match selection over [a]'s names cannot be run on its trees. *)
+     first-match selection over [a]'s names cannot be run on its trees, and
+     what [a]'s rules take is made code with the guard. *)
   let rec block ~renamed (a : Core_ir.block) (b : Core_ir.block) =
     if List.compare_lengths a.bindings b.bindings <> 0 then
       report "a block's bindings changed"
@@ -1210,13 +1223,28 @@ let compare_programs (source : Core_ir.program) (compiled : Core_ir.program) =
   and binding ~renamed (a : Core_ir.binding) (b : Core_ir.binding) =
     match (a.computation, b.computation) with
     | Match { subjects; rules }, Decide { joins; tree } ->
-        decision ~renamed subjects rules joins tree
+        if renamed then decision ~renamed subjects rules joins tree
+        else taken_as takings subjects rules joins tree
     | _, Match _ -> report "a match is left"
     | Match _, (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Fn _ | Call_value _ | Call_with_environment _ | Region_block _) ->
         report "a match became another computation"
     | (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Fn _ | Call_value _ | Call_with_environment _ | Decide _ | Region_block _), _ -> ()
+  and taken_as takings subjects rules joins tree =
+    let holds taken =
+      let take (rule : Core_ir.rule) = Bit_rule.rule names taken rule ~body:rule.body in
+      problem := None;
+      decision ~renamed:false subjects (List.map take rules) joins tree;
+      Option.is_none !problem
+    in
+    if Option.is_none !problem then
+      match takings with
+      | [] -> ()
+      | first :: others ->
+          if not (holds first) then (
+            let found = !problem in
+            if not (List.exists holds others) then problem := found)
   and decision ~renamed subjects rules joins tree =
     if List.compare_lengths rules joins <> 0 then report "a rule lost or copied"
     else (
@@ -1405,17 +1433,17 @@ let constant_subject () =
     | Constant c -> c
     | Var _ -> Alcotest.fail "a variable subject"
   in
-  match (decision source, decision program) with
+  match (decision source.lowered, decision program) with
   | Some (`Match (subjects, rules)), Some (`Decide tree) ->
       let passes _ = true in
       Alcotest.(check (option int))
         "first match" (Some 1)
         (Option.map fst
-           (first_match source.objects ~passes [] rules
+           (first_match source.lowered.objects ~passes [] rules
               (List.map constant subjects)));
       Alcotest.(check int)
         "the tree" 1
-        (fst (run_tree source.objects ~passes [] tree));
+        (fst (run_tree source.lowered.objects ~passes [] tree));
       Alcotest.(check (option string))
         "compared" None
         (compare_programs source program)
@@ -2039,9 +2067,11 @@ let compiled_by ~limit choice closed =
     | None -> Sharing
     | Some problem -> Alcotest.fail (problem ^ ":\n" ^ Core_print.program shared)
 
-(* A match whose tree passes the limit with its bit tests shared compiles
-   as each rule makes its own, and one that passes it both ways is refused
-   by the limit's diagnostic, with the tests shared or not. *)
+(* A match whose tree with its bit tests shared passes the limit, or twice
+   the work of the tree in which each rule makes its own, compiles as that
+   tree, and one that passes the limit both ways is refused by the limit's
+   diagnostic, with the tests shared or not.  Two rules over bytes of their
+   own share at 1.26 times the work, three at 2.05. *)
 let fallback () =
   let closed text = checked_exn ~basis:true text in
   List.iter
@@ -2052,8 +2082,12 @@ let fallback () =
             (compiled_by ~limit:Match_compile.max_work choice (closed text) = by))
         [
           ("rules of two bytes each", Fallback, own_bytes 14);
+          ("ten rules within the limit", Fallback, own_bytes 10);
+          ("three rules", Fallback, own_bytes 3);
+          ("two rules", Sharing, own_bytes 2);
           ("rules with guards, late fields and matches", Fallback, nested_own_bytes 12);
-          ("200 literals", Sharing, spread_literals 200);
+          ("40 literals", Sharing, spread_literals 40);
+          ("200 literals", Fallback, spread_literals 200);
           ("1,000 literals", Fallback, spread_literals 1_000);
         ];
       List.iter

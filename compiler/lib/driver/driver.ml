@@ -277,24 +277,40 @@ let compiled options ~entry ~path text =
   let layout = Mono.layout mono in
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted, shapes = lowered authority expansion mono in
-  let decided =
-    decided options.bit_tests names
-      (raised options names layout (Locality_check.program accepted))
+  let raised = raised options names layout (Locality_check.program accepted) in
+  let decided_by bit_tests = decided bit_tests names raised in
+  let built decided =
+    let assigned =
+      assigned options.coalescing layout
+        (ssa options.switches names (Ssa_check.captures accepted) decided)
+    in
+    let constants = placed_constants shapes assigned in
+    let emitted = emitted options layout shapes constants assigned in
+    {
+      assigned;
+      emitted;
+      sections = sections emitted.functions;
+      shapes = shape_section emitted shapes;
+      constants = Emit.constant_bytes layout constants;
+      classes = [];
+    }
   in
-  let assigned =
-    assigned options.coalescing layout
-      (ssa options.switches names (Ssa_check.captures accepted) decided)
-  in
-  let constants = placed_constants shapes assigned in
-  let emitted = emitted options layout shapes constants assigned in
-  {
-    assigned;
-    emitted;
-    sections = sections emitted.functions;
-    shapes = shape_section emitted shapes;
-    constants = Emit.constant_bytes layout constants;
-    classes = [];
-  }
+  (* Trees that share bit tests can take more code and more slots than each
+     rule's own, and many small ones in a function can pass what a branch
+     spans or a frame holds, which only the stages after them count.  So a
+     program they refuse is built again with no test shared; where that is
+     refused too, for a match that compiles only shared perhaps, the first
+     refusal is the program's. *)
+  let first = decided_by options.bit_tests in
+  match options.bit_tests with
+  | Each_rule -> built first
+  | Shared -> (
+      match built first with
+      | shared -> shared
+      | exception (Stopped (Refused _) as refusal) -> (
+          match built (decided_by Each_rule) with
+          | own -> own
+          | exception Stopped (Refused _) -> raise refusal))
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as
    its [refusal]. *)

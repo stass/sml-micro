@@ -1,0 +1,10 @@
+item(id: :guarded_match_built_twice, title: "A match with a guard and no bit pattern is built twice", severity: :low) {
+  body(text: """
+    Match compilation builds a match's tree with and without shared bit tests where a rule has
+    a bit pattern or any guard, since a guard may match bits (Match_compile.decision,
+    may_share). A guard that holds no bit pattern makes the two trees equal and the second
+    build waste, at most the work of the first. A search of the guard's bindings
+    (Core_tree.bindings) decides it.
+    """).
+  tag(name: :simplify).
+}

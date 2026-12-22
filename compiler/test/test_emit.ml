@@ -1364,6 +1364,159 @@ let branch_out_of_reach () =
      -32768 to 32767 code units a branch spans"
     (assigned_exn text)
 
+(* Sharing bit tests *)
+
+let built_or_refused bit_tests text =
+  match Driver.program { Driver.chosen with bit_tests } ~path:"test.sml" text with
+  | Ok compiled -> Ok (Driver.sections compiled).code_section
+  | Error (Refused messages) -> Error (String.concat "\n" messages)
+  | Error (Internal message) -> Alcotest.fail message
+
+let built bit_tests text = Result.to_option (built_or_refused bit_tests text)
+
+let refused_for_reach message =
+  String.starts_with ~prefix:"test.sml:2:5: f.1 is too large: a branch of its code" message
+
+(* A program whose f makes [copies] matches, one after another in one arm
+   of a conditional, whose branch spans them all.  Rule [i] of a match
+   tests the bytes at the places [rules] gives it, of [bytes]. *)
+let matches_in_a_branch ~bytes ~copies rules =
+  let rule i places =
+    let byte j = if List.mem j places then "1:u8" else "_:u8" in
+    Printf.sprintf "<<%s>> => %d" (String.concat ", " (List.init bytes byte)) i
+  in
+  let rules = String.concat " | " (List.mapi rule rules) in
+  let sum i = Printf.sprintf "val a%d = a%d + (case b of %s | _ => 99)" (i + 1) i rules in
+  Printf.sprintf
+    "val frame = Bytes.buildHeap <<1:u8>>\n\
+     fun f (b : bytes, c : bool) =\n\
+    \  if c then let val a0 = 0\n%s in a%d end else 0\n\
+     fun main () = f (frame, true) + f (frame, false)\n"
+    (String.concat "\n" (List.init copies sum))
+    copies
+
+(* Rule [i] of [n] tests bytes [i] and [n + i] alone. *)
+let own_places n = List.init n (fun i -> [ i; n + i ])
+
+(* Rules that test places of their own gain only loads by a tree that
+   shares their tests, and the rows after each test are copied under both
+   of its outcomes, so nothing but the size test of match compilation keeps
+   the code of ten such rules from being 69 times that of the rules'. *)
+let own_places_take_own_code () =
+  List.iter
+    (fun (n, copies) ->
+      let text = matches_in_a_branch ~bytes:(2 * n) ~copies (own_places n) in
+      Alcotest.(check bool)
+        (Printf.sprintf "%d rules, %d times" n copies)
+        true
+        (Option.is_some (built Each_rule text) && built Shared text = built Each_rule text))
+    [ (3, 1); (10, 1); (10, 2) ]
+
+(* [rules] without those an earlier rule leaves no value: the ones that
+   test every place it tests. *)
+let without_redundant rules =
+  let covers places earlier = List.for_all (fun place -> List.mem place places) earlier in
+  List.fold_left
+    (fun kept places -> if List.exists (covers places) kept then kept else places :: kept)
+    [] rules
+  |> List.rev
+
+(* Match compilation compares the work of a match's two trees.  Over rules
+   of any places the work follows the code closely enough that the code
+   with the tests shared is at most twice that of the rules' own. *)
+let shared_code_is_bounded =
+  let gen =
+    QCheck2.Gen.(
+      let* bytes = int_range 4 24 in
+      let place = int_range 0 (bytes - 1) in
+      let* rules = list_size (int_range 2 12) (list_size (int_range 1 3) place) in
+      pure (matches_in_a_branch ~bytes ~copies:1 (without_redundant rules)))
+  in
+  QCheck_alcotest.to_alcotest
+    ~rand:(Random.State.make [| 71 |])
+    (QCheck2.Test.make ~name:"shared bit tests at most double the code" ~count:60
+       ~print:Fun.id gen
+       (fun text ->
+         match (built Each_rule text, built Shared text) with
+         | Some own, Some shared ->
+             String.length shared <= 2 * String.length own
+             || QCheck2.Test.fail_reportf "%d bytes shared, %d own" (String.length shared)
+                  (String.length own)
+         | None, _ | Some _, None -> QCheck2.Test.fail_report "the program is refused"))
+
+type near_reach = { kept : int; given_up : int; refused : int }
+
+(* No program that compiles with each rule making its own bit tests is
+   refused with them shared, where a branch spans matches whose code with
+   the tests unshared is just below or above what a branch reaches.  Some
+   matches grow by sharing, so a program of many can be past the reach with
+   the tests shared alone: it is then the program each rule's own tests
+   give. *)
+let sharing_refuses_nothing () =
+  let reach = 2 * (Instruction.range Delta).high in
+  let code_of rules ~bytes copies =
+    let text = matches_in_a_branch ~bytes ~copies rules in
+    (built_or_refused Each_rule text, built Shared text)
+  in
+  let size = function Ok code -> String.length code | Error message -> Alcotest.fail message in
+  let near seen (rules, bytes, percent) =
+    let one, _ = code_of rules ~bytes 1 and two, _ = code_of rules ~bytes 2 in
+    let copies = reach * percent / 100 / (size two - size one) in
+    match code_of rules ~bytes copies with
+    | Error message, _ ->
+        Alcotest.(check bool) "refused for a branch" true (refused_for_reach message);
+        { seen with refused = seen.refused + 1 }
+    | Ok _, None -> Alcotest.failf "%d matches are refused with bit tests shared" copies
+    | Ok own, Some shared ->
+        if String.equal own shared then { seen with given_up = seen.given_up + 1 }
+        else { seen with kept = seen.kept + 1 }
+  in
+  let seen =
+    List.fold_left near
+      { kept = 0; given_up = 0; refused = 0 }
+      [
+        (own_places 2, 4, 75); (own_places 2, 4, 97); (own_places 2, 4, 130);
+        (own_places 6, 12, 97); ([ [ 0; 1 ]; [ 1; 2 ]; [ 2; 3 ]; [ 3; 4 ] ], 5, 97);
+      ]
+  in
+  Alcotest.(check (triple int int int))
+    "shared trees kept, given up, programs refused both ways" (1, 3, 1)
+    (seen.kept, seen.given_up, seen.refused)
+
+(* A match that compiles only with its bit tests shared, in a program whose
+   f is refused either way: the refusal is f's, not that of the match whose
+   tree the second build cannot make.  Rule [i] of g tests its byte and the
+   subject [xi] alone, so with the byte's test in the rules' guards the
+   tree doubles with each rule.  The program's [main] is the last. *)
+let first_refusal_is_reported () =
+  let rules = 14 in
+  let each separator part = String.concat separator (List.init rules part) in
+  let rule i =
+    Printf.sprintf "(<<%d:u8>>, %s) => %d" (i + 1)
+      (each ", " (fun j -> if i = j then "true" else "_"))
+      i
+  in
+  let g =
+    Printf.sprintf "fun g (b : bytes, %s) = case (b, %s) of %s | _ => 99\n"
+      (each ", " (Printf.sprintf "x%d : bool"))
+      (each ", " (Printf.sprintf "x%d"))
+      (each " | " rule)
+  in
+  let g_and_f copies =
+    matches_in_a_branch ~bytes:4 ~copies (own_places 2)
+    ^ g
+    ^ Printf.sprintf "fun main () = f (frame, true) + f (frame, false) + g (frame, %s)\n"
+        (each ", " (fun _ -> "true"))
+  in
+  let refused_for reason bit_tests copies =
+    match built_or_refused bit_tests (g_and_f copies) with
+    | Ok _ -> Alcotest.fail "the program compiles"
+    | Error message -> Alcotest.(check bool) message true (reason message)
+  in
+  Alcotest.(check bool) "g compiles shared" true (Option.is_some (built Shared (g_and_f 1)));
+  refused_for (fun message -> not (refused_for_reach message)) Each_rule 1;
+  refused_for refused_for_reach Shared 800
+
 (* The generator *)
 
 let functions_emitted = ref 0
@@ -2229,6 +2382,12 @@ let () =
       ( "refusal",
         [
           Alcotest.test_case "a branch out of reach" `Quick branch_out_of_reach;
+          Alcotest.test_case "rules over places of their own" `Quick own_places_take_own_code;
+          shared_code_is_bounded;
+          Alcotest.test_case "sharing bit tests refuses no program" `Quick
+            sharing_refuses_nothing;
+          Alcotest.test_case "the first build's refusal is reported" `Quick
+            first_refusal_is_reported;
         ] );
       ( "generator",
         [

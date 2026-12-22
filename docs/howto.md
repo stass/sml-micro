@@ -906,9 +906,11 @@ each test's comment names its seed).
   a match whose design-8 count (row cells built + jump arguments) passes
   `~limit` (`max_work` in a build; tests pass another to read a match's
   count); `decision` = the fallback: a match outside guard copies compiles its rules'
-  blocks once, then its tree by `Late_fields` (tests shared), and on `Too_large` again from
-  the rules as written by `Every_field`, count from 0 (guards' own matches included: they
-  share the count, so have no fallback of their own); trap: any other per-step charge makes the count disagree w/
+  blocks once, then its tree by `Every_field`, then by `Late_fields` (tests shared) against
+  `max_growth` x the first count (<= `limit`), `Too_large` there = the first tree; each from the
+  rules as written, count from 0 (guards' own matches included: they share the count, so have no
+  choice of their own); no bit pattern + no guard = one build; `Driver.compiled` builds a program
+  a later stage refuses w/ sharing again by `Each_rule`; trap: any other per-step charge makes the count disagree w/
   design 8 (work count test); coverage never re-decided: empty row set =
   `Internal_error`). Tests:
   `test/test_core.ml` (one program using every form, printed exactly;
@@ -1301,8 +1303,10 @@ each test's comment names its seed).
   Tests: `test_match_compile` "contents of bit patterns select as first
   match" (random rows, both switches; oracle `bits_match` reads bits one
   by one; `loads_twice`), "a limit that admits each rule's own tests admits shared ones" +
-  "past the limit with bit tests shared" (fallback; `compiled_by` tells it from sharing by the
-  listing of the off switch), differential `shared_counts_hold`.
+  "past the limit with bit tests shared" (fallback + ratio; `compiled_by` tells it from sharing by the
+  listing of the off switch; `compare_programs` accepts either form per match: one program can
+  mix them), `test_emit` "shared bit tests at most double the code" + "sharing bit tests refuses
+  no program" (functions near a branch's reach), differential `shared_counts_hold`.
   Bit code of a rule (`Each_rule`, and `Shared`'s late fields) = `core/bit_rule.ml`,
   `Bit_rule.rule`, called by `Match_compile.decision` for one rule and every match
   inside its guard, before the match's tree (so a guard's copy counts the code of the

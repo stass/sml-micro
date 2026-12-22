@@ -39,13 +39,16 @@
    undecided, the fields of a bit pattern where its cell is made, the
    arguments of every jump, the bindings of every step and content test,
    and the bindings, operands and pattern nodes of every guard copy, with
-   the work of the matches inside those copies, against [limit], raised
-   as [Too_large] where it is passed.  A match whose tree shares its bit
-   tests and passes the limit is compiled again, its count started
-   afresh, with each rule making its own ([decision]), so a match costs
-   at most the limit twice; the matches in its rules' blocks have counts
-   of their own and are compiled once, before it.  A match past the limit
-   with no test shared is the module's one refusal, caught by [program].
+   the work of the matches inside those copies, against the match's
+   limit, raised as [Too_large] where it is passed.  A match that can
+   share bit tests is compiled twice, each time against a count of its
+   own: with each rule making its own tests, and then with the tests
+   shared, against at most [max_growth] times what the first took
+   ([decision]).  So a match costs at most the limit twice, and a shared
+   tree is kept only where it takes little more work than the rules' own;
+   the matches in its rules' blocks have counts of their own and are
+   compiled once, before it.  A match past the limit both ways is the
+   module's one refusal, caught by [program].
 
    The rest of the work is bounded by that count up to logarithmic
    factors (sorts, map lookups, set unions), but for the fields of a bit
@@ -66,6 +69,18 @@ type column_choice = Heuristic | Leftmost
 type bit_tests = Shared | Each_rule
 
 let max_work = 65_536
+
+(* How many times the work of a match whose rules each make their own bit
+   tests its tree that shares them may take.  Rows after a test are copied
+   under both of its outcomes, so where the rules test different places
+   the shared tree doubles with each rule.  Rules that agree on a prefix,
+   a tag or a header take about as much work shared as not, for a fraction
+   of the code, so 2 keeps their trees; a larger figure keeps, for the most
+   part, trees that spend several times the rules' own code to save the
+   loads of rules that share little.  Work is not code: each node counts
+   the literals its rows have left, so rules that share more than some
+   forty literals no window joins pass 2 though their tree is the smaller. *)
+let max_growth = 2
 
 type error = { span : Span.t; limit : int }
 
@@ -110,10 +125,10 @@ type env = {
   datatypes : Core_ir.constructor_declaration array Datatype_map.t;
 }
 
-(* The work of one match: [owner] locates the match, and [spent] counts
-   the cells, jump arguments and guard copies made so far, the copies'
-   own matches included. *)
-type budget = { owner : Span.t; mutable spent : int }
+(* The work of one match: [owner] locates the match, [limit] is what it may
+   take, and [spent] counts the cells, jump arguments and guard copies made
+   so far, the copies' own matches included. *)
+type budget = { owner : Span.t; limit : int; mutable spent : int }
 
 (* One match being compiled: [at] locates it, and [budget] is the work it
    counts toward, its own or, inside a guard copy, the copying match's. *)
@@ -181,7 +196,7 @@ type built_case = { case : Core_ir.case; case_reads : Var_set.t }
 
 let spend cx amount =
   cx.budget.spent <- cx.budget.spent + amount;
-  if cx.budget.spent > cx.env.limit then raise (Too_large cx.budget.owner)
+  if cx.budget.spent > cx.budget.limit then raise (Too_large cx.budget.owner)
 
 (* Types and declarations *)
 
@@ -1269,11 +1284,16 @@ and binding env ~budget (binding : Core_ir.binding) : Core_ir.binding =
    of its match's tree, so its own matches are compiled first, once.  A
    match inside a guard copy counts toward [budget], the copying match's,
    and its rules take what they do of their bit patterns already, as that
-   guard was made.  Any other match has a count of its own.  Where the
-   tree that shares its bit tests passes the limit, the tree is built
-   again from the rules as they were with each making its own tests, as
-   the off switch builds it, against a new count, so the limit refuses no
-   match with the switch on that it admits with it off. *)
+   guard was made.  Any other match has a count of its own.  With the
+   switch on, the tree is built with each rule making its own tests, as the
+   off switch builds it, and then again from the rules as they were with
+   the tests shared, against [max_growth] times the work the first took and
+   never more than the limit: the shared tree is taken where it stays
+   within that, the first where it does not.  Where the first passes the
+   limit there is no tree to grow from, and the limit alone holds the
+   shared one.  So the limit refuses no match with the switch on that it
+   admits with it off.  A match no rule of which has a bit pattern, or a
+   guard that may match bits, has one tree, built once. *)
 and decision env ~budget span subjects rules : Core_ir.computation =
   let blocks = List.map (fun (rule : Core_ir.rule) -> block env ~budget rule.body) rules in
   match budget with
@@ -1281,17 +1301,25 @@ and decision env ~budget span subjects rules : Core_ir.computation =
       let compiled (rule : Core_ir.rule) body = { rule with body } in
       selection { env; at = span; budget } subjects (List.map2 compiled rules blocks)
   | None -> (
-      let taking taken =
-        let cx = { env; at = span; budget = { owner = span; spent = 0 } } in
+      let within limit taken =
+        let budget = { owner = span; limit; spent = 0 } in
         let compiled rule body = Bit_rule.rule env.names taken rule ~body in
-        selection cx subjects (List.map2 compiled rules blocks)
+        let tree =
+          selection { env; at = span; budget } subjects (List.map2 compiled rules blocks)
+        in
+        (tree, budget.spent)
       in
-      match env.bit_tests with
-      | Each_rule -> taking Every_field
-      | Shared -> (
-          match taking Late_fields with
-          | shared -> shared
-          | exception Too_large _ -> taking Every_field))
+      let may_share (rule : Core_ir.rule) =
+        Option.is_some rule.guard || not (List.is_empty (Core_tree.bit_patterns rule.patterns))
+      in
+      let sharing = env.bit_tests = Shared && List.exists may_share rules in
+      match within env.limit Every_field with
+      | own, _ when not sharing -> own
+      | own, work -> (
+          match within (Int.min env.limit (max_growth * work)) Late_fields with
+          | shared, _ -> shared
+          | exception Too_large _ -> own)
+      | exception Too_large _ when sharing -> fst (within env.limit Late_fields))
 
 (* [selection cx subjects rules]: [rules], whose blocks hold no match,
    become join points, and the tree compiles the matrix of their patterns,
