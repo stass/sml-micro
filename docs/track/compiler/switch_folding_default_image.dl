@@ -3,7 +3,7 @@ item(id: :switch_folding_default_image, title: "Folding a jump into its empty bl
     With both instruction families off, switch folding's move of a block's end into the block that
     jumps to it changes the image of knuth-bendix among 22 tuning and 12 end-to-end programs: the
     same 9,204 bytes in another block order, 64,648,902 executed steps where there were 64,646,236
-    (records:measurements/2026-12-22-all-compiler-changes-together.md). The change was made for
+    (records:measurements/2026-12-22-all-compiler-changes-together.md@93dcc3b). The change was made for
     those families and was described as running no more steps with them off.
   """).
 }
