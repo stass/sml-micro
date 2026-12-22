@@ -320,9 +320,10 @@ module Nrf54l15
 
   def main(argv)
     options = BoardRun.options(argv, "nrf54l15.rb")
+    abort "nrf54l15.rb: give one --elf" unless options[:elfs].size == 1
     report = begin
       config = Nrf54l15.config(BoardRun.config_text(options[:config]))
-      Run.new(config:, elf: options[:elf], logs: options[:logs], deadline: options[:deadline]).call
+      Run.new(config:, elf: options[:elfs].first, logs: options[:logs], deadline: options[:deadline]).call
     rescue Refusal, SystemCallError => e
       BoardRun::Report.not_run(Session.new(state: :refused, why: e.message, programming: nil, load_attempted: false))
     end

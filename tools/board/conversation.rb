@@ -143,6 +143,13 @@ class Conversation
     heard(lost:)
   end
 
+  # What has been heard, also of an exchange that was cut short.
+  def heard(lost: false)
+    reading = @opening.started? ? @reader.finish : nil
+    Heard.new(outcome: outcome(reading, lost), status: reading&.status, started: @opening.started?, unwritten: @unwritten,
+              opened: @opened, shown: @showing.lines, block: @reader.lines)
+  end
+
   private
 
   def written?(console, line)
@@ -178,12 +185,6 @@ class Conversation
   def begin_line(text)
     line = RunFormat.parse(text.delete_suffix("\n"))
     line if line&.kind == :begin
-  end
-
-  def heard(lost:)
-    reading = @opening.started? ? @reader.finish : nil
-    Heard.new(outcome: outcome(reading, lost), status: reading&.status, started: @opening.started?, unwritten: @unwritten, opened: @opened,
-              shown: @showing.lines, block: @reader.lines)
   end
 
   def outcome(reading, lost)

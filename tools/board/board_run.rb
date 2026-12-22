@@ -16,7 +16,9 @@ module BoardRun
   DEFAULT_DEADLINE = 20        # seconds from the reset to the run's end
   DEADLINES = (1..3600).freeze
 
-  # A run that ends before it touches the board, with why.
+  # Why a run goes no further, for a condition its runner checks. Before the
+  # board has been touched the run is refused; after, the runner says what
+  # state it left.
   class Refusal < StandardError; end
 
   # outcome: a result's name, or the reason there is none; status: the
@@ -128,17 +130,18 @@ module BoardRun
     out
   end
 
-  # A runner's command line: config, elf, logs and deadline.
+  # A runner's command line: config, elfs (each --elf, in order), logs and
+  # deadline.
   def options(argv, program)
-    options = { deadline: DEFAULT_DEADLINE }
+    options = { deadline: DEFAULT_DEADLINE, elfs: [] }
     OptionParser.new do |o|
       o.on("--config FILE") { options[:config] = _1 }
-      o.on("--elf ELF") { options[:elf] = _1 }
+      o.on("--elf ELF") { options[:elfs] << _1 }
       o.on("--logs DIR") { options[:logs] = _1 }
       o.on("--deadline SECONDS") { options[:deadline] = Integer(_1, 10, exception: false) }
     end.parse!(argv)
     abort "#{program}: --deadline is whole seconds in #{DEADLINES}" unless DEADLINES.cover?(options[:deadline])
-    missing = %i[config elf logs].reject { options.key?(_1) }
+    missing = [*(:config unless options.key?(:config)), *(:elf if options[:elfs].empty?), *(:logs unless options.key?(:logs))]
     abort "#{program}: give --#{missing.join(', --')}" unless missing.empty?
 
     options

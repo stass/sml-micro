@@ -2869,8 +2869,8 @@ Run from repo root.
 * Alif DevKit runner (`tools/board/alif_hp.rb`, macOS): `make board
   ALIF_HP_CONFIG=FILE BUILD=... CC=... ARM_TOOLCHAIN=...` = check-alif-hp,
   then `alif_hp_frame` twice; by hand `ruby tools/board/alif_hp.rb --config
-  FILE --elf ELF --logs DIR [--deadline S]` (`ELF.build` = build id beside
-  it). Config, outside the tree, 4 lines: `probe SERIAL` (decimal, no
+  FILE --elf ELF [--elf ELF ...] --logs DIR [--deadline S]` (`ELF.build` =
+  build id beside it; stops at a board that needs a hand). Config, outside the tree, 4 lines: `probe SERIAL` (decimal, no
   leading zero), `bridge usbmodemNNN` (the device name less its channel
   digit: `/dev/cu.usbmodem2203` -> `usbmodem220`; the runner opens channel 3
   alone, never the Secure Enclave's), `jlink /PATH/JLinkExe`,
@@ -2889,8 +2889,12 @@ Run from repo root.
   `~/.smlm-board/{probe,bridge}-NAME` (`BoardLocks`), inherited by every
   subprocess. Logs per run: `<elf>-<UTC>.log` (console, steps) and
   `.debugger.log` (all J-Link printed; never in the report).
-  No recovery pulse yet: "needs a hand" -> pulse by hand (`r0`, `sleep 200`,
-  `r1`, `sleep 500`, `exit`; no device).
+  Recovery: load read `unreachable` (alone) -> one pulse (`JLink::PULSE`,
+  cold boot), one more load; then "needs a hand". Content of the probe's
+  lock file = the begun mark: set before each debugger process, cleared
+  once the report is out and the debugger was seen to exit; "an earlier
+  command left no report, ..." = a runner was killed or interrupted in a
+  load; one report names it, then it is gone.
   Shared by the board runners: `board_run.rb` (config lines, refusal, logs,
   report, options), `conversation.rb` (line splitting, opening, block),
   `serial_console.rb`, `elf_image.rb`, `tool_run.rb` (`inherit:`, `chdir:`;

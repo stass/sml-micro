@@ -1,0 +1,16 @@
+item(id: :alif_runner_review_followups, title: "What the reviews of the Alif DevKit runner left for later", severity: :low) {
+  idea(name: :pulse_exit_without_probe, claim: "The J-Link software exits with a failure when it cannot open the probe for the pulse's command file, so a pulse reported as made was made; settled by one pulse process given a serial number that is attached to nothing",
+       verdict: :untested, evidence: "The report's word made rests on the exit status alone; seen only for a pulse that worked").
+  idea(name: :boot_wait_margin, claim: "The HP can be reached within 3 s of the pulse's end on every cold boot; settled by the time from the pulse to the first connect that succeeds, over some tens of pulses",
+       verdict: :untested, evidence: "Enough in the one recovery run through the board (records:measurements/2026-12-21-alif-devkit-make-board.md)").
+  body(text: """
+    A runner killed outright leaves the directory of its debugger process (image, load
+    token, read-back) in the log directory, and nothing removes it. A process that leaves
+    a tool's process group and closes the tool's output is not seen by the runner, though
+    it holds the locks it inherited; J-Link has not been seen to start one. The runner
+    finds the probe and the console by macOS's names only; another host needs its own
+    lookup of both. The check that one class starts the J-Link software looks for names
+    and for uses of the program's path, so a start spelled in another way passes it and is
+    left to review.
+  """).
+}

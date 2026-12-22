@@ -28,14 +28,16 @@ class TestAlifHp < Minitest::Test
 
   # The debugger as told: load is given the run's directory and returns
   # [status, output], :timeout or :unreaped, or is the output of a load that
-  # saves the image it wrote. Every call is recorded, with the directory's
-  # files as the process found them.
+  # saves the image it wrote; an array of them answers one load after the
+  # other. pulse is the answer of the pulse's process. Every call is
+  # recorded, with the directory's files as the process found them.
   class Tool
     attr_reader :debugger, :options, :files, :lost
 
-    def initialize(list: [0, "      \"USB Serial Number\" = \"000#{PROBE}\"\n"], load: LOADED, &loaded)
+    def initialize(list: [0, "      \"USB Serial Number\" = \"000#{PROBE}\"\n"], load: LOADED, pulse: [0, ""], &loaded)
       @list = list
-      @load = load
+      @loads = [*load]
+      @pulse = pulse
       @loaded = loaded
       @debugger = []
       @options = []
@@ -52,17 +54,28 @@ class TestAlifHp < Minitest::Test
       paths = argv.each_cons(2).filter_map { |option, path| path if option.end_with?("File") }
       @lost.concat(paths.reject { File.file?(File.expand_path(_1, dir)) })
       @files << Dir.children(dir).to_h { [_1, File.binread(File.join(dir, _1))] }
+      return answered(argv, @pulse) if pulse?(argv)
+
       image = @files.last.fetch(JLink::IMAGE)
-      answer = @load.is_a?(String) ? saved(dir, image) : @load.call(dir, image)
+      load = @loads.size > 1 ? @loads.shift : @loads.first
+      answer = load.is_a?(String) ? saved(dir, image, load) : load.call(dir, image)
+      @loaded&.call(format("%016x", image.byteslice(TOKEN_PLACE, 8).unpack1("Q<")))
+      answered(argv, answer)
+    end
+
+    def pulse?(argv) = !argv.include?("-device")
+    def loads = @debugger.reject { pulse?(_1) }
+    def pulses = @debugger.select { pulse?(_1) }
+
+    def answered(argv, answer)
       raise ToolRun::Unreaped, "the debugger: process 1 did not exit" if answer == :unreaped
 
-      @loaded&.call(format("%016x", image.byteslice(TOKEN_PLACE, 8).unpack1("Q<")))
       answer == :timeout ? outcome(argv, nil, "", timed_out: true) : outcome(argv, *answer)
     end
 
-    def saved(dir, image)
+    def saved(dir, image, output)
       File.binwrite(File.join(dir, JLink::READ_BACK), image)
-      [0, @load]
+      [0, output]
     end
 
     def outcome(argv, status, output, timed_out: false)
@@ -126,16 +139,19 @@ class TestAlifHp < Minitest::Test
 
   # A run whose firmware sends its ready line as the load ends, unless told
   # what to send for the token it was loaded with.
-  def run_board(load: LOADED, list: nil, held: "", on_token: ->(token) { "\0\n#{ready(token)}" }, on_start: ->(e) { passed(e) },
-                run_class: AlifHp::Run, ids: %w[1111111111111111 2222222222222222], **handed)
+  def run_board(load: LOADED, list: nil, pulse: [0, ""], held: "", on_token: ->(token) { "\0\n#{ready(token)}" }, on_start: ->(e) { passed(e) },
+                run_class: AlifHp::Run, ids: %w[1111111111111111 2222222222222222 3333333333333333 4444444444444444], **handed)
     @board = StandIn::Console.new(@clock, start: held, start_line: on_start)
-    @tool ||= Tool.new(load:, **(list ? { list: } : {})) { |token| @board.later(0, on_token.call(token)) }
+    @tool ||= Tool.new(load:, pulse:, **(list ? { list: } : {})) { |token| @board.later(0, on_token.call(token)) }
     @opened = []
     console = ->(path, **) { @opened << path and @board }
     ids = ids.dup
     options = { config: config, elf: @elf, logs: @logs, deadline: 10, tool: @tool, console:, clock: @clock,
-                random: -> { ids.shift }, locks: File.join(@dir, "locks") }
-    run_class.new(**options, **handed).call.tap { @text = AlifHp.describe(_1) }
+                random: -> { ids.shift }, pause: ->(s) { @clock.now += s }, locks: File.join(@dir, "locks") }
+    run_class.new(**options, **handed).call do |report|
+      @text = AlifHp.describe(report)
+      yield if block_given?
+    end
   ensure
     @calls = @tool
     @tool = nil
@@ -143,18 +159,26 @@ class TestAlifHp < Minitest::Test
 
   def logs(kind) = Dir[File.join(@logs, "case-*.log")].select { _1.end_with?(".debugger.log") == (kind == :debugger) }
 
+  def wait_until
+    ends = ToolRun.now + 20
+    until yield
+      flunk "nothing came in 20 s" if ToolRun.now > ends
+      sleep 0.05
+    end
+  end
+
   # ---- results -------------------------------------------------------------
 
   def test_pass_reports_three_things_apart
     report = run_board
     assert_equal [:passed, "2222222222222222"], [report.outcome, report.execution]
     assert_equal [:ready, nil, :verified], [report.session.state, report.session.why, report.session.programming]
-    assert report.session.loading.clean?
+    assert_equal [true], report.session.loads.map(&:clean?)
     assert_equal [RunFormat.line(:start, execution: "2222222222222222")], @board.written
     assert_equal ["ready #{BUILD} #{RESET} 0 1111111111111111"], report.shown.map(&:escaped)
     assert_match(/^result: passed$/, @text)
     assert_match(/^session: ready for the next run$/, @text)
-    assert_match(/^load: clean, the debugger's output names no reset$/, @text)
+    assert_match(/^load 1: clean, the debugger's output names no reset$/, @text)
     assert_match(/^programming: verified$/, @text)
     assert_equal 1, @calls.debugger.size
     assert_empty Dir[File.join(@logs, "load-*")]
@@ -234,7 +258,7 @@ class TestAlifHp < Minitest::Test
     assert_match why, report.session.why
     assert_empty @calls.debugger
     assert_empty @opened
-    assert_nil report.session.loading
+    assert_empty report.session.loads
     assert_match(/^load: no debugger process was started$/, @text)
   end
 
@@ -292,7 +316,7 @@ class TestAlifHp < Minitest::Test
     assert_equal :not_run, report.outcome
     assert_empty @board.written
     assert_equal 1, @calls.debugger.size
-    [report.session.state, report.session.programming, report.session.loading.clean?]
+    [report.session.state, report.session.programming, report.session.loads.last.clean?]
   end
 
   def test_no_start_line_without_a_verified_load
@@ -312,12 +336,12 @@ class TestAlifHp < Minitest::Test
   def test_a_load_that_does_not_read_clean_needs_a_hand
     { saving(output: LOADED.lines.first(40).join) => /cause is unknown/,
       saving(output: LOADED, status: 1) => /cause is unknown/,
-      saving(output: FAILED, status: 1) { nil } => /did not answer on the expected debug port/,
       ->(_, _) { :timeout } => /cause is unknown/,
       ->(_, _) { :unreaped } => /did not exit/ }.each do |load, why|
       assert_equal [:needs_hand, :unknown, false], session_after(load)
       assert_match why, @text
-      assert_match(/^load: the chip may have been reset$/, @text)
+      assert_match(/^load 1: the chip may have been reset$/, @text)
+      refute_match(/pulse/, @text)
     end
   end
 
@@ -328,13 +352,217 @@ class TestAlifHp < Minitest::Test
       ToolRun::Outcome.new(argv:, status: nil, timed_out: false, missing: true, output: "".b, truncated: false)
     end
     session = run_board(tool: missing).session
-    assert_equal [:refused, nil, nil], [session.state, session.loading, session.programming]
+    assert_equal [:refused, [], nil], [session.state, session.loads, session.programming]
     assert_match(/could not be started/, session.why)
+    loads = 0
+    second = lambda do |argv, *rest, **options|
+      next Tool.new(load: FAILS).call(argv, *rest, **options) unless argv.include?("-device") && (loads += 1) == 2
+
+      missing.call(argv, *rest, **options)
+    end
+    session = run_board(tool: second).session
+    assert_equal [:needs_hand, 1, :made, :unknown], [session.state, session.loads.size, session.pulse, session.programming]
   end
 
-  def test_an_interrupted_run_keeps_its_logs
+  # ---- recovery --------------------------------------------------------------
+
+  FAILS = ->(_, _) { [1, FAILED] }
+
+  def test_an_unreachable_hp_is_recovered_by_one_pulse
+    report = run_board(load: [FAILS, LOADED])
+    assert_equal [:passed, :recovered, :made, :verified],
+                 [report.outcome, report.session.state, report.session.pulse, report.session.programming]
+    assert_equal [2, 1], [@calls.loads.size, @calls.pulses.size]
+    assert_match(/^session: recovered, ready for the next run$/, @text)
+    assert_match(/^load 1: the chip may have been reset$/, @text)
+    assert_match(/^load 2: clean/, @text)
+    assert_match(/^pulse of the reset line: made/, @text)
+    tokens = @calls.files.filter_map { _1[JLink::IMAGE]&.byteslice(TOKEN_PLACE, 8) }
+    assert_equal 2, tokens.uniq.size
+  end
+
+  def test_a_second_failed_connect_needs_a_hand
+    report = run_board(load: FAILS)
+    assert_equal [:not_run, :needs_hand, :made, :unknown],
+                 [report.outcome, report.session.state, report.session.pulse, report.session.programming]
+    assert_equal [2, 1], [@calls.loads.size, @calls.pulses.size]
+    assert_match(/did not answer on the expected debug port/, report.session.why)
+    assert_match(/^load 2: the chip may have been reset$/, @text)
+    assert_empty @board.written
+  end
+
+  def test_a_pulse_that_did_not_complete_is_reported_as_attempted
+    [:timeout, [1, ""], :unreaped].each do |pulse|
+      report = run_board(load: FAILS, pulse:)
+      assert_equal [:needs_hand, :attempted], [report.session.state, report.session.pulse]
+      assert_match(/^pulse of the reset line: attempted, its completion unknown$/, @text)
+      assert_equal pulse == :unreaped ? 1 : 2, @calls.loads.size
+    end
+    report = run_board(load: [FAILS, LOADED], pulse: :timeout)
+    assert_equal [:passed, :ready, :attempted], [report.outcome, report.session.state, report.session.pulse]
+  end
+
+  def test_only_a_failed_connect_on_the_expected_port_is_pulsed
+    other_kind = FAILED.gsub(/^hp_setup: access port.*?as expected\n/m, "hp_setup: refused: unexpected debug port identification\n")
+    no_port = FAILED.lines.reject { _1.start_with?("hp_setup:") }.join
+    save_failed = LOADED[/\A.*^J-Link>savebin[^\n]*\n/m]
+    [other_kind, no_port, save_failed].each do |output|
+      load = ->(_, _) { [1, output] }
+      assert_equal [:needs_hand, :unknown, false], session_after(load)
+      assert_match(/cause is unknown/, @text)
+      run_board(load:, run_class: PulsingRun)
+      assert_equal 1, @calls.pulses.size, "the seed went unnoticed"
+    end
+  end
+
+  # Pulses after any load that does not read clean.
+  class PulsingRun < AlifHp::Run
+    def load(...)
+      super
+      @loads[-1] = JLink::Reading::UNREACHABLE unless @loads.last.clean?
+    end
+  end
+
+  # The first load leaves a ready line on the console with a token of its
+  # own; the run after the pulse must not end on it.
+  def test_a_line_left_by_the_first_load_does_not_end_the_second
+    sent = 0
+    on_token = ->(token) { (sent += 1) == 1 ? ready("9" * 16) : ready(token) }
+    assert_equal :passed, run_board(load: [FAILS, LOADED], on_token:).outcome
+    sent = 0
+    assert_equal :other_token, run_board(load: [FAILS, LOADED], on_token:, run_class: KeepingRun).outcome, "the seed went unnoticed"
+  end
+
+  # Drops nothing the console held.
+  class KeepingRun < AlifHp::Run
+    def drop_held(_console) = nil
+  end
+
+  def test_an_invocation_stops_at_a_board_that_needs_a_hand
+    count = [0, 0]
+    out = StringIO.new
+    invoke = lambda do |load|
+      AlifHp.run_all(%w[first second], out:) do |_elf|
+        run_board(load:).tap { count = [count[0] + @calls.loads.size, count[1] + @calls.pulses.size] }
+      end
+    end
+    refute invoke.call(FAILS)
+    assert_equal [2, 1], count
+    assert_equal "not run, since the board needs a hand: second\n", out.string
+    assert invoke.call(LOADED)
+  end
+
+  # Each with one rule of the recovery broken.
+  class NeverPulsingRun < AlifHp::Run
+    def recover(...) = nil
+  end
+
+  class ThirdAttemptRun < AlifHp::Run
+    def recover(prepared, tool, console) = super.tap { load(prepared, tool) }
+  end
+
+  class RecoveredByPulseRun < AlifHp::Run
+    def session(_state, why) = super(@pulse ? :recovered : :ready, why)
+  end
+
+  class QuietPulseRun < AlifHp::Run
+    def session(...) = super.with(pulse: nil)
+  end
+
+  class QuietReadingRun < AlifHp::Run
+    def session(...) = super.then { |s| s.with(loads: s.loads.select(&:clean?)) }
+  end
+
+  def test_seeded_recoveries_are_caught
+    refute_equal :passed, run_board(load: [FAILS, LOADED], run_class: NeverPulsingRun).outcome
+    run_board(load: FAILS, run_class: ThirdAttemptRun)
+    assert_equal 3, @calls.loads.size
+    assert_equal :recovered, run_board(load: FAILS, pulse: :timeout, run_class: RecoveredByPulseRun).session.state
+    run_board(load: [FAILS, LOADED], run_class: QuietPulseRun)
+    refute_match(/pulse/, @text)
+    run_board(load: FAILS, run_class: QuietReadingRun)
+    refute_match(/may have been reset/, @text)
+  end
+
+  # ---- a command that left no report -----------------------------------------
+
+  # Runs a command in a process of its own and kills it once its debugger
+  # process, the load's or the pulse's, has begun.
+  def killed_during(kind)
+    begun = File.join(@dir, "begun-#{kind}")
+    stop = ->(*) { File.write(begun, "x") && sleep(60) }
+    runner = fork do
+      kind == :load ? run_board(load: stop) : run_board(load: FAILS, tool: hanging_pulse(stop))
+    end
+    wait_until { File.size?(begun) }
+    Process.kill(:KILL, runner)
+    Process.wait(runner)
+  end
+
+  def hanging_pulse(stop)
+    stand_in = Tool.new(load: FAILS)
+    ->(argv, seconds, **options) { argv.first != "ioreg" && stand_in.pulse?(argv) ? stop.call : stand_in.call(argv, seconds, **options) }
+  end
+
+  def test_a_killed_command_is_named_by_the_next_report_and_no_later_one
+    %i[load pulse].each do |kind|
+      killed_during(kind)
+      report = run_board
+      assert_equal [:passed, true], [report.outcome, report.session.predecessor]
+      assert_match(/^an earlier command left no report, or did not see its debugger exit: the chip may have been reset by it/, @text)
+      refute run_board.session.predecessor
+      refute_match(/earlier command/, @text)
+    end
+  end
+
+  # Keeps no mark of a begun command.
+  class UnmarkedRun < AlifHp::Run
+    def debug(name) = super.tap { BoardLocks.finish(@mark) }
+  end
+
+  def test_a_run_that_keeps_no_mark_is_caught
+    raising = ->(run_class) { assert_raises(Errno::EPIPE) { run_board(run_class:) { raise Errno::EPIPE } } }
+    raising[AlifHp::Run]
+    assert run_board.session.predecessor
+    raising[UnmarkedRun]
+    refute run_board.session.predecessor, "the seed went unnoticed"
+  end
+
+  def test_the_mark_stands_until_the_report_is_written
+    run = AlifHp::Run.new(config:, elf: @elf, logs: @logs, tool: Tool.new(load: ->(_, _) { :timeout }),
+                          console: ->(*, **) { StandIn::Console.new(@clock) }, clock: @clock, locks: File.join(@dir, "locks"))
+    reader, sink = IO.pipe
+    reader.close
+    assert_raises(Errno::EPIPE) { run.call { AlifHp.print_report(_1, out: sink) } }
+    sink.reopen(File::NULL, "w").close
+    assert run_board.session.predecessor
+    assert_equal :refused, run_board(setup_file: File.join(@dir, "none")).session.state
+    refute run_board.session.predecessor, "a refused command touched nothing"
+  end
+
+  def test_an_interrupted_run_reports_and_then_ends_interrupted
     assert_raises(Interrupt) { run_board(load: ->(_, _) { raise Interrupt }) }
-    assert_match(/until its output reads clean, the chip may have been reset/, File.read(logs(:transcript).first))
+    assert_match(/^session: needs a hand: the run was interrupted$/, @text)
+    assert_match(/^load 1: the chip may have been reset$/, @text)
+    assert_match(/^starting the debugger for a load, which may reset the chip$/, File.read(logs(:transcript).first))
+    assert run_board.session.predecessor, "the debugger was not seen to exit"
+    assert_raises(Interrupt) { run_board(on_start: ->(_) { raise Interrupt }) }
+    assert_match(/^result: none: runner_interrupted$/, @text)
+    assert_match(/^execution: 2222222222222222$/, @text)
+    assert_match(/^board showed:\n  ready #{BUILD}/, @text)
+    assert_match(/^session: ready for the next run: the run was interrupted$/, @text)
+    refute run_board.session.predecessor
+  end
+
+  def test_an_interrupt_that_leaves_the_debugger_running_is_not_lost
+    unreaped = lambda do |_, _|
+      raise Interrupt
+    ensure
+      raise ToolRun::Unreaped, "process 1 did not exit"
+    end
+    assert_raises(Interrupt) { run_board(load: unreaped) }
+    assert_match(/^session: needs a hand: a tool did not exit/, @text)
+    assert run_board.session.predecessor
   end
 
   def test_debugger_output_reaches_its_log_alone
@@ -458,6 +686,15 @@ class TestAlifHp < Minitest::Test
     assert_raises(ArgumentError) { JLink.at(@program).send(:start, @calls, PROBE, [], "load.jlink", JLink::LOAD, "logs", 1) }
   end
 
+  def test_the_pulse_names_no_device_and_makes_no_connect
+    run_board(load: FAILS)
+    argv = @calls.pulses.first
+    pairs = argv.drop(1).each_slice(2).to_h
+    assert_equal({ "-USB" => PROBE, "-ExitOnError" => "1", "-NoGui" => "1" }, pairs.except("-CommandFile"))
+    commands = @calls.files.find { _1.key?("pulse.jlink") }.fetch("pulse.jlink")
+    assert_equal ["r0", "sleep 200", "r1", "sleep 500", "exit"], commands.lines(chomp: true)
+  end
+
   def test_seeded_invocations_are_caught
     run_board
     argv = @calls.debugger.first
@@ -510,13 +747,13 @@ class TestAlifHp < Minitest::Test
     runner = fork do
       BoardLocks.hold([first], dir: locks) { |held| ToolRun.run(["sh", "-c", "echo $$ > '#{pid_file}'; exec sleep 30"], 60, inherit: held) }
     end
-    sleep 0.05 until File.size?(pid_file)
+    wait_until { File.size?(pid_file) }
     Process.kill(:KILL, runner)
     Process.wait(runner)
     try = -> { BoardLocks.hold([second], dir: locks) { :free } rescue :held }
     alive = try.call
     Process.kill(:KILL, Integer(File.read(pid_file)))
-    sleep 0.05 until try.call == :free
+    wait_until { try.call == :free }
     alive
   end
 

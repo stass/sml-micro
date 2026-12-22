@@ -38,6 +38,17 @@ class JLink
   COMMANDS
   LOAD_SECONDS = 60
 
+  # Holds the board's reset line low and lets it go. Neither command needs a
+  # target, so the process makes no connect.
+  PULSE = <<~COMMANDS
+    r0
+    sleep 200
+    r1
+    sleep 500
+    exit
+  COMMANDS
+  PULSE_SECONDS = 20
+
   # path: the program's, resolved once, so what is checked is what runs.
   # nil when there is no program there.
   def self.at(path)
@@ -72,6 +83,13 @@ class JLink
     dir = File.realpath(dir)
     start(tool, serial, ["-device", DEVICE, "-if", "SWD", "-speed", SPEED, "-autoconnect", "1",
                          "-JLinkScriptFile", File.join(dir, SETUP)], "load.jlink", LOAD, dir, LOAD_SECONDS)
+  end
+
+  # Pulses the board's reset line once, which cold-boots the chip, and
+  # returns the process's ToolRun::Outcome. The process is given no device
+  # and no setup file.
+  def pulse(serial:, dir:, tool:)
+    start(tool, serial, [], "pulse.jlink", PULSE, File.realpath(dir), PULSE_SECONDS)
   end
 
   private
