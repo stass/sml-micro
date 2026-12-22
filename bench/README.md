@@ -38,7 +38,8 @@ and the compiler are not fitted to the programs they are judged by.
 - **Tuning**: anyone may profile these, read their emitted code and
   optimize for them.
 - **Held-out**: run only to judge a finished change or a milestone, by the
-  group's mean. A held-out program is never profiled, traced or
+  group's mean of wall time, or of instructions and of cycles, which move
+  less than time with other load on the host. A held-out program is never profiled, traced or
   disassembled, and never used to pick a constant or an instruction. One
   that must be opened to fix a wrong result may be, for correctness only,
   and `bench/check.rb` runs them all to check their results, never a time.
@@ -57,7 +58,7 @@ held-out is named so there.
 | Arrays | fannkuch+permute mpuz+queens crypto | cml-sieve+sieve+stream-sieve |
 | Bytes and parsing | ethernet-udp+frame-decoder md5 | cbor+json inflate |
 | Floats | cd navier-stokes raytrace | mandelbrot nbody spectral-norm |
-| Processes | | pingpong+ring |
+| Processes | resource-server | pingpong+ring |
 
 A name is the program's directory, and names joined by `+` are one family:
 programs that share an algorithm or grew from one source or skeleton. A
@@ -103,14 +104,19 @@ among themselves and move no program already in the table: one commit adds
 their names, families and kinds, and the next draws them with that commit's
 hash as the seed.
 
+The draw left the processes without a tuning family, their only one being
+held out. `resource-server` was added to give the kind a tuning family, so it
+is tuning and outside the draw. It is a server with several clients, since
+a pipeline of processes would be a near copy of the held-out `cml-sieve`.
+
 The workloads of the protocol table in tier 5 are in neither group. They
 are measurements that vary one parameter and record fetches, copies and
 collection work, so they are for diagnosis by design and never part of a
 mean.
 
 `bench/run.rb` runs the tuning group unless `--group` names another. It runs
-the held-out group only as a whole, reports its mean and never one program's
-value, and refuses the hardware counters and the layout probe on it. This is
+the held-out group only as a whole, by any of its metrics, reports its means
+and never one program's value, and refuses the layout probe on it. This is
 a discipline and not a lock: `results.json` holds every run, and nothing
 stops anyone from building a held-out program by hand and profiling it.
 What keeps the group honest is that nobody does.
@@ -259,6 +265,7 @@ and wire formats.
 | pingpong | SML/NJ `pingpong` [P3] (CML) | BSD-3-Clause | Two processes exchanging messages | M8 | See open decision below |
 | cml-sieve | SML/NJ `cml-sieve` [P3] (CML) | BSD-3-Clause | A pipeline of processes, one spawned per prime found | M8 | See open decision below |
 | ring | Ours, after the Erlang process ring | BSD-2-Clause | N processes passing M messages around a ring | M8 | See open decision below |
+| resource-server | Ours | BSD-2-Clause | A server process that owns a pool of units, and several clients that ask for units, wait for the grant and give them back | M8 | See open decision below |
 | Four-app load | Protocol table, design section 16 | BSD-2-Clause | Apps with weights and quotas, an allocator, a busy loop, timer bursts | M9a | None: SMLMicro-only measurement |
 | Numeric loop, indirect map, tag dispatch | Protocol table | BSD-2-Clause | Integer loops, arrays, datatype dispatch | M4; hand-assembled at B1 | Written |
 | List and tree churn | Protocol table | BSD-2-Clause | Allocation with set survival rates, regions on and off | M5 | Written |

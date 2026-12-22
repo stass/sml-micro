@@ -10,8 +10,8 @@ item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", se
     16 December 2026; archives, hashes and reading notes are in
     /Volumes/Optaine/smlmicro-refs/benchmarks/NOTES.md (design appendix C, P1 to P7, holds the
     pins and hashes).
-    Open decision, technical (consult, not the owner): the C baseline of pingpong, cml-sieve and
-    ring. WebAssembly interpreters run one thread; the recommendation is a single-threaded C
+    Open decision, technical (consult, not the owner): the C baseline of pingpong, cml-sieve, ring
+    and resource-server. WebAssembly interpreters run one thread; the recommendation is a single-threaded C
     program in which each process is a state machine with a queue of copied messages, run to
     completion in turn, doing the same copies and handoffs as the SMLMicro program.
     Gaps of the 0.1 language the set shows, as notes for readers of results, not language work:
@@ -27,11 +27,11 @@ item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", se
     Life, twenty-four, mpuz, Knuth-Bendix, Splay, psdes-random, stream-sieve, Sieve,
     Mandelbrot, and four of our own: charger, control-loop, frame-decoder, md5.
     The compiler has what the next ones need: DeltaBlue, Boyer, Crypto,
-    Havlak, NavierStokes, ui. Processes has no tuning family: tune message passing on
-    the protocol workloads, or add one (bench/README.md, the rule for later programs). Json, CBOR,
+    Havlak, NavierStokes, ui. resource-server, the processes' tuning family, is ours to write
+    when processes exist (bench/README.md, "Tuning and held-out programs"). Json, CBOR,
     inflate and the frames of Ethernet wait for byte strings, the bit builders or bit parsing in
     the compiled program; NBody, spectral-norm, CD and RayTrace for a square root
-    (float_square_root_name); pingpong, cml-sieve and ring for processes.
+    (float_square_root_name); pingpong, cml-sieve, ring and resource-server for processes.
     make check C=bench-programs reruns every port on the evaluator (Tak excepted, too long
     there), the VM and native C and compares the check values. The differential runner caps a run at 2^20 fuel: Storage's
     collect-always run and binary-trees at N 10 pass it, and Tak at MLton's size, tak (33, 22,

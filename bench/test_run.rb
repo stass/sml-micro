@@ -126,6 +126,7 @@ class TestRun < Minitest::Test
   def test_selection
     refute_includes selected, 'towers'
     assert_equal ['towers'], selected('--group', 'held-out')
+    assert_equal ['towers'], selected('--group', 'held-out', '--metric', 'instructions')
     assert_equal BenchRun::PROGRAMS.size, selected('--group', 'tuning,held-out').size
     assert_equal %w[tak towers], selected('--group', 'tuning,held-out', '--only', 'tak')
   end
@@ -140,8 +141,7 @@ class TestRun < Minitest::Test
     refused = {
       'a held-out program by name' => [%w[--only towers], /run only with the whole group/],
       'and with its group' => [%w[--group held-out,tuning --only towers], /run only with the whole group/],
-      'a counter on held-out programs' => [%w[--group held-out --metric instructions], /wall time only/],
-      'a layout probe on them' => [%w[--group held-out --probe-build p], /wall time only/],
+      'a layout probe on held-out programs' => [%w[--group held-out --probe-build p], /without a layout probe/],
       'an unknown group' => [%w[--group others], /no group others/],
       'an unknown program' => [%w[--only others], /no benchmark others/]
     }
@@ -179,6 +179,25 @@ class TestRun < Minitest::Test
     assert_includes text, "| tuning | 2 of 2 | 4 |\n| held-out | 2 of 2 | 6 |\n"
     assert_includes text, "| b | iteration | 8 |\n"
     refute_match(/^\| [cd] \|/, text)
+  end
+
+  # The result of a held-out program by hardware counters.
+  def counted(name, instructions, cycles)
+    values = { instructions: instructions, cycles: cycles }.transform_values { |v| { median: v, spread: 1.0 } }
+    { name: name, group: 'held-out', unit: 'iteration',
+      cells: { 'c-native' => { status: 'ok', small: 1, large: 2, fuel_per_unit: nil, per_unit: values } } }
+  end
+
+  def counted_report(*results)
+    BenchRun.report(results, [BenchRun::IMPLS.first], :instructions, { 'tuning' => 1, 'held-out' => 2 })
+  end
+
+  def test_counted_report_gives_both_counters_means_and_no_held_out_value
+    text = counted_report(counted('c', 2123, 3123), counted('d', 8000, 12_000))
+    assert_match(/Instructions per unit.*\n\n.*\n.*\n.*\n\| held-out \| 2 of 2 \| 4121 \|/, text)
+    assert_match(/Cycles per unit.*\n\n.*\n.*\n.*\n\| held-out \| 2 of 2 \| 6122 \|/, text)
+    refute_match(/^\| [cd] \||[23]123|8000/, text)
+    assert_includes counted_report(counted('c', 2, 0), counted('d', 8, 4)), '| held-out | 2 of 2 | 1 of 2 gave a value |'
   end
 
   # A mean over part of a group would give a held-out program's value away.

@@ -69,7 +69,7 @@
 #
 # Every program is in one group of bench/README.md, "Tuning and held-out
 # programs": the tuning programs run by default, and the held-out ones
-# only under --group held-out, all of them together, by wall time and
+# only under --group held-out, all of them together, by any metric and
 # without a layout probe. The report gives each tuning program its rows and
 # both groups' means, never a held-out program's own values.
 #
@@ -573,7 +573,7 @@ module BenchRun
 
   # The programs opts select: those of the groups asked for, of the tuning
   # group only the ones --only names. A held-out program runs only with its
-  # whole group, by wall time and without a layout probe.
+  # whole group and without a layout probe.
   def selected_programs(opts, group_of)
     ungrouped = PROGRAMS.map(&:name) - group_of.keys
     raise Error, "in no group: #{ungrouped.join(', ')}" unless ungrouped.empty?
@@ -586,8 +586,7 @@ module BenchRun
     unknown = only - tuning.map(&:name)
     raise Error, "no benchmark #{unknown.join(', ')}" unless unknown.empty?
     raise Error, '--only selects tuning programs, and --group leaves them out' if opts[:only] && !opts[:group].include?('tuning')
-    raise Error, 'held-out programs run by wall time only, without a layout probe' if
-      opts[:group].include?('held-out') && (opts[:metric] != 'wall' || opts[:probe_build])
+    raise Error, 'held-out programs run without a layout probe' if opts[:group].include?('held-out') && opts[:probe_build]
 
     { 'tuning' => tuning.select { |p| only.include?(p.name) }, 'held-out' => held_out }.slice(*opts[:group])
       .each { |group, programs| raise Error, "the #{group} group has no ported program" if programs.empty? }
@@ -928,30 +927,38 @@ module BenchRun
      (table(tuning, impls, metric) unless tuning.empty?)].compact.join("\n")
   end
 
-  # Each group's geometric mean of the metric per unit: the ratio of two
-  # runs' means is the mean ratio of their programs.
+  # What a run by metric reports per unit: a counted run gives both counters.
+  def measures(metric) = metric == :seconds ? [:seconds] : %i[instructions cycles]
+
+  # Each group's geometric mean per unit of each of the metric's measures, a
+  # table per measure: the ratio of two runs' means is the mean ratio of
+  # their programs.
   def means(by_group, impls, metric, sizes)
-    rows = by_group.map do |group, results|
-      size = sizes.fetch(group, 0)
-      [group, "#{results.size} of #{size}", *impls.map { |impl| mean_cell(results.map { |r| r[:cells][impl.name] }, size, metric) }]
-    end
-    "### Group means: #{MEASURE_TITLES.fetch(metric)}, geometric mean of the programs' medians)\n\n" \
-      "#{markdown(['group', 'programs run', *impls.map(&:name)], rows)}"
+    measures(metric).map do |measure|
+      rows = by_group.map do |group, results|
+        size = sizes.fetch(group, 0)
+        [group, "#{results.size} of #{size}", *impls.map { |impl| mean_cell(results.map { |r| r[:cells][impl.name] }, size, measure) }]
+      end
+      "### Group means: #{MEASURE_TITLES.fetch(measure)}, geometric mean of the programs' medians)\n\n" \
+        "#{markdown(['group', 'programs run', *impls.map(&:name)], rows)}"
+    end.join("\n")
   end
 
   # The mean of one implementation's cells over a group of size programs, or
   # why there is none. A mean over part of a group compares with no other
   # run's, and one that grows program by program gives each program's own
-  # value away, as the mean of a group of one does.
-  def mean_cell(cells, size, metric)
+  # value away, as the mean of a group of one does. Only the metric's own
+  # medians are sure to be positive, so a program whose other counter is not
+  # gives no value.
+  def mean_cell(cells, size, measure)
     return 'not run' if cells.empty?
     return 'group not complete' if cells.size < size
     return 'one program, no mean' if size == 1
 
-    values = cells.select { |c| c[:status] == 'ok' }.map { |c| median_of(c, metric) }
+    values = cells.select { |c| c[:status] == 'ok' }.map { |c| median_of(c, measure) }.select(&:positive?)
     return "#{values.size} of #{size} gave a value" if values.size < size
 
-    per_unit_text(metric, Math.exp(values.sum { |v| Math.log(v) } / size))
+    per_unit_text(measure, Math.exp(values.sum { |v| Math.log(v) } / size))
   end
 
   # The status of every held-out program, or nil when all are ok.
@@ -969,8 +976,7 @@ module BenchRun
     names = impls.map(&:name)
     per_bench = ->(&row) { results.map { |r| [r[:name], *row.(r)] } }
     by_impl = ->(&value) { per_bench.() { |r| names.map { |n| cell(r[:cells][n]) { |c| value.(c) } } } }
-    measures = metric == :seconds ? [:seconds] : %i[instructions cycles]
-    tables = measures.map do |measure|
+    tables = measures(metric).map do |measure|
       ["#{MEASURE_TITLES.fetch(measure)}, median over rounds)",
        markdown(['benchmark', 'unit', *names],
                 per_bench.() { |r| [r[:unit], *names.map { |n| cell(r[:cells][n]) { |c| per_unit_text(measure, median_of(c, measure)) } }] })]

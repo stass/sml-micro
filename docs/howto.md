@@ -3646,7 +3646,7 @@ Run from repo root.
   its group = already drawn there, else its family's, else drawn by that
   section's rule.
 * **Time the benchmark set on a host** (`bench/run.rb`; tuning group unless
-  `--group tuning,held-out`; held-out = whole group, wall time, mean only): after the steps
+  `--group tuning,held-out`; held-out = whole group, any `--metric`, means only): after the steps
   above plus `cmake --build $BUILD/runtime/plain --target
   bench_runner_switch bench_runner_goto bench_runner_tail`, on the Mac
   `ruby bench/run.rb --build $BUILD --out OUT --clang
