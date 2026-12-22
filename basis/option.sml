@@ -37,7 +37,7 @@ structure Option = struct
     | NONE => NONE
 
   (* `bind f x` is `mapPartial f x`, under another name. *)
-  fun bind f x = mapPartial f x
+  val bind = mapPartial
 
   (* `withDefault default x` is `getOpt (x, default)`, curried. *)
   fun withDefault default x = getOpt (x, default)

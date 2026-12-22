@@ -275,14 +275,10 @@ let expected_types =
     "List.gather : 'a list list * 'a list -> 'a list";
     "List.concat : 'a list list -> 'a list";
     "List.app : ('a -> unit) -> 'a list -> unit";
-    "List.mapOnto : ('a -> 'b) * 'a list * 'b list -> 'b list";
     "List.map : ('a -> 'b) -> 'a list -> 'b list";
-    "List.mapPartialOnto : ('a -> 'b option) * 'a list * 'b list -> 'b list";
     "List.mapPartial : ('a -> 'b option) -> 'a list -> 'b list";
     "List.find : ('a -> bool) -> 'a list -> 'a option";
-    "List.filterOnto : ('a -> bool) * 'a list * 'a list -> 'a list";
     "List.filter : ('a -> bool) -> 'a list -> 'a list";
-    "List.partitionOnto : ('a -> bool) * 'a list * 'a list * 'a list -> 'a list * 'a list";
     "List.partition : ('a -> bool) -> 'a list -> 'a list * 'a list";
     "List.foldl : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b";
     "List.foldr : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b";
@@ -300,10 +296,6 @@ let expected_types =
     "List.take : 'a list * int -> 'a list";
     "List.drop : 'a list * int -> 'a list";
     "List.tabulate : int * (int -> 'a) -> 'a list";
-    "List.mergeOnto : ('a * 'a -> order) * bool * 'a list * 'a list * 'a \
-     list -> 'a list";
-    "List.mergeRuns : ('a * 'a -> order) * 'a list list * bool * 'a list \
-     list -> 'a list";
     "List.sort : ('a * 'a -> order) -> 'a list -> 'a list";
     "top.null : 'a list -> bool";
     "top.hd : 'a list -> 'a";
@@ -314,27 +306,19 @@ let expected_types =
     "top.map : ('a -> 'b) -> 'a list -> 'b list";
     "top.foldl : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b";
     "top.foldr : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b";
-    "ListPair.atEnd : bool * 'a list * 'b list -> unit";
     "ListPair.pairsOnto : bool * 'a list * 'b list * ('a * 'b) list -> ('a * \
      'b) list";
-    "ListPair.appBoth : bool * ('a * 'b -> unit) * 'a list * 'b list -> unit";
-    "ListPair.mapOnto : bool * ('a * 'b -> 'c) * 'a list * 'b list * 'c list \
-     -> 'c list";
-    "ListPair.foldlBoth : bool * ('a * 'b * 'c -> 'c) * 'c * 'a list * 'b \
-     list -> 'c";
-    "ListPair.foldrBoth : bool * ('a * 'b * 'c -> 'c) * 'c * 'a list * 'b \
-     list -> 'c";
     "ListPair.zip : 'a list * 'b list -> ('a * 'b) list";
     "ListPair.zipEq : 'a list * 'b list -> ('a * 'b) list";
+    "ListPair.foldr : ('a * 'b * 'c -> 'c) -> 'c -> 'a list * 'b list -> 'c";
+    "ListPair.foldrEq : ('a * 'b * 'c -> 'c) -> 'c -> 'a list * 'b list -> \
+     'c";
     "ListPair.app : ('a * 'b -> unit) -> 'a list * 'b list -> unit";
     "ListPair.appEq : ('a * 'b -> unit) -> 'a list * 'b list -> unit";
     "ListPair.map : ('a * 'b -> 'c) -> 'a list * 'b list -> 'c list";
     "ListPair.mapEq : ('a * 'b -> 'c) -> 'a list * 'b list -> 'c list";
     "ListPair.foldl : ('a * 'b * 'c -> 'c) -> 'c -> 'a list * 'b list -> 'c";
     "ListPair.foldlEq : ('a * 'b * 'c -> 'c) -> 'c -> 'a list * 'b list -> \
-     'c";
-    "ListPair.foldr : ('a * 'b * 'c -> 'c) -> 'c -> 'a list * 'b list -> 'c";
-    "ListPair.foldrEq : ('a * 'b * 'c -> 'c) -> 'c -> 'a list * 'b list -> \
      'c";
     "ListPair.splitOnto : ('a * 'b) list * 'a list * 'b list -> 'a list * \
      'b list";
@@ -349,7 +333,6 @@ let expected_types =
   @ [ "top.ord : char -> int"; "top.chr : int -> char" ]
   @ [ "fillFrom : 'a array * int * 'a list -> unit";
       "vectorFromList : 'a list -> 'a vector";
-      "fillWith : 'a array * int * (int -> 'a) -> unit";
       "vectorTabulate : int * (int -> 'a) -> 'a vector";
       "vectorFromListIn : region * 'a list -> 'a vector";
       "vectorTabulateIn : region * int * (int -> 'a) -> 'a vector";
@@ -1496,19 +1479,19 @@ let float_formats =
    program's. *)
 let positions =
   [ ( "val s = foldl op + 0 [2147483647, 1]",
-      [ "fault Overflow at basis/list.sml:100:40, in the declaration at \
+      [ "fault Overflow at basis/list.sml:119:47, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.nth ([1], 1)",
-      [ "fault Bounds at basis/list.sml:133:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:181:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.hd ([] : int list)",
-      [ "fault Bounds at basis/list.sml:144:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:192:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.tl ([] : int list)",
-      [ "fault Bounds at basis/list.sml:147:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:195:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.last ([] : int list)",
-      [ "fault Bounds at basis/list.sml:150:17, in the declaration at \
+      [ "fault Bounds at basis/list.sml:198:17, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = valOf (NONE : int option)",
       [ "fault Bounds at basis/option.sml:10:20, in the declaration at \

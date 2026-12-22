@@ -7,5 +7,6 @@ item(id: :vector_tabulate_length, title: "The vector tabulate loop rereads a kno
     or capture it as the array body does.
     """).
   idea(name: :tabulate_no_length_reads, claim: "Instruction count of Vector.tabulate over 1,000 elements drops by n + 1 length instructions, counted by the instruction counters before and after",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "Vector.tabulate (999 + k, fn i => i + k), k a ref read once, in a program that also builds a list of 1,000 elements: 39,030 executed steps before and 38,029 after, 1,001 fewer; none with a literal length, whose length read was already a constant").
+  closed(as: :done, note: "The loops of vectorTabulate and vectorTabulateIn run to the length they are given, as the array body does.").
 }

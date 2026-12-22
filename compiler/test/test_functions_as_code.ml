@@ -2,7 +2,8 @@
    parameter their function only applies (Code_parameter, Mono), counted
    on small programs whose keys are worked out by hand, one rule each, and on
    the tuning benchmarks, whose calls that give a [fn] a census of the
-   compiled programs listed; the [fn]s each figure declines; what a code
+   compiled programs listed; that each function of the Basis that takes a
+   function takes code; the [fn]s each figure declines; what a code
    holds and where the parameter it is given stands; that lowering finds the
    instance each call was decided to call; that the program as written has no
    code in any key; the core programs lowered from small programs, whole; and
@@ -66,6 +67,8 @@ let place (span : Span.t) =
   match String.rindex_opt text '/' with
   | Some slash -> String.sub text (slash + 1) (String.length text - slash - 1)
   | None -> text
+
+let place_file span = List.hd (String.split_on_char ':' (place span))
 
 (* An instance's code, as "FUNCTION FILE:LINE:COLUMN", "value" where a
    parameter beside it is given a value. *)
@@ -424,6 +427,8 @@ let benchmarks =
       [
         "fold mpuz.sml:56:34";
         "foldRow mpuz.sml:57:30";
+        "exists mpuz.sml:58:27";
+        "map mpuz.sml:83:17";
         "fold mpuz.sml:38:35";
         "foldRow mpuz.sml:63:40";
         "fold mpuz.sml:66:43";
@@ -439,6 +444,7 @@ let benchmarks =
       [];
     tuning "knuth-bendix"
       [
+        "foldl knuth_bendix.sml:427:15";
         "for_all knuth_bendix.sml:277:29";
         "exists knuth_bendix.sml:281:28";
         "for_all knuth_bendix.sml:258:27";
@@ -447,11 +453,94 @@ let benchmarks =
         "it_list knuth_bendix.sml:193:16";
         "try_find knuth_bendix.sml:215:13";
         "change knuth_bendix.sml:142:31";
+        "map knuth_bendix.sml:292:26";
         "exists knuth_bendix.sml:88:31";
         "it_list2 knuth_bendix.sml:177:19";
+        "map knuth_bendix.sml:161:13";
       ]
       [];
   ]
+
+(* The Basis: a function there that takes a function only applies it, in its
+   own text, so that it takes code.  A program that uses one that hands its
+   parameter on, to itself or to another function, pays for a closure, and
+   for a call through it at each step. *)
+
+(* The functions that take a function and no code for it, each as "FILE NAME"
+   with the reason it cannot be written as a loop that applies it. *)
+let basis_exceptions : (string * string) list = []
+
+let total count types =
+  List.fold_left (fun sum ty -> sum + count ty) 0 types
+
+let parts (view : Types.view) =
+  match view with
+  | Tuple types -> types
+  | Record fields ->
+      List.map (fun (field : Types.field) -> field.field_ty) fields
+  | Function _ | Variable _ | Constructed _ -> []
+
+(* The function leaves of a type, through its tuples and records. *)
+let rec function_leaves ty =
+  match Types.revealed_view ty with
+  | Function _ -> 1
+  | (Tuple _ | Record _) as view -> total function_leaves (parts view)
+  | Variable _ | Constructed _ -> 0
+
+(* The functions that a function of type [ty] is given, by every argument it
+   takes in turn, or that the functions in a tuple or a record are. *)
+let rec functions_given ty =
+  match Types.revealed_view ty with
+  | Function { domain; range } ->
+      function_leaves domain + functions_given range
+  | (Tuple _ | Record _) as view -> total functions_given (parts view)
+  | Variable _ | Constructed _ -> 0
+
+let takes_code (binding : Typed_tree.function_binding) =
+  (* What a name refers to matters only to a [fn] written with [at], which no
+     function of the Basis has. *)
+  let captures = Captures.of_functions (fun _ -> Captures.Value) [ binding ] in
+  List.length (Code_parameter.of_function captures binding)
+  = functions_given binding.function_ty
+
+let is_name (exp : Typed_tree.exp) =
+  match exp.desc with
+  | Var _ | Operation _ -> true
+  | Literal _ | Con _ | Tuple _ | Select _ | Record _
+  | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
+  | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ | Parse _ ->
+      false
+
+(* The functions of [dec] that take a function and no code for it.  A [val]
+   may only give another name to a function, or name a primitive, whose body
+   is a function judged where it is declared; any other [val] of such a type
+   is listed by its place. *)
+let rec without_code (dec : Typed_tree.dec) =
+  match dec.desc with
+  | Fun { functions; _ } ->
+      List.filter_map
+        (fun (binding : Typed_tree.function_binding) ->
+          if takes_code binding then None
+          else
+            let file = place_file (Value_var.span binding.var) in
+            Some (file ^ " " ^ Value_var.name binding.var))
+        functions
+  | Val bindings ->
+      List.filter_map
+        (fun ({ pattern; definition; _ } : Typed_tree.val_binding) ->
+          if functions_given pattern.ty = 0 || is_name definition then None
+          else Some (place pattern.span))
+        bindings
+  | Local { hidden; visible } -> List.concat_map without_code (hidden @ visible)
+  | Datatype _ -> []
+
+let basis () =
+  match Basis_fixture.infer [] with
+  | Error error -> Alcotest.fail (Type_error.describe error)
+  | Ok declarations ->
+      Alcotest.check strings "the functions that take no code"
+        (List.map fst basis_exceptions)
+        (List.concat_map without_code declarations)
 
 (* The core programs, worked out by hand: a code is direct code with its
    argument and then what it holds, in the order those were bound; a call of
@@ -862,6 +951,8 @@ let () =
       ("holdings", holds);
       ( "lookup",
         [ Alcotest.test_case "each call's instance is found" `Quick found ] );
+      ( "basis",
+        [ Alcotest.test_case "every function given a function" `Quick basis ] );
       ("tuning benchmarks", benchmarks);
       ("core programs", core_programs);
       ("corpus", corpus);

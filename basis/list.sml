@@ -52,79 +52,127 @@ structure List = struct
     fun concat xss = gather (xss, [])
   end
 
-  fun app _ [] = ()
-    | app f (x :: xs) = (f x : unit; app f xs)
+  (* Each function below that takes a function applies it in a loop of its
+     own, and hands it to no other function: the form in which a call can
+     be compiled with the code of the function it gives built in. *)
 
-  (* Each `...Onto` helper below conses what it keeps onto `acc`, which
+  fun app f xs =
+    let
+      fun loop [] = ()
+        | loop (x :: rest) = (f x : unit; loop rest)
+    in
+      loop xs
+    end
+
+  (* A loop that builds a list conses what it keeps onto `acc`, which
      holds it reversed, and reverses `acc` once at the end. *)
 
-  local
-    fun mapOnto (_, [], acc) = rev acc
-      | mapOnto (f, x :: xs, acc) = mapOnto (f, xs, f x :: acc)
-  in
-    fun map f xs = mapOnto (f, xs, [])
-  end
+  fun map f xs =
+    let
+      fun loop ([], acc) = rev acc
+        | loop (x :: rest, acc) = loop (rest, f x :: acc)
+    in
+      loop (xs, [])
+    end
 
-  local
-    fun mapPartialOnto (_, [], acc) = rev acc
-      | mapPartialOnto (f, x :: xs, acc) =
-          case f x of
-            SOME y => mapPartialOnto (f, xs, y :: acc)
-          | NONE => mapPartialOnto (f, xs, acc)
-  in
-    fun mapPartial f xs = mapPartialOnto (f, xs, [])
-  end
+  fun mapPartial f xs =
+    let
+      fun loop ([], acc) = rev acc
+        | loop (x :: rest, acc) =
+            case f x of
+              SOME y => loop (rest, y :: acc)
+            | NONE => loop (rest, acc)
+    in
+      loop (xs, [])
+    end
 
-  fun find _ [] = NONE
-    | find keep (x :: xs) = if keep x then SOME x else find keep xs
+  fun find keep xs =
+    let
+      fun loop [] = NONE
+        | loop (x :: rest) = if keep x then SOME x else loop rest
+    in
+      loop xs
+    end
 
-  local
-    fun filterOnto (_, [], acc) = rev acc
-      | filterOnto (keep, x :: xs, acc) =
-          if keep x then filterOnto (keep, xs, x :: acc)
-          else filterOnto (keep, xs, acc)
-  in
-    fun filter keep xs = filterOnto (keep, xs, [])
-  end
+  fun filter keep xs =
+    let
+      fun loop ([], acc) = rev acc
+        | loop (x :: rest, acc) =
+            if keep x then loop (rest, x :: acc) else loop (rest, acc)
+    in
+      loop (xs, [])
+    end
 
-  local
-    fun partitionOnto (_, [], yes, no) = (rev yes, rev no)
-      | partitionOnto (keep, x :: xs, yes, no) =
-          if keep x then partitionOnto (keep, xs, x :: yes, no)
-          else partitionOnto (keep, xs, yes, x :: no)
-  in
-    fun partition keep xs = partitionOnto (keep, xs, [], [])
-  end
+  fun partition keep xs =
+    let
+      fun loop ([], yes, no) = (rev yes, rev no)
+        | loop (x :: rest, yes, no) =
+            if keep x then loop (rest, x :: yes, no)
+            else loop (rest, yes, x :: no)
+    in
+      loop (xs, [], [])
+    end
 
-  fun foldl _ acc [] = acc
-    | foldl f acc (x :: xs) = foldl f (f (x, acc)) xs
+  fun foldl f acc xs =
+    let
+      fun loop ([], acc) = acc
+        | loop (x :: rest, acc) = loop (rest, f (x, acc))
+    in
+      loop (xs, acc)
+    end
 
   (* Folding left over a reversed copy calls `f` from right to left, as
      SML's recursion does, in constant stack: one cell per element. *)
-  fun foldr f acc xs = foldl f acc (rev xs)
+  fun foldr f acc xs =
+    let
+      fun loop ([], acc) = acc
+        | loop (x :: rest, acc) = loop (rest, f (x, acc))
+    in
+      loop (rev xs, acc)
+    end
 
   (* `foldl` with a step that can fail: the first `Err` is the result,
      returned as the step gave it, and the step does not run again. *)
-  fun foldlResult _ acc [] = Ok acc
-    | foldlResult f acc (x :: xs) =
-        case f (x, acc) of
-          Ok next => foldlResult f next xs
-        | failed => failed
+  fun foldlResult f acc xs =
+    let
+      fun loop ([], acc) = Ok acc
+        | loop (x :: rest, acc) =
+            case f (x, acc) of
+              Ok next => loop (rest, next)
+            | failed => failed
+    in
+      loop (xs, acc)
+    end
 
-  fun exists _ [] = false
-    | exists p (x :: xs) = p x orelse exists p xs
+  fun exists p xs =
+    let
+      fun loop [] = false
+        | loop (x :: rest) = p x orelse loop rest
+    in
+      loop xs
+    end
 
-  fun all _ [] = true
-    | all p (x :: xs) = p x andalso all p xs
+  fun all p xs =
+    let
+      fun loop [] = true
+        | loop (x :: rest) = p x andalso loop rest
+    in
+      loop xs
+    end
 
   (* The annotation gives SML's type: both lists hold one element type. *)
-  fun collate _ ([], []) = EQUAL
-    | collate _ ([], _ :: _) = LESS
-    | collate _ (_ :: _, []) = GREATER
-    | collate (compare : 'a * 'a -> order) (x :: xs, y :: ys) =
-        case compare (x, y) of
-          EQUAL => collate compare (xs, ys)
-        | unequal => unequal
+  fun collate (compare : 'a * 'a -> order) (xs, ys) =
+    let
+      fun loop ([], []) = EQUAL
+        | loop ([], _ :: _) = LESS
+        | loop (_ :: _, []) = GREATER
+        | loop (x :: xs, y :: ys) =
+            case compare (x, y) of
+              EQUAL => loop (xs, ys)
+            | unequal => unequal
+    in
+      loop (xs, ys)
+    end
 
   fun nth (xs, i) =
     if i < 0 then Primitive.boundsFault ()
@@ -202,37 +250,32 @@ structure List = struct
      new direction, and one per run it makes; a descending final run is
      reversed.  So `sort` makes at most about n (ceil (log2 n) + 4) cells,
      and all but the result's n are garbage when it returns. *)
-  local
-    fun mergeOnto (_, _, [], second, acc) = revAppend (second, acc)
-      | mergeOnto (_, _, first, [], acc) = revAppend (first, acc)
-      | mergeOnto
-          (compare, up, first as x :: restFirst, second as y :: restSecond,
-           acc) =
-          let
-            val takeSecond =
-              if up then compare (x, y) = GREATER
-              else compare (y, x) = GREATER
-          in
-            if takeSecond then
-              mergeOnto (compare, up, first, restSecond, y :: acc)
-            else mergeOnto (compare, up, restFirst, second, x :: acc)
-          end
+  fun sort compare xs =
+    let
+      fun mergeOnto (_, [], second, acc) = revAppend (second, acc)
+        | mergeOnto (_, first, [], acc) = revAppend (first, acc)
+        | mergeOnto
+            (up, first as x :: restFirst, second as y :: restSecond, acc) =
+            let
+              val takeSecond =
+                if up then compare (x, y) = GREATER
+                else compare (y, x) = GREATER
+            in
+              if takeSecond then mergeOnto (up, first, restSecond, y :: acc)
+              else mergeOnto (up, restFirst, second, x :: acc)
+            end
 
-    fun mergeRuns (_, [], _, []) = []
-      | mergeRuns (_, [run], up, []) = if up then run else rev run
-      | mergeRuns (compare, [], up, merged) =
-          mergeRuns (compare, merged, not up, [])
-      | mergeRuns (compare, [run], up, merged) =
-          mergeRuns (compare, [], up, rev run :: merged)
-      | mergeRuns (compare, first :: second :: rest, up, merged) =
-          let val run = mergeOnto (compare, up, first, second, [])
-          in mergeRuns (compare, rest, up, run :: merged) end
-  in
-    fun sort compare xs =
-      mergeRuns
-        (compare, foldl (fn (x, runs) => [x] :: runs) [] xs, false, [])
-  end
-
+      fun mergeRuns ([], _, []) = []
+        | mergeRuns ([run], up, []) = if up then run else rev run
+        | mergeRuns ([], up, merged) = mergeRuns (merged, not up, [])
+        | mergeRuns ([run], up, merged) =
+            mergeRuns ([], up, rev run :: merged)
+        | mergeRuns (first :: second :: rest, up, merged) =
+            let val run = mergeOnto (up, first, second, [])
+            in mergeRuns (rest, up, run :: merged) end
+    in
+      mergeRuns (foldl (fn (x, runs) => [x] :: runs) [] xs, false, [])
+    end
 end
 
 val null = List.null

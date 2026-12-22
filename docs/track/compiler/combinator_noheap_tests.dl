@@ -2,8 +2,7 @@ item(id: :combinator_noheap_tests, title: "The @noheap tests of the combinator e
   body(text: """
     Plan row M5.4d asks for tests of @noheap under the combinator rule (design 5, "What the
     rules are checked on" and its verification paragraph): Option.bind and Result.bind given a
-    fn pass @noheap, and with the expansion seeded to stop at the combinator's own body
-    Option.bind is refused; Option.withDefault (fn () => n) NONE is refused, and with the
+    fn pass @noheap; Option.withDefault (fn () => n) NONE is refused, and with the
     rewrite seeded to treat every fn argument as applied it is accepted. Typing refuses every
     effect annotation until M6.10 (effect_annotations_unchecked), so M5.4d lands the closure
     count only (compiler/test/test_combinator_expansion.ml, with the first seed run by hand

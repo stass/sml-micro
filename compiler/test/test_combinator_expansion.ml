@@ -3,9 +3,9 @@
    a parameter of the calling function [f].  The counting test: the
    closures [f] builds, and the combinator calls it keeps: none.  A
    [fn] the fully expanded body
-   only applies builds no closure, [Option.bind] included, which forwards
-   its function to [mapPartial]; [Option.withDefault]'s default, which
-   the body returns, keeps its closure, as does a [fn] bound to a name and
+   only applies builds no closure, [Option.bind] included, another name of
+   [mapPartial]; [Option.withDefault]'s default, which [getOpt], expanded in
+   its body, returns, keeps its closure, as does a [fn] bound to a name and
    passed twice.  Each lowered program is one Core_check accepts. *)
 
 let parse_exn text =

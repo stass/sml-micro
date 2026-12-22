@@ -1475,8 +1475,9 @@ each test's comment names its seed).
   the instance drops its leaf (`given_parameters`); test
   `test/test_functions_as_code.ml` (keys as `FUNCTION FILE:LINE:COL`; reads
   the tuning programs of `bench/`, a data dir of the dune project).
-  Trap: `Array.app` + `Array.tabulate` take code, `List.app`, `foldl`,
-  `exists` pass their function to themselves + take none.
+  Trap: a function that passes its parameter to itself or a helper takes
+  none; every Basis function takes code (test case `basis`, exceptions
+  listed there w/ reasons).
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
   "Monomorphization": `Mono.program names written entries` (entries =
   `Ast.long_name list`) first checks every entry, in order, before any
@@ -1676,7 +1677,7 @@ each test's comment names its seed).
   program's own `structure Option`, before or after a use, neither hides
   the Basis's nor expands)
   replaces each plain `Call` of one by its body, renamed, recursively
-  (bind -> mapPartial; a callee already open stays a call); a copied
+  (a callee already open stays a call); a copied
   match drops subjects only named in every rule (clausal params); then a
   `Fn` var used once, as a combinator arg, only applied after expansion,
   its code named by no other `Fn` -> no `Fn`, each `Call_value` a plain
@@ -3708,6 +3709,16 @@ Run from repo root.
   (`Arity_raising.copy`, `Combinator_expansion.block`,
   `Match_compile.guard_copy`), `Leaf_uses` (program order fixes
   Layout's object-type numbering).
+* **Add a Basis function that takes a function.** Only apply it: `fun app f
+  xs = let fun loop [] = () | loop (x :: rest) = (f x; loop rest) in loop
+  xs end`, never `f` as an argument of the function itself or a helper; to
+  reuse another Basis loop give it a `fn` that applies `f` (`Array.app`
+  through `appi`: one more call per element where no code is given).
+  Another name for one = `val`, not a `fun` that hands `f` on. Else
+  test_functions_as_code's `basis` case names it; an exception goes in
+  its list w/ the reason. Then its row in test_basis (type, values) +
+  test_smlnj's classification; a line moved in `basis/` moves the places
+  test_basis states.
 * **Add a constraint.** `forbid` + a case/variant that fires only it +
   README row; state-machine spec: a `variant_*.dl` rules file.
 * **Add a model.** `<Module>.tla` + `<Module>.cfg` (PASS) +

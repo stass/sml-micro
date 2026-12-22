@@ -32,20 +32,17 @@ local
       Primitive.freeze a
     end
 
-  (* Writes `f j` at each index `j` of `a` from `i` up, in that order. *)
-  fun fillWith (a, i, f) =
-    if i < Primitive.arrayLength a then
-      (Primitive.arrayUpdate (a, i, f i); fillWith (a, i + 1, f))
-    else ()
-
   (* The body of `Vector.tabulate`: one array, `f` applied once per index
      in increasing order and its result written there, and the freeze.  A
      negative length faults before `f` is applied. *)
   fun vectorTabulate (n, f) =
     let
       val a = Primitive.arrayZeroed n
+      fun fill i =
+        if i < n then (Primitive.arrayUpdate (a, i, f i); fill (i + 1))
+        else ()
     in
-      fillWith (a, 0, f);
+      fill 0;
       Primitive.freeze a
     end
 
@@ -64,8 +61,11 @@ local
   fun vectorTabulateIn (r, n, f) =
     let
       val a = Primitive.arrayZeroedIn (r, n)
+      fun fill i =
+        if i < n then (Primitive.arrayUpdate (a, i, f i); fill (i + 1))
+        else ()
     in
-      fillWith (a, 0, f);
+      fill 0;
       Primitive.freeze a
     end
 in

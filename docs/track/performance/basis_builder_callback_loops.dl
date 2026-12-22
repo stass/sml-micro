@@ -3,7 +3,7 @@ item(id: :basis_builder_callback_loops, title: "Array and vector builders and ca
   body(text: """
     Found by the M5 exit simplicity review (Astra finding 8,
     records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). The two fromList and two
-    tabulate implementations differ mostly in the final freeze and in how their fill helpers are
+    tabulate implementations differ in the final freeze, and the two fromList in how their fill helpers are
     written (basis/array.sml:12-42, basis/vector.sml:17-50): share the private filling logic
     where the Basis reachability check permits, and keep the freeze at the vector boundary.
     Array.app, foldl, foldr, exists, all and the vector equivalents build adapter functions that

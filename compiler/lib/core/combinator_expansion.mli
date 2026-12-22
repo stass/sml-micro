@@ -7,7 +7,7 @@
     the leaves the call defined; a call in that body of another such
     function is replaced by that function's body in turn, so the program
     meets the fully expanded body whether the Basis writes a combinator
-    out or forwards to another function ([Option.bind] to [mapPartial]).
+    out or forwards to another function ([Option.withDefault] to [getOpt]).
     A call of a function whose expansion is already in progress stays a
     call, so a recursive function is never unfolded.  The arguments are
     operands the caller computed before the call, in the order the source
