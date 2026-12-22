@@ -25,7 +25,11 @@
  *             step and by block, the interpreter's own code always in ITCM;
  *             what the core's event counters count over the same calls; and
  *             how far the main stack grows over admission and over the
- *             interpreter's call; built once for each dispatch strategy.
+ *             interpreter's call; built once for each dispatch strategy;
+ *   programs  the interpreter over compiled programs (measure_programs.h),
+ *             their images, heap and stack in DTCM and the interpreter in
+ *             ITCM, with the same events; built once for each strategy, and
+ *             only when a measurement asks for it.
  */
 
 #include <stdbool.h>
@@ -38,6 +42,8 @@
 #include "test_support.h"
 #if defined(SMLM_ALIF_HP_CASE_dispatch)
 #include "measure_loop.h"
+#elif defined(SMLM_ALIF_HP_CASE_programs)
+#include "measure_programs.h"
 #endif
 
 static smlm_alif_hp_run_t run;
@@ -292,9 +298,9 @@ run_case(void)
 	measure_idle();
 }
 
-#elif defined(SMLM_ALIF_HP_CASE_dispatch)
+#elif defined(SMLM_ALIF_HP_CASE_dispatch) || defined(SMLM_ALIF_HP_CASE_programs)
 
-/* The events counted over a call of the interpreter, one call each. */
+/* The events, each counted over a run of its own. */
 static const struct {
 	const char	*name;
 	uint32_t	event;
@@ -372,6 +378,37 @@ check_refill(void)
 		    "a hit was counted as a refill");
 }
 
+#if defined(SMLM_ALIF_HP_CASE_programs)
+
+const char *
+smlm_measure_event_name(size_t event)
+{
+	return (event < sizeof(events) / sizeof(events[0]) ?
+	    events[event].name : NULL);
+}
+
+void
+smlm_measure_event_start(size_t event)
+{
+	events_start(events[event].event);
+}
+
+uint32_t
+smlm_measure_event_stop(void)
+{
+	return (events_stop());
+}
+
+static void
+run_case(void)
+{
+	events_init();
+	check_refill();
+	smlm_measure_run_programs();
+}
+
+#else
+
 /* name, a figure's; its events are named after it. */
 static void
 measure_events(const char *name, const uint8_t code[], bool by_block)
@@ -442,6 +479,8 @@ run_case(void)
 	measure_placement("step_charged_dtcm", "block_charged_dtcm", dtcm);
 	smlm_measure_loop_stacks();
 }
+
+#endif
 
 #else
 #error "no SMLM_ALIF_HP_CASE_ for this build"

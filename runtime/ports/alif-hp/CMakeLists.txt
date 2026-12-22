@@ -361,6 +361,28 @@ foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
 	smlm_alif_hp_figures(dispatch_${strategy} dispatch ${port})
 endforeach()
 
+# The same measurement over compiled programs (arm-m/measure_programs.h), in
+# a build given the source that holds them, which bench/images.rb writes:
+# one firmware per dispatch strategy, each bounded, all built by the target
+# alif_hp_programs.
+set(SMLM_BENCH_PROGRAMS "" CACHE FILEPATH
+    "The programs' source, programs.c as bench/images.rb wrote it")
+if(SMLM_BENCH_PROGRAMS)
+	add_custom_target(alif_hp_programs)
+	foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
+		set(port ${strategy})
+		if(strategy STREQUAL SMLM_DISPATCH)
+			set(port plain)
+		endif()
+		set(name programs_${strategy})
+		smlm_alif_hp_figures(${name} programs ${port}
+		    SMLM_MEASURE_HEAP_WORDS=131072 SMLM_MEASURE_PROCESS_WORDS=16384)
+		target_sources(alif_hp_${name} PRIVATE ${SMLM_BENCH_PROGRAMS}
+		    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure_programs.c)
+		add_dependencies(alif_hp_programs alif_hp_${name}_stack)
+	endforeach()
+endif()
+
 # The start's two firmwares (test_start.c), whose vector tables name
 # different entries, after sleds of a number of no-ops, and different stacks,
 # below the main stack's top by a number of words.

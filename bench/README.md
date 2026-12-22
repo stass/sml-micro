@@ -30,6 +30,10 @@ the benchmark's unit of work and check value:
 second build of the bench runners links it ahead of everything else, so
 the two builds differ only in where the code sits.
 
+`images.rb` builds benchmark programs for a board's firmware, as constant data
+with the result and the step count of a run on the host
+(`make measure-alif-hp`, which runs eight tuning programs).
+
 ## Tuning and held-out programs
 
 Every program of the set but the protocol table's is in one of two groups, so that the interpreter

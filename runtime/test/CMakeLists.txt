@@ -771,6 +771,15 @@ foreach(seed_case IN ITEMS "resolve_twice|test_window_every_start_and_width"
 	endif()
 endforeach()
 
+# The bench counter: the bench runner over the runtime that counts the
+# instructions a run starts, for a board's measurement of cycles per step.
+# Built only when that measurement asks for it.
+add_executable(bench_counter EXCLUDE_FROM_ALL bench_runner.c runner_start.c)
+target_include_directories(bench_counter PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(bench_counter PRIVATE SMLM_EVERY_DISPATCH)
+target_link_libraries(bench_counter PRIVATE smlm_section_file
+    smlmicro_counting smlm_tables)
+
 # The bench runner (bench_runner.c), which times nothing itself: a harness
 # times it running a benchmark's image.  A program of the host test build,
 # never installed or staged beside the tools, built once for each dispatch

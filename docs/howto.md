@@ -3211,6 +3211,23 @@ Run from repo root.
   linker's `--wrap`. Bytecode in ITCM = its bytes in the load image startup
   copied. PMU events: counter 0 + chained counter 1, one event a call;
   never reset or enable the PMU's cycle counter, it is the DWT's.
+* Compiled programs on the Alif HP, cycles per step under each strategy:
+  `make fetch` once, then `make measure-alif-hp ALIF_HP_CONFIG=FILE BUILD=...
+  CC=... ARM_TOOLCHAIN=... DUNE=...` (`ROUNDS=5`, some 8 min; reports + tables
+  to stdout). Legs: `measure-tools` (smlmc, `bench_counter` = `bench_runner.c`
+  over `smlmicro_counting`, adds "steps N"); `bench/images.rb` (images +
+  `BUILD/programs/alif-hp/programs.c`, `#embed`, result + steps from the
+  host's run, result = the benchmark's check value); target
+  `alif_hp_programs` in `BUILD/runtime/alif-hp-programs` (CMake
+  `SMLM_BENCH_PROGRAMS`, never set by a check): one ELF per strategy, all
+  programs in it, stack-bounded; `tools/board/alif_hp_programs.rb` (rounds,
+  strategies alternated), tables `program_figures.rb`. Firmware part
+  `arm-m/measure_programs.{h,c}`: the board gives `smlm_measure_event_*`
+  (none = a name of NULL at once), `SMLM_MEASURE_{HEAP,PROCESS}_WORDS` + a
+  `programs` case in its `test_figures.c`. Programs + counts =
+  `ALIF_HP_PROGRAMS` (`NAME=COUNT`; the default set collects in
+  binary-trees alone). A run of other steps than the first's is refused. Object memory's block:
+  `runtime/test/object_block.h`, shared w/ `runner_start.c`.
 * nRF54L15 recovery (by a person at the board, never the runner): when
   runs end "needs a hand: no device identifier read" after a power cycle
   (debug closed by an image) or the probe reaches no chip, with nothing

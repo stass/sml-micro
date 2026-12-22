@@ -10,7 +10,10 @@
  * object memory and report its result.  It is a stopgap of the host test
  * build, never installed or staged beside the tools, built once for each
  * dispatch strategy against the runtime's ordinary definitions: no test
- * counters, no watchdog.
+ * counters, no watchdog.  Built with SMLM_EVERY_DISPATCH, over the runtime
+ * that counts, it is the bench counter instead, whose line for a program
+ * that ended closes with "steps N", the instructions the run started, the
+ * same under every strategy, way of charging and heap size.
  *
  *	bench_runner IMAGE
  *
@@ -65,7 +68,7 @@ enum {
 /* The entry function: smlmc build places main first. */
 #define	ENTRY	UINT32_C(0)
 
-static int	run(const runner_lent_t *lent);
+static int	run(const runner_lent_t *lent, size_t code_bytes);
 static int	runner(const uint8_t *bytes, size_t size);
 
 int
@@ -127,19 +130,78 @@ runner(const uint8_t *bytes, size_t size)
 	if (!runner_admit(TOOL, &sections, true, &lent))
 		status = STATUS_REFUSED;
 	else {
-		status = run(&lent);
+		status = run(&lent, sections.code_bytes);
 		runner_release(&lent);
 	}
 	free(sections.starts);
 	return (status);
 }
 
+#ifdef SMLM_EVERY_DISPATCH
+
+/* How many times the instruction at each code unit was started. */
+static smlm_pc_counts_t starts_by_unit;
+
+static void
+steps_init(size_t code_bytes)
+{
+	starts_by_unit.units = (uint32_t)(code_bytes / SMLM_ISA_CODE_UNIT_BYTES);
+	starts_by_unit.counts = calloc(starts_by_unit.units + 1,
+	    sizeof(*starts_by_unit.counts));
+	if (starts_by_unit.counts == NULL) {
+		fputs(TOOL ": out of memory\n", stderr);
+		exit(STATUS_USAGE);
+	}
+}
+
+static smlm_call_t
+call(smlm_process_t *process, uint32_t quantum)
+{
+	smlm_call_work_t work;
+
+	return (smlm_interpret_by(SMLM_DISPATCH_SWITCH, process,
+	    smlm_fuel(quantum), &work, &starts_by_unit));
+}
+
+static void
+steps_print(void)
+{
+	uint64_t steps = 0;
+
+	for (uint32_t unit = 0; unit < starts_by_unit.units; unit++)
+		steps += starts_by_unit.counts[unit];
+	free(starts_by_unit.counts);
+	printf(" steps %llu", (unsigned long long)steps);
+}
+
+#else
+
+static void
+steps_init(size_t code_bytes)
+{
+	(void)code_bytes;
+}
+
+static smlm_call_t
+call(smlm_process_t *process, uint32_t quantum)
+{
+	return (smlm_interpret(process, smlm_fuel(quantum)));
+}
+
+static void
+steps_print(void)
+{
+}
+
+#endif
+
 /*
- * Starts the process of lent at ENTRY and runs it to its end, one turn's
- * quantum per call.  Returns the exit status, its line printed.
+ * Starts the process of lent, of code_bytes of code, at ENTRY and runs it to
+ * its end, one turn's quantum per call.  Returns the exit status, its line
+ * printed.
  */
 static int
-run(const runner_lent_t *lent)
+run(const runner_lent_t *lent, size_t code_bytes)
 {
 	smlm_objects_storage_t objects_storage;
 	smlm_process_storage_t storage;
@@ -152,10 +214,11 @@ run(const runner_lent_t *lent)
 	if (!runner_start(TOOL, lent, smlm_function_id(ENTRY),
 	    &objects_storage, &storage, &objects, &process))
 		return (STATUS_REFUSED);
+	steps_init(code_bytes);
 	spent = 0;
 	quantum = SMLM_ISA_TURN_SIZE;
 	for (;;) {
-		got = smlm_interpret(process, smlm_fuel(quantum));
+		got = call(process, quantum);
 		spent += quantum - got.left.raw;
 		quantum = SMLM_ISA_TURN_SIZE;
 		switch (got.result) {
@@ -190,8 +253,10 @@ run(const runner_lent_t *lent)
 		break;
 	}
 	printf(" fuel %llu heap_bytes %lu collections %llu "
-	    "objects_allocated uncounted\n", (unsigned long long)spent,
+	    "objects_allocated uncounted", (unsigned long long)spent,
 	    (unsigned long)(RUNNER_HEAP_WORDS * sizeof(uint32_t)),
 	    (unsigned long long)smlm_objects_collections(objects).count);
+	steps_print();
+	putchar('\n');
 	return (STATUS_ENDED);
 }

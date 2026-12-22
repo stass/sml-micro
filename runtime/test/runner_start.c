@@ -15,40 +15,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "object_block.h"
 #include "runner_start.h"
 #include "smlm_image.h"
 #include "units.h"
 #include "verifier.h"
 
-/*
- * The object memory's block: the null word, then the heap, the scratch,
- * the start map of each, one bit per word of its space, and the
- * collector's mark bitmap, block table and mark stack; the assertion below
- * keeps every size a whole number of words.
- */
 #define	SCRATCH_WORDS	((uint32_t)(RUNNER_SCRATCH_BYTES / sizeof(uint32_t)))
-#define	HEAP_AT		UINT32_C(1)
-#define	SCRATCH_AT	(HEAP_AT + RUNNER_HEAP_WORDS)
-#define	HEAP_MAP_AT	(SCRATCH_AT + SCRATCH_WORDS)
-#define	SCRATCH_MAP_AT	(HEAP_MAP_AT + RUNNER_HEAP_WORDS / 32)
-#define	MARK_AT		(SCRATCH_MAP_AT + SCRATCH_WORDS / 32)
-#define	BLOCKS_AT	(MARK_AT + RUNNER_HEAP_WORDS / 32)
-#define	MARK_STACK_AT	(BLOCKS_AT + RUNNER_HEAP_WORDS / 32)
-#define	MARK_ENTRIES	UINT32_C(32)
-#define	BLOCK_WORDS	(MARK_STACK_AT + 2 * MARK_ENTRIES)
-
-static const smlm_block_layout_t block_layout = {
-	.heap_at = HEAP_AT,
-	.heap_words = RUNNER_HEAP_WORDS,
-	.heap_map_at = HEAP_MAP_AT,
-	.scratch_at = SCRATCH_AT,
-	.scratch_words = SCRATCH_WORDS,
-	.scratch_map_at = SCRATCH_MAP_AT,
-	.mark_at = MARK_AT,
-	.blocks_at = BLOCKS_AT,
-	.mark_stack_at = MARK_STACK_AT,
-	.mark_stack_entries = MARK_ENTRIES,
-};
+#define	BLOCK_WORDS	OBJECT_BLOCK_WORDS(RUNNER_HEAP_WORDS, SCRATCH_WORDS)
 
 static_assert(RUNNER_HEAP_WORDS % 32 == 0 && SCRATCH_WORDS % 32 == 0 &&
     RUNNER_SCRATCH_BYTES % sizeof(uint32_t) == 0,
@@ -311,10 +285,12 @@ runner_start(const char *tool, const runner_lent_t *lent,
 		.stack_words = smlm_words(RUNNER_STACK_WORDS),
 		.scratch_bytes = RUNNER_SCRATCH_BYTES,
 	};
+	const smlm_block_layout_t layout =
+	    object_block_layout(RUNNER_HEAP_WORDS, SCRATCH_WORDS);
 	smlm_start_outcome_t started;
 
 	if (!smlm_objects_init(objects_storage, lent->block, BLOCK_WORDS,
-	    &block_layout, lent->code, &request.objects)) {
+	    &layout, lent->code, &request.objects)) {
 		fprintf(stderr, "%s: the object memory's layout was refused\n",
 		    tool);
 		exit(RUNNER_STATUS_USAGE);

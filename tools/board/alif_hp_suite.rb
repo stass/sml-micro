@@ -318,7 +318,9 @@ module AlifHpSuite
   EVENTS = %w[instructions branches branches_missed frontend_stalls backend_stalls data_refills].freeze
   DISPATCH = Measurements.loops("itcm", "dtcm", events: EVENTS).freeze
 
-  def measured(expected) = Measurements.measured("Alif DevKit-E7 (AE302F80F55D5LE, M55-HP)", expected)
+  BOARD = "Alif DevKit-E7 (AE302F80F55D5LE, M55-HP)"
+
+  def measured(expected) = Measurements.measured(BOARD, expected)
 
   # A seed's first window was refused, and for the seed's own reason, by a
   # check of the window's ticks and cycles.
@@ -448,15 +450,19 @@ module AlifHpSuite
     end.parse!(argv)
     abort "alif_hp_suite.rb: give --config, --firmware, --logs and --smlm" unless options.size == 4
 
-    config = AlifHp.config(BoardRun.config_text(options[:config]))
-    passed = run_cases(CASES, **options.slice(:firmware, :smlm, :logs)) do |c, elf|
-      c.run.call(config:, elf:, logs: options[:logs], deadline: c.seconds, console: c.console || SerialConsole.method(:open))
+    on_board(CASES, **options) ? 0 : 1
+  end
+
+  # The cases run on the board config names; whether each was as expected.
+  def on_board(cases, config:, firmware:, logs:, smlm: nil)
+    config = AlifHp.config(BoardRun.config_text(config))
+    run_cases(cases, firmware:, smlm:, logs:) do |c, elf|
+      c.run.call(config:, elf:, logs:, deadline: c.seconds, console: c.console || SerialConsole.method(:open))
        .call { AlifHp.print_report(_1) }
     end
-    passed ? 0 : 1
   rescue AlifHp::Refusal, Errno::ENOENT, Errno::EACCES, Errno::EISDIR => e
     AlifHp.print_report(BoardRun::Report.not_run(AlifHp::Session.refused(e.message)))
-    1
+    false
   end
 end
 
