@@ -1,0 +1,11 @@
+item(id: :concat_limit_constant_load, title: "A concatenation loads the limit of a byte string again for every part", severity: :low) {
+  body(text: """
+    The loop of basis/bytes.sml that adds the lengths compares each sum with the most bytes a
+    byte string holds, a constant of more than 16 bits, so each part takes two steps to load it:
+    2 of the 16 steps a short part costs (differential.ml, concat_counts_hold). Counting down
+    the room that is left compares two slots and loads nothing; a pass that keeps a loop's
+    constant in a slot would serve every such loop.
+    """).
+  idea(name: :count_down_the_room, claim: "a loop that subtracts each length from the room left, faulting where a part is longer, saves two steps a part: concat_counts_hold gives 13 steps beside the chunks in place of 15",
+       verdict: :untested, evidence: "").
+}

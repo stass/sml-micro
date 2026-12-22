@@ -38,6 +38,8 @@ Array.tryNewIn added the checked allocation in a region, which SML lacks
 Array.update pair NJ.Array.update
 Array.vector pair NJ.Array.vector
 Bool.not pair NJ.Bool.not
+Bytes.concatHeap added a value of bytes, a type SML lacks
+Bytes.concatIn added a value of bytes, a type SML lacks
 ceil pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.ceil r)))
 Char.chr pair NJ.Char.chr
 Char.compare pair fn a => (case NJ.Char.compare a of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
@@ -387,6 +389,7 @@ rev pair NJ.List.rev
 round pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.round r)))
 size pair NJ.String.size
 String.append pair NJ.String.^
+String.concat pair NJ.String.concat
 String.compare pair fn a => (case NJ.String.compare a of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
 String.fromBytes added a conversion between text and SMLMicro's bytes, checked as UTF-8
 String.size pair NJ.String.size

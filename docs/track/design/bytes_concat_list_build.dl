@@ -28,8 +28,8 @@ item(id: :bytes_concat_list_build, title: "The builder instruction behind Bytes.
     builds it.
     """).
   idea(name: :concat_copies_each_byte_once, claim: "Bytes.concatHeap of k parts of n bytes together makes one reservation and copies n bytes: settled by the counting test of design section 7 (seeded fault: concatenation by repeated builds of two parts copies on the order of k * n)",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "compiler/test/differential.ml concat_counts_hold: a concatenation of k parts runs one BUILD, one SEAL, no other creation, one PUTV a part, whose fuel grows by a price a chunk, and 15 further steps a part over both loops, for parts of 0 bytes to three chunks, in the heap and in a region").
   idea(name: :concat_list_survives_collection, claim: "A heap concatenation whose reservation collects and moves the list copies the parts' bytes in list order: settled by the case of design section 7 (seeded fault: a cell kept outside a mapped slot across the reservation copies from where the list was)",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "compiler/test/differential.ml: the concatenations agree in the run that collects at every reservation, and concat_root_seed_caught, which drops the reserve's root map, is caught").
   closed(as: :superseded, note: "No instruction copies the parts of a list: with the open build as state of the process (design 6, An open build), a concatenation is a loop of Basis code, specified in design 7 and 8 and built by plan item M7.5g.").
 }

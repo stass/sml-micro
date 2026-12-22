@@ -26,6 +26,15 @@ type invariant =
           by the words of its integer, and together no more than a byte or
           bit string holds, whole bytes for [bytes].  The build is one
           instruction, so nothing stands between its reserve and its seal *)
+  | Open_build
+      (** a build whose parts a loop copies is open from its reserve to its
+          seal, on every path: a copy and a seal stand only where a build is
+          open, a reserve only where none is, and a seal names the
+          placement its reserve opened it at.  While it is open the function
+          runs field loads and copies alone and does not end, so nothing
+          allocates, collects, opens or leaves a region, calls, or faults
+          but a copy.  A loop of copies is therefore blocks of the function
+          that holds the reserve and the seal *)
   | Exact_edges
       (** every edge passes exactly its target's parameters, each at its
           type: a jump its arguments, a constructor case the payload

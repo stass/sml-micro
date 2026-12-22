@@ -49,7 +49,7 @@ let failure path named =
   Internal_error.unlocated
     (Printf.sprintf
        "the Basis reaches the body-only primitive %s other than through a \
-        builder: %s -> %s"
+        primitive with a body: %s -> %s"
        (Primitive.name named)
        (String.concat " -> " (List.rev path))
        (Primitive.name named))

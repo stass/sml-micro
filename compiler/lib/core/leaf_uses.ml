@@ -39,7 +39,7 @@ and computation visit span (c : Core_ir.computation) =
   | Reverse_bytes { at; count = _; operand = _ } | Check_field { at; field = _; operand = _ } ->
       visit (Integer at) span
   | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Build _
+  | Load_window _ | Build _ | Build_step _
   | Call_with_environment _ | Fn _ | Call_value _ -> ()
   | Match { subjects = _; rules } -> List.iter (rule visit) rules
   | Decide { joins; tree = decision } ->

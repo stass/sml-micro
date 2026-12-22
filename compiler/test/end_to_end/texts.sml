@@ -25,6 +25,9 @@ fun received (word : u32) =
     SOME line => score (command_of line)
   | NONE => ~1
 
+fun request (name : string) = String.concat ["GET ", "/", name]
+
 fun main () =
   (score (command_of "GET /index"), score (command_of "PUT /a"),
-   List.length verbs + received 0wx47455420, received 0wxFF455420)
+   List.length verbs + received 0wx47455420, received 0wxFF455420,
+   score (command_of (request "index")))

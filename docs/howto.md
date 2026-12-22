@@ -788,7 +788,8 @@ each test's comment names its seed).
   primitive (applied, as a value, via alias) becomes a `Var` of the
   body's binder, so Mono + Lower never meet it. Body-only primitives
   (`Primitive.body_only`: `arrayZeroed`, `arrayZeroedIn`, `freeze`; core
-  `New_zeroed_array`, `Freeze`) have no eval value (`No_value` -> internal
+  `New_zeroed_array`, `Freeze`; `bytesReserve`, `bytesReserveIn`, `bytesCopy`,
+  `bytesSeal`, `bytesSealIn`; core `Build_step`) have no eval value (`No_value` -> internal
   error), shim `Shim.bodyOnly`; `Body_only_check` (typing/, run in
   `Infer.infer_program` after the Basis) fails the build when a visible
   name reaches one. Selection: `New_zeroed_array` = ALLOCN (ALLOCRN in a region) w/ a zero
@@ -1391,7 +1392,9 @@ each test's comment names its seed).
   by `Basis_bodies`); `=` / `<>` w/ a short literal operand = a match on it
   (`Write_back.match_on_literal`). `^` = `String.append` = primitive
   `String_append` -> `Append_views`, one build (no body: SML/NJ loads the
-  Basis file, reads no builder). A Basis function over texts = `fun`, never a
+  Basis file, reads no builder). `String.concat` = `Bytes.concatHeap` of
+  `stringsToBytes` (`Same_leaves`, no computation: a `string list` and a
+  `bytes list` are one instance of `list`). A Basis function over texts = `fun`, never a
   `val` alias of a primitive with `local` marks: `foldl (op ^)` needs an
   unmarked type. Tests:
   differential `String_programs` (written, every fault, generated compares +
@@ -1480,8 +1483,9 @@ each test's comment names its seed).
   (`let val n = 3`, an evaluated top-level `val`), so a constant that fails
   its check compiles and faults; static = `build_segment.static_width`,
   typing's.
-  `Select.build` = the only place that spells BUILD/BUILDR, PUT/PUT64,
-  PUTV, PUTZ, SEAL; copied views = scratch triples, first in the run, so
+  `Select` = the only place that spells BUILD/BUILDR, PUT/PUT64, PUTV,
+  PUTZ, SEAL (`reserve_step`, `copy_step`, `seal_step`: one each for `build`
+  and concatenation); copied views = scratch triples, first in the run, so
   slot assignment lays the run over the view's own slots where it can
   (`place_operands`); their owners are in the reserve's root map
   (`Select.scratch_references`). A size's names are uses w/o an expression:
@@ -1495,6 +1499,15 @@ each test's comment names its seed).
   `build_counts_hold`, `run_build_counts_hold`. A failed check must beat a
   full region: only `checked_before_room` shows it, since agreement w/
   the evaluator lets an earlier RegionLimit pass.
+  Concatenation (`Bytes.concatHeap`/`concatIn`) = bodies `bytesConcatHeap`/`bytesConcatIn`
+  (basis/bytes.sml): core `Build_step` = `Reserve` | `Copy` (PUTV) | `Seal`, three
+  computations; what keeps the open build whole = `Ssa_check.Open_build` (while open only
+  `Load_field` + `Copy`, no whole `Build`, no end of function; extend `Ssa_check.build_part`
+  to let a body do more). Trap: the loop of copies must be a function of its own body (one
+  continuation -> built in place); shared by two bodies it is a call inside the build ->
+  compiler error. Eval: `Eval.joined_bytes`, shared w/ `^`; counts `concat_counts_hold`,
+  dropped root map `concat_root_seed_caught` (differential), `test_ssa`
+  `build_programs`/`build_forbidden`.
   Refs (core `New_ref` / `Read_ref` / `Write_ref`, one leaf each, lowered
   from `ref` / `!` / `:=` in `Lower`): `New_ref` = a boxed
   construction of the cell's shape (`ref ()` = ALLOC of B = 0);

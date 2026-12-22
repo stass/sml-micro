@@ -236,6 +236,23 @@ type build = private {
   fields : build_field list;
 }
 
+(** A step of a build whose parts a loop copies.  The build is open from its
+    reserve to its seal, and that nothing else runs while it is open is
+    [Ssa_check.Open_build]'s, not the core program's.  Only the body of a
+    concatenation makes these. *)
+type build_step = private
+  | Reserve of { placement : placement; length : operand }
+      (** opens a build of [length] bits, whole bytes and no more than a byte
+          string holds, at [placement]; it defines no leaf, and in the
+          runtime faults with RegionLimit or HeapLimit where its placement
+          has no room for the whole value *)
+  | Copy of { owner : operand; offset : operand; length : operand }
+      (** writes the bits of the view of these leaves ([view_leaves]) to
+          the open build, after those already written; it defines no leaf *)
+  | Seal of { placement : placement }
+      (** ends the open build, which its reserve opened at [placement], and
+          defines its value's view leaves *)
+
 (* [body] labels both a rule's block and a region block's. *)
 [@@@warning "-duplicate-definitions"]
 
@@ -392,6 +409,8 @@ type computation =
           and with RegionLimit or HeapLimit where its placement has no room
           for the whole value.  Its fields' checks stand before it, and so
           does the byte reversal of a little-endian one *)
+  | Build_step of build_step
+      (** one step of a build whose number of parts depends on data *)
   | Match of { subjects : operand list; rules : rule list }
       (** the first rule whose patterns match the subjects runs; it
           defines the leaves of that rule's block result.  There is at
@@ -731,6 +750,14 @@ val build :
   fields:build_field list ->
   computation
 
+(** The steps of a build whose parts a loop copies ([build_step]). *)
+val reserve : Core_name.authority -> placement:placement -> length:operand -> computation
+
+val copy_view :
+  Core_name.authority -> owner:operand -> offset:operand -> length:operand -> computation
+
+val seal : Core_name.authority -> placement:placement -> computation
+
 (** The leaves of a view, a [bytes] or [bits] value: the reference to the
     object its bits lie in, its bit offset in that object and its bit
     length. *)
@@ -739,6 +766,9 @@ val view_leaves : Core_type.leaf list
 (** The operands of a build in order, its length first and then those of
     each field. *)
 val build_operands : build -> operand list
+
+(** The operands of a step of a build whose parts a loop copies, in order. *)
+val build_step_operands : build_step -> operand list
 
 (** The value of an operand that is an integer constant, where the host's
     [int] holds it. *)

@@ -6,13 +6,13 @@
    does so too for an end inside a character's bytes, whose result would
    not be UTF-8.
 
-   `append` is `^`: one new text, each byte of the two copied once.
+   `append` is `^`: one new text, each byte of the two copied once, and
+   `concat` is that of every text of a list.
 
-   Left out: every other function of STRING that builds a text (`concat`,
-   `concatWith`, `str`, `implode`, `map`, `translate`, `tokens`, `fields`),
-   and `explode`, `extract`, the tests of a part (`isPrefix`,
-   `isSubstring`, `isSuffix`), `collate`, `maxSize` and the escape-text
-   functions. *)
+   Left out: every other function of STRING that builds a text (`concatWith`,
+   `str`, `implode`, `map`, `translate`, `tokens`, `fields`), and `explode`,
+   `extract`, the tests of a part (`isPrefix`, `isSubstring`, `isSuffix`),
+   `collate`, `maxSize` and the escape-text functions. *)
 
 structure String = struct
   type string = string
@@ -20,6 +20,9 @@ structure String = struct
 
   val toBytes = Primitive.stringToBytes
   fun append (s, t) = Primitive.stringAppend (s, t)
+  fun concat texts =
+    Primitive.stringOfBytes
+      (Primitive.bytesConcatHeap (Primitive.stringsToBytes texts))
 
   fun size s = Primitive.bytesLength (toBytes s)
   fun sub (s, i) = Char.fromU8 (Primitive.bytesReadU8 (toBytes s, i))

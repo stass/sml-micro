@@ -134,7 +134,7 @@ let roles (program : Core_ir.program) : Core_name.func -> role =
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
     | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
     | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
         names
   in
   let of_function names (func : Core_ir.func) =
@@ -668,7 +668,7 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
   | Fault _ | Call _ | Call_with_environment _ | Fn _ | Call_value _
   | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-  | Length _ | Build _ | Match _ | Decide _ | Region_block _ ->
+  | Length _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let held_leaf (ref : Core_type.leaf) leaf =
@@ -810,7 +810,7 @@ let closures_defined (binding : Core_ir.binding) =
   | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _
   | Region_block _ ->
       []
 
@@ -900,6 +900,19 @@ and check_computation cx scope span ~result_types
       match build_fault ~type_of:(operand_type cx scope span) build with
       | Some what -> fail Whole_build span what
       | None -> check_gives span ~result_types Core_ir.view_leaves)
+  | Build_step step -> (
+      let operands = check_operands cx scope span ~what:"the build step's operands" in
+      match step with
+      | Reserve { placement; length } ->
+          check_placement scope span ~what:"the reserve" placement;
+          operands [ index_type ] [ length ];
+          check_gives span ~result_types []
+      | Copy { owner; offset; length } ->
+          operands Core_ir.view_leaves [ owner; offset; length ];
+          check_gives span ~result_types []
+      | Seal { placement } ->
+          check_placement scope span ~what:"the seal" placement;
+          check_gives span ~result_types Core_ir.view_leaves)
   | Load_window { owner; offset; width = _; displacement = _ } ->
       check_scalar cx scope span ~result_types computation [ owner; offset ]
   (* It never gives its leaves, so they may be of any declared type. *)

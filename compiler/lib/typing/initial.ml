@@ -155,7 +155,7 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
       Types.monomorphic (arrow (integer from) (option (integer into)))
   | Char_to_u8 -> Types.monomorphic (arrow char (integer U8))
   | U8_to_char -> Types.monomorphic (arrow (integer U8) char)
-  | Bounds_fault | Unreachable_fault ->
+  | Bounds_fault | Unreachable_fault | Object_too_large_fault ->
       Types.generic_scheme ~arity:1 (one_variable (arrow unit))
   | Deref ->
       Types.generic_scheme ~arity:1
@@ -229,6 +229,7 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
         (one_variable (fun a -> marked (vector_type a, local) (int, plain)))
   | String_to_bytes -> Types.monomorphic (marked (string, local) (bytes, local))
   | String_of_bytes -> Types.monomorphic (marked (bytes, local) (string, local))
+  | Strings_to_bytes -> Types.monomorphic (marked (list string, local) (list bytes, local))
   | Bytes_length -> Types.monomorphic (marked (bytes, local) (int, plain))
   | Bytes_read into ->
       Types.monomorphic
@@ -239,6 +240,16 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | String_append ->
       Types.monomorphic
         (marked_tuple [ (string, local); (string, local) ] (string, plain))
+  | Bytes_limit -> Types.monomorphic (arrow unit int)
+  | Bytes_concat -> Types.monomorphic (marked (list bytes, local) (bytes, plain))
+  | Bytes_concat_in ->
+      Types.monomorphic
+        (marked_tuple [ (Types.region, plain); (list bytes, local) ] (bytes, local))
+  | Bytes_reserve -> Types.monomorphic (arrow int unit)
+  | Bytes_reserve_in -> Types.monomorphic (arrow (pair Types.region int) unit)
+  | Bytes_copy -> Types.monomorphic (marked (bytes, local) (unit, plain))
+  | Bytes_seal -> Types.monomorphic (arrow unit bytes)
+  | Bytes_seal_in -> Types.monomorphic (marked (Types.region, plain) (bytes, local))
   | Float_equal format ->
       Types.monomorphic (arrow (pair (float format) (float format)) bool)
   | Float_to_bits format ->

@@ -332,7 +332,7 @@ let every_value ?(guarded = false) ~ty ~literal ~call () =
             | Fn _ | Call_value _ | Call_with_environment _ ->
                 invalid_arg "Test_Match_Compile: a function value is not compiled yet"
             | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Region_block _ ->
+            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Region_block _ ->
                 None)
           func.body.bindings)
       program.functions
@@ -852,7 +852,7 @@ let rec results objects ~passes env (block : Core_ir.block) =
       | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _
       | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
       | Write_element _ | Length _ | Match _ | Fn _ | Call_value _ | Call_with_environment _
-      | Region_block _ | Check_field _ | Build _ ->
+      | Region_block _ | Check_field _ | Build _ | Build_step _ ->
           Alcotest.fail "a step or a test of the tree does more than read bits"
     in
     List.combine defined given @ env
@@ -1227,10 +1227,10 @@ let compare_programs { lowered = source; names; takings } (compiled : Core_ir.pr
         else taken_as takings subjects rules joins tree
     | _, Match _ -> report "a match is left"
     | Match _, (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Fn _ | Call_value _ | Call_with_environment _ | Region_block _) ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Fn _ | Call_value _ | Call_with_environment _ | Region_block _) ->
         report "a match became another computation"
     | (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Fn _ | Call_value _ | Call_with_environment _ | Decide _ | Region_block _), _ -> ()
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Fn _ | Call_value _ | Call_with_environment _ | Decide _ | Region_block _), _ -> ()
   and taken_as takings subjects rules joins tree =
     let holds taken =
       let take (rule : Core_ir.rule) = Bit_rule.rule names taken rule ~body:rule.body in
@@ -1296,7 +1296,7 @@ let rec count_decisions (block : Core_ir.block) =
       | Fn _ | Call_value _ | Call_with_environment _ ->
           invalid_arg "Test_Match_Compile: a function value is not compiled yet"
       | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Region_block _ -> sum)
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Region_block _ -> sum)
     0 block.bindings
 
 let compiles_and_selects choice generated =
@@ -1352,7 +1352,7 @@ let rec decisions_of acc (block : Core_ir.block) =
             (fun acc (join : Core_ir.join) -> decisions_of acc join.join_body)
             (tree :: acc) joins
       | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Fn _ | Call_value _ | Call_with_environment _ | Region_block _ -> acc)
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Fn _ | Call_value _ | Call_with_environment _ | Region_block _ -> acc)
     acc block.bindings
 
 let copies_in (program : Core_ir.program) =
@@ -1423,7 +1423,7 @@ let constant_subject () =
             | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
             | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
             | Length _
-            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Fn _ | Call_value _ | Call_with_environment _ | Region_block _ ->
+            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Fn _ | Call_value _ | Call_with_environment _ | Region_block _ ->
                 None)
           func.body.bindings)
       p.functions
@@ -1470,7 +1470,7 @@ let map_first_decision change (program : Core_ir.program) =
     | Fn _ | Call_value _ | Call_with_environment _ ->
         invalid_arg "Test_Match_Compile: a function value is not compiled yet"
     | Decide _ | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Region_block _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Region_block _ ->
         binding
   in
   let func (func : Core_ir.func) =
@@ -1559,7 +1559,7 @@ let view_decisions ?choice ?bit_tests text =
           | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
           | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
           | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-          | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Region_block _ | Fn _ | Call_value _
+          | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Region_block _ | Fn _ | Call_value _
           | Call_with_environment _ ->
               None)
         func.body.bindings)
@@ -1813,7 +1813,7 @@ let rec loads_twice path (tree : Core_ir.tree) =
             | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
             | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
             | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-            | Reverse_bytes _ | Check_field _ | Build _ | Decide _ | Region_block _ | Fn _ | Call_value _
+            | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Decide _ | Region_block _ | Fn _ | Call_value _
             | Call_with_environment _ ->
                 None)
           step.bindings

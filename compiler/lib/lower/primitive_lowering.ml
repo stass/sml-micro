@@ -32,11 +32,17 @@ type form =
   | New_zeroed_array
   | New_zeroed_array_in
   | Freeze
-  | Same_view
+  | Same_leaves
   | View_length
   | View_read of Types.integer
   | View_slice
   | Append_views
+  | Bytes_limit
+  | Bytes_reserve
+  | Bytes_reserve_in
+  | Bytes_copy
+  | Bytes_seal
+  | Bytes_seal_in
   | Body of string
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
@@ -131,11 +137,20 @@ let form : Primitive.t -> form = function
   | Named Array_zeroed -> New_zeroed_array
   | Named Array_zeroed_in -> New_zeroed_array_in
   | Named Freeze -> Freeze
+  | Named Bytes_limit -> Bytes_limit
+  | Named Object_too_large_fault -> Fault Object_too_large
+  | Named Bytes_concat -> Body "bytesConcatHeap"
+  | Named Bytes_concat_in -> Body "bytesConcatIn"
+  | Named Bytes_reserve -> Bytes_reserve
+  | Named Bytes_reserve_in -> Bytes_reserve_in
+  | Named Bytes_copy -> Bytes_copy
+  | Named Bytes_seal -> Bytes_seal
+  | Named Bytes_seal_in -> Bytes_seal_in
   | Named Vector_from_list -> Body "vectorFromList"
   | Named Vector_tabulate -> Body "vectorTabulate"
   | Named Vector_tabulate_in -> Body "vectorTabulateIn"
   | Named Vector_from_list_in -> Body "vectorFromListIn"
-  | Named (String_to_bytes | String_of_bytes) -> Same_view
+  | Named (String_to_bytes | String_of_bytes | Strings_to_bytes) -> Same_leaves
   | Named Bytes_length -> View_length
   | Named (Bytes_read into) -> View_read into
   | Named Bytes_slice -> View_slice

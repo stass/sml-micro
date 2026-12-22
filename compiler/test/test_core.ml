@@ -1598,7 +1598,7 @@ let copy_renames_its_own () =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _
     | Decide _ ->
         Alcotest.fail "the copy holds no region block"
   in
@@ -1609,7 +1609,7 @@ let copy_renames_its_own () =
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _
     | Decide _ | Region_block _ ->
         Alcotest.fail "the block's copy holds no operation"
   in
@@ -1698,7 +1698,7 @@ let copy_renames_a_decision () =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _
     | Region_block _ ->
         Alcotest.fail "the copy holds no decision"
   in
@@ -1719,7 +1719,7 @@ let copy_renames_a_decision () =
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _
     | Decide _ | Region_block _ ->
         Alcotest.fail "the join's copy holds no operation"
   in
@@ -1735,7 +1735,7 @@ let copy_renames_a_decision () =
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _
     | Decide _ | Region_block _ ->
         Alcotest.fail "the guard's copy holds no operation"
   in
@@ -1799,7 +1799,7 @@ let clone_returns_the_copy () =
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _
     | Decide _ | Region_block _ ->
         false
   in

@@ -452,7 +452,7 @@ let opened region : Core_ir.region_block =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _
   | Decide _ ->
       Alcotest.fail "a region block maker made another operation"
 
@@ -725,6 +725,137 @@ let region_forbidden =
       taking_region [ f ] (base ()) );
   ]
 
+(* Builds whose parts a loop copies *)
+
+let heap = Core_ir.heap authority
+
+let reserve placement =
+  Run (instruction [] (Core_ir.reserve authority ~placement ~length:(i32 16)))
+
+let seal ?(defined = [ owner; offset; length ]) placement =
+  Run (instruction defined (Core_ir.seal authority ~placement))
+
+(* A copy of the value [seal] defined. *)
+let copy =
+  Run
+    (instruction []
+       (Core_ir.copy_view authority ~owner:(Var owner) ~offset:(Var offset)
+          ~length:(Var length)))
+
+(* The leaves of a second value. *)
+let second_view () =
+  List.map
+    (fun var -> Core_name.var names (Core_name.var_name var ^ "2") (Core_name.var_type var) (at 28))
+    [ owner; offset; length ]
+
+(* A build of [bits] bits in one instruction, which reserves and seals too. *)
+let whole_build bits fields =
+  Run
+    (instruction (second_view ())
+       (Core_ir.build authority ~placement:heap ~string:Bytes_view ~length:(i32 bits) ~fields))
+
+(* A value of no copy, then a build open around [steps]. *)
+let around ?(sealed = heap) steps =
+  returning
+    ([ reserve heap; seal heap; reserve heap ]
+    @ steps
+    @ [ seal ~defined:(second_view ()) sealed ])
+
+(* f with its return arm a loop of copies: block 1 makes a value and opens a
+   build, block 3 [turn]s and goes round or on, and block 4 ends as [last]
+   says. *)
+let loop_of_copies ?(turn = [ copy ]) last =
+  let steps_of steps =
+    List.map
+      (function Run instruction -> instruction | Leave _ -> Alcotest.fail "a leave in a loop")
+      steps
+  in
+  base
+    ~f_blocks:
+      (replace 1
+         (block
+            ~instructions:(steps_of [ reserve heap; seal heap; reserve heap ])
+            (Jump { target = 3; arguments = [] }))
+         f_blocks
+      @ [
+          block ~instructions:(steps_of turn)
+            (Compare_branch
+               {
+                 comparison =
+                   {
+                     operation = Equality Equal_to;
+                     at = Integer U32;
+                     left = u32 1;
+                     right = u32 2;
+                     place = placed (at 11);
+                   };
+                 holds = 3;
+                 fails = 4;
+               });
+          block ~instructions:(steps_of last) (Return [ u32 1 ]);
+        ])
+    ()
+
+let build_programs =
+  [
+    ("a build of one copy", around [ copy ]);
+    ("a loop of copies", loop_of_copies [ seal ~defined:(second_view ()) heap ]);
+    ( "a build in a region",
+      let placement = Core_ir.in_region authority region in
+      returning [ enter; reserve placement; seal placement; leave ] );
+  ]
+
+let build_forbidden =
+  let refused name program = (name, Ssa_check.Open_build, program) in
+  [
+    refused "an allocation while a build is open" (around [ Run heap_ref ]);
+    refused "a call while a build is open" (around [ Run (call g None) ]);
+    refused "a second reserve while a build is open" (around [ reserve heap ]);
+    refused "a whole build of integers while a build is open"
+      (around [ whole_build 32 [ u32_field 32 ] ]);
+    refused "a whole build of a copied view and zeros while a build is open"
+      (around
+         [
+           whole_build 24
+             [ Copied { owner = Var owner; offset = Var offset; length = Var length };
+               Zeros (i32 8) ];
+         ]);
+    refused "a region opened while a build is open" (around [ enter; leave ]);
+    refused "an operation that can fault while a build is open"
+      (around
+         [
+           Run
+             (instruction [ held ]
+                (Operation
+                   { operation = Arithmetic Add; at = Integer U32; left = u32 1; right = u32 2 }));
+         ]);
+    refused "a seal at another placement than its reserve"
+      (returning
+         [
+           enter; reserve heap; seal (Core_ir.in_region authority region); leave;
+         ]);
+    refused "a seal in another region than its reserve"
+      (returning
+         [
+           enter;
+           Run (enter_region inner);
+           reserve (Core_ir.in_region authority inner);
+           seal (Core_ir.in_region authority region);
+           leave_region inner;
+           leave;
+         ]);
+    refused "a copy where no build is open" (returning [ reserve heap; seal heap; copy ]);
+    refused "a seal where no build is open" (returning [ seal heap ]);
+    refused "a return while a build is open" (returning [ reserve heap ]);
+    refused "a fault while a build is open" (in_f_block [ reserve heap ] (Fault Bounds));
+    refused "a tail call while a build is open"
+      (in_f_block [ reserve heap ] (Tail_call { callee = f; arguments = [ u32 1 ] }));
+    refused "a loop whose turn seals its build"
+      (loop_of_copies ~turn:[ copy; seal ~defined:(second_view ()) heap ] []);
+    refused "an allocation in a loop of copies"
+      (loop_of_copies ~turn:[ Run heap_ref; copy ] [ seal ~defined:(second_view ()) heap ]);
+  ]
+
 (* The pipeline from source *)
 
 let parse_exn text =
@@ -912,7 +1043,7 @@ let self_jump () =
                 | Fn _ | Call_value _ | Call_with_environment _ ->
                     invalid_arg "Test_ssa: a function value is not compiled yet"
                 | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-                | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
+                | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
                 | Fault _ | Match _ | Decide _ | Region_block _ ->
                     false)
               block.instructions)
@@ -1076,7 +1207,7 @@ let calls (func : Ssa_ir.func) =
                | Fn _ | Call_value _ | Call_with_environment _ ->
                    invalid_arg "Test_ssa: a function value is not compiled yet"
                | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-               | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
+               | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
                | Fault _ | Match _ | Decide _ | Region_block _ ->
                    false)
              block.instructions)
@@ -1271,7 +1402,7 @@ let tree_steps () =
             | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
             | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-            | Read_element _ | Write_element _ | Length _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
+            | Read_element _ | Write_element _ | Length _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _
             | Decide _ | Region_block _ ->
                 false)
           block.instructions)
@@ -1448,7 +1579,7 @@ let instruction_calls (func : Ssa_ir.func) =
              | Fn _ | Call_value _ | Call_with_environment _ ->
                  invalid_arg "Test_ssa: a function value is not compiled yet"
              | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-             | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
+             | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
              | Fault _ | Match _ | Decide _ | Region_block _ ->
                  false)
            block.instructions)
@@ -1558,7 +1689,7 @@ let rec leaf_bindings (block : Core_ir.block) =
     (fun (count, fault) (binding : Core_ir.binding) ->
       match binding.computation with
       | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ ->
           (count + 1, fault)
       | Fault _ -> (count, true)
       | Decide _ | Region_block _ ->
@@ -1674,7 +1805,7 @@ let rec calls_in_place verdict (block : Core_ir.block) =
       | Fn _ | Call_value _ | Call_with_environment _ ->
           invalid_arg "Test_ssa: a function value is not compiled yet"
       | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Fault _
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Fault _
       | Match _ ->
           count)
     0 block.bindings
@@ -1791,7 +1922,7 @@ let instruction_form (i : Ssa_ir.instruction) =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
   | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let terminator_form (t : Ssa_ir.terminator) =
@@ -1931,7 +2062,7 @@ let seeded seed program (i : Ssa_ir.instruction) : Core_ir.computation option =
       | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
       | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
       | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ) ) ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ) ) ->
       None
 
 let capture_dropped () =
@@ -2022,7 +2153,7 @@ let allocation_of : Core_ir.computation -> _ = function
   | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
   | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let var_of : Core_ir.operand -> _ = function Var var -> Some var | Constant _ -> None
@@ -2033,7 +2164,7 @@ let read_of : Core_ir.computation -> _ = function
   | Read_ref { ref; leaf = _ } -> var_of ref
   | Fn _ | Call_with_environment _ | Call_value _ | Operation _ | Integer_operation _
   | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Write_ref _
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Write_ref _
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
   | Match _ | Decide _ | Region_block _ ->
       None
@@ -2259,7 +2390,7 @@ let direct_code_closed () =
     | Convert _ | Fault _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
     | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
     | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
         None
   in
   let closure_of_g (block : Ssa_ir.block) =
@@ -2352,7 +2483,7 @@ let () =
              (fun (name, invariant, program) ->
                Alcotest.test_case name `Quick
                  (refused_by ~captures:Ssa_check.no_captures invariant program))
-             (forbidden @ region_forbidden)
+             (forbidden @ region_forbidden @ build_forbidden)
         @ List.map
             (fun (name, program) ->
               Alcotest.test_case name `Quick (fun () ->
@@ -2363,7 +2494,7 @@ let () =
         @ List.map
             (fun (name, program) ->
               Alcotest.test_case name `Quick (region_accepted program))
-            region_programs );
+            (region_programs @ build_programs) );
       ( "build",
         [
           Alcotest.test_case "listing of a loop" `Quick loop_listing;

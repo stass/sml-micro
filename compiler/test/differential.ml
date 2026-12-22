@@ -3728,6 +3728,60 @@ let vm_faults runner ~failed (expected : Isa.fault) (name, text) =
       | Returned _ -> failed name "the VM returns"
       | Vm_no_verdict why -> failed name ("the VM gives no verdict: " ^ why))
 
+(* The seed of a concatenation whose reserve is given no root map: the list
+   of its parts, which the reserve's collection moves, is then read where it
+   was.  The reserve of a concatenation is the one the next instruction does
+   not write to. *)
+let concat_root_seed_caught runner =
+  let text =
+    "fun part (n : int) = Bytes.buildHeap <<n:i32>>\n\
+     fun parts (0, l) = l | parts (n, l) = parts (n - 1, part n :: l)\n\
+     fun last (b : bytes) = case b of <<_:bytes(16), n:i32>> => n | _ => 0\n\
+     fun main () = last (Bytes.concatHeap (parts (5, [])))\n"
+  in
+  let compiled =
+    match Driver.program Driver.chosen ~path:"seeded.sml" text with
+    | Ok compiled -> compiled
+    | Error _ -> failwith "the seeded concatenation does not compile"
+  in
+  let sections = Driver.sections compiled in
+  let units =
+    match Code_units.of_bytes sections.code_section with
+    | Some units -> units
+    | None -> failwith "the seeded concatenation's code is not code units"
+  in
+  let rec reserve pc =
+    match Instruction.decode units ~pc with
+    | Error _ -> failwith "the seeded concatenation has no reserve of its own"
+    | Ok { instruction; length } ->
+        let next = pc + length in
+        let written =
+          match Instruction.decode units ~pc:next with
+          | Ok { instruction; _ } -> List.mem instruction.opcode [ Opcode_put; Opcode_put64 ]
+          | Error _ -> false
+        in
+        if instruction.opcode = Opcode_build && not written then pc else reserve next
+  in
+  let at = reserve 0 in
+  let maps = sections.root_map_table in
+  let pc_field = Image.word_field_info Image_types.Map_pc in
+  let entries = List.init (String.length maps / 8) (fun i -> String.sub maps (8 * i) 8) in
+  let here entry =
+    let key = Int32.to_int (String.get_int32_le entry 0) in
+    (key lsr pc_field.shift) land ((1 lsl pc_field.width) - 1) = at
+  in
+  let kept = List.filter (fun entry -> not (here entry)) entries in
+  let answers root_maps =
+    run_sections runner ~function_table:sections.function_table ~code:sections.code_section
+      ~shapes:(Driver.shapes compiled :> string) ~constants:(Driver.constants compiled) ~root_maps
+  in
+  List.length kept = List.length entries - 1
+  && answers maps = Returned [ 5 ]
+  && (match answers (String.concat "" kept) with
+     | Returned [ 5 ] -> false
+     | Returned _ | Faulted _ | Vm_no_verdict _ -> true
+     | exception Failed _ -> true)
+
 (* The builds of Build_programs: each gives what its writer states, a
    value or a fault, as the evaluator gives it, compiled every way; and
    one whose field is out of its range where its region has no room
@@ -3752,15 +3806,18 @@ let build_programs_hold runner ~vectors =
   if spec = [] then failed "the builds of the bit-syntax specification" "none is read";
   let written = Build_programs.written_programs @ Build_programs.run_programs in
   let generated = Build_programs.generated_programs @ Build_programs.generated_run_programs in
-  List.iter agree (written @ spec @ generated);
+  List.iter agree (written @ Build_programs.concatenations @ spec @ generated);
+  List.iter (fun (fault, program) -> faults fault program) Build_programs.refused_concatenations;
   faults Region_limit ("a build past its region's limit", Build_programs.past_its_region);
   List.iter
     (fun (fault, name, text) -> faults fault (name, text))
     (Build_programs.checked_before_room @ Build_programs.past_their_room);
   Printf.printf
-    "differential: builds agree: %d written, %d of the bit-syntax specification, %d generated; \
-     %d checked before their room\n%!"
-    (List.length written) (List.length spec) (List.length generated)
+    "differential: builds agree: %d written, %d concatenations, %d of the bit-syntax \
+     specification, %d generated; %d checked before their room\n%!"
+    (List.length written)
+    (List.length Build_programs.concatenations + List.length Build_programs.refused_concatenations)
+    (List.length spec) (List.length generated)
     (List.length Build_programs.checked_before_room)
 
 (* The programs of String_programs: each gives what its writer states, a
@@ -3785,8 +3842,7 @@ let string_programs_hold runner =
     | exception (Failed why | Failure why) -> failed name (why ^ "\n" ^ text)
   in
   List.iter agree programs;
-  vm_faults runner ~failed Object_too_large
-    ("a joined text above the limit of a byte string", String_programs.past_the_limit);
+  List.iter (vm_faults runner ~failed Object_too_large) String_programs.past_the_limit;
   Printf.printf "differential: programs over texts agree: %d written, %d generated\n"
     (List.length String_programs.written_programs)
     (List.length String_programs.generated_programs)
@@ -4809,6 +4865,8 @@ let string_counts_hold runner =
   in
   joined "two texts joined" [ "abc"; "defgh" ];
   joined "a text joined to the empty one" [ "abc"; "" ];
+  expect "three texts of a list joined" ~allocations:1 ~loads:0 ~steps:60
+    "val pieces = [\"abc\", \"\", \"defgh\"]\nfun main () = size (String.concat pieces)\n";
   let validated name bytes ~loads ~steps =
     expect name ~loads ~steps
       (Printf.sprintf
@@ -4874,6 +4932,69 @@ let run_build_counts_hold runner =
     Printf.eprintf "differential: ten turns of a loop that builds runs count [%s]; expected [%s]\n"
       (shown turns) (shown expected);
     exit 1)
+
+(* The counting test of a concatenation: what ten more parts of [bytes] bytes
+   add to one.  The least a part takes with no instruction that walks a list
+   is, in the loop that copies, the test of the list, the loads of the
+   view's three words and of the tail, one copy, whose chunks after the
+   first show in the fuel alone, and the jump back;
+   and in the loop that adds the lengths the test of the list, the loads of
+   the length and of the tail, the shift to bytes, the addition, the test of
+   the limit, whose constant takes two steps to load, and the jump back.  A
+   part adds no reservation and no byte is copied twice. *)
+let concat_counts_hold runner =
+  let holds_in (destination : Build_programs.destination) =
+    let reserve, other_reserve =
+      match destination with
+      | In_heap -> (Isa_types.Opcode_build, Isa_types.Opcode_buildr)
+      | In_region -> (Opcode_buildr, Opcode_build)
+    in
+    let run ~times ~parts ~bytes =
+      let compiled, started, work, _ =
+        counted_run runner Driver.chosen ~what:"concatenation"
+          (Build_programs.concatenation destination ~times ~parts ~bytes)
+      in
+      let of_opcodes opcodes = started_of opcodes compiled started in
+      let creations : Isa.opcode list =
+        [ other_reserve; Opcode_reserve; Opcode_alloc; Opcode_allocn; Opcode_allocr;
+          Opcode_allocrn; Opcode_tryallocrn ]
+      in
+      [
+        of_opcodes [ reserve ]; of_opcodes [ Opcode_seal ]; of_opcodes creations;
+        of_opcodes [ Opcode_putv ]; List.fold_left (fun total (_, n) -> total + n) 0 started;
+        work.fuel;
+      ]
+    in
+    let less = List.map2 (fun more fewer -> more - fewer) in
+    let once ~parts ~bytes = less (run ~times:2 ~parts ~bytes) (run ~times:1 ~parts ~bytes) in
+    let ten_more ~bytes = less (once ~parts:30 ~bytes) (once ~parts:20 ~bytes) in
+    (* A copy starts once however long it is: each chunk after its first shows
+       in the fuel alone, at the price of the first. *)
+    let short = ten_more ~bytes:0 in
+    let copy = (Isa.opcode_info Opcode_putv).cost in
+    let holds ~bytes ~chunks =
+      let expected =
+        List.map (fun n -> 10 * n) [ 0; 0; 0; 1; 16 ]
+        @ [ List.nth short 5 + (10 * (chunks - 1) * copy) ]
+      in
+      let one = List.filteri (fun i _ -> i < 3) (once ~parts:20 ~bytes) in
+      let added = ten_more ~bytes in
+      if added <> expected || one <> [ 1; 1; 0 ] then (
+        let shown counts = String.concat "; " (List.map string_of_int counts) in
+        Printf.eprintf
+          "differential: a concatenation of 20 parts of %d bytes makes [%s], and ten more parts \
+           count [%s]; expected [%s]\n"
+          bytes (shown one) (shown added) (shown expected);
+        exit 1)
+    in
+    let chunk = Isa.bulk_chunk * Image.word_bytes in
+    holds ~bytes:0 ~chunks:1;
+    holds ~bytes:5 ~chunks:1;
+    holds ~bytes:chunk ~chunks:1;
+    holds ~bytes:(chunk + 1) ~chunks:2;
+    holds ~bytes:(3 * chunk) ~chunks:3
+  in
+  List.iter holds_in [ In_heap; In_region ]
 
 (* Programs that divide by zero in a function, with what the stop shows, each
    place its line and its function: with every call kept, and with copies. *)
@@ -5822,6 +5943,9 @@ let () =
   build_programs_hold { path = runner; work_dir } ~vectors:bit_vectors;
   string_programs_hold { path = runner; work_dir };
   written_programs_agree { path = runner; work_dir };
+  if not (concat_root_seed_caught { path = runner; work_dir }) then (
+    prerr_endline "differential: a concatenation's list left out of a root map was not caught";
+    exit 1);
   if not (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_ldf seeded_field_text)
   then (
     prerr_endline "differential: a field load of the wrong word was not caught";
@@ -5883,6 +6007,7 @@ let () =
   string_counts_hold { path = runner; work_dir };
   build_counts_hold { path = runner; work_dir };
   run_build_counts_hold { path = runner; work_dir };
+  concat_counts_hold { path = runner; work_dir };
   row_programs_hold { path = runner; work_dir };
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;

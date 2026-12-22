@@ -114,6 +114,9 @@ type named =
   | String_of_bytes
       (** [bytes -> string]: the same view as a text.  The bytes are UTF-8:
           the Basis applies it only where it has established that *)
+  | Strings_to_bytes
+      (** [string list -> bytes list]: the same list, whose texts are the
+          views of their bytes, which no instruction makes *)
   | Bytes_length  (** [bytes -> int]: the number of bytes *)
   | Bytes_read of Types.integer
       (** [bytes * int -> t]: the unsigned integer of the [U8] or [U32]
@@ -127,6 +130,30 @@ type named =
       (** [string * string -> string]: [String.append], a new text in the
           heap of the bytes of the first and then of the second;
           [ObjectTooLarge] above the limit of a byte string *)
+  | Bytes_limit  (** [unit -> int]: the most bytes a byte string holds *)
+  | Object_too_large_fault
+      (** [unit -> 'a]: stops the process with the [ObjectTooLarge] fault *)
+  | Bytes_concat
+      (** [bytes list -> bytes]: [Bytes.concatHeap], the bytes of the
+          list's values in list order; [ObjectTooLarge] where they are more
+          than a byte string holds *)
+  | Bytes_concat_in
+      (** [region * bytes list -> bytes]: [Bytes.concatIn],
+          [Bytes_concat] in the region passed *)
+  | Bytes_reserve
+      (** [int -> unit]: opens a build of that many bytes in the heap, at
+          most a byte string's limit.  Only a concatenation's body may
+          reach it and the four below, and the evaluator has no value for
+          them *)
+  | Bytes_reserve_in
+      (** [region * int -> unit]: [Bytes_reserve] in the region passed *)
+  | Bytes_copy  (** [bytes -> unit]: writes a value's bytes to the open build *)
+  | Bytes_seal
+      (** [unit -> bytes]: ends the build that [Bytes_reserve] opened and
+          gives its value *)
+  | Bytes_seal_in
+      (** [region -> bytes]: [Bytes_seal] for [Bytes_reserve_in], of the
+          region passed *)
   | Float_equal of Types.float_format
       (** [==]: IEEE 754's equality, false when either operand is a NaN,
           true for the two zeros *)
@@ -206,11 +233,11 @@ type overload =
 (** A primitive at the type of its use, as the typed tree holds it. *)
 type t = Overloaded of overload | Named of named
 
-(** Whether only a builder's body may reach [named]: the operations an
-    array that is still being filled needs, which leave an element with
-    no value until it is written.  The Basis build checks that no
-    visible name reaches one except through a builder
-    (Body_only_check). *)
+(** Whether only the body of a primitive may reach [named]: the operations
+    that a value still being filled needs, an array with an element that
+    has no value until it is written or a byte string whose build is open.
+    The Basis build checks that no visible name reaches one except through
+    a primitive with a body (Body_only_check). *)
 val body_only : named -> bool
 
 (** [resolve reference ty] is [reference] at [ty], the function type of a

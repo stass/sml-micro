@@ -889,6 +889,11 @@ let byte_count cx builder span bits = shifted cx builder "size" span Shift_right
 
 let bit_count cx builder span bytes = shifted cx builder "bits" span Shift_left bytes
 
+(* The reserve of a build of [length] bytes at [placement]. *)
+let reserve cx builder span placement length =
+  let length = bit_count cx builder span length in
+  define cx builder "reserve" span [] (Core_ir.reserve cx.state.authority ~placement ~length)
+
 (* The bit position in its owner of the byte at [index] of a view that
    starts at bit [offset]. *)
 let bit_position cx builder span ~offset index =
@@ -1518,7 +1523,7 @@ and constant_closure cx span (leaf : Core_type.leaf)
             | New_ref _ | Read_ref _ | Write_ref _ | New_array _
             | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
             | Length _
-            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ),
+            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ),
             _ ) ->
             not_a_closure ())
     | [ _ ], ([] | Constant _ :: _ | Var _ :: _ :: _)
@@ -1736,7 +1741,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
         (Core_ir.in_region cx.state.authority (innermost cx exp.span))
         length
   | Freeze, [ array ] -> define cx builder name exp.span result (Freeze array)
-  | Same_view, [ _; _; _ ] -> found
+  | Same_leaves, _ -> found
   | View_length, [ _; _; length ] -> [ byte_count cx builder exp.span length ]
   | View_read integer, [ owner; offset; length; index ] ->
       let width = (Types.integer_form integer).bits in
@@ -1780,6 +1785,24 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       define cx builder name exp.span result
         (Core_ir.build cx.state.authority ~placement:(Core_ir.heap cx.state.authority)
           ~string:Bytes_view ~length ~fields)
+  | Bytes_limit, [] -> [ integer_constant I32 (Exact.of_int (Core_ir.string_bits_max / 8)) ]
+  | Bytes_reserve, [ length ] ->
+      reserve cx builder exp.span (Core_ir.heap cx.state.authority) length
+  | Bytes_reserve_in, [ length ] ->
+      (* As for [New_array_in], the region argument has no leaves. *)
+      reserve cx builder exp.span
+        (Core_ir.in_region cx.state.authority (innermost cx exp.span))
+        length
+  | Bytes_copy, [ owner; offset; length ] ->
+      define cx builder name exp.span []
+        (Core_ir.copy_view cx.state.authority ~owner ~offset ~length)
+  | Bytes_seal, [] ->
+      compute builder
+        (Core_ir.seal cx.state.authority ~placement:(Core_ir.heap cx.state.authority))
+  | Bytes_seal_in, [] ->
+      compute builder
+        (Core_ir.seal cx.state.authority
+           ~placement:(Core_ir.in_region cx.state.authority (innermost cx exp.span)))
   | Body _, _ ->
       Internal_error.at exp.span
         "a primitive with a body, which Write_back writes back as its body"
@@ -1801,7 +1824,9 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Convert_option _ | Float_sign _ | Deref | Assign | New_array
       | New_array_in | Try_new_array_in | Element_read
       | Element_write | Object_length | New_zeroed_array | New_zeroed_array_in | Freeze
-      | Same_view | View_length | View_read _ | View_slice | Append_views ),
+      | View_length | View_read _ | View_slice | Append_views
+      | Bytes_limit | Bytes_reserve | Bytes_reserve_in | Bytes_copy
+      | Bytes_seal | Bytes_seal_in ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 
@@ -2754,7 +2779,7 @@ let constant_closures state (program : Core_ir.program) : Core_ir.program =
             | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
             | Freeze _ | Read_element _ | Write_element _ | Length _
-            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
+            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _
             | Decide _ | Region_block _ ),
             _ ) ->
             closures)
@@ -2836,7 +2861,7 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
     | Call_with_environment _ | Call_value _ | Fn _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
         { binding with computation = Core_ir.map_sub_blocks bindings binding.computation }
   in
   {

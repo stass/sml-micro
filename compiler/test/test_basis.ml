@@ -114,6 +114,7 @@ let char_types =
 let string_types =
   [ "String.toBytes : local string -> local bytes";
     "String.append : string * string -> string";
+    "String.concat : string list -> string";
     "String.size : string -> int";
     "String.sub : string * int -> char";
     "bytewise : bytes * bytes * int * int -> order";
@@ -412,6 +413,11 @@ let expected_types =
       "Array.collate : ('a * 'a -> order) -> 'a array * 'a array -> \
        order" ]
   @ math_types @ float_types
+  @ [ "totalLength : bytes list * int -> int";
+      "bytesConcatHeap : bytes list -> bytes";
+      "bytesConcatIn : region * bytes list -> bytes";
+      "Bytes.concatHeap : local bytes list -> bytes";
+      "Bytes.concatIn : region * local bytes list -> local bytes" ]
 
 let after_dot line =
   let name_end = Option.value (String.index_opt line ' ') ~default:(String.length line) in

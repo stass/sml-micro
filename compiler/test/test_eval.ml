@@ -941,6 +941,8 @@ let regions =
     dangling ~name:"r"
       "fun main () = region r limit 64 in Vector.fromListIn (r, [1, 2]) end";
     dangling ~name:"r"
+      "fun main () = region r limit 64 in Bytes.concatIn (r, [Bytes.buildHeap <<1:u8>>]) end";
+    dangling ~name:"r"
       "fun main () = region r limit 64 in Vector.tabulateIn (r, 1, fn i => i) end";
     (* A heap closure reaches what its code names, and only that. *)
     ( tree ^ size

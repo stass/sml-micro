@@ -40,10 +40,20 @@ type named =
   | Vector_length
   | String_to_bytes
   | String_of_bytes
+  | Strings_to_bytes
   | Bytes_length
   | Bytes_read of Types.integer
   | Bytes_slice
   | String_append
+  | Bytes_limit
+  | Object_too_large_fault
+  | Bytes_concat
+  | Bytes_concat_in
+  | Bytes_reserve
+  | Bytes_reserve_in
+  | Bytes_copy
+  | Bytes_seal
+  | Bytes_seal_in
   | Float_equal of Types.float_format
   | Float_to_bits of Types.float_format
   | Float_of_bits of Types.float_format
@@ -276,8 +286,10 @@ let all =
       Array_make; Array_new_in; Array_try_new_in; Array_from_list; Array_tabulate; Array_sub; Array_update;
       Array_length; Array_zeroed; Array_zeroed_in; Freeze; Vector_from_list;
       Vector_from_list_in; Vector_tabulate; Vector_tabulate_in; Vector_sub; Vector_length;
-      String_to_bytes; String_of_bytes; Bytes_length; Bytes_read U8; Bytes_read U32;
-      Bytes_slice; String_append ]
+      String_to_bytes; String_of_bytes; Strings_to_bytes; Bytes_length;
+      Bytes_read U8; Bytes_read U32; Bytes_slice; String_append; Bytes_limit;
+      Object_too_large_fault; Bytes_concat; Bytes_concat_in;
+      Bytes_reserve; Bytes_reserve_in; Bytes_copy; Bytes_seal; Bytes_seal_in ]
   @ List.concat_map
       (fun (format : Types.float_format) ->
         let other : Types.float_format =
@@ -306,14 +318,18 @@ let text_comparisons =
   @ List.map text_ordering [ Less_than; Less_or_equal; Greater_than; Greater_or_equal ]
 
 let body_only = function
-  | Array_zeroed | Array_zeroed_in | Freeze -> true
+  | Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in | Bytes_copy
+  | Bytes_seal | Bytes_seal_in ->
+      true
   | Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _ | Convert _
   | Char_to_u8 | U8_to_char | Bounds_fault | Unreachable_fault | Deref
   | Assign | Array_make | Array_new_in | Array_try_new_in | Array_from_list | Array_tabulate | Array_sub
   | Array_update | Array_length | Vector_from_list | Vector_from_list_in | Vector_tabulate
   | Vector_tabulate_in | Vector_sub | Vector_length | String_to_bytes
-  | String_of_bytes | Bytes_length | Bytes_read _ | Bytes_slice
-  | String_append | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
+  | String_of_bytes | Strings_to_bytes | Bytes_length | Bytes_read _ | Bytes_slice
+  | String_append | Bytes_limit | Object_too_large_fault
+  | Bytes_concat | Bytes_concat_in | Float_equal _ | Float_to_bits _
+  | Float_of_bits _ | Float_convert _
   | Integer_to_float _ | Float_to_integer _ ->
       false
 
@@ -370,10 +386,20 @@ let name = function
   | Vector_length -> "vectorLength"
   | String_to_bytes -> "stringToBytes"
   | String_of_bytes -> "stringOfBytes"
+  | Strings_to_bytes -> "stringsToBytes"
   | Bytes_length -> "bytesLength"
   | Bytes_read into -> "bytesRead" ^ integer_name into
   | Bytes_slice -> "bytesSlice"
   | String_append -> "stringAppend"
+  | Bytes_limit -> "bytesLimit"
+  | Object_too_large_fault -> "objectTooLargeFault"
+  | Bytes_concat -> "bytesConcatHeap"
+  | Bytes_concat_in -> "bytesConcatIn"
+  | Bytes_reserve -> "bytesReserve"
+  | Bytes_reserve_in -> "bytesReserveIn"
+  | Bytes_copy -> "bytesCopy"
+  | Bytes_seal -> "bytesSeal"
+  | Bytes_seal_in -> "bytesSealIn"
   | Float_equal format -> "equal" ^ float_name format
   | Float_to_bits format ->
       String.lowercase_ascii (float_name format) ^ "ToBits"

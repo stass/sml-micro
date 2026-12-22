@@ -53,15 +53,16 @@ type refusal = { func : Core_name.func; span : Span.t; reason : reason }
     makes is no site. *)
 type closure_site = Closure_built of { captures : int } | Closure_call | Wrapper_bounce
 
-(** What an allocating instruction ([ALLOC], [ALLOCN], [ALLOCR],
-    [ALLOCRN] or [TRYALLOCRN]) places, as the operation it was written
-    for places it: [destination] is the heap, the region the program
-    names, or that region checked ([TRYALLOCRN], which gives [NONE] where
-    the region's ceiling leaves no room); [bytes] is the size of the
-    object, its header included, where its shape fixes it, [None] for an
-    array or vector, whose length is computed.  The opcode always agrees with the
-    destination: [ALLOC] or [ALLOCN] for the heap, [ALLOCR] or [ALLOCRN]
-    for a region, [TRYALLOCRN] for a checked one. *)
+(** What an allocating instruction ([ALLOC], [ALLOCN], [ALLOCR], [ALLOCRN],
+    [TRYALLOCRN] or a build's reserve, [BUILD] or [BUILDR]) places, as the
+    operation it was written for places it: [destination] is the heap, the
+    region the program names, or that region checked ([TRYALLOCRN], which
+    gives [NONE] where the region's ceiling leaves no room); [bytes] is the
+    size of the object, its header included, where its shape or its build's
+    fields fix it, [None] for an array, a vector or a build whose length is
+    computed.  The opcode always agrees with the destination:
+    [ALLOC], [ALLOCN] or [BUILD] for the heap, [ALLOCR], [ALLOCRN] or
+    [BUILDR] for a region, [TRYALLOCRN] for a checked one. *)
 type allocation_site = {
   destination : Core_ir.array_placement;
   bytes : int option;

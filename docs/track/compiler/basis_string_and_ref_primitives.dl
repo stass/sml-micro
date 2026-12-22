@@ -1,10 +1,10 @@
-item(id: :basis_string_and_ref_primitives, title: "The text functions that build from a list wait for the concatenations of bytes", severity: :high) {
+item(id: :basis_string_and_ref_primitives, title: "The text functions over String.concat are missing", severity: :high) {
   body(text: """
     Texts compile, with `String.size`, `sub`, `compare`, `substring`, `toBytes`,
-    `fromBytes` and `append` (`^`, the primitive `stringAppend`, one build of two copied
-    views) and the comparison operators. `String.concat` is `Bytes.concatHeap` over the
-    texts' bytes (plan M7.5g), and so are `implode`, `concatWith` and `translate`; `str` is
-    a build of one byte, which needs a form SML/NJ loads, as `append` has.
+    `fromBytes`, `append` (`^`, the primitive `stringAppend`, one build of two copied
+    views), `concat` (`Bytes.concatHeap` over the texts' bytes) and the comparison
+    operators. `implode`, `concatWith` and `translate` go over `concat`; `str` is a build of
+    one byte, which needs a form SML/NJ loads, as `append` has.
     `!` and `General.assign` (`:=`) are the primitives `deref` and `assign`, the first two
     build-time evaluation may not run (Eval.at_build_time).
     The text functions of `Real` and `F32` (plan M7.6b) return a `string` built from

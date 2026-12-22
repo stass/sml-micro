@@ -307,6 +307,11 @@ let leaf_text cx (computation : Core_ir.computation) =
       let name = match string with Bytes_view -> "build bytes" | Bits_view -> "build bits" in
       let name = Printf.sprintf "%s of %s" name (operand_text cx length) in
       placed (applied name (List.map field fields)) placement
+  | Build_step (Reserve { placement; length }) ->
+      placed (applied "reserve" [ operand_text cx length ]) placement
+  | Build_step (Copy { owner; offset; length }) ->
+      applied "copy" (List.map (operand_text cx) [ owner; offset; length ])
+  | Build_step (Seal { placement }) -> placed "seal" placement
   | Match _ -> "match"
   | Decide _ -> "decide"
   | Region_block { region; limit; body = _ } -> region_opening cx region limit
@@ -338,7 +343,7 @@ and binding cx depth (binding : Core_ir.binding) =
       block cx (depth + 1) body
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
   | Call_with_environment _ | Fn _ | Call_value _ ->
       line cx depth (start ^ leaf_text cx binding.computation)
 

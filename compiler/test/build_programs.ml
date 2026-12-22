@@ -414,6 +414,136 @@ let spec_programs text =
   in
   List.filter_map build (records text)
 
+(* --- Concatenations *)
+
+(* [doubled (b, n)]: [b] joined to itself [n] times over; [made (n, first)]:
+   a value of [n] bytes, [first] on; [listed]: values of the lengths a list
+   gives, their bytes going on from one to the next. *)
+let part_makers =
+  {|fun doubled (b : bytes, 0) = b
+  | doubled (b : bytes, n : int) = doubled (Bytes.concatHeap [b, b], n - 1)
+fun made (n : int, first : int) =
+  let fun one (i, parts) =
+        if i < 0 then parts
+        else one (i - 1, (let val x = U8.fromInt ((first + i) mod 256) in Bytes.buildHeap <<x:u8>> end) :: parts)
+  in Bytes.concatHeap (one (n - 1, [])) end
+fun listed ([], _) = []
+  | listed (n :: rest, first) = made (n, first) :: listed (rest, first + n)
+|}
+
+let concatenation_of ?outcome name body = program ?outcome name (part_makers ^ body)
+
+(* Constants of the image: [half], 2^17 bytes, which twice are 8 more than a
+   byte string holds, [rest], the 8 fewer that fill one with it, and [full],
+   one filled. *)
+let long_constants =
+  {|val eight = Bytes.buildHeap <<1:u32, 2:u32>>
+fun powers n = if n < 0 then [] else doubled (eight, n) :: powers (n - 1)
+val half = doubled (eight, 14)
+val rest = Bytes.concatHeap (powers 13)
+val full = Bytes.concatHeap [half, rest]
+|}
+
+let concatenations =
+  [
+    concatenation_of "a concatenation of no part"
+      "fun main () = digest_bytes (Bytes.concatHeap [], 7) + 1\n";
+    concatenation_of "a concatenation of empty parts"
+      "fun main () = digest_bytes (Bytes.concatHeap (listed ([0, 0, 3, 0, 1, 0], 9)), 7)\n";
+    concatenation_of "a concatenation of one part"
+      "fun main () = digest_bytes (Bytes.concatHeap (listed ([5], 250)), 7)\n";
+    concatenation_of "a concatenation of parts around a chunk"
+      "fun main () = digest_bytes (Bytes.concatHeap (listed ([31, 32, 33, 1, 63, 64, 65, 100], 1)), 7)\n";
+    concatenation_of "a concatenation of one value many times"
+      "fun main () = let val b = made (37, 3) in digest_bytes (Bytes.concatHeap [b, b, b, b, b], 7) end\n";
+    concatenation_of "a concatenation of views of one value"
+      "fun main () = case made (90, 5) of\n\
+      \  <<a:bytes(1), b:bytes(40), c:bytes(3), d:bytes>> =>\n\
+      \    digest_bytes (Bytes.concatHeap [d, c, b, a, c], 7)\n\
+       | _ => 0\n";
+    concatenation_of "a concatenation of concatenations"
+      "fun main () = digest_bytes (Bytes.concatHeap [Bytes.concatHeap (listed ([3, 40], 1)), \
+       made (7, 100), Bytes.concatHeap []], 7)\n";
+    concatenation_of "a concatenation in a region"
+      "fun f parts = region r limit 512 in digest_bytes (Bytes.concatIn (r, parts), 7) end\n\
+       fun main () = f (listed ([31, 0, 70, 2], 11))\n";
+    concatenation_of "a concatenation in a region of parts in regions"
+      "fun f (a : u8, b : u16) = region r limit 512 in\n\
+      \  let val x = Bytes.buildIn (r, <<a:u8, b:u16>>)\n\
+      \      val y = Bytes.concatIn (r, (x :: ((made (3, 9) :: ((x :: []) at r)) at r)) at r)\n\
+      \  in region s limit 256 in digest_bytes (Bytes.concatIn (s, (y :: ((x :: ((y :: []) at s)) at s)) at s), 7) end end end\n\
+       fun main () = f (0w200, 0w40000)\n";
+    concatenation_of "a concatenation in the heap of parts in a region"
+      "fun f (a : u8, b : u16) = region r limit 512 in\n\
+      \  let val x = Bytes.buildIn (r, <<a:u8, b:u16>>)\n\
+      \  in Bytes.concatHeap ((x :: ((made (3, 9) :: ((x :: []) at r)) at r)) at r) end end\n\
+       fun main () = digest_bytes (f (0w200, 0w40000), 7)\n";
+    concatenation_of "a concatenation in a loop, its last value kept"
+      "fun go (0, b : bytes, h : int) = digest_bytes (b, h)\n\
+      \  | go (n : int, b : bytes, h : int) =\n\
+      \      go (n - 1, Bytes.concatHeap [made (n, n), b, made (2, h)], digest_bytes (b, h))\n\
+       fun main () = go (6, made (4, 0), 7)\n";
+    concatenation_of "a concatenation given as a value"
+      "fun apply (f, xs) = f xs\n\
+       val join = Bytes.concatHeap\n\
+       fun digest_all ([], h) = h | digest_all (b :: rest, h) = digest_all (rest, digest_bytes (b, h))\n\
+       fun main () = digest_all (List.map join [listed ([3, 4], 1), [], listed ([40], 2)], \
+       digest_bytes (apply (join, listed ([33, 2], 5)), 7))\n";
+    concatenation_of "a concatenation at build time"
+      "val table = Bytes.concatHeap [Bytes.buildHeap <<1:u8, 2:u16>>, Bytes.buildHeap <<>>, Bytes.buildHeap <<0xAABBCCDD:u32>>]\n\
+       fun main () = digest_bytes (table, 7) + digest_bytes (Bytes.concatHeap [table, made (3, 1), table], 9)\n";
+    concatenation_of "concatenations of one list in both places"
+      "fun f parts = digest_bytes (Bytes.concatHeap parts, region r limit 512 in \
+       digest_bytes (Bytes.concatIn (r, parts), 7) end)\n\
+       fun main () = f (listed ([1, 50, 3], 77))\n";
+    concatenation_of "a concatenation as long as a byte string"
+      (long_constants
+     ^ "fun main () = case Bytes.concatHeap [rest, half] of\n\
+       \  <<_:bytes(262128), x:u32, y:u32>> => U32.toInt (x * 0w16 + y) | _ => 0\n");
+    concatenation_of ~outcome:Fault "a part whose own field is out of range"
+      "fun part (x : u8) = Bytes.buildHeap <<x:u4, 0:u4>>\n\
+       fun main () = digest_bytes (Bytes.concatHeap [part 0w3, part 0w16], 7)\n";
+  ]
+
+let refused_concatenations : (Isa.fault * (string * string)) list =
+  let refused (fault : Isa.fault) name body =
+    let { name; text; outcome = _ } = concatenation_of name body in
+    (fault, (name, text))
+  in
+  [
+    refused Object_too_large "a concatenation past a byte string's limit"
+      (long_constants ^ "fun main () = digest_bytes (Bytes.concatHeap [half, half], 7)\n");
+    (* Every length together leaves int. *)
+    refused Object_too_large "a concatenation whose lengths together leave int"
+      (long_constants
+     ^ "fun copies (0, l) = l | copies (n : int, l) = copies (n - 1, full :: l)\n\
+        val many = copies (8300, [])\n\
+        fun main () = digest_bytes (Bytes.concatHeap many, 7)\n");
+    refused Object_too_large "a concatenation past the limit in a region without room"
+      (long_constants
+     ^ "fun main () = region r limit 64 in digest_bytes (Bytes.concatIn (r, [half, half]), 7) end\n");
+    refused Region_limit "a concatenation past its region's limit"
+      "fun f parts = region r limit 64 in digest_bytes (Bytes.concatIn (r, parts), 7) end\n\
+       fun main () = f (listed ([30, 30], 11))\n";
+  ]
+
+type destination = In_heap | In_region
+
+let concatenation destination ~times ~parts ~bytes =
+  let once =
+    match destination with
+    | In_heap -> "case Bytes.concatHeap parts of <<>> => n | _ => n + 1"
+    | In_region ->
+        "region r limit 4000 in case Bytes.concatIn (r, parts) of <<>> => n | _ => n + 1 end"
+  in
+  part_makers
+  ^ Printf.sprintf
+      "fun copies (0, _, l) = l | copies (n : int, b : bytes, l) = copies (n - 1, b, b :: l)\n\
+       fun again (0, _, n) = n\n\
+      \  | again (times : int, parts, n) = again (times - 1, parts, %s)\n\
+       fun main () = again (%d, copies (%d, made (%d, 1), []), 0)\n"
+      once times parts bytes
+
 (* --- Generated builds *)
 
 type field = { width : int; signed : bool; little : bool }

@@ -645,8 +645,9 @@ type build_time = Runs | State of string | No_value
    result from its operands alone, or faults, the evaluator's own vector
    primitives included; those over refs and arrays create, read or
    update state, which a top-level value may not hold or depend on.  The
-   operations only a builder's body reaches have [No_value]: the reference
-   semantics has no array with an element that holds no value yet, so applying
+   operations only a primitive's body reaches have [No_value]: the reference
+   semantics has no array with an element that holds no value yet, and no
+   byte string whose bytes are not all written, so applying
    one, at build time or at run time, is a defect of the compiler. *)
 let at_build_time : Primitive.t -> build_time = function
   | Overloaded (Operator _ | Negate _ | Absolute _) -> Runs
@@ -656,8 +657,10 @@ let at_build_time : Primitive.t -> build_time = function
       | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
       | Integer_to_float _ | Float_to_integer _ | Vector_from_list
       | Vector_from_list_in | Vector_tabulate | Vector_tabulate_in | Vector_sub
-      | Vector_length | String_to_bytes | String_of_bytes | Bytes_length
-      | Bytes_read _ | Bytes_slice | String_append ) ->
+      | Vector_length | String_to_bytes | String_of_bytes | Strings_to_bytes
+      | Bytes_length | Bytes_read _ | Bytes_slice | String_append
+      | Bytes_limit | Object_too_large_fault
+      | Bytes_concat | Bytes_concat_in ) ->
       Runs
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
@@ -668,7 +671,10 @@ let at_build_time : Primitive.t -> build_time = function
   | Named Array_sub -> State "reading an array"
   | Named Array_update -> State "updating an array"
   | Named Array_length -> State "reading an array's length"
-  | Named (Array_zeroed | Array_zeroed_in | Freeze) -> No_value
+  | Named
+      ( Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in | Bytes_copy
+      | Bytes_seal | Bytes_seal_in ) ->
+      No_value
 
 (* [~] or [abs] at its number type: the integer operation, which may
    fault, or the float one, a bit operation on the pattern. *)
@@ -756,6 +762,22 @@ let tabulated_vector run ~apply span home length f : Value.t =
   let element i = stored span Vector_element (apply f (Value.Integer (Exact.of_int i))) in
   Vector { elements = Iarray.init length element; stamp = stamp run; home }
 
+let byte_length bits = Bit_string.length bits / 8
+
+(* The bytes of [parts], one after another, in a value of their own.  A
+   step for each byte, taken before the value is made. *)
+let joined_bytes run span parts =
+  charge run span (List.fold_left (fun total part -> total + byte_length part) 0 parts);
+  Bit_string.of_bytes (String.concat "" (List.map Bit_string.bytes parts))
+
+(* [Bytes.concatHeap] and [Bytes.concatIn]: the parts of [list] joined in
+   list order, in a value placed at [home].  A step per part and one per
+   byte. *)
+let concatenated_bytes run span home list : Value.t =
+  charge run span (list_length span list);
+  let parts = List.map (fun part -> fst (bit_string_of span part)) (list_elements span list) in
+  Bit_string { bits = joined_bytes run span parts; home }
+
 (* A named primitive's value.  [apply f x] applies a function value, for
    the primitives that take a function, [Vector.tabulate],
    [Vector.tabulateIn] and [Array.tabulate]; a primitive
@@ -790,6 +812,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       | None -> Internal_error.at span "Eval: a u8 outside 0 to 255")
   | Bounds_fault -> stop_at span (Fault Bounds)
   | Unreachable_fault -> stop_at span (Fault Unreachable)
+  | Object_too_large_fault -> stop_at span (Fault Object_too_large)
   | Deref -> ((cell_of span arg).contents :> Value.t)
   | Assign ->
       let target, value = operands span arg in
@@ -834,8 +857,14 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
           unit
       | _ -> not_a span "a triple")
   | Array_length -> Integer (Exact.of_int (Array.length (slots_of span arg)))
-  | Array_zeroed | Array_zeroed_in | Freeze ->
+  | Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in | Bytes_copy
+  | Bytes_seal | Bytes_seal_in ->
       Internal_error.at span "Eval: a body-only primitive past primitive_result"
+  | Bytes_limit -> Integer (Exact.of_int (Core_ir.string_bits_max / 8))
+  | Bytes_concat -> concatenated_bytes run span Global arg
+  | Bytes_concat_in ->
+      let region, list = operands span arg in
+      concatenated_bytes run span (Local (region_of span region)) list
   | Vector_from_list -> vector_of_list run span Global arg
   | Vector_from_list_in -> (
       match Iarray.to_list (record_fields span arg) with
@@ -863,8 +892,15 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   | String_of_bytes ->
       let bits, home = bit_string_of span arg in
       String { bits; home }
+  | Strings_to_bytes ->
+      charge run span (list_length span arg);
+      let bytes text : Value.t =
+        let bits, home = string_of span text in
+        Bit_string { bits; home }
+      in
+      list_value run (List.map bytes (list_elements span arg))
   | Bytes_length ->
-      Integer (Exact.of_int (Bit_string.length (fst (bit_string_of span arg)) / 8))
+      Integer (Exact.of_int (byte_length (fst (bit_string_of span arg))))
   | Bytes_read into ->
       let value, index = operands span arg in
       let bits, _ = bit_string_of span value in
@@ -877,7 +913,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       match Iarray.to_list (record_fields span arg) with
       | [ value; start; count ] ->
           let bits, home = bit_string_of span value in
-          let size = Bit_string.length bits / 8 in
+          let size = byte_length bits in
           let at = checked_index span ~length:(size + 1) start in
           let count = checked_index span ~length:(size - at + 1) count in
           Bit_string
@@ -885,10 +921,8 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       | [] | [ _ ] | [ _; _ ] | _ :: _ :: _ :: _ :: _ -> not_a span "a triple")
   | String_append ->
       let a, b = operands span arg in
-      let a = fst (string_of span a) and b = fst (string_of span b) in
-      (* A step for each byte, taken before the text is made, as a build's. *)
-      charge run span ((Bit_string.length a + Bit_string.length b) / 8);
-      String { bits = Bit_string.of_bytes (Bit_string.bytes a ^ Bit_string.bytes b); home = Global }
+      let parts = [ fst (string_of span a); fst (string_of span b) ] in
+      String { bits = joined_bytes run span parts; home = Global }
   | Float_equal format ->
       let a, b = operands span arg in
       bool
@@ -917,7 +951,7 @@ let primitive_result run ~apply span (primitive : Primitive.t) arg =
   | No_value ->
       Internal_error.at span
         "Eval: a body-only primitive applied; the evaluator computes a \
-         builder itself and runs no body"
+         primitive itself and runs no body"
   | Runs | State _ -> ());
   match primitive with
   | Overloaded overload -> overload_result run span overload arg

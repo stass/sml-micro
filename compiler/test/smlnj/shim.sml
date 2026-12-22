@@ -173,6 +173,10 @@ structure Shim = struct
      oracle runs names one, and these only let the Basis load. *)
   fun regionOnly _ = raise Fail "a region primitive applied"
 
+  (* The operations of the `bytes` type, which SML lacks: no program the
+     oracle runs names one, and these only let the Basis load. *)
+  fun bytesOnly _ = raise Fail "a primitive of bytes values applied"
+
   (* binary64 through its big-endian bytes. *)
   fun f64ToBits r =
     Word8Vector.foldl

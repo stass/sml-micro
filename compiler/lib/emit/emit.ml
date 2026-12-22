@@ -324,8 +324,8 @@ type object_bytes = Of_shape | Of_build of int option
 
 (* Where [operation] places the object it allocates, if it allocates
    one, and that object's bytes where the operation alone fixes them, as a
-   build of a constant length does: [None] for an operation that allocates
-   nothing. *)
+   build of a constant length does and the reserve of a concatenation does
+   not: [None] for an operation that allocates nothing. *)
 let destination (operation : Ssa_ir.operation) :
     (Core_ir.array_placement * object_bytes) option =
   match operation with
@@ -338,12 +338,15 @@ let destination (operation : Ssa_ir.operation) :
   | Compute (New_array { placement; _ }) -> Some (placement, Of_shape)
   | Compute (Build build) ->
       Some (Core_ir.placed build.placement, Of_build (Core_ir.build_object_bytes build))
+  | Compute (Build_step (Reserve { placement; length = _ })) ->
+      Some (Core_ir.placed placement, Of_build None)
   | Compute
       ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Read_ref _ | Write_ref _
       | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Match _
-      | Decide _ | Region_block _ )
+      | Load_window _ | Reverse_bytes _ | Check_field _
+      | Build_step (Copy _ | Seal _)
+      | Match _ | Decide _ | Region_block _ )
   | Load_field _ | Enter_region _ | Leave_region _ ->
       None
 
@@ -426,7 +429,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
           | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
           | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
           | Freeze _ | Read_element _ | Write_element _ | Length _
-          | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
+          | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _
           | Decide _ | Region_block _ )
       | Load_field _ | Enter_region _ | Leave_region _ ->
           ());
@@ -476,7 +479,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
       | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
       | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ )
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ )
   | Load_field _ | Enter_region _ | Leave_region _ ->
       Internal_error.at (Place.span instruction.place) "emission met a call slot of no call"
 

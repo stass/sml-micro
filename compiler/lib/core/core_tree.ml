@@ -53,7 +53,7 @@ let sub_blocks (c : Core_ir.computation) =
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ ->
       []
 
 let bit_patterns patterns =
@@ -96,6 +96,7 @@ let own_uses (c : Core_ir.computation) =
   | Construct { payload; constructor = _; placement = _ } -> plain payload
   | New_ref { contents; placement = _ } -> plain contents
   | Build build -> plain (Core_ir.build_operands build)
+  | Build_step step -> plain (Core_ir.build_step_operands step)
   | Read_ref { ref; leaf = _ } -> plain [ ref ]
   | Write_ref { ref; value; leaf = _ } -> plain [ ref; value ]
   | New_array { length; initial; placement = _ } -> plain (length :: initial)
@@ -134,7 +135,7 @@ let opens_region block =
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
       | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ ->
           false)
     (bindings block)
 

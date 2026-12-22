@@ -1,0 +1,13 @@
+item(id: :concat_seeds_by_hand, title: "Most seeded faults of a concatenation's body were tried by hand and are in no suite", severity: :low) {
+  body(text: """
+    Design section 7 names a seed beside each counting test of a concatenation. The suites hold
+    the dropped root map (differential.ml, concat_root_seed_caught), the chunk copied again after
+    a pause (the runtime's bulk copy tests) and the checker's refusals (test_ssa.ml). Each of
+    these was planted in basis/bytes.sml by hand and failed the differential test: repeated
+    builds of two parts, a third traversal of the list, a part copied in two operations, a part
+    copied that the total does not count, a part left out, the lengths added to the end of the
+    list before the limit is tested. A copy that skips an empty part cannot be written: its
+    test is refused inside an open build. The Basis is embedded when the compiler is built, so
+    a suite can plant a body only once the driver takes the Basis's text from its caller.
+    """).
+}

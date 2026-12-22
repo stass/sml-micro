@@ -108,6 +108,11 @@ type build = {
 (* [body] labels both a rule's block and a region block's. *)
 [@@@warning "-duplicate-definitions"]
 
+type build_step =
+  | Reserve of { placement : placement; length : operand }
+  | Copy of { owner : operand; offset : operand; length : operand }
+  | Seal of { placement : placement }
+
 type computation =
   | Operation of {
       operation : Infix.operation;
@@ -151,6 +156,7 @@ type computation =
   | Reverse_bytes of { at : Types.integer; count : int; operand : operand }
   | Check_field of { at : Types.integer; field : Types.integer_form; operand : operand }
   | Build of build
+  | Build_step of build_step
   | Match of { subjects : operand list; rules : rule list }
   | Decide of { joins : join list; tree : tree }
   | Region_block of region_block
@@ -277,7 +283,20 @@ let new_zeroed_array (_ : Core_name.authority) ~placement ~length ~element =
 let build (_ : Core_name.authority) ~placement ~string ~length ~fields =
   Build { placement; string; length; fields }
 
+let reserve (_ : Core_name.authority) ~placement ~length =
+  Build_step (Reserve { placement; length })
+
+let copy_view (_ : Core_name.authority) ~owner ~offset ~length =
+  Build_step (Copy { owner; offset; length })
+
+let seal (_ : Core_name.authority) ~placement = Build_step (Seal { placement })
+
 let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
+
+let build_step_operands = function
+  | Reserve { length; placement = _ } -> [ length ]
+  | Copy { owner; offset; length } -> [ owner; offset; length ]
+  | Seal { placement = _ } -> []
 
 let build_operands { length; fields; placement = _; string = _ } =
   let field = function
@@ -436,7 +455,7 @@ let rebuild_sub_blocks ~guard:in_guard f computation =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ ->
       computation
 
 let with_bindings f { bindings; result } = { bindings = f bindings; result }
@@ -503,6 +522,13 @@ let map_operands f computation =
         | Zeros count -> Zeros (f count)
       in
       Build { placement; string; length = f length; fields = List.map field fields }
+  | Build_step step ->
+      Build_step
+        (match step with
+        | Reserve { placement; length } -> Reserve { placement; length = f length }
+        | Copy { owner; offset; length } ->
+            Copy { owner = f owner; offset = f offset; length = f length }
+        | Seal _ as step -> step)
   | Match { subjects; rules } ->
       let subjects = fs subjects in
       let rule { patterns; guard; body } =
@@ -541,6 +567,10 @@ let rec renamed_in ~from ~into block =
         in
         New_array { placement; length; initial }
     | Build ({ placement = p; _ } as build) -> Build { build with placement = placement p }
+    | Build_step (Reserve { placement = p; length }) ->
+        Build_step (Reserve { placement = placement p; length })
+    | Build_step (Seal { placement = p }) -> Build_step (Seal { placement = placement p })
+    | Build_step (Copy _) as computation -> computation
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
     | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Match _ | Decide _
@@ -608,7 +638,7 @@ let copy_block names block ~free ~step =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ ->
         map_operands operand computation
   and copy_rule { patterns; guard; body } =
     let patterns = List.map copy_pattern patterns in
@@ -691,7 +721,7 @@ let body_in_place (callee : func) call =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Call_value _ | Construct _
     | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
         invalid_arg "Core_ir.body_in_place: not a direct call"
   in
   if not (Core_name.same_func called callee.name) then

@@ -37,6 +37,7 @@ type invariant =
   | Declared
   | Leaf_computation
   | Whole_build
+  | Open_build
   | Exact_edges
   | Exact_leaves
   | One_entry
@@ -95,6 +96,7 @@ let invariant_name = function
   | Declared -> "declared"
   | Leaf_computation -> "leaf computation"
   | Whole_build -> "whole build"
+  | Open_build -> "open build"
   | Exact_edges -> "exact edges"
   | Exact_leaves -> "exact leaves"
   | One_entry -> "one entry"
@@ -438,7 +440,7 @@ let scalar_operands (computation : Core_ir.computation) =
       [ operand ]
   | Load_window { owner; offset; _ } -> [ owner; offset ]
   | Fault _ | Call _ | Fn _ | Call_value _ | Call_with_environment _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Build _ | Match _ | Decide _ | Region_block _ ->
+  | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
       []
 
 (* An operation, an integer operation, a conversion, a window load, a
@@ -610,6 +612,19 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
       (match Core_check.build_fault ~type_of:(operand_type cx scope span) build with
       | Some what -> fail Whole_build span what
       | None -> check_gives span ~defined:instruction.defined Core_ir.view_leaves)
+  | Build_step step -> (
+      let operands = leaves cx scope span ~what:"the build step's operands" in
+      match step with
+      | Reserve { placement; length } ->
+          check_placement scope span placement;
+          operands [ Core_check.index_type ] [ length ];
+          gives []
+      | Copy { owner; offset; length } ->
+          operands Core_ir.view_leaves [ owner; offset; length ];
+          gives []
+      | Seal { placement } ->
+          check_placement scope span placement;
+          gives Core_ir.view_leaves)
   | Call { callee; region; arguments; contract = _ } ->
       gives
         (direct_call cx scope span callee
@@ -932,6 +947,80 @@ let region_stacks (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
   visit 0 base;
   Array.map (Option.value ~default:base) stacks
 
+(* The open build *)
+
+let same_placement (a : Core_ir.placement) (b : Core_ir.placement) =
+  match (a, b) with
+  | Heap, Heap -> true
+  | In a, In b -> Core_name.same_region a b
+  | Heap, In _ | In _, Heap -> false
+
+(* What an instruction is to an open build. *)
+type build_part =
+  | Opens of Core_ir.placement
+  | Goes_on  (* a copy, which only an open build admits *)
+  | Closes of Core_ir.placement
+  | Field_load
+  | Elsewhere  (* any other instruction, which no open build admits *)
+
+let build_part (operation : Ssa_ir.operation) =
+  match operation with
+  | Load_field _ -> Field_load
+  | Enter_region _ | Leave_region _ -> Elsewhere
+  | Compute computation -> (
+      match computation with
+      | Build_step (Reserve { placement; length = _ }) -> Opens placement
+      | Build_step (Copy _) -> Goes_on
+      | Build_step (Seal { placement }) -> Closes placement
+      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+      | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
+      | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
+      | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _
+      | Build _ | Match _ | Decide _ | Region_block _ ->
+          Elsewhere)
+
+(* [open_build state instruction]: the placement of the build open after
+   [instruction], where [state] is that of the one open before it.  While
+   one is open only field loads and copies run, so nothing there creates,
+   collects, moves a frontier, calls or faults but a copy. *)
+let open_build state (instruction : Ssa_ir.instruction) =
+  let refuse what = fail Open_build (Place.span instruction.place) what in
+  match (state, build_part instruction.operation) with
+  | None, Opens placement -> Some placement
+  | None, (Goes_on | Closes _) -> refuse "a copy or a seal where no build is open"
+  | None, (Field_load | Elsewhere) -> None
+  | Some _, (Goes_on | Field_load) -> state
+  | Some opened, Closes placement ->
+      if same_placement opened placement then None
+      else refuse "a seal of a build that its reserve opened at another placement"
+  | Some _, (Opens _ | Elsewhere) ->
+      refuse "an instruction other than a field load or a copy while a build is open"
+
+(* [check_open_builds blocks] ([Open_build]): from the entry, where no
+   build is open, every edge into a block arrives with the same build open
+   or with none, and the function ends only where none is. *)
+let check_open_builds (blocks : Ssa_ir.block array) =
+  let states = Array.make (Array.length blocks) None in
+  let rec visit label state =
+    let block = blocks.(label) in
+    match states.(label) with
+    | Some known when Option.equal same_placement known state -> ()
+    | Some _ ->
+        fail Open_build (Place.span block.place)
+          (Printf.sprintf "block %d is entered with different states of the open build" label)
+    | None -> (
+        states.(label) <- Some state;
+        let state = List.fold_left open_build state block.instructions in
+        match (state, block.terminator) with
+        | ( Some _,
+            ( Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
+            | Fault _ ) ) ->
+            fail Open_build (Place.span block.place) "the function ends while a build is open"
+        | Some _, (Jump _ | Exit _ | Switch _ | Compare_branch _) | None, _ ->
+            List.iter (fun target -> visit target state) (successors block.terminator))
+  in
+  visit 0 None
+
 (* [leaves_region block]: [block] leaves a region, its first instruction
    a leave. *)
 let leaves_region (block : Ssa_ir.block) =
@@ -1020,6 +1109,7 @@ let check_function cx (func : Ssa_ir.func) =
   let { Dominators.order; idom } = dominators blocks in
   check_exits blocks;
   let stacks = region_stacks func blocks in
+  check_open_builds blocks;
   let tested = tested_cases blocks in
   let base = Option.to_list func.region in
   let children = Array.make (Array.length blocks) [] in

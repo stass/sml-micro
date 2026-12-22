@@ -76,9 +76,9 @@ type form =
       (** [New_zeroed_array] in the innermost region, the one its region
           argument names *)
   | Freeze  (** one freeze of the array a builder's body has filled *)
-  | Same_view
-      (** a conversion between [string] and [bytes]: no computation, the
-          leaves of the operand *)
+  | Same_leaves
+      (** a conversion between [string] and [bytes], or between lists of
+          them: no computation, the leaves of the operand *)
   | View_length  (** the bytes of a view, from its length in bits *)
   | View_read of Types.integer
       (** the big-endian integer at a byte index of a view: the index
@@ -88,6 +88,18 @@ type form =
           offset and the length computed; nothing is loaded *)
   | Append_views
       (** one build in the heap of the bytes of two views, each copied *)
+  | Bytes_limit  (** the constant count of bytes a byte string holds at most *)
+  | Bytes_reserve
+      (** a concatenation's reserve in the heap, of its count of bytes in
+          bits *)
+  | Bytes_reserve_in
+      (** [Bytes_reserve] in the innermost region, the one its region
+          argument names *)
+  | Bytes_copy  (** one bulk copy of a view into the open build *)
+  | Bytes_seal  (** the seal of a build in the heap *)
+  | Bytes_seal_in
+      (** the seal of a build in the innermost region, the one its region
+          argument names *)
   | Body of string
       (** no computation: the Basis function of this name, the
           primitive's body, which Write_back puts in place of every use

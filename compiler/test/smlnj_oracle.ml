@@ -486,7 +486,12 @@ let primitive_value (named : Primitive.named) =
   | Array_sub -> "NJ.Array.sub"
   | Array_update -> "NJ.Array.update"
   | Array_length -> "NJ.Array.length"
-  | Array_zeroed | Array_zeroed_in | Freeze -> "Shim.bodyOnly"
+  | Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in | Bytes_copy
+  | Bytes_seal | Bytes_seal_in ->
+      "Shim.bodyOnly"
+  | Bytes_limit | Object_too_large_fault -> "Shim.bytesOnly"
+  | Bytes_concat -> "NJ.Word8Vector.concat"
+  | Bytes_concat_in -> "Shim.regionOnly"
   | Vector_from_list -> "NJ.Vector.fromList"
   | Vector_tabulate -> "NJ.Vector.tabulate"
   | Vector_from_list_in | Vector_tabulate_in -> "Shim.regionOnly"
@@ -494,6 +499,7 @@ let primitive_value (named : Primitive.named) =
   | Vector_length -> "NJ.Vector.length"
   | String_to_bytes -> "NJ.Byte.stringToBytes"
   | String_of_bytes -> "NJ.Byte.bytesToString"
+  | Strings_to_bytes -> "NJ.List.map NJ.Byte.stringToBytes"
   | Bytes_length -> "NJ.Word8Vector.length"
   | Bytes_read into -> "Shim.bytesRead " ^ integer into
   | Bytes_slice -> "Shim.bytesSlice"

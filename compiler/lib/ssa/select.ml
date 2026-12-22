@@ -747,6 +747,22 @@ let created layout subject contents =
       shape = Some (Allocated subject);
     }
 
+(* The step that opens a build of [string] at [placement], of the bits that
+   [length] counts, the one that writes the bits of the view whose three
+   words start at [view], and the one that ends it, its view at the result. *)
+let reserve_step (placement : Core_ir.placement) (string : Core_ir.view_type) length =
+  let opcode : Isa.opcode =
+    match placement with Heap -> Opcode_build | In _ -> Opcode_buildr
+  in
+  let shape : Image.builtin_shape =
+    match string with Bytes_view -> Byte_string | Bits_view -> Bit_string
+  in
+  { opcode; a = length; second = Immediate (Image.builtin_shape_info shape).id }
+
+let copy_step view = { opcode = Opcode_putv; a = view; second = Immediate 0 }
+
+let seal_step = { opcode = Opcode_seal; a = Result_word 0; second = Immediate 0 }
+
 (* A build: its reserve, one write a field and its seal, in one sequence.
    What a step reads is in slots before the reserve, so nothing loads or
    moves a word while the build is open: the three words of a copied view
@@ -792,7 +808,7 @@ let build (scratch : scratch) (build : Core_ir.build) =
     match field with
     | Integer_bits { value; width } -> integer value width
     | Copied { owner; offset; length } ->
-        { opcode = Opcode_putv; a = in_scratch [ owner; offset; length ]; second = Immediate 0 }
+        copy_step (in_scratch [ owner; offset; length ])
     | Zeros count -> (
         match Core_ir.constant_integer count with
         | Some width when width >= 1 && width <= 2 * Isa.slot_bits ->
@@ -801,17 +817,8 @@ let build (scratch : scratch) (build : Core_ir.build) =
         | Some _ | None -> { opcode = Opcode_putz; a = first_slot count; second = Immediate 0 })
   in
   let writes = List.map write build.fields in
-  let reserve =
-    let opcode : Isa.opcode =
-      match build.placement with Heap -> Opcode_build | In _ -> Opcode_buildr
-    in
-    let shape : Image.builtin_shape =
-      match build.string with Bytes_view -> Byte_string | Bits_view -> Bit_string
-    in
-    { opcode; a = length; second = Immediate (Image.builtin_shape_info shape).id }
-  in
-  let seal = { opcode = Opcode_seal; a = Result_word 0; second = Immediate 0 } in
-  { nothing with scratch = loaded scratch; steps = (reserve :: writes) @ [ seal ] }
+  let reserve = reserve_step build.placement build.string length in
+  { nothing with scratch = loaded scratch; steps = (reserve :: writes) @ [ seal_step ] }
 
 let leaf ~exchanged layout (computation : Core_ir.computation) =
   let scratch = { layout; exchanged; loaded = []; words = 0 } in
@@ -981,6 +988,15 @@ let leaf ~exchanged layout (computation : Core_ir.computation) =
       in
       Selected { nothing with scratch = loaded scratch; steps }
   | Build fields -> Selected (build scratch fields)
+  | Build_step (Reserve { placement; length }) ->
+      let length = from_slot scratch length 0 in
+      let steps = [ reserve_step placement Bytes_view length ] in
+      Selected { nothing with scratch = loaded scratch; steps }
+  | Build_step (Copy { owner; offset; length }) ->
+      let view = load scratch owner in
+      List.iter (fun leaf -> ignore (load scratch leaf)) [ offset; length ];
+      Selected { nothing with scratch = loaded scratch; steps = [ copy_step (Scratch view) ] }
+  | Build_step (Seal { placement = _ }) -> Selected { nothing with steps = [ seal_step ] }
   | Call _ | Call_value _ | Call_with_environment _ -> By_convention
   | Fault _ | Match _ | Decide _ | Region_block _ ->
       Internal_error.unlocated "selection met a computation that is not a leaf"
@@ -1063,7 +1079,7 @@ let infix (operation : Ssa_ir.operation) =
       | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
       | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
           None)
   | Load_field _ | Enter_region _ | Leave_region _ -> None
 
@@ -1151,7 +1167,7 @@ let leaf_window (computation : Core_ir.computation) =
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
   | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Fn _ | Fault _ | Match _ | Decide _ | Region_block _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Fn _ | Fault _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let call_window (operation : Ssa_ir.operation) =

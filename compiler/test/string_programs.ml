@@ -120,6 +120,16 @@ let written_programs =
       \  type t = string\n\
       \  fun make s = s ^ \"!\" end\n\
        fun main () = bit (Name.make \"a\" = Name.make \"a\") * 2 + bit (Name.make \"a\" <> Name.make \"b\")\n";
+    program "the texts of a list joined"
+      "val greeting = String.concat [\"hello\", \", \", \"\", \"world\"]\n\
+       fun digits (n, l) = if n = 0 then l else digits (n div 10, substring (\"0123456789\", n mod 10, 1) :: l)\n\
+       fun held (x : u16) = region r limit 128 in\n\
+      \  case String.fromBytes (Bytes.buildIn (r, <<x:u16>>)) of\n\
+      \    SOME s => String.concat ((s :: ((\"-\" :: ((s :: ((substring (s, 1, 1) :: []) at r)) at r)) at r)) at r) | NONE => \"\" end\n\
+       fun main () = digest_all (greeting :: String.concat [] :: String.concat [\"\", \"\"] ::\n\
+      \  held 0wx4142 :: String.concat (digits (9081726, [])) ::\n\
+      \  String.concat [\"a\", substring (\"\\195\\169z\", 0, 2)] ::\n\
+      \  map String.concat [[\"ab\"], [\"c\", \"de\"], []], 1)\n";
     program "texts joined"
       "fun repeat (s, n) = if n = 0 then \"\" else s ^ repeat (s, n - 1)\n\
        fun main () = digest_all ([\"\" ^ \"\", \"a\" ^ \"\", \"\" ^ \"a\", \"ab\" ^ \"cde\", repeat (\"xyz\", 9),\n\
@@ -244,12 +254,20 @@ let written_programs =
   ]
   @ faulting
 
-(* Two texts of more bytes together than a byte string holds, each far
-   below it. *)
+(* Texts of more bytes together than a byte string holds, each far below
+   it. *)
 let past_the_limit =
-  digests
-  ^ "fun double (s : string, n : int) = if n = 0 then s else double (s ^ s, n - 1)\n\
-     fun main () = size (double (\"x\", 18))\n"
+  let doubled join =
+    digests
+    ^ Printf.sprintf
+        "fun double (s : string, n : int) = if n = 0 then s else double (%s, n - 1)\n\
+         fun main () = size (double (\"x\", 18))\n"
+        join
+  in
+  [
+    ("a joined text above the limit of a byte string", doubled "s ^ s");
+    ("a text of a list above the limit of a byte string", doubled "String.concat [s, s]");
+  ]
 
 (* Texts of a few characters, so that pairs share prefixes, of one, two
    and three bytes, on both sides of 128. *)
