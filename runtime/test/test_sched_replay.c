@@ -56,7 +56,6 @@ typedef struct {
 	uint32_t		 pend[SMLM_TRACE_WORKERS];
 	uint32_t		 lag;		/* ticks since the observation */
 	uint32_t		 phase;		/* ticks to the boundary */
-	uint64_t		 period;
 	bool			 stop;
 	bool			 poll_answer;
 	bool			 call_stopped;	/* the run must return */
@@ -429,24 +428,24 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
  * marks Obs.  A boundary is crossed once the ticks since the last one
  * reach its phase.
  */
-static uint64_t
+static bool
 observe(void *ctx)
 {
 	replay_t *r = ctx;
+	bool later;
 
 	if (r->obs == NULL) {
 		/* Past the trace's end the scheduler is not checked. */
 		if (!r->ended)
 			depart(r, 0, "observes where the trace does not");
-		return (r->period);
+		return (false);
 	}
-	if (r->lag >= r->phase)
-		r->period++;
+	later = r->lag >= r->phase;
 	r->lag = 0;
 	r->phase = r->obs->phase;
 	take_pend(r, r->obs, 0);
 	r->obs = NULL;
-	return (r->period);
+	return (later);
 }
 
 static bool

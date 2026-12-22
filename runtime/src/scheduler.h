@@ -10,13 +10,13 @@
  * the app; service turns, lent from the service allowance, that alternate
  * with app turns; and the mandatory queue ahead of everything.
  *
- * The decisions are pure: smlm_sched_next() reads the state and returns the
- * next step, and smlm_sched_run() is the thin loop that applies each step,
- * calling the workers, the observation and the poll through the
- * environment it is given.  spec/sched states the app rules as a model; the
- * scheduler test checks that every state the loop passes through is a state
- * of that model.  The scheduler model (spec/tla/Sched.tla) states the service
- * rules as well.
+ * The decisions are pure: after each answer of a worker and each observation
+ * one function reads the state and names everything up to the next, and
+ * smlm_sched_run() is the thin loop that applies it, calling the workers, the
+ * observation and the poll through the environment it is given.  spec/sched
+ * states the app rules as a model; the scheduler test checks that every state
+ * the loop passes through is a state of that model.  The scheduler model
+ * (spec/tla/Sched.tla) states the service rules as well.
  *
  * Fuel exists only in the grant of a run.  A turn's credit, an app's
  * deficit and allowance and the service allowance are limits on spending:
@@ -39,7 +39,7 @@
  * the host calls between runs and the engine calls from a unit or an
  * observation that makes work pending; it stops being ready only by its own
  * answer.  The mandatory queue is the engine's, and the scheduler keeps no
- * copy of whether it has work: each pass asks the environment, so no path
+ * copy of whether it has work: each decision asks the environment, so no path
  * that makes mandatory work can leave it unseen.
  */
 
@@ -154,7 +154,6 @@ struct smlm_sched {
 	smlm_sched_service_t	*service;
 	uint32_t		 ring;		/* cursor over the apps */
 	uint32_t		 round_first;	/* where the last round began */
-	uint64_t		 period;	/* the period last observed */
 	bool			 unobserved;	/* a unit since observing */
 	/*
 	 * The kind of the last turn that committed a unit, SMLM_SCHED_SLOT
@@ -196,24 +195,22 @@ struct smlm_sched_answer {
 };
 
 /*
- * What the loop applies next.  A step's kind says what the state is when it
- * is decided:
+ * A step of the loop, of which env's step is told before it is applied.  A
+ * decision names one or more, in this order:
  *
- * - DISPATCH, ROUND and IDLE: no turn in flight.
- * - PASS: a turn in flight whose worker is no longer ready.
- * - END: a turn in flight or over.
- * - POLL, ASK, HAND_OUT and GRANT: either; ASK, HAND_OUT and GRANT price
- *   or run the next unit, which is the mandatory queue's next tranche if
- *   it has work, else the pending unit of the turn's worker, else the
- *   first unit of the worker the dispatch would select, before any round
- *   starts or credit is lent.
+ * - PASS: the turn's worker is no longer ready, and the unit of another fits.
+ * - POLL: once before each hand-out and each return.
+ * - ROUND, then DISPATCH: no turn in flight, and a HAND_OUT follows.
+ * - One of END, the end of a turn in flight or over; ASK, HAND_OUT or GRANT,
+ *   which price or run the next unit; and IDLE.  The next unit is the mandatory
+ *   queue's next tranche if it has work, else the pending unit of the turn's
+ *   worker, else the first unit of the worker that a dispatch would select,
+ *   before any round starts or credit is lent.
  *
- * A pass of the loop has the scheduler model's three parts (spec/tla/Sched.tla:
- * Settle, Poll, Select).  It ends the turn if it is over, or judges it
- * once the mandatory queue has no work: END, PASS, or ASK of the turn's
- * worker.  Then POLL, once.  Then it prices the unit it would run (ASK)
- * and returns, or starts a round, dispatches and hands out.  The
- * hand-out's call, or the end of a turn, ends the pass.
+ * Between two hand-outs these are the scheduler model's three parts
+ * (spec/tla/Sched.tla: Settle, Poll, Select): END, PASS and an ASK whose cost
+ * is compared with the credit come before the poll, and an ASK whose cost is
+ * compared with what is left of the grant after it.
  */
 typedef enum smlm_sched_step_kind {
 	SMLM_SCHED_DISPATCH = 1,	/* lend an offer to a turn of worker */
@@ -229,10 +226,12 @@ typedef enum smlm_sched_step_kind {
 
 struct smlm_sched_step {
 	smlm_sched_step_kind_t	kind;
-	smlm_sched_worker_t	worker;	/* DISPATCH, ASK, HAND_OUT, PASS */
-	bool			round;	/* ASK with no turn: the priced unit
-					   runs in the round the dispatch
-					   starts (for the trace) */
+	smlm_sched_worker_t	worker;	/* whose unit or turn it is, where it
+					   has one; for an END, the worker
+					   whose unit does not fit, if any */
+	bool			round;	/* ASK, HAND_OUT, GRANT: the unit is
+					   the first of a round its dispatch
+					   starts */
 	uint32_t		fuel;	/* the quantum; GRANT: needed */
 };
 
@@ -249,7 +248,7 @@ struct smlm_sched_step {
  *
  * The entry of a period is not reported here: an observation records it
  * between its clock reading and its admissions, inside env's observe, which
- * knows the period it returns.  The mandatory queue's tranches and
+ * decides it.  The mandatory queue's tranches and
  * service work are not reported yet (tracker trace_tranche_records).
  */
 typedef enum smlm_sched_decision_kind {
@@ -305,8 +304,9 @@ struct smlm_sched_decision {
  * more breaks the books, and one that answers a cost above the credit of every
  * turn is dispatched again and again, a poll before each.
  *
- * observe reads the clock and returns its period, which never goes back; it
- * wakes the workers the reading makes ready.  poll reads the stop flag.
+ * observe reads the clock and says whether it is in a later period than at the
+ * observation before, or than at the clock's start for the first; it wakes the
+ * workers the reading makes ready.  poll reads the stop flag.
  * decided, if not NULL, is told each decision once it is applied; it reads
  * nothing back, so what it does changes no decision.  step, if not NULL, is
  * told every step before it is applied, for a test to follow the loop.
@@ -315,7 +315,7 @@ struct smlm_sched_env {
 	void		*ctx;
 	smlm_sched_answer_t (*call)(void *ctx, smlm_sched_worker_t worker,
 	    smlm_fuel_t quantum);
-	uint64_t	(*observe)(void *ctx);
+	bool		(*observe)(void *ctx);
 	bool		(*poll)(void *ctx);
 	bool		(*mandatory)(void *ctx);
 	void		(*decided)(void *ctx, const smlm_sched_decision_t *d);
@@ -340,9 +340,9 @@ struct smlm_sched_result {
 /*
  * Sets up s over apps[0, app_count), the ring in that order, and service,
  * with empty books, every allowance its cap, every cursor at 0, no worker
- * ready.  False, writing nothing, when the
- * configuration breaks a rule of the scheduler: 1 <= MAXSTEP <= Q, a weight of 1 to SMLM_SCHED_WEIGHT_MAX, a cap of 0 or at
- * least MAXSTEP, no app.
+ * ready.  False, writing nothing, when the configuration breaks a rule of the
+ * scheduler: 1 <= MAXSTEP <= Q, a weight of 1 to SMLM_SCHED_WEIGHT_MAX, a cap
+ * of 0 or at least MAXSTEP, at least one app.
  */
 bool		smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
     smlm_sched_app_t *apps, uint32_t app_count,
@@ -358,19 +358,34 @@ bool		smlm_sched_wake(smlm_sched_t *s, uint32_t app, uint32_t slot);
 bool		smlm_sched_wake_source(smlm_sched_t *s, uint32_t source);
 
 /*
- * The next step, from the state, what is left of the grant, whether the
- * pass has polled and whether the mandatory queue has work.
+ * Whether anything is runnable between two runs: the mandatory queue's work,
+ * as mandatory says, a turn in flight, or one that can be dispatched.
  */
-smlm_sched_step_t smlm_sched_next(const smlm_sched_t *s, uint32_t left,
-    bool polled, bool mandatory);
+bool		smlm_sched_runnable(const smlm_sched_t *s, bool mandatory);
 
 /*
- * Runs on a grant until a step returns.  The entry observation comes
+ * Runs on a grant until a decision returns.  The entry observation comes
  * first; a saved turn resumes with its credit and worker, whatever the
  * grant, once the mandatory queue has no work.  spent + left = grant at
  * the return.
  */
 smlm_sched_result_t smlm_sched_run(smlm_sched_t *s,
     const smlm_sched_env_t *env, smlm_fuel_t grant);
+
+#ifdef SMLM_SCHED_COUNTED
+/*
+ * What the decisions of a counting build did.  The test that is built so
+ * defines the object, clears it and reads it.
+ */
+typedef struct smlm_sched_work smlm_sched_work_t;
+struct smlm_sched_work {
+	uint32_t	decisions;
+	uint32_t	selections;	/* of a worker to dispatch */
+	uint32_t	visits;		/* of an app by a selection */
+	uint32_t	grants;		/* visits of an app by a round */
+	uint32_t	probes;		/* of a ready bit by a search */
+};
+extern smlm_sched_work_t smlm_sched_work;
+#endif
 
 #endif

@@ -28,7 +28,7 @@
  * credit and no cursor ("paid from the grant alone"), a hand-out follows a
  * poll and is all that its worker may spend, what is left and in a turn no
  * more than the credit, and a
- * pass does no more uncharged work than the scheduler's costs allow
+ * run does no more uncharged work between two hand-outs than its bounds allow
  * (the counting test): two askings of a cost, one end of a turn, one
  * dispatch, one round, one pass of a remainder.
  */
@@ -103,6 +103,7 @@ typedef struct {
 	uint32_t		mq_len;
 	uint64_t		clock;		/* fuel committed */
 	uint64_t		observed;	/* the engine's clock value */
+	uint64_t		period;		/* the last it entered */
 	uint64_t		period_len;	/* 0: one period */
 	uint32_t		window;		/* a worker polls after each */
 	uint32_t		stop_draw;	/* a worker's poll to stop; 0 none */
@@ -308,16 +309,19 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 }
 
 /* The clock is the fuel committed; a due scope and a record wake. */
-static uint64_t
+static bool
 observe(void *ctx)
 {
 	rig_t *g = ctx;
+	uint64_t last = g->period;
 
 	g->observed = g->clock;
 	for (uint32_t i = 0; i < SOURCES; i++)
 		if (g->sources[i].records != 0)
 			smlm_sched_wake_source(&g->sched, i);
-	return (g->period_len != 0 ? g->clock / g->period_len : 0);
+	if (g->period_len != 0)
+		g->period = g->clock / g->period_len;
+	return (g->period > last);
 }
 
 static bool
@@ -335,8 +339,9 @@ mandatory(void *ctx)
 }
 
 /*
- * Counts a pass's uncharged work, records dispatches, and compares the
- * books with those before a mandatory call, which it has just applied.
+ * Counts the uncharged work since the last hand-out, records dispatches, and
+ * compares the books with those before a mandatory call, which it has just
+ * applied.
  */
 static void
 trace(void *ctx, const smlm_sched_t *s, smlm_sched_step_t step)
@@ -417,7 +422,7 @@ run(rig_t *g, uint32_t grant)
 
 	g->left = grant;
 	g->polled = false;
-	/* A pass ends at a return too. */
+	/* The count ends at a return too. */
 	memset(g->since, 0, sizeof(g->since));
 	return (smlm_sched_run(&g->sched, &env, smlm_fuel(grant)));
 }

@@ -1948,7 +1948,7 @@ each test's comment names its seed).
   checked + trap; a stopped call -> `stop_found()` (reason + trace record,
   no second load) + `SMLM_SCHED_STOPPED`, on which the scheduler returns
   STOP at once, turn saved; first hand-out arms alarm,
-  return disarms; wake 0 iff `smlm_sched_next` not IDLE; mandatory
+  return disarms; wake 0 iff `smlm_sched_runnable`; mandatory
   predicate always false), `smlm_start` wakes started processes (cannot
   fail), `smlm_request_stop`; internal `smlm_engine_layout(cfg, limit, ...)` =
   the one size computation (limit = target SIZE_MAX; tests pass
@@ -1984,13 +1984,16 @@ each test's comment names its seed).
   `SMLM_ERR_UNSUPPORTED` or stay undefined; `scheduler.h`, `sched.c` (header not `sched.h`:
   `src/` is on hosts' include paths, where glibc's `<spawn.h>` would read it for
   the system's) = M2.2a/M2.3
-  scheduler: pure `smlm_sched_next(s, left, polled, mandatory)` -> step (DISPATCH, ROUND,
-  IDLE, ASK, HAND_OUT, GRANT, END, PASS, POLL; pass = judge turn, POLL,
-  select, as G2 Settle/Poll/Select); `smlm_sched_run` = loop applying
-  steps via `smlm_sched_env_t` (worker `call(smlm_sched_worker_t)`: kind
-  SLOT (app, slot), SOURCE, MANDATORY; `observe` -> period; `poll`;
-  `mandatory` = whether the mandatory queue has work, read every pass;
-  optional `trace` told every step); workers made ready only by
+  scheduler: static pure `decide(s, left, polled, mandatory)` -> `plan_t` =
+  everything up to the next answer or observation or the end of a turn (END,
+  alone; else [PASS] [POLL] then ASK, IDLE, GRANT or [ROUND] [DISPATCH]
+  HAND_OUT); `apply` = the one function that carries a plan out, round and
+  dispatch only with their call; `smlm_sched_run` = alternates the two via
+  `smlm_sched_env_t` (worker `call(smlm_sched_worker_t)`: kind
+  SLOT (app, slot), SOURCE, MANDATORY; `observe` -> whether a later period was
+  entered, decided by the engine's `smlm_period_advance` alone; `poll`;
+  `mandatory` = whether the mandatory queue has work, read once a decision;
+  optional `step` told every step before it is applied); workers made ready only by
   `smlm_sched_wake{,_source}` (host between runs; engine from a unit or
   observation), unready only by own WAITING answer; mandatory
   queue first, paid from `left` alone, no book/cursor; service turns lent
@@ -1998,11 +2001,13 @@ each test's comment names its seed).
   (`last_kind`); a hand-out = all the worker may spend (min of credit +
   left; mandatory: left), so a turn = one call; the scheduler knows no POLL,
   the worker polls inside its call (`fuel_window.h`) + answers STOPPED ->
-  RETURN_STOP at once, nothing judged or observed; a waited worker's turn judged in `next()` (PASS/END) only
-  once the mandatory queue is empty; a cost holds only for `cost_of`;
+  RETURN_STOP at once, nothing judged or observed; a waited worker's turn judged (`judge_turn`: PASS only if the next
+  holder's unit fits, else END) once the mandatory queue is empty; a cost holds only for `cost_of`;
   books lent at dispatch, returned at END; only a call that spent fuel
   moves cursors; driven by `smlm_run`;
-  tests: `test_sched` (spec/sched oracle, apps only), `test_sched_service`
+  tests: `test_sched` (spec/sched oracle, apps only), `test_sched_counted` = it
+  over a scheduler that counts its work (`SMLM_SCHED_COUNTED`,
+  `smlm_sched_work`), `test_sched_service`
   (synthetic engine "rig": slots, scopes, mandatory queue, sources; rig
   checks overtaking, books moved by a tranche, hand-outs, pass counts),
   worker doubles pay by `double_fuel.h` (window, own poll, STOPPED; written

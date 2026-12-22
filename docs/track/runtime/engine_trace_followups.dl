@@ -1,4 +1,4 @@
-item(id: :engine_trace_followups, title: "Engine trace: decisions without an oracle, and four cuts from its review", severity: :medium) {
+item(id: :engine_trace_followups, title: "Engine trace: decisions without an oracle, and two cuts from its review", severity: :medium) {
   tag(name: :spec).
   body(text: """
     From the deep review of M2.5c3b (runtime/src/engine.c, sched.c):
@@ -12,15 +12,7 @@ item(id: :engine_trace_followups, title: "Engine trace: decisions without an ora
     2. smlm_ring_admitted (ring.c) trusts its caller's count and index; a wrong one reads a
        slot the producer may be writing. Make misuse impossible: smlm_ring_admit returns the
        admitted span, or the accessor checks i < count <= admitted - released.
-    3. That a period is entered is decided in two places: the engine by the end it keeps
-       (smlm_period_advance), for the period record, and apply_period by comparing the period
-       that env->observe returns with the last one. They agree because both start at 0 and
-       every observation's answer reaches apply_period. env->observe could return whether a
-       later period was entered, which drops the scheduler's period and its comparison
-       (simplify).
-    4. apply_end computes rule 3's predicate twice (the deficit drop and the verdict); one
-       verdict_of(s, a) can serve both (simplify).
-    5. engine.c's decided() maps the scheduler's cause and verdict to spec/trace's codes by
+    3. engine.c's decided() maps the scheduler's cause and verdict to spec/trace's codes by
        hand and writes 0 for a value outside them; trap there instead, or have scheduler.h's
        codes be the generated ones.
     """).

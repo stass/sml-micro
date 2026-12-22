@@ -768,16 +768,16 @@ typedef struct {
 /*
  * An observation.  It reads the port's clock once,
  * keeps the larger of the reading and the clock value, at most SMLM_CLOCK_END,
- * and returns the period of that value, which it divides for only when the
- * value has reached the end of the current one; the scheduler restores the
- * allowances when the period is a later one.  Then it admits, in queue
+ * and says whether that enters a later period, for which it divides only when
+ * the value has reached the end of the current one; the scheduler then restores
+ * the allowances.  Then it admits, in queue
  * order, what each queue's producer has published, by one load of the
  * ring's published index; it processes nothing.  Its trace records are
  * written in that order: the reading as the port gave
  * it, the period when it enters one, and for each queue that
  * admitted any its count and then each record.
  */
-static uint64_t
+static bool
 observe(void *ctx)
 {
 	run_t *run = ctx;
@@ -808,7 +808,7 @@ observe(void *ctx)
 		    &(smlm_trace_period_fields_t){
 		    .period = e->period.index });
 #endif
-	return (e->period.index);
+	return (entered);
 }
 
 /*
@@ -1069,20 +1069,6 @@ decided(void *ctx, const smlm_sched_decision_t *d)
 }
 
 /*
- * Whether anything is runnable at a return:
- * a turn in flight, whose next step is its worker's unit or its own end, or a
- * turn that can be dispatched.  The scheduler's next
- * step from the state, with the mandatory queue's work as env says, is
- * IDLE exactly when none holds.
- */
-static bool
-runnable(const smlm_engine_t *e, const smlm_sched_env_t *env)
-{
-	return (smlm_sched_next(&e->sched, UINT32_MAX, true,
-	    env->mandatory(env->ctx)).kind != SMLM_SCHED_IDLE);
-}
-
-/*
  * The engine loop, which is the scheduler's (scheduler.h), over
  * the engine as its environment.  Once the engine's time has ended a run
  * does nothing else.  Every return disarms the alarm if the run armed it
@@ -1127,7 +1113,8 @@ smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 			result.needed = r.needed.raw;
 			break;
 		}
-		if (result.reason != SMLM_RUN_ENDED && runnable(e, &env))
+		if (result.reason != SMLM_RUN_ENDED &&
+		    smlm_sched_runnable(&e->sched, env.mandatory(env.ctx)))
 			result.wake = 0;
 	}
 	if (run.armed)

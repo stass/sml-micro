@@ -20,9 +20,9 @@
  * The proof is by induction over the steps of a run.  The base: init
  * leaves every deficit 0 and every allowance its cap.  The step: from any
  * state that is well formed and whose books are bounded, with any grant
- * left, the step smlm_sched_next() decides, applied by apply_step() (the run
- * loop's own, included below), after the observation a run starts with or
- * not, leaves a state that is again both; a worker, a clock and a stop
+ * left, the observation a run starts with, and the plan that decide() names,
+ * applied whole by apply() (the run loop's own, included below), each
+ * leave a state that is again both; a worker, a clock and a stop
  * flag do anything their contract in scheduler.h allows.  CBMC's overflow
  * checks cover every operation of the step.  A step that returns ends the
  * run, and the next run starts from the state it left, so every state a
@@ -33,6 +33,10 @@
  *   deficit(a) + c <= Q x weight(a) + MAXSTEP - 1;
  *   a capped app's allowance(a) + c, c only if the turn is of this
  *   period, <= cap(a); the same for the service and a service turn.
+ *
+ * A plan with a dispatch is taken in two parts, which keeps the proof small:
+ * the round and the dispatch, and then its call, which is the plan that the
+ * state they leave would get and so is covered as such.
  *
  * Two apps of up to two slots each and up to two sources, none among
  * them: no book depends on the counts, and the cursors' wrap is exercised
@@ -51,7 +55,6 @@
 
 /* CBMC's nondeterministic values: any value of the type. */
 uint32_t	nondet_u32(void);
-uint64_t	nondet_u64(void);
 bool		nondet_bool(void);
 
 /* Q x weight(a) + MAXSTEP - 1 of each app, from the configuration. */
@@ -59,7 +62,6 @@ static uint64_t	deficit_bound[APPS];
 
 typedef struct {
 	smlm_sched_t	*s;
-	uint64_t	 period;	/* the clock's last reading */
 	uint32_t	 left;		/* what is left of the grant */
 } world_t;
 
@@ -165,7 +167,7 @@ well_formed(const smlm_sched_t *s)
 
 /*
  * Any wakes of slots and sources, as a unit or the clock's reading makes
- * them; work for the mandatory queue is any_bool()'s, read at each pass.
+ * them; work for the mandatory queue is any_bool()'s, read at each decision.
  */
 static void
 wake_any(smlm_sched_t *s)
@@ -217,17 +219,12 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	return (answer);
 }
 
-/* The clock: never goes back, and its reading wakes any workers. */
-static uint64_t
+/* The clock: a later period or not, and its reading wakes any workers. */
+static bool
 observe_clock(void *ctx)
 {
-	world_t *w = ctx;
-	uint64_t period = nondet_u64();
-
-	__CPROVER_assume(period >= w->period);
-	w->period = period;
-	wake_any(w->s);
-	return (period);
+	wake_any(((world_t *)ctx)->s);
+	return (nondet_bool());
 }
 
 /* The stop flag and whether the mandatory queue has work: either. */
@@ -253,6 +250,18 @@ any_worker(void)
 	    .app = nondet_u32(), .index = nondet_u32() });
 }
 
+/* Whether q does nothing but the hand-out that p ends with. */
+static bool
+same_call(const plan_t *p, plan_t q)
+{
+	return (!q.pass && !q.poll && !q.dispatch &&
+	    q.last.kind == SMLM_SCHED_HAND_OUT &&
+	    q.last.fuel == p->last.fuel &&
+	    q.last.worker.kind == p->last.worker.kind &&
+	    q.last.worker.app == p->last.worker.app &&
+	    q.last.worker.index == p->last.worker.index);
+}
+
 int
 main(void)
 {
@@ -262,10 +271,9 @@ main(void)
 	smlm_sched_config_t cfg;
 	smlm_sched_env_t env;
 	smlm_sched_t s;
-	smlm_sched_step_t step;
-	smlm_sched_result_t result = { 0 };
+	plan_t p;
+	run_t run;
 	world_t w;
-	bool polled = nondet_bool();
 
 	/* The base: any configuration init accepts. */
 	cfg = (smlm_sched_config_t){ .quantum = nondet_u32(),
@@ -297,7 +305,6 @@ main(void)
 	havoc_rotation(&service.sources);
 	s.ring = nondet_u32();
 	s.round_first = nondet_u32();
-	s.period = nondet_u64();
 	s.unobserved = nondet_bool();
 	s.last_kind = nondet_u32();
 	s.phase = nondet_u32();
@@ -308,26 +315,36 @@ main(void)
 	s.cost_known = nondet_bool();
 	__CPROVER_assume(well_formed(&s) && books_bounded(&s));
 
-	w = (world_t){ .s = &s, .period = s.period, .left = nondet_u32() };
+	w = (world_t){ .s = &s, .left = nondet_u32() };
 	env = (smlm_sched_env_t){ .ctx = &w, .call = call,
 	    .observe = observe_clock, .poll = any_bool, .mandatory = any_bool };
 
-	/* A run's start, or not: the observation, and no cost known. */
 	if (nondet_bool()) {
+		/* A run's start: the observation, and no cost known. */
 		observe(&s, &env);
 		s.cost_known = false;
-		__CPROVER_assert(well_formed(&s) && books_bounded(&s),
-		    "a run's observation keeps the books bounded");
+	} else {
+		run = (run_t){ .left = w.left, .polled = nondet_bool() };
+		p = decide(&s, run.left, run.polled, any_bool(&w));
+		if (p.last.kind == SMLM_SCHED_HAND_OUT)
+			__CPROVER_assert(p.last.fuel >= 1 &&
+			    p.last.fuel <= run.left &&
+			    p.last.fuel <= p.credit,
+			    "a hand-out is 1 or more, within what is left and "
+			    "a turn's credit");
+		if (p.dispatch) {
+			start_turn(&s, &env, &p);
+			__CPROVER_assert(same_call(&p, decide(&s, run.left,
+			    true, false)), "behind a dispatch the state is "
+			    "one whose plan is the same call");
+		} else {
+			/* The constant leaves start_turn() out of the proof. */
+			p.dispatch = false;
+			apply(&s, &env, &p, &run);
+		}
 	}
-	step = smlm_sched_next(&s, w.left, polled, any_bool(&w));
-	if (step.kind == SMLM_SCHED_HAND_OUT)
-		__CPROVER_assert(step.fuel >= 1 && step.fuel <= w.left &&
-		    (step.worker.kind == SMLM_SCHED_MANDATORY ||
-		    step.fuel <= s.turn.credit),
-		    "a hand-out is 1 or more, within what is left and a "
-		    "turn's credit");
-	apply_step(&s, &env, step, &w.left, &polled, &result);
 	__CPROVER_assert(well_formed(&s) && books_bounded(&s),
-	    "a step keeps the state well formed and the books bounded");
+	    "an observation and a plan keep the state well formed and the "
+	    "books bounded");
 	return (0);
 }

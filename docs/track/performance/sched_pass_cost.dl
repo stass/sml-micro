@@ -7,22 +7,17 @@ item(id: :sched_pass_cost, title: "The end of a turn costs 1800 cycles on the on
   idea(name: :period_end_instead_of_division, claim: "Keeping the clock value at which the current period ends, and dividing only when an observation has reached it, removes the 64-bit division of every observation of an engine with a period, and every record of period stays where it is; the scripted schedules with a period, and the board's row with one, settle it",
        verdict: :implemented, evidence: "records:measurements/2026-12-22-turn-end-legs.md@45fd8df: Alif DevKit-E7 (AE302F80F55D5LE, M55-HP), eight compiled programs, everything in ITCM and DTCM, tail calls, by block: the division of the clock value by a period of 1 ms costs 45 to 48 cycles while the clock is below 2^32 ticks, 10.7 seconds at this board's 400 MHz, and 350 at 2^32, 496 at 2^40 and 792 at 2^56, on every observation, so on every turn's end. In the tree: records:measurements/2026-12-22-unread-records-and-periods.md@2e89c74, same board: a turn's end with a period falls from 1476 to 1408 cycles, from 1784 to 1418 with the clock past 2^32 ticks and from 1931 to 1421 past 2^40, so a period adds 2 to 8 cycles where it added 52 to 501.").
   body(text: """
-    Design section 11, "Costs", bounds the work of a pass (two searches for a ready worker,
-    one dispatch, one end of a turn, two askings of a cost); test_sched checks those counts
-    on every step of the worked examples. What a pass costs in cycles is known on the Alif
-    DevKit alone; the ideas above are what can be taken off it.
+    Design section 11, "Costs", bounds a decision's work; test_sched_counted checks the counts
+    over the worked examples and at a turn's end: two decisions, one selection, one visit of an
+    app to select it and one for a round's grant. What it costs in cycles is known on the Alif
+    DevKit alone, and there for the scheduler that decided at every step of its loop, five times
+    at an end that starts a round; plan rows N1.5c and A1.5c measure it again.
     Searching for a ready worker scans the ready bits from the app's cursor, and dispatch
     scans the ring of apps: both grow with the number of slots and apps.
-    Read from sched.c: the loop decides again from the saved state at every step, so the end
-    of a turn that starts a round takes five steps (END, POLL, ROUND, DISPATCH, HAND_OUT),
-    asks the mandatory queue five times and makes the selection three times (decide,
-    select_dispatch), and a hand-out in the middle of a turn takes two. Plan row M2.13 makes
-    one decision after each answer and each observation (design 11, under that heading): two
-    for the end of a turn and none inside one. The 600 cycles of turn_end_one_pass are a
-    guess. What the end of a turn costs on a board by its legs (the observation, the
-    decisions, the decision records, the exit and entry of the worker) settles it, and with it
-    the Q that design 16's rule gives and whether the worker's exit and entry are the next
-    leg to remove.
+    The 600 cycles of turn_end_one_pass are a guess. What the end of a turn costs on a board by
+    its legs (the observation, the decisions, the exit and entry of the worker) settles it, and
+    with it the Q that design 16's rule gives and whether the worker's exit and entry are the
+    next leg to remove.
     """).
   idea(name: :turn_end_one_pass, claim: "With one decision after each answer and each observation, the end of a turn with the next call costs under 600 cycles on the Alif DevKit's HP core with one app and one process ready, against about 1800 for five steps of the loop with three selections; the engine rows of plan row A1.5c before and after M2.13 settle it",
        verdict: :untested, evidence: "").

@@ -60,7 +60,7 @@ module CbmcChecks
     # The service turn is offered Q whatever its allowance, which wraps it.
     seed("sched_books", "seed_service_uncapped",
          "SMLM_SCHED_SEED_SERVICE_UNCAPPED",
-         "arithmetic overflow on unsigned - in svc->allowance - offer"),
+         "arithmetic overflow on unsigned - in svc->allowance - credit"),
     # The hand-out ignores the turn's credit.
     seed("sched_books", "seed_beyond_credit", "SMLM_SCHED_SEED_BEYOND_CREDIT",
          "a hand-out is 1 or more, within what is left and a turn's credit"),

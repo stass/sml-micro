@@ -350,6 +350,9 @@ foreach(seed_case IN ITEMS
     "no_carry|test_sched|explore_caps|${smlm_sched_miss}"
     "ended_waits|test_sched|explore_procs|${smlm_sched_miss}"
     "dispatch_first|test_sched|FAIL test_grant_dispatches_nothing|${smlm_sched_check}"
+    "dispatch_first|test_sched|FAIL test_grant_then_wakeup|${smlm_sched_check}"
+    "dispatch_first|test_sched|FAIL test_grant_then_period|${smlm_sched_check}"
+    "pass_unfit|test_sched|FAIL test_remainder_fits_or_not|${smlm_sched_check}"
     "turn_first|test_sched_service|FAIL test_mandatory_goes_first|${smlm_service_check}"
     "mand_credit|test_sched_service|FAIL test_mandatory_goes_first|${smlm_service_check}"
     "judge_every_call|test_sched_service|FAIL test_turn_judged_when_next|${smlm_service_check}"
@@ -366,6 +369,11 @@ foreach(seed_case IN ITEMS
 	list(GET seed_case 3 failure)
 	string(TOUPPER "${seed}" seed_macro)
 	set(name test_sched_seed_${seed})
+	# A seed that several cases expose is built and run once for each.
+	if(TARGET ${name})
+		string(REPLACE "FAIL " "_" suffix "${case}")
+		string(APPEND name ${suffix})
+	endif()
 	add_executable(${name} ${test}.c ${PROJECT_SOURCE_DIR}/src/sched.c)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
@@ -388,6 +396,40 @@ foreach(seed_case IN ITEMS
 	if(SMLM_SANITIZE)
 		target_compile_definitions(${name} PRIVATE SMLM_SANITIZED)
 		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
+# The work of the scheduler's decisions: test_sched over a scheduler that
+# counts it (SMLM_SCHED_COUNTED).  It passes as it is, and with a decision
+# before each step the counts fail, over a worked example and at a turn's end.
+foreach(seeded IN ITEMS "" _seed_decide_each_step)
+	set(name test_sched_counted${seeded})
+	add_executable(${name} test_sched.c ${PROJECT_SOURCE_DIR}/src/sched.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_vectors smlm_sched_vectors)
+	target_compile_definitions(${name} PRIVATE SMLM_SCHED_COUNTED)
+	set(tests ${name})
+	if(seeded)
+		target_compile_definitions(${name} PRIVATE
+		    SMLM_SCHED_SEED_DECIDE_EACH_STEP
+		    "SMLM_SCHED_SEED_EXAMPLE=\"share_128_256\"")
+		list(APPEND tests ${name}_example)
+		add_test(NAME ${name} COMMAND ${name} test_work_of_a_turns_end)
+		add_test(NAME ${name}_example COMMAND ${name}
+		    test_spec_examples)
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL test_work_of_a_turns_end: ${smlm_sched_check}")
+		set_tests_properties(${name}_example PROPERTIES
+		    PASS_REGULAR_EXPRESSION
+		    "share_128_256: more or fewer decisions")
+	else()
+		add_test(NAME ${name} COMMAND ${name})
+	endif()
+	if(SMLM_SANITIZE)
+		target_compile_definitions(${name} PRIVATE SMLM_SANITIZED)
+		set_tests_properties(${tests} PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
 endforeach()

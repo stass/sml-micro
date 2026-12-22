@@ -18,9 +18,9 @@
 smlm_sched_run: call observe poll no_mandatory decided
 ask: call
 call_worker: call
-apply_step: poll
-report: decided
-runnable: no_mandatory
+apply: call observe poll decided
+start_turn: decided
+apply_end: decided
 
 # The port's callbacks (smlm_port_t): now and alarm from the nRF54L15's and
 # the AN547's clock.c, the scripted mode and the AN547 engine test; poll

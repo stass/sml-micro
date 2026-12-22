@@ -11,4 +11,5 @@ item(id: :sched_pass_search_count, title: "A scheduler pass searches for a ready
     selection or restate the cost in design 11, then count searches in the rig. Found by the
     review of M2.3; the app-side reruns predate it.
     """).
+  closed(as: :done, note: "A decision makes at most one selection and one search, and its plan is applied whole, so nothing is selected again at the poll, the round and the dispatch; one walk over the apps finds the first eligible one or the first that a round would make so. test_sched_counted counts selections, visits, a round's grants and the probes of the searches.").
 }
