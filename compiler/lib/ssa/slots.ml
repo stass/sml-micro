@@ -100,6 +100,7 @@ type cx = {
   payloads : payload list array;
       (* what each constructor case into each block passes it *)
   uses : use list Var_map.t;
+  crossing : Var_set.t;  (* the values live across a call *)
   mutable first_slots : int Var_map.t;
   mutable placed : Slots_ir.value list;  (* in reverse order of placement *)
 }
@@ -507,13 +508,18 @@ let place_results cx label (instruction : Ssa_ir.instruction) selection ~scratch
      already there.  The object a field is loaded from is not copied, so the
      places the field's uses want, which save a move, come first, and those
      a call's window may have.  The value a constant is added to is not
-     copied either, and a result kept in a high slot raises the record of a
-     call it lives across, so that value's slot is then a place like any
-     other. *)
+     copied either, so where it dies its slot is a place like any other; a
+     result kept in a high slot raises the record of a call it lives across,
+     so one that itself lives across a call then takes the lowest place of
+     all, which is no higher than that slot. *)
+  let written = written_width cx.layout (Selected selection) in
   let preferred result =
     match (instruction.operation, shared_slot, selection.Select.parts) with
     | Load_field _, _ :: _, _ ->
         preferred_by_uses cx result @ lowest_windows cx result @ shared_slot
+    | (Compute _ | Enter_region _ | Leave_region _), _ :: _, []
+      when Var_set.mem result cx.crossing ->
+        [ lowest (fits ~avoid ~shared ~width:(written result)) (written result) ]
     | Load_field _, [], _ | (Compute _ | Enter_region _ | Leave_region _), _, [] ->
         preferred_by_uses cx result
     | (Compute _ | Enter_region _ | Leave_region _), _, _ :: _ ->
@@ -525,8 +531,7 @@ let place_results cx label (instruction : Ssa_ir.instruction) selection ~scratch
         (fun result ->
           place cx ~avoid ~shared
             ~preferred:(preferred result)
-            ~written:(written_width cx.layout (Selected selection) result)
-            result)
+            ~written:(written result) result)
         instruction.defined
   | _ :: _ :: _ -> place_run cx ~avoid instruction.defined
 
@@ -1073,6 +1078,24 @@ let use_sites coalescing layout blocks order live_after =
     order;
   Var_map.map List.rev !uses
 
+(* The values live after a call that it does not define. *)
+let live_across_calls (blocks : Ssa_ir.block array) (live_after : Var_set.t array array) =
+  let across label index crossing (instruction : Ssa_ir.instruction) =
+    match Select.call_window instruction.operation with
+    | Some _ ->
+        Var_set.union crossing
+          (Var_set.diff live_after.(label).(index) (Var_set.of_list instruction.defined))
+    | None -> crossing
+  in
+  let crossing = ref Var_set.empty in
+  Array.iteri
+    (fun label (block : Ssa_ir.block) ->
+      List.iteri
+        (fun index instruction -> crossing := across label index !crossing instruction)
+        block.instructions)
+    blocks;
+  !crossing
+
 (* The jumps' arguments and the constructor cases' payloads into each
    block. *)
 let edges (blocks : Ssa_ir.block array) =
@@ -1123,6 +1146,7 @@ let assign_function coalescing branches additions layout ~constructor_of (func :
       incoming;
       payloads;
       uses = use_sites coalescing layout blocks order live_after;
+      crossing = live_across_calls blocks live_after;
       first_slots = Var_map.empty;
       placed = [];
     }

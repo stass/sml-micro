@@ -1531,6 +1531,41 @@ let generator_reaches () =
   Alcotest.(check bool)
     "constructors assigned from the generator's programs" true (!constructors_assigned > 500)
 
+(* y takes a constant's sum and lives across a call.  A later call wants it
+   fifth of its arguments, or an element's load wants it beside the array:
+   the record stays where the two steps leave it. *)
+let added_constant_across_a_call () =
+  let record additions text =
+    let _, _, slots = assigned_exn ~basis:true ~additions text in
+    let deep = function_named slots "deep" in
+    List.concat_map
+      (fun (block : Slots_ir.block) ->
+        List.filter_map
+          (fun (instruction : Slots_ir.instruction) ->
+            match instruction with Call { record; _ } -> Some record | Compute _ -> None)
+          block.instructions)
+      deep.blocks
+    |> List.fold_left max 0
+  in
+  List.iter
+    (fun (use, text) ->
+      Alcotest.(check int) use (record Load_constant text) (record Add_constant text))
+    [
+      ( "a later call's argument",
+        "fun g (n : int) : int = if n = 0 then 1 else 1 + g (n - 1)\n\
+         fun h (a : int, b : int, c : int, d : int, e : int) : int =\n\
+        \  if a = 0 then b else 1 + h (a - 1, c, d, e, b)\n\
+         fun deep (n : int, x : int) : int =\n\
+        \  if n = 0 then x else\n\
+        \  let val y = x - 1 val _ = deep (n - 1, y) in h (1, 2, 3, 4, y) end\n\
+         fun main () = deep (3, 0) + g 2\n" );
+      ( "an element's index",
+        "fun deep (n : int, x : int, a : int array) : int =\n\
+        \  if n = 0 then x else\n\
+        \  let val y = x - 1 val r = deep (n - 1, y, a) in r + Array.sub (a, y) end\n\
+         fun main () = let val a = Array.array (16, 1) in deep (8, 9, a) end\n" );
+    ]
+
 let () =
   Alcotest.run "slots"
     [
@@ -1581,6 +1616,7 @@ let () =
           Alcotest.test_case "a branch's operand reused before it" `Quick fused_operand_reused;
           Alcotest.test_case "a comparison read twice is kept" `Quick read_result_kept;
           Alcotest.test_case "a constant added in place" `Quick constant_added_in_place;
+          Alcotest.test_case "a constant's sum across a call" `Quick added_constant_across_a_call;
         ] );
       ( "check",
         List.map
