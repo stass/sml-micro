@@ -5,9 +5,8 @@
 # over reports made from blocks in the run format, with smlm and llvm-nm
 # replaced by stand-ins: the trace a block carries and its comparison with
 # smlm's, the console that answers a firmware's ask, the fault record's
-# return address against the ELF's, the upper RAM's generation across two
-# runs, and the measurement records. Each comparison has a seed: a case its
-# check must refuse.
+# return address against the ELF's, and the upper RAM's generation across two
+# runs. Each comparison has a seed: a case its check must refuse.
 
 require "minitest/autorun"
 require "tmpdir"
@@ -191,43 +190,5 @@ class TestNrf54l15Suite < Minitest::Test
     check = S.upper_ram_kept("upper ram")
     assert_nil check.call(kept, context(earlier: { "upper ram" => first }))
     assert_match(/kept nil, the run before wrote 2/, check.call(fresh, context(earlier: { "upper ram" => first })))
-  end
-
-  # ---- measurements ---------------------------------------------------------------
-
-  WINDOW = "out window wait 000003e8 0001f400\n"
-  FIGURE = "out figure step cycles 00000002 0000000a 000000c8 000000d2 000000000000019a\n"
-
-  def measured(body, outcome: :passed, expected: ["window wait", "figure step"])
-    check(S.measured(expected), report(outcome, body), context)
-  end
-
-  def test_figures_of_a_passed_block_are_accepted
-    assert_nil measured([WINDOW, FIGURE])
-    assert_equal "nRF54L15 step: min 200, mean 205.0, max 210 cycles over 2 samples; 20.500 per unit of 10",
-                 S::Figure.parse(FIGURE[4..].chomp).to_s
-  end
-
-  # Seeds: a failed run, a record cut short, one whose sum its bounds
-  # exclude, one missing, one given twice, and one of another kind.
-  def test_other_figures_are_refused
-    assert_match(/failed, not passed/, measured([WINDOW, FIGURE], outcome: :failed))
-    assert_match(/not a measurement record/, measured([WINDOW, FIGURE.sub("0000019a", "019a")]))
-    assert_match(/not a measurement record/, measured([WINDOW, FIGURE.sub("0000019a", "0000119a")]))
-    assert_match(/not a measurement record/, measured(["out window wait refused 000003e8 00000000\n", FIGURE]))
-    assert_match(/the records are/, measured([WINDOW]))
-    assert_match(/the records are/, measured([WINDOW, FIGURE, FIGURE]))
-    assert_match(/the records are/, measured([WINDOW, WINDOW.sub("wait", "step")]))
-  end
-
-  def test_a_refused_window_reports_no_figure
-    refusal = S.method(:refused_window)
-    first = "out window wait_1ms refused 000003e8 00000000\n"
-    refused = "out window refused\n"
-    assert_nil refusal.call(report(:failed, [first, refused], status: 3), nil)
-    assert_match(/another window/, refusal.call(report(:failed, [WINDOW, first, refused], status: 3), nil))
-    assert_match(/a figure was reported/, refusal.call(report(:failed, [FIGURE, refused], status: 3), nil))
-    assert_match(/not \[:failed, 3\]/, refusal.call(report(:passed, [refused]), nil))
-    assert_match(/the last line/, refusal.call(report(:failed, [WINDOW], status: 3), nil))
   end
 end

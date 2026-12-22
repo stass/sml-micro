@@ -22,4 +22,3 @@ endfunction()
 
 smlm_nrf54l15_host_test(grtc SEED_IGNORE_OVERFLOW SEED_CUT_TIME)
 smlm_nrf54l15_host_test(dma SEED_DMA_END)
-smlm_nrf54l15_host_test(window SEED_WRAPPED_WINDOW)

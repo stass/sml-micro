@@ -154,6 +154,7 @@ check-gen:
 # replay of each reader's fuzz findings, and the board suite's own checks.
 check-runner:
 	$(RUBY) tools/board/test_run_format.rb
+	$(RUBY) tools/board/test_measurements.rb
 	$(RUBY) tools/board/test_nrf54l15.rb
 	$(RUBY) tools/board/test_nrf54l15_suite.rb
 	$(RUBY) tools/board/test_alif_hp.rb

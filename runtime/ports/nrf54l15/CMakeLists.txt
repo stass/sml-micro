@@ -227,21 +227,24 @@ foreach(name IN ITEMS clock loop post quiet seed_high_first seed_cut_time
 	target_link_libraries(nrf54l15_${name} PRIVATE smlm_tables)
 endforeach()
 
-# The measurement firmware (test_figures.c over test_measure.c): the port's
-# costs, and the interpreter's under each dispatch strategy.  Its seeds, for
-# the board: the cycle counter off for part of a window, the counter
-# disabled in Secure state, the core at 64 MHz, and a stack painted with
-# another word than its mark looks for.
+# The measurement firmware (test_figures.c over the shared measure.c and
+# measure_loop.c): the port's costs, and the interpreter's under each
+# dispatch strategy.  Its seeds, for the board: the cycle counter off for
+# part of a window, the counter disabled in Secure state, the core at
+# 64 MHz, and a stack painted with another word than its mark looks for.
 function(smlm_nrf54l15_figures name case port)
 	smlm_nrf54l15_firmware(nrf54l15_${name} test_figures.c ${case} ${port}
 	    ${smlm_nrf54l15_memory} ${ARGN})
-	target_sources(nrf54l15_${name} PRIVATE test_measure.c)
+	target_sources(nrf54l15_${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure_loop.c)
 	target_compile_definitions(nrf54l15_${name} PRIVATE
 	    NRF54L15_XXAA NRF_APPLICATION NRF_CONFIG_CPU_FREQ_MHZ=128)
 	target_include_directories(nrf54l15_${name} SYSTEM PRIVATE
 	    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
 	    ${SMLM_CMSIS}/CMSIS/Core/Include)
 	target_include_directories(nrf54l15_${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m
 	    ${PROJECT_SOURCE_DIR}/test
 	    ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(nrf54l15_${name} PRIVATE smlm_tables
@@ -249,11 +252,11 @@ function(smlm_nrf54l15_figures name case port)
 endfunction()
 smlm_nrf54l15_figures(costs costs plain)
 smlm_nrf54l15_figures(seed_counter_paused costs plain
-    SMLM_NRF54L15_SEED_COUNTER_PAUSED)
-smlm_nrf54l15_figures(seed_cycdiss costs plain SMLM_NRF54L15_SEED_CYCDISS)
+    SMLM_MEASURE_SEED_COUNTER_PAUSED)
+smlm_nrf54l15_figures(seed_cycdiss costs plain SMLM_MEASURE_SEED_CYCDISS)
 smlm_nrf54l15_figures(seed_half_speed costs seed_half_speed)
 smlm_nrf54l15_figures(seed_unpainted dispatch plain
-    SMLM_NRF54L15_SEED_UNPAINTED)
+    SMLM_MEASURE_SEED_UNPAINTED)
 foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
 	set(port ${strategy})
 	if(strategy STREQUAL SMLM_DISPATCH)

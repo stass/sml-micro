@@ -1,0 +1,121 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * The interpreter over the timed loop (measure_loop.h), called directly: the
+ * program admitted, a process started at its entry, and one call to its
+ * HALT.
+ */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "admission.h"
+#include "interp.h"
+#include "loop_program.h"
+#include "measure.h"
+#include "measure_loop.h"
+#include "smlm_isa.h"
+#include "units.h"
+
+static_assert(SMLM_MEASURE_LOOP_BYTES == CODE_BYTES &&
+    SMLM_MEASURE_LOOP_DISPATCHES == DISPATCHES, "the timed loop's sizes");
+
+static uint8_t scratch[CODE_BYTES];
+static smlm_advance_t advances[CODE_UNITS];
+static smlm_code_storage_t code_storage;
+static smlm_process_storage_t process_storage;
+static uint32_t slots[SLOTS];
+
+/* How far the stack grew in each admission and in each interpreter's call. */
+static smlm_measure_figure_t stack_admit, stack_interpret;
+
+const uint8_t *
+smlm_measure_loop_code(void)
+{
+	return (code_rram);
+}
+
+const smlm_code_t *
+smlm_measure_loop_admit(const uint8_t code[], bool by_block)
+{
+	const smlm_sections_t sections = {
+		.table = table,
+		.table_bytes = sizeof(table),
+		.code = code,
+		.code_bytes = CODE_BYTES,
+	};
+	const smlm_code_t *admitted;
+	smlm_refusal_t refusal;
+
+	smlm_measure_stack_paint();
+	if (smlm_admission_scratch_bytes(CODE_BYTES) > sizeof(scratch) ||
+	    smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
+	    sizeof(scratch), by_block ? advances : NULL, CODE_UNITS,
+	    &code_storage, &admitted, &refusal) != SMLM_ADMITTED)
+		smlm_measure_give_up(SMLM_MEASURE_IMPOSSIBLE,
+		    "the program was refused");
+	smlm_measure_sample_mark(&stack_admit);
+	return (admitted);
+}
+
+smlm_process_t *
+smlm_measure_loop_start(const smlm_code_t *admitted)
+{
+	const smlm_start_t request = {
+		.code = admitted,
+		.stack = slots,
+		.entry = smlm_function_id(0),
+		.stack_words = smlm_words(SLOTS),
+	};
+	smlm_process_t *process;
+
+	if (!smlm_process_start(&request, &process_storage, &process).started)
+		smlm_measure_give_up(SMLM_MEASURE_IMPOSSIBLE,
+		    "the process did not start");
+	return (process);
+}
+
+void
+smlm_measure_loop_check(smlm_call_t call)
+{
+	if (call.result != SMLM_ISA_RESULT_HALTED || call.value != sum)
+		smlm_measure_give_up(SMLM_MEASURE_IMPOSSIBLE,
+		    "the loop's sum is wrong");
+}
+
+void
+smlm_measure_loop(const char *name, const uint8_t code[], bool by_block)
+{
+	const smlm_code_t *admitted = smlm_measure_loop_admit(code, by_block);
+	smlm_measure_figure_t figure = { 0 };
+	smlm_measure_edge_t open = smlm_measure_edge();
+
+	for (int i = 0; i < SMLM_MEASURE_LOOP_CALLS; i++) {
+		smlm_process_t *process = smlm_measure_loop_start(admitted);
+		smlm_call_t call;
+		uint32_t start;
+
+		smlm_measure_stack_paint();
+		start = smlm_measure_cycles();
+		call = smlm_interpret(process,
+		    smlm_fuel(SMLM_MEASURE_LOOP_FUEL));
+		smlm_measure_sample(&figure, smlm_measure_cycles() - start);
+		smlm_measure_sample_mark(&stack_interpret);
+		smlm_measure_loop_check(call);
+	}
+	smlm_measure_window_close(name, open);
+	smlm_measure_write_figure(name, "cycles", DISPATCHES, &figure);
+}
+
+void
+smlm_measure_loop_stacks(void)
+{
+	smlm_measure_write_figure("stack_admit", "bytes", 1, &stack_admit);
+	smlm_measure_write_figure("stack_interpret", "bytes", 1,
+	    &stack_interpret);
+}
