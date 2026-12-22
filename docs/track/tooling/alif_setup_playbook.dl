@@ -13,7 +13,7 @@ item(id: :alif_setup_playbook, title: "The agents' guide owes the Alif DevKit's 
   closed(as: :done, note: """
     docs/howto.md, playbook "Set up an Alif DevKit for test runs": the three checks, the write
     with the toolkit's own generator and writer, the cold boot, and the read-only setup check by
-    hand until the runner's own exists (plan A1.6), over the park image make check C=alif-hp
+    hand until the runner's own exists (plan A1.6c), over the park image make check C=alif-hp
     builds.
     """).
 }
