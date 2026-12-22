@@ -102,7 +102,7 @@ Each gate names the refusals of the calls it settles, in this form.
 | Code | Refused when | Of |
 |---|---|---|
 | `SMLM_ERR_STATE` | A selection was loaded already, or `smlm_start` was called; nothing is read | The call |
-| `SMLM_ERR_CATALOG` | `selection` is null with a count above zero; the count of a policy list is past its bound; a number is zero, above 65,535, repeated or one the manifest gives an endpoint; a device that cannot be shared is granted twice; the policy does not agree exactly with the image (an import without one grant, a grant without one request, a route without one binding, a binding that names no route); a quota, the weight or the cap is above its ceiling, a cap the manifest leaves out under a finite ceiling included; the app has a cap and the configuration no period; a binding names no service of its target app or no endpoint of the manifest, or `spec/codec`'s binding decision on its two forms is `address_on_route` or `forms_differ` | The selection; or the entry, for a policy rule or for a binding the entry completes |
+| `SMLM_ERR_CATALOG` | `selection` is null with a count above zero; the count of a policy list is past its bound; a number is zero, above 65,535, repeated or one the manifest gives an endpoint; a device that cannot be shared is granted twice; the policy does not agree exactly with the image (an import without one grant, a grant without one request, a route without one binding, a binding that names no route); a quota, the weight or the cap is above its ceiling, a cap the manifest leaves out under a finite ceiling included; the app has a cap and the configuration no period; a binding names no service of its target app whose mailbox carries a canonical form, or no endpoint of the manifest, or `spec/codec`'s binding decision on its two forms is `address_on_route` or `forms_differ` | The selection; or the entry, for a policy rule or for a binding the entry completes |
 | `SMLM_ERR_STORAGE` | The entry's range wraps or shares a byte with an arena; no byte of it is read | The entry |
 | `SMLM_ERR_IDENTITY` | The digest of the range is not the entry's | The entry |
 | `SMLM_ERR_IMAGE` | A rule of the image's header or body (section 10, "Verification") | The entry |
@@ -132,7 +132,7 @@ Existing firmware talks to an app the way another app would: through a service a
 
 | Generated function | May be called from | Use |
 |---|---|---|
-| `smlm_<service>_post (engine, &message)` | The engine thread, between calls of `smlm_run` | Makes an observation (section 11), then performs the send and returns its outcome, as `send` does. |
+| `smlm_<service>_post (engine, &message)` | The engine thread, between calls of `smlm_run` | Makes an observation (section 11), then performs the send and returns its outcome, as `send` does. A message that fails a check of the sizing walk, a text that is not UTF-8 among them, is refused with an outcome of its own and nothing written, where `send` faults its process (section 12). |
 | `smlm_<service>_enqueue (queue, &message)` | Any task | Copies the message into a bounded inbound queue and returns whether the queue took it. The engine performs the send when it next runs. A send that then fails is counted per service. |
 | An event kind for `smlm_post_isr` | An interrupt handler | Posts a fixed-size record. |
 | `smlm_<route>_take (engine, &message)` | The engine thread | Takes the next message that an app sent on a route bound to the host. |

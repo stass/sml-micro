@@ -49,7 +49,7 @@ A `bytes` value is a run of whole bytes of its owner: its bit offset and bit len
 
 **A `bytes` field needs a `bytes` subject.** A pattern with a `bytes` field over a `bits` subject is a compile error, and the diagnostic names the two ways to write it: match the `bytes` value the bits were cut from, in one pattern, or use `bits(8 * n)`, which is a different layout, with no start check and a `max` in bits, and make bytes of it with a build, which copies. Because Erlang lets a binary start at any bit, the diagnostic also says why SMLMicro differs: a parse depends on the bits alone, and a `bytes` value stays whole bytes, so every consumer takes it as an address and a count with no alignment test at run time. The cost falls on a program that passes `bits` remainders and later wants a byte view: it restructures the pattern or pays for an explicit copy. A pattern with no `bytes` field takes a subject of either type, found by inference; an ambiguous subject needs an annotation, as a numeric overload does (section 4).
 
-**Where a value lies in its owner cannot be observed.** What a match, a parse or a build makes of a `bytes` or `bits` value depends on its type, its bits and their number, and not on its offset in its owner, the bits around it or where the owner is stored. A value can be copied, stored again by a transport or sent in a message (section 12) with no change in what a program computes from it. An independently built bit string has zeros in the unused low bits of its last byte.
+**Where a value lies in its owner cannot be observed.** What a match, a parse or a build makes of a `bytes` or `bits` value depends on its type, its bits and their number, and not on its offset in its owner, the bits around it or where the owner is stored. A value can be copied, stored again by a transport or, a `bytes` value, sent in a message (section 12) with no change in what a program computes from it. An independently built bit string has zeros in the unused low bits of its last byte.
 
 ### Matching a complete value
 
@@ -191,7 +191,7 @@ A process that is **paused**, because its fuel ran out or the run returned to it
 - **Values (section 6).** A view is an owner, a bit offset and a bit length in three slots; the limit of a byte string and of a bit string, the same in every location; the open build, its reserve, writes and seal, and what the allocation interface refuses while one is open; the representations of `(unit, 'e) result`, in each of which `Ok ()` is the word 0.
 - **Virtual machine (section 9).** The owner function and the window load, which reads a window in one step with one resolution and one range test, and leaves cutting its fields to the integer instructions; the frame limit that bounds a builder's operands.
 - **Scheduler (section 11).** The charge of a chunk, whose length is `spec/isa`'s, its floor measured at the worst alignment; a chunk is one unit. The charge of a window load, its floor measured on each board for a window of 64 bits.
-- **Messaging (section 12).** `bytes` is sendable and `bits` is not; the walk of `send` and `spawn` hands each view whole.
+- **Messaging (section 12).** `bytes` and `string` are sendable and `bits` is not; the walk of `send` and `spawn` hands each view whole.
 - **Host I/O (section 13).** Lent input and the four rules of a transport; writer scopes, the closing instruction and what a discard releases; a native import receives only the address and count of a view that passed the range test.
 
 Precise facts that several parties must agree on live in specifications, never here:
