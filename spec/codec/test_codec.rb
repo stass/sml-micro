@@ -83,7 +83,7 @@ class TestCodec < Minitest::Test
 
   def test_wire_table
     assert_equal [
-      [:bytes, 4, "rss"], [:f32, 4, "s"], [:i16, 2, "s"], [:i32, 4, "s"], [:i64, 8, "ss"], [:i8, 1, "s"],
+      [:bytes, 4, "rss"], [:char, 1, "s"], [:f32, 4, "s"], [:i16, 2, "s"], [:i32, 4, "s"], [:i64, 8, "ss"], [:i8, 1, "s"],
       [:pid, 8, "ss"], [:real, 8, "ss"], [:reply_to, 12, "sss"], [:service, 4, "s"], [:u16, 2, "s"],
       [:u32, 4, "s"], [:u64, 8, "ss"], [:u8, 1, "s"], [:unit, 0, ""], [:vector, 4, "r"]
     ].sort_by(&:to_s), rows(database, :leaf)
@@ -608,6 +608,14 @@ class TestCodec < Minitest::Test
 
   # 64 u8 option elements, a byte each on the wire, are 128 words and the
   # header one more: refused under a limit of 68, admitted under 67.
+  # Two counted parts of one value: the words come from one, the bytes from
+  # the other, and the smallest encoding from another constructor.
+  def test_mixed
+    assert_findings [], database("mixed")
+    assert_findings [%i[no_value_within_limit mixed]],
+                    derived("mixed", ["limit: 24, objects: 3, words: 39,", "limit: 7, objects: 3, words: 9,"])
+  end
+
   def test_too_many_words
     assert_findings [%i[too_many_words opts]],
                     derived("vectors", ["limit: 67, objects: 1, words: 127,", "limit: 68, objects: 1, words: 129,"])

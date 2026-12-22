@@ -63,6 +63,7 @@ relation number(id: symbol, bits: integer, extension: extension) lone per id.
 
 number(id: :u8, bits: 8, extension: :zero).
 number(id: :i8, bits: 8, extension: :sign).
+number(id: :char, bits: 8, extension: :zero).
 number(id: :u16, bits: 16, extension: :zero).
 number(id: :i16, bits: 16, extension: :sign).
 number(id: :u32, bits: 32, extension: :zero).
@@ -182,8 +183,8 @@ tag_bytes(ctors: n, bytes: b) if
 # A descriptor's canonical form describes the type and nothing about any
 # image; a route whose two sides disagree on a float type does not bind.
 # The form is a tree in preorder: an integer or float names its leaf type,
-# f32 and real distinct from u32 and u64; a tuple its components (at least
-# two); a record its fields in label order (at least one), each with its
+# f32 and real distinct from u32 and u64, and char from u8; a tuple its
+# components (at least two); a record its fields in label order (at least one), each with its
 # label; a datatype its qualified name and its constructors (at least one)
 # in declaration order, each with its name and its payload if it has one;
 # a vector its element.

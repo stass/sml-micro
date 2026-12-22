@@ -1,0 +1,85 @@
+# A message whose counted parts trade the message limit at different rates.
+#
+#   datatype mixed = Parts of u8 option vector * bytes
+#                  | Fixed of u8 * u8 * u8 * u8 * u8 * u8 * u8
+#                                                    boxed, no null
+#
+# Under the limit of 24 bytes the most words come from Parts with the bytes
+# its two counts leave, 15, all in the vector, two words a byte; the most
+# bytes come from Parts with the words left of the bound, 120, all in the
+# byte string, four bytes a word; the fewest bytes are Fixed's.
+
+descriptor(id: :mixed, root: :mixed_root, slots: 1).
+figures(descriptor: :mixed, limit: 24, objects: 3, words: 39, smallest: 8, largest: 489).
+entry(id: :mix, run: :mixed_root, ord: 0, type: :datatype).
+datatype_entry(entry: :mix, repr: :boxed, ctors: 2, layout: "r").
+
+alternative(entry: :mix, ctor: 0, unused: 0).
+run_of(entry: :mix, ctor: 0, run: :parts).
+end_mark(run: :parts, leaves: :object).
+box(entry: :mix, ctor: 0, shape: :parts_shape).
+shape(id: :parts_shape, payload: "rrss").
+entry(id: :parts_vector, run: :parts, ord: 0, type: :vector).
+vector_shape(entry: :parts_vector, shape: :options_shape).
+array_shape(id: :options_shape, width: 0, kinds: "ss").
+element_run(entry: :parts_vector, run: :option_element).
+end_mark(run: :option_element, leaves: :element).
+entry(id: :parts_option, run: :option_element, ord: 0, type: :datatype).
+datatype_entry(entry: :parts_option, repr: :flat, ctors: 2, layout: "ss").
+alternative(entry: :parts_option, ctor: 0, unused: 1).
+alternative(entry: :parts_option, ctor: 1, unused: 0).
+run_of(entry: :parts_option, ctor: 1, run: :parts_some).
+end_mark(run: :parts_some, leaves: :inline).
+entry(id: :parts_u8, run: :parts_some, ord: 0, type: :u8).
+entry(id: :parts_bytes, run: :parts, ord: 1, type: :bytes).
+
+alternative(entry: :mix, ctor: 1, unused: 0).
+run_of(entry: :mix, ctor: 1, run: :fixed).
+end_mark(run: :fixed, leaves: :object).
+box(entry: :mix, ctor: 1, shape: :fixed_shape).
+shape(id: :fixed_shape, payload: "sssssss").
+entry(id: :fixed_one, run: :fixed, ord: 0, type: :u8).
+entry(id: :fixed_two, run: :fixed, ord: 1, type: :u8).
+entry(id: :fixed_three, run: :fixed, ord: 2, type: :u8).
+entry(id: :fixed_four, run: :fixed, ord: 3, type: :u8).
+entry(id: :fixed_five, run: :fixed, ord: 4, type: :u8).
+entry(id: :fixed_six, run: :fixed, ord: 5, type: :u8).
+entry(id: :fixed_seven, run: :fixed, ord: 6, type: :u8).
+
+describes(descriptor: :mixed, form: :mixed_form).
+form(id: :mixed_form, version: 1, name: "t.mixed", root: :mx).
+node(id: :mx, kind: :datatype, name: "t.mixed").
+node(id: :mx_parts, kind: :constructor, name: "Parts").
+node(id: :mx_pair, kind: :tuple, name: "").
+node(id: :mx_vector, kind: :vector, name: "").
+node(id: :mx_option, kind: :datatype, name: "basis.option").
+node(id: :mx_none, kind: :constructor, name: "NONE").
+node(id: :mx_some, kind: :constructor, name: "SOME").
+node(id: :mx_u8, kind: :leaf, name: "u8").
+node(id: :mx_bytes, kind: :leaf, name: "bytes").
+node(id: :mx_fixed, kind: :constructor, name: "Fixed").
+node(id: :mx_row, kind: :tuple, name: "").
+child(parent: :mx, ord: 0, node: :mx_parts, label: "").
+child(parent: :mx_parts, ord: 0, node: :mx_pair, label: "").
+child(parent: :mx_pair, ord: 0, node: :mx_vector, label: "").
+child(parent: :mx_vector, ord: 0, node: :mx_option, label: "").
+child(parent: :mx_option, ord: 0, node: :mx_none, label: "").
+child(parent: :mx_option, ord: 1, node: :mx_some, label: "").
+child(parent: :mx_some, ord: 0, node: :mx_u8, label: "").
+child(parent: :mx_pair, ord: 1, node: :mx_bytes, label: "").
+child(parent: :mx, ord: 1, node: :mx_fixed, label: "").
+child(parent: :mx_fixed, ord: 0, node: :mx_row, label: "").
+node(id: :mx_one, kind: :leaf, name: "u8").
+child(parent: :mx_row, ord: 0, node: :mx_one, label: "").
+node(id: :mx_two, kind: :leaf, name: "u8").
+child(parent: :mx_row, ord: 1, node: :mx_two, label: "").
+node(id: :mx_three, kind: :leaf, name: "u8").
+child(parent: :mx_row, ord: 2, node: :mx_three, label: "").
+node(id: :mx_four, kind: :leaf, name: "u8").
+child(parent: :mx_row, ord: 3, node: :mx_four, label: "").
+node(id: :mx_five, kind: :leaf, name: "u8").
+child(parent: :mx_row, ord: 4, node: :mx_five, label: "").
+node(id: :mx_six, kind: :leaf, name: "u8").
+child(parent: :mx_row, ord: 5, node: :mx_six, label: "").
+node(id: :mx_seven, kind: :leaf, name: "u8").
+child(parent: :mx_row, ord: 6, node: :mx_seven, label: "").

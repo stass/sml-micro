@@ -6,13 +6,12 @@ item(id: :design_text_after_g6, title: "Design and plan text outside G6's sectio
     same send cost for every outcome, the start step, register, cancel) and its Event acceptance
     wording; section 4's Quota row; plan M8.5 (generated encoders and decoders become one engine
     codec over schema tables) and M8.6 (reserve-then-dequeue becomes a reservation for the
-    largest decoded message). Also unstated: whether abstract types such as Time.instant are
-    sendable.
+    largest decoded message). (Abstract types are settled:
+    section 12 sends them as the type they stand for.)
     After the revision also: section 11's teardown funding, engine loop, cost rows and
     observations (the G2 revision); section 10's verifier list (seven proposed rule names);
     section 18; the fault table; plan M8.9.
-    After the third revision: sections 4, 9, 10, 18, Appendix B and plan M8.9 still lag;
-    sendability of an abstract type is undecided.
+    After the third revision: sections 4, 9, 10, 18, Appendix B and plan M8.9 still lag.
 
     Round 2 (records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies-round2.md):
     include reply-serial exhaustion in section 4's Quota row.

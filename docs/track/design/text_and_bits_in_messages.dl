@@ -1,0 +1,14 @@
+item(id: :text_and_bits_in_messages, title: "Whether a string or a bits value can travel in a message", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 12 ("Sendable types") lists bytes and neither string nor bits, so the sendable check
+    refuses both and names String.toBytes for a text. A bits value needs a wire form of its own:
+    its length in bits and the padding of its last byte. A string has the wire form of bytes, but
+    its type promises UTF-8: inside one app the sender's type holds the promise, across a route a
+    hostile image can claim the form and send other bytes, so a decode would have to validate, a
+    pass over the bytes that the price of a receive must count. Options: refuse both, as now; a
+    string inside its app only, as an address is; a string everywhere, validated by the decode.
+    Accepting more narrows a refusal, so no program written for the present rule changes.
+    """).
+  idea(name: :string_inside_its_app, claim: "Programs send text between their own processes often enough that String.toBytes at the send and a validating String.fromBytes at the receive are a cost they notice; settled by the messaging examples and the protocol patterns of M8.11", verdict: :untested, evidence: "").
+}
