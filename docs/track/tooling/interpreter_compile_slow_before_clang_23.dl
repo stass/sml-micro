@@ -12,6 +12,6 @@ item(id: :interpreter_compile_slow_before_clang_23, title: "clang 20 to 22 take 
     library and a quarter of an hour or more for its tests. Needed: the pass that takes the time
     (-ftime-report on the switch build), then a cheaper form of the function, a flag for those
     versions, or a higher floor, which is the owner's to decide.
-    records:measurements/2026-12-21-leaf-steps-no-frame-pointer.md
+    records:measurements/2026-12-21-leaf-steps-no-frame-pointer.md@82f9622
     """).
 }
