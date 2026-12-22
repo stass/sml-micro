@@ -3,8 +3,8 @@
 #
 # An executable model of the turn, round and period accounting: weighted
 # deficit round robin over two apps with optional period caps, the books
-# settled when an app's turn ends, the cursors, the turn loop with its poll
-# quanta in the ordinary and the single-step mode, host cutoffs and their
+# settled when an app's turn ends, the cursors, the turn loop with its
+# windows in the ordinary and the single-step mode, host cutoffs and their
 # resumption. `reach` is the set of reachable scheduler states for one
 # configuration (a file of cases/). README.md gives the state encoding, the
 # scaling and the findings.
@@ -39,7 +39,7 @@ event(id: :cutoff). event(id: :period). event(id: :kill).
 # round (column u).
 relation observable(id: symbol).
 observable(id: :rounds).
-# How a hand-out is sized.
+# How a call and its windows are sized.
 relation mode(id: symbol).
 mode(id: :ordinary). mode(id: :single).
 
@@ -52,7 +52,7 @@ mode(id: :ordinary). mode(id: :single).
 relation quantum(fuel: integer) one.
 # A unit costs 1 to MAXSTEP (16).
 relation maxstep(fuel: integer) one.
-# A hand-out is at most POLL (32).
+# A window is at most POLL (32).
 relation poll(fuel: integer) one.
 # An app carries less than MAXSTEP unspent out of a round.
 relation carry_max(fuel: integer).
@@ -91,7 +91,7 @@ relation wakes(app: app).
 # never its credit (resume_credit); where a grant runs out is a cutoff, and
 # those fall at every step boundary anyway.
 relation host_grant(fuel: integer).
-# A case that states stepping(mode: :single) has every hand-out be the cost of
+# A case that states stepping(mode: :single) has every quantum be the cost of
 # the pending unit.
 relation stepping(mode: mode) lone.
 relation run_mode(mode: mode) one.
@@ -224,15 +224,16 @@ idle_pair(a: :waiting, b: :asleep). idle_pair(a: :waiting, b: :waiting).
 #   a    the period allowance, lent from the same way
 #   m    ready processes (bit mask)   k   the app's cursor over its slots
 #   px   the worker of the turn       cr  the credit left in the turn
-#   lf   the fuel left in the hand-out (the poll quantum)
+#   lf   the fuel left in the window; the rest of what the call may spend is
+#        the credit less this (the reserve); 0 when no call is in progress
 #   nc   the cost the pending unit of px was asked at, when the host cut the
 #        turn; 0 when it is not held (a cost holds for the state it was asked
 #        in, and the model does not remember costs within a run)
 #   old  1 when the turn was dispatched in an earlier period (apps with a cap)
 #
 # Ghost columns of the turn:
-#   lu   the fuel that would be left in the hand-out had the host never cut
-#        this turn and the mode been the ordinary one: the quantum of the
+#   lu   the fuel that would be left in the window had the host never cut
+#        this turn and the mode been the ordinary one: the window of the
 #        turn's uncut twin, which has run the same units (README.md,
 #        "Cut-invariance")
 #   ran  0 the turn was dispatched and has run no unit yet; 2 it was resumed
@@ -424,7 +425,7 @@ reach(ph: :host, me:, fst:,
   verdict(app: o, d: dy, al: ay, ready: my, st: sy), idle_pair(a: sx, b: sy).
 
 # The host cuts where no turn is in flight, before a round or a dispatch:
-# "A poll ... precedes every hand-out", and the next unit, the first unit of
+# "A poll ... precedes every window", and the next unit, the first unit of
 # the worker a dispatch selects, "is priced before it is paid"; a run that
 # cannot pay it returns GRANT "with the agenda as it was". Nothing is lent,
 # so a later run selects again from the state it finds.
@@ -489,8 +490,8 @@ pending(app: me, used: ux, asked: 0, fuel: c) if
   reach(ph: :run, me:, ux:, nc: 0), collecting(app: me, fuel: k, cost: c), ux < k.
 pending(app: me, used: ux, asked: n, fuel: n) if reach(ph: :run, me:, ux:, nc: n), n > 0.
 
-# The points at which the loop decides: a turn with `cr` of credit and `lf`
-# left in the hand-out, before a unit of cost `c`, in the case's mode. The
+# The points at which a worker decides: a turn with `cr` of credit and `lf`
+# left in the window, before a unit of cost `c`, in the case's mode. The
 # second rule adds the same points of the uncut twin, in the ordinary mode.
 relation at_step(mode: mode, cr: integer, lf: integer, c: integer).
 at_step(mode: md, cr:, lf:, c:) if
@@ -499,30 +500,35 @@ at_step(mode: md, cr:, lf:, c:) if
 at_step(mode: :ordinary, cr:, lf: lu, c:) if
   reach(ph: :run, me:, ux:, cr:, lu:, nc:), pending(app: me, used: ux, asked: nc, fuel: c).
 
-# What the loop does there: the unit runs, leaving `nlf` in the hand-out, or
-# the turn ends. A worker commits its pending unit and further units while
-# each fits.
-relation runs(mode: mode, cr: integer, lf: integer, c: integer, nlf: integer).
+# What happens there: the unit runs, leaving `nlf` in the window, `polled` 1
+# when a poll fell just before it, or the turn ends.
+relation runs(mode: mode, cr: integer, lf: integer, c: integer, nlf: integer, polled: 0..1).
 relation ends(mode: mode, cr: integer, lf: integer, c: integer).
-runs(mode: :ordinary, cr:, lf:, c:, nlf: lf - c) if at_step(mode: :ordinary, cr:, lf:, c:), c <= lf.
+# "A unit whose price fits the window is paid from it."
+runs(mode: :ordinary, cr:, lf:, c:, nlf: lf - c, polled: 0) if
+  at_step(mode: :ordinary, cr:, lf:, c:), c <= lf.
 # @section loop
-# The unit does not fit the hand-out: the worker answers out of fuel and the
-# next pass judges the turn. "a quantum ... never more than the credit,
-# POLL"; a poll precedes the next hand-out. The table of "The turn is judged
-# when it is next": "Out of fuel, the unit costs more than the credit left:
-# The turn ends".
-runs(mode: :ordinary, cr:, lf:, c:, nlf: q - c) if
-  at_step(mode: :ordinary, cr:, lf:, c:), c > lf, poll(fuel: p), q = min(cr, p), c <= q.
+# The unit does not fit the window. If it fits the credit, which is all that
+# the call has left, a poll falls and the window becomes the smaller of POLL
+# and the credit: the worker's draw inside a call, and at the first unit of a
+# call, whose window is empty here, the engine's poll before it. Otherwise the
+# worker answers out of fuel, and the table of "The turn is judged when it is
+# next" says: "Out of fuel, the unit costs more than the credit left: The
+# turn ends". A grant with less than the credit left cuts the turn (section
+# "Host cutoff"), and a smaller last window of its call moves no decision.
+runs(mode: :ordinary, cr:, lf:, c:, nlf: min(cr, p) - c, polled: 1) if
+  at_step(mode: :ordinary, cr:, lf:, c:), c > lf, c <= cr, poll(fuel: p).
 ends(mode: :ordinary, cr:, lf:, c:) if
-  at_step(mode: :ordinary, cr:, lf:, c:), c > lf, poll(fuel: p), q = min(cr, p), c > q.
+  at_step(mode: :ordinary, cr:, lf:, c:), c > lf, c > cr.
 # @end loop
-# In single-step mode each hand-out is the cost of the pending unit, so every
-# call commits one unit.
-runs(mode: :single, cr:, lf:, c:, nlf: 0) if at_step(mode: :single, cr:, lf:, c:), c <= cr.
+# In single-step mode each quantum is the cost of the pending unit, so every
+# call commits one unit and the engine's poll precedes each.
+runs(mode: :single, cr:, lf:, c:, nlf: 0, polled: 1) if
+  at_step(mode: :single, cr:, lf:, c:), c <= cr.
 ends(mode: :single, cr:, lf:, c:) if at_step(mode: :single, cr:, lf:, c:), c > cr.
 
 # The uncut twin at the same unit: it runs it, or it has ended (which
-# cut_invariance_more forbids; its quantum is then of no account).
+# cut_invariance_more forbids; its window is then of no account).
 relation twin(cr: integer, lu: integer, c: integer, nlu: integer).
 twin(cr:, lu:, c:, nlu:) if runs(mode: :ordinary, cr:, lf: lu, c:, nlf: nlu).
 twin(cr:, lu:, c:, nlu: 0) if ends(mode: :ordinary, cr:, lf: lu, c:).
@@ -580,8 +586,8 @@ reach(ph: :end, me:, fst:,
 # of its call, and puts the cursor just past its own worker. The next worker
 # is judged in the next pass, by the rules above: its unit runs if it fits
 # the credit, else the turn ends and the cursor stays just past the worker
-# that waited, so the worker chosen keeps no place. A new call starts a new
-# hand-out, in the uncut twin too.
+# that waited, so the worker chosen keeps no place. The new
+# holder's call begins with a new window, in the uncut twin too.
 reach(ph: :run, me:, fst:,
       dx:, ax:, mx: nm, kx: nk, lx: px, bx: bx - c, qx: qx - c * k * (1 - old), ux: ux + c * t,
       dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
@@ -744,7 +750,8 @@ resume_credit(saved: cr, grant: h, credit: cr) if
   reach(ph: :host, cr:), cr > 0, host_grant(fuel: h).
 
 # The saved turn resumes: the next run judges it on the unit asked before
-# the cutoff, and starts a new hand-out; the uncut twin goes on in its own.
+# the cutoff, and its call begins with a new window; the uncut twin goes on in
+# its own.
 reach(ph: :run, me:, fst:,
       dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
       dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
@@ -837,13 +844,21 @@ forbid turn_ends_early if
   pending(app: me, used: ux, asked: nc, fuel: c), run_mode(mode: md), ends(mode: md, cr:, lf:, c:),
   c <= cr.
 
-# "Polls": "a hand-out is at most POLL".
+# "Fuel leaves a call only through the window, and the window is filled only
+# behind a poll and to at most POLL": the two together bound the fuel spent
+# between two polls by POLL (spec/tla's PollDistance counts that fuel).
 forbid poll_distance if reach(ph: :run, me:, lf:), poll(fuel: p), lf > p.
+# Without a poll a unit leaves the window lower by its cost and nothing else
+# changes it.
+forbid unpolled_window if
+  reach(ph: :run, me:, ux:, cr:, lf:, nc:),
+  pending(app: me, used: ux, asked: nc, fuel: c), run_mode(mode: md),
+  runs(mode: md, cr:, lf:, c:, nlf:, polled: 0), nlf != lf - c.
 
 # Cut-invariance, "Common prefix": "every division of fuel into grants
 # commits a prefix of it, in either mode". The turn and its uncut twin in the
 # ordinary mode have run the same units and hold the same credit; they
-# differ only in the hand-out (lf and lu). If they decide alike at every
+# differ only in the window (lf and lu). If they decide alike at every
 # unit, for every cost the next unit may have, they run the same units and
 # spend the same fuel. The first constraint is a cut turn that ends where the
 # uncut one runs on and so spends less, the second a cut turn that spends

@@ -10,22 +10,20 @@ item(id: :tla_gate_time, title: "Every make gate runs the scheduler model's slow
     ghost or a constant.
     The gate's slowest scheduler rows are the liveness configurations Sched_alarm
     and Sched_sources and the liveness broken configurations Sched_broken_scur_stuck and
-    Sched_broken_expire_lazy, and Sched_broken_period_return, whose breadth-first search
-    reaches its violation only after about three million states of the Main scenario.
-    Candidates: period_return on the Sched_turns constants (it needs the cap, not the stops or
-    host calls); the alarm case's safety in the gate and its liveness in deep; the
+    Sched_broken_expire_lazy. Sched_broken_period_return runs on the Sched_turns constants,
+    where it reaches its violation after 97 thousand states and not three million.
+    Candidates: the alarm case's safety in the gate and its liveness in deep; the
     two-source liveness case in deep if Sched_broken_scur_stuck and the grants
     configurations cover SourceProgress enough.
     Review of the split (deep-reviewer, internal), not fixed in it: no passing gate row has a
-    waiting process woken (a host call on a waiting process, or a source with SrcWakes); give
-    Sched_host a process that can wait and a source that wakes it (medium). Checked only in
+    waiting process woken by a source with SrcWakes (medium; Sched_remainder has one woken by
+    a host call). Checked only in
     deep rows: single-step mode with stops, host calls, deadlines, a source or scopes; two apps
     with stops, host calls, deadlines, a source or grants below MAXSTEP; scopes with grants of 4,
     durations of 2 or a period of 2; AppProgress with two apps; the README lists only part of
     this (medium). The deep-skip count in run.sh counts deep rows outside the filter; run.sh,
     the Makefile and the howto playbook for adding a model still say every model or omit the
-    when column; the README says broken configurations stop early though period_return
-    explores three million states (low).
+    when column (low).
     """).
   idea(name: :small_constants_in_gate, claim: "Gate configurations with smaller constants keep every property and broken configuration in the gate, while the current constants move to make spec-deep; it holds if each broken configuration still fails under the small constants and the gate's TLC time drops below two minutes",
        verdict: :refuted, evidence: "Smaller constants on the same scenarios stay above 6 million distinct states (earlier measurements in this item's history); a depth bound of 25 still leaves Sched 5.2 million. Dropping environment features does shrink it: Sched without source, stops, host calls and run deadlines has 395 thousand; adding stop requests 1.7 million, and smlm_stop 3.8 million.").

@@ -1,0 +1,11 @@
+# @replaces loop
+#
+# Broken variant: a worker fills its window without a poll, so no poll falls
+# inside a call. The turn runs the same units.
+#
+# Fires: unpolled_window.
+
+runs(mode: :ordinary, cr:, lf:, c:, nlf: min(cr, p) - c, polled: 0) if
+  at_step(mode: :ordinary, cr:, lf:, c:), c > lf, c <= cr, poll(fuel: p).
+ends(mode: :ordinary, cr:, lf:, c:) if
+  at_step(mode: :ordinary, cr:, lf:, c:), c > lf, c > cr.

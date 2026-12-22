@@ -1,0 +1,11 @@
+# @replaces loop
+#
+# Broken variant: a window holds the whole credit of the turn, not at most
+# POLL of it. The turn runs the same units.
+#
+# Fires: poll_distance.
+
+runs(mode: :ordinary, cr:, lf:, c:, nlf: cr - c, polled: 1) if
+  at_step(mode: :ordinary, cr:, lf:, c:), c > lf, c <= cr.
+ends(mode: :ordinary, cr:, lf:, c:) if
+  at_step(mode: :ordinary, cr:, lf:, c:), c > lf, c > cr.

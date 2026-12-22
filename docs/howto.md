@@ -2622,7 +2622,8 @@ each test's comment names its seed).
   text, form in its README;
   `test_bytes.rb` runs under `make spec` / `make check C=spec/bytes`.
 * `spec/tla/`: `run.sh` runner; `Sched.tla` scheduler model + `SchedPair.tla`
-  pair module (README "The scheduler model"); `export_trace.rb` writes
+  pair module + `Window.tla` one call paid step by step vs run by run (README
+  "The scheduler model"); `export_trace.rb` writes
   exported traces (build outputs, `$(BUILD)/tla-traces/<config>.trace`,
   format in README "Exported traces"; M2 engine tests read them).
 * `tools/strata/`, `tools/strata-track/`: imported, `ORIGIN.md` each;

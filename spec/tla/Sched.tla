@@ -31,6 +31,9 @@
 (*   - A process holds at most one mark, which is a scope with a deadline. *)
 (*   - Due scopes are ordered by process identity, not by deadline.        *)
 (*   - A halt tranche visits one slot.                                     *)
+(*   - A call pays unit by unit.  How an interpreter pays a run of steps   *)
+(*     at once is Window.tla's subject, which shows that its polls fall at *)
+(*     the fuel counts of a call that pays unit by unit.                   *)
 (*   - Units carry an effect chosen by the environment when the worker     *)
 (*     becomes ready or commits a unit; the cost of a unit is a constant   *)
 (*     of the configuration's choice set.                                  *)
@@ -83,9 +86,12 @@ Faults == {"none", "keep_fragment", "overdraw", "grant_fits", "turn_first",
            "hidden_cutoff", "halt_lazy", "alarm_at_handout", "ack_at_entry",
            "observe_every_end", "credit_only", "period_return",
            "need_shortfall", "wake_no_period", "mand_credit", "keep_queue",
-           "quantum_short", "no_poll_cap", "keep_nofit", "pcur_stuck",
-           "scur_stuck", "remove_lazy", "expire_lazy", "zero_duration",
-           "keep_stop", "poll_once", "credit_by_left", "entry_acts"}
+           "quantum_poll", "rest_lost", "fill_unpolled", "draw_unpaid",
+           "keep_nofit", "pass_unfit", "expire_no_arm", "arm_unset",
+           "arm_due", "step_wide", "stop_ends_turn",
+           "pcur_stuck", "scur_stuck", "remove_lazy", "expire_lazy",
+           "zero_duration", "keep_stop", "poll_once", "credit_by_left",
+           "entry_acts"}
 
 Min(x, y) == IF x < y THEN x ELSE y
 Max(x, y) == IF x < y THEN y ELSE x
@@ -121,8 +127,10 @@ VARIABLES
     \* The run in progress.
     running, pc,           \* pc: "settle", "poll", "select", "call"
     grant, left, spent,
-    callW, qleft, callSt,  \* the call of a worker: worker, quantum left,
-                           \* "go", "yield" or "stop"
+    callW, win, rsv,       \* the call of a worker: the worker, the rest of
+                           \* its window, and the reserve behind the window
+    callSt,                \* "go", "yield", "stop", or "stopped" once a
+                           \* poll of the worker has found the flag set
     \* Turns, books and rotations.
     turn,                  \* [kind, own, w, credit, lent, dper]
     def, alw, salw,        \* deficits, app allowances, service allowance
@@ -169,7 +177,7 @@ VARIABLES
     bad,                   \* action properties a step has violated
     arg                    \* the last action's parameters (SpecTrace only)
 
-runV  == <<running, pc, grant, left, spent, callW, qleft, callSt>>
+runV  == <<running, pc, grant, left, spent, callW, win, rsv, callSt>>
 bookV  == <<turn, def, alw, salw, ring, rstart, pcur, scur, lastKind>>
 procV  == <<st, pend, marks, inset, srel, mq, halted, hvisit, sadm, spub>>
 timeV  == <<lag, prel, rrel, arel, alive, stop>>
@@ -287,13 +295,14 @@ Verdict ==
     THEN IF pend[turn.w].c <= turn.credit \/ Fault = "keep_nofit"
          THEN "keep" ELSE "nofit"
     ELSE IF OwnerReady = {} THEN "noready"
-    ELSE IF pend[NextHolder].c <= turn.credit THEN "pass" ELSE "nofit"
+    ELSE IF pend[NextHolder].c <= turn.credit \/ Fault = "pass_unfit"
+         THEN "pass" ELSE "nofit"
 
 \* The alarm: the earlier of the run's deadline and the first scope deadline,
 \* or the run's deadline alone while a scope is due.
 MinD(S) == IF S \ {NEVER} = {} THEN NEVER ELSE MinS(S \ {NEVER})
 ArmT(ins, sr, rr) ==
-    IF \E p \in Procs : ins[p] /\ sr[p] <= 0 THEN rr
+    IF Fault # "arm_due" /\ \E p \in Procs : ins[p] /\ sr[p] <= 0 THEN rr
     ELSE MinD({rr} \cup {sr[p] : p \in {q \in Procs : ins[q]}})
 
 \* The wake time when nothing is runnable: the earliest scope deadline, and
@@ -390,7 +399,7 @@ Return(r) ==
     /\ pc' = "settle"
     /\ grant' = 0 /\ spent' = 0
     /\ left' = IF Fault = "keep_fragment" THEN left ELSE 0
-    /\ callW' = NoW /\ qleft' = 0 /\ callSt' = "stop"
+    /\ callW' = NoW /\ win' = 0 /\ rsv' = 0 /\ callSt' = "stop"
     /\ arel' = NEVER /\ alive' = FALSE
     \* Every return consumes the request.
     /\ stop' = IF Fault = "keep_stop" /\ r # "STOP" THEN stop ELSE FALSE
@@ -403,39 +412,43 @@ Return(r) ==
     /\ UNCHANGED <<bookV, procV, lag, prel, sinceUnit, pspent, carry,
                    clockPast, lastApp, lastProc, lastSrc, roundSince>>
 
-\* Settle: at the top of a pass in which the mandatory queue has no work.
+\* Settle: at the top of a pass in which the mandatory queue has no work,
+\* before the poll and whatever the grant.
 Settle ==
     /\ running /\ pc = "settle"
     /\ pc' = "poll"
     /\ IF turn.kind = "none" \/ MandWork
        THEN /\ act' = "NoSettle"
-            /\ UNCHANGED <<grant, left, spent, callW, qleft, callSt, running,
+            /\ UNCHANGED <<grant, left, spent, callW, win, rsv, callSt, running,
                            bookV, procV, timeV, hostV, ghostV, entryV>>
        ELSE CASE Verdict = "keep" ->
                    /\ act' = "Settle"
-                   /\ UNCHANGED <<grant, left, spent, callW, qleft, callSt,
+                   /\ UNCHANGED <<grant, left, spent, callW, win, rsv, callSt,
                                   running, bookV, procV, timeV, hostV, ghostV,
                                   entryV>>
               [] Verdict = "pass" ->
                    /\ turn' = [turn EXCEPT !.w = NextHolder]
                    /\ act' = "Pass"
-                   /\ UNCHANGED <<grant, left, spent, callW, qleft, callSt,
+                   /\ UNCHANGED <<grant, left, spent, callW, win, rsv, callSt,
                                   running, def, alw, salw, ring, rstart, pcur,
                                   scur, lastKind, procV, timeV, hostV, ghostV,
                                   entryV>>
               [] OTHER ->
                    /\ TurnEnd("TurnEnd")
-                   /\ UNCHANGED <<grant, left, spent, callW, qleft, callSt,
+                   /\ UNCHANGED <<grant, left, spent, callW, win, rsv, callSt,
                                   running, ring, rstart, pcur, scur, lastKind,
                                   st, marks, inset, mq, halted, hvisit,
                                   alive, stop, hostV, lastPoll, stopAt,
                                   committed, oppEntry, oppPend, lastApp,
                                   lastProc, lastSrc, roundSince, entryV>>
 
-\* Poll: one load of the stop flag before every hand-out.
+\* What a load of the stop flag finds, the engine's or a worker's.
+FlagSet == stop /\ ~(Fault = "poll_once" /\ lastPoll # -1)
+
+\* Poll: the engine's load of the stop flag, before every hand-out.
 Poll ==
     /\ running /\ pc = "poll"
-    /\ IF stop /\ ~(Fault = "poll_once" /\ lastPoll # -1)
+    /\ IF FlagSet
        THEN Return("STOP")
        ELSE /\ pc' = "select"
             /\ lastPoll' = spent
@@ -447,14 +460,17 @@ Poll ==
                THEN /\ owed' = (\E s \in Srcs : spub[s] > 0)
                     /\ oppPend' = (Pending.w # NoW)
                ELSE UNCHANGED <<owed, oppPend>>
-            /\ UNCHANGED <<running, grant, left, spent, callW, qleft, callSt,
+            /\ UNCHANGED <<running, grant, left, spent, callW, win, rsv, callSt,
                            bookV, procV, timeV, wrel, need, sinceUnit, stopAt,
                            committed, oppEntry, pspent, carry, clockPast,
                            lastApp, lastProc, lastSrc, roundSince, entryV>>
 
 \* A hand-out: dispatch when no turn is in flight and no mandatory work is
-\* pending, arm the alarm, and call the worker with a quantum of at most the
-\* credit, POLL and what is left (single-step mode: the unit's cost).
+\* pending, arm the alarm, and call the worker with its quantum: all that it
+\* may spend, the smaller of the credit and what is left, and for the
+\* mandatory queue, which holds no credit, what is left (single-step mode:
+\* the unit's cost).  The call begins with a window of at most POLL, which
+\* the engine's poll just before covers; the rest waits in the reserve.
 HandOut(P) ==
     LET D    == DPlan
         disp == P.w # MW /\ turn.kind = "none"
@@ -484,12 +500,12 @@ HandOut(P) ==
     /\ arel'  = tgt
     /\ alive' = IF tgt # arel THEN tgt # NEVER ELSE alive
     /\ callW' = P.w
-    /\ LET poll == IF Fault = "no_poll_cap" THEN left ELSE POLL
-           q    == IF StepMode \/ (Fault = "overdraw" /\ P.w = MW /\ P.c > left)
-                   THEN P.c
-                   ELSE IF P.w = MW THEN Min(poll, left)
-                   ELSE Min(Min(cr, poll), left)
-       IN  qleft' = IF Fault = "quantum_short" THEN q - 1 ELSE q
+    /\ LET all == IF StepMode /\ Fault = "step_wide" THEN Min(MAXSTEP, Min(cr, left))
+                  ELSE IF StepMode \/ (Fault = "overdraw" /\ P.w = MW /\ P.c > left)
+                  THEN P.c
+                  ELSE IF P.w = MW THEN left ELSE Min(cr, left)
+           q   == IF Fault = "quantum_poll" THEN Min(all, POLL) ELSE all
+       IN  win' = Min(POLL, q) /\ rsv' = q - Min(POLL, q)
     /\ callSt' = "go"
     /\ pc' = "call"
     /\ UNCHANGED <<running, grant, left, spent, pcur, scur, lastKind, procV,
@@ -508,18 +524,50 @@ Select ==
                 THEN Return("GRANT")
            ELSE HandOut(P)
 
-\* The call goes on while the rule would select the same worker's next unit
-\* and it fits the quantum.
-GoOn ==
-    /\ callSt = "go"
-    /\ IF callW = MW
-       THEN MandWork /\ MandNext.c <= qleft
-       ELSE Ready(callW) /\ pend[callW].c <= qleft
+\* The worker has a next unit in this call, and its price.  What the call has
+\* left is the window and the reserve together.
+Wants    == callSt = "go" /\ (IF callW = MW THEN MandWork ELSE Ready(callW))
+WantC    == IF callW = MW THEN MandNext.c ELSE pend[callW].c
+CallLeft == win + rsv
 
+\* The call goes on with a unit that the window holds.  A unit that does not
+\* fit the window and fits what the call has left makes the worker draw.  For
+\* any other the call ends, out of fuel.
+GoOn  == Wants /\ WantC <= win
+Draws == /\ Wants /\ WantC > win
+         /\ WantC <= CallLeft \/ Fault = "draw_unpaid"
+
+\* A draw: the worker's poll.  If it finds the flag clear, the window becomes
+\* the smaller of POLL and what the call has left; if it finds the flag set,
+\* the call ends with the answer stopped.  It pays nothing.
+Draw ==
+    /\ running /\ pc = "call" /\ Draws
+    /\ IF Fault = "fill_unpolled" THEN UNCHANGED lastPoll ELSE lastPoll' = spent
+    /\ IF FlagSet /\ Fault # "fill_unpolled"
+       THEN /\ callSt' = "stopped"
+            /\ act' = "Stopped"
+            /\ UNCHANGED <<win, rsv>>
+       ELSE /\ LET rest == IF Fault = "rest_lost" THEN rsv ELSE CallLeft
+               IN  win' = Min(POLL, rest) /\ rsv' = rest - Min(POLL, rest)
+            /\ callSt' = IF WantC > CallLeft THEN "stop" ELSE "go"
+            /\ act' = "Draw"
+    /\ UNCHANGED <<running, pc, grant, left, spent, callW, bookV, procV, timeV,
+                   hostV, sinceUnit, stopAt, committed, oppEntry, oppPend,
+                   pspent, carry, clockPast, lastApp, lastProc, lastSrc,
+                   roundSince>>
+
+\* The answer stopped: the run returns with the units of the call committed
+\* and nothing else done, no settling, observation or selection.
+Stopped ==
+    /\ running /\ pc = "call" /\ callSt = "stopped"
+    /\ Fault # "stop_ends_turn"
+    /\ Return("STOP")
+
+\* Every unit is paid from the window.
 Pay(c) ==
     /\ left'  = left - c
     /\ spent' = spent + c
-    /\ qleft' = qleft - c
+    /\ win' = win - c /\ rsv' = rsv
     /\ committed' = TRUE
     /\ sinceUnit' = TRUE
 
@@ -534,13 +582,16 @@ TurnPay(c) ==
            THEN pspent' = [pspent EXCEPT ![k] = @ + c] /\ carry' = carry
            ELSE carry' = carry + c /\ pspent' = pspent
 
-\* The arm function, called by the step that opens or closes a scope.
+\* The arm function, called within the cost of every unit that changes which
+\* scope deadline is first: a step that opens or closes a scope, and a
+\* mandatory tranche that expires one or removes its mark.
 ArmAfter(ins, sr) ==
     IF Fault = "alarm_at_handout"
     THEN UNCHANGED <<arel, alive>>
     ELSE LET tgt == ArmT(ins, sr, rrel)
          IN  /\ arel'  = tgt
-             /\ alive' = IF tgt # arel THEN tgt # NEVER ELSE alive
+             /\ alive' = IF tgt = arel THEN alive
+                         ELSE tgt # NEVER /\ Fault # "arm_unset"
 
 \* A unit of a process slot moves the app's cursor just past the slot and the
 \* ring cursor just past the app.
@@ -709,6 +760,9 @@ MandUnit ==
     /\ Pay(m.c)
     /\ act' = m.k
     /\ callSt' = "go"
+    /\ IF m.k = "EndHalted" \/ (m.k = "Expire" /\ Fault = "expire_no_arm")
+       THEN UNCHANGED <<arel, alive>>
+       ELSE ArmAfter([inset EXCEPT ![p] = FALSE], [srel EXCEPT ![p] = 0])
     /\ CASE m.k = "Expire" ->
               \* The scope leaves the set once; its holder ends with
               \* LoanExpired unless it has already ended.
@@ -737,18 +791,21 @@ MandUnit ==
     /\ turn' = IF Fault = "mand_credit" /\ turn.kind # "none"
                THEN [turn EXCEPT !.credit = @ - m.c] ELSE turn
     /\ UNCHANGED <<running, pc, grant, callW, def, alw, salw, ring, rstart,
-                   pcur, scur, lastKind, halted, sadm, spub,
-                   timeV, hostV, lastPoll, stopAt, oppEntry, oppPend, pspent,
+                   pcur, scur, lastKind, halted, sadm, spub, lag, prel, rrel,
+                   stop, hostV, lastPoll, stopAt, oppEntry, oppPend, pspent,
                    carry, lastApp, lastProc, lastSrc, roundSince>>
 
-\* The end of a call.  A turn whose last unit yielded ends here.
+\* The end of a call with an answer other than stopped.  A turn whose last
+\* unit yielded ends here.
 EndCall ==
-    /\ running /\ pc = "call" /\ ~GoOn
+    /\ running /\ pc = "call" /\ ~GoOn /\ ~Draws
+    /\ callSt # "stopped" \/ Fault = "stop_ends_turn"
     /\ pc' = "settle"
-    /\ callW' = NoW /\ qleft' = 0 /\ callSt' = "stop"
+    /\ callW' = NoW /\ win' = 0 /\ rsv' = 0 /\ callSt' = "stop"
     /\ IF \/ callSt = "yield"
-          \/ (Fault = "credit_only" /\ qleft = 0 /\ callW # MW
+          \/ (Fault = "credit_only" /\ CallLeft = 0 /\ callW # MW
               /\ turn.kind # "none")
+          \/ (callSt = "stopped" /\ callW # MW)
        THEN /\ TurnEnd(IF callSt = "yield" THEN "YieldEnd" ELSE "TurnEnd")
             /\ UNCHANGED <<running, grant, left, spent, ring, rstart, pcur,
                            scur, lastKind, st, marks, inset, mq, halted,
@@ -759,9 +816,10 @@ EndCall ==
             /\ UNCHANGED <<running, grant, left, spent, bookV, procV, timeV,
                            hostV, ghostV>>
 
-\* The units and the end of a call change none of the entry ghosts.
-InCall == StepUnit \/ CleanUnit \/ SrcUnit \/ MandUnit \/ EndCall
-Engine == Settle \/ Poll \/ Select \/ (InCall /\ UNCHANGED entryV)
+\* The units, the draws and the end of a call change none of the entry
+\* ghosts.
+InCall == StepUnit \/ CleanUnit \/ SrcUnit \/ MandUnit \/ Draw \/ EndCall
+Engine == Settle \/ Poll \/ Select \/ Stopped \/ (InCall /\ UNCHANGED entryV)
 
 (***************************************************************************)
 (* 5. The environment                                                      *)
@@ -775,7 +833,7 @@ Enter(g, d) ==
     /\ grant' = g
     /\ left'  = IF Fault = "keep_fragment" THEN g + left ELSE g
     /\ spent' = 0
-    /\ callW' = NoW /\ qleft' = 0 /\ callSt' = "stop"
+    /\ callW' = NoW /\ win' = 0 /\ rsv' = 0 /\ callSt' = "stop"
     /\ arel' = NEVER /\ alive' = FALSE
     /\ IF Fault = "hidden_cutoff" /\ turn.kind # "none"
        THEN /\ rrel' = IF d = NEVER THEN NEVER ELSE d + lag
@@ -881,15 +939,19 @@ Change(p) ==
                    stopPre, reqd>>
 
 \* Inside a run, the clock and the producers are read only at observations,
-\* and the zero-fuel phases between settling and the hand-out make none.  A
+\* and the zero-fuel phases between settling and the hand-out read neither.  A
 \* tick or a publication between the settling and the hand-out is therefore
 \* indistinguishable from one at the start of the call, so those are taken
 \* only between runs, before a settling and during a call.  A stop request
 \* is also taken after the poll (pc = "select"), where a request after the
-\* last poll is consumed by a return other than STOP.  This removes
-\* interleavings, not behaviors.
-EnvAt   == ~running \/ pc \in {"settle", "call"}
-StopAt  == ~running \/ pc \in {"settle", "select", "call"}
+\* last poll is consumed by a return other than STOP.  A call whose poll has
+\* found the flag set reads nothing more, so nothing is taken between its
+\* answer and the return, which consumes a request made there as it does one
+\* made before the poll.  One behavior is left out with the interleavings: an
+\* alarm that fires between a settling that observed and the poll.  It is a stop
+\* request at that poll, which RequestStop makes where EnvStops is TRUE.
+EnvAt   == ~running \/ (pc \in {"settle", "call"} /\ callSt # "stopped")
+StopAt  == EnvAt \/ pc = "select"
 
 \* The host may grant exactly the fuel the last GRANT return reported.
 Env == \/ \E g \in Grants \cup (IF need > 0 THEN {need} ELSE {}),
@@ -990,10 +1052,12 @@ StepOK(n) ==
  [] n = "TurnEndCause" ->
       /\ act' \in {"TurnEnd", "TurnEndObs"} => Verdict \in {"nofit", "noready"}
       /\ act' \in {"YieldEnd", "YieldEndObs"} => callSt = "yield"
-    \* "Every pass returns or commits a unit, so two polls of one run never
-    \* fall at one fuel count."
+    \* "Two polls of one run never fall at one fuel count", the engine's and
+    \* the workers' together.
  [] n = "PollsApart" ->
-      (act' \in {"Poll", "ReturnSTOP"} /\ lastPoll # -1) => spent > lastPoll
+      (/\ act' \in {"Poll", "Draw", "Stopped"}
+             \/ (act' = "ReturnSTOP" /\ pc = "poll")
+       /\ lastPoll # -1) => spent > lastPoll
     \* "A run that returns for want of fuel leaves less than MAXSTEP": the
     \* rule's unit costs 1 to MAXSTEP and more than what is left.  The
     \* figure the return reports as needed is checked by NeedExact.
@@ -1051,7 +1115,7 @@ StepProps == {"EveryUnitPaid", "MandatoryFirst", "MandatoryAnswers",
 TypeOK ==
     /\ running \in BOOLEAN
     /\ pc \in {"settle", "poll", "select", "call"}
-    /\ callSt \in {"go", "yield", "stop"}
+    /\ callSt \in {"go", "yield", "stop", "stopped"}
     /\ turn.kind \in {"none", "app", "svc"}
     /\ \A p \in Procs : st[p] \in {"live", "wait", "ended", "free", "start"}
     /\ \A p \in Procs : marks[p] \in 0..1
@@ -1070,29 +1134,52 @@ NoOverdraw ==
     /\ \A a \in Apps : Cap[a] > 0 => alw[a] \in 0..Cap[a]
     /\ SvcCap > 0 => salw \in 0..SvcCap
 
+\* The window and the reserve hold exactly what the worker may spend, at the
+\* hand-out, after every unit and after every draw: a call is cut only by the
+\* grant, a stop or the worker's own answer, a draw moves fuel between the
+\* two counts and makes none, and the window never holds more than POLL.  In
+\* single-step mode the quantum is the pending unit's cost, so that it is the
+\* call's only unit, and the reserve is empty.
+WindowExact ==
+    (running /\ pc = "call") =>
+        /\ win \in 0..POLL /\ rsv >= 0
+        /\ IF StepMode THEN rsv = 0 /\ (win = 0 \/ (Wants /\ win = WantC))
+           ELSE win + rsv = IF callW = MW THEN left ELSE Min(turn.credit, left)
+
 \* "Three rules make a hand-out of several units the same sequence as one
-\* unit at a time": inside a hand-out, after a unit whose worker goes on and
-\* whose next unit fits the quantum, the rule selects that worker.
+\* unit at a time": inside a call, after a unit whose worker goes on and
+\* whose next unit fits what the call has left, the rule selects that worker.
 HandOutStraight ==
-    (running /\ pc = "call" /\ callSt = "go" /\ callW \in Workers
-     /\ Ready(callW) /\ pend[callW].c <= qleft)
+    (running /\ pc = "call" /\ callW \in Workers /\ Wants /\ WantC <= CallLeft)
         => Pending.w = callW
 
-\* "A request made during a run makes it return after at most POLL more
-\* fuel; one made between runs makes the next run return at its first poll
-\* with nothing spent."
+\* "A request visible during a run makes it return after at most POLL more
+\* fuel, and one visible before a run makes it return by its first poll with
+\* nothing spent."  In the model a request is visible when it is made.
 StopWithinPoll ==
     /\ (running /\ stopAt # -1) => spent - stopAt <= POLL
     /\ (running /\ stopPre) => spent = 0
 
-\* "The engine spends at most POLL fuel between two polls on every path."
+\* "At most POLL fuel is spent between two polls on every path", the
+\* engine's and the workers' polls together.  Stated over the polls made and
+\* the fuel spent, not over the window.
 PollDistance == (running /\ lastPoll # -1) => spent - lastPoll <= POLL
 
-\* Inside a turn's hand-out the armed value is the
-\* earlier of the run's deadline and the first scope deadline (no scope is due
-\* there, since mandatory work comes first).
+\* At every call of a worker and after every unit of it, a mandatory tranche
+\* included, the armed value is the earlier of the run's deadline and the
+\* first scope deadline, and the run's deadline alone while a scope is due.
+\* Stated over the deadlines, not by the function that the engine arms with.
 AlarmEarliest ==
-    (running /\ pc = "call" /\ callW # MW) => arel = ArmT(inset, srel, rrel)
+    LET open == {p \in Procs : inset[p]}
+        dls  == {rrel} \cup {srel[p] : p \in open}
+    IN  (running /\ pc = "call") =>
+          IF \E p \in open : srel[p] <= 0 THEN arel = rrel
+          ELSE /\ arel \in dls
+               /\ \A d \in dls \ {NEVER} : arel # NEVER /\ arel <= d
+
+\* The port's alarm is set for the armed value until it has requested the stop
+\* that no poll has answered yet.
+AlarmArmed == (running /\ pc = "call" /\ arel # NEVER) => (alive \/ stop)
 
 \* "A unit of a turn puts its owner's cursor just past its worker and, in an
 \* app's turn, the ring cursor just past the app; nothing else moves a
@@ -1204,8 +1291,9 @@ TraceArg ==
            [inrun |-> IF running THEN 1 ELSE 0, spent |-> spent]
       [] n \in {"Dispatch", "RoundDispatch"} ->
            [kind |-> turn'.kind, own |-> turn'.own, w |-> turn'.w,
-            credit |-> turn'.credit, quantum |-> qleft']
-      [] n = "HandOut" -> [w |-> callW', quantum |-> qleft']
+            credit |-> turn'.credit, quantum |-> win' + rsv']
+      [] n = "HandOut" -> [w |-> callW', quantum |-> win' + rsv']
+      [] n \in {"Draw", "Stopped"} -> [w |-> callW, spent |-> spent]
       [] n = "Pass" -> [w |-> turn'.w]
       [] n \in {"TurnEnd", "TurnEndObs", "YieldEnd", "YieldEndObs"} ->
            [kind |-> turn.kind, own |-> turn.own, back |-> turn.credit,
@@ -1222,7 +1310,7 @@ TraceArg ==
 InitState ==
     /\ running = FALSE /\ pc = "settle"
     /\ grant = 0 /\ left = 0 /\ spent = 0
-    /\ callW = NoW /\ qleft = 0 /\ callSt = "stop"
+    /\ callW = NoW /\ win = 0 /\ rsv = 0 /\ callSt = "stop"
     /\ turn = NoTurn
     /\ def = [a \in Apps |-> 0]
     /\ alw = [a \in Apps |-> Cap[a]]
@@ -1383,6 +1471,30 @@ AlDls   == {2}
 
 NeverDls == {NEVER}
 
+\* Sched_expiry_tail.cfg: three scopes in one app, two of which can be due
+\* while the third is due later, with more than POLL of mark removals behind
+\* the expiries, and run deadlines before the third deadline and after it.
+\* Every process opens a scope or not and then waits, so that the scripts
+\* end.
+TlOwner == <<1, 1, 1>>
+TlW     == <<1>>
+TlCap   == <<0>>
+TlCosts == <<{1}, {1}, {1}>>
+TlEff   == <<{"open", "wait"}, {"open", "wait"}, {"open", "wait"}>>
+TlInit  == <<"live", "live", "live">>
+TlDls   == {1, 3}
+
+\* Sched_remainder.cfg: a remainder that fits the next ready worker of the app
+\* and one that does not, with a stop at the poll behind the settling, grants
+\* too short for the unit, and a host call that wakes the first worker.  A
+\* turn of 3 leaves 2 or 1 when process 1 waits, and process 2's steps cost 2.
+RmOwner == <<1, 1>>
+RmW     == <<1>>
+RmCap   == <<0>>
+RmCosts == <<{1, 2}, {2}>>
+RmEff   == <<{"wait"}, {"more"}>>
+RmInit  == <<"live", "live">>
+
 \* Sched_broken_slot_passed_over_16.cfg: Sched_slots in the design's
 \* constants.
 SlCosts16 == <<{16}, {16}>>
@@ -1418,6 +1530,36 @@ ScenarioGrants == ~(act = "Release" /\ lastApp = 1)
 ScenarioExpiry == ~(act = "RemoveMark" /\ st[1] = "ended")
 \* alarm: a run is stopped by the alarm (the config makes no other stop).
 ScenarioAlarmStop == ~(act = "ReturnSTOP")
+\* window: a turn that a worker's own poll cut off is completed by a later
+\* run.  Every grant is a whole turn's fuel, so a turn that ends with less
+\* spent in its run was cut before by a stop, and one that spent something in
+\* the run it was cut in was cut at a draw.
+ScenarioResumed == ~(act = "TurnEndObs" /\ spent \in 1..(Q - 1))
+\* Sched_draws.cfg: every kind of a turn's worker in calls of four windows: a
+\* process that steps on or ends, its cleanup of several units, and a source
+\* whose record takes several tranches, with stops anywhere.
+DrOwner == <<1>>
+DrW     == <<1>>
+DrCap   == <<0>>
+DrCosts == <<{2}>>
+DrEff   == <<{"more", "end"}>>
+DrInit  == <<"live">>
+
+\* Witnesses that the good configurations reach what they are about.  A call
+\* that has drawn twice and pays from its third window.
+WitnessTwoDraws  == ~(running /\ pc = "call" /\ lastPoll > POLL /\ callW = turn.w
+                      /\ turn.credit + spent = Q /\ turn.lent = Q)
+\* A second draw of a cleanup, and one of a source's call, finds the flag set.
+WitnessCleanStop == ~(callSt = "stopped" /\ callW \in Procs /\ st[callW] = "ended"
+                      /\ spent > POLL)
+WitnessSourceStop == ~(callSt = "stopped" /\ callW \in Srcs /\ spent > POLL)
+\* A draw of the mandatory queue finds the flag set, behind a saved turn and
+\* with a scope still open.
+WitnessMandStop  == ~(callSt = "stopped" /\ callW = MW /\ turn.kind # "none"
+                      /\ \E p \in Procs : inset[p])
+\* A run is stopped at the poll behind the passing of a remainder.
+WitnessPassStop  == ~(act = "ReturnSTOP" /\ turn.kind # "none"
+                      /\ lastApp = 1 /\ turn.w # lastProc[1] /\ st[lastProc[1]] = "wait")
 
 \* A host that calls again and again but breaks EnvOpportunity (the owes
 \* trace): AppProgress fails, and every return says what is owed.

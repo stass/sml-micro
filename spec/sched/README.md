@@ -1,6 +1,6 @@
 # spec/sched: the fuel scheduler
 
-An executable model of the turn, round and period accounting of section 11 of the [design](../../docs/design/README.md), "Fuel and scheduling": weighted deficit round robin over apps with optional period caps, the books settled when an app's turn ends, the cursors over apps and process slots, the turn loop with its hand-outs in the ordinary and the single-step mode, host cutoffs and their resumption. `sched.dl` derives every reachable scheduler state of a small configuration and forbids the states that would break progress, the turn loop, cut-invariance, the rotation, the books, the accounting, the cap, the balances, the weighted share or the host cutoff rule. It also holds the halt batch and the price of a halt tranche by the slots it visits, and the units and the price of a step of each phase of a collection, figures of cost profile 1 that sections 6 and 11 give to this specification. Worked examples of the design's guarantees and the cases of its reviews are cases with the design's own numbers. M2's scheduler tests replay them.
+An executable model of the turn, round and period accounting of section 11 of the [design](../../docs/design/README.md), "Fuel and scheduling": weighted deficit round robin over apps with optional period caps, the books settled when an app's turn ends, the cursors over apps and process slots, the turn loop with its windows in the ordinary and the single-step mode, host cutoffs and their resumption. `sched.dl` derives every reachable scheduler state of a small configuration and forbids the states that would break progress, the turn loop, cut-invariance, the rotation, the books, the accounting, the cap, the balances, the weighted share or the host cutoff rule. It also holds the halt batch and the price of a halt tranche by the slots it visits, and the units and the price of a step of each phase of a collection, figures of cost profile 1 that sections 6 and 11 give to this specification. Worked examples of the design's guarantees and the cases of its reviews are cases with the design's own numbers. M2's scheduler tests replay them.
 
 ```sh
 ruby -I tools/strata/lib spec/sched/test_sched.rb
@@ -12,11 +12,11 @@ The test takes about three and a half minutes.
 
 | File | Content |
 |---|---|
-| `sched.dl` | The names (closed domains), configuration relations, the transition rules (`reach`), the halt's tranches, the collector's steps, and 50 constraints under 43 labels. |
+| `sched.dl` | The names (closed domains), configuration relations, the transition rules (`reach`), the halt's tranches, the collector's steps, and 51 constraints under 44 labels. |
 | `cases/explore_*.dl` | Explorations over scaled constants. In every case the facts of one app are a block under its `app` fact. |
 | `cases/share_*.dl`, `cutoff_78.dl`, `cutoff_88.dl`, `period_144.dl`, `period_overshoot_q.dl`, `yield_112.dl`, `review_cap17.dl`, `books_in_flight.dl`, `collect_phase_price.dl`, `remainder_two_procs.dl`, `remainder_three_procs.dl`, `halt_20_slots.dl` | Worked examples with the design's constants, and the cases of the external reviews. |
 | `cases/cap_sweep.dl` | The base of the sweep over caps 16 to 32. |
-| `variant_*.dl` | Nineteen deliberately broken rule sets. |
+| `variant_*.dl` | Twenty deliberately broken rule sets. |
 | `test_sched.rb` | For every case: no finding, the exact number of states, the standings reached. For every variant: the constraints that fire. |
 
 ## State encoding
@@ -32,10 +32,10 @@ The test takes about three and a half minutes.
 | `mx`, `my` | The ready processes, a bit mask over at most three slots |
 | `kx`, `ky` | The app's cursor over its slots |
 | `px` | The worker of the turn |
-| `cr`, `lf` | The credit left in the turn (in `:host`, a saved turn when above 0); the fuel left in the hand-out |
+| `cr`, `lf` | The credit left in the turn (in `:host`, a saved turn when above 0); the fuel left in the window of the worker's call, 0 where a call has not begun; the rest of the credit is the call's reserve |
 | `nc` | The cost the pending unit was asked at before a host cutoff, 0 when none is held |
 | `old` | 1 when the turn was dispatched in an earlier period |
-| `lu` | Ghost: the fuel that would be left in the hand-out had the host never cut this turn and the mode been the ordinary one |
+| `lu` | Ghost: the fuel that would be left in the window had the host never cut this turn and the mode been the ordinary one |
 | `ran` | Ghost: 0 the turn was dispatched and has run no unit; 2 it was resumed and has run no unit since; 1 it has run a unit since, so since the last observation |
 | `lx`, `ly` | Ghost: the slot of the app's last unit |
 | `bx`, `by` | Ghost: the round grant less what the app's units spent and what it gave up |
@@ -55,9 +55,9 @@ The books are settled when an app's turn ends, after the observation that follow
 
 ## The turn loop and cut-invariance
 
-`runs(mode, cr, lf, c, nlf)` and `ends(mode, cr, lf, c)` state the loop. In the ordinary mode a unit of cost `c` runs in the current hand-out if `c <= lf`; otherwise the worker answers out of fuel, a poll falls there, the next hand-out is `min(cr, POLL)`, and the unit runs if it fits that; otherwise the turn ends. In the single-step mode (`stepping(mode: :single)`) every hand-out is the cost of the pending unit, so a unit runs exactly when it fits the credit. Dispatch, resumption and the passing of a remainder to the next process start a new hand-out. `turn_ends_early` forbids a turn that ends while the next unit fits its credit, `poll_distance` a hand-out above `POLL`.
+A turn is one call of its worker, which pays every unit from a window. `runs(mode, cr, lf, c, nlf, polled)` and `ends(mode, cr, lf, c)` state it. In the ordinary mode a unit of cost `c` is paid from the window if `c <= lf`. Otherwise, if it fits the credit, which is all that the call has left, a poll falls (`polled` 1), the window becomes `min(cr, POLL)` and the unit is paid from it: the worker's draw, or, at the first unit of a call, whose window is empty, the engine's poll before the call. A unit that does not fit the credit ends the turn, and no poll is made for it. In the single-step mode (`stepping(mode: :single)`) every quantum is the cost of the pending unit, so a unit runs exactly when it fits the credit and each has the engine's poll before it. Dispatch, resumption and the passing of a remainder to the next process begin a call. A draw is a part of the unit's rule and no transition of its own: it moves no credit and no cursor. `turn_ends_early` forbids a turn that ends while the next unit fits its credit; `poll_distance` forbids a window above `POLL` and `unpolled_window` a unit that without a poll leaves the window other than lower by its cost, which together bound the fuel between two polls. The scheduler model (`spec/tla`, `PollDistance`) counts that fuel over a run, the mandatory queue's calls included.
 
-Cut-invariance is checked with a twin. Every turn carries `lu`, the hand-out position of the same turn had the host never cut it, in the ordinary mode. The twin has run the same units, so it holds the same credit; a resumption sets `lf` to 0 and leaves `lu` alone, and the single-step mode keeps `lf` at 0, which are the only ways the two come apart. At every reachable state and for every cost the next unit may have, `cut_invariance_less` forbids that the turn ends where its twin runs the unit, and `cut_invariance_more` the opposite. Unit costs are drawn anew at every unit, so this covers every sequence of costs, and cutoffs fall at every step boundary, any number of times per turn; if the two decide alike everywhere, a cut turn, or a turn in single-step mode, executes the units of the uncut one in the ordinary mode and spends the same fuel. `explore_cut` (a turn of four hand-outs) runs through 28 pairs of different positions, and the test runs it again in the single-step mode. Two worked examples compare totals directly: `cutoff_88` (128 spent, cut after 88 or not, in either mode) and `cutoff_78`, whose rounds with the host cutting at every step boundary are those of the same case without cutoffs.
+Cut-invariance is checked with a twin. Every turn carries `lu`, the window position of the same turn had the host never cut it, in the ordinary mode. The twin has run the same units, so it holds the same credit; a resumption sets `lf` to 0 and leaves `lu` alone, and the single-step mode keeps `lf` at 0, which are the only ways the two come apart. At every reachable state and for every cost the next unit may have, `cut_invariance_less` forbids that the turn ends where its twin runs the unit, and `cut_invariance_more` the opposite. Unit costs are drawn anew at every unit, so this covers every sequence of costs, and cutoffs fall at every step boundary, any number of times per turn; if the two decide alike everywhere, a cut turn, or a turn in single-step mode, executes the units of the uncut one in the ordinary mode and spends the same fuel. `explore_cut` (a turn of four windows) runs through 28 pairs of different positions, and the test runs it again in the single-step mode. Two worked examples compare totals directly: `cutoff_88` (128 spent, cut after 88 or not, in either mode) and `cutoff_78`, whose rounds with the host cutting at every step boundary are those of the same case without cutoffs.
 
 A turn ends in one of four ways, as the table of "The turn is judged when it is next" lists: its next unit costs more than the credit left; its worker yields (`yield_112`: a turn lent 128 that yields after a step of 16 returns 112); its worker waits, or finishes its cleanup, with no other ready process; or its worker waits and the next ready process at or after the cursor is handed the remainder, whose unit then does not fit. A process ended from outside while its turn is saved (`:kill`) keeps the turn: its slot stays ready, and only the cost of its pending unit changes.
 
@@ -94,7 +94,7 @@ Every constant is a fact of the case (`quantum`, `maxstep`, `poll`); the carry l
 | Period caps | for example 4,096 | 21, 24, 40 | 16 to 32, 17, 128, 144 |
 | Unit costs | 1 to 16 | subsets of 1, 4, 5, 6, 8, 10, 16 | 1, 2, 5, 9, 16; 1, 6 and 16 in the sweep |
 
-The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn holds more than one largest unit; a cap is at least `MAXSTEP`; caps lie below, between and above one turn. It loses: Q = 4 x POLL (a scaled turn is one hand-out, except in `explore_cut`, where it is four, with `POLL` = `MAXSTEP`); weights above 2; caps of many turns.
+The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn holds more than one largest unit; a cap is at least `MAXSTEP`; caps lie below, between and above one turn. It loses: Q = 4 x POLL (a scaled turn is one window, except in `explore_cut`, where it is four, with `POLL` = `MAXSTEP`); weights above 2; caps of many turns.
 
 ## States explored
 
@@ -108,7 +108,7 @@ The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn
 | `explore_caps_both` | 9,149 | Caps 24 and 40; costs 8 and 16; period boundaries; cutoffs |
 | `explore_procs` | 25,482 | Two processes in a (costs 6, 16); processes wait and wake; a saved turn's worker is ended; cutoffs |
 | `explore_procs_cap` | 37,066 | The same under a cap of 40 with period boundaries, one app, costs 4 and 16 |
-| `explore_cut` | 12,520 | One app, a turn of four hand-outs, costs 5 and 16; cutoffs |
+| `explore_cut` | 12,520 | One app, a turn of four windows, costs 5 and 16; cutoffs |
 | `share_128_256`, `share_two_procs` | 789 each | None (deterministic) |
 | `share_collect`, `share_collect_fragment`, `collect_phase_price` | 699, 1,277, 609 | None (deterministic) |
 | `cutoff_78` | 1,462 | A cutoff with 78 left or none |
@@ -143,7 +143,7 @@ All of section 11, "Engine loop" and "Scheduling across apps".
 | "A halt is one bounded change": the halt batch and the price of a halt tranche by the slots it visits | `halt_batch`, `halt_price` (section `halt_figures`), `halt_tranche`, `config_halt_tranche`, `config_halting` |
 | Section 6, "A step pays for advancing its cursor", "The price of the next step comes from its phase": the units of each phase, one price per step covering its ending, the move chunk and the payload stretch | `collector_phase`, `collector_step`, `constant` rows `move_chunk` and `payload_stretch` (section `collector_figures` inside section `collector`), `config_collector_step` |
 | The table of "The turn is judged when it is next": out of fuel, yielded, waiting, ended | The `:run` rules: unit, end (section `loop`), yield (section `yield`), the two waiting rules; section `kill` |
-| "Polls"; "Single-step mode" | `runs`, `ends`, `run_mode`, `poll_distance`, `turn_ends_early`, `negative_credit` |
+| "Polls"; "Single-step mode" | `runs`, `ends`, `run_mode`, `poll_distance`, `unpolled_window`, `turn_ends_early`, `negative_credit` |
 | "Common prefix": every division of fuel commits a prefix, in either mode | `lu`, `twin`, `cut_invariance_less`, `cut_invariance_more` |
 | "Progress": a dispatched turn holds at least `MAXSTEP` and commits a unit | `dispatch_below_maxstep`, `no_progress`; `idle_resume` only after a host call |
 | "Conservation" | `round_conservation`, `period_conservation` (each is two constraints under one label: the app `me` and the other app) |
@@ -158,8 +158,9 @@ A variant file begins with `# @replaces name`. The test builds its program from 
 | Variant | What it breaks | Fires (on case) |
 |---|---|---|
 | `variant_old_loop` | An earlier turn loop: `while credit >= MAXSTEP`, so a turn ends at the first poll that finds less | `cut_invariance_less`, `turn_ends_early`, `round_not_expected` (`cutoff_88`: cut after 88 the turn stops at 8 of credit, 120 spent and 8 carried); also `cut_invariance_more` (`cutoff_78` with cutoffs everywhere) |
-| `variant_no_poll` | The worker is handed the whole credit | `poll_distance` (`cutoff_88`: 127 after the first step) |
-| `variant_overdraw` | A hand-out of `POLL` whatever the credit | `negative_credit`, `negative_allowance`, `verdict_not_reached` (`review_cap17`: a step of 16 on 1 of credit) |
+| `variant_wide_window` | A window holds the whole credit | `poll_distance` (`cutoff_88`: 127 after the first step) |
+| `variant_window_unpolled` | A window is filled without a poll | `unpolled_window` (`cutoff_88`) |
+| `variant_overdraw` | A window of `POLL` whatever the credit | `negative_credit`, `negative_allowance`, `verdict_not_reached` (`review_cap17`: a step of 16 on 1 of credit) |
 | `variant_no_maxstep_rule` | An earlier rule 1: any offer above 0 is dispatched | `dispatch_below_maxstep`, `no_progress`, `verdict_not_reached`, `verdict_not_expected` (`review_cap17`, with deficit 112 and allowance 1); `dispatch_below_maxstep`, `no_progress` on every cap of `cap_sweep` |
 | `variant_offer_ignores_deficit` | The offer ignores the deficit | `negative_deficit` (`explore_share`) |
 | `variant_offer_ignores_cap` | The offer ignores the allowance | `negative_allowance`, `verdict_not_reached` (`review_cap17`) |
@@ -191,6 +192,7 @@ Every constraint of `sched.dl` fires in some variant or configuration test. A co
 - **Unit costs have no memory within a run.** Each unit draws its cost from the app's set. A cost asked before a host cutoff is kept (`nc`), because "a cost holds for the state it was asked in": a resumed turn runs that unit unless a host call (`:kill`) changed it. The reachable behaviors are a superset of the real ones.
 - **Processes are interchangeable.** A process is ready or not. Waiting and finishing a cleanup are the same event, and so are waking and spawning. A process stops being ready only by a unit of its own; one ended from outside keeps its slot ready, so `:kill` changes only the pending unit.
 - **Cutoffs fall at any step boundary** with a pending unit that fits the credit, and at `:pick`, where no turn is in flight, before a round or a dispatch: a stop seen at the poll, or a first unit that costs more than what is left, returns with nothing lent. This covers a stop request seen at a poll and a host grant of any size running out: whatever the grant, a run returns at a step boundary. The host grant is therefore not a column.
+- **The grant is not a column.** A quantum is the smaller of the credit and what is left of the grant; here a grant shows only as the cutoff it causes, so a call's window is sized by the credit alone. A window that the grant makes smaller is the call's last, because it holds all that the call has left: no draw follows it, and the cutoff does. `spec/tla` has both (`WindowExact`).
 - **Cutoffs also fall before the first unit of a dispatched turn**, which the engine never does: it prices the first unit before the round and the dispatch, and the hand-out that follows the dispatch in the same pass commits it. The wider set is kept because `period_overshoot_q` reaches the overshoot of exactly Q through it. It is also why this model admits a scheduler that dispatches, lends the credit and only then finds that the grant cannot pay the first unit: every state such a scheduler passes through is a state here. The scheduler test's own cases catch that order (`runtime/test/test_sched.c`, `test_grant_dispatches_nothing` and the three after it), as the G2 model's Select and HandOut state it. Narrowing the model: tracker `sched_spec_cut_before_first_unit`.
 - **A period boundary is observed** at entry and at the end of a turn that committed a unit since the last observation, any number of times. Periods of every length are covered, including ones the real clock would never produce.
 - **A process becomes ready only between turns** (`:pick`, `:host`), not by a unit of the turn in flight. The state after a unit wakes a sibling is reached by a dispatch with both processes ready and the cursor at the waking one, and a wakeup of the other app is the same as one at the next `:pick`; this is an argument, not a check.

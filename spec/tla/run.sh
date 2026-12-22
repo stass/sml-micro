@@ -258,6 +258,9 @@ Sched                 Sched_grants.cfg                     PASS                 
 Sched                 Sched_grants_svccap.cfg              PASS                                       plain  always
 Sched                 Sched_deadline.cfg                   PASS                                       plain  always
 Sched                 Sched_alarm.cfg                      PASS                                       plain  always
+Sched                 Sched_expiry_tail.cfg                PASS                                       plain  always
+Sched                 Sched_remainder.cfg                  PASS                                       plain  always
+Sched                 Sched_draws.cfg                      PASS                                       plain  always
 Sched                 Sched_progress.cfg                   PASS                                       plain  deep
 Sched                 Sched_broken_keep_fragment.cfg       VIOLATION:Conservation                     plain  always
 Sched                 Sched_broken_grant_fits.cfg          VIOLATION:FragmentBound                    plain  always
@@ -277,8 +280,15 @@ Sched                 Sched_broken_need_shortfall.cfg      VIOLATION:NeedExact  
 Sched                 Sched_broken_wake_no_period.cfg      VIOLATION:WakeAhead                        plain  always
 Sched                 Sched_broken_mand_credit.cfg         VIOLATION:EveryUnitPaid                    plain  always
 Sched                 Sched_broken_keep_queue.cfg          VIOLATION:MandatoryAnswers                 plain  always
-Sched                 Sched_broken_quantum_short.cfg       VIOLATION:PollsApart                       plain  always
-Sched                 Sched_broken_no_poll_cap.cfg         VIOLATION:PollDistance                     plain  always
+Sched                 Sched_broken_quantum_poll.cfg        VIOLATION:WindowExact                      plain  always
+Sched                 Sched_broken_rest_lost.cfg           VIOLATION:WindowExact                      plain  always
+Sched                 Sched_broken_step_wide.cfg           VIOLATION:WindowExact                      plain  always
+Sched                 Sched_broken_draw_unpaid.cfg         VIOLATION:PollsApart                       plain  always
+Sched                 Sched_broken_fill_unpolled.cfg       VIOLATION:PollDistance                     plain  always
+Sched                 Sched_broken_expire_no_arm.cfg       VIOLATION:AlarmEarliest                    plain  always
+Sched                 Sched_broken_arm_due.cfg             VIOLATION:AlarmEarliest                    plain  always
+Sched                 Sched_broken_arm_unset.cfg           VIOLATION:AlarmArmed                       plain  always
+Sched                 Sched_broken_pass_unfit.cfg          VIOLATION:Settled                          plain  always
 Sched                 Sched_broken_keep_nofit.cfg          VIOLATION:Settled                          plain  always
 Sched                 Sched_broken_pcur_stuck.cfg          VIOLATION:CursorPastLast                   plain  always
 Sched                 Sched_broken_settle_observes.cfg     VIOLATION:OpportunityCommits               plain  always
@@ -296,16 +306,33 @@ Sched                 Sched_witness_marks.cfg              LIVENESS:WitnessMarks
 Sched                 Sched_witness_expiry.cfg             LIVENESS:WitnessExpiryReclaimed            plain  deep
 Sched                 Sched_witness_app.cfg                LIVENESS:WitnessAppProgress                plain  always
 Sched                 Sched_witness_source.cfg             LIVENESS:WitnessSourceProgress             plain  always
+Sched                 Sched_witness_two_draws.cfg          VIOLATION:WitnessTwoDraws                  plain  always
+Sched                 Sched_witness_clean_stop.cfg         VIOLATION:WitnessCleanStop                 plain  always
+Sched                 Sched_witness_source_stop.cfg        VIOLATION:WitnessSourceStop                plain  always
+Sched                 Sched_witness_mand_stop.cfg          VIOLATION:WitnessMandStop                  plain  always
+Sched                 Sched_witness_pass_stop.cfg          VIOLATION:WitnessPassStop                  plain  always
 Sched                 Sched_witness_grants.cfg             VIOLATION:ScenarioGrants                   scenario always
 Sched                 Sched_witness_deadline.cfg           VIOLATION:ScenarioExpiry                   scenario always
 Sched                 Sched_witness_alarm.cfg              VIOLATION:ScenarioAlarmStop                scenario always
+Sched                 Sched_witness_window.cfg             VIOLATION:ScenarioResumed                  scenario always
 Sched                 Sched_broken_overdraw_deadline.cfg   VIOLATION:NoOverdraw                       fault  always
 Sched                 Sched_broken_slot_passed_over_16.cfg LIVENESS:LiveAppProgress                   loop   always
 Sched                 Sched_owes_short_grant.cfg           LIVENESS:OwedAppProgress                   owes   always
 SchedPair             SchedPair.cfg                        PASS                                       plain  always
+SchedPair             SchedPair_stops.cfg                  PASS                                       plain  always
+SchedPair             SchedPair_witness_stop.cfg           VIOLATION:PairStopReached                  plain  always
+SchedPair             SchedPair_witness_mand_stop.cfg      VIOLATION:PairMandStopReached              plain  always
+SchedPair             SchedPair_broken_stop_ends_turn.cfg  VIOLATION:SameSequence                     plain  always
 SchedPair             SchedPair_witness_reached.cfg        VIOLATION:PairReached                      plain  always
 SchedPair             SchedPair_broken_credit_by_left.cfg  VIOLATION:SameSequence                     plain  always
 SchedPair             SchedPair_broken_entry_acts.cfg      VIOLATION:SameAtSameSpend                  plain  always
+Window                Window.cfg                           PASS                                       plain  always
+Window                Window_witness_stopped.cfg           VIOLATION:StoppedAtSecondDraw              plain  always
+Window                Window_broken_draw_by_run.cfg        VIOLATION:SamePolls                        plain  always
+Window                Window_broken_no_give_back.cfg       VIOLATION:SameAnswer                       plain  always
+Window                Window_broken_wide_window.cfg        VIOLATION:PollGap                          plain  always
+Window                Window_broken_rest_lost.cfg          VIOLATION:OneWindow                        plain  always
+Window                Window_broken_pay_first.cfg          VIOLATION:StopIsPrefix                     plain  always
 EOF
 )
 

@@ -7,16 +7,18 @@
 (*   SameSequence     The units and decisions of one copy are a prefix of  *)
 (*                    those of the other.                                  *)
 (*   SameAtSameSpend  When both copies are at a return for want of fuel    *)
-(*                    and have spent the same fuel, their saved states     *)
-(*                    are equal.                                           *)
+(*                    or for a stop, and have spent the same fuel, their   *)
+(*                    saved states are equal.                              *)
 (*                                                                         *)
 (* Two copies of the engine run side by side, interleaved: copy A over    *)
 (* Sched's own variables in the mode StepMode, copy B over the b_          *)
 (* variables in the mode ModeB.  They start from one initial state and    *)
 (* see the same publications.  Each takes any grants, so every pair of     *)
 (* divisions of the fuel is compared.  The environment is the one of       *)
-(* property 2: a clock that does not advance, no stop, no run deadline     *)
-(* and no host call but smlm_run.  Every unit's cost and effect is fixed   *)
+(* property 2: a clock that does not advance, no run deadline and no host  *)
+(* call but smlm_run.  Where EnvStops is TRUE, copy A's runs are stopped   *)
+(* too, anywhere after its first entry, and copy B's never: "a stop is a   *)
+(* prefix".  Every unit's cost and effect is fixed                         *)
 (* by the configuration and the shared initial state (each later choice    *)
 (* is one unit, and no unit wakes or spawns), so both copies follow one    *)
 (* script.  MaxFuel bounds the fuel each spends, and with it the logs.     *)
@@ -28,7 +30,7 @@ CONSTANTS
     MaxFuel    \* no run is entered once this much fuel is spent
 
 VARIABLES
-    b_running, b_pc, b_grant, b_left, b_spent, b_callW, b_qleft, b_callSt,
+    b_running, b_pc, b_grant, b_left, b_spent, b_callW, b_win, b_rsv, b_callSt,
     b_turn, b_def, b_alw, b_salw, b_ring, b_rstart, b_pcur, b_scur,
     b_lastKind, b_st, b_pend, b_marks, b_inset, b_srel, b_mq, b_halted,
     b_hvisit, b_sadm, b_spub, b_lag, b_prel, b_rrel, b_arel, b_alive,
@@ -43,7 +45,7 @@ VARIABLES
 B == INSTANCE Sched WITH
     StepMode <- ModeB,
     running <- b_running, pc <- b_pc, grant <- b_grant, left <- b_left,
-    spent <- b_spent, callW <- b_callW, qleft <- b_qleft,
+    spent <- b_spent, callW <- b_callW, win <- b_win, rsv <- b_rsv,
     callSt <- b_callSt, turn <- b_turn, def <- b_def, alw <- b_alw,
     salw <- b_salw, ring <- b_ring, rstart <- b_rstart, pcur <- b_pcur,
     scur <- b_scur, lastKind <- b_lastKind, st <- b_st, pend <- b_pend,
@@ -66,7 +68,7 @@ pairV == <<totA, totB, logA, logB, entA, entB>>
 \* Copy B's variables.  (TLC does not resolve UNCHANGED B!vars through the
 \* substitution, so they are listed here.)
 bVars ==
-    <<b_running, b_pc, b_grant, b_left, b_spent, b_callW, b_qleft, b_callSt,
+    <<b_running, b_pc, b_grant, b_left, b_spent, b_callW, b_win, b_rsv, b_callSt,
       b_turn, b_def, b_alw, b_salw, b_ring, b_rstart, b_pcur, b_scur,
       b_lastKind, b_st, b_pend, b_marks, b_inset, b_srel, b_mq, b_halted,
       b_hvisit, b_sadm, b_spub, b_lag, b_prel, b_rrel, b_arel, b_alive,
@@ -105,6 +107,7 @@ StepA ==
           /\ \E g \in Grants \cup (IF need > 0 THEN {need} ELSE {}) :
                 Checked(Enter(g, NEVER))
           /\ entA' = TRUE
+       \/ StopAt /\ entA /\ Checked(RequestStop) /\ UNCHANGED entA
     /\ totA' = totA + Spend(act', left - left')
     /\ logA' = IF act' \in Logged
                THEN Append(logA, Entry(act', callW, left - left', turn', pend'))
@@ -145,12 +148,14 @@ IsPrefix(s, t) == Len(s) <= Len(t) /\ SubSeq(t, 1, Len(s)) = s
 SameSequence == IsPrefix(logA, logB) \/ IsPrefix(logB, logA)
 
 \* "At a return for want of fuel the state is a function of the fuel
-\* spent, not of the fuel granted."  The saved state is everything a later
-\* run reads.
+\* spent, not of the fuel granted", and "stopped leaves the worker as a grant
+\* that ends at the same fuel leaves it".  The saved state is everything a
+\* later run reads.  A STOP return reports no fuel needed.
 SameAtSameSpend ==
-    (act = "ReturnGRANT" /\ b_act = "ReturnGRANT" /\ totA = totB)
-        => /\ bookV = B!bookV /\ procV = B!procV
-           /\ need = b_need /\ wrel = b_wrel
+    (/\ act \in {"ReturnGRANT", "ReturnSTOP"} /\ b_act = "ReturnGRANT"
+     /\ totA = totB)
+        => /\ bookV = B!bookV /\ procV = B!procV /\ wrel = b_wrel
+           /\ act = "ReturnGRANT" => need = b_need
 
 \* The witness that the comparison is not empty: both copies at a return
 \* for want of fuel at the same spend, after a different number of runs'
@@ -158,6 +163,14 @@ SameAtSameSpend ==
 PairReached ==
     ~(act = "ReturnGRANT" /\ b_act = "ReturnGRANT" /\ totA = totB
       /\ totA >= 32 /\ logA # <<>>)
+
+\* The witnesses of the stopped copy: a draw of A finds the flag set at a
+\* spend at which B is at a return for want of fuel, in a call of a slot and
+\* in a call of the mandatory queue behind a saved turn.
+StoppedAt(W) == /\ pc = "call" /\ callSt = "stopped" /\ callW \in W
+                /\ b_act = "ReturnGRANT" /\ totA = totB
+PairStopReached     == ~StoppedAt(Procs)
+PairMandStopReached == ~(StoppedAt({MW}) /\ turn.kind # "none")
 
 \* RV2 H1 with the design's constants and a frozen clock.  App 1's P opens
 \* a scope or not and then halts its app; a halt tranche ends app 1's other
@@ -170,5 +183,12 @@ PrCap   == <<0, 0>>
 PrCosts == <<{10}, {10}, {10}>>
 PrEff   == <<{"open", "halt"}, {"more"}, {"more"}>>
 PrInit  == <<"live", "live", "live">>
+
+\* The stopped copy's script: the same with a third slot of app 1, so that the
+\* halt's tranches and the mark's removal cost 48 and are more than a window.
+PsOwner == <<1, 2, 1, 1>>
+PsCosts == <<{10}, {10}, {10}, {10}>>
+PsEff   == <<{"open", "halt"}, {"more"}, {"more"}, {"more"}>>
+PsInit  == <<"live", "live", "live", "live">>
 
 =============================================================================

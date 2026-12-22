@@ -9,16 +9,16 @@
 #
 # A turn ends at the first poll that finds less than MAXSTEP of credit, even
 # if the next unit fits. Where the polls fall then decides what the turn
-# spends, and a resumed turn starts a new hand-out: a 128-unit turn on
+# spends, and a resumed turn starts a new window: a 128-unit turn on
 # unit-cost steps spends 128, and 120 when the host cuts it after 88.
 #
-# The rule for a unit that fits the hand-out, and the single-step mode, are
+# The rule for a unit that fits the window, and the single-step mode, are
 # those of sched.dl, outside the section.
 #
 # Fires: cut_invariance_less, turn_ends_early, and where the host cuts at
 # every step boundary also cut_invariance_more.
 
-runs(mode: :ordinary, cr:, lf:, c:, nlf: min(cr, p) - c) if
+runs(mode: :ordinary, cr:, lf:, c:, nlf: min(cr, p) - c, polled: 1) if
   at_step(mode: :ordinary, cr:, lf:, c:), c > lf, maxstep(fuel: m), cr >= m, poll(fuel: p).
 ends(mode: :ordinary, cr:, lf:, c:) if
   at_step(mode: :ordinary, cr:, lf:, c:), c > lf, maxstep(fuel: m), cr < m.

@@ -97,7 +97,7 @@ class TestSched < Minitest::Test
 
   def test_every_variant_file_is_tested
     files = Dir[File.join(DIR, "variant_*.dl")].map { File.basename(_1, ".dl") }
-    assert_equal 19, files.size
+    assert_equal 20, files.size
     files.each { assert_respond_to self, :"test_#{_1}" }
   end
 
@@ -223,7 +223,7 @@ class TestSched < Minitest::Test
   end
 
   # Cut-invariance, the exploration: every credit of the turn is saved, and
-  # resumed turns run through every pair of quantum positions that differ.
+  # resumed turns run through every pair of window positions that differ.
   def test_cut_invariance_exploration
     m = model("explore_cut")
     saved = m.rows(:reach, ph: :host).map(&:cr).uniq.reject(&:zero?).sort
@@ -232,7 +232,7 @@ class TestSched < Minitest::Test
     assert_equal 28, pairs.count { _1 != _2 }
   end
 
-  # Every hand-out is the cost of the pending unit, and the turns commit the
+  # Every quantum is the cost of the pending unit, and the turns commit the
   # units of the ordinary mode. Under the twin, which runs in the ordinary
   # mode, the cut-invariance constraints find nothing, and the worked example
   # spends what it spends uncut.
@@ -458,8 +458,13 @@ class TestSched < Minitest::Test
     assert_equal %i[cut_invariance_less cut_invariance_more turn_ends_early], labels(db)
   end
 
-  def test_variant_no_poll
-    db = database(variant("variant_no_poll"), "cutoff_88")
+  def test_variant_window_unpolled
+    db = database(variant("variant_window_unpolled"), "cutoff_88")
+    assert_equal %i[unpolled_window], labels(db)
+  end
+
+  def test_variant_wide_window
+    db = database(variant("variant_wide_window"), "cutoff_88")
     assert_equal %i[poll_distance], labels(db)
     assert_includes violations(db, :poll_distance), { me: :a, lf: 127, p: 32 }
   end

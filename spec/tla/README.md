@@ -3,8 +3,8 @@
 This directory holds the TLA+ and PlusCal models of SMLMicro and `run.sh`, the
 runner that checks them with TLC. The runner was adapted from the owner's
 OpenBDB project (its `specs/tla/run.sh`): the parallel checks, the cache and
-the timing report are that runner's design. `Sched.tla` is the scheduler model and `SchedPair.tla` its
-pair module (see "The scheduler model" below); `export_trace.rb` writes the
+the timing report are that runner's design. `Sched.tla` is the scheduler model, `SchedPair.tla` its
+pair module and `Window.tla` the window module (see "The scheduler model" below); `export_trace.rb` writes the
 model's exported traces. The ring model and the driver-ownership model will
 be added here.
 
@@ -158,8 +158,23 @@ leaves out is listed at the end of this section).
 **Shape.** The engine's actions are `Settle`, `Poll`, `Select` (the deadline
 test, the rule, `GRANT` or a hand-out with its dispatch, round and arming),
 the units `Step`, `Cleanup`, `Clear`, `Tranche`/`Release`, `Expire`, `EndHalted`,
-`RemoveMark`, and `EndCall`; a turn ends by `TurnEnd` or `YieldEnd` (suffix
-`Obs` when it observes) and a run by `Return<reason>`. A phase variable `pc`
+`RemoveMark`, a worker's `Draw`, or `Stopped` when that draw's poll finds
+the flag set, and `EndCall`; a turn ends by `TurnEnd` or `YieldEnd` (suffix
+`Obs` when it observes) and a run by `Return<reason>`.
+
+A turn is one call. The hand-out gives the worker its quantum: the smaller
+of the credit and what is left of the grant, and for the mandatory queue what
+is left of the grant. The call holds it in two counts, `win`, at most
+`POLL`, and `rsv`. A unit whose price fits `win` is paid from it. One that
+does not and fits the two together makes the worker draw: it loads the flag,
+and `win` becomes the smaller of `POLL` and what the call has left. A draw
+that finds the flag set ends the call with the answer `"stopped"`, and the
+next action is `ReturnSTOP`, with nothing in between. Settling, the passing
+of a remainder among it, comes before the engine's poll and reads no grant.
+The same operation, `ArmAfter`, arms the alarm in every unit that changes
+which scope deadline is first, a step's or a mandatory tranche's.
+
+A phase variable `pc`
 enables exactly one of them in a running engine, so the engine is
 deterministic up to the environment's choices inside an action (the next
 pending unit of a worker). `Pending` is the rule of section 11, a pure
@@ -182,8 +197,8 @@ waits or ends and its app is never halted). The engine's own steps are weakly
 fair. Each liveness property is stated as `assumptions => property`.
 
 **Properties.** Each names the design rule it checks in a comment beside it.
-State invariants: `Conservation`, `NoOverdraw`, `HandOutStraight`,
-`StopWithinPoll`, `PollDistance`, `AlarmEarliest`, `CursorPastLast`,
+State invariants: `Conservation`, `NoOverdraw`, `WindowExact`, `HandOutStraight`,
+`StopWithinPoll`, `PollDistance`, `AlarmEarliest`, `AlarmArmed`, `CursorPastLast`,
 `PeriodCap`. Action properties, evaluated on every step by `StepOK` and
 recorded in the ghost `bad`: `EveryUnitPaid`, `MandatoryFirst`,
 `MandatoryAnswers`, `HaltedNeverRuns`, `ExpiredHolderNeverRuns`,
@@ -203,19 +218,31 @@ a run entered with that grant, or before the wake time, with no host call,
 `smlm_stop` or publication since the return and nothing new at its entry
 observation (`quiet`, `NothingNew`), must commit the priced unit first, or
 find nothing runnable at its first poll. `StopWithinPoll` also requires a
-run entered with a stop pending to spend nothing. There is no liveness
+run entered with a stop pending to spend nothing. `PollDistance`,
+`PollsApart` and `StopWithinPoll` are stated over the polls made, the
+engine's and the workers' together, and the fuel spent, never over the
+window, so a window filled wrongly cannot hide from them. `WindowExact`
+says that the window and the reserve hold all that the worker may spend and
+nothing more, at the hand-out, after every unit and after every draw.
+`AlarmEarliest` holds in every call, the mandatory queue's included, and is
+stated over the deadlines, not by the function the engine arms with;
+`AlarmArmed` says that the port's alarm is set for the armed value. There is no liveness
 property for the stop flag: every run ends with its grant, so "a request
 makes the run return" cannot fail; `StopWithinPoll` states the bound.
 
 **Abstractions.** A process holds at most one mark, which is a scope with a
 deadline. Due scopes are expired in process order rather than deadline order.
-A halt tranche visits one slot. Costs are drawn from small sets per
+A halt tranche visits one slot. A request is visible when it is made (the
+port's publication delay is no fuel). A call pays unit by unit; that an
+interpreter that pays a run of steps at once polls and answers alike is the
+window module's subject. Costs are drawn from small sets per
 configuration. A spawned process starts in the state `start`, clearing its
 stack in `Clear` units of its slot drawn from the cleanup's costs, and is
 live, with a step pending, after the last one; no step runs before (by
 construction: `Step` needs a live process). The environment's asynchronous actions (tick, stop, alarm,
 publication) are taken between runs, before a settling and during a call,
-and a stop also after the poll: between a settling and the hand-out the
+and a stop also after the poll, but nothing between the answer `"stopped"`
+and the return, which reads nothing more: between a settling and the hand-out the
 engine makes no observation, so a tick or publication there is
 indistinguishable from one at the start of the call. Safety configs use
 `VIEW SafetyView`, which leaves out `act`: no action reads it. The
@@ -224,7 +251,8 @@ clock), and a stale alarm left from an earlier run cannot fire, since the
 return disarms atomically.
 
 **Configurations.** The exhaustive ones use small constants (`MAXSTEP` 2,
-`POLL` 3, Q 4); the three cases gate G2 lists, the pair module and every
+`POLL` 3, Q 4; `Sched_remainder` Q 3), so a full turn draws once and a
+window's rest of 1 is met by a unit of 2; the three cases gate G2 lists, the pair module and every
 exported trace use the design's constants (16, 32, 128).
 
 **Gate and deep.** The rows marked deep run only under `make spec-deep`.
@@ -237,6 +265,9 @@ remove too little. The gate rows split the scenarios instead:
 requests, the host calls, the source and run deadlines; `Sched_scopes_small`
 keeps the two apps and drops the stop requests, `smlm_stop` and run
 deadlines;
+`Sched_expiry_tail`, `Sched_remainder` and `Sched_draws` hold what no other row
+reaches: the mandatory queue drawing, a stop behind a passed remainder, and a
+cleanup and a source drawing;
 `Sched_host` has the stop requests, `smlm_stop`, the host calls and run
 deadlines with one app and no source. What only the deep rows check is
 these together with two apps or with a source, and stops and `smlm_stop`
@@ -260,6 +291,9 @@ grants configurations.
 | `Sched_grants_svccap.cfg` | The same with a service cap of 16 |
 | `Sched_deadline.cfg` | A deadline observed at the end of an exhausted grant of 16, tranches of 6 and 4: marks removed, expiry reclaimed |
 | `Sched_alarm.cfg` | One alarm shared by the run's deadline and a scope opened in the turn, later and earlier; stops from the alarm only |
+| `Sched_expiry_tail.cfg` | One app, three scopes, two due and the third due later, more than `POLL` of mark removals behind the expiries in one call of the mandatory queue, run deadlines before the third deadline and after it, a turn saved across the call: `AlarmEarliest`, a stop at a mandatory draw |
+| `Sched_remainder.cfg` | A remainder that fits the next ready worker and one that does not, each with a stop at the poll behind the settling, a grant too short for the unit, and a host call that wakes the first worker before the next run |
+| `Sched_draws.cfg` | Every kind of a turn's worker in calls of up to four windows (Q 8, `POLL` 3): a step, a cleanup of several units, a source's record of several tranches, with stops anywhere |
 | `Sched_progress.cfg` (deep) | The liveness properties: a busy capped app beside a scope holder, one source |
 | `Sched_slots.cfg` | `AppProgress` per worker: one app whose two slots are both busy |
 | `Sched_sources.cfg` | `SourceProgress` with two sources whose producers may keep publishing, beside a busy process |
@@ -268,7 +302,8 @@ grants configurations.
 | `Sched_churn_mark.cfg` (deep) | The same with a child that opens a scope before it returns: one mark a life, removed by mandatory work (`MandatoryAnswers`, `MarksRemoved`, `ExpiryReclaimed`) |
 | `Sched_cleanup.cfg` | G6's cleanup case: a capped app (cap 2) whose cleanups and clearings take several units and so several periods, and which the host may stop: `Settled`, `PeriodCap`, every invariant |
 | `Sched_witness_<property>.cfg` | One witness per liveness property, each on the constants of a configuration that checks the property: `app` (`Sched_slots`) and `source` (`Sched_sources`) in the gate; `marks` and `expiry` on the churn case with one mark a life (deep: about two minutes each), because a mark is removed again and again only where processes are made again and again |
-| `Sched_broken_<fault>.cfg` | Twenty-seven broken configurations: twenty-five faults selected by the constant `Fault`, each on the constants of a good configuration, each failing the one property its row names. Every safety property and every liveness property has one. Two faults serve twice: `pcur_stuck` fails `CursorPastLast` and, as `slot_passed_over`, `AppProgress`; `observe_every_end` fails `ObserveAfterUnit` and, as `settle_observes`, `OpportunityCommits` (a clock reading between the entry observation and the first poll). `poll_once` (only the first poll reads the flag) seeds the during-run bound of `StopWithinPoll`, which `ack_at_entry` does not reach |
+| `Sched_witness_two_draws.cfg`, `Sched_witness_clean_stop.cfg`, `Sched_witness_source_stop.cfg`, `Sched_witness_mand_stop.cfg`, `Sched_witness_pass_stop.cfg` | Witnesses that the states the window rules are about are reached: a slot's call in its third window, a cleanup and a source's call stopped at a second draw (`Sched_draws`), a stop at a draw of the mandatory queue behind a saved turn and with a scope open (`Sched_expiry_tail`), a stop at the poll behind a passed remainder (`Sched_remainder`) |
+| `Sched_broken_<fault>.cfg` | Thirty-four broken configurations: thirty-two faults selected by the constant `Fault`, each on the constants of a good configuration, each failing the one property its row names. Every safety property and every liveness property has one. Two faults serve twice: `pcur_stuck` fails `CursorPastLast` and, as `slot_passed_over`, `AppProgress`; `observe_every_end` fails `ObserveAfterUnit` and, as `settle_observes`, `OpportunityCommits` (a clock reading between the entry observation and the first poll). `poll_once` (only the first poll reads the flag) seeds the during-run bound of `StopWithinPoll`, which `ack_at_entry` does not reach. The window rules' faults: `fill_unpolled` (a window filled without a load) fails `PollDistance`; `draw_unpaid` (a draw for a unit that the call cannot pay) `PollsApart`; `quantum_poll` (a quantum capped at `POLL`) and `rest_lost` (a draw that loses the window's rest) `WindowExact`, and so does `step_wide` in single-step mode (a quantum of `MAXSTEP`); `expire_no_arm` (a mandatory expiry that does not arm) and `arm_due` (an alarm armed for a due scope) `AlarmEarliest`; `arm_unset` (an alarm armed inside a call and not set at the port) `AlarmArmed`; `pass_unfit` (a remainder passed to a worker whose unit does not fit it) `Settled`. `period_return` runs on the constants of `Sched_turns`, where it fails sooner |
 | Trace rows | See "Exported traces" below |
 | `SchedPair*.cfg` | See "The pair module" below |
 
@@ -283,12 +318,9 @@ requires what the sentence leaves implicit: a deadline later than the
 clock (else `DEADLINE` comes first) and no stop at the first poll (`STOP`
 may return before the unit); and it checks only the fuel needed a `GRANT`
 return reports, although every return reports one. Tracker
-`sched_nothing_new_undefined`. Against the retired G2
-note: its `AlarmEarliest` ("after every unit") is stronger than design 14,
-under which a mandatory tranche does not arm, so after an `Expire` inside a
-mandatory call the alarm can still hold the run's deadline while a remaining
-scope is earlier; no holder runs there and the next hand-out to a turn arms.
-The model checks `AlarmEarliest` inside the calls of a turn. Against the
+`sched_nothing_new_undefined`. Section 11's common-prefix property excluded runs that a stop cuts, against
+"A stop is a prefix" ("Windows"); it covers them, and `SchedPair_stops`
+checks it. Against the
 retired G2 note's pair module: its broken configuration `settle_per_call`
 (the turn judged after every call, an ended slot not ready until its marks
 go) cannot fail inside property 2's premises, which exclude a deadline and
@@ -344,6 +376,7 @@ Values hold no spaces.
 | Row | Kind | What the engine's test requires |
 |---|---|---|
 | `Sched_witness_grants.cfg`, `Sched_witness_deadline.cfg`, `Sched_witness_alarm.cfg` | `scenario` | The three review cases. Driven by the environment's actions of the trace, the engine takes the engine's actions of the trace, all of them and in order. The config's only invariant is the negation of the scenario's end (`Scenario...`), so the trace is the shortest behavior of the script that reaches it. `deadline` is the expiry and reclamation of a scope, the trace the ownership model must also accept (`Expire`, `End`, `RemoveMark`). |
+| `Sched_witness_window.cfg` | `scenario` | A stop inside a turn: every grant is 128, a request made in the call is found by the worker's draw (`Stopped`), and a later run resumes the turn with its credit and worker and completes it |
 | `Sched_broken_overdraw_deadline.cfg` | `fault` | The deadline script with a fault, failing an invariant: driven by the environment's actions, the engine departs from the trace at the faulty action, and the test names the action it took instead |
 | `Sched_broken_slot_passed_over_16.cfg` | `loop` | A liveness failure with the assumptions kept: driven round the loop, the engine commits the unit the trace never commits, within a number of rounds the test states |
 | `Sched_owes_short_grant.cfg` | `owes` | A host that calls again and again with grants below the fuel needed (`OwedAppProgress`): the engine reproduces the trace, commits nothing, and each result says what is owed |
@@ -365,7 +398,7 @@ is paired with the trace's next engine action:
 | `POLL` | `NoSettle` or `Settle` where the pass starts with one, then `Poll`, or `ReturnSTOP` where the flag is set |
 | `ROUND`, `DISPATCH`, `HAND_OUT` | `RoundDispatch` (kind, owner, worker, credit, quantum) |
 | `DISPATCH`, `HAND_OUT` | `Dispatch` |
-| `HAND_OUT` and its call | `HandOut`, then the call's units up to `EndCall` or a yield |
+| `HAND_OUT` and its call | `HandOut`, then the call's units, with a `Draw` where the worker polls (`spent`, the run's fuel at that poll), up to `EndCall`, a yield, or `Stopped`, which the scheduler takes as the answer and returns `ReturnSTOP` |
 | `IDLE`, `GRANT` | `ReturnIDLE`, `ReturnGRANT` (`need`) |
 | `ASK` | none: `Settle` and `Select` read the cost the scheduler asks |
 
@@ -397,7 +430,10 @@ same fuel spent, the saved states are equal). Copy A is `Sched` over its
 own variables in the mode `StepMode`; copy B is an instance over the `b_`
 variables in the mode `ModeB`. They start from one initial state, see the
 same publications, and each takes any grants, in the environment of
-property 2: no clock, stop, deadline or host call but `smlm_run`. A copy
+property 2: no clock, deadline or host call but `smlm_run`. Where a
+configuration sets `EnvStops`, copy A is stopped anywhere after its first entry and
+copy B never, and `SameAtSameSpend` compares A's return for a stop with B's
+return for want of fuel at the same spend. A copy
 enters a run only while the other is between runs, which removes
 interleavings and keeps every pair of states between runs. Every unit is
 fixed by the configuration, so both follow one script; `MaxFuel` bounds
@@ -409,4 +445,29 @@ the logs.
 | `SchedPair_witness_reached.cfg` | The same | Fails `PairReached`: both copies reach a GRANT return at one spend of at least 32, so the comparison is not empty |
 | `SchedPair_broken_credit_by_left.cfg` | A turn is lent no more than the grant has left | Fails `SameSequence` |
 | `SchedPair_broken_entry_acts.cfg` | An entry adds to a deficit | Fails `SameAtSameSpend` |
+| `SchedPair_stops.cfg` | A stopped, B not and in single-step mode: P opens a scope or not and halts its app, whose three slots give the mandatory queue 48 of work, more than a window; app 2's process draws in its turn | Both hold |
+| `SchedPair_witness_stop.cfg`, `SchedPair_witness_mand_stop.cfg` | The same | Fail: A is stopped at a draw of a slot, and at one of the mandatory queue behind a saved turn, at a spend at which B is at a GRANT return |
+| `SchedPair_broken_stop_ends_turn.cfg` | The answer stopped ends the turn | Fails `SameSequence` |
+
+### The window module
+
+`Window.tla` is one call of a worker as a function of its script, its
+quantum and the fuel count from which its polls find the flag set, computed
+in two ways: every step paid by its own price, and block fuel charging, which
+at a check point pays the advance of the run that starts there when the
+window holds it (design section 9). The initial states are all calls of a
+script of four steps, each of price 1 or 2 and of one of four kinds (goes on,
+faults, ends a run, belongs to no run), with quanta to 8 and `POLL` 3; there
+are no transitions. It is why the scheduler model needs no charging mode.
+
+| Property | What it says | Broken by |
+|---|---|---|
+| `SamePolls` | Both ways poll at the same fuel counts | `draw_by_run`: a run that does not fit the window draws |
+| `SameAnswer` | Both commit the same steps and give the same answer with the same fuel left | `no_give_back`: a fault keeps the fuel held for the steps behind it |
+| `PollGap` | 1 to `POLL` fuel between two polls, and at most `POLL` behind the last | `wide_window`: a draw fills the window with all that is left |
+| `OneWindow` | A call not stopped gives the result of one window as large as its quantum | `rest_lost`: a draw fills the window from the reserve alone |
+| `StopIsPrefix` | A stopped call has committed the steps of a call whose quantum ends at the same fuel | `pay_first`: a step's price is taken before the poll of its draw |
+
+`Window_witness_stopped.cfg` shows that a call paid by runs is stopped at its
+second draw.
 

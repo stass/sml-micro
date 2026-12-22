@@ -11,6 +11,7 @@ item(id: :sched_pass_before_fit, title: "The scheduler passes a remainder before
     not, each with a stop at the poll behind it, a grant too short for the unit and a wakeup
     before the next run. Found by the review of the merged design of polls in place
     (records:reviews/2026-12-22-cheap-polls-merged-astra-high.md@b2139b0, finding 3); the code was
-    read, the model was not.
+    read, the model was not. The model's Sched_remainder.cfg reaches both cases with each of the
+    three, and Sched_broken_pass_unfit seeds the pass that does not fit.
     """).
 }

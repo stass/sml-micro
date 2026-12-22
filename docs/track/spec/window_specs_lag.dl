@@ -1,35 +1,19 @@
-item(id: :window_specs_lag, title: "The specifications and the scheduler model state polls between calls, not windows", severity: :high) {
+item(id: :window_specs_lag, title: "The scheduler's tests and five specifications state polls between calls, not windows", severity: :high) {
   tag(name: :spec).
   body(text: """
     Design 9 ("Block fuel charging") and 11 ("Four amounts of fuel", "Windows", "Polls", "One
     decision after each answer and each observation") hand a worker its whole quantum, have it
     pay from a window of at most POLL and draw in place where a unit does not fit, at the same
     fuel counts in both charging modes, and add the answer stopped; design 14 ("The alarm") has
-    the operation that changes the first scope deadline arm within the unit's cost. What lags,
-    security first; spec/isa is aligned by plan row M2.11 and the rest by M2.12, each landing
-    with what reads it:
-    - spec/tla, Sched.tla and its configurations: the model is what shows that a stop is found
-      within POLL fuel on every path. Select caps a quantum at POLL; no action is a worker's
-      draw and no answer is stopped; PollDistance, PollsApart, StopWithinPoll and
-      HandOutStraight are stated over hand-outs; the environment requests a stop at the phases
-      settle, select and call, and a call reads none; Sched_broken_no_poll_cap and
-      Sched_broken_poll_once seed faults of the hand-out; the README's table maps the
-      scheduler's POLL and HAND_OUT steps to actions; AlarmEarliest leaves the calls of the
-      mandatory queue out, and no case has a deadline behind due scopes and more than POLL of
-      mandatory work; Sched_broken_quantum_short. New broken configurations: a window filled
-      without the load, a draw for a unit that the call cannot pay, a scope expired without
-      arming. The model draws where a unit does not fit and knows no charging mode.
-      SchedPair.tla compares executions that differ by hand-out and excludes stops, and its
-      configurations grant 16 and 32 under POLL 32, so neither execution draws: it gains a run
-      stopped inside a call against an uncut one at the same spend, compared in books,
-      cursors, worker and the decisions after resuming.
-    - What reads them: the trace generator's action vocabulary (tools/gen/sched_traces.rb),
-      the replay adapter and worker doubles of the scheduler's tests, which refuse a
-      hand-out above POLL, and the bounded check of the hand-out with its seed
-      (runtime/test/cbmc).
-    - spec/sched: the turn loop caps a hand-out at POLL (runs, ends, the column lf,
-      poll_distance); a draw is no transition; variant_no_poll hands a worker the whole
-      credit, which is the design, and is restated as a window filled without a poll.
+    the operation that changes the first scope deadline arm within the unit's cost. The scheduler
+    model, its pair module, the window module and spec/sched state it. What lags; spec/isa is
+    aligned by plan row M2.11:
+    - what reads spec/tla and spec/sched, with plan row M2.12b: tools/gen/sched_traces.rb and
+      runtime/test/test_sched_replay.c know no action Draw or Stopped, and the
+      row Sched_witness_window, whose trace has both and a quantum of 128, is not in
+      runtime/test/CMakeLists.txt; the worker doubles of the
+      scheduler's tests refuse a hand-out above POLL; the bounded check of the hand-out
+      with its seed (runtime/test/cbmc) states the cap.
     - spec/isa: the interpreter's results lack stopped.
     - spec/budget: B and E are not stated over consecutive polls and from the last poll to the
       return; B's parts lack the draw, and E the end of a call whose poll found the flag; the
