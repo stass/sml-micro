@@ -3,11 +3,11 @@ item(id: :interim_unit_entry, title: "The app's entry is a unit function until p
   body(text: """
     Design 8, "Monomorphization": the roots of monomorphization are the app's entry
     functions, looked up by qualified name in the environment the closed program leaves, the
-    lookup the manifest's entry of a process class gets (design 12, plan M8.3). Until process
+    lookup the manifest's entry of a process class gets (design 12, plan M8.3b). Until process
     classes exist, Mono.program accepts as an entry a top-level fun of type `unit -> t` whose group
     quantifies no variable, and the differential harness of M4.8 reads t back as the words
     the entry frame returns. Replace with the entry type of design 12 (argument and mailbox,
-    returning unit) when M8.3 reads the manifest; the lookup stays. Until then `smlmc build SOURCE FUNCTIONS CODE`
+    returning unit) when M8.3e gives the entries their type; the lookup stays. Until then `smlmc build SOURCE FUNCTIONS CODE`
     takes the source in place of the manifest and `main` as the one entry (Driver.entry).
     """).
 }

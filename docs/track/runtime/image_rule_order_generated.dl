@@ -8,7 +8,7 @@ item(id: :image_rule_order_generated, title: "The verifier and admission run the
     identity rules as entry_rule; spec/codec states the binding outcomes as binding_outcome.
     tools/gen/tables.rb generates none of rule_part, rule_phase, entry_rule, figure_rule or
     binding_outcome, and runtime/src/admission.c calls the parts in an order of its own. With the
-    loader of the catalog (M8.3): the generator emits the parts in order and the rule tables
+    loader of the catalog (M8.3f): the generator emits the parts in order and the rule tables
     the loader reads; the verifier and admission take their order from it, so a load can run
     policy and capacity between the header and the body; the loader names its storage refusal
     by entry_rule with the arena's class as the place, and a binding refusal by binding_outcome,

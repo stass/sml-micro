@@ -6,7 +6,7 @@ item(id: :mono_roots, title: "Which functions are the roots of monomorphization:
     records:reviews/2026-12-17-gpt-6.3-astra-consult-monomorphization.md@8a6d0b4): (a) the roots
     are the app's entry functions, a parameter of Mono.program; everything else, Basis and
     program alike, is reached by use. Interim entry for M4: a qualified name looked up in the
-    environment the closed program leaves (the lookup M8.3 applies to a manifest's entry),
+    environment the closed program leaves (the lookup M8.3b applies to a manifest's entry),
     naming a top-level fun of type unit -> t that quantifies no variable; the harness reads t
     back as the entry frame's returned words; generated programs append `fun main () = f
     (literals)` (generated_program_runtime_entry). Every Mono refusal carries the path from the

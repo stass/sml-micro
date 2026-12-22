@@ -15,7 +15,7 @@ item(id: :mono_entries_review_leftovers, title: "Review leftovers of Mono's entr
     property does not cover them. (6) Captures are computed by Lower's tally of the source
     text, a second walk beside Mono's of reached code; computing them from Mono's walk would
     also stop an uncalled nested function from adding to its parent's argument words
-    (tracker captured_polymorphic_value). (7) Security, at M8.3: Mono.describe_error of an
+    (tracker captured_polymorphic_value). (7) Security, at M8.3b: Mono.describe_error of an
     Entry refusal prints the entry name as given; read from a manifest it is untrusted text and must be
     lexed as a long name or pass the escaping funnel; bound the name length and the number of
     entries Mono.program takes (each entry scans the top-level declarations).
