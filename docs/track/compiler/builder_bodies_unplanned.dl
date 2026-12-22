@@ -12,4 +12,5 @@ item(id: :builder_bodies_unplanned, title: "No plan row gives Array.fromList, Ar
     the SML/NJ oracle and differential programs, as M5.3c4b2 has for `Vector.fromList`.
     See also diagnostic_names_unbound_basis (value text prints `Array.fromList`).
     """).
+  closed(as: :done, note: "M5.9a gave Array.fromList and Array.tabulate their bodies in basis/array.sml and Vector.tabulate runs its own in basis/vector.sml, each classified for the SML/NJ oracle.").
 }
