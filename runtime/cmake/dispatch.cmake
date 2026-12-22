@@ -14,14 +14,22 @@
 # or a trace would then name a strategy that did not run.
 #
 # Each platform's default is the offered strategy that measures fastest
-# with bench/ there, stated below beside the citation of its record.  No
-# platform has a recorded measurement yet, so every platform defaults to
-# switch (B1.6 measures; tracker dispatch_strategy_per_platform).
+# with bench/ there: SMLM_DISPATCH_DEFAULT, which its toolchain file sets
+# beside the citation of its record.  A platform whose file sets none gets
+# switch, which needs nothing beyond plain C.
 set(SMLM_DISPATCH_STRATEGIES switch goto tail)
 list(JOIN SMLM_DISPATCH_STRATEGIES ", " smlm_dispatch_strategies_text)
-set(SMLM_DISPATCH switch CACHE STRING
-    "The interpreter's dispatch strategy: ${smlm_dispatch_strategies_text}")
-set_property(CACHE SMLM_DISPATCH PROPERTY STRINGS ${SMLM_DISPATCH_STRATEGIES})
+if(NOT DEFINED SMLM_DISPATCH_DEFAULT)
+	set(SMLM_DISPATCH_DEFAULT switch)
+endif()
+# The cache keeps a strategy someone chose, never the default, so a build
+# directory follows its platform's default when that changes.
+set(SMLM_DISPATCH "" CACHE STRING
+    "The interpreter's dispatch strategy, the platform's default when empty: ${smlm_dispatch_strategies_text}")
+set_property(CACHE SMLM_DISPATCH PROPERTY STRINGS "" ${SMLM_DISPATCH_STRATEGIES})
+if(SMLM_DISPATCH STREQUAL "")
+	set(SMLM_DISPATCH ${SMLM_DISPATCH_DEFAULT})
+endif()
 
 set(smlm_platform "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
 

@@ -14,7 +14,13 @@
 # armv8.1m.main_hard_fpdp_nomve_unaligned.  The core has hardware for both
 # float formats and exclusive access, so no build option of the portable
 # runtime changes.
+#
+# Tail calls are the board's default dispatch strategy, the fastest of the
+# three on every program measured on it, with interpreter, bytecode and data
+# in the tightly coupled memories
+# (records:measurements/2026-12-21-boards-real-programs.md@eae9568).
 
+set(SMLM_DISPATCH_DEFAULT tail)
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_C_COMPILER_TARGET thumbv8.1m.main-none-eabihf)

@@ -15,7 +15,13 @@
 # One fact of the core reaches the portable runtime as a build option:
 # SMLM_NO_FPU_DP, so the runtime computes a real's square root itself.  The
 # core has exclusive access, so the shared words are lock-free atomics.
+#
+# The switch loop is the board's default dispatch strategy: none leads on
+# every program measured on it, and switch takes the fewest cycles by
+# geometric mean
+# (records:measurements/2026-12-21-boards-real-programs.md@eae9568).
 
+set(SMLM_DISPATCH_DEFAULT switch)
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_C_COMPILER_TARGET thumbv8m.main-none-eabihf)

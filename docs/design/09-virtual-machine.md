@@ -193,7 +193,7 @@ The same entry counts how many times each instruction runs, into a buffer of one
 
 ## Dispatch strategies
 
-How control passes from one step to the next is a large share of an interpreter's cost per step, and which way is fastest depends on the core, the compiler and the memory the code runs from. The owner's measurements in other projects found tail calls between step functions slower than a `switch` loop and computed goto, and reports that the toolchain of the ESP32-S3 does not build `musttail` at all (section 20, Decisions recorded; neither is yet reproduced here, tracker items `dispatch_strategy_per_platform` and `guaranteed_tail_calls_on_later_targets`). No single choice is therefore made for every platform. The interpreter has three **dispatch strategies**, and each platform builds the one that measures fastest there.
+How control passes from one step to the next is a large share of an interpreter's cost per step, and which way is fastest depends on the core, the compiler and the memory the code runs from. The boards measured so far disagree: tail calls between step functions are the fastest on one Cortex-M core, and none leads on another (the table below; tracker item `dispatch_strategy_per_platform`). The owner reports that the toolchain of the ESP32-S3 does not build `musttail` at all (section 20, Decisions recorded; not yet reproduced here, tracker item `guaranteed_tail_calls_on_later_targets`). No single choice is therefore made for every platform. The interpreter has three **dispatch strategies**, and each platform builds the one that measures fastest there.
 
 - **Switch**: a loop that fetches the opcode and selects its step with a `switch`.
 - **Computed goto**: each step ends by fetching the next opcode and jumping through a table of label addresses indexed by it ([V9]).
@@ -204,6 +204,12 @@ How control passes from one step to the next is a large share of an interpreter'
 **Same answers.** Under every strategy each call returns the same result, fuel left, fuel needed and saved state as the listing ("Execution contract" above): the strategy changes no price, no stopping place, no fault location and no run that block charging pays. The engine (section 11), `spec/isa`, the golden test, the evaluator and a replay therefore cannot tell which strategy ran, and a trace recorded under one replays under another. Each strategy keeps the separation that block charging needs ("Block fuel charging" above, its costs): a plain step of a paid run reaches the next step with no test of the mode or the fuel. The stop invariant holds under each, with the cached state written back before any helper that can allocate, collect, fault or call the host.
 
 **Chosen at build, per platform.** A platform is a device target, or a host's operating system and architecture. The strategy is a build option of the runtime, never a runtime option: a firmware links one strategy and so pays no flash for the other two, and no program or host needs to change strategy while running. Each platform states which strategies it offers and which is its default. A strategy is offered where the platform's compiler builds it. The default is the offered strategy that measures fastest with `bench/` on that platform (section 16), and the platform's build configuration names it beside the citation of the measurement record that chose it. A platform with no recorded measurement defaults to the switch strategy, the one that needs nothing beyond plain C.
+
+| Platform | Default | Measured by |
+|---|---|---|
+| Alif DevKit, HP core (section 25) | Tail calls, the fastest on all eight programs: 7.5% fewer cycles than switch with fuel charged by step, 12.8% by block (geometric means, calls of a turn's quantum), for 22 KB more code | `records:measurements/2026-12-21-boards-real-programs.md@eae9568` |
+| nRF54L15 (section 24) | Switch, the least by geometric mean, though none leads on every program | The same record |
+| Every other | Switch | No record that settles it |
 
 **Refusal.** A build that selects a strategy its platform does not offer fails, with a message that names the strategy and the platform. It never falls back to another strategy silently, because a measurement or a trace would then name a strategy that did not run. Nothing else is refused: an image does not know the strategy, and admission is the same under all three.
 
