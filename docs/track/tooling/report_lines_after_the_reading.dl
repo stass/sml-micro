@@ -1,0 +1,12 @@
+item(id: :report_lines_after_the_reading, title: "A board run's report does not say which lines came after the one that decided it", severity: :low) {
+  body(text: """
+    The reader stops at the line that decides a run, so a malformed or overlong run's report holds
+    that line, or for an overlong one none, and what the board sent afterwards, such as a fault's
+    dump, is only in the run's log, whose path the report does not give. Runs with a result are
+    whole. The report could count the lines heard after the reading and name its log, which
+    write_log may also fail to write. Two smaller ones: each kept line is an object, and 4 MiB of
+    empty lines before a begin line held 525 MiB in a test of the reader; an interrupted run's
+    unfinished last line is in the report and not in the log.
+    """).
+  tag(name: :tooling).
+}

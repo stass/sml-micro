@@ -23,10 +23,9 @@ module ScriptedReplay
 
   # The trace the block carries, its untagged lines' records in order, as
   # bytes; nil when the report has no result, since only the end line's
-  # checksum vouches for the block's lines, or may list fewer lines than
-  # the block had.
+  # checksum vouches for the block's lines.
   def device_trace(report)
-    return nil unless %i[passed failed].include?(report.outcome) && report.block.size < BoardRun::BLOCK_LINES
+    return nil unless %i[passed failed].include?(report.outcome)
 
     block_lines(report).select { _1.kind == :trace }.map { [_1.values[:record]].pack("H*") }.join.b
   end
@@ -54,7 +53,6 @@ module ScriptedReplay
       puts "trace of #{name}: board #{got ? described(got) : 'none'}; smlm #{described(expected)}"
       return "#{[report.outcome, report.status]}, not #{result}" if [report.outcome, report.status] != result
       return "smlm ended with #{status.inspect}, not #{smlm_status}" if status != smlm_status
-      return "the block may list fewer lines than it had" if got.nil?
       return "the replay wrote no schedule: line" if outs(report).none? { _1.start_with?("schedule: ") }
       return "smlm wrote no trace" if refusal.nil? && expected.empty?
       return "the two refusals are not #{refusal.inspect}" if refusal && !(outs(report).any?(refusal) && said.match?(refusal))

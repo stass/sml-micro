@@ -70,10 +70,35 @@ class TestNrf54l15Suite < Minitest::Test
     assert_equal TRACE.join, S.device_trace(r)
   end
 
-  def test_no_trace_without_a_result_or_from_a_cut_block
+  def test_no_trace_without_a_result
     assert_nil S.device_trace(report(:interrupted, trace_lines(TRACE), result: "passed"))
-    long = report(:passed, trace_lines(TRACE * BoardRun::BLOCK_LINES))
-    assert_nil S.device_trace(long.with(block: long.block.first(BoardRun::BLOCK_LINES)))
+  end
+
+  # A report's checks read every line of the block and every boot line, and a
+  # person reads the first of each and how many the text leaves out.
+  def test_a_report_keeps_every_line_and_its_text_says_what_it_leaves_out
+    records = Array.new(BoardRun::PRINTED_LINES * 2) { [_1].pack("n") }
+    text = RunFormat.block(build: BUILD, execution: EXECUTION, reasons: Nrf54l15::SOFT_RESET, result: "passed", body: trace_lines(records))
+    boots = Array.new(BoardRun::PRINTED_LINES + 1) { TargetText.new("ready #{_1}") }
+    heard = Conversation::Heard.new(outcome: :passed, status: nil, started: true, unwritten: false, opened: nil, shown: boots,
+                                    block: text.lines.map { TargetText.new(_1) })
+    r = BoardRun::Report.heard(heard, execution: EXECUTION, session: SESSION)
+    assert_equal records.join, S.device_trace(r)
+    described = BoardRun.describe_run(r)
+    left_out = heard.block.size - BoardRun::PRINTED_LINES
+    assert_equal ["  (1 more line not shown)", "  (#{left_out} more lines not shown)"], described.grep(/more line/)
+    assert_includes described, "  ready #{BoardRun::PRINTED_LINES - 1}"
+    refute_includes described, "  ready #{BoardRun::PRINTED_LINES}"
+  end
+
+  def test_every_boot_line_is_kept
+    showing = Conversation::Showing.new
+    100.times { showing.take("ready #{BUILD} 00000000 0 0000000000000000\n", false) }
+    assert_equal 100, showing.lines.size
+  end
+
+  def test_a_short_report_leaves_nothing_out
+    assert_empty BoardRun.describe_run(report(:passed, trace_lines(TRACE))).grep(/more line/)
   end
 
   def test_an_escaped_byte_is_no_record

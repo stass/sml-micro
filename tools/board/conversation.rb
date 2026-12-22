@@ -92,17 +92,15 @@ class Conversation
     end
   end
 
-  # What the board showed: every boot line, as it arrived, the first LINES
-  # of them.
+  # What the board showed: every boot line, as it arrived. hold bounds the
+  # bytes they come from.
   class Showing
-    LINES = 64
-
     attr_reader :lines
 
     def initialize = @lines = []
 
     def take(text, long)
-      return if long || @lines.size >= LINES
+      return if long
 
       line = RunFormat.parse(text.delete_suffix("\n"))
       @lines << TargetText.new(text.delete_suffix("\n")) if line && RunFormat::KINDS.fetch(line.kind).place == :boot

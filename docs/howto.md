@@ -3374,8 +3374,10 @@ Run from repo root.
   must equal first run's `wrote`. Scripted cases: block's untagged lines
   hex-packed vs `smlm --schedule F --trace T` (smlm built by `make board`
   in `BUILD/runtime/board-host`), compared whole (init build id 0 in both:
-  tracker `an547_script_build_id`); only from a block w/ a result, and
-  refused when the report may have cut the block (`BLOCK_LINES`). Host
+  tracker `an547_script_build_id`); only from a block w/ a result. A report
+  keeps every line up to the one that decided the reading (the rest: log
+  only); its text prints the first `PRINTED_LINES` of a kind + how many
+  more. Host
   cases of these checks: `tools/board/test_nrf54l15_suite.rb`
   (`make check-runner`).
 * Board measurements (M-profile): shared `runtime/ports/arm-m/measure.h` =

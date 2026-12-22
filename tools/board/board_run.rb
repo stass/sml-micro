@@ -12,7 +12,7 @@ require_relative "target_text"
 module BoardRun
   TREE = File.expand_path("../..", __dir__)
   CONFIG_BYTES = 4096
-  BLOCK_LINES = 200            # block lines a report keeps
+  PRINTED_LINES = 200          # lines of each kind that a report's text shows
   DEFAULT_DEADLINE = 20        # seconds from the reset to the run's end
   DEADLINES = (1..3600).freeze
 
@@ -30,7 +30,7 @@ module BoardRun
 
     def self.heard(heard, execution:, session:, outcome: heard.outcome)
       new(outcome:, status: outcome == :failed ? heard.status : nil, shown: heard.shown,
-          block: heard.block.first(BLOCK_LINES), execution: heard.started ? execution : nil, session:)
+          block: heard.block, execution: heard.started ? execution : nil, session:)
     end
 
     def passed? = outcome == :passed
@@ -125,8 +125,16 @@ module BoardRun
     out = ["result: #{result}"]
     out << "execution: #{report.execution}" if report.execution
     out << "board showed:#{SILENCES[report.outcome == :not_run] if report.shown.empty?}"
-    out.concat(report.shown.map { "  #{_1.escaped}" })
-    out.push("after the start line:", *report.block.map { "  #{_1.escaped}" }) unless report.block.empty?
+    out.concat(printed(report.shown))
+    out.push("after the start line:", *printed(report.block)) unless report.block.empty?
+    out
+  end
+
+  # The first of the lines, escaped, and how many it leaves out.
+  def printed(lines)
+    more = lines.size - PRINTED_LINES
+    out = lines.first(PRINTED_LINES).map { "  #{_1.escaped}" }
+    out << "  (#{more} more #{more == 1 ? "line" : "lines"} not shown)" if more.positive?
     out
   end
 
