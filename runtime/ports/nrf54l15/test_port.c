@@ -571,11 +571,6 @@ run_case(void)
 #endif
 
 void
-smlm_nrf54l15_fault_lines(void)
-{
-}
-
-void
 smlm_nrf54l15_main(void)
 {
 	bool ok;

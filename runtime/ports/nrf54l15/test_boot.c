@@ -20,25 +20,12 @@
  *                  line, unless the watchdog is running or its expiry
  *                  caused this boot, so the boot after reports a watchdog
  *                  running;
- *   fault          executes a permanently undefined instruction, at the
- *                  label smlm_nrf54l15_undefined, so the fault record
- *                  names the instruction's address;
- *   fault_outside  moves the main stack pointer, and its limit, into a
- *                  buffer outside the main stack before the same
- *                  instruction, so the fault record says the frame is
- *                  missing;
- *   lockup         sets FAULTMASK, so the same instruction's fault arrives
+ *   fault          provokes the fault the build names (fault_cases.h);
+ *   lockup         sets FAULTMASK, so an undefined instruction's fault arrives
  *                  at HardFault's priority and locks the core up: the chip
  *                  resets, and the next ready line reports the lockup,
  *                  unless the debug port's power request still stands, when
  *                  the board stays silent;
- *   stack_limit   moves the stack into a buffer whose lowest bytes are a
- *                  guard below the stack's limit, and pushes until past
- *                  the guard; the limit faults first and the record says
- *                  the guard is intact.  Built with
- *                  SMLM_NRF54L15_SEED_NO_STACK_LIMIT, the limit register
- *                  is cleared instead, the pushes overwrite the guard, and
- *                  the test fails;
  *   trace_line     writes a trace record of the most bytes a line carries,
  *                  then one of a byte more, which the writer refuses with
  *                  nothing sent, and passes when both did as they should;
@@ -61,16 +48,12 @@
 #if defined(SMLM_NRF54L15_CASE_dma)
 #include "nrf.h"
 #endif
+#include "fault_cases.h"
 #include "nrf54l15.h"
 #include "smlm_run.h"
 
 #ifndef SMLM_NRF54L15_BUILD
 #error "SMLM_NRF54L15_BUILD names the build on the ready line"
-#endif
-
-#if defined(SMLM_NRF54L15_CASE_fault_outside)
-/* A stack for the fault's frame, outside the main stack's range. */
-[[gnu::aligned(8)]] static uint8_t smlm_nrf54l15_outside[256];
 #endif
 
 #if defined(SMLM_NRF54L15_CASE_early_reset)
@@ -82,78 +65,6 @@ enum { SMLM_NRF54L15_EARLY_MARK = 0x6561726cu };
 #if defined(SMLM_NRF54L15_CASE_watchdog)
 /* Five seconds of the 32.768 kHz clock, well inside the run's deadline. */
 enum { SMLM_NRF54L15_WATCHDOG_TICKS = 5 * 32768 };
-#endif
-
-#if defined(SMLM_NRF54L15_CASE_stack_limit)
-extern uint32_t smlm_nrf54l15_stack_limit[];
-
-enum {
-	SMLM_NRF54L15_OVERRUN_BYTES = 512,
-	SMLM_NRF54L15_GUARD_BYTES = 64,
-	SMLM_NRF54L15_GUARD_BYTE = 0xa5,
-};
-
-/* The overrun's stack; its lowest GUARD_BYTES lie below its limit. */
-[[gnu::aligned(8)]] static uint8_t
-    smlm_nrf54l15_overrun[SMLM_NRF54L15_OVERRUN_BYTES];
-
-static bool
-guard_intact(void)
-{
-	for (int i = 0; i < SMLM_NRF54L15_GUARD_BYTES; i++)
-		if (smlm_nrf54l15_overrun[i] != SMLM_NRF54L15_GUARD_BYTE)
-			return (false);
-	return (true);
-}
-
-static void
-report_guard(void)
-{
-	(void)smlm_nrf54l15_write_out(guard_intact() ?
-	    "stack guard intact" : "stack guard overwritten");
-}
-
-/*
- * Moves the stack into the overrun buffer with its limit above the guard
- * and lowers it 32 bytes at a time, storing a word at each step, until
- * it reaches the buffer's start.  The limit stops the first push below it, before it
- * writes; without a limit the pushes overwrite the guard and the stack
- * comes back.
- */
-static void
-overrun(void)
-{
-	uintptr_t limit = (uintptr_t)smlm_nrf54l15_overrun +
-	    SMLM_NRF54L15_GUARD_BYTES;
-	uintptr_t main_limit = (uintptr_t)smlm_nrf54l15_stack_limit;
-	uintptr_t main_limit_set;
-
-	__asm__ volatile ("mrs %0, msplim" : "=r"(main_limit_set));
-	(void)smlm_nrf54l15_write_out(main_limit_set == main_limit ?
-	    "stack limit set" : "stack limit not set");
-#ifdef SMLM_NRF54L15_SEED_NO_STACK_LIMIT
-	limit = 0;
-#endif
-	for (int i = 0; i < SMLM_NRF54L15_GUARD_BYTES; i++)
-		smlm_nrf54l15_overrun[i] = SMLM_NRF54L15_GUARD_BYTE;
-	__asm__ volatile (
-	    "mov r4, sp\n\t"
-	    "msr msplim, %[limit]\n\t"
-	    "mov sp, %[top]\n"
-	    "1:\n\t"
-	    "sub sp, sp, #32\n\t"
-	    "str %[top], [sp]\n\t"
-	    "cmp sp, %[bottom]\n\t"
-	    "bhi 1b\n\t"
-	    "mov sp, r4\n\t"
-	    "msr msplim, %[main_limit]"
-	    :
-	    : [limit] "r"(limit),
-	      [top] "r"(smlm_nrf54l15_overrun + sizeof(smlm_nrf54l15_overrun)),
-	      [bottom] "r"(smlm_nrf54l15_overrun),
-	      [main_limit] "r"(main_limit)
-	    : "r4", "cc", "memory");
-}
 #endif
 
 #if defined(SMLM_NRF54L15_CASE_dma)
@@ -368,14 +279,6 @@ upper_ram_case(void)
 #endif
 
 void
-smlm_nrf54l15_fault_lines(void)
-{
-#if defined(SMLM_NRF54L15_CASE_stack_limit)
-	report_guard();
-#endif
-}
-
-void
 smlm_nrf54l15_main(void)
 {
 #if defined(SMLM_NRF54L15_CASE_early_reset)
@@ -403,28 +306,10 @@ smlm_nrf54l15_main(void)
 #elif defined(SMLM_NRF54L15_CASE_restart)
 	smlm_nrf54l15_reset_now();
 #elif defined(SMLM_NRF54L15_CASE_fault)
-	/*
-	 * The instruction at a global label of no type, so the ELF's symbol
-	 * table gives its address as it is, which the board case compares
-	 * with the fault record's return address.
-	 */
-	__asm__ volatile (
-	    ".globl smlm_nrf54l15_undefined\n"
-	    "smlm_nrf54l15_undefined:\n\t"
-	    "udf #0");
-#elif defined(SMLM_NRF54L15_CASE_fault_outside)
-	__asm__ volatile (
-	    "msr msplim, %0\n\t"
-	    "mov sp, %1\n\t"
-	    "udf #0"
-	    : : "r"(smlm_nrf54l15_outside),
-	    "r"(smlm_nrf54l15_outside + sizeof(smlm_nrf54l15_outside)));
+	smlm_fault_provoke();
+	smlm_nrf54l15_run_end(SMLM_RUN_RESULT_FAILED, 1);
 #elif defined(SMLM_NRF54L15_CASE_lockup)
 	__asm__ volatile ("cpsid f\n\tudf #0");
-#elif defined(SMLM_NRF54L15_CASE_stack_limit)
-	overrun();
-	report_guard();
-	smlm_nrf54l15_run_end(SMLM_RUN_RESULT_FAILED, 1);
 #elif defined(SMLM_NRF54L15_CASE_trace_line)
 	{
 		static uint8_t record[SMLM_RUN_RECORD_BYTES + 1];

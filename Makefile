@@ -466,8 +466,7 @@ board: $(if $(NRF54L15_CONFIG),board-nrf54l15) $(if $(ALIF_HP_CONFIG),board-alif
 # device identifier, console), over the port's firmware that
 # check-nrf54l15 builds, with the runner's transcripts in BOARD_LOGS.  The
 # scripted cases compare each trace with smlm's of the same schedule, so
-# smlm is built for this host first, in a build directory of its own; the
-# fault case reads its firmware's ELF with the toolchain's llvm-nm.
+# smlm is built for this host first, in a build directory of its own.
 BOARD_LOGS ?= $(BUILD)/board
 
 board-nrf54l15: check-nrf54l15
@@ -478,8 +477,7 @@ board-nrf54l15: check-nrf54l15
 	$(RUBY) tools/board/nrf54l15_suite.rb --config '$(NRF54L15_CONFIG)' \
 	    --firmware '$(BUILD)/runtime/nrf54l15/ports/nrf54l15' \
 	    --logs '$(BOARD_LOGS)' \
-	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm' \
-	    --nm '$(ARM_TOOLCHAIN)/bin/llvm-nm'
+	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm'
 
 # The board cases on the Alif DevKit that ALIF_HP_CONFIG names (probe,
 # bridge, J-Link program, qualification record), over the port's firmware

@@ -364,11 +364,6 @@ run_case(void)
 #endif
 
 void
-smlm_nrf54l15_fault_lines(void)
-{
-}
-
-void
 smlm_nrf54l15_main(void)
 {
 	smlm_nrf54l15_run_begin(SMLM_NRF54L15_BUILD);

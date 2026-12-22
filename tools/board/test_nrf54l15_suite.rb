@@ -2,8 +2,8 @@
 # frozen_string_literal: true
 
 # Host cases of the nRF54L15 board suite's own checks (nrf54l15_suite.rb),
-# over reports made from blocks in the run format, with smlm and llvm-nm
-# replaced by stand-ins: the trace a block carries and its comparison with
+# over reports made from blocks in the run format, with smlm
+# replaced by a stand-in: the trace a block carries and its comparison with
 # smlm's, the console that answers a firmware's ask, the fault record's
 # return address against the ELF's, and the upper RAM's generation across two
 # runs. Each comparison has a seed: a case its check must refuse.
@@ -11,6 +11,7 @@
 require "minitest/autorun"
 require "tmpdir"
 require_relative "nrf54l15_suite"
+require_relative "stand_in"
 
 class TestNrf54l15Suite < Minitest::Test
   S = Nrf54l15Suite
@@ -46,8 +47,8 @@ class TestNrf54l15Suite < Minitest::Test
     stand_in("smlm", "File.binwrite(ARGV[ARGV.index('--trace') + 1], #{trace.b.inspect}); exit #{status}")
   end
 
-  def context(smlm: nil, nm: nil, earlier: {})
-    S::Context.new(earlier:, elf: File.join(@dir, "firmware.elf"), smlm:, nm:, logs: @dir)
+  def context(smlm: nil, earlier: {})
+    S::Context.new(earlier:, elf: File.join(@dir, "firmware.elf"), smlm:, logs: @dir)
   end
 
   def quietly = capture_io { yield }.then { nil }
@@ -162,7 +163,12 @@ class TestNrf54l15Suite < Minitest::Test
 
   # ---- faults -----------------------------------------------------------------
 
-  def nm(address) = stand_in("nm", "puts '20000000 B smlm_nrf54l15_stack_top'; puts '#{address} T smlm_nrf54l15_undefined'")
+  # A context whose ELF gives the undefined instruction this address.
+  def at(address)
+    elf = File.join(@dir, "fault.elf")
+    File.binwrite(elf, StandIn.elf([], symbols: [["smlm_nrf54l15_stack_top", 0x2000_0000, 0], ["smlm_fault_undefined", address, 0]]))
+    context.with(elf:)
+  end
 
   def fault_report(pc)
     report(:faulted, ["out fault exception 00000003\n", "out fault cfsr 00010000\n",
@@ -170,14 +176,14 @@ class TestNrf54l15Suite < Minitest::Test
   end
 
   def test_fault_at_the_instruction_passes
-    assert_nil check(S.method(:fault), fault_report("00001a2c"), context(nm: nm("00001a2c")))
+    assert_nil check(S.method(:fault), fault_report("00001a2c"), at(0x1a2c))
   end
 
   # Seed: the handler's own stack gives another return address.
   def test_fault_elsewhere_fails
-    assert_match(/not the instruction's 00001a2c/, check(S.method(:fault), fault_report("00001a40"), context(nm: nm("00001a2c"))))
-    assert_match(/missing/, check(S.method(:fault), fault_report(nil), context(nm: nm("00001a2c"))))
-    assert_match(/no address/, check(S.method(:fault), fault_report("00001a2c"), context(nm: stand_in("nm", "exit 1"))))
+    assert_match(/not the instruction's 00001a2c/, check(S.method(:fault), fault_report("00001a40"), at(0x1a2c)))
+    assert_match(/missing/, check(S.method(:fault), fault_report(nil), at(0x1a2c)))
+    assert_match(/is absent/, check(S.method(:fault), fault_report("00001a2c"), context.with(elf: File.join(@dir, "none"))))
   end
 
   # ---- upper RAM across runs ------------------------------------------------------

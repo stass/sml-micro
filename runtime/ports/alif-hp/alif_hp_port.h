@@ -132,6 +132,10 @@ smlm_alif_hp_poll_t	smlm_alif_hp_console_poll(void);
  * stands still, which it says in a line instead, writes the ready line with
  * the load token, takes the runner's one line and returns only on a start line,
  * with the result block open; any other line is refused and the boot waits.
+ * The run outlives its block, since a fault inside it ends it.
+ * run_none, startup's first step, states that no run has begun; it reads
+ * nothing.  run_resume programs the console and takes up a run whose block an
+ * earlier life of the same boot left open.
  * run_out writes the test's own text into the block; run_end closes it with
  * the result and waits.  A console write that fails ends the boot in the
  * wait, since nothing more can reach the runner; so does a text the run
@@ -143,7 +147,10 @@ typedef struct smlm_alif_hp_run {
 	smlm_run_crc_t	block;	/* of the block's bytes so far */
 } smlm_alif_hp_run_t;
 
-smlm_alif_hp_run_t	smlm_alif_hp_run_begin(uint32_t build);
+void			smlm_alif_hp_run_begin(smlm_alif_hp_run_t *run,
+			    uint32_t build);
+void			smlm_alif_hp_run_none(void);
+void			smlm_alif_hp_run_resume(smlm_alif_hp_run_t *run);
 void			smlm_alif_hp_run_out(smlm_alif_hp_run_t *run,
 			    const char *text);
 [[noreturn]] void	smlm_alif_hp_run_end(smlm_alif_hp_run_t *run,

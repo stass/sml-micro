@@ -35,7 +35,7 @@ smlm_alif_hp_firmware(void)
 #ifdef SMLM_ALIF_HP_SEED_TOKEN
 	smlm_alif_hp_load_token = 0x5eed;
 #endif
-	run = smlm_alif_hp_run_begin(SMLM_ALIF_HP_BUILD);
+	smlm_alif_hp_run_begin(&run, SMLM_ALIF_HP_BUILD);
 	smlm_alif_hp_run_out(&run, "frame test ran");
 	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 	since = DWT->CYCCNT;

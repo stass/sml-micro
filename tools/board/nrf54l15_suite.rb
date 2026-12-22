@@ -7,7 +7,7 @@
 # the image or the memory the one before it left.
 #
 #   ruby tools/board/nrf54l15_suite.rb --config FILE --firmware DIR --logs DIR
-#                                      --smlm PROGRAM --nm PROGRAM
+#                                      --smlm PROGRAM
 #
 # DIR holds the port's test firmwares (nrf54l15_<case>.elf and their
 # .build files). Every report is printed; the suite exits 1 when one is
@@ -25,8 +25,8 @@
 # runs over a console that answers the firmware's out line asking for
 # them. The scripted cases compare the trace a block carries with the one
 # smlm (PROGRAM, built for this host) writes for the same schedule. The
-# fault case compares the record's return address with the address
-# llvm-nm (PROGRAM) reads from the firmware's ELF.
+# fault case compares the record's return address with the
+# instruction's address in the firmware's ELF.
 #
 # The measurement cases print the figures of a block that passed, each
 # labeled nRF54L15; no other run's figures are printed.
@@ -42,18 +42,12 @@ require_relative "nrf54l15"
 module Nrf54l15Suite
   LOCKUP = "00000080" # RESETREAS with the LOCKUP bit alone
 
-  # The fault status bits the fault cases look for.
-  HARD_FAULT = 3            # IPSR: the HardFault exception
-  UNDEFINSTR = 0x0001_0000  # CFSR: an undefined instruction
-  STKOF = 0x0010_0000       # CFSR: a stack-limit violation
-  FORCED = 0x4000_0000      # HFSR: a fault escalated to HardFault
-
   # What the dma firmware checks it received, and what the quiet firmware's
   # stopped receive must not take.
   ANSWER = "0123456789abcdef"
 
   SCHEDULES = File.join(BoardRun::TREE, "runtime/ports/scripted/schedules")
-  TOOL_SECONDS = 30 # smlm's replay of a schedule; llvm-nm's read of an ELF
+  TOOL_SECONDS = 30 # smlm's replay of a schedule
 
   # console: nil for the runner's own, else a lambda from the console's
   # path to the console the run uses. expect: a lambda from the report and
@@ -61,9 +55,8 @@ module Nrf54l15Suite
   Case = Data.define(:name, :firmware, :device, :console, :expect)
 
   # What a case's check may use besides its report: the reports of the
-  # cases before it by name, its firmware's ELF, smlm and llvm-nm for this
-  # host, and the directory where smlm's traces are kept.
-  Context = Data.define(:earlier, :elf, :smlm, :nm, :logs)
+  # cases before it by name, its firmware's ELF, smlm for this host, and the directory where smlm's traces are kept.
+  Context = Data.define(:earlier, :elf, :smlm, :logs)
 
   # The console that writes answer once, when the firmware's out line ask
   # arrives; every read and every other write pass through.
@@ -144,51 +137,6 @@ module Nrf54l15Suite
   def other_chip(report, _context = nil)
     session = report.session
     session.state == :needs_hand && !session.load_attempted ? nil : "#{session.state}, load attempted #{session.load_attempted}"
-  end
-
-  # ---- faults ---------------------------------------------------------------
-
-  # The address llvm-nm gives the label of the fault firmware's undefined
-  # instruction, or nil.
-  def undefined_address(context)
-    run = ToolRun.run([context.nm, "--defined-only", context.elf], TOOL_SECONDS)
-    return nil unless run.ok?
-
-    run.output.lines.filter_map { _1[/\A([0-9a-f]{8}) \S smlm_nrf54l15_undefined\n\z/, 1]&.hex }.first
-  end
-
-  # The undefined instruction's fault, escalated to HardFault, with the
-  # instruction's address from the ELF as the frame's return address.
-  def fault(report, context)
-    wrong = outcome(:faulted).call(report)
-    return wrong if wrong
-
-    at = undefined_address(context)
-    return "llvm-nm gave no address for smlm_nrf54l15_undefined" if at.nil?
-    return "exception #{word(report, 'fault exception').inspect}, not HardFault" if word(report, "fault exception") != HARD_FAULT
-    return "cfsr shows no undefined instruction" if (word(report, "fault cfsr") || 0) & UNDEFINSTR == 0
-    return "hfsr shows no escalation" if (word(report, "fault hfsr") || 0) & FORCED == 0
-
-    pc = word(report, "fault pc")
-    pc == at ? nil : format("return address %s, not the instruction's %08x", pc ? format("%08x", pc) : "missing", at)
-  end
-
-  # A fault on a stack outside the main stack's range: the frame is
-  # reported missing, never read.
-  def frame_outside(report, _context = nil)
-    outcome(:faulted).call(report) ||
-      (outs(report).include?("fault frame missing") && word(report, "fault pc").nil? ? nil : "the frame was not reported missing")
-  end
-
-  # The overrun stopped by the limit: a stack-limit fault, the guard below
-  # the stack intact.
-  def stack_limit(report, _context = nil)
-    wrong = outcome(:faulted).call(report)
-    return wrong if wrong
-    return "cfsr shows no stack-limit fault" if (word(report, "fault cfsr") || 0) & STKOF == 0
-    return "the limit was not set" unless outs(report).include?("stack limit set")
-
-    outs(report).include?("stack guard intact") ? nil : "the guard below the stack was not intact"
   end
 
   # ---- memory kept across runs ----------------------------------------------
@@ -302,13 +250,13 @@ module Nrf54l15Suite
     Case.new("watchdog running", "watchdog", nil, nil, ->(r, _) { outcome(:watchdog_running).call(r) || watchdog(r) }),
     Case.new("start line with a watchdog running", "watchdog", nil, replacing(:reset, WATCHDOG_START), not_run(:refused)),
     Case.new("fault", "fault", nil, nil, method(:fault)),
-    Case.new("fault, seed: the frame read from the handler's stack", "seed_frame_own_stack", nil, nil, seed(method(:fault))),
+    Case.new("fault, seed: the frame read from the handler's stack", "seed_frame_own_stack", nil, nil, seed(method(:fault), /not the instruction's/)),
     Case.new("fault outside the main stack", "fault_outside", nil, nil, method(:frame_outside)),
     Case.new("fault outside the main stack, seed: no range check", "seed_frame_range", nil, nil,
-             seed(method(:frame_outside))),
+             seed(method(:frame_outside), /not reported missing/)),
     Case.new("lockup", "lockup", nil, nil, method(:lockup)),
     Case.new("stack limit", "stack_limit", nil, nil, method(:stack_limit)),
-    Case.new("stack limit, seed: no limit set", "seed_no_stack_limit", nil, nil, seed(method(:stack_limit))),
+    Case.new("stack limit, seed: no limit set", "seed_no_stack_limit", nil, nil, method(:overwritten)),
     Case.new("another chip configured", "pass", "0000000000000000", nil, method(:other_chip)),
     Case.new("clock and alarm", "clock", nil, nil, outcome(:passed)),
     Case.new("clock and alarm, seed: high half first", "seed_high_first", nil, nil, seed(outcome(:passed))),
@@ -348,9 +296,9 @@ module Nrf54l15Suite
   def main(argv)
     options = {}
     OptionParser.new do |o|
-      %i[config firmware logs smlm nm].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } }
+      %i[config firmware logs smlm].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } }
     end.parse!(argv)
-    abort "nrf54l15_suite.rb: give --config, --firmware, --logs, --smlm and --nm" unless options.size == 5
+    abort "nrf54l15_suite.rb: give --config, --firmware, --logs and --smlm" unless options.size == 4
 
     config = Nrf54l15.config(BoardRun.config_text(options[:config]))
     reports = {}
@@ -359,8 +307,7 @@ module Nrf54l15Suite
       report = Nrf54l15::Run.new(config: c.device ? config.with(device: c.device) : config,
                                  elf:, logs: options[:logs],
                                  console: c.console || SerialConsole.method(:open)).call
-      context = Context.new(earlier: reports.dup.freeze, elf:, smlm: options[:smlm], nm: options[:nm],
-                            logs: options[:logs])
+      context = Context.new(earlier: reports.dup.freeze, elf:, smlm: options[:smlm], logs: options[:logs])
       wrong = c.expect.call(report, context)
       puts verdict(c.name, wrong)
       puts Nrf54l15.describe(report)

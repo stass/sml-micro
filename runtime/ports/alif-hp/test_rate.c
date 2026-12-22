@@ -49,7 +49,7 @@ smlm_alif_hp_firmware(void)
 	uint32_t since;
 
 	smlm_alif_hp_clock_start(0);
-	run = smlm_alif_hp_run_begin(SMLM_ALIF_HP_BUILD);
+	smlm_alif_hp_run_begin(&run, SMLM_ALIF_HP_BUILD);
 	__enable_irq();
 	engine = smlm_alif_hp_test_engine(&run);
 	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;

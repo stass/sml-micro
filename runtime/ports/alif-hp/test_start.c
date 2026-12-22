@@ -90,7 +90,7 @@ smlm_alif_hp_firmware(void)
 	smlm_alif_hp_run_t run;
 
 	smlm_alif_hp_clock_start(0);
-	run = smlm_alif_hp_run_begin(SMLM_ALIF_HP_BUILD);
+	smlm_alif_hp_run_begin(&run, SMLM_ALIF_HP_BUILD);
 
 	smlm_alif_hp_test_word(&run, "start sp", sp);
 	smlm_alif_hp_test_word(&run, "start pc", pc);

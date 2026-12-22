@@ -68,9 +68,64 @@ module BoardSuite
   def not_run(want) = ->(r, _ = nil) { outcome(want).call(r) || (began?(r) ? "the test ran" : nil) }
 
   # A seed's run: its test runs, and the check of the case it seeds finds
-  # it wrong. For the line's seed, the firmware that skips the checksum
+  # it wrong, for the reason given. For the line's seed, the firmware that skips the checksum
   # runs its test on the damaged line.
-  def seed(check) = ->(r, c = nil) { began?(r) && check.call(r, c) ? nil : "the seed went unnoticed: #{r.outcome}" }
+  def seed(check, reason = //)
+    lambda do |r, c = nil|
+      next "the seed's test did not run: #{r.outcome}" unless began?(r)
+
+      wrong = check.call(r, c)
+      wrong&.match?(reason) ? nil : "the seed went unnoticed: #{wrong || r.outcome}"
+    end
+  end
+
+  # The fault status bits the fault cases look for.
+  HARD_FAULT = 3            # IPSR: the HardFault exception
+  UNDEFINSTR = 0x0001_0000  # CFSR: an undefined instruction
+  STKOF = 0x0010_0000       # CFSR: a stack-limit violation
+  FORCED = 0x4000_0000      # HFSR: a fault escalated to HardFault
+
+  # The undefined instruction's fault, escalated to HardFault, with the
+  # instruction's address from the ELF as the frame's return address.
+  def fault(report, context)
+    wrong = outcome(:faulted).call(report)
+    return wrong if wrong
+
+    at = BoardRun.elf(context.elf).address("smlm_fault_undefined")
+    return "exception #{word(report, 'fault exception').inspect}, not HardFault" if word(report, "fault exception") != HARD_FAULT
+    return "cfsr shows no undefined instruction" if (word(report, "fault cfsr") || 0) & UNDEFINSTR == 0
+    return "hfsr shows no escalation" if (word(report, "fault hfsr") || 0) & FORCED == 0
+
+    pc = word(report, "fault pc") or return "the return address is missing"
+    pc == at ? nil : format("return address %08x, not the instruction's %08x", pc, at)
+  rescue BoardRun::Refusal, ElfImage::Malformed => e
+    e.message
+  end
+
+  # The undefined instruction's fault on a stack outside the main stack's
+  # range: the frame, stacked with no fault of its own, is reported missing,
+  # never read.
+  def frame_outside(report, _context = nil)
+    outcome(:faulted).call(report) ||
+      (word(report, "fault cfsr") == UNDEFINSTR ? nil : "cfsr shows no undefined instruction alone") ||
+      (outs(report).include?("fault frame missing") && word(report, "fault pc").nil? ? nil : "the frame was not reported missing")
+  end
+
+  # The overrun stopped by the limit: a stack-limit fault, the guard below
+  # the stack intact.
+  def stack_limit(report, _context = nil)
+    wrong = outcome(:faulted).call(report)
+    return wrong if wrong
+    return "cfsr shows no stack-limit fault" if (word(report, "fault cfsr") || 0) & STKOF == 0
+    return "the limit was not set" unless outs(report).include?("stack limit set")
+
+    outs(report).include?("stack guard intact") ? nil : "the guard below the stack was not intact"
+  end
+
+  # The overrun with no limit came back, having written over the guard.
+  def overwritten(report, _context = nil)
+    outcome(:failed).call(report) || (outs(report).include?("stack guard overwritten") ? nil : "the guard was not overwritten")
+  end
 
   # A case's verdict as a line of the suite's output.
   def verdict(name, wrong) = "== #{name}: #{wrong ? "WRONG: #{wrong}" : 'as expected'}"

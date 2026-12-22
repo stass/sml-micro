@@ -45,6 +45,7 @@
 #include "nrf.h"
 #include "nrf54l_erratas.h"
 
+#include "fault.h"
 #include "nrf54l15.h"
 #include "nrf54l15_grtc.h"
 
@@ -63,13 +64,9 @@ extern uint8_t smlm_nrf54l15_dma_end[];
 
 /* The handlers the vector table names; each is entered only by the core. */
 void	smlm_nrf54l15_reset(void);
-void	smlm_nrf54l15_hard_fault(void);
-[[noreturn]] void	smlm_nrf54l15_fault_report(uintptr_t sp,
-			    uint32_t exc_return);
 
-/* A firmware without a device of its own takes its interrupt as a fault. */
-[[gnu::weak, gnu::alias("smlm_nrf54l15_hard_fault")]] void
-smlm_nrf54l15_device_irq(void);
+/* The test device's, the fault record's entry unless a firmware has one. */
+void	smlm_nrf54l15_device_irq(void);
 
 /*
  * The register that keeps the peripheral power domain on, erratum 38's
@@ -111,16 +108,16 @@ typedef void (*smlm_nrf54l15_vector)(void);
 static const smlm_nrf54l15_vector smlm_nrf54l15_vectors[16 + GPIOTE30_1_IRQn + 1] = {
 	[0] = (smlm_nrf54l15_vector)(uintptr_t)smlm_nrf54l15_stack_top,
 	[1] = smlm_nrf54l15_reset,
-	[2] = smlm_nrf54l15_hard_fault,		/* NMI */
-	[3] = smlm_nrf54l15_hard_fault,
-	[4] = smlm_nrf54l15_hard_fault,		/* MemManage */
-	[5] = smlm_nrf54l15_hard_fault,		/* BusFault */
-	[6] = smlm_nrf54l15_hard_fault,		/* UsageFault */
-	[7] = smlm_nrf54l15_hard_fault,		/* SecureFault */
-	[11] = smlm_nrf54l15_hard_fault,	/* SVCall */
-	[12] = smlm_nrf54l15_hard_fault,	/* DebugMonitor */
-	[14] = smlm_nrf54l15_hard_fault,	/* PendSV */
-	[15] = smlm_nrf54l15_hard_fault,	/* SysTick */
+	[2] = smlm_hard_fault,		/* NMI */
+	[3] = smlm_hard_fault,
+	[4] = smlm_hard_fault,		/* MemManage */
+	[5] = smlm_hard_fault,		/* BusFault */
+	[6] = smlm_hard_fault,		/* UsageFault */
+	[7] = smlm_hard_fault,		/* SecureFault */
+	[11] = smlm_hard_fault,	/* SVCall */
+	[12] = smlm_hard_fault,	/* DebugMonitor */
+	[14] = smlm_hard_fault,	/* PendSV */
+	[15] = smlm_hard_fault,	/* SysTick */
 	[16 + SMLM_NRF54L15_IRQ_DEVICE] = smlm_nrf54l15_device_irq,
 	[16 + SMLM_NRF54L15_IRQ_ALARM] = smlm_nrf54l15_alarm_irq,
 	[16 + SMLM_NRF54L15_IRQ_WAKE] = smlm_nrf54l15_wake_irq,
@@ -264,140 +261,28 @@ smlm_nrf54l15_reset(void)
 	smlm_nrf54l15_main();
 }
 
-/* The fault status bits that say the frame was stacked while faulting. */
-#define	SMLM_NRF54L15_STACKING_FAULTS	(SCB_CFSR_MSTKERR_Msk | \
-	SCB_CFSR_STKERR_Msk | SCB_CFSR_STKOF_Msk)
-
 /*
- * The frame's size: eight words, or with the floating-point state the
- * frame reserves (EXC_RETURN.FType clear) twenty-six; the return address
- * is the seventh word either way.
- */
-enum {
-	SMLM_NRF54L15_FRAME_BYTES = 8 * 4,
-	SMLM_NRF54L15_FP_FRAME_BYTES = 26 * 4,
-	SMLM_NRF54L15_RETURN_ADDRESS_OFFSET = 6 * 4,
-};
-
-smlm_nrf54l15_frame_t
-smlm_nrf54l15_fault_frame(uintptr_t sp, uint32_t exc_return, uint32_t cfsr,
-    uintptr_t stack_limit, uintptr_t stack_top)
-{
-	const smlm_nrf54l15_frame_t missing = { .present = false };
-	size_t bytes = (exc_return & (1u << 4)) != 0 ?
-	    SMLM_NRF54L15_FRAME_BYTES : SMLM_NRF54L15_FP_FRAME_BYTES;
-
-	/*
-	 * Only the main stack's frame, in the default layout: the firmware
-	 * never runs on the process stack, and the extra state of a
-	 * secure-to-non-secure entry (EXC_RETURN.DCRS clear) never arises in
-	 * an all-secure image.
-	 */
-	if ((exc_return & (1u << 2)) != 0 || (exc_return & (1u << 5)) == 0)
-		return (missing);
-	if ((cfsr & SMLM_NRF54L15_STACKING_FAULTS) != 0)
-		return (missing);
-#ifndef SMLM_NRF54L15_SEED_FRAME_RANGE
-	if (sp < stack_limit || sp >= stack_top || bytes > stack_top - sp)
-		return (missing);
-#else
-	(void)bytes;
-	(void)stack_limit;
-	(void)stack_top;
-#endif
-	return ((smlm_nrf54l15_frame_t){ .present = true,
-	    .return_address_at = sp + SMLM_NRF54L15_RETURN_ADDRESS_OFFSET });
-}
-
-/*
- * HardFault: the stack pointer and EXC_RETURN as the core left them; the
- * faulted context's pending lazy floating-point state dropped (FPCCR.LSPACT
- * cleared, FPCCR at 0xE000EF34), since nothing returns to it and its
- * preservation would write the faulted stack under the new limit (without
- * the clear, a fault on a stack outside the main one locked the core up
- * after the record's first line, by a mechanism not explained); then the
- * fault handler's own stack and its limit, so nothing more is pushed on a
- * stack that may have overflowed.  Nothing is pushed until the stack
- * pointer is inside the new range.  No C: a compiled prologue could push
- * first.
- */
-[[gnu::naked]] void
-smlm_nrf54l15_hard_fault(void)
-{
-	__asm__ volatile (
-	    "mrs r0, msp\n\t"
-	    "mov r1, lr\n\t"
-	    "ldr r2, =0xE000EF34\n\t"
-	    "ldr r3, [r2]\n\t"
-	    "bic r3, r3, #1\n\t"
-	    "str r3, [r2]\n\t"
-	    "ldr r2, =smlm_nrf54l15_fault_stack_limit\n\t"
-	    "msr msplim, r2\n\t"
-	    "ldr r2, =smlm_nrf54l15_fault_stack_top\n\t"
-	    "mov sp, r2\n\t"
-#ifdef SMLM_NRF54L15_SEED_FRAME_OWN_STACK
-	    "mov r0, sp\n\t"
-#endif
-	    "b smlm_nrf54l15_fault_report\n\t"
-	    ".ltorg");
-}
-
-/* Writes "fault NAME VALUE" as the test's own text. */
-static void
-fault_word(const char *name, uint32_t value)
-{
-	static const char digits[] = "0123456789abcdef";
-	char text[32] = "fault ";
-	size_t at = 6;
-
-	for (const char *c = name; *c != '\0' && at < sizeof(text) - 10; c++)
-		text[at++] = *c;
-	text[at++] = ' ';
-	for (int shift = 28; shift >= 0; shift -= 4)
-		text[at++] = digits[(value >> shift) & 0xfu];
-	text[at] = '\0';
-	(void)smlm_nrf54l15_write_out(text);
-}
-
-/*
- * The fault record: the exception number, the fault status registers,
- * each fault address register only where its valid bit is set, and the
- * return address from a frame the check admits, else that the frame is
- * missing; then the firmware's own lines, and, when a block is open, the
- * end line, faulted, which makes the record the run's result.
- * Then the handler waits; a fault in here locks the core up.
+ * A transmit the fault interrupted is stopped, and the record starts on a
+ * line of its own.  The interrupted chunk's bytes were added to the block's
+ * CRC-32 whole, so a block it was part of ends with a checksum that does not
+ * match what arrived, and gives no result.
  */
 void
-smlm_nrf54l15_fault_report(uintptr_t sp, uint32_t exc_return)
+smlm_fault_begin(void)
 {
-	uint32_t cfsr = SCB->CFSR;
-	smlm_nrf54l15_frame_t frame = smlm_nrf54l15_fault_frame(sp,
-	    exc_return, cfsr, (uintptr_t)smlm_nrf54l15_stack_limit,
-	    (uintptr_t)smlm_nrf54l15_stack_top);
-
-	/*
-	 * A transmit the fault interrupted is stopped, and the record starts
-	 * on a line of its own.  The interrupted chunk's bytes were added to
-	 * the block's CRC-32 whole, so a block it was part of ends with a
-	 * checksum that does not match what arrived, and gives no result.
-	 */
 	if (smlm_nrf54l15_console_abort())
 		(void)smlm_nrf54l15_write("\n", 1);
-	fault_word("exception", __get_IPSR());
-	fault_word("cfsr", cfsr);
-	fault_word("hfsr", SCB->HFSR);
-	fault_word("sfsr", SCB->SFSR);
-	if ((SCB->SFSR & SCB_SFSR_SFARVALID_Msk) != 0)
-		fault_word("sfar", SCB->SFAR);
-	if ((cfsr & SCB_CFSR_MMARVALID_Msk) != 0)
-		fault_word("mmfar", SCB->MMFAR);
-	if ((cfsr & SCB_CFSR_BFARVALID_Msk) != 0)
-		fault_word("bfar", SCB->BFAR);
-	if (frame.present)
-		fault_word("pc", *(const uint32_t *)frame.return_address_at);
-	else
-		(void)smlm_nrf54l15_write_out("fault frame missing");
-	smlm_nrf54l15_fault_lines();
+}
+
+void
+smlm_fault_say(const char *line)
+{
+	(void)smlm_nrf54l15_write_out(line);
+}
+
+void
+smlm_fault_end(void)
+{
 	(void)smlm_nrf54l15_write_end(SMLM_RUN_RESULT_FAULTED, 0);
 	smlm_nrf54l15_wait_for_good();
 }

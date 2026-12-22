@@ -172,7 +172,7 @@ smlm_alif_hp_firmware(void)
 	bool ok;
 
 	smlm_alif_hp_clock_start(0);
-	run = smlm_alif_hp_run_begin(SMLM_ALIF_HP_BUILD);
+	smlm_alif_hp_run_begin(&run, SMLM_ALIF_HP_BUILD);
 	__enable_irq();
 	ok = smlm_port_test_run();
 	smlm_alif_hp_run_end(&run, ok ? SMLM_RUN_RESULT_PASSED :

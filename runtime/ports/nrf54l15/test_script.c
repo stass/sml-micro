@@ -27,11 +27,6 @@ static const uint8_t schedule[] = {
 };
 
 void
-smlm_nrf54l15_fault_lines(void)
-{
-}
-
-void
 smlm_nrf54l15_main(void)
 {
 	int status;

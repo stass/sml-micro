@@ -48,7 +48,7 @@ smlm_alif_hp_firmware(void)
 	uint64_t before;
 
 	smlm_alif_hp_clock_start(0);
-	run = smlm_alif_hp_run_begin(SMLM_ALIF_HP_BUILD);
+	smlm_alif_hp_run_begin(&run, SMLM_ALIF_HP_BUILD);
 	__enable_irq();
 	smlm_alif_hp_doorbell_clear();
 	smlm_alif_hp_test_near_wrap(MS / 2);

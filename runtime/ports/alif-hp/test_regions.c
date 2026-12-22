@@ -21,6 +21,7 @@
  */
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "alif_hp.h"
@@ -72,15 +73,12 @@ typedef struct {
 } answer_t;
 
 /*
- * The handler of every fault here: it steps over the instruction a probe
- * awaits a fault from, each four bytes long, and leaves any other fault to
- * the port's handler.
+ * The handler of the faults a probe awaits: it steps over the instruction,
+ * each four bytes long.
  */
 [[gnu::used]] static void
 fault_taken(uint32_t *frame)
 {
-	if (fault.awaited == 0)
-		smlm_alif_hp_exception();
 	fault.awaited = 0;
 	fault.status = SCB->CFSR;
 	fault.address = SCB->MMFAR;
@@ -90,10 +88,23 @@ fault_taken(uint32_t *frame)
 	__DSB();
 }
 
+/*
+ * A fault no probe awaits goes to the port's record as the core left it.
+ */
+static_assert(offsetof(typeof(fault), awaited) == 0,
+    "the entry reads the first word of fault");
 [[gnu::naked]] static void
 fault_entry(void)
 {
-	__asm__ volatile ("mrs r0, msp\n\tb fault_taken");
+	__asm__ volatile (
+	    "movw r0, #:lower16:fault\n\t"
+	    "movt r0, #:upper16:fault\n\t"
+	    "ldr r0, [r0]\n\t"
+	    "cbz r0, 1f\n\t"
+	    "mrs r0, msp\n\t"
+	    "b fault_taken\n"
+	    "1:\n\t"
+	    "b smlm_hard_fault");
 }
 
 /*
@@ -228,7 +239,7 @@ void
 smlm_alif_hp_firmware(void)
 {
 	smlm_alif_hp_clock_start(0);
-	run = smlm_alif_hp_run_begin(SMLM_ALIF_HP_BUILD);
+	smlm_alif_hp_run_begin(&run, SMLM_ALIF_HP_BUILD);
 	smlm_alif_hp_test_word(&run, "regions",
 	    (MPU->TYPE & MPU_TYPE_DREGION_Msk) >> MPU_TYPE_DREGION_Pos);
 	for (size_t i = 0; i < sizeof registers / sizeof registers[0]; i++)

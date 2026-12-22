@@ -89,7 +89,7 @@ first_life(void)
 	left.pending[SMLM_ALIF_HP_IRQ_UART4 / 32] &=
 	    ~(1u << SMLM_ALIF_HP_IRQ_UART4 % 32);
 	smlm_alif_hp_clock_start(0);
-	run = smlm_alif_hp_run_begin(SMLM_ALIF_HP_BUILD);
+	smlm_alif_hp_run_begin(&run, SMLM_ALIF_HP_BUILD);
 	smlm_alif_hp_run_out(&run, "the first life leaves its sources raised");
 	/* The line whole before the UART is reset. */
 	for (uint32_t i = 0; i < 100 * WAIT_READS &&
@@ -132,7 +132,7 @@ second_life(void)
 	__disable_irq();
 
 	smlm_alif_hp_clock_start(0);
-	smlm_alif_hp_console_init();
+	smlm_alif_hp_run_resume(&run);
 	if (enabled != 0)
 		smlm_alif_hp_test_fail(&run, "lines enabled", enabled);
 	if (pending != 0)

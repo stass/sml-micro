@@ -13,7 +13,8 @@
  * The reset path brings the core to what the runtime assumes before any
  * of the firmware's code runs, in this order:
  *   1. the main stack's limit, so an overflow faults instead of writing
- *      below the stack, and every interrupt masked;
+ *      below the stack, every interrupt masked, and no run begun, so a
+ *      fault from here on finds the state its record reads;
  *   2. two memory regions, where the core's default map is wrong for this
  *      chip: the registers below 0x2000_0000 as Device memory, and MRAM
  *      read-only, both never executed, in fault handlers too;
@@ -30,8 +31,8 @@
  *   7. the firmware run, interrupts still masked.
  *
  * Every fault escalates to HardFault; it and every other system exception
- * enter one handler, which waits with interrupts masked.  Nothing returns
- * into code that faulted.
+ * enter the fault record (fault.h), which moves to a stack of its own.
+ * Nothing returns into code that faulted.
  */
 
 #include <stdint.h>
@@ -213,6 +214,7 @@ smlm_alif_hp_reset(void)
 {
 	__set_MSPLIM((uint32_t)(uintptr_t)smlm_alif_hp_stack_limit);
 	__disable_irq();
+	smlm_alif_hp_run_none();
 	set_regions();
 	quiesce();
 	load_dtcm();
@@ -220,12 +222,4 @@ smlm_alif_hp_reset(void)
 	SCB_EnableICache();
 	SCB_EnableDCache();
 	smlm_alif_hp_firmware();
-}
-
-void
-smlm_alif_hp_exception(void)
-{
-	__disable_irq();
-	for (;;)
-		;
 }

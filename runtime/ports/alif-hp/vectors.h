@@ -6,18 +6,19 @@
 
 /*
  * What every vector table of the port's firmwares gives the system
- * exceptions: one handler, which waits.  Reset and the interrupt lines are
+ * exceptions: the fault record's entry.  Reset and the interrupt lines are
  * each table's own.
  */
 
 #ifndef SMLM_ALIF_HP_VECTORS_H
 #define SMLM_ALIF_HP_VECTORS_H
 
+#include "fault.h"
+
 typedef void (*smlm_alif_hp_vector)(void);
 
 /* The handlers, entered only by the core. */
 [[noreturn]] void	smlm_alif_hp_reset(void);
-[[noreturn]] void	smlm_alif_hp_exception(void);
 
 /* The linker script's top of the main stack. */
 extern uint32_t	smlm_alif_hp_stack_top[];
@@ -26,27 +27,27 @@ extern uint32_t	smlm_alif_hp_stack_top[];
 #define	SMLM_ALIF_HP_VECTOR(irq)	(16 + (irq))
 
 /*
- * The system exceptions' entries, all to the port's one handler; those but
+ * The system exceptions' entries, all to the fault record; those but
  * HardFault's, for a table that takes the faults itself; and those but
  * SysTick's, for one that takes SysTick.
  */
 #define	SMLM_ALIF_HP_EXCEPTION_VECTORS	\
 	SMLM_ALIF_HP_NOT_SYSTICK_VECTORS, \
-	[15] = smlm_alif_hp_exception	/* SysTick */
+	[15] = smlm_hard_fault	/* SysTick */
 #define	SMLM_ALIF_HP_NOT_SYSTICK_VECTORS	\
-	[3] = smlm_alif_hp_exception,	/* HardFault */ \
+	[3] = smlm_hard_fault,	/* HardFault */ \
 	SMLM_ALIF_HP_COMMON_VECTORS
 #define	SMLM_ALIF_HP_OTHER_VECTORS	\
 	SMLM_ALIF_HP_COMMON_VECTORS, \
-	[15] = smlm_alif_hp_exception	/* SysTick */
+	[15] = smlm_hard_fault	/* SysTick */
 #define	SMLM_ALIF_HP_COMMON_VECTORS	\
-	[2] = smlm_alif_hp_exception,	/* NMI */ \
-	[4] = smlm_alif_hp_exception,	/* MemManage */ \
-	[5] = smlm_alif_hp_exception,	/* BusFault */ \
-	[6] = smlm_alif_hp_exception,	/* UsageFault */ \
-	[7] = smlm_alif_hp_exception,	/* SecureFault */ \
-	[11] = smlm_alif_hp_exception,	/* SVCall */ \
-	[12] = smlm_alif_hp_exception,	/* DebugMonitor */ \
-	[14] = smlm_alif_hp_exception	/* PendSV */
+	[2] = smlm_hard_fault,	/* NMI */ \
+	[4] = smlm_hard_fault,	/* MemManage */ \
+	[5] = smlm_hard_fault,	/* BusFault */ \
+	[6] = smlm_hard_fault,	/* UsageFault */ \
+	[7] = smlm_hard_fault,	/* SecureFault */ \
+	[11] = smlm_hard_fault,	/* SVCall */ \
+	[12] = smlm_hard_fault,	/* DebugMonitor */ \
+	[14] = smlm_hard_fault	/* PendSV */
 
 #endif /* SMLM_ALIF_HP_VECTORS_H */

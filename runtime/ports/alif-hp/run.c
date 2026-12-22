@@ -26,10 +26,12 @@
  */
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "alif_hp.h"
 #include "alif_hp_port.h"
+#include "fault.h"
 #include "uart4.h"
 
 /* The HP subsystem's reset status word, cleared by writing its set bits. */
@@ -45,6 +47,34 @@ static_assert(SMLM_ALIF_HP_RECEIVE_TICKS < (1u << 31),
 [[gnu::section(".data.smlm_alif_hp_load_token")]]
 uint64_t smlm_alif_hp_load_token = SMLM_RUN_TOKEN_PLACEHOLDER;
 
+/*
+ * How far the boot has come, for the fault record, which has no argument: the
+ * console programmed, a line partway out, and the run whose block is open,
+ * null while none is.  Startup clears it before it touches a device, ahead
+ * of the zeroed data, so a fault in startup finds no earlier life's.
+ */
+[[gnu::section(".noinit")]] static struct {
+	bool			console;
+	bool			sending;
+	smlm_alif_hp_run_t	*open;
+} reached;
+
+void
+smlm_alif_hp_run_none(void)
+{
+	reached.console = false;
+	reached.sending = false;
+	reached.open = NULL;
+}
+
+void
+smlm_alif_hp_run_resume(smlm_alif_hp_run_t *run)
+{
+	smlm_alif_hp_console_init();
+	reached.console = true;
+	reached.open = run;
+}
+
 [[noreturn]] static void
 wait_for_good(void)
 {
@@ -56,8 +86,10 @@ wait_for_good(void)
 static void
 send(bool made, const smlm_run_text_t *text)
 {
+	reached.sending = true;
 	if (!made || !smlm_alif_hp_console_write(text->bytes, text->length))
 		wait_for_good();
+	reached.sending = false;
 }
 
 /* Sends a line of the open block, adding it to the block's CRC-32. */
@@ -104,18 +136,18 @@ reset_status_take(void)
 	return (reasons);
 }
 
-smlm_alif_hp_run_t
-smlm_alif_hp_run_begin(uint32_t build)
+void
+smlm_alif_hp_run_begin(smlm_alif_hp_run_t *run, uint32_t build)
 {
 	uint32_t reasons = reset_status_take();
 	smlm_alif_hp_receive_t receive = smlm_alif_hp_receive_begin();
 	smlm_alif_hp_received_t received;
-	smlm_alif_hp_run_t run;
 	smlm_run_text_t text;
 
 	smlm_alif_hp_console_init();
 	if (!smlm_alif_hp_counter_advances())
 		report_standing_counter();
+	reached.console = true;
 	/* Ends what the bridge read from the pin before it was driven. */
 	if (!smlm_alif_hp_console_write("\n", 1))
 		wait_for_good();
@@ -134,11 +166,11 @@ smlm_alif_hp_run_begin(uint32_t build)
 		refuse(SMLM_RUN_REFUSAL_FORM);
 
 	DCB->DEMCR |= DCB_DEMCR_TRCENA_Msk;
-	run = (smlm_alif_hp_run_t){ .execution = received.taken.value,
+	*run = (smlm_alif_hp_run_t){ .execution = received.taken.value,
 	    .block = smlm_run_crc_begin() };
-	send_in_block(&run, smlm_run_make_begin(&text, build, run.execution,
+	send_in_block(run, smlm_run_make_begin(&text, build, run->execution,
 	    reasons), &text);
-	return (run);
+	reached.open = run;
 }
 
 void
@@ -155,7 +187,39 @@ smlm_alif_hp_run_end(smlm_alif_hp_run_t *run, smlm_run_result_t result,
 {
 	smlm_run_text_t text;
 
+	reached.open = NULL;
 	send(smlm_run_make_end(&text, run->execution, result, status,
 	    run->block), &text);
 	wait_for_good();
+}
+
+/*
+ * A line the fault interrupted is not in the block's CRC-32, and nor is the
+ * newline that ends it here, so the block then gives no result.  A console
+ * not yet programmed can carry no record.
+ */
+void
+smlm_fault_begin(void)
+{
+	if (!reached.console)
+		wait_for_good();
+	if (reached.sending)
+		(void)smlm_alif_hp_console_write("\n", 1);
+}
+
+/* Before the block is open the record is evidence, and gives no result. */
+void
+smlm_fault_say(const char *line)
+{
+	smlm_alif_hp_run_t none = { 0 };
+
+	smlm_alif_hp_run_out(reached.open != NULL ? reached.open : &none, line);
+}
+
+void
+smlm_fault_end(void)
+{
+	if (reached.open == NULL)
+		wait_for_good();
+	smlm_alif_hp_run_end(reached.open, SMLM_RUN_RESULT_FAULTED, 0);
 }

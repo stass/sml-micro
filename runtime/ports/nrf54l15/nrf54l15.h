@@ -171,33 +171,6 @@ void	smlm_nrf54l15_run_begin(uint32_t build);
 void	smlm_nrf54l15_watchdog_start(uint32_t ticks);
 
 /*
- * The firmware's own lines of a fault record, written inside the block
- * after the port's record and before the end line; defined by each test
- * firmware.
- */
-void	smlm_nrf54l15_fault_lines(void);
-
-/*
- * The exception frame of a fault, as the handler may read it.  present is
- * false when the frame cannot be trusted: on another stack than the main
- * one, not wholly inside the main stack's linked range, or stacked while
- * a fault was recorded.  return_address_at is then meaningless.
- */
-typedef struct smlm_nrf54l15_frame {
-	bool		present;
-	uintptr_t	return_address_at;
-} smlm_nrf54l15_frame_t;
-
-/*
- * The check, pure: sp and exc_return as the handler found them, the
- * configurable fault status, and the main stack's range [stack_limit,
- * stack_top).
- */
-smlm_nrf54l15_frame_t	smlm_nrf54l15_fault_frame(uintptr_t sp,
-			    uint32_t exc_return, uint32_t cfsr,
-			    uintptr_t stack_limit, uintptr_t stack_top);
-
-/*
  * The engine's clock: the GRTC's count of microseconds, started by the
  * reset path and never cleared or stopped.
  */

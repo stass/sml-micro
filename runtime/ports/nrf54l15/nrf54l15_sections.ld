@@ -41,6 +41,9 @@ smlm_nrf54l15_context_start = SMLM_NRF54L15_CONTEXT_START;
 SMLM_NRF54L15_STACK_BYTES = 2560;
 SMLM_NRF54L15_FAULT_STACK_BYTES = 1K;
 
+/* A firmware without a device of its own takes its interrupt as a fault. */
+PROVIDE(smlm_nrf54l15_device_irq = smlm_hard_fault);
+
 ENTRY(smlm_nrf54l15_reset)
 
 SECTIONS

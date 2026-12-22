@@ -453,7 +453,7 @@ smlm_alif_hp_firmware(void)
 	uint32_t caches = SCB_CCR_IC_Msk | SCB_CCR_DC_Msk;
 
 	smlm_alif_hp_clock_start(0);
-	run = smlm_alif_hp_run_begin(SMLM_ALIF_HP_BUILD);
+	smlm_alif_hp_run_begin(&run, SMLM_ALIF_HP_BUILD);
 	__enable_irq();
 	smlm_measure_cycles_start();
 	smlm_alif_hp_test_word(&run, "ccr", SCB->CCR);

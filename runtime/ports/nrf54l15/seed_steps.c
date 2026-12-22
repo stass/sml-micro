@@ -195,11 +195,6 @@ seed_place(uint32_t n)
 #endif
 
 void
-smlm_nrf54l15_fault_lines(void)
-{
-}
-
-void
 smlm_nrf54l15_main(void)
 {
 	uint32_t sum = run_steps(seed_code) + run_labels(seed_code);

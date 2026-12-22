@@ -10,7 +10,7 @@
  * reads it at every reset, the code, and the initial contents of what startup
  * copies to DTCM.  DTCM holds, from its start: read-only and initialized data
  * (one range, so one copy loads both), zeroed data, data startup leaves alone,
- * and the main stack.  No data section is placed in ITCM but as the load image
+ * the fault handler's stack and the main stack.  No data section is placed in ITCM but as the load image
  * startup copies.
  *
  * The link fails when a placement leaves its memory (the linker's region
@@ -20,6 +20,8 @@
 
 /* The main stack: a fixed size, its limit in MSPLIM (startup.c). */
 SMLM_ALIF_HP_STACK_BYTES = 8K;
+/* The stack the fault record is written on. */
+SMLM_ALIF_HP_FAULT_STACK_BYTES = 1K;
 
 SECTIONS
 {
@@ -51,6 +53,12 @@ SECTIONS
 	/* What startup leaves alone, so it outlives a re-entry of its path. */
 	.noinit (NOLOAD) : ALIGN(8) {
 		*(.noinit .noinit.*)
+	} > DTCM
+
+	.fault_stack (NOLOAD) : ALIGN(8) {
+		smlm_alif_hp_fault_stack_limit = .;
+		. += SMLM_ALIF_HP_FAULT_STACK_BYTES;
+		smlm_alif_hp_fault_stack_top = .;
 	} > DTCM
 
 	.stack (NOLOAD) : ALIGN(8) {

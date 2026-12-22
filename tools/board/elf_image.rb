@@ -53,12 +53,12 @@ class ElfImage
     end
   end
 
+  # The address the one symbol of this name marks.
+  def address(name) = symbol(name).first
+
   # The load address of the size bytes the one symbol of this name marks.
   def load_address(name, size)
-    found = symbols(name)
-    raise Malformed, "#{found.size} symbols named #{name}" unless found.size == 1
-
-    value, bytes = found.first
+    value, bytes = symbol(name)
     raise Malformed, "#{name} is of #{bytes} bytes, not #{size}" unless bytes == size
 
     home = segments.find { value >= _1.vaddr && value + size <= _1.vaddr + _1.filesz }
@@ -89,6 +89,14 @@ class ElfImage
       type, from, vaddr, paddr, filesz, memsz = header.unpack("V6")
       Segment.new(index:, offset: from, vaddr:, paddr:, filesz:, memsz:) if type == PT_LOAD
     end
+  end
+
+  # The value and size of the one symbol of this name.
+  def symbol(name)
+    found = symbols(name)
+    raise Malformed, "#{found.size} symbols named #{name}" unless found.size == 1
+
+    found.first
   end
 
   # [value, size] of every symbol of this name.

@@ -91,11 +91,6 @@ seed_depth(uint32_t n)
 #endif
 
 void
-smlm_nrf54l15_fault_lines(void)
-{
-}
-
-void
 smlm_nrf54l15_main(void)
 {
 	static volatile uint32_t seed_input = 3;

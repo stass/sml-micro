@@ -80,6 +80,8 @@ set(smlm_defines_seed_no_register_region
     SMLM_ALIF_HP_SEED_NO_REGISTER_REGION)
 set(smlm_defines_seed_regions_not_in_handlers
     SMLM_ALIF_HP_SEED_REGIONS_NOT_IN_HANDLERS)
+set(smlm_defines_seed_frame_own_stack SMLM_FAULT_SEED_FRAME_OWN_STACK)
+set(smlm_defines_seed_frame_range SMLM_FAULT_SEED_FRAME_RANGE)
 set(smlm_defines_seed_doorbell_once SMLM_ALIF_HP_SEED_DOORBELL_ONCE)
 set(smlm_defines_seed_post_dropped SMLM_ALIF_HP_SEED_POST_DROPPED)
 set(smlm_defines_seed_init_unchecked SMLM_ALIF_HP_SEED_INIT_UNCHECKED)
@@ -92,7 +94,7 @@ foreach(variant IN ITEMS plain seed_no_bound seed_line_unchecked
     seed_near_compare seed_half_rate seed_no_mram_region
     seed_no_register_region seed_regions_not_in_handlers
     seed_doorbell_once seed_post_dropped seed_init_unchecked
-    seed_quiesce_stops_clock
+    seed_quiesce_stops_clock seed_frame_own_stack seed_frame_range
     ${smlm_other_strategies})
 	set(library smlm_alif_hp_${variant})
 	set(runtime smlmicro)
@@ -100,13 +102,14 @@ foreach(variant IN ITEMS plain seed_no_bound seed_line_unchecked
 		set(runtime smlmicro_${variant})
 	endif()
 	add_library(${library} STATIC startup.c utimer.c timer.c clock.c
-	    console.c receive.c run.c)
+	    console.c receive.c run.c ${PROJECT_SOURCE_DIR}/ports/arm-m/fault.c)
 	target_compile_options(${library} PRIVATE ${SMLM_FREESTANDING}
 	    -ffunction-sections -fdata-sections)
 	target_compile_definitions(${library} PUBLIC
 	    ${smlm_defines_${variant}})
 	target_include_directories(${library} SYSTEM PUBLIC ${smlm_cmsis_core})
-	target_include_directories(${library} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+	target_include_directories(${library} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m)
 	target_link_libraries(${library} PUBLIC smlm_run_lines ${runtime})
 endforeach()
 
@@ -219,6 +222,23 @@ smlm_alif_hp_test_firmware(alif_hp_idle_seed_no_deadline SOURCE test_idle.c
 smlm_alif_hp_test_firmware(alif_hp_quiet SOURCE test_quiet.c)
 smlm_alif_hp_test_firmware(alif_hp_quiet_seed_keep_timer SOURCE test_quiet.c
     PORT seed_keep_timer)
+
+# The faults (test_fault.c over arm-m/fault_cases.c), and their seeds: a
+# handler that reads its own stack for the frame, a frame read without the
+# range test, and an overrun with no stack limit set.
+function(smlm_alif_hp_fault name case port)
+	smlm_alif_hp_test_firmware(alif_hp_${name} SOURCE test_fault.c
+	    PORT ${port} DEFINITIONS SMLM_FAULT_CASE_${case} ${ARGN})
+	target_sources(alif_hp_${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/fault_cases.c)
+endfunction()
+smlm_alif_hp_fault(fault undefined plain)
+smlm_alif_hp_fault(fault_seed_own_stack undefined seed_frame_own_stack)
+smlm_alif_hp_fault(fault_outside outside plain)
+smlm_alif_hp_fault(fault_outside_seed_no_range outside seed_frame_range)
+smlm_alif_hp_fault(stack_limit stack_limit plain)
+smlm_alif_hp_fault(stack_limit_seed_no_limit stack_limit plain
+    SMLM_FAULT_SEED_NO_STACK_LIMIT)
 
 # The ports' shared tests of the host loop and of posting
 # (arm-m/port_test.h), over port_test_alif_hp.c.  Their seeds: an idle that

@@ -2808,6 +2808,19 @@ Run from repo root.
   change there -> `make check C=qemu`, both boards' builds, and both board
   suites. HP device = SysTick (own table via
   `SMLM_ALIF_HP_NOT_SYSTICK_VECTORS`).
+* Fault record of the board ports (`runtime/ports/arm-m/fault.{h,c}`):
+  `smlm_hard_fault` = every unserved exception's vector, moves to the fault
+  stack, lines `fault NAME HHHHHHHH`, `pc` or `fault frame missing`, then
+  the firmware's `smlm_fault_lines` (weak, none), result `faulted`. Port
+  gives `fault_port.h` (CMSIS header + 4 linker symbols) and
+  `smlm_fault_begin/_say/_end` (nRF54L15 `startup.c`, HP `run.c`, whose
+  record needs the console programmed by `run_begin`). Provoked faults:
+  `fault_cases.c` (`SMLM_FAULT_CASE_{undefined,outside,stack_limit}`), seeds
+  `SMLM_FAULT_SEED_*`. nRF54L15's device line without a handler =
+  `PROVIDE` in its sections script (a branch stub would count the record's
+  path on the main stack's bound). HP `run_begin(&run, build)`: the run must
+  outlive its block, the record ends it through that pointer. State the
+  record reads is `.noinit`, cleared by startup's first step (`run_none`).
 * Alif DevKit HP build (`runtime/ports/alif-hp/`, Cortex-M55-HP of the
   E3 part): `make check C=alif-hp BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE
   root>` (needs CMSIS-Core from `make fetch`). Runtime archive w/
@@ -3110,12 +3123,13 @@ Run from repo root.
   stale bytes first; the reset line swapped for a start line on the
   watchdog firmware); seed `nrf54l15_seed_line_unchecked` must pass the
   wrong CRC-32 case's run. Checks take `(report, Context)` (earlier
-  reports by case name, ELF, smlm, llvm-nm, logs); a seed's check =
+  reports by case name, ELF, smlm, logs); a seed's check =
   `seed(check of the case it seeds)`. Cases needing runner bytes in the
   block (`dma`, `quiet` + its seed) run over `Answering`, which writes
   `ANSWER` once on the firmware's `out dma send` / `out quiet send`.
-  Fault case: `fault pc` vs llvm-nm's address of global label
-  `smlm_nrf54l15_undefined` (test_boot.c); upper RAM: second run's `kept`
+  Fault case: `fault pc` vs the ELF's address of global label
+  `smlm_fault_undefined` (`ElfImage#address`), checks shared in
+  `board_suite.rb` (`fault`, `frame_outside`, `stack_limit`); upper RAM: second run's `kept`
   must equal first run's `wrote`. Scripted cases: block's untagged lines
   hex-packed vs `smlm --schedule F --trace T` (smlm built by `make board`
   in `BUILD/runtime/board-host`), compared whole (init build id 0 in both:
