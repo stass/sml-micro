@@ -18,7 +18,8 @@ require_relative "comment_references"
 module JLinkStarts
   STARTER = "tools/board/jlink.rb"
   # They hold the names to look for them, and start nothing.
-  NAMING = %w[tools/check/jlink_starts.rb tools/check/test_jlink_starts.rb tools/board/test_alif_hp.rb].freeze
+  NAMING = %w[tools/check/jlink_starts.rb tools/check/test_jlink_starts.rb
+              tools/board/alif_hp_host.rb tools/board/test_alif_hp.rb].freeze
 
   NAMES = /JLink(?:Exe|GDB|RTT|SWO|Remote|GUI|Config|Mem|Reg|STM|\.exe)|JFlash\w*Exe|-Command(?:File|erScript)|_get\(:@program/i
   CONFIGURED = /\[["':]jlink["']?\]|fetch\(["':]jlink/

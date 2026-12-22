@@ -5,7 +5,9 @@ item(id: :alif_runner_review_followups, title: "What the reviews of the Alif Dev
        verdict: :untested, evidence: "Enough in the one recovery run through the board (records:measurements/2026-12-21-alif-devkit-make-board.md)").
   body(text: """
     A runner killed outright leaves the directory of its debugger process (image, load
-    token, read-back) in the log directory, and nothing removes it. A process that leaves
+    token, read-back) in the log directory, and nothing removes it. A command interrupted
+    while its debugger runs keeps none of what that debugger had printed: the report says
+    that the chip may have been reset, and the log ends at the debugger's start. A process that leaves
     a tool's process group and closes the tool's output is not seen by the runner, though
     it holds the locks it inherited; J-Link has not been seen to start one. The runner
     finds the probe and the console by macOS's names only; another host needs its own

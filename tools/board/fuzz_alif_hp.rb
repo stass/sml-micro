@@ -13,7 +13,8 @@
 #     with no line past the bound before it;
 #   - a debugger's output reads clean only when, by this file's own look at
 #     its lines, it holds one identification that passed, no refusal, no
-#     word of a failed connect, and the end of the command file; reads
+#     word of a failed connect, and the end of the command file, and as a
+#     check's only when it holds no load and no reset either; reads
 #     unreachable only when it holds two refused attempts and no core; and
 #     a process that failed never reads clean;
 #   - each other reader returns a value of its form or refuses, and raises
@@ -37,7 +38,10 @@ module AlifHpFuzz
   NAMES = { release: "V10.14", firmware: "J-Link V12 compiled Dec 15 2026 09:51:07", serial: "852002742" }.freeze
   TRANSCRIPTS = File.join(__dir__, "transcripts")
   LOADED = File.binread(File.join(TRANSCRIPTS, "alif_hp_load.txt")).freeze
+  CHECKED = File.binread(File.join(TRANSCRIPTS, "alif_hp_check.txt")).freeze
   FAILED = File.binread(File.join(TRANSCRIPTS, "alif_hp_failed_connect.txt")).freeze
+  # What a process is read as: a load, and a check of 70 bytes.
+  FORMS = [{}, { checked: 70 }].freeze
   RECORD = <<~TEXT
     release V10.14
     probe-firmware J-Link V12 compiled Dec 15 2026 09:51:07
@@ -56,7 +60,7 @@ module AlifHpFuzz
 
   def seeds
     [ready, "\0\n#{ready}", ready("1" * 16) + ready, ready(TOKEN, "99999999"), "refused form\n#{ready}",
-     LOADED, FAILED, RECORD, "    \"USB Serial Number\" = \"000852002742\"\n",
+     LOADED, CHECKED, FAILED, RECORD, "    \"USB Serial Number\" = \"000852002742\"\n",
      "probe 852002742\nbridge usbmodem220\njlink /none\nqualification /none\n",
      StandIn.elf([[0, 0, 8, 8]], contents: ["\0" * 8], symbols: [[AlifHp::TOKEN_FIELD, 0, 8]])].map(&:b)
   end
@@ -95,18 +99,21 @@ module AlifHpFuzz
 
   def outcome(output, status) = ToolRun::Outcome.new(argv: [], status:, timed_out: false, missing: false, output:, truncated: false)
 
-  def debugger!(input, reading)
-    raise Broken, "a failed process read clean" if reading.of(outcome(input, 1), **NAMES).clean?
+  def debugger!(input, reading) = FORMS.each { |form| read!(input, reading, **NAMES, **form) }
+
+  def read!(input, reading, **names)
+    raise Broken, "a failed process read clean" if reading.of(outcome(input, 1), **names).clean?
 
     lines = input.b.lines.map(&:chomp)
     count = ->(line) { lines.count(line) }
-    if reading.of(outcome(input, 0), **NAMES).clean?
+    if reading.of(outcome(input, 0), **names).clean?
       wrong = lines.grep(/refused|failed|trying again|Error occurred/n)
       raise Broken, "clean over #{wrong.first.inspect}" unless wrong.empty?
       raise Broken, "clean without its parts" unless
         [count["hp_setup: identification passed"], count["J-Link>exit"], count["Script processing completed."]] == [1, 1, 1]
+      raise Broken, "a clean check that wrote or reset" if names.key?(:checked) && lines.any? { _1.match?(/loadbin|\AReset|J-Link>r\z/n) }
     end
-    return unless reading.of(outcome(input, 1), **NAMES).unreachable?
+    return unless reading.of(outcome(input, 1), **names).unreachable?
     raise Broken, "unreachable without its parts" unless
       count["hp_setup: refused: the HP access port does not answer as expected"] == 2 && lines.none? { _1.include?("Core found") }
   end

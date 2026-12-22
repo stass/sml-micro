@@ -12,126 +12,14 @@
 # committed findings.
 
 require "minitest/autorun"
-require "tmpdir"
-require_relative "fuzz_alif_hp"
-require_relative "stand_in"
+require_relative "alif_hp_host"
 
 class TestAlifHp < Minitest::Test
-  BUILD = "a36657bb"
+  include AlifHpHost
+
   RESET = "00000000"
-  PROBE = "852002742"
-  LOADED = AlifHpFuzz::LOADED
-  FAILED = AlifHpFuzz::FAILED
   NAMES = AlifHpFuzz::NAMES
   FELL_BACK = "Connect failed. Resetting via Reset pin and trying again.\n"
-  TOKEN_PLACE = 0x48
-
-  # The debugger as told: load is given the run's directory and returns
-  # [status, output], :timeout or :unreaped, or is the output of a load that
-  # saves the image it wrote; an array of them answers one load after the
-  # other. pulse is the answer of the pulse's process. Every call is
-  # recorded, with the directory's files as the process found them.
-  class Tool
-    attr_reader :debugger, :options, :files, :lost
-
-    def initialize(list: [0, "      \"USB Serial Number\" = \"000#{PROBE}\"\n"], load: LOADED, pulse: [0, ""], &loaded)
-      @list = list
-      @loads = [*load]
-      @pulse = pulse
-      @loaded = loaded
-      @debugger = []
-      @options = []
-      @files = []
-      @lost = []
-    end
-
-    def call(argv, _seconds, **options)
-      return outcome(argv, *@list) if argv.first == "ioreg"
-
-      dir = options.fetch(:chdir)
-      @debugger << argv
-      @options << options
-      paths = argv.each_cons(2).filter_map { |option, path| path if option.end_with?("File") }
-      @lost.concat(paths.reject { File.file?(File.expand_path(_1, dir)) })
-      @files << Dir.children(dir).to_h { [_1, File.binread(File.join(dir, _1))] }
-      return answered(argv, @pulse) if pulse?(argv)
-
-      image = @files.last.fetch(JLink::IMAGE)
-      load = @loads.size > 1 ? @loads.shift : @loads.first
-      answer = load.is_a?(String) ? saved(dir, image, load) : load.call(dir, image)
-      @loaded&.call(format("%016x", image.byteslice(TOKEN_PLACE, 8).unpack1("Q<")))
-      answered(argv, answer)
-    end
-
-    def pulse?(argv) = !argv.include?("-device")
-    def loads = @debugger.reject { pulse?(_1) }
-    def pulses = @debugger.select { pulse?(_1) }
-
-    def answered(argv, answer)
-      raise ToolRun::Unreaped, "the debugger: process 1 did not exit" if answer == :unreaped
-
-      answer == :timeout ? outcome(argv, nil, "", timed_out: true) : outcome(argv, *answer)
-    end
-
-    def saved(dir, image, output)
-      File.binwrite(File.join(dir, JLink::READ_BACK), image)
-      [0, output]
-    end
-
-    def outcome(argv, status, output, timed_out: false)
-      ToolRun::Outcome.new(argv:, status:, timed_out:, missing: false, output: output.b, truncated: false)
-    end
-  end
-
-  def setup
-    @dir = Dir.mktmpdir("alif-hp-test")
-    @logs = File.join(@dir, "logs").tap { Dir.mkdir(_1) }
-    @elf = File.join(@dir, "case.elf")
-    write_elf
-    File.write("#{@elf}.build", "#{BUILD}\n")
-    @record = File.join(@dir, "qualification.txt")
-    write_record
-    @program = install("V10.14", "libjlinkarm.10.14.0.dylib")
-    @clock = StandIn::Clock.new
-  end
-
-  def teardown = FileUtils.rm_rf(@dir)
-
-  # An ELF of 64 bytes of code and a 16-byte data segment that runs in DTCM
-  # and holds the token's field.
-  def write_elf(code: 0, token: "\0" * 8)
-    File.binwrite(@elf, StandIn.elf([[code, code, 0x40, 0x40], [0x2000_0000, 0x40, 0x10, 0x100]],
-                                    contents: ["code" * 16, ("d" * 8) + token],
-                                    symbols: [[AlifHp::TOKEN_FIELD, 0x2000_0008, 8]]))
-  end
-
-  def write_record(**changes)
-    lines = AlifHpFuzz::RECORD.lines.to_h { _1.chomp.split(" ", 2) }
-    lines["setup-file"] = Digest::SHA256.file(AlifHp::SETUP_FILE).hexdigest
-    lines = lines.merge(changes.transform_keys { _1.to_s.tr("_", "-") }).compact
-    File.write(@record, lines.map { "#{_1} #{_2}\n" }.join)
-  end
-
-  # A program in a directory of its own beside a library of this name.
-  def install(name, library)
-    dir = File.join(@dir, name).tap { FileUtils.mkdir_p(_1) }
-    FileUtils.touch(File.join(dir, library))
-    File.join(dir, "debugger").tap { |path| File.write(path, "#!/bin/sh\n", perm: 0o755) }
-  end
-
-  # A configuration whose console is a device every host has, and one whose
-  # console is absent.
-  class HostConfig < AlifHp::Config
-    def console = "/dev/null"
-  end
-
-  class AbsentConfig < AlifHp::Config
-    def console = "/dev/smlm-absent"
-  end
-
-  def config(kind = HostConfig, **changes)
-    kind.new(probe: PROBE, bridge: "usbmodem220", jlink: JLink.at(@program), qualification: @record).with(**changes)
-  end
 
   def ready(token, build = BUILD) = "ready #{build} #{RESET} 0 #{token}\n"
 
@@ -656,15 +544,6 @@ class TestAlifHp < Minitest::Test
 
   # ---- the debugger's invocation -------------------------------------------
 
-  def assert_invocation(argv)
-    assert_equal File.realpath(@program), argv.first
-    pairs = argv.drop(1).each_slice(2).to_h
-    assert_equal({ "-USB" => PROBE, "-device" => "AE302F80F55D5_HP", "-if" => "SWD", "-ExitOnError" => "1" },
-                 pairs.slice("-USB", "-device", "-if", "-ExitOnError"))
-    assert_equal JLink::SETUP, File.basename(pairs.fetch("-JLinkScriptFile"))
-    assert_equal "load.jlink", File.basename(pairs.fetch("-CommandFile"))
-  end
-
   # Halts, writes, saves, then resets, and runs only after the reset.
   def assert_load_order(commands)
     assert_equal %w[connect halt loadbin savebin r go exit], commands.lines.map { _1.split.first }
@@ -672,7 +551,7 @@ class TestAlifHp < Minitest::Test
 
   def test_the_load_is_started_one_way
     run_board
-    assert_invocation(@calls.debugger.first)
+    assert_connecting(@calls.debugger.first, "load.jlink")
     assert_load_order(@calls.files.first.fetch("load.jlink"))
     assert_equal File.binread(AlifHp::SETUP_FILE), @calls.files.first.fetch(JLink::SETUP)
     assert_equal %w[bridge-usbmodem220 probe-852002742], @calls.options.first.fetch(:inherit).map { File.basename(_1.path) }.sort
@@ -699,7 +578,7 @@ class TestAlifHp < Minitest::Test
     run_board
     argv = @calls.debugger.first
     at = argv.index("-ExitOnError")
-    assert_raises(Minitest::Assertion) { assert_invocation(argv[...at] + argv[at + 2..]) }
+    assert_raises(Minitest::Assertion) { assert_connecting(argv[...at] + argv[at + 2..], "load.jlink") }
     early = JLink::LOAD.sub("savebin", "go\nsavebin")
     assert_raises(Minitest::Assertion) { assert_load_order(early) }
   end

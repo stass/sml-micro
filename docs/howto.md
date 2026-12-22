@@ -2899,8 +2899,11 @@ Run from repo root.
   report, options), `conversation.rb` (line splitting, opening, block),
   `serial_console.rb`, `elf_image.rb`, `tool_run.rb` (`inherit:`, `chdir:`;
   returns once the tool's whole process group is gone), `stand_in.rb` (host
-  cases: clock, console, ELF builder), `RunFuzz.campaign`. Host cases
-  `test_alif_hp.rb`; fuzz `fuzz_alif_hp.rb`; transcripts
+  cases: clock, console, ELF builder), `RunFuzz.campaign`. Shared by this
+  board's commands: `alif_hp_command.rb` (config, qualification, refusals,
+  locks, begun mark, one debugger process, logs), host cases'
+  `alif_hp_host.rb`. Host cases `test_alif_hp.rb`,
+  `test_alif_hp_setup_check.rb`; fuzz `fuzz_alif_hp.rb`; transcripts
   `tools/board/transcripts/`.
 * Cortex-M33 build (`runtime/ports/nrf54l15/`):
   `make check C=nrf54l15 BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE root>`
@@ -3429,60 +3432,15 @@ Run from repo root.
   5. Cold-boot the board (power cycle, or one J16 reset pulse). Check:
      the toolkit's boot-table read lists the one entry, loaded and
      booted on the M55-HP.
-  6. Setup check, by hand, J-Link (the runner's setup check is the same
-     comparison through the port's own setup file, which names the access
-     port at 0x0020_0000; a failed connect may cold-boot the chip): over
-     SWD, `-USB <probe serial>`, the HP device and its setup file, with
-     a command file of `connect`, `halt`, `regs`, `savebin <file> 0x0
-     <park size in hex>`, `go`, `exit` (no `loadbin`, no `r`). Compare
-     the saved file whole with the built `alif_hp_park.bin` (`cmp`); the
-     halt reads PC = the loop's branch (`smlm_alif_hp_park+0x4`), MSP =
-     the image's word 0, PRIMASK 1. Only equal bytes are a board set up:
-     an HP that answers proves nothing, as one already running an HP
-     image answers either way. Unequal -> repeat from step 1's cold boot.
-* **Set up an Alif DevKit for test runs** (once per board, attended; a
-  person runs it, never a tool of ours). Alif's Security Toolkit is run
-  as Alif's own program from its own directory outside every repo; none
-  of its files, configs, generated packages or output enter a repo or a
-  record. Start from a cold boot of a board under the factory boot table
-  or the park image (no engine reads MRAM); any other state is out of
-  scope (tracker `alif_setup_unknown_board_state`). Inputs: the park
-  image `alif_hp_park.bin` from `make check C=alif-hp` (under
-  `DIR/runtime/alif-hp/ports/alif-hp/`), its SHA-256 written down.
-  1. In the toolkit's own settings, set its serial port to the board's
-     Secure Enclave UART, the first channel of the board's USB bridge
-     (on the bench Mac `/dev/cu.usbmodem2201`; the console is the
-     second). Check: the toolkit's read-only device query answers and
-     names part `AE302F80F55D5LE` and life-cycle state DM. Its first
-     command after the Enclave sat idle may get no answer; the next
-     works.
-  2. Write, in the toolkit's application boot-table configuration, one
-     entry and nothing else: the image file `alif_hp_park.bin` (a copy
-     whose SHA-256 is the one written down), loaded to 0x5000_0000 (the
-     HP ITCM's global address, E3 manual Table 9-1), booted on the
-     M55-HP, unsigned. Check: no other image entry, and the device
-     configuration is the toolkit's default.
-  3. Before writing, the person confirms that the write replaces the
-     whole application boot table: every entry now on the board goes,
-     its application device configuration included, which this toolkit
-     cannot build again. The board's earlier package is backed up
-     outside every repo if it may be wanted.
-  4. Generate the boot table with the toolkit's table generator, then
-     write it with the toolkit's MRAM writer, over the Secure Enclave
-     UART. Nothing else is written: no life-cycle, key, OTP or Secure
-     Enclave update.
-  5. Cold-boot the board (power cycle, or one J16 reset pulse). Check:
-     the toolkit's boot-table read lists the one entry, loaded and
-     booted on the M55-HP.
-  6. Setup check (until the runner's own exists, by hand): J-Link over
-     SWD, `-USB <probe serial>`, the HP device and its setup file, with
-     a command file of `connect`, `halt`, `regs`, `savebin <file> 0x0
-     <park size in hex>`, `go`, `exit` (no `loadbin`, no `r`). Compare
-     the saved file whole with the built `alif_hp_park.bin` (`cmp`); the
-     halt reads PC = the loop's branch (`smlm_alif_hp_park+0x4`), MSP =
-     the image's word 0, PRIMASK 1. Only equal bytes are a board set up:
-     an HP that answers proves nothing, as one already running an HP
-     image answers either way. Unequal -> repeat from step 1's cold boot.
+  6. Setup check: `ruby tools/board/alif_hp_setup_check.rb --config FILE
+     --park DIR/runtime/alif-hp/ports/alif-hp/alif_hp_park.bin --logs LOGS`
+     (config = the runner's), run after a cold boot and before any run: a
+     run's load replaces the park image in ITCM until the next cold boot.
+     Exit 0 + "set up" = the bytes in ITCM are the park image. "not set
+     up" right after a cold boot -> repeat from step 1; after a run ->
+     cold-boot and check again, write nothing. "no verdict" = its connect
+     failed or read not clean; the chip may have been reset: read the log
+     it names.
 * **Run a benchmark on the bench runner** (stopgap `bench_runner_stopgap`,
   until `smlm` starts a process w/ an object memory; design 16 "Host
   performance"). `runtime/test/bench_runner.c`, one binary per strategy

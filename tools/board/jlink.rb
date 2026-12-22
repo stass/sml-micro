@@ -3,7 +3,7 @@
 
 require_relative "tool_run"
 
-# SEGGER's J-Link software, as the Alif DevKit's runner uses it: the one
+# SEGGER's J-Link software, as the Alif DevKit's commands use it: the one
 # place that starts it, and the reading of what it printed about its
 # connect. It is a closed program that moves the board's reset line by
 # itself: when a connect fails it pulses the line and tries again. So every
@@ -12,7 +12,8 @@ require_relative "tool_run"
 # fixed here; and after it has exited its output is read for whether the
 # chip may have been reset.
 #
-# The program's path never leaves this class, so nothing else can start it.
+# No other code is given the program's path to start, though an outcome's
+# argument vector names it.
 class JLink
   DEVICE = "AE302F80F55D5_HP"
   SPEED = "4000" # kHz
@@ -37,6 +38,17 @@ class JLink
     exit
   COMMANDS
   LOAD_SECONDS = 60
+
+  # Halts the core, saves the given number of bytes from the base of its
+  # memory and lets it run on. It writes nothing and asks for no reset.
+  CHECK = <<~COMMANDS
+    connect
+    halt
+    savebin #{READ_BACK} 0x0 0x%<bytes>x
+    go
+    exit
+  COMMANDS
+  CHECK_SECONDS = 60
 
   # Holds the board's reset line low and lets it go. Neither command needs a
   # target, so the process makes no connect.
@@ -80,9 +92,13 @@ class JLink
   # the setup file there, by tool (ToolRun's run, or a caller's own over it),
   # and returns the process's ToolRun::Outcome.
   def load(serial:, dir:, tool:)
-    dir = File.realpath(dir)
-    start(tool, serial, ["-device", DEVICE, "-if", "SWD", "-speed", SPEED, "-autoconnect", "1",
-                         "-JLinkScriptFile", File.join(dir, SETUP)], "load.jlink", LOAD, dir, LOAD_SECONDS)
+    connecting(tool, serial, "load.jlink", LOAD, dir, LOAD_SECONDS)
+  end
+
+  # Saves the first bytes of the core's memory in dir, under the setup file
+  # there, and returns the process's ToolRun::Outcome.
+  def check(serial:, dir:, tool:, bytes:)
+    connecting(tool, serial, "check.jlink", format(CHECK, bytes:), dir, CHECK_SECONDS)
   end
 
   # Pulses the board's reset line once, which cold-boots the chip, and
@@ -93,6 +109,13 @@ class JLink
   end
 
   private
+
+  # A process that connects to the core.
+  def connecting(tool, serial, name, commands, dir, seconds)
+    dir = File.realpath(dir)
+    start(tool, serial, ["-device", DEVICE, "-if", "SWD", "-speed", SPEED, "-autoconnect", "1",
+                         "-JLinkScriptFile", File.join(dir, SETUP)], name, commands, dir, seconds)
+  end
 
   # The only start of the J-Link software. dir is absolute: the process runs
   # in it, so a relative path to a file there would name another place, and
@@ -122,12 +145,14 @@ class JLink
     KINDS = %i[clean unreachable unknown].freeze
 
     # The reading of a process's ToolRun::Outcome, for the release, the
-    # probe's firmware and the serial number its output must name.
-    def self.of(outcome, **names)
+    # probe's firmware and the serial number its output must name. checked:
+    # the number of bytes a check was to save, nil for a load.
+    def self.of(outcome, checked: nil, **names)
       return UNKNOWN if outcome.status.nil? || outcome.timed_out || outcome.truncated
 
-      form, reading = outcome.ok? ? [CLEAN_LOAD, CLEAN] : [FAILED_CONNECT, UNREACHABLE]
-      Form.new(form, **names).match?(outcome.output) ? reading : UNKNOWN
+      clean = checked ? CLEAN_CHECK : CLEAN_LOAD
+      form, reading = outcome.ok? ? [clean, CLEAN] : [FAILED_CONNECT, UNREACHABLE]
+      Form.new(form, bytes: checked.to_s, hex_bytes: "0x#{checked.to_i.to_s(16)}", **names).match?(outcome.output) ? reading : UNKNOWN
     end
 
     def initialize(kind:)
@@ -229,7 +254,8 @@ class JLink
     Reset: Reset device via AIRCR.SYSRESETREQ.
   FORM
 
-  CLEAN_LOAD = <<~FORM
+  # A connect that attached at its first attempt, and the halt after it.
+  HALTED = <<~FORM
     #{OPENING}#{ATTEMPT}hp_setup: identification passed
     InitTarget() end - Took {time}
     Found SW-DP with ID 0x{hex}
@@ -261,7 +287,20 @@ class JLink
     J-Link>halt
     OK
     {registers}
-    J-Link>loadbin #{IMAGE} 0x0
+  FORM
+
+  FINISHED = <<~FORM
+    J-Link>go
+    Memory map 'after startup completion point' is active
+    OK
+    J-Link>exit
+
+    Script processing completed.
+
+  FORM
+
+  CLEAN_LOAD = <<~FORM + FINISHED
+    #{HALTED}J-Link>loadbin #{IMAGE} 0x0
     'loadbin': Performing implicit reset & halt of MCU.
     #{CORE_RESET}Downloading file [#{IMAGE}]...
     O.K.
@@ -270,13 +309,14 @@ class JLink
     Reading 262144 bytes from addr 0x00000000 into file...O.K.
     J-Link>r
     Reset delay: 0 ms
-    #{CORE_RESET}J-Link>go
-    Memory map 'after startup completion point' is active
-    OK
-    J-Link>exit
+    #{CORE_RESET.chomp}
+  FORM
 
-    Script processing completed.
-
+  # Of a check, for the number of bytes it saves, in both of its spellings.
+  CLEAN_CHECK = <<~FORM + FINISHED
+    #{HALTED}J-Link>savebin #{READ_BACK} 0x0 {hex_bytes}
+    Opening binary file for writing... [#{READ_BACK}]
+    Reading {bytes} bytes from addr 0x00000000 into file...O.K.
   FORM
 
   REFUSED_ATTEMPT = <<~FORM

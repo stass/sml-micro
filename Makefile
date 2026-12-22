@@ -157,6 +157,7 @@ check-runner:
 	$(RUBY) tools/board/test_nrf54l15.rb
 	$(RUBY) tools/board/test_nrf54l15_suite.rb
 	$(RUBY) tools/board/test_alif_hp.rb
+	$(RUBY) tools/board/test_alif_hp_setup_check.rb
 
 # The host benchmark harness (bench/run.rb): its readers of counter-tool
 # and benchmark output.
