@@ -390,8 +390,8 @@ type computation =
           Bounds where a [bytes] value is no whole bytes, with
           ObjectTooLarge where its length is above the limit of a string,
           and with RegionLimit or HeapLimit where its placement has no room
-          for the whole value.  Its fields' checks stand before it, and so does the
-          byte reversal of a little-endian one *)
+          for the whole value.  Its fields' checks stand before it, and so
+          does the byte reversal of a little-endian one *)
   | Match of { subjects : operand list; rules : rule list }
       (** the first rule whose patterns match the subjects runs; it
           defines the leaves of that rule's block result.  There is at

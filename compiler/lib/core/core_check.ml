@@ -577,8 +577,8 @@ let build_fault ~type_of (build : Core_ir.build) =
     | Zeros count -> of_type "a count of zeros" (Integer I32) count
   in
   (* The sum of the widths, where every field is an integer's.  Beside a
-     copy or zeros the length may be computed, or a constant that a failed
-     check before the build keeps from being used. *)
+     copy or zeros the length may be computed, or a constant no value can
+     have, where a check before the build or its reserve faults. *)
   let whole =
     List.fold_left
       (fun bits (field : Core_ir.build_field) ->
