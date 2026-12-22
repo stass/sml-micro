@@ -1,7 +1,7 @@
 item(id: :alif_measurement_residuals, title: "What the Alif DevKit's first measurements leave open", severity: :low) {
   tag(name: :residual).
   body(text: """
-    From records:measurements/2026-12-21-alif-devkit-measurements.md:
+    From records:measurements/2026-12-21-alif-devkit-measurements.md@4624eb0:
 
     - The longest interval with interrupts masked is the longest of the port's functions
       timed one by one. An engine's own run has not been searched for a longer one, and
