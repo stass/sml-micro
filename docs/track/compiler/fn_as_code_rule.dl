@@ -1,0 +1,41 @@
+item(id: :fn_as_code_rule, title: "A fn handed to a loop is built and called through: the rule that takes it as code has no reviewed design", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Gate for plan row M7.9c. Closure calls with their moves, the closures built and the capture
+    loads are up to 39.5% of the executed steps of life, 23.0% of fannkuch, 21.8% of mpuz, 21.5%
+    of storage, 20.7% of bounce and 18.5% of knuth-bendix, a ceiling that holds on every
+    platform (records:measurements/2026-12-22-what-inlining-could-remove.md@b9cd72e). Design 8,
+    "Inlining", "Functions handed to a loop", states the intent: a function entered from one
+    call, given a `fn` there that it only applies and never replaces, calls the `fn`'s code
+    directly and builds no closure; copies make that hold for a function called from several
+    places, one that calls itself among them. Two review rounds left these open
+    (records:reviews/2026-12-22-inlining-design-astra-high-round2.md@b9cd72e), each with the
+    direction the next design text should take or refute:
+    (1) Which parameters hold the site's `fn` on every entry. A largest set closed under
+    passing on admits two parameters that the recursion exchanges. Direction: the set holds
+    one parameter of the callee and no other, so every member's value comes from the site.
+    (2) Growth. Passing m capture leaves to n uses is n times m, also where a copy replaces
+    its callee. Direction: charge the captures of every rewritten use to the callee's size
+    and decline past `small` + `spread`.
+    (3) A `fn` that captures nothing is a constant object of the program, which names its code
+    as closure code whether or not anything reads it, and objects are numbered densely.
+    Direction: call a clone of the code as direct code, as arity raising does, and leave the
+    object; or give the core IR a way to drop a constant object.
+    (4) A function that opens a region and applies its `fn` with it: the rewrite would touch a
+    call that passes a region. Direction: such a `fn` is not taken.
+    (5) The core IR has no copy that removes a parameter and adds captured ones with their
+    marks. Direction: one sealed specialization copy that derives the whole new interface
+    from the parameter and the `fn`, and never a region parameter.
+    (6) Two applications of the `fn` in tail position of a function built in place share one
+    body, so a chain cannot name which application ran, and the build with every call kept
+    shows it. Direction: a clone of the code for each application, charged as growth, or a
+    narrower promise in design 17.
+    (7) A capture operand added inside a guard raises the work of every copy of the guard;
+    design 8 already builds again with calls kept when match compilation refuses, which this
+    rule must keep.
+    Needs general_inlining's pass (M7.9a).
+    """).
+  idea(name: :fn_given_to_a_copy, claim: "On every platform (counts of steps and closures built), the `fn` rule removes at least half of the measured ceiling in life (39.5%), fannkuch (23.0%), mpuz (21.8%), storage (21.5%), bounce (20.7%) and knuth-bendix (18.5%) and builds no closure at the sites it takes; steps, calls through a value and closures built with `Keep_closures` and without settle it, split by whether the callee was already built in place, reaches itself or neither", verdict: :untested, evidence: "").
+  idea(name: :fn_through_a_wrapper, claim: "After the `fn` rule, closure calls whose closure is a `fn` two calls up, passed through a parameter of a small caller, are under 1% of executed steps on every bench/ program, so a second walk is not worth its rule; the closure calls left with the rule on, by where their closure was built, settle it on any platform", verdict: :untested, evidence: "").
+  needs(on: :general_inlining).
+}

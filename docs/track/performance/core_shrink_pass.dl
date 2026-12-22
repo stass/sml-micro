@@ -11,6 +11,10 @@ item(id: :core_shrink_pass, title: "One linear shrink pass over core IR before s
     and counting tests (the project rule for optimizations); the differential suite runs it off
     and on. Medium cost; medium confidence.
     Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 5.
+    Design 8, "Inlining", gives the parts their order: inlining once is "One continuation"; a
+    known constructor through a join and a switch on a constant come first (plan M7.9d), then
+    computations nothing reads (M7.9e). The share of executed switches whose subject every edge
+    built is counted with inlining on before M7.9d is written.
     """).
   idea(name: :known_case_through_negation, claim: "Tak's `if not (y < x)` builds the bool of the inlined `not` in two blocks (LI 0 or LI 1, one with a JMP) and switches on it again; deciding that switch in each predecessor from the constant it passes (known case through the join) removes LI and JNZ from each return and LI, JMP and JNZ from each recursive iteration, 1,463 M of Tak's 7,479 M instructions per run (19.6%) by the per-PC counts of records:measurements/2026-12-20-loop-rotation-mac.md@90051b9; the counts before and after settle it", verdict: :implemented, evidence: "switch folding on the SSA program (Switch_folding; `not` is contified at SSA construction, a call in the core program): Tak 7,479 M to 6,016 M instructions (-19.57%), wall -18.8% switch / -21.6% tail; geomean of the five benchmarks -6.70% instructions, records:measurements/2026-12-20-negated-branch-mac.md@9d3123f").
   idea(name: :shrink_removes_known_matches, claim: "A shrink pass over core IR (known case, inline once, dead code) cuts instruction counts over the M4 and M5 corpora, mostly in inlined Option and Result combinators; corpus instruction counts with and without the pass settle it", verdict: :untested, evidence: "").

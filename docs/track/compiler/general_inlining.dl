@@ -1,0 +1,31 @@
+item(id: :general_inlining, title: "General inlining: copies for chosen calls, its figures and what follows it", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 8, "Inlining": a chosen call gets its own copy of its callee, which has one call and
+    is built in place by "One continuation". Only a callee that does not reach itself is copied;
+    the rule that takes a `fn` given to a loop as code is the open gate fn_as_code_rule. Plan
+    rows M7.9a to M7.9e. The ceilings it
+    rests on are executed steps of the nineteen tuning programs, no inliner built
+    (records:measurements/2026-12-22-what-inlining-could-remove.md@b9cd72e): calls of a
+    function with one call site 0.00% in every program; small known calls up to 41.2% of list,
+    21.8% of mpuz, 14.1% of permute, 11.8% of control-loop, 15.1% of towers and 10.3% of queens;
+    closure calls with their moves, closures and capture loads up to 39.5% of life, 23.0% of
+    fannkuch, 21.8% of mpuz, 21.5% of storage, 20.7% of bounce and 18.5% of knuth-bendix. A
+    count of steps is the same on every platform. `small` and `spread` are hypotheses (8 and
+    16 in the record's proxy, bindings and switches of assigned functions) until M7.9b sets
+    them in the size the design defines. Host cycles come with M7.9b; board cycles are owed
+    at the first board checkpoint after the default changes, each board's on its own.
+    Related: field_load_forwarding (the ideas this item settles or takes over),
+    core_shrink_pass, design8_inlining_cap_unimplemented, loop_invariant_arguments,
+    ref_flattening, debug_section_layout (where the chain is written), fn_as_code_rule,
+    inlining_on_by_default (the owner's question on the default).
+    Decided, as debug information of mainstream compilers does: the debug section names, for
+    the construct and for each link of a chain, the function it was written in, so a stop in a
+    copy prints the callee's own name and not its host's; the fact is laid out with
+    debug_section_layout, in the debug section only. Design 17 states it with that layout.
+    """).
+  idea(name: :copies_of_small_calls, claim: "On every platform (a count of executed steps), copies of callees that do not reach themselves remove at least half of the measured ceiling in list (41.2%), mpuz (21.8%), towers (15.1%), permute (14.1%) and control-loop (11.8%) and add no step to any bench/ program; steps with `Keep_calls` and without settle it, then p620 cycles and board cycles each on its own platform", verdict: :untested, evidence: "").
+  idea(name: :small_and_spread_figures, claim: "On every platform (counts of steps and code units), one pair of `small` and `spread` is within one point of the best pair on the mean steps of the tuning group and keeps code growth under a quarter on every tuning program over 500 code units; row M7.9b's table over three values of each settles it, and the held-out group judges the pair once", verdict: :untested, evidence: "").
+  idea(name: :region_parameter_callees, claim: "Calls of callees that take a region, or whose group holds a function that does, are under 1% of executed steps on the programs that use regions (the telemetry parser and the frame builder of M7), so a sealed copy of a function with a region parameter is not worth the extension of design 5 it needs; counts of those calls with the pass on settle it on any platform", verdict: :untested, evidence: "").
+  idea(name: :second_build_is_rare, claim: "Outside the fixtures written to force it, no program of the test corpus or of bench/ is built a second time for a bound of step 4 or 5 (the largest frame measured is 31 slots of 256); a count of second builds in the gate settles it, on the build host", verdict: :untested, evidence: "").
+}

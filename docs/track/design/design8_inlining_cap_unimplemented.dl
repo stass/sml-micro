@@ -15,4 +15,5 @@ item(id: :design8_inlining_cap_unimplemented, title: "Design 8 states an inlinin
     substitution, one clone per code), or add the cap. The sentence also bears on
     specialization_cap_figures, which dropped the estimated bytes of both caps.
     """).
+  closed(as: :done, note: "Design 8 states the specialization cap alone and why copies of code need none: combinator expansion copies fixed Basis bodies once for each call written, arity raising makes one clone of each closure's code, and inlining grows the program at most linearly under its rule and keeps the calls it does not choose.").
 }

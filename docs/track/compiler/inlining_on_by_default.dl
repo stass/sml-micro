@@ -1,0 +1,19 @@
+item(id: :inlining_on_by_default, title: "Whether inlining is on in every build, and what the size lever is", severity: :medium) {
+  body(text: """
+    Design 8, "Inlining", makes the pass an optimization with the off switch `Keep_calls` and
+    states no budget in flash: its rule bounds growth linearly, the listing states the copies
+    made and the size report the bytes. Decided, as mainstream optimizing
+    compilers do: on by default once the figures of plan row M7.9b are in and the held-out
+    group agrees, with the off switch as the only size lever; no percentage budget, which
+    would make the copies depend on the order it is spent in; the flash budget stays checked
+    on the size report.
+    Counted before any simplification, copies of callees of at most 16 emitted instructions
+    add 0% to 37% of code units on the nineteen tuning programs (control-loop +124 units of
+    337, frame-decoder +20%, life +17%, richards +14%) for ceilings of up to 41% of executed
+    steps (records:measurements/2026-12-22-what-inlining-could-remove.md@b9cd72e). Plan row
+    M7.9b measures both, choosing on the tuning group and judging once on the held-out group,
+    and the default changes in the commit that records them. Needs
+    general_inlining.
+    """).
+  needs(on: :general_inlining).
+}

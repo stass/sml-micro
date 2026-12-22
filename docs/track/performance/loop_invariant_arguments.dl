@@ -9,7 +9,9 @@ item(id: :loop_invariant_arguments, title: "Recursive calls pass unchanged argum
     permute as they stand. SSA construction already removes trivial block parameters of a
     contified loop (loop_parameter_copies), so what is left is what a recursive call passes
     to itself. Count the candidates first. Related: constant_operand_steps (loop-invariant
-    constants) and field_load_forwarding (loop-invariant field loads).
+    constants) and field_load_forwarding (loop-invariant field loads). The open rule of
+    fn_as_code_rule would give a copy of a recursive function the captures of its `fn` and pass
+    them again at every recursive call that is not a tail call, which adds to this cost.
     """).
   idea(name: :drop_invariant_arguments, claim: "Dropping arguments that a contified loop passes to itself unchanged removes a measurable share of executed steps on the bench/ programs; step counts with the pass off and on, the same on every platform, settle it", verdict: :untested, evidence: "").
 }
