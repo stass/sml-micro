@@ -51,6 +51,19 @@ A `bytes` value is a run of whole bytes of its owner: its bit offset and bit len
 
 **Where a value lies in its owner cannot be observed.** What a match, a parse or a build makes of a `bytes` or `bits` value depends on its type, its bits and their number, and not on its offset in its owner, the bits around it or where the owner is stored. A value can be copied, stored again by a transport or, a `bytes` value, sent in a message (section 12) with no change in what a program computes from it. An independently built bit string has zeros in the unused low bits of its last byte.
 
+**Functions of a whole value.** `Bytes` treats a byte string as a sequence of `u8`, with the names and meanings of SML's `MONO_VECTOR` [L7] where it has them: `length`, `sub`, `fromList`, `tabulate`, `map`, `mapi`, `app`, `appi`, `foldl`, `foldr`, `foldli`, `foldri`, `find`, `findi`, `exists`, `all` and `collate`. An index outside the value faults with `Bounds`, as `Vector`'s does (section 4). Beside them:
+
+- `Bytes.empty`, the value of no bytes, and `Bytes.slice (b, i, n)`, the view of the `n` bytes from index `i`, which copies nothing and faults with `Bounds` where they are not all inside `b`. SML's `Word8VectorSlice` is a second type, which a view makes unnecessary.
+- `Bytes.compare`, which orders two values by their bytes, unsigned, a value before every longer one it begins, and `Bytes.equal`, which reads no byte of two values of different lengths. `=` stays refused (section 4), and its diagnostic names `Bytes.equal` and `Bits.equal`.
+- `Bytes.copyHeap b` and `Bytes.copyIn (r, b)` (section 5): one allocation of exactly the bytes of `b`, each copied once.
+- `Bytes.toBits b`, the same bits as a `bits` value, which compiles to no instruction.
+
+A function that builds a byte string from elements (`fromList`, `tabulate`, `map`, `mapi`) makes one allocation of the string and writes each byte once, and is always a heap value. The three that call a function on the way gather its results in a list first, two cells an element, because no build is open while a program's function runs (section 8). `ObjectTooLarge` stands where SML raises `Size`, `Bounds` for a negative length, and `tabulate` tests its length before its first call. `update` is left out: it copies the whole value to change one byte, and a loop of it is quadratic; a build says what is copied. `concat` is named by its destination, `concatHeap` and `concatIn` ("Construction"), and `maxLen` is left out as `Vector`'s is.
+
+`Bits` counts bits: `length`, `sub (b, i)`, which is `true` where the bit is 1, `slice (b, i, n)`, `empty`, `compare`, which orders 0 before 1, `equal`, `app`, `foldl`, `foldr`, `exists` and `all`, whose elements are `bool`. A `bits` value is made by a build, a pattern, a slice or `Bytes.toBits`, and by no function that takes a list.
+
+Every one of these functions takes a view of a region or a loan, since it reads bytes and keeps none, and a `slice` of a `local` value is `local`.
+
 ### Matching a complete value
 
 In a `case`, a clause is rejected by short input, a failed literal or pin, an invalid size, a misplaced field, or input left over when the pattern has no remainder field, so `<<>>` matches only the empty subject. The checks are those of `parse`. Every failure rejects the clause, so the order of the checks decides neither which clause is selected nor what it binds, and the compiler may reorder them, as a decision tree over the clauses does [L2]. The order decides only the fuel a rejected clause spends, and so where a quantum ends or a deadline falls (section 11). A failed clause consumes, allocates and binds nothing, and running out of fuel pauses a match without selecting another clause.
