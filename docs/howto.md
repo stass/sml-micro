@@ -2090,14 +2090,15 @@ each test's comment names its seed).
   LOAD/STORE accept by one shape compare (admission proved the operand's
   kind + writability: rule `shape_not_accepted`), TAG/CALL/FREEZE/KERNEL
   via `smlm_accepts_described` (describes); field load/store inline
-  there too (`heap_load_field`/`store_resolved_field`: the LDF/STF meaning
-  makes the heap range test `in_heap` itself and answers `SMLM_STEP_COLD`
-  for every other word (or no object memory); `smlm_layout_t` (steps.h)
+  there too (`heap_load_field`/`heap_store_field`: one range test
+  `in_heap` -> `heap_word_t`, which `resolve_in_heap` takes; answer
+  `HEAP_FIELD_OUTSIDE`, or no object memory -> the LDF/STF meaning answers
+  `SMLM_STEP_COLD`); `smlm_layout_t` (steps.h)
   says where the cold leg `cold_meaning` runs: switch + goto in place in
   `step`, tail-call in its own step function `tail_{paid,per_step}_cold`
   (`cold_step`), so the hot tail LDF/STF functions
   make no call; the cold leg calls `smlm_{load,store}_field_outside_heap`
-  in object.c; both legs end in `load_resolved_field`/`store_resolved_field`; exported out of line
+  in object.c, which are `load_resolved_field`/`store_resolved_field`; exported out of line
   as `smlm_object_load`/`_store`; steps read the object memory as
   `r->call->objects`, a copy of `process->objects` among the call's constants (read in place); the inline store trusts its caller's
   admitted shape operand (tracker `admitted_shape_operand_type`), the

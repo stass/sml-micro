@@ -4292,6 +4292,44 @@ test_collection_refuses_changes(smlm_unit_t *unit)
 }
 
 /*
+ * An STF of an object of the heap while a collection is under way, which the
+ * step finds inline, faults with Bounds and writes nothing.
+ */
+static void
+test_step_store_mid_collection(smlm_unit_t *unit)
+{
+	const smlm_frames_t none = { 0 };
+	const uint32_t held = 5;
+	uint32_t stack[STEP_SLOTS] = { 0 };
+	program_t p = { .units = 0 };
+	smlm_room_outcome_t decided;
+	smlm_process_t *process;
+	smlm_start_t request;
+	smlm_object_t cell;
+	fixture_t *f;
+
+	emit_li(&p, 0, 77);
+	emit_li(&p, 1, FIRST_REF);
+	emit_field(&p, SMLM_ISA_OPCODE_STF, 0, 1, CELL, 0);
+	f = step_fixture(unit, &p);
+	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, CELL, 0, &held, 1,
+	    &cell) > 0 && smlm_object_word(&cell) == FIRST_REF);
+	request = (smlm_start_t){ .code = f->code, .objects = f->objects,
+	    .stack = stack, .entry = smlm_function_id(0),
+	    .stack_words = smlm_words(STEP_SLOTS),
+	    .scratch_bytes = UINT32_MAX };
+	fixture_holds(unit, smlm_process_start(&request, &f->process,
+	    &process).started);
+	/* The start ends a collection under way, so this one begins after it. */
+	fixture_holds(unit, smlm_collection_begin(f->objects, TEST_COLLECTOR,
+	    &none, HEAP_WORDS, &decided));
+	SMLM_CHECK(unit, faulted_bounds(smlm_interpret(process,
+	    smlm_fuel(1000), &smlm_unstopped)));
+	SMLM_CHECK(unit, f->block[FIRST_REF / 4 + 1] == held);
+	release(f);
+}
+
+/*
  * A program whose second RESERVE, at the PC turns_point() gives, finds too
  * little room: a dead array fills all of the heap but 8 words, and the
  * program reserves 3, makes a pair from slot 2 in slot 1 and reserves 6.
@@ -4728,6 +4766,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_windows_in_operations),
 #endif
 	SMLM_UNIT_CASE(test_collection_refuses_changes),
+	SMLM_UNIT_CASE(test_step_store_mid_collection),
 	SMLM_UNIT_CASE(test_step_closure_calls),
 	SMLM_UNIT_CASE(test_step_closure_call_faults),
 	SMLM_UNIT_CASE(test_step_closure_call_stack_limit),

@@ -589,6 +589,7 @@ foreach(seed_case IN ITEMS
     "steps|pc_early|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"
     "steps|advance_mid_collection|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"
     "object|change_mid_collection|test_object|test_collection_refuses_changes|test_object\.c:[0-9]+"
+    "object|store_mid_collection|test_object|test_step_store_mid_collection|test_object\.c:[0-9]+"
     "object|create_under_build|test_build|test_build_refuses_moves|test_build\.c:[0-9]+"
     "object|build_starts_kept|test_build|test_build_every_length|test_build\.c:[0-9]+"
     "object|seal_short|test_build|test_build_steps_refused|test_build\.c:[0-9]+")

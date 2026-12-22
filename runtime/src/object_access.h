@@ -245,12 +245,12 @@ struct smlm_objects {
 /*
  * An object a write may change: one the resolver found below the frontier
  * of the heap or the scratch, for a writing access, as the words of the
- * block from its header on, and the report of it.  Only writable_of() and,
- * for the update of a collection, collected() make one, and only from the
- * block's spaces; an object of the constant section, which is the code's
- * read-only bytes and not words of the block, has no writable_t.  Every
- * write to a published object, its header included, passes through
- * put_word() with one.
+ * block from its header on, and the report of it.  Only writable_of() and
+ * heap_store_field(), by writable_found(), and, for the update of a
+ * collection, collected() make one, and only from the block's spaces; an
+ * object of the constant section, which is the code's read-only bytes and
+ * not words of the block, has no writable_t.  Every write to a published
+ * object, its header included, passes through put_word() with one.
  */
 typedef struct writable writable_t;
 
@@ -280,12 +280,12 @@ collection_pending(const smlm_objects_t *objects)
 }
 
 /*
- * Whether objects refuses every change but the
- * collector's: true while a collection is under way.  writable_of() asks it
- * for every write to an object (only collected() makes a writable_t without
- * it, for the collector); what moves a frontier or a mark asks
- * moves_refused(), which refuses then too.  The
- * seeded fault SMLM_OBJECT_SEED_CHANGE_MID_COLLECTION refuses nothing.
+ * Whether objects refuses every change but the collector's: true while a
+ * collection is under way.  writable_of() and heap_store_field() ask it for
+ * every write to an object (only collected() makes a writable_t without it,
+ * for the collector); what moves a frontier or a mark asks moves_refused(),
+ * which refuses then too.  The seeded fault
+ * SMLM_OBJECT_SEED_CHANGE_MID_COLLECTION refuses nothing.
  */
 [[gnu::always_inline]] static inline bool
 changes_refused(const smlm_objects_t *objects)
@@ -329,8 +329,8 @@ bool	smlm_accepts_described(const smlm_objects_t *objects,
  * The field load and store of a word outside the heap, whole and out of
  * line: the LDF and STF steps call them, from a cold leg of their own, for
  * every word the heap's range test (in_heap()) refuses, so that the path of
- * a heap object, heap_load_field() and store_resolved_field() below,
- * makes no call, passes no address of its own locals and needs no frame.  They give
+ * a heap object, heap_load_field() and heap_store_field() below, makes no
+ * call, passes no address of its own locals and needs no frame.  They give
  * the answers of load_resolved_field() and store_resolved_field() for any
  * word.
  */
@@ -410,18 +410,48 @@ accepts(const smlm_objects_t *objects, const smlm_access_t *access,
 }
 
 /*
- * Whether word is an offset of a word of the heap below its frontier: the
- * range test that picks the resolver's heap leg.  It reads the frontier from
- * the object memory at every test, so it holds after any allocation or
- * collection.
+ * The place in the block of a word of the heap below its frontier.  Only
+ * in_heap() makes one, so what takes one needs no range test of its own.  It
+ * holds until the next allocation or collection.
+ */
+typedef struct heap_word {
+	uint32_t	at;
+} heap_word_t;
+
+/*
+ * Whether word is an offset of a word of the heap below its frontier, and if
+ * so its place in *found: the range test that picks the resolver's heap leg.
+ * It reads the frontier from the object memory at every test, so it holds
+ * after any allocation or collection.
  */
 [[gnu::always_inline]] static inline bool
-in_heap(const smlm_objects_t *objects, uint32_t word)
+in_heap(const smlm_objects_t *objects, uint32_t word, heap_word_t *found)
 {
 	uint32_t w = word / SMLM_IMAGE_WORD_BYTES;
 
-	return (word % SMLM_IMAGE_WORD_BYTES == 0 && w >= objects->heap.at &&
-	    w < objects->heap_frontier);
+	if (word % SMLM_IMAGE_WORD_BYTES != 0 || w < objects->heap.at ||
+	    w >= objects->heap_frontier)
+		return (false);
+	*found = (heap_word_t){ .at = w };
+	return (true);
+}
+
+/*
+ * The resolver's heap leg: the object whose header is at word, found in the
+ * start map, under a shape the access accepts.  in_heap() tested the range of
+ * word, once for each access.
+ */
+[[gnu::always_inline]] static inline bool
+resolve_in_heap(const smlm_objects_t *objects, heap_word_t word,
+    const smlm_access_t *access, smlm_object_t *object)
+{
+	smlm_object_t found = { .space = SMLM_SPACE_HEAP };
+
+	if (!located(objects, &objects->heap, objects->heap_frontier,
+	    word.at, &found) || !accepts(objects, access, &found))
+		return (false);
+	*object = found;
+	return (true);
 }
 
 /*
@@ -442,17 +472,20 @@ in_heap(const smlm_objects_t *objects, uint32_t word)
 resolve_word(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, smlm_object_t *object)
 {
-	smlm_object_t found = { .space = SMLM_SPACE_HEAP };
-	uint32_t w = word / SMLM_IMAGE_WORD_BYTES;
+	heap_word_t w;
 
-	if (!in_heap(objects, word))
+	if (!in_heap(objects, word, &w))
 		return (smlm_resolve_outside_heap(objects, word, access,
 		    object));
-	if (!located(objects, &objects->heap, objects->heap_frontier, w,
-	    &found) || !accepts(objects, access, &found))
-		return (false);
-	*object = found;
-	return (true);
+	return (resolve_in_heap(objects, w, access, object));
+}
+
+/* The write token of an object found in the block, not in the image. */
+[[gnu::always_inline]] static inline writable_t
+writable_found(smlm_objects_t *objects, smlm_object_t found)
+{
+	return ((writable_t){ .words = objects->block + found.at,
+	    .object = found });
 }
 
 /*
@@ -477,16 +510,14 @@ writable_of(smlm_objects_t *objects, uint32_t word,
 #ifdef SMLM_OBJECT_SEED_WRITE_IMAGE
 	if (word >> SMLM_IMAGE_IMAGE_REFERENCE_BIT != 0 &&
 	    resolve_word(objects, word, &any, &found)) {
-		*object = (writable_t){ .words = objects->block + found.at,
-		    .object = found };
+		*object = writable_found(objects, found);
 		return (true);
 	}
 #endif
 	if (!resolve_word(objects, word, access, &found) ||
 	    found.space == SMLM_SPACE_IMAGE)
 		return (false);
-	*object = (writable_t){ .words = objects->block + found.at,
-	    .object = found };
+	*object = writable_found(objects, found);
 	return (true);
 }
 
@@ -568,13 +599,29 @@ owner_extent(const smlm_objects_t *objects, uint32_t word, extent_t *extent)
 }
 
 /*
- * Resolves word for the access and reads payload word index of the object
- * into *value; returns false, reading nothing, when the resolver refuses
- * the word or index is not below the object's size.  For a LOAD the caller
- * passes the shape operand of an admitted LDF (accepts()).  The seeded fault
- * SMLM_OBJECT_SEED_NO_LOAD_BOUND (test/CMakeLists.txt) drops the bound on
- * index.  heap_load_field() and smlm_load_field_outside_heap() are this
- * load, each for its words.
+ * Reads payload word index of an object the resolver found into *value;
+ * false, reading nothing, when index is not below the object's size.  The
+ * seeded fault SMLM_OBJECT_SEED_NO_LOAD_BOUND (test/CMakeLists.txt) drops
+ * that bound.
+ */
+[[gnu::always_inline]] static inline bool
+load_field(const smlm_objects_t *objects, const smlm_object_t *object,
+    uint32_t index, uint32_t *value)
+{
+#ifndef SMLM_OBJECT_SEED_NO_LOAD_BOUND
+	if (index >= object->size)
+		return (false);
+#endif
+	*value = payload_word(objects, object, index);
+	return (true);
+}
+
+/*
+ * Resolves word for the access and reads payload word index of the object into
+ * *value; returns false, reading nothing, when the resolver refuses the word
+ * or index is not below the object's size.  For a LOAD the caller passes the
+ * shape operand of an admitted LDF (accepts()).  heap_load_field() and
+ * smlm_load_field_outside_heap() are this load, each for its words.
  */
 [[gnu::always_inline]] static inline bool
 load_resolved_field(const smlm_objects_t *objects, uint32_t word,
@@ -582,31 +629,41 @@ load_resolved_field(const smlm_objects_t *objects, uint32_t word,
 {
 	smlm_object_t o;
 
-	if (!resolve_word(objects, word, access, &o))
-		return (false);
-#ifndef SMLM_OBJECT_SEED_NO_LOAD_BOUND
-	if (index >= o.size)
-		return (false);
-#endif
-	*value = payload_word(objects, &o, index);
-	return (true);
+	return (resolve_word(objects, word, access, &o) &&
+	    load_field(objects, &o, index, value));
 }
 
 /*
- * The field load of an admitted LDF of a word that in_heap() accepts,
- * load_resolved_field() for a LOAD of the shape: its caller has made the
- * range test and leaves every other word to smlm_load_field_outside_heap(),
- * so the test, repeated in resolve_word(), folds and the heap leg's
- * resolution is all inline, with no call.  *value, which the step points at
- * its destination slot, is written only on success.
+ * What the heap leg of a field load or store answers: done; refused, with
+ * nothing read or written; or, for a word in_heap() refuses, outside, with
+ * nothing done, the access being smlm_load_field_outside_heap()'s or
+ * smlm_store_field_outside_heap()'s.
  */
-[[gnu::always_inline]] static inline bool
+typedef enum heap_field : unsigned char {
+	HEAP_FIELD_DONE,
+	HEAP_FIELD_REFUSED,
+	HEAP_FIELD_OUTSIDE,
+} heap_field_t;
+
+/*
+ * The field load of an admitted LDF by the resolver's heap leg alone, all
+ * inline, with no call: load_resolved_field() for a LOAD of the shape.
+ * *value, which the step points at its destination slot, is written only
+ * when the load is done.
+ */
+[[gnu::always_inline]] static inline heap_field_t
 heap_load_field(const smlm_objects_t *objects, uint32_t word,
     smlm_shape_id_t shape, uint32_t index, uint32_t *value)
 {
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
+	heap_word_t w;
+	smlm_object_t o;
 
-	return (load_resolved_field(objects, word, &access, index, value));
+	if (!in_heap(objects, word, &w))
+		return (HEAP_FIELD_OUTSIDE);
+	return (resolve_in_heap(objects, w, &access, &o) &&
+	    load_field(objects, &o, index, value) ? HEAP_FIELD_DONE :
+	    HEAP_FIELD_REFUSED);
 }
 
 /*
@@ -617,9 +674,8 @@ heap_load_field(const smlm_objects_t *objects, uint32_t word,
  * admitted STF: such a shape is of the table, writable and without a count
  * word (accepts()), so the word written is a field of a mutable object.
  * Given any other shape, an object of it would be written as one.
- * The STF step calls it for a word in_heap() accepts, so the test, repeated
- * in resolve_word(), folds; smlm_store_field_outside_heap() is this store
- * out of line, for every other word.
+ * smlm_store_field_outside_heap() is this store out of line and
+ * heap_store_field() the heap leg's.
  */
 [[gnu::always_inline]] static inline bool
 store_resolved_field(smlm_objects_t *objects, uint32_t word,
@@ -634,5 +690,31 @@ store_resolved_field(smlm_objects_t *objects, uint32_t word,
 	return (true);
 }
 
+/*
+ * The field store of an admitted STF by the resolver's heap leg alone, all
+ * inline, with no call: store_resolved_field() of the shape.  Like it, it
+ * refuses every store while a collection is under way; the seeded fault
+ * SMLM_OBJECT_SEED_STORE_MID_COLLECTION (test/CMakeLists.txt) does not.
+ */
+[[gnu::always_inline]] static inline heap_field_t
+heap_store_field(smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, uint32_t index, uint32_t value)
+{
+	smlm_access_t access = { .kind = SMLM_ACCESS_STORE, .shape = shape };
+	heap_word_t w;
+	smlm_object_t o;
+
+	if (!in_heap(objects, word, &w))
+		return (HEAP_FIELD_OUTSIDE);
+#ifndef SMLM_OBJECT_SEED_STORE_MID_COLLECTION
+	if (changes_refused(objects))
+		return (HEAP_FIELD_REFUSED);
+#endif
+	if (!resolve_in_heap(objects, w, &access, &o) || index >= o.size)
+		return (HEAP_FIELD_REFUSED);
+	put_word(writable_found(objects, o),
+	    SMLM_IMAGE_OBJECT_HEADER_WORDS + index, value);
+	return (HEAP_FIELD_DONE);
+}
 
 #endif /* !SMLM_OBJECT_ACCESS_H */

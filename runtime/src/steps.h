@@ -970,15 +970,20 @@ meaning_tag(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	const smlm_objects_t *objects = r->call->objects;
-	uint32_t word = r->slots[o->b];
 
-	if (objects == NULL || !in_heap(objects, word))
+	if (objects == NULL)
 		return (SMLM_STEP_COLD);
-	/* heap_load_field() writes slot A only when the load succeeds. */
-	if (!heap_load_field(objects, word, smlm_shape_id(trailing(r, o)),
-	    field_index(r, o), &r->slots[o->a]))
+	switch (heap_load_field(objects, r->slots[o->b],
+	    smlm_shape_id(trailing(r, o)), field_index(r, o),
+	    &r->slots[o->a])) {
+	case HEAP_FIELD_DONE:
+		return (SMLM_STEP_GO_ON);
+	case HEAP_FIELD_REFUSED:
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
-	return (SMLM_STEP_GO_ON);
+	case HEAP_FIELD_OUTSIDE:
+		break;
+	}
+	return (SMLM_STEP_COLD);
 }
 
 /*
@@ -1006,14 +1011,19 @@ cold_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 meaning_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	smlm_objects_t *objects = r->call->objects;
-	uint32_t word = r->slots[o->b];
 
-	if (objects == NULL || !in_heap(objects, word))
+	if (objects == NULL)
 		return (SMLM_STEP_COLD);
-	if (!store_resolved_field(objects, word, smlm_shape_id(trailing(r, o)),
-	    field_index(r, o), r->slots[o->a]))
+	switch (heap_store_field(objects, r->slots[o->b],
+	    smlm_shape_id(trailing(r, o)), field_index(r, o), r->slots[o->a])) {
+	case HEAP_FIELD_DONE:
+		return (SMLM_STEP_GO_ON);
+	case HEAP_FIELD_REFUSED:
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
-	return (SMLM_STEP_GO_ON);
+	case HEAP_FIELD_OUTSIDE:
+		break;
+	}
+	return (SMLM_STEP_COLD);
 }
 
 /* The cold leg of STF, as cold_ldf() is of LDF. */

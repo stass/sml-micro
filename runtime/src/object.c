@@ -35,8 +35,8 @@
  * The constant section is the code's, read-only: admission found every
  * object of it complete, of a shape no write accepts, and of the size its
  * count gives, and derived its start map.  Every write to an object goes
- * through a writable_t, which only writable_of() makes and only from an
- * object of the heap or the scratch, so no write reaches the section.
+ * through a writable_t, made only from an object of the heap or the scratch,
+ * so no write reaches the section.
  */
 
 #define SMLM_OBJECT_ACCESS
