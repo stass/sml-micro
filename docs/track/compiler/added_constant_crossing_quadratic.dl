@@ -8,4 +8,11 @@ item(id: :added_constant_crossing_quadratic, title: "Slot assignment unites ever
     once the values live across one call pass its words, which bounds each union, with a test
     of the growth.
   """).
+  closed(as: :done, note: """
+    A call across which more values live than a frame has slots is left out of the union, which only
+    guides which slot a result prefers, so the work for each call is bounded. Refusing the frame there
+    instead would refuse a function whose call stands in a block the code never goes to. A test counts the words the heap gives while functions of 1,500 and 6,000 such
+    calls are refused: 7.8 times as many for the larger before, and under 5 now
+    (records:measurements/2026-12-22-inlining-figures.md).
+  """).
 }

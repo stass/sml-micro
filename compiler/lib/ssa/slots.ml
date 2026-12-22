@@ -1080,13 +1080,22 @@ let use_sites coalescing layout blocks order live_after =
     order;
   Var_map.map List.rev !uses
 
-(* The values live after a call that it does not define. *)
+(* The values live after a call that it does not define, for the calls that
+   have at most as many as a frame has slots, so that the work for each call
+   is bounded.  A call with more has a frame that is refused, is in a block
+   the code never goes to, or crosses values of no word; leaving it out
+   changes only which places are preferred. *)
 let live_across_calls (blocks : Ssa_ir.block array) (live_after : Var_set.t array array) =
+  let fit_a_frame live =
+    Seq.length (Seq.take (max_frame + 1) (Var_set.to_seq live)) <= max_frame
+  in
   let across label index crossing (instruction : Ssa_ir.instruction) =
     match Select.call_window instruction.operation with
     | Some _ ->
-        Var_set.union crossing
-          (Var_set.diff live_after.(label).(index) (Var_set.of_list instruction.defined))
+        let live =
+          Var_set.diff live_after.(label).(index) (Var_set.of_list instruction.defined)
+        in
+        if fit_a_frame live then Var_set.union crossing live else crossing
     | None -> crossing
   in
   let crossing = ref Var_set.empty in

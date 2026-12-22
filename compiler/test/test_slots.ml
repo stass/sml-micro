@@ -418,6 +418,37 @@ let frame_over_bound () =
         "diagnostic" "f.1 needs more than the 256 slots a frame holds"
         (Slots.describe refusal)
 
+(* A function of [count] calls, each to a sum with a constant, whose
+   results all stay live to the end, where a sum of halves, no deeper than
+   the parser takes, reads them. *)
+let calls_text count =
+  let rec sum first count =
+    if count = 1 then Printf.sprintf "a%d" first
+    else
+      let half = count / 2 in
+      Printf.sprintf "(%s + %s)" (sum first half) (sum (first + half) (count - half))
+  in
+  let values = List.init count (Printf.sprintf "  val a%d = g x + 1") in
+  Printf.sprintf
+    "fun g (x : int) = x\nfun f (x : int) =\n let\n%s\n in\n  %s\n end\nfun main () = f 1 + f 2\n"
+    (String.concat "\n" values) (sum 0 count)
+
+(* The words allocated in the minor heap while a function of [count] calls
+   is refused, the same on every run: nearly all are nodes of the sets slot
+   assignment builds. *)
+let words_to_refuse count =
+  let layout, checked = compiled_exn (calls_text count) in
+  let before = Gc.minor_words () in
+  match Slots.program Coalesce Compare_then_branch Add_constant layout checked with
+  | Ok _ -> Alcotest.fail "a frame of more values than its slots is assigned"
+  | Error { reason = Frame_full; func = _ } -> Gc.minor_words () -. before
+
+let refusal_is_linear () =
+  let once = words_to_refuse 1500 and fourfold = words_to_refuse 6000 in
+  if fourfold > 5.0 *. once then
+    Alcotest.failf "four times the calls took %.1f times the words: %.0f, %.0f"
+      (fourfold /. once) once fourfold
+
 (* Constant operands.  x stays live after each operation, so a variable
    first operand is copied to the result's place. *)
 
@@ -1617,6 +1648,7 @@ let () =
           Alcotest.test_case "a comparison read twice is kept" `Quick read_result_kept;
           Alcotest.test_case "a constant added in place" `Quick constant_added_in_place;
           Alcotest.test_case "a constant's sum across a call" `Quick added_constant_across_a_call;
+          Alcotest.test_case "many calls refused in linear work" `Quick refusal_is_linear;
         ] );
       ( "check",
         List.map
