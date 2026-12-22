@@ -3587,16 +3587,17 @@ test_counts_resumed_once(smlm_unit_t *unit)
 
 /*
  * The program p of a root-map check's case, admitted without advances with
- * its maps: function 0 of STEP_SLOTS slots from unit 0, function 1 of one
- * slot from unit callee.
+ * its maps: function 0 of STEP_SLOTS slots from unit 0, function 1 from unit
+ * callee, whose last slot is last.
  */
 static fixture_t *
-shadow_admitted(smlm_unit_t *unit, program_t *p, maps_t *m, uint32_t callee)
+shadow_admitted(smlm_unit_t *unit, program_t *p, maps_t *m, uint32_t callee,
+    uint32_t last)
 {
 	put_le(m->functions, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
 	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
 	put_le(m->functions + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, callee) |
-	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, 0));
+	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, last));
 	return (fixture_admitted(unit, SMLM_ISA_ROLE_TEST, m->functions,
 	    sizeof(m->functions), p->code, p->units * SMLM_ISA_CODE_UNIT_BYTES,
 	    m->bytes, m->count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES, false));
@@ -3627,7 +3628,7 @@ shadow_fixture(smlm_unit_t *unit, program_t *p, maps_t *m, bool listed)
 	emit_word(p, SMLM_ISA_OPCODE_RET, 0, 0);	/* 16 */
 	if (listed)
 		map_at(m, 13, 1u << 3);
-	return (shadow_admitted(unit, p, m, 14));
+	return (shadow_admitted(unit, p, m, 14, 0));
 }
 
 /*
@@ -3728,7 +3729,7 @@ test_shadow_empty_payload(smlm_unit_t *unit)
 	emit_alloc(&p, 3, 0, EMPTY);			/* 10: reads no slot */
 	emit_word(&p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 12 */
 	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 13: function 1 */
-	f = shadow_admitted(unit, &p, &m, 13);
+	f = shadow_admitted(unit, &p, &m, 13, 0);
 	report = shadow_run(unit, f, &call);
 	SMLM_CHECK(unit, report.finding == SMLM_SHADOW_AGREES);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED);
@@ -3763,7 +3764,7 @@ test_shadow_element_input(smlm_unit_t *unit)
 		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 15: function 1 */
 		if (listed)
 			map_at(&m, 12, 1u << 7);
-		f = shadow_admitted(unit, &p, &m, 15);
+		f = shadow_admitted(unit, &p, &m, 15, 0);
 		report = shadow_run(unit, f, &call);
 		if (listed)
 			SMLM_CHECK(unit, report.finding == SMLM_SHADOW_AGREES &&
@@ -3775,6 +3776,50 @@ test_shadow_element_input(smlm_unit_t *unit)
 			    report.slot == 7 && report.read_pc == 12);
 		release(f);
 	}
+}
+
+/*
+ * A RET that returns to itself, in the frame below, has ended: function 1
+ * calls itself twice and returns through the same RET, PC 28, each time.  Its
+ * slot 0 held a reference, dead at the call, which the collections in the
+ * calls it makes leave out, and the RET writes a scalar there, which
+ * function 0 reads.
+ */
+static void
+test_shadow_return_to_itself(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	maps_t m = { .count = 0 };
+	smlm_shadow_report_t report;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 4, 2);				/* 0: the count */
+	emit_word(&p, SMLM_ISA_OPCODE_CALL, 3, 0);	/* 2 */
+	emit_unit(&p, 1);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 4, 0);	/* 4 */
+	emit_word(&p, SMLM_ISA_OPCODE_JNZ, 0, 0);	/* 5: function 1 */
+	emit_unit(&p, 5);
+	emit_li(&p, 1, 9);				/* 7 */
+	emit_reserve(&p, 3);				/* 9 */
+	emit_word(&p, SMLM_ISA_OPCODE_RET, 1, 1);	/* 11 */
+	emit_li(&p, 5, 1);				/* 12 */
+	emit_word(&p, SMLM_ISA_OPCODE_MOV, 4, 0);	/* 14 */
+	emit_word(&p, SMLM_ISA_OPCODE_SUB, 4, 5);	/* 15: one fewer */
+	emit_li(&p, 1, 7);				/* 16 */
+	emit_li(&p, 2, 0);				/* 18: null */
+	emit_reserve(&p, 3);				/* 20 */
+	emit_alloc(&p, 0, 1, PAIR);			/* 22: dead from here */
+	emit_li(&p, 1, 9);				/* 24 */
+	emit_word(&p, SMLM_ISA_OPCODE_CALL, 3, 0);	/* 26 */
+	emit_unit(&p, 1);
+	emit_word(&p, SMLM_ISA_OPCODE_RET, 1, 1);	/* 28 */
+	f = shadow_admitted(unit, &p, &m, 5, 5);
+	report = shadow_run(unit, f, &call);
+	SMLM_CHECK(unit, report.finding == SMLM_SHADOW_AGREES);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 9);
+	release(f);
 }
 
 /* Fails the test and exits unless holds: a fixture cannot go on. */
@@ -4707,6 +4752,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_shadow_omitted_live),
 	SMLM_UNIT_CASE(test_shadow_empty_payload),
 	SMLM_UNIT_CASE(test_shadow_element_input),
+	SMLM_UNIT_CASE(test_shadow_return_to_itself),
 	SMLM_UNIT_CASE(test_step_region_allocation),
 	SMLM_UNIT_CASE(test_step_region_limit_no_wrap),
 	SMLM_UNIT_CASE(test_step_region_ceiling),

@@ -308,10 +308,13 @@ smlm_shadow_check(const smlm_shadow_run_t *run, uint64_t *spent,
 		    call.result != SMLM_ISA_RESULT_YIELDED;
 		/*
 		 * The instruction has run its last step when the run ended
-		 * or the PC left it: a collection or a creation it began
-		 * keeps the PC at it until then.
+		 * or the PC or the frame is another: a collection or a
+		 * creation it began keeps both until then, and a RET that
+		 * is its own continuation in the frame below keeps the PC
+		 * alone.
 		 */
-		if (ended || smlm_process_pc(run->process).raw != at.pc) {
+		if (ended || smlm_process_pc(run->process).raw != at.pc ||
+		    smlm_process_base(run->process).raw != at.base) {
 			if (!commit(run, at, call.result !=
 			    SMLM_ISA_RESULT_FAULTED, report))
 				return (call);
