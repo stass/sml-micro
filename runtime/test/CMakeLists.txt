@@ -683,6 +683,18 @@ target_link_libraries(differential_runner_seeded_nan PRIVATE
     smlm_section_file smlm_unit smlmicro_seed_nan_test smlm_tables)
 target_compile_definitions(differential_runner_seeded_nan PRIVATE
     SMLM_EVERY_DISPATCH)
+# Its window-seeded build runs the runtime whose window load tests only that
+# a window starts inside its owner (the start_only archive of the window
+# seeds below), so the harness sees its forged views catch a load that
+# reads the byte behind a view's owner.
+add_executable(differential_runner_seeded_start_only differential_runner.c
+    runner_start.c shadow.c support.c modes.c)
+target_include_directories(differential_runner_seeded_start_only PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(differential_runner_seeded_start_only PRIVATE
+    smlm_section_file smlm_unit smlmicro_window_seed_start_only smlm_tables)
+target_compile_definitions(differential_runner_seeded_start_only PRIVATE
+    SMLM_EVERY_DISPATCH)
 
 # The seeded faults of the window load (src/steps.h, window_bits()):
 # test_window over a runtime that resolves the owner twice in each load,

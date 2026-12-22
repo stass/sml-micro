@@ -171,8 +171,19 @@ each test's comment names its seed).
   overflow -> fault in main, build refusal at top level. Seeds: runner
   `_seeded_nan` (`SMLM_STEPS_SEED_NAN_TEST`, steps.h) and a Basis w/
   `F32.~` as `0.0 - x` (evaluator only), each caught by exactly its one
-  expected failure line. Ad hoc: `differential.exe RUNNER SEEDED
-  NAN_SEEDED VECTORS MATH_VECTORS DIR [COUNT]`.
+  expected failure line. Forged views (`forged_views_hold`): views the
+  compiler never makes, run through compiled matchers by rewriting the
+  one `LI` (not followed by `LIH`) that loads the top-level subject's
+  length (`forged_input`; a program w/ zero or two such `LI`s fails, so
+  pick an owner length no other `LI` loads); each forged run vs its
+  `forged_end` (Bounds or a value), the well-formed program vs the
+  evaluator first; each program needs one forged run ending unlike its
+  well-formed run (proves the right `LI`). Seed: runner
+  `_seeded_start_only` (archive `smlmicro_window_seed_start_only`,
+  `SMLM_STEPS_SEED_START_ONLY`) must give each view w/ `starts_inside` a value.
+  Only lengths forged (tracker `forged_view_offsets`). Ad hoc:
+  `differential.exe RUNNER SEEDED NAN_SEEDED START_ONLY VECTORS
+  MATH_VECTORS BIT_VECTORS TELEMETRY DIR [COUNT]`.
   SML/NJ oracle, level 1 (M4.14a-b, design 18): `test/smlnj_oracle.ml`
   (public bindings from `Infer.program`'s env minus `Initial`'s;
   classification check; `Primitive` structure written from

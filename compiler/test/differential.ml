@@ -61,7 +61,8 @@
    deterministic; the runner's seeded build, whose modes disagree by
    construction, is run once to see the runner catch it.
 
-     differential.exe RUNNER SEEDED_RUNNER NAN_SEEDED_RUNNER VECTORS WORK_DIR [COUNT]
+     differential.exe RUNNER SEEDED_RUNNER NAN_SEEDED_RUNNER START_ONLY_RUNNER
+       VECTORS MATH_VECTORS BIT_VECTORS TELEMETRY WORK_DIR [COUNT]
 
    Run by [make check-differential], which builds the runners. *)
 
@@ -3775,6 +3776,219 @@ fun main () = f frame
 |}
     ~comparisons:2 ~loads:1 ~value:7
 
+(* Views the compiler never makes, against compiled matchers.  Each
+   program's subject is a top-level view whose length main loads with an
+   LI, the one LI of the program that loads that number alone.  The forged
+   run writes that LI's constant again, so the compiled matcher runs over a
+   view that claims [claim] bits of its owner, as no compiled program can
+   make, and must end as [ends] states: the window load tests the bits it
+   reads against the owner, never the view.  The runner runs each in every
+   mode and schedule and once more one step at a time, collecting at every
+   reservation, all ending alike.  The program as compiled, its view well
+   formed, first agrees with the evaluator. *)
+
+(* How a forged run must end: faulting with Bounds, or returning one
+   word. *)
+type forged_end = Bounds_fault | Value of int
+
+let forged_vm = function Bounds_fault -> Faulted Bounds | Value n -> Returned [ n ]
+
+(* [length] is the well-formed view's length in bits, the constant of the
+   LI the forged run writes again.  [starts_inside] holds where the forged
+   run's last window starts inside the owner and ends past it: a load that
+   tests only where it starts reads the byte behind the owner, and the run
+   ends otherwise than with Bounds. *)
+type forged_view = {
+  program : string;
+  text : string;
+  length : int;
+  claim : int;
+  ends : forged_end;
+  starts_inside : bool;
+}
+
+(* The well-formed view of the 8 bits is no clause's length; the forged
+   one is, and the window of the two literals covers the byte the owner
+   lacks.  A load that read that byte, zero, would fail the literal and
+   take the last clause. *)
+let literal_view =
+  {
+    program = "a view that claims 16 bits of an 8-bit owner";
+    text =
+      {|val frame = Bytes.buildHeap <<0xFF:u8>>
+fun f (b : bytes) = case b of <<0:u8, 1:u8>> => 1 | _ => 0
+fun main () = f frame
+|};
+    length = 8;
+    claim = 16;
+    ends = Bounds_fault;
+    starts_inside = true;
+  }
+
+(* Both fields have a value, so their window covers the byte the owner
+   lacks: a load that read it would give a value. *)
+let overrun_view =
+  {
+    program = "a window that overruns its owner";
+    text =
+      {|val frame = Bytes.buildHeap <<0x5A:u8>>
+fun f (b : bytes) = case b of <<a:u8, c:u8>> => U8.toInt a * 256 + U8.toInt c + 1 | _ => 0
+fun main () = f frame
+|};
+    length = 8;
+    claim = 16;
+    ends = Bounds_fault;
+    starts_inside = true;
+  }
+
+(* The two-clause loop over a bytes view of an owner of 16 bits: one that
+   takes each byte without reading it, and one that reads each.  A view of
+   20 bits, a length the type does not admit, takes a byte at two steps,
+   and at the third, of 4 bits, the last clause, which the match check
+   judged to cover every length below a byte, reading nothing: it ends as
+   the well-formed view does.  A view of 24 bits claims a byte the owner
+   lacks: the loop that does not read it takes it, and the loop that reads
+   it faults at a window that starts where the owner ends. *)
+let loop_views =
+  let loop ~name ~fn ~main claim ends =
+    {
+      program = Printf.sprintf "a bytes view of %d bits through %s" claim name;
+      text = "val frame = Bytes.buildHeap <<1:u8, 2:u8>>\n" ^ fn ^ main;
+      length = 16;
+      claim;
+      ends;
+      starts_inside = false;
+    }
+  in
+  let counting =
+    loop ~name:"the counting loop"
+      ~fn:
+        {|fun count (b : bytes, n : int) =
+  case b of <<_:u8, rest:bytes>> => count (rest, n + 1) | <<>> => n
+|}
+      ~main:"fun main () = count (frame, 0)\n"
+  in
+  let reading =
+    loop ~name:"a loop that reads each byte"
+      ~fn:
+        {|fun sum (b : bytes, n : int) =
+  case b of <<x:u8, rest:bytes>> => sum (rest, n + U8.toInt x) | <<>> => n
+|}
+      ~main:"fun main () = sum (frame, 0)\n"
+  in
+  [
+    counting 20 (Value 2);
+    reading 20 (Value 3);
+    counting 24 (Value 3);
+    reading 24 Bounds_fault;
+  ]
+
+let forged_views = literal_view :: overrun_view :: loop_views
+
+(* Whether the instruction after the head of [listed] is an LIH, which
+   makes the head's LI the low half of a wider constant. *)
+let followed_by_lih = function
+  | _ :: (_, ({ instruction = next; _ } : Instruction.decoded)) :: _ -> next.opcode = Opcode_lih
+  | [ _ ] | [] -> false
+
+(* What the runner receives of [compiled], with the one LI that loads
+   [view_length] alone, not the low half of a constant that an LIH
+   completes, loading [claim] instead; a program with no such LI, or more
+   than one, fails.  Nothing here shows the LI is the view's length: the
+   runs stand for that, as forged_views_hold requires some forged run of
+   each program to end otherwise than its well-formed run, as stated. *)
+let forged_input compiled ~program ~view_length ~claim =
+  let input = runner_input compiled in
+  let code_units =
+    match Code_units.of_bytes input.code with
+    | Some code_units -> code_units
+    | None -> fail "%s: the code is not code units" program
+  in
+  let rec loads_length listed =
+    match listed with
+    | [] -> []
+    | (pc, ({ instruction; length = width } : Instruction.decoded)) :: rest ->
+        if
+          instruction.opcode = Opcode_li && instruction.imm = view_length
+          && not (followed_by_lih listed)
+        then (pc, width) :: loads_length rest
+        else loads_length rest
+  in
+  match Dis.instructions code_units with
+  | Error refusal -> fail "%s: the code does not decode: %s" program (Dis.describe refusal)
+  | Ok listed -> (
+      match loads_length listed with
+      | [ (pc, width) ] ->
+          (* the LI's constant is its last unit *)
+          let at = 2 * (pc + width - 1) in
+          let constant = Buffer.create 2 in
+          Code_units.add constant claim;
+          let code = input.code in
+          {
+            input with
+            code =
+              String.sub code 0 at ^ Buffer.contents constant
+              ^ String.sub code (at + 2) (String.length code - at - 2);
+          }
+      | found -> fail "%s: %d LIs load %d, not one" program (List.length found) view_length)
+
+let compiled_forged_view { program; text; _ } =
+  match Driver.program Driver.chosen ~path:"forged.sml" text with
+  | Ok compiled -> compiled
+  | Error _ -> fail "%s does not compile" program
+
+let forged_outcome runner ({ program; length; claim; _ } as view) =
+  fst
+    (run_input runner
+       (forged_input (compiled_forged_view view) ~program ~view_length:length ~claim))
+
+let vm_text = function
+  | Returned words -> "returned " ^ words_text words
+  | Faulted fault -> "faulted " ^ fault_text fault
+  | Vm_no_verdict line -> "no verdict: " ^ line
+
+(* [view]'s well-formed program agrees with the evaluator, and its forged
+   run ends as stated; whether that end differs from the well-formed
+   run's. *)
+let forged_run_differs runner ({ program; text; ends; _ } as view) =
+  (match check ~refusal:Refusal_fails runner ~basis:(Basis.declarations ()) int text with
+  | Agreed "value" -> ()
+  | Agreed kind -> fail "%s, its view well formed, gives %s, not a value" program kind
+  | No_verdict why -> fail "%s, its view well formed, gives no verdict: %s" program why);
+  let vm = forged_outcome runner view in
+  if vm <> forged_vm ends then
+    fail "%s %s; expected %s" program (vm_text vm) (vm_text (forged_vm ends));
+  Printf.printf "differential: %s %s\n" program (vm_text vm);
+  vm <> run_vm runner (compiled_forged_view view)
+
+(* Each forged view ends as stated; each program has a forged run that ends
+   otherwise than its well-formed run; and on the runner whose window load
+   tests only where a window starts, each view whose window starts inside
+   its owner gives a value. *)
+let forged_views_hold runner ~start_only =
+  let differing_texts =
+    List.fold_left
+      (fun texts view -> if forged_run_differs runner view then view.text :: texts else texts)
+      [] forged_views
+  in
+  List.iter
+    (fun { text; _ } ->
+      if not (List.mem text differing_texts) then
+        fail "no forged run of this program ends otherwise than its well-formed run:\n%s" text)
+    forged_views;
+  List.iter
+    (fun ({ program; starts_inside; _ } as view) ->
+      if starts_inside then
+        match forged_outcome start_only view with
+        | Returned _ as vm ->
+            Printf.printf
+              "differential: %s on the runner that tests only where a window starts %s\n"
+              program (vm_text vm)
+        | (Faulted _ | Vm_no_verdict _) as vm ->
+            fail "%s on the runner that tests only where a window starts %s; expected a value"
+              program (vm_text vm))
+    forged_views
+
 (* The counting test of the closure rule.  A loop calling a known closure
    builds it once, before the loop, and calls through no closure.  A
    partial application of a closed function whose first argument has one
@@ -3856,21 +4070,35 @@ let closure_counts_hold runner =
 let () =
   let usage () =
     prerr_endline
-      "usage: differential.exe RUNNER SEEDED_RUNNER NAN_SEEDED_RUNNER VECTORS MATH_VECTORS \
-       BIT_VECTORS TELEMETRY WORK_DIR [COUNT]";
+      "usage: differential.exe RUNNER SEEDED_RUNNER NAN_SEEDED_RUNNER START_ONLY_RUNNER \
+       VECTORS MATH_VECTORS BIT_VECTORS TELEMETRY WORK_DIR [COUNT]";
     exit 2
   in
-  let runner, seeded, seeded_nan, vectors_file, math_file, (bit_vectors, telemetry), work_dir, count =
+  let ( (runner, seeded, seeded_nan, start_only),
+        vectors_file,
+        math_file,
+        (bit_vectors, telemetry),
+        work_dir,
+        count ) =
     match Array.to_list Sys.argv with
-    | [ _; runner; seeded; seeded_nan; vectors_file; math_file; bit_vectors; telemetry; work_dir ] ->
-        ( runner, seeded, seeded_nan, vectors_file, math_file, (bit_vectors, telemetry), work_dir,
+    | [ _; runner; seeded; seeded_nan; start_only; vectors_file; math_file; bit_vectors;
+        telemetry; work_dir ] ->
+        ( (runner, seeded, seeded_nan, start_only),
+          vectors_file,
+          math_file,
+          (bit_vectors, telemetry),
+          work_dir,
           default_count )
-    | [ _; runner; seeded; seeded_nan; vectors_file; math_file; bit_vectors; telemetry; work_dir; count ]
-      -> (
+    | [ _; runner; seeded; seeded_nan; start_only; vectors_file; math_file; bit_vectors;
+        telemetry; work_dir; count ] -> (
         match int_of_string_opt count with
         | Some count when count > 0 ->
-            ( runner, seeded, seeded_nan, vectors_file, math_file, (bit_vectors, telemetry),
-              work_dir, count )
+            ( (runner, seeded, seeded_nan, start_only),
+              vectors_file,
+              math_file,
+              (bit_vectors, telemetry),
+              work_dir,
+              count )
         | _ -> usage ())
     | _ -> usage ()
   in
@@ -3922,6 +4150,13 @@ let () =
     exit 1);
   closure_counts_hold { path = runner; work_dir };
   window_counts_hold { path = runner; work_dir };
+  (match
+     forged_views_hold { path = runner; work_dir } ~start_only:{ path = start_only; work_dir }
+   with
+  | () -> ()
+  | exception Failed why ->
+      prerr_endline ("differential: forged views: " ^ why);
+      exit 1);
   block_order_counts_hold { path = runner; work_dir };
   chain_start_counts_hold { path = runner; work_dir };
   float_programs_hold { path = runner; work_dir }

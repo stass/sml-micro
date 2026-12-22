@@ -1,0 +1,16 @@
+item(id: :forged_view_offsets, title: "Forged views through compiled matchers forge only the length", severity: :low) {
+  body(text: """
+    The forged views of the differential test (forged_views_hold in compiler/test/differential.ml)
+    rewrite only a view's length: the LI that loads a top-level view's offset loads 0, which many
+    other LIs load too, so it cannot be found as the one LI of its constant. A view's three slots can
+    hold any words in an admitted image, so an offset far past its owner's extent and an offset
+    whose sum with a window's displacement wraps are not run through compiled matchers. The window
+    load's own tests (runtime/test/test_window.c) cover the wrap on hand-assembled code, but past the
+    extent only windows that start at its end or overrun it by one bit; and the start-at-E half of
+    the range test reaches a compiled matcher only through the 24-bit view whose reading loop loads
+    at the owner's end. Add forged offsets once a top-level view at a nonzero offset (a cut of a
+    constant at a distinctive position) gives its offset an LI of its own, and a window far past the
+    extent to test_window.c.
+    """).
+  tag(name: :residual).
+}

@@ -218,7 +218,9 @@ check-end-to-end:
 # the build leaves it and never staged in $(BUILD)/bin; the results
 # compared (compiler/test/differential.ml).  The float vectors of spec/isa
 # run there as programs too, and on a runner whose float
-# steps keep a NaN's pattern, which they must catch.
+# steps keep a NaN's pattern, which they must catch; forged views run on a
+# runner whose window load tests only where a window starts, which they
+# must catch too.
 check-differential:
 	mkdir -p '$(abspath $(BUILD))/differential'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
@@ -228,11 +230,12 @@ check-differential:
 	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
 	$(CMAKE) --build '$(BUILD)/runtime/plain' \
 	    --target differential_runner differential_runner_seeded \
-	    differential_runner_seeded_nan
+	    differential_runner_seeded_nan differential_runner_seeded_start_only
 	'$(abspath $(BUILD))/compiler/default/compiler/test/differential.exe' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded_nan' \
+	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded_start_only' \
 	    spec/isa/float_vectors.txt compiler/test/float_reference/math.txt \
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/bit_vectors.txt' \
 	    spec/bytes/telemetry.txt '$(abspath $(BUILD))/differential'
