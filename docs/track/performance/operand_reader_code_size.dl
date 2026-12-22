@@ -11,7 +11,7 @@ item(id: :operand_reader_code_size, title: "Reading operands in each step grows 
     Record: records:measurements/2026-12-20-decode-after-dispatch-mac.md@fec6632.
     Testing for the prefix once moved the M55 text of interp.c to switch 40,162 bytes (+84),
     computed goto 40,506 (+812) and tail calls 64,394 (+122), and shrank the host code of all
-    three (records:measurements/2026-12-21-operand-reader-one-test.md).
+    three (records:measurements/2026-12-21-operand-reader-one-test.md@65f4899).
     """).
   idea(name: :cold_prefixed_reader, claim: "Moving the prefixed branch of the operand reader into one cold, never-inlined function shrinks every strategy and keeps the speed of the inline reader; interp.c text per strategy on host and M55 and the five-benchmark host bench against the inline reader settle it",
        verdict: :refuted, evidence: "records:measurements/2026-12-20-decode-after-dispatch-mac.md@fec6632: M55 switch 40,338 -> 38,394, computed goto 39,742 -> 36,914, but tail calls 61,598 -> 63,530 and host tail calls 78,074 -> 88,938: the call makes each tail-call step function save four callee-saved registers on its hot path, and tail calls ran 2 to 4% slower on four benchmarks while switch and computed goto ran 1 to 6% faster; the inline reader was kept").

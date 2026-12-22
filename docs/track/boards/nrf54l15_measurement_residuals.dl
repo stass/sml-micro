@@ -1,7 +1,7 @@
 item(id: :nrf54l15_measurement_residuals, title: "What the nRF54L15's first measurements leave open", severity: :low) {
   tag(name: :residual).
   body(text: """
-    From records:measurements/2026-12-21-nrf54l15-measurements.md:
+    From records:measurements/2026-12-21-nrf54l15-measurements.md@4b1c347:
 
     - The first sleep: in each run one of the hundred idles until a wake time returned 16
       ticks after it, the rest 1 or 2. Which one, and why, is not established; report the

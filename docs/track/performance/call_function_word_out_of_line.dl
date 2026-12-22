@@ -8,7 +8,7 @@ item(id: :call_function_word_out_of_line, title: "CALL and TAILCALL find their c
     interp_interface_followups (3), so the two are settled together. Found in M4.2's CALL.
     Share on call-heavy code: about 38 host instructions per call with its result record;
     smlm_code_function alone is 6.1% of list's sampled instructions, 2.2% of towers' and 1.9%
-    of bounce's under tail dispatch (records:measurements/2026-12-21-operand-reader-one-test.md).
+    of bounce's under tail dispatch (records:measurements/2026-12-21-operand-reader-one-test.md@65f4899).
     """).
   idea(name: :function_word_share_on_tak,
        claim: "smlm_code_function is 2.2% of Tak switch-runner samples on the Mac (CALL and RET are 12% of its instructions); the inline read saves 2 to 3% of Tak cycles; settled by Tak cycles before and after",
