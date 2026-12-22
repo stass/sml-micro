@@ -12,6 +12,9 @@
    on an instruction start of its own function and no function's code
    running off its end. *)
 
+
+let no_choices : Listing.choices = { report = None; instances = None; refused = [] }
+
 let parse_exn text =
   match Parse.program ~path:"test.sml" text with
   | Ok program -> program
@@ -1581,7 +1584,7 @@ let every_choice_given_up () =
   let listing = accepted (Driver.listing last) in
   Alcotest.(check bool) "the listing says why" true
     (List.exists
-       (String.starts_with ~prefix:"every call kept, the build with copies refused: ")
+       (String.starts_with ~prefix:"the program as written built, every call kept, since this was refused: ")
        (String.split_on_char '\n' listing))
 
 (* A match that compiles only with its bit tests shared, in a program whose
@@ -1746,7 +1749,7 @@ let emits_and_decodes self (generated : Program_gen.t) =
                    is total. *)
                 match
                   Result.map
-                    (Listing.text None checked emitted)
+                    (Listing.text no_choices checked emitted)
                     (Code_sections.write (codes functions))
                 with
                 | Error rule ->
@@ -1971,8 +1974,8 @@ let listing_needs_every_origin () =
     | Ok sections -> sections
     | Error _ -> Alcotest.fail "the loop's sections are not written"
   in
-  ignore (Listing.text None checked emitted sections);
-  match Listing.text None checked { emitted with functions = dropped } sections with
+  ignore (Listing.text no_choices checked emitted sections);
+  match Listing.text no_choices checked { emitted with functions = dropped } sections with
   | exception Internal_error.Stop { what; _ } ->
       Alcotest.(check string)
         "internal error"

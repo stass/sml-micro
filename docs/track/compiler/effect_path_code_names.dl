@@ -1,7 +1,7 @@
 item(id: :effect_path_code_names, title: "Effect violation paths name closure code by lowering's internal names", severity: :low) {
   body(text: """
     An effect violation path names each function it enters by its core name. Two read poorly:
-    the code of a `fn` is named "t" ("add is annotated @noheap, but add -> a closure of t
+    the code of a `fn` is named "fn" ("add is annotated @noheap, but add -> a closure of fn
     allocates on the heap at a.sml:1:29"), and the wrapper code that passes a known function's
     arguments on when it is used as a value carries that function's name, so it shows twice
     ("apply -> boxed -> boxed -> a ref"). The location still points at the operation, so the

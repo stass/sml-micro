@@ -694,13 +694,13 @@ let function_values () =
      builds as its environment. *)
   roles ~call:"f 1" "fun f (x : int) = (fn y => y + x) 2\n"
     ~forms:[ "fn "; " with " ]
-    [ "main.0 direct"; "f.1 direct"; "t.7 closure" ];
+    [ "main.0 direct"; "f.1 direct"; "fn.7 closure" ];
   (* So is a placed one. *)
   roles ~call:"f 1"
     "fun f (x : int) =\n\
     \  region r limit 64 in ((fn (y : int) => y + x) at r) 2 end\n"
     ~forms:[ "fn "; " with " ]
-    [ "main.0 direct"; "f.1 direct"; "t.8 closure" ];
+    [ "main.0 direct"; "f.1 direct"; "fn.8 closure" ];
   (* A known binding of a [fn] is called directly, with the binding as its
      environment. *)
   roles ~call:"f 1" "fun f (x : int) = let val g = fn y => y + x in g 2 end\n"
@@ -713,23 +713,23 @@ let function_values () =
     "fun app (h : int -> int, x : int) = h x\n\
      fun f (x : int) = app (fn y => y * 2, x)\n"
     ~forms:[ "object 0:(int -> int)"; "call value " ]
-    [ "main.0 direct"; "f.1 direct"; "t.7 closure"; "app.2 direct" ];
+    [ "main.0 direct"; "f.1 direct"; "fn.7 closure"; "app.2 direct" ];
   (* The arguments past a known function's arity apply the value it
      answers. *)
   roles ~call:"f 1"
     "fun add (x : int) = fn y => x + y\nfun f (x : int) = add x 2\n"
     ~forms:[ "fn "; "call value " ]
-    [ "main.0 direct"; "f.1 direct"; "add.2 direct"; "t.11 closure" ];
+    [ "main.0 direct"; "f.1 direct"; "add.2 direct"; "fn.11 closure" ];
   (* A [fn] inside a [fn] captures what the outer one captured. *)
   roles ~call:"f 1"
     "fun f (x : int) = ((fn a => fn (b : int) => a + b + x) 1) 2\n"
     ~forms:[ "fn "; "call value " ]
-    [ "main.0 direct"; "f.1 direct"; "t.11 closure"; "t.13 closure" ];
+    [ "main.0 direct"; "f.1 direct"; "fn.11 closure"; "fn.13 closure" ];
   (* The value a primitive answers, applied further, is called through. *)
   roles ~basis:true ~call:"f 1"
     "fun f (x : int) = let val r = ref (fn y => y + x) in (!r) 3 end\n"
     ~forms:[ "fn "; "call value " ]
-    [ "main.0 direct"; "f.1 direct"; "t.7 closure" ];
+    [ "main.0 direct"; "f.1 direct"; "fn.7 closure" ];
   (* A [fun] used both ways is two functions: the function, direct code its
      call enters, and the code of the [fn] of its use as a value, which
      calls it.  That [fn] captures nothing, so the value is the program's
@@ -816,9 +816,9 @@ let function_values () =
     \      fun h (z : int) = g z\n\
     \  in h 1 + h 2 + (fn z => g z) 3 end\n"
     ~forms:
-      [ "call h.2 (1:int, g.9)"; "fn t.16 (g.9)"; "call g.8 with g.13 (z.14)";
+      [ "call h.2 (1:int, g.9)"; "fn fn.16 (g.9)"; "call g.8 with g.13 (z.14)";
         "call g.8 with g.20 (z.21)" ]
-    [ "main.0 direct"; "f.1 direct"; "g.8 closure"; "t.16 closure";
+    [ "main.0 direct"; "f.1 direct"; "g.8 closure"; "fn.16 closure";
       "h.2 direct" ];
   (* A captured known binding reaches [h] from several sites, each passing
      another closure of [g]'s code: [k]'s two calls through its own known

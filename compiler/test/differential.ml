@@ -703,17 +703,20 @@ let unsunk_runs = ref 0
 (* The programs run again under a build of [others_of]. *)
 let other_runs = ref 0
 
-(* The builds that turn on choices off by default: copies, and the two
-   families of instructions.  [all_choices] has all of them.
+(* The builds, run again or not, of a program with functions as code. *)
+let builds_giving_code = ref 0
+
+(* The builds that turn on choices off by default: functions as code, copies,
+   and the two families of instructions.  [all_choices] has all of them.
    [branch_rows] and [addition_rows] have one family, every call kept, with
    the other off switches of what that family's selection meets: a chain of
    tests, blocks in an order that leaves an arm behind its branch, a
    comparison that folding would have put in its plain form; a value kept
    in a place of its own, a field in one from its match on. *)
 let all_choices =
-  ( "with functions copied, a test and its branch, and an added constant, one step",
+  ( "with functions as code and copied, a test and its branch, and an added constant, one step",
     { Driver.chosen with
-      calls = Copy_calls generous; branches = Compare_and_branch; additions = Add_constant } )
+      closures = Give_code; calls = Copy_calls generous; branches = Compare_and_branch; additions = Add_constant } )
 
 let branch_rows =
   ( "with a test and its branch one step, in a chain, its blocks in SSA order, \
@@ -729,6 +732,11 @@ let addition_rows =
 
 let copies_alone =
   ("with functions copied", { Driver.chosen with calls = Copy_calls generous })
+
+(* Every closure the program writes built, whatever the compiler's choice. *)
+let as_written = { Driver.chosen with closures = Keep_closures }
+
+let code_alone = ("with functions as code", { Driver.chosen with closures = Give_code })
 
 let every_off_switch =
   ( "with every off switch",
@@ -749,12 +757,12 @@ let every_off_switch =
     } )
 
 (* What [check] runs the program [text] under beside each off switch
-   alone: every choice, and one of the other four builds for about a
-   quarter of the programs each, by a digest of the text, so the suite
-   takes two builds more for each program and not five. *)
+   alone: every choice, and one of the other five builds for about a
+   fifth of the programs each, by a digest of the text, so the suite
+   takes two builds more for each program and not six. *)
 let others_of text =
-  let rotated = [ branch_rows; addition_rows; copies_alone; every_off_switch ] in
-  [ all_choices; List.nth rotated (Char.code (Digest.string text).[0] land 3) ]
+  let rotated = [ branch_rows; addition_rows; copies_alone; code_alone; every_off_switch ] in
+  [ all_choices; List.nth rotated (Char.code (Digest.string text).[0] mod List.length rotated) ]
 
 (* What a run of the chosen build and a run of the program with functions
    copied showed of one language fault. *)
@@ -771,9 +779,9 @@ let stop_shown compiled = function
 
 let shown places = String.concat " <- " (List.map Place.describe places)
 
-(* Fails unless the stop [copied] of a build with copies shows every place
-   that [kept], of one with every call kept, shows, in its order, the first
-   first.  It may show more: a call kept in tail position in a copy keeps
+(* Fails unless the stop [copied] of a build with copies shows every place that
+   [kept] shows, of the same program with every call kept, in its order, the
+   first first.  It may show more: a call kept in tail position in a copy keeps
    the frame its caller would have given up.  Frames the runner left out are
    not compared. *)
 let compare_stops (kept, (_ : bool)) (copied, copied_deeper) =
@@ -790,6 +798,21 @@ let compare_stops (kept, (_ : bool)) (copied, copied_deeper) =
   if first kept <> first copied || not (shows kept copied) then
     fail "stopped at %s, with every call kept at %s" (shown copied) (shown kept)
 
+(* Fails unless the stop [coded] of a program with functions as code is at the
+   place [kept] of the program as written: the calls around it may differ,
+   since a function given as code can be built where it is applied. *)
+let compare_places (kept, (_ : bool)) (coded, (_ : bool)) =
+  match (kept, coded) with
+  | place :: _, other :: _ when Place.describe place = Place.describe other -> ()
+  | _ -> fail "stopped at %s, as written at %s" (shown coded) (shown kept)
+
+(* What the stop of a run of the program [text], built with [options], shows,
+   if it builds and faults. *)
+let stop_of runner options text =
+  match Driver.program options ~path:"generated.sml" text with
+  | Ok compiled -> stop_shown compiled (snd (run_input runner (runner_input compiled)))
+  | Error _ -> None
+
 (* [again runner ty answer (compiled, stop) options ~text ~what ~runs]: the
    program [compiled], whose run showed [stop] if it faulted, is built with [options] and run again where
    anything the runner receives differs: the other build, and why the
@@ -797,14 +820,17 @@ let compare_stops (kept, (_ : bool)) (copied, copied_deeper) =
    switch compiles every program the compiler's choices compile, so a
    refusal of its build fails, as an internal error does.  An effect
    verdict is taken before every switch, so an annotated program keeps
-   it under each.  With functions copied, a fault shows the places it shows
-   with none copied (compare_stops). *)
+   it under each.  With functions given as code, a fault is at one place
+   (compare_places); with functions copied, it shows the places it shows
+   without the copies (compare_stops), so with both it is compared with a
+   build that has the code alone. *)
 let again runner ty answer (compiled, stop) options ~text ~what ~runs =
   match Driver.program options ~path:"generated.sml" text with
   | Error (Internal why) -> fail "%s, internal error: %s" what why
   | Error (Refused _) ->
       fail "%s refused a program the compiler's choices compiled" what
   | Ok other ->
+      if Driver.gives_code other then incr builds_giving_code;
       let input = runner_input other in
       if same_runner_input input (runner_input compiled) then (other, None)
       else begin
@@ -812,12 +838,16 @@ let again runner ty answer (compiled, stop) options ~text ~what ~runs =
         let vm, work = run_input runner input in
         let compared () =
           let verdict = compare_answers (layouts_of ty) ty answer vm in
-          (match (verdict, options.calls) with
-          | Agreed _, Copy_calls _ ->
-              Option.iter
-                (fun kept -> Option.iter (compare_stops kept) (stop_shown other work))
-                stop
-          | No_verdict _, _ | _, Keep_calls -> ());
+          (match (verdict, stop, stop_shown other work) with
+          | Agreed _, Some kept, Some shown ->
+              if Driver.gives_code other then compare_places kept shown;
+              if options.calls <> Keep_calls then
+                Option.iter
+                  (fun kept -> compare_stops kept shown)
+                  (if Driver.gives_code other then
+                     stop_of runner { options with calls = Keep_calls } text
+                   else stop)
+          | Agreed _, _, _ | No_verdict _, _, _ -> ());
           verdict
         in
         match compared () with
@@ -836,12 +866,10 @@ type build_refusal = Refusal_fails | Refusal_no_verdict
    locality check accept it, and every construct it uses compiles, so its
    refusal fails.  A program the evaluator stops at a region's end that
    the build compiles fails either way: the locality check missed it.  The
-   program with functions as code is lowered and validated beside each, an
-   internal error of the compiler if it is no core program. *)
+   chosen build is compared with each off switch alone and with [others]. *)
 let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
   let oracle = oracle ~basis ty text in
-  let options = { Driver.chosen with closures = Give_code } in
-  match (oracle, Driver.program options ~path:"generated.sml" text) with
+  match (oracle, Driver.program Driver.chosen ~path:"generated.sml" text) with
   | _, Error (Internal why) -> fail "internal error of the compiler: %s" why
   | Build_fault _, Error (Refused _) -> Agreed "refused at build"
   | Build_fault why, Ok _ ->
@@ -3779,14 +3807,15 @@ fun main () = Vector.sub (table, 1)|}
 (* A [fn] that captures nothing is a constant closure, a header alone, and
    the program's only constant: it runs as compiled, and seeded with a
    payload word its closure shape does not state, admission refuses it by
-   its constant rule, constant_size_mismatch at byte 0. *)
+   its constant rule, constant_size_mismatch at byte 0.  Given as code it
+   would be no closure. *)
 let constant_closure_seed_refused runner =
   let text =
     {|fun app (f : int -> int) = f 2
 fun main () = app (fn (x : int) => x + 1)|}
   in
   let compiled =
-    match Driver.program Driver.chosen ~path:"seeded.sml" text with
+    match Driver.program as_written ~path:"seeded.sml" text with
     | Ok compiled -> compiled
     | Error _ -> failwith "the constant closure's program does not compile"
   in
@@ -3865,8 +3894,10 @@ let counted_run runner options ~what text =
   in
   (compiled, started, work, returned)
 
-let closure_counts runner text =
-  let compiled, started, _, _ = counted_run runner Driver.chosen ~what:"closure" text in
+let closure_counts runner closures text =
+  let compiled, started, _, _ =
+    counted_run runner { Driver.chosen with closures } ~what:"closure" text
+  in
   let add_built captures n histogram =
     let had = Option.value ~default:0 (List.assoc_opt captures histogram) in
     (captures, had + n) :: List.remove_assoc captures histogram
@@ -4156,32 +4187,62 @@ let stopping_programs =
       ([ (1, "down"); (6, "main") ], [ (1, "down"); (3, "go"); (6, "main") ]) );
   ]
 
-let stops_in_copies_hold runner =
-  let lines places =
-    List.map
-      (fun (place : Place.t) ->
-        (place.span.start.line, Core_name.func_name place.written_in))
-      places
-  in
+(* Programs that divide by zero in a [fn] given to a loop: with the [fn] as
+   written, which is called through a value, and given as code, copied or not.
+   The first place is one, the division in the [fn], whose code has one name
+   in every build.  Where the loop applies the [fn] at two places it is a
+   function in each build and the places are the same; where it applies it at
+   one, the code is built there and the application makes no call. *)
+let stopping_codes =
+  let main = "fun main () =\n  let val y = !(ref 0) in\n  loop (fn x =>\n    x div y,\n    4) end\n" in
+  let same places = (places, places) in
+  [
+    ( "in code applied by calls that return",
+      "fun loop (f : int -> int, n) = 1 +\n  f n +\n  f (n - 1)\n" ^ main,
+      same [ (7, "fn"); (2, "loop") ] );
+    ( "in code applied in a guard",
+      "fun loop (f : int -> int, n) = case n\n  of m if f m > 0 =>\n  1\n  | _ => 2\n" ^ main,
+      same [ (8, "fn"); (2, "loop") ] );
+    ( "in code applied by tail calls",
+      "fun loop (f : int -> int, n) =\n  if n > 3 then f n\n  else f (n - 1)\n" ^ main,
+      same [ (7, "fn") ] );
+    ( "in code built where it is applied",
+      "fun loop (f : int -> int, n) =\n  1 +\n  f n\n" ^ main,
+      ([ (7, "fn"); (3, "loop") ], [ (7, "fn") ]) );
+  ]
+
+let lines places =
+  List.map
+    (fun (place : Place.t) ->
+      (place.span.start.line, Core_name.func_name place.written_in))
+    places
+
+(* Fails unless [program], built with [options], stops at the places
+   [expected]. *)
+let expect_stop runner name program options expected =
   let text places =
     String.concat ", " (List.map (fun (line, name) -> Printf.sprintf "%d in %s" line name) places)
   in
+  match Driver.program options ~path:"stop.sml" program with
+  | Error (Refused why) -> fail "a stop %s is refused: %s" name (String.concat "; " why)
+  | Error (Internal why) -> fail "a stop %s, internal error: %s" name why
+  | Ok compiled -> (
+      match stop_shown compiled (snd (run_vm_working runner compiled)) with
+      | Some (places, false) when lines places = expected -> ()
+      | Some (places, _) ->
+          fail "a stop %s shows lines %s; expected %s" name (text (lines places)) (text expected)
+      | None -> fail "a stop %s does not fault" name)
+
+let stops_hold runner =
+  let built_with builds (name, program, (kept, chosen)) =
+    expect_stop runner name program as_written kept;
+    List.iter (fun options -> expect_stop runner name program options chosen) builds
+  in
+  let copied : Driver.options = { as_written with calls = Copy_calls generous } in
+  List.iter (built_with [ copied ]) stopping_programs;
   List.iter
-    (fun (name, program, (kept, copied)) ->
-      List.iter
-        (fun (calls, expected) ->
-          match Driver.program { Driver.chosen with calls } ~path:"stop.sml" program with
-          | Error (Refused why) -> fail "a stop %s is refused: %s" name (String.concat "; " why)
-          | Error (Internal why) -> fail "a stop %s, internal error: %s" name why
-          | Ok compiled -> (
-              match stop_shown compiled (snd (run_vm_working runner compiled)) with
-              | Some (places, false) when lines places = expected -> ()
-              | Some (places, _) ->
-                  fail "a stop %s shows lines %s; expected %s" name (text (lines places))
-                    (text expected)
-              | None -> fail "a stop %s does not fault" name))
-        [ (Inlining.Keep_calls, kept); (Copy_calls generous, copied) ])
-    stopping_programs
+    (built_with [ snd code_alone; { copied with closures = Give_code } ])
+    stopping_codes
 
 (* The counting test of copies for calls: a callee of one operation called
    three times runs three calls with every call kept, and none with its
@@ -4205,6 +4266,74 @@ let copied_calls_hold runner =
       "differential: a small callee's calls ran %d CALLs kept and %d copied; expected 3 and none\n"
       kept copied;
     exit 1)
+
+(* Functions as code and copies in one program: code is given where the core
+   program is made, and calls get their copies in what that made, never the
+   other way round.  Each program with its calls run, closures built and calls
+   through a value, under functions as code alone, copies alone and both. *)
+let code_and_copies runner =
+  let each =
+    "fun each (f : int -> unit, n) =\n\
+    \  let fun go i = if i < n then (f i; go (i + 1)) else () in go 0 end\n"
+  in
+  let programs =
+    [
+      (* [add] holds the loop and the code given to it, and is copied with
+         both: each copy applies its own. *)
+      ( "a code applied in a loop of a copied function",
+        each
+        ^ "fun add (r : int ref, k : int) = each (fn i => r := !r + i * k, 3)\n\
+           fun main () = let val r = ref 0 val s = ref 1 in\n\
+          \  add (r, 2); add (s, 5); add (r, 7); !r * 100 + !s end\n",
+        ([ 3; 0; 0 ], [ 0; 3; 9 ], [ 0; 0; 0 ]) );
+      (* [on] hands its parameter on, so it takes a value; its copy names the
+         [fn] at the call of [each], which has been decided by then. *)
+      ( "a call that would give code in a copy alone",
+        each
+        ^ "fun on (f : int -> unit, n) = each (f, n + 1)\n\
+           fun main () = let val r = ref 0 val k = !(ref 2) in\n\
+          \  on (fn i => r := !r + i * k, 2); on (fn i => r := !r * i + k, 3); !r end\n",
+        ([ 2; 2; 7 ], [ 0; 2; 7 ], [ 0; 2; 7 ]) );
+      (* The code is called at two places and gets a copy at each. *)
+      ( "a code copied where it is applied",
+        "fun twice (f : int -> int, n : int) = f n * f (n + 1)\n\
+         fun main () = let val k = !(ref 3) in twice (fn x => x - k, 9) end\n",
+        ([ 2; 0; 0 ], [ 0; 1; 2 ], [ 0; 0; 0 ]) );
+    ]
+  in
+  let counts options text =
+    let compiled, started, _, returned = counted_run runner options ~what:"code and copies" text in
+    let sites kind =
+      List.fold_left
+        (fun total (pc, site) ->
+          if kind site then total + Option.value ~default:0 (List.assoc_opt pc started) else total)
+        0 (Driver.closure_sites compiled)
+    in
+    ( [
+        started_of [ Opcode_call ] compiled started;
+        sites (function Emit.Closure_built _ -> true | Closure_call | Wrapper_bounce -> false);
+        sites (function Emit.Closure_call -> true | Closure_built _ | Wrapper_bounce -> false);
+      ],
+      returned )
+  in
+  let copied : Driver.options = { as_written with calls = Copy_calls generous } in
+  List.iter
+    (fun (name, text, (code, copies, both)) ->
+      let _, answer = counts as_written text in
+      List.iter
+        (fun (what, options, expected) ->
+          let got, returned = counts options text in
+          if returned <> answer then fail "%s, %s, gives another answer" name what;
+          if got <> expected then
+            let text counts = String.concat ", " (List.map string_of_int counts) in
+            fail "%s, %s: calls, closures and calls of them %s; expected %s" name what (text got)
+              (text expected))
+        [
+          ("functions as code", snd code_alone, code);
+          ("copies", copied, copies);
+          ("both", { copied with closures = Give_code }, both);
+        ])
+    programs
 
 (* What the later passes make of a copy, counted as instructions run.  A
    comparison a function gives is one step with the caller's branch on it,
@@ -4733,10 +4862,14 @@ let forged_views_hold runner ~start_only =
    writes as one tail call is no wrapper and bounces nowhere.  A closure
    capturing only a unit captures nothing and is never built.  Each loop
    runs twice, 10 and 5 times, so that a count growing with the iterations
-   shows. *)
+   shows.  The programs are counted as written; the last three also with
+   functions as code, where nothing is built or called: a loop of the
+   program's own; one of the Basis; and one of the Basis whose function is
+   applied by a further [fn] that the Basis writes, two closures at each
+   entry and two calls for each element. *)
 let closure_counts_hold runner =
-  let expect name text expected =
-    let got = closure_counts runner text in
+  let expect ?(closures = Mono.Keep_closures) name text expected =
+    let got = closure_counts runner closures text in
     if got <> expected then (
       Printf.eprintf "differential: closure counts of %s: %s; expected %s\n" name
         (show_closure_counts got) (show_closure_counts expected);
@@ -4798,7 +4931,32 @@ let closure_counts_hold runner =
     { built = 0; captures = []; calls = 15; bounces = 0 };
   expect "a closure capturing only a unit"
     "fun main () = let val u = () val f = fn () => (u; 7) in f () end\n"
-    { built = 0; captures = []; calls = 0; bounces = 0 }
+    { built = 0; captures = []; calls = 0; bounces = 0 };
+  List.iter
+    (fun (name, text, as_written) ->
+      expect name text as_written;
+      expect ~closures:Give_code (name ^ ", with functions as code") text
+        { built = 0; captures = []; calls = 0; bounces = 0 })
+    [
+      ( "a fn given to a loop",
+        "fun each (f : int -> unit, n) =\n\
+        \  let fun go i = if i < n then (f i; go (i + 1)) else () in go 0 end\n\
+         fun main () = let val r = ref 0 in\n\
+        \  each (fn i => r := !r + i, 10); each (fn i => r := !r * i, 5); !r end\n",
+        { built = 2; captures = [ (1, 2) ]; calls = 15; bounces = 0 } );
+      ( "a fn given to Array.tabulate",
+        "fun main () = let val k = !(ref 3)\n\
+        \  fun go i = if i = 0 then 0\n\
+        \    else Array.sub (Array.tabulate (4, fn j => j * k), 2) + go (i - 1)\n\
+        \  in go 3 end\n",
+        { built = 3; captures = [ (1, 3) ]; calls = 12; bounces = 0 } );
+      ( "a fn given to Array.app",
+        "fun main () = let val r = ref 0 val a = Array.tabulate (4, fn j => j)\n\
+        \  fun go i = if i = 0 then !r\n\
+        \    else (Array.app (fn x => r := !r + x * i) a; go (i - 1))\n\
+        \  in go 3 end\n",
+        { built = 6; captures = [ (1, 3); (2, 3) ]; calls = 28; bounces = 0 } );
+    ]
 
 let () =
   let usage () =
@@ -4883,7 +5041,8 @@ let () =
     exit 1);
   closure_counts_hold { path = runner; work_dir };
   copied_calls_hold { path = runner; work_dir };
-  stops_in_copies_hold { path = runner; work_dir };
+  stops_hold { path = runner; work_dir };
+  code_and_copies { path = runner; work_dir };
   copies_meet_later_passes { path = runner; work_dir };
   window_counts_hold { path = runner; work_dir };
   shared_counts_hold { path = runner; work_dir };
@@ -4935,6 +5094,10 @@ let () =
       Printf.printf "%d run again with every field loaded at its match\n" !unsunk_runs;
       Printf.printf "%d run again under choices off by default, or every off switch\n"
         !other_runs;
+      Printf.printf "%d builds with functions as code\n" !builds_giving_code;
+      if !builds_giving_code = 0 then (
+        prerr_endline "differential: no program was built with functions as code";
+        exit 1);
       Printf.printf "%d stops compared with functions copied, %d of them in a copy\n"
         !stops_compared !stops_in_copies;
       Printf.printf "%d use a region, %d of them agreed, run again %d times\n"

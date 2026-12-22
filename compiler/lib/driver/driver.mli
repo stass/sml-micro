@@ -53,11 +53,10 @@ type t
     [bit_tests] whether the rules of a match share the loads and content
     checks of bit patterns ([Shared], see Match_compile, or its off switch
     [Each_rule]),
-    [closures] whether the program is also lowered and checked with
-    functions as code ([Give_code], see Mono, or its off switch
-    [Keep_closures]): the listing then shows its instances and the checks'
-    verdict on it, and what is compiled is the program as written either
-    way; two families of instructions, each off by default:
+    [closures] whether the program compiled is the one with functions as
+    code ([Give_code], see Mono, or its off switch [Keep_closures], the
+    default): the program as written is made and put to every check first
+    either way, so no verdict on the source depends on the choice; two families of instructions, each off by default:
     [branches] whether a comparison and the branch on it, and a switch's
     test of a key, are one instruction where one computes them
     ([Compare_and_branch], see Branch_fusion and Select.key_test, or its
@@ -95,9 +94,12 @@ val chosen : options
     after the Basis with [entry] as its one entry, or its refusal.
     A program that match compilation or a later stage refuses is built
     again, giving up one choice more each time and none twice: the copies
-    of [Copy_calls], then [branches] and [additions], then [Shared] bit
+    of [Copy_calls] and the code of [Give_code] in one step, which leaves the
+    program as written with every call kept, then [branches] and [additions], then [Shared] bit
     tests.  It is refused only where each of these builds is, with the
-    diagnostic of the first that keeps every call.  So these choices
+    diagnostic of the first of the program as written with every call kept.
+    The checks of a core program can refuse the one with functions as code
+    too, and that build is given up alike.  So these choices
     refuse no program that compiles without them.
     [path] names the file in every diagnostic.  [text] and [path] are
     untrusted: any strings get an answer.  The same arguments give the
@@ -114,6 +116,11 @@ val app :
 
 (** [sections t] is the function table and the code section of [t]. *)
 val sections : t -> Code_sections.t
+
+(** Whether [t] was compiled from the program with functions as code: false
+    where [closures] was [Keep_closures], where no call gives code, and where
+    that program was refused. *)
+val gives_code : t -> bool
 
 (** [shapes t] is the shape section of [t]: the shapes of the objects its
     code creates and reads, empty when it names none. *)

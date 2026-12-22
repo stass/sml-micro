@@ -22,7 +22,14 @@
    (Slots), validated (Slots_check); emission (Emit); and the
    sections (Code_sections).  A self tail call is built as a jump to the
    function's entry and a match compiled by the column heuristic, the
-   compiler's choices; the other settings are tests' off switches.  How a
+   compiler's choices; the other settings are tests' off switches.
+
+   Where functions are given as code (Mono), the program as written is made and
+   put to every check of a core program first; then a second core program is
+   made with its functions as code, put to the same checks, and sent through
+   the rest.  Where a stage refuses it, or refuses the copies Inlining makes,
+   the program as written is built with every call kept, and then with further
+   choices given up one by one ([simpler_builds]).  How a
    switch searches its keys is the caller's [search]: the command line
    passes the compiler's choice, the differential test both.
 
@@ -115,8 +122,8 @@ let written checked =
   | Ok written -> written
   | Error stopped -> refuse (Eval.describe_stop stopped)
 
-let settled names ~entry written =
-  match Mono.program names written [ entry ] with
+(* The instances of a program, or the refusal to make them. *)
+let settled : (Mono.t, Mono.error) result -> Mono.t = function
   | Ok mono -> mono
   | Error (Entry _ as error) -> refuse (Mono.describe_error error)
   | Error (Walk walk as error) ->
@@ -294,104 +301,156 @@ type t = {
   shapes : Shape_section.t;
   constants : string;
   classes : Container.process_class list;
-  functions_as_code : string option;  (* for the listing *)
-  inlining : Listing.inlining option;
+  gives_code : bool;  (* it is of the program with functions as code *)
+  choices : Listing.choices;
 }
 
+(* [run ()], or the diagnostics of a stage that refused it.  An internal error
+   is no answer: it stops the build. *)
+let unless_refused run =
+  match run () with
+  | made -> Ok made
+  | exception Stopped (Refused texts) -> Error texts
+
+(* A core program that match compilation and the stages after it take: [core],
+   made with names from [names] over the datatypes [layout] lays out, its
+   closures held to [captures], those that the locality verdict on it read. *)
+type source = {
+  names : Core_name.supply;
+  layout : Layout.t;
+  captures : Ssa_check.captures;
+  core : Core_check.t;
+}
+
+(* The source of the program [mono], which lowering made [accepted] of, with
+   every call kept. *)
+let source options names mono accepted =
+  let layout = Mono.layout mono in
+  {
+    names;
+    layout;
+    captures = Ssa_check.captures accepted;
+    core =
+      Inlining.reached (raised options names layout (Locality_check.program accepted));
+  }
+
 (* The program with functions as code, made from the program as written
-   [mono], lowered and put to every check of a core program: its instances and
-   the checks' verdict on it, or why it has none, for the listing.  Nothing is
-   compiled from it. *)
-let functions_as_code expansion mono = function
-  | Mono.Keep_closures -> None
-  | Give_code -> (
-      let names, authority = Core_name.program_names () in
-      match
-        Mono.with_code names Mono.chosen_figures
-          ~expanded:(Combinator_expansion.expands expansion)
-          mono
-      with
-      | Error error -> Some ("refused: " ^ Mono.describe_error error ^ "\n")
-      | Ok coded ->
-          let verdict =
-            match lowered authority expansion coded with
-            | _ -> "checks: accepted\n"
-            | exception Stopped (Refused texts) ->
-                "checks: refused: " ^ String.concat "; " texts ^ "\n"
-          in
-          Some (Mono.describe coded ^ verdict))
+   [mono]: its instances, and its names with the authority to lower it. *)
+let with_functions_as_code expansion mono =
+  let names, authority = Core_name.program_names () in
+  let coded =
+    settled
+      (Mono.with_code names Mono.chosen_figures
+         ~expanded:(Combinator_expansion.expands expansion)
+         mono)
+  in
+  (names, authority, coded)
 
-(* The builds tried, in order, each giving up one choice more than the one
-   before it and one like the one before it left out.  A copy fills its
-   caller's frame, a test made at its branch keeps two operands live where
-   one result was, an added constant's place can leave a later value less
-   room, and trees that share bit tests can take more code and more slots
-   than each rule's own.  Only the stages after the choice count what a
-   frame holds, a branch spans and an app's stack has room for.  The copies,
-   none where [copies] is 0, go first, as the choice that saves the fewest
-   steps; the sharing goes last, since a match can compile only with its
-   tests shared. *)
-let builds ~copies options =
-  let kept = { options with calls = Keep_calls } in
+(* What the first build compiles, and what Inlining did to make it.  [build] is
+   its options without the choices that change nothing in this program, so that
+   the build with those choices given up is not made a second time. *)
+type first = { build : options; from : source; report : Inlining.report }
+
+(* The first build, of the program with functions as code [coded] where a call
+   of it gives any, and of [written] otherwise, with the copies of
+   [options.calls]. *)
+let first_build options expansion ~written coded =
+  let kept, closures =
+    match coded with
+    | Some (Error texts) -> refuse_each texts
+    | Some (Ok (names, authority, mono)) when Mono.gives_code mono ->
+        (source options names mono (lowered authority expansion mono), Mono.Give_code)
+    | Some (Ok _) | None -> (Lazy.force written, Keep_closures)
+  in
+  let core, report = Inlining.program options.calls kept.names kept.layout kept.core in
+  let calls = if report.copies > 0 then options.calls else Keep_calls in
+  { build = { options with closures; calls }; from = { kept with core }; report }
+
+(* Whether [build] compiles the program as written with every call kept. *)
+let as_written build = build.closures = Mono.Keep_closures && build.calls = Inlining.Keep_calls
+
+(* The builds tried after one with [options], in order, all of the program as
+   written with every call kept, each giving up one choice more than the one
+   before it.  Code given to a function and a copy fill the caller's frame, a
+   test made at its branch keeps two operands live where one result was, an
+   added constant's place can leave a later value less room, and trees that
+   share bit tests can take more code and more slots than each rule's own.
+   Only the stages after a choice count what a frame holds, a branch spans
+   and an app's stack has room for.  Functions as code and the copies go first,
+   in one step, since the program as written has neither; the sharing goes
+   last, since a match can compile only with its tests shared. *)
+let simpler_builds options =
+  let kept = { options with closures = Keep_closures; calls = Keep_calls } in
   let plain = { kept with branches = Compare_then_branch; additions = Load_constant } in
-  let unshared = { plain with bit_tests = Each_rule } in
-  let rec distinct = function
-    | build :: next :: rest when build = next -> distinct (build :: rest)
-    | build :: rest -> build :: distinct rest
-    | [] -> []
-  in
-  distinct [ (if copies > 0 then options else kept); kept; plain; unshared ]
+  [ kept; plain; { plain with bit_tests = Each_rule } ]
 
-(* [first_accepted run ~refused builds]: [run ~refused build] of the first of
-   [builds] that no stage refuses, where [refused] holds each build refused
+(* [builds], each with what it compiles, without each whose options are those
+   of the one before it. *)
+let rec distinct = function
+  | (build, from) :: (next, _) :: rest when build = next ->
+      distinct ((build, from) :: rest)
+  | build :: rest -> build :: distinct rest
+  | [] -> []
+
+(* [first_accepted run ~refused builds]: [run ~refused build from] of the first
+   of [builds] that no stage refuses, where [refused] holds each build refused
    before it with its diagnostics, the last first.  Where every build is
-   refused, the refusal is that of the first with its calls kept: the one
-   the program has with inlining off. *)
+   refused, the refusal is that of the first of the program as written with its
+   calls kept: the one the program has with both choices off. *)
 let rec first_accepted run ~refused = function
-  | build :: rest -> (
-      match run ~refused build with
-      | built -> built
-      | exception Stopped (Refused texts) ->
-          first_accepted run ~refused:((build, texts) :: refused) rest)
+  | (build, from) :: rest -> (
+      match unless_refused (fun () -> run ~refused build from) with
+      | Ok built -> built
+      | Error texts -> first_accepted run ~refused:((build, texts) :: refused) rest)
   | [] -> (
-      match List.find_opt (fun (build, _) -> build.calls = Keep_calls) (List.rev refused) with
+      match List.find_opt (fun (build, _) -> as_written build) (List.rev refused) with
       | Some (_, texts) -> refuse_each texts
-      | None -> Internal_error.unlocated "Driver: no build keeps the calls of the program")
+      | None -> Internal_error.unlocated "Driver: no build is of the program as written")
 
-(* What the listing says of the calls given copies, nothing where the pass
-   is off: with the diagnostics of the build with copies where that one
-   was refused, and so is among [refused]. *)
-let inlining_of options report ~refused : Listing.inlining option =
-  let of_copies (build, texts) =
-    match build.calls with Inlining.Copy_calls _ -> texts | Keep_calls -> []
-  in
-  match options.calls with
-  | Keep_calls -> None
-  | Copy_calls _ -> Some { report; copies_refused = List.concat_map of_copies refused }
+(* What the listing says of the choices that the program as written has no
+   part in: what was made for the first build, and why it was given up where
+   it is among [refused]. *)
+let choices_of options coded first ~refused : Listing.choices =
+  {
+    report =
+      (match (options.calls, first) with
+      | Copy_calls _, Ok { report; _ } -> Some report
+      | Keep_calls, _ | _, Error _ -> None);
+    instances =
+      (match coded with
+      | Some (Ok (_, _, mono)) -> Some (Mono.describe mono)
+      | Some (Error _) | None -> None);
+    refused =
+      List.concat_map
+        (fun (build, texts) -> if as_written build then [] else texts)
+        refused;
+  }
 
 (* The program [text] compiled from [entry].  [classes] gives the process
-   classes of an emitted program, or refuses it as a stage does. *)
+   classes of an emitted program, or refuses it as a stage does.  The program
+   as written is lowered and put to every check first, whatever the options, so
+   no choice changes a verdict on the source. *)
 let compiled options ~entry ~classes ~path text =
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
-  let program = written elaborated in
-  let mono = settled names ~entry program in
-  let layout = Mono.layout mono in
+  let mono = settled (Mono.program names (written elaborated) [ entry ]) in
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted = lowered authority expansion mono in
-  let functions_as_code = functions_as_code expansion mono options.closures in
-  let raised = raised options names layout (Locality_check.program accepted) in
-  let kept = Inlining.reached raised in
-  let inlined, report = Inlining.program options.calls names layout kept in
-  let run ~refused build =
-    let core = match build.calls with Copy_calls _ -> inlined | Keep_calls -> kept in
+  let written = lazy (source options names mono accepted) in
+  let coded =
+    match options.closures with
+    | Keep_closures -> None
+    | Give_code -> Some (unless_refused (fun () -> with_functions_as_code expansion mono))
+  in
+  let first = unless_refused (fun () -> first_build options expansion ~written coded) in
+  let run ~refused build from =
+    let { names; layout; captures; core } = Lazy.force from in
     (* A closure's shape goes with its code, which the passes drop where
        nothing reaches it. *)
     let shapes = shapes_of layout core in
     let assigned =
       assigned build layout
-        (ssa build layout names (Ssa_check.captures accepted)
-           (decided build.bit_tests names core))
+        (ssa build layout names captures (decided build.bit_tests names core))
     in
     let constants = placed_constants shapes assigned in
     let emitted = emitted build layout shapes constants assigned in
@@ -402,12 +461,16 @@ let compiled options ~entry ~classes ~path text =
       sections = sections emitted.functions;
       shapes = shape_section emitted shapes;
       constants = Emit.constant_bytes layout constants;
-      functions_as_code;
       classes;
-      inlining = inlining_of options report ~refused;
+      gives_code = build.closures = Give_code;
+      choices = choices_of options coded first ~refused;
     }
   in
-  first_accepted run ~refused:[] (builds ~copies:report.copies options)
+  let simpler = List.map (fun build -> (build, written)) (simpler_builds options) in
+  match first with
+  | Ok { build; from; _ } ->
+      first_accepted run ~refused:[] (distinct ((build, lazy from) :: simpler))
+  | Error texts -> first_accepted run ~refused:[ (options, texts) ] (distinct simpler)
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as
    its [refusal]. *)
@@ -450,6 +513,7 @@ let app options ~(manifest : Manifest.t) ~path text =
   in
   caught (fun () -> compiled options ~entry:manifest.entry ~classes ~path text)
 
+let gives_code t = t.gives_code
 let sections t = t.sections
 let shapes t = t.shapes
 let constants t = t.constants
@@ -499,8 +563,4 @@ let image t = caught (fun () -> Container.write t.sections t.shapes ~constants:t
 
 let listing t =
   caught (fun () ->
-      Listing.text t.inlining t.assigned t.emitted t.sections
-      ^
-      match t.functions_as_code with
-      | None -> ""
-      | Some program -> "functions as code, not compiled:\n" ^ program)
+      Listing.text t.choices t.assigned t.emitted t.sections)

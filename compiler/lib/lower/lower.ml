@@ -891,8 +891,14 @@ let code_of cx var =
   | Some (Code { code; held }) -> Some (code, held)
   | Some (Operands _) | None -> None
 
-let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
+(* The name of a value the source gives none. *)
+let unnamed = "t"
+
+(* The operands of [exp], bound in [builder]; [name] is the name the source
+   binds its value to, if it does. *)
+let rec lower_exp ?name:written cx builder (exp : Typed_tree.exp) :
     Core_ir.operand list =
+  let name = Option.value ~default:unnamed written in
   match exp.desc with
   | Literal literal ->
       [ Constant (literal_constant exp.span literal) ]
@@ -930,8 +936,8 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
           ignore (fn_code ~name ~captured:code.captured cx exp rules);
           []
       | None ->
-          lower_fn ~name ~placed:(Core_ir.heap cx.state.authority) cx builder
-            exp rules)
+          lower_fn ?name:written ~placed:(Core_ir.heap cx.state.authority) cx
+            builder exp rules)
   | Tuple parts -> List.concat (lower_each cx builder parts)
   | Record fields ->
       (* Lowered in source order, the order of evaluation, then laid out
@@ -959,7 +965,7 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
   | List elements -> lower_list cx builder exp elements
   | Let { decs; body } ->
       lower_decs cx builder ~whole:exp decs (fun cx builder ->
-          lower_exp ~name cx builder body)
+          lower_exp ?name:written cx builder body)
   | Apply _ -> lower_apply ~name cx builder exp
   | Andalso { left; right } ->
       let subject = lower_exp cx builder left in
@@ -1007,7 +1013,7 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
           ~region ~limit
           ~body:(block (fun builder -> lower_exp inside builder body)))
   | At { exp = placed; region = _ } ->
-      lower_placed ~name cx builder placed
+      lower_placed ?name:written cx builder placed
         (Core_ir.in_region cx.state.authority (innermost cx exp.span))
   | Case { subject; rules; written = _ } ->
       let subjects = lower_exp cx builder subject in
@@ -1152,9 +1158,10 @@ and applied_head cx (head : Typed_tree.exp) : Core_ir.applied =
 (* [exp], which typing admits under [at] only as a [fn] or a constructor
    applied, [ref] included, with the object it builds placed at
    [placed]. *)
-and lower_placed ~name cx builder (exp : Typed_tree.exp) placed =
+and lower_placed ?name:written cx builder (exp : Typed_tree.exp) placed =
+  let name = Option.value ~default:unnamed written in
   match spine exp [] with
-  | { desc = Fn rules; _ }, [] -> lower_fn ~name ~placed cx builder exp rules
+  | { desc = Fn rules; _ }, [] -> lower_fn ?name:written ~placed cx builder exp rules
   | { desc = Con con; _ }, [ (_, arg) ] ->
       construct ~name ~placed cx builder exp.span exp.ty con
         (lower_exp cx builder arg)
@@ -2029,11 +2036,13 @@ and uses_in cx exps = Captures.named cx.state.captures exps
 
 (* [fn rules] as a function value: a closure of its code, which passes the
    variables the code captures from where the [fn] stands. *)
-and lower_fn ~name ~placed cx builder (exp : Typed_tree.exp) rules =
+and lower_fn ?name:written ~placed cx builder (exp : Typed_tree.exp) rules =
+  let name = Option.value ~default:unnamed written in
+  let code_name = Option.value ~default:Mono.literal_name written in
   let captured = Captures.of_fn cx.state.captures rules in
   let code =
     fn_code
-      ~name:(fun () -> Core_name.func cx.state.names name exp.span)
+      ~name:(fun () -> Core_name.func cx.state.names code_name exp.span)
       ~captured cx exp rules
   in
   closure_of ~name ~placed cx builder exp.span exp.ty code
@@ -2112,20 +2121,20 @@ and lower_decs cx builder ~whole decs continue =
 and lower_definition cx builder (binding : Typed_tree.val_binding) =
   let name =
     match binding.pattern.desc with
-    | Pat_bind var | Pat_as { var; _ } -> Value_var.name var
+    | Pat_bind var | Pat_as { var; _ } -> Some (Value_var.name var)
     | Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _ | Pat_record _
     | Pat_list _ | Pat_bits _ ->
-        "t"
+        None
   in
   match binding.generalized with
   | [] ->
-      [ (binding.pattern, lower_exp ~name cx builder binding.definition, None) ]
+      [ (binding.pattern, lower_exp ?name cx builder binding.definition, None) ]
   | _ :: _ ->
       List.map
         (fun value ->
           let at = { cx with place = Mono.value_place value } in
           ( binding.pattern,
-            lower_exp ~name at builder binding.definition,
+            lower_exp ?name at builder binding.definition,
             Some value ))
         (Mono.value_instances cx.state.mono cx.place binding)
 

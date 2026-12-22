@@ -1265,7 +1265,7 @@ let effect_verdict_and_arity () =
           Alcotest.(check (list string))
             name
             [
-              "p.sml:2:1: main is annotated @noheap, but main -> add -> a closure of t allocates on \
+              "p.sml:2:1: main is annotated @noheap, but main -> add -> a closure of fn allocates on \
                the heap at p.sml:1:21";
             ]
             lines

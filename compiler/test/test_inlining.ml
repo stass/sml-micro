@@ -280,7 +280,7 @@ let mentions part text =
   in
   from 0
 
-let kept_for = "every call kept, the build with copies refused: "
+let kept_for = "the program as written built, every call kept, since this was refused: "
 
 let sum first count = String.concat " + " (List.init count (fun i -> Printf.sprintf "%s%d" first i))
 

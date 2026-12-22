@@ -206,6 +206,15 @@ type declined = { callee : Value_var.t; fn : Span.t; figure : figure }
 (** The [fn]s the figures declined, in the order the calls were decided. *)
 val declined : t -> declined list
 
+(** The name of the code of a [fn] that the program binds to no name, given as
+    code or built as a closure: a word of the language, so no function of a
+    program has it. *)
+val literal_name : string
+
+(** Whether some call of [t] gives code.  Where none does, [t] has the
+    instances of the program as written. *)
+val gives_code : t -> bool
+
 (** What each code in the text of the functions captures, as the program as
     written has it, for that program and for the one made of it. *)
 val captures : t -> Captures.t

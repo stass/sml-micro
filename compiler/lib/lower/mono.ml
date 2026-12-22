@@ -1425,6 +1425,8 @@ let held_by maker place captures span captured =
                   ])))
     captured
 
+let literal_name = "fn"
+
 let written_fn (exp : Typed_tree.exp) =
   match exp.desc with
   | Fn rules -> Some (exp.span, rules)
@@ -1485,7 +1487,7 @@ let make_code state place { fn_at; captures_of; passes } =
   let code =
     {
       code_number = Code_map.cardinal state.codes;
-      code_func = Core_name.func state.names "fn" fn_at;
+      code_func = Core_name.func state.names literal_name fn_at;
       fn_span = fn_at;
       captured = captures_of;
       holds = passes;
@@ -2290,6 +2292,8 @@ let callee t place span var ty applied =
   callee_in (Find t) place span var ty applied
 
 let declined t = t.calls_declined
+
+let gives_code t = not (Code_map.is_empty t.settled_codes)
 
 let value_instances t place (binding : Typed_tree.val_binding) =
   match pattern_binders binding.pattern with

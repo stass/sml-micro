@@ -752,10 +752,10 @@ fun main () = let val k = ref 1 val j = !k in ap (fn x => x + j, 2) end
       {|fun main.0 () : (int) =
   let k.3 : int ref = ref (1:int)
   let j.4 : int = read k.3.0
-  let t.9 : (int -> int) = fn t.8 (j.4)
+  let t.9 : (int -> int) = fn fn.8 (j.4)
   let t.10 : int = call ap.1 (t.9, 2:int)
   in (t.10)
-fun t.8 (x.6 : int, j.5 : int) : (int) =
+fun fn.8 (x.6 : int, j.5 : int) : (int) =
   let t.7 : int = add@int x.6 j.5
   in (t.7)
 fun ap.1 (f.11 : (int -> int), n.12 : int) : (int) =
@@ -876,28 +876,50 @@ fun ap.6 (k.45 : int ref) : (int) =
 |};
   ]
 
-(* The sections and the listing of a build. *)
-let built options text =
-  let made = function
-    | Ok made -> made
-    | Error (Driver.Refused texts) -> Alcotest.fail (String.concat "\n" texts)
-    | Error (Internal text) -> Alcotest.fail text
+(* The builds of a program. *)
+
+let given = { Driver.chosen with closures = Give_code }
+let kept = { Driver.chosen with closures = Keep_closures }
+
+(* Inlining's figures at which every callee it may copy is copied. *)
+let every_copy : Inlining.switch = Copy_calls { small = 10_000; spread = 10_000 }
+
+let refusal_text : Driver.refusal -> string = function
+  | Refused texts -> "refused: " ^ String.concat "; " texts
+  | Internal text -> "internal: " ^ text
+
+let made = function
+  | Ok made -> made
+  | Error refusal -> Alcotest.fail (refusal_text refusal)
+
+let built options text = made (Driver.program options ~path:"t" text)
+let image program = made (Driver.image program)
+
+let mentions part text =
+  let length = String.length part in
+  let rec from i =
+    i + length <= String.length text
+    && (String.equal (String.sub text i length) part || from (i + 1))
   in
-  let program = made (Driver.program options ~path:"t" text) in
-  (Driver.sections program, made (Driver.listing program))
+  from 0
 
-(* The checks of a core program accept the one with functions as code: of the
-   end-to-end programs, few of which give code, and of the tuning benchmarks,
-   all of which do.  The differential test puts each of its programs to the
-   same checks. *)
-let accepted name text =
-  Alcotest.test_case name `Quick (fun () ->
-      let _, listing = built { Driver.chosen with closures = Give_code } text in
-      Alcotest.(check bool)
-        "accepted" true
-        (String.ends_with ~suffix:"\nchecks: accepted\n" listing))
+let fell_back = "\nthe program as written built, every call kept, since this was refused: "
 
+(* The end-to-end programs with a call that gives code. *)
+let giving_end_to_end = [ "closures.sml"; "regions.sml" ]
+
+(* The checks of a core program accept the one with functions as code, and so
+   does the rest of the build: of the end-to-end programs, few of which give
+   code, and of the tuning benchmarks, all of which do. *)
 let corpus =
+  let accepted ~gives name text =
+    Alcotest.test_case name `Quick (fun () ->
+        let program = built given text in
+        Alcotest.(check bool) "compiled with code" gives (Driver.gives_code program);
+        Alcotest.(check bool)
+          "accepted" false
+          (mentions fell_back (made (Driver.listing program))))
+  in
   let end_to_end =
     List.filter
       (fun file -> Filename.check_suffix file ".sml")
@@ -905,57 +927,169 @@ let corpus =
          (Array.to_list (Sys.readdir "end_to_end")))
   in
   List.map
-    (fun file -> accepted file (read_file ("end_to_end/" ^ file)))
+    (fun file ->
+      accepted ~gives:(List.mem file giving_end_to_end) file
+        (read_file ("end_to_end/" ^ file)))
     end_to_end
   @ List.map
-      (fun name -> accepted name (read_file (benchmark_path name)))
+      (fun name -> accepted ~gives:true name (read_file (benchmark_path name)))
       [ "life"; "fannkuch"; "mpuz"; "storage"; "bounce"; "knuth-bendix" ]
 
-(* The switch: the listing of a build that has it on ends with the instances
-   the program with functions as code would have, said to be uncompiled, and
-   its sections are those of the build with it off. *)
-let switch () =
+(* The listing says which program it is of: with the switch on it ends with
+   the instances of the program with functions as code. *)
+let listed () =
   let text =
     each ^ "fun main () = let val r = ref 0 in each (fn i => r := !r + i, 3); \
             !r end"
   in
-  let kept, plain = built Driver.chosen text
-  and given, listed = built { Driver.chosen with closures = Give_code } text in
-  Alcotest.(check bool) "the same sections" true (kept = given);
-  let length = String.length plain in
-  Alcotest.(check string)
-    "the listing starts alike" plain
-    (String.sub listed 0 length);
-  let rest = String.sub listed length (String.length listed - length) in
+  let part listing =
+    let lines = String.split_on_char '\n' listing in
+    let rec after = function
+      | "functions as code" :: rest -> rest
+      | _ :: rest -> after rest
+      | [] -> []
+    in
+    List.filter (fun line -> not (String.starts_with ~prefix:"datatype" line)) (after lines)
+  in
+  let listing options = part (made (Driver.listing (built options text))) in
+  Alcotest.check strings "nothing with the switch off" [] (listing kept);
   Alcotest.check strings "the instances"
     [
-      "functions as code, not compiled:";
       "function main.0 = main";
       "function each.2 = each given f = fn.1 (t:3:42)";
       "function go.3 = go in each.2";
-      "checks: accepted";
+      "";
     ]
-    (List.filter
-       (fun line ->
-         String.equal line "checks: accepted"
-         || String.starts_with ~prefix:"functions as code" line
-         || String.starts_with ~prefix:"function " line)
-       (String.split_on_char '\n' rest))
+    (listing given)
+
+(* A program none of whose calls gives code is compiled as written. *)
+let nothing_given () =
+  let text = "fun main () = let val h = fn x => x + 1 in h 2 end" in
+  let program = built given text in
+  Alcotest.(check bool) "no code" false (Driver.gives_code program);
+  Alcotest.(check bool) "the image as written" true (image program = image (built kept text))
+
+(* A build that falls back is the build of the program as written with every
+   call kept, whether copies were asked for or not, and says what refused the
+   other (seed: raise the refusal, and the build stops). *)
+let falls_back ?(app = fun options text -> Driver.program options ~path:"t" text) text refusal =
+  let as_written = image (made (app kept text)) in
+  List.iter
+    (fun calls ->
+      let program = made (app { given with calls } text) in
+      Alcotest.(check bool) "no code" false (Driver.gives_code program);
+      Alcotest.(check bool) "the image as written" true (image program = as_written);
+      let listing = made (Driver.listing program) in
+      Alcotest.(check bool)
+        "the listing names the check" true
+        (mentions fell_back listing && mentions refusal listing))
+    [ Inlining.Keep_calls; every_copy ]
+
+(* [go] takes ten words with its loop's bound, eleven with a closure and
+   fourteen with the four leaves of the code. *)
+let refused_by_a_check () =
+  falls_back
+    "fun each (f : int -> int, n) =\n\
+    \  let fun go (a, b, c, d, e, g, h, i, j) =\n\
+    \        if a = n then b + c + d + e + g + h + i + j\n\
+    \        else f a + go (a + 1, c, d, e, g, h, i, j, b)\n\
+    \  in go (0, 1, 2, 3, 4, 5, 6, 7, 8) end\n\
+     fun main () =\n\
+    \  let val r = ref 1 val (p, q, s, t) = (!r, !r + 1, !r + 2, !r + 3)\n\
+    \  in each (fn x => x * p + q * s + t, 3) end"
+    "go uses p (1 word), q (1 word)"
+
+(* The code holds sixty values at once and is built in the entry's frame. *)
+let refused_by_the_stack () =
+  let names = List.init 60 (fun i -> Printf.sprintf "b%d" i) in
+  let text =
+    Printf.sprintf
+      "fun ap (f : int -> int, n) = f n + 1\n\
+       fun main () = let val r = ref 1 in ap (fn x => let %s in x * (%s) end, !r) end"
+      (String.concat " "
+         (List.mapi (fun i name -> Printf.sprintf "val %s = x + %d" name i) names))
+      (String.concat " + " names)
+  in
+  let manifest : Manifest.t =
+    {
+      name = "app";
+      entry = Driver.entry;
+      stack_bytes = 128;
+      heap_space_bytes = 1024;
+      scratch_bytes = 0;
+    }
+  in
+  falls_back
+    ~app:(fun options text -> Driver.app options ~manifest ~path:"t" text)
+    text "stack_bytes is 128";
+  Alcotest.(check bool)
+    "with room, compiled with code" true
+    (Driver.gives_code
+       (made
+          (Driver.app given
+             ~manifest:{ manifest with stack_bytes = 1024 }
+             ~path:"t" text)))
+
+(* The verdicts are those on the program as written: a build whose loop
+   allocates nothing but the closure is refused, with one diagnostic, under
+   every setting (seed: check the program with functions as code alone). *)
+let one_verdict () =
+  let text =
+    "fun each (f : int -> int, n) =\n\
+    \  let fun go (i, sum) = if i < n then go (i + 1, sum + f i) else sum in go (0, 0) end\n\
+     @noheap fun total (k, n) = each (fn i => i + k, n)\n\
+     fun main () = total (2, 3)"
+  in
+  let refusal options =
+    match Driver.program options ~path:"t" text with
+    | Ok _ -> Alcotest.fail "a heap closure in a @noheap function was built"
+    | Error refusal -> refusal_text refusal
+  in
+  let as_written = refusal kept in
+  Alcotest.(check bool) "the check" true
+    (mentions "total is annotated @noheap" as_written);
+  List.iter
+    (fun options -> Alcotest.(check string) "one refusal" as_written (refusal options))
+    [ given; { given with calls = every_copy }; { kept with calls = every_copy } ]
+
+(* Where every build is refused, the diagnostic is the one of the program as
+   written with its calls kept. *)
+let refused_either_way () =
+  let names = List.init 300 (fun i -> Printf.sprintf "b%d" i) in
+  let text =
+    Printf.sprintf
+      "fun ap (f : int -> int, n) = f n + 1\n\
+       fun wide x = let %s in x * (%s) end\n\
+       fun main () = let val r = ref 1 in ap (fn x => x + !r, 2) + wide (!r) + wide 2 end"
+      (String.concat " "
+         (List.mapi (fun i name -> Printf.sprintf "val %s = x + %d" name i) names))
+      (String.concat " + " names)
+  in
+  match (Driver.program given ~path:"t" text, Driver.program kept ~path:"t" text) with
+  | Error on, Error off ->
+      Alcotest.(check string) "one refusal" (refusal_text off) (refusal_text on)
+  | Ok _, _ | _, Ok _ -> Alcotest.fail "a frame of 300 slots was built"
 
 let () =
+  let case name run = Alcotest.test_case name `Quick run in
   Alcotest.run "functions_as_code"
     [
       ("parameters that take code", taken);
       ("values", values);
       ("figures", figures);
       ("holdings", holds);
-      ( "lookup",
-        [ Alcotest.test_case "each call's instance is found" `Quick found ] );
-      ( "basis",
-        [ Alcotest.test_case "every function given a function" `Quick basis ] );
+      ("lookup", [ case "each call's instance is found" found ]);
+      ("basis", [ case "every function given a function" basis ]);
       ("tuning benchmarks", benchmarks);
       ("core programs", core_programs);
       ("corpus", corpus);
-      ( "switch",
-        [ Alcotest.test_case "the listing of a build" `Quick switch ] );
+      ( "builds",
+        [
+          case "the listing" listed;
+          case "no call gives code" nothing_given;
+          case "refused by the limits of a call" refused_by_a_check;
+          case "refused by the manifest's stack" refused_by_the_stack;
+          case "one verdict under every setting" one_verdict;
+          case "refused as written too" refused_either_way;
+        ] );
     ]
