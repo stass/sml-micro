@@ -21,14 +21,16 @@
  * which fills a window behind no poll of its own; the window of a call is
  * opened at one place, where the call begins.
  *
- * The window is a value that a dispatch keeps in a register.  Nothing here
- * hands its address to a function that is not inlined, so it stays there.
+ * The window is a value that a dispatch keeps in a register.  Nothing here or
+ * in steps.h hands its address, or that of the hot state that holds it, to a
+ * function that is not inlined, so it stays there.
  */
 
 #ifndef SMLM_FUEL_WINDOW_H
 #define SMLM_FUEL_WINDOW_H
 
 #include <stdbool.h>
+#include <stdckdint.h>
 #include <stdint.h>
 
 #include "interp.h"
@@ -95,14 +97,19 @@ smlm_fuel_window_open(smlm_fuel_reserve_t *reserve, smlm_fuel_t quantum,
 
 /*
  * Takes price from the window and returns true, or returns false and takes
- * nothing if the window does not hold it.
+ * nothing if the window does not hold it.  The subtraction is its own test: it
+ * wraps exactly when the price is the larger, so a payment is a subtraction
+ * and a branch on its borrow, with no comparison before them.  A window that
+ * does not hold a step is the rare case, laid out away from the step.
  */
 [[gnu::always_inline]] static inline bool
 smlm_fuel_window_pay(smlm_fuel_window_t *window, uint32_t price)
 {
-	if (price > window->window_only)
+	uint32_t left;
+
+	if (ckd_sub(&left, window->window_only, price)) [[clang::unlikely]]
 		return (false);
-	window->window_only -= price;
+	window->window_only = left;
 	return (true);
 }
 

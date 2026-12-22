@@ -11,7 +11,13 @@
  * compiler must turn into a jump or refuse.  With SMLM_TAIL_PRESERVE_NONE
  * defined, whether it builds them under the preserve_none calling
  * convention: a compiler that lacks the convention for the target warns
- * that it ignores the attribute, an error under the runtime's flags.
+ * that it ignores the attribute, an error under the runtime's flags.  With
+ * SMLM_TAIL_SWIFT defined, whether the target is 32-bit Arm, the one whose own
+ * convention passes four arguments in registers, and the compiler builds them
+ * under the swiftcall convention, the first parameter in its context register.
+ * A callee keeps that register for its caller, so the compiler makes the call
+ * a jump only where it sees that the parameter is passed on unchanged, which it
+ * does not without optimization, and refuses it elsewhere.
  */
 
 #include <stdint.h>
@@ -22,14 +28,25 @@ struct smlm_probe {
 	uint32_t	sum;
 };
 
-#ifdef SMLM_TAIL_PRESERVE_NONE
+#if defined(SMLM_TAIL_PRESERVE_NONE)
 #define	TAIL_CONVENTION	[[clang::preserve_none]]
+#define	TAIL_HOME
+#elif defined(SMLM_TAIL_SWIFT)
+#ifndef __arm__
+#error "the target's own convention passes a step's arguments in registers"
+#endif
+#define	TAIL_CONVENTION	[[clang::swiftcall]]
+#define	TAIL_HOME	[[clang::swift_context]]
 #else
 #define	TAIL_CONVENTION
+#define	TAIL_HOME
 #endif
 
-typedef uint32_t smlm_probe_step_t(smlm_probe_t *home, const uint8_t *code,
-    uint32_t *slots, uint32_t pc, uint32_t left) TAIL_CONVENTION;
+#define	TAIL_PARAMS							\
+	(TAIL_HOME smlm_probe_t *home, const uint8_t *code,		\
+	uint32_t *slots, uint32_t pc, uint32_t left) TAIL_CONVENTION
+
+typedef uint32_t smlm_probe_step_t TAIL_PARAMS;
 
 static smlm_probe_step_t add;
 static smlm_probe_step_t stop;
@@ -40,8 +57,7 @@ uint32_t	smlm_tail_probe(smlm_probe_t *home, const uint8_t *code,
     uint32_t *slots);
 
 static uint32_t
-add(smlm_probe_t *home, const uint8_t *code, uint32_t *slots, uint32_t pc,
-    uint32_t left)
+add TAIL_PARAMS
 {
 	slots[0] += code[pc];
 	[[clang::musttail]] return (table[code[pc + 1] & 1](home, code, slots,
@@ -49,8 +65,7 @@ add(smlm_probe_t *home, const uint8_t *code, uint32_t *slots, uint32_t pc,
 }
 
 static uint32_t
-stop(smlm_probe_t *home, const uint8_t *code, uint32_t *slots, uint32_t pc,
-    uint32_t left)
+stop TAIL_PARAMS
 {
 	(void)code;
 	home->sum = slots[0];

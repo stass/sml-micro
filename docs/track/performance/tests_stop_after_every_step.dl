@@ -1,0 +1,13 @@
+item(id: :tests_stop_after_every_step, title: "Tests that stop a process after every step are not listed", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Any rule that tests the fuel only at some steps ends the calls of one step on which tests and
+    checks rest: the run that compares the slots with the root map after each step, runs by single
+    steps, and the comparison of every cut of a program with its uninterrupted run. Which of them
+    need a stop after each step, and what each would use instead (a trap build that tests at every
+    step, a count kept beside the window), is to be written down before such a rule is chosen
+    (records:reviews/2026-12-22-fuel-tested-at-jumps-opus-max.md@e6304ba, sections 5 and 6;
+    idea margin_held_back of fuel_check_fast_path_cost). Nothing depends on it under the rule of
+    today.
+  """).
+}

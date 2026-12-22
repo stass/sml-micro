@@ -20,7 +20,10 @@ item(id: :goto_hot_state_in_frame, title: "The computed-goto strategy keeps hot 
     toolchain (ATfE 23.1.0) leaves 1 dispatch jump on the M55, M33 and M0+, and without it 129, 118
     and 75 (records:reviews/2026-12-22-charging-mode-opus-max.md@58a231e, finding 3). The runtime
     has one copy, and goto alone took 9.8 to 12.5% fewer cycles by it on both boards
-    (records:measurements/2026-12-22-one-way-of-charging.md@5cfa939). Hot state in the frame remains.
+    (records:measurements/2026-12-22-one-way-of-charging.md@5cfa939). No function
+    out of line is handed the state's address since, so the window, the PC and the slot base are in
+    registers on the M55, M33 and x86-64: 6.6% fewer instructions on p620; no board was run
+    (records:measurements/2026-12-22-cheaper-fuel-check.md).
     """).
   idea(name: :goto_jumps_kept_apart, claim: "Keeping one indirect jump per label (by -fno-jump-tables-style options, tail duplication or the shape of the dispatch macro) and the hot fields in registers lowers cycles per VM instruction under computed goto; host instructions retired per VM instruction on the five benchmarks and B1.6b cycles per step on a board settle it",
        verdict: :untested, evidence: "").

@@ -26,6 +26,8 @@ endif()
 set(SMLM_FLOAT_HELPERS ${CMAKE_CURRENT_SOURCE_DIR}/float_helpers.txt)
 set(SMLM_SANITIZE OFF)
 include(${PROJECT_SOURCE_DIR}/test/link_check.cmake)
+set(SMLM_STRAIGHT_DISPATCH 1)
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/step_code.cmake)
 
 # The qualification of those helpers, by the firmware the M-profile ports
 # share, on QEMU's mps2-an505 machine, a Cortex-M33 with an FPU of single

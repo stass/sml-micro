@@ -2505,6 +2505,10 @@ each test's comment names its seed).
   code in arguments; `[[clang::preserve_none]]` where `dispatch.cmake`'s second
   compile of `dispatch_tail_probe.c` finds it (x86-64, arm64; build definition
   `SMLM_TAIL_PRESERVE_NONE`, a compile of `interp.c` by hand must pass it);
+  32-bit Arm passes 4 arguments in registers -> `[[clang::swiftcall]]`, home
+  in r10 (third compile of the probe; `SMLM_TAIL_SWIFT`, by hand too; clang
+  makes that musttail only when optimizing, so the probes build as
+  `CMAKE_BUILD_TYPE` does; a Debug device build = the window on the stack);
   `tail_call()` `noinline`: clang on arm64 (seen w/ 22, 23) loses a caller's
   base pointer across such a call; `interp.c` built w/
   `-momit-leaf-frame-pointer` (`SMLM_TAIL_OPTIONS`): a step that calls nothing
@@ -3788,6 +3792,17 @@ Run from repo root.
   sets it); a test binary run by hand gets no `ASAN_OPTIONS` (CTest sets
   them).
 
+* Fuel payment + dispatch as compiled (Thumb-2 ports: an547, alif-hp,
+  nrf54l15): `runtime/ports/arm-m/step_code.rb` (`step_code.cmake`; tests
+  `step_code_<strategy>`, optimized builds only): >= 1 `subs` + `blo` w/ the
+  window in a register per opcode, no price compared and then subtracted, on
+  each strategy's archive; nrf54l15 (switch default): next opcode's load falls
+  through to `tbh`. Fails for switch/goto -> usually the hot state's address
+  went to a function compiled out of line, which puts slots, PC and window in
+  memory for every step (slot base + PC + window loaded from adjacent `[sp,
+  #..]` in each step; look for the `bl` handed that frame offset): pass the
+  function what it needs, or always inline it. For tail -> the swiftcall
+  probe failed (`smlm_tail_swift_builds` in `CMakeCache.txt`).
 * Stack bound (M-profile firmwares): `runtime/ports/arm-m/stack_bound.rb`
   (ELF reader `stack_elf.rb`),
   wired by `stack_bound.cmake` (`smlm_stack_bound(<fw> MCPU VECTORS STACK

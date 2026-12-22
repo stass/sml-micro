@@ -27,6 +27,7 @@ endif()
 # admits no floating-point helper.
 set(SMLM_SANITIZE OFF)
 include(${PROJECT_SOURCE_DIR}/test/link_check.cmake)
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/step_code.cmake)
 
 set(SMLM_ARM_RUNTIMES "" CACHE PATH
     "The multilib directory of Arm's toolchain for embedded for this core: \

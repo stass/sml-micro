@@ -168,6 +168,12 @@ typedef struct smlm_call_constants {
  * the build that counts it, the work of the call (count_check(),
  * count_poll() and the counts of the window loads).
  *
+ * The switch and goto strategies hold the state in registers only while its
+ * address goes nowhere: one call out of line that is handed it puts the slot
+ * base, the PC and the window in memory for every step of the loop.  So every
+ * function that takes the state is always inlined, and one that is compiled out
+ * of line takes what it needs of the state.
+ *
  * A strategy keeps the PC and the window in its own copy for the whole call
  * and writes them back when the call ends.  The stop invariant holds because
  * no step calls a helper that can allocate,
@@ -217,7 +223,7 @@ typedef struct smlm_home {
  * then, and storing it only then keeps the paid steps from loading it), and
  * the work.  The rest of r is const, so there is nothing else to store.
  */
-static inline void
+[[gnu::always_inline]] static inline void
 write_back(smlm_home_t *home, const smlm_hot_t *r, smlm_step_next_t next)
 {
 	home->hot.slots = r->slots;
@@ -265,12 +271,12 @@ static inline void count_window_load(smlm_hot_t *r);
 static inline void count_start(const smlm_hot_t *r);
 static inline void count_resumption(const smlm_hot_t *r,
     smlm_isa_opcode_t op, const smlm_operands_t *o);
-static inline smlm_function_word_t function_word(const smlm_hot_t *r,
-    smlm_function_id_t id);
+static inline smlm_function_word_t function_word(
+    const smlm_call_constants_t *call, smlm_function_id_t id);
 static inline smlm_function_word_t callee(const smlm_hot_t *r,
     const smlm_operands_t *o);
-static inline bool closure_callee(const smlm_hot_t *r, uint32_t word,
-    smlm_function_word_t *f);
+static inline bool closure_callee(const smlm_call_constants_t *call,
+    uint32_t word, smlm_function_word_t *f);
 static inline smlm_step_next_t fault(smlm_hot_t *r, smlm_isa_fault_t f);
 static inline uint32_t field_index(const smlm_hot_t *r,
     const smlm_operands_t *o);
@@ -278,13 +284,14 @@ static inline uint32_t length(smlm_isa_opcode_t op);
 static inline void move_down(uint32_t *slots, uint32_t a, uint32_t b);
 static inline uint64_t pair_at(const uint32_t *slots, uint32_t i);
 static inline uint32_t past(smlm_isa_opcode_t op, const smlm_operands_t *o);
-static bool	window_owner(smlm_hot_t *r, uint32_t owner, extent_t *extent);
+static inline bool window_owner(smlm_hot_t *r, uint32_t owner,
+    extent_t *extent);
 static inline uint32_t room(const smlm_hot_t *r);
 static inline uint32_t trailing(const smlm_hot_t *r,
     const smlm_operands_t *o);
 static inline uint64_t reverse_bytes(uint64_t value, uint32_t n);
 static inline void set_pair(uint32_t *slots, uint32_t i, uint64_t v);
-static bool	window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first,
+static inline bool window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first,
     uint32_t width, uint64_t *bits);
 
 /*
@@ -656,7 +663,7 @@ meaning_callc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
 	smlm_function_word_t f;
 
-	if (!closure_callee(r, r->slots[o->a + 1], &f))
+	if (!closure_callee(r->call, r->slots[o->a + 1], &f))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	if (o->a + 2 + f.last_slot.raw > room(r))
 		return (fault(r, SMLM_ISA_FAULT_STACK_LIMIT));
@@ -679,7 +686,7 @@ meaning_tailcallc(smlm_hot_t *r, const smlm_operands_t *o,
 {
 	smlm_function_word_t f;
 
-	if (!closure_callee(r, r->slots[o->a], &f))
+	if (!closure_callee(r->call, r->slots[o->a], &f))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	if (f.last_slot.raw + 1 > room(r))
 		return (fault(r, SMLM_ISA_FAULT_STACK_LIMIT));
@@ -1432,7 +1439,7 @@ bulk_step(smlm_hot_t *r, uint32_t end, smlm_bulk_t did)
 }
 
 /* The instruction at the PC as the owner of a bulk write. */
-static inline smlm_owner_t
+[[gnu::always_inline]] static inline smlm_owner_t
 bulk_owner(const smlm_hot_t *r)
 {
 	return ((smlm_owner_t){ .kind = SMLM_PENDING_BULK_WRITE, .pc = r->pc });
@@ -1444,7 +1451,7 @@ bulk_owner(const smlm_hot_t *r)
  * names, none for a word that names no string.  Each call is one owner
  * resolution, counted here.
  */
-static inline smlm_bit_source_t
+[[gnu::always_inline]] static inline smlm_bit_source_t
 copy_source(smlm_hot_t *r, uint32_t owner)
 {
 	count_owner_resolution(r);
@@ -3192,7 +3199,7 @@ charge(smlm_layout_t layout, smlm_home_t *home, smlm_hot_t *r,
  * Count one piece of fuel work in a build that counts it: the fuel check of
  * a step and the poll of a draw.  Elsewhere they are nothing.
  */
-static inline void
+[[gnu::always_inline]] static inline void
 count_check(smlm_hot_t *r)
 {
 #ifdef SMLM_COUNT_WORK
@@ -3202,7 +3209,7 @@ count_check(smlm_hot_t *r)
 #endif
 }
 
-static inline void
+[[gnu::always_inline]] static inline void
 count_poll(smlm_hot_t *r)
 {
 #ifdef SMLM_COUNT_WORK
@@ -3218,7 +3225,7 @@ count_poll(smlm_hot_t *r)
  * byte index of its owner, the first read of the load beginning its record
  * of the bytes it read.  Elsewhere they are nothing.
  */
-static inline void
+[[gnu::always_inline]] static inline void
 count_window_load(smlm_hot_t *r)
 {
 #ifdef SMLM_COUNT_WORK
@@ -3231,7 +3238,7 @@ count_window_load(smlm_hot_t *r)
 #endif
 }
 
-static inline void
+[[gnu::always_inline]] static inline void
 count_owner_resolution(smlm_hot_t *r)
 {
 #ifdef SMLM_COUNT_WORK
@@ -3241,7 +3248,7 @@ count_owner_resolution(smlm_hot_t *r)
 #endif
 }
 
-static inline void
+[[gnu::always_inline]] static inline void
 count_range_test(smlm_hot_t *r)
 {
 #ifdef SMLM_COUNT_WORK
@@ -3251,7 +3258,7 @@ count_range_test(smlm_hot_t *r)
 #endif
 }
 
-static inline void
+[[gnu::always_inline]] static inline void
 count_byte_read(smlm_hot_t *r, uint64_t index)
 {
 #ifdef SMLM_COUNT_WORK
@@ -3271,7 +3278,7 @@ count_byte_read(smlm_hot_t *r, uint64_t index)
  * unless the step before left it to be resumed (count_resumption()).
  * Elsewhere it is nothing.
  */
-static inline void
+[[gnu::always_inline]] static inline void
 count_start(const smlm_hot_t *r)
 {
 #ifdef SMLM_COUNT_WORK
@@ -3293,7 +3300,7 @@ count_start(const smlm_hot_t *r)
  * builder's construction pending, and an instruction that branches to
  * itself both count.  Elsewhere it is nothing.
  */
-static inline void
+[[gnu::always_inline]] static inline void
 count_resumption(const smlm_hot_t *r, smlm_isa_opcode_t op,
     const smlm_operands_t *o)
 {
@@ -3331,7 +3338,7 @@ move_down(uint32_t *slots, uint32_t a, uint32_t b)
  * invariant keeps the running frame inside the stack, so this is at
  * least the frame and the subtraction does not wrap.
  */
-static inline uint32_t
+[[gnu::always_inline]] static inline uint32_t
 room(const smlm_hot_t *r)
 {
 	return (r->call->process->stack_words.raw -
@@ -3342,10 +3349,10 @@ room(const smlm_hot_t *r)
  * The function that the trailing unit of a CALL or TAILCALL names, which
  * admission keeps below the count of functions (function_id_out_of_range).
  */
-static inline smlm_function_word_t
+[[gnu::always_inline]] static inline smlm_function_word_t
 callee(const smlm_hot_t *r, const smlm_operands_t *o)
 {
-	return (function_word(r, smlm_function_id(trailing(r, o))));
+	return (function_word(r->call, smlm_function_id(trailing(r, o))));
 }
 
 /*
@@ -3353,11 +3360,11 @@ callee(const smlm_hot_t *r, const smlm_operands_t *o)
  * functions; only a broken loan of the code reaches the trap.
  */
 static inline smlm_function_word_t
-function_word(const smlm_hot_t *r, smlm_function_id_t id)
+function_word(const smlm_call_constants_t *call, smlm_function_id_t id)
 {
-	if (id.raw >= r->call->functions.count)
+	if (id.raw >= call->functions.count)
 		__builtin_trap();
-	return (smlm_function_word_at(r->call->functions, id));
+	return (smlm_function_word_at(call->functions, id));
 }
 
 /*
@@ -3367,21 +3374,23 @@ function_word(const smlm_hot_t *r, smlm_function_id_t id)
  * shape, a process with no object memory).  The resolver gives only a
  * shape of the table, so the shape lookup finds it, and admission keeps a
  * closure shape's function below the count of functions; only a broken
- * loan of the code reaches the trap.
+ * loan of the code reaches the trap.  It takes the call's constants and not
+ * the hot state, whose address no function out of line may have.
  */
 static inline bool
-closure_callee(const smlm_hot_t *r, uint32_t word, smlm_function_word_t *f)
+closure_callee(const smlm_call_constants_t *call, uint32_t word,
+    smlm_function_word_t *f)
 {
-	const smlm_objects_t *objects = r->call->objects;
+	const smlm_objects_t *objects = call->objects;
 	smlm_access_t access = { .kind = SMLM_ACCESS_CALL };
 	smlm_object_t object;
 	smlm_shape_t shape;
 
 	if (objects == NULL || !resolve_word(objects, word, &access, &object))
 		return (false);
-	if (!smlm_code_shape(r->call->process->code, object.shape, &shape))
+	if (!smlm_code_shape(call->process->code, object.shape, &shape))
 		__builtin_trap();
-	*f = function_word(r, smlm_function_id(shape.link));
+	*f = function_word(call, smlm_function_id(shape.link));
 	return (true);
 }
 
@@ -3389,14 +3398,14 @@ closure_callee(const smlm_hot_t *r, uint32_t word, smlm_function_word_t *f)
  * The trailing unit k of the step: the unit after its instruction word; for
  * a shape or a field, the shape ID.
  */
-static inline uint32_t
+[[gnu::always_inline]] static inline uint32_t
 trailing(const smlm_hot_t *r, const smlm_operands_t *o)
 {
 	return (smlm_code_unit_at(r->code, o->word_at + 1));
 }
 
 /* The word index of a field: the second unit after its instruction word. */
-static inline uint32_t
+[[gnu::always_inline]] static inline uint32_t
 field_index(const smlm_hot_t *r, const smlm_operands_t *o)
 {
 	return (smlm_code_unit_at(r->code, o->word_at + 2));
@@ -3406,7 +3415,7 @@ field_index(const smlm_hot_t *r, const smlm_operands_t *o)
  * Ends the process at a step that was paid for and cannot commit: nothing
  * else of the step happened.
  */
-static inline smlm_step_next_t
+[[gnu::always_inline]] static inline smlm_step_next_t
 fault(smlm_hot_t *r, smlm_isa_fault_t f)
 {
 	r->call->process->status = SMLM_ISA_STATUS_FAULTED;
@@ -3465,7 +3474,7 @@ reverse_bytes(uint64_t value, uint32_t n)
  * SMLM_STEPS_SEED_START_ONLY (test/CMakeLists.txt) resolve the owner a
  * second time and test only that the window starts inside the extent.
  */
-static bool
+[[gnu::always_inline]] static inline bool
 window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first, uint32_t width,
     uint64_t *bits)
 {
@@ -3511,7 +3520,7 @@ window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first, uint32_t width,
  * owner resolution, which it counts on entry in the build that counts the
  * window work.
  */
-static bool
+[[gnu::always_inline]] static inline bool
 window_owner(smlm_hot_t *r, uint32_t owner, extent_t *extent)
 {
 	count_owner_resolution(r);

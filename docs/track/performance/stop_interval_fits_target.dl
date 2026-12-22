@@ -42,7 +42,10 @@ item(id: :stop_interval_fits_target, title: "Each board's stop bound and p99 lat
     With polls in place (design 11, "Windows") Q is in no term of a stop bound. The tables for the
     pair: records:measurements/2026-12-22-turn-size-alif.md@5efe0a1 and
     records:measurements/2026-12-22-turn-size-nrf54l15.md. The measured check of the shipped pair is
-    turn_size_on_boards's. The RP2040 has no such table; when a plan row measures one, it goes to
+    turn_size_on_boards's. Two rules of charging are compared at an equal distance between polls, not
+    at an equal POLL: a rule that tests only at jumps, at POLL 32 with stretches of 64, allows 96 fuel
+    between two polls, and its gain on the Alif is 2.5 points against the rule of today at 96, not 4.0
+    (records:reviews/2026-12-22-fuel-tested-at-jumps-opus-max.md@e6304ba, section 4). The RP2040 has no such table; when a plan row measures one, it goes to
     the owner beside the two.
     """).
 }

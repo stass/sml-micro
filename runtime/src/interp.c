@@ -284,36 +284,50 @@ out:
 /*
  * A step function of the tail-call strategy.  The hot state that every
  * step reads travels in arguments: the code bytes, the slot base, the PC
- * and the window, which stay in registers where the calling convention
- * passes five arguments in registers (x86-64 and arm64 do; the Arm
- * convention of the M55 passes four, so there the window goes through the
- * stack, tracker idea tail_arguments_in_registers_on_m55).  The call's
- * constants, read by few steps and most only on a fault, are read in
- * place in *home, so no step function holds them across its step; the
- * function that ends the call writes the rest back into *home.
+ * and the window, which stay in registers with the home's address where the
+ * calling convention passes five arguments in registers, as x86-64 and arm64
+ * do, or has a register for the home beside those of its arguments
+ * (TAIL_HOME, below).  The call's constants, read by few steps and most only
+ * on a fault, are read in place in *home, so no step function holds them
+ * across its step; the function that ends the call writes the rest back into
+ * *home.
  *
  * Where the compiler has it for the target (SMLM_TAIL_PRESERVE_NONE,
  * runtime/cmake/dispatch.cmake), a step function has the preserve_none
  * convention: it keeps no general register for its caller but the frame
  * pointer (and on arm64 the link register), so a step that needs many
  * registers, or whose rare side calls a helper, pays for no saves on its
- * common path.  The convention is part of this type, so a call through a
- * table has it, a definition takes it from its declaration, and the
- * compiler refuses a musttail between two conventions.  tail_call() is the
- * one caller from outside.
+ * common path.  The 32-bit Arm convention passes four arguments in registers
+ * and the fifth on the stack, a store and a load of the window in every step;
+ * there (SMLM_TAIL_SWIFT) a step function has the swiftcall convention, which
+ * is the target's own but for one more register, r10, that carries the
+ * parameter marked swift_context: the home, which few steps read.
+ *
+ * The convention is part of this type and of each definition, so a call
+ * through a table has it, and the compiler refuses a definition or a musttail
+ * of another.  tail_call() is the one caller from outside.
  */
-#ifdef SMLM_TAIL_PRESERVE_NONE
+#if defined(SMLM_TAIL_PRESERVE_NONE)
 #define	TAIL_CONVENTION	[[clang::preserve_none]]
+#define	TAIL_HOME
+#elif defined(SMLM_TAIL_SWIFT)
+#define	TAIL_CONVENTION	[[clang::swiftcall]]
+#define	TAIL_HOME	[[clang::swift_context]]
 #else
 #define	TAIL_CONVENTION
+#define	TAIL_HOME
 #endif
 
-typedef smlm_step_next_t smlm_tail_t(smlm_home_t *home, const uint8_t *code,
-    uint32_t *slots, uint32_t pc, smlm_fuel_window_t window) TAIL_CONVENTION;
+/* The moving part of the hot state, as parameters. */
+#define	TAIL_STATE							\
+	const uint8_t *code, uint32_t *slots, uint32_t pc,		\
+	smlm_fuel_window_t window
 
+/* The parameters and the convention of a step function. */
 #define	TAIL_PARAMS							\
-	smlm_home_t *home, const uint8_t *code, uint32_t *slots,	\
-	uint32_t pc, smlm_fuel_window_t window
+	(TAIL_HOME smlm_home_t *home, TAIL_STATE) TAIL_CONVENTION
+
+typedef smlm_step_next_t smlm_tail_t TAIL_PARAMS;
 
 /*
  * One step function per opcode, tail_step_name.  A byte that names no opcode
@@ -343,7 +357,7 @@ static_assert(sizeof(tail_steps) == 256 * sizeof(tail_steps[0]),
  * by pointer, and in the build that counts it the work kept in *home.
  */
 [[gnu::always_inline]] static inline smlm_hot_t
-tail_hot(TAIL_PARAMS)
+tail_hot(smlm_home_t *home, TAIL_STATE)
 {
 	return ((smlm_hot_t){
 		.call = &home->constants,
@@ -407,7 +421,7 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
 /* The step function of opcode. */
 #define	TAIL_STEP(opcode, name)						\
 static smlm_step_next_t							\
-tail_step_##name(TAIL_PARAMS)						\
+tail_step_##name TAIL_PARAMS						\
 {									\
 	smlm_hot_t r = tail_hot(home, code, slots, pc, window);		\
 	smlm_step_next_t next;						\
@@ -424,7 +438,7 @@ SMLM_ISA_OPCODE_LIST(TAIL_STEP)
  * opcode of the word after the prefix.
  */
 static smlm_step_next_t
-tail_wide(TAIL_PARAMS)
+tail_wide TAIL_PARAMS
 {
 	[[clang::musttail]] return (tail_steps[prefixed_opcode_byte(code,
 	    pc)](home, code, slots, pc, window));
@@ -437,7 +451,7 @@ tail_wide(TAIL_PARAMS)
  * through a WIDE prefix.
  */
 static smlm_step_next_t
-tail_cold(TAIL_PARAMS)
+tail_cold TAIL_PARAMS
 {
 	smlm_hot_t r = tail_hot(home, code, slots, pc, window);
 	smlm_step_next_t next;
@@ -470,7 +484,7 @@ tail_poll(smlm_home_t *home, smlm_fuel_window_t window)
  * so that a step function only passes control here.
  */
 [[gnu::noinline]] static smlm_step_next_t
-tail_draw(TAIL_PARAMS)
+tail_draw TAIL_PARAMS
 {
 	smlm_step_next_t next = tail_poll(home, window);
 	smlm_hot_t r = tail_hot(home, code, slots, pc, home->hot.window);
@@ -484,7 +498,7 @@ tail_draw(TAIL_PARAMS)
 
 /* The end of a call that a poll in place stopped. */
 [[gnu::noinline]] static smlm_step_next_t
-tail_stopped(TAIL_PARAMS)
+tail_stopped TAIL_PARAMS
 {
 	smlm_hot_t r = tail_hot(home, code, slots, pc, window);
 
@@ -493,7 +507,7 @@ tail_stopped(TAIL_PARAMS)
 }
 
 static smlm_step_next_t
-tail_no_opcode(TAIL_PARAMS)
+tail_no_opcode TAIL_PARAMS
 {
 	/* Not reached but by a broken loan (see the top of the file). */
 	(void)home;
@@ -522,7 +536,9 @@ tail_call(smlm_home_t *home)
 }
 
 #undef TAIL_CONVENTION
+#undef TAIL_HOME
 #undef TAIL_PARAMS
+#undef TAIL_STATE
 #undef TAIL_DECLARE
 #undef TAIL_ENTRY
 #undef TAIL_NONE

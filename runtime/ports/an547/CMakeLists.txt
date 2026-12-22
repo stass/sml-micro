@@ -153,3 +153,4 @@ smlm_an547_script(load 2 118)
 
 set(SMLM_SANITIZE OFF)
 include(${PROJECT_SOURCE_DIR}/test/link_check.cmake)
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/step_code.cmake)

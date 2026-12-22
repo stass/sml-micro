@@ -35,10 +35,12 @@ set(smlm_platform "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
 
 # Sets result to whether the compiler builds the probe of strategy for the
 # target, with any further definitions given; try_compile sets it, in the
-# cache.  A function, so that the probe's target type does not replace a
-# toolchain file's.
+# cache.  It builds the probe as this build builds the runtime, because clang
+# makes some musttail calls only when it optimizes.  A function, so that the
+# probe's target type does not replace a toolchain file's.
 function(smlm_dispatch_probe strategy result)
 	set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+	set(CMAKE_TRY_COMPILE_CONFIGURATION ${CMAKE_BUILD_TYPE})
 	try_compile(${result}
 	    ${CMAKE_CURRENT_BINARY_DIR}/${result}
 	    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/dispatch_${strategy}_probe.c
@@ -74,9 +76,10 @@ if(SMLM_HOST_TESTS AND NOT smlm_dispatch_offered STREQUAL
 endif()
 
 # The step functions of the tail-call strategy use the preserve_none calling
-# convention where the compiler has it for the target, and the target's own
-# elsewhere.  Every build of the interpreter gets the definition, whichever
-# strategy it compiles.
+# convention where the compiler has it for the target, the swiftcall
+# convention on 32-bit Arm, whose own passes one argument too few in
+# registers, and the target's own elsewhere.  Every build of the interpreter
+# gets the definition, whichever strategy it compiles.
 set(SMLM_TAIL_DEFINITION)
 # A function of the interpreter that calls nothing sets up no frame pointer,
 # for the step functions' sake: on x86-64 macOS and FreeBSD, where clang
@@ -95,6 +98,12 @@ if("tail" IN_LIST smlm_dispatch_offered)
 	    -DSMLM_TAIL_PRESERVE_NONE)
 	if(smlm_tail_preserve_none_builds)
 		set(SMLM_TAIL_DEFINITION SMLM_TAIL_PRESERVE_NONE)
+	else()
+		smlm_dispatch_probe(tail smlm_tail_swift_builds
+		    -DSMLM_TAIL_SWIFT)
+		if(smlm_tail_swift_builds)
+			set(SMLM_TAIL_DEFINITION SMLM_TAIL_SWIFT)
+		endif()
 	endif()
 endif()
 
