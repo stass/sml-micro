@@ -10,10 +10,17 @@ item(id: :sched_pass_cost, title: "The scheduler's cost per pass and per hand-ou
     of a turn that starts a round takes five steps (END, POLL, ROUND, DISPATCH, HAND_OUT),
     asks the mandatory queue five times and makes the selection three times (decide,
     select_dispatch), and a hand-out in the middle of a turn takes two. Plan row M2.13 makes
-    each decision of a pass once (design 11, "A pass is straight").
+    one decision after each answer and each observation (design 11, under that heading): two
+    for the end of a turn and none inside one. The 600 cycles of turn_end_one_pass are a
+    guess. What the end of a turn costs on a board by its legs (the observation, the
+    decisions, the decision records, the exit and entry of the worker) settles it, and with it
+    the Q that design 16's rule gives and whether the worker's exit and entry are the next
+    leg to remove.
     """).
-  idea(name: :turn_end_one_pass, claim: "With each decision of a pass made once, the end of a turn with the next call costs under 600 cycles on the Alif DevKit's HP core with one app and one process ready, against about 1800 for five steps of the loop with three selections; the engine rows of plan row A1.5c before and after M2.13 settle it",
+  idea(name: :turn_end_one_pass, claim: "With one decision after each answer and each observation, the end of a turn with the next call costs under 600 cycles on the Alif DevKit's HP core with one app and one process ready, against about 1800 for five steps of the loop with three selections; the engine rows of plan row A1.5c before and after M2.13 settle it",
        verdict: :untested, evidence: "").
   idea(name: :interpreter_entry_lean, claim: "With a turn one call, the interpreter's exit and entry, about 175 cycles on the Alif DevKit's HP core, are paid once a turn; reading the three fields of the admitted code without calls takes 10 to 20 cycles off them (records:measurements/2026-12-22-alif-fuel-and-poll.md@1d1c420, option D, an estimate); the same rows before and after settle it",
+       verdict: :untested, evidence: "").
+  idea(name: :period_end_kept, claim: "The observation divides the 64-bit clock value by the period at every reading when a period is configured (observe in engine.c); keeping the period's end and comparing with it takes a measurable leg off the end of a turn on a core without a 64-bit divide; a turn's end measured by its legs on the Alif DevKit settles whether the leg shows",
        verdict: :untested, evidence: "").
 }

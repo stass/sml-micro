@@ -1,36 +1,46 @@
 item(id: :window_specs_lag, title: "The specifications and the scheduler model state polls between calls, not windows", severity: :high) {
   tag(name: :spec).
   body(text: """
-    Design 9 ("Block fuel charging") and 11 ("Four amounts of fuel", "Windows", "Polls") hand a
-    worker its whole quantum, space polls by windows of at most POLL that the worker draws in
-    place, and add the answer stopped; a mandatory tranche that expires a scope or removes its
-    mark moves the alarm. What lags, security first; spec/isa is aligned by plan row M2.11 and
-    the rest by M2.12, each landing with what reads it:
+    Design 9 ("Block fuel charging") and 11 ("Four amounts of fuel", "Windows", "Polls", "One
+    decision after each answer and each observation") hand a worker its whole quantum, have it
+    pay from a window of at most POLL and draw in place where a unit does not fit, at the same
+    fuel counts in both charging modes, and add the answer stopped; design 14 ("The alarm") has
+    the operation that changes the first scope deadline arm within the unit's cost. What lags,
+    security first; spec/isa is aligned by plan row M2.11 and the rest by M2.12, each landing
+    with what reads it:
     - spec/tla, Sched.tla and its configurations: the model is what shows that a stop is found
       within POLL fuel on every path. Select caps a quantum at POLL; no action is a worker's
-      poll at a draw and no answer is stopped; PollDistance, PollsApart, StopWithinPoll and
+      draw and no answer is stopped; PollDistance, PollsApart, StopWithinPoll and
       HandOutStraight are stated over hand-outs; the environment requests a stop at the phases
       settle, select and call, and a call reads none; Sched_broken_no_poll_cap and
       Sched_broken_poll_once seed faults of the hand-out; the README's table maps the
       scheduler's POLL and HAND_OUT steps to actions; AlarmEarliest leaves the calls of the
-      mandatory queue out, and no case has a second deadline behind more than POLL of
-      mandatory work; Sched_broken_quantum_short. SchedPair.tla compares executions that
-      differ by hand-out, and its configurations grant 16 and 32 under POLL 32, so neither
-      execution draws: the witness needs a draw that returns a part of its window.
+      mandatory queue out, and no case has a deadline behind due scopes and more than POLL of
+      mandatory work; Sched_broken_quantum_short. New broken configurations: a window filled
+      without the load, a draw for a unit that the call cannot pay, a scope expired without
+      arming. The model draws where a unit does not fit and knows no charging mode.
+      SchedPair.tla compares executions that differ by hand-out and excludes stops, and its
+      configurations grant 16 and 32 under POLL 32, so neither execution draws: it gains a run
+      stopped inside a call against an uncut one at the same spend, compared in books,
+      cursors, worker and the decisions after resuming.
     - What reads them: the trace generator's action vocabulary (tools/gen/sched_traces.rb),
       the replay adapter and worker doubles of the scheduler's tests, which refuse a
       hand-out above POLL, and the bounded check of the hand-out with its seed
       (runtime/test/cbmc).
     - spec/sched: the turn loop caps a hand-out at POLL (runs, ends, the column lf,
-      poll_distance); a window that ends where a run does not fit, with what it has left
-      returned, is no transition; variant_no_poll hands a worker the whole credit, which is the
-      design, and is restated as a window drawn without a poll.
+      poll_distance); a draw is no transition; variant_no_poll hands a worker the whole
+      credit, which is the design, and is restated as a window filled without a poll.
     - spec/isa: the interpreter's results lack stopped.
-    - spec/budget: B's parts lack the draw, and E the end of a call whose poll found the flag;
-      the cycle table and the derivation of a bound are budget_spec_board_cycle_table's.
+    - spec/budget: B and E are not stated over consecutive polls and from the last poll to the
+      return; B's parts lack the draw, and E the end of a call whose poll found the flag; the
+      spec holds a copy of Q; the cycle table and the derivation of a bound are
+      budget_spec_board_cycle_table's.
     - spec/image and spec/trace: the cost profile's number, its refusals and their fixtures,
       when plan row M2.14 changes POLL or Q.
     - spec/trace: no layout changes; its comments and rules on where a run polls are read
       again against a stop that a worker's poll finds.
+    - spec/ownership: a comment has a running borrower end at its next stop poll, where the
+      run returns at that poll and the next entry's observation and an expiry tranche end it;
+      checked against the shared expiry trace before the relation is changed.
     """).
 }

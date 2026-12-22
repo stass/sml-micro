@@ -8,6 +8,8 @@ item(id: :poll_boundary_overhead, title: "Leaving and re-entering interpret at e
        verdict: :refuted, evidence: "records:measurements/2026-12-22-alif-fuel-and-poll.md@1d1c420: Alif DevKit-E7 (AE302F80F55D5LE, M55-HP), eight compiled programs, everything in ITCM and DTCM, tail calls: by block 118 cycles a poll against 175, by step 79 against 139; 25.7% over no fuel at 32 against 32.2%.").
   idea(name: :one_pass_per_hand_out, claim: "Polling and handing out in one pass of the scheduler in the middle of a turn, where it now makes two, removes at least half of the 410 cycles the engine spends on a poll; the engine rows of the measurement before and after settle it",
        verdict: :untested, evidence: "").
+  idea(name: :window_tail_per_step, claim: "With a draw only where a step does not fit, the steps that block charging pays one by one at the end of a window cost at most 3 points of the cycles of the interpreter without fuel at POLL 32, so the common place of a poll leaves POLL at the figure that a draw at the run that does not fit would give it under design 16's overhead rule; the benchmark set by direct calls under one quantum at POLL 16, 32 and 64 and under one window (plan row M2.11 on the hosts, A1.5c and N1.5c on the boards), beside the 18.3% of the scratch interpreter that draws where a run does not fit, settles it",
+       verdict: :untested, evidence: "").
   body(text: """
     records:studies/2026-12-16-fuel-accounting.md@e6a4038: SMLMicro polls every 32 fuel or fewer, 30 to 100 times more often than Chez Scheme
     (min(timer, 1000) ticks) or BEAM (4000 reductions), and each poll returns from interpret to
@@ -24,9 +26,13 @@ item(id: :poll_boundary_overhead, title: "Leaving and re-entering interpret at e
     every POLL. If the 5% bound is missed, the two cheap options stay a larger POLL (design 11
     bounds the stop interval by POLL times R) and inlining interpret into the turn.
 
-    Design 9 and 11 take the poll in place: a worker spends its quantum in windows of at most
-    POLL and reads the stop flag at each draw, and a turn is one call of its worker. Plan rows
-    M2.11 and M2.12 build it and M2.13 makes a pass straight; A1.5c and N1.5c measure the
-    engine rows that settle poll_at_check_point_in_place and one_pass_per_hand_out.
+    Design 9 and 11 take the poll in place: a worker pays from a window of at most POLL and
+    reads the stop flag at each draw, where a unit does not fit the window, at the same fuel
+    counts in both charging modes; a turn is one call of its worker. Plan rows M2.11 and M2.12
+    build it and M2.13 makes one decision after each answer and each observation; A1.5c and
+    N1.5c measure the rows that settle poll_at_check_point_in_place, window_tail_per_step and
+    one_pass_per_hand_out. The place of a draw moves to the run that does not fit only if a
+    board's record shows the common place holding POLL above the figure the other place would
+    give it (design 11, "Alternatives considered").
     """).
 }

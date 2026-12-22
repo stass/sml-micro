@@ -1,7 +1,7 @@
 item(id: :cheap_polls_review_round2, title: "Polls in place: two contracts of design 11, 13, 14 and 16 are open after the second review", severity: :high) {
   tag(name: :design).
   body(text: """
-    records:reviews/2026-12-22-cheap-polls-design-astra-high-round2.md, the second review of the
+    records:reviews/2026-12-22-cheap-polls-design-astra-high-round2.md@8ab54d1, the second review of the
     revision that hands a turn its whole quantum and polls in place (design 9, 11, 16). It closes
     the first review's findings on the payment after a draw and on the selection before a GRANT
     return, and leaves two rated high. Plan rows M2.11 to M2.13 wait for both.
@@ -48,4 +48,5 @@ item(id: :cheap_polls_review_round2, title: "Polls in place: two contracts of de
       holds a copy of Q.
     - No negative build case is named for a second load of the flag inside the reader.
     """).
+  closed(as: :done, note: "Answered by the revision that merges the two designs of polls in place (records:design-proposals/2026-12-22-cheap-polls-fable.md@8ab54d1 is the other). High: the alarm has one rule in one place (design 14, The alarm), applied before every call and by the operation that changes the first scope deadline, and the delay of a scope behind due ones is stated; B is the most uncharged work between two consecutive polls of a run and E between its last poll and its return, whatever makes the polls and whatever the reason of the return (design 16). Medium: plan rows M2.12 and M2.13 each name their own tests, the replay's wait for trace_load_replay and the alarm's engine test at M9b; design 9's test of 40 steps uses steps that can fault and a YIELD; a named test configuration forces two draws; the overhead rule chooses POLL in the worker alone and then Q under the engine, over powers of two, on cycles summed over the set; the schedules of both charging modes run in a configuration that admits every image in both. Low: design 9's summaries and design 11's security paragraph state the window's rule; a trace build's write-back is in design 11's costs; a call's first window is stated; a second load inside the reader has its negative compile test; spec/ownership's comment and spec/budget's copy of Q are in window_specs_lag. A run after the clock's end stays with trace_run_after_end.").
 }

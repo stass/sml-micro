@@ -7,7 +7,7 @@ item(id: :stop_bound_two_origins, title: "A board's stop bound is counted from t
     request, and names the longest step. If they are two figures, each needs its own name, and
     the one from the deadline is the whole request-to-return bound plus the board's delay before
     the request; neither is the p99 from input to handler that design 16 also asks of a board.
-    Found by records:reviews/2026-12-22-cheap-polls-design-astra-high.md, finding 12, which
+    Found by records:reviews/2026-12-22-cheap-polls-design-astra-high.md@8ab54d1, finding 12, which
     its reviewer marks as unsure.
     """).
 }
