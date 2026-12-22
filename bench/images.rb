@@ -20,7 +20,12 @@ require_relative 'run'
 
 module BenchImages
   SECONDS = 120
-  COUNTED = /\Areturned (?<word>\h{8}) fuel \d+ .* steps (?<steps>\d+)\n\z/
+  COUNTED = /\Areturned (?<word>\h{8}) fuel \d+ [^\n]* steps (?<steps>\d+)\n(?<listing>.*)\z/m
+
+  # One counted run whose result is the check value: the image's file, the
+  # word the program returned, the steps it took and the counter's listing,
+  # empty unless the run asked for it.
+  Counted = Data.define(:image, :word, :steps, :listing)
 
   # One program's row: its name as a C identifier, its image's file, the
   # word it returned on this host and the steps it took.
@@ -33,12 +38,14 @@ module BenchImages
     BenchRun.benchmark(found)
   end
 
-  def row(name, count, tools, dir)
-    bench = program(name)
+  # The run of bench at count, built into dir, by the bench counter given
+  # flags.
+  def counted(bench, count, tools, dir, *flags)
+    name = bench.name
     image = BenchRun.image(bench, tools, File.join(dir, bench.stem), count, BenchRun.source_dir(bench), timeout: SECONDS)
     raise BenchRun::Error, "#{name}: #{image.inspect}" unless image.is_a?(String)
 
-    run = BenchRun.attempt(BenchRun::Command.new(argv: [tools[:counter], image], chdir: dir), log: "#{image}.run", timeout: SECONDS)
+    run = BenchRun.attempt(BenchRun::Command.new(argv: [tools[:counter], *flags, image], chdir: dir), log: "#{image}.run", timeout: SECONDS)
     raise BenchRun::Error, "#{name}: the counter did not end in #{SECONDS} s" unless run.status
 
     got = run.status.success? && COUNTED.match(run.stdout.to_s) or raise BenchRun::Error, "#{name}: no counted result (log #{image}.run.out)"
@@ -46,7 +53,15 @@ module BenchImages
     want = bench.workload.check_value(count)
     raise BenchRun::Error, "#{name}: returned #{BenchRun.signed32(word)}, not #{want}" unless BenchRun.signed32(word) == want
 
-    Row.new(name: bench.stem, image: File.basename(image), word:, steps: Integer(got[:steps], 10))
+    Counted.new(image:, word:, steps: Integer(got[:steps], 10), listing: got[:listing])
+  end
+
+  def row(name, count, tools, dir)
+    bench = program(name)
+    run = counted(bench, count, tools, dir)
+    raise BenchRun::Error, "#{name}: output after the result line" unless run.listing.empty?
+
+    Row.new(name: bench.stem, image: File.basename(run.image), word: run.word, steps: run.steps)
   end
 
   def source(rows)

@@ -3252,7 +3252,8 @@ Run from repo root.
   `make measure-nrf54l15 NRF54L15_CONFIG=FILE`, w/ `BUILD=... CC=...
   ARM_TOOLCHAIN=... DUNE=...` (`ROUNDS=5`, some 10 min; reports + tables
   to stdout). Legs: `measure-tools` (smlmc, `bench_counter` = `bench_runner.c`
-  over `smlmicro_counting`, adds "steps N"); `bench/images.rb` (images +
+  over `smlmicro_counting`, adds "steps N", w/ `--starts` lists the code);
+  `bench/images.rb` (images +
   `BUILD/programs/BOARD/programs.c`, `#embed`, result + steps from the
   host's run, result = the benchmark's check value); target
   `{alif_hp,nrf54l15}_programs` in `BUILD/runtime/<board>-programs` (CMake
@@ -3691,11 +3692,23 @@ Run from repo root.
   process + compares the value w/ the C version's (`bench/<b>/<b>.c`, count
   as its one argument, exit 2 on a bad count). Numbers = interim,
   interpreter only.
+* **Count each instruction's starts** (`bench/starts.rb`; tuning programs
+  only, a held-out name is refused): `make measure-tools BUILD=...`, then
+  `ruby bench/starts.rb $BUILD OUT [NAME...]` (all: under a minute on the
+  Mac, most of it Tak) -> `OUT/NAME.starts`, a line `PC MNEMONIC A B IMM
+  FIELD STARTS` per instruction of the image (prefix folded in, absent operand
+  0, 0 starts listed too), written only when the check value is right and the
+  starts add up to the run's steps. For a tool: `BenchStarts.count`.
+  By hand: `$BUILD/runtime/plain/test/bench_counter --starts IMG`, also for a
+  program that faults (never a held-out one). Each program runs at
+  its smallest count. Tests: ctest
+  `bench_counter_starts` + two seeds over `starts.img`
+  (`bench_runner_images.c`), `bench/test_run.rb`. Timing builds: the runner's
+  object without debug info must stay the same (`-g0`, `cmp`).
 * **Bound an emission change by executed instructions before building it.**
-  Per-PC counts (the records' counting runner,
-  `records:measurements/2026-12-19-host-bench-diagnosis-mac/scripts/make_count_runner.rb`)
-  joined w/ `smlmc build --listing` (PCs global, `function N name: entry
-  PC`) give what a change to jumps could remove: e.g.
+  Per-PC counts (`bench/starts.rb`; the scripts named here read `PC COUNT`:
+  `awk '{print $1, $7}'`) joined w/ `smlmc build --listing` (PCs
+  global, `function N name: entry PC`) give what a change to jumps could remove: e.g.
   `records:measurements/2026-12-20-jump-threading-mac/threadable.rb` (JMPs
   a branch targets, JMP to JMP) and `measure.rb` there (per-iteration
   counts, interleaved timing);

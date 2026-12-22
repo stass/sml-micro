@@ -35,6 +35,9 @@ with the result and the step count of a run on the host
 (`make measure-alif-hp` runs eight tuning programs; `make
 measure-nrf54l15` the seven of them its heap holds).
 
+`starts.rb` writes how often each instruction of a tuning program starts, one
+line for each. It refuses a held-out program.
+
 ## Tuning and held-out programs
 
 Every program of the set but the protocol table's is in one of two groups, so that the interpreter

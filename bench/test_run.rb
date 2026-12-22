@@ -8,11 +8,13 @@
 # pmcstat's print interval), captured on a FreeBSD host; the output of a
 # Benchmarks Game binary-trees program; and the refusals of the Benchmarks
 # Game page reader; the table of groups, what the harness selects from it,
-# and that a report gives no held-out program's own value.
+# and that a report gives no held-out program's own value; which programs'
+# instruction starts are counted, and what the reader of their listing refuses.
 
 require 'minitest/autorun'
 require 'tmpdir'
 require_relative 'run'
+require_relative 'starts'
 
 class TestRun < Minitest::Test
   EVENTS = %w[ex_ret_instr,usr ls_not_halted_cyc,usr].freeze
@@ -156,6 +158,38 @@ class TestRun < Minitest::Test
     group_of = BenchRun.groups(File.read(BenchRun::LIST))
     ported = group_of.keys.select { |name| File.directory?(File.join(BenchRun::REPO, 'bench', name)) }
     assert_equal ported.sort, BenchRun::PROGRAMS.map(&:name).sort
+  end
+
+  # A program is counted only from the tuning group, and an unknown name is
+  # refused as everywhere.
+  def test_starts_of_tuning_programs_only
+    group_of = BenchRun.groups(File.read(BenchRun::LIST))
+    tuning = BenchRun::PROGRAMS.select { |p| group_of[p.name] == 'tuning' }
+    assert_equal tuning, BenchStarts.programs([], group_of)
+    assert_equal %w[tak], BenchStarts.programs(%w[tak], group_of).map(&:name)
+    { %w[tak deltablue] => /\Aheld out, so never counted: deltablue\z/, %w[others] => /no benchmark others/ }.each do |names, message|
+      assert_match message, assert_raises(BenchRun::Error) { BenchStarts.programs(names, group_of) }.message
+    end
+  end
+
+  LISTING = "0 LI 0 0 8 0 1\n2 SUB 0 1 0 0 8\n3 JNZ 0 0 -3 0 8\n5 RET 0 1 0 0 1\n"
+
+  def test_starts_add_up_to_the_steps
+    instructions = BenchStarts.read('loop', LISTING, 18)
+    assert_equal LISTING, instructions.join
+    assert_equal BenchStarts::Instruction.new(3, 'JNZ', 0, 0, -3, 0, 8), instructions[2]
+    { 'a line less' => LISTING.sub(/^2 .*\n/, ''), 'a start less' => LISTING.sub(" 8\n5", " 7\n5"),
+      'nothing' => '' }.each do |why, listing|
+      assert_match(/not the 18 steps/, assert_raises(BenchRun::Error, why) { BenchStarts.read('loop', listing, 18) }.message, why)
+    end
+  end
+
+  def test_starts_refuse_a_malformed_line
+    ['2 SUB 0 1 0 8', '2 SUB 0 1 0 0 8 9', '2 sub 0 1 0 0 8', '2 SUB 0 1 0 0 -8', ''].each do |line|
+      listing = LISTING.sub(/^2 .*$/, line)
+      assert_match(/malformed line/, assert_raises(BenchRun::Error, line) { BenchStarts.read('loop', listing, 18) }.message)
+    end
+    assert_raises(BenchRun::Error, 'a cut last line') { BenchStarts.read('loop', LISTING.chomp, 18) }
   end
 
   def result(name, group, seconds)

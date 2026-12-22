@@ -13,9 +13,21 @@
  * counters, no watchdog.  Built with SMLM_EVERY_DISPATCH, over the runtime
  * that counts, it is the bench counter instead, whose line for a program
  * that ended closes with "steps N", the instructions the run started, the
- * same under every strategy, way of charging and heap size.
+ * same under every strategy, way of charging and heap size.  Given --starts,
+ * the counter then lists the code, one line for each instruction in the
+ * order of the PC, as the runtime's one reader of operands reads it:
+ *
+ *	PC MNEMONIC A B IMM FIELD STARTS
+ *
+ * All but the mnemonic are in decimal, and an operand the opcode does not
+ * have is 0.  PC, in code units, is where the instruction starts, its prefix
+ * included.  IMM and FIELD are the first and the second trailing unit; a
+ * branch's IMM is signed, its delta from the next instruction.  STARTS is how often the instruction
+ * started, 0 where it never did: once for one that faults, and once for one
+ * that a pause or a collection interrupts.  The starts add up to N.
  *
  *	bench_runner IMAGE
+ *	bench_counter [--starts] IMAGE
  *
  * IMAGE is an image as smlmc build writes it, read by the tools' one
  * reader of files under the image cap and by the runtime's container
@@ -46,9 +58,11 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "admission.h"
 #include "container.h"
+#include "instr.h"
 #include "interp.h"
 #include "object.h"
 #include "runner_start.h"
@@ -56,7 +70,13 @@
 #include "smlm_isa.h"
 #include "units.h"
 
+#ifdef SMLM_EVERY_DISPATCH
+#define	TOOL	"bench_counter"
+#define	USAGE	TOOL " [--starts] IMAGE"
+#else
 #define	TOOL	"bench_runner"
+#define	USAGE	TOOL " IMAGE"
+#endif
 
 /* The exit statuses. */
 enum {
@@ -68,6 +88,7 @@ enum {
 /* The entry function: smlmc build places main first. */
 #define	ENTRY	UINT32_C(0)
 
+static void	take_starts(int *argc, char ***argv);
 static int	run(const runner_lent_t *lent, size_t code_bytes);
 static int	runner(const uint8_t *bytes, size_t size);
 
@@ -78,8 +99,9 @@ main(int argc, char *argv[])
 	size_t cap;
 	int status;
 
+	take_starts(&argc, &argv);
 	if (argc != 2) {
-		fputs("usage: " TOOL " IMAGE\n", stderr);
+		fputs("usage: " USAGE "\n", stderr);
 		return (STATUS_USAGE);
 	}
 	if (!image_cap(TOOL, &cap) ||
@@ -142,6 +164,20 @@ runner(const uint8_t *bytes, size_t size)
 /* How many times the instruction at each code unit was started. */
 static smlm_pc_counts_t starts_by_unit;
 
+/* Whether the code is listed with them. */
+static bool starts_listed;
+
+/* Takes --starts, where the counter was given it, from the arguments. */
+static void
+take_starts(int *argc, char ***argv)
+{
+	if (*argc < 2 || strcmp((*argv)[1], "--starts") != 0)
+		return;
+	starts_listed = true;
+	(*argc)--;
+	(*argv)++;
+}
+
 static void
 steps_init(size_t code_bytes)
 {
@@ -159,6 +195,11 @@ call(smlm_process_t *process, uint32_t quantum)
 {
 	smlm_call_work_t work;
 
+#ifdef SMLM_RUNNER_SEED_LAST_CALL
+	/* The seeded fault: only the last call's starts are kept. */
+	memset(starts_by_unit.counts, 0,
+	    starts_by_unit.units * sizeof(*starts_by_unit.counts));
+#endif
 	return (smlm_interpret_by(SMLM_DISPATCH_SWITCH, process,
 	    smlm_fuel(quantum), &work, &starts_by_unit));
 }
@@ -170,11 +211,62 @@ steps_print(void)
 
 	for (uint32_t unit = 0; unit < starts_by_unit.units; unit++)
 		steps += starts_by_unit.counts[unit];
-	free(starts_by_unit.counts);
 	printf(" steps %llu", (unsigned long long)steps);
 }
 
+/* The units from the start of instr to the start of the next instruction. */
+static uint32_t
+units_of(const smlm_test_instr_t *instr)
+{
+#ifdef SMLM_RUNNER_SEED_PREFIX
+	/* The seeded fault: a prefix is taken for an instruction. */
+	return (1 + instr->trailing.unit);
 #else
+	return (instr->units);
+#endif
+}
+
+/*
+ * Lists code with its starts.  The functions of admitted code tile it, so
+ * each instruction starts where the one before it ends.
+ */
+static void
+starts_list(const smlm_code_t *code)
+{
+	smlm_test_instr_t instr;
+	uint32_t pc;
+
+	for (pc = 0; pc < starts_by_unit.units; pc += units_of(&instr)) {
+		if (!smlm_test_instr_at(code, pc, &instr)) {
+			fprintf(stderr, TOOL ": no instruction at %lu\n",
+			    (unsigned long)pc);
+			exit(STATUS_USAGE);
+		}
+		printf("%lu %s %lu %lu %ld %lu %llu\n", (unsigned long)pc,
+		    instr.opcode.mnemonic, (unsigned long)instr.a,
+		    (unsigned long)instr.b, (long)instr.imm,
+		    (unsigned long)instr.field,
+		    (unsigned long long)starts_by_unit.counts[pc]);
+	}
+}
+
+/* Lists the code when asked to and gives the counts back. */
+static void
+starts_end(const smlm_code_t *code)
+{
+	if (starts_listed)
+		starts_list(code);
+	free(starts_by_unit.counts);
+}
+
+#else
+
+static void
+take_starts(int *argc, char ***argv)
+{
+	(void)argc;
+	(void)argv;
+}
 
 static void
 steps_init(size_t code_bytes)
@@ -193,12 +285,18 @@ steps_print(void)
 {
 }
 
+static void
+starts_end(const smlm_code_t *code)
+{
+	(void)code;
+}
+
 #endif
 
 /*
  * Starts the process of lent, of code_bytes of code, at ENTRY and runs it to
  * its end, one turn's quantum per call.  Returns the exit status, its line
- * printed.
+ * and the counter's listing printed.
  */
 static int
 run(const runner_lent_t *lent, size_t code_bytes)
@@ -258,5 +356,6 @@ run(const runner_lent_t *lent, size_t code_bytes)
 	    (unsigned long long)smlm_objects_collections(objects).count);
 	steps_print();
 	putchar('\n');
+	starts_end(lent->code);
 	return (STATUS_ENDED);
 }

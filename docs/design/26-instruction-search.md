@@ -62,7 +62,7 @@ In this section a *program family* is the benchmark set's: programs that share a
 | Input | From |
 |---|---|
 | The tuning programs, their program families, and each program's image, work and check value | The table of `bench/README.md` and the benchmark harness, through the code that `bench/run.rb` uses |
-| The instructions of an image's code with their starts | A counting build of the benchmark runner in the host test build. It counts with the interpreter's own counter of instruction starts and writes, when the program has ended with the right check value, one line for each instruction: its PC, its opcode, its operands and its starts |
+| The instructions of an image's code with their starts | A counting build of the benchmark runner in the host test build. It counts with the interpreter's own counter of instruction starts and writes, when the program has ended, one line for each instruction: its PC, its opcode, its operands and its starts. The harness keeps them only when the result is the check value and the starts add up to the steps of the run |
 | Which operand of an opcode is a slot read, a slot written or a branch delta | The checked model of `spec/isa`, through the reader that `tools/gen` uses. The tool has no instruction table of its own |
 
 The counting build is the one thing built for the search. The runner's timing builds carry no counter and do not change, and neither does the compiler. The listing is not an input, since section 17 keeps it for readers. The report goes to the records repository.

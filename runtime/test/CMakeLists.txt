@@ -771,22 +771,13 @@ foreach(seed_case IN ITEMS "resolve_twice|test_window_every_start_and_width"
 	endif()
 endforeach()
 
-# The bench counter: the bench runner over the runtime that counts the
-# instructions a run starts, for a board's measurement of cycles per step.
-# Built only when that measurement asks for it.
-add_executable(bench_counter EXCLUDE_FROM_ALL bench_runner.c runner_start.c)
-target_include_directories(bench_counter PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_compile_definitions(bench_counter PRIVATE SMLM_EVERY_DISPATCH)
-target_link_libraries(bench_counter PRIVATE smlm_section_file
-    smlmicro_counting smlm_tables)
-
 # The bench runner (bench_runner.c), which times nothing itself: a harness
 # times it running a benchmark's image.  A program of the host test build,
 # never installed or staged beside the tools, built once for each dispatch
 # strategy against an archive with the definitions of smlmicro, the archive
 # that ships, but that strategy.  Its tests run, under each strategy, an
 # image that returns 42 and a malformed image the container reader refuses,
-# both written by bench_runner_images.c.
+# written by bench_runner_images.c.
 add_executable(bench_runner_images bench_runner_images.c)
 target_include_directories(bench_runner_images PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
@@ -823,6 +814,45 @@ foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
 	if(SMLM_SANITIZE)
 		set_tests_properties(${name}_returns
 		    ${name}_refuses_malformed PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
+# The bench counter: the bench runner over the runtime that counts the
+# instructions a run starts, for a board's measurement of cycles per step
+# and for the listing of a benchmark's code with each instruction's starts.
+# Its test lists starts.img, whose starts are known by hand.
+# Each seed's test expects the listing its seeded fault gives: an instruction
+# with a prefix listed twice, and the starts of the last call alone.
+set(starts_ended "faulted divide_by_zero fuel 27007 heap_bytes 4194304 collections 0 objects_allocated uncounted")
+string(CONCAT starts_listed
+    "^${starts_ended} steps 15006\n"
+    "0 LI 0 0 3000 0 1\n2 LI 1 0 0 0 1\n4 LI 2 0 1 0 1\n"
+    "6 CALL 4 0 1 0 3000\n8 SUB 0 2 0 0 3000\n9 MOV 16 0 0 0 3000\n"
+    "11 JNZ 0 0 -7 0 3000\n13 JNZ 1 0 2 0 1\n15 YIELD 0 0 0 0 1\n"
+    "16 DIVU 2 1 0 0 1\n17 RET 0 1 0 0 0\n18 RET 0 0 0 0 3000\n$")
+set(starts_listed_seed_prefix
+    "\n9 MOV 16 0 0 0 3000\n10 MOV 0 0 0 0 0\n11 JNZ ")
+set(starts_listed_seed_last_call
+    " steps 1\n0 LI 0 0 3000 0 0\n.*\n16 DIVU 2 1 0 0 1\n")
+foreach(seed IN ITEMS "" _seed_prefix _seed_last_call)
+	set(name bench_counter${seed})
+	add_executable(${name} bench_runner.c instr.c runner_start.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_compile_definitions(${name} PRIVATE SMLM_EVERY_DISPATCH)
+	if(seed)
+		string(TOUPPER "SMLM_RUNNER${seed}" seed_macro)
+		target_compile_definitions(${name} PRIVATE ${seed_macro})
+	endif()
+	target_link_libraries(${name} PRIVATE smlm_section_file
+	    smlmicro_counting smlm_tables)
+	add_test(NAME ${name}_starts COMMAND ${name} --starts
+	    ${bench_images}/starts.img)
+	set_tests_properties(${name}_starts PROPERTIES
+	    FIXTURES_REQUIRED bench_images
+	    PASS_REGULAR_EXPRESSION "${starts_listed${seed}}")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name}_starts PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
 endforeach()
