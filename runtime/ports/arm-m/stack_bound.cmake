@@ -40,6 +40,10 @@ function(smlm_stack_bound firmware)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "SEED" "MCPU;VECTORS;STACK;SWITCH"
 	    "")
 	set(report ${CMAKE_CURRENT_BINARY_DIR}/${firmware}.stack)
+	# The relocation records the linker resolved are kept in the ELF, in
+	# sections that are not loaded: they say which functions' addresses
+	# the image holds.
+	target_link_options(${firmware} PRIVATE -Wl,--emit-relocs)
 	set(switch)
 	if(arg_SWITCH)
 		set(switch --switch ${arg_SWITCH})

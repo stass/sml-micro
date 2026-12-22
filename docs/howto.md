@@ -3151,12 +3151,19 @@ Run from repo root.
   script with `--orphan-handling=error` must place `.stack_sizes`. The
   nRF54L15's stack sizes (`nrf54l15_sections.ld`) are the largest bound
   rounded up to 512 bytes; when a bound passes its stack, raise the size.
-  Trap (`undeclared_target`): an address is taken when a data word holds
-  it (non-code sections; in code only the `$d`-marked literal pools and
-  tables) or a movw/movt pair builds it; never scan instruction words, a
-  pair of Thumb halfwords (`ldr.w r0, [r9]` = `0x0000f8d9`) spells a
-  function's address; movw/movt are matched predicated too (`movwne`
-  in an IT block).
+  Trap (`undeclared_target`): an address is taken only where a relocation
+  of a loaded section names a function symbol (`ABS32`, `REL32`,
+  `TARGET1`, `THM_MOVW_ABS_NC`, `THM_MOVT_ABS`; `THM_CALL`, `THM_JUMP24`,
+  `THM_JUMP19` are calls), so `smlm_stack_bound` links with
+  `-Wl,--emit-relocs` (kept in unloaded `.rel.*` sections; the loaded
+  bytes are unchanged). Never scan bytes for addresses: a `.rodata`
+  switch table word (`0x00010201`) and a pair of Thumb halfwords
+  (`ldr.w r0, [r9]` = `0x0000f8d9`) each equaled a function's address.
+  Refused (exit 2, plain message): an ELF w/o relocation sections for a
+  loaded section, RELA, a loaded (dynamic) relocation table, a relocation
+  kind in neither set (add it to `ADDRESS_KINDS` or `BRANCH_KINDS` w/ a
+  comment naming it), code named by a section symbol or label. Not seen:
+  an `adr`/`add pc` address an assembler resolves in its own section.
 * Stack bound exception frame: 172 bytes = `PushStack` (Armv8-M
   ARM DDI0553 B.z, E2.1.335, p. 2061: 0x20 + 0x48 FP caller + 0x40 FP
   callee with FPCCR_S.TS, frame pointer aligned down to 8; PDF SHA-256

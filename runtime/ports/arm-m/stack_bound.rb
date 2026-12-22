@@ -6,9 +6,11 @@
 # toolchain wrote for the linked ELF: each function's frame from
 # .stack_sizes (clang's -fstack-size-section), the call edges from
 # llvm-objdump's disassembly, the exception handlers from the vector table,
-# and the musttail calls from the optimized IR of the sources that use them.
-# It takes the deepest path from the reset handler and from each handler,
-# lets every handler preempt the others once, and refuses:
+# the functions whose addresses the image holds from the relocation records
+# the linker kept (--emit-relocs), and the musttail calls from the optimized
+# IR of the sources that use them.  It takes the deepest path from the reset
+# handler and from each handler, lets every handler preempt the others
+# once, and refuses:
 #
 #   recursion            a cycle through a call that keeps its frame;
 #   unproven_tail_cycle  a cycle of jumps the IR does not show as musttail
@@ -16,8 +18,9 @@
 #                        in this build and a call in another);
 #   undeclared_indirect  a call or jump through a register in a function
 #                        the target file gives no targets for;
-#   undeclared_target    a function whose address the image holds that no
-#                        line of the target file names;
+#   undeclared_target    a function whose address a relocation of the
+#                        loaded image puts into a word or a movw and movt
+#                        pair that no line of the target file names;
 #   ambiguous_caller     a target file line naming a register caller whose
 #                        name more than one linked function has;
 #   missing_stack_record a function of ours with no frame size;
@@ -27,6 +30,13 @@
 #   undecoded_code       an instruction the disassembler could not decode;
 #   branch_into_function a branch to the middle of another function;
 #   stack_below_bound    a stack configured smaller than its bound.
+#
+# An address is taken only where the linker resolved a relocation that
+# materializes it, so a constant that happens to equal a function's address
+# takes nothing.  An ELF with no relocation records for its loaded image, a
+# dynamic relocation table, a relocation of the loaded image of a kind the
+# bound does not classify, and a relocation that names code by a symbol
+# that is no function are refused.
 #
 # Every input is untrusted: the ELF is read with every offset and count
 # checked, and every input is bounded in size.
@@ -49,6 +59,7 @@ module StackBound
   MAX_INPUT_BYTES = 64 * 1024 * 1024
   MAX_SECTIONS = 4096
   MAX_SYMBOLS = 1_000_000
+  MAX_RELOCATIONS = 1_000_000
   MAX_FRAME_BYTES = 1024 * 1024
   MAX_DISASSEMBLY_LINES = 4_000_000
 
@@ -63,18 +74,22 @@ module StackBound
   end
 
   # The facts of one linked ELF the bound needs: its functions, their
-  # frames, and the bytes and addresses of its symbols.
+  # frames, the bytes and addresses of its symbols, and the relocations of
+  # its loaded image.
   class Elf
-    Section = Data.define(:name, :type, :flags, :addr, :offset, :size, :link)
+    Section = Data.define(:name, :type, :flags, :addr, :offset, :size,
+                          :link, :info)
     Symbol = Data.define(:name, :value, :size, :type, :section)
+    Relocation = Data.define(:place, :kind, :symbol)
 
-    PROGBITS = 1
+    SYMTAB = 2
+    RELA = 4
     NOBITS = 8
+    REL = 9
     ALLOC = 2
     EXECINSTR = 4
-    SYMTAB = 2
-    MAPPING = /\A\$[adt](?:\.|\z)/
     FUNC = 2
+    SECTION = 3
 
     def initialize(bytes)
       raise Error, "ELF larger than #{MAX_INPUT_BYTES} bytes" if bytes.bytesize > MAX_INPUT_BYTES
@@ -82,6 +97,7 @@ module StackBound
       @bytes = bytes
       check_header
       @sections = read_sections
+      @symtab = @sections.index { |s| s.type == SYMTAB }
       @symbols = read_symbols
     end
 
@@ -137,49 +153,75 @@ module StackBound
       frames
     end
 
-    # Every aligned word the image loads as data: each word of a loaded
-    # section that holds no code (constants, initialized data, the vector
-    # table), and in a code section each word its mapping symbols mark as
-    # data (literal pools, tables).  The words of instructions are left
-    # out: a pair of Thumb halfwords can spell any address.
-    def data_words
-      @sections.each_with_index.flat_map do |section, index|
-        next [] unless section.type == PROGBITS && (section.flags & ALLOC).positive?
-
-        ranges = (section.flags & EXECINSTR).zero? ? [[0, section.size]] : data_ranges(section, index)
-        ranges.flat_map { |from, to| aligned_words(section, from, to) }
+    # The relocations the linker resolved in the loaded image, from the
+    # REL sections --emit-relocs keeps: one per place, with its kind and
+    # its symbol.  The relocations of sections that are not loaded (debug
+    # information, .stack_sizes) put nothing into the image and are left
+    # out.  A relocation table that is itself loaded is a dynamic one,
+    # which a static firmware has none of.
+    def relocations
+      tables = @sections.select { |s| s.type == REL || s.type == RELA }
+                        .select { |table| loaded?(relocated(table)) }
+      if tables.empty?
+        raise Error, "the ELF has no relocation sections for its loaded " \
+                     "image (link with --emit-relocs)"
       end
+      count = tables.sum { |table| table.size / 8 }
+      if count > MAX_RELOCATIONS
+        raise Error, "#{count} relocations exceed #{MAX_RELOCATIONS}"
+      end
+
+      tables.flat_map { |table| read_relocations(table) }
     end
+
+    # Whether a symbol lies in a section of code.
+    def code?(symbol)
+      section = @sections[symbol.section] if symbol.section < @sections.size
+      !section.nil? && (section.flags & EXECINSTR).positive?
+    end
+
+    def section_symbol?(symbol) = symbol.type == SECTION
 
     private
 
-    # The offsets [from, to) of a code section that hold data.  A mapping
-    # symbol ($d data, $t Thumb, $a Arm) marks the kind of the bytes from
-    # its address to the next one's; bytes before the first mark, or in a
-    # section with none, are taken as data, so a missing mark can only
-    # widen what counts as data.
-    def data_ranges(section, index)
-      kinds = @symbols.select { |s| s.section == index && s.name.match?(MAPPING) }.group_by do |s|
-        at = s.value - section.addr
-        raise Error, "mapping symbol #{s.name} lies outside #{section.name}" if at.negative? || at > section.size
+    # The section a relocation table applies to.
+    def relocated(table)
+      return @sections[table.info] if table.info < @sections.size
 
-        at
+      raise Error, "#{table.name} applies to section #{table.info}, " \
+                   "which the ELF does not hold"
+    end
+
+    def loaded?(section) = (section.flags & ALLOC).positive?
+
+    def read_relocations(table)
+      if loaded?(table)
+        raise Error, "#{table.name} is a loaded, dynamic relocation table"
       end
-      marks = kinds.map { |at, all| [at, all.any? { |s| s.name[1] == "d" }] }.sort_by(&:first)
-      marks.unshift([0, true]) unless marks.first&.first&.zero?
-      marks.each_with_index.filter_map do |(at, data), i|
-        [at, marks[i + 1]&.first || section.size] if data
+      if table.type == RELA
+        raise Error, "#{table.name} holds RELA relocations; " \
+                     "the stack bound reads only REL"
+      end
+      unless table.link == @symtab
+        raise Error, "#{table.name} uses section #{table.link} " \
+                     "as its symbol table, not the symbol table"
+      end
+      unless (table.size % 8).zero?
+        raise Error, "#{table.name} is not a whole number of entries"
+      end
+
+      words = slice(table.offset, table.size).unpack("V*")
+      words.each_slice(2).map do |place, info|
+        Relocation.new(place:, kind: info & 0xff,
+                       symbol: symbol_at(info >> 8, table, place))
       end
     end
 
-    # The words at aligned addresses wholly inside offsets [from, to) of
-    # a section.
-    def aligned_words(section, from, to)
-      first = (section.addr + from + 3) & ~3
-      count = (section.addr + to - first) / 4
-      return [] unless count.positive?
+    def symbol_at(index, table, place)
+      return @symbols[index - 1] if index.between?(1, @symbols.size)
 
-      slice(section.offset + first - section.addr, count * 4).unpack("V*")
+      raise Error, "#{table.name} at 0x#{place.to_s(16)} names symbol " \
+                   "#{index}, which the symbol table does not hold"
     end
 
     def check_header
@@ -202,15 +244,16 @@ module StackBound
 
       raw = (0...shnum).map { |i| slice(shoff + i * 40, 40).unpack("V10") }
       names = raw[shstrndx]
-      raw.map do |name, type, flags, addr, offset, size, link|
+      raw.map do |name, type, flags, addr, offset, size, link, info|
         Section.new(name: string(names[4], names[5], name), type:, flags:, addr:,
-                    offset: type == NOBITS ? 0 : offset, size:, link:)
+                    offset: type == NOBITS ? 0 : offset, size:, link:, info:)
       end
     end
 
     def read_symbols
-      table = @sections.find { |s| s.type == SYMTAB }
-      raise Error, "the ELF has no symbol table" if table.nil?
+      raise Error, "the ELF has no symbol table" if @symtab.nil?
+
+      table = @sections[@symtab]
       raise Error, "symbol table's string table out of range" unless table.link < @sections.size
 
       strings = @sections[table.link]
@@ -268,35 +311,61 @@ module StackBound
     end
   end
 
-  # The starts of the functions whose address the image holds: a Thumb
-  # address as a data word or built in a register.  Any call through a
-  # register can reach only these.  An address formed relative to the pc
-  # (adr, add from pc, a relative data word) is outside what this sees;
-  # the absolute-addressed builds here form none for a function.
-  def self.address_taken(words, instructions, starts)
-    (words + built_constants(instructions)).select(&:odd?).map { |word| word & ~1 }
-                                           .select { |start| starts.include?(start) }.to_set
-  end
+  # The relocation kinds that put a symbol's address into the image.
+  ADDRESS_KINDS = Set[
+    2,  # R_ARM_ABS32: a data word
+    3,  # R_ARM_REL32: a word relative to its place, which code adds back
+    38, # R_ARM_TARGET1: a data word, as a static link resolves it
+    47, # R_ARM_THM_MOVW_ABS_NC: the low half, by movw
+    48  # R_ARM_THM_MOVT_ABS: the high half, by movt
+  ].freeze
+  # The relocation kinds of calls and branches: the disassembly reads them
+  # as edges, and none hands an address on.
+  BRANCH_KINDS = Set[
+    10, # R_ARM_THM_CALL: bl
+    30, # R_ARM_THM_JUMP24: b.w
+    51  # R_ARM_THM_JUMP19: a conditional b.w
+  ].freeze
 
-  MOVE_HALF = /\Amov([wt])#{CONDITION}\z/
+  # The starts of the functions whose address the image holds: those the
+  # relocations of an address kind name.  Any call through a register can
+  # reach only these.  A relocation of a kind in neither set is refused.
+  def self.address_taken(elf, by_start)
+    elf.relocations.each_with_object(Set.new) do |relocation, taken|
+      next if BRANCH_KINDS.include?(relocation.kind)
 
-  # The constants movw and movt pairs build: a movt, predicated or not,
-  # completes the last movw of the same register.
-  def self.built_constants(instructions)
-    low = {}
-    instructions.filter_map do |insn|
-      half = insn.mnemonic.match(MOVE_HALF)&.captures&.first
-      register, value = insn.operands.match(/\A(r\d+|ip|lr), #0x(\h+)\z/)&.captures
-      next if half.nil? || register.nil?
-
-      if half == "w"
-        low[register] = value.to_i(16)
-        nil
-      elsif low.key?(register)
-        (value.to_i(16) << 16) | low.delete(register)
+      unless ADDRESS_KINDS.include?(relocation.kind)
+        raise Error, "relocation kind #{relocation.kind} at " \
+                     "#{place(relocation)} is not one the stack bound " \
+                     "classifies"
       end
+      start = function_named(elf, relocation, by_start)
+      taken << start if start
     end
   end
+
+  # The start of the function an address relocation names, or nil when it
+  # names data.  A function symbol names its function wherever it lies; a
+  # relocation that names code by a symbol that is no function (a section
+  # symbol plus an addend, a label) is refused: which function it reaches
+  # is not known.
+  def self.function_named(elf, relocation, by_start)
+    symbol = relocation.symbol
+    if symbol.type == Elf::FUNC
+      start = symbol.value & ~1
+      return start if by_start.key?(start)
+
+      raise Error, "relocation at #{place(relocation)} names " \
+                   "#{symbol.name}, which is no function's start"
+    end
+    return nil unless elf.code?(symbol)
+
+    name = elf.section_symbol?(symbol) ? "a section symbol" : symbol.name
+    raise Error, "relocation at #{place(relocation)} names code by " \
+                 "#{name}, which is no function"
+  end
+
+  def self.place(relocation) = "0x#{relocation.place.to_s(16)}"
 
   # The musttail calls of IR text: caller name to the callee names, and
   # :indirect for a musttail call through a pointer.
@@ -611,10 +680,10 @@ module StackBound
 
   # A finding for each address-taken function that is no exception
   # handler and that no line of the target file names as a target.
-  def self.undeclared_targets(elf, instructions, by_start, targets, vectors)
+  def self.undeclared_targets(elf, by_start, targets, vectors)
     handlers = elf.words(elf.fetch_symbol(vectors)).drop(1).map { |word| word & ~1 }
     declared = targets.values.flatten.to_set
-    (address_taken(elf.data_words, instructions, by_start.keys.to_set) - handlers).filter_map do |start|
+    (address_taken(elf, by_start) - handlers).filter_map do |start|
       name = by_start.fetch(start).name
       next if declared.include?(name)
 
@@ -642,7 +711,8 @@ module StackBound
     musttail = ir_paths.map { |p| musttail_calls(read(p)) }.reduce({}) { |all, one| all.merge(one) { |_, a, b| a + b } }
     targets = options[:targets].map { |p| targets(read(p)) }.reduce({}) { |all, one| all.merge(one) { |_, a, b| a + b } }
     program = Program.new(functions:, frames:, flows:, musttail:, targets:)
-    findings += undeclared_targets(elf, all, by_start, targets, options.fetch(:vectors))
+    findings += undeclared_targets(elf, by_start, targets,
+                                   options.fetch(:vectors))
     findings += program.findings
     return [findings, nil] unless findings.empty?
 
