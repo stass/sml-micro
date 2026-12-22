@@ -1,6 +1,5 @@
 item(id: :builder_run_shape, title: "Whether a build's write phase stays a run of builder instructions or becomes one resumable instruction", severity: :medium) {
   needs(on: :g4_memory_abi_allocation).
-  asks(question: "What keeps the steps of one build together: (a) a straight sequence of instructions that admission checks, with one more instruction to concatenate a list, or (b) an open build as state of the process, as an open region is, with loops allowed inside it and no admission rule? The two reviewers differ; (b) is recommended. Until this is answered no builder instruction is specified (M7.5b onward).").
   tag(name: :design).
   tag(name: :simplify).
   body(text: """
@@ -49,5 +48,9 @@ item(id: :builder_run_shape, title: "Whether a build's write phase stays a run o
     Naming: the design uses "run" for two concepts, a builder run (design 6, Objects come into
     existence at the frontier; design 9, family 50-5F) and a fuel run of plain steps (design 9,
     Runs and advances). If builder runs stay, rename one of the two.
+    Answered by the owner on 21 December 2026: (b), "ok do b" (design 20, Decisions recorded). The
+    open build is state of the process, as an open region is; (a), the straight sequence checked
+    at admission with an instruction to concatenate a list, is rejected. Sections 6, 7 and 9 are
+    revised to it in plan item M7.5b.
     """).
 }
