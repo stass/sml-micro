@@ -38,5 +38,9 @@ item(id: :budget_spec_lags_g4, title: "spec/budget bounds the largest heap objec
     the verifier's, at build, and take nothing on the device. This supersedes the two bits per code
     unit of the second revision above. spec/budget has no admission line yet; when it gains one,
     it is one bit per code unit (records:reviews/2026-12-17-gpt-6.3-astra-g9-revision-and-m51c-design.md@312ccda).
+    The open build (design 6, "An open build") adds saved state to the process block: the
+    destination, the size, the position and the unfinished byte of one unfinished build, beside
+    the pending operation, which is one of five with the bulk write. budget.dl's comment on the
+    pending operation says one of four and its process-block lines have no open build.
     """).
 }

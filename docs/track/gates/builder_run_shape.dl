@@ -52,5 +52,14 @@ item(id: :builder_run_shape, title: "Whether a build's write phase stays a run o
     open build is state of the process, as an open region is; (a), the straight sequence checked
     at admission with an instruction to concatenate a list, is rejected. Sections 6, 7 and 9 are
     revised to it in plan item M7.5b.
+    Revised: design 6 ("An open build"), 7 ("The write is an open build", "A value of many
+    parts"), 8 ("A concatenation has a body too") and 9 (family 50-5F, "Paying a run"). The start
+    bits are cleared by each step that stores a build's bytes. A chunk continues by the kind and PC
+    of the pending bulk write, its own instruction's; nothing compares a step with the reserve,
+    since an open build is no pending operation and records no PC. The builder run is gone as a
+    concept, so "run" in design 9 names the fuel run only.
+    Specs that lag this revision: spec/isa (isa_builders_family_lags_open_build) and spec/budget
+    (budget_spec_lags_g4).
     """).
+  closed(as: :done, note: "Decided by the owner on 21 December 2026 (design 20): (b), the open build as state of the process. Sections 6, 7, 8 and 9 are revised to it and reviewed (records:reviews/2026-12-21-builder-state-design-astra-high.md); plan rows M7.5c to M7.5h follow it.").
 }

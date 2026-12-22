@@ -1,0 +1,12 @@
+item(id: :isa_builders_family_lags_open_build, title: "spec/isa describes the builder family with a discard and a private writer", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    spec/isa/isa.dl states the family 50-5F as "Reserve builder, emit integer, bulk copy, seal,
+    discard. Track the private writer and progress." Design 6 ("An open build") and design 9
+    (family 50-5F) have no discard, name the zero fill, and keep the position and room in the
+    process's open build, which the allocation interface holds. Plan item M7.5c, the first to
+    state builder rows, aligns the family's text with them: the reserves of a region, the heap
+    and a writer, the integer write, the bulk copy, the zero fill and the seal; which rows are
+    collection points, which are plain, and that no verifier rule keeps a build's steps together.
+    """).
+}
