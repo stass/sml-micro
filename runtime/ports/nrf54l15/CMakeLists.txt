@@ -239,6 +239,7 @@ function(smlm_nrf54l15_figures name case port)
 	    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
 	    ${SMLM_CMSIS}/CMSIS/Core/Include)
 	target_include_directories(nrf54l15_${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/test
 	    ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(nrf54l15_${name} PRIVATE smlm_tables
 	    smlm_nrf54l15_test_device)
