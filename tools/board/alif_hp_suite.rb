@@ -21,6 +21,9 @@
 # The line cases run the runner over a console that damages its start line,
 # so what a case sees is the firmware's own check of the line; their seeds
 # are firmwares built without a part of that check.
+#
+# The clock's cases read what the firmwares found, but for the rate, which
+# compares the clock with this host's across the arrival of two marks.
 
 require "optparse"
 require_relative "alif_hp"
@@ -29,19 +32,23 @@ require_relative "board_suite"
 module AlifHpSuite
   extend BoardSuite
 
+  # A run's deadline when its case gives none: those firmwares end their
+  # block in well under a second, and a refused line keeps the runner
+  # listening until then.
+  DEADLINE = 5
+
   # run: what makes the run from the runner's arguments; console: nil for
   # the runner's own, else a lambda from the console's path to the console
-  # the run uses; expect: a check of the report and the Context.
-  Case = Data.define(:name, :firmware, :run, :console, :expect)
+  # the run uses; expect: a check of the report and the Context; seconds:
+  # the run's deadline.
+  Case = Data.define(:name, :firmware, :run, :console, :expect, :seconds) do
+    def initialize(seconds: DEADLINE, **rest) = super
+  end
 
   # What a case's check may use besides its report: the reports of the
   # cases before it by name, its firmware's ELF, and the firmware's
   # directory.
   Context = Data.define(:earlier, :elf, :firmware)
-
-  # A run's deadline: every firmware here ends its block in well under a
-  # second, and a refused line keeps the runner listening until then.
-  DEADLINE = 5
 
   # Longer than the firmware waits for the rest of a line it has begun.
   SPLIT_SECONDS = 0.5
@@ -62,6 +69,45 @@ module AlifHpSuite
       @console.write(bytes.byteslice(0, half))
       @pause.call(SPLIT_SECONDS)
       @console.write(bytes.byteslice(half..))
+    end
+  end
+
+  # The console that keeps every whole line the board sent and this host's
+  # time at its end, for the check of the same case. Each run opens it anew.
+  class Heard
+    attr_reader :lines
+
+    def initialize(open: SerialConsole.method(:open), clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
+      @open = open
+      @clock = clock
+      @lines = []
+    end
+
+    def open(path, **options)
+      @console = @open.call(path, **options)
+      @lines = []
+      @rest = "".b
+      self
+    end
+
+    def read(seconds)
+      @console.read(seconds).tap { |got| take(got) if got }
+    end
+
+    def write(bytes) = @console.write(bytes)
+    def close = @console.close
+
+    # The times of the block's marks.
+    def marks = @lines.filter_map { |line, at| at if line.match?(/\Aout mark \h{16}\z/) }
+
+    private
+
+    def take(bytes)
+      return if bytes.empty?
+
+      now = @clock.call
+      *ended, @rest = (@rest + bytes).split("\n", -1)
+      @lines.concat(ended.map { [_1, now] })
     end
   end
 
@@ -180,15 +226,71 @@ module AlifHpSuite
     outcome(:other_token).call(report) || (report.execution ? "a start line was sent" : nil)
   end
 
+  # How far the two clocks may differ over a run's marks: far more than the
+  # console's jitter, far less than a lost period or a wrong rate.
+  RATE_TOLERANCE = 0.01
+
+  # The seconds between the block's two marks by the board's clock and by
+  # this host's, or nil when either has not two.
+  def marked(report, heard)
+    ticks = outs(report).filter_map { _1[/\Amark (\h{16})\z/, 1]&.hex }
+    hz = word(report, "tick hz")
+    marks = heard.marks
+    return unless hz && ticks.size == 2 && marks.size == 2
+
+    [(ticks[1] - ticks[0]).fdiv(hz), marks[1] - marks[0]]
+  end
+
+  def agree?(board, host) = (board - host).abs <= host * RATE_TOLERANCE
+
+  def rate(report, heard)
+    outcome(:passed).call(report) || marked(report, heard).then do |board, host|
+      next "the block has not two marks" if board.nil?
+
+      agree?(board, host) ? nil : format("%.3f s by the board's clock, %.3f s by the host's", board, host)
+    end
+  end
+
+  # A seed of the rate: both marks came, and the clocks disagree.
+  def rate_off(report, heard)
+    outcome(:passed).call(report) || marked(report, heard).then do |board, host|
+      next "the block has not two marks" if board.nil?
+
+      agree?(board, host) ? "the seed went unnoticed" : nil
+    end
+  end
+
+  # No ready line came, and the firmware said why.
+  def standing_counter(report, heard)
+    not_run(:no_ready).call(report) ||
+      (heard.lines.any? { |line, _| line == "out the counter stands still" } ? nil : "the firmware did not say why")
+  end
+
+  # A case whose check takes the lines heard beside the report.
+  def heard_case(name, firmware, check, seconds: DEADLINE)
+    heard = Heard.new
+    Case.new(name:, firmware:, run: AlifHp::Run.method(:new), console: heard.method(:open), seconds:,
+             expect: ->(report, _) { check.call(report, heard) })
+  end
+
+  # A seeded firmware's own test failed, at the line this names.
+  def failed_at(line)
+    ->(r, _ = nil) { outcome(:failed).call(r) || (word(r, line) ? nil : "it failed at another line than #{line}") }
+  end
+
   SPLIT = ->(path, **options) { Splitting.new(SerialConsole.open(path, **options)) }
 
   def line_case(name, console, firmware: "frame", expect: not_run(:refused))
-    Case.new("line #{name}", firmware, AlifHp::Run.method(:new), console, expect)
+    Case.new(name: "line #{name}", firmware:, run: AlifHp::Run.method(:new), console:, expect:)
   end
 
   def damaged(damage) = replacing(:start, BoardSuite::DAMAGE.fetch(damage))
 
-  def plain_case(name, firmware, expect) = Case.new(name, firmware, AlifHp::Run.method(:new), nil, expect)
+  def plain_case(name, firmware, expect, seconds: DEADLINE)
+    Case.new(name:, firmware:, run: AlifHp::Run.method(:new), console: nil, expect:, seconds:)
+  end
+
+  def start_seed(name, firmware, run, expect) = Case.new(name:, firmware:, run:, console: nil, expect:)
 
   CASES = [
     plain_case("load token", "frame", outcome(:passed)),
@@ -204,9 +306,20 @@ module AlifHpSuite
     line_case("in two parts, seed: no bound", SPLIT, firmware: "frame_seed_no_bound", expect: seed(not_run(:refused))),
     plain_case("start from the vector table", "start", method(:started_from_table)),
     plain_case("start from another image's table", "start_moved", method(:started_from_another_table)),
-    Case.new("start, seed: the runner sets the stack and the entry", "start",
-             other_start(below: SEED_BELOW), nil, seeded_start(STACK_SET)),
-    Case.new("start, seed: no reset after the load", "start_moved", other_start, nil, seeded_start(HALTED_WITH))
+    start_seed("start, seed: the runner sets the stack and the entry", "start",
+               other_start(below: SEED_BELOW), seeded_start(STACK_SET)),
+    start_seed("start, seed: no reset after the load", "start_moved", other_start, seeded_start(HALTED_WITH)),
+    heard_case("counter, seed: the clock never started", "frame_seed_no_clock", method(:standing_counter)),
+    plain_case("startup quiescence", "quiet", outcome(:passed)),
+    plain_case("startup quiescence, seed: the timer not stopped", "quiet_seed_keep_timer",
+               failed_at("lines pending")),
+    plain_case("clock and alarm", "clock", outcome(:passed), seconds: 35),
+    plain_case("clock and alarm, seed: no delta and no exit test", "clock_seed_no_delta", failed_at("near")),
+    plain_case("idle", "idle", outcome(:passed), seconds: 15),
+    plain_case("idle, seed: no deadline set", "idle_seed_no_deadline", failed_at("a millisecond ahead"), seconds: 15),
+    heard_case("clock rate, across wraps", "rate", method(:rate), seconds: 35),
+    heard_case("clock rate, seed: no interrupt without a deadline", "rate_seed_deadline_only", method(:rate_off), seconds: 35),
+    heard_case("clock rate, seed: the tick rate halved", "rate_seed_half_rate", method(:rate_off), seconds: 10)
   ].freeze
 
   # An ELF a check could not read is that case's own failure.
@@ -244,7 +357,7 @@ module AlifHpSuite
 
     config = AlifHp.config(BoardRun.config_text(options[:config]))
     passed = run_cases(CASES, firmware: options[:firmware]) do |c, elf|
-      c.run.call(config:, elf:, logs: options[:logs], deadline: DEADLINE, console: c.console || SerialConsole.method(:open))
+      c.run.call(config:, elf:, logs: options[:logs], deadline: c.seconds, console: c.console || SerialConsole.method(:open))
        .call { AlifHp.print_report(_1) }
     end
     passed ? 0 : 1

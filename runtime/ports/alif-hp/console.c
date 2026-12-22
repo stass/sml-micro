@@ -5,7 +5,7 @@
  */
 
 /*
- * The console, UART4, and the counter its waits are bounded by.
+ * The console, UART4.
  *
  * UART4 is a 16550-style UART with 32-byte FIFOs, its registers a word
  * apart.  Its serial clock is the peripheral bus clock, a quarter of the
@@ -22,10 +22,8 @@
  * character's time, and a stopped UART answers a read of any register with
  * the last value it gave, so its status could report no room for ever.
  *
- * The counter is the universal timer's first channel, run as a free
- * counter with its compares off and every event masked.  Every wait the
- * console makes reads it, never the core's cycle counter, which a debugger
- * that exits stops.
+ * The wait for room in the FIFO is bounded by the clock's counter, never by
+ * the core's cycle counter, which a debugger that exits stops.
  */
 
 #include <stddef.h>
@@ -33,30 +31,8 @@
 
 #include "alif_hp.h"
 #include "alif_hp_port.h"
-#include "utimer.h"
+#include "uart4.h"
 
-/* UART4's registers, a word apart (the manual's Table 14-141). */
-typedef struct {
-	volatile uint32_t	rbr_thr_dll;
-	volatile uint32_t	ier_dlh;
-	volatile uint32_t	iir_fcr;
-	volatile uint32_t	lcr;
-	volatile uint32_t	mcr;
-	volatile const uint32_t	lsr;
-	uint32_t		gap0[25];
-	volatile const uint32_t	usr;
-	uint32_t		gap1[2];
-	volatile uint32_t	srr;
-	uint32_t		gap2[13];
-	volatile uint32_t	dlf;
-} uart_t;
-
-static_assert(offsetof(uart_t, lsr) == 0x14, "LSR");
-static_assert(offsetof(uart_t, usr) == 0x7c, "USR");
-static_assert(offsetof(uart_t, srr) == 0x88, "SRR");
-static_assert(offsetof(uart_t, dlf) == 0xc0, "DLF");
-
-#define	UART4		((uart_t *)(uintptr_t)0x4901c000u)
 #define	LCR_DLAB	(1u << 7)
 #define	LCR_8N1		0x03u
 #define	FCR_FIFOE	(1u << 0)
@@ -64,12 +40,11 @@ static_assert(offsetof(uart_t, dlf) == 0xc0, "DLF");
 #define	FCR_XFIFOR	(1u << 2)
 #define	LSR_DR		(1u << 0)
 #define	LSR_FAULTS	(0xfu << 1)	/* overrun, parity, framing, break */
-#define	LSR_TEMT	(1u << 6)	/* transmitter empty; clear in reset */
 #define	USR_TFNF	(1u << 1)	/* transmit FIFO not full */
 #define	SRR_UR		(1u << 0)
 
 /* The baud divisor, in sixteenths: the integer part and the fraction. */
-#define	SERIAL_HZ	(SMLM_ALIF_HP_TICK_HZ / 4u)
+#define	SERIAL_HZ	(SMLM_ALIF_HP_BUS_HZ / 4u)
 #define	DIVISOR_16THS	((SERIAL_HZ + 115200u / 2u) / 115200u)
 #define	DIVISOR		(DIVISOR_16THS / 16u)
 #define	DIVISOR_FRACTION	(DIVISOR_16THS % 16u)
@@ -93,56 +68,40 @@ static_assert(DIVISOR == 54 && DIVISOR_FRACTION == 4, "115207 baud");
 #define	PIN_UART4	0x2u
 #define	PIN_REN		(1u << 16)
 
-#define	FIFO_BYTES	32u
 /* The longest wait for room in the transmit FIFO. */
-#define	ROOM_TICKS	(2u * FIFO_BYTES * SMLM_ALIF_HP_BYTE_TICKS)
-/* The longest wait for the UART's own reset, a few cycles of its clocks. */
-#define	RESET_TICKS	SMLM_ALIF_HP_BYTE_TICKS
+#define	ROOM_TICKS	(2u * UART4_FIFO_BYTES * SMLM_ALIF_HP_BYTE_TICKS)
+/*
+ * The longest wait for the UART's own reset, a few cycles of its clocks,
+ * in reads of its status, each of them longer than one of those cycles.
+ */
+#define	RESET_READS	1024u
 
 void
-smlm_alif_hp_counter_start(void)
+smlm_alif_hp_console_stop(void)
 {
-	UTIMER->clock_enable |= UTIMER_CH0_BIT;
-	for (size_t i = 0; i < UTIMER_SOURCES; i++)
-		UTIMER_CH0->sources[i] = 0;
-	UTIMER_CH0->chan_interrupt_mask = UTIMER_EVENTS;
-	UTIMER_CH0->compare_ctrl_a = 0;
-	UTIMER_CH0->compare_ctrl_b = 0;
-	UTIMER_CH0->buf_op_ctrl = 0;
-	UTIMER_CH0->chan_interrupt = UTIMER_EVENTS;
-	UTIMER_CH0->sources[UTIMER_START_1] = UTIMER_PGM_EN;
-	UTIMER_CH0->sources[UTIMER_CLEAR_1] = UTIMER_PGM_EN;
-	UTIMER_CH0->cntr_ptr = UINT32_MAX;
-	UTIMER_CH0->cntr_ctrl = UTIMER_CNTR_EN;
-	UTIMER->cntr_clear = UTIMER_CH0_BIT;
-	UTIMER->cntr_start = UTIMER_CH0_BIT;
+	CLOCK_CTRL |= PCLK_FORCE;
+	UART_CTRL |= UART4_CKEN | UART4_CLK_SEL;
+	/* Read back, so that the UART's clocks run when its reset comes. */
+	(void)UART_CTRL;
 	__DSB();
-}
-
-uint32_t
-smlm_alif_hp_counter(void)
-{
-	return (UTIMER_CH0->cntr);
+	UART4->srr = SRR_UR;
+	(void)UART4->lsr;
+	__DSB();
 }
 
 void
 smlm_alif_hp_console_init(void)
 {
-	uint32_t since;
-
-	CLOCK_CTRL |= PCLK_FORCE;
-	UART_CTRL |= UART4_CKEN | UART4_CLK_SEL;
 	PIN_RX = (PIN_RX & ~PIN_MUX) | PIN_UART4 | PIN_REN;
 	__DSB();
-	/* The UART's own reset: no transfer under way. */
-	UART4->srr = SRR_UR;
+	/* No transfer under way. */
+	smlm_alif_hp_console_stop();
 	/*
 	 * A write before the reset is over is lost.  A UART that never leaves
 	 * it takes no byte, which console_write's bound then reports.
 	 */
-	since = smlm_alif_hp_counter();
-	while ((UART4->lsr & LSR_TEMT) == 0 &&
-	    (uint32_t)(smlm_alif_hp_counter() - since) <= RESET_TICKS)
+	for (uint32_t i = 0; i < RESET_READS &&
+	    (UART4->lsr & UART4_LSR_TEMT) == 0; i++)
 		;
 	UART4->ier_dlh = 0;
 	UART4->mcr = 0;
@@ -166,8 +125,13 @@ smlm_alif_hp_console_write(const char *bytes, size_t length)
 	for (size_t i = 0; i < length; i++) {
 		uint32_t since = smlm_alif_hp_counter();
 
-		while ((UART4->usr & USR_TFNF) == 0)
-			if ((uint32_t)(smlm_alif_hp_counter() - since) >
+		/*
+		 * A read takes more than a tick, so the number of them
+		 * bounds the wait too, should the counter stand still.
+		 */
+		for (uint32_t reads = 0; (UART4->usr & USR_TFNF) == 0; reads++)
+			if (reads > ROOM_TICKS ||
+			    (uint32_t)(smlm_alif_hp_counter() - since) >
 			    ROOM_TICKS)
 				return (false);
 		UART4->rbr_thr_dll = (uint8_t)bytes[i];

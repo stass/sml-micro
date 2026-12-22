@@ -55,29 +55,35 @@ find_program(SMLM_LLD NAMES ld.lld HINTS ${smlm_compiler_dir} REQUIRED)
 find_program(SMLM_OBJCOPY NAMES llvm-objcopy HINTS ${smlm_compiler_dir}
     REQUIRED)
 
-# The port library: startup, with the port's freestanding flags.
-# CMSIS-Core's headers reach the port's sources and its firmware, never
-# the runtime.
-add_library(smlm_alif_hp STATIC startup.c)
-target_compile_options(smlm_alif_hp PRIVATE ${SMLM_FREESTANDING}
-    -ffunction-sections -fdata-sections)
-target_include_directories(smlm_alif_hp SYSTEM PUBLIC ${smlm_cmsis_core})
-target_include_directories(smlm_alif_hp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(smlm_alif_hp PUBLIC smlm_run_lines)
-
-# The run's frame: the console, its counter, the receive of the runner's
-# line and the frame over them, with the run format's shared lines.  A
-# variant of it per seed of the receive (receive.c).
-foreach(variant IN ITEMS plain SEED_NO_BOUND SEED_LINE_UNCHECKED)
-	add_library(smlm_alif_hp_run_${variant} STATIC console.c receive.c
-	    run.c)
-	target_compile_options(smlm_alif_hp_run_${variant} PRIVATE
-	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
-	target_link_libraries(smlm_alif_hp_run_${variant} PUBLIC smlm_alif_hp)
-	if(NOT variant STREQUAL plain)
-		target_compile_definitions(smlm_alif_hp_run_${variant} PRIVATE
-		    SMLM_ALIF_HP_${variant})
-	endif()
+# The port library, with the port's freestanding flags: startup, the clock
+# with its alarm and idle, the console and the run's frame, over the runtime
+# and the run format's shared lines.  One variant of it per seed of a
+# decision, one whose compare is written however near by a settling that
+# leaves on the write alone, and one whose tick rate is halved.  CMSIS-Core's headers reach the
+# port's sources and its firmware, never the runtime.
+set(smlm_defines_plain "")
+set(smlm_defines_seed_no_bound SMLM_ALIF_HP_SEED_NO_BOUND)
+set(smlm_defines_seed_line_unchecked SMLM_ALIF_HP_SEED_LINE_UNCHECKED)
+set(smlm_defines_seed_keep_timer SMLM_ALIF_HP_SEED_KEEP_TIMER)
+set(smlm_defines_seed_idle_no_deadline SMLM_ALIF_HP_SEED_IDLE_NO_DEADLINE)
+set(smlm_defines_seed_deadline_only SMLM_ALIF_HP_SEED_DEADLINE_ONLY)
+set(smlm_defines_seed_near_compare SMLM_ALIF_HP_DELTA_TICKS=0u
+    SMLM_ALIF_HP_SEED_LEAVE_ON_WRITE)
+set(smlm_defines_seed_half_rate
+    "SMLM_ALIF_HP_TICK_HZ=(SMLM_ALIF_HP_BUS_HZ / 2u)")
+foreach(variant IN ITEMS plain seed_no_bound seed_line_unchecked
+    seed_keep_timer seed_idle_no_deadline seed_deadline_only
+    seed_near_compare seed_half_rate)
+	set(library smlm_alif_hp_${variant})
+	add_library(${library} STATIC startup.c utimer.c timer.c clock.c
+	    console.c receive.c run.c)
+	target_compile_options(${library} PRIVATE ${SMLM_FREESTANDING}
+	    -ffunction-sections -fdata-sections)
+	target_compile_definitions(${library} PUBLIC
+	    ${smlm_defines_${variant}})
+	target_include_directories(${library} SYSTEM PUBLIC ${smlm_cmsis_core})
+	target_include_directories(${library} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+	target_link_libraries(${library} PUBLIC smlm_run_lines smlmicro)
 endforeach()
 
 # A firmware: its sources over the libraries given, linked with nothing
@@ -116,59 +122,86 @@ target_link_options(alif_hp_park PRIVATE -Wl,--entry=smlm_alif_hp_park)
 # The skeleton firmware: startup's reset path, then a record of it that a
 # debugger reads.
 smlm_alif_hp_firmware(alif_hp_skeleton SOURCES skeleton.c
-    LIBRARIES smlm_alif_hp)
+    LIBRARIES smlm_alif_hp_plain)
 target_link_options(alif_hp_skeleton PRIVATE -Wl,--entry=smlm_alif_hp_reset)
 
 # The clock probe, a bring-up firmware of the port's test set and never
 # shipped: startup's reset path, then the system counter's count, rate,
 # compare, interrupt and sleep, recorded in DTCM for a debugger to save.
 smlm_alif_hp_firmware(alif_hp_probe_clock SOURCES probe_clock.c
-    LIBRARIES smlm_alif_hp)
+    LIBRARIES smlm_alif_hp_plain)
 target_link_options(alif_hp_probe_clock PRIVATE
     -Wl,--entry=smlm_alif_hp_reset)
 
 # The universal timer probe, of the same set: one channel's counter, rate,
 # compare, its request lines, interrupt and sleep.
 smlm_alif_hp_firmware(alif_hp_probe_utimer SOURCES probe_utimer.c
-    LIBRARIES smlm_alif_hp)
+    LIBRARIES smlm_alif_hp_plain)
 target_link_options(alif_hp_probe_utimer PRIVATE
     -Wl,--entry=smlm_alif_hp_reset)
 
-# A test firmware for the board runner, over one of the frame's variants.
+# A test firmware for the board runner: its source and what the tests share,
+# over one variant of the port library, PORT, the plain one when not named.
 # Its build identifier is the first word of the SHA-256 of its name, as the
 # other boards' firmware's, written beside the ELF as ELF.build for the
 # runner.
 function(smlm_alif_hp_test_firmware name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "" "SOURCE;FRAME;ENTRY" "DEFINITIONS")
+	cmake_parse_arguments(PARSE_ARGV 1 arg "" "SOURCE;PORT;ENTRY" "DEFINITIONS")
+	if(NOT arg_PORT)
+		set(arg_PORT plain)
+	endif()
+	if(NOT arg_ENTRY)
+		set(arg_ENTRY smlm_alif_hp_reset)
+	endif()
 	string(SHA256 build ${name})
 	string(SUBSTRING ${build} 0 8 build)
-	smlm_alif_hp_firmware(${name} SOURCES ${arg_SOURCE}
-	    LIBRARIES smlm_alif_hp_run_${arg_FRAME})
+	smlm_alif_hp_firmware(${name} SOURCES ${arg_SOURCE} test_support.c
+	    LIBRARIES smlm_alif_hp_${arg_PORT})
 	target_compile_definitions(${name} PRIVATE
 	    SMLM_ALIF_HP_BUILD=0x${build}u ${arg_DEFINITIONS})
 	target_link_options(${name} PRIVATE -Wl,--entry=${arg_ENTRY})
 	file(GENERATE OUTPUT $<TARGET_FILE:${name}>.build CONTENT "${build}\n")
 endfunction()
 
-# The run frame's firmware (test_frame.c), one per seed of the receive, and
-# one that puts a constant in the load token's place.
-smlm_alif_hp_test_firmware(alif_hp_frame SOURCE test_frame.c FRAME plain
-    ENTRY smlm_alif_hp_reset)
-foreach(variant IN ITEMS SEED_NO_BOUND SEED_LINE_UNCHECKED)
-	string(TOLOWER alif_hp_frame_${variant} name)
-	smlm_alif_hp_test_firmware(${name} SOURCE test_frame.c FRAME ${variant}
-	    ENTRY smlm_alif_hp_reset)
-endforeach()
+# The run frame's firmware (test_frame.c), one per seed of the receive, one
+# that puts a constant in the load token's place, and one that never starts
+# the clock.
+smlm_alif_hp_test_firmware(alif_hp_frame SOURCE test_frame.c)
+smlm_alif_hp_test_firmware(alif_hp_frame_seed_no_bound SOURCE test_frame.c
+    PORT seed_no_bound)
+smlm_alif_hp_test_firmware(alif_hp_frame_seed_line_unchecked
+    SOURCE test_frame.c PORT seed_line_unchecked)
 smlm_alif_hp_test_firmware(alif_hp_frame_seed_token SOURCE test_frame.c
-    FRAME plain ENTRY smlm_alif_hp_reset
     DEFINITIONS SMLM_ALIF_HP_SEED_TOKEN)
+smlm_alif_hp_test_firmware(alif_hp_frame_seed_no_clock SOURCE test_frame.c
+    DEFINITIONS SMLM_ALIF_HP_SEED_NO_CLOCK)
+
+# The clock's firmwares: the alarm's deadlines (test_clock.c), the rate
+# against the host's clock (test_rate.c), over a wait that spans three wraps
+# of the counter, the idle (test_idle.c), and startup's quiescence
+# (test_quiet.c), each with its seeds.
+smlm_alif_hp_test_firmware(alif_hp_clock SOURCE test_clock.c)
+smlm_alif_hp_test_firmware(alif_hp_clock_seed_no_delta SOURCE test_clock.c
+    PORT seed_near_compare)
+smlm_alif_hp_test_firmware(alif_hp_rate SOURCE test_rate.c
+    DEFINITIONS SMLM_ALIF_HP_WAIT_SECONDS=24)
+smlm_alif_hp_test_firmware(alif_hp_rate_seed_deadline_only SOURCE test_rate.c
+    PORT seed_deadline_only DEFINITIONS SMLM_ALIF_HP_WAIT_SECONDS=24)
+smlm_alif_hp_test_firmware(alif_hp_rate_seed_half_rate SOURCE test_rate.c
+    PORT seed_half_rate DEFINITIONS SMLM_ALIF_HP_WAIT_SECONDS=3)
+smlm_alif_hp_test_firmware(alif_hp_idle SOURCE test_idle.c)
+smlm_alif_hp_test_firmware(alif_hp_idle_seed_no_deadline SOURCE test_idle.c
+    PORT seed_idle_no_deadline)
+smlm_alif_hp_test_firmware(alif_hp_quiet SOURCE test_quiet.c)
+smlm_alif_hp_test_firmware(alif_hp_quiet_seed_keep_timer SOURCE test_quiet.c
+    PORT seed_keep_timer)
 
 # The start's two firmwares (test_start.c), whose vector tables name
 # different entries and different stacks.
-smlm_alif_hp_test_firmware(alif_hp_start SOURCE test_start.c FRAME plain
+smlm_alif_hp_test_firmware(alif_hp_start SOURCE test_start.c
     ENTRY smlm_alif_hp_start_entry
     DEFINITIONS SMLM_ALIF_HP_START_SLED=0 SMLM_ALIF_HP_START_BELOW=2)
-smlm_alif_hp_test_firmware(alif_hp_start_moved SOURCE test_start.c FRAME plain
+smlm_alif_hp_test_firmware(alif_hp_start_moved SOURCE test_start.c
     ENTRY smlm_alif_hp_start_entry
     DEFINITIONS SMLM_ALIF_HP_START_SLED=64 SMLM_ALIF_HP_START_BELOW=34)
 

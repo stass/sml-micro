@@ -5,16 +5,16 @@
  */
 
 /*
- * The timer on the host, over a model of the counter and its
- * compare.  The model's compare raises its event only when the counter
- * equals it, its write takes effect a set number of ticks after it is
- * issued, every access takes time, and it counts the accesses.  The cases
- * form the time across the counter's wrap and settle deadlines at every
- * distance from it, near, far, passed, moved and overtaken, with the
- * settling stalled or not.  Each requires the reading that takes a deadline
- * to be no earlier than its time and at most the delta and the model's own
- * latency later, a compare still ahead after every settling, and no more register accesses
- * than a settling needs.  The builds with a seeded fault must each fail.
+ * The timer on the host, over a model of the counter and its compare.  The
+ * model's compare raises its event only when the counter equals it, its write
+ * takes effect a set number of ticks after it is issued, every access takes
+ * time, and it counts the accesses.  The cases form the time across the
+ * counter's wrap and settle deadlines at every distance from it, near, far,
+ * passed, moved and overtaken, with the settling stalled or not.  Each
+ * requires the reading that takes a deadline to be no earlier than its time
+ * and at most the delta and the model's own latency later, a compare still
+ * ahead after every settling, and no more register accesses than a settling
+ * needs.  The builds with a seeded fault must each fail.
  */
 
 #include <inttypes.h>

@@ -17,7 +17,8 @@ foreach(variant IN ITEMS plain SEED_NO_BOUND SEED_LINE_UNCHECKED)
 	set(name alif_hp_receive_${variant})
 	add_executable(${name} ${smlm_alif_hp_dir}/test_receive.c
 	    ${smlm_alif_hp_dir}/receive.c)
-	target_include_directories(${name} PRIVATE ${smlm_alif_hp_dir})
+	target_include_directories(${name} PRIVATE ${smlm_alif_hp_dir}
+	    ${smlm_alif_hp_dir}/../../include)
 	target_link_libraries(${name} PRIVATE smlm_fuzz_run_line)
 	add_test(NAME ${name} COMMAND ${name})
 	if(NOT variant STREQUAL plain)
@@ -29,7 +30,8 @@ endforeach()
 
 add_executable(alif_hp_receive_fuzz ${smlm_alif_hp_dir}/test_receive_fuzz.c
     ${smlm_alif_hp_dir}/fuzz_receive.c ${smlm_alif_hp_dir}/receive.c)
-target_include_directories(alif_hp_receive_fuzz PRIVATE ${smlm_alif_hp_dir})
+target_include_directories(alif_hp_receive_fuzz PRIVATE ${smlm_alif_hp_dir}
+    ${smlm_alif_hp_dir}/../../include)
 target_link_libraries(alif_hp_receive_fuzz PRIVATE smlm_fuzz_run_line)
 add_test(NAME alif_hp_receive_fuzz COMMAND alif_hp_receive_fuzz)
 
@@ -38,7 +40,7 @@ if(SMLM_FUZZER)
 	    ${smlm_alif_hp_dir}/fuzz_receive_entry.c
 	    ${smlm_alif_hp_dir}/fuzz_receive.c ${smlm_alif_hp_dir}/receive.c)
 	target_include_directories(fuzz_alif_hp_receive PRIVATE
-	    ${smlm_alif_hp_dir})
+	    ${smlm_alif_hp_dir} ${smlm_alif_hp_dir}/../../include)
 	target_link_libraries(fuzz_alif_hp_receive PRIVATE smlm_run_lines)
 	target_link_options(fuzz_alif_hp_receive PRIVATE -fsanitize=fuzzer)
 endif()

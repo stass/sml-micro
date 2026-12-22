@@ -19,16 +19,11 @@
 
 #include "alif_hp.h"
 #include "alif_hp_port.h"
-
-/* Startup's reset path and exception entry (startup.c). */
-[[noreturn]] void	smlm_alif_hp_reset(void);
-[[noreturn]] void	smlm_alif_hp_exception(void);
+#include "test_support.h"
+#include "vectors.h"
 
 /* The entry's label in start_code. */
 [[noreturn]] void	smlm_alif_hp_start_entry(void);
-
-/* The linker script's top of the main stack (alif_hp_sections.ld). */
-extern uint32_t	smlm_alif_hp_stack_top[];
 
 /*
  * The words between the stack this table names and the stack's top.  The
@@ -40,8 +35,6 @@ static_assert(SMLM_ALIF_HP_START_BELOW >= KEPT_WORDS &&
     SMLM_ALIF_HP_START_BELOW % 2 == 0,
     "the stack starts below the kept words, at a multiple of eight bytes");
 
-typedef void (*smlm_alif_hp_vector)(void);
-
 /*
  * This firmware's table, at the base of ITCM: the linker places its
  * sections ahead of the port library's, whose own table then lies unused
@@ -52,16 +45,7 @@ static const smlm_alif_hp_vector smlm_alif_hp_start_vectors[16] = {
 	[0] = (smlm_alif_hp_vector)(uintptr_t)(smlm_alif_hp_stack_top -
 	    SMLM_ALIF_HP_START_BELOW),
 	[1] = smlm_alif_hp_start_entry,
-	[2] = smlm_alif_hp_exception,	/* NMI */
-	[3] = smlm_alif_hp_exception,	/* HardFault */
-	[4] = smlm_alif_hp_exception,	/* MemManage */
-	[5] = smlm_alif_hp_exception,	/* BusFault */
-	[6] = smlm_alif_hp_exception,	/* UsageFault */
-	[7] = smlm_alif_hp_exception,	/* SecureFault */
-	[11] = smlm_alif_hp_exception,	/* SVCall */
-	[12] = smlm_alif_hp_exception,	/* DebugMonitor */
-	[14] = smlm_alif_hp_exception,	/* PendSV */
-	[15] = smlm_alif_hp_exception,	/* SysTick */
+	SMLM_ALIF_HP_EXCEPTION_VECTORS,
 };
 
 /*
@@ -98,33 +82,17 @@ start_code(void)
 	    : : "i" (SMLM_ALIF_HP_START_SLED));
 }
 
-/* Writes "NAME HHHHHHHH" into the block. */
-static void
-out_word(smlm_alif_hp_run_t *run, const char *name, uint32_t word)
-{
-	static const char digits[] = "0123456789abcdef";
-	char text[32];
-	size_t length = 0;
-
-	while (name[length] != '\0' && length < sizeof text - 10) {
-		text[length] = name[length];
-		length++;
-	}
-	text[length++] = ' ';
-	for (uint32_t shift = 32; shift > 0; shift -= 4)
-		text[length++] = digits[(word >> (shift - 4)) & 0xf];
-	text[length] = '\0';
-	smlm_alif_hp_run_out(run, text);
-}
-
 void
 smlm_alif_hp_firmware(void)
 {
 	uint32_t sp = smlm_alif_hp_stack_top[-2];
 	uint32_t pc = smlm_alif_hp_stack_top[-1];
-	smlm_alif_hp_run_t run = smlm_alif_hp_run_begin(SMLM_ALIF_HP_BUILD);
+	smlm_alif_hp_run_t run;
 
-	out_word(&run, "start sp", sp);
-	out_word(&run, "start pc", pc);
+	smlm_alif_hp_clock_start(0);
+	run = smlm_alif_hp_run_begin(SMLM_ALIF_HP_BUILD);
+
+	smlm_alif_hp_test_word(&run, "start sp", sp);
+	smlm_alif_hp_test_word(&run, "start pc", pc);
 	smlm_alif_hp_run_end(&run, SMLM_RUN_RESULT_PASSED, 0);
 }

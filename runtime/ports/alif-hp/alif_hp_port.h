@@ -19,27 +19,73 @@
 
 #include "receive.h"
 #include "run_line.h"
+#include "smlmicro.h"
+#include "timer.h"
 
 /*
  * The firmware's entry, which startup calls once the core is set up
- * (startup.c) and which never returns.  Each firmware defines it.
+ * (startup.c), with interrupts masked, every interrupt line disabled, and
+ * the timer and the console stopped.  It never returns.  Each firmware
+ * defines it, and starts the clock before it waits on anything.
  */
 [[noreturn]] void	smlm_alif_hp_firmware(void);
 
 /*
- * The counter: one channel of the universal timer, counting upward over
- * its 32 bits at the system bus clock, which on this board runs at the
- * core's rate.  counter_start makes the channel count from zero with every
- * event masked, whatever an earlier life left; the console's bounds read it.
+ * The system bus clock, which the universal timer counts; on this board it
+ * runs at the core's rate.  The engine's tick is that count's.
  */
-#define	SMLM_ALIF_HP_TICK_HZ	400000000u
+#define	SMLM_ALIF_HP_BUS_HZ	400000000u
+#ifndef SMLM_ALIF_HP_TICK_HZ
+#define	SMLM_ALIF_HP_TICK_HZ	SMLM_ALIF_HP_BUS_HZ
+#endif
 
-void		smlm_alif_hp_counter_start(void);
-uint32_t	smlm_alif_hp_counter(void);
+/*
+ * The counter, one channel of the timer, over its 32 bits.  channel_start
+ * makes it count up from count, whatever an earlier life left, with its
+ * compare's event the one that is not masked; channel_stop stops it with
+ * every event masked and clear.  Only the clock and startup call the two;
+ * the timer's operations on the channel are declared with the timer.
+ * counter_advances tells whether it counts at all, in a few reads.
+ */
+void		smlm_alif_hp_channel_start(uint32_t count);
+void		smlm_alif_hp_channel_stop(void);
+bool		smlm_alif_hp_counter_advances(void);
+
+/*
+ * The engine's clock, in ticks, extended from the counter.  clock_start
+ * starts it at a time, with no deadline, and enables the compare's
+ * interrupt; the time is right as long as that interrupt is then never held
+ * off for half a period of the counter, 5.4 s.  now and alarm are the
+ * engine's port functions, on the engine thread; an alarm at SMLM_NEVER
+ * disarms.  timer_irq is the compare's handler, for the vector table.
+ */
+void		smlm_alif_hp_clock_start(uint64_t time);
+uint64_t	smlm_alif_hp_now(void);
+void		smlm_alif_hp_alarm(uint64_t at);
+void		smlm_alif_hp_timer_irq(void);
+
+/*
+ * An engine on this port, whose runs the alarm stops.  The port holds one,
+ * because it has one alarm: a second is refused with SMLM_ERR_PORT.
+ */
+smlm_err	smlm_alif_hp_init(smlm_engine_t **out,
+		    const smlm_arena_t arenas[], size_t count,
+		    const smlm_config_t *cfg);
+
+/*
+ * The host loop's doorbell and idle.  Whoever gives the loop work makes the
+ * work visible and rings; the loop clears the doorbell before each run.
+ * idle_until sleeps until the doorbell rings or the clock reaches wake; it
+ * is called outside a run on the engine thread, with interrupts unmasked,
+ * and handlers run while it waits.
+ */
+void		smlm_alif_hp_doorbell_ring(void);
+void		smlm_alif_hp_doorbell_clear(void);
+void		smlm_alif_hp_idle_until(uint64_t wake);
 
 /* Ticks a byte takes on the line, ten bits at 115200 baud, rounded up. */
 #define	SMLM_ALIF_HP_BYTE_TICKS	\
-	((10u * SMLM_ALIF_HP_TICK_HZ + 115199u) / 115200u)
+	((10u * SMLM_ALIF_HP_BUS_HZ + 115199u) / 115200u)
 
 /* The bound of the receive: the line's time and as much again. */
 #define	SMLM_ALIF_HP_RECEIVE_TICKS	\
@@ -47,8 +93,9 @@ uint32_t	smlm_alif_hp_counter(void);
 
 /*
  * The console: UART4, 115200 baud, eight data bits, no parity, polled.
- * console_init programs it from any state, with the counter running, and
- * drops every byte the receiver holds and any error it has reported.
+ * console_init programs it from any state and drops every byte the receiver
+ * holds and any error it has reported.  console_stop resets the UART, which
+ * ends any transfer and disables its interrupts.
  * console_write puts bytes into the transmit FIFO, waiting for room no
  * longer than the FIFO's line time and as much again; false when a wait
  * ended for want of room, with the rest of the bytes unsent.
@@ -57,20 +104,22 @@ uint32_t	smlm_alif_hp_counter(void);
  */
 
 void			smlm_alif_hp_console_init(void);
+void			smlm_alif_hp_console_stop(void);
 bool			smlm_alif_hp_console_write(const char *bytes,
 			    size_t length);
 smlm_alif_hp_poll_t	smlm_alif_hp_console_poll(void);
 
 /*
- * The run's frame of a test firmware.  run_begin reads and clears the
- * reset status word, writes the ready line with the load token, takes the
- * runner's one line and returns only on a start line, with the result
- * block open; any other line is refused and the boot waits.  run_out writes
- * the test's own text into the block; run_end closes it with the result
- * and waits.  A console write that fails ends the boot in the wait, since
- * nothing more can reach the runner; so does a text the run format cannot
- * carry (empty, too long, or with a character it refuses), and the runner
- * then sees a block that never closes.
+ * The run's frame of a test firmware, whose clock has been started.
+ * run_begin reads and clears the reset status word and, unless the counter
+ * stands still, which it says in a line instead, writes the ready line with
+ * the load token, takes the runner's one line and returns only on a start line,
+ * with the result block open; any other line is refused and the boot waits.
+ * run_out writes the test's own text into the block; run_end closes it with
+ * the result and waits.  A console write that fails ends the boot in the
+ * wait, since nothing more can reach the runner; so does a text the run
+ * format cannot carry (empty, too long, or with a character it refuses),
+ * and the runner then sees a block that never closes.
  */
 typedef struct smlm_alif_hp_run {
 	uint64_t	execution;

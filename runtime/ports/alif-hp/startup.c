@@ -14,16 +14,17 @@
  * of the firmware's code runs, in this order:
  *   1. the main stack's limit, so an overflow faults instead of writing
  *      below the stack, and every interrupt masked;
- *   2. the machine quiet: SysTick stopped, every interrupt line disabled
- *      with nothing pending, and PendSV and SysTick's pending states
- *      cleared, whatever an earlier life left;
+ *   2. the machine quiet: this image's vector table in use, the timer and
+ *      UART4 stopped, SysTick stopped, every interrupt line disabled with
+ *      nothing pending, and PendSV and SysTick's pending states cleared,
+ *      whatever an earlier life left;
  *   3. DTCM's initial contents copied from their load image in ITCM, by a
  *      scalar loop, and zeroed data cleared;
  *   4. access to the floating-point and vector registers, and the FPU's
  *      modes IEEE 754's: round to nearest, no flush to zero, no default
  *      NaN, IEEE half precision;
  *   5. both caches invalidated and enabled;
- *   6. the firmware run.
+ *   6. the firmware run, interrupts still masked.
  *
  * Every fault escalates to HardFault; it and every other system exception
  * enter one handler, which waits with interrupts masked.  Nothing returns
@@ -34,19 +35,15 @@
 
 #include "alif_hp.h"
 #include "alif_hp_port.h"
+#include "vectors.h"
 
 /* The linker script's symbols (alif_hp_sections.ld). */
 extern uint32_t smlm_alif_hp_stack_limit[];
-extern uint32_t smlm_alif_hp_stack_top[];
 extern uint32_t smlm_alif_hp_data_load[];
 extern uint32_t smlm_alif_hp_data_start[];
 extern uint32_t smlm_alif_hp_data_end[];
 extern uint32_t smlm_alif_hp_bss_start[];
 extern uint32_t smlm_alif_hp_bss_end[];
-
-/* The handlers the vector table names; each is entered only by the core. */
-[[noreturn]] void	smlm_alif_hp_reset(void);
-[[noreturn]] void	smlm_alif_hp_exception(void);
 
 /*
  * The mode fields of FPSCR and FPDSCR, at the same bits in both:
@@ -66,32 +63,34 @@ extern uint32_t smlm_alif_hp_bss_end[];
 static_assert(SMLM_ALIF_HP_NVIC_WORDS <= sizeof NVIC->ICER / sizeof NVIC->ICER[0],
     "the device has more interrupt lines than CMSIS-Core's NVIC holds");
 
-typedef void (*smlm_alif_hp_vector)(void);
-
 /*
- * The vector table: the initial stack pointer and the fifteen system
- * exceptions of Armv8-M.  The port drives no device interrupt, and every
- * line is disabled at reset, so the table has no entry for one.
+ * The vector table: the initial stack pointer, the system exceptions of
+ * Armv8-M and the timer's line, the last one the port drives.  No other
+ * line is enabled, so the table gives none an entry.
  */
 [[gnu::section(".vectors"), gnu::used]]
-static const smlm_alif_hp_vector smlm_alif_hp_vectors[16] = {
+static const smlm_alif_hp_vector
+    smlm_alif_hp_vectors[SMLM_ALIF_HP_VECTOR(SMLM_ALIF_HP_IRQ_TIMER) + 1] = {
 	[0] = (smlm_alif_hp_vector)(uintptr_t)smlm_alif_hp_stack_top,
 	[1] = smlm_alif_hp_reset,
-	[2] = smlm_alif_hp_exception,	/* NMI */
-	[3] = smlm_alif_hp_exception,	/* HardFault */
-	[4] = smlm_alif_hp_exception,	/* MemManage */
-	[5] = smlm_alif_hp_exception,	/* BusFault */
-	[6] = smlm_alif_hp_exception,	/* UsageFault */
-	[7] = smlm_alif_hp_exception,	/* SecureFault */
-	[11] = smlm_alif_hp_exception,	/* SVCall */
-	[12] = smlm_alif_hp_exception,	/* DebugMonitor */
-	[14] = smlm_alif_hp_exception,	/* PendSV */
-	[15] = smlm_alif_hp_exception,	/* SysTick */
+	SMLM_ALIF_HP_EXCEPTION_VECTORS,
+	[SMLM_ALIF_HP_VECTOR(SMLM_ALIF_HP_IRQ_TIMER)] = smlm_alif_hp_timer_irq,
 };
 
+/*
+ * The devices first, since a line stays high, and pending, while its event
+ * is raised.  It runs before DTCM is loaded, so nothing it calls reads a
+ * constant or a variable there.
+ */
 static void
 quiesce(void)
 {
+	/* The table's address, the base of ITCM, as at a core reset. */
+	SCB->VTOR = 0;
+#ifndef SMLM_ALIF_HP_SEED_KEEP_TIMER
+	smlm_alif_hp_channel_stop();
+#endif
+	smlm_alif_hp_console_stop();
 	SysTick->CTRL = 0;
 	for (uint32_t i = 0; i < SMLM_ALIF_HP_NVIC_WORDS; i++) {
 		NVIC->ICER[i] = UINT32_MAX;

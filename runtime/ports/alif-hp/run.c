@@ -30,6 +30,7 @@
 
 #include "alif_hp.h"
 #include "alif_hp_port.h"
+#include "uart4.h"
 
 /* The HP subsystem's reset status word, cleared by writing its set bits. */
 #define	RTSS_HP_RESET	(*(volatile uint32_t *)(uintptr_t)0x1a604004u)
@@ -78,6 +79,21 @@ refuse(smlm_run_refusal_t why)
 	wait_for_good();
 }
 
+/*
+ * The counter bounds the console's waits and the runner's line, so nothing
+ * is taken when it stands still.  This line fits the empty transmit FIFO
+ * whole, so sending it takes no wait.
+ */
+[[noreturn]] static void
+report_standing_counter(void)
+{
+	static const char line[] = "\nout the counter stands still\n";
+
+	static_assert(sizeof line - 1 <= UART4_FIFO_BYTES);
+	(void)smlm_alif_hp_console_write(line, sizeof line - 1);
+	wait_for_good();
+}
+
 static uint32_t
 reset_status_take(void)
 {
@@ -97,8 +113,9 @@ smlm_alif_hp_run_begin(uint32_t build)
 	smlm_alif_hp_run_t run;
 	smlm_run_text_t text;
 
-	smlm_alif_hp_counter_start();
 	smlm_alif_hp_console_init();
+	if (!smlm_alif_hp_counter_advances())
+		report_standing_counter();
 	/* Ends what the bridge read from the pin before it was driven. */
 	if (!smlm_alif_hp_console_write("\n", 1))
 		wait_for_good();

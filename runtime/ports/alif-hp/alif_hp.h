@@ -49,8 +49,9 @@
 
 /*
  * The exception numbers CMSIS-Core's functions take: the system exceptions
- * of Armv8-M below zero, the device's interrupt lines from zero.  The port
- * drives no device interrupt, so the enumeration names none.
+ * of Armv8-M below zero, the device's interrupt lines from zero.  Of those
+ * it names the port's: the UART's, and the first request of the universal
+ * timer's channel 0 (the manual's Table 10-19).
  */
 typedef enum IRQn {
 	NonMaskableInt_IRQn = -14,
@@ -63,6 +64,8 @@ typedef enum IRQn {
 	DebugMonitor_IRQn = -4,
 	PendSV_IRQn = -2,
 	SysTick_IRQn = -1,
+	SMLM_ALIF_HP_IRQ_UART4 = 128,
+	SMLM_ALIF_HP_IRQ_TIMER = 377,
 } IRQn_Type;
 
 #include "core_cm55.h"

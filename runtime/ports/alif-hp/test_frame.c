@@ -14,7 +14,8 @@
  * broken (receive.c): one acts on a line whose CRC-32 is wrong, one has no
  * time bound and completes a line that stops partway.  Another seed puts a
  * constant in the load token's place, as an image the runner did not write
- * would carry.
+ * would carry.  A last one never starts the clock, so its counter stands
+ * still and no ready line may come.
  */
 
 #include <stdint.h>
@@ -28,6 +29,9 @@ smlm_alif_hp_firmware(void)
 	smlm_alif_hp_run_t run;
 	uint32_t since;
 
+#ifndef SMLM_ALIF_HP_SEED_NO_CLOCK
+	smlm_alif_hp_clock_start(0);
+#endif
 #ifdef SMLM_ALIF_HP_SEED_TOKEN
 	smlm_alif_hp_load_token = 0x5eed;
 #endif

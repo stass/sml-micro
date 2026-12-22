@@ -2807,7 +2807,7 @@ Run from repo root.
   (no float helper admitted); multilib
   `armv8.1m.main_hard_fpdp_nomve_unaligned`. Port header `alif_hp.h` =
   the CMSIS device header (core config from the ID registers, NVIC 480
-  lines + 8 prio bits from the E3 manual 2.1.1; no device IRQ yet);
+  lines + 8 prio bits from the E3 manual 2.1.1; port's IRQs UART4 128, timer 377);
   `alif_hp_port.h` = port interface (`smlm_alif_hp_firmware`, the
   firmware's entry). Link `-T alif_hp.ld` (ITCM 0/256K, DTCM
   0x2000_0000/1M; no MRAM region) + `-T alif_hp_sections.ld` (vectors at
@@ -2819,13 +2819,23 @@ Run from repo root.
   CCR, FPSCR). Test firmware links `smlm_alif_hp_run_plain`: `run.c` (run
   frame: `smlm_alif_hp_run_begin/_out/_end`, token field
   `smlm_alif_hp_load_token`, reset status word), `console.c` (UART4 +
-  UTIMER channel 0 as the 400 MHz counter bounding every wait),
+  registers in `uart4.h`; waits bounded by the clock's counter),
   `receive.c` (pure decision on the runner's line; host tests + fuzz in
   the port's `host_tests.cmake`); UTIMER registers in `utimer.h` alone.
   Engine's timer = `timer.c`/`timer.h` (form the time, settle the one
   compare; delta/`d_post`/horizon figures, overridden only by seeds),
   over three channel calls `test_timer.c` models on the host:
-  `ctest -R alif_hp_timer` in `BUILD/runtime/plain`. Frame firmware:
+  `ctest -R alif_hp_timer` in `BUILD/runtime/plain`. Clock on
+  the board: `utimer.c` (channel 0 driver), `clock.c` (clock, alarm,
+  compare's handler, `smlm_alif_hp_init`, doorbell, idle). Startup leaves
+  interrupts masked, timer + UART stopped; firmware calls
+  `smlm_alif_hp_clock_start(TIME)` before `run_begin` (else no ready
+  line), then unmasks. Port seeds = library variants `smlm_alif_hp_seed_*`
+  (`PORT` of `smlm_alif_hp_test_firmware`); test firmwares share
+  `test_support.c`, own vector table from `vectors.h`; `.noinit` outlives
+  a re-entered reset path. Trap: a build id that hashes into MRAM's range
+  can trip `store_check.rb`: rename the firmware. Stale ELFs of removed
+  firmwares trip it too: delete them. Frame firmware:
   `alif_hp_frame` = the frame alone
   (`test_frame.c`), `alif_hp_frame_seed_*` its seeds. Token place in the
   `.bin`: symbol - `smlm_alif_hp_data_start` + `smlm_alif_hp_data_load`.
@@ -2892,7 +2902,7 @@ Run from repo root.
   shell variable.
 * Alif DevKit runner (`tools/board/alif_hp.rb`, macOS): `make board
   ALIF_HP_CONFIG=FILE BUILD=... CC=... ARM_TOOLCHAIN=...` = check-alif-hp,
-  then this board's cases (`alif_hp_suite.rb`, some 90 s); by hand `ruby tools/board/alif_hp.rb --config
+  then this board's cases (`alif_hp_suite.rb`, some 4 min); by hand `ruby tools/board/alif_hp.rb --config
   FILE --elf ELF [--elf ELF ...] --logs DIR [--deadline S]` (`ELF.build` =
   build id beside it; stops at a board that needs a hand). Config, outside the tree, 4 lines: `probe SERIAL` (decimal, no
   leading zero), `bridge usbmodemNNN` (the device name less its channel

@@ -2,7 +2,12 @@ item(id: :alif_registers_normal_memory, title: "The HP core reads the registers 
   body(text: """
     Found by the code review of the Alif DevKit's console. The HP port enables the data cache and
     sets no MPU region, and the architecture's default map makes every address below 0x2000_0000
-    Normal, write-through and cacheable (to be confirmed in the Armv8-M manual). The pin mux words
+    Normal, write-through and cacheable. The Armv8-M manual confirms it (DDI 0553B.z, B8.1, rule
+    R_FQSD: 0x0000_0000 to 0x1FFF_FFFF is the Code region, Normal, write-through, read-allocate;
+    0x4000_0000 to 0x5FFF_FFFF is the Peripheral region, Device-nGnRE), and with the MPU disabled
+    every access takes its attributes from that map (B10.1, R_JVJC). So the universal timer at
+    0x4800_0000, UART4 and the peripheral clock control are Device memory, reached in program
+    order and never cached, and only the 0x1A60_xxxx registers are concerned. The pin mux words
     and the HP subsystem's reset status word lie at 0x1A60_xxxx, so a read may fill a line over
     neighboring registers, and a second read in the same boot may return the cached word. The run
     frame reads each of them once per boot, after startup's cache invalidate, and puts a barrier

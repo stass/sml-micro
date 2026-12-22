@@ -5,13 +5,13 @@
  */
 
 /*
- * The HP firmware's sections, in the memories alif_hp.ld gives.  ITCM
- * holds one contiguous load image from address 0: the vector table, where
- * the core reads it at every reset, the code, and the initial contents of
- * what startup copies to DTCM.  DTCM holds, from its start: read-only and
- * initialized data (one range, so one copy loads both), zeroed data, and
- * the main stack.  No data section is placed in ITCM but as the load
- * image startup copies.
+ * The HP firmware's sections, in the memories alif_hp.ld gives.  ITCM holds
+ * one contiguous load image from address 0: the vector table, where the core
+ * reads it at every reset, the code, and the initial contents of what startup
+ * copies to DTCM.  DTCM holds, from its start: read-only and initialized data
+ * (one range, so one copy loads both), zeroed data, data startup leaves alone,
+ * and the main stack.  No data section is placed in ITCM but as the load image
+ * startup copies.
  *
  * The link fails when a placement leaves its memory (the linker's region
  * check) or two share a byte (its overlap check).  Sections the script
@@ -46,6 +46,11 @@ SECTIONS
 		*(.bss .bss.* COMMON)
 		. = ALIGN(4);
 		smlm_alif_hp_bss_end = .;
+	} > DTCM
+
+	/* What startup leaves alone, so it outlives a re-entry of its path. */
+	.noinit (NOLOAD) : ALIGN(8) {
+		*(.noinit .noinit.*)
 	} > DTCM
 
 	.stack (NOLOAD) : ALIGN(8) {

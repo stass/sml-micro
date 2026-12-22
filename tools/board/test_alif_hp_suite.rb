@@ -4,8 +4,8 @@
 # Host cases of the Alif DevKit's board suite's own checks (alif_hp_suite.rb),
 # over reports made from blocks in the run format and ELFs with the vector
 # tables a case names: the start against the table, the tokens of two runs,
-# the seeded runner's command file and reading, the split line, and the
-# stop at a board that needs a hand.
+# the seeded runner's command file and reading, the split line, the clock's
+# marks against the host's time, and the stop at a board that needs a hand.
 
 require "minitest/autorun"
 require_relative "alif_hp_host"
@@ -123,6 +123,42 @@ class TestAlifHpSuite < Minitest::Test
     console = StandIn::Console.new(@clock)
     S::Splitting.new(console, pause: ->(s) { console.written << s }).write("start 1234\n")
     assert_equal ["start", S::SPLIT_SECONDS, " 1234\n"], console.written
+  end
+
+  # Marks 1000 ticks apart at 500 Hz, the second's line in two reads.
+  def marked(host_seconds, second: "%016x" % 1500)
+    times = [10.0, 10.0 + host_seconds, 10.0 + host_seconds, 99.0]
+    reads = ["", "out mark #{'%016x' % 500}\nout ma", "rk #{second[0, 9]}", "#{second[9..]}\n", nil]
+    console = Struct.new(:reads) { def read(_) = reads.shift }.new(reads)
+    heard = S::Heard.new(open: ->(*) { console }, clock: -> { times.shift }).open("path")
+    5.times { heard.read(1) }
+    [report(:passed, ["out tick hz 000001f4\n", "out mark #{'%016x' % 500}\n", "out mark #{second}\n"]), heard]
+  end
+
+  def test_the_rate_against_the_hosts_clock
+    assert_nil S.rate(*marked(2.0))
+    assert_nil S.rate(*marked(2.015))
+    assert_match(/2.000 s by the board's clock, 2.100 s/, S.rate(*marked(2.1)))
+    assert_match(/not two marks/, S.rate(report(:passed), marked(2.0).last))
+    assert_match(/failed, not passed/, S.rate(report(:failed), marked(2.0).last))
+    assert_nil S.rate_off(*marked(4.0))
+    assert_match(/unnoticed/, S.rate_off(*marked(2.0)))
+    assert_match(/not two marks/, S.rate_off(report(:passed), marked(2.0).last))
+  end
+
+  def test_a_standing_counter_is_said
+    heard = ->(line) { Struct.new(:lines).new([[line, 0.0]]) }
+    silent = report(:no_ready).with(block: [])
+    assert_nil S.standing_counter(silent, heard.call("out the counter stands still"))
+    assert_match(/did not say/, S.standing_counter(silent, heard.call("out the")))
+    assert_match(/passed, not no_ready/, S.standing_counter(report(:passed), heard.call("out the counter stands still")))
+  end
+
+  def test_a_seeded_firmware_fails_at_its_own_line
+    check = S.failed_at("near")
+    assert_nil check.call(report(:failed, ["out near 00000001\n"]))
+    assert_match(/another line/, check.call(report(:failed, ["out latest 00000001\n"])))
+    assert_match(/passed, not failed/, check.call(report(:passed, ["out near 00000001\n"])))
   end
 
   def test_the_suite_stops_at_a_board_that_needs_a_hand
