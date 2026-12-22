@@ -196,7 +196,7 @@ let greater_or_equal_listing () =
 let one_step_branches () =
   let listing condition =
     let layout, shapes, checked =
-      assigned_exn ~branches:Compare_and_branch (negation_text condition)
+      assigned_exn ~basis:true ~branches:Compare_and_branch (negation_text condition)
     in
     match emit_every layout shapes checked with
     | Ok emitted -> (checked, codes emitted.functions)
@@ -216,6 +216,8 @@ let one_step_branches () =
       ("a > 8", [ "JLTI r0,9,+1"; a; b ]);
       ("a <= 8", [ "JLTI r0,9,+1"; b; a ]);
       ("a = 200", [ "JEQI r0,200,+1"; b; a ]);
+      ("not (a < b)", [ "JLT r0,r1,+1"; a; b ]);
+      ("not (a <> 8)", [ "JEQI r0,8,+1"; b; a ]);
     ];
   check_function (listing "a < 256") "f"
     [ "last slot 2"; "LI r2,256"; "JLT r0,r2,+1"; b; a ]
@@ -423,10 +425,14 @@ let nested_match_in_ssa_order () =
   check_function (emitted_exn ~order:Ssa_order nested_match_text) "check"
     [
       "last slot 4";
-      "JNZ r0,+24";
-      "JMP +13";
+      "JNZ r0,+22";
+      "JMP +3";
       "LI r0,1";
       "RET r0,1";
+      "LI r0,0";
+      "RET r0,1";
+      "JNZ r1,+2";
+      "JMP -10";
       "MOV r4,r1";
       "CALL r3,1";
       "LI r0,1";
@@ -434,14 +440,9 @@ let nested_match_in_ssa_order () =
       "CALL r1,1";
       "ADDO r0,r2";
       "RET r0,1";
-      "LI r0,0";
-      "RET r0,1";
-      "JNZ r1,+2";
-      "JMP -20";
-      "JMP -19";
       "LDF r1,r0,4,0";
       "LDF r2,r0,4,1";
-      "JMP -14";
+      "JMP -22";
     ]
 
 (* x is live across the call, so the record is slot 1; a = x + 1 and

@@ -908,19 +908,20 @@ let continuation () =
 
 (* Guards that always fault: the guard's code never gives its result, so
    neither its pass nor its fail tree, nor a join point reached only past
-   it, gets a block, and every block built is reachable.  [blocks] counts
-   f's blocks: a guard that faults directly is f's one block; one whose
-   nested decision faults on every branch adds that decision's two join
-   points; in a join body, f has its switch on k, the default's block
-   that passes k to j, the join bodies 5 and the guard's, and the
-   continuation that adds 1, which only the first join body reaches. *)
+   it, gets a block, and every block built is reachable. [blocks] counts
+   f's blocks as construction makes them: a guard that faults directly is
+   f's one block; one whose nested decision faults on every branch adds
+   that decision's two join points; in a join body, f has its switch on k,
+   the default's block that passes k to j, the join bodies 5 and the
+   guard's, and the continuation that adds 1, which only the first join
+   body reaches. *)
 let faulting_guards () =
   let blocks text =
     let program = parse_exn (text ^ "fun main () = f 3 + f 4\n") in
     match Ssa_pipeline.typed ~basis:true program with
     | Error message -> Alcotest.fail message
     | Ok closed -> (
-        match Ssa_pipeline.compiled Ssa_build.Jump_to_entry closed with
+        match Ssa_pipeline.compiled ~switches:Keep_switches Ssa_build.Jump_to_entry closed with
         | Error message -> Alcotest.fail message
         | Ok (_, _, checked) ->
             List.length (function_named (Ssa_check.program checked) "f").blocks)
@@ -1541,6 +1542,26 @@ let case_targets (func : Ssa_ir.func) =
           [])
     func.blocks
 
+(* The blocks of [func] that one jump alone enters, passing nothing: each
+   is the end of the block that jumps. *)
+let unjoined (func : Ssa_ir.func) =
+  let targets =
+    List.concat_map
+      (fun (block : Ssa_ir.block) -> Liveness.successors block.terminator)
+      func.blocks
+  in
+  List.filter_map
+    (fun (block : Ssa_ir.block) ->
+      match block.terminator with
+      | Jump { target; arguments = [] }
+        when target <> 0
+             && List.compare_length_with (List.filter (Int.equal target) targets) 1 = 0 ->
+          Some (Printf.sprintf "block %d of %s" target (Core_name.func_text func.name))
+      | Jump _ | Switch _ | Compare_branch _ | Exit _ | Return _ | Tail_call _
+      | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+          None)
+    func.blocks
+
 (* [trivial_parameters names func] are the parameters of [func], other
    than the entry's and a constructor case target's, whose incoming
    arguments other than themselves are one operand, by its printed
@@ -1656,6 +1677,10 @@ let builds_and_counts self (generated : Program_gen.t) =
               QCheck2.Test.fail_reportf "trivial parameters %s:\n%s\nfolded:\n%s"
                 (String.concat ", " (List.map Core_name.var_text trivial))
                 (Ssa_print.program ssa) (Ssa_print.program folded)
+          | [] when List.concat_map unjoined folded.functions <> [] ->
+              QCheck2.Test.fail_reportf "not joined to the block before: %s\n%s"
+                (String.concat ", " (List.concat_map unjoined folded.functions))
+                (Ssa_print.program folded)
           | [] ->
               if (fault && found <= expected) || found = expected then true
               else

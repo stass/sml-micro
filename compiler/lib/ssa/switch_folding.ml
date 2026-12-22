@@ -6,7 +6,8 @@
    the cases of each block that only switches on its parameter; send each
    jump of a constant into such a block to the case's block; drop the
    blocks no edge reaches and renumber the rest; remove the trivial
-   parameters a join left with one incoming edge has. *)
+   parameters a join left with one incoming edge has; and join each block
+   that one jump alone enters to the block that jumps. *)
 
 type switch = Fold | Keep_switches
 
@@ -288,10 +289,45 @@ let reachable_only (func : Ssa_ir.func) =
   in
   { func with blocks = List.map block kept }
 
+(* [func], every block of which the entry reaches, with each block that
+   one jump alone enters, passing nothing, made the end of the block that
+   jumps.  The entry block is entered by the function's callers too, so a
+   chain of such jumps ends: a cycle of blocks each entered by one edge is
+   entered from nowhere else.  A leave comes first in a block only exits
+   enter, so it stays first, beside the parameters it gives. *)
+let joined (func : Ssa_ir.func) =
+  let blocks = Array.of_list func.blocks in
+  let entered = Array.make (Array.length blocks) 0 in
+  let enter target = entered.(target) <- entered.(target) + 1 in
+  enter 0;
+  Array.iter (fun (block : Ssa_ir.block) -> List.iter enter (successors block.terminator)) blocks;
+  let continuation (block : Ssa_ir.block) =
+    match block.terminator with
+    | Jump { target; arguments = [] } when entered.(target) = 1 -> Some target
+    | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+    | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+        None
+  in
+  let absorbed = Array.make (Array.length blocks) false in
+  Array.iter
+    (fun block -> Option.iter (fun target -> absorbed.(target) <- true) (continuation block))
+    blocks;
+  let rec through (block : Ssa_ir.block) before =
+    let instructions = block.instructions :: before in
+    match continuation block with
+    | Some target -> through blocks.(target) instructions
+    | None -> { block with instructions = List.concat (List.rev instructions) }
+  in
+  let whole label (block : Ssa_ir.block) =
+    if absorbed.(label) then block
+    else { (through block []) with parameters = block.parameters }
+  in
+  reachable_only { func with blocks = List.mapi whole func.blocks }
+
 let func (func : Ssa_ir.func) =
   let counts = reads func in
   let folded = reachable_only (known_cases counts (plain_comparisons counts func)) in
-  { folded with blocks = Trivial_parameters.removed folded.blocks }
+  joined { folded with blocks = Trivial_parameters.removed folded.blocks }
 
 let program switch checked =
   match switch with

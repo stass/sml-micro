@@ -147,7 +147,7 @@ let fixed =
         \  | T (a, _, _, _) =>\n\
         \      (region r limit 64 in let val c = ref n at r in !c end end) + a"
       ^ called (t ^ ", 1"));
-    places "an object matched inside another's field" [ "load 0"; "load 1"; "load 3" ]
+    places "an object matched inside another's field" [ "load 0"; "load 3"; "load 1" ]
       (tree
       ^ "fun f (t, n : int) =\n\
         \  case t of\n\

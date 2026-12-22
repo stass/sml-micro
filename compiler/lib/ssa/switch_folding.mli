@@ -23,7 +23,10 @@
     No instruction is added, removed or reordered other than a comparison
     replaced by its complement, so every effect happens as before.  A join
     the rewrites leave with one incoming edge loses the parameters that
-    became trivial (Trivial_parameters), as construction leaves none.
+    became trivial (Trivial_parameters), as construction leaves none.  A
+    block that one jump alone then enters is made the end of the block that
+    jumps, so a comparison and the switch a [not] put in the next block are
+    in one, where Branch_fusion looks for them.
 
     The input is a checker verdict, so the pass relies on one definition,
     exact edges, dominance and labels in range only where Ssa_check has
