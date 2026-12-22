@@ -117,7 +117,7 @@ class TestIsa < Minitest::Test
     m = model
     assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3C, 0x40, 0x70, *0x80..0xAF, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
-                   region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, record_pc_bits: 24,
+                   region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, bulk_chunk: 8, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
                    canonical_nan_real_high: 0x7FF80000, window_bits_max: 64, window_displacement_max: 1023 },
                  m.rows(:constant).to_h { [_1.name, _1.value] })

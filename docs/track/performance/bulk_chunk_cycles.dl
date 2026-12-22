@@ -1,0 +1,12 @@
+item(id: :bulk_chunk_cycles, title: "The chunk of a bit copy and a zero fill is 8 words by choice, its worst cycles measured on no board", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    spec/isa's bulk_chunk, 8 words, fixes how much a step of a copy or a zero fill moves. A copy
+    whose source and destination start at different bits of a byte shifts each byte into place,
+    one at a time (runtime/src/bit_write.c, copy_bytes()), and an aligned one is a memcpy. The
+    price of a chunk has to cover the worst alignment on every measured board, so the shifted
+    loop sets it. M7.5d gives the price provisionally.
+    """).
+  idea(name: :shift_by_words, claim: "A shifted copy that moves a word at a time costs less than half the cycles of the byte loop on a Cortex-M55 and a Cortex-M0+, enough to lower the price of a chunk or lengthen it: settled by the cycles of one unaligned chunk of each on the boards",
+       verdict: :untested, evidence: "").
+}

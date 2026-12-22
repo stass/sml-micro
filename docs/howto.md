@@ -1791,6 +1791,14 @@ each test's comment names its seed).
   directed-rounding bounds (integral pow); grow until every value of the
   interval gives the same line; shortest real also vs Ruby's `Float#to_s`. Never edit by hand;
   SML/NJ pairs no `Math` function (SML fixes no bits).
+* The write of a value of bits, for the steps of a build:
+  `runtime/src/bit_write.{h,c}`: `smlm_bit_write_begin/_integer/_copy/_zeros/_end` over figures only
+  (size, position, bulk progress, unfinished byte), storage passed at each
+  call; every size tested before a byte moves, a refused call changes
+  nothing; bulk chunks of `SMLM_BULK_CHUNK_BITS` (spec/isa `bulk_chunk`,
+  words) from the operation's first bit; the caller clears the start bits.
+  Tests `test_bit_write.c` (a model of one bit at a time), seeds
+  `SMLM_BIT_WRITE_SEED_*` -> `test_bit_write_seed_*`.
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
   (gate-owned types incomplete, comment names gate); `src/` RT
   (freestanding; `defs.h` private defs; `units.h` = unit types of RT

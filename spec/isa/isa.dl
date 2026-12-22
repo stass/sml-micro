@@ -20,6 +20,7 @@ constant(name: :region_marks, value: 16).   # 9: the region marks of a process
 constant(name: :wide_prefix, value: 0xFF).  # 9: the opcode byte of the prefix
 constant(name: :call_words, value: 13).     # 9: the words a call's move must reach
 constant(name: :creation_chunk, value: 12). # the most words a creation step writes
+constant(name: :bulk_chunk, value: 8).      # the words of bits a chunk of a bit copy or a zero fill moves
 constant(name: :record_pc_bits, value: n) if pc(bits: n). # 9: a frame record's PC; code_unit.dl
 
 # Exploration bounds of the run (spec/README.md rule): no run spends more

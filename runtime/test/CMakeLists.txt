@@ -381,6 +381,38 @@ foreach(seed_case IN ITEMS
 	endif()
 endforeach()
 
+# The seeded faults of the write of bits (src/bit_write.h): test_bit_write
+# built over a write compiled with one fault, which passes only if the named
+# case fails on a check of test_bit_write.c: a finished byte merged with what
+# its storage held, no test against the end of the value, a source tested
+# only where a chunk starts, and chunks cut short to end on a byte of the
+# destination.
+foreach(seed_case IN ITEMS
+    "merge_storage|test_integers"
+    "no_room_test|test_room"
+    "start_only|test_extent"
+    "aligned_chunks|test_zeros")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 case)
+	string(TOUPPER "${seed}" seed_macro)
+	set(name test_bit_write_seed_${seed})
+	add_executable(${name} test_bit_write.c
+	    ${PROJECT_SOURCE_DIR}/src/bit_write.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables)
+	target_compile_definitions(${name} PRIVATE
+	    SMLM_BIT_WRITE_SEED_${seed_macro})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*test_bit_write\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		target_compile_definitions(${name} PRIVATE SMLM_SANITIZED)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
 # The seeded faults of a queue ring (src/ring.h): test_ring built over a
 # ring compiled with one fault, which passes only if the named case fails
 # on a check of test_ring.c: a full ring that takes one more record, a slot
