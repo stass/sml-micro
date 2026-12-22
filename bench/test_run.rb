@@ -152,6 +152,15 @@ class TestRun < Minitest::Test
     end
   end
 
+  # The families of a table, one of them of two programs; the groups of its
+  # programs are the families'.
+  def test_families_of_the_table
+    table = "#{BenchRun::GROUPS_HEADER}\n|---|---|---|\n| Calls | tak ring+pong | towers |\n"
+    families = [%w[tuning tak], %w[tuning ring pong], %w[held-out towers]]
+    assert_equal families, BenchRun.families(table).map { |family| [family.group, *family.names] }
+    assert_equal({ 'tak' => 'tuning', 'ring' => 'tuning', 'pong' => 'tuning', 'towers' => 'held-out' }, BenchRun.groups(table))
+  end
+
   # Every program is in a group of the list, and every listed program with a
   # directory is one the harness runs.
   def test_programs_are_the_listed_ones

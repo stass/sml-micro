@@ -48,6 +48,11 @@ module BenchStarts
     instructions
   end
 
+  # What count runs, in make's build directory.
+  def tools(build)
+    { smlmc: File.join(build, 'bin', 'smlmc'), counter: File.join(build, 'runtime', 'plain', 'test', 'bench_counter') }
+  end
+
   # The instructions of bench's image with their starts, from a run of it
   # built into dir.
   def count(bench, tools, dir)
@@ -62,7 +67,7 @@ module BenchStarts
     benches = programs(names, BenchRun.groups(File.read(BenchRun::LIST))).map { BenchRun.benchmark(_1) }
     build, out = [build, out].map { File.expand_path(_1) }
     BenchRun.outside_tree!(out)
-    tools = { smlmc: File.join(build, 'bin', 'smlmc'), counter: File.join(build, 'runtime', 'plain', 'test', 'bench_counter') }
+    tools = tools(build)
     files = benches.to_h { |bench| [bench, File.join(out, "#{bench.name}.starts")] }
     FileUtils.rm_f(files.values)
     files.each do |bench, file|

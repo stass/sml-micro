@@ -1,0 +1,14 @@
+item(id: :wide_constant_steps, title: "A constant of more than 16 bits takes two steps at every use", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    LI writes 16 bits and LIH the high half, so a wider constant is two steps, and code in a loop
+    loads it again at each use. Over the 22 ported tuning programs the pair starts at 1.02% of
+    all instruction starts, 7.3% in control-loop, 3.8% in md5 and 2.3% in navier-stokes
+    (records:measurements/2026-12-22-instruction-search-first-report.md). 43% of these starts
+    load 65536, the unit of the fixed-point programs; negative 16-bit numbers are 4%.
+    The compiler comes first: folding arithmetic on constants (core_shrink_pass) and keeping a
+    constant in a slot across a loop need no opcode. What stays is the case for an instruction
+    that loads 32 bits.
+    """).
+  idea(name: :wide_constants_after_folding, claim: "Once arithmetic on constants is folded and a loop's constants are loaded before it, the pair of LI and LIH starts at less than 0.3% over the tuning group, so no instruction for it is worth a row; the pattern search's report after those passes settles it", verdict: :untested, evidence: "").
+}

@@ -16,7 +16,7 @@ CTEST ?= ctest
 CBMC ?= cbmc
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = check-comments check-ascii check-region-authority check-jlink-starts spec check-gen check-runner check-bench check-compiler check-runtime check-cbmc \
+GATE = check-comments check-ascii check-region-authority check-jlink-starts spec check-gen check-runner check-bench check-compiler check-runtime check-isa-search check-cbmc \
 	check-end-to-end check-differential check-bench-programs check-smlnj check-smlnj-status \
 	check-qemu check-rp2040 check-nrf54l15 check-alif-hp
 
@@ -47,7 +47,7 @@ endif
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: help check spec spec-deep check-gen check-runner check-bench check-bench-programs stage-smlmc gate soak board \
+.PHONY: help check spec spec-deep check-gen check-runner check-bench check-isa-search check-bench-programs stage-smlmc gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-alif-hp \
@@ -66,6 +66,7 @@ help:
 	@echo '                           tla/<filter> for matching models,'
 	@echo '                           gen for the table generator,'
 	@echo '                           bench for the benchmark harness readers,'
+	@echo '                           isa-search for the pattern search,'
 	@echo '                           bench-programs for the result of every'
 	@echo '                           benchmark program,'
 	@echo '                           end-to-end for smlmc build with smlm-verify,'
@@ -171,6 +172,15 @@ check-runner:
 # and benchmark output.
 check-bench:
 	$(RUBY) bench/test_run.rb
+
+# The search for instruction patterns (tools/isa-search): its tests, one of
+# them over what the bench counter lists of a program whose starts are known.
+check-isa-search:
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
+	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
+	$(CMAKE) --build '$(BUILD)/runtime/plain' \
+	    --target bench_counter bench_counter_seed_prefix bench_runner_images
+	RUNTIME_TESTS='$(abspath $(BUILD))/runtime/plain/test' $(RUBY) tools/isa-search/test_isa_search.rb
 
 # The result of every benchmark program, both groups, at its smallest count:
 # the evaluator's, the compiled image's and the C version's (bench/check.rb).

@@ -36,7 +36,8 @@ with the result and the step count of a run on the host
 measure-nrf54l15` the seven of them its heap holds).
 
 `starts.rb` writes how often each instruction of a tuning program starts, one
-line for each. It refuses a held-out program.
+line for each. It refuses a held-out program. `tools/isa-search` ranks
+instruction patterns by these counts.
 
 ## Tuning and held-out programs
 

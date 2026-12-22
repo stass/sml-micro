@@ -142,6 +142,9 @@ module BenchRun
   GROUPS_HEADER = '| Kind | Tuning | Held-out |'
   GROUPS = %w[tuning held-out].freeze
 
+  # Programs that share an algorithm or a source, all in one group.
+  Family = Data.define(:group, :names)
+
   # Work counted in iterations: the work at count N is N, and every count
   # checks the same value.
   Iterations = Data.define(:check) do
@@ -550,26 +553,29 @@ module BenchRun
 
   def signed32(word) = word >= 2**31 ? word - 2**32 : word
 
-  # The group of each benchmark, by name, from the table of groups in text,
-  # the list of the set: a row holds a kind of program and the names of its
-  # tuning and of its held-out programs, the families separated by spaces
-  # and the programs of one family by "+".
-  def groups(text)
+  # The families of the table of groups in text, the list of the set: a row
+  # holds a kind of program and the names of its tuning and of its held-out
+  # programs, the families separated by spaces and the programs of one family
+  # by "+".
+  def families(text)
     header, rule, *rows = text.lines(chomp: true).drop_while { |line| line != GROUPS_HEADER }
                                .take_while { |line| line.start_with?('|') }
     raise Error, 'the list of the set has no table of groups' unless header && rule == '|---|---|---|' && !rows.empty?
 
-    named = rows.flat_map do |row|
+    found = rows.flat_map do |row|
       cells = row.split('|', -1).map(&:strip)
       raise Error, 'a row of the table of groups has not three cells' unless cells.size == 5
 
-      GROUPS.zip(cells[2, 2]).flat_map { |group, names| names.split(/[ +]+/).map { |name| [name, group] } }
+      GROUPS.zip(cells[2, 2]).flat_map { |group, names| names.split.map { |family| Family.new(group:, names: family.split('+')) } }
     end
-    twice = named.map(&:first).tally.select { |_, count| count > 1 }.keys
+    twice = found.flat_map(&:names).tally.select { |_, count| count > 1 }.keys
     raise Error, "listed twice in the table of groups: #{twice.join(', ')}" unless twice.empty?
 
-    named.to_h
+    found
   end
+
+  # The group of each benchmark, by name, from the same table.
+  def groups(text) = families(text).flat_map { |family| family.names.map { |name| [name, family.group] } }.to_h
 
   # The programs opts select: those of the groups asked for, of the tuning
   # group only the ones --only names. A held-out program runs only with its
