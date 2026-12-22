@@ -46,7 +46,7 @@ smlm_test_instr_at(const smlm_code_t *code, uint32_t pc,
 	got.field = got.trailing.unit < 2 ? 0 :
 	    smlm_code_unit_at(bytes, o.word_at + 2);
 	got.imm = got.opcode.trailing == SMLM_ISA_TRAILING_S ?
-	    smlm_branch_delta(trailing) : (int32_t)trailing;
+	    smlm_signed_unit(trailing) : (int32_t)trailing;
 	*instr = got;
 	return (true);
 }

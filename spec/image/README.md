@@ -10,7 +10,7 @@ All from section 10 "Container version 1". Part 3 also from the G3 note, "Functi
 
 | Relation | Content |
 |---|---|
-| `constant` | Alignment 4, at most 32 sections; the values of a version 1 header: the magic (ASCII `SMLM` as the little-endian u32 0x4D4C4D53), major 1, minor 0, cost profile 1, import ABI 1. Derived: `max_code_units` (2^24, the code units a PC of `code_unit.dl`'s `pc` numbers) `max_functions` (65,536, the range of a function ID in one code unit) and `max_frame_slots` (256, from the width of the last slot field: the frame bound slot assignment refuses above). |
+| `constant` | Alignment 4, at most 32 sections; the values of a version 1 header: the magic (ASCII `SMLM` as the little-endian u32 0x4D4C4D53), major 1, minor 1, which a change of the instruction table raises, cost profile 1, import ABI 1. Derived: `max_code_units` (2^24, the code units a PC of `code_unit.dl`'s `pc` numbers) `max_functions` (65,536, the range of a function ID in one code unit) and `max_frame_slots` (256, from the width of the last slot field: the frame bound slot assignment refuses above). |
 | `layout` | `header` 32 bytes, `directory_record` 12 bytes. |
 | `scalar` | Sizes of `u8`, `u16`, `u32`. |
 | `field` | Fields of a layout: offset, size, type, meaning. The header table's rows with two fields are split (`major`, `minor` at 4 and 5; `section_count`, `cost_profile` at 20 and 22; `process_class_count`, `import_abi` at 24 and 26). |

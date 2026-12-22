@@ -7,7 +7,7 @@ All multibyte integers are little-endian regardless of any wire protocol. Fields
 | Offset | Field | Definition |
 |---:|---|---|
 | 0 | magic[4] | ASCII `SMLM`. A format identifier only. |
-| 4 | major, minor | Two u8, 1 and 0 in version 1. Unsupported versions are rejected. |
+| 4 | major, minor | Two u8, the values of `spec/image`. The minor version changes with the instruction set. Unsupported versions are rejected. |
 | 6 | header bytes | u16, 32 in version 1 |
 | 8 | total bytes | u32, including directory and padding |
 | 12 | required features | u32 bit set. An unknown set bit rejects the image. Version 1 defines no bit. |

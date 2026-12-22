@@ -25,7 +25,7 @@ Text, ASCII, one form per fixture and no binary copy: a binary file with a hex l
 
 ### empty_image.hex
 
-Values and their sources. From `spec/image` (case `valid_empty`): header bytes 32, total bytes 116, directory offset 32, section count 7, and the records (kinds 1 to 7, flags 0, offset 116, bytes 0). From design section 10: magic `SMLM`, major 1 ("Container version 1"); required features 0 (no feature bit is defined, and an unknown set bit rejects the image); process class count 0 (no process class in an empty quota section). From section 11: cost profile 1. Not stated, chosen (Findings 1): minor 0, import ABI 1. The CRC32 field, stored little-endian, is the IEEE reflected CRC-32 of the 116 bytes with the CRC field zero.
+Values and their sources. From `spec/image` (case `valid_empty`): header bytes 32, total bytes 116, directory offset 32, section count 7, and the records (kinds 1 to 7, flags 0, offset 116, bytes 0). From design section 10: magic `SMLM`, major 1 ("Container version 1"); required features 0 (no feature bit is defined, and an unknown set bit rejects the image); process class count 0 (no process class in an empty quota section). From section 11: cost profile 1. From `spec/image` alone (Findings 1): minor 1, import ABI 1. The CRC32 field, stored little-endian, is the IEEE reflected CRC-32 of the 116 bytes with the CRC field zero.
 
 ### trace_base.hex
 
@@ -41,7 +41,7 @@ Written once from the sample's entries with each entry's PC, window and slots as
 
 ## Findings
 
-1. **Header values the design does not state.** The minor version and the import ABI number of version 1 were not given; the fixture chose minor 0 and import ABI 1 (numbered like cost profile 1). Closed by design 10, which states them.
+1. **Header values the design does not state.** The minor version and the import ABI number of version 1 were not given; the fixture chose them. Closed: `spec/image` states both, and the minor version changes with the instruction set.
 2. **Header values not in spec/image.** `test_bytes.rb` stated the magic, versions, features, cost profile, process class count and import ABI itself. The values version 1 fixes are constants of `spec/image`, which the test reads; it states only the required features and the process class count, which depend on the image, each with its design source.
 3. **Need inside a field.** The design does not give the `Need` of a prefix that ends inside the fixed part. Three readings:
    - Per field (chosen): the deficit to the end of the field the prefix ends in, so 8 bits need 3 (the end of the version). Support: "A fixed field reports a deficit to its end before its literal is tested", and adjacent fixed-width checks are combined only "when diagnostics and the staged `Need` behavior are preserved", which makes the staging per field.

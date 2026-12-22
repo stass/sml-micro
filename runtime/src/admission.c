@@ -1151,7 +1151,7 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 		break;
 	case SMLM_ISA_TRAILING_S:
 		trailing = smlm_code_unit_at(code->code, at + 1);
-		decoded->imm = smlm_branch_delta(trailing);
+		decoded->imm = smlm_signed_unit(trailing);
 		decoded->target = smlm_branch_target(pc +
 		    decoded->units, trailing);
 		break;

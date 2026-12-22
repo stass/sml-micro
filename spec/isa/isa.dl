@@ -80,8 +80,9 @@ forbid record_slot_does_not_fit if
 # row's B field, that a return or a tail call moves to slot 0; with a count of
 # 0 it names none, and its field is unused. A field whose role reads, writes,
 # counts and carries nothing is unused and must be zero. The trailing kind is
-# :none, :k (zero-extended u16), :s (the same unit read signed, a branch delta
-# in code units from the end of the instruction), :fn (a function ID,
+# :none, :k (zero-extended u16, which ADDOI reads signed in its sum), :s (the
+# same unit read signed, a branch delta in code units from the end of the
+# instruction), :fn (a function ID,
 # zero-extended, which must name a function of the program), :shape (a shape
 # ID, zero-extended) or :field (a shape ID, then the word index of the field's
 # first word in that shape's payload, both zero-extended); `unit` is the count
@@ -173,7 +174,8 @@ forbid window_not_two_slots if
 # What each instruction does to control. A flow's falls_through: the next
 # instruction in the code can follow it, so it cannot be the last of a
 # function. continues: the call of the interpreter goes on after it commits.
-# :seq advances, :cond is JNZ, :jump is JMP, :end ends the process (HALT when
+# :seq advances, :cond jumps or advances as its row's test decides
+# (`branch_test` below), :jump is JMP, :end ends the process (HALT when
 # it commits, FAULT, which never commits, with its fault), :pause advances and
 # ends the call (YIELD), :return resumes the caller after its call, or ends
 # the process in the entry frame (RET), so the call of the interpreter goes on
@@ -549,6 +551,19 @@ opcode(number: 0x52, mnemonic: "PUT", trailing: :none, a: :read, b: :immediate, 
 opcode(number: 0x53, mnemonic: "PUT64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x54, mnemonic: "SEAL", trailing: :none, a: :view_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 
+# JEQ and JLT A,B,s jump by s if the word in A equals the word in B, and if it
+# is below it, both read signed; JEQI and JLTI A,n,s make the same tests
+# against the number n in B, 0 to every value of the field. The four write
+# nothing and never fault. ADDOI A,B,k writes to A the sum of B read signed
+# and k read as a signed code unit, and faults with Overflow, before it
+# writes, when the sum lies outside the signed range. The prices are
+# provisional until a board measurement sets them.
+opcode(number: 0xB0, mnemonic: "JEQ", trailing: :s, a: :read, b: :read, low: 0, high: 0, flow: :cond, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xB1, mnemonic: "JLT", trailing: :s, a: :read, b: :read, low: 0, high: 0, flow: :cond, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xB2, mnemonic: "JEQI", trailing: :s, a: :read, b: :immediate, low: 0, high: 255, flow: :cond, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xB3, mnemonic: "JLTI", trailing: :s, a: :read, b: :immediate, low: 0, high: 255, flow: :cond, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xB4, mnemonic: "ADDOI", trailing: :k, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+
 # FAULT n ends the process with the language fault whose number is n (`fault`
 # below) and writes nothing. It is a slow-path operation of 70-7F, admitted in
 # an app, since Basis code ends a process with it. Its range is the numbers of
@@ -669,13 +684,50 @@ opcode(number: 0xAF, mnemonic: "FRIN64",  trailing: :none, a: :write_pair, b: :r
 forbid immediate_in_a if opcode(number: n, a: r), operand(name: r, immediate: 1).
 forbid b_written if opcode(number: n, b: r), operand(name: r, writes: w), w > 0.
 
+# What a conditional branch tests: the word in A, read signed, against what
+# the role of B names, the word in its slot, the number in its field, or zero
+# for a B the row does not use. The run below takes a branch by this test and
+# by nothing else. A row has a test exactly when its flow is :cond, and is
+# then a branch and no more: it reads the word in A, writes no slot, cannot
+# fault and holds a branch delta.
+# of_numbers: 1 if the test compares A with B as one number with another; a
+# test that takes B for a count of bits states 0 and keeps the bound below.
+relation comparison(name: symbol, of_numbers: 0..1) lone per name.
+comparison(name: :differs, of_numbers: 1). comparison(name: :equals, of_numbers: 1).
+comparison(name: :below, of_numbers: 1).
+relation branch_test(mnemonic: opcode, jumps_if: comparison) lone per mnemonic.
+branch_test(mnemonic: "JNZ",  jumps_if: :differs).
+branch_test(mnemonic: "JEQ",  jumps_if: :equals). branch_test(mnemonic: "JLT",  jumps_if: :below).
+branch_test(mnemonic: "JEQI", jumps_if: :equals). branch_test(mnemonic: "JLTI", jumps_if: :below).
+relation conditional_branch(mnemonic: opcode).
+conditional_branch(mnemonic: m) if
+  opcode(mnemonic: m, trailing: :s, a: r, flow: :cond, faults: 0),
+  operand(name: r, reads: 1, writes: 0).
+forbid conditional_without_test if opcode(mnemonic: m, flow: :cond), not branch_test(mnemonic: m).
+forbid test_without_its_branch if branch_test(mnemonic: m), not conditional_branch(mnemonic: m).
+
 # An immediate is a shift count or a width in bits, below the width of the
 # value in A, a word or a pair (A's span in slots), so no step shifts a value
 # by its width (which C leaves undefined). A row whose A names no slot keeps
-# the bound of a word.
+# the bound of a word. The one exception is a number that a conditional
+# branch compares with A, which no step shifts by: it follows from the row's
+# test, from the branch that the row is and from the family its number lies
+# in, and is stated nowhere, so no edit of the other columns of a row that
+# shifts, extends or fits, and no test given to it, lifts its bound. Its range
+# is every value of the field.
+relation compares_constant(mnemonic: opcode).
+compares_constant(mnemonic: m) if
+  branch_test(mnemonic: m, jumps_if: c), comparison(name: c, of_numbers: 1),
+  conditional_branch(mnemonic: m), opcode(mnemonic: m, number: n, b: r),
+  operand(name: r, immediate: 1), family_of(number: n, family: :compare_branch).
+forbid compared_range_not_the_field if
+  compares_constant(mnemonic: m), opcode(mnemonic: m, low: lo), lo != 0.
+forbid compared_range_not_the_field if
+  compares_constant(mnemonic: m), opcode(mnemonic: m, high: hi),
+  constant(name: :b_values, value: v), hi != v - 1.
 forbid immediate_reaches_width if
-  opcode(number: n, a: ra, b: r, high: hi), operand(name: r, immediate: 1),
-  operand(name: ra, reads: x, writes: y),
+  opcode(number: n, mnemonic: m, a: ra, b: r, high: hi), operand(name: r, immediate: 1),
+  operand(name: ra, reads: x, writes: y), not compares_constant(mnemonic: m),
   constant(name: :slot_bits, value: w), hi >= w * max(max(x, y), 1).
 
 # A byte reversal reverses at least two bytes, since one is itself, and at most
@@ -806,6 +858,7 @@ family(name: :binary_data, behavior: "Binary data: the window load. A match keep
 family(name: :builders, behavior: "Builds of bytes and bits: the reserves of a region, the heap and a writer, the integer write, the bulk copy, the zero fill and the seal. The value being built is the open build of the process, which the allocation interface holds. A write or a seal with no build open faults, and so does a step that would move a frontier while one is. No rule of admission or of the verifier keeps the steps of a build together.").
 family(name: :processes, behavior: "Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication.").
 family(name: :floats, behavior: "Floating point on f32 in one slot and real in two: arithmetic, square root, rounding to an integral value, comparison, conversions, each operation in each format an opcode of its own. A result depends on the operand patterns alone.").
+family(name: :compare_branch, behavior: "Compare and branch on words, against a slot and against a constant, and the checked addition of a constant. A branch writes nothing and does not fault; the addition faults before it writes.").
 family(name: :poll_profile, behavior: "Explicit poll, profiling and slow-path operations, among them the named language fault. Production images reject test-only instructions.").
 
 family_range(family: :bringup, lo: 0x00, hi: 0x0F).
@@ -816,7 +869,8 @@ family_range(family: :binary_data, lo: 0x40, hi: 0x4F).
 family_range(family: :builders, lo: 0x50, hi: 0x5F).
 family_range(family: :processes, lo: 0x60, hi: 0x6F).
 family_range(family: :poll_profile, lo: 0x70, hi: 0x7F).
-family_range(family: :floats, lo: 0x80, hi: 0xBF).
+family_range(family: :floats, lo: 0x80, hi: 0xAF).
+family_range(family: :compare_branch, lo: 0xB0, hi: 0xBF).
 family_range(family: :integers, lo: 0xC0, hi: 0xDF).
 
 # Two ranges overlap when the one that starts later starts inside the other.
@@ -1603,15 +1657,11 @@ ex_next(proc: x, spent: sp, pc: pc + n) if
 ex_next(proc: x, spent: sp, pc: pc + n + imm) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, imm: imm, units: n),
   opcode(mnemonic: name, flow: :jump).
-# 9: JNZ jumps if u32 A is not zero.
+# A conditional branch jumps if its test holds and otherwise advances.
 ex_next(proc: x, spent: sp, pc: pc + n + imm) if
-  ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, imm: imm, units: n),
-  opcode(mnemonic: name, flow: :cond),
-  slot(proc: x, spent: sp, slot: a, value: v), v != 0.
+  ex(proc: x, spent: sp, pc: pc, imm: imm, units: n), branch_taken(proc: x, spent: sp, taken: 1).
 ex_next(proc: x, spent: sp, pc: pc + n) if
-  ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, units: n),
-  opcode(mnemonic: name, flow: :cond),
-  slot(proc: x, spent: sp, slot: a, value: v), v = 0.
+  ex(proc: x, spent: sp, pc: pc, units: n), branch_taken(proc: x, spent: sp, taken: 0).
 # A call and a tail call continue at the entry of function k, the one their
 # trailing unit names (a closure call names none and is not run here); a
 # RET below the entry frame resumes at the continuation PC of the record
@@ -1622,6 +1672,42 @@ ex_next(proc: x, spent: sp, pc: lo) if
 ex_next(proc: x, spent: sp, pc: band(r, shl(1, w) - 1)) if
   ex(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, flow: :return),
   record(proc: x, spent: sp, value: r), constant(name: :record_pc_bits, value: w).
+
+# The two words that a step of a conditional branch compares, both read
+# signed, by the role of B, and whether the row's test of them holds: once
+# for each step, so the step has one next PC.
+relation conditional_step(proc: process, spent: integer).
+conditional_step(proc: x, spent: sp) if
+  ex(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, flow: :cond).
+relation compared(proc: process, spent: integer, a_signed: integer, b_signed: integer)
+  one per (proc, spent), in conditional_step(proc, spent).
+compared(proc: x, spent: sp, a_signed: s, b_signed: t) if
+  conditional_step(proc: x, spent: sp), word_operands(proc: x, spent: sp, a_signed: s, b_signed: t).
+compared(proc: x, spent: sp, a_signed: s, b_signed: n) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, b: n), compares_constant(mnemonic: name),
+  signed(proc: x, spent: sp, slot: a, value: s).
+compared(proc: x, spent: sp, a_signed: s, b_signed: 0) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a), opcode(mnemonic: name, b: :none, flow: :cond),
+  signed(proc: x, spent: sp, slot: a, value: s).
+relation branch_taken(proc: process, spent: integer, taken: 0..1)
+  one per (proc, spent), in conditional_step(proc, spent).
+branch_taken(proc: x, spent: sp, taken: 1) if
+  jump_test(proc: x, spent: sp, jumps_if: :differs, a_signed: s, b_signed: t), s != t.
+branch_taken(proc: x, spent: sp, taken: 0) if
+  jump_test(proc: x, spent: sp, jumps_if: :differs, a_signed: s, b_signed: t), s = t.
+branch_taken(proc: x, spent: sp, taken: 1) if
+  jump_test(proc: x, spent: sp, jumps_if: :equals, a_signed: s, b_signed: t), s = t.
+branch_taken(proc: x, spent: sp, taken: 0) if
+  jump_test(proc: x, spent: sp, jumps_if: :equals, a_signed: s, b_signed: t), s != t.
+branch_taken(proc: x, spent: sp, taken: 1) if
+  jump_test(proc: x, spent: sp, jumps_if: :below, a_signed: s, b_signed: t), s < t.
+branch_taken(proc: x, spent: sp, taken: 0) if
+  jump_test(proc: x, spent: sp, jumps_if: :below, a_signed: s, b_signed: t), s >= t.
+relation jump_test(proc: process, spent: integer, jumps_if: comparison,
+                   a_signed: integer, b_signed: integer).
+jump_test(proc: x, spent: sp, jumps_if: c, a_signed: s, b_signed: t) if
+  compared(proc: x, spent: sp, a_signed: s, b_signed: t),
+  ex(proc: x, spent: sp, mnemonic: name), branch_test(mnemonic: name, jumps_if: c).
 
 # The flows that continue at the entry of a callee.
 relation callee_flow(flow: flow).
@@ -1843,7 +1929,19 @@ wraps(proc: x, spent: sp, a: a, value: u / y) if
 wraps(proc: x, spent: sp, a: a, value: u mod y) if
   word_operands(proc: x, spent: sp, mnemonic: "REMU", a: a, a_word: u, b_word: y), y != 0.
 
-# Exact results that must lie in the signed range: the checked sum,
+# A step whose operands are the word in B, read signed, and its trailing
+# constant, read as a signed code unit in this arithmetic alone: the unit is
+# a constant to admission and to every reader of the code.
+relation constant_operand(proc: process, spent: integer, mnemonic: opcode,
+                          b_signed: integer, unit_signed: integer).
+constant_operand(proc: x, spent: sp, mnemonic: name, b_signed: s, unit_signed: k) if
+  ex(proc: x, spent: sp, mnemonic: name, b: b, imm: k), opcode(mnemonic: name, trailing: :k, b: :read),
+  signed(proc: x, spent: sp, slot: b, value: s), unit_bits(bits: w), k < shl(1, w - 1).
+constant_operand(proc: x, spent: sp, mnemonic: name, b_signed: s, unit_signed: k - shl(1, w)) if
+  ex(proc: x, spent: sp, mnemonic: name, b: b, imm: k), opcode(mnemonic: name, trailing: :k, b: :read),
+  signed(proc: x, spent: sp, slot: b, value: s), unit_bits(bits: w), k >= shl(1, w - 1).
+
+# Exact results that must lie in the signed range: the checked sums,
 # difference and product, quot (Strata's / rounds toward zero) and div,
 # rounded toward negative infinity: quot less 1 when the remainder is not 0
 # and its sign is not the divisor's. The minimum quot or div -1 is the
@@ -1851,6 +1949,9 @@ wraps(proc: x, spent: sp, a: a, value: u mod y) if
 relation checked(proc: process, spent: integer, a: integer, value: integer).
 checked(proc: x, spent: sp, a: a, value: s + t) if
   word_operands(proc: x, spent: sp, mnemonic: "ADDO", a: a, a_signed: s, b_signed: t).
+checked(proc: x, spent: sp, a: a, value: s + k) if
+  constant_operand(proc: x, spent: sp, mnemonic: "ADDOI", b_signed: s, unit_signed: k),
+  ex(proc: x, spent: sp, a: a).
 checked(proc: x, spent: sp, a: a, value: s - t) if
   word_operands(proc: x, spent: sp, mnemonic: "SUBO", a: a, a_signed: s, b_signed: t).
 checked(proc: x, spent: sp, a: a, value: s * t) if

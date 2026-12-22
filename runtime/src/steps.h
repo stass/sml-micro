@@ -1523,6 +1523,23 @@ meaning_addo(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	return (SMLM_STEP_GO_ON);
 }
 
+/*
+ * ADDOI A,B,k: A becomes the exact sum of B and k, both read signed;
+ * Overflow, with nothing written, when it lies outside the signed range.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_addoi(smlm_hot_t *r, const smlm_operands_t *o,
+    uint32_t end SMLM_UNUSED)
+{
+	int32_t result;
+
+	if (ckd_add(&result, signed_word(r->slots[o->b]),
+	    smlm_signed_unit(trailing(r, o))))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	r->slots[o->a] = (uint32_t)result;
+	return (SMLM_STEP_GO_ON);
+}
+
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_subo(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
@@ -1725,6 +1742,43 @@ meaning_lt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 meaning_ltu(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	r->slots[o->a] = r->slots[o->a] < r->slots[o->b] ? 1 : 0;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * JEQ, JLT A,B,s and JEQI, JLTI A,n,s: to s past the instruction if the word
+ * in A equals the word in B or the number n, or is below it, both read
+ * signed; else past it.  n is 0 to 255, so it reads the same either way.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_jeq(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	r->pc = r->slots[o->a] == r->slots[o->b] ?
+	    smlm_branch_target(end, trailing(r, o)) : end;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_jlt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	r->pc = signed_word(r->slots[o->a]) < signed_word(r->slots[o->b]) ?
+	    smlm_branch_target(end, trailing(r, o)) : end;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_jeqi(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	r->pc = r->slots[o->a] == o->b ?
+	    smlm_branch_target(end, trailing(r, o)) : end;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_jlti(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	r->pc = signed_word(r->slots[o->a]) < signed_word(o->b) ?
+	    smlm_branch_target(end, trailing(r, o)) : end;
 	return (SMLM_STEP_GO_ON);
 }
 

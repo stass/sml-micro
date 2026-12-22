@@ -223,7 +223,7 @@ smlm_samples(size_t *count_out)
 	SAMPLE("magic", MAGIC_NOT_SMLM, s);
 	s = empty_base(); s.major = 2;
 	SAMPLE("major", VERSION_UNSUPPORTED, s);
-	s = empty_base(); s.minor = 1;
+	s = empty_base(); s.minor ^= 1;
 	SAMPLE("minor", VERSION_UNSUPPORTED, s);
 	s = empty_base(); s.features = 0x80000000u;
 	SAMPLE("feature", UNKNOWN_FEATURE, s);

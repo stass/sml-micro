@@ -1,4 +1,5 @@
 item(id: :compare_branch_spec_isa_lags, title: "spec/isa and spec/image lag design 9: compare-and-branch and add-constant rows, the immediate of a branch, the range B0-BF", severity: :medium) {
+  closed(as: :done, note: "spec/isa holds the five rows at a working price of 1, the range B0-BF, each conditional row's test (branch_test) and the exception to immediate_reaches_width derived from that test and from the branch the row is; ADDOI's sum alone reads its unit signed. spec/image's minor version is raised with the table. The prices come with the boards' cycle tables (plan B3.5).").
   body(text: """
     Design 9, "Compare and branch, add a constant", states five rows (JEQ, JLT, JEQI, JLTI,
     ADDOI) that spec/isa does not hold, and facts that the specifications state otherwise:

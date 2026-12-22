@@ -20,10 +20,14 @@ constant(name: :max_sections, value: 32).   # at most 32 sections
 # The values of a version 1 header. The magic is the ASCII bytes SMLM, stated
 # as the little-endian u32 they are: 0x53 S, 0x4D M, 0x4C L, 0x4D M from the
 # lowest byte up, since every multibyte integer of the format is
-# little-endian. Version 1 defines no feature bit.
+# little-endian. Version 1 defines no feature bit. The two version numbers
+# identify the instruction set that an image's code relies on: a change of
+# spec/isa's table must raise the minor version, so that an image built before
+# the change is refused. No check compares the two
+# (tracker table_change_raises_minor_version).
 constant(name: :magic, value: 0x4D4C4D53).
 constant(name: :major_version, value: 1).
-constant(name: :minor_version, value: 0).
+constant(name: :minor_version, value: 1).
 constant(name: :cost_profile, value: 1).   # cost profile 1, the only one
 constant(name: :import_abi, value: 1).     # the only one
 

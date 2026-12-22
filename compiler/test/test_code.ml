@@ -237,6 +237,17 @@ let wide_programs () =
     ~units:
       [ 0x5100; 0x5212; 0x5001; 0xFF13; 0x533F; 0x521F; 0xFF10; 0x5420;
         0x0700 ];
+  (* The compare-and-branch rows and the addition of a constant: two units,
+     the word and a delta or a constant; three under a prefix, which widens a
+     slot or a compared number.  The constant is printed as the unit it is. *)
+  check_program ~name:"compare and branch"
+    ~text:
+      "JEQ r0,r1,-2\nJLT r20,r1,+0\nJEQI r0,15,+0\nJLTI r0,255,-3\nJLTI r20,5,+2\n\
+       ADDOI r1,r0,65535\nADDOI r0,r16,32767\nHALT r0\n"
+    ~units:
+      [ 0xB001; 0xFFFE; 0xFF10; 0xB141; 0x0000; 0xB20F; 0x0000; 0xFF0F;
+        0xB30F; 0xFFFD; 0xFF10; 0xB345; 0x0002; 0xB410; 0xFFFF; 0xFF01;
+        0xB400; 0x7FFF; 0x0700 ];
   (* Element loads and stores, as spec/isa's elements case writes them: two
      units, the word and an array or vector shape ID; three under a prefix. *)
   check_program ~name:"elements"

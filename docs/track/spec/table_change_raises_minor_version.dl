@@ -1,0 +1,14 @@
+item(id: :table_change_raises_minor_version, title: "Nothing checks that a change of the instruction table raises the image's minor version", severity: :medium) {
+  body(text: """
+    The version of an image identifies the instruction set, the meaning of its rows and their
+    prices (design 10), and spec/image states the minor version by hand. A change of an opcode
+    row or a price that leaves it alone builds and passes, and an image built before the change
+    is then accepted and run at the new prices. The builder rows were added that way. It must
+    hold at the latest when the working prices of the compare-and-branch rows are replaced by
+    the boards' (plan B3.5), and it is the part of native_kernel_interface_timing that needs no
+    kernel.
+    """).
+  idea(name: :version_from_table_digest, claim: "A digest of the opcode rows stated beside the minor version, checked by the image specification's test, fails on every change of a row until both are updated: seed it with a price changed alone.",
+       verdict: :untested, evidence: "").
+  tag(name: :spec).
+}

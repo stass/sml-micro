@@ -51,6 +51,45 @@ module IntegerVectors
     [:pair_shiftv, 64, [["SHLV64", C], ["SHRV64", C], ["SARV64", C]]]
   ].freeze
 
+  # The compare-and-branch rows, which the case compare_branch.dl runs: one
+  # function each, run by the process of the same name, which loads the listed
+  # values into slots 0 upward. Each pair is a test: the value by the first
+  # index in A, and in B the value by the second index or, for a row against a
+  # constant, that constant. A branch that is taken skips the one LI after it,
+  # which writes 1 to the test's own slot, so the slot is 0 where the row's
+  # relation holds and 1 where it fails.
+  ALL_PAIRS = (0..4).to_a.product((0..4).to_a).freeze
+  # Words that differ from the first in one bit: the lowest, the two about
+  # the middle of the word, and the sign.
+  ONE_BIT = [0x1234_5678, *[0, 15, 16, 31].map { 0x1234_5678 ^ (1 << _1) }].freeze
+  # The words about each constant c, one below it, itself and one above.
+  AROUND = [14, 15, 16, 17, 253, 254, 255, 256].freeze
+  AROUND_TESTS = [15, 16, 254, 255].flat_map { |c| [c - 1, c, c + 1].map { [AROUND.index(_1), c] } }.freeze
+  # Words whose low bits are a constant and one higher bit is not zero.
+  HIGH_BIT = [0x100, 0x8000_0000, 0x1_000F, 0x1FF, 0xFFFF_FFFF].freeze
+  HIGH_BIT_TESTS = [[0, 0], [1, 0], [2, 15], [3, 255], [4, 255], [4, 15]].freeze
+  BRANCHES = [
+    [:branch_equal, "JEQ", values(32), ALL_PAIRS],
+    [:branch_below, "JLT", values(32), ALL_PAIRS],
+    [:branch_equal_constant, "JEQI", values(32), (0..4).to_a.product([0, 1, 15, 16, 255])],
+    [:branch_below_constant, "JLTI", values(32), (0..4).to_a.product([0, 1, 15, 16, 255])],
+    [:branch_equal_around, "JEQI", AROUND, AROUND_TESTS],
+    [:branch_below_around, "JLTI", AROUND, AROUND_TESTS],
+    [:branch_equal_one_bit, "JEQ", ONE_BIT, (0..4).flat_map { [[0, _1], [_1, 0]] } + [[4, 4]]],
+    [:branch_equal_high_bit, "JEQI", HIGH_BIT, HIGH_BIT_TESTS],
+    [:branch_below_high_bit, "JLTI", HIGH_BIT, HIGH_BIT_TESTS]
+  ].freeze
+
+  # The checked addition of a constant, which the case add_constant.dl runs:
+  # the words that its first function loads, and each sum as the index of a word and a
+  # constant. The first sums write a slot of their own; those of IN_PLACE have
+  # A and B the same slot, a copy of the word. The least and the greatest
+  # constant meet the words whose sum is just inside the signed range.
+  ADD_WORDS = [0, 1, -1, -(1 << 31), (1 << 31) - 1, (1 << 31) - 1 - 32_767, -(1 << 31) + 32_768].freeze
+  ADD_APART = [[0, 0], [0, 32_767], [0, -32_768], [1, -1], [2, 1], [4, 0], [4, -1], [4, -32_768],
+               [3, 0], [3, 1], [3, 32_767], [5, 32_767], [6, -32_768]].freeze
+  ADD_IN_PLACE = [[1, -1], [2, 1], [5, 32_767], [6, -32_768]].freeze
+
   # Operations whose B is an immediate, and those whose B is one slot
   # holding a count (at 64 bits, the low word of the pair named by the
   # second index).
@@ -96,6 +135,21 @@ module IntegerVectors
     else raise ArgumentError, op
     end
   end
+
+  # The slots of the process of an entry of BRANCHES when it halts: its
+  # values as they were, then for each test 0 if the row's relation holds of
+  # the two words and 1 if not.
+  def branch_slots(op, vs, tests)
+    outcomes = tests.map do |i, j|
+      x = signed(wrap(vs[i], 32), 32)
+      y = op.end_with?("I") ? j : signed(wrap(vs[j], 32), 32)
+      (op.start_with?("JEQ") ? x == y : x < y) ? 0 : 1
+    end
+    vs.map { wrap(_1, 32) } + outcomes
+  end
+
+  # The slots of the process add_constant when it halts.
+  def sum_slots = (ADD_WORDS + (ADD_APART + ADD_IN_PLACE).map { |i, k| ADD_WORDS[i] + k }).map { wrap(_1, 32) }
 
   # The words of a value of width bits, low word first.
   def words(v, width) = (0...(width / 32)).map { (wrap(v, width) >> (32 * _1)) & 0xFFFF_FFFF }

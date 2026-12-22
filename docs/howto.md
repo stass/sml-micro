@@ -1924,6 +1924,12 @@ each test's comment names its seed).
   or build open; first test of every request that moves a frontier or
   mark: create, build, collection, ENTER, LEAVE; new such request -> ask
   it first) vs `changes_refused` (collection only; every object write).
+  Rows B0-B4 (`meaning_jeq`, `jlt`, `jeqi`, `jlti`, `addoi` in steps.h):
+  JEQ/JLT A,B,s; JEQI/JLTI A,n,s (n 0-255, unsigned field); ADDOI A,B,k
+  (k = unit read signed by `smlm_signed_unit`, asm + disasm print it as the
+  unsigned unit: -1 = 65535). New conditional row -> its `branch_test` fact
+  in spec/isa. Any change of the opcode table -> raise `minor_version` in
+  spec/image/image.dl + `spec/bytes/empty_image.hex` (byte 5 + CRC).
   Rows 50-54 (`begin_build`, `put_integer` in steps.h): BUILD A,s (heap,
   collection point) / BUILDR A,s (region): A = count in BITS, s = built-in
   shape ID (0 bytes, 1 bits); PUT / PUT64 A,n: n = width LESS ONE; SEAL A:
@@ -2481,7 +2487,7 @@ each test's comment names its seed).
   (low word + high digit; products by digits of 2^32 in `product`), never
   a value >= 2^64; 0/1/-1/min/max vectors: table `spec/isa/integer_vectors.rb`
   (reference results from section 4), cases `edges`, `pair_edges`; a
-  family's ranges in `family_range`; floats (80-BF): `float_op` names each
+  family's ranges in `family_range`; floats (80-AF): `float_op` names each
   row's format + operation, `float_row_unlike_its_operation` ties its roles
   (`write_pair` = a real square root's A); conversions into a float
   (`float_conversion`; mnemonics F2D D2F I2F I2D L2F L2D UL2F UL2D, Arm ABI

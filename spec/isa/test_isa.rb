@@ -91,6 +91,15 @@ class TestIsa < Minitest::Test
   # ---- what tests read from a model -----------------------------------------
 
   def refusals(m, prog) = m.rows(:refusal, prog: prog).map { [_1.fn, _1.pass, _1.pc, _1.reason] }.sort
+
+  # The refused form name of prog breaks these rules at pc of function 0, the
+  # first of them reported, and no other.
+  def assert_breaches(name, prog, pc, reasons)
+    m = sample(name).check!
+    assert_equal reasons.map { [0, pc, _1] }, refusals(m, prog).map { _1.values_at(0, 2, 3) }.sort_by { reasons.index(_1[2]) || 9 }, name
+    assert_equal [[0, pc, reasons.first]], first(m, prog), name
+  end
+
   def first(m, prog) = m.rows(:first_refusal, prog: prog).map { [_1.fn, _1.pc, _1.reason] }
   def calls(m, proc, sched) = m.rows(:call, proc: proc, sched: sched).sort_by(&:index).map { [_1.result, _1.left, _1.needed, _1.spent] }
   def final(m, proc, sched) = m.rows(:final, proc: proc, sched: sched).map { [_1.calls, _1.spent] }
@@ -115,7 +124,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3C, 0x40, *0x50..0x54, 0x70, *0x80..0xAF, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3C, 0x40, *0x50..0x54, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, bulk_chunk: 8, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
@@ -128,11 +137,12 @@ class TestIsa < Minitest::Test
     assert_equal [], m.rows(:opcode, intake: 1).to_a
     assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
-    assert_equal 9, m.rows(:family).count
+    assert_equal 10, m.rows(:family).count
     assert_equal [*0..10, *12..15], m.rows(:family_of, family: :bringup).map(&:number).sort
     assert_equal [*0x10..0x1F, *0xC0..0xDF], m.rows(:family_of, family: :integers).map(&:number).sort
     assert_equal [[0x10, 0x1F], [0xC0, 0xDF]],
                  m.rows(:family_range, family: :integers).map { [_1.lo, _1.hi] }.sort
+    assert_equal [*0xB0..0xB4], m.rows(:family_of, family: :compare_branch).map(&:number).sort
   end
 
   def test_word_fields
@@ -159,7 +169,7 @@ class TestIsa < Minitest::Test
     assert_equal [64, 1023], %i[window_bits_max window_displacement_max].map { m.fetch(:constant, name: _1).value }
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
-    assert_equal %w[ADDO ADDO64 ALLOC ALLOCN ALLOCR ALLOCRN BUILD BUILDR CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
+    assert_equal %w[ADDO ADDO64 ADDOI ALLOC ALLOCN ALLOCR ALLOCRN BUILD BUILDR CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
                     F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE LDE LDF LDW LEAVE LEN MOD MOD64 MULO
                     MULO64 PUT PUT64 QUOT QUOT64 REM REM64 REMU REMU64 RESERVE SEAL STE STF SUBO SUBO64 TAG TAILCALL TAILCALLC TRYALLOCRN],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
@@ -167,13 +177,14 @@ class TestIsa < Minitest::Test
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
     # RET's count up to MAXSTEP less its cost of 3, derived, and FAULT's
     # fault numbers 1 to 10; a build's string, bytes or bits, and an integer
-    # write's width less one.
+    # write's width less one. A compared constant takes every value of its field.
     immediates = m.rows(:opcode, b: :immediate).map(&:mnemonic)
     assert_equal({ "SHR" => [0, 31], "SHL" => [0, 31], "SAR" => [0, 31], "SEXT" => [1, 31],
                    "ZEXT" => [1, 31], "FITS" => [0, 31], "FITU" => [0, 31], "FAULT" => [1, 10], "SHL64" => [0, 63],
                    "SHR64" => [0, 63], "SAR64" => [0, 63], "FITS64" => [0, 63], "FITU64" => [0, 63],
                    "RET" => [0, 13], "TAILCALL" => [0, 13], "TAILCALLC" => [1, 13], "REV" => [2, 4], "REV64" => [2, 8],
-                   "BUILD" => [0, 1], "BUILDR" => [0, 1], "PUT" => [0, 31], "PUT64" => [0, 63] },
+                   "BUILD" => [0, 1], "BUILDR" => [0, 1], "PUT" => [0, 31], "PUT64" => [0, 63],
+                   "JEQI" => [0, 255], "JLTI" => [0, 255] },
                  m.rows(:range).select { immediates.include?(_1.mnemonic) }
                   .to_h { [_1.mnemonic, [_1.low, _1.high]] })
     ret = m.fetch(:opcode, mnemonic: "RET")
@@ -201,6 +212,9 @@ class TestIsa < Minitest::Test
     flow = ->(op) { m.fetch(:flow, name: op.flow) }
     assert_equal %w[FAULT HALT JMP RET TAILCALL TAILCALLC], m.rows(:opcode).reject { flow.(_1).falls_through == 1 }.map(&:mnemonic).sort
     assert_equal %w[FAULT HALT YIELD], m.rows(:opcode).reject { flow.(_1).continues == 1 }.map(&:mnemonic).sort
+    assert_equal({ "JNZ" => :differs, "JEQ" => :equals, "JLT" => :below, "JEQI" => :equals, "JLTI" => :below },
+                 m.rows(:branch_test).to_h { [_1.mnemonic, _1.jumps_if] })
+    assert_equal %w[JEQI JLTI], m.rows(:compares_constant).map(&:mnemonic).sort
   end
 
   # Broken variants: a row that leaves out a fact the runtime derives
@@ -283,14 +297,61 @@ class TestIsa < Minitest::Test
     rules = patched("\"FITU\",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31" =>
                     "\"FITU\",  trailing: :none, a: :read, b: :immediate, low: 0, high: 32")
     assert_equal [[:violation, :immediate_reaches_width,
-                   { n: 0xC5, ra: :read, r: :immediate, hi: 32, x: 1, y: 0, w: 32 }]],
+                   { n: 0xC5, ra: :read, r: :immediate, hi: 32, x: 1, y: 0, m: "FITU", w: 32 }]],
                  findings(db(rules: rules))
     # The width is that of A: 64 for a pair.
     rules = patched("\"FITU64\", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63" =>
                     "\"FITU64\", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 64")
     assert_equal [[:violation, :immediate_reaches_width,
-                   { n: 0xDD, ra: :read_pair, r: :immediate, hi: 64, x: 2, y: 0, w: 32 }]],
+                   { n: 0xDD, ra: :read_pair, r: :immediate, hi: 64, x: 2, y: 0, m: "FITU64", w: 32 }]],
                  findings(db(rules: rules))
+  end
+
+  # The exception for a compared constant holds for a row that is a
+  # conditional branch with a test, and for no row that only claims to be
+  # one. Each edit widens a shift or a fit to 255, or gives a branch a slot to
+  # write, and then adds what would make the row look like a branch: the flow,
+  # and then a test. The bound fires in each, and the other constraints with
+  # it where the row is no branch. One edit for each column that makes a branch
+  # leaves that column alone wrong; a shift and a fit that are a branch in
+  # every column keep the bound by their numbers, and a branch whose test takes
+  # B for a count of bits by its test.
+  def test_only_a_compared_constant_is_exempt
+    shr = 'mnemonic: "SHR",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq,'
+    wide_shr = shr.sub("high: 31", "high: 255")
+    fitu = 'mnemonic: "FITU",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1'
+    fits = "faults: 1"
+    below = "comparison(name: :below, of_numbers: 1)"
+    wide_fitu = fitu.sub("high: 31", "high: 255")
+    jlti = 'mnemonic: "JLTI", trailing: :s, a: :read,'
+    tests = 'branch_test(mnemonic: "JLTI", jumps_if: :below).'
+    tested = ->(name) { { tests => "#{tests} branch_test(mnemonic: \"#{name}\", jumps_if: :below)." } }
+    { { shr => wide_shr } => [],
+      { shr => wide_shr.sub(":seq", ":cond") } => [:conditional_without_test],
+      { shr => wide_shr, **tested.("SHR") } => [:test_without_its_branch],
+      { shr => wide_shr.sub(":seq", ":cond"), **tested.("SHR") } => [:test_without_its_branch],
+      { shr => wide_shr.sub(":seq", ":cond").sub(":none", ":s"), **tested.("SHR") } => [:test_without_its_branch],
+      { fitu => wide_fitu.sub(":seq", ":cond").sub(":none", ":s"), **tested.("FITU") } => [:test_without_its_branch],
+      { fitu => wide_fitu.sub(":none", ":s").sub(fits, "faults: 0"), **tested.("FITU") } => [:test_without_its_branch],
+      { fitu => wide_fitu.sub(":seq", ":cond").sub(fits, "faults: 0"), **tested.("FITU") } => [:test_without_its_branch],
+      { fitu => wide_fitu.sub(":seq", ":cond").sub(":none", ":s").sub(fits, "faults: 0"), **tested.("FITU") } => [],
+      { shr => wide_shr.sub(":seq", ":cond").sub(":none", ":s").sub(":update", ":read"), **tested.("SHR") } => [],
+      { below => below.sub("1", "0") } => [],
+      { jlti => jlti.sub(":read", ":read_pair") } => [:test_without_its_branch],
+      { jlti => jlti.sub(":read", ":update") } => [:test_without_its_branch],
+      { tests => "" } => [:conditional_without_test] }.each do |edits, others|
+      labels = kinds(db(rules: patched(edits))).map(&:last)
+      assert_equal [:immediate_reaches_width, *others].sort, labels.uniq.sort, edits.values.first
+    end
+  end
+
+  # A compared constant has the range of its field, from both ends.
+  def test_compared_range
+    { "JEQI" => ["low: 0", "low: 1"], "JLTI" => ["high: 255", "high: 254"] }.each do |name, (old, new)|
+      row = "mnemonic: \"#{name}\", trailing: :s, a: :read, b: :immediate, low: 0, high: 255,"
+      assert_equal [[:violation, :compared_range_not_the_field]],
+                   kinds(db(rules: patched(row => row.sub(old, new))))
+    end
   end
 
   def test_halt_must_be_test_only
@@ -1485,6 +1546,108 @@ class TestIsa < Minitest::Test
     end
   end
 
+  # ---- compare and branch, add a constant ----------------------------------
+
+  # Every test of integer_vectors.rb goes where the language's equality and
+  # signed order send it, and the words compared stay as they were.
+  def test_branches
+    m = model("compare_branch")
+    IntegerVectors::BRANCHES.each do |proc, op, values, tests|
+      assert_equal :halted, ending(m, proc)[2], proc
+      assert_equal IntegerVectors.branch_slots(op, values, tests), last_slots(m, proc), proc
+    end
+  end
+
+  # A branch to the first instruction of its function and one to the last: the
+  # counter in r0 stops at the limit, and the LI that the forward branch skips
+  # leaves r4 at 0. A branch to itself pays 1 a step and changes nothing, for
+  # as long as the fuel lasts.
+  def test_branch_ends
+    m = model("compare_branch")
+    { ends_jeq: [2, 1], ends_jlt: [2, 2], ends_jeqi: [2, 1], ends_jlti: [2, 2] }.each do |proc, (count, limit)|
+      spent, pc, status = ending(m, proc)
+      assert_equal [8, 10, :halted], [spent, pc - points(m, proc)[0][1], status], proc
+      assert_equal [count, limit, 0, 0, 0], last_slots(m, proc), proc
+    end
+    %i[self_jeq self_jlt self_jeqi self_jlti].each do |proc|
+      loads = proc == :self_jlt ? 1 : 0
+      at = points(m, proc).drop(loads)
+      assert_equal (loads..64).to_a, at.map(&:first), proc
+      assert_equal [at[0].drop(1)], at.map { _1.drop(1) }.uniq, proc
+      assert_equal [0, loads], last_slots(m, proc), proc
+    end
+  end
+
+  # The prefix on A alone, on B alone and on both, and the largest constant in
+  # a frame of one slot, which a slot of that number would lie outside.
+  def test_branch_operands
+    m = model("compare_branch")
+    assert_equal [], refusals(m, :compare_branch)
+    assert_equal [], verifier_breaches(m, :compare_branch)
+    slots = last_slots(m, :branch_wide)
+    assert_equal [5, 9, 0, 1, 0, 1, 0, 0, 1, 6], slots[0, 10]
+    assert_equal [6, 4], slots[254, 2]
+    assert_equal [5, :halted], ending(m, :branch_one_slot).values_at(0, 2)
+  end
+
+  # Each sum of integer_vectors.rb in its slot, its source as it was; and
+  # beside the range Overflow with the step paid and both slots kept.
+  def test_add_constant
+    m = model("add_constant")
+    assert_equal [], refusals(m, :add_constant)
+    assert_equal :halted, ending(m, :add_constant)[2]
+    assert_equal IntegerVectors.sum_slots, last_slots(m, :add_constant)
+    { one: [MAX], less_one: [MIN], most: [MAX, MAX - 32_766], least: [MIN, MIN + 32_767] }.each do |name, values|
+      %w[apart in_place].product(values.zip(["", "_edge"])).each do |how, (value, edge)|
+        proc = :"add_#{name}_#{how}#{edge}"
+        paid = points(m, proc).map(&:first)
+        assert_equal [1, :faulted], [paid[-1] - paid[-2], ending(m, proc)[2]], proc
+        assert_equal :overflow, m.fetch(:fault_name, proc: proc).fault, proc
+        assert_equal words(value, 7), last_slots(m, proc), proc
+      end
+    end
+  end
+
+  # Each operand past its bound, each delta to a unit that starts no
+  # instruction and each function that ends too early is refused by the rule
+  # of any instruction and by no other, except that code cut inside an
+  # instruction that falls through also runs off its end, which ranks later;
+  # the programs they come from are admitted.
+  def test_compare_branch_refusals
+    m = model("branch_operands")
+    %i[admit_jeq admit_jlt admit_jeqi admit_jlti].each { assert_equal [], refusals(m, _1) }
+    forms = { cut_in_branch: %i[truncated_instruction runs_off_end], branch_last: [:runs_off_end],
+              a_past_frame: [:slot_out_of_frame], b_past_frame: [:slot_out_of_frame],
+              after_prefix: [:branch_target_not_start], into_instruction: [:branch_target_not_start] }
+    IsaSamples::BRANCH_SAMPLES.each_key do |name|
+      _, row, form = *name.to_s.match(/\A([a-z]+)_(.*)\z/)
+      assert_breaches(name, :"admit_#{row}", 0, forms.fetch(form.to_sym))
+    end
+    { addoi_a_past_frame: [5, :slot_out_of_frame], addoi_b_past_frame: [5, :slot_out_of_frame],
+      addoi_cut: [5, :truncated_instruction, :runs_off_end], addoi_last: [5, :runs_off_end],
+      jlti_zero_prefix: [2, :redundant_prefix], compare_branch_undefined: [7, :undefined_opcode] }.each do |name, (pc, *reasons)|
+      assert_breaches(name, :admit_jeq, pc, reasons)
+    end
+  end
+
+  # Broken variants of the run. A test that reads its words unsigned takes -1
+  # for above 0; a constant read unsigned adds 65535 for -1; a row whose test
+  # has no outcome leaves its step without one.
+  def test_branch_variants
+    rules = patched("compared(proc: x, spent: sp, a_signed: s, b_signed: t) if\n  conditional_step(proc: x, spent: sp), word_operands(proc: x, spent: sp, a_signed: s, b_signed: t)." =>
+                    "compared(proc: x, spent: sp, a_signed: s, b_signed: t) if\n  conditional_step(proc: x, spent: sp), word_operands(proc: x, spent: sp, a_word: s, b_word: t).")
+    m = rules.database(files: [File.join(IsaSamples::DIR, "cases", "compare_branch.dl")]).check!
+    refute_equal IntegerVectors.branch_slots(*IntegerVectors::BRANCHES[1][1..]), last_slots(m, :branch_below)
+    assert_equal IntegerVectors.branch_slots(*IntegerVectors::BRANCHES[0][1..]), last_slots(m, :branch_equal)
+    rules = patched("mnemonic: name, b_signed: s, unit_signed: k - shl(1, w)) if" =>
+                    "mnemonic: name, b_signed: s, unit_signed: k) if")
+    m = rules.database(files: [File.join(IsaSamples::DIR, "cases", "add_constant.dl")]).check!
+    refute_equal IntegerVectors.sum_slots, last_slots(m, :add_constant)
+    rules = without_rule("branch_taken(proc: x, spent: sp, taken: 0) if\n  jump_test(proc: x, spent: sp, jumps_if: :equals")
+    assert_includes findings(rules.database(text: one(:p, 0, %w[0xB201 0x0000 0x0700]))),
+                    [:missing, :branch_taken, { proc: :x, spent: 0 }]
+  end
+
   # ---- 64-bit values ----------------------------------
   # A 64-bit value is a pair of slots, low word first.
 
@@ -2032,15 +2195,16 @@ class TestIsa < Minitest::Test
   # A JNZ on a zero slot is also taken: two points at one fuel count, and
   # what follows from them in the same recursion.
   def test_variant_jnz_on_zero_also_taken
-    rules = patched("  slot(proc: x, spent: sp, slot: a, value: v), v != 0.\n" => "  slot(proc: x, spent: sp, slot: a, value: v), v >= 0.\n")
-    assert_equal [%i[duplicate ex], %i[duplicate point], %i[duplicate step]],
+    rules = patched("jumps_if: :differs, a_signed: s, b_signed: t), s != t." =>
+                    "jumps_if: :differs, a_signed: s, b_signed: t), s >= t.")
+    assert_equal [%i[duplicate branch_taken], %i[duplicate ex], %i[duplicate point], %i[duplicate step]],
                  kinds(rules.database(text: one(:p, 0, %w[0x0500 0x0001 0x0000 0x0700])))
   end
 
   # A taken JNZ lands one unit too far, inside LI r0,7.
   def test_variant_branch_lands_too_far
-    rules = patched("ex_next(proc: x, spent: sp, pc: pc + n + imm) if\n  ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, imm: imm, units: n)," =>
-                    "ex_next(proc: x, spent: sp, pc: pc + n + imm + 1) if\n  ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, imm: imm, units: n),")
+    rules = patched("ex_next(proc: x, spent: sp, pc: pc + n + imm) if\n  ex(proc: x, spent: sp, pc: pc, imm: imm, units: n), branch_taken" =>
+                    "ex_next(proc: x, spent: sp, pc: pc + n + imm + 1) if\n  ex(proc: x, spent: sp, pc: pc, imm: imm, units: n), branch_taken")
     assert_equal [[:missing, :step, { proc: :x, spent: 2 }]],
                  findings(rules.database(text: one(:p, 0, %w[0x0100 0x0001 0x0500 0x0000 0x0100 0x0007 0x0700])))
   end

@@ -2673,9 +2673,10 @@ test_run_that_does_not_fit(smlm_unit_t *unit)
  * A fault at each position of a run: a run of
  * four steps, one of which faults, the others NOP, then HALT.  The step
  * that faults is LEAVE with no region open, LDW of a base with a null
- * owner, or ENTER with every mark in use: a prefix of REGION_MARKS ENTERs
- * and a JMP to the next instruction, which ends the prefix's run, fills
- * them, and the first call pays exactly the prefix.  Under every second
+ * owner, ENTER with every mark in use, or ADDOI of 1 to the largest int.  A
+ * prefix of REGION_MARKS ENTERs fills the marks, and one of LI and LIH loads
+ * slot 1; a JMP to the next instruction ends the prefix's run, and the first
+ * call pays exactly the prefix.  Under every second
  * quantum from below the run's advance to above it, then quanta of
  * MAXSTEP, every call in every mode of a lineup agrees with the single-step
  * reference, the fuel left at the fault included.  A give-back that also
@@ -2686,7 +2687,7 @@ test_fault_in_run(smlm_unit_t *unit)
 {
 	static const uint32_t faulting[] = {
 		SMLM_ISA_OPCODE_LEAVE, SMLM_ISA_OPCODE_LDW,
-		SMLM_ISA_OPCODE_ENTER,
+		SMLM_ISA_OPCODE_ENTER, SMLM_ISA_OPCODE_ADDOI,
 	};
 	interp_t in = { .run = honest };
 	smlm_sections_t sections;
@@ -2695,8 +2696,12 @@ test_fault_in_run(smlm_unit_t *unit)
 	uint32_t at, base, f, i, prefix, q, quanta[5];
 
 	for (f = 0; f < COUNT(faulting); f++) {
-		/* LDW reads the base in slots 1 and 2, both zero. */
-		base = faulting[f] == SMLM_ISA_OPCODE_LDW ? 1 : 0;
+		/*
+		 * LDW reads its base in slots 1 and 2, both zero, and ADDOI
+		 * its source in slot 1.
+		 */
+		base = faulting[f] == SMLM_ISA_OPCODE_LDW ||
+		    faulting[f] == SMLM_ISA_OPCODE_ADDOI ? 1 : 0;
 		for (at = 0; at < 4; at++) {
 			begin(&program, 3);
 			prefix = 0;
@@ -2707,12 +2712,21 @@ test_fault_in_run(smlm_unit_t *unit)
 				emit(&program, SMLM_ISA_OPCODE_JMP, 0, 0, 0);
 				prefix = 2 * SMLM_ISA_REGION_MARKS + 1;
 			}
+			if (faulting[f] == SMLM_ISA_OPCODE_ADDOI) {
+				emit(&program, SMLM_ISA_OPCODE_LI, 1, 0,
+				    0xFFFF);
+				emit(&program, SMLM_ISA_OPCODE_LIH, 1, 0,
+				    0x7FFF);
+				emit(&program, SMLM_ISA_OPCODE_JMP, 0, 0, 0);
+				prefix = 3;
+			}
 			for (i = 0; i < 4; i++)
 				if (i != at)
 					emit(&program, SMLM_ISA_OPCODE_NOP,
 					    0, 0, 0);
 				else
-					emit(&program, faulting[f], 0, base, 0);
+					emit(&program, faulting[f], 0, base,
+					    faulting[f] == SMLM_ISA_OPCODE_ADDOI);
 			emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
 			sections = sections_of(&program);
 			for (q = 0; q <= 8; q++) {
@@ -2737,6 +2751,80 @@ test_fault_in_run(smlm_unit_t *unit)
 				}
 			}
 		}
+	}
+}
+
+/*
+ * A run that ends in each row that compares and branches, taken and not: LI
+ * and ADDOI, then the branch, a run of three; then LI, which a taken branch
+ * skips, and HALT.  Slot 0 is 1 or 2 at the branch and what it is compared
+ * with is 2: slot 1, which the LI loads, or a number.  Under every first
+ * quantum from 0 to 6, then quanta of MAXSTEP, every call in every mode of
+ * a lineup agrees with the single-step reference.  With advances, a first
+ * quantum of 3 pays the run by one charge and stops at the check point after
+ * the branch, whichever way it went.  A branch taken for a plain step would
+ * carry the advance on to the HALT: a quantum of 3 would not pay it.
+ */
+static void
+test_run_ends_in_branch(smlm_unit_t *unit)
+{
+	static const struct {
+		uint32_t	op, b, k;
+		bool		taken;
+	} ends[] = {
+		{ SMLM_ISA_OPCODE_JEQ, 1, 2, true },
+		{ SMLM_ISA_OPCODE_JEQ, 1, 1, false },
+		{ SMLM_ISA_OPCODE_JLT, 1, 1, true },
+		{ SMLM_ISA_OPCODE_JLT, 1, 2, false },
+		{ SMLM_ISA_OPCODE_JEQI, 2, 2, true },
+		{ SMLM_ISA_OPCODE_JEQI, 2, 1, false },
+		{ SMLM_ISA_OPCODE_JLTI, 2, 1, true },
+		{ SMLM_ISA_OPCODE_JLTI, 2, 2, false },
+	};
+	interp_t in = { .run = honest };
+	smlm_sections_t sections;
+	smlm_call_t got;
+	program_t program;
+	process_t p;
+	verdict_t v;
+	uint32_t e, i, q, quanta[5];
+
+	for (e = 0; e < COUNT(ends); e++) {
+		begin(&program, 2);
+		emit(&program, SMLM_ISA_OPCODE_LI, 1, 0, 2);
+		emit(&program, SMLM_ISA_OPCODE_ADDOI, 0, 0, ends[e].k);
+		emit(&program, ends[e].op, 0, ends[e].b, 2);
+		emit(&program, SMLM_ISA_OPCODE_LI, 2, 0, 7);
+		emit(&program, SMLM_ISA_OPCODE_HALT, 2, 0, 0);
+		sections = sections_of(&program);
+		for (q = 0; q <= 6; q++) {
+			quanta[0] = q;
+			for (i = 1; i < COUNT(quanta); i++)
+				quanta[i] = SMLM_ISA_MAXSTEP;
+			v = run_against_reference(&in, "run ends in a branch",
+			    0, &sections, 0, quanta, COUNT(quanta));
+			if (v.breach.promise == NULL && !v.ended)
+				v.breach = breach(NULL, NULL,
+				    "the program did not end");
+			if (v.breach.promise != NULL) {
+				fprintf(stderr, "test_schedules: end %u, first "
+				    "quantum %u, call %u, %s: %s\n", e, q,
+				    v.calls, v.breach.culprit,
+				    v.breach.promise);
+				SMLM_CHECK(unit, false);
+			}
+		}
+
+		SMLM_CHECK(unit, open_program(&program, &p));
+		got = call(&in, &p, 3);
+		SMLM_CHECK(unit, got.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+		    got.needed.raw == 1 && got.left.raw == 0);
+		SMLM_CHECK_EQ(unit, (intmax_t)p.work.run_charges,
+		    smlm_mode().block_charging ? 1 : 0);
+		got = call(&in, &p, SMLM_ISA_MAXSTEP);
+		SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
+		SMLM_CHECK_EQ(unit, got.value, ends[e].taken ? 0 : 7);
+		close_process(&p);
 	}
 }
 
@@ -2885,6 +2973,7 @@ static const smlm_unit_case_t each_mode[] = {
 	SMLM_UNIT_CASE(test_fuel_work),
 	SMLM_UNIT_CASE(test_tail_call_fault),
 	SMLM_UNIT_CASE(test_run_that_does_not_fit),
+	SMLM_UNIT_CASE(test_run_ends_in_branch),
 	SMLM_UNIT_CASE(test_advance_beyond_entry),
 	SMLM_UNIT_CASE(test_per_step_to_the_end),
 };

@@ -20,11 +20,26 @@ module IsaSamples
   # float_vectors, which FloatVectors lays out (database). The other cases
   # add rows to the opcode table.
   PROGRAM_CASES = %w[
-    allocation alu build calls checked classes closure_calls division division_edges edges elements enter_first faults fields freeze golden
+    add_constant allocation alu branch_operands build calls checked classes closure_calls compare_branch division division_edges edges elements enter_first faults fields freeze golden
     jump_forward_after_jmp leave_unopened
     float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret reversal shifts two wide_frame wide_ok
     widths window yield zero_view
   ].freeze
+
+  # The refused forms of a program of the case branch_operands, one program
+  # for each row that branches: the row, by the rule and the operand that each form
+  # breaks. In each program the row stands at 0 with its delta at 1, a JLTI
+  # r0,255 with its prefix at 2, an ADDOI at 5 and a HALT at 7, in a frame of
+  # two slots.
+  BRANCH_SAMPLES = { jeq: 0xB001, jlt: 0xB101, jeqi: 0xB20F, jlti: 0xB30F }.flat_map do |row, word|
+    { cut_in_branch: [[:cut, *1..7]],
+      branch_last: [[:cut, *2..7], [:recode, 1, 0xFFFE]],
+      a_past_frame: [[:recode, 0, word + 0x20]],
+      after_prefix: [[:recode, 1, 1]],
+      into_instruction: [[:recode, 1, 4]],
+      **(%i[jeq jlt].include?(row) ? { b_past_frame: [[:recode, 0, word + 1]] } : {}) }
+      .map { |form, steps| [:"#{row}_#{form}", ["branch_operands", :"admit_#{row}", steps]] }
+  end.to_h.freeze
 
   # A refused program by name: [case file, program, steps]. A step gives a
   # unit another value ([:recode, at, value] in function 0, or [:recode,
@@ -32,6 +47,17 @@ module IsaSamples
   # ...]), changes function 0's last slot ([:reslot, last_slot]) or the
   # program's role ([:rerole, role]), or states more facts ([:text, facts]).
   SAMPLES = {
+    **BRANCH_SAMPLES,
+    # The addition of a constant in the first of those programs: a result and a
+    # source past the frame, the code ending before the constant and after it;
+    # a prefix that carries nothing on a compared constant of 15; and the first
+    # number of the family that no row has.
+    addoi_a_past_frame: ["branch_operands", :admit_jeq, [[:recode, 5, 0xB420]]],
+    addoi_b_past_frame: ["branch_operands", :admit_jeq, [[:recode, 5, 0xB412]]],
+    addoi_cut: ["branch_operands", :admit_jeq, [[:cut, 6, 7]]],
+    addoi_last: ["branch_operands", :admit_jeq, [[:cut, 7]]],
+    jlti_zero_prefix: ["branch_operands", :admit_jeq, [[:recode, 2, 0xFF00]]],
+    compare_branch_undefined: ["branch_operands", :admit_jeq, [[:recode, 7, 0xB500]]],
     # Each operand of the builder rows past its bound: BUILDR's string is
     # neither bytes nor bits; BUILD counts in a slot past the frame; PUT
     # writes 33 bits of one slot and PUT64 65 of a pair; PUT64's pair and
