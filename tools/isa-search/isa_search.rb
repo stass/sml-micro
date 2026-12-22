@@ -9,7 +9,7 @@
 # bench/starts.rb does it. A pattern is two or three consecutive instructions
 # that share slots (patterns.rb). OUT/report.md then holds the patterns that
 # could remove the most instruction starts, as a mean over the programs. BUILD
-# is make's build directory, holding what make measure-tools builds.
+# is make's build directory, holding what make image-tools builds.
 # A held-out program is refused, and nothing reads the report but a person.
 
 require_relative 'patterns'

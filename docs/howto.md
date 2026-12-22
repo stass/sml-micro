@@ -3735,7 +3735,7 @@ Run from repo root.
   (`bench_runner_images.c`), `bench/test_run.rb`. Timing builds: the runner's
   object without debug info must stay the same (`-g0`, `cmp`).
 * **Rank instruction patterns** (`tools/isa-search/`; tuning programs only):
-  `make measure-tools BUILD=...`, then `ruby tools/isa-search/isa_search.rb
+  `make image-tools BUILD=...`, then `ruby tools/isa-search/isa_search.rb
   $BUILD OUT [NAME...]` (all: under a minute, most of it Tak) -> `OUT/report.md`,
   the 20 runs of 2-3 consecutive instructions sharing slots that could remove
   the most starts (mean over programs; a bound; rows overlap, never add up).
@@ -3743,7 +3743,7 @@ Run from repo root.
   is (operand roles from `spec/isa`'s checked model: least span only, so words
   of an allocation, wide element or call's arguments past the first are unseen),
   `words.rb` = an opcode in words, `isa_search.rb` = rows + report. The head
-  names HEAD, not what $BUILD holds: rerun `measure-tools` first.
+  names HEAD, not what $BUILD holds: rerun `image-tools` first.
   Tests: `make check C=isa-search`. Not in a report: what a set of rows saves
   together -> rerun w/ the compiler's switch on.
 * **Bound an emission change by executed instructions before building it.**
