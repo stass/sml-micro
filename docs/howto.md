@@ -2057,8 +2057,12 @@ each test's comment names its seed).
   JEQ/JLT A,B,s; JEQI/JLTI A,n,s (n 0-255, unsigned field); ADDOI A,B,k
   (k = unit read signed by `smlm_signed_unit`, asm + disasm print it as the
   unsigned unit: -1 = 65535). New conditional row -> its `branch_test` fact
-  in spec/isa. Any change of the opcode table -> raise `minor_version` in
-  spec/image/image.dl + `spec/bytes/empty_image.hex` (byte 5 + CRC).
+  in spec/isa. Any change of what the
+  generated tables are made from (rows, prices, constants, fields) ->
+  spec/image's test fails + prints the `instruction_set` fact to state
+  (next minor version + table digest) in spec/image/image.dl; then
+  `spec/bytes/empty_image.hex` (byte 5 + CRC). Step meaning changed behind
+  the same columns: raise by hand.
   Rows 50-54 (`begin_build`, `put_integer` in steps.h): BUILD A,s (heap,
   collection point) / BUILDR A,s (region): A = count in BITS, s = built-in
   shape ID (0 bytes, 1 bits); PUT / PUT64 A,n: n = width LESS ONE; SEAL A:

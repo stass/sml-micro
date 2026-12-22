@@ -1,0 +1,13 @@
+item(id: :step_meaning_raises_minor_version, title: "Nothing checks that a change of a step's meaning raises the image's minor version", severity: :low) {
+  body(text: """
+    Design 10 has the image's identification cover the meaning of every row, a kernel's body
+    included. spec/image compares the version with a digest of spec/isa's table (instruction_set),
+    which holds the rows, the prices, the fields and the tests of the branches. A step whose
+    meaning changes behind the same rows, in the run rules of spec/isa and in the interpreter,
+    leaves the digest alone, and an image built before it runs with the new meaning unless the
+    version is raised by hand. Before the instruction set is frozen: either the vectors that
+    spec/isa generates for the runtime enter the digest, since a changed meaning changes a vector,
+    or the design says that the version is raised by hand for it.
+    """).
+  tag(name: :spec).
+}

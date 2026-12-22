@@ -22,14 +22,21 @@ constant(name: :max_sections, value: 32).   # at most 32 sections
 # lowest byte up, since every multibyte integer of the format is
 # little-endian. Version 1 defines no feature bit. The two version numbers
 # identify the instruction set that an image's code relies on: a change of
-# spec/isa's table must raise the minor version, so that an image built before
-# the change is refused. No check compares the two
-# (tracker table_change_raises_minor_version).
+# spec/isa's table raises the minor version, so that an image built before the
+# change is refused.
 constant(name: :magic, value: 0x4D4C4D53).
 constant(name: :major_version, value: 1).
-constant(name: :minor_version, value: 1).
+constant(name: :minor_version, value: n) if instruction_set(minor: n).
 constant(name: :cost_profile, value: 1).   # cost profile 1, the only one
 constant(name: :import_abi, value: 1).     # the only one
+
+# The minor version, with the SHA-256 of spec/isa's instruction table as
+# test_image.rb writes it out (INSTRUCTION_TABLE). The test fails when the
+# table is another one and prints the fact to state, the next version with the
+# new digest. A digest restated beside the old version passes, so the two
+# stand on one line, where such an edit shows.
+relation instruction_set(minor: 0..255, table: string) one.
+instruction_set(minor: 1, table: "8aa05e0314d3fcb56fd582b700da1fdd9568152d071e48fe07ceedcaa9683eef").
 
 # A fixed-size record layout: the header and the directory record.
 relation layout(name: symbol, bytes: integer) lone per name.

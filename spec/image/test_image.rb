@@ -4,7 +4,10 @@
 #   ruby -I tools/strata/lib spec/image/test_image.rb
 require "minitest/autorun"
 require "strata"
+require "digest"
 require_relative "samples"
+require_relative "../isa/samples"
+require_relative "../../tools/gen/tables"
 
 class TestImage < Minitest::Test
   DIR = __dir__
@@ -75,6 +78,58 @@ class TestImage < Minitest::Test
     rec = m.rows(:field, layout: :directory_record).sort_by(&:offset).map { [_1.offset, _1.size, _1.name] }
     assert_equal [[0, 2, :kind], [2, 2, :flags], [4, 4, :offset], [8, 4, :bytes]], rec
     assert_equal 12, rec.sum { _1[1] }
+  end
+
+  # The relations that say what the units of an image's code mean: all that the
+  # generated tables of the runtime and the compiler are made from, with the
+  # tests that the branch rows make and the bounds of the object layout that
+  # prices count words by. What a step does beyond them is not here: a change
+  # of that alone raises the version by hand.
+  INSTRUCTION_TABLE = begin
+    source = Gen::SOURCES.find { _1.spec == :isa }
+    generated = source.enums.flat_map { |enum| [enum.relation, *enum.sets.map(&:relation), *enum.joins.map(&:relation)] }
+    [source.constants, *generated, :branch_test, :bound].freeze
+  end
+
+  def row_text(relation, row) = "#{relation} #{row.to_h.map { |column, value| "#{column}=#{value}" }.join(" ")}\n"
+
+  # The SHA-256 of those rows, with text read in place of isa.dl when given.
+  # The rows of a relation are sorted, so the order of the facts does not count.
+  def instruction_table_digest(text = File.read(IsaSamples::RULES))
+    program = Strata.program(files: [IsaSamples::CODE_UNIT, IsaSamples::OBJECT], text:, name: "isa.dl")
+    model = program.database.check!
+    lines = INSTRUCTION_TABLE.flat_map { |relation| model.rows(relation).map { row_text(relation, _1) }.sort }
+    Digest::SHA256.hexdigest(lines.join)
+  end
+
+  def test_minor_version_is_the_instruction_tables
+    stated = db.check!.rows(:instruction_set).first
+    digest = instruction_table_digest
+    assert_equal digest, stated.table, <<~WHY
+      The instruction table of spec/isa is not the one that minor version #{stated.minor} names, so an image
+      built for the other table would be accepted. State the next version in spec/image/image.dl:
+        instruction_set(minor: #{stated.minor + 1}, table: "#{digest}").
+      and raise the version and the checksum of spec/bytes/empty_image.hex.
+    WHY
+  end
+
+  # Each edit alone is another instruction table: a price, a role, a row more,
+  # a constant that prices follow, the places of two fields exchanged, and
+  # another test in a branch.
+  def test_a_change_of_the_table_needs_a_version
+    table = File.read(IsaSamples::RULES)
+    nop = table[/^opcode\(number: 0x00,.*\n/]
+    row = ->(mnemonic, from, to) { table.sub(/^(opcode\(number: 0x\h+, mnemonic: "#{mnemonic}",.*)#{from}/, "\\1#{to}") }
+    edits = {
+      price: row["ADDOI", "cost: 1", "cost: 2"], role: row["AND", "a: :update", "a: :read"],
+      one_more: table.sub(nop) { nop + nop.sub("0x00", "0xBF").sub("NOP", "NOP2") },
+      constant: table.sub("name: :creation_chunk, value: 12", "name: :creation_chunk, value: 11"),
+      fields: table.sub(/^(window_field\(name: :width, +shift: )\d+/, "\\110").sub(/^(window_field\(name: :displacement, +shift: )\d+/, "\\10"),
+      test: table.sub('branch_test(mnemonic: "JEQ",  jumps_if: :equals)', 'branch_test(mnemonic: "JEQ",  jumps_if: :below)')
+    }
+    of_the_tree = instruction_table_digest
+    assert_equal [], edits.select { |_, text| instruction_table_digest(text) == of_the_tree }.keys
+    assert_equal of_the_tree, instruction_table_digest("# A comment.\n#{table.sub(nop, "")}#{nop}")
   end
 
   def test_section_kinds
