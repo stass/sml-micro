@@ -1714,7 +1714,7 @@ let emits_and_decodes self (generated : Program_gen.t) =
                    is total. *)
                 match
                   Result.map
-                    (Listing.text checked emitted)
+                    (Listing.text None checked emitted)
                     (Code_sections.write (codes functions))
                 with
                 | Error rule ->
@@ -1939,8 +1939,8 @@ let listing_needs_every_origin () =
     | Ok sections -> sections
     | Error _ -> Alcotest.fail "the loop's sections are not written"
   in
-  ignore (Listing.text checked emitted sections);
-  match Listing.text checked { emitted with functions = dropped } sections with
+  ignore (Listing.text None checked emitted sections);
+  match Listing.text None checked { emitted with functions = dropped } sections with
   | exception Internal_error.Stop { what; _ } ->
       Alcotest.(check string)
         "internal error"

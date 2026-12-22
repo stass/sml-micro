@@ -53,9 +53,9 @@ let through_acceptance (names, authority) (closed : Match_check.checked) =
   in
   Ok (mono, checked, accepted)
 
-(* The stages through the core program SSA construction takes, with the
-   arity of known functions raised as [arity] says. *)
-let core arity closed =
+(* The stages through arity raising, taken as [arity] says, with the program the
+   locality rules accepted and its shapes. *)
+let through_raising arity closed =
   let ((names, _) as program_names) = Core_name.program_names () in
   let ( let* ) = Result.bind in
   let* mono, checked, accepted = through_acceptance program_names closed in
@@ -68,6 +68,18 @@ let core arity closed =
       (Arity_raising.program arity names (Mono.layout mono)
          (Known_closures.direct_calls All checked))
   in
+  Ok (Mono.layout mono, shapes, accepted, names, direct)
+
+let raised closed =
+  Result.map
+    (fun (layout, _, _, names, raised) -> (names, layout, raised))
+    (through_raising Raise closed)
+
+(* The stages through the core program SSA construction takes, with the
+   arity of known functions raised as [arity] says. *)
+let core arity closed =
+  let ( let* ) = Result.bind in
+  let* layout, shapes, accepted, names, direct = through_raising arity closed in
   let* decided =
     Result.map_error Match_compile.describe_error
       (Match_compile.program names Heuristic Shared
@@ -75,7 +87,7 @@ let core arity closed =
          direct)
   in
   let* decided = Result.map_error core_refused (Core_check.check decided) in
-  Ok (Mono.layout mono, shapes, accepted, names, decided)
+  Ok (layout, shapes, accepted, names, decided)
 
 let accepted closed =
   Result.map

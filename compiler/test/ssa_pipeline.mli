@@ -14,6 +14,12 @@ val typed :
 val accepted :
   Match_check.checked -> (Layout.t * Core_check.t, string) result
 
+(** [raised closed] is the core program after arity raising, validated: the
+    one inlining takes, with the supply that names its functions and the
+    layout of [closed]; or the stage that refused it, its name first. *)
+val raised :
+  Match_check.checked -> (Core_name.supply * Layout.t * Core_check.t, string) result
+
 (** [decided closed] is the layout of [closed] and the validated core
     program SSA construction takes, the arity of known functions raised as
     [arity] says (default [Raise], the compiler's choice), or the stage

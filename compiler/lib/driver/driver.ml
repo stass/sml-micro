@@ -9,9 +9,11 @@
    (Locality_check), the limits of a call (Call_limits) and the effect
    annotations (Effect_summary), before any optimization; calls through
    known closures made direct (Known_closures), from the closure
-   identities the validated program carries, and arity raising
-   (Arity_raising), which validates its output, and match compilation
-   (Match_compile), validated; SSA construction (Ssa_build),
+   identities the validated program carries, arity raising
+   (Arity_raising), which validates its output, copies of small functions
+   for the calls Inlining chooses, validated, off among the compiler's
+   choices, and match compilation (Match_compile), validated; SSA
+   construction (Ssa_build),
    validated (Ssa_check), its closures held to the captures the locality
    check read, and switch folding (Switch_folding) and the sinking of
    field loads (Load_sinking), each of which takes
@@ -59,6 +61,7 @@ type options = {
   closures : Mono.switch;
   branches : Slots_ir.branches;
   additions : Slots.additions;
+  calls : Inlining.switch;
 }
 
 let chosen =
@@ -75,6 +78,7 @@ let chosen =
     closures = Keep_closures;
     branches = Compare_then_branch;
     additions = Load_constant;
+    calls = Keep_calls;
   }
 
 let refuse_each texts = raise (Stopped (Refused texts))
@@ -155,6 +159,13 @@ let effects_held layout checked =
              at violation.annotation.span (Effect_summary.describe violation))
            violations)
 
+(* The shapes of the objects of [checked]. *)
+let shapes_of layout checked =
+  match Layout.shapes layout checked with
+  | Ok shapes -> shapes
+  | Error too_large ->
+      refuse (at too_large.span (Layout.describe_too_large_object too_large))
+
 (* The core program the locality rules accepted, after its verdicts on the
    limits of a call and on the effect annotations, which no later stage
    changes, and the shapes of its objects. *)
@@ -170,11 +181,7 @@ let lowered authority expansion mono =
       | Error error -> refuse (at error.span (Call_limits.describe_error error))
       | Ok () -> (
           effects_held (Mono.layout mono) checked;
-          match Layout.shapes (Mono.layout mono) checked with
-          | Error too_large ->
-              refuse
-                (at too_large.span (Layout.describe_too_large_object too_large))
-          | Ok shapes -> (accepted, shapes)))
+          (accepted, shapes_of (Mono.layout mono) checked)))
 
 let decided bit_tests names checked =
   match
@@ -286,6 +293,7 @@ type t = {
   constants : string;
   classes : Container.process_class list;
   functions_as_code : string option;  (* for the listing *)
+  inlining : Listing.inlining option;
 }
 
 (* The program with functions as code, made from the program as written
@@ -311,8 +319,56 @@ let functions_as_code expansion mono = function
           in
           Some (Mono.describe coded ^ verdict))
 
-(* [classes] gives the process classes of an emitted program, or refuses
-   it. *)
+(* The builds tried, in order, each giving up one choice more than the one
+   before it and one like the one before it left out.  A copy fills its
+   caller's frame, a test made at its branch keeps two operands live where
+   one result was, an added constant's place can leave a later value less
+   room, and trees that share bit tests can take more code and more slots
+   than each rule's own.  Only the stages after the choice count what a
+   frame holds, a branch spans and an app's stack has room for.  The copies,
+   none where [copies] is 0, go first, as the choice that saves the fewest
+   steps; the sharing goes last, since a match can compile only with its
+   tests shared. *)
+let builds ~copies options =
+  let kept = { options with calls = Keep_calls } in
+  let plain = { kept with branches = Compare_then_branch; additions = Load_constant } in
+  let unshared = { plain with bit_tests = Each_rule } in
+  let rec distinct = function
+    | build :: next :: rest when build = next -> distinct (build :: rest)
+    | build :: rest -> build :: distinct rest
+    | [] -> []
+  in
+  distinct [ (if copies > 0 then options else kept); kept; plain; unshared ]
+
+(* [first_accepted run ~refused builds]: [run ~refused build] of the first of
+   [builds] that no stage refuses, where [refused] holds each build refused
+   before it with its diagnostics, the last first.  Where every build is
+   refused, the refusal is that of the first with its calls kept: the one
+   the program has with inlining off. *)
+let rec first_accepted run ~refused = function
+  | build :: rest -> (
+      match run ~refused build with
+      | built -> built
+      | exception Stopped (Refused texts) ->
+          first_accepted run ~refused:((build, texts) :: refused) rest)
+  | [] -> (
+      match List.find_opt (fun (build, _) -> build.calls = Keep_calls) (List.rev refused) with
+      | Some (_, texts) -> refuse_each texts
+      | None -> Internal_error.unlocated "Driver: no build keeps the calls of the program")
+
+(* What the listing says of the calls given copies, nothing where the pass
+   is off: with the diagnostics of the build with copies where that one
+   was refused, and so is among [refused]. *)
+let inlining_of options report ~refused : Listing.inlining option =
+  let of_copies (build, texts) =
+    match build.calls with Inlining.Copy_calls _ -> texts | Keep_calls -> []
+  in
+  match options.calls with
+  | Keep_calls -> None
+  | Copy_calls _ -> Some { report; copies_refused = List.concat_map of_copies refused }
+
+(* The program [text] compiled from [entry].  [classes] gives the process
+   classes of an emitted program, or refuses it as a stage does. *)
 let compiled options ~entry ~classes ~path text =
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
@@ -323,14 +379,21 @@ let compiled options ~entry ~classes ~path text =
   let accepted, shapes = lowered authority expansion mono in
   let functions_as_code = functions_as_code expansion mono options.closures in
   let raised = raised options names layout (Locality_check.program accepted) in
-  let decided_by bit_tests = decided bit_tests names raised in
-  let build options decided =
+  let inlined, report = Inlining.program options.calls names layout raised in
+  let run ~refused build =
+    (* The program with copies has fewer closure codes, so its own shapes. *)
+    let core, shapes =
+      match build.calls with
+      | Copy_calls _ -> (inlined, shapes_of layout inlined)
+      | Keep_calls -> (raised, shapes)
+    in
     let assigned =
-      assigned options layout
-        (ssa options layout names (Ssa_check.captures accepted) decided)
+      assigned build layout
+        (ssa build layout names (Ssa_check.captures accepted)
+           (decided build.bit_tests names core))
     in
     let constants = placed_constants shapes assigned in
-    let emitted = emitted options layout shapes constants assigned in
+    let emitted = emitted build layout shapes constants assigned in
     let classes = classes emitted in
     {
       assigned;
@@ -340,31 +403,10 @@ let compiled options ~entry ~classes ~path text =
       constants = Emit.constant_bytes layout constants;
       functions_as_code;
       classes;
+      inlining = inlining_of options report ~refused;
     }
   in
-  (* A test made at its branch keeps two operands live where one result was,
-     an added constant's place can leave a later value less room, and trees
-     that share bit tests can take more code and more slots than each rule's
-     own.  Only the stages after the choice count what a frame holds, a
-     branch spans and an app's stack has room for.  So a program they refuse
-     is built again without the two families of instructions, then with no
-     bit test shared; where the simplest build is refused too, the first
-     refusal is the program's. *)
-  let rec built options decided =
-    match build options decided with
-    | program -> program
-    | exception (Stopped (Refused _) as refusal) -> (
-        try
-          if options.branches = Compare_and_branch || options.additions = Add_constant then
-            built
-              { options with branches = Compare_then_branch; additions = Load_constant }
-              decided
-          else if options.bit_tests = Shared then
-            built { options with bit_tests = Each_rule } (decided_by Each_rule)
-          else raise refusal
-        with Stopped (Refused _) -> raise refusal)
-  in
-  built options (decided_by options.bit_tests)
+  first_accepted run ~refused:[] (builds ~copies:report.copies options)
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as
    its [refusal]. *)
@@ -428,7 +470,7 @@ let image t = caught (fun () -> Container.write t.sections t.shapes ~constants:t
 
 let listing t =
   caught (fun () ->
-      Listing.text t.assigned t.emitted t.sections
+      Listing.text t.inlining t.assigned t.emitted t.sections
       ^
       match t.functions_as_code with
       | None -> ""

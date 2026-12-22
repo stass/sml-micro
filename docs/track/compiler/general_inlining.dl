@@ -23,9 +23,20 @@ item(id: :general_inlining, title: "General inlining: copies for chosen calls, i
     the construct and for each link of a chain, the function it was written in, so a stop in a
     copy prints the callee's own name and not its host's; the fact is laid out with
     debug_section_layout, in the debug section only. Design 17 states it with that layout.
+    The pass exists behind `Keep_calls`, off by default. At `small` 8 and `spread` 16, in the
+    design's size, it removes 38.93% of list's steps, 9.36% of mpuz's, 6.02% of
+    knuth-bendix's and under 3% elsewhere, and none of towers', permute's, control-loop's,
+    queens', fannkuch's or md5's: the callees that hold those ceilings have sizes above 24, or
+    sites too many for `spread`, since the design's size counts operands and the record's proxy
+    did not (records:measurements/2026-12-22-inlining-small-calls.md). Left: the chain of calls
+    a stop shows (M7.9a2, with the cut to live functions moved before the switch, and the
+    comment on `Emit.origin`, which says no inliner exists), then the figures (M7.9b). Until
+    that cut moves, code units with copies also lack the functions no entry reaches, which the
+    build with every call kept still holds where a closure names them. No test has a program
+    accepted only by the third build, its copies refused and then its shared bit tests.
     """).
-  idea(name: :copies_of_small_calls, claim: "On every platform (a count of executed steps), copies of callees that do not reach themselves remove at least half of the measured ceiling in list (41.2%), mpuz (21.8%), towers (15.1%), permute (14.1%) and control-loop (11.8%) and add no step to any bench/ program; steps with `Keep_calls` and without settle it, then p620 cycles and board cycles each on its own platform", verdict: :untested, evidence: "").
+  idea(name: :copies_of_small_calls, claim: "On every platform (a count of executed steps), copies of callees that do not reach themselves remove at least half of the measured ceiling in list (41.2%), mpuz (21.8%), towers (15.1%), permute (14.1%) and control-loop (11.8%) and add no step to any bench/ program; steps with `Keep_calls` and without settle it, then p620 cycles and board cycles each on its own platform", verdict: :untested, evidence: "at small 8 and spread 16 only list passes half its ceiling and no program of the 22 measured runs more steps; the figures of M7.9b settle it").
   idea(name: :small_and_spread_figures, claim: "On every platform (counts of steps and code units), one pair of `small` and `spread` is within one point of the best pair on the mean steps of the tuning group and keeps code growth under a quarter on every tuning program over 500 code units; row M7.9b's table over three values of each settles it, and the held-out group judges the pair once", verdict: :untested, evidence: "").
   idea(name: :region_parameter_callees, claim: "Calls of callees that take a region, or whose group holds a function that does, are under 1% of executed steps on the programs that use regions (the telemetry parser and the frame builder of M7), so a sealed copy of a function with a region parameter is not worth the extension of design 5 it needs; counts of those calls with the pass on settle it on any platform", verdict: :untested, evidence: "").
-  idea(name: :second_build_is_rare, claim: "Outside the fixtures written to force it, no program of the test corpus or of bench/ is built a second time for a bound of step 4 or 5 (the largest frame measured is 31 slots of 256); a count of second builds in the gate settles it, on the build host", verdict: :untested, evidence: "").
+  idea(name: :second_build_is_rare, claim: "Outside the fixtures written to force it, no program of the test corpus or of bench/ is built a second time for a bound of step 4 or 5 (the largest frame measured is 31 slots of 256); a count of second builds in the gate settles it, on the build host", verdict: :untested, evidence: "none of 22 tuning programs at small 8 and spread 16; the corpus is not counted").
 }

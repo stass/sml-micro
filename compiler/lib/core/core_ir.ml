@@ -368,22 +368,23 @@ let rec map_tree_operands f tree =
       Test { test; pass; fail }
   | Step { step; gives; next } -> Step { step; gives; next = map_tree_operands f next }
 
-(* [rebuild_sub_blocks f computation]: [computation] with each block one
-   level down replaced by [f] of it, its result included.  Kept to this
-   file: a pass outside it rewrites bindings only (map_sub_blocks), and
-   lowering, which writes results, holds the authority
-   (rewrite_sub_blocks). *)
-let rebuild_sub_blocks f computation =
+(* [rebuild_sub_blocks ~guard f computation]: [computation] with each
+   block one level down replaced, its result included: a guard's block, or
+   any other block of a decision's tree, by [guard] of it, any other by
+   [f] of it.  Kept to this file: a pass outside it rewrites bindings only
+   (map_sub_blocks, map_bodies), and lowering, which writes results, holds
+   the authority (rewrite_sub_blocks). *)
+let rebuild_sub_blocks ~guard:in_guard f computation =
   match computation with
   | Match { subjects; rules } ->
       let rule { patterns; guard; body } =
         let body = f body in
-        let guard = Option.map (fun { test; gives } -> { test = f test; gives }) guard in
+        let guard = Option.map (fun { test; gives } -> { test = in_guard test; gives }) guard in
         { patterns; guard; body }
       in
       Match { subjects; rules = List.map rule rules }
   | Decide { joins; tree } ->
-      let tree = map_tree_guards f tree in
+      let tree = map_tree_guards in_guard tree in
       let join { join_parameters; join_body } = { join_parameters; join_body = f join_body } in
       Decide { joins = List.map join joins; tree }
   | Region_block { region; limit; body } -> Region_block { region; limit; body = f body }
@@ -393,10 +394,15 @@ let rebuild_sub_blocks f computation =
   | Load_window _ | Reverse_bytes _ ->
       computation
 
-let map_sub_blocks f computation =
-  rebuild_sub_blocks (fun { bindings; result } -> { bindings = f bindings; result }) computation
+let with_bindings f { bindings; result } = { bindings = f bindings; result }
 
-let rewrite_sub_blocks (_ : Core_name.authority) f computation = rebuild_sub_blocks f computation
+let map_sub_blocks f computation =
+  rebuild_sub_blocks ~guard:(with_bindings f) (with_bindings f) computation
+
+let map_bodies f computation = rebuild_sub_blocks ~guard:Fun.id (with_bindings f) computation
+
+let rewrite_sub_blocks (_ : Core_name.authority) f computation =
+  rebuild_sub_blocks ~guard:f f computation
 
 let map_limit f limit = match limit with Stated _ -> limit | Computed count -> Computed (f count)
 
@@ -484,7 +490,8 @@ let rec renamed_in ~from ~into block =
     | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Match _ | Decide _
     | Region_block _ ->
-        rebuild_sub_blocks (renamed_in ~from ~into) computation
+        let renamed = renamed_in ~from ~into in
+        rebuild_sub_blocks ~guard:renamed renamed computation
   in
   let binding { defined; computation; span } = { defined; computation = renamed computation; span } in
   { bindings = List.map binding block.bindings; result = block.result }

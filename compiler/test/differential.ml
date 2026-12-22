@@ -668,43 +668,74 @@ let indirect_runs = ref 0
 let unfolded_runs = ref 0
 let unshared_runs = ref 0
 
+(* Figures of inlining far over its own, so that one more build of each
+   program holds copies of most callees that may be copied: what a program
+   means must not depend on the figures. *)
+let generous : Inlining.figures = { small = 100; spread = 400 }
+
 (* The programs run again with every move of slot assignment kept. *)
 let uncoalesced_runs = ref 0
 
 (* The programs run again with every field loaded at its match. *)
 let unsunk_runs = ref 0
 
-(* The programs run again with instructions off by default: under both
-   families of them, and under one. *)
-let row_runs = ref 0
+(* The programs run again under a build of [others_of]. *)
+let other_runs = ref 0
 
-(* The builds of the two families of instructions that are off by default.
-   [both_rows] has both; the others one each, with the other off switches
-   of what that family's selection meets: a chain of tests, blocks in an
-   order that leaves an arm behind its branch, a comparison that folding
-   would have put in its plain form; a value kept in a place of
-   its own, a field in one from its match on. *)
-let both_rows =
-  ( "with a test and its branch, and an added constant, one step",
-    { Driver.chosen with branches = Compare_and_branch; additions = Add_constant } )
+(* The builds that turn on choices off by default: copies, and the two
+   families of instructions.  [all_choices] has all of them.
+   [branch_rows] and [addition_rows] have copies and one family, with the
+   other off switches of what that family's selection meets: a chain of
+   tests, blocks in an order that leaves an arm behind its branch, a
+   comparison that folding would have put in its plain form; a value kept
+   in a place of its own, a field in one from its match on. *)
+let all_choices =
+  ( "with functions copied, a test and its branch, and an added constant, one step",
+    { Driver.chosen with
+      calls = Copy_calls generous; branches = Compare_and_branch; additions = Add_constant } )
 
 let branch_rows =
-  ( "with a test and its branch one step, in a chain, its blocks in SSA order, no switch folded",
+  ( "with functions copied, a test and its branch one step, in a chain, its blocks in SSA order, \
+     no switch folded",
     { Driver.chosen with
-      branches = Compare_and_branch; search = Compare_chain; order = Ssa_order;
-      switches = Keep_switches } )
+      calls = Copy_calls generous; branches = Compare_and_branch; search = Compare_chain;
+      order = Ssa_order; switches = Keep_switches } )
 
 let addition_rows =
-  ( "with an added constant one step, every move kept and every field loaded at its match",
+  ( "with functions copied, an added constant one step, every move kept and every field loaded at \
+     its match",
     { Driver.chosen with
-      additions = Add_constant; coalescing = Keep_moves; field_loads = Keep_loads } )
+      calls = Copy_calls generous; additions = Add_constant; coalescing = Keep_moves;
+      field_loads = Keep_loads } )
 
-(* What [check] runs the program [text] under: both families, and each
-   alone for about half of the programs, by a digest of the text, so the
-   suite takes two builds more for each program and not three. *)
-let rows_of text =
-  let half = Char.code (Digest.string text).[0] land 1 = 0 in
-  [ both_rows; (if half then branch_rows else addition_rows) ]
+let copies_alone =
+  ("with functions copied", { Driver.chosen with calls = Copy_calls generous })
+
+let every_off_switch =
+  ( "with every off switch",
+    {
+      Driver.search = Compare_chain;
+      order = Ssa_order;
+      merging = Emit_every;
+      arity = Keep_arity;
+      value_calls = Known_names;
+      switches = Keep_switches;
+      field_loads = Keep_loads;
+      coalescing = Keep_moves;
+      bit_tests = Each_rule;
+      closures = Keep_closures;
+      branches = Compare_then_branch;
+      additions = Load_constant;
+      calls = Keep_calls;
+    } )
+
+(* What [check] runs the program [text] under beside each off switch
+   alone: every choice, and one of the other four builds for about a
+   quarter of the programs each, by a digest of the text, so the suite
+   takes two builds more for each program and not five. *)
+let others_of text =
+  let rotated = [ branch_rows; addition_rows; copies_alone; every_off_switch ] in
+  [ all_choices; List.nth rotated (Char.code (Digest.string text).[0] land 3) ]
 
 (* [again runner ty answer compiled options ~text ~what ~runs]: the
    program [compiled] is built with [options] and run again where
@@ -742,7 +773,7 @@ type build_refusal = Refusal_fails | Refusal_no_verdict
    the build compiles fails either way: the locality check missed it.  The
    program with functions as code is lowered and validated beside each, an
    internal error of the compiler if it is no core program. *)
-let check ?(refusal = Refusal_no_verdict) ?rows runner ~basis ty text =
+let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
   let oracle = oracle ~basis ty text in
   let options = { Driver.chosen with closures = Give_code } in
   match (oracle, Driver.program options ~path:"generated.sml" text) with
@@ -830,18 +861,18 @@ let check ?(refusal = Refusal_no_verdict) ?rows runner ~basis ty text =
           ~text ~what:"with every field loaded at its match"
           ~runs:unsunk_runs
       in
-      let rows = match rows with Some rows -> rows | None -> rows_of text in
-      let row_stops =
+      let others = match others with Some others -> others | None -> others_of text in
+      let other_stops =
         List.map
           (fun (what, options) ->
-            snd (again runner ty answer compiled options ~text ~what ~runs:row_runs))
-          rows
+            snd (again runner ty answer compiled options ~text ~what ~runs:other_runs))
+          others
       in
-      (* The first off switch that gave no verdict names the program's. *)
+      (* The first other build that gave no verdict names the program's. *)
       let stops =
         [ chain_stop; ssa_order_stop; unmerged_stop; unraised_stop; indirect_stop;
           unfolded_stop; uncoalesced_stop; unshared_stop; unsunk_stop ]
-        @ row_stops
+        @ other_stops
       in
       (match (verdict, List.filter_map Fun.id stops) with
        | Agreed _, why :: _ -> No_verdict why
@@ -877,7 +908,7 @@ let region_program_reruns = ref 0
 let reruns () =
   !chain_runs + !ssa_order_runs + !unmerged_runs + !unraised_runs
   + !indirect_runs + !unfolded_runs + !uncoalesced_runs
-  + !unshared_runs + !unsunk_runs + !row_runs
+  + !unshared_runs + !unsunk_runs + !other_runs
 
 (* Whether a generated program uses a region: [region] is a reserved word,
    and no name the generator writes holds it, so it is in the text exactly
@@ -1056,7 +1087,44 @@ let written_programs : (string * Program_gen.ty * string) list =
      [real], assigned whole; a ref of a list, of a boxed datatype; a ref of
      a ref; a ref of [unit], whose read and write move nothing; and an
      assignment of constants, loaded into scratch words first. *)
-  [ (* Effect annotations the build holds: a region allocation under
+  [ (* What a call given a copy of its callee must keep: arguments that
+       write, in their order and once; a callee with a loop of its own, one
+       that opens a region, one that calls another small one; and a fault
+       in a callee after its caller has written. *)
+    ( "calls of small functions",
+      int,
+      {|datatype list = Nil | Cons of int * list
+fun note (log : int ref, n : int) = (log := !log * 10 + n; n)
+fun less (x : int, y : int) = x - y
+fun twice (x : int) = less (x, less (0, x))
+fun digits (n : int) =
+  let fun go (n : int, acc : int) = if n = 0 then acc else go (n div 10, acc + 1) in go (n, 0) end
+fun held (n : int) =
+  region r limit 64 in case Cons (n, Nil) at r of Nil => 0 | Cons (x, _) => x + 1 end
+fun main () =
+  let
+    val log = ref 0
+    val a = less (note (log, 1), note (log, 2))
+    val b = less (note (log, 3), twice (note (log, 4)))
+    val c = digits 1234 + digits (!log)
+    val d = held (note (log, 5)) * held (note (log, 6))
+  in !log + 7 * a + 11 * b + 13 * c + 17 * d end
+|} );
+    (* A callee in tail position whose own tail call goes back to the loop
+       through a function value: each round must give its frame back. *)
+    ( "tail calls through a small function",
+      int,
+      {|fun apply (f : int * int -> int, n : int, acc : int) = f (n, acc)
+fun loop (n : int, acc : int) = if n = 0 then acc else apply (loop, n - 1, acc + n)
+fun main () = loop (30000, 0)
+|} );
+    ( "a fault in a small function",
+      int,
+      {|fun part (x : int, y : int) = x div y
+fun main () =
+  let val log = ref 1 in part (6, !log) + (log := 0; part (3, !log)) + part (1, 1) end
+|} );
+    (* Effect annotations the build holds: a region allocation under
        @noheap, a partial application of an annotated function built by
        its unannotated caller, a function no entry reaches that would
        break its annotation, and a self-recursive sum under @noalloc and @nosuspend.
@@ -3786,11 +3854,18 @@ let block_order_counts_hold runner =
       chained in_ssa_order;
     exit 1)
 
+(* Both families of instructions that are off by default, no function
+   copied. *)
+let both_rows =
+  ( "with a test and its branch, and an added constant, one step",
+    { Driver.chosen with branches = Compare_and_branch; additions = Add_constant } )
+
 (* The programs of the two families, each under both and under each
-   alone: every one compiles and agrees. *)
+   alone, and with functions copied: every one compiles and agrees. *)
 let row_programs_hold runner =
   let builds =
     [
+      all_choices;
       both_rows;
       branch_rows;
       addition_rows;
@@ -3802,7 +3877,7 @@ let row_programs_hold runner =
     List.filter_map
       (fun ({ name; answer; text } : Row_programs.program) ->
         match
-          check ~refusal:Refusal_fails ~rows:builds runner
+          check ~refusal:Refusal_fails ~others:builds runner
             ~basis:(Basis.declarations ()) answer text
         with
         | Agreed _ -> None
@@ -3962,6 +4037,45 @@ let row_counts_hold runner =
       (String.concat "; " (List.map string_of_int saved))
       off
       (String.concat "; " (List.map string_of_int expected));
+      exit 1)
+
+(* [started_of opcodes compiled started]: how many of the instructions
+   [compiled]'s run started, of [started], are of [opcodes]. *)
+let started_of (opcodes : Isa.opcode list) compiled started =
+  let units =
+    match Code_units.of_bytes (Driver.sections compiled).code_section with
+    | Some units -> units
+    | None -> fail "a counted program's code is not code units"
+  in
+  List.fold_left
+    (fun total (pc, n) ->
+      match Instruction.decode units ~pc with
+      | Ok { instruction; _ } when List.mem instruction.opcode opcodes -> total + n
+      | Ok _ -> total
+      | Error _ -> fail "a counted program's code does not decode at %d" pc)
+    0 started
+
+(* The counting test of copies for calls: a callee of one operation called
+   three times runs three calls with every call kept, and none with its
+   copies.  Each call then costs nothing but its operation: the CALL, the
+   RET and the moves beside them are gone. *)
+let copied_calls_hold runner =
+  let text =
+    "fun step (x : int, y : int) = x * y\n\
+     fun main () = let val r = ref 3 in step (step (!r, 5), step (!r, 7)) + 1 end\n"
+  in
+  let calls calls =
+    let compiled, started, _, returned =
+      counted_run runner { Driver.chosen with calls } ~what:"copied calls" text
+    in
+    (started_of [ Opcode_call ] compiled started, returned)
+  in
+  let kept, answer = calls Keep_calls in
+  let copied, same = calls (Copy_calls Inlining.starting_figures) in
+  if kept <> 3 || copied <> 0 || answer <> same then (
+    Printf.eprintf
+      "differential: a small callee's calls ran %d CALLs kept and %d copied; expected 3 and none\n"
+      kept copied;
     exit 1)
 
 (* The counting test of where a chain of blocks starts.  check's inner
@@ -4003,22 +4117,8 @@ let chain_start_counts_hold runner =
 
 (* The comparisons [compiled]'s run made: the instructions it started, of
    [started], that compare two integers. *)
-let comparisons compiled started =
-  let units =
-    match Code_units.of_bytes (Driver.sections compiled).code_section with
-    | Some units -> units
-    | None -> fail "a counted program's code is not code units"
-  in
-  let compare : Isa.opcode list =
-    [ Opcode_eq; Opcode_eq64; Opcode_lt; Opcode_ltu; Opcode_lt64; Opcode_ltu64 ]
-  in
-  List.fold_left
-    (fun total (pc, n) ->
-      match Instruction.decode units ~pc with
-      | Ok { instruction; _ } when List.mem instruction.opcode compare -> total + n
-      | Ok _ -> total
-      | Error _ -> fail "a counted program's code does not decode at %d" pc)
-    0 started
+let comparisons =
+  started_of [ Opcode_eq; Opcode_eq64; Opcode_lt; Opcode_ltu; Opcode_lt64; Opcode_ltu64 ]
 
 (* The counting tests of window loads.  Each program matches one subject
    once, and its run's window loads, owner resolutions and range tests,
@@ -4601,6 +4701,7 @@ let () =
        constant rule";
     exit 1);
   closure_counts_hold { path = runner; work_dir };
+  copied_calls_hold { path = runner; work_dir };
   window_counts_hold { path = runner; work_dir };
   shared_counts_hold { path = runner; work_dir };
   (match
@@ -4649,8 +4750,8 @@ let () =
       Printf.printf "%d run again with every move of slot assignment kept\n" !uncoalesced_runs;
       Printf.printf "%d run again with no bit test shared\n" !unshared_runs;
       Printf.printf "%d run again with every field loaded at its match\n" !unsunk_runs;
-      Printf.printf "%d run again with a test and its branch or an added constant one step\n"
-        !row_runs;
+      Printf.printf "%d run again under choices off by default, or every off switch\n"
+        !other_runs;
       Printf.printf "%d use a region, %d of them agreed, run again %d times\n"
         !region_programs_drawn !region_programs_agreed !region_program_reruns;
       if share > max_no_verdict_share then (

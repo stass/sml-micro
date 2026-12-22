@@ -1,0 +1,418 @@
+(* Tests of Inlining: what it copies and what it leaves, on the core program
+   after arity raising, and through the driver the listing's account and the
+   builds of a program that is refused only with its copies.  How the
+   functions of the output are built is read from One_continuation, the
+   derivation construction reads: a call of a function built in place is no
+   CALL. *)
+
+let raised ?(basis = false) text =
+  let program =
+    match Parse.program ~path:"test.sml" text with
+    | Ok program -> program
+    | Error error -> Alcotest.fail (Parse.describe error)
+  in
+  match Result.bind (Ssa_pipeline.typed ~basis program) Ssa_pipeline.raised with
+  | Ok raised -> raised
+  | Error why -> Alcotest.fail why
+
+type copied = { input : Core_ir.program; output : Core_check.t; report : Inlining.report }
+
+let copied ?(figures = Inlining.starting_figures) ?basis text =
+  let names, layout, input = raised ?basis text in
+  let output, report = Inlining.program (Copy_calls figures) names layout input in
+  { input = Core_check.program input; output; report }
+
+let everything : Inlining.figures = { small = 10_000; spread = 10_000 }
+
+let functions t = (Core_check.program t.output).functions
+
+let named t name =
+  List.filter (fun (func : Core_ir.func) -> Core_name.func_name func.name = name) (functions t)
+
+(* The names of the functions of [t]'s output that calls enter, in order. *)
+let own t =
+  let continuations = One_continuation.derive t.output in
+  List.filter_map
+    (fun (func : Core_ir.func) ->
+      match One_continuation.verdict continuations func.name with
+      | Own -> Some (Core_name.func_name func.name)
+      | In_place | Unreached -> None)
+    (functions t)
+
+let callees t =
+  List.map
+    (fun (callee : Inlining.callee) ->
+      (Core_name.func_name callee.name, (callee.sites, callee.copied)))
+    t.report.callees
+
+let count_of t name = List.length (named t name)
+let check_own t what expected = Alcotest.(check (list string)) what expected (own t)
+
+let check_callees t what expected =
+  Alcotest.(check (list (pair string (pair int bool)))) what expected (callees t)
+
+let small_callee_has_no_call () =
+  let text = "fun inc (x : int) = x + 1\nfun main () = inc (inc 3)\n" in
+  let t = copied text in
+  Alcotest.(check int) "copies" 2 t.report.copies;
+  check_callees t "callee" [ ("inc", (2, true)) ];
+  check_own t "nothing left to call" [ "main" ];
+  Alcotest.(check int) "the callee gone, its copies there" 2 (count_of t "inc");
+  let names, layout, input = raised text in
+  let kept, report = Inlining.program Keep_calls names layout input in
+  Alcotest.(check bool) "the off switch gives its input" true (kept == input);
+  Alcotest.(check int) "and copies nothing" 0 report.copies
+
+(* [spin]'s loop holds fourteen words, over the limits of a call, so it must
+   be built in place in each copy. *)
+let callee_copied_with_its_loop () =
+  let loop_variables = List.init 14 (fun i -> Printf.sprintf "v%d" i) in
+  let text =
+    Printf.sprintf
+      {|fun loop (n : int, %s) = if n = 0 then %s else loop (n - 1, %s)
+fun spin (n : int) = loop (n, %s) + 1
+fun main () = spin 2 + spin 3
+|}
+      (String.concat ", " (List.map (fun v -> v ^ " : int") loop_variables))
+      (String.concat " + " loop_variables)
+      (String.concat ", " (List.tl loop_variables @ [ "n" ]))
+      (String.concat ", " (List.map (fun _ -> "n") loop_variables))
+  in
+  let t = copied ~figures:everything text in
+  check_own t "two loops, each in its copy" [ "main" ];
+  Alcotest.(check int) "loops" 2 (count_of t "loop");
+  Alcotest.(check int) "copies" 4 t.report.copies
+
+let copies_inside_copies () =
+  let t =
+    copied ~figures:everything
+      {|fun g (x : int) = x * 3
+fun f (x : int) = g x + g (x + 1)
+fun main () = f 1 + f 2
+|}
+  in
+  check_own t "nothing left to call" [ "main" ];
+  Alcotest.(check (pair int int)) "each f holds its own two of g" (2, 4)
+    (count_of t "f", count_of t "g");
+  Alcotest.(check int) "with the two of the f that is gone" 8 t.report.copies
+
+(* The nodes of [program], counted here by the core IR's walks. *)
+let nodes (program : Core_ir.program) =
+  List.fold_left
+    (fun sum (func : Core_ir.func) ->
+      sum + 1
+      + List.length (Core_tree.bindings func.body)
+      + List.length (Core_tree.uses func.body))
+    0 program.functions
+
+(* Each function calls the next twice, so copies of all of them double at
+   each link. *)
+let growth_is_bounded () =
+  let links = 14 in
+  let link i = Printf.sprintf "fun f%d (x : int) = f%d (f%d x)\n" i (i - 1) (i - 1) in
+  let text =
+    "fun f0 (x : int) = x\n"
+    ^ String.concat "" (List.init links (fun i -> link (i + 1)))
+    ^ Printf.sprintf "fun main () = f%d 1\n" links
+  in
+  let figures = Inlining.starting_figures in
+  let t = copied text in
+  let sites = (2 * links) + 1 in
+  let bound = nodes t.input + (sites * (figures.small + figures.spread)) in
+  let got = nodes (Core_check.program t.output) in
+  if got > bound then Alcotest.failf "%d nodes, over the bound of %d" got bound;
+  Alcotest.(check bool) "the first links are copied" true (List.mem ("f0", (2, true)) (callees t));
+  Alcotest.(check bool) "a later one is not" true
+    (List.exists (fun (_, (_, copied)) -> not copied) (callees t))
+
+let recursion_is_not_copied () =
+  let t =
+    copied ~figures:everything
+      {|fun direct (n : int) = if n = 0 then 0 else 1 + direct (n - 1)
+fun even (n : int) = if n = 0 then true else odd (n - 1)
+and odd (n : int) = if n = 0 then false else even (n - 1)
+fun apply (f : int -> int, n : int) = if n = 0 then 0 else f (n - 1) + apply (f, n - 2)
+fun closed (n : int) = 1 + apply (fn m => closed m, n)
+fun captured (n : int, k : int) = 1 + apply (fn m => k + captured (m, k), n)
+fun main () =
+  direct 1 + direct 2 + closed 1 + closed 2 + captured (1, 2) + captured (2, 1)
+  + (if (if even 1 then even 2 else false) then 1 else 0)
+|}
+  in
+  List.iter
+    (fun name ->
+      Alcotest.(check int) name 1 (count_of t name);
+      Alcotest.(check bool) (name ^ " is no callee") false (List.mem_assoc name (callees t)))
+    [ "direct"; "even"; "odd"; "closed"; "captured" ]
+
+let guards_are_left_alone () =
+  let t =
+    copied
+      {|fun small (x : int) = x < 9
+fun pick (n : int) = case n of 0 => 1 | m if small m => 2 | _ => if small (n + 1) then 3 else 4
+fun main () = pick 3 + pick 20 + pick 7
+|}
+  in
+  check_callees t "the call in the guard is no site" [ ("small", (1, true)); ("pick", (3, false)) ];
+  check_own t "the original stays for the guard" [ "main"; "pick"; "small" ]
+
+let regions () =
+  let t =
+    copied ~figures:everything
+      {|datatype list = Nil | Cons of int * list
+fun mk (r : region, n : int) = Cons (n, Nil) at r
+fun head Nil = 0 | head (Cons (n, _)) = n
+fun opens (n : int) = region a limit 64 in head (mk (a, n)) + head (mk (a, n + 1)) end
+fun main () = opens 1 + opens 2
+|}
+  in
+  Alcotest.(check int) "a function that takes a region is not copied" 1 (count_of t "mk");
+  Alcotest.(check int) "one that opens a region is" 2 (count_of t "opens");
+  check_own t "calls that stay" [ "main"; "mk" ]
+
+(* Arity raising leaves [pick], whose closure's code calls [mid], and [main]
+   calls a clone of that code: of the two callers of [mid] one runs. *)
+let functions_that_never_run () =
+  let t =
+    copied
+      {|fun mid (x : int) = (x + 1) * (x + 2) * (x + 3) * (x + 4) * (x + 5) * (x + 6)
+fun pick (x : int) = fn (y : int) => mid (x + y)
+fun inc (x : int) = x + 1
+fun main () = pick 1 2 + inc 3 + inc 4
+|}
+  in
+  check_callees t "a call in a function that never runs is no site" [ ("inc", (2, true)) ];
+  Alcotest.(check int) "nor kept" 0 (count_of t "pick");
+  check_own t "mid has one caller" [ "main" ]
+
+(* A call of a function named [name], by what it passes. *)
+let passed t name =
+  List.concat_map
+    (fun (func : Core_ir.func) ->
+      List.filter_map
+        (fun (binding : Core_ir.binding) ->
+          match binding.computation with
+          | Call { callee; region = _; arguments; contract = _ }
+            when Core_name.func_name callee = name ->
+              Some arguments
+          | _ -> None)
+        (Core_tree.bindings func.body) [@warning "-4"])
+    t
+
+let computations program =
+  List.concat_map
+    (fun (func : Core_ir.func) ->
+      if Core_name.func_name func.name = "main" then Core_tree.bindings func.body else [])
+    program
+
+(* The arguments write, so one computed twice or in another place shows. *)
+let arguments_stay () =
+  let t =
+    copied ~basis:true
+      {|fun take (x : int, y : int) = x - y
+fun main () =
+  let val r = ref 1 in take ((r := !r + 1; !r), (r := !r * 5; !r)) - take (!r, 4) end
+|}
+  in
+  Alcotest.(check bool) "each call passes what it passed" true
+    (List.equal
+       (List.equal Core_tree.same_operand)
+       (passed t.input.functions "take")
+       (passed (functions t) "take"));
+  Alcotest.(check int) "and nothing else is computed there"
+    (List.length (computations t.input.functions))
+    (List.length (computations (functions t)));
+  Alcotest.(check int) "both copied" 2 t.report.copies
+
+(* Three copies of [f], which binds names in patterns and in [let]s. *)
+let names_are_the_copy's_own () =
+  let t =
+    copied ~figures:everything
+      {|datatype t = One of int | Two of int * int
+fun f (One a) = let val b = a * a in b + a end | f (Two (a, b)) = let val c = a - b in c * c end
+fun main () = f (One 3) + f (Two (1, 2)) + f (One 4)
+|}
+  in
+  Alcotest.(check int) "copies" 3 (count_of t "f");
+  let rec bound found (pattern : Core_ir.pattern) =
+    match pattern with
+    | Pat_wildcard | Pat_constant _ | Pat_length _ | Pat_bits _ -> found
+    | Pat_constructor { constructor = _; payload } -> List.fold_left bound found payload
+    | Pat_bind { var; pattern } -> bound (var :: found) pattern
+  in
+  let by_binding (binding : Core_ir.binding) =
+    match[@warning "-4"] binding.computation with
+    | Match { subjects = _; rules } ->
+        List.fold_left
+          (fun found (rule : Core_ir.rule) -> List.fold_left bound found rule.patterns)
+          binding.defined rules
+    | _ -> binding.defined
+  in
+  let defined =
+    List.concat_map
+      (fun (func : Core_ir.func) ->
+        func.parameters @ List.concat_map by_binding (Core_tree.bindings func.body))
+      (functions t)
+  in
+  Alcotest.(check int) "no variable is defined twice" (List.length defined)
+    (List.length (List.sort_uniq Core_name.compare_var defined))
+
+let components () =
+  Alcotest.(check (list (list int))) "callee first" [ [ 3 ]; [ 1; 2 ]; [ 0 ]; [ 4 ] ]
+    (List.map (List.sort Int.compare)
+       (Components.of_successors [| [ 1 ]; [ 2; 3 ]; [ 1 ]; []; [ 0 ] |]))
+
+(* The builds of a program *)
+
+let compiled calls text = Driver.program { Driver.chosen with calls } ~path:"test.sml" text
+
+let refusal_text : Driver.refusal -> string = function
+  | Refused texts -> "refused: " ^ String.concat "; " texts
+  | Internal text -> "internal: " ^ text
+
+let accepted = function Ok t -> t | Error refusal -> Alcotest.fail (refusal_text refusal)
+let image t = accepted (Driver.image t)
+
+let mentions part text =
+  let length = String.length part in
+  let rec from i =
+    i + length <= String.length text && (String.sub text i length = part || from (i + 1))
+  in
+  from 0
+
+let kept_for = "every call kept, the build with copies refused: "
+
+let sum first count = String.concat " + " (List.init count (fun i -> Printf.sprintf "%s%d" first i))
+
+let bound first of_ count =
+  String.concat " "
+    (List.init count (fun i -> Printf.sprintf "val %s%d = %s + %d" first i of_ (i + 1)))
+
+(* [host] holds [held] values over two calls of [f], which holds sixty of
+   its own: with copies of [f], both in one frame. *)
+let two_frames held =
+  Printf.sprintf
+    {|fun f (x : int) = let %s in x * (%s) end
+fun host (k : int) = let %s in f k + f (k + 1) + %s end
+fun main () = host 1 + host 2
+|}
+    (bound "b" "x" 60) (sum "b" 60) (bound "a" "k" held) (sum "a" held)
+
+let refused_only_with_copies () =
+  let text = two_frames 230 in
+  let on = accepted (compiled (Copy_calls everything) text) in
+  let off = accepted (compiled Keep_calls text) in
+  Alcotest.(check bool) "the image of the off switch" true (image on = image off);
+  Alcotest.(check bool) "the listing says so" true
+    (mentions kept_for (accepted (Driver.listing on)));
+  let fits = accepted (compiled (Copy_calls everything) (two_frames 20)) in
+  let listing = accepted (Driver.listing fits) in
+  Alcotest.(check bool) "a program that fits has its copies" false (mentions kept_for listing);
+  Alcotest.(check bool) "and the listing counts them" true
+    (mentions "callee f" listing && mentions ", 2 sites, copied\n" listing);
+  Alcotest.(check bool) "the off switch lists nothing" false
+    (mentions "\ninlining\n" (accepted (Driver.listing off)))
+
+(* What the listing gives for each division: its place in the source, which
+   a stop at it names. *)
+let divisions listing =
+  String.split_on_char '\n' listing
+  |> List.filter_map (fun line ->
+         match String.index_opt line ';' with
+         | Some at when mentions " DIV" line ->
+             Some (String.trim (String.sub line (at + 1) (String.length line - at - 1)))
+         | Some _ | None -> None)
+
+let places_in_copies () =
+  let text =
+    "fun part (x : int, y : int) =\n  x div y\nfun main () = part (6, 2) + part (3, 0)\n"
+  in
+  let listed calls = divisions (accepted (Driver.listing (accepted (compiled calls text)))) in
+  match (listed Keep_calls, listed (Copy_calls Inlining.starting_figures)) with
+  | [ place ], places ->
+      Alcotest.(check bool) "in the callee" true (mentions "test.sml:2:" place);
+      Alcotest.(check (list string)) "each copy's division stands there" [ place; place ] places
+  | places, _ -> Alcotest.failf "%d divisions with the call kept" (List.length places)
+
+(* What the placement report says of each allocation in a region. *)
+let region_placements listing =
+  String.split_on_char '\n' listing
+  |> List.filter_map (fun line ->
+         if mentions ": named by the program" line then
+           Some (String.sub line 8 (String.length line - 8))
+         else None)
+
+let regions_of_copies () =
+  let text =
+    {|datatype list = Nil | Cons of int * list
+fun held (n : int) =
+  region r limit 64 in case Cons (n, Nil) at r of Nil => 0 | Cons (x, _) => x + 1 end
+fun main () = held 1 + held 2
+|}
+  in
+  let listed calls =
+    region_placements (accepted (Driver.listing (accepted (compiled calls text))))
+  in
+  match (listed Keep_calls, listed (Copy_calls everything)) with
+  | [ place ], places ->
+      Alcotest.(check (list string)) "each copy places in its region" [ place; place ] places
+  | places, _ -> Alcotest.failf "%d placements with the call kept" (List.length places)
+
+(* With no build accepted, the refusal is the off switch's. *)
+let refused_either_way () =
+  let text = two_frames 300 in
+  match (compiled (Copy_calls everything) text, compiled Keep_calls text) with
+  | Error on, Error off ->
+      Alcotest.(check string) "one refusal" (refusal_text off) (refusal_text on)
+  | Ok _, _ | _, Ok _ -> Alcotest.fail "a frame of 300 slots was built"
+
+(* The manifest's stack holds the entry's frame only with its calls kept. *)
+let stack_of_the_manifest () =
+  let text =
+    Printf.sprintf "fun f (x : int) = let %s in x * (%s) end\nfun main () = f 1 + f 2\n"
+      (bound "b" "x" 60) (sum "b" 60)
+  in
+  let app calls =
+    let manifest : Manifest.t =
+      {
+        name = "app";
+        entry = Driver.entry;
+        stack_bytes = 128;
+        heap_space_bytes = 1024;
+        scratch_bytes = 0;
+      }
+    in
+    Driver.app { Driver.chosen with calls } ~manifest ~path:"test.sml" text
+  in
+  let on = accepted (app (Copy_calls everything)) and off = accepted (app Keep_calls) in
+  Alcotest.(check bool) "the image of the off switch" true (image on = image off);
+  Alcotest.(check bool) "the listing says so" true
+    (mentions kept_for (accepted (Driver.listing on)))
+
+let () =
+  let case name run = Alcotest.test_case name `Quick run in
+  Alcotest.run "inlining"
+    [
+      ( "copies",
+        [
+          case "a small callee has no call left" small_callee_has_no_call;
+          case "a callee is copied with its loop" callee_copied_with_its_loop;
+          case "a copy holds its own copies" copies_inside_copies;
+          case "the growth of a doubling chain is bounded" growth_is_bounded;
+          case "a function that reaches itself is not copied" recursion_is_not_copied;
+          case "a call in a guard is no site" guards_are_left_alone;
+          case "regions" regions;
+          case "functions that never run" functions_that_never_run;
+          case "a copy is passed what its callee was" arguments_stay;
+          case "a copy's names are its own" names_are_the_copy's_own;
+          case "components" components;
+        ] );
+      ( "builds",
+        [
+          case "a frame too large only with copies" refused_only_with_copies;
+          case "the place of a fault in a copy" places_in_copies;
+          case "the regions of copies" regions_of_copies;
+          case "refused either way" refused_either_way;
+          case "the entry's frame and the manifest's stack" stack_of_the_manifest;
+        ] );
+    ]

@@ -26,12 +26,19 @@ let passes_position ~rest (binding : Core_ir.binding) ~result =
 
 type verdict = Own | In_place | Unreached
 
-type t = { nodes : int Func_map.t; idom : int array }
+(* [functions] gives, by node, the function a node is, or the one that
+   holds the site it is; the root has none. *)
+type t = { nodes : int Func_map.t; idom : int array; functions : Core_name.func option array }
 
 let root = 0
 
-(* The edges found so far, each as (from, to), and the next free node. *)
-type graph = { mutable edges : (int * int) list; mutable next : int }
+(* The edges found so far, each as (from, to), the next free node, and
+   the node of the function that holds each site, the last site first. *)
+type graph = {
+  mutable edges : (int * int) list;
+  mutable next : int;
+  mutable site_holders : int list;
+}
 
 let add_edge graph from target = graph.edges <- (from, target) :: graph.edges
 
@@ -62,6 +69,7 @@ let rec calls_in graph nodes ~holder ~tail ~guarded (block : Core_ir.block) =
             else begin
               let site = graph.next in
               graph.next <- site + 1;
+              graph.site_holders <- holder :: graph.site_holders;
               add_edge graph root site;
               add_edge graph site (node nodes callee)
             end
@@ -90,7 +98,7 @@ let derive checked =
         Func_map.add func.name (1 + Func_map.cardinal nodes) nodes)
       Func_map.empty program.functions
   in
-  let graph = { edges = []; next = 1 + Func_map.cardinal nodes } in
+  let graph = { edges = []; next = 1 + Func_map.cardinal nodes; site_holders = [] } in
   List.iter (fun entry -> add_edge graph root (node nodes entry)) program.entries;
   (* Closure code is entered through a closure, which any function may
      call, so from the root: a [Fn] or a constant closure names it. *)
@@ -109,10 +117,24 @@ let derive checked =
   List.iter
     (fun (from, target) -> successors.(from) <- target :: successors.(from))
     (List.rev graph.edges);
-  { nodes; idom = (Dominators.of_successors successors).idom }
+  let declared = List.map (fun (func : Core_ir.func) -> Some func.name) program.functions in
+  let by_function = Array.of_list (None :: declared) in
+  let holders =
+    List.rev_map (fun holder -> by_function.(holder)) graph.site_holders |> Array.of_list
+  in
+  {
+    nodes;
+    idom = (Dominators.of_successors successors).idom;
+    functions = Array.append by_function holders;
+  }
 
 let verdict t func =
   match t.idom.(node t.nodes func) with
   | -1 -> Unreached
   | dominator when dominator = root -> Own
   | _ -> In_place
+
+let parent t func =
+  match verdict t func with
+  | In_place -> t.functions.(t.idom.(node t.nodes func))
+  | Own | Unreached -> None

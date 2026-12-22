@@ -323,6 +323,14 @@
  (modules test_effects)
  (libraries syntax typing scalar exact core ssa ssa_testing alcotest))
 
+; Inlining on the core program, and the builds of a program that is refused
+; only with copies, through the driver.
+
+(test
+ (name test_inlining)
+ (modules test_inlining)
+ (libraries syntax typing core driver ssa_testing alcotest))
+
 ; The stages before slot assignment (Ssa_pipeline), for the tests of slot
 ; assignment and emission.
 

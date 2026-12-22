@@ -60,3 +60,10 @@ val derive : Core_check.t -> t
     built.  Any other function is a compiler error, raised as
     [Invalid_argument]. *)
 val verdict : t -> Core_name.func -> verdict
+
+(** [parent t func] is, for a function built in place, the function it
+    lies in: the one that holds the site which is its continuation, or the
+    function that is its continuation; [None] for any other verdict.
+    Following parents from a function built in place ends at the function
+    of its own that holds its code. *)
+val parent : t -> Core_name.func -> Core_name.func option

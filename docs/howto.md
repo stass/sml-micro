@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `field_loads` + `coalescing` + `bit_tests` + `closures` + `branches` + `additions`, each w/ its off switch (last two default to theirs: boards decide): `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Keep_loads`, `Keep_moves`, `Each_rule`, `Keep_closures` (the default; `Give_code` lowers + checks the program w/ functions as code too, lists its instances + verdict, compiles nothing from it), `Compare_then_branch`, `Load_constant`; a program refused after match compilation is built again w/o `branches` + `additions`, then w/o shared `bit_tests` too: `built` in `compiled`, the one retry (an app's `stack_bytes` is held inside it: `classes`); combinator expansion has none: part of the core program)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `field_loads` + `coalescing` + `bit_tests` + `closures` + `branches` + `additions` + `calls`, each w/ its off switch (last three default to theirs): `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Keep_loads`, `Keep_moves`, `Each_rule`, `Keep_closures` (the default; `Give_code` lowers + checks the program w/ functions as code too, lists its instances + verdict, compiles nothing from it), `Compare_then_branch`, `Load_constant`, `Keep_calls`; a program refused in or after match compilation is built again down one list, `builds`: w/o copies, then w/o `branches` + `additions`, then w/o shared `bit_tests`; `first_accepted` runs it (an app's `stack_bytes` is held inside: `classes`); all refused = the refusal of the first w/ its calls kept; combinator expansion has none: part of the core program)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -1726,6 +1726,25 @@ each test's comment names its seed).
   fails). `value_calls` (see `Known_closures` above): differential
   reruns it; test_emit `alias_calls_kept`. Counting test `test/test_arity_raising.ml`. `Core_tree.uses`
   = operands a block reads (+ whether a `Call_value` callee).
+  Inlining (`lib/core/inlining.ml`; driver `Inlining.program options.calls` after
+  `Arity_raising`, before `Match_compile`): `Keep_calls` (the choice, input returned) |
+  `Copy_calls {small; spread}` (`starting_figures` 8, 16 = hypotheses). No splice: a chosen
+  call names a fresh copy, `Ssa_build` builds it in place since it has one call. Steps: cut to
+  live functions (`live_only`; roots = entries + closures of constant objects, objects never
+  dropped: numbers = places), `One_continuation.derive`, its `parent` -> groups,
+  `Components.of_successors` (Tarjan, callee first), one walk: `finish` gives a function's
+  sites their copies (`Core_ir.map_bodies` skips guards), then `judge` sizes its group.
+  Size = `own_nodes` summed over `group`. Output cut again, `Core_check` +
+  `Call_limits.over_limits` = []; a failure = Internal_error. Shapes: recomputed for the build
+  w/ copies (a cut closure code has no function ID).
+  Builds: `Driver.builds` = one list (copies; calls kept; calls kept + `Each_rule`), tried by
+  `first_accepted`; refusal shown = first build w/ calls kept; the manifest's frame check
+  (`entry_fits`) runs inside a build. A new check that can refuse goes there too.
+  Listing part `inlining` (sizes, sites, copied/kept, why a build w/ copies was refused) only
+  when the pass ran. Trap: a stop in a copy does not name the call it was entered by.
+  Tests: `test/test_inlining.ml` (input via `Ssa_pipeline.raised`; `everything` = figures that
+  copy all), differential mode "with functions copied" (`generous` figures: more copies than the rule's own, one build) + `copied_calls_hold` (executed
+  `CALL`s) + written "calls of small functions".
   Effect summaries (`lib/core/effect_summary.ml`): `program layout
   checked` on the very `Core_check.t` the locality verdict reads (driver
   `effects_held` in `lowered`, after `Call_limits`, before

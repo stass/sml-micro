@@ -57,14 +57,18 @@ type t
     functions as code ([Give_code], see Mono, or its off switch
     [Keep_closures]): the listing then shows its instances and the checks'
     verdict on it, and what is compiled is the program as written either
-    way; and two families of instructions, each off by default:
+    way; two families of instructions, each off by default:
     [branches] whether a comparison and the branch on it, and a switch's
     test of a key, are one instruction where one computes them
     ([Compare_and_branch], see Branch_fusion and Select.key_test, or its
-    off switch [Compare_then_branch]), and [additions] whether a checked
+    off switch [Compare_then_branch]), and
+    [additions] whether a checked
     addition or subtraction of a small constant is one instruction
     ([Add_constant], see Select.added_constant, or its off switch
-    [Load_constant]). *)
+    [Load_constant]); and
+    [calls] whether calls of small functions get their own copies
+    ([Copy_calls], see Inlining), or are all kept, its off switch
+    [Keep_calls], the default. *)
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
@@ -78,20 +82,23 @@ type options = {
   closures : Mono.switch;
   branches : Slots_ir.branches;
   additions : Slots.additions;
+  calls : Inlining.switch;
 }
 
 (** The compiler's choice of each option: [Search_tree], [Chained],
     [Merge_equal], [Raise], [All], [Fold], [Sink], [Coalesce], [Shared],
-    [Keep_closures], [Compare_then_branch] and [Load_constant]. *)
+    [Keep_closures], [Compare_then_branch], [Load_constant] and
+    [Keep_calls]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled
     after the Basis with [entry] as its one entry, or its refusal.
-    A program that a stage after match compilation refuses is built again
-    with both [branches] and [additions] off, then as with [Each_rule] too,
-    and refused only where every build is, with the first one's diagnostic:
-    so none of these three choices refuses a program that its off switch
-    compiles.
+    A program that match compilation or a later stage refuses is built
+    again, giving up one choice more each time and none twice: the copies
+    of [Copy_calls], then [branches] and [additions], then [Shared] bit
+    tests.  It is refused only where each of these builds is, with the
+    diagnostic of the first that keeps every call.  So these choices
+    refuse no program that compiles without them.
     [path] names the file in every diagnostic.  [text] and [path] are
     untrusted: any strings get an answer.  The same arguments give the
     same bytes. *)
@@ -100,7 +107,8 @@ val program : options -> path:string -> string -> (t, refusal) result
 (** [app options ~manifest ~path text] is [program] with the manifest's entry
     as its one entry and, in its image, the one process class the manifest
     states; refused too when the class's stack cannot hold the entry's
-    frame. *)
+    frame, a refusal of a build, so the program is built again as
+    [program] says. *)
 val app :
   options -> manifest:Manifest.t -> path:string -> string -> (t, refusal) result
 

@@ -1,6 +1,6 @@
 (* Listing: the readable listing of a build.
 
-   Four parts, each headed by its name on a line of its own:
+   Four parts, or five, each headed by its name on a line of its own:
    - [slots]: the program with its slots (Slots_print), its frames, moves,
      scratch words and root maps;
    - [code]: for each function, a line with its ID, name, entry, count of
@@ -21,6 +21,12 @@
    - [size]: the code units of each function, the duplicate function
      bytes (Emit.program), then the units and bytes of the code section, the words and bytes of the function table, and the
      bytes of both, measured on the sections written.
+
+   - [inlining], where the pass that copies functions for calls ran: the
+     functions it made, a line for each callee it judged with its size, its
+     sites and whether they got copies, and, where the build with copies
+     was refused and this one keeps every call, the diagnostics of that
+     refusal.
 
    The code is decoded from the emitted units, not from what emission
    meant to write, so the listing shows the image's bytes.  Emission
@@ -187,7 +193,26 @@ let placement_part buffer functions entries =
         pcs)
     entries functions
 
-let text checked (emitted : Emit.program) sections =
+type inlining = { report : Inlining.report; copies_refused : string list }
+
+let callee_text ({ name; size; sites; copied } : Inlining.callee) =
+  Printf.sprintf "callee %s: %s, %s, %s\n" (Core_name.func_text name)
+    (match size with
+    | Some size -> Printf.sprintf "size %d" size
+    | None -> "over the largest size copied")
+    (count sites "site")
+    (if copied then "copied" else "kept")
+
+let inlining_part buffer { report; copies_refused } =
+  Buffer.add_string buffer "inlining\n";
+  Buffer.add_string buffer (Printf.sprintf "functions made as copies: %d\n" report.copies);
+  List.iter (fun callee -> Buffer.add_string buffer (callee_text callee)) report.callees;
+  List.iter
+    (fun text ->
+      Buffer.add_string buffer ("every call kept, the build with copies refused: " ^ text ^ "\n"))
+    copies_refused
+
+let text inlining checked (emitted : Emit.program) sections =
   let ssa = Slots_check.program checked in
   let entries =
     Code_sections.entries
@@ -200,4 +225,5 @@ let text checked (emitted : Emit.program) sections =
   code_part buffer emitted.functions entries;
   placement_part buffer emitted.functions entries;
   size_part buffer emitted sections;
+  Option.iter (inlining_part buffer) inlining;
   Buffer.contents buffer
