@@ -214,12 +214,12 @@ core language, built around objects, leaves out.
 | Tak | MLton `tak.sml` [P4] | HPND | Integer calls only | ported | Written |
 | Boyer | SML/NJ `boyer` [P3], from the Gabriel benchmarks | BSD-3-Clause | Term datatypes, rewriting; exceptions used for failure become `option` | ready | Written from the SML |
 | Knuth-Bendix | SML/NJ `knuth-bendix` [P3], after Huet's CAML program | BSD-3-Clause | Term datatypes, matching; exceptions used for backtracking become `option` | ready | Written from the SML |
-| Life | SML/NJ `life` [P3], from Reade's book | BSD-3-Clause | Lists of pairs, higher-order list functions; pair equality written out | ready | Written from the SML |
+| Life | SML/NJ `life` [P3], from Reade's book | BSD-3-Clause | Lists of pairs, higher-order list functions; pair equality written out | ported | Written from the SML |
 | stream-sieve | SML/NJ `stream-sieve` [P3], from Racket's gradual typing benchmarks | BSD-3-Clause | Lazy streams as closures | ready | Written from the SML, with closures as function pointer and environment |
-| twenty-four | SML/NJ `twenty-four` [P3], from the 3CPS project | BSD-3-Clause | Continuation-passing style, closures, `real` division that yields infinity on a zero divisor | ready | Written from the SML |
-| fannkuch | SML/NJ `fannkuch` [P3], from the Benchmarks Game | BSD-3-Clause | Small integer arrays | ready | Written from the SML; the Benchmarks Game's C programs are a cross-check (*unverified*: not read) |
+| twenty-four | SML/NJ `twenty-four` [P3], from the 3CPS project | BSD-3-Clause | Continuation-passing style, closures, `real` division that yields infinity on a zero divisor | ported | Written from the SML |
+| fannkuch | SML/NJ `fannkuch` [P3], from the Benchmarks Game | BSD-3-Clause | Small integer arrays | ported | Written from the SML; the Benchmarks Game's C programs are a cross-check (*unverified*: not read) |
 | psdes-random | MLton `psdes-random.sml` [P4] | HPND | 32-bit word operations, a loop of calls | ready | Written from the SML |
-| mpuz | MLton `mpuz.sml` [P4] | HPND | Small arrays, closures over them | ready | Written from the SML |
+| mpuz | MLton `mpuz.sml` [P4] | HPND | Small arrays, closures over them | ported | Written from the SML |
 | spectral-norm | Benchmarks Game `spectralnorm-gcc-1` [P5], page SHA-256 `3299b53c37d6089902ef79e8c33988f54ad65c19b43c6fbf42b6f5f0f4098dcb` | BSD-3-Clause | Doubles, square root, arrays of doubles | square root | The Benchmarks Game's C program |
 
 ## Tier 4: application workloads
