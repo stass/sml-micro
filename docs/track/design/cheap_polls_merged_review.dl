@@ -10,7 +10,7 @@ item(id: :cheap_polls_merged_review, title: "Polls in place: what the review of 
     Left:
     - include/smlmicro.h says of smlm_request_stop that a run returns at its next poll; the
       contract is from visibility, and another return consumes the request. The comment
-      changes with plan row M2.12.
+      changes with plan row M2.12b.
     - The ends of the candidates of design 16's rule, POLL 128 and Q 1024, are stated and not
       derived from the width of an entry of the advances and the scheduler's checked bound
       on a deficit.
