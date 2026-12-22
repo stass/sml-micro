@@ -39,8 +39,9 @@ and the compiler are not fitted to the programs they are judged by.
   optimize for them.
 - **Held-out**: run only to judge a finished change or a milestone, by the
   group's mean of wall time, or of instructions and of cycles, which move
-  less than time with other load on the host. A held-out program is never profiled, traced or
-  disassembled, and never used to pick a constant or an instruction. One
+  less than time with other load on the host. A held-out program is never
+  profiled, traced or disassembled, and never used to pick a constant or an
+  instruction. One
   that must be opened to fix a wrong result may be, for correctness only,
   and `bench/check.rb` runs them all to check their results, never a time.
   One that is ever studied for speed moves to tuning for good with its
@@ -121,6 +122,10 @@ a discipline and not a lock: `results.json` holds every run, and nothing
 stops anyone from building a held-out program by hand and profiling it.
 What keeps the group honest is that nobody does.
 
+A mean is over the group's ported programs. Two means over different programs
+are not compared: that says nothing of a change, and their ratio gives away
+the value of a program ported in between.
+
 ## Sources
 
 | Suite | Pinned revision | License |
@@ -164,8 +169,8 @@ language, so a result compares across languages and implementations.
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
 | Richards | Octane `richards.js` [P2], [P6]; AWFY's check values | BSD-3-Clause (V8 authors) | Records with mutable fields, dispatch over task kinds | ported | Written from `richards.js` |
-| DeltaBlue | AWFY [P1] | Refers to Wolczko's terms (see below) | Records, mutable fields, object identity, growable vectors | ready | Written from AWFY's ports |
-| Havlak | AWFY [P1] | MIT, Apache-2.0 | Growable vectors, sets and identity dictionaries | ready | Written from AWFY's Java and C++ ports |
+| DeltaBlue | AWFY [P1] | Refers to Wolczko's terms (see below); MIT for the vector | Records, mutable fields, object identity, growable vectors | ported | Written from AWFY's ports |
+| Havlak | AWFY [P1] | MIT, Apache-2.0 | Growable vectors, sets and identity dictionaries | ported | Written from AWFY's Java port |
 | Json | AWFY [P1] | MIT | A 29 KB byte-string constant, byte access, parse errors as a result | M7 | Written from AWFY's ports |
 | CD | AWFY [P1] | MIT for `CD.java`; `cd/*.java` carry no notice (origin CDjs, *unverified*) | Doubles, square root, sine and cosine, red-black tree, vectors | square root | Written from AWFY's ports |
 | Bounce | AWFY [P1] | MIT | Records, closures over arrays, AWFY's integer random generator | ported | Written from AWFY's ports |
@@ -243,12 +248,12 @@ microcontroller user interface written in the language under test.
 | Crypto | Octane `crypto.js` [P2] (Tom Wu's `jsbn`, RSA) | MIT-style, with the condition that redistributions keep the notice intact | Arrays of 28-bit digits; a double-precision quotient estimate in division | ready | Written from `crypto.js`, same digit size |
 | RayTrace | Octane `raytrace.js` [P2] (Adam Burmister) | Octane's BSD-3-Clause; the ray tracer's own terms are not stated (*unverified*, tracker `raytrace_original_terms`) | Doubles, square root, dispatch over shapes and materials | square root | Written from `raytrace.js` |
 | NavierStokes | Octane `navier-stokes.js` [P2] (Oliver Hunt) | MIT | Doubles in large grids | ready | Written from `navier-stokes.js` |
-| ui | Ours | BSD-2-Clause | A widget tree, event dispatch, layout, rendering into a byte framebuffer | ready | Written with the SMLMicro program |
+| ui | Ours | BSD-2-Clause | A widget tree, event dispatch, layout, rendering into a byte framebuffer | ported | Written with the SMLMicro program |
 
-The `ui` benchmark is specified when it is written: it delivers a recorded
-stream of input events to a small widget tree, lays the tree out, tracks
-damaged rectangles and draws text and boxes into an RGB565 framebuffer, and
-checks a checksum of the framebuffer.
+The `ui` benchmark delivers a recorded stream of input events to a small
+widget tree, a thermostat's panel, lays the tree out, tracks damaged
+rectangles and draws text and boxes into an RGB565 framebuffer, and checks a
+checksum of the framebuffer.
 
 Box2D (Octane `box2d.js`, zlib-style license, doubles) is a candidate for a
 later round: its JavaScript is about 229 KB, so a faithful port costs more
@@ -335,5 +340,7 @@ None of them is a request for new language work.
 - No reference identity and no polymorphic equality: DeltaBlue and Havlak
   compare objects by identity, and Life compares pairs with `=`; ports add
   ids or write the equality out.
+- No operations on strings yet: Boyer's function symbols are numbers, and
+  Crypto's hexadecimal text and ui's labels are vectors and lists.
 - No mutable global state: AWFY's shared constants become top-level
   constants or are passed along.
