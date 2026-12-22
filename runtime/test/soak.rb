@@ -12,6 +12,12 @@
 #   schedules  test_schedules over SOAK_SEEDS seeds from the seed on, where
 #              the gate runs seeds 1 to 2,000
 #
+# Each program writes its stdout and stderr into one file of the run:
+# DIR/NAME/seeds.log, DIR/NAME/fuzz.log and DIR/schedules.log.  The file is
+# echoed once the program has ended, and judged from its bytes; follow a
+# long part with tail -f.  It stays until the next run writes it again, so
+# a line missing from the echo can be looked up in it.
+#
 # The seed is SOAK_SEED, or a random one when it is empty; it is printed
 # first, with the make command that reruns it.  The schedules part reruns
 # exactly; the fuzz part from the same seed and corpus, but how far a timed
@@ -30,7 +36,6 @@
 # environment.  Two runs at once in one DIR share its corpus and seeds, and
 # are not supported.
 require "fileutils"
-require "open3"
 require "optparse"
 require "shellwords"
 
@@ -64,8 +69,9 @@ module Soak
   end
 
   # How a program ended: its status (nil when it was killed at its
-  # deadline) and every line it wrote, as bytes.
-  Ended = Data.define(:status, :lines)
+  # deadline), every line it wrote, as bytes, and the file it wrote them
+  # into.
+  Ended = Data.define(:status, :lines, :log)
 
   # A part's verdict and the lines that report it.
   Verdict = Data.define(:passed, :report)
@@ -189,7 +195,8 @@ module Soak
     FileUtils.rm_rf(target.seed_dir)
     [target.seed_dir, target.corpus_dir, target.findings_dir]
       .each { FileUtils.mkdir_p(_1) }
-    seeded = run([target.seeds, target.seed_dir], deadline: FUZZ_GRACE)
+    seeded = run([target.seeds, target.seed_dir],
+                 log: File.join(target.dir, "seeds.log"), deadline: FUZZ_GRACE)
     unless seeded.status&.success?
       return Verdict.new(false, "fuzz #{target.name}: FAILED, the seed " \
                                 "writer #{describe(seeded)}")
@@ -203,6 +210,7 @@ module Soak
                  "-timeout=#{INPUT_TIMEOUT}", "-print_final_stats=1",
                  "-artifact_prefix=#{target.findings_dir}/",
                  target.corpus_dir, target.seed_dir],
+                log: File.join(target.dir, "fuzz.log"),
                 deadline: settings.time + FUZZ_GRACE)
     fuzz_verdict(ended, target, shell)
   end
@@ -221,8 +229,9 @@ module Soak
       Verdict.new(false, "#{part}: FAILED, libFuzzer #{describe(ended)} " \
                          "without writing a finding; see its output above")
     elsif done.nil?
-      Verdict.new(false, "#{part}: FAILED, libFuzzer ended without its " \
-                         "summary line; no verdict")
+      Verdict.new(false, "#{part}: FAILED, libFuzzer #{describe(ended)} " \
+                         "without its summary line; no verdict; its output " \
+                         "is in #{ended.log}")
     else
       edges = ended.lines.filter_map { _1[/\bcov: (\d+)/, 1] }.last || "unknown"
       Verdict.new(true, "#{part}: passed, #{done[1]} inputs in #{done[2]} s, " \
@@ -250,6 +259,7 @@ module Soak
     last = settings.seed + settings.count - 1
     puts "", "schedules: seeds #{settings.seed} to #{last}"
     ended = run([paths.schedules],
+                log: File.join(paths.dir, "schedules.log"),
                 env: { "SMLM_SEED" => "#{settings.seed}-#{last}" },
                 deadline: settings.count / SCHEDULE_SEEDS_PER_SECOND +
                           SCHEDULE_GRACE)
@@ -272,38 +282,30 @@ module Soak
     end
   end
 
-  # Runs argv, never through a shell, echoing its output as it comes, and
-  # kills it once deadline seconds have passed.  The output is read as
-  # bytes, so no byte a program writes can stop the run.
-  def run(argv, deadline:, env: {})
-    puts "$ #{Shellwords.join(argv)}"
-    lines = []
-    cut_short = false
+  # Runs argv, never through a shell, with its output in the file log, and
+  # kills it once deadline seconds have passed; then echoes the file.  A
+  # file, not a pipe: what the program wrote is there whether or not anything
+  # read it in time.  Both streams share one open file, so their lines stay
+  # in the order written.  The output is read as bytes, so no byte a program
+  # writes can stop the run.
+  def run(argv, log:, deadline:, env: {})
+    puts "$ #{Shellwords.join(argv)}", "  output: #{log}"
     program = [argv.first, argv.first]
-    Open3.popen2e(env, program, *argv.drop(1)) do |stdin, output, waiter|
-      stdin.close
-      output.binmode
-      killer = Thread.new do
-        sleep(deadline)
-        if waiter.alive?
-          cut_short = true
-          kill(waiter.pid)
-        end
-      end
-      output.each_line do |line|
-        print line
-        lines << line.chomp
-      end
-      status = waiter.value
-      killer.kill
-      Ended.new(cut_short ? nil : status, lines.freeze)
-    end
+    pid = Process.spawn(env, program, *argv.drop(1),
+                        in: File::NULL, %i[out err] => [log, "w"])
+    waiter = Process.detach(pid)
+    cut_short = waiter.join(deadline).nil?
+    kill(waiter) if cut_short
+    status = waiter.value
+    output = File.binread(log)
+    $stdout.write(output)
+    puts unless output.empty? || output.end_with?("\n")
+    Ended.new(cut_short ? nil : status, output.lines.map(&:chomp).freeze, log)
   end
 
-  def kill(pid)
-    Process.kill("TERM", pid)
-    sleep(TERM_GRACE)
-    Process.kill("KILL", pid)
+  def kill(waiter)
+    Process.kill("TERM", waiter.pid)
+    Process.kill("KILL", waiter.pid) unless waiter.join(TERM_GRACE)
   rescue Errno::ESRCH
     nil
   end

@@ -3408,7 +3408,10 @@ Run from repo root.
   afresh -> `test/soak/NAME/seeds/`, libFuzzer `SOAK_TIME` s (default
   600) w/ grown corpus `test/soak/NAME/corpus/`; then
   `test_schedules` over `SOAK_SEEDS` seeds (default 100000) from the
-  seed. Seed = `SOAK_SEED` or random, printed first w/ rerun command.
+  seed. Each program's stdout + stderr -> a file, not a pipe
+  (`test/soak/NAME/seeds.log`, `NAME/fuzz.log`, `test/soak/schedules.log`),
+  echoed when it ends: follow a run w/ `tail -f`; rewritten each run.
+  Reader test: `runtime/test/test_soak.rb` (ctest `soak_reader`). Seed = `SOAK_SEED` or random, printed first w/ rerun command.
   Then the run reader's Ruby fuzz target (`tools/board/fuzz_run_format.rb`,
   seeded mutation, not coverage-guided) for `SOAK_TIME` s; findings ->
   `DIR/soak/run_format/findings/`, commit by hand to

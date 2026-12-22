@@ -135,6 +135,11 @@ smlm_runtime_archive(smlmicro_counting ${SMLM_DISPATCH_DEFINITION}
 # The build check on opcode names:
 # no runtime source but the step definitions and admission's rules names an
 # opcode, and the seed that does is refused.
+# The soak run's reading of its programs: a program's output is read whole,
+# and a run without its summary line is refused.
+add_test(NAME soak_reader COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_soak.rb)
+
 add_test(NAME opcode_names COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/opcode_names.rb)
 set_tests_properties(opcode_names PROPERTIES ENVIRONMENT

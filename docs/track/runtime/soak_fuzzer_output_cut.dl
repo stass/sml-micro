@@ -1,17 +1,34 @@
-item(id: :soak_fuzzer_output_cut, title: "make soak lost the end of a libFuzzer run that exited 0, and reported no verdict", severity: :medium) {
+item(id: :soak_fuzzer_output_cut, title: "make soak lost the end of a libFuzzer run that exited 0, and reported no verdict", severity: :low) {
   tag(name: :tooling).
   body(text: """
-    Soak of stack29 (f1818c43, 18 December 2026, Mac, about 50 load average from parallel
-    builds): fuzz admission ran its 60 s (805,082 inputs at 13,645 a second), then its output
-    stopped mid-line ("exec/s: 13645") with no DONE, final stats or "Done N runs" line, and
-    runtime/test/soak.rb's run saw a successful exit status, so fuzz_verdict reported "libFuzzer
-    ended without its summary line; no verdict" (exit 2). No finding was written. The same run
-    alone (seed 1, same build and arguments) printed its summary and exited 0. A program that
-    exits 0 cannot lose bytes already written to a pipe, so either the reader stopped before
-    end of file, or the fuzzer's last writes never happened while its status still read as
-    success (an exit path that skips libFuzzer's final printing under load, or a child that held
-    the pipe). The soak's verdict rule is right to refuse a run without a summary; what is wrong
-    is that the cause is unknown. Settle by reproducing under load (several soaks at once) with
-    the run's exact bytes captured to a file beside the pipe, then fix the reader or the cause.
+    Two soaks under host load (Mac) lost the end of a fuzz run that reported success.
+    18 December 2026 (stack29, f1818c43, about 50 load average from parallel builds): fuzz
+    admission ran its 60 s (805,082 inputs at 13,645 a second), then its output stopped
+    mid-line ("exec/s: 13645") with no DONE, final stats or "Done N runs" line. The same run
+    alone (seed 1, same build and arguments) printed its summary.
+    22 December 2026: fuzz shapes, output cut mid-line at "#167871 REDUCE ... exec/s: 33574",
+    about 5 s in, exit status success, no finding. The soak took 449 s, against 621 and 656 s
+    for whole soaks which also ran three 60 s fuzzers after this step, so the fuzzer most
+    likely ran its full minute and only its output was lost. A rerun with the same seed and
+    binary ran to its summary, 5,040,903 inputs, no finding.
+    Both times the run was refused for its missing summary line, which is right.
+    A test with Ruby 4.0.7 showed that a child of Open3 gets a blocking pipe and loses nothing
+    to a slow reader, so a slow reader is not the cause, at least on stdout.
+
+    Changed: runtime/test/soak.rb no longer reads a program through a pipe. Each program writes
+    stdout and stderr into one file (test/soak/NAME/fuzz.log and seeds.log, schedules.log),
+    which is echoed and judged once the program has ended; runtime/test/test_soak.rb checks
+    that a loud program is read whole and a truncated file is refused. The refusal names the
+    exit status and the file.
+
+    Unknown: the cause. If a run is refused for its summary line again, its file settles
+    where the loss is: a file with the summary means the echo lost it, a file without it means
+    the fuzzer never wrote it (keep the file, the next run writes over it).
+
+    Other harnesses: soak.rb was the only Open3.popen2e use in tools/ and runtime/test, and the
+    one IO.popen use (runtime/test/cbmc/run.rb) only asks cbmc for its version; each proof
+    there writes into a log file. tools/board/tool_run.rb reads a board tool's output from an
+    IO.pipe while the tool runs, to end of file or a deadline, and its callers judge that text:
+    the nearest to the old pattern, unchanged. bench/run.rb writes into files.
     """).
 }
