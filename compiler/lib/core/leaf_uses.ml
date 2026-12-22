@@ -19,6 +19,7 @@ let rec pattern visit (p : Core_ir.pattern) =
   | Pat_bind { var = bound; pattern = inner } ->
       var visit bound;
       pattern visit inner
+  | Pat_bits bits -> List.iter (var visit) (Core_ir.bound_by_bits bits)
 
 let rec block visit ({ bindings; result = _ } : Core_ir.block) =
   List.iter (binding visit) bindings

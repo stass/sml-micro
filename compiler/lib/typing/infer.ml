@@ -938,7 +938,7 @@ let fix_open cx env span name expected =
   | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) | None -> ()
 
 (* A size of an accepted layout, whose literals fit [int]. *)
-let bit_size env earlier (size : Ast.size) : Typed_tree.bit_size =
+let bit_size env earlier (size : Ast.size) : Bit_pattern.size =
   Bit_size.map (layout_var env earlier size.span) (Bit_size.of_ast size)
 
 (* The bound an accepted [max] gives: a literal or a constant. *)
@@ -955,7 +955,7 @@ let bit_max cx env (max : Ast.size) =
   | Operation _ ->
       Internal_error.at max.span "an accepted max is an expression"
 
-let bit_format cx env earlier (format : Ast.format) : Typed_tree.bit_format =
+let bit_format cx env earlier (format : Ast.format) : Bit_pattern.format =
   match format with
   | Integer_format { signed; width; endian } ->
       Bit_integer { signed; width; endian }
@@ -1133,7 +1133,7 @@ and infer_bit_pattern cx env scope span segments =
   let field (earlier, fields) (segment : unit Ast.segment) =
     let format = bit_format cx env earlier segment.format.desc in
     let term_span = segment.term.span in
-    let term : Typed_tree.bit_term =
+    let term : Bit_pattern.term =
       match segment.term.desc with
       | Term_name name -> (
           match Bit_layout_check.field_type segment with
@@ -1159,7 +1159,7 @@ and infer_bit_pattern cx env scope span segments =
       | Bit_bind { var; _ } -> (Value_var.name var, var) :: earlier
       | Bit_skip | Bit_literal _ | Bit_pin _ -> earlier
     in
-    let field : Typed_tree.bit_field =
+    let field : Bit_pattern.field =
       { term; format; term_span; format_span = segment.format.span }
     in
     (earlier, field :: fields)

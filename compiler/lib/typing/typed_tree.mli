@@ -54,43 +54,6 @@ type 'desc node = { desc : 'desc; ty : Types.t; span : Span.t }
     its position. *)
 type ('label, 'value) field = { label : 'label; value : 'value }
 
-(** A bit pattern's field as typing leaves it, once the layout check has
-    accepted it: every name resolved to its binder, a size's literal an
-    [int] value and a [max] the value of its constant. *)
-type bit_size = Value_var.t Bit_size.t
-(** A size's names are, in a pattern, binders of earlier fields and
-    constants; in a build, variables in scope. *)
-
-type bit_format =
-  | Bit_integer of { signed : bool; width : int; endian : Ast.endian }
-  | Bit_run of { run : Ast.run; size : bit_size option; max : int option }
-      (** [size] is [None] for an unsized last field *)
-
-type bit_term =
-  | Bit_bind of { var : Value_var.t; ty : Types.t }
-      (** [ty] is the type the field binds: an integer type, [bytes] or
-          [bits] *)
-  | Bit_skip
-  | Bit_literal of { negative : bool; magnitude : Int64.t }
-      (** an integer or word literal, which the field must equal *)
-  | Bit_pin of Value_var.t
-      (** a variable or constant of the type the field binds *)
-
-type bit_field = {
-  term : bit_term;
-  format : bit_format;
-  term_span : Span.t;
-  format_span : Span.t;
-}
-
-(** A bit pattern: its fields in field order, and the schedule of their
-    checks the layout check gave, which every reader of the pattern
-    follows. *)
-type bit_pattern = {
-  fields : bit_field list;
-  schedule : Bit_layout_check.schedule;
-}
-
 (** A builder's term as typing leaves it, once the layout check has
     accepted the builder. *)
 type 'exp build_term =
@@ -105,7 +68,7 @@ type 'exp build_term =
     are [int] values and a [max] the value of its constant. *)
 type 'exp build_segment = {
   operand : 'exp build_term;
-  field_format : bit_format;
+  field_format : Bit_pattern.format;
   operand_span : Span.t;
   field_format_span : Span.t;
 }
@@ -126,7 +89,7 @@ and ('literal, 'label) pat_desc_of =
           the type's labels are [1] to [n] *)
   | Pat_list of ('literal, 'label) pat_of list
   | Pat_as of { var : Value_var.t; pat : ('literal, 'label) pat_of }
-  | Pat_bits of bit_pattern
+  | Pat_bits of Bit_pattern.t
       (** the node's type is [bytes] or [bits], the subject's *)
 
 type ('operation, 'literal, 'label) exp_of =

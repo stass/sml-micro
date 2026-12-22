@@ -7,4 +7,5 @@ item(id: :rule_of_guard_cuts_through_refs, title: "The lowering of a guarded rul
     rebuild of the whole environment and the linear search of the renamed cuts.
     """).
   tag(name: :simplify).
+  closed(as: :done, note: "The refs are gone: a bit pattern of the core program binds the variables that the guard and the block read, and Bit_rule gives the block those it reads, so nothing the walk makes leaves it but through the guard's result.").
 }

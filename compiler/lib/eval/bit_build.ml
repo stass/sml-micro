@@ -6,7 +6,7 @@ type failure = { fault : Isa.fault; at : Span.t option }
    the value its term gave ([None] for a [pad] field's zeros), and, for a
    sized run, the size its expression gave, not yet checked. *)
 type evaluated = {
-  format : bit_format;
+  format : Bit_pattern.format;
   format_span : Span.t;
   operand_span : Span.t;
   value : Value.t option;

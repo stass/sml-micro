@@ -26,6 +26,10 @@ type role = Guard | Body | Region_body
     a region block, its body.  A guard is its test; a step is its block.  Every other computation holds none. *)
 val sub_blocks : Core_ir.computation -> (role * Core_ir.block) list
 
+(** The bit patterns among [patterns], at any depth, in the order they are
+    written. *)
+val bit_patterns : Core_ir.pattern list -> Core_ir.bit_pattern list
+
 (** The operand a region's limit reads: none for a stated limit. *)
 val limit_operands : Core_ir.limit -> Core_ir.operand list
 

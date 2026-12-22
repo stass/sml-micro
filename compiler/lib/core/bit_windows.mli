@@ -21,7 +21,7 @@
     0. *)
 type t = private { fields : (int * int) list; width : int }
 
-val divide : Typed_tree.bit_pattern -> has_value:(int -> bool) -> t list
+val divide : Bit_pattern.t -> has_value:(int -> bool) -> t list
 
 (** The index of the window's last field. *)
 val last : t -> int

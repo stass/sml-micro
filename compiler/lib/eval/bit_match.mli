@@ -55,7 +55,7 @@ type outcome =
     reaches too. *)
 val parse :
   Value.env ->
-  Typed_tree.bit_pattern ->
+  Bit_pattern.t ->
   home:Value.origin ->
   Bit_string.t ->
   outcome
@@ -65,7 +65,7 @@ val parse :
     does not match; [home] is as for [parse]. *)
 val matches :
   Value.env ->
-  Typed_tree.bit_pattern ->
+  Bit_pattern.t ->
   home:Value.origin ->
   Bit_string.t ->
   Value.env option
@@ -78,5 +78,5 @@ val matches :
 val size :
   Value.env ->
   at:Span.t ->
-  Typed_tree.bit_size ->
+  Bit_pattern.size ->
   (int, Integer_arithmetic.fault) result

@@ -1070,14 +1070,16 @@ and check_rule cx scope span ~subjects ~result_types (rule : Core_ir.rule) =
     ~expected:(List.length subjects)
     (List.length rule.patterns);
   let scope =
-    List.fold_left2 (check_pattern cx span) scope subjects rule.patterns
+    List.fold_left2 (check_pattern cx span ~leaf:None) scope subjects rule.patterns
   in
   let scope =
     Option.fold ~none:scope ~some:(check_guard cx scope span) rule.guard
   in
   check_block cx scope span ~result_types rule.body
 
-and check_pattern cx span scope subject (pattern : Core_ir.pattern) =
+(* [leaf]: the variable bound to the leaf the pattern stands on, the last
+   of them where several are. *)
+and check_pattern cx span ~leaf scope subject (pattern : Core_ir.pattern) =
   match pattern with
   | Pat_wildcard -> scope
   | Pat_constant constant ->
@@ -1091,18 +1093,79 @@ and check_pattern cx span scope subject (pattern : Core_ir.pattern) =
       expect_count span ~what:"the payload pattern"
         ~expected:(List.length payload_types)
         (List.length payload);
-      List.fold_left2 (check_pattern cx span) scope payload_types payload
+      List.fold_left2 (check_pattern cx span ~leaf:None) scope payload_types payload
   | Pat_bind { var; pattern } ->
       expect_type span ~what:(Core_name.var_text var) ~expected:subject
         (Core_name.var_type var);
       define cx var;
-      check_pattern cx span (add_scope scope [ var ]) subject pattern
+      check_pattern cx span ~leaf:(Some var) (add_scope scope [ var ]) subject pattern
   | Pat_length _ -> (
       match subject with
       | Integer _ -> scope
       | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
       | Function _ ->
           fail Operand_type span "a length pattern on a leaf of other than an integer type")
+  | Pat_bits bits ->
+      expect_type span ~what:"a bit pattern's subject" ~expected:index_type subject;
+      (match (leaf, bits.length) with
+      | Some leaf, Var length when Core_name.same_var leaf length -> ()
+      | (Some _ | None), (Var _ | Constant _) ->
+          fail Operand_type bits.span "a bit pattern on another leaf than its subject's length");
+      check_bits cx scope bits
+
+(* A bit pattern reads the three leaves of its view, and names each field
+   of its layout as that field's term and format allow: a variable of the
+   integer type the field binds, or of [int] for a view's offset and
+   length, and for each pin a value of that type.  Every name of a size is
+   an integer field before it or a constant whose value the pattern
+   holds. *)
+and check_bits cx scope (bits : Core_ir.bit_pattern) =
+  let span = bits.span in
+  check_operands cx scope span ~what:"a bit pattern's subject"
+    [ Owner; index_type; index_type ]
+    [ bits.owner; bits.offset; bits.length ];
+  expect_count span ~what:"a bit pattern's fields"
+    ~expected:(List.length bits.layout.fields)
+    (List.length bits.fields);
+  let check_field sized (written : Bit_pattern.field) (named : Core_ir.bit_field) =
+    let integer =
+      match written.format with
+      | Bit_integer { signed; width; endian = _ } ->
+          Some (Core_type.Integer (Bit_layout_check.field_integer ~signed ~width))
+      | Bit_run _ -> None
+    in
+    (match (written.term, integer, named) with
+    | (Bit_skip | Bit_literal _ | Bit_bind _), _, No_leaf -> ()
+    | Bit_bind _, Some expected, Value var ->
+        expect_type span ~what:(Core_name.var_text var) ~expected (Core_name.var_type var)
+    | Bit_bind _, None, View { offset; length } ->
+        List.iter
+          (fun var ->
+            expect_type span ~what:(Core_name.var_text var) ~expected:index_type
+              (Core_name.var_type var))
+          (Option.to_list offset @ Option.to_list length)
+    | Bit_pin _, Some expected, Pinned pin ->
+        check_operands cx scope span ~what:"a pin" [ expected ] [ pin ]
+    | (Bit_skip | Bit_literal _ | Bit_bind _ | Bit_pin _), _, (No_leaf | Value _ | View _ | Pinned _)
+      ->
+        fail Exact_leaves written.term_span "a bit pattern's field is named as another kind of field");
+    let has_value var =
+      List.exists (Value_var.equal var) sized
+      || List.exists (fun (constant, _) -> Value_var.equal var constant) bits.constants
+    in
+    (match written.format with
+    | Bit_run { size = Some size; _ } ->
+        if not (List.for_all has_value (Bit_size.names size)) then
+          fail Scope written.format_span "a bit pattern's size names no value"
+    | Bit_run { size = None; _ } | Bit_integer _ -> ());
+    match (written.term, integer) with
+    | Bit_bind { var; ty = _ }, Some _ -> var :: sized
+    | (Bit_bind _ | Bit_skip | Bit_literal _ | Bit_pin _), (Some _ | None) -> sized
+  in
+  ignore (List.fold_left2 check_field [] bits.layout.fields bits.fields);
+  let bound = Core_ir.bound_by_bits bits in
+  List.iter (define cx) bound;
+  add_scope scope bound
 
 (* [check_gives span ~result_types gives]: the binding defines exactly the
    leaves its computation gives. *)

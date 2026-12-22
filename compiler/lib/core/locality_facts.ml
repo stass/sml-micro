@@ -668,7 +668,8 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
    at any depth: a field has the provenance of the whole. *)
 and bound st place subject (pattern : Core_ir.pattern) =
   match pattern with
-  | Pat_wildcard | Pat_constant _ | Pat_length _ -> ()
+  (* A bit pattern binds integers alone. *)
+  | Pat_wildcard | Pat_constant _ | Pat_length _ | Pat_bits _ -> ()
   | Pat_constructor { constructor = _; payload } -> List.iter (bound st place subject) payload
   | Pat_bind { var; pattern } ->
       (match subject with

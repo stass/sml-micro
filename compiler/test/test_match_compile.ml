@@ -71,7 +71,11 @@ let lowered (closed : Match_check.checked) =
 
 (* [compiled_within ~limit choice typed] is the lowered program and the
    program match compilation makes of it under the work [limit], which
-   Core_check accepts; [compiled] is it under the compiler's limit. *)
+   Core_check accepts; [compiled] is it under the compiler's limit.  The
+   lowered program has its bit patterns made code by the pass's own
+   Bit_rule, so a comparison of the two judges the trees, never that
+   code, which the differential suite and the counts of loads and cuts
+   judge. *)
 let compiled_within ~limit choice closed =
   match lowered closed with
   | Error message -> Error message
@@ -80,7 +84,7 @@ let compiled_within ~limit choice closed =
       | Error error -> Error (Match_compile.describe_error error)
       | Ok program -> (
           match Core_check.check program with
-          | Ok _ -> Ok (Core_check.program checked, program)
+          | Ok _ -> Ok (Bit_rule.program names (Core_check.program checked), program)
           | Error failure -> Error (refused failure program)))
 
 let compiled choice closed =
@@ -421,17 +425,29 @@ let ordinary choice () =
 (* [check_work ~text work] checks that the one match of [text] takes
    [work] by the compiler's count with the heuristic on and off: it compiles
    under a limit of [work] and is refused under one less. *)
-let check_work ~text work =
+let check_work ?basis ~text work =
   List.iter
     (fun choice ->
       let within limit =
-        Result.is_ok (compiled_within ~limit choice (checked_exn text))
+        Result.is_ok (compiled_within ~limit choice (checked_exn ?basis text))
       in
       Alcotest.(check (pair bool bool))
         (Printf.sprintf "within %d, within %d" work (work - 1))
         (true, false)
         (within work, within (work - 1)))
     [ Match_compile.Heuristic; Match_compile.Leftmost ]
+
+(* A rule whose guard matches bits.  The guard's copy holds the code of
+   that match's checks, so its load and its comparison with 5 count: a
+   copy that held the pattern itself would count 58. *)
+let guarded_bits =
+  with_main "case frame of <<b:bits>> => f (1, b)"
+    "val frame = Bytes.buildHeap <<1:u8>>\n\
+     fun f (a : int, b : bits) =\n\
+    \  case a of\n\
+    \    0 => 0\n\
+    \  | _ if (case b of <<_:u8, 5:u8, _:u8, _:bits>> => true | _ => false) => 1\n\
+    \  | _ => 2\n"
 
 (* The count worked out by hand.  [case n of 0 | 1 | _]: three rows of one
    cell, then a row of none for each case and the default, and jumps of
@@ -459,7 +475,8 @@ let work_count () =
          "fun f (l : int list) = case l of x :: _ => x | [] => 0\n");
   check_work 1_962 ~text:(booleans 36);
   check_work 121 ~text:(list_pattern 7);
-  check_work 101 ~text:(cons_prefix 7)
+  check_work 101 ~text:(cons_prefix 7);
+  check_work 68 ~basis:true ~text:guarded_bits
 
 (* Guard copies count toward the limit.  [guarded_pairs ~depth ~size]:
    [pairs 8]'s rules, then a guarded wildcard row the tree reaches on
@@ -556,6 +573,9 @@ let built (objects : Core_ir.constant_object list) (value : Core_ir.constant) =
       | { contents = Elements _ | Closure _ | Byte_string _; _ } -> value)
   | Integer _ | Float _ | Bool _ | Char _ | Constructed _ -> value
 
+(* The source of every comparison has its bit patterns made code. *)
+let bits_left () = Alcotest.fail "a bit pattern left in a program without them"
+
 (* [matches objects bound pattern value] is [bound] with what [pattern]
    binds, if [value] matches it. *)
 let rec matches objects bound (pattern : Core_ir.pattern)
@@ -578,6 +598,7 @@ let rec matches objects bound (pattern : Core_ir.pattern)
       in
       if holds then Some bound else None
   | Pat_length _, (Float _ | Bool _ | Char _ | Constructed _ | Object _) -> None
+  | Pat_bits _, _ -> bits_left ()
 
 and matches_all objects bound patterns values =
   List.fold_left2
@@ -620,6 +641,7 @@ let length_leaves subjects (rules : Core_ir.rule list) =
     | Pat_length _ -> true
     | Pat_bind { pattern; _ } -> is_length pattern
     | Pat_wildcard | Pat_constant _ | Pat_constructor _ -> false
+    | Pat_bits _ -> bits_left ()
   in
   List.filteri
     (fun index _ ->
@@ -740,6 +762,7 @@ let rec scalars acc (pattern : Core_ir.pattern) =
   | Pat_constructor { payload; _ } -> List.fold_left scalars acc payload
   | Pat_constant constant -> constant_scalars acc constant
   | Pat_length _ -> acc
+  | Pat_bits _ -> bits_left ()
 
 and constant_scalars acc (constant : Core_ir.constant) =
   match constant with
@@ -823,6 +846,7 @@ let length_samples subjects (rules : Core_ir.rule list) leaf :
         [ length - unit; length; length + unit ]
     | Pat_bind { pattern; _ } -> named pattern
     | Pat_wildcard | Pat_constant _ | Pat_constructor _ -> []
+    | Pat_bits _ -> bits_left ()
   in
   let at_leaf (subject : Core_ir.operand) pattern =
     match subject with

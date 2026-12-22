@@ -8,7 +8,7 @@ type t = { fields : (int * int) list; width : int }
    from its start to the start of the next field. *)
 type forming = { members : (int * int) list; distance : int }
 
-let divide ({ fields; schedule } : Typed_tree.bit_pattern) ~has_value =
+let divide ({ fields; schedule } : Bit_pattern.t) ~has_value =
   let width j = Bit_layout_check.static_width schedule j in
   let close windows = function
     | None | Some { members = []; _ } -> windows

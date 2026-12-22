@@ -11,7 +11,8 @@
    once, up to the first field where they differ, and then looks each test
    up by its field: linear in the two patterns.
 
-   Caller: the match check. *)
+   Callers: the match check, and match compilation for the lengths and
+   whether a pattern makes a test. *)
 
 type lengths = Exactly of int | At_least of int
 
@@ -108,8 +109,8 @@ let within a ~among:b =
 module Var_map = Map.Make (Value_var)
 
 (* The field each binder of [fields] binds, by its variable. *)
-let binder_fields (fields : Typed_tree.bit_field array) =
-  let add j map (field : Typed_tree.bit_field) =
+let binder_fields (fields : Bit_pattern.field array) =
+  let add j map (field : Bit_pattern.field) =
     match field.term with
     | Bit_bind { var; _ } -> Var_map.add var j map
     | Bit_skip | Bit_literal _ | Bit_pin _ -> map
@@ -119,7 +120,7 @@ let binder_fields (fields : Typed_tree.bit_field array) =
        (fun (j, map) field -> (j + 1, add j map field))
        (0, Var_map.empty) fields)
 
-let rec size_key binders : Typed_tree.bit_size -> size = function
+let rec size_key binders : Bit_pattern.size -> size = function
   | Literal value -> Literal value
   | Name var -> (
       match Var_map.find_opt var binders with
@@ -137,13 +138,13 @@ let format_nodes = function
   | Integer _ | Run { size = None; _ } -> 1
   | Run { size = Some size; _ } -> 1 + size_nodes size
 
-let field_format binders (field : Typed_tree.bit_field) =
+let field_format binders (field : Bit_pattern.field) =
   match field.format with
   | Bit_integer { signed; width; endian } -> Integer { signed; width; endian }
   | Bit_run { run; size = written; max } ->
       Run { run; size = Option.map (size_key binders) written; max }
 
-let content (field : Typed_tree.bit_field) =
+let content (field : Bit_pattern.field) =
   match field.term with
   | Bit_literal { negative; magnitude } ->
       Literal_content
@@ -152,7 +153,7 @@ let content (field : Typed_tree.bit_field) =
   | Bit_bind _ | Bit_skip ->
       Internal_error.at field.term_span "a content check of a field with no value"
 
-let is_remainder (field : Typed_tree.bit_field) =
+let is_remainder (field : Bit_pattern.field) =
   match field.format with
   | Bit_run { size = None; _ } -> true
   | Bit_run { size = Some _; _ } | Bit_integer _ -> false
@@ -187,7 +188,7 @@ let field_checks schedule field j ~end_tested ~last =
   in
   if last && end_tested then own @ [ Whole ] else own
 
-let read ({ fields; schedule } : Typed_tree.bit_pattern) =
+let read ({ fields; schedule } : Bit_pattern.t) =
   let fields = Array.of_list fields in
   let count = Array.length fields in
   let static_count, least = static_prefix schedule count in

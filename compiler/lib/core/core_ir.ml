@@ -153,8 +153,24 @@ and pattern =
   | Pat_constructor of { constructor : constructor; payload : pattern list }
   | Pat_bind of { var : Core_name.var; pattern : pattern }
   | Pat_length of { bound : length_bound; subject : view_type }
+  | Pat_bits of bit_pattern
 and length_bound = Exactly of int | At_least of int
 and view_type = Bytes_view | Bits_view
+and bit_pattern = {
+  subject : view_type;
+  owner : operand;
+  offset : operand;
+  length : operand;
+  layout : Bit_pattern.t;
+  fields : bit_field list;
+  constants : (Value_var.t * Exact.t) list;
+  span : Span.t;
+}
+and bit_field =
+  | No_leaf
+  | Value of Core_name.var
+  | View of { offset : Core_name.var option; length : Core_name.var option }
+  | Pinned of operand
 and join = { join_parameters : Core_name.var list; join_body : block }
 and tree =
   | Jump of { join : int; arguments : operand list }
@@ -265,6 +281,40 @@ let direct_call (c : call_value) ~callee ~arguments ~contract =
 let direct_call_with_environment (c : call_value) ~callee ~environment ~arguments =
   Call_with_environment { callee; region = c.region; environment; arguments }
 
+let bound_by_bits (pattern : bit_pattern) =
+  List.concat_map
+    (function
+      | No_leaf | Pinned _ -> []
+      | Value var -> [ var ]
+      | View { offset; length } -> Option.to_list offset @ Option.to_list length)
+    pattern.fields
+
+let bit_operands { subject = _; owner; offset; length; layout = _; fields; constants = _; span = _ }
+    =
+  owner :: offset :: length
+  :: List.filter_map
+       (function Pinned pin -> Some pin | No_leaf | Value _ | View _ -> None)
+       fields
+
+(* Each step is let-bound so [operand] and [binder] run in one order: the
+   subject's leaves, then the fields. *)
+let map_bits ~operand ~binder
+    { subject; owner; offset; length; layout; fields; constants; span } =
+  let field = function
+    | No_leaf -> No_leaf
+    | Value var -> Value (binder var)
+    | View { offset; length } ->
+        let offset = Option.map binder offset in
+        let length = Option.map binder length in
+        View { offset; length }
+    | Pinned pin -> Pinned (operand pin)
+  in
+  let owner = operand owner in
+  let offset = operand offset in
+  let length = operand length in
+  let fields = List.map field fields in
+  { subject; owner; offset; length; layout; fields; constants; span }
+
 (* Rebuilding a computation.  Every record is destructured with each field
    named and every variant matched with each constructor named, so a new
    place holding a block or an operand does not compile until it is
@@ -340,6 +390,14 @@ let rewrite_sub_blocks (_ : Core_name.authority) f computation = rebuild_sub_blo
 
 let map_limit f limit = match limit with Stated _ -> limit | Computed count -> Computed (f count)
 
+let rec map_pattern_operands f pattern =
+  match pattern with
+  | Pat_wildcard | Pat_constant _ | Pat_length _ -> pattern
+  | Pat_constructor { constructor; payload } ->
+      Pat_constructor { constructor; payload = List.map (map_pattern_operands f) payload }
+  | Pat_bind { var; pattern } -> Pat_bind { var; pattern = map_pattern_operands f pattern }
+  | Pat_bits bits -> Pat_bits (map_bits ~operand:f ~binder:Fun.id bits)
+
 let map_operands f computation =
   let fs = List.map f in
   match computation with
@@ -375,7 +433,12 @@ let map_operands f computation =
       Load_window { owner = f owner; offset = f offset; width; displacement }
   | Reverse_bytes { at; count; operand } ->
       Reverse_bytes { at; count; operand = f operand }
-  | Match { subjects; rules } -> Match { subjects = fs subjects; rules }
+  | Match { subjects; rules } ->
+      let subjects = fs subjects in
+      let rule { patterns; guard; body } =
+        { patterns = List.map (map_pattern_operands f) patterns; guard; body }
+      in
+      Match { subjects; rules = List.map rule rules }
   | Decide { joins; tree } -> Decide { joins; tree = map_tree_operands f tree }
   | Region_block { region; limit; body } -> Region_block { region; limit = map_limit f limit; body }
 
@@ -491,6 +554,7 @@ let copy_block names block ~free ~step =
     | Pat_bind { var; pattern } ->
         let var = binder var in
         Pat_bind { var; pattern = copy_pattern pattern }
+    | Pat_bits bits -> Pat_bits (map_bits ~operand ~binder bits)
   and copy_join { join_parameters; join_body } =
     let join_parameters = List.map binder join_parameters in
     { join_parameters; join_body = copy_block join_body }

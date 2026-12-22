@@ -54,6 +54,16 @@ let sub_blocks (c : Core_ir.computation) =
   | Load_window _ | Reverse_bytes _ ->
       []
 
+let bit_patterns patterns =
+  let rec gather found (pattern : Core_ir.pattern) =
+    match pattern with
+    | Pat_wildcard | Pat_constant _ | Pat_length _ -> found
+    | Pat_constructor { constructor = _; payload } -> List.fold_left gather found payload
+    | Pat_bind { var = _; pattern } -> gather found pattern
+    | Pat_bits bits -> bits :: found
+  in
+  List.rev (List.fold_left gather [] patterns)
+
 let limit_operands (limit : Core_ir.limit) =
   match limit with Stated _ -> [] | Computed count -> [ count ]
 
@@ -87,7 +97,13 @@ let own_uses (c : Core_ir.computation) =
   | New_array { length; initial; placement = _ } -> plain (length :: initial)
   | Read_element { indexed; index } -> plain [ indexed; index ]
   | Write_element { array; index; value } -> plain (array :: index :: value)
-  | Match { subjects; rules = _ } -> plain subjects
+  | Match { subjects; rules } ->
+      plain
+        (subjects
+        @ List.concat_map
+            (fun ({ patterns; guard = _; body = _ } : Core_ir.rule) ->
+              List.concat_map Core_ir.bit_operands (bit_patterns patterns))
+            rules)
   | Decide { joins = _; tree } -> plain (tree_operands tree)
   | Region_block { limit; region = _; body = _ } -> plain (limit_operands limit)
 

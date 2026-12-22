@@ -9,11 +9,11 @@ val rule_exps :
 
 (** The binders of a bit pattern's fields, each with its type, in field
     order. *)
-val bit_binders : Typed_tree.bit_field list -> (Value_var.t * Types.t) list
+val bit_binders : Bit_pattern.field list -> (Value_var.t * Types.t) list
 
 (** The variables a bit pattern's fields pin, each with the type its field
     binds, in field order. *)
-val bit_pins : Typed_tree.bit_field list -> (Value_var.t * Types.t) list
+val bit_pins : Bit_pattern.field list -> (Value_var.t * Types.t) list
 
 (** The guard, if any, then the body. *)
 val clause_exps :

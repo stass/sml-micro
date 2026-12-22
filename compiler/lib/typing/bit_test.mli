@@ -30,7 +30,7 @@ type lengths =
 (** A bit pattern as read. *)
 type t
 
-val read : Typed_tree.bit_pattern -> t
+val read : Bit_pattern.t -> t
 
 val lengths : t -> lengths
 

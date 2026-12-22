@@ -13,7 +13,7 @@ item(id: :integer_field_load_cost_contract, title: "The window load's matrix in 
     host over a byte string constant and a heap byte string (every start modulo eight, every
     width, the owner's end and one bit past it, a bit string's end, offsets that wrap, owner
     words that give nothing), with seeded faults that resolve twice and test only the start.
-    Lowering emits the loads of integer fields (Bit_windows divides a layout's fields, one
+    Match compilation emits the loads of integer fields (Bit_windows divides a layout's fields, one
     Load_window each), and the differential test runs them over the bit-syntax inputs and the
     telemetry frames with their prefixes. The differential runner reports each run's window
     loads, owner resolutions and range tests, and window_counts_hold

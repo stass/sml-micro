@@ -12,4 +12,5 @@ item(id: :sharing_off_loads_in_body, title: "With sharing off, a rule with no bi
     (M7.3f), which makes loads steps of the tree.
     """).
   tag(name: :design).
+  closed(as: :done, note: "Design 8 now says it: with sharing off a rule with no check beyond its length and no guard takes its loads at the start of its block, one with a guard in the guard. A step of the tree would be copied onto every path that reaches the rule, where the block holds the loads once, and the core rule needs no step. Bit_rule makes both; a step stays the form of sharing on.").
 }

@@ -2,7 +2,7 @@ item(id: :view_cuts_review_findings, title: "Review findings on views and cut-on
   body(text: """
     From the code review of views in compiled programs and of bit patterns that only cut their
     subject.
-    (1) Lowering decides and emits a bit pattern's work in one pass (Lower.subject_fields walks
+    (1) Lowering decides and emits a bit pattern's work in one pass (Bit_rule.take_fields walks
     the fields and emits as it goes); see bit_lowering_plan for the typed plan that would separate
     the two.
     (2) No test checks the emitted byte-string constant: the count word, the payload words, the
@@ -20,8 +20,9 @@ item(id: :view_cuts_review_findings, title: "Review findings on views and cut-on
     (6) Owners are told apart by physical identity and hashed by length, so many owners of one
     length share a bucket. Fix: stamp the evaluator's bit-string owners as constructions and
     vectors are stamped, and key Owner_bytes by the stamp.
-    (7) uses_in walks a rule's body again for each rule with a bit pattern, so nested bit matches
-    are walked once per level.
+    (7) Lower.uses_in walks a rule's body again for each rule with a bit pattern, and
+    Bit_rule.read_by its core block for one whose guard makes checks, so nested bit matches are
+    walked once per level.
     (8) Lower.with_leaves takes three leaves for an atom that is a bit string, judged by the
     value, not by the leaves, and does not check them against Mono.view_leaves.
     """).

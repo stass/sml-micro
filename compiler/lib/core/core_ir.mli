@@ -410,10 +410,51 @@ and pattern =
           for a [bits]; match compilation decides one length pattern by
           arithmetic over what the path's comparisons of the leaf
           established. *)
+  | Pat_bits of bit_pattern
+      (** on the length leaf of a view: the bits it holds match the
+          pattern.  Match compilation makes it a length pattern and code
+          (Bit_rule). *)
 
 and length_bound = Exactly of int | At_least of int
 
 and view_type = Bytes_view | Bits_view
+
+(** A bit pattern over a view of type [subject], whose leaves are
+    [owner], [offset] and [length]: variables that patterns before it, or
+    around it, bind, or what stands for them.
+
+    [layout] is the pattern as typing settled it: the format of each
+    field with its size, the literal, pin or binder it holds, and the
+    schedule of its checks.  Its names are the source's variables, by
+    which Bit_test, the one reader of which lengths and tests a pattern
+    has, tells whether two patterns make the same test.  The rest is what
+    those names stand for in this program: [fields] for the term of each
+    field, in field order, and [constants] for the value of each constant
+    a size names.  [span] is the pattern's. *)
+and bit_pattern = {
+  subject : view_type;
+  owner : operand;
+  offset : operand;
+  length : operand;
+  layout : Bit_pattern.t;
+  fields : bit_field list;
+  constants : (Value_var.t * Exact.t) list;
+  span : Span.t;
+}
+
+(** A field's term.  The variables are in scope in what follows the
+    pattern in its rule: the guard and the block. *)
+and bit_field =
+  | No_leaf
+      (** a skipped field, a literal, or a binder that neither the guard
+          nor the block reads *)
+  | Value of Core_name.var  (** binds an integer field's value *)
+  | View of { offset : Core_name.var option; length : Core_name.var option }
+      (** a binder of a view, whose owner is the subject's: binds the
+          offset and the length of the view, each absent where the rule
+          reads an operand it has already: the subject's own, or a static
+          length *)
+  | Pinned of operand  (** the value a pin's field must equal *)
 
 (** A join point: the block a jump runs with [join_parameters] bound to
     the jump's arguments.  Its parameters are in scope in [join_body]
@@ -705,9 +746,26 @@ val direct_call_with_environment :
     of it. *)
 val map_limit : (operand -> operand) -> limit -> limit
 
+(** [bound_by_bits p]: the variables [p] binds, in field order, a view's
+    offset before its length. *)
+val bound_by_bits : bit_pattern -> Core_name.var list
+
+(** [bit_operands p]: the operands [p] reads: its subject's leaves, then
+    its pins in field order. *)
+val bit_operands : bit_pattern -> operand list
+
+(** [map_bits ~operand ~binder p]: [p] with [operand] of each operand it
+    reads and [binder] of each variable it binds, the subject's leaves
+    first, then the fields in order. *)
+val map_bits :
+  operand:(operand -> operand) ->
+  binder:(Core_name.var -> Core_name.var) ->
+  bit_pattern ->
+  bit_pattern
+
 (** [map_operands f c]: [c] with each operand it reads itself replaced by
-    [f] of it, the switch subjects and jump arguments of a decision's tree
-    included; its region operand, and the operands of its nested blocks,
+    [f] of it, those of a match's bit patterns and the switch subjects and
+    jump arguments of a decision's tree included; its region operand, and the operands of its nested blocks,
     unchanged. *)
 val map_operands : (operand -> operand) -> computation -> computation
 

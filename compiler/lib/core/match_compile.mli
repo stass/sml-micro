@@ -3,8 +3,11 @@
     program by a decision: each rule's block becomes a join point, in rule
     order, whose parameters are the variables the rule's patterns bind,
     and a decision tree of switches on one leaf at a time jumps to the
-    join point of the first rule that matches.  Nothing else changes, and
-    a program after it holds no match.
+    join point of the first rule that matches.  First each rule's bit
+    patterns become code of the rule (Bit_rule), so what they bind the
+    join point takes from the rule's guard, after the variables of the
+    patterns, or its block defines.  Nothing else changes, and a program
+    after it holds no match.
 
     It decides nothing about coverage: the match check of typing
     established that the rules of every match cover every value, so a

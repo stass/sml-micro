@@ -649,7 +649,7 @@ each test's comment names its seed).
   answer types in `match_check_types.mli`; a datatype's
   constructors read from the datatype (`Constructor.of_datatype`), never
   from a dec met in the walk). Tests:
-  `test/test_bit_layout.ml` (bit syntax: `Bit_layout_check`, the pure verdicts on a layout (pairings, including the word, real and char literal terms the grammar passes on, formats, binders, pins, size names, `max` constants, size literals outside `int`, static checks) given its form, subject and the types in scope, run over every pattern and builder of `spec/bitsyntax/cases`, which `test/bit_layouts/render.rb` writes to `bit_layouts.txt` with the spec's complete findings; findings must be equal, and every form/format/term pairing equal to the spec's table; a mismatch names the case, layout and rule; grammar refusals of formats, sizes and terms in `test/test_syntax.ml`; the same walk runs every layout through the whole front end after the Basis (`front_end_layouts`, `Basis_fixture.closed`: constants as top-level `val`s, variables as parameters, an unknown subject as an inner function's parameter, a builder as the argument of its destination's build function, `form builder DEST` with DEST the spec's `destination`, all four present) and compares the findings `Type_error.Bit_layout` carries). Typing of a build (`Infer.infer_build`, `infer_builder`): a build function is an `Env.Build` entry (`Build_form.destination`, closed set = spec `destination`), not a value, bound in `Initial.build_structures` as `Primitive.Bytes`/`Bits`/`Buffer`, which `basis/bytes.sml`, `bits.sml`, `buffer.sml` open, so `open`, aliases and shadowing work as for any name; `infer_exp` checks an `Apply` whose head names one before ordinary application; any other use = `Build_function_misused` (also a signature value met by one), a builder elsewhere = `Stray_builder`; terms unify with `Bit_layout_check.field_type`, the layout check reads an open name as unknown, an open size name becomes `int`; typed node `Build` (destination with its place, `build_segment`s; walk helpers `Typed_tree_walk.build_exps`/`build_operands`/`build_size_vars`/`map_build`); the region goes through `Region_check.argument` (innermost); `Types.writer` and `Types.build_error` are compiler-made datatypes like `region` (`Types.is_output`); Mono refuses a build and those types as `Unsupported Builds`, Eval runs a build by `Bit_build` (`lib/eval/bit_build.ml`: evaluate, check, write) and stops a build into a writer as `Unsupported Writer_builds`. Typing of a bit pattern (`Infer.infer_bit_pattern`): the layout check runs with the names in scope (`layout_lookup`: each value's type, and a constant = a top-level `val x = <integer literal>`, `cx.constants`), then each binder takes `Bit_layout_check.field_type` (the one source of the width-to-type rule); the pattern's type = an overloaded variable (`Types.Bit_subject`, family `Binary`, no default: `Bit_subject_open`); a pattern w/ a `bytes` field is judged against its subject once the patterns met it (`check_subjects` via `checked_bindings`, so a `bits` subject gets the layout check's diagnostic); typed tree `Pat_bits` = `{ fields; schedule }` (names resolved to binders; `schedule` = `Bit_layout_check.schedule`, given only for an accepted layout: each field's checks presence/content/size/start/end w/ `Static` or `Due_at` field + static widths; the one derivation of which checks a layout has and when, read by `Bit_match` (which follows it: no derivation of its own, static checks not rerun) and later lowering; sizes = `Bit_size.t` w/ the one size evaluator `Bit_size.value` over a name -> value function, typing's constants or eval's scope; `test_bit_layout` compares every accepted pattern's schedule w/ the spec's `has_check` + `due`); match check: a bit pattern = `Head_bits` (`Bit_test.read`: lengths admitted, `Exactly`/`At_least` in bits, + its tests; `Bit_test.within` = the spec's same-test relation, linear: formats compared once to the first difference, tests looked up by field), a bit column judged by `useful_bits` (one candidate length per class, only the vector's tests passing), example `<<_:bytes(n)>>`/`<<_:bits(n)>>`, `tested` note when only tests miss it; `test_match_check` replays the spec's matches (`render.rb SPEC matches` -> `bit_matches.txt`) w/ complete verdicts; Mono refuses `bytes`/`bits` as `Unsupported Bit_strings`,
+  `test/test_bit_layout.ml` (bit syntax: `Bit_layout_check`, the pure verdicts on a layout (pairings, including the word, real and char literal terms the grammar passes on, formats, binders, pins, size names, `max` constants, size literals outside `int`, static checks) given its form, subject and the types in scope, run over every pattern and builder of `spec/bitsyntax/cases`, which `test/bit_layouts/render.rb` writes to `bit_layouts.txt` with the spec's complete findings; findings must be equal, and every form/format/term pairing equal to the spec's table; a mismatch names the case, layout and rule; grammar refusals of formats, sizes and terms in `test/test_syntax.ml`; the same walk runs every layout through the whole front end after the Basis (`front_end_layouts`, `Basis_fixture.closed`: constants as top-level `val`s, variables as parameters, an unknown subject as an inner function's parameter, a builder as the argument of its destination's build function, `form builder DEST` with DEST the spec's `destination`, all four present) and compares the findings `Type_error.Bit_layout` carries). Typing of a build (`Infer.infer_build`, `infer_builder`): a build function is an `Env.Build` entry (`Build_form.destination`, closed set = spec `destination`), not a value, bound in `Initial.build_structures` as `Primitive.Bytes`/`Bits`/`Buffer`, which `basis/bytes.sml`, `bits.sml`, `buffer.sml` open, so `open`, aliases and shadowing work as for any name; `infer_exp` checks an `Apply` whose head names one before ordinary application; any other use = `Build_function_misused` (also a signature value met by one), a builder elsewhere = `Stray_builder`; terms unify with `Bit_layout_check.field_type`, the layout check reads an open name as unknown, an open size name becomes `int`; typed node `Build` (destination with its place, `build_segment`s; walk helpers `Typed_tree_walk.build_exps`/`build_operands`/`build_size_vars`/`map_build`); the region goes through `Region_check.argument` (innermost); `Types.writer` and `Types.build_error` are compiler-made datatypes like `region` (`Types.is_output`); Mono refuses a build and those types as `Unsupported Builds`, Eval runs a build by `Bit_build` (`lib/eval/bit_build.ml`: evaluate, check, write) and stops a build into a writer as `Unsupported Writer_builds`. Typing of a bit pattern (`Infer.infer_bit_pattern`): the layout check runs with the names in scope (`layout_lookup`: each value's type, and a constant = a top-level `val x = <integer literal>`, `cx.constants`), then each binder takes `Bit_layout_check.field_type` (the one source of the width-to-type rule); the pattern's type = an overloaded variable (`Types.Bit_subject`, family `Binary`, no default: `Bit_subject_open`); a pattern w/ a `bytes` field is judged against its subject once the patterns met it (`check_subjects` via `checked_bindings`, so a `bits` subject gets the layout check's diagnostic); typed tree `Pat_bits` = `{ fields; schedule }` (names resolved to binders; `schedule` = `Bit_layout_check.schedule`, given only for an accepted layout: each field's checks presence/content/size/start/end w/ `Static` or `Due_at` field + static widths; the one derivation of which checks a layout has and when, read by `Bit_match` (which follows it: no derivation of its own, static checks not rerun) and `Bit_rule`; sizes = `Bit_size.t` w/ the one size evaluator `Bit_size.value` over a name -> value function, typing's constants or eval's scope; `test_bit_layout` compares every accepted pattern's schedule w/ the spec's `has_check` + `due`); match check: a bit pattern = `Head_bits` (`Bit_test.read`: lengths admitted, `Exactly`/`At_least` in bits, + its tests; `Bit_test.within` = the spec's same-test relation, linear: formats compared once to the first difference, tests looked up by field), a bit column judged by `useful_bits` (one candidate length per class, only the vector's tests passing), example `<<_:bytes(n)>>`/`<<_:bits(n)>>`, `tested` note when only tests miss it; `test_match_check` replays the spec's matches (`render.rb SPEC matches` -> `bit_matches.txt`) w/ complete verdicts; Mono refuses `bytes`/`bits` as `Unsupported Bit_strings`,
   `test/test_typing.ml` (types per binder, exact diagnostics, bounds
   literal ranges, incl. doubling abbreviations, operator meanings, no open var in any typed tree, QCheck over
   `Ast_gen`), `test/test_match_check.ml` (accepted matches, exact
@@ -893,7 +893,7 @@ each test's comment names its seed).
   = pattern vars @ gives; tree `Step {step; gives; next}` = leaves for
   its one subtree (nothing makes one yet); a view's length leaf takes
   `Pat_length {bound = Exactly|At_least; subject = Bytes_view|Bits_view}`:
-  never a switch, first row's pattern = two-way `Guard` (gives none),
+  made from `Pat_bits` by `Bit_rule`; never a switch, first row's pattern = two-way `Guard` (gives none),
   each column keeps `lengths` (least, most, excluded) and every row's
   length pattern decided by arithmetic (`decide`; bytes = multiples of
   8); trap: a test that knew less leaves a path no row covers = the
@@ -1259,19 +1259,30 @@ each test's comment names its seed).
   `Owner`, one per evaluator owner by identity, `Owner_bytes`), written
   by `Constant_section` (built-in byte-string shape, count word, bytes,
   zero pad); offset/length = `int` constants. `Lower.with_leaves` pairs
-  a value's atoms w/ leaves (a view = 3). Bit patterns (sharing off,
-  the only lowering until match compilation shares bit tests):
-  `Lower.lower_pat` binds the subject's 3 leaves + returns a
-  `bit_subject`; the length leaf's pattern = `length_pattern` =
-  `Bit_test.lengths` (the match check's reading; wildcard at 0).
-  `rule_of`: `Bit_test.tested` false + no source guard -> body loads
-  + cuts its fields (no guard: a guard there leaves a `false` subtree
-  no row covers); else the rule's guard walks every field
-  (`subject_fields`, CPS: each check a `Match` on a bool whose `false`
-  block = `bit_exit.failed`), then the source guard, and gives the body
-  each read field's computed leaves (`given_fields`: an integer's value;
-  a view's offset unless at start 0, length unless static or whole).
-  Walk: places `bit_place` (anchor = `i64` after a width read from
+  a value's atoms w/ leaves (a view = 3). Bit patterns:
+  `Lower.lower_pat` binds the subject's 3 leaves; the length leaf's
+  pattern = `Core_ir.Pat_bits` (`lower_bits`): typing's layout
+  (`Bit_pattern.t`, fields + schedule, apart from `Typed_tree`: trap:
+  `Core_ir`'s interface must not reach `Primitive`, else
+  `test/negative_fact` fails w/ "inconsistent assumptions"; its `Value_var` names = the same-test identities, so only
+  `Bit_test.read layout` says lengths / tests, never a copy) + per field
+  what the core program names: `Value` var, `View {offset; length}` vars
+  (none at start 0 / static or whole length: read in scope), `Pinned`
+  operand, `No_leaf` (skip, literal, binder no guard or body reads) +
+  the constants its sizes name. New operand / binder position in a
+  pattern: `Core_ir.map_bits`, `bit_operands`, `bound_by_bits`.
+  Bit code (sharing off, the only setting) = `core/bit_rule.ml`,
+  `Bit_rule.program`, first step of `Match_compile.program`, every rule
+  at any depth before any tree (so a guard's copy counts the code of the
+  bit patterns inside it toward the limit): `Pat_bits` -> `Pat_length` (wildcard at 0); `Bit_test.tested`
+  false + no source guard -> loads + cuts start the body (no guard: a
+  guard there leaves a `false` subtree no row covers); else the rule's
+  guard walks every field (`take_fields`, CPS: each `check` a `Match` on
+  a bool whose `false` block = `failure.failed`), then the source guard
+  (copied, reads replaced), and gives the body the pattern's variables
+  it reads (`read_by`). Tests that read that code before the trees call
+  `Bit_rule.program` (`test_lower.lower_bits`).
+  Walk: `place` (anchor = `i64` after a width read from
   input, + constant delta); sizes in `i64`, every name/op result range-
   checked to `int`, divisor tested, `max` + `>= 0` (`size_value`); a
   start check (`land 7`) where the schedule says due; no end check
@@ -1282,9 +1293,10 @@ each test's comment names its seed).
   low-bits conversion or mask/sign shifts); runs of adjacent literal/
   pin fields one equality (`compare_run`, pins range-tested first,
   `fits`); views made last, after the exact-end or rest-start compare.
-  A pin or size constant = `cx.state.values` (`top_integer`). Tests
+  Tests
   `test_lower` "cuts of bit patterns", "a guard gives its body the cuts
-  it made", "loads of integer fields"; `test_match_compile` "the loop
+  it made", "a bit pattern names what its fields give" (printer +
+  checker), "loads of integer fields"; `test_match_compile` "the loop
   over bytes"; differential `view_programs` + `Bit_programs` (written
   matches, every spec/bitsyntax parse input as a whole value grouped by
   layout, telemetry frames + every prefix, each its own owner). `Parse` + `Parse.failure` = `Unsupported Parse_forms`.

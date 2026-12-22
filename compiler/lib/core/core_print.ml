@@ -128,6 +128,54 @@ let fault_name (fault : Core_ir.fault) =
   |> List.map String.capitalize_ascii
   |> String.concat ""
 
+let view_text (view : Core_ir.view_type) =
+  match view with Bytes_view -> "bytes" | Bits_view -> "bits"
+
+let rec bit_size_text (size : Bit_pattern.size) =
+  match size with
+  | Literal value -> Exact.to_string value
+  | Name var -> Value_var.name var
+  | Operation { operator; left; right } ->
+      let operator =
+        match operator with
+        | Size_add -> "+"
+        | Size_sub -> "-"
+        | Size_mul -> "*"
+        | Size_div -> "div"
+        | Size_mod -> "mod"
+      in
+      Printf.sprintf "(%s %s %s)" (bit_size_text left) operator (bit_size_text right)
+
+(* A field as the core program names it, by the variables it binds or the
+   operand it must equal, then its format as the source writes it.  A
+   size names a binder of the source, so a binder that the rule does not
+   read is printed by its name in the source. *)
+let bit_field_text cx (field : Bit_pattern.field) (named : Core_ir.bit_field) =
+  let absent = Option.fold ~none:"_" ~some:Core_name.var_text in
+  let term =
+    match (named, field.term) with
+    | Value var, _ -> Core_name.var_text var
+    | View { offset; length }, _ -> Printf.sprintf "[%s, %s]" (absent offset) (absent length)
+    | Pinned pin, _ -> "^" ^ operand_text cx pin
+    | No_leaf, Bit_literal { negative; magnitude } ->
+        (if negative then "~" else "") ^ Printf.sprintf "%Lu" magnitude
+    | No_leaf, Bit_bind { var; ty = _ } -> "_" ^ Value_var.name var
+    | No_leaf, (Bit_skip | Bit_pin _) -> "_"
+  in
+  let format =
+    match field.format with
+    | Bit_integer { signed; width; endian } ->
+        Printf.sprintf "%s%d%s"
+          (if signed then "i" else "u")
+          width
+          (match endian with Big_endian -> "" | Little_endian -> "le")
+    | Bit_run { run; size; max } ->
+        let run = match run with Bytes_run -> "bytes" | Bits_run -> "bits" | Pad_run -> "pad" in
+        let max = Option.fold ~none:"" ~some:(Printf.sprintf " max %d") max in
+        run ^ Option.fold ~none:"" ~some:(fun size -> "(" ^ bit_size_text size ^ max ^ ")") size
+  in
+  term ^ ":" ^ format
+
 let rec pattern_text cx (pattern : Core_ir.pattern) =
   match pattern with
   | Pat_wildcard -> "_"
@@ -140,13 +188,17 @@ let rec pattern_text cx (pattern : Core_ir.pattern) =
   | Pat_bind { var; pattern } ->
       Core_name.var_text var ^ " as " ^ pattern_text cx pattern
   | Pat_length { bound; subject } ->
-      let view = match subject with Bytes_view -> "bytes" | Bits_view -> "bits" in
       let bound =
         match bound with
         | Exactly length -> Printf.sprintf "= %d" length
         | At_least length -> Printf.sprintf ">= %d" length
       in
-      Printf.sprintf "(%s length %s)" view bound
+      Printf.sprintf "(%s length %s)" (view_text subject) bound
+  | Pat_bits bits ->
+      let text = operand_text cx in
+      Printf.sprintf "(%s %s, %s, %s matches <<%s>>)" (view_text bits.subject) (text bits.owner)
+        (text bits.offset) (text bits.length)
+        (commas (List.map2 (bit_field_text cx) bits.layout.fields bits.fields))
 
 (* A region's limit: the count a stated limit gives, or the operand that
    holds a computed one. *)

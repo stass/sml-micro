@@ -3,8 +3,8 @@ item(id: :field_cut_step_counts, title: "No test counts the steps that cut field
   body(text: """
     Design section 9 ("The window load", cutting a field) states at most four steps after a
     window's load for each field, five for a signed little-endian one, and seven for the
-    telemetry header's three fields and its run of two literals. Lowering (Lower.cut_field,
-    Lower.compare_run) cuts a field with a logical shift, a byte reversal for a little-endian
+    telemetry header's three fields and its run of two literals. Match compilation (Bit_rule.cut_field,
+    Bit_rule.compare_run) cuts a field with a logical shift, a byte reversal for a little-endian
     field, then a low-bits conversion to the binder's type where its width is that type's, else
     a mask or a pair of sign shifts; a run's comparison shifts and masks once. Selection may add
     a step for a conversion that narrows into a word. Nothing counts these steps: the counting

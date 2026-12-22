@@ -27,7 +27,11 @@ let rec names = function
   | Name name -> [ name ]
   | Operation { left; right; _ } -> names left @ names right
 
-type failure = Fault of Integer_arithmetic.fault | Literal_beyond_int
+type failure = Overflow | Divide_by_zero | Literal_beyond_int
+
+let failure_of : Integer_arithmetic.fault -> failure = function
+  | Overflow -> Overflow
+  | Divide_by_zero -> Divide_by_zero
 
 let operation : Ast.size_operator -> Infix.arithmetic = function
   | Size_add -> Add
@@ -41,10 +45,9 @@ let rec value name = function
       if Integer_arithmetic.fits I32 n then Ok n else Error Literal_beyond_int
   | Name n ->
       let v = name n in
-      if Integer_arithmetic.fits I32 v then Ok v
-      else Error (Fault Integer_arithmetic.Overflow)
+      if Integer_arithmetic.fits I32 v then Ok v else Error Overflow
   | Operation { operator; left; right } ->
       Result.bind (value name left) (fun a ->
           Result.bind (value name right) (fun b ->
               Integer_arithmetic.arithmetic I32 (operation operator) a b
-              |> Result.map_error (fun fault -> Fault fault)))
+              |> Result.map_error failure_of))

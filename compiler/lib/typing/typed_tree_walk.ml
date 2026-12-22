@@ -8,17 +8,17 @@ let rule_exps (rule : _ Typed_tree.rule_of) =
 let clause_exps (clause : _ Typed_tree.clause_of) =
   Option.to_list clause.clause_guard @ [ clause.clause_body ]
 
-let bit_binders (fields : Typed_tree.bit_field list) =
+let bit_binders (fields : Bit_pattern.field list) =
   List.filter_map
-    (fun (field : Typed_tree.bit_field) ->
+    (fun (field : Bit_pattern.field) ->
       match field.term with
       | Bit_bind { var; ty } -> Some (var, ty)
       | Bit_skip | Bit_literal _ | Bit_pin _ -> None)
     fields
 
-let bit_pins (fields : Typed_tree.bit_field list) =
+let bit_pins (fields : Bit_pattern.field list) =
   List.filter_map
-    (fun (field : Typed_tree.bit_field) ->
+    (fun (field : Bit_pattern.field) ->
       match (field.term, field.format) with
       | Bit_pin var, Bit_integer { signed; width; _ } ->
           Some (var, Types.constructed (Builtin (Integer (Bit_layout_check.field_integer ~signed ~width))) [])

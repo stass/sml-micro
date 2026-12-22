@@ -200,7 +200,7 @@ and kept_subjects cx subjects (rules : Core_ir.rule list) =
   let names_only (p : Core_ir.pattern) =
     match p with
     | Pat_wildcard | Pat_bind { pattern = Pat_wildcard; var = _ } -> true
-    | Pat_bind _ | Pat_constant _ | Pat_constructor _ | Pat_length _ -> false
+    | Pat_bind _ | Pat_constant _ | Pat_constructor _ | Pat_length _ | Pat_bits _ -> false
   in
   let decides i =
     not (List.for_all (fun (r : Core_ir.rule) -> names_only (List.nth r.patterns i)) rules)
@@ -219,7 +219,7 @@ and rule cx substitution subjects kept (r : Core_ir.rule) : Core_ir.rule =
         else
           match (p : Core_ir.pattern) with
           | Pat_bind { var; pattern = _ } -> (Var_map.add var subject substitution, patterns)
-          | Pat_wildcard | Pat_constant _ | Pat_constructor _ | Pat_length _ ->
+          | Pat_wildcard | Pat_constant _ | Pat_constructor _ | Pat_length _ | Pat_bits _ ->
               (substitution, patterns))
       (substitution, [])
       (List.combine r.patterns (List.combine subjects kept)
@@ -251,6 +251,14 @@ and pattern cx substitution (p : Core_ir.pattern) =
       let substitution, var = define cx substitution o.var in
       let substitution, inner = pattern cx substitution o.pattern in
       (substitution, Pat_bind { var; pattern = inner })
+  | Pat_bits bits ->
+      let substitution, _ = define_all cx substitution (Core_ir.bound_by_bits bits) in
+      let binder var =
+        match operand substitution (Var var) with
+        | Var defined -> defined
+        | Constant _ -> Internal_error.unlocated "a pattern's variable defined as a constant"
+      in
+      (substitution, Pat_bits (Core_ir.map_bits ~operand:(operand substitution) ~binder bits))
 
 and join cx substitution (j : Core_ir.join) : Core_ir.join =
   let substitution, join_parameters = define_all cx substitution j.join_parameters in

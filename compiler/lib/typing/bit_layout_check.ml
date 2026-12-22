@@ -420,7 +420,7 @@ let static_length layout s (written : Ast.size) =
       match Exact.to_small_int v with
       | Some v when within v -> Length (v * bits_per_unit)
       | Some _ | None -> Invalid_size written.span)
-  | Error (Fault _) -> Invalid_size written.span
+  | Error (Overflow | Divide_by_zero) -> Invalid_size written.span
   | Error Literal_beyond_int -> Length_unknown
 
 let length layout width_dues j =

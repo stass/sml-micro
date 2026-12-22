@@ -1,6 +1,7 @@
 ; Typing: the type
 ; representation (Types), value binders (Value_var), constructors
-; (Constructor), the typed tree (Typed_tree) and the decisions written
+; (Constructor), a bit pattern with its names resolved (Bit_pattern), the
+; typed tree (Typed_tree) and the decisions written
 ; into it at a declaration's close (Decide), the environment (Env)
 ; and its initial contents (Initial), the rule for `=` (Equality), the
 ; regularity of recursive datatypes (Regular), type
@@ -16,4 +17,4 @@
  (name typing)
  (wrapped false)
  (libraries syntax exact tables)
- (modules_without_implementation typed_tree match_check_types))
+ (modules_without_implementation bit_pattern typed_tree match_check_types))

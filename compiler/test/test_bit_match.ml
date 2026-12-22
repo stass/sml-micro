@@ -25,7 +25,7 @@ let typed_exn text =
    clause of each of its functions, by the function's name. *)
 type program = {
   scope : Value.env;
-  functions : (string * Typed_tree.bit_pattern list) list;
+  functions : (string * Bit_pattern.t list) list;
 }
 
 let layout (pat : Typed_tree.pat) =
@@ -117,7 +117,7 @@ let reason_text : Bit_match.reason -> string = function
 
 (* "done USED NAME=VALUE ...", the layout's binders in field order;
    "need K"; "bad REASON OFFSET". *)
-let outcome_text (pattern : Typed_tree.bit_pattern)
+let outcome_text (pattern : Bit_pattern.t)
     (outcome : Bit_match.outcome) =
   match outcome with
   | Done { used; scope } ->
@@ -708,7 +708,7 @@ let given_scope vector scope vars =
       | None -> scope)
     scope vars
 
-let format_vars : Typed_tree.bit_format -> _ = function
+let format_vars : Bit_pattern.format -> _ = function
   | Bit_run { size = Some size; _ } -> Bit_size.names size
   | Bit_run { size = None; _ } | Bit_integer _ -> []
 
@@ -754,7 +754,7 @@ let input_lines vector =
   in
   let pins =
     List.concat_map
-      (fun (field : Typed_tree.bit_field) ->
+      (fun (field : Bit_pattern.field) ->
         (match field.term with
         | Bit_pin var -> [ var ]
         | Bit_bind _ | Bit_skip | Bit_literal _ -> [])

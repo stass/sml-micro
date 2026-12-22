@@ -1,4 +1,4 @@
-open Typed_tree
+open Bit_pattern
 
 type reason = Types.parse_reason = Literal | Length | Alignment
 
@@ -7,7 +7,7 @@ type outcome =
   | Need of int
   | Bad of { reason : reason; offset : int }
 
-let internal (field : bit_field) what =
+let internal (field : field) what =
   Internal_error.at field.format_span ("Bit_match: " ^ what)
 
 let integer_of field (value : Value.t) =
@@ -86,7 +86,8 @@ let size scope ~at size =
       match Exact.to_small_int n with
       | Some n -> Ok n
       | None -> Internal_error.at at "Bit_match: an int beyond the host's")
-  | Error (Fault fault) -> Error fault
+  | Error Overflow -> Error Integer_arithmetic.Overflow
+  | Error Divide_by_zero -> Error Integer_arithmetic.Divide_by_zero
   | Error Literal_beyond_int ->
       Internal_error.at at "Bit_match: a size literal beyond int"
 
@@ -96,7 +97,7 @@ let size scope ~at size =
    value and the region it lives in, each field's width in bits once it is
    known, and the scope with the binders taken so far. *)
 type cx = {
-  layout : bit_field array;
+  layout : field array;
   schedule : Bit_layout_check.schedule;
   value : Bit_string.t;
   home : Value.origin;
@@ -230,7 +231,7 @@ let take_field cx j =
       bind cx j ~at;
       List.find_map later_check later
 
-let parse scope ({ fields; schedule } : bit_pattern) ~home value =
+let parse scope ({ fields; schedule } : Bit_pattern.t) ~home value =
   let layout = Array.of_list fields in
   let count = Array.length layout in
   (* The static widths; typing has made every static check. *)

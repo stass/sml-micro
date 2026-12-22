@@ -44,7 +44,7 @@ let written_back (closed : Match_check.checked) =
 
 (* The evaluator's values, the instances reached from the entry [main]
    and the lowered program of a closed program, or the first refusal. *)
-let lower (closed : Match_check.checked) =
+let lower_with_names (closed : Match_check.checked) =
   let written = written_back closed in
   let names, authority = Core_name.program_names () in
   match Mono.program names written [ { qualifiers = []; name = "main" } ] with
@@ -58,7 +58,16 @@ let lower (closed : Match_check.checked) =
           mono
       with
       | Error error -> Error ("lowering: " ^ Lower.describe_error error)
-      | Ok program -> Ok (mono, program))
+      | Ok program -> Ok (names, mono, program))
+
+let lower closed =
+  Result.map (fun (_, mono, program) -> (mono, program)) (lower_with_names closed)
+
+(* The program lowered from [closed] with its bit patterns made code. *)
+let lower_bits closed =
+  Result.map
+    (fun (names, _, program) -> Bit_rule.program names program)
+    (lower_with_names closed)
 
 (* The listing of a program Core_check accepts. *)
 let checked_listing program =
@@ -2675,6 +2684,7 @@ let int_operations (program : Core_ir.program) =
     | Pat_bind { pattern; _ } -> in_pattern pattern
     | Pat_constructor { payload; _ } -> List.iter in_pattern payload
     | Pat_wildcard | Pat_constant _ -> ()
+    | Pat_bits _ -> Alcotest.fail "a bit pattern left in a program without them"
   in
   let bump key = Hashtbl.replace counts key (1 + Option.value ~default:0 (Hashtbl.find_opt counts key)) in
   let rec in_block (block : Core_ir.block) = List.iter in_binding block.bindings
@@ -2713,11 +2723,11 @@ let int_operations (program : Core_ir.program) =
    input. *)
 let cut_counts () =
   let lowered text =
-    match lower (checked_exn ~basis:true (with_main "f frame" text)) with
+    match lower_bits (checked_exn ~basis:true (with_main "f frame" text)) with
     | Ok lowered -> lowered
     | Error message -> Alcotest.fail message
   in
-  let _, program =
+  let program =
     lowered
       "val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8>>\n\
        fun g (b : bytes) = 1\n\
@@ -2743,9 +2753,9 @@ let cut_counts () =
    addition however many readers it has.  A field only the guard reads
    is cut there and given to nothing. *)
 let guard_gives_cuts () =
-  let _, program =
+  let program =
     match
-      lower
+      lower_bits
         (checked_exn ~basis:true
            (with_main "f frame"
               "val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8>>\n\
@@ -2782,6 +2792,99 @@ let guard_gives_cuts () =
       Alcotest.(check bool) "an int" true
         (Core_type.equal (Core_name.var_type offset) (Integer I32))
   | _ -> Alcotest.fail "not one guard giving one leaf"
+
+(* [program] with [f] of the bit pattern on each subject of the matches
+   its functions' own blocks hold. *)
+let map_bit_patterns f (program : Core_ir.program) =
+  let rec pattern : Core_ir.pattern -> Core_ir.pattern = function
+    | Pat_bits bits -> Pat_bits (f bits)
+    | Pat_bind { var; pattern = inner } -> Pat_bind { var; pattern = pattern inner }
+    | (Pat_wildcard | Pat_constant _ | Pat_constructor _ | Pat_length _) as other -> other
+  in
+  let rule (rule : Core_ir.rule) = { rule with patterns = List.map pattern rule.patterns } in
+  let binding (binding : Core_ir.binding) =
+    match binding.computation with
+    | Match { subjects; rules } ->
+        { binding with computation = Match { subjects; rules = List.map rule rules } }
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+    | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
+    | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
+    | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Decide _ | Region_block _
+      ->
+        binding
+  in
+  let func (func : Core_ir.func) =
+    Core_ir.updated func ~bindings:(List.map binding func.body.bindings)
+  in
+  { program with functions = List.map func program.functions }
+
+(* A bit pattern names each field as what reads it needs: a value, a
+   view's offset and length where they are not in scope already, a pin's
+   operand; the listing shows them; and the checker refuses each way a
+   pattern can name something else. *)
+let bit_pattern_named () =
+  let program =
+    match
+      lower
+        (checked_exn ~basis:true
+           (with_main "f (frame, 1)"
+              "val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8>>\n\
+               val k = 2\n\
+               fun g (b : bytes) = 1\n\
+               fun f (b : bytes, p : word) =\n\
+              \  case b of\n\
+              \    <<n:u8, 7:i16le, ^p:u32, x:bytes(n + k max 4), y:u8, z:bytes>> if y = 3 => g x + g z\n\
+              \  | _ => 0\n"))
+    with
+    | Ok (_, program) -> program
+    | Error message -> Alcotest.fail message
+  in
+  let line =
+    String.split_on_char '\n' (Core_print.program program)
+    |> List.find_opt (fun line -> List.mem "matches" (String.split_on_char ' ' line))
+    |> Option.map String.trim
+  in
+  Alcotest.(check (option string)) "the listing"
+    (Some
+       "| owner.8, offset.9, length.10 as (bytes owner.8, offset.9, length.10 matches \
+        <<_n:u8, 7:i16le, ^p.7:u32, [x.11, x.12]:bytes((n + k) max 4), y.13:u8, \
+        [z.14, z.15]:bytes>>) if")
+    line;
+  let refused what expected f =
+    let answer =
+      match Core_check.check (map_bit_patterns f program) with
+      | Ok _ -> "accepted"
+      | Error failure -> Core_check.invariant_name failure.invariant
+    in
+    Alcotest.(check string) what expected answer
+  in
+  let named f (bits : Core_ir.bit_pattern) = { bits with fields = List.map f bits.fields } in
+  refused "unchanged" "accepted" Fun.id;
+  refused "an owner that is an int" "operand type" (fun bits -> { bits with owner = bits.offset });
+  refused "the offset for the length" "operand type" (fun bits ->
+      { bits with length = bits.offset });
+  refused "a field too few" "exact leaves" (fun bits -> { bits with fields = List.tl bits.fields });
+  refused "a pin of another type" "operand type"
+    (named (function
+      | Pinned _ -> Pinned (Constant (Bool true))
+      | (No_leaf | Value _ | View _) as other -> other));
+  refused "a pin with no operand" "exact leaves"
+    (named (function
+      | Pinned _ -> No_leaf
+      | (No_leaf | Value _ | View _) as other -> other));
+  refused "a value named as a view" "exact leaves"
+    (named (function
+      | Value var -> View { offset = Some var; length = None }
+      | (No_leaf | View _ | Pinned _) as other -> other));
+  refused "a size's constant with no value" "scope" (fun bits -> { bits with constants = [] });
+  refused "a value no field binds" "scope"
+    (named (function
+      | Value _ -> No_leaf
+      | (No_leaf | View _ | Pinned _) as other -> other));
+  refused "one variable for an offset and a length" "one definition"
+    (named (function
+      | View { offset; _ } -> View { offset; length = offset }
+      | (No_leaf | Value _ | Pinned _) as other -> other))
 
 (* The window loads of [program], guards and nested matches included,
    each as its width and displacement, and the number of its rules that
@@ -2820,8 +2923,8 @@ let window_loads (program : Core_ir.program) =
    length loads in its body and has no guard. *)
 let integer_field_loads () =
   let loads ?(main = "f frame") text =
-    match lower (checked_exn ~basis:true (with_main main text)) with
-    | Ok (_, program) -> window_loads program
+    match lower_bits (checked_exn ~basis:true (with_main main text)) with
+    | Ok program -> window_loads program
     | Error message -> Alcotest.fail message
   in
   let frame = "val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8>>\n" in
@@ -3443,6 +3546,7 @@ let () =
           Alcotest.test_case "unreached bit patterns" `Quick
             unreached_bit_patterns;
           Alcotest.test_case "cuts of bit patterns" `Quick cut_counts;
+          Alcotest.test_case "a bit pattern names what its fields give" `Quick bit_pattern_named;
           Alcotest.test_case "a guard gives its body the cuts it made" `Quick guard_gives_cuts;
           Alcotest.test_case "loads of integer fields" `Quick integer_field_loads;
           Alcotest.test_case "value constructions" `Quick value_constructions;

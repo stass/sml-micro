@@ -28,7 +28,7 @@ val names : 'name t -> 'name list
 
 (** Why a size has no value: a fault of the arithmetic of a run, or a
     literal outside [int] reached before any fault. *)
-type failure = Fault of Integer_arithmetic.fault | Literal_beyond_int
+type failure = Overflow | Divide_by_zero | Literal_beyond_int
 
 (** [value name size] is [size]'s value with [name] giving each name's
     value: [Overflow] when a name's value does not fit [int] or an

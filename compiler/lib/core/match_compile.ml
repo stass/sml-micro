@@ -315,6 +315,10 @@ let failed (bound : Core_ir.length_bound) lengths =
 
 (* Rows *)
 
+(* No bit pattern reaches the matrix: each rule's are code by then. *)
+let bits_left (bits : Core_ir.bit_pattern) =
+  Internal_error.at bits.span "a bit pattern left for the matrix"
+
 (* [cell_of bound column pattern] is what [pattern] tests at [column],
    with the variables it binds there added to [bound].  A constant of a
    datatype tests its constructor and payload as a pattern would. *)
@@ -336,6 +340,7 @@ let rec cell_of bound column (pattern : Core_ir.pattern) =
       Internal_error.unlocated "a float constant in a pattern, which typing refuses"
   | Pat_length { bound = length_bound; subject } ->
       (bound, Length { bound = length_bound; subject })
+  | Pat_bits bits -> bits_left bits
 
 (* [cells_of cx bound columns patterns] is the cells of [patterns], one
    for each of [columns], with the variables they bind added to
@@ -550,6 +555,7 @@ let bound_by patterns =
   let rec walk bound (pattern : Core_ir.pattern) =
     match pattern with
     | Pat_wildcard | Pat_constant _ | Pat_length _ -> bound
+    | Pat_bits bits -> bits_left bits
     | Pat_constructor { payload; _ } -> List.fold_left walk bound payload
     | Pat_bind { var; pattern } -> walk (var :: bound) pattern
   in
@@ -779,8 +785,8 @@ and case cx columns index head named untested : built_case =
 
 (* Guard copies *)
 
-(* [guard_copy cx bound guard] is a copy of [guard], a guard lowering made
-   and match compilation has not, with the variables its rule binds
+(* [guard_copy cx bound guard] is a copy of [guard], a rule's guard whose
+   own matches are not compiled yet, with the variables its rule binds
    replaced by the operands [bound] gives them and every variable it
    defines or gives new, as is every region it opens; [bound] with each
    leaf [guard] gives bound to the copy's, for the jump where it passes;
@@ -878,7 +884,9 @@ let func env (func : Core_ir.func) =
   Core_ir.updated func ~bindings:(bindings env ~budget:None func.body.bindings)
 
 let program names choice ~limit checked =
-  let program = Core_check.program checked in
+  (* Every bit pattern becomes code of its rule before any tree is built,
+     so a guard's copy counts the code of the bit patterns inside it. *)
+  let program = Bit_rule.program names (Core_check.program checked) in
   let datatypes =
     List.fold_left
       (fun datatypes (declaration : Core_ir.datatype_declaration) ->
