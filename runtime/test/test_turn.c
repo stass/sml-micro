@@ -14,6 +14,9 @@
  * run in single steps polls before every unit, so its polls are the
  * boundaries of the units, and where the polls of a run must fall is computed
  * from those boundaries and the ends of the turns by the rule alone.
+ *
+ * SMLM_COUNTED_LOADS builds the file over an engine that counts its loads of
+ * the stop flag (stop_loads.h), and with the test of that count.
  */
 
 #include <stdbool.h>
@@ -30,6 +33,9 @@
 #include "smlm_isa.h"
 #include "smlm_trace.h"
 #include "smlmicro.h"
+#ifdef SMLM_COUNTED_LOADS
+#include "stop_loads.h"
+#endif
 #include "trace_reader.h"
 #include "unit.h"
 
@@ -47,6 +53,10 @@ static const uint32_t rounds[APPS] = { 45, 25 };
 
 /* No stop, for the fuel from which a poll finds one. */
 #define NO_STOP		UINT32_MAX
+
+#ifdef SMLM_COUNTED_LOADS
+uint32_t smlm_stop_loads;
+#endif
 
 /* A charging mode or the single-step mode, by the options that select it. */
 static const uint32_t options[] = {
@@ -196,22 +206,30 @@ required(void *ctx SMLM_UNUSED, const uint8_t *init SMLM_UNUSED)
 	return (0);
 }
 
-/* The decisions of p's trace, which reads as complete, in order. */
+/* Starts reading the trace that p's engine wrote. */
 static void
-read_decisions(smlm_unit_t *unit, play_t *p)
+open_trace(smlm_trace_reader_t *r, const play_t *p)
 {
 	static const smlm_trace_limits_t limits = { .bytes = UINT64_MAX,
 	    .records = UINT64_MAX, .memory = UINT64_MAX, .fuel = UINT64_MAX,
 	    .loads = UINT64_MAX };
-	const smlm_trace_engine_t engine = {
+	static const smlm_trace_engine_t engine = {
 		.cost_profile = SMLM_IMAGE_COST_PROFILE,
 		.event_bytes = sizeof(smlm_event_t), .required = required };
+
+	smlm_trace_reader_init(r, SMLM_TRACE_MODE_TRACE, p->host.trace,
+	    p->host.trace_bytes, &limits, &engine);
+}
+
+/* The decisions of p's trace, which reads as complete, in order. */
+static void
+read_decisions(smlm_unit_t *unit, play_t *p)
+{
 	smlm_trace_reader_t r;
 	smlm_trace_record_t rec;
 	decision_t *d;
 
-	smlm_trace_reader_init(&r, SMLM_TRACE_MODE_TRACE, p->host.trace,
-	    p->host.trace_bytes, &limits, &engine);
+	open_trace(&r, p);
 	while (smlm_trace_next(&r, &rec) == SMLM_TRACE_STATUS_RECORD) {
 		if (rec.kind != SMLM_TRACE_KIND_ROUND &&
 		    rec.kind != SMLM_TRACE_KIND_DISPATCH &&
@@ -280,6 +298,43 @@ same_sequence(const play_t *a, const play_t *b)
 	    memcmp(a->decisions, b->decisions, sizeof(a->decisions)) == 0);
 }
 
+/*
+ * Whether two records are one, the options that init records aside: they name
+ * the mode.
+ */
+static bool
+same_record(const smlm_trace_record_t *a, const smlm_trace_record_t *b)
+{
+	const size_t options_end = SMLM_TRACE_INIT_OPTIONS_OFFSET +
+	    SMLM_TRACE_INIT_OPTIONS_SIZE;
+
+	if (a->kind != b->kind || a->fuel != b->fuel || a->length != b->length)
+		return (false);
+	if (a->kind != SMLM_TRACE_KIND_INIT)
+		return (memcmp(a->payload, b->payload, a->length) == 0);
+	return (memcmp(a->payload, b->payload,
+	    SMLM_TRACE_INIT_OPTIONS_OFFSET) == 0 &&
+	    memcmp(a->payload + options_end, b->payload + options_end,
+	    a->length - options_end) == 0);
+}
+
+/* Whether the whole traces of a and b differ in the options alone. */
+static bool
+same_trace(const play_t *a, const play_t *b)
+{
+	smlm_trace_reader_t of_a, of_b;
+	smlm_trace_record_t rec_a, rec_b;
+
+	open_trace(&of_a, a);
+	open_trace(&of_b, b);
+	while (smlm_trace_next(&of_a, &rec_a) == SMLM_TRACE_STATUS_RECORD)
+		if (smlm_trace_next(&of_b, &rec_b) !=
+		    SMLM_TRACE_STATUS_RECORD || !same_record(&rec_a, &rec_b))
+			return (false);
+	return (of_a.status == SMLM_TRACE_STATUS_COMPLETE &&
+	    smlm_trace_next(&of_b, &rec_b) == SMLM_TRACE_STATUS_COMPLETE);
+}
+
 /* The end of the turn that holds the unit after fuel, UINT32_MAX for none. */
 static uint32_t
 turn_end(const play_t *p, uint32_t fuel)
@@ -340,6 +395,38 @@ test_polls_of_a_turn(smlm_unit_t *unit)
 		free(p);
 	}
 	free(steps);
+}
+
+/*
+ * One schedule charged by block and by step gives one trace, but for the
+ * options that name the mode: a stop at every fuel count of a run, behind it a
+ * grant of a step up to one of a little more than a turn, then a run to the
+ * end.
+ */
+static void
+test_trace_of_both_charging_modes(smlm_unit_t *unit)
+{
+	play_t *by_block = uncut(unit, 0);
+	play_t *by_step = smlm_unit_alloc(sizeof(*by_step));
+	uint32_t spent = by_block->spent;
+
+	for (uint32_t stop = 0; stop <= spent; stop++) {
+		for (size_t mode = 0; mode < 2; mode++) {
+			play_t *p = mode == 0 ? by_block : by_step;
+
+			begin(unit, p, options[mode]);
+			p->host.stop_from = stop;
+			SMLM_CHECK_EQ(unit, run(p, GRANT, SMLM_NEVER).reason,
+			    SMLM_RUN_STOP);
+			p->host.stop_from = NO_STOP;
+			(void)run(p, SMLM_ISA_MAXSTEP +
+			    stop % SMLM_ISA_TURN_SIZE, SMLM_NEVER);
+			finish(unit, p);
+		}
+		SMLM_CHECK(unit, same_trace(by_block, by_step));
+	}
+	free(by_step);
+	free(by_block);
 }
 
 /*
@@ -435,8 +522,54 @@ test_alarm_in_a_call(smlm_unit_t *unit)
 	free(whole);
 }
 
+#ifdef SMLM_COUNTED_LOADS
+/*
+ * The flag itself is loaded once for each poll that the rule gives, in a run
+ * to the end, and in one stopped at every fuel count of it: a call that its
+ * own poll stopped makes no load behind that poll's.
+ */
+static void
+test_one_load_a_poll(smlm_unit_t *unit)
+{
+	play_t *steps = uncut(unit, SMLM_OPTION_SINGLE_STEP), *p;
+	smlm_result_t r;
+	uint32_t at, polls;	/* the rule's last poll, and how many */
+
+	for (size_t mode = 0; mode < 2; mode++) {
+		p = smlm_unit_alloc(sizeof(*p));
+		at = 0;
+		polls = 1;
+		for (uint32_t stop = 0; stop <= steps->spent; stop++) {
+			if (at < stop) {
+				at = next_poll(steps, at);
+				polls++;
+			}
+			/* The rule's polls go on to the end of the run. */
+			SMLM_CHECK(unit, at >= stop);
+			begin(unit, p, options[mode]);
+			p->host.stop_from = stop;
+			smlm_stop_loads = 0;
+			r = run(p, GRANT, SMLM_NEVER);
+			SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_STOP);
+			SMLM_CHECK_EQ(unit, r.spent, at);
+			SMLM_CHECK_EQ(unit, smlm_stop_loads, polls);
+			finish(unit, p);
+		}
+		free(p);
+		smlm_stop_loads = 0;
+		free(uncut(unit, options[mode]));
+		SMLM_CHECK_EQ(unit, smlm_stop_loads, polls);
+	}
+	free(steps);
+}
+#endif
+
 static const smlm_unit_case_t cases[] = {
+#ifdef SMLM_COUNTED_LOADS
+	SMLM_UNIT_CASE(test_one_load_a_poll),
+#endif
 	SMLM_UNIT_CASE(test_polls_of_a_turn),
+	SMLM_UNIT_CASE(test_trace_of_both_charging_modes),
 	SMLM_UNIT_CASE(test_stop_at_every_count),
 	SMLM_UNIT_CASE(test_every_grant),
 	SMLM_UNIT_CASE(test_alarm_in_a_call),

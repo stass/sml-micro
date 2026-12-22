@@ -2008,7 +2008,9 @@ each test's comment names its seed).
   worker doubles pay by `double_fuel.h` (window, own poll, STOPPED; written
   apart from `fuel_window.h` on purpose); `test_turn` = whole turns under the
   engine (polls vs the rule computed from a single-step run, a stop at every
-  fuel count, every grant size, a deadline inside a call),
+  fuel count, every grant size, a deadline inside a call; the whole trace by
+  block = by step but `init`'s options), `test_turn_loads` = the same file over
+  an engine whose stop-flag loads are counted (`stop_loads.h`),
   `test_sched_replay` (G2 model's exported traces step by step; the
   runtime build runs the trace rows of spec/tla/run.sh, so it needs a JVM
   + `TLA_TOOLS_JAR`; cached rows copy their stored trace; data from

@@ -976,6 +976,12 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	case SMLM_ISA_RESULT_STOPPED:
 		if (spent == 0)
 			__builtin_trap();
+#ifdef SMLM_ENGINE_SEED_LOAD_AGAIN
+		/* Seeded fault: the flag is read again, unseen by the port. */
+		e->poll_point.port = &(const smlm_port_t){ .poll = NULL };
+		(void)stop_requested(&e->poll_point, smlm_fuel(0));
+		e->poll_point.port = &e->port;
+#endif
 		stop_found(run);
 		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_STOPPED,
 		    .spent = smlm_fuel(spent) });

@@ -1100,10 +1100,12 @@ endif()
 
 # The seeded faults of a turn as one call: test_turn over a runtime archive
 # compiled with one fault, which passes only if the named case fails on a check
-# of test_turn.c: a window wider than POLL, and an alarm armed only once the
-# first call has returned.
+# of test_turn.c: a window wider than POLL, a draw for a whole run of steps
+# under block charging, so that the polls depend on the mode, and an alarm
+# armed only once the first call has returned.
 foreach(seed_case IN ITEMS
     "FUEL_WINDOW_SEED_WIDE|test_polls_of_a_turn"
+    "STEPS_SEED_DRAW_FOR_RUN|test_trace_of_both_charging_modes"
     "ENGINE_SEED_ARM_LATE|test_alarm_in_a_call")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed_macro)
@@ -1119,6 +1121,40 @@ foreach(seed_case IN ITEMS
 	add_test(NAME ${name} COMMAND ${name} ${case})
 	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
 	    "FAIL ${case}: .*test_turn\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
+# The loads of the stop flag: test_turn over the engine's source compiled with
+# a count in the place of its atomic load (stop_loads.h).  It passes as it is,
+# and with a call's stop read again the count must fail.
+foreach(seed IN ITEMS "" LOAD_AGAIN)
+	set(name test_turn_loads)
+	set(definitions ${SMLM_DISPATCH_DEFINITION} ${SMLM_TAIL_DEFINITION})
+	if(seed)
+		string(TOLOWER "_seed_${seed}" suffix)
+		string(APPEND name ${suffix})
+		list(APPEND definitions SMLM_ENGINE_SEED_${seed})
+	endif()
+	add_library(${name}_engine OBJECT ${PROJECT_SOURCE_DIR}/src/engine.c)
+	target_include_directories(${name}_engine PRIVATE
+	    ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${name}_engine PRIVATE smlm_tables)
+	target_compile_definitions(${name}_engine PRIVATE ${definitions})
+	target_compile_options(${name}_engine PRIVATE ${SMLM_FREESTANDING}
+	    -include ${CMAKE_CURRENT_SOURCE_DIR}/stop_loads.h)
+	add_executable(${name} test_turn.c $<TARGET_OBJECTS:${name}_engine>)
+	target_compile_definitions(${name} PRIVATE SMLM_COUNTED_LOADS)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_container_samples smlm_trace_readers smlmicro)
+	add_test(NAME ${name} COMMAND ${name} test_one_load_a_poll)
+	if(seed)
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL test_one_load_a_poll: .*test_turn\\.c:[0-9]+")
+	endif()
 	if(SMLM_SANITIZE)
 		set_tests_properties(${name} PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
