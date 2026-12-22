@@ -1,0 +1,26 @@
+item(id: :datatype_replication_unread, title: "Datatype replication is a bare syntax error, and design 4 does not name it", severity: :medium) {
+  tag(name: :design).
+  tag(name: :question).
+  body(text: """
+    SML '97 has two datatype replication forms, a declaration and a specification, both written
+    `datatype t = datatype u`. Each gives a second name to a datatype that keeps its identity
+    and brings its constructors along. The grammar reads neither ("syntax error: `datatype` is
+    not expected here"), and design 4 lists replication neither among the forms kept nor among
+    those removed.
+
+    What it is needed for: two Basis structures that share one error datatype. Under `:>` a
+    `datatype` specification makes a new type at each ascription, so a structure sealed with
+    `datatype error = Short | Bad of int` cannot say that its `error` is another structure's. A
+    manifest `type error = Parse.error` says it, but exports no constructors. Without
+    replication a client matches the constructors through the structure that declares them
+    (`Parse.Short`), which works today.
+
+    Options: (a) read both forms: a declaration binds the type name and the constructors in
+    scope at the named datatype; a specification is met when the structure's type is that
+    datatype and exports it at its own identity. Names and types only, nothing for lowering.
+    (b) refuse both by name, the diagnostic proposing `type t = u` with the constructors used
+    through the structure that declares them; design 4 gains the row. Recommended: (a), which
+    SML/NJ 2026.3 reads in both places. A scope question of the language: consult, then the
+    owner.
+    """).
+}

@@ -2493,13 +2493,14 @@ let hold_binders cx span bindings =
    with; each specified type is declared, a manifest one with the
    specified definition, an abstract one with as many parameters, and an
    [eqtype] with a definition [=] admits; each specified datatype is a
-   datatype the structure declares, with exactly the constructors
-   listed, each at the type specified; each specified structure is
-   declared and matches its signature.  The ascribed structure binds only
-   what the signature specifies, at the client's forms, so a client sees
-   exactly the signature: through [:>], an abstract type or a specified
-   datatype is equal only to itself in every unification.  It binds each value to the structure's
-   own binder, each constructor that meets a value specification as a
+   datatype the structure declares, or one that an already sealed
+   structure exports, with exactly the constructors listed, each at the
+   type specified; each specified structure is declared and matches its
+   signature.  The ascribed structure binds only what the signature
+   specifies, at the client's forms, so a client sees exactly the
+   signature: through [:>], an abstract type or a specified datatype is
+   equal only to itself in every unification.  It binds each value to the
+   structure's own binder, each constructor that meets a value specification as a
    value no pattern names (Env.Constructor_value), and each constructor
    of a specified datatype as the constructor it is: a use of any of them
    is a use of the structure's own at an instance of the specified
@@ -2784,7 +2785,10 @@ let unrealized cx =
   let new_type ~name ~parameters ~admits_equality =
     let arity = List.length parameters in
     let unread = Types.generic_scheme ~arity (fun _ -> Types.tuple []) in
-    let tycon = Types.declare_abstract cx.types ~name ~admits_equality unread in
+    let tycon =
+      Types.declare_abstract cx.types ~name ~admits_equality
+        ~exports_constructors:false unread
+    in
     Types.generic_scheme ~arity (Types.constructed tycon)
   in
   {
@@ -2906,13 +2910,13 @@ let constructs (con : Constructor.t) datatype =
   | Declared owner -> Types.same_tycon (Datatype owner) (Datatype datatype)
   | Builtin _ -> false
 
-(* The datatype a type definition names, when it is one. *)
+(* The datatype a type definition names, when it is one: by the
+   datatype's own name, or by the type a signature gave it where it
+   exported the datatype through [:>]. *)
 let datatype_of (definition : Types.scheme) =
   match Types.view definition.body with
-  | Constructed { tycon = Datatype datatype; args = _ } -> Some datatype
-  | Constructed { tycon = Builtin _ | Abstract _; args = _ }
-  | Variable _ | Function _ | Tuple _ | Record _ ->
-      None
+  | Constructed { tycon; args = _ } -> Types.constructed_datatype tycon
+  | Variable _ | Function _ | Tuple _ | Record _ -> None
 
 (* The constructors a [datatype] specification lists, met in [inner], the
    structure that declares [datatype]: each listed one is a constructor
@@ -2993,14 +2997,15 @@ let seal cx env ~ascription ~structure_name ~structure_span ~held signature
      itself; through [:>], a new abstract type, named as a client names
      it, so two ascriptions of one signature are told apart in a
      diagnostic. *)
-  let client_view ~name ~admits_equality (declared : Types.scheme) =
+  let client_view ~name ~admits_equality ~exports_constructors
+      (declared : Types.scheme) =
     match (ascription : Ast.ascription) with
     | Transparent -> declared
     | Opaque ->
         let tycon =
           Types.declare_abstract cx.types
             ~name:(structure_name ^ "." ^ name)
-            ~admits_equality declared
+            ~admits_equality ~exports_constructors declared
         in
         Types.generic_scheme
           ~arity:(List.length declared.quantified)
@@ -3021,30 +3026,29 @@ let seal cx env ~ascription ~structure_name ~structure_span ~held signature
     (match Region_check.instance cx.types span [ representation ] with
     | Ok () -> ()
     | Error error -> raise (Failed error));
-    (client_view ~name ~admits_equality declared, declared)
+    ( client_view ~name ~admits_equality ~exports_constructors:false declared,
+      declared )
   in
-  (* A datatype: met by a datatype the structure declares, at its own
-     parameters, which the client sees as an abstract type is seen. *)
+  (* A datatype: met by a datatype the structure declares, or one that an
+     already sealed structure exports, which the client sees as an
+     abstract type is seen.  That the parameters are the datatype's own,
+     in their order, follows from its constructors' types
+     ([match_constructors]). *)
   let datatype ~path ~name ~parameters span =
     let declared = declared_type span path name in
     let name = qualified path name in
     match_arity span name ~declared parameters;
-    let not_a_datatype =
-      Type_error.Not_a_datatype { name; declared = declared.body }
-    in
-    let arity = List.length parameters in
     (match datatype_of declared with
-    | Some datatype when Types.arity (Datatype datatype) = arity ->
-        let itself =
-          Types.generic_scheme ~arity (Types.constructed (Datatype datatype))
-        in
-        match_schemes cx span ~declared itself parameters
-          ~mismatch:not_a_datatype
-    | Some _ | None -> fail span not_a_datatype);
+    | Some datatype
+      when Types.arity (Datatype datatype) = List.length parameters ->
+        ()
+    | Some _ | None ->
+        fail span (Not_a_datatype { name; declared = declared.body }));
     let rigid = rigid_parameters cx span parameters in
     let representation = within span (Types.apply cx.types declared rigid) in
     let admits_equality = Types.admits_equality representation in
-    (client_view ~name ~admits_equality declared, declared)
+    ( client_view ~name ~admits_equality ~exports_constructors:true declared,
+      declared )
   in
   let rec matched path = function
     | Specified_value { name; scheme; realized; variables; span } -> (

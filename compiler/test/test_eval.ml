@@ -317,7 +317,19 @@ let signatures =
        fun code r = case r of Ok n => n | Err P.Short => 1 \
        | Err (P.Bad n) => n \
        fun main () = code (P.check 42) + code (P.check 3) + code (P.check ~7)",
-      "36" ) ]
+      "36" );
+    (* A structure two levels down, its error datatype sealed twice, each
+       time with its constructors in another order. *)
+    ( "structure Outer :> sig structure A : sig structure B : sig \
+       datatype error = Bad of int | Short val check : int -> error end end \
+       end = struct structure A = struct structure B :> sig \
+       datatype error = Short | Bad of int val check : int -> error end = \
+       struct datatype error = Short | Bad of int \
+       fun check n = if n < 10 then Short else Bad n end end end \
+       fun code Outer.A.B.Short = 1 | code (Outer.A.B.Bad n) = n \
+       fun main () = code (Outer.A.B.check 3) + code (Outer.A.B.check 40)",
+      "41" ) ]
+
 
 let main_case (text, expected) =
   Alcotest.test_case text `Quick (fun () ->

@@ -57,6 +57,13 @@ let accepted_cases =
     "fun f (x as (true, _)) = x | f (false, y) = (y, y)";
     "fun f n = case n of 0 => 1 | ~1 => 2 | _ => 3";
     "fun f s = case s of \"a\" => 1 | _ => 2";
+    (* A datatype a signature specifies is matched on outside as inside,
+       sealed once or again. *)
+    "structure P :> sig datatype e = Short | Bad of int end = struct \
+     datatype e = Short | Bad of int end \
+     structure Q :> sig datatype e = Bad of int | Short end = P \
+     fun f x = case x of P.Bad n => n | P.Short => 0 \
+     fun g x = case x of Q.Bad n => n | Q.Short => 0";
     "val rec g = fn [] => 0 | _ :: rest => 1";
     "val f = fn () => 0";
     (* inner matches are checked too, and these are exhaustive *)
@@ -92,7 +99,16 @@ let redundant_clause =
 
 (* Each source and the exact diagnostics of its refusals. *)
 let refused_cases =
-  [ ( "fun f b = case b of true => 1",
+  [ ( "structure P :> sig datatype e = Short | Bad of int end = struct \
+       datatype e = Short | Bad of int end\n\
+       fun f x = case x of P.Short => 0",
+      "test.sml:2:11: " ^ missing "Bad _" );
+    ( "signature S = sig datatype e = Short | Bad of int end\n\
+       structure P : sig structure E : S end = struct structure E :> S = \
+       struct datatype e = Short | Bad of int end end\n\
+       fun f x = case x of P.E.Short => 0 | P.E.Bad n => n | P.E.Short => 1",
+      "test.sml:3:55: " ^ redundant_rule );
+    ( "fun f b = case b of true => 1",
       "test.sml:1:11: " ^ missing "false" );
     (* A guarded rule may fail on every value its pattern matches. *)
     ( "fun f b = case b of true if b => 1 | false => 0",

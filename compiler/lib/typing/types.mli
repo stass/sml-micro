@@ -278,6 +278,11 @@ val constructors : datatype -> declared_constructor list
     [index], from 0, if it has one; in constant time. *)
 val constructor_at : datatype -> int -> declared_constructor option
 
+(** [constructed_datatype tycon] is the datatype whose constructors build
+    and match the values of [tycon] where typing sees them: a datatype
+    itself, or the one an abstract type was declared to export. *)
+val constructed_datatype : tycon -> datatype option
+
 (** {1 Overloads} *)
 
 (** What gave a type an overloaded variable. *)
@@ -363,12 +368,20 @@ val declare_datatype :
   constructors:declared_constructor list ->
   datatype
 
-(** [declare_abstract cx ~name ~admits_equality representation]: a new
-    abstract type, taking as many parameters as [representation]
-    quantifies.  It admits [=] exactly when [admits_equality]; its
-    representation only [revealed_view] reads. *)
+(** [declare_abstract cx ~name ~admits_equality ~exports_constructors
+    representation]: a new abstract type, taking as many parameters as
+    [representation] quantifies.  It admits [=] exactly when
+    [admits_equality]; its representation only [reveal] and
+    [revealed_head] read.  With [exports_constructors], clients see the
+    constructors of the datatype [representation] is at the new type
+    ([constructed_datatype]). *)
 val declare_abstract :
-  cx -> name:string -> admits_equality:bool -> scheme -> tycon
+  cx ->
+  name:string ->
+  admits_equality:bool ->
+  exports_constructors:bool ->
+  scheme ->
+  tycon
 
 (** Whether [=] and [<>] admit [t]: [unit], a nullary enum, a scalar other
     than a float, or an abstract type that admits them; never a type

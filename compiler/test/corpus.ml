@@ -130,8 +130,8 @@ val s = let val*? = Err 1 in Ok 0 end
 |}
 
 let signatures =
-  {|(* Signatures: named and written in place, value and type
-   specifications, and opaque ascription of a structure and of an alias. *)
+  {|(* Signatures: named and written in place, each form of specification,
+   and both ascriptions, of a structure and of an alias. *)
 signature COUNTER =
 sig
   type t
@@ -149,6 +149,25 @@ end
 structure Pairs :> sig type ('a, 'b) p = 'a * 'b and u = int
   val swap : ('a, 'b) p -> ('b, 'a) p and k : u end = struct end
 structure E :> EMPTY = Pairs
+signature ERROR = sig datatype error = Short | Bad of int * string
+  and 'a answer = Done of 'a | Failed of error end
+signature CODEC =
+sig
+  include ERROR
+  include COUNTER EMPTY
+  structure Inner : sig structure Deep : ERROR eqtype id end
+    and Plain : EMPTY
+  include sig val decode : int -> int answer end
+end
+structure Codec : CODEC =
+struct
+  structure Inner = struct structure Deep :> ERROR = Errors type id = int end
+  structure Plain : EMPTY = struct end
+  open Errors Counter
+  fun decode n = if n < 0 then Failed (Bad (n, "low")) else Done n
+end
+fun shown e = case e of Codec.Inner.Deep.Short => 0
+  | Codec.Inner.Deep.Bad (n, _) => n
 |}
 
 (* Bit syntax: patterns with binders, pins, literals, sizes and a

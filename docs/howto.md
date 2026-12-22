@@ -503,7 +503,9 @@ each test's comment names its seed).
   re-elaborated in its `written_in`, flattened, duplicates placed at the
   `include`; a `datatype` spec = the structure's own datatype realized,
   for the client that datatype under `:` and a new `Types.Abstract` under
-  `:>` (as an abstract type), constructors checked by name set + scheme
+  `:>` (as an abstract type) that `exports` its datatype, so a later
+  signature's `datatype` spec is met by either (`Types.constructed_datatype`),
+  constructors checked by name set + scheme
   (`match_constructors`), bound as `Constructor` at the client scheme; each spec charges one work step (include chains);
   marks: every item of a structure body
   closes on its own (types + marks), except the marks of binders a value

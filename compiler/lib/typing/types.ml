@@ -177,12 +177,14 @@ and tycon = Builtin of builtin | Datatype of datatype | Abstract of abstract
    identity, drawn from the datatypes' numbering, so it is equal only to
    itself and every comparison of types keeps it apart from its
    representation.  [representation] is the structure's definition of the
-   type, which only [reveal] and [revealed_head] read. *)
+   type, which only [reveal] and [revealed_head] read.  [exports] is the
+   datatype whose constructors its signature exports with it, if any. *)
 and abstract = {
   abstract_stamp : int;
   abstract_name : string;
   admits_equality : bool;
   representation : scheme;
+  exports : datatype option;
 }
 
 and scheme = { quantified : variable list; body : t }
@@ -398,6 +400,11 @@ let tycon_name = function
   | Builtin Bits -> "bits"
   | Datatype datatype -> datatype.name
   | Abstract abstract -> abstract.abstract_name
+
+let constructed_datatype = function
+  | Datatype datatype -> Some datatype
+  | Abstract { exports; _ } -> exports
+  | Builtin _ -> None
 
 let nullary_enum datatype = datatype.enum
 
@@ -809,7 +816,8 @@ let declare_datatype cx ~name ~arity ~constructors =
     enum;
   }
 
-let declare_abstract cx ~name ~admits_equality representation =
+let declare_abstract cx ~name ~admits_equality ~exports_constructors
+    representation =
   let stamp = cx.next_stamp in
   cx.next_stamp <- stamp + 1;
   Abstract
@@ -818,6 +826,11 @@ let declare_abstract cx ~name ~admits_equality representation =
       abstract_name = name;
       admits_equality;
       representation;
+      exports =
+        (match resolve representation.body with
+        | Con { tycon; args = _ } when exports_constructors ->
+            constructed_datatype tycon
+        | Con _ | Var _ | Arrow _ | Product _ | Fields _ -> None);
     }
 
 (* The inference that raised past this point is abandoned with its

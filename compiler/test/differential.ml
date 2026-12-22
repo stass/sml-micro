@@ -2983,7 +2983,69 @@ fun count Shapes.Dot = 1
 fun main () =
   let val g = Shapes.Group [Shapes.Dot, Shapes.Box (2, 3), Shapes.Group [Shapes.Dot]] in
     Shapes.toInt (Shapes.area g) + 1000 * count g
-  end|} ) ]
+  end|} );
+    ( "an error datatype sealed twice, two structures down",
+      int,
+      {|signature ERROR = sig datatype error = Short | Bad of int | Late of int * int end
+structure Link :> sig
+  structure Frame : sig
+    structure Error : ERROR
+    type t
+    val size : t -> int
+  end
+  val read : int -> (Frame.t, Frame.Error.error) result
+end =
+struct
+  structure Frame =
+  struct
+    structure Error :> ERROR =
+      struct datatype error = Late of int * int | Short | Bad of int end
+    type t = int * int
+    fun size (from, upto) = upto - from
+  end
+  fun read n =
+    if n < 0 then Err (Frame.Error.Bad n)
+    else if n < 10 then Err Frame.Error.Short
+    else if n > 100 then Err (Frame.Error.Late (n, n - 100))
+    else Ok (1, n)
+end
+structure Open : sig structure Error : ERROR end = Link.Frame
+fun code r = case r of
+    Ok frame => Link.Frame.size frame
+  | Err Open.Error.Short => 1000
+  | Err (Open.Error.Bad n) => 10000 * n
+  | Err (Open.Error.Late (n, over)) => n * over
+fun main () =
+  code (Link.read 42) + code (Link.read 3) + code (Link.read ~2)
+  + code (Link.read 107)|} );
+    ( "a sealed datatype's parameters permuted by an abstract type",
+      int,
+      {|structure Either :> sig
+  datatype ('a, 'b) t = L of 'a | R of 'b
+end = struct datatype ('a, 'b) t = R of 'b | L of 'a end
+structure Swapped :> sig
+  type ('x, 'y) u
+  val make : 'x -> ('x, 'y) u
+  val get : (int, int) u -> int
+end =
+struct
+  type ('x, 'y) u = ('y, 'x) Either.t
+  fun make x = Either.R x
+  fun get (Either.L a) = 1000 + a
+    | get (Either.R b) = b
+end
+signature WRAPPED =
+sig
+  datatype 'a w = W of ('a, int) Swapped.u * ('a, 'a) Either.t
+end
+structure Once :> WRAPPED =
+struct datatype 'a w = W of ('a, int) Swapped.u * ('a, 'a) Either.t end
+structure Twice :> WRAPPED = Once
+fun f (Twice.W (u, Either.L n)) = Swapped.get u + n
+  | f (Twice.W (u, Either.R n)) = Swapped.get u * n
+fun main () =
+  f (Twice.W (Swapped.make 3, Either.R 5))
+  + f (Twice.W (Swapped.make 3, Either.L 5))|} ) ]
 
 (* Programs with chains of the combinators of Option and Result: [fn]s
    that the expanded bodies only apply, a [fun] passed by name, a [fn]
