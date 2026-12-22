@@ -2,7 +2,7 @@ item(id: :collector_step_figures_unmeasured, title: "The collector's step figure
   tag(name: :hypothesis).
   tag(name: :spec).
   idea(name: :collector_prices_fit_cost_floor, claim: "A price of 16 for each phase covers the dearest step under the cost floor (12 units of marking with the room test and three counter updates; 16 bitmap words counted or references updated; 8 units of the slide, chunks of 8 words with their start bits, with the last publication, the completion of the collection point and the counters); the worst board cycles of each phase's dearest step divided by R (for the slide, 8 full chunks with the ending; its 64 words written are also checked against spec/sched's most words per step once that figure exists), measured once the collector exists (M5.6) and again at B-checkpoints, settle it",
-       verdict: :untested, evidence: "").
+       verdict: :untested, evidence: "records:measurements/2026-12-22-alif-fuel-and-poll.md@1d1c420: Alif DevKit-E7 (AE302F80F55D5LE, M55-HP), eight compiled programs, everything in ITCM and DTCM, tail calls: the dearest step of a collection seen in binary-trees took 2867 cycles for its price of 16, 179.2 a unit, against 97.3 for the dearest other step seen (CALLC). It alone sets R and the longest interval between polls there.").
   body(text: """
     Design section 6 ("A step pays for advancing its cursor", "The price of the next step comes
     from its phase") gives spec/sched the units a step of each phase takes, its price, the move
