@@ -1,7 +1,7 @@
 item(id: :cheap_polls_merged_review, title: "Polls in place: what the review of the merged design leaves", severity: :medium) {
   tag(name: :design).
   body(text: """
-    records:reviews/2026-12-22-cheap-polls-merged-astra-high.md reviews the merged design of
+    records:reviews/2026-12-22-cheap-polls-merged-astra-high.md@b2139b0 reviews the merged design of
     polls in place (design 9, 11, 13, 14, 16; plan rows M2.11 to M2.14, A1.5c, N1.5c). Its
     three findings rated high are answered in the design: the delay of a scope behind due
     scopes is the ordinary stop bound and the host's next opportunity (design 14); E holds
