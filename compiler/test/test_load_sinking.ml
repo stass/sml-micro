@@ -186,6 +186,14 @@ let fixed =
         \  1 + region r limit 64 in\n\
         \    case t of E => 0 | T (a, b, _, _) => if n = a then b else b end"
       ^ called (t ^ ", 1"));
+    places "a load in an arm its object never takes" [ "load 1"; "load 0"; "load 1, load 0" ]
+      ("datatype t = E | L of int | T of t * int\n\
+        fun f (t, n : int) =\n\
+       \  case t of\n\
+       \    E => 0\n\
+       \  | T (_, b) => b\n\
+       \  | L a => (case t of E => n | L c => c | T (_, b) => a + b)"
+      ^ called "L 3, 1");
     Alcotest.test_case "the edge with the off switch" `Quick on_the_edge;
   ]
 

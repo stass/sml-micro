@@ -163,6 +163,14 @@ let written =
       \  | f (Box (a, b), x, y) =\n\
       \      let val z = if x < y then a * 3 else y in z + a - b end\n\
        fun main () = f (Box (7, 1), 1, 2) + 100 * f (Box (8, 3), 5, 4) + 10000 * f (Point, 4, 1)\n" );
+    ( "an object matched again within a case, with one for another constructor",
+      "datatype t = E | L of int | T of t * int\n\
+       fun f (t, n : int) =\n\
+      \  case t of\n\
+      \    E => 0\n\
+      \  | T (_, b) => b\n\
+      \  | L a => (case t of E => n | L c => c + n | T (_, b) => a + b)\n\
+       fun main () = f (L 3, 1) + 10 * f (T (E, 5), 2) + 100 * f (E, 7)\n" );
     ( "comparisons of two constants",
       "fun below (x : int) = if x < 1000 then 1 else 2\n\
        fun above (x : int) = if x > 7 then 1 else 2\n\

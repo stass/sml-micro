@@ -124,12 +124,13 @@ type cx = {
    dominators define, each found only as the very value its definition made
    and with the regions open at its definition; the regions open at the
    point, innermost first, the function's region parameter at the bottom
-   where it takes one; and the constructor that built each value a
-   dominating case tested. *)
+   where it takes one; and the constructors that dominating
+   cases tested each value for, all of which built it: of two that differ,
+   one case is never taken, and nothing it dominates runs. *)
 type scope = {
   values : (Core_name.var * Core_name.region list) Var_map.t;
   regions : Core_name.region list;
-  built : Core_ir.constructor Var_map.t;
+  built : Core_ir.constructor list Var_map.t;
 }
 
 (* Guards on types and counts *)
@@ -562,9 +563,9 @@ let expect_built cx scope span subject (constructor : Core_ir.constructor) =
     | [] | _ :: _ :: _ -> false
   in
   let tested =
-    match Var_map.find_opt subject scope.built with
-    | Some (built : Core_ir.constructor) -> built.index = constructor.index
-    | None -> false
+    List.exists
+      (fun (built : Core_ir.constructor) -> built.index = constructor.index)
+      (Option.value (Var_map.find_opt subject scope.built) ~default:[])
   in
   if not (only || tested) then
     fail Built span
@@ -1026,7 +1027,7 @@ let check_function cx (func : Ssa_ir.func) =
           regions = stacks.(label);
           built =
             (match tested.(label) with
-            | Some (subject, constructor) -> Var_map.add subject constructor scope.built
+            | Some (subject, constructor) -> Var_map.add_to_list subject constructor scope.built
             | None -> scope.built);
         }
         block.parameters

@@ -467,7 +467,7 @@ A field nothing reads is not loaded. A block parameter that is dead, a loop's th
 
 **Invariants.**
 
-- *Same values, no fault.* The SSA form has an instruction that loads one payload leaf of an object under a named constructor, which only this pass makes. The checker holds it to a constructor known to have built the object, the only one of its datatype or the one tested by a constructor case whose edge alone enters a block that dominates the load ("built"), and refuses it anywhere else.
+- *Same values, no fault.* The SSA form has an instruction that loads one payload leaf of an object under a named constructor, which only this pass makes. The checker holds it to a constructor known to have built the object, the only one of its datatype or one tested by a constructor case whose edge alone enters a block that dominates the load ("built"), and refuses it anywhere else. An inner match on the same object can have a case for another constructor, which is never taken, so a load moved into it never runs.
 - *Never more loads on a path.* Every path that ran a field's load on the edge runs it at most once. The steps, and the fuel charged for them, only fall by the loads not run and the jumps the edges no longer need; slot assignment can take a move more or less, since the object holds its slot longer and the fields theirs shorter. Effects and faults keep their order: a load has neither, so no path's faults change.
 - *Attribution.* A load keeps the span of the switch whose edge it left, so a stop, a listing and a profile name the match as before (section 17).
 - *No trivial parameter.* The pass adds no parameter, and changes an argument only to a copy of the same field's load, so it leaves none (below, "Trivial parameters").
