@@ -1,0 +1,16 @@
+item(id: :addresses_out_of_form_vocabulary, title: "A canonical form that cannot name an address makes binding one comparison of bytes", severity: :low) {
+  tag(name: :simplify).
+  tag(name: :design).
+  body(text: """
+    Since only a type that crosses a route has a canonical form (design 12), no form the
+    compiler writes holds a `pid`, a `service` or a `replyTo`. spec/codec still lets a form
+    name them and gives a binding the outcome `address_on_route` (codec.dl, `holds_address`,
+    `crosses_address`; spec/budget's load rule of that name; design 10, "The bindings" and its
+    Alternatives; design 14, SMLM_ERR_CATALOG). Taking the three out of the leaves a form may
+    name refuses such a form by the form rules (leaf_type_unknown) when its image is admitted,
+    and the binding decision becomes equality of bytes with one refusal.
+    records:reviews/2026-12-22-message-types-opus-max.md@bca9926 (The split and the readings, Move); the other review keeps the
+    refusal of an address at every depth before forms are compared, which this still gives.
+    """).
+  idea(name: :form_without_address_leaves, claim: "Removing the address leaves from a form's vocabulary removes holds_address, crosses_address, the outcome address_on_route and its load rule, with every hand-built form that holds an address still refused; settled by the spec's cases and forbidden samples after the change", verdict: :untested, evidence: "").
+}

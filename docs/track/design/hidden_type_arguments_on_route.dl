@@ -1,0 +1,28 @@
+item(id: :hidden_type_arguments_on_route, title: "Whether a datatype with a type argument no payload shows crosses a route", severity: :medium) {
+  tag(name: :question).
+  tag(name: :design).
+  body(text: """
+    `datatype 'a tag = Tag of int`: `u8 tag` and `u16 tag` are two types to the type checker and
+    hold the same values. Inside an app both are sendable and static typing tells them apart
+    (compiler/test/test_sendable.ml, "a type argument no value holds"). Across a route the
+    canonical form is all two apps compare. Design 12 ("Routes between apps", "Risks and open
+    questions") is written for either answer; plan row M8.5g implements it.
+    Options:
+    (a) No form: such a datatype is refused in a route's message type, as an abstract type is,
+    with a diagnostic that names the parameter and says to declare one datatype for each
+    meaning. Cost: one test of a declaration (a parameter that occurs in no constructor's
+    payload), one diagnostic, one negative test. A wider refusal, which can be lifted later.
+    (b) Ignore: the form is that of the payloads and shows no argument. No mechanism at all;
+    `meters tag` binds to `feet tag` without a word, and a protocol that needs the distinction
+    declares two datatypes.
+    (c) Name the arguments in the form: rejected by both reviewers (an argument may be a
+    function or a recursive type that no form can write, and the grammar grows for nodes no
+    codec reads).
+    The reviewers differ: records:reviews/2026-12-22-message-types-opus-max.md@bca9926 (One type on the wire) recommends (a),
+    records:reviews/2026-12-22-message-types-astra-high.md@bca9926 (Phantom arguments) recommends (b).
+    Recommendation: (a). The owner decided on 22 December 2026 that an abstract type does not
+    cross a route (design 20); this is the same case, a distinction the type system makes and
+    the form cannot show, and a refusal can be lifted later while a binding cannot be withdrawn.
+    """).
+  asks(question: "A datatype whose type argument appears in no payload (u8 tag against u16 tag): refuse it in a message between apps, as abstract types now are (recommended), or let it cross with the argument ignored, so that the two bind?").
+}

@@ -1,5 +1,6 @@
 item(id: :text_and_bits_in_messages, title: "Whether a string or a bits value can travel in a message", severity: :medium) {
   tag(name: :design).
+  closed(as: :done, note: "Decided on 22 December 2026 (design 20, Decisions recorded; records:reviews/2026-12-22-message-types-opus-max.md@bca9926, records:reviews/2026-12-22-message-types-astra-high.md@bca9926): a string is sendable everywhere, its bytes checked by the sender's sizing walk and never judged by a decode, with a codec entry of its own; a bits value stays refused, with a diagnostic that names what to send instead. Design 12 states both; the sendable check changes with plan row M8.5b, the walk with M8.5d, the specs with codec_spec_after_message_types.").
   body(text: """
     Design 12 ("Sendable types") lists bytes and neither string nor bits, so the sendable check
     refuses both and names String.toBytes for a text. A bits value needs a wire form of its own:
@@ -10,5 +11,5 @@ item(id: :text_and_bits_in_messages, title: "Whether a string or a bits value ca
     string inside its app only, as an address is; a string everywhere, validated by the decode.
     Accepting more narrows a refusal, so no program written for the present rule changes.
     """).
-  idea(name: :string_inside_its_app, claim: "Programs send text between their own processes often enough that String.toBytes at the send and a validating String.fromBytes at the receive are a cost they notice; settled by the messaging examples and the protocol patterns of M8.11", verdict: :untested, evidence: "").
+  idea(name: :string_inside_its_app, claim: "Programs send text between their own processes often enough that String.toBytes at the send and a validating String.fromBytes at the receive are a cost they notice; settled by the messaging examples and the protocol patterns of M8.11", verdict: :inconclusive, evidence: "Not measured: the owner decided on 22 December 2026 that a string is sent everywhere, before the messaging examples of M8.11 exist").
 }

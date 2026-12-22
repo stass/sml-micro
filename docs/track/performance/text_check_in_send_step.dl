@@ -1,0 +1,12 @@
+item(id: :text_check_in_send_step, title: "What the UTF-8 check of a text adds to a send and to the longest message step", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    The sizing walk checks the bytes of every `string` it sends (design 12, "Send is atomic"),
+    one more pass over at most the app's message limit, in the price of every send of a type
+    that holds a text (a send is priced by its type) and in the longest message step
+    (message_step_fits). Estimated, not measured: 2 cycles a byte for ASCII, 8 to 10 for the
+    worst mix (records:reviews/2026-12-22-message-types-opus-max.md@bca9926, Text). If it matters, a send that cannot leave its
+    app (to a `pid`, a reply, a spawn argument) can be priced without the check.
+    """).
+  idea(name: :text_check_is_cheap, claim: "The check of the longest text of a type neither moves a board's R nor adds more than a tenth to the price of a send of that type; settled by the board measurement of the longest message step with a text at the message limit, on each board", verdict: :untested, evidence: "").
+}

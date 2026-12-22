@@ -1,0 +1,10 @@
+item(id: :budget_four_app_case_slots, title: "Three message types of spec/budget's four-app case are reported past nine slots", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    records:reviews/2026-12-22-message-types-opus-max.md@bca9926 (Risks, ranked: Stale case) reports that three message types of
+    spec/budget/cases/demo_four_apps.dl take 10, 12 and 16 slots, above the nine a sendable
+    type may take (design 12; spec/codec `sendable_slots`). Not verified here: the case states
+    forms and largest encodings, not slots. Check each type with the sendable check once the
+    case's types are written as source (plan row M8.3d), and restructure the three.
+    """).
+}

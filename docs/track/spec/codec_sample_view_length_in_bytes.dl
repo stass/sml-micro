@@ -1,0 +1,16 @@
+item(id: :codec_sample_view_length_in_bytes, title: "spec/codec's samples and decoder put a byte count where a view holds its length in bits", severity: :high) {
+  tag(name: :spec).
+  body(text: """
+    A view is an owner, a bit offset and a bit length (design 6; design 7, Interfaces). The
+    independent decoder of spec/codec/test_codec.rb writes the count of bytes into the third
+    slot of a decoded `bytes` (`out.push(ref(k), "00000000", format("%08x", n))`), and the
+    sample `blob_abc` of cases/vectors.dl expects `@0000000 00000000 00000003` for three bytes,
+    where the view's length is 24 bits, 00000018. A C decoder written to the corpus would give
+    every received `bytes` an eighth of its length, and a round trip against the same decoder
+    would pass. Fix the decoder, every sample with a `bytes` and README "A view decodes as its
+    byte string's reference, offset 0 and its length" (say: in bits); add a test that reads a
+    decoded view by byte operations. Before plan row M8.5e. spec/codec README, Findings 14.
+    records:reviews/2026-12-22-message-types-astra-high.md@bca9926 (The independent decoder returns a byte count in a bit-length slot).
+    Confirmed by reading the design, the decoder and the sample; runtime/src/steps.h was not read.
+    """).
+}

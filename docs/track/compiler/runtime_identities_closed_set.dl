@@ -1,0 +1,15 @@
+item(id: :runtime_identities_closed_set, title: "Nothing holds the Basis to declaring a token or a handle as a type without constructors", severity: :medium) {
+  body(text: """
+    Design 12 ("Sendable types"): a token, a capability or a handle is never a sealed number
+    but a type of its own without a constructor, which the sendable check refuses by that
+    (compiler/lib/lower/sendable.ml, `Runtime_value`). The rule is a convention of whoever
+    writes the Basis: a token sealed over `u32` is sendable inside its app as a `u32`, with no
+    finding, and would then be used in another incarnation. Across a route the refusal of
+    abstract types covers it. Wanted: the set of runtime identities closed in one place, the
+    compiler's recognized type constructors, and a check that no signature of the Basis seals
+    a scalar for a type the runtime gives meaning to; a user datatype of the same name gains
+    nothing.
+    records:reviews/2026-12-22-message-types-opus-max.md@bca9926 (Missing); records:reviews/2026-12-22-message-types-astra-high.md@bca9926 (Keep runtime-only types
+    constructorless).
+    """).
+}

@@ -1,0 +1,25 @@
+item(id: :vectors_of_elements_without_wire_bytes, title: "Whether a vector whose elements have no wire bytes stays sendable", severity: :medium) {
+  tag(name: :question).
+  tag(name: :design).
+  body(text: """
+    A `unit vector`, or a vector of a datatype of one nullary constructor, is on the wire its
+    count alone. Design 12 ("One codec") has every walk treat such a repetition in constant
+    work, spec/codec states the case in its rules and figures, and the corpus holds a vector of
+    2^31 - 1 elements in four bytes. The receiver's decode is constant work; a receiver that
+    then walks the vector spends that many steps of its own fuel on four bytes of a peer's.
+    Options:
+    (a) Refuse such a vector in a message, inside an app and across a route, with a diagnostic
+    that says to send the count as an `int`. Removes the clause from design 12, the case from
+    both walks, from the sendable check and from spec/codec, and the corpus record. A wider
+    refusal: compiler/test/test_sendable.ml accepts `mark vector` today.
+    (b) Keep it, as designed: constant work in the engine, and a receiver that walks a vector
+    it was sent pays for its own loop, as for any count a peer sends.
+    (c) Refuse across a route only: keeps the special case and adds a second rule.
+    The reviewers differ: records:reviews/2026-12-22-message-types-opus-max.md@bca9926 (Could go) recommends (a);
+    records:reviews/2026-12-22-message-types-astra-high.md@bca9926 (security pass) keeps the constant-work handling, (b).
+    Recommendation: (a): no program of the plan sends one, a count says the same, and the cut
+    removes a special case from every walk. Design 12 names what goes ("Risks and open
+    questions"). Related: zero_slot_elements_as_word, constant_unit_vector_unbudgeted.
+    """).
+  asks(question: "A vector whose elements take no bytes on the wire (a unit vector): refuse it in messages, with a diagnostic that says to send the count as an int (recommended; removes a special case from every walk), or keep it sendable as designed?").
+}

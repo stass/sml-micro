@@ -12,7 +12,7 @@ item(id: :vector_refusals_negative_tests, title: "Each refusal around vectors ne
     diagnostic.
     M8 (M8.5a): a message type holding a vector whose element holds an object (bytes vector, a
     vector of a boxed datatype), naming the bound of eight objects; a u16 vector accepted
-    (done as a check on types: test_sendable; at a program's send with M8.5g).
+    (done as a check on types: test_sendable; at a program's send with M8.5f).
     If the owner refuses the literal or the monomorphic structures
     (vector_literal_and_mono_vectors): #[ naming vector [...], and Word8Vector, IntVector and the
     others naming bytes and t vector.

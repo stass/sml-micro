@@ -1,0 +1,30 @@
+item(id: :codec_box_shape_used_twice, title: "spec/codec refuses a message that holds one boxed datatype twice", severity: :high) {
+  tag(name: :spec).
+  body(text: """
+    `box(entry:, ctor:, shape:)` in spec/codec/codec.dl is `lone per (entry, ctor), lone per
+    shape`. A shape of the image belongs to one constructor of one datatype instance
+    (compiler/lib/core/layout.mli, `subject`), and every use of a datatype in a table is an
+    entry of its own, so two uses give two `box` rows for one shape and a Duplicate finding
+    (tools/strata/LANGUAGE.md, R16). The sendable check accepts such types; no case of
+    spec/codec holds one. Design 12 (Verification) requires both cases below to be admitted;
+    spec/codec README, Findings 8.
+    Correction: key `box` by (entry, ctor) alone. What `lone per shape` meant to prevent, two
+    constructors on one shape, follows from the shape: let `shape` state its constructor's tag
+    (design 6, step 7; codec_spec_form_bytes asks for the same fact) and refuse, under
+    shape_differs, a box whose constructor number is not its shape's tag.
+    Cases to add, each asserting its complete findings (none):
+    (1) cases/twice.dl: with `datatype node = Near of u32 * u32 * u32 * u32 | Far of bytes * u32`,
+    boxed by spec/layout, the message type `{from : node, to : node}`: a root run of two
+    datatype entries, each with its own two alternatives and runs, both entries' constructor 0
+    naming one shape and both entries' constructor 1 naming another; samples for Near/Near and
+    Near/Far, with the two objects in the order the decode opens them.
+    (2) in the same file a second descriptor, `node` alone as a message type, whose box rows
+    name the same two shapes.
+    Forbidden sample: (1) with the box of `to`'s constructor 1 naming the shape of constructor
+    0, refused by shape_differs alone. Seeded fault: the present key, under which (1) and (2)
+    are refused.
+    records:reviews/2026-12-22-message-types-opus-max.md@bca9926 (The split and the readings, Wrong);
+    records:reviews/2026-12-22-message-types-astra-high.md@bca9926 (Finish schema agreement before implementing the walks).
+    Confirmed by reading; no sample was run.
+    """).
+}

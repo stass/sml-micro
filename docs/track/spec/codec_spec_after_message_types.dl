@@ -1,0 +1,31 @@
+item(id: :codec_spec_after_message_types, title: "spec/codec and spec/budget lag design 12 on text, forms and what equal forms decide", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design 12 ("Sendable types", "One codec", "Send is atomic", "Routes between apps") changed
+    after the consultation on message types (records:reviews/2026-12-22-message-types-opus-max.md@bca9926,
+    records:reviews/2026-12-22-message-types-astra-high.md@bca9926); spec/codec README, Findings 9 to 13. To align, before plan row
+    M8.5b for the first three and before M8.5g for the rest:
+    (1) `string`: a counted leaf of its own with the wire form and slots of `bytes`, an entry
+    type of its own, and a form leaf `string`; a `string` vector refused as a `bytes` vector is;
+    a forbidden sample of a `string` form over a `bytes` entry (schema_wire_differs).
+    (2) A descriptor without a form is admitted: `schema_wire_differs if descriptor(id: d), not
+    describes(descriptor: d)` goes, and the rule holds a form to the table it names. The depth
+    of a table's runs needs a bound that is not the form's.
+    (3) Descriptors numbered by content: two types with one table are one descriptor.
+    (4) A form has no name of its own: `form(name:)` and its comparison go; the cases' names
+    (`t.blob`) with them.
+    (5) Names: every name of a node and every label is printable ASCII without a space; a bound
+    on the bytes of a form, as a named `bound`; a forbidden sample for each. A datatype's name
+    is the path of its declaration.
+    (6) Binding: a target mailbox that carries no form does not bind; spec/budget's
+    binding_target_unknown or a rule of its own, with its place in the load order.
+    (7) spec/budget: `message_type` is `lone per form` because "every figure of a type follows
+    from its form"; a form admits several tables with different figures (spec/codec README,
+    "A vector's shape states whether it packs"), so the figures belong to each image's
+    descriptor and a route keeps both sides' limits.
+    (8) Whether a datatype with a type argument no payload shows has a form:
+    hidden_type_arguments_on_route. Whether a vector of elements without wire bytes stays:
+    vectors_of_elements_without_wire_bytes. Which mailboxes carry a form: mailbox_open_to_routes.
+    """).
+  needs(on: :codec_box_shape_used_twice).
+}
