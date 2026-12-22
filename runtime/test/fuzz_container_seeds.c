@@ -6,7 +6,8 @@
 
 /*
  * Writes the seed corpus of the container fuzz target (fuzz_container.h),
- * every sample of container_samples.h, one new file each under the
+ * every sample of container_samples.h and an app of each program of
+ * spec/isa that fits one, with a process class, one new file each under the
  * directory its command line names.
  */
 
@@ -14,21 +15,21 @@
 #include <stdio.h>
 
 #include "container_samples.h"
+#include "smlm_admission_vectors.h"
 
+/* Writes the size bytes at image to the new file name under dir. */
 static bool
-write_seed(const char *dir, const smlm_named_sample_t *s)
+write_seed(const char *dir, const char *name, const uint8_t *image,
+    size_t size)
 {
-	uint8_t image[SMLM_SAMPLE_MAX];
 	char path[1024];
 	FILE *file;
-	size_t size;
 	int n;
 
-	size = smlm_sample_encode(&s->sample, image);
-	n = snprintf(path, sizeof(path), "%s/%s", dir, s->name);
+	n = snprintf(path, sizeof(path), "%s/%s", dir, name);
 	if (n < 0 || (size_t)n >= sizeof(path)) {
 		fprintf(stderr, "fuzz_container_seeds: path of %s too long\n",
-		    s->name);
+		    name);
 		return (false);
 	}
 	file = fopen(path, "wbx");
@@ -51,16 +52,32 @@ write_seed(const char *dir, const smlm_named_sample_t *s)
 int
 main(int argc, char *argv[])
 {
+	const smlm_class_t app = { .stack_bytes = 1024,
+	    .heap_space_bytes = 256, .scratch_bytes = 64 };
 	const smlm_named_sample_t *samples;
-	size_t count;
+	uint8_t image[SMLM_SAMPLE_MAX];
+	char name[32];
+	size_t count, size;
 
 	if (argc != 2) {
 		fprintf(stderr, "usage: fuzz_container_seeds DIRECTORY\n");
 		return (2);
 	}
 	samples = smlm_samples(&count);
-	for (size_t i = 0; i < count; i++)
-		if (!write_seed(argv[1], &samples[i]))
+	for (size_t i = 0; i < count; i++) {
+		size = smlm_sample_encode(&samples[i].sample, image);
+		if (!write_seed(argv[1], samples[i].name, image, size))
 			return (1);
+	}
+	for (size_t i = 0; i < sizeof(smlm_vectors) / sizeof(smlm_vectors[0]);
+	    i++) {
+		const smlm_vector_t *v = &smlm_vectors[i];
+
+		size = smlm_sample_app(v->code, v->code_bytes, v->table,
+		    v->table_bytes, &app, 1, image);
+		(void)snprintf(name, sizeof(name), "app_%zu", i);
+		if (size != 0 && !write_seed(argv[1], name, image, size))
+			return (1);
+	}
 	return (0);
 }

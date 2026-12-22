@@ -130,6 +130,10 @@ struct smlm_decoded {
 	bool			 prefixed;
 };
 
+static bool	classes_admitted(const smlm_sections_t *sections,
+    const smlm_code_t *code, smlm_refusal_t *refusal);
+static bool	refuse_class_size(smlm_refusal_t *refusal, uint32_t index,
+    smlm_image_class_table_rule_t rule);
 static smlm_image_constant_rule_t constant_breach(const smlm_code_t *code,
     uint32_t at, uint32_t *next);
 static uint32_t	constant_word(const smlm_code_t *code, uint32_t at);
@@ -245,7 +249,8 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 	    (sections->start_words > 0 && sections->starts == NULL))
 		return (SMLM_STARTS_TOO_SMALL);
 
-	if (!form_admitted(role, sections, &candidate, refusal) ||
+	if (!smlm_class_table_stated(sections, refusal) ||
+	    !form_admitted(role, sections, &candidate, refusal) ||
 	    !shapes_admitted(sections, &candidate, refusal) ||
 	    !constants_admitted(sections, &candidate, refusal))
 		return (SMLM_REFUSED);
@@ -266,7 +271,8 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 		}
 	}
 
-	if (!root_maps_admitted(sections, &candidate, refusal))
+	if (!root_maps_admitted(sections, &candidate, refusal) ||
+	    !classes_admitted(sections, &candidate, refusal))
 		return (SMLM_REFUSED);
 
 	/* Every table is admitted: from here on nothing refuses. */
@@ -401,6 +407,113 @@ root_maps_admitted(const smlm_sections_t *sections, smlm_code_t *code,
 			return (false);
 		}
 		previous = key;
+	}
+	return (true);
+}
+
+bool
+smlm_class_table_stated(const smlm_sections_t *sections,
+    smlm_refusal_t *refusal)
+{
+	uint32_t index;
+	smlm_class_t c;
+
+	/* The header's count is below 2^16; a larger one is refused as unequal. */
+	if ((uint64_t)sections->classes_bytes !=
+	    (uint64_t)sections->class_count * SMLM_IMAGE_PROCESS_CLASS_SIZE) {
+		*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_CLASS_TABLE,
+		    .class_table = { .rule =
+		    SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_TABLE_SIZE } };
+		return (false);
+	}
+	for (index = 0; index < sections->class_count; index++) {
+		c = smlm_class_at(sections, index);
+		if ((c.stack_bytes | c.heap_space_bytes | c.scratch_bytes) %
+		    SMLM_IMAGE_WORD_BYTES != 0)
+			return (refuse_class_size(refusal, index,
+			    SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_SIZE_MISALIGNED));
+	}
+	for (index = 0; index < sections->class_count; index++) {
+		c = smlm_class_at(sections, index);
+		if (c.stack_bytes == 0 || c.heap_space_bytes == 0)
+			return (refuse_class_size(refusal, index,
+			    SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_SIZE_ZERO));
+	}
+	return (true);
+}
+
+/* Refuses the class at index by rule, and returns false. */
+static bool
+refuse_class_size(smlm_refusal_t *refusal, uint32_t index,
+    smlm_image_class_table_rule_t rule)
+{
+	*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_CLASS_TABLE,
+	    .class_table = { .rule = rule, .names_class = true,
+	    .class_index = index } };
+	return (false);
+}
+
+smlm_class_t
+smlm_class_at(const smlm_sections_t *sections, uint32_t index)
+{
+	const uint8_t *at = sections->classes +
+	    (size_t)index * SMLM_IMAGE_PROCESS_CLASS_SIZE;
+
+	return ((smlm_class_t){
+	    .entry = smlm_load_le(at + SMLM_IMAGE_PROCESS_CLASS_ENTRY_OFFSET,
+	    SMLM_IMAGE_WORD_BYTES),
+	    .stack_bytes = smlm_load_le(at +
+	    SMLM_IMAGE_PROCESS_CLASS_STACK_BYTES_OFFSET, SMLM_IMAGE_WORD_BYTES),
+	    .heap_space_bytes = smlm_load_le(at +
+	    SMLM_IMAGE_PROCESS_CLASS_HEAP_SPACE_BYTES_OFFSET,
+	    SMLM_IMAGE_WORD_BYTES),
+	    .scratch_bytes = smlm_load_le(at +
+	    SMLM_IMAGE_PROCESS_CLASS_SCRATCH_BYTES_OFFSET,
+	    SMLM_IMAGE_WORD_BYTES) });
+}
+
+/*
+ * The class rules, once the code is admitted: the classes in the order of
+ * their table, each by the rules in the order of their rank.
+ */
+static bool
+classes_admitted(const smlm_sections_t *sections, const smlm_code_t *code,
+    smlm_refusal_t *refusal)
+{
+	smlm_function_t entry;
+	smlm_isa_class_rule_t rule;
+	smlm_class_t c;
+	uint32_t index;
+
+	for (index = 0; index < sections->class_count; index++) {
+		c = smlm_class_at(sections, index);
+		if (!smlm_class_starts(code, smlm_function_id(c.entry),
+		    smlm_words(c.stack_bytes / SMLM_IMAGE_WORD_BYTES), &entry,
+		    &rule)) {
+			*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_CLASS,
+			    .class = { .rule = rule, .class_index = index } };
+			return (false);
+		}
+	}
+	return (true);
+}
+
+bool
+smlm_class_starts(const smlm_code_t *code, smlm_function_id_t id,
+    smlm_words_t stack_words, smlm_function_t *entry,
+    smlm_isa_class_rule_t *rule)
+{
+	if (!smlm_code_function(code, id, entry)) {
+		*rule = SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING;
+		return (false);
+	}
+	/*
+	 * The frame is slots 0 to last_slot, and last_slot is below
+	 * SMLM_IMAGE_MAX_FRAME_SLOTS.
+	 */
+	if (entry->last_slot.raw >= stack_words.raw) {
+		*rule = SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK;
+		return (false);
 	}
 	return (true);
 }

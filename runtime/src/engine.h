@@ -77,14 +77,28 @@ struct smlm_demand {
 };
 
 /*
- * What smlm_load() asks of the arenas for an image whose code section is
- * code_bytes long and whose constant section is constants_bytes long, with
- * advances when the configuration charges fuel by blocks: the loader's one
- * statement of it, which a host also reads to size the shares of its
- * configuration for the images it will load.
+ * What smlm_load() asks of the arenas for the sections of an image, with
+ * advances when the configuration charges fuel by blocks, set in *out: the
+ * loader's one statement of it, which a host also reads to size the shares
+ * of its configuration for the images it will load.  Returns SMLM_OK, or the
+ * error a load of the image gives for its class table: SMLM_ERR_IMAGE when it
+ * breaks a rule, SMLM_ERR_UNSUPPORTED for more classes than an app of this
+ * build may have (SMLM_LOADED_CLASSES), and SMLM_ERR_MEMORY for a process
+ * block too large for any arena.
  */
-smlm_demand_t	smlm_load_demand(size_t code_bytes, size_t constants_bytes,
-    bool advances);
+smlm_err	smlm_load_demand(const smlm_sections_t *sections, bool advances,
+    smlm_demand_t *out);
+
+/*
+ * What a load of this build offers, the one statement of it: an image with a
+ * byte in a section that smlm_loads_section() denies, or with more process
+ * classes than SMLM_LOADED_CLASSES, is SMLM_ERR_UNSUPPORTED, never loaded
+ * without the part that reads it.  A tool that explains the refusal asks
+ * here.
+ */
+#define	SMLM_LOADED_CLASSES	UINT32_C(1)
+
+bool		smlm_loads_section(smlm_image_section_kind_t kind);
 
 /*
  * The blocks of a demand, each aligned to SMLM_ARENA_ALIGN and cleared to
@@ -102,7 +116,7 @@ struct smlm_grant {
 /*
  * What a load admits into its app slot: the admitted code, which lies in
  * the blocks of its grant or in the image, and the app's process and its
- * stack, in the blocks, or NULL for an app without one.
+ * stack, in the blocks, or NULL for an app whose image has no class.
  */
 typedef struct smlm_admitted smlm_admitted_t;
 
@@ -156,26 +170,6 @@ smlm_ring_t	*smlm_engine_ring(smlm_engine_t *e, uint32_t queue);
 
 /* The admitted code of the app in slot, or NULL when the slot holds none. */
 const smlm_code_t *smlm_engine_app(const smlm_engine_t *e, uint32_t slot);
-
-/*
- * The test descriptor, the stopgap until process classes say
- * which processes an image starts: a function of the
- * image that becomes the body of the app's one process, with a stack of
- * stack_words words.  smlm_load() gives an app no process; the loader's
- * smlm_load_body() is smlm_load() with a body, whose process storage and
- * stack the load reserves with the rest, and whose start, the class rules
- * of the entry function and its frame included, the load makes: a body
- * that breaks one fails the load as SMLM_ERR_IMAGE.
- */
-typedef struct smlm_body smlm_body_t;
-
-struct smlm_body {
-	smlm_function_id_t	entry;
-	smlm_words_t		stack_words;
-};
-
-smlm_err	smlm_load_body(smlm_engine_t *e, const smlm_image_t *image,
-    const smlm_body_t *body);
 
 /*
  * Whether the process of the app in slot has ended, and if so the call of

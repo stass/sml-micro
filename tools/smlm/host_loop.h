@@ -73,8 +73,8 @@ enum {
 	HOST_EXIT_OUT_OF_RANGE = HOST_EXIT_BAND + 4,
 	/*
 	 * A process last ended by a fault, an app stopped by an escalation, or
-	 * a write that failed in the orderly end; this smlm has no health
-	 * report to end with it (tracker smlm_idle_end_stands_in).
+	 * a write that failed in the orderly end.  This smlm ends with it for
+	 * the first alone (tracker smlm_idle_end_stands_in).
 	 */
 	HOST_EXIT_FAILED = HOST_EXIT_BAND + 5,
 };
@@ -105,7 +105,7 @@ typedef enum host_step {
  * returned.  An idle run with no wake time ends it.  That stands in for
  * the end of a run, no app with a live process or a pending restart, which
  * the health report gives and this build does not have: it is the same
- * while the loader starts no process and the port has no transfers, and it
+ * while every process runs to its end and the port has no transfers, and it
  * is not once a process can wait in receive with no timer (tracker
  * smlm_idle_end_stands_in).
  */

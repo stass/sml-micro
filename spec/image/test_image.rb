@@ -985,4 +985,78 @@ class TestImage < Minitest::Test
     m = derived(:body_only, ["offset: 116, bytes: 10", "offset: 116, bytes: 11"])
     assert_equal [:code_section_size], m.check!.rows(:first_refusal).map(&:rule)
   end
+
+  # ---- part 8: the table of process classes ----------------------------------
+
+  CLASS_KIND = 6
+  GOOD_CLASS = { entry: 0, stack_bytes: 64, heap_space_bytes: 4096, scratch_bytes: 0 }.freeze
+
+  # cases/base.dl with a quota section of `bytes` that holds `classes`,
+  # `count` of them counted by the header.
+  def class_text(classes, count: classes.size, bytes: 16 * classes.size)
+    rows = classes.each_with_index.map do |c, x|
+      "class_entry(image: :classes, index: #{x}, #{c.map { |k, v| "#{k}: #{v}" }.join(", ")})."
+    end
+    <<~DL
+      image(id: :classes) {
+        image_header(header_bytes: 32, total_bytes: #{116 + (bytes + 3) / 4 * 4}, directory_offset: 32, section_count: 7).
+        #{((1..7).to_a - [CLASS_KIND]).each_with_index.map { |k, x| "record(index: #{x}, kind: #{k}, flags: 0, offset: 116, bytes: 0)." }.join("\n  ")}
+        record(index: 6, kind: #{CLASS_KIND}, flags: 0, offset: 116, bytes: #{bytes}).
+      }
+      class_count(image: :classes, count: #{count}).
+      #{rows.join("\n")}
+    DL
+  end
+
+  # [the first refusal of the table: its rule, then its class if it names
+  #  one; every rule the table breaks; admitted].
+  def class_verdict(...)
+    m = PROGRAM.database(text: class_text(...), name: "classes").check!
+    [m.rows(:first_class_table_refusal).map(&:rule) + m.rows(:first_class_table_refusal_at).map(&:index),
+     m.rows(:class_table_breach).map(&:rule).sort, m.rows(:classes_admitted).any?]
+  end
+
+  # A case that states an entry past the count, or leaves one out, is no case.
+  def test_class_case_rules
+    text = class_text([GOOD_CLASS])
+    { class_entry_outside_count: text.sub("index: 0, entry", "index: 1, entry"),
+      class_entry_not_stated: text.sub(/^class_entry.*$/, "") }.each do |rule, broken|
+      assert_equal [rule], PROGRAM.database(text: broken, name: "c").check.findings.map { summary(_1)[1] }, rule
+    end
+  end
+
+  def test_class_table_rules
+    assert_equal [[1, :class_table_size, :section], [2, :class_size_misaligned, :class], [3, :class_size_zero, :class]],
+                 db.check!.rows(:class_table_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
+  end
+
+  def test_class_tables_admitted
+    [[], [GOOD_CLASS], [GOOD_CLASS, GOOD_CLASS.merge(entry: 7, scratch_bytes: 4)]].each do |classes|
+      assert_equal [[], [], true], class_verdict(classes)
+    end
+  end
+
+  def test_class_table_size
+    [{ count: 0 }, { count: 2 }, { bytes: 15 }, { bytes: 20 }, { bytes: 0 }].each do |fault|
+      assert_equal [[:class_table_size], [:class_table_size], false], class_verdict([GOOD_CLASS], **fault), fault
+    end
+  end
+
+  # Each size in turn, in the second of two classes.
+  def test_class_sizes
+    %i[stack_bytes heap_space_bytes scratch_bytes].each do |size|
+      assert_equal [[:class_size_misaligned, 1], [:class_size_misaligned], false],
+                   class_verdict([GOOD_CLASS, GOOD_CLASS.merge(size => 6)]), size
+    end
+    %i[stack_bytes heap_space_bytes].each do |size|
+      assert_equal [[:class_size_zero, 1], [:class_size_zero], false],
+                   class_verdict([GOOD_CLASS, GOOD_CLASS.merge(size => 0)]), size
+    end
+  end
+
+  # The rule of lower rank comes first, at whichever class breaks it.
+  def test_class_rule_order
+    assert_equal [[:class_size_misaligned, 1], %i[class_size_misaligned class_size_zero], false],
+                 class_verdict([GOOD_CLASS.merge(stack_bytes: 0), GOOD_CLASS.merge(heap_space_bytes: 2)])
+  end
 end

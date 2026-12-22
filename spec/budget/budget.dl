@@ -116,7 +116,7 @@ load_phase(id: :bindings, rank: 8).
 # whose outcomes are `required_app_does_not_fit` and `optional_app_left_out`;
 # `forms_differ` and `address_on_route` are the outcomes of the binding
 # decision, which `route_forms_differ` checks at build for the first.
-relation load_rule(rule: symbol, phase: load_phase, rank: 1..18)
+relation load_rule(rule: symbol, phase: load_phase, rank: 1..19)
   lone per rule, lone per rank.
 load_rule(rule: :call_state, phase: :call, rank: 1).
 load_rule(rule: :selection_exceeds_app_slots, phase: :selection, rank: 2).
@@ -132,10 +132,11 @@ load_rule(rule: :route_without_one_binding, phase: :policy, rank: 11).
 load_rule(rule: :binding_without_route, phase: :policy, rank: 12).
 load_rule(rule: :figure_above_ceiling, phase: :policy, rank: 13).
 load_rule(rule: :cap_without_period, phase: :policy, rank: 14).
-load_rule(rule: :capacity_exceeded, phase: :capacity, rank: 15).
-load_rule(rule: :binding_target_unknown, phase: :bindings, rank: 16).
-load_rule(rule: :address_on_route, phase: :bindings, rank: 17).
-load_rule(rule: :forms_differ, phase: :bindings, rank: 18).
+load_rule(rule: :process_block_too_large, phase: :capacity, rank: 15).
+load_rule(rule: :capacity_exceeded, phase: :capacity, rank: 16).
+load_rule(rule: :binding_target_unknown, phase: :bindings, rank: 17).
+load_rule(rule: :address_on_route, phase: :bindings, rank: 18).
+load_rule(rule: :forms_differ, phase: :bindings, rank: 19).
 
 # The engine-wide reservations the board states in bytes.
 relation reservation_kind(id: symbol).

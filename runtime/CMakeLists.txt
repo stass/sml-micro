@@ -220,6 +220,7 @@ function(smlm_runtime_archive name)
 		${PROJECT_SOURCE_DIR}/src/interp.c
 		${PROJECT_SOURCE_DIR}/src/loader.c
 		${PROJECT_SOURCE_DIR}/src/object.c
+		${PROJECT_SOURCE_DIR}/src/process_block.c
 		${PROJECT_SOURCE_DIR}/src/ring.c
 		${PROJECT_SOURCE_DIR}/src/sched.c
 		${PROJECT_SOURCE_DIR}/src/trace_writer.c

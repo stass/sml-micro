@@ -29,8 +29,8 @@
  *
  * The admitted image is the process "yield" of spec/isa with its HALT,
  * which an app may not hold, made RET r0,1 (as in test_run.c); the image
- * the verifier refuses keeps the HALT.  smlm_load() starts no process
- * (loader.c), so the admitted image runs nothing and the engine is idle
+ * the verifier refuses keeps the HALT.  It has no
+ * process class, so the admitted image runs nothing and the engine is idle
  * from its first run.
  */
 

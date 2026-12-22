@@ -48,14 +48,15 @@
  * Its exit statuses are host_loop.h's.  It ends with HOST_EXIT_REFUSED and one
  * diagnostic, having
  * run nothing, at any refusal of steps 1 to 4; with HOST_EXIT_SUCCESS when
- * the engine is idle with nothing outstanding; with HOST_EXIT_ENDED when a
+ * the engine is idle with nothing outstanding and no process has ended by
+ * a fault; with HOST_EXIT_FAILED when one has, naming it; with
+ * HOST_EXIT_ENDED when a
  * run finds the end of the engine's time; and by the signal itself, its
  * default action restored and the signal raised again once the port is
  * quiet, at the first SIGINT or SIGTERM, so the shell that started smlm
- * sees how it ended.  This build's loader starts no process (loader.c), so
- * an image that loads runs nothing and the engine is idle from its first
- * run.  smlm offers no status from how each process ended, no exit route
- * and no orderly end (tracker smlm_idle_end_stands_in).
+ * sees how it ended.  An image with no process class loads and runs
+ * nothing.  A process's result is dropped, since smlm offers no exit route,
+ * and it has no orderly end (tracker smlm_idle_end_stands_in).
  *
  * In logical time smlm reads the schedule whole (schedule.h) before
  * anything runs, makes the engine with the configuration and tick rate of
@@ -143,8 +144,7 @@ typedef struct options {
 /* An image as read and judged: its bytes, which smlm keeps, and its path. */
 typedef struct image {
 	section_file_t	 file;
-	size_t		 code_bytes;
-	size_t		 constants_bytes;
+	smlm_sections_t	 sections;
 	const char	*path;
 } image_t;
 
@@ -168,7 +168,9 @@ static bool		 add_room(uint32_t *share, size_t bytes);
 static int		 follow(const options_t *o, const schedule_t *plan,
 			    smlm_posix_t *p, smlm_engine_t *e);
 static bool		 hold_console(void);
-static const char	*load_refusal(smlm_err err);
+static int		 idle_status(const smlm_engine_t *e,
+			    const image_t images[], size_t count);
+static const char	*fault_name(smlm_isa_fault_t fault);
 static bool		 parse_limit(const char *name, const char *text,
 			    uint64_t *out);
 static bool		 parse_options(int argc, char *argv[], options_t *o);
@@ -182,7 +184,9 @@ static bool		 say_schedule(const char *path, schedule_verdict_t v);
 static bool		 size_engine(const image_t images[], size_t count,
 			    smlm_config_t *cfg);
 static void		 say(const char *path, const char *what);
+static void		 say_load_refusal(const char *path, smlm_err err);
 static void		 say_prefix(const char *path);
+static const char	*section_name(smlm_image_section_kind_t kind);
 static void		 say_verdict(const char *path,
 			    const image_verdict_t *v);
 static void		 usage(void);
@@ -293,8 +297,7 @@ read_images(image_t images[], size_t count)
 			say_verdict(image->path, &verdict);
 			return (false);
 		}
-		image->code_bytes = verdict.code_bytes;
-		image->constants_bytes = verdict.constants_bytes;
+		image->sections = verdict.sections;
 	}
 	return (true);
 }
@@ -322,53 +325,132 @@ add_room(uint32_t *share, size_t bytes)
  * The configuration of one engine with an app slot for each image and
  * shares that hold what each load keeps and, past it, the largest working
  * memory of one admission: a load gives its working memory back, so the
- * loads that follow find the same room for theirs.
+ * loads that follow find the same room for theirs.  False with a diagnostic
+ * when an image cannot be loaded or no engine holds them all.
  */
 static bool
 size_engine(const image_t images[], size_t count, smlm_config_t *cfg)
 {
 	smlm_demand_t demand;
 	size_t scratch = 0;
+	smlm_err err;
+	bool fits;
 
-	if (count > UINT32_MAX)
-		return (false);
 	*cfg = (smlm_config_t){ .apps = (uint32_t)count };
-	for (size_t i = 0; i < count; i++) {
-		demand = smlm_load_demand(images[i].code_bytes,
-		    images[i].constants_bytes,
-		    (cfg->options & SMLM_OPTION_NO_BLOCK_CHARGING) == 0);
-		if (!add_room(&cfg->fast_bytes, demand.fast) ||
-		    !add_room(&cfg->normal_bytes, demand.normal))
+	fits = count <= UINT32_MAX;
+	for (size_t i = 0; fits && i < count; i++) {
+		err = smlm_load_demand(&images[i].sections,
+		    (cfg->options & SMLM_OPTION_NO_BLOCK_CHARGING) == 0,
+		    &demand);
+		if (err == SMLM_ERR_MEMORY) {
+			say(images[i].path, "not loaded: its process needs a "
+			    "block of 2 GiB or more, the most references span");
 			return (false);
+		}
+		if (err != SMLM_OK) {
+			say_load_refusal(images[i].path, err);
+			return (false);
+		}
+		fits = add_room(&cfg->fast_bytes, demand.fast) &&
+		    add_room(&cfg->normal_bytes, demand.normal);
 		if (demand.scratch > scratch)
 			scratch = demand.scratch;
 	}
-	return (add_room(&cfg->normal_bytes, scratch));
+	if (!fits || !add_room(&cfg->normal_bytes, scratch)) {
+		say(NULL, "the images need more memory than one engine holds");
+		return (false);
+	}
+	return (true);
 }
 
-/* Why smlm_load() refused an image the verifier admitted. */
+#define	NAME_CASE(enumerator, name)	case enumerator: return (#name);
+
 static const char *
-load_refusal(smlm_err err)
+section_name(smlm_image_section_kind_t kind)
 {
+	switch (kind) {
+	SMLM_IMAGE_SECTION_KIND_LIST(NAME_CASE)
+	}
+	return ("unknown");
+}
+
+static const char *
+fault_name(smlm_isa_fault_t fault)
+{
+	switch (fault) {
+	SMLM_ISA_FAULT_LIST(NAME_CASE)
+	}
+	return ("unknown_fault");
+}
+
+/*
+ * Why smlm_load() refused the image at path, which the verifier admitted.
+ * What a load does not offer is the loader's own statement (engine.h).
+ */
+static void
+say_load_refusal(const char *path, smlm_err err)
+{
+	const char *separator = ": ";
+
 	switch (err) {
 	case SMLM_ERR_UNSUPPORTED:
-		return ("not loaded: it needs what this build does not offer "
-		    "(unsupported): a policy, or a section beyond its code, "
-		    "function table, shapes and debug metadata");
+		say_prefix(path);
+		fprintf(stderr, "not loaded (unsupported): this build loads at "
+		    "most %lu process class of an app, and none of these "
+		    "sections", (unsigned long)SMLM_LOADED_CLASSES);
+		for (uint32_t kind = 1; kind <= SMLM_IMAGE_SECTION_KIND_COUNT;
+		    kind++)
+			if (!smlm_loads_section(
+			    (smlm_image_section_kind_t)kind)) {
+				fprintf(stderr, "%s%s", separator, section_name(
+				    (smlm_image_section_kind_t)kind));
+				separator = ", ";
+			}
+		fputc('\n', stderr);
+		return;
 	case SMLM_ERR_IMAGE:
-		return ("not loaded: the loader refused the image");
+		say(path, "not loaded: the loader refused the image");
+		return;
 	case SMLM_ERR_ARENA_OVERLAP:
-		return ("not loaded: the image shares a byte with an arena");
+		say(path, "not loaded: the image shares a byte with an arena");
+		return;
 	case SMLM_ERR_APPS:
-		return ("not loaded: every app slot holds an app");
+		say(path, "not loaded: every app slot holds an app");
+		return;
 	case SMLM_ERR_MEMORY:
 		/* smlm sized the engine for every image: a bug of smlm's. */
-		return ("not loaded: the engine has no room left for it, "
+		say(path, "not loaded: the engine has no room left for it, "
 		    "which smlm sized for every image (a bug)");
+		return;
 	default:
-		return ("not loaded: the loader gave an error of no known "
+		say(path, "not loaded: the loader gave an error of no known "
 		    "kind");
+		return;
 	}
+}
+
+/*
+ * The status of an engine that has gone idle: HOST_EXIT_FAILED when a
+ * process ended by a fault, each one named with its image and fault, and
+ * HOST_EXIT_SUCCESS otherwise.
+ */
+static int
+idle_status(const smlm_engine_t *e, const image_t images[], size_t count)
+{
+	const uint32_t *stack;
+	smlm_call_t end;
+	int status = HOST_EXIT_SUCCESS;
+
+	for (size_t i = 0; i < count; i++) {
+		if (!smlm_engine_ended(e, (uint32_t)i, &end, &stack) ||
+		    end.result != SMLM_ISA_RESULT_FAULTED)
+			continue;
+		say_prefix(images[i].path);
+		fprintf(stderr, "its process ended by a fault: %s\n",
+		    fault_name(end.fault));
+		status = HOST_EXIT_FAILED;
+	}
+	return (status);
 }
 
 /*
@@ -755,10 +837,8 @@ run_images(held_t *h, size_t count, char *const paths[])
 	if (!read_images(h->images, count))
 		return (HOST_EXIT_REFUSED);
 
-	if (!size_engine(h->images, count, &cfg)) {
-		say(NULL, "the images need more memory than one engine holds");
+	if (!size_engine(h->images, count, &cfg))
 		return (HOST_EXIT_REFUSED);
-	}
 	arena.memory_class = SMLM_MEMORY_NORMAL;
 	if (smlm_size_arenas(&arena, 1, &cfg) != SMLM_OK) {
 		say(NULL, "the images need more memory than one engine holds");
@@ -797,7 +877,7 @@ run_images(held_t *h, size_t count, char *const paths[])
 
 		err = smlm_load(e, &image, NULL, NULL);
 		if (err != SMLM_OK) {
-			say(h->images[i].path, load_refusal(err));
+			say_load_refusal(h->images[i].path, err);
 			return (HOST_EXIT_REFUSED);
 		}
 	}
@@ -814,8 +894,8 @@ run_images(held_t *h, size_t count, char *const paths[])
 		return (HOST_EXIT_REFUSED);
 	}
 
-	return (host_loop(p) == HOST_END_IDLE ? HOST_EXIT_SUCCESS :
-	    HOST_EXIT_ENDED);
+	return (host_loop(p) == HOST_END_IDLE ?
+	    idle_status(e, h->images, count) : HOST_EXIT_ENDED);
 }
 
 /*

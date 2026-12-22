@@ -27,6 +27,7 @@
 #include "container_samples.h"
 #include "defs.h"
 #include "engine.h"
+#include "process_block.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
 #include "smlmicro.h"
@@ -304,6 +305,46 @@ check_fails(smlm_unit_t *unit, smlm_config_t cfg, int before,
 	free(small.bytes);
 }
 
+/* The bytes of the stack of the apps app() makes, which holds their frame. */
+#define	SMLM_APP_STACK	1024
+
+/* program(SMALL, true) with a table of the count classes at classes. */
+static image_t
+app(const smlm_class_t *classes, size_t count)
+{
+	image_t plain = program(SMALL, true);
+	smlm_container_t c;
+	smlm_container_section_t code, table;
+	image_t image;
+
+	(void)smlm_container_read(plain.bytes, plain.size, &c);
+	code = smlm_container_section(&c, SMLM_IMAGE_SECTION_KIND_CODE);
+	table = smlm_container_section(&c, SMLM_IMAGE_SECTION_KIND_FUNCTIONS);
+	image.bytes = smlm_unit_alloc(SMLM_SAMPLE_MAX);
+	image.size = smlm_sample_app(code.bytes, code.size, table.bytes,
+	    table.size, classes, count, image.bytes);
+	free(plain.bytes);
+	return (image);
+}
+
+/* Sets the header's count of process classes, and its CRC to match. */
+static void
+recount(image_t *image, uint8_t count)
+{
+	uint8_t *crc_at = image->bytes + SMLM_IMAGE_HEADER_CRC32_OFFSET;
+	uint32_t crc = UINT32_MAX;
+
+	image->bytes[SMLM_IMAGE_HEADER_PROCESS_CLASS_COUNT_OFFSET] = count;
+	memset(crc_at, 0, 4);
+	for (size_t i = 0; i < image->size; i++) {
+		crc ^= image->bytes[i];
+		for (int bit = 0; bit < 8; bit++)
+			crc = crc >> 1 ^ (crc & 1 ? 0xedb88320u : 0);
+	}
+	for (int i = 0; i < 4; i++)
+		crc_at[i] = (uint8_t)(~crc >> 8 * i);
+}
+
 /*
  * Each reservation fails in turn, the app slot, FAST, NORMAL, and then
  * admission after everything is taken; and each check before reservation
@@ -439,6 +480,159 @@ test_load_constants(smlm_unit_t *unit)
 }
 
 /*
+ * Where the parts of a block lie: one after another, of the sizes the class
+ * states.  That the object memory takes its layout is shown by the loads
+ * below, whose start would trap.
+ */
+static void
+test_process_block_parts(smlm_unit_t *unit)
+{
+	const smlm_class_t sizes[] = {
+		{ .stack_bytes = 4, .heap_space_bytes = 4 },
+		{ .stack_bytes = 64, .heap_space_bytes = 1025 * 4,
+		    .scratch_bytes = 33 * 4 },
+	};
+	smlm_process_block_t b;
+
+	for (size_t i = 0; i < 2; i++) {
+		SMLM_CHECK(unit, smlm_process_block(&sizes[i], &b));
+		SMLM_CHECK(unit, b.objects_at ==
+		    sizeof(smlm_process_storage_t));
+		SMLM_CHECK(unit, b.stack_at - b.objects_at ==
+		    sizeof(smlm_objects_storage_t));
+		SMLM_CHECK(unit, b.memory_at - b.stack_at ==
+		    sizes[i].stack_bytes);
+		SMLM_CHECK(unit, b.bytes - b.memory_at ==
+		    b.memory_words * sizeof(uint32_t));
+		/* The word null names is the class's own. */
+		SMLM_CHECK(unit, b.memory.heap_words + 1 ==
+		    sizes[i].heap_space_bytes / 4);
+		/* The maps cover the heap space, its first word included. */
+		SMLM_CHECK(unit, b.memory.scratch_map_at -
+		    b.memory.heap_map_at == smlm_start_map_words(
+		    sizes[i].heap_space_bytes / 4));
+		SMLM_CHECK(unit, b.memory.scratch_words ==
+		    sizes[i].scratch_bytes / 4);
+	}
+}
+
+/*
+ * A block of 2^31 bytes or more is none, whichever size makes it and
+ * however the sizes add up; one word less is.
+ */
+static void
+test_process_block_limit(smlm_unit_t *unit)
+{
+	const uint32_t most = UINT32_MAX - 3;
+	const smlm_class_t past[] = {
+		{ .stack_bytes = most, .heap_space_bytes = 4 },
+		{ .stack_bytes = 4, .heap_space_bytes = most },
+		{ .stack_bytes = 4, .heap_space_bytes = 4,
+		    .scratch_bytes = most },
+		{ .stack_bytes = most, .heap_space_bytes = most,
+		    .scratch_bytes = most },
+		{ .stack_bytes = 1u << 30, .heap_space_bytes = 1u << 30 },
+	};
+	smlm_class_t c = { .stack_bytes = 4, .heap_space_bytes = 4 };
+	smlm_process_block_t b;
+
+	for (size_t i = 0; i < sizeof(past) / sizeof(past[0]); i++)
+		SMLM_CHECK(unit, !smlm_process_block(&past[i], &b));
+	SMLM_CHECK(unit, smlm_process_block(&c, &b));
+	c.stack_bytes += (uint32_t)((UINT64_C(1) << 31) - b.bytes) - 4;
+	SMLM_CHECK(unit, smlm_process_block(&c, &b));
+	SMLM_CHECK(unit, b.bytes == (UINT64_C(1) << 31) - 4);
+	c.stack_bytes += 4;
+	SMLM_CHECK(unit, !smlm_process_block(&c, &b));
+}
+
+/*
+ * What the table of process classes makes a load answer: each rule broken,
+ * more classes than a load takes, a section of another kind, and a block no
+ * arena holds.  None leaves anything reserved.
+ */
+static void
+test_load_class_refusals(smlm_unit_t *unit)
+{
+	const smlm_class_t good = { .stack_bytes = SMLM_APP_STACK,
+	    .heap_space_bytes = 64 };
+	const struct {
+		smlm_class_t	 classes[2];
+		size_t		 count;
+		smlm_err	 want;
+	} cases[] = {
+		{ { { 1, SMLM_APP_STACK, 64, 0 } }, 1, SMLM_ERR_IMAGE },
+		{ { { UINT32_MAX, SMLM_APP_STACK, 64, 0 } }, 1,
+		    SMLM_ERR_IMAGE },
+		{ { { 0, 6, 64, 0 } }, 1, SMLM_ERR_IMAGE },
+		{ { { 0, SMLM_APP_STACK, 66, 0 } }, 1, SMLM_ERR_IMAGE },
+		{ { { 0, SMLM_APP_STACK, 64, 1 } }, 1, SMLM_ERR_IMAGE },
+		{ { { 0, 0, 64, 0 } }, 1, SMLM_ERR_IMAGE },
+		{ { { 0, SMLM_APP_STACK, 0, 0 } }, 1, SMLM_ERR_IMAGE },
+		{ { good, { 0, SMLM_APP_STACK, 0, 0 } }, 2, SMLM_ERR_IMAGE },
+		{ { good, good }, 2, SMLM_ERR_UNSUPPORTED },
+		{ { { 0, UINT32_MAX - 3, UINT32_MAX - 3, UINT32_MAX - 3 } },
+		    1, SMLM_ERR_MEMORY },
+		{ { { 0, SMLM_APP_STACK, 1u << 20, 0 } }, 1,
+		    SMLM_ERR_MEMORY },
+	};
+	smlm_config_t cfg = small_config();
+	image_t image;
+
+	cfg.normal_bytes += 4096;
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		image = app(cases[i].classes, cases[i].count);
+		check_fails(unit, cfg, 0, &image, cases[i].want);
+		free(image.bytes);
+	}
+	/* The header's count and the table disagree. */
+	image = app(&good, 1);
+	recount(&image, 0);
+	check_fails(unit, cfg, 0, &image, SMLM_ERR_IMAGE);
+	recount(&image, 2);
+	check_fails(unit, cfg, 0, &image, SMLM_ERR_IMAGE);
+	free(image.bytes);
+}
+
+/*
+ * The process's block is reserved with the rest, whole or not at all: the
+ * exact share holds it, one alignment unit less refuses the load and leaves
+ * nothing.  Two apps' blocks lie apart, and nothing of the image is
+ * copied into either.
+ */
+static void
+test_load_reserves_process(smlm_unit_t *unit)
+{
+	const smlm_class_t c = { .stack_bytes = SMLM_APP_STACK,
+	    .heap_space_bytes = 1026 * 4, .scratch_bytes = 33 * 4 };
+	image_t image = app(&c, 1);
+	smlm_config_t cfg = small_config();
+	smlm_process_block_t b;
+	uint8_t *copy;
+	fixture_t f;
+	size_t kept;
+
+	SMLM_CHECK(unit, smlm_process_block(&c, &b));
+	kept = normal_kept() + round_up(b.bytes);
+	cfg.fast_bytes *= 2;
+	cfg.normal_bytes = (uint32_t)(2 * kept + scratch(SMALL));
+	copy = smlm_unit_alloc(image.size);
+	memcpy(copy, image.bytes, image.size);
+	fixture_init(unit, &f, cfg);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
+	SMLM_CHECK(unit, (const uint8_t *)smlm_engine_app(f.e, 1) -
+	    (const uint8_t *)smlm_engine_app(f.e, 0) == (ptrdiff_t)kept);
+	SMLM_CHECK(unit, memcmp(copy, image.bytes, image.size) == 0);
+	fixture_free(&f);
+
+	cfg.normal_bytes -= (uint32_t)kept + SMLM_ARENA_ALIGN;
+	check_fails(unit, cfg, 0, &image, SMLM_ERR_MEMORY);
+	free(copy);
+	free(image.bytes);
+}
+
+/*
  * The checks on the host's arguments: a null image, a policy this build
  * does not offer, and an image that shares a byte with an arena or wraps
  * the address space, refused before any byte of it is read.
@@ -480,6 +674,10 @@ test_load_refuses_arguments(smlm_unit_t *unit)
 
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_load_copies_nothing),
+	SMLM_UNIT_CASE(test_process_block_parts),
+	SMLM_UNIT_CASE(test_process_block_limit),
+	SMLM_UNIT_CASE(test_load_class_refusals),
+	SMLM_UNIT_CASE(test_load_reserves_process),
 	SMLM_UNIT_CASE(test_load_failures_leave_nothing),
 	SMLM_UNIT_CASE(test_load_share_is_exact),
 	SMLM_UNIT_CASE(test_load_constants),

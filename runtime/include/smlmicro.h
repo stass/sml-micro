@@ -287,11 +287,14 @@ smlm_err	smlm_verify(const void *image, size_t bytes, void *scratch,
 
 /*
  * Validates an app's image against policy and reserves everything it needs;
- * starts nothing.  A load that fails gives back everything it took.  This
- * build offers no policy: policy is null, and an image that needs one, or
- * any section beyond its code, function table and debug metadata, is
- * SMLM_ERR_UNSUPPORTED, as is a load after smlm_start().  The app's
- * identity is not defined, so *out is not written.
+ * starts nothing.  A load that fails gives back everything it took.  An
+ * app's process, if its image has a process class, gets its stack and its
+ * object memory in the sizes the class states, and what does not fit the
+ * NORMAL share is SMLM_ERR_MEMORY.  This build takes one image and no policy:
+ * policy is null, and an image that needs a part this build does not load, such as
+ * message schemas or a second process class, is SMLM_ERR_UNSUPPORTED, as is
+ * a load after smlm_start(); it gives an app no identity, so *out is not
+ * written.
  */
 smlm_err	smlm_load(smlm_engine_t *e, const smlm_image_t *image,
     const smlm_policy_t *policy, smlm_app_id *out);

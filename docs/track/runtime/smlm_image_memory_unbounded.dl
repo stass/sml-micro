@@ -1,0 +1,13 @@
+item(id: :smlm_image_memory_unbounded, title: "An image of a few hundred bytes can make smlm take almost 4 GiB of memory", severity: :low) {
+  tag(name: :security).
+  body(text: """
+    tools/smlm/smlm.c sizes its engine from what each image states, so one small image whose
+    class asks for just under 2 GiB, or two of them, make smlm allocate that much and the load
+    clear it; the bound on the images together (256 MiB) no longer bounds what a command line
+    costs. The user who names an image vouches for it, as for a native program (design 21), and
+    design 21 keeps a program's memory at what its manifest states, so this is a cost and no
+    hole. Decide with the host manifest (H1) whether smlm has a stated limit with a diagnostic,
+    as --limit-memory is one for a schedule, or documents the figure. Found by the review of
+    M8.3a.
+    """).
+}

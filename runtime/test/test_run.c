@@ -194,28 +194,37 @@ fixture_free(fixture_t *f)
 	free(f->fast);
 }
 
-/* The image of program v, in memory of its own. */
+/* The bytes of the heap every process of these tests has. */
+#define	HEAP_BYTES	64
+
+/* The class of process p, entered at entry. */
+static smlm_class_t
+class_of(const smlm_process_vector_t *p, uint32_t entry)
+{
+	return ((smlm_class_t){ .entry = entry,
+	    .stack_bytes = p->stack_words * (uint32_t)sizeof(uint32_t),
+	    .heap_space_bytes = HEAP_BYTES });
+}
+
+/* The image of program v with count classes, in memory of its own. */
 static image_t
-image_of(const smlm_vector_t *v)
+image_of(const smlm_vector_t *v, const smlm_class_t *classes, size_t count)
 {
 	image_t image;
 
 	image.bytes = smlm_unit_alloc(SMLM_SAMPLE_MAX);
-	image.size = smlm_sample_program(v->code, v->code_bytes, v->table,
-	    v->table_bytes, image.bytes);
+	image.size = smlm_sample_app(v->code, v->code_bytes, v->table,
+	    v->table_bytes, classes, count, image.bytes);
 	return (image);
 }
 
-/* Loads image into the next slot with the body of process p. */
+/* Loads image into the next slot. */
 static smlm_err
-load_body(fixture_t *f, const image_t *image, const smlm_process_vector_t *p,
-    uint32_t entry)
+load(fixture_t *f, const image_t *image)
 {
 	smlm_image_t host = { .bytes = image->bytes, .size = image->size };
-	smlm_body_t body = { .entry = smlm_function_id(entry),
-	    .stack_words = smlm_words(p->stack_words) };
 
-	return (smlm_load_body(f->e, &host, &body));
+	return (smlm_load(f->e, &host, NULL, NULL));
 }
 
 static const smlm_process_vector_t *
@@ -248,7 +257,7 @@ ended(const fixture_t *f, uint32_t slot)
 
 /* The image of the yield program as an app's, returning value. */
 static image_t
-app_image(uint32_t value)
+app_image_with(uint32_t value, const smlm_class_t *classes, size_t count)
 {
 	const smlm_vector_edit_t edits[] = {
 		{ .at = 1, .was = 7, .now = value },
@@ -259,21 +268,30 @@ app_image(uint32_t value)
 
 	v = smlm_vector_edited(yield_process()->program, code, sizeof(code),
 	    edits, 2);
-	return (image_of(&v));
+	return (image_of(&v, classes, count));
+}
+
+/* The same with the class of the yield process. */
+static image_t
+app_image(uint32_t value)
+{
+	const smlm_class_t c = class_of(yield_process(),
+	    yield_process()->entry);
+
+	return (app_image_with(value, &c, 1));
 }
 
 /* The fuel the yield body spends from its start to its RET, in *cost. */
 static void
 yield_cost(smlm_unit_t *unit, uint32_t *cost)
 {
-	const smlm_process_vector_t *p = yield_process();
 	smlm_result_t r;
 	fixture_t f;
 	image_t image;
 
 	fixture_init(unit, &f, 0);
 	image = app_image(7);
-	SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry), SMLM_OK);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
 	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
 	r = smlm_run(f.e, 1000, SMLM_NEVER);
 	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
@@ -289,14 +307,13 @@ yield_cost(smlm_unit_t *unit, uint32_t *cost)
 static void
 test_runs_after_start(smlm_unit_t *unit)
 {
-	const smlm_process_vector_t *p = yield_process();
 	smlm_result_t r;
 	fixture_t f;
 	image_t image;
 
 	fixture_init(unit, &f, 0);
 	image = app_image(7);
-	SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry), SMLM_OK);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
 	r = smlm_run(f.e, 1000, SMLM_NEVER);
 	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
 	SMLM_CHECK_EQ(unit, r.spent, 0);
@@ -305,7 +322,7 @@ test_runs_after_start(smlm_unit_t *unit)
 
 	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
 	/* A started engine takes no further app, and starts once. */
-	SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry),
+	SMLM_CHECK_EQ(unit, load(&f, &image),
 	    SMLM_ERR_UNSUPPORTED);
 	SMLM_CHECK(unit, smlm_engine_app(f.e, 1) == NULL);
 	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
@@ -331,7 +348,6 @@ test_runs_after_start(smlm_unit_t *unit)
 static void
 test_grants_preempt(smlm_unit_t *unit)
 {
-	const smlm_process_vector_t *p = yield_process();
 	uint32_t grant, runs, total, uncut;
 	smlm_result_t r;
 	fixture_t f;
@@ -341,7 +357,7 @@ test_grants_preempt(smlm_unit_t *unit)
 	yield_cost(unit, &uncut);
 	fixture_init(unit, &f, 0);
 	image = app_image(7);
-	SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry), SMLM_OK);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
 	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
 	grant = 1;
 	total = 0;
@@ -378,14 +394,13 @@ test_grants_preempt(smlm_unit_t *unit)
 static void
 test_stop(smlm_unit_t *unit)
 {
-	const smlm_process_vector_t *p = yield_process();
 	smlm_result_t r;
 	fixture_t f;
 	image_t image;
 
 	fixture_init(unit, &f, 0);
 	image = app_image(7);
-	SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry), SMLM_OK);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
 	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
 	smlm_request_stop(f.e);
 	r = smlm_run(f.e, 1000, SMLM_NEVER);
@@ -416,7 +431,6 @@ test_stop(smlm_unit_t *unit)
 static void
 test_deadline(smlm_unit_t *unit)
 {
-	const smlm_process_vector_t *p = yield_process();
 	smlm_result_t r;
 	fixture_t f;
 	image_t image;
@@ -426,7 +440,7 @@ test_deadline(smlm_unit_t *unit)
 	f.port.readings[1] = 60;
 	f.port.readings[2] = 100;
 	image = app_image(7);
-	SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry), SMLM_OK);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
 	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
 	r = smlm_run(f.e, 1000, 60);
 	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_DEADLINE);
@@ -449,14 +463,12 @@ test_deadline(smlm_unit_t *unit)
 
 /*
  * Two apps each run their body to its end, in single-step mode too; an
- * app loaded without a body has no process and is never run.
+ * app whose image has no process class has no process and is never run.
  */
 static void
 test_two_apps(smlm_unit_t *unit)
 {
-	const smlm_process_vector_t *p = yield_process();
-	image_t first, second;
-	smlm_image_t host;
+	image_t first, second, idle;
 	smlm_result_t r;
 	fixture_t f;
 
@@ -465,10 +477,8 @@ test_two_apps(smlm_unit_t *unit)
 	for (uint32_t options = 0; options <= SMLM_OPTION_SINGLE_STEP;
 	    options += SMLM_OPTION_SINGLE_STEP) {
 		fixture_init(unit, &f, options);
-		SMLM_CHECK_EQ(unit, load_body(&f, &first, p, p->entry),
-		    SMLM_OK);
-		SMLM_CHECK_EQ(unit, load_body(&f, &second, p, p->entry),
-		    SMLM_OK);
+		SMLM_CHECK_EQ(unit, load(&f, &first), SMLM_OK);
+		SMLM_CHECK_EQ(unit, load(&f, &second), SMLM_OK);
 		SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
 		r = smlm_run(f.e, 1000, SMLM_NEVER);
 		SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
@@ -478,13 +488,14 @@ test_two_apps(smlm_unit_t *unit)
 	}
 
 	fixture_init(unit, &f, 0);
-	host = (smlm_image_t){ .bytes = first.bytes, .size = first.size };
-	SMLM_CHECK_EQ(unit, smlm_load(f.e, &host, NULL, NULL), SMLM_OK);
+	idle = app_image_with(7, NULL, 0);
+	SMLM_CHECK_EQ(unit, load(&f, &idle), SMLM_OK);
 	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
 	r = smlm_run(f.e, 1000, SMLM_NEVER);
 	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
 	SMLM_CHECK_EQ(unit, r.spent, 0);
 	fixture_free(&f);
+	free(idle.bytes);
 	free(first.bytes);
 	free(second.bytes);
 }
@@ -498,24 +509,21 @@ static void
 test_body_refused(smlm_unit_t *unit)
 {
 	const smlm_process_vector_t *p = yield_process();
-	smlm_image_t host;
-	smlm_body_t body;
+	smlm_class_t classes[2];
 	fixture_t f;
 	image_t image;
 
+	classes[0] = class_of(p, p->entry + 1);
+	classes[1] = class_of(p, p->entry);
+	classes[1].stack_bytes = 0;
 	fixture_init(unit, &f, 0);
-	image = app_image(7);
-	SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry + 1),
-	    SMLM_ERR_IMAGE);
-	SMLM_CHECK(unit, smlm_engine_app(f.e, 0) == NULL);
-	host = (smlm_image_t){ .bytes = image.bytes, .size = image.size };
-	body = (smlm_body_t){ .entry = smlm_function_id(p->entry),
-	    .stack_words = smlm_words(0) };
-	SMLM_CHECK_EQ(unit, smlm_load_body(f.e, &host, &body),
-	    SMLM_ERR_IMAGE);
-	SMLM_CHECK(unit, smlm_engine_app(f.e, 0) == NULL);
+	for (size_t i = 0; i < 2; i++) {
+		image = app_image_with(7, &classes[i], 1);
+		SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_ERR_IMAGE);
+		SMLM_CHECK(unit, smlm_engine_app(f.e, 0) == NULL);
+		free(image.bytes);
+	}
 	fixture_free(&f);
-	free(image.bytes);
 }
 
 /*
@@ -526,14 +534,13 @@ test_body_refused(smlm_unit_t *unit)
 static void
 test_poll_requests_stop(smlm_unit_t *unit)
 {
-	const smlm_process_vector_t *p = yield_process();
 	smlm_result_t r;
 	fixture_t f;
 	image_t image;
 
 	fixture_init(unit, &f, 0);
 	image = app_image(7);
-	SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry), SMLM_OK);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
 	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
 	f.port.poll_stop = 1;
 	r = smlm_run(f.e, 1000, SMLM_NEVER);
@@ -707,7 +714,6 @@ static void
 traced_run(smlm_unit_t *unit, sink_t *sink, smlm_result_t *r,
     bool *returned_7)
 {
-	const smlm_process_vector_t *p = yield_process();
 	fixture_t f;
 	image_t image;
 
@@ -720,7 +726,7 @@ traced_run(smlm_unit_t *unit, sink_t *sink, smlm_result_t *r,
 	f.port.post_at = 2;
 	f.port.posted = events[2];
 	image = app_image(7);
-	SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry), SMLM_OK);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
 	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
 	SMLM_CHECK(unit, smlm_post_isr(f.e, 0, &events[0]));
 	SMLM_CHECK(unit, smlm_post_isr(f.e, 0, &events[1]));
@@ -838,14 +844,13 @@ test_trace_changes_nothing(smlm_unit_t *unit)
 
 	/* A stop at the poll after the first unit, from the port's poll(). */
 	{
-		const smlm_process_vector_t *p = yield_process();
 		image_t image = app_image(7);
 		smlm_result_t res;
 		fixture_t f;
 
 		*sink = (sink_t){ .cap = SINK_BYTES };
 		fixture_with(unit, &f, (smlm_config_t){ 0 }, sink);
-		SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry),
+		SMLM_CHECK_EQ(unit, load(&f, &image),
 		    SMLM_OK);
 		SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
 		f.port.poll_stop = 1;

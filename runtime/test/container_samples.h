@@ -25,6 +25,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "admission.h"
 #include "container.h"
 
 /* Room for every sample: a header, 33 records and a few sections. */
@@ -121,5 +122,16 @@ smlm_sample_t	smlm_sample_image(const uint8_t *code, uint32_t code_bytes,
  */
 size_t	smlm_sample_program(const uint8_t *code, size_t code_bytes,
     const uint8_t *table, size_t table_bytes, uint8_t out[SMLM_SAMPLE_MAX]);
+
+/* The most process classes smlm_sample_app() lays out. */
+#define	SMLM_SAMPLE_CLASSES	4
+
+/*
+ * The same image with the count classes at classes as its table of process
+ * classes, counted by its header; 0 too for more than SMLM_SAMPLE_CLASSES.
+ */
+size_t	smlm_sample_app(const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
+    size_t count, uint8_t out[SMLM_SAMPLE_MAX]);
 
 #endif

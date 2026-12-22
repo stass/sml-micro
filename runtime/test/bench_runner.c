@@ -112,6 +112,9 @@ runner(const uint8_t *bytes, size_t size)
 		return (STATUS_REFUSED);
 	}
 	sections = smlm_image_sections(&container);
+	/* The one process is ENTRY's, on the runner's memory. */
+	sections.classes_bytes = 0;
+	sections.class_count = 0;
 	sections.start_words =
 	    smlm_admission_start_words(sections.constants_bytes);
 	/* calloc(0, ...) may return NULL; one more costs nothing. */

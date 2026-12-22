@@ -66,10 +66,12 @@ struct smlm_code_storage {
 
 /*
  * The input of admission: the function table, the code section, the shape
- * section, the constant section and the root-map table, each a run of
+ * section, the constant section, the root-map table and the table of process
+ * classes with the header's count of them, each a run of
  * little-endian bytes at any address.  A shape section of no bytes holds no
  * shape, a constant section of no bytes no constant, a root-map table of no
- * bytes no map.  With them comes the storage the caller
+ * bytes no map, a class table of no bytes no class.  With them comes
+ * the storage the caller
  * lends for the constant section's start map, start_words words of it,
  * lent as the storage of admitted code is: admission writes it only once
  * the image is admitted, and admitted code reads it from then on.
@@ -101,18 +103,22 @@ struct smlm_sections {
 	const uint8_t	*shapes;
 	const uint8_t	*constants;
 	const uint8_t	*root_maps;
+	const uint8_t	*classes;
 	size_t		 table_bytes;
 	size_t		 code_bytes;
 	size_t		 shapes_bytes;
 	size_t		 constants_bytes;
 	size_t		 root_maps_bytes;
+	size_t		 classes_bytes;
+	uint32_t	 class_count;
 	uint32_t	*starts;
 	size_t		 start_words;
 };
 
 /*
  * The sections admission reads, taken from an accepted image: every
- * reader of an image hands admission the same five.  The start map is
+ * reader of an image hands admission the same six, with the header's count
+ * of process classes.  The start map is
  * the caller's to lend: starts is NULL and start_words zero.
  */
 static inline smlm_sections_t
@@ -128,13 +134,17 @@ smlm_image_sections(const smlm_container_t *image)
 	    smlm_container_section(image, SMLM_IMAGE_SECTION_KIND_CONSTANTS);
 	const smlm_container_section_t root_maps =
 	    smlm_container_section(image, SMLM_IMAGE_SECTION_KIND_ROOT_MAPS);
+	const smlm_container_section_t classes = smlm_container_section(image,
+	    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES);
 
 	return ((smlm_sections_t){ .table = table.bytes, .code = code.bytes,
 	    .shapes = shapes.bytes, .constants = constants.bytes,
 	    .root_maps = root_maps.bytes, .table_bytes = table.size,
 	    .code_bytes = code.size, .shapes_bytes = shapes.size,
 	    .constants_bytes = constants.size,
-	    .root_maps_bytes = root_maps.size });
+	    .root_maps_bytes = root_maps.size, .classes = classes.bytes,
+	    .classes_bytes = classes.size,
+	    .class_count = image->process_classes });
 }
 
 /*
@@ -186,7 +196,9 @@ typedef enum smlm_admission_outcome {
  * where it concerns one, by its shape ID; a constant rule names the byte
  * offset of a constant's header in the section, except the rule on the
  * section's size; a root-map rule names the index of an entry of the table,
- * except the rule on the table's size; an instruction rule names the
+ * except the rule on the table's size; a class-table rule names a process
+ * class by its index, except the rule on the table's size, and a class rule
+ * always names one; an instruction rule names the
  * function and the PC of the
  * instruction, which is its prefix when it has one, counted from the start
  * of the code section.
@@ -197,6 +209,8 @@ typedef enum smlm_refusal_kind {
 	SMLM_REFUSAL_SHAPE,
 	SMLM_REFUSAL_CONSTANT,
 	SMLM_REFUSAL_ROOT_MAP,
+	SMLM_REFUSAL_CLASS_TABLE,
+	SMLM_REFUSAL_CLASS,
 } smlm_refusal_kind_t;
 
 typedef struct smlm_refusal smlm_refusal_t;
@@ -234,8 +248,46 @@ struct smlm_refusal {
 			bool			 names_entry;
 			uint32_t		 entry;
 		} root_map;
+		/* kind SMLM_REFUSAL_CLASS_TABLE */
+		struct {
+			smlm_image_class_table_rule_t rule;
+			bool			 names_class;
+			uint32_t		 class_index;
+		} class_table;
+		/* kind SMLM_REFUSAL_CLASS */
+		struct {
+			smlm_isa_class_rule_t	 rule;
+			uint32_t		 class_index;
+		} class;
 	};
 };
+
+/*
+ * A process class as its entry of the class table states it: the function
+ * its process starts at, and the bytes of the process's stack, heap space
+ * and scratch.
+ */
+typedef struct smlm_class smlm_class_t;
+
+struct smlm_class {
+	uint32_t	entry;
+	uint32_t	stack_bytes;
+	uint32_t	heap_space_bytes;
+	uint32_t	scratch_bytes;
+};
+
+/*
+ * The rules on the class table that need nothing but the table and its
+ * count, by rank, each at the least class that breaks it: a load judges them
+ * before it reserves anything, and smlm_admit() before every other rule.
+ * Returns false with *refusal set to the first broken.
+ */
+bool		smlm_class_table_stated(const smlm_sections_t *sections,
+    smlm_refusal_t *refusal);
+
+/* The class at index, below the count of a table that passed those rules. */
+smlm_class_t	smlm_class_at(const smlm_sections_t *sections,
+    uint32_t index);
 
 /*
  * A function of admitted code, from its word in the function table: the PC
@@ -274,11 +326,15 @@ size_t		smlm_admission_start_words(size_t constants_bytes);
 /*
  * Admits the sections in the role.  Returns SMLM_ADMITTED with *code set
  * to the admitted code, written into *storage; SMLM_REFUSED with *refusal
- * set to the first rule the input breaks: the rules on form by rank, then
+ * set to the first rule the input breaks: the rules on the class table by
+ * rank, each at the least class that breaks it, then the rules on form by
+ * rank, then
  * the shape rules by rank, each at the least shape ID that breaks it, then
  * the constant rules of admission by rank, each at the least offset that
  * breaks it, then the functions in table order, the first pass before the
- * second, the lowest PC and the instruction rule of lowest rank; or
+ * second, the lowest PC and the instruction rule of lowest rank, then the
+ * root-map rules by rank, then the classes in table order, each by the class
+ * rule of lowest rank; or
  * SMLM_SCRATCH_TOO_SMALL, SMLM_ADVANCES_TOO_SMALL or SMLM_STARTS_TOO_SMALL,
  * in that order.  Admitted code has advances, written into the
  * advance_count entries at advances, exactly when advances is not NULL, and
@@ -441,6 +497,16 @@ bool		smlm_element_size(const smlm_description_t *d, uint32_t count,
  */
 bool		smlm_code_function(const smlm_code_t *code,
     smlm_function_id_t id, smlm_function_t *function);
+
+/*
+ * Whether a process may start at function id of the code on a stack of
+ * stack_words words, with no argument: fills *entry with the function, or
+ * returns false with *rule the class rule of lowest rank it breaks.  The
+ * one judge of those rules, for a class in an image and for a start.
+ */
+bool		smlm_class_starts(const smlm_code_t *code, smlm_function_id_t id,
+    smlm_words_t stack_words, smlm_function_t *entry,
+    smlm_isa_class_rule_t *rule);
 
 /*
  * Fills *function with the function whose code holds pc and returns true,

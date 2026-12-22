@@ -132,6 +132,24 @@ root_map_rule_name(smlm_image_root_map_rule_t rule)
 }
 
 static const char *
+class_table_rule_name(smlm_image_class_table_rule_t rule)
+{
+	switch (rule) {
+	SMLM_IMAGE_CLASS_TABLE_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_class_table_rule");
+}
+
+static const char *
+class_rule_name(smlm_isa_class_rule_t rule)
+{
+	switch (rule) {
+	SMLM_ISA_CLASS_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_class_rule");
+}
+
+static const char *
 reason_name(smlm_isa_reason_t reason)
 {
 	switch (reason) {
@@ -150,13 +168,11 @@ verifier_rule_name(smlm_isa_verifier_rule_t rule)
 }
 
 /*
- * The verdict on code that admission admitted, of a code section of
- * code_bytes: the verifier's checks at build (verifier.h), with scratch of
- * their own.
+ * The verdict on code that admission admitted: the verifier's checks at
+ * build (verifier.h), with scratch of their own.
  */
 static image_verdict_t
-verified(const smlm_code_t *admitted, size_t code_bytes,
-    size_t constants_bytes)
+verified(const smlm_code_t *admitted)
 {
 	image_verdict_t v = { .kind = IMAGE_REFUSED, .unverified = true };
 	size_t scratch_bytes;
@@ -170,9 +186,7 @@ verified(const smlm_code_t *admitted, size_t code_bytes,
 		    .unjudged = "out of memory" });
 	switch (smlm_verify_code(admitted, scratch, scratch_bytes, &v.breach)) {
 	case SMLM_VERIFIED:
-		v = (image_verdict_t){ .kind = IMAGE_ADMITTED,
-		    .code_bytes = code_bytes,
-		    .constants_bytes = constants_bytes };
+		v = (image_verdict_t){ .kind = IMAGE_ADMITTED };
 		break;
 	case SMLM_BREACHED:
 		break;
@@ -223,8 +237,9 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 	    &storage, &admitted, &v.refusal)) {
 	case SMLM_ADMITTED:
 		free(scratch);
-		v = verified(admitted, sections.code_bytes,
-		    sections.constants_bytes);
+		v = verified(admitted);
+		if (v.kind == IMAGE_ADMITTED)
+			v.sections = smlm_image_sections(&image);
 		free(starts);
 		return (v);
 	case SMLM_REFUSED:
@@ -233,6 +248,8 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 		case SMLM_REFUSAL_SHAPE:
 		case SMLM_REFUSAL_CONSTANT:
 		case SMLM_REFUSAL_ROOT_MAP:
+		case SMLM_REFUSAL_CLASS_TABLE:
+		case SMLM_REFUSAL_CLASS:
 		case SMLM_REFUSAL_INSTRUCTION:
 			break;
 		default:
@@ -310,6 +327,20 @@ image_verdict_put(FILE *stream, const image_verdict_t *v)
 		if (v->refusal.root_map.names_entry)
 			fprintf(stream, ", map entry %lu",
 			    (unsigned long)v->refusal.root_map.entry);
+		return;
+	}
+	if (v->refusal.kind == SMLM_REFUSAL_CLASS_TABLE) {
+		fprintf(stream, "refused: %s",
+		    class_table_rule_name(v->refusal.class_table.rule));
+		if (v->refusal.class_table.names_class)
+			fprintf(stream, ", process class %lu", (unsigned long)
+			    v->refusal.class_table.class_index);
+		return;
+	}
+	if (v->refusal.kind == SMLM_REFUSAL_CLASS) {
+		fprintf(stream, "refused: %s, process class %lu",
+		    class_rule_name(v->refusal.class.rule),
+		    (unsigned long)v->refusal.class.class_index);
 		return;
 	}
 	if (v->refusal.kind == SMLM_REFUSAL_SHAPE) {

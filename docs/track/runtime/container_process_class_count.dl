@@ -1,4 +1,5 @@
 item(id: :container_process_class_count, title: "Nothing checks the header's count of process classes against the quota section", severity: :medium) {
+  closed(as: :done, note: "The container reader hands the count on, and spec/image's class_table_size, run by admission, the verifier and the load before it reserves, refuses a table whose size is not that of the count. test_admission test_class_rules, test_load test_load_class_refusals.").
   body(text: """
     Design 10 puts a process class count in the header (offset 24) and lists the classes in the
     quota section (kind 6). The container reader (runtime/src/container.c) checks neither and

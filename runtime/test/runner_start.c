@@ -244,6 +244,10 @@ print_refusal(const smlm_refusal_t *refusal)
 			printf("refused at admission: %s\n",
 			    root_map_rule_name(refusal->root_map.rule));
 		return;
+	case SMLM_REFUSAL_CLASS_TABLE:
+	case SMLM_REFUSAL_CLASS:
+		/* The runners name the entry themselves and hand on no class. */
+		break;
 	}
 	/* A kind admission does not give: say so, never a rule it did not. */
 	printf("refused at admission: unknown refusal kind %d\n",

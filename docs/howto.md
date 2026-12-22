@@ -1847,17 +1847,18 @@ each test's comment names its seed).
   configured share, not the arena), taken cleared (FAST w/o arena ->
   NORMAL, scratch last), `fill` runs, failure -> marks restored + no
   slot, success -> scratch given back + slot holds `smlm_admitted_t`
-  (code, process, stack); no other reserver; test descriptor
-  `smlm_load_body(e, image, body{entry, stack_words})` = load + one
-  process (storage NORMAL, stack FAST, started at load; class rule ->
-  IMAGE), `smlm_engine_ended(e, slot, &call, &stack)` = how tests read
+  (code, process, stack); no other reserver; an app's process = its image's
+  one process class (`smlm_class_t`, `admission.h`), its block laid out by
+  `process_block.{h,c}` (records, stack, object memory; pure, < 2^31 bytes)
+  in NORMAL, started at load, `smlm_engine_ended(e, slot, &call, &stack)` = how tests read
   the result (stopgap, `host_learns_app_end`); test `test_run.c`; `smlm_engine_app(e, slot)`; `smlm_init` checks copies of cfg,
   port, descriptors (stored = checked); `loader.c` = M2.4b `smlm_load`:
-  image outside arenas -> container -> no policy, sections 3-7 empty
-  (else UNSUPPORTED) -> funnel w/ admission (app role, advances in FAST
+  image outside arenas -> container -> no policy, only sections
+  `smlm_loads_section()` offers, class table, at most
+  `SMLM_LOADED_CLASSES` (else UNSUPPORTED) -> funnel w/ admission (app role, advances in FAST
   when charging) as fill; code borrowed from image (no copy); `*out` not
-  written (G8a); test `test_load.c` (images: `smlm_sample_program` in
-  `container_samples.c`); `ring.{h,c}` = a queue's ring (design 14 "The
+  written (G8a); test `test_load.c` (images: `smlm_sample_program`,
+  `smlm_sample_app` w/ classes in `container_samples.c`); `ring.{h,c}` = a queue's ring (design 14 "The
   queues"): shared words published/released/lost (C11 atomics, no RMW in
   a handler) + engine-only `admitted`; index arithmetic = pure inline
   `smlm_ring_has_room`/`_slot`/`_admissible` in ring.h (CBMC harness
@@ -2639,14 +2640,14 @@ each test's comment names its seed).
   exit-route values below it pass through (`host_exit_status()`, design
   21 "Exit statuses"); never write a status numeral elsewhere. Limit defaults = `LIMIT_*` in smlm.c. Hosted C over `smlmicro.h` + POSIX
   port + `src/engine.h` (`smlm_load_demand()`, the loader's own statement
-  of a load's room, sizes the config's shares). Built by the RT CMake as
+  of a load's room from the image's sections, sizes the config's shares). Built by the RT CMake as
   `$BUILD/runtime/<plain|sanitize>/smlm`. Order: hold closed fds 0-2 on
   `/dev/null`; read each file via `section_read` under min(`image_cap`,
   total left of 256 MiB) + 1; judge w/ `image_judge` (role app); one NORMAL
   arena (NORMAL + FAST figures); create real port, `smlm_posix_init`,
   `smlm_load` each, `smlm_start`, catch SIGINT/SIGTERM, loop. Exit 0 idle
-  (`SMLM_RUN_IDLE`, wake `SMLM_NEVER`; this loader starts no process, so
-  every image ends idle at once), 1 `SMLM_RUN_ENDED`, 2 refused (usage,
+  (`SMLM_RUN_IDLE`, wake `SMLM_NEVER`), `HOST_EXIT_FAILED` + a line naming
+  the fault when a process faulted (`idle_status`), 1 `SMLM_RUN_ENDED`, 2 refused (usage,
   file, verifier, load, setup; one `smlm: PATH: why` line), first signal ->
   default action, everything released, re-raised; second signal -> dies at
   once. `run()` acquires into a `held_t`, returns the status; `main()` then

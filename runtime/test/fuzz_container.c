@@ -14,6 +14,13 @@
  *     on the alignment and disjoint, so no reader of a section can be led
  *     outside the image or into another section;
  *   - the answer is the same on a second read.
+ *
+ * Then it loads the image, its CRC corrected so that the engine that makes
+ * the inputs reaches past it, starts it and runs it on a little fuel, and
+ * aborts where the loader breaks a promise of smlmicro.h:
+ *
+ *   - a refused load leaves the engine's tables as they were;
+ *   - no byte of the image is written, whatever its process does.
  */
 
 #include <stdint.h>
@@ -21,8 +28,102 @@
 #include <string.h>
 
 #include "container.h"
+#include "defs.h"
+#include "engine.h"
 #include "fuzz_container.h"
 #include "smlm_image.h"
+#include "smlmicro.h"
+
+/* The shares of the engine an input is loaded into, its runs and their fuel. */
+#define	FAST_SHARE	16384u
+#define	NORMAL_SHARE	32768u
+#define	RUNS		4
+#define	RUN_FUEL	2048u
+
+static uint64_t
+now_zero(void *ctx SMLM_UNUSED)
+{
+	return (0);
+}
+
+static void
+alarm_none(void *ctx SMLM_UNUSED, uint64_t at SMLM_UNUSED)
+{
+}
+
+/* Writes the CRC of the image of size bytes, at least a header, in place. */
+static void
+correct_crc(uint8_t *image, size_t size)
+{
+	uint8_t *at = image + SMLM_IMAGE_HEADER_CRC32_OFFSET;
+	uint32_t crc = UINT32_MAX;
+
+	memset(at, 0, SMLM_IMAGE_HEADER_CRC32_SIZE);
+	for (size_t i = 0; i < size; i++) {
+		crc ^= image[i];
+		for (int bit = 0; bit < 8; bit++)
+			crc = crc >> 1 ^ (crc & 1 ? 0xedb88320u : 0);
+	}
+	for (int i = 0; i < SMLM_IMAGE_HEADER_CRC32_SIZE; i++)
+		at[i] = (uint8_t)(~crc >> 8 * i);
+}
+
+/* Loads and runs a copy of the image in arenas of exactly their sizes. */
+static void
+check_load(const uint8_t *data, size_t size)
+{
+	const smlm_config_t cfg = { .apps = 1, .fast_bytes = FAST_SHARE,
+	    .normal_bytes = NORMAL_SHARE };
+	const smlm_port_t port = { .now = now_zero, .alarm = alarm_none,
+	    .tick_hz = 1000000 };
+	smlm_arena_t arenas[2];
+	smlm_engine_t *e;
+	smlm_layout_t layout;
+	smlm_image_t image;
+	uint8_t *bytes, *copy, *fast, *normal, *tables;
+
+	bytes = malloc(size);
+	copy = malloc(size);
+	fast = aligned_alloc(SMLM_ARENA_ALIGN, smlm_required(&cfg,
+	    SMLM_MEMORY_FAST));
+	normal = aligned_alloc(SMLM_ARENA_ALIGN, smlm_required(&cfg,
+	    SMLM_MEMORY_NORMAL));
+	if (!smlm_engine_layout(&cfg, SIZE_MAX, &layout))
+		abort();
+	tables = malloc(layout.tables_end);
+	if (bytes == NULL || copy == NULL || fast == NULL || normal == NULL ||
+	    tables == NULL)
+		abort();
+	memcpy(bytes, data, size);
+	correct_crc(bytes, size);
+	memcpy(copy, bytes, size);
+	arenas[0] = (smlm_arena_t){ .base = fast,
+	    .bytes = smlm_required(&cfg, SMLM_MEMORY_FAST),
+	    .memory_class = SMLM_MEMORY_FAST };
+	arenas[1] = (smlm_arena_t){ .base = normal,
+	    .bytes = smlm_required(&cfg, SMLM_MEMORY_NORMAL),
+	    .memory_class = SMLM_MEMORY_NORMAL };
+	if (smlm_init(&e, arenas, 2, &cfg, &port) != SMLM_OK)
+		abort();
+	memcpy(tables, normal, layout.tables_end);
+	image = (smlm_image_t){ .bytes = bytes, .size = size };
+	if (smlm_load(e, &image, NULL, NULL) != SMLM_OK) {
+		if (memcmp(tables, normal, layout.tables_end) != 0)
+			abort();
+	} else {
+		if (smlm_start(e) != SMLM_OK)
+			abort();
+		for (int i = 0; i < RUNS; i++)
+			(void)smlm_run(e, RUN_FUEL, SMLM_NEVER);
+	}
+	if (memcmp(copy, bytes, size) != 0)
+		abort();
+	free(tables);
+	free(normal);
+	free(fast);
+	free(copy);
+	free(bytes);
+}
 
 static void
 check_sections(const uint8_t *image, size_t size, const smlm_container_t *c)
@@ -85,6 +186,8 @@ smlm_fuzz_container(const uint8_t *data, size_t size)
 	if (smlm_container_read(image, size, &out) != rule)
 		abort();
 	free(image);
+	if (size >= SMLM_IMAGE_HEADER_SIZE)
+		check_load(data, size);
 	return (rule);
 }
 

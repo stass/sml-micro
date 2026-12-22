@@ -284,6 +284,15 @@ refusal_is(const smlm_refusal_t *got, const smlm_refusal_t *want)
 		return (got->root_map.rule == want->root_map.rule &&
 		    got->root_map.names_entry == want->root_map.names_entry &&
 		    got->root_map.entry == want->root_map.entry);
+	case SMLM_REFUSAL_CLASS_TABLE:
+		return (got->class_table.rule == want->class_table.rule &&
+		    got->class_table.names_class ==
+		    want->class_table.names_class &&
+		    got->class_table.class_index ==
+		    want->class_table.class_index);
+	case SMLM_REFUSAL_CLASS:
+		return (got->class.rule == want->class.rule &&
+		    got->class.class_index == want->class.class_index);
 	case SMLM_REFUSAL_SHAPE:
 		return (got->shape.rule == want->shape.rule &&
 		    got->shape.names_shape == want->shape.names_shape &&
@@ -1120,12 +1129,84 @@ test_constant_section_past_bound(smlm_unit_t *unit)
 	free(constants);
 }
 
+/*
+ * The rules on process classes, judged with the program of a vector whose
+ * one function has a frame of more than one slot: the table's before
+ * every other rule, even on code that is refused, and the classes' after
+ * the code, class by class.
+ */
+static void
+test_class_rules(smlm_unit_t *unit)
+{
+#define	TABLE(r, named, at)						\
+	{ .kind = SMLM_REFUSAL_CLASS_TABLE, .class_table = { .rule =	\
+	    SMLM_IMAGE_CLASS_TABLE_RULE_##r, .names_class = (named),	\
+	    .class_index = (at) } }
+#define	CLASS(r, at)							\
+	{ .kind = SMLM_REFUSAL_CLASS, .class = { .rule =		\
+	    SMLM_ISA_CLASS_RULE_##r, .class_index = (at) } }
+	const struct {
+		uint32_t	 words[8];
+		uint32_t	 count;
+		size_t		 bytes;
+		smlm_refusal_t	 want;
+	} samples[] = {
+		{ { 0, 1024, 4, 0 }, 0, 16, TABLE(CLASS_TABLE_SIZE, false, 0) },
+		{ { 0, 1024, 4, 0 }, 2, 16, TABLE(CLASS_TABLE_SIZE, false, 0) },
+		{ { 0, 1024, 4, 0 }, 1, 15, TABLE(CLASS_TABLE_SIZE, false, 0) },
+		{ { 0, 0, 4, 0, 0, 1024, 6, 0 }, 2, 32,
+		    TABLE(CLASS_SIZE_MISALIGNED, true, 1) },
+		{ { 0, 1024, 4, 0, 0, 1024, 0, 0 }, 2, 32,
+		    TABLE(CLASS_SIZE_ZERO, true, 1) },
+		{ { 0, 1024, 4, 0, UINT32_MAX, 4, 4, 0 }, 2, 32,
+		    CLASS(ENTRY_FUNCTION_MISSING, 1) },
+		{ { 0, 4, 4, 0 }, 1, 16, CLASS(ENTRY_FRAME_EXCEEDS_STACK, 0) },
+	};
+#undef CLASS
+#undef TABLE
+	const smlm_vector_t *v = smlm_vector_named("isa/golden/golden");
+	smlm_code_storage_t storage;
+	const smlm_code_t *code;
+	smlm_refusal_t refusal;
+	smlm_sections_t sections;
+	uint8_t rows[32], bad_table[4] = { 1, 0, 0, 0 };
+	uint8_t *scratch;
+	size_t scratch_bytes;
+
+	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
+	scratch = smlm_unit_alloc(scratch_bytes);
+	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+		for (size_t b = 0; b < sizeof(rows); b++)
+			rows[b] = (uint8_t)(samples[i].words[b / 4] >>
+			    8 * (b % 4));
+		sections = (smlm_sections_t){ .table = v->table,
+		    .table_bytes = v->table_bytes, .code = v->code,
+		    .code_bytes = v->code_bytes, .classes = rows,
+		    .classes_bytes = samples[i].bytes,
+		    .class_count = samples[i].count };
+		SMLM_CHECK_EQ(unit, smlm_admit(v->role, &sections, scratch,
+		    scratch_bytes, NULL, 0, &storage, &code, &refusal),
+		    SMLM_REFUSED);
+		SMLM_CHECK(unit, refusal_is(&refusal, &samples[i].want));
+		/* On code refused too, the table's rules come first. */
+		sections.table = bad_table;
+		sections.table_bytes = sizeof(bad_table);
+		SMLM_CHECK_EQ(unit, smlm_admit(v->role, &sections, scratch,
+		    scratch_bytes, NULL, 0, &storage, &code, &refusal),
+		    SMLM_REFUSED);
+		SMLM_CHECK(unit, (refusal.kind == SMLM_REFUSAL_FORM) ==
+		    (samples[i].want.kind == SMLM_REFUSAL_CLASS));
+	}
+	free(scratch);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_vectors),
 	SMLM_UNIT_CASE(test_shape_vectors),
 	SMLM_UNIT_CASE(test_constant_vectors),
 	SMLM_UNIT_CASE(test_root_map_vectors),
 	SMLM_UNIT_CASE(test_constant_section_past_bound),
+	SMLM_UNIT_CASE(test_class_rules),
 	SMLM_UNIT_CASE(test_sections_at_any_address),
 	SMLM_UNIT_CASE(test_scratch_too_small),
 	SMLM_UNIT_CASE(test_advances_too_small),

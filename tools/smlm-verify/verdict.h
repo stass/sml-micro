@@ -39,8 +39,8 @@ typedef enum image_verdict_kind {
  * A verdict.  A refusal is the container reader's rule, when it refused
  * the container; admission's refusal; or, when unverified, the verifier's
  * first breach in code that admission admitted.  An admitted image has
- * passed the verifier too, and has the size of its code section, which a
- * host needs to size the load (engine.h, smlm_load_demand).
+ * passed the verifier too, and has its sections, ranges of the bytes judged,
+ * which a host needs to size the load (engine.h, smlm_load_demand).
  */
 typedef struct image_verdict {
 	image_verdict_kind_t	 kind;
@@ -48,8 +48,7 @@ typedef struct image_verdict {
 	smlm_refusal_t		 refusal;
 	bool			 unverified;
 	smlm_breach_t		 breach;
-	size_t			 code_bytes;
-	size_t			 constants_bytes;
+	smlm_sections_t		 sections;
 	const char		*unjudged;	/* why, for IMAGE_UNJUDGED */
 } image_verdict_t;
 

@@ -310,3 +310,43 @@ smlm_sample_program(const uint8_t *code, size_t code_bytes,
 		return (0);
 	return (smlm_sample_encode(&s, out));
 }
+
+size_t
+smlm_sample_app(const uint8_t *code, size_t code_bytes, const uint8_t *table,
+    size_t table_bytes, const smlm_class_t *classes, size_t count,
+    uint8_t out[SMLM_SAMPLE_MAX])
+{
+	uint8_t rows[SMLM_SAMPLE_CLASSES * SMLM_IMAGE_PROCESS_CLASS_SIZE];
+	smlm_sample_t s;
+	size_t at;
+
+	if (code_bytes > SMLM_SAMPLE_MAX || table_bytes > SMLM_SAMPLE_MAX ||
+	    count > SMLM_SAMPLE_CLASSES)
+		return (0);
+	at = 0;
+	for (size_t i = 0; i < count; i++) {
+		const uint32_t words[] = { classes[i].entry,
+		    classes[i].stack_bytes, classes[i].heap_space_bytes,
+		    classes[i].scratch_bytes };
+
+		for (size_t w = 0; w < 4; w++)
+			for (int shift = 0; shift < 32; shift += 8)
+				rows[at++] = (uint8_t)(words[w] >> shift);
+	}
+	s = smlm_sample_image(code, (uint32_t)code_bytes, table,
+	    (uint32_t)table_bytes, NULL, 0, NULL, 0);
+	s.process_classes = (uint16_t)count;
+	for (size_t r = 0; r < s.section_count; r++) {
+		if (s.records[r].kind == SMLM_IMAGE_SECTION_KIND_ROOT_MAPS)
+			s.records[r].offset += (uint32_t)at;
+		if (s.records[r].kind !=
+		    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES)
+			continue;
+		s.records[r].bytes = (uint32_t)at;
+		s.records[r].contents = rows;
+	}
+	s.total += (uint32_t)at;
+	if (s.total > SMLM_SAMPLE_MAX)
+		return (0);
+	return (smlm_sample_encode(&s, out));
+}

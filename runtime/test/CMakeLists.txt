@@ -962,7 +962,7 @@ add_executable(fuzz_container_seeds fuzz_container_seeds.c)
 target_include_directories(fuzz_container_seeds PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(fuzz_container_seeds PRIVATE smlm_container_samples
-    smlmicro smlm_tables)
+    smlm_vectors smlmicro smlm_tables)
 
 # Only the container reader reads an image's header and directory: the
 # check refuses any C source of the tree but the reader's and the tests'

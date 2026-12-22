@@ -3,9 +3,10 @@ item(id: :smlm_idle_end_stands_in, title: "smlm ends with success on an idle eng
   body(text: """
     Design 21 ends smlm with success when no app has a live process or a pending restart and
     every process last ended by returning. smlm (tools/smlm/host_loop.c, host_loop_next) ends
-    with success on a run that is idle with no wake time. The two agree while the loader
-    starts no process and the port has no transfers, so every image that loads runs nothing.
-    Once processes run, processes all waiting in receive with no timer give the same idle
+    with success on a run that is idle with no wake time. The two agree while every
+    process runs to its end; a process that ended by a fault already gives HOST_EXIT_FAILED
+    (smlm.c, idle_status, from the test query smlm_engine_ended). Once a process can wait,
+    processes all waiting in receive with no timer give the same idle
     result, and smlm would report success with live processes. Replace with the health
     report's facts when M9c.7 builds the statuses; blocks release until then. Found by the
     deep review of M2.5b.
@@ -21,8 +22,8 @@ item(id: :smlm_idle_end_stands_in, title: "smlm ends with success on an idle eng
     design 21 says uses smlmicro.h unchanged, cannot size an engine for its images: a public
     sizing query is G8a's to decide, with policy.
 
-    Drift review 7 (records:reviews/2026-12-18-opus-drift-review-7.md@3c73128): delete host_exit_status, HOST_EXIT_OUT_OF_RANGE and
-    HOST_EXIT_FAILED (tools/smlm/host_loop.h:65-91, host_loop.c:76) and their test
+    Drift review 7 (records:reviews/2026-12-18-opus-drift-review-7.md@3c73128): delete host_exit_status and HOST_EXIT_OUT_OF_RANGE
+    (tools/smlm/host_loop.h:65-91, host_loop.c:76) and their test
     (tools/smlm/test/test_smlm.c:818-835). smlm has no exit route and no health report, so nothing
     calls them but that test; they return with the exit route and the health report, each with
     its decision, test and seed. Design 21 keeps the outcomes.

@@ -1,0 +1,12 @@
+item(id: :mark_stack_entries_in_config, title: "The entries of every process's mark stack are a constant of the runtime, not a figure of the configuration", severity: :low) {
+  tag(name: :stopgap).
+  body(text: """
+    spec/budget names mark_stack_entries among the engine configuration's figures and design 10,
+    "Process classes", says the configuration fixes it. smlm_config_t has no such member, so
+    runtime/src/process_block.h fixes 32 for every process (SMLM_MARK_STACK_ENTRIES), the
+    figure of the private runners. The count changes only what a collection costs, never its
+    result (design 6, "Collection"). Adding the member changes the public header, and every
+    init record of a trace with it; do it when a measurement shows a heap for which 32 is a
+    bad choice, or with the next change of smlm_config_t.
+    """).
+}

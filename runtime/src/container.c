@@ -135,6 +135,7 @@ static_assert(SMLM_IMAGE_HEADER_REQUIRED_FEATURES_SIZE == 4, "a u32");
 static_assert(SMLM_IMAGE_HEADER_DIRECTORY_OFFSET_SIZE == 4, "a u32");
 static_assert(SMLM_IMAGE_HEADER_SECTION_COUNT_SIZE == 2, "a u16");
 static_assert(SMLM_IMAGE_HEADER_COST_PROFILE_SIZE == 2, "a u16");
+static_assert(SMLM_IMAGE_HEADER_PROCESS_CLASS_COUNT_SIZE == 2, "a u16");
 static_assert(SMLM_IMAGE_HEADER_IMPORT_ABI_SIZE == 2, "a u16");
 static_assert(SMLM_IMAGE_HEADER_CRC32_SIZE == 4, "a u32");
 static_assert(SMLM_IMAGE_DIRECTORY_RECORD_KIND_SIZE == 2, "a u16");
@@ -268,5 +269,7 @@ smlm_container_read(const uint8_t *image, size_t size, smlm_container_t *out)
 		out->sections[k] = sections[k];
 	out->debug = (kinds &
 	    (1u << SMLM_IMAGE_SECTION_KIND_DEBUG_METADATA)) != 0;
+	out->process_classes = le16(image +
+	    SMLM_IMAGE_HEADER_PROCESS_CLASS_COUNT_OFFSET);
 	return (SMLM_CONTAINER_ACCEPTED);
 }

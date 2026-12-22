@@ -6,7 +6,7 @@
 # the shape section and the rules on it; part 5 is the constant section and
 # the rules on it; part 6 is the root-map table; part 7 is the catalog
 # entry, the rules on its storage, the one order of the image rules and the
-# figures in milliseconds. The program is spec/isa/code_unit.dl,
+# figures in milliseconds; part 8 is the table of process classes. The program is spec/isa/code_unit.dl,
 # spec/layout/object.dl, then this file.
 
 # ---------------------------------------------------------------------------
@@ -233,10 +233,11 @@ constant(name: :max_frame_slots, value: shl(1, n)) if
 # rule itself names; :function is a function, or none where there is none
 # (code and no function); :shape is a shape ID of the table (part 4);
 # :constant is the byte offset of a constant in the constant section (part 5);
-# :map is the index of an entry of the root-map table (part 6). The relation
+# :map is the index of an entry of the root-map table (part 6); :class is the index
+# of a process class (part 8). The relation
 # and the places of the entry rules are in entry.dl.
 place(name: :section). place(name: :function). place(name: :shape). place(name: :constant).
-place(name: :map).
+place(name: :map). place(name: :class).
 
 # 10: the three rules on the form of the code section and the function
 # table, tried in the order of `rank` before any function is admitted
@@ -1076,3 +1077,76 @@ relation first_figure_refusal(image: image, rule: figure_rule) lone per image.
 first_figure_refusal(image: i, rule: x) if
   image(id: i), r = min(y) { figure_breach(image: i, rule: z), figure_rule(name: z, rank: y) },
   figure_rule(name: x, rank: r).
+
+# ---------------------------------------------------------------------------
+# Part 8: the table of process classes, the first table of the quota
+# section. An app has one entry for each class the header counts, and the
+# section holds nothing else, so its size is that of the table. Each
+# class has one process, which starts when the app starts. The sizes are
+# the manifest's (spec/budget, `process`), which gives them no default.
+# ---------------------------------------------------------------------------
+
+layout(name: :process_class, bytes: 16) {
+  field(name: :entry, offset: 0, size: 4, type: :u32, meaning: "Function ID of the entry function.").
+  field(name: :stack_bytes, offset: 4, size: 4, type: :u32, meaning: "Bytes of the frame stack.").
+  field(name: :heap_space_bytes, offset: 8, size: 4, type: :u32, meaning: "Bytes of the heap, the word at offset zero that null names included.").
+  field(name: :scratch_bytes, offset: 12, size: 4, type: :u32, meaning: "Bytes of the scratch, zero for a class that has none.").
+}
+
+# The rules on the table, a part of the header (`rule_part`,
+# stated_figures): tried before anything is reserved, in the order of
+# `rank`, each at the least class that breaks it. The entry function and its
+# frame are the body's (spec/isa, class_rule).
+relation class_table_rule(name: symbol, rank: 1..3, place: place)
+  lone per name, lone per rank.
+class_table_rule(name: :class_table_size,       rank: 1, place: :section).
+class_table_rule(name: :class_size_misaligned,  rank: 2, place: :class).
+class_table_rule(name: :class_size_zero,        rank: 3, place: :class).
+
+# What a case states: the header's count of classes, and the entries whose
+# bytes are not zero, by index.
+relation class_count(image: image, count: 0..65535) lone per image.
+relation class_entry(image: image, index: 0..65535, entry: 0..4294967295,
+                     stack_bytes: 0..4294967295, heap_space_bytes: 0..4294967295,
+                     scratch_bytes: 0..4294967295)
+  lone per (image, index).
+forbid class_entry_outside_count if
+  class_entry(image: i, index: x), class_count(image: i, count: c), x >= c,
+  not class_table_breach(image: i, rule: :class_table_size).
+forbid class_entry_not_stated if
+  class_count(image: i, count: c), not class_table_breach(image: i, rule: :class_table_size),
+  n = count { class_entry(image: i) }, n != c.
+
+relation class_section(image: image, bytes: integer).
+class_section(image: i, bytes: b) if
+  record(image: i, kind: k, bytes: b),
+  section_kind(id: k, name: "Imports, quotas and process classes").
+
+# The three sizes of a class; may_be_zero is 1 for the scratch alone.
+relation class_size(image: image, index: integer, bytes: integer, may_be_zero: 0..1).
+class_size(image: i, index: x, bytes: b, may_be_zero: 0) if class_entry(image: i, index: x, stack_bytes: b).
+class_size(image: i, index: x, bytes: b, may_be_zero: 0) if class_entry(image: i, index: x, heap_space_bytes: b).
+class_size(image: i, index: x, bytes: b, may_be_zero: 1) if class_entry(image: i, index: x, scratch_bytes: b).
+
+relation class_table_breach(image: image, rule: class_table_rule).
+relation class_table_breach_at(image: image, rule: class_table_rule, index: integer).
+class_table_breach(image: i, rule: r) if
+  class_table_breach_at(image: i, rule: r), class_table_rule(name: r, place: :class).
+class_table_breach(image: i, rule: :class_table_size) if
+  class_count(image: i, count: c), class_section(image: i, bytes: b),
+  layout(name: :process_class, bytes: e), b != c * e.
+class_table_breach_at(image: i, rule: :class_size_misaligned, index: x) if
+  class_size(image: i, index: x, bytes: b), bound(id: :bitmap_word_bits, n: d), b mod (d / 8) != 0.
+class_table_breach_at(image: i, rule: :class_size_zero, index: x) if
+  class_size(image: i, index: x, bytes: 0, may_be_zero: 0).
+
+relation first_class_table_refusal(image: image, rule: class_table_rule) lone per image.
+first_class_table_refusal(image: i, rule: n) if
+  image(id: i), r = min(k) { class_table_breach(image: i, rule: m), class_table_rule(name: m, rank: k) },
+  class_table_rule(name: n, rank: r).
+relation first_class_table_refusal_at(image: image, index: integer) lone per image.
+first_class_table_refusal_at(image: i, index: x) if
+  first_class_table_refusal(image: i, rule: n), class_table_rule(name: n, place: :class),
+  x = min(y) { class_table_breach_at(image: i, rule: n, index: y) }.
+relation classes_admitted(image: image).
+classes_admitted(image: i) if class_count(image: i), not class_table_breach(image: i).

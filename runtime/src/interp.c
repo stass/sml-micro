@@ -114,6 +114,7 @@ smlm_start_outcome_t
 smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
     smlm_process_t **process)
 {
+	smlm_isa_class_rule_t rule;
 	smlm_function_t entry;
 	smlm_process_t *p;
 	smlm_start_t request;
@@ -123,18 +124,9 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 	if (request.objects != NULL &&
 	    !smlm_objects_for(request.objects, request.code))
 		return ((smlm_start_outcome_t){ .objects_of_other_code = true });
-	if (!smlm_code_function(request.code, request.entry, &entry))
-		return ((smlm_start_outcome_t){
-			.refused = SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING,
-		});
-	/*
-	 * The frame is slots 0 to last_slot, and last_slot is below
-	 * SMLM_IMAGE_MAX_FRAME_SLOTS.
-	 */
-	if (entry.last_slot.raw >= request.stack_words.raw)
-		return ((smlm_start_outcome_t){
-			.refused = SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK,
-		});
+	if (!smlm_class_starts(request.code, request.entry, request.stack_words,
+	    &entry, &rule))
+		return ((smlm_start_outcome_t){ .refused = rule });
 
 	/* The stack holds no argument word, so all of it is zero. */
 	for (i = 0; i < request.stack_words.raw; i++)

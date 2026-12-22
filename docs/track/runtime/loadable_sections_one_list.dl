@@ -1,4 +1,5 @@
 item(id: :loadable_sections_one_list, title: "Three lists of loadable sections disagree, and an image with heap sections is not refused as unsupported", severity: :medium) {
+  closed(as: :done, note: "smlm_load gives a process its object memory, from the class table of the quota section. What a load offers is stated once, smlm_loads_section and SMLM_LOADED_CLASSES (engine.h, loader.c): the loader judges by it, smlm prints its refusal from it, and smlmicro.h names no list. test_load: test_load_class_refusals.").
   tag(name: :residual).
   body(text: """
     Found by the M5 security review (Opus, Low L3,
