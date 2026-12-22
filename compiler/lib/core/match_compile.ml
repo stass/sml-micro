@@ -21,18 +21,29 @@
    the jump where it passed passes them to the rule's join point after
    the variables the patterns bind.
 
+   A bit pattern is a cell at its view's length, and the column of the
+   length keeps what the path read of the view (Bit_column).  Once the
+   length pattern is decided, the first row's literals and pins there are
+   tested, a run of them at a time: literals by a switch on what the view
+   holds, a run with a pin by a two-way test.  What a test, a guard or a
+   jump reads of a view, the windows, the fields cut from them and the
+   positions, is computed by a step at the first node that needs it, and
+   every row below reads it from there.
+
    A cell never holds a [Pat_bind]: making a row moves each binding to
    [bound], so the binding pattern's variable is bound to the column it
    stands in and the cell keeps what the pattern tests.
 
    The work of one match is the count the limit is stated in: the cells
-   of every row built, the arguments of every jump and the bindings,
-   operands and pattern nodes of every guard copy, with the work of the
-   matches inside
-   those copies, against [limit], the module's one refusal, raised as
-   [Too_large] and caught by [program].  The rest of the work is bounded
-   by that count up to logarithmic factors (sorts, map lookups, set
-   unions): cells are arrays, so weighing a column walks the rows of a
+   of every row built, with the fields and undecided tests of its bit
+   patterns, the arguments of every jump, the bindings of every step and
+   content test, and the bindings, operands and pattern nodes of every
+   guard copy, with the work of the matches inside those copies, against
+   [limit], the module's one refusal, raised as [Too_large] and caught by
+   [program].  The rest of the work is bounded by that count up to
+   logarithmic factors (sorts, map lookups, set unions), but for weighing
+   the runs of a bit pattern, which compares the row's fields with every
+   row's once for each run: cells are arrays, so weighing a column walks the rows of a
    matrix whose cells were counted when it was built; a switch sorts its
    rows by the value they name once and hands each case its rows, and a
    case of no columns takes only its rows through the first unguarded
@@ -43,6 +54,7 @@
    Entry point: [program], at the end. *)
 
 type column_choice = Heuristic | Leftmost
+type bit_tests = Shared | Each_rule
 
 let max_work = 65_536
 
@@ -109,6 +121,10 @@ type cell =
       (** the length of a view, which no switch takes: a two-way test
           makes it, and arithmetic decides it where the path's tests of
           the column have ([length_test]) *)
+  | Bits of Bit_column.cell
+      (** at the length of a view: that test and those of the view's
+          fields.  The cell stays when the path has decided them all, for
+          the values it binds, and no switch removes its column. *)
 
 (* What the path's tests of a column established of it as a view's
    length, in bits: at least [least], at most [most] where it is bound,
@@ -116,8 +132,9 @@ type cell =
    nothing beyond a length's being at least 0. *)
 type lengths = { least : int; most : int option; excluded : Int_set.t }
 
-(* A column: the operand it tests and what the path established of it. *)
-type column = { operand : Core_ir.operand; lengths : lengths }
+(* A column: the operand it tests and what the path established of it,
+   and, where that is a view's length, what the path read of the view. *)
+type column = { operand : Core_ir.operand; lengths : lengths; view : Bit_column.reads }
 
 (* A row: its cells, one for each column of its matrix, never changed
    once made; its rule, the index of the rule's join point; the join
@@ -145,8 +162,9 @@ type group = { head : head; named : placed list }
 
 type by_head = { groups : group list; untested : placed list }
 
-(* A tree and the variables it reads: the subjects of its switches and
-   the arguments of its jumps. *)
+(* A tree and the variables it reads of what is around it: the subjects
+   of its switches, the arguments of its jumps, and what its guards, tests
+   and steps read. *)
 type built = { tree : Core_ir.tree; reads : Var_set.t }
 
 type built_case = { case : Core_ir.case; case_reads : Var_set.t }
@@ -217,7 +235,11 @@ let every_value (leaf : Core_type.leaf) heads =
 (* Lengths *)
 
 let new_column operand =
-  { operand; lengths = { least = 0; most = None; excluded = Int_set.empty } }
+  {
+    operand;
+    lengths = { least = 0; most = None; excluded = Int_set.empty };
+    view = Bit_column.nothing_read;
+  }
 
 (* The lengths in bits a view of type [subject] can have: whole bytes for
    a [bytes]. *)
@@ -315,10 +337,6 @@ let failed (bound : Core_ir.length_bound) lengths =
 
 (* Rows *)
 
-(* No bit pattern reaches the matrix: each rule's are code by then. *)
-let bits_left (bits : Core_ir.bit_pattern) =
-  Internal_error.at bits.span "a bit pattern left for the matrix"
-
 (* [cell_of bound column pattern] is what [pattern] tests at [column],
    with the variables it binds there added to [bound].  A constant of a
    datatype tests its constructor and payload as a pattern would. *)
@@ -340,7 +358,7 @@ let rec cell_of bound column (pattern : Core_ir.pattern) =
       Internal_error.unlocated "a float constant in a pattern, which typing refuses"
   | Pat_length { bound = length_bound; subject } ->
       (bound, Length { bound = length_bound; subject })
-  | Pat_bits bits -> bits_left bits
+  | Pat_bits bits -> (bound, Bits (Bit_column.cell bits))
 
 (* [cells_of cx bound columns patterns] is the cells of [patterns], one
    for each of [columns], with the variables they bind added to
@@ -357,15 +375,33 @@ let cells_of cx bound columns patterns =
   in
   (bound, Array.of_list (List.rev cells))
 
+(* The work a row of [cells] carries: one for each cell, and the fields
+   and undecided tests of its bit patterns. *)
+let row_work cells =
+  let cell_work = function
+    | Any | Scalar _ | Built _ | Length _ -> 1
+    | Bits bits -> 1 + Bit_column.size bits
+  in
+  Array.fold_left (fun work cell -> work + cell_work cell) 0 cells
+
 (* [make_row cx ~rule ~parameters columns patterns] is the row of
    [rule], whose join point takes [parameters] and whose [patterns] test
    [columns]. *)
 let make_row cx ~rule ~parameters ~guard columns patterns =
   let bound, cells = cells_of cx Var_map.empty columns patterns in
-  spend cx (Array.length cells);
+  spend cx (row_work cells);
   { cells; bound; rule; parameters; guard }
 
-let tests = function Any -> false | Scalar _ | Built _ | Length _ -> true
+let tests = function
+  | Any -> false
+  | Scalar _ | Built _ | Length _ -> true
+  | Bits bits -> Bit_column.tests bits
+
+(* The length pattern a cell still tests. *)
+let length_tested = function
+  | Length { bound; subject = _ } -> Some bound
+  | Bits bits -> Bit_column.length bits
+  | Any | Scalar _ | Built _ -> None
 
 let cell_at cx index row =
   if index < 0 || index >= Array.length row.cells then
@@ -411,7 +447,7 @@ let head_of cx = function
   | Any -> None
   | Scalar constant -> Some (Scalar_head constant)
   | Built { constructor; _ } -> Some (Constructor_head constructor)
-  | Length _ -> Internal_error.at cx.at "a switch on the length of a view"
+  | Length _ | Bits _ -> Internal_error.at cx.at "a switch on the length of a view"
 
 (* [by_head cx index rows] is [rows] seen from column [index]: the groups
    in ascending order of the constant or declaration order of the
@@ -474,60 +510,128 @@ let case_rows columns named untested =
 
 (* The column *)
 
-(* [prefix cx index rows] is how many rows from the top test column
-   [index] before the first that does not. *)
-let prefix cx index rows =
+(* A test the first row can make: a switch on a column, the comparison of
+   a view's length at a column, or that of a run of its fields. *)
+type test =
+  | Switch_on of int
+  | Length_of of int * Core_ir.length_bound
+  | Contents_of of int * Bit_column.cell * Bit_column.run
+
+(* The rows a value that reaches this node can still select, through the
+   first that tests nothing and has no guard. *)
+let rec live = function
+  | [] -> []
+  | row :: rest ->
+      if Option.is_none row.guard && not (Array.exists tests row.cells) then [ row ]
+      else row :: live rest
+
+(* The bit patterns [rows] have at column [index]. *)
+let bits_at cx index rows =
+  List.filter_map
+    (fun row ->
+      match cell_at cx index row with
+      | Bits bits -> Some bits
+      | Any | Scalar _ | Built _ | Length _ -> None)
+    rows
+
+(* The tests the first row can make, in order: by column, and at a view's
+   the length first, then the runs in field order. *)
+let candidates cx columns rows first =
+  let live = lazy (live rows) in
+  let of_cell index cell =
+    match cell with
+    | Any -> []
+    | Scalar _ | Built _ -> [ Switch_on index ]
+    | Length { bound; subject = _ } -> [ Length_of (index, bound) ]
+    | Bits bits ->
+        let length =
+          Option.map (fun bound -> Length_of (index, bound)) (Bit_column.length bits)
+        in
+        let column = column_at cx index columns in
+        let runs =
+          if Bit_column.tests bits then
+            Bit_column.runs column.view bits (bits_at cx index (Lazy.force live))
+          else []
+        in
+        Option.to_list length
+        @ List.map (fun run -> Contents_of (index, bits, run)) runs
+  in
+  List.concat (List.mapi of_cell (Array.to_list first.cells))
+
+(* How a test weighs: the rows from the top that make it, and the subtrees
+   it has, a switch's cases and its default if it needs one. *)
+type weight = { test : test; prefix : int; branches : int }
+
+(* How many of [rows], from the top, [makes] holds for. *)
+let prefix makes rows =
   let rec count n = function
-    | row :: rest when tests (cell_at cx index row) -> count (n + 1) rest
+    | row :: rest when makes row -> count (n + 1) rest
     | _ :: _ | [] -> n
   in
   count 0 rows
 
-(* How a switch on a column weighs: the rows from the top that test it,
-   and the subtrees it has, its cases and its default if it needs one. *)
-type weight = { column : int; prefix : int; branches : int }
+(* The groups of the literals of [run], a run of literals of [first]'s
+   bit pattern at column [index]: the value a switch on it reads for each
+   row that has literals there, in ascending order. *)
+let literal_rows cx index first run rows =
+  bits_at cx index rows
+  |> List.filter (Bit_column.makes ~first run)
+  |> List.map (fun bits -> (Bit_column.literal_value bits run, bits))
+  |> List.sort_uniq (fun (a, _) (b, _) -> Exact.compare a b)
 
-let weigh cx columns rows first index =
-  let prefix = prefix cx index rows in
-  match cell_at cx index first with
-  | Length _ -> { column = index; prefix; branches = 2 }
-  | Any | Scalar _ | Built _ ->
+let weigh cx columns rows test =
+  match test with
+  | Length_of (index, _) ->
+      let tested row = Option.is_some (length_tested (cell_at cx index row)) in
+      { test; prefix = prefix tested rows; branches = 2 }
+  | Switch_on index ->
       let heads = heads (by_head cx index rows).groups in
       let leaf = operand_leaf (column_at cx index columns).operand in
       let default = if complete cx leaf heads then 0 else 1 in
-      { column = index; prefix; branches = List.length heads + default }
+      {
+        test;
+        prefix = prefix (fun row -> tests (cell_at cx index row)) rows;
+        branches = List.length heads + default;
+      }
+  | Contents_of (index, first, run) ->
+      let makes row =
+        match cell_at cx index row with
+        | Bits bits -> Bit_column.makes ~first run bits
+        | Any | Scalar _ | Built _ | Length _ -> false
+      in
+      let cases =
+        if Bit_column.literals first run then
+          List.length (literal_rows cx index first run rows)
+        else 1
+      in
+      { test; prefix = prefix makes rows; branches = cases + 1 }
 
-(* [choose cx columns rows first] is the column to test, one that the
-   first row tests: by [cx.env.choice], the leftmost, or the one with the
-   longest prefix, then the fewest branches, then the leftmost, a length
-   test counting as two branches.  Weighing
-   a column walks the rows once and sorts those that test it, so weighing
+(* [choose cx columns rows first] is the test to make, one that the first
+   row makes: by [cx.env.choice], the leftmost, or the one with the
+   longest prefix, then the fewest branches, then the leftmost.  Weighing
+   a test walks the rows once and sorts those that make it, so weighing
    every column the first row tests costs the matrix's cells, already
    counted, times the logarithm of its rows. *)
 let choose cx columns rows first =
-  let candidates =
-    List.filter
-      (fun index -> tests (cell_at cx index first))
-      (List.init (Array.length first.cells) Fun.id)
-  in
-  (* [better a b]: column [a] beats [b], which lies left of it. *)
+  (* [better a b]: test [a] beats [b], which lies left of it. *)
   let better a b =
     if not (Int.equal a.prefix b.prefix) then a.prefix > b.prefix
     else a.branches < b.branches
   in
-  match (cx.env.choice, candidates) with
+  match (cx.env.choice, candidates cx columns rows first) with
   | _, [] -> Internal_error.at cx.at "a switch for a row that tests nothing"
-  | Leftmost, index :: _ -> index
-  | Heuristic, index :: rest ->
-      let weigh = weigh cx columns rows first in
+  | Leftmost, test :: _ -> test
+  | Heuristic, [ test ] -> test
+  | Heuristic, test :: rest ->
+      let weigh = weigh cx columns rows in
       let best =
         List.fold_left
-          (fun best i ->
-            let weight = weigh i in
+          (fun best test ->
+            let weight = weigh test in
             if better weight best then weight else best)
-          (weigh index) rest
+          (weigh test) rest
       in
-      best.column
+      best.test
 
 (* Specialized rows *)
 
@@ -539,7 +643,7 @@ let specialize cx index ~fields ~payload row =
     cells_of cx row.bound fields (payload (cell_at cx index row))
   in
   let cells = replace cx index row.cells inner in
-  spend cx (Array.length cells);
+  spend cx (row_work cells);
   { row with cells; bound }
 
 (* [drop cx index row] is [row] without its cell at [index], which tests
@@ -555,11 +659,23 @@ let bound_by patterns =
   let rec walk bound (pattern : Core_ir.pattern) =
     match pattern with
     | Pat_wildcard | Pat_constant _ | Pat_length _ -> bound
-    | Pat_bits bits -> bits_left bits
+    | Pat_bits bits -> List.rev_append (Core_ir.bound_by_bits bits) bound
     | Pat_constructor { payload; _ } -> List.fold_left walk bound payload
     | Pat_bind { var; pattern } -> walk (var :: bound) pattern
   in
   List.rev (List.fold_left walk [] patterns)
+
+(* The variables [block] reads and does not define. *)
+let block_reads block =
+  let defined =
+    List.concat_map (fun (b : Core_ir.binding) -> b.defined) (Core_tree.bindings block)
+  in
+  let reads =
+    List.fold_left
+      (fun reads (operand, _) -> operand_reads operand reads)
+      Var_set.empty (Core_tree.uses block)
+  in
+  Var_set.diff reads (Var_set.of_list defined)
 
 (* The leaves [guard] gives its rule's block, which its join point takes
    after the variables the patterns bind. *)
@@ -576,13 +692,23 @@ let rec compile cx columns rows : built =
   | [] -> Internal_error.at cx.at "a match whose rules miss a value"
   | first :: rest when not (Array.exists tests first.cells) -> (
       match first.guard with
-      | None -> jump cx first
-      | Some guard -> guarded cx columns first guard rest)
+      | None -> matched cx columns first
+      | Some guard ->
+          with_values cx columns ~rows:(live rows) first (block_reads guard.test)
+            (fun columns first ->
+              guarded cx columns first guard rest))
   | first :: _ -> (
-      let index = choose cx columns rows first in
-      match cell_at cx index first with
-      | Length { bound; subject = _ } -> length_test cx columns rows index bound
-      | Any | Scalar _ | Built _ -> switch cx columns rows index)
+      match choose cx columns rows first with
+      | Length_of (index, bound) -> length_test cx columns rows index bound
+      | Switch_on index -> switch cx columns rows index
+      | Contents_of (index, bits, run) -> contents_test cx columns rows first index bits run)
+
+(* The jump to the rule of [first], which nothing can reject now, once the
+   path has every value its join point takes. *)
+and matched cx columns first =
+  with_values cx columns ~rows:[ first ] first
+    (Var_set.of_list first.parameters)
+    (fun _ first -> jump cx first)
 
 (* [guarded cx columns first guard rest]: [first] matches unless its
    [guard] is false, and then the rows after it are tried on what the
@@ -590,7 +716,7 @@ let rec compile cx columns rows : built =
    join point the leaves the copy gives, in scope where it passed. *)
 and guarded cx columns first guard rest : built =
   let guard, bound, guard_reads = guard_copy cx first.bound guard in
-  let pass = jump cx { first with bound } in
+  let pass = matched cx columns { first with bound } in
   let fail = compile cx columns rest in
   let given = Var_set.of_list guard.Core_ir.gives in
   {
@@ -669,12 +795,276 @@ and decided cx index lengths by_type row =
       | Holds ->
           let cells = Array.copy row.cells in
           cells.(index) <- Any;
-          spend cx (Array.length cells);
+          spend cx (row_work cells);
           Some { row with cells }
       | Fails -> None
       | Open -> Some row)
+  | Bits bits -> (
+      let subject = (Bit_column.pattern bits).subject in
+      let verdict bound = decide subject bound lengths by_type in
+      match Option.map verdict (Bit_column.length bits) with
+      | Some Holds -> Some (with_bits cx index row (Bit_column.length_passed bits))
+      | Some Fails -> None
+      | Some Open | None -> Some row)
   | Scalar _ | Built _ ->
       Internal_error.at cx.at "a view's length tested as a constant"
+
+(* [row] with [bits] at column [index]. *)
+and with_bits cx index row bits =
+  let cells = Array.copy row.cells in
+  cells.(index) <- Bits bits;
+  spend cx (row_work cells);
+  { row with cells }
+
+(* Steps: what a view's fields give, each computed once on a path *)
+
+(* [step cx name leaf compute next]: [compute] in a step that gives its
+   value to [next]; no step where it is an operand already. *)
+and step cx name leaf compute next : built =
+  let code = { Bit_code.names = cx.env.names; failure = None } in
+  let step = Bit_code.block (fun builder -> [ compute code builder ]) in
+  match (step.bindings, step.result) with
+  | [], [ value ] -> next value
+  | _ :: _, _ | [], ([] | _ :: _ :: _) ->
+      spend cx (List.length step.bindings);
+      let given = Core_name.var cx.env.names name leaf cx.at in
+      let next = next (Core_ir.Var given) in
+      {
+        tree = Step { step; gives = [ given ]; next = next.tree };
+        reads = Var_set.union (block_reads step) (Var_set.remove given next.reads);
+      }
+
+(* [with_window cx columns ~rows first index bits j next]: [next] once the
+   window that holds field [j] of [bits], [first]'s at column [index], is
+   loaded, for the fields that [rows] give a value too. *)
+and with_window cx columns ~rows first index bits j next =
+  let column = column_at cx index columns in
+  match Bit_column.held column.view bits j with
+  | Some window -> next columns window
+  | None -> (
+      let pattern = Bit_column.pattern bits in
+      let holds ({ window; start = _ } : Bit_column.planned) =
+        List.mem_assoc j window.fields
+      in
+      let planned =
+        Bit_column.plan column.view bits (bits_at cx index rows)
+      in
+      match List.find_opt holds planned with
+      | None -> Internal_error.at pattern.span "a field read before it is present"
+      | Some ({ window = { width; fields = _ }; start } as planned) ->
+          let at = Core_ir.window_integer width in
+          let load code builder =
+            (Bit_code.load_window code builder pattern.span
+               ~owner:(resolved first pattern.owner)
+               ~offset:(resolved first pattern.offset)
+               ~width
+               { anchor = None; delta = start })
+              .value
+          in
+          step cx "window" (Integer at) load (fun value ->
+              let reads, window =
+                Bit_column.load column.view bits planned { value; at; window_width = width }
+              in
+              next (with_reads columns index reads) window))
+
+(* [columns] with [view], what the path has read, at column [index]. *)
+and with_reads columns index view =
+  let columns = Array.copy columns in
+  columns.(index) <- { (columns.(index)) with view };
+  columns
+
+(* What [operand], read by a pattern of [row]'s rule, stands for. *)
+and resolved row (operand : Core_ir.operand) =
+  match operand with
+  | Var var -> Option.value (Var_map.find_opt var row.bound) ~default:operand
+  | Constant _ -> operand
+
+(* [with_field cx columns ~rows first index bits j next]: [next] with the
+   value of integer field [j], cut from its window. *)
+and with_field cx columns ~rows first index bits j next =
+  with_window cx columns ~rows first index bits j (fun columns window ->
+      let reads = (column_at cx index columns).view in
+      match Bit_column.cut reads bits j with
+      | Some value -> next columns value
+      | None ->
+          let field, distance = Bit_column.member window bits j in
+          let span = field.written.term_span in
+          let signed, width, endian = Bit_code.integer_format span field in
+          let cut code builder =
+            Bit_code.cut_field code builder span (Bit_column.loaded window) ~distance ~width
+              ~signed ~endian
+          in
+          let leaf : Core_type.leaf =
+            Integer (Bit_layout_check.field_integer ~signed ~width)
+          in
+          step cx "field" leaf cut (fun value ->
+              next (with_reads columns index (Bit_column.with_cut reads bits j value)) value))
+
+(* [with_values cx columns ~rows first vars next]: [next] with each of
+   [vars] that a bit pattern of [first] binds bound in it. *)
+and with_values cx columns ~rows first vars next =
+  let unbound index = function
+    | Bits bits ->
+        Bit_column.bindings bits
+        |> List.filter (fun (var, _) ->
+               Var_set.mem var vars && not (Var_map.mem var first.bound))
+        |> List.map (fun binding -> (index, bits, binding))
+    | Any | Scalar _ | Built _ | Length _ -> []
+  in
+  let rec each unbound columns first =
+    match unbound with
+    | [] -> next columns first
+    | (index, bits, (var, binding)) :: rest ->
+        with_binding cx columns ~rows first index bits binding (fun columns value ->
+            each rest columns { first with bound = Var_map.add var value first.bound })
+  in
+  each (List.concat (List.mapi unbound (Array.to_list first.cells))) columns first
+
+(* [with_binding cx columns ~rows first index bits binding next]: [next]
+   with what [binding] of [bits] is. *)
+and with_binding cx columns ~rows first index bits (binding : Bit_column.binding) next =
+  let reads = (column_at cx index columns).view in
+  let pattern = Bit_column.pattern bits in
+  let position name known compute with_ at =
+    match known reads at with
+    | Some value -> next columns value
+    | None ->
+        let compute code builder =
+          compute code builder { Bit_code.anchor = None; delta = at }
+        in
+        step cx name (Integer I32) compute (fun value ->
+            next (with_reads columns index (with_ reads at value)) value)
+  in
+  match binding with
+  | Field j -> with_field cx columns ~rows first index bits j next
+  | Constant_length length -> next columns (Bit_code.int_constant I32 length)
+  | Offset at ->
+      position "offset" Bit_column.offset
+        (fun code builder place ->
+          Bit_code.owner_offset code builder pattern.span
+            ~offset:(resolved first pattern.offset) place)
+        Bit_column.with_offset at
+  | Rest_from at ->
+      position "rest" Bit_column.rest
+        (fun code builder place ->
+          Bit_code.rest_length code builder pattern.span
+            ~length:(resolved first pattern.length) place)
+        Bit_column.with_rest at
+
+(* [contents_test cx columns rows first index bits run]: the first row's
+   [run] of literal and pin fields, on the window that holds it.  Literals
+   are a switch, on the value of a field alone in its run and on the bits
+   of a longer one; with a pin it is a two-way test. *)
+and contents_test cx columns rows first index bits run =
+  let j = Bit_column.first_field run in
+  let rows_live = live rows in
+  if not (Bit_column.literals bits run) then
+    with_window cx columns ~rows:rows_live first index bits j (fun columns window ->
+        contents_compared cx columns rows first index bits run window)
+  else if Bit_column.is_single run then
+    with_field cx columns ~rows:rows_live first index bits j (fun columns value ->
+        contents_switch cx columns rows index bits run value)
+  else
+    with_window cx columns ~rows:rows_live first index bits j (fun columns window ->
+        let loaded = Bit_column.loaded window in
+        let members = Bit_column.members window bits run in
+        step cx "run" (Integer loaded.at)
+          (fun code builder -> Bit_code.run_bits code builder loaded members)
+          (fun value -> contents_switch cx columns rows index bits run value))
+
+(* The rows left at column [index] where a run of [bits], the first row's
+   there, gave [outcome]. *)
+and contents_decided cx index bits outcome rows =
+  let decided row =
+    match cell_at cx index row with
+    | Any -> Some row
+    | Bits own ->
+        spend cx 1;
+        Option.map (with_bits cx index row) (Bit_column.decided ~first:bits outcome own)
+    | Scalar _ | Built _ | Length _ ->
+        Internal_error.at cx.at "a view's length tested as a constant"
+  in
+  List.filter_map decided rows
+
+(* [contents_compared cx columns rows first index bits run window]: the
+   two-way test that [window] holds what [run] requires. *)
+and contents_compared cx columns rows first index bits run window =
+  let members =
+    Bit_column.members window bits run
+    |> List.map (fun ((field : Bit_code.field), distance) ->
+           let named : Core_ir.bit_field =
+             match field.named with
+             | Pinned pin -> Pinned (resolved first pin)
+             | (No_leaf | Value _ | View _) as named -> named
+           in
+           ({ field with named }, distance))
+  in
+  let code =
+    {
+      Bit_code.names = cx.env.names;
+      failure = Some { leaves = [ Bool ]; failed = [ Constant (Bool false) ] };
+    }
+  in
+  let test =
+    Bit_code.block (fun builder ->
+        Bit_code.compare_run code builder (Bit_column.loaded window) members (fun equal _ ->
+            [ equal ]))
+  in
+  spend cx (List.length (Core_tree.bindings test));
+  let contents = Bit_column.contents bits run in
+  let subtree_after outcome =
+    compile cx columns (contents_decided cx index bits outcome rows)
+  in
+  let pass = subtree_after (Bit_column.Holds contents) in
+  let fail = subtree_after (Bit_column.Holds_none [ contents ]) in
+  {
+    tree =
+      Test
+        { test = block cx.env ~budget:(Some cx.budget) test; pass = pass.tree; fail = fail.tree };
+    reads = Var_set.union (block_reads test) (Var_set.union pass.reads fail.reads);
+  }
+
+(* [contents_switch cx columns rows index bits run value]: a switch on
+   [value], what the subject holds at [run], with a case for each value
+   that literals of the rows make there, and a default for the rest. *)
+and contents_switch cx columns rows index bits run value =
+  let integer =
+    match operand_leaf value with
+    | Integer integer -> integer
+    | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+        Internal_error.at cx.at "a field of other than an integer type"
+  in
+  let named = literal_rows cx index bits run rows in
+  let subtree_after outcome =
+    compile cx columns (contents_decided cx index bits outcome rows)
+  in
+  let case (literal, own) =
+    let subtree = subtree_after (Bit_column.Holds (Bit_column.contents own run)) in
+    {
+      case =
+        Core_ir.Value_case { value = Integer { integer; value = literal }; tree = subtree.tree };
+      case_reads = subtree.reads;
+    }
+  in
+  let cases = List.map case named in
+  let heads =
+    List.map (fun (value, _) -> Scalar_head (Integer { integer; value })) named
+  in
+  let reads =
+    List.fold_left
+      (fun reads case -> Var_set.union reads case.case_reads)
+      (operand_reads value Var_set.empty) cases
+  in
+  let cases = List.map (fun case -> case.case) cases in
+  if every_value (operand_leaf value) heads then
+    { tree = last_case_default cx value cases; reads }
+  else
+    let failed = List.map (fun (_, own) -> Bit_column.contents own run) named in
+    let default = subtree_after (Bit_column.Holds_none failed) in
+    {
+      tree = Switch { subject = value; cases; default = Some default.tree };
+      reads = Var_set.union reads default.reads;
+    }
 
 (* [jump cx row] passes the join point of [row]'s rule the operands its
    variables were bound to. *)
@@ -764,7 +1154,8 @@ and case cx columns index head named untested : built_case =
       in
       let payload = function
         | Built { payload; _ } -> payload
-        | Any | Scalar _ | Length _ -> List.map (fun _ -> Core_ir.Pat_wildcard) fields
+        | Any | Scalar _ | Length _ | Bits _ ->
+            List.map (fun _ -> Core_ir.Pat_wildcard) fields
       in
       let field_operands = List.map (fun var -> new_column (Core_ir.Var var)) fields in
       let columns = replace cx index columns (Array.of_list field_operands) in
@@ -883,10 +1274,14 @@ and decision env ~budget span subjects rules : Core_ir.computation =
 let func env (func : Core_ir.func) =
   Core_ir.updated func ~bindings:(bindings env ~budget:None func.body.bindings)
 
-let program names choice ~limit checked =
-  (* Every bit pattern becomes code of its rule before any tree is built,
-     so a guard's copy counts the code of the bit patterns inside it. *)
-  let program = Bit_rule.program names (Core_check.program checked) in
+let program names choice bit_tests ~limit checked =
+  (* What a rule takes of its bit patterns itself becomes its code before
+     any tree is built, so a guard's copy counts the code of the bit
+     patterns inside it. *)
+  let taken : Bit_rule.taken =
+    match bit_tests with Shared -> Late_fields | Each_rule -> Every_field
+  in
+  let program = Bit_rule.program names taken (Core_check.program checked) in
   let datatypes =
     List.fold_left
       (fun datatypes (declaration : Core_ir.datatype_declaration) ->

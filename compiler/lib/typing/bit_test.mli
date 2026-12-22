@@ -40,6 +40,30 @@ val tested : t -> bool
 (** [within a ~among:b]: every test [a] makes, [b] makes too. *)
 val within : t -> among:t -> bool
 
+(** [static_fields p]: how many of the first fields of [p] have a static
+    end.  The only tests of those fields are of their contents. *)
+val static_fields : t -> int
+
+(** [shared_fields a b]: how many fields, from the first, [a] and [b] agree
+    on, in formats and sizes: those are the same bits of every subject, read
+    as the same value. *)
+val shared_fields : t -> t -> int
+
+(** The content test of a literal or a pin. *)
+type content
+
+(** [content p j]: the content test of field [j], where it has one. *)
+val content : t -> int -> content option
+
+val is_literal : content -> bool
+
+(** Of one field that two patterns share: [same_content a b], the two
+    content tests are one; [excludes a b], no value passes both, as for two
+    literals that differ. *)
+val same_content : content -> content -> bool
+
+val excludes : content -> content -> bool
+
 (** The work of [within a ~among:b] is at most [size a + size b] steps
     (fields compared and tests looked up), and that of [read] is linear in
     the pattern. *)

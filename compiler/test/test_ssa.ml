@@ -717,7 +717,8 @@ let built_and_folded ?(program_names = Core_name.program_names ()) self
   in
   let* decided =
     Result.map_error Match_compile.describe_error
-      (Match_compile.program names Heuristic ~limit:Match_compile.max_work
+      (Match_compile.program names Heuristic Shared
+         ~limit:Match_compile.max_work
          checked)
   in
   let* decided = Result.map_error core_refused (Core_check.check decided) in
@@ -1150,6 +1151,41 @@ let match_join () =
   Alcotest.(check int)
     "parameters after the entry" 0
     (List.length (parameters_after_entry f))
+
+(* The steps of a decision's tree: each window is loaded in one block that
+   dominates every reader of its fields, the guard, the block of the rule
+   and the test of the next, so the step's value is an operand there and
+   no block but the entry takes a parameter; what the clauses share is
+   loaded once. *)
+let tree_steps () =
+  let _, _, ssa =
+    held_exn ~basis:(Basis.declarations ())
+      "val frame = Bytes.buildHeap <<1:u8, 2:u8>>\n\
+       fun f (b : bytes, k : u8) =\n\
+      \  case b of <<x:u8, y:u8, _:bytes>> if x > k => y | <<_:u8, 2:u8, _:bytes>> => k | _ => 0\n\
+       fun main () = U8.toInt (f (frame, 1)) + U8.toInt (f (frame, 0))\n"
+  in
+  let f = function_named ssa "f" in
+  Alcotest.(check int)
+    "parameters after the entry" 0
+    (List.length (parameters_after_entry f));
+  let loads =
+    List.concat_map
+      (fun (block : Ssa_ir.block) ->
+        List.filter
+          (fun (instruction : Ssa_ir.instruction) ->
+            match leaf_of instruction with
+            | Load_window _ -> true
+            | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+            | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+            | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+            | Read_element _ | Write_element _ | Length _ | Reverse_bytes _ | Match _
+            | Decide _ | Region_block _ ->
+                false)
+          block.instructions)
+      f.blocks
+  in
+  Alcotest.(check int) "window loads" 1 (List.length loads)
 
 (* A join point passed two different values keeps its parameter: the
    continuation of the [if] receives [n] from one branch and [m] from the
@@ -2205,6 +2241,7 @@ let () =
           Alcotest.test_case "a chain against label order" `Quick
             chain_against_label_order;
           Alcotest.test_case "a join passed one operand" `Quick match_join;
+          Alcotest.test_case "the steps of a tree" `Quick tree_steps;
           Alcotest.test_case "a join passed two values" `Quick changing_parameter;
           Alcotest.test_case "a constant into a loop" `Quick constant_into_loop;
           Alcotest.test_case "the switch leaves a while alone" `Quick

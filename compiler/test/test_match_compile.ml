@@ -72,26 +72,30 @@ let lowered (closed : Match_check.checked) =
 (* [compiled_within ~limit choice typed] is the lowered program and the
    program match compilation makes of it under the work [limit], which
    Core_check accepts; [compiled] is it under the compiler's limit.  The
-   lowered program has its bit patterns made code by the pass's own
-   Bit_rule, so a comparison of the two judges the trees, never that
-   code, which the differential suite and the counts of loads and cuts
-   judge. *)
-let compiled_within ~limit choice closed =
+   lowered program has what a rule takes of its bit patterns itself made
+   code by the pass's own Bit_rule, so a comparison of the two judges the
+   trees, never that code, which the differential suite and the counts of
+   loads and cuts judge. *)
+let compiled_within ~limit ?(bit_tests = Match_compile.Shared) choice closed =
   match lowered closed with
   | Error message -> Error message
   | Ok (names, checked) -> (
-      match Match_compile.program names choice ~limit checked with
+      match Match_compile.program names choice bit_tests ~limit checked with
       | Error error -> Error (Match_compile.describe_error error)
       | Ok program -> (
           match Core_check.check program with
-          | Ok _ -> Ok (Bit_rule.program names (Core_check.program checked), program)
+          | Ok _ ->
+              let taken : Bit_rule.taken =
+                match bit_tests with Shared -> Late_fields | Each_rule -> Every_field
+              in
+              Ok (Bit_rule.program names taken (Core_check.program checked), program)
           | Error failure -> Error (refused failure program)))
 
-let compiled choice closed =
-  compiled_within ~limit:Match_compile.max_work choice closed
+let compiled ?bit_tests choice closed =
+  compiled_within ~limit:Match_compile.max_work ?bit_tests choice closed
 
-let compiled_exn ?(choice = Match_compile.Heuristic) ?basis text =
-  match compiled choice (checked_exn ?basis text) with
+let compiled_exn ?(choice = Match_compile.Heuristic) ?bit_tests ?basis text =
+  match compiled ?bit_tests choice (checked_exn ?basis text) with
   | Ok pair -> pair
   | Error message -> Alcotest.fail message
 
@@ -423,23 +427,33 @@ let ordinary choice () =
     [ list_pattern 7; cons_prefix 7; booleans 36 ]
 
 (* [check_work ~text work] checks that the one match of [text] takes
-   [work] by the compiler's count with the heuristic on and off: it compiles
-   under a limit of [work] and is refused under one less. *)
-let check_work ?basis ~text work =
+   [work] by the compiler's count with the heuristic on and off: the least
+   limit it compiles under. *)
+let check_work ?basis ?bit_tests ~text work =
   List.iter
     (fun choice ->
-      let within limit =
-        Result.is_ok (compiled_within ~limit choice (checked_exn ?basis text))
+      let closed = checked_exn ?basis text in
+      let within limit = Result.is_ok (compiled_within ~limit ?bit_tests choice closed) in
+      let rec least refused compiles =
+        if compiles - refused = 1 then compiles
+        else
+          let middle = (refused + compiles) / 2 in
+          if within middle then least refused middle else least middle compiles
       in
-      Alcotest.(check (pair bool bool))
-        (Printf.sprintf "within %d, within %d" work (work - 1))
-        (true, false)
-        (within work, within (work - 1)))
+      Alcotest.(check int) "the work" work (least 0 Match_compile.max_work))
     [ Match_compile.Heuristic; Match_compile.Leftmost ]
 
-(* A rule whose guard matches bits.  The guard's copy holds the code of
-   that match's checks, so its load and its comparison with 5 count: a
-   copy that held the pattern itself would count 58. *)
+(* A rule whose guard matches bits.  Where each rule makes its bit tests,
+   the guard's copy holds the code of that match's checks, so its load and
+   its comparison with 5 count: a copy that held the pattern itself would
+   count 58.  Where the tree makes them, the copy holds the pattern, 22
+   bindings, operands and pattern nodes with the rest of the guard, and
+   the tree of its match counts its own work after it: rows of 9, three
+   cells with four fields and two tests, and of 3; the length's comparison
+   3, and for its two outcomes 3 each and the first row's 8 where it
+   passed; the load and the cut 1 each; and the first row looked at in the
+   case and the default, 2, and written in the case, 7.  With the outer
+   match's three cells, 65. *)
 let guarded_bits =
   with_main "case frame of <<b:bits>> => f (1, b)"
     "val frame = Bytes.buildHeap <<1:u8>>\n\
@@ -476,7 +490,8 @@ let work_count () =
   check_work 1_962 ~text:(booleans 36);
   check_work 121 ~text:(list_pattern 7);
   check_work 101 ~text:(cons_prefix 7);
-  check_work 68 ~basis:true ~text:guarded_bits
+  check_work 68 ~basis:true ~bit_tests:Each_rule ~text:guarded_bits;
+  check_work 65 ~basis:true ~bit_tests:Shared ~text:guarded_bits
 
 (* Guard copies count toward the limit.  [guarded_pairs ~depth ~size]:
    [pairs 8]'s rules, then a guarded wildcard row the tree reaches on
@@ -553,7 +568,7 @@ let rec equal_constant (a : Core_ir.constant) (b : Core_ir.constant) =
   | Object a, Object b -> Int.equal a.object_id b.object_id
   | (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _), _ -> false
 
-(* [built objects value] is [value], or, for a constant object of
+(* [built objects value] is [value], a sampled owner among them, or, for a constant object of
    [objects] that holds a construction, that construction: the form a
    sampled value takes, so a pattern or a case tests either form alike. *)
 let built (objects : Core_ir.constant_object list) (value : Core_ir.constant) =
@@ -570,60 +585,40 @@ let built (objects : Core_ir.constant_object list) (value : Core_ir.constant) =
          construction has no payload. *)
       | { contents = Singleton constructor; _ } ->
           Core_ir.Constructed { constructor; payload = [] }
-      | { contents = Elements _ | Closure _ | Byte_string _; _ } -> value)
+      | { contents = Elements _ | Closure _ | Byte_string _; _ } -> value
+      | exception Not_found -> value)
   | Integer _ | Float _ | Bool _ | Char _ | Constructed _ -> value
 
-(* The source of every comparison has its bit patterns made code. *)
-let bits_left () = Alcotest.fail "a bit pattern left in a program without them"
+(* The owners that views are sampled over, each a constant of a number no
+   object of a program has: bytes that the literals and pins of the tests'
+   matches often name, and some whose sign or whose place in a field
+   shows. *)
+let owners =
+  let random = Random.State.make [| 46 |] in
+  let bytes = [| 0; 1; 2; 0; 1; 2; 0x10; 0x80; 0xFF |] in
+  Array.init 64 (fun _ ->
+      String.init 256 (fun _ -> Char.chr bytes.(Random.State.int random (Array.length bytes))))
 
-(* [matches objects bound pattern value] is [bound] with what [pattern]
-   binds, if [value] matches it. *)
-let rec matches objects bound (pattern : Core_ir.pattern)
-    (value : Core_ir.constant) =
-  match (pattern, built objects value) with
-  | Pat_wildcard, _ -> Some bound
-  | Pat_bind { var; pattern }, _ ->
-      matches objects ((var, value) :: bound) pattern value
-  | Pat_constant constant, _ ->
-      if equal_constant constant value then Some bound else None
-  | Pat_constructor { constructor; payload }, Constructed built
-    when Int.equal constructor.index built.constructor.index ->
-      matches_all objects bound payload built.payload
-  | Pat_constructor _, (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _) -> None
-  | Pat_length { bound = length_bound; subject = _ }, Integer { value; _ } ->
-      let holds =
-        match length_bound with
-        | Exactly length -> Exact.equal value (Exact.of_int length)
-        | At_least length -> Exact.compare value (Exact.of_int length) >= 0
-      in
-      if holds then Some bound else None
-  | Pat_length _, (Float _ | Bool _ | Char _ | Constructed _ | Object _) -> None
-  | Pat_bits _, _ -> bits_left ()
+let owner index : Core_ir.constant = Object { object_id = -1 - index; object_type = Owner }
 
-and matches_all objects bound patterns values =
-  List.fold_left2
-    (fun bound pattern value ->
-      Option.bind bound (fun bound -> matches objects bound pattern value))
-    (Some bound) patterns values
+(* The bits [at] to [at + width - 1] of the owner [value], as a number. *)
+let owner_bits (value : Core_ir.constant) ~at ~width =
+  match value with
+  | Object { object_id; object_type = _ } when object_id < 0 ->
+      let bytes = Bit_string.of_bytes owners.(-1 - object_id) in
+      List.fold_left
+        (fun bits i -> Exact.add (Exact.shift_left bits 1) (Exact.of_int (Bit_string.bit bytes (at + i))))
+        Exact.zero (List.init width Fun.id)
+  | Object _ | Integer _ | Float _ | Bool _ | Char _ | Constructed _ ->
+      Alcotest.fail "a load of other than a sampled owner"
 
-(* [first_match objects ~passes rules values] is the index of the first rule
-   [values] match whose guard, if it has one, [passes] (of the rule's
-   index), and the values of its variables in the order they are
-   written. *)
-let first_match objects ~passes (rules : Core_ir.rule list) values =
-  List.find_mapi
-    (fun index (rule : Core_ir.rule) ->
-      match matches_all objects [] rule.patterns values with
-      | Some bound when Option.is_none rule.guard || passes index ->
-          Some (index, List.rev_map snd bound)
-      | Some _ | None -> None)
-    rules
+let integer_exn (value : Core_ir.constant) =
+  match value with
+  | Integer { value; _ } -> value
+  | Float _ | Bool _ | Char _ | Constructed _ | Object _ ->
+      Alcotest.fail "a value that is no integer"
 
-(* The rule a guard belongs to: the one its [pass] jumps to. *)
-let guarded_rule (pass : Core_ir.tree) =
-  match pass with
-  | Jump { join; _ } -> join
-  | Switch _ | Guard _ | Test _ | Step _ -> Alcotest.fail "a guard that passes selects no rule"
+let int_exn value = Int64.to_int (Exact.low_bits (integer_exn value))
 
 let lookup env var =
   match List.find_opt (fun (v, _) -> Core_name.same_var v var) env with
@@ -633,15 +628,136 @@ let lookup env var =
 let value env (operand : Core_ir.operand) =
   match operand with Var var -> lookup env var | Constant c -> c
 
+(* [bits_match env bound bits]: [bound] with what the fields of [bits] at
+   constant positions, and a last one that takes the rest, bind, if the
+   view they are over reaches them and each holds its literal or pin.
+   Read one bit at a time, from the pattern alone: a judge apart from the
+   pass's windows, runs and relation between rows. *)
+let bits_match env bound (bits : Core_ir.bit_pattern) =
+  let value operand = value (bound @ env) operand in
+  let owner = value bits.owner in
+  let offset = int_exn (value bits.offset) and length = int_exn (value bits.length) in
+  let int n : Core_ir.constant = Integer { integer = I32; value = Exact.of_int n } in
+  let view bound (named : Core_ir.bit_field) ~start ~width =
+    match named with
+    | View { offset = at; length } ->
+        let bind var value bound =
+          Option.fold ~none:bound ~some:(fun var -> (var, int value) :: bound) var
+        in
+        bind length width (bind at (offset + start) bound)
+    | No_leaf | Value _ | Pinned _ -> bound
+  in
+  let field_value ~signed ~width ~(endian : Ast.endian) at =
+    let bits = owner_bits owner ~at:(offset + at) ~width in
+    let bits =
+      match endian with
+      | Little_endian when width >= 16 ->
+          List.fold_left
+            (fun value i ->
+              Exact.add value
+                (Exact.shift_left (owner_bits owner ~at:(offset + at + (8 * i)) ~width:8) (8 * i)))
+            Exact.zero
+            (List.init (width / 8) Fun.id)
+      | Little_endian | Big_endian -> bits
+    in
+    if signed && Exact.compare bits (Exact.shift_left (Exact.of_int 1) (width - 1)) >= 0 then
+      Exact.subtract bits (Exact.shift_left (Exact.of_int 1) width)
+    else bits
+  in
+  let rec fields bound start j written named =
+    match (written, named) with
+    | [], _ -> if start = length then Some bound else None
+    | ({ term; format; _ } : Bit_pattern.field) :: written, named_here :: named -> (
+        match (Bit_layout_check.static_width bits.layout.schedule j, format) with
+        | None, Bit_run { size = None; _ } ->
+            if start <= length then Some (view bound named_here ~start ~width:(length - start))
+            else None
+        | None, (Bit_run { size = Some _; _ } | Bit_integer _) ->
+            if start <= length then Some bound else None
+        | Some width, _ when start + width > length -> None
+        | Some width, Bit_run _ ->
+            fields (view bound named_here ~start ~width) (start + width) (j + 1) written named
+        | Some width, Bit_integer { signed; width = _; endian } -> (
+            let held = field_value ~signed ~width ~endian start in
+            let next bound = fields bound (start + width) (j + 1) written named in
+            let required =
+              match (term, named_here) with
+              | Bit_literal { negative; magnitude }, _ ->
+                  let value = Exact.of_unsigned_int64 magnitude in
+                  Some (if negative then Exact.negate value else value)
+              | Bit_pin _, Pinned pin -> Some (integer_exn (value pin))
+              | (Bit_bind _ | Bit_skip | Bit_pin _), (No_leaf | Value _ | View _ | Pinned _) ->
+                  None
+            in
+            match (required, named_here) with
+            | Some required, _ -> if Exact.equal required held then next bound else None
+            | None, Value var ->
+                let integer = Bit_layout_check.field_integer ~signed ~width in
+                next ((var, Core_ir.Integer { integer; value = held }) :: bound)
+            | None, (No_leaf | View _ | Pinned _) -> next bound))
+    | _ :: _, [] -> Alcotest.fail "a pattern that names fewer fields than it has"
+  in
+  fields bound 0 0 bits.layout.fields bits.fields
+
+(* [matches objects env bound pattern value] is [bound] with what
+   [pattern] binds, if [value] matches it; [env] gives the variables from
+   outside the match. *)
+let rec matches objects env bound (pattern : Core_ir.pattern)
+    (value : Core_ir.constant) =
+  match (pattern, built objects value) with
+  | Pat_wildcard, _ -> Some bound
+  | Pat_bind { var; pattern }, _ ->
+      matches objects env ((var, value) :: bound) pattern value
+  | Pat_constant constant, _ ->
+      if equal_constant constant value then Some bound else None
+  | Pat_constructor { constructor; payload }, Constructed built
+    when Int.equal constructor.index built.constructor.index ->
+      matches_all objects env bound payload built.payload
+  | Pat_constructor _, (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _) -> None
+  | Pat_length { bound = length_bound; subject = _ }, Integer { value; _ } ->
+      let holds =
+        match length_bound with
+        | Exactly length -> Exact.equal value (Exact.of_int length)
+        | At_least length -> Exact.compare value (Exact.of_int length) >= 0
+      in
+      if holds then Some bound else None
+  | Pat_length _, (Float _ | Bool _ | Char _ | Constructed _ | Object _) -> None
+  | Pat_bits bits, _ -> bits_match env bound bits
+
+and matches_all objects env bound patterns values =
+  List.fold_left2
+    (fun bound pattern value ->
+      Option.bind bound (fun bound -> matches objects env bound pattern value))
+    (Some bound) patterns values
+
+(* [first_match objects ~passes rules values] is the index of the first rule
+   [values] match whose guard, if it has one, [passes] (of the rule's
+   index), and the values of its variables in the order they are
+   written. *)
+let first_match objects ~passes env (rules : Core_ir.rule list) values =
+  List.find_mapi
+    (fun index (rule : Core_ir.rule) ->
+      match matches_all objects env [] rule.patterns values with
+      | Some bound when Option.is_none rule.guard || passes index ->
+          Some (index, List.rev_map snd bound)
+      | Some _ | None -> None)
+    rules
+
+(* The rule a guard belongs to: the one its [pass] jumps to. *)
+let rec guarded_rule (pass : Core_ir.tree) =
+  match pass with
+  | Jump { join; _ } -> join
+  | Step { next; _ } -> guarded_rule next
+  | Switch _ | Guard _ | Test _ -> Alcotest.fail "a guard that passes selects no rule"
+
 (* The subjects of a match that are the length leaves of views: those
    some rule's pattern holds a length pattern for. *)
 let length_leaves subjects (rules : Core_ir.rule list) =
   let rec is_length (pattern : Core_ir.pattern) =
     match pattern with
-    | Pat_length _ -> true
+    | Pat_length _ | Pat_bits _ -> true
     | Pat_bind { pattern; _ } -> is_length pattern
     | Pat_wildcard | Pat_constant _ | Pat_constructor _ -> false
-    | Pat_bits _ -> bits_left ()
   in
   List.filteri
     (fun index _ ->
@@ -651,54 +767,107 @@ let length_leaves subjects (rules : Core_ir.rule list) =
     subjects
   |> List.filter_map (function Core_ir.Var var -> Some var | Constant _ -> None)
 
-(* What [test], a block of comparisons of integers, results in. *)
-let holds env (test : Core_ir.block) =
-  let integer operand =
-    match value env operand with
-    | Core_ir.Integer { value; _ } -> value
-    | Float _ | Bool _ | Char _ | Constructed _ | Object _ ->
-        Alcotest.fail "a test compares a value that is no integer"
-  in
-  let compared (operation : Infix.operation) order =
-    match operation with
-    | Equality Equal_to -> order = 0
-    | Equality Not_equal_to -> order <> 0
-    | Ordering Less_than -> order < 0
-    | Ordering Greater_than -> order > 0
-    | Ordering Less_or_equal -> order <= 0
-    | Ordering Greater_or_equal -> order >= 0
-    | Arithmetic _ -> Alcotest.fail "a test of the tree computes a number"
-  in
-  let run env ({ defined; computation; span = _ } : Core_ir.binding) =
-    match (defined, computation) with
-    | [ matched ], Operation { operation; left; right; at = _ } ->
-        let holds = compared operation (Exact.compare (integer left) (integer right)) in
-        (matched, Core_ir.Bool holds) :: env
-    | ( _,
-        ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
-        | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-        | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _
-        | Match _ | Decide _ | Fn _ | Call_value _ | Call_with_environment _
-        | Region_block _ ) ) ->
-        Alcotest.fail "a test of the tree is more than comparisons"
-  in
-  match List.map (value (List.fold_left run env test.bindings)) test.result with
-  | [ Core_ir.Bool holds ] -> holds
-  | []
-  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _) :: _ ->
-      Alcotest.fail "a test of other than one bool"
+let integer_operated (operation : Core_ir.integer_operation) at left right =
+  match operation with
+  | And -> Integer_arithmetic.bitwise at And left right
+  | Or -> Integer_arithmetic.bitwise at Or left right
+  | Shift_left -> Integer_arithmetic.shift at Left left right
+  | Shift_right_logical -> Integer_arithmetic.shift at Right_logical left right
+  | Shift_right_arithmetic -> Integer_arithmetic.shift at Right_arithmetic left right
+  | Quotient | Remainder | Xor -> Alcotest.fail "an operation no bit code makes"
 
-(* [run objects ~passes env tree] is the join point the tree jumps to and
-   the values it passes: a test of the tree's own by what it computes, a
-   copy of the guard of rule [i] giving [passes i]. *)
-let rec run objects ~passes env (tree : Core_ir.tree) =
-  let run = run objects ~passes in
+let integer_type (leaf : Core_type.leaf) =
+  match leaf with
+  | Integer integer -> integer
+  | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+      Alcotest.fail "bit code on other than an integer"
+
+let compared (operation : Infix.operation) at left right : Core_ir.constant =
+  let order = Exact.compare left right in
+  match operation with
+  | Equality Equal_to -> Bool (order = 0)
+  | Equality Not_equal_to -> Bool (order <> 0)
+  | Ordering Less_than -> Bool (order < 0)
+  | Ordering Greater_than -> Bool (order > 0)
+  | Ordering Less_or_equal -> Bool (order <= 0)
+  | Ordering Greater_or_equal -> Bool (order >= 0)
+  | Arithmetic operation -> (
+      match Integer_arithmetic.arithmetic at operation left right with
+      | Ok value -> Integer { integer = at; value }
+      | Error _ -> Alcotest.fail "the tree's arithmetic faults")
+
+(* [results objects ~passes env block]: what [block], a step or a test of
+   the tree or a block of one, results in. *)
+let rec results objects ~passes env (block : Core_ir.block) =
+  let run env ({ defined; computation; span = _ } : Core_ir.binding) =
+    let integer operand = integer_exn (value env operand) in
+    let given : Core_ir.constant list =
+      match computation with
+      | Operation { operation; left; right; at } ->
+          [ compared operation (integer_type at) (integer left) (integer right) ]
+      | Integer_operation { operation; at; left; right } ->
+          let value = integer_operated operation at (integer left) (integer right) in
+          [ Integer { integer = at; value } ]
+      | Convert { into; misfit; operand; from = _ } ->
+          if misfit <> Keep_low_bits then Alcotest.fail "a conversion that can fail";
+          let integer_into = integer_type into in
+          let value = Integer_arithmetic.truncate integer_into (integer operand) in
+          [ Integer { integer = integer_into; value } ]
+      | Load_window { owner; offset; width; displacement } ->
+          let at = int_exn (value env offset) + displacement in
+          [
+            Integer
+              {
+                integer = Core_ir.window_integer width;
+                value = owner_bits (value env owner) ~at ~width;
+              };
+          ]
+      | Reverse_bytes { at; count; operand } ->
+          let byte i =
+            Integer_arithmetic.bitwise at And
+              (Integer_arithmetic.shift at Right_logical (integer operand) (Exact.of_int (8 * i)))
+              (Exact.of_int 255)
+          in
+          let value =
+            List.fold_left
+              (fun reversed i -> Exact.add (Exact.shift_left reversed 8) (byte i))
+              Exact.zero (List.init count Fun.id)
+          in
+          [ Integer { integer = at; value } ]
+      | Decide { joins; tree } ->
+          let join, arguments = run_tree objects ~passes env tree in
+          let { Core_ir.join_parameters; join_body } = List.nth joins join in
+          results objects ~passes (List.combine join_parameters arguments @ env) join_body
+      | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _
+      | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
+      | Write_element _ | Length _ | Match _ | Fn _ | Call_value _ | Call_with_environment _
+      | Region_block _ ->
+          Alcotest.fail "a step or a test of the tree does more than read bits"
+    in
+    List.combine defined given @ env
+  in
+  List.map (value (List.fold_left run env block.bindings)) block.result
+
+(* [run_tree objects ~passes env tree] is the join point the tree jumps to
+   and the values it passes: a test or a step of the tree's own by what it
+   computes, a copy of the guard of rule [i] giving [passes i]. *)
+and run_tree objects ~passes env (tree : Core_ir.tree) =
+  let run = run_tree objects ~passes in
   match tree with
-  | Test { test; pass; fail } -> run env (if holds env test then pass else fail)
-  | Guard { guard = _; pass; fail } ->
-      run env (if passes (guarded_rule pass) then pass else fail)
+  | Test { test; pass; fail } -> (
+      match results objects ~passes env test with
+      | [ Bool holds ] -> run env (if holds then pass else fail)
+      | []
+      | (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _) :: _ ->
+          Alcotest.fail "a test of other than one bool")
+  | Step { step; gives; next } ->
+      run (List.combine gives (results objects ~passes env step) @ env) next
+  | Guard { guard = { test = _; gives }; pass; fail } ->
+      (* What the guard gives is not computed here; [Bool false] stands for
+         it, and [differs] does not compare it. *)
+      let given = List.map (fun var -> (var, Core_ir.Bool false)) gives in
+      if passes (guarded_rule pass) then run (given @ env) pass else run env fail
   | Jump { join; arguments } -> (join, List.map (value env) arguments)
-  | Step _ -> Alcotest.fail "a step, which no match of these programs makes"
   | Switch { subject; cases; default } -> (
       let subject = value env subject in
       match (List.find_map (selects objects env subject) cases, default) with
@@ -730,8 +899,20 @@ let rec scalars acc (pattern : Core_ir.pattern) =
   | Pat_bind { pattern; _ } -> scalars acc pattern
   | Pat_constructor { payload; _ } -> List.fold_left scalars acc payload
   | Pat_constant constant -> constant_scalars acc constant
-  | Pat_length _ -> acc
-  | Pat_bits _ -> bits_left ()
+  | Pat_length { bound; subject } -> length_scalars bound subject @ acc
+  | Pat_bits { layout; subject; _ } ->
+      let bound : Core_ir.length_bound =
+        match Bit_test.lengths (Bit_test.read layout) with
+        | Exactly length -> Exactly length
+        | At_least length -> At_least length
+      in
+      length_scalars bound subject @ acc
+
+(* The length a pattern names and the next, for a view in a payload. *)
+and length_scalars (Exactly length | At_least length) subject =
+  let unit = match (subject : Core_ir.view_type) with Bytes_view -> 8 | Bits_view -> 1 in
+  let int n : Core_ir.constant = Integer { integer = I32; value = Exact.of_int n } in
+  [ int length; int (length + unit) ]
 
 and constant_scalars acc (constant : Core_ir.constant) =
   match constant with
@@ -770,7 +951,8 @@ let rec samples (program : Core_ir.program) named depth (leaf : Core_type.leaf)
              | Integer _ | Float _ | Bool _ | Constructed _ | Object _ -> false)
            named
   | Float format -> [ Float (Float_pattern.of_bits format 0L) ]
-  | Ref _ | Array _ | Vector _ | Owner -> []
+  | Owner -> List.init (Array.length owners) owner
+  | Ref _ | Array _ | Vector _ -> []
   | Function _ ->
       invalid_arg "Test_Match_Compile: a function type is not compiled yet"
   | Datatype datatype ->
@@ -808,14 +990,18 @@ and payloads program named depth leaves =
    pattern over a [bytes] whose length is not whole bytes. *)
 let length_samples subjects (rules : Core_ir.rule list) leaf :
     Core_ir.constant list =
+  let around length (subject : Core_ir.view_type) =
+    let unit = match subject with Bytes_view -> 8 | Bits_view -> 1 in
+    [ length - unit; length; length + unit ]
+  in
   let rec named (pattern : Core_ir.pattern) =
     match pattern with
-    | Pat_length { bound = Exactly length | At_least length; subject } ->
-        let unit = match subject with Bytes_view -> 8 | Bits_view -> 1 in
-        [ length - unit; length; length + unit ]
+    | Pat_length { bound = Exactly length | At_least length; subject } -> around length subject
+    | Pat_bits { layout; subject; _ } ->
+        let (Exactly length | At_least length) = Bit_test.lengths (Bit_test.read layout) in
+        around length subject
     | Pat_bind { pattern; _ } -> named pattern
     | Pat_wildcard | Pat_constant _ | Pat_constructor _ -> []
-    | Pat_bits _ -> bits_left ()
   in
   let at_leaf (subject : Core_ir.operand) pattern =
     match subject with
@@ -852,8 +1038,8 @@ let differs program subjects (rules : Core_ir.rule list) tree =
           | Var var -> (
               match samples program named 2 (Core_name.var_type var) with
               | [] ->
-                  (* A leaf of a type no constant has, a view's owner, which
-                     no pattern tests: any value stands for it. *)
+                  (* A leaf of a type no constant has, which no pattern
+                     tests: any value stands for it. *)
                   [ Integer { integer = I32; value = Exact.zero } ]
               | values -> values)))
       subjects
@@ -871,16 +1057,44 @@ let differs program subjects (rules : Core_ir.rule list) tree =
             let value = fresh () in
             ((var, value) :: env, value :: values))
   in
+  let pins =
+    List.concat_map
+      (fun (rule : Core_ir.rule) ->
+        List.concat_map
+          (fun (bits : Core_ir.bit_pattern) ->
+            List.filter_map
+              (fun (field : Core_ir.bit_field) ->
+                match field with
+                | Pinned (Var var) -> Some var
+                | Pinned (Constant _) | No_leaf | Value _ | View _ -> None)
+              bits.fields)
+          (Core_tree.bit_patterns rule.patterns))
+      rules
+    |> List.sort_uniq Core_name.compare_var
+  in
+  (* A pin's value: one the sampled bytes often hold, or one past the
+     range of a field of four bits. *)
+  let pinned var : Core_name.var * Core_ir.constant =
+    match Core_name.var_type var with
+    | Integer integer ->
+        let value = [| 0; 1; 2; 0x12 |].(Random.State.int random 4) in
+        (var, Integer { integer; value = Exact.of_int value })
+    | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+        Alcotest.fail "a pin of other than an integer"
+  in
   let attempt _ =
-    let env, values = List.fold_left2 draw ([], []) subjects candidates in
+    let outside = List.map pinned pins in
+    let env, values = List.fold_left2 draw (outside, []) subjects candidates in
     let values = List.rev values in
     let outcomes = Array.init (List.length rules) (fun _ -> Random.State.bool random) in
     let passes index = outcomes.(index) in
     let objects = program.Core_ir.objects in
-    let join, passed = run objects ~passes env tree in
-    match first_match objects ~passes rules values with
+    let join, passed = run_tree objects ~passes env tree in
+    match first_match objects ~passes env rules values with
     | Some (rule, bound)
-      when Int.equal rule join && List.equal equal_constant bound passed ->
+      when Int.equal rule join
+           (* What the rule's guard gave follows what its patterns bind. *)
+           && List.equal equal_constant bound (take (List.length bound) passed) ->
         false
     | Some _ | None -> true
   in
@@ -913,11 +1127,11 @@ let rec uses var (tree : Core_ir.tree) =
     | Core_ir.Var used -> Core_name.same_var used var
     | Constant _ -> false
   in
+  let read_in block = List.exists (fun (operand, _) -> is_var operand) (Core_tree.uses block) in
   match tree with
-  | Guard _ | Test _ | Step _ ->
-      (* What a guard's, a test's or a step's block reads is lowering's code, which this test
-         does not walk: it is taken to use every leaf. *)
-      true
+  | Guard { guard = { test = block; gives = _ }; pass; fail } | Test { test = block; pass; fail } ->
+      read_in block || uses var pass || uses var fail
+  | Step { step; gives = _; next } -> read_in step || uses var next
   | Jump { arguments; _ } -> List.exists is_var arguments
   | Switch { subject; cases; default } ->
       is_var subject
@@ -1194,11 +1408,11 @@ let constant_subject () =
       Alcotest.(check (option int))
         "first match" (Some 1)
         (Option.map fst
-           (first_match source.objects ~passes rules
+           (first_match source.objects ~passes [] rules
               (List.map constant subjects)));
       Alcotest.(check int)
         "the tree" 1
-        (fst (run source.objects ~passes [] tree));
+        (fst (run_tree source.objects ~passes [] tree));
       Alcotest.(check (option string))
         "compared" None
         (compare_programs source program)
@@ -1303,8 +1517,8 @@ let field_out_of_scope () =
 
 (* The decision trees of [text]'s functions over a view, built with
    [choice], one for each, in program order. *)
-let view_decisions ?choice text =
-  let _, program = compiled_exn ?choice ~basis:true text in
+let view_decisions ?choice ?bit_tests text =
+  let _, program = compiled_exn ?choice ?bit_tests ~basis:true text in
   List.concat_map
     (fun (func : Core_ir.func) ->
       List.filter_map
@@ -1320,10 +1534,12 @@ let view_decisions ?choice text =
         func.body.bindings)
     program.functions
 
-let both_choices check =
-  List.iter
-    (fun choice -> check (view_decisions ~choice))
-    [ Match_compile.Heuristic; Leftmost ]
+(* The two settings of each switch of the pass. *)
+let settings : (Match_compile.column_choice * Match_compile.bit_tests) list =
+  [ (Heuristic, Shared); (Leftmost, Shared); (Heuristic, Each_rule); (Leftmost, Each_rule) ]
+
+let every_setting check =
+  List.iter (fun (choice, bit_tests) -> check (view_decisions ~choice ~bit_tests)) settings
 
 (* The outcomes of a two-way test of the tree. *)
 let two_way (tree : Core_ir.tree) =
@@ -1331,10 +1547,12 @@ let two_way (tree : Core_ir.tree) =
   | Test { test = _; pass; fail } -> Some (pass, fail)
   | Guard _ | Jump _ | Switch _ | Step _ -> None
 
-let jumps_to join (tree : Core_ir.tree) =
+(* [tree] tests nothing more and jumps to [join]. *)
+let rec jumps_to join (tree : Core_ir.tree) =
   match tree with
   | Jump { join = target; _ } -> Int.equal target join
-  | Switch _ | Guard _ | Test _ | Step _ -> false
+  | Step { next; _ } -> jumps_to join next
+  | Switch _ | Guard _ | Test _ -> false
 
 let one_decision what = function
   | [ tree ] -> tree
@@ -1344,7 +1562,7 @@ let one_decision what = function
    where the first clause's comparison fails, the length is below 8 and
    a whole number of bytes, so it is 0 and the second clause matches. *)
 let bytes_loop () =
-  both_choices (fun decisions ->
+  every_setting (fun decisions ->
       let tree =
         one_decision "the loop"
           (decisions
@@ -1361,7 +1579,7 @@ let bytes_loop () =
    length is found to be neither 8 nor 16 nor at least 24, a bytes value
    can only be empty, so the last clause is taken without a test. *)
 let lengths_add_up () =
-  both_choices (fun decisions ->
+  every_setting (fun decisions ->
       let tree =
         one_decision "the frames"
           (decisions
@@ -1386,7 +1604,7 @@ let lengths_add_up () =
 (* Over a bits value, a length below 8 is not yet 0: the second clause's
    length is compared, and its failure leaves the last clause. *)
 let bits_lengths () =
-  both_choices (fun decisions ->
+  every_setting (fun decisions ->
       let compared_twice tree =
         match two_way tree with
         | Some (pass, fail) when jumps_to 0 pass -> (
@@ -1491,8 +1709,8 @@ let lengths_select =
        (fun (bytes, rows) ->
          let text = length_match ~bytes rows in
          List.for_all
-           (fun choice ->
-             match compiled choice (checked_exn ~basis:true text) with
+           (fun (choice, bit_tests) ->
+             match compiled ~bit_tests choice (checked_exn ~basis:true text) with
              | Error message -> QCheck2.Test.fail_report message
              | Ok (source, program) -> (
                  match compare_programs source program with
@@ -1500,13 +1718,227 @@ let lengths_select =
                  | Some problem ->
                      QCheck2.Test.fail_reportf "%s:\n%s" problem
                        (Core_print.program program)))
-           [ Match_compile.Heuristic; Leftmost ]))
+           settings))
+
+(* Written matches over views: in a constructor's payload, where the length
+   and contents are tested, and the fields read, as a subject's are, in the
+   case that reads it; and rows whose fields differ in byte order, sign or
+   place alone, which share no value. *)
+let written_views () =
+  List.iter
+    (fun text ->
+      List.iter
+        (fun (choice, bit_tests) ->
+          let source, program = compiled_exn ~choice ~bit_tests ~basis:true text in
+          match compare_programs source program with
+          | None -> ()
+          | Some problem -> Alcotest.fail (problem ^ ":\n" ^ Core_print.program program))
+        settings)
+    [
+      "val frame = Bytes.buildHeap <<1:u8>>\n\
+       fun f (ob : bytes option) =\n\
+      \  case ob of SOME <<_:bytes(1)>> => 0 | SOME _ => 1 | NONE => 2\n\
+       fun main () = f (SOME frame)\n";
+      "val frame = Bytes.buildHeap <<1:u8>>\n\
+       fun f (ob : bytes option, k : int) =\n\
+      \  case (ob, k) of\n\
+      \    (SOME <<1:u8, x:u16le, _:bytes>>, 1) => U16.toInt x\n\
+      \  | (SOME <<1:u8, 2:u8, y:u8>>, _) if k > 2 => U8.toInt y\n\
+      \  | (SOME <<t:u8, r:bytes>>, _) => (case r of <<>> => U8.toInt t | _ => 7)\n\
+      \  | _ => 2\n\
+       fun main () = f (SOME frame, 1)\n";
+      "val frame = Bytes.buildHeap <<1:u8>>\n\
+       fun f (b : bytes, k : int) =\n\
+      \  case b of\n\
+      \    <<x:u16, y:u8, _:bytes>> if U16.toInt x + U8.toInt y > k => U16.toInt x + U8.toInt y\n\
+      \  | <<x:u16le, y:i8, _:bytes>> if I8.toInt y > k => U16.toInt x + I8.toInt y\n\
+      \  | <<x:u8, y:u8, 1:u8, _:bytes>> => U8.toInt x + U8.toInt y\n\
+      \  | <<x:i8, 1:u8, _:bytes>> => I8.toInt x\n\
+      \  | <<x:u16, _:bytes>> => U16.toInt x\n\
+      \  | _ => 2\n\
+       fun main () = f (frame, 1)\n";
+    ]
+
+(* No path loads a bit of a view twice: the loads of the steps on a path,
+   each as its owner, its offset and the bits it holds from there.  It is
+   asked of matches whose fields are all of one format, so that a bit of a
+   field with a value is a bit of the same field in every row; the
+   subject's own offset is the base of every load of theirs. *)
+let rec loads_twice path (tree : Core_ir.tree) =
+  match tree with
+  | Jump _ -> false
+  | Test { pass; fail; _ } | Guard { pass; fail; _ } ->
+      loads_twice path pass || loads_twice path fail
+  | Switch { cases; default; _ } ->
+      List.exists (fun case -> loads_twice path (case_tree case)) cases
+      || Option.fold ~none:false ~some:(loads_twice path) default
+  | Step { step; next; _ } ->
+      let loaded =
+        List.filter_map
+          (fun (binding : Core_ir.binding) ->
+            match binding.computation with
+            | Load_window { owner; offset; width; displacement } ->
+                Some (owner, offset, displacement, displacement + width)
+            | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+            | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+            | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+            | Reverse_bytes _ | Decide _ | Region_block _ | Fn _ | Call_value _
+            | Call_with_environment _ ->
+                None)
+          step.bindings
+      in
+      let overlap (owner, offset, first, last) (owner', offset', first', last') =
+        Core_tree.same_operand owner owner'
+        && Core_tree.same_operand offset offset'
+        && first < last' && first' < last
+      in
+      List.exists (fun load -> List.exists (overlap load) path) loaded
+      || loads_twice (loaded @ path) next
+
+(* Random matches over the contents of one view: rows of up to nine fields,
+   so of several windows, each a literal, a pin, a binder or skipped, of
+   formats that differ in width, byte order and signedness or, for [grid],
+   all of one byte; the rest of the view taken or not, some rows with a
+   guard, a last [_].  The literals are small, so rows agree and differ on
+   them often.  A match the match check refuses, a row of it covered by
+   those before, is drawn again with a guard on every row, which no row
+   covers. *)
+type content_row = { segments : (int * int) list; rest : bool; row_guarded : bool }
+
+(* A field's format: its width, a pin of the type it binds and its value
+   as an [int]. *)
+type content_format = {
+  format : string;
+  width : int;
+  signed : bool;
+  pin : string option;
+  to_int : string;
+}
+
+let content_formats =
+  let format ?pin ?(signed = false) format width to_int = { format; width; signed; pin; to_int } in
+  [|
+    format "u8" 8 ~pin:"p" "U8.toInt ";
+    format "u8" 8 ~pin:"p" "U8.toInt ";
+    format "u4" 4 ~pin:"p" "U8.toInt ";
+    format "i8" 8 ~pin:"s" ~signed:true "I8.toInt ";
+    format "u16" 16 ~pin:"q" "U16.toInt ";
+    format "u16le" 16 ~pin:"q" "U16.toInt ";
+    format "i16le" 16 ~signed:true "I16.toInt ";
+    format "i24le" 24 ~pin:"k" ~signed:true "";
+    format "u32" 32 "U32.toInt ";
+    format "u64le" 64 "U64.toInt ";
+  |]
+
+let content_match ~grid ~all_guarded rows =
+  let formats = if grid then [| content_formats.(0) |] else content_formats in
+  let row index { segments; rest; row_guarded } =
+    let field i (bits, values) (term, format) =
+      let { format; width; signed; pin; to_int } = formats.(format mod Array.length formats) in
+      (* A field that must start on a byte takes the next one. *)
+      let bits, before =
+        if width mod 8 = 0 && bits mod 8 <> 0 then (bits + 4, [ "_:u4" ]) else (bits, [])
+      in
+      let name = Printf.sprintf "x%d" i in
+      let term, value =
+        match term with
+        | 0 | 1 | 2 -> (string_of_int term, [])
+        | 3 -> (Option.fold ~none:"1" ~some:(fun pin -> "^" ^ pin) pin, [])
+        | 4 -> ((if signed then "~1" else "1"), [])
+        | 5 | 6 -> (name, [ to_int ^ name ])
+        | _ -> ("_", [])
+      in
+      ((bits + width, values @ value), before @ [ Printf.sprintf "%s:%s" term format ])
+    in
+    let (bits, values), written =
+      List.fold_left
+        (fun (state, written, i) segment ->
+          let state, more = field i state segment in
+          (state, written @ more, i + 1))
+        ((0, []), [], 0) segments
+      |> fun (state, written, _) -> (state, written)
+    in
+    let written = if bits mod 8 = 0 then written else written @ [ "_:u4" ] in
+    let written = if rest then written @ [ "r:bytes" ] else written in
+    let values = if rest then values @ [ "(case r of <<_:u8, _:bytes>> => 1 | _ => 0)" ] else values in
+    let guard =
+      match (row_guarded || all_guarded, values) with
+      | false, _ -> ""
+      | true, value :: _ -> Printf.sprintf " if %s > k" value
+      | true, [] -> " if k > 0"
+    in
+    Printf.sprintf "<<%s>>%s => %s" (String.concat ", " written) guard
+      (String.concat " + " (string_of_int index :: values))
+  in
+  String.concat "\n"
+    [
+      "val frame = Bytes.buildHeap <<1:u8>>";
+      "fun f (b : bytes, k : int, p : u8, q : u16, s : i8) =";
+      "  case b of";
+      "    " ^ String.concat "\n  | " (List.mapi row rows @ [ "_ => 99" ]);
+      "fun main () = f (frame, 1, 0, 1, 2)";
+      "";
+    ]
+
+let content_checked ~grid rows =
+  let checked ~all_guarded =
+    let text = content_match ~grid ~all_guarded rows in
+    match Basis_fixture.closed (parse_exn text) with
+    | Error error -> QCheck2.Test.fail_reportf "%s\n%s" (Type_error.describe error) text
+    | Ok closed -> (text, Match_check.closed closed)
+  in
+  match checked ~all_guarded:false with
+  | text, Ok closed -> (text, closed)
+  | _, Error _ -> (
+      match checked ~all_guarded:true with
+      | text, Ok closed -> (text, closed)
+      | text, Error errors ->
+          QCheck2.Test.fail_reportf "%s\n%s"
+            (String.concat "\n" (List.map Match_check.describe errors))
+            text)
+
+let contents_select =
+  let row =
+    QCheck2.Gen.(
+      map3
+        (fun segments rest guarded -> { segments; rest; row_guarded = guarded = 0 })
+        (list_size (int_range 0 9) (pair (int_range 0 7) (int_range 0 9)))
+        bool (int_range 0 3))
+  in
+  QCheck_alcotest.to_alcotest
+    ~rand:(Random.State.make [| 47 |])
+    (QCheck2.Test.make ~name:"contents of bit patterns select as first match" ~count:250
+       ~print:(fun (grid, rows) -> content_match ~grid ~all_guarded:false rows)
+       QCheck2.Gen.(pair bool (list_size (int_range 1 6) row))
+       (fun (grid, rows) ->
+         let text, closed = content_checked ~grid rows in
+         List.for_all
+           (fun (choice, bit_tests) ->
+             match compiled ~bit_tests choice closed with
+             | Error message -> QCheck2.Test.fail_reportf "%s\n%s" message text
+             | Ok (source, program) -> (
+                 let trees =
+                   List.concat_map
+                     (fun (func : Core_ir.func) -> decisions_of [] func.body)
+                     program.functions
+                 in
+                 match compare_programs source program with
+                 | None when grid && List.exists (loads_twice []) trees ->
+                     QCheck2.Test.fail_reportf "a path loads a field twice:\n%s"
+                       (Core_print.program program)
+                 | None -> true
+                 | Some problem ->
+                     QCheck2.Test.fail_reportf "%s:\n%s\n%s" problem text
+                       (Core_print.program program)))
+           settings))
 
 (* A rule's guard that reads the fields its body reads gives the body the
    offset it cut, and each copy of the guard gives its own: the jump
    where the copy passed passes what the copy gave. *)
 let guard_gives_to_join () =
-  both_choices (fun decisions ->
+  List.iter
+    (fun choice ->
+      let decisions = view_decisions ~choice ~bit_tests:Each_rule in
       let tree =
         one_decision "the guarded frame"
           (decisions
@@ -1537,6 +1969,7 @@ let guard_gives_to_join () =
           ()
       | Some (Some _, _) | Some (None, _) | None ->
           Alcotest.fail "not a length test, then the rule's guard passing what it gave")
+    [ Match_compile.Heuristic; Leftmost ]
 
 let () =
   Alcotest.run "match_compile"
@@ -1548,6 +1981,8 @@ let () =
           Alcotest.test_case "lengths decided by arithmetic" `Quick lengths_add_up;
           Alcotest.test_case "the lengths of bits" `Quick bits_lengths;
           lengths_select;
+          contents_select;
+          Alcotest.test_case "written matches over views" `Quick written_views;
           Alcotest.test_case "a guard gives its join point leaves" `Quick guard_gives_to_join;
           Alcotest.test_case "enumeration" `Quick enumeration;
           Alcotest.test_case "tuple" `Quick tuple;

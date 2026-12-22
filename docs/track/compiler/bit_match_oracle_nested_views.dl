@@ -1,18 +1,12 @@
-item(id: :bit_match_oracle_nested_views, title: "The match compilation oracle runs only bit matches whose views are subjects", severity: :medium) {
+item(id: :bit_match_oracle_nested_views, title: "The match compilation oracle samples small bit matches it could enumerate", severity: :low) {
   body(text: """
-    The oracle of compiler/test/test_match_compile.ml knows a view's length leaf only as a
-    subject of the match (`length_leaves`). A view inside a constructor's payload, such as
-    `case ob of SOME <<_:bytes(1)>> => 0 | SOME _ => 1 | NONE => 2`, which compiles correctly,
-    makes `compare_programs` report "a guard of a rule that has none": the pass's length test
-    of the case's payload field is taken for a rule's guard copy; and `differs` never draws
-    `SOME`, since an owner leaf has no sample. The failure is loud, so nothing is hidden, but
-    the oracle cannot judge such matches. Fix: know a payload field as a length leaf where the
-    constructor's payload pattern at its place holds a length pattern, and sample it as a
-    subject's length leaf is. Two smaller gaps go with it: inside a guard's copy every guard
-    shaped as a length test is taken for one, so a rule's guard of that shape there escapes
-    the comparison with its rule's guard; and the property "length patterns select as first
-    match" checks selection only, not that the tree compares no length a path decided
-    (`bytes_loop` and `lengths_add_up` check that by hand), and draws 200 random samples where
-    the small matches it makes could be enumerated whole.
+    The oracle of compiler/test/test_match_compile.ml judges bit matches over views that are
+    subjects and views in a constructor's payload: it runs the tree's tests and steps by what
+    they compute and reads each pattern one bit at a time. What is left: the property "length
+    patterns select as first match" checks selection only, not that the tree compares no
+    length a path decided (`bytes_loop` and `lengths_add_up` check that by hand), and draws
+    200 random samples where the small matches it makes could be enumerated whole; and the
+    property over the contents of fields draws views that are subjects alone, those of a
+    payload being two written matches, whose loads are not held to the view's own length.
     """).
 }

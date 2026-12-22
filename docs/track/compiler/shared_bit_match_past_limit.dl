@@ -1,0 +1,12 @@
+item(id: :shared_bit_match_past_limit, title: "Matches near the work limit compile with bit tests unshared and are refused with them shared", severity: :high) {
+  body(text: """
+    From the code review of shared bit tests. The compiler's choice shares the loads and
+    content checks of bit patterns, and a match whose tree then passes the limit of 65,536 is
+    refused, though the off switch (Match_compile's Each_rule) compiles it: one clause of 200
+    pairs `1:u8, _:u8` before a `_` (130 pairs compile), or seven clauses over two bytes views
+    with 5 to 14 fields each. Each outcome of a test counts every field of every row left.
+    Plan M7.3f5 closes it: a match past the limit is compiled again with the tests unshared,
+    and a row counts only the fields and tests it has left undecided. Until then the user's
+    way out is to split the match.
+    """).
+}

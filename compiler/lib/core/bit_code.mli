@@ -90,6 +90,12 @@ val int_position : cx -> builder -> Span.t -> place -> Core_ir.operand
 val owner_offset :
   cx -> builder -> Span.t -> offset:Core_ir.operand -> place -> Core_ir.operand
 
+(** [rest_length cx builder span ~length place]: how many bits of a
+    subject [length] bits long, an [int], lie from [place] on, where
+    [place] lies in it. *)
+val rest_length :
+  cx -> builder -> Span.t -> length:Core_ir.operand -> place -> Core_ir.operand
+
 (** A window's value, the type it is loaded at and its width in bits. *)
 type loaded = { value : Core_ir.operand; at : Types.integer; window_width : int }
 
@@ -118,8 +124,8 @@ val cut_field :
   cx -> builder -> Span.t -> loaded -> distance:int -> width:int -> signed:bool ->
   endian:Ast.endian -> Core_ir.operand
 
-(** [literal_value ~negative ~magnitude]: the value a literal spells. *)
-val literal_value : negative:bool -> magnitude:Int64.t -> Exact.t
+(** [literal_value field]: the value a literal field must hold. *)
+val literal_value : field -> Exact.t
 
 (** {2 Runs} *)
 
@@ -127,10 +133,23 @@ val literal_value : negative:bool -> magnitude:Int64.t -> Exact.t
     its distance in bits from the window's start, in field order. *)
 type run = (field * int) list
 
-(** [compare_run cx builder loaded run k]: [check] with [k] that [loaded]
-    holds what the fields of [run] require: one comparison of the run's
-    bits with the bits its literals and pins make, after each pin is found
-    to fit its field, so that a pin outside its field's range matches
-    nothing. *)
+(** [compare_run cx builder loaded run k]: [k equal builder'] with whether
+    [loaded] holds what the fields of [run] require: one comparison of the
+    run's bits with the bits its literals and pins make, after a [check]
+    that each pin fits its field, so that a pin outside its field's range
+    matches nothing. *)
 val compare_run :
-  cx -> builder -> loaded -> run -> (builder -> Core_ir.operand list) -> Core_ir.operand list
+  cx ->
+  builder ->
+  loaded ->
+  run ->
+  (Core_ir.operand -> builder -> Core_ir.operand list) ->
+  Core_ir.operand list
+
+(** [run_bits cx builder loaded run]: the bits [loaded] holds of [run], at
+    the bottom of a value of the window's type. *)
+val run_bits : cx -> builder -> loaded -> run -> Core_ir.operand
+
+(** [literal_run run]: what [run_bits] is where every field of [run], a
+    literal, holds its value. *)
+val literal_run : run -> Exact.t

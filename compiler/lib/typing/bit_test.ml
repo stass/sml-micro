@@ -11,8 +11,8 @@
    once, up to the first field where they differ, and then looks each test
    up by its field: linear in the two patterns.
 
-   Callers: the match check, and match compilation for the lengths and
-   whether a pattern makes a test. *)
+   Callers: the match check, and match compilation, which asks of each
+   field and each content alone what [within] asks of all of them. *)
 
 type lengths = Exactly of int | At_least of int
 
@@ -38,10 +38,12 @@ type check =
   | End
   | Whole  (** no input is left over after the last field *)
 
-(* [formats] in field order; [checks.(j)] the tests of field [j]; [size]
+(* [static_fields] is how many of the first fields have a static end;
+   [formats] in field order; [checks.(j)] the tests of field [j]; [size]
    the fields, the nodes of their sizes and the tests. *)
 type t = {
   lengths : lengths;
+  static_fields : int;
   formats : format array;
   checks : check list array;
   size : int;
@@ -50,6 +52,8 @@ type t = {
 let lengths p = p.lengths
 
 let size p = p.size
+
+let static_fields p = p.static_fields
 
 let tested p = Array.exists (fun checks -> not (List.is_empty checks)) p.checks
 
@@ -95,6 +99,23 @@ let shared_fields a b =
     else j
   in
   count 0
+
+type content = check
+
+let content p j =
+  List.find_opt
+    (function
+      | Literal_content _ | Pin_content _ -> true
+      | Presence | Size | Start | End | Whole -> false)
+    p.checks.(j)
+
+let is_literal = function
+  | Literal_content _ -> true
+  | Presence | Pin_content _ | Size | Start | End | Whole -> false
+
+let same_content = equal_check
+
+let excludes a b = is_literal a && is_literal b && not (same_content a b)
 
 let within a ~among:b =
   let shared = shared_fields a b in
@@ -144,7 +165,7 @@ let field_format binders (field : Bit_pattern.field) =
   | Bit_run { run; size = written; max } ->
       Run { run; size = Option.map (size_key binders) written; max }
 
-let content (field : Bit_pattern.field) =
+let content_check (field : Bit_pattern.field) =
   match field.term with
   | Bit_literal { negative; magnitude } ->
       Literal_content
@@ -179,7 +200,7 @@ let field_checks schedule field j ~end_tested ~last =
       (fun ((check : Bit_layout_check.check), (due : Bit_layout_check.due)) ->
         match (check, due) with
         | Presence, _ -> if end_tested then Some Presence else None
-        | Content, _ -> Some (content field)
+        | Content, _ -> Some (content_check field)
         | (Size | Start | End), Static -> None
         | Size, Due_at _ -> Some Size
         | Start, Due_at _ -> Some Start
@@ -210,4 +231,4 @@ let read ({ fields; schedule } : Bit_pattern.t) =
   let lengths =
     if static_count < count then At_least least else Exactly least
   in
-  { lengths; formats; checks; size }
+  { lengths; static_fields = static_count; formats; checks; size }

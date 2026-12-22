@@ -70,7 +70,8 @@ let core arity closed =
   in
   let* decided =
     Result.map_error Match_compile.describe_error
-      (Match_compile.program names Heuristic ~limit:Match_compile.max_work
+      (Match_compile.program names Heuristic Shared
+         ~limit:Match_compile.max_work
          direct)
   in
   let* decided = Result.map_error core_refused (Core_check.check decided) in

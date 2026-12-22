@@ -219,6 +219,13 @@ let owner_offset cx builder span ~offset place =
   | { anchor = None | Some _; delta = _ } ->
       arithmetic cx builder span I32 Add offset (int_position cx builder span place)
 
+(* The length from [place] on of a subject [length] bits long. *)
+let rest_length cx builder span ~length place =
+  match place with
+  | { anchor = None; delta = 0 } -> length
+  | { anchor = None | Some _; delta = _ } ->
+      arithmetic cx builder span I32 Subtract length (int_position cx builder span place)
+
 (* The window of [width] bits at [start]: the displacement of the load
    holds a constant distance it has room for, the offset any other. *)
 let load_window cx builder span ~owner ~offset ~width start =
@@ -267,10 +274,13 @@ let run_extent (run : run) =
   in
   List.fold_left bounds (max_int, 0) run
 
-(* The value of a literal field. *)
-let literal_value ~negative ~magnitude =
-  let value = Exact.of_unsigned_int64 magnitude in
-  if negative then Exact.negate value else value
+let literal_value field =
+  match field.written.term with
+  | Bit_literal { negative; magnitude } ->
+      let value = Exact.of_unsigned_int64 magnitude in
+      if negative then Exact.negate value else value
+  | Bit_pin _ | Bit_bind _ | Bit_skip ->
+      Internal_error.at field.written.term_span "the value of a field of no literal"
 
 let run_bits cx builder loaded run =
   let window = loaded.at and span = run_span run in
@@ -289,6 +299,19 @@ let pin_bits cx builder span window pin integer ~width ~endian =
   else if width = bits_of window then bits
   else bitwise cx builder span window And bits (integer_constant window (low_ones width))
 
+(* The bits of [field], a literal, at the bottom. *)
+let literal_bits field =
+  let _, width, endian = integer_format field.written.term_span field in
+  field_bits ~width ~endian (literal_value field)
+
+let literal_run (run : run) =
+  let _, last = run_extent run in
+  List.fold_left
+    (fun bits (field, distance) ->
+      let _, width, _ = integer_format field.written.term_span field in
+      Exact.add bits (Exact.shift_left (literal_bits field) (last - distance - width)))
+    Exact.zero run
+
 let compare_run cx builder loaded run k =
   let window = loaded.at and span = run_span run in
   let _, last = run_extent run in
@@ -299,7 +322,7 @@ let compare_run cx builder loaded run k =
         (integer_constant window literals) pins
     in
     let bits = run_bits cx builder loaded run in
-    check cx builder span (equality cx builder span window Equal_to bits required) k
+    k (equality cx builder span window Equal_to bits required) builder
   in
   (* The required bits: those of the literals as one constant, and each
      pin's, in place. *)
@@ -310,9 +333,9 @@ let compare_run cx builder loaded run k =
         let signed, width, endian = integer_format span field in
         let above = last - distance - width in
         match (field.written.term, field.named) with
-        | Bit_literal { negative; magnitude }, _ ->
-            let value = field_bits ~width ~endian (literal_value ~negative ~magnitude) in
-            required (Exact.add literals (Exact.shift_left value above)) pins rest builder
+        | Bit_literal _, _ ->
+            let bits = Exact.shift_left (literal_bits field) above in
+            required (Exact.add literals bits) pins rest builder
         | Bit_pin _, Pinned pin ->
             let integer = Bit_layout_check.field_integer ~signed ~width in
             fits cx builder span pin integer ~signed ~width (fun builder ->

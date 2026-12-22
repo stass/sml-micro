@@ -412,8 +412,8 @@ and pattern =
           established. *)
   | Pat_bits of bit_pattern
       (** on the length leaf of a view: the bits it holds match the
-          pattern.  Match compilation makes it a length pattern and code
-          (Bit_rule). *)
+          pattern.  Match compilation makes its tests and loads those of
+          the tree (Bit_column) or code of its rule (Bit_rule). *)
 
 and length_bound = Exactly of int | At_least of int
 

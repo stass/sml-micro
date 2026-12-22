@@ -666,6 +666,7 @@ let indirect_runs = ref 0
 
 (* The programs run again with every switch kept as SSA construction built it. *)
 let unfolded_runs = ref 0
+let unshared_runs = ref 0
 
 (* The programs run again with every move of slot assignment kept. *)
 let uncoalesced_runs = ref 0
@@ -726,7 +727,9 @@ let check ?(refusal = Refusal_no_verdict) runner ~basis ty text =
          every full application of a function that builds a closure two
          calls, with every call through a value left a call through it,
          with every switch on a known constant or a negated comparison
-         kept unfolded, and with every value moved to where it is used.
+         kept unfolded, with every value moved to where it is used, and
+         with each rule of a match making its own loads and content
+         checks of bit patterns.
          An off switch does more work at run time, so its build can stop
          at a limit the chosen build did not reach; a program the chosen
          build gives a verdict on then gives none, counted under the off
@@ -776,10 +779,16 @@ let check ?(refusal = Refusal_no_verdict) runner ~basis ty text =
           ~text ~what:"with every move of slot assignment kept"
           ~runs:uncoalesced_runs
       in
+      let _, unshared_stop =
+        again runner ty answer compiled
+          { Driver.chosen with bit_tests = Each_rule }
+          ~text ~what:"with no bit test shared"
+          ~runs:unshared_runs
+      in
       (* The first off switch that gave no verdict names the program's. *)
       let stops =
         [ chain_stop; ssa_order_stop; unmerged_stop; unraised_stop; indirect_stop;
-          unfolded_stop; uncoalesced_stop ]
+          unfolded_stop; uncoalesced_stop; unshared_stop ]
       in
       (match (verdict, List.filter_map Fun.id stops) with
        | Agreed _, why :: _ -> No_verdict why
@@ -815,6 +824,7 @@ let region_program_reruns = ref 0
 let reruns () =
   !chain_runs + !ssa_order_runs + !unmerged_runs + !unraised_runs
   + !indirect_runs + !unfolded_runs + !uncoalesced_runs
+  + !unshared_runs
 
 (* Whether a generated program uses a region: [region] is a reserved word,
    and no name the generator writes holds it, so it is in the text exactly
@@ -3809,6 +3819,110 @@ fun main () = f frame
 |}
     ~comparisons:2 ~loads:1 ~value:7
 
+(* The counting tests of matches over one view, with the loads and content
+   checks of its rows shared and with each rule making its own: exactly the
+   figures, which are what each match needs, the comparisons those of the
+   whole run.  The loop over [n] bytes compares the length [n + 1] times and
+   loads [n] bytes either way.  Two clauses that differ in one literal load
+   their prefix once and compare its length once where they share, and load
+   it twice where they do not.  A clause that needs more input than the
+   first compares the length before it reads past the byte the first
+   established, over an owner that ends there.  A header's literals, its
+   rule's guard and its block read one load.  A pin before a run of literals
+   leaves the byte it read to be tested alone, loaded once.  Fields of one
+   number that differ in byte order or in place share nothing. *)
+let shared_counts_hold runner =
+  let expect name text ~value counts =
+    List.iter
+      (fun (bit_tests, setting, loads, compared) ->
+        let options = { Driver.chosen with bit_tests } in
+        let compiled, started, work, returned = counted_run runner options ~what:name text in
+        let made = comparisons compiled started in
+        if work.window_loads <> loads || made <> compared || returned <> [ value ] then (
+          Printf.eprintf
+            "differential: %s, %s: %d loads and %d comparisons, returned %s; expected %d, %d \
+             and %08x\n"
+            name setting work.window_loads made (words_text returned) loads compared value;
+          exit 1))
+      counts;
+    Printf.printf "differential: the loads and comparisons of %s hold\n" name
+  in
+  let both (shared_loads, shared_compared) (own_loads, own_compared) :
+      (Match_compile.bit_tests * string * int * int) list =
+    [
+      (Shared, "bit tests shared", shared_loads, shared_compared);
+      (Each_rule, "each rule making its own", own_loads, own_compared);
+    ]
+  in
+  expect "the loop over bytes"
+    {|val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8, 4:u8, 5:u8>>
+fun sum (b : bytes, n : int) =
+  case b of <<x:u8, rest:bytes>> => sum (rest, n + U8.toInt x) | <<>> => n
+fun main () = sum (frame, 0)
+|}
+    ~value:15
+    (both (5, 6) (5, 6));
+  expect "two clauses of one prefix"
+    {|val frame = Bytes.buildHeap <<7:u8, 1:u8, 9:u8>>
+fun f (b : bytes) =
+  case b of
+    <<t:u8, 0:u8, _:bytes>> => U8.toInt t
+  | <<t:u8, 1:u8, _:bytes>> => 100 + U8.toInt t
+  | _ => 0
+fun main () = f frame
+|}
+    ~value:107
+    (both (1, 3) (2, 3));
+  expect "a clause that needs more input"
+    {|val frame = Bytes.buildHeap <<5:u8>>
+fun f (b : bytes) =
+  case b of <<0:u8, _:bytes>> => 1 | <<a:u8, b:u8>> => U8.toInt a + U8.toInt b | _ => 3
+fun main () = f frame
+|}
+    ~value:3
+    (both (1, 3) (1, 3));
+  expect "a header read by its guard and its block"
+    {|val frame = Bytes.buildHeap <<0xA7:u8, 0x25:u8, 0:u8, 2:u8, 0x34:u8, 0x12:u8, 0xAA:u8>>
+fun f (b : bytes) =
+  case b of
+    <<0xA7:u8, 1:u3, flags:u5, n:u16, t:i16le, _:bytes>> if U16.toInt n = 2 =>
+      U8.toInt flags + U16.toInt n + I16.toInt t
+  | _ => 0
+fun main () = f frame
+|}
+    ~value:4667
+    (both (1, 3) (1, 3));
+  expect "fields of one place and two byte orders"
+    {|val frame = Bytes.buildHeap <<1:u8, 2:u8, 2:u8>>
+fun f (b : bytes) =
+  case b of
+    <<x:u16, 2:u8, _:bytes>> if U16.toInt x > 600 => U16.toInt x
+  | <<x:u16le, 2:u8, _:bytes>> => U16.toInt x
+  | _ => 0
+fun main () = f frame
+|}
+    ~value:513
+    (both (2, 4) (2, 4));
+  expect "fields of one number and two places"
+    {|val frame = Bytes.buildHeap <<5:u8, 3:u8, 9:u8>>
+fun f (b : bytes) =
+  case b of
+    <<_:u16, 3:u8, _:bytes>> => 1
+  | <<x:u8, 3:u8, _:bytes>> => U8.toInt x
+  | _ => 0
+fun main () = f frame
+|}
+    ~value:5
+    (both (2, 3) (2, 3));
+  expect "a pin before a run of literals"
+    {|val frame = Bytes.buildHeap <<1:u8, 2:u8>>
+fun f (b : bytes, p : u8) =
+  case b of <<^p:u8, _:bytes>> => 1 | <<1:u8, 2:u8, _:bytes>> => 2 | _ => 3
+fun main () = f (frame, 0)
+|}
+    ~value:2
+    (both (2, 5) (2, 4))
+
 (* Views the compiler never makes, against compiled matchers.  Each
    program's subject is a top-level view whose length main loads with an
    LI, the one LI of the program that loads that number alone.  The forged
@@ -4183,6 +4297,7 @@ let () =
     exit 1);
   closure_counts_hold { path = runner; work_dir };
   window_counts_hold { path = runner; work_dir };
+  shared_counts_hold { path = runner; work_dir };
   (match
      forged_views_hold { path = runner; work_dir } ~start_only:{ path = start_only; work_dir }
    with
@@ -4223,6 +4338,7 @@ let () =
       Printf.printf "%d run again with the calls through a value kept\n" !indirect_runs;
       Printf.printf "%d run again with every switch kept unfolded\n" !unfolded_runs;
       Printf.printf "%d run again with every move of slot assignment kept\n" !uncoalesced_runs;
+      Printf.printf "%d run again with no bit test shared\n" !unshared_runs;
       Printf.printf "%d use a region, %d of them agreed, run again %d times\n"
         !region_programs_drawn !region_programs_agreed !region_program_reruns;
       if share > max_no_verdict_share then (

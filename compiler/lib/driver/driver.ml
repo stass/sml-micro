@@ -144,9 +144,9 @@ let lowered authority expansion mono =
                 (at too_large.span (Layout.describe_too_large_object too_large))
           | Ok shapes -> (accepted, shapes)))
 
-let decided names checked =
+let decided bit_tests names checked =
   match
-    Match_compile.program names Heuristic ~limit:Match_compile.max_work
+    Match_compile.program names Heuristic bit_tests ~limit:Match_compile.max_work
       checked
   with
   | Ok decided -> validated (Core_check.check decided)
@@ -191,6 +191,7 @@ type options = {
   value_calls : Known_closures.calls;
   switches : Switch_folding.switch;
   coalescing : Slots.coalescing;
+  bit_tests : Match_compile.bit_tests;
 }
 
 let chosen =
@@ -202,6 +203,7 @@ let chosen =
     value_calls = All;
     switches = Fold;
     coalescing = Coalesce;
+    bit_tests = Shared;
   }
 
 (* The validated core program, after the verdict on the limits of a call,
@@ -276,7 +278,7 @@ let compiled options ~entry ~path text =
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted, shapes = lowered authority expansion mono in
   let decided =
-    decided names
+    decided options.bit_tests names
       (raised options names layout (Locality_check.program accepted))
   in
   let assigned =

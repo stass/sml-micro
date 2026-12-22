@@ -891,7 +891,7 @@ each test's comment names its seed).
   test results in bool + one leaf per `gives` (scalars only, checked),
   in scope in the rule body / the tree Guard's `pass` alone; join params
   = pattern vars @ gives; tree `Step {step; gives; next}` = leaves for
-  its one subtree (nothing makes one yet); a view's length leaf takes
+  its one subtree (a load, a cut, a position); a view's length leaf takes
   `Pat_length {bound = Exactly|At_least; subject = Bytes_view|Bits_view}`:
   made from `Pat_bits` by `Bit_rule`; never a switch, first row's pattern = a tree `Test {test; pass; fail}` (one bool, gives
   none; `Guard` = a copy of a rule's guard only),
@@ -1281,7 +1281,24 @@ each test's comment names its seed).
   operand, `No_leaf` (skip, literal, binder no guard or body reads) +
   the constants its sizes name. New operand / binder position in a
   pattern: `Core_ir.map_bits`, `bit_operands`, `bound_by_bits`.
-  Bit code (sharing off, the only setting) = `core/bit_rule.ml`,
+  Bit tests of a match (`Match_compile.bit_tests`, driver option
+  `bit_tests`): `Shared` (chosen) = the tree makes loads and content
+  checks of the static fields; `Each_rule` = off switch, every rule its
+  own. Shared: matrix cell `Bits` + column `view` = `core/bit_column.ml`
+  (pure: what a row still tests, windows / cuts / positions the path has,
+  `plan` = windows to load, `runs` = candidates, `decided` = rows after
+  an outcome); `Match_compile` emits: `with_window` (load step),
+  `with_field` (cut step), `with_values` (what a guard or jump reads),
+  `contents_test` (literal run -> switch, pin in it -> `Test`). Which
+  fields / contents are one = `Bit_test.shared_fields`, `same_content`,
+  `excludes` only. Late fields (after a width read from input, not the
+  rest) = the rule's guard, `Bit_rule.program names Late_fields`. Trap:
+  only rows through the first untested unguarded one are `live` when a
+  load is planned; a load needs presence from the path's lengths.
+  Tests: `test_match_compile` "contents of bit patterns select as first
+  match" (random rows, both switches; oracle `bits_match` reads bits one
+  by one; `loads_twice`), differential `shared_counts_hold`.
+  Bit code of a rule (`Each_rule`, and `Shared`'s late fields) = `core/bit_rule.ml`,
   `Bit_rule.program`, first step of `Match_compile.program`, every rule
   at any depth before any tree (so a guard's copy counts the code of the
   bit patterns inside it toward the limit; what loads, cuts and compares
@@ -1292,7 +1309,7 @@ each test's comment names its seed).
   a bool whose `false` block = `failure.failed`), then the source guard
   (copied, reads replaced), and gives the body the pattern's variables
   it reads (`read_by`). Tests that read that code before the trees call
-  `Bit_rule.program` (`test_lower.lower_bits`).
+  `Bit_rule.program names Every_field` (`test_lower.lower_bits`).
   Walk: `place` (anchor = `i64` after a width read from
   input, + constant delta); sizes in `i64`, every name/op result range-
   checked to `int`, divisor tested, `max` + `>= 0` (`size_value`); a

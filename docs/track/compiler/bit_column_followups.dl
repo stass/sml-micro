@@ -1,0 +1,16 @@
+item(id: :bit_column_followups, title: "Shared bit tests: a parameter nobody reads, repeated prefix comparisons and three duplicated helpers", severity: :low) {
+  body(text: """
+    From the code review of shared bit tests.
+    (1) Bit_rule.sizes_named names a static field's binder that only a size reads, the pattern
+    binds it, and so the rule's join point takes a parameter its block does not read
+    (`<<n:u8, _:bytes(n), 7:u8>> => 1`). Positions that read binders made leaves of the tree
+    (plan M7.3f4) remove the naming.
+    (2) Bit_column.makes compares the first row's fields with a row's once for each run a node
+    weighs, runs times rows times fields, where the shared count of each row could be taken
+    once for a node. 8,000 pairs of a literal and a skipped field were refused in 1.05 s.
+    (3) The pairing of a layout's fields with what they name, the predicate that a field has a
+    value and the grouping of adjacent content fields are written in Bit_column and in
+    Bit_rule; Bit_code can hold one of each.
+    """).
+  tag(name: :simplify).
+}

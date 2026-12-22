@@ -46,7 +46,10 @@ type t
     its off switch [Keep_switches]), and
     [coalescing] whether slot assignment puts a value where its one move
     would take it ([Coalesce], see Slots, or its off switch
-    [Keep_moves]). *)
+    [Keep_moves]), and
+    [bit_tests] whether the rules of a match share the loads and content
+    checks of bit patterns ([Shared], see Match_compile, or its off switch
+    [Each_rule]). *)
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
@@ -55,10 +58,11 @@ type options = {
   value_calls : Known_closures.calls;
   switches : Switch_folding.switch;
   coalescing : Slots.coalescing;
+  bit_tests : Match_compile.bit_tests;
 }
 
 (** The compiler's choice of each option: [Search_tree], [Chained],
-    [Merge_equal], [Raise], [All], [Fold] and [Coalesce]. *)
+    [Merge_equal], [Raise], [All], [Fold], [Coalesce] and [Shared]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled

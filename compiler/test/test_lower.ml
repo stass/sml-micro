@@ -66,7 +66,7 @@ let lower closed =
 (* The program lowered from [closed] with its bit patterns made code. *)
 let lower_bits closed =
   Result.map
-    (fun (names, _, program) -> Bit_rule.program names program)
+    (fun (names, _, program) -> Bit_rule.program names Every_field program)
     (lower_with_names closed)
 
 (* The listing of a program Core_check accepts. *)

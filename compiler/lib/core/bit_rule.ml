@@ -20,17 +20,25 @@ end)
 
 module Source_map = Map.Make (Value_var)
 
+type taken = Every_field | Late_fields
+
 (* A field's width: known before the match runs, an [i64] computed at run
    time, or the rest of the subject. *)
 type width = Static_width of int | Computed_width of Core_ir.operand | Rest
 
 (* The walk of one pattern *)
 
-(* A pattern as its walk reads it: [length64] is the subject's length as
-   an [i64], where some place is computed at run time. *)
+(* A pattern as its walk reads it: the walk takes the fields from [first],
+   which starts at the constant position [start], on; [known] holds the
+   values that sizes read of the fields before it; [length64] is the
+   subject's length as an [i64], where some place is computed at run
+   time. *)
 type subject = {
   pattern : Core_ir.bit_pattern;
   fields : Bit_code.field array;
+  first : int;
+  start : int;
+  known : Core_ir.operand Source_map.t;
   windows : Bit_windows.t list;
   length64 : Core_ir.operand option;
 }
@@ -168,7 +176,8 @@ let take_window cx subject (window : Bit_windows.t) start walk k builder =
             let run =
               List.map (fun (j, distance) -> (subject.fields.(j), distance)) (first :: run)
             in
-            Bit_code.compare_run cx builder loaded run (each rest walk)
+            Bit_code.compare_run cx builder loaded run (fun equal builder ->
+                Bit_code.check cx builder span equal (each rest walk))
         | Bit_bind { var; ty = _ } ->
             let signed, width, endian = Bit_code.integer_format span field in
             let value =
@@ -196,12 +205,11 @@ let made_view cx builder { Core_ir.span; offset; length; _ } bound view =
          match view.width with
          | Static_width width -> Bit_code.int_constant I32 width
          | Computed_width width -> Bit_code.low_bits cx builder span ~from:I64 ~into:I32 width
-         | Rest ->
-             Bit_code.arithmetic cx builder span I32 Subtract length
-               (Bit_code.int_position cx builder span view.place))
+         | Rest -> Bit_code.rest_length cx builder span ~length view.place)
 
-(* [k bound builder] once every field of [subject] that the rule reads is
-   taken and every check of [subject] beyond its length has passed.
+(* [k bound builder] once every field of [subject] from its first on that
+   the rule reads is taken and every check of those fields beyond the
+   length pattern has passed.
 
    A field's width, and a start that is not static, are found when the
    field is reached; a width read from the input moves the place of every
@@ -323,12 +331,21 @@ let take_fields cx subject bound k builder =
         let start = { next with Bit_code.delta = next.delta - window.width } in
         present next (take_window cx subject window start walk onward) builder
   in
-  take 0 { anchor = None; delta = 0 } { bound; values = Source_map.empty; views = [] } builder
+  take subject.first
+    { anchor = None; delta = subject.start }
+    { bound; values = subject.known; views = [] }
+    builder
 
-(* [pattern] as its walk reads it, its length widened in [builder] where a
-   place is computed at run time: where some width but the rest's, which
-   is the subject's own length less its start, is not static. *)
-let subject_of cx builder (pattern : Core_ir.bit_pattern) =
+let size_names (field : Bit_pattern.field) =
+  match field.format with
+  | Bit_run { size = Some size; _ } -> Bit_size.names size
+  | Bit_run { size = None; _ } | Bit_integer _ -> []
+
+(* [pattern] as its walk reads it from the fields [taken] on, its length
+   widened in [builder] where a place is computed at run time: where some
+   width but the rest's, which is the subject's own length less its start,
+   is not static. *)
+let subject_of cx builder taken (pattern : Core_ir.bit_pattern) =
   let layout = pattern.layout in
   let fields =
     Array.of_list
@@ -336,15 +353,28 @@ let subject_of cx builder (pattern : Core_ir.bit_pattern) =
          (fun written named : Bit_code.field -> { written; named })
          layout.fields pattern.fields)
   in
-  let read_by_sizes =
-    List.concat_map
-      (fun (field : Bit_pattern.field) ->
-        match field.format with
-        | Bit_run { size = Some size; _ } -> Bit_size.names size
-        | Bit_run { size = None; _ } | Bit_integer _ -> [])
-      layout.fields
+  let first, start =
+    match taken with
+    | Every_field -> (0, 0)
+    | Late_fields ->
+        let test = Bit_test.read layout in
+        let (Exactly end_ | At_least end_) = Bit_test.lengths test in
+        (Bit_test.static_fields test, end_)
   in
+  let known =
+    Array.to_list (Array.sub fields 0 first)
+    |> List.filter_map (fun (field : Bit_code.field) ->
+           match (field.written.term, field.named) with
+           | Bit_bind { var; ty = _ }, Value value -> Some (var, Core_ir.Var value)
+           | ( (Bit_bind _ | Bit_skip | Bit_literal _ | Bit_pin _),
+               (Value _ | No_leaf | View _ | Pinned _) ) ->
+               None)
+    |> Source_map.of_list
+  in
+  let read_by_sizes = List.concat_map size_names layout.fields in
   let has_value j =
+    j >= first
+    &&
     match (fields.(j).written.term, fields.(j).named) with
     | (Bit_literal _ | Bit_pin _), _ | Bit_bind _, Value _ -> true
     | Bit_bind { var; ty = _ }, (No_leaf | View _ | Pinned _) ->
@@ -361,30 +391,37 @@ let subject_of cx builder (pattern : Core_ir.bit_pattern) =
       Some (Bit_code.low_bits cx builder pattern.span ~from:I32 ~into:I64 pattern.length)
     else None
   in
-  { pattern; fields; windows = Bit_windows.divide layout ~has_value; length64 }
+  let windows = Bit_windows.divide layout ~has_value in
+  { pattern; fields; first; start; known; windows; length64 }
 
 (* [k bound builder] once the fields of each of [patterns], in turn, are
    taken. *)
-let rec take_all cx patterns bound k builder =
+let rec take_all cx taken patterns bound k builder =
   match patterns with
   | [] -> k bound builder
   | pattern :: rest ->
-      take_fields cx (subject_of cx builder pattern) bound (fun bound -> take_all cx rest bound k)
+      take_fields cx
+        (subject_of cx builder taken pattern)
+        bound
+        (fun bound -> take_all cx taken rest bound k)
         builder
 
 (* The rule *)
 
-let rec length_only (pattern : Core_ir.pattern) : Core_ir.pattern =
+(* [pattern] with [f] of each bit pattern in it, in the order written. *)
+let rec map_bits f (pattern : Core_ir.pattern) : Core_ir.pattern =
   match pattern with
   | Pat_wildcard | Pat_constant _ | Pat_length _ -> pattern
   | Pat_constructor { constructor; payload } ->
-      Pat_constructor { constructor; payload = List.map length_only payload }
-  | Pat_bind { var; pattern } -> Pat_bind { var; pattern = length_only pattern }
-  | Pat_bits { subject; layout; _ } -> (
-      match Bit_test.lengths (Bit_test.read layout) with
-      | Exactly length -> Pat_length { bound = Exactly length; subject }
-      | At_least 0 -> Pat_wildcard
-      | At_least length -> Pat_length { bound = At_least length; subject })
+      Pat_constructor { constructor; payload = List.map (map_bits f) payload }
+  | Pat_bind { var; pattern } -> Pat_bind { var; pattern = map_bits f pattern }
+  | Pat_bits bits -> f bits
+
+let length_only ({ subject; layout; _ } : Core_ir.bit_pattern) : Core_ir.pattern =
+  match Bit_test.lengths (Bit_test.read layout) with
+  | Exactly length -> Pat_length { bound = Exactly length; subject }
+  | At_least 0 -> Pat_wildcard
+  | At_least length -> Pat_length { bound = At_least length; subject }
 
 (* The variables [patterns] bind that [body] reads, in field order, a
    view's offset before its length. *)
@@ -407,7 +444,7 @@ let value_of bound var =
 (* The guard that takes the fields of [patterns], makes their checks and
    runs [guard]; it gives what [guard] gives, then [given], variables of
    [patterns]. *)
-let guard_of names patterns (guard : Core_ir.guard option) given : Core_ir.guard =
+let guard_of names taken patterns (guard : Core_ir.guard option) given : Core_ir.guard =
   let own = Option.fold ~none:[] ~some:(fun (guard : Core_ir.guard) -> guard.gives) guard in
   let gives = own @ given in
   let unread var : Core_ir.operand =
@@ -433,7 +470,7 @@ let guard_of names patterns (guard : Core_ir.guard option) given : Core_ir.guard
   in
   let test =
     Bit_code.block
-      (take_all { names; failure = Some failure } patterns Core_map.empty (fun bound builder ->
+      (take_all { names; failure = Some failure } taken patterns Core_map.empty (fun bound builder ->
            let passed = passed bound builder in
            passed @ List.map (value_of bound) given))
   in
@@ -468,18 +505,18 @@ let body_of names patterns (body : Core_ir.block) =
       }
   in
   Bit_code.block
-    (take_all { names; failure = None } patterns Core_map.empty (fun bound builder ->
+    (take_all { names; failure = None } Every_field patterns Core_map.empty (fun bound builder ->
          Bit_code.map_bindings builder (renamed bound);
          Bit_code.append builder body.bindings;
          body.result))
 
 (* [rule] with its own bit patterns made code; those of the matches inside
    it stay. *)
-let expanded names (rule : Core_ir.rule) : Core_ir.rule =
+let every_field names (rule : Core_ir.rule) : Core_ir.rule =
   match Core_tree.bit_patterns rule.patterns with
   | [] -> rule
   | bits -> (
-      let patterns = List.map length_only rule.patterns in
+      let patterns = List.map (map_bits length_only) rule.patterns in
       let tested (pattern : Core_ir.bit_pattern) =
         Bit_test.tested (Bit_test.read pattern.layout)
       in
@@ -487,16 +524,83 @@ let expanded names (rule : Core_ir.rule) : Core_ir.rule =
       | None when not (List.exists tested bits) ->
           { patterns; guard = None; body = body_of names bits rule.body }
       | (None | Some _) as guard ->
-          let guard = guard_of names bits guard (read_by rule.body bits) in
+          let guard = guard_of names Every_field bits guard (read_by rule.body bits) in
           { patterns; guard = Some guard; body = rule.body })
 
-let rec bindings names = List.map (binding names)
+(* [bits] with [f j named] in place of what each field [j] names. *)
+let map_named f (bits : Core_ir.bit_pattern) = { bits with fields = List.mapi f bits.fields }
 
-and binding names (binding : Core_ir.binding) : Core_ir.binding =
+let static_fields (bits : Core_ir.bit_pattern) =
+  Bit_test.static_fields (Bit_test.read bits.layout)
+
+(* Whether [bits] has a field after its static ones that is not the rest
+   of the subject. *)
+let has_late (bits : Core_ir.bit_pattern) =
+  match List.nth_opt bits.layout.fields (static_fields bits) with
+  | None | Some { format = Bit_run { size = None; _ }; _ } -> false
+  | Some { format = Bit_run { size = Some _; _ } | Bit_integer _; _ } -> true
+
+(* [bits], which has late fields, with a variable for each binder of a
+   static field that a size reads. *)
+let sizes_named names (bits : Core_ir.bit_pattern) =
+  let read = List.concat_map size_names bits.layout.fields in
+  let static = static_fields bits in
+  let name j (field : Bit_pattern.field) (named : Core_ir.bit_field) : Core_ir.bit_field =
+    match (field.term, field.format, named) with
+    | Bit_bind { var; ty = _ }, Bit_integer { signed; width; endian = _ }, No_leaf
+      when j < static && List.exists (Value_var.equal var) read ->
+        let leaf : Core_type.leaf = Integer (Bit_layout_check.field_integer ~signed ~width) in
+        Value (Core_name.var names "size" leaf field.term_span)
+    | ( (Bit_bind _ | Bit_skip | Bit_literal _ | Bit_pin _),
+        (Bit_integer _ | Bit_run _),
+        (No_leaf | Value _ | View _ | Pinned _) ) ->
+        named
+  in
+  let fields = List.combine bits.layout.fields bits.fields in
+  { bits with fields = List.mapi (fun j (field, named) -> name j field named) fields }
+
+(* [rule] with the late fields of its bit patterns taken by its guard,
+   which reads what sizes name of the static fields as the rule's guard
+   reads any variable of its patterns. *)
+let late_fields names (rule : Core_ir.rule) : Core_ir.rule =
+  let named (bits : Core_ir.bit_pattern) : Core_ir.pattern =
+    Pat_bits (if has_late bits then sizes_named names bits else bits)
+  in
+  let patterns = List.map (map_bits named) rule.patterns in
+  match List.filter has_late (Core_tree.bit_patterns patterns) with
+  | [] -> { rule with patterns }
+  | late ->
+      let unnamed_where hidden bits =
+        let static = static_fields bits in
+        map_named
+          (fun j named : Core_ir.bit_field -> if hidden ~static j then No_leaf else named)
+          bits
+      in
+      let static_only bits : Core_ir.pattern =
+        Pat_bits
+          (if has_late bits then unnamed_where (fun ~static j -> j >= static) bits else bits)
+      in
+      let given =
+        read_by rule.body (List.map (unnamed_where (fun ~static j -> j < static)) late)
+      in
+      {
+        patterns = List.map (map_bits static_only) patterns;
+        guard = Some (guard_of names Late_fields late rule.guard given);
+        body = rule.body;
+      }
+
+let expanded names taken rule =
+  match taken with
+  | Every_field -> every_field names rule
+  | Late_fields -> late_fields names rule
+
+let rec bindings names taken = List.map (binding names taken)
+
+and binding names taken (binding : Core_ir.binding) : Core_ir.binding =
   let computation =
     match binding.computation with
     | Match { subjects; rules } ->
-        Core_ir.Match { subjects; rules = List.map (expanded names) rules }
+        Core_ir.Match { subjects; rules = List.map (expanded names taken) rules }
     | ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
       | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
@@ -504,10 +608,10 @@ and binding names (binding : Core_ir.binding) : Core_ir.binding =
       | Region_block _ ) as other ->
         other
   in
-  { binding with computation = Core_ir.map_sub_blocks (bindings names) computation }
+  { binding with computation = Core_ir.map_sub_blocks (bindings names taken) computation }
 
-let program names (program : Core_ir.program) =
+let program names taken (program : Core_ir.program) =
   let func (func : Core_ir.func) =
-    Core_ir.updated func ~bindings:(bindings names func.body.bindings)
+    Core_ir.updated func ~bindings:(bindings names taken func.body.bindings)
   in
   { program with functions = List.map func program.functions }
