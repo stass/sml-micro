@@ -117,7 +117,9 @@ module RunFuzz
     path
   end
 
-  def main(argv)
+  # A campaign of target (its seeds and check) from a command line: each
+  # finding is kept in DIR/findings. Returns the exit status.
+  def campaign(argv, target, program)
     time = nil
     seed = nil
     dir = nil
@@ -126,27 +128,27 @@ module RunFuzz
       o.on("--seed N", String) { seed = _1 }
       o.on("--dir DIR", String) { dir = _1 }
     end.parse!(argv)
-    abort "fuzz_run_format.rb: --time and --dir are required" unless time && dir
+    abort "#{program}: --time and --dir are required" unless time && dir
 
     seed = seed.to_s.empty? ? Random.new_seed % (2**32) : Integer(seed, 10)
     rng = Random.new(seed)
-    corpus = seeds
+    corpus = target.seeds
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + time
     runs = 0
     found = 0
     while Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
       input = mutate(corpus.sample(random: rng), rng, corpus)
       begin
-        check(input, Random.new(runs))
+        target.check(input, Random.new(runs))
       rescue StandardError => e
         found += 1
-        warn "fuzz_run_format.rb: #{e.class}: #{e.message}; kept as #{write_finding(File.join(dir, 'findings'), input)}"
+        warn "#{program}: #{e.class}: #{e.message}; kept as #{write_finding(File.join(dir, 'findings'), input)}"
       end
       runs += 1
     end
-    puts "fuzz_run_format.rb: seed #{seed}, #{runs} inputs, #{found} findings"
+    puts "#{program}: seed #{seed}, #{runs} inputs, #{found} findings"
     found.zero? ? 0 : 1
   end
 end
 
-exit RunFuzz.main(ARGV) if $PROGRAM_NAME == __FILE__
+exit RunFuzz.campaign(ARGV, RunFuzz, "fuzz_run_format.rb") if $PROGRAM_NAME == __FILE__

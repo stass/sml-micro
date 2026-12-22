@@ -2866,6 +2866,38 @@ Run from repo root.
   set it after the debugger is gone. Trap: zsh does not split `$VAR`
   into words: drive JLinkExe from a Ruby argv (scratch helper), not a
   shell variable.
+* Alif DevKit runner (`tools/board/alif_hp.rb`, macOS): `make board
+  ALIF_HP_CONFIG=FILE BUILD=... CC=... ARM_TOOLCHAIN=...` = check-alif-hp,
+  then `alif_hp_frame` twice; by hand `ruby tools/board/alif_hp.rb --config
+  FILE --elf ELF --logs DIR [--deadline S]` (`ELF.build` = build id beside
+  it). Config, outside the tree, 4 lines: `probe SERIAL` (decimal, no
+  leading zero), `bridge usbmodemNNN` (the device name less its channel
+  digit: `/dev/cu.usbmodem2203` -> `usbmodem220`; the runner opens channel 3
+  alone, never the Secure Enclave's), `jlink /PATH/JLinkExe`,
+  `qualification /PATH`. Qualification file = lines `release V10.14`,
+  `probe-firmware TEXT` (as J-Link prints after `Firmware: `), `setup-file
+  SHA256`, and `failed-connect`, `address`, `check-before-write`, `pulse`,
+  each `shown` (records, qualification-3 directory). New J-Link release,
+  probe firmware or setup file -> new qualification, new file, and the forms
+  in `tools/board/jlink.rb` (`CLEAN_LOAD`, `FAILED_CONNECT`) against its
+  transcripts.
+  `JLink` = the one start of J-Link software (`check-jlink-starts`; add a
+  command file + method there, never a second start) + `JLink::Reading`
+  (clean / unreachable / neither, by whole-output forms: `{name}` = a piece
+  or block of varying text; any new line J-Link prints -> not clean ->
+  "needs a hand", so look at the `.debugger.log` first). Locks: `flock` on
+  `~/.smlm-board/{probe,bridge}-NAME` (`BoardLocks`), inherited by every
+  subprocess. Logs per run: `<elf>-<UTC>.log` (console, steps) and
+  `.debugger.log` (all J-Link printed; never in the report).
+  No recovery pulse yet: "needs a hand" -> pulse by hand (`r0`, `sleep 200`,
+  `r1`, `sleep 500`, `exit`; no device).
+  Shared by the board runners: `board_run.rb` (config lines, refusal, logs,
+  report, options), `conversation.rb` (line splitting, opening, block),
+  `serial_console.rb`, `elf_image.rb`, `tool_run.rb` (`inherit:`, `chdir:`;
+  returns once the tool's whole process group is gone), `stand_in.rb` (host
+  cases: clock, console, ELF builder), `RunFuzz.campaign`. Host cases
+  `test_alif_hp.rb`; fuzz `fuzz_alif_hp.rb`; transcripts
+  `tools/board/transcripts/`.
 * Cortex-M33 build (`runtime/ports/nrf54l15/`):
   `make check C=nrf54l15 BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE root>`
   -> RT archive for `-mcpu=cortex-m33 -mfpu=fpv5-sp-d16

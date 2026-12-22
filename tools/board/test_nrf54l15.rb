@@ -13,6 +13,7 @@
 require "minitest/autorun"
 require "tmpdir"
 require_relative "fuzz_nrf54l15"
+require_relative "stand_in"
 
 class TestNrf54l15 < Minitest::Test
   BUILD = "e45ae48c"
@@ -22,51 +23,15 @@ class TestNrf54l15 < Minitest::Test
   PROBE = "1366:1069:001057752740"
   CONFIG = Nrf54l15::Config.new(probe: PROBE, device: DEVICE, console: "/dev/null")
 
-  # A clock that moves only when the fake console waits.
-  class Clock
-    attr_accessor :now
-
-    def initialize = @now = 0.0
-    def call = @now
-  end
-
-  # The board's side of the console: bytes queued at a time, a reply to
-  # each runner line, and every line the runner wrote.
-  class Board
-    attr_reader :written
-    attr_writer :log
-
+  # The firmware's side of the console: it acknowledges a reset line and
+  # reports the reset, and answers a start line with a passed block, unless
+  # told otherwise.
+  class Board < StandIn::Console
     def initialize(clock, start: "", on_reset: nil, on_start: nil)
-      @clock = clock
-      @queue = []
-      @written = []
-      @on_reset = on_reset || ->(v) { "ack #{v}\n" + "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n" }
-      @on_start = on_start || ->(e) { RunFormat.block(build: BUILD, execution: e, reasons: SOFT, result: "passed") }
-      later(0, start)
+      super(clock, start:,
+            reset: on_reset || ->(v) { "ack #{v}\n" + "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n" },
+            start_line: on_start || ->(e) { RunFormat.block(build: BUILD, execution: e, reasons: SOFT, result: "passed") })
     end
-
-    def later(delay, bytes) = (@queue << [@clock.now + delay, bytes.b] unless bytes.empty?)
-
-    def read(seconds)
-      due = @queue.find { _1[0] <= @clock.now }
-      return @queue.delete(due)[1] if due
-
-      @clock.now += seconds
-      "".b
-    end
-
-    def write(bytes)
-      @log&.push([:write])
-      @written << bytes
-      line = RunFormat.parse(bytes.delete_suffix("\n"))
-      reply = case line&.kind
-              when :reset then @on_reset.call(line.values[:reset_value])
-              when :start then @on_start.call(line.values[:execution])
-              end
-      reply.is_a?(Array) ? later(*reply) : later(0, reply.to_s)
-    end
-
-    def close = nil
   end
 
   # probe-rs as told: each subcommand's [status, output] or :missing or
@@ -116,17 +81,12 @@ class TestNrf54l15 < Minitest::Test
     File.binwrite(@elf, elf([[0x0, 0x0, 0x400, 0x400], [0x2000_0060, 0x400, 0x20, 0x100]]))
     File.write("#{@elf}.build", "#{BUILD}\n")
     @log = []
-    @clock = Clock.new
+    @clock = StandIn::Clock.new
   end
 
   def teardown = FileUtils.rm_rf(@dir)
 
-  # A 32-bit little-endian Arm ELF whose PT_LOAD segments are given as
-  # [vaddr, paddr, filesz, memsz].
-  def elf(segments)
-    header = "\x7fELF\x01\x01\x01".b + ("\0" * 9) + [2, 40, 1, 0, 52, 0, 0, 52, 32, segments.size, 40, 0, 0].pack("vvVVVVVvvvvvv")
-    header + segments.map { |v, p, f, m| [1, 0, v, p, f, m, 5, 4].pack("V8") }.join
-  end
+  def elf(segments) = StandIn.elf(segments)
 
   def run_board(board: nil, tool: nil, config: CONFIG, run_class: Nrf54l15::Run, deadline: 10, ids: nil)
     @board = board || Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n")
@@ -453,6 +413,12 @@ class TestNrf54l15 < Minitest::Test
     assert_equal [nil, true], [run.status, run.timed_out]
     assert_operator ToolRun.now - started, :<, 10
     assert_raises(Errno::ESRCH) { Process.kill(0, Integer(run.output)) }
+  end
+
+  # A process that left the group but keeps the output open.
+  def test_a_process_outside_the_group_makes_the_run_a_timeout
+    run = ToolRun.run([RbConfig.ruby, "-e", "fork { Process.setsid; sleep 3 }"], 1)
+    assert_equal [nil, true], [run.status, run.timed_out]
   end
 
   def test_console_write_is_bounded

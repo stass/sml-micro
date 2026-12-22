@@ -136,7 +136,8 @@ target_link_options(alif_hp_probe_utimer PRIVATE
 
 # The run frame's firmware (test_frame.c) and one per seed.  Its build
 # identifier is the first word of the SHA-256 of its name, as the other
-# boards' firmware's.
+# boards' firmware's, written beside the ELF as ELF.build for the board
+# runner.
 foreach(variant IN ITEMS plain SEED_NO_BOUND SEED_LINE_UNCHECKED)
 	if(variant STREQUAL plain)
 		set(name alif_hp_frame)
@@ -150,6 +151,7 @@ foreach(variant IN ITEMS plain SEED_NO_BOUND SEED_LINE_UNCHECKED)
 	target_compile_definitions(${name} PRIVATE
 	    SMLM_ALIF_HP_BUILD=0x${build}u)
 	target_link_options(${name} PRIVATE -Wl,--entry=smlm_alif_hp_reset)
+	file(GENERATE OUTPUT $<TARGET_FILE:${name}>.build CONTENT "${build}\n")
 endforeach()
 
 # No code stores to the MRAM range through a constant address

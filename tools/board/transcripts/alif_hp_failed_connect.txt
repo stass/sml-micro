@@ -1,0 +1,48 @@
+SEGGER J-Link Commander V10.14 (Compiled Dec 16 2026 12:12:59)
+DLL version V10.14, compiled Dec 16 2026 12:09:29
+
+J-Link Commander will now exit on Error
+
+J-Link Command File read successfully.
+Processing script file...
+J-Link>connect
+J-Link connection not established yet but required for command.
+Connecting to J-Link ...O.K.
+Firmware: J-Link V12 compiled Dec 15 2026 09:51:07
+Hardware version: V12.00
+J-Link uptime (since boot): 0d 08h 02m 05s
+S/N: 852002742
+License(s): RDI,FlashBP,FlashDL,JFlash,GDB
+USB speed mode: High speed (480 MBit/s)
+VTref=1.774V
+Device "AE302F80F55D5_HP" selected.
+
+
+Connecting to target via SWD
+ConfigTargetSettings() start
+ConfigTargetSettings() end - Took 18us
+InitTarget() start
+hp_setup: DPIDR 0x4C013477
+hp_setup: access port at 0x00200000
+hp_setup:   IDR 0xFFFFFFFF
+hp_setup:   BASE 0xFFFFFFFF
+hp_setup: refused: the HP access port does not answer as expected
+InitTarget() end - Took 2.44ms
+Connect failed. Resetting via Reset pin and trying again.
+ConfigTargetSettings() start
+ConfigTargetSettings() end - Took 8us
+InitTarget() start
+hp_setup: DPIDR 0x4C013477
+hp_setup: access port at 0x00200000
+hp_setup:   IDR 0xFFFFFFFF
+hp_setup:   BASE 0xFFFFFFFF
+hp_setup: refused: the HP access port does not answer as expected
+InitTarget() end - Took 2.45ms
+
+****** Error: J-Link script file function InitTarget() returned with error code -1
+
+Error occurred: Could not connect to the target device.
+For troubleshooting steps visit: https://kb.segger.com/J-Link_Troubleshooting
+
+Script processing completed.
+

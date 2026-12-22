@@ -272,9 +272,10 @@ module Nrf54l15
     # A result stands only when the block's begin line reports a soft reset
     # alone, as the ready line before the start line did.
     def report(heard, execution)
+      why = "the console did not take a line" if heard.unwritten
       outcome = heard.result? && begin_reasons(heard) != SOFT_RESET ? :begin_not_soft_reset : heard.outcome
       BoardRun::Report.heard(heard, outcome:, execution:,
-                             session: Session.new(state: :ready, why: nil, programming: @programming,
+                             session: Session.new(state: why ? :needs_hand : :ready, why:, programming: @programming,
                                                   load_attempted: @load_attempted))
     end
 

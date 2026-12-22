@@ -14,10 +14,11 @@ class Conversation
 
   # outcome: a result's name, or the reason there is none; status: the
   # firmware's, for a failed result; started: whether the start line was
-  # sent; opened: the block's begin line as RunFormat::Line, or nil; shown:
+  # sent, whole or not; unwritten: whether the console took a line only in
+  # part or not at all; opened: the block's begin line as RunFormat::Line, or nil; shown:
   # the boot lines the board sent, and block: the lines read after the
   # start line, as TargetText.
-  Heard = Data.define(:outcome, :status, :started, :opened, :shown, :block) do
+  Heard = Data.define(:outcome, :status, :started, :unwritten, :opened, :shown, :block) do
     def result? = RunFormat::RESULTS.each_value.any? { _1.name == outcome }
   end
 
@@ -120,28 +121,38 @@ class Conversation
     @before = Lines.new(LINE_BYTES)
     @after = Lines.new(LINE_BYTES)
     @opened = nil
+    @unwritten = false
   end
 
   # Holds the exchange until the block gives a result, the console is lost
-  # or seconds pass on clock. A run with no result keeps listening to the
+  # (a line that could not be written included) or seconds pass on clock. A run with no result keeps listening to the
   # deadline, so what the board does next is shown too.
   def hold(console, clock:, seconds:)
     ends = clock.call + seconds
     taken = 0
-    bytes = "".b
+    lost = false
     while (left = ends - clock.call).positive? && taken <= 2 * RUN_BYTES
       bytes = console.read([left, POLL].min)
-      break if bytes.nil?
+      break lost = true if bytes.nil?
 
       taken += bytes.bytesize
-      hear(bytes) { console.write(_1) }
-      break if @reader.reading&.result?
+      hear(bytes) { |line| lost = !written?(console, line) }
+      break if lost || @reader.reading&.result?
     end
     @transcript.console("< (unended)", @heard.rest) unless @heard.rest.empty?
-    heard(lost: bytes.nil?)
+    heard(lost:)
   end
 
   private
+
+  def written?(console, line)
+    console.write(line)
+    true
+  rescue SystemCallError, IOError => e
+    @transcript.say "the line was not written whole: #{e.message}"
+    @unwritten = true
+    false
+  end
 
   def hear(bytes, &send_line)
     @heard.feed(bytes) do |text, long|
@@ -171,8 +182,14 @@ class Conversation
 
   def heard(lost:)
     reading = @opening.started? ? @reader.finish : nil
-    outcome = reading ? reading.outcome : (@opening.reason || (lost ? :console_lost : @opening.timeout_reason))
-    Heard.new(outcome:, status: reading&.status, started: @opening.started?, opened: @opened,
+    Heard.new(outcome: outcome(reading, lost), status: reading&.status, started: @opening.started?, unwritten: @unwritten, opened: @opened,
               shown: @showing.lines, block: @reader.lines)
+  end
+
+  def outcome(reading, lost)
+    return :console_lost if @unwritten
+    return reading.outcome if reading
+
+    @opening.reason || (lost ? :console_lost : @opening.timeout_reason)
   end
 end

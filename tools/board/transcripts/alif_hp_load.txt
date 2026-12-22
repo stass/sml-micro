@@ -1,0 +1,102 @@
+SEGGER J-Link Commander V10.14 (Compiled Dec 16 2026 12:12:59)
+DLL version V10.14, compiled Dec 16 2026 12:09:29
+
+J-Link Commander will now exit on Error
+
+J-Link Command File read successfully.
+Processing script file...
+J-Link>connect
+J-Link connection not established yet but required for command.
+Connecting to J-Link ...O.K.
+Firmware: J-Link V12 compiled Dec 15 2026 09:51:07
+Hardware version: V12.00
+J-Link uptime (since boot): 0d 09h 41m 05s
+S/N: 852002742
+License(s): RDI,FlashBP,FlashDL,JFlash,GDB
+USB speed mode: High speed (480 MBit/s)
+VTref=1.777V
+Device "AE302F80F55D5_HP" selected.
+
+
+Connecting to target via SWD
+ConfigTargetSettings() start
+ConfigTargetSettings() end - Took 18us
+InitTarget() start
+hp_setup: DPIDR 0x4C013477
+hp_setup: access port at 0x00200000
+hp_setup:   IDR 0x34770008
+hp_setup:   BASE 0xE00FF003
+hp_setup: identification passed
+InitTarget() end - Took 2.57ms
+Found SW-DP with ID 0x4C013477
+DPIDR: 0x4C013477
+CoreSight SoC-600 or later (DPv3 detected)
+AP map detection skipped. User specified AP map and usage.
+AP[0]: Core found
+AP[0]: AHB-AP ROM base: 0xE00FF000
+CPUID register: 0x411FD220. Implementer code: 0x41 (ARM)
+Feature set: Mainline
+Cache: L1 I/D-cache present
+Found Cortex-M55 r1p0, Little endian.
+FPUnit: 8 code (BP) slots and 0 literal slots
+Security extension: implemented
+Secure debug: enabled
+PACBTI extension: not implemented
+CoreSight components:
+ROMTbl[0] @ E00FF000
+[0][0]: E000E000 CID B105900D PID 000BBD22 DEVARCH 47702A04 DEVTYPE 00 ???
+[0][1]: E0001000 CID B105900D PID 000BBD22 DEVARCH 47711A02 DEVTYPE 00 DWT
+I-Cache L1: 32 KB, 512 Sets, 32 Bytes/Line, 2-Way
+D-Cache L1: 32 KB, 256 Sets, 32 Bytes/Line, 4-Way
+SetupTarget() start
+hp_setup: PPU-HP PTCR before 0x00000000
+SetupTarget() end - Took 365us
+Memory zones:
+  Zone: "Default" Description: Default access mode
+Cortex-M55 identified.
+J-Link>halt
+OK
+PC = 00000262, CycleCnt = 502CFA25
+R0 = 00000001, R1 = 0000002E, R2 = 0021E8C0, R3 = 480010A0
+R4 = DBC456BC, R5 = 2000203C, R6 = 40000000, R7 = 00000000
+R8 = 80000000, R9 = 00003FE0, R10= 00000000, R11= 00000002
+R12= 0000002E
+SP(R13)= 20002030, MSP= 20002030, PSP= FFFFFFFC, R14(LR) = 4901C07C
+XPSR = 21000000: APSR = nzCvq, EPSR = 01000000, IPSR = 000 (NoException)
+CFBP = 0C000001, CONTROL = 0C, FAULTMASK = 00, BASEPRI = 00, PRIMASK = 01
+MSPLIM = 20000158
+PSPLIM = 00000000
+
+Security extension regs:
+MSP_S = 20002030, MSP_NS = FFFFFFFC
+MSPLIM_S = 20000158, MSPLIM_NS = 00000000
+PSP_S = FFFFFFFC, PSP_NS = FFFFFFFC
+PSPLIM_S = 00000000, PSPLIM_NS = 00000000
+CONTROL_S  = 0C, FAULTMASK_S  = 00, BASEPRI_S  = 00, PRIMASK_S  = 01
+CONTROL_NS = 04, FAULTMASK_NS = 00, BASEPRI_NS = 00, PRIMASK_NS = 00
+
+FPSCR= 00040000
+J-Link>loadbin image.bin 0x0
+'loadbin': Performing implicit reset & halt of MCU.
+Reset type: NORMAL (https://kb.segger.com/J-Link_Reset_Strategies)
+Reset: ARMv8M core with Security Extension enabled detected. Switch to secure domain.
+Reset: Halt core after reset via DEMCR.VC_CORERESET.
+Reset: Reset device via AIRCR.SYSRESETREQ.
+Downloading file [image.bin]...
+O.K.
+J-Link>savebin readback.bin 0x0 0x40000
+Opening binary file for writing... [readback.bin]
+Reading 262144 bytes from addr 0x00000000 into file...O.K.
+J-Link>r
+Reset delay: 0 ms
+Reset type: NORMAL (https://kb.segger.com/J-Link_Reset_Strategies)
+Reset: ARMv8M core with Security Extension enabled detected. Switch to secure domain.
+Reset: Halt core after reset via DEMCR.VC_CORERESET.
+Reset: Reset device via AIRCR.SYSRESETREQ.
+J-Link>go
+Memory map 'after startup completion point' is active
+OK
+J-Link>exit
+
+Script processing completed.
+

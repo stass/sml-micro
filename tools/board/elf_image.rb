@@ -15,9 +15,10 @@ class ElfImage
   SYMBOL_BYTES = 16
 
   Segment = Data.define(:index, :offset, :vaddr, :paddr, :filesz, :memsz) do
-    # Whether the segment is loaded wholly within one of loads and runs
-    # wholly within one of runs.
-    def within?(loads:, runs:) = covered?(loads, paddr, filesz) && covered?(runs, vaddr, memsz)
+    # Whether the segment lies wholly within one of ranges, where it is
+    # loaded and where it runs.
+    def loaded_within?(ranges) = covered?(ranges, paddr, filesz)
+    def runs_within?(ranges) = covered?(ranges, vaddr, memsz)
 
     def to_s = format("segment %d (at 0x%08x, loaded at 0x%08x)", index, vaddr, paddr)
 
@@ -40,13 +41,13 @@ class ElfImage
     @segments = read_segments.freeze
   end
 
-  # The first loadable segment outside the ranges given, or nil.
-  def stray(loads:, runs:) = segments.find { !_1.within?(loads:, runs:) }
+  # The first segment loaded outside loads or running outside runs, or nil.
+  def stray(loads:, runs:) = segments.find { !(_1.loaded_within?(loads) && _1.runs_within?(runs)) }
 
   # The bytes the segments load into range, zero where none does.
   def loaded(range)
     segments.reject { _1.filesz.zero? }.each_with_object("\0".b * range.size) do |segment, image|
-      raise Malformed, "#{segment} is loaded outside the range" unless segment.within?(loads: [range], runs: [0..])
+      raise Malformed, "#{segment} is loaded outside the range" unless segment.loaded_within?([range])
 
       image[segment.paddr - range.begin, segment.filesz] = slice(segment.offset, segment.filesz)
     end

@@ -9,7 +9,9 @@
 # is its process and every process left in its group: run returns only after
 # the process has been reaped and the group is empty, so a caller that has
 # its outcome knows the tool is gone; a tool that outlives SIGKILL by GRACE
-# raises Unreaped instead.
+# raises Unreaped instead. A process that left the group cannot be stopped
+# here: one that keeps the output open makes the run a timeout, and one
+# that closed it too goes unseen.
 #
 # The output is the tool's, and some of it is about the device: it is
 # kept as bytes and reaches a sink only as TargetText.
@@ -49,8 +51,9 @@ module ToolRun
       writer.close
     end
     deadline = now + seconds
-    output, truncated = collect(reader, deadline)
+    output, truncated, ended = collect(reader, deadline)
     status, timed_out = reap(pid, deadline)
+    status, timed_out = nil, true unless ended
     pid = nil
     Outcome.new(argv:, status:, timed_out:, missing: false, output:, truncated:)
   rescue Unreaped => e
@@ -63,22 +66,23 @@ module ToolRun
 
   # The output until end of file or the deadline, kept up to OUTPUT_BYTES;
   # what comes past the bound is read and dropped, so the tool never blocks
-  # on a full pipe.
+  # on a full pipe. [output, whether some was dropped, whether it ended].
   def collect(reader, deadline)
     kept = "".b
     truncated = false
+    ended = false
     while (left = deadline - now).positive?
       next unless reader.wait_readable(left)
 
       chunk = reader.read_nonblock(4096, exception: false)
-      break if chunk.nil?
+      break ended = true if chunk.nil?
       next if chunk == :wait_readable
 
       room = OUTPUT_BYTES - kept.bytesize
       kept << chunk.byteslice(0, room) if room.positive?
       truncated ||= chunk.bytesize > room
     end
-    [kept, truncated]
+    [kept, truncated, ended]
   end
 
   # The exit status once the tool is gone, stopping it at the deadline; an
@@ -135,7 +139,6 @@ module ToolRun
 
   # A group that is gone, or whose last process has exited and waits to be
   # reaped (EPERM), takes no signal and needs none.
-
   def signal(pid, name)
     Process.kill(name, -pid)
   rescue Errno::ESRCH, Errno::EPERM

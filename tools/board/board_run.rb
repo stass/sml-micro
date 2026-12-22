@@ -108,6 +108,9 @@ module BoardRun
     warn "#{File.basename($PROGRAM_NAME)}: the log #{name} was not written: #{e.message}"
   end
 
+  # By whether the run ended before it listened to the board.
+  SILENCES = { true => " the console was not listened to", false => " nothing" }.freeze
+
   # The report's result and what the board showed, as lines of text. Board
   # text appears only escaped.
   def describe_run(report)
@@ -119,7 +122,7 @@ module BoardRun
              end
     out = ["result: #{result}"]
     out << "execution: #{report.execution}" if report.execution
-    out << "board showed:#{' nothing' if report.shown.empty?}"
+    out << "board showed:#{SILENCES[report.outcome == :not_run] if report.shown.empty?}"
     out.concat(report.shown.map { "  #{_1.escaped}" })
     out.push("after the start line:", *report.block.map { "  #{_1.escaped}" }) unless report.block.empty?
     out

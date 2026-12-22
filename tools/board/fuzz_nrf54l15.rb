@@ -26,7 +26,6 @@
 # by hand to tools/board/fuzz/nrf54l15/, whose files test_nrf54l15.rb
 # replays in the gate.
 
-require "optparse"
 require_relative "fuzz_run_format"
 require_relative "nrf54l15"
 
@@ -124,37 +123,6 @@ module Nrf54l15Fuzz
     raise Broken, "verdict #{verdict.inspect}" unless %i[match mismatch none].include?(verdict)
     raise Broken, "listed? not a boolean" unless [true, false].include?(ProbeRs.listed?(input, "1366:1069:001057752740"))
   end
-
-  def main(argv)
-    time = nil
-    seed = nil
-    dir = nil
-    OptionParser.new do |o|
-      o.on("--time SECONDS", Integer) { time = _1 }
-      o.on("--seed N", String) { seed = _1 }
-      o.on("--dir DIR", String) { dir = _1 }
-    end.parse!(argv)
-    abort "fuzz_nrf54l15.rb: --time and --dir are required" unless time && dir
-
-    seed = seed.to_s.empty? ? Random.new_seed % (2**32) : Integer(seed, 10)
-    rng = Random.new(seed)
-    corpus = seeds
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + time
-    runs = 0
-    found = 0
-    while Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
-      input = RunFuzz.mutate(corpus.sample(random: rng), rng, corpus)
-      begin
-        check(input, Random.new(runs))
-      rescue StandardError => e
-        found += 1
-        warn "fuzz_nrf54l15.rb: #{e.class}: #{e.message}; kept as #{RunFuzz.write_finding(File.join(dir, 'findings'), input)}"
-      end
-      runs += 1
-    end
-    puts "fuzz_nrf54l15.rb: seed #{seed}, #{runs} inputs, #{found} findings"
-    found.zero? ? 0 : 1
-  end
 end
 
-exit Nrf54l15Fuzz.main(ARGV) if $PROGRAM_NAME == __FILE__
+exit RunFuzz.campaign(ARGV, Nrf54l15Fuzz, "fuzz_nrf54l15.rb") if $PROGRAM_NAME == __FILE__

@@ -16,7 +16,7 @@ CTEST ?= ctest
 CBMC ?= cbmc
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = check-comments check-ascii check-region-authority spec check-gen check-runner check-bench check-compiler check-runtime check-cbmc \
+GATE = check-comments check-ascii check-region-authority check-jlink-starts spec check-gen check-runner check-bench check-compiler check-runtime check-cbmc \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-qemu check-rp2040 check-nrf54l15 check-alif-hp
 
@@ -52,7 +52,8 @@ endif
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-alif-hp \
 	check-comments \
-	check-ascii check-region-authority fetch
+	check-ascii check-region-authority check-jlink-starts fetch \
+	board-nrf54l15 board-alif-hp
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -100,9 +101,9 @@ help:
 	@echo 'make soak                  long random and fuzz runs (CC= a clang'
 	@echo '                           with libFuzzer; SOAK_TIME= seconds,'
 	@echo '                           SOAK_SEEDS= count, SOAK_SEED= seed)'
-	@echo 'make board                 the board cases on the nRF54L15-PDK'
-	@echo '                           (NRF54L15_CONFIG= its configuration,'
-	@echo '                           ARM_TOOLCHAIN= as check-nrf54l15)'
+	@echo 'make board                 the board cases on the boards configured'
+	@echo '                           (NRF54L15_CONFIG=, ALIF_HP_CONFIG= their'
+	@echo '                           files; ARM_TOOLCHAIN= as check-nrf54l15)'
 	@echo 'Build output: $(BUILD) (set BUILD= to move it)'
 
 check:
@@ -149,12 +150,13 @@ check-gen:
 
 # The board runners' host side: the run reader and writers
 # (tools/board/run_format.rb, from spec/run), their funnel for target output,
-# the nRF54L15 runner's cases with probe-rs and the board stood in for, the
+# each runner's cases with its debugger and the board stood in for, the
 # replay of each reader's fuzz findings, and the board suite's own checks.
 check-runner:
 	$(RUBY) tools/board/test_run_format.rb
 	$(RUBY) tools/board/test_nrf54l15.rb
 	$(RUBY) tools/board/test_nrf54l15_suite.rb
+	$(RUBY) tools/board/test_alif_hp.rb
 
 # The host benchmark harness (bench/run.rb): its readers of counter-tool
 # and benchmark output.
@@ -172,6 +174,13 @@ check-comments:
 check-ascii:
 	$(RUBY) tools/check/test_ascii_sources.rb
 	$(RUBY) tools/check/ascii_sources.rb .
+
+# SEGGER's J-Link software, which can reset a board by itself, is started
+# at one place: the check's own seeded-fault test, then the check over the
+# tree.
+check-jlink-starts:
+	$(RUBY) tools/check/test_jlink_starts.rb
+	$(RUBY) tools/check/jlink_starts.rb .
 
 # Only the driver makes the program's supply of names, whose authority makes
 # every region operand, and only the copy of a region block makes a region
@@ -442,6 +451,14 @@ soak:
 	    --seed '$(SOAK_SEED)' --dir '$(BUILD)/soak/run_format'
 	$(RUBY) tools/board/fuzz_nrf54l15.rb --time '$(SOAK_TIME)' \
 	    --seed '$(SOAK_SEED)' --dir '$(BUILD)/soak/nrf54l15'
+	$(RUBY) tools/board/fuzz_alif_hp.rb --time '$(SOAK_TIME)' \
+	    --seed '$(SOAK_SEED)' --dir '$(BUILD)/soak/alif_hp'
+
+# The board cases on each board whose configuration is given:
+# NRF54L15_CONFIG, the nRF54L15-PDK's, and ALIF_HP_CONFIG, the Alif
+# DevKit's.
+board: $(if $(NRF54L15_CONFIG),board-nrf54l15) $(if $(ALIF_HP_CONFIG),board-alif-hp)
+	@test -n '$(NRF54L15_CONFIG)$(ALIF_HP_CONFIG)' || { echo 'make board: set NRF54L15_CONFIG or ALIF_HP_CONFIG to a board configuration' >&2; exit 2; }
 
 # The board cases on the nRF54L15-PDK that NRF54L15_CONFIG names (probe,
 # device identifier, console), over the port's firmware that
@@ -451,8 +468,7 @@ soak:
 # fault case reads its firmware's ELF with the toolchain's llvm-nm.
 BOARD_LOGS ?= $(BUILD)/board
 
-board: check-nrf54l15
-	@test -n '$(NRF54L15_CONFIG)' || { echo 'make board: set NRF54L15_CONFIG to the board configuration of the nRF54L15-PDK' >&2; exit 2; }
+board-nrf54l15: check-nrf54l15
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/board-host' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DSMLM_RUBY:STRING=$(RUBY)'
 	$(CMAKE) --build '$(BUILD)/runtime/board-host' --target smlm
@@ -462,3 +478,15 @@ board: check-nrf54l15
 	    --logs '$(BOARD_LOGS)' \
 	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm' \
 	    --nm '$(ARM_TOOLCHAIN)/bin/llvm-nm'
+
+# The run frame's firmware on the Alif DevKit that ALIF_HP_CONFIG names
+# (probe, bridge, J-Link program, qualification record), twice, so the
+# second run shows that the first's load token starts nothing in it.
+board-alif-hp: check-alif-hp
+	mkdir -p '$(BOARD_LOGS)'
+	$(RUBY) tools/board/alif_hp.rb --config '$(ALIF_HP_CONFIG)' \
+	    --elf '$(BUILD)/runtime/alif-hp/ports/alif-hp/alif_hp_frame.elf' \
+	    --logs '$(BOARD_LOGS)'
+	$(RUBY) tools/board/alif_hp.rb --config '$(ALIF_HP_CONFIG)' \
+	    --elf '$(BUILD)/runtime/alif-hp/ports/alif-hp/alif_hp_frame.elf' \
+	    --logs '$(BOARD_LOGS)'
