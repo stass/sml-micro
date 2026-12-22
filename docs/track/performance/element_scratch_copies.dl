@@ -13,7 +13,7 @@ item(id: :element_scratch_copies, title: "Each element access and window load co
     defines already holds side by side.
     Over the 22 ported tuning programs the pattern search counts a copy of the index right
     before its LDE at 1.15% of all instruction starts, in 0.52% with a copy of the array before
-    it (records:measurements/2026-12-22-instruction-search-first-report.md). It bounds what a
+    it (records:measurements/2026-12-22-instruction-search-first-report.md@881fd5a). It bounds what a
     placement could remove before loads; a copy further from its load is not in it.
     """).
   idea(name: :adjacent_array_and_index, claim: "Placing an element access's index in the slot after its array, and a written element where STE reads it, removes most of the scratch MOV steps of element accesses without raising frame sizes; settled by the dynamic MOV count in scratch positions before LDE and STE over the differential and end-to-end array programs, and the frame-size change", verdict: :untested, evidence: "").

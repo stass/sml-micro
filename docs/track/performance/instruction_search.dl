@@ -41,7 +41,7 @@ item(id: :instruction_search, title: "New instructions are found by hand: rank s
     """).
   idea(name: :search_finds_hand_picked_rows,
        claim: "With both switches off, each of the compare-and-branch and add-constant families has a pattern among the first ten rows of the report over the tuning group; what counts as a pattern of each family is written down before the run, and S1.2's report settles it",
-       verdict: :confirmed, evidence: "records:measurements/2026-12-22-instruction-search-first-report.md: compare and branch holds ranks 1, 4, 5, 7 and 8 of the report over 22 tuning programs, add a constant rank 10 (a copy, a constant load and a checked subtraction, 1.70% at most), by the rule written before the run. Add a constant is split over three disjoint rows, one for each opcode and operand order, so its rows rank below its size: together they start at 4.05% of all starts").
+       verdict: :confirmed, evidence: "records:measurements/2026-12-22-instruction-search-first-report.md@881fd5a: compare and branch holds ranks 1, 4, 5, 7 and 8 of the report over 22 tuning programs, add a constant rank 10 (a copy, a constant load and a checked subtraction, 1.70% at most), by the rule written before the run. Add a constant is split over three disjoint rows, one for each opcode and operand order, so its rows rank below its size: together they start at 4.05% of all starts").
   idea(name: :count_on_emitted_code_matches_compiler,
        claim: "The bound that a row gives is honest enough to rank by: for each of the two switches, the fall in instruction starts over the tuning group when the switch is turned on is at least three quarters of the bound of the family's largest row in the switch-off report; S1.2's reports with each switch off and on settle it",
        verdict: :untested, evidence: "").
@@ -62,7 +62,7 @@ item(id: :instruction_search, title: "New instructions are found by hand: rank s
        verdict: :untested, evidence: "").
   idea(name: :bound_without_self_overlap,
        claim: "Counting, for what a row could remove, only runs of its pattern that do not overlap an earlier run of the same pattern gives a tighter bound and another order of the first ten rows; the listings of the first report settle it",
-       verdict: :confirmed, evidence: "records:measurements/2026-12-22-instruction-search-first-report.md: of the first twenty rows three change. The two rows of field loads from one object fall from 4.15% to 2.89% and from 3.95% to 1.97%, rank 2 to 3 and 3 to 8, and a copy chain from 0.91% to 0.79%; each family keeps a row among the first ten").
+       verdict: :confirmed, evidence: "records:measurements/2026-12-22-instruction-search-first-report.md@881fd5a: of the first twenty rows three change. The two rows of field loads from one object fall from 4.15% to 2.89% and from 3.95% to 1.97%, rank 2 to 3 and 3 to 8, and a copy chain from 0.91% to 0.79%; each family keeps a row among the first ten").
   idea(name: :table_comparison_needs_layouts,
        claim: "On a board, images that use no row of a new family run within the spread between repeats under the table with the rows and under the table without; settled by the before and after of M7.8a repeated on a board, and if refuted a board comparison of two tables is taken over several layouts of the interpreter's code",
        verdict: :untested, evidence: "").
