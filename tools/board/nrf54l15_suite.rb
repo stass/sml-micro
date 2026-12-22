@@ -48,24 +48,6 @@ module Nrf54l15Suite
     end
   end
 
-  # The console with DTR cleared after it is opened, which the debugger's
-  # serial port needs asserted before it drives the lines.
-  class WithoutDtr < Nrf54l15::SerialConsole
-    TIOCCDTR = 0x2000_7478 # _IO('t', 120), macOS and FreeBSD
-    TIOCMBIC = 0x5417      # Linux, with the modem bits to clear
-    TIOCM_DTR = 0x002
-
-    def self.open(path) = super.tap(&:clear_dtr)
-
-    def clear_dtr
-      if RUBY_PLATFORM.include?("linux")
-        @io.ioctl(TIOCMBIC, [TIOCM_DTR].pack("i"))
-      else
-        @io.ioctl(TIOCCDTR)
-      end
-    end
-  end
-
   module_function
 
   def replacing(kind, damage)
@@ -144,7 +126,6 @@ module Nrf54l15Suite
   CASES = [
     Case.new("pass", "pass", nil, nil, outcome(:passed)),
     Case.new("pass, image held", "pass", nil, nil, method(:held)),
-    Case.new("DTR not asserted", "pass", nil, WithoutDtr.method(:open), outcome(:no_ready)),
     line_case("truncated", :truncated, :no_block),
     line_case("with a wrong CRC-32", :wrong_crc, :refused),
     line_case("second in its boot", :second_line, :refused),

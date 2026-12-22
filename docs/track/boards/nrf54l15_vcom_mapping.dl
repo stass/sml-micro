@@ -19,15 +19,16 @@ item(id: :nrf54l15_vcom_mapping, title: "Which macOS device is the PDK's serial 
     After the probe firmware update (J-Link OB, compiled Dec 3 2026; USB 1366:1069): in 12 runs
     of the time and host loop firmware the console arrived whole on ...403 and ...401, held
     open beside it, received no byte
-    (records:measurements/2026-12-21-nrf54l15-time-pdk.md@b0567db). Still open: the DTR rule.
+    (records:measurements/2026-12-21-nrf54l15-time-pdk.md@b0567db). The DTR rule:
     make board's DTR case (the console opened, then DTR cleared by ioctl TIOCCDTR on macOS)
     passed: the reset line went out, and the ack, both ready lines and the whole block came
-    back (records:measurements/2026-12-21-nrf54l15-make-board-2.md). So either the J-Link OB
+    back (records:measurements/2026-12-21-nrf54l15-make-board-2.md@c7201d4). So either the J-Link OB
     drives the lines with DTR low, against the user guide's 3.1.3, or clearing DTR after the
-    open does not reach it (DTR was asserted by the open first). Design 24's case "a run with
-    DTR not asserted gives no result" fails on this board until that is settled; probe: open
-    the device with DTR never asserted (a host that holds it low across the open), and read
-    the modem lines back with TIOCMGET after the clear.
+    open does not reach it (DTR was asserted by the open first). Which, a probe that holds DTR
+    low across the open and reads the modem lines back with TIOCMGET would tell.
+
+    Decided (coordinator): the runner asserts DTR on open as a terminal does and relies on
+    nothing else of it, so no board case asserts a DTR rule and the strict case is removed;
+    the observation stays as the record of what this probe does.
     """).
-  asks(question: "Design 24 says a run with DTR not asserted gives no result, and the PDK's console delivered a whole passing run with DTR cleared after the open. Keep the case as a qualification that reports what the board does (the runner never relies on DTR), or keep it strict and probe further first?").
 }
