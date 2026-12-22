@@ -9,7 +9,6 @@ item(id: :alif_console_review_followups, title: "Review follow-ups of the Alif D
     receive's bound rest on the universal timer's counter, and nothing checks that it advances:
     a counter that stands still leaves a boot silent until the runner's deadline. Design 25 has
     the port check at startup that the counter advances; the clock's work brings that check, and
-    the run frame should use it. (3) console.c and probe_utimer.c each declare the universal
-    timer's registers; the clock's work should leave one port-private header.
+    the run frame should use it.
     """).
 }

@@ -2821,7 +2821,12 @@ Run from repo root.
   `smlm_alif_hp_load_token`, reset status word), `console.c` (UART4 +
   UTIMER channel 0 as the 400 MHz counter bounding every wait),
   `receive.c` (pure decision on the runner's line; host tests + fuzz in
-  the port's `host_tests.cmake`); `alif_hp_frame` = the frame alone
+  the port's `host_tests.cmake`); UTIMER registers in `utimer.h` alone.
+  Engine's timer = `timer.c`/`timer.h` (form the time, settle the one
+  compare; delta/`d_post`/horizon figures, overridden only by seeds),
+  over three channel calls `test_timer.c` models on the host:
+  `ctest -R alif_hp_timer` in `BUILD/runtime/plain`. Frame firmware:
+  `alif_hp_frame` = the frame alone
   (`test_frame.c`), `alif_hp_frame_seed_*` its seeds. Token place in the
   `.bin`: symbol - `smlm_alif_hp_data_start` + `smlm_alif_hp_data_load`.
   UART traps: a UART reset (SRR) while its serial clock is stopped stays

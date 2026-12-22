@@ -41,76 +41,14 @@
  * host's clock while the core runs.
  */
 
-#include <stddef.h>
 #include <stdint.h>
 
 #include "alif_hp.h"
 #include "alif_hp_port.h"
+#include "utimer.h"
 
-/* The global block, a layout the manual fixes (Table 12-15). */
-typedef struct {
-	volatile uint32_t	cntr_start;
-	volatile uint32_t	cntr_stop;
-	volatile uint32_t	cntr_clear;
-	volatile const uint32_t	cntr_running;
-	volatile uint32_t	driver_oen;
-	uint32_t		reserved[3];
-	volatile uint32_t	clock_enable;
-} probe_global_t;
-
-static_assert(offsetof(probe_global_t, clock_enable) == 0x20,
-    "UTIMER_GLB_CLOCK_ENABLE");
-
-/*
- * One channel's registers that the probe uses, at their offsets in the
- * channel's block (Table 12-15); the gaps are registers it leaves alone.
- */
-typedef struct {
-	uint32_t		gap0;
-	volatile uint32_t	start_1_src;
-	uint32_t		gap1;
-	volatile uint32_t	stop_1_src;
-	uint32_t		gap2;
-	volatile uint32_t	clear_1_src;
-	uint32_t		gap3[26];
-	volatile uint32_t	cntr_ctrl;
-	uint32_t		gap4[2];
-	volatile uint32_t	compare_ctrl_a;
-	volatile uint32_t	compare_ctrl_b;
-	volatile uint32_t	buf_op_ctrl;
-	uint32_t		gap5[2];
-	volatile uint32_t	cntr;
-	volatile uint32_t	cntr_ptr;
-	uint32_t		gap6[10];
-	volatile uint32_t	compare_a;
-	uint32_t		gap7[15];
-	volatile const uint32_t	chan_ctrl;
-	volatile uint32_t	chan_status;
-	volatile uint32_t	chan_interrupt;
-	volatile uint32_t	chan_interrupt_mask;
-} probe_channel_t;
-
-static_assert(offsetof(probe_channel_t, start_1_src) == 0x04, "START_1_SRC");
-static_assert(offsetof(probe_channel_t, clear_1_src) == 0x14, "CLEAR_1_SRC");
-static_assert(offsetof(probe_channel_t, cntr_ctrl) == 0x80, "CNTR_CTRL");
-static_assert(offsetof(probe_channel_t, buf_op_ctrl) == 0x94, "BUF_OP_CTRL");
-static_assert(offsetof(probe_channel_t, cntr) == 0xa0, "CNTR");
-static_assert(offsetof(probe_channel_t, compare_a) == 0xd0, "COMPARE_A");
-static_assert(offsetof(probe_channel_t, chan_interrupt) == 0x118,
-    "CHAN_INTERRUPT");
-
-#define	PROBE_GLOBAL	((probe_global_t *)(uintptr_t)0x48000000u)
-#define	PROBE_CHANNEL	((probe_channel_t *)(uintptr_t)0x48001000u)
-#define	PROBE_CHANNEL_BIT	(1u << 0)
 #define	PROBE_FIRST_LINE	377
 #define	PROBE_LINES		8
-
-/* The fields the probe sets (12.2.6.3.8, .26, .29, .54). */
-#define	PROBE_PGM_EN		(1u << 31)	/* *_1_SRC: programmatic */
-#define	PROBE_CNTR_EN		(1u << 0)	/* CNTR_CTRL: up, sawtooth */
-#define	PROBE_COMPARE_EN	(1u << 11)	/* COMPARE_CTRL_A */
-#define	PROBE_EVENT_A		(1u << 0)	/* CHAN_INTERRUPT: compare A */
-#define	PROBE_EVENTS		0xffu
 
 /* Bounds of every wait, in core cycles: far past what a step needs. */
 #define	PROBE_WAIT_CYCLES	400000000u
@@ -118,6 +56,9 @@ static_assert(offsetof(probe_channel_t, chan_interrupt) == 0x118,
 #define	PROBE_REST_TICKS	(1u << 30)
 #define	PROBE_RATE_TICKS	(1u << 24)
 #define	PROBE_AHEAD_TICKS	100000u
+/* A compare that a count started from zero does not meet for a while. */
+#define	PROBE_FAR_COMPARE	(1u << 31)
+/* How far behind the count a compare is put that must not match soon. */
 #define	PROBE_BEHIND_TICKS	(1u << 31)
 
 /* The phase markers: "UTM" and the number of the last phase finished. */
@@ -137,7 +78,7 @@ typedef struct {
 	uint32_t	target;		/* the compare written */
 	uint32_t	before;		/* the count read before the write */
 	uint32_t	after;		/* the count read just after the write */
-	uint32_t	last_unmet;	/* the count read before the first pending */
+	uint32_t	last_poll;	/* the last count read before it was pending */
 	uint32_t	first_met;	/* the count read after the first pending */
 	int32_t		distance;	/* target - before */
 	uint32_t	fired;		/* 1 when the line became pending */
@@ -160,7 +101,7 @@ typedef struct {
 	uint32_t	count[2];
 	uint32_t	count_cycles;
 	uint32_t	counting;
-	uint32_t	running;	/* CNTR_CTRL, then GLB_CNTR_RUNNING */
+	uint32_t	running;	/* CNTR_CTRL */
 	uint32_t	glb_running;
 	uint32_t	rate_ticks;
 	uint32_t	rate_cycles;
@@ -236,7 +177,7 @@ line_pending(void)
 static void
 event_clear(void)
 {
-	PROBE_CHANNEL->chan_interrupt = PROBE_EVENT_A;
+	UTIMER_CH0->chan_interrupt = UTIMER_COMPARE_A;
 	__DSB();
 	NVIC_ClearPendingIRQ((IRQn_Type)PROBE_FIRST_LINE);
 }
@@ -253,8 +194,8 @@ probe_fault(void)
 static void
 probe_timer_handler(void)
 {
-	smlm_alif_hp_probe_utimer.irq_count = PROBE_CHANNEL->cntr;
-	PROBE_CHANNEL->chan_interrupt = PROBE_EVENT_A;
+	smlm_alif_hp_probe_utimer.irq_count = UTIMER_CH0->cntr;
+	UTIMER_CH0->chan_interrupt = UTIMER_COMPARE_A;
 	smlm_alif_hp_probe_utimer.irq_taken++;
 	__DSB();
 }
@@ -262,20 +203,20 @@ probe_timer_handler(void)
 static void
 channel_start(void)
 {
-	PROBE_GLOBAL->clock_enable |= PROBE_CHANNEL_BIT;
-	PROBE_CHANNEL->start_1_src = PROBE_PGM_EN;
-	PROBE_CHANNEL->stop_1_src = PROBE_PGM_EN;
-	PROBE_CHANNEL->clear_1_src = PROBE_PGM_EN;
-	PROBE_CHANNEL->buf_op_ctrl = 0;
-	PROBE_CHANNEL->compare_ctrl_a = PROBE_COMPARE_EN;
-	PROBE_CHANNEL->compare_ctrl_b = 0;
-	PROBE_CHANNEL->cntr_ptr = UINT32_MAX;
-	PROBE_CHANNEL->compare_a = PROBE_BEHIND_TICKS;
-	PROBE_CHANNEL->chan_interrupt_mask = PROBE_EVENTS & ~PROBE_EVENT_A;
-	PROBE_CHANNEL->chan_interrupt = PROBE_EVENTS;
-	PROBE_CHANNEL->cntr_ctrl = PROBE_CNTR_EN;
-	PROBE_GLOBAL->cntr_clear = PROBE_CHANNEL_BIT;
-	PROBE_GLOBAL->cntr_start = PROBE_CHANNEL_BIT;
+	UTIMER->clock_enable |= UTIMER_CH0_BIT;
+	UTIMER_CH0->sources[UTIMER_START_1] = UTIMER_PGM_EN;
+	UTIMER_CH0->sources[UTIMER_STOP_1] = UTIMER_PGM_EN;
+	UTIMER_CH0->sources[UTIMER_CLEAR_1] = UTIMER_PGM_EN;
+	UTIMER_CH0->buf_op_ctrl = 0;
+	UTIMER_CH0->compare_ctrl_a = UTIMER_COMPARE_EN;
+	UTIMER_CH0->compare_ctrl_b = 0;
+	UTIMER_CH0->cntr_ptr = UINT32_MAX;
+	UTIMER_CH0->compare_a = PROBE_FAR_COMPARE;
+	UTIMER_CH0->chan_interrupt_mask = UTIMER_EVENTS & ~UTIMER_COMPARE_A;
+	UTIMER_CH0->chan_interrupt = UTIMER_EVENTS;
+	UTIMER_CH0->cntr_ctrl = UTIMER_CNTR_EN;
+	UTIMER->cntr_clear = UTIMER_CH0_BIT;
+	UTIMER->cntr_start = UTIMER_CH0_BIT;
 	__DSB();
 }
 
@@ -286,13 +227,13 @@ probe_count(void)
 	uint32_t c0;
 
 	c0 = cycles();
-	r->count[0] = PROBE_CHANNEL->cntr;
+	r->count[0] = UTIMER_CH0->cntr;
 	while (cycles() - c0 < 4000u)
 		;
-	r->count[1] = PROBE_CHANNEL->cntr;
+	r->count[1] = UTIMER_CH0->cntr;
 	r->count_cycles = cycles() - c0;
-	r->running = PROBE_CHANNEL->cntr_ctrl;
-	r->glb_running = PROBE_GLOBAL->cntr_running;
+	r->running = UTIMER_CH0->cntr_ctrl;
+	r->glb_running = UTIMER->cntr_running;
 	r->counting = r->count[1] != r->count[0];
 }
 
@@ -302,10 +243,10 @@ probe_rate(void)
 	volatile probe_record_t *r = &smlm_alif_hp_probe_utimer;
 	uint32_t start, now, c0;
 
-	start = PROBE_CHANNEL->cntr;
+	start = UTIMER_CH0->cntr;
 	c0 = cycles();
 	do
-		now = PROBE_CHANNEL->cntr;
+		now = UTIMER_CH0->cntr;
 	while (now - start < PROBE_RATE_TICKS &&
 	    cycles() - c0 < PROBE_WAIT_CYCLES);
 	r->rate_cycles = cycles() - c0;
@@ -319,14 +260,14 @@ probe_lines(void)
 	uint32_t c0;
 
 	event_clear();
-	r->lines_compare = PROBE_CHANNEL->cntr + PROBE_AHEAD_TICKS;
-	PROBE_CHANNEL->compare_a = r->lines_compare;
+	r->lines_compare = UTIMER_CH0->cntr + PROBE_AHEAD_TICKS;
+	UTIMER_CH0->compare_a = r->lines_compare;
 	c0 = cycles();
 	while (lines_pending() == 0 && cycles() - c0 < PROBE_WAIT_CYCLES)
 		;
-	r->lines_count = PROBE_CHANNEL->cntr;
+	r->lines_count = UTIMER_CH0->cntr;
 	r->lines_pending = lines_pending();
-	r->event_read = PROBE_CHANNEL->chan_interrupt;
+	r->event_read = UTIMER_CH0->chan_interrupt;
 	NVIC_ClearPendingIRQ((IRQn_Type)PROBE_FIRST_LINE);
 	__DSB();
 	__ISB();
@@ -345,8 +286,8 @@ probe_interrupt(void)
 
 	event_clear();
 	NVIC_EnableIRQ((IRQn_Type)PROBE_FIRST_LINE);
-	r->irq_compare = PROBE_CHANNEL->cntr + PROBE_AHEAD_TICKS;
-	PROBE_CHANNEL->compare_a = r->irq_compare;
+	r->irq_compare = UTIMER_CH0->cntr + PROBE_AHEAD_TICKS;
+	UTIMER_CH0->compare_a = r->irq_compare;
 	c0 = cycles();
 	__enable_irq();
 	while (r->irq_taken == 0 && cycles() - c0 < PROBE_WAIT_CYCLES)
@@ -362,14 +303,14 @@ probe_sleep(volatile probe_sleep_t *s)
 
 	taken = smlm_alif_hp_probe_utimer.irq_taken;
 	event_clear();
-	s->compare = PROBE_CHANNEL->cntr + PROBE_RATE_TICKS;
-	PROBE_CHANNEL->compare_a = s->compare;
+	s->compare = UTIMER_CH0->cntr + PROBE_RATE_TICKS;
+	UTIMER_CH0->compare_a = s->compare;
 	__DSB();
-	s->before = PROBE_CHANNEL->cntr;
+	s->before = UTIMER_CH0->cntr;
 	c0 = cycles();
 	__WFI();
 	s->cycles = cycles() - c0;
-	s->after = PROBE_CHANNEL->cntr;
+	s->after = UTIMER_CH0->cntr;
 	s->pending = line_pending();
 	__enable_irq();
 	__ISB();
@@ -380,9 +321,9 @@ probe_sleep(volatile probe_sleep_t *s)
 static void
 probe_rest(void)
 {
-	uint32_t start = PROBE_CHANNEL->cntr;
+	uint32_t start = UTIMER_CH0->cntr;
 
-	while (PROBE_CHANNEL->cntr - start < PROBE_REST_TICKS)
+	while (UTIMER_CH0->cntr - start < PROBE_REST_TICKS)
 		;
 }
 
@@ -392,19 +333,19 @@ probe_trial(volatile probe_trial_t *t, int32_t distance)
 	uint32_t before, after, seen, c0;
 	bool fired;
 
-	PROBE_CHANNEL->compare_a = PROBE_CHANNEL->cntr - PROBE_BEHIND_TICKS;
+	UTIMER_CH0->compare_a = UTIMER_CH0->cntr - PROBE_BEHIND_TICKS;
 	event_clear();
 	c0 = cycles();
-	before = PROBE_CHANNEL->cntr;
-	PROBE_CHANNEL->compare_a = before + (uint32_t)distance;
-	after = PROBE_CHANNEL->cntr;
+	before = UTIMER_CH0->cntr;
+	UTIMER_CH0->compare_a = before + (uint32_t)distance;
+	after = UTIMER_CH0->cntr;
 	t->span_cycles = cycles() - c0;
 	do {
-		seen = PROBE_CHANNEL->cntr;
+		seen = UTIMER_CH0->cntr;
 		fired = line_pending();
 	} while (!fired && seen - before < PROBE_TRIAL_TICKS);
-	t->first_met = PROBE_CHANNEL->cntr;
-	t->last_unmet = seen;
+	t->first_met = UTIMER_CH0->cntr;
+	t->last_poll = seen;
 	t->target = before + (uint32_t)distance;
 	t->before = before;
 	t->after = after;

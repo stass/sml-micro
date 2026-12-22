@@ -33,57 +33,7 @@
 
 #include "alif_hp.h"
 #include "alif_hp_port.h"
-
-/* The universal timer's global block (the manual's Table 12-15). */
-typedef struct {
-	volatile uint32_t	cntr_start;
-	volatile uint32_t	cntr_stop;
-	volatile uint32_t	cntr_clear;
-	volatile const uint32_t	cntr_running;
-	volatile uint32_t	driver_oen;
-	uint32_t		reserved[3];
-	volatile uint32_t	clock_enable;
-} utimer_global_t;
-
-static_assert(offsetof(utimer_global_t, clock_enable) == 0x20,
-    "UTIMER_GLB_CLOCK_ENABLE");
-
-enum { SOURCES = 19 };
-
-/*
- * The channel's registers the counter sets (the manual's Table 12-15).  The
- * sources are the events that start, stop, clear, move or pause the count.
- */
-typedef struct {
-	volatile uint32_t	sources[SOURCES];
-	uint32_t		gap0[13];
-	volatile uint32_t	cntr_ctrl;
-	uint32_t		gap1[2];
-	volatile uint32_t	compare_ctrl_a;
-	volatile uint32_t	compare_ctrl_b;
-	volatile uint32_t	buf_op_ctrl;
-	uint32_t		gap2[2];
-	volatile uint32_t	cntr;
-	volatile uint32_t	cntr_ptr;
-	uint32_t		gap3[28];
-	volatile uint32_t	chan_interrupt;
-	volatile uint32_t	chan_interrupt_mask;
-} utimer_channel_t;
-
-static_assert(offsetof(utimer_channel_t, cntr_ctrl) == 0x80, "CNTR_CTRL");
-static_assert(offsetof(utimer_channel_t, buf_op_ctrl) == 0x94, "BUF_OP_CTRL");
-static_assert(offsetof(utimer_channel_t, cntr) == 0xa0, "CNTR");
-static_assert(offsetof(utimer_channel_t, chan_interrupt) == 0x118,
-    "CHAN_INTERRUPT");
-
-#define	UTIMER_GLOBAL	((utimer_global_t *)(uintptr_t)0x48000000u)
-#define	UTIMER_CHANNEL	((utimer_channel_t *)(uintptr_t)0x48001000u)
-#define	CHANNEL_BIT	(1u << 0)
-#define	START_1_SRC	1u		/* indexes of sources */
-#define	CLEAR_1_SRC	5u
-#define	PGM_EN		(1u << 31)	/* *_1_SRC: programmatic */
-#define	CNTR_EN		(1u << 0)	/* CNTR_CTRL: up, sawtooth */
-#define	EVENTS		0xffu		/* CHAN_INTERRUPT: all eight */
+#include "utimer.h"
 
 /* UART4's registers, a word apart (the manual's Table 14-141). */
 typedef struct {
@@ -152,27 +102,27 @@ static_assert(DIVISOR == 54 && DIVISOR_FRACTION == 4, "115207 baud");
 void
 smlm_alif_hp_counter_start(void)
 {
-	UTIMER_GLOBAL->clock_enable |= CHANNEL_BIT;
-	for (size_t i = 0; i < SOURCES; i++)
-		UTIMER_CHANNEL->sources[i] = 0;
-	UTIMER_CHANNEL->chan_interrupt_mask = EVENTS;
-	UTIMER_CHANNEL->compare_ctrl_a = 0;
-	UTIMER_CHANNEL->compare_ctrl_b = 0;
-	UTIMER_CHANNEL->buf_op_ctrl = 0;
-	UTIMER_CHANNEL->chan_interrupt = EVENTS;
-	UTIMER_CHANNEL->sources[START_1_SRC] = PGM_EN;
-	UTIMER_CHANNEL->sources[CLEAR_1_SRC] = PGM_EN;
-	UTIMER_CHANNEL->cntr_ptr = UINT32_MAX;
-	UTIMER_CHANNEL->cntr_ctrl = CNTR_EN;
-	UTIMER_GLOBAL->cntr_clear = CHANNEL_BIT;
-	UTIMER_GLOBAL->cntr_start = CHANNEL_BIT;
+	UTIMER->clock_enable |= UTIMER_CH0_BIT;
+	for (size_t i = 0; i < UTIMER_SOURCES; i++)
+		UTIMER_CH0->sources[i] = 0;
+	UTIMER_CH0->chan_interrupt_mask = UTIMER_EVENTS;
+	UTIMER_CH0->compare_ctrl_a = 0;
+	UTIMER_CH0->compare_ctrl_b = 0;
+	UTIMER_CH0->buf_op_ctrl = 0;
+	UTIMER_CH0->chan_interrupt = UTIMER_EVENTS;
+	UTIMER_CH0->sources[UTIMER_START_1] = UTIMER_PGM_EN;
+	UTIMER_CH0->sources[UTIMER_CLEAR_1] = UTIMER_PGM_EN;
+	UTIMER_CH0->cntr_ptr = UINT32_MAX;
+	UTIMER_CH0->cntr_ctrl = UTIMER_CNTR_EN;
+	UTIMER->cntr_clear = UTIMER_CH0_BIT;
+	UTIMER->cntr_start = UTIMER_CH0_BIT;
 	__DSB();
 }
 
 uint32_t
 smlm_alif_hp_counter(void)
 {
-	return (UTIMER_CHANNEL->cntr);
+	return (UTIMER_CH0->cntr);
 }
 
 void
