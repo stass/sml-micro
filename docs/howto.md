@@ -2702,9 +2702,8 @@ Run from repo root.
   (spec/trace) asserted in nRF54L15 `scripted_port.c`; board case
   `nrf54l15_trace_line`. nRF54L15 firmwares `nrf54l15_script_{follow,
   malformed,ring_full,diverge,load,seed_changed}` (seed = follow w/ first
-  observe clock 3 -> 4, written by CMake); no in-tree board runner yet:
-  compare the block's trace lines (hex-packed) w/ `smlm --schedule F
-  --trace T` (host smlm: `BUILD/runtime/an547-host/smlm`).
+  observe clock 3 -> 4, written by CMake); `make board`'s scripted cases
+  compare each block's trace w/ smlm's (see nRF54L15 runner below).
   Engine via `smlm_an547_init_scripted` (alarm IRQ stays off). Add a case:
   `ports/scripted/schedules/NAME.sched` + `smlm_an547_script(NAME fw-status
   smlm-status)` in `CMakeLists.txt`; `script_check.rb` runs QEMU + host
@@ -2996,8 +2995,20 @@ Run from repo root.
   runner line (truncated, CRC-32 digit changed, damaged line + good one,
   stale bytes first; the reset line swapped for a start line on the
   watchdog firmware); seed `nrf54l15_seed_line_unchecked` must pass the
-  wrong CRC-32 case's run. DTR case: `WithoutDtr` clears DTR by ioctl
-  (`TIOCCDTR`; Linux `TIOCMBIC`) after the open.
+  wrong CRC-32 case's run. Checks take `(report, Context)` (earlier
+  reports by case name, ELF, smlm, llvm-nm, logs); a seed's check =
+  `seed(check of the case it seeds)`. Cases needing runner bytes in the
+  block (`dma`, `quiet` + its seed) run over `Answering`, which writes
+  `ANSWER` once on the firmware's `out dma send` / `out quiet send`.
+  Fault case: `fault pc` vs llvm-nm's address of global label
+  `smlm_nrf54l15_undefined` (test_boot.c); upper RAM: second run's `kept`
+  must equal first run's `wrote`. Scripted cases: block's untagged lines
+  hex-packed vs `smlm --schedule F --trace T` (smlm built by `make board`
+  in `BUILD/runtime/board-host`), compared whole (init build id 0 in both:
+  tracker `an547_script_build_id`); only from a block w/ a result, and
+  refused when the report may have cut the block (`BLOCK_LINES`). Host
+  cases of these checks: `tools/board/test_nrf54l15_suite.rb`
+  (`make check-runner`).
 * nRF54L15 recovery (by a person at the board, never the runner): when
   runs end "needs a hand: no device identifier read" after a power cycle
   (debug closed by an image) or the probe reaches no chip, with nothing

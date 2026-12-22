@@ -20,8 +20,9 @@
  *                  line, unless the watchdog is running or its expiry
  *                  caused this boot, so the boot after reports a watchdog
  *                  running;
- *   fault          executes a permanently undefined instruction, so the
- *                  fault record names the instruction's address;
+ *   fault          executes a permanently undefined instruction, at the
+ *                  label smlm_nrf54l15_undefined, so the fault record
+ *                  names the instruction's address;
  *   fault_outside  moves the main stack pointer, and its limit, into a
  *                  buffer outside the main stack before the same
  *                  instruction, so the fault record says the frame is
@@ -402,7 +403,15 @@ smlm_nrf54l15_main(void)
 #elif defined(SMLM_NRF54L15_CASE_restart)
 	smlm_nrf54l15_reset_now();
 #elif defined(SMLM_NRF54L15_CASE_fault)
-	__asm__ volatile ("udf #0");
+	/*
+	 * The instruction at a global label of no type, so the ELF's symbol
+	 * table gives its address as it is, which the board case compares
+	 * with the fault record's return address.
+	 */
+	__asm__ volatile (
+	    ".globl smlm_nrf54l15_undefined\n"
+	    "smlm_nrf54l15_undefined:\n\t"
+	    "udf #0");
 #elif defined(SMLM_NRF54L15_CASE_fault_outside)
 	__asm__ volatile (
 	    "msr msplim, %0\n\t"

@@ -10,7 +10,7 @@
  * logical-time mode (scripted.h), after the runner's start line.  The
  * block carries the trace the engine writes and the mode's lines, and ends
  * passed when the mode followed the schedule, else failed with the mode's
- * status; the runner compares the block's trace with smlm's of the same
+ * status; the board suite compares the block's trace with smlm's of the same
  * schedule.
  */
 

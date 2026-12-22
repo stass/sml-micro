@@ -1,0 +1,24 @@
+item(id: :nrf54l15_suite_review_residuals, title: "The nRF54L15 board suite's first-light checks: review residuals", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    Low findings of the review of the commit adding the first-light cases to
+    tools/board/nrf54l15_suite.rb:
+
+    - A seed counts as noticed when its case's check fails for any reason; the fault seed
+      should require a fault pc line present and other than the ELF's address, and each seed
+      the failure its fault causes (the quiet seed: byte received or overrun, not count).
+    - upper_ram_kept reads wrote from the earlier report without requiring it passed;
+      upper_ram_lost accepts a loss at any address, not the range's last word.
+    - stack_limit does not check the frame reported missing or present as the status says.
+    - Answering's bytes are not in the runner's transcript; the suite prints nothing either.
+    - The scripted cases' schedule and status table repeats the AN547's CMake calls and the
+      nRF54L15's schedule list; a schedule added in CMake gets a firmware and no case. A
+      manifest CMake writes beside the firmware, or a refusal of an ELF with no case, fixes it.
+    - The scripted comparison requires a schedule: line but not the same refusal reason as
+      smlm's diagnostic; both say why the replay stopped.
+    - Within a block with a result, a line the format does not parse is skipped by
+      device_trace rather than refused.
+    - Readability: fault and frame_outside build messages in nested ternaries; upper_ram_kept
+      names the earlier case by its display name; lines past the column rule.
+    """).
+}

@@ -1,0 +1,10 @@
+item(id: :nrf54l15_out_word_copies, title: "Four copies of an out line of a text and a word in the nRF54L15 port", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    The upper_ram case's hex formatting (write_hex in runtime/ports/nrf54l15/test_boot.c) is a
+    fourth copy of "text plus eight hex digits as an out line" beside test_port.c's test_fail,
+    startup.c's fault_word and console.c's own; each truncates a long prefix silently. One
+    console function for an out line of a text and a word, refusing an over-long text, would
+    replace them. Review finding (low) of the commit adding the upper_ram case.
+    """).
+}

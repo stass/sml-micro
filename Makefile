@@ -148,11 +148,12 @@ check-gen:
 
 # The board runners' host side: the run reader and writers
 # (tools/board/run_format.rb, from spec/run), their funnel for target output,
-# the nRF54L15 runner's cases with probe-rs and the board stood in for, and
-# the replay of each reader's fuzz findings.
+# the nRF54L15 runner's cases with probe-rs and the board stood in for, the
+# replay of each reader's fuzz findings, and the board suite's own checks.
 check-runner:
 	$(RUBY) tools/board/test_run_format.rb
 	$(RUBY) tools/board/test_nrf54l15.rb
+	$(RUBY) tools/board/test_nrf54l15_suite.rb
 
 # Comments cite no design document, plan item or docs/ path: the check's
 # own seeded-fault test, then the check over the tree.
@@ -435,12 +436,20 @@ soak:
 
 # The board cases on the nRF54L15-PDK that NRF54L15_CONFIG names (probe,
 # device identifier, console), over the port's firmware that
-# check-nrf54l15 builds, with the runner's transcripts in BOARD_LOGS.
+# check-nrf54l15 builds, with the runner's transcripts in BOARD_LOGS.  The
+# scripted cases compare each trace with smlm's of the same schedule, so
+# smlm is built for this host first, in a build directory of its own; the
+# fault case reads its firmware's ELF with the toolchain's llvm-nm.
 BOARD_LOGS ?= $(BUILD)/board
 
 board: check-nrf54l15
 	@test -n '$(NRF54L15_CONFIG)' || { echo 'make board: set NRF54L15_CONFIG to the board configuration of the nRF54L15-PDK' >&2; exit 2; }
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/board-host' -G Ninja \
+	    -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DSMLM_RUBY:STRING=$(RUBY)'
+	$(CMAKE) --build '$(BUILD)/runtime/board-host' --target smlm
 	mkdir -p '$(BOARD_LOGS)'
 	$(RUBY) tools/board/nrf54l15_suite.rb --config '$(NRF54L15_CONFIG)' \
 	    --firmware '$(BUILD)/runtime/nrf54l15/ports/nrf54l15' \
-	    --logs '$(BOARD_LOGS)'
+	    --logs '$(BOARD_LOGS)' \
+	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm' \
+	    --nm '$(ARM_TOOLCHAIN)/bin/llvm-nm'

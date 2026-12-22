@@ -4,9 +4,10 @@
 
 # The nRF54L15-PDK's board cases: each one run of the runner (nrf54l15.rb)
 # with the report the case expects, in order, since a case may rely on
-# the image the one before it left.
+# the image or the memory the one before it left.
 #
 #   ruby tools/board/nrf54l15_suite.rb --config FILE --firmware DIR --logs DIR
+#                                      --smlm PROGRAM --nm PROGRAM
 #
 # DIR holds the port's test firmwares (nrf54l15_<case>.elf and their
 # .build files). Every report is printed; the suite exits 1 when one is
@@ -19,7 +20,16 @@
 # one of its lines with a damaged one, so what the case sees is the
 # firmware's own check of the line; their seed is the firmware built to
 # skip the line's checksum, which runs its test on the damaged line.
+#
+# A case that needs bytes from the runner inside its block (dma, quiet)
+# runs over a console that answers the firmware's out line asking for
+# them. The scripted cases compare the trace a block carries with the one
+# smlm (PROGRAM, built for this host) writes for the same schedule. The
+# fault case compares the record's return address with the address
+# llvm-nm (PROGRAM) reads from the firmware's ELF.
 
+require "digest"
+require "fileutils"
 require "optparse"
 require "securerandom"
 require_relative "nrf54l15"
@@ -27,9 +37,28 @@ require_relative "nrf54l15"
 module Nrf54l15Suite
   LOCKUP = "00000080" # RESETREAS with the LOCKUP bit alone
 
+  # The fault status bits the fault cases look for.
+  HARD_FAULT = 3            # IPSR: the HardFault exception
+  UNDEFINSTR = 0x0001_0000  # CFSR: an undefined instruction
+  STKOF = 0x0010_0000       # CFSR: a stack-limit violation
+  FORCED = 0x4000_0000      # HFSR: a fault escalated to HardFault
+
+  # What the dma firmware checks it received, and what the quiet firmware's
+  # stopped receive must not take.
+  ANSWER = "0123456789abcdef"
+
+  SCHEDULES = File.join(Nrf54l15::TREE, "runtime/ports/scripted/schedules")
+  TOOL_SECONDS = 30 # smlm's replay of a schedule; llvm-nm's read of an ELF
+
   # console: nil for the runner's own, else a lambda from the console's
-  # path to the console the run uses.
+  # path to the console the run uses. expect: a lambda from the report and
+  # the Context to nil, or to what was wrong.
   Case = Data.define(:name, :firmware, :device, :console, :expect)
+
+  # What a case's check may use besides its report: the reports of the
+  # cases before it by name, its firmware's ELF, smlm and llvm-nm for this
+  # host, and the directory where smlm's traces are kept.
+  Context = Data.define(:earlier, :elf, :smlm, :nm, :logs)
 
   # The console with each runner line of one kind replaced by what damage
   # makes of it; every other line and every read pass through.
@@ -48,10 +77,51 @@ module Nrf54l15Suite
     end
   end
 
+  # The console that writes answer once, when the firmware's out line ask
+  # arrives; every read and every other write pass through.
+  class Answering
+    def initialize(console, ask, answer)
+      @console = console
+      @ask = ask
+      @answer = answer
+      @lines = Nrf54l15::Lines.new(RunFormat::CONSTANTS.fetch(:line_bytes))
+    end
+
+    def read(seconds)
+      bytes = @console.read(seconds)
+      @lines.feed(bytes) { |text, long| answer(text) unless long } if bytes
+      bytes
+    end
+
+    def write(bytes) = @console.write(bytes)
+    def close = @console.close
+    def answered? = @answer.nil?
+
+    private
+
+    def answer(text)
+      line = RunFormat.parse(text.delete_suffix("\n"))
+      return unless @answer && line&.kind == :out && line.values[:text] == @ask
+
+      @console.write(@answer)
+      @answer = nil
+    end
+  end
+
   module_function
 
   def replacing(kind, damage)
     ->(path) { Replacing.new(Nrf54l15::SerialConsole.open(path), kind, damage) }
+  end
+
+  # A case over the console answering ask, whose check runs only once the
+  # answer was written, so a firmware that never asked, or an ask whose
+  # text drifted, fails the case instead of passing it unexercised.
+  def answering_case(name, firmware, ask, check)
+    console = nil
+    open = ->(path) { console = Answering.new(Nrf54l15::SerialConsole.open(path), ask, ANSWER) }
+    expect = ->(r, context) { console&.answered? ? check.call(r, context) : "the firmware's \"#{ask}\" went unanswered" }
+    Case.new(name, firmware, nil, open, expect)
   end
 
   # The runner's line with the last digit of its CRC-32 changed.
@@ -64,24 +134,39 @@ module Nrf54l15Suite
     stale_bytes: ->(line) { "xx#{line}" }
   }.freeze
 
-  def outcome(want) = ->(r) { r.outcome == want ? nil : "#{r.outcome}, not #{want}" }
+  def outcome(want) = ->(r, _ = nil) { r.outcome == want ? nil : "#{r.outcome}, not #{want}" }
 
   def parsed(report) = report.shown.filter_map { RunFormat.parse(_1.escaped) }
 
   def shown(report) = parsed(report).select { _1.kind == :ready }
 
-  def began?(report) = report.block.any? { RunFormat.parse(_1.escaped.delete_suffix('\x0A'))&.kind == :begin }
+  # The block's lines as the format reads them; a line with a byte the
+  # funnel escaped reads as no line of the format, or as one carrying the
+  # escape, never as the bytes it stands for.
+  # Lines before the begin line, which no checksum covers, are left out.
+  def block_lines(report)
+    report.block.filter_map { RunFormat.parse(_1.escaped.delete_suffix('\x0A')) }.drop_while { _1.kind != :begin }
+  end
+
+  def began?(report) = block_lines(report).any? { _1.kind == :begin }
+
+  # The text of each of the block's out lines.
+  def outs(report) = block_lines(report).select { _1.kind == :out }.map { _1.values[:text] }
+
+  # The value of the block's first out line "PREFIX HHHHHHHH", or nil.
+  def word(report, prefix) = outs(report).filter_map { _1[/\A#{prefix} ([0-9a-f]{8})\z/, 1]&.hex }.first
 
   # A damaged line is refused or never read, and the test does not run:
   # no begin line arrives.
-  def not_run(want) = ->(r) { outcome(want).call(r) || (began?(r) ? "the test ran" : nil) }
+  def not_run(want) = ->(r, _ = nil) { outcome(want).call(r) || (began?(r) ? "the test ran" : nil) }
 
-  # The seed's run: the firmware that skips the checksum runs its test on
-  # the damaged line, which the case's own check finds wrong.
-  def seed(check) = ->(r) { began?(r) && check.call(r) ? nil : "the seed went unnoticed: #{r.outcome}" }
+  # A seed's run: its test runs, and the check of the case it seeds finds
+  # it wrong. For the line's seed, the firmware that skips the checksum
+  # runs its test on the damaged line.
+  def seed(check) = ->(r, c = nil) { began?(r) && check.call(r, c) ? nil : "the seed went unnoticed: #{r.outcome}" }
 
   # The watchdog's own reset, shown after the boot that found it running.
-  def watchdog(report)
+  def watchdog(report, _context = nil)
     readies = shown(report)
     running = readies.index { _1.values[:watchdog] == "1" }
     return "no ready line reported a watchdog running" if running.nil?
@@ -91,14 +176,14 @@ module Nrf54l15Suite
   end
 
   # The restart's own ready line, after the one the start line followed.
-  def restart(report)
+  def restart(report, _context = nil)
     lines = parsed(report)
     ack = lines.rindex { _1.kind == :ack }
     readies = ack ? lines[ack..].count { _1.kind == :ready } : 0
     outcome(:restart).call(report) || (readies >= 2 ? nil : "the extra ready line was not shown")
   end
 
-  def lockup(report)
+  def lockup(report, _context = nil)
     case report.outcome
     when :restart
       shown(report).last&.values&.fetch(:reasons) == LOCKUP ? nil : "a restart not reporting the lockup"
@@ -107,15 +192,132 @@ module Nrf54l15Suite
     end
   end
 
-  def held(report)
+  def held(report, _context = nil)
     outcome(:passed).call(report) || (report.session.load_attempted ? "the held image was loaded again" : nil)
   end
 
-  def other_chip(report)
+  def other_chip(report, _context = nil)
     session = report.session
     session.state == :needs_hand && !session.load_attempted ? nil : "#{session.state}, load attempted #{session.load_attempted}"
   end
 
+  # ---- faults ---------------------------------------------------------------
+
+  # The address llvm-nm gives the label of the fault firmware's undefined
+  # instruction, or nil.
+  def undefined_address(context)
+    run = ToolRun.run([context.nm, "--defined-only", context.elf], TOOL_SECONDS)
+    return nil unless run.ok?
+
+    run.output.lines.filter_map { _1[/\A([0-9a-f]{8}) \S smlm_nrf54l15_undefined\n\z/, 1]&.hex }.first
+  end
+
+  # The undefined instruction's fault, escalated to HardFault, with the
+  # instruction's address from the ELF as the frame's return address.
+  def fault(report, context)
+    wrong = outcome(:faulted).call(report)
+    return wrong if wrong
+
+    at = undefined_address(context)
+    return "llvm-nm gave no address for smlm_nrf54l15_undefined" if at.nil?
+    return "exception #{word(report, 'fault exception').inspect}, not HardFault" if word(report, "fault exception") != HARD_FAULT
+    return "cfsr shows no undefined instruction" if (word(report, "fault cfsr") || 0) & UNDEFINSTR == 0
+    return "hfsr shows no escalation" if (word(report, "fault hfsr") || 0) & FORCED == 0
+
+    pc = word(report, "fault pc")
+    pc == at ? nil : format("return address %s, not the instruction's %08x", pc ? format("%08x", pc) : "missing", at)
+  end
+
+  # A fault on a stack outside the main stack's range: the frame is
+  # reported missing, never read.
+  def frame_outside(report, _context = nil)
+    outcome(:faulted).call(report) ||
+      (outs(report).include?("fault frame missing") && word(report, "fault pc").nil? ? nil : "the frame was not reported missing")
+  end
+
+  # The overrun stopped by the limit: a stack-limit fault, the guard below
+  # the stack intact.
+  def stack_limit(report, _context = nil)
+    wrong = outcome(:faulted).call(report)
+    return wrong if wrong
+    return "cfsr shows no stack-limit fault" if (word(report, "fault cfsr") || 0) & STKOF == 0
+    return "the limit was not set" unless outs(report).include?("stack limit set")
+
+    outs(report).include?("stack guard intact") ? nil : "the guard below the stack was not intact"
+  end
+
+  # ---- memory kept across runs ----------------------------------------------
+
+  # The run after another upper_ram run finds the generation that run
+  # wrote, so a whole loss of the range, which a run alone takes for a
+  # fresh start, fails here.
+  def upper_ram_kept(first)
+    lambda do |report, context|
+      wrote = word(context.earlier.fetch(first), "upper ram wrote")
+      kept = word(report, "upper ram kept")
+      outcome(:passed).call(report) ||
+        (wrote && kept == wrote ? nil : "kept #{kept.inspect}, the run before wrote #{wrote.inspect}")
+    end
+  end
+
+  def upper_ram_lost(report, _context = nil)
+    outcome(:failed).call(report) || (word(report, "upper ram lost at") ? nil : "no loss reported")
+  end
+
+  # ---- the scripted mode ----------------------------------------------------
+
+  # The trace the block carries, its untagged lines' records in order, as
+  # bytes; nil when the report has no result, since only the end line's
+  # checksum vouches for the block's lines, or may list fewer lines than
+  # the block had.
+  def device_trace(report)
+    return nil unless %i[passed failed].include?(report.outcome) && report.block.size < Nrf54l15::BLOCK_LINES
+
+    block_lines(report).select { _1.kind == :trace }.map { [_1.values[:record]].pack("H*") }.join.b
+  end
+
+  # smlm's replay of the schedule on this host: [exit status, its trace].
+  def smlm_trace(context, name)
+    path = File.join(context.logs, "smlm_#{name}.trace")
+    File.delete(path) if File.exist?(path) # raises when it cannot, so no old trace is read as new
+    run = ToolRun.run([context.smlm, "--schedule", File.join(SCHEDULES, "#{name}.sched"), "--trace", path], TOOL_SECONDS)
+    [run.status, File.exist?(path) ? File.binread(path) : "".b]
+  end
+
+  def described(trace) = "#{trace.bytesize} bytes, SHA-256 #{Digest::SHA256.hexdigest(trace)}"
+
+  # The schedule's replay on the board ends as the AN547's does (result:
+  # [outcome, status]) and smlm's with smlm_status, and the two traces are
+  # the same bytes. The comparison is whole, init's build identifier
+  # included, since both builds write 0 there; the suite prints both
+  # traces' sizes and digests for the record.
+  def script(name, result, smlm_status)
+    lambda do |report, context|
+      status, expected = smlm_trace(context, name)
+      got = device_trace(report)
+      puts "trace of #{name}: board #{got ? described(got) : 'none'}; smlm #{described(expected)}"
+      return "#{[report.outcome, report.status]}, not #{result}" if [report.outcome, report.status] != result
+      return "smlm ended with #{status.inspect}, not #{smlm_status}" if status != smlm_status
+      return "the block may list fewer lines than it had" if got.nil?
+      return "the replay wrote no schedule: line" if outs(report).none? { _1.start_with?("schedule: ") }
+
+      got == expected ? nil : "the traces differ (board #{got.bytesize} bytes, smlm #{expected.bytesize})"
+    end
+  end
+
+  # The seed: a firmware replaying the follow schedule with one record
+  # changed writes a trace other than smlm's of the follow schedule.
+  # The changed schedule still follows, so the firmware passes, and smlm
+  # replays the follow schedule whole: only the changed record can make
+  # the traces differ.
+  def script_seed(report, context)
+    status, expected = smlm_trace(context, "follow")
+    got = device_trace(report)
+    return "#{report.outcome}, not passed" if report.outcome != :passed || got.nil?
+    return "smlm ended with #{status.inspect} and #{expected.bytesize} bytes" if status != 0 || expected.empty?
+
+    got == expected ? "the changed schedule's trace equals smlm's" : nil
+  end
 
   def line_case(name, damage, want, firmware: "pass")
     Case.new("line #{name}", firmware, nil, replacing(:start, DAMAGE.fetch(damage)), not_run(want))
@@ -134,31 +336,61 @@ module Nrf54l15Suite
              replacing(:start, DAMAGE.fetch(:wrong_crc)), seed(not_run(:refused))),
     Case.new("restart after the start line", "restart", nil, nil, method(:restart)),
     Case.new("reset before the first ready line", "early_reset", nil, nil, outcome(:passed)),
-    Case.new("watchdog running", "watchdog", nil, nil, ->(r) { outcome(:watchdog_running).call(r) || watchdog(r) }),
+    Case.new("watchdog running", "watchdog", nil, nil, ->(r, _) { outcome(:watchdog_running).call(r) || watchdog(r) }),
     Case.new("start line with a watchdog running", "watchdog", nil, replacing(:reset, WATCHDOG_START), not_run(:refused)),
-    Case.new("fault", "fault", nil, nil, outcome(:faulted)),
+    Case.new("fault", "fault", nil, nil, method(:fault)),
+    Case.new("fault, seed: the frame read from the handler's stack", "seed_frame_own_stack", nil, nil, seed(method(:fault))),
+    Case.new("fault outside the main stack", "fault_outside", nil, nil, method(:frame_outside)),
+    Case.new("fault outside the main stack, seed: no range check", "seed_frame_range", nil, nil,
+             seed(method(:frame_outside))),
     Case.new("lockup", "lockup", nil, nil, method(:lockup)),
-    Case.new("another chip configured", "pass", "0000000000000000", nil, method(:other_chip))
+    Case.new("stack limit", "stack_limit", nil, nil, method(:stack_limit)),
+    Case.new("stack limit, seed: no limit set", "seed_no_stack_limit", nil, nil, seed(method(:stack_limit))),
+    Case.new("another chip configured", "pass", "0000000000000000", nil, method(:other_chip)),
+    Case.new("clock and alarm", "clock", nil, nil, outcome(:passed)),
+    Case.new("clock and alarm, seed: high half first", "seed_high_first", nil, nil, seed(outcome(:passed))),
+    Case.new("clock and alarm, seed: times cut to 52 bits", "seed_cut_time", nil, nil, seed(outcome(:passed))),
+    Case.new("doorbell, idle and host loop", "loop", nil, nil, outcome(:passed)),
+    Case.new("posting", "post", nil, nil, outcome(:passed)),
+    answering_case("startup quiescence", "quiet", "quiet send", outcome(:passed)),
+    answering_case("startup quiescence, seed: receive kept", "seed_keep_receive", "quiet send",
+                   seed(outcome(:passed))),
+    answering_case("dma", "dma", "dma send", outcome(:passed)),
+    Case.new("dma fed nothing", "dma", nil, nil,
+             ->(r, _) { outcome(:failed).call(r) || (outs(r).include?("dma deadline") ? nil : "no deadline reported") }),
+    Case.new("trace line bound", "trace_line", nil, nil, outcome(:passed)),
+    Case.new("upper ram", "upper_ram", nil, nil, outcome(:passed)),
+    Case.new("upper ram kept", "upper_ram", nil, nil, upper_ram_kept("upper ram")),
+    Case.new("upper ram, seed: last word lost", "seed_ram_lost", nil, nil, outcome(:passed)),
+    Case.new("upper ram after the seed", "upper_ram", nil, nil, method(:upper_ram_lost)),
+    Case.new("scripted follow", "script_follow", nil, nil, script("follow", [:passed, nil], 0)),
+    Case.new("scripted malformed", "script_malformed", nil, nil, script("malformed", [:failed, 2], 118)),
+    Case.new("scripted ring_full", "script_ring_full", nil, nil, script("ring_full", [:failed, 2], 118)),
+    Case.new("scripted diverge", "script_diverge", nil, nil, script("diverge", [:failed, 4], 120)),
+    Case.new("scripted load", "script_load", nil, nil, script("load", [:failed, 2], 118)),
+    Case.new("scripted, seed: one record changed", "script_seed_changed", nil, nil, method(:script_seed))
   ].freeze
 
   def main(argv)
     options = {}
     OptionParser.new do |o|
-      o.on("--config FILE") { options[:config] = _1 }
-      o.on("--firmware DIR") { options[:firmware] = _1 }
-      o.on("--logs DIR") { options[:logs] = _1 }
+      %i[config firmware logs smlm nm].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } }
     end.parse!(argv)
-    abort "nrf54l15_suite.rb: give --config, --firmware and --logs" unless options.size == 3
+    abort "nrf54l15_suite.rb: give --config, --firmware, --logs, --smlm and --nm" unless options.size == 5
 
     config = Nrf54l15.config(File.binread(options[:config], Nrf54l15::CONFIG_BYTES + 1) || "")
+    reports = {}
     failures = CASES.count do |c|
       elf = File.join(options[:firmware], "nrf54l15_#{c.firmware}.elf")
       report = Nrf54l15::Run.new(config: c.device ? config.with(device: c.device) : config,
                                  elf:, logs: options[:logs],
                                  console: c.console || Nrf54l15::SerialConsole.method(:open)).call
-      wrong = c.expect.call(report)
+      context = Context.new(earlier: reports.dup.freeze, elf:, smlm: options[:smlm], nm: options[:nm],
+                            logs: options[:logs])
+      wrong = c.expect.call(report, context)
       puts "== #{c.name}: #{wrong ? "WRONG: #{wrong}" : 'as expected'}"
       puts Nrf54l15.describe(report)
+      reports[c.name] = report
       !wrong.nil?
     end
     puts "#{CASES.size - failures} of #{CASES.size} cases as expected"

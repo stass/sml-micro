@@ -12,11 +12,7 @@ item(id: :nrf54l15_upper_ram_case_verdict, title: "The nRF54L15 upper_ram case p
     writer firmware and a checker firmware, the checker failing on a missing header, with a
     whole-loss seed (the writer clearing the header after its read-back); or the in-tree runner
     comparing kept with wrote as a case of its own. Review finding (medium) of the commit adding
-    the case.
-
-    Also from that review (low): the case's hex formatting (write_hex) is a fourth copy of "text
-    plus eight hex digits as an out line" beside test_port.c's test_fail, startup.c's fault_word
-    and console.c's own; each truncates a long prefix silently. One console function for an out
-    line of a text and a word, refusing an over-long text, would replace them.
+    the case. Its low finding on the out line's hex formatting is nrf54l15_out_word_copies.
     """).
+  closed(as: :done, note: "The board suite (tools/board/nrf54l15_suite.rb) runs upper_ram twice in a row and its case \"upper ram kept\" fails unless the second run's kept generation is the first run's wrote, so a whole loss fails; the host case test_kept_must_be_what_the_run_before_wrote seeds it with a fresh second run. Board run in records:measurements/2026-12-21-nrf54l15-first-light.md.").
 }

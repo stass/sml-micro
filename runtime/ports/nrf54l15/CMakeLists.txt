@@ -211,8 +211,9 @@ endforeach()
 # ports): one firmware per schedule of ports/scripted/schedules/, which
 # test_script.c links in by #embed, the ones the AN547 replays; and its
 # seed, the follow schedule with one record changed (the clock its first
-# observation reads), whose trace the runner finds differs from smlm's of
-# the follow schedule.  The runner compares each block's trace with smlm's.
+# observation reads), whose trace the board suite finds differs from smlm's
+# of the follow schedule.  The board suite compares each block's trace with
+# smlm's.
 set(smlm_scripted ${PROJECT_SOURCE_DIR}/ports/scripted)
 add_library(smlm_nrf54l15_scripted STATIC scripted_port.c
     ${smlm_scripted}/scripted.c)
