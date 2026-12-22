@@ -1914,8 +1914,14 @@ each test's comment names its seed).
   or build open; first test of every request that moves a frontier or
   mark: create, build, collection, ENTER, LEAVE; new such request -> ask
   it first) vs `changes_refused` (collection only; every object write).
-  Tests `test_build.c`, seeds `create_under_build`, `build_starts_kept`,
-  `seal_short`; the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
+  Rows 50-54 (`begin_build`, `put_integer` in steps.h): BUILD A,s (heap,
+  collection point) / BUILDR A,s (region): A = count in BITS, s = built-in
+  shape ID (0 bytes, 1 bits); PUT / PUT64 A,n: n = width LESS ONE; SEAL A:
+  view in 3 slots, one row for both spaces. No admission or verifier
+  rule on their order: a misplaced step faults Bounds as it runs.
+  Tests `test_build.c` (interface + hand-made programs: every strategy,
+  charging mode, pause, collect-always), seeds `create_under_build`,
+  `build_starts_kept`, `seal_short`; the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
   "One resolver" row: inline in `object_access.h` as `resolve_word`
   (heap leg inline; `smlm_resolve_outside_heap` = scratch + image, out
   of line in object.c; `smlm_resolve` = it out of line for tests);

@@ -7,6 +7,8 @@ item(id: :host_spawn_first_run_times_out, title: "The first spawn test of test_h
     10-second deadline. Every other spawn test passed in the same run, and a rerun of
     check-compiler passed. The first test is the first run of a freshly linked stub, so the
     delay may be the host's first-exec scan of a new binary rather than load alone.
+    It happened a second time at a host load of about 40, with the runtime's suites beside it;
+    the suite run again by itself passed in under a second.
     """).
   idea(name: :first_exec_delay, claim: "Running test_host right after relinking spawn_stub.exe, with the host idle, shows whether the first spawn alone takes seconds; if it does, the deadline of that test reflects the host, not Spawn.", verdict: :untested, evidence: "").
 }

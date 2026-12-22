@@ -300,6 +300,7 @@ static inline uint32_t field_index(const smlm_hot_t *r,
     const smlm_operands_t *o);
 static inline uint32_t length(smlm_isa_opcode_t op);
 static inline void move_down(uint32_t *slots, uint32_t a, uint32_t b);
+static inline uint64_t pair_at(const uint32_t *slots, uint32_t i);
 static inline uint32_t past(smlm_isa_opcode_t op, const smlm_operands_t *o);
 static bool	window_owner(smlm_hot_t *r, uint32_t owner, extent_t *extent);
 static inline uint32_t room(const smlm_hot_t *r);
@@ -1326,6 +1327,123 @@ meaning_allocrn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 meaning_tryallocrn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
 	return (create_array(r, o, end, SMLM_SPACE_SCRATCH, true));
+}
+
+/*
+ * Builds of bytes and bits.  The value under construction is the open build
+ * of the process's object memory, so no step here holds a position or a
+ * destination: a reserve opens the build, a write and the seal act on the
+ * one that is open, and each faults with Bounds, changing nothing, where
+ * none is.  A process with no object memory has no room and no build.
+ */
+
+/*
+ * Begins the build of a reserve in space, of the bits that slot A counts, of
+ * the built-in string whose shape ID is B (admission's
+ * immediate_out_of_range).
+ */
+[[gnu::always_inline]] static inline smlm_create_outcome_t
+begin_build(smlm_hot_t *r, const smlm_operands_t *o, smlm_space_kind_t space)
+{
+	smlm_frames_t frames = point_frames(r);
+	smlm_shape_id_t shape = smlm_shape_id(o->b);
+	int32_t bits = signed_word(r->slots[o->a]);
+
+	if (r->call->objects == NULL)
+		return (smlm_build_without_objects(r->call->process->code,
+		    space, shape, bits));
+	return (smlm_build_begin(r->call->objects, &frames, space, shape,
+	    bits));
+}
+
+/*
+ * BUILD A,s: opens a build in the heap, a collection point as ALLOCN is:
+ * where its room is short its first step begins a collection, which runs in
+ * steps at this PC, and the step that finishes it opens the build and moves
+ * the PC past it.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_build(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	smlm_isa_fault_t refused;
+	smlm_create_outcome_t begun;
+
+	if (collection_pending(r->call->objects))
+		switch (collection_point(r, 0, &refused)) {
+		case POINT_THERE:
+			r->pc = end;
+			return (SMLM_STEP_GO_ON);
+		case POINT_COLLECTING:
+			return (SMLM_STEP_GO_ON);
+		case POINT_FAULT:
+			return (fault(r, refused));
+		}
+	begun = begin_build(r, o, SMLM_SPACE_HEAP);
+	if (begun != SMLM_CREATE_STARTED)
+		return (not_begun(r, o, end, SMLM_ISA_FAULT_HEAP_LIMIT, false,
+		    begun));
+	r->pc = end;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * BUILDR A,s: opens a build in the innermost region, RegionLimit where the
+ * whole value would pass its ceiling.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_buildr(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	smlm_create_outcome_t begun = begin_build(r, o, SMLM_SPACE_SCRATCH);
+
+	if (begun != SMLM_CREATE_STARTED)
+		return (not_begun(r, o, end, SMLM_ISA_FAULT_REGION_LIMIT, false,
+		    begun));
+	return (SMLM_STEP_GO_ON);
+}
+
+/* A write of the low width bits of value; Bounds past the build's end. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+put_integer(smlm_hot_t *r, uint64_t value, uint32_t width)
+{
+	if (r->call->objects == NULL ||
+	    !smlm_build_integer(r->call->objects, value, width))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
+}
+
+/* PUT A,n: the build's next bits are the low n + 1 bits of A. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_put(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (put_integer(r, r->slots[o->a], o->b + 1));
+}
+
+/* PUT64 A,n: the build's next bits are the low n + 1 bits of the pair A. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_put64(smlm_hot_t *r, const smlm_operands_t *o,
+    uint32_t end SMLM_UNUSED)
+{
+	return (put_integer(r, pair_at(r->slots, o->a), o->b + 1));
+}
+
+/*
+ * SEAL A: the value is an object of its space, and the slots from A its
+ * view: the owner, bit offset 0 and its length in bits.  Bounds, publishing
+ * nothing, where bits are missing.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_seal(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	smlm_object_t object;
+	uint32_t bits;
+
+	if (r->call->objects == NULL ||
+	    !smlm_build_seal(r->call->objects, &object, &bits))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	r->slots[o->a] = smlm_object_word(&object);
+	r->slots[o->a + 1] = 0;
+	r->slots[o->a + 2] = bits;
+	return (SMLM_STEP_GO_ON);
 }
 
 /* EQ A,B: A becomes 1 if A equals B, otherwise 0. */

@@ -228,6 +228,15 @@ let wide_programs () =
   check_program ~name:"region creation"
     ~text:"ALLOCR r2,r3,5\nTRYALLOCRN r0,r0,4\nTRYALLOCRN r16,r17,4\nHALT r0\n"
     ~units:[ 0x3B23; 0x0005; 0x3C00; 0x0004; 0xFF11; 0x3C01; 0x0004; 0x0700 ];
+  (* The builder rows, as spec/isa's build case writes them: one unit each,
+     two under a prefix, the width of a write less one in B. *)
+  check_program ~name:"build"
+    ~text:
+      "BUILDR r0,0\nPUT r1,2\nBUILD r0,1\nPUT64 r19,63\nPUT r1,15\n\
+       SEAL r18\nHALT r0\n"
+    ~units:
+      [ 0x5100; 0x5212; 0x5001; 0xFF13; 0x533F; 0x521F; 0xFF10; 0x5420;
+        0x0700 ];
   (* Element loads and stores, as spec/isa's elements case writes them: two
      units, the word and an array or vector shape ID; three under a prefix. *)
   check_program ~name:"elements"

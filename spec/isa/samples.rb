@@ -20,7 +20,7 @@ module IsaSamples
   # float_vectors, which FloatVectors lays out (database). The other cases
   # add rows to the opcode table.
   PROGRAM_CASES = %w[
-    allocation alu calls checked classes closure_calls division division_edges edges elements enter_first faults fields freeze golden
+    allocation alu build calls checked classes closure_calls division division_edges edges elements enter_first faults fields freeze golden
     jump_forward_after_jmp leave_unopened
     float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret reversal shifts two wide_frame wide_ok
     widths window yield zero_view
@@ -32,6 +32,17 @@ module IsaSamples
   # ...]), changes function 0's last slot ([:reslot, last_slot]) or the
   # program's role ([:rerole, role]), or states more facts ([:text, facts]).
   SAMPLES = {
+    # Each operand of the builder rows past its bound: BUILDR's string is
+    # neither bytes nor bits; BUILD counts in a slot past the frame; PUT
+    # writes 33 bits of one slot and PUT64 65 of a pair; PUT64's pair and
+    # SEAL's view each end one slot past the frame; SEAL has a B.
+    build_no_string: ["build", :build, [[:recode, 2, 0x5102]]],
+    build_count_past_frame: ["build", :build, [[:recode, 0, 0x5040, 1]]],
+    build_put_33_bits: ["build", :build, [[:recode, 0, 0xFF02, 1], [:recode, 1, 0x5200, 1]]],
+    build_put_65_bits: ["build", :build, [[:recode, 0, 0xFF04, 1], [:recode, 1, 0x5320, 1]]],
+    build_pair_past_frame: ["build", :build, [[:recode, 1, 0x533F, 1]]],
+    build_view_past_frame: ["build", :build, [[:recode, 3, 0x5420, 1]]],
+    build_seal_with_b: ["build", :build, [[:recode, 1, 0x5401, 2]]],
     # Cut after unit 8, inside the JNZ: truncated before its trailing unit.
     golden_cut_8: ["golden", :golden, [[:cut, 9, 10]]],
     # Without its HALT the golden program falls through after JNZ.

@@ -129,6 +129,9 @@ operand(name: :indexed,      reads: 2, writes: 0, immediate: 0, counted: 0).
 # writes at least its first slot.
 operand(name: :base,         reads: 2, writes: 0, immediate: 0, counted: 0).
 operand(name: :window_out,   reads: 0, writes: 1, immediate: 0, counted: 0).
+# A seal's A: the view of the value it publishes, an owner, a bit offset and a
+# bit length in three slots, all written.
+operand(name: :view_out,     reads: 0, writes: 3, immediate: 0, counted: 0).
 
 relation trailing(name: symbol, unit: 0..2) lone per name.
 trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
@@ -471,11 +474,12 @@ forbid element_without_index if element_row(mnemonic: m), opcode(mnemonic: m, b:
 relation balance_action(name: symbol).
 balance_action(name: :sets). balance_action(name: :takes).
 balance_action(name: :ends). balance_action(name: :passes).
-# The creations whose space is the innermost region, not the heap. Each
-# tests its own room against the region ceiling, so it collects nothing.
+# The creations whose space is the innermost region, not the heap, the
+# reserve of a build among them. Each tests its own room against the region
+# ceiling, so it collects nothing.
 relation region_creation(mnemonic: opcode).
 region_creation(mnemonic: "ALLOCR"). region_creation(mnemonic: "ALLOCRN").
-region_creation(mnemonic: "TRYALLOCRN").
+region_creation(mnemonic: "TRYALLOCRN"). region_creation(mnemonic: "BUILDR").
 forbid region_creation_collects if
   region_creation(mnemonic: m), opcode(mnemonic: m, collection_point: 1).
 relation heap_fixed_payload(mnemonic: opcode).
@@ -503,6 +507,47 @@ balance_effect(mnemonic: m, effect: :passes) if
 # owner word that gives none, faults with Bounds and writes nothing. One price
 # for every window and outcome, provisional until a board measurement sets it.
 opcode(number: 0x40, mnemonic: "LDW",   trailing: :window, a: :window_out, b: :base, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+
+# A build writes one value of bytes or bits from its first bit to its last
+# beyond a frontier, where nothing names it, and its seal publishes it. The
+# value begun and not yet sealed is state of the process, its open build,
+# which holds the destination, the size and the position; so only a reserve
+# names a destination, a write names no position, and a build's steps may
+# stand in any order, in loops and in several functions. Admission judges
+# their operands as any instruction's and has no rule on what stands between
+# them. A write or a seal with no build open faults with Bounds, as does,
+# before any other effect, every step that would move a frontier or a region's
+# mark while one is open: an allocation, RESERVE, a second reserve of a build,
+# ENTER and LEAVE. The run below does not model objects, so these rows are
+# judged here by admission only.
+#
+# BUILDR A,s opens a build in the innermost region, of the bits that slot A
+# counts, of the string that s names by its built-in shape's ID, bytes or bits
+# (build_range_not_the_strings); BUILD A,s opens one in the heap. Each faults
+# with Bounds on a negative count, or for bytes on one that is no whole count
+# of bytes, with ObjectTooLarge above the shape's limit, and then with
+# RegionLimit or HeapLimit where the whole value has no room. BUILD is a
+# collection point, whatever the count: it resumes until its collection has
+# made the room, and the step that ends the collection opens the build. BUILDR
+# is plain.
+#
+# PUT A,n writes the low n + 1 bits of slot A, the most significant first, and
+# PUT64 A,n those of the pair from A. n is the width less one, as a window's
+# field is, so every value of its range names a width, 1 to the bits of A
+# (put_range_not_bits_of_a), and a field of 16 bits needs no prefix. Bits past
+# the build's size fault with Bounds and write nothing.
+#
+# SEAL A publishes the value, closes the build and writes its view to the
+# three slots from A; it faults with Bounds, publishing nothing, where bits
+# are missing. One row serves both spaces, since the open build knows its
+# own: a row for each would let an image name a destination that is not the
+# build's, and need a test and a fault for it. The prices are provisional
+# until a board measurement sets them (tracker builder_step_cycles).
+opcode(number: 0x50, mnemonic: "BUILD", trailing: :none, a: :read, b: :immediate, low: 0, high: 1, flow: :seq, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 1, resumes: 1, test_only: 0).
+opcode(number: 0x51, mnemonic: "BUILDR", trailing: :none, a: :read, b: :immediate, low: 0, high: 1, flow: :seq, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x52, mnemonic: "PUT", trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x53, mnemonic: "PUT64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x54, mnemonic: "SEAL", trailing: :none, a: :view_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 
 # FAULT n ends the process with the language fault whose number is n (`fault`
 # below) and writes nothing. It is a slow-path operation of 70-7F, admitted in
@@ -643,6 +688,29 @@ forbid reversal_range_not_bytes_of_a if
   reverses(mnemonic: m), opcode(mnemonic: m, a: r, high: hi), operand(name: r, reads: x),
   constant(name: :slot_bits, value: w), hi * 8 != w * x.
 
+# A reserve of a build names one of the built-in strings and nothing else.
+relation reserves_build(mnemonic: opcode).
+reserves_build(mnemonic: "BUILD"). reserves_build(mnemonic: "BUILDR").
+forbid build_range_not_the_strings if
+  reserves_build(mnemonic: m), opcode(mnemonic: m, low: lo),
+  builtin_string(name: s), builtin_shape(name: s, id: i), i < lo.
+forbid build_range_not_the_strings if
+  reserves_build(mnemonic: m), opcode(mnemonic: m, low: lo, high: hi),
+  c = count { builtin_string() }, hi - lo + 1 != c.
+# A build in the heap makes its own room, so its reserve collects; one that
+# did not would take its room from no reservation.
+forbid heap_build_not_collection_point if
+  reserves_build(mnemonic: m), not region_creation(mnemonic: m),
+  opcode(mnemonic: m, collection_point: 0).
+
+# The range of an integer write is every width of A, less one.
+relation puts(mnemonic: opcode).
+puts(mnemonic: "PUT"). puts(mnemonic: "PUT64").
+forbid put_range_not_bits_of_a if puts(mnemonic: m), opcode(mnemonic: m, low: lo), lo != 0.
+forbid put_range_not_bits_of_a if
+  puts(mnemonic: m), opcode(mnemonic: m, a: r, high: hi), operand(name: r, reads: x),
+  constant(name: :slot_bits, value: w), hi != w * x - 1.
+
 # 11: a step costs between 1 and MAXSTEP fuel.
 forbid cost_above_maxstep if
   opcode(number: n, cost: c), constant(name: :maxstep, value: m), c > m.
@@ -735,7 +803,7 @@ family(name: :integers, behavior: "Integers: the operations on words, their seco
 family(name: :calls, behavior: "Direct call, closure call, tail call, return. Calls check frame bounds.").
 family(name: :memory, behavior: "Reserve, allocate in heap or region, load tag or field, store, index, length. Enforce bounds and mutability.").
 family(name: :binary_data, behavior: "Binary data: the window load. A match keeps no state in the VM: its presence tests, comparisons, views of fields and choice among clauses are integer instructions and ordinary branches on slots.").
-family(name: :builders, behavior: "Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress.").
+family(name: :builders, behavior: "Builds of bytes and bits: the reserves of a region, the heap and a writer, the integer write, the bulk copy, the zero fill and the seal. The value being built is the open build of the process, which the allocation interface holds. A write or a seal with no build open faults, and so does a step that would move a frontier while one is. No rule of admission or of the verifier keeps the steps of a build together.").
 family(name: :processes, behavior: "Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication.").
 family(name: :floats, behavior: "Floating point on f32 in one slot and real in two: arithmetic, square root, rounding to an integral value, comparison, conversions, each operation in each format an opcode of its own. A result depends on the operand patterns alone.").
 family(name: :poll_profile, behavior: "Explicit poll, profiling and slow-path operations, among them the named language fault. Production images reject test-only instructions.").

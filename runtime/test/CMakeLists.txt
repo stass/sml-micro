@@ -281,7 +281,7 @@ target_include_directories(smlm_sched_traces INTERFACE ${smlm_traces_dir})
 # public header.  A test runs against the archive that ships unless it
 # names a strategy or reaches one through the test support (the fuzz
 # target, for test_fuzz_admission).
-set(counting_tests test_fuzz_admission test_object test_process
+set(counting_tests test_build test_fuzz_admission test_object test_process
     test_schedules test_window)
 file(GLOB unit_tests CONFIGURE_DEPENDS test_*.c)
 foreach(source IN LISTS unit_tests)
@@ -525,10 +525,15 @@ foreach(seed_case IN ITEMS
 	list(GET seed_case 4 failure)
 	string(TOUPPER "${module}_seed_${seed}" seed_macro)
 	set(archive smlmicro_seed_${seed})
-	smlm_runtime_archive(${archive} ${SMLM_DISPATCH_DEFINITION}
-	    SMLM_${seed_macro})
+	set(dispatch ${SMLM_DISPATCH_DEFINITION})
+	if(test STREQUAL test_build)
+		# Its programs run under each strategy by name.
+		list(APPEND dispatch SMLM_EVERY_DISPATCH)
+	endif()
+	smlm_runtime_archive(${archive} ${dispatch} SMLM_${seed_macro})
 	set(name ${test}_seed_${seed})
 	add_executable(${name} ${test}.c)
+	target_compile_definitions(${name} PRIVATE ${dispatch})
 	if(test STREQUAL test_object)
 		target_sources(${name} PRIVATE shadow.c)
 	endif()
@@ -1084,7 +1089,7 @@ endif()
 # interp.h declare them (owner's decision); one missing here fails to
 # compile.
 foreach(target IN ITEMS smlm_support smlm_fuzz_admission test_object
-    test_process test_schedules test_window)
+    test_process test_schedules test_window test_build)
 	target_compile_definitions(${target} PRIVATE SMLM_EVERY_DISPATCH)
 endforeach()
 

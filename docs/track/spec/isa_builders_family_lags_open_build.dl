@@ -1,5 +1,10 @@
 item(id: :isa_builders_family_lags_open_build, title: "spec/isa describes the builder family with a discard and a private writer", severity: :low) {
   tag(name: :spec).
+  closed(as: :done, note: """
+    The family's text names the reserves, the integer write, the bulk copy, the zero fill and the
+    seal over the process's open build, with no discard. The rows BUILD, BUILDR, PUT, PUT64 and
+    SEAL state which is the collection point; the others are plain.
+    """).
   body(text: """
     spec/isa/isa.dl states the family 50-5F as "Reserve builder, emit integer, bulk copy, seal,
     discard. Track the private writer and progress." Design 6 ("An open build") and design 9

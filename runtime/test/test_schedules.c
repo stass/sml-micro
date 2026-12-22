@@ -1247,7 +1247,8 @@ calls(uint32_t op)
 /*
  * Whether op ends most random runs that reach it: it ends the process, or
  * it faults in most states a random program is in, LDW on a base of
- * random words, LEAVE with no region open and TAG, which reaches a
+ * random words, LEAVE with no region open, a write or a seal with no build
+ * open, a reserve of a build of a random count and TAG, which reaches a
  * constructor object only if a random word names one.  Such an opcode is drawn a
  * quarter as often as the others, so that runs last.
  */
@@ -1260,7 +1261,9 @@ mostly_ends(uint32_t op)
 	return (opcode.flow == SMLM_ISA_FLOW_END ||
 	    opcode.flow == SMLM_ISA_FLOW_RETURN ||
 	    op == SMLM_ISA_OPCODE_LDW || op == SMLM_ISA_OPCODE_LEAVE ||
-	    op == SMLM_ISA_OPCODE_TAG);
+	    op == SMLM_ISA_OPCODE_BUILD || op == SMLM_ISA_OPCODE_BUILDR ||
+	    op == SMLM_ISA_OPCODE_PUT || op == SMLM_ISA_OPCODE_PUT64 ||
+	    op == SMLM_ISA_OPCODE_SEAL || op == SMLM_ISA_OPCODE_TAG);
 }
 
 /*
