@@ -1,6 +1,5 @@
 item(id: :datatype_replication_unread, title: "Datatype replication is a bare syntax error, and design 4 does not name it", severity: :medium) {
   tag(name: :design).
-  tag(name: :question).
   body(text: """
     SML '97 has two datatype replication forms, a declaration and a specification, both written
     `datatype t = datatype u`. Each gives a second name to a datatype that keeps its identity
@@ -22,5 +21,9 @@ item(id: :datatype_replication_unread, title: "Datatype replication is a bare sy
     through the structure that declares them; design 4 gains the row. Recommended: (a), which
     SML/NJ 2026.3 reads in both places. A scope question of the language: consult, then the
     owner.
+
+    Decided: (a), on mainstream precedent, since SML '97 and SML/NJ read both forms and reading
+    them refuses nothing read before.
     """).
+  closed(as: :done, note: "Both forms are read with the meaning of the Definition's rules 18 and 72 (appendix G.6): design 4, `Datatype replication`. A type name carries the constructors it brings (Env.type_meaning), as the Definition's type structure does, so a replication binds them even where a later datatype hides one. Refused, as by SML/NJ 2026.3: a type that is no datatype, a type abbreviation, an abstract type, and a specification met by a look-alike datatype. One difference: a specification that lists the constructors of `option` is not met by the built-in one, and the diagnostic gives the replication.").
 }

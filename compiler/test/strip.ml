@@ -85,6 +85,9 @@ let datatype_binding (binding : Ast.datatype_binding Ast.node) =
     { binding.desc with
       constructors = List.map constructor binding.desc.constructors }
 
+let datatype_replication { Ast.replica; original } =
+  { Ast.replica; original = node original.desc }
+
 let rec exp (e : Ast.exp) : Ast.exp =
   node
     (match e.desc with
@@ -149,6 +152,8 @@ and dec (d : Ast.dec) : Ast.dec =
              tyvars;
              functions = List.map (List.map clause) functions }
      | Type bindings -> Type (List.map type_binding bindings)
+     | Datatype_replication replication ->
+         Datatype_replication (datatype_replication replication)
      | Datatype { datatypes; withtypes } ->
          Datatype
            { datatypes = List.map datatype_binding datatypes;
@@ -204,6 +209,8 @@ and specification (s : Ast.specification Ast.node) =
                       | Abstract _ as abstract -> abstract);
                   })
               types)
+     | Datatype_replication_spec replication ->
+         Datatype_replication_spec (datatype_replication replication)
      | Datatype_spec datatypes ->
          Datatype_spec (List.map datatype_binding datatypes)
      | Structure_spec { spec_structure; spec_signature } ->

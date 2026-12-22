@@ -21,13 +21,20 @@ type entry =
 
 type t
 
-(** One name a declaration or pattern binds.  A type name's [definition]
-    quantifies its parameters, in order, over the type it stands for
-    (Types.apply): a datatype applied to them, or an abbreviation's
-    expansion. *)
+(** What a type name means.  [definition] quantifies its parameters, in
+    order, over the type it stands for (Types.apply): a datatype applied
+    to them, or an abbreviation's expansion.  [constructors] binds what a
+    datatype replication of the name binds beside it, one environment that
+    every replication opens: the constructors of a datatype under its own
+    name or a replication's, each with its scheme as this name's scope sees
+    it, and nothing for an abbreviation or an abstract type.  [::] is not
+    among them, since no name binds it (Initial). *)
+type type_meaning = { definition : Types.scheme; constructors : t }
+
+(** One name a declaration or pattern binds. *)
 type binding =
   | Value_name of { name : string; entry : entry }
-  | Type_name of { name : string; definition : Types.scheme }
+  | Type_name of { name : string; meaning : type_meaning }
   | Structure_name of { name : string; structure : t }
   | Opened of t
       (** every name a structure binds, as [open] adds them, each
@@ -39,9 +46,19 @@ val empty : t
     bound. *)
 val find : t -> string -> entry option
 
-(** [find_type env name] is the definition of the type name [name] in
-    [env], if it is bound. *)
-val find_type : t -> string -> Types.scheme option
+(** [find_type env name] is what the type name [name] means in [env], if
+    it is bound. *)
+val find_type : t -> string -> type_meaning option
+
+(** [abbreviation name definition] binds the type name [name] to a type
+    whose constructors it does not bring. *)
+val abbreviation : string -> Types.scheme -> binding
+
+(** [constructor_scope constructors] binds each constructor to its name. *)
+val constructor_scope : (Constructor.t * Types.scheme) list -> t
+
+(** [constructors env] is the constructors [env] binds, in order of name. *)
+val constructors : t -> (Constructor.t * Types.scheme) list
 
 (** [find_structure env path] is the structure [path] names in [env], if
     each name along it is bound: [["A"; "B"]] is the structure [B] that

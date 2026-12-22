@@ -3045,7 +3045,49 @@ fun f (Twice.W (u, Either.L n)) = Swapped.get u + n
   | f (Twice.W (u, Either.R n)) = Swapped.get u * n
 fun main () =
   f (Twice.W (Swapped.make 3, Either.R 5))
-  + f (Twice.W (Swapped.make 3, Either.L 5))|} ) ]
+  + f (Twice.W (Swapped.make 3, Either.L 5))|} );
+    ( "two sealed structures share an error datatype by replication",
+      int,
+      {|structure Error :> sig
+  datatype 'a error = Short | Bad of 'a | Late of int * 'a
+end =
+struct
+  datatype 'a error = Short | Bad of 'a | Late of int * 'a
+end
+structure Header :> sig
+  datatype error = datatype Error.error
+  val read : int -> (int, int error) result
+end =
+struct
+  datatype error = datatype Error.error
+  fun read n = if n < 0 then Err (Bad n) else if n = 0 then Err Short else Ok n
+end
+structure Body :> sig
+  datatype failure = datatype Header.error
+  type t
+  val read : int -> (t, int failure) result
+  val size : t -> int
+end =
+struct
+  datatype failure = datatype Header.error
+  type t = int * int
+  fun read n =
+    case Header.read n of
+      Err e => Err e
+    | Ok m => if m > 100 then Err (Late (m, m - 100)) else Ok (m, m + 1)
+  fun size (a, b) = a * b
+end
+fun code Header.Short = 1
+  | code (Body.Bad n) = n * 2
+  | code (Error.Late (m, by)) = m + by
+fun run n = case Body.read n of Ok t => Body.size t | Err e => code e
+fun local_name n =
+  let datatype e = datatype Body.failure
+      fun f x = if x > 3 then Short else Bad x
+  in code (f n) end
+fun main () =
+  run ~4 + run 0 + run 7 + run 130 + local_name 2 + local_name 9
+  + (case Header.read ~1 of Ok n => n | Err e => code e)|} ) ]
 
 (* Programs with chains of the combinators of Option and Result: [fn]s
    that the expanded bodies only apply, a [fun] passed by name, a [fn]

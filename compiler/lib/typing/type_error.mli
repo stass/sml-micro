@@ -69,6 +69,12 @@ type region_problem =
   | Instance_holds_region of Types.t
       (** a type variable instantiated with a type that holds [region] *)
 
+(** Why a type name brings no constructors to a replication of it. *)
+type not_replicable =
+  | Hidden_constructors  (** an abstract type *)
+  | Abbreviation  (** a [type] name of a datatype *)
+  | No_datatype
+
 type problem =
   | Mismatch of {
       role : role;
@@ -189,9 +195,34 @@ type problem =
       (** a type the signature specifies and the structure lacks *)
   | Missing_structure of string
       (** a structure the signature specifies and the structure lacks *)
+  | Not_replicable of {
+      name : string;
+      means : Types.t;
+      reason : not_replicable;
+    }
+      (** the right side of a datatype replication, whose name [name] means
+          [means], brings no constructors *)
+  | Not_the_datatype of {
+      name : string;
+      own_name : string;
+      declared : Types.t;
+      original : string;
+    }
+      (** the type [name], by its path, that a structure declares as
+          [declared], which is not the datatype [original] its signature's
+          replication of [own_name], the last name of the path, names *)
   | Not_a_datatype of { name : string; declared : Types.t }
       (** a datatype the signature specifies, which the structure
           declares as [declared], no datatype at its own parameters *)
+  | Built_in_datatype of {
+      name : string;
+      own_name : string;
+      built_in : string;
+    }
+      (** a [datatype] specification that lists constructors, for a type
+          [name], by its path, the structure declares by replication as the
+          datatype [built_in] of the initial environment; [own_name] is the
+          last name of the path *)
   | Missing_constructor of { datatype : string; constructor : string }
       (** a constructor a [datatype] specification lists, which the
           structure's datatype lacks or a later binding hides *)

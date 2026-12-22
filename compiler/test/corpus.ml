@@ -168,6 +168,12 @@ struct
 end
 fun shown e = case e of Codec.Inner.Deep.Short => 0
   | Codec.Inner.Deep.Bad (n, _) => n
+structure Reader :> sig datatype error = datatype Codec.Inner.Deep.error
+  datatype choice = datatype option end =
+struct
+  datatype error = datatype Codec.Inner.Deep.error
+  datatype choice = datatype option
+end
 |}
 
 (* Bit syntax: patterns with binders, pins, literals, sizes and a

@@ -1,0 +1,13 @@
+item(id: :signature_environment_rebuilds, title: "Nested structure specifications rebuild their environments at each level, uncharged", severity: :medium) {
+  body(text: """
+    Elaborating a `structure` specification builds the environment of everything below it, for
+    the client's view and the realized one (`specified_environment` in Infer), and each
+    signature around it builds that again. A chain of n signatures, each holding the one before
+    in a `structure` specification, over a signature of m specifications costs n * m per
+    signature declared, n * n * m in all, and the work bound charges none of it. A review
+    measured over 100 s for 2,000 `type` specifications under 300 levels. Wanted: build both
+    environments once, where the `structure` specification is elaborated, and keep them with
+    it; then a chain costs what its elaboration is charged. Test: such a chain meets the bound
+    or finishes in time in proportion to its source.
+    """).
+}

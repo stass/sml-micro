@@ -44,6 +44,11 @@ type region_problem =
   | Type_holds_region of Types.t
   | Instance_holds_region of Types.t
 
+type not_replicable =
+  | Hidden_constructors
+  | Abbreviation
+  | No_datatype
+
 type problem =
   | Mismatch of {
       role : role;
@@ -107,7 +112,23 @@ type problem =
   | Missing_value of string
   | Missing_type of string
   | Missing_structure of string
+  | Not_replicable of {
+      name : string;
+      means : Types.t;
+      reason : not_replicable;
+    }
+  | Not_the_datatype of {
+      name : string;
+      own_name : string;
+      declared : Types.t;
+      original : string;
+    }
   | Not_a_datatype of { name : string; declared : Types.t }
+  | Built_in_datatype of {
+      name : string;
+      own_name : string;
+      built_in : string;
+    }
   | Missing_constructor of { datatype : string; constructor : string }
   | Unspecified_constructor of { datatype : string; constructor : string }
   | Constructor_not_matching of {
@@ -680,12 +701,45 @@ let problem_text ~here = function
         "the structure declares no structure `%s`, which its signature \
          specifies"
         name
+  | Not_replicable { name; means; reason } -> (
+      match reason with
+      | Hidden_constructors ->
+          Printf.sprintf
+            "`%s` is an abstract type, whose signature exports no constructor: \
+             a datatype replication needs a type specified with `datatype`; \
+             write `type` to give this one another name"
+            name
+      | Abbreviation ->
+          Printf.sprintf
+            "`%s` is a `type` name for %s, and brings none of its \
+             constructors: name the datatype itself in the replication, \
+             specify `%s` with `datatype` if a signature gives it, or write \
+             `type`"
+            name (one_type means) name
+      | No_datatype ->
+          Printf.sprintf
+            "`%s` is not a datatype, and a datatype replication gives a \
+             datatype another name: write `type` to give this type one"
+            name)
+  | Not_the_datatype { name; own_name; declared; original } ->
+      Printf.sprintf
+        "the structure declares the type `%s` as %s, which is not the \
+         datatype `%s` its signature names, and a datatype declared again \
+         with equal constructors is another type: write `datatype %s = \
+         datatype ...` in the structure, naming that datatype"
+        name (one_type declared) original own_name
   | Not_a_datatype { name; declared } ->
       Printf.sprintf
         "the structure declares the type `%s` as %s, and its signature \
          specifies a datatype: declare `%s` with `datatype` in the \
          structure, or specify it with `type`"
         name (one_type declared) name
+  | Built_in_datatype { name; own_name; built_in } ->
+      Printf.sprintf
+        "the structure's type `%s` is the built-in datatype `%s`, whose \
+         constructors a signature does not list: specify it with \
+         `datatype %s = datatype %s`"
+        name built_in own_name built_in
   | Missing_constructor { datatype; constructor } ->
       Printf.sprintf
         "the structure declares no constructor `%s` of its datatype `%s`, \

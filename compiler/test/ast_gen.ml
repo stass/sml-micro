@@ -285,7 +285,12 @@ and dec_gen depth : Ast.dec Gen.t =
         (fun datatypes withtypes ->
           node (Ast.Datatype { datatypes; withtypes }))
         (list_gen ~least:1 ~most:2 datatype_binding_gen)
-        (list_gen ~least:0 ~most:1 type_binding_gen) ]
+        (list_gen ~least:0 ~most:1 type_binding_gen);
+      Gen.map2
+        (fun replica original ->
+          node (Ast.Datatype_replication { replica; original = node original }))
+        (Gen.oneof_list [ "t"; "u" ])
+        tycon_gen ]
   in
   if depth = 0 then Gen.oneof leaves
   else

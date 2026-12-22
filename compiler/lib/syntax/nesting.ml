@@ -104,6 +104,8 @@ let rec specification cx depth (spec : Ast.specification Ast.node) =
         types
   | Datatype_spec datatypes ->
       List.iter (datatype_binding cx (depth + 1)) datatypes
+  | Datatype_replication_spec { replica = _; original } ->
+      enter cx (depth + 1) original
   | Structure_spec { spec_structure = _; spec_signature } ->
       signature_expression cx (depth + 1) spec_signature
   | Include_spec signature -> signature_expression cx (depth + 1) signature
@@ -182,6 +184,8 @@ and dec cx depth (d : Ast.dec) =
   | Datatype { datatypes; withtypes } ->
       List.iter (datatype_binding cx (depth + 1)) datatypes;
       List.iter (type_binding cx (depth + 1)) withtypes
+  | Datatype_replication { replica = _; original } ->
+      enter cx (depth + 1) original
   | Local { hidden; visible } ->
       List.iter inner hidden;
       List.iter inner visible

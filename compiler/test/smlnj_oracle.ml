@@ -552,7 +552,7 @@ let rec structure_text path env =
         cannot name "a value declared in source, which has no SML text here"
     | Value_name { name; entry = Primitive (Overload_reference _) } ->
         cannot name "an overloaded operator"
-    | Type_name { name; definition } -> (
+    | Type_name { name; meaning = { definition; constructors = _ } } -> (
         match Types.view definition.body with
         | Constructed { tycon = Datatype datatype; args = [] }
           when List.is_empty definition.quantified -> (

@@ -228,6 +228,9 @@ let refused_form_text ~here : Grammar_refusal.t -> string = function
         "`%s` is a fixed operator, so no infix-form clause defines it: name \
          a function of your own, as in `fun f (x, y) = ...`"
         (Infix.spelling operator)
+  | Replication_parameters ->
+      "a datatype replication writes no type parameters, since they are those \
+       of the datatype it names: write `datatype t = datatype u`"
   | Constructor_op ->
       "SMLMicro has no `op` in a constructor binding: a datatype declares \
        no infix constructor, so write the name alone"

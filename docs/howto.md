@@ -269,6 +269,7 @@ each test's comment names its seed).
   `Token`/`Problem`, refusals of design 4 w/ replacement named, a
   qualified name ending in an infix identifier among them; `where`
   unsupported; `include S T` = two `Include_spec`s;
+  `datatype t = datatype A.u` = `Datatype_replication(_spec)`;
   `*_types.mli` hold answer types; `@` + word = annotation only if the
   word names one, else the rule gives the word back and answers append;
   `val*` one token only w/o a symbolic char after `*`, else `val` + the
@@ -505,8 +506,13 @@ each test's comment names its seed).
   for the client that datatype under `:` and a new `Types.Abstract` under
   `:>` (as an abstract type) that `exports` its datatype, so a later
   signature's `datatype` spec is met by either (`Types.constructed_datatype`),
-  constructors checked by name set + scheme
-  (`match_constructors`), bound as `Constructor` at the client scheme; each spec charges one work step (include chains);
+  constructors checked by name set (`listed_constructors`) + scheme
+  (`match_constructor`), bound as `Constructor` at the client scheme;
+  replication: a type name's `Env.type_meaning` = definition + the
+  environment of the constructors its name brings (empty for an abbreviation or
+  abstract type; never `::`), which `datatype t = datatype u` opens, shared, not
+  copied (`replicated`; no typed node); its spec = that meaning in both views (`specify_replication`), met
+  by type equality (`Not_the_datatype`) + the same constructors in scope; each spec charges one work step (include chains);
   marks: every item of a structure body
   closes on its own (types + marks), except the marks of binders a value
   spec of the body's signature names (`cx.body`, `hold_binders` ->

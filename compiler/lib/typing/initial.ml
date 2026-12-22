@@ -90,14 +90,24 @@ let constructor_scheme (con : Constructor.t) =
   | Declared _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
+(* The constructors of [builtin] that a name binds: not [::], which the
+   operator always means. *)
+let named_constructors builtin =
+  List.filter_map
+    (fun con ->
+      if Constructor.equal con Constructor.cons then None
+      else Some (con, constructor_scheme con))
+    (Constructor.of_builtin builtin)
+
 (* A type name of the initial environment: its type constructor applied
-   to its parameters. *)
+   to its parameters, with its constructors. *)
 let builtin_type name builtin =
   let tycon = Types.Builtin builtin in
   let definition =
     Types.generic_scheme ~arity:(Types.arity tycon) (Types.constructed tycon)
   in
-  Env.Type_name { name; definition }
+  let constructors = Env.constructor_scope (named_constructors builtin) in
+  Env.Type_name { name; meaning = { definition; constructors } }
 
 (* SMLMicro's integer and float types: [int] is [i32], [word] is [u32],
    [byte] is [u8], and [real] is [f64]. *)
@@ -240,29 +250,15 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
       Types.monomorphic (arrow (float from) (integer into))
 
 let environment =
-  let constructor (con : Constructor.t) =
-    Env.Value_name
-      {
-        name = con.name;
-        entry = Constructor { con; scheme = constructor_scheme con };
-      }
-  in
-  (* [::] is bound to no name: the operator always means it. *)
-  let named (con : Constructor.t) =
-    not (Constructor.equal con Constructor.cons)
-  in
   Env.extend
     Env.empty
     (List.map
        (fun (name, builtin) -> builtin_type name builtin)
        datatype_names
     @ List.map
-        constructor
-        (List.filter
-           named
-           (List.concat_map
-              (fun (_, builtin) -> Constructor.of_builtin builtin)
-              datatype_names))
+        (fun (_, builtin) ->
+          Env.Opened (Env.constructor_scope (named_constructors builtin)))
+        datatype_names
     @ List.map
         (fun (name, integer) -> builtin_type name (Integer integer))
         integer_names
@@ -275,10 +271,8 @@ let environment =
         builtin_type "vector" Vector;
         builtin_type "bytes" Bytes;
         builtin_type "bits" Bits;
-        Env.Type_name
-          { name = "unit"; definition = Types.monomorphic unit };
-        Env.Type_name
-          { name = "region"; definition = Types.monomorphic Types.region } ]
+        Env.abbreviation "unit" (Types.monomorphic unit);
+        Env.abbreviation "region" (Types.monomorphic Types.region) ]
     @ List.map
         (fun overload ->
           Env.Value_name
@@ -299,15 +293,16 @@ let build_structures =
   let build name destination =
     Env.Value_name { name; entry = Build destination }
   in
-  let constructors datatype ty =
-    List.map
-      (fun (con : Constructor.t) ->
-        Env.Value_name
-          {
-            name = con.name;
-            entry = Constructor { con; scheme = Types.monomorphic ty };
-          })
-      (Constructor.of_datatype datatype)
+  let enumeration name datatype ty =
+    let definition = Types.monomorphic ty in
+    let constructors =
+      Env.constructor_scope
+        (List.map
+           (fun con -> (con, definition))
+           (Constructor.of_datatype datatype))
+    in
+    [ Env.Type_name { name; meaning = { definition; constructors } };
+      Env.Opened constructors ]
   in
   let structure name bindings =
     Env.Structure_name { name; structure = Env.extend Env.empty bindings }
@@ -317,18 +312,10 @@ let build_structures =
     structure "Bits" [ build "buildIn" (Bits_in ()) ];
     structure "Buffer"
       ([ build "buildInto" (Writer ());
-         Env.Type_name
-           { name = "writer"; definition = Types.monomorphic Types.writer };
-         Env.Type_name
-           {
-             name = "buildError";
-             definition = Types.monomorphic Types.build_error;
-           } ]
-      @ constructors Types.build_error_datatype Types.build_error);
+         Env.abbreviation "writer" (Types.monomorphic Types.writer) ]
+      @ enumeration "buildError" Types.build_error_datatype Types.build_error);
     structure "Parse"
-      (Env.Type_name
-         { name = "failure"; definition = Types.monomorphic Types.parse_failure }
-      :: constructors Types.parse_failure_datatype Types.parse_failure) ]
+      (enumeration "failure" Types.parse_failure_datatype Types.parse_failure) ]
 
 (* The structure [Primitive]: every named primitive under its name, and
    the structures of the build functions and of the reason of `parse`. *)

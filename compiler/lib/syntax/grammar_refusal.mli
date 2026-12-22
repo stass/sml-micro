@@ -11,6 +11,9 @@ type t =
   | Infix_clause of Infix.t
       (** a [fun] clause in infix form, such as [fun x + y = ...] *)
   | Constructor_op  (** [op] before a constructor in a [datatype] *)
+  | Replication_parameters
+      (** type parameters in a datatype replication:
+          [datatype 'a t = datatype u] *)
   | Val_and_rec  (** [rec] after [and] in a [val] *)
   | Top_level_expression
       (** an expression where a top-level declaration may start *)

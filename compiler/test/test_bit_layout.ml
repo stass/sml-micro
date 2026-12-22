@@ -149,8 +149,8 @@ let only_binding source text =
       [
         {
           desc =
-            ( Val _ | Fun _ | Type _ | Datatype _ | Local _ | Structure _
-            | Open _ | Signature _ );
+            ( Val _ | Fun _ | Type _ | Datatype _ | Datatype_replication _
+            | Local _ | Structure _ | Open _ | Signature _ );
           _;
         };
       ]

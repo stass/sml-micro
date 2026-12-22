@@ -2509,6 +2509,56 @@ let signature_cases =
     ( "structure M0 = struct datatype r = A end structure M : sig \
        datatype r = A end = M0 val x : M.r = M0.A",
       [ "r" ] );
+    (* A replication is the datatype it names, by a path or plainly, with
+       its parameters and its constructors, also where a later datatype
+       hides one of them. *)
+    ( "structure A = struct structure B = struct \
+       datatype 'a u = L of 'a | N end end \
+       datatype t = datatype A.B.u \
+       val x : int A.B.u = L 1 val y = case x of A.B.L n => n | N => 0",
+      [ "int u"; "int" ] );
+    ( "datatype u = A | B datatype w = A datatype t = datatype u val x = A",
+      [ "u" ] );
+    ( "datatype t = A datatype t = datatype t val x : t = A \
+       val y = let datatype v = datatype t in case x of A => 1 end",
+      [ "t"; "int" ] );
+    ( "structure S = struct datatype bool = datatype bool \
+       datatype option = datatype option datatype l = datatype list end \
+       val x = if S.true then S.nil else [S.NONE, SOME 1] \
+       val y : int S.l = [1]",
+      [ "int option list"; "int list" ] );
+    (* Its constructors meet value specifications. *)
+    ( "datatype u = C structure S : sig type t val C : t end = struct \
+       datatype t = datatype u end val x : u = S.C",
+      [ "u" ] );
+    (* A specification names the datatype, so [:>] keeps its identity: a
+       declared one, a sealed structure's, a built-in one, or one the same
+       signature specifies in a structure before it. *)
+    ( "datatype 'a u = A of 'a structure S :> sig datatype t = datatype u \
+       val f : int -> int t end = struct datatype t = datatype u \
+       fun f n = A n end val x = case S.f 1 of A n => n",
+      [ "'a -> 'a u"; "int" ] );
+    ( "structure E :> sig datatype e = X | Y of int end = \
+       struct datatype e = X | Y of int end \
+       structure P :> sig datatype e = datatype E.e end = E \
+       structure Q :> sig datatype e = datatype P.e end = \
+       struct open P end \
+       val x : E.e = Q.Y 1 val y = case Q.X of P.X => 0 | E.Y n => n",
+      [ "E.e"; "int" ] );
+    ( "structure S :> sig datatype option = datatype option end = struct \
+       datatype option = datatype option end val x : int option = S.SOME 1",
+      [ "int option" ] );
+    ( "signature S = sig structure X : sig datatype t = A of int end \
+       datatype u = datatype X.t end structure M :> S = struct \
+       structure X = struct datatype t = A of int end \
+       datatype u = datatype X.t end \
+       val x = case M.A 1 of M.X.A n => n",
+      [ "int" ] );
+    (* A specification that lists the constructors is met by a replication,
+       and makes a new type through [:>] as for any datatype. *)
+    ( "datatype u = A | B of int structure S : sig datatype t = A | B of int \
+       end = struct datatype t = datatype u end val x : u = S.B 1",
+      [ "u" ] );
     (* A signature written in place may be included, and a structure
        specification may specify a datatype. *)
     ( "structure M :> sig include sig type t val x : t end \
@@ -3035,7 +3085,92 @@ let signature_error_cases =
       "test.sml:1:70: this name is specified twice in one signature" );
     ( "signature A = sig structure X : sig end end \
        signature C = sig structure X : sig end include A end",
-      "test.sml:1:93: this name is specified twice in one signature" ) ]
+      "test.sml:1:93: this name is specified twice in one signature" );
+    (* A datatype replication names a datatype, whose constructors its
+       name brings. *)
+    ( "datatype t = datatype int",
+      "test.sml:1:23: `int` is not a datatype, and a datatype replication \
+       gives a datatype another name: write `type` to give this type one" );
+    ( "type f = int -> int signature S = sig datatype t = datatype f end",
+      "test.sml:1:61: `f` is not a datatype, and a datatype replication gives \
+       a datatype another name: write `type` to give this type one" );
+    ( "datatype ('a, 'b) u = P of 'a * 'b type 'a t = ('a, int) u \
+       datatype v = datatype t",
+      "test.sml:1:82: `t` is a `type` name for ('a, int) u, and brings none of \
+       its constructors: name the datatype itself in the replication, \
+       specify `t` with `datatype` if a signature gives it, or write `type`" );
+    ( "structure S :> sig type t = bool end = struct type t = bool end \
+       datatype b = datatype S.t",
+      "test.sml:1:87: `S.t` is a `type` name for bool, and brings none of its \
+       constructors: name the datatype itself in the replication, \
+       specify `S.t` with `datatype` if a signature gives it, or write `type`" );
+    ( "structure S :> sig type t end = struct datatype t = A end \
+       datatype t = datatype S.t",
+      "test.sml:1:81: `S.t` is an abstract type, whose signature exports no \
+       constructor: a datatype replication needs a type specified with \
+       `datatype`; write `type` to give this one another name" );
+    ( "signature S = sig type t datatype u = datatype t end",
+      "test.sml:1:48: `t` is an abstract type, whose signature exports no \
+       constructor: a datatype replication needs a type specified with \
+       `datatype`; write `type` to give this one another name" );
+    ("datatype t = datatype u", "test.sml:1:23: this type name is not bound");
+    (* A specification that names a datatype is met by that datatype
+       alone, with its constructors. *)
+    ( "structure P = struct datatype e = X | Y of int end \
+       structure Q : sig datatype e = datatype P.e end = struct \
+       datatype e = X | Y of int end",
+      "test.sml:1:70: the structure declares the type `e` as e, which is \
+       not the datatype `P.e` its signature names, and a datatype declared \
+       again with equal constructors is another type: write `datatype e = \
+       datatype ...` in the structure, naming that datatype" );
+    ( "structure E :> sig datatype e = X end = struct datatype e = X end \
+       structure F :> sig datatype e = X end = E \
+       structure Q :> sig datatype e = datatype E.e end = F",
+      "test.sml:1:128: the structure declares the type `e` as F.e, which is \
+       not the datatype `E.e` its signature names, and a datatype declared \
+       again with equal constructors is another type: write `datatype e = \
+       datatype ...` in the structure, naming that datatype" );
+    ( "datatype u = A | B structure S : sig datatype t = datatype u end = \
+       struct type t = u end",
+      "test.sml:1:38: the structure declares no constructor `A` of its \
+       datatype `t`, which its signature specifies" );
+    ( "datatype u = A | B structure S : sig datatype t = datatype u end = \
+       struct datatype t = datatype u datatype z = B end",
+      "test.sml:1:38: the structure declares no constructor `B` of its \
+       datatype `t`, which its signature specifies" );
+    ( "datatype 'a u = A of 'a structure S : sig datatype t = datatype u end \
+       = struct datatype t = A of int end",
+      "test.sml:1:43: the structure declares the type `t` with 0 type \
+       parameters, and its signature specifies 1" );
+    ( "signature S = sig datatype t = A datatype u = datatype t end",
+      "test.sml:1:34: this name is specified twice in one signature" );
+    ( "structure S : sig datatype 'a option = NONE | SOME of 'a end = \
+       struct datatype option = datatype option end",
+      "test.sml:1:28: the structure's type `option` is the built-in datatype \
+       `option`, whose constructors a signature does not list: specify it with \
+       `datatype option = datatype option`" );
+    (* The advice names the type as its structure does.  An instance of a
+       built-in datatype is not that datatype. *)
+    ( "structure S : sig structure X : sig datatype b = T | F end end = \
+       struct structure X = struct datatype b = datatype bool end end",
+      "test.sml:1:46: the structure's type `X.b` is the built-in datatype \
+       `bool`, whose constructors a signature does not list: specify it with \
+       `datatype b = datatype bool`" );
+    ( "structure S : sig datatype t = A end = struct type t = int option end",
+      "test.sml:1:28: the structure declares the type `t` as int option, and \
+       its signature specifies a datatype: declare `t` with `datatype` in the \
+       structure, or specify it with `type`" );
+    ( "datatype u = A structure S : sig structure X : sig \
+       datatype t = datatype u end end = struct structure X = struct \
+       type t = int end end",
+      "test.sml:1:52: the structure declares the type `X.t` as int, which is \
+       not the datatype `u` its signature names, and a datatype declared \
+       again with equal constructors is another type: write `datatype t = \
+       datatype ...` in the structure, naming that datatype" );
+    ( "datatype u = A structure S :> sig datatype t = A end = struct \
+       datatype t = datatype u end val x : u = S.A",
+      "test.sml:1:95: type mismatch in a `val` pattern and its definition: \
+       expected u, found S.t" ) ]
 
 
 let () =

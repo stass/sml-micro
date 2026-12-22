@@ -197,6 +197,9 @@ let constructor (c : Ast.constructor_binding Ast.node) =
   | None -> c.desc.constructor_name
   | Some argument -> c.desc.constructor_name ^ " of " ^ ty_at Any argument
 
+let datatype_replication { Ast.replica; original } =
+  "datatype " ^ replica ^ " = datatype " ^ long_name original.desc
+
 let datatype_binding (binding : Ast.datatype_binding Ast.node) =
   let { Ast.datatype_params; datatype_name; constructors } = binding.desc in
   tyvars_prefix datatype_params
@@ -220,6 +223,7 @@ let rec specification (spec : Ast.specification Ast.node) =
       keyword ^ String.concat " and " (List.map type_specification types)
   | Datatype_spec datatypes ->
       "datatype " ^ String.concat " and " (List.map datatype_binding datatypes)
+  | Datatype_replication_spec replication -> datatype_replication replication
   | Structure_spec { spec_structure; spec_signature } ->
       "structure " ^ spec_structure ^ " : "
       ^ signature_expression spec_signature
@@ -362,6 +366,7 @@ and dec (d : Ast.dec) =
   | Type bindings ->
       "type " ^ String.concat " and " (List.map type_binding bindings)
   | Datatype { datatypes; withtypes } -> datatype datatypes withtypes
+  | Datatype_replication replication -> datatype_replication replication
   | Local { hidden; visible } ->
       String.concat
         " "

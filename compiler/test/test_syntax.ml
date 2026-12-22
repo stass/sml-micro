@@ -168,7 +168,8 @@ let span_text ({ start; stop; _ } : Span.t) =
 let only_val_binding (d : Ast.dec) =
   match d.desc with
   | Val { bindings = [ binding ]; tyvars = _; recursive = _ } -> binding
-  | Val _ | Fun _ | Type _ | Datatype _ | Local _ | Structure _ | Open _
+  | Val _ | Fun _ | Type _ | Datatype _ | Datatype_replication _ | Local _
+  | Structure _ | Open _
   | Signature _ ->
       Alcotest.fail "not one val binding"
 
@@ -197,7 +198,8 @@ let annotation_spans_test () =
        | Fun { annotations = [ first; second ]; tyvars = _; functions = _ } ->
            check_span "first annotation" "2:1-2:8" first.span;
            check_span "second annotation" "2:10-2:18" second.span
-       | Fun _ | Val _ | Type _ | Datatype _ | Local _ | Structure _ | Open _
+       | Fun _ | Val _ | Type _ | Datatype _ | Datatype_replication _
+       | Local _ | Structure _ | Open _
        | Signature _ ->
            Alcotest.fail "not a fun with two annotations");
       check_span "plain dec" "3:1-3:12" plain.span
@@ -532,6 +534,12 @@ let error_cases =
     ( "fun f 0 = 1 | (a, b) * c = 2",
       "test.sml:1:22: `*` is a fixed operator, so no infix-form clause \
        defines it: name a function of your own, as in `fun f (x, y) = ...`" );
+    ( "datatype 'a t = datatype u",
+      "test.sml:1:10: a datatype replication writes no type parameters, since \
+       they are those of the datatype it names: write `datatype t = datatype \
+       u`" );
+    ( "datatype t = datatype u and v = A",
+      "test.sml:1:25: syntax error: `and` is not expected here" );
     ( "datatype t = A | op Op of int",
       "test.sml:1:18: SMLMicro has no `op` in a constructor binding: a \
        datatype declares no infix constructor, so write the name alone" );

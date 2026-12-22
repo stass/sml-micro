@@ -8,6 +8,7 @@ type t =
   | Rebound_infix of Infix.t
   | Infix_clause of Infix.t
   | Constructor_op
+  | Replication_parameters
   | Val_and_rec
   | Top_level_expression
   | Val_star_outside_let

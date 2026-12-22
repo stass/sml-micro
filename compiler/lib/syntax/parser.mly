@@ -715,6 +715,8 @@ dec:
   | DATATYPE datatypes = separated_nonempty_list(AND, datatype_binding)
     WITHTYPE withtypes = separated_nonempty_list(AND, type_binding)
       { node $loc (Ast.Datatype { datatypes; withtypes }) }
+  | DATATYPE replication = datatype_replication
+      { node $loc (Ast.Datatype_replication replication) }
   | LOCAL hidden = decs IN visible = decs END
       { node $loc (Ast.Local { hidden; visible }) }
   | STRUCTURE bindings = separated_nonempty_list(AND, structure_binding)
@@ -761,6 +763,8 @@ specification:
       { [ node $loc (Ast.Type_spec types) ] }
   | DATATYPE datatypes = separated_nonempty_list(AND, datatype_binding)
       { [ node $loc (Ast.Datatype_spec datatypes) ] }
+  | DATATYPE replication = datatype_replication
+      { [ node $loc (Ast.Datatype_replication_spec replication) ] }
   | STRUCTURE structures = separated_nonempty_list(AND, structure_specification)
       { structures }
   | INCLUDE SIG specs = specifications END
@@ -875,6 +879,13 @@ datatype_binding:
            name. *)
         node ($symbolstartpos, $endpos)
           { Ast.datatype_params; datatype_name; constructors } }
+
+(* The parameters are the original's, so none is written. *)
+datatype_replication:
+  | parameters = tyvars replica = ALNUM EQUALS DATATYPE original = long_tycon
+      { if not (List.is_empty parameters) then
+          refuse $loc(parameters) Grammar_refusal.Replication_parameters;
+        { Ast.replica; original = node $loc(original) original } }
 
 constructor_binding:
   | constructor_name = constructor_name argument = option(preceded(OF, ty))

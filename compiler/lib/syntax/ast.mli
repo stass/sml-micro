@@ -238,6 +238,7 @@ and dec_desc =
       datatypes : datatype_binding node list;
       withtypes : type_binding node list;
     }
+  | Datatype_replication of datatype_replication
   | Local of { hidden : dec list; visible : dec list }
   | Structure of structure_binding node list
       (** [structure A = ... and B = ...]: each body sees the environment
@@ -286,6 +287,7 @@ and specification =
   | Datatype_spec of datatype_binding node list
       (** [datatype t = A | B of ty and u = ...]: one group, whose
           datatypes may name each other *)
+  | Datatype_replication_spec of datatype_replication
   | Structure_spec of {
       spec_structure : string;
       spec_signature : signature_expression node;
@@ -293,6 +295,10 @@ and specification =
       (** [structure A : SIG]; [structure A : S and B : T] is two *)
   | Include_spec of signature_expression node
       (** [include SIG]; [include S T] is two *)
+
+(** [datatype t = datatype A.u]: [replica] is a further name of the
+    datatype [original] names, with its constructors. *)
+and datatype_replication = { replica : string; original : long_name node }
 
 and type_specification = {
   spec_params : string list;

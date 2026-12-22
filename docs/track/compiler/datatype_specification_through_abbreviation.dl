@@ -4,10 +4,16 @@ item(id: :datatype_specification_through_abbreviation, title: "A datatype specif
     parameters with exactly the listed constructors in scope as its constructors. A type bound
     by an abbreviation, as in `datatype u = A type t = u` met by `datatype t = A`, has the same
     definition as the datatype's own name, since an abbreviation is expanded where it is
-    declared and Env keeps no record of which declaration bound a type name; so it is accepted.
+    declared, and matching reads the definition; so it is accepted. A replication
+    specification `datatype t = datatype u` is met by such an abbreviation in the same way,
+    which SML/NJ accepts too.
     SML '97 refuses it (an abbreviation binds no constructors), and SML/NJ asks for
     `datatype t = datatype u`. Nothing is unsound: the constructors are the datatype's own,
-    found in scope. Settle by recording in Env whether a type name was bound by `datatype`, if a
-    ported program or the SML/NJ oracle ever shows the difference; else close as accepted.
+    found in scope. Env records the constructors a type name brings, none for an abbreviation,
+    so the check would be one comparison. Refusing would also remove a mechanism: the
+    specification could be matched by those constructors alone, and an abstract type would no
+    longer need to carry the datatype it exports (`exports` in Types). Settle if a ported
+    program or the SML/NJ oracle ever shows the difference, or for that simplification; else
+    close as accepted.
     """).
 }

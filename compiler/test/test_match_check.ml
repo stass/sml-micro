@@ -64,6 +64,11 @@ let accepted_cases =
      structure Q :> sig datatype e = Bad of int | Short end = P \
      fun f x = case x of P.Bad n => n | P.Short => 0 \
      fun g x = case x of Q.Bad n => n | Q.Short => 0";
+    (* Two sealed structures share a datatype, matched through either. *)
+    "structure E = struct datatype e = Short | Bad of int end \
+     structure P :> sig datatype e = datatype E.e end = E \
+     structure Q :> sig datatype e = datatype E.e end = E \
+     fun f x = case x of P.Bad n => n | Q.Short => 0";
     "val rec g = fn [] => 0 | _ :: rest => 1";
     "val f = fn () => 0";
     (* inner matches are checked too, and these are exhaustive *)
@@ -108,6 +113,13 @@ let refused_cases =
        struct datatype e = Short | Bad of int end end\n\
        fun f x = case x of P.E.Short => 0 | P.E.Bad n => n | P.E.Short => 1",
       "test.sml:3:55: " ^ redundant_rule );
+    ( "structure E = struct datatype e = Short | Bad of int end\n\
+       structure P :> sig datatype e = datatype E.e end = E\n\
+       fun f x = case x of P.Short => 0",
+      "test.sml:3:11: " ^ missing "Bad _" );
+    ( "datatype u = A | B datatype t = datatype u\n\
+       fun f x = case x of A => 0 | B => 1 | A => 2",
+      "test.sml:2:39: " ^ redundant_rule );
     ( "fun f b = case b of true => 1",
       "test.sml:1:11: " ^ missing "false" );
     (* A guarded rule may fail on every value its pattern matches. *)
