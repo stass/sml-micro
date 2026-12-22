@@ -1,7 +1,7 @@
 item(id: :switch_dispatch_extra_jump, title: "The switch loop on the nRF54L15 reaches its jump table through an extra jump", severity: :medium) {
   tag(name: :hypothesis).
   idea(name: :dispatch_block_before_table_jump, claim: "A form of the loop's source or a clang option that puts the shared dispatch block in front of the jump table it leads to takes at least 2 points off the engine's overhead at turns of 512 on the nRF54L15; the disassembly and the same programs settle it",
-       verdict: :implemented, evidence: "records:measurements/2026-12-22-cheaper-fuel-check.md: the jump came from the hot state being in memory. With the state in registers clang 23 lets the dispatch block fall into the table jump on the M33, and the engine takes 10.6% fewer cycles with the cheaper payment included; step_code_switch of the nrf54l15 build fails when the jump returns. On the M55, where switch is not the default, the jump stays.").
+       verdict: :implemented, evidence: "records:measurements/2026-12-22-cheaper-fuel-check.md@f7a1ea5: the jump came from the hot state being in memory. With the state in registers clang 23 lets the dispatch block fall into the table jump on the M33, and the engine takes 10.6% fewer cycles with the cheaper payment included; step_code_switch of the nrf54l15 build fails when the jump returns. On the M55, where switch is not the default, the jump stays.").
   body(text: """
     records:measurements/2026-12-22-fuel-tested-at-jumps.md@38ac03c: clang 23 for the M33 ends each step of the switch strategy with a jump to a block of
     five instructions that ends in a second jump, to the bounds test and the table. With the block
