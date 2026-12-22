@@ -13,10 +13,11 @@ item(id: :bench_harness_residuals, title: "Open points of the host timing harnes
     did, so a counted run's own exit status is not seen (the uncounted warm-up and calibration
     runs at the same counts check it); several functions take three or more positional
     arguments, measure returns positional pairs, and table builds its tables in one method.
-    pmcstat prints a counting line every few seconds of a long run, so the reader, which takes one
-    line, refuses every run longer than that interval (tak under iwasm and SMLMicro on p620,
-    records:measurements/2026-12-21-host-bench-p620-counters.md@4a76cf9): find whether the lines are
-    deltas or totals (pmcstat -w, -C) on a run of known length, then sum or take the last.
+    pmcstat's count lines (one per print interval, 5 s by default) are incremental, per pmcstat(8)
+    and a run of known work on p620 (several lines summing to within 5 instructions of a one-line
+    run), so the reader sums them; bench/test_run.rb holds the captured output.
+    The Benchmarks Game pages (--bg) are pinned by SHA-256 in run.rb and read by their first <pre>
+    block; a page whose markup changes is refused by its hash, not misread.
 
     Owner, 2026-12-19: keep the QuickJS shim (about 30 lines of JavaScript embedded in
     bench/run.rb; recorded in the plan's toolchain table).

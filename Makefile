@@ -16,7 +16,7 @@ CTEST ?= ctest
 CBMC ?= cbmc
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = check-comments check-ascii check-region-authority spec check-gen check-runner check-compiler check-runtime check-cbmc \
+GATE = check-comments check-ascii check-region-authority spec check-gen check-runner check-bench check-compiler check-runtime check-cbmc \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-qemu check-rp2040 check-nrf54l15 check-alif-hp
 
@@ -47,7 +47,7 @@ endif
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: help check spec spec-deep check-gen check-runner gate soak board \
+.PHONY: help check spec spec-deep check-gen check-runner check-bench gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-alif-hp \
@@ -62,6 +62,7 @@ help:
 	@echo '                           spec/<name> for one specification,'
 	@echo '                           tla/<filter> for matching models,'
 	@echo '                           gen for the table generator,'
+	@echo '                           bench for the benchmark harness readers,'
 	@echo '                           end-to-end for smlmc build with smlm-verify,'
 	@echo '                           differential for compiled programs against'
 	@echo '                           the evaluator, smlnj for the Basis against'
@@ -154,6 +155,11 @@ check-runner:
 	$(RUBY) tools/board/test_run_format.rb
 	$(RUBY) tools/board/test_nrf54l15.rb
 	$(RUBY) tools/board/test_nrf54l15_suite.rb
+
+# The host benchmark harness (bench/run.rb): its readers of counter-tool
+# and benchmark output.
+check-bench:
+	$(RUBY) bench/test_run.rb
 
 # Comments cite no design document, plan item or docs/ path: the check's
 # own seeded-fault test, then the check over the tree.

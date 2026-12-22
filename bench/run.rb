@@ -10,7 +10,9 @@
 # program as an image run by the bench runner of each dispatch strategy;
 # and, as context where Are We Fast Yet (AWFY) has a port, AWFY's Lua port
 # under Lua and LuaJIT without its JIT and its JavaScript port under
-# QuickJS.
+# QuickJS; and, where the Benchmarks Game has a pinned page of the program
+# (--bg, the directory of the pages BG_PAGES names), its Erlang program
+# under BEAM and its OCaml program as bytecode under ocamlrun.
 #
 # It reports the time of one unit of a benchmark's work, by difference:
 # each implementation runs at a small and a large count, and the time is
@@ -70,6 +72,7 @@
 # BUILD is make's build directory: bin/smlmc beside bin/smlm-verify, and
 # runtime/plain/test/bench_runner_<strategy>.
 
+require 'cgi/escape'
 require 'digest'
 require 'English'
 require 'fileutils'
@@ -89,22 +92,39 @@ module BenchRun
   AWFY_SHA256 = 'e6f056068458a93338e72cb43ca1d869a8a12e9c6c4432186f1de96a52b8853f'
   AWFY_TOP = 'are-we-fast-yet-8443f811988b9d8774c5c164abb939cf4a8135b6'
 
+  # A Benchmarks Game program page: its file name and its SHA-256 as fetched
+  # from https://benchmarksgame-team.pages.debian.net/benchmarksgame/program/.
+  # A page's first <pre> block is the program's source, as HTML.
+  BgPage = Data.define(:file, :sha256)
+
+  # The pages the harness runs programs from, by the Benchmarks Game's name
+  # for the program and the language.
+  BG_PAGES = {
+    'binarytrees' => {
+      erlang: BgPage.new(file: 'binarytrees-erlang-1.html',
+                         sha256: '1c890c3b5a21f7f5fea72e23c27df2d2d5363380f8c2ba88ddb28b824db2da71'),
+      ocaml: BgPage.new(file: 'binarytrees-ocaml-5.html',
+                        sha256: '30027ed9fc15654266f5f0b5c4c7cde8e9f3e71e17a336da2a48ace4fbf0392c')
+    }
+  }.freeze
+
   # One benchmark program: its directory under bench/, the stem of its .c
   # and .sml files, the SMLMicro constant that holds the count, AWFY's name
   # for it where AWFY has a Lua and a JavaScript port (nil where it has
-  # none), and the last line the C version prints, with the value in its
-  # one group.
-  Program = Data.define(:name, :stem, :constant, :awfy, :c_result)
+  # none), the Benchmarks Game's name for it where BG_PAGES has its pages
+  # (nil where it has none; also the Erlang program's module), and the last
+  # line the C version prints, with the value in its one group.
+  Program = Data.define(:name, :stem, :constant, :awfy, :bg, :c_result)
 
   C_VALUE = /\A(-?\d+)\z/
 
   PROGRAMS = [
     *%w[bounce list permute queens richards storage towers].map do |name|
-      Program.new(name: name, stem: name, constant: 'innerIterations', awfy: name.capitalize,
+      Program.new(name: name, stem: name, constant: 'innerIterations', awfy: name.capitalize, bg: nil,
                   c_result: C_VALUE)
     end,
-    Program.new(name: 'tak', stem: 'tak', constant: 'iterations', awfy: nil, c_result: C_VALUE),
-    Program.new(name: 'binary-trees', stem: 'binary_trees', constant: 'n', awfy: nil,
+    Program.new(name: 'tak', stem: 'tak', constant: 'iterations', awfy: nil, bg: nil, c_result: C_VALUE),
+    Program.new(name: 'binary-trees', stem: 'binary_trees', constant: 'n', awfy: nil, bg: 'binarytrees',
                 c_result: /\Asum of checks: (-?\d+)\z/)
   ].freeze
 
@@ -154,7 +174,7 @@ module BenchRun
   Unsupported = Data.define(:reason)
 
   # One implementation: its column in the table; how its output is read
-  # (:c, :smlmicro or :awfy); the build artifact it runs; the tools its runs
+  # (:c, :smlmicro, :awfy or :bg); the build artifact it runs; the tools its runs
   # need (keys of the tools hash); the argv of one run from the artifact,
   # the benchmark and a count; and, for a layout probe, the implementation
   # it shadows.
@@ -187,6 +207,14 @@ module BenchRun
              argv: ->(tools, dir, bench, count) { [*program.(tools, dir), bench.awfy, '1', count.to_s] })
   end
 
+  # A Benchmarks Game program built from its page, run with the count as its
+  # last argument; program gives the argv before it from the tools, the
+  # built artifact and the benchmark.
+  def self.bg_impl(name, artifact, needs, &program)
+    Impl.new(name: name, reads: :bg, artifact: artifact, needs: needs, probe_of: nil,
+             argv: ->(tools, path, bench, count) { [*program.(tools, path, bench), count.to_s] })
+  end
+
   IMPLS = [
     c_impl('c-native', :native),
     c_impl('wasm3', :wasm, engine: :wasm3),
@@ -202,6 +230,12 @@ module BenchRun
         [tools.fetch(engine), '--std', File.join(dir, '..', 'node_shim.js'), dir]
       end
     end,
+    # The page's Erlang module, loaded from the run's directory, on the
+    # install's one BEAM flavor (JIT or interpreter: a result records which).
+    bg_impl('beam', :bg_erlang, %i[erl erlc]) do |tools, _beam, bench|
+      [tools.fetch(:erl), '-noshell', '-run', bench.bg, 'main']
+    end,
+    bg_impl('ocamlrun', :bg_ocaml, %i[ocamlc ocamlrun]) { |tools, byte, _bench| [tools.fetch(:ocamlrun), byte] },
     *STRATEGIES.map { |s| smlmicro_impl("smlmicro-#{s}-probe", :"probe_#{s}", probe_of: "smlmicro-#{s}") }
   ].freeze
 
@@ -250,7 +284,7 @@ module BenchRun
 
   # What a passing run's check compared, by how its output is read: the
   # benchmark's check value, or the AWFY port's own verify of its result.
-  CHECKED_BY = { c: 'check value', smlmicro: 'check value', awfy: 'AWFY harness verify' }.freeze
+  CHECKED_BY = { c: 'check value', smlmicro: 'check value', awfy: 'AWFY harness verify', bg: 'check value' }.freeze
 
   # A run that passed: what it measured (seconds, and for a counted run
   # instructions and cycles) and, for SMLMicro, the fuel it spent.
@@ -279,6 +313,11 @@ module BenchRun
 
   # One count in a counter tool's output: a decimal of at most 20 digits.
   COUNTER_VALUE = /\A\d{1,20}\z/
+
+  # A line of a Benchmarks Game binary-trees program's output: what was
+  # built, a tab, and the check of those trees, their number of nodes. The
+  # value of a run is the sum of its checks, as in the C version's last line.
+  BG_CHECK = /\t check: (\d{1,20})\z/
 
   # The doubling of an iteration count stops here: a run that is still
   # under --min-seconds at this count does not depend on the count.
@@ -400,19 +439,21 @@ module BenchRun
   end
 
   # pmcstat's counting output (-p, -o): a comment line naming each
-  # process counter ("#  p/EVENT p/EVENT"), then one line of their counts,
-  # in the order the events were given. pmcstat names an event without its
-  # qualifiers (",usr").
+  # process counter ("#  p/EVENT p/EVENT"), then a line of their counts, in
+  # the order the events were given, every print interval (-w, 5 seconds
+  # by default) and at the process's exit. Each line counts the events
+  # since the line before it (pmcstat's default; -C makes them cumulative),
+  # so a run's counts are the sums of its lines. pmcstat names an event
+  # without its qualifiers (",usr").
   def read_pmcstat(text, events)
-    lines = text.lines.map(&:strip).reject(&:empty?)
-    return nil unless lines.size == 2 && lines.first.start_with?('#')
+    header, *lines = text.lines.map(&:strip).reject(&:empty?)
+    return nil unless header&.start_with?('#') && !lines.empty?
+    return nil unless header.delete_prefix('#').split == events.map { |event| "p/#{event.split(',').first}" }
 
-    names = lines.first.delete_prefix('#').split
-    counts = lines.last.split
-    return nil unless names == events.map { |event| "p/#{event.split(',').first}" } && counts.size == events.size
-    return nil unless counts.all?(COUNTER_VALUE)
+    rows = lines.map(&:split)
+    return nil unless rows.all? { |counts| counts.size == events.size && counts.all?(COUNTER_VALUE) }
 
-    counts.map { |count| Integer(count, 10) }
+    rows.transpose.map { |column| column.sum { |count| Integer(count, 10) } }
   end
 
   # perf stat's CSV output (-x ,): comment lines starting with "#", then a
@@ -433,6 +474,8 @@ module BenchRun
     case host_os
     when /freebsd/
       tool = program('pmcstat') or return Unsupported.new('pmcstat not found')
+      # No -C: read_pmcstat sums the lines, which holds only while they are
+      # incremental.
       prefix = ->(file) { [tool, *pmc_events.flat_map { |event| ['-p', event] }, '-o', file, '--'] }
       Counter.new(tool: 'pmcstat', events: pmc_events, prefix: prefix,
                   reader: ->(text) { read_pmcstat(text, pmc_events) }, path: tool)
@@ -478,6 +521,12 @@ module BenchRun
     in :awfy
       prefix = "#{bench.awfy}: iterations=1 runtime: "
       lines.any? { |line| line.start_with?(prefix) } ? [want, nil] : nil
+    in :bg
+      # Every line must carry a check: one that does not fails the run.
+      matches = lines.reject(&:empty?).map { |line| line.match(BG_CHECK) }
+      return nil if matches.empty? || matches.include?(nil)
+
+      [matches.sum { |m| Integer(m[1], 10) }, nil]
     end
   end
 
@@ -534,7 +583,7 @@ module BenchRun
   # and wasm builds and the AWFY ports serve every count; an SMLMicro image
   # holds its count. Each is built on first use, so an artifact no selected
   # implementation runs is never built.
-  def artifacts(bench, tools, dir, awfy_dir:, timeout:)
+  def artifacts(bench, tools, dir, awfy_dir:, bg_dir:, timeout:)
     FileUtils.mkdir_p(dir)
     c_source = File.join(REPO, 'bench', bench.name, "#{bench.stem}.c")
     out = ->(suffix) { File.join(dir, "#{bench.stem}#{suffix}") }
@@ -543,6 +592,23 @@ module BenchRun
       next Unsupported.new('no AWFY archive (--awfy)') unless awfy_dir
 
       File.join(awfy_dir, 'benchmarks', language)
+    end
+    # The program of bench's Benchmarks Game page in language, written as
+    # NAME.extension (NAME = bench.bg) into a directory of its own and
+    # built there by the argv the block gives for that file name, to
+    # NAME.built.
+    page_program = lambda do |language, extension, built, &argv|
+      page = BG_PAGES.dig(bench.bg, language) or next Unsupported.new("no Benchmarks Game #{language} program")
+      next Unsupported.new('no Benchmarks Game pages (--bg)') unless bg_dir
+
+      source = bg_source(File.join(bg_dir, page.file), page.sha256)
+      next source unless source.is_a?(String)
+
+      build_dir = File.join(dir, "bg-#{language}")
+      file = "#{bench.bg}.#{extension}"
+      FileUtils.mkdir_p(build_dir)
+      File.write(File.join(build_dir, file), source)
+      build_step(argv.(file), File.join(build_dir, "#{bench.bg}.#{built}"), timeout: timeout)
     end
     fixed = Hash.new do |built, kind|
       built[kind] =
@@ -563,6 +629,9 @@ module BenchRun
           end
         in :awfy_lua then port.('Lua')
         in :awfy_js then port.('JavaScript')
+        in :bg_erlang then page_program.(:erlang, 'erl', 'beam') { |file| [tools[:erlc], file] }
+        in :bg_ocaml
+          page_program.(:ocaml, 'ml', 'byte') { |file| [tools[:ocamlc], '-o', "#{bench.bg}.byte", file] }
         end
     end
     images = Hash.new { |built, count| built[count] = image(bench, tools, out.("-#{count}"), count, timeout: timeout) }
@@ -591,6 +660,26 @@ module BenchRun
 
     File.write(File.join(dir, AWFY_TOP, 'benchmarks', 'node_shim.js'), NODE_SHIM)
     File.join(dir, AWFY_TOP)
+  end
+
+  # A Benchmarks Game page above this many bytes is not read.
+  MAX_PAGE = 1 << 20
+
+  # The program source on the Benchmarks Game page at path, whose SHA-256
+  # must be sha256: the text of its first <pre> block, markup removed and
+  # then character references decoded (in that order, so a decoded "<" is
+  # never taken for markup); a Failed when the page is another, or an
+  # Unsupported when it is missing. The bytes hashed are the bytes parsed.
+  def bg_source(path, sha256)
+    name = File.basename(path)
+    return Unsupported.new("#{name} not found") unless File.file?(path)
+
+    bytes = File.open(path, 'rb') { |file| file.read(MAX_PAGE + 1) } || ''
+    digest = Digest::SHA256.hexdigest(bytes)
+    return Failed.new("#{name}: SHA-256 #{digest}, expected #{sha256}") unless digest == sha256
+
+    block = bytes.force_encoding(Encoding::UTF_8).scrub('?')[%r{<pre[^>]*>(.*?)</pre>}m, 1]
+    block ? CGI.unescapeHTML(block.gsub(/<[^>]*>/, '')) : Failed.new("#{name}: no <pre> block")
   end
 
   # The first run of subject at each count that does not pass, else nil.
@@ -873,11 +962,13 @@ module BenchRun
     opts = { rounds: 5, min_seconds: 1.0, timeout: 600, only: PROGRAMS.map(&:name),
              impls: IMPLS.reject(&:probe_of).map(&:name), wasm_ld: 'wasm-ld', wasm3: 'wasm3',
              lua: 'lua5.4', lua55: 'lua5.5', luajit: 'luajit', qjs: 'qjs', qjs_ng: 'qjs-ng',
+             erl: 'erl', erlc: 'erlc', ocamlc: 'ocamlc', ocamlrun: 'ocamlrun',
              metric: 'wall', cpu: nil, pmc_instructions: 'instructions,usr', pmc_cycles: 'unhalted-cycles,usr' }
     parser = OptionParser.new do |o|
       o.banner = 'Usage: ruby bench/run.rb --build DIR --out DIR --clang PATH --wasi-sysroot DIR ' \
                  '--wamr-bin DIR [options]'
-      %i[build out clang wasi_sysroot wamr_bin awfy probe_build wasm_ld wasm3 lua lua55 luajit qjs qjs_ng].each do |key|
+      %i[build out clang wasi_sysroot wamr_bin awfy bg probe_build wasm_ld wasm3 lua lua55 luajit qjs qjs_ng erl erlc
+         ocamlc ocamlrun].each do |key|
         o.on("--#{key.to_s.tr('_', '-')} PATH", String) { |v| opts[key] = v }
       end
       o.on('--rounds N', Integer, 'rounds over every implementation (default 5)') { |v| opts[:rounds] = v }
@@ -955,7 +1046,9 @@ module BenchRun
       iwasm_classic: executable(File.join(wamr, 'iwasm-classic')),
       wamrc: executable(File.join(wamr, 'wamrc')), lua: program(opts[:lua]), lua55: program(opts[:lua55]),
       luajit: program(opts[:luajit]),
-      qjs: program(opts[:qjs]), qjs_ng: program(opts[:qjs_ng]), smlmc: executable(File.join(build, 'bin', 'smlmc')),
+      qjs: program(opts[:qjs]), qjs_ng: program(opts[:qjs_ng]), erl: program(opts[:erl]), erlc: program(opts[:erlc]),
+      ocamlc: program(opts[:ocamlc]), ocamlrun: program(opts[:ocamlrun]),
+      smlmc: executable(File.join(build, 'bin', 'smlmc')),
       **runners.(build, 'runner'),
       **(opts[:probe_build] ? runners.(File.expand_path(opts[:probe_build]), 'probe') : {}) }.freeze
   end
@@ -990,7 +1083,8 @@ module BenchRun
     results = []
     benches.each do |bench|
       dir = File.join(work, bench.name)
-      lookup = artifacts(bench, tools, dir, awfy_dir: awfy_dir, timeout: opts[:timeout])
+      lookup = artifacts(bench, tools, dir, awfy_dir: awfy_dir, bg_dir: opts[:bg] && File.expand_path(opts[:bg]),
+                                                timeout: opts[:timeout])
       subjects = impls.map { |impl| Subject.new(impl: impl, bench: bench, sweep: sweep, artifacts: lookup, log_dir: dir) }
       cells = measure(subjects, rounds: opts[:rounds], min_seconds: opts[:min_seconds], metric: metric)
               .to_h do |name, (state, rounds)|

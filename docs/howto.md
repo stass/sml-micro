@@ -3478,8 +3478,17 @@ Run from repo root.
   default 5, `--min-seconds S` default 1, `--timeout SECS` per run,
   `--only a,b`, `--impls a,b`, `--probe-build P`, `--metric
   wall|instructions|cycles`, `--cpu N`, `--pmc-instructions EV`,
-  `--pmc-cycles EV`; trap: `--wasi-sysroot` + `--wamr-bin` are required
-  even for an SMLMicro-only `--impls`: pass empty dirs). Reports value per unit
+  `--pmc-cycles EV`, `--bg DIR`, `--erl`/`--erlc`/`--ocamlc`/`--ocamlrun
+  PATH`; trap: `--wasi-sysroot` + `--wamr-bin` are required
+  even for an SMLMicro-only `--impls`: pass empty dirs). `--bg` = dir of
+  Benchmarks Game program pages (`BG_PAGES` in `run.rb`: file name +
+  SHA-256; fetched to `/Volumes/Optaine/smlmicro-sources/bench/bg/`):
+  binary-trees' Erlang program under BEAM (`beam`; record the install's
+  flavor, `erlang:system_info(emu_flavor)`: an install has one, and
+  `-emu_flavor` names only that one) + OCaml program as bytecode
+  (`ocamlrun`); source = page's first
+  `<pre>`, value = sum of its `check:` lines. Reader tests: `make check
+  C=bench` (`bench/test_run.rb`). Reports value per unit
   of work by difference: (t(large) - t(small)) / (W(large) - W(small)), so
   startup + image load cancel; a non-positive difference in any measure = failed; unit +
   check value = the `- Harness:` line
@@ -3495,7 +3504,8 @@ Run from repo root.
   rounds run under the host's counter tool, user-mode instructions +
   cycles both recorded, tables add IPC; FreeBSD `pmcstat -p EV -p EV -o F
   --` (events from `pmccontrol -L`; p620 AMD Zen 3: `ex_ret_instr,usr`,
-  `ls_not_halted_cyc,usr`), Linux `perf stat -x , -e
+  `ls_not_halted_cyc,usr`; a run past the 5 s print interval writes
+  several count lines, each incremental: the reader sums them), Linux `perf stat -x , -e
   instructions:u,cycles:u` (untested), macOS = every cell unsupported.
   Trap: pmcstat exits 0 whatever its command did, so exit status comes
   from the uncounted warm-up/calibration runs at the same counts. `--cpu`
@@ -3546,7 +3556,11 @@ Run from repo root.
   tree. On p620 the same pins are built there (traps: WAMR's `freebsd`
   platform lacks darwin's reference-types default, so pass
   `-DWAMR_BUILD_REF_TYPES=1` or every clang 23 module is refused, and it
-  forces software bound checks; clang23 has no wasm32 builtins, so the
-  sweep uses a copy of its binary beside a resource dir holding
-  Homebrew wasi-runtimes' `libclang_rt.builtins.a`; no wasm3, wamrc,
-  LuaJIT, QuickJS, Lua 5.5 there).
+  forces software bound checks; clang23's wasm32 builtins come from port
+  `devel/wasi-compiler-rt23`, so `--clang /usr/local/bin/clang23` builds
+  wasm directly; engines from ports `lang/lua55`, `lang/luajit`,
+  `lang/quickjs`; QuickJS-ng from its release source, as the port
+  conflicts with `lang/quickjs` (both install `qjs`); BEAM =
+  `/usr/local/lib/erlang29` (JIT flavor only); OCaml from the opam switch;
+  no wasm3 (port 0.5.0 refuses clang 23 modules; 0.9.0 does not build
+  there as is) and no wamrc: tracker `p620_bench_missing_engines`).
