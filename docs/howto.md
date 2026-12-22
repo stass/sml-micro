@@ -893,7 +893,8 @@ each test's comment names its seed).
   = pattern vars @ gives; tree `Step {step; gives; next}` = leaves for
   its one subtree (nothing makes one yet); a view's length leaf takes
   `Pat_length {bound = Exactly|At_least; subject = Bytes_view|Bits_view}`:
-  made from `Pat_bits` by `Bit_rule`; never a switch, first row's pattern = two-way `Guard` (gives none),
+  made from `Pat_bits` by `Bit_rule`; never a switch, first row's pattern = a tree `Test {test; pass; fail}` (one bool, gives
+  none; `Guard` = a copy of a rule's guard only),
   each column keeps `lengths` (least, most, excluded) and every row's
   length pattern decided by arithmetic (`decide`; bytes = multiples of
   8); trap: a test that knew less leaves a path no row covers = the
@@ -1283,7 +1284,8 @@ each test's comment names its seed).
   Bit code (sharing off, the only setting) = `core/bit_rule.ml`,
   `Bit_rule.program`, first step of `Match_compile.program`, every rule
   at any depth before any tree (so a guard's copy counts the code of the
-  bit patterns inside it toward the limit): `Pat_bits` -> `Pat_length` (wildcard at 0); `Bit_test.tested`
+  bit patterns inside it toward the limit; what loads, cuts and compares
+  = `core/bit_code.ml`): `Pat_bits` -> `Pat_length` (wildcard at 0); `Bit_test.tested`
   false + no source guard -> loads + cuts start the body (no guard: a
   guard there leaves a `false` subtree no row covers); else the rule's
   guard walks every field (`take_fields`, CPS: each `check` a `Match` on

@@ -15,6 +15,7 @@ let rec tree_guards (tree : Core_ir.tree) =
       @ Option.fold ~none:[] ~some:tree_guards default
   | Guard { guard = { test; gives = _ }; pass; fail } ->
       (test :: tree_guards pass) @ tree_guards fail
+  | Test { test; pass; fail } -> (test :: tree_guards pass) @ tree_guards fail
   | Step { step; gives = _; next } -> step :: tree_guards next
 
 and case_tree (case : Core_ir.case) =
@@ -28,7 +29,8 @@ let rec tree_operands (tree : Core_ir.tree) =
   | Switch { subject; cases; default } ->
       (subject :: List.concat_map (fun case -> tree_operands (case_tree case)) cases)
       @ Option.fold ~none:[] ~some:tree_operands default
-  | Guard { guard = _; pass; fail } -> tree_operands pass @ tree_operands fail
+  | Guard { guard = _; pass; fail } | Test { test = _; pass; fail } ->
+      tree_operands pass @ tree_operands fail
   | Step { step = _; gives = _; next } -> tree_operands next
 
 let sub_blocks (c : Core_ir.computation) =

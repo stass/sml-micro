@@ -20,220 +20,17 @@ end)
 
 module Source_map = Map.Make (Value_var)
 
-(* The bindings of the block being built, last first. *)
-type builder = { mutable rev_bindings : Core_ir.binding list }
-
-let block build : Core_ir.block =
-  let builder = { rev_bindings = [] } in
-  let result = build builder in
-  { bindings = List.rev builder.rev_bindings; result }
-
-let append builder bindings =
-  builder.rev_bindings <- List.rev_append bindings builder.rev_bindings
-
-(* What a guard results in where a check fails: the types of its leaves,
-   and [false] followed by a value for each leaf it gives, which nothing
-   reads. *)
-type failure = { leaves : Core_type.leaf list; failed : Core_ir.operand list }
-
-(* The rule being expanded: [failure] is its guard's, none for a rule
-   that makes no check. *)
-type cx = { names : Core_name.supply; failure : failure option }
-
-(* Computations *)
-
-let integer_constant integer value : Core_ir.operand = Constant (Integer { integer; value })
-
-let int_constant integer value = integer_constant integer (Exact.of_int value)
-
-let define cx builder name span leaves computation : Core_ir.operand list =
-  let defined = List.map (fun leaf -> Core_name.var cx.names name leaf span) leaves in
-  builder.rev_bindings <- { Core_ir.defined; computation; span } :: builder.rev_bindings;
-  List.map (fun var -> Core_ir.Var var) defined
-
-(* The one leaf, of type [leaf], that [computation] defines. *)
-let computed cx builder span leaf computation =
-  match define cx builder "bits" span [ leaf ] computation with
-  | [ operand ] -> operand
-  | [] | _ :: _ :: _ -> Internal_error.at span "a computation of other than one leaf"
-
-let arithmetic cx builder span integer operation left right =
-  computed cx builder span (Integer integer)
-    (Operation { operation = Arithmetic operation; at = Integer integer; left; right })
-
-let ordering cx builder span integer ordering left right =
-  computed cx builder span Bool
-    (Operation { operation = Ordering ordering; at = Integer integer; left; right })
-
-let equality cx builder span integer equality left right =
-  computed cx builder span Bool
-    (Operation { operation = Equality equality; at = Integer integer; left; right })
-
-let bitwise cx builder span integer operation left right =
-  computed cx builder span (Integer integer)
-    (Integer_operation { operation; at = integer; left; right })
-
-(* [operand], of type [from], as an [into]: its low bits, which are the
-   same number wherever [into] holds it. *)
-let low_bits cx builder span ~from ~into operand =
-  if from = into then operand
-  else
-    computed cx builder span (Integer into)
-      (Convert { from = Integer from; into = Integer into; misfit = Keep_low_bits; operand })
-
-let shift cx builder span integer operation operand count =
-  if count = 0 then operand
-  else bitwise cx builder span integer operation operand (int_constant U32 count)
-
-(* The low [count] bytes of [operand] in reverse order, zeros above them. *)
-let reverse_bytes cx builder span integer ~count operand =
-  computed cx builder span (Integer integer) (Reverse_bytes { at = integer; count; operand })
-
-(* [k builder] where [condition] holds; where it does not, the guard gives
-   [false]. *)
-let check cx builder span condition k =
-  match cx.failure with
-  | None -> Internal_error.at span "a bit check in a rule that makes none"
-  | Some { leaves; failed } ->
-      let rule value body : Core_ir.rule =
-        { patterns = [ Pat_constant (Bool value) ]; guard = None; body }
-      in
-      define cx builder "checked" span leaves
-        (Match
-           {
-             subjects = [ condition ];
-             rules = [ rule true (block k); rule false (block (fun _ -> failed)) ];
-           })
-
-(* Values of fields *)
-
-let bits_of integer = (Types.integer_form integer).bits
-
-(* The signed integer type of a window value's width. *)
-let signed_of (integer : Types.integer) : Types.integer =
-  match integer with
-  | U32 -> I32
-  | U64 -> I64
-  | I8 | I16 | I32 | I64 | U8 | U16 ->
-      Internal_error.unlocated "a window value of other than u32 or u64"
-
-let power_of_two exponent = Exact.shift_left (Exact.of_int 1) exponent
-
-(* The value whose low [width] bits are set. *)
-let low_ones width = Exact.subtract (power_of_two width) (Exact.of_int 1)
-
-(* Whether a field's bytes stand in the input in reverse order. *)
-let reversed ~width (endian : Ast.endian) =
-  match endian with Little_endian -> width >= 16 | Big_endian -> false
-
-(* [value]'s low [count] bytes in reverse order, as the byte reversal
-   gives them. *)
-let reversed_bytes value count =
-  let byte k =
-    match Exact.floor_divide value (power_of_two (8 * k)) with
-    | Some above -> (
-        match Exact.floor_modulo above (Exact.of_int 256) with
-        | Some byte -> byte
-        | None -> Internal_error.unlocated "a byte of no value")
-    | None -> Internal_error.unlocated "a byte of no value"
-  in
-  List.fold_left
-    (fun reversed k -> Exact.add (Exact.shift_left reversed 8) (byte k))
-    Exact.zero (List.init count Fun.id)
-
-(* The bits a field of [width] bits holds where its value is [value]:
-   its two's-complement pattern, its bytes reversed for a little-endian
-   field of more than one byte. *)
-let field_bits ~width ~endian value =
-  let pattern =
-    match Exact.floor_modulo value (power_of_two width) with
-    | Some pattern -> pattern
-    | None -> Internal_error.unlocated "a field's bits of no value"
-  in
-  if reversed ~width endian then reversed_bytes pattern (width / 8) else pattern
-
-(* A window's value, the type it is loaded at and its width in bits. *)
-type loaded = { value : Core_ir.operand; at : Types.integer; window_width : int }
-
-(* The field of [width] bits at [distance] bits from the start of
-   [loaded], as the integer it binds: shifted to the bottom, its bytes
-   reversed if it is little endian, then reduced to its width, with its
-   sign where it has one. *)
-let cut_field cx builder span loaded ~distance ~width ~signed ~endian =
-  let window = loaded.at in
-  let target = Bit_layout_check.field_integer ~signed ~width in
-  let bottom =
-    shift cx builder span window Shift_right_logical loaded.value
-      (loaded.window_width - distance - width)
-  in
-  (* A reversal leaves zeros above the field's bytes. *)
-  let ordered, clear_above =
-    if reversed ~width endian then
-      (reverse_bytes cx builder span window ~count:(width / 8) bottom, true)
-    else (bottom, distance = 0)
-  in
-  if bits_of target = width then low_bits cx builder span ~from:window ~into:target ordered
-  else if not signed then
-    let masked =
-      if clear_above then ordered
-      else bitwise cx builder span window And ordered (integer_constant window (low_ones width))
-    in
-    low_bits cx builder span ~from:window ~into:target masked
-  else
-    let signed_window = signed_of window in
-    let spare = bits_of window - width in
-    let raised =
-      shift cx builder span signed_window Shift_left
-        (low_bits cx builder span ~from:window ~into:signed_window ordered)
-        spare
-    in
-    low_bits cx builder span ~from:signed_window ~into:target
-      (shift cx builder span signed_window Shift_right_arithmetic raised spare)
-
-(* Places *)
-
-(* Where a field starts in its subject: [delta] bits after [anchor], an
-   [i64] computed at run time from a width known only then, or after the
-   subject's start where there is none. *)
-type place = { anchor : Core_ir.operand option; delta : int }
-
 (* A field's width: known before the match runs, an [i64] computed at run
    time, or the rest of the subject. *)
 type width = Static_width of int | Computed_width of Core_ir.operand | Rest
 
-(* The position [place] names, an [i64]. *)
-let position cx builder span { anchor; delta } =
-  match anchor with
-  | None -> int_constant I64 delta
-  | Some anchor when delta = 0 -> anchor
-  | Some anchor -> arithmetic cx builder span I64 Add anchor (int_constant I64 delta)
-
-(* [place] as an [int], made only where the place is present, so it
-   fits. *)
-let int_position cx builder span place =
-  match place.anchor with
-  | None -> int_constant I32 place.delta
-  | Some _ -> low_bits cx builder span ~from:I64 ~into:I32 (position cx builder span place)
-
-(* The bit offset in the subject's owner of [place], an [int], made only
-   where the place is present.  One checked addition to the subject's
-   offset, none at the subject's start. *)
-let owner_offset cx builder span ~offset place =
-  match place with
-  | { anchor = None; delta = 0 } -> offset
-  | { anchor = None | Some _; delta = _ } ->
-      arithmetic cx builder span I32 Add offset (int_position cx builder span place)
-
 (* The walk of one pattern *)
-
-(* A field as typing left it and as the core program names it. *)
-type field = { written : Bit_pattern.field; named : Core_ir.bit_field }
 
 (* A pattern as its walk reads it: [length64] is the subject's length as
    an [i64], where some place is computed at run time. *)
 type subject = {
   pattern : Core_ir.bit_pattern;
-  fields : field array;
+  fields : Bit_code.field array;
   windows : Bit_windows.t list;
   length64 : Core_ir.operand option;
 }
@@ -244,7 +41,7 @@ type subject = {
 type view = {
   offset : Core_name.var option;
   length : Core_name.var option;
-  place : place;
+  place : Bit_code.place;
   width : width;
 }
 
@@ -258,15 +55,10 @@ type walk = {
   views : view list;
 }
 
-let integer_format span (field : field) =
-  match field.written.format with
-  | Bit_integer { signed; width; endian } -> (signed, width, endian)
-  | Bit_run _ -> Internal_error.at span "an integer field expected of a run"
-
 (* The integer type that the field binding [var] binds, which a size
    reads. *)
 let binder_integer subject var =
-  let binds field =
+  let binds (field : Bit_code.field) =
     match field.written.term with
     | Bit_bind { var = bound; ty = _ } -> Value_var.equal bound var
     | Bit_skip | Bit_literal _ | Bit_pin _ -> false
@@ -274,7 +66,7 @@ let binder_integer subject var =
   let span = subject.pattern.span in
   match List.find_opt binds (Array.to_list subject.fields) with
   | Some field ->
-      let signed, width, _ = integer_format span field in
+      let signed, width, _ = Bit_code.integer_format span field in
       Bit_layout_check.field_integer ~signed ~width
   | None -> Internal_error.at span "a size names no field"
 
@@ -284,30 +76,32 @@ let binder_integer subject var =
    the size's check. *)
 let rec size_value cx subject walk (size : Bit_pattern.size) k builder =
   let span = subject.pattern.span in
-  let least, greatest = (Exact.negate (power_of_two 31), low_ones 31) in
+  let least, greatest = (Exact.negate (Bit_code.power_of_two 31), Bit_code.low_ones 31) in
   let within value k builder =
-    check cx builder span
-      (ordering cx builder span I64 Greater_or_equal value (integer_constant I64 least))
+    Bit_code.check cx builder span
+      (Bit_code.ordering cx builder span I64 Greater_or_equal value
+         (Bit_code.integer_constant I64 least))
       (fun builder ->
-        check cx builder span
-          (ordering cx builder span I64 Less_or_equal value (integer_constant I64 greatest))
+        Bit_code.check cx builder span
+          (Bit_code.ordering cx builder span I64 Less_or_equal value
+             (Bit_code.integer_constant I64 greatest))
           (k value))
   in
   match size with
-  | Literal value -> k (integer_constant I64 value) builder
+  | Literal value -> k (Bit_code.integer_constant I64 value) builder
   | Name var -> (
       match Source_map.find_opt var walk.values with
       | Some value -> (
           let integer = binder_integer subject var in
           let widened builder =
-            k (low_bits cx builder span ~from:integer ~into:I64 value) builder
+            k (Bit_code.low_bits cx builder span ~from:integer ~into:I64 value) builder
           in
           match integer with
           | I8 | I16 | I32 | U8 | U16 -> widened builder
           | U32 | U64 ->
-              check cx builder span
-                (ordering cx builder span integer Less_or_equal value
-                   (integer_constant integer greatest))
+              Bit_code.check cx builder span
+                (Bit_code.ordering cx builder span integer Less_or_equal value
+                   (Bit_code.integer_constant integer greatest))
                 widened
           | I64 -> within value k builder)
       | None -> (
@@ -318,21 +112,22 @@ let rec size_value cx subject walk (size : Bit_pattern.size) k builder =
           | None -> Internal_error.at span "a size's name with no value"
           | Some (_, value) ->
               if Exact.compare value least >= 0 && Exact.compare value greatest <= 0 then
-                k (integer_constant I64 value) builder
+                k (Bit_code.integer_constant I64 value) builder
               else
-                check cx builder span
+                Bit_code.check cx builder span
                   (Constant (Bool false))
-                  (k (integer_constant I64 Exact.zero))))
+                  (k (Bit_code.integer_constant I64 Exact.zero))))
   | Operation { operator; left; right } ->
       size_value cx subject walk left
         (fun left ->
           size_value cx subject walk right (fun right builder ->
               let result operation builder =
-                within (arithmetic cx builder span I64 operation left right) k builder
+                within (Bit_code.arithmetic cx builder span I64 operation left right) k builder
               in
               let divided operation =
-                check cx builder span
-                  (equality cx builder span I64 Not_equal_to right (int_constant I64 0))
+                Bit_code.check cx builder span
+                  (Bit_code.equality cx builder span I64 Not_equal_to right
+                     (Bit_code.int_constant I64 0))
                   (result operation)
               in
               match operator with
@@ -343,117 +138,20 @@ let rec size_value cx subject walk (size : Bit_pattern.size) k builder =
               | Size_mod -> divided Floor_modulo))
         builder
 
-(* [k builder] where [pin], of the type [integer], is a value of a field
-   of [width] bits and its signedness. *)
-let fits cx builder span pin integer ~signed ~width k =
-  let bounded builder operation bound k =
-    check cx builder span
-      (ordering cx builder span integer operation pin (integer_constant integer bound))
-      k
-  in
-  if width = bits_of integer then k builder
-  else if not signed then bounded builder Less_or_equal (low_ones width) k
-  else
-    bounded builder Greater_or_equal
-      (Exact.negate (power_of_two (width - 1)))
-      (fun builder -> bounded builder Less_or_equal (low_ones (width - 1)) k)
-
-(* [k builder] where the run of adjacent literal and pin fields [run] of
-   the window [loaded] holds what they require: one comparison of the
-   run's bits with the bits its literals and pins make, after each pin is
-   found to fit its field, so that a pin outside its field's range
-   matches nothing.  [run] is the index and the distance of each field,
-   the first of them first. *)
-let compare_run cx builder subject loaded ~first run k =
-  let window = loaded.at in
-  let span = subject.fields.(fst first).written.term_span in
-  let format j = integer_format span subject.fields.(j) in
-  let first_distance = snd first in
-  let run_end =
-    List.fold_left
-      (fun _ (j, distance) ->
-        let _, width, _ = format j in
-        distance + width)
-      first_distance run
-  in
-  let compare literals pins builder =
-    let required =
-      List.fold_left
-        (fun required pin -> bitwise cx builder span window Or required pin)
-        (integer_constant window literals) pins
-    in
-    let bits =
-      shift cx builder span window Shift_right_logical loaded.value (loaded.window_width - run_end)
-    in
-    let bits =
-      if first_distance = 0 then bits
-      else
-        bitwise cx builder span window And bits
-          (integer_constant window (low_ones (run_end - first_distance)))
-    in
-    check cx builder span (equality cx builder span window Equal_to bits required) k
-  in
-  (* The bits of [pin], a value of its field, as the window holds them,
-     at the bottom. *)
-  let pin_bits builder pin integer ~width ~endian =
-    let bits = low_bits cx builder span ~from:integer ~into:window pin in
-    if reversed ~width endian then reverse_bytes cx builder span window ~count:(width / 8) bits
-    else if width = bits_of window then bits
-    else bitwise cx builder span window And bits (integer_constant window (low_ones width))
-  in
-  (* The required bits: those of the literals as one constant, and each
-     pin's, in place. *)
-  let rec required literals pins members builder =
-    match members with
-    | [] -> compare literals pins builder
-    | (j, distance) :: rest -> (
-        let signed, width, endian = format j in
-        let above = run_end - distance - width in
-        match (subject.fields.(j).written.term, subject.fields.(j).named) with
-        | Bit_literal { negative; magnitude }, _ ->
-            let value = Exact.of_unsigned_int64 magnitude in
-            let value = if negative then Exact.negate value else value in
-            let placed = Exact.shift_left (field_bits ~width ~endian value) above in
-            required (Exact.add literals placed) pins rest builder
-        | Bit_pin _, Pinned pin ->
-            let integer = Bit_layout_check.field_integer ~signed ~width in
-            fits cx builder span pin integer ~signed ~width (fun builder ->
-                let bits = pin_bits builder pin integer ~width ~endian in
-                required literals
-                  (shift cx builder span window Shift_left bits above :: pins)
-                  rest builder)
-        | (Bit_pin _ | Bit_bind _ | Bit_skip), (No_leaf | Value _ | View _ | Pinned _) ->
-            Internal_error.at span "a run of other than literals and pins")
-  in
-  required Exact.zero [] run builder
-
-let is_content field =
-  match field.written.term with
-  | Bit_literal _ | Bit_pin _ -> true
-  | Bit_bind _ | Bit_skip -> false
-
 (* [k walk builder] once [window], which starts at [start], is loaded, in
    one step, each field it holds bound, and each run of adjacent literal
    and pin fields compared with what its fields require as one value. *)
-let load_window cx subject (window : Bit_windows.t) start walk k builder =
+let take_window cx subject (window : Bit_windows.t) start walk k builder =
   let { Core_ir.span; owner; offset; _ } = subject.pattern in
-  let base, displacement =
-    if start.delta <= Isa.window_displacement_max then
-      (owner_offset cx builder span ~offset { start with delta = 0 }, start.delta)
-    else (owner_offset cx builder span ~offset start, 0)
+  let loaded =
+    Bit_code.load_window cx builder span ~owner ~offset ~width:window.width start
   in
-  let window_width = window.width in
-  let at = Core_ir.window_integer window_width in
-  let value =
-    computed cx builder span (Integer at)
-      (Load_window { owner; offset = base; width = window_width; displacement })
-  in
-  let loaded = { value; at; window_width } in
   (* The adjacent content fields of [members] that follow the field [j],
      and the members after them. *)
   let rec run_after j members =
     match members with
-    | ((next, _) as member) :: rest when next = j + 1 && is_content subject.fields.(next) ->
+    | ((next, _) as member) :: rest
+      when next = j + 1 && Bit_code.is_content subject.fields.(next) ->
         let run, after = run_after next rest in
         (member :: run, after)
     | _ :: _ | [] -> ([], members)
@@ -467,10 +165,15 @@ let load_window cx subject (window : Bit_windows.t) start walk k builder =
         match field.written.term with
         | Bit_literal _ | Bit_pin _ ->
             let run, rest = run_after j rest in
-            compare_run cx builder subject loaded ~first (first :: run) (each rest walk)
+            let run =
+              List.map (fun (j, distance) -> (subject.fields.(j), distance)) (first :: run)
+            in
+            Bit_code.compare_run cx builder loaded run (each rest walk)
         | Bit_bind { var; ty = _ } ->
-            let signed, width, endian = integer_format span field in
-            let value = cut_field cx builder span loaded ~distance ~width ~signed ~endian in
+            let signed, width, endian = Bit_code.integer_format span field in
+            let value =
+              Bit_code.cut_field cx builder span loaded ~distance ~width ~signed ~endian
+            in
             let bound =
               match field.named with
               | Value named -> Core_map.add named value walk.bound
@@ -488,14 +191,14 @@ let made_view cx builder { Core_ir.span; offset; length; _ } bound view =
     match named with None -> bound | Some var -> Core_map.add var (value ()) bound
   in
   bound
-  |> bind view.offset (fun () -> owner_offset cx builder span ~offset view.place)
+  |> bind view.offset (fun () -> Bit_code.owner_offset cx builder span ~offset view.place)
   |> bind view.length (fun () ->
          match view.width with
-         | Static_width width -> int_constant I32 width
-         | Computed_width width -> low_bits cx builder span ~from:I64 ~into:I32 width
+         | Static_width width -> Bit_code.int_constant I32 width
+         | Computed_width width -> Bit_code.low_bits cx builder span ~from:I64 ~into:I32 width
          | Rest ->
-             arithmetic cx builder span I32 Subtract length
-               (int_position cx builder span view.place))
+             Bit_code.arithmetic cx builder span I32 Subtract length
+               (Bit_code.int_position cx builder span view.place))
 
 (* [k bound builder] once every field of [subject] that the rule reads is
    taken and every check of [subject] beyond its length has passed.
@@ -514,19 +217,19 @@ let take_fields cx subject bound k builder =
   (* [k builder] where [condition builder at length64] holds, [at] the
      position of [place]; at once in the static prefix, whose presence the
      length pattern establishes. *)
-  let reaching condition place k builder =
+  let reaching condition (place : Bit_code.place) k builder =
     match (place.anchor, subject.length64) with
     | None, _ -> k builder
     | Some _, Some length64 ->
-        let at = position cx builder span place in
-        check cx builder span (condition builder at length64) k
+        let at = Bit_code.position cx builder span place in
+        Bit_code.check cx builder span (condition builder at length64) k
     | Some _, None -> Internal_error.at span "a place computed at run time in a static layout"
   in
   let present place =
-    reaching (fun builder -> ordering cx builder span I64 Less_or_equal) place
+    reaching (fun builder -> Bit_code.ordering cx builder span I64 Less_or_equal) place
   in
   let at_end place =
-    reaching (fun builder -> equality cx builder span I64 Equal_to) place
+    reaching (fun builder -> Bit_code.equality cx builder span I64 Equal_to) place
   in
   let starts_checked j =
     List.exists
@@ -539,10 +242,12 @@ let take_fields cx subject bound k builder =
   let aligned j place k builder =
     if starts_checked j then
       let phase =
-        bitwise cx builder span I64 And (position cx builder span place) (int_constant I64 7)
+        Bit_code.bitwise cx builder span I64 And
+          (Bit_code.position cx builder span place)
+          (Bit_code.int_constant I64 7)
       in
-      check cx builder span
-        (equality cx builder span I64 Equal_to phase (int_constant I64 0))
+      Bit_code.check cx builder span
+        (Bit_code.equality cx builder span I64 Equal_to phase (Bit_code.int_constant I64 0))
         k
     else k builder
   in
@@ -559,7 +264,7 @@ let take_fields cx subject bound k builder =
         { walk with views = { offset; length; place; width } :: walk.views }
     | No_leaf | Value _ | Pinned _ -> walk
   in
-  let rec take j place walk builder =
+  let rec take j (place : Bit_code.place) walk builder =
     if j = Array.length subject.fields then at_end place (finish walk) builder
     else
       aligned j place
@@ -584,36 +289,39 @@ let take_fields cx subject bound k builder =
       match max with
       | None -> k builder
       | Some max ->
-          check cx builder span
-            (ordering cx builder span I64 Less_or_equal size (int_constant I64 max))
+          Bit_code.check cx builder span
+            (Bit_code.ordering cx builder span I64 Less_or_equal size
+               (Bit_code.int_constant I64 max))
             k
     in
-    check cx builder span
-      (ordering cx builder span I64 Greater_or_equal size (int_constant I64 0))
+    Bit_code.check cx builder span
+      (Bit_code.ordering cx builder span I64 Greater_or_equal size (Bit_code.int_constant I64 0))
       (bounded (fun builder ->
            let width =
              match run with
-             | Bytes_run -> arithmetic cx builder span I64 Multiply size (int_constant I64 8)
+             | Bytes_run ->
+                 Bit_code.arithmetic cx builder span I64 Multiply size
+                   (Bit_code.int_constant I64 8)
              | Bits_run | Pad_run -> size
            in
            k width builder))
   (* Field [j] at [place], of [width]: the window it ends loaded, its view
      noted, then the next field. *)
-  and taken j place width walk builder =
-    let next =
+  and taken j (place : Bit_code.place) width walk builder =
+    let next : Bit_code.place =
       match width with
       | Static_width width -> { place with delta = place.delta + width }
       | Computed_width width ->
-          let start = position cx builder span place in
-          { anchor = Some (arithmetic cx builder span I64 Add start width); delta = 0 }
+          let start = Bit_code.position cx builder span place in
+          { anchor = Some (Bit_code.arithmetic cx builder span I64 Add start width); delta = 0 }
       | Rest -> Internal_error.at span "a field after the rest"
     in
     let onward walk = take (j + 1) next (viewed j place width walk) in
     match List.find_opt (fun window -> Bit_windows.last window = j) subject.windows with
     | None -> onward walk builder
     | Some window ->
-        let start = { next with delta = next.delta - window.width } in
-        present next (load_window cx subject window start walk onward) builder
+        let start = { next with Bit_code.delta = next.delta - window.width } in
+        present next (take_window cx subject window start walk onward) builder
   in
   take 0 { anchor = None; delta = 0 } { bound; values = Source_map.empty; views = [] } builder
 
@@ -624,7 +332,9 @@ let subject_of cx builder (pattern : Core_ir.bit_pattern) =
   let layout = pattern.layout in
   let fields =
     Array.of_list
-      (List.map2 (fun written named -> { written; named }) layout.fields pattern.fields)
+      (List.map2
+         (fun written named : Bit_code.field -> { written; named })
+         layout.fields pattern.fields)
   in
   let read_by_sizes =
     List.concat_map
@@ -648,7 +358,7 @@ let subject_of cx builder (pattern : Core_ir.bit_pattern) =
   in
   let length64 =
     if List.exists computed_width (List.init (Array.length fields) Fun.id) then
-      Some (low_bits cx builder pattern.span ~from:I32 ~into:I64 pattern.length)
+      Some (Bit_code.low_bits cx builder pattern.span ~from:I32 ~into:I64 pattern.length)
     else None
   in
   { pattern; fields; windows = Bit_windows.divide layout ~has_value; length64 }
@@ -702,11 +412,11 @@ let guard_of names patterns (guard : Core_ir.guard option) given : Core_ir.guard
   let gives = own @ given in
   let unread var : Core_ir.operand =
     match Core_name.var_type var with
-    | Integer integer -> integer_constant integer Exact.zero
+    | Integer integer -> Bit_code.integer_constant integer Exact.zero
     | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
         Internal_error.at (Core_name.var_span var) "a guard over bits gives other than an integer"
   in
-  let failure =
+  let failure : Bit_code.failure =
     {
       leaves = Bool :: List.map Core_name.var_type gives;
       failed = Constant (Bool false) :: List.map unread gives;
@@ -718,11 +428,11 @@ let guard_of names patterns (guard : Core_ir.guard option) given : Core_ir.guard
     | Some { test; gives = _ } ->
         let free var = Option.value (Core_map.find_opt var bound) ~default:(Core_ir.Var var) in
         let test = Core_ir.copy_block names test ~free ~step:ignore in
-        append builder test.bindings;
+        Bit_code.append builder test.bindings;
         test.result
   in
   let test =
-    block
+    Bit_code.block
       (take_all { names; failure = Some failure } patterns Core_map.empty (fun bound builder ->
            let passed = passed bound builder in
            passed @ List.map (value_of bound) given))
@@ -757,10 +467,10 @@ let body_of names patterns (body : Core_ir.block) =
         span;
       }
   in
-  block
+  Bit_code.block
     (take_all { names; failure = None } patterns Core_map.empty (fun bound builder ->
-         builder.rev_bindings <- List.map (renamed bound) builder.rev_bindings;
-         append builder body.bindings;
+         Bit_code.map_bindings builder (renamed bound);
+         Bit_code.append builder body.bindings;
          body.result))
 
 (* [rule] with its own bit patterns made code; those of the matches inside

@@ -1002,6 +1002,10 @@ and check_tree cx scope span ~joins (tree : Core_ir.tree) =
       let passed = check_guard cx scope span guard in
       check_tree cx passed span ~joins pass;
       check_tree cx scope span ~joins fail
+  | Test { test; pass; fail } ->
+      check_block cx scope span ~result_types:[ Bool ] test;
+      check_tree cx scope span ~joins pass;
+      check_tree cx scope span ~joins fail
   | Step { step; gives; next } ->
       check_block cx scope span ~result_types:(given_types span gives) step;
       List.iter (define cx) gives;

@@ -344,7 +344,7 @@ let every_value ?(guarded = false) ~ty ~literal ~call () =
           };
       ] ) ->
       Alcotest.(check int) "cases" 255 (List.length cases)
-  | _, ([] | (Jump _ | Switch _ | Guard _ | Step _) :: _) ->
+  | _, ([] | (Jump _ | Switch _ | Guard _ | Test _ | Step _) :: _) ->
       Alcotest.fail "the default is not the last value's subtree"
 
 let every_u8 ?guarded () =
@@ -623,7 +623,7 @@ let first_match objects ~passes (rules : Core_ir.rule list) values =
 let guarded_rule (pass : Core_ir.tree) =
   match pass with
   | Jump { join; _ } -> join
-  | Switch _ | Guard _ | Step _ -> Alcotest.fail "a guard that passes selects no rule"
+  | Switch _ | Guard _ | Test _ | Step _ -> Alcotest.fail "a guard that passes selects no rule"
 
 let lookup env var =
   match List.find_opt (fun (v, _) -> Core_name.same_var v var) env with
@@ -651,83 +651,52 @@ let length_leaves subjects (rules : Core_ir.rule list) =
     subjects
   |> List.filter_map (function Core_ir.Var var -> Some var | Constant _ -> None)
 
-(* The pass's own two-way test of a view's length, where [guard] is one:
-   a guard that gives nothing and whose test is one comparison, [=] or
-   [>=], of a leaf for which [lengths] holds with an integer constant.
-   It is [Some (leaf, passes)], [passes value] whether the length [value]
-   passes the test.  Any other guard is a copy of a rule's guard. *)
-let length_comparison lengths (guard : Core_ir.guard) =
-  let compared (operation : Infix.operation) =
+(* What [test], a block of comparisons of integers, results in. *)
+let holds env (test : Core_ir.block) =
+  let integer operand =
+    match value env operand with
+    | Core_ir.Integer { value; _ } -> value
+    | Float _ | Bool _ | Char _ | Constructed _ | Object _ ->
+        Alcotest.fail "a test compares a value that is no integer"
+  in
+  let compared (operation : Infix.operation) order =
     match operation with
-    | Equality Equal_to -> Some Exact.equal
-    | Ordering Greater_or_equal ->
-        Some (fun value length -> Exact.compare value length >= 0)
-    | Equality Not_equal_to
-    | Ordering (Less_than | Greater_than | Less_or_equal)
-    | Arithmetic _ ->
-        None
+    | Equality Equal_to -> order = 0
+    | Equality Not_equal_to -> order <> 0
+    | Ordering Less_than -> order < 0
+    | Ordering Greater_than -> order > 0
+    | Ordering Less_or_equal -> order <= 0
+    | Ordering Greater_or_equal -> order >= 0
+    | Arithmetic _ -> Alcotest.fail "a test of the tree computes a number"
   in
-  let leaf (operand : Core_ir.operand) =
-    match operand with
-    | Var var when lengths var -> Some var
-    | Var _ | Constant _ -> None
+  let run env ({ defined; computation; span = _ } : Core_ir.binding) =
+    match (defined, computation) with
+    | [ matched ], Operation { operation; left; right; at = _ } ->
+        let holds = compared operation (Exact.compare (integer left) (integer right)) in
+        (matched, Core_ir.Bool holds) :: env
+    | ( _,
+        ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
+        | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+        | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _
+        | Match _ | Decide _ | Fn _ | Call_value _ | Call_with_environment _
+        | Region_block _ ) ) ->
+        Alcotest.fail "a test of the tree is more than comparisons"
   in
-  let integer (operand : Core_ir.operand) =
-    match operand with
-    | Constant (Integer { value; _ }) -> Some value
-    | Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) | Var _ ->
-        None
-  in
-  let as_length_test operation left right =
-    match (compared operation, leaf left, integer right) with
-    | Some compared, Some leaf, Some length ->
-        let passes (value : Core_ir.constant) =
-          match value with
-          | Integer { value; _ } -> compared value length
-          | Float _ | Bool _ | Char _ | Constructed _ | Object _ ->
-              Alcotest.fail "a length that is not an integer"
-        in
-        Some (leaf, passes)
-    | (Some _ | None), (Some _ | None), (Some _ | None) -> None
-  in
-  let is_result matched (operand : Core_ir.operand) =
-    match operand with
-    | Var result -> Core_name.same_var matched result
-    | Constant _ -> false
-  in
-  match guard with
-  | {
-   gives = [];
-   test =
-     {
-       bindings = [ { defined = [ matched ]; computation; _ } ];
-       result = [ result ];
-     };
-  }
-    when is_result matched result -> (
-      match computation with
-      | Operation { operation; left; right; _ } ->
-          as_length_test operation left right
-      | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
-      | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
-      | Freeze _ | Read_element _ | Write_element _ | Length _ | Load_window _
-      | Reverse_bytes _ | Match _ | Decide _ | Fn _ | Call_value _
-      | Call_with_environment _ | Region_block _ ->
-          None)
-  | { gives = _; test = _ } -> None
+  match List.map (value (List.fold_left run env test.bindings)) test.result with
+  | [ Core_ir.Bool holds ] -> holds
+  | []
+  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _) :: _ ->
+      Alcotest.fail "a test of other than one bool"
 
-(* [run objects ~lengths ~passes env tree] is the join point the tree
-   jumps to and the values it passes: the pass's length test of a leaf
-   for which [lengths] holds by its comparison, and a copy of the guard
-   of rule [i] giving [passes i]. *)
-let rec run objects ~lengths ~passes env (tree : Core_ir.tree) =
-  let run = run objects ~lengths ~passes in
+(* [run objects ~passes env tree] is the join point the tree jumps to and
+   the values it passes: a test of the tree's own by what it computes, a
+   copy of the guard of rule [i] giving [passes i]. *)
+let rec run objects ~passes env (tree : Core_ir.tree) =
+  let run = run objects ~passes in
   match tree with
-  | Guard { guard; pass; fail } -> (
-      match length_comparison lengths guard with
-      | Some (leaf, passes_test) ->
-          run env (if passes_test (lookup env leaf) then pass else fail)
-      | None -> run env (if passes (guarded_rule pass) then pass else fail))
+  | Test { test; pass; fail } -> run env (if holds env test then pass else fail)
+  | Guard { guard = _; pass; fail } ->
+      run env (if passes (guarded_rule pass) then pass else fail)
   | Jump { join; arguments } -> (join, List.map (value env) arguments)
   | Step _ -> Alcotest.fail "a step, which no match of these programs makes"
   | Switch { subject; cases; default } -> (
@@ -908,7 +877,7 @@ let differs program subjects (rules : Core_ir.rule list) tree =
     let outcomes = Array.init (List.length rules) (fun _ -> Random.State.bool random) in
     let passes index = outcomes.(index) in
     let objects = program.Core_ir.objects in
-    let join, passed = run objects ~lengths ~passes env tree in
+    let join, passed = run objects ~passes env tree in
     match first_match objects ~passes rules values with
     | Some (rule, bound)
       when Int.equal rule join && List.equal equal_constant bound passed ->
@@ -922,7 +891,8 @@ let differs program subjects (rules : Core_ir.rule list) tree =
    leaves its subtree uses; the tree jumps to every join point. *)
 let rec tested_twice path (tree : Core_ir.tree) =
   match tree with
-  | Guard { pass; fail; _ } -> tested_twice path pass || tested_twice path fail
+  | Guard { pass; fail; _ } | Test { pass; fail; _ } ->
+      tested_twice path pass || tested_twice path fail
   | Step { next; _ } -> tested_twice path next
   | Jump _ -> false
   | Switch { subject; cases; default } ->
@@ -944,8 +914,8 @@ let rec uses var (tree : Core_ir.tree) =
     | Constant _ -> false
   in
   match tree with
-  | Guard _ | Step _ ->
-      (* What a guard's or a step's block reads is lowering's code, which this test
+  | Guard _ | Test _ | Step _ ->
+      (* What a guard's, a test's or a step's block reads is lowering's code, which this test
          does not walk: it is taken to use every leaf. *)
       true
   | Jump { arguments; _ } -> List.exists is_var arguments
@@ -965,7 +935,8 @@ let rec reads_unused (tree : Core_ir.tree) =
         || reads_unused tree
   in
   match tree with
-  | Guard { pass; fail; _ } -> reads_unused pass || reads_unused fail
+  | Guard { pass; fail; _ } | Test { pass; fail; _ } ->
+      reads_unused pass || reads_unused fail
   | Step { next; _ } -> reads_unused next
   | Jump _ -> false
   | Switch { cases; default; _ } ->
@@ -974,7 +945,8 @@ let rec reads_unused (tree : Core_ir.tree) =
 
 let rec jumps acc (tree : Core_ir.tree) =
   match tree with
-  | Guard { pass; fail; _ } -> jumps (jumps acc pass) fail
+  | Guard { pass; fail; _ } | Test { pass; fail; _ } ->
+      jumps (jumps acc pass) fail
   | Step { next; _ } -> jumps acc next
   | Jump { join; _ } -> join :: acc
   | Switch { cases; default; _ } ->
@@ -983,18 +955,12 @@ let rec jumps acc (tree : Core_ir.tree) =
       in
       Option.fold ~none:acc ~some:(jumps acc) default
 
-(* The guard copies of a tree, each with the rule it belongs to: every
-   guard but a two-way test of one of [lengths]. *)
-let rec guard_copies ~lengths acc (tree : Core_ir.tree) =
-  let guard_copies = guard_copies ~lengths in
+(* The guard copies of a tree, each with the rule it belongs to. *)
+let rec guard_copies acc (tree : Core_ir.tree) =
   match tree with
   | Guard { guard; pass; fail } ->
-      let acc =
-        match length_comparison lengths guard with
-        | Some _ -> acc
-        | None -> (guarded_rule pass, guard) :: acc
-      in
-      guard_copies (guard_copies acc pass) fail
+      guard_copies (guard_copies ((guarded_rule pass, guard) :: acc) pass) fail
+  | Test { test = _; pass; fail } -> guard_copies (guard_copies acc pass) fail
   | Step { next; _ } -> guard_copies acc next
   | Jump _ -> acc
   | Switch { cases; default; _ } ->
@@ -1035,16 +1001,6 @@ let compare_programs (source : Core_ir.program) (compiled : Core_ir.program) =
     | (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Fn _ | Call_value _ | Call_with_environment _ | Decide _ | Region_block _), _ -> ()
   and decision ~renamed subjects rules joins tree =
-    (* In a guard's copy every variable is new and [subjects] names none
-       of them, so there every guard shaped as the pass's length test is
-       taken for one: a rule's guard of that shape inside the copy then
-       escapes the comparison with its rule's guard. *)
-    let lengths =
-      if renamed then fun _ -> true
-      else
-        let lengths = length_leaves subjects rules in
-        fun leaf -> List.exists (Core_name.same_var leaf) lengths
-    in
     if List.compare_lengths rules joins <> 0 then report "a rule lost or copied"
     else (
       List.iter2
@@ -1056,7 +1012,7 @@ let compare_programs (source : Core_ir.program) (compiled : Core_ir.program) =
           match (List.nth rules index : Core_ir.rule).guard with
           | Some guard -> block ~renamed:true guard.test copy.Core_ir.test
           | None -> report "a guard of a rule that has none")
-        (guard_copies ~lengths [] tree);
+        (guard_copies [] tree);
       if (not (aliased subjects)) && tested_twice [] tree then
         report "a path tests a variable twice";
       if reads_unused tree then report "a case reads a leaf it does not use";
@@ -1157,9 +1113,7 @@ let rec decisions_of acc (block : Core_ir.block) =
 let copies_in (program : Core_ir.program) =
   List.concat_map
     (fun (func : Core_ir.func) ->
-      List.concat_map
-        (guard_copies ~lengths:(fun _ -> false) [])
-        (decisions_of [] func.body))
+      List.concat_map (guard_copies []) (decisions_of [] func.body))
     program.functions
 
 (* The guard's code appears once on each path that reaches its rule:
@@ -1244,7 +1198,7 @@ let constant_subject () =
               (List.map constant subjects)));
       Alcotest.(check int)
         "the tree" 1
-        (fst (run source.objects ~lengths:(fun _ -> false) ~passes [] tree));
+        (fst (run source.objects ~passes [] tree));
       Alcotest.(check (option string))
         "compared" None
         (compare_programs source program)
@@ -1293,7 +1247,7 @@ let refused_by expected change =
 let first_switch change (tree : Core_ir.tree) : Core_ir.tree =
   match tree with
   | Switch { subject; cases; default } -> change subject cases default
-  | Jump _ | Guard _ | Step _ -> tree
+  | Jump _ | Guard _ | Test _ | Step _ -> tree
 
 let no_default () =
   refused_by Total_switch (fun joins tree ->
@@ -1342,7 +1296,7 @@ let field_out_of_scope () =
           ( { join with join_body = { join.join_body with result = arguments } }
             :: rest,
             tree )
-      | (Jump _ | Switch _ | Guard _ | Step _), _ ->
+      | (Jump _ | Switch _ | Guard _ | Test _ | Step _), _ ->
           Alcotest.fail "the sample's first case reads no field")
 
 (* Bit patterns *)
@@ -1371,16 +1325,16 @@ let both_choices check =
     (fun choice -> check (view_decisions ~choice))
     [ Match_compile.Heuristic; Leftmost ]
 
-(* A two-way test of a view's length: a guard that gives nothing. *)
-let length_guard (tree : Core_ir.tree) =
+(* The outcomes of a two-way test of the tree. *)
+let two_way (tree : Core_ir.tree) =
   match tree with
-  | Guard { guard = { gives = []; _ }; pass; fail } -> Some (pass, fail)
+  | Test { test = _; pass; fail } -> Some (pass, fail)
   | Guard _ | Jump _ | Switch _ | Step _ -> None
 
 let jumps_to join (tree : Core_ir.tree) =
   match tree with
   | Jump { join = target; _ } -> Int.equal target join
-  | Switch _ | Guard _ | Step _ -> false
+  | Switch _ | Guard _ | Test _ | Step _ -> false
 
 let one_decision what = function
   | [ tree ] -> tree
@@ -1399,7 +1353,7 @@ let bytes_loop () =
              \  case b of <<_:u8, rest:bytes>> => count (rest, n + 1) | <<>> => n\n\
               fun main () = count (frame, 0)\n")
       in
-      match length_guard tree with
+      match two_way tree with
       | Some (pass, fail) when jumps_to 0 pass && jumps_to 1 fail -> ()
       | Some _ | None -> Alcotest.fail "the loop is not one comparison of its length")
 
@@ -1421,7 +1375,7 @@ let lengths_add_up () =
               fun main () = f frame\n")
       in
       let rec chain expected (tree : Core_ir.tree) =
-        match (expected, length_guard tree) with
+        match (expected, two_way tree) with
         | join :: rest, Some (pass, fail) when jumps_to join pass -> chain rest fail
         | [ last ], None when jumps_to last tree -> ()
         | ([] | _ :: _), (Some _ | None) ->
@@ -1434,9 +1388,9 @@ let lengths_add_up () =
 let bits_lengths () =
   both_choices (fun decisions ->
       let compared_twice tree =
-        match length_guard tree with
+        match two_way tree with
         | Some (pass, fail) when jumps_to 0 pass -> (
-            match length_guard fail with
+            match two_way fail with
             | Some (pass, fail) -> jumps_to 1 pass && jumps_to 2 fail
             | None -> false)
         | Some _ | None -> false
@@ -1567,7 +1521,7 @@ let guard_gives_to_join () =
       let rule_guard (tree : Core_ir.tree) =
         match tree with
         | Guard { guard = { gives = [ given ]; _ }; pass; fail } -> Some (given, pass, fail)
-        | Guard _ | Jump _ | Switch _ | Step _ -> None
+        | Guard _ | Jump _ | Switch _ | Test _ | Step _ -> None
       in
       let passes_last given (tree : Core_ir.tree) =
         match tree with
@@ -1575,9 +1529,9 @@ let guard_gives_to_join () =
             match List.rev arguments with
             | Var last :: _ -> Core_name.same_var last given
             | Constant _ :: _ | [] -> false)
-        | Jump _ | Switch _ | Guard _ | Step _ -> false
+        | Jump _ | Switch _ | Guard _ | Test _ | Step _ -> false
       in
-      match Option.map (fun (pass, fail) -> (rule_guard pass, fail)) (length_guard tree) with
+      match Option.map (fun (pass, fail) -> (rule_guard pass, fail)) (two_way tree) with
       | Some (Some (given, pass, fail), outer_fail)
         when passes_last given pass && jumps_to 1 fail && jumps_to 1 outer_fail ->
           ()

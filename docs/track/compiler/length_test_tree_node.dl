@@ -11,4 +11,5 @@ item(id: :length_test_tree_node, title: "The pass's length tests and rules' guar
     and SSA conversion.
     """).
   tag(name: :simplify).
+  closed(as: :done, note: "A two-way test of the tree is Core_ir's tree form Test, one bool and two subtrees, and Guard is a copy of a rule's guard alone; the checker, printer, copies, combinator expansion and SSA conversion take it, and the oracle runs it by what its block computes instead of reading its shape.").
 }

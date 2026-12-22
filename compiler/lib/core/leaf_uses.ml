@@ -69,6 +69,10 @@ and tree visit (t : Core_ir.tree) =
       given visit guard;
       tree visit pass;
       tree visit fail
+  | Test { test; pass; fail } ->
+      block visit test;
+      tree visit pass;
+      tree visit fail
   | Step { step; gives; next } ->
       block visit step;
       List.iter (var visit) gives;

@@ -355,6 +355,11 @@ and tree cx depth (decision : Core_ir.tree) =
       block cx (depth + 1) test;
       arm cx depth ("true" ^ giving gives) pass;
       arm cx depth "false" fail
+  | Test { test; pass; fail } ->
+      line cx depth "test";
+      block cx (depth + 1) test;
+      arm cx depth "true" pass;
+      arm cx depth "false" fail
   | Step { step; gives; next } ->
       line cx depth ("step" ^ giving gives);
       block cx (depth + 1) step;
@@ -379,7 +384,7 @@ and arm cx depth label (decision : Core_ir.tree) =
   | Jump { join; arguments } ->
       line cx depth
         (Printf.sprintf "| %s => %s" label (jump_text cx join arguments))
-  | Switch _ | Guard _ | Step _ ->
+  | Switch _ | Guard _ | Test _ | Step _ ->
       line cx depth ("| " ^ label ^ " =>");
       tree cx (depth + 1) decision
 

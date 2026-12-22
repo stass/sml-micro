@@ -176,6 +176,7 @@ and tree =
   | Jump of { join : int; arguments : operand list }
   | Switch of { subject : operand; cases : case list; default : tree option }
   | Guard of { guard : guard; pass : tree; fail : tree }
+  | Test of { test : block; pass : tree; fail : tree }
   | Step of { step : block; gives : Core_name.var list; next : tree }
 and case =
   | Value_case of { value : constant; tree : tree }
@@ -339,6 +340,11 @@ let rec map_tree_guards f tree =
       let pass = map_tree_guards f pass in
       let fail = map_tree_guards f fail in
       Guard { guard = { test; gives }; pass; fail }
+  | Test { test; pass; fail } ->
+      let test = f test in
+      let pass = map_tree_guards f pass in
+      let fail = map_tree_guards f fail in
+      Test { test; pass; fail }
   | Step { step; gives; next } ->
       let step = f step in
       let next = map_tree_guards f next in
@@ -356,6 +362,10 @@ let rec map_tree_operands f tree =
       let pass = map_tree_operands f pass in
       let fail = map_tree_operands f fail in
       Guard { guard; pass; fail }
+  | Test { test; pass; fail } ->
+      let pass = map_tree_operands f pass in
+      let fail = map_tree_operands f fail in
+      Test { test; pass; fail }
   | Step { step; gives; next } -> Step { step; gives; next = map_tree_operands f next }
 
 (* [rebuild_sub_blocks f computation]: [computation] with each block one
@@ -569,6 +579,10 @@ let copy_block names block ~free ~step =
         let fail = copy_tree fail in
         let guard = copy_guard guard in
         Guard { guard; pass = copy_tree pass; fail }
+    | Test { test; pass; fail } ->
+        let fail = copy_tree fail in
+        let test = copy_block test in
+        Test { test; pass = copy_tree pass; fail }
     | Step { step; gives; next } ->
         let step = copy_block step in
         let gives = List.map binder gives in

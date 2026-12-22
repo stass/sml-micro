@@ -208,7 +208,7 @@ let rec sure_joins (tree : Core_ir.tree) =
         cases
       @ Option.fold ~none:[] ~some:sure_joins default
   | Step { next; _ } -> sure_joins next
-  | Guard _ -> []
+  | Guard _ | Test _ -> []
 
 (* [bindings fx block span continuation bindings result] fills [block]
    with the rest of a core block: [bindings], then [result] given to
@@ -372,7 +372,7 @@ and decision fx block span continuation joins tree =
     joins
 
 (* [end_with_tree fx block span labels tree]: [block] ends with [tree]; a
-   guard's instructions go in [block], and its result picks the block of
+   guard's or a test's instructions go in [block], and its result picks the block of
    its pass or of its fail tree, each built when the guard's code first
    gives its result. *)
 and end_with_tree fx block span labels (tree : Core_ir.tree) =
@@ -383,6 +383,10 @@ and end_with_tree fx block span labels (tree : Core_ir.tree) =
       finish fx block span (switch fx span labels subject cases default)
   | Guard { guard = { test; gives }; pass; fail } ->
       let pass = lazy (subtree fx span labels gives pass) in
+      let fail = lazy (subtree fx span labels [] fail) in
+      bindings fx block span (Branch { pass; fail }) test.bindings test.result
+  | Test { test; pass; fail } ->
+      let pass = lazy (subtree fx span labels [] pass) in
       let fail = lazy (subtree fx span labels [] fail) in
       bindings fx block span (Branch { pass; fail }) test.bindings test.result
   | Step { step; gives; next } ->
@@ -427,7 +431,7 @@ and subtree fx span labels parameters (tree : Core_ir.tree) =
   | Jump { join; arguments }
     when One_continuation.gives_exactly parameters arguments ->
       Lazy.force labels.(join)
-  | Jump _ | Switch _ | Guard _ | Step _ ->
+  | Jump _ | Switch _ | Guard _ | Test _ | Step _ ->
       let label = reserve fx in
       end_with_tree fx (start label parameters) span labels tree;
       label

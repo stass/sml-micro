@@ -278,6 +278,10 @@ and tree cx substitution (t : Core_ir.tree) : Core_ir.tree =
       let fail = tree cx substitution o.fail in
       let passing, guard = guard cx substitution o.guard in
       Guard { guard; pass = tree cx passing o.pass; fail }
+  | Test o ->
+      let fail = tree cx substitution o.fail in
+      let test = block cx substitution o.test in
+      Test { test; pass = tree cx substitution o.pass; fail }
   | Step o ->
       let step = block cx substitution o.step in
       let substitution, gives = define_all cx substitution o.gives in

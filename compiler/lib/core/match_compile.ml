@@ -651,7 +651,7 @@ and length_test cx columns rows index bound : built =
   let pass = outcome (passed bound column.lengths) in
   let fail = outcome (failed bound column.lengths) in
   {
-    tree = Guard { guard = { test; gives = [] }; pass = pass.tree; fail = fail.tree };
+    tree = Test { test; pass = pass.tree; fail = fail.tree };
     reads = operand_reads column.operand (Var_set.union pass.reads fail.reads);
   }
 

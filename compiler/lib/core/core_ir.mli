@@ -478,8 +478,13 @@ and tree =
           and the variables it defines are in scope in it alone.  A
           [Guard] holds a copy of its rule's guard of its own, every
           variable it defines and gives new, so a guard reached on two
-          paths of the tree defines nothing twice; or a two-way test of
-          the tree, which gives nothing. *)
+          paths of the tree defines nothing twice. *)
+  | Test of { test : block; pass : tree; fail : tree }
+      (** a two-way test of the tree itself, on leaves of the subjects:
+          runs [test], which results in one [bool], then [pass] where it
+          gives [true] and [fail] where it gives [false].  [test] sees
+          what a [Guard]'s test at its place sees, and the variables it
+          defines are in scope in it alone. *)
   | Step of { step : block; gives : Core_name.var list; next : tree }
       (** runs [step], a computation that cannot reject a rule, whose
           result is one leaf for each of [gives], then [next], in which

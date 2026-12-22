@@ -1705,7 +1705,8 @@ let copy_renames_a_decision () =
   let guard_copy, pass =
     match tree with
     | Guard { guard = { test = guard; gives = _ }; pass; fail = _ } -> (guard, pass)
-    | Jump _ | Switch _ | Step _ -> Alcotest.fail "the copy's tree is no guard step"
+    | Jump _ | Switch _ | Test _ | Step _ ->
+        Alcotest.fail "the copy's tree is no guard step"
   in
   let tested_binding = only "the guard's bindings" guard_copy.bindings in
   let tested_copy = only "what the guard defines" tested_binding.defined in
@@ -1753,7 +1754,7 @@ let copy_renames_a_decision () =
     (match pass with
      | Jump { join = _; arguments = [ argument ] } -> (
          match argument with Constant _ -> true | Var _ -> false)
-     | Jump _ | Switch _ | Guard _ | Step _ -> false)
+     | Jump _ | Switch _ | Guard _ | Test _ | Step _ -> false)
 
 (* A clone has a new parameter for each of the code's, a body reading
    them, and the copy's result; code that takes a region is refused. *)
@@ -2047,6 +2048,11 @@ let guard_giving ~pass ~fail =
 
 let jump join arguments : Core_ir.tree = Jump { join; arguments }
 
+(* A two-way test whose block is [red_guard]'s, resulting in [result]. *)
+let red_test ~pass result =
+  let { Core_ir.test; gives = _ } = red_guard ~gives:[] in
+  deciding (Test { test = { test with result }; pass; fail = jump 1 [] })
+
 let checks_out program () =
   match Core_check.check program with
   | Ok _ -> ()
@@ -2059,6 +2065,8 @@ let given_accepted =
          (guard_giving
             ~pass:(fun given -> jump 0 [ Var given ])
             ~fail:(fun _ -> jump 1 [])));
+    Alcotest.test_case "a two-way test of the tree" `Quick
+      (checks_out (red_test ~pass:(jump 0 [ integer U32 7 ]) [ Var red_check ]));
     Alcotest.test_case "a step's leaf reaches its subtree" `Quick
       (checks_out
          (deciding
@@ -2100,6 +2108,12 @@ let given_refusals =
     refused "a guard's leaf read where the guard gave false"
       (guard_giving ~pass:(fun _ -> jump 1 []) ~fail:(fun given -> jump 0 [ Var given ]))
       (Scope, 18, in_scope_message red_given);
+    refused "a two-way test that results in no bool"
+      (red_test ~pass:(jump 1 []) [ integer U32 7 ])
+      (Operand_type, 18, "the block's result: a leaf of type u32 where bool is expected");
+    refused "a leaf of a two-way test read where it passed"
+      (red_test ~pass:(jump 0 [ Var red_check ]) [ Var red_check ])
+      (Scope, 18, in_scope_message red_check);
     refused "a step that gives a leaf of a datatype"
       (deciding
          (Step
