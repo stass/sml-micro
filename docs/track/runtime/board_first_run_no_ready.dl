@@ -1,0 +1,11 @@
+item(id: :board_first_run_no_ready, title: "nRF54L15 suite: the first case once ended with no ready line, though its load verified", severity: :low) {
+  body(text: """
+    One suite in ten saved ones (tree 4d5e42ed): the first case, `pass`, ended `no_ready` with
+    nothing received, its programming verified. The next case ran the same image without a load
+    and passed, as did the 49 after it. Another tool had used the board and its probe before.
+    Not explained: whether the board did not start after the load, or started and its first
+    lines were lost on the host's side.
+    """).
+  idea(name: :no_ready_probe_state, claim: "The PC, the reset reason and the UART bytes sent, read before the next reset, tell a board that did not start from lines lost on the way",
+       verdict: :untested, evidence: "").
+}
