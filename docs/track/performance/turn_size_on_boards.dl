@@ -9,7 +9,7 @@ item(id: :turn_size_on_boards, title: "The shipped pair of POLL 32 and turn size
     2. Take the engine rows of the turn-size records again at the shipped pair, by step and by
        block, in each board's default dispatch strategy: cycles over no fuel, the share of ends
        of turns, the typical and the longest turn, the longest stop. Compare with the rows of
-       records:measurements/2026-12-22-turn-size-alif.md and
+       records:measurements/2026-12-22-turn-size-alif.md@5efe0a1 and
        records:measurements/2026-12-22-turn-size-nrf54l15.md.
     3. A figure outside the bounds above is explained before the item closes; the shipped pair
        is the owner's choice from those tables, so a table that was wrong goes back to the owner.

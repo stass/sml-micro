@@ -40,7 +40,7 @@ item(id: :stop_interval_fits_target, title: "Each board's stop bound and p99 lat
     thread, to the stop bound (P + POLL x R + B + E) and to POLL's feasibility; zero for a handler
     on the engine's core. B1 measures P for any requester the board's target covers.
     With polls in place (design 11, "Windows") Q is in no term of a stop bound. The tables for the
-    pair: records:measurements/2026-12-22-turn-size-alif.md and
+    pair: records:measurements/2026-12-22-turn-size-alif.md@5efe0a1 and
     records:measurements/2026-12-22-turn-size-nrf54l15.md. The measured check of the shipped pair is
     turn_size_on_boards's. The RP2040 has no such table; when a plan row measures one, it goes to
     the owner beside the two.
