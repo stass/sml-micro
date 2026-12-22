@@ -63,6 +63,22 @@ target_compile_options(smlm_alif_hp PRIVATE ${SMLM_FREESTANDING}
     -ffunction-sections -fdata-sections)
 target_include_directories(smlm_alif_hp SYSTEM PUBLIC ${smlm_cmsis_core})
 target_include_directories(smlm_alif_hp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(smlm_alif_hp PUBLIC smlm_run_lines)
+
+# The run's frame: the console, its counter, the receive of the runner's
+# line and the frame over them, with the run format's shared lines.  A
+# variant of it per seed of the receive (receive.c).
+foreach(variant IN ITEMS plain SEED_NO_BOUND SEED_LINE_UNCHECKED)
+	add_library(smlm_alif_hp_run_${variant} STATIC console.c receive.c
+	    run.c)
+	target_compile_options(smlm_alif_hp_run_${variant} PRIVATE
+	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
+	target_link_libraries(smlm_alif_hp_run_${variant} PUBLIC smlm_alif_hp)
+	if(NOT variant STREQUAL plain)
+		target_compile_definitions(smlm_alif_hp_run_${variant} PRIVATE
+		    SMLM_ALIF_HP_${variant})
+	endif()
+endforeach()
 
 # A firmware: its sources over the libraries given, linked with nothing
 # implicit (the builtins give the run-time ABI helpers, the C library the
@@ -117,6 +133,24 @@ smlm_alif_hp_firmware(alif_hp_probe_utimer SOURCES probe_utimer.c
     LIBRARIES smlm_alif_hp)
 target_link_options(alif_hp_probe_utimer PRIVATE
     -Wl,--entry=smlm_alif_hp_reset)
+
+# The run frame's firmware (test_frame.c) and one per seed.  Its build
+# identifier is the first word of the SHA-256 of its name, as the other
+# boards' firmware's.
+foreach(variant IN ITEMS plain SEED_NO_BOUND SEED_LINE_UNCHECKED)
+	if(variant STREQUAL plain)
+		set(name alif_hp_frame)
+	else()
+		string(TOLOWER alif_hp_frame_${variant} name)
+	endif()
+	string(SHA256 build ${name})
+	string(SUBSTRING ${build} 0 8 build)
+	smlm_alif_hp_firmware(${name} SOURCES test_frame.c
+	    LIBRARIES smlm_alif_hp_run_${variant})
+	target_compile_definitions(${name} PRIVATE
+	    SMLM_ALIF_HP_BUILD=0x${build}u)
+	target_link_options(${name} PRIVATE -Wl,--entry=smlm_alif_hp_reset)
+endforeach()
 
 # No code stores to the MRAM range through a constant address
 # (store_check.rb), in any archive or firmware of the build but the seeds.

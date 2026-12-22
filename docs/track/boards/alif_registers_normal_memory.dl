@@ -1,0 +1,13 @@
+item(id: :alif_registers_normal_memory, title: "The HP core reads the registers at 0x1A60_0000 as cacheable Normal memory", severity: :medium) {
+  body(text: """
+    Found by the code review of the Alif DevKit's console. The HP port enables the data cache and
+    sets no MPU region, and the architecture's default map makes every address below 0x2000_0000
+    Normal, write-through and cacheable (to be confirmed in the Armv8-M manual). The pin mux words
+    and the HP subsystem's reset status word lie at 0x1A60_xxxx, so a read may fill a line over
+    neighboring registers, and a second read in the same boot may return the cached word. The run
+    frame reads each of them once per boot, after startup's cache invalidate, and puts a barrier
+    after its write, so its results hold only by that pattern. The fix is an MPU region set at
+    startup that maps the block as Device memory, never executed; it belongs with the region
+    alif_mram_store_by_construction asks for, and design 25's "Startup" should state both.
+    """).
+}

@@ -1,0 +1,15 @@
+item(id: :alif_console_review_followups, title: "Review follow-ups of the Alif DevKit's console and run frame", severity: :medium) {
+  body(text: """
+    Findings from the code review of the console and the run frame that were left open.
+    (1) make soak neither builds nor runs the receive's libFuzzer target: the soak target in
+    runtime/test/CMakeLists.txt names its fuzz targets by hand, and soak.rb wants a seed writer
+    for each. Let a port's host_tests.cmake append its target to a list the soak target reads,
+    so that none can be forgotten, and give the receive a seed writer. Until then the fixed-seed
+    host test runs in the gate and the libFuzzer binary by hand. (2) The console's waits and the
+    receive's bound rest on the universal timer's counter, and nothing checks that it advances:
+    a counter that stands still leaves a boot silent until the runner's deadline. Design 25 has
+    the port check at startup that the counter advances; the clock's work brings that check, and
+    the run frame should use it. (3) console.c and probe_utimer.c each declare the universal
+    timer's registers; the clock's work should leave one port-private header.
+    """).
+}

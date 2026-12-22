@@ -2789,7 +2789,23 @@ Run from repo root.
   `cpsid i` + `b .`, every system exception into the same loop; no
   startup) and `alif_hp_skeleton` (`startup.c` reset path + `skeleton.c`
   record at DTCM `smlm_alif_hp_skeleton`: `SKEL`, copied word, CPACR,
-  CCR, FPSCR). Each gets `<name>.bin` (objcopy) beside the ELF. Build
+  CCR, FPSCR). Test firmware links `smlm_alif_hp_run_plain`: `run.c` (run
+  frame: `smlm_alif_hp_run_begin/_out/_end`, token field
+  `smlm_alif_hp_load_token`, reset status word), `console.c` (UART4 +
+  UTIMER channel 0 as the 400 MHz counter bounding every wait),
+  `receive.c` (pure decision on the runner's line; host tests + fuzz in
+  the port's `host_tests.cmake`); `alif_hp_frame` = the frame alone
+  (`test_frame.c`), `alif_hp_frame_seed_*` its seeds. Token place in the
+  `.bin`: symbol - `smlm_alif_hp_data_start` + `smlm_alif_hp_data_load`.
+  UART traps: a UART reset (SRR) while its serial clock is stopped stays
+  in reset, all registers read 0; UART4 needed a cold boot (38.4 MHz is
+  gated off at reset: use the bus clock); an idle UART's register clock
+  stops after a character time, reads then return the last value read
+  (0x60 everywhere): `PCLK_FORCE` in 0x4902_F000. TX is low from a cold
+  boot until routed: the bridge reads a zero byte. A hand-run bench sends
+  the start line only after JLinkExe has exited, else the exit clears
+  TRCENA under the test. Each firmware gets `<name>.bin` (objcopy) beside
+  the ELF. Build
   checks: `store_check.rb` (no store whose base register holds a
   through a register the function ever sets to a constant in MRAM
   0x8000_0000-0x82FF_FFFF, order-insensitive; movw/movt, mov #imm,
@@ -2842,33 +2858,6 @@ Run from repo root.
   set it after the debugger is gone. Trap: zsh does not split `$VAR`
   into words: drive JLinkExe from a Ruby argv (scratch helper), not a
   shell variable.
-* Alif DevKit HP build (`runtime/ports/alif-hp/`, Cortex-M55-HP of the
-  E3 part): `make check C=alif-hp BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE
-  root>` (needs CMSIS-Core from `make fetch`). Runtime archive w/
-  `-mcpu=cortex-m55+nomve -mfloat-abi=hard` (`toolchain.cmake`; no MVE
-  in runtime/port objects, startup still opens CP10/CP11) + link check
-  (no float helper admitted); multilib
-  `armv8.1m.main_hard_fpdp_nomve_unaligned`. Port header `alif_hp.h` =
-  the CMSIS device header (core config from the ID registers, NVIC 480
-  lines + 8 prio bits from the E3 manual 2.1.1; no device IRQ yet);
-  `alif_hp_port.h` = port interface (`smlm_alif_hp_firmware`, the
-  firmware's entry). Link `-T alif_hp.ld` (ITCM 0/256K, DTCM
-  0x2000_0000/1M; no MRAM region) + `-T alif_hp_sections.ld` (vectors at
-  0, code + DTCM load image in ITCM; rodata + data one copied range in
-  DTCM; bss; 8K stack). Firmware: `alif_hp_park` (`park.c`: own vectors,
-  `cpsid i` + `b .`, every system exception into the same loop; no
-  startup) and `alif_hp_skeleton` (`startup.c` reset path + `skeleton.c`
-  record at DTCM `smlm_alif_hp_skeleton`: `SKEL`, copied word, CPACR,
-  CCR, FPSCR). Each gets `<name>.bin` (objcopy) beside the ELF. Build
-  checks: `store_check.rb` (no store whose base register holds a
-  constant in MRAM 0x8000_0000-0x82FF_FFFF; follows movw/movt, mov #imm,
-  literal-pool ldr per function; seed `alif_hp_seed_store`) and
-  `include_check.rb` (every header in `ninja -t deps` of every target not
-  named `alif_hp_seed_*` lies under runtime include/src/test, the port
-  dir, CMSIS-Core, the clang resource dir or `gen/`; seed
-  `alif_hp_seed_pack_include`, a stand-in `soc.h` the build writes).
-  Trap: J-Link `loadbin` and `r` reset the HP (AIRCR.SYSRESETREQ w/ the
-  setup script; core reset, ITCM kept).
 * Cortex-M33 build (`runtime/ports/nrf54l15/`):
   `make check C=nrf54l15 BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE root>`
   -> RT archive for `-mcpu=cortex-m33 -mfpu=fpv5-sp-d16

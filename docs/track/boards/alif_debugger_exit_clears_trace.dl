@@ -11,4 +11,5 @@ item(id: :alif_debugger_exit_clears_trace, title: "The debugger's exit on the Al
     The fix is to set it after the start line, which the runner sends only once every
     debugger process has exited, and to say so in design 25's "Measurements".
     """).
+  closed(as: :done, note: "The run frame sets the trace enable once it has accepted the start line, and the frame's firmware fails when the cycle counter then stands still; design 25 says so in Measurements. On the board it passes when the debugger has exited before the start line and fails when the debugger exits after it (records:measurements/2026-12-21-alif-devkit-console.md).").
 }
