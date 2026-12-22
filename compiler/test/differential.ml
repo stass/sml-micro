@@ -2842,15 +2842,19 @@ val empty = Bytes.buildHeap <<>>
 |} );
     (* A rule's guard cuts the fields it and its body read, and gives the
        body the positions it computed: the body reads one field the
-       guard read and one it did not. *)
+       guard read and one it did not.  The result reads each field's
+       contents, so a field cut at another's offset changes it. *)
     ( "a guard gives its body the fields it cut",
       int,
       {|val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8>>
 |}
       ^ count_bytes
-      ^ {|fun f (b : bytes) =
+      ^ {|fun first (b : bytes) =
+  case b of <<v:u8, _:bytes>> => U8.toInt v | _ => 0
+fun f (b : bytes) =
   case b of
-    <<_:u8, x:bytes(1), r:bytes>> if count (r, 0) = 1 => count (r, 0) * 10 + count (x, 0)
+    <<_:u8, x:bytes(1), r:bytes>> if count (r, 0) = 1 =>
+      count (r, 0) * 1000 + first r * 100 + first x * 10 + count (x, 0)
   | _ => 99
 fun main () = f frame
 |} );

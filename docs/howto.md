@@ -911,7 +911,15 @@ each test's comment names its seed).
   each invariant broken once), `test/test_match_compile.ml` (listings,
   checker samples for decisions, generator property both modes: first
   match vs tree on sampled values w/ a test-local oracle, counting
-  checks). Function values, captures, objects, floats, marks, regions +
+  checks; property "length patterns select as first match" over random
+  exact/lower-bound rows, some guarded, over `bytes` + `bits`). Oracle
+  trap: a tree `Guard` that gives nothing + compares a subject length
+  leaf (`length_leaves`) w/ a constant is the pass's own length test,
+  run by its comparison (`length_comparison`); any other is a rule's
+  guard copy w/ a random outcome; length leaves sampled at each named
+  length +/- one unit (byte for `bytes`), never a length the type
+  lacks. Limit: views only as match subjects; a view in a constructor
+  payload fails loudly (tracker `bit_match_oracle_nested_views`). Function values, captures, objects, floats, marks, regions +
   the `option` marker each join w/ their feature + checker rule.
   Shared facts for later IRs: `Core_check.operand_and_result_types`
   (operand + result types of operation / integer operation / conversion:

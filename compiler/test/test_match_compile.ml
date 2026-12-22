@@ -612,20 +612,107 @@ let lookup env var =
 let value env (operand : Core_ir.operand) =
   match operand with Var var -> lookup env var | Constant c -> c
 
-(* [run objects ~passes env tree] is the join point the tree jumps to and the
-   values it passes, a guard of rule [i] giving [passes i]. *)
-let rec run objects ~passes env (tree : Core_ir.tree) =
+(* The subjects of a match that are the length leaves of views: those
+   some rule's pattern holds a length pattern for. *)
+let length_leaves subjects (rules : Core_ir.rule list) =
+  let rec is_length (pattern : Core_ir.pattern) =
+    match pattern with
+    | Pat_length _ -> true
+    | Pat_bind { pattern; _ } -> is_length pattern
+    | Pat_wildcard | Pat_constant _ | Pat_constructor _ -> false
+  in
+  List.filteri
+    (fun index _ ->
+      List.exists
+        (fun (rule : Core_ir.rule) -> is_length (List.nth rule.patterns index))
+        rules)
+    subjects
+  |> List.filter_map (function Core_ir.Var var -> Some var | Constant _ -> None)
+
+(* The pass's own two-way test of a view's length, where [guard] is one:
+   a guard that gives nothing and whose test is one comparison, [=] or
+   [>=], of a leaf for which [lengths] holds with an integer constant.
+   It is [Some (leaf, passes)], [passes value] whether the length [value]
+   passes the test.  Any other guard is a copy of a rule's guard. *)
+let length_comparison lengths (guard : Core_ir.guard) =
+  let compared (operation : Infix.operation) =
+    match operation with
+    | Equality Equal_to -> Some Exact.equal
+    | Ordering Greater_or_equal ->
+        Some (fun value length -> Exact.compare value length >= 0)
+    | Equality Not_equal_to
+    | Ordering (Less_than | Greater_than | Less_or_equal)
+    | Arithmetic _ ->
+        None
+  in
+  let leaf (operand : Core_ir.operand) =
+    match operand with
+    | Var var when lengths var -> Some var
+    | Var _ | Constant _ -> None
+  in
+  let integer (operand : Core_ir.operand) =
+    match operand with
+    | Constant (Integer { value; _ }) -> Some value
+    | Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) | Var _ ->
+        None
+  in
+  let as_length_test operation left right =
+    match (compared operation, leaf left, integer right) with
+    | Some compared, Some leaf, Some length ->
+        let passes (value : Core_ir.constant) =
+          match value with
+          | Integer { value; _ } -> compared value length
+          | Float _ | Bool _ | Char _ | Constructed _ | Object _ ->
+              Alcotest.fail "a length that is not an integer"
+        in
+        Some (leaf, passes)
+    | (Some _ | None), (Some _ | None), (Some _ | None) -> None
+  in
+  let is_result matched (operand : Core_ir.operand) =
+    match operand with
+    | Var result -> Core_name.same_var matched result
+    | Constant _ -> false
+  in
+  match guard with
+  | {
+   gives = [];
+   test =
+     {
+       bindings = [ { defined = [ matched ]; computation; _ } ];
+       result = [ result ];
+     };
+  }
+    when is_result matched result -> (
+      match computation with
+      | Operation { operation; left; right; _ } ->
+          as_length_test operation left right
+      | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
+      | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
+      | Freeze _ | Read_element _ | Write_element _ | Length _ | Load_window _
+      | Reverse_bytes _ | Match _ | Decide _ | Fn _ | Call_value _
+      | Call_with_environment _ | Region_block _ ->
+          None)
+  | { gives = _; test = _ } -> None
+
+(* [run objects ~lengths ~passes env tree] is the join point the tree
+   jumps to and the values it passes: the pass's length test of a leaf
+   for which [lengths] holds by its comparison, and a copy of the guard
+   of rule [i] giving [passes i]. *)
+let rec run objects ~lengths ~passes env (tree : Core_ir.tree) =
+  let run = run objects ~lengths ~passes in
   match tree with
-  | Guard { pass; fail; _ } ->
-      run objects ~passes env
-        (if passes (guarded_rule pass) then pass else fail)
+  | Guard { guard; pass; fail } -> (
+      match length_comparison lengths guard with
+      | Some (leaf, passes_test) ->
+          run env (if passes_test (lookup env leaf) then pass else fail)
+      | None -> run env (if passes (guarded_rule pass) then pass else fail))
   | Jump { join; arguments } -> (join, List.map (value env) arguments)
   | Step _ -> Alcotest.fail "a step, which no match of these programs makes"
   | Switch { subject; cases; default } -> (
       let subject = value env subject in
       match (List.find_map (selects objects env subject) cases, default) with
-      | Some (env, tree), _ -> run objects ~passes env tree
-      | None, Some tree -> run objects ~passes env tree
+      | Some (env, tree), _ -> run env tree
+      | None, Some tree -> run env tree
       | None, None -> Alcotest.fail "no case of a total switch selected")
 
 and selects objects env subject (case : Core_ir.case) =
@@ -721,6 +808,37 @@ and payloads program named depth leaves =
       |> take 36)
     leaves [ [] ]
 
+(* The lengths sampled for the length leaf [leaf] among the [subjects] of
+   [rules]: 0, and each length a row's pattern names at any subject that
+   is [leaf], with the lengths one unit either side of it, a byte for a
+   [bytes] and a bit for a [bits], none negative.  Every sample is a
+   length the view's type admits, since the match check refuses a
+   pattern over a [bytes] whose length is not whole bytes. *)
+let length_samples subjects (rules : Core_ir.rule list) leaf :
+    Core_ir.constant list =
+  let rec named (pattern : Core_ir.pattern) =
+    match pattern with
+    | Pat_length { bound = Exactly length | At_least length; subject } ->
+        let unit = match subject with Bytes_view -> 8 | Bits_view -> 1 in
+        [ length - unit; length; length + unit ]
+    | Pat_bind { pattern; _ } -> named pattern
+    | Pat_wildcard | Pat_constant _ | Pat_constructor _ -> []
+  in
+  let at_leaf (subject : Core_ir.operand) pattern =
+    match subject with
+    | Var var when Core_name.same_var var leaf -> named pattern
+    | Var _ | Constant _ -> []
+  in
+  List.concat_map
+    (fun (rule : Core_ir.rule) ->
+      List.concat (List.map2 at_leaf subjects rule.patterns))
+    rules
+  |> List.cons 0
+  |> List.filter (fun length -> length >= 0)
+  |> List.sort_uniq Int.compare
+  |> List.map (fun length : Core_ir.constant ->
+         Integer { integer = I32; value = Exact.of_int length })
+
 (* [differs program subjects rules decision] is a sampled subject value
    for which the decision's tree and first-match selection disagree. *)
 let differs program subjects (rules : Core_ir.rule list) tree =
@@ -729,13 +847,22 @@ let differs program subjects (rules : Core_ir.rule list) tree =
       (fun acc (rule : Core_ir.rule) -> List.fold_left scalars acc rule.patterns)
       [] rules
   in
+  let length_vars = length_leaves subjects rules in
+  let lengths leaf = List.exists (Core_name.same_var leaf) length_vars in
   let candidates =
     List.map
       (fun subject ->
         Array.of_list
           (match (subject : Core_ir.operand) with
           | Constant c -> [ c ]
-          | Var var -> samples program named 2 (Core_name.var_type var)))
+          | Var var when lengths var -> length_samples subjects rules var
+          | Var var -> (
+              match samples program named 2 (Core_name.var_type var) with
+              | [] ->
+                  (* A leaf of a type no constant has, a view's owner, which
+                     no pattern tests: any value stands for it. *)
+                  [ Integer { integer = I32; value = Exact.zero } ]
+              | values -> values)))
       subjects
   in
   let random = Random.State.make [| List.length rules |] in
@@ -757,7 +884,7 @@ let differs program subjects (rules : Core_ir.rule list) tree =
     let outcomes = Array.init (List.length rules) (fun _ -> Random.State.bool random) in
     let passes index = outcomes.(index) in
     let objects = program.Core_ir.objects in
-    let join, passed = run objects ~passes env tree in
+    let join, passed = run objects ~lengths ~passes env tree in
     match first_match objects ~passes rules values with
     | Some (rule, bound)
       when Int.equal rule join && List.equal equal_constant bound passed ->
@@ -832,11 +959,18 @@ let rec jumps acc (tree : Core_ir.tree) =
       in
       Option.fold ~none:acc ~some:(jumps acc) default
 
-(* The guard copies of a tree, each with the rule it belongs to. *)
-let rec guard_copies acc (tree : Core_ir.tree) =
+(* The guard copies of a tree, each with the rule it belongs to: every
+   guard but a two-way test of one of [lengths]. *)
+let rec guard_copies ~lengths acc (tree : Core_ir.tree) =
+  let guard_copies = guard_copies ~lengths in
   match tree with
   | Guard { guard; pass; fail } ->
-      guard_copies (guard_copies ((guarded_rule pass, guard) :: acc) pass) fail
+      let acc =
+        match length_comparison lengths guard with
+        | Some _ -> acc
+        | None -> (guarded_rule pass, guard) :: acc
+      in
+      guard_copies (guard_copies acc pass) fail
   | Step { next; _ } -> guard_copies acc next
   | Jump _ -> acc
   | Switch { cases; default; _ } ->
@@ -877,6 +1011,16 @@ let compare_programs (source : Core_ir.program) (compiled : Core_ir.program) =
     | (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Fn _ | Call_value _ | Call_with_environment _ | Decide _ | Region_block _), _ -> ()
   and decision ~renamed subjects rules joins tree =
+    (* In a guard's copy every variable is new and [subjects] names none
+       of them, so there every guard shaped as the pass's length test is
+       taken for one: a rule's guard of that shape inside the copy then
+       escapes the comparison with its rule's guard. *)
+    let lengths =
+      if renamed then fun _ -> true
+      else
+        let lengths = length_leaves subjects rules in
+        fun leaf -> List.exists (Core_name.same_var leaf) lengths
+    in
     if List.compare_lengths rules joins <> 0 then report "a rule lost or copied"
     else (
       List.iter2
@@ -888,7 +1032,7 @@ let compare_programs (source : Core_ir.program) (compiled : Core_ir.program) =
           match (List.nth rules index : Core_ir.rule).guard with
           | Some guard -> block ~renamed:true guard.test copy.Core_ir.test
           | None -> report "a guard of a rule that has none")
-        (guard_copies [] tree);
+        (guard_copies ~lengths [] tree);
       if (not (aliased subjects)) && tested_twice [] tree then
         report "a path tests a variable twice";
       if reads_unused tree then report "a case reads a leaf it does not use";
@@ -989,7 +1133,9 @@ let rec decisions_of acc (block : Core_ir.block) =
 let copies_in (program : Core_ir.program) =
   List.concat_map
     (fun (func : Core_ir.func) ->
-      List.concat_map (guard_copies []) (decisions_of [] func.body))
+      List.concat_map
+        (guard_copies ~lengths:(fun _ -> false) [])
+        (decisions_of [] func.body))
     program.functions
 
 (* The guard's code appears once on each path that reaches its rule:
@@ -1074,7 +1220,7 @@ let constant_subject () =
               (List.map constant subjects)));
       Alcotest.(check int)
         "the tree" 1
-        (fst (run source.objects ~passes [] tree));
+        (fst (run source.objects ~lengths:(fun _ -> false) ~passes [] tree));
       Alcotest.(check (option string))
         "compared" None
         (compare_programs source program)
@@ -1281,6 +1427,103 @@ let bits_lengths () =
                  fun main () = case frame of <<b:bits>> => f b\n"))
       then Alcotest.fail "the empty bits value is not compared")
 
+(* Random matches of length patterns over one view: each row exactly or at
+   least a count of units, a byte over [bytes] and a bit over [bits], some
+   with a guard, the rows an earlier unguarded one covers left out and a
+   last [_] where the rows leave a length uncovered, so the match check
+   accepts every match drawn.  A guard that fails takes the path past a
+   length test its row passed, so what a passed test established decides
+   later rows.  The oracle compares each tree with first-match selection
+   over the lengths around every one a row names. *)
+type length_row = { exactly : bool; units : int; guarded : bool }
+
+let length_match ~bytes rows =
+  let view = if bytes then "bytes" else "bits" in
+  (* [covered_from exact least units]: every count from [units] up is
+     covered by [exact], the counts of the exact rows kept, and [least],
+     the smallest lower bound kept. *)
+  let covered_from exact least units =
+    match least with
+    | None -> false
+    | Some least ->
+        least <= units
+        || List.for_all
+             (fun u -> List.mem u exact)
+             (List.init (least - units) (( + ) units))
+  in
+  let kept, exact, least =
+    List.fold_left
+      (fun (kept, exact, least) row ->
+        let covered =
+          (row.exactly && List.mem row.units exact)
+          || covered_from exact least row.units
+        in
+        if covered then (kept, exact, least)
+        else if row.guarded then (row :: kept, exact, least)
+        else if row.exactly then (row :: kept, row.units :: exact, least)
+        else
+          let least =
+            Option.fold ~none:row.units ~some:(Int.min row.units) least
+          in
+          (row :: kept, exact, Some least))
+      ([], [], None) rows
+  in
+  let pattern { exactly; units; guarded } =
+    (match (exactly, units) with
+    | true, 0 -> "<<>>"
+    | false, 0 -> Printf.sprintf "<<_:%s>>" view
+    | true, units -> Printf.sprintf "<<_:%s(%d)>>" view units
+    | false, units -> Printf.sprintf "<<_:%s(%d), _:%s>>" view units view)
+    ^ if guarded then " if k > 0" else ""
+  in
+  let last = if covered_from exact least 0 then [] else [ "_" ] in
+  let rules =
+    List.mapi
+      (fun i pattern -> Printf.sprintf "%s => %d" pattern i)
+      (List.rev_map pattern kept @ last)
+  in
+  let entry =
+    if bytes then "f (frame, 1)" else "case frame of <<b:bits>> => f (b, 1)"
+  in
+  String.concat "\n"
+    [
+      "val frame = Bytes.buildHeap <<1:u8>>";
+      Printf.sprintf "fun f (b : %s, k : int) =" view;
+      "  case b of";
+      "    " ^ String.concat "\n  | " rules;
+      "fun main () = " ^ entry;
+      "";
+    ]
+
+let length_rows =
+  QCheck2.Gen.(
+    pair bool
+      (list_size (int_range 1 6)
+         (map3
+            (fun exactly units guarded -> { exactly; units; guarded })
+            bool (int_range 0 4) (map (fun n -> n = 0) (int_range 0 2)))))
+
+let lengths_select =
+  QCheck_alcotest.to_alcotest
+    ~rand:(Random.State.make [| 45 |])
+    (QCheck2.Test.make ~name:"length patterns select as first match"
+       ~count:150
+       ~print:(fun (bytes, rows) -> length_match ~bytes rows)
+       length_rows
+       (fun (bytes, rows) ->
+         let text = length_match ~bytes rows in
+         List.for_all
+           (fun choice ->
+             match compiled choice (checked_exn ~basis:true text) with
+             | Error message -> QCheck2.Test.fail_report message
+             | Ok (source, program) -> (
+                 match compare_programs source program with
+                 | None -> true
+                 | Some problem ->
+                     QCheck2.Test.fail_reportf "%s:\n%s" problem
+                       (Core_print.program program)))
+           [ Match_compile.Heuristic; Leftmost ]))
+
 (* A rule's guard that reads the fields its body reads gives the body the
    offset it cut, and each copy of the guard gives its own: the jump
    where the copy passed passes what the copy gave. *)
@@ -1326,6 +1569,7 @@ let () =
           Alcotest.test_case "the loop over bytes" `Quick bytes_loop;
           Alcotest.test_case "lengths decided by arithmetic" `Quick lengths_add_up;
           Alcotest.test_case "the lengths of bits" `Quick bits_lengths;
+          lengths_select;
           Alcotest.test_case "a guard gives its join point leaves" `Quick guard_gives_to_join;
           Alcotest.test_case "enumeration" `Quick enumeration;
           Alcotest.test_case "tuple" `Quick tuple;

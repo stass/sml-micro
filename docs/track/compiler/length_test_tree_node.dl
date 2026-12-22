@@ -1,0 +1,14 @@
+item(id: :length_test_tree_node, title: "The pass's length tests and rules' guard copies share one tree form", severity: :low) {
+  body(text: """
+    Match compilation makes its two-way test of a view's length a tree `Guard` that gives
+    nothing, the form of a copy of a rule's guard. Whoever walks a tree and must tell the two
+    apart reads the test's shape: the oracle's `length_comparison` and `length_guard` in
+    compiler/test/test_match_compile.ml (one comparison, `=` or `>=`, of a length leaf with a
+    constant), which is right only while every producer keeps to that shape. The bit tests of
+    plan M7.3f3 and M7.3f4 add more two-way tests of the tree. Decide with them whether a
+    tree's own test is a form of its own, naming the leaf and what it tests, so that walkers
+    match a constructor; the cost is one tree form more in the core IR, its checker, printer
+    and SSA conversion.
+    """).
+  tag(name: :simplify).
+}

@@ -12,4 +12,5 @@ item(id: :bit_match_oracle_skips_length_tests, title: "The match compilation ora
     two fields survive it; once fields are loaded, make its result depend on their contents.
     The SSA conversion of a tree `Step` has no test until something produces one.
     """).
+  closed(as: :done, note: "The oracle runs a two-way length test by its comparison (a guard that gives nothing and compares a subject's length leaf with a constant), samples length leaves at each length a row names and one unit either side, and compare_programs runs on bit matches whose views are subjects (views in a payload: tracker bit_match_oracle_nested_views): property \"length patterns select as first match\" over random exact and lower-bound rows, some guarded, over bytes and bits, which catches an exact length decided as passed on a lower bound and a passed lower bound read as exact. The differential program \"a guard gives its body the fields it cut\" reads both fields' contents. The SSA test of a tree Step moves to plan M7.3f3, which first produces one.").
 }
