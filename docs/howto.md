@@ -3644,10 +3644,13 @@ Run from repo root.
 * **Add a benchmark program**: directory + `ORIGIN.md` (w/ `Harness:` line)
   + entry in `PROGRAMS` (`bench/run.rb`) + status in `bench/README.md`;
   its group = already drawn there, else its family's, else drawn by that
-  section's rule.
+  section's rule. Size: smallest count < 2 s in the evaluator; larger
+  source -> smaller port, checked once at the source's own size
+  (`ORIGIN.md`), or, size kept, smaller arguments for the check only
+  (`SMALLER`, `bench/check.rb`: Tak).
 * **Time the benchmark set on a host** (`bench/run.rb`; tuning group unless
-  `--group tuning,held-out`; held-out = whole group, any `--metric`, means only): after the steps
-  above plus `cmake --build $BUILD/runtime/plain --target
+  `--group tuning,held-out`; held-out = whole group, any
+  `--metric`, means only): after the steps above plus `cmake --build $BUILD/runtime/plain --target
   bench_runner_switch bench_runner_goto bench_runner_tail`, on the Mac
   `ruby bench/run.rb --build $BUILD --out OUT --clang
   /usr/local/opt/llvm/bin/clang --wasi-sysroot

@@ -129,8 +129,8 @@ module BenchRun
       Program.new(name: name, stem: name, constant: 'innerIterations', awfy: name.capitalize, bg: nil,
                   c_result: C_VALUE)
     end,
-    *%w[tak charger control-loop fannkuch frame-decoder knuth-bendix life mandelbrot md5 mpuz psdes-random
-        sieve splay stream-sieve twenty-four].map do |name|
+    *%w[tak charger control-loop fannkuch frame-decoder knuth-bendix life mandelbrot
+        md5 mpuz psdes-random sieve splay stream-sieve twenty-four].map do |name|
       Program.new(name: name, stem: name.tr('-', '_'), constant: 'iterations', awfy: nil, bg: nil, c_result: C_VALUE)
     end,
     Program.new(name: 'binary-trees', stem: 'binary_trees', constant: 'n', awfy: nil, bg: 'binarytrees',
@@ -628,10 +628,13 @@ module BenchRun
     Failed.new("build of #{File.basename(output)} failed (log #{File.basename(output)}.err)")
   end
 
-  # A copy of the SMLMicro program with count in place of the count
-  # constant; raises unless that constant is defined exactly once.
-  def counted_source(bench, count)
-    source = File.read(File.join(REPO, 'bench', bench.name, "#{bench.stem}.sml"))
+  # The directory of the benchmark's sources.
+  def source_dir(bench) = File.join(REPO, 'bench', bench.name)
+
+  # A copy of the SMLMicro program in source_dir with count in place of the
+  # count constant; raises unless that constant is defined exactly once.
+  def counted_source(bench, count, source_dir = source_dir(bench))
+    source = File.read(File.join(source_dir, "#{bench.stem}.sml"))
     definition = /^val #{bench.constant} = \d+$/
     matches = source.scan(definition).size
     raise Error, "#{bench.name}: #{matches} definitions of #{bench.constant}, expected one" unless matches == 1
@@ -639,14 +642,14 @@ module BenchRun
     source.sub(definition, "val #{bench.constant} = #{count}")
   end
 
-  # Builds one benchmark's artifacts in dir and returns a lookup from an
-  # artifact kind and a count to a path, a Failed or an Unsupported. The C
-  # and wasm builds and the AWFY ports serve every count; an SMLMicro image
-  # holds its count. Each is built on first use, so an artifact no selected
-  # implementation runs is never built.
-  def artifacts(bench, tools, dir, awfy_dir:, bg_dir:, timeout:)
+  # Builds one benchmark's artifacts in dir from the sources in source_dir
+  # and returns a lookup from an artifact kind and a count to a path, a
+  # Failed or an Unsupported. The C and wasm builds and the AWFY ports serve
+  # every count; an SMLMicro image holds its count. Each is built on first
+  # use, so an artifact no selected implementation runs is never built.
+  def artifacts(bench, tools, dir, awfy_dir:, bg_dir:, timeout:, source_dir: source_dir(bench))
     FileUtils.mkdir_p(dir)
-    c_source = File.join(REPO, 'bench', bench.name, "#{bench.stem}.c")
+    c_source = File.join(source_dir, "#{bench.stem}.c")
     out = ->(suffix) { File.join(dir, "#{bench.stem}#{suffix}") }
     port = lambda do |language|
       next Unsupported.new('no AWFY port') unless bench.awfy
@@ -695,16 +698,16 @@ module BenchRun
           page_program.(:ocaml, 'ml', 'byte') { |file| [tools[:ocamlc], '-o', "#{bench.bg}.byte", file] }
         end
     end
-    images = Hash.new { |built, count| built[count] = image(bench, tools, out.("-#{count}"), count, timeout: timeout) }
+    images = Hash.new { |built, count| built[count] = image(bench, tools, out.("-#{count}"), count, source_dir, timeout: timeout) }
     ->(kind, count) { kind == :image ? images[count] : fixed[kind] }
   end
 
-  # The SMLMicro image of bench at count, built from stem.sml beside it: a
-  # path, a Failed or an Unsupported.
-  def image(bench, tools, stem, count, timeout:)
+  # The SMLMicro image of bench at count, from the program in source_dir
+  # and built from stem.sml beside it: a path, a Failed or an Unsupported.
+  def image(bench, tools, stem, count, source_dir, timeout:)
     return Unsupported.new('smlmc not found') unless tools[:smlmc]
 
-    File.write("#{stem}.sml", counted_source(bench, count))
+    File.write("#{stem}.sml", counted_source(bench, count, source_dir))
     build_step([tools[:smlmc], 'build', "#{stem}.sml", "#{stem}.img"], "#{stem}.img", timeout: timeout)
   end
 

@@ -33,11 +33,13 @@
 ## Check
 
 The evaluator takes too long at MLton's size, and the differential test
-runner caps a run below its fuel, so the same program was also checked at
-smaller arguments, the function and the loop unchanged:
+runner caps a run below its fuel. `make check C=bench-programs` runs all
+three at (23, 22, 12), whose value is 22 too. The same program was also
+checked at other arguments, the function and the loop unchanged:
 
 | Arguments | Calls | Check value | Evaluator | VM (fuel) | C |
 |---|---|---|---|---|---|
 | (18, 12, 6) | 63,609 | 7 | 7 | 7 (1,033,668), every mode and schedule agreeing | 7 |
+| (23, 22, 12) | 180,637 | 22 | 22 | 22, on the bench runner | 22 |
 | (24, 16, 8) | 2,493,349 | 9 | 9 | 9 (40,516,943) | 9 |
 | (33, 22, 11) | 650,352,389 | 22 | not run | 22 (8,454,581,075), on the bench runner | 22 |
