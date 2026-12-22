@@ -1,0 +1,23 @@
+item(id: :alif_setup_file_stopgap, title: "The Alif DevKit's J-Link setup file is the owner's script, a stopgap outside every repository", severity: :high) {
+  serves(criterion: "inputs for A1").
+  tag(name: :stopgap).
+  asks(question: "Where does the J-Link setup script used for the Alif DevKit's HP come from, and under what license? The port's own setup file must write the register that turns the reset handshake off, and its address (0x1A60_0024) is known only from that script; the E3 manual does not name it. If the script may be cited, the port's file takes the register from it; if not, the address stands as a fact seen on the board, with the bring-up record as its source. Recommended: say where it came from").
+  body(text: """
+    Design 25 ('What the port takes from outside', 'Unattended control') makes every connect
+    to the HP through a setup file of the port's own: it names the HP's access port by its
+    base address, 0x0020_0000, checks the debug port's identification and that the session's
+    port is the one at that address and answers, and only then turns the reset handshake off.
+    The board's sessions so far used the owner's setup script, in no repository, its origin
+    and license not established, so nothing of it enters the tree or the records. It defines
+    one function, called after the connect, which writes 0 to 0x1A60_0024 and returns; it
+    names no access port and reads and compares nothing
+    (records:measurements/2026-12-21-alif-devkit-bringup-probes.md@84f97a9, section 7).
+    Under it the access port is the debugger's own choice, by the device name, and the
+    register is written on whatever the connect reached. So the runner makes no run under
+    it: loads are made by a person, attended, and `make board` on this board waits for the
+    port's own file and its qualification with all four findings (plan A1.2). Severity high
+    for that reason. Replacing it needs the probe of tracker alif_bringup_probes (idea
+    setup_file_compares_first). An earlier proposal, jlink_connect_identifies_core (a check
+    after connect that the halted core is the HP), is answered by this file's check.
+    """).
+}

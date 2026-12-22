@@ -1,14 +1,13 @@
 item(id: :jlink_connect_under_reset_fallback, title: "A failed J-Link attach on the Alif DevKit with the E3 part pulses J16's reset line and cold-boots the chip", severity: :medium) {
   serves(criterion: "inputs for A1").
-  needs(on: :alif_probe_rs_qualification).
   tag(name: :tooling).
   idea(name: :pin_override, claim: "Setting the probe's reset pin to an input with JLINK_PIN_Override, first thing in a setup file of our own, keeps J-Link's connect-under-reset fallback from reaching J16, while the Commander's explicit pulse, made in a session without the override, still gives one cold boot; settled attended under a boot table that releases only the HE, the Secure Enclave's UART watched: a failed connect to the HP shows no cold boot, and the recovery pulse shows one",
-       verdict: :untested, evidence: "Not run. SEGGER documents the override for script files and does not say whether the fallback obeys it. It is the fallback plan if probe-rs fails its qualification (design 25, 'Alternatives considered')").
+       verdict: :untested, evidence: "Not run. SEGGER documents the override for script files and does not say whether the fallback obeys it. It is one way to keep the fallback off the line if the reset ever becomes unacceptable (design 25, 'Alternatives considered')").
   body(text: """
-    A failed attach by the J-Link Compact PLUS on J16 pulses the reset line: 12 cold boots in
-    one session, each recovered (records:measurements/2026-12-21-alif-e7-jlink-probe.md@bc1791b).
+    A failed attach by the J-Link Compact PLUS on J16 pulses the reset line: 12 cold-boot starts in
+    one session, four of them run to completion (records:measurements/2026-12-21-alif-e7-jlink-probe.md@bc1791b).
     The owner allows the pulse on purpose, as an explicit recovery step ('yeah use it', 21
-    December 2026, design 20). What stays open is that a connect makes it unasked. Two attended
+    December 2026, design 20). A connect makes it unasked. Two attended
     rounds with J-Link V10.14 looked for a connect that does not, and both failed.
     Round 1 (records:measurements/2026-12-21-alif-devkit-qualification.md@6fc15d5): with the HP
     unreachable, the HP's device name and the stopgap setup file, J-Link printed 'Attach to CPU
@@ -17,11 +16,12 @@ item(id: :jlink_connect_under_reset_fallback, title: "A failed J-Link attach on 
     'InhibitConnectRetries = 1', given in the command file or in a setup file, did not stop
     it, and the Secure Enclave cold-booted during each failed connect; with no access port
     selected, the HP's device name attached to the HE and reported success.
-    Decided after consultation (records:reviews/2026-12-21-consult-alif-reset-line-brief.md@78045f4
-    and its two answers beside it): design 25 makes every connect through probe-rs, whose
-    attach asserts the line only when asked, and keeps the J-Link software for the pulse
-    alone; no unattended run happens until probe-rs qualifies (tracker
-    alif_probe_rs_qualification). This item closes when that qualification passes, or when the
-    pin override is qualified in its place.
+    A consultation (records:reviews/2026-12-21-consult-alif-reset-line-brief.md@78045f4 and
+    its two answers beside it) moved every connect to probe-rs. The owner then kept J-Link
+    and accepted the reset ('just accept it', 21 December 2026; design 20, 'Connects on the
+    Alif bench'). Design 25 states what follows: every debugger process that connects is one
+    connect attempt, the report gives each one's reading, clean or the chip may have been reset, a
+    run makes at most two attempts, and an invocation stops at a board that needs a hand.
     """).
+  closed(as: :superseded, note: "The owner kept J-Link for every connect and accepted that a failed connect may cold-boot the chip, reported as such ('just accept it', 21 December 2026; design 20, 'Connects on the Alif bench'). Design 25 bounds the attempts and reports every connect that was not clean. The pin override stays untested").
 }

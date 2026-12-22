@@ -2777,10 +2777,20 @@ Run from repo root.
   named `alif_hp_seed_*` lies under runtime include/src/test, the port
   dir, CMSIS-Core, the clang resource dir or `gen/`; seed
   `alif_hp_seed_pack_include`, a stand-in `soc.h` the build writes).
-  Bring-up probes and the attended setup check drive J-Link (JLinkExe,
-  `-USB <probe serial>`: select the probe by serial); the runner's own
-  connects go through probe-rs (design 25), and no Alif run is unattended
-  until tracker `alif_probe_rs_qualification` closes. Trap: J-Link
+  Every debugger step drives J-Link: bring-up probes, the setup check,
+  the runner (design 25). JLinkExe from an argv, `-USB <probe serial>`
+  (select the probe by serial), `-ExitOnError 1` (one command file = one
+  connect attempt, which may still pulse more than once), setup file = the owner's script (stopgap, outside
+  every repo, loads by hand + attended only: it writes the handshake
+  register after the connect, names no access port, checks nothing;
+  tracker `alif_setup_file_stopgap`). Trap: a failed connect
+  may cold-boot the whole chip (J-Link connects under reset by itself;
+  `InhibitConnectRetries` does not stop it; owner accepted it, design
+  20 "Connects on the Alif bench"): report it as "the chip may have been
+  reset", at most one more attempt, never loop on a stuck board. Trap:
+  the HP = the access port at 0x0020_0000 (HE 0x0030_0000); a device
+  name, an AP index and a connect that succeeded identify nothing (HE-only
+  boot table + a script of ours: the HP device name attached to the HE). Trap: J-Link
   `loadbin` and `r` reset the HP (AIRCR.SYSRESETREQ w/ the setup script;
   core reset, ITCM kept).
   Bring-up probes (test set, never shipped; record in DTCM, saved by
@@ -2794,7 +2804,7 @@ Run from repo root.
   reads 0 (count + frequency) under the park boot entry; UTIMER counts
   at the core's rate (~400 MHz), equality compare (a passed compare
   never fires), `d_post` 0, read-write-read span <= 72 ticks. Load w/
-  one fixed J-Link command file (probes only): pad the image w/ zeros to 256 KB, `loadbin`
+  one fixed J-Link command file (probes + the runner's load): pad the image w/ zeros to 256 KB, `loadbin`
   a fixed path at 0, `savebin` 0x0 0x40000, `r`, `go`, `exit`; compare
   the whole file. Trap: a J-Link session's exit turns DEMCR.TRCENA off
   (CYCCNT stops in the running firmware; the next connect turns it on):
@@ -3243,8 +3253,8 @@ Run from repo root.
      the toolkit's boot-table read lists the one entry, loaded and
      booted on the M55-HP.
   6. Setup check, by hand, J-Link (the runner's setup check is the same
-     comparison made through probe-rs: it reads the park range of ITCM
-     through the access port at 0x0020_0000): over
+     comparison through the port's own setup file, which names the access
+     port at 0x0020_0000; a failed connect may cold-boot the chip): over
      SWD, `-USB <probe serial>`, the HP device and its setup file, with
      a command file of `connect`, `halt`, `regs`, `savebin <file> 0x0
      <park size in hex>`, `go`, `exit` (no `loadbin`, no `r`). Compare
