@@ -1,9 +1,9 @@
 item(id: :generated_programs_give_no_code, title: "The program generator hardly ever gives a function to a loop that only applies it", severity: :medium) {
   tag(name: :design).
   body(text: """
-    The differential suite builds each of its programs with functions as code once or twice,
-    and over its written programs and 2,000 generated ones only 58 builds give any code, most
-    of them written by hand for it. So the rule's scoping, its order of evaluation and what a
+    The differential suite gives functions as code in most of its builds of a program, but only
+    7 of its 2,000 generated programs give any: the other builds that do are of programs written
+    by hand for it. So the rule's scoping, its order of evaluation and what a
     code holds are tested by hand-written programs and not by drawn ones. Do: let Program_gen
     draw a top-level function that applies a parameter in a nested loop, calls of it with a
     `fn` that captures and with a known function named with one or two arguments missing, some
@@ -11,4 +11,5 @@ item(id: :generated_programs_give_no_code, title: "The program generator hardly 
     with functions as code. A reviewer's throwaway generator of 2,000 such programs of `int`
     found no difference between the settings.
     """).
+  closed(as: :done, note: "Two in three of the programs with objects call loops given functions: 7 of the suite's 2,000 programs gave code before, 502 do (380 to a loop of the Basis, 227 to a function of their own, 23 to one that passes it on to itself, 299 a named function, 34 a function that holds another, 151 as many leaves as the figure, 98 and 47 past `leaves` and past `versions`, 23 to the loop it is written in); the suite requires about half of each. The build with most functions copied gives code within figures of the suite's own, few versions among them. The language has no `raise` and no `handle`, so a fault is what leaves a given `fn` early.").
 }

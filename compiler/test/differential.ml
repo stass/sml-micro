@@ -664,7 +664,7 @@ let main_result (generated : Program_gen.t) =
         | Function_ty { region = false; params = []; result }
           when binder.binder_name = "main" ->
             Some result
-        | Function_ty _ | Value_ty _ -> None)
+        | Function_ty _ | Value_ty _ | Loop_ty -> None)
       generated.binders
   with
   | Some ty -> ty
@@ -709,24 +709,157 @@ let other_runs = ref 0
 (* The builds, run again or not, of a program with functions as code. *)
 let builds_giving_code = ref 0
 
-(* Builds beside the chosen one, which gives functions as code and copies
-   small functions, and each off switch alone.  [as_written] does neither, and
+(* Whether [inner] lies in [outer], a span of the same file. *)
+let within (outer : Span.t) (inner : Span.t) =
+  let position ({ line; column } : Span.position) = (line, column) in
+  Source_text.equal_path inner.file outer.file
+  && position outer.start <= position inner.start
+  && position inner.stop <= position outer.stop
+
+(* The codes the calls of [mono] give, each with the parameter it is given
+   to. *)
+let codes_given mono =
+  List.concat_map
+    (fun instance ->
+      List.filter_map
+        (fun (given : Mono.given) ->
+          Option.map (fun code -> (given.parameter, code)) given.given_code)
+        (Mono.given instance))
+    (Mono.functions mono)
+
+(* Whether [code] is a [fn], and not a function named where it is given. *)
+let is_fn (code : Mono.given_code) =
+  Core_name.func_name code.code_func = Mono.literal_name
+
+(* What the calls that give code in [compiled], made from [mono], show of the
+   rule, each once: the kind of loop and of function, the leaves held against
+   the figure, a function held by another, the calls a figure declined, and
+   a build that fell back. *)
+let code_kinds compiled mono =
+  let given = codes_given mono in
+  let written (span : Span.t) =
+    Source_text.equal_path span.file (Source_text.path "generated.sml")
+  in
+  let leaves (code : Mono.given_code) =
+    List.fold_left
+      (fun sum (held : Mono.held_value) -> sum + List.length held.held_leaves)
+      0 code.holds
+  in
+  let any test = List.exists (fun (parameter, code) -> test parameter code) given in
+  let to_loop ~own (parameter : Code_parameter.t) (code : Mono.given_code) =
+    written code.given_at
+    && List.exists (fun name -> written (Value_var.span name) = own) parameter.names
+  in
+  let holds_code =
+    List.exists
+      (fun instance ->
+        let place = Mono.function_place instance in
+        any (fun _ code ->
+            written code.given_at
+            && Option.is_some (Mono.code_at mono place code.given_at)
+            && List.exists
+                 (fun var -> Option.is_some (Mono.code_in place var))
+                 code.captured))
+      (Mono.functions mono)
+  in
+  let passed_on =
+    List.exists
+      (fun instance ->
+        let { Typed_tree.var; _ } = Mono.binding instance in
+        written (Value_var.span var)
+        && String.starts_with ~prefix:Program_gen.passing_on_prefix (Value_var.name var)
+        && List.exists
+             (fun (given : Mono.given) -> Option.is_some given.given_code)
+             (Mono.given instance))
+      (Mono.functions mono)
+  in
+  let declined test =
+    List.exists (fun ({ cause; _ } : Mono.declined) -> test cause) (Mono.declined mono)
+  in
+  List.filter_map
+    (fun (kind, holds) -> if holds then Some kind else None)
+    [
+      ("give code", given <> []);
+      ("give code to a loop of the Basis", any (to_loop ~own:false));
+      ("give code to a function of their own", any (to_loop ~own:true));
+      ("give code to a function that passes it on to itself", passed_on);
+      ( "give a named function",
+        any (fun _ code -> written code.given_at && not (is_fn code)) );
+      ("give a function that holds another", holds_code);
+      ( "give code of as many leaves as the figure",
+        Driver.gives_code compiled
+        && any (fun _ code -> leaves code = Program_gen.figures.leaves) );
+      ( "have a function of too many leaves",
+        declined (function Leaves _ -> true | Versions | Written_in_callee -> false) );
+      ("give one loop too many functions", declined (fun cause -> cause = Versions));
+      ( "give a function to the loop it is written in",
+        declined (fun cause -> cause = Written_in_callee) );
+      ("fell back from code", given <> [] && not (Driver.gives_code compiled));
+    ]
+
+(* The programs of each of those kinds. *)
+let programs_with_code = Hashtbl.create 16
+
+(* The fewest programs of each kind in a hundred generated: about half of
+   what the generator gives, so a change that stops it reaching one fails here.
+   The generator chooses no fallback, which comes seldom. *)
+let least_programs_with_code =
+  [
+    ("give code", 12.);
+    ("give code to a loop of the Basis", 9.);
+    ("give code to a function of their own", 5.5);
+    ("give code to a function that passes it on to itself", 0.5);
+    ("give a named function", 7.);
+    ("give a function that holds another", 0.8);
+    ("give code of as many leaves as the figure", 3.5);
+    ("have a function of too many leaves", 2.4);
+    ("give one loop too many functions", 1.2);
+    ("give a function to the loop it is written in", 0.5);
+  ]
+
+let count_code compiled mono =
+  List.iter
+    (fun kind ->
+      Hashtbl.replace programs_with_code kind
+        (1 + Option.value ~default:0 (Hashtbl.find_opt programs_with_code kind)))
+    (code_kinds compiled mono)
+
+(* The builds beside the chosen one and each off switch alone.  Each names
+   whether it gives functions as code and copies functions, so it stays what
+   it is whatever the compiler's choices are.  [as_written] does neither.  The
+   others vary it: [both] does both at the figures of the compiler's choices,
    [code_alone] and [copies_alone] one of them.  [many_copies] copies at the
-   generous figures.  [sequences] has neither family of instructions, and
-   [copies_of_sequences] copies at the generous figures as well.
+   generous figures, and gives code within the figures the generated programs
+   pass, so that calls are declined often. *)
+let as_written : Driver.options =
+  { Driver.chosen with closures = Keep_closures; calls = Keep_calls }
+
+let kept = ("as written, with every call kept", as_written)
+
+let code_alone =
+  ( "with functions as code, and every call kept",
+    { as_written with closures = Give_code Mono.chosen_figures } )
+
+let copies_alone =
+  ( "with functions copied, and every closure built",
+    { as_written with calls = Copy_calls Inlining.chosen_figures } )
+
+let both = { (snd code_alone) with calls = Copy_calls Inlining.chosen_figures }
+
+let many_copies =
+  ( "with most functions copied, and few versions given code",
+    { as_written with closures = Give_code Program_gen.figures; calls = Copy_calls generous } )
+
+(* Those of [both] with other instructions.  [sequences] has neither family of
+   them, and [copies_of_sequences] copies at the generous figures as well.
    [branch_rows] and [addition_rows] have one family, with the off switches
    of what that family's selection meets: a chain of tests, blocks in an
    order that leaves an arm behind its branch, a comparison that folding
    would have put in its plain form; a value kept in a place of its own, a
    field in one from its match on. *)
-let as_written = { Driver.chosen with closures = Keep_closures; calls = Keep_calls }
-let kept = ("as written, with every call kept", as_written)
-
-let many_copies =
-  ("with most functions copied", { Driver.chosen with calls = Copy_calls generous })
 
 let without_rows : Driver.options =
-  { Driver.chosen with branches = Compare_then_branch; additions = Load_constant }
+  { both with branches = Compare_then_branch; additions = Load_constant }
 
 let sequences =
   ("with a test and its branch, and an added constant, each a sequence", without_rows)
@@ -748,9 +881,6 @@ let addition_rows =
     { without_rows with
       additions = Add_constant; coalescing = Keep_moves; field_loads = Keep_loads } )
 
-let copies_alone = ("with every closure built", { Driver.chosen with closures = Keep_closures })
-let code_alone = ("with every call kept", { Driver.chosen with calls = Keep_calls })
-
 let every_off_switch =
   ( "with every off switch",
     {
@@ -770,10 +900,9 @@ let every_off_switch =
     } )
 
 (* What [check] runs the program [text] under beside each off switch
-   alone: the program as written with every call kept, most functions
-   copied, and one of the other seven builds for about a seventh of the
-   programs each, by a digest of the text, so the suite takes three builds
-   more for each program and not nine. *)
+   alone: [kept], [many_copies], and one of the other seven builds for about
+   a seventh of the programs each, by a digest of the text, so the suite takes
+   three builds more for each program and not nine. *)
 let others_of text =
   let rotated =
     [
@@ -784,12 +913,15 @@ let others_of text =
   let turn = Char.code (Digest.string text).[0] mod List.length rotated in
   [ kept; many_copies; List.nth rotated turn ]
 
-(* What a run with every call kept and a run of the program with functions
-   copied showed of one language fault. *)
-let stops_compared = ref 0
+(* The stops of [many_copies], run again or the same as the chosen build.  Only
+   that build's count, so that one fault counts once. *)
+let stops_counted = ref 0
 
 (* Those of them with a place in a copy. *)
 let stops_in_copies = ref 0
+
+(* Those of them at a construct of a [fn] given as code. *)
+let stops_in_code = ref 0
 
 (* What the stop of a run of [compiled] shows, where it faulted. *)
 let stop_shown compiled = function
@@ -799,32 +931,49 @@ let stop_shown compiled = function
 
 let shown places = String.concat " <- " (List.map Place.describe places)
 
-(* Fails unless the stop [copied] of a build with copies shows every place that
+(* Whether two builds of one program name one construct by [a] and [b]. *)
+let same_place (a : Place.t) (b : Place.t) = Place.describe a = Place.describe b
+
+(* Whether the stop [copied] of a build with copies shows every place that
    [kept] shows, of the same program with every call kept, in its order, the
    first first.  It may show more: a call kept in tail position in a copy keeps
    the frame its caller would have given up.  Frames the runner left out are
    not compared. *)
-let compare_stops (kept, (_ : bool)) (copied, copied_deeper) =
+let shows_calls (kept, (_ : bool)) (copied, copied_deeper) =
   let rec shows kept copied =
     match (kept, copied) with
     | [], _ -> true
     | _ :: _, [] -> copied_deeper
-    | k :: ks, c :: cs -> shows (if Place.describe k = Place.describe c then ks else kept) cs
+    | k :: ks, c :: cs -> shows (if same_place k c then ks else kept) cs
   in
-  let first = function place :: _ -> Place.describe place | [] -> "" in
-  incr stops_compared;
-  if List.exists (fun (place : Place.t) -> Option.is_some place.entered_at) copied then
-    incr stops_in_copies;
-  if first kept <> first copied || not (shows kept copied) then
-    fail "stopped at %s, with every call kept at %s" (shown copied) (shown kept)
+  let same_first =
+    match (kept, copied) with
+    | k :: _, c :: _ -> same_place k c
+    | [], [] -> true
+    | [], _ :: _ | _ :: _, [] -> false
+  in
+  same_first && shows kept copied
 
-(* Fails unless the stop [coded] of a program with functions as code is at the
-   place [kept] of the program as written: the calls around it may differ,
+(* Fails unless the stop [other] of another build is at the place [kept] of the
+   program as written.  The calls around it are not compared: they may differ,
    since a function given as code can be built where it is applied. *)
-let compare_places (kept, (_ : bool)) (coded, (_ : bool)) =
-  match (kept, coded) with
-  | place :: _, other :: _ when Place.describe place = Place.describe other -> ()
-  | _ -> fail "stopped at %s, as written at %s" (shown coded) (shown kept)
+let compare_places (kept, (_ : bool)) (other, (_ : bool)) =
+  match (kept, other) with
+  | place :: _, reached :: _ when same_place place reached -> ()
+  | _ -> fail "stopped at %s, as written at %s" (shown other) (shown kept)
+
+(* Counts the stop that shows [places] of [compiled], built as [many_copies]. *)
+let count_stop compiled (places, (_ : bool)) =
+  let in_code (place : Place.t) =
+    List.exists
+      (fun (_, (code : Mono.given_code)) -> is_fn code && within code.given_at place.span)
+      (Option.fold ~none:[] ~some:codes_given (Driver.instances compiled))
+  in
+  incr stops_counted;
+  if List.exists (fun (place : Place.t) -> Option.is_some place.entered_at) places then
+    incr stops_in_copies;
+  if Driver.gives_code compiled && List.exists in_code (List.take 1 places) then
+    incr stops_in_code
 
 (* What the stop of a run of the program [text], built with [options], shows,
    if it builds and stops at the fault [answer] names: a run that a limit
@@ -841,35 +990,44 @@ let stop_of runner answer options text =
 
 (* What the stop of one program's language fault shows under the builds that
    the others are compared with: [written] as written with every call kept,
-   and [coded] with its functions as code and every call kept. *)
+   and [kept options] built with [options] but every call kept; and under the
+   compiler's choices, [chosen]. *)
 type stops = {
+  chosen : (Place.t list * bool) option;
   written : (Place.t list * bool) option;
-  coded : (Place.t list * bool) option Lazy.t;
+  kept : Driver.options -> (Place.t list * bool) option;
 }
 
 (* The stops of the program [text], which the evaluator gives [answer] and
-   whose run under the compiler's choices showed [shown]: none, and nothing
-   built, where that run did not fault. *)
+   whose run under the compiler's choices showed [shown]: nothing is built
+   where that run did not fault. *)
 let stops_of runner answer ~text shown =
   let of_build options =
     Option.bind shown (fun _ -> stop_of runner answer options text)
   in
-  { written = of_build as_written; coded = lazy (of_build (snd code_alone)) }
+  {
+    chosen = shown;
+    written = of_build as_written;
+    kept = (fun options -> of_build { options with calls = Keep_calls });
+  }
 
-(* Fails unless [shown], the stop of [compiled], built with [options], agrees
-   with [stops].  With functions given as code, a fault is at one place
-   (compare_places); with functions copied, it shows the places it shows
-   without the copies (compare_stops), so with both it is compared with the
-   build that has the code alone. *)
-let compare_shown stops (options : Driver.options) compiled shown =
-  match (stops.written, shown) with
-  | Some written, Some shown ->
-      let coded = Driver.gives_code compiled in
-      if coded then compare_places written shown;
-      if options.calls <> Keep_calls then
+(* Fails unless [stop], the stop of a build with [options], agrees
+   with [stops].  A fault is at one place under every build (compare_places).
+   With functions copied, it shows the places it shows without the copies
+   (shows_calls).  Those are mostly the ones it shows as written; where they
+   are not, since the other options too decide which functions are built where
+   they are applied, that same build with every call kept is made to tell. *)
+let compare_shown stops (options : Driver.options) stop =
+  match (stops.written, stop) with
+  | Some written, Some stop ->
+      compare_places written stop;
+      if options.calls <> Keep_calls && not (shows_calls written stop) then
         Option.iter
-          (fun kept -> compare_stops kept shown)
-          (if coded then Lazy.force stops.coded else stops.written)
+          (fun kept ->
+            if not (shows_calls kept stop) then
+              fail "stopped at %s, with every call kept at %s"
+                (shown (fst stop)) (shown (fst kept)))
+          (stops.kept options)
   | None, _ | _, None -> ()
 
 (* [again runner ty answer (compiled, stops) options ~text ~what ~runs]: the
@@ -890,15 +1048,26 @@ let again runner ty answer (compiled, stops) options ~text ~what ~runs =
       fail "%s refused a program the compiler's choices compiled" what
   | Ok other ->
       if Driver.gives_code other then incr builds_giving_code;
+      if options = snd many_copies then
+        Option.iter (count_code other) (Driver.instances other);
       let input = runner_input other in
-      if same_runner_input input (runner_input compiled) then (other, None)
+      let count stop =
+        if options = snd many_copies then Option.iter (count_stop other) stop
+      in
+      if same_runner_input input (runner_input compiled) then begin
+        count stops.chosen;
+        (other, None)
+      end
       else begin
         incr runs;
         let vm, work = run_input runner input in
         let compared () =
           let verdict = compare_answers (layouts_of ty) ty answer vm in
           (match verdict with
-          | Agreed _ -> compare_shown stops options other (stop_shown other work)
+          | Agreed _ ->
+              let stop = stop_shown other work in
+              compare_shown stops options stop;
+              count stop
           | No_verdict _ -> ());
           verdict
         in
@@ -940,7 +1109,7 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
       let shown = stop_shown compiled work in
       let stops = stops_of runner answer ~text shown in
       (match verdict with
-      | Agreed _ -> compare_shown stops Driver.chosen compiled shown
+      | Agreed _ -> compare_shown stops Driver.chosen shown
       | No_verdict _ -> ());
       let first = (compiled, stops) in
       (* The off switches: the same program with every switch a chain,
@@ -5420,6 +5589,10 @@ let () =
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;
   math_programs_hold { path = runner; work_dir } ~math_file;
+  Hashtbl.reset programs_with_code;
+  stops_counted := 0;
+  stops_in_copies := 0;
+  stops_in_code := 0;
   let test =
     QCheck2.Test.make ~count ~name:"the VM agrees with the evaluator"
       ~print:(fun (generated : Program_gen.t) -> Pretty.program generated.program)
@@ -5456,8 +5629,25 @@ let () =
       if !builds_giving_code = 0 then (
         prerr_endline "differential: no program was built with functions as code";
         exit 1);
-      Printf.printf "%d stops compared with functions copied, %d of them in a copy\n"
-        !stops_compared !stops_in_copies;
+      Printf.printf "Of the generated programs, %s:\n" (fst many_copies);
+      print_counts programs_with_code;
+      Printf.printf "%d stops of theirs, %d of them in a copy and %d in a fn given\n"
+        !stops_counted !stops_in_copies !stops_in_code;
+      let require what found least =
+        if found < least then (
+          Printf.eprintf "differential: too few %s: %d of %d programs\n" what
+            found count;
+          exit 1)
+      in
+      let of_count per_cent = int_of_float (per_cent *. float_of_int count /. 100.) in
+      require "stops in a fn given as code" !stops_in_code (of_count 1.);
+      List.iter
+        (fun (kind, least) ->
+          let programs = Hashtbl.find_opt programs_with_code kind in
+          require ("programs that " ^ kind)
+            (Option.value ~default:0 programs)
+            (of_count least))
+        least_programs_with_code;
       Printf.printf "%d use a region, %d of them agreed, run again %d times\n"
         !region_programs_drawn !region_programs_agreed !region_program_reruns;
       if share > max_no_verdict_share then (

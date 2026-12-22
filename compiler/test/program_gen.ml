@@ -68,7 +68,24 @@
    opened outside it, and it calls a function taking a region only inside
    a block it opens itself.
 
-   Five rules keep the programs well typed and finite:
+   Two in three of the programs with objects call loops that are given
+   functions: those of the Basis over lists, arrays and vectors
+   ([basis_loop_gen]) and the program's own ([loop_item_gen]), a top-level
+   function that applies one or two parameters, at one place or at two, in
+   an iteration, in one nested in another, or in a function it gives on to
+   a loop, or to itself. What it is given is a [fn], or a local function or
+   one in scope named with no argument or with some missing, whose body
+   reads up to five variables, writes a ref and now and then faults
+   ([given_gen]). The ref is read and written by the arguments beside it,
+   so that the order of evaluation shows. Now and then the functions given
+   hold as many leaves as the figure of functions as code, or one more
+   ([Code_holding]). A loop is called once or twice, now and then once more
+   than it gets versions. Some loops store the parameter or pass it on,
+   some also take a value of type ['a], which they pass to it before its
+   own argument, some give their iteration as a function, and some take a
+   region. [main] mostly gives what such calls left ([looping_main_gen]).
+
+   Six rules keep the programs well typed and finite:
    - A literal of a type other than [int] carries a constraint naming its
      type, since a literal nothing else fixes defaults to [int], unless
      its context fixes the type ([cx.typed_by_context]): then the
@@ -84,16 +101,26 @@
      let val r = f (n - 1, args) in step end], where [base], [args] and
      [step] cannot call [f], and every other call passes a fuel literal
      from 0 to 3: a call runs its body at most four times.
+   - A loop of the program's own goes over a list or counts to a bound,
+     which each call passes as a literal from 0 to 3; calls of loops stand
+     inside each other [max_loops_left] deep in one function; and a loop
+     sees only those declared before it, and itself only where it calls
+     itself with a smaller count or the rest of its list.
    - No function reaches itself through an object: the element of a ref
-     or an array has no function in its type, a [fn] cannot name itself,
+     or an array has no function in its type (but for the ref a loop makes
+     of a function it was given, reads at once and gives no name), a [fn]
+     cannot name itself,
      and a function's body sees only the functions declared before it.
    - No binder shadows another: a binder made at depth [d] of the walk is
      named after [d], which only decreases going inward, so the variables
      in scope at a point all have distinct names.  Top-level functions'
      binders are named after [top_level], above any depth a body starts
-     at.  [add_values] hides an earlier binding of a name all the same.
+     at.  The binders that a loop or a call of one makes beside its
+     expressions are told apart by their second number (the [tag]s).
+     [add_values] hides an earlier binding of a name all the same.
 
-   A function's call runs at most four times its body, but the cost
+   A function's call runs at most four times its body, and a loop runs the
+   function it is given for each count or element, but the cost
    multiplies along chains of calls and has no stated bound yet (tracker
    [generated_program_cost_bound]).
 
@@ -107,6 +134,14 @@ let ( let* ) = Gen.( let* )
 let ( let+ ) = Gen.( let+ )
 
 let ( and+ ) = Gen.( and+ )
+
+let ( and* ) = Gen.( and* )
+
+(* One of [choices] by its weight, whose generator is built once it is
+   chosen: one built from expressions costs as much as they do. *)
+let weighted_choice choices =
+  let* chosen = Gen.oneof_list_weighted choices in
+  chosen ()
 
 type ty =
   | Integer of Types.integer
@@ -131,6 +166,7 @@ type objects = No_objects | Without_functions | With_functions
 type binder_ty =
   | Value_ty of ty
   | Function_ty of { region : bool; params : ty list; result : ty }
+  | Loop_ty
 
 type binder = { binder_name : string; binder_ty : binder_ty }
 
@@ -146,6 +182,33 @@ type signature = {
   params : ty list;
   result : ty;
   fueled : bool;
+  applied_only : bool;
+      (** a parameter of a loop, whose text applies it and never names it as
+          a value *)
+}
+
+(* What a loop takes, in its order: a function, whose [range] is none where
+   it is applied for its effects and gives unit; a value of any one type,
+   which the loop only passes to each function that [carries] it, before that
+   function's own argument; a small count; or a value. *)
+type argument =
+  | Given of { domain : ty; range : ty option; carries : bool }
+  | Carried
+  | Count
+  | Passed of ty
+
+(* A function in scope that applies the functions it is given in a loop, the
+   program's own or one of the Basis: [head] names it, [groups] are its
+   curried arguments, each group a tuple, and [gives] is its result, none for
+   unit.  Where [in_region] holds it takes a region first. *)
+type loop = {
+  head : Ast.exp;
+  in_region : bool;
+  groups : argument list list;
+  gives : ty option;
+  own_words : int;
+      (** the words it passes to itself beside its functions, at most; an
+          iteration nested in another can pass more *)
 }
 
 (* What is in scope where an expression is generated, and whether its
@@ -167,6 +230,10 @@ type cx = {
       (** the variables whose values may borrow from a region in scope,
           which only a reader takes as its object: never a result, an
           argument, a stored value or a heap closure's capture *)
+  loops : loop list;  (** the program's own loops, newest first *)
+  loops_left : int;
+      (** how many calls of loops may still stand inside each other; none
+          in a program without loops *)
 }
 
 (* Syntax *)
@@ -184,6 +251,8 @@ let name_exp name = node (Ast.Name (long_name name))
 
 let name_pat name = node (Ast.Pat_name (long_name name))
 
+let named_ty name = node (Ast.Ty_con { args = []; con = long_name name })
+
 let bool_name value = if value then "true" else "false"
 
 let int_literal value =
@@ -193,13 +262,16 @@ let infix operator left right = node (Ast.Infix { operator; left; right })
 
 let tuple_exp = function [ single ] -> single | exps -> node (Ast.Tuple exps)
 
-let apply function_name arguments =
-  node (Ast.Apply { func = name_exp function_name; arg = tuple_exp arguments })
+let apply_exp func arguments =
+  node (Ast.Apply { func; arg = tuple_exp arguments })
+
+let apply function_name = apply_exp (name_exp function_name)
+
+let basis_name structure name =
+  node (Ast.Name { Ast.qualifiers = [ structure ]; name })
 
 (* [structure.name (arguments)], a function of the Basis applied. *)
-let apply_basis structure name arguments =
-  let func = node (Ast.Name { Ast.qualifiers = [ structure ]; name }) in
-  node (Ast.Apply { func; arg = tuple_exp arguments })
+let apply_basis structure name = apply_exp (basis_name structure name)
 
 let val_dec pattern definition =
   node
@@ -207,6 +279,21 @@ let val_dec pattern definition =
        { tyvars = [];
          recursive = false;
          bindings = [ { pattern; definition } ] })
+
+let let_exp decs body =
+  match decs with [] -> body | _ :: _ -> node (Ast.Let { decs; body })
+
+let if_exp condition consequent alternative =
+  node (Ast.If { condition; consequent; alternative })
+
+(* A [case] of [subject] with a rule for each pattern and its body. *)
+let case_exp subject rules =
+  let rule (pat, body) = { Ast.pat; guard = None; body } in
+  node (Ast.Case { subject; rules = List.map rule rules })
+
+let unit_exp = node (Ast.Tuple [])
+
+let unit_ty = named_ty "unit"
 
 (* Binder names, after the depth of the construct that binds them. *)
 let binder_name level index = Printf.sprintf "x%d_%d" level index
@@ -233,8 +320,6 @@ let integer_type_names : Types.integer -> string list = function
   | U16 -> [ "u16" ]
   | U32 -> [ "u32"; "word" ]
   | U64 -> [ "u64" ]
-
-let named_ty name = node (Ast.Ty_con { args = []; con = long_name name })
 
 (* The type written in source, choosing among the names of an integer
    type. *)
@@ -590,10 +675,16 @@ let add_values cx bindings =
   let kept bound = List.filter (fun binding -> not (hidden binding)) bound in
   { cx with values = bindings @ kept cx.values; locals = kept cx.locals }
 
-(* Whether a value of [ty] can hold a reference.  A value of any other type
-   borrows from nothing, whatever it was computed from, so it is never
-   local. *)
-let borrows ty = not (allowed No_objects ty)
+(* Whether a value of [ty] can hold a reference, as the locality check reads
+   the type: a datatype with a payload may be boxed, so its value may be a
+   reference itself.  A value of any other type borrows from nothing,
+   whatever it was computed from, so it is never local. *)
+let rec borrows ty =
+  match ty with
+  | Integer _ | Float _ | Bool -> false
+  | Tuple components -> List.exists borrows components
+  | Data datatype -> not (is_enum datatype)
+  | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> true
 
 (* [cx] with [bindings] in scope that may borrow from a region in scope:
    those of a type that borrows are locals, the rest plain values. *)
@@ -638,6 +729,17 @@ let region_name level = Printf.sprintf "q%d" level
 (* The parameters as one pattern, each with its type: a tuple of them, or
    the one alone; after a parameter of type [region] named [region] when
    given. *)
+let tupled_pattern ?region pats =
+  let pats =
+    match region with
+    | None -> pats
+    | Some name ->
+        node
+          (Ast.Pat_constraint { pat = name_pat name; ty = named_ty "region" })
+        :: pats
+  in
+  match pats with [ single ] -> single | _ -> node (Ast.Pat_tuple pats)
+
 let parameter_pattern_gen ?region parameters =
   let+ pats =
     Gen.flatten_list
@@ -648,15 +750,7 @@ let parameter_pattern_gen ?region parameters =
              (ast_ty_gen ty))
          parameters)
   in
-  let pats =
-    match region with
-    | None -> pats
-    | Some name ->
-        node
-          (Ast.Pat_constraint { pat = name_pat name; ty = named_ty "region" })
-        :: pats
-  in
-  match pats with [ single ] -> single | _ -> node (Ast.Pat_tuple pats)
+  tupled_pattern ?region pats
 
 (* The limits a generated block states, read as unsigned 32-bit counts of
    bytes: each far above what a block places, one above 65535 so that the
@@ -703,24 +797,34 @@ let value_ty signature =
   in
   Arrow { domain; range = signature.result }
 
-(* A [fun] declaration of one function of one clause, after a guarded
-   copy of it when [guarded] gives a guard and a body. *)
-let function_dec ~function_name ~params ~result_ty ~guarded clause_body =
-  let clause clause_guard clause_body =
+(* A [fun] declaration of one function whose clauses differ in their guards
+   and bodies only. *)
+let clauses_dec ~function_name ~params ~result_ty clauses =
+  let clause (clause_guard, clause_body) =
     node
       { Ast.fun_name = function_name;
         params;
-        result_ty = Some result_ty;
+        result_ty;
         clause_guard;
         clause_body }
   in
-  let clauses =
-    match guarded with
-    | None -> [ clause None clause_body ]
-    | Some (guard, body) ->
-        [ clause (Some guard) body; clause None clause_body ]
-  in
-  node (Ast.Fun { annotations = []; tyvars = []; functions = [ clauses ] })
+  node
+    (Ast.Fun
+       { annotations = [];
+         tyvars = [];
+         functions = [ List.map clause clauses ] })
+
+(* A [fun] declaration of one function of one clause, after a guarded
+   copy of it when [guarded] gives a guard and a body. *)
+let function_dec ~function_name ~params ~result_ty ~guarded clause_body =
+  clauses_dec ~function_name ~params ~result_ty:(Some result_ty)
+    ((match guarded with
+     | None -> []
+     | Some (guard, body) -> [ (Some guard, body) ])
+    @ [ (None, clause_body) ])
+
+(* The type written for a result: [unit] where there is none. *)
+let result_ty_gen = Option.fold ~none:(Gen.return unit_ty) ~some:ast_ty_gen
 
 (* The forms an expression can take, whatever its type or for its type.
    Choosing the form first builds only the generator of the form
@@ -755,6 +859,7 @@ type form =
       (** a variable of function type applied to one argument or, curried,
           to two *)
   | Update  (** [:=] or [Array.update] of a variable, then an expression *)
+  | Loop_calls  (** calls of a loop, then an expression that reads them *)
   | Region_block  (** [region q limit n in e end] *)
   | Region_loop of string
       (** a [while] that places in the innermost region, named, a few
@@ -861,8 +966,9 @@ let forms cx ty =
            ~some:(fun region -> [ (1, Region_loop region) ])
            cx.region
   in
+  let loop_calls = if cx.loops_left > 0 then [ (3, Loop_calls) ] else [] in
   [ (2, Leaf); (2, If); (2, Let); (2, Case); (1, Constrained) ]
-  @ calls @ full_calls @ value_applications
+  @ loop_calls @ calls @ full_calls @ value_applications
   @ shaped_forms ty
   @ object_forms cx ty
   @ regions
@@ -881,6 +987,178 @@ let float_operators = [ Infix.Plus; Minus; Times; Divide ]
 
 let comparison_operators = [ Infix.Less; Greater; Less_equal; Greater_equal ]
 
+(* Loops *)
+
+let int_ty = Integer Types.I32
+
+(* How many calls of loops may stand inside each other, those that a
+   function called there makes left out. *)
+let max_loops_left = 2
+
+(* The second numbers of the binders that a loop's declaration and a call of
+   one make, which keep them apart, as the first number is one depth for all
+   of them.  In a declaration, after the parameters: the name a kept
+   function goes by, the four of an iteration, those of one nested in it as
+   far on again, and the results of the functions applied.  Where loops are
+   called, after the values: the ref and the calls' results; then each call
+   has a stride and each of its arguments one within it, which holds the
+   parameters of a function given, the results of those it applies, the
+   arguments it holds, and the value that an argument takes out of the
+   ref. *)
+let kept_number = 9
+
+let iteration_number = 20
+
+let nested_number = 20
+
+let applied_number = 60
+
+let cell_number = 100
+
+let result_number = 200
+
+let call_stride = 1_000
+
+let argument_stride = 50
+
+let most_arguments = 8
+
+let own_results_number = 10
+
+let held_number = 20
+
+let exchanged_number = 30
+
+(* The generator draws up to these figures and one past each: the leaves a
+   program is built with, and versions few enough that a call past them costs
+   little. *)
+let figures = { Mono.chosen_figures with versions = 4 }
+
+(* The bound of a loop that counts: now and then nothing to do. *)
+let count_gen =
+  Gen.oneof_weighted [ (1, Gen.return 0); (6, Gen.int_range 1 3) ]
+
+(* The words a call passes, and gives, at most. *)
+let max_call_words = 12
+
+(* The words a value of [ty] takes, at most. *)
+let rec width = function
+  | Integer (I64 | U64) | Float F64 -> 2
+  | Integer (I8 | I16 | I32 | U8 | U16 | U32) | Float F32 | Bool | List _
+  | Ref _ | Array _ | Vector _ | Arrow _ ->
+      1
+  | Tuple components ->
+      List.fold_left (fun sum ty -> sum + width ty) 0 components
+  | Data { constructors; _ } ->
+      1
+      + List.fold_left
+          (fun most { argument; _ } ->
+            Int.max most (Option.fold ~none:0 ~some:width argument))
+          0 constructors
+
+let argument_words = function
+  | Given _ | Count -> 1
+  | Carried -> 2
+  | Passed ty -> width ty
+
+let words arguments =
+  List.fold_left (fun sum argument -> sum + argument_words argument) 0 arguments
+
+(* The words of those of [arguments] that are not functions. *)
+let passed_words arguments =
+  words
+    (List.filter
+       (function Given _ -> false | Carried | Count | Passed _ -> true)
+       arguments)
+
+(* A loop of the Basis over a list, an array or a vector, whose elements are
+   of a type a ref may hold, with an accumulator of a type of no object. *)
+let basis_loop_gen cx =
+  let drawn objects = ty_gen ~floats:cx.floats ~objects cx.datatypes in
+  let* element = drawn Without_functions 1 in
+  let* other = drawn No_objects 0 in
+  let* structure, container_of =
+    Gen.oneof_list
+      [ ("List", fun ty -> List ty); ("Array", fun ty -> Array ty);
+        ("Vector", fun ty -> Vector ty) ]
+  in
+  let container = container_of element in
+  let given ?range components =
+    let domain =
+      match components with [ single ] -> single | _ -> Tuple components
+    in
+    [ Given { domain; range; carries = false } ]
+  in
+  let over name functions gives =
+    (name, functions @ [ [ Passed container ] ], gives)
+  in
+  let fold name components =
+    over name
+      [ given (components @ [ other ]) ~range:other; [ Passed other ] ]
+      (Some other)
+  in
+  let test name = over name [ given [ element ] ~range:Bool ] (Some Bool) in
+  let map =
+    over "map" [ given [ element ] ~range:other ] (Some (container_of other))
+  in
+  let filter =
+    over "filter" [ given [ element ] ~range:Bool ] (Some container)
+  in
+  let modify = over "modify" [ given [ element ] ~range:element ] None in
+  let appi = over "appi" [ given [ int_ty; element ] ] None in
+  let foldli = fold "foldli" [ int_ty; element ] in
+  let common =
+    [ over "app" [ given [ element ] ] None; fold "foldl" [ element ];
+      fold "foldr" [ element ]; test "exists"; test "all";
+      ( "tabulate", [ Count :: given [ int_ty ] ~range:element ],
+        Some container ) ]
+  in
+  let others =
+    match container with
+    | List _ -> [ map; filter ]
+    | Array _ -> [ appi; foldli; modify ]
+    | Integer _ | Float _ | Bool | Tuple _ | Data _ | Ref _ | Vector _
+    | Arrow _ ->
+        [ map; appi; foldli ]
+  in
+  let+ name, groups, gives = Gen.oneof_list (common @ others) in
+  let own_words =
+    1 + passed_words (List.concat groups) (* an index or a length *)
+  in
+  { head = basis_name structure name; in_region = false; groups; gives;
+    own_words }
+
+(* A parameter of a loop that is given a function, as the loop applies it:
+   [name], to an argument of type [domain] after the value named [carried],
+   if any.  One that is [kept] is stored or passed on before it is applied. *)
+type given_parameter = {
+  name : string;
+  domain : ty;
+  range : ty option;
+  carried : string option;
+  kept : bool;
+}
+
+(* What one iteration goes over: the counts below a bound, or a list of
+   elements of a type. *)
+type iterated = Counted of Ast.exp | Walked of Ast.exp * ty
+
+(* A ref that arguments of a call exchange for constants, so that the order
+   they are evaluated in shows. *)
+type cell = { cell_name : string; cell_ty : ty }
+
+(* What a function given to a loop may be: any; one that a call can give as
+   code; or such a one that holds a leaf for each of these variables, beside
+   the ref, and no other. *)
+type given_kind =
+  | Any_function
+  | Any_code
+  | Code_holding of (string * ty) list
+
+(* Whether two values of [ty] can be compared, by order or by equality. *)
+let comparable cx ty =
+  List.mem ty (ordered_types cx) || List.mem ty (equality_types cx.datatypes)
+
 let construct_gen argument_gen constructor =
   match constructor.argument with
   | None -> Gen.return (name_exp constructor.constructor_name)
@@ -897,7 +1175,7 @@ let function_values cx ty =
   List.filter_map
     (fun signature ->
       if (not signature.fueled) && (not signature.region)
-         && value_ty signature = ty
+         && (not signature.applied_only) && value_ty signature = ty
       then
         Some signature.function_name
       else None)
@@ -922,6 +1200,11 @@ let length_gen =
 let index_gen =
   Gen.oneof_weighted
     [ (6, Gen.return 0); (3, Gen.return 1); (1, Gen.int_range 2 3) ]
+
+(* The type of a value that a loop carries. *)
+let carried_ty_gen cx =
+  let* element = Gen.oneof_list (ordered_types cx) in
+  Gen.oneof_list [ element; List element ]
 
 (* A variable or a constant. *)
 let rec leaf_gen cx ty =
@@ -1110,21 +1393,13 @@ and form_gen cx depth ty form =
         (fun func arg -> node (Ast.Apply { func; arg }))
         (name_exp name) args
   | Update ->
-      let* name, target = Gen.oneof_list (mutable_values cx) in
-      let value = exp_gen (fixed cx) (depth - 1) in
-      let* write =
-        match target with
-        | Ref_cell element ->
-            Gen.map
-              (fun exp -> infix Infix.Assign (name_exp name) exp)
-              (value element)
-        | Array_cells element ->
-            let+ index = index_gen and+ exp = value element in
-            apply_basis "Array" "update"
-              [ name_exp name; int_literal index; exp ]
-      in
+      let* write = write_gen cx depth in
       let+ body = inner ty in
       node (Ast.Sequence [ write; body ])
+  | Loop_calls ->
+      let* decs, after, _ = loop_calls_gen cx depth in
+      let+ body = exp_gen after (depth - 1) ty in
+      let_exp decs body
   | Region_block ->
       let region = region_name depth in
       let block_cx = { cx with region = Some region } in
@@ -1159,6 +1434,17 @@ and form_gen cx depth ty form =
                [ val_dec (name_pat (binder_name depth 0))
                    (apply "ref" [ int_literal 0 ]) ];
              body = node (Ast.Sequence [ loop; body ]) })
+
+(* A write of a ref or of an array's element, a variable in scope. *)
+and write_gen cx depth =
+  let* name, target = Gen.oneof_list (mutable_values cx) in
+  let value = exp_gen (fixed cx) (depth - 1) in
+  match target with
+  | Ref_cell element ->
+      Gen.map (infix Infix.Assign (name_exp name)) (value element)
+  | Array_cells element ->
+      let+ index = index_gen and+ exp = value element in
+      apply_basis "Array" "update" [ name_exp name; int_literal index; exp ]
 
 (* The object a reader reads, of type [ty]: now and then a local of that
    type, which only a reader takes, as the value it gives borrows from
@@ -1343,7 +1629,7 @@ and curried_value_gen cx depth range =
     List.filter_map
       (fun signature ->
         if
-          signature.fueled || signature.region
+          signature.fueled || signature.region || signature.applied_only
           || arrow signature.result = None
         then None
         else
@@ -1450,6 +1736,7 @@ and function_gen cx ~function_name ~level depth =
           params;
           result;
           fueled;
+          applied_only = false;
         }
       in
       let parameters =
@@ -1478,7 +1765,8 @@ and function_gen cx ~function_name ~level depth =
           at_top_level = level = top_level;
           params;
           result = Arrow { domain = last; range = result };
-          fueled }
+          fueled;
+          applied_only = false }
       in
       let body_cx = fixed (add_values cx named) in
       Gen.oneof_weighted
@@ -1554,6 +1842,570 @@ and recursive_body_gen cx ~level depth signature =
                 { decs = [ val_dec (name_pat result_name) call ]; body = step })
        })
 
+(* An application of [parameter], which a loop declares, in the loop. *)
+and application_gen cx depth { name; domain; carried; kept; range = _ } =
+  let+ argument = exp_gen (fixed cx) (depth - 1) domain
+  and+ func =
+    let func = name_exp name in
+    if not kept then Gen.return func
+    else
+      let through = binder_name top_level kept_number in
+      Gen.oneof_list
+        [ apply "!" [ apply "ref" [ func ] ];
+          let_exp [ val_dec (name_pat through) func ] (name_exp through);
+          apply_exp
+            (node
+               (Ast.Fn
+                  [ { pat = name_pat through;
+                      guard = None;
+                      body = name_exp through } ]))
+            [ func ] ]
+  in
+  apply_exp func (Option.to_list (Option.map name_exp carried) @ [ argument ])
+
+(* [finish cx] after an application of each of [parameters], whose results it
+   sees: now and then after one more of the first, or in each arm of a
+   conditional, so that a function is applied at two places. *)
+and applying_gen cx depth ~level ~tag parameters finish =
+  let rec from index cx = function
+    | [] -> finish cx
+    | parameter :: rest -> (
+        let* call = application_gen cx depth parameter in
+        match parameter.range with
+        | None ->
+            let+ body = from index cx rest in
+            node (Ast.Sequence [ call; body ])
+        | Some ty ->
+            let name = binder_name level (tag + index) in
+            let+ body = from (index + 1) (add_values cx [ (name, ty) ]) rest in
+            let_exp [ val_dec (name_pat name) call ] body)
+  in
+  match parameters with
+  | [] -> finish cx
+  | first :: _ ->
+      weighted_choice
+        [ (3, fun () -> from 0 cx parameters);
+          (1, fun () -> from 0 cx (parameters @ [ first ]));
+          ( 1, fun () ->
+            let+ condition = condition_gen cx
+            and+ consequent = from 0 cx parameters
+            and+ alternative = from 0 cx parameters in
+            if_exp condition consequent alternative ) ]
+
+(* A condition that reads one to five variables. *)
+and condition_gen cx =
+  let* count =
+    Gen.oneof_list_weighted [ (1, 1); (2, 2); (2, 3); (2, 4); (1, 5) ]
+  and* shuffled =
+    Gen.shuffle_list (List.filter (fun (_, ty) -> comparable cx ty) cx.values)
+  in
+  reading_gen cx
+    (List.map
+       (fun (name, ty) -> (name_exp name, ty))
+       (List.take count shuffled))
+
+(* A condition that each of [read] decides, expressions that can be compared,
+   with their types: comparisons of one with another of its type, or with a
+   constant, joined by [=].  So a value that takes another's place shows. *)
+and reading_gen cx read =
+  let+ constants =
+    Gen.flatten_list
+      (List.map (fun (_, ty) -> constant_gen (unfixed cx) ty) read)
+  and+ by_order = Gen.oneof_list comparison_operators
+  and+ otherwise = Gen.bool in
+  let rec tests = function
+    | [] -> []
+    | ((exp, ty), constant) :: rest ->
+        let operator =
+          if List.mem ty (ordered_types cx) then by_order else Infix.Equal
+        in
+        let same ((_, other), _) = other = ty in
+        let right, rest =
+          match List.partition same rest with
+          | ((other, _), _) :: more, others -> (other, more @ others)
+          | [], _ -> (constant, rest)
+        in
+        infix operator exp right :: tests rest
+  in
+  match tests (List.combine read constants) with
+  | [] -> name_exp (bool_name otherwise)
+  | first :: rest -> List.fold_left (infix Infix.Equal) first rest
+
+(* The body of a function given to a loop, which gives [range]: a result a
+   condition over the variables in scope chooses, or a write of one of them,
+   or now and then a fault. *)
+and given_body_gen cx depth range =
+  let chosen consequent alternative =
+    let+ condition = condition_gen cx
+    and+ consequent = consequent ()
+    and+ alternative = alternative () in
+    if_exp condition consequent alternative
+  in
+  let writes = mutable_values cx <> [] in
+  let write () = write_gen cx depth in
+  match range with
+  | None when writes ->
+      weighted_choice [ (1, write); (1, fun () -> chosen write write) ]
+  | None -> Gen.return unit_exp
+  | Some ty ->
+      let result () = exp_gen (unfixed cx) (Int.min 1 (depth - 1)) ty in
+      let faulting () =
+        let quotient = infix Infix.Div (int_literal 1) (int_literal 0) in
+        Gen.map
+          (let_exp [ val_dec (node Ast.Pat_wildcard) quotient ])
+          (result ())
+      in
+      let after_write () =
+        let+ write = write () and+ result = result () in
+        node (Ast.Sequence [ write; result ])
+      in
+      weighted_choice
+        ([ (5, fun () -> chosen result result); (2, result);
+           (1, fun () -> chosen faulting result) ]
+        @ if writes then [ (3, after_write) ] else [])
+
+(* An argument of type [ty]: where [cell] is of that type, half the time what
+   it held, a constant put in its place. *)
+and passed_gen cx depth ~level ~tag ~cell ty =
+  let drawn = exp_gen (unfixed cx) (depth - 1) ty in
+  match cell with
+  | Some { cell_name; cell_ty } when cell_ty = ty ->
+      let held = binder_name level tag in
+      Gen.oneof
+        [ drawn;
+          (let+ constant = constant_gen (unfixed cx) ty in
+           let_exp
+             [ val_dec (name_pat held) (apply "!" [ name_exp cell_name ]) ]
+             (node
+                (Ast.Sequence
+                   [ infix Infix.Assign (name_exp cell_name) constant;
+                     name_exp held ]))) ]
+  | Some _ | None -> drawn
+
+(* A function from [domain] to [range], to give to a loop, and the
+   declarations its call needs before it: a [fn]; a local function or one in
+   scope, named with arguments missing or alone; or, where [parameters] is
+   empty, now and then a value, unless [kind] asks for code.  The body of a
+   [fn] or a local function applies [parameters], which an enclosing loop was
+   given. *)
+and given_gen cx depth ~level ~tag ~cell ~parameters ~kind domain range =
+  let named =
+    List.mapi
+      (fun index ty -> (binder_name level (tag + index), ty))
+      (match domain with
+      | Tuple components -> components
+      | Integer _ | Float _ | Bool | Data _ | List _ | Ref _ | Array _
+      | Vector _ | Arrow _ ->
+          [ domain ])
+  in
+  let body_cx = closure_cx ~placed:false cx in
+  let body more =
+    match kind with
+    | Any_function | Any_code ->
+        applying_gen
+          (unfixed (add_values body_cx (more @ named)))
+          depth ~level ~tag:(tag + own_results_number) parameters
+          (fun cx -> given_body_gen cx depth range)
+    | Code_holding held ->
+        holding_body_gen body_cx depth ~cell ~more ~named
+          (List.drop (List.length more) held)
+          range
+  in
+  let literal () =
+    let+ pat = parameter_pattern_gen named and+ body = body [] in
+    ([], node (Ast.Fn [ { pat; guard = None; body } ]))
+  in
+  let local () =
+    let* held =
+      match kind with
+      | Code_holding held ->
+          let+ count = Gen.int_range 0 3 in
+          List.map snd (List.take count held)
+      | Any_function | Any_code ->
+          Gen.list_size
+            (Gen.int_range 0 3)
+            (match cell with
+            | Some { cell_ty; _ } ->
+                Gen.oneof [ Gen.return cell_ty; cx_ty_gen cx 0 ]
+            | None -> cx_ty_gen cx 0)
+    in
+    let held =
+      List.mapi
+        (fun index ty -> (binder_name level (tag + held_number + index), ty))
+        held
+    in
+    let* curried = Gen.bool in
+    let groups =
+      match held with
+      | [] -> []
+      | _ :: _ when curried -> List.map (fun one -> [ one ]) held
+      | _ :: _ -> [ held ]
+    in
+    let+ params = Gen.flatten_list
+        (List.map
+           (fun group -> parameter_pattern_gen group)
+           (groups @ [ named ]))
+    and+ result_ty = result_ty_gen range
+    and+ body = body held
+    and+ arguments =
+      Gen.flatten_list
+        (List.map
+           (fun (name, ty) ->
+             let tag = tag + exchanged_number in
+             let+ argument = passed_gen cx depth ~level ~tag ~cell ty in
+             (name, argument))
+           held)
+    in
+    let function_name = Printf.sprintf "k%d_%d" level tag in
+    ( [ function_dec ~function_name ~params ~result_ty ~guarded:None body ],
+      List.fold_left
+        (fun func group ->
+          apply_exp func
+            (List.map (fun (name, _) -> List.assoc name arguments) group))
+        (name_exp function_name) groups )
+  in
+  let alone gen = Gen.map (fun exp -> ([], exp)) gen in
+  let as_value ty =
+    List.map
+      (fun name () -> Gen.return ([], name_exp name))
+      (function_values cx ty)
+    @ List.filter_map
+        (fun signature ->
+          if signature.result = ty && callable cx signature then
+            Some (fun () -> alone (call_gen cx depth signature))
+          else None)
+        cx.functions
+  in
+  let others =
+    match (kind, parameters, range) with
+    | (Any_code | Code_holding _), _, _ | Any_function, _ :: _, _
+    | Any_function, [], None ->
+        []
+    | Any_function, [], Some range ->
+        let ty = Arrow { domain; range } in
+        (1, fun () -> alone (exp_gen (unfixed cx) (depth - 1) ty))
+        :: List.map (fun named -> (3, named)) (as_value ty)
+  in
+  weighted_choice ((5, literal) :: (3, local) :: others)
+
+(* The body, which gives [range], of a function that holds a leaf for the
+   [cell], one for each of the variables [captured] and one for each
+   parameter of [more], and nothing else: only they are in scope beside its
+   own parameters [named] and what is at top level, and all are read. *)
+and holding_body_gen cx depth ~cell ~more ~named captured range =
+  let cell_values, cell_read =
+    match cell with
+    | Some { cell_name; cell_ty } ->
+        ( [ (cell_name, Ref cell_ty) ],
+          [ (apply "!" [ name_exp cell_name ], cell_ty) ] )
+    | None -> ([], [])
+  in
+  let held = more @ captured in
+  let functions =
+    List.filter (fun signature -> signature.at_top_level) cx.functions
+  in
+  let cx =
+    unfixed
+      (add_values
+         { cx with values = []; functions }
+         (cell_values @ held @ named))
+  in
+  let* read =
+    Gen.shuffle_list
+      (cell_read @ List.map (fun (name, ty) -> (name_exp name, ty)) held)
+  in
+  let+ condition = reading_gen cx read
+  and+ consequent = given_body_gen cx depth range
+  and+ alternative = given_body_gen cx depth range in
+  if_exp condition consequent alternative
+
+(* A call of [loop], and the declarations it needs before it.  Its names are
+   from [tag] on.  The functions given apply [parameters], and are of a kind,
+   as given_gen's are.  A value the loop carries is of a type [carried]
+   draws. *)
+and loop_call_gen (cx : cx) depth ~level ~tag ~cell ~parameters ~kind ~carried
+    loop =
+  let* carried = carried in
+  let passed tag ty =
+    let+ exp = passed_gen cx depth ~level ~tag ~cell ty in
+    ([], exp)
+  in
+  let argument_gen tag = function
+    | Given { domain; range; carries } ->
+        let domain = if carries then Tuple [ carried; domain ] else domain in
+        given_gen cx depth ~level ~tag ~cell ~parameters ~kind domain range
+    | Carried -> passed tag carried
+    | Count -> Gen.map (fun count -> ([], int_literal count)) count_gen
+    | Passed ty -> passed tag ty
+  in
+  let+ groups =
+    Gen.flatten_list
+      (List.mapi
+         (fun group arguments ->
+           Gen.flatten_list
+             (List.mapi
+                (fun index ->
+                  let place = (most_arguments * group) + index in
+                  argument_gen (tag + (argument_stride * place)))
+                arguments))
+         loop.groups)
+  in
+  let region =
+    match cx.region with
+    | Some region when loop.in_region -> [ name_exp region ]
+    | Some _ | None -> []
+  in
+  let groups =
+    match groups with
+    | first :: rest -> (List.map (fun exp -> ([], exp)) region @ first) :: rest
+    | [] -> []
+  in
+  ( List.concat_map fst (List.concat groups),
+    List.fold_left
+      (fun func group -> apply_exp func (List.map snd group))
+      loop.head groups )
+
+(* A loop that can be called: one of the program's own, or of the Basis. *)
+and any_loop_gen (cx : cx) =
+  let own =
+    List.filter
+      (fun loop -> (not loop.in_region) || Option.is_some cx.region)
+      cx.loops
+  in
+  Gen.oneof_weighted
+    ((2, basis_loop_gen cx)
+    :: (match own with [] -> [] | _ :: _ -> [ (4, Gen.oneof_list own) ]))
+
+(* How many leaves each function given to [loop] holds, if that is chosen: as
+   many as the figure, or one more.  It is, half the time, where the figure's
+   leaves of every function, of a word each, fit in the calls of the loop,
+   and those of one in the calls of the function. *)
+and leaves_held_gen loop =
+  let arguments = List.concat loop.groups in
+  let applied_words =
+    List.filter_map
+      (function
+        | Given { domain; carries; range = _ } ->
+            Some (width domain + if carries then argument_words Carried else 0)
+        | Carried | Count | Passed _ -> None)
+      arguments
+  in
+  let fits words functions =
+    words + (functions * figures.leaves) <= max_call_words
+  in
+  if
+    not
+      (fits loop.own_words (List.length applied_words)
+      && List.for_all (fun words -> fits words 1) applied_words)
+  then Gen.return None
+  else
+    Gen.oneof_list_weighted
+      [ (3, None); (2, Some figures.leaves); (1, Some (figures.leaves + 1)) ]
+
+(* Calls of one loop, mostly one or two and now and then one more than gets a
+   version of it: the declarations that make them, among values and a ref for
+   the functions given to use; what is in scope after them; and what they
+   leave, the names of the results and of the ref, with their types. *)
+and loop_calls_gen cx depth =
+  let level = depth in
+  let cx = unfixed cx in
+  let* loop = any_loop_gen cx in
+  let* leaves_held = leaves_held_gen loop in
+  let* cell_drawn = Gen.oneof_list_weighted [ (3, true); (1, false) ] in
+  let comparable_types = ordered_types cx @ equality_types cx.datatypes in
+  let ty =
+    match leaves_held with
+    | None -> Gen.oneof_list comparable_types
+    | Some _ ->
+        Gen.oneof_list (List.filter (fun ty -> width ty = 1) comparable_types)
+  in
+  let* common = ty in
+  let* tys =
+    Gen.list_size
+      (match leaves_held with
+      | None -> Gen.int_range 0 5
+      | Some leaves -> Gen.return (if cell_drawn then leaves - 1 else leaves))
+      (Gen.oneof_weighted [ (2, Gen.return common); (1, ty) ])
+  in
+  let* values = Gen.flatten_list (List.map (constant_gen cx) tys) in
+  let fresh = List.mapi (fun index ty -> (binder_name level index, ty)) tys in
+  let passed =
+    List.filter_map
+      (function
+        | Passed ty
+          when allowed No_objects ty
+               && (Option.is_none leaves_held || comparable cx ty) ->
+            Some ty
+        | Passed _ | Given _ | Carried | Count -> None)
+      (List.concat loop.groups)
+  in
+  let* cell_ty = Gen.oneof_list (common :: passed) in
+  let cell =
+    if cell_drawn then
+      Some { cell_name = binder_name level cell_number; cell_ty }
+    else None
+  in
+  let* initial = constant_gen cx cell_ty in
+  let bind (name, _) definition = val_dec (name_pat name) definition in
+  let cell_binding =
+    List.map
+      (fun { cell_name; cell_ty } -> (cell_name, Ref cell_ty))
+      (Option.to_list cell)
+  in
+  let after = add_values cx (cell_binding @ fresh) in
+  let calls_cx = { after with loops_left = cx.loops_left - 1 } in
+  let past_versions = figures.versions + 1 in
+  let* count =
+    Gen.oneof_list_weighted
+      ([ (12, 1); (4, 2) ]
+      @
+      if cx.loops_left = max_loops_left && Option.is_none leaves_held then
+        [ (2, past_versions) ]
+      else [])
+  in
+  let kind =
+    match leaves_held with
+    | Some _ -> Code_holding fresh
+    | None -> if count = past_versions then Any_code else Any_function
+  in
+  (* The versions are counted at one type of what the loop carries. *)
+  let* carried =
+    if count = past_versions then Gen.map Gen.return (carried_ty_gen cx)
+    else Gen.return (carried_ty_gen cx)
+  in
+  let+ calls =
+    Gen.flatten_list
+      (List.init count (fun index ->
+           let depth = if count > 2 then 1 else depth in
+           let+ decs, call =
+             loop_call_gen calls_cx depth ~level
+               ~tag:(call_stride * (index + 1))
+               ~cell
+               ~parameters:[] ~kind ~carried loop
+           in
+           match loop.gives with
+           | None -> (decs @ [ val_dec (node (Ast.Pat_tuple [])) call ], None)
+           | Some ty ->
+               let result = (binder_name level (result_number + index), ty) in
+               (decs @ [ bind result call ], Some result)))
+  in
+  let results = List.filter_map snd calls in
+  ( List.map2 bind fresh values
+    @ List.map
+        (fun binding -> bind binding (apply "ref" [ initial ]))
+        cell_binding
+    @ List.concat_map fst calls,
+    add_values after results,
+    results @ cell_binding )
+
+(* An iteration over [iterated] that carries a value of type [state] from
+   [initial]: [step], given what is in scope in it, is the next value.  Now
+   and then the step is an iteration of its own.  What is in scope of the
+   loop takes [captured] words at most.  Its binders are numbered from
+   [tag] on. *)
+and iteration_gen (cx : cx) ~tag ~nested ~captured ~state ~initial iterated
+    step =
+  let value = binder_name top_level (tag + 1) in
+  let own = 1 + width state in
+  let step cx =
+    let inner () =
+      let element =
+        match iterated with Counted _ -> 0 | Walked (_, ty) -> width ty
+      in
+      iteration_gen cx ~tag:(tag + nested_number) ~nested:true
+        ~captured:(captured + own + 1 + element)
+        ~state ~initial:(name_exp value)
+        (Counted (int_literal 2))
+        step
+    in
+    if nested then step cx
+    else weighted_choice [ (4, fun () -> step cx); (1, inner) ]
+  in
+  let by_function () =
+    calling_itself_gen cx ~tag
+      ~only_in_tail:(captured + own > max_call_words)
+      ~state ~initial iterated step
+  in
+  match iterated with
+  | Counted bound ->
+      let by_while () = counting_gen cx ~tag ~state ~initial bound step in
+      (* A nested function would not see a region. *)
+      if Option.is_some cx.region then by_while ()
+      else weighted_choice [ (3, by_function); (1, by_while) ]
+  | Walked _ -> by_function ()
+
+(* The iteration as a nested function that calls itself, in tail position or
+   not: out of it, the function is passed what it uses of what is in scope
+   beside its own arguments, which may be more than a call passes, and then
+   it is [only_in_tail]. *)
+and calling_itself_gen cx ~tag ~only_in_tail ~state ~initial iterated step =
+  let numbered index = binder_name top_level (tag + index) in
+  let over = numbered 0
+  and value = numbered 1
+  and element = numbered 2
+  and rest = numbered 3 in
+  let function_name = Printf.sprintf "l%d" tag in
+  let cx = closure_cx ~placed:false cx in
+  let again next value = apply function_name [ next; value ] in
+  let* in_tail = if only_in_tail then Gen.return true else Gen.bool in
+  let stepped bindings next =
+    let+ step = step (add_values cx ((value, state) :: bindings)) in
+    if in_tail then again next step
+    else
+      (* The value comes back from the rest of the iteration. *)
+      let_exp [ val_dec (name_pat value) (again next (name_exp value)) ] step
+  in
+  let* first, over_ty, body =
+    match iterated with
+    | Counted bound ->
+        let next = infix Infix.Plus (name_exp over) (int_literal 1) in
+        let+ stepped = stepped [ (over, int_ty) ] next in
+        ( int_literal 0, int_ty,
+          if_exp
+            (infix Infix.Greater_equal (name_exp over) bound)
+            (name_exp value) stepped )
+    | Walked (list, ty) ->
+        let+ stepped = stepped [ (element, ty) ] (name_exp rest) in
+        let cons =
+          Ast.Pat_cons { head = name_pat element; tail = name_pat rest }
+        in
+        ( list, List ty,
+          case_exp (name_exp over)
+            [ (node (Ast.Pat_list []), name_exp value);
+              (node cons, stepped) ] )
+  in
+  let+ pat = parameter_pattern_gen [ (over, over_ty); (value, state) ]
+  and+ result_ty = ast_ty_gen state in
+  let_exp
+    [ function_dec ~function_name ~params:[ pat ] ~result_ty ~guarded:None
+        body ]
+    (again first initial)
+
+(* The iteration that counts up to [bound] as a [while], its counter and its
+   value each in a ref. *)
+and counting_gen cx ~tag ~state ~initial bound step =
+  let numbered index = binder_name top_level (tag + index) in
+  let index = numbered 0
+  and value = numbered 1
+  and counter = numbered 2
+  and held = numbered 3 in
+  let contents name = apply "!" [ name_exp name ] in
+  let write name exp = infix Infix.Assign (name_exp name) exp in
+  let+ step = step (add_values cx [ (index, int_ty); (value, state) ]) in
+  let next = infix Infix.Plus (name_exp index) (int_literal 1) in
+  let body =
+    let_exp
+      [ val_dec (name_pat index) (contents counter);
+        val_dec (name_pat value) (contents held) ]
+      (node (Ast.Sequence [ write held step; write counter next ]))
+  in
+  let condition = infix Infix.Less (contents counter) bound in
+  let_exp
+    [ val_dec (name_pat counter) (apply "ref" [ int_literal 0 ]);
+      val_dec (name_pat held) (apply "ref" [ initial ]) ]
+    (node
+       (Ast.Sequence [ node (Ast.While { condition; body }); contents held ]))
+
 (* Programs *)
 
 let datatype_gen ~floats ~objects earlier index =
@@ -1616,7 +2468,7 @@ let value_item_gen cx index =
      too. *)
   let body_cx =
     if cx.objects = No_objects then cx
-    else { cx with objects = No_objects; functions = [] }
+    else { cx with objects = No_objects; functions = []; loops_left = 0 }
   in
   let+ definition = exp_gen (unfixed body_cx) depth ty in
   let binder_name = Printf.sprintf "v%d" index in
@@ -1644,9 +2496,470 @@ let function_item_gen cx index =
       };
     after = { cx with functions = signature :: cx.functions } }
 
-(* The app's entry, [fun main () = e]: what [e] computes runs on the VM,
-   not at build time as a top-level value does. *)
-let main_item_gen cx =
+let argument_ty_gen = function
+  | Given { domain; range; carries } ->
+      let+ domain = ast_ty_gen domain and+ range = result_ty_gen range in
+      let domain =
+        if carries then node (Ast.Ty_tuple [ node (Ast.Ty_var "a"); domain ])
+        else domain
+      in
+      node (Ast.Ty_arrow { domain; range })
+  | Carried -> Gen.return (node (Ast.Ty_var "a"))
+  | Count -> ast_ty_gen int_ty
+  | Passed ty -> ast_ty_gen ty
+
+(* The function types of the functions in scope that a call can name with
+   arguments missing, or alone. *)
+let function_types cx =
+  List.concat_map
+    (fun signature ->
+      if signature.fueled || signature.region then []
+      else
+        List.filter_map arrow [ value_ty signature; signature.result ])
+    cx.functions
+
+(* What a loop of the program's own is drawn as: its parameters, named, in
+   their order; the values of type [state] it carries; the type of the
+   elements where it [walks] a list, and it counts otherwise; whether it
+   takes a region; and whether it keeps the functions it is given. *)
+type loop_shape = {
+  arguments : (string * argument) list;
+  state : ty;
+  element : ty;
+  walks : bool;
+  in_region : bool;
+  kept : bool;
+}
+
+let now_and_then weight =
+  Gen.oneof_list_weighted [ (weight, false); (1, true) ]
+
+(* A shape whose parameters are no more words than a call passes: what is
+   beside the first function, the iteration and its first value is left out
+   where it does not fit. *)
+let loop_shape_gen cx =
+  let drawn objects = ty_gen ~floats:cx.floats ~objects cx.datatypes in
+  let data = drawn No_objects in
+  let function_type =
+    let+ domain = Gen.oneof [ drawn Without_functions 0; data 1 ]
+    and+ range = Gen.option ~ratio:0.7 (data 0) in
+    (domain, range)
+  in
+  let* domain, range =
+    match function_types cx with
+    | [] -> function_type
+    | _ :: _ as named ->
+        Gen.oneof
+          [ function_type;
+            Gen.map
+              (fun (domain, range) -> (domain, Some range))
+              (Gen.oneof_list named) ]
+  in
+  let* state =
+    let* drawn =
+      match range with
+      | Some ty when allowed Without_functions ty ->
+          Gen.oneof [ Gen.return ty; data 1 ]
+      | Some _ | None -> data 1
+    in
+    if width drawn <= max_call_words / 2 then Gen.return drawn
+    else Gen.oneof_list (ordered_types cx)
+  in
+  let* element =
+    if allowed Without_functions domain then
+      Gen.oneof [ Gen.return domain; data 1 ]
+    else data 1
+  in
+  let* carries = now_and_then 4
+  and* walks = Gen.bool
+  and* in_region = now_and_then 6
+  and* kept = now_and_then 6
+  and* second =
+    Gen.option ~ratio:0.35
+      (Gen.oneof [ Gen.return (domain, range); function_type ])
+  and* extra = Gen.option (data 1) in
+  let given (domain, range) = Given { domain; range; carries } in
+  let needed =
+    [ given (domain, range);
+      (if walks then Passed (List element) else Count); Passed state ]
+    @ if carries then [ Carried ] else []
+  in
+  let beside =
+    List.map given (Option.to_list second)
+    @ List.map (fun ty -> Passed ty) (Option.to_list extra)
+  in
+  let fitting =
+    List.fold_left
+      (fun arguments argument ->
+        if words (argument :: arguments) <= max_call_words then
+          argument :: arguments
+        else arguments)
+      needed beside
+  in
+  let+ arguments = Gen.shuffle_list fitting in
+  { arguments =
+      List.mapi
+        (fun index argument -> (binder_name top_level index, argument))
+        arguments;
+    state; element; walks;
+    (* A function that walks a list would not see the region. *)
+    in_region = in_region && not walks;
+    kept }
+
+(* The name of the parameter that is [argument]. *)
+let named_as { arguments; _ } argument =
+  List.find_map
+    (fun (name, other) -> if other = argument then Some name else None)
+    arguments
+
+(* The parameters of a loop that are given functions. *)
+let given_parameters shape =
+  List.filter_map
+    (function
+      | name, Given { domain; range; carries = _ } ->
+          Some
+            { name; domain; range; carried = named_as shape Carried;
+              kept = shape.kept }
+      | _, (Carried | Count | Passed _) -> None)
+    shape.arguments
+
+(* What is in scope in the body of a loop declared where [cx] is: its
+   parameters, a function it is given among the functions, which an
+   expression may apply at will, unless it takes a value of any type
+   first. *)
+let loop_body_cx (cx : cx) shape parameters =
+  let values =
+    List.filter_map
+      (function
+        | name, Passed ty -> Some (name, ty)
+        | name, Count -> Some (name, int_ty)
+        | _, (Given _ | Carried) -> None)
+      shape.arguments
+  in
+  let applied =
+    List.filter_map
+      (fun { name; domain; range; carried; kept } ->
+        match (range, carried) with
+        | Some result, None ->
+            Some
+              { function_name = name; region = false; at_top_level = false;
+                params = [ domain ]; result; fueled = false;
+                applied_only = not kept }
+        | _, Some _ | None, _ -> None)
+      parameters
+  in
+  let cx = closure_cx ~placed:false cx in
+  let region = if shape.in_region then Some (region_name top_level) else None in
+  let functions = applied @ cx.functions in
+  unfixed
+    (add_values
+       { cx with region; functions; loops_left = cx.loops_left - 1 }
+       values)
+
+(* What a loop that calls itself gives the call for its functions: each its
+   own, in its place; its two of one type, exchanged; or, for each, its own or
+   a new function that applies it. *)
+type passing = Passes_on | Exchanges | Gives_new
+
+let passing_gen parameters =
+  let exchanges =
+    match parameters with
+    | [ (first : given_parameter); second ]
+      when first.domain = second.domain && first.range = second.range ->
+        [ (4, Exchanges) ]
+    | _ -> []
+  in
+  Gen.oneof_list_weighted ([ (3, Passes_on); (3, Gives_new) ] @ exchanges)
+
+(* The body of the loop [function_name] as a call of itself, given what
+   [passing] says, until its count or its list ends, when it applies its
+   functions.  Half the time the call is not in tail position: the functions
+   are applied after it too, where what it gave is in scope.  The loop takes
+   no region and carries nothing. *)
+let loop_calling_itself_gen cx ~function_name ~groups ~passing shape
+    (parameters : given_parameter list) =
+  let level = top_level in
+  let numbered index = binder_name level (iteration_number + index) in
+  let element = numbered 0 and rest = numbered 1 and given_back = numbered 2 in
+  let over =
+    Option.get
+      (named_as shape
+         (if shape.walks then Passed (List shape.element) else Count))
+  in
+  let applying cx =
+    applying_gen cx 1 ~level ~tag:applied_number parameters (fun cx ->
+        exp_gen cx 1 shape.state)
+  in
+  let own (parameter : given_parameter) =
+    Gen.return ([], name_exp parameter.name)
+  in
+  let function_gen cx index name =
+    let mine, others =
+      List.partition
+        (fun (parameter : given_parameter) -> parameter.name = name)
+        parameters
+    in
+    let parameter = List.hd mine in
+    match (passing, others) with
+    | Passes_on, _ | Exchanges, [] -> own parameter
+    | Exchanges, other :: _ -> own other
+    | Gives_new, _ ->
+        let given () =
+          given_gen cx 1 ~level
+            ~tag:(call_stride + (argument_stride * index))
+            ~cell:None ~parameters:mine ~kind:Any_function parameter.domain
+            parameter.range
+        in
+        weighted_choice [ (3, given); (1, fun () -> own parameter) ]
+  in
+  let argument_gen cx index (name, argument) =
+    let exp gen = Gen.map (fun exp -> ([], exp)) gen in
+    match argument with
+    | (Count | Passed _) when name = over ->
+        Gen.return
+          ( [],
+            if shape.walks then name_exp rest
+            else infix Infix.Minus (name_exp over) (int_literal 1) )
+    | Given _ -> function_gen cx index name
+    | Passed ty -> exp (exp_gen cx 1 ty)
+    | Carried | Count ->
+        invalid_arg "Program_gen: a loop that calls itself carries a value"
+  in
+  let again cx =
+    let* arguments =
+      Gen.flatten_list
+        (List.mapi
+           (fun index (name, argument) ->
+             let+ decs, exp = argument_gen cx index (name, argument) in
+             (name, (decs, exp)))
+           shape.arguments)
+    and* in_tail = Gen.bool in
+    let given (name, _) = snd (List.assoc name arguments) in
+    let call =
+      let_exp
+        (List.concat_map (fun (_, (decs, _)) -> decs) arguments)
+        (List.fold_left
+           (fun func group -> apply_exp func (List.map given group))
+           (name_exp function_name) groups)
+    in
+    if in_tail then Gen.return call
+    else
+      let+ body = applying (add_values cx [ (given_back, shape.state) ]) in
+      let_exp [ val_dec (name_pat given_back) call ] body
+  in
+  let* ended = applying cx in
+  if shape.walks then
+    let+ again = again (add_values cx [ (element, shape.element) ]) in
+    let cons = Ast.Pat_cons { head = name_pat element; tail = name_pat rest } in
+    case_exp (name_exp over)
+      [ (node (Ast.Pat_list []), ended); (node cons, again) ]
+  else
+    let+ again = again cx in
+    if_exp
+      (infix Infix.Less_equal (name_exp over) (int_literal 0))
+      ended again
+
+(* The body of a loop that does not call itself, and the type it gives: an
+   iteration that applies the functions, or a call of another loop, given a
+   function that does. *)
+let loop_body_gen cx shape parameters =
+  let level = top_level in
+  let named argument = name_exp (Option.get (named_as shape argument)) in
+  let iterating () =
+    let iterated =
+      if shape.walks then
+        Walked (named (Passed (List shape.element)), shape.element)
+      else Counted (named Count)
+    in
+    let+ body =
+      iteration_gen cx ~tag:iteration_number ~nested:false
+        ~captured:(words (List.map snd shape.arguments))
+        ~state:shape.state
+        ~initial:(named (Passed shape.state))
+        iterated
+        (fun cx ->
+          applying_gen cx 1 ~level ~tag:applied_number parameters (fun cx ->
+              exp_gen cx 1 shape.state))
+    in
+    (body, Some shape.state)
+  in
+  let adapting () =
+    let* loop = any_loop_gen cx in
+    let+ decs, call =
+      loop_call_gen cx 1 ~level ~tag:call_stride ~cell:None ~parameters
+        ~kind:Any_function ~carried:(carried_ty_gen cx) loop
+    in
+    (let_exp decs call, loop.gives)
+  in
+  weighted_choice [ (3, iterating); (1, adapting) ]
+
+let passing_on_prefix = "p"
+
+(* A loop of the program's own: [fun h params = e], which applies the one or
+   two functions it is given in an iteration, in a function it gives to
+   another loop, or between calls of itself; one that passes them on to itself
+   has a name of its own kind ([passing_on_prefix]). Its parameters come in
+   any order, as one tuple, in two groups, or the last ones as those of a [fn]
+   it gives, which would not see a region it takes. Now and then it keeps the
+   functions, which are then values. *)
+let loop_item_gen cx index =
+  let* shape = loop_shape_gen cx in
+  let parameters = given_parameters shape in
+  let* passing =
+    let carries = Option.is_some (named_as shape Carried) in
+    if shape.in_region || shape.kept || carries then Gen.return None
+    else Gen.option ~ratio:0.3 (passing_gen parameters)
+  in
+  let function_name =
+    (if passing = Some Passes_on then passing_on_prefix else "h")
+    ^ string_of_int index
+  in
+  let* first = Gen.int_range 1 (List.length shape.arguments) in
+  let groups =
+    List.filter
+      (fun group -> group <> [])
+      [ List.take first shape.arguments; List.drop first shape.arguments ]
+  in
+  let* body, gives =
+    let cx = loop_body_cx cx shape parameters in
+    match passing with
+    | None -> loop_body_gen cx shape parameters
+    | Some passing ->
+        let+ body =
+          loop_calling_itself_gen cx ~function_name ~groups ~passing shape
+            parameters
+        in
+        (body, Some shape.state)
+  in
+  let pattern_gen index group =
+    let+ pats =
+      Gen.flatten_list
+        (List.map
+           (fun (name, argument) ->
+             let+ ty = argument_ty_gen argument in
+             node (Ast.Pat_constraint { pat = name_pat name; ty }))
+           group)
+    in
+    if index = 0 && shape.in_region then
+      tupled_pattern ~region:(region_name top_level) pats
+    else tupled_pattern pats
+  in
+  let+ pats = Gen.flatten_list (List.mapi pattern_gen groups)
+  and+ result_ty = result_ty_gen gives
+  and+ gives_fn = Gen.bool in
+  let params, result_ty, body =
+    match pats with
+    | [ first; last ] when gives_fn && not shape.in_region ->
+        let body = node (Ast.Constraint { exp = body; ty = result_ty }) in
+        ([ first ], None, node (Ast.Fn [ { pat = last; guard = None; body } ]))
+    | _ -> (pats, Some result_ty, body)
+  in
+  let loop =
+    { head = name_exp function_name; in_region = shape.in_region;
+      groups = List.map (List.map snd) groups; gives;
+      own_words =
+        1 + width shape.state + passed_words (List.map snd shape.arguments) }
+  in
+  { dec = clauses_dec ~function_name ~params ~result_ty [ (None, body) ];
+    binder = { binder_name = function_name; binder_ty = Loop_ty };
+    after = { cx with loops = loop :: cx.loops } }
+
+(* [fun main () = e]. *)
+let main_item cx ty ~result_ty clause_body =
+  { dec =
+      clauses_dec ~function_name:"main"
+        ~params:[ node (Ast.Pat_tuple []) ]
+        ~result_ty:(Some result_ty)
+        [ (None, clause_body) ];
+    binder =
+      { binder_name = "main";
+        binder_ty = Function_ty { region = false; params = []; result = ty } };
+    after = cx }
+
+(* What a result of [main] shows of the variable [name] of type [ty], if a
+   type of no object holds it: its value, what its ref holds, or its first
+   element or a constant. *)
+let shown_gen cx (name, ty) =
+  let exp = name_exp name in
+  let or_constant element read =
+    Some
+      (Gen.map
+         (fun constant -> (read constant, element))
+         (constant_gen cx element))
+  in
+  let first_of structure element =
+    or_constant element (fun constant ->
+        if_exp
+          (infix Infix.Equal
+             (apply_basis structure "length" [ exp ])
+             (int_literal 0))
+          constant
+          (apply_basis structure "sub" [ exp; int_literal 0 ]))
+  in
+  match ty with
+  | Integer _ | Float _ | Bool | Tuple _ | Data _ when allowed No_objects ty ->
+      Some (Gen.return (exp, ty))
+  | Ref element when allowed No_objects element ->
+      Some (Gen.return (apply "!" [ exp ], element))
+  | List element when allowed No_objects element ->
+      or_constant element (fun constant ->
+          let first = binder_name top_level 0 in
+          let tail = node Ast.Pat_wildcard in
+          case_exp exp
+            [ ( node (Ast.Pat_cons { head = name_pat first; tail }),
+                name_exp first );
+              (node Ast.Pat_wildcard, constant) ])
+  | Array element when allowed No_objects element -> first_of "Array" element
+  | Vector element when allowed No_objects element -> first_of "Vector" element
+  | Integer _ | Float _ | Bool | Tuple _ | Data _ | Ref _ | List _ | Array _
+  | Vector _ | Arrow _ ->
+      None
+
+(* [fun main () = let calls of a loop in e end], [e] mostly up to three of
+   the values the calls left, so that what they computed shows; in a region
+   now and then, so that a loop that takes one is called. *)
+let looping_main_gen cx =
+  let level = 5 in
+  let* region =
+    Gen.oneof_list_weighted [ (4, None); (1, Some (region_name level)) ]
+  in
+  let* depth = Gen.int_range 1 3 in
+  let* decs, after, left = loop_calls_gen { cx with region } depth in
+  let* shown = Gen.flatten_list (List.filter_map (shown_gen after) left) in
+  let* shown = Gen.shuffle_list shown in
+  let fits, _ =
+    List.fold_left
+      (fun (fits, words) (exp, ty) ->
+        let words' = words + width ty in
+        if List.length fits < 3 && words' <= max_call_words then
+          ((exp, ty) :: fits, words')
+        else (fits, words))
+      ([], 0) shown
+  in
+  let drawn =
+    let* ty = ty_gen ~floats:cx.floats ~objects:No_objects cx.datatypes 1 in
+    let+ body = exp_gen after (depth - 1) ty in
+    (body, ty)
+  in
+  let results =
+    match fits with
+    | [] -> drawn
+    | [ one ] -> Gen.return one
+    | several ->
+        Gen.return
+          (tuple_exp (List.map fst several), Tuple (List.map snd several))
+  in
+  let* body, ty = Gen.oneof_weighted [ (4, results); (1, drawn) ] in
+  let+ result_ty = ast_ty_gen ty in
+  let body = let_exp decs body in
+  main_item cx ty ~result_ty
+    (match region with
+    | None -> body
+    | Some region ->
+        node (Ast.Region { region; limit = int_literal 4_096; body }))
+
+(* [fun main () = e], [e] any expression. *)
+let drawn_main_gen cx =
   (* Half the time, when a function in scope gives a function whose range
      reaches no object, [main] gives that range, so that its body may
      call the function with all its arguments, which is what arity
@@ -1668,21 +2981,15 @@ let main_item_gen cx =
   let* depth = Gen.int_range 0 4 in
   let+ clause_body = exp_gen (unfixed cx) depth ty
   and+ result_ty = ast_ty_gen ty in
-  let clause =
-    node
-      { Ast.fun_name = "main";
-        params = [ node (Ast.Pat_tuple []) ];
-        result_ty = Some result_ty;
-        clause_guard = None;
-        clause_body }
-  in
-  { dec =
-      node
-        (Ast.Fun { annotations = []; tyvars = []; functions = [ [ clause ] ] });
-    binder =
-      { binder_name = "main";
-        binder_ty = Function_ty { region = false; params = []; result = ty } };
-    after = cx }
+  main_item cx ty ~result_ty clause_body
+
+(* The app's entry, [fun main () = e]: what [e] computes runs on the VM,
+   not at build time as a top-level value does. *)
+let main_item_gen cx =
+  if cx.loops_left > 0 then
+    weighted_choice
+      [ (4, fun () -> looping_main_gen cx); (1, fun () -> drawn_main_gen cx) ]
+  else drawn_main_gen cx
 
 (* [count] declarations, then the entry [main]; [items] are the earlier
    ones, newest first. *)
@@ -1693,17 +3000,22 @@ let rec items_gen cx items count =
     List.rev (last :: items)
   else
     let* item =
-      Gen.oneof [ function_item_gen cx index; value_item_gen cx index ]
+      Gen.oneof
+        ([ function_item_gen cx index; value_item_gen cx index ]
+        @
+        if cx.loops_left > 0 then
+          [ loop_item_gen cx index; loop_item_gen cx index ]
+        else [])
     in
     items_gen item.after (item :: items) (count - 1)
 
-let generate ~floats ~objects =
-  let object_kinds = if objects then With_functions else No_objects in
+(* A program whose expressions call loops [loops_left] deep. *)
+let program_gen ~floats ~objects:object_kinds ~loops_left =
   let* datatype_count = Gen.int_range 0 3 in
   let* datatypes =
     datatypes_gen ~floats ~objects:object_kinds [] datatype_count
   in
-  let* item_count = Gen.int_range 0 3 in
+  let* item_count = Gen.int_range (if loops_left > 0 then 1 else 0) 3 in
   let+ datatype_decs = Gen.flatten_list (List.map datatype_dec_gen datatypes)
   and+ items =
     items_gen
@@ -1714,9 +3026,17 @@ let generate ~floats ~objects =
         floats;
         objects = object_kinds;
         region = None;
-        locals = [] }
+        locals = [];
+        loops = [];
+        loops_left }
       []
       item_count
   in
   { program = datatype_decs @ List.map (fun item -> item.dec) items;
     binders = List.map (fun item -> item.binder) items }
+
+let generate ~floats ~objects =
+  if objects then
+    let* loops_left = Gen.oneof_list [ 0; max_loops_left; max_loops_left ] in
+    program_gen ~floats ~objects:With_functions ~loops_left
+  else program_gen ~floats ~objects:No_objects ~loops_left:0

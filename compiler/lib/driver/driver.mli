@@ -122,6 +122,10 @@ val sections : t -> Code_sections.t
     that program was refused. *)
 val gives_code : t -> bool
 
+(** The instances of the program with functions as code, where the build made
+    it, whether [t] was compiled from it or not. *)
+val instances : t -> Mono.t option
+
 (** [shapes t] is the shape section of [t]: the shapes of the objects its
     code creates and reads, empty when it names none. *)
 val shapes : t -> Shape_section.t

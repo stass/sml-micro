@@ -29,6 +29,16 @@ and constructor = { constructor_name : string; argument : ty option }
 type binder_ty =
   | Value_ty of ty
   | Function_ty of { region : bool; params : ty list; result : ty }
+  | Loop_ty
+      (** a loop's that is given functions: some function type, left unsaid *)
+
+(** The figures of functions as code that the programs reach and pass, for a
+    build to give code within. *)
+val figures : Mono.figures
+
+(** How the name begins of a loop that is given functions and passes each on
+    to itself, in its place; no other top-level name begins so. *)
+val passing_on_prefix : string
 
 type binder = { binder_name : string; binder_ty : binder_ty }
 
@@ -43,6 +53,8 @@ type t = { program : Ast.program; binders : binder list }
     with [~objects:true] they build objects and read them back, and are
     typed after the Basis, whose functions they name, and they open
     regions, place objects in them and pass them to functions taking one,
-    so that typing and the locality check accept them.  The type of a
+    so that typing and the locality check accept them; and many declare
+    loops that are given functions, and give them and the Basis's functions
+    that capture, write and fault.  The type of a
     top-level value and of [main]'s result reaches no object either way. *)
 val generate : floats:bool -> objects:bool -> t QCheck2.Gen.t

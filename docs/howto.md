@@ -134,10 +134,13 @@ each test's comment names its seed).
   every run also counts instructions started per PC, must equal the first run's (else
   `disagree: ... instructions started at pc`); COUNTS = file of `PC COUNT` lines of the first run;
   builds of each program beside the choice: nine off switches alone, `kept` (as
-  written, every call kept), `many_copies` (`generous` figures) and one of seven of
+  written, every call kept), `many_copies` (copies at the `generous` figures, code
+  within `Program_gen.figures`) and one of seven of
   `others_of` (among them `sequences`: neither family), by the text's
-  digest (three more builds, not nine); a fault's places under each build vs `kept`:
-  `compare_stops`, `stopping_programs`, `stopping_codes` (a given `fn`);
+  digest (three more builds, not nine); the last three name `closures` +
+  `calls`, whatever the defaults; a fault's place under each build vs a run as written, + w/ copies the
+  calls around it (the same build w/ every call kept is made only where the run as written shows
+  others): `compare_shown`, `stopping_programs`, `stopping_codes` (a given `fn`);
   closure counters = `closure_counts` in `differential.ml`: `Driver.closure_sites`
   (`Emit.closure_site` by code-section PC: built + captures, closure call, wrapper bounce) x
   those counts, captures as a histogram by capture count; wrapper = `Core_name.wrapped` (set by
@@ -1868,7 +1871,23 @@ each test's comment names its seed).
   `Arity_raising` raises when called fully), `curried_clause_gen`
   `fun f p l` (lowered as one 2-arg function; exercises partial
   application + value wrappers), called fully (`Full_call`), on its
-  first group, or as a value; `let` of a curried function value
+  first group, or as a value; loops given functions (2/3 of the programs
+  w/ objects, `cx.loops_left`): `basis_loop_gen`, own top-level `h<n>` =
+  `loop_item_gen` (`iteration_gen` nested `fun`/`while`, adapter; a call of
+  itself, `loop_calling_itself_gen`, that passes its functions on (named
+  `p<n>`), exchanges them or gives new ones, in tail position or not; a kept
+  parameter = a value, `'a` carried, region), calls =
+  `loop_calls_gen` (1, 2 or `versions` + 1 of one loop; values + ref `cell`
+  declared first), what is given = `given_gen` (`fn`; local `k..` named w/ 0..3
+  arguments given, its last missing; function in scope; `Code_holding`: holds
+  exactly `leaves` or `leaves` + 1 leaves, drawn only where they fit the words of
+  a call, `leaves_held_gen`); figures = `Program_gen.figures` (shipped `leaves`,
+  few `versions`), which `many_copies` builds within (every other build = the
+  shipped ones);
+  observed via `reading_gen` (each read variable decides it) + `looping_main_gen` (result = what the
+  calls left); alternatives behind `weighted_choice` (trap: a generator of
+  expressions built eagerly in a `oneof` list costs exponential time);
+  a loop's `binder_ty` is `Loop_ty`; `let` of a curried function value
   (`Let_curried`: `fn` of `fn` = a known closure, which the pass leaves;
   a curried `fun` as value; first group applied) applied
   (`Value_application`); `main` takes such a function's range half the
@@ -1891,7 +1910,11 @@ each test's comment names its seed).
   build = failure (`check ~refusal:Refusal_fails`), not no verdict;
   evaluator `Region_ended`/`Region_stored` (`Region_stop`) on a program
   the build compiles = failure, any program; `differential` prints how
-  many use a region + their off-switch reruns. Trap: QCheck2
+  many use a region + their off-switch reruns, + the programs that give
+  code by kind (`code_kinds`, read from `Driver.instances`), failing below
+  `least_programs_with_code`, + its stops in a copy / in a given `fn` (both
+  counts: the `many_copies` build only).
+  Trap: QCheck2
   `let*`/`and+` split the random state even over `Gen.return`, so a draw added only w/ objects
   must sit in a branch the no-objects path never enters;
   names the Basis -> type it after the Basis; top-level `val` +

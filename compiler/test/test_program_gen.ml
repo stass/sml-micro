@@ -81,8 +81,10 @@ let rec shape_of_ty : Program_gen.ty -> shape = function
 and container_shape_of_ty container element =
   Container_shape { container; element = shape_of_ty element }
 
-let shape_of_binder : Program_gen.binder_ty -> shape = function
-  | Value_ty ty -> shape_of_ty ty
+(* None for a loop, whose type the generator leaves unsaid. *)
+let shape_of_binder : Program_gen.binder_ty -> shape option = function
+  | Value_ty ty -> Some (shape_of_ty ty)
+  | Loop_ty -> None
   | Function_ty { region; params; result } ->
       let params =
         (if region then [ Region_shape ] else []) @ List.map shape_of_ty params
@@ -90,7 +92,7 @@ let shape_of_binder : Program_gen.binder_ty -> shape = function
       let domain =
         match params with [ single ] -> single | _ -> Tuple_shape params
       in
-      Function_shape { domain; range = shape_of_ty result }
+      Some (Function_shape { domain; range = shape_of_ty result })
 
 (* The type of every binder of a top-level declaration, in source order;
    a datatype declaration binds none the generator records. *)
@@ -124,9 +126,19 @@ let has_intended_types (generated : Program_gen.t) =
       (List.concat_map binder_types
          (Basis_fixture.program_part (typed_exn generated)))
   in
-  List.map (fun binder -> shape_of_binder binder.Program_gen.binder_ty)
-    generated.binders
-  = found
+  let intended binder shape =
+    match (shape_of_binder binder.Program_gen.binder_ty, shape) with
+    | Some intended, _ -> shape = intended
+    | None, Function_shape _ -> true
+    | ( None,
+        ( Integer_shape _ | Float_shape _ | Bool_shape | Tuple_shape _
+        | Datatype_shape _ | Container_shape _ | Region_shape
+        | Other_shape _ ) )
+      ->
+        false
+  in
+  List.compare_lengths generated.binders found = 0
+  && List.for_all2 intended generated.binders found
 
 (* The typed tree, which the match check accepts. *)
 let checked_exn generated =
@@ -205,7 +217,8 @@ let floats_drawn () =
          (fun (generated : Program_gen.t) ->
            List.exists
              (fun binder ->
-               has_float (shape_of_binder binder.Program_gen.binder_ty))
+               Option.fold ~none:false ~some:has_float
+                 (shape_of_binder binder.Program_gen.binder_ty))
              generated.binders)
          sample)
   in

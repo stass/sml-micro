@@ -1,0 +1,13 @@
+item(id: :stop_baseline_with_default_choices, title: "The differential suite's stops are compared with the chosen build, which must keep every call and closure", severity: :medium) {
+  body(text: """
+    `again` in the differential suite compares the stop of each build that copies functions or
+    gives them as code with the stop of `Driver.chosen`, and the comparison assumes that build has
+    every call kept and every closure built. If either choice becomes the default, the reference
+    has copies or code of its own: a frame shown only in it is a false failure, the builds as
+    written are compared with nothing, and each build made of `Driver.chosen` with one off switch
+    counts the same stop again, so the floor on stops in a given `fn` means little. Do, with that
+    change: take the reference from a run of `as_written`, hold the chosen build to it as well, and
+    count the stops of one build only.
+    """).
+  closed(as: :done, note: "The reference is a run of the program as written, every closure built and every call kept; the place of a fault is held to it under every build, the chosen one included. The calls around it are held, under each build with copies, to those of the run as written or else of the same build with every call kept, since the other switches decide too which functions are built where they are applied. The stops counted are those of one build, the one with most functions copied and few versions given code.").
+}

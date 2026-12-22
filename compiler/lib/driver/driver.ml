@@ -302,6 +302,7 @@ type t = {
   constants : string;
   classes : Container.process_class list;
   gives_code : bool;  (* it is of the program with functions as code *)
+  instances : Mono.t option;  (* that program's, where it was made *)
   choices : Listing.choices;
 }
 
@@ -410,16 +411,13 @@ let rec first_accepted run ~refused = function
 (* What the listing says of the choices that the program as written has no
    part in: what was made for the first build, and why it was given up where
    it is among [refused]. *)
-let choices_of options coded first ~refused : Listing.choices =
+let choices_of options instances first ~refused : Listing.choices =
   {
     report =
       (match (options.calls, first) with
       | Copy_calls _, Ok { report; _ } -> Some report
       | Keep_calls, _ | _, Error _ -> None);
-    instances =
-      (match coded with
-      | Some (Ok (_, _, mono)) -> Some (Mono.describe mono)
-      | Some (Error _) | None -> None);
+    instances = Option.map Mono.describe instances;
     refused =
       List.concat_map
         (fun (build, texts) -> if as_written build then [] else texts)
@@ -443,6 +441,11 @@ let compiled options ~entry ~classes ~path text =
     | Give_code figures ->
         Some (unless_refused (fun () -> with_functions_as_code figures expansion mono))
   in
+  let instances =
+    match coded with
+    | Some (Ok (_, _, mono)) -> Some mono
+    | Some (Error _) | None -> None
+  in
   let first = unless_refused (fun () -> first_build options expansion ~written coded) in
   let run ~refused build from =
     let { names; layout; captures; core } = Lazy.force from in
@@ -464,7 +467,8 @@ let compiled options ~entry ~classes ~path text =
       constants = Emit.constant_bytes layout constants;
       classes;
       gives_code = build.closures <> Keep_closures;
-      choices = choices_of options coded first ~refused;
+      instances;
+      choices = choices_of options instances first ~refused;
     }
   in
   let simpler = List.map (fun build -> (build, written)) (simpler_builds options) in
@@ -515,6 +519,7 @@ let app options ~(manifest : Manifest.t) ~path text =
   caught (fun () -> compiled options ~entry:manifest.entry ~classes ~path text)
 
 let gives_code t = t.gives_code
+let instances t = t.instances
 let sections t = t.sections
 let shapes t = t.shapes
 let constants t = t.constants

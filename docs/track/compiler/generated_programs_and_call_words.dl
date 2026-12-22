@@ -1,0 +1,17 @@
+item(id: :generated_programs_and_call_words, title: "The program generator neither bounds nor aims at the words a call passes", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    A local function that calls itself out of tail position, called from two places, is refused
+    past 12 argument words, those it uses of enclosing functions included. Program_gen counts
+    them for the loops it makes and for `main`'s result, not for a function of three parameters
+    of a wide datatype: 1 of some 170,000 programs searched was refused so, which fails the
+    differential suite as a refusal does (the fixed seed draws none). Do: count the words of
+    `function_gen`'s parameters and of what its body can use, and leave out a parameter past
+    the limit.
+
+    The other side of the same limit is where functions as code fall back to the program as
+    written: a loop's helper that fits with a closure's one word and not with the leaves the
+    code captures. Random programs reach it seldom (8 of the suite's 2,000), so no floor is
+    asked; a loop drawn with its helper just under the limit would reach it often.
+    """).
+}

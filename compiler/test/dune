@@ -209,7 +209,7 @@
  (name program_testing)
  (wrapped false)
  (modules program_gen)
- (libraries syntax typing qcheck-core))
+ (libraries syntax typing lower qcheck-core))
 
 (test
  (name test_program_gen)
