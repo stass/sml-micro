@@ -48,7 +48,9 @@ type refusal = { func : Core_name.func; span : Span.t; reason : reason }
     [TAILCALLC]); [Wrapper_bounce] is the direct tail call ([TAILCALL]) of
     a value wrapper (Core_name.wrapped) to the function it wraps, which
     passes its closure's captures and its argument on; a wrapper that the
-    function was merged into has none. *)
+    function was merged into has none.  A function named with arguments
+    missing and given as code has no closure, so the tail call its code
+    makes is no site. *)
 type closure_site = Closure_built of { captures : int } | Closure_call | Wrapper_bounce
 
 (** What an allocating instruction ([ALLOC], [ALLOCN], [ALLOCR],

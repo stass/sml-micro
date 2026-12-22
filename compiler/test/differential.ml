@@ -4283,7 +4283,7 @@ let stopping_codes =
       "fun loop (f : int -> int, n) = case n\n  of m if f m > 0 =>\n  1\n  | _ => 2\n" ^ main,
       same [ (8, "fn"); (2, "loop") ] );
     ( "in code applied by tail calls",
-      "fun loop (f : int -> int, n) =\n  if n > 3 then f n\n  else f (n - 1)\n" ^ main,
+      "fun loop (f : int -> int, n) =\n  if n > 3 then f n\n  else f (f (n - 1))\n" ^ main,
       same [ (7, "fn") ] );
     ( "in a function given with an argument missing",
       "fun loop (f : int -> int, n) = 1 +\n  f n +\n  f (n - 1)\nfun part y x =\n  x div y\n\
@@ -4309,6 +4309,8 @@ let expect_stop runner name program options expected =
   match Driver.program options ~path:"stop.sml" program with
   | Error (Refused why) -> fail "a stop %s is refused: %s" name (String.concat "; " why)
   | Error (Internal why) -> fail "a stop %s, internal error: %s" name why
+  | Ok compiled when options.closures = Give_code && not (Driver.gives_code compiled) ->
+      fail "a stop %s: no function is given as code" name
   | Ok compiled -> (
       match stop_shown compiled (snd (run_vm_working runner compiled)) with
       | Some (places, false) when lines places = expected -> ()
@@ -4946,8 +4948,10 @@ let forged_views_hold runner ~start_only =
    writes as one tail call is no wrapper and bounces nowhere.  A closure
    capturing only a unit captures nothing and is never built.  Each loop
    runs twice, 10 and 5 times, so that a count growing with the iterations
-   shows.  The programs are counted as written; the last three also with
-   functions as code, where nothing is built or called: a loop of the
+   shows.  The programs are counted as written, and some also with
+   functions as code.  A function that calls itself with a [fn] written in it
+   takes a value there, and code at the call from outside.  In the last ones
+   nothing is built or called: a loop of the
    program's own; one of the Basis; and one of the Basis whose function is
    applied by a further [fn] that the Basis writes, two closures at each
    entry and two calls for each element. *)
@@ -5016,6 +5020,15 @@ let closure_counts_hold runner =
   expect "a closure capturing only a unit"
     "fun main () = let val u = () val f = fn () => (u; 7) in f () end\n"
     { built = 0; captures = []; calls = 0; bounces = 0 };
+  let gives_itself =
+    "fun f (g : int -> int, n) = if n = 0 then g 0 else f (fn x => g x + n, n - 1)\n\
+     fun main () = let val r = ref 4 in f (fn x => x + !r, 3) end\n"
+  in
+  expect "a function that gives itself a fn" gives_itself
+    { built = 4; captures = [ (1, 1); (2, 3) ]; calls = 4; bounces = 0 };
+  expect ~closures:Give_code "a function that gives itself a fn, with functions as code"
+    gives_itself
+    { built = 3; captures = [ (2, 3) ]; calls = 3; bounces = 0 };
   List.iter
     (fun (name, text, as_written) ->
       expect name text as_written;

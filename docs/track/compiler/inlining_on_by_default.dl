@@ -18,6 +18,12 @@ item(id: :inlining_on_by_default, title: "Whether inlining is on in every build,
     -6.9% with computed goto and -5.8% with tail calls, and with both instruction families on
     -8.4% and -7.4%. The held-out group, judged once: steps -6.0%, p620 cycles
     -7.5% and -7.1%, and -8.3% and -7.4% with the families on.
+    Functions as code go on with it, at `versions` 8 and `leaves` 8 (functions_as_code): the pair 8 and 128
+    was looked at again with them on and stays (8 and 32 give -14.9% of steps, 8 and 64 -16.5%, 8 and 128
+    -17.7%, against neither). p620 cycles
+    -20.1% and -19.8% against neither. The held-out group, judged once: steps -12.0% against
+    neither and -5.4% against inlining alone, p620 cycles -14.9% and -16.7% (computed goto, tail
+    calls) and -8.7% and -8.8%. Left for both: the boards' cycles.
     """).
   needs(on: :general_inlining).
 }

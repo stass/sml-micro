@@ -240,7 +240,8 @@
   %{project_root}/bench/mpuz/mpuz.sml
   %{project_root}/bench/storage/storage.sml
   %{project_root}/bench/bounce/bounce.sml
-  %{project_root}/bench/knuth-bendix/knuth_bendix.sml)
+  %{project_root}/bench/knuth-bendix/knuth_bendix.sml
+  %{project_root}/bench/twenty-four/twenty_four.sml)
  (libraries syntax typing core eval lower driver basis_testing alcotest))
 
 (test

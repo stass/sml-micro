@@ -184,7 +184,7 @@ end)
    of it stops the build ([read_operands]). *)
 type bound =
   | Operands of Core_ir.operand list
-  | Code of { code : Mono.fn_code; held : Core_ir.operand list }
+  | Code of { code : Mono.given_code; held : Core_ir.operand list }
 
 (* [place]: where the code being lowered stands, the body of the function
    instance being lowered or a value instance's definition in it, the one
@@ -307,7 +307,7 @@ type taken = {
 }
 
 (* Fresh parameters for what [code] holds. *)
-let held_parameters cx (code : Mono.fn_code) =
+let held_parameters cx (code : Mono.given_code) =
   List.map
     (fun ({ held_name; held_as; held_at; held_leaves } : Mono.held_value) ->
       (held_name, List.map (fresh cx held_as held_at) held_leaves))
@@ -1132,7 +1132,7 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
    applied by [node] to [arg]: a direct call of the code, which passes the
    argument's leaves and then what the code holds. *)
 and lower_code_call ~name cx builder (head : Typed_tree.exp)
-    ((code : Mono.fn_code), held) ((node : Typed_tree.exp), arg) =
+    ((code : Mono.given_code), held) ((node : Typed_tree.exp), arg) =
   let arguments = lower_exp cx builder arg in
   let called = signature cx head.span head.ty ~arguments:1 in
   define cx builder name node.span
@@ -1763,8 +1763,8 @@ and lower_call ~name cx builder (exp : Typed_tree.exp)
     let own = List.concat (lower_each cx builder (List.map snd call_args)) in
     let held =
       List.concat_map
-        (fun ({ fn_code; _ } : Mono.given) ->
-          match fn_code with
+        (fun ({ given_code; _ } : Mono.given) ->
+          match given_code with
           | None -> []
           | Some code -> held_for cx head.span code.code_func)
         (Mono.given callee)
@@ -2303,8 +2303,8 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
 (* The parameters that an instance given [given] is given code for. *)
 let codes_taken cx (given : Mono.given list) =
   List.filter_map
-    (fun ({ parameter; leaf = _; fn_code } : Mono.given) ->
-      Option.map (code_taken cx parameter.names) fn_code)
+    (fun ({ parameter; leaf = _; given_code } : Mono.given) ->
+      Option.map (code_taken cx parameter.names) given_code)
     given
 
 (* [each], one element for each leaf of the declared parameters of an instance
@@ -2312,8 +2312,8 @@ let codes_taken cx (given : Mono.given list) =
 let value_leaves (given : Mono.given list) each =
   let is_code leaf =
     List.exists
-      (fun ({ parameter = _; leaf = at; fn_code } : Mono.given) ->
-        Int.equal at leaf && Option.is_some fn_code)
+      (fun ({ parameter = _; leaf = at; given_code } : Mono.given) ->
+        Int.equal at leaf && Option.is_some given_code)
       given
   in
   List.filteri (fun leaf _ -> not (is_code leaf)) each

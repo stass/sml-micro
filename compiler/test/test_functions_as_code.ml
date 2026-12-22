@@ -4,7 +4,7 @@
    on small programs whose keys are worked out by hand, one rule each, and on
    the tuning benchmarks, whose calls that give a [fn] a census of the
    compiled programs listed; that each function of the Basis that takes a
-   function takes code; the [fn]s each figure declines; what a code
+   function takes code; the functions declined, by cause; what a code
    holds and where the parameter it is given stands; that lowering finds the
    instance each call was decided to call; that the program as written has no
    code in any key; the core programs lowered from small programs, whole; and
@@ -77,13 +77,13 @@ let keys mono =
   List.filter_map
     (fun instance ->
       let given = Mono.given instance in
-      if List.for_all (fun (g : Mono.given) -> Option.is_none g.fn_code) given
+      if List.for_all (fun (g : Mono.given) -> Option.is_none g.given_code) given
       then None
       else
         let text (g : Mono.given) =
-          match g.fn_code with
+          match g.given_code with
           | None -> "value"
-          | Some code -> place code.fn_span
+          | Some code -> place code.given_at
         in
         Some
           (String.concat " "
@@ -92,11 +92,12 @@ let keys mono =
 
 let declined mono =
   List.map
-    (fun ({ callee; fn; figure } : Mono.declined) ->
-      Printf.sprintf "%s %s %s" (Value_var.name callee) (place fn)
-        (match figure with
+    (fun ({ callee; given_at; cause } : Mono.declined) ->
+      Printf.sprintf "%s %s %s" (Value_var.name callee) (place given_at)
+        (match cause with
         | Versions -> "versions"
-        | Leaves count -> Printf.sprintf "leaves %d" count))
+        | Leaves count -> Printf.sprintf "leaves %d" count
+        | Written_in_callee -> "written in it"))
     (Mono.declined mono)
 
 let strings = Alcotest.(list string)
@@ -115,6 +116,9 @@ let each =
 let case name text ?figures ?gone expected =
   Alcotest.test_case name `Quick (fun () ->
       check_keys ?figures ?gone text expected)
+
+(* Figures small enough for a short program to exceed. *)
+let four : Mono.figures = { versions = 4; leaves = 4 }
 
 (* Parameters that take code. *)
 let taken =
@@ -275,7 +279,7 @@ let values =
       [];
   ]
 
-let figures =
+let declines =
   let calls count =
     each
     ^ "fun main () = let val r = ref 0 in\n"
@@ -286,6 +290,7 @@ let figures =
   let given line = Printf.sprintf "each t:%d:8" line in
   [
     case "versions counts the calls that gave code" (calls 5)
+      ~figures:four
       ~gone:[ "each t:8:8 versions" ]
       [ given 4; given 5; given 6; given 7 ];
     case "versions counts a function at its type leaves"
@@ -304,6 +309,7 @@ let figures =
       \ ap (fn x => a + b + c + d);\n\
       \ ap (fn x => (u; a + b + c + d));\n\
       \ ap (fn x => case z of One => a + b + c + d) end"
+      ~figures:four
       ~gone:[ "ap t:8:6 leaves 5" ]
       [ "ap t:6:6"; "ap t:7:6" ];
     case "leaves counts the arguments given to a function, and its captures"
@@ -312,6 +318,7 @@ let figures =
        fun main () = let val p = (4, 5) val z = !(ref 1)\n\
       \ fun more (a, b, c) x = a + b + c + z + x in\n\
       \ ap (sum (1, 2, 3) p) + ap (more (1, 2, 3)) end"
+      ~figures:four
       ~gone:[ "ap t:5:6 leaves 5" ]
       [ "ap t:5:29" ];
     case "a chain of adapters stops widening at leaves"
@@ -324,11 +331,33 @@ let figures =
        g (f x))\n\
        fun main () = let val r = ref 1 in a3 (fn x => !r + x, fn x => !r * x) \
        end"
+      ~figures:four
       ~gone:
         [
           "a0 t:2:47 leaves 8"; "a0 t:2:64 leaves 8";
         ]
       [ "a3 t:5:40 t:5:56"; "a2 t:4:47 t:4:64"; "a1 t:3:47 t:3:64" ];
+    (* Seed: decide the call as any other, and each function has as many
+       instances as [versions] lets it. *)
+    case "a function that gives itself a fn written in it"
+      "fun f (g : int -> int, n) = if n = 0 then g 0 else f (fn x => g x + 1, \
+       n - 1)\n\
+       fun h (g : int -> int, n) = let fun go i = if i = 0 then g 0 else\n\
+      \ h (fn x => g x + i, i - 1) in go n end\n\
+       fun main () = f (fn x => x, 9) + h (fn x => x, 9)"
+      ~gone:
+        [
+          "f t:1:55 written in it"; "f t:1:55 written in it";
+          "h t:3:5 written in it"; "h t:3:5 written in it";
+        ]
+      [ "f t:4:18"; "h t:4:37" ];
+    case "a function that gives itself a fn written in a polymorphic val"
+      "fun k (g : int -> int, n) =\n\
+      \ let val p = fn y => (if n = 0 then g 0 else k (fn x => g x + 1, n - 1); y) in\n\
+      \ if p true then p 1 else 0 end\n\
+       fun main () = k (fn x => x, 9)"
+      ~gone:(List.init 4 (fun _ -> "k t:2:49 written in it"))
+      [ "k t:4:18" ];
     case "two functions that give each other a new fn end"
       "fun f (g : int -> int, n) = if n = 0 then g 0 else h (fn x => g x + 1, \
        n - 1)\n\
@@ -347,9 +376,9 @@ let holdings mono =
   List.concat_map
     (fun instance ->
       List.filter_map
-        (fun ({ parameter = _; leaf; fn_code } : Mono.given) ->
+        (fun ({ parameter = _; leaf; given_code } : Mono.given) ->
           Option.map
-            (fun (code : Mono.fn_code) ->
+            (fun (code : Mono.given_code) ->
               String.concat " "
                 (Printf.sprintf "%d in %s:" leaf
                    (Value_var.name (Mono.binding instance).var)
@@ -358,7 +387,7 @@ let holdings mono =
                        Printf.sprintf "%s/%d" held.held_name
                          (List.length held.held_leaves))
                      code.holds))
-            fn_code)
+            given_code)
         (Mono.given instance))
     (Mono.functions mono)
 
@@ -413,8 +442,8 @@ let rec calls coded main (exp : Typed_tree.exp) =
       List.map
         (fun (given : Mono.given) ->
           Option.fold ~none:"value"
-            ~some:(fun (code : Mono.fn_code) -> place code.fn_span)
-            given.fn_code)
+            ~some:(fun (code : Mono.given_code) -> place code.given_at)
+            given.given_code)
         (Mono.given callee)
   | Apply _ | Tuple _ | Literal _ | Var _ | Con _ | Operation _ | Select _
   | Record _ | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _ | Case _
@@ -469,11 +498,10 @@ let benchmarks =
         "accumulate life.sml:69:29";
         "filter life.sml:92:28";
         "accumulate life.sml:53:22";
+        "accumulate life.sml:53:22";
+        "accumulate life.sml:53:22";
       ]
-      [
-        "accumulate life.sml:53:22 versions";
-        "accumulate life.sml:53:22 versions";
-      ];
+      [];
     tuning "fannkuch"
       [
         "arrayTabulate fannkuch.sml:67:36";
@@ -493,6 +521,7 @@ let benchmarks =
         "fold mpuz.sml:66:43";
       ]
       [ "foreach mpuz.sml:89:28 leaves 11" ];
+    tuning "twenty-four" [] [ "insert twenty_four.sml:105:22 written in it" ];
     tuning "storage" [ "arrayTabulate storage.sml:49:18" ] [];
     tuning "bounce"
       [
@@ -515,6 +544,7 @@ let benchmarks =
         "exists knuth_bendix.sml:262:26";
         "allEq knuth_bendix.sml:113:40";
         "partition knuth_bendix.sml:360:34";
+        "map knuth_bendix.sml:364:43";
         "map knuth_bendix.sml:367:39";
         "map knuth_bendix.sml:322:13";
         "it_list knuth_bendix.sml:193:16";
@@ -535,7 +565,7 @@ let benchmarks =
         "map knuth_bendix.sml:292:26";
         "map knuth_bendix.sml:161:13";
       ]
-      [ "map knuth_bendix.sml:364:43 leaves 5" ];
+      [];
   ]
 
 (* The Basis: a function there that takes a function only applies it, in its
@@ -1048,7 +1078,7 @@ let giving_end_to_end = [ "closures.sml"; "regions.sml" ]
 
 (* The checks of a core program accept the one with functions as code, and so
    does the rest of the build: of the end-to-end programs, few of which give
-   code, and of the tuning benchmarks, all of which do. *)
+   code, and of the tuning benchmarks that do. *)
 let corpus =
   let accepted ~gives name text =
     Alcotest.test_case name `Quick (fun () ->
@@ -1214,7 +1244,7 @@ let () =
     [
       ("parameters that take code", taken);
       ("values", values);
-      ("figures", figures);
+      ("declined", declines);
       ("holdings", holds);
       ("lookup", [ case "each call's instance is found" found ]);
       ("basis", [ case "every function given a function" basis ]);

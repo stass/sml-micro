@@ -1496,7 +1496,7 @@ each test's comment names its seed).
   given; `Code_parameter` (which parameters take code, read from one
   function's text), `Captures` (what each fun, `fn`, `while` captures, read
   from text, shared by Mono + Lower), `Mono.decide` (the one place a call
-  gives code or a figure declines; `written_function` = what counts: a `fn`, or a
+  gives code or is declined: a figure, or a call standing in its callee; `written_function` = what counts: a `fn`, or a
   known function named w/ arguments missing), `Mono.given` / `declined`; Lower binds
   a variable in scope to `Operands` or `Code` (`bound`): code is applied
   (`lower_code_call`) or taken by nested code as the values it holds

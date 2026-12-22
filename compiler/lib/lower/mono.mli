@@ -161,7 +161,7 @@ type held_value = private {
 }
 
 (** A function given as code, in the instance it is written in, by the
-    expression at [fn_span]: a [fn]; or a known function named with fewer
+    expression at [given_at]: a [fn]; or a known function named with fewer
     arguments than it takes, whose code takes the first missing one and gives
     what the function applied to it does.  [captured] is the variables of
     enclosing functions it uses, in the order they were bound.  [holds] is the
@@ -169,21 +169,21 @@ type held_value = private {
     variable, in that order, its own value, if it has a leaf, or, where it
     itself holds code, every value that code holds; then each argument given
     to a named function, if it has a leaf. *)
-type fn_code = private {
+type given_code = private {
   code_number : int;  (** distinct for distinct codes, in the order given *)
   code_func : Core_name.func;
-  fn_span : Span.t;
+  given_at : Span.t;
   captured : Value_var.t list;
   holds : held_value list;
 }
 
-(** What an instance's parameter that takes code is given: [fn_code], or
+(** What an instance's parameter that takes code is given: [given_code], or
     none for a value.  [leaf] is the parameter's place among the leaves of
     the function's declared parameters. *)
 type given = {
   parameter : Code_parameter.t;
   leaf : int;
-  fn_code : fn_code option;
+  given_code : given_code option;
 }
 
 (** [given instance]: one for each of its function's parameters that takes
@@ -203,15 +203,16 @@ val with_code :
   t ->
   (t, error) result
 
-(** What declined a function: the [versions] of [figures], or its [leaves],
-    with the leaves the function holds. *)
-type figure = Versions | Leaves of int
+(** What declined a function: the [versions] of [figures]; its [leaves], with
+    the leaves the function holds; or that the call stands in the callee, so
+    that code would make an instance for each level of its recursion. *)
+type cause = Versions | Leaves of int | Written_in_callee
 
 (** A [fn] or a named function, by its span, that a call of [callee] writes
-    for a parameter that takes code, and that a figure made a value. *)
-type declined = { callee : Value_var.t; fn : Span.t; figure : figure }
+    for a parameter that takes code, and that is given as a value. *)
+type declined = { callee : Value_var.t; given_at : Span.t; cause : cause }
 
-(** The functions the figures declined, in the order the calls were decided. *)
+(** The functions declined, in the order the calls were decided. *)
 val declined : t -> declined list
 
 (** The name of the code of a [fn] that the program binds to no name, given as
@@ -291,11 +292,11 @@ val value_place : value_instance -> place
 (** [code_at t place span]: the code of the function that the expression at
     [span] gives at [place], where the call it is written in gives it as
     code. *)
-val code_at : t -> place -> Span.t -> fn_code option
+val code_at : t -> place -> Span.t -> given_code option
 
 (** [code_in place var]: the code that [var], in scope at [place], holds
     there, if its function is given code for it. *)
-val code_in : place -> Value_var.t -> fn_code option
+val code_in : place -> Value_var.t -> given_code option
 
 (** [leaves t place span ty] is [ty], a type at [place], spread into
     leaves; [span] is the construct whose type it is.  [region] spreads
@@ -396,8 +397,8 @@ val value_used :
 val value_number : value_instance -> int
 
 (** [describe t] lists every datatype instance in declaration order, then
-    every function instance in work-list order, then every function a
-    figure declined, then every value instance in the order made, one per line: the
-    instance, what it is an instance of, its leaves and the code it is
-    given. *)
+    every function instance in work-list order, then every function
+    declined, then every value instance in the order made, one per line:
+    the instance, what it is an instance of, its leaves and the code it is
+    given; for a function declined, the callee and the cause. *)
 val describe : t -> string

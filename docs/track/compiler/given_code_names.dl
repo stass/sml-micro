@@ -10,4 +10,5 @@ item(id: :given_code_names, title: "The code of a named function given as code i
     count as a bounce before closure calls and bounces of builds with functions as code are
     compared. Found by the review of the change that gives named functions as code.
     """).
+  closed(as: :done, note: "The type is given_code and its span given_at. The forwarding call is no wrapper bounce: a bounce is a cost of a closure, and code has none. On the tuning programs it is 275 steps of 40,403,463 in knuth-bendix with inlining off, and none with it on.").
 }

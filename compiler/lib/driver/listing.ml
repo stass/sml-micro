@@ -27,7 +27,7 @@
      functions it made, and a line for each callee it judged with its size,
      its sites and whether they got copies;
    - [functions as code], where a program with functions as code was asked
-     for: its instances and the functions a figure declined;
+     for: its instances and the functions declined;
    - where the build these two describe was refused, and this one is of the
      program as written with every call kept, the diagnostics of that refusal.
 
