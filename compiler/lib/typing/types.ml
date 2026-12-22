@@ -181,7 +181,7 @@ and tycon = Builtin of builtin | Datatype of datatype | Abstract of abstract
    datatype whose constructors its signature exports with it, if any. *)
 and abstract = {
   abstract_stamp : int;
-  abstract_name : string;
+  abstract_name : Qualified_name.t;
   admits_equality : bool;
   representation : scheme;
   exports : datatype option;
@@ -399,7 +399,7 @@ let tycon_name = function
   | Builtin Bytes -> "bytes"
   | Builtin Bits -> "bits"
   | Datatype datatype -> datatype.name
-  | Abstract abstract -> abstract.abstract_name
+  | Abstract abstract -> Qualified_name.spelled abstract.abstract_name
 
 let constructed_datatype = function
   | Datatype datatype -> Some datatype

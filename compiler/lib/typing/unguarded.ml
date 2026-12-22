@@ -15,17 +15,24 @@ let union parts =
 
 (* The walks follow the syntax tree, whose depth Parse bounds; [union]
    runs once, on the whole list. *)
-let rec ty_occurrences (ty : Ast.ty) =
-  match ty.desc with
-  | Ty_var name -> [ (name, ty.span) ]
-  | Ty_con { args; con = _ } -> List.concat_map ty_occurrences args
-  | Ty_tuple tys -> List.concat_map ty_occurrences tys
-  | Ty_record fields ->
-      List.concat_map
-        (fun ({ label = _; value } : Ast.ty Ast.field) -> ty_occurrences value)
-        fields
-  | Ty_arrow { domain; range } -> ty_occurrences domain @ ty_occurrences range
-  | Ty_local marked -> ty_occurrences marked
+
+(* The occurrences of a type, each added to the list once whatever its
+   depth: a signature's types are read again at each use of it. *)
+let ty_occurrences ty =
+  let rec add found (ty : Ast.ty) =
+    match ty.desc with
+    | Ty_var name -> (name, ty.span) :: found
+    | Ty_con { args; con = _ } -> List.fold_left add found args
+    | Ty_tuple tys -> List.fold_left add found tys
+    | Ty_record fields ->
+        List.fold_left
+          (fun found ({ label = _; value } : Ast.ty Ast.field) ->
+            add found value)
+          found fields
+    | Ty_arrow { domain; range } -> add (add found domain) range
+    | Ty_local marked -> add found marked
+  in
+  List.rev (add [] ty)
 
 let rec pat_occurrences (pat : Ast.pat) =
   match pat.desc with

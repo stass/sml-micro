@@ -306,7 +306,11 @@ each test's comment names its seed).
   grammar change -> rerun Menhir w/ `--explain` in a scratch dir to see
   a conflict's derivation; `.conflicts` never in tree.
   `lib/typing/` (lib `typing`, unwrapped, pure; M3.2a + b, M3.3) = HM
-  inference:
+  inference (work bound: `Infer.written` alone elaborates an `Ast.ty`
+  and charges it, `Infer.structure_at` alone walks a source path and charges
+  it, `charge_specified` = a specification's names; a new form goes
+  through them, never beside them; a declaration's path = `Qualified_name`,
+  spelled only in a message):
   `Types` (abstract `t` read via `view`; mutable vars, level-based
   generalization; `unify`/`close`/`instantiate`/`apply` answer
   `Within`/`Beyond` (depth bound 2000, step budget 20M); `close`

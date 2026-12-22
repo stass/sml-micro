@@ -1,0 +1,13 @@
+item(id: :typing_name_lengths_uncharged, title: "The typing work bound does not charge the characters of a name", severity: :low) {
+  body(text: """
+    The work bound charges a written type, each label of a record type, each qualifier of a path
+    and each name a specification declares by count, whatever the length of the name. Comparing
+    two names in a map or a set reads their common prefix, so a source with a few names of
+    100,000 characters, in a signature that later ones hold twice each, costs more time a step
+    than the bound assumes. Not measured; one comparison of that length is some microseconds
+    against about 0.3 microseconds for a step, and the source must hold the long names.
+  """).
+  idea(name: :charge_by_length,
+       claim: "one step more for each 64 characters of a name looked up or declared bounds such a program's time and adds under 1% to the steps of the Basis; settled by the time of a doubled signature of 100 names of 10,000 characters with a common prefix",
+       verdict: :untested, evidence: "").
+}

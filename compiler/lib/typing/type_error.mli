@@ -226,6 +226,10 @@ type problem =
   | Hidden_constructor of { datatype : string; constructor : string }
       (** a constructor a [datatype] specification lists, whose name
           another declaration of the structure has taken *)
+  | Other_constructor of { datatype : string; constructor : string }
+      (** a constructor a [datatype] specification lists, whose name means
+          something else in the structure, which has the datatype only
+          through an abbreviation *)
   | Unspecified_constructor of { datatype : string; constructor : string }
       (** a constructor of the structure's datatype that its [datatype]
           specification does not list *)

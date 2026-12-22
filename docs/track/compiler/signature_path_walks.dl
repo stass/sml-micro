@@ -10,4 +10,11 @@ item(id: :signature_path_walks, title: "Matching a specification walks and spell
     the levels times the names.
     """).
   tag(name: :simplify).
+  closed(as: :done, note: """
+    Matching holds the structure it stands in and goes down one step a level, and a name is a
+    shared path (Qualified_name) spelled only by the message that prints it. The program of the
+    body, 1,000 types under 300 levels ascribed 100 times, went from 1.79 s to 0.48 s of
+    processor time and from 145 MB to 49 MB on a loaded Mac; 2^16 abstract types in a structure
+    of a 100,000-character name from 6.8 GB to 87 MB.
+  """).
 }

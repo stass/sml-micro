@@ -140,7 +140,9 @@ val same_tycon : tycon -> tycon -> bool
 val compare_tycon : tycon -> tycon -> int
 
 (** [tycon_name tycon] is the name of [tycon] in source: [int] for
-    [Integer I32], a datatype's declared name. *)
+    [Integer I32], a datatype's declared name.  An abstract type's is
+    spelled at each call, at the cost of its length: ask for it where a
+    message or a later stage needs the text. *)
 val tycon_name : tycon -> string
 
 (** [arity tycon] is the number of arguments [tycon] takes. *)
@@ -377,7 +379,7 @@ val declare_datatype :
     ([constructed_datatype]). *)
 val declare_abstract :
   cx ->
-  name:string ->
+  name:Qualified_name.t ->
   admits_equality:bool ->
   exports_constructors:bool ->
   scheme ->

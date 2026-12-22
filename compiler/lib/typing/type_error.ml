@@ -128,6 +128,7 @@ type problem =
     }
   | Missing_constructor of { datatype : string; constructor : string }
   | Hidden_constructor of { datatype : string; constructor : string }
+  | Other_constructor of { datatype : string; constructor : string }
   | Unspecified_constructor of { datatype : string; constructor : string }
   | Constructor_not_matching of {
       name : string;
@@ -755,6 +756,12 @@ let problem_text ~here = function
         "a later declaration of `%s` in the structure hides the constructor \
          `%s` of its datatype `%s`, which its signature specifies: rename one \
          of the two"
+        constructor constructor datatype
+  | Other_constructor { datatype; constructor } ->
+      Printf.sprintf
+        "`%s` in the structure is not the constructor `%s` of its datatype \
+         `%s`, which its signature specifies: another declaration has that \
+         name"
         constructor constructor datatype
   | Unspecified_constructor { datatype; constructor } ->
       Printf.sprintf

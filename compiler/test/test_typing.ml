@@ -1604,9 +1604,9 @@ let numbered count separator name =
    the work bound within seconds: each of them is charged, not only the
    specification that holds them. *)
 let doubling_large_signatures () =
-  let refused what first =
+  let refused ?(levels = 13) what first =
     within_seconds 30.0 what (fun () ->
-        let diagnostic = error_of (doubling_structures first 13) in
+        let diagnostic = error_of (doubling_structures first levels) in
         Alcotest.(check bool)
           diagnostic
           true
@@ -1619,7 +1619,64 @@ let doubling_large_signatures () =
   refused "a doubled value of many type variables"
     ("val x : " ^ numbered 2000 " * " (Printf.sprintf "'a%d"));
   refused "a doubled type of many parameters"
-    (Printf.sprintf "type (%s) t" (numbered 2000 ", " (Printf.sprintf "'a%d")))
+    (Printf.sprintf "type (%s) t" (numbered 2000 ", " (Printf.sprintf "'a%d")));
+  (* Ten levels meet the bound only when the labels are charged besides
+     the types of their fields. *)
+  refused ~levels:10 "a doubled function of a large record"
+    (Printf.sprintf "val x : {%s} -> int"
+       (numbered 2000 ", " (Printf.sprintf "a%d : {}")))
+
+(* The type variables of a value specification are collected in one pass
+   over its type, however deep they stand: a pass that copies them at each
+   level takes ten times as long. *)
+let doubling_deep_variables () =
+  let variables = numbered 3000 " * " (fun _ -> "'a") in
+  let nested =
+    String.make 901 '(' ^ variables ^ ")"
+    ^ String.concat "" (List.init 900 (fun _ -> " * int)"))
+  in
+  within_seconds 5.0 "doubled deep type variables" (fun () ->
+      ignore (typed_exn (doubling_structures ("val x : " ^ nested) 8)))
+
+(* A name of 2,000 qualifiers, looked up at 2^14 uses, meets the work
+   bound: each qualifier is charged. *)
+let doubling_long_paths () =
+  let depth = 2000 in
+  let buffer = Buffer.create 65536 in
+  Buffer.add_string buffer "structure P0 = struct type t = int end\n";
+  for index = 1 to depth do
+    Printf.bprintf buffer "structure P%d = struct structure s = P%d end\n"
+      index (index - 1)
+  done;
+  let path = numbered depth "." (fun _ -> "s") in
+  Buffer.add_string buffer
+    (doubling_structures (Printf.sprintf "type u = P%d.%s.t" depth path) 13);
+  within_seconds 30.0 "a doubled long path" (fun () ->
+      let diagnostic = error_of (Buffer.contents buffer) in
+      Alcotest.(check bool)
+        diagnostic
+        true
+        (String.ends_with ~suffix:"a type grows too large" diagnostic))
+
+(* 2^12 abstract types in one structure of a 100,000-character name share
+   it: a copy for each would take 400 MB. *)
+let long_names_shared () =
+  let levels = 12 in
+  let buffer = Buffer.create 200_000 in
+  Buffer.add_string buffer (doubling_structures "type t" levels);
+  Buffer.add_string buffer "structure B0 = struct type t = int end\n";
+  for index = 1 to levels do
+    Printf.bprintf buffer
+      "structure B%d = struct structure A = B%d structure B = B%d end\n" index
+      (index - 1) (index - 1)
+  done;
+  Printf.bprintf buffer "structure %s :> S%d = B%d\n"
+    (String.make 100_000 'N') levels levels;
+  let before = Gc.allocated_bytes () in
+  ignore (typed_exn (Buffer.contents buffer));
+  let megabytes = (Gc.allocated_bytes () -. before) /. 1e6 in
+  if megabytes > 200.0 then
+    Alcotest.failf "the names took %.0f MB" megabytes
 
 (* An [include] binds and checks again each name it brings, and is
    charged for them, so a chain of them meets the bound. *)
@@ -2291,7 +2348,7 @@ let open_bound () =
   in
   Alcotest.(check string)
     "refused"
-    "test.sml:1:96872: the types of this program take more than \
+    "test.sml:1:96837: the types of this program take more than \
      20000000 steps to check: a type grows too large"
     refusal
 
@@ -3013,6 +3070,23 @@ let signature_error_cases =
       "test.sml:1:33: a later declaration of `A` in the structure hides the \
        constructor `A` of its datatype `e`, which its signature specifies: \
        rename one of the two" );
+    (* A structure is looked for before what its specification holds, and
+       before the values around it are matched. *)
+    ( "structure S : sig val y : int structure A : sig val x : int end end \
+       = struct end",
+      "test.sml:1:41: the structure declares no structure `A`, which its \
+       signature specifies" );
+    ( "structure S : sig structure A : sig structure B : sig type t end end \
+       end = struct end",
+      "test.sml:1:29: the structure declares no structure `A`, which its \
+       signature specifies" );
+    (* An abbreviation brings no constructors, so nothing hides one: the
+       name is another declaration's. *)
+    ( "structure M : sig datatype t = A end = struct datatype t0 = A \
+       type t = t0 datatype u = A end",
+      "test.sml:1:32: `A` in the structure is not the constructor `A` of its \
+       datatype `t`, which its signature specifies: another declaration has \
+       that name" );
     (* A constructor a sealed structure exports as a value is hidden by
        nothing. *)
     ( "structure N : sig type e val A : e end = struct datatype e = A end \
@@ -3225,8 +3299,9 @@ let signature_error_cases =
     (* An abbreviation brings no constructor that a declaration could hide. *)
     ( "datatype u = A | B structure S : sig datatype t = datatype u end = \
        struct datatype z = A | B type t = u end",
-      "test.sml:1:38: the structure declares no constructor `A` of its \
-       datatype `t`, which its signature specifies" );
+      "test.sml:1:38: `A` in the structure is not the constructor `A` of its \
+       datatype `t`, which its signature specifies: another declaration has \
+       that name" );
     ( "datatype u = A | B structure S : sig datatype t = datatype u end = \
        struct type t = u end",
       "test.sml:1:38: the structure declares no constructor `A` of its \
@@ -3330,6 +3405,10 @@ let () =
           Alcotest.test_case "doubling includes" `Quick doubling_includes;
           Alcotest.test_case "doubling large signatures" `Quick
             doubling_large_signatures;
+          Alcotest.test_case "doubling deep variables" `Quick
+            doubling_deep_variables;
+          Alcotest.test_case "doubling long paths" `Quick doubling_long_paths;
+          Alcotest.test_case "long names shared" `Quick long_names_shared;
           Alcotest.test_case "including chain" `Quick including_chain;
           Alcotest.test_case "nested signatures" `Quick nested_signatures;
           Alcotest.test_case "doubling constructor argument" `Quick
