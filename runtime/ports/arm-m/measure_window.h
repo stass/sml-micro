@@ -19,18 +19,22 @@
 /*
  * Whether cycles, the cycle counter's 32-bit difference over the window,
  * agrees with ticks, the clock's, at cycles_per_tick, to within slack
- * cycles.
+ * cycles and drift_ppm millionths of the window, what a clock with a source
+ * of its own may part from the core's over it.
  *
- * A counter that is absent, disabled or stopped for longer than the slack
- * and an edge's lateness together falls short.  A window longer than the
- * counter's wrap falls short by the whole wrap, because the expected count
- * is kept in 64 bits.  A window no longer than the slack would agree with a
- * counter that never moved, so it is refused.
+ * A counter that is absent, disabled or stopped for longer than the slack,
+ * the drift and an edge's lateness together falls short.  A window longer
+ * than the counter's wrap falls short by the whole wrap, because the
+ * expected count is kept in 64 bits.  A window no longer than what is
+ * allowed would agree with a counter that never moved, so it is refused.
  */
 static inline bool
 smlm_measure_window_agrees(uint64_t ticks, uint32_t cycles,
-    uint32_t cycles_per_tick, uint32_t slack)
+    uint32_t cycles_per_tick, uint32_t slack, uint32_t drift_ppm)
 {
+	uint64_t allowed = slack +
+	    ticks * cycles_per_tick * drift_ppm / 1000000;
+
 #ifndef SMLM_MEASURE_SEED_WRAPPED_WINDOW
 	uint64_t expected = ticks * cycles_per_tick, counted = cycles;
 #else
@@ -39,10 +43,10 @@ smlm_measure_window_agrees(uint64_t ticks, uint32_t cycles,
 	    counted = cycles;
 #endif
 
-	if (ticks * cycles_per_tick <= slack)
+	if (ticks * cycles_per_tick <= allowed)
 		return (false);
 	return ((counted > expected ? counted - expected :
-	    expected - counted) <= slack);
+	    expected - counted) <= allowed);
 }
 
 #endif /* SMLM_MEASURE_WINDOW_H */

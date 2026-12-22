@@ -27,7 +27,11 @@
  *             with fuel charged at every step and by block, the
  *             interpreter's own code always in RRAM; and how far the main
  *             stack grows over admission and over the interpreter's call;
- *             built once for each dispatch strategy.
+ *             built once for each dispatch strategy;
+ *   programs  the interpreter over compiled programs (measure_programs.h),
+ *             their images and the interpreter in RRAM, heap and stack in
+ *             RAM; built once for each strategy, and only when a
+ *             measurement asks for it.
  *
  * A status per failure: 3, a window refused; 4, a quantity that cannot be
  * (an interrupt before its compare, an idle that returned early, a receive
@@ -45,6 +49,8 @@
 #include "test_device.h"
 #elif defined(SMLM_NRF54L15_CASE_dispatch)
 #include "measure_loop.h"
+#elif defined(SMLM_NRF54L15_CASE_programs)
+#include "measure_programs.h"
 #endif
 
 void
@@ -357,6 +363,73 @@ run_case(void)
 	smlm_measure_loop("step_charged_ram", ram, false);
 	smlm_measure_loop("block_charged_ram", ram, true);
 	smlm_measure_loop_stacks();
+}
+
+#elif defined(SMLM_NRF54L15_CASE_programs)
+
+/*
+ * The events are the RRAM cache's own, of instructions and constants alike:
+ * the core counts none over a run.  Both count together, from the check
+ * before the first timed run on; counted is the one asked for.
+ */
+static const struct {
+	const char			*name;
+	const volatile uint32_t		*count;
+} events[] = {
+	{ "cache_hits", &NRF_ICACHE->PROFILING.HIT },
+	{ "cache_misses", &NRF_ICACHE->PROFILING.MISS },
+};
+
+static size_t counted;
+
+const char *
+smlm_measure_event_name(size_t event)
+{
+	return (event < sizeof(events) / sizeof(events[0]) ?
+	    events[event].name : NULL);
+}
+
+void
+smlm_measure_event_start(size_t event)
+{
+	counted = event;
+	NRF_ICACHE->PROFILING.ENABLE =
+	    CACHE_PROFILING_ENABLE_ENABLE_Enable <<
+	    CACHE_PROFILING_ENABLE_ENABLE_Pos;
+	NRF_ICACHE->PROFILING.CLEAR = CACHE_PROFILING_CLEAR_CLEAR_Clear <<
+	    CACHE_PROFILING_CLEAR_CLEAR_Pos;
+	__DSB();
+	__ISB();
+}
+
+uint32_t
+smlm_measure_event_stop(void)
+{
+	__DSB();
+	return (*events[counted].count);
+}
+
+/* That code read from RRAM hits in the cache, and that a start clears. */
+static void
+check_counters(void)
+{
+	uint32_t hits;
+
+	smlm_measure_event_start(0);
+	for (int i = 0; i < 10000; i++)
+		__NOP();
+	hits = smlm_measure_event_stop();
+	smlm_measure_event_start(0);
+	if (hits == 0 || smlm_measure_event_stop() >= hits / 2)
+		smlm_measure_give_up(SMLM_MEASURE_IMPOSSIBLE,
+		    "the cache's counters do not count from zero");
+}
+
+static void
+run_case(void)
+{
+	check_counters();
+	smlm_measure_run_programs();
 }
 
 #else

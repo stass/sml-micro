@@ -35,6 +35,8 @@ static_assert(SMLM_ALIF_HP_CORE_HZ % SMLM_ALIF_HP_TICK_HZ == 0,
  * an edge as late as the slack ends the run.
  */
 #define	SMLM_MEASURE_SLACK		64u
+/* The clock and the core count one source. */
+#define	SMLM_MEASURE_DRIFT_PPM		0u
 
 extern uint32_t smlm_alif_hp_stack_limit[];
 #define	SMLM_MEASURE_STACK_LIMIT	smlm_alif_hp_stack_limit

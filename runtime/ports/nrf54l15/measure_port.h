@@ -7,9 +7,8 @@
 /*
  * The nRF54L15's part of a measurement firmware (measure.h).  Its clock is
  * the GRTC, whose tick is a microsecond, so an edge of a window is an edge
- * of the GRTC's count.  A window lasts no more than about 100 ms: the core
- * and the GRTC count by crystals of their own, which part by a tick in a
- * window long enough, and it is then refused.
+ * of the GRTC's count.  The core and the GRTC count by crystals of
+ * their own, which part by some ticks in a long window.
  */
 
 #ifndef SMLM_MEASURE_PORT_H
@@ -22,11 +21,12 @@
 #include "nrf54l15.h"
 
 /*
- * 128 MHz against 1 MHz.  A tick covers the lateness of a window's edges and
- * the crystals' drift over the longest window.
+ * 128 MHz against 1 MHz.  A tick covers the lateness of a window's edges;
+ * the drift is ten times what the two crystals were seen to part by.
  */
 #define	SMLM_MEASURE_CYCLES_PER_TICK	128u
 #define	SMLM_MEASURE_SLACK		SMLM_MEASURE_CYCLES_PER_TICK
+#define	SMLM_MEASURE_DRIFT_PPM		50u
 
 extern uint32_t smlm_nrf54l15_stack_limit[];
 #define	SMLM_MEASURE_STACK_LIMIT	smlm_nrf54l15_stack_limit

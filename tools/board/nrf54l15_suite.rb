@@ -49,7 +49,9 @@ module Nrf54l15Suite
   # console: nil for the runner's own, else a lambda from the console's
   # path to the console the run uses. expect: a lambda from the report and
   # the Context to nil, or to what was wrong.
-  Case = Data.define(:name, :firmware, :device, :console, :expect)
+  Case = Data.define(:name, :firmware, :device, :console, :expect, :seconds) do
+    def initialize(seconds: BoardRun::DEFAULT_DEADLINE, **rest) = super
+  end
 
   # What a case's check may use besides its report: the reports of the
   # cases before it by name, its firmware's ELF, smlm for this host, and the directory where smlm's traces are kept.
@@ -168,7 +170,16 @@ module Nrf54l15Suite
            "figure stack_engine"].freeze
   DISPATCH = Measurements.loops("rram", "ram").freeze
 
-  def measured(expected) = Measurements.measured("nRF54L15", expected)
+  BOARD = "nRF54L15"
+
+  # The events the programs' firmware counts over a run: the RRAM cache's.
+  EVENTS = %w[cache_hits cache_misses].freeze
+
+  def measured(expected) = Measurements.measured(BOARD, expected)
+
+  def plain_case(name, firmware, expect, seconds: BoardRun::DEFAULT_DEADLINE)
+    Case.new(name:, firmware:, device: nil, console: nil, expect:, seconds:)
+  end
 
   def dispatch_case(strategy)
     Case.new("measurements, dispatch by #{strategy}", "dispatch_#{strategy}", nil, nil, measured(DISPATCH))
@@ -240,22 +251,27 @@ module Nrf54l15Suite
     end.parse!(argv)
     abort "nrf54l15_suite.rb: give --config, --firmware, --logs and --smlm" unless options.size == 4
 
-    config = Nrf54l15.config(BoardRun.config_text(options[:config]))
+    on_board(CASES, **options) ? 0 : 1
+  end
+
+  # The cases run in order on the board config names; whether each was as
+  # expected.
+  def on_board(cases, config:, firmware:, logs:, smlm: nil)
+    config = Nrf54l15.config(BoardRun.config_text(config))
     reports = {}
-    failures = CASES.count do |c|
-      elf = File.join(options[:firmware], "nrf54l15_#{c.firmware}.elf")
-      report = Nrf54l15::Run.new(config: c.device ? config.with(device: c.device) : config,
-                                 elf:, logs: options[:logs],
+    failures = cases.count do |c|
+      elf = File.join(firmware, "nrf54l15_#{c.firmware}.elf")
+      report = Nrf54l15::Run.new(config: c.device ? config.with(device: c.device) : config, elf:, logs:, deadline: c.seconds,
                                  console: c.console || SerialConsole.method(:open)).call
-      context = Context.new(earlier: reports.dup.freeze, elf:, smlm: options[:smlm], logs: options[:logs])
+      context = Context.new(earlier: reports.dup.freeze, elf:, smlm:, logs:)
       wrong = c.expect.call(report, context)
       puts verdict(c.name, wrong)
       puts Nrf54l15.describe(report)
       reports[c.name] = report
       !wrong.nil?
     end
-    puts "#{CASES.size - failures} of #{CASES.size} cases as expected"
-    failures.zero? ? 0 : 1
+    puts "#{cases.size - failures} of #{cases.size} cases as expected"
+    failures.zero?
   end
 end
 

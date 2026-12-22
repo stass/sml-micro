@@ -3200,8 +3200,9 @@ Run from repo root.
   strategies = `nrf54l15_dispatch_{switch,goto,tail}`), windows between
   GRTC edges. Seeds `nrf54l15_seed_{counter_paused,cycdiss,half_speed,unpainted}`.
   Port libs `smlm_nrf54l15_{goto,tail}` link `smlmicro_<strategy>`,
-  stack-bounded w/ that archive's IR. Trap: a window past
-  ~100 ms may be refused by the two crystals' drift (~5 ppm seen).
+  stack-bounded w/ that archive's IR. A window may part from the clock by
+  a tick + 50 ppm (`SMLM_MEASURE_DRIFT_PPM`; ~5 ppm seen between the two
+  crystals).
 * Alif HP measurements: `runtime/ports/alif-hp/test_figures.c` (cases
   `costs`, `dispatch` x3 strategies = `alif_hp_dispatch_{switch,goto,tail}`,
   port libs `smlm_alif_hp_{goto,tail}`), seeds
@@ -3211,22 +3212,30 @@ Run from repo root.
   linker's `--wrap`. Bytecode in ITCM = its bytes in the load image startup
   copied. PMU events: counter 0 + chained counter 1, one event a call;
   never reset or enable the PMU's cycle counter, it is the DWT's.
-* Compiled programs on the Alif HP, cycles per step under each strategy:
-  `make fetch` once, then `make measure-alif-hp ALIF_HP_CONFIG=FILE BUILD=...
-  CC=... ARM_TOOLCHAIN=... DUNE=...` (`ROUNDS=5`, some 8 min; reports + tables
+* Compiled programs on a board, cycles per step under each strategy:
+  `make fetch` once, then `make measure-alif-hp ALIF_HP_CONFIG=FILE` or
+  `make measure-nrf54l15 NRF54L15_CONFIG=FILE`, w/ `BUILD=... CC=...
+  ARM_TOOLCHAIN=... DUNE=...` (`ROUNDS=5`, some 10 min; reports + tables
   to stdout). Legs: `measure-tools` (smlmc, `bench_counter` = `bench_runner.c`
   over `smlmicro_counting`, adds "steps N"); `bench/images.rb` (images +
-  `BUILD/programs/alif-hp/programs.c`, `#embed`, result + steps from the
+  `BUILD/programs/BOARD/programs.c`, `#embed`, result + steps from the
   host's run, result = the benchmark's check value); target
-  `alif_hp_programs` in `BUILD/runtime/alif-hp-programs` (CMake
+  `{alif_hp,nrf54l15}_programs` in `BUILD/runtime/<board>-programs` (CMake
   `SMLM_BENCH_PROGRAMS`, never set by a check): one ELF per strategy, all
-  programs in it, stack-bounded; `tools/board/alif_hp_programs.rb` (rounds,
+  programs in it, stack-bounded; `tools/board/programs.rb --board` (rounds,
   strategies alternated), tables `program_figures.rb`. Firmware part
   `arm-m/measure_programs.{h,c}`: the board gives `smlm_measure_event_*`
-  (none = a name of NULL at once), `SMLM_MEASURE_{HEAP,PROCESS}_WORDS` + a
-  `programs` case in its `test_figures.c`. Programs + counts =
-  `ALIF_HP_PROGRAMS` (`NAME=COUNT`; the default set collects in
-  binary-trees alone). A run of other steps than the first's is refused. Object memory's block:
+  (Alif: PMU; nRF54L15: the RRAM cache's counters),
+  `smlm_measure_programs(PORT HEAP PROCESS)` (`arm-m/programs.cmake`) + a
+  `programs` case in its `test_figures.c`; the board's suite gives `BOARD`, `EVENTS`,
+  `plain_case`, `on_board`. Programs + counts = `ALIF_HP_PROGRAMS`,
+  `NRF54L15_PROGRAMS` (`NAME=COUNT`; only binary-trees collects). A run of
+  other steps than the first's is refused. Trap: on the nRF54L15 figures
+  move by some percent w/ the link's layout (code in RRAM behind a small
+  cache): compare strategies over several layouts: an object holding one
+  `.text.pad` section of flags `axR` and N zero bytes, linked first by
+  `-DCMAKE_EXE_LINKER_FLAGS=pad.o` in a build dir of its own, one run each
+  (`programs.rb --rounds 1`). Object memory's block:
   `runtime/test/object_block.h`, shared w/ `runner_start.c`.
 * nRF54L15 recovery (by a person at the board, never the runner): when
   runs end "needs a hand: no device identifier read" after a power cycle

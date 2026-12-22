@@ -286,6 +286,10 @@ foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
 	smlm_nrf54l15_figures(dispatch_${strategy} dispatch ${port})
 endforeach()
 
+# The same over compiled programs, when a build is given them.
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/programs.cmake)
+smlm_measure_programs(nrf54l15 32768 2048)
+
 # The link check's seed: the pass firmware linked with RAM starting at the
 # key push area, which the sections script refuses.  It is built only by
 # its test, which expects the refusal.

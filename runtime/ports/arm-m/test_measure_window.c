@@ -32,9 +32,10 @@ static int failures;
 
 static void
 expect_at(const char *name, uint64_t ticks, uint32_t cycles,
-    uint32_t per_tick, uint32_t slack, bool want)
+    uint32_t per_tick, uint32_t slack, uint32_t drift, bool want)
 {
-	bool got = smlm_measure_window_agrees(ticks, cycles, per_tick, slack);
+	bool got = smlm_measure_window_agrees(ticks, cycles, per_tick, slack,
+	    drift);
 
 	if (got != want) {
 		printf("test_measure_window: %s: got %s, want %s\n", name,
@@ -46,13 +47,20 @@ expect_at(const char *name, uint64_t ticks, uint32_t cycles,
 static void
 expect(const char *name, uint64_t ticks, uint32_t cycles, bool want)
 {
-	expect_at(name, ticks, cycles, PER_TICK, PER_TICK, want);
+	expect_at(name, ticks, cycles, PER_TICK, PER_TICK, 0, want);
 }
 
 static void
 expect_same_rate(const char *name, uint64_t ticks, uint32_t cycles, bool want)
 {
-	expect_at(name, ticks, cycles, 1, SLACK, want);
+	expect_at(name, ticks, cycles, 1, SLACK, 0, want);
+}
+
+/* A clock that may part from the core by 50 millionths. */
+static void
+expect_drift(const char *name, uint64_t ticks, uint32_t cycles, bool want)
+{
+	expect_at(name, ticks, cycles, PER_TICK, PER_TICK, 50, want);
 }
 
 int
@@ -83,6 +91,13 @@ main(void)
 	expect_same_rate("same rate, core at half its clock", 1000, 500, false);
 	expect_same_rate("same rate, past the wrap", ((uint64_t)1 << 32) + 1000,
 	    1000, false);
+	expect_drift("drift over a second", 1000000, 128000000 + 128 + 6400,
+	    true);
+	expect_drift("a cycle past the drift", 1000000, 128000000 + 128 + 6401,
+	    false);
+	expect_drift("a cycle short of it", 1000000, 128000000 - 128 - 6401,
+	    false);
+	expect_drift("a short window drifts by nothing", 100, 12800 + 129, false);
 	if (failures == 0)
 		printf("test_measure_window: ok\n");
 	return (failures == 0 ? 0 : 1);

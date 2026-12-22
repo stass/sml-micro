@@ -2,15 +2,14 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# Tests of the programs' measurement on the Alif DevKit
-# (alif_hp_programs.rb): which runs' figures reach the tables.
+# Tests of the programs' measurement on a board (programs.rb): which runs' figures reach the tables.
 #
-#   ruby tools/board/test_alif_hp_programs.rb
+#   ruby tools/board/test_programs.rb
 
 require "minitest/autorun"
-require_relative "alif_hp_programs"
+require_relative "programs"
 
-class TestAlifHpPrograms < Minitest::Test
+class TestPrograms < Minitest::Test
   BUILD = "01234567"
   EXECUTION = "0123456789abcdef"
 
@@ -26,28 +25,34 @@ class TestAlifHpPrograms < Minitest::Test
   end
 
   # What the first case's check says of a report, and what the tables got.
-  def judged(report)
+  def judged(suite, report)
     added = []
     figures = Object.new
     figures.define_singleton_method(:add) { |strategy, got| added << [strategy, got.size] && nil }
-    kase = AlifHpPrograms.cases(1, %w[p], figures).first
+    kase = Programs.cases(suite, 1, %w[p], figures).first
     verdict = nil
     capture_io { verdict = kase.expect.call(report, nil) }
     [verdict, added]
   end
 
-  RECORDS = ProgramFigures.records(%w[p], AlifHpSuite::EVENTS)
+  def records(suite) = ProgramFigures.records(%w[p], suite::EVENTS)
 
   def test_a_passed_run_is_added
-    assert_equal [nil, [["switch", RECORDS.grep(/\Afigure/).size]]], judged(report(:passed, RECORDS))
+    Programs::BOARDS.each_value do |suite|
+      all = records(suite)
+      assert_equal [nil, [["switch", all.grep(/\Afigure/).size]]], judged(suite, report(:passed, all))
+    end
   end
 
   def test_a_failed_or_incomplete_run_adds_nothing
-    [report(:failed, RECORDS, extra: ["the program's result is wrong"]), report(:interrupted, RECORDS.first(5)),
-     report(:passed, RECORDS.drop(2))].each do |bad|
-      verdict, added = judged(bad)
-      refute_nil verdict
-      assert_empty added
+    Programs::BOARDS.each_value do |suite|
+      all = records(suite)
+      [report(:failed, all, extra: ["the program's result is wrong"]), report(:interrupted, all.first(5)),
+       report(:passed, all.drop(2))].each do |bad|
+        verdict, added = judged(suite, bad)
+        refute_nil verdict
+        assert_empty added
+      end
     end
   end
 end

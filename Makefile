@@ -54,7 +54,8 @@ endif
 	check-comments \
 	check-ascii check-region-authority check-jlink-starts fetch \
 	board-nrf54l15 board-alif-hp board-host-smlm \
-	measure-tools alif-hp-programs measure-alif-hp
+	measure-tools alif-hp-programs measure-alif-hp \
+	nrf54l15-programs measure-nrf54l15
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -159,7 +160,7 @@ check-runner:
 	$(RUBY) tools/board/test_run_format.rb
 	$(RUBY) tools/board/test_measurements.rb
 	$(RUBY) tools/board/test_program_figures.rb
-	$(RUBY) tools/board/test_alif_hp_programs.rb
+	$(RUBY) tools/board/test_programs.rb
 	$(RUBY) tools/board/test_nrf54l15.rb
 	$(RUBY) tools/board/test_nrf54l15_suite.rb
 	$(RUBY) tools/board/test_alif_hp.rb
@@ -527,13 +528,16 @@ board-alif-hp: check-alif-hp board-host-smlm
 	    --logs '$(BOARD_LOGS)' \
 	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm'
 
-# Cycles of compiled benchmark programs on the Alif DevKit that
-# ALIF_HP_CONFIG names, under each dispatch strategy: ROUNDS runs of each
-# strategy's firmware, the strategies alternated, then a table
-# (tools/board/alif_hp_programs.rb).  The programs and their counts are
-# ALIF_HP_PROGRAMS, each a directory of bench/.  In build directories of its
-# own, so that no check builds any of it.
+# Cycles of compiled benchmark programs on a board, under each dispatch
+# strategy: ROUNDS runs of each strategy's firmware, the strategies
+# alternated, then a table (tools/board/programs.rb).  measure-alif-hp runs
+# on the Alif DevKit that ALIF_HP_CONFIG names, measure-nrf54l15 on the
+# nRF54L15-PDK that NRF54L15_CONFIG names.  Each board's programs and their
+# counts are its _PROGRAMS, each a directory of bench/; the nRF54L15's RAM
+# holds a heap of 128 KiB, too small for what storage keeps alive.  In build
+# directories of their own, so that no check builds any of it.
 ALIF_HP_PROGRAMS ?= richards=1 bounce=1 list=1 permute=1 queens=1 towers=1 storage=1 binary-trees=10
+NRF54L15_PROGRAMS ?= richards=1 bounce=1 list=1 permute=1 queens=1 towers=1 binary-trees=10
 ROUNDS ?= 5
 
 # smlmc, and the bench counter, which gives each program's result and steps.
@@ -548,23 +552,39 @@ measure-tools:
 	$(CMAKE) --build '$(BUILD)/runtime/plain' --target smlm-verify bench_counter
 	cp -f '$(BUILD)/runtime/plain/smlm-verify' '$(abspath $(BUILD))/bin/smlm-verify'
 
-alif-hp-programs: measure-tools
+# The firmwares of the port $(1), whose targets are named $(2), over the
+# programs $(3), configured with the flags $(4).
+define build_programs
 	$(RUBY) bench/images.rb --smlmc '$(abspath $(BUILD))/bin/smlmc' \
 	    --counter '$(BUILD)/runtime/plain/test/bench_counter' \
-	    --out '$(BUILD)/programs/alif-hp' $(ALIF_HP_PROGRAMS)
-	$(CMAKE) -S runtime -B '$(BUILD)/runtime/alif-hp-programs' -G Ninja \
-	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=alif-hp \
-	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/alif-hp/toolchain.cmake)' \
-	    '-DSMLM_CMSIS=$(CMSIS)' \
-	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)' \
-	    '-DSMLM_BENCH_PROGRAMS=$(abspath $(BUILD))/programs/alif-hp/programs.c' \
+	    --out '$(BUILD)/programs/$(1)' $(3)
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/$(1)-programs' -G Ninja \
+	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=$(1) \
+	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/$(1)/toolchain.cmake)' \
+	    '-DSMLM_CMSIS=$(CMSIS)' $(4) \
+	    '-DSMLM_BENCH_PROGRAMS=$(abspath $(BUILD))/programs/$(1)/programs.c' \
 	    '-DSMLM_RUBY:STRING=$(RUBY)'
-	$(CMAKE) --build '$(BUILD)/runtime/alif-hp-programs' --target alif_hp_programs
+	$(CMAKE) --build '$(BUILD)/runtime/$(1)-programs' --target $(2)_programs
+endef
+
+# Their runs on the board configured by $(4).
+define run_programs
+	@test -n '$(4)' || { echo 'make $@: set ALIF_HP_CONFIG or NRF54L15_CONFIG to the configuration of the board' >&2; exit 2; }
+	mkdir -p '$(BOARD_LOGS)'
+	$(RUBY) tools/board/programs.rb --board $(2) --config '$(4)' \
+	    --firmware '$(BUILD)/runtime/$(1)-programs/ports/$(1)' \
+	    --logs '$(BOARD_LOGS)' --rounds '$(ROUNDS)' \
+	    $(foreach program,$(3),$(firstword $(subst =, ,$(program))))
+endef
+
+alif-hp-programs: measure-tools
+	$(call build_programs,alif-hp,alif_hp,$(ALIF_HP_PROGRAMS),'-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)')
 
 measure-alif-hp: alif-hp-programs
-	@test -n '$(ALIF_HP_CONFIG)' || { echo 'make measure-alif-hp: set ALIF_HP_CONFIG to the board configuration' >&2; exit 2; }
-	mkdir -p '$(BOARD_LOGS)'
-	$(RUBY) tools/board/alif_hp_programs.rb --config '$(ALIF_HP_CONFIG)' \
-	    --firmware '$(BUILD)/runtime/alif-hp-programs/ports/alif-hp' \
-	    --logs '$(BOARD_LOGS)' --rounds '$(ROUNDS)' \
-	    $(foreach program,$(ALIF_HP_PROGRAMS),$(firstword $(subst =, ,$(program))))
+	$(call run_programs,alif-hp,alif_hp,$(ALIF_HP_PROGRAMS),$(ALIF_HP_CONFIG))
+
+nrf54l15-programs: measure-tools
+	$(call build_programs,nrf54l15,nrf54l15,$(NRF54L15_PROGRAMS),'-DSMLM_NRFX=$(NRFX)' '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)')
+
+measure-nrf54l15: nrf54l15-programs
+	$(call run_programs,nrf54l15,nrf54l15,$(NRF54L15_PROGRAMS),$(NRF54L15_CONFIG))

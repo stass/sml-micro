@@ -19,8 +19,11 @@
  *   SMLM_MEASURE_CYCLES_PER_TICK  the core's cycles in a tick of the clock;
  *   SMLM_MEASURE_SLACK            how far, in cycles, a sound window may
  *                                 part from the clock: what the reading of
- *                                 its two edges, and the drift of a clock
- *                                 with a source of its own, account for;
+ *                                 its two edges accounts for;
+ *   SMLM_MEASURE_DRIFT_PPM        how far besides, in millionths of the
+ *                                 window, for a clock with a source of its
+ *                                 own: a figure's count may be off by as
+ *                                 much;
  *   SMLM_MEASURE_STACK_LIMIT      the main stack's lowest word;
  *   smlm_measure_now              the engine's clock, inline, so that its
  *                                 figure holds no other call;

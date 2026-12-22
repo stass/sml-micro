@@ -32,7 +32,8 @@ the two builds differ only in where the code sits.
 
 `images.rb` builds benchmark programs for a board's firmware, as constant data
 with the result and the step count of a run on the host
-(`make measure-alif-hp`, which runs eight tuning programs).
+(`make measure-alif-hp` runs eight tuning programs; `make
+measure-nrf54l15` the seven of them its heap holds).
 
 ## Tuning and held-out programs
 

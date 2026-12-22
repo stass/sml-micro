@@ -81,7 +81,8 @@ smlm_measure_window_close(const char *name, smlm_measure_edge_t open)
 	uint64_t ticks = end.ticks - open.ticks;
 	uint32_t cycles = end.cycles - open.cycles;
 	bool agrees = smlm_measure_window_agrees(ticks, cycles,
-	    SMLM_MEASURE_CYCLES_PER_TICK, SMLM_MEASURE_SLACK);
+	    SMLM_MEASURE_CYCLES_PER_TICK, SMLM_MEASURE_SLACK,
+	    SMLM_MEASURE_DRIFT_PPM);
 	line_t line = { .length = 0 };
 
 	append(&line, "window ");
