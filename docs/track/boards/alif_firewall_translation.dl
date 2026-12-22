@@ -1,0 +1,14 @@
+item(id: :alif_firewall_translation, title: "Whether the Alif firewall translates any address of the HP under the port's boot entry is unverified", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    Found by both reviews of design 25's memory regions. The regions judge the address the HP
+    issues. The firewall component between the HP and the rest of the chip can translate
+    addresses (E3 manual, AHRM0007 v2.11, 6.2.1.3); translation is off out of reset
+    (RGN_TCFG2, ADDR_TRANS_EN), only the Secure Enclave configures it, and the HP can read none
+    of its registers (Table 9-1). A region that translated some other address onto MRAM, or
+    onto a register, would pass startup's regions. Nothing seen on the board suggests one.
+    """).
+  idea(name: :read_configuration,
+    claim: "the device configuration of the port's boot table holds no firewall entry that enables translation for the HP; settled by the entries the toolkit reports at an attended setup, or by Alif's statement of the default",
+    verdict: :untested, evidence: "").
+}
