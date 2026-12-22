@@ -11,14 +11,14 @@ item(id: :functions_as_code_verdicts, title: "Whether the program with functions
     capture past the leaves a code may hold, one `fn` more than a loop may have instances, or an instance over the limits
     of a call, turns an accepted `@noheap` function into a refused one, with a diagnostic
     that has to name the instance; and the fallback to the program as written would change
-    verdicts with it. Recommendation: keep the verdicts on the program as written for 0.1,
-    and decide after plan row M7.9c5 has counted how often a function is declined and how
-    often a build falls back on real programs. Whether combinator expansion could then be
+    verdicts with it. Decided: not for 0.1, because a
+    verdict would change with a figure of the rule; the verdicts are those of the program as
+    written. A later version may take it up once plan row M7.9c5 has counted how often a
+    function is declined and how often a build falls back on real programs. Whether combinator expansion could then be
     deleted is a separate decision: section 5 promises that a `fn` given to a function of
     `Option` or `Result` builds no closure whatever its size, which a rule that can decline
     does not keep, so that needs its own statement of what replaces the promise. Needs
     fn_as_code_rule.
     """).
-  asks(question: "Should `@noheap` and the locality rules accept a loop given a capturing `fn`, by reading the program with functions as code, at the price of verdicts that change when a function is declined as code? Recommended: not for 0.1; decide from the counts of plan row M7.9c5.").
   needs(on: :fn_as_code_rule).
 }
