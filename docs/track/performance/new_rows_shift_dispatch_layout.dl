@@ -11,7 +11,7 @@ item(id: :new_rows_shift_dispatch_layout, title: "New instruction rows change wh
     constants and the frames by value) brings switch back to 5,635 M or less.
     """, verdict: :confirmed, evidence: "5,630 M in one build; goto stayed at 5,125 M and tail at 4,781 M. Not applied: the effect is of the size that any change of layout has, and cycles on a board decide.").
   idea(name: :compare_branch_rows_layout, claim: "The five compare-and-branch and add-constant rows make a program that uses none of them slower by less than 1% under every strategy on the host.",
-       verdict: :confirmed, evidence: "Host instructions on richards, list and binary-trees: switch -0.6% to -0.2%, goto +0.3% to +0.6%, tail 0.0%; the text of interp.c for the M55 +660, +788 and +1,596 bytes (records:measurements/2026-12-22-compare-branch-rows-cost.md). No remedy tried: none was needed.").
+       verdict: :confirmed, evidence: "Host instructions on richards, list and binary-trees: switch -0.6% to -0.2%, goto +0.3% to +0.6%, tail 0.0%; the text of interp.c for the M55 +660, +788 and +1,596 bytes (records:measurements/2026-12-22-compare-branch-rows-cost.md@8f64cfa). No remedy tried: none was needed.").
   idea(name: :steps_layout_on_board, claim: """
     On a board the builder rows change the cycles of binary-trees by less than 1% under the
     strategy its port ships.
