@@ -120,14 +120,16 @@ _Static_assert(_Alignof(smlm_process_t) <= _Alignof(smlm_process_storage_t),
 /*
  * What a step tells the dispatch: go on to the next step of the same run
  * (after a plain step), go on to a check point (after a step that is not
- * plain and did not end the call), or end the call out of fuel, yielded,
- * or at the end of the process.  The meaning of an instruction that commits
- * and goes on answers SMLM_STEP_GO_ON, and step() decides whether that is
- * the next step or a check point.
+ * plain and did not end the call), go on to the cold leg of the same step
+ * (cold_step()), or end the call out of fuel, yielded, or at the end of
+ * the process.  The meaning of an instruction that commits and goes on
+ * answers SMLM_STEP_GO_ON, and step() decides whether that is the next
+ * step or a check point.
  */
 typedef enum smlm_step_next {
 	SMLM_STEP_GO_ON = 1,
 	SMLM_STEP_CHECK_POINT,
+	SMLM_STEP_COLD,
 	SMLM_STEP_OUT_OF_FUEL,
 	SMLM_STEP_YIELDED,
 	SMLM_STEP_ENDED,
@@ -143,6 +145,20 @@ typedef enum smlm_payment {
 	SMLM_PER_STEP = 1,
 	SMLM_PAID_RUN,
 } smlm_payment_t;
+
+/*
+ * Where a strategy runs the cold leg of a step whose meaning answered
+ * SMLM_STEP_COLD, which each strategy passes as a constant: in place, in
+ * the step, as the switch and goto strategies do, whose hot state stays in
+ * the one function of the call either way; or passed on, as the tail-call
+ * strategy does, which runs it in a step function of its own (cold_step()),
+ * so that the hot step function makes no call and keeps no value live
+ * across one.
+ */
+typedef enum smlm_cold {
+	SMLM_COLD_IN_PLACE = 1,
+	SMLM_COLD_PASSED,
+} smlm_cold_t;
 
 /*
  * The constants of a call: the process, its object memory (the process's
@@ -245,13 +261,23 @@ write_back(smlm_home_t *home, const smlm_hot_t *r, smlm_step_next_t next)
  * itself if the step is not plain; SMLM_STEP_YIELDED when it yields, the PC
  * moved; SMLM_STEP_ENDED when it ends the process, with the PC left at the
  * instruction.  Never SMLM_STEP_OUT_OF_FUEL or SMLM_STEP_CHECK_POINT: only
- * step() decides those.
+ * step() decides those.  The meaning of LDF and of STF may also answer
+ * SMLM_STEP_COLD, having done nothing, for the words its inline path does
+ * not reach; its cold leg, cold_ldf() or cold_stf() (cold_meaning()), is a
+ * meaning too and finishes the step.
  */
 typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
     const smlm_operands_t *o, uint32_t end);
 
+static smlm_meaning_t	cold_ldf;
+static smlm_meaning_t	cold_stf;
+
 static inline bool charge(smlm_payment_t payment, smlm_hot_t *r,
     smlm_isa_opcode_t op, const smlm_operands_t *o);
+static inline smlm_step_next_t step_end(smlm_isa_opcode_t op, smlm_hot_t *r,
+    const smlm_operands_t *o, smlm_step_next_t next);
+static inline smlm_step_next_t cold_meaning(smlm_isa_opcode_t op,
+    smlm_hot_t *r, const smlm_operands_t *o);
 static inline void count_byte_read(smlm_hot_t *r, uint64_t index);
 static inline void count_check(smlm_hot_t *r);
 static inline void count_run(smlm_hot_t *r);
@@ -362,7 +388,31 @@ check_point(smlm_hot_t *r)
  * the one price function's, smlm_price() of op, the operands and the
  * admitted shape table (every
  * pricing kind of spec/isa is fixed; admission.h asserts it).  Then the
- * meaning commits, yields or ends the process.
+ * meaning commits, yields or ends the process (step_end()).  A meaning that
+ * leaves the step, paid and started, to its cold leg (SMLM_STEP_COLD) has
+ * the leg run here, as cold chooses, or answers SMLM_STEP_COLD for the
+ * strategy to run it (cold_step()).
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+step(smlm_payment_t payment, smlm_cold_t cold, smlm_isa_opcode_t op,
+    smlm_meaning_t *meaning, smlm_hot_t *r, const smlm_operands_t *o)
+{
+	smlm_step_next_t next;
+
+	if (!charge(payment, r, op, o))
+		return (SMLM_STEP_OUT_OF_FUEL);
+	count_start(r);
+	next = meaning(r, o, past(op, o));
+	if (next == SMLM_STEP_COLD) {
+		if (cold == SMLM_COLD_PASSED)
+			return (next);
+		next = cold_meaning(op, r, o);
+	}
+	return (step_end(op, r, o, next));
+}
+
+/*
+ * The end of a step of op whose meaning, or cold leg, answered next.
  *
  * A plain step that commits goes on to the next instruction, and this is
  * the one place that moves its PC there: a paid run follows exactly the
@@ -371,15 +421,9 @@ check_point(smlm_hot_t *r)
  * plain has moved the PC itself, and the dispatch goes on to a check point.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-step(smlm_payment_t payment, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
-    smlm_hot_t *r, const smlm_operands_t *o)
+step_end(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o,
+    smlm_step_next_t next)
 {
-	smlm_step_next_t next;
-
-	if (!charge(payment, r, op, o))
-		return (SMLM_STEP_OUT_OF_FUEL);
-	count_start(r);
-	next = meaning(r, o, past(op, o));
 	count_resumption(r, op, o);
 	if (next != SMLM_STEP_GO_ON)
 		return (next);
@@ -416,20 +460,56 @@ after(smlm_payment_t payment, smlm_isa_opcode_t op, const smlm_operands_t *o,
 }
 
 /*
- * The step of op, the instruction at the PC, paid by payment, and where
- * control goes after it: what each strategy runs once it has selected op.
- * The operands are read here, after the selection, by the reader admission
- * judged them with (load.h), whether the selection came through a WIDE
- * prefix or not, so every opcode has one step for both forms.
+ * The step of op, the instruction at the PC, paid by payment, its cold leg
+ * run as cold chooses, and where control goes after it: what each strategy
+ * runs once it has selected op.  The operands are read here, after the
+ * selection, by the reader admission judged them with (load.h), whether the
+ * selection came through a WIDE prefix or not, so every opcode has one step
+ * for both forms.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-take_step(smlm_payment_t payment, smlm_isa_opcode_t op,
+take_step(smlm_payment_t payment, smlm_cold_t cold, smlm_isa_opcode_t op,
     smlm_meaning_t *meaning, smlm_hot_t *r)
 {
 	smlm_operands_t o;
 
 	smlm_operands_at(r->code, r->pc, &o);
-	return (after(payment, op, &o, step(payment, op, meaning, r, &o), r));
+	return (after(payment, op, &o,
+	    step(payment, cold, op, meaning, r, &o), r));
+}
+
+/*
+ * The cold leg of the step of op at the PC, paid by payment, whose
+ * take_step() answered SMLM_STEP_COLD, and where control goes after it:
+ * what the tail-call strategy runs in the step function it passes control
+ * to on that answer.  The step was charged and started and did nothing
+ * else; the operands are read again, as take_step() read them.  op is the
+ * opcode that function reads at the PC, not a constant, so the lookups of
+ * step_end() and after() run in full: the leg is cold.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_step(smlm_payment_t payment, smlm_isa_opcode_t op, smlm_hot_t *r)
+{
+	smlm_operands_t o;
+
+	smlm_operands_at(r->code, r->pc, &o);
+	return (after(payment, op, &o,
+	    step_end(op, r, &o, cold_meaning(op, r, &o)), r));
+}
+
+/*
+ * The cold meaning of op, whose meaning answered SMLM_STEP_COLD, run with
+ * its operands *o: cold_ldf() or cold_stf().  These are the only opcodes
+ * with a cold leg; any other traps, and no step reaches that.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_meaning(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
+{
+	if (op == SMLM_ISA_OPCODE_LDF)
+		return (cold_ldf(r, o, past(op, o)));
+	if (op == SMLM_ISA_OPCODE_STF)
+		return (cold_stf(r, o, past(op, o)));
+	__builtin_trap();
 }
 
 /*
@@ -744,31 +824,68 @@ meaning_tag(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /*
  * LDF A,B,s,i: A becomes word i of the payload of the object of exactly
- * shape s that B names.
+ * shape s that B names.  A word outside the heap, and a process with no
+ * object memory, answer SMLM_STEP_COLD for cold_ldf().
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	const smlm_objects_t *objects = r->call->objects;
+	uint32_t word = r->slots[o->b];
 
-	/* load_field() writes slot A only when the load succeeds. */
-	if (objects == NULL || !load_field(objects, r->slots[o->b],
-	    smlm_shape_id(trailing(r, o)), field_index(r, o), &r->slots[o->a]))
+	if (objects == NULL || !in_heap(objects, word))
+		return (SMLM_STEP_COLD);
+	/* heap_load_field() writes slot A only when the load succeeds. */
+	if (!heap_load_field(objects, word, smlm_shape_id(trailing(r, o)),
+	    field_index(r, o), &r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * The cold leg of LDF (cold_meaning()): the step of a process with no object
+ * memory, which has no object, or of a word outside the heap.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	const smlm_objects_t *objects = r->call->objects;
+
+	if (objects == NULL || !smlm_load_field_outside_heap(objects,
+	    r->slots[o->b], smlm_shape_id(trailing(r, o)), field_index(r, o),
+	    &r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	return (SMLM_STEP_GO_ON);
 }
 
 /*
  * STF A,B,s,i: word i of the payload of the cell of exactly shape s that B
- * names becomes A.
+ * names becomes A.  A word outside the heap, and a process with no object
+ * memory, answer SMLM_STEP_COLD for cold_stf().
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	smlm_objects_t *objects = r->call->objects;
+	uint32_t word = r->slots[o->b];
 
-	if (objects == NULL || !store_field(objects, r->slots[o->b],
-	    smlm_shape_id(trailing(r, o)), field_index(r, o), r->slots[o->a]))
+	if (objects == NULL || !in_heap(objects, word))
+		return (SMLM_STEP_COLD);
+	if (!store_resolved_field(objects, word, smlm_shape_id(trailing(r, o)),
+	    field_index(r, o), r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
+}
+
+/* The cold leg of STF, as cold_ldf() is of LDF. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	smlm_objects_t *objects = r->call->objects;
+
+	if (objects == NULL || !smlm_store_field_outside_heap(objects,
+	    r->slots[o->b], smlm_shape_id(trailing(r, o)), field_index(r, o),
+	    r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	return (SMLM_STEP_GO_ON);
 }

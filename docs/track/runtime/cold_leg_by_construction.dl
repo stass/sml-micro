@@ -1,0 +1,16 @@
+item(id: :cold_leg_by_construction, title: "Which steps have a cold leg rests on a hand list in cold_meaning()", severity: :medium) {
+  body(text: """
+    The LDF and STF meanings (runtime/src/steps.h) answer SMLM_STEP_COLD for a word outside the
+    heap, and cold_meaning() maps the opcode to its cold leg (cold_ldf(), cold_stf()) by two
+    compares and a trap. Correctness rests on three things agreeing: which meanings answer
+    SMLM_STEP_COLD, the list in cold_meaning(), and the tail-call strategy's cold function
+    (TAIL_COLD in runtime/src/interp.c), which reads the opcode again through a WIDE prefix. A
+    third meaning that answers SMLM_STEP_COLD compiles and traps at run time on that path only.
+    Holding it by construction: a constant leg parameter for every meaning (hot or cold), so
+    each meaning carries its own cold leg, and one cold step function per opcode from the
+    generated list, with the opcode a constant; it deletes cold_ldf(), cold_stf(),
+    cold_meaning(), the trap and the second read of the opcode, at the cost of a wide, shallow
+    change to every meaning's signature. Found by the pre-commit review of the cold leg.
+    """).
+  tag(name: :simplify).
+}

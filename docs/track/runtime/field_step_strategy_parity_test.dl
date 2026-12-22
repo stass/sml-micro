@@ -1,0 +1,14 @@
+item(id: :field_step_strategy_parity_test, title: "The every-dispatch field test runs paid runs only and compares no fuel, work or PC counts", severity: :medium) {
+  body(text: """
+    test_step_field_faults_every_dispatch (runtime/test/test_object.c) runs each LDF and STF case,
+    unprefixed and under a WIDE prefix, under the three strategies, but its fixture is admitted
+    with advances, so every step is paid by its run: the per-step path, and with it the
+    tail-call strategy's tail_per_step_cold, is not reached by it. It passes the call's work and
+    PC counts and reads neither, nor the fuel left, so a slip in one strategy alone (a second
+    give-back in after(), a second count_start(), a missing tail_keep_work()) would pass. Needed:
+    the same cases with block charging off, and the fuel left, the work and the PC counts of
+    the goto and tail runs compared with the switch run's. A successful cold leg (an image
+    constant) under every strategy belongs there too; the scratch cannot serve, since the start
+    of a process resets it. Found by the pre-commit review of the cold leg.
+    """).
+}

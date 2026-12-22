@@ -1872,10 +1872,14 @@ each test's comment names its seed).
   LOAD/STORE accept by one shape compare (admission proved the operand's
   kind + writability: rule `shape_not_accepted`), TAG/CALL/FREEZE/KERNEL
   via `smlm_accepts_described` (describes); field load/store inline
-  there too (`load_field`/`store_field`: heap range test inline, every
-  other word -> cold `smlm_{load,store}_field_outside_heap` in object.c,
-  both legs ending in `load_resolved_field`/`store_resolved_field`, so the
-  tail LDF/STF handlers hold no call on the heap path; exported out of line
+  there too (`heap_load_field`/`store_resolved_field`: the LDF/STF meaning
+  makes the heap range test `in_heap` itself and answers `SMLM_STEP_COLD`
+  for every other word (or no object memory); `smlm_cold_t` (steps.h)
+  says where the cold leg `cold_meaning` runs: switch + goto in place in
+  `step`, tail-call in its own step function `tail_{paid,per_step}_cold`
+  (`cold_step`), so the hot tail LDF/STF functions
+  make no call; the cold leg calls `smlm_{load,store}_field_outside_heap`
+  in object.c; both legs end in `load_resolved_field`/`store_resolved_field`; exported out of line
   as `smlm_object_load`/`_store`; steps read the object memory as
   `r->call->objects`, a copy of `process->objects` among the call's constants (read in place); the inline store trusts its caller's
   admitted shape operand (tracker `admitted_shape_operand_type`), the
@@ -3313,7 +3317,8 @@ Run from repo root.
   default 5, `--min-seconds S` default 1, `--timeout SECS` per run,
   `--only a,b`, `--impls a,b`, `--probe-build P`, `--metric
   wall|instructions|cycles`, `--cpu N`, `--pmc-instructions EV`,
-  `--pmc-cycles EV`). Reports value per unit
+  `--pmc-cycles EV`; trap: `--wasi-sysroot` + `--wamr-bin` are required
+  even for an SMLMicro-only `--impls`: pass empty dirs). Reports value per unit
   of work by difference: (t(large) - t(small)) / (W(large) - W(small)), so
   startup + image load cancel; a non-positive difference in any measure = failed; unit +
   check value = the `- Harness:` line

@@ -4,12 +4,12 @@ item(id: :admitted_shape_operand_type, title: "Field and element accesses trust 
     The resolver accepts a LOAD or a STORE by comparing the object's shape with the named one,
     because admission proves the shape operand of every LDF, STF, LDE, STE and LEN a table
     shape of a kind the row accepts, writable for a store (rule shape_not_accepted). The field
-    load and store inline in the steps (load_field, store_field in runtime/src/object_access.h)
+    load and store inline in the steps (heap_load_field, store_resolved_field in runtime/src/object_access.h)
     therefore rely on every caller passing such a shape. A store given a counted shape would
     overwrite the count word, which element_count trusts, so a later element access would read
     or write past the object: a memory-safety precondition held by a comment. The exported
     smlm_object_store judges the shape itself (table, writable, no count word), off the
-    interpreter's path; only interp.c can reach store_field (object_access_chokepoint). The element
+    interpreter's path; only interp.c and object.c can reach store_resolved_field (object_access_chokepoint). The element
     accesses (smlm_object_length, smlm_object_element_load, smlm_object_element_store in
     object.c) keep a test on the description they read anyway (table, and writable for the
     store), so they do not rely on it. Make the reliance unwritable instead of stated: a

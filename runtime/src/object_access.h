@@ -288,10 +288,12 @@ bool	smlm_accepts_described(const smlm_objects_t *objects,
 
 /*
  * The field load and store of a word outside the heap, whole and out of
- * line: load_field() and store_field() below call them for every word the
- * heap's range test refuses, so that the inline path of a heap object makes
- * no call, passes no address of its own locals and needs no frame.  They
- * give the answers of the inline functions for the same word.
+ * line: the LDF and STF steps call them, from a cold leg of their own, for
+ * every word the heap's range test (in_heap()) refuses, so that the path of
+ * a heap object, heap_load_field() and store_resolved_field() below,
+ * makes no call, passes no address of its own locals and needs no frame.  They give
+ * the answers of load_resolved_field() and store_resolved_field() for any
+ * word.
  */
 [[gnu::cold]] bool	smlm_load_field_outside_heap(
     const smlm_objects_t *objects, uint32_t word, smlm_shape_id_t shape,
@@ -532,8 +534,8 @@ owner_extent(const smlm_objects_t *objects, uint32_t word, extent_t *extent)
  * the word or index is not below the object's size.  For a LOAD the caller
  * passes the shape operand of an admitted LDF (accepts()).  The seeded fault
  * SMLM_OBJECT_SEED_NO_LOAD_BOUND (test/CMakeLists.txt) drops the bound on
- * index.  load_field() and smlm_load_field_outside_heap() are this load,
- * each for its words.
+ * index.  heap_load_field() and smlm_load_field_outside_heap() are this
+ * load, each for its words.
  */
 [[gnu::always_inline]] static inline bool
 load_resolved_field(const smlm_objects_t *objects, uint32_t word,
@@ -552,21 +554,19 @@ load_resolved_field(const smlm_objects_t *objects, uint32_t word,
 }
 
 /*
- * The field load of an admitted LDF, load_resolved_field() for a LOAD of
- * the shape, with the words outside the heap out of line: past the range
- * test the heap leg's resolution is all inline (the test, repeated in
- * resolve_word(), folds), and *value, which the step points at its
- * destination slot, is written only on success.
+ * The field load of an admitted LDF of a word that in_heap() accepts,
+ * load_resolved_field() for a LOAD of the shape: its caller has made the
+ * range test and leaves every other word to smlm_load_field_outside_heap(),
+ * so the test, repeated in resolve_word(), folds and the heap leg's
+ * resolution is all inline, with no call.  *value, which the step points at
+ * its destination slot, is written only on success.
  */
 [[gnu::always_inline]] static inline bool
-load_field(const smlm_objects_t *objects, uint32_t word,
+heap_load_field(const smlm_objects_t *objects, uint32_t word,
     smlm_shape_id_t shape, uint32_t index, uint32_t *value)
 {
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
 
-	if (!in_heap(objects, word))
-		return (smlm_load_field_outside_heap(objects, word, shape,
-		    index, value));
 	return (load_resolved_field(objects, word, &access, index, value));
 }
 
@@ -578,8 +578,9 @@ load_field(const smlm_objects_t *objects, uint32_t word,
  * admitted STF: such a shape is of the table, writable and without a count
  * word (accepts()), so the word written is a field of a mutable object.
  * Given any other shape, an object of it would be written as one.
- * store_field() and smlm_store_field_outside_heap() are this store, each
- * for its words.
+ * The STF step calls it for a word in_heap() accepts, so the test, repeated
+ * in resolve_word(), folds; smlm_store_field_outside_heap() is this store
+ * out of line, for every other word.
  */
 [[gnu::always_inline]] static inline bool
 store_resolved_field(smlm_objects_t *objects, uint32_t word,
@@ -594,18 +595,5 @@ store_resolved_field(smlm_objects_t *objects, uint32_t word,
 	return (true);
 }
 
-/*
- * The field store, store_resolved_field(), with the words outside the heap
- * out of line, as load_field() does for the load.
- */
-[[gnu::always_inline]] static inline bool
-store_field(smlm_objects_t *objects, uint32_t word,
-    smlm_shape_id_t shape, uint32_t index, uint32_t value)
-{
-	if (!in_heap(objects, word))
-		return (smlm_store_field_outside_heap(objects, word, shape,
-		    index, value));
-	return (store_resolved_field(objects, word, shape, index, value));
-}
 
 #endif /* !SMLM_OBJECT_ACCESS_H */

@@ -32,7 +32,11 @@
  * the step by passing take_step() the opcode and its meaning from the list
  * of opcodes generated from spec/isa, and take_step() reads the operands
  * once the step is selected; and it goes where take_step() says, so it
- * names no opcode and decides nothing about fuel.  Each strategy
+ * names no opcode and decides nothing about fuel.  The switch and goto
+ * strategies have take_step() run the cold leg of a step in place; the
+ * tail-call strategy has it answer SMLM_STEP_COLD and runs the leg in a
+ * step function of its own (cold_step()), so that a hot step function
+ * makes no call (smlm_cold_t).  Each strategy
  * instantiates its dispatch once for each payment of smlm_payment_t, with
  * the payment a constant.  Code with advances starts at a check point and
  * goes from paid run to check point while each run fits; code without
@@ -159,7 +163,8 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 /* The step of an opcode: a case for each member of the generated list. */
 #define	SWITCH_CASE(opcode, name)					\
 	case opcode:							\
-		return (take_step(payment, opcode, meaning_##name, r));
+		return (take_step(payment, SMLM_COLD_IN_PLACE, opcode,	\
+		    meaning_##name, r));
 
 /*
  * Runs the step at the PC, paid by payment, selected by byte, the opcode
@@ -253,7 +258,8 @@ switch_call(smlm_home_t *home)
  */
 #define	GOTO_STEP(table, payment, opcode, name)				\
 table##_##name:								\
-	next = take_step(payment, opcode, meaning_##name, &h);		\
+	next = take_step(payment, SMLM_COLD_IN_PLACE, opcode,		\
+	    meaning_##name, &h);					\
 	if (next == SMLM_STEP_GO_ON)					\
 		GOTO_NEXT(table);					\
 	if (next == SMLM_STEP_CHECK_POINT)				\
@@ -369,6 +375,8 @@ typedef smlm_step_next_t smlm_tail_t(smlm_home_t *home, const uint8_t *code,
 SMLM_ISA_OPCODE_LIST(TAIL_DECLARE)
 static smlm_tail_t tail_per_step_wide;
 static smlm_tail_t tail_paid_wide;
+static smlm_tail_t tail_per_step_cold;
+static smlm_tail_t tail_paid_cold;
 static smlm_tail_t tail_check_point;
 static smlm_tail_t tail_no_opcode;
 
@@ -417,18 +425,34 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
 #endif
 }
 
-/* Passes control to the step function of the instruction at r's PC. */
-#define	TAIL_NEXT(table) do {						\
+/* Passes control to the step function f with the hot state r. */
+#define	TAIL_PASS(f) do {						\
 	tail_keep_work(home, &r);					\
-	[[clang::musttail]] return (table[opcode_byte(r.code, r.pc)](	\
-	    home, r.code, r.slots, r.pc, r.left));			\
+	[[clang::musttail]] return ((f)(home, r.code, r.slots, r.pc,	\
+	    r.left));							\
 } while (0)
 
+/* Passes control to the step function of the instruction at r's PC. */
+#define	TAIL_NEXT(table)	TAIL_PASS(table[opcode_byte(r.code, r.pc)])
+
 /*
- * The step function of opcode paid by payment: its step, then where
- * after() sends control.  On the per-step path after() never answers a
- * check point.
+ * Passes control where a step function of table goes after its step told
+ * it next: the next step, a check point, the cold leg of the same step in
+ * the payment's cold function (table_cold), or out of the call.  On the
+ * per-step path after() never answers a check point.
  */
+#define	TAIL_AFTER(table, next) do {					\
+	if ((next) == SMLM_STEP_GO_ON)					\
+		TAIL_NEXT(table);					\
+	if ((next) == SMLM_STEP_CHECK_POINT)				\
+		TAIL_PASS(tail_check_point);				\
+	if ((next) == SMLM_STEP_COLD)					\
+		TAIL_PASS(table##_cold);				\
+	write_back(home, &r, (next));					\
+	return (next);							\
+} while (0)
+
+/* The step function of opcode paid by payment. */
 #define	TAIL_STEP(table, payment, opcode, name)				\
 static smlm_step_next_t							\
 table##_##name(TAIL_PARAMS)						\
@@ -436,16 +460,9 @@ table##_##name(TAIL_PARAMS)						\
 	smlm_hot_t r = tail_hot(home, code, slots, pc, left);		\
 	smlm_step_next_t next;						\
 									\
-	next = take_step(payment, opcode, meaning_##name, &r);		\
-	if (next == SMLM_STEP_GO_ON)					\
-		TAIL_NEXT(table);					\
-	if (next == SMLM_STEP_CHECK_POINT) {				\
-		tail_keep_work(home, &r);				\
-		[[clang::musttail]] return (tail_check_point(home,	\
-		    r.code, r.slots, r.pc, r.left));			\
-	}								\
-	write_back(home, &r, next);					\
-	return (next);							\
+	next = take_step(payment, SMLM_COLD_PASSED, opcode,		\
+	    meaning_##name, &r);					\
+	TAIL_AFTER(table, next);					\
 }
 
 #define	TAIL_PER_STEP(opcode, name)					\
@@ -470,6 +487,30 @@ table##_wide(TAIL_PARAMS)						\
 
 TAIL_WIDE(tail_per_step)
 TAIL_WIDE(tail_paid)
+
+/*
+ * The cold function of table: the cold leg (cold_step()) of the step at the
+ * PC, paid by payment, whose step function was told SMLM_STEP_COLD and
+ * passed control here with its hot state as the step left it, charged and
+ * started.  The opcode is read again from the code, through a WIDE prefix.
+ */
+#define	TAIL_COLD(table, payment)					\
+static smlm_step_next_t							\
+table##_cold(TAIL_PARAMS)						\
+{									\
+	smlm_hot_t r = tail_hot(home, code, slots, pc, left);		\
+	smlm_step_next_t next;						\
+	uint8_t byte;							\
+									\
+	byte = opcode_byte(code, pc);					\
+	if (byte == SMLM_ISA_WIDE_PREFIX)				\
+		byte = prefixed_opcode_byte(code, pc);			\
+	next = cold_step(payment, (smlm_isa_opcode_t)byte, &r);		\
+	TAIL_AFTER(table, next);					\
+}
+
+TAIL_COLD(tail_per_step, SMLM_PER_STEP)
+TAIL_COLD(tail_paid, SMLM_PAID_RUN)
 
 /* A check point, then the step at the PC paid as it chooses. */
 static smlm_step_next_t
@@ -512,8 +553,11 @@ tail_call(smlm_home_t *home)
 #undef TAIL_NONE
 #undef TAIL_PER_STEP_NONE
 #undef TAIL_PAID_NONE
+#undef TAIL_PASS
 #undef TAIL_NEXT
+#undef TAIL_AFTER
 #undef TAIL_STEP
+#undef TAIL_COLD
 #undef TAIL_PER_STEP
 #undef TAIL_PAID
 #undef TAIL_WIDE

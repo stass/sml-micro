@@ -902,14 +902,28 @@ faulted_bounds(smlm_call_t call)
 
 #ifdef SMLM_EVERY_DISPATCH
 /*
+ * The WIDE prefix that lets the next instruction name slot A a, its low four
+ * bits in the instruction: none for a below 16.
+ */
+static void
+emit_wide_a(program_t *p, uint32_t a)
+{
+	if (a >= 16)
+		emit_unit(p, isa_field(SMLM_ISA_WORD_FIELD_OP,
+		    SMLM_ISA_WIDE_PREFIX) | isa_field(SMLM_ISA_WORD_FIELD_A, a / 16));
+}
+
+/*
  * Every refusal of the resolver, its heap leg inline in the steps and its
  * legs out of line, faults a field load or store with Bounds under every
  * dispatch strategy and writes no slot and no object: null, an unaligned
  * word, an interior word, a word past the heap's frontier, a pair under
- * the cell shape.  A load of the pair under its shape and a store to a
- * cell under its shape pass.  The legs
- * out of line for the image are test_step_constants' and
- * test_step_constant_writes_fault's.
+ * the cell shape; null and the word past the frontier go to the cold leg of
+ * the step.  A load of the pair under its shape and a store to a cell under
+ * its shape pass.  Each case runs unprefixed and under a WIDE prefix, whose
+ * step the tail-call strategy's cold function finds again by the byte after
+ * the prefix.  The legs out of line for the image are
+ * test_step_constants' and test_step_constant_writes_fault's.
  */
 static void
 test_step_field_faults_every_dispatch(smlm_unit_t *unit)
@@ -940,7 +954,10 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 	    .shape = smlm_shape_id(CELL) };
 
 	for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
-		for (size_t d = 0; d < 3; d++) {
+		for (size_t w = 0; w < 2 * 3; w++) {
+			/* Slot A: 0 unprefixed, 16 under the prefix. */
+			const uint32_t a = w / 3 == 0 ? 0 : 16;
+			const size_t d = w % 3;
 			program_t p = { .units = 0 };
 			uint32_t stack[STEP_SLOTS] = { 0 }, first, second;
 			uint64_t counts[PROGRAM_UNITS] = { 0 };
@@ -952,9 +969,12 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 			smlm_call_t call;
 			fixture_t *f;
 
-			emit_li(&p, 0, 77);
+			emit_wide_a(&p, a);
+			emit_li(&p, a % 16, 77);
 			emit_li(&p, 1, cases[c].word);
-			emit_field(&p, cases[c].op, 0, 1, cases[c].shape, 0);
+			emit_wide_a(&p, a);
+			emit_field(&p, cases[c].op, a % 16, 1, cases[c].shape,
+			    0);
 			f = step_fixture(unit, &p);
 			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair,
 			    2, &o) > 0 && smlm_object_word(&o) == FIRST_REF);
@@ -974,9 +994,9 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 			call = smlm_interpret_by(dispatches[d], process,
 			    smlm_fuel(1000), &work, &pc_counts);
 			SMLM_CHECK(unit, cases[c].faults ? faulted_bounds(call) &&
-			    stack[0] == 77 :
+			    stack[a] == 77 :
 			    call.result == SMLM_ISA_RESULT_HALTED &&
-			    call.value == cases[c].value);
+			    stack[a] == cases[c].value);
 			SMLM_CHECK(unit, smlm_object_load(f->objects, FIRST_REF,
 			    &load, 0, &first) && first == 5 &&
 			    smlm_object_load(f->objects, FIRST_REF, &load, 1,

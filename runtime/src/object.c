@@ -746,7 +746,7 @@ smlm_object_store(smlm_objects_t *objects, uint32_t word,
 	if (!smlm_shapes_describe(objects->shapes, shape, &d) || !d.table ||
 	    !d.writable || d.count_word)
 		return (false);
-	return (store_field(objects, word, shape, index, value));
+	return (store_resolved_field(objects, word, shape, index, value));
 }
 
 bool
