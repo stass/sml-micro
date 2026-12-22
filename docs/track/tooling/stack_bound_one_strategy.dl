@@ -1,5 +1,6 @@
 item(id: :stack_bound_one_strategy, title: "The static stack bound follows only the switch strategy", severity: :medium) {
   tag(name: :residual).
+  closed(as: :done, note: "stack_bound.rb follows every strategy: the step functions come from the linked constant tables that the IR shows each step loading its pointer from, each cycle of jumps needs a musttail call in the IR of the strategy linked, and a computed goto (mov pc) stays in its function, whose label words the image holds. nRF54L15 dispatch firmwares, clang 23.1.7 RelWithDebInfo: main stack bound 1420 bytes under switch, 1420 under goto, 1404 under tail; smlm_interpret alone 672, 672 and 656, against 196, 200 and 84 met on the board by a loop of plain steps (records: measurements/2026-12-21-nrf54l15-measurements.md). The AN547's firmwares pass under each strategy too, 3464, 3472 and 3480 bytes at most. Seeds: nrf54l15_seed_steps_*.").
   body(text: """
     stack_bound.rb refuses a firmware whose interpreter dispatches by computed goto (its
     label table's relocations name code by a section symbol, which is no function) or by tail

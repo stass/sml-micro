@@ -60,7 +60,7 @@ endif()
 # leaving the receive running; and the core at 64 MHz.  Each links the
 # runtime of the build's dispatch strategy; one more plain library for each
 # other strategy, named after it, links that strategy's, for the
-# measurement firmware.
+# measurement firmware.  SMLM_RUNTIME names the archive each links.
 get_filename_component(smlm_compiler_dir ${CMAKE_C_COMPILER} DIRECTORY)
 find_program(SMLM_LLD NAMES ld.lld HINTS ${smlm_compiler_dir} REQUIRED)
 set_source_files_properties(${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c
@@ -92,6 +92,8 @@ foreach(variant IN ITEMS plain seed_frame_range seed_frame_own_stack
 	target_include_directories(smlm_nrf54l15_${variant} PUBLIC
 	    ${CMAKE_CURRENT_SOURCE_DIR})
 	target_link_libraries(smlm_nrf54l15_${variant} PUBLIC smlm_run_lines ${runtime})
+	set_target_properties(smlm_nrf54l15_${variant} PROPERTIES
+	    SMLM_RUNTIME ${runtime})
 endforeach()
 target_compile_definitions(smlm_nrf54l15_seed_frame_range PRIVATE
     SMLM_NRF54L15_SEED_FRAME_RANGE)
@@ -119,11 +121,10 @@ set(smlm_nrf54l15_stack_bound MCPU cortex-m33 VECTORS smlm_nrf54l15_vectors
 # with nothing implicit (the builtins give the run-time ABI helpers, the C
 # library the memory functions alone), by the memory script and the
 # sections script, which check every placement, and checked by the stack
-# bound, except over the port libraries of the other strategies: the bound
-# does not follow computed goto's label table or tail calls' step pointers,
-# so there only the stack's limit register stops an overflow.  Its build
-# identifier is the first word of the SHA-256 of its name, written beside
-# the ELF as ELF.build for the board runner.
+# bound, whose evidence is the IR of the runtime the port library links, and
+# of the program itself where it dispatches (seed_steps.c).
+# Its build identifier is the first word of the SHA-256 of its name, written
+# beside the ELF as ELF.build for the board runner.
 function(smlm_nrf54l15_firmware name source case port memory)
 	string(SHA256 build ${name})
 	string(SUBSTRING ${build} 0 8 build)
@@ -141,9 +142,11 @@ function(smlm_nrf54l15_firmware name source case port memory)
 	    -Wl,-Map,$<TARGET_FILE:${name}>.map)
 	set_target_properties(${name} PROPERTIES SUFFIX .elf LINK_DEPENDS
 	    "${memory};${CMAKE_CURRENT_SOURCE_DIR}/nrf54l15_sections.ld")
-	if(NOT port IN_LIST smlm_other_strategies)
-		smlm_stack_bound(${name} ${smlm_nrf54l15_stack_bound})
+	get_target_property(evidence smlm_nrf54l15_${port} SMLM_RUNTIME)
+	if(source STREQUAL seed_steps.c)
+		list(APPEND evidence ${name})
 	endif()
+	smlm_stack_bound(${name} ${smlm_nrf54l15_stack_bound} IR ${evidence})
 	file(GENERATE OUTPUT $<TARGET_FILE:${name}>.build CONTENT "${build}\n")
 endfunction()
 
@@ -334,4 +337,36 @@ foreach(rule IN ITEMS recursion missing_stack_record undeclared_indirect
 	    --target ${seed}_stack)
 	set_tests_properties(${seed} PROPERTIES
 	    PASS_REGULAR_EXPRESSION "stack bound: ${rule}: ")
+endforeach()
+
+# The stack bound's seeds of dispatch (seed_steps.c): the unplanted firmware
+# is accepted, and each fault is refused for its own reason, which names the
+# function it is planted in.
+set(smlm_steps_none "")
+set(smlm_steps_kept_frame "stack bound: recursion: .*step_add, step_sub")
+set(smlm_steps_unmarked "stack bound: unproven_tail_cycle: .*step_add, step_sub")
+set(smlm_steps_held_elsewhere
+    "stack bound: undeclared_target: the address of step_halt is taken at")
+set(smlm_steps_entry_read
+    "stack bound: undeclared_target: the address of step_add is taken at")
+set(smlm_steps_large_frame "stack bound: stack_below_bound: the main stack")
+set(smlm_steps_writable_table
+    "stack bound: undeclared_indirect: step_add calls or jumps")
+set(smlm_steps_goto_anywhere
+    "stack bound: unknown_goto_targets: seed_place jumps")
+set(smlm_steps_label_held
+    "stack bound: label_without_goto: .* inside seed_place,")
+foreach(fault IN ITEMS none kept_frame unmarked held_elsewhere entry_read
+    large_frame writable_table goto_anywhere label_held)
+	set(seed nrf54l15_seed_steps_${fault})
+	smlm_nrf54l15_firmware(${seed} seed_steps.c pass plain
+	    ${smlm_nrf54l15_memory} SMLM_NRF54L15_SEED_STEPS_${fault})
+	set_target_properties(${seed} ${seed}_stack PROPERTIES
+	    EXCLUDE_FROM_ALL ON)
+	add_test(NAME ${seed} COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
+	    --target ${seed}_stack)
+	if(smlm_steps_${fault})
+		set_tests_properties(${seed} PROPERTIES
+		    PASS_REGULAR_EXPRESSION "${smlm_steps_${fault}}")
+	endif()
 endforeach()

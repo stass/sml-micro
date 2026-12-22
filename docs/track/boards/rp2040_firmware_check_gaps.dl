@@ -34,5 +34,9 @@ item(id: :rp2040_firmware_check_gaps, title: "The RP2040 firmware's link check: 
     SMLM_RP2040_SEED=<name> and a closed #if chain ending in #error in startup.c would refuse
     it. (10) The flash probe holds its own copy of the boot ROM table's addresses and lookup,
     beside startup's; a port-private header would hold them once.
+    (11) firmware_check.rb bounds the stack by itself and refuses every indirect call, so a
+    firmware that links the interpreter is refused under tail calls, whose table targets
+    runtime/ports/arm-m/stack_bound.rb derives. That check takes any M-profile ELF: bounding
+    the RP2040's stack with it would leave one bound to maintain.
     """).
 }

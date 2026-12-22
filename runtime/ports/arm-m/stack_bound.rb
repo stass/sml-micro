@@ -7,8 +7,9 @@
 # .stack_sizes (clang's -fstack-size-section), the call edges from
 # llvm-objdump's disassembly, the exception handlers from the vector table,
 # the functions whose addresses the image holds from the relocation records
-# the linker kept (--emit-relocs), and the musttail calls from the optimized
-# IR of the sources that use them.  It takes the deepest path from the reset
+# the linker kept (--emit-relocs), and the calls marked musttail and the
+# constant tables calls load their pointers from out of the optimized IR of
+# the sources that use them.  It takes the deepest path from the reset
 # handler and from each handler, lets every handler preempt the others
 # once, and refuses:
 #
@@ -16,11 +17,17 @@
 #   unproven_tail_cycle  a cycle of jumps the IR does not show as musttail
 #                        calls (an ordinary call in tail position is a jump
 #                        in this build and a call in another);
-#   undeclared_indirect  a call or jump through a register in a function
-#                        the target file gives no targets for;
+#   undeclared_indirect  a call or jump through a register that no linked
+#                        constant table and no line of the target file
+#                        gives the targets of;
 #   undeclared_target    a function whose address a relocation of the
 #                        loaded image puts into a word or a movw and movt
-#                        pair that no line of the target file names;
+#                        pair, outside such a table and the vector table,
+#                        that no line of the target file names;
+#   unknown_goto_targets a computed goto in a function whose labels' addresses
+#                        the image does not hold;
+#   label_without_goto   an address inside a function that has no computed
+#                        goto;
 #   ambiguous_caller     a target file line naming a register caller whose
 #                        name more than one linked function has;
 #   missing_stack_record a function of ours with no frame size;
@@ -36,7 +43,21 @@
 # takes nothing.  An ELF with no relocation records for its loaded image, a
 # dynamic relocation table, a relocation of the loaded image of a kind the
 # bound does not classify, and a relocation that names code by a symbol
-# that is no function are refused.
+# that is no function are refused, but for a word that holds the address of
+# a label.
+#
+# A computed goto stays in its function, so it adds no frame.  The compiler
+# writes it as a move to the program counter, and a jump that leaves the
+# function as bx, so the two are told apart.  Inline assembly that moves
+# another address to the program counter is not seen as leaving.
+#
+# The targets of a call through a register come from the program where they
+# can: when the IR shows each such call of a function loading its pointer
+# from a constant table, and the linked function addresses those tables, its
+# targets are the functions the linked tables hold.  The target file names
+# the targets of every other caller, and every function whose address the
+# image holds outside the vector table and those tables; a table that another
+# function addresses too is not one of them.
 #
 # Every input is untrusted: the ELF is read with every offset and count
 # checked, and every input is bounded in size.
@@ -47,245 +68,21 @@
 
 require "open3"
 require "optparse"
+require_relative "stack_elf"
 
 module StackBound
-  class Error < StandardError; end
-
   # The largest frame an Armv8-M core stacks on exception entry without a
   # change of security state: 8 basic words, 18 floating-point words, 16
   # more when FPCCR.TS is set, and the 4-byte alignment pad.
   EXCEPTION_FRAME_BYTES = (8 + 18 + 16) * 4 + 4
 
-  MAX_INPUT_BYTES = 64 * 1024 * 1024
-  MAX_SECTIONS = 4096
-  MAX_SYMBOLS = 1_000_000
-  MAX_RELOCATIONS = 1_000_000
-  MAX_FRAME_BYTES = 1024 * 1024
   MAX_DISASSEMBLY_LINES = 4_000_000
 
-  Function = Data.define(:name, :start, :size) do
-    def finish = start + size
-  end
   Stack = Data.define(:limit, :top) do
     def bytes = top - limit
   end
   Finding = Data.define(:rule, :detail) do
     def to_s = "stack bound: #{rule}: #{detail}"
-  end
-
-  # The facts of one linked ELF the bound needs: its functions, their
-  # frames, the bytes and addresses of its symbols, and the relocations of
-  # its loaded image.
-  class Elf
-    Section = Data.define(:name, :type, :flags, :addr, :offset, :size,
-                          :link, :info)
-    Symbol = Data.define(:name, :value, :size, :type, :section)
-    Relocation = Data.define(:place, :kind, :symbol)
-
-    SYMTAB = 2
-    RELA = 4
-    NOBITS = 8
-    REL = 9
-    ALLOC = 2
-    EXECINSTR = 4
-    FUNC = 2
-    SECTION = 3
-
-    def initialize(bytes)
-      raise Error, "ELF larger than #{MAX_INPUT_BYTES} bytes" if bytes.bytesize > MAX_INPUT_BYTES
-
-      @bytes = bytes
-      check_header
-      @sections = read_sections
-      @symtab = @sections.index { |s| s.type == SYMTAB }
-      @symbols = read_symbols
-    end
-
-    # The functions by start.  The run-time library's assembly gives some
-    # entry points no size; such a function runs to the next one's start.
-    def functions
-      starts = @symbols.select { |s| s.type == FUNC }
-                       .group_by { |s| s.value & ~1 }
-                       .map { |start, all| [start, all.max_by(&:size)] }.sort_by(&:first)
-      starts.each_with_index.filter_map do |(start, symbol), i|
-        size = symbol.size.positive? ? symbol.size : (starts[i + 1]&.first || start) - start
-        Function.new(name: symbol.name, start:, size:) if size.positive?
-      end
-    end
-
-    def fetch_symbol(name)
-      found = @symbols.select { |s| s.name == name }
-      raise Error, "symbol #{name} is #{found.empty? ? 'absent' : 'defined more than once'}" unless found.size == 1
-
-      found.first
-    end
-
-    # The words of a symbol's initialized contents.
-    def words(symbol)
-      section = @sections.fetch(symbol.section) { raise Error, "symbol #{symbol.name} has no section" }
-      raise Error, "symbol #{symbol.name} has no contents" if section.type == NOBITS
-      raise Error, "symbol #{symbol.name} is not a whole number of words" unless (symbol.size % 4).zero?
-
-      at = symbol.value - section.addr
-      raise Error, "symbol #{symbol.name} lies outside its section" if at.negative? || at + symbol.size > section.size
-
-      slice(section.offset + at, symbol.size).unpack("V*")
-    end
-
-    # The frame of each function start, from .stack_sizes: an address word
-    # then a ULEB128 size per function.
-    def frames
-      section = @sections.find { |s| s.name == ".stack_sizes" }
-      raise Error, "the ELF has no .stack_sizes section (compile with -fstack-size-section)" if section.nil?
-
-      data = slice(section.offset, section.size)
-      at = 0
-      frames = {}
-      while at < data.bytesize
-        raise Error, ".stack_sizes ends inside an entry" if at + 4 > data.bytesize
-
-        address = data.byteslice(at, 4).unpack1("V") & ~1
-        size, at = uleb128(data, at + 4)
-        raise Error, "frame of #{size} bytes at 0x#{address.to_s(16)} exceeds #{MAX_FRAME_BYTES}" if size > MAX_FRAME_BYTES
-
-        frames[address] = [frames.fetch(address, 0), size].max
-      end
-      frames
-    end
-
-    # The relocations the linker resolved in the loaded image, from the
-    # REL sections --emit-relocs keeps: one per place, with its kind and
-    # its symbol.  The relocations of sections that are not loaded (debug
-    # information, .stack_sizes) put nothing into the image and are left
-    # out.  A relocation table that is itself loaded is a dynamic one,
-    # which a static firmware has none of.
-    def relocations
-      tables = @sections.select { |s| s.type == REL || s.type == RELA }
-                        .select { |table| loaded?(relocated(table)) }
-      if tables.empty?
-        raise Error, "the ELF has no relocation sections for its loaded " \
-                     "image (link with --emit-relocs)"
-      end
-      count = tables.sum { |table| table.size / 8 }
-      if count > MAX_RELOCATIONS
-        raise Error, "#{count} relocations exceed #{MAX_RELOCATIONS}"
-      end
-
-      tables.flat_map { |table| read_relocations(table) }
-    end
-
-    # Whether a symbol lies in a section of code.
-    def code?(symbol)
-      section = @sections[symbol.section] if symbol.section < @sections.size
-      !section.nil? && (section.flags & EXECINSTR).positive?
-    end
-
-    def section_symbol?(symbol) = symbol.type == SECTION
-
-    private
-
-    # The section a relocation table applies to.
-    def relocated(table)
-      return @sections[table.info] if table.info < @sections.size
-
-      raise Error, "#{table.name} applies to section #{table.info}, " \
-                   "which the ELF does not hold"
-    end
-
-    def loaded?(section) = (section.flags & ALLOC).positive?
-
-    def read_relocations(table)
-      if loaded?(table)
-        raise Error, "#{table.name} is a loaded, dynamic relocation table"
-      end
-      if table.type == RELA
-        raise Error, "#{table.name} holds RELA relocations; " \
-                     "the stack bound reads only REL"
-      end
-      unless table.link == @symtab
-        raise Error, "#{table.name} uses section #{table.link} " \
-                     "as its symbol table, not the symbol table"
-      end
-      unless (table.size % 8).zero?
-        raise Error, "#{table.name} is not a whole number of entries"
-      end
-
-      words = slice(table.offset, table.size).unpack("V*")
-      words.each_slice(2).map do |place, info|
-        Relocation.new(place:, kind: info & 0xff,
-                       symbol: symbol_at(info >> 8, table, place))
-      end
-    end
-
-    def symbol_at(index, table, place)
-      return @symbols[index - 1] if index.between?(1, @symbols.size)
-
-      raise Error, "#{table.name} at 0x#{place.to_s(16)} names symbol " \
-                   "#{index}, which the symbol table does not hold"
-    end
-
-    def check_header
-      raise Error, "not a 32-bit little-endian ELF" unless @bytes.byteslice(0, 6) == "\x7fELF\x01\x01".b
-      raise Error, "not an Arm ELF" unless slice(18, 2).unpack1("v") == 40
-    end
-
-    def slice(offset, size)
-      raise Error, "ELF read of #{size} bytes at #{offset} is out of bounds" if offset.negative? || size.negative? || offset + size > @bytes.bytesize
-
-      @bytes.byteslice(offset, size)
-    end
-
-    def read_sections
-      shoff = slice(32, 4).unpack1("V")
-      shentsize, shnum, shstrndx = slice(46, 6).unpack("vvv")
-      raise Error, "section header size #{shentsize} is not 40" unless shentsize == 40
-      raise Error, "#{shnum} sections exceed #{MAX_SECTIONS}" if shnum > MAX_SECTIONS
-      raise Error, "section name table #{shstrndx} out of range" unless shstrndx < shnum
-
-      raw = (0...shnum).map { |i| slice(shoff + i * 40, 40).unpack("V10") }
-      names = raw[shstrndx]
-      raw.map do |name, type, flags, addr, offset, size, link, info|
-        Section.new(name: string(names[4], names[5], name), type:, flags:, addr:,
-                    offset: type == NOBITS ? 0 : offset, size:, link:, info:)
-      end
-    end
-
-    def read_symbols
-      raise Error, "the ELF has no symbol table" if @symtab.nil?
-
-      table = @sections[@symtab]
-      raise Error, "symbol table's string table out of range" unless table.link < @sections.size
-
-      strings = @sections[table.link]
-      count = table.size / 16
-      raise Error, "#{count} symbols exceed #{MAX_SYMBOLS}" if count > MAX_SYMBOLS
-
-      (1...count).map do |i|
-        name, value, size, info, _other, shndx = slice(table.offset + i * 16, 16).unpack("VVVCCv")
-        Symbol.new(name: string(strings.offset, strings.size, name), value:, size:,
-                   type: info & 0xf, section: shndx)
-      end
-    end
-
-    def string(table_offset, table_size, at)
-      raise Error, "string at #{at} outside its table" if at >= table_size && table_size.positive?
-
-      text = slice(table_offset + at, [table_size - at, 4096].min)
-      text[0, text.index("\0") || raise(Error, "string at #{at} is not terminated")]
-    end
-
-    def uleb128(data, at)
-      value = 0
-      5.times do |i|
-        raise Error, ".stack_sizes ends inside a size" if at >= data.bytesize
-
-        byte = data.getbyte(at)
-        at += 1
-        value |= (byte & 0x7f) << (7 * i)
-        return [value, at] if byte < 0x80
-      end
-      raise Error, ".stack_sizes holds a size longer than 5 bytes"
-    end
   end
 
   # One instruction of the disassembly that the bound looks at.
@@ -327,11 +124,21 @@ module StackBound
     51  # R_ARM_THM_JUMP19: a conditional b.w
   ].freeze
 
-  # The starts of the functions whose address the image holds: those the
-  # relocations of an address kind name.  Any call through a register can
-  # reach only these.  A relocation of a kind in neither set is refused.
-  def self.address_taken(elf, by_start)
-    elf.relocations.each_with_object(Set.new) do |relocation, taken|
+  # The relocation kind of a word that holds an address.
+  ADDRESS_WORD = 2 # R_ARM_ABS32
+
+  # The code whose address the image holds: the places that hold a function's
+  # address, by the function's start, and the starts of the functions that
+  # hold the labels.  A call through a register can reach only the first, a
+  # computed goto only labels of its own function.
+  Taken = Data.define(:functions, :labels)
+
+  # What the relocations of an address kind name.  A relocation of a kind
+  # that is neither an address nor a branch is refused.
+  def self.address_taken(elf, by_start, locate)
+    taken = Taken.new(functions: Hash.new { |h, k| h[k] = [] },
+                      labels: Set.new)
+    elf.relocations.each do |relocation|
       next if BRANCH_KINDS.include?(relocation.kind)
 
       unless ADDRESS_KINDS.include?(relocation.kind)
@@ -339,45 +146,82 @@ module StackBound
                      "#{place(relocation)} is not one the stack bound " \
                      "classifies"
       end
-      start = function_named(elf, relocation, by_start)
-      taken << start if start
+      if relocation.symbol.type == Elf::FUNC
+        start = function_named(relocation, by_start)
+        taken.functions[start] << relocation.place
+      elsif elf.code?(relocation.symbol)
+        taken.labels << label_owner(elf, relocation, locate)
+      end
     end
+    taken
   end
 
-  # The start of the function an address relocation names, or nil when it
-  # names data.  A function symbol names its function wherever it lies; a
-  # relocation that names code by a symbol that is no function (a section
-  # symbol plus an addend, a label) is refused: which function it reaches
-  # is not known.
-  def self.function_named(elf, relocation, by_start)
-    symbol = relocation.symbol
-    if symbol.type == Elf::FUNC
-      start = symbol.value & ~1
-      return start if by_start.key?(start)
+  # The start of the function whose symbol an address relocation names,
+  # wherever the symbol lies.
+  def self.function_named(relocation, by_start)
+    start = relocation.symbol.value & ~1
+    return start if by_start.key?(start)
 
-      raise Error, "relocation at #{place(relocation)} names " \
-                   "#{symbol.name}, which is no function's start"
+    raise Error, "relocation at #{place(relocation)} names " \
+                 "#{relocation.symbol.name}, which is no function's start"
+  end
+
+  # The start of the function that holds the label whose address a word is.
+  # The compiler names a label by its section's symbol and an offset, which
+  # the linked word has added up.  Any other relocation that names code by a
+  # symbol that is no function is refused: which code it reaches is not
+  # known.
+  def self.label_owner(elf, relocation, locate)
+    if elf.section_symbol?(relocation.symbol) && relocation.kind == ADDRESS_WORD
+      address = elf.resolved_word(relocation) & ~1
+      owner = locate.call(address)
+      return owner.start if owner && owner.start != address
     end
-    return nil unless elf.code?(symbol)
-
-    name = elf.section_symbol?(symbol) ? "a section symbol" : symbol.name
+    name = elf.section_symbol?(relocation.symbol) ? "a section symbol" : relocation.symbol.name
     raise Error, "relocation at #{place(relocation)} names code by " \
-                 "#{name}, which is no function"
+                 "#{name}, which is no function, and is no word that " \
+                 "holds a label's address"
   end
 
   def self.place(relocation) = "0x#{relocation.place.to_s(16)}"
 
-  # The musttail calls of IR text: caller name to the callee names, and
-  # :indirect for a musttail call through a pointer.
-  def self.musttail_calls(text)
+  # A call of the IR: whether it is marked musttail, and the function it
+  # names, or the constant table it loads its pointer from.  Both are nil for
+  # a call whose target the IR does not show, inline assembly included.
+  IrCall = Data.define(:musttail, :callee, :table)
+
+  IR_CALL = /\A\s+(?:%(?:"[^"]*"|\S+) = )?(?:(\w+) )?(?:call|invoke|callbr)\b(.*)/
+  IR_CALLEE = /([@%])"?([\w.$-]+)"?\(/
+  IR_LOAD = /\Aload ptr, ptr (%[\w.]+)(?:,|\z)/
+  IR_ELEMENT = /\Agetelementptr (?:\w+ )*(?:\[[^\]]*\]|\w+), ptr @([\w.$]+), /
+
+  # The calls of each function of IR text, by the caller's name.
+  def self.ir_calls(text)
+    calls = Hash.new { |h, k| h[k] = [] }
     caller = nil
-    text.each_line.with_object(Hash.new { |h, k| h[k] = [] }) do |line, calls|
+    values = {}
+    text.each_line(chomp: true) do |line|
       if line =~ /\Adefine\b[^@]*@"?([^"(\s]+)"?\(/
         caller = Regexp.last_match(1)
-      elsif caller && line =~ /\bmusttail call\b[^@%]*([@%])"?([^"(\s]+)"?\(/
-        calls[caller] << (Regexp.last_match(1) == "@" ? Regexp.last_match(2) : :indirect)
+        values = {}
+      elsif caller && (match = line.match(IR_CALL))
+        calls[caller] << [match[1] == "musttail", match[2], values]
+      elsif line =~ /\A\s+(%[\w.]+) = ((?:load|getelementptr) .*)/
+        values[Regexp.last_match(1)] = Regexp.last_match(2)
       end
     end
+    calls.transform_values { |all| all.map { |musttail, rest, defined| ir_call(musttail, rest, defined) } }
+  end
+
+  # One call: rest is its text after the word call, and values the loads and
+  # element addresses of its function, by the name each result has.  A table
+  # is an array the pointer's address is an element of.
+  def self.ir_call(musttail, rest, values)
+    kind, name = rest.match(IR_CALLEE)&.captures unless rest.match?(/\basm\b/)
+    return IrCall.new(musttail:, callee: name, table: nil) if kind == "@"
+
+    address = values[name && "%#{name}"]&.[](IR_LOAD, 1)
+    IrCall.new(musttail:, callee: nil, table: values[address]&.[](IR_ELEMENT, 1))
   end
 
   # The target file: "CALLER: TARGET ..." lines, # comments.  A caller or
@@ -392,9 +236,11 @@ module StackBound
     end
   end
 
-  # The control flow of one function: calls and jumps by target start,
-  # whether it goes through a register, and, for a function whose frame is
-  # read from its code, that frame.
+  # The control flow of one function: calls and jumps by target start, the
+  # ways it goes through a register (:call, :jump out of the function, and
+  # :goto inside it), and, for a function whose frame is read from its code,
+  # that frame.  A table branch over the table behind it (tbb, tbh from pc) is
+  # a switch, whose targets the compiler placed in the function.
   Flow = Data.define(:calls, :jumps, :shares, :register, :derived_frame, :findings)
 
   # A function of ours enters another only at its start.  The run-time
@@ -421,8 +267,8 @@ module StackBound
         if callee.nil? || (callee.start != to && !derive)
           findings << Finding.new(rule: :branch_into_function, detail: "#{function.name} at 0x#{insn.address.to_s(16)} enters 0x#{to.to_s(16)}")
         elsif derive && insn.mnemonic.match?(BRANCH)
-        shares << callee.start
-      elsif insn.mnemonic.match?(CALL) || callee.start != to
+          shares << callee.start
+        elsif insn.mnemonic.match?(CALL)
           calls << callee.start
         else
           jumps << callee.start
@@ -431,8 +277,12 @@ module StackBound
         register << :call
       when REGISTER_JUMP
         register << :jump unless insn.operands == "lr"
-      when /\A(?:mov|ldr)/
+      when /\Amov/
+        register << :goto if insn.operands.match?(/\Apc,(?! lr\z)/)
+      when /\A(?:ldr|add)/
         register << :jump if insn.operands.start_with?("pc,") && !insn.operands.match?(/\Apc, \[sp\], #(?:0x)?4\z/)
+      when /\Atb[bh]/
+        register << :jump unless insn.operands.start_with?("[pc,")
       end
       frame += stack_decrement(function, insn, findings) if derive
     end
@@ -487,19 +337,111 @@ module StackBound
 end
 
 module StackBound
+  # What the calls through a register of each linked function may reach, and
+  # which of its jumps the IR shows as musttail calls.
+  class IndirectCalls
+    # ir is the calls of each function of the IR by name, and declared the
+    # target file's lines by caller name.
+    def initialize(elf:, functions:, ir:, declared:)
+      @elf = elf
+      @functions = functions
+      @names = functions.group_by(&:name)
+      @starts = functions.to_set(&:start)
+      @ir = ir
+      @declared = declared
+      @addressings = elf.relocations.reject { |r| BRANCH_KINDS.include?(r.kind) }.group_by(&:symbol)
+      @tables = {}
+    end
+
+    # The starts of the functions a call through a register in function may
+    # reach, or nil when nothing says.
+    def targets(function)
+      tables(function)&.flat_map { |table| functions_in(table) } ||
+        declared(function)
+    end
+
+    def ambiguous?(function)
+      tables(function).nil? && @declared.key?(function.name) &&
+        !unique?(function)
+    end
+
+    # The constant tables a function's calls load their pointers from, when
+    # every call it makes through a pointer does, or nil.  The IR names
+    # functions and not where they were linked, so a function of the same
+    # name elsewhere is told apart by the tables: the linked function must
+    # address each one itself.
+    def tables(function)
+      @tables.fetch(function.start) do |start|
+        names = @ir.fetch(function.name, []).reject(&:callee).map(&:table).uniq
+        held = names.map { |name| name && table_addressed(function, name) }
+        @tables[start] = (held if held.any? && held.all?)
+      end
+    end
+
+    # The tables of tables() that nothing else addresses: a function that
+    # reads one for another use could hand an entry to any call.
+    def dispatch_tables
+      users = Hash.new { |h, k| h[k] = [] }
+      @functions.each { |f| tables(f)&.each { |table| users[table] << f } }
+      users.filter_map do |table, callers|
+        places = @addressings.fetch(table, []).map(&:place)
+        table if places.all? { |at| callers.any? { |f| at.between?(f.start, f.finish - 1) } }
+      end
+    end
+
+    # Whether the IR shows every call of from that may reach to as a
+    # musttail call, and shows one.  A call the IR shows neither callee nor
+    # table of, inline assembly included, may reach anything.
+    def musttail?(from, to)
+      return false unless unique?(from) && unique?(to)
+
+      reaching = @ir.fetch(from.name, []).select do |call|
+        next call.callee == to.name if call.callee
+
+        (call.table.nil? && !call.musttail) ||
+          (targets(from) || []).include?(to.start)
+      end
+      reaching.any? && reaching.all?(&:musttail)
+    end
+
+    private
+
+    def unique?(function) = @names.fetch(function.name).size == 1
+
+    # The constant table of a name when function addresses it and it holds
+    # functions alone, or nil.
+    def table_addressed(function, name)
+      symbol = @elf.constant_table(name)
+      return nil if symbol.nil?
+
+      inside = function.start...function.finish
+      return nil unless @addressings.fetch(symbol, []).any? { |r| inside.cover?(r.place) }
+
+      symbol if functions_in(symbol).all? { |start| @starts.include?(start) }
+    end
+
+    def functions_in(table) = @elf.words(table).map { |word| word & ~1 }.uniq
+
+    def declared(function)
+      @declared[function.name]&.flat_map { |name| @names.fetch(name, []).map(&:start) }
+    end
+  end
+
   # The graph over one firmware and the bounds it gives.
   class Program
-    def initialize(functions:, frames:, flows:, musttail:, targets:)
+    # labels is the starts of the functions whose labels the image holds.
+    def initialize(functions:, frames:, flows:, indirect:, labels:)
       @functions = functions
       @by_start = functions.to_h { |f| [f.start, f] }
       @frames = frames
       @flows = flows
-      @musttail = musttail
-      @targets = targets
+      @indirect = indirect
+      @labels = labels
       @names = functions.group_by(&:name)
       @depth = {}
       @findings = flows.values.flat_map(&:findings)
       check_indirect
+      check_gotos
       check_cycles
     end
 
@@ -536,14 +478,14 @@ module StackBound
       ([frame(start)] + callees + jumps).max
     end
 
-    # The declared targets of a function's calls (kind :call) or jumps
-    # (:jump) through a register.  The target restart names no function:
-    # it re-enters the reset handler on a fresh main stack, which the main
-    # stack's bound already holds.
+    # The targets of a function's calls (kind :call) or jumps (:jump) through
+    # a register.  The target restart names no function: it re-enters the
+    # reset handler on a fresh main stack, which the main stack's bound
+    # already holds.
     def indirect(start, kind)
       return [] unless @flows.fetch(start).register.include?(kind)
 
-      @targets.fetch(name(start), []).flat_map { |target| @names.fetch(target, []).map(&:start) }
+      @indirect.targets(@by_start.fetch(start)) || []
     end
 
     def edges(start)
@@ -554,17 +496,29 @@ module StackBound
 
     def check_indirect
       @flows.each do |start, flow|
-        next if flow.register.empty?
+        next unless flow.register.intersect?(%i[call jump])
 
-        if @targets.key?(name(start)) && @names.fetch(name(start)).size > 1
+        if @indirect.ambiguous?(@by_start.fetch(start))
           @findings << Finding.new(rule: :ambiguous_caller,
                                    detail: "#{name(start)} calls through a register and names more than one function")
-          next
+        elsif @indirect.targets(@by_start.fetch(start)).nil?
+          @findings << Finding.new(rule: :undeclared_indirect,
+                                   detail: "#{name(start)} calls or jumps through a register, and neither a constant table nor the target file gives its targets")
         end
-        next if @targets.key?(name(start))
+      end
+    end
 
-        @findings << Finding.new(rule: :undeclared_indirect,
-                                 detail: "#{name(start)} calls or jumps through a register with no declared targets")
+    # A computed goto reaches the labels of its own function, so the
+    # functions that have one are the functions whose labels the image holds.
+    def check_gotos
+      jumping = @flows.select { |_, flow| flow.register.include?(:goto) }.keys.to_set
+      (jumping - @labels).each do |start|
+        @findings << Finding.new(rule: :unknown_goto_targets,
+                                 detail: "#{name(start)} jumps to an address in a register, and the image holds the address of no label of it")
+      end
+      (@labels - jumping).each do |start|
+        @findings << Finding.new(rule: :label_without_goto,
+                                 detail: "the image holds an address inside #{name(start)}, which has no computed goto")
       end
     end
 
@@ -585,14 +539,7 @@ module StackBound
       end
     end
 
-    def musttail?(from, to)
-      caller = name(from)
-      callee = name(to)
-      return false unless @names.fetch(caller).size == 1 && @names.fetch(callee).size == 1
-
-      calls = @musttail.fetch(caller, [])
-      calls.include?(callee) || (calls.include?(:indirect) && @targets.fetch(caller, []).include?(callee))
-    end
+    def musttail?(from, to) = @indirect.musttail?(@by_start.fetch(from), @by_start.fetch(to))
 
     def components
       index = {}
@@ -641,16 +588,23 @@ module StackBound
     end
   end
 
-  # The bound of one firmware: the main stack holds the reset handler's
-  # path and every handler preempting the others once, each on its own
-  # exception frame; a handler that switches stacks leaves only its frame
-  # on the stack it interrupted, and its successors bound the stack it
-  # switches to.
-  def self.bounds(elf:, program:, vectors:, main:, switch:)
+  # The words of the vector table: the stack pointer, the reset handler and
+  # the other handlers.
+  def self.vector_words(elf, vectors)
     words = elf.words(elf.fetch_symbol(vectors))
     raise Error, "vector table #{vectors} has fewer than two entries" if words.size < 2
     raise Error, "vector table #{vectors} has no reset handler" if words[1].zero?
 
+    words
+  end
+
+  # The bound of one firmware: the main stack holds the reset handler's
+  # path and every handler preempting the others once, each on its own
+  # exception frame; a handler that switches stacks leaves only its frame
+  # on the stack it interrupted, and its whole path on the stack it switches
+  # to.
+  def self.bounds(elf:, program:, vectors:, main:, switch:)
+    words = vector_words(elf, vectors)
     handlers = words.drop(1).reject(&:zero?).map do |word|
       start = word & ~1
       program.flow(start) && start
@@ -666,9 +620,7 @@ module StackBound
     (handlers.drop(1).uniq - [reset]).each do |start|
       if start == switch_start
         stacks["main"][:roots] << [start, EXCEPTION_FRAME_BYTES + program.frame(start)]
-        flow = program.flow(start)
-        deepest = (flow.calls.map { |to| program.frame(start) + program.depth(to) } + flow.jumps.map { |to| program.depth(to) } + [program.frame(start)]).max
-        stacks[switched][:roots] << [start, deepest]
+        stacks[switched][:roots] << [start, program.depth(start)]
       else
         stacks["main"][:roots] << [start, EXCEPTION_FRAME_BYTES + program.depth(start)]
       end
@@ -678,16 +630,33 @@ module StackBound
     [words.first, stacks]
   end
 
-  # A finding for each address-taken function that is no exception
-  # handler and that no line of the target file names as a target.
-  def self.undeclared_targets(elf, by_start, targets, vectors)
-    handlers = elf.words(elf.fetch_symbol(vectors)).drop(1).map { |word| word & ~1 }
-    declared = targets.values.flatten.to_set
-    (address_taken(elf, by_start) - handlers).filter_map do |start|
-      name = by_start.fetch(start).name
-      next if declared.include?(name)
+  # A finding for each function whose address the image holds at a place
+  # outside the vector table and the dispatch tables, and that no
+  # line of the target file names as a target.  The target restart names the
+  # reset handler.
+  def self.undeclared_targets(elf, functions, taken, indirect, declared, vectors)
+    tables = [elf.fetch_symbol(vectors), *indirect.dispatch_tables]
+             .map { |t| t.value...(t.value + t.size) }
+    names = functions.to_h { |f| [f.start, f.name] }
+    named = declared.values.flatten.to_set
+    reset = vector_words(elf, vectors)[1] & ~1
+    named << names[reset] if named.include?("restart")
+    taken.filter_map do |start, places|
+      next if named.include?(names.fetch(start))
 
-      Finding.new(rule: :undeclared_target, detail: "the address of #{name} is taken but no line of the target file names it")
+      place = places.find { |at| tables.none? { |table| table.cover?(at) } }
+      next if place.nil?
+
+      Finding.new(rule: :undeclared_target,
+                  detail: "the address of #{names.fetch(start)} is taken at " \
+                          "0x#{place.to_s(16)} but no line of the target file names it")
+    end
+  end
+
+  # The maps of names to lists that read makes of each file, as one.
+  def self.merged(paths)
+    paths.map { |path| yield read(path) }.reduce({}) do |all, one|
+      all.merge(one) { |_, a, b| a + b }
     end
   end
 
@@ -708,11 +677,13 @@ module StackBound
     derived = library.to_set(&:start)
     flows = functions.to_h { |f| [f.start, flow(f, by_function.fetch(f.start, []), locate, derive: derived.include?(f.start))] }
     flows = regions(flows, derived, frames)
-    musttail = ir_paths.map { |p| musttail_calls(read(p)) }.reduce({}) { |all, one| all.merge(one) { |_, a, b| a + b } }
-    targets = options[:targets].map { |p| targets(read(p)) }.reduce({}) { |all, one| all.merge(one) { |_, a, b| a + b } }
-    program = Program.new(functions:, frames:, flows:, musttail:, targets:)
-    findings += undeclared_targets(elf, by_start, targets,
-                                   options.fetch(:vectors))
+    ir = merged(ir_paths) { |text| ir_calls(text) }
+    declared = merged(options[:targets]) { |text| targets(text) }
+    indirect = IndirectCalls.new(elf:, functions:, ir:, declared:)
+    taken = address_taken(elf, by_start, locate)
+    program = Program.new(functions:, frames:, flows:, indirect:, labels: taken.labels)
+    findings += undeclared_targets(elf, functions, taken.functions, indirect,
+                                   declared, options.fetch(:vectors))
     findings += program.findings
     return [findings, nil] unless findings.empty?
 

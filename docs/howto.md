@@ -3123,8 +3123,8 @@ Run from repo root.
   `nrf54l15_seed_{counter_paused,cycdiss,half_speed,unpainted}` via
   `refused_window` / `refused`. `dispatch` calls `smlm_admit` / `smlm_process_start`
   / `smlm_interpret` directly: no image loads. Port libs
-  `smlm_nrf54l15_{goto,tail}` link `smlmicro_<strategy>`; stack bound
-  skipped there (tracker `stack_bound_one_strategy`). Trap: a window past
+  `smlm_nrf54l15_{goto,tail}` link `smlmicro_<strategy>`, stack-bounded w/
+  that archive's IR. Trap: a window past
   ~100 ms may be refused by the two crystals' drift (~5 ppm seen); none may
   hold a sleep.
 * nRF54L15 recovery (by a person at the board, never the runner): when
@@ -3372,26 +3372,44 @@ Run from repo root.
   sets it); a test binary run by hand gets no `ASAN_OPTIONS` (CTest sets
   them).
 
-* Stack bound (M-profile firmwares): `runtime/ports/arm-m/stack_bound.rb`,
+* Stack bound (M-profile firmwares): `runtime/ports/arm-m/stack_bound.rb`
+  (ELF reader `stack_elf.rb`),
   wired by `stack_bound.cmake` (`smlm_stack_bound(<fw> MCPU VECTORS STACK
-  [SWITCH] [SEED])`) as a build step writing `<fw>.stack` beside the ELF
-  (written only on success, so a refused firmware is rechecked); reads
+  [SWITCH] [IR <target>...] [SEED])`) as a build step writing
+  `<fw>.stack` beside the ELF (written only on success, so a refused
+  firmware is rechecked); reads
   `.stack_sizes` (`-fstack-size-section`, set in the ports'
   `toolchain.cmake`), `llvm-objdump --mcpu=` (without `--mcpu` FP
   instructions decode as `<unknown>`, refused as `undecoded_code`), the
-  vector table, and `smlm_stack_ir` (runtime sources as text IR) for
-  musttail. Rules: `recursion`, `unproven_tail_cycle`,
-  `undeclared_indirect`, `undeclared_target`, `ambiguous_caller`, `missing_stack_record`, `unknown_stack_write`,
-  `undecoded_code`, `branch_into_function`, `stack_below_bound`. Seeds
-  `nrf54l15_seed_stack_<rule>` (ctest builds `<seed>_stack`, expects the
-  rule). Trap: a new call through a pointer, or inlining moving one, fails
-  with `undeclared_indirect` naming the function: add its line to
+  vector table, and `<target>_stack_ir` (a target's sources as text IR;
+  `IR`: the runtime archive linked, default `smlmicro`) for musttail +
+  constant tables. Rules: `recursion`, `unproven_tail_cycle`,
+  `undeclared_indirect`, `undeclared_target`, `unknown_goto_targets`,
+  `label_without_goto`, `ambiguous_caller`, `missing_stack_record`,
+  `unknown_stack_write`, `undecoded_code`, `branch_into_function`,
+  `stack_below_bound`. Seeds `nrf54l15_seed_stack_<rule>` (ctest builds
+  `<seed>_stack`, expects the rule); of dispatch
+  `nrf54l15_seed_steps_<fault>` (`seed_steps.c`: a tail + a goto
+  interpreter; `none` accepted).
+* Stack bound, dispatch strategies: every one followed. Tail: a function
+  whose every pointer call in the IR loads from a constant table, which the
+  linked function addresses, reaches the functions the linked table holds
+  (no `stack_targets.txt` line; inline asm in it -> needs one, and in a
+  step's cycle is refused); a cycle of `bx` passes only when every IR
+  call that can close it is musttail, `blx` in it = `recursion`. Goto:
+  `mov pc, rN` stays in its function (no frame) and needs label words of
+  that function in the image (`ABS32` on a section symbol). Another
+  strategy's bound: configure w/ `-DSMLM_DISPATCH=goto|tail`.
+* Stack bound traps: a new call through a pointer, or inlining moving one,
+  fails with `undeclared_indirect` naming the function: add its line to
   `runtime/ports/arm-m/stack_targets.txt` with every target. A linker
   script with `--orphan-handling=error` must place `.stack_sizes`. The
   nRF54L15's stack sizes (`nrf54l15_sections.ld`) are the largest bound
   rounded up to 512 bytes; when a bound passes its stack, raise the size.
   Trap (`undeclared_target`): an address is taken only where a relocation
-  of a loaded section names a function symbol (`ABS32`, `REL32`,
+  of a loaded section, outside the vector table + the dispatch tables
+  (which only their dispatchers address),
+  names a function symbol (`ABS32`, `REL32`,
   `TARGET1`, `THM_MOVW_ABS_NC`, `THM_MOVT_ABS`; `THM_CALL`, `THM_JUMP24`,
   `THM_JUMP19` are calls), so `smlm_stack_bound` links with
   `-Wl,--emit-relocs` (kept in unloaded `.rel.*` sections; the loaded
@@ -3401,7 +3419,8 @@ Run from repo root.
   Refused (exit 2, plain message): an ELF w/o relocation sections for a
   loaded section, RELA, a loaded (dynamic) relocation table, a relocation
   kind in neither set (add it to `ADDRESS_KINDS` or `BRANCH_KINDS` w/ a
-  comment naming it), code named by a section symbol or label. Not seen:
+  comment naming it), code named by a section symbol or label other than
+  a label's address in a word. Not seen:
   an `adr`/`add pc` address an assembler resolves in its own section.
 * Stack bound exception frame: 172 bytes = `PushStack` (Armv8-M
   ARM DDI0553 B.z, E2.1.335, p. 2061: 0x20 + 0x48 FP caller + 0x40 FP

@@ -1,4 +1,5 @@
 item(id: :stack_bound_tail_strategy, title: "The stack bound's musttail evidence has no firmware of the tail-call dispatch strategy to check", severity: :medium) {
   tag(name: :tooling).
+  closed(as: :done, note: "nrf54l15_dispatch_tail is bounded, its cycles of musttail calls accepted; nrf54l15_seed_steps_unmarked (a step's call of the next one not marked) is refused with unproven_tail_cycle and nrf54l15_seed_steps_kept_frame with recursion.").
   body(text: "Every M-profile firmware links smlmicro, the switch strategy, which has no cycle; the musttail path of stack_bound.rb (IR evidence, indirect musttail through the handler tables, which need a target file line) is exercised only by its refusal of the recursion seed. A firmware built with the tail strategy, checked by the bound, would show the path accepting the dispatch's tail cycles and refusing a seeded cycle of ordinary tail calls (unproven_tail_cycle).").
 }

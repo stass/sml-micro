@@ -6,10 +6,12 @@
 # below its bound included.  The report is written only when the check
 # passes, so a refused firmware is checked again by the next build.
 #
-# The evidence of the musttail calls is the optimized IR of the runtime's
-# sources, compiled with the runtime archive's own options and definitions
-# (smlm_stack_ir); a cycle the IR does not show as musttail calls is
-# refused.
+# The evidence of the musttail calls, and of the constant tables whose
+# functions a call reaches, is the optimized IR of the sources that make
+# them, compiled with their target's own options and definitions
+# (smlm_stack_ir): the runtime archive the firmware links, whose definitions
+# name its dispatch strategy.  A cycle the IR does not show as musttail calls
+# is refused.
 
 get_filename_component(smlm_compiler_dir ${CMAKE_C_COMPILER} DIRECTORY)
 find_program(SMLM_OBJDUMP NAMES llvm-objdump HINTS ${smlm_compiler_dir}
@@ -17,28 +19,43 @@ find_program(SMLM_OBJDUMP NAMES llvm-objdump HINTS ${smlm_compiler_dir}
 find_program(SMLM_NM NAMES llvm-nm HINTS ${smlm_compiler_dir} REQUIRED)
 set(smlm_stack_bound_dir ${CMAKE_CURRENT_LIST_DIR})
 
-if(NOT TARGET smlm_stack_ir)
-	get_target_property(smlm_runtime_sources smlmicro SOURCES)
-	add_library(smlm_stack_ir OBJECT ${smlm_runtime_sources})
+# Defines <target>_stack_ir, the sources of target as text IR, once.
+function(smlm_stack_ir target)
+	if(TARGET ${target}_stack_ir)
+		return()
+	endif()
+	get_target_property(sources ${target} SOURCES)
+	add_library(${target}_stack_ir OBJECT EXCLUDE_FROM_ALL ${sources})
 	# -S after the build rule's -c makes the object text IR; the -c it
 	# overrides is the one argument left unused.
-	target_compile_options(smlm_stack_ir PRIVATE ${SMLM_FREESTANDING}
+	target_compile_options(${target}_stack_ir PRIVATE
+	    $<TARGET_PROPERTY:${target},COMPILE_OPTIONS>
 	    -S -emit-llvm -Wno-unused-command-line-argument)
-	target_compile_definitions(smlm_stack_ir PRIVATE
-	    $<TARGET_PROPERTY:smlmicro,COMPILE_DEFINITIONS>)
-	target_include_directories(smlm_stack_ir PRIVATE
-	    $<TARGET_PROPERTY:smlmicro,INCLUDE_DIRECTORIES>)
-	target_link_libraries(smlm_stack_ir PRIVATE smlm_tables)
-endif()
+	target_compile_definitions(${target}_stack_ir PRIVATE
+	    $<TARGET_PROPERTY:${target},COMPILE_DEFINITIONS>)
+	target_include_directories(${target}_stack_ir PRIVATE
+	    $<TARGET_PROPERTY:${target},INCLUDE_DIRECTORIES>)
+	target_link_libraries(${target}_stack_ir PRIVATE smlm_tables)
+endfunction()
 
 # smlm_stack_bound(<firmware> MCPU <cpu> VECTORS <symbol>
-#     STACK <limit>,<top> [SWITCH <handler>,<limit>,<top>] [SEED])
+#     STACK <limit>,<top> [SWITCH <handler>,<limit>,<top>]
+#     [IR <target>...] [SEED])
 # The stacks are named by their limit and top symbols; SWITCH names the
-# handler that moves to a stack of its own.  A SEED's check is built only
+# handler that moves to a stack of its own; IR names the targets whose IR is
+# evidence, smlmicro unless given.  A SEED's check is built only
 # by its test.
 function(smlm_stack_bound firmware)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "SEED" "MCPU;VECTORS;STACK;SWITCH"
-	    "")
+	    "IR")
+	if(NOT arg_IR)
+		set(arg_IR smlmicro)
+	endif()
+	set(ir)
+	foreach(target IN LISTS arg_IR)
+		smlm_stack_ir(${target})
+		list(APPEND ir $<TARGET_OBJECTS:${target}_stack_ir>)
+	endforeach()
 	set(report ${CMAKE_CURRENT_BINARY_DIR}/${firmware}.stack)
 	# The relocation records the linker resolved are kept in the ELF, in
 	# sections that are not loaded: they say which functions' addresses
@@ -56,10 +73,11 @@ function(smlm_stack_bound firmware)
 	        --archive ${SMLM_ARM_RUNTIMES}/lib/libc.a
 	        --archive ${SMLM_ARM_RUNTIMES}/lib/libclang_rt.builtins.a
 	        --report ${report} $<TARGET_FILE:${firmware}>
-	        $<TARGET_OBJECTS:smlm_stack_ir>
+	        ${ir}
 	    DEPENDS ${firmware} ${smlm_stack_bound_dir}/stack_bound.rb
+	        ${smlm_stack_bound_dir}/stack_elf.rb
 	        ${smlm_stack_bound_dir}/stack_targets.txt
-	        $<TARGET_OBJECTS:smlm_stack_ir>
+	        ${ir}
 	    COMMAND_EXPAND_LISTS VERBATIM)
 	if(arg_SEED)
 		add_custom_target(${firmware}_stack DEPENDS ${report})

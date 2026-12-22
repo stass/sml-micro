@@ -1,9 +1,11 @@
 # The targets of the calls through a pointer in the M-profile firmwares,
 # for the stack bound (stack_bound.rb): each line names a function whose
 # code calls or jumps through a register, then every function that call
-# may reach.  A name a firmware does not link is skipped.  The bound
-# refuses a function that calls through a register and has no line here,
-# so a call that inlining moves into another function fails the build
+# may reach.  A function whose every such call takes its pointer from a
+# constant table, as the tail-call dispatch does, needs no line: the bound
+# reads the linked table.  A name a firmware does not link is skipped.  The
+# bound refuses any other function that calls through a register and has no
+# line here, so a call that inlining moves into another function fails the build
 # until its line moves with it; each set below is listed under the
 # function that makes the call and under the functions it is inlined into.
 #
