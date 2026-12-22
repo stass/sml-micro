@@ -104,7 +104,7 @@ class TestRun < Minitest::Test
     end
   end
 
-  TABLE = "# Set\n\n#{BenchRun::GROUPS_HEADER}\n|---|---|---|\n| One | a b | c |\n| Two | d |  |\n\ntext\n"
+  TABLE = "# Set\n\n#{BenchRun::GROUPS_HEADER}\n|---|---|---|\n| One | a+b | c |\n| Two | d |  |\n\ntext\n"
 
   def test_groups_of_a_table
     expected = { 'a' => 'tuning', 'b' => 'tuning', 'c' => 'held-out', 'd' => 'tuning' }

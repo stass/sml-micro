@@ -549,7 +549,8 @@ module BenchRun
 
   # The group of each benchmark, by name, from the table of groups in text,
   # the list of the set: a row holds a kind of program and the names of its
-  # tuning and of its held-out programs, separated by spaces.
+  # tuning and of its held-out programs, the families separated by spaces
+  # and the programs of one family by "+".
   def groups(text)
     header, rule, *rows = text.lines(chomp: true).drop_while { |line| line != GROUPS_HEADER }
                                .take_while { |line| line.start_with?('|') }
@@ -559,7 +560,7 @@ module BenchRun
       cells = row.split('|', -1).map(&:strip)
       raise Error, 'a row of the table of groups has not three cells' unless cells.size == 5
 
-      GROUPS.zip(cells[2, 2]).flat_map { |group, names| names.split.map { |name| [name, group] } }
+      GROUPS.zip(cells[2, 2]).flat_map { |group, names| names.split(/[ +]+/).map { |name| [name, group] } }
     end
     twice = named.map(&:first).tally.select { |_, count| count > 1 }.keys
     raise Error, "listed twice in the table of groups: #{twice.join(', ')}" unless twice.empty?

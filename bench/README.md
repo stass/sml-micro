@@ -42,8 +42,8 @@ and the compiler are not fitted to the programs they are judged by.
   disassembled, and never used to pick a constant or an instruction. One
   that must be opened to fix a wrong result may be, for correctness only,
   and `bench/check.rb` runs them all to check their results, never a time.
-  One that is ever studied for speed moves to tuning for good, and a new
-  program of its kind replaces it in the held-out group.
+  One that is ever studied for speed moves to tuning for good with its
+  family, and a new family of its kind replaces it in the held-out group.
 
 Both groups' means stand side by side in every report, and one of a group
 that did not run says so. The record of a change comes from a run of both
@@ -52,34 +52,50 @@ held-out is named so there.
 
 | Kind | Tuning | Held-out |
 |---|---|---|
-| Calls and integers | tak towers control-loop | charger psdes-random |
-| Objects and allocation | richards bounce list storage binary-trees boyer life stream-sieve twenty-four | deltablue havlak knuth-bendix splay ui |
-| Arrays | permute queens crypto fannkuch | mpuz sieve |
-| Bytes and parsing | frame-decoder inflate md5 | cbor ethernet-udp json |
+| Calls and integers | tak towers charger+control-loop | psdes-random |
+| Objects and allocation | richards bounce list binary-trees+splay+storage boyer+knuth-bendix life twenty-four | deltablue havlak ui |
+| Arrays | fannkuch+permute mpuz+queens crypto | cml-sieve+sieve+stream-sieve |
+| Bytes and parsing | ethernet-udp+frame-decoder md5 | cbor+json inflate |
 | Floats | cd navier-stokes raytrace | mandelbrot nbody spectral-norm |
-| Processes | pingpong | cml-sieve ring |
+| Processes | | pingpong+ring |
 
-A name is the program's directory. `bench/run.rb` reads this table, the one
-place that holds a program's group.
+A name is the program's directory, and names joined by `+` are one family:
+programs that share an algorithm or grew from one source or skeleton. A
+family stays in one group, since a near copy of a tuning program among the
+held-out ones would show a gain that is only the tuning's. `bench/run.rb`
+reads this table, the one place that holds a program's group.
+
+The families of more than one program: `binary-trees`, `splay` and `storage`
+build and drop trees; `boyer` and `knuth-bendix` rewrite terms by matching
+and substitution; `cml-sieve`, `sieve` and `stream-sieve` are the sieve of
+Eratosthenes; `fannkuch` and `permute` step through permutations in an
+array; `mpuz` and `queens` search by backtracking over flags of what is
+taken; `cbor` and `json` decode nested values by recursive descent;
+`ethernet-udp` and `frame-decoder` decode checked frames; `charger` and
+`control-loop` run a controller against a simulated plant from one skeleton;
+`ring` is `pingpong` with more processes.
 
 The split is drawn, not chosen. Tak, Towers, Richards, Bounce, List,
 Storage, binary-trees, Permute and Queens had been tuned on before it, so
-they are tuning programs outside the draw. The rest of the list was drawn
-at once, programs not written yet included: within a kind, the names are
-sorted by the SHA-256 of the seed, one space and the name, and the first
-half, rounded up, is held out. The seed is
+they and their families are tuning programs outside the draw. The rest of
+the list was drawn at once, programs not written yet included: within a
+kind, the families are sorted by the SHA-256 of the seed and the family's
+names in alphabetical order, one space before each name, and the first half,
+rounded up, is held out. The seed is
 `98872f8230669567ef8af49f0474f7bf8ccdadf1`, the commit the list was drawn
-on. The arrays, for example:
+on. The bytes and parsing, for example:
 
-    ruby -rdigest -e 's, *n = ARGV
-      puts n.sort_by { |x| Digest::SHA256.hexdigest("#{s} #{x}") }.first((n.size + 1) / 2)' \
-      98872f8230669567ef8af49f0474f7bf8ccdadf1 sieve fannkuch crypto mpuz
+    ruby -rdigest -e 's, *f = ARGV
+      puts f.sort_by { |x| Digest::SHA256.hexdigest("#{s} #{x}") }.first((f.size + 1) / 2)' \
+      98872f8230669567ef8af49f0474f7bf8ccdadf1 \
+      'cbor json' 'ethernet-udp frame-decoder' inflate md5
 
-A program keeps its group when it is ported. The seed was fixed before the
-list was, but known while it was written. Programs added later are drawn the
-same way among themselves and move no program already in the table: one
-commit adds their names and kinds, and the next draws them with that
-commit's hash as the seed.
+A program keeps its group when it is ported. The seed was fixed before
+the list and its families were, but known while they were written. A program
+added later joins its family's group. New families are drawn the same way
+among themselves and move no program already in the table: one commit adds
+their names, families and kinds, and the next draws them with that commit's
+hash as the seed.
 
 The workloads of the protocol table in tier 5 are in neither group. They
 are measurements that vary one parameter and record fetches, copies and
@@ -203,7 +219,7 @@ core language, built around objects, leaves out.
 | twenty-four | SML/NJ `twenty-four` [P3], from the 3CPS project | BSD-3-Clause | Continuation-passing style, closures, `real` division that yields infinity on a zero divisor | ready | Written from the SML |
 | fannkuch | SML/NJ `fannkuch` [P3], from the Benchmarks Game | BSD-3-Clause | Small integer arrays | ready | Written from the SML; the Benchmarks Game's C programs are a cross-check (*unverified*: not read) |
 | psdes-random | MLton `psdes-random.sml` [P4] | HPND | 32-bit word operations, a loop of calls | ready | Written from the SML |
-| mpuz | MLton `mpuz.sml` [P4] | HPND | Small arrays, closures passed as continuations; an exception used to stop becomes a result | ready | Written from the SML |
+| mpuz | MLton `mpuz.sml` [P4] | HPND | Small arrays, closures over them | ready | Written from the SML |
 | spectral-norm | Benchmarks Game `spectralnorm-gcc-1` [P5], page SHA-256 `3299b53c37d6089902ef79e8c33988f54ad65c19b43c6fbf42b6f5f0f4098dcb` | BSD-3-Clause | Doubles, square root, arrays of doubles | square root | The Benchmarks Game's C program |
 
 ## Tier 4: application workloads
