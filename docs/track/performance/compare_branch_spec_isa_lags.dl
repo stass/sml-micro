@@ -3,9 +3,10 @@ item(id: :compare_branch_spec_isa_lags, title: "spec/isa and spec/image lag desi
     Design 9, "Compare and branch, add a constant", states five rows (JEQ, JLT, JEQI, JLTI,
     ADDOI) that spec/isa does not hold, and facts that the specifications state otherwise:
     - immediate_reaches_width binds every immediate below the width of A; the design keeps
-      it for every row but a conditional branch, whose immediate is a constant of 0 to 255,
-      an exception derived from the row's flow (fault_range_not_the_faults and every other
-      range constraint stay);
+      it for every row but a conditional branch that writes no slot and whose stated
+      predicate compares A with B; that immediate is a constant of 0 to 255, an exception
+      derived from those facts (fault_range_not_the_faults and every other range
+      constraint stay);
     - family_range gives 80-BF to the floats; the design gives them 80-AF and B0-BF to the
       new rows;
     - the execution model decides every conditional flow by testing A against zero, JNZ's

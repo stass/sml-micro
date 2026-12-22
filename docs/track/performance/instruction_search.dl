@@ -1,0 +1,14 @@
+item(id: :instruction_search, title: "New instructions are found by hand: search for a good set over the tuning programs", severity: :medium) {
+  body(text: """
+    Each new instruction so far came from reading profiles and a prototype by hand. A tool
+    could propose candidates from the tuning programs (merged steps, constants in the word,
+    checks made once), rank sets of them with a cost model fitted to board measurements, and
+    build only the best few for measurement. The owner asked for it on 22 December 2026, in
+    this order: research of prior art, a design, then a small version once the larger
+    benchmark set is in. The held-out programs judge the result; review of each instruction
+    for safety and simplicity stays a person's.
+    """).
+  idea(name: :search_finds_hand_picked_rows,
+       claim: "A search over the tuning programs, given the instruction table without the compare-and-branch and add-constant rows, proposes both families among its first five candidates, and a set it ranks first gains on the held-out programs, on the board it is measured on, at least half of what it gains on the tuning programs; the first small version settles both",
+       verdict: :untested, evidence: "").
+}
