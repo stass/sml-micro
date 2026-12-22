@@ -13,15 +13,16 @@
    so no instance's lowering decides what another's sites pass.
 
    Invariants.  The environment maps each source variable in scope to the
-   operands of its leaves, so a variable bound to a variable or a
-   constant costs no binding.  Every type is spread by Mono's lookup at
-   the instance being lowered.  A [while] becomes a function lowered
-   inside the same instance, its variables taken as parameters as a
-   nested function's are.  A region is a name with no leaf: every
-   operation that names one names the innermost region open where it is
-   lowered, a call passes it exactly where its callee's type passes one,
-   and code takes a region parameter exactly where its type passes one,
-   a loop function where its body names the region open around it.
+   operands of its leaves, or, for a parameter given code and wherever nested
+   code captures it, to that code and the operands it holds, so a variable
+   bound to a variable or a constant costs no binding. Every type is spread by
+   Mono's lookup at the instance being lowered. A [while] becomes a function
+   lowered inside the same instance, its variables taken as parameters as a
+   nested function's are. A region is a name with no leaf: every operation
+   that names one names the innermost region open where it is lowered, a call
+   passes it exactly where its callee's type passes one, and code takes a
+   region parameter exactly where its type passes one, a loop function where
+   its body names the region open around it.
 
    Failure.  A refusal of the program raises [Refused], which [program]
    answers as an error; a state Mono or the match check already excluded
@@ -172,11 +173,21 @@ module Instance_var_map = Map.Make (struct
     match Value_var.compare a b with 0 -> Int.compare i j | order -> order
 end)
 
+(* What a source variable in scope is bound to: the operands of its leaves,
+   or, for a parameter its function is given code for, that code, with the
+   operands of what the code holds; nested code that captures the variable
+   binds it alike.  A variable that holds code has no operand of its own: it is
+   applied, or taken by nested code as what the code holds, and any other use
+   of it stops the build ([read_operands]). *)
+type bound =
+  | Operands of Core_ir.operand list
+  | Code of { code : Mono.fn_code; held : Core_ir.operand list }
+
 (* [place]: where the code being lowered stands, the body of the function
    instance being lowered or a value instance's definition in it, the one
    input to every question asked of Mono about its types and uses; [env]:
-   the operands of the leaves of each source variable in scope;
-   [instance_env]: those of each variable of a polymorphic local [val] in
+   what each source variable in scope is bound to;
+   [instance_env]: the operands of each variable of a polymorphic local [val] in
    scope, at each of its value instances (by Mono.value_number);
    [innermost]: the innermost region open, the nearest enclosing region
    block of the code being lowered or else the region it takes (a loop's
@@ -184,8 +195,8 @@ end)
 type cx = {
   state : state;
   place : Mono.place;
-  env : Core_ir.operand list Var_map.t;
-  instance_env : Core_ir.operand list Instance_var_map.t;
+  env : bound Var_map.t;
+  instance_env : bound Instance_var_map.t;
   innermost : open_region option;
 }
 
@@ -281,21 +292,63 @@ let declaration state span datatype =
   | Some declaration -> declaration
   | None -> Internal_error.at span "a datatype instance Mono did not declare"
 
-(* The captured variables of [captured] as parameters: each one's leaves at
-   the instance, as fresh variables named after it. *)
+(* What a function takes beside its own parameters: a captured variable, or a
+   code it is given.  [names] is what its text calls it, the variable or the
+   names its clauses give the one parameter, [bound] what they are bound to,
+   and [parameters] each value passed for it with the parameters of its
+   leaves: the variable, or what the code holds. *)
+type taken = {
+  names : Value_var.t list;
+  bound : bound;
+  parameters : (string * Core_name.var list) list;
+}
+
+(* Fresh parameters for what [code] holds. *)
+let held_parameters cx (code : Mono.fn_code) =
+  List.map
+    (fun ({ held_name; held_at; held_leaves } : Mono.held_value) ->
+      (held_name, List.map (fresh cx held_name held_at) held_leaves))
+    code.holds
+
+let parameters_of taken =
+  List.concat_map snd (List.concat_map (fun taken -> taken.parameters) taken)
+
+(* [names] bound to [code], with fresh parameters for what it holds. *)
+let code_taken cx names code =
+  let parameters = held_parameters cx code in
+  let held = operands (List.concat_map snd parameters) in
+  { names; bound = Code { code; held }; parameters }
+
+(* The captured variables [captured] as parameters: fresh variables for each
+   one's leaves at the instance, named after it. *)
 let capture_parameters cx captured =
   List.map
-    (fun var ->
-      let ty =
-        match Captures.binder_type cx.state.captures var with
-        | Some ty -> ty
-        | None ->
-            Internal_error.at (Value_var.span var)
-              "a captured variable with no binder"
-      in
-      let span = Value_var.span var in
-      (var, List.map (fresh cx (Value_var.name var) span) (leaves cx span ty)))
+    (fun variable ->
+      match Mono.code_in cx.place variable with
+      | Some code -> code_taken cx [ variable ] code
+      | None ->
+          let span = Value_var.span variable in
+          let ty =
+            match Captures.binder_type cx.state.captures variable with
+            | Some ty -> ty
+            | None ->
+                Internal_error.at span "a captured variable with no binder"
+          in
+          let name = Value_var.name variable in
+          let vars = List.map (fresh cx name span) (leaves cx span ty) in
+          {
+            names = [ variable ];
+            bound = Operands (operands vars);
+            parameters = [ (name, vars) ];
+          })
     captured
+
+(* [env] with what [taken] binds. *)
+let with_taken env taken =
+  List.fold_left
+    (fun env { names; bound; parameters = _ } ->
+      List.fold_left (fun env name -> Var_map.add name bound env) env names)
+    env taken
 
 (* The captures a function records of [captured], each a captured value's
    name with the parameters that stand for its leaves.  A value of no
@@ -318,17 +371,32 @@ let captures captured =
 
 (* [captures] of the variables of enclosing functions, as
    [capture_parameters] made them. *)
-let enclosing_captures captured =
-  captures (List.map (fun (var, vars) -> (Value_var.name var, vars)) captured)
+let enclosing_captures taken =
+  captures (List.concat_map (fun taken -> taken.parameters) taken)
 
 let lookup cx span var =
   match Var_map.find_opt var cx.env with
   | Some found -> found
   | None -> Internal_error.at span "a local variable out of scope"
 
-(* The operands of the variables [captured] that a nested function takes,
-   from [cx]. *)
-let pass_captures cx span captured = List.concat_map (lookup cx span) captured
+(* The operands that code taking the variables [captured] is passed for them
+   from [cx], in the order of the parameters [capture_parameters] makes of the
+   same list, which for a [fn] given as code is the order of what its code
+   holds. *)
+let pass_captures cx span captured =
+  List.concat_map
+    (fun var ->
+      match lookup cx span var with
+      | Operands found -> found
+      | Code { code = _; held } -> held)
+    captured
+
+(* The operands of the leaves of a variable whose value is read. *)
+let read_operands span = function
+  | Operands found -> found
+  | Code _ ->
+      Internal_error.at span
+        "a variable that holds code read other than by applying it"
 
 (* Constants *)
 
@@ -647,9 +715,9 @@ let field_pattern fields position =
 let rec bind_simple cx env (pat : Typed_tree.pat) found =
   match pat.desc with
   | Pat_wildcard -> env
-  | Pat_bind var -> Var_map.add var found env
+  | Pat_bind var -> Var_map.add var (Operands found) env
   | Pat_as { var; pat = inner } ->
-      bind_simple cx (Var_map.add var found env) inner found
+      bind_simple cx (Var_map.add var (Operands found) env) inner found
   | Pat_tuple parts ->
       let counts =
         List.map
@@ -816,6 +884,13 @@ let is_known_function cx var =
   | Known_function -> true
   | Polymorphic_value | Value -> false
 
+(* The code that [var] holds where [cx] stands, with the operands of what the
+   code holds, if it holds one. *)
+let code_of cx var =
+  match Var_map.find_opt var cx.env with
+  | Some (Code { code; held }) -> Some (code, held)
+  | Some (Operands _) | None -> None
+
 let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
     Core_ir.operand list =
   match exp.desc with
@@ -846,7 +921,17 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
                 (leaves cx exp.span range) primitive ~arg_ty:domain operand)
       | Variable _ | Tuple _ | Record _ | Constructed _ ->
           Internal_error.at exp.span "a primitive not of a function type")
-  | Fn rules -> lower_fn ~name ~placed:(Core_ir.heap cx.state.authority) cx builder exp rules
+  | Fn rules -> (
+      match Mono.code_at cx.state.mono cx.place exp.span with
+      | Some code ->
+          (* The call it is written in passes what the code holds, after its
+             arguments. *)
+          let name () = code.code_func in
+          ignore (fn_code ~name ~captured:code.captured cx exp rules);
+          []
+      | None ->
+          lower_fn ~name ~placed:(Core_ir.heap cx.state.authority) cx builder
+            exp rules)
   | Tuple parts -> List.concat (lower_each cx builder parts)
   | Record fields ->
       (* Lowered in source order, the order of evaluation, then laid out
@@ -950,7 +1035,7 @@ and lower_each cx builder exps =
 (* A variable in scope, or a top-level value as its constants. *)
 and lower_var cx (exp : Typed_tree.exp) var =
   match Var_map.find_opt var cx.env with
-  | Some found -> found
+  | Some bound -> read_operands exp.span bound
   | None -> (
       match Mono.classify cx.state.mono var with
       | Known_function ->
@@ -964,7 +1049,7 @@ and lower_var cx (exp : Typed_tree.exp) var =
               (var, Mono.value_number value)
               cx.instance_env
           with
-          | Some found -> found
+          | Some bound -> read_operands exp.span bound
           | None ->
               Internal_error.at exp.span "a value instance out of scope")
       | Value when bound_in_code cx var ->
@@ -1002,9 +1087,20 @@ and lower_list cx builder (exp : Typed_tree.exp) elements =
 and lower_apply ~name cx builder (exp : Typed_tree.exp) =
   let head, applied = spine exp [] in
   let result = leaves cx exp.span exp.ty in
+  let through_value () =
+    apply_values ~name ~written:(applied_head cx head) cx builder
+      (lower_exp cx builder head) applied
+  in
   match (head.desc, applied) with
   | Var var, _ when is_known_function cx var ->
       lower_call ~name cx builder exp head var applied
+  | Var var, first :: further -> (
+      match code_of cx var with
+      | None -> through_value ()
+      | Some code ->
+          apply_values ~name ~written:Core_ir.Function_value cx builder
+            (lower_code_call ~name cx builder head code first)
+            further)
   | Con con, [ (_, arg) ] ->
       construct ~name ~placed:(Core_ir.heap cx.state.authority) cx builder exp.span exp.ty con
         (lower_exp cx builder arg)
@@ -1023,8 +1119,20 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
       | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _
         | Parse _ ),
       _ ) ->
-      apply_values ~name ~written:(applied_head cx head) cx builder
-        (lower_exp cx builder head) applied
+      through_value ()
+
+(* [head], a variable that holds [code], which holds the operands [held],
+   applied by [node] to [arg]: a direct call of the code, which passes the
+   argument's leaves and then what the code holds. *)
+and lower_code_call ~name cx builder (head : Typed_tree.exp)
+    ((code : Mono.fn_code), held) ((node : Typed_tree.exp), arg) =
+  let arguments = lower_exp cx builder arg in
+  let called = signature cx head.span head.ty ~arguments:1 in
+  define cx builder name node.span
+    (leaves cx node.span node.ty)
+    (Core_ir.call cx.state.authority ~callee:code.code_func
+       ~region:(passed_region cx node.span called)
+       ~arguments:(arguments @ held) ~contract:None)
 
 (* How the locality rules read an application of [head], which is no
    [fun]: a [fn], placed or not, applied where it stands, or a name bound
@@ -1220,29 +1328,26 @@ and lower_one_argument_value ~name ~code_name cx builder
     block (fun builder -> apply inside builder (operands own))
   in
   let code =
-    push_code cx ~name:code_name ~wraps:None exp.span ~own ~captured:[]
+    push_code cx
+      ~name:(fun () -> Core_name.func cx.state.names code_name exp.span)
+      exp.span ~own ~captured:[]
       ~captures:[]
       ~signature:(signature cx exp.span exp.ty ~arguments:1)
       body
   in
   closure_of ~name ~placed:(Core_ir.heap cx.state.authority) cx builder exp.span exp.ty code []
 
-(* Closure code of its own, beside the other inner code of the instance
-   being lowered: [own] its own parameters, [captured] the parameters of
-   each capture in order, [captures] their records; [wraps] the known
-   function it passes them on to, where it is the last [fn] of that
-   function used as a value; [signature] the type of its closures, whose
-   results and marks it takes and which decides its region parameter;
-   [body] its body, given that parameter as the innermost open region. *)
-and push_code cx ~name ~wraps span ~own ~captured ~captures
+(* The code of a [fn], beside the other inner code of the instance being
+   lowered: [name] gives its name once its body is lowered, [own] its own
+   parameters, [captured] the parameters of each capture in order, [captures]
+   their records; [signature] the type of the [fn], whose results and marks
+   it takes and which decides its region parameter; [body] its body, given
+   that parameter as the innermost open region. *)
+and push_code cx ~name span ~own ~captured ~captures
     ~(signature : Core_type.function_type) body =
   let region = region_parameter cx span signature in
   let body = body (Option.map opening region) in
-  let code =
-    match wraps with
-    | None -> Core_name.func cx.state.names name span
-    | Some wraps -> Core_name.wrapper cx.state.names name span ~wraps
-  in
+  let code = name () in
   cx.state.inner_functions <-
     Core_ir.func cx.state.authority
       ~region
@@ -1603,8 +1708,9 @@ and contract cx span var used ~arguments =
       Some (signature cx span specified ~arguments).marks
 
 (* A known function applied to [applied]: with all its arguments, a direct
-   call that passes its own arguments, then the variables of enclosing
-   functions it uses, and applies the value it answers to the rest; with
+   call that passes its own arguments, less the [fn]s it gives as code, then
+   the variables of enclosing functions it uses, then what each code it gives
+   holds, and applies the value it answers to the rest; with
    fewer, a use of it as a value. *)
 and lower_call ~name cx builder (exp : Typed_tree.exp)
     (head : Typed_tree.exp) var applied =
@@ -1625,7 +1731,15 @@ and lower_call ~name cx builder (exp : Typed_tree.exp)
       | [] -> Internal_error.at exp.span "a call of no argument"
     in
     let own = List.concat (lower_each cx builder (List.map snd call_args)) in
-    let passed = pass_captures cx head.span captured in
+    let held =
+      List.concat_map
+        (fun ({ fn_code; _ } : Mono.given) ->
+          match fn_code with
+          | None -> []
+          | Some code -> pass_captures cx head.span code.captured)
+        (Mono.given callee)
+    in
+    let passed = pass_captures cx head.span captured @ held in
     let called = signature cx head.span head.ty ~arguments:arity in
     let result =
       define cx builder name call_node.span
@@ -1679,7 +1793,7 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
        of enclosing functions, then the arguments given before. *)
     let records = enclosing_captures enclosing @ captures held in
     let held = List.concat_map snd held in
-    let passed = List.concat_map snd enclosing in
+    let passed = parameters_of enclosing in
     let arrow = if j = 0 then head.ty else snd steps.(j - 1) in
     let signature = signature cx span arrow ~arguments:1 in
     let results = signature.results in
@@ -1698,7 +1812,14 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
                 ~arguments:(operands (held @ own @ passed))
                 ~contract:(contract cx span var head.ty ~arguments:arity)))
     in
-    push_code cx ~name:function_name ~wraps:(if j + 1 = arity then Some (Mono.func callee) else None) span ~own
+    (* The last [fn] of a function used as a value passes its arguments on. *)
+    let name () =
+      if j + 1 = arity then
+        Core_name.wrapper cx.state.names function_name span
+          ~wraps:(Mono.func callee)
+      else Core_name.func cx.state.names function_name span
+    in
+    push_code cx ~name span ~own
       ~captured:(passed @ held)
       ~captures:records ~signature body
   in
@@ -1723,7 +1844,7 @@ and lower_pat cx env ~read (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
       ( List.map
           (fun var -> Core_ir.Pat_bind { var; pattern = Pat_wildcard })
           vars,
-        Var_map.add var (operands vars) env )
+        Var_map.add var (Operands (operands vars)) env )
   | Pat_as { var; pat = inner } ->
       let inner_patterns, env = lower_pat cx env ~read inner in
       let bound =
@@ -1734,7 +1855,7 @@ and lower_pat cx env ~read (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
           (leaves cx pat.span pat.ty) inner_patterns
       in
       ( List.map snd bound,
-        Var_map.add var (operands (List.map fst bound)) env )
+        Var_map.add var (Operands (operands (List.map fst bound))) env )
   | Pat_literal literal ->
       ([ Pat_constant (literal_constant pat.span literal) ], env)
   | Pat_con { con; arg = _ } when is_bool con ->
@@ -1864,7 +1985,9 @@ and lower_bits cx env ~read (pat : Typed_tree.pat) (layout : Bit_pattern.t) subj
         let width = Bit_layout_check.static_width layout.schedule j in
         let field, bound = named field ~start ~width in
         let env =
-          Option.fold ~none:env ~some:(fun (var, leaves) -> Var_map.add var leaves env) bound
+          Option.fold ~none:env
+            ~some:(fun (var, leaves) -> Var_map.add var (Operands leaves) env)
+            bound
         in
         let after = Option.bind start (fun start -> Option.map (Int.add start) width) in
         (j + 1, after, env, field :: fields))
@@ -1885,37 +2008,53 @@ and lower_bits cx env ~read (pat : Typed_tree.pat) (layout : Bit_pattern.t) subj
 (* The rule of a match in [cx] whose patterns are [pats], one for each
    value matched: its guard and its body are each a block of its own. *)
 and lower_rule cx pats guard (body : Typed_tree.exp) : Core_ir.rule =
+  let patterns, env = rule_patterns cx pats guard body in
+  rule_of { cx with env } patterns guard body
+
+(* The patterns [pats] of a rule, and the environment of its guard and body. *)
+and rule_patterns cx pats guard body =
   let read = lazy (uses_in cx (Option.to_list guard @ [ body ])) in
-  let patterns, env = lower_pats cx cx.env ~read pats in
-  let lowered exp = block (fun builder -> lower_exp { cx with env } builder exp) in
-  let guard = Option.map (fun guard -> { Core_ir.test = lowered guard; gives = [] }) guard in
+  lower_pats cx cx.env ~read pats
+
+(* The rule of [patterns], whose guard and body are lowered in [cx]. *)
+and rule_of cx patterns guard (body : Typed_tree.exp) : Core_ir.rule =
+  let lowered exp = block (fun builder -> lower_exp cx builder exp) in
+  let guard =
+    Option.map (fun guard -> { Core_ir.test = lowered guard; gives = [] }) guard
+  in
   { patterns; guard; body = lowered body }
 
 (* The values [exps] name. *)
 and uses_in cx exps = Captures.named cx.state.captures exps
 
-(* [fn rules] as a function value: its code is a function of its own, closure
-   code, whose own parameters are the leaves of the argument and whose
-   captured ones are those of the variables of enclosing code it uses, in
-   the order they were bound; the [Fn] passes them from where it stands.
+(* [fn rules] as a function value: a closure of its code, which passes the
+   variables the code captures from where the [fn] stands. *)
+and lower_fn ~name ~placed cx builder (exp : Typed_tree.exp) rules =
+  let captured = Captures.of_fn cx.state.captures rules in
+  let code =
+    fn_code
+      ~name:(fun () -> Core_name.func cx.state.names name exp.span)
+      ~captured cx exp rules
+  in
+  closure_of ~name ~placed cx builder exp.span exp.ty code
+    (pass_captures cx exp.span captured)
+
+(* The code of [fn rules], a function of its own that [name] names: its own
+   parameters are the leaves of the argument and its captured ones those of
+   [captured], the variables of enclosing code it uses, in the order they were
+   bound.
    One rule of a simple pattern binds the argument directly; otherwise the
    body matches it against each rule in turn. *)
-and lower_fn ~name ~placed cx builder (exp : Typed_tree.exp) rules =
+and fn_code ~name ~captured cx (exp : Typed_tree.exp) rules =
   let domain =
     match Types.revealed_view exp.ty with
     | Function { domain; _ } -> domain
     | Variable _ | Tuple _ | Record _ | Constructed _ ->
         Internal_error.at exp.span "a fn not of a function type"
   in
-  let captured =
-    capture_parameters cx (Captures.of_fn cx.state.captures rules)
-  in
-  let records = enclosing_captures captured in
-  let env =
-    List.fold_left
-      (fun env (var, vars) -> Var_map.add var (operands vars) env)
-      Var_map.empty captured
-  in
+  let taken = capture_parameters cx captured in
+  let records = enclosing_captures taken in
+  let env = with_taken Var_map.empty taken in
   let signature = signature cx exp.span exp.ty ~arguments:1 in
   let results = signature.results in
   let one_simple =
@@ -1947,15 +2086,8 @@ and lower_fn ~name ~placed cx builder (exp : Typed_tree.exp) rules =
                    rules = List.map rule rules;
                  }))
   in
-  let code =
-    push_code cx ~name ~wraps:None exp.span ~own
-      ~captured:(List.concat_map snd captured)
-      ~captures:records ~signature body
-  in
-  let passed =
-    List.concat_map (fun (var, _) -> lookup cx exp.span var) captured
-  in
-  closure_of ~name ~placed cx builder exp.span exp.ty code passed
+  push_code cx ~name exp.span ~own ~captured:(parameters_of taken)
+    ~captures:records ~signature body
 
 (* [decs] in order, then [continue] in their scope; [whole] is the [let]
    whose value [continue] answers. *)
@@ -2057,29 +2189,24 @@ and bind_patterns cx builder ~whole bound continue =
    that names a region, and the self call and the loop's [region] field
    read the flag after the condition and the body are lowered. *)
 and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
-  let captured =
-    capture_parameters cx
-      (Captures.of_loop cx.state.captures ~condition ~body)
-  in
-  let records = enclosing_captures captured in
+  let captured = Captures.of_loop cx.state.captures ~condition ~body in
+  let taken = capture_parameters cx captured in
+  let records = enclosing_captures taken in
   let loop = Core_name.func cx.state.names "while" exp.span in
-  let parameters = List.concat_map snd captured in
+  let parameters = parameters_of taken in
   let loop_region =
     Option.map
       (fun _ -> opening (Core_name.region cx.state.authority cx.state.names Loop exp.span))
       cx.innermost
   in
-  let taken () =
+  let region_taken () =
     match loop_region with
     | Some opened when opened.named -> Some opened.region
     | Some _ | None -> None
   in
   let inside =
     entered cx
-      ~env:
-        (List.fold_left
-           (fun env (var, vars) -> Var_map.add var (operands vars) env)
-           Var_map.empty captured)
+      ~env:(with_taken Var_map.empty taken)
       ~innermost:loop_region
   in
   let again builder =
@@ -2089,7 +2216,8 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
         defined = [];
         computation =
           Core_ir.call cx.state.authority
-            ~callee:loop ~region:(taken ()) ~arguments:(operands parameters)
+            ~callee:loop ~region:(region_taken ())
+            ~arguments:(operands parameters)
             ~contract:None;
         span = exp.span;
       };
@@ -2105,7 +2233,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
                rules = bool_rules ~on_true:again ~on_false:(fun _ -> []);
              }))
   in
-  let region = taken () in
+  let region = region_taken () in
   cx.state.inner_functions <-
     Core_ir.func cx.state.authority
       ~region
@@ -2118,9 +2246,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
       ~annotations:[]
       ~body:loop_body
     :: cx.state.inner_functions;
-  let passed =
-    List.concat_map (fun (var, _) -> lookup cx exp.span var) captured
-  in
+  let passed = pass_captures cx exp.span captured in
   emit builder
     {
       defined = [];
@@ -2135,10 +2261,29 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
 
 (* Functions *)
 
-(* One instance's function: the leaves of its curried arguments, then
-   those of the variables of enclosing functions it uses.  One clause of
-   simple patterns binds its parameters directly; otherwise the body
-   matches the parameters against each clause in turn. *)
+(* The parameters that an instance given [given] is given code for. *)
+let codes_taken cx (given : Mono.given list) =
+  List.filter_map
+    (fun ({ parameter; leaf = _; fn_code } : Mono.given) ->
+      Option.map (code_taken cx parameter.names) fn_code)
+    given
+
+(* [each], one element for each leaf of the declared parameters of an instance
+   given [given], without those of the parameters given code. *)
+let value_leaves (given : Mono.given list) each =
+  let is_code leaf =
+    List.exists
+      (fun ({ parameter = _; leaf = at; fn_code } : Mono.given) ->
+        Int.equal at leaf && Option.is_some fn_code)
+      given
+  in
+  List.filteri (fun leaf _ -> not (is_code leaf)) each
+
+(* One instance's function: the leaves of its curried arguments that are
+   values, then those of the variables of enclosing functions it uses, then
+   what each code it is given holds.  One clause of simple patterns binds
+   its parameters directly; otherwise the body matches the parameters
+   against each clause in turn. *)
 let lower_function state instance : Core_ir.func =
   let binding = Mono.binding instance in
   let declared_at = Value_var.span binding.var in
@@ -2154,16 +2299,11 @@ let lower_function state instance : Core_ir.func =
   let captured =
     capture_parameters cx (Captures.of_function state.captures binding.var)
   in
-  let records = enclosing_captures captured in
-  let cx =
-    {
-      cx with
-      env =
-        List.fold_left
-          (fun env (var, vars) -> Var_map.add var (operands vars) env)
-          Var_map.empty captured;
-    }
-  in
+  let given = Mono.given instance in
+  let codes = codes_taken cx given in
+  let taken = captured @ codes in
+  let records = enclosing_captures taken in
+  let cx = { cx with env = with_taken Var_map.empty captured } in
   let first =
     match binding.clauses with
     | first :: _ -> first
@@ -2187,18 +2327,29 @@ let lower_function state instance : Core_ir.func =
             (fun env pat vars -> bind_simple cx env pat (operands vars))
             cx.env clause.desc.params own
         in
-        ( List.concat own,
+        let env = with_taken env codes in
+        ( value_leaves given (List.concat own),
           block (fun builder ->
               lower_exp { cx with env } builder clause.desc.clause_body) )
     | clauses ->
         let own =
-          List.concat_map
-            (fun (pat : Typed_tree.pat) ->
-              List.map (fresh cx "arg" pat.span) (leaves cx pat.span pat.ty))
-            first.desc.params
+          value_leaves given
+            (List.concat_map
+               (fun (pat : Typed_tree.pat) ->
+                 List.map (fresh cx "arg" pat.span) (leaves cx pat.span pat.ty))
+               first.desc.params)
         in
         let rule (clause : Typed_tree.clause Ast.node) : Core_ir.rule =
-          lower_rule cx clause.desc.params clause.desc.clause_guard clause.desc.clause_body
+          let { Typed_tree.params; clause_guard; clause_body; _ } =
+            clause.desc
+          in
+          let patterns, env =
+            rule_patterns cx params clause_guard clause_body
+          in
+          rule_of
+            { cx with env = with_taken env codes }
+            (value_leaves given patterns)
+            clause_guard clause_body
         in
         ( own,
           block (fun builder ->
@@ -2212,10 +2363,14 @@ let lower_function state instance : Core_ir.func =
   Core_ir.func cx.state.authority
     ~region
     ~name:(Mono.func instance)
-    ~parameters:(own @ List.concat_map snd captured)
+    ~parameters:(own @ parameters_of taken)
     ~captured:records
     ~results
-    ~marks:signature.marks
+    ~marks:
+      {
+        signature.marks with
+        parameter_marks = value_leaves given signature.marks.parameter_marks;
+      }
     ~annotations:
       (List.map
          (fun ({ desc; span } : Annotation.t Ast.node) : Core_ir.effect_annotation ->

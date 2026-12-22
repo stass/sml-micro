@@ -276,22 +276,31 @@ type t = {
   shapes : Shape_section.t;
   constants : string;
   classes : Container.process_class list;
-  functions_as_code : string option;  (* its instances, for the listing *)
+  functions_as_code : string option;  (* for the listing *)
 }
 
-(* The instances of the program with functions as code, or why there are
-   none, for the listing: nothing is compiled from them. *)
-let code_instances expansion mono = function
+(* The program with functions as code, made from the program as written
+   [mono], lowered and put to every check of a core program: its instances and
+   the checks' verdict on it, or why it has none, for the listing.  Nothing is
+   compiled from it. *)
+let functions_as_code expansion mono = function
   | Mono.Keep_closures -> None
   | Give_code -> (
-      let names, _ = Core_name.program_names () in
+      let names, authority = Core_name.program_names () in
       match
         Mono.with_code names Mono.chosen_figures
           ~expanded:(Combinator_expansion.expands expansion)
           mono
       with
-      | Ok coded -> Some (Mono.describe coded)
-      | Error error -> Some (Mono.describe_error error ^ "\n"))
+      | Error error -> Some ("refused: " ^ Mono.describe_error error ^ "\n")
+      | Ok coded ->
+          let verdict =
+            match lowered authority expansion coded with
+            | _ -> "checks: accepted\n"
+            | exception Stopped (Refused texts) ->
+                "checks: refused: " ^ String.concat "; " texts ^ "\n"
+          in
+          Some (Mono.describe coded ^ verdict))
 
 let compiled options ~entry ~path text =
   let names, authority = Core_name.program_names () in
@@ -301,7 +310,7 @@ let compiled options ~entry ~path text =
   let layout = Mono.layout mono in
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted, shapes = lowered authority expansion mono in
-  let functions_as_code = code_instances expansion mono options.closures in
+  let functions_as_code = functions_as_code expansion mono options.closures in
   let raised = raised options names layout (Locality_check.program accepted) in
   let decided_by bit_tests = decided bit_tests names raised in
   let built decided =
@@ -401,4 +410,4 @@ let listing t =
       ^
       match t.functions_as_code with
       | None -> ""
-      | Some instances -> "functions as code, not compiled:\n" ^ instances)
+      | Some program -> "functions as code, not compiled:\n" ^ program)

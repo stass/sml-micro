@@ -4,8 +4,9 @@
    the tuning benchmarks, whose calls that give a [fn] a census of the
    compiled programs listed; the [fn]s each figure declines; what a code
    holds and where the parameter it is given stands; that lowering finds the
-   instance each call was decided to call; and that the program as written has
-   no code in any key. *)
+   instance each call was decided to call; that the program as written has no
+   code in any key; the core programs lowered from small programs, whole; and
+   that the checks of a core program accept those of larger ones. *)
 
 let parse_exn ~path text =
   match Parse.program ~path text with
@@ -22,12 +23,18 @@ let checked_exn ?(path = "t") text =
           Alcotest.fail
             (String.concat "\n" (List.map Match_check.describe errors)))
 
+let lowered_exn authority expansion mono =
+  match Lower.program authority expansion mono with
+  | Ok program -> program
+  | Error error -> Alcotest.fail (Lower.describe_error error)
+
 let settled_exn = function
   | Ok mono -> mono
   | Error error -> Alcotest.fail (Mono.describe_error error)
 
-(* The program as written, and the one with functions as code. *)
-type settled = { as_written : Mono.t; coded : Mono.t }
+(* The program as written, and the one with functions as code, which [lower]
+   makes a core program. *)
+type settled = { as_written : Mono.t; coded : Mono.t; lower : unit -> string }
 
 let settled ?path ?(figures = Mono.chosen_figures) text =
   let checked = checked_exn ?path text in
@@ -44,14 +51,15 @@ let settled ?path ?(figures = Mono.chosen_figures) text =
          [ { qualifiers = []; name = "main" } ])
   in
   let expansion = Combinator_expansion.of_checked checked in
-  let names, _ = Core_name.program_names () in
+  let names, authority = Core_name.program_names () in
   let coded =
     settled_exn
       (Mono.with_code names figures
          ~expanded:(Combinator_expansion.expands expansion)
          as_written)
   in
-  { as_written; coded }
+  let lower () = Core_print.program (lowered_exn authority expansion coded) in
+  { as_written; coded; lower }
 
 let place (span : Span.t) =
   let text = Span.describe span in
@@ -90,7 +98,7 @@ let declined mono =
 let strings = Alcotest.(list string)
 
 let check_keys ?figures ?(gone = []) text expected =
-  let { as_written; coded } = settled ?figures text in
+  let { as_written; coded; lower = _ } = settled ?figures text in
   Alcotest.check strings "keys of the program as written" [] (keys as_written);
   Alcotest.check strings "keys" expected (keys coded);
   Alcotest.check strings "declined" gone (declined coded)
@@ -370,7 +378,7 @@ let rec calls coded main (exp : Typed_tree.exp) =
       Alcotest.fail "a call"
 
 let found () =
-  let { coded; as_written = _ } =
+  let { coded; _ } =
     settled
       ~figures:{ versions = 1; leaves = 4 }
       "fun ap (f : int -> int) = f 1\n\
@@ -397,7 +405,7 @@ let read_file path = In_channel.with_open_bin path In_channel.input_all
 let tuning name expected gone =
   Alcotest.test_case name `Quick (fun () ->
       let path = benchmark_path name in
-      let { coded; as_written = _ } = settled ~path (read_file path) in
+      let { coded; _ } = settled ~path (read_file path) in
       Alcotest.check strings "keys" expected (keys coded);
       Alcotest.check strings "declined" gone (declined coded))
 
@@ -445,6 +453,340 @@ let benchmarks =
       [];
   ]
 
+(* The core programs, worked out by hand: a code is direct code with its
+   argument and then what it holds, in the order those were bound; a call of
+   an instance passes its values and then what each code it gives holds; and
+   nested functions, a loop, a [fn] of a closure and a further code take what
+   a code holds as they take variables. *)
+let core_programs =
+  let case name text expected =
+    Alcotest.test_case name `Quick (fun () ->
+        Alcotest.(check string)
+          "the core program" expected
+          ((settled text).lower ()))
+  in
+  [
+    case "every use of a code"
+      {|fun each (f : int -> unit, n) =
+  let fun go i = if i < n then (f i; go (i + 1)) else () in go 0 end
+fun twice f 0 = f 0
+  | twice (g : int -> int) n = let val k = ref 0 val h = fn x => g (g x) in while !k < n do k := g (!k); h (!k) end
+fun never (_ : int -> int, x) = x : int
+fun both (f, n) = each (fn i => (f i; f i), n)
+fun main () = let val a = ref 1 val b = ref 2 val u = () val c = !a in
+  both (fn i => (u; a := !b - i), 3);
+  twice (fn x => x * c + 1) 5 + never (fn x => x + c, 1) end
+|}
+      {|fun main.0 () : (int) =
+  let a.10 : int ref = ref (1:int)
+  let b.11 : int ref = ref (2:int)
+  let c.12 : int = read a.10.0
+  let () = call both.2 (3:int, a.10, b.11)
+  let t.22 : int = call twice.4 (5:int, c.12)
+  let t.26 : int = call never.6 (1:int, c.12)
+  let t.27 : int = add@int t.22 t.26
+  in (t.27)
+fun fn.1 (i.15 : int, a.13 : int ref, b.14 : int ref) : () =
+  let t.16 : int = read b.14.0
+  let t.17 : int = sub@int t.16 i.15
+  let () = write a.13.0 t.17
+  in ()
+fun fn.3 (x.19 : int, c.18 : int) : (int) =
+  let t.20 : int = mul@int x.19 c.18
+  let t.21 : int = add@int t.20 1:int
+  in (t.21)
+fun fn.5 (x.24 : int, c.23 : int) : (int) =
+  let t.25 : int = add@int x.24 c.23
+  in (t.25)
+fun both.2 (n.31 : int, a.28 : int ref, b.29 : int ref) : () =
+  let () = call each.8 (n.31, a.28, b.29)
+  in ()
+fun fn.7 (i.34 : int, a.32 : int ref, b.33 : int ref) : () =
+  let () = call fn.1 (i.34, a.32, b.33)
+  let () = call fn.1 (i.34, a.32, b.33)
+  in ()
+fun twice.4 (arg.37 : int, c.35 : int) : (int) =
+  let t.59 : int = match (arg.37)
+    | 0:int =>
+      let t.39 : int = call fn.3 (0:int, c.35)
+      in (t.39)
+    | n.41 =>
+      let k.42 : int ref = ref (0:int)
+      let h.48 : (int -> int) = fn h.47 (c.35)
+      let () = call while.52 (c.35, n.41, k.42)
+      let t.57 : int = read k.42.0
+      let t.58 : int = call h.47 with h.48 (t.57)
+      in (t.58)
+  in (t.59)
+fun h.47 (x.44 : int, c.43 : int) : (int) =
+  let t.45 : int = call fn.3 (x.44, c.43)
+  let t.46 : int = call fn.3 (t.45, c.43)
+  in (t.46)
+fun while.52 (c.49 : int, n.50 : int, k.51 : int ref) : () =
+  let t.53 : int = read k.51.0
+  let t.54 : bool = lt@int t.53 n.50
+  let () = match (t.54)
+    | true =>
+      let t.55 : int = read k.51.0
+      let t.56 : int = call fn.3 (t.55, c.49)
+      let () = write k.51.0 t.56
+      let () = call while.52 (c.49, n.50, k.51)
+      in ()
+    | false =>
+      in ()
+  in ()
+fun never.6 (x.62 : int, c.60 : int) : (int) =
+  in (x.62)
+fun each.8 (n.66 : int, a.63 : int ref, b.64 : int ref) : () =
+  let () = call go.9 (0:int, a.63, b.64, n.66)
+  in ()
+fun go.9 (i.70 : int, a.67 : int ref, b.68 : int ref, n.69 : int) : () =
+  let t.71 : bool = lt@int i.70 n.69
+  let () = match (t.71)
+    | true =>
+      let () = call fn.7 (i.70, a.67, b.68)
+      let t.72 : int = add@int i.70 1:int
+      let () = call go.9 (t.72, a.67, b.68, n.69)
+      in ()
+    | false =>
+      in ()
+  in ()
+|};
+    (* Each instance calls its own code (seed: leave the code out of the key,
+       and both calls reach one instance). *)
+    case "two fns at one loop"
+      {|fun each (f : int -> unit, n) =
+  let fun go i = if i < n then (f i; go (i + 1)) else () in go 0 end
+fun main () = let val a = ref 0 val b = ref 0 in
+  each (fn i => a := i, 3); each (fn i => b := i, 3) end
+|}
+      {|fun main.0 () : () =
+  let a.7 : int ref = ref (0:int)
+  let b.8 : int ref = ref (0:int)
+  let () = call each.2 (3:int, a.7)
+  let () = call each.4 (3:int, b.8)
+  in ()
+fun fn.1 (i.10 : int, a.9 : int ref) : () =
+  let () = write a.9.0 i.10
+  in ()
+fun fn.3 (i.12 : int, b.11 : int ref) : () =
+  let () = write b.11.0 i.12
+  in ()
+fun each.2 (n.15 : int, a.13 : int ref) : () =
+  let () = call go.5 (0:int, a.13, n.15)
+  in ()
+fun each.4 (n.18 : int, b.16 : int ref) : () =
+  let () = call go.6 (0:int, b.16, n.18)
+  in ()
+fun go.5 (i.21 : int, a.19 : int ref, n.20 : int) : () =
+  let t.22 : bool = lt@int i.21 n.20
+  let () = match (t.22)
+    | true =>
+      let () = call fn.1 (i.21, a.19)
+      let t.23 : int = add@int i.21 1:int
+      let () = call go.5 (t.23, a.19, n.20)
+      in ()
+    | false =>
+      in ()
+  in ()
+fun go.6 (i.26 : int, b.24 : int ref, n.25 : int) : () =
+  let t.27 : bool = lt@int i.26 n.25
+  let () = match (t.27)
+    | true =>
+      let () = call fn.3 (i.26, b.24)
+      let t.28 : int = add@int i.26 1:int
+      let () = call go.6 (t.28, b.24, n.25)
+      in ()
+    | false =>
+      in ()
+  in ()
+|};
+    (* Each entry passes the refs it has (seed: pass what the code holds
+       reversed). *)
+    case "one fn, its function entered twice with different refs"
+      {|fun ap (f : int -> unit) = f 1
+fun move (a, b, u : unit) = ap (fn i => (u; a := !b + i))
+fun main () = let val a = ref 1 val b = ref 2 in
+  move (a, b, ()); move (b, a, ()) end
+|}
+      {|fun main.0 () : () =
+  let a.4 : int ref = ref (1:int)
+  let b.5 : int ref = ref (2:int)
+  let () = call move.1 (a.4, b.5)
+  let () = call move.1 (b.5, a.4)
+  in ()
+fun move.1 (a.6 : int ref, b.7 : int ref) : () =
+  let () = call ap.3 (a.6, b.7)
+  in ()
+fun fn.2 (i.10 : int, a.8 : int ref, b.9 : int ref) : () =
+  let t.11 : int = read b.9.0
+  let t.12 : int = add@int t.11 i.10
+  let () = write a.8.0 t.12
+  in ()
+fun ap.3 (a.13 : int ref, b.14 : int ref) : () =
+  let () = call fn.2 (1:int, a.13, b.14)
+  in ()
+|};
+    (* What each code holds follows in the order of the parameters (seed:
+       reverse the codes on one side, and the types still agree). *)
+    case "two codes in one call, a value between them"
+      {|fun ap (f : int -> int, n, g : int -> int) = f n + g 2
+fun main () = let val r = ref 3 val a = !r val b = a + 1 in
+  ap (fn x => x + a, 5, fn x => x * b) end
+|}
+      {|fun main.0 () : (int) =
+  let r.4 : int ref = ref (3:int)
+  let a.5 : int = read r.4.0
+  let b.6 : int = add@int a.5 1:int
+  let t.13 : int = call ap.3 (5:int, a.5, b.6)
+  in (t.13)
+fun fn.1 (x.8 : int, a.7 : int) : (int) =
+  let t.9 : int = add@int x.8 a.7
+  in (t.9)
+fun fn.2 (x.11 : int, b.10 : int) : (int) =
+  let t.12 : int = mul@int x.11 b.10
+  in (t.12)
+fun ap.3 (n.17 : int, a.14 : int, b.15 : int) : (int) =
+  let t.19 : int = call fn.1 (n.17, a.14)
+  let t.20 : int = call fn.2 (2:int, b.15)
+  let t.21 : int = add@int t.19 t.20
+  in (t.21)
+|};
+    (* Its parameter is a value, so the closure in the region holds one
+       function (seed: read the fn's own text alone, and it holds what the
+       code does). *)
+    case "a fn written with at"
+      {|fun ap (f : int -> int, n) = let fun h x = f x in
+  region r limit 1024 in let val g = (fn x => h x) at r in g n end end end
+fun main () = let val k = ref 1 val j = !k in ap (fn x => x + j, 2) end
+|}
+      {|fun main.0 () : (int) =
+  let k.3 : int ref = ref (1:int)
+  let j.4 : int = read k.3.0
+  let t.9 : (int -> int) = fn t.8 (j.4)
+  let t.10 : int = call ap.1 (t.9, 2:int)
+  in (t.10)
+fun t.8 (x.6 : int, j.5 : int) : (int) =
+  let t.7 : int = add@int x.6 j.5
+  in (t.7)
+fun ap.1 (f.11 : (int -> int), n.12 : int) : (int) =
+  let t.20 : int = region r.13 limit 1024
+    let g.18 : (int -> int) = fn g.17 (f.11) at r.13
+    let t.19 : int = call g.17 with g.18 (n.12)
+    in (t.19)
+  in (t.20)
+fun g.17 (x.15 : int, f.14 : (int -> int)) : (int) =
+  let t.16 : int = call h.2 (x.15, f.14)
+  in (t.16)
+fun h.2 (x.22 : int, f.21 : (int -> int)) : (int) =
+  let t.23 : int = call value f.21 (x.22)
+  in (t.23)
+|};
+    (* The leaf dropped is the one the parameter has among those of the
+       record. *)
+    case "a record parameter, a guard and values of several leaves"
+      {|fun ap {f : int -> int, m, n} = f m + n
+fun on f if f 0 > 1 = f 1
+  | on _ = 7
+fun main () = let val r = ref 3 val p = (!r, r) in
+  ap {m = 1, n = 2, f = fn x => x + #1 p + !(#2 p)} + on (fn x => x + #1 p) end
+|}
+      {|fun main.0 () : (int) =
+  let r.5 : int ref = ref (3:int)
+  let t.6 : int = read r.5.0
+  let t.13 : int = call ap.2 (1:int, 2:int, t.6, r.5)
+  let t.18 : int = call on.4 (t.6, r.5)
+  let t.19 : int = add@int t.13 t.18
+  in (t.19)
+fun fn.1 (x.9 : int, p.7 : int, p.8 : int ref) : (int) =
+  let t.10 : int = add@int x.9 p.7
+  let t.11 : int = read p.8.0
+  let t.12 : int = add@int t.10 t.11
+  in (t.12)
+fun fn.3 (x.16 : int, p.14 : int, p.15 : int ref) : (int) =
+  let t.17 : int = add@int x.16 p.14
+  in (t.17)
+fun ap.2 (m.23 : int, n.24 : int, p.20 : int, p.21 : int ref) : (int) =
+  let t.25 : int = call fn.1 (m.23, p.20, p.21)
+  let t.26 : int = add@int t.25 n.24
+  in (t.26)
+fun on.4 (p.27 : int, p.28 : int ref) : (int) =
+  let t.34 : int = match ()
+    |  if
+        let t.31 : int = call fn.3 (0:int, p.27, p.28)
+        let t.32 : bool = gt@int t.31 1:int
+        in (t.32)
+      =>
+      let t.33 : int = call fn.3 (1:int, p.27, p.28)
+      in (t.33)
+    |  =>
+      in (7:int)
+  in (t.34)
+|};
+    (* The call passes the region that is open, and a value instance has its
+       own code. *)
+    case "a code that takes a region, and one in a polymorphic value"
+      {|datatype list = Nil | Cons of int * list
+fun w (f : region -> int) = region r limit 64 in f r end
+fun ap (f : int -> int) = f 1
+fun main () = let val k = ref 5 val g = fn y => (ap (fn x => x + !k); y) in
+  w (fn s => case Cons (!k, Nil) at s of Cons (n, _) => n | Nil => 0)
+  + (if g true then g 1 else 0) end
+|}
+      {|datatype list.0 =
+  | Nil
+  | Cons of int, list.0
+fun main.0 () : (int) =
+  let k.7 : int ref = ref (5:int)
+  let g.16 : (bool -> bool) = fn g.15 (k.7)
+  let g.25 : (int -> int) = fn g.24 (k.7)
+  let t.32 : int = call w.2 (k.7)
+  let t.33 : bool = call g.15 with g.16 (true)
+  let t.35 : int = match (t.33)
+    | true =>
+      let t.34 : int = call g.24 with g.25 (1:int)
+      in (t.34)
+    | false =>
+      in (0:int)
+  let t.36 : int = add@int t.32 t.35
+  in (t.36)
+fun fn.3 (x.11 : int, k.10 : int ref) : (int) =
+  let t.12 : int = read k.10.0
+  let t.13 : int = add@int x.11 t.12
+  in (t.13)
+fun g.15 (y.9 : bool, k.8 : int ref) : (bool) =
+  let t.14 : int = call ap.4 (k.8)
+  in (y.9)
+fun fn.5 (x.20 : int, k.19 : int ref) : (int) =
+  let t.21 : int = read k.19.0
+  let t.22 : int = add@int x.20 t.21
+  in (t.22)
+fun g.24 (y.18 : int, k.17 : int ref) : (int) =
+  let t.23 : int = call ap.6 (k.17)
+  in (y.18)
+fun fn.1 region r.27 (k.26 : int ref) : (int) =
+  let t.28 : int = read k.26.0
+  let t.29 : list.0 = Cons (t.28, Nil) at r.27
+  let t.31 : int = match (t.29)
+    | Cons (n.30, _) =>
+      in (n.30)
+    | Nil =>
+      in (0:int)
+  in (t.31)
+fun w.2 (k.37 : int ref) : (int) =
+  let t.41 : int = region r.39 limit 64
+    let t.40 : int = call fn.1 (k.37) passing r.39
+    in (t.40)
+  in (t.41)
+fun ap.4 (k.42 : int ref) : (int) =
+  let t.44 : int = call fn.3 (1:int, k.42)
+  in (t.44)
+fun ap.6 (k.45 : int ref) : (int) =
+  let t.47 : int = call fn.5 (1:int, k.45)
+  in (t.47)
+|};
+  ]
+
 (* The sections and the listing of a build. *)
 let built options text =
   let made = function
@@ -454,6 +796,31 @@ let built options text =
   in
   let program = made (Driver.program options ~path:"t" text) in
   (Driver.sections program, made (Driver.listing program))
+
+(* The checks of a core program accept the one with functions as code: of the
+   end-to-end programs, few of which give code, and of the tuning benchmarks,
+   all of which do.  The differential test puts each of its programs to the
+   same checks. *)
+let accepted name text =
+  Alcotest.test_case name `Quick (fun () ->
+      let _, listing = built { Driver.chosen with closures = Give_code } text in
+      Alcotest.(check bool)
+        "accepted" true
+        (String.ends_with ~suffix:"\nchecks: accepted\n" listing))
+
+let corpus =
+  let end_to_end =
+    List.filter
+      (fun file -> Filename.check_suffix file ".sml")
+      (List.sort String.compare
+         (Array.to_list (Sys.readdir "end_to_end")))
+  in
+  List.map
+    (fun file -> accepted file (read_file ("end_to_end/" ^ file)))
+    end_to_end
+  @ List.map
+      (fun name -> accepted name (read_file (benchmark_path name)))
+      [ "life"; "fannkuch"; "mpuz"; "storage"; "bounce"; "knuth-bendix" ]
 
 (* The switch: the listing of a build that has it on ends with the instances
    the program with functions as code would have, said to be uncompiled, and
@@ -477,10 +844,12 @@ let switch () =
       "function main.0 = main";
       "function each.2 = each given f = fn.1 (t:3:42)";
       "function go.3 = go in each.2";
+      "checks: accepted";
     ]
     (List.filter
        (fun line ->
-         String.starts_with ~prefix:"functions as code" line
+         String.equal line "checks: accepted"
+         || String.starts_with ~prefix:"functions as code" line
          || String.starts_with ~prefix:"function " line)
        (String.split_on_char '\n' rest))
 
@@ -494,6 +863,8 @@ let () =
       ( "lookup",
         [ Alcotest.test_case "each call's instance is found" `Quick found ] );
       ("tuning benchmarks", benchmarks);
+      ("core programs", core_programs);
+      ("corpus", corpus);
       ( "switch",
         [ Alcotest.test_case "the listing of a build" `Quick switch ] );
     ]

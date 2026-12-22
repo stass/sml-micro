@@ -707,10 +707,13 @@ type build_refusal = Refusal_fails | Refusal_no_verdict
    the build: a generated program is written so that the front end and the
    locality check accept it, and every construct it uses compiles, so its
    refusal fails.  A program the evaluator stops at a region's end that
-   the build compiles fails either way: the locality check missed it. *)
+   the build compiles fails either way: the locality check missed it.  The
+   program with functions as code is lowered and validated beside each, an
+   internal error of the compiler if it is no core program. *)
 let check ?(refusal = Refusal_no_verdict) runner ~basis ty text =
   let oracle = oracle ~basis ty text in
-  match (oracle, Driver.program Driver.chosen ~path:"generated.sml" text) with
+  let options = { Driver.chosen with closures = Give_code } in
+  match (oracle, Driver.program options ~path:"generated.sml" text) with
   | _, Error (Internal why) -> fail "internal error of the compiler: %s" why
   | Build_fault _, Error (Refused _) -> Agreed "refused at build"
   | Build_fault why, Ok _ ->

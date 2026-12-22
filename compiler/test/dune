@@ -234,6 +234,7 @@
  (name test_functions_as_code)
  (modules test_functions_as_code)
  (deps
+  (glob_files end_to_end/*.sml)
   %{project_root}/bench/life/life.sml
   %{project_root}/bench/fannkuch/fannkuch.sml
   %{project_root}/bench/mpuz/mpuz.sml

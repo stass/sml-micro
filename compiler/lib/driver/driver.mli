@@ -53,10 +53,11 @@ type t
     [bit_tests] whether the rules of a match share the loads and content
     checks of bit patterns ([Shared], see Match_compile, or its off switch
     [Each_rule]), and
-    [closures] whether the program is also settled with functions as code
-    ([Give_code], see Mono, or its off switch [Keep_closures]): the listing
-    then shows its instances, and what is compiled is the program as written
-    either way. *)
+    [closures] whether the program is also lowered and checked with
+    functions as code ([Give_code], see Mono, or its off switch
+    [Keep_closures]): the listing then shows its instances and the checks'
+    verdict on it, and what is compiled is the program as written either
+    way. *)
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;

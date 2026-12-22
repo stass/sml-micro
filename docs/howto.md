@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `coalescing` + `closures`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Keep_moves`, `Keep_closures` (the default; `Give_code` adds the listing of the program w/ functions as code, compiled by nothing); combinator expansion has none: part of the core program)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `coalescing` + `closures`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Keep_moves`, `Keep_closures` (the default; `Give_code` lowers + checks the program w/ functions as code too, lists its instances + verdict, compiles nothing from it); combinator expansion has none: part of the core program)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -1466,7 +1466,13 @@ each test's comment names its seed).
   given; `Code_parameter` (which parameters take code, read from one
   function's text), `Captures` (what each fun, `fn`, `while` captures, read
   from text, shared by Mono + Lower), `Mono.decide` (the one place a call
-  gives code or a figure declines), `Mono.given` / `declined`; test
+  gives code or a figure declines), `Mono.given` / `declined`; Lower binds
+  a variable in scope to `Operands` or `Code` (`bound`): code is applied
+  (`lower_code_call`) or taken by nested code as the values it holds
+  (`capture_parameters`, `pass_captures`), any other read =
+  `read_operands`' internal error; a given `fn` lowers to no operand
+  (`fn_code`), its values follow the call's arguments (`lower_call`),
+  the instance drops its leaf (`given_parameters`); test
   `test/test_functions_as_code.ml` (keys as `FUNCTION FILE:LINE:COL`; reads
   the tuning programs of `bench/`, a data dir of the dune project).
   Trap: `Array.app` + `Array.tabulate` take code, `List.app`, `foldl`,
