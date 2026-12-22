@@ -34,6 +34,7 @@ module Nrf54l15Fuzz
   BUILD = "1234abcd"
   RESET_VALUE = "0123456789abcdef"
   EXECUTION = "fedcba9876543210"
+  NO_TOKEN = RunFormat::TOKEN_PLACEHOLDER
   LINE_BYTES = 64
   RUN_BYTES = 600
   FINDINGS = File.join(__dir__, "fuzz", "nrf54l15")
@@ -41,7 +42,7 @@ module Nrf54l15Fuzz
 
   module_function
 
-  def ready(reasons, watchdog = 0, build = BUILD) = "ready #{build} #{reasons} #{watchdog}\n"
+  def ready(reasons, watchdog = 0, build = BUILD, token = NO_TOKEN) = "ready #{build} #{reasons} #{watchdog} #{token}\n"
 
   def seeds
     ack = "ack #{RESET_VALUE}\n"
@@ -100,7 +101,8 @@ module Nrf54l15Fuzz
     ack = (at + 1...lines.size).find { lines[_1] == "ack #{RESET_VALUE}\n" } or raise Broken, "a start with no ack"
     after = (ack + 1...lines.size).find { ready_of(lines[_1]) } or raise Broken, "a start with no ready line after the ack"
     raise Broken, "a start line sent on line #{start_at}, not #{after}" unless start_at == after
-    raise Broken, "a start after #{lines[after].inspect}" unless lines[after] == ready("00000040")
+    # This runner loads no token, so the ready line's token decides nothing.
+    raise Broken, "a start after #{lines[after].inspect}" unless lines[after] == ready("00000040", 0, BUILD, lines[after].split[4])
 
     before = lines[0..after]
     refusals = lines[at..after].count { _1.match?(/\Arefused (checksum|form|watchdog)\n\z/) }
@@ -109,7 +111,7 @@ module Nrf54l15Fuzz
     raise Broken, "a start past the run's bound" if before.sum(&:bytesize) > RUN_BYTES
   end
 
-  def ready_of(line) = line.match?(/\Aready [0-9a-f]{8} [0-9a-f]{8} [01]\n\z/) ? line : nil
+  def ready_of(line) = line.match?(/\Aready [0-9a-f]{8} [0-9a-f]{8} [01] [0-9a-f]{16}\n\z/) ? line : nil
 
   def probe_rs!(input)
     version = ProbeRs.version(input)

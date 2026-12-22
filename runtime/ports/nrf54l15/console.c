@@ -16,14 +16,13 @@
  * no flush, no match and no read of the received count.  The console uses
  * no interrupt.
  *
- * The run format's lines are built from spec/run's tables (smlm_run.h):
- * each line's tag and each field's form and width come from there, so
- * nothing here restates them.  While a block is open every byte the writer
- * sends is added to the block's CRC-32, which the end line carries.  The
- * block is kept in memory startup neither copies nor clears, so a life
- * that re-enters the reset path, having marked the block for it, with no
- * reset recorded since, ends the block the earlier life opened; any other
- * boot finds no block open.
+ * The run format's lines are made by the writer every board shares
+ * (run_line.h); this file sends them and keeps the block.  While a block
+ * is open every byte sent is added to the block's CRC-32, which the end
+ * line carries.  The block is kept in memory startup neither copies nor
+ * clears, so a life that re-enters the reset path, having marked the block
+ * for it, with no reset recorded since, ends the block the earlier life
+ * opened; any other boot finds no block open.
  */
 
 #include <stddef.h>
@@ -304,241 +303,85 @@ smlm_nrf54l15_write(const char *bytes, size_t length)
 	return (true);
 }
 
-/* A line being built, at most the format's line length with its newline. */
-typedef struct line {
-	char			text[SMLM_RUN_LINE_BYTES];
-	size_t			length;
-	smlm_run_line_kind_t	kind;
-	uint8_t			fields;
-	bool			ok;
-} line_t;
-
-static void
-put(line_t *line, char c)
-{
-	if (line->length < sizeof(line->text))
-		line->text[line->length++] = c;
-	else
-		line->ok = false;
-}
-
-/* Starts a line of kind: its tag. */
-static line_t
-line_open(smlm_run_line_kind_t kind)
-{
-	smlm_run_line_kind_info_t info;
-	line_t line = { .kind = kind, .ok = smlm_run_line_kind_lookup(kind,
-	    &info) };
-
-	if (line.ok)
-		for (const char *c = info.tag; *c != '\0'; c++)
-			put(&line, *c);
-	return (line);
-}
-
-/*
- * The field's form, when it is the next field of the line being built;
- * else the line is marked not well formed.  A space parts the field from
- * what is before it; an untagged line's first field starts the line.
- */
-static smlm_run_form_info_t
-open_field(line_t *line, smlm_run_line_field_t field, smlm_run_form_t *form)
-{
-	smlm_run_line_field_info_t info;
-	smlm_run_form_info_t form_info = { 0 };
-
-	if (!smlm_run_line_field_lookup(field, &info) ||
-	    info.kind != line->kind || info.position != line->fields + 1 ||
-	    !smlm_run_form_lookup(info.form, &form_info)) {
-		line->ok = false;
-		return (form_info);
-	}
-	line->fields++;
-	*form = info.form;
-	if (line->length > 0)
-		put(line, ' ');
-	return (form_info);
-}
-
-/* Appends value as count lower-case hex digits. */
-static void
-put_hex(line_t *line, uint64_t value, uint8_t count)
-{
-	static const char digits[] = "0123456789abcdef";
-
-	if (count == 0 || count > 16) {
-		line->ok = false;
-		return;
-	}
-	for (int shift = 4 * (count - 1); shift >= 0; shift -= 4)
-		put(line, digits[(value >> shift) & 0xfu]);
-}
-
-/* A field of a hex form, at its form's count of digits, or a flag. */
-static void
-put_value(line_t *line, smlm_run_line_field_t field, uint64_t value)
-{
-	smlm_run_form_t form = 0;
-	smlm_run_form_info_t info = open_field(line, field, &form);
-
-	if (!line->ok)
-		return;
-	if (form == SMLM_RUN_FORM_FLAG)
-		put(line, value != 0 ? '1' : '0');
-	else
-		put_hex(line, value, info.digits);
-}
-
-/* A field of a word's form (a result or a refusal): the word itself. */
-static void
-put_word(line_t *line, smlm_run_line_field_t field, smlm_run_form_t want,
-    const char *word)
-{
-	smlm_run_form_t form = 0;
-
-	(void)open_field(line, field, &form);
-	if (!line->ok || form != want) {
-		line->ok = false;
-		return;
-	}
-	for (const char *c = word; *c != '\0'; c++)
-		put(line, *c);
-}
-
-/* A field of the text form: printable ASCII, at least one byte. */
-static void
-put_text(line_t *line, smlm_run_line_field_t field, const char *text)
-{
-	smlm_run_form_t form = 0;
-
-	(void)open_field(line, field, &form);
-	if (!line->ok || form != SMLM_RUN_FORM_TEXT || *text == '\0') {
-		line->ok = false;
-		return;
-	}
-	for (const char *c = text; *c != '\0'; c++) {
-		if (*c < 0x20 || *c > 0x7e)
-			line->ok = false;
-		put(line, *c);
-	}
-}
-
-/*
- * Ends the line with its newline and sends it whole, if well formed.
- */
+/* Sends a line the writer made; false when it made none. */
 static bool
-line_send(line_t *line)
+send(bool made, const smlm_run_text_t *text)
 {
-	put(line, '\n');
-	if (!line->ok)
-		return (false);
-	return (smlm_nrf54l15_write(line->text, line->length));
+	return (made && smlm_nrf54l15_write(text->bytes, text->length));
 }
 
+/* This runner loads no token, so the ready line carries the placeholder. */
 bool
 smlm_nrf54l15_write_ready(uint32_t build, smlm_nrf54l15_boot_t boot)
 {
-	line_t line = line_open(SMLM_RUN_LINE_KIND_READY);
+	smlm_run_text_t text;
 
-	put_value(&line, SMLM_RUN_LINE_FIELD_READY_BUILD, build);
-	put_value(&line, SMLM_RUN_LINE_FIELD_READY_REASONS, boot.reset_reasons);
-	put_value(&line, SMLM_RUN_LINE_FIELD_READY_WATCHDOG,
-	    boot.watchdog_running);
-	return (line_send(&line));
+	return (send(smlm_run_make_ready(&text, build, boot.reset_reasons,
+	    boot.watchdog_running, SMLM_RUN_TOKEN_PLACEHOLDER), &text));
 }
 
 bool
 smlm_nrf54l15_write_ack(uint64_t reset_value)
 {
-	line_t line = line_open(SMLM_RUN_LINE_KIND_ACK);
+	smlm_run_text_t text;
 
-	put_value(&line, SMLM_RUN_LINE_FIELD_ACK_RESET_VALUE, reset_value);
-	return (line_send(&line));
+	return (send(smlm_run_make_ack(&text, reset_value), &text));
 }
 
 bool
 smlm_nrf54l15_write_refused(smlm_run_refusal_t why)
 {
-	smlm_run_refusal_info_t info;
-	line_t line = line_open(SMLM_RUN_LINE_KIND_REFUSED);
+	smlm_run_text_t text;
 
-	if (!smlm_run_refusal_lookup(why, &info))
-		return (false);
-	put_word(&line, SMLM_RUN_LINE_FIELD_REFUSED_WHY, SMLM_RUN_FORM_REFUSAL,
-	    info.word);
-	return (line_send(&line));
+	return (send(smlm_run_make_refused(&text, why), &text));
 }
 
+/* Opens the block, so the begin line is its first bytes. */
 bool
 smlm_nrf54l15_write_begin(uint32_t build, uint64_t execution,
     uint32_t reset_reasons)
 {
-	line_t line = line_open(SMLM_RUN_LINE_KIND_BEGIN);
+	smlm_run_text_t text;
+	bool made = smlm_run_make_begin(&text, build, execution,
+	    reset_reasons);
 
-	put_value(&line, SMLM_RUN_LINE_FIELD_BEGIN_BUILD, build);
-	put_value(&line, SMLM_RUN_LINE_FIELD_BEGIN_EXECUTION, execution);
-	put_value(&line, SMLM_RUN_LINE_FIELD_BEGIN_REASONS, reset_reasons);
-	if (line.ok)
+	if (made)
 		block_write(SMLM_NRF54L15_BLOCK_OPEN, execution,
 		    smlm_run_crc_begin());
 	else
 		block_close();
-	return (line_send(&line));
+	return (send(made, &text));
 }
 
 bool
-smlm_nrf54l15_write_out(const char *text)
+smlm_nrf54l15_write_out(const char *message)
 {
-	line_t line = line_open(SMLM_RUN_LINE_KIND_OUT);
+	smlm_run_text_t text;
 
-	put_text(&line, SMLM_RUN_LINE_FIELD_OUT_TEXT, text);
-	return (line_send(&line));
+	return (send(smlm_run_make_out(&text, message), &text));
 }
 
 bool
 smlm_nrf54l15_write_trace(const uint8_t *record, size_t count)
 {
-	static const char digits[] = "0123456789abcdef";
-	smlm_run_form_t form = 0;
-	line_t line = line_open(SMLM_RUN_LINE_KIND_TRACE);
+	smlm_run_text_t text;
 
-	(void)open_field(&line, SMLM_RUN_LINE_FIELD_TRACE_RECORD, &form);
-	if (!line.ok || form != SMLM_RUN_FORM_RECORD || count == 0)
-		return (false);
-	for (size_t i = 0; i < count; i++) {
-		put(&line, digits[record[i] >> 4]);
-		put(&line, digits[record[i] & 0xfu]);
-	}
-	return (line_send(&line));
+	return (send(smlm_run_make_trace(&text, record, count), &text));
 }
 
 /*
- * The end line: the block's execution, the result's word and the status,
- * then the CRC-32 of every byte of the block before the checksum's digits,
- * this line's included.  The block is closed whether or not it is sent.
+ * The end line, with the open block's execution and CRC-32.  The block is
+ * closed before the line is sent, whether or not it is made, so the line's
+ * own bytes are not added to a block that has ended.
  */
 bool
 smlm_nrf54l15_write_end(smlm_run_result_t result, uint32_t status)
 {
-	smlm_run_result_info_t info;
-	smlm_run_form_t form = 0;
-	smlm_run_form_info_t sum;
-	line_t line = line_open(SMLM_RUN_LINE_KIND_END);
+	smlm_run_text_t text;
 	block_t block;
 	bool open = block_read(&block, SMLM_NRF54L15_BLOCK_OPEN);
 
 	block_close();
-	if (!open || !smlm_run_result_lookup(result, &info) ||
-	    (!info.status && status != 0))
-		return (false);
-	put_value(&line, SMLM_RUN_LINE_FIELD_END_EXECUTION, block.execution);
-	put_word(&line, SMLM_RUN_LINE_FIELD_END_RESULT, SMLM_RUN_FORM_RESULT,
-	    info.word);
-	put_value(&line, SMLM_RUN_LINE_FIELD_END_STATUS, status);
-	sum = open_field(&line, SMLM_RUN_LINE_FIELD_END_CHECKSUM, &form);
-	if (!line.ok || form != SMLM_RUN_FORM_WORD)
-		return (false);
-	put_hex(&line, smlm_run_crc_end(smlm_run_crc_add(block.crc,
-	    (const uint8_t *)line.text, line.length)), sum.digits);
-	return (line_send(&line));
+	return (open && send(smlm_run_make_end(&text, block.execution, result,
+	    status, block.crc), &text));
 }

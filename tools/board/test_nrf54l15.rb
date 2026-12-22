@@ -17,6 +17,7 @@ require_relative "fuzz_nrf54l15"
 class TestNrf54l15 < Minitest::Test
   BUILD = "e45ae48c"
   SOFT = Nrf54l15::SOFT_RESET
+  NO_TOKEN = RunFormat::TOKEN_PLACEHOLDER
   DEVICE = "d17205cdfd39d464"
   PROBE = "1366:1069:001057752740"
   CONFIG = Nrf54l15::Config.new(probe: PROBE, device: DEVICE, console: "/dev/null")
@@ -39,7 +40,7 @@ class TestNrf54l15 < Minitest::Test
       @clock = clock
       @queue = []
       @written = []
-      @on_reset = on_reset || ->(v) { "ack #{v}\n" + "ready #{BUILD} #{SOFT} 0\n" }
+      @on_reset = on_reset || ->(v) { "ack #{v}\n" + "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n" }
       @on_start = on_start || ->(e) { RunFormat.block(build: BUILD, execution: e, reasons: SOFT, result: "passed") }
       later(0, start)
     end
@@ -128,7 +129,7 @@ class TestNrf54l15 < Minitest::Test
   end
 
   def run_board(board: nil, tool: nil, config: CONFIG, run_class: Nrf54l15::Run, deadline: 10, ids: nil)
-    @board = board || Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0\n")
+    @board = board || Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n")
     @tool = tool || Tool.new(@log)
     ids = (ids || %w[1111111111111111 2222222222222222]).dup
     console = lambda do |_path|
@@ -185,21 +186,21 @@ class TestNrf54l15 < Minitest::Test
 
   def test_failed_carries_its_status
     on_start = ->(e) { block(e, result: "failed", status: "00000004") }
-    report = run_board(board: Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0\n", on_start:))
+    report = run_board(board: Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n", on_start:))
     assert_equal [:failed, 4], [report.outcome, report.status]
     assert_match(/^result: failed, status 00000004$/, Nrf54l15.describe(report))
   end
 
   def test_faulted_shows_its_record
     on_start = ->(e) { block(e, result: "faulted", body: ["out cfsr 00010000\n"]) }
-    report = run_board(board: Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0\n", on_start:))
+    report = run_board(board: Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n", on_start:))
     assert_equal :faulted, report.outcome
     assert_match(/^  out cfsr 00010000\\x0A$/, Nrf54l15.describe(report))
   end
 
   # ---- the run frame -------------------------------------------------------
 
-  def outcome_with(start: "ready #{BUILD} #{SOFT} 0\n", **replies)
+  def outcome_with(start: "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n", **replies)
     run_board(board: Board.new(@clock, start:, **replies)).outcome
   end
 
@@ -214,16 +215,16 @@ class TestNrf54l15 < Minitest::Test
   end
 
   def test_ready_line_inside_the_block_is_a_restart
-    on_start = ->(e) { block(e).lines.first + "ready #{BUILD} 00000080 0\n" }
-    report = run_board(board: Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0\n", on_start:))
+    on_start = ->(e) { block(e).lines.first + "ready #{BUILD} 00000080 0 #{NO_TOKEN}\n" }
+    report = run_board(board: Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n", on_start:))
     assert_equal :restart, report.outcome
-    assert_equal "ready #{BUILD} 00000080 0", report.shown.last.escaped
+    assert_equal "ready #{BUILD} 00000080 0 #{NO_TOKEN}", report.shown.last.escaped
   end
 
   def test_ready_after_ack_reporting_a_pin_reset_or_lockup_starts_nothing
     %w[00000001 00000080].each do |reasons|
-      on_reset = ->(v) { "ack #{v}\nready #{BUILD} #{reasons} 0\n" }
-      report = run_board(board: Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0\n", on_reset:))
+      on_reset = ->(v) { "ack #{v}\nready #{BUILD} #{reasons} 0 #{NO_TOKEN}\n" }
+      report = run_board(board: Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n", on_reset:))
       assert_equal :not_soft_reset, report.outcome
       assert_equal 1, @board.written.size
       assert_nil report.execution
@@ -231,20 +232,20 @@ class TestNrf54l15 < Minitest::Test
   end
 
   def test_queued_ready_lines_start_nothing_before_the_ack
-    start = "ready #{BUILD} #{SOFT} 0\n" * 2
-    on_reset = ->(v) { [1, "ack #{v}\nready #{BUILD} #{SOFT} 0\n"] }
+    start = "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n" * 2
+    on_reset = ->(v) { [1, "ack #{v}\nready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n"] }
     assert_equal :passed, run_board(board: Board.new(@clock, start:, on_reset:)).outcome
     assert_equal %i[reset start], @board.written.map { RunFormat.parse(_1.chomp).kind }
   end
 
   def test_watchdog_running_starts_nothing_and_the_board_shows_its_reset
-    on_reset = ->(v) { "ack #{v}\nready #{BUILD} #{SOFT} 1\n" }
-    board = Board.new(@clock, start: "ready #{BUILD} #{SOFT} 1\n", on_reset:)
-    board.later(5, "ready #{BUILD} 00000004 0\n")
+    on_reset = ->(v) { "ack #{v}\nready #{BUILD} #{SOFT} 1 #{NO_TOKEN}\n" }
+    board = Board.new(@clock, start: "ready #{BUILD} #{SOFT} 1 #{NO_TOKEN}\n", on_reset:)
+    board.later(5, "ready #{BUILD} 00000004 0 #{NO_TOKEN}\n")
     report = run_board(board:)
     assert_equal :watchdog_running, report.outcome
     assert_equal 1, board.written.size
-    assert_equal "ready #{BUILD} 00000004 0", report.shown.last.escaped
+    assert_equal "ready #{BUILD} 00000004 0 #{NO_TOKEN}", report.shown.last.escaped
   end
 
   def test_opening_failures
@@ -253,7 +254,7 @@ class TestNrf54l15 < Minitest::Test
     assert_equal :no_ack, outcome_with(on_reset: ->(_) { "ack 9999999999999999\n" })
     assert_equal :no_ready_after_ack, outcome_with(on_reset: ->(v) { "ack #{v}\n" })
     assert_equal :refused, outcome_with(on_reset: ->(_) { "refused checksum\n" })
-    assert_equal :other_build, outcome_with(on_reset: ->(v) { "ack #{v}\nready 00000000 #{SOFT} 0\n" })
+    assert_equal :other_build, outcome_with(on_reset: ->(v) { "ack #{v}\nready 00000000 #{SOFT} 0 #{NO_TOKEN}\n" })
     assert_equal :line_too_long, outcome_with(start: "x" * 300)
   end
 
@@ -273,7 +274,7 @@ class TestNrf54l15 < Minitest::Test
       good = block(e, body: ["out ok\n"])
       good.sub("out ok", "out\e[2Jk")
     end
-    report = run_board(board: Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0\n", on_start:))
+    report = run_board(board: Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n", on_start:))
     assert_equal :malformed, report.outcome
     assert_includes Nrf54l15.describe(report), "out\\x1B[2Jk"
     refute_includes Nrf54l15.describe(report), "\e"
@@ -292,7 +293,7 @@ class TestNrf54l15 < Minitest::Test
   end
 
   def test_disconnect_within_the_block
-    board = Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0\n", on_start: ->(e) { block(e).lines.first })
+    board = Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n", on_start: ->(e) { block(e).lines.first })
     def board.read(seconds) = (r = super) == "" && @written.size == 2 ? nil : r
     assert_equal :interrupted, run_board(board:).outcome
   end
@@ -361,7 +362,7 @@ class TestNrf54l15 < Minitest::Test
   # ---- failures past the refusals ------------------------------------------
 
   def test_console_failing_after_programming_keeps_what_was_attempted
-    board = Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0\n")
+    board = Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n")
     def board.write(_bytes) = raise(Errno::EIO)
     report = run_board(board:)
     assert_equal [:needs_hand, :verified, true],
@@ -395,11 +396,11 @@ class TestNrf54l15 < Minitest::Test
   end
 
   def test_refused_line_queued_before_the_reset_line_ends_nothing
-    assert_equal :passed, outcome_with(start: "refused checksum\nready #{BUILD} #{SOFT} 0\n")
+    assert_equal :passed, outcome_with(start: "refused checksum\nready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n")
   end
 
   def test_console_lost_before_the_start_line_has_its_own_reason
-    board = Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0\n", on_reset: ->(_) { "" })
+    board = Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n", on_reset: ->(_) { "" })
     def board.read(seconds) = @written.empty? ? super : nil
     assert_equal :console_lost, run_board(board:).outcome
   end
@@ -487,7 +488,7 @@ class TestNrf54l15 < Minitest::Test
 
   def test_seeded_opening_without_the_ack_is_caught
     opening = EagerOpening.new(build: BUILD, reset_value: "1111111111111111", execution: "2222222222222222")
-    sent = ["ready #{BUILD} #{SOFT} 0\n", "ready #{BUILD} #{SOFT} 0\n"].filter_map { opening.take(_1, false) }
+    sent = ["ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n", "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n"].filter_map { opening.take(_1, false) }
     refute_equal [:reset], sent.map { RunFormat.parse(_1.chomp).kind }, "the seed went unnoticed"
     assert_raises(RunFuzz::Broken) { Nrf54l15Fuzz.check(Nrf54l15Fuzz.seeds[1], Random.new(1), opening: EagerOpening) }
   end
@@ -502,7 +503,7 @@ class TestNrf54l15 < Minitest::Test
 
   def test_seeded_run_trusting_the_begin_line_is_caught
     on_start = ->(e) { RunFormat.block(build: BUILD, execution: e, reasons: "00000001", result: "passed") }
-    report = run_board(board: Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0\n", on_start:), run_class: TrustingRun)
+    report = run_board(board: Board.new(@clock, start: "ready #{BUILD} #{SOFT} 0 #{NO_TOKEN}\n", on_start:), run_class: TrustingRun)
     assert_equal :passed, report.outcome, "the seed went unnoticed"
   end
 

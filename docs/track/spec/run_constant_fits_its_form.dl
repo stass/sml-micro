@@ -1,0 +1,12 @@
+item(id: :run_constant_fits_its_form, title: "spec/run does not check that the token's placeholder fits the identifier form", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    spec/run's constant token_placeholder is what a built image holds in the load token's field
+    and what a ready line carries when no load gave one; the ready line spells it in the
+    identifier form's 16 hex digits. Nothing ties the constant to that width: a value of 2^64 or
+    more would make the runners' Ruby spell it in 17 digits (RunFormat::TOKEN_PLACEHOLDER) while
+    the firmware's C truncates it to 64 bits, and the two sides would disagree with no finding.
+    Add a constraint that the value fits the identifier form's digits, with a sample breaking it
+    alone.
+    """).
+}

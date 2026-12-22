@@ -68,13 +68,14 @@ bool	smlm_nrf54l15_write(const char *bytes, size_t length);
 
 /*
  * The run format's lines a boot writes outside any block: the ready line,
- * with the build identifier and what the boot found; and a body line of
+ * with the build identifier, what the boot found and the load token's
+ * placeholder, since this runner loads none; and a body line of
  * the test's own text (out), which before a start line is evidence only.
  * Each returns false when the line is not well formed or its transmit
  * failed.
  */
 bool	smlm_nrf54l15_write_ready(uint32_t build, smlm_nrf54l15_boot_t boot);
-bool	smlm_nrf54l15_write_out(const char *text);
+bool	smlm_nrf54l15_write_out(const char *message);
 
 /*
  * A body line of one trace record, its count bytes in hex: false, with

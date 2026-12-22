@@ -9,7 +9,8 @@
  * check value, two lines the runners' Ruby wrote as byte fixtures, every
  * single-byte change of a line refused, a line of a kind the runner does
  * not send refused, and the fuzz target's promises over its fixtures and
- * every committed finding.
+ * every committed finding; and the writer of the firmware's lines, each
+ * kind's bytes and the values it refuses.
  */
 
 #include <dirent.h>
@@ -172,6 +173,92 @@ test_fixtures_fuzz(smlm_unit_t *unit)
 	smlm_fuzz_run_line((const uint8_t *)start_fixture, LINE_BYTES);
 }
 
+/* Whether the writer made text and it is expected, byte for byte. */
+static bool
+made_as(bool made, const smlm_run_text_t *text, const char *expected)
+{
+	return (made && text->length == strlen(expected) &&
+	    memcmp(text->bytes, expected, text->length) == 0);
+}
+
+/*
+ * Each kind the firmware sends, as the writer makes it.  The expected
+ * lines are the runners' Ruby writer's (tools/board/run_format.rb) for
+ * the same values, which its reader parses; the end line's checksum is
+ * the CRC-32 of the whole block, its own bytes before the digits included.
+ */
+static void
+test_writer_lines(smlm_unit_t *unit)
+{
+	static const uint8_t record[] = { 0x00, 0xff, 0x7f };
+	const char *begin = "begin 1234abcd fedcba9876543210 00000004\n";
+	const char *out = "out hello, board\n";
+	smlm_run_text_t text;
+	smlm_run_crc_t block;
+
+	SMLM_CHECK(unit, made_as(smlm_run_make_ready(&text, 0x1234abcdu, 4,
+	    true, 0x9e3779b97f4a7c15u), &text,
+	    "ready 1234abcd 00000004 1 9e3779b97f4a7c15\n"));
+	SMLM_CHECK(unit, made_as(smlm_run_make_ready(&text, 0x1234abcdu, 4,
+	    false, SMLM_RUN_TOKEN_PLACEHOLDER), &text,
+	    "ready 1234abcd 00000004 0 0000000000000000\n"));
+	SMLM_CHECK(unit, made_as(smlm_run_make_ack(&text,
+	    0x0123456789abcdefu), &text, "ack 0123456789abcdef\n"));
+	SMLM_CHECK(unit, made_as(smlm_run_make_refused(&text,
+	    SMLM_RUN_REFUSAL_CHECKSUM), &text, "refused checksum\n"));
+	SMLM_CHECK(unit, made_as(smlm_run_make_out(&text, "hello, board"),
+	    &text, out));
+	SMLM_CHECK(unit, made_as(smlm_run_make_trace(&text, record,
+	    sizeof(record)), &text, "00ff7f\n"));
+	SMLM_CHECK(unit, made_as(smlm_run_make_begin(&text, 0x1234abcdu,
+	    0xfedcba9876543210u, 4), &text, begin));
+
+	block = smlm_run_crc_add(smlm_run_crc_begin(), (const uint8_t *)begin,
+	    strlen(begin));
+	block = smlm_run_crc_add(block, (const uint8_t *)out, strlen(out));
+	SMLM_CHECK(unit, made_as(smlm_run_make_end(&text, 0xfedcba9876543210u,
+	    SMLM_RUN_RESULT_FAILED, 42, block), &text,
+	    "end fedcba9876543210 failed 0000002a 9c03c2e6\n"));
+}
+
+/* Values not of their field's form make no line, and leave text empty. */
+static void
+test_writer_refuses(smlm_unit_t *unit)
+{
+	static const uint8_t record[] = { 0x00 };
+	char long_text[SMLM_RUN_LINE_BYTES];
+	smlm_run_text_t text;
+
+	memset(long_text, 'a', sizeof(long_text) - 1);
+	long_text[sizeof(long_text) - 1] = '\0';
+	SMLM_CHECK(unit, !smlm_run_make_out(&text, ""));
+	SMLM_CHECK(unit, !smlm_run_make_out(&text, "tab\there"));
+	SMLM_CHECK(unit, !smlm_run_make_out(&text, long_text));
+	SMLM_CHECK(unit, text.length == 0);
+	SMLM_CHECK(unit, !smlm_run_make_trace(&text, record, 0));
+	SMLM_CHECK(unit, text.length == 0);
+	SMLM_CHECK(unit, !smlm_run_make_refused(&text,
+	    (smlm_run_refusal_t)0));
+	SMLM_CHECK(unit, !smlm_run_make_end(&text, 1, SMLM_RUN_RESULT_PASSED,
+	    1, smlm_run_crc_begin()));
+	SMLM_CHECK(unit, text.length == 0);
+}
+
+/* A trace record of the most bytes a line carries fits; one more does not. */
+static void
+test_writer_line_bound(smlm_unit_t *unit)
+{
+	static const uint8_t record[SMLM_RUN_RECORD_BYTES + 1];
+	smlm_run_text_t text;
+
+	SMLM_CHECK(unit, smlm_run_make_trace(&text, record,
+	    SMLM_RUN_RECORD_BYTES));
+	SMLM_CHECK(unit, text.length == 2 * SMLM_RUN_RECORD_BYTES + 1);
+	SMLM_CHECK(unit, !smlm_run_make_trace(&text, record,
+	    SMLM_RUN_RECORD_BYTES + 1));
+	SMLM_CHECK(unit, text.length == 0);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_crc_check),
 	SMLM_UNIT_CASE(test_fixtures),
@@ -179,6 +266,9 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_not_a_runner_line),
 	SMLM_UNIT_CASE(test_findings_replay),
 	SMLM_UNIT_CASE(test_fixtures_fuzz),
+	SMLM_UNIT_CASE(test_writer_lines),
+	SMLM_UNIT_CASE(test_writer_refuses),
+	SMLM_UNIT_CASE(test_writer_line_bound),
 };
 
 int

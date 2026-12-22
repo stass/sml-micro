@@ -1,12 +1,12 @@
 # spec/run
 
-The console lines of a board run, shared by the RP2040's and the nRF54L15's runners and their test firmware: the line kinds with their tags, who writes each and where it stands, the fields of each line with their forms, the checksums and what each covers, the reader's bounds; and the reading the runner takes from the bytes that follow its start line, a result or the reason there is none. Run with `ruby -I tools/strata/lib spec/run/test_run.rb`.
+The console lines of a board run, shared by the RP2040's, the nRF54L15's and the Alif DevKit's runners and their test firmware: the line kinds with their tags, who writes each and where it stands, the fields of each line with their forms, the checksums and what each covers, the reader's bounds; and the reading the runner takes from the bytes that follow its start line, a result or the reason there is none. Run with `ruby -I tools/strata/lib spec/run/test_run.rb`.
 
-The program is `run.dl`; the cases are `cases/readings.dl`. Designs 23 and 24 keep the contract (what each line is for, when the runner sends its lines, what it reports); this specification is the one source of the lines' shapes, the checksum's parameters, the bounds and the order in which the reader's reasons are found. `tools/gen/gen.rb` renders the format's tables into `smlm_run.h` for the port's C; `tools/board/run_format.rb` reads the checked model when it loads, for the runners' Ruby, so neither side restates a tag, a width or a bound.
+The program is `run.dl`; the cases are `cases/readings.dl`. Designs 23, 24 and 25 keep the contract (what each line is for, when the runner sends its lines, what it reports); this specification is the one source of the lines' shapes, the checksum's parameters, the bounds and the order in which the reader's reasons are found. `tools/gen/gen.rb` renders the format's tables into `smlm_run.h` for the port's C; `tools/board/run_format.rb` reads the checked model when it loads, for the runners' Ruby, so neither side restates a tag, a width or a bound.
 
 ## Relations and the design they come from
 
-Part 1, the format: section 23, "Starting a run" and "What `make board` does on the RP2040"; section 24, "Console", "The result block" and "Starting a run".
+Part 1, the format: section 23, "Starting a run" and "What `make board` does on the RP2040"; section 24, "Console", "The result block" and "Starting a run"; section 25, "Console" and "One board".
 
 | Relation | Content |
 |---|---|
@@ -40,7 +40,8 @@ The checksum's value: a case says only whether an end line's checksum is the blo
 
 ## Choices this specification makes
 
-- **One line shape for both boards.** The ready line and the block's begin line carry the reset reasons as a 32-bit word and, on the ready line, whether a watchdog was found running; the nRF54L15's runner acts on them, the RP2040's reports them.
+- **One line shape for every board.** The ready line and the block's begin line carry the reset reasons as a 32-bit word and, on the ready line, whether a watchdog was found running; the nRF54L15's runner acts on them, the RP2040's reports them.
+- **Every ready line carries a load token,** 16 hex digits, last. A board whose runner loads no token (the RP2040, the nRF54L15) writes `token_placeholder` there, the value a built image holds in the token's field, so a ready line has one shape on every board and a runner that loads tokens never draws one a firmware could write unloaded. The reading compares no token: after the start line any ready line is a `restart`. Before it, which ready line starts a test is the runner's own flow.
 - **No byte count.** A block's bytes are bounded by `block_bytes`, and its checksum catches a dropped or inserted byte as it catches a changed one, so a count adds nothing the reader uses.
 - **The build identifier is a 32-bit word,** the width of the build identifier a trace's `init` record carries, so a run and its trace name a build alike.
 - **The first block decides.** The reader reads the first block after the start line, and a block of another build or execution is a reason there is no result, not a block to skip: a stale block before the right one gives no result, never a pass.
@@ -55,3 +56,4 @@ The checksum's value: a case says only whether an end line's checksum is the blo
 5. **Which block counts.** Design 24 reads "the first block after the start line" and lists "a stale block before the right one" among the runner's cases without saying its reading. Resolved: the first block decides, and a stale one gives no result (`other_execution`).
 6. **Widths.** Neither design gives the identifiers' widths or encodings. Chosen here: lower-case hex, 16 digits for an execution identifier and a reset value, 8 for the build identifier, reset reasons, a status and a checksum.
 7. **A trace record past the line's bound.** Design 24 makes a trace record of the scripted mode a line of hex digits within the block, and the format bounds every line by `line_bytes`, so a record past 127 bytes has no line; neither design said what such a record is. Resolved: `record_bytes` states the most a line carries, a firmware's build refuses an engine whose longest record (spec/trace's `fixed_record_bytes`, and an event record with its event) passes it, and a record line past the bound is read as any line past it (`long_record`).
+8. **The load token had no field.** Design 25 has every ready line carry the 64-bit load token that the runner writes into the image it loads, and the runner start a test only on a ready line with this load's token; the format had no field for it, and designs 23 and 24 load none. Resolved: a ready line's last field is the token, `token_placeholder` is the built value, which the RP2040's and the nRF54L15's firmware write; designs 23 and 24 say so. Which ready line starts a test stays the runners' flow, and after the start line every ready line is a `restart`, whatever its token.

@@ -71,6 +71,9 @@ module RunFormat
 
   ZERO_STATUS = "0" * DIGITS.fetch(:word)
 
+  # The load token a ready line carries from a firmware no load gave one.
+  TOKEN_PLACEHOLDER = format("%0*x", DIGITS.fetch(:identifier), CONSTANTS.fetch(:token_placeholder))
+
   # A line of the format: its kind's name and its fields' values by name.
   Line = Data.define(:kind, :values)
 

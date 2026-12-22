@@ -80,6 +80,7 @@ got(run: :after_end, ord: 3, kind: :ready).
 value(run: :after_end, ord: 3, field: :build, text: "1234abcd").
 value(run: :after_end, ord: 3, field: :reasons, text: "00000001").
 value(run: :after_end, ord: 3, field: :watchdog, text: "0").
+value(run: :after_end, ord: 3, field: :token, text: "0000000000000000").
 expected(run: :after_end, outcome: :passed).
 
 # A stale block, complete and checked, of an earlier execution.
@@ -131,7 +132,10 @@ value(run: :damaged, ord: 2, field: :status, text: "00000000").
 damaged(run: :damaged, ord: 2).
 expected(run: :damaged, outcome: :checksum).
 
-# A ready line inside the block: the board restarted during the test.
+# A ready line inside the block: the board restarted during the test. Its
+# load token is a load's, not the placeholder: the reading compares no
+# token, so a ready line after the start line is a restart whatever it
+# carries.
 run(id: :restart_inside, build: "1234abcd", execution: "00112233445566ff").
 got(run: :restart_inside, ord: 1, kind: :begin).
 value(run: :restart_inside, ord: 1, field: :build, text: "1234abcd").
@@ -143,6 +147,7 @@ got(run: :restart_inside, ord: 3, kind: :ready).
 value(run: :restart_inside, ord: 3, field: :build, text: "1234abcd").
 value(run: :restart_inside, ord: 3, field: :reasons, text: "00000008").
 value(run: :restart_inside, ord: 3, field: :watchdog, text: "0").
+value(run: :restart_inside, ord: 3, field: :token, text: "9e3779b97f4a7c15").
 got(run: :restart_inside, ord: 4, kind: :begin).
 value(run: :restart_inside, ord: 4, field: :build, text: "1234abcd").
 value(run: :restart_inside, ord: 4, field: :execution, text: "00112233445566ff").
@@ -160,6 +165,7 @@ got(run: :restart_before, ord: 1, kind: :ready).
 value(run: :restart_before, ord: 1, field: :build, text: "1234abcd").
 value(run: :restart_before, ord: 1, field: :reasons, text: "00000004").
 value(run: :restart_before, ord: 1, field: :watchdog, text: "0").
+value(run: :restart_before, ord: 1, field: :token, text: "0000000000000000").
 expected(run: :restart_before, outcome: :restart).
 
 # The firmware refused the start line.

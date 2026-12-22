@@ -85,8 +85,8 @@ class TestRun < Minitest::Test
   end
 
   def test_field_gap
-    assert_findings [[:field_gap, :ready, 4]],
-                    format_with(["kind: :ready, position: 3", "kind: :ready, position: 4"])
+    assert_findings [[:field_gap, :ready, 5]],
+                    format_with(["kind: :ready, position: 4", "kind: :ready, position: 5"])
   end
 
   def test_field_after_text

@@ -2892,8 +2892,8 @@ Run from repo root.
   (placement + ASSERTs) + `--orphan-handling=error` (every non-alloc
   section, `.symtab` etc. included, must be named in the script). Seed test
   `nrf54l15_seed_key_push` builds the EXCLUDE_FROM_ALL target w/
-  `seed_key_push.ld` and expects the ASSERT text. Lines from `smlm_run.h`
-  tables (tag, field order, digits), never literals.
+  `seed_key_push.ld` and expects the ASSERT text. Lines made by the shared
+  writer (`smlm_run_make_*`); console.c sends them + keeps the block.
 * nRF54L15 time + host loop: `clock.c` (GRTC counter via
   `SYSCOUNTER[GRTC_IRQ_GROUP]` = 2, masked active-request read; alarm =
   CC[1] on GRTC_2 IRQ; engine pointer; `post`; `init`/`init_scripted`/
@@ -3070,14 +3070,19 @@ Run from repo root.
   failing `runtime/cmake/c23_probe.c`; c-style.md "Language and
   compiler"); generated
   headers `DIR/runtime/<build>/gen/c/`.
-* Board run format (both boards' console lines): `spec/run` = one
+* Board run format (every board's console lines): `spec/run` = one
   source (tags, fields + forms, CRC-32 params, bounds, reader's reasons
   + ranks). C: `smlm_run.h` via `gen.rb c` (`smlm_tables`); CRC-32 +
   runner-line reader port-neutral in `runtime/src/run_line.c`
   (`smlm_run_lines`, freestanding; `smlm_run_take` over exactly
   `SMLM_RUN_RUNNER_LINE_BYTES`; host test `test_run_line`, libFuzzer
   `fuzz_run_line` in `make soak`, findings `runtime/test/fuzz/run_line/`);
-  the line writer is the nRF54L15 port's (console.c). Ruby: `tools/board/run_format.rb` loads
+  the line writer too, `runtime/src/run_write.c` (`smlm_run_make_<kind>`
+  fills an `smlm_run_text_t`; the port sends it; a line missing a field
+  of its kind is refused, so a field the spec gains fails `test_run_line`
+  until the writer gives it). Ready line ends w/ the load token; boards
+  whose runner loads none write `SMLM_RUN_TOKEN_PLACEHOLDER`
+  (Ruby `RunFormat::TOKEN_PLACEHOLDER`). Ruby: `tools/board/run_format.rb` loads
   the checked model at require (no generated Ruby): `parse`, `line`,
   `block`, `Reader` (`feed`/`finish` -> `Reading`; bounded: one line,
   block + run bytes; first reason by rank decides). Board text ->

@@ -1,0 +1,9 @@
+item(id: :run_writer_at_line, title: "The shared run-line writer has no maker for the at line", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    runtime/src/run_write.c makes every line kind the firmware sends except at, the progress
+    point a test reached (spec/run's point form), because no firmware writes one yet. A board
+    whose test reports progress points must get smlm_run_make_at in the shared writer, with its
+    host case in test_run_line, never a line built in the port.
+    """).
+}

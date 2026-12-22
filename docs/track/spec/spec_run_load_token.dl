@@ -1,5 +1,6 @@
 item(id: :spec_run_load_token, title: "spec/run's ready line has no field for the Alif DevKit's load token", severity: :medium) {
   tag(name: :spec).
+  closed(as: :done, note: "spec/run's ready line carries the token last, an identifier of 16 hex digits; the constant token_placeholder (0) is what a built image holds and what the RP2040's and nRF54L15's firmware write, since their runners load none (designs 23 and 24 say so); the reading compares no token, so a ready line after the start line is a restart whatever it carries (case restart_inside, with a load's token), and which ready line starts a test is the runners' flow (spec/run README, finding 8).").
   body(text: """
     Lagging spec: design 25 ("One board") has every ready line carry the load token, 64 bits
     drawn from the host's random source per load, and the runner start a test only on a ready

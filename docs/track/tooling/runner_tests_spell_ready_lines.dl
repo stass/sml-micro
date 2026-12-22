@@ -1,0 +1,11 @@
+item(id: :runner_tests_spell_ready_lines, title: "The nRF54L15 runner's tests spell the ready line by hand", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    tools/board/test_nrf54l15.rb writes about twenty ready lines as literal strings, and
+    tools/board/fuzz_nrf54l15.rb has its own ready helper and a regular expression for the
+    line's shape (ready_of), so every field spec/run's ready line gains is an edit at each of
+    them. RunFormat.line(:ready, ...) and RunFormat.parse already derive the shape from the
+    spec: one helper over RunFormat.line, and ready_of over RunFormat.parse, would make the next
+    field an edit of the spec and the values alone.
+    """).
+}

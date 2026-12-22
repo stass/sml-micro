@@ -6,8 +6,9 @@
 
 /*
  * The board firmware's side of the run format that is the same on every
- * board: the CRC-32 the format's checksums use, and the reader of the one
- * line a boot takes from its runner (a reset line or a start line).
+ * board: the CRC-32 the format's checksums use, the reader of the one
+ * line a boot takes from its runner (a reset line or a start line), and
+ * the writer of the lines the firmware sends.
  *
  * The runner's line arrives from the serial peer and is untrusted input.
  * It is always exactly SMLM_RUN_RUNNER_LINE_BYTES bytes, the length of
@@ -59,5 +60,35 @@ typedef struct smlm_run_taken {
 /* Reads the SMLM_RUN_RUNNER_LINE_BYTES bytes at line. */
 smlm_run_taken_t	smlm_run_take(
 			    const uint8_t line[static SMLM_RUN_RUNNER_LINE_BYTES]);
+
+/*
+ * A line the firmware sends: its bytes, the newline last, and their count,
+ * which is 0 for a line the writer refused to make.
+ */
+typedef struct smlm_run_text {
+	char	bytes[SMLM_RUN_LINE_BYTES];
+	size_t	length;
+} smlm_run_text_t;
+
+/*
+ * The writer: each function makes one kind's line into *text and returns
+ * true, or false, with text empty, when a value is not of its field's form
+ * (a refusal or result the tables lack, a status given with a result that
+ * has none, text that is empty or not printable, an empty trace record, or
+ * a line past the format's length).  smlm_run_make_end's block is the
+ * CRC-32 so far of the block's bytes sent before this line; the line's
+ * checksum adds its own bytes.
+ */
+bool	smlm_run_make_ready(smlm_run_text_t *text, uint32_t build,
+	    uint32_t reasons, bool watchdog, uint64_t token);
+bool	smlm_run_make_ack(smlm_run_text_t *text, uint64_t reset_value);
+bool	smlm_run_make_refused(smlm_run_text_t *text, smlm_run_refusal_t why);
+bool	smlm_run_make_begin(smlm_run_text_t *text, uint32_t build,
+	    uint64_t execution, uint32_t reasons);
+bool	smlm_run_make_out(smlm_run_text_t *text, const char *message);
+bool	smlm_run_make_trace(smlm_run_text_t *text, const uint8_t *record,
+	    size_t count);
+bool	smlm_run_make_end(smlm_run_text_t *text, uint64_t execution,
+	    smlm_run_result_t result, uint32_t status, smlm_run_crc_t block);
 
 #endif /* !SMLM_RUN_LINE_H */

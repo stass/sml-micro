@@ -30,6 +30,12 @@ constant(name: :block_bytes, value: 1048576).    # the most bytes from a begin l
 constant(name: :run_bytes, value: 4194304).      # the most bytes the reader takes after the start line
 constant(name: :point_chars, value: 32).         # the longest name of a progress point
 
+# The load token's placeholder: what a built image holds in the field a
+# load fills with its token, and so what a ready line carries when no
+# load gave the firmware a token. On a board whose runner loads no token,
+# every ready line carries it. A runner never draws it as a token.
+constant(name: :token_placeholder, value: 0).
+
 # CRC-32 as zlib and IEEE 802.3 compute it: reflected input and output,
 # the polynomial 0x04C11DB7 written reflected, all ones before and after.
 constant(name: :crc_polynomial, value: 0xEDB88320).
@@ -44,7 +50,7 @@ constant(name: :crc_check, value: 0xCBF43926).   # the CRC-32 of the nine bytes 
 
 relation form(name: symbol, digits: 0..64) lone per name.
 
-form(name: :identifier, digits: 16).  # a 64-bit value: an execution identifier, a reset value
+form(name: :identifier, digits: 16).  # a 64-bit value: an execution identifier, a reset value, a load token
 form(name: :word, digits: 8).         # a 32-bit value: a build identifier, reset reasons, a status, a checksum
 form(name: :flag, digits: 0).         # 0 or 1
 form(name: :result, digits: 0).       # the word of a result
@@ -126,6 +132,7 @@ relation field(kind: line_kind, position: 1..8, name: symbol, form: form)
 field(kind: :ready, position: 1, name: :build, form: :word).
 field(kind: :ready, position: 2, name: :reasons, form: :word).
 field(kind: :ready, position: 3, name: :watchdog, form: :flag).
+field(kind: :ready, position: 4, name: :token, form: :identifier).
 field(kind: :ack, position: 1, name: :reset_value, form: :identifier).
 field(kind: :refused, position: 1, name: :why, form: :refusal).
 field(kind: :begin, position: 1, name: :build, form: :word).

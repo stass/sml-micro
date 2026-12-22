@@ -157,7 +157,7 @@ class TestRunFormat < Minitest::Test
     assert_equal :no_block, read(block.sub("\n", "\r\n")).outcome
     assert_equal :malformed, read(block.sub("midpoint\n", "midpoint\r\n")).outcome
     assert_equal :malformed, read(block.sub(/\n\z/, "\r\n")).outcome
-    ready = "ready #{BUILD} 00000004 0\r\n"
+    ready = "ready #{BUILD} 00000004 0 #{RunFormat::TOKEN_PLACEHOLDER}\r\n"
     assert_equal :passed, read(ready + block).outcome
   end
 

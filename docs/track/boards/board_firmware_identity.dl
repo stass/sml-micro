@@ -1,4 +1,4 @@
-item(id: :board_firmware_identity, title: "The board firmware's build identifier and its line writer have no settled home", severity: :low) {
+item(id: :board_firmware_identity, title: "The board firmware's build identifier has no settled home", severity: :low) {
   tag(name: :tooling).
   body(text: """
     The nRF54L15 firmware's ready line carries a build identifier that its CMake sets to the first
@@ -7,11 +7,11 @@ item(id: :board_firmware_identity, title: "The board firmware's build identifier
     line names the loaded build; settle what the identifier is (a hash the build derives from the
     linked image's loadable bytes, or a word the runner reads from the ELF) when the runner lands,
     with tracker an547_script_build_id's trace identifier in mind, since spec/run gives both one
-    width. The run format's CRC-32 and the reader of the runner's line are port-neutral
-    (runtime/src/run_line.c); the C writer of the firmware's lines and the block's checksum still
-    live in the nRF54L15 port (runtime/ports/nrf54l15/console.c, over smlm_run.h). When the
-    RP2040's firmware writes the same lines, the writer moves beside the reader, one source both
-    ports compile, never a second copy.
+    width. The identifier is computed over the built image, the load token's placeholder
+    included, never over the bytes a load wrote. The run format's CRC-32, the reader of the
+    runner's line and the writer of the firmware's lines are port-neutral (runtime/src/run_line.c,
+    runtime/src/run_write.c, the library smlm_run_lines), for every board's firmware to link; the
+    nRF54L15's links it and keeps only its transport and its block.
     """).
   idea(name: :build_id_covers_every_input, claim: "A build identifier that is a hash over every build input (sources with the dirty state, flags, the linker script, the placement inputs) gives distinct identifiers to two firmware builds that differ only in the linker script or only in the placement list; building those two pairs settles it", verdict: :untested, evidence: "").
   idea(name: :banner_reads_back_configuration, claim: "A ready line that reports the configuration read back from the core's registers (cache enable bits, clock, vector table region) and the build's placement mode and dispatch strategy, which the runner compares with what it asked for, catches vendor startup code that changes cache or clock state behind the port; a seeded firmware whose startup re-enables the D-cache must be refused by the runner, and every board number records where code, heap and start maps live", verdict: :untested, evidence: "").
