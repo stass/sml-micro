@@ -23,7 +23,15 @@ item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", se
     twenty-four.sml line 37): design section 4 decides that float arithmetic gives IEEE 754's
     infinities and NaN and never faults, so the port divides as the SML does.
     Ported, each with its check value from the evaluator, the VM and native C in its ORIGIN.md:
-    Tak, Towers, Queens, Permute, List, Storage, Bounce, binary-trees, Richards.
+    Tak, Towers, Queens, Permute, List, Storage, Bounce, binary-trees, Richards, fannkuch,
+    Life, twenty-four, mpuz, Knuth-Bendix, Splay, psdes-random, stream-sieve, Sieve,
+    Mandelbrot, and four of our own: charger, control-loop, frame-decoder, md5.
+    The compiler has what the next ones need: DeltaBlue, Boyer, Crypto,
+    Havlak, NavierStokes, ui. Processes has no tuning family: tune message passing on
+    the protocol workloads, or add one (bench/README.md, the rule for later programs). Json, CBOR,
+    inflate and the frames of Ethernet wait for byte strings, the bit builders or bit parsing in
+    the compiled program; NBody, spectral-norm, CD and RayTrace for a square root
+    (float_square_root_name); pingpong, cml-sieve and ring for processes.
     make check C=bench-programs reruns every port on the evaluator (Tak excepted, too long
     there), the VM and native C and compares the check values. The differential runner caps a run at 2^20 fuel: Storage's
     collect-always run and binary-trees at N 10 pass it, and Tak at MLton's size, tak (33, 22,

@@ -3636,7 +3636,6 @@ Run from repo root.
   + entry in `PROGRAMS` (`bench/run.rb`) + status in `bench/README.md`;
   its group = already drawn there, else its family's, else drawn by that
   section's rule.
-  Object cap = 256 payload words (region for more).
 * **Time the benchmark set on a host** (`bench/run.rb`; tuning group unless
   `--group tuning,held-out`; held-out = whole group, wall time, mean only): after the steps
   above plus `cmake --build $BUILD/runtime/plain --target

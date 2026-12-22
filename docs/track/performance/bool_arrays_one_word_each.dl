@@ -1,0 +1,10 @@
+item(id: :bool_arrays_one_word_each, title: "An array of bool takes a word for each element", severity: :low) {
+  serves(criterion: "release targets hold").
+  body(text: """
+    An array of 5,000 bool in a region takes 20,000 bytes: region r limit 5200 around
+    Array.newIn (r, 5000, true) faults with RegionLimit, limit 20480 runs. An array of u8 of the
+    same length takes a byte for each element. A program's workaround is a u8 array of 0
+    and 1, which gives up the type. Found by porting Sieve (bench/sieve).
+    """).
+  idea(name: :pack_bool_as_u8, claim: "bool, and nullary enums of at most 256 constructors, stored one byte each in arrays and vectors by the u8 element steps cost no new instruction; settled by the size of the change to layout and lowering and the element steps' cost on a board, measured on a tuning program with an array of flags (queens)", verdict: :untested, evidence: "").
+}

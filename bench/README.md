@@ -90,7 +90,13 @@ on. The bytes and parsing, for example:
       98872f8230669567ef8af49f0474f7bf8ccdadf1 \
       'cbor json' 'ethernet-udp frame-decoder' inflate md5
 
-A program keeps its group when it is ported. The seed was fixed before
+The list was first drawn program by program. It was drawn again by family,
+with the same seed and before any drawn program was studied for speed, so
+the families were formed by people who knew the first outcome.
+
+A program keeps its group when it is ported. What a port of a held-out
+program shows about the language, such as a missing operation or an object's
+size, may be recorded, and is then measured on tuning programs. The seed was fixed before
 the list and its families were, but known while they were written. A program
 added later joins its family's group. New families are drawn the same way
 among themselves and move no program already in the table: one commit adds
@@ -140,8 +146,6 @@ plan whose features it needs, or what it waits on, until it is ported:
 - **M5**: heap data, closures and collection.
 - **square root**: waits on a Basis name for the square root (tracker
   `float_square_root_name`).
-- **M6**: arrays above the heap object cap of 256 payload words (design
-  section 6), which a port places in a region.
 - **M7**: bit syntax.
 - **M8**: processes and messages.
 - **license**: waits on the owner's decision about its source.
@@ -155,7 +159,7 @@ language, so a result compares across languages and implementations.
 |---|---|---|---|---|---|
 | Richards | Octane `richards.js` [P2], [P6]; AWFY's check values | BSD-3-Clause (V8 authors) | Records with mutable fields, dispatch over task kinds | ported | Written from `richards.js` |
 | DeltaBlue | AWFY [P1] | Refers to Wolczko's terms (see below) | Records, mutable fields, object identity, growable vectors | ready | Written from AWFY's ports |
-| Havlak | AWFY [P1] | MIT, Apache-2.0 | Growable vectors, sets and identity dictionaries grown past 256 elements | M6 | Written from AWFY's Java and C++ ports |
+| Havlak | AWFY [P1] | MIT, Apache-2.0 | Growable vectors, sets and identity dictionaries | ready | Written from AWFY's Java and C++ ports |
 | Json | AWFY [P1] | MIT | A 29 KB byte-string constant, byte access, parse errors as a result | M7 | Written from AWFY's ports |
 | CD | AWFY [P1] | MIT for `CD.java`; `cd/*.java` carry no notice (origin CDjs, *unverified*) | Doubles, square root, sine and cosine, red-black tree, vectors | square root | Written from AWFY's ports |
 | Bounce | AWFY [P1] | MIT | Records, closures over arrays, AWFY's integer random generator | ported | Written from AWFY's ports |
@@ -164,7 +168,7 @@ language, so a result compares across languages and implementations.
 | NBody | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, square root, records | square root | Written from AWFY's ports |
 | Permute | AWFY [P1] | MIT | Small arrays, recursion | ported | Written from AWFY's ports |
 | Queens | AWFY [P1] | MIT | Small arrays of booleans | ported | Written from AWFY's ports |
-| Sieve | AWFY [P1] | MIT | An array of 5,000 flags | M6 | Written from AWFY's ports |
+| Sieve | AWFY [P1] | MIT | An array of 5,000 flags | ported | Written from AWFY's ports |
 | Storage | AWFY [P1] | MIT | Allocation of a tree of arrays, random generator | ported | Written from AWFY's ports |
 | Towers | AWFY [P1] | MIT | Linked disks, recursion | ported | Written from AWFY's ports |
 
@@ -232,8 +236,8 @@ microcontroller user interface written in the language under test.
 |---|---|---|---|---|---|
 | Crypto | Octane `crypto.js` [P2] (Tom Wu's `jsbn`, RSA) | MIT-style, with the condition that redistributions keep the notice intact | Arrays of 28-bit digits; a double-precision quotient estimate in division | ready | Written from `crypto.js`, same digit size |
 | RayTrace | Octane `raytrace.js` [P2] (Adam Burmister) | Octane's BSD-3-Clause; the ray tracer's own terms are not stated (*unverified*, tracker `raytrace_original_terms`) | Doubles, square root, dispatch over shapes and materials | square root | Written from `raytrace.js` |
-| NavierStokes | Octane `navier-stokes.js` [P2] (Oliver Hunt) | MIT | Doubles in grids larger than the heap object cap | M6 | Written from `navier-stokes.js` |
-| ui | Ours | BSD-2-Clause | A widget tree, event dispatch, layout, rendering into a byte framebuffer | M6 | Written with the SMLMicro program |
+| NavierStokes | Octane `navier-stokes.js` [P2] (Oliver Hunt) | MIT | Doubles in large grids | ready | Written from `navier-stokes.js` |
+| ui | Ours | BSD-2-Clause | A widget tree, event dispatch, layout, rendering into a byte framebuffer | ready | Written with the SMLMicro program |
 
 The `ui` benchmark is specified when it is written: it delivers a recorded
 stream of input events to a small widget tree, lays the tree out, tracks
@@ -266,7 +270,7 @@ and wire formats.
 | charger | Ours | BSD-2-Clause | A battery charger's state machine: a datatype of states, debounced inputs, timers | ported | Written with the SMLMicro program |
 | frame-decoder | Ours, after RFC 1662 framing | BSD-2-Clause | Byte arrays, byte stuffing, CRC-16, a decoder fed one byte at a time | ported | Written with the SMLMicro program |
 | md5 | Ours, from RFC 1321's description of the algorithm; not from its reference code, nor from MLton's `md5.sml`, whose header states no license | BSD-2-Clause | 32-bit word operations over bytes, tables of constants | ported | Written with the SMLMicro program |
-| inflate | RFC 1951; `puff` [P7] | zlib for `puff` | Bit-level reading, Huffman tables, an output buffer larger than the heap object cap, in a region | M7 | `puff.c`, its `longjmp` exit on short input replaced by a status return like the SMLMicro port's `result`, and marked as altered as its license requires |
+| inflate | RFC 1951; `puff` [P7] | zlib for `puff` | Bit-level reading, Huffman tables, a large output buffer | M7 | `puff.c`, its `longjmp` exit on short input replaced by a status return like the SMLMicro port's `result`, and marked as altered as its license requires |
 
 Open decision (tracker `bench_set_ports`): the C baseline of the message
 workloads. WebAssembly interpreters run one thread, so the C version is a
@@ -288,9 +292,8 @@ Design section 16 gives the rules; these are the mappings that recur:
   return; the C version returns the same status.
 - Object identity, which SMLMicro does not offer, becomes an integer id
   field; AWFY's identity dictionaries already hash such an integer.
-- An array or growable vector that can pass 256 payload words lives in a
-  region (design sections 5 and 6), or is chunked where the benchmark's
-  structure gives no scope for a region.
+- An array lives on the heap, whatever its length, as in the source program.
+  A region holds data only where a benchmark is about regions.
 - Problem sizes on a board fit the benchmark app's reservations there. Where the
   suite has a check value at that size, it is checked; otherwise the
   reference evaluator, the compiled program and the C version must agree
@@ -325,7 +328,5 @@ None of them is a request for new language work.
 - No reference identity and no polymorphic equality: DeltaBlue and Havlak
   compare objects by identity, and Life compares pairs with `=`; ports add
   ids or write the equality out.
-- Heap objects of at most 256 payload words: Havlak, Sieve, NavierStokes
-  and inflate need regions for their large arrays.
 - No mutable global state: AWFY's shared constants become top-level
   constants or are passed along.
