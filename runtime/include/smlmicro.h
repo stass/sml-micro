@@ -149,6 +149,9 @@ struct smlm_config {
  * decreases; alarm(at) arranges for smlm_request_stop() once the clock
  * reaches at, and SMLM_NEVER disarms it.  trace() and poll() serve trace
  * builds and may be null; trace() keeps SMLM_TRACE_SINK_RESERVE bytes.
+ * poll() is called before each poll of the stop flag, inside a turn too, with
+ * the fuel that the run has spent; it may request a stop, and must not read
+ * the engine or its apps, whose state inside a turn is out of date.
  * The engine copies the structure at smlm_init() and keeps ctx without ever
  * following it.
  */
@@ -312,7 +315,12 @@ smlm_err	smlm_start(smlm_engine_t *e);
  */
 smlm_result_t	smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline);
 
-/* Sets the stop flag: a run in progress returns at its next poll. */
+/*
+ * Asks for a return to the host by setting the stop flag.  Once the request is
+ * visible to the engine's thread, a run in progress returns at its next poll,
+ * inside a turn or between two, and a later run at its first; a run that
+ * returns for another reason before that consumes the request all the same.
+ */
 void		smlm_request_stop(smlm_engine_t *e);
 
 /*

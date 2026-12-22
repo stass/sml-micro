@@ -263,7 +263,8 @@ target_include_directories(smlm_sched_vectors INTERFACE
 # (make sets it under its BUILD, shared by every runtime build).
 set(smlm_trace_rows Sched_witness_grants Sched_witness_deadline
     Sched_witness_alarm Sched_broken_overdraw_deadline
-    Sched_broken_slot_passed_over_16 Sched_owes_short_grant)
+    Sched_broken_slot_passed_over_16 Sched_owes_short_grant
+    Sched_witness_window)
 set(smlm_tla_dir ${CMAKE_CURRENT_BINARY_DIR}/tla)
 set(smlm_traces_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/traces)
 list(TRANSFORM smlm_trace_rows APPEND .cfg OUTPUT_VARIABLE smlm_trace_cfgs)
@@ -341,7 +342,10 @@ foreach(seed_case IN ITEMS
     "charge_after|test_sched|share_128_256|${smlm_sched_miss}"
     "no_period|test_sched|period_144|${smlm_sched_miss}"
     "ignore_waiting|test_sched|remainder_two_procs|${smlm_sched_miss}"
-    "no_poll|test_sched|share_128_256|${smlm_sched_hand_out}"
+    "beyond_credit|test_sched|share_128_256|${smlm_sched_hand_out}"
+    "short_hand_out|test_sched|FAIL test_one_call_a_turn|${smlm_sched_check}"
+    "stop_settles|test_sched|FAIL test_stopped_worker|${smlm_sched_check}"
+    "stop_polls_again|test_sched|FAIL test_stopped_worker|${smlm_sched_check}"
     "ring_from_zero|test_sched|explore_both|${smlm_sched_miss}"
     "no_carry|test_sched|explore_caps|${smlm_sched_miss}"
     "ended_waits|test_sched|explore_procs|${smlm_sched_miss}"
@@ -952,6 +956,7 @@ target_link_libraries(smlm_container_samples PRIVATE smlmicro smlm_tables)
 target_link_libraries(test_container PRIVATE smlm_container_samples)
 target_link_libraries(test_load PRIVATE smlm_container_samples)
 target_link_libraries(test_run PRIVATE smlm_container_samples)
+target_link_libraries(test_turn PRIVATE smlm_container_samples)
 target_compile_definitions(test_container PRIVATE
     "SMLM_FUZZ_CONTAINER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/container\""
     "SMLM_EMPTY_IMAGE_HEX=\"${smlm_root}/spec/bytes/empty_image.hex\"")
@@ -1092,6 +1097,33 @@ if(SMLM_SANITIZE)
 	set_tests_properties(test_run_worker_double PROPERTIES
 	    ENVIRONMENT "${sanitizer_env}")
 endif()
+
+# The seeded faults of a turn as one call: test_turn over a runtime archive
+# compiled with one fault, which passes only if the named case fails on a check
+# of test_turn.c: a window wider than POLL, and an alarm armed only once the
+# first call has returned.
+foreach(seed_case IN ITEMS
+    "FUEL_WINDOW_SEED_WIDE|test_polls_of_a_turn"
+    "ENGINE_SEED_ARM_LATE|test_alarm_in_a_call")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed_macro)
+	list(GET seed_case 1 case)
+	string(TOLOWER "${seed_macro}" seed)
+	set(name test_turn_${seed})
+	smlm_runtime_archive(smlmicro_${seed} ${SMLM_DISPATCH_DEFINITION}
+	    SMLM_${seed_macro})
+	add_executable(${name} test_turn.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_container_samples smlm_trace_readers smlmicro_${seed})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*test_turn\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
 
 # The seeded faults of the engine's trace (src/engine.c): test_run's
 # test_trace_records over a runtime archive compiled with one fault, which

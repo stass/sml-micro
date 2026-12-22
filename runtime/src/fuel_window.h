@@ -72,7 +72,13 @@ smlm_fuel_window_fill(smlm_fuel_reserve_t *reserve, uint32_t left)
 {
 	smlm_fuel_window_t window;
 
-	window.window_only = left < SMLM_ISA_POLL ? left : SMLM_ISA_POLL;
+#ifdef SMLM_FUEL_WINDOW_SEED_WIDE
+	const uint32_t widest = 2 * SMLM_ISA_POLL;
+#else
+	const uint32_t widest = SMLM_ISA_POLL;
+#endif
+
+	window.window_only = left < widest ? left : widest;
 	reserve->reserve_only = left - window.window_only;
 	return (window);
 }
@@ -126,7 +132,8 @@ smlm_fuel_window_left(smlm_fuel_window_t window,
  * price, since no step costs more than a full one.  A draw pays nothing:
  * the step is paid from the new window, as at the beginning of a call.
  *
- * Seeded faults (test/CMakeLists.txt): SMLM_FUEL_WINDOW_SEED_NO_POLL fills the
+ * Seeded faults (test/CMakeLists.txt): SMLM_FUEL_WINDOW_SEED_WIDE fills a
+ * window with twice SMLM_ISA_POLL, _NO_POLL fills the
  * window without a poll, _POLL_TOO_DEAR polls for a price the call cannot
  * pay, _DROP_REST drops what the old window held, _DRAW_PAYS takes the price
  * from the new window and _STOP_PAID takes it before it answers stopped.

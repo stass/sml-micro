@@ -14,10 +14,15 @@
  * functions below change the state as one step says, and smlm_sched_run()
  * strings them together with the calls to the edge.
  *
+ * A hand-out is everything its worker may spend at that moment, so a turn is
+ * one call of its worker unless the grant, a stop or the worker's own answer
+ * cuts it.  The worker polls for a stop inside the call, after each POLL of
+ * fuel or less; the scheduler knows nothing of where.
+ *
  * The mandatory queue holds no turn and no credit: its tranches are handed
- * at most POLL and what is left of the grant and move no book and no
- * cursor, so they are paid from the grant alone and never wait for an
- * app's fuel or the service allowance.  While it has work the turn in
+ * what is left of the grant and move no book and no cursor, so they are paid
+ * from the grant alone and never wait for an app's fuel or the service
+ * allowance.  While it has work the turn in
  * flight is left as it is and judged once on the state the tranches leave
  * ("The turn is judged when it is next"): a worker that waited passes the
  * turn's remainder (PASS) or the turn ends (END) only then.
@@ -58,8 +63,12 @@
  * SMLM_SCHED_SEED_CHARGE_AFTER charges the books after each call instead
  * of lending the credit at dispatch, SMLM_SCHED_SEED_NO_PERIOD ignores a
  * later period, SMLM_SCHED_SEED_IGNORE_WAITING keeps a slot that waits
- * ready and in the turn, SMLM_SCHED_SEED_NO_POLL hands out more than
- * POLL, SMLM_SCHED_SEED_RING_FROM_ZERO breaks the tie between eligible
+ * ready and in the turn, SMLM_SCHED_SEED_SHORT_HAND_OUT hands out at most 32
+ * fuel, so that a turn takes several calls, SMLM_SCHED_SEED_BEYOND_CREDIT
+ * hands a turn's worker what is left whatever its credit,
+ * SMLM_SCHED_SEED_STOP_SETTLES observes and ends the turn of a worker that
+ * was stopped, SMLM_SCHED_SEED_STOP_POLLS_AGAIN goes on to the run's own poll
+ * after one, SMLM_SCHED_SEED_RING_FROM_ZERO breaks the tie between eligible
  * apps by the app's index instead of the ring cursor,
  * SMLM_SCHED_SEED_NO_CARRY drops the deficit a round adds to,
  * SMLM_SCHED_SEED_ENDED_WAITS takes a worker that ended for one that
@@ -104,14 +113,14 @@ static bool		 eligible(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
 static bool		 first_ready(const smlm_sched_rotation_t *r,
     uint32_t *at);
-static uint32_t		 hand_out(const smlm_sched_t *s, uint32_t credit,
-    uint32_t left);
+static uint32_t		 hand_out(uint32_t credit, uint32_t left);
 static bool		 is_ready(const smlm_sched_rotation_t *r, uint32_t i);
 static bool		 joins_round(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
 static bool		 known(const smlm_sched_t *s, smlm_sched_worker_t w);
 static smlm_sched_step_t mandatory_step(const smlm_sched_t *s,
     uint32_t left);
+static uint32_t		 min2(uint32_t a, uint32_t b);
 static uint32_t		 min3(uint32_t a, uint32_t b, uint32_t c);
 static uint32_t		 offer_of(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
@@ -165,12 +174,15 @@ static const smlm_sched_worker_t mandatory_queue = {
 };
 
 static uint32_t
+min2(uint32_t a, uint32_t b)
+{
+	return (a < b ? a : b);
+}
+
+static uint32_t
 min3(uint32_t a, uint32_t b, uint32_t c)
 {
-	uint32_t m;
-
-	m = a < b ? a : b;
-	return (m < c ? m : c);
+	return (min2(min2(a, b), c));
 			}
 
 /* The member after i in a cyclic order of count members. */
@@ -267,19 +279,22 @@ service_offer(const smlm_sched_t *s)
 			}
 
 /*
- * The ordinary mode's hand-out: the credit, but never more than POLL or
- * what is left of the grant ("Polls": at most POLL between two polls).
+ * The ordinary mode's hand-out, everything that may be spent: the smaller of
+ * the credit and what is left of the grant.  The mandatory queue, which no
+ * credit limits, passes left for both.
  */
 static uint32_t
-hand_out(const smlm_sched_t *s, uint32_t credit, uint32_t left)
+hand_out(uint32_t credit, uint32_t left)
 {
-#ifdef SMLM_SCHED_SEED_NO_POLL
-	(void)s;
-	return (min3(credit, left, left));
+#if defined(SMLM_SCHED_SEED_SHORT_HAND_OUT)
+	return (min3(credit, left, 32));
+#elif defined(SMLM_SCHED_SEED_BEYOND_CREDIT)
+	(void)credit;
+	return (left);
 #else
-	return (min3(credit, s->config.poll, left));
+	return (min2(credit, left));
 #endif
-			}
+}
 
 /* Rule 1: a ready process and an offer of at least MAXSTEP. */
 static bool
@@ -397,8 +412,7 @@ smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
 	smlm_sched_rotation_t *r;
 	uint32_t grant, bound;
 
-	if (cfg->maxstep == 0 || cfg->maxstep > cfg->quantum ||
-	    cfg->maxstep > cfg->poll || app_count == 0)
+	if (cfg->maxstep == 0 || cfg->maxstep > cfg->quantum || app_count == 0)
 		return (false);
 	/* The largest deficit a round can leave must fit (file comment). */
 #ifndef SMLM_SCHED_SEED_NO_BOUND
@@ -457,14 +471,13 @@ smlm_sched_wake_source(smlm_sched_t *s, uint32_t source)
 
 /*
  * The mandatory queue's next tranche, paid from what is left of the grant
- * alone: no credit limits its hand-out.  In the ordinary mode a hand-out
- * of at least MAXSTEP fits any tranche, so the cost need not be asked.
+ * alone: no credit limits its hand-out, which is all of it.  In the ordinary
+ * mode a hand-out of at least MAXSTEP fits any tranche, so the cost need not
+ * be asked.
  */
 static smlm_sched_step_t
 mandatory_step(const smlm_sched_t *s, uint32_t left)
 {
-	uint32_t poll = s->config.poll;
-	uint32_t most = poll < left ? poll : left;
 	bool single = s->config.single_step;
 
 	if (!known(s, mandatory_queue)) {
@@ -472,13 +485,15 @@ mandatory_step(const smlm_sched_t *s, uint32_t left)
 			return ((smlm_sched_step_t){ .kind = SMLM_SCHED_ASK,
 			    .worker = mandatory_queue });
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_HAND_OUT,
-		    .worker = mandatory_queue, .fuel = most });
+		    .worker = mandatory_queue,
+		    .fuel = hand_out(left, left) });
 	}
 	if (s->cost > left)
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_GRANT,
 		    .fuel = s->cost });
 	return ((smlm_sched_step_t){ .kind = SMLM_SCHED_HAND_OUT,
-	    .worker = mandatory_queue, .fuel = single ? s->cost : most });
+	    .worker = mandatory_queue,
+	    .fuel = single ? s->cost : hand_out(left, left) });
 			}
 
 /*
@@ -486,7 +501,7 @@ mandatory_step(const smlm_sched_t *s, uint32_t left)
  * no longer ready passes the remainder to its owner's first ready worker
  * at or after the cursor, or with none the turn ends; a unit above the
  * credit ends it; a unit above what is left returns GRANT; else the worker
- * is handed fuel.
+ * is handed all that it may spend, the smaller of the credit and what is left.
  */
 static smlm_sched_step_t
 turn_step(const smlm_sched_t *s, uint32_t left)
@@ -511,7 +526,7 @@ turn_step(const smlm_sched_t *s, uint32_t left)
 		if (!single && t->credit >= maxstep && left >= maxstep)
 			return ((smlm_sched_step_t){
 			    .kind = SMLM_SCHED_HAND_OUT, .worker = t->worker,
-			    .fuel = hand_out(s, t->credit, left) });
+			    .fuel = hand_out(t->credit, left) });
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_ASK,
 		    .worker = t->worker });
 	}
@@ -522,7 +537,7 @@ turn_step(const smlm_sched_t *s, uint32_t left)
 		    .fuel = s->cost });
 	return ((smlm_sched_step_t){ .kind = SMLM_SCHED_HAND_OUT,
 	    .worker = t->worker,
-	    .fuel = single ? s->cost : hand_out(s, t->credit, left) });
+	    .fuel = single ? s->cost : hand_out(t->credit, left) });
 			}
 
 /*
@@ -699,15 +714,23 @@ call_worker(smlm_sched_t *s, const smlm_sched_env_t *env,
 
 	answer = env->call(env->ctx, step.worker, smlm_fuel(step.fuel));
 	*left -= answer.spent.raw;
-	if (step.worker.kind != SMLM_SCHED_MANDATORY) {
+	if (step.worker.kind == SMLM_SCHED_MANDATORY)
+		apply_mandatory(s, answer);
+	else
 		apply_answer(s, answer);
-		return (answer.kind == SMLM_SCHED_STOPPED);
-	}
-	apply_mandatory(s, answer);
-	if (answer.kind == SMLM_SCHED_STOPPED)
+	if (answer.kind == SMLM_SCHED_STOPPED) {
+#ifdef SMLM_SCHED_SEED_STOP_SETTLES
+		observe(s, env);
+		if (s->phase != SMLM_SCHED_NONE)
+			apply_end(s, env, SMLM_SCHED_CAUSE_CREDIT);
+#endif
+#ifndef SMLM_SCHED_SEED_STOP_POLLS_AGAIN
 		return (true);
+#endif
+	}
 #ifdef SMLM_SCHED_SEED_JUDGE_EVERY_CALL
-	if (s->phase == SMLM_SCHED_RUNNING &&
+	if (step.worker.kind == SMLM_SCHED_MANDATORY &&
+	    s->phase == SMLM_SCHED_RUNNING &&
 	    is_ready(owner_of(s, s->turn.worker), s->turn.worker.index)) {
 		ask(s, env, s->turn.worker);
 		if (s->cost > s->turn.credit) {

@@ -13,7 +13,7 @@
  * worker nearly 2^32 units of fuel or starve an app forever.  The
  * scheduler uses no checked arithmetic for them; it rests on a bound
  * smlm_sched_init() checks once and on every hand-out staying within the
- * credit, POLL and what is left.  Unit tests and the scheduler model's traces
+ * credit and what is left.  Unit tests and the scheduler model's traces
  * use small numbers; this proves the bound for every configuration init
  * accepts, values near 2^32 included.
  *
@@ -269,7 +269,7 @@ main(void)
 
 	/* The base: any configuration init accepts. */
 	cfg = (smlm_sched_config_t){ .quantum = nondet_u32(),
-	    .maxstep = nondet_u32(), .poll = nondet_u32(),
+	    .maxstep = nondet_u32(),
 	    .single_step = nondet_bool() };
 	for (uint32_t i = 0; i < APPS; i++)
 		apps[i] = (smlm_sched_app_t){ .weight = nondet_u32(),
@@ -322,8 +322,10 @@ main(void)
 	step = smlm_sched_next(&s, w.left, polled, any_bool(&w));
 	if (step.kind == SMLM_SCHED_HAND_OUT)
 		__CPROVER_assert(step.fuel >= 1 && step.fuel <= w.left &&
-		    step.fuel <= s.config.poll,
-		    "a hand-out is 1 to POLL and fits what is left");
+		    (step.worker.kind == SMLM_SCHED_MANDATORY ||
+		    step.fuel <= s.turn.credit),
+		    "a hand-out is 1 or more, within what is left and a "
+		    "turn's credit");
 	apply_step(&s, &env, step, &w.left, &polled, &result);
 	__CPROVER_assert(well_formed(&s) && books_bounded(&s),
 	    "a step keeps the state well formed and the books bounded");

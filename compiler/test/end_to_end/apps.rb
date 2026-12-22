@@ -10,7 +10,8 @@
 #   - by engine_runner_collects, which collects at every collection point;
 #   - and smlm must run it to its end and exit 0 in silence.
 #
-# Then smlm's other answers: a process that faults, beside one that returns,
+# Then engine_runner must end with status 4 where a run spends nothing. Then
+# smlm's other answers: a process that faults, beside one that returns,
 # gives status 123 and names the image and the fault; an image with a second
 # process class is unsupported; a process of 2 GiB is not loaded; and
 # smlm-verify names the rule and the class of each fault seeded in the table
@@ -161,7 +162,21 @@ module Apps
       check("#{image}: smlm", Apps.run(tool("smlm"), image), 0, "", "")
     end
 
+    # The engine runner ends with the reason where a run spends nothing: over
+    # an image built with no manifest, which has no process, and on a grant
+    # below the cost of a step.
+    def no_progress(good)
+      bare = File.join(@output, "bare.img")
+      FileUtils.rm_f(bare)
+      source = File.join(@bench, "list", "list.sml")
+      check("a build with no manifest", Apps.run(@smlmc, "build", source, bare), 0, "", "")
+      stuck = "not run to its end: a run spent nothing:"
+      check("no process", Apps.run(tool("test/engine_runner"), bare, "1000", "0"), 4, /\A#{stuck} the image has no process/, "")
+      check("a grant of 1", Apps.run(tool("test/engine_runner"), good, "1", "0"), 4, /\A#{stuck} a step costs more/, "")
+    end
+
     def other_answers(good)
+      no_progress(good)
       trees = File.join(@bench, "binary-trees")
       full = built(File.join(trees, "small_heap.toml"), File.join(trees, "binary_trees.sml"), "small") or return
       check("a fault beside a return", Apps.run(tool("smlm"), good, full), FAULTED, "",

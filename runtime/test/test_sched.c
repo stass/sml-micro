@@ -48,6 +48,7 @@
 #include <string.h>
 
 #include "defs.h"
+#include "double_fuel.h"
 #include "scheduler.h"
 #include "smlm_sched_vectors.h"
 #include "unit.h"
@@ -116,13 +117,14 @@ typedef struct {
 	bool			 round_ahead;
 	/*
 	 * What is left of the run's grant, whether a poll came since the last
-	 * hand-out, and whether a hand-out broke "Polls" or the single-step
-	 * mode: more than POLL, the credit or what is left, no poll before it,
-	 * or in single steps other than the pending unit's cost.
+	 * hand-out, and whether a hand-out broke its rule: no poll before it, or
+	 * another quantum than the smaller of the credit and what is left, in
+	 * single steps than the pending unit's cost.
 	 */
 	uint32_t		 left;
 	bool			 polled;
 	bool			 bad_hand_out;
+	uint32_t		 call_credit;	/* less the call's units */
 	/*
 	 * The first state that is not one of the example's, or that the
 	 * scheduler reached by ignoring an event.
@@ -130,6 +132,16 @@ typedef struct {
 	bool			 missed;
 	smlm_sched_state_t	 miss;
 } harness_t;
+
+/*
+ * Whether the play has something to report: a state outside the example,
+ * a pass over its costs, or a hand-out that broke its rule.
+ */
+static bool
+finding(const harness_t *h)
+{
+	return (h->missed || h->overworked || h->bad_hand_out);
+}
 
 static uint32_t
 draw(harness_t *h, uint32_t bound)
@@ -305,6 +317,28 @@ charge_ghosts(harness_t *h, uint32_t app, uint32_t cost)
 		h->ex += cost;
 }
 
+/* Whether the model lets the host cut the turn with credit left. */
+static bool
+cut_allowed(const harness_t *h, uint32_t credit)
+{
+	const smlm_sched_case_t *c = h->example;
+
+	return (c->cutoffs && (c->cut_at == 0 || credit == c->cut_at));
+}
+
+/*
+ * A worker's own poll, where the credit is what the call has left it.  It
+ * covers no hand-out, and it stops the call at a finding, as play_poll() does.
+ */
+static bool
+call_poll(void *ctx)
+{
+	harness_t *h = ctx;
+
+	return (finding(h) ||
+	    (cut_allowed(h, h->call_credit) && draw(h, 4) == 0));
+}
+
 static smlm_sched_answer_t
 call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 {
@@ -313,30 +347,30 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	const smlm_sched_case_app_t *a = &h->example->apps[app];
 	harness_app_t *seen = &h->seen[app];
 	uint32_t *pending = &seen->pending[slot];
-	uint32_t left = quantum.raw, spent = 0;
+	double_fuel_t fuel = double_fuel(quantum, h->example->poll, call_poll,
+	    h);
+	smlm_sched_answer_t answer;
 
 	/* A slot the harness made wait has no unit to run. */
 	if ((seen->ready >> slot & 1u) == 0)
 		record_miss(h, project(h, SMLM_SCHED_RUN));
-	if (left != 0) {
-		const smlm_sched_t *s = &h->sched;
+	h->call_credit = h->sched.turn.credit;
+	if (quantum.raw != 0) {
+		uint32_t whole = h->call_credit < h->left ? h->call_credit :
+		    h->left;
 
-		if (!h->polled || left > s->config.poll ||
-		    left > s->turn.credit || left > h->left ||
-		    (s->config.single_step && left != *pending))
+		if (h->sched.config.single_step && *pending <= whole)
+			whole = *pending;
+		if (!h->polled || quantum.raw != whole)
 			h->bad_hand_out = true;
 		h->polled = false;
 	}
 	for (;;) {
 		if (*pending == 0)
 			*pending = draw_cost(h, app);
-		if (*pending > left)
-			return ((smlm_sched_answer_t){
-			    .kind = SMLM_SCHED_OUT_OF_FUEL,
-			    .spent = smlm_fuel(spent),
-			    .cost = smlm_fuel(*pending) });
-		left -= *pending;
-		spent += *pending;
+		if (!double_pays(&fuel, *pending, &answer))
+			return (answer);
+		h->call_credit -= *pending;
 		h->left -= *pending;
 		seen->spent += *pending;
 		seen->round_spent += *pending;
@@ -347,19 +381,13 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		*pending = 0;
 		/* The unit ended the process; its cleanup keeps the slot. */
 		if (draw(h, 8) == 0)
-			return ((smlm_sched_answer_t){
-			    .kind = SMLM_SCHED_ENDED,
-			    .spent = smlm_fuel(spent) });
+			return (double_answer(&fuel, SMLM_SCHED_ENDED));
 		if (a->blocks && draw(h, 3) == 0) {
 			seen->ready &= ~(1u << slot);
-			return ((smlm_sched_answer_t){
-			    .kind = SMLM_SCHED_WAITING,
-			    .spent = smlm_fuel(spent) });
+			return (double_answer(&fuel, SMLM_SCHED_WAITING));
 		}
 		if (a->yields && draw(h, 3) == 0)
-			return ((smlm_sched_answer_t){
-			    .kind = SMLM_SCHED_YIELDED,
-			    .spent = smlm_fuel(spent) });
+			return (double_answer(&fuel, SMLM_SCHED_YIELDED));
 	}
 }
 
@@ -387,16 +415,6 @@ observe(void *ctx)
 	return (h->period);
 }
 
-/* Whether the model lets the host cut the turn here. */
-static bool
-cut_allowed(const harness_t *h)
-{
-	const smlm_sched_case_t *c = h->example;
-
-	return (c->cutoffs && (c->cut_at == 0 ||
-	    h->sched.turn.credit == c->cut_at));
-}
-
 /* A stop request where the example lets the host cut a turn. */
 static bool
 poll(void *ctx)
@@ -404,18 +422,7 @@ poll(void *ctx)
 	harness_t *h = ctx;
 
 	h->polled = true;
-	return (cut_allowed(h) && draw(h, 4) == 0);
-}
-
-/*
- * Whether the play has something to report: a state outside the example,
- * a pass over its costs, or a hand-out that broke "Polls" or single-step
- * mode.
- */
-static bool
-finding(const harness_t *h)
-{
-	return (h->missed || h->overworked || h->bad_hand_out);
+	return (cut_allowed(h, h->sched.turn.credit) && draw(h, 4) == 0);
 }
 
 /* The poll of a play: it also stops the run once there is a finding. */
@@ -453,7 +460,7 @@ setup(harness_t *h, const smlm_sched_case_t *c, bool single_step,
     uint64_t seed, bool *visited)
 {
 	smlm_sched_config_t cfg = { .quantum = c->quantum,
-	    .maxstep = c->maxstep, .poll = c->poll,
+	    .maxstep = c->maxstep,
 	    .single_step = single_step };
 
 	*h = (harness_t){ .example = c, .rng = seed * 0x9e3779b97f4a7c15u + 1,
@@ -523,7 +530,8 @@ play(harness_t *h)
 		/* A stop for a finding is no cut of the model's: sample nothing. */
 		if (finding(h))
 			return;
-		if (r.reason == SMLM_SCHED_RETURN_GRANT && !cut_allowed(h))
+		if (r.reason == SMLM_SCHED_RETURN_GRANT &&
+		    !cut_allowed(h, h->sched.turn.credit))
 			continue;
 		sample(h, SMLM_SCHED_HOST);
 		if (r.reason == SMLM_SCHED_RETURN_IDLE && !c->periods &&
@@ -642,7 +650,7 @@ test_spec_examples(smlm_unit_t *unit)
 		}
 		if (bad_hand_out) {
 			snprintf(message, sizeof(message),
-			    "%s: a hand-out broke design section 11's \"Polls\" "
+			    "%s: a hand-out broke its rule "
 			    "or single-step mode", c->name);
 			smlm_unit_fail(unit, __FILE__, __LINE__, message);
 			failed = true;
@@ -811,7 +819,7 @@ static void
 script_setup(script_t *sc, bool single_step, uint32_t cap)
 {
 	smlm_sched_config_t cfg = { .quantum = 32, .maxstep = SCRIPT_COST,
-	    .poll = 32, .single_step = single_step };
+	    .single_step = single_step };
 
 	*sc = (script_t){ 0 };
 	sc->apps[0] = (smlm_sched_app_t){ .weight = 1, .cap = cap,
@@ -991,11 +999,16 @@ test_stop_before_grant_or_idle(smlm_unit_t *unit)
 	}
 }
 
+/* The fuel of a unit and of a worker's window in the tests of a call. */
+#define UNIT_COST	5
+#define WINDOW		32
+
 /*
- * A host whose worker, of the kind given, has a unit of SCRIPT_COST pending
+ * A host whose worker, of the kind given, has a unit of UNIT_COST pending
  * whatever has run, but for the mandatory queue, which has its tranches and
- * lies behind a turn of the slot; and whose poll inside a call finds the stop
- * flag set once stop_unit units have run, when the call could go on.
+ * lies behind a turn of the slot.  The poll numbered stop_poll of a run, the
+ * run's own and its workers' counted together, finds the stop flag set, and so
+ * does every later one of the run, since only a return clears the flag.
  */
 typedef struct {
 	smlm_sched_t		sched;
@@ -1004,36 +1017,48 @@ typedef struct {
 	uint32_t		ready;
 	uint32_t		source_ready;
 	uint32_t		tranches;
-	uint32_t		stop_unit;	/* 0 for none */
+	uint32_t		stop_poll;	/* 0 for none */
+	uint32_t		polls;		/* of the run */
+	uint32_t		calls;		/* that handed out fuel */
+	uint32_t		dispatches;
+	uint32_t		stopped;	/* a bit per kind stopped in a call */
 	uint32_t		units;
 	uint32_t		observations;
-	uint8_t			kinds[64];	/* the worker of each unit */
+	uint8_t			kinds[128];	/* the worker of each unit */
 } stoppable_t;
+
+static bool
+stoppable_poll(void *ctx)
+{
+	stoppable_t *h = ctx;
+
+	h->polls++;
+	return (h->stop_poll != 0 && h->polls >= h->stop_poll);
+}
 
 static smlm_sched_answer_t
 stoppable_call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 {
 	stoppable_t *h = ctx;
-	uint32_t spent = 0;
+	double_fuel_t fuel = double_fuel(quantum, WINDOW, stoppable_poll, h);
+	smlm_sched_answer_t answer;
 
-	while (quantum.raw - spent >= SCRIPT_COST) {
+	if (quantum.raw != 0)
+		h->calls++;
+	for (;;) {
 		if (worker.kind == SMLM_SCHED_MANDATORY && h->tranches == 0)
-			return ((smlm_sched_answer_t){
-			    .kind = SMLM_SCHED_WAITING,
-			    .spent = smlm_fuel(spent) });
-		if (spent != 0 && h->units == h->stop_unit)
-			return ((smlm_sched_answer_t){
-			    .kind = SMLM_SCHED_STOPPED,
-			    .spent = smlm_fuel(spent) });
+			return (double_answer(&fuel, SMLM_SCHED_WAITING));
+		if (!double_pays(&fuel, UNIT_COST, &answer)) {
+			if (answer.kind == SMLM_SCHED_STOPPED)
+				h->stopped |= 1u << worker.kind;
+			return (answer);
+		}
 		if (worker.kind == SMLM_SCHED_MANDATORY)
 			h->tranches--;
 		if (h->units < sizeof(h->kinds))
 			h->kinds[h->units] = (uint8_t)worker.kind;
 		h->units++;
-		spent += SCRIPT_COST;
 	}
-	return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_OUT_OF_FUEL,
-	    .spent = smlm_fuel(spent), .cost = smlm_fuel(SCRIPT_COST) });
 }
 
 static uint64_t
@@ -1044,15 +1069,17 @@ stoppable_observe(void *ctx)
 }
 
 static bool
-stoppable_poll(void *ctx SMLM_UNUSED)
-{
-	return (false);
-}
-
-static bool
 stoppable_mandatory(void *ctx)
 {
 	return (((stoppable_t *)ctx)->tranches != 0);
+}
+
+static void
+stoppable_step(void *ctx, const smlm_sched_t *s SMLM_UNUSED,
+    smlm_sched_step_t step)
+{
+	if (step.kind == SMLM_SCHED_DISPATCH)
+		((stoppable_t *)ctx)->dispatches++;
 }
 
 static smlm_sched_result_t
@@ -1060,10 +1087,14 @@ stoppable_run(stoppable_t *h, uint32_t grant)
 {
 	const smlm_sched_env_t env = { .ctx = h, .call = stoppable_call,
 	    .observe = stoppable_observe, .poll = stoppable_poll,
-	    .mandatory = stoppable_mandatory };
+	    .mandatory = stoppable_mandatory, .step = stoppable_step };
 
+	h->polls = 0;
 	return (smlm_sched_run(&h->sched, &env, smlm_fuel(grant)));
 }
+
+/* The turn size of these tests: 25 units and a rest, of four windows. */
+#define TURN		(4 * WINDOW)
 
 /*
  * With a slot and a source ready, whose turns alternate; for the mandatory
@@ -1072,8 +1103,7 @@ stoppable_run(stoppable_t *h, uint32_t grant)
 static void
 stoppable_setup(stoppable_t *h, bool mandatory)
 {
-	smlm_sched_config_t cfg = { .quantum = 32, .maxstep = SCRIPT_COST,
-	    .poll = 32 };
+	smlm_sched_config_t cfg = { .quantum = TURN, .maxstep = UNIT_COST };
 
 	*h = (stoppable_t){ 0 };
 	h->app = (smlm_sched_app_t){ .weight = 1,
@@ -1085,7 +1115,7 @@ stoppable_setup(stoppable_t *h, bool mandatory)
 	    !smlm_sched_wake_source(&h->sched, 0))
 		abort();
 	if (mandatory) {
-		(void)stoppable_run(h, 2 * SCRIPT_COST);
+		(void)stoppable_run(h, 2 * UNIT_COST);
 		h->tranches = 11;
 	}
 }
@@ -1112,46 +1142,81 @@ same_agenda(const stoppable_t *a, const stoppable_t *b)
 }
 
 /*
- * A worker that its own poll stops, at every unit at which a call could go
- * on: the run returns STOP with the units before it, and leaves the agenda
- * as a run whose grant ended at that fuel leaves it, the turn in flight and
- * nothing observed since; the next run brings both to one end.  Over the
- * runs a slot, a source and the mandatory queue are stopped each, the last
- * with the slot's turn saved behind it.
+ * A stop found at each poll of a run in turn, the run's own polls and those a
+ * worker makes in its call: the run returns STOP at that poll, with no poll
+ * after it and the units before it, and leaves the agenda as a run whose grant
+ * ended at that fuel leaves it, the turn in flight and nothing observed since;
+ * the next run brings both to one end.  Over the runs a slot, a source and the
+ * mandatory queue are stopped in a call each, the last with the slot's turn
+ * saved behind it.
  */
 static void
 test_stopped_worker(smlm_unit_t *unit)
 {
-	const uint32_t grant = 30 * SCRIPT_COST;
+	const uint32_t grant = 60 * UNIT_COST;
 	smlm_sched_result_t r;
 	stoppable_t cut, bounded;
-	uint32_t kinds = 0, begun, u;
+	uint32_t kinds = 0, begun, spent, n;
 
 	for (int mandatory = 0; mandatory < 2; mandatory++) {
-		for (u = 1; u < 30; u++) {
+		for (n = 1;; n++) {
 			stoppable_setup(&cut, mandatory == 1);
 			begun = cut.units;
-			cut.stop_unit = begun + u;
+			cut.stop_poll = n;
 			r = stoppable_run(&cut, grant);
 			if (r.reason != SMLM_SCHED_RETURN_STOP)
-				continue;	/* a call ends there */
-			kinds |= 1u << cut.kinds[cut.units - 1];
-			SMLM_CHECK_EQ(unit, r.spent.raw, u * SCRIPT_COST);
+				break;	/* the run has fewer polls */
+			spent = r.spent.raw;
+			kinds |= cut.stopped;
+			SMLM_CHECK_EQ(unit, cut.polls, n);
+			SMLM_CHECK_EQ(unit, spent,
+			    (cut.units - begun) * UNIT_COST);
 			SMLM_CHECK_EQ(unit, r.needed.raw, 0);
 			stoppable_setup(&bounded, mandatory == 1);
-			r = stoppable_run(&bounded, u * SCRIPT_COST);
+			r = stoppable_run(&bounded, spent);
 			SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
 			SMLM_CHECK(unit, same_agenda(&cut, &bounded));
-			cut.stop_unit = 0;
-			(void)stoppable_run(&cut, grant - u * SCRIPT_COST);
-			(void)stoppable_run(&bounded,
-			    grant - u * SCRIPT_COST);
+			cut.stop_poll = 0;
+			(void)stoppable_run(&cut, grant - spent);
+			(void)stoppable_run(&bounded, grant - spent);
 			SMLM_CHECK(unit, same_agenda(&cut, &bounded));
-			SMLM_CHECK_EQ(unit, cut.units, begun + 30);
+			SMLM_CHECK_EQ(unit, cut.units, begun + 60);
 		}
+		/* A poll at least every window of the grant. */
+		SMLM_CHECK(unit, n > grant / WINDOW);
 	}
 	SMLM_CHECK_EQ(unit, kinds, 1u << SMLM_SCHED_SLOT |
 	    1u << SMLM_SCHED_SOURCE | 1u << SMLM_SCHED_MANDATORY);
+}
+
+/*
+ * A turn is one call of its worker, and a stretch of mandatory work is one
+ * call, although each spends several windows: the turns of the slot, the only
+ * worker ready, under a grant of several, and then the mandatory queue's
+ * tranches ahead of the rest.
+ */
+static void
+test_one_call_a_turn(smlm_unit_t *unit)
+{
+	const uint32_t units = TURN / UNIT_COST;
+	smlm_sched_result_t r;
+	stoppable_t h;
+
+	stoppable_setup(&h, false);
+	h.source_ready = 0;
+	h.service.sources.ready_count = 0;
+	r = stoppable_run(&h, 3 * units * UNIT_COST);
+	SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+	SMLM_CHECK_EQ(unit, h.units, 3 * units);
+	SMLM_CHECK(unit, h.dispatches >= 3);
+	SMLM_CHECK_EQ(unit, h.calls, h.dispatches);
+
+	h.calls = 0;
+	h.tranches = 2 * units;
+	r = stoppable_run(&h, 2 * units * UNIT_COST);
+	SMLM_CHECK_EQ(unit, r.spent.raw, 2 * units * UNIT_COST);
+	SMLM_CHECK_EQ(unit, h.tranches, 0);
+	SMLM_CHECK_EQ(unit, h.calls, 1);
 }
 
 /* What smlm_sched_init() and smlm_sched_wake() refuse. */
@@ -1163,8 +1228,7 @@ test_refusals(smlm_unit_t *unit)
 	    .slots = { .count = 1, .ready = &ready } };
 	smlm_sched_service_t svc = {
 	    .sources = { .count = 1, .ready = &source_ready } };
-	smlm_sched_config_t good = { .quantum = 128, .maxstep = 16,
-	    .poll = 32 }, cfg;
+	smlm_sched_config_t good = { .quantum = 128, .maxstep = 16 }, cfg;
 	smlm_sched_t s;
 
 	SMLM_CHECK(unit, smlm_sched_init(&s, &good, &app, 1, &svc));
@@ -1179,9 +1243,6 @@ test_refusals(smlm_unit_t *unit)
 	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1, &svc));
 	cfg = good;
 	cfg.quantum = 8;
-	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1, &svc));
-	cfg = good;
-	cfg.poll = 8;
 	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1, &svc));
 	cfg = good;
 	cfg.quantum = UINT32_MAX / 4;
@@ -1216,6 +1277,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_stop_before_dispatch),
 	SMLM_UNIT_CASE(test_stop_before_grant_or_idle),
 	SMLM_UNIT_CASE(test_stopped_worker),
+	SMLM_UNIT_CASE(test_one_call_a_turn),
 	SMLM_UNIT_CASE(test_refusals),
 };
 

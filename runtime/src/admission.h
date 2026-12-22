@@ -83,8 +83,8 @@ typedef struct smlm_sections smlm_sections_t;
  * or zero where no advance is kept: where the sum is too large for an
  * entry, and where the run would reach a step whose price the table does
  * not fix, which belongs to no run.  An entry must hold every advance up to
- * POLL, the most fuel the engine hands out in one call, so that an advance
- * too large for an entry could not be paid under the engine either; a build
+ * POLL, the most fuel a window of a call holds, so that an advance too large
+ * for an entry could not be paid from any window either; a build
  * whose POLL an entry cannot hold fails here instead of breaking that bound.
  */
 typedef uint8_t smlm_advance_t;

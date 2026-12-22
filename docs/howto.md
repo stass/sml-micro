@@ -1946,13 +1946,20 @@ each test's comment names its seed).
   observation), unready only by own WAITING answer; mandatory
   queue first, paid from `left` alone, no book/cursor; service turns lent
   from `smlm_sched_service_t` allowance, alternate w/ app turns
-  (`last_kind`); a waited worker's turn judged in `next()` (PASS/END) only
+  (`last_kind`); a hand-out = all the worker may spend (min of credit +
+  left; mandatory: left), so a turn = one call; the scheduler knows no POLL,
+  the worker polls inside its call (`fuel_window.h`) + answers STOPPED ->
+  RETURN_STOP at once, nothing judged or observed; a waited worker's turn judged in `next()` (PASS/END) only
   once the mandatory queue is empty; a cost holds only for `cost_of`;
   books lent at dispatch, returned at END; only a call that spent fuel
   moves cursors; driven by `smlm_run`;
   tests: `test_sched` (spec/sched oracle, apps only), `test_sched_service`
   (synthetic engine "rig": slots, scopes, mandatory queue, sources; rig
   checks overtaking, books moved by a tranche, hand-outs, pass counts),
+  worker doubles pay by `double_fuel.h` (window, own poll, STOPPED; written
+  apart from `fuel_window.h` on purpose); `test_turn` = whole turns under the
+  engine (polls vs the rule computed from a single-step run, a stop at every
+  fuel count, every grant size, a deadline inside a call),
   `test_sched_replay` (G2 model's exported traces step by step; the
   runtime build runs the trace rows of spec/tla/run.sh, so it needs a JVM
   + `TLA_TOOLS_JAR`; cached rows copy their stored trace; data from
@@ -2512,7 +2519,10 @@ each test's comment names its seed).
   per-step view, not the trace; tests `test_run.c` `test_trace_*`,
   `test_poll_requests_stop`; `test_run_worker_double` = the same file over
   engine.c built to call `smlm_worker_double()` for the interpreter, + the
-  case of a worker stopped by its own poll; seeds `SMLM_ENGINE_SEED_{NO_VERDICT,
+  case of a worker stopped by its own poll; what a poll reaches =
+  `poll_point_t` (flag, port, run's spent), never the engine or a process;
+  trap: `smlm_load` runs the image in place, so a test keeps its bytes until
+  the engine is gone; seeds `SMLM_ENGINE_SEED_{NO_VERDICT,
   PERIOD_LATE}` = `test_run_seed_*` over a seeded archive; trap: a test
   sink must keep `SMLM_TRACE_SINK_RESERVE` or a cut trace reads refused),
   `chokepoint_check.rb RULE` (build check `container_chokepoint`: any
@@ -3757,7 +3767,9 @@ Run from repo root.
   bench/X/X.sml x.img` (manifest = `compiler/lib/driver/manifest.ml`, otoml;
   writes the class table), `smlm x.img` (exit 0, or 123 + the fault);
   `$BUILD/runtime/plain/test/engine_runner x.img FUEL OPTIONS` prints what the
-  process returned; `engine_runner_collects` = archive w/
+  process returned (exit 4 + the reason once a run spends nothing: an image
+  built w/o a manifest, as `bench/images.rb` + `bench/run.rb` build theirs,
+  has no process, only `bench_runner_*` runs it); `engine_runner_collects` = archive w/
   `SMLM_STRESS_COLLECT`, a collection at every point. Test:
   `compiler/test/end_to_end/apps.rb` (`make check-end-to-end`); QEMU +
   both boards: `arm-m/test_app.c`. Trap: a sanitizer-built `smlm-verify` beside `smlmc`

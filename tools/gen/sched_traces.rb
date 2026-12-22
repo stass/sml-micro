@@ -44,6 +44,8 @@ module Gen
       "TurnEnd" => TURN_END, "TurnEndObs" => TURN_END,
       "YieldEnd" => TURN_END, "YieldEndObs" => TURN_END,
       "Poll" => %w[spent],
+      # A worker's poll inside its call: the flag clear, or set.
+      "Draw" => %w[w spent], "Stopped" => %w[w spent],
       "ReturnSTOP" => RETURN, "ReturnDEADLINE" => RETURN,
       "ReturnIDLE" => RETURN, "ReturnGRANT" => RETURN,
       "Publish" => %w[s],

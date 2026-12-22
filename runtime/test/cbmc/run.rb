@@ -61,9 +61,9 @@ module CbmcChecks
     seed("sched_books", "seed_service_uncapped",
          "SMLM_SCHED_SEED_SERVICE_UNCAPPED",
          "arithmetic overflow on unsigned - in svc->allowance - offer"),
-    # The hand-out ignores POLL.
-    seed("sched_books", "seed_no_poll", "SMLM_SCHED_SEED_NO_POLL",
-         "a hand-out is 1 to POLL and fits what is left"),
+    # The hand-out ignores the turn's credit.
+    seed("sched_books", "seed_beyond_credit", "SMLM_SCHED_SEED_BEYOND_CREDIT",
+         "a hand-out is 1 or more, within what is left and a turn's credit"),
     harness("period"),
     # The first value past a period counts as in it.
     seed("period", "seed_end_late", "SMLM_PERIOD_SEED_END_LATE",

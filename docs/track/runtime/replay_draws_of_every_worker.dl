@@ -1,0 +1,14 @@
+item(id: :replay_draws_of_every_worker, title: "No replayed trace has a worker's own poll in a call of a source or the mandatory queue", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Of the traces that runtime/test/test_sched_replay.c replays, Sched_witness_window alone has
+    the actions Draw and Stopped, all three in calls of one process slot. The branch of
+    draw_matches() for the mandatory queue and the draws of a source never run. The model
+    has rows for them (Sched_witness_mand_stop, Sched_witness_source_stop), which are
+    witnesses and not scripted traces in actions that the adapter supports; exporting one of
+    each kind would compare the two calls with the model step by step. test_stopped_worker
+    (test_sched.c) and test_mandatory_call_stopped (test_sched_service.c) stop all three kinds
+    of worker against worker doubles, so the behavior itself is covered. Review of plan row
+    M2.12b.
+    """).
+}

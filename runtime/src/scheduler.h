@@ -21,11 +21,15 @@
  * Fuel exists only in the grant of a run.  A turn's credit, an app's
  * deficit and allowance and the service allowance are limits on spending:
  * the credit is lent at dispatch, before any unit runs, and what the turn
- * leaves unspent returns when it ends.  A worker is handed at most the
- * credit, POLL and what is left of the grant, and commits a unit only if
- * its whole cost fits what it was handed, so no book is ever overdrawn.
- * The mandatory queue holds no turn: it is handed at most POLL and what is
- * left, and its tranches touch no book.
+ * leaves unspent returns when it ends.  A worker is handed all that it may
+ * spend, the smaller of the credit and what is left of the grant, and commits
+ * a unit only if its whole cost fits what it was handed, so no book is ever
+ * overdrawn.  The mandatory queue holds no turn: it is handed what is left of
+ * the grant, and its tranches touch no book.
+ *
+ * The run polls for a stop before each call that hands out fuel, and a worker
+ * polls inside its call before it spends more than POLL past the last poll,
+ * so a request is found within POLL of fuel however much a call is handed.
  *
  * Three kinds of worker: a process
  * slot, a service source and the mandatory queue.  What a unit does, which
@@ -67,7 +71,6 @@ typedef struct smlm_sched_worker smlm_sched_worker_t;
 struct smlm_sched_config {
 	uint32_t	quantum;	/* Q, a turn's base quantum */
 	uint32_t	maxstep;	/* the largest cost of a unit */
-	uint32_t	poll;		/* the largest hand-out */
 	bool		single_step;	/* each hand-out is one unit's cost */
 };
 
@@ -282,25 +285,31 @@ struct smlm_sched_decision {
 };
 
 /*
- * The edge.  call runs a worker on a quantum under the interpreter's
- * contract: it commits units while each fits and spends at most the
- * quantum; a quantum of 0, which the scheduler passes only to a ready
- * worker, commits nothing and answers SMLM_SCHED_OUT_OF_FUEL with the
- * cost; a cost it answers is 1 to MAXSTEP; its answer is one its kind
- * gives (smlm_sched_answer_kind_t), and SMLM_SCHED_YIELDED,
- * SMLM_SCHED_ENDED and SMLM_SCHED_STOPPED follow a committed unit; a call
- * ends after a unit that
- * gives the mandatory queue work.  mandatory says whether the mandatory
- * queue has work, and the queue's call commits a tranche whenever it does,
- * answering SMLM_SCHED_WAITING once it has none.  The scheduler relies
- * on these and does not check them: a worker that spends more breaks the
- * books, and one that answers a cost above the credit of every turn is
- * dispatched again and again, a poll before each.  observe reads the clock and
- * returns its period, which never goes back; it wakes the workers the
- * reading makes ready.  poll reads the stop flag.  decided, if not NULL,
- * is told each decision once it is applied; it reads nothing back, so what
- * it does changes no decision.  step, if not NULL, is told every step
- * before it is applied, for a test to follow the loop.
+ * The edge.
+ *
+ * call runs a worker on a quantum: it commits units while each fits and
+ * spends at most the quantum.  It polls for a stop as it goes, and answers
+ * SMLM_SCHED_STOPPED as soon as a poll of its own finds one.  A call ends after
+ * a unit that gives the mandatory queue work.
+ *
+ * The scheduler passes a quantum of 0 only to a ready worker, which commits
+ * nothing and answers SMLM_SCHED_OUT_OF_FUEL with the cost of its unit, 1 to
+ * MAXSTEP as every cost is.  Any answer is one that the worker's kind gives
+ * (smlm_sched_answer_kind_t), and SMLM_SCHED_YIELDED, SMLM_SCHED_ENDED and
+ * SMLM_SCHED_STOPPED follow a committed unit.
+ *
+ * mandatory says whether the mandatory queue has work; the queue's call commits
+ * a tranche whenever it does and answers SMLM_SCHED_WAITING once it has none.
+ *
+ * The scheduler relies on these and does not check them: a worker that spends
+ * more breaks the books, and one that answers a cost above the credit of every
+ * turn is dispatched again and again, a poll before each.
+ *
+ * observe reads the clock and returns its period, which never goes back; it
+ * wakes the workers the reading makes ready.  poll reads the stop flag.
+ * decided, if not NULL, is told each decision once it is applied; it reads
+ * nothing back, so what it does changes no decision.  step, if not NULL, is
+ * told every step before it is applied, for a test to follow the loop.
  */
 struct smlm_sched_env {
 	void		*ctx;
@@ -332,8 +341,7 @@ struct smlm_sched_result {
  * Sets up s over apps[0, app_count), the ring in that order, and service,
  * with empty books, every allowance its cap, every cursor at 0, no worker
  * ready.  False, writing nothing, when the
- * configuration breaks a rule of the scheduler: 1 <= MAXSTEP <= Q and
- * MAXSTEP <= POLL, a weight of 1 to SMLM_SCHED_WEIGHT_MAX, a cap of 0 or at
+ * configuration breaks a rule of the scheduler: 1 <= MAXSTEP <= Q, a weight of 1 to SMLM_SCHED_WEIGHT_MAX, a cap of 0 or at
  * least MAXSTEP, no app.
  */
 bool		smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,

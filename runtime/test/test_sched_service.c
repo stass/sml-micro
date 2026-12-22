@@ -26,7 +26,8 @@
  * source commits while the mandatory queue has work ("Mandatory work is
  * never skipped, never overtaken"), a mandatory tranche moves no book, no
  * credit and no cursor ("paid from the grant alone"), a hand-out follows a
- * poll and is at most POLL, what is left and, in a turn, the credit, and a
+ * poll and is all that its worker may spend, what is left and in a turn no
+ * more than the credit, and a
  * pass does no more uncharged work than the scheduler's costs allow
  * (the counting test): two askings of a cost, one end of a turn, one
  * dispatch, one round, one pass of a remainder.
@@ -38,13 +39,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "double_fuel.h"
 #include "scheduler.h"
 #include "unit.h"
 #include "units.h"
 
 #define MAXSTEP		16
 #define QUANTUM		64
-#define POLL		32
+#define WINDOW		32
 #define SLOTS		3
 #define SOURCES		3
 #define QUEUE_MAX	(2 * SLOTS)
@@ -102,6 +104,9 @@ typedef struct {
 	uint64_t		clock;		/* fuel committed */
 	uint64_t		observed;	/* the engine's clock value */
 	uint64_t		period_len;	/* 0: one period */
+	uint32_t		window;		/* a worker polls after each */
+	uint32_t		stop_draw;	/* a worker's poll to stop; 0 none */
+	uint32_t		draws;		/* the workers' polls */
 	entry_t			log[LOG_MAX];
 	uint32_t		log_len;
 	smlm_sched_worker_t	dispatched[DISPATCH_MAX];
@@ -183,53 +188,54 @@ end_process(rig_t *g, uint32_t slot)
 		g->mq[g->mq_len++] = slot;
 }
 
-static smlm_sched_answer_t
-answer(smlm_sched_answer_kind_t kind, uint32_t spent, uint32_t cost)
+/* A worker's own poll, which covers no hand-out. */
+static bool
+draw_poll(void *ctx)
 {
-	return ((smlm_sched_answer_t){ .kind = kind,
-	    .spent = smlm_fuel(spent), .cost = smlm_fuel(cost) });
+	rig_t *g = ctx;
+
+	return (++g->draws == g->stop_draw);
 }
 
 static smlm_sched_answer_t
-call_slot(rig_t *g, uint32_t slot, uint32_t quantum)
+call_slot(rig_t *g, uint32_t slot, double_fuel_t *fuel)
 {
 	proc_t *p = &g->procs[slot];
-	uint32_t spent = 0, cost;
+	smlm_sched_answer_t answer;
+	uint32_t cost;
 
 	for (;;) {
 		cost = p->st == PROC_ENDED ? g->clean_cost : p->cost;
-		if (cost > quantum - spent)
-			return (answer(SMLM_SCHED_OUT_OF_FUEL, spent, cost));
+		if (!double_pays(fuel, cost, &answer))
+			return (answer);
 		commit(g, UNIT_SLOT, slot, cost);
-		spent += cost;
 		if (p->st == PROC_ENDED) {
 			if (--p->clean_left == 0) {
 				p->st = PROC_FREE;
-				return (answer(SMLM_SCHED_WAITING, spent, 0));
+				return (double_answer(fuel,
+				    SMLM_SCHED_WAITING));
 			}
 			continue;
 		}
 		if (++p->units == p->end_after) {
 			end_process(g, slot);
-			return (answer(SMLM_SCHED_ENDED, spent, 0));
+			return (double_answer(fuel, SMLM_SCHED_ENDED));
 		}
 	}
 }
 
 static smlm_sched_answer_t
-call_source(rig_t *g, uint32_t index, uint32_t quantum)
+call_source(rig_t *g, uint32_t index, double_fuel_t *fuel)
 {
 	source_t *src = &g->sources[index];
-	uint32_t spent = 0;
+	smlm_sched_answer_t answer;
 
 	for (;;) {
 		if (src->records == 0)
-			return (answer(SMLM_SCHED_WAITING, spent, 0));
-		if (g->tranche_cost > quantum - spent)
-			return (answer(SMLM_SCHED_OUT_OF_FUEL, spent,
-			    g->tranche_cost));
+			return (double_answer(fuel, SMLM_SCHED_WAITING));
+		if (!double_pays(fuel, g->tranche_cost, &answer))
+			return (answer);
 		commit(g, UNIT_SOURCE, index, g->tranche_cost);
-		spent += g->tranche_cost;
 		if (++src->done == src->tranches) {
 			src->done = 0;
 			src->records--;
@@ -238,20 +244,20 @@ call_source(rig_t *g, uint32_t index, uint32_t quantum)
 }
 
 static smlm_sched_answer_t
-call_mandatory(rig_t *g, uint32_t quantum)
+call_mandatory(rig_t *g, double_fuel_t *fuel)
 {
-	uint32_t spent = 0, cost;
+	smlm_sched_answer_t answer;
+	uint32_t cost;
 	entry_t e;
 	proc_t *p;
 
 	for (;;) {
 		if (!mandatory_work(g))
-			return (answer(SMLM_SCHED_WAITING, spent, 0));
+			return (double_answer(fuel, SMLM_SCHED_WAITING));
 		e = mandatory_next(g, &cost);
-		if (cost > quantum - spent)
-			return (answer(SMLM_SCHED_OUT_OF_FUEL, spent, cost));
+		if (!double_pays(fuel, cost, &answer))
+			return (answer);
 		commit(g, e.kind, e.index, cost);
-		spent += cost;
 		p = &g->procs[e.index];
 		if (e.kind == UNIT_EXPIRE) {
 			p->in_set = false;
@@ -272,12 +278,15 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 {
 	rig_t *g = ctx;
 	const smlm_sched_t *s = &g->sched;
+	double_fuel_t fuel = double_fuel(quantum, g->window, draw_poll, g);
 	uint32_t q = quantum.raw;
 
 	if (q != 0) {
-		if (!g->polled || q > POLL || q > g->left ||
-		    (worker.kind != SMLM_SCHED_MANDATORY &&
-		    q > s->turn.credit))
+		uint32_t whole = worker.kind != SMLM_SCHED_MANDATORY &&
+		    s->turn.credit < g->left ? s->turn.credit : g->left;
+
+		if (!g->polled || (s->config.single_step ? q > whole :
+		    q != whole))
 			g->bad_hand_out = true;
 		g->polled = false;
 	}
@@ -289,11 +298,11 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	}
 	switch (worker.kind) {
 	case SMLM_SCHED_SLOT:
-		return (call_slot(g, worker.index, q));
+		return (call_slot(g, worker.index, &fuel));
 	case SMLM_SCHED_SOURCE:
-		return (call_source(g, worker.index, q));
+		return (call_source(g, worker.index, &fuel));
 	case SMLM_SCHED_MANDATORY:
-		return (call_mandatory(g, q));
+		return (call_mandatory(g, &fuel));
 	}
 	abort();
 }
@@ -371,9 +380,10 @@ static void
 setup(rig_t *g, bool single_step, uint32_t app_cap, uint32_t service_cap)
 {
 	smlm_sched_config_t cfg = { .quantum = QUANTUM, .maxstep = MAXSTEP,
-	    .poll = POLL, .single_step = single_step };
+	    .single_step = single_step };
 
 	memset(g, 0, sizeof(*g));
+	g->window = WINDOW;
 	g->app = (smlm_sched_app_t){ .weight = 1, .cap = app_cap,
 	    .slots = { .count = SLOTS, .ready = &g->ready } };
 	g->service = (smlm_sched_service_t){ .cap = service_cap,
@@ -644,6 +654,67 @@ test_service_remainder(smlm_unit_t *unit)
 }
 
 /*
+ * A turn of slot 0 that a run of 62 saves with a credit of 4, and behind it
+ * the slot's scope, due at the next entry, and that of waiting slot 1, due a
+ * tranche later.  A cleanup unit costs 12.
+ */
+static void
+saved_turn_setup(rig_t *g, bool single_step)
+{
+	setup(g, single_step, 0, 0);
+	g->clean_cost = 12;
+	live(g, 0);
+	g->procs[0].marked = true;
+	g->procs[0].in_set = true;
+	g->procs[0].deadline = 60;
+	g->procs[1] = (proc_t){ .st = PROC_WAIT, .cost = 4, .marked = true,
+	    .in_set = true, .deadline = 64 };
+}
+
+/*
+ * A stop that the mandatory queue's own poll finds just after a tranche has
+ * ended the worker of the saved turn: the run returns with the turn as it was,
+ * and that run and the next make the units, and leave the books, of runs whose
+ * first grant ends at the same fuel.
+ */
+static void
+test_mandatory_call_stopped(smlm_unit_t *unit)
+{
+	smlm_sched_result_t r;
+	rig_t cut, bounded;
+
+	saved_turn_setup(&cut, false);
+	saved_turn_setup(&bounded, false);
+	run(&cut, 62);
+	run(&bounded, 62);
+	/* A window of one tranche, so that the queue polls before the next. */
+	cut.window = cut.expire_cost;
+	cut.stop_draw = cut.draws + 1;
+	r = run(&cut, 32);
+	cut.window = WINDOW;
+	SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_STOP);
+	SMLM_CHECK_EQ(unit, r.spent.raw, cut.expire_cost);
+	SMLM_CHECK(unit, logged(&cut, 15, UNIT_EXPIRE, 0));
+	SMLM_CHECK_EQ(unit, cut.sched.phase, SMLM_SCHED_RUNNING);
+	SMLM_CHECK_EQ(unit, cut.sched.turn.credit, 4);
+	r = run(&bounded, bounded.expire_cost);
+	SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+	for (int i = 0; i < 2; i++) {
+		SMLM_CHECK_EQ(unit, cut.log_len, bounded.log_len);
+		SMLM_CHECK(unit, memcmp(cut.log, bounded.log,
+		    sizeof(cut.log)) == 0);
+		SMLM_CHECK_EQ(unit, cut.sched.phase, bounded.sched.phase);
+		SMLM_CHECK_EQ(unit, cut.app.deficit, bounded.app.deficit);
+		SMLM_CHECK_EQ(unit, cut.app.slots.cursor,
+		    bounded.app.slots.cursor);
+		run(&cut, 64);
+		run(&bounded, 64);
+	}
+	check_rig(unit, &cut);
+	check_rig(unit, &bounded);
+}
+
+/*
  * The turn is judged only when it is
  * next, which shows only when mandatory work ends a turn's worker.  A turn
  * of slot 0 is saved with a credit of 4; at the next entry its scope is
@@ -667,14 +738,7 @@ test_turn_judged_when_next(smlm_unit_t *unit)
 
 	for (size_t d = 0; d < sizeof(divisions) / sizeof(divisions[0]);
 	    d++) {
-		setup(&g, divisions[d].single, 0, 0);
-		g.clean_cost = 12;
-		live(&g, 0);
-		g.procs[0].marked = true;
-		g.procs[0].in_set = true;
-		g.procs[0].deadline = 60;
-		g.procs[1] = (proc_t){ .st = PROC_WAIT, .cost = 4,
-		    .marked = true, .in_set = true, .deadline = 64 };
+		saved_turn_setup(&g, divisions[d].single);
 		r = run(&g, 62);
 		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
 		SMLM_CHECK_EQ(unit, g.sched.turn.credit, 4);
@@ -698,6 +762,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_sources_rotate),
 	SMLM_UNIT_CASE(test_service_remainder),
 	SMLM_UNIT_CASE(test_turn_judged_when_next),
+	SMLM_UNIT_CASE(test_mandatory_call_stopped),
 };
 
 int

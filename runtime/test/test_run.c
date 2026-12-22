@@ -34,9 +34,6 @@
 #include "smlmicro.h"
 #include "trace_reader.h"
 #include "unit.h"
-#ifdef SMLM_WORKER_DOUBLE
-#include "unstopped.h"
-#endif
 #include "vectors.h"
 
 /* The clock readings a test port gives, the last one repeated. */
@@ -881,9 +878,23 @@ test_trace_changes_nothing(smlm_unit_t *unit)
  * What the engine of this build calls in place of the interpreter: the
  * interpreter, with one poll more after poll_after fuel of a call (0 for
  * none), where a call could go on, through the reader that the engine lent.
- * The engine hands out no quantum in which the interpreter polls by itself.
  */
 static uint32_t poll_after;
+
+/* The engine's reader for a call that goes on after before fuel of it. */
+typedef struct {
+	const smlm_stop_reader_t	*stop;
+	uint32_t			 before;
+} later_reader_t;
+
+static bool
+later_poll(void *ctx, smlm_fuel_t spent)
+{
+	const later_reader_t *later = ctx;
+
+	return (later->stop->poll(later->stop->ctx,
+	    smlm_fuel(later->before + spent.raw)));
+}
 
 smlm_call_t	smlm_worker_double(smlm_process_t *process,
     smlm_fuel_t quantum, const smlm_stop_reader_t *stop);
@@ -907,7 +918,9 @@ smlm_worker_double(smlm_process_t *process, smlm_fuel_t quantum,
 			    .result = SMLM_ISA_RESULT_STOPPED,
 			    .left = smlm_fuel(left) });
 		return (smlm_interpret(process, smlm_fuel(left),
-		    &smlm_unstopped));
+		    &(smlm_stop_reader_t){ .poll = later_poll,
+		    .ctx = &(later_reader_t){ .stop = stop,
+		    .before = quantum.raw - left } }));
 	}
 	got.left = smlm_fuel(left);
 	return (got);

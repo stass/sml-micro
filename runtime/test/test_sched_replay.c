@@ -18,7 +18,9 @@
  *              or ReturnSTOP where the poll finds the stop flag
  *   ROUND      with the DISPATCH and HAND_OUT after it, RoundDispatch
  *   DISPATCH   with the HAND_OUT after it, Dispatch
- *   HAND_OUT   HandOut, then the units of its call up to EndCall or a yield
+ *   HAND_OUT   HandOut, then the units and the Draws of its call up to
+ *              EndCall or a yield, or up to Stopped and the ReturnSTOP that
+ *              must follow it
  *   IDLE       ReturnIDLE
  *   GRANT      ReturnGRANT
  *   ASK        no action: the model reads the cost it prices
@@ -57,6 +59,7 @@ typedef struct {
 	uint64_t		 period;
 	bool			 stop;
 	bool			 poll_answer;
+	bool			 call_stopped;	/* the run must return */
 	const smlm_trace_line_t	*obs;		/* the observation due */
 	const smlm_trace_line_t	*dispatch;	/* awaiting its HAND_OUT */
 	bool			 round;		/* a ROUND awaiting DISPATCH */
@@ -215,6 +218,8 @@ classify(smlm_trace_act_t act)
 	case SMLM_TRACE_YIELD_END:
 	case SMLM_TRACE_YIELD_END_OBS:
 	case SMLM_TRACE_POLL:
+	case SMLM_TRACE_DRAW:
+	case SMLM_TRACE_STOPPED:
 	case SMLM_TRACE_END_CALL:
 		return (ACT_ENGINE);
 	case SMLM_TRACE_INIT:			/* only the first line */
@@ -291,15 +296,63 @@ engine_line(replay_t *r)
 }
 
 /*
+ * A worker's own poll where the trace has one, l a Draw or a Stopped, in a call
+ * of worker w with left fuel left and window of it before a poll is due: made
+ * for a unit that the call can pay and the window cannot, at the run's fuel,
+ * and finding the flag as the trace has it.
+ */
+static bool
+draw_matches(const replay_t *r, const smlm_trace_line_t *l, uint32_t w,
+    uint32_t left, uint32_t window)
+{
+	uint32_t cost = w == 0 ? mandatory_cost(r) : r->pend[w - 1];
+
+	return (l->w == w && l->spent == r->spent && cost > window &&
+	    cost <= left && r->stop == (l->act == SMLM_TRACE_STOPPED));
+}
+
+/*
+ * The end of a call that its worker's own poll stopped: the run returns STOP
+ * with nothing between.  Whatever else the scheduler does first departs, the
+ * return having been taken here.
+ */
+static smlm_sched_answer_t
+stopped(replay_t *r, uint32_t w, uint32_t spent)
+{
+	const smlm_trace_line_t *l;
+
+	r->at++;
+	l = engine_line(r);
+	if (l != NULL && l->act == SMLM_TRACE_RETURN_STOP) {
+		r->ret = l;
+		r->at++;
+	} else {
+		depart(r, w, "was stopped in a call and does not return");
+	}
+	r->call_stopped = true;
+	return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_STOPPED,
+	    .spent = smlm_fuel(spent) });
+}
+
+/* What a call of left fuel may spend before a poll of its own. */
+static uint32_t
+window_of(const replay_t *r, uint32_t left)
+{
+	return (left < r->t->poll ? left : r->t->poll);
+}
+
+/*
  * A worker's call: the trace's units of that worker while they come, each
- * within the quantum, then the answer the call's end gives.  Once the
- * replay has ended or departed a call commits nothing.
+ * within the quantum and the window, with the worker's own polls where the
+ * trace has them, then the answer the call's end gives.  Once the replay has
+ * ended or departed a call commits nothing.
  */
 static smlm_sched_answer_t
 call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 {
 	replay_t *r = ctx;
 	uint32_t w = model_worker(r, worker), q = quantum.raw, spent = 0;
+	uint32_t window = window_of(r, q);
 	bool mand = worker.kind == SMLM_SCHED_MANDATORY;
 	smlm_trace_effect_t last = SMLM_TRACE_NONE;
 	const smlm_trace_line_t *l;
@@ -318,7 +371,20 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		    .cost = smlm_fuel(cost) });
 	}
 	while ((l = engine_line(r)) != NULL && (classify(l->act) == ACT_UNIT ||
-	    classify(l->act) == ACT_MANDATORY)) {
+	    classify(l->act) == ACT_MANDATORY ||
+	    l->act == SMLM_TRACE_DRAW || l->act == SMLM_TRACE_STOPPED)) {
+		if (l->act == SMLM_TRACE_DRAW || l->act == SMLM_TRACE_STOPPED) {
+			if (!draw_matches(r, l, w, q - spent, window)) {
+				depart(r, w, "worker %u polls at another place",
+				    w);
+				break;
+			}
+			if (l->act == SMLM_TRACE_STOPPED)
+				return (stopped(r, w, spent));
+			window = window_of(r, q - spent);
+			r->at++;
+			continue;
+		}
 		if ((classify(l->act) == ACT_MANDATORY) != mand || (!mand && l->w != w)) {
 			depart(r, w, "called worker %u", w);
 			break;
@@ -327,6 +393,11 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 			depart(r, w, "handed worker %u %u fuel", w, q);
 			break;
 		}
+		if (l->cost > window) {
+			depart(r, w, "worker %u spends past its window", w);
+			break;
+		}
+		window -= l->cost;
 		spent += l->cost;
 		r->spent += l->cost;
 		last = l->effect;
@@ -446,6 +517,9 @@ trace(void *ctx, const smlm_sched_t *s, smlm_sched_step_t step)
 	    model_worker(r, step.worker) : 0;
 	bool ok = false;
 
+	if (r->call_stopped && !r->departed)
+		depart(r, w, "took %s after a stop in a call",
+		    step_names[step.kind]);
 	if (r->departed || r->ended || step.kind == SMLM_SCHED_ASK)
 		return;
 	l = engine_line(r);
@@ -526,7 +600,7 @@ setup(replay_t *r, const smlm_trace_t *t)
 {
 	const smlm_trace_line_t *init = &t->lines[0];
 	smlm_sched_config_t cfg = { .quantum = t->q, .maxstep = t->maxstep,
-	    .poll = t->poll, .single_step = t->single_step };
+	    .single_step = t->single_step };
 
 	memset(r, 0, sizeof(*r));
 	r->t = t;
@@ -582,6 +656,7 @@ replay(replay_t *r, const smlm_trace_t *t)
 		r->spent = 0;
 		r->ret = NULL;
 		r->poll_answer = false;
+		r->call_stopped = false;
 		res = smlm_sched_run(&r->sched, &env, smlm_fuel(l->grant));
 		if (r->departed || r->ended)
 			return;
@@ -607,14 +682,15 @@ fail(smlm_unit_t *unit, const replay_t *r, const char *what)
 	smlm_unit_fail(unit, __FILE__, __LINE__, msg);
 }
 
-/* The last Poll or ReturnSTOP of t: the pass a fault trace fails in. */
+/* The last Poll or Draw of t: a fault trace fails after it. */
 static uint32_t
 last_poll(const smlm_trace_t *t)
 {
 	uint32_t n = 0;
 
 	for (size_t i = 0; i < t->line_count; i++)
-		if (t->lines[i].act == SMLM_TRACE_POLL)
+		if (t->lines[i].act == SMLM_TRACE_POLL ||
+		    t->lines[i].act == SMLM_TRACE_DRAW)
 			n = t->lines[i].number;
 	return (n);
 }

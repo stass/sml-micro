@@ -5,7 +5,10 @@ item(id: :engine_reentry_from_port, title: "Port callbacks run inside a run and 
     nothing about which engine calls they may make. smlm_request_stop and smlm_post_isr are
     safe there (an atomic flag; a ring post the port serializes), but smlm_run called from a
     callback nests smlm_sched_run on a scheduler that is mid-pass and corrupts its books, and
-    smlm_start writes a start record inside a run that spec/trace's reader refuses. Fix:
+    smlm_start writes a start record inside a run that spec/trace's reader refuses. port.poll
+    is also called at a draw, inside a call of the interpreter, where a nested smlm_run would
+    run a process from the PC that it had at the call's start and count the outer run's fuel
+    anew; smlmicro.h says that poll() must not read the engine or its apps. Fix:
     state in include/smlmicro.h which calls a callback may make, and make re-entry fail
     loudly (an engine "in a call" state each entry point checks, trapping or refusing).
     From the deep review of M2.5c3b, which first calls port.poll and port.trace mid-run.

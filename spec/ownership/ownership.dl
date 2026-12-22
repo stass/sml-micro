@@ -620,8 +620,10 @@ reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf: nf, lb: -1) if
 
 # A process can end in every state in which it is live: by returning or by a
 # fault. While a loan is open the engine can also end it for a passed
-# deadline, a paused borrower where it stands and a running one at its next
-# stop poll. Until then the borrower is an ordinary live process.
+# deadline, by a tranche of the mandatory queue: a paused borrower where it
+# stands, and a running one once its run has returned at the next stop poll,
+# its own or the engine's, and the next entry has observed the clock. Until
+# then the borrower is an ordinary live process.
 relation may_end(lb: -1..1, why: symbol).
 may_end(lb: -1, why: :exit_or_fault).
 may_end(lb:, why: :exit_or_fault) if buffer(id: lb).

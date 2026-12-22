@@ -1,4 +1,4 @@
-item(id: :window_specs_lag, title: "The scheduler's tests and five specifications state polls between calls, not windows", severity: :high) {
+item(id: :window_specs_lag, title: "Four specifications do not state polls inside a call yet", severity: :medium) {
   tag(name: :spec).
   body(text: """
     Design 9 ("Block fuel charging") and 11 ("Four amounts of fuel", "Windows", "Polls", "One
@@ -6,25 +6,19 @@ item(id: :window_specs_lag, title: "The scheduler's tests and five specification
     pay from a window of at most POLL and draw in place where a unit does not fit, at the same
     fuel counts in both charging modes, and add the answer stopped; design 14 ("The alarm") has
     the operation that changes the first scope deadline arm within the unit's cost. The scheduler
-    model, its pair module, the window module and spec/sched state it. What lags; spec/isa is
-    aligned by plan row M2.11:
-    - what reads spec/tla and spec/sched, with plan row M2.12b: tools/gen/sched_traces.rb and
-      runtime/test/test_sched_replay.c know no action Draw or Stopped, and the
-      row Sched_witness_window, whose trace has both and a quantum of 128, is not in
-      runtime/test/CMakeLists.txt; the worker doubles of the
-      scheduler's tests refuse a hand-out above POLL; the bounded check of the hand-out
-      with its seed (runtime/test/cbmc) states the cap.
-    - spec/isa: the interpreter's results lack stopped.
+    model, its pair module, the window module, spec/sched and spec/isa state it, and the
+    scheduler, its tests, the replay of the model's traces and the bounded check of the
+    hand-out follow. spec/trace needs no change: its grammar lets a stop follow any decision or
+    observation of a run and only the return follow a stop, which holds of a stop that a
+    worker's poll finds. What lags:
     - spec/budget: B and E are not stated over consecutive polls and from the last poll to the
       return; B's parts lack the draw, and E the end of a call whose poll found the flag; the
       spec holds a copy of Q; the cycle table and the derivation of a bound are
       budget_spec_board_cycle_table's.
     - spec/image and spec/trace: the cost profile's number, its refusals and their fixtures,
       when plan row M2.14 changes POLL or Q.
-    - spec/trace: no layout changes; its comments and rules on where a run polls are read
-      again against a stop that a worker's poll finds.
-    - spec/ownership: a comment has a running borrower end at its next stop poll, where the
-      run returns at that poll and the next entry's observation and an expiry tranche end it;
-      checked against the shared expiry trace before the relation is changed.
+    - spec/ownership: the comment of may_end says that a running borrower is ended once its
+      run has returned at the next stop poll and the next entry has observed the clock; the
+      relation has not been checked against the shared expiry trace.
     """).
 }
