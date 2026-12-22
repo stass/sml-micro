@@ -1,0 +1,16 @@
+item(id: :compare_branch_spec_isa_lags, title: "spec/isa lags design 9: compare-and-branch and add-constant rows, the kind of an immediate, the range B0-BF", severity: :medium) {
+  body(text: """
+    Design 9, "Compare and branch, add a constant", states five rows (JEQ, JLT, JEQI, JLTI,
+    ADDOI) that spec/isa does not hold, and three facts that spec/isa states otherwise:
+    - immediate_reaches_width binds every immediate below the width of A; the design binds a
+      count of bits only, has every immediate state its kind (bits, bytes, words or a
+      constant) and refuses a row whose immediate states none;
+    - family_range gives 80-BF to the floats; the design gives them 80-AF and B0-BF to the
+      new rows;
+    - no row has an immediate that is a constant, of range 0 to 255.
+    Also lagging: the samples, the byte fixture, the fuzz corpus and the generated tables that
+    follow the rows, and docs/howto.md where it lists the families.
+    Aligned once, in plan M4.16a, after M7.5c, which is changing spec/isa.
+    """).
+  tag(name: :spec).
+}
