@@ -17,7 +17,7 @@ CBMC ?= cbmc
 
 # Suites that make gate runs: every suite that exists so far.
 GATE = check-comments check-ascii check-region-authority check-jlink-starts spec check-gen check-runner check-bench check-compiler check-runtime check-cbmc \
-	check-end-to-end check-differential check-smlnj check-smlnj-status \
+	check-end-to-end check-differential check-bench-programs check-smlnj check-smlnj-status \
 	check-qemu check-rp2040 check-nrf54l15 check-alif-hp
 
 # A gate host whose platform has no SML/NJ release at the minimum version sets
@@ -47,7 +47,7 @@ endif
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: help check spec spec-deep check-gen check-runner check-bench gate soak board \
+.PHONY: help check spec spec-deep check-gen check-runner check-bench check-bench-programs stage-smlmc gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-alif-hp \
@@ -64,6 +64,8 @@ help:
 	@echo '                           tla/<filter> for matching models,'
 	@echo '                           gen for the table generator,'
 	@echo '                           bench for the benchmark harness readers,'
+	@echo '                           bench-programs for the result of every'
+	@echo '                           benchmark program,'
 	@echo '                           end-to-end for smlmc build with smlm-verify,'
 	@echo '                           differential for compiled programs against'
 	@echo '                           the evaluator, smlnj for the Basis against'
@@ -166,6 +168,15 @@ check-runner:
 check-bench:
 	$(RUBY) bench/test_run.rb
 
+# The result of every benchmark program, both groups, at its smallest count:
+# the evaluator's, the compiled image's and the C version's (bench/check.rb).
+# It reports no time.
+check-bench-programs: stage-smlmc
+	RUBY='$(RUBY)' $(DUNE) build --root . \
+	  --build-dir '$(abspath $(BUILD))/compiler' compiler/test/evaluate.exe
+	$(CMAKE) --build '$(BUILD)/runtime/plain' --target bench_runner_goto
+	$(RUBY) bench/check.rb '$(abspath $(BUILD))' '$(CC)'
+
 # Comments cite no design document, plan item or docs/ path: the check's
 # own seeded-fault test, then the check over the tree.
 check-comments:
@@ -200,27 +211,31 @@ check-compiler:
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' @default @runtest
 
-# The compiler and the runtime together: smlmc and the plain build's
-# smlm-verify staged side by side in $(BUILD)/bin, as a release lays them
-# out and as smlmc build looks for the verifier, then each
-# program of compiler/test/end_to_end/ built twice to the same bytes, which
-# smlm-verify admits, and refuses once root_map_fault.exe has swapped two
-# entries of its root-map table; then the image of
-# each program of compiler/test/layout_facts/ with its shape section, which
-# smlm-verify admits, and with a fault seeded in it, which it refuses
-# (compiler/test/layout_facts/admitted.rb).
-check-end-to-end:
+# smlmc and the plain build's smlm-verify staged side by side in $(BUILD)/bin,
+# as a release lays them out and as smlmc build looks for the verifier.
+stage-smlmc:
 	mkdir -p '$(abspath $(BUILD))/bin'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
-	  --build-dir '$(abspath $(BUILD))/compiler' compiler/bin/smlmc.exe \
-	  compiler/test/end_to_end/root_map_fault.exe \
-	  compiler/test/layout_facts/shape_image.exe
+	  --build-dir '$(abspath $(BUILD))/compiler' compiler/bin/smlmc.exe
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
 	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
 	$(CMAKE) --build '$(BUILD)/runtime/plain' --target smlm-verify
 	cp -f '$(abspath $(BUILD))/compiler/default/compiler/bin/smlmc.exe' \
 	    '$(abspath $(BUILD))/bin/smlmc'
 	cp -f '$(BUILD)/runtime/plain/smlm-verify' '$(abspath $(BUILD))/bin/smlm-verify'
+
+# The compiler and the runtime together, staged: each program of
+# compiler/test/end_to_end/ built twice to the same bytes, which smlm-verify
+# admits, and refuses once root_map_fault.exe has swapped two entries of its
+# root-map table; then the image of each program of
+# compiler/test/layout_facts/ with its shape section, which smlm-verify
+# admits, and with a fault seeded in it, which it refuses
+# (compiler/test/layout_facts/admitted.rb).
+check-end-to-end: stage-smlmc
+	RUBY='$(RUBY)' $(DUNE) build --root . \
+	  --build-dir '$(abspath $(BUILD))/compiler' \
+	  compiler/test/end_to_end/root_map_fault.exe \
+	  compiler/test/layout_facts/shape_image.exe
 	$(RUBY) compiler/test/end_to_end/run.rb '$(abspath $(BUILD))/bin/smlmc' \
 	    '$(abspath $(BUILD))/bin/smlm-verify' \
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/end_to_end/root_map_fault.exe' \

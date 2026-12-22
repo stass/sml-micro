@@ -5,7 +5,8 @@ item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", se
     Fast Yet; binary-trees and Splay; SML/NJ and MLton programs; Octane application workloads and
     a ui workload of our own; SMLMicro workloads (the protocol table, processes, wire formats).
     Each member lands in bench/<name>/ as an SMLMicro program, a C version and an ORIGIN.md, once
-    the milestone of its status column brings the features it needs. Sources were read on
+    the milestone of its status column brings the features it needs. Each member's group,
+    tuning or held-out, is already drawn there; a port keeps it. Sources were read on
     16 December 2026; archives, hashes and reading notes are in
     /Volumes/Optaine/smlmicro-refs/benchmarks/NOTES.md (design appendix C, P1 to P7, holds the
     pins and hashes).
@@ -23,9 +24,8 @@ item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", se
     infinities and NaN and never faults, so the port divides as the SML does.
     Ported, each with its check value from the evaluator, the VM and native C in its ORIGIN.md:
     Tak, Towers, Queens, Permute, List, Storage, Bounce, binary-trees, Richards.
-    The ports' values were checked by hand, through the differential harness's evaluator and
-    runner; nothing in the gate reruns them, which a bench check (or the timing harness's
-    check of each run) should. The differential runner caps a run at 2^20 fuel: Storage's
+    make check C=bench-programs reruns every port on the evaluator (Tak excepted, too long
+    there), the VM and native C and compares the check values. The differential runner caps a run at 2^20 fuel: Storage's
     collect-always run and binary-trees at N 10 pass it, and Tak at MLton's size, tak (33, 22,
     11) with 650 million calls, would spend more than 2^32 fuel and takes the evaluator many
     minutes, so Tak was checked on the evaluator and the VM at (18, 12, 6) and (24, 16, 8)

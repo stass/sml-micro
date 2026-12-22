@@ -1,0 +1,9 @@
+item(id: :gate_parallel_make, title: "make -j gate starts dune and ninja twice on one build directory", severity: :low) {
+  body(text: """
+    check-compiler, check-end-to-end, check-differential and check-bench-programs each start
+    dune on $(BUILD)/compiler, and several drive ninja in $(BUILD)/runtime/plain, with no order
+    between them, so make -j gate can run two at once on one directory. The serial make gate
+    every host runs is not affected. Fix: .NOTPARALLEL in the Makefile (each suite is parallel
+    inside), or the shared builds as prerequisites. Found by review, not observed.
+    """).
+}

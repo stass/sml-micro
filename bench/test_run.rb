@@ -7,7 +7,8 @@
 # pmcstat's counting output, of one line and of several (a run longer than
 # pmcstat's print interval), captured on a FreeBSD host; the output of a
 # Benchmarks Game binary-trees program; and the refusals of the Benchmarks
-# Game page reader.
+# Game page reader; the table of groups, what the harness selects from it,
+# and that a report gives no held-out program's own value.
 
 require 'minitest/autorun'
 require 'tmpdir'
@@ -101,5 +102,96 @@ class TestRun < Minitest::Test
       File.write(page, 'no source')
       assert_match(/no <pre> block/, BenchRun.bg_source(page, Digest::SHA256.hexdigest('no source')).reason)
     end
+  end
+
+  TABLE = "# Set\n\n#{BenchRun::GROUPS_HEADER}\n|---|---|---|\n| One | a b | c |\n| Two | d |  |\n\ntext\n"
+
+  def test_groups_of_a_table
+    expected = { 'a' => 'tuning', 'b' => 'tuning', 'c' => 'held-out', 'd' => 'tuning' }
+    assert_equal expected, BenchRun.groups(TABLE)
+    assert_raises(BenchRun::Error, 'no table') { BenchRun.groups("# Set\n") }
+    assert_raises(BenchRun::Error, 'a name in both groups') { BenchRun.groups(TABLE.sub('| c |', '| a |')) }
+    assert_raises(BenchRun::Error, 'a cell too few') { BenchRun.groups(TABLE.sub('| d |  |', '| d |')) }
+    assert_raises(BenchRun::Error, 'no rule line') { BenchRun.groups(TABLE.sub("|---|---|---|\n", '')) }
+  end
+
+  REQUIRED = %w[--build b --out o --clang c --wasi-sysroot s --wamr-bin w].freeze
+
+  # The names selected by the options args, with towers held out.
+  def selected(*args)
+    group_of = BenchRun::PROGRAMS.to_h { |p| [p.name, p.name == 'towers' ? 'held-out' : 'tuning'] }
+    BenchRun.selected_programs(BenchRun.options([*REQUIRED, *args]), group_of).map(&:name)
+  end
+
+  def test_selection
+    refute_includes selected, 'towers'
+    assert_equal ['towers'], selected('--group', 'held-out')
+    assert_equal BenchRun::PROGRAMS.size, selected('--group', 'tuning,held-out').size
+    assert_equal %w[tak towers], selected('--group', 'tuning,held-out', '--only', 'tak')
+  end
+
+  def test_selection_of_a_group_without_programs
+    group_of = BenchRun::PROGRAMS.to_h { |p| [p.name, 'tuning'] }
+    opts = BenchRun.options([*REQUIRED, '--group', 'held-out'])
+    assert_match(/no ported program/, assert_raises(BenchRun::Error) { BenchRun.selected_programs(opts, group_of) }.message)
+  end
+
+  def test_selection_refusals
+    refused = {
+      'a held-out program by name' => [%w[--only towers], /run only with the whole group/],
+      'and with its group' => [%w[--group held-out,tuning --only towers], /run only with the whole group/],
+      'a counter on held-out programs' => [%w[--group held-out --metric instructions], /wall time only/],
+      'a layout probe on them' => [%w[--group held-out --probe-build p], /wall time only/],
+      'an unknown group' => [%w[--group others], /no group others/],
+      'an unknown program' => [%w[--only others], /no benchmark others/]
+    }
+    refused.each do |why, (args, message)|
+      assert_match message, assert_raises(BenchRun::Error, why) { selected(*args) }.message, why
+    end
+  end
+
+  # Every program is in a group of the list, and every listed program with a
+  # directory is one the harness runs.
+  def test_programs_are_the_listed_ones
+    group_of = BenchRun.groups(File.read(BenchRun::LIST))
+    ported = group_of.keys.select { |name| File.directory?(File.join(BenchRun::REPO, 'bench', name)) }
+    assert_equal ported.sort, BenchRun::PROGRAMS.map(&:name).sort
+  end
+
+  def result(name, group, seconds)
+    cell = if seconds
+             { status: 'ok', small: 1, large: 2, fuel_per_unit: nil,
+               per_unit: { seconds: { median: seconds, spread: 1.0 } } }
+           else
+             { status: 'failed', reason: 'exit status 1' }
+           end
+    { name: name, group: group, unit: 'iteration', cells: { 'c-native' => cell } }
+  end
+
+  # The report of results in groups of tuning and held_out programs.
+  def report(*results, tuning: 2, held_out: 2)
+    BenchRun.report(results, [BenchRun::IMPLS.first], :seconds, { 'tuning' => tuning, 'held-out' => held_out })
+  end
+
+  def test_report_gives_means_and_no_held_out_value
+    text = report(result('a', 'tuning', 2e-6), result('b', 'tuning', 8e-6),
+                  result('c', 'held-out', 3e-6), result('d', 'held-out', 12e-6))
+    assert_includes text, "| tuning | 2 of 2 | 4 |\n| held-out | 2 of 2 | 6 |\n"
+    assert_includes text, "| b | iteration | 8 |\n"
+    refute_match(/^\| [cd] \|/, text)
+  end
+
+  # A mean over part of a group would give a held-out program's value away.
+  def test_report_gives_no_mean_of_part_of_a_group
+    [report(result('c', 'held-out', 3.217e-6)), report(result('c', 'held-out', 3.217e-6), held_out: 1)].each do |text|
+      refute_includes text, '3.217'
+    end
+    assert_includes report(result('a', 'tuning', 2e-6)), "| tuning | 1 of 2 | group not complete |\n"
+  end
+
+  def test_report_of_a_group_not_run_or_partly_failed
+    text = report(result('c', 'held-out', 3e-6), result('d', 'held-out', nil))
+    assert_includes text, "| tuning | 0 of 2 | not run |\n| held-out | 2 of 2 | 1 of 2 gave a value |\n"
+    assert_includes text, "| c | ok |\n| d | failed |\n"
   end
 end

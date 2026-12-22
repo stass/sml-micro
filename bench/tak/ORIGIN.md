@@ -32,12 +32,12 @@
 
 ## Check
 
-The evaluator and the VM cannot run MLton's size within their checkers'
-limits (the VM's run would spend more than 2^32 fuel), so the same program
-was checked at smaller arguments, the function and the loop unchanged:
+The evaluator takes too long at MLton's size, and the differential test
+runner caps a run below its fuel, so the same program was also checked at
+smaller arguments, the function and the loop unchanged:
 
 | Arguments | Calls | Check value | Evaluator | VM (fuel) | C |
 |---|---|---|---|---|---|
 | (18, 12, 6) | 63,609 | 7 | 7 | 7 (1,033,668), every mode and schedule agreeing | 7 |
 | (24, 16, 8) | 2,493,349 | 9 | 9 | 9 (40,516,943) | 9 |
-| (33, 22, 11) | 650,352,389 | 22 | not run | not run | 22 |
+| (33, 22, 11) | 650,352,389 | 22 | not run | 22 (8,454,581,075), on the bench runner | 22 |

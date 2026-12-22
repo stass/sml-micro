@@ -67,6 +67,12 @@
 # only to OUT, rewritten after each benchmark: table.md and results.json
 # (every run's measures, the tools' SHA-256).
 #
+# Every program is in one group of bench/README.md, "Tuning and held-out
+# programs": the tuning programs run by default, and the held-out ones
+# only under --group held-out, all of them together, by wall time and
+# without a layout probe. The report gives each tuning program its rows and
+# both groups' means, never a held-out program's own values.
+#
 # Usage: ruby bench/run.rb --build BUILD --out OUT --clang CLANG
 #          --wasi-sysroot DIR --wamr-bin DIR [options]
 # BUILD is make's build directory: bin/smlmc beside bin/smlm-verify, and
@@ -128,10 +134,16 @@ module BenchRun
                 c_result: /\Asum of checks: (-?\d+)\z/)
   ].freeze
 
+  # The list of the set, and the header of its table of groups.
+  LIST = File.join(REPO, 'bench', 'README.md')
+  GROUPS_HEADER = '| Kind | Tuning | Held-out |'
+  GROUPS = %w[tuning held-out].freeze
+
   # Work counted in iterations: the work at count N is N, and every count
   # checks the same value.
   Iterations = Data.define(:check) do
     def unit = 'iteration'
+    def smallest = 1
     def work(count) = count
     def check_value(_count) = check
   end
@@ -144,6 +156,7 @@ module BenchRun
   # 2^(d + 1) - 1 nodes.
   Nodes = Data.define(:sizes) do
     def unit = 'node'
+    def smallest = sizes.first
 
     def work(count)
       max = [6, count].max
@@ -174,10 +187,10 @@ module BenchRun
   Unsupported = Data.define(:reason)
 
   # One implementation: its column in the table; how its output is read
-  # (:c, :smlmicro, :awfy or :bg); the build artifact it runs; the tools its runs
-  # need (keys of the tools hash); the argv of one run from the artifact,
-  # the benchmark and a count; and, for a layout probe, the implementation
-  # it shadows.
+  # (:c, :smlmicro, :awfy, :bg or :evaluator); the build artifact it runs;
+  # the tools its runs need (keys of the tools hash); the argv of one run
+  # from the artifact, the benchmark and a count; and, for a layout probe,
+  # the implementation it shadows.
   Impl = Data.define(:name, :reads, :artifact, :needs, :argv, :probe_of)
 
   # One process to time: its argv (never passed to a shell) and directory.
@@ -506,7 +519,7 @@ module BenchRun
 
   # The value (and fuel) in a run's output, nil when the line is missing.
   # SMLMicro's runner prints main's word in hexadecimal, read as a 32-bit
-  # two's-complement integer. AWFY's harness prints its runtime line only
+  # two's-complement integer; the evaluator prints it as SML does. AWFY's harness prints its runtime line only
   # after verifying the result itself, so that line stands for the check
   # value want. Bytes that are not UTF-8 are replaced first, so they fail
   # the match.
@@ -518,6 +531,8 @@ module BenchRun
     in :smlmicro
       m = lines.first&.match(/\Areturned ([0-9a-f]{8}) fuel (\d+) /)
       m && [signed32(Integer(m[1], 16)), Integer(m[2], 10)]
+    in :evaluator
+      lines.first&.match(/\A(~?)(\d+)\z/)&.then { |m| [Integer("#{m[1].tr('~', '-')}#{m[2]}", 10), nil] }
     in :awfy
       prefix = "#{bench.awfy}: iterations=1 runtime: "
       lines.any? { |line| line.start_with?(prefix) } ? [want, nil] : nil
@@ -531,6 +546,49 @@ module BenchRun
   end
 
   def signed32(word) = word >= 2**31 ? word - 2**32 : word
+
+  # The group of each benchmark, by name, from the table of groups in text,
+  # the list of the set: a row holds a kind of program and the names of its
+  # tuning and of its held-out programs, separated by spaces.
+  def groups(text)
+    header, rule, *rows = text.lines(chomp: true).drop_while { |line| line != GROUPS_HEADER }
+                               .take_while { |line| line.start_with?('|') }
+    raise Error, 'the list of the set has no table of groups' unless header && rule == '|---|---|---|' && !rows.empty?
+
+    named = rows.flat_map do |row|
+      cells = row.split('|', -1).map(&:strip)
+      raise Error, 'a row of the table of groups has not three cells' unless cells.size == 5
+
+      GROUPS.zip(cells[2, 2]).flat_map { |group, names| names.split.map { |name| [name, group] } }
+    end
+    twice = named.map(&:first).tally.select { |_, count| count > 1 }.keys
+    raise Error, "listed twice in the table of groups: #{twice.join(', ')}" unless twice.empty?
+
+    named.to_h
+  end
+
+  # The programs opts select: those of the groups asked for, of the tuning
+  # group only the ones --only names. A held-out program runs only with its
+  # whole group, by wall time and without a layout probe.
+  def selected_programs(opts, group_of)
+    ungrouped = PROGRAMS.map(&:name) - group_of.keys
+    raise Error, "in no group: #{ungrouped.join(', ')}" unless ungrouped.empty?
+
+    tuning, held_out = PROGRAMS.partition { |p| group_of.fetch(p.name) == 'tuning' }
+    only = opts[:only] || tuning.map(&:name)
+    refused = only & held_out.map(&:name)
+    raise Error, "held out, so run only with the whole group (--group held-out): #{refused.join(', ')}" unless refused.empty?
+
+    unknown = only - tuning.map(&:name)
+    raise Error, "no benchmark #{unknown.join(', ')}" unless unknown.empty?
+    raise Error, '--only selects tuning programs, and --group leaves them out' if opts[:only] && !opts[:group].include?('tuning')
+    raise Error, 'held-out programs run by wall time only, without a layout probe' if
+      opts[:group].include?('held-out') && (opts[:metric] != 'wall' || opts[:probe_build])
+
+    { 'tuning' => tuning.select { |p| only.include?(p.name) }, 'held-out' => held_out }.slice(*opts[:group])
+      .each { |group, programs| raise Error, "the #{group} group has no ported program" if programs.empty? }
+      .values.flatten
+  end
 
   # The benchmark of program, with the workload of the one harness line of
   # its ORIGIN.md.
@@ -857,9 +915,52 @@ module BenchRun
   MEASURE_TITLES = { seconds: 'Time per unit (us', instructions: 'Instructions per unit (user mode',
                      cycles: 'Cycles per unit (user mode' }.freeze
 
-  # The report: per unit the metric's values (with a counter, both
-  # counters' and IPC), spread, counts and fuel, and the ratios and probe
-  # floor in the metric.
+  # The report: both groups' means, the held-out programs' statuses when one
+  # gave no value, and the tuning programs' own rows. sizes holds how many
+  # programs each group has.
+  def report(results, impls, metric, sizes)
+    tuning, held_out = GROUPS.map { |group| results.select { |r| r[:group] == group } }
+    [means({ 'tuning' => tuning, 'held-out' => held_out }, impls, metric, sizes), statuses(held_out, impls),
+     (table(tuning, impls, metric) unless tuning.empty?)].compact.join("\n")
+  end
+
+  # Each group's geometric mean of the metric per unit: the ratio of two
+  # runs' means is the mean ratio of their programs.
+  def means(by_group, impls, metric, sizes)
+    rows = by_group.map do |group, results|
+      size = sizes.fetch(group, 0)
+      [group, "#{results.size} of #{size}", *impls.map { |impl| mean_cell(results.map { |r| r[:cells][impl.name] }, size, metric) }]
+    end
+    "### Group means: #{MEASURE_TITLES.fetch(metric)}, geometric mean of the programs' medians)\n\n" \
+      "#{markdown(['group', 'programs run', *impls.map(&:name)], rows)}"
+  end
+
+  # The mean of one implementation's cells over a group of size programs, or
+  # why there is none. A mean over part of a group compares with no other
+  # run's, and one that grows program by program gives each program's own
+  # value away, as the mean of a group of one does.
+  def mean_cell(cells, size, metric)
+    return 'not run' if cells.empty?
+    return 'group not complete' if cells.size < size
+    return 'one program, no mean' if size == 1
+
+    values = cells.select { |c| c[:status] == 'ok' }.map { |c| median_of(c, metric) }
+    return "#{values.size} of #{size} gave a value" if values.size < size
+
+    per_unit_text(metric, Math.exp(values.sum { |v| Math.log(v) } / size))
+  end
+
+  # The status of every held-out program, or nil when all are ok.
+  def statuses(held_out, impls)
+    rows = held_out.map { |r| [r[:name], *impls.map { |i| r[:cells][i.name][:status] }] }
+    return nil if rows.all? { |_, *cells| cells.all?('ok') }
+
+    "### Held-out programs: statuses\n\n#{markdown(['benchmark', *impls.map(&:name)], rows)}"
+  end
+
+  # The tuning programs' rows: per unit the metric's values (with a
+  # counter, both counters' and IPC), spread, counts and fuel, and the
+  # ratios and probe floor in the metric.
   def table(results, impls, metric)
     names = impls.map(&:name)
     per_bench = ->(&row) { results.map { |r| [r[:name], *row.(r)] } }
@@ -959,7 +1060,7 @@ module BenchRun
   end
 
   def options(argv)
-    opts = { rounds: 5, min_seconds: 1.0, timeout: 600, only: PROGRAMS.map(&:name),
+    opts = { rounds: 5, min_seconds: 1.0, timeout: 600, only: nil, group: ['tuning'],
              impls: IMPLS.reject(&:probe_of).map(&:name), wasm_ld: 'wasm-ld', wasm3: 'wasm3',
              lua: 'lua5.4', lua55: 'lua5.5', luajit: 'luajit', qjs: 'qjs', qjs_ng: 'qjs-ng',
              erl: 'erl', erlc: 'erlc', ocamlc: 'ocamlc', ocamlrun: 'ocamlrun',
@@ -976,7 +1077,8 @@ module BenchRun
         opts[:min_seconds] = v
       end
       o.on('--timeout SECS', Integer, 'deadline of each run (default 600)') { |v| opts[:timeout] = v }
-      o.on('--only NAMES', Array, 'benchmarks to run (default all)') { |v| opts[:only] = v }
+      o.on('--group NAMES', Array, 'groups to run: tuning, held-out or both (default tuning)') { |v| opts[:group] = v }
+      o.on('--only NAMES', Array, 'tuning programs to run (default all)') { |v| opts[:only] = v }
       o.on('--impls NAMES', Array, 'implementations to run (default all)') { |v| opts[:impls] = v }
       o.on('--metric NAME', METRICS.keys, "what a round measures: #{METRICS.keys.join(', ')} (default wall)") do |v|
         opts[:metric] = v
@@ -997,7 +1099,9 @@ module BenchRun
     raise Error, '--timeout must be at least 1' unless opts[:timeout] >= 1
     raise Error, '--min-seconds must be below --timeout' unless opts[:min_seconds] < opts[:timeout]
     raise Error, '--cpu must not be negative' if opts[:cpu]&.negative?
-    %i[only impls].each { |key| raise Error, "--#{key} names nothing" if opts[key].empty? }
+    %i[only impls group].each { |key| raise Error, "--#{key} names nothing" if opts[key]&.empty? }
+    unknown = opts[:group] - GROUPS
+    raise Error, "no group #{unknown.join(', ')}" unless unknown.empty?
     raise Error, 'a pmcstat event must be a name with optional qualifiers' unless
       [opts[:pmc_instructions], opts[:pmc_cycles]].all?(PMC_EVENT)
 
@@ -1055,9 +1159,9 @@ module BenchRun
 
   def main(argv)
     opts = options(argv)
-    benches = opts[:only].map do |name|
-      PROGRAMS.find { |p| p.name == name } or raise Error, "no benchmark #{name}"
-    end.map { |program| benchmark(program) }
+    group_of = groups(File.read(LIST))
+    sizes = PROGRAMS.map { |p| group_of[p.name] }.tally
+    benches = selected_programs(opts, group_of).map { |program| benchmark(program) }
     # Every count constant is checked before the first run, so a program
     # that cannot be counted stops the sweep before it measures anything.
     benches.each { |bench| counted_source(bench, 1) }
@@ -1091,13 +1195,13 @@ module BenchRun
                 impl = impls.find { |i| i.name == name }
                 [name, summary(state, rounds, bench.workload).merge(impl: name, checked_by: CHECKED_BY.fetch(impl.reads))]
               end
-      results << { name: bench.name, unit: bench.workload.unit, cells: cells }
+      results << { name: bench.name, group: group_of.fetch(bench.name), unit: bench.workload.unit, cells: cells }
       # Written after every benchmark, so a later error leaves what
       # completed.
       replace(File.join(out, 'results.json'), JSON.pretty_generate(**header, benchmarks: results))
-      replace(File.join(out, 'table.md'), table(results, impls, metric))
+      replace(File.join(out, 'table.md'), report(results, impls, metric, sizes))
     end
-    puts table(results, impls, metric)
+    puts report(results, impls, metric, sizes)
   end
 
   # Writes text to path through a temporary file renamed over it, so an

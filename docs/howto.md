@@ -2448,7 +2448,9 @@ each test's comment names its seed).
   point-in-time; cite `records:PATH@COMMIT`.
 * `bench/README.md` = the one list of the benchmark set (tiers, sources,
   pins, licenses, status, C versions); criteria + porting rules in design
-  16 "Benchmark set"; suite pins + hashes = appendix C P1-P7.
+  16 "Benchmark set"; suite pins + hashes = appendix C P1-P7. Tuning vs
+  held-out group per program (table read by `run.rb`): never profile, trace
+  or disassemble a held-out one; no speed figure of one alone.
 * `docs/track/` tracker facts; areas `gates`, `spec`, `boards`,
   `performance`, `runtime`, `project`; `release.dl` = criteria + tag names.
 * `spec/<name>/`: `isa` (instruction table + word fields; operand roles
@@ -3623,7 +3625,19 @@ Run from repo root.
   benchmarks is backward, but not every one is a loop back edge (a
   payload stub jumps back too); no JZ, so a loop whose top test exits on
   nonzero cannot be rotated w/o an extra instruction.
-* **Time the benchmark set on a host** (`bench/run.rb`): after the steps
+* **Check the benchmark programs' results**: `make check
+  C=bench-programs` (`bench/check.rb`: evaluator, image, C version vs
+  `ORIGIN.md`'s check value, smallest count, no times; both groups). One
+  program, once built: `ruby bench/check.rb $BUILD $CC NAME` (logs in
+  `$BUILD/bench-check/NAME/`). `main`'s value by the evaluator:
+  `$BUILD/compiler/default/compiler/test/evaluate.exe P.sml` (no step
+  bound: give a deadline).
+* **Add a benchmark program**: directory + `ORIGIN.md` (w/ `Harness:` line)
+  + entry in `PROGRAMS` (`bench/run.rb`) + status in `bench/README.md`;
+  its group = already drawn there, else draw it by that section's rule.
+  Object cap = 256 payload words (region for more).
+* **Time the benchmark set on a host** (`bench/run.rb`; tuning group unless
+  `--group tuning,held-out`; held-out = whole group, wall time, mean only): after the steps
   above plus `cmake --build $BUILD/runtime/plain --target
   bench_runner_switch bench_runner_goto bench_runner_tail`, on the Mac
   `ruby bench/run.rb --build $BUILD --out OUT --clang

@@ -30,6 +30,69 @@ the benchmark's unit of work and check value:
 second build of the bench runners links it ahead of everything else, so
 the two builds differ only in where the code sits.
 
+## Tuning and held-out programs
+
+Every program of the set but the protocol table's is in one of two groups, so that the interpreter
+and the compiler are not fitted to the programs they are judged by.
+
+- **Tuning**: anyone may profile these, read their emitted code and
+  optimize for them.
+- **Held-out**: run only to judge a finished change or a milestone, by the
+  group's mean. A held-out program is never profiled, traced or
+  disassembled, and never used to pick a constant or an instruction. One
+  that must be opened to fix a wrong result may be, for correctness only,
+  and `bench/check.rb` runs them all to check their results, never a time.
+  One that is ever studied for speed moves to tuning for good, and a new
+  program of its kind replaces it in the held-out group.
+
+Both groups' means stand side by side in every report, and one of a group
+that did not run says so. The record of a change comes from a run of both
+(`--group tuning,held-out`), and a change that gains on tuning and not on
+held-out is named so there.
+
+| Kind | Tuning | Held-out |
+|---|---|---|
+| Calls and integers | tak towers control-loop | charger psdes-random |
+| Objects and allocation | richards bounce list storage binary-trees boyer life stream-sieve twenty-four | deltablue havlak knuth-bendix splay ui |
+| Arrays | permute queens crypto fannkuch | mpuz sieve |
+| Bytes and parsing | frame-decoder inflate md5 | cbor ethernet-udp json |
+| Floats | cd navier-stokes raytrace | mandelbrot nbody spectral-norm |
+| Processes | pingpong | cml-sieve ring |
+
+A name is the program's directory. `bench/run.rb` reads this table, the one
+place that holds a program's group.
+
+The split is drawn, not chosen. Tak, Towers, Richards, Bounce, List,
+Storage, binary-trees, Permute and Queens had been tuned on before it, so
+they are tuning programs outside the draw. The rest of the list was drawn
+at once, programs not written yet included: within a kind, the names are
+sorted by the SHA-256 of the seed, one space and the name, and the first
+half, rounded up, is held out. The seed is
+`98872f8230669567ef8af49f0474f7bf8ccdadf1`, the commit the list was drawn
+on. The arrays, for example:
+
+    ruby -rdigest -e 's, *n = ARGV
+      puts n.sort_by { |x| Digest::SHA256.hexdigest("#{s} #{x}") }.first((n.size + 1) / 2)' \
+      98872f8230669567ef8af49f0474f7bf8ccdadf1 sieve fannkuch crypto mpuz
+
+A program keeps its group when it is ported. The seed was fixed before the
+list was, but known while it was written. Programs added later are drawn the
+same way among themselves and move no program already in the table: one
+commit adds their names and kinds, and the next draws them with that
+commit's hash as the seed.
+
+The workloads of the protocol table in tier 5 are in neither group. They
+are measurements that vary one parameter and record fetches, copies and
+collection work, so they are for diagnosis by design and never part of a
+mean.
+
+`bench/run.rb` runs the tuning group unless `--group` names another. It runs
+the held-out group only as a whole, reports its mean and never one program's
+value, and refuses the hardware counters and the layout probe on it. This is
+a discipline and not a lock: `results.json` holds every run, and nothing
+stops anyone from building a held-out program by hand and profiling it.
+What keeps the group honest is that nobody does.
+
 ## Sources
 
 | Suite | Pinned revision | License |
@@ -51,6 +114,7 @@ revisions, except one marked *unverified*.
 The status of a benchmark is the earliest milestone of the implementation
 plan whose features it needs, or what it waits on, until it is ported:
 
+- **ready**: the compiler has all it needs; it waits only to be written.
 - **ported**: its directory holds the SMLMicro program, the C version and
   `ORIGIN.md`, which records the problem size, the iteration counts and
   the check value the evaluator, the VM and the native C program gave.
@@ -58,6 +122,8 @@ plan whose features it needs, or what it waits on, until it is ported:
   `real`, plan M4.11 to M4.13). Every float benchmark here is double
   precision, so 64-bit `real` reproduces the suite's check values.
 - **M5**: heap data, closures and collection.
+- **square root**: waits on a Basis name for the square root (tracker
+  `float_square_root_name`).
 - **M6**: arrays above the heap object cap of 256 payload words (design
   section 6), which a port places in a region.
 - **M7**: bit syntax.
@@ -72,14 +138,14 @@ language, so a result compares across languages and implementations.
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
 | Richards | Octane `richards.js` [P2], [P6]; AWFY's check values | BSD-3-Clause (V8 authors) | Records with mutable fields, dispatch over task kinds | ported | Written from `richards.js` |
-| DeltaBlue | AWFY [P1] | Refers to Wolczko's terms (see below) | Records, mutable fields, object identity, growable vectors | M5 | Written from AWFY's ports |
+| DeltaBlue | AWFY [P1] | Refers to Wolczko's terms (see below) | Records, mutable fields, object identity, growable vectors | ready | Written from AWFY's ports |
 | Havlak | AWFY [P1] | MIT, Apache-2.0 | Growable vectors, sets and identity dictionaries grown past 256 elements | M6 | Written from AWFY's Java and C++ ports |
-| Json | AWFY [P1] | MIT | A 29 KB byte-string constant, byte access, parse errors as a result | M5 | Written from AWFY's ports |
-| CD | AWFY [P1] | MIT for `CD.java`; `cd/*.java` carry no notice (origin CDjs, *unverified*) | Doubles, red-black tree, vectors | M5 | Written from AWFY's ports |
+| Json | AWFY [P1] | MIT | A 29 KB byte-string constant, byte access, parse errors as a result | M7 | Written from AWFY's ports |
+| CD | AWFY [P1] | MIT for `CD.java`; `cd/*.java` carry no notice (origin CDjs, *unverified*) | Doubles, square root, sine and cosine, red-black tree, vectors | square root | Written from AWFY's ports |
 | Bounce | AWFY [P1] | MIT | Records, closures over arrays, AWFY's integer random generator | ported | Written from AWFY's ports |
 | List | AWFY [P1] | MIT | Recursive lists | ported | Written from AWFY's ports |
-| Mandelbrot | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, bit operations | M4 | Written from AWFY's ports |
-| NBody | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, records | M5 | Written from AWFY's ports |
+| Mandelbrot | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, bit operations | ready | Written from AWFY's ports |
+| NBody | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, square root, records | square root | Written from AWFY's ports |
 | Permute | AWFY [P1] | MIT | Small arrays, recursion | ported | Written from AWFY's ports |
 | Queens | AWFY [P1] | MIT | Small arrays of booleans | ported | Written from AWFY's ports |
 | Sieve | AWFY [P1] | MIT | An array of 5,000 flags | M6 | Written from AWFY's ports |
@@ -115,7 +181,7 @@ patterns the AWFY micro benchmarks do not reach.
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
 | binary-trees | Benchmarks Game [P5]; SML/NJ's `binary-trees` [P3] | BSD-3-Clause | Datatypes, deep recursion, a long-lived tree beside short-lived ones | ported | The Benchmarks Game's C program `binarytrees.gcc-1` (Kevin Carson): one `malloc` and `free` per node, single-threaded, as the game's rules require |
-| Splay | Octane `splay.js` [P2] | BSD-3-Clause (V8 authors) | Doubles as keys, a large retained tree changed in place, payload trees | M5 | Written from `splay.js` |
+| Splay | Octane `splay.js` [P2] | BSD-3-Clause (V8 authors) | Doubles as keys, a large retained tree changed in place, payload trees | ready | Written from `splay.js` |
 
 Splay's payload tag is the text of a double key; nothing checks that text,
 so each port formats it its own way. At Octane's size the live tree takes
@@ -130,12 +196,15 @@ core language, built around objects, leaves out.
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
 | Tak | MLton `tak.sml` [P4] | HPND | Integer calls only | ported | Written |
-| Boyer | SML/NJ `boyer` [P3], from the Gabriel benchmarks | BSD-3-Clause | Term datatypes, rewriting; exceptions used for failure become `option` | M5 | Written from the SML |
-| Knuth-Bendix | SML/NJ `knuth-bendix` [P3], after Huet's CAML program | BSD-3-Clause | Term datatypes, matching; exceptions used for backtracking become `option` | M5 | Written from the SML |
-| Life | SML/NJ `life` [P3], from Reade's book | BSD-3-Clause | Lists of pairs, higher-order list functions; pair equality written out | M5 | Written from the SML |
-| stream-sieve | SML/NJ `stream-sieve` [P3], from Racket's gradual typing benchmarks | BSD-3-Clause | Lazy streams as closures | M5 | Written from the SML, with closures as function pointer and environment |
-| twenty-four | SML/NJ `twenty-four` [P3], from the 3CPS project | BSD-3-Clause | Continuation-passing style, closures, `real` division that yields infinity on a zero divisor | M5 | Written from the SML |
-| fannkuch | SML/NJ `fannkuch` [P3], from the Benchmarks Game | BSD-3-Clause | Small integer arrays | M5 | Written from the SML; the Benchmarks Game's C programs are a cross-check (*unverified*: not read) |
+| Boyer | SML/NJ `boyer` [P3], from the Gabriel benchmarks | BSD-3-Clause | Term datatypes, rewriting; exceptions used for failure become `option` | ready | Written from the SML |
+| Knuth-Bendix | SML/NJ `knuth-bendix` [P3], after Huet's CAML program | BSD-3-Clause | Term datatypes, matching; exceptions used for backtracking become `option` | ready | Written from the SML |
+| Life | SML/NJ `life` [P3], from Reade's book | BSD-3-Clause | Lists of pairs, higher-order list functions; pair equality written out | ready | Written from the SML |
+| stream-sieve | SML/NJ `stream-sieve` [P3], from Racket's gradual typing benchmarks | BSD-3-Clause | Lazy streams as closures | ready | Written from the SML, with closures as function pointer and environment |
+| twenty-four | SML/NJ `twenty-four` [P3], from the 3CPS project | BSD-3-Clause | Continuation-passing style, closures, `real` division that yields infinity on a zero divisor | ready | Written from the SML |
+| fannkuch | SML/NJ `fannkuch` [P3], from the Benchmarks Game | BSD-3-Clause | Small integer arrays | ready | Written from the SML; the Benchmarks Game's C programs are a cross-check (*unverified*: not read) |
+| psdes-random | MLton `psdes-random.sml` [P4] | HPND | 32-bit word operations, a loop of calls | ready | Written from the SML |
+| mpuz | MLton `mpuz.sml` [P4] | HPND | Small arrays, closures passed as continuations; an exception used to stop becomes a result | ready | Written from the SML |
+| spectral-norm | Benchmarks Game `spectralnorm-gcc-1` [P5], page SHA-256 `3299b53c37d6089902ef79e8c33988f54ad65c19b43c6fbf42b6f5f0f4098dcb` | BSD-3-Clause | Doubles, square root, arrays of doubles | square root | The Benchmarks Game's C program |
 
 ## Tier 4: application workloads
 
@@ -145,8 +214,8 @@ microcontroller user interface written in the language under test.
 
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
-| Crypto | Octane `crypto.js` [P2] (Tom Wu's `jsbn`, RSA) | MIT-style, with the condition that redistributions keep the notice intact | Arrays of 28-bit digits; a double-precision quotient estimate in division | M5 | Written from `crypto.js`, same digit size |
-| RayTrace | Octane `raytrace.js` [P2] (Adam Burmister) | Octane's BSD-3-Clause; the ray tracer's own terms are not stated (*unverified*, tracker `raytrace_original_terms`) | Doubles, dispatch over shapes and materials | M5 | Written from `raytrace.js` |
+| Crypto | Octane `crypto.js` [P2] (Tom Wu's `jsbn`, RSA) | MIT-style, with the condition that redistributions keep the notice intact | Arrays of 28-bit digits; a double-precision quotient estimate in division | ready | Written from `crypto.js`, same digit size |
+| RayTrace | Octane `raytrace.js` [P2] (Adam Burmister) | Octane's BSD-3-Clause; the ray tracer's own terms are not stated (*unverified*, tracker `raytrace_original_terms`) | Doubles, square root, dispatch over shapes and materials | square root | Written from `raytrace.js` |
 | NavierStokes | Octane `navier-stokes.js` [P2] (Oliver Hunt) | MIT | Doubles in grids larger than the heap object cap | M6 | Written from `navier-stokes.js` |
 | ui | Ours | BSD-2-Clause | A widget tree, event dispatch, layout, rendering into a byte framebuffer | M6 | Written with the SMLMicro program |
 
@@ -177,6 +246,10 @@ and wire formats.
 | Ethernet, IPv4 and UDP | Ours, from RFC 791 and RFC 768 framing | BSD-2-Clause | Bit syntax parse and build, checksums | M7 | Written |
 | CBOR | Ours, from RFC 8949 | BSD-2-Clause | Bit syntax, recursive decode and encode | M7 | Written |
 | CRC-32 | Protocol table | BSD-2-Clause | Bytes, table and bitwise forms | M5 | Written |
+| control-loop | Ours | BSD-2-Clause | Fixed-point arithmetic, records, calls: a motor's speed and current controllers over a simulated motor | ready | Written with the SMLMicro program |
+| charger | Ours | BSD-2-Clause | A battery charger's state machine: a datatype of states, debounced inputs, timers | ready | Written with the SMLMicro program |
+| frame-decoder | Ours, after RFC 1662 framing | BSD-2-Clause | Byte arrays, byte stuffing, CRC-16, a decoder fed one byte at a time | ready | Written with the SMLMicro program |
+| md5 | Ours, from RFC 1321's description of the algorithm; not from its reference code, nor from MLton's `md5.sml`, whose header states no license | BSD-2-Clause | 32-bit word operations over bytes, tables of constants | ready | Written with the SMLMicro program |
 | inflate | RFC 1951; `puff` [P7] | zlib for `puff` | Bit-level reading, Huffman tables, an output buffer larger than the heap object cap, in a region | M7 | `puff.c`, its `longjmp` exit on short input replaced by a status return like the SMLMicro port's `result`, and marked as altered as its license requires |
 
 Open decision (tracker `bench_set_ports`): the C baseline of the message

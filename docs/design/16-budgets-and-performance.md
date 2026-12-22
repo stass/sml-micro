@@ -95,6 +95,8 @@ A program belongs to the set when it is:
 - **small enough**: at some problem size it fits an app's reservation on each board it is measured on and still does the benchmark's work, and it runs on hosts;
 - **licensed**: its source's license permits a derived port in this repository.
 
+The set is split into a group that changes are tuned on and a group that is held out and only judges a finished change, so that the interpreter and the compiler are not fitted to the programs that measure them. The split is drawn and not chosen, and the record of a change gives both groups' means. [bench/README.md](../../bench/README.md) holds the rule and the split.
+
 The set has five tiers, each for what the others do not measure:
 
 1. **Are We Fast Yet**, the cross-language core. The suite fixes one program shape for every language, objects with fields, polymorphic calls, closures, fixed arrays and strings, so a result compares across implementations [P1].

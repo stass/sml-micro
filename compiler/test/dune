@@ -462,3 +462,11 @@
  (modules test_bit_layout)
  (deps bit_layouts.txt)
  (libraries syntax typing basis_testing alcotest))
+
+; One program's value by the evaluator, for the check of the benchmark
+; programs (bench/check.rb).
+
+(executable
+ (name evaluate)
+ (modules evaluate)
+ (libraries basis syntax typing eval))
