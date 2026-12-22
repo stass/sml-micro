@@ -2451,19 +2451,26 @@ each test's comment names its seed).
   trace + as schedule; accepted records round-trip through the printer;
   seeds = binary + text vectors, written by `fuzz_trace_seeds.c`; soak
   name `trace`),
-  `test_trace_writer.c` (trace writer `src/trace_writer.{h,c}`: one
+  `test_trace_writer.c` (trace writer `src/trace_writer.{h,c}`: write a
+  record only by `SMLM_TRACE_WRITE(w, kind, fuel, ...)`, which asks
+  `smlm_trace_has_reader()` once + evaluates the rest only for a reader;
+  chokepoint `trace_record` refuses `smlm_trace_build_*` elsewhere; one
   function per closed kind, payload from the generated
   `smlm_trace_<layout>_fields_t` + `smlm_trace_put_<layout>`, overflow
   after the first refusal; a scripted run of every closed kind read back
   by the reader field by field; seeds `SMLM_TRACE_WRITER_SEED_{WIDTH,
-  OFFSET,GO_ON}`, built from the two sources, match the failing case by
+  OFFSET,GO_ON,FIRST}`, built from the two sources, match the failing case by
   regex; trap: a member of `smlm_config_t`/`smlm_result_t` the writer
   copies goes through `COPY_MEMBER`, whose width assert ties smlmicro.h to
   spec/trace, and a new member fails the sum asserts until copied),
   engine's trace (`src/engine.c`: the one caller of the writer; host calls
   init/start/run + result/return, intakes in `observe`/`admit`/`poll`,
   decisions from `smlm_sched_env_t.decided` (`smlm_sched_decision_t`,
-  reported by `sched.c` after applying); period record from
+  reported by `sched.c` after applying, `NULL` for a run whose trace has
+  no reader; `REPORT()` there builds none then); counting test
+  `unread_records.c` = `test_unread_records`: engine.c compiled w/
+  `smlm_sched_run` renamed + the test's own counting writer, no sink -> 0
+  records, 0 decisions, same steps; its two seeds; period record from
   `smlm_sched_enters_period()` inside `observe`, so it precedes admits;
   `port.poll(ctx, spent)` before each stop-flag read; `env.step` = tests'
   per-step view, not the trace; tests `test_run.c` `test_trace_*`,

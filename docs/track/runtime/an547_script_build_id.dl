@@ -5,7 +5,7 @@ item(id: :an547_script_build_id, title: "The scripted mode's trace comparison mu
     same schedule byte for byte, and so do the scripted cases of the
     nRF54L15's and the Alif DevKit's board suites (tools/board/scripted_replay.rb, script), which print both traces' sizes and digests. Design 17 ("Replaying") leaves init's build identifier out of a
     replay's comparison, since it names the native build that wrote each trace; the comparison
-    holds whole only because this runtime writes 0 on every build (engine.c, smlm_trace_write_init).
+    holds whole only because this runtime writes 0 on every build (the init record smlm_init() writes in engine.c).
     Once builds write their own identifiers, the check must skip that field at the offset spec/trace
     gives it, which Ruby has no generated table for: either the generator emits the offset for
     Ruby, or a host tool prints a trace with the field left out. Settled by a case whose two builds

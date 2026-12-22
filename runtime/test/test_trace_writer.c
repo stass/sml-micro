@@ -179,7 +179,7 @@ write_step(smlm_trace_writer_t *w, const step_t *s)
 
 	switch (s->kind) {
 	case SMLM_TRACE_KIND_INIT:
-		smlm_trace_write_init(w, f, (uint32_t)v[1], (uint32_t)v[2],
+		SMLM_TRACE_WRITE(w, init, f, (uint32_t)v[1], (uint32_t)v[2],
 		    &(smlm_config_t){ .period = v[4], .fast_bytes = (uint32_t)v[5],
 		    .normal_bytes = (uint32_t)v[6], .dma_bytes = (uint32_t)v[7],
 		    .apps = (uint32_t)v[8], .queues = (uint32_t)v[9],
@@ -188,68 +188,68 @@ write_step(smlm_trace_writer_t *w, const step_t *s)
 		    (uint32_t)v[13], (uint32_t)v[14]);
 		break;
 	case SMLM_TRACE_KIND_START:
-		smlm_trace_write_start(w, f);
+		SMLM_TRACE_WRITE(w, start, f);
 		break;
 	case SMLM_TRACE_KIND_STOP_APP:
-		smlm_trace_write_stop_app(w, f,
+		SMLM_TRACE_WRITE(w, stop_app, f,
 		    &(smlm_trace_stop_app_fields_t){ .app = (uint32_t)v[0] });
 		break;
 	case SMLM_TRACE_KIND_RESULT:
-		smlm_trace_write_result(w, f, &(smlm_trace_result_fields_t){
+		SMLM_TRACE_WRITE(w, result, f, &(smlm_trace_result_fields_t){
 		    .code = (uint32_t)v[0], .entry = (uint32_t)v[1],
 		    .rule = (uint32_t)v[2], .place = (uint32_t)v[3] });
 		break;
 	case SMLM_TRACE_KIND_RUN:
-		smlm_trace_write_run(w, f, &(smlm_trace_run_fields_t){
+		SMLM_TRACE_WRITE(w, run, f, &(smlm_trace_run_fields_t){
 		    .fuel = (uint32_t)v[0], .deadline = v[1] });
 		break;
 	case SMLM_TRACE_KIND_OBSERVE:
-		smlm_trace_write_observe(w, f,
+		SMLM_TRACE_WRITE(w, observe, f,
 		    &(smlm_trace_observe_fields_t){ .clock = v[0] });
 		break;
 	case SMLM_TRACE_KIND_ADMIT:
-		smlm_trace_write_admit(w, f, &(smlm_trace_admit_fields_t){
+		SMLM_TRACE_WRITE(w, admit, f, &(smlm_trace_admit_fields_t){
 		    .queue = (uint32_t)v[0], .count = (uint32_t)v[1] });
 		break;
 	case SMLM_TRACE_KIND_RECORD:
-		smlm_trace_write_record(w, f, (uint32_t)v[0], s->event);
+		SMLM_TRACE_WRITE(w, record, f, (uint32_t)v[0], s->event);
 		break;
 	case SMLM_TRACE_KIND_STOP:
-		smlm_trace_write_stop(w, f,
+		SMLM_TRACE_WRITE(w, stop, f,
 		    &(smlm_trace_stop_fields_t){ .spent = (uint32_t)v[0] });
 		break;
 	case SMLM_TRACE_KIND_RETURN:
-		smlm_trace_write_return(w, f, &(smlm_result_t){
+		SMLM_TRACE_WRITE(w, return, f, &(smlm_result_t){
 		    .reason = (uint32_t)v[0], .spent = (uint32_t)v[1],
 		    .needed = (uint32_t)v[2], .wake = v[3] });
 		break;
 	case SMLM_TRACE_KIND_PERIOD:
-		smlm_trace_write_period(w, f,
+		SMLM_TRACE_WRITE(w, period, f,
 		    &(smlm_trace_period_fields_t){ .period = v[0] });
 		break;
 	case SMLM_TRACE_KIND_ROUND:
-		smlm_trace_write_round(w, f,
+		SMLM_TRACE_WRITE(w, round, f,
 		    &(smlm_trace_round_fields_t){ .first = (uint32_t)v[0] });
 		break;
 	case SMLM_TRACE_KIND_VERDICT:
-		smlm_trace_write_verdict(w, f, &(smlm_trace_verdict_fields_t){
+		SMLM_TRACE_WRITE(w, verdict, f, &(smlm_trace_verdict_fields_t){
 		    .app = (uint32_t)v[0], .verdict = (uint32_t)v[1] });
 		break;
 	case SMLM_TRACE_KIND_DISPATCH:
-		smlm_trace_write_dispatch(w, f, &(smlm_trace_dispatch_fields_t){
+		SMLM_TRACE_WRITE(w, dispatch, f, &(smlm_trace_dispatch_fields_t){
 		    .owner = (uint32_t)v[0], .worker = (uint32_t)v[1],
 		    .credit = (uint32_t)v[2] });
 		break;
 	case SMLM_TRACE_KIND_PASS:
-		smlm_trace_write_pass(w, f,
+		SMLM_TRACE_WRITE(w, pass, f,
 		    &(smlm_trace_pass_fields_t){ .worker = (uint32_t)v[0] });
 		break;
 	case SMLM_TRACE_KIND_TURN_END:
-		smlm_trace_write_turn_end(w, f, &(smlm_trace_turn_end_fields_t){
+		SMLM_TRACE_WRITE(w, turn_end, f, &(smlm_trace_turn_end_fields_t){
 		    .cause = (uint32_t)v[0], .credit = (uint32_t)v[1] });
 		break;
 	case SMLM_TRACE_KIND_TRANCHE:
-		smlm_trace_write_tranche(w, f, &(smlm_trace_tranche_fields_t){
+		SMLM_TRACE_WRITE(w, tranche, f, &(smlm_trace_tranche_fields_t){
 		    .kind = (uint32_t)v[0], .source = (uint32_t)v[1],
 		    .account = (uint32_t)v[2], .cost = (uint32_t)v[3],
 		    .subject = (uint32_t)v[4] });

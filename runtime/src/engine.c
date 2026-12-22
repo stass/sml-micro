@@ -37,7 +37,7 @@
  * this build takes them, so a ring takes queue_records posts and then
  * counts losses.
  *
- * The engine writes the replay trace through its one
+ * The engine writes the replay trace, if anybody reads it, through its one
  * writer (trace_writer.h) to the port's sink: each host call it records
  * (init, start, run) with its result, each intake of a run as it is read
  * (the observation's clock reading, the period it enters, what each queue
@@ -529,7 +529,7 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 	 * build: this runtime defines none.
 	 */
 	smlm_trace_writer_init(&e->trace, ports.trace, ports.ctx);
-	smlm_trace_write_init(&e->trace, e->fuel, SMLM_IMAGE_COST_PROFILE,
+	SMLM_TRACE_WRITE(&e->trace, init, e->fuel, SMLM_IMAGE_COST_PROFILE,
 	    ports.tick_hz, &config, arena_classes(by_class), 0);
 	write_result(e, SMLM_OK);
 	return (SMLM_OK);
@@ -551,7 +551,7 @@ arena_classes(const smlm_arena_t *by_class[CLASSES])
 static void
 write_result(smlm_engine_t *e, smlm_err code)
 {
-	smlm_trace_write_result(&e->trace, e->fuel,
+	SMLM_TRACE_WRITE(&e->trace, result, e->fuel,
 	    &(smlm_trace_result_fields_t){ .code = (uint32_t)code });
 }
 
@@ -716,7 +716,7 @@ smlm_engine_ended(const smlm_engine_t *e, uint32_t slot, smlm_call_t *end,
 smlm_err
 smlm_start(smlm_engine_t *e)
 {
-	smlm_trace_write_start(&e->trace, e->fuel);
+	SMLM_TRACE_WRITE(&e->trace, start, e->fuel);
 	if (!e->started) {
 		e->started = true;
 		for (uint32_t i = 0; i < e->config.apps; i++)
@@ -759,7 +759,7 @@ observe(void *ctx)
 	uint64_t period, reading;
 
 	reading = e->port.now(e->port.ctx);
-	smlm_trace_write_observe(&e->trace, e->fuel,
+	SMLM_TRACE_WRITE(&e->trace, observe, e->fuel,
 	    &(smlm_trace_observe_fields_t){ .clock = reading });
 	if (reading > CLOCK_END)
 		reading = CLOCK_END;
@@ -769,14 +769,14 @@ observe(void *ctx)
 #ifndef SMLM_ENGINE_SEED_PERIOD_LATE
 	/* Seeded fault: without this, the period follows the admissions. */
 	if (smlm_sched_enters_period(&e->sched, period))
-		smlm_trace_write_period(&e->trace, e->fuel,
+		SMLM_TRACE_WRITE(&e->trace, period, e->fuel,
 		    &(smlm_trace_period_fields_t){ .period = period });
 #endif
 	for (uint32_t q = 0; q < e->config.queues; q++)
 		admit(e, q);
 #ifdef SMLM_ENGINE_SEED_PERIOD_LATE
 	if (smlm_sched_enters_period(&e->sched, period))
-		smlm_trace_write_period(&e->trace, e->fuel,
+		SMLM_TRACE_WRITE(&e->trace, period, e->fuel,
 		    &(smlm_trace_period_fields_t){ .period = period });
 #endif
 	return (period);
@@ -796,10 +796,10 @@ admit(smlm_engine_t *e, uint32_t queue)
 	count = smlm_ring_admit(ring, capacity);
 	if (count == 0)
 		return;
-	smlm_trace_write_admit(&e->trace, e->fuel,
+	SMLM_TRACE_WRITE(&e->trace, admit, e->fuel,
 	    &(smlm_trace_admit_fields_t){ .queue = queue, .count = count });
 	for (uint32_t i = 0; i < count; i++)
-		smlm_trace_write_record(&e->trace, e->fuel, queue,
+		SMLM_TRACE_WRITE(&e->trace, record, e->fuel, queue,
 		    smlm_ring_admitted(ring, capacity, count, i));
 }
 
@@ -825,7 +825,7 @@ poll(void *ctx)
 		run->reason = SMLM_RUN_ENDED;
 	} else if (atomic_load_explicit(&e->stop, memory_order_relaxed) != 0) {
 		run->reason = SMLM_RUN_STOP;
-		smlm_trace_write_stop(&e->trace, e->fuel,
+		SMLM_TRACE_WRITE(&e->trace, stop, e->fuel,
 		    &(smlm_trace_stop_fields_t){ .spent = run->spent });
 	} else if (e->clock >= run->deadline) {
 		run->reason = SMLM_RUN_DEADLINE;
@@ -909,7 +909,8 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
  * A decision of the scheduler, as its trace record.  A
  * turn's owner is its app and its worker the process slot within the app;
  * the scheduler's codes of a cause and a verdict become spec/trace's.  Only
- * process slots are dispatched in this build (call()).
+ * process slots are dispatched in this build (call()).  A run whose trace
+ * has no reader at its start is not told any (smlm_run()).
  */
 static void
 decided(void *ctx, const smlm_sched_decision_t *d)
@@ -922,16 +923,16 @@ decided(void *ctx, const smlm_sched_decision_t *d)
 		__builtin_trap();
 	switch (d->kind) {
 	case SMLM_SCHED_DECIDED_ROUND:
-		smlm_trace_write_round(&e->trace, e->fuel,
+		SMLM_TRACE_WRITE(&e->trace, round, e->fuel,
 		    &(smlm_trace_round_fields_t){ .first = d->first });
 		return;
 	case SMLM_SCHED_DECIDED_DISPATCH:
-		smlm_trace_write_dispatch(&e->trace, e->fuel,
+		SMLM_TRACE_WRITE(&e->trace, dispatch, e->fuel,
 		    &(smlm_trace_dispatch_fields_t){ .owner = d->worker.app,
 		    .worker = d->worker.index, .credit = d->credit });
 		return;
 	case SMLM_SCHED_DECIDED_PASS:
-		smlm_trace_write_pass(&e->trace, e->fuel,
+		SMLM_TRACE_WRITE(&e->trace, pass, e->fuel,
 		    &(smlm_trace_pass_fields_t){ .worker = d->worker.index });
 		return;
 	case SMLM_SCHED_DECIDED_TURN_END:
@@ -946,7 +947,7 @@ decided(void *ctx, const smlm_sched_decision_t *d)
 			code = SMLM_TRACE_TURN_END_CAUSE_NO_WORKER;
 			break;
 		}
-		smlm_trace_write_turn_end(&e->trace, e->fuel,
+		SMLM_TRACE_WRITE(&e->trace, turn_end, e->fuel,
 		    &(smlm_trace_turn_end_fields_t){ .cause = code,
 		    .credit = d->credit });
 		return;
@@ -966,7 +967,7 @@ decided(void *ctx, const smlm_sched_decision_t *d)
 			code = SMLM_TRACE_VERDICT_VERDICT_NO_READY_PROCESS;
 			break;
 		}
-		smlm_trace_write_verdict(&e->trace, e->fuel,
+		SMLM_TRACE_WRITE(&e->trace, verdict, e->fuel,
 		    &(smlm_trace_verdict_fields_t){ .app = d->worker.app,
 		    .verdict = code });
 		return;
@@ -1004,11 +1005,16 @@ smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 	run_t run = { .e = e, .deadline = deadline };
 	const smlm_sched_env_t env = { .ctx = &run, .call = call,
 	    .observe = observe, .poll = poll, .mandatory = no_mandatory,
+#ifdef SMLM_ENGINE_SEED_REPORT_UNREAD
+	    /* Seeded fault: decisions are reported to an unread trace. */
 	    .decided = decided };
+#else
+	    .decided = smlm_trace_has_reader(&e->trace) ? decided : NULL };
+#endif
 	smlm_result_t result = { .wake = SMLM_NEVER };
 	smlm_sched_result_t r;
 
-	smlm_trace_write_run(&e->trace, e->fuel, &(smlm_trace_run_fields_t){
+	SMLM_TRACE_WRITE(&e->trace, run, e->fuel, &(smlm_trace_run_fields_t){
 	    .fuel = fuel, .deadline = deadline });
 	if (e->clock == CLOCK_END) {
 		result.reason = SMLM_RUN_ENDED;
@@ -1033,7 +1039,7 @@ smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 	if (run.armed)
 		e->port.alarm(e->port.ctx, SMLM_NEVER);
 	atomic_exchange_explicit(&e->stop, 0, memory_order_relaxed);
-	smlm_trace_write_return(&e->trace, e->fuel, &result);
+	SMLM_TRACE_WRITE(&e->trace, return, e->fuel, &result);
 	return (result);
 }
 

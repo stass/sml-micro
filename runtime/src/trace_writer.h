@@ -8,8 +8,12 @@
  * The writer of the replay trace (the format is spec/trace's, its layouts and
  * encoders generated into smlm_trace.h).
  *
- * The engine calls one function for each kind of record, with the fuel
- * count for the header and the fields of the payload.  The writer numbers
+ * Every record is written through SMLM_TRACE_WRITE(), which asks whether
+ * anybody reads the trace and, if so, calls the one function of the record's
+ * kind, with the fuel count for the header and the fields of the payload.
+ * With no reader it evaluates none of them, so nothing is gathered for a
+ * record that goes nowhere.  A build check lets no other source call the
+ * functions, so no site can forget to ask.  The writer numbers
  * the record, stores the header and every field of the payload at the
  * offset and width smlm_trace.h gives, and hands the whole record to the
  * port's sink.  When the sink refuses a record, the writer hands it one
@@ -17,7 +21,8 @@
  * and writes nothing more, so a trace never overwrites.  When the refused
  * record is the first, the writer hands it nothing more, not even the
  * overflow, which spec/trace refuses as a first record: the trace is empty.
- * A writer with no sink writes nothing.
+ * A writer has its sink from its setup or never; one with no sink writes
+ * nothing.
  *
  * Every byte of a record is written and none comes from the memory of a C
  * object: the header and each payload are stored field by field by the
@@ -62,25 +67,60 @@ void	smlm_trace_writer_init(smlm_trace_writer_t *w, smlm_trace_sink_fn *sink,
 	    void *ctx);
 
 /*
+ * Whether a record written now has a reader: a sink that has refused none.
+ * The answer is no from the setup on without a sink, and from the first
+ * refusal on with one.
+ */
+static inline bool
+smlm_trace_has_reader(const smlm_trace_writer_t *w)
+{
+#ifdef SMLM_TRACE_WRITER_SEED_UNASKED
+	/* Seeded fault: every record is built, read or not. */
+	return (true);
+#endif
+	return (w->sink != NULL && !w->ended);
+}
+
+/*
+ * Writes the record of the kind name (init, start, observe and so on, as in
+ * the functions below) if the trace has a reader: fuel is the fuel count,
+ * and the rest are the arguments that follow it in the kind's function.
+ * They are evaluated only for a reader, so they must have no effect.
+ */
+#define	SMLM_TRACE_WRITE(w, name, fuel, ...) do {			\
+	smlm_trace_writer_t *writer_ = (w);				\
+									\
+	if (smlm_trace_has_reader(writer_))				\
+		smlm_trace_build_##name(writer_,			\
+		    (fuel) __VA_OPT__(,) __VA_ARGS__);			\
+} while (0)
+
+/*
+ * The functions behind SMLM_TRACE_WRITE(), which alone calls them: each
+ * builds one record and hands it to the sink, so the writer must have a
+ * reader.
+ */
+
+/*
  * The record of smlm_init(): the format version, the size of an event
  * record and the members of config are the writer's to fill; the cost
  * profile, the port's tick_hz, the set of arena classes the host supplied
  * (bit c for the class whose SMLM_MEMORY_ code is c) and the build
  * identifier are the caller's.
  */
-void	smlm_trace_write_init(smlm_trace_writer_t *w, uint64_t fuel,
+void	smlm_trace_build_init(smlm_trace_writer_t *w, uint64_t fuel,
 	    uint32_t cost_profile, uint32_t tick_hz, const smlm_config_t *config,
 	    uint32_t arena_classes, uint32_t build_id);
 
 /* The record of smlm_start(), which has no payload. */
-void	smlm_trace_write_start(smlm_trace_writer_t *w, uint64_t fuel);
+void	smlm_trace_build_start(smlm_trace_writer_t *w, uint64_t fuel);
 
 /* One admitted event record of queue, copied whole. */
-void	smlm_trace_write_record(smlm_trace_writer_t *w, uint64_t fuel,
+void	smlm_trace_build_record(smlm_trace_writer_t *w, uint64_t fuel,
 	    uint32_t queue, const smlm_event_t *event);
 
 /* What smlm_run() returned. */
-void	smlm_trace_write_return(smlm_trace_writer_t *w, uint64_t fuel,
+void	smlm_trace_build_return(smlm_trace_writer_t *w, uint64_t fuel,
 	    const smlm_result_t *result);
 
 /*
@@ -90,22 +130,22 @@ void	smlm_trace_write_return(smlm_trace_writer_t *w, uint64_t fuel,
  * SMLM_TRACE_TRANCHE_KIND_); a code of the interface (result.code,
  * stop_app.app) the value smlmicro.h gives it.
  */
-#define	SMLM_TRACE_WRITE_DECLARE(name)					\
-	void	smlm_trace_write_##name(smlm_trace_writer_t *w, uint64_t fuel,	\
+#define	SMLM_TRACE_BUILD_DECLARE(name)					\
+	void	smlm_trace_build_##name(smlm_trace_writer_t *w, uint64_t fuel,	\
 		    const smlm_trace_##name##_fields_t *v)
-SMLM_TRACE_WRITE_DECLARE(stop_app);
-SMLM_TRACE_WRITE_DECLARE(result);
-SMLM_TRACE_WRITE_DECLARE(run);
-SMLM_TRACE_WRITE_DECLARE(observe);
-SMLM_TRACE_WRITE_DECLARE(admit);
-SMLM_TRACE_WRITE_DECLARE(stop);
-SMLM_TRACE_WRITE_DECLARE(period);
-SMLM_TRACE_WRITE_DECLARE(round);
-SMLM_TRACE_WRITE_DECLARE(verdict);
-SMLM_TRACE_WRITE_DECLARE(dispatch);
-SMLM_TRACE_WRITE_DECLARE(pass);
-SMLM_TRACE_WRITE_DECLARE(turn_end);
-SMLM_TRACE_WRITE_DECLARE(tranche);
-#undef SMLM_TRACE_WRITE_DECLARE
+SMLM_TRACE_BUILD_DECLARE(stop_app);
+SMLM_TRACE_BUILD_DECLARE(result);
+SMLM_TRACE_BUILD_DECLARE(run);
+SMLM_TRACE_BUILD_DECLARE(observe);
+SMLM_TRACE_BUILD_DECLARE(admit);
+SMLM_TRACE_BUILD_DECLARE(stop);
+SMLM_TRACE_BUILD_DECLARE(period);
+SMLM_TRACE_BUILD_DECLARE(round);
+SMLM_TRACE_BUILD_DECLARE(verdict);
+SMLM_TRACE_BUILD_DECLARE(dispatch);
+SMLM_TRACE_BUILD_DECLARE(pass);
+SMLM_TRACE_BUILD_DECLARE(turn_end);
+SMLM_TRACE_BUILD_DECLARE(tranche);
+#undef SMLM_TRACE_BUILD_DECLARE
 
 #endif /* !SMLM_TRACE_WRITER_H */

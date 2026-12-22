@@ -50,10 +50,11 @@ static_assert(SMLM_TRACE_SINK_RESERVE ==
 
 /*
  * rec holds count bytes, the header's and then the payload's, which the
- * caller has filled.  Stores the header and hands the record to the sink;
- * once the sink refuses one, hands it an overflow record in its place,
- * unless it took none before (spec/trace refuses overflow as the first
- * record), and nothing after it.
+ * caller has filled, and the trace has a reader (smlm_trace_has_reader()).
+ * Stores the header and hands the record to the sink.  When the sink refuses
+ * it, hands it an overflow record in its place, unless it took none before
+ * (spec/trace refuses overflow as the first record), and the trace has no
+ * reader from then on.
  */
 static void
 emit(smlm_trace_writer_t *w, smlm_trace_kind_t kind, uint64_t fuel,
@@ -80,8 +81,6 @@ emit(smlm_trace_writer_t *w, smlm_trace_kind_t kind, uint64_t fuel,
 		payload[SMLM_TRACE_RUN_SIZE - 1] = 0;
 	}
 #endif
-	if (w->sink == NULL || w->ended)
-		return;
 	smlm_trace_put_header(rec, &(smlm_trace_header_fields_t){
 		.kind = (uint8_t)kind,
 		.zero = 0,
@@ -121,7 +120,7 @@ smlm_trace_writer_init(smlm_trace_writer_t *w, smlm_trace_sink_fn *sink,
 }
 
 void
-smlm_trace_write_init(smlm_trace_writer_t *w, uint64_t fuel,
+smlm_trace_build_init(smlm_trace_writer_t *w, uint64_t fuel,
     uint32_t cost_profile, uint32_t tick_hz, const smlm_config_t *config,
     uint32_t arena_classes, uint32_t build_id)
 {
@@ -155,7 +154,7 @@ smlm_trace_write_init(smlm_trace_writer_t *w, uint64_t fuel,
 
 /*
  * Every member of smlm_config_t and of smlm_result_t is copied by
- * smlm_trace_write_init() and smlm_trace_write_return(), but result's
+ * smlm_trace_build_init() and smlm_trace_build_return(), but result's
  * unused, which is always 0: a member either structure gains and the
  * writer does not copy makes its size differ from this sum.  The layouts
  * those functions, start and overflow fill by hand hold exactly what they
@@ -187,7 +186,7 @@ static_assert(SMLM_TRACE_START_SIZE == 0 && SMLM_TRACE_OVERFLOW_SIZE == 0,
 #undef RESULT
 
 void
-smlm_trace_write_start(smlm_trace_writer_t *w, uint64_t fuel)
+smlm_trace_build_start(smlm_trace_writer_t *w, uint64_t fuel)
 {
 	uint8_t rec[SMLM_TRACE_HEADER_SIZE + SMLM_TRACE_START_SIZE];
 
@@ -195,7 +194,7 @@ smlm_trace_write_start(smlm_trace_writer_t *w, uint64_t fuel)
 }
 
 void
-smlm_trace_write_record(smlm_trace_writer_t *w, uint64_t fuel, uint32_t queue,
+smlm_trace_build_record(smlm_trace_writer_t *w, uint64_t fuel, uint32_t queue,
     const smlm_event_t *event)
 {
 	uint8_t rec[SMLM_TRACE_HEADER_SIZE + SMLM_TRACE_RECORD_SIZE +
@@ -211,7 +210,7 @@ smlm_trace_write_record(smlm_trace_writer_t *w, uint64_t fuel, uint32_t queue,
 }
 
 void
-smlm_trace_write_return(smlm_trace_writer_t *w, uint64_t fuel,
+smlm_trace_build_return(smlm_trace_writer_t *w, uint64_t fuel,
     const smlm_result_t *result)
 {
 	uint8_t rec[SMLM_TRACE_HEADER_SIZE + SMLM_TRACE_RETURN_SIZE];
@@ -226,9 +225,9 @@ smlm_trace_write_return(smlm_trace_writer_t *w, uint64_t fuel,
 }
 
 /* A kind written from the structure of its fields alone. */
-#define	WRITE_FIELDS(name, NAME)					\
+#define	BUILD_FIELDS(name, NAME)					\
 void									\
-smlm_trace_write_##name(smlm_trace_writer_t *w, uint64_t fuel,		\
+smlm_trace_build_##name(smlm_trace_writer_t *w, uint64_t fuel,		\
     const smlm_trace_##name##_fields_t *v)				\
 {									\
 	uint8_t rec[SMLM_TRACE_HEADER_SIZE + SMLM_TRACE_##NAME##_SIZE];	\
@@ -237,16 +236,16 @@ smlm_trace_write_##name(smlm_trace_writer_t *w, uint64_t fuel,		\
 	emit(w, SMLM_TRACE_KIND_##NAME, fuel, rec, sizeof(rec));	\
 }
 
-WRITE_FIELDS(stop_app, STOP_APP)
-WRITE_FIELDS(result, RESULT)
-WRITE_FIELDS(run, RUN)
-WRITE_FIELDS(observe, OBSERVE)
-WRITE_FIELDS(admit, ADMIT)
-WRITE_FIELDS(stop, STOP)
-WRITE_FIELDS(period, PERIOD)
-WRITE_FIELDS(round, ROUND)
-WRITE_FIELDS(verdict, VERDICT)
-WRITE_FIELDS(dispatch, DISPATCH)
-WRITE_FIELDS(pass, PASS)
-WRITE_FIELDS(turn_end, TURN_END)
-WRITE_FIELDS(tranche, TRANCHE)
+BUILD_FIELDS(stop_app, STOP_APP)
+BUILD_FIELDS(result, RESULT)
+BUILD_FIELDS(run, RUN)
+BUILD_FIELDS(observe, OBSERVE)
+BUILD_FIELDS(admit, ADMIT)
+BUILD_FIELDS(stop, STOP)
+BUILD_FIELDS(period, PERIOD)
+BUILD_FIELDS(round, ROUND)
+BUILD_FIELDS(verdict, VERDICT)
+BUILD_FIELDS(dispatch, DISPATCH)
+BUILD_FIELDS(pass, PASS)
+BUILD_FIELDS(turn_end, TURN_END)
+BUILD_FIELDS(tranche, TRANCHE)

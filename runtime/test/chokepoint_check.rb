@@ -20,6 +20,11 @@
 # macros above opens shape_table.h, where the shape table view is complete
 # and a literal of one can be written; matched as object_access's are.
 #
+# trace_record: only the trace writer names smlm_trace_build_*, the functions
+# that build a record, whole or as the prefix a macro pastes a kind to. Every other source writes one through
+# SMLM_TRACE_WRITE(), which asks first whether the trace has a reader, so no
+# record is built for nobody.
+#
 # counter: only the nRF54L15 port's one start of the GRTC's system counter
 # (runtime/ports/nrf54l15/counter.c) names the counter's enable (the GRTC's
 # MODE register or its SYSCOUNTEREN field), its clear or stop task, or a
@@ -78,6 +83,12 @@ module ChokepointCheck
       pattern: defining("OBJECT_ACCESS|INTERPRETER"),
       verb: "defines",
       guards: "open object_access.h and steps.h"
+    ),
+    "trace_record" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /\b(?<name>smlm_trace_build_\w*)/,
+      verb: "names",
+      guards: "build a trace record"
     ),
     "counter" => Rule.new(
       files: "**/*.{c,h,inc,def}",

@@ -140,11 +140,22 @@ static void		 ask(smlm_sched_t *s, const smlm_sched_env_t *env,
 static void		 call_worker(smlm_sched_t *s,
     const smlm_sched_env_t *env, smlm_sched_step_t step, uint32_t *left);
 static void		 observe(smlm_sched_t *s, const smlm_sched_env_t *env);
-static void		 report(const smlm_sched_env_t *env,
-    const smlm_sched_decision_t *d);
+static void		 report_end(const smlm_sched_t *s,
+    const smlm_sched_env_t *env, const smlm_sched_turn_t *ended,
+    smlm_sched_cause_t cause);
 static bool		 apply_step(smlm_sched_t *s, const smlm_sched_env_t *env,
     smlm_sched_step_t step, uint32_t *left, bool *polled,
     smlm_sched_result_t *result);
+
+/*
+ * Tells env a decision just applied, whose members follow, if it asked to be
+ * told; else they are not evaluated and no decision is built.
+ */
+#define REPORT(env, ...) do {						\
+	if ((env)->decided != NULL)					\
+		(env)->decided((env)->ctx,				\
+		    &(smlm_sched_decision_t){ __VA_ARGS__ });		\
+} while (0)
 
 static const smlm_sched_worker_t mandatory_queue = {
 	.kind = SMLM_SCHED_MANDATORY,
@@ -800,8 +811,7 @@ apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
  * turn was dispatched in this period; then for an app's turn rule 3
  * settles the books, and an app with no ready process or an allowance below
  * MAXSTEP gives up its deficit.  The end is reported with cause, which the
- * caller read when it decided the end, before the observation, and a
- * verdict follows when the settled books leave the app no longer eligible.
+ * caller read when it decided the end, before the observation.
  */
 static void
 apply_end(smlm_sched_t *s, const smlm_sched_env_t *env,
@@ -809,9 +819,8 @@ apply_end(smlm_sched_t *s, const smlm_sched_env_t *env,
 {
 	smlm_sched_turn_t *t = &s->turn;
 	smlm_sched_service_t *svc = s->service;
-	smlm_sched_app_t *a = NULL;
-	smlm_sched_decision_t end = { .kind = SMLM_SCHED_DECIDED_TURN_END,
-	    .worker = t->worker, .credit = t->credit, .cause = cause };
+	const smlm_sched_turn_t ended = *t;
+	smlm_sched_app_t *a;
 
 	if (t->worker.kind == SMLM_SCHED_SOURCE) {
 		if (svc->cap != 0 && !t->old)
@@ -836,17 +845,37 @@ apply_end(smlm_sched_t *s, const smlm_sched_env_t *env,
 	s->turn = (smlm_sched_turn_t){ 0 };
 	/* A cost asked was the turn's; the next unit is another worker's. */
 	s->cost_known = false;
-	report(env, &end);
-	if (a == NULL || eligible(s, a))
-		return;
-	end = (smlm_sched_decision_t){ .kind = SMLM_SCHED_DECIDED_VERDICT,
-	    .worker = end.worker, .verdict = SMLM_SCHED_VERDICT_RETIRED };
-	if (a->slots.ready_count == 0)
-		end.verdict = SMLM_SCHED_VERDICT_NO_READY;
-	else if (allowance_of(s, a) < s->config.maxstep)
-		end.verdict = SMLM_SCHED_VERDICT_ASLEEP;
-	report(env, &end);
+	report_end(s, env, &ended, cause);
 			}
+
+/*
+ * The reports of a turn that ended for cause and was settled: its end, with
+ * the credit it returned, and for an app's turn whose settled books leave the
+ * app no longer eligible, the verdict.
+ */
+static void
+report_end(const smlm_sched_t *s, const smlm_sched_env_t *env,
+    const smlm_sched_turn_t *ended, smlm_sched_cause_t cause)
+{
+	const smlm_sched_app_t *a;
+	smlm_sched_verdict_t verdict = SMLM_SCHED_VERDICT_RETIRED;
+
+	if (env->decided == NULL)
+		return;
+	REPORT(env, .kind = SMLM_SCHED_DECIDED_TURN_END,
+	    .worker = ended->worker, .credit = ended->credit, .cause = cause);
+	if (ended->worker.kind == SMLM_SCHED_SOURCE)
+		return;
+	a = &s->apps[ended->worker.app];
+	if (eligible(s, a))
+		return;
+	if (a->slots.ready_count == 0)
+		verdict = SMLM_SCHED_VERDICT_NO_READY;
+	else if (allowance_of(s, a) < s->config.maxstep)
+		verdict = SMLM_SCHED_VERDICT_ASLEEP;
+	REPORT(env, .kind = SMLM_SCHED_DECIDED_VERDICT, .worker = ended->worker,
+	    .verdict = verdict);
+}
 
 /*
  * Why the END step decided on the state it was decided in ends the turn
@@ -899,14 +928,6 @@ smlm_sched_enters_period(const smlm_sched_t *s, uint64_t period)
 	return (period > s->period);
 }
 
-/* Tells env a decision just applied, if it asked to be told. */
-static void
-report(const smlm_sched_env_t *env, const smlm_sched_decision_t *d)
-{
-	if (env->decided != NULL)
-		env->decided(env->ctx, d);
-}
-
 static void
 observe(smlm_sched_t *s, const smlm_sched_env_t *env)
 {
@@ -941,8 +962,8 @@ apply_step(smlm_sched_t *s, const smlm_sched_env_t *env,
 		return (false);
 	case SMLM_SCHED_ROUND:
 		apply_round(s);
-		report(env, &(smlm_sched_decision_t){
-		    .kind = SMLM_SCHED_DECIDED_ROUND, .first = s->round_first });
+		REPORT(env, .kind = SMLM_SCHED_DECIDED_ROUND,
+		    .first = s->round_first);
 		return (false);
 	case SMLM_SCHED_DISPATCH:
 #ifdef SMLM_SCHED_SEED_SERVICE_ROUND
@@ -954,14 +975,13 @@ apply_step(smlm_sched_t *s, const smlm_sched_env_t *env,
 		}
 #endif
 		apply_dispatch(s, step);
-		report(env, &(smlm_sched_decision_t){
-		    .kind = SMLM_SCHED_DECIDED_DISPATCH, .worker = step.worker,
-		    .credit = s->turn.credit });
+		REPORT(env, .kind = SMLM_SCHED_DECIDED_DISPATCH,
+		    .worker = step.worker, .credit = s->turn.credit);
 		return (false);
 	case SMLM_SCHED_PASS:
 		s->turn.worker = step.worker;
-		report(env, &(smlm_sched_decision_t){
-		    .kind = SMLM_SCHED_DECIDED_PASS, .worker = step.worker });
+		REPORT(env, .kind = SMLM_SCHED_DECIDED_PASS,
+		    .worker = step.worker);
 		return (false);
 	case SMLM_SCHED_HAND_OUT:
 		call_worker(s, env, step, left);

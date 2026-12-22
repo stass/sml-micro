@@ -1017,6 +1017,45 @@ foreach(seed IN ITEMS no_verdict period_late)
 	endif()
 endforeach()
 
+# The counting test of an unread trace (unread_records.c): the engine with
+# its call of the scheduler renamed to the test's, linked with the test's
+# writer, which counts.  It passes as it is, and each seeded fault must fail
+# it: a writer that is not asked for a reader (unasked), and decisions
+# reported to an unread trace (report_unread).
+foreach(seed_case IN ITEMS "" "unasked|SMLM_TRACE_WRITER_SEED_UNASKED"
+    "report_unread|SMLM_ENGINE_SEED_REPORT_UNREAD")
+	set(name test_unread_records)
+	set(definitions smlm_sched_run=counted_sched_run)
+	if(seed_case)
+		string(REPLACE "|" ";" seed_case "${seed_case}")
+		list(GET seed_case 0 seed)
+		list(GET seed_case 1 seed_macro)
+		string(APPEND name _seed_${seed})
+		list(APPEND definitions ${seed_macro})
+	endif()
+	add_library(${name}_engine OBJECT ${PROJECT_SOURCE_DIR}/src/engine.c)
+	target_include_directories(${name}_engine PRIVATE
+	    ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${name}_engine PRIVATE smlm_tables)
+	target_compile_options(${name}_engine PRIVATE ${SMLM_FREESTANDING})
+	target_compile_definitions(${name}_engine PRIVATE ${definitions}
+	    ${SMLM_DISPATCH_DEFINITION} ${SMLM_TAIL_DEFINITION})
+	add_executable(${name} unread_records.c
+	    $<TARGET_OBJECTS:${name}_engine>)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_vectors smlm_container_samples smlmicro)
+	add_test(NAME ${name} COMMAND ${name})
+	if(seed_case)
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL test_unread: .*unread_records\\.c:[0-9]+")
+	endif()
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
 add_executable(fuzz_trace_seeds fuzz_trace_seeds.c)
 target_link_libraries(fuzz_trace_seeds PRIVATE smlm_trace_vectors smlm_tables)
 
@@ -1040,6 +1079,18 @@ add_test(NAME container_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
 set_tests_properties(container_chokepoint_seed_refused PROPERTIES
     PASS_REGULAR_EXPRESSION
     "src/reads_header.c: names SMLM_IMAGE_HEADER_MAGIC_OFFSET")
+
+# Only the trace writer names the functions that build a trace record, so
+# every record is written through the one macro that asks for a reader first.
+add_test(NAME trace_record_chokepoint COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb trace_record ${smlm_root}
+    runtime/src/trace_writer.c,runtime/src/trace_writer.h runtime/test)
+add_test(NAME trace_record_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb trace_record
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds src/container.c)
+set_tests_properties(trace_record_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION
+    "src/builds_record.c: names smlm_trace_build_")
 
 # Only the object memory and the interpreter open object_access.h, where
 # the object memory's type is complete, and steps.h: the check refuses any

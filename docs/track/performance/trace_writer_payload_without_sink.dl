@@ -1,11 +1,10 @@
 item(id: :trace_writer_payload_without_sink, title: "The trace writer builds each record's payload when it has no sink or has ended", severity: :low) {
   tag(name: :hypothesis).
   idea(name: :return_before_building, claim: "Each smlm_trace_write_* function returning before it builds the payload when the writer has no sink or has ended saves the encoding of every record on an untraced or overflowed run; a bench/ count of instructions per engine step with tracing off, before and after, settles whether it matters",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "records:measurements/2026-12-22-unread-records-and-periods.md: Alif DevKit-E7 (AE302F80F55D5LE, M55-HP), eight compiled programs, everything in ITCM and DTCM, tail calls, by block, no sink: a turn's end falls from 1802 to 1412 cycles with one app and from 1632 to 1285 with four").
+  closed(as: :done, note: "SMLM_TRACE_WRITE() asks for a reader before a record is built, and a build check refuses any other way to one.").
   body(text: """
-    runtime/src/trace_writer.c: every write function fills its record on the stack and calls
-    emit(), which drops it when the writer has no sink or the sink refused a record. An
-    untraced engine pays the encoding of every record. Found by the deep review of M2.5c2
-    (tracker trace_writer_review_findings).
+    A write function filled its record on the stack before the writer looked for a sink that
+    takes it. Found by the deep review of M2.5c2 (tracker trace_writer_review_findings).
     """).
 }
