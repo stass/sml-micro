@@ -1552,6 +1552,37 @@ let sharing_refuses_nothing () =
     "shared trees kept, given up, programs refused both ways" (1, 3, 1)
     (seen.kept, seen.given_up, seen.refused)
 
+(* A program that only the last build compiles: a branch spans too much
+   with copies, with every call kept, and until no bit test is shared.  Its
+   image is the one the off switches give, and the listing says why its
+   copies were given up. *)
+let every_choice_given_up () =
+  let text copies =
+    matches_in_a_branch ~bytes:4 ~copies (own_places 2)
+    ^ "fun small (x : int) = x * 3\n\
+       fun main () = f (frame, true) + f (frame, false) + small 1 + small 2\n"
+  in
+  let compiled options copies = Driver.program options ~path:"test.sml" (text copies) in
+  let unshared = { Driver.chosen with bit_tests = Each_rule } in
+  let copied = { Driver.chosen with calls = Copy_calls Inlining.starting_figures } in
+  let accepted = function
+    | Ok t -> t
+    | Error (Driver.Refused texts) -> Alcotest.fail (String.concat "; " texts)
+    | Error (Internal text) -> Alcotest.fail text
+  in
+  let size copies = String.length (Driver.sections (accepted (compiled unshared copies))).code_section in
+  let reach = 2 * (Instruction.range Delta).high in
+  let copies = reach * 97 / 100 / (size 2 - size 1) in
+  let last = accepted (compiled copied copies) in
+  let image t = accepted (Driver.image t) in
+  Alcotest.(check bool) "the image with no choice" true
+    (String.equal (image last) (image (accepted (compiled unshared copies))));
+  let listing = accepted (Driver.listing last) in
+  Alcotest.(check bool) "the listing says why" true
+    (List.exists
+       (String.starts_with ~prefix:"every call kept, the build with copies refused: ")
+       (String.split_on_char '\n' listing))
+
 (* A match that compiles only with its bit tests shared, in a program whose
    f is refused either way: the refusal is f's, not that of the match whose
    tree the second build cannot make.  Rule [i] of g tests its byte and the
@@ -2459,6 +2490,8 @@ let () =
             sharing_refuses_nothing;
           Alcotest.test_case "the first build's refusal is reported" `Quick
             first_refusal_is_reported;
+          Alcotest.test_case "the build that gives up every choice" `Quick
+            every_choice_given_up;
         ] );
       ( "generator",
         [

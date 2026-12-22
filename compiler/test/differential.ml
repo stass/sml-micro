@@ -4078,6 +4078,59 @@ let copied_calls_hold runner =
       kept copied;
     exit 1)
 
+(* What the later passes make of a copy, counted as instructions run.  A
+   comparison a function gives is one step with the caller's branch on it,
+   where the call kept gives a bool that the caller tests again.  A field a
+   copy's match binds is loaded where the caller uses it, not where the
+   caller has no use for it. *)
+let copies_meet_later_passes runner =
+  let ran options what text opcodes =
+    let compiled, started, _, returned = counted_run runner options ~what text in
+    (List.map (fun opcode -> started_of opcode compiled started) opcodes, returned)
+  in
+  let copies = Inlining.Copy_calls Inlining.starting_figures in
+  let expect what counts expected =
+    if counts <> expected then (
+      let text counts = String.concat ", " (List.map string_of_int counts) in
+      Printf.eprintf "differential: %s ran %s; expected %s\n" what (text counts) (text expected);
+      exit 1)
+  in
+  let compared =
+    "fun less (x : int, y : int) = x < y\n\
+     fun main () =\n\
+     \  let val r = ref 3 in\n\
+     \    (if less (!r, 5) then 1 else 2) + (if less (!r, 2) then 10 else 20)\n\
+     \  end\n"
+  in
+  let tests : Isa.opcode list list =
+    [ [ Opcode_call ]; [ Opcode_jlt; Opcode_jlti ]; [ Opcode_lt; Opcode_jnz ] ]
+  in
+  let rows : Driver.options = { Driver.chosen with branches = Compare_and_branch } in
+  let kept, answer = ran rows "a comparison called" compared tests in
+  let copied, same = ran { rows with calls = copies } "a comparison copied" compared tests in
+  expect "two calls of a comparison, kept" kept [ 2; 0; 4 ];
+  expect "two calls of a comparison, copied" copied [ 0; 2; 0 ];
+  let matched =
+    "datatype node = Node of int * int * next\n\
+     and next = End | Next of node\n\
+     fun parts (n : node) = case n of Node (a, b, _) => (a, b)\n\
+     fun pick (n : node) = let val (a, b) = parts n in if a > 0 then b else 0 end\n\
+     fun swap (n : node) = let val (a, b) = parts n in if a > 0 then 0 else b end\n\
+     fun main () =\n\
+     \  let val r = ref 0 in pick (Node (!r, 5, End)) + swap (Node (!r + 1, 9, End)) end\n"
+  in
+  let loads : Isa.opcode list list = [ [ Opcode_call ]; [ Opcode_ldf ] ] in
+  let options : Driver.options = { Driver.chosen with calls = copies } in
+  let early, also =
+    ran { options with field_loads = Keep_loads } "a match copied" matched loads
+  in
+  let sunk, again = ran options "a match copied, its loads sunk" matched loads in
+  expect "two matches copied, every field loaded" early [ 0; 6 ];
+  expect "two matches copied, each field at its use" sunk [ 0; 4 ];
+  if answer <> same || also <> again then (
+    prerr_endline "differential: a pass after the copies changed an answer";
+    exit 1)
+
 (* The counting test of where a chain of blocks starts.  check's inner
    switch, on the left subtree, reaches two blocks that come before its
    own in SSA order (its listing in test_emit): the Empty case's, and the
@@ -4702,6 +4755,7 @@ let () =
     exit 1);
   closure_counts_hold { path = runner; work_dir };
   copied_calls_hold { path = runner; work_dir };
+  copies_meet_later_passes { path = runner; work_dir };
   window_counts_hold { path = runner; work_dir };
   shared_counts_hold { path = runner; work_dir };
   (match
