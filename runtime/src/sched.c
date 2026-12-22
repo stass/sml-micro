@@ -5,7 +5,7 @@
  */
 
 /*
- * The scheduler (sched.h).
+ * The scheduler (scheduler.h).
  *
  * smlm_sched_next() is the rule: the next
  * unit is the mandatory queue's next tranche if it has work; else the
@@ -83,7 +83,7 @@
 #include <stdckdint.h>
 #include <stdint.h>
 
-#include "sched.h"
+#include "scheduler.h"
 #include "units.h"
 
 /* What a dispatch with no turn in flight selects. */
@@ -662,7 +662,7 @@ apply_round(smlm_sched_t *s)
 
 /*
  * Asks the cost of w's next unit: a call with a quantum of 0 commits
- * nothing and answers the cost (sched.h).
+ * nothing and answers the cost (scheduler.h).
  */
 static void
 ask(smlm_sched_t *s, const smlm_sched_env_t *env, smlm_sched_worker_t w)
@@ -674,7 +674,7 @@ ask(smlm_sched_t *s, const smlm_sched_env_t *env, smlm_sched_worker_t w)
 
 /*
  * Calls the step's worker on its quantum and applies its answer; the
- * worker spends at most the quantum (sched.h).
+ * worker spends at most the quantum (scheduler.h).
  */
 static void
 call_worker(smlm_sched_t *s, const smlm_sched_env_t *env,
@@ -705,7 +705,7 @@ call_worker(smlm_sched_t *s, const smlm_sched_env_t *env,
 /*
  * The mandatory queue's answer.  Its tranches were paid from the grant
  * alone; they move no book, no credit and no cursor.  Whether it still has
- * work is the environment's to say, at the next pass (sched.h).
+ * work is the environment's to say, at the next pass (scheduler.h).
  */
 static void
 apply_mandatory(smlm_sched_t *s, smlm_sched_answer_t answer)

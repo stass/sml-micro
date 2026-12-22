@@ -22,6 +22,11 @@
  * and removes what it wrote when it passes.
  */
 
+#define	_XOPEN_SOURCE	700
+#ifdef __APPLE__
+#define	_DARWIN_C_SOURCE	/* mkdtemp */
+#endif
+
 #include <sys/stat.h>
 #include <sys/wait.h>
 

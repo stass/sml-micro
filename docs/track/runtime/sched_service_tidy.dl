@@ -13,7 +13,7 @@ item(id: :sched_service_tidy, title: "The scheduler states its pricing rule thre
     (3) The file comment of sched.c lists every seeded fault, a third list beside the #ifdefs
     and the seed list of runtime/test/CMakeLists.txt; describe each at its #ifdef instead (or
     settle with sched_seeds_by_spec_variants).
-    (4) The worker contract in sched.h is trusted, not checked: a cost outside 1 to MAXSTEP or a
+    (4) The worker contract in scheduler.h is trusted, not checked: a cost outside 1 to MAXSTEP or a
     YIELDED or ENDED answer that committed nothing makes the loop run without end; one compare
     at ask() and at the answer would turn that into a fault (with engine_runs_scheduler's call
     helper).

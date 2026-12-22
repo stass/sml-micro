@@ -34,6 +34,11 @@
  * from its first run.
  */
 
+#define	_XOPEN_SOURCE	700
+#ifdef __APPLE__
+#define	_DARWIN_C_SOURCE	/* mkdtemp */
+#endif
+
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>

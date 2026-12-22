@@ -5,7 +5,7 @@
  */
 
 /*
- * Tests of service work in the scheduler (src/sched.h): the mandatory queue
+ * Tests of service work in the scheduler (src/scheduler.h): the mandatory queue
  * ahead of everything and paid from the grant alone, service turns lent from
  * the service allowance and alternating with app turns, and the rotation over
  * the sources.
@@ -38,7 +38,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "sched.h"
+#include "scheduler.h"
 #include "unit.h"
 #include "units.h"
 

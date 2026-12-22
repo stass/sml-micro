@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#define	_XOPEN_SOURCE	700
+
 #include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>

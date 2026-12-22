@@ -1878,7 +1878,7 @@ each test's comment names its seed).
   queue rings),
   `smlm_run` = `smlm_sched_run` w/ engine as env (observe = clock ->
   period, then `smlm_ring_admit` per queue in order; poll = ENDED/STOP/DEADLINE; call = `smlm_interpret` on slot's
-  process, sched.h contract checked + trap; first hand-out arms alarm,
+  process, scheduler.h contract checked + trap; first hand-out arms alarm,
   return disarms; wake 0 iff `smlm_sched_next` not IDLE; mandatory
   predicate always false), `smlm_start` wakes started processes (cannot
   fail), `smlm_request_stop`; internal `smlm_engine_layout(cfg, limit, ...)` =
@@ -1912,7 +1912,9 @@ each test's comment names its seed).
   `smlm_engine_ring(e, q)`; `smlm_event_t` = stopgap {kind, value}
   (`event_record_stopgap`); seeds `SMLM_RING_SEED_*` -> `test_ring_seed_*`
   (test/CMakeLists.txt); other unoffered calls return
-  `SMLM_ERR_UNSUPPORTED` or stay undefined; `sched.{h,c}` = M2.2a/M2.3
+  `SMLM_ERR_UNSUPPORTED` or stay undefined; `scheduler.h`, `sched.c` (header not `sched.h`:
+  `src/` is on hosts' include paths, where glibc's `<spawn.h>` would read it for
+  the system's) = M2.2a/M2.3
   scheduler: pure `smlm_sched_next(s, left, polled, mandatory)` -> step (DISPATCH, ROUND,
   IDLE, ASK, HAND_OUT, GRANT, END, PASS, POLL; pass = judge turn, POLL,
   select, as G2 Settle/Poll/Select); `smlm_sched_run` = loop applying
@@ -3765,6 +3767,21 @@ Run from repo root.
   benchmarks is backward, but not every one is a loop back edge (a
   payload stub jumps back too); no JZ, so a loop whose top test exits on
   nonzero cannot be rotated w/o an extra instruction.
+* **Run the runtime suites on arm64 Linux from an x86-64 host** (scripts +
+  Dockerfiles: `records:measurements/2026-12-21-leaf-steps-no-frame-pointer/`).
+  Plain builds: arm64 Ubuntu container (docker runs it through qemu-user
+  binfmt; name `--platform` on every `pull`/`run`: a pull moves the local tag
+  to the other architecture), `cmake -S runtime -DSMLM_HOST_TESTS=ON` + `ctest`
+  as in `check-runtime`. Emulated clang + Ruby are far too slow: mount an x86-64
+  root and run its clang w/ `--target=aarch64-linux-gnu` + the arm64
+  `-resource-dir`, its Ruby as is; copy `tla/traces` from a finished host build
+  over `spec/tla/run.sh`'s work. Sanitizer builds: compile in the container,
+  run in `qemu-system-aarch64 -M virt` (container's file system as ext4 disk,
+  distribution kernel): ASan does not start under qemu-user (`AddrIsInMem`
+  check fails). ASan at `-O2` = `-DCMAKE_C_FLAGS_DEBUG='-g -O2'`: `-O0` hides the
+  base-pointer trap above. Check `smlm_tail_preserve_none_builds` =
+  `TRUE` in `CMakeCache.txt`. clang 20 to 22 need minutes per `interp.c`
+  (tracker `interpreter_compile_slow_before_clang_23`). No macOS arm64 run.
 * **Check the benchmark programs' results**: `make check
   C=bench-programs` (`bench/check.rb`: evaluator, image, C version vs
   `ORIGIN.md`'s check value, smallest count, no times; both groups). One

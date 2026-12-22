@@ -25,10 +25,10 @@ item(id: :sched_replay_review, title: "Review findings of the G2 trace replay an
     (8) sched_traces.rb: list() and pend() apply no MAX_VALUE, the app count is unbounded (more
     than 8 apps raises an uncaught ArgumentError), w/p and step are not range-checked.
     (9) Generated line initializers run past 80 columns; inrun and stutter are emitted unread.
-    (10) polled = false at END is dead (END comes only before the poll), and sched.h says the
+    (10) polled = false at END is dead (END comes only before the poll), and scheduler.h says the
     end of a turn ends the pass where the model's TurnEnd continues to Poll.
     (11) last_poll's comment says Poll or ReturnSTOP; the code counts Poll only.
     (12) run.sh filters are substrings: a trace row name also selects a longer one.
-    (13) Comment lines over 80 columns at sched.c:76, sched.h:193.
+    (13) Comment lines over 80 columns at sched.c:76, scheduler.h:193.
     """).
 }

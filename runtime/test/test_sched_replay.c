@@ -33,7 +33,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "sched.h"
+#include "scheduler.h"
 #include "smlm_sched_traces.h"
 #include "unit.h"
 

@@ -5,7 +5,7 @@
  */
 
 /*
- * Tests of the app scheduler (src/sched.h) over synthetic processes.
+ * Tests of the app scheduler (src/scheduler.h) over synthetic processes.
  *
  * The oracle is spec/sched.  For each of its examples the generated vectors
  * (smlm_sched_vectors.h) hold the configuration and every state the model
@@ -48,7 +48,7 @@
 #include <string.h>
 
 #include "defs.h"
-#include "sched.h"
+#include "scheduler.h"
 #include "smlm_sched_vectors.h"
 #include "unit.h"
 #include "units.h"

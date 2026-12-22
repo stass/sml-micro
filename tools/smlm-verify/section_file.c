@@ -8,6 +8,8 @@
  * The reader of section files (section_file.h).
  */
 
+#define	_XOPEN_SOURCE	700
+
 #include <sys/stat.h>
 
 #include <errno.h>

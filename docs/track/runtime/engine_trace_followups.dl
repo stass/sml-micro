@@ -15,11 +15,11 @@ item(id: :engine_trace_followups, title: "Engine trace: decisions without an ora
     3. The period is decided in two places: the engine's observe asks
        smlm_sched_enters_period and apply_period applies it. Splitting env->observe into a
        clock reading and an admission step would let the scheduler report the period
-       through decided, between the two, and drop the predicate from sched.h.
+       through decided, between the two, and drop the predicate from scheduler.h.
     4. apply_end computes rule 3's predicate twice (the deficit drop and the verdict); one
        verdict_of(s, a) can serve both (simplify).
     5. engine.c's decided() maps the scheduler's cause and verdict to spec/trace's codes by
-       hand and writes 0 for a value outside them; trap there instead, or have sched.h's
+       hand and writes 0 for a value outside them; trap there instead, or have scheduler.h's
        codes be the generated ones.
     """).
 }

@@ -1,0 +1,12 @@
+item(id: :include_path_shadows_system_headers, title: "Runtime and test headers can stand in for the system's of the same name", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    Host programs and tests get runtime/src and runtime/test by -I, which serves angle-bracket
+    includes too, the C library's own among them. A runtime header named as glibc's <sched.h>
+    broke every file that includes <spawn.h> on Linux; it is scheduler.h now. runtime/test holds
+    shadow.h and memory.h, names glibc has as well, and nothing reaches them yet. Putting both
+    directories on the quoted path alone (-iquote, about thirty target_include_directories in
+    runtime/CMakeLists.txt and runtime/test/CMakeLists.txt) ends the class. Found by the
+    pre-commit review.
+    """).
+}

@@ -8,7 +8,7 @@
  * The engine core: the checks of smlm_init()
  * on what the host passes, the placement of the engine in its arenas, the
  * funnel through which a load reserves, smlm_start(), and smlm_run(),
- * which drives the scheduler (sched.h) over the started processes.
+ * which drives the scheduler (scheduler.h) over the started processes.
  *
  * Everything the host passes is checked before anything is written: each
  * check is a pure function of the arguments that returns its refusal, and
@@ -42,7 +42,7 @@
  * (init, start, run) with its result, each intake of a run as it is read
  * (the observation's clock reading, the period it enters, what each queue
  * admits with the records' bytes, a poll that finds the stop flag), and
- * each decision the scheduler reports (sched.h).  The writer only takes
+ * each decision the scheduler reports (scheduler.h).  The writer only takes
  * values: nothing the engine decides reads it back, so a sink that refuses
  * or is absent changes no decision.  Before each poll of the stop flag the
  * engine hands the port's poll() what the run has spent, so a port can
@@ -57,7 +57,7 @@
 #include "defs.h"
 #include "engine.h"
 #include "interp.h"
-#include "sched.h"
+#include "scheduler.h"
 #include "smlmicro.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -844,7 +844,7 @@ no_mandatory(void *ctx SMLM_UNUSED)
 
 /*
  * The worker call: the interpreter on the slot's process, with its answer
- * checked against what the scheduler trusts and does not check (sched.h),
+ * checked against what the scheduler trusts and does not check (scheduler.h),
  * so that a break of that contract stops the engine instead of
  * overdrawing the books.  The only workers ever ready are the process
  * slots that smlm_start() woke, and a slot stops being ready when its
@@ -989,7 +989,7 @@ runnable(const smlm_engine_t *e, const smlm_sched_env_t *env)
 }
 
 /*
- * The engine loop, which is the scheduler's (sched.h), over
+ * The engine loop, which is the scheduler's (scheduler.h), over
  * the engine as its environment.  Once the engine's time has ended a run
  * does nothing else.  Every return disarms the alarm if the run armed it
  * and consumes the stop flag, whatever the reason.  Nothing outstanding

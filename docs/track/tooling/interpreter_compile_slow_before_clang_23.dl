@@ -1,0 +1,17 @@
+item(id: :interpreter_compile_slow_before_clang_23, title: "clang 20 to 22 take minutes on the one-function interpreter, clang 23 seconds", severity: :medium) {
+  tag(name: :portability).
+  body(text: """
+    At -O2 -g, clang 22.1.2 takes about 150 s on each switch build of interp.c, 166 to 228 s on
+    the goto builds and 809 s on the archive with every strategy (SMLM_EVERY_DISPATCH, 5 of the 51
+    host archives), 16 compiles at a time on 16 virtual cores; the tail build takes 6 s, so it is
+    the one function of all steps. clang 23 takes 4 to 5 s for each single strategy and 9 to 16 s
+    for all three. clang 20.1.8 and 21.1.8 also pass 140 s on the every-strategy file, for x86-64
+    and arm64 alike, with and without preserve_none, so it is neither the target nor the
+    convention. -mllvm -disable-tail-duplicate and -disable-early-taildup do not bring that file
+    under 100 s. clang 20 is the stated floor, so a host at the floor waits minutes for the
+    library and a quarter of an hour or more for its tests. Needed: the pass that takes the time
+    (-ftime-report on the switch build), then a cheaper form of the function, a flag for those
+    versions, or a higher floor, which is the owner's to decide.
+    records:measurements/2026-12-21-leaf-steps-no-frame-pointer.md
+    """).
+}

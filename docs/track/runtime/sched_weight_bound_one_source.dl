@@ -3,7 +3,7 @@ item(id: :sched_weight_bound_one_source, title: "The app weight bound 1..8 is wr
   tag(name: :spec).
   body(text: """
     Found by drift review 3 (records:reviews/2026-12-17-opus-drift-review-3-runtime-spec-tools.md@3000744).
-    The bound is SMLM_SCHED_WEIGHT_MAX 8u (runtime/src/sched.h:50), `weight: 1..8` in
+    The bound is SMLM_SCHED_WEIGHT_MAX 8u (runtime/src/scheduler.h:50), `weight: 1..8` in
     spec/sched/sched.dl:64 and in spec/budget/budget.dl:184; design 11 does not state it.
     Failure it allows: spec/budget widens the bound and the C does not, so admission accepts a
     weight that activation refuses. Fix: design 11 names the bound (the owner of the number);

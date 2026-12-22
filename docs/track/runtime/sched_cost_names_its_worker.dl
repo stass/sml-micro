@@ -1,6 +1,6 @@
 item(id: :sched_cost_names_its_worker, title: "The scheduler's asked cost is not tied to the worker it was asked of", severity: :low) {
   body(text: """
-    smlm_sched_t holds the next unit's cost and cost_known (runtime/src/sched.h) with no
+    smlm_sched_t holds the next unit's cost and cost_known (runtime/src/scheduler.h) with no
     record of the app and slot it was asked of. With no turn in flight a cost asked of the
     dispatch's selected worker is used after a ROUND step by a fresh select_dispatch(); that
     is right because a round keeps the selection (select_dispatch's comment argues it) and the

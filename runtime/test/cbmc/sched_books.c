@@ -23,7 +23,7 @@
  * left, the step smlm_sched_next() decides, applied by apply_step() (the run
  * loop's own, included below), after the observation a run starts with or
  * not, leaves a state that is again both; a worker, a clock and a stop
- * flag do anything their contract in sched.h allows.  CBMC's overflow
+ * flag do anything their contract in scheduler.h allows.  CBMC's overflow
  * checks cover every operation of the step.  A step that returns ends the
  * run, and the next run starts from the state it left, so every state a
  * run reaches is one the step starts from.
@@ -178,7 +178,7 @@ wake_any(smlm_sched_t *s)
 }
 
 /*
- * The worker under sched.h's contract: an ask commits nothing and answers
+ * The worker under scheduler.h's contract: an ask commits nothing and answers
  * a cost of 1 to MAXSTEP; a hand-out spends at most its quantum, answers
  * YIELDED or ENDED only after a unit and OUT_OF_FUEL with a unit that does
  * not fit what is left of it, unless a unit woke a worker, which ends the

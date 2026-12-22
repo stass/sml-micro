@@ -1,7 +1,7 @@
 item(id: :trace_tranche_records, title: "The scheduler reports no tranche decision, so no tranche record is written", severity: :low) {
   tag(name: :spec).
   body(text: """
-    smlm_sched_decision_t (runtime/src/sched.h) covers round, dispatch, pass, turn_end and
+    smlm_sched_decision_t (runtime/src/scheduler.h) covers round, dispatch, pass, turn_end and
     verdict. The engine makes no mandatory work and has no service source (engine.c's file
     comment), so no tranche decision exists to record yet. When mandatory work (scopes,
     halts, mark removal) or a service source lands, its tranche's kind, source, account, cost

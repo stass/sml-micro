@@ -612,6 +612,9 @@ if(SMLM_X86_32)
 	endforeach()
 endif()
 
+# The host's own square root, in a library of its own on Linux.
+target_link_libraries(test_soft_sqrt PRIVATE m)
+
 # The runtime as a core with no FPU builds it (SMLM_NO_FPU), its square
 # roots its own: the process vectors, the float vectors among them, run
 # against it on this host in every mode, as test_process runs them against

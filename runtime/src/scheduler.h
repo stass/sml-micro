@@ -39,8 +39,8 @@
  * that makes mandatory work can leave it unseen.
  */
 
-#ifndef SMLM_SCHED_H
-#define SMLM_SCHED_H
+#ifndef SMLM_SCHEDULER_H
+#define SMLM_SCHEDULER_H
 
 #include <stdbool.h>
 #include <stddef.h>

@@ -58,6 +58,12 @@ smlm_unit_main(const smlm_unit_case_t cases[], size_t count, int argc,
 	const smlm_unit_case_t *c;
 	bool all_passed;
 
+	/*
+	 * Line by line, so a sanitizer that ends the process loses no
+	 * report: a failed case leaves its storage behind, and on Linux
+	 * LeakSanitizer then exits without flushing the output.
+	 */
+	setvbuf(stdout, NULL, _IOLBF, BUFSIZ);
 	all_passed = true;
 	if (argc <= 1) {
 		for (size_t i = 0; i < count; i++)

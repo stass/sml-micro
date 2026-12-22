@@ -1,6 +1,6 @@
 item(id: :engine_runs_scheduler, title: "smlm_run does not yet drive the app scheduler", severity: :medium) {
   body(text: """
-    M2.2a builds the app scheduler (runtime/src/sched.{h,c}) with a run loop over an environment
+    M2.2a builds the app scheduler (runtime/src/scheduler.h and sched.c) with a run loop over an environment
     of worker calls, an observation that reports the period and a poll, and tests it over
     synthetic processes. smlm_run still runs an engine with no worker, because no process
     exists before the loader (M2.4). The plan names the work: the M2.1 row states what
@@ -16,12 +16,12 @@ item(id: :engine_runs_scheduler, title: "smlm_run does not yet drive the app sch
     yielded, out of fuel, waiting and ended to the scheduler's answers. Mandatory work and
     service turns join the loop in M2.3.
     Two obligations of that connection, from the review of M2.2a: the scheduler trusts a worker
-    to spend at most its quantum (sched.h) and subtracts the spend from the credit and what is
+    to spend at most its quantum (scheduler.h) and subtracts the spend from the credit and what is
     left unchecked, so the worker call must keep section 9's contract or the call helper must
     fail loudly; and smlm_sched_init computes the ready words as (slots + 31) / 32, which wraps
     for a slot count near UINT32_MAX, so the engine bounds the slot count it passes (the
     configuration's process limit) before it places the bitmaps.
-    The worker contract has three more obligations sched.h states and the scheduler trusts: a
+    The worker contract has three more obligations scheduler.h states and the scheduler trusts: a
     quantum of 0 commits nothing, an answered cost is 1 to MAXSTEP, and the answer is one of
     the four kinds. A cost above every credit makes the loop dispatch and end the same app
     forever with no poll; the call helper checks all of them and fails loudly.
@@ -32,5 +32,5 @@ item(id: :engine_runs_scheduler, title: "smlm_run does not yet drive the app sch
     inside the END step, so a trace hook told END sees the books before the period changes
     them (an OBSERVE step from smlm_sched_next would show it).
     """).
-  closed(as: :done, note: "smlm_run is smlm_sched_run over the engine as its environment (runtime/src/engine.c): the observation reads the clock and returns its period, the poll returns for the end of the clock, the stop flag and the deadline in that order, the worker call is smlm_interpret on the slot process with every obligation of sched.h checked (spent within the quantum, a cost of 1 to MAXSTEP above what is left, an answer of the four kinds) and a trap on a break, and the app slots are a fixed table whose one ready word each bounds the bitmaps. smlm_start wakes the processes that loads with a test descriptor started; runtime/test/test_run.c runs one to its RET on one grant and across grants, and returns for a stop and a deadline.").
+  closed(as: :done, note: "smlm_run is smlm_sched_run over the engine as its environment (runtime/src/engine.c): the observation reads the clock and returns its period, the poll returns for the end of the clock, the stop flag and the deadline in that order, the worker call is smlm_interpret on the slot process with every obligation of scheduler.h checked (spent within the quantum, a cost of 1 to MAXSTEP above what is left, an answer of the four kinds) and a trap on a break, and the app slots are a fixed table whose one ready word each bounds the bitmaps. smlm_start wakes the processes that loads with a test descriptor started; runtime/test/test_run.c runs one to its RET on one grant and across grants, and returns for a stop and a deadline.").
 }
