@@ -30,7 +30,7 @@ class TestNrf54l15Suite < Minitest::Test
   def report(outcome, body, result: outcome.to_s, status: nil)
     text = RunFormat.block(build: BUILD, execution: EXECUTION, reasons: Nrf54l15::SOFT_RESET,
                            result:, body:, status: format("%08x", status || 0))
-    Nrf54l15::Report.new(outcome:, status:, shown: [], block: text.lines.map { TargetText.new(_1) },
+    BoardRun::Report.new(outcome:, status:, shown: [], block: text.lines.map { TargetText.new(_1) },
                          session: SESSION, execution: EXECUTION)
   end
 
@@ -72,8 +72,8 @@ class TestNrf54l15Suite < Minitest::Test
 
   def test_no_trace_without_a_result_or_from_a_cut_block
     assert_nil S.device_trace(report(:interrupted, trace_lines(TRACE), result: "passed"))
-    long = report(:passed, trace_lines(TRACE * Nrf54l15::BLOCK_LINES))
-    assert_nil S.device_trace(long.with(block: long.block.first(Nrf54l15::BLOCK_LINES)))
+    long = report(:passed, trace_lines(TRACE * BoardRun::BLOCK_LINES))
+    assert_nil S.device_trace(long.with(block: long.block.first(BoardRun::BLOCK_LINES)))
   end
 
   def test_an_escaped_byte_is_no_record

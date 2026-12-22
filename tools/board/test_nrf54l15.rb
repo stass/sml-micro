@@ -443,11 +443,23 @@ class TestNrf54l15 < Minitest::Test
     assert_raises(Errno::ESRCH) { Process.kill(0, pid) }
   end
 
+  # The process a tool leaves behind keeps the run waiting, and past the
+  # deadline is stopped with the tool's group.
+  def test_run_returns_once_the_whole_group_is_gone
+    run = ToolRun.run(["sh", "-c", "sleep 0.5 > /dev/null 2>&1 &"], 30)
+    assert_equal [0, false], [run.status, run.timed_out]
+    started = ToolRun.now
+    run = ToolRun.run(["sh", "-c", "sleep 30 > /dev/null 2>&1 & echo $!"], 1)
+    assert_equal [nil, true], [run.status, run.timed_out]
+    assert_operator ToolRun.now - started, :<, 10
+    assert_raises(Errno::ESRCH) { Process.kill(0, Integer(run.output)) }
+  end
+
   def test_console_write_is_bounded
     reader, writer = IO.pipe
     loop { writer.write_nonblock("x" * 4096) }
   rescue IO::WaitWritable
-    console = Nrf54l15::SerialConsole.new(writer, write_seconds: 0.2)
+    console = SerialConsole.new(writer, write_seconds: 0.2)
     assert_raises(IOError) { console.write("start\n") }
   ensure
     [reader, writer].each { _1&.close }
@@ -467,13 +479,19 @@ class TestNrf54l15 < Minitest::Test
     assert_equal :none, ProbeRs.verify_verdict("  Verification successful\n")
   end
 
+  # Whether every segment lies where this board's runner may load it.
+  def loadable?(bytes)
+    memory = [Nrf54l15::RRAM, Nrf54l15::RAM]
+    ElfImage.new(bytes).stray(loads: memory, runs: memory).nil?
+  end
+
   def test_elf_refusals
-    assert_nil Nrf54l15.elf_refusal(elf([[0x0, 0x0, 0x17_D000, 0x17_D000]]))
-    assert_nil Nrf54l15.elf_refusal(elf([[0x2000_0000, 0x1000, 0x10, 0x4_0000]]))
-    refute_nil Nrf54l15.elf_refusal(elf([[0x2000_0000, 0x1000, 0x10, 0x4_0001]]))
-    refute_nil Nrf54l15.elf_refusal(elf([[0x0, 0x17_CFFF, 0x2, 0x2]]))
-    refute_nil Nrf54l15.elf_refusal(elf([[0x0, 0x0, 0x4, 0x4]]).byteslice(0, 60))
-    refute_nil Nrf54l15.elf_refusal("not an elf")
+    assert loadable?(elf([[0x0, 0x0, 0x17_D000, 0x17_D000]]))
+    assert loadable?(elf([[0x2000_0000, 0x1000, 0x10, 0x4_0000]]))
+    refute loadable?(elf([[0x2000_0000, 0x1000, 0x10, 0x4_0001]]))
+    refute loadable?(elf([[0x0, 0x17_CFFF, 0x2, 0x2]]))
+    assert_raises(ElfImage::Malformed) { loadable?(elf([[0x0, 0x0, 0x4, 0x4]]).byteslice(0, 60)) }
+    assert_raises(ElfImage::Malformed) { loadable?("not an elf") }
   end
 
   # ---- seeded runners ------------------------------------------------------
@@ -495,10 +513,7 @@ class TestNrf54l15 < Minitest::Test
 
   # Takes the begin line on trust.
   class TrustingRun < Nrf54l15::Run
-    def begin_line(text)
-      line = RunFormat.parse(text.delete_suffix("\n"))
-      line.with(values: line.values.merge(reasons: SOFT)) if line&.kind == :begin
-    end
+    def begin_reasons(_heard) = SOFT
   end
 
   def test_seeded_run_trusting_the_begin_line_is_caught

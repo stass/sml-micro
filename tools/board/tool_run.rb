@@ -5,10 +5,11 @@
 # argument vector, never a shell, with stdin closed, under a deadline, and
 # with its output kept up to a bound. A tool still running at its deadline
 # gets SIGTERM, then SIGKILL after a grace period, sent to its process
-# group; so does one still running when the caller is interrupted. run
-# returns only after the process has exited and been reaped, so a caller
-# that has its outcome knows the tool is gone; a tool that outlives
-# SIGKILL by GRACE raises Unreaped instead.
+# group; so does one still running when the caller is interrupted. The tool
+# is its process and every process left in its group: run returns only after
+# the process has been reaped and the group is empty, so a caller that has
+# its outcome knows the tool is gone; a tool that outlives SIGKILL by GRACE
+# raises Unreaped instead.
 #
 # The output is the tool's, and some of it is about the device: it is
 # kept as bytes and reaches a sink only as TargetText.
@@ -32,11 +33,16 @@ module ToolRun
 
   def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-  def run(argv, seconds)
+  # inherit: open files the tool keeps too, so a lock held on one lasts as
+  # long as the tool even when the caller is killed. chdir: the directory
+  # the tool runs in, the caller's when nil.
+  def run(argv, seconds, inherit: [], chdir: nil)
+    options = inherit.to_h { [_1, _1] }
+    options[:chdir] = chdir if chdir
     reader, writer = IO.pipe
     begin
       # [program, argv0] keeps a one-element argv away from the shell.
-      pid = Process.spawn([argv[0], argv[0]], *argv[1..], in: File::NULL, out: writer, err: writer, pgroup: true)
+      pid = Process.spawn([argv[0], argv[0]], *argv[1..], in: File::NULL, out: writer, err: writer, pgroup: true, **options)
     rescue SystemCallError
       return Outcome.new(argv:, status: nil, timed_out: false, missing: true, output: "".b, truncated: false)
     ensure
@@ -75,13 +81,14 @@ module ToolRun
     [kept, truncated]
   end
 
-  # The exit status once the process has exited, stopping it at the
-  # deadline; an exit by the deadline, looked for once more as it passes,
-  # is no timeout. [status or nil, whether the deadline stopped it].
+  # The exit status once the tool is gone, stopping it at the deadline; an
+  # exit by the deadline, looked for once more as it passes, is no timeout.
+  # [status or nil, whether the deadline stopped it].
   def reap(pid, deadline)
+    status = nil
     loop do
-      _, status = Process.wait2(pid, Process::WNOHANG)
-      return [status.exitstatus, false] if status
+      status ||= Process.wait2(pid, Process::WNOHANG)&.last
+      return [status.exitstatus, false] if status && !group_alive?(pid)
       break if now >= deadline
 
       sleep POLL
@@ -90,30 +97,48 @@ module ToolRun
     [nil, true]
   end
 
-  # SIGTERM to the group, then SIGKILL after GRACE; returns once the
-  # process is reaped.
+  # SIGTERM to the group, then SIGKILL after GRACE; returns once the tool
+  # is gone.
   def stop(pid)
     signal(pid, "TERM")
-    return if exited?(pid, now + GRACE)
+    return if gone?(pid, now + GRACE)
 
     signal(pid, "KILL")
-    raise Unreaped, "process #{pid} did not exit within #{GRACE} s of SIGKILL" unless exited?(pid, now + GRACE)
+    raise Unreaped, "process #{pid} did not exit within #{GRACE} s of SIGKILL" unless gone?(pid, now + GRACE)
   end
 
-  def exited?(pid, limit)
+  def gone?(pid, limit)
     loop do
-      return true if Process.wait2(pid, Process::WNOHANG)
+      return true if reaped?(pid) && !group_alive?(pid)
       return false if now >= limit
 
       sleep POLL
     end
+  end
+
+  def reaped?(pid)
+    !Process.wait2(pid, Process::WNOHANG).nil?
   rescue Errno::ECHILD
     true
   end
 
+  # Whether the process group holds any process; one that may not be
+  # signaled is there.
+  def group_alive?(pid)
+    Process.kill(0, -pid)
+    true
+  rescue Errno::EPERM
+    true
+  rescue Errno::ESRCH
+    false
+  end
+
+  # A group that is gone, or whose last process has exited and waits to be
+  # reaped (EPERM), takes no signal and needs none.
+
   def signal(pid, name)
     Process.kill(name, -pid)
-  rescue Errno::ESRCH
+  rescue Errno::ESRCH, Errno::EPERM
     nil
   end
 end

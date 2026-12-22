@@ -50,7 +50,7 @@ module Nrf54l15Suite
   # stopped receive must not take.
   ANSWER = "0123456789abcdef"
 
-  SCHEDULES = File.join(Nrf54l15::TREE, "runtime/ports/scripted/schedules")
+  SCHEDULES = File.join(BoardRun::TREE, "runtime/ports/scripted/schedules")
   TOOL_SECONDS = 30 # smlm's replay of a schedule; llvm-nm's read of an ELF
 
   # console: nil for the runner's own, else a lambda from the console's
@@ -87,7 +87,7 @@ module Nrf54l15Suite
       @console = console
       @ask = ask
       @answer = answer
-      @lines = Nrf54l15::Lines.new(RunFormat::CONSTANTS.fetch(:line_bytes))
+      @lines = Conversation::Lines.new(RunFormat::CONSTANTS.fetch(:line_bytes))
     end
 
     def read(seconds)
@@ -114,7 +114,7 @@ module Nrf54l15Suite
   module_function
 
   def replacing(kind, damage)
-    ->(path) { Replacing.new(Nrf54l15::SerialConsole.open(path), kind, damage) }
+    ->(path) { Replacing.new(SerialConsole.open(path), kind, damage) }
   end
 
   # A case over the console answering ask, whose check runs only once the
@@ -122,7 +122,7 @@ module Nrf54l15Suite
   # text drifted, fails the case instead of passing it unexercised.
   def answering_case(name, firmware, ask, check)
     console = nil
-    open = ->(path) { console = Answering.new(Nrf54l15::SerialConsole.open(path), ask, ANSWER) }
+    open = ->(path) { console = Answering.new(SerialConsole.open(path), ask, ANSWER) }
     expect = ->(r, context) { console&.answered? ? check.call(r, context) : "the firmware's \"#{ask}\" went unanswered" }
     Case.new(name, firmware, nil, open, expect)
   end
@@ -274,7 +274,7 @@ module Nrf54l15Suite
   # checksum vouches for the block's lines, or may list fewer lines than
   # the block had.
   def device_trace(report)
-    return nil unless %i[passed failed].include?(report.outcome) && report.block.size < Nrf54l15::BLOCK_LINES
+    return nil unless %i[passed failed].include?(report.outcome) && report.block.size < BoardRun::BLOCK_LINES
 
     block_lines(report).select { _1.kind == :trace }.map { [_1.values[:record]].pack("H*") }.join.b
   end
@@ -480,13 +480,13 @@ module Nrf54l15Suite
     end.parse!(argv)
     abort "nrf54l15_suite.rb: give --config, --firmware, --logs, --smlm and --nm" unless options.size == 5
 
-    config = Nrf54l15.config(File.binread(options[:config], Nrf54l15::CONFIG_BYTES + 1) || "")
+    config = Nrf54l15.config(BoardRun.config_text(options[:config]))
     reports = {}
     failures = CASES.count do |c|
       elf = File.join(options[:firmware], "nrf54l15_#{c.firmware}.elf")
       report = Nrf54l15::Run.new(config: c.device ? config.with(device: c.device) : config,
                                  elf:, logs: options[:logs],
-                                 console: c.console || Nrf54l15::SerialConsole.method(:open)).call
+                                 console: c.console || SerialConsole.method(:open)).call
       context = Context.new(earlier: reports.dup.freeze, elf:, smlm: options[:smlm], nm: options[:nm],
                             logs: options[:logs])
       wrong = c.expect.call(report, context)

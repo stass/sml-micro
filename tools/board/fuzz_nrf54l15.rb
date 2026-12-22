@@ -4,7 +4,7 @@
 
 # The fuzz target of the nRF54L15 runner's readers of board output: any
 # bytes, read as the console before the start line (Nrf54l15::Opening over
-# Nrf54l15::Lines, bounds lowered so that short inputs reach them) and as
+# Conversation::Lines, bounds lowered so that short inputs reach them) and as
 # probe-rs's output (ProbeRs). It checks what they promise:
 #
 #   - the opening's decisions (the lines it sends and its reason) do not
@@ -62,7 +62,7 @@ module Nrf54l15Fuzz
   # opening: the class read, replaced only by a test's seeded one.
   def open(chunks, opening)
     opening = opening.new(build: BUILD, reset_value: RESET_VALUE, execution: EXECUTION, run_bytes: RUN_BYTES)
-    split = Nrf54l15::Lines.new(LINE_BYTES)
+    split = Conversation::Lines.new(LINE_BYTES)
     sent = []
     taken = 0
     chunks.each do |chunk|
