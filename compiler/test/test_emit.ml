@@ -20,7 +20,7 @@ let parse_exn text =
 (* The checked slots of a checked SSA program, or the stage that refused
    it. *)
 let slotted layout shapes checked =
-  match Slots.program layout checked with
+  match Slots.program Coalesce layout checked with
   | Error refusal -> Error (Slots.describe refusal)
   | Ok slots -> (
       match Slots_check.check layout checked slots with
@@ -398,8 +398,8 @@ let call_chain () =
       "LI r3,2";
       "ADDO r3,r0";
       "CALL r1,2";
-      "ADDO r2,r0";
-      "RET r2,1";
+      "ADDO r0,r2";
+      "RET r0,1";
     ]
 
 (* Each case's constant into the scratch word, EQ with x, a branch to
@@ -794,8 +794,8 @@ let five_wide_keys () =
 (* A x: its tag (A's number, 0), x and the zero word B uses and A does not,
    placed in the call's window; g's switch compares the tag word with each
    constructor's number but the last, which needs no comparison, and each
-   case moves the payload word its target reads into its parameter's
-   slot, on the way through a stub where it is branched to. *)
+   case's parameter is the payload word where it lies in g's argument, so
+   no case moves it. *)
 let flat_constructor_and_switch () =
   let emitted =
     emitted_exn
@@ -811,21 +811,55 @@ let flat_constructor_and_switch () =
       "MOV r3,r0";
       "LI r4,0";
       "CALL r1,2";
-      "ADDO r2,r0";
-      "RET r2,1";
+      "ADDO r0,r2";
+      "RET r0,1";
     ];
   check_function emitted "g"
     [
       "last slot 3";
       "LI r3,0";
       "EQ r3,r0";
-      "JNZ r3,+5";
-      "MOV r3,r2";
+      "JNZ r3,+2";
       "JMP +1";
-      "RET r3,1";
-      "RET r3,1";
-      "MOV r3,r1";
-      "JMP -5";
+      "RET r1,1";
+      "RET r2,1";
+    ]
+
+(* After its call each f makes an object, and what the call kept is used up
+   without an instruction between them: b's reference, matched out of b
+   where it lies and dropped; the same reference put in a W or a SOME in
+   place, and that dropped.  The call then returns at the object's
+   RESERVE, where nothing is live and f has no map. *)
+let reference_used_up_after_a_call () =
+  let roots_at_reserve body =
+    let emitted =
+      emitted_exn ~basis:true
+        ("datatype box = Box of int ref * int\n\
+          datatype w = W of int ref\n\
+          fun g (r : int ref) : int = if !r = 0 then 1 else (r := !r - 1; g r + 1)\n"
+       ^ body)
+    in
+    let f : Code_sections.func = function_named emitted "f" in
+    List.map (fun (map : Code_sections.root_map) -> map.slots) f.root_maps
+  in
+  let maps = Alcotest.(list (list int)) in
+  Alcotest.check maps "a reference dropped by a case" []
+    (roots_at_reserve
+       "fun f (b : box) : box =\n\
+       \  case (case b of Box (r, _) => g r) of _ => (case b of Box (_, y) => Box (ref y, 2))\n\
+        fun main () = case f (Box (ref 3, 4)) of Box (r, y) =>\n\
+       \  (case f (Box (r, y)) of Box (r, y) => !r + y)\n");
+  List.iter
+    (fun (name, body) -> Alcotest.check maps name [] (roots_at_reserve body))
+    [
+      ( "a reference matched and built again",
+        "fun f (b : w) : int ref =\n\
+        \  case (case b of W r => g r) of _ => (case b of W r => (let val _ = W r in ref 1 end))\n\
+         fun main () = !(f (W (ref 3))) + !(f (W (ref 4)))\n" );
+      ( "a reference in a dropped option",
+        "fun f (r : int ref) : int ref =\n\
+        \  case g r of _ => (let val _ = SOME r in ref 1 end)\n\
+         fun main () = !(f (ref 3)) + !(f (ref 4))\n" );
     ]
 
 (* A switch on a datatype with a null constructor branches on its slot:
@@ -1288,9 +1322,9 @@ let bit_data () =
         | Error refusal -> Alcotest.fail (Emit.describe refusal))
   in
   check_function emitted "narrow"
-    [ "last slot 4"; "MOV r3,r0"; "MOV r4,r1"; "LDW r2,r3,16,8"; "REV r2,2"; "RET r2,1" ];
+    [ "last slot 2"; "LDW r2,r0,16,8"; "REV r2,2"; "RET r2,1" ];
   check_function emitted "wide"
-    [ "last slot 5"; "MOV r4,r0"; "MOV r5,r1"; "LDW r2,r4,64,1"; "REV64 r2,8"; "RET r2,2" ]
+    [ "last slot 3"; "LDW r2,r0,64,1"; "REV64 r2,8"; "RET r2,2" ]
 
 (* Refusals *)
 
@@ -2141,6 +2175,8 @@ let () =
             five_wide_keys;
           Alcotest.test_case "a flat constructor and its switch" `Quick
             flat_constructor_and_switch;
+          Alcotest.test_case "a reference used up between a call and an object" `Quick
+            reference_used_up_after_a_call;
           Alcotest.test_case "a switch on a null constructor" `Quick
             null_constructor_switch;
           Alcotest.test_case "conversions" `Quick conversions;

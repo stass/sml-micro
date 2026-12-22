@@ -536,9 +536,9 @@ let placement_report_names_no_invented_region () =
     \    48  the heap: no region named, 8 bytes ; p.sml:12:19\n\
     \    53  the region of the block at 10:5: named by the program, 8 bytes, closure of \
      1 capture ; p.sml:13:20\n\
-    \   112  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26\n\
-    \   168  the heap: no region named, 12 bytes ; p.sml:3:24\n\
-    \   175  the region passed to the function at 2:5: named by the program, 12 bytes \
+    \   111  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26\n\
+    \   167  the heap: no region named, 12 bytes ; p.sml:3:24\n\
+    \   174  the region passed to the function at 2:5: named by the program, 12 bytes \
      ; p.sml:2:37"
     (placement_part ~path:"p.sml" more_placements)
 
@@ -558,71 +558,79 @@ let placement_report_escapes_paths () =
 
 let switch_stub =
   "datatype t = A of int | B of int\n\
-   fun f (x : t) = case x of A n => n + 1 | B m => m * 2\n\
-   fun main () = f (A 2) + f (A 3)\n"
+   fun f (x : t) = case x of A n => (n + 1, x) | B m => (m * 2, x)\n\
+   fun main () = let val (a, _) = f (A 2) val (b, _) = f (B 3) in a + b end\n"
 
-(* The listing of [switch_stub].  The edge to A's case moves its payload
-   word into n, so the JNZ at 17 lands on a stub of its own, after the
-   blocks: the MOV and JMP at 30, which carry the switch's span (2:17), not
-   that of the block written before them (2:49). *)
+(* The listing of [switch_stub].  The edge to A's case copies its payload
+   word into n, since x lives on, so the JNZ at 17 lands on a stub of its
+   own, after the blocks: the MOV and JMP at 34, which carry the switch's
+   span (2:17), not that of the block written before them (2:55). *)
 let switch_stub_listing =
   "slots\n\
-   fun main.0 : frame 5\n\
+   fun main.0 : frame 6\n\
   \  block 0 ():\n\
   \    move 1 <- 0:u32.0\n\
   \    move 2 <- 2:int.0\n\
   \    let t.2@1 = A (2:int)\n\
-  \    let t.3@1 = call f.1 (t.2) record 0 roots {}\n\
-  \    move 3 <- 0:u32.0\n\
+  \    let t.3@1, t.4@2 = call f.1 (t.2) record 0 roots {}\n\
+  \    move 3 <- 1:u32.0\n\
   \    move 4 <- 3:int.0\n\
-  \    let t.4@3 = A (3:int)\n\
-  \    let t.5@3 = call f.1 (t.4) record 2 roots {}\n\
-  \    let t.6@1 = add@int t.3 t.5\n\
+  \    let t.5@3 = B (3:int)\n\
+  \    let t.6@3, t.7@4 = call f.1 (t.5) record 2 roots {}\n\
+  \    let t.8@1 = add@int t.3 t.6\n\
   \    return 1 x1\n\
-   fun f.1 : frame 3\n\
-  \  block 0 (x.7@0):\n\
-  \    switch x.7 scratch 2 x1\n\
-  \  block 1 (n.8@2):\n\
-  \    move 0 <- 1:int.0\n\
-  \    let t.9@0 = add@int n.8 1:int\n\
-  \    return 0 x1\n\
-  \  block 2 (m.10@2):\n\
-  \    move 0 <- 2:int.0\n\
-  \    let t.11@0 = mul@int m.10 2:int\n\
-  \    return 0 x1\n\
+   fun f.1 : frame 6\n\
+  \  block 0 (x.9@0):\n\
+  \    switch x.9 scratch 2 x1\n\
+  \  block 1 (n.10@2):\n\
+  \    move 3 <- 1:int.0\n\
+  \    let t.11@3 = add@int n.10 1:int\n\
+  \    move 4 <- 0\n\
+  \    move 5 <- 1\n\
+  \    return 3 x3\n\
+  \  block 2 (m.12@2):\n\
+  \    move 3 <- 2:int.0\n\
+  \    let t.13@3 = mul@int m.12 2:int\n\
+  \    move 4 <- 0\n\
+  \    move 5 <- 1\n\
+  \    return 3 x3\n\
    code\n\
-   function 0 main.0: entry 0, 14 units, last slot 4\n\
-  \     0  0110 0000       LI r1,0                  ; p.sml:3:18\n\
-  \     2  0120 0002       LI r2,2                  ; p.sml:3:18\n\
-  \     4  2000 0001       CALL r0,1                ; p.sml:3:15\n\
-  \     6  0130 0000       LI r3,0                  ; p.sml:3:28\n\
-  \     8  0140 0003       LI r4,3                  ; p.sml:3:28\n\
-  \    10  2020 0001       CALL r2,1                ; p.sml:3:25\n\
-  \    12  1113            ADDO r1,r3               ; p.sml:3:15\n\
-  \    13  2211            RET r1,1                 ; p.sml:3:15\n\
-   function 1 f.1: entry 14, 19 units, last slot 2\n\
+   function 0 main.0: entry 0, 14 units, last slot 5\n\
+  \     0  0110 0000       LI r1,0                  ; p.sml:3:35\n\
+  \     2  0120 0002       LI r2,2                  ; p.sml:3:35\n\
+  \     4  2000 0001       CALL r0,1                ; p.sml:3:32\n\
+  \     6  0130 0001       LI r3,1                  ; p.sml:3:56\n\
+  \     8  0140 0003       LI r4,3                  ; p.sml:3:56\n\
+  \    10  2020 0001       CALL r2,1                ; p.sml:3:53\n\
+  \    12  1113            ADDO r1,r3               ; p.sml:3:64\n\
+  \    13  2211            RET r1,1                 ; p.sml:3:64\n\
+   function 1 f.1: entry 14, 23 units, last slot 5\n\
   \    14  0120 0000       LI r2,0                  ; p.sml:2:17\n\
   \    16  0c20            EQ r2,r0                 ; p.sml:2:17\n\
-  \    17  0520 000b       JNZ r2,+11               ; p.sml:2:17\n\
+  \    17  0520 000f       JNZ r2,+15               ; p.sml:2:17\n\
   \    19  0221            MOV r2,r1                ; p.sml:2:17\n\
-  \    20  0600 0004       JMP +4                   ; p.sml:2:17\n\
-  \    22  0100 0001       LI r0,1                  ; p.sml:2:34\n\
-  \    24  1102            ADDO r0,r2               ; p.sml:2:34\n\
-  \    25  2201            RET r0,1                 ; p.sml:2:34\n\
-  \    26  0100 0002       LI r0,2                  ; p.sml:2:49\n\
-  \    28  1302            MULO r0,r2               ; p.sml:2:49\n\
-  \    29  2201            RET r0,1                 ; p.sml:2:49\n\
-  \    30  0221            MOV r2,r1                ; p.sml:2:17\n\
-  \    31  0600 fff5       JMP -11                  ; p.sml:2:17\n\
+  \    20  0600 0006       JMP +6                   ; p.sml:2:17\n\
+  \    22  0130 0001       LI r3,1                  ; p.sml:2:35\n\
+  \    24  1132            ADDO r3,r2               ; p.sml:2:35\n\
+  \    25  0240            MOV r4,r0                ; p.sml:2:35\n\
+  \    26  0251            MOV r5,r1                ; p.sml:2:35\n\
+  \    27  2233            RET r3,3                 ; p.sml:2:35\n\
+  \    28  0130 0002       LI r3,2                  ; p.sml:2:55\n\
+  \    30  1332            MULO r3,r2               ; p.sml:2:55\n\
+  \    31  0240            MOV r4,r0                ; p.sml:2:55\n\
+  \    32  0251            MOV r5,r1                ; p.sml:2:55\n\
+  \    33  2233            RET r3,3                 ; p.sml:2:55\n\
+  \    34  0221            MOV r2,r1                ; p.sml:2:17\n\
+  \    35  0600 fff1       JMP -15                  ; p.sml:2:17\n\
    placement\n\
    size\n\
    function 0 main.0: 14 code units\n\
-   function 1 f.1: 19 code units\n\
+   function 1 f.1: 23 code units\n\
    duplicate function bytes: 0\n\
-   code section: 33 code units, 66 bytes\n\
+   code section: 37 code units, 74 bytes\n\
    function table: 2 words, 8 bytes\n\
    root-map table: 0 entries, 0 bytes\n\
-   all three: 74 bytes\n"
+   all three: 82 bytes\n"
 
 (* A switch edge that moves its case's payload into the target's
    parameters branches to a stub of its own after the function's blocks;

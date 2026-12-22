@@ -178,8 +178,8 @@ let validated_slots layout checked slots =
   | Error failure ->
       internal ("Slots_check: " ^ Slots_check.invariant_name failure.invariant)
 
-let assigned layout checked =
-  match Slots.program layout checked with
+let assigned coalescing layout checked =
+  match Slots.program coalescing layout checked with
   | Ok slots -> validated_slots layout checked slots
   | Error refusal -> refuse (Slots.describe refusal)
 
@@ -190,6 +190,7 @@ type options = {
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
   switches : Switch_folding.switch;
+  coalescing : Slots.coalescing;
 }
 
 let chosen =
@@ -200,6 +201,7 @@ let chosen =
     arity = Raise;
     value_calls = All;
     switches = Fold;
+    coalescing = Coalesce;
   }
 
 (* The validated core program, after the verdict on the limits of a call,
@@ -277,7 +279,7 @@ let compiled options ~path text =
       (raised options names layout (Locality_check.program accepted))
   in
   let assigned =
-    assigned layout
+    assigned options.coalescing layout
       (ssa options.switches names (Ssa_check.captures accepted) decided)
   in
   let constants = placed_constants shapes assigned in

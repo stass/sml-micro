@@ -35,7 +35,7 @@ let instruction names firsts buffer
   let defined = String.concat ", " (List.map (value firsts) instruction.defined) in
   let computation = Ssa_print.operation names instruction.operation in
   match slots with
-  | Compute { reservation; moves; scratch; step_roots } ->
+  | Compute { exchanged; reservation; moves; scratch; step_roots } ->
       Option.iter
         (fun ({ words; roots } : Slots_ir.reservation) ->
           Printf.bprintf buffer "    reserve %d roots %s\n" words (slot_set roots))
@@ -46,8 +46,9 @@ let instruction names firsts buffer
         | Some roots -> " roots " ^ slot_set roots
         | None -> ""
       in
-      Printf.bprintf buffer "    let %s = %s%s%s\n" defined computation (scratch_text scratch)
-        collects
+      Printf.bprintf buffer "    let %s = %s%s%s%s\n" defined computation
+        (if exchanged then " exchanged" else "")
+        (scratch_text scratch) collects
   | Call { record; moves; roots } ->
       List.iter (move names buffer) moves;
       Printf.bprintf buffer "    let %s = %s record %d roots %s\n" defined

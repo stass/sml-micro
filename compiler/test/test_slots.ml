@@ -42,9 +42,9 @@ let describe_failure (failure : Slots_check.failure) =
     failure.what
 
 (* The slots of [text], checked. *)
-let assigned_exn ?basis text =
+let assigned_exn ?basis ?(coalescing = Slots.Coalesce) text =
   let layout, checked = compiled_exn ?basis text in
-  match Slots.program layout checked with
+  match Slots.program coalescing layout checked with
   | Error refusal -> Alcotest.fail (Slots.describe refusal)
   | Ok slots -> (
       match Slots_check.check layout checked slots with
@@ -133,8 +133,8 @@ let scratch_words (func : Slots_ir.func) =
     0 func.blocks
 
 (* Loads, copies and scratch words of [f] in [text]. *)
-let constant_figures text =
-  let _, _, slots = assigned_exn text in
+let constant_figures ?coalescing text =
+  let _, _, slots = assigned_exn ?coalescing text in
   let f = function_named slots "f" in
   (loads f, copies f, scratch_words f)
 
@@ -287,9 +287,10 @@ let nested_while_keeps_slots () =
    leave renames its block's parameters in place: the results take the
    slots of the parameters they rename, which die there, and no leave
    moves a word; the only moves at the region exits are the inner exits'
-   swap into the inner join's slots, two words.  f moves 7 words in all
-   (the two limits and the constants its computations load, and that
-   swap) in a frame of 3. *)
+   swap into the inner join's slots, two words and a temporary's.  f
+   moves 7 words in all (the two limits and the constants its
+   computations load, the copy of x for the comparison, and that swap) in
+   a frame of 3. *)
 let nested_exits_text =
   "fun f (x : int, y : int) =\n\
   \  let\n\
@@ -360,7 +361,7 @@ let nested_exits_keep_slots () =
   Alcotest.(check (list int))
     ("moves, exit moves, leave moves and frame of f\n"
     ^ Slots_print.program (Ssa_check.program checked) slots)
-    [ 7; 2; 0; 3 ]
+    [ 7; 3; 0; 3 ]
     [ move_count f + List.length (compute_moves f); exits; leaves; f.frame ]
 
 (* A region block giving x, which is live after it, and a constant: its one
@@ -397,7 +398,7 @@ let frame_at_bound () =
 
 let frame_over_bound () =
   let layout, checked = compiled_exn (wide_text 256) in
-  match Slots.program layout checked with
+  match Slots.program Coalesce layout checked with
   | Ok _ -> Alcotest.fail "a frame of 257 slots is assigned"
   | Error refusal ->
       Alcotest.(check string)
@@ -416,11 +417,14 @@ let non_commutative_constant () =
     (constant_figures subtract_text)
 
 (* x + 1 and 1 + x: ADD is commutative, so 1 is loaded into the result's
-   place where x + y copies x: one move either way, no scratch word. *)
+   place, one load and no scratch word.  x + y where only y dies: y is
+   taken first, so the sum is made in its slot and nothing moves; with
+   every move kept, x is copied. *)
 let commutative_constant () =
-  Alcotest.check figures "x + y" (0, 1, 0)
-    (constant_figures
-       "fun f (x : int, y : int) = (x + y) * x\nfun main () = f (3, 4) + f (5, 6)\n");
+  let sum = "fun f (x : int, y : int) = (x + y) * x\nfun main () = f (3, 4) + f (5, 6)\n" in
+  Alcotest.check figures "x + y" (0, 0, 0) (constant_figures sum);
+  Alcotest.check figures "x + y, its moves kept" (0, 1, 0)
+    (constant_figures ~coalescing:Keep_moves sum);
   Alcotest.check figures "x + 1" (1, 0, 0)
     (constant_figures "fun f (x : int) = (x + 1) * x\nfun main () = f 3 + f 4\n");
   Alcotest.check figures "1 + x" (1, 0, 0)
@@ -476,15 +480,15 @@ let flat_construction () =
       "    move 4 <- 0:u32.0";
       "    let t.10@2 = A (x.9)";
       "    let t.11@2 = call g.2 (t.10) record 1 roots {}";
-      "    let t.12@2 = add@int t.11 x.9";
-      "    return 2 x1";
+      "    let t.12@0 = add@int t.11 x.9 exchanged";
+      "    return 0 x1";
       "fun g.2 : frame 4";
       "  block 0 (v.13@0):";
       "    switch v.13 scratch 3 x1";
-      "  block 1 (n.14@3):";
-      "    return 3 x1";
-      "  block 2 (m.15@3):";
-      "    return 3 x1";
+      "  block 1 (n.14@1):";
+      "    return 1 x1";
+      "  block 2 (m.15@2):";
+      "    return 2 x1";
     ]
     flat_text
 
@@ -732,9 +736,9 @@ let store_text =
 let change_scratch change =
   map_instructions (fun (instruction : Slots_ir.instruction) ->
       match instruction with
-      | Compute { reservation; moves; scratch = Some scratch; step_roots } ->
+      | Compute { exchanged; reservation; moves; scratch = Some scratch; step_roots } ->
           let moves, scratch = change moves scratch in
-          Compute { reservation; moves; scratch = Some scratch; step_roots }
+          Compute { exchanged; reservation; moves; scratch = Some scratch; step_roots }
       | Compute { scratch = None; _ } | Call _ -> instruction)
 
 let is_load (move : Slots_ir.move) =
@@ -747,6 +751,176 @@ let scratch_at first =
           (fun (move : Slots_ir.move) -> if is_load move then { move with destination = first } else move)
           moves,
         { scratch with first } ))
+
+(* Values put where their one move would take them. *)
+
+(* i + 1 is the loop's next i, which the constant in front would put in
+   another slot: i is taken first, 1 loaded into a scratch word, and the
+   sum is made in i's slot, so the jump back moves nothing. *)
+let increment_text =
+  "fun loop (i : int, n : int) : int = if i < n then loop (i + 1, n) else i\n\
+   fun f (n : int) = loop (0, n)\n\
+   fun main () = f 3 + f 4\n"
+
+let increment_in_place () =
+  let moved coalescing =
+    let _, _, slots = assigned_exn ~coalescing increment_text in
+    let f = function_named slots "f" in
+    (move_count f + copies f, f.frame)
+  in
+  let kept, frame = moved Keep_moves in
+  Alcotest.(check (pair int int)) "a move fewer, the frame the same" (kept - 1, frame)
+    (moved Coalesce)
+
+(* The array and the index of an element's read lie side by side as the
+   function's parameters, so the read copies neither, though both live on;
+   with [i] after a [k] no one reads, the index alone is copied beside its
+   array, over [k]. *)
+let side_by_side_text =
+  "fun f (a : int array, i : int, k : int) = Array.sub (a, i) + i + k + Array.length a\n\
+   fun main () = let val a = Array.array (3, 0) in f (a, 1, 2) + f (a, 2, 1) end\n"
+
+let index_apart_text =
+  "fun f (a : int array, k : int, i : int) = Array.sub (a, i)\n\
+   fun main () = let val a = Array.array (3, 0) in f (a, 1, 2) + f (a, 2, 1) end\n"
+
+(* An element's write reads the array, the index and the element from one
+   run, here the function's own parameters. *)
+let write_text =
+  "fun f (a : int array, i : int, x : int) = Array.update (a, i, x)\n\
+   fun main () = let val a = Array.array (3, 0) in (f (a, 1, 2); f (a, 2, 1); 0) end\n"
+
+(* The first two parameters exchanged in the run, both dying: a cycle, whose
+   copies with a temporary are no fewer than a run apart takes. *)
+let crossed_text =
+  "fun f (i : int, a : int array) = Array.sub (a, i)\n\
+   fun main () = let val a = Array.array (3, 0) in f (1, a) + f (2, a) end\n"
+
+let operands_in_their_run () =
+  let copied coalescing text =
+    let _, _, slots = assigned_exn ~basis:true ~coalescing text in
+    copies (function_named slots "f")
+  in
+  List.iter
+    (fun (name, text, kept, coalesced) ->
+      Alcotest.(check (pair int int))
+        name (kept, coalesced)
+        (copied Keep_moves text, copied Coalesce text))
+    [
+      ("side by side", side_by_side_text, 2, 0);
+      ("the index apart", index_apart_text, 2, 1);
+      ("a write", write_text, 3, 0);
+      ("crossed", crossed_text, 2, 1);
+    ]
+
+(* The frame of [f] is near the bound with every move kept, and room for a
+   run beside [count] live values would take it past: [f] is then assigned
+   with every move kept, and refused no more than without coalescing. *)
+let full_frame_text count =
+  let names = List.init count (Printf.sprintf "v%d") in
+  let lines =
+    List.mapi (fun index name -> Printf.sprintf "val %s = x * %d" name (index + 2)) names
+  in
+  Printf.sprintf
+    "fun f (a : (int * int * int * int) array, i : int, x : int) =\n\
+     let\n%s\n\
+     val (p, q, r, s) = Array.sub (a, i * 1) val _ = Array.update (a, i * 1, (s, r, q, p))\n\
+     val (p, q, r, s) = Array.sub (a, i * 2) val _ = Array.update (a, i * 2, (s, r, q, p))\n\
+     in %s end\n\
+     fun main () =\n\
+    \  let val a = Array.array (4, (0, 1, 2, 3)) in f (a, 0, 1) + f (a, 0, 2) end\n"
+    (String.concat "\n" lines)
+    (String.concat " + " names)
+
+let full_frame_kept () =
+  let frame coalescing count =
+    let layout, checked = compiled_exn ~basis:true (full_frame_text count) in
+    match Slots.program coalescing layout checked with
+    | Ok slots -> Some (function_named slots "f").frame
+    | Error _ -> None
+  in
+  let frames =
+    List.init 14 (fun index -> (frame Keep_moves (232 + index), frame Coalesce (232 + index)))
+  in
+  let some_count holds = List.exists holds frames in
+  Alcotest.(check bool)
+    "refused only with coalescing" false
+    (some_count (fun (kept, coalesced) -> kept <> None && coalesced = None));
+  Alcotest.(check bool)
+    "wider with coalescing where there is room" true
+    (some_count (fun (kept, coalesced) -> kept <> None && coalesced > kept));
+  Alcotest.(check bool)
+    "as with every move kept where there is none" true
+    (some_count (fun (kept, coalesced) -> kept <> None && coalesced = kept))
+
+(* t stays live in [f] beside its payload x and dies in [g], where x and y
+   lie in t's own words. *)
+let payload_text =
+  "datatype t = T of int * int | U of int\n\
+   fun h (t : t) = case t of T _ => 1 | U _ => 2\n\
+   fun f (t : t) = case t of T (x, y) => h t + x + y | U z => z\n\
+   fun g (t : t) = case t of T (x, y) => x - y | U z => z\n\
+   fun main () = f (T (1, 2)) + f (U 3) + g (T (4, 5)) + g (U 6)\n"
+
+let payload_in_place () =
+  let slot coalescing name var =
+    let _, _, slots = assigned_exn ~coalescing payload_text in
+    first_of (function_named slots name) var
+  in
+  Alcotest.(check (list int)) "t, x and y where t dies" [ 0; 1; 2 ]
+    (List.map (slot Coalesce "g") [ "t"; "x"; "y" ]);
+  Alcotest.(check bool) "x apart from t where t lives on" true (slot Coalesce "f" "x" > 2);
+  Alcotest.(check bool) "x apart from t with every move kept" true (slot Keep_moves "g" "x" > 2)
+
+(* x, a reference, takes the slot of v, the option it was matched out of,
+   and lives across a call, whose map must name the slot x shares. *)
+let shared_root_text =
+  "fun h (n : int) : int = if n = 0 then 0 else h (n - 1) + 1\n\
+   fun f (k : int, v : int ref option) =\n\
+  \  case v of SOME x => h k + h 1 + !x | NONE => k\n\
+   fun main () = f (1, SOME (ref 2)) + f (3, NONE)\n"
+
+(* The root maps the calls have when nothing shares a slot. *)
+let maps_before_sharing (f : Slots_ir.func) =
+  let _, _, apart = assigned_exn ~basis:true ~coalescing:Keep_moves shared_root_text in
+  let before =
+    List.concat_map
+      (fun (block : Slots_ir.block) ->
+        List.filter_map
+          (fun (instruction : Slots_ir.instruction) ->
+            match instruction with Call { roots; _ } -> Some roots | Compute _ -> None)
+          block.instructions)
+      (function_named apart "f").blocks
+    |> ref
+  in
+  map_instructions
+    (fun (instruction : Slots_ir.instruction) ->
+      match (instruction, !before) with
+      | Call call, roots :: rest ->
+          before := rest;
+          Call { call with roots }
+      | (Call _ | Compute _), _ -> instruction)
+    f
+
+let exchange_all =
+  map_instructions (fun (instruction : Slots_ir.instruction) ->
+      match instruction with
+      | Compute compute -> Compute { compute with exchanged = true }
+      | Call _ -> instruction)
+
+let forbidden_sharing =
+  [
+    ( "a case parameter in the words of a subject live on its edge",
+      Slots_check.No_clobber,
+      payload_text,
+      "f",
+      move_value "x" 1 );
+    ("a case parameter in another word of its subject", Operand_overlap, payload_text, "g",
+     fun f -> move_value "y" 1 (move_value "x" 2 f));
+    ("a run over a live operand", No_clobber, side_by_side_text, "f", scratch_at 1);
+    ("a root map from before the sharing", Root_maps, shared_root_text, "f", maps_before_sharing);
+    ("a subtraction's operands exchanged", Shape, subtract_text, "f", exchange_all);
+  ]
 
 (* Two datatypes whose constructors share their names, a constant of each
    passed to [f]: the constants print alike, but S.B is word 1 and T.B
@@ -1100,8 +1274,8 @@ let forbidden =
       "f",
       map_instructions (fun (instruction : Slots_ir.instruction) ->
           match instruction with
-          | Compute { reservation = Some reservation; moves; scratch; step_roots } ->
-              Compute { reservation = Some { reservation with words = reservation.words - 1 }; moves; scratch; step_roots }
+          | Compute ({ reservation = Some reservation; _ } as compute) ->
+              Compute { compute with reservation = Some { reservation with words = reservation.words - 1 } }
           | Compute { reservation = None; _ } | Call _ -> instruction) );
     ( "a reservation's root map missing a live reference",
       Root_maps,
@@ -1109,8 +1283,8 @@ let forbidden =
       "f",
       map_instructions (fun (instruction : Slots_ir.instruction) ->
           match instruction with
-          | Compute { reservation = Some reservation; moves; scratch; step_roots } ->
-              Compute { reservation = Some { reservation with roots = [] }; moves; scratch; step_roots }
+          | Compute ({ reservation = Some reservation; _ } as compute) ->
+              Compute { compute with reservation = Some { reservation with roots = [] } }
           | Compute { reservation = None; _ } | Call _ -> instruction) );
     ( "a root map missing a live reference",
       Root_maps,
@@ -1126,7 +1300,7 @@ let forbidden =
       "f",
       map_instructions (fun (instruction : Slots_ir.instruction) ->
           match instruction with
-          | Compute { reservation; moves; scratch; step_roots } ->
+          | Compute { exchanged; reservation; moves; scratch; step_roots } ->
               let loads = List.filter is_load moves in
               let lowest =
                 List.fold_left
@@ -1135,6 +1309,7 @@ let forbidden =
               in
               Compute
                 {
+                  exchanged;
                   reservation;
                   moves =
                     List.filter
@@ -1205,7 +1380,7 @@ let assigns_and_checks self (generated : Program_gen.t) =
       | Error _ -> true
       | Ok (layout, _, checked) -> (
           let ssa = Ssa_check.program checked in
-          match (Slots.program layout checked, Slots.program layout checked) with
+          match (Slots.program Coalesce layout checked, Slots.program Coalesce layout checked) with
           | Error refusal, Error _ ->
               QCheck2.Test.fail_report (Slots.describe refusal)
           | Error refusal, Ok _ | Ok _, Error refusal ->
@@ -1214,7 +1389,12 @@ let assigns_and_checks self (generated : Program_gen.t) =
               if Slots_print.program ssa slots <> Slots_print.program ssa again then
                 QCheck2.Test.fail_report "two assignments differ"
               else
-                match Slots_check.check layout checked slots with
+                match
+                  Result.bind (Slots_check.check layout checked slots) (fun _ ->
+                      match Slots.program Keep_moves layout checked with
+                      | Ok kept -> Slots_check.check layout checked kept
+                      | Error refusal -> QCheck2.Test.fail_report (Slots.describe refusal))
+                with
                 | Ok _ ->
                     functions_assigned :=
                       !functions_assigned + List.length slots.functions;
@@ -1270,6 +1450,10 @@ let () =
           Alcotest.test_case "a constant second operand of a subtraction" `Quick
             non_commutative_constant;
           Alcotest.test_case "a constant operand of an addition" `Quick commutative_constant;
+          Alcotest.test_case "a loop's increment in place" `Quick increment_in_place;
+          Alcotest.test_case "an element's operands in their run" `Quick operands_in_their_run;
+          Alcotest.test_case "a frame too full for a run's room" `Quick full_frame_kept;
+          Alcotest.test_case "a payload in its subject's words" `Quick payload_in_place;
           Alcotest.test_case "a constant second operand of a comparison" `Quick
             comparison_constant;
           Alcotest.test_case "a switch over several constants" `Quick value_switch;
@@ -1288,7 +1472,7 @@ let () =
         @ List.map
             (fun (name, invariant, text, func, change) ->
               Alcotest.test_case name `Quick (refused_by ~basis:true invariant text func change))
-            (forbidden_fields @ forbidden_elements)
+            (forbidden_fields @ forbidden_elements @ forbidden_sharing)
         @ [ Alcotest.test_case "an exit without its moves" `Quick exit_without_moves ] );
       ( "generator",
         [

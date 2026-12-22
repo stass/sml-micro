@@ -98,13 +98,20 @@ type shape = Allocated of Layout.subject | Named of Layout.subject
     which LDW reads as its base ([Bit_window]), and writes the window's
     words at the result's place.  A byte reversal's one part is its
     operand, and its one step is REV, or REV64 for a pair, with the count
-    of bytes in B. *)
+    of bytes in B.
+
+    [exchange] is the operand a commutative operation's steps read as B:
+    [computation ~exchanged] with [exchanged] the other way has it as the
+    first part, at as many steps and loads; a constant then loads into a
+    scratch word instead of the result's place.  [None] for any other
+    computation. *)
 type t = {
   parts : part list;
   scratch : Core_ir.operand list;
   steps : step list;
   shape : shape option;
   fields : field list;
+  exchange : Core_ir.operand option;
 }
 
 type selection =
@@ -120,8 +127,14 @@ type selection =
     the region's ceiling, so nothing is reserved before it and it is no
     collection point.  A region's entry is the one step ENTER, reading
     its limit from the one scratch word it is loaded into, and its exit
-    the one step LEAVE. *)
-val computation : Layout.t -> Ssa_ir.operation -> selection
+    the one step LEAVE.  With [exchanged] (default false) a commutative
+    operation ([exchange]) takes its operands in the other order; every
+    other selection is the same with and without it. *)
+val computation : ?exchanged:bool -> Layout.t -> Ssa_ir.operation -> selection
+
+(** [assigned layout operation slots] is the selection of [operation] in
+    the order of operands slot assignment gave it in [slots]. *)
+val assigned : Layout.t -> Ssa_ir.operation -> Slots_ir.instruction -> selection
 
 (** What a call places in its window, from the slot above its record
     upward, and a tail call in the span it moves to slot 0: [closure], one
@@ -176,6 +189,11 @@ val placed_references : Layout.t -> t -> int list
 (** The scratch words [t] loads: the words of its [scratch] operands. *)
 val scratch_words : Layout.t -> t -> int
 
+(** Whether [t]'s steps only read its scratch words, so a word that
+    already lies where the steps would read it needs no copy, even one of
+    a value live after them. *)
+val keeps_scratch : t -> bool
+
 (** The values [t]'s steps and fields read from their own slots once its
     parts are placed, so no load may write over them. *)
 val step_values : t -> Core_name.var list
@@ -212,6 +230,15 @@ type payload_source = Subject_words | Fields of Layout.subject
 (** [payload_source layout constructor] is where a case of [constructor]
     reads its payload leaves. *)
 val payload_source : Layout.t -> Core_ir.constructor -> payload_source
+
+(** [tag_words layout constructor] is the count of words before the
+    payload in the slots of a value [constructor] built: its tag word, if
+    any.  Only a constructor whose value lies in slots has any. *)
+val tag_words : Layout.t -> Core_ir.constructor -> int
+
+(** [payload_words_before layout constructor field] is the count of the
+    words of [constructor]'s payload before its leaf [field] (from 0). *)
+val payload_words_before : Layout.t -> Core_ir.constructor -> int -> int
 
 (** [is_null layout constructor]: whether [constructor] is its datatype's
     null constructor (Layout.null_constructor), whose value is the null

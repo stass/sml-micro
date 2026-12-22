@@ -27,6 +27,7 @@ type t = {
   steps : step list;
   shape : shape option;
   fields : field list;
+  exchange : Core_ir.operand option;
 }
 
 type selection = Selected of t | By_convention
@@ -119,9 +120,18 @@ let width_step integer =
   else if signed integer then [ immediate Opcode_fits (bits integer) ]
   else [ immediate Opcode_zext (bits integer) ]
 
+(* The selection of no step, which every selection is made from. *)
+let nothing =
+  { parts = []; scratch = []; steps = []; shape = None; fields = []; exchange = None }
+
 (* The operands loaded into the scratch words, latest first, gathered as
    the steps are made, and the words they take. *)
-type scratch = { layout : Layout.t; mutable loaded : Core_ir.operand list; mutable words : int }
+type scratch = {
+  layout : Layout.t;
+  exchanged : bool;
+  mutable loaded : Core_ir.operand list;
+  mutable words : int;
+}
 
 (* Loads [operand] into the next scratch words; the offset of its first. *)
 let load (scratch : scratch) operand =
@@ -164,24 +174,31 @@ let second (scratch : scratch) opcode (operand : Core_ir.operand) =
 let whole layout operand = { operand; words = Layout.count layout [ operand_leaf operand ] }
 
 let selection scratch ~first steps =
-  { parts = [ whole scratch.layout first ]; scratch = loaded scratch; steps; shape = None; fields = [] }
+  {
+    nothing with
+    parts = [ whole scratch.layout first ];
+    scratch = loaded scratch;
+    steps;
+  }
 
 (* [opcode] on [left] and [right] at [words] words, one step for each word
    when [per_word] (a bitwise operation on a pair), then [after].  The
-   operands are exchanged where the opcode is commutative and that puts a
-   constant in A instead of in a slot B reads. *)
+   operands of a commutative opcode are in the order that puts a constant
+   in A instead of in a slot B reads, or in the other one when
+   [scratch.exchanged]. *)
 let binary scratch ?(per_word = 1) opcode ~left ~right ~after =
+  let commutes = commutative opcode && (b_role opcode).reads > 0 in
+  let constant_second = commutes && is_constant right && not (is_constant left) in
   let first, other =
-    if commutative opcode && (b_role opcode).reads > 0 && is_constant right
-       && not (is_constant left)
-    then (right, left)
-    else (left, right)
+    if constant_second <> (commutes && scratch.exchanged) then (right, left) else (left, right)
   in
   let second_word = second scratch opcode other in
   let steps =
     List.init per_word (fun word -> { opcode; a = Result_word word; second = second_word word })
   in
-  selection scratch ~first (steps @ after scratch)
+  { (selection scratch ~first (steps @ after scratch)) with
+    exchange = (if commutes then Some other else None)
+  }
 
 let no_after _ = []
 
@@ -504,7 +521,11 @@ let conversion ~from ~into (misfit : Core_ir.misfit) operand =
       | Same_bits | Nearest_float | Rounded _ ->
           Internal_error.unlocated "selection met a float conversion between integers"
   in
-  { parts = [ { operand; words } ]; scratch = []; steps; shape = None; fields = [] }
+  {
+    nothing with
+    parts = [ { operand; words } ];
+    steps;
+  }
 
 let no_float_opcode () = Internal_error.unlocated "selection met a float conversion with no opcode"
 
@@ -590,11 +611,10 @@ let word_constant value : part =
 let allocation layout (constructor : Core_ir.constructor) payload =
   Selected
     {
+      nothing with
       parts = List.map (whole layout) payload;
-      scratch = [];
       steps = [ { opcode = Opcode_alloc; a = Result_word 0; second = Result_word 0 } ];
       shape = Some (Allocated (Constructor (constructor.datatype, constructor.index)));
-      fields = [];
     }
 
 let construction layout (constructor : Core_ir.constructor) payload =
@@ -605,7 +625,10 @@ let construction layout (constructor : Core_ir.constructor) payload =
     if unused < 0 then Internal_error.unlocated "selection met a payload wider than its datatype"
     else
       Selected
-        { parts = parts @ List.init unused (fun _ -> word_constant Exact.zero); scratch = []; steps = []; shape = None; fields = [] }
+        {
+          nothing with
+          parts = parts @ List.init unused (fun _ -> word_constant Exact.zero);
+        }
   in
   match
     ( Layout.placement layout constructor.datatype constructor.index,
@@ -717,15 +740,14 @@ let created layout subject contents =
   let payload = if placed_words parts = 0 then Immediate 0 else Result_word 0 in
   Selected
     {
+      nothing with
       parts;
-      scratch = [];
       steps = [ { opcode = Opcode_alloc; a = Result_word 0; second = payload } ];
       shape = Some (Allocated subject);
-      fields = [];
     }
 
-let leaf layout (computation : Core_ir.computation) =
-  let scratch = { layout; loaded = []; words = 0 } in
+let leaf ~exchanged layout (computation : Core_ir.computation) =
+  let scratch = { layout; exchanged; loaded = []; words = 0 } in
   match computation with
   | Operation { operation = infix; at; left; right } ->
       Selected (operation scratch infix at ~left ~right)
@@ -736,11 +758,20 @@ let leaf layout (computation : Core_ir.computation) =
       | Same_bits ->
           (* [toBits] and [fromBits] keep every word: they compile to
              nothing. *)
-          Selected { parts = [ whole layout operand ]; scratch = []; steps = []; shape = None; fields = [] }
+          Selected
+            {
+              nothing with
+              parts = [ whole layout operand ];
+            }
       | Nearest_float | Rounded _ ->
           let opcode = float_conversion_opcode ~from ~into misfit in
           let step = { opcode; a = Result_word 0; second = second scratch opcode operand 0 } in
-          Selected { parts = []; scratch = loaded scratch; steps = [ step ]; shape = None; fields = [] }
+          Selected
+            {
+              nothing with
+              scratch = loaded scratch;
+              steps = [ step ];
+            }
       | Fault_overflow | Keep_low_bits -> Selected (conversion ~from ~into misfit operand))
   | Construct { constructor; placement; payload } ->
       at_placement placement (construction layout constructor payload)
@@ -753,12 +784,12 @@ let leaf layout (computation : Core_ir.computation) =
       at_placement placement (created layout (Closure code) captures)
   | Read_ref { ref; leaf } ->
       let fields = held_fields layout ref leaf (fun word -> Load { word }) in
-      Selected { parts = []; scratch = []; steps = []; shape = None; fields }
+      Selected { nothing with fields }
   | Write_ref { ref; leaf; value } ->
       let from = from_slot scratch value in
       let fields = held_fields layout ref leaf (fun word -> Store { from = from word }) in
       Selected
-        { parts = []; scratch = loaded scratch; steps = []; shape = None; fields }
+        { nothing with scratch = loaded scratch; fields }
   | New_array { placement; length; initial } ->
       (* In a region, ALLOCRN takes the innermost region's room and tests
          it against the region's ceiling, faulting where it is short;
@@ -771,11 +802,10 @@ let leaf layout (computation : Core_ir.computation) =
       in
       Selected
         {
+          nothing with
           parts = List.map (whole layout) (length :: initial);
-          scratch = [];
           steps = [ { opcode; a = Result_word 0; second = Result_word 0 } ];
           shape = Some (Named (Object (Array (List.map operand_leaf initial))));
-          fields = [];
         }
   | New_zeroed_array { placement; length; element } ->
       (* ALLOCN or ALLOCRN as for a new array, its initial element a zero
@@ -787,13 +817,12 @@ let leaf layout (computation : Core_ir.computation) =
       in
       Selected
         {
+          nothing with
           parts = whole layout length :: zeros;
-          scratch = [];
           steps =
             [ { opcode = allocation_opcode placement; a = Result_word 0;
                 second = Result_word 0 } ];
           shape = Some (Named (Object (Array element)));
-          fields = [];
         }
   | Freeze array ->
       (* FREEZE changes the shape of the array its slot A names to the
@@ -805,13 +834,12 @@ let leaf layout (computation : Core_ir.computation) =
          array dies there, so the copy is no move. *)
       Selected
         {
+          nothing with
           parts = [ whole layout array ];
-          scratch = [];
           steps =
             [ { opcode = Opcode_freeze; a = Result_word 0;
                 second = Immediate 0 } ];
           shape = Some (Named (Object (Vector (element_leaves array))));
-          fields = [];
         }
   | Read_element { indexed; index } ->
       (* LDE reads the reference at B and the index at B + 1, so the
@@ -823,11 +851,10 @@ let leaf layout (computation : Core_ir.computation) =
       let a = if element_words layout indexed = 0 then Immediate 0 else Result_word 0 in
       Selected
         {
-          parts = [];
+          nothing with
           scratch = loaded scratch;
           steps = { opcode = Opcode_lde; a; second = Scratch at } :: packed_extension layout indexed;
           shape = Some (Named (Object (operand_leaf indexed)));
-          fields = [];
         }
   | Write_element { array; index; value } ->
       (* STE reads the reference at B, the index at B + 1 and the element
@@ -842,11 +869,10 @@ let leaf layout (computation : Core_ir.computation) =
       let a = if element_words layout array = 0 then Immediate 0 else Scratch element in
       Selected
         {
-          parts = [];
+          nothing with
           scratch = loaded scratch;
           steps = [ { opcode = Opcode_ste; a; second = Scratch at } ];
           shape = Some (Named (Object (operand_leaf array)));
-          fields = [];
         }
   | Length indexed ->
       (* LEN reads the reference from a slot: a constant object's image
@@ -854,11 +880,10 @@ let leaf layout (computation : Core_ir.computation) =
       let step = { opcode = Opcode_len; a = Result_word 0; second = second scratch Opcode_len indexed 0 } in
       Selected
         {
-          parts = [];
+          nothing with
           scratch = loaded scratch;
           steps = [ step ];
           shape = Some (Named (Object (operand_leaf indexed)));
-          fields = [];
         }
   | Load_window { owner; offset; width; displacement } ->
       (* LDW reads its base from two consecutive slots, the owner word and
@@ -869,13 +894,11 @@ let leaf layout (computation : Core_ir.computation) =
       ignore (load scratch offset);
       Selected
         {
-          parts = [];
+          nothing with
           scratch = loaded scratch;
           steps =
             [ { opcode = Opcode_ldw; a = Result_word 0;
                 second = Bit_window { base; width; displacement } } ];
-          shape = None;
-          fields = [];
         }
   | Reverse_bytes { at; count; operand } ->
       (* REV and REV64 reverse the low bytes of their A in place, the
@@ -898,29 +921,29 @@ let entered (limit : Core_ir.limit) =
   in
   Selected
     {
-      parts = [];
+      nothing with
       scratch = [ word ];
       steps = [ { opcode = Opcode_enter; a = Scratch 0; second = Immediate 0 } ];
-      shape = None;
-      fields = [];
     }
 
 let left =
   Selected
     {
-      parts = [];
-      scratch = [];
+      nothing with
       steps =
         [ { opcode = Opcode_leave; a = Immediate 0; second = Immediate 0 } ];
-      shape = None;
-      fields = [];
     }
 
-let computation layout (operation : Ssa_ir.operation) =
+let computation ?(exchanged = false) layout (operation : Ssa_ir.operation) =
   match operation with
-  | Compute computation -> leaf layout computation
+  | Compute computation -> leaf ~exchanged layout computation
   | Enter_region { region = _; limit } -> entered limit
   | Leave_region _ -> left
+
+let assigned layout operation (slots : Slots_ir.instruction) =
+  match slots with
+  | Compute { exchanged; _ } -> computation ~exchanged layout operation
+  | Call _ -> computation layout operation
 
 type window = { closure : Core_ir.operand option; arguments : Core_ir.operand list }
 
@@ -986,6 +1009,14 @@ let placed_references layout t =
 
 let scratch_words layout t = Layout.count layout (List.map operand_leaf t.scratch)
 
+let keeps_scratch t =
+  List.for_all
+    (fun step ->
+      match step.a with
+      | Scratch _ -> (Isa.operand_info (Isa.opcode_info step.opcode).a).writes = 0
+      | Value _ | Result_word _ | Immediate _ | Bit_window _ -> true)
+    t.steps
+
 let step_values t =
   let value = function
     | Value { var; _ } -> Some var
@@ -1013,6 +1044,26 @@ let payload_source layout (constructor : Core_ir.constructor) =
   | Object_built | Image_singleton ->
       Fields (Constructor (constructor.datatype, constructor.index))
   | In_slots -> Subject_words
+
+let tag_words layout (constructor : Core_ir.constructor) =
+  match (payload_source layout constructor, Layout.representation layout constructor.datatype) with
+  | Subject_words, (Enumeration | Flat { tagged = true; _ }) -> 1
+  | Subject_words, (Nullable _ | Flat { tagged = false; _ } | Boxed _) -> 0
+  | Fields _, _ ->
+      Internal_error.unlocated
+        "selection read the slots of a constructor's payload, which is in its object"
+
+let payload_words_before layout (constructor : Core_ir.constructor) field =
+  let same (declaration : Core_ir.datatype_declaration) =
+    Core_type.same_datatype declaration.declared constructor.datatype
+  in
+  match List.find_opt same (Layout.declarations layout) with
+  | None -> Internal_error.unlocated "selection met a datatype the program does not declare"
+  | Some declaration -> (
+      match List.nth_opt declaration.constructors constructor.index with
+      | None -> Internal_error.unlocated "selection met a constructor its datatype does not declare"
+      | Some declared ->
+          Layout.count layout (List.filteri (fun index _ -> index < field) declared.payload_types))
 
 (* A constructor's number, a character's ordinal and an unsigned
    integer's words compare unsigned; a signed integer's, signed. *)

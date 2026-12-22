@@ -128,7 +128,6 @@ type cx = {
   switch_search : switch_search;
   layout : Layout.t;
   shapes : Layout.shapes;
-  payloads : Core_ir.datatype_declaration list;
   constants : Constant_section.t;
   constructor_of : int -> Core_ir.constructor;
   firsts : int Var_map.t;
@@ -194,43 +193,6 @@ let slot_pair opcode a b =
 
 (* Constants *)
 
-let declaration cx (datatype : Core_type.datatype) =
-  match
-    List.find_opt
-      (fun (declaration : Core_ir.datatype_declaration) ->
-        Core_type.same_datatype declaration.declared datatype)
-      cx.payloads
-  with
-  | Some declaration -> declaration
-  | None ->
-      Internal_error.unlocated
-        "emission met a datatype the program does not declare"
-
-let payload_types cx (constructor : Core_ir.constructor) =
-  match
-    List.nth_opt
-      (declaration cx constructor.datatype).constructors
-      constructor.index
-  with
-  | Some declared -> declared.payload_types
-  | None ->
-      Internal_error.unlocated
-        "emission met a constructor its datatype does not declare"
-
-(* The words before a constructor's payload in its value's slots: its tag
-   word, if any.  Only a constructor whose value lies in slots has any. *)
-let tag_words layout (constructor : Core_ir.constructor) =
-  match
-    ( Layout.placement layout constructor.datatype constructor.index,
-      Layout.representation layout constructor.datatype )
-  with
-  | In_slots, (Enumeration | Flat { tagged = true; _ }) -> 1
-  | In_slots, (Nullable _ | Flat { tagged = false; _ } | Boxed _) -> 0
-  | (Object_built | Image_singleton), _ ->
-      Internal_error.unlocated
-        "emission read the slots of a constructor's payload, which is in its \
-         object"
-
 (* The words of a constant as its value occupies them in slots: an
    integer's low word first, a bool as 0 or 1, a character's ordinal,
    a constructor's tag, payload and the zero words it does not use, and
@@ -257,7 +219,7 @@ let rec words_of_constant layout constants (constant : Core_ir.constant) =
             "emission met a constant of a constructor whose values are \
              objects, which lowering makes a constant object");
       let tag =
-        if tag_words layout constructor = 1 then [ constructor.index ]
+        if Select.tag_words layout constructor = 1 then [ constructor.index ]
         else []
       in
       let used = tag @ List.concat_map (words_of_constant layout constants) payload in
@@ -440,7 +402,7 @@ let allocation_site cx ~at (operation : Ssa_ir.operation)
    creation also puts its site marker before its steps, which lands on
    its allocation, and each allocating step gets its allocation site
    marker right before it. *)
-let compute cx (instruction : Ssa_ir.instruction)
+let compute cx (instruction : Ssa_ir.instruction) selection
     (reservation : Slots_ir.reservation option) placements scratch step_roots =
   let at = instruction.span in
   Option.iter
@@ -453,7 +415,7 @@ let compute cx (instruction : Ssa_ir.instruction)
               operand_not_given operand)))
     reservation;
   moves cx ~at placements;
-  match Select.computation cx.layout instruction.operation with
+  match (selection : Select.selection) with
   | Selected { steps; shape; fields; _ } ->
       (* A write defines no leaf, and reads no result's place. *)
       let result () = result_slot cx instruction in
@@ -529,8 +491,10 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
 let write_instruction cx (instruction : Ssa_ir.instruction)
     (slots : Slots_ir.instruction) =
   match slots with
-  | Compute { reservation; moves; scratch; step_roots } ->
-      compute cx instruction reservation moves scratch step_roots
+  | Compute { exchanged = _; reservation; moves; scratch; step_roots } ->
+      compute cx instruction
+        (Select.assigned cx.layout instruction.operation slots)
+        reservation moves scratch step_roots
   | Call { record; moves; roots } -> call cx instruction ~record moves roots
 
 (* Edges *)
@@ -565,12 +529,12 @@ let continue_along cx ~at ~next edge =
    reads, into the target's parameters: a move from the subject's words,
    a move of a constant object's payload constant, or a field load (LDF)
    from the subject's object under the constructor's shape.  A
-   constructor case's parameters never take a word of its subject, so the
+   constructor case's parameter either lies in the very words its leaf
+   does, and then takes no move, or takes no word of the subject, so the
    words can be written in any order. *)
 let case_edge_of cx ~(subject : Core_ir.operand)
     (constructor : Core_ir.constructor) fields parameters target =
-  let leaves = payload_types cx constructor in
-  let payload_word field = Layout.count cx.layout (List.filteri (fun index _ -> index < field) leaves) in
+  let payload_word = Select.payload_words_before cx.layout constructor in
   let leaf_words field parameter =
     match Layout.count cx.layout [ Core_name.var_type parameter ] with
     | 0 -> []
@@ -584,7 +548,7 @@ let case_edge_of cx ~(subject : Core_ir.operand)
   let words = List.concat (List.map2 leaf_words fields parameters) in
   match (Select.payload_source cx.layout constructor, subject) with
   | Subject_words, _ ->
-      let tag = tag_words cx.layout constructor in
+      let tag = Select.tag_words cx.layout constructor in
       let source word : Slots_ir.source =
         match subject with
         | Var var -> Slot (first cx var + tag + word)
@@ -592,7 +556,14 @@ let case_edge_of cx ~(subject : Core_ir.operand)
       in
       {
         target;
-        moves = List.map (fun (destination, word) -> { Slots_ir.destination; source = source word }) words;
+        moves =
+          List.filter_map
+            (fun (destination, word) ->
+              let source = source word in
+              match source with
+              | Slot slot when slot = destination -> None
+              | Slot _ | Constant_word _ -> Some { Slots_ir.destination; source })
+            words;
         loads = [];
       }
   | Fields _, Constant (Object { object_id; _ }) ->
@@ -1085,23 +1056,23 @@ type found_map = { pc : int; slots : int list; record : int option }
    the next block.  The collection point's map then governs: it lists the
    references live on entry to the instruction there, which is what the
    collector reads of a frame that collects at that PC, with no bound.  A
-   frame suspended at the call is read only below its record slot, and
-   there the continuation's map must already be within the collection
-   point's, which is checked: slot assignment counts a jump's argument as
-   live only where the parameter it is passed to is, and follows only the
-   edge a switch whose case is known takes, reading its subject only
-   where that edge moves or loads a payload word (Select.flow), so
-   nothing the call keeps below its record dies on the way to the
-   collection point. *)
+   frame suspended at the call is read only below its record slot, with the
+   same map: a reference the call keeps there and the map leaves out is one
+   that nothing after the call reads, for the program can use it up without
+   an instruction (a value built in place and dropped, a payload matched
+   where it lies).  The other way about, a reference the map lists there
+   must be one the call keeps, since no instruction could have put it there
+   after the return; else the collector would follow a word that is none,
+   and that is checked. *)
 let add_map span map = function
   | last :: before when last.pc = map.pc -> (
       let joined ~point ~continuation ~record =
-        let below = List.filter (fun slot -> slot < record) continuation.slots in
-        if not (List.for_all (fun slot -> List.mem slot point.slots) below) then
+        let below = List.filter (fun slot -> slot < record) point.slots in
+        if not (List.for_all (fun slot -> List.mem slot continuation.slots) below) then
           Internal_error.at span
             (Printf.sprintf
-               "emission met a call continuation at PC %d whose map below its record is not \
-                within the collection point's there"
+               "emission met a collection point at PC %d whose map below the record of the call \
+                returning there is not within the continuation's"
                map.pc);
         point
       in
@@ -1230,7 +1201,7 @@ let role cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) :
   | Call _ -> Ends
   | Compute { reservation; _ } -> (
       let effects =
-        match Select.computation cx.layout instruction.operation with
+        match Select.assigned cx.layout instruction.operation slots with
         | Selected { steps; fields; _ } ->
             List.map (fun (step : Select.step) -> step.opcode) steps
             @ List.map
@@ -1312,7 +1283,7 @@ let capture_loads cx ~at code captures =
    from it and the function ID of each callee. *)
 type form = { ssa : Ssa_ir.func; last_slot : int; written : (Span.t * item) list }
 
-let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of ~payloads
+let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of
     (func : Ssa_ir.func)
     (slots : Slots_ir.func) =
   let span = Core_name.func_span func.name in
@@ -1333,7 +1304,6 @@ let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of ~payloads
       switch_search = search;
       layout;
       shapes;
-      payloads;
       constants;
       constructor_of;
       firsts;
@@ -1547,8 +1517,7 @@ let program search order merging layout shapes constants checked =
     Array.of_list
       (List.map2
          (form_of ~search ~order ~layout ~shapes ~constants
-            ~constructor_of:(Select.object_constructor ssa.objects)
-            ~payloads:ssa.datatypes)
+            ~constructor_of:(Select.object_constructor ssa.objects))
          ssa.functions slots.functions)
   in
   let numbers = numbered ssa.functions in

@@ -43,7 +43,10 @@ type t
     [switches] whether a switch on an integer, [bool] or character
     constant a jump already knows, or on a negated comparison, is
     folded ([Fold], see Switch_folding, or
-    its off switch [Keep_switches]). *)
+    its off switch [Keep_switches]), and
+    [coalescing] whether slot assignment puts a value where its one move
+    would take it ([Coalesce], see Slots, or its off switch
+    [Keep_moves]). *)
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
@@ -51,10 +54,11 @@ type options = {
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
   switches : Switch_folding.switch;
+  coalescing : Slots.coalescing;
 }
 
 (** The compiler's choice of each option: [Search_tree], [Chained],
-    [Merge_equal], [Raise], [All] and [Fold]. *)
+    [Merge_equal], [Raise], [All], [Fold] and [Coalesce]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled

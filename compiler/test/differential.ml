@@ -29,7 +29,8 @@
 
    Each program is compiled under each off switch too (a switch tested
    as a chain, its blocks in SSA order, every function emitted, the
-   arity of every function kept, every switch kept unfolded) and run
+   arity of every function kept, every switch kept unfolded, every move
+   of slot assignment kept) and run
    that way too where its code differs; that run must agree with the evaluator as the first must,
    and may give no verdict, as when it stops earlier on a limit.
 
@@ -666,6 +667,9 @@ let indirect_runs = ref 0
 (* The programs run again with every switch kept as SSA construction built it. *)
 let unfolded_runs = ref 0
 
+(* The programs run again with every move of slot assignment kept. *)
+let uncoalesced_runs = ref 0
+
 (* [again runner ty answer compiled options ~text ~what ~runs]: the
    program [compiled] is built with [options] and run again where
    anything the runner receives differs: the other build, and why the
@@ -721,8 +725,8 @@ let check ?(refusal = Refusal_no_verdict) runner ~basis ty text =
          with its blocks in SSA order, with every function emitted, with
          every full application of a function that builds a closure two
          calls, with every call through a value left a call through it,
-         and with every switch on a known constant or a negated comparison
-         kept unfolded.
+         with every switch on a known constant or a negated comparison
+         kept unfolded, and with every value moved to where it is used.
          An off switch does more work at run time, so its build can stop
          at a limit the chosen build did not reach; a program the chosen
          build gives a verdict on then gives none, counted under the off
@@ -766,10 +770,16 @@ let check ?(refusal = Refusal_no_verdict) runner ~basis ty text =
           ~text ~what:"with every switch kept unfolded"
           ~runs:unfolded_runs
       in
+      let _, uncoalesced_stop =
+        again runner ty answer compiled
+          { Driver.chosen with coalescing = Keep_moves }
+          ~text ~what:"with every move of slot assignment kept"
+          ~runs:uncoalesced_runs
+      in
       (* The first off switch that gave no verdict names the program's. *)
       let stops =
         [ chain_stop; ssa_order_stop; unmerged_stop; unraised_stop; indirect_stop;
-          unfolded_stop ]
+          unfolded_stop; uncoalesced_stop ]
       in
       (match (verdict, List.filter_map Fun.id stops) with
        | Agreed _, why :: _ -> No_verdict why
@@ -804,7 +814,7 @@ let region_program_reruns = ref 0
 
 let reruns () =
   !chain_runs + !ssa_order_runs + !unmerged_runs + !unraised_runs
-  + !indirect_runs + !unfolded_runs
+  + !indirect_runs + !unfolded_runs + !uncoalesced_runs
 
 (* Whether a generated program uses a region: [region] is a reserved word,
    and no name the generator writes holds it, so it is in the text exactly
@@ -1802,6 +1812,25 @@ fun f (n : int, x : i16, b : box) : i16 =
   if n <= 0 then (case b of Box (g, y) => g 5 + y)
   else f (n - 1, x, case (case b of Box (g, _) => g 1) of _ => (case b of Box (_, y) => Box (fn _ : u16 => x + y, 2)))
 fun main () : i16 = f (3, 93, Box (fn _ : u16 => 30, 1))|} );
+    (* The call allocates enough to collect while f's frame is suspended,
+       and what f kept is used up without an instruction before the object
+       made next: the case drops b's reference, and the option is dropped.
+       The map at that object's reservation leaves the reference out, and
+       keep, made after it, has to move and stay right. *)
+    ( "a reference used up between a call that collects and an allocation",
+      int,
+      {|datatype w = W of int ref * int
+fun churn (n : int, r : int ref) : int =
+  if n = 0 then !r else let val t = ref (n + !r) in churn (n - 1, t) + !t - !t end
+fun f (n : int, b : w) : int =
+  let val keep = ref (n * 7)
+      val c : w = case (case b of W (r, _) => churn (40, r)) of _ => (case b of W (_, y) => W (ref y, y + 2))
+  in if n = 0 then (case c of W (r, y) => !r + y + !keep) else f (n - 1, c) + !keep end
+fun g (n : int, r : int ref) : int =
+  let val keep = ref (n * 5)
+      val fresh : int ref = case churn (40, r) of _ => (let val _ = SOME r in ref n end)
+  in if n = 0 then !fresh + !keep else g (n - 1, fresh) + !keep end
+fun main () = f (30, W (ref 1, 2)) + g (30, ref 3)|} );
     ( "a polymorphic alias of a known function",
       int,
       "fun id x = x\nfun main () = let val f = id in f 1 end\n" );
@@ -4193,6 +4222,7 @@ let () =
       Printf.printf "%d run again with the arity of every function kept\n" !unraised_runs;
       Printf.printf "%d run again with the calls through a value kept\n" !indirect_runs;
       Printf.printf "%d run again with every switch kept unfolded\n" !unfolded_runs;
+      Printf.printf "%d run again with every move of slot assignment kept\n" !uncoalesced_runs;
       Printf.printf "%d use a region, %d of them agreed, run again %d times\n"
         !region_programs_drawn !region_programs_agreed !region_program_reruns;
       if share > max_no_verdict_share then (

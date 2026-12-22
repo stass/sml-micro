@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`; combinator expansion has none: part of the core program)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `coalescing`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Keep_moves`; combinator expansion has none: part of the core program)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -156,7 +156,7 @@ each test's comment names its seed).
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
   refused): evaluator (`Eval.program ~entry:main`, `main` from the env: `main ()` at run time,
   `~basis:[]`; written: `Basis.declarations ()`) vs
-  `Driver.program`, both `Emit.switch_search`es, both `Emit.block_order`s, both `Emit.merging`s + `Keep_arity` + `Known_names` of `value_calls` + `Keep_switches` (each off switch run only where its `runner_input` differs: all five sections the runner gets, compared by `same_runner_input`, never `Driver.sections` alone (shape links + constant bytes would be missed); seed `rerun_decision_bites`; an off switch's no verdict (resource stop; its refusal fails) where the chosen build agreed = the program's no verdict, kind prefixed by the switch, in the 10% share; written programs fail on it; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS 0` (main = function 0; SHAPES empty when none).
+  `Driver.program`, both `Emit.switch_search`es, both `Emit.block_order`s, both `Emit.merging`s + `Keep_arity` + `Known_names` of `value_calls` + `Keep_switches` + `Keep_moves` (each off switch run only where its `runner_input` differs: all five sections the runner gets, compared by `same_runner_input`, never `Driver.sections` alone (shape links + constant bytes would be missed); seed `rerun_decision_bites`; an off switch's no verdict (resource stop; its refusal fails) where the chosen build agreed = the program's no verdict, kind prefixed by the switch, in the 10% share; written programs fail on it; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS 0` (main = function 0; SHAPES empty when none).
   Words decoded by main's result type via a `Layout` the harness builds
   from the generator's datatypes (never lowering's constants); floats
   as bit patterns (`real` low word first), compared bit for bit;
@@ -1187,7 +1187,7 @@ each test's comment names its seed).
   `~basis:(parse_exn "val ! = Primitive.deref")`.
   Slot assignment (same lib; M4.5c): `Slots_ir` (type-only, mirrors the
   SSA program by position: per func frame size, `values` = first slot of
-  each value of >= 1 word, per instruction `Compute {reservation;
+  each value of >= 1 word, per instruction `Compute {exchanged; reservation;
   moves; scratch; step_roots}` (`reservation` = an allocation's payload +
   header words, w/ the root map live on entry; from
   `Select.reserved`; emission groups them (`Emit.grouped` +
@@ -1215,8 +1215,17 @@ each test's comment names its seed).
   where it dies (`place_leave`; `Slots_check.leave_placement`), so a leave
   moves nothing in the common case (counting test "nested region leaves
   move nothing"); record slot = above everything
-  live across the call; parallel moves via `sequential` (one
-  temporary). Trap: a move list handed to `placement` must keep the
+  live across the call; coalescing (`Slots.coalescing`, off switch
+  `Keep_moves` = `Driver.options.coalescing`): a case parameter in its
+  payload's own words where the subject dies (`payload_slot`; emission
+  writes no move for a word in place), a run of operands on slots they are
+  in (`place_operands`, before the result; only where
+  `Select.keeps_scratch`; hints `Run_word`, `with_room`), a commutative
+  operation's operands exchanged (`exchanged`, kept in
+  `Slots_ir.Compute.exchanged`; read the selection w/ `Select.assigned`,
+  never `Select.computation`, once slots exist); a function whose frame
+  overflows under it = assigned w/ `Keep_moves`. Parallel moves via
+  `sequential` (one temporary). Trap: a move list handed to `placement` must keep the
   in-place (self) moves, or the temporary can land on a word in place;
   the temporary is sought only when a cycle needs one.
   `Select` (same lib) = the one instruction selection, shared w/ emission:

@@ -23,15 +23,24 @@ type reason = Frame_full
 
 type refusal = { func : Core_name.func; reason : reason }
 
+(** Whether a value is put straight into the place its one move would take
+    it to ([Coalesce]): a constructor case's parameter in the subject's
+    words, where the subject dies; the operands an instruction reads side
+    by side in one run, each already in its place not copied; and a
+    commutative operation's operands in the order whose first one dies
+    where the result is wanted.  Its off switch, [Keep_moves], gives each a
+    place of its own and moves it. *)
+type coalescing = Coalesce | Keep_moves
+
 (** The most slots a frame holds. *)
 val max_frame : int
 
-(** [program layout checked] is the slots of every function of [checked],
+(** [program coalescing layout checked] is the slots of every function of [checked],
     or the first function, in program order, that would need a slot at or
     above [max_frame] or holds what selection does not compile.  A call, a return or a tail call over the 12-word limits
     of the VM, which lowering refuses at each declaration, stops as an
     internal error. *)
-val program : Layout.t -> Ssa_check.t -> (Slots_ir.program, refusal) result
+val program : coalescing -> Layout.t -> Ssa_check.t -> (Slots_ir.program, refusal) result
 
 (** [describe refusal] is the diagnostic, naming the function or the
     span. *)

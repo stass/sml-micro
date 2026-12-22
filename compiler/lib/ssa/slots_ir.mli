@@ -21,9 +21,11 @@ type source =
 type move = { destination : int; source : source }
 
 (** The scratch words of an instruction or a switch: [words] slots from
-    [first], which hold no value, where the constants it reads from a slot
-    are loaded (Select).  They live for that instruction or switch alone
-    and are never a root. *)
+    [first], where the operands it reads from there (Select) are loaded or
+    copied, for that instruction or switch alone.  A word of an operand
+    that its value's own slot already holds in that place is not written,
+    and is a root where that value is one; no other scratch word holds a
+    value or is a root. *)
 type scratch = { first : int; words : int }
 
 (** Room reserved before an allocation: [words] words, its object's
@@ -35,12 +37,15 @@ type reservation = { words : int; roots : int list }
     slots (a call's in its window). *)
 type instruction =
   | Compute of {
+      exchanged : bool;
       reservation : reservation option;
       moves : move list;
       scratch : scratch option;
       step_roots : int list option;
     }
-      (** not a call: the [reservation] of the object it creates, if any,
+      (** not a call.  With [exchanged] it takes the operands of a
+          commutative operation in the order selection does not choose by
+          itself (Select.assigned).  It runs the [reservation] of the object it creates, if any,
           then [moves], in the order they run, which
           place its selection's parts at its result's place (the
           two-address copy, or the load of a constant; a constructor's
