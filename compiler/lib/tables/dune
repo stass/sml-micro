@@ -1,6 +1,6 @@
-; The instruction, image and trace tables (Isa, Image, Trace and their
-; type-only interfaces), generated from spec/isa, spec/image and spec/trace
-; by tools/gen/gen.rb.
+; The instruction, image, trace and message tables (Isa, Image, Trace,
+; Codec and their type-only interfaces), generated from spec/isa,
+; spec/image, spec/trace and spec/codec by tools/gen/gen.rb.
 ; The generator owns the directory it writes and deletes any other file in
 ; it, so the rule runs it into a scratch directory in its sandbox and copies
 ; the modules out; the targets and the copy name the files gen.rb ocaml
@@ -11,7 +11,7 @@
 (library
  (name tables)
  (wrapped false)
- (modules_without_implementation isa_types image_types trace_types))
+ (modules_without_implementation isa_types image_types trace_types codec_types))
 
 (rule
  (targets
@@ -23,7 +23,10 @@
   image.ml
   trace_types.mli
   trace.mli
-  trace.ml)
+  trace.ml
+  codec_types.mli
+  codec.mli
+  codec.ml)
  (deps
   (glob_files_rec %{workspace_root}/spec/*.dl)
   (source_tree %{workspace_root}/tools/gen)
@@ -43,4 +46,7 @@
     gen/trace_types.mli
     gen/trace.mli
     gen/trace.ml
+    gen/codec_types.mli
+    gen/codec.mli
+    gen/codec.ml
     .))))

@@ -2,10 +2,12 @@
 ; which lowering asks for, and the core program lowered from them
 ; (Lower), with the evaluator's values of top-level binders as constants,
 ; after the primitives among them are written back into the typed tree
-; (Write_back); lowering's fact about each primitive (Primitive_lowering).
+; (Write_back); lowering's fact about each primitive (Primitive_lowering);
+; which types a message can have (Sendable, its answers in Sendable_types).
 ; Pure: no I/O.
 
 (library
  (name lower)
  (wrapped false)
- (libraries syntax typing scalar core eval))
+ (modules_without_implementation sendable_types)
+ (libraries syntax typing scalar tables core eval))

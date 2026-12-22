@@ -3,7 +3,7 @@
 
 require "strata"
 
-# The tables of spec/isa, spec/image, spec/trace, spec/sched and spec/run, read from the checked Strata model
+# The tables of spec/isa, spec/image, spec/trace, spec/codec, spec/sched and spec/run, read from the checked Strata model
 # into a value both renderers (c.rb, ocaml.rb) share. Every name, number and
 # type comes from the model and the declarations of its relations; SOURCES
 # says only which relations are tables and what shape each has. gen.rb is
@@ -130,7 +130,8 @@ module Gen
   # "# @end name") that holds every table, read alone because the rest of
   # the file is checked only with a configuration (spec/sched's cases), or
   # nil for the whole file. languages: the renderers whose output has a
-  # consumer; spec/sched has none in OCaml, so it renders no OCaml module.
+  # consumer; spec/sched has none in OCaml, so it renders no OCaml module,
+  # and spec/codec none in C.
   Source = Data.define(:spec, :path, :uses, :constants, :enums, :layouts, :section,
                        :languages) do
     def initialize(spec:, path:, uses:, constants:, enums:, layouts:, section: nil,
@@ -218,6 +219,13 @@ module Gen
               EnumSource.new(relation: :value_form, name: :name),
               EnumSource.new(relation: :text_mark, name: :name, key: :code)],
       layouts: :indexed
+    ),
+    # The codec's leaves and bounds: the compiler's sendable check reads them.
+    Source.new(
+      spec: :codec, path: "spec/codec/codec.dl", uses: [], languages: %w[ocaml],
+      constants: :constant,
+      enums: [EnumSource.new(relation: :leaf, name: :id)],
+      layouts: false
     ),
     Source.new(
       spec: :sched, path: "spec/sched/sched.dl", uses: [], section: "collector",

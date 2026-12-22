@@ -16,7 +16,7 @@ M0 in progress (repo + skeletons). Today:
   tools)` (allow-list: keeps `runtime/` + in-tree build dirs out),
   `basis/` + `spec/` data only; root
   `dune` = the one flag set (env stanza).
-* `compiler/`: all OCaml. `lib/tables/` = generated `Isa`, `Image` (+
+* `compiler/`: all OCaml. `lib/tables/` = generated `Isa`, `Image`, `Trace`, `Codec` (+
   `*_types.mli`), lib `tables`, unwrapped: rule runs `gen.rb ocaml` into
   sandbox scratch dir, copies modules out. `lib/code/` (lib `code`,
   unwrapped, pure) = `Instruction` (normal form, private record; only
@@ -1020,6 +1020,28 @@ each test's comment names its seed).
   `Shape_section.entry`;
   `test/test_layout.ml` (vectors restated by hand: tracker
   `layout_vectors_not_generated`).
+  `Sendable` (lib/lower; answers in `Sendable_types`) = which types a
+  message can have: `check mono place span ty ~limit` (closed type +
+  message limit in bytes) -> `figures` (slots, objects, words, smallest,
+  largest; a descriptor's) or `refusal` (`Holds {part; place}`, place =
+  steps from the type; else a figure past its `Codec.*` bound w/ the
+  constructors reaching it); `describe` = diagnostic. Reads the type, not
+  leaves: `string` / `bits` / `bytes` share leaves. Expands type into
+  `tree` (`Mono.constructors` = payload types; object words from
+  `Layout.placement` / `expansion` / `element`), bounded by
+  `Codec.form_nodes` / `form_levels`; figures = heaviest choice of constructors
+  under a linear weight, one walk per distinct `growth` (words per element
+  bytes), never by listing choices (spec/codec lists them). Payload types
+  can outgrow a settled type (`Mono.leaves_within` = `None`), refused. Traps: new
+  runtime-only type (token, handle) = datatype w/o constructors, as
+  `Types.region`, else the check reads through it; address types (`pid`,
+  `service`, `replyTo`) not there yet -> add leaf in `expand` w/ the type.
+  Callers: none until `send`. Tests: `test/codec_facts/` (runtest:
+  `dump.exe` = figures of `cases.sml` at several limits, `check.rb` states
+  them in spec/codec's cases, which must find no `figure_differs`; new
+  spec case = function of the descriptor's name in `cases.sml`),
+  `test/test_sendable.ml` (refusals, places, diagnostics, bounds;
+  `Message_types` settles a program from its functions' argument types).
   `Locality_facts` (lib/core; M6.5c) = the validated core program as
   spec/locality's facts (`print layout checked`: text, one flat row per
   line; the schema's relations, plain OCaml `Row`, no generator: only

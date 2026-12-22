@@ -43,6 +43,11 @@ bound(id: :count_words, n: 1).              # the count word of a packed or slot
 bound(id: :visits_per_byte, n: 2).
 bound(id: :visits_per_object, n: 2).
 
+# The bounds as the generated tables name them.
+relation constant(name: symbol, value: integer) lone per name.
+
+constant(name: i, value: n) if bound(id: i, n: n).
+
 # ---------------------------------------------------------------- wire table
 #
 # A value's wire form follows from its type alone, and one value has one

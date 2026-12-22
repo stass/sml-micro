@@ -315,6 +315,21 @@ val code_in : place -> Value_var.t -> given_code option
     value is the three leaves of [Core_ir.view_leaves]. *)
 val leaves : t -> place -> Span.t -> Types.t -> Core_type.leaf list
 
+(** [leaves_within t place span ty] is [leaves t place span ty], or [None]
+    where [ty] is past the bounds of one type.  A payload's type with its
+    datatype's arguments written out ([constructors]) can be, though the
+    program is settled: a settled payload counts an argument by its leaves,
+    and a tuple of units has none. *)
+val leaves_within :
+  t -> place -> Span.t -> Types.t -> Core_type.leaf list option
+
+(** [constructors t span tycon args] is the constructors of the datatype
+    [tycon], a declared one, [list], [option] or [result], in declaration
+    order: each one's name, with the type of its payload, if it takes one,
+    in a value of [tycon] applied to [args]. *)
+val constructors :
+  t -> Span.t -> Types.tycon -> Types.t list -> (string * Types.t option) list
+
 (** [signature t place span ty ~arguments]: the positions of a function
     of [arguments] arguments, one or more, whose type is [ty] at [place]:
     the leaves of each argument in turn with the marks its arrow gives its

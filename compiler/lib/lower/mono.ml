@@ -1034,11 +1034,15 @@ and count_type assignment span tally ty =
   if leaves > max_leaves && Option.is_none tally.over then
     tally.over <- Some Too_many_leaves
 
-(* A guard: [ty] at [assignment] is within both bounds. *)
-let counted maker assignment span ty =
+(* The bound that [ty] at [assignment] is past, if it is. *)
+let past_bound assignment span ty =
   let tally = { nodes = 0; over = None } in
   count_type assignment span tally ty;
-  match tally.over with
+  tally.over
+
+(* A guard: [ty] at [assignment] is within both bounds. *)
+let counted maker assignment span ty =
+  match past_bound assignment span ty with
   | None -> ()
   | Some reason -> refuse maker reason span
 
@@ -1319,6 +1323,18 @@ let function_info registry span var =
   | Some info -> info
   | None -> Internal_error.at span "a use of a function no fun group declares"
 
+(* The payload's type in a value built by a constructor of type [scheme],
+   its datatype applied to [args]. *)
+let scheme_payload span scheme args =
+  match Types.apply (Types.start ()) scheme args with
+  | Within ty -> (
+      match Types.revealed_view ty with
+      | Function { domain; _ } -> domain
+      | Variable _ | Constructed _ | Tuple _ | Record _ ->
+          Internal_error.at span
+            "a constructor with an argument and no function type")
+  | Beyond _ -> Internal_error.at span "a payload type past typing's bounds"
+
 (* The type of [con]'s payload in a value of [tycon] applied to [args]:
    the domain of its scheme applied to them. *)
 let payload_type registry span tycon args (con : Constructor.t) =
@@ -1327,16 +1343,7 @@ let payload_type registry span tycon args (con : Constructor.t) =
       (fun (other, _) -> Constructor.equal con other)
       (constructors_of registry span tycon)
   with
-  | Some (_, scheme) -> (
-      match Types.apply (Types.start ()) scheme args with
-      | Within ty -> (
-          match Types.revealed_view ty with
-          | Function { domain; _ } -> domain
-          | Variable _ | Constructed _ | Tuple _ | Record _ ->
-              Internal_error.at span
-                "a constructor with an argument and no function type")
-      | Beyond _ ->
-          Internal_error.at span "a payload type past typing's bounds")
+  | Some (_, scheme) -> scheme_payload span scheme args
   | None -> Internal_error.at span "a constructor its datatype does not have"
 
 (* [bound]: each variable of [group] that [generic] has where [at] has a
@@ -2379,6 +2386,20 @@ let supply t = t.supply
 let values (t : t) = Write_back.bindings t.written
 
 let leaves t place span ty = spread (Find t) (place_assignment place) span ty
+
+let leaves_within t place span ty =
+  let assignment = place_assignment place in
+  match past_bound assignment span ty with
+  | None -> Some (spread_counted (Find t) assignment span ty)
+  | Some _ -> None
+
+let constructors t span tycon args =
+  List.map
+    (fun ((con : Constructor.t), scheme) ->
+      ( con.name,
+        if con.has_argument then Some (scheme_payload span scheme args)
+        else None ))
+    (constructors_of t.settled_registry span tycon)
 
 let signature t place span ty ~arguments =
   let maker = Find t and assignment = place_assignment place in
