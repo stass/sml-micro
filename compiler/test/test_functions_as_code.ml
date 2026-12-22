@@ -1375,13 +1375,16 @@ let refused_by_the_stack () =
       (String.concat " + " names)
   in
   let manifest : Manifest.t =
-    {
-      name = "app";
+    [ {
+      Manifest.name = "app";
       entry = Driver.entry;
+      start = 1;
+      slots = 1;
+      memory = Normal;
       stack_bytes = 128;
       heap_space_bytes = 1024;
       scratch_bytes = 0;
-    }
+    } ]
   in
   falls_back
     ~app:(fun options text -> Driver.app options ~manifest ~path:"t" text)
@@ -1391,7 +1394,7 @@ let refused_by_the_stack () =
     (Driver.gives_code
        (made
           (Driver.app given
-             ~manifest:{ manifest with stack_bytes = 1024 }
+             ~manifest:(List.map (fun c -> { c with Manifest.stack_bytes = 1024 }) manifest)
              ~path:"t" text)))
 
 (* The verdicts are those on the program as written: a build whose loop

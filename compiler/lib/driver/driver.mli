@@ -106,10 +106,11 @@ val chosen : options
     same bytes. *)
 val program : options -> path:string -> string -> (t, refusal) result
 
-(** [app options ~manifest ~path text] is [program] with the manifest's entry
-    as its one entry and, in its image, the one process class the manifest
-    states; refused too when the class's stack cannot hold the entry's
-    frame, a refusal of a build, so the program is built again as
+(** [app options ~manifest ~path text] is [program] with the entries of the
+    manifest's classes as its entries, a function that several classes name
+    compiled once, and, in its image, those process classes in the
+    manifest's order; refused too when the stack of a class cannot hold its
+    entry's frame, a refusal of a build, so the program is built again as
     [program] says. *)
 val app :
   options -> manifest:Manifest.t -> path:string -> string -> (t, refusal) result

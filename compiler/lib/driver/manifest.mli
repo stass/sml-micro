@@ -1,32 +1,46 @@
 (** An app manifest, the TOML text that states what the source cannot: which
-    function a process of the app starts at, and how much memory the process
-    has.  The text is untrusted.
+    functions the processes of the app start at, how many there are, and how
+    much memory each has.  The text is untrusted.
 
-    This reader takes one part of the manifest format, one [[process]]
-    table with these keys, each required:
+    This reader takes one part of the manifest format, the [[process]] tables,
+    at least one, each a process class.  These keys are required:
 
-    - [name], what a refusal calls the class: ASCII letters, digits, [_] and
-      [-];
+    - [name], what a refusal calls the class, no other class's: ASCII letters,
+      digits, [_] and [-];
     - [entry], the name of the entry function, structures before it joined by
       dots;
-    - [start], the processes the app starts with, which must be 1;
+    - [start], the processes of the class that start with the app: 0 for a
+      class whose processes are spawned;
     - [stack_bytes], [heap_space_bytes] and [scratch_bytes], each a whole
       number of words below 2^32, zero for [scratch_bytes] alone.
+
+    These have a default:
+
+    - [slots], the processes of the class that can exist at once, each with
+      memory reserved for it: at least 1, and equal to [start] where that is
+      not 0, which is its default;
+    - [memory], where that memory lies: ["normal"], the default, or ["fast"].
 
     No size has a default, and every other table and key is refused by its
     name, so nothing a manifest asks for is dropped in silence. *)
 
-type t = {
+type process_class = {
   name : string;
   entry : Ast.long_name;
+  start : int;
+  slots : int;
+  memory : Image.process_memory;
   stack_bytes : int;
   heap_space_bytes : int;
   scratch_bytes : int;
 }
 
+(** The classes, in the order the manifest lists them. *)
+type t = process_class list
+
 (** The most bytes of a manifest: a caller reads no more. *)
 val max_bytes : int
 
 (** [read text] is the manifest [text] spells, or why it is refused, one line
-    of printable ASCII. *)
+    of printable ASCII, which numbers the table at fault where there are several. *)
 val read : string -> (t, string) result

@@ -1,7 +1,9 @@
 item(id: :ready_scan_by_slot, title: "The scheduler finds an app's ready process by one probe for each slot, on nobody's fuel", severity: :medium) {
   body(text: """
     first_ready (runtime/src/sched.c) tests the ready bits one at a time from the cursor on, once
-    a decision. An app now has as many process slots as its image has classes, so an app of many
+    a decision. An app's rotation has a slot for each process its image's started classes start,
+    and none for the empty slots of its spawned classes until spawn (plan M8.8) takes one, whose
+    number then bounds the search. So an app of many
     processes that wait or have ended makes every turn of its own cost as many probes, which no
     fuel pays: 2,000 slots are 2,000 probes a turn, engine time taken from the other apps. Design
     11 "Costs" bounds the search by the worker slots of one owner and gives no figure; memory

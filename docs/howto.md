@@ -2093,11 +2093,13 @@ each test's comment names its seed).
   slot, success -> scratch given back + slot holds `smlm_admitted_t`
   (code, process slots, ready words, count; the count + ready words go to
   the scheduler by `smlm_sched_give_slots`); no other reserver; an app's
-  processes = its image's process classes (`smlm_class_t`, `admission.h`),
-  one each, numbered in table order; `smlm_app_layout` +
-  `smlm_app_layout_process` = the one layout of their slot table, ready words
-  + blocks (NORMAL or FAST; the loader passes NORMAL, tests FAST through a
-  fill of their own), each block laid out by
+  processes = the slots of its image's process classes (`smlm_class_t`,
+  `admission.h`: `start`, `slots`, `memory`), numbered started classes first,
+  in table order, then the spawned ones' empty slots, which the scheduler +
+  engine do not know (count = started); `smlm_app_layout` +
+  `smlm_app_layout_class` = the one layout of their slot table, ready words
+  + a run of `slots` blocks per class (NORMAL or FAST, as the class names;
+  O(classes)), walked by `loader.c` `place()`; each block laid out by
   `process_block.{h,c}` (records, stack, object memory; pure, < 2^31 bytes)
   started at load; slot (`smlm_process_slot_t`) = process (NULL once ended),
   stack, end; `smlm_engine_processes(e, slot)`,
@@ -2156,8 +2158,10 @@ each test's comment names its seed).
   engine w/ `SMLM_ENGINE_TURN` 32, replaying real processes against the
   states of spec/sched `cases/uncapped_*.dl`, `test_processes_collects` =
   over the archive that collects at every collection point; the loader's walk
-  = `test_several_classes` (test_run) + `changed_classes.c`; seeds
-  `test_processes_{process_block,engine}_seed_*`;
+  = `test_several_classes`, `test_classes_of_slots` (test_run),
+  `test_slots_times_block`, `test_fast_share` (test_load) +
+  `changed_classes.c`; seeds `test_processes_{process_block,engine}_seed_*`,
+  `test_{run,load}_{loader,process_block}_seed_*`;
   worker doubles pay by `double_fuel.h` (window, own poll, STOPPED; written
   apart from `fuel_window.h` on purpose); `test_turn` = whole turns under the
   engine (polls vs the rule computed from a single-step run, a stop at every
@@ -3179,7 +3183,8 @@ Run from repo root.
   `SMLM_ALIF_HP_NOT_SYSTICK_VECTORS`).
 * App test on the ports (`arm-m/test_app.c`, over `port_test.h`): compiled
   images through `smlm_load` + engine. `make app-images` (`app_images.rb`):
-  `PROGRAMS` of bench/ + `bench/binary-trees/small_heap.toml` ->
+  `PROGRAMS` of bench/, `bench/list/classes.toml` (started + spawned class, FAST)
+  + `bench/binary-trees/small_heap.toml` ->
   `BUILD/app-images/app_images.c` (`#embed`s, host's word by
   `engine_runner`), passed as `-DSMLM_APP_IMAGES`; add a program = a row
   there (first row = the quickest: refused images + the app beside the
@@ -4009,8 +4014,8 @@ Run from repo root.
      failed or read not clean; the chip may have been reset: read the log
      it names.
 * **Build an app and run it on the engine**: `smlmc build bench/X/app.toml
-  bench/X/X.sml x.img` (manifest = `compiler/lib/driver/manifest.ml`, otoml;
-  writes the class table), `smlm x.img` (exit 0, or 123 + the fault);
+  bench/X/X.sml x.img` (manifest = `compiler/lib/driver/manifest.ml`, otoml:
+  one `[[process]]` a class, `start`, `slots`, `memory`; writes the class table), `smlm x.img` (exit 0, or 123 + the fault);
   `$BUILD/runtime/plain/test/engine_runner x.img FUEL OPTIONS` prints what the
   process returned (exit 4 + the reason once a run spends nothing: an image
   built w/o a manifest, as `bench/images.rb` + `bench/run.rb` build theirs,

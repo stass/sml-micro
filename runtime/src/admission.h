@@ -231,8 +231,11 @@ struct smlm_refusal {
 
 /*
  * A process class as its entry of the class table states it: the function
- * its process starts at, and the bytes of the process's stack, heap space
- * and scratch.
+ * its processes start at; the bytes of the stack, the heap space and the
+ * scratch of each; start, the processes that start with the app, and slots, the
+ * blocks reserved, equal for a started class, and start 0 for a spawned one;
+ * and memory, an smlm_image_process_memory_t once the table's rules have
+ * passed.
  */
 typedef struct smlm_class smlm_class_t;
 
@@ -241,6 +244,9 @@ struct smlm_class {
 	uint32_t	stack_bytes;
 	uint32_t	heap_space_bytes;
 	uint32_t	scratch_bytes;
+	uint32_t	start;
+	uint32_t	slots;
+	uint32_t	memory;
 };
 
 /*

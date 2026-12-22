@@ -6,7 +6,7 @@
 
 /*
  * Runs one image as a host program does, loaded with smlm_load(), started
- * and run by the engine, and prints what its process returned, which no
+ * and run by the engine, and prints what each process returned, which no
  * interface tells a host:
  *
  *	engine_runner IMAGE FUEL OPTIONS
@@ -69,6 +69,7 @@ run(const section_file_t *file, uint32_t fuel, uint32_t options)
 	smlm_engine_t *e;
 	smlm_result_t r;
 	smlm_call_t end;
+	uint32_t count;
 	smlm_err err;
 
 	if (smlm_container_read(file->bytes, file->size, &container) !=
@@ -102,23 +103,32 @@ run(const section_file_t *file, uint32_t fuel, uint32_t options)
 	}
 	if (smlm_start(e) != SMLM_OK)
 		return (STATUS_FAILED);
-	while (!smlm_engine_ended(e, 0, 0, &end, &stack)) {
+	do
 		r = smlm_run(e, fuel, SMLM_NEVER);
-		if (r.spent != 0)
-			continue;
+	while (r.spent != 0);
+	count = smlm_engine_processes(e, 0);
+	if (count == 0 || r.reason == SMLM_RUN_GRANT) {
 		printf("not run to its end: a run spent nothing: %s\n",
 		    r.reason == SMLM_RUN_GRANT ? "a step costs more than FUEL" :
-		    "the image has no process; build it with a manifest");
+		    "the image has no process to start; build it with a "
+		    "manifest that starts one");
 		free(arena.base);
 		return (STATUS_FAILED);
 	}
-	if (end.result == SMLM_ISA_RESULT_RETURNED) {
-		fputs("returned", stdout);
-		for (uint32_t i = 0; i < end.words; i++)
-			printf(" %08" PRIx32, stack[i]);
-		fputc('\n', stdout);
-	} else
-		printf("faulted %d\n", (int)end.fault);
+	for (uint32_t p = 0; p < count; p++) {
+		if (!smlm_engine_ended(e, 0, p, &end, &stack)) {
+			printf("not ended: process %" PRIu32 "\n", p);
+			free(arena.base);
+			return (STATUS_FAILED);
+		}
+		if (end.result == SMLM_ISA_RESULT_RETURNED) {
+			fputs("returned", stdout);
+			for (uint32_t i = 0; i < end.words; i++)
+				printf(" %08" PRIx32, stack[i]);
+			fputc('\n', stdout);
+		} else
+			printf("faulted %d\n", (int)end.fault);
+	}
 	free(arena.base);
 	return (0);
 }

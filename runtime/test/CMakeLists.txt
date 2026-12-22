@@ -1367,29 +1367,54 @@ foreach(seed_case IN ITEMS
 	endif()
 endforeach()
 
-# The seeded fault of the loader's table of processes: every one put in the
-# first slot, which a run of an image of several classes finds.
-smlm_runtime_archive(smlmicro_loader_one_slot ${SMLM_DISPATCH_DEFINITION}
-    SMLM_LOADER_SEED_ONE_SLOT)
-add_executable(test_run_seed_one_slot test_run.c)
-target_include_directories(test_run_seed_one_slot PRIVATE
-    ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(test_run_seed_one_slot PRIVATE smlm_unit smlm_tables
-    smlm_vectors smlm_container_samples smlm_trace_readers
-    smlmicro_loader_one_slot)
-add_test(NAME test_run_seed_one_slot
-    COMMAND test_run_seed_one_slot test_several_classes)
-set_tests_properties(test_run_seed_one_slot PROPERTIES
-    PASS_REGULAR_EXPRESSION "FAIL test_several_classes: .*test_run\\.c:[0-9]+")
+# The seeded faults of a load of classes, each a runtime archive compiled with
+# one: every process put in the first slot, a class's memory class not looked
+# at, the empty slots of a spawned class given to the scheduler, one block fewer
+# than a class has slots, and the bytes of a class kept in 32 bits.  Each passes
+# only if its case fails on a check of its test program.
+foreach(seed_case IN ITEMS
+    "LOADER_SEED_ONE_SLOT|test_run|test_several_classes"
+    "LOADER_SEED_MEMORY_IGNORED|test_run|test_classes_of_slots"
+    "LOADER_SEED_EMPTY_READY|test_run|test_classes_of_slots"
+    "PROCESS_BLOCK_SEED_SLOT_SHORT|test_run|test_classes_of_slots"
+    "PROCESS_BLOCK_SEED_WRAP|test_load|test_slots_times_block")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed_macro)
+	list(GET seed_case 1 program)
+	list(GET seed_case 2 case)
+	string(TOLOWER "${seed_macro}" seed)
+	set(name ${program}_${seed})
+	list(APPEND class_seed_tests ${name})
+	smlm_runtime_archive(smlmicro_classes_${seed}
+	    ${SMLM_DISPATCH_DEFINITION} SMLM_${seed_macro})
+	add_executable(${name} ${program}.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_vectors smlm_container_samples smlm_trace_readers
+	    smlmicro_classes_${seed})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*${program}\\.c:[0-9]+")
+endforeach()
 
 # An image whose bytes change inside a load (changed_classes.c): the loader
-# with its call of admission renamed to the test's, which enlarges a class.  It
-# passes as it is, and fails without the loader's bound on the second walk.
-foreach(seed IN ITEMS "" SMLM_LOADER_SEED_UNBOUNDED)
+# with its call of admission renamed to the test's, which changes the class
+# table.  It passes as it is, and a case of it fails without each of the
+# loader's bounds on the second walk.
+foreach(seed_case IN ITEMS "|"
+    "SMLM_LOADER_SEED_UNBOUNDED_NORMAL|test_grown_class"
+    "SMLM_LOADER_SEED_UNBOUNDED_FAST|test_grown_fast_class"
+    "SMLM_LOADER_SEED_UNBOUNDED_SLOTS|test_split_class")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 case)
 	set(name test_changed_classes)
 	if(seed)
-		string(APPEND name _seed_unbounded)
+		string(REPLACE "SMLM_LOADER_" "_" suffix "${seed}")
+		string(TOLOWER "${suffix}" suffix)
+		string(APPEND name ${suffix})
 	endif()
+	list(APPEND class_seed_tests ${name})
 	add_library(${name}_loader OBJECT ${PROJECT_SOURCE_DIR}/src/loader.c)
 	target_include_directories(${name}_loader PRIVATE
 	    ${PROJECT_SOURCE_DIR}/include)
@@ -1402,15 +1427,14 @@ foreach(seed IN ITEMS "" SMLM_LOADER_SEED_UNBOUNDED)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
 	    smlm_container_samples smlmicro)
-	add_test(NAME ${name} COMMAND ${name})
+	add_test(NAME ${name} COMMAND ${name} ${case})
 	if(seed)
 		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
-		    "FAIL test_grown_class: .*changed_classes\\.c:[0-9]+")
+		    "FAIL ${case}: .*changed_classes\\.c:[0-9]+")
 	endif()
 endforeach()
 if(SMLM_SANITIZE)
-	set_tests_properties(test_run_seed_one_slot test_changed_classes
-	    test_changed_classes_seed_unbounded PROPERTIES
+	set_tests_properties(${class_seed_tests} PROPERTIES
 	    ENVIRONMENT "${sanitizer_env}")
 endif()
 

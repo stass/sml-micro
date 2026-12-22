@@ -44,8 +44,9 @@ module Apps
   CRC_AT = 28
   DIRECTORY_AT = 32
   RECORD_BYTES = 12
-  CLASS_BYTES = 16
   STACK_AT = 4
+  COUNTS_AT = 16
+  MEMORY_AT = 20
 
   Answer = Data.define(:status, :stdout, :stderr)
 
@@ -73,23 +74,6 @@ module Apps
 
   def class_table_at(bytes)
     u32(bytes, records(bytes).find { bytes[_1, 2].unpack1("v") == KIND_CLASSES } + 4)
-  end
-
-  # The image with its one class stated twice: the table grows by an entry,
-  # and every section after it moves.
-  def two_classes(bytes)
-    table = class_table_at(bytes)
-    records(bytes).each do |at|
-      if bytes[at, 2].unpack1("v") == KIND_CLASSES
-        bytes = with_u32(bytes, at + 8, 2 * CLASS_BYTES)
-      elsif u32(bytes, at + 4) > table
-        bytes = with_u32(bytes, at + 4, u32(bytes, at + 4) + CLASS_BYTES)
-      end
-    end
-    bytes = with_u32(bytes, TOTAL_AT, u32(bytes, TOTAL_AT) + CLASS_BYTES)
-    bytes = bytes[0...CLASS_COUNT_AT] + [2].pack("v") + bytes[CLASS_COUNT_AT + 2..]
-    entry = bytes[table, CLASS_BYTES]
-    sealed(bytes[0...table] + entry + bytes[table..])
   end
 
   class Suite
@@ -177,6 +161,63 @@ module Apps
       check("a grant of 1", Apps.run(tool("test/engine_runner"), good, "1", "0"), 4, /\A#{stuck} a step costs more/, "")
     end
 
+    # A [[process]] table of the list program, whose main runs on this memory.
+    def process(name, start:, heap: 32_768, rest: "")
+      <<~TOML
+        [[process]]
+        name = "#{name}"
+        entry = "main"
+        start = #{start}
+        stack_bytes = 8192
+        heap_space_bytes = #{heap}
+        scratch_bytes = 4096
+        #{rest}
+      TOML
+    end
+
+    def of_classes(name, *tables)
+      manifest = File.join(@output, "#{name}.toml")
+      File.write(manifest, tables.join("\n"))
+      built(manifest, File.join(@bench, "list", "list.sml"), name)
+    end
+
+    # Classes of entries of their own, one a function another entry calls and
+    # one that calls in tail position: each process returns its entry's value,
+    # in the order of the started classes.
+    def several_entries
+      source = File.join(@output, "entries.sml")
+      File.write(source, <<~SML)
+        fun count (n : int, sum : int) = if n = 0 then sum else count (n - 1, sum + n)
+        fun low () = count (4, 0)
+        structure Log = struct fun high () = low () + 100 fun tail () = high () end
+        fun main () = low () + Log.high ()
+      SML
+      entries = %w[Log.tail low main Log.high]
+      tables = entries.each_with_index.map do |entry, at|
+        process("p#{at}", start: 1).sub('"main"', "\"#{entry}\"")
+      end
+      manifest = File.join(@output, "entries.toml")
+      File.write(manifest, [process("spare", start: 0, rest: "slots = 2"), *tables].join("\n"))
+      image = built(manifest, source, "entries") or return
+      check("several entries", Apps.run(tool("test/engine_runner"), image, "7", "0"), 0,
+            [110, 10, 120, 110].map { "returned #{format("%08x", _1)}\n" }.join, "")
+    end
+
+    # Classes of several processes in both memories beside a spawned one: all
+    # that start run to their ends, numbered past no empty slot, and what no
+    # engine holds is not loaded.
+    def several_classes
+      spawned = process("spare", start: 0, rest: "slots = 3\nmemory = \"fast\"")
+      started = process("pair", start: 2, rest: "memory = \"fast\"")
+      runs = of_classes("classes", spawned, started, process("one", start: 1)) or return
+      check("several classes", Apps.run(tool("smlm"), runs), 0, "", "")
+      short = of_classes("short", spawned, started, process("small", start: 1, heap: 16)) or return
+      check("the third process short of heap", Apps.run(tool("smlm"), short), FAULTED, "",
+            "smlm: #{short}: process 2 ended by a fault: heap_limit\n")
+      many = of_classes("many", started, process("many", start: 0, heap: 1 << 20, rest: "slots = 65535")) or return
+      check("slots past any engine", Apps.run(tool("smlm"), many), REFUSED, "", /the images need more memory than one engine holds/)
+    end
+
     def other_answers(good)
       no_progress(good)
       trees = File.join(@bench, "binary-trees")
@@ -185,16 +226,15 @@ module Apps
             "smlm: #{full}: process 0 ended by a fault: heap_limit\n")
 
       bytes = File.binread(good)
-      two = Apps.two_classes(bytes)
-      check("two classes", Apps.run(tool("smlm"), written("two", two)), 0, "", "")
+      several_entries
+      several_classes
       table = Apps.class_table_at(bytes)
-      short = written("short", Apps.sealed(Apps.with_u32(two, table + CLASS_BYTES + 8, 16)))
-      check("two classes, the second short of heap", Apps.run(tool("smlm"), short), FAULTED, "",
-            "smlm: #{short}: process 1 ended by a fault: heap_limit\n")
       large = Apps.sealed(Apps.with_u32(bytes, table + STACK_AT, 1 << 31))
       check("2 GiB", Apps.run(tool("smlm"), written("large", large)), REFUSED, "", /not loaded: its processes need a block of 2 GiB or more/)
       { [0, 9999] => "entry_function_missing, process class 0", [STACK_AT, 4] => "entry_frame_exceeds_stack, process class 0",
-        [STACK_AT, 6] => "class_size_misaligned, process class 0", [8, 0] => "class_size_zero, process class 0" }.each do |(at, value), rule|
+        [STACK_AT, 6] => "class_size_misaligned, process class 0", [8, 0] => "class_size_zero, process class 0",
+        [COUNTS_AT, 1] => "class_slots_zero, process class 0", [COUNTS_AT, 1 | 2 << 16] => "class_started_and_spawned, process class 0",
+        [MEMORY_AT, 3] => "class_memory_unknown, process class 0" }.each do |(at, value), rule|
         broken = written("broken", Apps.sealed(Apps.with_u32(bytes, table + at, value)))
         check("a class with #{value} at #{at}", Apps.run(tool("smlm-verify"), "app", broken), 1, /refused: #{rule}/, "")
         check("smlm on it", Apps.run(tool("smlm"), broken), REFUSED, "", /refused: #{rule}/)

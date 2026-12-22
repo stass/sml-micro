@@ -203,7 +203,7 @@ class_of(const smlm_process_vector_t *p, uint32_t entry)
 {
 	return ((smlm_class_t){ .entry = entry,
 	    .stack_bytes = p->stack_words * (uint32_t)sizeof(uint32_t),
-	    .heap_space_bytes = HEAP_BYTES });
+	    .heap_space_bytes = HEAP_BYTES, SMLM_STARTS(1) });
 }
 
 /* The image of program v with count classes, in memory of its own. */
@@ -336,6 +336,103 @@ test_several_classes(smlm_unit_t *unit)
 		before = stack;
 	}
 	SMLM_CHECK(unit, !smlm_engine_ended(f.e, 0, 3, &end, &stack));
+	fixture_free(&f);
+	free(image.bytes);
+}
+
+/*
+ * Classes of several slots: the started ones have their processes numbered
+ * first, each in a block of its class's memory, and all run to their ends; the
+ * slots of the spawned one are reserved, and the scheduler has none of them.
+ */
+static void
+test_classes_of_slots(smlm_unit_t *unit)
+{
+	const uint32_t entry = yield_process()->entry;
+	smlm_class_t classes[] = {
+		class_of(yield_process(), entry),
+		class_of(yield_process(), entry),
+		class_of(yield_process(), entry),
+	};
+	const smlm_sched_rotation_t *rotation;
+	const uint8_t *arena;
+	const uint32_t *stack;
+	smlm_container_t container;
+	smlm_process_block_t b;
+	smlm_sections_t sections;
+	smlm_demand_t demand;
+	smlm_call_t end;
+	size_t stride;
+	fixture_t f;
+	image_t image;
+
+	/* A spawned class of three slots, then two classes of processes. */
+	classes[0].start = 0;
+	classes[0].slots = 3;
+	classes[0].memory = SMLM_IMAGE_PROCESS_MEMORY_FAST;
+	classes[1].start = classes[1].slots = 2;
+	classes[2].start = classes[2].slots = 3;
+	classes[2].memory = SMLM_IMAGE_PROCESS_MEMORY_FAST;
+	SMLM_CHECK(unit, smlm_process_block(&classes[0], &b));
+	stride = (b.bytes + SMLM_ARENA_ALIGN - 1) / SMLM_ARENA_ALIGN *
+	    SMLM_ARENA_ALIGN;
+
+	fixture_init(unit, &f, 0);
+	image = app_image_with(7, classes, 3);
+	SMLM_CHECK_EQ(unit, smlm_container_read(image.bytes, image.size,
+	    &container), SMLM_CONTAINER_ACCEPTED);
+	sections = smlm_image_sections(&container);
+	SMLM_CHECK_EQ(unit, smlm_load_demand(&sections, &demand), SMLM_OK);
+	SMLM_CHECK(unit, demand.fast == 6 * stride);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_engine_processes(f.e, 0), 5);
+	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
+	rotation = &smlm_engine_scheduler(f.e)->apps[0].slots;
+	SMLM_CHECK_EQ(unit, rotation->count, 5);
+	SMLM_CHECK_EQ(unit, rotation->ready_count, 5);
+	SMLM_CHECK_EQ(unit, rotation->ready[0], 0x1F);
+	SMLM_CHECK_EQ(unit, smlm_run(f.e, 1000, SMLM_NEVER).reason,
+	    SMLM_RUN_IDLE);
+	/* The blocks of the spawned class are the first of the FAST arena. */
+	arena = f.fast + 3 * stride + b.stack_at;
+	for (uint32_t p = 0; p < 5; p++) {
+		SMLM_CHECK(unit, smlm_engine_ended(f.e, 0, p, &end, &stack));
+		SMLM_CHECK(unit, end.result == SMLM_ISA_RESULT_RETURNED &&
+		    end.words == 1 && stack[0] == 7);
+		if (p >= 2)
+			SMLM_CHECK(unit, (const uint8_t *)stack ==
+			    arena + (p - 2) * stride);
+		else
+			SMLM_CHECK(unit, (const uint8_t *)stack > f.normal &&
+			    (const uint8_t *)stack < f.normal + ARENA_BYTES);
+	}
+	SMLM_CHECK(unit, !smlm_engine_ended(f.e, 0, 5, &end, &stack));
+	fixture_free(&f);
+	free(image.bytes);
+}
+
+/*
+ * An app of spawned classes alone has no process to run: it is loaded, and the
+ * engine is idle.
+ */
+static void
+test_spawned_alone(smlm_unit_t *unit)
+{
+	smlm_class_t c = class_of(yield_process(), yield_process()->entry);
+	smlm_result_t r;
+	fixture_t f;
+	image_t image;
+
+	c.start = 0;
+	c.slots = 2;
+	fixture_init(unit, &f, 0);
+	image = app_image_with(7, &c, 1);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_engine_processes(f.e, 0), 0);
+	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
+	r = smlm_run(f.e, 1000, SMLM_NEVER);
+	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
+	SMLM_CHECK_EQ(unit, r.spent, 0);
 	fixture_free(&f);
 	free(image.bytes);
 }
@@ -1026,6 +1123,8 @@ test_worker_stopped(smlm_unit_t *unit)
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_runs_after_start),
 	SMLM_UNIT_CASE(test_several_classes),
+	SMLM_UNIT_CASE(test_classes_of_slots),
+	SMLM_UNIT_CASE(test_spawned_alone),
 	SMLM_UNIT_CASE(test_grants_preempt),
 	SMLM_UNIT_CASE(test_stop),
 	SMLM_UNIT_CASE(test_deadline),

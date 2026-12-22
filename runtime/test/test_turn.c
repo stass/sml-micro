@@ -167,7 +167,7 @@ loop_image(uint32_t count, uint8_t out[SMLM_SAMPLE_MAX])
 	};
 	static const uint8_t table[] = { 0, 0, 0, 2 };
 	const smlm_class_t class = { .entry = 0, .stack_bytes = 64,
-	    .heap_space_bytes = 64 };
+	    .heap_space_bytes = 64, SMLM_STARTS(1) };
 
 	return (smlm_sample_app(code, sizeof(code), table, sizeof(table),
 	    &class, 1, out));

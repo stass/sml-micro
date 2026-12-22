@@ -67,21 +67,56 @@ let manifest =
 let build_app ?(source = "fun main () = 7\n") manifest =
   run [ ("app.toml", manifest); ("p.sml", source) ] [ "build"; "app.toml"; "p.sml"; "p.img" ]
 
-(* An app's image is the image of its source with the class the manifest
-   states: its count in the header, its figures, little-endian, in the
+(* An app's image is the image of its source with the classes the manifest
+   states: their count in the header, their figures, little-endian, in the
    quota section. *)
-let app_states_its_class () =
-  match (build_app manifest).output with
+let states_table ?source manifest ~count table =
+  let outcome = build_app ?source manifest in
+  match outcome.output with
   | Image { sources; image; _ } ->
     Alcotest.(check (list string)) "sources" [ "app.toml"; "p.sml" ] sources;
-    let at field = String.get_uint8 image.contents field in
-    Alcotest.(check int) "classes" 1 (at 24);
-    let table = "\000\000\000\000\000\004\000\000\000\016\000\000\064\000\000\000" in
+    Alcotest.(check int) "classes" count (String.get_uint8 image.contents 24);
+    let bytes = String.length table in
     Alcotest.(check bool) "the table" true
       (List.exists
-         (fun start -> String.equal table (String.sub image.contents start 16))
-         (List.init ((String.length image.contents / 4) - 3) (fun word -> 4 * word)))
-  | Nothing | File _ -> Alcotest.fail "no image to write"
+         (fun start -> String.equal table (String.sub image.contents start bytes))
+         (List.init (((String.length image.contents - bytes) / 4) + 1) (fun word -> 4 * word)))
+  | Nothing | File _ -> Alcotest.failf "no image to write: %s" outcome.stderr
+
+let row ~entry ~stack ~start ~slots ~memory =
+  let bytes = Bytes.create 24 in
+  List.iteri
+    (fun word value -> Bytes.set_int32_le bytes (4 * word) (Int32.of_int value))
+    [ entry; stack; 4096; 64; start lor (slots lsl 16); memory ];
+  Bytes.to_string bytes
+
+let app_states_its_class () =
+  states_table manifest ~count:1 (row ~entry:0 ~stack:1024 ~start:1 ~slots:1 ~memory:2)
+
+let class_table ?(rest = "") ~name ~entry ~start stack =
+  Printf.sprintf
+    "[[process]]\nname = %S\nentry = %S\nstart = %d\nstack_bytes = %d\n\
+     heap_space_bytes = 4096\nscratch_bytes = 64\n%s"
+    name entry start stack rest
+
+(* Classes of entries of their own, of one entry twice, compiled once,
+   and of two entries whose code is equal but not merged, being written in two
+   places; a started class, the default of
+   slots, and a spawned one; both memories. *)
+let app_states_its_classes () =
+  states_table ~count:5
+    ~source:
+      "fun main () = 7\nstructure Log = struct fun run () = 8 fun again () = 8 end\n"
+    (class_table ~name:"a" ~entry:"main" ~start:2 1024
+    ^ class_table ~name:"b" ~entry:"Log.run" ~start:0 512 ~rest:"slots = 3\nmemory = \"fast\"\n"
+    ^ class_table ~name:"c" ~entry:"main" ~start:1 256 ~rest:"slots = 1\nmemory = \"normal\"\n"
+    ^ class_table ~name:"d" ~entry:"Log.again" ~start:65535 256
+    ^ class_table ~name:"e" ~entry:"Log.run" ~start:0 256 ~rest:"slots = 65535\n")
+    (row ~entry:0 ~stack:1024 ~start:2 ~slots:2 ~memory:2
+    ^ row ~entry:1 ~stack:512 ~start:0 ~slots:3 ~memory:1
+    ^ row ~entry:0 ~stack:256 ~start:1 ~slots:1 ~memory:2
+    ^ row ~entry:2 ~stack:256 ~start:65535 ~slots:65535 ~memory:2
+    ^ row ~entry:1 ~stack:256 ~start:0 ~slots:65535 ~memory:2)
 
 let swapped ~from ~into =
   let at =
@@ -100,8 +135,11 @@ let manifests_refused () =
       check_no_write outcome;
       check_outcome ~status:1 ~stdout:""
         ~stderr:("smlmc build: the manifest: " ^ reason ^ "\n") outcome)
-    [ ("", "this smlmc takes one [[process]] table");
-      (manifest ^ manifest, "this smlmc takes one [[process]] table");
+    [ ("", "the manifest has no [[process]] table");
+      ("process = []\n", "the manifest has no [[process]] table");
+      (manifest ^ manifest, "[[process]] name: two classes are named sum");
+      (manifest ^ class_table ~name:"b" ~entry:"main" ~start:1 6,
+       "[[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes, in table 2 of 2");
       ("[app]\nid = \"a\"\n" ^ manifest, "app: this smlmc takes no table or key but [[process]]");
       (manifest ^ "mailbox_bytes = 64\n",
        "[[process]] mailbox_bytes: this smlmc does not take the key");
@@ -109,8 +147,20 @@ let manifests_refused () =
        "[[process]] \\027[2J: this smlmc does not take the key");
       (swapped ~from:"stack_bytes = 1024\n" ~into:"",
        "[[process]] has no key stack_bytes, which has no default");
-      (swapped ~from:"start = 1" ~into:"start = 2",
-       "[[process]] start: this smlmc builds a class that starts one process, start = 1");
+      (swapped ~from:"start = 1\n" ~into:"",
+       "[[process]] has no key start, which has no default");
+      (swapped ~from:"start = 1" ~into:"start = 65536",
+       "[[process]] start is not from 0 to 65535");
+      (swapped ~from:"start = 1" ~into:"start = -1",
+       "[[process]] start is not from 0 to 65535");
+      (swapped ~from:"start = 1" ~into:"start = 0",
+       "[[process]] has no key slots, which a class with start = 0 states");
+      (swapped ~from:"start = 1" ~into:"start = 0\nslots = 0",
+       "[[process]] slots is not from 1 to 65535");
+      (swapped ~from:"start = 1" ~into:"start = 1\nslots = 2",
+       "[[process]] slots is 2 and start is 1: a class starts a process in every slot, or with start = 0 in none");
+      (manifest ^ "memory = \"dma\"\n", "[[process]] memory is not \"normal\" or \"fast\"");
+      (manifest ^ "memory = 1\n", "[[process]] memory is not a string");
       (swapped ~from:"1024" ~into:"0",
        "[[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (swapped ~from:"4096" ~into:"4294967296",
@@ -122,9 +172,14 @@ let manifests_refused () =
        "not TOML: 99999999999999999999 is not an integer within the supported range");
       (swapped ~from:"\"main\"" ~into:"\"main ()\"",
        "[[process]] entry is not the name of a function") ];
+  let with_stack stack_bytes =
+    List.map
+      (fun (stated : Manifest.process_class) -> { stated with stack_bytes })
+      (Result.get_ok (Manifest.read manifest))
+  in
   let source = "fun main () = 7\n" in
   (match Driver.app Driver.chosen ~path:"p.sml" source
-           ~manifest:{ (Result.get_ok (Manifest.read manifest)) with stack_bytes = 0 } with
+           ~manifest:(with_stack 0) with
    | Error (Refused messages) ->
      Alcotest.(check (list string)) "a stack below the entry's frame"
        [ "process class sum: stack_bytes is 0, and the frame of its entry function alone needs 4" ]
@@ -141,7 +196,7 @@ let manifests_refused () =
   let built options stack_bytes =
     match
       Driver.app options ~path:"p.sml" held
-        ~manifest:{ (Result.get_ok (Manifest.read manifest)) with stack_bytes }
+        ~manifest:(with_stack stack_bytes)
     with
     | Ok _ -> true
     | Error (Refused _) -> false
@@ -172,7 +227,7 @@ let any_manifest_answered () =
   answered (String.concat "." (List.init (Manifest.max_bytes / 2) (fun _ -> "a")));
   let words =
     [| "["; "]"; "[["; "]]"; "{"; "}"; "="; "."; ","; "\n"; "\""; "\"\"\""; "'"; "'''"; "\\";
-       "#"; "process"; "name"; "entry"; "start"; "stack_bytes"; "a"; "0x"; "1"; "-"; "1e9";
+       "#"; "process"; "name"; "entry"; "start"; "slots"; "memory"; "\"fast\""; "stack_bytes"; "a"; "0x"; "1"; "-"; "1e9";
        "true"; "inf"; "1979-05-27"; "T07:32:00Z"; "\\u00"; "\255"; "\000"; " " |]
   in
   let random = Random.State.make [| 83 |] in
@@ -1297,6 +1352,7 @@ let () =
     [ ( "cli",
         [ Alcotest.test_case "stub names its item" `Quick stub_names_its_item;
           Alcotest.test_case "an app states its class" `Quick app_states_its_class;
+          Alcotest.test_case "an app states its classes" `Quick app_states_its_classes;
           Alcotest.test_case "manifests refused" `Quick manifests_refused;
           Alcotest.test_case "any manifest is answered" `Quick any_manifest_answered;
           Alcotest.test_case "region limits" `Quick region_limits;

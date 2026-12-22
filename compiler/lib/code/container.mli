@@ -7,9 +7,14 @@
     writes. *)
 
 (** A process class as an image states it: the function ID of its entry, and
-    the bytes of the stack, the heap space and the scratch of its process. *)
+    the processes that start with the app, its slots, the memory its blocks lie
+    in, and the bytes of the stack, the heap space and the scratch of each
+    process. *)
 type process_class = {
   entry : int;
+  start : int;
+  slots : int;
+  memory : Image.process_memory;
   stack_bytes : int;
   heap_space_bytes : int;
   scratch_bytes : int;

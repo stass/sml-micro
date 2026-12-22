@@ -69,8 +69,7 @@ bool		smlm_engine_layout(const smlm_config_t *cfg, size_t limit,
  * What one load asks of the arenas, in bytes, which the funnel rounds up
  * to SMLM_ARENA_ALIGN: a block it keeps in FAST and one in NORMAL, and
  * admission's working memory in NORMAL, which it holds for the call alone.
- * The block in FAST is for the processes of that memory class: no image
- * names it, so smlm_load() asks for none.
+ * The block in FAST is for the processes of the classes that name it.
  */
 typedef struct smlm_demand smlm_demand_t;
 
@@ -116,8 +115,9 @@ struct smlm_grant {
  * What a load admits into its app slot: the admitted code, which lies in
  * the blocks of its grant or in the image; and the app's processes, count
  * slots at slots, each with its process started, with the words of their
- * ready bits at ready, all in the blocks.  An app whose image has no class
- * has a count of 0 and no slot.
+ * ready bits at ready, all in the blocks.  The empty slots of spawned classes
+ * follow the count, with room for their bits, and the engine reads none.  An
+ * app whose image has no started class has a count of 0.
  */
 typedef struct smlm_admitted smlm_admitted_t;
 
@@ -170,7 +170,7 @@ smlm_ring_t	*smlm_engine_ring(smlm_engine_t *e, uint32_t queue);
 /* The admitted code of the app in slot, or NULL when the slot holds none. */
 const smlm_code_t *smlm_engine_app(const smlm_engine_t *e, uint32_t slot);
 
-/* The count of processes of the app in slot, 0 when the slot holds none. */
+/* The count of processes started in the app in slot, 0 when it holds none. */
 uint32_t	smlm_engine_processes(const smlm_engine_t *e, uint32_t slot);
 
 /*
@@ -178,8 +178,8 @@ uint32_t	smlm_engine_processes(const smlm_engine_t *e, uint32_t slot);
  * the call of the interpreter that ended it in *end and its stack in *stack,
  * whose first end->words words a RET of the entry frame returned: the stopgap
  * through which a host test reads what a body computed, since no other way
- * lets a host learn of an app's end.  An app's processes are numbered in the
- * order of its image's classes.
+ * lets a host learn of an app's end.  An app's processes are numbered class by
+ * class, in the order of its image's started classes.
  */
 bool		smlm_engine_ended(const smlm_engine_t *e, uint32_t slot,
     uint32_t process, smlm_call_t *end, const uint32_t **stack);

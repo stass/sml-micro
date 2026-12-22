@@ -1,0 +1,9 @@
+item(id: :app_without_started_class, title: "An app whose classes are all spawned is built and loaded, and never runs", severity: :low) {
+  body(text: """
+    A manifest whose every [[process]] has start = 0 is valid by spec/budget, spec/image and
+    compiler/lib/driver/manifest.ml. No process of such an app ever starts, since spawn runs in a
+    process of the app, so smlm ends with 0 in silence, having done nothing. A build diagnostic
+    would say so. It widens a refusal, so it is the owner's choice between that, a warning, and
+    nothing. An image with no class at all stays valid: the private runners' images have none.
+    """).
+}

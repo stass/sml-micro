@@ -424,14 +424,15 @@ let choices_of options instances first ~refused : Listing.choices =
         refused;
   }
 
-(* The program [text] compiled from [entry].  [classes] gives the process
-   classes of an emitted program, or refuses it as a stage does.  The program
+(* The program [text] compiled from [entries].  [classes] gives the process
+   classes of an emitted program from the function ID of each entry, or refuses
+   it as a stage does.  The program
    as written is lowered and put to every check first, whatever the options, so
    no choice changes a verdict on the source. *)
-let compiled options ~entry ~classes ~path text =
+let compiled options ~entries ~classes ~path text =
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
-  let mono = settled (Mono.program names (written elaborated) [ entry ]) in
+  let mono = settled (Mono.program names (written elaborated) entries) in
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted = lowered authority expansion mono in
   let written = lazy (source options names mono accepted) in
@@ -458,7 +459,9 @@ let compiled options ~entry ~classes ~path text =
     in
     let constants = placed_constants shapes assigned in
     let emitted = emitted build layout shapes constants assigned in
-    let classes = classes emitted in
+    let classes =
+      classes emitted (List.map emitted.function_id (Core_check.program core).entries)
+    in
     {
       assigned;
       emitted;
@@ -489,34 +492,29 @@ let caught run =
       Error (Internal what)
 
 let program options ~path text =
-  caught (fun () -> compiled options ~entry ~classes:(fun _ -> []) ~path text)
-
-(* The function of an app's one entry, the first root, which is emitted
-   first. *)
-let entry_function = 0
-
-(* The words of the entry function's frame. *)
-let entry_frame (emitted : Emit.program) =
-  (List.nth emitted.functions entry_function).code.last_slot + 1
+  caught (fun () -> compiled options ~entries:[ entry ] ~classes:(fun _ _ -> []) ~path text)
 
 let app options ~(manifest : Manifest.t) ~path text =
-  let classes emitted =
-    let frame = 4 * entry_frame emitted in
-    if manifest.stack_bytes < frame then
+  let class_of (emitted : Emit.program) (stated : Manifest.process_class) entry =
+    let frame = 4 * ((List.nth emitted.functions entry).code.last_slot + 1) in
+    if stated.stack_bytes < frame then
       refuse
         (Printf.sprintf
            "process class %s: stack_bytes is %d, and the frame of its entry function alone needs %d"
-           manifest.name manifest.stack_bytes frame);
-    [
-      {
-        Container.entry = entry_function;
-        stack_bytes = manifest.stack_bytes;
-        heap_space_bytes = manifest.heap_space_bytes;
-        scratch_bytes = manifest.scratch_bytes;
-      };
-    ]
+           stated.name stated.stack_bytes frame);
+    {
+      Container.entry;
+      start = stated.start;
+      slots = stated.slots;
+      memory = stated.memory;
+      stack_bytes = stated.stack_bytes;
+      heap_space_bytes = stated.heap_space_bytes;
+      scratch_bytes = stated.scratch_bytes;
+    }
   in
-  caught (fun () -> compiled options ~entry:manifest.entry ~classes ~path text)
+  let entries = List.map (fun (stated : Manifest.process_class) -> stated.entry) manifest in
+  let classes emitted ids = List.map2 (class_of emitted) manifest ids in
+  caught (fun () -> compiled options ~entries ~classes ~path text)
 
 let gives_code t = t.gives_code
 let instances t = t.instances

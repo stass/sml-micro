@@ -40,6 +40,9 @@ let put image ~base (field : Image.field) value =
 
 type process_class = {
   entry : int;
+  start : int;
+  slots : int;
+  memory : Image.process_memory;
   stack_bytes : int;
   heap_space_bytes : int;
   scratch_bytes : int;
@@ -49,12 +52,15 @@ type process_class = {
 let class_table classes =
   let table = Bytes.make (List.length classes * Image.process_class_size) '\000' in
   List.iteri
-    (fun index { entry; stack_bytes; heap_space_bytes; scratch_bytes } ->
+    (fun index { entry; start; slots; memory; stack_bytes; heap_space_bytes; scratch_bytes } ->
       let put = put table ~base:(index * Image.process_class_size) in
       put Image.process_class_entry entry;
       put Image.process_class_stack_bytes stack_bytes;
       put Image.process_class_heap_space_bytes heap_space_bytes;
-      put Image.process_class_scratch_bytes scratch_bytes)
+      put Image.process_class_scratch_bytes scratch_bytes;
+      put Image.process_class_start start;
+      put Image.process_class_slots slots;
+      put Image.process_class_memory (Image.process_memory_info memory).id)
     classes;
   Bytes.to_string table
 

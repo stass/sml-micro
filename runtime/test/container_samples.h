@@ -123,6 +123,10 @@ smlm_sample_t	smlm_sample_image(const uint8_t *code, uint32_t code_bytes,
 size_t	smlm_sample_program(const uint8_t *code, size_t code_bytes,
     const uint8_t *table, size_t table_bytes, uint8_t out[SMLM_SAMPLE_MAX]);
 
+/* The figures of a class that starts n processes in NORMAL memory. */
+#define	SMLM_STARTS(n)							\
+	.start = (n), .slots = (n), .memory = SMLM_IMAGE_PROCESS_MEMORY_NORMAL
+
 /* The most process classes smlm_sample_app() lays out. */
 #define	SMLM_SAMPLE_CLASSES	4
 

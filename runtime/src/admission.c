@@ -129,7 +129,7 @@ struct smlm_decoded {
 
 static bool	classes_admitted(const smlm_sections_t *sections,
     const smlm_code_t *code, smlm_refusal_t *refusal);
-static bool	refuse_class_size(smlm_refusal_t *refusal, uint32_t index,
+static bool	class_breaks(const smlm_class_t *c,
     smlm_image_class_table_rule_t rule);
 static smlm_image_constant_rule_t constant_breach(const smlm_code_t *code,
     uint32_t at, uint32_t *next);
@@ -390,7 +390,7 @@ bool
 smlm_class_table_stated(const smlm_sections_t *sections,
     smlm_refusal_t *refusal)
 {
-	uint32_t index;
+	uint32_t index, rule;
 	smlm_class_t c;
 
 	/* The header's count is below 2^16; a larger one is refused as unequal. */
@@ -401,31 +401,45 @@ smlm_class_table_stated(const smlm_sections_t *sections,
 		    SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_TABLE_SIZE } };
 		return (false);
 	}
-	for (index = 0; index < sections->class_count; index++) {
-		c = smlm_class_at(sections, index);
-		if ((c.stack_bytes | c.heap_space_bytes | c.scratch_bytes) %
-		    SMLM_IMAGE_WORD_BYTES != 0)
-			return (refuse_class_size(refusal, index,
-			    SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_SIZE_MISALIGNED));
-	}
-	for (index = 0; index < sections->class_count; index++) {
-		c = smlm_class_at(sections, index);
-		if (c.stack_bytes == 0 || c.heap_space_bytes == 0)
-			return (refuse_class_size(refusal, index,
-			    SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_SIZE_ZERO));
+	for (rule = SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_TABLE_SIZE + 1;
+	    rule <= SMLM_IMAGE_CLASS_TABLE_RULE_COUNT; rule++) {
+		for (index = 0; index < sections->class_count; index++) {
+			c = smlm_class_at(sections, index);
+			if (!class_breaks(&c,
+			    (smlm_image_class_table_rule_t)rule))
+				continue;
+			*refusal = (smlm_refusal_t){
+			    .kind = SMLM_REFUSAL_CLASS_TABLE, .class_table = {
+			    .rule = (smlm_image_class_table_rule_t)rule,
+			    .names_class = true, .class_index = index } };
+			return (false);
+		}
 	}
 	return (true);
 }
 
-/* Refuses the class at index by rule, and returns false. */
+/* Whether class c breaks rule, one of those on a class alone. */
 static bool
-refuse_class_size(smlm_refusal_t *refusal, uint32_t index,
-    smlm_image_class_table_rule_t rule)
+class_breaks(const smlm_class_t *c, smlm_image_class_table_rule_t rule)
 {
-	*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_CLASS_TABLE,
-	    .class_table = { .rule = rule, .names_class = true,
-	    .class_index = index } };
-	return (false);
+	switch (rule) {
+	case SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_TABLE_SIZE:
+		return (false);
+	case SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_SIZE_MISALIGNED:
+		return ((c->stack_bytes | c->heap_space_bytes |
+		    c->scratch_bytes) % SMLM_IMAGE_WORD_BYTES != 0);
+	case SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_SIZE_ZERO:
+		return (c->stack_bytes == 0 || c->heap_space_bytes == 0);
+	case SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_SLOTS_ZERO:
+		return (c->slots == 0);
+	case SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_STARTED_AND_SPAWNED:
+		return (c->start != 0 && c->start != c->slots);
+	case SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_MEMORY_UNKNOWN:
+		return (c->memory != SMLM_IMAGE_PROCESS_MEMORY_FAST &&
+		    c->memory != SMLM_IMAGE_PROCESS_MEMORY_NORMAL);
+	}
+	/* A rule this build does not know is broken. */
+	return (true);
 }
 
 smlm_class_t
@@ -444,6 +458,12 @@ smlm_class_at(const smlm_sections_t *sections, uint32_t index)
 	    SMLM_IMAGE_WORD_BYTES),
 	    .scratch_bytes = smlm_load_le(at +
 	    SMLM_IMAGE_PROCESS_CLASS_SCRATCH_BYTES_OFFSET,
+	    SMLM_IMAGE_WORD_BYTES),
+	    .start = smlm_load_le(at + SMLM_IMAGE_PROCESS_CLASS_START_OFFSET,
+	    SMLM_IMAGE_PROCESS_CLASS_START_SIZE),
+	    .slots = smlm_load_le(at + SMLM_IMAGE_PROCESS_CLASS_SLOTS_OFFSET,
+	    SMLM_IMAGE_PROCESS_CLASS_SLOTS_SIZE),
+	    .memory = smlm_load_le(at + SMLM_IMAGE_PROCESS_CLASS_MEMORY_OFFSET,
 	    SMLM_IMAGE_WORD_BYTES) });
 }
 

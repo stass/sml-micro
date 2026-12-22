@@ -1059,11 +1059,11 @@ class TestImage < Minitest::Test
   # ---- part 8: the table of process classes ----------------------------------
 
   CLASS_KIND = 6
-  GOOD_CLASS = { entry: 0, stack_bytes: 64, heap_space_bytes: 4096, scratch_bytes: 0 }.freeze
+  GOOD_CLASS = { entry: 0, stack_bytes: 64, heap_space_bytes: 4096, scratch_bytes: 0, start: 1, slots: 1, memory: 2 }.freeze
 
   # cases/base.dl with a quota section of `bytes` that holds `classes`,
   # `count` of them counted by the header.
-  def class_text(classes, count: classes.size, bytes: 16 * classes.size)
+  def class_text(classes, count: classes.size, bytes: 24 * classes.size)
     rows = classes.each_with_index.map do |c, x|
       "class_entry(image: :classes, index: #{x}, #{c.map { |k, v| "#{k}: #{v}" }.join(", ")})."
     end
@@ -1096,18 +1096,20 @@ class TestImage < Minitest::Test
   end
 
   def test_class_table_rules
-    assert_equal [[1, :class_table_size, :section], [2, :class_size_misaligned, :class], [3, :class_size_zero, :class]],
+    assert_equal [[1, :class_table_size, :section], [2, :class_size_misaligned, :class], [3, :class_size_zero, :class],
+                  [4, :class_slots_zero, :class], [5, :class_started_and_spawned, :class], [6, :class_memory_unknown, :class]],
                  db.check!.rows(:class_table_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
   end
 
   def test_class_tables_admitted
-    [[], [GOOD_CLASS], [GOOD_CLASS, GOOD_CLASS.merge(entry: 7, scratch_bytes: 4)]].each do |classes|
+    [[], [GOOD_CLASS], [GOOD_CLASS, GOOD_CLASS.merge(entry: 7, scratch_bytes: 4)],
+     [GOOD_CLASS.merge(start: 65_535, slots: 65_535, memory: 1), GOOD_CLASS.merge(start: 0, slots: 3)]].each do |classes|
       assert_equal [[], [], true], class_verdict(classes)
     end
   end
 
   def test_class_table_size
-    [{ count: 0 }, { count: 2 }, { bytes: 15 }, { bytes: 20 }, { bytes: 0 }].each do |fault|
+    [{ count: 0 }, { count: 2 }, { bytes: 16 }, { bytes: 23 }, { bytes: 28 }, { bytes: 0 }].each do |fault|
       assert_equal [[:class_table_size], [:class_table_size], false], class_verdict([GOOD_CLASS], **fault), fault
     end
   end
@@ -1121,6 +1123,16 @@ class TestImage < Minitest::Test
     %i[stack_bytes heap_space_bytes].each do |size|
       assert_equal [[:class_size_zero, 1], [:class_size_zero], false],
                    class_verdict([GOOD_CLASS, GOOD_CLASS.merge(size => 0)]), size
+    end
+  end
+
+  # The figures of the processes, each in the second of two classes.
+  def test_class_processes
+    { { start: 0, slots: 0 } => :class_slots_zero, { slots: 2 } => :class_started_and_spawned,
+      { start: 2 } => :class_started_and_spawned, { memory: 0 } => :class_memory_unknown,
+      { memory: 3 } => :class_memory_unknown }.each do |fault, rule|
+      assert_equal [[rule, 1], [rule], false],
+                   class_verdict([GOOD_CLASS, GOOD_CLASS.merge(fault)]), fault
     end
   end
 

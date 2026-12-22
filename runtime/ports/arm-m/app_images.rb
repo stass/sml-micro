@@ -28,7 +28,8 @@ module AppImages
   Program = Data.define(:dir, :stem, :count, :manifest, :ends)
   Built = Data.define(:name, :image, :word)
 
-  RETURNED = /\Areturned (?<word>\h{8})\n\z/
+  # One line for each process that started, alike.
+  RETURNED = /\Areturned (?<word>\h{8})\n(?:returned \k<word>\n)*\z/
   FAULTED = /\Afaulted \d+\n\z/
   # The first runs again in the test's other cases, so it is the quickest.
   PROGRAMS = [
@@ -36,6 +37,8 @@ module AppImages
     Program.new('richards', 'richards', 1, 'app.toml', RETURNED),
     Program.new('binary-trees', 'binary_trees', 10, 'app.toml', RETURNED)
   ].freeze
+  # The first program as two processes of one class, beside a class that starts none.
+  CLASSES = Program.new('list', 'list', 1, 'classes.toml', RETURNED)
   SMALL_HEAP = Program.new('binary-trees', 'binary_trees', 10, 'small_heap.toml', FAULTED)
 
   module_function
@@ -95,7 +98,7 @@ module AppImages
     FileUtils.mkdir_p(tools[:out])
     path = File.join(tools[:out], 'app_images.c')
     FileUtils.rm_f(path)
-    rows = PROGRAMS.map { built(_1, _1.stem, tools) }
+    rows = PROGRAMS.map { built(_1, _1.stem, tools) } << built(CLASSES, 'classes', tools)
     File.write(path, source(rows, built(SMALL_HEAP, 'small_heap', tools)))
   end
 end

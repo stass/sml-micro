@@ -53,7 +53,8 @@ int
 main(int argc, char *argv[])
 {
 	const smlm_class_t app = { .stack_bytes = 1024,
-	    .heap_space_bytes = 256, .scratch_bytes = 64 };
+	    .heap_space_bytes = 256, .scratch_bytes = 64, .start = 3,
+	    .slots = 3, .memory = SMLM_IMAGE_PROCESS_MEMORY_FAST };
 	const smlm_named_sample_t *samples;
 	uint8_t image[SMLM_SAMPLE_MAX];
 	char name[32];

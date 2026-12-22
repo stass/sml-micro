@@ -131,15 +131,15 @@ run_apps(smlm_engine_t *engine, const char *name)
 	    smlm_port_test_fail(name, "run stopped", run.reason));
 }
 
-/* Whether the app in slot returned the word the program did on the host. */
+/* Whether process of the app in slot returned the word it did on the host. */
 static bool
-returned(const smlm_engine_t *engine, uint32_t slot,
+process_returned(const smlm_engine_t *engine, uint32_t slot, uint32_t process,
     const smlm_app_program_t *program)
 {
 	const uint32_t *stack;
 	smlm_call_t end;
 
-	if (!smlm_engine_ended(engine, slot, 0, &end, &stack))
+	if (!smlm_engine_ended(engine, slot, process, &end, &stack))
 		return (smlm_port_test_fail(program->name, "not ended", slot));
 	if (end.result != SMLM_ISA_RESULT_RETURNED)
 		return (smlm_port_test_fail(program->name, "ended by",
@@ -149,6 +149,21 @@ returned(const smlm_engine_t *engine, uint32_t slot,
 		    end.words));
 	return (stack[0] == EXPECTED(program) ||
 	    smlm_port_test_fail(program->name, "returned", stack[0]));
+}
+
+/* Whether every process of the app in slot returned that word. */
+static bool
+returned(const smlm_engine_t *engine, uint32_t slot,
+    const smlm_app_program_t *program)
+{
+	const uint32_t count = smlm_engine_processes(engine, slot);
+
+	if (count == 0)
+		return (smlm_port_test_fail(program->name, "processes", 0));
+	for (uint32_t p = 0; p < count; p++)
+		if (!process_returned(engine, slot, p, program))
+			return (false);
+	return (true);
 }
 
 /* The program alone; what its load took is said once it has returned. */

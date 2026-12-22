@@ -345,8 +345,8 @@ size_engine(const image_t images[], size_t count, smlm_config_t *cfg)
 		err = smlm_load_demand(&images[i].sections, &demand);
 		if (err == SMLM_ERR_MEMORY) {
 			say(images[i].path, "not loaded: its processes need "
-			    "a block of 2 GiB or more, the most references "
-			    "span");
+			    "a block of 2 GiB or more, which no reference "
+			    "spans, or more memory than this host addresses");
 			return (false);
 		}
 		if (err != SMLM_OK) {

@@ -153,13 +153,32 @@ smlm_app_layout(size_t at, uint32_t slots, smlm_app_layout_t *l)
 }
 
 bool
-smlm_app_layout_process(smlm_app_layout_t *l, smlm_memory_class memory,
-    size_t bytes, size_t *at)
+smlm_app_layout_class(smlm_app_layout_t *l, smlm_memory_class memory,
+    size_t bytes, uint32_t slots, smlm_block_run_t *run)
 {
+	size_t at, run_bytes, stride;
+
+	if (ckd_add(&stride, bytes, (size_t)SMLM_ARENA_ALIGN - 1))
+		return (false);
+	stride &= ~((size_t)SMLM_ARENA_ALIGN - 1);
 #ifdef SMLM_PROCESS_BLOCK_SEED_OVERLAP
-	/* Seeded fault: a block's last word is its neighbor's first. */
-	bytes -= sizeof(uint32_t);
+	/* Seeded fault: a block's last words are its neighbor's first. */
+	stride -= SMLM_ARENA_ALIGN;
 #endif
-	return (append(memory == SMLM_MEMORY_FAST ? &l->fast : &l->normal,
-	    bytes, at));
+#ifndef SMLM_PROCESS_BLOCK_SEED_WRAP
+	if (ckd_mul(&run_bytes, stride, slots))
+		return (false);
+#else
+	/* Seeded fault: the product a 32-bit target keeps without the check. */
+	run_bytes = (uint32_t)(stride * slots);
+#endif
+#ifdef SMLM_PROCESS_BLOCK_SEED_SLOT_SHORT
+	/* Seeded fault: one block fewer than the class has slots. */
+	run_bytes -= stride;
+#endif
+	if (!append(memory == SMLM_MEMORY_FAST ? &l->fast : &l->normal,
+	    run_bytes, &at))
+		return (false);
+	*run = (smlm_block_run_t){ .at = at, .stride = stride };
+	return (true);
 }

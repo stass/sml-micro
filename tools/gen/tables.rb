@@ -205,6 +205,7 @@ module Gen
               EnumSource.new(relation: :checker, name: :name),
               EnumSource.new(relation: :constant_rule, name: :name, key: :rank),
               EnumSource.new(relation: :root_map_rule, name: :name, key: :rank),
+              EnumSource.new(relation: :process_memory, name: :name, key: :id),
               EnumSource.new(relation: :class_table_rule, name: :name, key: :rank)],
       layouts: :sized
     ),

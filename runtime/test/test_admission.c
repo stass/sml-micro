@@ -825,23 +825,41 @@ test_class_rules(smlm_unit_t *unit)
 #define	CLASS(r, at)							\
 	{ .kind = SMLM_REFUSAL_CLASS, .class = { .rule =		\
 	    SMLM_ISA_CLASS_RULE_##r, .class_index = (at) } }
+/* The word of an entry's start and slots. */
+#define	SLOTS(start, slots)	((start) | UINT32_C(slots) << 16)
+#define	ONE			SLOTS(1, 1)
 	const struct {
-		uint32_t	 words[8];
+		uint32_t	 words[12];
 		uint32_t	 count;
 		size_t		 bytes;
 		smlm_refusal_t	 want;
 	} samples[] = {
-		{ { 0, 1024, 4, 0 }, 0, 16, TABLE(CLASS_TABLE_SIZE, false, 0) },
-		{ { 0, 1024, 4, 0 }, 2, 16, TABLE(CLASS_TABLE_SIZE, false, 0) },
-		{ { 0, 1024, 4, 0 }, 1, 15, TABLE(CLASS_TABLE_SIZE, false, 0) },
-		{ { 0, 0, 4, 0, 0, 1024, 6, 0 }, 2, 32,
+		{ { 0, 1024, 4, 0, ONE, 2 }, 0, 24,
+		    TABLE(CLASS_TABLE_SIZE, false, 0) },
+		{ { 0, 1024, 4, 0, ONE, 2 }, 2, 24,
+		    TABLE(CLASS_TABLE_SIZE, false, 0) },
+		{ { 0, 1024, 4, 0, ONE, 2 }, 1, 23,
+		    TABLE(CLASS_TABLE_SIZE, false, 0) },
+		{ { 0, 0, 4, 0, ONE, 2, 0, 1024, 6, 0, ONE, 2 }, 2, 48,
 		    TABLE(CLASS_SIZE_MISALIGNED, true, 1) },
-		{ { 0, 1024, 4, 0, 0, 1024, 0, 0 }, 2, 32,
+		{ { 0, 1024, 4, 0, 0, 2, 0, 1024, 0, 0, ONE, 2 }, 2, 48,
 		    TABLE(CLASS_SIZE_ZERO, true, 1) },
-		{ { 0, 1024, 4, 0, UINT32_MAX, 4, 4, 0 }, 2, 32,
-		    CLASS(ENTRY_FUNCTION_MISSING, 1) },
-		{ { 0, 4, 4, 0 }, 1, 16, CLASS(ENTRY_FRAME_EXCEEDS_STACK, 0) },
+		{ { 0, 1024, 4, 0, SLOTS(1, 2), 2, 0, 1024, 4, 0, 0, 2 }, 2, 48,
+		    TABLE(CLASS_SLOTS_ZERO, true, 1) },
+		{ { 0, 1024, 4, 0, ONE, 3, 0, 1024, 4, 0, SLOTS(1, 2), 2 }, 2,
+		    48, TABLE(CLASS_STARTED_AND_SPAWNED, true, 1) },
+		{ { 0, 1024, 4, 0, SLOTS(0, 65535), 1, 0, 1024, 4, 0, ONE, 3 },
+		    2, 48, TABLE(CLASS_MEMORY_UNKNOWN, true, 1) },
+		{ { 0, 1024, 4, 0, ONE, 0 }, 1, 24,
+		    TABLE(CLASS_MEMORY_UNKNOWN, true, 0) },
+		/* The class rules hold for a spawned class too. */
+		{ { 0, 1024, 4, 0, ONE, 2, UINT32_MAX, 4, 4, 0, SLOTS(0, 1), 1 },
+		    2, 48, CLASS(ENTRY_FUNCTION_MISSING, 1) },
+		{ { 0, 4, 4, 0, ONE, 2 }, 1, 24,
+		    CLASS(ENTRY_FRAME_EXCEEDS_STACK, 0) },
 	};
+#undef ONE
+#undef SLOTS
 #undef CLASS
 #undef TABLE
 	const smlm_vector_t *v = smlm_vector_named("isa/golden/golden");
@@ -849,7 +867,7 @@ test_class_rules(smlm_unit_t *unit)
 	const smlm_code_t *code;
 	smlm_refusal_t refusal;
 	smlm_sections_t sections;
-	uint8_t rows[32], bad_table[4] = { 1, 0, 0, 0 };
+	uint8_t rows[48], bad_table[4] = { 1, 0, 0, 0 };
 	uint8_t *scratch;
 	size_t scratch_bytes;
 

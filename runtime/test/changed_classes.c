@@ -8,8 +8,8 @@
  * An image whose class table changes inside a load, after its blocks were
  * reserved: the load is refused, leaves the engine as it was and writes no
  * byte past what it reserved.  The loader is compiled with its call of
- * admission renamed to the one here, which enlarges the stack of the last
- * class, which a start clears, once the code is admitted.
+ * admission renamed to the one here, which writes another image over the one
+ * being loaded once the code is admitted.
  */
 
 #include <stdbool.h>
@@ -27,7 +27,6 @@
 #include "smlmicro.h"
 #include "unit.h"
 
-#define	CLASSES	2
 #define	PATTERN	0xA5
 
 smlm_admission_outcome_t meddling_admit(smlm_isa_role_t role,
@@ -35,12 +34,9 @@ smlm_admission_outcome_t meddling_admit(smlm_isa_role_t role,
     smlm_code_storage_t *storage, const smlm_code_t **code,
     smlm_refusal_t *refusal);
 
-/*
- * The second byte of the last class's stack size in the image, and what to
- * write there.
- */
-static uint8_t *stack_at;
-static uint8_t grown;
+/* The image being loaded, and the one of as many bytes to write over it. */
+static uint8_t loaded[SMLM_SAMPLE_MAX];
+static uint8_t changed[SMLM_SAMPLE_MAX];
 
 smlm_admission_outcome_t
 meddling_admit(smlm_isa_role_t role, const smlm_sections_t *sections,
@@ -50,7 +46,7 @@ meddling_admit(smlm_isa_role_t role, const smlm_sections_t *sections,
 	smlm_admission_outcome_t outcome = smlm_admit(role, sections, scratch,
 	    scratch_bytes, storage, code, refusal);
 
-	*stack_at = grown;
+	memcpy(loaded, changed, sizeof(loaded));
 	return (outcome);
 }
 
@@ -65,70 +61,152 @@ alarm(void *ctx SMLM_UNUSED, uint64_t at SMLM_UNUSED)
 {
 }
 
-static void
-test_grown_class(smlm_unit_t *unit)
+/* A class of one slot in memory, started or not, with the least heap. */
+static smlm_class_t
+class_in(smlm_image_process_memory_t memory, uint32_t start,
+    uint32_t stack_bytes)
+{
+	return ((smlm_class_t){ .stack_bytes = stack_bytes,
+	    .heap_space_bytes = 64, .start = start, .slots = 1,
+	    .memory = memory });
+}
+
+/* Writes the image of one instruction and two classes to out. */
+static size_t
+image_of(const smlm_class_t *first, const smlm_class_t *last,
+    uint8_t out[SMLM_SAMPLE_MAX])
 {
 	/* RET r0,1 */
 	static const uint8_t code[] = { 0x01, SMLM_ISA_OPCODE_RET };
 	static const uint8_t table[] = { 0, 0, 0, 0 };
-	static const smlm_class_t classes[CLASSES] = {
-		{ .stack_bytes = 64, .heap_space_bytes = 64 },
-		{ .stack_bytes = 64, .heap_space_bytes = 64 },
-	};
+	const smlm_class_t classes[] = { *first, *last };
+
+	return (smlm_sample_app(code, sizeof(code), table, sizeof(table),
+	    classes, 2, out));
+}
+
+/* Whether the bytes from from to the end of an arena are untouched. */
+static bool
+untouched(const smlm_arena_t *arena, size_t from)
+{
+	const uint8_t *bytes = arena->base;
+
+	for (size_t i = from; i < arena->bytes; i++)
+		if (bytes[i] != PATTERN)
+			return (false);
+	return (from < arena->bytes);
+}
+
+/*
+ * A load of an image whose last class is before, and becomes after inside the
+ * load, is refused with nothing written past its reservation; and the image
+ * that keeps its table is then loaded into the same engine.
+ */
+static void
+check_change(smlm_unit_t *unit, smlm_class_t before, smlm_class_t after)
+{
+	const smlm_class_t first =
+	    class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 64);
 	const smlm_port_t port = { .now = now, .alarm = alarm,
 	    .tick_hz = 1000000 };
-	/* Far more than the image takes, so that a larger stack fits too. */
-	const smlm_config_t cfg = { .apps = 1, .normal_bytes = 1u << 14 };
-	uint8_t bytes[SMLM_SAMPLE_MAX];
-	smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
+	/* Far more than the image takes, so that what is added fits too. */
+	const smlm_config_t cfg = { .apps = 1, .fast_bytes = 1u << 17,
+	    .normal_bytes = 1u << 14 };
+	smlm_arena_t arenas[] = {
+		{ .memory_class = SMLM_MEMORY_NORMAL },
+		{ .memory_class = SMLM_MEMORY_FAST },
+	};
+	smlm_image_t image = { .bytes = loaded };
 	smlm_container_t container;
-	smlm_image_t image = { .bytes = bytes };
-	smlm_layout_t layout;
 	smlm_sections_t sections;
 	smlm_demand_t demand;
-	size_t past;
+	smlm_layout_t layout;
 	smlm_engine_t *e;
 	uint8_t *tables;
 
-	image.size = smlm_sample_app(code, sizeof(code), table, sizeof(table),
-	    classes, CLASSES, bytes);
-	SMLM_CHECK_EQ(unit, smlm_container_read(bytes, image.size, &container),
-	    SMLM_CONTAINER_ACCEPTED);
+	image.size = image_of(&first, &before, loaded);
+	SMLM_CHECK(unit, image_of(&first, &after, changed) == image.size);
+	SMLM_CHECK_EQ(unit, smlm_container_read(loaded, image.size,
+	    &container), SMLM_CONTAINER_ACCEPTED);
 	sections = smlm_image_sections(&container);
 	SMLM_CHECK_EQ(unit, smlm_load_demand(&sections, &demand), SMLM_OK);
-	stack_at = bytes + (sections.classes - bytes) +
-	    (CLASSES - 1) * SMLM_IMAGE_PROCESS_CLASS_SIZE +
-	    SMLM_IMAGE_PROCESS_CLASS_STACK_BYTES_OFFSET + 1;
-	SMLM_CHECK_EQ(unit, *stack_at, 0);
-	SMLM_CHECK_EQ(unit, smlm_size_arenas(&arena, 1, &cfg), SMLM_OK);
-	arena.base = smlm_unit_alloc(arena.bytes);
-	memset(arena.base, PATTERN, arena.bytes);
-	SMLM_CHECK_EQ(unit, smlm_init(&e, &arena, 1, &cfg, &port), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_size_arenas(arenas, 2, &cfg), SMLM_OK);
+	for (size_t i = 0; i < 2; i++) {
+		arenas[i].base = smlm_unit_alloc(arenas[i].bytes);
+		memset(arenas[i].base, PATTERN, arenas[i].bytes);
+	}
+	SMLM_CHECK_EQ(unit, smlm_init(&e, arenas, 2, &cfg, &port), SMLM_OK);
 	SMLM_CHECK(unit, smlm_engine_layout(&cfg, SIZE_MAX, &layout));
 	tables = smlm_unit_alloc(layout.tables_end);
-	memcpy(tables, arena.base, layout.tables_end);
+	memcpy(tables, arenas[0].base, layout.tables_end);
 
-	/* 8 KiB more: past the blocks and admission's working memory. */
-	grown = 0x20;
-	past = layout.tables_end + demand.normal + demand.scratch +
-	    2 * SMLM_ARENA_ALIGN;
-	SMLM_CHECK(unit, past + 1024 < arena.bytes);
 	SMLM_CHECK_EQ(unit, smlm_load(e, &image, NULL, NULL), SMLM_ERR_IMAGE);
-	SMLM_CHECK(unit, memcmp(tables, arena.base, layout.tables_end) == 0);
-	for (size_t i = past; i < arena.bytes; i++)
-		SMLM_CHECK_EQ(unit, ((const uint8_t *)arena.base)[i], PATTERN);
+	SMLM_CHECK(unit,
+	    memcmp(tables, arenas[0].base, layout.tables_end) == 0);
+	SMLM_CHECK(unit, untouched(&arenas[0], layout.tables_end +
+	    demand.normal + demand.scratch + 2 * SMLM_ARENA_ALIGN));
+	SMLM_CHECK(unit, untouched(&arenas[1],
+	    demand.fast + SMLM_ARENA_ALIGN));
 
-	/* The same image, unchanged inside its load, is loaded. */
-	*stack_at = 0;
-	grown = 0;
+	(void)image_of(&first, &before, loaded);
+	memcpy(changed, loaded, sizeof(changed));
 	SMLM_CHECK_EQ(unit, smlm_load(e, &image, NULL, NULL), SMLM_OK);
-	SMLM_CHECK_EQ(unit, smlm_engine_processes(e, 0), CLASSES);
+	SMLM_CHECK_EQ(unit, smlm_engine_processes(e, 0), 1 + before.start);
 	free(tables);
-	free(arena.base);
+	for (size_t i = 0; i < 2; i++)
+		free(arenas[i].base);
+}
+
+/* A larger stack, which a start clears, past what either arena reserved. */
+static void
+test_grown_class(smlm_unit_t *unit)
+{
+	check_change(unit, class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 64),
+	    class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 8192));
+}
+
+static void
+test_grown_fast_class(smlm_unit_t *unit)
+{
+	check_change(unit, class_in(SMLM_IMAGE_PROCESS_MEMORY_FAST, 1, 64),
+	    class_in(SMLM_IMAGE_PROCESS_MEMORY_FAST, 1, 8192));
+}
+
+/*
+ * One large block that becomes many small ones: they fit the bytes reserved
+ * for it, and their slots pass the table of slots.
+ */
+static void
+test_split_class(smlm_unit_t *unit)
+{
+	smlm_class_t many = class_in(SMLM_IMAGE_PROCESS_MEMORY_FAST, 1, 64);
+
+	many.start = many.slots = 40;
+	check_change(unit, class_in(SMLM_IMAGE_PROCESS_MEMORY_FAST, 1,
+	    100000), many);
+}
+
+/*
+ * A spawned class that becomes started has no slot counted for its process,
+ * and a started one that becomes spawned leaves a counted slot without one.
+ */
+static void
+test_changed_start(smlm_unit_t *unit)
+{
+	const smlm_class_t spawned =
+	    class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 0, 64);
+	const smlm_class_t started =
+	    class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 64);
+
+	check_change(unit, spawned, started);
+	check_change(unit, started, spawned);
 }
 
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_grown_class),
+	SMLM_UNIT_CASE(test_grown_fast_class),
+	SMLM_UNIT_CASE(test_split_class),
+	SMLM_UNIT_CASE(test_changed_start),
 };
 
 int

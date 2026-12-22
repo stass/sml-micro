@@ -8,8 +8,8 @@
  * The memory of processes: the block of one, where its records, its stack
  * and its object memory lie in one contiguous run of bytes, from the sizes
  * its class states; and the layout of an app's processes, whose blocks lie
- * one after another in the memory of their classes, behind the app's table
- * of process slots.
+ * one after another, class by class, in the memory each class names, behind
+ * the app's table of process slots.
  */
 
 #ifndef SMLM_PROCESS_BLOCK_H
@@ -90,7 +90,7 @@ struct smlm_process_slot {
 /*
  * Where the processes of an app lie in the blocks its load takes: the table of
  * their slots and the words that hold a ready bit for each, in the NORMAL
- * block; then the block of each process, in the block of its memory class.
+ * block; then the blocks of each class, in the block of its memory class.
  * normal and fast are the bytes laid out so far.
  */
 typedef struct smlm_app_layout smlm_app_layout_t;
@@ -111,13 +111,25 @@ bool		smlm_app_layout(size_t at, uint32_t slots,
     smlm_app_layout_t *l);
 
 /*
- * Lays out the block of the app's next process, of bytes bytes, in memory
- * class memory, FAST or NORMAL, and sets *at to its offset in the load's block
- * of that class: a multiple of SMLM_ARENA_ALIGN at or past the end of every
- * block before it.  Returns false, with *l and *at unchanged, when the size
- * passes the target's.
+ * The blocks of a class: the first at offset at of the load's block of its
+ * memory class, and each stride bytes after the one before it, both multiples
+ * of SMLM_ARENA_ALIGN.
  */
-bool		smlm_app_layout_process(smlm_app_layout_t *l,
-    smlm_memory_class memory, size_t bytes, size_t *at);
+typedef struct smlm_block_run smlm_block_run_t;
+
+struct smlm_block_run {
+	size_t	at;
+	size_t	stride;
+};
+
+/*
+ * Lays out the run of the app's next class, slots blocks of bytes bytes each,
+ * in memory class memory, FAST or NORMAL, past the end of every run before it.
+ * The work is the same for any count of slots.  Returns false, with *l and
+ * *run unchanged, when the size passes the target's.
+ */
+bool		smlm_app_layout_class(smlm_app_layout_t *l,
+    smlm_memory_class memory, size_t bytes, uint32_t slots,
+    smlm_block_run_t *run);
 
 #endif

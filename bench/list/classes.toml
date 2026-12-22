@@ -1,0 +1,20 @@
+# Two processes that run the benchmark side by side in fast memory, behind the
+# reserved slot of a class that starts none.
+[[process]]
+name = "spare"
+entry = "main"
+start = 0
+slots = 1
+memory = "fast"
+stack_bytes = 1024
+heap_space_bytes = 1024
+scratch_bytes = 0
+
+[[process]]
+name = "pair"
+entry = "main"
+start = 2
+memory = "fast"
+stack_bytes = 4096
+heap_space_bytes = 16384
+scratch_bytes = 1024

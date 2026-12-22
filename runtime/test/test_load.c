@@ -116,10 +116,11 @@ fixture_init(smlm_unit_t *unit, fixture_t *f, smlm_config_t cfg)
 	*f = (fixture_t){ .cfg = cfg };
 	SMLM_CHECK(unit, smlm_engine_layout(&cfg, SIZE_MAX, &f->layout));
 	SMLM_CHECK(unit, f->layout.tables_end <= TABLES_MAX);
-	f->normal = smlm_unit_alloc(smlm_required(&cfg, SMLM_MEMORY_NORMAL));
-	arena = (smlm_arena_t){ .base = f->normal,
-	    .bytes = smlm_required(&cfg, SMLM_MEMORY_NORMAL),
-	    .memory_class = SMLM_MEMORY_NORMAL };
+	/* With no FAST arena, NORMAL holds that share as well. */
+	arena = (smlm_arena_t){ .memory_class = SMLM_MEMORY_NORMAL };
+	SMLM_CHECK_EQ(unit, smlm_size_arenas(&arena, 1, &cfg), SMLM_OK);
+	f->normal = smlm_unit_alloc(arena.bytes);
+	arena.base = f->normal;
 	SMLM_CHECK_EQ(unit, smlm_init(&f->e, &arena, 1, &cfg, &port),
 	    SMLM_OK);
 }
@@ -512,29 +513,62 @@ static void
 test_load_class_refusals(smlm_unit_t *unit)
 {
 	const smlm_class_t good = { .stack_bytes = SMLM_APP_STACK,
-	    .heap_space_bytes = 64 };
+	    .heap_space_bytes = 64, SMLM_STARTS(1) };
+/* The figures of n of slots processes started, in the memory class memory. */
+#define	COUNTS(n, slots_, memory_)					\
+	.start = (n), .slots = (slots_), .memory = (memory_)
+#define	NORMAL	SMLM_IMAGE_PROCESS_MEMORY_NORMAL
+#define	FAST	SMLM_IMAGE_PROCESS_MEMORY_FAST
 	const struct {
 		smlm_class_t	 classes[2];
 		size_t		 count;
 		smlm_err	 want;
 	} cases[] = {
-		{ { { 1, SMLM_APP_STACK, 64, 0 } }, 1, SMLM_ERR_IMAGE },
-		{ { { UINT32_MAX, SMLM_APP_STACK, 64, 0 } }, 1,
+		{ { { 1, SMLM_APP_STACK, 64, 0, SMLM_STARTS(1) } }, 1,
 		    SMLM_ERR_IMAGE },
-		{ { { 0, 6, 64, 0 } }, 1, SMLM_ERR_IMAGE },
-		{ { { 0, SMLM_APP_STACK, 66, 0 } }, 1, SMLM_ERR_IMAGE },
-		{ { { 0, SMLM_APP_STACK, 64, 1 } }, 1, SMLM_ERR_IMAGE },
-		{ { { 0, 0, 64, 0 } }, 1, SMLM_ERR_IMAGE },
-		{ { { 0, SMLM_APP_STACK, 0, 0 } }, 1, SMLM_ERR_IMAGE },
-		{ { good, { 0, SMLM_APP_STACK, 0, 0 } }, 2, SMLM_ERR_IMAGE },
-		{ { good, { 1, SMLM_APP_STACK, 64, 0 } }, 2, SMLM_ERR_IMAGE },
-		{ { good, { 0, SMLM_APP_STACK, 1u << 20, 0 } }, 2,
+		{ { { UINT32_MAX, SMLM_APP_STACK, 64, 0, SMLM_STARTS(1) } }, 1,
+		    SMLM_ERR_IMAGE },
+		{ { { 0, 6, 64, 0, SMLM_STARTS(1) } }, 1, SMLM_ERR_IMAGE },
+		{ { { 0, SMLM_APP_STACK, 66, 0, SMLM_STARTS(1) } }, 1,
+		    SMLM_ERR_IMAGE },
+		{ { { 0, SMLM_APP_STACK, 64, 1, SMLM_STARTS(1) } }, 1,
+		    SMLM_ERR_IMAGE },
+		{ { { 0, 0, 64, 0, SMLM_STARTS(1) } }, 1, SMLM_ERR_IMAGE },
+		{ { { 0, SMLM_APP_STACK, 0, 0, SMLM_STARTS(1) } }, 1,
+		    SMLM_ERR_IMAGE },
+		{ { good, { 0, SMLM_APP_STACK, 0, 0, SMLM_STARTS(1) } }, 2,
+		    SMLM_ERR_IMAGE },
+		{ { good, { 1, SMLM_APP_STACK, 64, 0, SMLM_STARTS(1) } }, 2,
+		    SMLM_ERR_IMAGE },
+		{ { good, { 0, SMLM_APP_STACK, 1u << 20, 0, SMLM_STARTS(1) } }, 2,
 		    SMLM_ERR_MEMORY },
-		{ { { 0, UINT32_MAX - 3, UINT32_MAX - 3, UINT32_MAX - 3 } },
-		    1, SMLM_ERR_MEMORY },
-		{ { { 0, SMLM_APP_STACK, 1u << 20, 0 } }, 1,
+		{ { { 0, UINT32_MAX - 3, UINT32_MAX - 3, UINT32_MAX - 3,
+		    SMLM_STARTS(1) } }, 1, SMLM_ERR_MEMORY },
+		{ { { 0, SMLM_APP_STACK, 1u << 20, 0, SMLM_STARTS(1) } }, 1,
 		    SMLM_ERR_MEMORY },
+		/* No slot; some slots started; a memory class of no process. */
+		{ { good, { 0, SMLM_APP_STACK, 64, 0,
+		    COUNTS(0, 0, NORMAL) } }, 2, SMLM_ERR_IMAGE },
+		{ { good, { 0, SMLM_APP_STACK, 64, 0,
+		    COUNTS(1, 2, NORMAL) } }, 2, SMLM_ERR_IMAGE },
+		{ { good, { 0, SMLM_APP_STACK, 64, 0,
+		    COUNTS(2, 1, NORMAL) } }, 2, SMLM_ERR_IMAGE },
+		{ { good, { 0, SMLM_APP_STACK, 64, 0,
+		    COUNTS(1, 1, 0) } }, 2, SMLM_ERR_IMAGE },
+		{ { good, { 0, SMLM_APP_STACK, 64, 0,
+		    COUNTS(1, 1, 3) } }, 2, SMLM_ERR_IMAGE },
+		/* More slots than the share holds, started and spawned. */
+		{ { { 0, SMLM_APP_STACK, 64, 0,
+		    COUNTS(65535, 65535, NORMAL) } }, 1, SMLM_ERR_MEMORY },
+		{ { good, { 0, SMLM_APP_STACK, 64, 0,
+		    COUNTS(0, 65535, NORMAL) } }, 2, SMLM_ERR_MEMORY },
+		/* The engine has no share of FAST. */
+		{ { { 0, SMLM_APP_STACK, 64, 0,
+		    COUNTS(1, 1, FAST) } }, 1, SMLM_ERR_MEMORY },
 	};
+#undef COUNTS
+#undef NORMAL
+#undef FAST
 	smlm_config_t cfg = small_config();
 	image_t image;
 
@@ -555,6 +589,67 @@ test_load_class_refusals(smlm_unit_t *unit)
 }
 
 /*
+ * The blocks of a class whose bytes, slots times a block of 2^17, are 2^32: no
+ * load states less, whatever the width of a size.
+ */
+static void
+test_slots_times_block(smlm_unit_t *unit)
+{
+	const size_t bytes = (size_t)1 << 17;
+	smlm_class_t c = { .stack_bytes = SMLM_APP_STACK,
+	    .heap_space_bytes = 64, SMLM_STARTS(1u << 15) };
+	smlm_process_block_t b;
+	smlm_container_t container;
+	smlm_sections_t sections;
+	smlm_demand_t demand;
+	image_t image;
+	smlm_err err;
+
+	SMLM_CHECK(unit, smlm_process_block(&c, &b));
+	c.stack_bytes += (uint32_t)(bytes - b.bytes);
+	SMLM_CHECK(unit, smlm_process_block(&c, &b) && b.bytes == bytes);
+	image = app(&c, 1);
+	SMLM_CHECK_EQ(unit, smlm_container_read(image.bytes, image.size,
+	    &container), SMLM_CONTAINER_ACCEPTED);
+	sections = smlm_image_sections(&container);
+	err = smlm_load_demand(&sections, &demand);
+	SMLM_CHECK(unit, err == SMLM_ERR_MEMORY ||
+	    (err == SMLM_OK && demand.normal / c.slots >= bytes));
+	free(image.bytes);
+}
+
+/*
+ * The FAST share holds the blocks of the classes that name it, and one
+ * alignment unit less refuses the load, whatever NORMAL has left.
+ */
+static void
+test_fast_share(smlm_unit_t *unit)
+{
+	const smlm_class_t classes[] = {
+		{ .stack_bytes = SMLM_APP_STACK, .heap_space_bytes = 64,
+		    .start = 2, .slots = 2,
+		    .memory = SMLM_IMAGE_PROCESS_MEMORY_FAST },
+		{ .stack_bytes = SMLM_APP_STACK, .heap_space_bytes = 64,
+		    .slots = 1, .memory = SMLM_IMAGE_PROCESS_MEMORY_FAST },
+	};
+	image_t image = app(classes, 2);
+	smlm_config_t cfg = small_config();
+	smlm_process_block_t b;
+	fixture_t f;
+
+	SMLM_CHECK(unit, smlm_process_block(&classes[0], &b));
+	cfg.normal_bytes += 8192;
+	cfg.fast_bytes = (uint32_t)(3 * round_up(b.bytes));
+	fixture_init(unit, &f, cfg);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_engine_processes(f.e, 0), 2);
+	fixture_free(&f);
+	cfg.fast_bytes -= SMLM_ARENA_ALIGN;
+	check_fails(unit, cfg, 0, &image, SMLM_ERR_MEMORY);
+	free(image.bytes);
+}
+
+/*
  * The processes' blocks are reserved with the rest, whole or not at all: the
  * exact share holds them, one alignment unit less refuses the load and leaves
  * nothing.  Two apps' blocks lie apart, and nothing of the image is
@@ -565,9 +660,12 @@ test_load_reserves_processes(smlm_unit_t *unit)
 {
 	const smlm_class_t classes[] = {
 		{ .stack_bytes = SMLM_APP_STACK,
-		    .heap_space_bytes = 1026 * 4, .scratch_bytes = 33 * 4 },
-		{ .stack_bytes = SMLM_APP_STACK + 4, .heap_space_bytes = 4 },
-		{ .stack_bytes = SMLM_APP_STACK, .heap_space_bytes = 64 },
+		    .heap_space_bytes = 1026 * 4, .scratch_bytes = 33 * 4,
+		    SMLM_STARTS(1) },
+		{ .stack_bytes = SMLM_APP_STACK + 4, .heap_space_bytes = 4,
+		    SMLM_STARTS(2) },
+		{ .stack_bytes = SMLM_APP_STACK, .heap_space_bytes = 64,
+		    .slots = 3, .memory = SMLM_IMAGE_PROCESS_MEMORY_NORMAL },
 	};
 	image_t image = app(classes, 3);
 	smlm_app_layout_t l;
@@ -575,13 +673,14 @@ test_load_reserves_processes(smlm_unit_t *unit)
 	smlm_process_block_t b;
 	uint8_t *copy;
 	fixture_t f;
-	size_t at, kept;
+	smlm_block_run_t run;
+	size_t kept;
 
-	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 3, &l));
+	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 6, &l));
 	for (size_t i = 0; i < 3; i++)
 		SMLM_CHECK(unit, smlm_process_block(&classes[i], &b) &&
-		    smlm_app_layout_process(&l, SMLM_MEMORY_NORMAL, b.bytes,
-		    &at));
+		    smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL, b.bytes,
+		    classes[i].slots, &run));
 	kept = round_up(l.normal);
 	cfg.normal_bytes = (uint32_t)(2 * kept + scratch(SMALL));
 	copy = smlm_unit_alloc(image.size);
@@ -683,6 +782,8 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_process_block_parts),
 	SMLM_UNIT_CASE(test_process_block_limit),
 	SMLM_UNIT_CASE(test_load_class_refusals),
+	SMLM_UNIT_CASE(test_slots_times_block),
+	SMLM_UNIT_CASE(test_fast_share),
 	SMLM_UNIT_CASE(test_load_reserves_processes),
 	SMLM_UNIT_CASE(test_load_failures_leave_nothing),
 	SMLM_UNIT_CASE(test_load_share_is_exact),

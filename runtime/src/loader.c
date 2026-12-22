@@ -21,12 +21,18 @@
  * This build offers no policy, no catalog and no imports: an
  * image that needs a section past what it
  * loads (engine.h, smlm_loads_section) is refused as unsupported, never
- * loaded without it.  An app has a process for each process class of its
- * image: the load reserves the block each class states the sizes of
- * (process_block.h), object memory included, with the rest in the NORMAL
- * block, and starts each process in its own, ready for smlm_start().  How many
- * classes an image has is its own statement, bounded by what its processes
- * leave of the engine's shares.
+ * loaded without it.  Each process class of the image
+ * states its slots and the sizes of a process: the load reserves a block for
+ * every slot (process_block.h), object memory included, with the rest, in the
+ * memory class the process class names, and starts a process in each slot of
+ * the started classes, ready for smlm_start().  How many
+ * slots an image has is its own statement, bounded by the engine's shares
+ * before the load does work for each.
+ *
+ * The slots of the started classes come first, class by class in the order of
+ * the table, and those of the spawned ones follow in the same way: the
+ * scheduler learns of the first alone, so an empty slot is in none of its
+ * searches.
  */
 
 #include <stdbool.h>
@@ -45,30 +51,34 @@
 
 /*
  * What admission reads, and the layout of the app's processes: tables, the
- * bytes of the NORMAL block before them; and end, the bytes of the grant they
- * end at, as reserved.
+ * bytes of the NORMAL block before them; slots, how many slots its classes
+ * have, and started, how many of them start; and end, the bytes of the grant
+ * they end at, as reserved.
  */
 typedef struct load {
 	smlm_sections_t		 sections;
 	size_t			 tables;
+	uint32_t		 slots;
+	uint32_t		 started;
 	smlm_app_layout_t	 end;
 } load_t;
 
 /*
- * The next process of a layout: its class, its block, and where that lies, at
- * bytes into the grant's block of the memory class.
+ * The next class of a layout: the class, the block of each of its processes,
+ * and where those lie in the grant's block of the memory class.
  */
 typedef struct placed {
 	smlm_class_t		 class;
 	smlm_process_block_t	 block;
 	smlm_memory_class	 memory;
-	size_t			 at;
+	smlm_block_run_t	 run;
 } placed_t;
 
 static smlm_err	admit_into(void *ctx, const smlm_grant_t *grant,
     smlm_admitted_t *out);
 static bool	place(const smlm_sections_t *sections, uint32_t index,
     smlm_app_layout_t *l, placed_t *out);
+static uint32_t	started_slots(const smlm_class_t *c);
 static smlm_err	plan(load_t *load, smlm_demand_t *demand);
 static size_t	round_up(size_t bytes);
 static smlm_err	start_processes(const load_t *load,
@@ -138,27 +148,42 @@ admit_into(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 	return (SMLM_ERR_MEMORY);
 }
 
+/* The slots of class c a process starts in with the app: all, or none. */
+static uint32_t
+started_slots(const smlm_class_t *c)
+{
+	return (c->start != 0 ? c->slots : 0);
+}
+
 /*
- * Lays out the process of class index of sections after those l holds.  An
- * image names no memory class, so every block is in NORMAL.  False when the
- * block, or the layout with it, is too large for any arena.
+ * Lays out the blocks of class index of sections after those l holds, in the
+ * memory class it names.  False when a block, or the layout with them, is too
+ * large for any arena.
  */
 static bool
 place(const smlm_sections_t *sections, uint32_t index, smlm_app_layout_t *l,
     placed_t *out)
 {
 	out->class = smlm_class_at(sections, index);
+#ifndef SMLM_LOADER_SEED_MEMORY_IGNORED
+	out->memory = out->class.memory == SMLM_IMAGE_PROCESS_MEMORY_FAST ?
+	    SMLM_MEMORY_FAST : SMLM_MEMORY_NORMAL;
+#else
+	/* Seeded fault: every block is in NORMAL. */
 	out->memory = SMLM_MEMORY_NORMAL;
-	return (smlm_process_block(&out->class, &out->block) &&
-	    smlm_app_layout_process(l, out->memory, out->block.bytes,
-	    &out->at));
+#endif
+	if (!smlm_process_block(&out->class, &out->block))
+		return (false);
+	return (smlm_app_layout_class(l, out->memory, out->block.bytes,
+	    out->class.slots, &out->run));
 }
 
 /*
- * Starts the app's processes in the blocks plan() laid out in the grant, by
- * the same walk of the class table.  The walk reads each
- * class again, and writes no block that ends past what the load reserved,
- * whatever the bytes of the image have become.
+ * Starts the processes of the started classes in the blocks plan() laid out in
+ * the grant, by the same walk of the class table.  The walk reads each
+ * class again, and writes no block that ends past what the load reserved and
+ * no slot past those plan() counted, whatever the bytes of the image have
+ * become; and it leaves none of those without its process.
  */
 static smlm_err
 start_processes(const load_t *load, const smlm_grant_t *grant,
@@ -167,50 +192,75 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 	const smlm_sections_t *sections = &load->sections;
 	smlm_process_slot_t *slot;
 	uint8_t *base, *normal = grant->normal;
+	uint32_t next = 0;
 	smlm_app_layout_t l;
 	placed_t p;
 
 	if (sections->class_count == 0)
 		return (SMLM_OK);
-	if (!smlm_app_layout(load->tables, sections->class_count, &l))
+	if (!smlm_app_layout(load->tables, load->slots, &l))
 		return (SMLM_ERR_MEMORY);
 	out->slots = (void *)(normal + l.slots_at);
 	out->ready = (void *)(normal + l.ready_at);
-	out->count = sections->class_count;
+#ifndef SMLM_LOADER_SEED_EMPTY_READY
+	out->count = load->started;
+#else
+	/* Seeded fault: the scheduler is given the empty slots as well. */
+	out->count = load->slots;
+#endif
 	for (uint32_t i = 0; i < sections->class_count; i++) {
 		if (!place(sections, i, &l, &p))
 			return (SMLM_ERR_IMAGE);
-#ifndef SMLM_LOADER_SEED_UNBOUNDED
-		/* Seeded fault: without this, a grown class leaves the grant. */
-		if (l.normal > load->end.normal || l.fast > load->end.fast)
+		/*
+		 * Seeded faults: without each of these, a class that grew leaves
+		 * the grant, and one with more slots leaves the slot table.
+		 */
+#ifndef SMLM_LOADER_SEED_UNBOUNDED_NORMAL
+		if (l.normal > load->end.normal)
+			return (SMLM_ERR_IMAGE);
+#endif
+#ifndef SMLM_LOADER_SEED_UNBOUNDED_FAST
+		if (l.fast > load->end.fast)
+			return (SMLM_ERR_IMAGE);
+#endif
+#ifndef SMLM_LOADER_SEED_UNBOUNDED_SLOTS
+		if (started_slots(&p.class) > load->started - next)
 			return (SMLM_ERR_IMAGE);
 #endif
 		base = (p.memory == SMLM_MEMORY_FAST ? (uint8_t *)grant->fast :
-		    normal) + p.at;
+		    normal) + p.run.at;
+		for (uint32_t s = 0; s < started_slots(&p.class); s++) {
 #ifndef SMLM_LOADER_SEED_ONE_SLOT
-		slot = &out->slots[i];
+			slot = &out->slots[next++];
 #else
-		/* Seeded fault: every process is put in the first slot. */
-		slot = out->slots;
+			/* Seeded fault: every process is put in the first slot. */
+			slot = out->slots;
+			next++;
 #endif
-		/* Admission judged the class; the start judges the copy it runs. */
-		if (!smlm_process_block_start(&p.block, base, &p.class,
-		    out->code, &slot->process).started)
-			return (SMLM_ERR_IMAGE);
-		slot->stack = smlm_process_block_stack(&p.block, base);
+			/*
+			 * Admission judged the class; the start judges the
+			 * copy it runs.
+			 */
+			if (!smlm_process_block_start(&p.block, base, &p.class,
+			    out->code, &slot->process).started)
+				return (SMLM_ERR_IMAGE);
+			slot->stack = smlm_process_block_stack(&p.block, base);
+			base += p.run.stride;
+		}
 	}
-	return (SMLM_OK);
+	return (next == load->started ? SMLM_OK : SMLM_ERR_IMAGE);
 }
 
 /*
- * Judges the class table and lays out the block of each class's
- * process, and states in *demand what the whole load takes.
+ * Judges the class table, counts its slots and lays out the blocks of each
+ * class, and states in *demand what the whole load takes.
  */
 static smlm_err
 plan(load_t *load, smlm_demand_t *demand)
 {
 	const smlm_sections_t *sections = &load->sections;
 	smlm_refusal_t refusal;
+	smlm_class_t c;
 	placed_t p;
 
 	if (!smlm_class_table_stated(sections, &refusal))
@@ -229,7 +279,13 @@ plan(load_t *load, smlm_demand_t *demand)
 	if (sections->class_count == 0)
 		return (SMLM_OK);
 	load->tables = demand->normal;
-	if (!smlm_app_layout(load->tables, sections->class_count, &load->end))
+	/* Fewer than 2^16 classes of fewer than 2^16 slots: below 2^32. */
+	for (uint32_t i = 0; i < sections->class_count; i++) {
+		c = smlm_class_at(sections, i);
+		load->slots += c.slots;
+		load->started += started_slots(&c);
+	}
+	if (!smlm_app_layout(load->tables, load->slots, &load->end))
 		return (SMLM_ERR_MEMORY);
 	for (uint32_t i = 0; i < sections->class_count; i++)
 		if (!place(sections, i, &load->end, &p))

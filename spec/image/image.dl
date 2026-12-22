@@ -1092,34 +1092,48 @@ first_figure_refusal(image: i, rule: x) if
 # ---------------------------------------------------------------------------
 # Part 8: the table of process classes, the first table of the quota
 # section. An app has one entry for each class the header counts, and the
-# section holds nothing else, so its size is that of the table. Each
-# class has one process, which starts when the app starts. The sizes are
-# the manifest's (spec/budget, `process`), which gives them no default.
+# section holds nothing else, so its size is that of the table. A class
+# is started, with `start` processes that start when the app does and no
+# further slot, or spawned, with `start` zero and at least one slot. Every
+# figure is the manifest's (spec/budget, `process`), with the default of
+# each key that has one and was left out written in full.
 # ---------------------------------------------------------------------------
 
-layout(name: :process_class, bytes: 16) {
+layout(name: :process_class, bytes: 24) {
   field(name: :entry, offset: 0, size: 4, type: :u32, meaning: "Function ID of the entry function.").
   field(name: :stack_bytes, offset: 4, size: 4, type: :u32, meaning: "Bytes of the frame stack.").
   field(name: :heap_space_bytes, offset: 8, size: 4, type: :u32, meaning: "Bytes of the heap, the word at offset zero that null names included.").
   field(name: :scratch_bytes, offset: 12, size: 4, type: :u32, meaning: "Bytes of the scratch, zero for a class that has none.").
+  field(name: :start, offset: 16, size: 2, type: :u16, meaning: "Processes that start when the app starts: every slot of the class, or zero.").
+  field(name: :slots, offset: 18, size: 2, type: :u16, meaning: "Process slots, each with a block of its own.").
+  field(name: :memory, offset: 20, size: 4, type: :u32, meaning: "Memory class of the blocks: the ID of a process_memory.").
 }
+
+# The memory classes a process block may lie in: DMA is no process's.
+relation process_memory(name: symbol, id: 1..2) lone per name, lone per id.
+process_memory(name: :fast,   id: 1).
+process_memory(name: :normal, id: 2).
 
 # The rules on the table, a part of the header (`rule_part`,
 # stated_figures): tried before anything is reserved, in the order of
 # `rank`, each at the least class that breaks it. The entry function and its
 # frame are the body's (spec/isa, class_rule).
-relation class_table_rule(name: symbol, rank: 1..3, place: place)
+relation class_table_rule(name: symbol, rank: 1..6, place: place)
   lone per name, lone per rank.
 class_table_rule(name: :class_table_size,       rank: 1, place: :section).
 class_table_rule(name: :class_size_misaligned,  rank: 2, place: :class).
 class_table_rule(name: :class_size_zero,        rank: 3, place: :class).
+class_table_rule(name: :class_slots_zero,       rank: 4, place: :class).
+class_table_rule(name: :class_started_and_spawned, rank: 5, place: :class).
+class_table_rule(name: :class_memory_unknown,   rank: 6, place: :class).
 
 # What a case states: the header's count of classes, and the entries whose
 # bytes are not zero, by index.
 relation class_count(image: image, count: 0..65535) lone per image.
 relation class_entry(image: image, index: 0..65535, entry: 0..4294967295,
                      stack_bytes: 0..4294967295, heap_space_bytes: 0..4294967295,
-                     scratch_bytes: 0..4294967295)
+                     scratch_bytes: 0..4294967295, start: 0..65535,
+                     slots: 0..65535, memory: 0..4294967295)
   lone per (image, index).
 forbid class_entry_outside_count if
   class_entry(image: i, index: x), class_count(image: i, count: c), x >= c,
@@ -1150,6 +1164,12 @@ class_table_breach_at(image: i, rule: :class_size_misaligned, index: x) if
   class_size(image: i, index: x, bytes: b), bound(id: :bitmap_word_bits, n: d), b mod (d / 8) != 0.
 class_table_breach_at(image: i, rule: :class_size_zero, index: x) if
   class_size(image: i, index: x, bytes: 0, may_be_zero: 0).
+class_table_breach_at(image: i, rule: :class_slots_zero, index: x) if
+  class_entry(image: i, index: x, slots: 0).
+class_table_breach_at(image: i, rule: :class_started_and_spawned, index: x) if
+  class_entry(image: i, index: x, start: s, slots: n), s > 0, n != s.
+class_table_breach_at(image: i, rule: :class_memory_unknown, index: x) if
+  class_entry(image: i, index: x, memory: m), not process_memory(id: m).
 
 relation first_class_table_refusal(image: image, rule: class_table_rule) lone per image.
 first_class_table_refusal(image: i, rule: n) if

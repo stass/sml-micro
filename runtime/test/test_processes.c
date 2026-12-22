@@ -7,8 +7,8 @@
 /*
  * Several processes of an app, and of several apps, under the engine.
  *
- * A crew is an app of processes of the test's choosing: each a class and the
- * memory class of its block, which no image states.  It is loaded through the
+ * A crew is an app of processes of the test's choosing: each a class of one
+ * slot and the memory class of its block.  It is loaded through the
  * engine's one funnel by a fill of the test's own, laid out and started by the
  * functions the loader uses.  What a process does alone, its end, its stack and
  * the fuel it spends, is what it must do beside every other, whoever ends or
@@ -152,14 +152,17 @@ lay_out(const crew_t *c, smlm_process_block_t blocks[], size_t at[])
 	    smlm_admission_start_words(c->sections.constants_bytes) *
 	    sizeof(uint32_t);
 	smlm_app_layout_t l;
+	smlm_block_run_t run;
 
 	if (c->count > CREW_MAX || !smlm_app_layout(tables, c->count, &l))
 		abort();
-	for (uint32_t i = 0; i < c->count; i++)
+	for (uint32_t i = 0; i < c->count; i++) {
 		if (!smlm_process_block(&c->members[i].class, &blocks[i]) ||
-		    !smlm_app_layout_process(&l, c->members[i].memory,
-		    blocks[i].bytes, &at[i]))
+		    !smlm_app_layout_class(&l, c->members[i].memory,
+		    blocks[i].bytes, 1, &run))
 			abort();
+		at[i] = run.at;
+	}
 	return (l);
 }
 
@@ -677,14 +680,16 @@ static const member_t others[] = {
 /* --------------------------------------------------------------- cases */
 
 /*
- * Blocks of every size lie apart, in order and aligned, behind the tables;
- * and a layout whose size passes the target's is refused whole.
+ * Runs of blocks of every size lie apart, in order and aligned, behind the
+ * tables, and so do the blocks of each; and a layout whose size passes the
+ * target's is refused whole, one block or many making it.
  */
 static void
 test_layout(smlm_unit_t *unit)
 {
-	size_t at, end[2], *past;
+	size_t end[2], *past;
 	smlm_app_layout_t l, before;
+	smlm_block_run_t run;
 
 	for (uint32_t slots = 0; slots < 70; slots++) {
 		SMLM_CHECK(unit, smlm_app_layout(4, slots, &l));
@@ -699,22 +704,31 @@ test_layout(smlm_unit_t *unit)
 	end[1] = 0;
 	for (size_t i = 0; i < 64; i++) {
 		size_t bytes = 200 + 4 * (i % 7);
+		uint32_t slots = 1 + (uint32_t)i % 5;
 		bool fast = i % 3 == 0;
 
 		past = &end[fast];
-		SMLM_CHECK(unit, smlm_app_layout_process(&l, fast ?
-		    SMLM_MEMORY_FAST : SMLM_MEMORY_NORMAL, bytes, &at));
-		SMLM_CHECK(unit, at % SMLM_ARENA_ALIGN == 0);
-		SMLM_CHECK(unit, at >= *past &&
-		    at - *past < SMLM_ARENA_ALIGN);
-		*past = at + bytes;
+		SMLM_CHECK(unit, smlm_app_layout_class(&l, fast ?
+		    SMLM_MEMORY_FAST : SMLM_MEMORY_NORMAL, bytes, slots,
+		    &run));
+		SMLM_CHECK(unit, run.at % SMLM_ARENA_ALIGN == 0 &&
+		    run.stride % SMLM_ARENA_ALIGN == 0);
+		SMLM_CHECK(unit, run.stride >= bytes &&
+		    run.stride - bytes < SMLM_ARENA_ALIGN);
+		SMLM_CHECK(unit, run.at >= *past &&
+		    run.at - *past < SMLM_ARENA_ALIGN);
+		*past = run.at + slots * run.stride;
 		SMLM_CHECK(unit, (fast ? l.fast : l.normal) == *past);
 	}
 	before = l;
-	at = 1;
-	SMLM_CHECK(unit, !smlm_app_layout_process(&l, SMLM_MEMORY_NORMAL,
-	    SIZE_MAX - 8, &at));
-	SMLM_CHECK(unit, at == 1 && memcmp(&l, &before, sizeof(l)) == 0);
+	run.at = 1;
+	SMLM_CHECK(unit, !smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL,
+	    SIZE_MAX - 8, 1, &run));
+	SMLM_CHECK(unit, !smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL,
+	    SIZE_MAX, 1, &run));
+	SMLM_CHECK(unit, !smlm_app_layout_class(&l, SMLM_MEMORY_FAST,
+	    SIZE_MAX / 2 + 1, 2, &run));
+	SMLM_CHECK(unit, run.at == 1 && memcmp(&l, &before, sizeof(l)) == 0);
 	SMLM_CHECK(unit, !smlm_app_layout(SIZE_MAX - 2, 1, &l));
 	SMLM_CHECK(unit, memcmp(&l, &before, sizeof(l)) == 0);
 }

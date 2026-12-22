@@ -197,7 +197,7 @@ scenario(smlm_unit_t *unit, bool sink, uint32_t refuse_at, done_t *done)
 	    .now = 0x2201 };
 	const smlm_class_t class = { .entry = p->entry,
 	    .stack_bytes = p->stack_words * (uint32_t)sizeof(uint32_t),
-	    .heap_space_bytes = 64 };
+	    .heap_space_bytes = 64, SMLM_STARTS(1) };
 	const smlm_event_t event = { .kind = 1, .value = 2 };
 	const smlm_config_t cfg = { .apps = 2, .queues = 1,
 	    .queue_records = 4, .period = 10,

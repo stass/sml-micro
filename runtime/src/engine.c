@@ -28,8 +28,7 @@
  * read and written.
  *
  * An app's processes are its process slots (process_block.h), which its load
- * filled and which the scheduler's rotation of the app numbers as the table
- * does.  The engine enters a process by calling the interpreter on it, and
+ * filled and which the scheduler's rotation of the app numbers alike.  The engine enters a process by calling the interpreter on it, and
  * what the call leaves of it, a stop or a turn's end in the middle of an
  * instruction included, stays in its own block until it is entered again.
  *
