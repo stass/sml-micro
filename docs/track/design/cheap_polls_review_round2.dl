@@ -1,0 +1,51 @@
+item(id: :cheap_polls_review_round2, title: "Polls in place: two contracts of design 11, 13, 14 and 16 are open after the second review", severity: :high) {
+  tag(name: :design).
+  body(text: """
+    records:reviews/2026-12-22-cheap-polls-design-astra-high-round2.md, the second review of the
+    revision that hands a turn its whole quantum and polls in place (design 9, 11, 16). It closes
+    the first review's findings on the payment after a draw and on the selection before a GRANT
+    return, and leaves two rated high. Plan rows M2.11 to M2.13 wait for both.
+
+    High:
+    - The alarm rule is stated two ways. Design 11 ("Clock and alarm" and its invariant) and
+      design 13 say the alarm is armed for the earliest deadline not yet due after every unit;
+      design 14 arms the run's deadline alone while any scope is due. With two scopes due and a
+      third due later, the tranche that expires the first arms nothing for the third. One rule
+      is needed in all three sections, with the delay it allows stated, and a case with three
+      scopes, a long due prefix, the run's deadline before and after the third, and a saved
+      turn. The scheduler model's ArmT encodes design 14's choice.
+    - B is not built over the real intervals between two loads of the stop flag. Design 16 takes
+      the worst of a draw and of the stretch across the end of a call; an interval from the
+      engine's poll through a selection, a round, a dispatch, the start of a call and a draw up
+      to its poll has neither shape. E is stated for the two STOP returns only; a request made
+      visible after a run's last poll is consumed by a GRANT, IDLE or DEADLINE return. B is to
+      be defined over the four kinds of consecutive polls and E over every return, each
+      measured as a whole, with a seed whose parts pass and whose interval exceeds B.
+
+    Medium:
+    - Plan row M2.12 asks for tests whose prerequisites land elsewhere: the counts of a pass
+      are M2.13's; a loaded replay waits for trace_load_replay and a run after the clock's end
+      for trace_run_after_end; the engine has no mandatory work yet, so the alarm test needs
+      synthetic scopes at M2 and a repeat with real ones at M9b.
+    - Design 9's test of a run of 40 steps ends in a branch, which cannot fault and does not
+      end the call; it needs steps that can fault and an end such as YIELD.
+    - A profile with Q at or below POLL draws nothing in a process's turn, so the tests that
+      need a draw need a named test configuration of their own.
+    - The overhead rule does not say how a kind's share is aggregated over the benchmark set,
+      which of two incomparable pairs of POLL and Q is the smallest, or what happens when no
+      pair qualifies; the Q range here and in stop_interval_fits_target differ from N1.5c's.
+    - Traces of the two charging modes are equal but for init's options only when both modes
+      admit the same images: the advances take arena memory in one of them.
+
+    Low:
+    - Summaries that state the earlier rules: design 9 on a resumed call paying the rest of its
+      run, on an advance at every instruction start and on POLL derived from R; design 11's
+      security paragraph on the payment after a draw.
+    - Design 9 writes cached state back before a helper that can call the host; a trace build
+      calls the port's poll at each draw, and design 11 counts one write-back a call.
+    - The size of a call's first window is implied, not stated.
+    - spec/ownership's comment has a running borrower end at its next stop poll; spec/budget
+      holds a copy of Q.
+    - No negative build case is named for a second load of the flag inside the reader.
+    """).
+}
