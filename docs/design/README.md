@@ -36,6 +36,7 @@ Each section of the design is its own file; this file holds sections 1-3 and the
 - [23 RP2040](23-rp2040.md)
 - [24 nRF54L15](24-nrf54l15.md)
 - [25 Cortex-M55-HP on the Alif DevKit](25-alif-devkit.md)
+- [26 Instruction search](26-instruction-search.md)
 - [Appendix A · Changes from draft 0.1](appendix-a-changes-from-draft-0-1.md)
 - [Appendix B · Prior art and source map](appendix-b-prior-art-and-source-map.md)
 - [Appendix C · References](appendix-c-references.md)

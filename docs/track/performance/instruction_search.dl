@@ -1,14 +1,36 @@
 item(id: :instruction_search, title: "New instructions are found by hand: search for a good set over the tuning programs", severity: :medium) {
+  tag(name: :question).
+  tag(name: :hypothesis).
   body(text: """
-    Each new instruction so far came from reading profiles and a prototype by hand. A tool
-    could propose candidates from the tuning programs (merged steps, constants in the word,
-    checks made once), rank sets of them with a cost model fitted to board measurements, and
-    build only the best few for measurement. The owner asked for it on 22 December 2026, in
-    this order: research of prior art, a design, then a small version once the larger
-    benchmark set is in. The held-out programs judge the result; review of each instruction
-    for safety and simplicity stays a person's.
+    Each new instruction so far came from reading profiles and a prototype by hand. Design 26
+    states the search: a candidate is a chain of existing instructions in emitted code, run as
+    one step, with a row derived from the columns of existing rows, so admission and fuel are not
+    the search's to decide; counts over the tuning programs rank, with each cluster of related
+    programs left out in turn; a board's cycles on the held-out programs accept, by the rule of
+    design 9. No learned selector: a greedy choice with a recount. Plan S1 is the first version:
+    tools/isa-search counts with the compare-and-branch and add-constant rows withheld, builds no
+    instruction, and ends in four verdicts, the ideas below. The owner asked for it on
+    22 December 2026, in this order: research of prior art
+    (records:research/2026-12-22-automated-instruction-set-design.md@654da5f), a design, then a
+    small version once the larger benchmark set is in.
+    The question, what a row must earn. Measured: a row costs the M55's interpreter 432 bytes under
+    tail calls, 263 under computed goto and 196 under switch, of 64 KiB for the engine; on the
+    p620 host under tail calls the prototype's five compare-and-branch rows remove 7.3% of cycles
+    and its add-constant row 4.6%, on the programs they were chosen on
+    (records:measurements/2026-12-21-more-work-per-step.md@12187e4). (a) A family's gain on the
+    held-out group, on at least one board, is at least 1% of cycles for each of its rows, with no
+    board slower, and searched rows take at most 4 KiB of interpreter text on any device target
+    (9 rows under tail calls, 20 under switch): recommended. (b) 0.5% a row and 8 KiB: more rows
+    for less gain each. (c) 2% a row: only the strongest one or two families pass.
     """).
+  asks(question: "What must a searched row earn: (a) 1% of the held-out group's cycles for each row on a board and at most 4 KiB of interpreter text (recommended), (b) 0.5% and 8 KiB, or (c) 2%? The measured figures are in the body.").
   idea(name: :search_finds_hand_picked_rows,
        claim: "A search over the tuning programs, given the instruction table without the compare-and-branch and add-constant rows, proposes both families among its first five candidates, and a set it ranks first gains on the held-out programs, on the board it is measured on, at least half of what it gains on the tuning programs; the first small version settles both",
+       verdict: :untested, evidence: "").
+  idea(name: :count_on_emitted_code_matches_compiler,
+       claim: "The search's estimate of the share of executed steps that each of the two families removes, made on emitted code with the family's rows withheld, is within a quarter of the compiler's own count with the family's switch on, as a mean over the tuning group; the first version's report beside the compiler's counts settles it",
+       verdict: :untested, evidence: "").
+  idea(name: :step_count_ranks_board_gains,
+       claim: "On each board measured, the counted share of steps removed orders the tuning programs as their measured gains in cycles do, with a rank correlation of at least 0.7 for each of the two families, so that board needs no table of step costs; the board run of the first look settles it",
        verdict: :untested, evidence: "").
 }
