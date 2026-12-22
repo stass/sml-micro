@@ -31,7 +31,9 @@ module Apps
   # Fuel of each grant, option bits (smlmicro.h: 1 single step, 2 no block
   # charging), as engine_runner takes them.
   RUNS = [[1_000_000_000, 0], [97, 0], [1000, 1], [1000, 2]].freeze
-  DEADLINE = 120
+  # Seconds after which a runner counts as hung.  The slowest takes about 45
+  # on an idle host and several times that on a loaded one.
+  DEADLINE = 600
   FAULTED = 123
   REFUSED = 118
 

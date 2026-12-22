@@ -11,7 +11,9 @@
 
 let stub = "./spawn_stub.exe"
 
-let run ?(output_limit = 4096) ?(seconds = 10.0) arguments =
+(* The default time only ends a stub that hangs: a loaded host may take tens
+   of seconds to start an executable it has not run before. *)
+let run ?(output_limit = 4096) ?(seconds = 120.0) arguments =
   match
     Spawn.run ~program:stub ~arguments ~environment:[] ~output_limit ~seconds
   with
