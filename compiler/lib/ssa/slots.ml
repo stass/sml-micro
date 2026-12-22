@@ -100,7 +100,9 @@ type cx = {
   payloads : payload list array;
       (* what each constructor case into each block passes it *)
   uses : use list Var_map.t;
-  crossing : Var_set.t;  (* the values live across a call *)
+  crossing : Var_set.t Lazy.t;
+      (* the values live across a call, which only an added constant's result
+         is looked up in *)
   mutable first_slots : int Var_map.t;
   mutable placed : Slots_ir.value list;  (* in reverse order of placement *)
 }
@@ -518,7 +520,7 @@ let place_results cx label (instruction : Ssa_ir.instruction) selection ~scratch
     | Load_field _, _ :: _, _ ->
         preferred_by_uses cx result @ lowest_windows cx result @ shared_slot
     | (Compute _ | Enter_region _ | Leave_region _), _ :: _, []
-      when Var_set.mem result cx.crossing ->
+      when Var_set.mem result (Lazy.force cx.crossing) ->
         [ lowest (fits ~avoid ~shared ~width:(written result)) (written result) ]
     | Load_field _, [], _ | (Compute _ | Enter_region _ | Leave_region _), _, [] ->
         preferred_by_uses cx result
@@ -1146,7 +1148,7 @@ let assign_function coalescing branches additions layout ~constructor_of (func :
       incoming;
       payloads;
       uses = use_sites coalescing layout blocks order live_after;
-      crossing = live_across_calls blocks live_after;
+      crossing = lazy (live_across_calls blocks live_after);
       first_slots = Var_map.empty;
       placed = [];
     }

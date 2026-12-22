@@ -684,8 +684,8 @@ let other_runs = ref 0
 
 (* The builds that turn on choices off by default: copies, and the two
    families of instructions.  [all_choices] has all of them.
-   [branch_rows] and [addition_rows] have copies and one family, with the
-   other off switches of what that family's selection meets: a chain of
+   [branch_rows] and [addition_rows] have one family, every call kept, with
+   the other off switches of what that family's selection meets: a chain of
    tests, blocks in an order that leaves an arm behind its branch, a
    comparison that folding would have put in its plain form; a value kept
    in a place of its own, a field in one from its match on. *)
@@ -695,18 +695,16 @@ let all_choices =
       calls = Copy_calls generous; branches = Compare_and_branch; additions = Add_constant } )
 
 let branch_rows =
-  ( "with functions copied, a test and its branch one step, in a chain, its blocks in SSA order, \
+  ( "with a test and its branch one step, in a chain, its blocks in SSA order, \
      no switch folded",
     { Driver.chosen with
-      calls = Copy_calls generous; branches = Compare_and_branch; search = Compare_chain;
-      order = Ssa_order; switches = Keep_switches } )
+      branches = Compare_and_branch; search = Compare_chain; order = Ssa_order;
+      switches = Keep_switches } )
 
 let addition_rows =
-  ( "with functions copied, an added constant one step, every move kept and every field loaded at \
-     its match",
+  ( "with an added constant one step, every move kept and every field loaded at its match",
     { Driver.chosen with
-      calls = Copy_calls generous; additions = Add_constant; coalescing = Keep_moves;
-      field_loads = Keep_loads } )
+      additions = Add_constant; coalescing = Keep_moves; field_loads = Keep_loads } )
 
 let copies_alone =
   ("with functions copied", { Driver.chosen with calls = Copy_calls generous })

@@ -1737,13 +1737,13 @@ each test's comment names its seed).
   Size = `own_nodes` summed over `group`. Output cut again, `Core_check` +
   `Call_limits.over_limits` = []; a failure = Internal_error. Shapes: recomputed for the build
   w/ copies (a cut closure code has no function ID).
-  Builds: `Driver.builds` = one list (copies; calls kept; calls kept + `Each_rule`), tried by
+  Builds: `Driver.builds` = one list (copies; calls kept; also w/o the two families; also `Each_rule`), tried by
   `first_accepted`; refusal shown = first build w/ calls kept; the manifest's frame check
-  (`entry_fits`) runs inside a build. A new check that can refuse goes there too.
+  (`classes`) runs inside a build. A new check that can refuse goes there too.
   Listing part `inlining` (sizes, sites, copied/kept, why a build w/ copies was refused) only
   when the pass ran. Trap: a stop in a copy does not name the call it was entered by.
   Tests: `test/test_inlining.ml` (input via `Ssa_pipeline.raised`; `everything` = figures that
-  copy all), differential mode "with functions copied" (`generous` figures: more copies than the rule's own, one build) + `copied_calls_hold` (executed
+  copy all), differential builds `all_choices` + `copies_alone` (`generous` figures: more copies than the rule's own) + `copied_calls_hold` (executed
   `CALL`s) + written "calls of small functions".
   Effect summaries (`lib/core/effect_summary.ml`): `program layout
   checked` on the very `Core_check.t` the locality verdict reads (driver

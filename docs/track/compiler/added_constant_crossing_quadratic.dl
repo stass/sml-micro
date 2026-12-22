@@ -1,0 +1,11 @@
+item(id: :added_constant_crossing_quadratic, title: "Slot assignment unites every call's live set under Add_constant, quadratic in a refused function", severity: :medium) {
+  body(text: """
+    Slots `live_across_calls` unites the values live after each call before anything can refuse
+    the frame, so a function of N calls whose results all stay live costs N squared: about 60 s
+    for a 596 KB source of 16,000 such calls, against 4 s without it, one run each on a loaded
+    host. It runs only when an added constant is selected (Add_constant, off by default), once
+    for each build and each coalescing tried. Fix before that default changes: refuse the frame
+    once the values live across one call pass its words, which bounds each union, with a test
+    of the growth.
+  """).
+}
