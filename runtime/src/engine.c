@@ -593,15 +593,19 @@ space_of(smlm_engine_t *e, smlm_memory_class cls)
 }
 
 /*
- * Takes bytes, a multiple of SMLM_ARENA_ALIGN that the caller has checked
- * against the room of the class, from the front of what is free in space,
- * and clears them.
+ * Takes bytes, a multiple of SMLM_ARENA_ALIGN, from the front of what is
+ * free in space, and clears them; NULL when that much is not free.  The
+ * caller has checked the room of the class, which never passes what is
+ * free, so NULL means a mark that disagrees with the rooms: the space is
+ * not written past its end even then.
  */
 static void *
 take(smlm_space_t *space, size_t bytes)
 {
 	uint8_t *at;
 
+	if (bytes > space->bytes - space->used)
+		return (NULL);
 	at = space->base + space->used;
 	__builtin_memset(at, 0, bytes);
 	space->used += bytes;
@@ -652,13 +656,22 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 	grant.fast = take(fast_space, (size_t)fast);
 	grant.scratch = take(normal_space, (size_t)scratch);
 	admitted = (smlm_admitted_t){ .code = NULL };
-	err = fill(ctx, &grant, &admitted);
+	if (grant.normal != NULL && grant.fast != NULL && grant.scratch != NULL)
+		err = fill(ctx, &grant, &admitted);
+	else
+		err = SMLM_ERR_MEMORY;
 	/* A fill that names no code has loaded nothing: the slot shows it. */
 	if (err == SMLM_OK && admitted.code == NULL)
 		err = SMLM_ERR_IMAGE;
 	if (err != SMLM_OK) {
+#ifndef SMLM_ENGINE_SEED_KEEP_MARKS
+		/* Seeded fault: without this, a refused load keeps its blocks. */
 		fast_space->used = fast_mark;
 		normal_space->used = normal_mark;
+#else
+		(void)fast_mark;
+		(void)normal_mark;
+#endif
 		return (err);
 	}
 	normal_space->used -= (size_t)scratch;

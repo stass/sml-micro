@@ -189,6 +189,10 @@ module Nrf54l15Suite
     Case.new("line #{name}", firmware, nil, replacing(:start, BoardSuite::DAMAGE.fetch(damage)), not_run(want))
   end
 
+  # The compiled programs' deadline: richards and binary-trees take most of
+  # the test, over 6 s each.
+  APP_SECONDS = 30
+
   WATCHDOG_START = ->(_) { RunFormat.line(:start, execution: SecureRandom.hex(8)) }
 
   CASES = [
@@ -218,6 +222,11 @@ module Nrf54l15Suite
     Case.new("clock and alarm, seed: times cut to 52 bits", "seed_cut_time", nil, nil, seed(outcome(:passed))),
     Case.new("doorbell, idle and host loop", "loop", nil, nil, outcome(:passed)),
     Case.new("posting", "post", nil, nil, outcome(:passed)),
+    plain_case("compiled programs", "app", outcome(:passed), seconds: APP_SECONDS),
+    plain_case("compiled programs, seed: another word expected", "app_seed_wrong_word", failed_at("list: returned")),
+    plain_case("compiled programs, seed: the apps never started", "app_seed_no_start", failed_at("list: not ended")),
+    plain_case("compiled programs, seed: a heap with room enough", "app_seed_room_enough",
+               failed_at("heap_limit_beside_return: ended by"), seconds: APP_SECONDS),
     answering_case("startup quiescence", "quiet", "quiet send", outcome(:passed)),
     answering_case("startup quiescence, seed: receive kept", "seed_keep_receive", "quiet send",
                    seed(outcome(:passed))),

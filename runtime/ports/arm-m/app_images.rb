@@ -30,9 +30,10 @@ module AppImages
 
   RETURNED = /\Areturned (?<word>\h{8})\n\z/
   FAULTED = /\Afaulted \d+\n\z/
+  # The first runs again in the test's other cases, so it is the quickest.
   PROGRAMS = [
-    Program.new('richards', 'richards', 1, 'app.toml', RETURNED),
     Program.new('list', 'list', 1, 'app.toml', RETURNED),
+    Program.new('richards', 'richards', 1, 'app.toml', RETURNED),
     Program.new('binary-trees', 'binary_trees', 10, 'app.toml', RETURNED)
   ].freeze
   SMALL_HEAP = Program.new('binary-trees', 'binary_trees', 10, 'small_heap.toml', FAULTED)

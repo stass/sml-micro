@@ -33,7 +33,7 @@
 enum {
 	/* The fuel of one grant. */
 	GRANT = 10000,
-	/* Room for a copy of the smallest program's image. */
+	/* Room for a copy of the first program's image. */
 	COPY_BYTES = 1024,
 	/* A byte of no opcode. */
 	NO_OPCODE = 0xff,
@@ -254,9 +254,6 @@ test_refused_images(void)
 	size_t code_at;
 	bool ok;
 
-	for (size_t i = 1; i < smlm_app_program_count; i++)
-		if (smlm_app_programs[i].bytes < good->bytes)
-			good = &smlm_app_programs[i];
 	if (good->bytes > sizeof(copy))
 		return (smlm_port_test_fail(good->name, "image too large",
 		    (uint32_t)good->bytes));

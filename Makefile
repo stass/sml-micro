@@ -415,13 +415,14 @@ check-rp2040:
 # check-qemu, so the gate runs it wherever those are present.
 ARM_MULTILIB_NRF54L15 = lib/clang-runtimes/arm-none-eabi/armv8m.main_hard_fp_unaligned_size
 
-check-nrf54l15:
+check-nrf54l15: app-images
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-nrf54l15: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
 	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)/lib/libclang_rt.builtins.a' || { echo 'make check-nrf54l15: $(ARM_TOOLCHAIN) has no multilib armv8m.main_hard_fp_unaligned_size' >&2; exit 2; }
 	@test -d '$(NRFX)' -a -d '$(CMSIS)' || { echo 'make check-nrf54l15: nrfx $(NRFX_VERSION) and CMSIS-Core $(CMSIS_VERSION) have not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/nrf54l15' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=nrf54l15 \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/nrf54l15/toolchain.cmake)' \
+	    '-DSMLM_APP_IMAGES=$(APP_IMAGES)' \
 	    '-DSMLM_NRFX=$(NRFX)' '-DSMLM_CMSIS=$(CMSIS)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)' \
 	    '-DSMLM_RUBY:STRING=$(RUBY)'

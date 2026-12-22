@@ -79,6 +79,11 @@ module BoardSuite
     end
   end
 
+  # A seeded firmware's own test failed, at the line this names.
+  def failed_at(line)
+    ->(r, _ = nil) { outcome(:failed).call(r) || (word(r, line) ? nil : "it failed at another line than #{line}") }
+  end
+
   # The fault status bits the fault cases look for.
   HARD_FAULT = 3            # IPSR: the HardFault exception
   UNDEFINSTR = 0x0001_0000  # CFSR: an undefined instruction

@@ -24,6 +24,7 @@ typedef struct smlm_app_program {
 	uint32_t	 returned;
 } smlm_app_program_t;
 
+/* The first is quick to run and at most a KB. */
 extern const smlm_app_program_t	smlm_app_programs[];
 extern const size_t		smlm_app_program_count;
 

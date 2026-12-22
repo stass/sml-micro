@@ -1078,6 +1078,28 @@ foreach(seed_case IN ITEMS "" "unasked|SMLM_TRACE_WRITER_SEED_UNASKED"
 	endif()
 endforeach()
 
+# The seeded fault of a load (src/engine.c): a refused load that keeps its
+# blocks, which test_rollback of test_engine finds; and with it, the load
+# after is refused and writes nothing past an arena's end.
+smlm_runtime_archive(smlmicro_seed_keep_marks ${SMLM_DISPATCH_DEFINITION}
+    SMLM_ENGINE_SEED_KEEP_MARKS)
+add_executable(test_engine_seed_keep_marks test_engine.c)
+target_include_directories(test_engine_seed_keep_marks PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(test_engine_seed_keep_marks PRIVATE smlm_unit
+    smlm_tables smlmicro_seed_keep_marks)
+add_test(NAME test_engine_seed_keep_marks
+    COMMAND test_engine_seed_keep_marks test_rollback)
+set_tests_properties(test_engine_seed_keep_marks PROPERTIES
+    PASS_REGULAR_EXPRESSION "FAIL test_rollback: .*test_engine\\.c:[0-9]+")
+add_test(NAME test_engine_seed_keep_marks_stays_inside
+    COMMAND test_engine_seed_keep_marks test_blocks_stay_inside)
+if(SMLM_SANITIZE)
+	set_tests_properties(test_engine_seed_keep_marks
+	    test_engine_seed_keep_marks_stays_inside PROPERTIES
+	    ENVIRONMENT "${sanitizer_env}")
+endif()
+
 add_executable(fuzz_trace_seeds fuzz_trace_seeds.c)
 target_link_libraries(fuzz_trace_seeds PRIVATE smlm_trace_vectors smlm_tables)
 

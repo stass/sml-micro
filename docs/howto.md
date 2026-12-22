@@ -2900,7 +2900,7 @@ Run from repo root.
   idle + host loop, `test_post.c` posting): each port gives its side in
   `port_test_<port>.c` (its functions, a device that interrupts, the
   sources an init must refuse, its firmware's entry) -> firmware
-  `an547_{loop,post,app}`, `nrf54l15_{loop,post}`, `alif_hp_{loop,post,app}`. A
+  `{an547,nrf54l15,alif_hp}_{loop,post,app}`. A
   change there -> `make check C=qemu`, both boards' builds, and both board
   suites. HP device = SysTick (own table via
   `SMLM_ALIF_HP_NOT_SYSTICK_VECTORS`).
@@ -2909,13 +2909,15 @@ Run from repo root.
   `PROGRAMS` of bench/ + `bench/binary-trees/small_heap.toml` ->
   `BUILD/app-images/app_images.c` (`#embed`s, host's word by
   `engine_runner`), passed as `-DSMLM_APP_IMAGES`; add a program = a row
-  there. Shares = the images' demand exactly (`smlm_load_demand`); a
+  there (first row = the quickest: refused images + the app beside the
+  fault run it again). Shares = the images' demand exactly (`smlm_load_demand`); a
   refused load must leave the engine's tables' CRC as it was (they hold
-  every mark, room and slot; the arena's marks are checked by nothing
-  else, `take()` included). Prints per program image/fast/
+  every mark, room and slot). A refused load that keeps its marks: host
+  seed `test_engine_seed_keep_marks` (`SMLM_ENGINE_SEED_KEEP_MARKS`), after
+  which `take()` refuses rather than pass the arena's end. Prints per program image/fast/
   normal bytes, load + run ticks. Port gives `smlm_port_test_options` (HP:
   fuel by step). Arena = the port's `smlm_port_test_init` (HP: 128 KiB
-  `.bss` in `test_support.c`). Seeds `*_app_seed_{wrong_word,no_start,
+  `.bss` in `test_support.c`; nRF54L15: all RAM past the stacks). Seeds `*_app_seed_{wrong_word,no_start,
   room_enough}`.
   A port w/o it: `port_test_<port>.c` as for loop/post, link
   `smlm_run_lines`, a suite `CASES` line, `app-images` before its check.
@@ -3148,7 +3150,7 @@ Run from repo root.
   CC[1] on GRTC_2 IRQ; engine pointer; `post`; `init`/`init_scripted`/
   `quiesce`), `counter.c` (the counter's one start: MODE + START; build
   check `counter_chokepoint`), `test_device.c` + `test_device.h` (test-only
-  device = CC[3] on GRTC_1; own library, linked only into loop + post), `idle.c` (doorbell; wake =
+  device = CC[3] on GRTC_1; own library, linked only into test firmwares), `idle.c` (doorbell; wake =
   CC[2] on GRTC_3, armed only inside the masked WFI), `nrf54l15_grtc.h`
   (port-private channel/IRQ/INTEN names, `TIMEOUT > WAKETIME + 1`),
   `grtc.h` (pure: halves -> count w/ overflow/busy; time -> compare halves
@@ -3714,7 +3716,7 @@ Run from repo root.
   process returned; `engine_runner_collects` = archive w/
   `SMLM_STRESS_COLLECT`, a collection at every point. Test:
   `compiler/test/end_to_end/apps.rb` (`make check-end-to-end`); QEMU +
-  HP board: `arm-m/test_app.c`. Trap: a sanitizer-built `smlm-verify` beside `smlmc`
+  both boards: `arm-m/test_app.c`. Trap: a sanitizer-built `smlm-verify` beside `smlmc`
   fails every build (it writes to stderr).
 * **Run a benchmark on the bench runner** (stopgap `bench_runner_stopgap`,
   until `smlm` starts a process w/ an object memory; design 16 "Host

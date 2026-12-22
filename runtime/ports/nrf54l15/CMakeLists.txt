@@ -196,17 +196,38 @@ foreach(case IN ITEMS clock quiet)
 	smlm_nrf54l15_firmware(nrf54l15_${case} test_port.c ${case} plain
 	    ${smlm_nrf54l15_memory})
 endforeach()
-# The ports' shared tests of the host loop and of posting (arm-m/port_test.h),
-# over port_test_nrf54l15.c.
-foreach(case IN ITEMS loop post)
-	smlm_nrf54l15_firmware(nrf54l15_${case} port_test_nrf54l15.c ${case}
-	    plain ${smlm_nrf54l15_memory})
-	target_sources(nrf54l15_${case} PRIVATE
+# A firmware of one of the ports' shared tests (arm-m/test_<test>.c, to the
+# contract of arm-m/port_test.h), over port_test_nrf54l15.c; what follows the
+# test's name is its definitions.
+function(smlm_nrf54l15_port_test name test)
+	smlm_nrf54l15_firmware(nrf54l15_${name} port_test_nrf54l15.c ${test}
+	    plain ${smlm_nrf54l15_memory} ${ARGN})
+	target_sources(nrf54l15_${name} PRIVATE
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
-	    ${PROJECT_SOURCE_DIR}/ports/arm-m/test_${case}.c)
-	target_include_directories(nrf54l15_${case} PRIVATE
-	    ${PROJECT_SOURCE_DIR}/ports/arm-m)
-endforeach()
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/test_${test}.c)
+	target_include_directories(nrf54l15_${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(nrf54l15_${name} PRIVATE smlm_tables
+	    smlm_nrf54l15_test_device)
+endfunction()
+smlm_nrf54l15_port_test(loop loop)
+smlm_nrf54l15_port_test(post post)
+# The compiled programs of the ports' shared app test, when a build is given
+# them: the Makefile's check-nrf54l15 has app_images.rb write their source.
+# Their seeds: a word expected that no program returned, apps never started,
+# and a heap that holds what should fill it.
+set(SMLM_APP_IMAGES "" CACHE FILEPATH
+    "The app test's programs, app_images.c as app_images.rb wrote it")
+if(SMLM_APP_IMAGES)
+	smlm_nrf54l15_port_test(app app)
+	target_sources(nrf54l15_app PRIVATE ${SMLM_APP_IMAGES})
+	foreach(seed IN ITEMS wrong_word no_start room_enough)
+		string(TOUPPER ${seed} definition)
+		smlm_nrf54l15_port_test(app_seed_${seed} app
+		    SMLM_APP_SEED_${definition})
+		target_sources(nrf54l15_app_seed_${seed} PRIVATE ${SMLM_APP_IMAGES})
+	endforeach()
+endif()
 foreach(seed IN ITEMS high_first cut_time)
 	smlm_nrf54l15_firmware(nrf54l15_seed_${seed} test_port.c clock
 	    seed_${seed} ${smlm_nrf54l15_memory})
@@ -225,9 +246,10 @@ foreach(name IN ITEMS quiet seed_keep_receive dma)
 	    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
 	    ${SMLM_CMSIS}/CMSIS/Core/Include)
 endforeach()
-# The test device of the loop, post, quiet and costs cases, a GRTC channel
-# playing a device: outside the port library, so no other firmware links it,
-# and linked to none, so a firmware of a seeded port library takes it too.
+# The test device of the shared tests and the quiet and costs cases, a GRTC
+# channel playing a device: outside the port library, so no other firmware
+# links it, and linked to none, so a firmware of a seeded port library takes
+# it too.
 add_library(smlm_nrf54l15_test_device STATIC test_device.c)
 target_compile_options(smlm_nrf54l15_test_device PRIVATE
     ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
@@ -238,10 +260,10 @@ target_include_directories(smlm_nrf54l15_test_device SYSTEM PRIVATE
     ${SMLM_CMSIS}/CMSIS/Core/Include)
 target_include_directories(smlm_nrf54l15_test_device PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/include)
-foreach(case IN ITEMS loop post quiet seed_keep_receive)
+foreach(case IN ITEMS quiet seed_keep_receive)
 	target_link_libraries(nrf54l15_${case} PRIVATE smlm_nrf54l15_test_device)
 endforeach()
-foreach(name IN ITEMS clock loop post quiet seed_high_first seed_cut_time
+foreach(name IN ITEMS clock quiet seed_high_first seed_cut_time
     seed_keep_receive)
 	target_include_directories(nrf54l15_${name} PRIVATE
 	    ${PROJECT_SOURCE_DIR}/src)

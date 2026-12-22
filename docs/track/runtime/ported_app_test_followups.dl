@@ -3,17 +3,11 @@ item(id: :ported_app_test_followups, title: "The ports' app test: what its code 
   body(text: """
     runtime/ports/arm-m/test_app.c and app_images.rb:
 
-    - No seeded engine keeps a refused load's reservation: removing either line of
-      smlm_engine_load that restores a mark was tried by hand and fails refused_images on the
-      AN547. An archive built with such a seed would keep that shown.
-    - An arena's used bytes and the app shares' room state one fact twice in engine.c, and
-      take() does not test the first against the arena's size, so a mark kept by mistake
-      would let a later load write past the arena. take() refusing would close the class.
     - app_images.rb and bench/images.rb each build, run and embed programs; one generator
       with one row type needs the measurement's images built with their manifests.
     - The HP core's programs are loaded with fuel charged by step alone, so the advances and
-      the fast share are loaded on the AN547 only.
+      the fast share are loaded on the AN547 and the nRF54L15 only.
     - SMLM_ERR_IMAGE comes from three stages of a load; the test does not see which refused.
-    - make check-qemu and check-alif-hp build the programs before they look for ARM_TOOLCHAIN.
+    - make check-qemu, check-alif-hp and check-nrf54l15 build the programs before they look for ARM_TOOLCHAIN.
     """).
 }

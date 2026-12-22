@@ -118,8 +118,8 @@ function(smlm_an547_app_seed seed line)
 endfunction()
 smlm_an547_app(an547_app)
 smlm_an547_test(an547_app 0)
-smlm_an547_app_seed(wrong_word "richards: returned")
-smlm_an547_app_seed(no_start "richards: not ended")
+smlm_an547_app_seed(wrong_word "list: returned")
+smlm_an547_app_seed(no_start "list: not ended")
 smlm_an547_app_seed(room_enough "heap_limit_beside_return: ended by")
 
 # The scripted mode: one firmware per schedule of ports/scripted/schedules/,

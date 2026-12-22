@@ -737,6 +737,15 @@ test_capacity(smlm_unit_t *unit)
 	free(f.pool);
 }
 
+/* Before the engine is made: drops FAST's arena, NORMAL's growing by it. */
+static void
+fast_in_normal(fixture_t *f)
+{
+	f->arenas[0].bytes += f->arenas[1].bytes;
+	f->arenas[1] = f->arenas[2];
+	f->count = 2;
+}
+
 /*
  * A load whose fill fails leaves the engine as it found it: its tables,
  * which hold every mark, room and slot, are unchanged byte for byte, and
@@ -754,11 +763,8 @@ test_rollback(smlm_unit_t *unit)
 
 	for (int alone = 0; alone < 2; alone++) {
 		fixture_init(&f, base_config());
-		if (alone) {
-			f.arenas[0].bytes += f.arenas[1].bytes;
-			f.arenas[1] = f.arenas[2];
-			f.count = 2;
-		}
+		if (alone)
+			fast_in_normal(&f);
 		SMLM_CHECK_EQ(unit, fixture_call(&f), SMLM_OK);
 		SMLM_CHECK(unit, smlm_engine_layout(&f.cfg, SIZE_MAX,
 		    &layout));
@@ -783,6 +789,44 @@ test_rollback(smlm_unit_t *unit)
 		SMLM_CHECK(unit, w.grant.fast == failed.fast);
 		SMLM_CHECK(unit, w.grant.normal == failed.normal);
 		SMLM_CHECK(unit, w.cleared);
+		free(f.pool);
+	}
+}
+
+/*
+ * After a refused load of all the room, the next load of as much is given
+ * blocks inside its arenas or is refused.  A build whose refused load keeps
+ * its marks is held to this too: its arenas are then full.  Each of the
+ * arena layouts is tried, as in test_rollback.
+ */
+static void
+test_blocks_stay_inside(smlm_unit_t *unit)
+{
+	const uint8_t *fast_end, *normal_end;
+	fixture_t f;
+	smlm_err err;
+	work_t w;
+
+	for (int alone = 0; alone < 2; alone++) {
+		fixture_init(&f, base_config());
+		if (alone)
+			fast_in_normal(&f);
+		SMLM_CHECK_EQ(unit, fixture_call(&f), SMLM_OK);
+		normal_end = (const uint8_t *)f.arenas[0].base +
+		    f.arenas[0].bytes;
+		fast_end = alone ? normal_end :
+		    (const uint8_t *)f.arenas[1].base + f.arenas[1].bytes;
+		SMLM_CHECK_EQ(unit, take(f.out, &w, f.cfg.fast_bytes, 8,
+		    f.cfg.normal_bytes - 8, SMLM_ERR_IMAGE), SMLM_ERR_IMAGE);
+		err = take(f.out, &w, f.cfg.fast_bytes, 8,
+		    f.cfg.normal_bytes - 8, SMLM_OK);
+		if (err == SMLM_OK) {
+			SMLM_CHECK(unit, (const uint8_t *)w.grant.fast +
+			    w.demand.fast <= fast_end);
+			SMLM_CHECK(unit, (const uint8_t *)w.grant.scratch +
+			    w.demand.scratch <= normal_end);
+		} else
+			SMLM_CHECK_EQ(unit, err, SMLM_ERR_MEMORY);
 		free(f.pool);
 	}
 }
@@ -978,6 +1022,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_placement),
 	SMLM_UNIT_CASE(test_capacity),
 	SMLM_UNIT_CASE(test_rollback),
+	SMLM_UNIT_CASE(test_blocks_stay_inside),
 	SMLM_UNIT_CASE(test_run_empty),
 	SMLM_UNIT_CASE(test_run_ended),
 	SMLM_UNIT_CASE(test_two_engines),

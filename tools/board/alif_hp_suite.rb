@@ -284,11 +284,6 @@ module AlifHpSuite
              expect: ->(report, _) { check.call(report, heard) })
   end
 
-  # A seeded firmware's own test failed, at the line this names.
-  def failed_at(line)
-    ->(r, _ = nil) { outcome(:failed).call(r) || (word(r, line) ? nil : "it failed at another line than #{line}") }
-  end
-
   # The block began and never ended, and its last line is this one: the
   # firmware waits for good in the check after it.
   def waits_after(line)
@@ -399,8 +394,8 @@ module AlifHpSuite
     plain_case("host loop, seed: the doorbell looked at before the sleep alone", "loop_seed_doorbell_once",
                waits_after("idle_rung_returns ok")),
     plain_case("compiled programs", "app", outcome(:passed), seconds: 15),
-    plain_case("compiled programs, seed: another word expected", "app_seed_wrong_word", failed_at("richards: returned")),
-    plain_case("compiled programs, seed: the apps never started", "app_seed_no_start", failed_at("richards: not ended")),
+    plain_case("compiled programs, seed: another word expected", "app_seed_wrong_word", failed_at("list: returned")),
+    plain_case("compiled programs, seed: the apps never started", "app_seed_no_start", failed_at("list: not ended")),
     plain_case("compiled programs, seed: a heap with room enough", "app_seed_room_enough",
                failed_at("heap_limit_beside_return: ended by"), seconds: 15),
     plain_case("posting", "post", outcome(:passed)),
