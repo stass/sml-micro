@@ -319,6 +319,14 @@ const uint8_t	*smlm_code_bytes(const smlm_code_t *code);
 const smlm_advance_t *smlm_code_advances(const smlm_code_t *code);
 uint32_t	smlm_code_function_count(const smlm_code_t *code);
 
+/*
+ * The function table of the code, for the interpreter, which reads a
+ * callee's word with smlm_function_word_at (load.h) after testing the ID
+ * against the count.  The table borrows the bytes of the section, as the
+ * code does.
+ */
+smlm_function_table_t smlm_code_functions(const smlm_code_t *code);
+
 /* The constant section of the code and its start map. */
 smlm_constants_t smlm_code_constants(const smlm_code_t *code);
 

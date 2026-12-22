@@ -6,14 +6,15 @@
 
 /*
  * The one load function of the bytes of admitted code, the fields of a
- * code unit, and the one reader of an instruction's operands.  Admission
- * and the interpreter read every code unit and every function word through
- * smlm_load_le and nothing else:
+ * code unit, the one reader of a function word and the one reader of an
+ * instruction's operands.  Admission and the interpreter read every code
+ * unit and every function word through smlm_load_le and nothing else:
  * the bytes are little-endian at any address, so they need no alignment
  * and the host's byte order does not matter.  The positions and widths of
- * a unit's fields are those of the generated table; called with a constant
- * field, a lookup folds to a constant.  Both find an instruction's
- * operands, prefix included, through smlm_operands_at and nothing else.
+ * the fields of a unit and of a function word are those of the generated
+ * tables; called with a constant field, a lookup folds to a constant.
+ * Admission and the interpreter find an instruction's operands, prefix
+ * included, through smlm_operands_at and nothing else.
  */
 
 #ifndef SMLM_LOAD_H
@@ -22,7 +23,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "smlm_image.h"
 #include "smlm_isa.h"
+#include "units.h"
 
 /*
  * The unsigned little-endian integer in count bytes, at most four, read one
@@ -119,6 +122,64 @@ smlm_window_slots(uint32_t unit)
 {
 	return ((smlm_window_width(unit) + SMLM_ISA_SLOT_BITS - 1) /
 	    SMLM_ISA_SLOT_BITS);
+}
+
+/*
+ * The function table of a code section: count function words, one after
+ * the other from words.
+ */
+typedef struct smlm_function_table smlm_function_table_t;
+
+struct smlm_function_table {
+	const uint8_t	*words;
+	uint32_t	 count;
+};
+
+/* What a function word holds: the function's entry and its last slot. */
+typedef struct smlm_function_word smlm_function_word_t;
+
+struct smlm_function_word {
+	smlm_code_units_t	entry;
+	smlm_words_t		last_slot;
+};
+
+/* The bytes of a function word, or 0 without its row in the table. */
+static inline uint32_t
+smlm_function_word_bytes(void)
+{
+	smlm_image_word_info_t info = { .bytes = 0 };
+
+	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &info);
+	return (info.bytes);
+}
+
+/* The bits of field in word, a function word. */
+static inline uint32_t
+smlm_function_word_field(uint32_t word, smlm_image_word_field_t field)
+{
+	smlm_image_word_field_info_t info = { .width = 0 };
+
+	(void)smlm_image_word_field_lookup(field, &info);
+	return (smlm_bits(word, info.shift, info.width));
+}
+
+/*
+ * The word of function id of table.  The caller knows id is below the
+ * table's count.
+ */
+static inline smlm_function_word_t
+smlm_function_word_at(smlm_function_table_t table, smlm_function_id_t id)
+{
+	uint32_t bytes, word;
+
+	bytes = smlm_function_word_bytes();
+	word = smlm_load_le(table.words + (size_t)id.raw * bytes, bytes);
+	return ((smlm_function_word_t){
+		.entry = smlm_code_units(smlm_function_word_field(word,
+		    SMLM_IMAGE_WORD_FIELD_ENTRY)),
+		.last_slot = smlm_words(smlm_function_word_field(word,
+		    SMLM_IMAGE_WORD_FIELD_LAST_SLOT)),
+	});
 }
 
 /*

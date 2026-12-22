@@ -648,6 +648,7 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 			.process = process,
 			.objects = process->objects,
 			.advances = smlm_code_advances(process->code),
+			.functions = smlm_code_functions(process->code),
 #ifdef SMLM_COUNT_WORK
 			.pc_counts = pc_counts,
 #endif

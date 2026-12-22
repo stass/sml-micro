@@ -2115,7 +2115,10 @@ each test's comment names its seed).
   admitted table; no
   instruction query: tests read instructions via `test/instr.h`),
   `smlm_code_copy` (copy of admitted code, for a process),
-  `smlm_code_bytes` (code section, for the interpreter); block charging
+  `smlm_code_bytes` (code section, for the interpreter), `smlm_code_functions`
+  (function table: bytes + count, copied into the call's constants; every
+  function word read by `smlm_function_word_at` in `load.h`, ID below the count
+  = the caller's test, `function_word()` in steps.h for the call steps); block charging
   (M1.6, design 9): caller lends
   `smlm_advance_t[smlm_admission_advance_count()]` (NULL = off switch),
   `derive_advances()` fills it once every function passed (backward running sum,
@@ -2221,7 +2224,7 @@ each test's comment names its seed).
   ending in `[[clang::musttail]]` through a table per payment; slots, PC, fuel,
   code in arguments); hot state `smlm_hot_t` (steps.h) = what steps change +
   const `call` pointer to the call's constants (`smlm_call_constants_t`:
-  process, objects, advances), which live as a const member of `smlm_home_t`
+  process, objects, advances, function table), which live as a const member of `smlm_home_t`
   in `interpret()`'s frame and are read in place, never copied; every
   strategy ends through `write_back()`; one compile seed per const qualifier
   (`step_writes_call_constants`, `step_rebinds_call_constants`,

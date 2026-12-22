@@ -65,7 +65,7 @@
  * keys ascend.
  */
 struct smlm_code {
-	const uint8_t		*table;
+	smlm_function_table_t	 functions;
 	const uint8_t		*code;
 	const smlm_advance_t	*advances;	/* NULL: none */
 	const uint8_t		*shapes;
@@ -74,7 +74,6 @@ struct smlm_code {
 	const uint8_t		*root_maps;
 	uint32_t		 constant_words;
 	uint32_t		 root_map_count;
-	uint32_t		 functions;
 	uint32_t		 shape_count;
 	uint32_t		 bitmap_words;
 	uint32_t		 units;
@@ -163,11 +162,8 @@ static bool	first_pass(const smlm_code_t *code,
 static bool	form_admitted(smlm_isa_role_t role,
     const smlm_sections_t *sections, smlm_code_t *code,
     smlm_refusal_t *refusal);
-static uint32_t	function_field(const smlm_code_t *code, uint32_t id,
-    smlm_image_word_field_t field);
 static void	function_of(const smlm_code_t *code, uint32_t id,
     smlm_function_t *function);
-static uint32_t	function_word_bytes(void);
 static uint32_t	immediate_high(const smlm_isa_opcode_info_t *opcode);
 static void	map_clear(uint8_t *map, size_t bytes);
 static bool	map_has(const uint8_t *map, uint32_t pc);
@@ -256,7 +252,7 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 
 	map = scratch;
 	map_clear(map, map_bytes);
-	for (id = 0; id < candidate.functions; id++) {
+	for (id = 0; id < candidate.functions.count; id++) {
 		function_of(&candidate, id, &function);
 		if (!first_pass(&candidate, &function, map, &pc, &rule)) {
 			refuse_instruction(refusal, rule, smlm_function_id(id),
@@ -614,6 +610,12 @@ smlm_code_advances(const smlm_code_t *code)
 uint32_t
 smlm_code_function_count(const smlm_code_t *code)
 {
+	return (code->functions.count);
+}
+
+smlm_function_table_t
+smlm_code_functions(const smlm_code_t *code)
+{
 	return (code->functions);
 }
 
@@ -621,7 +623,7 @@ bool
 smlm_code_function(const smlm_code_t *code, smlm_function_id_t id,
     smlm_function_t *function)
 {
-	if (id.raw >= code->functions)
+	if (id.raw >= code->functions.count)
 		return (false);
 	function_of(code, id.raw, function);
 	return (true);
@@ -633,15 +635,15 @@ smlm_code_function_at(const smlm_code_t *code, smlm_code_units_t pc,
 {
 	uint32_t low, high, middle;
 
-	if (code->functions == 0 || pc.raw >= code->units)
+	if (code->functions.count == 0 || pc.raw >= code->units)
 		return (false);
 	/* The last function whose entry is at or below pc: function 0's is 0. */
 	low = 0;
-	high = code->functions - 1;
+	high = code->functions.count - 1;
 	while (low < high) {
 		middle = high - (high - low) / 2;
-		if (function_field(code, middle, SMLM_IMAGE_WORD_FIELD_ENTRY) <=
-		    pc.raw)
+		if (smlm_function_word_at(code->functions,
+		    smlm_function_id(middle)).entry.raw <= pc.raw)
 			low = middle;
 		else
 			high = middle - 1;
@@ -749,7 +751,7 @@ form_admitted(smlm_isa_role_t role, const smlm_sections_t *sections,
 	}
 
 	/* A word of no bytes comes only from a table without its row. */
-	word_bytes = function_word_bytes();
+	word_bytes = smlm_function_word_bytes();
 	functions = word_bytes == 0 ? 0 : sections->table_bytes / word_bytes;
 	if (word_bytes == 0 || sections->table_bytes % word_bytes != 0 ||
 	    functions > SMLM_IMAGE_MAX_FUNCTIONS) {
@@ -759,24 +761,27 @@ form_admitted(smlm_isa_role_t role, const smlm_sections_t *sections,
 	}
 
 	*code = (smlm_code_t){
-		.table = sections->table,
+		.functions = {
+			.words = sections->table,
+			.count = (uint32_t)functions,
+		},
 		.code = sections->code,
 		.advances = NULL,
-		.functions = (uint32_t)functions,
 		.units = (uint32_t)units,
 		.role = role == SMLM_ISA_ROLE_TEST ? SMLM_ISA_ROLE_TEST :
 		    SMLM_ISA_ROLE_APP,
 	};
 
 	/* Code with no function names no function. */
-	if (code->functions == 0 && code->units > 0) {
+	if (code->functions.count == 0 && code->units > 0) {
 		refuse_form(refusal, SMLM_IMAGE_FORM_RULE_FUNCTIONS_DO_NOT_TILE,
 		    false, smlm_function_id(0));
 		return (false);
 	}
 	previous = 0;
-	for (id = 0; id < code->functions; id++) {
-		entry = function_field(code, id, SMLM_IMAGE_WORD_FIELD_ENTRY);
+	for (id = 0; id < code->functions.count; id++) {
+		entry = smlm_function_word_at(code->functions,
+		    smlm_function_id(id)).entry.raw;
 		if (!entry_tiles(id, entry, previous, code->units)) {
 			refuse_form(refusal,
 			    SMLM_IMAGE_FORM_RULE_FUNCTIONS_DO_NOT_TILE, true,
@@ -1074,7 +1079,7 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
 
 	/* A function ID names a function of the code. */
 	if (decoded->opcode.trailing == SMLM_ISA_TRAILING_FN &&
-	    (uint32_t)decoded->imm >= code->functions)
+	    (uint32_t)decoded->imm >= code->functions.count)
 		breach(&least, SMLM_ISA_REASON_FUNCTION_ID_OUT_OF_RANGE);
 
 	shape_operand_breach(&least, code, decoded, last_slot);
@@ -1341,45 +1346,18 @@ refuse_instruction(smlm_refusal_t *refusal, smlm_isa_reason_t rule,
 	};
 }
 
-/*
- * The generated lookups below are called with members of their
- * enumerations, and each member has its row, so they find it.
- */
-
 /* The function id: its entry, its end and its last slot. */
 static void
 function_of(const smlm_code_t *code, uint32_t id, smlm_function_t *function)
 {
-	function->entry = smlm_code_units(function_field(code, id,
-	    SMLM_IMAGE_WORD_FIELD_ENTRY));
-	function->end = smlm_code_units(id + 1 < code->functions ?
-	    function_field(code, id + 1, SMLM_IMAGE_WORD_FIELD_ENTRY) :
-	    code->units);
-	function->last_slot = smlm_words(function_field(code, id,
-	    SMLM_IMAGE_WORD_FIELD_LAST_SLOT));
-}
+	smlm_function_word_t word;
 
-/* A field of the word of function id, which is below the count. */
-static uint32_t
-function_field(const smlm_code_t *code, uint32_t id,
-    smlm_image_word_field_t field)
-{
-	smlm_image_word_field_info_t info = { .width = 0 };
-	uint32_t bytes, word;
-
-	bytes = function_word_bytes();
-	word = smlm_load_le(code->table + (size_t)id * bytes, bytes);
-	(void)smlm_image_word_field_lookup(field, &info);
-	return (smlm_bits(word, info.shift, info.width));
-}
-
-static uint32_t
-function_word_bytes(void)
-{
-	smlm_image_word_info_t word = { .bytes = 0 };
-
-	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word);
-	return (word.bytes);
+	word = smlm_function_word_at(code->functions, smlm_function_id(id));
+	function->entry = word.entry;
+	function->end = id + 1 < code->functions.count ?
+	    smlm_function_word_at(code->functions,
+	    smlm_function_id(id + 1)).entry : smlm_code_units(code->units);
+	function->last_slot = word.last_slot;
 }
 
 /* The instruction-start map: one bit for each code unit of the section. */
@@ -1518,7 +1496,7 @@ shape_breach(const smlm_code_t *code, uint32_t x)
 	    code->bitmap_words)
 		return (SMLM_IMAGE_SHAPE_RULE_SHAPE_BITMAP_OUTSIDE);
 	if (s.kind == SMLM_IMAGE_SHAPE_KIND_CLOSURE &&
-	    s.link >= code->functions)
+	    s.link >= code->functions.count)
 		return (SMLM_IMAGE_SHAPE_RULE_CLOSURE_FUNCTION_MISSING);
 	if (s.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR) {
 		if (!smlm_shapes_find(smlm_code_shapes(code),

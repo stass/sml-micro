@@ -163,10 +163,11 @@ typedef enum smlm_cold {
 /*
  * The constants of a call: the process, its object memory (the process's
  * own, or NULL; a copy of the process's pointer, so that a step reaches it
- * with one load), its advances (NULL when block charging is off) and, in
- * the build that counts the work, the caller's counts of instructions
- * started at each PC, or NULL (count_start(), count_resumption()).  Few
- * steps read them, most only on a fault, so they stay where interpret()
+ * with one load), its advances (NULL when block charging is off), the
+ * function table of its code and, in the build that counts the work, the
+ * caller's counts of instructions started at each PC, or NULL
+ * (count_start(), count_resumption()).  Few steps read them but on a
+ * fault, chiefly the call and object steps, so they stay where interpret()
  * wrote them, in the call's home (smlm_home_t), and the source keeps no
  * copy of one: each use reads it in place through the hot state's pointer
  * to them.  The home's member, the hot state's pointer and the constants it
@@ -180,6 +181,7 @@ typedef struct smlm_call_constants {
 	smlm_process_t		*process;
 	smlm_objects_t		*objects;
 	const smlm_advance_t	*advances;
+	smlm_function_table_t	 functions;
 #ifdef SMLM_COUNT_WORK
 	smlm_pc_counts_t	*pc_counts;
 #endif
@@ -287,10 +289,12 @@ static inline void count_window_load(smlm_hot_t *r);
 static inline void count_start(const smlm_hot_t *r);
 static inline void count_resumption(const smlm_hot_t *r,
     smlm_isa_opcode_t op, const smlm_operands_t *o);
-static inline smlm_function_t callee(const smlm_hot_t *r,
+static inline smlm_function_word_t function_word(const smlm_hot_t *r,
+    smlm_function_id_t id);
+static inline smlm_function_word_t callee(const smlm_hot_t *r,
     const smlm_operands_t *o);
 static inline bool closure_callee(const smlm_hot_t *r, uint32_t word,
-    smlm_function_t *f);
+    smlm_function_word_t *f);
 static inline smlm_step_next_t fault(smlm_hot_t *r, smlm_isa_fault_t f);
 static inline uint32_t field_index(const smlm_hot_t *r,
     const smlm_operands_t *o);
@@ -631,7 +635,7 @@ static_assert((uint64_t)SMLM_ISA_A_VALUES + SMLM_IMAGE_MAX_FRAME_SLOTS <=
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_call(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
-	smlm_function_t f;
+	smlm_function_word_t f;
 
 	f = callee(r, o);
 	if (o->a + 2 + f.last_slot.raw > room(r))
@@ -654,7 +658,7 @@ meaning_call(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 meaning_tailcall(smlm_hot_t *r, const smlm_operands_t *o,
     uint32_t end SMLM_UNUSED)
 {
-	smlm_function_t f;
+	smlm_function_word_t f;
 
 	f = callee(r, o);
 	if (f.last_slot.raw + 1 > room(r))
@@ -675,7 +679,7 @@ meaning_tailcall(smlm_hot_t *r, const smlm_operands_t *o,
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_callc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
-	smlm_function_t f;
+	smlm_function_word_t f;
 
 	if (!closure_callee(r, r->slots[o->a + 1], &f))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
@@ -698,7 +702,7 @@ meaning_callc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 meaning_tailcallc(smlm_hot_t *r, const smlm_operands_t *o,
     uint32_t end SMLM_UNUSED)
 {
-	smlm_function_t f;
+	smlm_function_word_t f;
 
 	if (!closure_callee(r, r->slots[o->a], &f))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
@@ -3081,30 +3085,37 @@ room(const smlm_hot_t *r)
 
 /*
  * The function that the trailing unit of a CALL or TAILCALL names, which
- * admission keeps below the count of functions (function_id_out_of_range),
- * so the lookup finds it; only a broken loan of the code reaches the trap.
+ * admission keeps below the count of functions (function_id_out_of_range).
  */
-static inline smlm_function_t
+static inline smlm_function_word_t
 callee(const smlm_hot_t *r, const smlm_operands_t *o)
 {
-	smlm_function_t f;
+	return (function_word(r, smlm_function_id(trailing(r, o))));
+}
 
-	if (!smlm_code_function(r->call->process->code,
-	    smlm_function_id(trailing(r, o)), &f))
+/*
+ * The word of function id, which admission kept below the count of
+ * functions; only a broken loan of the code reaches the trap.
+ */
+static inline smlm_function_word_t
+function_word(const smlm_hot_t *r, smlm_function_id_t id)
+{
+	if (id.raw >= r->call->functions.count)
 		__builtin_trap();
-	return (f);
+	return (smlm_function_word_at(r->call->functions, id));
 }
 
 /*
  * The function of the closure that word names: fills *f and returns true
  * when the resolver gives an object of a closure shape for a closure call,
  * and returns false for every other word (null, an interior word, another
- * shape, a process with no object memory).  Admission of the shape table
- * keeps every closure shape's function below the count of functions, so
- * the lookups find them; only a broken loan of the code reaches the trap.
+ * shape, a process with no object memory).  The resolver gives only a
+ * shape of the table, so the shape lookup finds it, and admission keeps a
+ * closure shape's function below the count of functions; only a broken
+ * loan of the code reaches the trap.
  */
 static inline bool
-closure_callee(const smlm_hot_t *r, uint32_t word, smlm_function_t *f)
+closure_callee(const smlm_hot_t *r, uint32_t word, smlm_function_word_t *f)
 {
 	const smlm_objects_t *objects = r->call->objects;
 	smlm_access_t access = { .kind = SMLM_ACCESS_CALL };
@@ -3113,10 +3124,9 @@ closure_callee(const smlm_hot_t *r, uint32_t word, smlm_function_t *f)
 
 	if (objects == NULL || !resolve_word(objects, word, &access, &object))
 		return (false);
-	if (!smlm_code_shape(r->call->process->code, object.shape, &shape) ||
-	    !smlm_code_function(r->call->process->code,
-	    smlm_function_id(shape.link), f))
+	if (!smlm_code_shape(r->call->process->code, object.shape, &shape))
 		__builtin_trap();
+	*f = function_word(r, smlm_function_id(shape.link));
 	return (true);
 }
 
