@@ -2302,7 +2302,10 @@ each test's comment names its seed).
   compile of `dispatch_tail_probe.c` finds it (x86-64, arm64; build definition
   `SMLM_TAIL_PRESERVE_NONE`, a compile of `interp.c` by hand must pass it);
   `tail_call()` `noinline`: clang on arm64 (seen w/ 22, 23) loses a caller's
-  base pointer across such a call); hot state `smlm_hot_t` (steps.h) = what steps change +
+  base pointer across such a call; `interp.c` built w/
+  `-momit-leaf-frame-pointer` (`SMLM_TAIL_OPTIONS`): a step that calls nothing
+  sets up no frame, so a stack walked by frame pointers misses `tail_call()`;
+  whole only from `-g` info: freestanding objects have no `.eh_frame`); hot state `smlm_hot_t` (steps.h) = what steps change +
   const `call` pointer to the call's constants (`smlm_call_constants_t`:
   process, objects, advances, function table), which live as a const member of `smlm_home_t`
   in `interpret()`'s frame and are read in place, never copied; every

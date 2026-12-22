@@ -78,7 +78,19 @@ endif()
 # elsewhere.  Every build of the interpreter gets the definition, whichever
 # strategy it compiles.
 set(SMLM_TAIL_DEFINITION)
+# A function of the interpreter that calls nothing sets up no frame pointer,
+# for the step functions' sake: on x86-64 macOS and FreeBSD, where clang
+# otherwise keeps one in every function, it is three instructions of every
+# step.  On arm64, x86-64 Linux and Cortex-M clang leaves it out of these
+# functions unasked.  A debugger's backtrace from the debug information (-g)
+# is complete.  Without that information, and in a sampling profiler, a walk
+# goes by frame pointers: from inside such a step it misses only tail_call(),
+# since the register still holds that function's frame, except in the few steps
+# that save the register and compute in it (the float to 64-bit integer
+# conversions), where it can end at the step.
+set(SMLM_TAIL_OPTIONS)
 if("tail" IN_LIST smlm_dispatch_offered)
+	set(SMLM_TAIL_OPTIONS -momit-leaf-frame-pointer)
 	smlm_dispatch_probe(tail smlm_tail_preserve_none_builds
 	    -DSMLM_TAIL_PRESERVE_NONE)
 	if(smlm_tail_preserve_none_builds)

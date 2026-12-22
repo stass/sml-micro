@@ -231,6 +231,9 @@ function(smlm_runtime_archive name)
 	target_compile_options(${name} PRIVATE ${SMLM_FREESTANDING})
 	target_compile_definitions(${name} PRIVATE ${ARGN}
 	    ${SMLM_TAIL_DEFINITION})
+	set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/interp.c
+	    TARGET_DIRECTORY ${name} PROPERTY COMPILE_OPTIONS
+	    ${SMLM_TAIL_OPTIONS})
 endfunction()
 smlm_runtime_archive(smlmicro ${SMLM_DISPATCH_DEFINITION})
 
