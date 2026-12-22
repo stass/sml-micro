@@ -706,28 +706,40 @@ let other_runs = ref 0
 (* The builds, run again or not, of a program with functions as code. *)
 let builds_giving_code = ref 0
 
-(* The builds that turn on choices off by default: functions as code, copies,
-   and the two families of instructions.  [all_choices] has all of them.
-   [branch_rows] and [addition_rows] have one family, every call kept, with
-   the other off switches of what that family's selection meets: a chain of
-   tests, blocks in an order that leaves an arm behind its branch, a
-   comparison that folding would have put in its plain form; a value kept
-   in a place of its own, a field in one from its match on. *)
+(* Builds beside the chosen one and each off switch alone.  [all_choices]
+   turns on the choices off by default, functions as code and copies, and
+   [code_alone] and [copies_alone] one of them.  [sequences] has neither
+   family of instructions, and [copies_of_sequences] copies as well.
+   [branch_rows] and [addition_rows] have one family, with the off switches
+   of what that family's selection meets: a chain of tests, blocks in an
+   order that leaves an arm behind its branch, a comparison that folding
+   would have put in its plain form; a value kept in a place of its own, a
+   field in one from its match on. *)
 let all_choices =
-  ( "with functions as code and copied, a test and its branch, and an added constant, one step",
-    { Driver.chosen with
-      closures = Give_code; calls = Copy_calls generous; branches = Compare_and_branch; additions = Add_constant } )
+  ( "with functions as code and copied",
+    { Driver.chosen with closures = Give_code; calls = Copy_calls generous } )
+
+let without_rows : Driver.options =
+  { Driver.chosen with branches = Compare_then_branch; additions = Load_constant }
+
+let sequences =
+  ("with a test and its branch, and an added constant, each a sequence", without_rows)
+
+let copies_of_sequences =
+  ( "with functions copied, a test and its branch, and an added constant, each a sequence",
+    { without_rows with calls = Copy_calls generous } )
 
 let branch_rows =
   ( "with a test and its branch one step, in a chain, its blocks in SSA order, \
-     no switch folded",
-    { Driver.chosen with
+     no switch folded, an added constant a sequence",
+    { without_rows with
       branches = Compare_and_branch; search = Compare_chain; order = Ssa_order;
       switches = Keep_switches } )
 
 let addition_rows =
-  ( "with an added constant one step, every move kept and every field loaded at its match",
-    { Driver.chosen with
+  ( "with an added constant one step, a test and its branch a sequence, \
+     every move kept and every field loaded at its match",
+    { without_rows with
       additions = Add_constant; coalescing = Keep_moves; field_loads = Keep_loads } )
 
 let copies_alone =
@@ -757,11 +769,16 @@ let every_off_switch =
     } )
 
 (* What [check] runs the program [text] under beside each off switch
-   alone: every choice, and one of the other five builds for about a
-   fifth of the programs each, by a digest of the text, so the suite
-   takes two builds more for each program and not six. *)
+   alone: every choice, and one of the other seven builds for about a
+   seventh of the programs each, by a digest of the text, so the suite
+   takes two builds more for each program and not eight. *)
 let others_of text =
-  let rotated = [ branch_rows; addition_rows; copies_alone; code_alone; every_off_switch ] in
+  let rotated =
+    [
+      sequences; branch_rows; addition_rows; copies_of_sequences; copies_alone; code_alone;
+      every_off_switch;
+    ]
+  in
   [ all_choices; List.nth rotated (Char.code (Digest.string text).[0] mod List.length rotated) ]
 
 (* What a run of the chosen build and a run of the program with functions
@@ -3995,12 +4012,12 @@ let show_closure_counts counts =
 
 (* The counting test of the block order.  sum's branch falls into its
    zero case, the recursive arm, so with the blocks chained an iteration
-   is 9 instructions (its listing in test_emit) and one JNZ decides it;
-   in SSA order the then arm follows the JNZ and the recursive arm pays a
-   JMP besides.  The two runs, of 100 and 50 iterations, start exactly 150
-   instructions fewer with the blocks chained, and the whole run is
-   1,366: 9 for each of the 150 recursive iterations, LI, EQ, JNZ and
-   RET for each of the two final calls, 8 in main. *)
+   is 5 instructions (its listing in test_cli) and one JEQI decides it; in
+   SSA order the then arm follows the JEQI and the recursive arm pays a JMP
+   besides.  The two runs, of 100 and 50 iterations, start exactly 150
+   instructions fewer with the blocks chained, and the whole run is 762: 5
+   for each of the 150 recursive iterations, JEQI and RET for each of the
+   two final calls, 8 in main. *)
 let block_order_counts_hold runner =
   let text =
     "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
@@ -4012,30 +4029,25 @@ let block_order_counts_hold runner =
   in
   let chained = executed Driver.chosen in
   let in_ssa_order = executed { Driver.chosen with order = Ssa_order } in
-  if chained <> 1366 || in_ssa_order - chained <> 150 then (
+  if chained <> 762 || in_ssa_order - chained <> 150 then (
     Printf.eprintf
       "differential: the block order's loop ran %d instructions chained, %d in SSA order; \
-       expected 1366 and 150 more\n"
+       expected 762 and 150 more\n"
       chained in_ssa_order;
     exit 1)
 
-(* Both families of instructions that are off by default, no function
-   copied. *)
-let both_rows =
-  ( "with a test and its branch, and an added constant, one step",
-    { Driver.chosen with branches = Compare_and_branch; additions = Add_constant } )
-
-(* The programs of the two families, each under both and under each
+(* The programs of the two families, each under neither and under each
    alone, and with functions copied: every one compiles and agrees. *)
 let row_programs_hold runner =
   let builds =
     [
-      all_choices;
-      both_rows;
+      copies_alone;
+      sequences;
+      copies_of_sequences;
       branch_rows;
       addition_rows;
-      ("with a test and its branch one step", { Driver.chosen with branches = Compare_and_branch });
-      ("with an added constant one step", { Driver.chosen with additions = Add_constant });
+      ("with only a test and its branch one step", { without_rows with branches = Compare_and_branch });
+      ("with only an added constant one step", { without_rows with additions = Add_constant });
     ]
   in
   let failures =
@@ -4082,8 +4094,8 @@ let full_frames_compile () =
     | Error (Internal why) -> fail "a full frame, internal error: %s" why
   in
   let counts = List.init 16 (fun n -> 242 + n) in
-  let off = List.filter (compiles Driver.chosen) counts in
-  let on = List.filter (compiles (snd both_rows)) counts in
+  let off = List.filter (compiles without_rows) counts in
+  let on = List.filter (compiles Driver.chosen) counts in
   if off = [] || List.compare_lengths off counts = 0 || on <> off then (
     Printf.eprintf
       "differential: of 242 to 257 values held up to a branch, %d counts compile off and %d on\n"
@@ -4160,15 +4172,15 @@ let crowded_frames_compile () =
         | Error (Refused _) -> fail "the crowded frame %d is refused %s" seed what
         | Error (Internal why) -> fail "a crowded frame, internal error: %s" why
       in
-      let off = built "with both families off" Driver.chosen in
+      let off = built "with both families off" without_rows in
       List.iter
         (fun (what, options) ->
           if not (same_runner_input off (built what options)) then
             fail "the crowded frame %d has room %s, so it tests no second build" seed what)
         [
-          both_rows;
+          ("with both families on", Driver.chosen);
           ( "with an added constant one step",
-            { Driver.chosen with additions = Add_constant } );
+            { without_rows with additions = Add_constant } );
         ])
     crowded_seeds
 
@@ -4433,9 +4445,8 @@ let copies_meet_later_passes runner =
   let tests : Isa.opcode list list =
     [ [ Opcode_call ]; [ Opcode_jlt; Opcode_jlti ]; [ Opcode_lt; Opcode_jnz ] ]
   in
-  let rows : Driver.options = { Driver.chosen with branches = Compare_and_branch } in
-  let kept, answer = ran rows "a comparison called" compared tests in
-  let copied, same = ran { rows with calls = copies } "a comparison copied" compared tests in
+  let kept, answer = ran Driver.chosen "a comparison called" compared tests in
+  let copied, same = ran { Driver.chosen with calls = copies } "a comparison copied" compared tests in
   expect "two calls of a comparison, kept" kept [ 2; 0; 4 ];
   expect "two calls of a comparison, copied" copied [ 0; 2; 0 ];
   let matched =
@@ -4466,10 +4477,10 @@ let copies_meet_later_passes runner =
    started at the first unplaced block would put both before it, and each
    of the four calls would take one jump back: to the Empty case in the
    three calls on Node (Empty, Empty), to the recursive case in the one on
-   the outer tree, 56 instructions in all.  Started at the inner switch's
+   the outer tree, 55 instructions in all.  Started at the inner switch's
    block, which no block goes on to, both cases follow their predecessors
-   and the run is 52, with every field loaded at its match.  With each
-   loaded at its first use it is 45: the three calls whose left subtree is
+   and the run is 51, with every field loaded at its match.  With each
+   loaded at its first use it is 44: the three calls whose left subtree is
    Empty do not load the right one, and the branch to the Node case goes
    to that case's block itself, where the edge's loads ended in a jump to
    it in each of the four calls. *)
@@ -4489,17 +4500,19 @@ let chain_start_counts_hold runner =
     List.fold_left (fun total (_, n) -> total + n) 0 started
   in
   let at_the_match = executed Keep_loads and at_first_use = executed Sink in
-  if at_the_match <> 52 || at_first_use <> 45 then (
+  if at_the_match <> 51 || at_first_use <> 44 then (
     Printf.eprintf
       "differential: the nested match ran %d instructions with its fields loaded at the match \
-       and %d at their first use; expected 52 and 45\n"
+       and %d at their first use; expected 51 and 44\n"
       at_the_match at_first_use;
     exit 1)
 
 (* The comparisons [compiled]'s run made: the instructions it started, of
    [started], that compare two integers. *)
 let comparisons =
-  started_of [ Opcode_eq; Opcode_eq64; Opcode_lt; Opcode_ltu; Opcode_lt64; Opcode_ltu64 ]
+  started_of
+    [ Opcode_eq; Opcode_eq64; Opcode_lt; Opcode_ltu; Opcode_lt64; Opcode_ltu64; Opcode_jeq;
+      Opcode_jeqi; Opcode_jlt; Opcode_jlti ]
 
 (* The counting tests of window loads.  Each program matches one subject
    once, and its run's window loads, owner resolutions and range tests,

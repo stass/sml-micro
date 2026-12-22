@@ -84,8 +84,8 @@ let chosen =
     coalescing = Coalesce;
     bit_tests = Shared;
     closures = Keep_closures;
-    branches = Compare_then_branch;
-    additions = Load_constant;
+    branches = Compare_and_branch;
+    additions = Add_constant;
     calls = Keep_calls;
   }
 

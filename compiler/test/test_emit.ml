@@ -1439,11 +1439,18 @@ let branch_out_of_reach () =
 
 (* Sharing bit tests *)
 
-let built_or_refused bit_tests text =
-  match Driver.program { Driver.chosen with bit_tests } ~path:"test.sml" text with
+let code_or_refusal options text =
+  match Driver.program options ~path:"test.sml" text with
   | Ok compiled -> Ok (Driver.sections compiled).code_section
   | Error (Refused messages) -> Error (String.concat "\n" messages)
   | Error (Internal message) -> Alcotest.fail message
+
+let built_or_refused bit_tests = code_or_refusal { Driver.chosen with bit_tests }
+
+(* The last build the driver tries, with no choice that can cost room. *)
+let no_choice : Driver.options =
+  { Driver.chosen with
+    bit_tests = Each_rule; branches = Compare_then_branch; additions = Load_constant }
 
 let built bit_tests text = Result.to_option (built_or_refused bit_tests text)
 
@@ -1470,6 +1477,10 @@ let matches_in_a_branch ~bytes ~copies rules =
 
 (* Rule [i] of [n] tests bytes [i] and [n + i] alone. *)
 let own_places n = List.init n (fun i -> [ i; n + i ])
+
+(* Rules whose trees grow by sharing: rule [i] tests bytes [i] and [i + 1],
+   so each byte within is tested by two of them. *)
+let each_place_twice = [ [ 0; 1 ]; [ 1; 2 ]; [ 2; 3 ]; [ 3; 4 ] ]
 
 (* Rules that test places of their own gain only loads by a tree that
    shares their tests, and the rows after each test are copied under both
@@ -1519,28 +1530,30 @@ let shared_code_is_bounded =
 
 type near_reach = { kept : int; given_up : int; refused : int }
 
-(* No program that compiles with each rule making its own bit tests is
-   refused with them shared, where a branch spans matches whose code with
-   the tests unshared is just below or above what a branch reaches.  Some
-   matches grow by sharing, so a program of many can be past the reach with
-   the tests shared alone: it is then the program each rule's own tests
-   give. *)
+(* No program that compiles with no choice is refused with the tests shared,
+   or with every choice, where a branch spans matches whose code with the
+   tests unshared is just below or above what a branch reaches.  Some matches
+   grow by sharing, so a program of many can be past the reach with the tests
+   shared alone: it is then the program that no choice gives. *)
 let sharing_refuses_nothing () =
   let reach = 2 * (Instruction.range Delta).high in
   let code_of rules ~bytes copies =
     let text = matches_in_a_branch ~bytes ~copies rules in
-    (built_or_refused Each_rule text, built Shared text)
+    ( code_or_refusal no_choice text,
+      Result.to_option (code_or_refusal { no_choice with bit_tests = Shared } text),
+      Option.is_some (built Shared text) )
   in
   let size = function Ok code -> String.length code | Error message -> Alcotest.fail message in
   let near seen (rules, bytes, percent) =
-    let one, _ = code_of rules ~bytes 1 and two, _ = code_of rules ~bytes 2 in
+    let one, _, _ = code_of rules ~bytes 1 and two, _, _ = code_of rules ~bytes 2 in
     let copies = reach * percent / 100 / (size two - size one) in
     match code_of rules ~bytes copies with
-    | Error message, _ ->
+    | Error message, _, _ ->
         Alcotest.(check bool) "refused for a branch" true (refused_for_reach message);
         { seen with refused = seen.refused + 1 }
-    | Ok _, None -> Alcotest.failf "%d matches are refused with bit tests shared" copies
-    | Ok own, Some shared ->
+    | Ok _, None, _ -> Alcotest.failf "%d matches are refused with bit tests shared" copies
+    | Ok _, _, false -> Alcotest.failf "%d matches are refused with every choice" copies
+    | Ok own, Some shared, true ->
         if String.equal own shared then { seen with given_up = seen.given_up + 1 }
         else { seen with kept = seen.kept + 1 }
   in
@@ -1549,7 +1562,7 @@ let sharing_refuses_nothing () =
       { kept = 0; given_up = 0; refused = 0 }
       [
         (own_places 2, 4, 75); (own_places 2, 4, 97); (own_places 2, 4, 130);
-        (own_places 6, 12, 97); ([ [ 0; 1 ]; [ 1; 2 ]; [ 2; 3 ]; [ 3; 4 ] ], 5, 97);
+        (own_places 6, 12, 97); (each_place_twice, 5, 97);
       ]
   in
   Alcotest.(check (triple int int int))
@@ -1562,25 +1575,24 @@ let sharing_refuses_nothing () =
    copies were given up. *)
 let every_choice_given_up () =
   let text copies =
-    matches_in_a_branch ~bytes:4 ~copies (own_places 2)
+    matches_in_a_branch ~bytes:5 ~copies each_place_twice
     ^ "fun small (x : int) = x * 3\n\
        fun main () = f (frame, true) + f (frame, false) + small 1 + small 2\n"
   in
   let compiled options copies = Driver.program options ~path:"test.sml" (text copies) in
-  let unshared = { Driver.chosen with bit_tests = Each_rule } in
   let copied = { Driver.chosen with calls = Copy_calls Inlining.starting_figures } in
   let accepted = function
     | Ok t -> t
     | Error (Driver.Refused texts) -> Alcotest.fail (String.concat "; " texts)
     | Error (Internal text) -> Alcotest.fail text
   in
-  let size copies = String.length (Driver.sections (accepted (compiled unshared copies))).code_section in
+  let size copies = String.length (Driver.sections (accepted (compiled no_choice copies))).code_section in
   let reach = 2 * (Instruction.range Delta).high in
   let copies = reach * 97 / 100 / (size 2 - size 1) in
   let last = accepted (compiled copied copies) in
   let image t = accepted (Driver.image t) in
   Alcotest.(check bool) "the image with no choice" true
-    (String.equal (image last) (image (accepted (compiled unshared copies))));
+    (String.equal (image last) (image (accepted (compiled no_choice copies))));
   let listing = accepted (Driver.listing last) in
   Alcotest.(check bool) "the listing says why" true
     (List.exists

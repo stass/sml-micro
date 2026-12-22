@@ -147,11 +147,11 @@ let manifests_refused () =
     | Error (Refused _) -> false
     | Error (Internal why) -> Alcotest.fail why
   in
-  let fused : Driver.options = { Driver.chosen with branches = Compare_and_branch } in
+  let apart : Driver.options = { Driver.chosen with branches = Compare_then_branch } in
   Alcotest.(check (pair bool bool)) "a stack of the smaller frame" (true, true)
-    (built Driver.chosen 24, built fused 24);
+    (built Driver.chosen 24, built apart 24);
   Alcotest.(check (pair bool bool)) "a stack below it" (false, false)
-    (built Driver.chosen 20, built fused 20);
+    (built Driver.chosen 20, built apart 20);
   check_outcome ~status:1 ~stdout:"" ~stderr:"smlmc build: cannot read the manifest: No such file or directory\n"
     (run [ ("p.sml", source) ] [ "build"; "app.toml"; "p.sml"; "p.img" ])
 
@@ -359,23 +359,23 @@ let every_match_refusal =
       "p.sml:2:46: this rule is redundant: the rules before it match every \
        value it matches" ]
 
-(* A function of 257 live values, test_slots's [wide_text], called twice
-   so that the diagnostic names it. *)
+(* A function of 257 values live at once, a0 to a256, called twice so that
+   the diagnostic names it. *)
 let wide_text =
-  let names = List.init 256 (Printf.sprintf "a%d") in
+  let names = List.init 257 (Printf.sprintf "a%d") in
   Printf.sprintf "fun f (x : int) =\n let\n%s\n in\n  %s\n end\nfun main () = f 1 + f 2\n"
     (String.concat "\n"
        (List.mapi (fun index name -> Printf.sprintf "  val %s = x - %d" name index) names))
     (String.concat " + " names)
 
-(* A loop whose jump back spans more than 32,768 code units, test_emit's
-   [branch_out_of_reach], called twice so that the diagnostic names f. *)
+(* A loop whose jump back spans more than 32,768 code units, two for each
+   of its additions, called twice so that the diagnostic names f. *)
 let far_branch_text =
   let binding index = Printf.sprintf "val a%d = a%d + 1" (index + 1) index in
   Printf.sprintf
-    "fun f (n : int, a0 : int) =\n  if n = 0 then a0 else let %s in f (n - 1, a12000) end\n\
+    "fun f (n : int, a0 : int) =\n  if n = 0 then a0 else let %s in f (n - 1, a17000) end\n\
      fun main () = f (3, 0) + f (4, 0)\n"
-    (String.concat "\n" (List.init 12_000 binding))
+    (String.concat "\n" (List.init 17_000 binding))
 
 let refusals =
   [ ("parse", "fun main () = (\n",
@@ -473,10 +473,10 @@ let build_refuses_inputs () =
 (* The listing of [sum_loop].  Its size report
    checked by hand against the code part: main.0 is four LIs and two
    CALLs of two units each, an ADDO and a RET of one, 14 units; sum.1 is
-   14 units (LI 2, EQ 1, JNZ 2, then the recursive arm the test falls
-   into, MOV 1, LI 2, SUBO 1, ADDO 1, MOV 1, JMP 2, then the return, RET
-   1); the code section 28 units of 2 bytes, 56 bytes; the function table
-   2 words of 4 bytes, 8 bytes; both 64.  Every instruction
+   9 units (JEQI 2, then the recursive arm the test falls into, ADDOI 2,
+   ADDO 1, MOV 1, JMP 2, then the return, RET 1); the code section has
+   23 units of 2 bytes, 46 bytes; the function table 2 words of 4 bytes, 8
+   bytes; both 54.  Every instruction
    has its source chain, one location until an inliner exists. *)
 let sum_loop_listing =
   "slots\n\
@@ -490,17 +490,13 @@ let sum_loop_listing =
   \    let t.3@3 = call sum.1 (4:int, 0:int) record 2 roots {}\n\
   \    let t.4@1 = add@int t.2 t.3\n\
   \    return 1 x1\n\
-   fun sum.1 : frame 4\n\
+   fun sum.1 : frame 3\n\
   \  block 0 (n.5@0, acc.6@1):\n\
-  \    move 2 <- 0:int.0\n\
-  \    let t.7@2 = eq@int n.5 0:int\n\
-  \    switch t.7\n\
+  \    branch eq@int n.5 0:int\n\
   \  block 1 ():\n\
   \    return 1 x1\n\
   \  block 2 ():\n\
-  \    move 2 <- 0\n\
-  \    move 3 <- 1:int.0\n\
-  \    let t.8@2 = sub@int n.5 1:int scratch 3 x1\n\
+  \    let t.8@2 = sub@int n.5 1:int constant added\n\
   \    let t.9@1 = add@int acc.6 n.5\n\
   \    move 0 <- 2\n\
   \    jump 0\n\
@@ -514,26 +510,22 @@ let sum_loop_listing =
   \    10  2020 0001       CALL r2,1                ; p.sml:2:28 in main\n\
   \    12  1113            ADDO r1,r3               ; p.sml:2:15 in main\n\
   \    13  2211            RET r1,1                 ; p.sml:2:15 in main\n\
-   function 1 sum.1: entry 14, 14 units, last slot 3\n\
-  \    14  0120 0000       LI r2,0                  ; p.sml:1:35 in sum\n\
-  \    16  0c20            EQ r2,r0                 ; p.sml:1:35 in sum\n\
-  \    17  0520 0008       JNZ r2,+8                ; p.sml:1:32 in sum\n\
-  \    19  0220            MOV r2,r0                ; p.sml:1:60 in sum\n\
-  \    20  0130 0001       LI r3,1                  ; p.sml:1:60 in sum\n\
-  \    22  1223            SUBO r2,r3               ; p.sml:1:60 in sum\n\
-  \    23  1110            ADDO r1,r0               ; p.sml:1:67 in sum\n\
-  \    24  0202            MOV r0,r2                ; p.sml:1:55 in sum\n\
-  \    25  0600 fff3       JMP -13                  ; p.sml:1:55 in sum\n\
-  \    27  2211            RET r1,1                 ; p.sml:1:32 in sum\n\
+   function 1 sum.1: entry 14, 9 units, last slot 2\n\
+  \    14  b200 0006       JEQI r0,0,+6             ; p.sml:1:35 in sum\n\
+  \    16  b420 ffff       ADDOI r2,r0,65535        ; p.sml:1:60 in sum\n\
+  \    18  1110            ADDO r1,r0               ; p.sml:1:67 in sum\n\
+  \    19  0202            MOV r0,r2                ; p.sml:1:55 in sum\n\
+  \    20  0600 fff8       JMP -8                   ; p.sml:1:55 in sum\n\
+  \    22  2211            RET r1,1                 ; p.sml:1:32 in sum\n\
    placement\n\
    size\n\
    function 0 main.0: 14 code units\n\
-   function 1 sum.1: 14 code units\n\
+   function 1 sum.1: 9 code units\n\
    duplicate function bytes: 0\n\
-   code section: 28 code units, 56 bytes\n\
+   code section: 23 code units, 46 bytes\n\
    function table: 2 words, 8 bytes\n\
    root-map table: 0 entries, 0 bytes\n\
-   all three: 64 bytes\n"
+   all three: 54 bytes\n"
 
 (* The listing goes to LISTING, wherever the option stands, and asking
    for it changes no byte of the sections. *)
@@ -665,9 +657,9 @@ let placement_report_names_no_invented_region () =
     \    48  the heap: no region named, 8 bytes ; p.sml:12:19 in f\n\
     \    53  the region of the block at 10:5: named by the program, 8 bytes, closure of \
      1 capture ; p.sml:13:20 in f\n\
-    \   112  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
-    \   160  the heap: no region named, 12 bytes ; p.sml:3:24 in mk\n\
-    \   167  the region passed to the function at 2:5: named by the program, 12 bytes \
+    \   106  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
+    \   153  the heap: no region named, 12 bytes ; p.sml:3:24 in mk\n\
+    \   160  the region passed to the function at 2:5: named by the program, 12 bytes \
      ; p.sml:2:37 in build"
     (placement_part ~path:"p.sml" more_placements)
 
@@ -691,8 +683,8 @@ let switch_stub =
    fun main () = let val (a, _) = f (A 2) val (b, _) = f (B 3) in a + b end\n"
 
 (* The listing of [switch_stub].  The edge to A's case copies its payload
-   word into n, since x lives on, so the JNZ at 17 lands on a stub of its
-   own, after the blocks: the MOV and JMP at 34, which carry the switch's
+   word into n, since x lives on, so the JEQI at 14 lands on a stub of its
+   own, after the blocks: the MOV and JMP at 30, which carry the switch's
    span (2:17), not that of the block written before them (2:55). *)
 let switch_stub_listing =
   "slots\n\
@@ -710,13 +702,12 @@ let switch_stub_listing =
   \    return 1 x1\n\
    fun f.1 : frame 6\n\
   \  block 0 (x.9@0):\n\
-  \    switch x.9 scratch 2 x1\n\
+  \    switch x.9\n\
   \  block 1 (n.10@2):\n\
-  \    move 3 <- 1:int.0\n\
-  \    let t.11@3 = add@int n.10 1:int\n\
-  \    move 4 <- 0\n\
-  \    move 5 <- 1\n\
-  \    return 3 x3\n\
+  \    let t.11@2 = add@int n.10 1:int constant added\n\
+  \    move 3 <- 0\n\
+  \    move 4 <- 1\n\
+  \    return 2 x3\n\
   \  block 2 (m.12@2):\n\
   \    move 3 <- 2:int.0\n\
   \    let t.13@3 = mul@int m.12 2:int\n\
@@ -733,33 +724,30 @@ let switch_stub_listing =
   \    10  2020 0001       CALL r2,1                ; p.sml:3:53 in main\n\
   \    12  1113            ADDO r1,r3               ; p.sml:3:64 in main\n\
   \    13  2211            RET r1,1                 ; p.sml:3:64 in main\n\
-   function 1 f.1: entry 14, 23 units, last slot 5\n\
-  \    14  0120 0000       LI r2,0                  ; p.sml:2:17 in f\n\
-  \    16  0c20            EQ r2,r0                 ; p.sml:2:17 in f\n\
-  \    17  0520 000f       JNZ r2,+15               ; p.sml:2:17 in f\n\
-  \    19  0221            MOV r2,r1                ; p.sml:2:17 in f\n\
-  \    20  0600 0006       JMP +6                   ; p.sml:2:17 in f\n\
-  \    22  0130 0001       LI r3,1                  ; p.sml:2:35 in f\n\
-  \    24  1132            ADDO r3,r2               ; p.sml:2:35 in f\n\
-  \    25  0240            MOV r4,r0                ; p.sml:2:35 in f\n\
-  \    26  0251            MOV r5,r1                ; p.sml:2:35 in f\n\
-  \    27  2233            RET r3,3                 ; p.sml:2:35 in f\n\
-  \    28  0130 0002       LI r3,2                  ; p.sml:2:55 in f\n\
-  \    30  1332            MULO r3,r2               ; p.sml:2:55 in f\n\
-  \    31  0240            MOV r4,r0                ; p.sml:2:55 in f\n\
-  \    32  0251            MOV r5,r1                ; p.sml:2:55 in f\n\
-  \    33  2233            RET r3,3                 ; p.sml:2:55 in f\n\
-  \    34  0221            MOV r2,r1                ; p.sml:2:17 in f\n\
-  \    35  0600 fff1       JMP -15                  ; p.sml:2:17 in f\n\
+   function 1 f.1: entry 14, 19 units, last slot 5\n\
+  \    14  b200 000e       JEQI r0,0,+14            ; p.sml:2:17 in f\n\
+  \    16  0221            MOV r2,r1                ; p.sml:2:17 in f\n\
+  \    17  0600 0005       JMP +5                   ; p.sml:2:17 in f\n\
+  \    19  b422 0001       ADDOI r2,r2,1            ; p.sml:2:35 in f\n\
+  \    21  0230            MOV r3,r0                ; p.sml:2:35 in f\n\
+  \    22  0241            MOV r4,r1                ; p.sml:2:35 in f\n\
+  \    23  2223            RET r2,3                 ; p.sml:2:35 in f\n\
+  \    24  0130 0002       LI r3,2                  ; p.sml:2:55 in f\n\
+  \    26  1332            MULO r3,r2               ; p.sml:2:55 in f\n\
+  \    27  0240            MOV r4,r0                ; p.sml:2:55 in f\n\
+  \    28  0251            MOV r5,r1                ; p.sml:2:55 in f\n\
+  \    29  2233            RET r3,3                 ; p.sml:2:55 in f\n\
+  \    30  0221            MOV r2,r1                ; p.sml:2:17 in f\n\
+  \    31  0600 fff2       JMP -14                  ; p.sml:2:17 in f\n\
    placement\n\
    size\n\
    function 0 main.0: 14 code units\n\
-   function 1 f.1: 23 code units\n\
+   function 1 f.1: 19 code units\n\
    duplicate function bytes: 0\n\
-   code section: 37 code units, 74 bytes\n\
+   code section: 33 code units, 66 bytes\n\
    function table: 2 words, 8 bytes\n\
    root-map table: 0 entries, 0 bytes\n\
-   all three: 82 bytes\n"
+   all three: 74 bytes\n"
 
 (* A switch edge that moves its case's payload into the target's
    parameters branches to a stub of its own after the function's blocks;

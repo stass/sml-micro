@@ -57,7 +57,7 @@ type t
     code ([Give_code], see Mono, or its off switch [Keep_closures], the
     default): the program as written is made and put to every check first
     either way, so no verdict on the source depends on the choice; two
-    families of instructions, each off by default:
+    families of instructions:
     [branches] whether a comparison and the branch on it, and a switch's
     test of a key, are one instruction where one computes them
     ([Compare_and_branch], see Branch_fusion and Select.key_test, or its
@@ -87,7 +87,7 @@ type options = {
 
 (** The compiler's choice of each option: [Search_tree], [Chained],
     [Merge_equal], [Raise], [All], [Fold], [Sink], [Coalesce], [Shared],
-    [Keep_closures], [Compare_then_branch], [Load_constant] and
+    [Keep_closures], [Compare_and_branch], [Add_constant] and
     [Keep_calls]. *)
 val chosen : options
 

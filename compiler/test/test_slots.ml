@@ -48,7 +48,8 @@ let fused_exn branches layout checked =
   | Error failure ->
       Alcotest.fail (Ssa_check.invariant_name failure.invariant ^ ": " ^ failure.what)
 
-(* The slots of [checked] with the instructions off by default left off. *)
+(* The slots of [checked] with a test and its branch, and an added constant,
+   each a sequence. *)
 let slots_of coalescing layout checked =
   Slots.program coalescing Compare_then_branch Load_constant layout checked
 

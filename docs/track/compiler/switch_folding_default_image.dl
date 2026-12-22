@@ -5,5 +5,8 @@ item(id: :switch_folding_default_image, title: "Folding a jump into its empty bl
     same 9,204 bytes in another block order, 64,648,902 executed steps where there were 64,646,236
     (records:measurements/2026-12-22-all-compiler-changes-together.md@93dcc3b). The change was made for
     those families and was described as running no more steps with them off.
+
+    Both families are on by default, so the case is an off switch's.
   """).
+  closed(as: :dropped, note: "The changed image was the default's while both families were off by default; they are on, and the block order with them off is an off switch's, 0.004% more steps in one program.").
 }

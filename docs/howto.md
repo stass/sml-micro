@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `field_loads` + `coalescing` + `bit_tests` + `closures` + `branches` + `additions` + `calls`, each w/ its off switch (last three default to theirs): `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Keep_loads`, `Keep_moves`, `Each_rule`, `Keep_closures` (the default; `Give_code` compiles the program w/ functions as code, made after the program as written passed every check: `first_build`, `with_functions_as_code`; `Driver.gives_code t` = that one was compiled; the listing's last part = its instances, + the refusal where it was given up), `Compare_then_branch`, `Load_constant`, `Keep_calls`; a program refused in or after match compilation is built again down one list, `simpler_builds`: as written w/ every call kept (no code given, no copies, one step), then w/o `branches` + `additions`, then w/o shared `bit_tests`; `first_accepted` runs it (an app's `stack_bytes` is held inside: `classes`); all refused = the refusal of the first as written; combinator expansion has none: part of the core program)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `field_loads` + `coalescing` + `bit_tests` + `closures` + `branches` + `additions` + `calls`, each w/ its off switch (`closures` + `calls` default to theirs): `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Keep_loads`, `Keep_moves`, `Each_rule`, `Keep_closures` (the default; `Give_code` compiles the program w/ functions as code, made after the program as written passed every check: `first_build`, `with_functions_as_code`; `Driver.gives_code t` = that one was compiled; the listing's last part = its instances, + the refusal where it was given up), `Compare_then_branch`, `Load_constant`, `Keep_calls`; a program refused in or after match compilation is built again down one list, `simpler_builds`: as written w/ every call kept (no code given, no copies, one step), then w/o `branches` + `additions`, then w/o shared `bit_tests`; `first_accepted` runs it (an app's `stack_bytes` is held inside: `classes`); all refused = the refusal of the first as written; combinator expansion has none: part of the core program)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -134,7 +134,8 @@ each test's comment names its seed).
   every run also counts instructions started per PC, must equal the first run's (else
   `disagree: ... instructions started at pc`); COUNTS = file of `PC COUNT` lines of the first run;
   builds of each program beside the choice: nine off switches alone, `all_choices`
-  (functions as code + copies + both families) and one of five of `others_of`, by the text's
+  (functions as code + copies) and one of seven of
+  `others_of` (among them `sequences`: neither family), by the text's
   digest (two more builds, not six); a fault's places w/ copies vs without:
   `compare_stops`, `stopping_programs`, `stopping_codes` (a given `fn`);
   closure counters = `closure_counts` in `differential.ml`: `Driver.closure_sites`
@@ -1752,7 +1753,7 @@ each test's comment names its seed).
   Listing part `inlining` (sizes, sites, copied/kept, why a build w/ copies was refused) only
   when the pass ran. A stop in a copy names the call it was entered by (`Place`).
   Tests: `test/test_inlining.ml` (input via `Ssa_pipeline.raised`; `everything` = figures that
-  copy all), differential builds `all_choices` + `copies_alone` (`generous` figures: more copies than the rule's own) + `copied_calls_hold` (executed
+  copy all), differential builds `with_copies` + `copies_of_sequences` (`generous` figures: more copies than the rule's own) + `copied_calls_hold` (executed
   `CALL`s) + written "calls of small functions".
   Effect summaries (`lib/core/effect_summary.ml`): `program layout
   checked` on the very `Core_check.t` the locality verdict reads (driver
