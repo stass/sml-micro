@@ -31,6 +31,7 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "bit_write.h"
 #include "load.h"
 #include "object.h"
 #include "shape_table.h"
@@ -178,26 +179,47 @@ struct collection {
 	uint32_t	moved;
 };
 
+/* What a collection leaves when its room is there. */
+typedef enum hand_over {
+	HANDS_NOTHING = 0,
+	HANDS_CREATION,
+	HANDS_BUILD,
+} hand_over_t;
+
 /*
  * The one pending operation of the process, which owner began: none while
  * owner.kind is PENDING_NONE; a construction, creation, under way; or a
- * collection, collection.  A collection that hands_over carries in
- * creation the figures of the construction that its collection point
- * validated, all but its place (at), which the collection's end gives as
- * it makes that construction pending.  Being one slot, a construction
- * and a collection are never under way at once.
+ * collection, collection.  A collection whose hands_over is not
+ * HANDS_NOTHING carries in creation the figures that its collection point
+ * validated, all but their place (at), which the collection's end gives as
+ * it makes that construction pending or opens that build.  Being one slot,
+ * a construction and a collection are never under way at once.
  */
 typedef struct pending pending_t;
 
 struct pending {
 	smlm_owner_t	owner;
-	bool		hands_over;
+	hand_over_t	hands_over;
 	creation_t	creation;
 	collection_t	collection;
 };
 
 /* The kind of the pending operation while none is pending. */
 #define	PENDING_NONE	((smlm_pending_kind_t)0)
+
+/*
+ * The build that is open, if one is: the figures of the object its seal
+ * publishes, validated and placed as a creation's, and the write of its
+ * value, whose position is the one record of how far it has come (the
+ * object's written stays 0).
+ */
+typedef struct build build_t;
+
+struct build {
+	bool			open;
+	creation_t		object;
+	smlm_bit_write_t	write;
+};
 
 struct smlm_objects {
 	uint32_t		*block;
@@ -210,6 +232,7 @@ struct smlm_objects {
 	/* The scratch's frontier and room; NULL until bound. */
 	smlm_regions_t		*regions;
 	pending_t		 pending;
+	build_t			 build;
 	/* The collector's working memory (smlm_block_layout_t). */
 	uint32_t		 mark_at;
 	uint32_t		 blocks_at;
@@ -257,11 +280,11 @@ collection_pending(const smlm_objects_t *objects)
 }
 
 /*
- * Whether objects, an object memory or NULL, refuses every change but the
- * collector's: true while a collection is under way.  The three funnels of
- * change ask it: smlm_create_begin() for every creation, writable_of() for
- * every write to an object (only collected() makes a writable_t without
- * it, for the collector), and ENTER and LEAVE for the region state.  The
+ * Whether objects refuses every change but the
+ * collector's: true while a collection is under way.  writable_of() asks it
+ * for every write to an object (only collected() makes a writable_t without
+ * it, for the collector); what moves a frontier or a mark asks
+ * moves_refused(), which refuses then too.  The
  * seeded fault SMLM_OBJECT_SEED_CHANGE_MID_COLLECTION refuses nothing.
  */
 [[gnu::always_inline]] static inline bool
@@ -273,6 +296,22 @@ changes_refused(const smlm_objects_t *objects)
 #else
 	return (collection_pending(objects));
 #endif
+}
+
+/*
+ * Whether objects refuses a request that would move a frontier or a region
+ * mark, or begin an operation that would: true while an operation is
+ * pending, whose own steps alone go on, and while a build is open, whose
+ * value lies beyond a frontier.  The one test of it: every such request, a
+ * creation, a build, a collection, ENTER and LEAVE, asks here first,
+ * before any other test and any effect.  It asks nothing of a load, a store
+ * or a freeze, which an open build leaves alone.
+ */
+[[gnu::always_inline]] static inline bool
+moves_refused(const smlm_objects_t *objects)
+{
+	return (objects->pending.owner.kind != PENDING_NONE ||
+	    objects->build.open);
 }
 
 /*

@@ -14,10 +14,10 @@
  * which turns a reference word into an object for an access, or into
  * nothing.
  *
- * The object memory and the region state are complete in object.c alone,
- * so no other code can
- * move a frontier, write a start bit or a header, or make a creation under
- * way look finished.  The words of the spaces and of their start maps lie
+ * The object memory and the region state are complete in object.c alone, so
+ * no other code can move a frontier, write a start bit or a header, make a
+ * creation under way look finished or reach a value being built.  The words
+ * of the spaces and of their start maps lie
  * in the process block, which the caller lends for as long as the object
  * memory is used and leaves alone; the maps lie outside every space, so no
  * reference reaches them.
@@ -198,24 +198,34 @@ struct smlm_regions_storage {
 smlm_regions_t	*smlm_regions_init(smlm_regions_storage_t *storage,
     uint32_t scratch_bytes);
 
+/* What an entry or an exit of a region did; nothing changed but by DONE. */
+typedef enum smlm_region_outcome {
+	SMLM_REGION_DONE = 1,
+	/*
+	 * The object memory bound to the region state has an operation pending
+	 * or a build open, under which no mark moves: Bounds.
+	 */
+	SMLM_REGION_REFUSED,
+	/* Every mark is in use, or for an exit none is: RegionLimit. */
+	SMLM_REGION_LIMIT,
+} smlm_region_outcome_t;
+
 /*
  * ENTER limit: saves the state in a new mark and lowers the ceiling to the
- * bump offset plus the smaller of limit and the room left.  False, changing
- * nothing, when every mark is in use (RegionLimit) or the object memory
- * bound to regions collects.
+ * bump offset plus the smaller of limit and the room left.
  */
-bool		smlm_region_enter(smlm_regions_t *regions, uint32_t limit);
+smlm_region_outcome_t smlm_region_enter(smlm_regions_t *regions,
+    uint32_t limit);
 
 /*
  * LEAVE: restores the state the innermost mark saved and frees the mark, so
  * the scratch's frontier moves back and every object of the region is gone.
- * False, changing nothing, when no mark is in use (RegionLimit) or the
- * object memory bound to regions collects.  In the debug profile
+ * In the debug profile
  * (SMLM_PROFILE_DEBUG) it also writes SMLM_REGION_POISON into every word
  * the region released, so a read that passes the frontier's guard meets a
  * word no object holds; every other build touches no word.
  */
-bool		smlm_region_leave(smlm_regions_t *regions);
+smlm_region_outcome_t smlm_region_leave(smlm_regions_t *regions);
 
 /*
  * The word the debug profile leaves in released scratch: not a multiple of
@@ -240,21 +250,28 @@ bool		smlm_region_mark(const smlm_regions_t *regions, uint32_t level,
  * While a collection is under way (smlm_collection_pending()) only the
  * collector changes it.  A creation in either space, a write to an object
  * and a region's entry or exit are refused then, changing nothing, as a
- * creation without room is: a creation's beginning answers BUSY, the rest
- * false.  No creation is under way during a collection either: the object
+ * creation without room is: a creation's beginning answers BUSY, a region's
+ * entry or exit SMLM_REGION_REFUSED, the rest false.  No creation is under way during a collection either: the object
  * memory holds one pending operation, so neither begins while the other
  * is under way, and a collection hands its creation over only as it ends.  So
  * nothing overwrites the words the slide has yet to read or changes a
  * word, a start map or a frontier that marking judged.  A start
  * (smlm_objects_bind()) is not such a change: it ends the collection under
  * way, whose heap the new process never reads.
+ *
+ * While a build is open (smlm_build_open()) every request that would move
+ * a frontier or a region's mark is refused as well, changing nothing: a
+ * creation, a second build, a collection, a region's entry and exit.  So
+ * nothing writes over the unfinished value, which lies beyond its
+ * frontier, or moves that frontier back.  Loads, stores and freezes of the
+ * objects below the frontiers go on.
  */
 typedef struct smlm_objects smlm_objects_t;
 
 typedef struct smlm_objects_storage smlm_objects_storage_t;
 
 struct smlm_objects_storage {
-	_Alignas(uint64_t) unsigned char	objects_only[296];
+	_Alignas(uint64_t) unsigned char	objects_only[368];
 };
 
 /*
@@ -334,7 +351,8 @@ typedef enum smlm_create_outcome {
 	/* The creation is under way: step it until it is done. */
 	SMLM_CREATE_STARTED = 1,
 	/*
-	 * A creation or a collection is under way already; nothing changed.
+	 * A creation or a collection is under way already, or a build is open;
+	 * nothing changed.
 	 */
 	SMLM_CREATE_BUSY,
 	/*
@@ -343,8 +361,11 @@ typedef enum smlm_create_outcome {
 	 * one element or the whole payload of the shape.
 	 */
 	SMLM_CREATE_REFUSED,
-	/* The count is negative: the access faults with Bounds. */
-	SMLM_CREATE_NEGATIVE,
+	/*
+	 * The count is negative, or the bits of a build are no whole count of
+	 * its shape's elements: Bounds.
+	 */
+	SMLM_CREATE_BAD_COUNT,
 	/*
 	 * At a collection point (smlm_create_at_point()): the room was short
 	 * or the object memory collects at every collection point, so a
@@ -430,6 +451,59 @@ smlm_step_outcome_t smlm_create_step(smlm_objects_t *objects,
  */
 void		smlm_create_abandon(smlm_objects_t *objects);
 
+/* ------------------------------------------------------------ builds */
+
+/*
+ * The open build: the one value of bytes or bits that a process has begun
+ * and not finished, state of the process like an open region, and no
+ * pending operation.  It is written beyond the frontier of its space, from
+ * its first bit to its last, so nothing resolves to it; the seal publishes
+ * it.  Beginning one names the space; every later step acts on the build
+ * that is open, whichever instruction began it.
+ */
+
+/*
+ * Opens the build of a value of bits bits in space, of the shape of a byte
+ * or a bit string, with room for all of it and nothing written.  The
+ * outcomes are smlm_create_begin()'s, in its order, STARTED saying that the
+ * build is open; REFUSED is any other shape or space.  In the heap this is
+ * a collection point, where the process is stopped with frames *frames:
+ * where the room is short, or the object memory collects at every
+ * collection point, it answers COLLECTING, a collection owned by the
+ * collection kind at frames->pc being pending, whose finishing step opens
+ * the build and leaves no operation pending.  In the scratch frames is not
+ * read.
+ */
+smlm_create_outcome_t smlm_build_begin(smlm_objects_t *objects,
+    const smlm_frames_t *frames, smlm_space_kind_t space,
+    smlm_shape_id_t shape, int32_t bits);
+
+/*
+ * The outcome of smlm_build_begin() for a process without object memory,
+ * as smlm_create_without_objects() of smlm_create_begin().
+ */
+smlm_create_outcome_t smlm_build_without_objects(const smlm_code_t *code,
+    smlm_space_kind_t space, smlm_shape_id_t shape, int32_t bits);
+
+/* True while a build is open. */
+bool		smlm_build_open(const smlm_objects_t *objects);
+
+/*
+ * Writes the low width bits of value, the most significant first, as the
+ * next bits of the open build.  False, writing nothing, when no build is
+ * open, width is not 1 to 64 or the bits pass the end of the value.
+ */
+bool		smlm_build_integer(smlm_objects_t *objects, uint64_t value,
+    uint32_t width);
+
+/*
+ * Seals the open build: the value is an object below its frontier, *object,
+ * of *bits bits, and no build is open.  False, changing nothing, when no
+ * build is open or the value is not complete.
+ */
+bool		smlm_build_seal(smlm_objects_t *objects, smlm_object_t *object,
+    uint32_t *bits);
+
 /* ------------------------------------------------------------ collector */
 
 typedef enum smlm_room_outcome {
@@ -443,8 +517,8 @@ typedef enum smlm_room_outcome {
 	SMLM_ROOM_HEAP_LIMIT,
 	/*
 	 * Marking met a reference word that the collector's access refuses or
-	 * a frame outside its stack, or a creation is under way: Bounds.  No
-	 * word of the process has changed.
+	 * a frame outside its stack, or a creation is under way or a build is
+	 * open: Bounds.  No word of the process has changed.
 	 */
 	SMLM_ROOM_BOUNDS,
 } smlm_room_outcome_t;
@@ -484,8 +558,9 @@ smlm_room_outcome_t smlm_heap_make_room(smlm_objects_t *objects,
  * Decides a collection point's request for words words of the heap: false
  * with *decided where no collection is needed or none can begin (THERE
  * when the room is there and the object memory does not collect at every
- * collection point; HEAP_LIMIT for a request larger than the heap; BOUNDS
- * while a creation or a collection is under way), nothing changed; true
+ * collection point; HEAP_LIMIT for a request larger than the heap; BOUNDS,
+ * before either, while a creation or a collection is under way or a build
+ * is open), nothing changed; true
  * when a collection of the request has begun, the pending operation, owned
  * by owner, which smlm_collection_step() runs.  The collection takes
  * *frames, those of the process stopped at its collection point, and its
@@ -506,8 +581,9 @@ bool		smlm_collection_begin(smlm_objects_t *objects,
  * twice.  True when the collection ended, *ended saying how (as
  * smlm_heap_make_room() would have returned), false when it goes on.  The
  * step that ends it with THERE completes the collection point: a
- * collection begun by smlm_create_at_point() leaves its creation pending,
- * every other leaves none.
+ * collection begun by smlm_create_at_point() leaves its creation pending;
+ * every other leaves none, and one begun by smlm_build_begin() leaves its
+ * build open.
  * Between its steps the process does not run, so nothing changes its
  * stack, and the object memory refuses every change but the collector's
  * (smlm_objects_t), so the update and the slide meet only the frames,

@@ -472,7 +472,11 @@ endforeach()
 # conditional branch's target, a verifier that takes any image word in the
 # constant section for a start passes a reference into the middle of a
 # constant, and admission whose extent test is one word too generous admits
-# a constant whose payload runs one word past the section.
+# a constant whose payload runs one word past the section; a creation that
+# is not refused while a build is open writes over the build's bytes, a write
+# of a build that leaves its words' start bits publishes a word that a forged
+# reference can name, and a seal without the test of the position publishes
+# a value short of its size.
 foreach(seed_case IN ITEMS
     "verifier|skip_target|test_verifier|test_vectors|reservation_branch"
     "verifier|any_image_word|test_verifier|test_constant_vectors|reference_inside"
@@ -509,7 +513,10 @@ foreach(seed_case IN ITEMS
     "steps|phase_unpaid|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"
     "steps|pc_early|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"
     "steps|advance_mid_collection|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"
-    "object|change_mid_collection|test_object|test_collection_refuses_changes|test_object\.c:[0-9]+")
+    "object|change_mid_collection|test_object|test_collection_refuses_changes|test_object\.c:[0-9]+"
+    "object|create_under_build|test_build|test_build_refuses_moves|test_build\.c:[0-9]+"
+    "object|build_starts_kept|test_build|test_build_every_length|test_build\.c:[0-9]+"
+    "object|seal_short|test_build|test_build_steps_refused|test_build\.c:[0-9]+")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)
 	list(GET seed_case 1 seed)

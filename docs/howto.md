@@ -1904,7 +1904,18 @@ each test's comment names its seed).
   checked add, `SMLM_ISA_CREATION_CHUNK` (spec/isa `creation_chunk`) words a
   step, frontier moves on the last; begin + step take the `smlm_owner_t`
   (kind + PC) that began it, a step of another owner writes nothing:
-  `SMLM_CREATE_NOT_OWNER`, ALLOC faults Bounds; tests begin as `TEST_OWNER`); the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
+  `SMLM_CREATE_NOT_OWNER`, ALLOC faults Bounds; tests begin as `TEST_OWNER`);
+  the open build (`build_t` in `smlm_objects_t`, state of the process, no
+  pending operation) `smlm_build_begin/_integer/_seal/_open` over
+  `bit_write.h`: begin names the space (heap = collection point,
+  `HANDS_BUILD`: the finishing step opens it), the rest act on what is
+  open; `clear_starts` = start bits of each word a write stores into.
+  Refusals, two predicates in `object_access.h`: `moves_refused` (pending
+  or build open; first test of every request that moves a frontier or
+  mark: create, build, collection, ENTER, LEAVE; new such request -> ask
+  it first) vs `changes_refused` (collection only; every object write).
+  Tests `test_build.c`, seeds `create_under_build`, `build_starts_kept`,
+  `seal_short`; the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
   "One resolver" row: inline in `object_access.h` as `resolve_word`
   (heap leg inline; `smlm_resolve_outside_heap` = scratch + image, out
   of line in object.c; `smlm_resolve` = it out of line for tests);
@@ -2031,7 +2042,8 @@ each test's comment names its seed).
   Region state (bump, ceiling, marks) = `smlm_regions_t` in object.c
   (opaque; process holds its storage, `smlm_objects_bind` links it): the
   bump offset IS the scratch frontier (`frontier()`), ENTER/LEAVE =
-  `smlm_region_enter`/`_leave`, so LEAVE frees the region's objects.
+  `smlm_region_enter`/`_leave` (`smlm_region_outcome_t`: REFUSED = Bounds,
+  LIMIT = RegionLimit), so LEAVE frees the region's objects.
   ENTER A reads its limit (u32 bytes, any value; the new ceiling is
   clamped to the room left, no wrap) from slot A, no trailing unit: a
   limit is loaded first (LI, + LIH from 2^16 up). test_object.c's

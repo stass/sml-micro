@@ -742,35 +742,51 @@ meaning_ret(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 /*
+ * The step of an entry or an exit of a region, by what the region state
+ * answered: Bounds where the object memory refuses it, as it does while a
+ * build is open, and RegionLimit where the marks do.  The refusal while an
+ * operation is pending never meets a running process, whose next step is
+ * then that operation's.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+region_moved(smlm_hot_t *r, smlm_region_outcome_t outcome)
+{
+	switch (outcome) {
+	case SMLM_REGION_DONE:
+		return (SMLM_STEP_GO_ON);
+	case SMLM_REGION_LIMIT:
+		return (fault(r, SMLM_ISA_FAULT_REGION_LIMIT));
+	case SMLM_REGION_REFUSED:
+		break;
+	}
+	return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+}
+
+/*
  * ENTER A: a mark saves the region state, and the ceiling becomes the
  * smaller of the old ceiling and the bump offset plus the count of bytes
  * in A, any word (smlm_region_enter, which keeps the sum from wrapping).
- * RegionLimit when every mark is in use; the refusal while the object
- * memory collects never meets a running process.
+ * RegionLimit when every mark is in use, Bounds while a build is open.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_enter(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	if (!smlm_region_enter(r->call->process->regions, r->slots[o->a]))
-		return (fault(r, SMLM_ISA_FAULT_REGION_LIMIT));
-	return (SMLM_STEP_GO_ON);
+	return (region_moved(r, smlm_region_enter(r->call->process->regions,
+	    r->slots[o->a])));
 }
 
 /*
  * LEAVE: the innermost mark restores the region state and is freed, which
  * moves the scratch's frontier back to the mark and so releases every
  * object of the region (smlm_region_leave).  RegionLimit when no mark is
- * in use; the refusal while the object memory collects never meets a
- * running process.  In the slice every mark is a region's.  No construction is
- * pending here: while one is, the PC stays at its allocation.
+ * in use, Bounds while a build is open.  In the slice every mark is a
+ * region's.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_leave(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
     uint32_t end SMLM_UNUSED)
 {
-	if (!smlm_region_leave(r->call->process->regions))
-		return (fault(r, SMLM_ISA_FAULT_REGION_LIMIT));
-	return (SMLM_STEP_GO_ON);
+	return (region_moved(r, smlm_region_leave(r->call->process->regions)));
 }
 
 /*
@@ -1003,8 +1019,8 @@ point_frames(const smlm_hot_t *r)
  * the process's turns and no other instruction of the process runs
  * between its steps.  A refusal faults, no word of the process changed but
  * by a collection that ended: HeapLimit where no collection leaves the
- * room, Bounds where marking refused a word or another instruction's
- * operation is pending.
+ * room, Bounds where marking refused a word, another instruction's
+ * operation is pending or a build is open.
  */
 [[gnu::always_inline]] static inline point_outcome_t
 collection_point(smlm_hot_t *r, uint32_t words, smlm_isa_fault_t *refused)
@@ -1109,7 +1125,7 @@ not_begun(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 	case SMLM_CREATE_STARTED:
 	case SMLM_CREATE_BUSY:
 	case SMLM_CREATE_REFUSED:
-	case SMLM_CREATE_NEGATIVE:
+	case SMLM_CREATE_BAD_COUNT:
 		break;
 	}
 	return (fault(r, SMLM_ISA_FAULT_BOUNDS));
@@ -1136,15 +1152,16 @@ not_begun(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
  * and moves the PC to end.  The construction is held in the process's
  * object memory, owned by this instruction (its kind and PC), and only this
  * step writes it; a step that finds a creation that another instruction
- * began, or a collection that another collection point began, writes
- * nothing and faults with Bounds.  A stop between two steps leaves the
+ * began, a collection that another collection point began or an open build
+ * writes nothing and faults with Bounds.  A stop between two steps leaves the
  * frontier before the object, so nothing reads the words written.  The
  * source is read from the slots in the step that writes it: no other
  * instruction runs between the steps and A is written only in the last, so
  * the slots hold the values of the entry, their references updated by a
  * collection between.  Admission has checked the shape's kind
  * against the row and that the source lies in the frame, so the outcomes
- * other than room, a negative length and too large an object cannot arise
+ * other than room, a negative length, too large an object and a creation
+ * asked for while a build is open cannot arise
  * for an admitted program; each still ends the process with the fault the
  * allocation interface names; a checked creation answers a lack of room
  * instead (not_begun()).  A process without object memory has no room in

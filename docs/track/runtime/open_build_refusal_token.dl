@@ -1,0 +1,11 @@
+item(id: :open_build_refusal_token, title: "Each entry of the allocation interface asks for the open build's refusal itself", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    moves_refused() (runtime/src/object_access.h) is the one test, but its six callers must each
+    ask it first: smlm_create_begin, smlm_create_at_point, smlm_build_begin,
+    smlm_collection_begin, smlm_region_enter and smlm_region_leave. placed(), publish() and the
+    changes of a mark accept a caller that forgot, so an entry added for a received message or a
+    scope could write over an open build. Have the test give a private single-member token that
+    those functions take, or place the refusal below them, when the next entry lands.
+    """).
+}

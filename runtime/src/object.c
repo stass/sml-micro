@@ -15,7 +15,10 @@
  * space has a bit set exactly at each header.  A creation writes its object
  * beyond the frontier, at most SMLM_ISA_CREATION_CHUNK words a step, each word
  * with its start bit, and the step that writes the last word moves the
- * frontier past it; nothing else moves a frontier forward.  The scratch's
+ * frontier past it; a build writes a byte or bit string there, over as many
+ * steps as its writer takes, and its seal moves the frontier.  Nothing else
+ * moves a frontier forward, and no other request moves one while either is
+ * unfinished (moves_refused()).  The scratch's
  * frontier is the bump offset of the region state the object memory is
  * bound to, so ENTER and LEAVE (smlm_region_enter, smlm_region_leave) move
  * it too, LEAVE back to its mark, releasing the region's objects.  So the bits below a
@@ -44,6 +47,7 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "bit_write.h"
 #include "load.h"
 #include "object.h"
 #include "object_access.h"
@@ -55,8 +59,8 @@
 /*
  * The region state (object.h): the current bump offset and ceiling, and the
  * marks in use, marks[0] the outermost and marks[depth - 1] the innermost,
- * and the object memory bound to it, which refuses ENTER and LEAVE while it
- * collects.
+ * and the object memory bound to it, whose pending operation or open build
+ * refuses ENTER and LEAVE.
  */
 struct smlm_regions {
 	const smlm_objects_t	*bound;		/* NULL until bound */
@@ -149,6 +153,8 @@ static bool	inside(uint32_t at, uint32_t words, uint32_t block_words);
 static uint32_t	packed_tail_mask(uint32_t count, uint32_t element_bits);
 static uint32_t	packed_fill(uint32_t value, uint32_t element_bits);
 static void	map_put(uint32_t *map, uint32_t bit, bool set);
+static void	put_start(smlm_objects_t *objects, const creation_t *c,
+    uint32_t w, bool set);
 static void	poison_released(const smlm_objects_t *objects, uint32_t from,
     uint32_t to);
 static bool	reaches_image(const smlm_access_t *access);
@@ -163,6 +169,12 @@ static smlm_create_outcome_t validate(const smlm_objects_t *objects,
     smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
     uint32_t source_words, creation_t *c);
 static bool	placed(const smlm_objects_t *objects, creation_t *c);
+static smlm_create_outcome_t build_count(smlm_shape_id_t shape, int32_t bits,
+    int32_t *count);
+static void	open_build(smlm_objects_t *objects, const creation_t *object);
+static uint8_t	*build_bytes(const smlm_objects_t *objects);
+static void	clear_starts(smlm_objects_t *objects, uint32_t from,
+    uint32_t to);
 static smlm_sched_collector_step_t phase_of(stage_t stage);
 static smlm_create_outcome_t measure(smlm_shapes_t shapes,
     smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
@@ -220,38 +232,41 @@ smlm_regions_init(smlm_regions_storage_t *storage, uint32_t scratch_bytes)
  * The ceiling is never below the bump offset, so the new one is the bump
  * offset plus the smaller of limit and the room left, and no sum wraps.
  */
-bool
+smlm_region_outcome_t
 smlm_region_enter(smlm_regions_t *regions, uint32_t limit)
 {
 	uint32_t room;
 
-	if (regions->depth >= SMLM_ISA_REGION_MARKS ||
-	    changes_refused(regions->bound))
-		return (false);
+	if (regions->bound != NULL && moves_refused(regions->bound))
+		return (SMLM_REGION_REFUSED);
+	if (regions->depth >= SMLM_ISA_REGION_MARKS)
+		return (SMLM_REGION_LIMIT);
 	regions->marks[regions->depth] = regions->now;
 	regions->depth++;
 	room = regions->now.ceiling - regions->now.bump;
 	regions->now.ceiling = regions->now.bump + (limit < room ? limit : room);
-	return (true);
+	return (SMLM_REGION_DONE);
 }
 
-bool
+smlm_region_outcome_t
 smlm_region_leave(smlm_regions_t *regions)
 {
 	uint32_t released_end = regions->now.bump;
 
-	if (regions->depth == 0 || changes_refused(regions->bound))
-		return (false);
+	if (regions->bound != NULL && moves_refused(regions->bound))
+		return (SMLM_REGION_REFUSED);
+	if (regions->depth == 0)
+		return (SMLM_REGION_LIMIT);
 	regions->depth--;
 	regions->now = regions->marks[regions->depth];
 	poison_released(regions->bound, regions->now.bump, released_end);
-	return (true);
+	return (SMLM_REGION_DONE);
 }
 
 /*
  * The debug profile's poisoning of the scratch a LEAVE released, the bytes
- * [from, to), whole words: only a creation moves the bump offset, by the
- * whole words of its object.  Both lie under the ceiling, which the binding keeps
+ * [from, to), whole words: only a published object moves the bump offset, by
+ * its whole words.  Both lie under the ceiling, which the binding keeps
  * within the scratch, so every word written is the scratch's.  The object
  * memory's block is the process's, lent to it, which a const view of the
  * object memory does not make read-only.  Every other build writes nothing.
@@ -324,9 +339,11 @@ smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
 	/*
 	 * The process's pending operation is the one under way, so no
 	 * construction or collection begun before its start may be taken for
-	 * it; a collection so dropped counts nothing.
+	 * it; a collection so dropped counts nothing.  Nor is a build open
+	 * that the process did not begin.
 	 */
 	objects->pending.owner.kind = PENDING_NONE;
+	objects->build.open = false;
 }
 
 /*
@@ -444,7 +461,16 @@ smlm_create_begin(smlm_objects_t *objects, smlm_owner_t owner,
 	creation_t c;
 	smlm_create_outcome_t validated;
 
+	/*
+	 * The seeded fault SMLM_OBJECT_SEED_CREATE_UNDER_BUILD
+	 * (test/CMakeLists.txt) leaves the open build out of this one test, so
+	 * a creation writes over the value being built.
+	 */
+#ifdef SMLM_OBJECT_SEED_CREATE_UNDER_BUILD
 	if (objects->pending.owner.kind != PENDING_NONE)
+#else
+	if (moves_refused(objects))
+#endif
 		return (SMLM_CREATE_BUSY);
 	validated = validate(objects, space, shape, count, source_words, &c);
 	if (validated != SMLM_CREATE_STARTED)
@@ -467,7 +493,7 @@ smlm_create_at_point(smlm_objects_t *objects, smlm_owner_t owner,
 	creation_t c;
 	smlm_create_outcome_t validated;
 
-	if (objects->pending.owner.kind != PENDING_NONE)
+	if (moves_refused(objects))
 		return (SMLM_CREATE_BUSY);
 	validated = validate(objects, SMLM_SPACE_HEAP, shape, count,
 	    source_words, &c);
@@ -477,7 +503,7 @@ smlm_create_at_point(smlm_objects_t *objects, smlm_owner_t owner,
 	if (smlm_collection_begin(objects, collector, frames,
 	    c.size + SMLM_IMAGE_OBJECT_HEADER_WORDS, &decided)) {
 		objects->pending.creation = c;
-		objects->pending.hands_over = true;
+		objects->pending.hands_over = HANDS_CREATION;
 		return (SMLM_CREATE_COLLECTING);
 	}
 	if (decided != SMLM_ROOM_THERE || !placed(objects, &c))
@@ -581,7 +607,7 @@ measure(smlm_shapes_t shapes, smlm_space_kind_t space,
 	*size = d->slots;
 	if (d->element) {
 		if (count < 0)
-			return (SMLM_CREATE_NEGATIVE);
+			return (SMLM_CREATE_BAD_COUNT);
 		if (!smlm_element_size(d, (uint32_t)count, size))
 			return (SMLM_CREATE_TOO_LARGE);
 	}
@@ -650,6 +676,178 @@ smlm_create_abandon(smlm_objects_t *objects)
 {
 	if (objects->pending.owner.kind == SMLM_PENDING_CREATION)
 		objects->pending.owner.kind = PENDING_NONE;
+}
+
+/* ------------------------------------------------------------ builds */
+
+smlm_create_outcome_t
+smlm_build_begin(smlm_objects_t *objects, const smlm_frames_t *frames,
+    smlm_space_kind_t space, smlm_shape_id_t shape, int32_t bits)
+{
+	smlm_room_outcome_t decided;
+	smlm_create_outcome_t validated;
+	creation_t object;
+	int32_t count;
+
+	if (moves_refused(objects))
+		return (SMLM_CREATE_BUSY);
+	validated = build_count(shape, bits, &count);
+	if (validated == SMLM_CREATE_STARTED)
+		validated = validate(objects, space, shape, count, 0, &object);
+	if (validated != SMLM_CREATE_STARTED)
+		return (validated);
+	/* Below the element payload limit, so the sum does not wrap. */
+	if (space == SMLM_SPACE_HEAP && smlm_collection_begin(objects,
+	    (smlm_owner_t){ .kind = SMLM_PENDING_COLLECTION, .pc = frames->pc },
+	    frames, object.size + SMLM_IMAGE_OBJECT_HEADER_WORDS, &decided)) {
+		objects->pending.creation = object;
+		objects->pending.hands_over = HANDS_BUILD;
+		return (SMLM_CREATE_COLLECTING);
+	}
+	/* The heap's other answers are the room there and none to be had. */
+	if (!placed(objects, &object))
+		return (SMLM_CREATE_NO_ROOM);
+	open_build(objects, &object);
+	return (SMLM_CREATE_STARTED);
+}
+
+smlm_create_outcome_t
+smlm_build_without_objects(const smlm_code_t *code, smlm_space_kind_t space,
+    smlm_shape_id_t shape, int32_t bits)
+{
+	smlm_create_outcome_t counted;
+	int32_t count;
+
+	counted = build_count(shape, bits, &count);
+	return (counted != SMLM_CREATE_STARTED ? counted :
+	    smlm_create_without_objects(code, space, shape, count, 0));
+}
+
+bool
+smlm_build_open(const smlm_objects_t *objects)
+{
+	return (objects->build.open);
+}
+
+bool
+smlm_build_integer(smlm_objects_t *objects, uint64_t value, uint32_t width)
+{
+	build_t *b = &objects->build;
+	uint32_t from = b->write.position;
+
+	if (!b->open || !smlm_bit_write_integer(&b->write, build_bytes(objects),
+	    value, width))
+		return (false);
+	clear_starts(objects, from, b->write.position);
+	return (true);
+}
+
+/*
+ * What the value lacks when its last bit is given: a last byte that it
+ * ends inside, zeros to the end of its last word, its count and its header.
+ * The last payload word is the count word when the value has no bit, and
+ * its tail mask then keeps every bit of it.  The seeded fault
+ * SMLM_OBJECT_SEED_SEAL_SHORT publishes a value that is not complete.
+ */
+bool
+smlm_build_seal(smlm_objects_t *objects, smlm_object_t *object,
+    uint32_t *bits)
+{
+	build_t *b = &objects->build;
+	const creation_t *c = &b->object;
+	uint32_t *words = objects->block + c->at;
+
+	if (!b->open)
+		return (false);
+#ifndef SMLM_OBJECT_SEED_SEAL_SHORT
+	if (!smlm_bit_write_end(&b->write, build_bytes(objects)))
+		return (false);
+#endif
+	words[c->size] &= c->tail_mask;
+	words[SMLM_IMAGE_OBJECT_HEADER_WORDS + SMLM_IMAGE_COUNT_WORD] =
+	    c->count;
+	words[0] = c->header.raw;
+	put_start(objects, c, c->size, false);
+	put_start(objects, c,
+	    SMLM_IMAGE_OBJECT_HEADER_WORDS + SMLM_IMAGE_COUNT_WORD, false);
+	put_start(objects, c, 0, true);
+	publish(objects, c->space, c->at + c->size +
+	    SMLM_IMAGE_OBJECT_HEADER_WORDS);
+	b->open = false;
+	*object = (smlm_object_t){ .space = c->space, .at = c->at,
+	    .shape = c->shape, .size = c->size };
+	*bits = b->write.size;
+	return (true);
+}
+
+/*
+ * The elements that bits bits are in a value of shape, bytes for a byte
+ * string and bits for a bit string, in *count, and SMLM_CREATE_STARTED, or
+ * the refusal of another shape or of bits that are no count of elements.
+ */
+static smlm_create_outcome_t
+build_count(smlm_shape_id_t shape, int32_t bits, int32_t *count)
+{
+	if (shape.raw == SMLM_IMAGE_BUILTIN_SHAPE_BIT_STRING) {
+		*count = bits;
+		return (SMLM_CREATE_STARTED);
+	}
+	if (shape.raw != SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING)
+		return (SMLM_CREATE_REFUSED);
+	if (bits % 8 != 0)
+		return (SMLM_CREATE_BAD_COUNT);
+	*count = bits / 8;
+	return (SMLM_CREATE_STARTED);
+}
+
+/*
+ * Opens the build of the byte or bit string object, validated and placed.
+ * Its bits are below the limit of its shape, so the product does not wrap.
+ */
+static void
+open_build(smlm_objects_t *objects, const creation_t *object)
+{
+	objects->build = (build_t){
+		.open = true,
+		.object = *object,
+		.write = smlm_bit_write_begin(object->count *
+		    object->element_bits),
+	};
+}
+
+/* Where the open build's first byte lies: after the header and the count. */
+static uint8_t *
+build_bytes(const smlm_objects_t *objects)
+{
+	return ((uint8_t *)(objects->block + objects->build.object.at +
+	    SMLM_IMAGE_OBJECT_HEADER_WORDS + SMLM_IMAGE_COUNT_WORD + 1));
+}
+
+/*
+ * Clears the start bit of every word that holds a byte which a write from
+ * bit from to bit to of the open build stored: the bytes whose last bit it
+ * gave.  A word beyond the frontier can carry the bit of a dead object, and
+ * once the build is sealed a bit left there would let a reference word
+ * name bytes of the program's choosing as a header.  The seeded fault
+ * SMLM_OBJECT_SEED_BUILD_STARTS_KEPT (test/CMakeLists.txt) leaves each bit
+ * as the storage had it.
+ */
+static void
+clear_starts(smlm_objects_t *objects, uint32_t from, uint32_t to)
+{
+	const uint32_t first = SMLM_IMAGE_OBJECT_HEADER_WORDS +
+	    SMLM_IMAGE_COUNT_WORD + 1;
+	uint32_t byte = from / 8;
+	uint32_t end = to / 8;
+
+#ifdef SMLM_OBJECT_SEED_BUILD_STARTS_KEPT
+	end = byte;
+#endif
+	if (byte == end)
+		return;
+	for (uint32_t w = byte / SMLM_IMAGE_WORD_BYTES;
+	    w <= (end - 1) / SMLM_IMAGE_WORD_BYTES; w++)
+		put_start(objects, &objects->build.object, first + w, false);
 }
 
 /*
@@ -897,8 +1095,11 @@ bool
 smlm_collection_begin(smlm_objects_t *objects, smlm_owner_t owner,
     const smlm_frames_t *frames, uint32_t words, smlm_room_outcome_t *decided)
 {
-	/* A creation writes beyond the frontier that the slide moves back. */
-	if (objects->pending.owner.kind != PENDING_NONE) {
+	/*
+	 * A creation and a build write beyond the frontier that the slide moves
+	 * back.
+	 */
+	if (moves_refused(objects)) {
 		*decided = SMLM_ROOM_BOUNDS;
 		return (false);
 	}
@@ -911,7 +1112,7 @@ smlm_collection_begin(smlm_objects_t *objects, smlm_owner_t owner,
 		return (false);
 	}
 	objects->pending.owner = owner;
-	objects->pending.hands_over = false;
+	objects->pending.hands_over = HANDS_NOTHING;
 	objects->pending.collection = (collection_t){
 		.stage = STAGE_CLEAR,
 		.frames = *frames,
@@ -990,22 +1191,23 @@ smlm_collection_step(smlm_objects_t *objects, smlm_owner_t owner,
 		break;
 	}
 	/*
-	 * The finishing step completes the collection point.  The creation a
+	 * The finishing step completes the collection point.  The object a
 	 * collection hands over fits: its words were the request, which the
 	 * end of marking tested against the room the slide leaves.  placed()
-	 * still tests it, as it gives the place: a creation that did not fit
+	 * still tests it, as it gives the place: an object that did not fit
 	 * could come only from a wrong collector, and then faults with
 	 * HeapLimit, writing nothing, rather than write past the room.
 	 */
-	if (outcome == UNIT_THERE && p->hands_over &&
-	    placed(objects, &p->creation))
-		p->owner.kind = SMLM_PENDING_CREATION;
-	else {
-		if (outcome == UNIT_THERE && p->hands_over)
+	p->owner.kind = PENDING_NONE;
+	if (outcome == UNIT_THERE && p->hands_over != HANDS_NOTHING) {
+		if (!placed(objects, &p->creation))
 			*ended = SMLM_ROOM_HEAP_LIMIT;
-		p->owner.kind = PENDING_NONE;
+		else if (p->hands_over == HANDS_CREATION)
+			p->owner.kind = SMLM_PENDING_CREATION;
+		else
+			open_build(objects, &p->creation);
 	}
-	p->hands_over = false;
+	p->hands_over = HANDS_NOTHING;
 	return (true);
 }
 
@@ -2045,6 +2247,15 @@ disjoint(uint32_t a, uint32_t a_words, uint32_t b, uint32_t b_words)
 {
 	return (a_words == 0 || b_words == 0 || a + a_words <= b ||
 	    b + b_words <= a);
+}
+
+/* Sets or clears the start bit of word w of the object c, its header 0. */
+static void
+put_start(smlm_objects_t *objects, const creation_t *c, uint32_t w, bool set)
+{
+	const space_t *s = space_of(objects, c->space);
+
+	map_put(objects->block + s->map_at, c->at + w - s->at, set);
 }
 
 static void

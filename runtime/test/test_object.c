@@ -501,7 +501,7 @@ test_size_from_count(smlm_unit_t *unit)
 	    &o) == 1 && o.size == 1);
 
 	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_HEAP,
-	    smlm_shape_id(BYTES), -1, 0) == SMLM_CREATE_NEGATIVE);
+	    smlm_shape_id(BYTES), -1, 0) == SMLM_CREATE_BAD_COUNT);
 	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_HEAP,
 	    smlm_shape_id(BYTES), SMLM_IMAGE_ELEMENT_PAYLOAD_BYTES + 1, 0) ==
 	    SMLM_CREATE_TOO_LARGE);
@@ -4168,8 +4168,10 @@ check_changes_refused(smlm_unit_t *unit, fixture_t *f, const uint32_t *stack)
 	    smlm_shape_id(FROZEN)));
 	SMLM_CHECK(unit, !smlm_object_store(f->objects, stack[4],
 	    smlm_shape_id(PAIR), 0, 77));
-	SMLM_CHECK(unit, !smlm_region_leave(f->region_state));
-	SMLM_CHECK(unit, !smlm_region_enter(f->region_state, 4));
+	SMLM_CHECK(unit, smlm_region_leave(f->region_state) ==
+	    SMLM_REGION_REFUSED);
+	SMLM_CHECK(unit, smlm_region_enter(f->region_state, 4) ==
+	    SMLM_REGION_REFUSED);
 	SMLM_CHECK(unit, memcmp(f->block + HEAP_AT, before,
 	    sizeof(before)) == 0);
 	SMLM_CHECK(unit, smlm_region_depth(f->region_state) == 1 &&
@@ -4206,7 +4208,8 @@ test_collection_refuses_changes(smlm_unit_t *unit)
 		p = (program_t){ .units = 0 };
 		m = (maps_t){ .count = 0 };
 		f = slicing_fixture(unit, &p, &m, stack, &frames);
-		fixture_holds(unit, smlm_region_enter(f->region_state, 16) &&
+		fixture_holds(unit, smlm_region_enter(f->region_state, 16) ==
+		    SMLM_REGION_DONE &&
 		    begin_collection(f, &frames) && step_units(f, into));
 		/* Only the slide has moved the frontier back. */
 		fixture_holds(unit, (smlm_frontier(f->objects,
@@ -4217,7 +4220,8 @@ test_collection_refuses_changes(smlm_unit_t *unit)
 		SMLM_CHECK(unit, memcmp(f->block + HEAP_AT, COLLECTED,
 		    sizeof(COLLECTED)) == 0 && memcmp(stack, COLLECTED_SLOTS,
 		    sizeof(COLLECTED_SLOTS)) == 0);
-		SMLM_CHECK(unit, smlm_region_leave(f->region_state));
+		SMLM_CHECK(unit, smlm_region_leave(f->region_state) ==
+		    SMLM_REGION_DONE);
 		release(f);
 	}
 }
