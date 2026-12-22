@@ -99,7 +99,9 @@ help:
 	@echo 'make soak                  long random and fuzz runs (CC= a clang'
 	@echo '                           with libFuzzer; SOAK_TIME= seconds,'
 	@echo '                           SOAK_SEEDS= count, SOAK_SEED= seed)'
-	@echo 'make board                 the suite on the reference board'
+	@echo 'make board                 the board cases on the nRF54L15-PDK'
+	@echo '                           (NRF54L15_CONFIG= its configuration,'
+	@echo '                           ARM_TOOLCHAIN= as check-nrf54l15)'
 	@echo 'Build output: $(BUILD) (set BUILD= to move it)'
 
 check:
@@ -146,9 +148,11 @@ check-gen:
 
 # The board runners' host side: the run reader and writers
 # (tools/board/run_format.rb, from spec/run), their funnel for target output,
-# and the replay of the reader's fuzz findings.
+# the nRF54L15 runner's cases with probe-rs and the board stood in for, and
+# the replay of each reader's fuzz findings.
 check-runner:
 	$(RUBY) tools/board/test_run_format.rb
+	$(RUBY) tools/board/test_nrf54l15.rb
 
 # Comments cite no design document, plan item or docs/ path: the check's
 # own seeded-fault test, then the check over the tree.
@@ -426,6 +430,17 @@ soak:
 	    $(CMAKE) --build '$(BUILD)/runtime/soak' --target soak
 	$(RUBY) tools/board/fuzz_run_format.rb --time '$(SOAK_TIME)' \
 	    --seed '$(SOAK_SEED)' --dir '$(BUILD)/soak/run_format'
+	$(RUBY) tools/board/fuzz_nrf54l15.rb --time '$(SOAK_TIME)' \
+	    --seed '$(SOAK_SEED)' --dir '$(BUILD)/soak/nrf54l15'
 
-board:
-	@echo 'make board: no board suite exists yet (plan item B1.2)' >&2; exit 2
+# The board cases on the nRF54L15-PDK that NRF54L15_CONFIG names (probe,
+# device identifier, console), over the port's firmware that
+# check-nrf54l15 builds, with the runner's transcripts in BOARD_LOGS.
+BOARD_LOGS ?= $(BUILD)/board
+
+board: check-nrf54l15
+	@test -n '$(NRF54L15_CONFIG)' || { echo 'make board: set NRF54L15_CONFIG to the board configuration of the nRF54L15-PDK' >&2; exit 2; }
+	mkdir -p '$(BOARD_LOGS)'
+	$(RUBY) tools/board/nrf54l15_suite.rb --config '$(NRF54L15_CONFIG)' \
+	    --firmware '$(BUILD)/runtime/nrf54l15/ports/nrf54l15' \
+	    --logs '$(BOARD_LOGS)'

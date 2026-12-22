@@ -1,0 +1,32 @@
+item(id: :nrf54l15_runner_review_residuals, title: "The nRF54L15 runner's review findings left open", severity: :low) {
+  serves(criterion: "inputs for N1").
+  tag(name: :simplify).
+  body(text: """
+    The pre-commit review of tools/board/nrf54l15.rb and its suite left these, none of which
+    can turn a run into a false pass or a false session report:
+    - Closing the console has no time bound. Ruby has no bounded close; the device is opened
+      non-blocking with clocal, writes are bounded, and a close that hangs leaves the runner
+      stuck after its report is decided, never with a wrong one. A bound needs a close in a
+      thread that is abandoned at a deadline.
+    - The process group is swept only when a tool is stopped (deadline or interrupt), not
+      after a clean exit of its leader: probe-rs starts no child processes, and sweeping
+      after the leader is reaped could signal a reused group id.
+    - Four readings of the one console stream (Opening's, the begin line's, Showing's, the
+      Reader's); the begin-reasons check rests on two splitters agreeing. Let the Reader
+      expose the begin line it accepted and derive the rest from one line stream.
+    - A console or tool failure during the conversation reports needs a hand with the
+      programming kept, but the report drops what the board showed until then (the
+      transcript keeps it). Carry Showing's lines and the block into board_failed's report.
+    - An interrupt (Ctrl-C, SIGTERM) after programming ends main with a backtrace and no
+      report; ToolRun stops its child and the transcript is written. Rescue Interrupt and
+      SignalException in main and print a needs-a-hand report with the session state.
+    - ToolRun.run's ensure can stop a child a second time when an interrupt lands between
+      the reap and clearing pid (a recycled group id may be signaled), and an Unreaped from
+      that stop replaces the interrupt. Make the child an object whose stop is idempotent.
+    - The suite's WithoutDtr leaves the device open when its ioctl raises, and that failure
+      reads as a console refusal.
+    - Readability: identify/load_and_reset/load return false with the report in @ended (use
+      a typed exception); converse is long; report takes seven positional arguments;
+      positional boolean long flags; the suite re-parses escaped text.
+    """).
+}

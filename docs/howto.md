@@ -2815,6 +2815,33 @@ Run from repo root.
   set it after the debugger is gone. Trap: zsh does not split `$VAR`
   into words: drive JLinkExe from a Ruby argv (scratch helper), not a
   shell variable.
+* Alif DevKit HP build (`runtime/ports/alif-hp/`, Cortex-M55-HP of the
+  E3 part): `make check C=alif-hp BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE
+  root>` (needs CMSIS-Core from `make fetch`). Runtime archive w/
+  `-mcpu=cortex-m55+nomve -mfloat-abi=hard` (`toolchain.cmake`; no MVE
+  in runtime/port objects, startup still opens CP10/CP11) + link check
+  (no float helper admitted); multilib
+  `armv8.1m.main_hard_fpdp_nomve_unaligned`. Port header `alif_hp.h` =
+  the CMSIS device header (core config from the ID registers, NVIC 480
+  lines + 8 prio bits from the E3 manual 2.1.1; no device IRQ yet);
+  `alif_hp_port.h` = port interface (`smlm_alif_hp_firmware`, the
+  firmware's entry). Link `-T alif_hp.ld` (ITCM 0/256K, DTCM
+  0x2000_0000/1M; no MRAM region) + `-T alif_hp_sections.ld` (vectors at
+  0, code + DTCM load image in ITCM; rodata + data one copied range in
+  DTCM; bss; 8K stack). Firmware: `alif_hp_park` (`park.c`: own vectors,
+  `cpsid i` + `b .`, every system exception into the same loop; no
+  startup) and `alif_hp_skeleton` (`startup.c` reset path + `skeleton.c`
+  record at DTCM `smlm_alif_hp_skeleton`: `SKEL`, copied word, CPACR,
+  CCR, FPSCR). Each gets `<name>.bin` (objcopy) beside the ELF. Build
+  checks: `store_check.rb` (no store whose base register holds a
+  constant in MRAM 0x8000_0000-0x82FF_FFFF; follows movw/movt, mov #imm,
+  literal-pool ldr per function; seed `alif_hp_seed_store`) and
+  `include_check.rb` (every header in `ninja -t deps` of every target not
+  named `alif_hp_seed_*` lies under runtime include/src/test, the port
+  dir, CMSIS-Core, the clang resource dir or `gen/`; seed
+  `alif_hp_seed_pack_include`, a stand-in `soc.h` the build writes).
+  Trap: J-Link `loadbin` and `r` reset the HP (AIRCR.SYSRESETREQ w/ the
+  setup script; core reset, ITCM kept).
 * Cortex-M33 build (`runtime/ports/nrf54l15/`):
   `make check C=nrf54l15 BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE root>`
   -> RT archive for `-mcpu=cortex-m33 -mfpu=fpv5-sp-d16
@@ -2919,6 +2946,61 @@ Run from repo root.
   before lowering MSPLIM, fault_outside locked up after its first record
   line (reboot loop, reasons `00000080`); cause open (tracker
   `nrf54l15_boot_review_residuals`).
+* nRF54L15 runner (`tools/board/nrf54l15.rb`, one run; `--config FILE
+  --elf ELF --logs DIR [--deadline S]`, default 20 s from the reset):
+  config = three lines `probe VID:PID:SERIAL`, `device <16 hex>` (FICR
+  DEVICEID[0] then [1], read as `b32 0x00FFC304 2`; this PDK
+  `d17205cdfd39d464`), `console /dev/NAME`; keep it outside the tree
+  (Mac: `/Volumes/Optaine/smlmicro-scratch/n13/nrf54l15.conf`). Build id =
+  `ELF.build` (CMake's `file(GENERATE)` beside each firmware). Flow:
+  refusals (probe-rs >= 0.32.0, probe in `probe-rs list`, console exists,
+  logs outside tree, ELF PT_LOADs in RRAM/RAM) -> `read` identity
+  (mismatch/none = needs a hand, nothing programmed) -> open console ->
+  `verify` (held image = no load) else `download --disable-double-buffering`
+  + `verify` text (also after a failed download: the verify's text alone
+  gives verified/failed/unknown) -> `reset` -> console only. `Opening` (console before
+  start: reset line on the first ready of the build, start only on the
+  first ready after the matching ack w/ `00000040` + watchdog 0) ->
+  `RunFormat::Reader` after start; no result -> keeps capturing to the
+  deadline so later ready lines show (watchdog's reset). Report = result /
+  board showed (boot lines) / session (ready, refused, needs a hand;
+  programming verified/failed/unknown; load attempted). Transcript
+  (escaped) `DIR/<elf>-<UTC time, ns>.log`, never overwritten; one not
+  written only warns. A console or tool failure from the load on =
+  needs a hand, keeping programming + load attempted; a console that
+  will not open = refused. A refused line before the reset line is an
+  earlier boot's and ends nothing. probe-rs output read only by
+  `ProbeRs` (`tools/board/probe_rs.rb`, exact line forms, bounded);
+  subprocesses by `ToolRun.run` (`tools/board/tool_run.rb`: argv, stdin
+  closed, deadline, TERM then KILL to the group, reaped; also when the
+  caller is interrupted; raises `ToolRun::Unreaped` if KILL does not end
+  it). Host cases
+  `tools/board/test_nrf54l15.rb` (stand-in probe-rs + fake firmware on a
+  fake clock; in `make check-runner`); fuzz `fuzz_nrf54l15.rb` (Opening +
+  ProbeRs; `make soak`; findings `tools/board/fuzz/nrf54l15/`). Board
+  cases `tools/board/nrf54l15_suite.rb` = `make board
+  NRF54L15_CONFIG=FILE ARM_TOOLCHAIN=...` (BOARD_LOGS default
+  `$(BUILD)/board`); lockup case `nrf54l15_lockup` (FAULTMASK + UDF)
+  accepts a restart reporting `00000080` or an unended block
+  (`interrupted`), and says which. The firmware's line cases run the
+  runner over `Nrf54l15Suite::Replacing`, a console that damages one
+  runner line (truncated, CRC-32 digit changed, damaged line + good one,
+  stale bytes first; the reset line swapped for a start line on the
+  watchdog firmware); seed `nrf54l15_seed_line_unchecked` must pass the
+  wrong CRC-32 case's run. DTR case: `WithoutDtr` clears DTR by ioctl
+  (`TIOCCDTR`; Linux `TIOCMBIC`) after the open.
+* nRF54L15 recovery (by a person at the board, never the runner): when
+  runs end "needs a hand: no device identifier read" after a power cycle
+  (debug closed by an image) or the probe reaches no chip, with nothing
+  in the PDK's debug-out connector: `probe-rs erase --allow-erase-all
+  --chip nRF54L15 --probe 1366:1069:001057752740` (the configured probe
+  only; never the Alif's `1366:1020:000852002742`). It destroys the whole
+  RRAM (every firmware and anything stored there) and the UICR (any
+  protection or configuration a firmware wrote); its exact scope on
+  Engineering B is unverified. probe-rs's unlock reports success w/o
+  erasing when the access port is open, so its exit status proves
+  nothing: recovery counts only when the next run identifies the
+  configured chip and verifies a load.
 * Pinned external inputs: `make fetch BUILD=DIR` = only networked step;
   `tools/fetch/fetch.rb URL SHA256 DIR` (HTTPS only, <= 5 redirects, 64
   MiB cap, one 600 s deadline, no retry; tar reads the hashed bytes from
@@ -3259,6 +3341,49 @@ Run from repo root.
   6. Setup check, by hand, J-Link (the runner's setup check is the same
      comparison through the port's own setup file, which names the access
      port at 0x0020_0000; a failed connect may cold-boot the chip): over
+     SWD, `-USB <probe serial>`, the HP device and its setup file, with
+     a command file of `connect`, `halt`, `regs`, `savebin <file> 0x0
+     <park size in hex>`, `go`, `exit` (no `loadbin`, no `r`). Compare
+     the saved file whole with the built `alif_hp_park.bin` (`cmp`); the
+     halt reads PC = the loop's branch (`smlm_alif_hp_park+0x4`), MSP =
+     the image's word 0, PRIMASK 1. Only equal bytes are a board set up:
+     an HP that answers proves nothing, as one already running an HP
+     image answers either way. Unequal -> repeat from step 1's cold boot.
+* **Set up an Alif DevKit for test runs** (once per board, attended; a
+  person runs it, never a tool of ours). Alif's Security Toolkit is run
+  as Alif's own program from its own directory outside every repo; none
+  of its files, configs, generated packages or output enter a repo or a
+  record. Start from a cold boot of a board under the factory boot table
+  or the park image (no engine reads MRAM); any other state is out of
+  scope (tracker `alif_setup_unknown_board_state`). Inputs: the park
+  image `alif_hp_park.bin` from `make check C=alif-hp` (under
+  `DIR/runtime/alif-hp/ports/alif-hp/`), its SHA-256 written down.
+  1. In the toolkit's own settings, set its serial port to the board's
+     Secure Enclave UART, the first channel of the board's USB bridge
+     (on the bench Mac `/dev/cu.usbmodem2201`; the console is the
+     second). Check: the toolkit's read-only device query answers and
+     names part `AE302F80F55D5LE` and life-cycle state DM. Its first
+     command after the Enclave sat idle may get no answer; the next
+     works.
+  2. Write, in the toolkit's application boot-table configuration, one
+     entry and nothing else: the image file `alif_hp_park.bin` (a copy
+     whose SHA-256 is the one written down), loaded to 0x5000_0000 (the
+     HP ITCM's global address, E3 manual Table 9-1), booted on the
+     M55-HP, unsigned. Check: no other image entry, and the device
+     configuration is the toolkit's default.
+  3. Before writing, the person confirms that the write replaces the
+     whole application boot table: every entry now on the board goes,
+     its application device configuration included, which this toolkit
+     cannot build again. The board's earlier package is backed up
+     outside every repo if it may be wanted.
+  4. Generate the boot table with the toolkit's table generator, then
+     write it with the toolkit's MRAM writer, over the Secure Enclave
+     UART. Nothing else is written: no life-cycle, key, OTP or Secure
+     Enclave update.
+  5. Cold-boot the board (power cycle, or one J16 reset pulse). Check:
+     the toolkit's boot-table read lists the one entry, loaded and
+     booted on the M55-HP.
+  6. Setup check (until the runner's own exists, by hand): J-Link over
      SWD, `-USB <probe serial>`, the HP device and its setup file, with
      a command file of `connect`, `halt`, `regs`, `savebin <file> 0x0
      <park size in hex>`, `go`, `exit` (no `loadbin`, no `r`). Compare

@@ -104,7 +104,8 @@ set(smlm_nrf54l15_stack_bound MCPU cortex-m33 VECTORS smlm_nrf54l15_vectors
 # with nothing implicit (the builtins give the run-time ABI helpers, the C
 # library the memory functions alone), by the memory script and the
 # sections script, which check every placement, and checked by the stack
-# bound.  Its build identifier is the first word of the SHA-256 of its name.
+# bound.  Its build identifier is the first word of the SHA-256 of its name,
+# written beside the ELF as ELF.build for the board runner.
 function(smlm_nrf54l15_firmware name source case port memory)
 	string(SHA256 build ${name})
 	string(SUBSTRING ${build} 0 8 build)
@@ -123,11 +124,12 @@ function(smlm_nrf54l15_firmware name source case port memory)
 	set_target_properties(${name} PROPERTIES SUFFIX .elf LINK_DEPENDS
 	    "${memory};${CMAKE_CURRENT_SOURCE_DIR}/nrf54l15_sections.ld")
 	smlm_stack_bound(${name} ${smlm_nrf54l15_stack_bound})
+	file(GENERATE OUTPUT $<TARGET_FILE:${name}>.build CONTENT "${build}\n")
 endfunction()
 
 set(smlm_nrf54l15_memory ${CMAKE_CURRENT_SOURCE_DIR}/nrf54l15.ld)
 foreach(case IN ITEMS pass restart early_reset watchdog fault fault_outside
-    stack_limit trace_line dma upper_ram)
+    lockup stack_limit trace_line dma upper_ram)
 	smlm_nrf54l15_firmware(nrf54l15_${case} test_boot.c ${case} plain
 	    ${smlm_nrf54l15_memory})
 endforeach()

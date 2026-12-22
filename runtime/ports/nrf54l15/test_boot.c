@@ -26,7 +26,12 @@
  *                  buffer outside the main stack before the same
  *                  instruction, so the fault record says the frame is
  *                  missing;
- *   stack_limit    moves the stack into a buffer whose lowest bytes are a
+ *   lockup         sets FAULTMASK, so the same instruction's fault arrives
+ *                  at HardFault's priority and locks the core up: the chip
+ *                  resets, and the next ready line reports the lockup,
+ *                  unless the debug port's power request still stands, when
+ *                  the board stays silent;
+ *   stack_limit   moves the stack into a buffer whose lowest bytes are a
  *                  guard below the stack's limit, and pushes until past
  *                  the guard; the limit faults first and the record says
  *                  the guard is intact.  Built with
@@ -405,6 +410,8 @@ smlm_nrf54l15_main(void)
 	    "udf #0"
 	    : : "r"(smlm_nrf54l15_outside),
 	    "r"(smlm_nrf54l15_outside + sizeof(smlm_nrf54l15_outside)));
+#elif defined(SMLM_NRF54L15_CASE_lockup)
+	__asm__ volatile ("cpsid f\n\tudf #0");
 #elif defined(SMLM_NRF54L15_CASE_stack_limit)
 	overrun();
 	report_guard();
