@@ -168,7 +168,8 @@ let liveness (flows : Select.flow array) (blocks : Ssa_ir.block array) =
         List.iter
           (fun argument -> before_terminator argument predecessor)
           (vars [ List.nth arguments position ])
-    | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+    | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+    | Tail_call_with_environment _
     | Tail_call_value _ | Fault _ ->
         ()
   in
@@ -201,7 +202,8 @@ let liveness (flows : Select.flow array) (blocks : Ssa_ir.block array) =
         instructions.(label);
       match block.terminator with
       | Jump _ | Exit _ -> ()
-      | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
+      | Switch _ | Compare_branch _ | Return _ | Tail_call _
+      | Tail_call_with_environment _ | Tail_call_value _
       | Fault _ ->
           List.iter
             (fun var -> before_terminator var label)
@@ -315,7 +317,7 @@ let all_moves fx =
       | Return { moves = jump_moves; _ }
       | Tail_call { moves = jump_moves; _ } ->
           moves := jump_moves @ !moves
-      | Switch _ | Fault -> ());
+      | Switch _ | Compare_branch _ | Fault -> ());
   !moves
 
 (* The scratch words of every instruction and switch, each with what it
@@ -329,9 +331,12 @@ let all_scratch fx =
       | Compute { scratch = None; _ } | Call _ -> ());
   iter_terminators fx (fun label _ (terminator : Slots_ir.terminator) ->
       match terminator with
-      | Switch { scratch = Some scratch } ->
+      | Switch { branches = _; scratch = Some scratch } ->
           found := (Printf.sprintf "the switch of block %d" label, scratch) :: !found
-      | Switch { scratch = None } | Jump _ | Return _ | Tail_call _ | Fault -> ());
+      | Compare_branch { scratch = Some scratch } ->
+          found := (Printf.sprintf "the branch of block %d" label, scratch) :: !found
+      | Switch { branches = _; scratch = None } | Compare_branch { scratch = None }
+      | Jump _ | Return _ | Tail_call _ | Fault -> ());
   !found
 
 let scratch_slots (scratch : Slots_ir.scratch option) =
@@ -365,6 +370,7 @@ let terminator_kind (terminator : Ssa_ir.terminator) =
   match terminator with
   | Jump _ | Exit _ -> "a jump"
   | Switch _ -> "a switch"
+  | Compare_branch _ -> "a branch on a comparison"
   | Return _ -> "a return"
   | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ -> "a tail call"
   | Fault _ -> "a fault"
@@ -373,6 +379,7 @@ let assigned_terminator_kind (terminator : Slots_ir.terminator) =
   match terminator with
   | Jump _ -> "a jump"
   | Switch _ -> "a switch"
+  | Compare_branch _ -> "a branch on a comparison"
   | Return _ -> "a return"
   | Tail_call _ -> "a tail call"
   | Fault -> "a fault"
@@ -389,12 +396,19 @@ let shape_of_block fx label (block : Ssa_ir.block) =
       if not (String.equal expected found) then
         failf fx Shape "instruction %d of block %d is %s, its slots %s" index label
           expected found;
-      match (slots, Select.assigned fx.layout instruction.operation slots) with
-      | ( Slots_ir.Compute { exchanged = true; _ },
-          (Selected { exchange = None; _ } | By_convention) ) ->
-          failf fx Shape "instruction %d of block %d exchanges operands that do not commute" index
-            label
-      | (Compute _ | Call _), (Selected _ | By_convention) -> ())
+      let offered =
+        match slots with
+        | Slots_ir.Call _ | Compute { form = Chosen; _ } -> true
+        | Compute { form = Constant_added; _ } ->
+            Option.is_some (Select.added_constant instruction.operation)
+        | Compute { form = Exchanged; _ } -> (
+            match Select.computation fx.layout instruction.operation with
+            | Selected selection -> Option.is_some selection.exchange
+            | By_convention -> false)
+      in
+      if not offered then
+        failf fx Shape "instruction %d of block %d takes a form its operation does not have" index
+          label)
     (List.combine block.instructions assigned.instructions);
   let expected = terminator_kind block.terminator in
   let found = assigned_terminator_kind assigned.terminator in
@@ -471,7 +485,7 @@ let frame_bound fx (values : Slots_ir.value list) =
       match terminator with
       | Return { first; words; _ } | Tail_call { first; words; _ } ->
           in_frame fx "a span" first words
-      | Jump _ | Switch _ | Fault -> ());
+      | Jump _ | Switch _ | Compare_branch _ | Fault -> ());
   List.iter
     (fun (what, ({ first; words } : Slots_ir.scratch)) ->
       in_frame fx ("the scratch words of " ^ what) first words)
@@ -606,16 +620,18 @@ let no_clobber fx =
                     (set_words fx (Var_set.union across read))
                     (scratch_in_place fx selection scratch)))
       | Call _ -> ());
+  (* What is live before a terminator: what is live after it and what it
+     reads. *)
+  let clear label (block : Ssa_ir.block) what scratch =
+    scratch_clear fx
+      (Printf.sprintf "%s of block %d" what label)
+      scratch
+      ~avoid:(set_words fx fx.before.(label).(List.length block.instructions))
+  in
   iter_terminators fx (fun label (block : Ssa_ir.block) (slots : Slots_ir.terminator) ->
       match slots with
-      | Switch { scratch } ->
-          scratch_clear fx
-            (Printf.sprintf "the switch of block %d" label)
-            scratch
-            ~avoid:
-              (* What is live before the switch: what is live after it
-                 and what it reads. *)
-              (set_words fx fx.before.(label).(List.length block.instructions))
+      | Switch { branches = _; scratch } -> clear label block "the switch" scratch
+      | Compare_branch { scratch } -> clear label block "the branch" scratch
       | Jump _ | Return _ | Tail_call _ | Fault -> ())
 
 (* Operand overlap *)
@@ -688,7 +704,8 @@ let operand_overlap fx =
                     fields fx.blocks.(target).parameters
               | Value_case _ -> ())
             cases
-      | Switch { subject = Constant _; _ } | Jump _ | Exit _ | Return _ | Tail_call _
+      | Switch { subject = Constant _; _ } | Compare_branch _ | Jump _ | Exit _
+      | Return _ | Tail_call _
       | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
           ())
     fx.blocks
@@ -890,14 +907,20 @@ let simultaneous fx =
           span fx label "the tail call"
             (Select.window_operands (Option.get (Select.tail_call_window block.terminator)))
             first words moves
-      | Switch { subject; _ }, Switch { scratch } ->
+      | Switch { subject; cases; default = _ }, Switch { branches; scratch } ->
           scratch_count fx
             (Printf.sprintf "the switch of block %d" label)
             scratch
-            (Select.switch_words (Select.switch fx.layout subject))
-      | ( ( Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+            (Select.switch_words branches fx.layout (Select.switch fx.layout subject) cases)
+      | Compare_branch { comparison; holds = _; fails = _ }, Compare_branch { scratch } ->
+          scratch_count fx
+            (Printf.sprintf "the branch of block %d" label)
+            scratch
+            (total_width fx (Select.branch fx.layout comparison).scratch)
+      | ( ( Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+      | Tail_call_with_environment _
           | Tail_call_value _ | Fault _ ),
-          (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
+          (Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _ | Fault) ) ->
           ())
 
 (* Root maps *)

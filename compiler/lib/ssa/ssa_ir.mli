@@ -77,6 +77,16 @@ type case =
           payload leaves at [fields] (indexes from 0, ascending), which
           are [target]'s parameters in order *)
 
+type comparison = {
+  operation : Infix.operation;  (** an equality or an ordering *)
+  at : Core_type.leaf;
+  left : Core_ir.operand;
+  right : Core_ir.operand;
+  span : Span.t;  (** of the source's test *)
+}
+(** The test of a [Compare_branch]: [left] and [right], values of type
+    [at], compared as an operation of the core IR compares them. *)
+
 type terminator =
   | Jump of { target : label; arguments : Core_ir.operand list }
   | Exit of Ssa_region.exit
@@ -91,6 +101,11 @@ type terminator =
       (** the case naming the subject's value, or [default] when none
           does.  The cases are distinct; [default] is absent only when
           they name every value of a [bool] or a datatype instance. *)
+  | Compare_branch of { comparison : comparison; holds : label; fails : label }
+      (** [holds] when the comparison holds, else [fails].  It is a switch
+          on the [bool] a comparison gives, without that value: only
+          Branch_fusion makes one, for a comparison the compare-and-branch
+          instructions compute. *)
   | Return of Core_ir.operand list  (** the function's result leaves *)
   | Tail_call of { callee : Core_name.func; arguments : Core_ir.operand list }
       (** the callee, direct code, continues in place of the function, and

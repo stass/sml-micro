@@ -62,6 +62,7 @@ let successors (terminator : Ssa_ir.terminator) =
   | Jump { target; _ } | Exit { target; _ } -> [ target ]
   | Switch { cases; default; _ } ->
       List.map case_target cases @ Option.to_list default
+  | Compare_branch { holds; fails; _ } -> [ holds; fails ]
   | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> []
 
 (* Blocks in reverse postorder from the entry, so a block follows its
@@ -103,8 +104,8 @@ let terminator_uses (blocks : Ssa_ir.block array) entry (flow : Select.flow)
               (fun parameter argument ->
                 if Var_set.mem parameter entry.(target) then [ argument ] else [])
               blocks.(target).parameters arguments))
-  | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Switch _ | Return _
-  | Fault _ ->
+  | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Switch _
+  | Compare_branch _ | Return _ | Fault _ ->
       var_set flow.reads
 
 let live_before_terminator blocks entry flow (block : Ssa_ir.block) live_out =

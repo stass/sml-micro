@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `coalescing` + `closures`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Keep_moves`, `Keep_closures` (the default; `Give_code` lowers + checks the program w/ functions as code too, lists its instances + verdict, compiles nothing from it); combinator expansion has none: part of the core program)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `coalescing` + `closures` + `branches` + `additions`, each w/ its off switch (last two default to theirs: boards decide): `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Keep_moves`, `Keep_closures` (the default; `Give_code` lowers + checks the program w/ functions as code too, lists its instances + verdict, compiles nothing from it), `Compare_then_branch`, `Load_constant`; combinator expansion has none: part of the core program)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -1241,12 +1241,25 @@ each test's comment names its seed).
   in (`place_operands`, before the result; only where
   `Select.keeps_scratch`; hints `Run_word`, `with_room`), a commutative
   operation's operands exchanged (`exchanged`, kept in
-  `Slots_ir.Compute.exchanged`; read the selection w/ `Select.assigned`,
+  `Slots_ir.Compute.form`, which also says `Constant_added` = `ADDOI`,
+  `Select.added_constant`; read the selection w/ `Select.assigned`,
   never `Select.computation`, once slots exist); a function whose frame
   overflows under it = assigned w/ `Keep_moves`. Parallel moves via
   `sequential` (one temporary). Trap: a move list handed to `placement` must keep the
   in-place (self) moves, or the temporary can land on a word in place;
   the temporary is sought only when a cycle needs one.
+  `Branch_fusion` (last SSA pass, driver runs it before `Slots.program`):
+  comparison + bool switch of one block, result read once
+  (`Switch_folding.read_once`), `Select.fuses` -> terminator
+  `Compare_branch`; row, operands, which outcome branches = `Select.branch`.
+  Liveness, root maps, checker see operands as terminator reads, no special
+  case. Frame overflow under either family -> driver compiles that
+  function w/ both off (`~apart`; test `crowded_frames_compile`). Tests: `test_select` (rows, edges of the fields), `test_slots`
+  (operands live to the branch), `test_emit` `one_step_branches`,
+  `test/row_programs.ml` + counting test `row_counts_hold` +
+  `full_frames_compile` in differential. Trap: a `Driver.options` default
+  flipped in a scratch export = the way to build a compiler w/ a family on
+  (`smlmc` has no option for it).
   `Select` (same lib) = the one instruction selection, shared w/ emission:
   `Select.computation` -> `Selected t` / `By_convention` (call); a placed
   allocation = ALLOCR under a Named shape (no RESERVE, no collection
@@ -1383,10 +1396,14 @@ each test's comment names its seed).
   `test_slots` `forbidden_elements` (Basis-typed), differential array
   programs (packed u8 / i8 / i16, unit, 6 reals, Bounds faults).
   `Select.switch` (subject's type + representation only) =
-  `Compare` (one scratch run: scalar, enum word, flat tag word), `Branch`
+  `Compare` (one scratch run where keys are loaded: scalar, enum word, flat tag word), `Branch`
   (bool, nullable, boxed w/ null + one other), `Static` (one
   constructor), `Tag` (boxed w/ more: JNZ on null first if any, `TAG`
-  into scratch word 0, keys in word 1). A constant subject = `Static`:
+  into scratch word 0, keys in word 1). One test of a key =
+  `Select.key_test` (`Apart` load + compare + JNZ, `Fused` load + `JEQ`/`JLT`,
+  `Held` `JEQI`/`JLTI`, no load: `Slots_ir.Switch.branches` says which
+  family; an ordering `Held` branches on NOT above, so emission swaps the
+  halves); no scratch word where every key is held. A constant subject = `Static`:
   emission takes a constant object's case + payload from
   `Constant_section.construction`. `Select.payload_source` = where a case's payload comes from:
   subject words (moves) or `Fields` (LDF per word, emission's

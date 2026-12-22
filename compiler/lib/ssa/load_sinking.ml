@@ -60,8 +60,8 @@ let given_parameters (blocks : Ssa_ir.block array) =
     (fun given (block : Ssa_ir.block) ->
       match block.terminator with
       | Exit { target; _ } -> Label_set.add target given
-      | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
-      | Tail_call_value _ | Fault _ ->
+      | Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+      | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
           given)
     (Label_set.singleton 0) blocks
 
@@ -98,8 +98,8 @@ let values_read ~given (blocks : Ssa_ir.block array) =
       match block.terminator with
       | Jump { target; arguments } | Exit { target; arguments } ->
           List.iter2 (pass target) blocks.(target).parameters arguments
-      | (Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
-        | Fault _) as terminator ->
+      | (Switch _ | Compare_branch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+        | Tail_call_value _ | Fault _) as terminator ->
           Var_set.iter add (Liveness.var_set (Ssa_operands.of_terminator terminator)))
     blocks;
   !read
@@ -130,8 +130,8 @@ let without_dead_parameters (blocks : Ssa_ir.block array) =
         | Jump { target; arguments } -> Jump { target; arguments = passed target arguments }
         | Switch { subject; cases; default } ->
             Switch { subject; cases = List.map case cases; default }
-        | ( Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
-          | Fault _ ) as terminator ->
+        | ( Compare_branch _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _
+          | Tail_call_value _ | Fault _ ) as terminator ->
             terminator
       in
       { block with parameters = List.filter (kept label) block.parameters; terminator })
@@ -364,8 +364,8 @@ let case_into target (block : block) =
           | Constructor_case _ | Value_case _ -> None)
         cases
   | Switch { subject = Constant _; _ }
-  | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
-  | Fault _ ->
+  | Compare_branch _ | Jump _ | Exit _ | Return _ | Tail_call _
+  | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
       None
 
 (* [terminator] with its case into [target] passing nothing. *)
@@ -379,8 +379,8 @@ let passing_nothing target (terminator : Ssa_ir.terminator) : Ssa_ir.terminator 
         | Constructor_case _ | Value_case _ -> case
       in
       Switch { subject; cases = List.map case cases; default }
-  | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
-  | Fault _ ->
+  | Compare_branch _ | Jump _ | Exit _ | Return _ | Tail_call _
+  | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
       terminator
 
 (* A switch on a variable with one way to go and nothing to pass, as a
@@ -395,8 +395,8 @@ let known_jump layout (terminator : Ssa_ir.terminator) : Ssa_ir.terminator =
       | Static, [ target ] when not (List.exists passes cases) -> Jump { target; arguments = [] }
       | (Static | Branch | Compare _ | Tag _), _ -> terminator)
   | Switch { subject = Constant _; _ }
-  | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
-  | Fault _ ->
+  | Compare_branch _ | Jump _ | Exit _ | Return _ | Tail_call _
+  | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
       terminator
 
 (* The block [target] with its loads moved, where one constructor case
@@ -421,8 +421,8 @@ let pinned (blocks : Ssa_ir.block array) =
     (fun pinned (block : Ssa_ir.block) ->
       match block.terminator with
       | Exit { target = _; arguments } -> Var_set.union pinned (Liveness.var_set arguments)
-      | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
-      | Tail_call_value _ | Fault _ ->
+      | Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+      | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
           pinned)
     Var_set.empty blocks
 

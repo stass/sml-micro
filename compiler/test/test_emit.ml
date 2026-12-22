@@ -19,8 +19,15 @@ let parse_exn text =
 
 (* The checked slots of a checked SSA program, or the stage that refused
    it. *)
-let slotted layout shapes checked =
-  match Slots.program Coalesce layout checked with
+let slotted ?(branches = Slots_ir.Compare_then_branch) ?(additions = Slots.Load_constant) layout
+    shapes checked =
+  let checked =
+    match Branch_fusion.program branches layout ~apart:[] checked with
+    | Ok fused -> fused
+    | Error failure ->
+        Alcotest.fail (Ssa_check.invariant_name failure.invariant ^ ": " ^ failure.what)
+  in
+  match Slots.program Coalesce ~apart:[] branches additions layout checked with
   | Error refusal -> Error (Slots.describe refusal)
   | Ok slots -> (
       match Slots_check.check layout checked slots with
@@ -29,16 +36,16 @@ let slotted layout shapes checked =
           Error ("Slots_check: " ^ Slots_check.invariant_name failure.invariant))
 
 (* The checked slots of [program], or the stage that refused it. *)
-let assigned ?basis ?switches self program =
+let assigned ?basis ?switches ?branches ?additions self program =
   match Ssa_pipeline.typed ?basis program with
   | Error message -> Error message
   | Ok closed -> (
       match Ssa_pipeline.compiled ?switches self closed with
       | Error message -> Error message
-      | Ok (layout, shapes, checked) -> slotted layout shapes checked)
+      | Ok (layout, shapes, checked) -> slotted ?branches ?additions layout shapes checked)
 
-let assigned_exn ?basis ?switches ?(self = Ssa_build.Jump_to_entry) text =
-  match assigned ?basis ?switches self (parse_exn text) with
+let assigned_exn ?basis ?switches ?branches ?additions ?(self = Ssa_build.Jump_to_entry) text =
+  match assigned ?basis ?switches ?branches ?additions self (parse_exn text) with
   | Ok pair -> pair
   | Error message -> Alcotest.fail message
 
@@ -182,6 +189,66 @@ let negated_branch_listing () =
 
 let greater_or_equal_listing () =
   check_function (emitted_exn (negation_text "a >= b")) "f" folded_branch
+
+(* A test and its branch in one instruction: it is taken to the arm its
+   relation holds on, and the other arm follows it with no jump, so a test
+   whose arms the source has the other way about costs no step more. *)
+let one_step_branches () =
+  let listing condition =
+    let layout, shapes, checked =
+      assigned_exn ~branches:Compare_and_branch (negation_text condition)
+    in
+    match emit_every layout shapes checked with
+    | Ok emitted -> (checked, codes emitted.functions)
+    | Error refusal -> Alcotest.fail (Emit.describe refusal)
+  in
+  let a = "RET r0,1" and b = "RET r1,1" in
+  List.iter
+    (fun (condition, code) -> check_function (listing condition) "f" ("last slot 1" :: code))
+    [
+      ("a < b", [ "JLT r0,r1,+1"; b; a ]);
+      ("a >= b", [ "JLT r0,r1,+1"; a; b ]);
+      ("a > b", [ "JLT r1,r0,+1"; b; a ]);
+      ("a <= b", [ "JLT r1,r0,+1"; a; b ]);
+      ("a = b", [ "JEQ r0,r1,+1"; b; a ]);
+      ("a <> b", [ "JEQ r0,r1,+1"; a; b ]);
+      ("a < 8", [ "JLTI r0,8,+1"; b; a ]);
+      ("a > 8", [ "JLTI r0,9,+1"; a; b ]);
+      ("a <= 8", [ "JLTI r0,9,+1"; b; a ]);
+      ("a = 200", [ "JEQI r0,200,+1"; b; a ]);
+    ];
+  check_function (listing "a < 256") "f"
+    [ "last slot 2"; "LI r2,256"; "JLT r0,r2,+1"; b; a ]
+
+(* The one instruction that adds a constant has the source place of the
+   addition or subtraction it is, as the operation it stands for has. *)
+let added_constant_origin () =
+  let origins additions opcode =
+    let layout, shapes, checked =
+      assigned_exn ~additions
+        "fun f (x : int, y : int) =\n\
+        \  (x * y)\n\
+        \    - 5\n\
+         fun main () = f (1, 2) + f (3, 4)\n"
+    in
+    match emit_every layout shapes checked with
+    | Error refusal -> Alcotest.fail (Emit.describe refusal)
+    | Ok emitted ->
+        List.concat_map
+          (fun (func : Emit.func) ->
+            List.filter_map
+              (fun (at, (origin : Emit.origin)) ->
+                match Instruction.decode func.code.code ~pc:at with
+                | Ok { instruction; length = _ } when instruction.opcode = opcode ->
+                    Some (Span.describe origin.span)
+                | Ok _ -> None
+                | Error _ -> Alcotest.fail "an origin at no instruction")
+              func.origins)
+          emitted.functions
+  in
+  let subtraction = origins Load_constant Isa_types.Opcode_subo in
+  Alcotest.(check int) "one subtraction" 1 (List.length subtraction);
+  Alcotest.(check (list string)) "its place" subtraction (origins Add_constant Opcode_addoi)
 
 (* The off switch keeps the SSA program as its construction made it: the
    bool of [not] built in two blocks (LI 1 or LI 0, the second with a JMP
@@ -2307,6 +2374,8 @@ let () =
           Alcotest.test_case "a branch on not" `Quick negated_branch_listing;
           Alcotest.test_case "a branch on >=" `Quick greater_or_equal_listing;
           Alcotest.test_case "negations under the off switch" `Quick negations_unfolded;
+          Alcotest.test_case "a test and its branch in one step" `Quick one_step_branches;
+          Alcotest.test_case "the place of an added constant" `Quick added_constant_origin;
           Alcotest.test_case "the steps of a negated branch" `Quick negated_branch_counts;
           Alcotest.test_case "what switch folding leaves alone" `Quick folding_left_alone;
           Alcotest.test_case "a nested match" `Quick nested_match_listing;

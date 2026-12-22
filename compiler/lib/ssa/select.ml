@@ -12,6 +12,7 @@ type second =
   | Scratch of int
   | Result_word of int
   | Immediate of int
+  | Value_and_constant of { var : Core_name.var; constant : int }
   | Bit_window of { base : int; width : int; displacement : int }
 
 type step = { opcode : Isa.opcode; a : second; second : second }
@@ -975,17 +976,93 @@ let payload_fields layout subject constructor field =
   | Subject_words ->
       Internal_error.unlocated "selection met a field load from a value that is no object"
 
-let computation ?(exchanged = false) layout (operation : Ssa_ir.operation) =
+(* The range of the constant ADDOI holds, a signed 16-bit unit. *)
+let addable constant = constant >= -0x8000 && constant < 0x8000
+
+type addition = { source : Core_name.var; constant : int; integer : Types.integer }
+
+let infix (operation : Ssa_ir.operation) =
   match operation with
-  | Compute computation -> leaf ~exchanged layout computation
-  | Load_field { subject; constructor; field } ->
+  | Compute computation -> (
+      match computation with
+      | Operation { operation; at; left; right } -> Some (operation, at, left, right)
+      | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
+      | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+      | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+      | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
+          None)
+  | Load_field _ | Enter_region _ | Leave_region _ -> None
+
+(* The type of the checked 32-bit arithmetic at [at], if it is that. *)
+let checked_word (at : Core_type.leaf) =
+  match at with
+  | Integer integer when signed integer && not (wide integer) -> Some integer
+  | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+  | Function _ ->
+      None
+
+let small_integer (constant : Core_ir.constant) =
+  match constant with
+  | Integer { value; _ } -> Exact.to_small_int value
+  | Bool _ | Char _ | Float _ | Constructed _ | Object _ -> None
+
+let added_constant operation =
+  let sum integer source constant =
+    if addable constant then Some { source; constant; integer } else None
+  in
+  let addition (arithmetic : Infix.arithmetic) integer (left : Core_ir.operand)
+      (right : Core_ir.operand) =
+    match (arithmetic, left, right) with
+    | Add, Var source, Constant constant | Add, Constant constant, Var source ->
+        Option.bind (small_integer constant) (sum integer source)
+    | Subtract, Var source, Constant constant ->
+        Option.bind (small_integer constant) (fun value -> sum integer source (-value))
+    | Add, Var _, Var _
+    | Add, Constant _, Constant _
+    | Subtract, (Var _ | Constant _), Var _
+    | Subtract, Constant _, Constant _
+    | (Multiply | Floor_divide | Floor_modulo | Float_divide), (Var _
+    | Constant _), (Var _ | Constant _)
+      ->
+        None
+  in
+  match infix operation with
+  | Some (Arithmetic arithmetic, at, left, right) ->
+      Option.bind (checked_word at) (fun integer -> addition arithmetic integer left right)
+  | Some ((Equality _ | Ordering _), _, _, _) | None -> None
+
+(* A checked addition of a constant in one step, then the width step of a
+   narrow type: the sum of a narrow value and the constant is within the
+   word, so the fit alone finds what the type does not hold. *)
+let adding_constant operation =
+  match added_constant operation with
+  | Some { source; constant; integer } ->
+      Selected
+        {
+          nothing with
+          steps =
+            {
+              opcode = Opcode_addoi;
+              a = Result_word 0;
+              second = Value_and_constant { var = source; constant };
+            }
+            :: width_step integer;
+        }
+  | None -> Internal_error.unlocated "selection added a constant in an operation that adds none"
+
+let computation ?(form = Slots_ir.Chosen) layout (operation : Ssa_ir.operation) =
+  match (form, operation) with
+  | Constant_added, _ -> adding_constant operation
+  | (Chosen | Exchanged), Compute computation ->
+      leaf ~exchanged:(form = Exchanged) layout computation
+  | (Chosen | Exchanged), Load_field { subject; constructor; field } ->
       Selected { nothing with fields = payload_fields layout subject constructor field }
-  | Enter_region { region = _; limit } -> entered limit
-  | Leave_region _ -> left
+  | (Chosen | Exchanged), Enter_region { region = _; limit } -> entered limit
+  | (Chosen | Exchanged), Leave_region _ -> left
 
 let assigned layout operation (slots : Slots_ir.instruction) =
   match slots with
-  | Compute { exchanged; _ } -> computation ~exchanged layout operation
+  | Compute { form; _ } -> computation ~form layout operation
   | Call _ -> computation layout operation
 
 type window = { closure : Core_ir.operand option; arguments : Core_ir.operand list }
@@ -1014,7 +1091,7 @@ let tail_call_window (terminator : Ssa_ir.terminator) =
   | Tail_call_value { callee; arguments } -> Some { closure = Some callee; arguments }
   | Tail_call_with_environment { environment; arguments; _ } ->
       Some { closure = Some environment; arguments }
-  | Jump _ | Exit _ | Switch _ | Return _ | Fault _ -> None
+  | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Fault _ -> None
 
 let window_operands window = Option.to_list window.closure @ window.arguments
 
@@ -1026,10 +1103,16 @@ let first t =
     | Load _, Constructor _ -> Some field.ref
     | Load _, (Object _ | Closure _) | Store _, (Object _ | Closure _ | Constructor _) -> None
   in
+  let added_to step =
+    match step.second with
+    | Value_and_constant { var; constant = _ } -> Some var
+    | Value _ | Scratch _ | Result_word _ | Immediate _ | Bit_window _ -> None
+  in
   match (t.parts, t.fields) with
   | { operand = Var var; _ } :: _, _ -> Some var
   | [], [ field ] -> loaded_from field
-  | { operand = Constant _; _ } :: _, _ | [], ([] | _ :: _ :: _) -> None
+  | { operand = Constant _; _ } :: _, _ -> None
+  | [], ([] | _ :: _ :: _) -> List.find_map added_to t.steps
 
 let placed t = placed_words t.parts
 
@@ -1065,12 +1148,12 @@ let keeps_scratch t =
     (fun step ->
       match step.a with
       | Scratch _ -> (Isa.operand_info (Isa.opcode_info step.opcode).a).writes = 0
-      | Value _ | Result_word _ | Immediate _ | Bit_window _ -> true)
+      | Value _ | Result_word _ | Immediate _ | Bit_window _ | Value_and_constant _ -> true)
     t.steps
 
 let step_values t =
   let value = function
-    | Value { var; _ } -> Some var
+    | Value { var; _ } | Value_and_constant { var; _ } -> Some var
     | Scratch _ | Result_word _ | Immediate _ | Bit_window _ -> None
   in
   List.filter_map (fun step -> value step.second) t.steps
@@ -1082,15 +1165,74 @@ let step_values t =
            | Store { from } -> Option.to_list (value from)))
       t.fields
 
+type comparison = { equal : Isa.opcode; below : Isa.opcode; orders_signed : bool }
+
 type switch =
   | Static
   | Branch
-  | Compare of { equal : Isa.opcode; below : Isa.opcode }
+  | Compare of comparison
   | Tag of { null : bool }
 
+(* Constants *)
+
+type constant_word = Number of int | Object_reference of int
+
+let rec constant_words layout (constant : Core_ir.constant) =
+  match constant with
+  | Integer { integer; value } ->
+      List.map (fun word -> Number word) (integer_words layout integer value)
+  | Float pattern ->
+      (* A float is its pattern, an integer of its width. *)
+      let integer : Types.integer =
+        match Float_pattern.format pattern with F32 -> U32 | F64 -> U64
+      in
+      let pattern = Exact.of_unsigned_int64 (Float_pattern.bits pattern) in
+      List.map (fun word -> Number word) (integer_words layout integer pattern)
+  | Bool value -> [ Number (if value then 1 else 0) ]
+  | Char character -> [ Number (Source_text.ordinal character) ]
+  | Constructed { constructor; payload } ->
+      (match Layout.placement layout constructor.datatype constructor.index with
+      | In_slots -> ()
+      | Object_built | Image_singleton ->
+          Internal_error.unlocated
+            "selection met a constant of a constructor whose values are objects, which \
+             lowering makes a constant object");
+      let tag =
+        if tag_words layout constructor = 1 then [ Number constructor.index ] else []
+      in
+      let used = tag @ List.concat_map (constant_words layout) payload in
+      let unused = Layout.count layout [ Datatype constructor.datatype ] - List.length used in
+      if unused < 0 then
+        Internal_error.unlocated "selection met a constant wider than its datatype";
+      used @ List.init unused (fun _ -> Number 0)
+  | Object { object_id; _ } -> [ Object_reference object_id ]
+
+let number_word = function
+  | Number word -> word
+  | Object_reference _ ->
+      Internal_error.unlocated "selection compared with a constant object's reference"
+
+(* A word read as a signed number. *)
+let signed_word word = if word >= 0x8000_0000 then word - 0x1_0000_0000 else word
+
+(* Whether a compare-and-branch instruction holds the constant: its
+   immediate is 0 to 255, never a sign-extended number. *)
+let held number = number >= 0 && number <= 255
+
+(* Whether the values of a type are one word each and in the same order
+   when their words are read signed: every one-word integer but a u32,
+   whose upper half reads negative, and a character. *)
+let orders_signed (leaf : Core_type.leaf) =
+  match leaf with
+  | Integer integer -> (not (wide integer)) && (signed integer || narrow integer)
+  | Char -> true
+  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ -> false
+
 (* A constructor's number, a character's ordinal and an unsigned
-   integer's words compare unsigned; a signed integer's, signed. *)
-let unsigned_compare = Compare { equal = Opcode_eq; below = Opcode_ltu }
+   integer's words compare unsigned; a signed integer's, signed.  A
+   number of either of the first two is never as large as a word's sign
+   bit, so it orders alike read signed. *)
+let number_comparison = { equal = Opcode_eq; below = Opcode_ltu; orders_signed = true }
 
 (* A datatype is compared by its representation: an enumeration's word
    and a flat datatype's tag, its first word, as a word.  One with a null
@@ -1102,7 +1244,7 @@ let unsigned_compare = Compare { equal = Opcode_eq; below = Opcode_ltu }
    of the decision: its edge obtains it ([payload_source]). *)
 let datatype_switch layout datatype =
   match Layout.representation layout datatype with
-  | Enumeration | Flat { tagged = true; _ } -> unsigned_compare
+  | Enumeration | Flat { tagged = true; _ } -> Compare number_comparison
   | Flat { tagged = false; _ } | Boxed { constructor_count = 1; _ } -> Static
   | Nullable _ | Boxed { null = Some _; constructor_count = 2 } -> Branch
   | Boxed { null; _ } -> Tag { null = Option.is_some null }
@@ -1118,17 +1260,127 @@ let switch layout (subject : Core_ir.operand) =
       | Datatype datatype -> datatype_switch layout datatype
       | Integer integer ->
           let equal : Isa.opcode = if wide integer then Opcode_eq64 else Opcode_eq in
-          Compare { equal; below = comparison_opcode (Integer integer) }
-      | Char -> unsigned_compare
+          Compare
+            {
+              equal;
+              below = comparison_opcode (Integer integer);
+              orders_signed = orders_signed (Integer integer);
+            }
+      | Char -> Compare number_comparison
       | Float _ -> Internal_error.unlocated "selection met a switch on a float, which typing refuses"
       | Ref _ | Array _ | Vector _ | Owner | Function _ ->
           Internal_error.unlocated "selection met a switch on an object, which typing refuses")
 
-let switch_words switch =
+let case_key layout (case : Ssa_ir.case) =
+  match case with
+  | Value_case { value; _ } -> List.map number_word (constant_words layout value)
+  | Constructor_case { constructor; _ } -> [ constructor.index ]
+
+type relation = Equal | Above
+
+type key_test =
+  | Apart of Isa.opcode
+  | Fused of Isa.opcode
+  | Held of { opcode : Isa.opcode; number : int }
+
+let key_words comparison = (Isa.operand_info (Isa.opcode_info comparison.equal).a).reads
+
+let key_test (branches : Slots_ir.branches) comparison relation key =
+  match (branches, relation, key) with
+  | Compare_and_branch, Equal, [ word ] when key_words comparison = 1 ->
+      if held word then Held { opcode = Opcode_jeqi; number = word } else Fused Opcode_jeq
+  | Compare_and_branch, Above, [ word ] when comparison.orders_signed ->
+      let next = signed_word word + 1 in
+      if held next then Held { opcode = Opcode_jlti; number = next } else Fused Opcode_jlt
+  | (Compare_and_branch | Compare_then_branch), Equal, _ -> Apart comparison.equal
+  | (Compare_and_branch | Compare_then_branch), Above, _ -> Apart comparison.below
+
+let longest_run = 3
+
+(* An ordering test is of a key below another of the switch's, so where
+   every key is held so is that key plus one. *)
+let comparison_words branches layout comparison cases =
+  let equality_held case =
+    match key_test branches comparison Equal (case_key layout case) with
+    | Held _ -> true
+    | Apart _ | Fused _ -> false
+  in
+  let orders_held =
+    comparison.orders_signed || List.compare_length_with cases longest_run <= 0
+  in
+  if branches = Slots_ir.Compare_and_branch && orders_held && List.for_all equality_held cases
+  then 0
+  else key_words comparison
+
+let switch_words branches layout switch cases =
   match switch with
-  | Compare { equal; _ } -> (Isa.operand_info (Isa.opcode_info equal).a).reads
-  | Tag _ -> 1 + (Isa.operand_info (Isa.opcode_info Opcode_eq).a).reads
+  | Compare comparison -> comparison_words branches layout comparison cases
+  | Tag _ -> 1 + comparison_words branches layout number_comparison cases
   | Static | Branch -> 0
+
+type branch = {
+  opcode : Isa.opcode;
+  a : second;
+  second : second;
+  scratch : Core_ir.operand list;
+  taken_when_holds : bool;
+}
+
+let fuses layout (operation : Infix.operation) (at : Core_type.leaf) =
+  match operation with
+  | Arithmetic _ -> false
+  | Ordering _ -> orders_signed at
+  | Equality _ -> (
+      match at with
+      | Float _ -> false
+      | Integer _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+      | Function _ ->
+          Layout.count layout [ at ] = 1)
+
+(* The word of a scalar constant, read signed, if it is one word. *)
+let signed_constant layout (operand : Core_ir.operand) =
+  match operand with
+  | Var _ -> None
+  | Constant constant -> (
+      match constant_words layout constant with
+      | [ Number word ] -> Some (signed_word word)
+      | [ Object_reference _ ] | [] | _ :: _ :: _ -> None)
+
+(* An ordering is one word below another, or not below it: that word below
+   a constant, a constant below it, which is it not below the constant's
+   successor, or a slot below a slot. *)
+let branch layout ({ operation; at; left; right; span } : Ssa_ir.comparison) =
+  if not (fuses layout operation at) then
+    Internal_error.at span "selection met a branch on a comparison no instruction branches on";
+  let scratch : scratch = { layout; exchanged = false; loaded = []; words = 0 } in
+  let to_slot opcode a b ~taken_when_holds =
+    let a = from_slot scratch a 0 in
+    let second = from_slot scratch b 0 in
+    { opcode; a; second; scratch = loaded scratch; taken_when_holds }
+  in
+  let to_number opcode a number ~taken_when_holds =
+    let a = from_slot scratch a 0 in
+    { opcode; a; second = Immediate number; scratch = loaded scratch; taken_when_holds }
+  in
+  let below low high ~taken_when_holds =
+    match (signed_constant layout low, signed_constant layout high) with
+    | _, Some number when held number -> to_number Opcode_jlti low number ~taken_when_holds
+    | Some number, _ when held (number + 1) ->
+        to_number Opcode_jlti high (number + 1) ~taken_when_holds:(not taken_when_holds)
+    | _ -> to_slot Opcode_jlt low high ~taken_when_holds
+  in
+  match operation with
+  | Equality equality -> (
+      let taken_when_holds = match equality with Equal_to -> true | Not_equal_to -> false in
+      match (signed_constant layout left, signed_constant layout right) with
+      | _, Some number when held number -> to_number Opcode_jeqi left number ~taken_when_holds
+      | Some number, _ when held number -> to_number Opcode_jeqi right number ~taken_when_holds
+      | _ -> to_slot Opcode_jeq left right ~taken_when_holds)
+  | Ordering Less_than -> below left right ~taken_when_holds:true
+  | Ordering Greater_or_equal -> below left right ~taken_when_holds:false
+  | Ordering Greater_than -> below right left ~taken_when_holds:true
+  | Ordering Less_or_equal -> below right left ~taken_when_holds:false
+  | Arithmetic _ -> Internal_error.at span "selection met a branch on arithmetic"
 
 (* Whether a value case of [value] names the scalar constant [subject].
    The checked program puts every case of a switch at its subject's type,
@@ -1244,6 +1496,8 @@ let flow layout ~constructor_of ~parameters (terminator : Ssa_ir.terminator) =
           | None -> { targets = []; reads = [] })
       | Branch | Compare _ | Tag _ ->
           { targets = List.map case_target cases @ Option.to_list default; reads = [ subject ] })
+  | Compare_branch { comparison = { left; right; _ }; holds; fails } ->
+      { targets = [ holds; fails ]; reads = [ left; right ] }
   | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ ->
       { targets = []; reads = window_operands (Option.get (tail_call_window terminator)) }
   | Return operands -> { targets = []; reads = operands }

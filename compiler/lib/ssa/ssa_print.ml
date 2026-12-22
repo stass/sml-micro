@@ -65,6 +65,11 @@ let terminator names out (terminator : Ssa_ir.terminator) =
       Option.iter
         (fun target -> line out 3 (Printf.sprintf "| _ => block %d" target))
         default
+  | Compare_branch { comparison = { operation; at; left; right; span = _ }; holds; fails } ->
+      line out 2
+        (Printf.sprintf "branch %s => block %d | block %d"
+           (Core_print.computation names (Operation { operation; at; left; right }))
+           holds fails)
   | Return results -> line out 2 ("return " ^ operands names results)
   | Tail_call { callee; arguments } ->
       line out 2

@@ -693,6 +693,7 @@ let successors (terminator : Ssa_ir.terminator) =
               target)
         cases
       @ Option.to_list default
+  | Compare_branch { holds; fails; _ } -> [ holds; fails ]
   | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
   | Fault _ ->
       []
@@ -799,6 +800,15 @@ let check_terminator cx scope blocks (func : Ssa_ir.func) (block : Ssa_ir.block)
             (target_block span blocks target))
         default;
       check_total cx span ~subject cases default
+  | Compare_branch { comparison = { operation; at; left; right; span }; holds; fails } ->
+      (match operation with
+      | Equality _ | Ordering _ -> ()
+      | Arithmetic _ -> fail Operand_type span "a branch on an operation that is no comparison");
+      check_leaf cx span at;
+      leaves cx scope span ~what:"the comparison" [ at; at ] [ left; right ];
+      List.iter
+        (fun target -> check_edge span ~what:"the branch" [] (target_block span blocks target))
+        [ holds; fails ]
   | Return results -> leaves cx scope span ~what:"the result" func.results results
   | Tail_call { callee; arguments } ->
       tail_results
@@ -903,7 +913,7 @@ let region_stacks (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
                  "a return or a tail call with %d regions the function \
                   entered open"
                  (List.length regions - List.length base))
-        | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _
+        | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
         | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
             List.iter
               (fun target -> visit target regions)
@@ -941,7 +951,8 @@ let check_exits (blocks : Ssa_ir.block array) =
       let by_exit =
         match block.terminator with
         | Exit _ -> true
-        | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+        | Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+        | Tail_call_with_environment _
         | Tail_call_value _ | Fault _ ->
             false
       in
@@ -985,8 +996,8 @@ let tested_cases (blocks : Ssa_ir.block array) =
               | Value_case _ -> ())
             cases
       | Switch { subject = Constant _; _ }
-      | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _
-      | Tail_call_value _ | Fault _ ->
+      | Compare_branch _ | Jump _ | Exit _ | Return _ | Tail_call _
+      | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
           ())
     blocks;
   Array.map2 (fun edges tested -> if edges = 1 then tested else None) entered tested

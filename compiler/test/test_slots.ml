@@ -41,10 +41,23 @@ let describe_failure (failure : Slots_check.failure) =
     (Core_name.func_text failure.func)
     failure.what
 
+(* [checked] with its tests and branches fused as [branches] says. *)
+let fused_exn branches layout checked =
+  match Branch_fusion.program branches layout ~apart:[] checked with
+  | Ok fused -> fused
+  | Error failure ->
+      Alcotest.fail (Ssa_check.invariant_name failure.invariant ^ ": " ^ failure.what)
+
+(* The slots of [checked] with the instructions off by default left off. *)
+let slots_of coalescing layout checked =
+  Slots.program coalescing ~apart:[] Compare_then_branch Load_constant layout checked
+
 (* The slots of [text], checked. *)
-let assigned_exn ?basis ?(coalescing = Slots.Coalesce) text =
+let assigned_exn ?basis ?(coalescing = Slots.Coalesce)
+    ?(branches = Slots_ir.Compare_then_branch) ?(additions = Slots.Load_constant) text =
   let layout, checked = compiled_exn ?basis text in
-  match Slots.program coalescing layout checked with
+  let checked = fused_exn branches layout checked in
+  match Slots.program coalescing ~apart:[] branches additions layout checked with
   | Error refusal -> Alcotest.fail (Slots.describe refusal)
   | Ok slots -> (
       match Slots_check.check layout checked slots with
@@ -83,7 +96,7 @@ let moves_of_block (block : Slots_ir.block) =
   let terminator_moves =
     match block.terminator with
     | Jump { moves } | Return { moves; _ } | Tail_call { moves; _ } -> moves
-    | Switch _ | Fault -> []
+    | Switch _ | Compare_branch _ | Fault -> []
   in
   instruction_moves @ terminator_moves
 
@@ -128,7 +141,7 @@ let scratch_words (func : Slots_ir.func) =
           total block.instructions
       in
       match block.terminator with
-      | Switch { scratch } -> total + words scratch
+      | Switch { branches = _; scratch } | Compare_branch { scratch } -> total + words scratch
       | Jump _ | Return _ | Tail_call _ | Fault -> total)
     0 func.blocks
 
@@ -324,9 +337,9 @@ let map_region_moves (ssa : Ssa_ir.func) ~exit ~leave (f : Slots_ir.func) =
             terminator =
               (match (block.terminator, assigned.terminator) with
               | Exit _, Jump { moves } -> Jump { moves = exit moves }
-              | ( ( Exit _ | Jump _ | Switch _ | Return _ | Tail_call _
+              | ( ( Exit _ | Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
                   | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ),
-                  (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
+                  (Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _ | Fault) ) ->
                   assigned.terminator);
             instructions =
               List.map2
@@ -398,7 +411,7 @@ let frame_at_bound () =
 
 let frame_over_bound () =
   let layout, checked = compiled_exn (wide_text 256) in
-  match Slots.program Coalesce layout checked with
+  match slots_of Coalesce layout checked with
   | Ok _ -> Alcotest.fail "a frame of 257 slots is assigned"
   | Error refusal ->
       Alcotest.(check string)
@@ -736,9 +749,9 @@ let store_text =
 let change_scratch change =
   map_instructions (fun (instruction : Slots_ir.instruction) ->
       match instruction with
-      | Compute { exchanged; reservation; moves; scratch = Some scratch; step_roots } ->
+      | Compute { form; reservation; moves; scratch = Some scratch; step_roots } ->
           let moves, scratch = change moves scratch in
-          Compute { exchanged; reservation; moves; scratch = Some scratch; step_roots }
+          Compute { form; reservation; moves; scratch = Some scratch; step_roots }
       | Compute { scratch = None; _ } | Call _ -> instruction)
 
 let is_load (move : Slots_ir.move) =
@@ -771,6 +784,103 @@ let increment_in_place () =
   let kept, frame = moved Keep_moves in
   Alcotest.(check (pair int int)) "a move fewer, the frame the same" (kept - 1, frame)
     (moved Coalesce)
+
+(* A test and its branch in one instruction. *)
+
+(* x and y are read by the branch, after the product and the call, so they
+   keep their slots up to it: z's result, made when both would else be dead,
+   takes neither. *)
+let fused_text =
+  "fun g (n : int) = if n = 0 then 0 else 1 + g (n - 1)\n\
+   fun f (x : int, y : int, k : int) =\n\
+  \  let val below = x < y\n\
+  \      val z = k * k\n\
+  \      val w = g z\n\
+  \  in if below then w else z end\n\
+   fun main () = f (1, 2, 3) + f (4, 3, 2)\n"
+
+(* The comparisons made one instruction with their branch, in a program. *)
+let fused_tests checked =
+  let fused (block : Ssa_ir.block) =
+    match block.terminator with
+    | Compare_branch _ -> true
+    | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+    | Tail_call_value _ | Fault _ ->
+        false
+  in
+  List.concat_map (fun (func : Ssa_ir.func) -> func.blocks) (Ssa_check.program checked).functions
+  |> List.filter fused |> List.length
+
+let fused_operands_live () =
+  let _, checked, slots = assigned_exn ~branches:Compare_and_branch fused_text in
+  let f = function_named slots "f" in
+  Alcotest.(check bool) "the comparison has no value" false
+    (List.exists
+       (fun ({ var; _ } : Slots_ir.value) ->
+         String.starts_with ~prefix:"below" (Core_name.var_text var))
+       f.values);
+  Alcotest.(check int) "comparisons made with their branch" 2 (fused_tests checked);
+  List.iter
+    (fun operand ->
+      List.iter
+        (fun later ->
+          if first_of f operand = first_of f later then
+            Alcotest.failf "%s takes the slot of %s, which the branch reads" later operand)
+        [ "z"; "w" ])
+    [ "x"; "y" ]
+
+(* The checker refuses the same assignment with z in x's slot. *)
+let fused_operand_reused () =
+  let layout, checked, slots = assigned_exn ~branches:Compare_and_branch fused_text in
+  let x = first_of (function_named slots "f") "x" in
+  match Slots_check.check layout checked (map_function "f" (move_value "z" x) slots) with
+  | Ok _ -> Alcotest.fail "a slot the branch reads was given to another value"
+  | Error failure ->
+      Alcotest.(check string) "invariant"
+        (Slots_check.invariant_name No_clobber)
+        (Slots_check.invariant_name failure.invariant)
+
+(* A comparison whose result something else reads keeps its instruction. *)
+let read_result_kept () =
+  let _, checked, _ =
+    assigned_exn ~branches:Compare_and_branch
+      "fun f (x : int, y : int) =\n\
+      \  let val below = x < y in (if below then x else y, below) end\n\
+       fun main () = #1 (f (1, 2)) + #1 (f (4, 3))\n"
+  in
+  Alcotest.(check int) "comparisons made with their branch" 0 (fused_tests checked)
+
+(* i + 1 is made in i's slot by one step that loads nothing: no move, no
+   scratch word. *)
+let constant_added_in_place () =
+  let f_of additions =
+    let _, _, slots = assigned_exn ~additions increment_text in
+    function_named slots "f"
+  in
+  let f = f_of Add_constant in
+  let forms =
+    List.concat_map
+      (fun (block : Slots_ir.block) ->
+        List.filter_map
+          (fun (instruction : Slots_ir.instruction) ->
+            match instruction with
+            | Compute { form; scratch; moves; _ } ->
+                if form = Constant_added then Some (scratch = None && moves = []) else None
+            | Call _ -> None)
+          block.instructions)
+      f.blocks
+  in
+  Alcotest.(check (list bool)) "one addition, with no move and no scratch word" [ true ] forms;
+  let off = f_of Load_constant in
+  Alcotest.(check int) "moves, as with the constant in a scratch word"
+    (move_count off + copies off)
+    (move_count f + copies f)
+
+let add_constants =
+  map_instructions (fun (instruction : Slots_ir.instruction) ->
+      match instruction with
+      | Compute compute -> Compute { compute with form = Constant_added }
+      | Call _ -> instruction)
 
 (* The array and the index of an element's read lie side by side as the
    function's parameters, so the read copies neither, though both live on;
@@ -835,7 +945,7 @@ let full_frame_text count =
 let full_frame_kept () =
   let frame coalescing count =
     let layout, checked = compiled_exn ~basis:true (full_frame_text count) in
-    match Slots.program coalescing layout checked with
+    match slots_of coalescing layout checked with
     | Ok slots -> Some (function_named slots "f").frame
     | Error _ -> None
   in
@@ -905,7 +1015,7 @@ let maps_before_sharing (f : Slots_ir.func) =
 let exchange_all =
   map_instructions (fun (instruction : Slots_ir.instruction) ->
       match instruction with
-      | Compute compute -> Compute { compute with exchanged = true }
+      | Compute compute -> Compute { compute with form = Exchanged }
       | Call _ -> instruction)
 
 let forbidden_sharing =
@@ -920,6 +1030,7 @@ let forbidden_sharing =
     ("a run over a live operand", No_clobber, side_by_side_text, "f", scratch_at 1);
     ("a root map from before the sharing", Root_maps, shared_root_text, "f", maps_before_sharing);
     ("a subtraction's operands exchanged", Shape, subtract_text, "f", exchange_all);
+    ("a constant added by a comparison", Shape, increment_text, "f", add_constants);
   ]
 
 (* Two datatypes whose constructors share their names, a constant of each
@@ -1241,7 +1352,7 @@ let forbidden =
                         ];
                     };
               }
-          | Switch _ | Return _ | Tail_call _ | Fault -> block) );
+          | Switch _ | Compare_branch _ | Return _ | Tail_call _ | Fault -> block) );
     ( "a call's move clobbers a value live across it",
       Simultaneous,
       in_place_text,
@@ -1300,7 +1411,7 @@ let forbidden =
       "f",
       map_instructions (fun (instruction : Slots_ir.instruction) ->
           match instruction with
-          | Compute { exchanged; reservation; moves; scratch; step_roots } ->
+          | Compute { form; reservation; moves; scratch; step_roots } ->
               let loads = List.filter is_load moves in
               let lowest =
                 List.fold_left
@@ -1309,7 +1420,7 @@ let forbidden =
               in
               Compute
                 {
-                  exchanged;
+                  form;
                   reservation;
                   moves =
                     List.filter
@@ -1326,9 +1437,12 @@ let forbidden =
       "g",
       map_blocks (fun _ (block : Slots_ir.block) ->
           match block.terminator with
-          | Switch { scratch = Some scratch } ->
-              { block with terminator = Switch { scratch = Some { scratch with first = 0 } } }
-          | Switch { scratch = None } | Jump _ | Return _ | Tail_call _ | Fault -> block) );
+          | Switch { branches; scratch = Some scratch } ->
+              let scratch = Some { scratch with first = 0 } in
+              { block with terminator = Switch { branches; scratch } }
+          | Switch { branches = _; scratch = None }
+          | Compare_branch _ | Jump _ | Return _ | Tail_call _ | Fault ->
+              block) );
     ( "a 64-bit comparison writing over a live value",
       No_clobber,
       compare64_text,
@@ -1380,7 +1494,7 @@ let assigns_and_checks self (generated : Program_gen.t) =
       | Error _ -> true
       | Ok (layout, _, checked) -> (
           let ssa = Ssa_check.program checked in
-          match (Slots.program Coalesce layout checked, Slots.program Coalesce layout checked) with
+          match (slots_of Coalesce layout checked, slots_of Coalesce layout checked) with
           | Error refusal, Error _ ->
               QCheck2.Test.fail_report (Slots.describe refusal)
           | Error refusal, Ok _ | Ok _, Error refusal ->
@@ -1391,7 +1505,7 @@ let assigns_and_checks self (generated : Program_gen.t) =
               else
                 match
                   Result.bind (Slots_check.check layout checked slots) (fun _ ->
-                      match Slots.program Keep_moves layout checked with
+                      match slots_of Keep_moves layout checked with
                       | Ok kept -> Slots_check.check layout checked kept
                       | Error refusal -> QCheck2.Test.fail_report (Slots.describe refusal))
                 with
@@ -1463,6 +1577,10 @@ let () =
           Alcotest.test_case "a constructor without a tag in place" `Quick untagged_in_place;
           Alcotest.test_case "a frame of 256 slots" `Quick frame_at_bound;
           Alcotest.test_case "a frame of 257 slots is refused" `Quick frame_over_bound;
+          Alcotest.test_case "a branch's operands live up to it" `Quick fused_operands_live;
+          Alcotest.test_case "a branch's operand reused before it" `Quick fused_operand_reused;
+          Alcotest.test_case "a comparison read twice is kept" `Quick read_result_kept;
+          Alcotest.test_case "a constant added in place" `Quick constant_added_in_place;
         ] );
       ( "check",
         List.map

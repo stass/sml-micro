@@ -32,15 +32,28 @@ type refusal = { func : Core_name.func; reason : reason }
     place of its own and moves it. *)
 type coalescing = Coalesce | Keep_moves
 
+(** Whether a checked addition or subtraction of a constant is the one
+    instruction that holds the constant (Select.added_constant), or the
+    constant's load and the operation. *)
+type additions = Add_constant | Load_constant
+
 (** The most slots a frame holds. *)
 val max_frame : int
 
-(** [program coalescing layout checked] is the slots of every function of [checked],
+(** [program coalescing ~apart branches additions layout checked] is the slots of every
+    function of [checked], its switches' tests of keys selected as [branches] says
+    and its additions of constants as [additions] does, except in the functions of
+    [apart], which take neither family of instructions,
     or the first function, in program order, that would need a slot at or
     above [max_frame] or holds what selection does not compile.  A call, a return or a tail call over the 12-word limits
     of the VM, which lowering refuses at each declaration, stops as an
     internal error. *)
-val program : coalescing -> Layout.t -> Ssa_check.t -> (Slots_ir.program, refusal) result
+val program :
+  coalescing ->
+  apart:Core_name.func list ->
+  Slots_ir.branches ->
+  additions ->
+  Layout.t -> Ssa_check.t -> (Slots_ir.program, refusal) result
 
 (** [describe refusal] is the diagnostic, naming the function or the
     span. *)

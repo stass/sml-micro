@@ -31,6 +31,11 @@
     returned.  The off switch [Keep_switches] returns the verdict it is
     given; the differential test runs both. *)
 
+(** [read_once func] tells of each variable whether [func] reads it exactly
+    once, in an instruction or a terminator, as an argument of a jump to
+    a parameter nothing reads included. *)
+val read_once : Ssa_ir.func -> Core_name.var -> bool
+
 type switch = Fold | Keep_switches
 
 (** [program switch checked]: under [Fold], the program [checked] holds

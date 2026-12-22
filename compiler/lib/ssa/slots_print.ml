@@ -35,7 +35,7 @@ let instruction names firsts buffer
   let defined = String.concat ", " (List.map (value firsts) instruction.defined) in
   let computation = Ssa_print.operation names instruction.operation in
   match slots with
-  | Compute { exchanged; reservation; moves; scratch; step_roots } ->
+  | Compute { form; reservation; moves; scratch; step_roots } ->
       Option.iter
         (fun ({ words; roots } : Slots_ir.reservation) ->
           Printf.bprintf buffer "    reserve %d roots %s\n" words (slot_set roots))
@@ -47,7 +47,10 @@ let instruction names firsts buffer
         | None -> ""
       in
       Printf.bprintf buffer "    let %s = %s%s%s%s\n" defined computation
-        (if exchanged then " exchanged" else "")
+        (match form with
+        | Chosen -> ""
+        | Exchanged -> " exchanged"
+        | Constant_added -> " constant added")
         (scratch_text scratch) collects
   | Call { record; moves; roots } ->
       List.iter (move names buffer) moves;
@@ -61,18 +64,30 @@ let terminator names buffer (ssa : Ssa_ir.terminator) (slots : Slots_ir.terminat
       let target =
         match ssa with
         | Jump { target; _ } | Exit { target; _ } -> string_of_int target
-        | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> "?"
+        | Switch _ | Compare_branch _ | Return _ | Tail_call _
+        | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> "?"
       in
       Printf.bprintf buffer "    jump %s\n" target
-  | Switch { scratch } ->
+  | Switch { branches = _; scratch } ->
       let subject =
         match ssa with
         | Switch { subject; _ } -> Core_print.operand names subject
-        | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
+        | Jump _ | Exit _ | Compare_branch _ | Return _ | Tail_call _
+        | Tail_call_with_environment _ | Tail_call_value _
         | Fault _ ->
             "?"
       in
       Printf.bprintf buffer "    switch %s%s\n" subject (scratch_text scratch)
+  | Compare_branch { scratch } ->
+      let test =
+        match ssa with
+        | Compare_branch { comparison = { operation; at; left; right; span = _ }; _ } ->
+            Core_print.computation names (Operation { operation; at; left; right })
+        | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+        | Tail_call_value _ | Fault _ ->
+            "?"
+      in
+      Printf.bprintf buffer "    branch %s%s\n" test (scratch_text scratch)
   | Return { first; words; moves } ->
       List.iter (move names buffer) moves;
       Printf.bprintf buffer "    return %d x%d\n" first words
@@ -83,7 +98,7 @@ let terminator names buffer (ssa : Ssa_ir.terminator) (slots : Slots_ir.terminat
         | Tail_call { callee; _ } | Tail_call_with_environment { callee; _ } ->
             Core_name.func_text callee
         | Tail_call_value _ -> "a function value"
-        | Jump _ | Exit _ | Switch _ | Return _ | Fault _ -> "?"
+        | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Fault _ -> "?"
       in
       Printf.bprintf buffer "    tailcall %s %d x%d\n" callee first words
   | Fault -> Buffer.add_string buffer "    fault\n"

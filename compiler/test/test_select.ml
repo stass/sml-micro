@@ -89,7 +89,7 @@ let step_text ({ opcode; a; second } : Select.step) =
     | Result_word 0 -> ""
     | Result_word word -> Printf.sprintf "@%d" word
     | Scratch offset -> Printf.sprintf "@s%d" offset
-    | Value _ | Immediate _ | Bit_window _ -> "@?"
+    | Value _ | Immediate _ | Bit_window _ | Value_and_constant _ -> "@?"
   in
   let b =
     match second with
@@ -97,6 +97,8 @@ let step_text ({ opcode; a; second } : Select.step) =
     | Scratch offset -> Printf.sprintf "s%d" offset
     | Result_word offset -> Printf.sprintf "r%d" offset
     | Immediate number -> string_of_int number
+    | Value_and_constant { var; constant } ->
+        Printf.sprintf "%s %d" (base_name (Core_name.var_text var)) constant
     | Bit_window { base; width; displacement } ->
         Printf.sprintf "s%d w%d+%d" base width displacement
   in
@@ -437,12 +439,12 @@ let switch_text (switch : Select.switch) =
   match switch with
   | Static -> "static"
   | Branch -> "branch"
-  | Compare { equal; below } ->
+  | Compare { equal; below; orders_signed = _ } ->
       Printf.sprintf "%s %s, %d scratch" (Isa.opcode_info equal).mnemonic
-        (Isa.opcode_info below).mnemonic (Select.switch_words switch)
+        (Isa.opcode_info below).mnemonic (Select.switch_words Compare_then_branch layout switch [])
   | Tag { null } ->
       Printf.sprintf "tag%s, %d scratch" (if null then " after null" else "")
-        (Select.switch_words switch)
+        (Select.switch_words Compare_then_branch layout switch [])
 
 let case (declaration : Core_ir.datatype_declaration) index fields : Ssa_ir.case =
   Constructor_case { constructor = { datatype = declaration.declared; index }; fields; target = 1 }
@@ -495,6 +497,207 @@ let switches () =
         (var "s" (Datatype maybe.declared), [ case maybe 1 [ 0 ] ], "branch");
       ])
 
+(* The tests of a switch's keys, and a comparison and its branch, one
+   instruction: which row, on which operands, and on which outcome it
+   branches. *)
+
+let second_text (second : Select.second) =
+  match second with
+  | Value { var; word = 0 } -> base_name (Core_name.var_text var)
+  | Scratch word -> "s" ^ string_of_int word
+  | Immediate number -> string_of_int number
+  | Value _ | Result_word _ | Bit_window _ | Value_and_constant _ -> "?"
+
+let branch_text operation at left right =
+  if not (Select.fuses layout operation at) then "none"
+  else
+    let branch = Select.branch layout { operation; at; left; right; span } in
+    Printf.sprintf "%s %s,%s%s %s" (Isa.opcode_info branch.opcode).mnemonic
+      (second_text branch.a) (second_text branch.second)
+      (match branch.scratch with
+      | [] -> ""
+      | loaded -> " [" ^ String.concat " " (List.map operand_text loaded) ^ "]")
+      (if branch.taken_when_holds then "holds" else "fails")
+
+let branches () =
+  let less : Infix.operation = Ordering Less_than in
+  let at_most : Infix.operation = Ordering Less_or_equal in
+  let above : Infix.operation = Ordering Greater_than in
+  let at_least : Infix.operation = Ordering Greater_or_equal in
+  let equal : Infix.operation = Equality Equal_to in
+  let unequal : Infix.operation = Equality Not_equal_to in
+  let gives (operation, at, left, right, expected) =
+    Alcotest.(check string) expected expected (branch_text operation at left right)
+  in
+  let word = leaf_of I32 in
+  let x = var "x" word and y = var "y" word in
+  let k = integer I32 in
+  List.iter gives
+    [
+      (less, word, x, y, "JLT x,y holds");
+      (at_least, word, x, y, "JLT x,y fails");
+      (above, word, x, y, "JLT y,x holds");
+      (at_most, word, x, y, "JLT y,x fails");
+      (equal, word, x, y, "JEQ x,y holds");
+      (unequal, word, x, y, "JEQ x,y fails");
+      (less, word, x, k 5, "JLTI x,5 holds");
+      (at_least, word, x, k 5, "JLTI x,5 fails");
+      (above, word, x, k 5, "JLTI x,6 fails");
+      (at_most, word, x, k 5, "JLTI x,6 holds");
+      (equal, word, x, k 5, "JEQI x,5 holds");
+      (unequal, word, x, k 5, "JEQI x,5 fails");
+      (less, word, k 5, x, "JLTI x,6 fails");
+      (at_least, word, k 5, x, "JLTI x,6 holds");
+      (above, word, k 5, x, "JLTI x,5 holds");
+      (at_most, word, k 5, x, "JLTI x,5 fails");
+      (equal, word, k 5, x, "JEQI x,5 holds");
+      (* the edges of the field, and of the constant plus one in it *)
+      (less, word, x, k 0, "JLTI x,0 holds");
+      (less, word, x, k 255, "JLTI x,255 holds");
+      (above, word, x, k (-1), "JLTI x,0 fails");
+      (at_most, word, x, k 254, "JLTI x,255 holds");
+      (equal, word, x, k 255, "JEQI x,255 holds");
+    ];
+  (* a constant the field does not hold is loaded, never taken modulo *)
+  List.iter
+    (fun (operation, constant, expected) ->
+      let text = branch_text operation word x (k constant) in
+      if not (String.starts_with ~prefix:expected text) then
+        Alcotest.failf "%d: %s, expected %s" constant text expected)
+    [
+      (less, -1, "JLT x,s0 [");
+      (less, 256, "JLT x,s0 [");
+      (above, 255, "JLT s0,x [");
+      (above, -2, "JLT s0,x [");
+      (above, 2147483647, "JLT s0,x [");
+      (at_most, -2147483648, "JLT s0,x [");
+      (equal, -1, "JEQ x,s0 [");
+      (equal, 256, "JEQ x,s0 [");
+    ];
+  (* two constants, as a value known at one call gives: held or loaded *)
+  Alcotest.(check bool) "one of two held" true
+    (String.starts_with ~prefix:"JLTI s0,8" (branch_text less word (k 5000) (k 8)));
+  Alcotest.(check bool) "neither of two held" true
+    (String.starts_with ~prefix:"JLT s0,s1" (branch_text less word (k 5000) (k 1000)));
+  (* the types whose words give the comparison *)
+  List.iter
+    (fun (operation, at, expected) ->
+      gives (operation, at, var "x" at, var "y" at, expected))
+    [
+      (less, leaf_of I8, "JLT x,y holds");
+      (less, leaf_of U16, "JLT x,y holds");
+      (less, Char, "JLT x,y holds");
+      (less, leaf_of U32, "none");
+      (less, leaf_of I64, "none");
+      (less, leaf_of U64, "none");
+      (less, Float F32, "none");
+      (equal, leaf_of U32, "JEQ x,y holds");
+      (equal, Bool, "JEQ x,y holds");
+      (equal, Datatype colour.declared, "JEQ x,y holds");
+      (equal, leaf_of I64, "none");
+      (equal, Float F32, "none");
+      (equal, Float F64, "none");
+      (Arithmetic Add, word, "none");
+    ]
+
+let key_tests () =
+  let text (branches : Slots_ir.branches) subject relation key =
+    match Select.switch layout subject with
+    | Compare comparison -> (
+        match Select.key_test branches comparison relation key with
+        | Apart opcode -> "apart " ^ (Isa.opcode_info opcode).mnemonic
+        | Fused opcode -> "fused " ^ (Isa.opcode_info opcode).mnemonic
+        | Held { opcode; number } ->
+            Printf.sprintf "held %s %d" (Isa.opcode_info opcode).mnemonic number)
+    | Static | Branch | Tag _ -> "none"
+  in
+  List.iter
+    (fun (leaf, relation, key, expected) ->
+      Alcotest.(check string) expected expected
+        (text Compare_and_branch (var "s" leaf) relation key);
+      match text Compare_then_branch (var "s" leaf) relation key with
+      | "apart EQ" | "apart LT" | "apart LTU" | "apart EQ64" | "apart LT64" | "apart LTU64" -> ()
+      | off -> Alcotest.failf "off, a test is %s" off)
+    [
+      (leaf_of I32, Select.Equal, [ 0 ], "held JEQI 0");
+      (leaf_of I32, Equal, [ 255 ], "held JEQI 255");
+      (leaf_of I32, Equal, [ 256 ], "fused JEQ");
+      (leaf_of I32, Equal, [ 0xFFFF_FFFF ], "fused JEQ");
+      (leaf_of I32, Above, [ 0xFFFF_FFFF ], "held JLTI 0");
+      (leaf_of I32, Above, [ 254 ], "held JLTI 255");
+      (leaf_of I32, Above, [ 255 ], "fused JLT");
+      (leaf_of I32, Above, [ 0x7FFF_FFFF ], "fused JLT");
+      (leaf_of U32, Equal, [ 3 ], "held JEQI 3");
+      (leaf_of U32, Above, [ 3 ], "apart LTU");
+      (Char, Above, [ 97 ], "held JLTI 98");
+      (Datatype colour.declared, Above, [ 1 ], "held JLTI 2");
+      (leaf_of I64, Equal, [ 0; 0 ], "apart EQ64");
+      (leaf_of I64, Above, [ 0; 0 ], "apart LT64");
+      (leaf_of U64, Above, [ 0; 0 ], "apart LTU64");
+    ];
+  let case integer value : Ssa_ir.case =
+    Value_case { value = Integer { integer; value = Exact.of_int value }; target = 1 }
+  in
+  List.iter
+    (fun (integer, keys, off, on) ->
+      let subject = Select.switch layout (var "s" (leaf_of integer)) in
+      let taken branches =
+        Select.switch_words branches layout subject (List.map (case integer) keys)
+      in
+      Alcotest.check Alcotest.int "scratch words, off" off (taken Compare_then_branch);
+      Alcotest.check Alcotest.int "scratch words, on" on (taken Compare_and_branch))
+    [
+      (Types.I32, [ 0; 1; 2; 255 ], 1, 0);
+      (I32, [ 0; 1; 2; 256 ], 1, 1);
+      (I32, [ -1; 0 ], 1, 1);
+      (U32, [ 0; 1; 2 ], 1, 0);
+      (U32, [ 0; 1; 2; 3 ], 1, 1);
+      (I64, [ 0 ], 2, 2);
+    ]
+
+(* The one-step addition: its source, its constant, and the width step of a
+   narrow type after it, which alone finds a sum outside the type. *)
+let additions () =
+  let text (arithmetic : Infix.arithmetic) integer left right =
+    let operation : Ssa_ir.operation =
+      Compute (Operation { operation = Arithmetic arithmetic; at = leaf_of integer; left; right })
+    in
+    match Select.added_constant operation with
+    | None -> "none"
+    | Some _ -> (
+        match Select.computation ~form:Constant_added layout operation with
+        | Selected { parts = []; scratch = []; steps; _ } ->
+            String.concat ", " (List.map step_text steps)
+        | Selected _ | By_convention -> "a part or a scratch word")
+  in
+  List.iter
+    (fun ((arithmetic : Infix.arithmetic), integer_type, value, expected) ->
+      let x = var "x" (leaf_of integer_type) in
+      Alcotest.(check string) expected expected
+        (text arithmetic integer_type x (integer integer_type value)))
+    [
+      (Add, Types.I32, 1, "ADDOI x 1");
+      (Add, I32, -1, "ADDOI x -1");
+      (Add, I32, 32767, "ADDOI x 32767");
+      (Add, I32, -32768, "ADDOI x -32768");
+      (Add, I32, 32768, "none");
+      (Add, I32, -32769, "none");
+      (Subtract, I32, 1, "ADDOI x -1");
+      (Subtract, I32, 32768, "ADDOI x -32768");
+      (Subtract, I32, -32767, "ADDOI x 32767");
+      (Subtract, I32, -32768, "none");
+      (Subtract, I32, 32769, "none");
+      (Add, I8, 1, "ADDOI x 1, FITS 8");
+      (Subtract, I16, 1, "ADDOI x -1, FITS 16");
+      (Multiply, I32, 2, "none");
+      (Add, U8, 1, "none");
+      (Add, U32, 1, "none");
+      (Add, I64, 1, "none");
+    ];
+  let x = var "x" (leaf_of I32) in
+  Alcotest.(check string) "a constant first" "ADDOI x 7" (text Add I32 (integer I32 7) x);
+  Alcotest.(check string) "a value from a constant" "none" (text Subtract I32 (integer I32 7) x)
+
 let () =
   Alcotest.run "select"
     [
@@ -506,6 +709,9 @@ let () =
           Alcotest.test_case "float operations" `Quick float_operations;
           Alcotest.test_case "float conversions" `Quick float_conversions;
           Alcotest.test_case "switches" `Quick switches;
+          Alcotest.test_case "a test and its branch in one step" `Quick branches;
+          Alcotest.test_case "a switch's tests in one step" `Quick key_tests;
+          Alcotest.test_case "a constant added in one step" `Quick additions;
           Alcotest.test_case "object accesses" `Quick object_accesses;
           Alcotest.test_case "bit data" `Quick bit_data;
         ] );

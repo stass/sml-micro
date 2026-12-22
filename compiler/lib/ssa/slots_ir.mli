@@ -33,20 +33,25 @@ type scratch = { first : int; words : int }
     the reference slots live on entry to it, ascending. *)
 type reservation = { words : int; roots : int list }
 
+(** The form a computation's selection takes (Select.assigned): the one
+    selection chooses by itself; that of a commutative operation with its
+    operands in the other order; or that of a checked addition or
+    subtraction of a constant as the one instruction that holds the
+    constant. *)
+type form = Chosen | Exchanged | Constant_added
+
 (** An instruction of the SSA program: its results are in their values'
     slots (a call's in its window). *)
 type instruction =
   | Compute of {
-      exchanged : bool;
+      form : form;
       reservation : reservation option;
       moves : move list;
       scratch : scratch option;
       step_roots : int list option;
     }
-      (** not a call.  With [exchanged] it takes the operands of a
-          commutative operation in the order selection does not choose by
-          itself (Select.assigned).  It runs the [reservation] of the object it creates, if any,
-          then [moves], in the order they run, which
+      (** not a call.  Its selection is of the form [form].  It runs the
+          [reservation] of the object it creates, if any, then [moves], in the order they run, which
           place its selection's parts at its result's place (the
           two-address copy, or the load of a constant; a constructor's
           tag, payload and zero words; a region exit's live results from
@@ -66,19 +71,27 @@ type instruction =
           results come back in those slots; [roots] is the reference slots
           live at its continuation, ascending *)
 
+(** Whether a test and its branch are one instruction, where the
+    compare-and-branch instructions compute the test, or two. *)
+type branches = Compare_and_branch | Compare_then_branch
+
 (** The terminator of a block. *)
 type terminator =
   | Jump of { moves : move list }
       (** [moves], in the order they run, place the arguments in the
           target's live parameters' slots *)
-  | Switch of { scratch : scratch option }
-      (** no move: a constructor case's target reads the payload leaves
-          it takes into its parameters' slots, from the subject's words
+  | Switch of { branches : branches; scratch : scratch option }
+      (** no move, its tests of keys selected as [branches] says: a
+          constructor case's target reads the payload leaves it takes into its parameters' slots, from the subject's words
           or, for a boxed constructor other than null, by field loads from
           the subject's object; a switch that compares (Select.Compare) loads
-          each case's constant into [scratch], and one that reads a tag
+          each case's constant that its test does not hold into
+          [scratch], and one that reads a tag
           (Select.Tag) reads it into [scratch]'s first word and each key
-          into its second *)
+          its test does not hold into its second *)
+  | Compare_branch of { scratch : scratch option }
+      (** no move: each constant its instruction does not hold is loaded
+          into [scratch], in order *)
   | Return of { first : int; words : int; moves : move list }
       (** [moves] gather the result words in [words] slots from [first],
           which the return then moves to slot 0 *)

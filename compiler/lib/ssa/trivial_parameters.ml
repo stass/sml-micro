@@ -86,6 +86,8 @@ let fixed_targets (blocks : Ssa_ir.block array) =
           ( Label_set.union targets
               (Label_set.of_list (Option.to_list default @ List.map case_target cases)),
             pinned )
+      | Compare_branch { holds; fails; _ } ->
+          (Label_set.union targets (Label_set.of_list [ holds; fails ]), pinned)
       | Exit { target; arguments } ->
           let passed =
             List.filter_map
@@ -143,7 +145,8 @@ let edges (blocks : Ssa_ir.block array) =
     match block.terminator with
     | Jump { target; arguments } when not (Label_set.mem target excluded) ->
         List.fold_left add_edge edges (passed_to blocks block.span target arguments)
-    | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+    | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+    | Tail_call_with_environment _
     | Tail_call_value _ | Fault _ ->
         edges
   in
@@ -202,8 +205,8 @@ let rewritten (blocks : Ssa_ir.block array) removed =
                   (fun (parameter, argument) -> if kept parameter then Some argument else None)
                   (passed_to blocks span target arguments);
             }
-      | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
-      | Exit _ | Fault _ ->
+      | Switch _ | Compare_branch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+      | Tail_call_value _ | Exit _ | Fault _ ->
           terminator
     in
     Ssa_operands.terminator operand kept_arguments

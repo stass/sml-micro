@@ -57,8 +57,8 @@ let edge_fields (block : Ssa_ir.block) =
           | Constructor_case { fields; _ } -> List.map (Printf.sprintf "edge %d") fields
           | Value_case _ -> [])
         cases
-  | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _
-  | Tail_call_value _ | Fault _ ->
+  | Compare_branch _ | Jump _ | Exit _ | Return _ | Tail_call _
+  | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
       []
 
 (* The blocks of [text]'s function [f] that hold a step or pass a field, in
@@ -275,7 +275,7 @@ let slot_of_the_object () =
     Var_set.choose (Liveness.var_set (Liveness.operands wide.span ~parameters:[] wide.operation))
   in
   let slots =
-    match Slots.program Coalesce layout checked with
+    match Slots.program Coalesce ~apart:[] Compare_then_branch Load_constant layout checked with
     | Ok slots -> slots
     | Error refusal -> Alcotest.fail (Slots.describe refusal)
   in
@@ -324,7 +324,9 @@ let moves_and_checks (generated : Program_gen.t) =
             ssa.functions;
           List.for_all
             (fun coalescing ->
-              match Slots.program coalescing layout checked with
+              match
+                Slots.program coalescing ~apart:[] Compare_then_branch Load_constant layout checked
+              with
               | Error refusal -> QCheck2.Test.fail_report (Slots.describe refusal)
               | Ok slots -> (
                   match Slots_check.check layout checked slots with

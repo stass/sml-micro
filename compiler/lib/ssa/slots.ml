@@ -15,6 +15,7 @@
 type reason = Frame_full
 type refusal = { func : Core_name.func; reason : reason }
 type coalescing = Coalesce | Keep_moves
+type additions = Add_constant | Load_constant
 
 (* A slot at or above [max_frame] was needed, which is known as soon as a
    slot is fixed (pin, place_call, placement, span_moves), so no search
@@ -82,6 +83,8 @@ let sequential ~(temporary : unit -> int) moves =
    slots placed so far. *)
 type cx = {
   coalescing : coalescing;
+  branches : Slots_ir.branches;
+  additions : additions;
   layout : Layout.t;
   role : Ssa_ir.role;
   blocks : Ssa_ir.block array;
@@ -452,6 +455,16 @@ let exchanged cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live
   | Coalesce, Some other, { operand = first; _ } :: _ -> saves other > saves first
   | (Coalesce | Keep_moves), (Some _ | None), _ -> false
 
+(* The form [instruction]'s selection takes: a constant added in one step
+   where that is on and it can be, or else the order of a commutative
+   operation's operands. *)
+let form cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_after :
+    Slots_ir.form =
+  match (cx.additions, Select.added_constant instruction.operation) with
+  | Add_constant, Some _ -> Constant_added
+  | Add_constant, None | Load_constant, _ ->
+      if exchanged cx instruction selection ~live_after then Exchanged else Chosen
+
 (* Results that one step writes together, the leaves of an element read,
    take one run of slots in leaf order, which avoids [avoid]. *)
 let place_run cx ~avoid defined =
@@ -491,14 +504,19 @@ let place_results cx label (instruction : Ssa_ir.instruction) selection ~scratch
   in
   let shared_slot = Option.to_list (Option.map fst shared) in
   (* An operand copied to the result's place saves that copy where it is
-     already there; the object a field is loaded from is not copied, so the
+     already there.  The object a field is loaded from is not copied, so the
      places the field's uses want, which save a move, come first, and those
-     a call's window may have. *)
+     a call's window may have.  The value a constant is added to is not
+     copied either, and a result kept in a high slot raises the record of a
+     call it lives across, so that value's slot is then a place like any
+     other. *)
   let preferred result =
-    match (instruction.operation, shared_slot) with
-    | Load_field _, _ :: _ ->
+    match (instruction.operation, shared_slot, selection.Select.parts) with
+    | Load_field _, _ :: _, _ ->
         preferred_by_uses cx result @ lowest_windows cx result @ shared_slot
-    | Load_field _, [] | (Compute _ | Enter_region _ | Leave_region _), _ ->
+    | Load_field _, [], _ | (Compute _ | Enter_region _ | Leave_region _), _, [] ->
+        preferred_by_uses cx result
+    | (Compute _ | Enter_region _ | Leave_region _), _, _ :: _ ->
         shared_slot @ preferred_by_uses cx result
   in
   match instruction.defined with
@@ -599,7 +617,7 @@ let place_operands cx label (instruction : Ssa_ir.instruction) (selection : Sele
    on entry holds a reference: the values live across it and its
    operands.  A computation that places no part (a ref's write, an
    element's read or write) has only its scratch operands to load. *)
-let compute cx label (instruction : Ssa_ir.instruction) ~exchanged (selection : Select.t)
+let compute cx label (instruction : Ssa_ir.instruction) ~form (selection : Select.t)
     ~(scratch : Slots_ir.scratch option) ~live_after : Slots_ir.instruction =
   let span = instruction.span in
   let parameters = cx.blocks.(label).parameters in
@@ -666,7 +684,7 @@ let compute cx label (instruction : Ssa_ir.instruction) ~exchanged (selection : 
   in
   Compute
     {
-      exchanged;
+      form;
       reservation;
       moves = placement ~preserve (first_moves @ scratch_moves);
       scratch;
@@ -773,7 +791,7 @@ let place_leave cx (instruction : Ssa_ir.instruction) results ~live_after :
   in
   Compute
     {
-      exchanged = false;
+      form = Chosen;
       reservation = None;
       moves = placement ~preserve:(words cx across) moves;
       scratch = None;
@@ -801,7 +819,7 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
       (* A run of operands is placed before the results where no part is
          placed at a result: an operand can keep its slot in the run, and
          a result is as well anywhere else. *)
-      let place ~exchanged (selection : Select.t) =
+      let place form (selection : Select.t) =
         let operands results =
           place_operands cx label instruction selection ~results ~live_after
         in
@@ -818,15 +836,15 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
               results None;
               operands (result_words cx instruction selection)
         in
-        compute cx label instruction ~exchanged selection ~scratch ~live_after
+        compute cx label instruction ~form selection ~scratch ~live_after
       in
       match Select.computation cx.layout instruction.operation with
-      | Selected selection when exchanged cx instruction selection ~live_after -> (
-          match Select.computation ~exchanged:true cx.layout instruction.operation with
-          | Selected selection -> place ~exchanged:true selection
+      | Selected chosen -> (
+          let form = form cx instruction chosen ~live_after in
+          match Select.computation ~form cx.layout instruction.operation with
+          | Selected selection -> place form selection
           | By_convention ->
-              Internal_error.at instruction.span "selection exchanged a call's operands")
-      | Selected selection -> place ~exchanged:false selection
+              Internal_error.at instruction.span "selection gave a computation the form of a call")
       | By_convention ->
           Internal_error.at instruction.span "selection placed by the calling convention no call")
 
@@ -902,16 +920,23 @@ let terminator_slots cx label : Slots_ir.terminator =
   match block.terminator with
   | Jump { target; arguments } | Exit { target; arguments } ->
       Jump { moves = jump_moves cx block.span target arguments }
-  | Switch { subject; _ } -> (
+  | Switch { subject; cases; default = _ } ->
       (* The case constants are loaded where nothing live after the
          switch, and not the subject, is. *)
       let avoid = words cx (Var_set.union cx.live_out.(label) (var_set [ subject ])) in
       Switch
         {
+          branches = cx.branches;
           scratch =
             place_scratch ~avoid
-              (Select.switch_words (Select.switch cx.layout subject));
-        })
+              (Select.switch_words cx.branches cx.layout
+                 (Select.switch cx.layout subject)
+                 cases);
+        }
+  | Compare_branch { comparison = { left; right; _ } as comparison; holds = _; fails = _ } ->
+      let avoid = words cx (Var_set.union cx.live_out.(label) (var_set [ left; right ])) in
+      let constants = (Select.branch cx.layout comparison).scratch in
+      Compare_branch { scratch = place_scratch ~avoid (total_width cx.layout constants) }
   | Return operands ->
       over_limit block.span "a return's results" ~limit:Call_limits.max_result_words
         (total_width cx.layout operands);
@@ -963,7 +988,7 @@ let frame layout (values : Slots_ir.value list) (blocks : Slots_ir.block list) =
       | Return { first; words; moves } | Tail_call { first; words; moves } ->
           reach (first + words);
           reach_moves moves
-      | Switch { scratch } -> reach_scratch scratch
+      | Switch { branches = _; scratch } | Compare_branch { scratch } -> reach_scratch scratch
       | Fault -> ())
     blocks;
   !top
@@ -1038,7 +1063,7 @@ let use_sites coalescing layout blocks order live_after =
     | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ ->
         add_words (fun offset -> Span_word offset)
           (Select.window_operands (Option.get (Select.tail_call_window terminator)))
-    | Switch _ | Fault _ -> ()
+    | Switch _ | Compare_branch _ | Fault _ -> ()
   in
   List.iter
     (fun label ->
@@ -1066,11 +1091,14 @@ let edges (blocks : Ssa_ir.block array) =
       | Jump { target; arguments } | Exit { target; arguments } ->
           incoming.(target) <- arguments :: incoming.(target)
       | Switch { subject; cases; _ } -> List.iter (add_case subject) cases
-      | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> ())
+      | Compare_branch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+      | Tail_call_value _ | Fault _ ->
+          ())
     blocks;
   (Array.map List.rev incoming, Array.map List.rev payloads)
 
-let assign_function coalescing layout ~constructor_of (func : Ssa_ir.func) : Slots_ir.func =
+let assign_function coalescing branches additions layout ~constructor_of (func : Ssa_ir.func) :
+    Slots_ir.func =
   let blocks = Array.of_list func.blocks in
   let order = Liveness.reverse_postorder blocks in
   let { Liveness.entry = entry_live; out = live_out; after = live_after } =
@@ -1080,6 +1108,8 @@ let assign_function coalescing layout ~constructor_of (func : Ssa_ir.func) : Slo
   let cx =
     {
       coalescing;
+      branches;
+      additions;
       layout;
       role = func.role;
       blocks;
@@ -1117,20 +1147,25 @@ let assign_function coalescing layout ~constructor_of (func : Ssa_ir.func) : Slo
 (* A place that saves a move can take a slot more than the lowest one, so a
    function whose frame is full with [Coalesce] is assigned with
    [Keep_moves]: coalescing refuses no function. *)
-let assign coalescing layout ~constructor_of func =
-  match assign_function coalescing layout ~constructor_of func with
+let assign coalescing branches additions layout ~constructor_of func =
+  match assign_function coalescing branches additions layout ~constructor_of func with
   | slots -> slots
   | exception Refused Frame_full when coalescing = Coalesce ->
-      assign_function Keep_moves layout ~constructor_of func
+      assign_function Keep_moves branches additions layout ~constructor_of func
 
-let program coalescing layout checked =
+let program coalescing ~apart branches additions layout checked =
   let ssa = Ssa_check.program checked in
   let constructor_of = Select.object_constructor ssa.objects in
   let rec each assigned (functions : Ssa_ir.func list) =
     match functions with
     | [] -> Ok { Slots_ir.functions = List.rev assigned }
     | func :: rest -> (
-        match assign coalescing layout ~constructor_of func with
+        let branches, additions =
+          if List.exists (Core_name.same_func func.name) apart then
+            (Slots_ir.Compare_then_branch, Load_constant)
+          else (branches, additions)
+        in
+        match assign coalescing branches additions layout ~constructor_of func with
         | slots -> each (slots :: assigned) rest
         | exception Refused reason -> Error { func = func.name; reason })
   in

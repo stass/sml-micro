@@ -57,6 +57,8 @@ type options = {
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
   closures : Mono.switch;
+  branches : Slots_ir.branches;
+  additions : Slots.additions;
 }
 
 let chosen =
@@ -71,6 +73,8 @@ let chosen =
     coalescing = Coalesce;
     bit_tests = Shared;
     closures = Keep_closures;
+    branches = Compare_then_branch;
+    additions = Load_constant;
   }
 
 let refuse_each texts = raise (Stopped (Refused texts))
@@ -210,10 +214,30 @@ let validated_slots layout checked slots =
   | Error failure ->
       internal ("Slots_check: " ^ Slots_check.invariant_name failure.invariant)
 
-let assigned coalescing layout checked =
-  match Slots.program coalescing layout checked with
-  | Ok slots -> validated_slots layout checked slots
-  | Error refusal -> refuse (Slots.describe refusal)
+(* The slots of [built] under the two families of instructions
+   [options.branches] and [options.additions] turn on.  Either can need a
+   slot more than going without: a test made at its branch keeps two
+   operands live where one result was, and places taken one by one can fall
+   out worse for a smaller need.  So a function whose frame is too large
+   under them is compiled as if both were off, one of [apart], and is
+   refused only if it is too large so. *)
+let assigned options layout built =
+  let rec assign apart =
+    let checked =
+      validated_ssa "after branch fusion: "
+        (Branch_fusion.program options.branches layout ~apart built)
+    in
+    match
+      Slots.program options.coalescing ~apart options.branches options.additions layout checked
+    with
+    | Ok slots -> validated_slots layout checked slots
+    | Error { func; _ }
+      when (options.branches = Compare_and_branch || options.additions = Add_constant)
+           && not (List.exists (Core_name.same_func func) apart) ->
+        assign (func :: apart)
+    | Error refusal -> refuse (Slots.describe refusal)
+  in
+  assign []
 
 (* The validated core program, after the verdict on the limits of a call,
    with the calls through a value of known code made direct as
@@ -315,7 +339,7 @@ let compiled options ~entry ~path text =
   let decided_by bit_tests = decided bit_tests names raised in
   let built decided =
     let assigned =
-      assigned options.coalescing layout
+      assigned options layout
         (ssa options layout names (Ssa_check.captures accepted) decided)
     in
     let constants = placed_constants shapes assigned in

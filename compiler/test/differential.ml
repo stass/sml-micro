@@ -674,6 +674,37 @@ let uncoalesced_runs = ref 0
 (* The programs run again with every field loaded at its match. *)
 let unsunk_runs = ref 0
 
+(* The programs run again with instructions off by default: under both
+   families of them, and under one. *)
+let row_runs = ref 0
+
+(* The builds of the two families of instructions that are off by default.
+   [both_rows] has both; the others one each, with the other off switches
+   of what that family's selection meets: a chain of tests, blocks in an
+   order that leaves an arm behind its branch; a value kept in a place of
+   its own, a field in one from its match on. *)
+let both_rows =
+  ( "with a test and its branch, and an added constant, one step",
+    { Driver.chosen with branches = Compare_and_branch; additions = Add_constant } )
+
+let branch_rows =
+  ( "with a test and its branch one step, in a chain, its blocks in SSA order",
+    { Driver.chosen with branches = Compare_and_branch; search = Compare_chain; order = Ssa_order } )
+
+let addition_rows =
+  ( "with an added constant one step, every move kept and every field loaded at its match",
+    { Driver.chosen with
+      additions = Add_constant; coalescing = Keep_moves; field_loads = Keep_loads } )
+
+(* What [check] runs a program under: both families, and by turns each
+   alone, so the suite takes two builds more for each program and not
+   three. *)
+let rows_by_turns =
+  let turn = ref false in
+  fun () ->
+    turn := not !turn;
+    [ both_rows; (if !turn then branch_rows else addition_rows) ]
+
 (* [again runner ty answer compiled options ~text ~what ~runs]: the
    program [compiled] is built with [options] and run again where
    anything the runner receives differs: the other build, and why the
@@ -710,7 +741,7 @@ type build_refusal = Refusal_fails | Refusal_no_verdict
    the build compiles fails either way: the locality check missed it.  The
    program with functions as code is lowered and validated beside each, an
    internal error of the compiler if it is no core program. *)
-let check ?(refusal = Refusal_no_verdict) runner ~basis ty text =
+let check ?(refusal = Refusal_no_verdict) ?rows runner ~basis ty text =
   let oracle = oracle ~basis ty text in
   let options = { Driver.chosen with closures = Give_code } in
   match (oracle, Driver.program options ~path:"generated.sml" text) with
@@ -798,11 +829,18 @@ let check ?(refusal = Refusal_no_verdict) runner ~basis ty text =
           ~text ~what:"with every field loaded at its match"
           ~runs:unsunk_runs
       in
+      let rows = match rows with Some rows -> rows | None -> rows_by_turns () in
+      let row_stops =
+        List.map
+          (fun (what, options) ->
+            snd (again runner ty answer compiled options ~text ~what ~runs:row_runs))
+          rows
+      in
       (* The first off switch that gave no verdict names the program's. *)
       let stops =
         [ chain_stop; ssa_order_stop; unmerged_stop; unraised_stop; indirect_stop;
-          unfolded_stop; uncoalesced_stop; unshared_stop;
-          unsunk_stop ]
+          unfolded_stop; uncoalesced_stop; unshared_stop; unsunk_stop ]
+        @ row_stops
       in
       (match (verdict, List.filter_map Fun.id stops) with
        | Agreed _, why :: _ -> No_verdict why
@@ -838,7 +876,7 @@ let region_program_reruns = ref 0
 let reruns () =
   !chain_runs + !ssa_order_runs + !unmerged_runs + !unraised_runs
   + !indirect_runs + !unfolded_runs + !uncoalesced_runs
-  + !unshared_runs + !unsunk_runs
+  + !unshared_runs + !unsunk_runs + !row_runs
 
 (* Whether a generated program uses a region: [region] is a reserved word,
    and no name the generator writes holds it, so it is in the text exactly
@@ -3747,6 +3785,183 @@ let block_order_counts_hold runner =
       chained in_ssa_order;
     exit 1)
 
+(* The programs of the two families, each under both and under each
+   alone: every one compiles and agrees. *)
+let row_programs_hold runner =
+  let builds =
+    [
+      both_rows;
+      branch_rows;
+      addition_rows;
+      ("with a test and its branch one step", { Driver.chosen with branches = Compare_and_branch });
+      ("with an added constant one step", { Driver.chosen with additions = Add_constant });
+    ]
+  in
+  let failures =
+    List.filter_map
+      (fun ({ name; answer; text } : Row_programs.program) ->
+        match
+          check ~refusal:Refusal_fails ~rows:builds runner
+            ~basis:(Basis.declarations ()) answer text
+        with
+        | Agreed _ -> None
+        | No_verdict why -> Some (Printf.sprintf "%s: no verdict: %s" name why)
+        | exception (Failed why | Failure why) -> Some (Printf.sprintf "%s: %s" name why))
+      Row_programs.programs
+  in
+  if failures <> [] then (
+    List.iter (fun why -> prerr_endline ("differential: " ^ why)) failures;
+    exit 1);
+  Printf.printf "differential: %d programs of tests and added constants agree under each build\n"
+    (List.length Row_programs.programs)
+
+(* [f] compares x with y, holds [count] values at once and only then
+   branches: a test that is one step with its branch keeps x and y up to
+   it, where its result is one slot.  Whatever [count] the off switch
+   compiles, both families compile. *)
+let full_frames_compile () =
+  let text count =
+    let value n = Printf.sprintf "      val v%d = k * %d + %d\n" n n n in
+    let every = List.init count (fun n -> n + 1) in
+    let sum operator =
+      String.concat operator (List.map (fun n -> Printf.sprintf "v%d" n) every)
+    in
+    Printf.sprintf
+      "fun f (x : int, y : int, k : int) =\n\
+      \  let val below = x < y\n\
+       %s  in if below then %s else %s end\n\
+       fun main () = f (1, 2, 3) + f (4, 3, 2)\n"
+      (String.concat "" (List.map value every))
+      (sum " + ") (sum " - ")
+  in
+  let compiles options count =
+    match Driver.program options ~path:"full.sml" (text count) with
+    | Ok _ -> true
+    | Error (Refused _) -> false
+    | Error (Internal why) -> fail "a full frame, internal error: %s" why
+  in
+  let counts = List.init 16 (fun n -> 242 + n) in
+  let off = List.filter (compiles Driver.chosen) counts in
+  let on = List.filter (compiles (snd both_rows)) counts in
+  if off = [] || List.compare_lengths off counts = 0 || on <> off then (
+    Printf.eprintf
+      "differential: of 242 to 257 values held up to a branch, %d counts compile off and %d on\n"
+      (List.length off) (List.length on);
+    exit 1)
+
+(* A straight line of int and i64 values, near a frame's bound in words,
+   each addition using up its operands, so words of one and of two free
+   and fill in an order [seed] fixes. *)
+let crowded_frame seed =
+  let random = Random.State.make [| seed |] in
+  let draw bound = Random.State.int random bound in
+  let lines = Buffer.create 4096 in
+  let made = ref 0 in
+  let define body =
+    incr made;
+    let name = Printf.sprintf "v%d" !made in
+    Printf.bprintf lines " val %s = %s\n" name body;
+    name
+  in
+  let fresh source = define (Printf.sprintf "%s * %d" source (2 + draw 200)) in
+  let take values =
+    let at = draw (List.length values) in
+    (List.nth values at, List.filteri (fun index _ -> index <> at) values)
+  in
+  let ints = ref (List.init (172 + draw 10) (fun _ -> fresh "k")) in
+  let longs = ref (List.init 36 (fun _ -> fresh "j")) in
+  let int_sum () =
+    let a, rest = take !ints in
+    let b, rest = take rest in
+    let sum = define (a ^ " + " ^ b) in
+    ints := sum :: rest
+  in
+  for _ = 1 to 120 do
+    match draw 6 with
+    | 0 when List.compare_length_with !longs 4 > 0 ->
+        let a, rest = take !longs in
+        let b, rest = take rest in
+        let sum = define (a ^ " + " ^ b) in
+        longs := sum :: rest;
+        ints := fresh "k" :: !ints;
+        ints := fresh "k" :: !ints
+    | 1 ->
+        int_sum ();
+        int_sum ();
+        longs := fresh "j" :: !longs
+    | 2 ->
+        int_sum ();
+        ints := fresh "k" :: !ints
+    | _ ->
+        let a, rest = take !ints in
+        let sum = define (Printf.sprintf "%s + %d" a (1 + draw 300)) in
+        ints := sum :: rest
+  done;
+  Printf.sprintf
+    "fun f (k : int, j : i64) : int * i64 =\n let\n%s in (%s, %s) end\n\
+     fun main () = let val (a, _) = f (3, 4) val (c, _) = f (4, 5) in a + c end\n"
+    (Buffer.contents lines)
+    (String.concat " + " !ints)
+    (String.concat " + " !longs)
+
+(* Crowded frames in which a constant added in one step would leave a later
+   value no room, where the off switch leaves it some: each compiles under
+   both families and under that one. *)
+let crowded_seeds = [ 34; 143 ]
+
+let crowded_frames_compile () =
+  List.iter
+    (fun seed ->
+      let compiles options =
+        match Driver.program options ~path:"crowded.sml" (crowded_frame seed) with
+        | Ok _ -> true
+        | Error (Refused _) -> false
+        | Error (Internal why) -> fail "a crowded frame, internal error: %s" why
+      in
+      if not (compiles Driver.chosen) then fail "the crowded frame %d does not compile" seed;
+      List.iter
+        (fun (what, options) ->
+          if not (compiles options) then
+            fail "the crowded frame %d compiles, and is refused %s" seed what)
+        [
+          both_rows;
+          ( "with an added constant one step",
+            { Driver.chosen with additions = Add_constant } );
+        ])
+    crowded_seeds
+
+(* The counting tests of the two families.  An iteration of the loop is the
+   test, the addition and the jump back.  Off, the test is a copy, a load,
+   LT and JNZ and the addition a load and ADDO.  Each family alone takes
+   its own steps away in each of the 8 iterations and the test besides in
+   the last, which leaves the loop. *)
+let row_counts_hold runner =
+  let text =
+    "fun loop (i : int) : int = if i < 8 then loop (i + 1) else i\n\
+     fun main () = loop 0\n"
+  in
+  let executed branches additions =
+    let _, started, _, _ =
+      counted_run runner { Driver.chosen with branches; additions } ~what:"loop of rows" text
+    in
+    List.fold_left (fun total (_, n) -> total + n) 0 started
+  in
+  let off = executed Compare_then_branch Load_constant in
+  let saved =
+    [
+      off - executed Compare_and_branch Load_constant;
+      off - executed Compare_then_branch Add_constant;
+      off - executed Compare_and_branch Add_constant;
+    ]
+  in
+  let expected = [ 9 * 3; 8; (9 * 3) + 8 ] in
+  if saved <> expected then (
+    Printf.eprintf "differential: the loop of rows saves [%s] steps of %d; expected [%s]\n"
+      (String.concat "; " (List.map string_of_int saved))
+      off
+      (String.concat "; " (List.map string_of_int expected));
+    exit 1)
+
 (* The counting test of where a chain of blocks starts.  check's inner
    switch, on the left subtree, reaches two blocks that come before its
    own in SSA order (its listing in test_emit): the Empty case's, and the
@@ -4395,6 +4610,10 @@ let () =
       exit 1);
   block_order_counts_hold { path = runner; work_dir };
   chain_start_counts_hold { path = runner; work_dir };
+  full_frames_compile ();
+  crowded_frames_compile ();
+  row_counts_hold { path = runner; work_dir };
+  row_programs_hold { path = runner; work_dir };
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;
   math_programs_hold { path = runner; work_dir } ~math_file;
@@ -4428,6 +4647,8 @@ let () =
       Printf.printf "%d run again with every move of slot assignment kept\n" !uncoalesced_runs;
       Printf.printf "%d run again with no bit test shared\n" !unshared_runs;
       Printf.printf "%d run again with every field loaded at its match\n" !unsunk_runs;
+      Printf.printf "%d run again with a test and its branch or an added constant one step\n"
+        !row_runs;
       Printf.printf "%d use a region, %d of them agreed, run again %d times\n"
         !region_programs_drawn !region_programs_agreed !region_program_reruns;
       if share > max_no_verdict_share then (

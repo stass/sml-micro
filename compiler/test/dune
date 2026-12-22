@@ -405,7 +405,7 @@
 
 (executable
  (name differential)
- (modules differential float_programs bit_programs)
+ (modules differential row_programs float_programs bit_programs)
  (libraries
   basis
   syntax

@@ -28,6 +28,15 @@ let names, authority = Core_name.program_names ()
 let datatypes = Core_type.supply ()
 let u32 n = Core_ir.Constant (Integer { integer = U32; value = Exact.of_int n })
 
+(* A branch comparing 1 with [right] by [operation], to block 1 or [fails]. *)
+let branch operation right fails : Ssa_ir.terminator =
+  Compare_branch
+    {
+      comparison = { operation; at = Integer U32; left = u32 1; right; span = at 11 };
+      holds = 1;
+      fails;
+    }
+
 (* The hand-built program *)
 
 let opt = Core_type.datatype datatypes "opt" (at 1) ~enumeration:false
@@ -277,6 +286,19 @@ let forbidden =
                 default = None;
               };
         } );
+    ( "a branch on an addition",
+      Operand_type,
+      with_f_block 0 { (f_block 0) with terminator = branch (Arithmetic Add) (u32 1) 2 } );
+    ( "a branch on a comparison of two types",
+      Operand_type,
+      with_f_block 0
+        {
+          (f_block 0) with
+          terminator = branch (Equality Equal_to) (Constant (Bool true)) 2;
+        } );
+    ( "a branch to a block with a parameter",
+      Exact_edges,
+      with_f_block 1 (block (branch (Equality Equal_to) (u32 1) 0)) );
     ( "a constant case on a datatype",
       Operand_type,
       base
@@ -811,7 +833,8 @@ let self_jump () =
         match terminator with
         | Jump { target = 0; _ } -> (jumps + 1, calls)
         | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ -> (jumps, calls + 1)
-        | Jump _ | Exit _ | Switch _ | Return _ | Fault _ -> (jumps, calls))
+        | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _
+        | Fault _ -> (jumps, calls))
       (0, 0) (terminators sum)
   in
   Alcotest.(check (pair int int)) "self jumps, tail calls" (1, 0) (self_jumps, tail_calls);
@@ -843,7 +866,8 @@ let self_tail_call_off () =
        (fun (terminator : Ssa_ir.terminator) ->
          match terminator with
          | Jump { target = 0; _ } -> true
-         | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
+         | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+         | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
        (terminators sum));
   Alcotest.(check bool)
     "a tail call of itself" true
@@ -851,7 +875,8 @@ let self_tail_call_off () =
        (fun (terminator : Ssa_ir.terminator) ->
          match terminator with
          | Tail_call { callee; _ } -> Core_name.same_func callee sum.name
-         | Jump _ | Exit _ | Switch _ | Return _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
+         | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _
+         | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
        (terminators sum))
 
 (* A decision that is not the last binding continues in a block of one
@@ -868,7 +893,8 @@ let continuation () =
          (fun (terminator : Ssa_ir.terminator) ->
            match terminator with
            | Jump { target; _ } -> target = label
-           | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
+           | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+           | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
          (terminators f))
   in
   let continuations =
@@ -935,7 +961,8 @@ let payload_case () =
       Alcotest.(check (list (option (list int))))
         "fields read" [ Some [ 0 ]; Some [] ] (List.map fields cases);
       Alcotest.(check int) "blocks" 3 (List.length g.blocks)
-  | Switch _ | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+  | Switch _ | Jump _ | Exit _ | Compare_branch _ | Return _ | Tail_call _
+  | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
       Alcotest.failf "not a switch on t:\n%s" (Ssa_print.program ssa)
 
 (* While loops, built as blocks of the function they stand in *)
@@ -946,7 +973,8 @@ let jumps (func : Ssa_ir.func) =
     (fun (terminator : Ssa_ir.terminator) ->
       match terminator with
       | Jump { target; arguments } -> Some (target, arguments)
-      | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> None)
+      | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+      | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> None)
     (terminators func)
 
 (* [loop_entries func] are the labels other than the entry that a jump
@@ -961,7 +989,8 @@ let loop_entries (func : Ssa_ir.func) =
           (fun label (block : Ssa_ir.block) ->
             match block.terminator with
             | Jump { target; _ } when target > 0 && target <= label -> [ target ]
-            | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> [])
+            | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+            | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> [])
           func.blocks))
 
 (* [parameters_after_entry func] are the parameters of [func]'s blocks
@@ -994,7 +1023,8 @@ let calls (func : Ssa_ir.func) =
       +
       match block.terminator with
       | Tail_call _ -> 1
-      | Jump _ | Exit _ | Switch _ | Return _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> 0)
+      | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _
+      | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> 0)
     0 func.blocks
 
 let function_names (program : Ssa_ir.program) =
@@ -1489,7 +1519,8 @@ let built (func : Ssa_ir.func) =
       +
       match block.terminator with
       | Tail_call _ | Jump { target = 0; _ } -> 1
-      | Exit _ | Jump _ | Switch _ | Return _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> 0)
+      | Exit _ | Jump _ | Switch _ | Compare_branch _ | Return _
+      | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> 0)
     0 func.blocks
 
 (* [case_targets func] are the labels a constructor case of [func] jumps
@@ -1505,7 +1536,9 @@ let case_targets (func : Ssa_ir.func) =
               | Constructor_case { target; _ } -> Some target
               | Value_case _ -> None)
             cases
-      | Exit _ | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> [])
+      | Compare_branch _ | Exit _ | Jump _ | Return _ | Tail_call _
+      | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+          [])
     func.blocks
 
 (* [trivial_parameters names func] are the parameters of [func], other
@@ -1678,7 +1711,8 @@ let terminator_form (t : Ssa_ir.terminator) =
   match t with
   | Tail_call_value _ -> Some Value_tail
   | Tail_call_with_environment _ -> Some Environment_tail
-  | Exit _ | Jump _ | Switch _ | Return _ | Tail_call _ | Fault _ -> None
+  | Exit _ | Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+  | Fault _ -> None
 
 let function_value_counts program =
   let forms =
@@ -1866,7 +1900,7 @@ let closure_entry_jumped_to () =
                   target = 0;
                   arguments = List.map (fun var -> Core_ir.Var var) entry.parameters;
                 }
-          | (Exit _ | Jump _ | Switch _ | Tail_call _ | Tail_call_with_environment _
+          | (Exit _ | Jump _ | Switch _ | Compare_branch _ | Tail_call _ | Tail_call_with_environment _
             | Tail_call_value _ | Fault _) as kept ->
               kept
         in
@@ -2092,7 +2126,8 @@ let capture_added () =
               ];
           terminator = Tail_call_value { callee = Var built; arguments };
         }
-    | Exit _ | Return _ | Jump _ | Switch _ | Tail_call _ | Tail_call_with_environment _
+    | Exit _ | Compare_branch _ | Return _ | Jump _ | Switch _ | Tail_call _
+    | Tail_call_with_environment _
     | Tail_call_value _ | Fault _ ->
         block
   in
@@ -2201,7 +2236,8 @@ let exit_keeps_trivial_join () =
             | Var var -> List.exists (Core_name.same_var var) parameters
             | Constant _ -> false)
           arguments
-    | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+    | Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+    | Tail_call_with_environment _
     | Tail_call_value _ | Fault _ ->
         false
   in

@@ -52,12 +52,20 @@ type t
     [Keep_moves]), and
     [bit_tests] whether the rules of a match share the loads and content
     checks of bit patterns ([Shared], see Match_compile, or its off switch
-    [Each_rule]), and
+    [Each_rule]),
     [closures] whether the program is also lowered and checked with
     functions as code ([Give_code], see Mono, or its off switch
     [Keep_closures]): the listing then shows its instances and the checks'
     verdict on it, and what is compiled is the program as written either
-    way. *)
+    way; and two families of instructions, each off by default:
+    [branches] whether a comparison and the branch on it, and a switch's
+    test of a key, are one instruction where one computes them
+    ([Compare_and_branch], see Branch_fusion and Select.key_test, or its
+    off switch [Compare_then_branch]), and [additions] whether a checked
+    addition or subtraction of a small constant is one instruction
+    ([Add_constant], see Select.added_constant, or its off switch
+    [Load_constant]).  No choice refuses a program the off switches
+    compile. *)
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
@@ -69,11 +77,13 @@ type options = {
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
   closures : Mono.switch;
+  branches : Slots_ir.branches;
+  additions : Slots.additions;
 }
 
 (** The compiler's choice of each option: [Search_tree], [Chained],
-    [Merge_equal], [Raise], [All], [Fold], [Sink], [Coalesce],
-    [Shared] and [Keep_closures]. *)
+    [Merge_equal], [Raise], [All], [Fold], [Sink], [Coalesce], [Shared],
+    [Keep_closures], [Compare_then_branch] and [Load_constant]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled

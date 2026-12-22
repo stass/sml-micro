@@ -87,7 +87,10 @@ type site = Closure of closure_site | Allocation of allocation_site
 type item =
   | Instruction of Instruction.t
   | Jump of label
-  | Jump_unless_zero of { slot : int; target : label }  (** [JNZ] *)
+  | Branch of { opcode : Isa.opcode; a : int; b : int; target : label }
+      (** a conditional branch: [JNZ] on slot [a], whose [b] is 0, or a
+          compare-and-branch instruction of slot [a] with [b], a slot or
+          the number it holds *)
   | Place of label
   | Root_map of { slots : int list; record : int option }
       (** the reference slots live on entry to the instruction that
@@ -193,45 +196,15 @@ let slot_pair opcode a b =
 
 (* Constants *)
 
-(* The words of a constant as its value occupies them in slots: an
-   integer's low word first, a bool as 0 or 1, a character's ordinal,
-   a constructor's tag, payload and the zero words it does not use, and
-   an object's image reference. *)
-let rec words_of_constant layout constants (constant : Core_ir.constant) =
-  match constant with
-  | Integer { integer; value } -> Select.integer_words layout integer value
-  | Float pattern ->
-      (* A float is its pattern, loaded as an integer of its width. *)
-      let bits = Float_pattern.bits pattern in
-      let low = Int64.to_int (Int64.logand bits 0xFFFF_FFFFL) in
-      let high = Int64.to_int (Int64.shift_right_logical bits 32) in
-      if Layout.count layout [ Float (Float_pattern.format pattern) ] = 2 then [ low; high ]
-      else [ low ]
-  | Bool value -> [ (if value then 1 else 0) ]
-  | Char character -> [ Source_text.ordinal character ]
-  | Constructed { constructor; payload } ->
-      (match
-         Layout.placement layout constructor.datatype constructor.index
-       with
-      | In_slots -> ()
-      | Object_built | Image_singleton ->
-          Internal_error.unlocated
-            "emission met a constant of a constructor whose values are \
-             objects, which lowering makes a constant object");
-      let tag =
-        if Select.tag_words layout constructor = 1 then [ constructor.index ]
-        else []
-      in
-      let used = tag @ List.concat_map (words_of_constant layout constants) payload in
-      let unused =
-        Layout.count layout [ Datatype constructor.datatype ]
-        - List.length used
-      in
-      if unused < 0 then
-        Internal_error.unlocated
-          "emission met a constant wider than its datatype";
-      used @ List.init unused (fun _ -> 0)
-  | Object { object_id; _ } -> [ Constant_section.reference constants object_id ]
+(* The words of a constant as its value occupies them in slots, an
+   object's its image reference. *)
+let words_of_constant layout constants constant =
+  List.map
+    (fun (word : Select.constant_word) ->
+      match word with
+      | Number word -> word
+      | Object_reference object_id -> Constant_section.reference constants object_id)
+    (Select.constant_words layout constant)
 
 let constant_words cx = words_of_constant cx.layout cx.constants
 
@@ -274,6 +247,7 @@ let second_slot cx ~result ~(scratch : Slots_ir.scratch option) (second : Select
       Internal_error.unlocated "emission met a step reading scratch words it has none of"
   | Result_word word, _ -> result () + word
   | Immediate number, _ -> number
+  | Value_and_constant { var; constant = _ }, _ -> first cx var
 
 (* One field instruction of a selection (Select.field): LDF into the
    result's place, or STF from the word its access names, B the ref's
@@ -308,12 +282,19 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
   let window =
     match step.second with
     | Bit_window { width; displacement; base = _ } -> Some (width, displacement)
-    | Value _ | Scratch _ | Result_word _ | Immediate _ -> None
+    | Value _ | Scratch _ | Result_word _ | Immediate _ | Value_and_constant _ -> None
+  in
+  (* The trailing constant unit: a signed number as its unsigned unit. *)
+  let constant =
+    match step.second with
+    | Value_and_constant { constant; var = _ } -> constant land 0xFFFF
+    | Value _ | Scratch _ | Result_word _ | Immediate _ | Bit_window _ -> b
   in
   add cx ~at
     (made step.opcode (function
       | Slot_a -> a
-      | Slot_b | Immediate | Constant -> b
+      | Slot_b | Immediate -> b
+      | Constant -> constant
       | Shape -> shape ()
       | Width as operand -> (
           match window with
@@ -491,7 +472,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
 let write_instruction cx (instruction : Ssa_ir.instruction)
     (slots : Slots_ir.instruction) =
   match slots with
-  | Compute { exchanged = _; reservation; moves; scratch; step_roots } ->
+  | Compute { form = _; reservation; moves; scratch; step_roots } ->
       compute cx instruction
         (Select.assigned cx.layout instruction.operation slots)
         reservation moves scratch step_roots
@@ -502,7 +483,7 @@ let write_instruction cx (instruction : Ssa_ir.instruction)
 let jump cx ~at target = put cx ~at (Jump target)
 
 let jump_unless_zero cx ~at slot target =
-  put cx ~at (Jump_unless_zero { slot; target })
+  put cx ~at (Branch { opcode = Opcode_jnz; a = slot; b = 0; target })
 
 (* Where a branch along [edge] lands: its target's block when it moves
    nothing, else a stub of its own, whose code has the origin [at] of the
@@ -671,12 +652,6 @@ let branch_switch cx ~next ~parameters (switch : switch) =
   jump_unless_zero cx ~at subject (branch_label cx ~at taken);
   continue_along cx ~at ~next fallen
 
-(* The number a case compares its subject's word or words with. *)
-let case_key cx (case : Ssa_ir.case) =
-  match case with
-  | Value_case { value; _ } -> constant_words cx value
-  | Constructor_case { constructor; _ } -> [ constructor.index ]
-
 (* The value a case's key stands for, in the order its subject's type
    compares: an integer's value, a character's ordinal, a constructor's
    number.  A signed integer's below test (LT, LT64) and an unsigned
@@ -693,26 +668,36 @@ let case_value (case : Ssa_ir.case) =
         "emission met a comparison of an unordered case"
 
 (* What every test of one switch shares: where its subject and scratch
-   words are and the two comparisons its subject's type takes. *)
+   words are, the comparisons its subject's type takes, and whether a test
+   and its branch are one instruction. *)
 type tests = {
   subject_slot : int;
-  scratch : Slots_ir.scratch;
-  equal : Isa.opcode;
-  below : Isa.opcode;
+  scratch : Slots_ir.scratch option;
+  comparison : Select.comparison;
+  branches : Slots_ir.branches;
 }
 
-(* One test: [key] into the scratch words, [opcode] with the key in A and
-   the subject in B, a branch to [target] when it holds. *)
-let test cx ~at tests opcode key target =
-  if List.length key <> tests.scratch.words then
-    Internal_error.at at
-      "emission met a case key of other words than its scratch";
-  List.iteri
-    (fun word number ->
-      load_word cx ~at (tests.scratch.first + word) number)
-    key;
-  add cx ~at (slot_pair opcode tests.scratch.first tests.subject_slot);
-  jump_unless_zero cx ~at tests.scratch.first target
+(* [key] loaded into the scratch words; the first of them. *)
+let load_key cx ~at tests key =
+  match tests.scratch with
+  | Some scratch when List.length key = scratch.words ->
+      List.iteri (fun word number -> load_word cx ~at (scratch.first + word) number) key;
+      scratch.first
+  | Some _ | None ->
+      Internal_error.at at "emission met a case key of other words than its scratch"
+
+(* One test of [key], which branches to [target] as Select.key_test says. *)
+let write_test cx ~at tests key (test : Select.key_test) target =
+  match test with
+  | Apart opcode ->
+      let loaded = load_key cx ~at tests key in
+      add cx ~at (slot_pair opcode loaded tests.subject_slot);
+      jump_unless_zero cx ~at loaded target
+  | Fused opcode ->
+      let loaded = load_key cx ~at tests key in
+      put cx ~at (Branch { opcode; a = loaded; b = tests.subject_slot; target })
+  | Held { opcode; number } ->
+      put cx ~at (Branch { opcode; a = tests.subject_slot; b = number; target })
 
 (* A run of cases tested one by one for equality, each branching to its
    case.  The default, or with none the run's last case, which then needs
@@ -734,7 +719,9 @@ let run cx ~next ~parameters (switch : switch) tests cases ~last =
   List.iter
     (fun case ->
       let edge = case_edge cx ~parameters ~subject:switch.subject case in
-      test cx ~at tests tests.equal (case_key cx case)
+      let key = Select.case_key cx.layout case in
+      write_test cx ~at tests key
+        (Select.key_test tests.branches tests.comparison Equal key)
         (branch_label cx ~at edge))
     compared;
   if last then continue_along cx ~at ~next fallen
@@ -743,32 +730,38 @@ let run cx ~next ~parameters (switch : switch) tests cases ~last =
     jump cx ~at (Block fallen.target)
   end
 
-(* The longest run tested one by one: splitting a run of four or more
-   lowers its worst case by a test and never raises its mean count of
-   tests, and splitting a shorter one raises the mean. *)
-let longest_run = 3
-
-(* The search over [cases], sorted by value: a run longer than
-   [longest_run] tests whether the subject is above its lower half's last
-   key, branching to its upper half, written after the lower half. *)
+(* The search over [cases], sorted by value, whose split tests
+   Select.switch_words counts on to be of a key below another: a run longer than
+   [Select.longest_run] tests whether the subject is above its lower half's
+   last key, branching to its upper half, written after the lower half; or,
+   where the key is held in the test, whether it is not above it, the
+   halves the other way about. *)
 let rec search cx ~next ~parameters (switch : switch) tests cases ~last =
   let count = List.length cases in
-  if count <= longest_run then
+  if count <= Select.longest_run then
     run cx ~next ~parameters switch tests cases ~last
   else begin
     let at = switch.span in
     let half = (count + 1) / 2 in
     let lower = List.filteri (fun index _ -> index < half) cases in
     let upper = List.filteri (fun index _ -> index >= half) cases in
-    let upper_label = Upper cx.uppers in
+    let away_label = Upper cx.uppers in
     cx.uppers <- cx.uppers + 1;
-    (match List.rev lower with
-    | highest :: _ ->
-        test cx ~at tests tests.below (case_key cx highest) upper_label
-    | [] -> Internal_error.at at "emission split a run with no lower half");
-    search cx ~next ~parameters switch tests lower ~last:false;
-    put cx ~at (Place upper_label);
-    search cx ~next ~parameters switch tests upper ~last
+    let key =
+      match List.rev lower with
+      | highest :: _ -> Select.case_key cx.layout highest
+      | [] -> Internal_error.at at "emission split a run with no lower half"
+    in
+    let test = Select.key_test tests.branches tests.comparison Above key in
+    let near, away =
+      match test with
+      | Apart _ | Fused _ -> (lower, upper)
+      | Held _ -> (upper, lower)
+    in
+    write_test cx ~at tests key test away_label;
+    search cx ~next ~parameters switch tests near ~last:false;
+    put cx ~at (Place away_label);
+    search cx ~next ~parameters switch tests away ~last
   end
 
 let subject_slot cx (switch : switch) =
@@ -791,18 +784,19 @@ let compare_cases cx ~next ~parameters (switch : switch) tests =
       in
       search cx ~next ~parameters switch tests sorted ~last:true
 
-let compare_switch cx ~next ~parameters (switch : switch) ~equal ~below
-    (scratch : Slots_ir.scratch) =
+let compare_switch cx ~next ~parameters (switch : switch) branches comparison
+    (scratch : Slots_ir.scratch option) =
   compare_cases cx ~next ~parameters switch
-    { subject_slot = subject_slot cx switch; scratch; equal; below }
+    { subject_slot = subject_slot cx switch; scratch; comparison; branches }
 
 (* A switch that reads its subject's tag: with [null], a branch on the
    subject's slot first, null taking the null constructor's case (or the
    default) and any other reference going on to the tag; then TAG into
    the first scratch word, compared as an unsigned word with each other
-   case's constructor number loaded into the second.  The cases compared
+   case's constructor number, loaded into the second where its test does not
+   hold it.  The cases compared
    keep the switch's subject, from whose object their edges load. *)
-let tag_switch cx ~next ~parameters (switch : switch) ~null
+let tag_switch cx ~next ~parameters (switch : switch) branches ~null
     (scratch : Slots_ir.scratch) =
   let at = switch.span in
   let subject = subject_slot cx switch in
@@ -824,25 +818,55 @@ let tag_switch cx ~next ~parameters (switch : switch) ~null
     { switch with cases = List.filter (fun case -> not (is_null_case case)) switch.cases }
     {
       subject_slot = tag;
-      scratch = { first = tag + 1; words = 1 };
-      equal = Opcode_eq;
-      below = Opcode_ltu;
+      scratch =
+        (if scratch.words > 1 then Some { first = tag + 1; words = scratch.words - 1 } else None);
+      comparison = Select.number_comparison;
+      branches;
     }
 
-let write_switch cx ~next ~parameters (switch : switch)
+let write_switch cx ~next ~parameters (switch : switch) branches
     (scratch : Slots_ir.scratch option) =
   match (Select.switch cx.layout switch.subject, scratch) with
   | Static, _ ->
       continue_along cx ~at:switch.span ~next
         (way_edge cx ~parameters switch (known_way cx switch))
   | Branch, _ -> branch_switch cx ~next ~parameters switch
-  | Compare { equal; below }, Some scratch ->
-      compare_switch cx ~next ~parameters switch ~equal ~below scratch
+  | Compare comparison, _ ->
+      compare_switch cx ~next ~parameters switch branches comparison scratch
   | Tag { null }, Some scratch ->
-      tag_switch cx ~next ~parameters switch ~null scratch
-  | (Compare _ | Tag _), None ->
-      Internal_error.at switch.span
-        "emission met a comparison with no scratch words"
+      tag_switch cx ~next ~parameters switch branches ~null scratch
+  | Tag _, None ->
+      Internal_error.at switch.span "emission met a tag read into no scratch word"
+
+(* A comparison and its branch in one instruction, with the load before it
+   of each constant it does not hold.  The arm it is not taken to follows. *)
+let compare_branch cx ~at ~next (comparison : Ssa_ir.comparison) ~holds ~fails
+    (scratch : Slots_ir.scratch option) =
+  let branch = Select.branch cx.layout comparison in
+  let test_at = comparison.span in
+  let loaded (operand : Core_ir.operand) =
+    match operand with
+    | Constant constant -> constant_words cx constant
+    | Var _ -> Internal_error.at test_at "emission met a branch that loads a value"
+  in
+  (match (List.concat_map loaded branch.scratch, scratch) with
+  | [], None -> ()
+  | (_ :: _ as loads), Some { first; words } when List.length loads = words ->
+      List.iteri (fun offset word -> load_word cx ~at:test_at (first + offset) word) loads
+  | ([] | _ :: _), (Some _ | None) ->
+      Internal_error.at test_at "emission met a branch whose scratch is not its constants' words");
+  let result () = Internal_error.at test_at "emission met a branch that reads a result" in
+  let operand = second_slot cx ~result ~scratch in
+  let taken, fallen = if branch.taken_when_holds then (holds, fails) else (fails, holds) in
+  put cx ~at:test_at
+    (Branch
+       {
+         opcode = branch.opcode;
+         a = operand branch.a;
+         b = operand branch.second;
+         target = Block taken;
+       });
+  continue_along cx ~at ~next (default_edge fallen)
 
 (* Terminators *)
 
@@ -855,10 +879,12 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
   match (block.terminator, slots) with
   | (Jump { target; _ } | Exit { target; _ }), Jump { moves } ->
       continue_along cx ~at ~next { target; moves; loads = [] }
-  | Switch { subject; cases; default }, Switch { scratch } ->
+  | Switch { subject; cases; default }, Switch { branches; scratch } ->
       write_switch cx ~next ~parameters
         { subject; cases; default; span = at }
-        scratch
+        branches scratch
+  | Compare_branch { comparison; holds; fails }, Compare_branch { scratch } ->
+      compare_branch cx ~at ~next comparison ~holds ~fails scratch
   | Return _, Return { first; words; moves = placements } ->
       moves cx ~at placements;
       add cx ~at
@@ -892,15 +918,17 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
           | Immediate -> words
           | (Slot_b | Constant | Delta | Function | Shape | Word_index | Width | Displacement) as operand ->
               operand_not_given operand))
-  | ( ( Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+  | ( ( Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+  | Tail_call_with_environment _
       | Tail_call_value _ | Fault _ ),
-      (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
+      (Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _ | Fault) ) ->
       Internal_error.at block.span "emission met slots of another terminator"
 
 (* Block order *)
 
 (* The block [block]'s code goes on to where no branch is taken: a jump's
-   target, a known switch's case, the case a branch takes on zero, the
+   target, a known switch's case, the case a branch takes on zero, the arm
+   a compare-and-branch instruction is not taken to, the
    default of a switch that compares (its last test's edge, whichever
    search).  [None] after a return, a tail call or a fault, and after a
    switch that compares with no default: its code falls into the last
@@ -917,6 +945,8 @@ let goes_on_to cx (block : Ssa_ir.block) =
           Option.map Select.way_target
             (Select.case_or_default (zero_case cx switch) default)
       | Compare _ | Tag _ -> default)
+  | Compare_branch { comparison; holds; fails } ->
+      Some (if (Select.branch cx.layout comparison).taken_when_holds then fails else holds)
   | Return _ | Tail_call _ | Tail_call_with_environment _
   | Tail_call_value _ | Fault _ ->
       None
@@ -969,12 +999,13 @@ let block_order cx order (blocks : Ssa_ir.block array) =
 (* A branch item's instruction with [delta]: [None] when the delta is out
    of reach; [Error] never names another operand, as its slot lies in the
    checked frame. *)
-let branch_instruction ~delta opcode slot =
+let branch_instruction ~delta opcode ~a ~b =
   let value (operand : Instruction.operand) =
     match operand with
-    | Slot_a -> slot
+    | Slot_a -> a
+    | Slot_b | Immediate -> b
     | Delta -> delta
-    | (Slot_b | Immediate | Constant | Function | Shape | Word_index | Width | Displacement) as
+    | (Constant | Function | Shape | Word_index | Width | Displacement) as
       operand ->
         operand_not_given operand
   in
@@ -999,9 +1030,8 @@ let named_call ~function_id ~opcode ~slot ~words callee =
 let with_delta ~delta item =
   match item with
   | Place _ | Root_map _ | Site _ | Instruction _ | Call_named _ -> None
-  | Jump _ -> Some (branch_instruction ~delta Opcode_jmp 0)
-  | Jump_unless_zero { slot; _ } ->
-      Some (branch_instruction ~delta Opcode_jnz slot)
+  | Jump _ -> Some (branch_instruction ~delta Opcode_jmp ~a:0 ~b:0)
+  | Branch { opcode; a; b; target = _ } -> Some (branch_instruction ~delta opcode ~a ~b)
 
 (* An item's length in code units, which no delta changes. *)
 let length ~function_id item =
@@ -1010,16 +1040,16 @@ let length ~function_id item =
   | Call_named { opcode; slot; words; callee }, _ ->
       List.length (Instruction.encode (named_call ~function_id ~opcode ~slot ~words callee))
   | Instruction instruction, _
-  | (Jump _ | Jump_unless_zero _), Some (Some instruction) ->
+  | (Jump _ | Branch _), Some (Some instruction) ->
       List.length (Instruction.encode instruction)
-  | (Jump _ | Jump_unless_zero _), (None | Some None) ->
+  | (Jump _ | Branch _), (None | Some None) ->
       Internal_error.unlocated "emission met a branch that cannot reach itself"
 
 let label_pcs ~function_id items =
   let add (labels, pc) (_, item) =
     match item with
     | Place label -> (Label_map.add label pc labels, pc)
-    | Root_map _ | Site _ | Instruction _ | Call_named _ | Jump _ | Jump_unless_zero _ ->
+    | Root_map _ | Site _ | Instruction _ | Call_named _ | Jump _ | Branch _ ->
         (labels, pc + length ~function_id item)
   in
   fst (List.fold_left add (Label_map.empty, 0) items)
@@ -1038,7 +1068,7 @@ let resolved ~function_id span labels ~pc item =
   | Instruction instruction -> Some instruction
   | Call_named { opcode; slot; words; callee } ->
       Some (named_call ~function_id ~opcode ~slot ~words callee)
-  | Jump target | Jump_unless_zero { target; _ } -> (
+  | Jump target | Branch { target; _ } -> (
       let delta = branch_at span labels target - (pc + length ~function_id item) in
       match with_delta ~delta item with
       | Some (Some instruction) -> Some instruction
@@ -1131,8 +1161,8 @@ let code ~function_id span items =
         pending_allocation := Some site
     | Root_map { slots; record }, _ ->
         maps := add_map span { pc = !pc; slots = List.sort_uniq Int.compare slots; record } !maps
-    | (Place _ | Instruction _ | Call_named _ | Jump _ | Jump_unless_zero _), None -> ()
-    | (Place _ | Instruction _ | Call_named _ | Jump _ | Jump_unless_zero _), Some instruction ->
+    | (Place _ | Instruction _ | Call_named _ | Jump _ | Branch _), None -> ()
+    | (Place _ | Instruction _ | Call_named _ | Jump _ | Branch _), Some instruction ->
         Option.iter
           (fun site ->
             if not (site_opcode site instruction.Instruction.opcode) then
@@ -1421,9 +1451,10 @@ let add_item buffer ~callee (at, item) =
   | Jump target ->
       Buffer.add_char buffer 'j';
       add_label buffer target
-  | Jump_unless_zero { slot; target } ->
-      Buffer.add_char buffer 'z';
-      add_number buffer slot;
+  | Branch { opcode; a; b; target } ->
+      Buffer.add_string buffer (Isa.opcode_info opcode).mnemonic;
+      Buffer.add_char buffer ' ';
+      List.iter (add_number buffer) [ a; b ];
       add_label buffer target
   | Place label ->
       Buffer.add_char buffer 'p';
@@ -1489,7 +1520,7 @@ let callees numbers form =
     (fun (_, item) ->
       match item with
       | Call_named { callee; _ } -> Some (number_of numbers callee)
-      | Instruction _ | Jump _ | Jump_unless_zero _ | Place _ | Root_map _ | Site _ ->
+      | Instruction _ | Jump _ | Branch _ | Place _ | Root_map _ | Site _ ->
           None)
     form.written
 

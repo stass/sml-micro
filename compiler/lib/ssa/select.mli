@@ -22,6 +22,9 @@ type second =
   | Immediate of int
       (** B holds this number; for [LI], whose B takes none, the number
           its trailing unit loads *)
+  | Value_and_constant of { var : Core_name.var; constant : int }
+      (** B reads the slot of this one-word value, and the constant unit
+          is this signed number *)
   | Bit_window of { base : int; width : int; displacement : int }
       (** for [LDW]: B reads the load's base, an owner word and a bit
           offset, from the instruction's scratch words at offset [base],
@@ -101,7 +104,7 @@ type shape = Allocated of Layout.subject | Named of Layout.subject
     of bytes in B.
 
     [exchange] is the operand a commutative operation's steps read as B:
-    [computation ~exchanged] with [exchanged] the other way has it as the
+    [computation] in the form [Exchanged] has it as the
     first part, at as many steps and loads; a constant then loads into a
     scratch word instead of the result's place.  [None] for any other
     computation. *)
@@ -127,13 +130,32 @@ type selection =
     the region's ceiling, so nothing is reserved before it and it is no
     collection point.  A region's entry is the one step ENTER, reading
     its limit from the one scratch word it is loaded into, and its exit
-    the one step LEAVE.  With [exchanged] (default false) a commutative
-    operation ([exchange]) takes its operands in the other order; every
-    other selection is the same with and without it. *)
-val computation : ?exchanged:bool -> Layout.t -> Ssa_ir.operation -> selection
+    the one step LEAVE.  In the form [Exchanged] ([form] is [Chosen]
+    where not given) a commutative operation ([exchange]) takes its
+    operands in the other order, and every other selection is the chosen
+    one.  In the form [Constant_added], which only an operation with an
+    [added_constant] has, a checked addition or subtraction of a constant
+    has no part and no scratch word: its first step is ADDOI, from its
+    source's own slot to the result's, then its type's width step. *)
+val computation : ?form:Slots_ir.form -> Layout.t -> Ssa_ir.operation -> selection
+
+(** The operator, type and two operands of an infix operation; [None] for
+    any other. *)
+val infix :
+  Ssa_ir.operation ->
+  (Infix.operation * Core_type.leaf * Core_ir.operand * Core_ir.operand) option
+
+(** [source] plus [constant] at the type [integer]. *)
+type addition = { source : Core_name.var; constant : int; integer : Types.integer }
+
+(** The checked addition ADDOI makes of [operation]: of a value and a
+    constant at a signed one-word type, a subtraction adding its negated
+    constant, where that is -32,768 to 32,767; [None] for any other
+    operation. *)
+val added_constant : Ssa_ir.operation -> addition option
 
 (** [assigned layout operation slots] is the selection of [operation] in
-    the order of operands slot assignment gave it in [slots]. *)
+    the form slot assignment gave it in [slots]. *)
 val assigned : Layout.t -> Ssa_ir.operation -> Slots_ir.instruction -> selection
 
 (** What a call places in its window, from the slot above its record
@@ -160,7 +182,8 @@ val window_operands : window -> Core_ir.operand list
 
 (** The operand whose slot the result may take where the instruction is
     its last use: the operand of [t]'s first part, when that part starts
-    at the result's first word with a value. *)
+    at the result's first word with a value; or the source of an addition
+    of a constant, which its step reads before it writes. *)
 val first : t -> Core_name.var option
 
 (** The words [t]'s parts put at the result's place. *)
@@ -198,13 +221,20 @@ val keeps_scratch : t -> bool
     parts are placed, so no load may write over them. *)
 val step_values : t -> Core_name.var list
 
+(** The comparisons of a switch's subject with a key, and whether the
+    subject is one word whose values order alike when read signed. *)
+type comparison = { equal : Isa.opcode; below : Isa.opcode; orders_signed : bool }
+
+(** The comparison of a constructor's number or a character's ordinal. *)
+val number_comparison : comparison
+
 (** How a switch compares its subject with its cases. *)
 type switch =
   | Static  (** a subject of one value or a constant: the case is known *)
   | Branch
       (** a [bool], or a datatype with a null constructor and one other:
           a branch on its slot, null taking the null constructor's case *)
-  | Compare of { equal : Isa.opcode; below : Isa.opcode }
+  | Compare of comparison
       (** each key a test reads, a case's constant or constructor number,
           is loaded into the switch's scratch words, A of [equal], which
           tests the key equal to the subject in B, or of [below], which
@@ -249,10 +279,72 @@ val is_null : Layout.t -> Core_ir.constructor -> bool
     the decision is the subject type's, whatever cases the switch has. *)
 val switch : Layout.t -> Core_ir.operand -> switch
 
-(** The scratch words a switch takes: as many as A of its comparison
-    reads, for a [Tag] switch the tag word and as many as A of EQ reads,
-    and none for any other switch. *)
-val switch_words : switch -> int
+(** One word of a constant as its value occupies it in a slot: a number, or
+    the image reference of the constant object it names. *)
+type constant_word = Number of int | Object_reference of int
+
+(** The words of a constant: an integer's or a float's pattern low word
+    first, a bool as 0 or 1, a character's ordinal, and a constructor's
+    tag, its payload's words and the zero words it does not use. *)
+val constant_words : Layout.t -> Core_ir.constant -> constant_word list
+
+(** The number a case compares its subject's word or words with: its
+    constant's words or its constructor's number. *)
+val case_key : Layout.t -> Ssa_ir.case -> int list
+
+(** What a test of a switch asks of its subject and a key: whether they are
+    equal, or whether the subject is above the key. *)
+type relation = Equal | Above
+
+(** How a test of a key is made. *)
+type key_test =
+  | Apart of Isa.opcode
+      (** the key is loaded into the scratch words, the opcode compares
+          them, its A, with the subject, its B, and JNZ branches where the
+          test holds *)
+  | Fused of Isa.opcode
+      (** the key is loaded, and this one instruction compares it, its A,
+          with the subject, its B, and branches where the test holds *)
+  | Held of { opcode : Isa.opcode; number : int }
+      (** nothing is loaded: this one instruction compares the subject,
+          its A, with [number], its B; it branches where the subject
+          equals the key for [Equal], and where the subject is {e not}
+          above it for [Above] *)
+
+(** [key_test branches comparison relation key] *)
+val key_test : Slots_ir.branches -> comparison -> relation -> int list -> key_test
+
+(** The longest run of keys a switch tests one by one: splitting a run of
+    four or more lowers its worst case by a test and never raises its
+    mean count of tests, and splitting a shorter one raises the mean. *)
+val longest_run : int
+
+(** [switch_words branches layout switch cases]: the scratch words a
+    switch takes: for one that compares, as many as a key has, or none
+    where every test of [cases] is [Held]; for a [Tag] switch the tag word
+    besides; and none for any other switch. *)
+val switch_words : Slots_ir.branches -> Layout.t -> switch -> Ssa_ir.case list -> int
+
+(** Whether a compare-and-branch instruction computes this operation at
+    this type: an equality of one-word values other than floats, whose
+    equality is not that of their words, or an ordering of integers of at
+    most 32 bits other than u32, or of characters. *)
+val fuses : Layout.t -> Infix.operation -> Core_type.leaf -> bool
+
+(** The instruction of a [Compare_branch]: [opcode] compares [a] with
+    [second], a value's slot, a scratch word or a held number, once the
+    constants of [scratch], if any, are loaded, and branches where the
+    comparison holds, or with [taken_when_holds] false where it fails. *)
+type branch = {
+  opcode : Isa.opcode;
+  a : second;
+  second : second;
+  scratch : Core_ir.operand list;
+  taken_when_holds : bool;
+}
+
+(** The branch of a comparison that [fuses]. *)
+val branch : Layout.t -> Ssa_ir.comparison -> branch
 
 (** [object_constructor objects id] is the constructor the constant object
     [id] of [objects] holds.  Applied to [objects] alone, it gives the

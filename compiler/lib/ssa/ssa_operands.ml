@@ -5,6 +5,7 @@ let of_terminator (terminator : Ssa_ir.terminator) =
   match terminator with
   | Jump { target = _; arguments } | Exit { target = _; arguments } -> arguments
   | Switch { subject; cases = _; default = _ } -> [ subject ]
+  | Compare_branch { comparison = { left; right; _ }; holds = _; fails = _ } -> [ left; right ]
   | Return operands -> operands
   | Tail_call { callee = _; arguments } -> arguments
   | Tail_call_with_environment { callee = _; environment; arguments } ->
@@ -30,6 +31,18 @@ let terminator operand (terminator : Ssa_ir.terminator) : Ssa_ir.terminator =
   match terminator with
   | Jump { target; arguments } -> Jump { target; arguments = List.map operand arguments }
   | Switch switch -> Switch { switch with subject = operand switch.subject }
+  | Compare_branch { comparison; holds; fails } ->
+      Compare_branch
+        {
+          comparison =
+            {
+              comparison with
+              left = operand comparison.left;
+              right = operand comparison.right;
+            };
+          holds;
+          fails;
+        }
   | Return results -> Return (List.map operand results)
   | Tail_call call -> Tail_call { call with arguments = List.map operand call.arguments }
   | Tail_call_with_environment call ->

@@ -16,7 +16,12 @@ item(id: :switch_search_review_residuals, title: "Switch search: findings of its
     sign-extended and an unsigned one's zero-extended (design 9, "Narrow types"), which the
     signed and unsigned listings and counting tests of compiler/test/test_emit.ml pin. Sorting
     by the key words under the ordering opcode's own order would make it true by construction.
-    (4) No fixed test runs a search over a char subject; its comparisons are those of a word
+    (4) No fixed listing shows a search over a char subject; its comparisons are those of a word
     (LTU), which the unsigned tests cover.
+    (5) With the compare-and-branch instructions on, Select.switch_words decides that a switch
+    needs no scratch word from what the search will test (its longest run, and that a split test
+    is of a key below another). A change of the search's split rule that breaks this stops in
+    emission as an internal error, never as wrong code; a search planned in Select and only
+    written by Emit would make the two one.
     """).
 }

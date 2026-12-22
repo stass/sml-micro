@@ -53,7 +53,9 @@ let reads (func : Ssa_ir.func) =
     func.blocks;
   !counts
 
-let read_once counts var = Var_map.find_opt var counts = Some 1
+let counted_once counts var = Var_map.find_opt var counts = Some 1
+
+let read_once func = counted_once (reads func)
 
 (* The plain form of a negated comparison: [>] for [<=], [<] for [>=] and
    [=] for [<>], at any type but a float, where a NaN operand makes a
@@ -98,7 +100,8 @@ let switch_on (terminator : Ssa_ir.terminator) =
   match terminator with
   | Switch { subject = Var var; cases; default } -> Some (var, cases, default)
   | Switch { subject = Constant _; cases = _; default = _ }
-  | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+  | Compare_branch _ | Jump _ | Exit _ | Return _ | Tail_call _
+  | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
       None
 
 (* [func] with each comparison that only a switch reads in its plain form
@@ -122,7 +125,7 @@ let plain_comparisons counts (func : Ssa_ir.func) =
     List.fold_left
       (fun switched (block : Ssa_ir.block) ->
         match switch_on block.terminator with
-        | Some (var, _, _) when read_once counts var && Var_map.mem var plain_forms ->
+        | Some (var, _, _) when counted_once counts var && Var_map.mem var plain_forms ->
             Var_map.add var (Var_map.find var plain_forms) switched
         | Some _ | None -> switched)
       Var_map.empty func.blocks
@@ -190,7 +193,7 @@ let skippable counts (func : Ssa_ir.func) =
        (fun (block : Ssa_ir.block) ->
          match (block.parameters, block.instructions, switch_on block.terminator) with
          | [ parameter ], [], Some (subject, cases, default)
-           when Core_name.compare_var parameter subject = 0 && read_once counts parameter ->
+           when Core_name.compare_var parameter subject = 0 && counted_once counts parameter ->
              known_of cases default
          | _ -> None)
        func.blocks)
@@ -220,7 +223,8 @@ let known_cases counts (func : Ssa_ir.func) =
         match sent target arguments with
         | Some known -> { block with terminator = Jump { target = known; arguments = [] } }
         | None -> block)
-    | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+    | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+    | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
         block
   in
   { func with blocks = List.map block func.blocks }
@@ -236,6 +240,7 @@ let successors (terminator : Ssa_ir.terminator) =
               target)
         cases
       @ Option.to_list default
+  | Compare_branch { comparison = _; holds; fails } -> [ holds; fails ]
   | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> []
 
 let relabeled label_of (terminator : Ssa_ir.terminator) : Ssa_ir.terminator =
@@ -250,6 +255,8 @@ let relabeled label_of (terminator : Ssa_ir.terminator) : Ssa_ir.terminator =
             Constructor_case { constructor; fields; target = label_of target }
       in
       Switch { subject; cases = List.map case cases; default = Option.map label_of default }
+  | Compare_branch { comparison; holds; fails } ->
+      Compare_branch { comparison; holds = label_of holds; fails = label_of fails }
   | (Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _) as
     terminator ->
       terminator
