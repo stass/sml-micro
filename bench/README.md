@@ -227,7 +227,7 @@ core language, built around objects, leaves out.
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
 | Tak | MLton `tak.sml` [P4] | HPND | Integer calls only | ported | Written |
-| Boyer | SML/NJ `boyer` [P3], from the Gabriel benchmarks | BSD-3-Clause | Term datatypes, rewriting; exceptions used for failure become `option` | ready | Written from the SML |
+| Boyer | SML/NJ `boyer` [P3], from the Gabriel benchmarks | BSD-3-Clause | Term datatypes, rewriting; exceptions used for failure become `option` | ported | Written from the SML |
 | Knuth-Bendix | SML/NJ `knuth-bendix` [P3], after Huet's CAML program | BSD-3-Clause | Term datatypes, matching; exceptions used for backtracking become `option` | ported | Written from the SML |
 | Life | SML/NJ `life` [P3], from Reade's book | BSD-3-Clause | Lists of pairs, higher-order list functions; pair equality written out | ported | Written from the SML |
 | stream-sieve | SML/NJ `stream-sieve` [P3], from Racket's gradual typing benchmarks | BSD-3-Clause | Lazy streams as closures | ported | Written from the SML, with closures as function pointer and environment |
@@ -245,9 +245,9 @@ microcontroller user interface written in the language under test.
 
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
-| Crypto | Octane `crypto.js` [P2] (Tom Wu's `jsbn`, RSA) | MIT-style, with the condition that redistributions keep the notice intact | Arrays of 28-bit digits; a double-precision quotient estimate in division | ready | Written from `crypto.js`, same digit size |
+| Crypto | Octane `crypto.js` [P2] (Tom Wu's `jsbn`, RSA) | MIT-style, with the condition that redistributions keep the notice intact | Arrays of 28-bit digits; a double-precision quotient estimate in division | ported | Written from `crypto.js`, same digit size |
 | RayTrace | Octane `raytrace.js` [P2] (Adam Burmister) | Octane's BSD-3-Clause; the ray tracer's own terms are not stated (*unverified*, tracker `raytrace_original_terms`) | Doubles, square root, dispatch over shapes and materials | square root | Written from `raytrace.js` |
-| NavierStokes | Octane `navier-stokes.js` [P2] (Oliver Hunt) | MIT | Doubles in large grids | ready | Written from `navier-stokes.js` |
+| NavierStokes | Octane `navier-stokes.js` [P2] (Oliver Hunt) | MIT | Doubles in large grids | ported | Written from `navier-stokes.js` |
 | ui | Ours | BSD-2-Clause | A widget tree, event dispatch, layout, rendering into a byte framebuffer | ported | Written with the SMLMicro program |
 
 The `ui` benchmark delivers a recorded stream of input events to a small
