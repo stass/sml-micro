@@ -1,0 +1,16 @@
+item(id: :sched_pass_before_fit, title: "The scheduler passes a remainder before it knows the new holder's unit fits", severity: :medium) {
+  body(text: """
+    Design 11 gives a remainder to the owner's first ready worker only if its unit fits, and
+    otherwise ends the turn with the cursor where it is; the scheduler model does the same.
+    turn_step in runtime/src/sched.c returns PASS for the first ready worker without a
+    price, and only then asks the cost and ends the turn when it does not fit: with 3 of
+    credit left and a next worker whose unit costs 4 the trace records a pass that the model
+    does not make. The service test covers a remainder that fits only. Wanted with plan row
+    M2.13, which states the passing of a remainder as settlement before the poll: the new
+    holder priced before the pass, and cases of a remainder that fits and one that does
+    not, each with a stop at the poll behind it, a grant too short for the unit and a wakeup
+    before the next run. Found by the review of the merged design of polls in place
+    (records:reviews/2026-12-22-cheap-polls-merged-astra-high.md, finding 3); the code was
+    read, the model was not.
+    """).
+}

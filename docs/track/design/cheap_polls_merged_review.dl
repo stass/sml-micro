@@ -1,0 +1,24 @@
+item(id: :cheap_polls_merged_review, title: "Polls in place: what the review of the merged design leaves", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    records:reviews/2026-12-22-cheap-polls-merged-astra-high.md reviews the merged design of
+    polls in place (design 9, 11, 13, 14, 16; plan rows M2.11 to M2.14, A1.5c, N1.5c). Its
+    three findings rated high are answered in the design: the delay of a scope behind due
+    scopes is the ordinary stop bound and the host's next opportunity (design 14); E holds
+    the selection, searches and pricing of a GRANT or IDLE return (design 16); the passing
+    of a remainder is settlement, before the poll and independent of the grant (design 11).
+    Left:
+    - include/smlmicro.h says of smlm_request_stop that a run returns at its next poll; the
+      contract is from visibility, and another return consumes the request. The comment
+      changes with plan row M2.12.
+    - The ends of the candidates of design 16's rule, POLL 128 and Q 1024, are stated and not
+      derived from the width of an entry of the advances and the scheduler's checked bound
+      on a deficit.
+    - The rule judges a board in its default dispatch strategy and charging mode; a board
+      that ships two configurations has no rule yet.
+    - Design 9 repeats the stop bound and the counting of a draw's cycles that design 11
+      and 16 state; a reference would do.
+    - Plan rows A1.5c and N1.5c follow M2.13, so the cycles of a turn's end before it come
+      from the record of an engine that polls between calls, not from a paired run.
+    """).
+}

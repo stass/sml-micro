@@ -39,12 +39,13 @@ item(id: :stop_interval_fits_target, title: "Each board's stop bound and p99 lat
     thread, to the stop bound (P + POLL x R + B + E) and to POLL's feasibility; zero for a handler
     on the engine's core. B1 measures P for any requester the board's target covers.
     With polls in place (design 11, "Windows") Q is in no term of a stop bound. Design 16's
-    rule chooses one figure after the other: POLL, the smallest power of two from MAXSTEP
-    whose draws stay within their share in the worker alone, then Q, the smallest power of two
-    from POLL whose ends of turns stay within theirs under the engine; cycles are summed over
-    the benchmark set, each board apart, and the greatest of the boards' figures is shared.
-    Plan rows A1.5c and N1.5c measure both on the Alif DevKit and the nRF54L15 and give each
-    board's POLL and Q under shares of 2, 5 and 10 percent, and M2.14 sets the two from those
+    rule chooses one figure after the other: POLL, the smallest of 16, 32, 64 and 128 whose
+    draws stay within their share in the worker alone on every measured board, then Q, the
+    smallest power of two from that POLL to 1024 whose ends of turns stay within theirs under
+    the engine on every measured board; cycles are summed over the one-process programs of
+    the benchmark set, each board apart. Plan rows A1.5c and N1.5c measure both on the Alif
+    DevKit and the nRF54L15 and give the candidates within shares of 2, 5 and 10 percent on
+    each, and M2.14 sets the two from those
     records. The shares are the owner's. No row before M2.14 needs them, so they are asked
     with those tables; until then POLL 32 and Q 128 stand as hypotheses. The RP2040 has no
     such row; its records enter when one measures it.
