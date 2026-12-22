@@ -525,7 +525,12 @@ let sum_loop_listing =
    code section: 23 code units, 46 bytes\n\
    function table: 2 words, 8 bytes\n\
    root-map table: 0 entries, 0 bytes\n\
-   all three: 54 bytes\n"
+   all three: 54 bytes\n\
+   inlining\n\
+   functions made as copies: 0\n\
+   functions as code\n\
+   function main.0 = main\n\
+   function sum.1 = sum\n"
 
 (* The listing goes to LISTING, wherever the option stands, and asking
    for it changes no byte of the sections. *)
@@ -563,7 +568,7 @@ let placements =
   \          end\n\
   \        end + (case c of Cons (x, _) => x | Nil => 0)\n\
   \      end\n\
-  \    end + apply (fn x => x + !h, 1)\n\
+  \    end + apply (if n = 3 then fn x => x + !h else fn x => x, 1)\n\
   \  end\n\
    fun main () = f 3\n"
 
@@ -591,18 +596,20 @@ let placement_part ~path text =
 (* Each allocation site and closure site of [placements] by its PC, checked
    by hand against the code part: the ref's and the closure's ALLOCs go to
    the heap, the constructor's ALLOCR to r, the array's ALLOCRN to s and
-   the checked array's TRYALLOCRN to s; the closure is called through its
-   value in apply.  A build written twice writes the same report. *)
+   the checked array's TRYALLOCRN to s; the closure, one of two functions f
+   may give apply, is called through its value in apply.  A build written
+   twice writes the same report. *)
 let placement_report () =
   let part = placement_part ~path:"p.sml" placements in
   Alcotest.(check string) "placement report"
     "     4  the heap: no region named, 8 bytes ; p.sml:4:15 in f\n\
     \    13  the region of the block at 5:5: named by the program, 12 bytes ; p.sml:6:19 in f\n\
-    \    22  the region of the block at 7:9: named by the program, length computed ; p.sml:8:23 in f\n\
+    \    22  the region of the block at 7:9: named by the program, length computed \
+     ; p.sml:8:23 in f\n\
     \    28  the region of the block at 7:9: named by the program, checked, length computed \
      ; p.sml:9:18 in f\n\
-    \    43  the heap: no region named, 8 bytes, closure of 1 capture ; p.sml:15:18 in f\n\
-    \    48  closure call ; p.sml:2:39 in apply"
+    \    52  closure call ; p.sml:2:39 in apply\n\
+    \    69  the heap: no region named, 8 bytes, closure of 1 capture ; p.sml:15:32 in f"
     part;
   Alcotest.(check string) "the same twice" part
     (placement_part ~path:"p.sml" placements)
@@ -611,9 +618,8 @@ let placement_report () =
    units, whose elements take no word; a constructor in its caller's
    region, from a function [build] that is passed the region; a ref in a
    region from inside a while loop; a closure built in a region; and a
-   constructor from [mk], whose int and word instances are equal and merge
-   into one.  [build] and each instance of [mk] are called twice, so no
-   call is inlined away. *)
+   constructor from [mk], which is small, so each of its four calls has a
+   copy.  [build] takes a region, so its two calls are kept. *)
 let more_placements =
   "datatype t = Nil | Cons of int * t\n\
    fun build (buf : region, n : int) = Cons (n, Nil) at buf\n\
@@ -645,7 +651,8 @@ let more_placements =
    array's length computed; the ref k's ALLOC to the heap; the closure's
    ALLOCR to r's block, the one instruction both an allocation site and a
    closure site; the while loop's ALLOCR to r's block, the loop being
-   compiled into f; mk's one ALLOC, for both of its instances; build's
+   compiled into f; mk's ALLOC in each of its four copies, one for each
+   call in f, with the call's place beside mk's own; build's
    ALLOCR to the region passed to it, described by build's line and column
    and not by a region name the program never wrote.  Each object's bytes
    count its header word: a ref cell has one payload word, the closure of
@@ -654,20 +661,23 @@ let placement_report_names_no_invented_region () =
   Alcotest.(check string) "placement report"
     "     4  the heap: no region named, length computed ; p.sml:5:15 in f\n\
     \     8  the heap: no region named, length computed ; p.sml:6:15 in f\n\
-    \    48  the heap: no region named, 8 bytes ; p.sml:12:19 in f\n\
-    \    53  the region of the block at 10:5: named by the program, 8 bytes, closure of \
-     1 capture ; p.sml:13:20 in f\n\
-    \   106  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
-    \   153  the heap: no region named, 12 bytes ; p.sml:3:24 in mk\n\
-    \   160  the region passed to the function at 2:5: named by the program, 12 bytes \
+    \    16  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:7:24 in f\n\
+    \    24  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:7:51 in f\n\
+    \    32  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:8:23 in f\n\
+    \    40  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:8:53 in f\n\
+    \    57  the heap: no region named, 8 bytes ; p.sml:12:19 in f\n\
+    \    61  the region of the block at 10:5: named by the program, 8 bytes, closure of 1 capture \
+     ; p.sml:13:20 in f\n\
+    \   107  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
+    \   150  the region passed to the function at 2:5: named by the program, 12 bytes \
      ; p.sml:2:37 in build"
     (placement_part ~path:"p.sml" more_placements)
 
 (* A source path with control characters reaches the report escaped, as
-   every location does. *)
+   every location does, that of the call a copy was made for included. *)
 let placement_report_escapes_paths () =
   let path = "p\027[31m\n.sml" in
-  let part = placement_part ~path placements in
+  let part = placement_part ~path more_placements in
   String.iter
     (fun c ->
       if (Char.code c < 0x20 && c <> '\n') || Char.code c > 0x7e then
@@ -675,17 +685,19 @@ let placement_report_escapes_paths () =
     part;
   Alcotest.(check bool) "lines as many as without" true
     (List.length (String.split_on_char '\n' part)
-     = List.length (String.split_on_char '\n' (placement_part ~path:"p.sml" placements)))
+     = List.length
+         (String.split_on_char '\n' (placement_part ~path:"p.sml" more_placements)))
 
 let switch_stub =
   "datatype t = A of int | B of int\n\
-   fun f (x : t) = case x of A n => (n + 1, x) | B m => (m * 2, x)\n\
+   fun f (x : t) = case x of A n => (n + 1, x) | B m => f (A (m * 2))\n\
    fun main () = let val (a, _) = f (A 2) val (b, _) = f (B 3) in a + b end\n"
 
 (* The listing of [switch_stub].  The edge to A's case copies its payload
    word into n, since x lives on, so the JEQI at 14 lands on a stub of its
-   own, after the blocks: the MOV and JMP at 30, which carry the switch's
-   span (2:17), not that of the block written before them (2:55). *)
+   own, after the blocks: the MOV and JMP at 33, which carry the switch's
+   span (2:17), not that of the block written before them (2:54).  f calls
+   itself, so its calls in main are kept and it is emitted. *)
 let switch_stub_listing =
   "slots\n\
    fun main.0 : frame 6\n\
@@ -700,7 +712,7 @@ let switch_stub_listing =
   \    let t.6@3, t.7@4 = call f.1 (t.5) record 2 roots {}\n\
   \    let t.8@1 = add@int t.3 t.6\n\
   \    return 1 x1\n\
-   fun f.1 : frame 6\n\
+   fun f.1 : frame 5\n\
   \  block 0 (x.9@0):\n\
   \    switch x.9\n\
   \  block 1 (n.10@2):\n\
@@ -708,12 +720,15 @@ let switch_stub_listing =
   \    move 3 <- 0\n\
   \    move 4 <- 1\n\
   \    return 2 x3\n\
-  \  block 2 (m.12@2):\n\
-  \    move 3 <- 2:int.0\n\
-  \    let t.13@3 = mul@int m.12 2:int\n\
-  \    move 4 <- 0\n\
-  \    move 5 <- 1\n\
-  \    return 3 x3\n\
+  \  block 2 (m.12@1):\n\
+  \    move 0 <- 2:int.0\n\
+  \    let t.13@0 = mul@int m.12 2:int\n\
+  \    move 1 <- 0:u32.0\n\
+  \    move 2 <- 0\n\
+  \    let t.14@1 = A (t.13)\n\
+  \    move 0 <- 1\n\
+  \    move 1 <- 2\n\
+  \    jump 0\n\
    code\n\
    function 0 main.0: entry 0, 14 units, last slot 5\n\
   \     0  0110 0000       LI r1,0                  ; p.sml:3:35 in main\n\
@@ -724,30 +739,37 @@ let switch_stub_listing =
   \    10  2020 0001       CALL r2,1                ; p.sml:3:53 in main\n\
   \    12  1113            ADDO r1,r3               ; p.sml:3:64 in main\n\
   \    13  2211            RET r1,1                 ; p.sml:3:64 in main\n\
-   function 1 f.1: entry 14, 19 units, last slot 5\n\
-  \    14  b200 000e       JEQI r0,0,+14            ; p.sml:2:17 in f\n\
-  \    16  0221            MOV r2,r1                ; p.sml:2:17 in f\n\
-  \    17  0600 0005       JMP +5                   ; p.sml:2:17 in f\n\
-  \    19  b422 0001       ADDOI r2,r2,1            ; p.sml:2:35 in f\n\
-  \    21  0230            MOV r3,r0                ; p.sml:2:35 in f\n\
-  \    22  0241            MOV r4,r1                ; p.sml:2:35 in f\n\
-  \    23  2223            RET r2,3                 ; p.sml:2:35 in f\n\
-  \    24  0130 0002       LI r3,2                  ; p.sml:2:55 in f\n\
-  \    26  1332            MULO r3,r2               ; p.sml:2:55 in f\n\
-  \    27  0240            MOV r4,r0                ; p.sml:2:55 in f\n\
-  \    28  0251            MOV r5,r1                ; p.sml:2:55 in f\n\
-  \    29  2233            RET r3,3                 ; p.sml:2:55 in f\n\
-  \    30  0221            MOV r2,r1                ; p.sml:2:17 in f\n\
-  \    31  0600 fff2       JMP -14                  ; p.sml:2:17 in f\n\
+   function 1 f.1: entry 14, 22 units, last slot 4\n\
+  \    14  b200 0011       JEQI r0,0,+17            ; p.sml:2:17 in f\n\
+  \    16  0600 0005       JMP +5                   ; p.sml:2:17 in f\n\
+  \    18  b422 0001       ADDOI r2,r2,1            ; p.sml:2:35 in f\n\
+  \    20  0230            MOV r3,r0                ; p.sml:2:35 in f\n\
+  \    21  0241            MOV r4,r1                ; p.sml:2:35 in f\n\
+  \    22  2223            RET r2,3                 ; p.sml:2:35 in f\n\
+  \    23  0100 0002       LI r0,2                  ; p.sml:2:60 in f\n\
+  \    25  1301            MULO r0,r1               ; p.sml:2:60 in f\n\
+  \    26  0110 0000       LI r1,0                  ; p.sml:2:57 in f\n\
+  \    28  0220            MOV r2,r0                ; p.sml:2:57 in f\n\
+  \    29  0201            MOV r0,r1                ; p.sml:2:54 in f\n\
+  \    30  0212            MOV r1,r2                ; p.sml:2:54 in f\n\
+  \    31  0600 ffed       JMP -19                  ; p.sml:2:54 in f\n\
+  \    33  0221            MOV r2,r1                ; p.sml:2:17 in f\n\
+  \    34  0600 ffee       JMP -18                  ; p.sml:2:17 in f\n\
    placement\n\
    size\n\
    function 0 main.0: 14 code units\n\
-   function 1 f.1: 19 code units\n\
+   function 1 f.1: 22 code units\n\
    duplicate function bytes: 0\n\
-   code section: 33 code units, 66 bytes\n\
+   code section: 36 code units, 72 bytes\n\
    function table: 2 words, 8 bytes\n\
    root-map table: 0 entries, 0 bytes\n\
-   all three: 74 bytes\n"
+   all three: 80 bytes\n\
+   inlining\n\
+   functions made as copies: 0\n\
+   functions as code\n\
+   datatype t.0 = t: A of int | B of int\n\
+   function main.0 = main\n\
+   function f.1 = f\n"
 
 (* A switch edge that moves its case's payload into the target's
    parameters branches to a stub of its own after the function's blocks;

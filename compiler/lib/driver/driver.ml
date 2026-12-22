@@ -83,10 +83,10 @@ let chosen =
     field_loads = Sink;
     coalescing = Coalesce;
     bit_tests = Shared;
-    closures = Keep_closures;
+    closures = Give_code;
     branches = Compare_and_branch;
     additions = Add_constant;
-    calls = Keep_calls;
+    calls = Copy_calls Inlining.chosen_figures;
   }
 
 let refuse_each texts = raise (Stopped (Refused texts))

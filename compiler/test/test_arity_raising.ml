@@ -334,14 +334,19 @@ fun main () = f 3 + g 4 + v 5
 (* The validations of one build of [program], whose arity is raised in one
    attempt: the lowered program, the attempt, which is the raised program's
    only one, that program without the functions nothing reaches any more, and
-   the program its matches compiled; none skipped, none run twice.  Under [Keep_arity] the pass validates its input in the attempt's
-   place, and every function is still reached, so none is dropped.  The known-closure rewrite between lowering and the pass reads
-   the validated program and validates nothing itself. *)
+   the program its matches compiled; none skipped, none run twice.  Under
+   [Keep_arity] the pass validates its input in the attempt's place, and
+   every function is still reached, so none is dropped.  The known-closure
+   rewrite between lowering and the pass reads the validated program and
+   validates nothing itself.  Calls are kept, since the pass that copies
+   them validates what it makes. *)
 let validations_counted () =
   let validations arity =
     let before = Core_check.checks_run () in
     match
-      Driver.program { Driver.chosen with arity } ~path:"p.sml" program
+      Driver.program
+        { Driver.chosen with arity; calls = Keep_calls }
+        ~path:"p.sml" program
     with
     | Ok _ -> Core_check.checks_run () - before
     | Error (Refused texts) -> Alcotest.fail (String.concat "\n" texts)

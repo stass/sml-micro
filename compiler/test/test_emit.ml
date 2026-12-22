@@ -1152,6 +1152,9 @@ let alias_text =
     \  in ap (size, box) + h x 1 end\n\
      fun main () = f 1 + f 2\n"
 
+(* Every call kept, so that how each is made shows in [f]. *)
+let alias_options = { Driver.chosen with calls = Keep_calls }
+
 (* The code lines of [f] in the listing of [alias_text] built with
    [options]: from its heading to the next function's. *)
 let alias_code_of_f options =
@@ -1195,10 +1198,10 @@ let alias_calls () =
       "    37  1124            ADDO r2,r4               ; test.sml:9:6 in f";
       "    38  2221            RET r2,1                 ; test.sml:9:6 in f";
     ]
-    (alias_code_of_f Driver.chosen)
+    (alias_code_of_f alias_options)
 
 let alias_calls_kept () =
-  let code = alias_code_of_f { Driver.chosen with value_calls = Known_names } in
+  let code = alias_code_of_f { alias_options with value_calls = Known_names } in
   let calls mnemonic =
     List.length
       (List.filter
@@ -1450,7 +1453,8 @@ let built_or_refused bit_tests = code_or_refusal { Driver.chosen with bit_tests 
 (* The last build the driver tries, with no choice that can cost room. *)
 let no_choice : Driver.options =
   { Driver.chosen with
-    bit_tests = Each_rule; branches = Compare_then_branch; additions = Load_constant }
+    closures = Keep_closures; calls = Keep_calls; bit_tests = Each_rule;
+    branches = Compare_then_branch; additions = Load_constant }
 
 let built bit_tests text = Result.to_option (built_or_refused bit_tests text)
 
@@ -1580,7 +1584,6 @@ let every_choice_given_up () =
        fun main () = f (frame, true) + f (frame, false) + small 1 + small 2\n"
   in
   let compiled options copies = Driver.program options ~path:"test.sml" (text copies) in
-  let copied = { Driver.chosen with calls = Copy_calls Inlining.chosen_figures } in
   let accepted = function
     | Ok t -> t
     | Error (Driver.Refused texts) -> Alcotest.fail (String.concat "; " texts)
@@ -1589,7 +1592,7 @@ let every_choice_given_up () =
   let size copies = String.length (Driver.sections (accepted (compiled no_choice copies))).code_section in
   let reach = 2 * (Instruction.range Delta).high in
   let copies = reach * 97 / 100 / (size 2 - size 1) in
-  let last = accepted (compiled copied copies) in
+  let last = accepted (compiled Driver.chosen copies) in
   let image t = accepted (Driver.image t) in
   Alcotest.(check bool) "the image with no choice" true
     (String.equal (image last) (image (accepted (compiled no_choice copies))));

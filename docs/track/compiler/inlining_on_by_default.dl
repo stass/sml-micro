@@ -3,8 +3,8 @@ item(id: :inlining_on_by_default, title: "Whether inlining is on in every build,
     Design 8, "Inlining", makes the pass an optimization with the off switch `Keep_calls` and
     states no budget in flash: its rule bounds growth linearly, the listing states the copies
     made and the size report the bytes. Decided, as mainstream optimizing
-    compilers do: on by default once the figures are chosen, the held-out group agrees, both of
-    which hold, and the boards' cycles agree, which are left; with the off switch as the only size lever; no percentage budget, which
+    compilers do: on by default once the figures are chosen, the held-out group agrees and
+    the boards' cycles agree, all of which hold; with the off switch as the only size lever; no percentage budget, which
     would make the copies depend on the order it is spent in; the flash budget stays checked
     on the size report.
     Counted before any simplification, copies of callees of at most 16 emitted instructions
@@ -23,7 +23,8 @@ item(id: :inlining_on_by_default, title: "Whether inlining is on in every build,
     -17.7%, against neither). p620 cycles
     -20.1% and -19.8% against neither. The held-out group, judged once: steps -12.0% against
     neither and -5.4% against inlining alone, p620 cycles -14.9% and -16.7% (computed goto, tail
-    calls) and -8.7% and -8.8%. Left for both: the boards' cycles.
+    calls) and -8.7% and -8.8%.
     """).
   needs(on: :general_inlining).
+  closed(as: :done, note: "Both are on by default: Alif DevKit HP, 21 tuning programs, both against neither -20.5% of cycles by step and -20.9% by block (against inlining alone -13.6% and -13.8%), nRF54L15-PDK, 18 programs, -22.0% and -21.3% (-14.3% and -14.1%); the held-out group agrees on both boards (records:measurements/2026-12-22-inlining-and-code-on-boards.md). The off switches, Keep_calls and Keep_closures, are the only size lever").
 }

@@ -54,8 +54,8 @@ type t
     checks of bit patterns ([Shared], see Match_compile, or its off switch
     [Each_rule]),
     [closures] whether the program compiled is the one with functions as
-    code ([Give_code], see Mono, or its off switch [Keep_closures], the
-    default): the program as written is made and put to every check first
+    code ([Give_code], see Mono, or its off switch [Keep_closures]): the
+    program as written is made and put to every check first
     either way, so no verdict on the source depends on the choice; two
     families of instructions:
     [branches] whether a comparison and the branch on it, and a switch's
@@ -67,8 +67,7 @@ type t
     ([Add_constant], see Select.added_constant, or its off switch
     [Load_constant]); and
     [calls] whether calls of small functions get their own copies
-    ([Copy_calls], see Inlining), or are all kept, its off switch
-    [Keep_calls], the default. *)
+    ([Copy_calls], see Inlining, or its off switch [Keep_calls]). *)
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
@@ -87,8 +86,8 @@ type options = {
 
 (** The compiler's choice of each option: [Search_tree], [Chained],
     [Merge_equal], [Raise], [All], [Fold], [Sink], [Coalesce], [Shared],
-    [Keep_closures], [Compare_and_branch], [Add_constant] and
-    [Keep_calls]. *)
+    [Give_code], [Compare_and_branch], [Add_constant] and [Copy_calls] at
+    [Inlining.chosen_figures]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled
