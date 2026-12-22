@@ -8,7 +8,7 @@ item(id: :functions_as_code_verdicts, title: "Whether the program with functions
     second program the core program of section 5. It accepts more programs (a `@noheap`
     loop over `List.app` with a capturing `fn`; a `fn` that captures a local value given to
     a loop). Its cost: a verdict then depends on what declines a function as code, so a
-    capture that puts a function past the growth inequality, or an instance over the limits
+    capture past the leaves a code may hold, one `fn` more than a loop may have instances, or an instance over the limits
     of a call, turns an accepted `@noheap` function into a refused one, with a diagnostic
     that has to name the instance; and the fallback to the program as written would change
     verdicts with it. Recommendation: keep the verdicts on the program as written for 0.1,

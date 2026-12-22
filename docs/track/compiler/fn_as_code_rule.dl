@@ -5,34 +5,29 @@ item(id: :fn_as_code_rule, title: "A fn handed to a loop is built and called thr
     the capture loads are up to 39.5% of the executed steps of life, 23.0% of fannkuch, 21.8% of
     mpuz, 21.5% of storage, 20.7% of bounce and 18.5% of knuth-bendix, a ceiling that holds on
     every platform (records:measurements/2026-12-22-what-inlining-could-remove.md@b9cd72e).
-    Design 8, "Functions as code", decides the rule: step 3 makes the core program a second
-    time, in which monomorphization keys a function instance by the code its parameters are
-    given and lowering makes that code known code whose captured leaves are parameters; the
-    verdicts stay those of the program as written, and the second program is compiled only
-    where the same checks and every later bound accept it. Of the seven questions an earlier
-    rule left open (records:reviews/2026-12-22-inlining-design-astra-high-round2.md@b9cd72e):
-    which parameters hold the call's `fn` on every entry is answered by the key, so an
-    exchange is another instance; the constant object of a `fn` that captures nothing, the
-    copy with a new interface and the call that passes a region do not arise, because
-    lowering makes each instance and no pass rewrites one; growth by captured leaves is
-    computed before anything is lowered and held to the inequality of "Inlining"; a capture
-    operand in a guard that passes match compilation's work, like every later bound, sends
-    the build to the program as written; and two applications that share one body are what
-    a nested `fun` already shows, stated in design 17. The rule does not need
-    general_inlining's pass. Two review rounds found no critical issue
-    (records:reviews/2026-12-22-functions-to-loops-design-astra-high-round2.md@PENDING). The
-    second left three high findings, each answered in the text and not reviewed since, so the
-    gate stays open until a review confirms them: growth is judged again after the second
-    settling and the second program is not made where a function still fails; no `fn` bound
-    by `val` is code; and a parameter that a `fn` with `at` captures, by its capture list in
-    the program as written, takes no code. Its medium findings on the counting boundary of
-    sizes, layered patterns, the stages of a function named with several arguments missing,
-    the guard stop fixture and the tests are answered in the same text. Counts are taken on the tuning programs of bench/README.md,
-    and the held-out group is judged once, by its mean.
+    Design 8, "Functions as code", decides the rule in five parts: code is a `fn`, or a named
+    function with arguments missing, written at a call; a parameter takes code where the text
+    of its function only applies it and no placed `fn` captures it; a call gives code within
+    two figures, the instances with code one function may have and the leaves one code may
+    capture, and otherwise builds the closure as written; monomorphization keys the instance
+    by the code and lowering makes the code direct, its captured leaves parameters; and the
+    program as written, every key a value, gives the verdicts and is the one fallback.
+    Two earlier review rounds found no critical issue and left three high findings
+    (records:reviews/2026-12-22-functions-to-loops-design-astra-high-round2.md@87ba24a).
+    Two independent simplicity reviews (records:reviews/2026-12-22-functions-as-code-simplicity-astra-high.md@PENDING,
+    records:reviews/2026-12-22-functions-as-code-simplicity-fable.md@PENDING, brief records:reviews/2026-12-22-functions-as-code-simplicity-brief.md@PENDING) found no critical and no high
+    issue and confirmed the three answers. In the rule as decided the first has no ground,
+    since no call is declined after an instance depends on it and nothing is settled twice;
+    the second holds because no `fn` bound by `val` is code; the third is the clause on a
+    `fn` written with `at`, read from its capture list in the program as written. Both
+    reviews asked for the same cuts, which the design makes: handing code on to another
+    function, recursion that exchanges functions, the growth inequality, withdrawal and the
+    second settling. Of the seven questions an earlier rule left open
+    (records:reviews/2026-12-22-inlining-design-astra-high-round2.md@b9cd72e), the key answers
+    which parameter holds the call's `fn`, lowering makes each instance so no pass rewrites
+    one, growth is the two figures, and a later bound ends in the fallback. What the rows
+    measure and what a later version may add are ideas of tracker `functions_as_code`.
     """).
-  idea(name: :fn_given_to_a_copy, claim: "On every platform (counts of steps and closures built), functions as code remove at least half of the measured ceiling in life (39.5%), fannkuch (23.0%), mpuz (21.8%), storage (21.5%), bounce (20.7%) and knuth-bendix (18.5%) and build no closure for a `fn` given as code; steps, calls through a value and closures built with `Keep_closures` and without settle it, split by whether the instance is built in place or makes calls that return", verdict: :untested, evidence: "").
-  idea(name: :fn_through_a_wrapper, claim: "With functions as code, the closure calls left are under 1% of executed steps on every tuning program but twenty-four, so a function held in a name, one given by a partial application that returns a closure, one given through an opaque signature and one in a top-level `val` are not worth a rule; the closure calls left, by where their closure was built, settle it on any platform", verdict: :untested, evidence: "").
-  idea(name: :limits_fallback_is_rare, claim: "No test or tuning program, the fixtures written to force a fallback apart, is built as written because the cap, the second growth judgment, a check or a bound refused its second program, so declining only what reaches a function over the limits of a call, with a further making, is not worth its rule; the fallbacks counted over the differential suite and the tuning programs, by cause, settle it", verdict: :untested, evidence: "").
-  idea(name: :one_pair_of_constants, claim: "The `small` and `spread` that plan row M7.9b chooses for inlining also serve functions as code: with them every loop of the tuning programs that is given a `fn` is copied (fannkuch's `for` at three calls among them) and the code units the switch adds to each tuning program, recorded beside those inlining adds, are a share the owner accepts for the steps removed; instances declined by growth and code units with the switch off and on settle it", verdict: :untested, evidence: "").
-  idea(name: :captured_leaves_as_arguments, claim: "An instance that makes calls that return and passes its captured leaves at each runs no more steps than the same loop with `Keep_closures`, on every tuning program; executed steps of such instances with the switch off and on settle it", verdict: :untested, evidence: "").
+  idea(name: :one_pair_of_constants, claim: "The `small` and `spread` that plan row M7.9b chooses for inlining also serve functions as code: with them every loop of the tuning programs that is given a `fn` is copied (fannkuch's `for` at three calls among them) and the code units the switch adds to each tuning program, recorded beside those inlining adds, are a share the owner accepts for the steps removed; instances declined by growth and code units with the switch off and on settle it", verdict: :refuted, evidence: "With the hypotheses 8 and 16, fannkuch's `for` fails the inequality: 23 core units at three instances give (3 - 1) x (23 - 8) = 30 > 16 by a census of the core program, and a count from the source gives at least 18 units for its helper, 20 > 16; all of fannkuch's share (23.0% of steps) would be declined, 1.6 points of life and 1.2 of knuth-bendix (records:reviews/2026-12-22-functions-as-code-simplicity-fable.md@PENDING, The count; records:reviews/2026-12-22-functions-as-code-simplicity-astra-high.md@PENDING, M1). The design bounds growth by two figures of its own and uses no inequality").
+  closed(as: :done, note: "Decided in design 8, Functions as code: two independent simplicity reviews found no critical and no high issue, confirmed the answers to the three high findings of the second round, and the cuts both asked for are made. The hypotheses the rows settle and what a later version may add: tracker functions_as_code").
 }
