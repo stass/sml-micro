@@ -2470,8 +2470,11 @@ each test's comment names its seed).
   no reader; `REPORT()` there builds none then); counting test
   `unread_records.c` = `test_unread_records`: engine.c compiled w/
   `smlm_sched_run` renamed + the test's own counting writer, no sink -> 0
-  records, 0 decisions, same steps; its two seeds; period record from
-  `smlm_sched_enters_period()` inside `observe`, so it precedes admits;
+  records, 0 decisions, same steps; its two seeds; period record
+  inside `observe`, so it precedes admits, when `smlm_period_advance()`
+  (`src/period.h`: keeps the period's end, divides only past it;
+  `test_period.c` vs the division, CBMC `period.c`, seeds
+  `SMLM_PERIOD_SEED_{END_LATE,ONE_STEP}`) enters one;
   `port.poll(ctx, spent)` before each stop-flag read; `env.step` = tests'
   per-step view, not the trace; tests `test_run.c` `test_trace_*`,
   `test_poll_requests_stop`; seeds `SMLM_ENGINE_SEED_{NO_VERDICT,
@@ -3448,7 +3451,7 @@ Run from repo root.
   long run: whole-run harness timed out at 15 min). One harness by hand:
   `cbmc --c23 --unsigned-overflow-check --unwinding-assertions --unwind 4
   -I runtime/src -I runtime/include runtime/test/cbmc/sched_books.c
-  [-D SEED]` (ring_indices.c alike). Pure
+  [-D SEED]` (ring_indices.c, period.c alike). Pure
   arithmetic only (no heap, no interleavings).
 * Generated tables: each build regenerates its own on spec, generator or
   Strata change (above); by hand `ruby tools/gen/gen.rb c|ocaml DIR` (DIR

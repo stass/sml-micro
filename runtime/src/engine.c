@@ -57,14 +57,12 @@
 #include "defs.h"
 #include "engine.h"
 #include "interp.h"
+#include "period.h"
 #include "scheduler.h"
 #include "smlmicro.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
 #include "trace_writer.h"
-
-/* The last clock value; a reading at or above it ends the engine's time. */
-#define CLOCK_END	(((uint64_t)1 << 62) - 1)
 
 /* The memory classes, which index the engine's spaces less 1. */
 #define CLASSES		3
@@ -125,8 +123,10 @@ struct smlm_engine {
 	smlm_sched_t		 sched;
 	/* No service source exists in this build: the rotation is empty. */
 	smlm_sched_service_t	 service;
-	/* The largest clock reading so far, at most CLOCK_END. */
+	/* The largest clock reading so far, at most SMLM_CLOCK_END. */
 	uint64_t		 clock;
+	/* The period of the configuration's that clock lies in. */
+	smlm_period_t		 period;
 	/* smlm_start() has activated the apps; no load follows. */
 	bool			 started;
 	/* Nonzero: return to the host.  Set from any context. */
@@ -279,7 +279,7 @@ check_config(const smlm_config_t *cfg, smlm_layout_t *layout)
 	if (cfg->service_cap != 0 &&
 	    (cfg->service_cap < SMLM_ISA_MAXSTEP || cfg->period == 0))
 		return (SMLM_ERR_CONFIG);
-	if (cfg->period > CLOCK_END || (cfg->options & ~(uint32_t)OPTIONS))
+	if (cfg->period > SMLM_CLOCK_END || (cfg->options & ~(uint32_t)OPTIONS))
 		return (SMLM_ERR_CONFIG);
 	if (!smlm_engine_layout(cfg, SIZE_MAX, layout))
 		return (SMLM_ERR_CONFIG);
@@ -521,6 +521,7 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 	/* Zeroed with the tables above, so every ring is empty. */
 	e->rings = base + layout.rings_at;
 	e->ring_bytes = layout.ring_bytes;
+	e->period = smlm_period_first(config.period);
 	init_sched(e, (void *)(base + layout.books_at));
 	*out = e;
 	/*
@@ -742,13 +743,14 @@ typedef struct {
 
 /*
  * An observation.  It reads the port's clock once,
- * keeps the larger of the reading and the clock value, at most CLOCK_END,
- * and returns the period of that value; the scheduler restores the
+ * keeps the larger of the reading and the clock value, at most SMLM_CLOCK_END,
+ * and returns the period of that value, which it divides for only when the
+ * value has reached the end of the current one; the scheduler restores the
  * allowances when the period is a later one.  Then it admits, in queue
  * order, what each queue's producer has published, by one load of the
  * ring's published index; it processes nothing.  Its trace records are
  * written in that order: the reading as the port gave
- * it, the period when the scheduler will enter one, and for each queue that
+ * it, the period when it enters one, and for each queue that
  * admitted any its count and then each record.
  */
 static uint64_t
@@ -756,30 +758,33 @@ observe(void *ctx)
 {
 	run_t *run = ctx;
 	smlm_engine_t *e = run->e;
-	uint64_t period, reading;
+	uint64_t reading;
+	bool entered;
 
 	reading = e->port.now(e->port.ctx);
 	SMLM_TRACE_WRITE(&e->trace, observe, e->fuel,
 	    &(smlm_trace_observe_fields_t){ .clock = reading });
-	if (reading > CLOCK_END)
-		reading = CLOCK_END;
+	if (reading > SMLM_CLOCK_END)
+		reading = SMLM_CLOCK_END;
 	if (reading > e->clock)
 		e->clock = reading;
-	period = e->config.period != 0 ? e->clock / e->config.period : 0;
+	entered = smlm_period_advance(&e->period, e->clock);
 #ifndef SMLM_ENGINE_SEED_PERIOD_LATE
 	/* Seeded fault: without this, the period follows the admissions. */
-	if (smlm_sched_enters_period(&e->sched, period))
+	if (entered)
 		SMLM_TRACE_WRITE(&e->trace, period, e->fuel,
-		    &(smlm_trace_period_fields_t){ .period = period });
+		    &(smlm_trace_period_fields_t){
+		    .period = e->period.index });
 #endif
 	for (uint32_t q = 0; q < e->config.queues; q++)
 		admit(e, q);
 #ifdef SMLM_ENGINE_SEED_PERIOD_LATE
-	if (smlm_sched_enters_period(&e->sched, period))
+	if (entered)
 		SMLM_TRACE_WRITE(&e->trace, period, e->fuel,
-		    &(smlm_trace_period_fields_t){ .period = period });
+		    &(smlm_trace_period_fields_t){
+		    .period = e->period.index });
 #endif
-	return (period);
+	return (e->period.index);
 }
 
 /*
@@ -821,7 +826,7 @@ poll(void *ctx)
 
 	if (e->port.poll != NULL)
 		e->port.poll(e->port.ctx, run->spent);
-	if (e->clock == CLOCK_END) {
+	if (e->clock == SMLM_CLOCK_END) {
 		run->reason = SMLM_RUN_ENDED;
 	} else if (atomic_load_explicit(&e->stop, memory_order_relaxed) != 0) {
 		run->reason = SMLM_RUN_STOP;
@@ -1016,7 +1021,7 @@ smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 
 	SMLM_TRACE_WRITE(&e->trace, run, e->fuel, &(smlm_trace_run_fields_t){
 	    .fuel = fuel, .deadline = deadline });
-	if (e->clock == CLOCK_END) {
+	if (e->clock == SMLM_CLOCK_END) {
 		result.reason = SMLM_RUN_ENDED;
 	} else {
 		r = smlm_sched_run(&e->sched, &env, smlm_fuel(fuel));

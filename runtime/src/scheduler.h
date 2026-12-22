@@ -243,7 +243,7 @@ struct smlm_sched_step {
  *
  * The entry of a period is not reported here: an observation records it
  * between its clock reading and its admissions, inside env's observe, which
- * asks smlm_sched_enters_period().  The mandatory queue's tranches and
+ * knows the period it returns.  The mandatory queue's tranches and
  * service work are not reported yet (tracker trace_tranche_records).
  */
 typedef enum smlm_sched_decision_kind {
@@ -350,13 +350,6 @@ bool		smlm_sched_wake_source(smlm_sched_t *s, uint32_t source);
  */
 smlm_sched_step_t smlm_sched_next(const smlm_sched_t *s, uint32_t left,
     bool polled, bool mandatory);
-
-/*
- * Whether an observation whose clock value lies in period enters a later
- * period than the last one observed, which restores every allowance.
- */
-bool		smlm_sched_enters_period(const smlm_sched_t *s,
-    uint64_t period);
 
 /*
  * Runs on a grant until a step returns.  The entry observation comes

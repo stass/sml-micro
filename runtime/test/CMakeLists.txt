@@ -418,6 +418,28 @@ foreach(seed_case IN ITEMS
 	endif()
 endforeach()
 
+# The seeded faults of the engine's period (src/period.h): test_period built
+# over a header compiled with one fault, which passes only if the named case
+# fails on a check of test_period.c: the first value past a period taken as
+# in it, and periods entered one at a time however many passed.
+foreach(seed IN ITEMS end_late one_step)
+	string(TOUPPER "${seed}" seed_macro)
+	set(name test_period_seed_${seed})
+	add_executable(${name} test_period.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${name} PRIVATE smlm_unit)
+	target_compile_definitions(${name} PRIVATE
+	    SMLM_PERIOD_SEED_${seed_macro})
+	add_test(NAME ${name} COMMAND ${name} test_every_pair)
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL test_every_pair: .*test_period\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
 # The seeded faults of a queue ring (src/ring.h): test_ring built over a
 # ring compiled with one fault, which passes only if the named case fails
 # on a check of test_ring.c: a full ring that takes one more record, a slot

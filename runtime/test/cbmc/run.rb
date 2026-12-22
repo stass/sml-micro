@@ -64,6 +64,10 @@ module CbmcChecks
     # The hand-out ignores POLL.
     seed("sched_books", "seed_no_poll", "SMLM_SCHED_SEED_NO_POLL",
          "a hand-out is 1 to POLL and fits what is left"),
+    harness("period"),
+    # The first value past a period counts as in it.
+    seed("period", "seed_end_late", "SMLM_PERIOD_SEED_END_LATE",
+         "the current period holds the reading"),
     harness("ring_indices"),
     # The full test is off by one: a ring holding capacity records has room.
     seed("ring_indices", "seed_full_late", "SMLM_RING_SEED_FULL_LATE",

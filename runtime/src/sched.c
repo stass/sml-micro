@@ -908,7 +908,7 @@ apply_period(smlm_sched_t *s, uint64_t period)
 #ifdef SMLM_SCHED_SEED_NO_PERIOD
 	period = s->period;
 #endif
-	if (!smlm_sched_enters_period(s, period))
+	if (period <= s->period)
 		return;
 	s->period = period;
 	for (uint32_t i = 0; i < s->app_count; i++)
@@ -921,12 +921,6 @@ apply_period(smlm_sched_t *s, uint64_t period)
 			s->turn.old = true;
 	}
 			}
-
-bool
-smlm_sched_enters_period(const smlm_sched_t *s, uint64_t period)
-{
-	return (period > s->period);
-}
 
 static void
 observe(smlm_sched_t *s, const smlm_sched_env_t *env)
