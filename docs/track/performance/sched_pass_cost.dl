@@ -1,4 +1,4 @@
-item(id: :sched_pass_cost, title: "The end of a turn costs 1800 cycles on the one board measured, several times what its decisions need", severity: :low) {
+item(id: :sched_pass_cost, title: "The end of a turn costs 1000 cycles on the Alif DevKit and 2900 on the nRF54L15", severity: :low) {
   idea(name: :pass_cost_small, claim: "A pass of smlm_sched_run (one step decided and applied) costs well under the cycles of one MAXSTEP unit, so the scheduler adds under a few percent to a run of short turns; settled by a bench/ case of two busy apps on unit-cost steps counting cycles per committed unit with a trivial worker, on the host and later on a board.", verdict: :refuted, evidence: "records:measurements/2026-12-22-alif-fuel-and-poll.md@1d1c420: Alif DevKit-E7 (AE302F80F55D5LE, M55-HP), eight compiled programs, everything in ITCM and DTCM, tail calls, one app under the engine: a poll with its hand-out in the middle of a turn, two passes, costs about 410 cycles beside the interpreter's 175, and the end of a turn with the next hand-out about 1800. Where the cycles go inside a pass was not measured there, nor two busy apps; records:measurements/2026-12-22-turn-end-legs.md@45fd8df: Alif DevKit-E7 (AE302F80F55D5LE, M55-HP), eight compiled programs, everything in ITCM and DTCM, tail calls, by block: of the 1802 cycles of a turn's end the five decisions are about 700, the trace records that no sink takes 330, the clock reading 88, the rest a dozen legs under 100 each.").
   idea(name: :one_decision_per_turn_end, claim: "Making each decision once at the end of a turn, in the order of steps and records of today, brings it from 1800 cycles to about 600 on the Alif DevKit; a prototype checked against the rule step by step on the host and measured on the board settles it",
        verdict: :refuted, evidence: "records:measurements/2026-12-22-turn-end-legs.md@45fd8df: Alif DevKit-E7 (AE302F80F55D5LE, M55-HP), eight compiled programs, everything in ITCM and DTCM, tail calls, by block: five decisions and three searches of the ring become two and one, and 1802 cycles become 1385; 1064 without the unread trace records and 845 with the app and the credit held in locals too. Worth building for the 417 cycles; 600 was not reached.").
@@ -9,20 +9,20 @@ item(id: :sched_pass_cost, title: "The end of a turn costs 1800 cycles on the on
   body(text: """
     Design section 11, "Costs", bounds a decision's work; test_sched_counted checks the counts
     over the worked examples and at a turn's end: two decisions, one selection, one visit of an
-    app to select it and one for a round's grant. What it costs in cycles is known on the Alif
-    DevKit alone, and there for the scheduler that decided at every step of its loop, five times
-    at an end that starts a round; plan rows N1.5c and A1.5c measure it again.
+    app to select it and one for a round's grant. In cycles, before the decisions were halved,
+    it was known on the Alif DevKit alone; the records of plan rows A1.5c and N1.5c give it by its
+    legs on both boards.
     Searching for a ready worker scans the ready bits from the app's cursor, and dispatch
     scans the ring of apps: both grow with the number of slots and apps.
-    The 600 cycles of turn_end_one_pass are a guess. What the end of a turn costs on a board by
-    its legs (the observation, the decisions, the exit and entry of the worker) settles it, and
-    with it the Q that design 16's rule gives and whether the worker's exit and entry are the
-    next leg to remove.
+    The two decisions are the largest leg on both boards, about two fifths of the legs, and the
+    worker's exit and entry the fifth to eighth. On the nRF54L15 a third of the whole is in no leg:
+    the worker runs slower after an end than in one long call. The Q that design 16's rule gives
+    follows from the records' shares (stop_interval_fits_target).
     """).
   idea(name: :turn_end_one_pass, claim: "With one decision after each answer and each observation, the end of a turn with the next call costs under 600 cycles on the Alif DevKit's HP core with one app and one process ready, against about 1800 for five steps of the loop with three selections; the engine rows of plan row A1.5c before and after M2.13 settle it",
-       verdict: :untested, evidence: "").
+       verdict: :refuted, evidence: "records:measurements/2026-12-22-alif-turns.md: Alif DevKit-E7 (AE302F80F55D5LE, M55-HP), eight compiled programs, everything in ITCM and DTCM, tail calls, by block, one app: the end of a turn with the next call costs 1021 cycles, 1150 set against one window, where it cost 1802 (1038 with four apps). By its legs: the two decisions 398, the round and the dispatch 99, the clock reading 85, leaving and entering the interpreter 77, the hand-out 72, the poll 60, the other five 42 to 56 each. records:measurements/2026-12-22-nrf54l15-turns.md: nRF54L15-PDK, seven compiled programs, code in RRAM behind its cache, switch: 2935 cycles, 1984 of them in the legs, two decisions 846; the rest shows in the worker after the end.").
   idea(name: :interpreter_entry_lean, claim: "With a turn one call, the interpreter's exit and entry, about 175 cycles on the Alif DevKit's HP core, are paid once a turn; reading the three fields of the admitted code without calls takes 10 to 20 cycles off them (records:measurements/2026-12-22-alif-fuel-and-poll.md@1d1c420, option D, an estimate); the same rows before and after settle it",
-       verdict: :untested, evidence: "").
+       verdict: :untested, evidence: "The exit and the entry are now 23 and 54 cycles of a turn end on the Alif DevKit and 48 and 82 on the nRF54L15 (records:measurements/2026-12-22-alif-turns.md, records:measurements/2026-12-22-nrf54l15-turns.md).").
   idea(name: :period_end_kept, claim: "The observation divides the 64-bit clock value by the period at every reading when a period is configured (observe in engine.c); keeping the period's end and comparing with it takes a measurable leg off the end of a turn on a core without a 64-bit divide; a turn's end measured by its legs on the Alif DevKit settles whether the leg shows",
        verdict: :implemented, evidence: "records:measurements/2026-12-22-unread-records-and-periods.md@2e89c74: Alif DevKit-E7 (AE302F80F55D5LE, M55-HP), compiled programs, everything in ITCM and DTCM, tail calls, by block, one app, a period of 1 ms: 68 cycles of a turn's end below 2^32 ticks, 366 past it, 510 past 2^40; the same change as period_end_instead_of_division.").
 }
