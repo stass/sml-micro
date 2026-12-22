@@ -1,0 +1,14 @@
+item(id: :switch_dispatch_extra_jump, title: "The switch loop on the nRF54L15 reaches its jump table through an extra jump", severity: :medium) {
+  tag(name: :hypothesis).
+  idea(name: :dispatch_block_before_table_jump, claim: "A form of the loop's source or a clang option that puts the shared dispatch block in front of the jump table it leads to takes at least 2 points off the engine's overhead at turns of 512 on the nRF54L15; the disassembly and the same programs settle it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    records:measurements/2026-12-22-fuel-tested-at-jumps.md: clang 23 for the M33 ends each step of the switch strategy with a jump to a block of
+    five instructions that ends in a second jump, to the bounds test and the table. With the block
+    moved by hand in the assembly the engine at turns of 512 takes 19.5% over no fuel against 22.3%
+    (three layouts). Ten arrangements of the loop's source and of clang's block placement left the
+    jump where it was. The build without fuel that overheads are taken against has the same jump and
+    carries each step's answer through a register besides: straightened it takes 8.3% fewer cycles,
+    so an overhead taken against it is too low.
+  """).
+}
