@@ -4,18 +4,20 @@ item(id: :functions_as_code_verdicts, title: "Whether the program with functions
     Design 8, "Functions as code", takes every verdict on the program as written and compiles
     the program with functions as code only where the same checks accept it, so the rule is
     an optimization: `@noheap` and the locality rules still refuse a loop that is given a
-    capturing `fn`, although the build makes no closure for it, and combinator expansion
-    stays as the one rule of section 5 under which a `fn` given to a function builds none.
-    The other choice makes the second program the core program of section 5. It accepts
-    more programs (a `@noheap` loop over `List.app` with a capturing `fn`; a `fn` that
-    captures a local value given to a loop) and deletes combinator expansion, which is the
-    same rule for a fixed list. Its cost: a verdict then depends on what declines a function
-    as code, so adding a capture that puts an instance over the limits of a call, or a
-    function past the growth inequality or the cap, turns an accepted `@noheap` function
-    into a refused one, with a diagnostic that has to name the instance. Recommendation:
-    keep the verdicts on the program as written for 0.1, and decide after plan row M7.9c5
-    has counted how often a function is declined on real programs; if that is never, make
-    the second program the only one and delete combinator expansion. Needs fn_as_code_rule.
+    capturing `fn`, although the build makes no closure for it. The other choice makes the
+    second program the core program of section 5. It accepts more programs (a `@noheap`
+    loop over `List.app` with a capturing `fn`; a `fn` that captures a local value given to
+    a loop). Its cost: a verdict then depends on what declines a function as code, so a
+    capture that puts a function past the growth inequality, or an instance over the limits
+    of a call, turns an accepted `@noheap` function into a refused one, with a diagnostic
+    that has to name the instance; and the fallback to the program as written would change
+    verdicts with it. Recommendation: keep the verdicts on the program as written for 0.1,
+    and decide after plan row M7.9c5 has counted how often a function is declined and how
+    often a build falls back on real programs. Whether combinator expansion could then be
+    deleted is a separate decision: section 5 promises that a `fn` given to a function of
+    `Option` or `Result` builds no closure whatever its size, which a rule that can decline
+    does not keep, so that needs its own statement of what replaces the promise. Needs
+    fn_as_code_rule.
     """).
   asks(question: "Should `@noheap` and the locality rules accept a loop given a capturing `fn`, by reading the program with functions as code, at the price of verdicts that change when a function is declined as code? Recommended: not for 0.1; decide from the counts of plan row M7.9c5.").
   needs(on: :fn_as_code_rule).

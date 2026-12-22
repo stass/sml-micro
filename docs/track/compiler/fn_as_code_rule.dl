@@ -9,20 +9,21 @@ item(id: :fn_as_code_rule, title: "A fn handed to a loop is built and called thr
     time, in which monomorphization keys a function instance by the code its parameters are
     given and lowering makes that code known code whose captured leaves are parameters; the
     verdicts stay those of the program as written, and the second program is compiled only
-    where the same checks accept it. Of the seven questions an earlier rule left open
-    (records:reviews/2026-12-22-inlining-design-astra-high-round2.md@b9cd72e): which
-    parameters hold the call's `fn` on every entry is answered by the key, so an exchange is
-    another instance; the constant object of a `fn` that captures nothing, the copy with a
-    new interface and the call that passes a region do not arise, because lowering makes
-    each instance and no pass rewrites one; growth by captured leaves is counted on the
-    program as made, under the inequality of "Inlining"; a capture operand in a guard that
-    passes match compilation's work, like every later bound, sends the build to the program
-    as written; and two applications that share one body are what a nested `fun` already
-    shows, stated in design 17. The rule does not need general_inlining's pass; a function
-    applied at several places is built in place only where that pass copies it.
+    where the same checks and every later bound accept it. Of the seven questions an earlier
+    rule left open (records:reviews/2026-12-22-inlining-design-astra-high-round2.md@b9cd72e):
+    which parameters hold the call's `fn` on every entry is answered by the key, so an
+    exchange is another instance; the constant object of a `fn` that captures nothing, the
+    copy with a new interface and the call that passes a region do not arise, because
+    lowering makes each instance and no pass rewrites one; growth by captured leaves is
+    computed before anything is lowered and held to the inequality of "Inlining"; a capture
+    operand in a guard that passes match compilation's work, like every later bound, sends
+    the build to the program as written; and two applications that share one body are what
+    a nested `fun` already shows, stated in design 17. The rule does not need
+    general_inlining's pass. Counts are taken on the tuning programs of bench/README.md,
+    and the held-out group is judged once, by its mean.
     """).
   idea(name: :fn_given_to_a_copy, claim: "On every platform (counts of steps and closures built), functions as code remove at least half of the measured ceiling in life (39.5%), fannkuch (23.0%), mpuz (21.8%), storage (21.5%), bounce (20.7%) and knuth-bendix (18.5%) and build no closure for a `fn` given as code; steps, calls through a value and closures built with `Keep_closures` and without settle it, split by whether the instance is built in place or makes calls that return", verdict: :untested, evidence: "").
-  idea(name: :fn_through_a_wrapper, claim: "With functions as code, the closure calls left are under 1% of executed steps on every bench/ program but twenty-four, so a function held in a name bound to a composition, one given by a partial application that returns a closure and one in a top-level `val` are not worth a rule; the closure calls left, by where their closure was built, settle it on any platform", verdict: :untested, evidence: "").
-  idea(name: :second_program_always_accepted, claim: "No test or benchmark program is built as written because a check refused its second program: every fallback counted over the differential suite and bench/ is one of the two judgments that decline a part, or none", verdict: :untested, evidence: "").
-  idea(name: :captured_leaves_as_arguments, claim: "An instance that makes calls that return and passes its captured leaves at each runs no more steps than the same loop with `Keep_closures`, on every bench/ program; executed steps of such instances with the switch off and on settle it", verdict: :untested, evidence: "").
+  idea(name: :fn_through_a_wrapper, claim: "With functions as code, the closure calls left are under 1% of executed steps on every tuning program but twenty-four, so a function held in a name, one given by a partial application that returns a closure, one given through an opaque signature and one in a top-level `val` are not worth a rule; the closure calls left, by where their closure was built, settle it on any platform", verdict: :untested, evidence: "").
+  idea(name: :limits_fallback_is_rare, claim: "No test or tuning program is built as written because a check or a bound refused its second program, so declining only what reaches a function over the limits of a call, with a further making, is not worth its rule; the fallbacks counted over the differential suite and the tuning programs, by the check that refused, settle it", verdict: :untested, evidence: "").
+  idea(name: :captured_leaves_as_arguments, claim: "An instance that makes calls that return and passes its captured leaves at each runs no more steps than the same loop with `Keep_closures`, on every tuning program; executed steps of such instances with the switch off and on settle it", verdict: :untested, evidence: "").
 }
