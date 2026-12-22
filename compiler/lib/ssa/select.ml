@@ -73,6 +73,7 @@ let commutative (opcode : Isa.opcode) =
   | Opcode_halt | Opcode_yield | Opcode_enter | Opcode_leave | Opcode_ldw | Opcode_rev | Opcode_rev64
   | Opcode_jeq | Opcode_jlt | Opcode_jeqi | Opcode_jlti | Opcode_addoi
   | Opcode_build | Opcode_buildr | Opcode_put | Opcode_put64 | Opcode_seal
+  | Opcode_putv | Opcode_putz
   | Opcode_shr | Opcode_subo | Opcode_quot | Opcode_rem | Opcode_div | Opcode_mod
   | Opcode_divu | Opcode_remu | Opcode_shl | Opcode_sar | Opcode_shlv | Opcode_shrv
   | Opcode_sarv | Opcode_call | Opcode_tailcall | Opcode_ret | Opcode_lt | Opcode_ltu

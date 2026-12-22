@@ -581,7 +581,12 @@ foreach(seed_case IN ITEMS
     "object|store_mid_collection|test_object|test_step_store_mid_collection|test_object\.c:[0-9]+"
     "object|create_under_build|test_build|test_build_refuses_moves|test_build\.c:[0-9]+"
     "object|build_starts_kept|test_build|test_build_every_length|test_build\.c:[0-9]+"
-    "object|seal_short|test_build|test_build_steps_refused|test_build\.c:[0-9]+")
+    "object|seal_short|test_build|test_build_steps_refused|test_build\.c:[0-9]+"
+    "object|source_kept|test_build|test_step_copy_moved_source|test_build\.c:[0-9]+"
+    "bit_write|start_only|test_build|test_step_bulk_refused|test_build\.c:[0-9]+"
+    "bit_write|last_short|test_build|test_step_bulk_any_pause|test_build\.c:[0-9]+"
+    "steps|resolve_twice|test_build|test_step_bulk_any_pause|test_build\.c:[0-9]+"
+    "steps|chunk_unpaid|test_build|test_step_copy_charge|test_build\.c:[0-9]+")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)
 	list(GET seed_case 1 seed)

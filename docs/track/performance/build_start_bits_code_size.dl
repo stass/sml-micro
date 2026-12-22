@@ -1,0 +1,13 @@
+item(id: :build_start_bits_code_size, title: "The clearing of a build's start bits is compiled into each of its three writes", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    On the Cortex-M55 at RelWithDebInfo object.c is 11,748 bytes without the copy and the zero
+    fill of a build and 13,280 with them: smlm_build_copy() 648 bytes and smlm_build_zeros() 644,
+    beside smlm_build_integer() 562. clear_starts() is inlined with its loop in each.
+    """).
+  idea(name: :clear_starts_once, claim: """
+    clear_starts() that sets whole words of the start map by mask, with no loop over the words of
+    a chunk, brings the three writes below 1,300 bytes on the Cortex-M55 and a chunk's cycles
+    down on a board.
+    """, verdict: :untested, evidence: "").
+}

@@ -114,6 +114,11 @@ chunk_of(const smlm_bit_write_t *write, uint32_t length, chunk_t *chunk)
 #endif
 	chunk->last = left <= limit;
 	chunk->bits = chunk->last ? left : limit;
+#ifdef SMLM_BIT_WRITE_SEED_LAST_SHORT
+	/* The last chunk drops its bits past a whole byte. */
+	if (chunk->last)
+		chunk->bits -= left % 8;
+#endif
 	return (true);
 }
 

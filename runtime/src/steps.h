@@ -435,6 +435,16 @@ take_step(smlm_layout_t layout, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
 	smlm_operands_t o;
 
 	smlm_operands_at(r->code, r->pc, &o);
+#ifdef SMLM_STEPS_SEED_CHUNK_UNPAID
+	/* The seeded fault: a chunk of a copy runs, and is charged after it. */
+	if (op == SMLM_ISA_OPCODE_PUTV) {
+		smlm_step_next_t ran = meaning(r, &o, past(op, &o));
+
+		next = charge(layout, home, r, op, &o);
+		return (next != SMLM_STEP_GO_ON ? next :
+		    step_end(op, r, &o, ran));
+	}
+#endif
 	next = charge(layout, home, r, op, &o);
 	if (next != SMLM_STEP_GO_ON)
 		return (next);
@@ -1398,6 +1408,82 @@ meaning_put64(smlm_hot_t *r, const smlm_operands_t *o,
     uint32_t end SMLM_UNUSED)
 {
 	return (put_integer(r, pair_at(r->slots, o->a), o->b + 1));
+}
+
+/*
+ * The end of a chunk of a bulk write: the operation stays at this PC while it
+ * has a chunk left, so the next step of the process is that chunk at the same
+ * price, and moves the PC to end with its last.  Bounds where the chunk was
+ * refused, having written nothing.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+bulk_step(smlm_hot_t *r, uint32_t end, smlm_bulk_t did)
+{
+	switch (did) {
+	case SMLM_BULK_MORE:
+		return (SMLM_STEP_GO_ON);
+	case SMLM_BULK_DONE:
+		r->pc = end;
+		return (SMLM_STEP_GO_ON);
+	case SMLM_BULK_REFUSED:
+		break;
+	}
+	return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+}
+
+/* The instruction at the PC as the owner of a bulk write. */
+static inline smlm_owner_t
+bulk_owner(const smlm_hot_t *r)
+{
+	return ((smlm_owner_t){ .kind = SMLM_PENDING_BULK_WRITE, .pc = r->pc });
+}
+
+/*
+ * The owner function of a copy into a build, the same lookup as a window
+ * load's (window_owner()) but out of line: the bits that the word owner
+ * names, none for a word that names no string.  Each call is one owner
+ * resolution, counted here.
+ */
+static inline smlm_bit_source_t
+copy_source(smlm_hot_t *r, uint32_t owner)
+{
+	count_owner_resolution(r);
+	return (smlm_string_bits(r->call->objects, owner));
+}
+
+/*
+ * PUTV A: the build's next bits are those of the view in the slots from A,
+ * an owner, a bit offset and a bit length, a chunk a step.  Each chunk
+ * resolves the owner that its slot names in that step, one resolution; a
+ * copy of no bits resolves and tests nothing.  The seeded fault
+ * SMLM_STEPS_SEED_RESOLVE_TWICE resolves it a second time.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_putv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	const uint32_t *view = &r->slots[o->a];
+	smlm_bit_source_t source = { .bytes = NULL, .extent = 0 };
+
+	if (r->call->objects == NULL)
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	if (view[2] != 0)
+		source = copy_source(r, view[0]);
+#ifdef SMLM_STEPS_SEED_RESOLVE_TWICE
+	if (view[2] != 0)
+		source = copy_source(r, view[0]);
+#endif
+	return (bulk_step(r, end, smlm_build_copy(r->call->objects,
+	    bulk_owner(r), source, view[1], view[2])));
+}
+
+/* PUTZ A: the build's next bits are as many zeros as A counts, a chunk a step. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_putz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	if (r->call->objects == NULL)
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (bulk_step(r, end, smlm_build_zeros(r->call->objects,
+	    bulk_owner(r), r->slots[o->a])));
 }
 
 /*

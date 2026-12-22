@@ -188,20 +188,36 @@ typedef enum hand_over {
 
 /*
  * The one pending operation of the process, which owner began: none while
- * owner.kind is PENDING_NONE; a construction, creation, under way; or a
- * collection, collection.  A collection whose hands_over is not
- * HANDS_NOTHING carries in creation the figures that its collection point
- * validated, all but their place (at), which the collection's end gives as
- * it makes that construction pending or opens that build.  Being one slot,
- * a construction and a collection are never under way at once.
+ * owner.kind is PENDING_NONE; a construction, creation, under way; a bulk
+ * write, bulk, with a chunk left; or a collection, collection.  A collection
+ * whose hands_over is not HANDS_NOTHING carries in creation the figures that
+ * its collection point validated, all but their place (at), which the
+ * collection's end gives as it makes that construction pending or opens that
+ * build.  Being one slot, no two of them are ever under way at once.
  */
 typedef struct pending pending_t;
+
+/*
+ * The figures of a bulk write that its first chunk took, in bits: its length
+ * and where in its source it begins, 0 for a fill.  How far it has come is
+ * the build's (smlm_bit_write_t).
+ */
+typedef struct bulk bulk_t;
+
+struct bulk {
+	uint32_t	offset;
+	uint32_t	length;
+};
 
 struct pending {
 	smlm_owner_t	owner;
 	hand_over_t	hands_over;
 	creation_t	creation;
 	collection_t	collection;
+	bulk_t		bulk;
+#ifdef SMLM_OBJECT_SEED_SOURCE_KEPT
+	smlm_bit_source_t source;
+#endif
 };
 
 /* The kind of the pending operation while none is pending. */

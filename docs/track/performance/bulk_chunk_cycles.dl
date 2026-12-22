@@ -5,7 +5,9 @@ item(id: :bulk_chunk_cycles, title: "The chunk of a bit copy and a zero fill is 
     whose source and destination start at different bits of a byte shifts each byte into place,
     one at a time (runtime/src/bit_write.c, copy_bytes()), and an aligned one is a memcpy. The
     price of a chunk has to cover the worst alignment on every measured board, so the shifted
-    loop sets it. M7.5d gives the price provisionally.
+    loop sets it. The rows PUTV and PUTZ of spec/isa pay 12 and 8 a chunk, a unit a word as a
+    creation pays and for the copy 4 for finding its source and its tests: provisional, and by
+    count of work alone. A chunk also clears the start bits of up to 9 words.
     """).
   idea(name: :shift_by_words, claim: "A shifted copy that moves a word at a time costs less than half the cycles of the byte loop on a Cortex-M55 and a Cortex-M0+, enough to lower the price of a chunk or lengthen it: settled by the cycles of one unaligned chunk of each on the boards",
        verdict: :untested, evidence: "").

@@ -1262,6 +1262,7 @@ mostly_ends(uint32_t op)
 	    op == SMLM_ISA_OPCODE_LDW || op == SMLM_ISA_OPCODE_LEAVE ||
 	    op == SMLM_ISA_OPCODE_BUILD || op == SMLM_ISA_OPCODE_BUILDR ||
 	    op == SMLM_ISA_OPCODE_PUT || op == SMLM_ISA_OPCODE_PUT64 ||
+	    op == SMLM_ISA_OPCODE_PUTV || op == SMLM_ISA_OPCODE_PUTZ ||
 	    op == SMLM_ISA_OPCODE_SEAL || op == SMLM_ISA_OPCODE_TAG);
 }
 

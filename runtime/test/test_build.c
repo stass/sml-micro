@@ -65,7 +65,9 @@ enum {
 	/* The words of a string before its bytes: its header and count. */
 	HEAD_WORDS = 2,
 	/* The bytes of the largest value a case builds. */
-	VALUE_BYTES = 64,
+	VALUE_BYTES = 80,
+	/* The bytes of the constant that a copy reads. */
+	SOURCE_BYTES = 40,
 };
 
 #define	BYTES	smlm_shape_id(SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING)
@@ -87,6 +89,8 @@ struct fixture {
 	uint8_t			*scratch;
 	uint8_t			 table[4 * FUNCTIONS];
 	uint8_t			 shapes[SHAPE_BYTES];
+	uint8_t			 constants[4 * HEAD_WORDS + SOURCE_BYTES];
+	uint32_t		 starts[1];
 	/* Where function 1 begins; 0 while there is none. */
 	uint32_t		 second;
 	smlm_process_storage_t	 process_storage;
@@ -188,6 +192,40 @@ shape_section(uint8_t *s)
 	return (at + 4);
 }
 
+/* Bit i of the string that a copy reads. */
+static uint32_t
+source_bit(uint32_t i)
+{
+	return ((0x35 + 0x4F * (i / 8)) >> (7 - i % 8) & 1);
+}
+
+/* Word i of that string's payload: its four bytes, the first the highest. */
+static uint32_t
+source_word(uint32_t i)
+{
+	uint32_t word = 0;
+
+	for (uint32_t b = 0; b < 32; b++)
+		word = word << 1 | source_bit(32 * i + b);
+	return (word);
+}
+
+/*
+ * The constant section: a byte string of SOURCE_BYTES bytes, the first bits
+ * that a copy reads, its reference the word of offset 0.
+ */
+static void
+constant_section(uint8_t *s)
+{
+	smlm_header_t header = { .raw = 0 };
+
+	(void)smlm_header_make(BYTES, 1 + SOURCE_BYTES / 4, &header);
+	put_le(s, header.raw);
+	put_le(s + 4, SOURCE_BYTES);
+	for (uint32_t i = 0; i < SOURCE_BYTES / 4; i++)
+		put_le(s + 8 + 4 * i, __builtin_bswap32(source_word(i)));
+}
+
 /* The next instruction is a collection point whose live slots are roots. */
 static void
 emit_map(fixture_t *f, uint32_t roots)
@@ -219,12 +257,16 @@ admit(smlm_unit_t *unit, fixture_t *f, uint32_t noise)
 	put_le(f->table + 4, image_field(SMLM_IMAGE_WORD_FIELD_ENTRY,
 	    f->second) | image_field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT,
 	    SLOTS - 1));
+	constant_section(f->constants);
 	sections = (smlm_sections_t){
 		.table = f->table, .table_bytes = f->second > 0 ? 8 : 4,
 		.shapes = f->shapes, .shapes_bytes = shape_section(f->shapes),
 		.code = f->code_bytes,
 		.code_bytes = f->units * SMLM_ISA_CODE_UNIT_BYTES,
 		.root_maps = f->maps, .root_maps_bytes = 8 * f->map_count,
+		.constants = f->constants,
+		.constants_bytes = sizeof(f->constants),
+		.starts = f->starts, .start_words = 1,
 	};
 	scratch_bytes = smlm_admission_scratch_bytes(sections.code_bytes);
 	f->scratch = smlm_unit_alloc(scratch_bytes);
@@ -945,6 +987,9 @@ test_step_build_faults(smlm_unit_t *unit)
 		{ 1, false, SMLM_ISA_OPCODE_PUT, 0, SMLM_ISA_FAULT_BOUNDS },
 		{ 1, false, SMLM_ISA_OPCODE_PUT64, 63, SMLM_ISA_FAULT_BOUNDS },
 		{ 1, false, SMLM_ISA_OPCODE_SEAL, 0, SMLM_ISA_FAULT_BOUNDS },
+		{ 0, false, SMLM_ISA_OPCODE_PUTV, 0, SMLM_ISA_FAULT_BOUNDS },
+		{ 0, false, SMLM_ISA_OPCODE_PUTZ, 0, SMLM_ISA_FAULT_BOUNDS },
+		{ 1, false, SMLM_ISA_OPCODE_PUTZ, 0, SMLM_ISA_FAULT_BOUNDS },
 		{ 16, true, SMLM_ISA_OPCODE_PUT, 16, SMLM_ISA_FAULT_BOUNDS },
 		{ 0, true, SMLM_ISA_OPCODE_PUT, 0, SMLM_ISA_FAULT_BOUNDS },
 		{ 40, true, SMLM_ISA_OPCODE_PUT64, 40, SMLM_ISA_FAULT_BOUNDS },
@@ -1026,12 +1071,642 @@ test_step_objects_under_build(smlm_unit_t *unit)
 	}
 }
 
+/* A build of a few bits, a copy of a view and a fill with zeros. */
+typedef struct bulk_case bulk_case_t;
+
+struct bulk_case {
+	uint32_t	lead;
+	uint32_t	offset;
+	uint32_t	length;
+	uint32_t	zeros;
+};
+
+/* Where the source of a copy is made, behind a dead string of three words. */
+#define	SOURCE_AT	(HEAP_AT + 3)
+
+/* Where the program of a bulk case has its two bulk writes. */
+typedef struct bulk_program bulk_program_t;
+
+struct bulk_program {
+	uint32_t	copy;
+	uint32_t	zeros;
+};
+
+/*
+ * Seals a build in the heap of the first bits source bits, of shape, *word its
+ * reference.
+ */
+static void
+heap_source(smlm_unit_t *unit, fixture_t *f, smlm_shape_id_t shape,
+    uint32_t bits, uint32_t *word)
+{
+	smlm_object_t o = { .at = 0 };
+	uint32_t sealed;
+
+	SMLM_CHECK(unit, begin(f, SMLM_SPACE_HEAP, shape, (int32_t)bits) ==
+	    SMLM_CREATE_STARTED);
+	for (uint32_t i = 0; i < bits; i++)
+		SMLM_CHECK(unit, smlm_build_integer(f->objects, source_bit(i),
+		    1));
+	SMLM_CHECK(unit, smlm_build_seal(f->objects, &o, &sealed));
+	*word = smlm_object_word(&o);
+}
+
+/* The steps that a bulk write of bits bits takes. */
+static uint32_t
+chunks_of(uint32_t bits)
+{
+	return (bits == 0 ? 1 : (bits - 1) / SMLM_BULK_CHUNK_BITS + 1);
+}
+
+static uint32_t
+cost_of(smlm_isa_opcode_t op)
+{
+	smlm_isa_opcode_info_t info = { .cost = 0 };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+	return ((uint32_t)info.cost);
+}
+
+/*
+ * The program that builds c by reserve with room for total bits: its lead is
+ * the low bits of c->zeros, its view names the owner word owner, and the
+ * sealed view comes back in slots 5 to 7.
+ */
+static bulk_program_t
+emit_bulk(fixture_t *f, smlm_isa_opcode_t reserve, uint32_t owner,
+    const bulk_case_t *c, uint32_t total)
+{
+	bulk_program_t at;
+
+	emit_word(f, 0, total);
+	emit_word(f, 1, owner);
+	emit_word(f, 2, c->offset);
+	emit_word(f, 3, c->length);
+	emit_word(f, 4, c->zeros);
+	if (reserve == SMLM_ISA_OPCODE_BUILD)
+		emit_map(f, 1u << 1);
+	emit(f, reserve, 0, BITS.raw);
+	if (c->lead > 0)
+		emit(f, SMLM_ISA_OPCODE_PUT, 4, c->lead - 1);
+	at.copy = f->units;
+	emit(f, SMLM_ISA_OPCODE_PUTV, 1, 0);
+	at.zeros = f->units;
+	emit(f, SMLM_ISA_OPCODE_PUTZ, 4, 0);
+	emit(f, SMLM_ISA_OPCODE_SEAL, 5, 0);
+	return (at);
+}
+
+/* Binds f's object memory to a new region state, both spaces empty. */
+static void
+bind(fixture_t *f)
+{
+	f->regions = smlm_regions_init(&f->region_storage, UINT32_MAX);
+	smlm_objects_bind(f->objects, f->code, f->regions);
+}
+
+/*
+ * Builds c, its source ending where its owner does, in one configuration.
+ * With no fuel to begin with it stops before every step; otherwise it is
+ * given what that run spent but the last step's, and stops once.  The steps
+ * and the resolutions of an owner follow from the lengths alone, and the
+ * value is the model's.  *spent is the fuel spent after the first stop.
+ */
+static void
+run_bulk(smlm_unit_t *unit, const bulk_case_t *c, uint32_t s,
+    smlm_dispatch_t strategy, uint32_t noise, bool always, uint32_t fuel,
+    uint32_t *spent)
+{
+	const uint32_t total = c->lead + c->length + c->zeros;
+	fixture_t *f = smlm_unit_alloc(sizeof(*f));
+	uint8_t model[VALUE_BYTES] = { 0 };
+	uint32_t given = 0, copies = 0, fills = 0, stops = 0;
+	uint32_t source, dest = 0;
+	uint64_t resolutions = 0;
+	bulk_program_t at;
+	smlm_process_t *process;
+	smlm_call_work_t work;
+	smlm_call_t call;
+
+	*spent = 0;
+	memset(f, 0, sizeof(*f));
+	at = emit_bulk(f, reserves[s], 4 * SOURCE_AT, c, total);
+	admit(unit, f, noise);
+	bind(f);
+	heap_word(unit, f, 0xDEADDEAD, &source);
+	heap_source(unit, f, BITS, c->offset + c->length, &source);
+	SMLM_CHECK(unit, source == 4 * SOURCE_AT);
+	if (always)
+		smlm_objects_collect_always(f->objects);
+	process = start(unit, f, f->objects);
+	call = smlm_interpret_by(strategy, process, smlm_fuel(fuel),
+	    &smlm_unstopped, &work, NULL);
+	resolutions += work.owner_resolutions;
+	while (call.result == SMLM_ISA_RESULT_OUT_OF_FUEL) {
+		uint32_t pc = smlm_process_pc(process).raw;
+
+		stops++;
+		if (pc == at.copy) {
+			copies++;
+			SMLM_CHECK(unit, call.needed.raw ==
+			    cost_of(SMLM_ISA_OPCODE_PUTV));
+		}
+		if (pc == at.zeros) {
+			fills++;
+			SMLM_CHECK(unit, call.needed.raw ==
+			    cost_of(SMLM_ISA_OPCODE_PUTZ));
+		}
+		if (smlm_build_open(f->objects)) {
+			if (dest == 0)
+				dest = smlm_frontier(f->objects, spaces[s]);
+			SMLM_CHECK(unit, smlm_frontier(f->objects,
+			    spaces[s]) == dest);
+		}
+		*spent += call.needed.raw;
+		call = smlm_interpret_by(strategy, process, call.needed,
+		    &smlm_unstopped, &work, NULL);
+		resolutions += work.owner_resolutions;
+	}
+	model_append(model, &given, c->zeros, c->lead);
+	for (uint32_t i = 0; i < c->length; i++)
+		model_append(model, &given, source_bit(c->offset + i), 1);
+	given += c->zeros;
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED);
+	SMLM_CHECK(unit, resolutions ==
+	    (c->length == 0 ? 0 : chunks_of(c->length)));
+	if (fuel == 0)
+		SMLM_CHECK(unit, copies == chunks_of(c->length) &&
+		    fills == chunks_of(c->zeros));
+	else
+		SMLM_CHECK(unit, stops == 1);
+	SMLM_CHECK(unit, f->stack[6] == 0 && f->stack[7] == given &&
+	    given == total && (dest == 0 || f->stack[5] == 4 * dest));
+	SMLM_CHECK(unit, is_string(f, spaces[s], f->stack[5] / 4, BITS, model,
+	    given));
+	release(f);
+}
+
+/*
+ * Nine builds whose copies and fills are of no bits, of a chunk, of a bit more
+ * and of several, each at one place in a byte of its source and of its
+ * destination: a build stopped at every step boundary gives the value and
+ * spends the fuel of the one that is not, over storage of zeros and of ones,
+ * into the region and into the heap, whose reserve collects.
+ */
+static void
+test_step_bulk_any_pause(smlm_unit_t *unit)
+{
+	static const bulk_case_t bulks[] = {
+		{ 1, 0, 0, 0 }, { 3, 1, 256, 256 }, { 8, 0, 257, 1 },
+		{ 5, 3, 530, 7 }, { 7, 8, 512, 3 }, { 2, 5, 31, 513 },
+		{ 4, 7, 0, 540 }, { 6, 2, 5, 0 }, { 0, 4, 255, 257 },
+	};
+
+	for (size_t i = 0; i < sizeof(bulks) / sizeof(bulks[0]); i++)
+		for (uint32_t c = 0; c < 24; c++) {
+			uint32_t noise = (c & 4) != 0 ? UINT32_MAX : 0;
+			bool always = (c & 2) != 0;
+			smlm_dispatch_t strategy = strategies[c / 8];
+			uint32_t spent, last;
+
+			run_bulk(unit, &bulks[i], c & 1, strategy, noise,
+			    always, 0, &spent);
+			SMLM_CHECK(unit, spent > 1);
+			run_bulk(unit, &bulks[i], c & 1, strategy, noise,
+			    always, spent - 1, &last);
+			SMLM_CHECK(unit, last == 1);
+		}
+}
+
+/*
+ * Runs process one step at a time to its at-th stop at pc, or to its end;
+ * the fuel of its next step in *needed.
+ */
+static void
+step_to(smlm_unit_t *unit, smlm_process_t *process, smlm_dispatch_t strategy,
+    uint32_t pc, uint32_t at, smlm_fuel_t *needed)
+{
+	smlm_call_work_t work;
+	smlm_call_t call = { .result = SMLM_ISA_RESULT_OUT_OF_FUEL };
+
+	*needed = smlm_fuel(0);
+	while (at > 0) {
+		call = smlm_interpret_by(strategy, process, *needed,
+		    &smlm_unstopped, &work, NULL);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL);
+		*needed = call.needed;
+		if (smlm_process_pc(process).raw == pc)
+			at--;
+	}
+}
+
+/*
+ * A copy stopped between two chunks whose source is then somewhere else, its
+ * old words overwritten and its slot naming the new place, as a collection
+ * would leave them: the next chunk reads it there.
+ */
+static void
+test_step_copy_moved_source(smlm_unit_t *unit)
+{
+	const bulk_case_t c = { 0, 0, 300, 0 };
+
+	for (size_t d = 0; d < sizeof(strategies) / sizeof(strategies[0]);
+	    d++) {
+		fixture_t *f = smlm_unit_alloc(sizeof(*f));
+		uint8_t model[VALUE_BYTES] = { 0 };
+		uint32_t given = 0, source, moved;
+		bulk_program_t at;
+		smlm_process_t *process;
+		smlm_call_work_t work;
+		smlm_fuel_t needed;
+		smlm_call_t call;
+
+		memset(f, 0, sizeof(*f));
+		at = emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, 4 * HEAP_AT, &c, 300);
+		admit(unit, f, UINT32_MAX);
+		bind(f);
+		heap_source(unit, f, BITS, 300, &source);
+		SMLM_CHECK(unit, source == 4 * HEAP_AT);
+		heap_source(unit, f, BITS, 300, &moved);
+		process = start(unit, f, f->objects);
+		step_to(unit, process, strategies[d], at.copy, 2, &needed);
+		for (uint32_t w = HEAP_AT; w < moved / 4; w++)
+			f->block[w] = 0;
+		f->stack[1] = moved;
+		call = smlm_interpret_by(strategies[d], process,
+		    smlm_fuel(1000), &smlm_unstopped, &work, NULL);
+		for (uint32_t i = 0; i < 300; i++)
+			model_append(model, &given, source_bit(i), 1);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED);
+		SMLM_CHECK(unit, is_string(f, SMLM_SPACE_SCRATCH, SCRATCH_AT,
+		    BITS, model, 300));
+		release(f);
+	}
+}
+
+/*
+ * One unit of fuel below the price of a chunk, the first or a later one, no
+ * bit of it is written: the call ends out of fuel, needing the price, with
+ * the process and its block as they were.
+ */
+static void
+test_step_copy_charge(smlm_unit_t *unit)
+{
+	const bulk_case_t c = { 0, 0, 600, 0 };
+
+	for (uint32_t i = 0; i < 9; i++) {
+		fixture_t *f = smlm_unit_alloc(sizeof(*f));
+		uint32_t before[BLOCK_WORDS], source;
+		bulk_program_t at;
+		smlm_process_t *process;
+		smlm_call_work_t work;
+		smlm_fuel_t price;
+		smlm_call_t call;
+
+		memset(f, 0, sizeof(*f));
+		at = emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, 4 * HEAP_AT, &c, 600);
+		admit(unit, f, 0);
+		bind(f);
+		heap_source(unit, f, BITS, 600, &source);
+		process = start(unit, f, f->objects);
+		step_to(unit, process, strategies[i % 3], at.copy, i / 3 + 1,
+		    &price);
+		memcpy(before, f->block, sizeof(before));
+		call = smlm_interpret_by(strategies[i % 3], process,
+		    smlm_fuel(price.raw - 1), &smlm_unstopped, &work, NULL);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+		    call.needed.raw == price.raw &&
+		    smlm_process_pc(process).raw == at.copy);
+		SMLM_CHECK(unit, memcmp(before, f->block, sizeof(before)) == 0);
+		call = smlm_interpret_by(strategies[i % 3], process, price,
+		    &smlm_unstopped, &work, NULL);
+		SMLM_CHECK(unit, memcmp(before, f->block, sizeof(before)) != 0);
+		SMLM_CHECK(unit, smlm_process_pc(process).raw ==
+		    (i / 3 == 2 ? at.zeros : at.copy));
+		release(f);
+	}
+}
+
+/*
+ * A copy whose owner holds 300 bits, or is no string, and that would read
+ * past it or write past the build: Bounds at the chunk that would, the
+ * chunks before it written and nothing by it, no value published.  The same
+ * lengths as fills fault at their first chunk where they pass the build.
+ */
+static void
+test_step_bulk_refused(smlm_unit_t *unit)
+{
+	const uint32_t string = 4 * HEAP_AT;
+	const struct {
+		uint32_t	owner, offset, length, room, chunk;
+	} copies[] = {
+		{ string, 0, 301, 320, 2 }, { string, 0, 600, 600, 2 },
+		{ string, 45, 256, 256, 1 }, { string, 300, 1, 1, 1 },
+		{ string, UINT32_MAX - 7, 8, 8, 1 },
+		{ string, UINT32_MAX, 2, 2, 1 }, { 0, 0, 8, 8, 1 },
+		{ string + 4, 0, 8, 8, 1 }, { 4 * SCRATCH_AT, 0, 8, 8, 1 },
+		{ UINT32_MAX, 0, 8, 8, 1 }, { string, 0, 9, 8, 1 },
+		{ string, 0, 257, 256, 1 }, { string, 0, UINT32_MAX, 600, 1 },
+		{ string, 0, UINT32_C(1) << 31, 0, 1 },
+	};
+
+	for (size_t i = 0; i < 6 * sizeof(copies) / sizeof(copies[0]); i++) {
+		const bool fill = i % 2 != 0;
+		const smlm_dispatch_t strategy = strategies[i / 2 % 3];
+		const size_t k = i / 6;
+		bulk_case_t c = { .offset = copies[k].offset,
+		    .length = fill ? 0 : copies[k].length,
+		    .zeros = fill ? copies[k].length : 0 };
+		uint32_t before[BLOCK_WORDS], pc, source;
+		smlm_fuel_t needed;
+		fixture_t *f;
+		bulk_program_t at;
+		smlm_process_t *process;
+		smlm_call_work_t work;
+		smlm_call_t call;
+
+		if (fill && copies[k].length <= copies[k].room)
+			continue;
+		f = smlm_unit_alloc(sizeof(*f));
+		memset(f, 0, sizeof(*f));
+		at = emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, copies[k].owner, &c,
+		    copies[k].room);
+		admit(unit, f, UINT32_MAX);
+		bind(f);
+		heap_source(unit, f, BITS, 300, &source);
+		process = start(unit, f, f->objects);
+		pc = fill ? at.zeros : at.copy;
+		step_to(unit, process, strategy, pc, copies[k].chunk, &needed);
+		memcpy(before, f->block, sizeof(before));
+		call = smlm_interpret_by(strategy, process, needed,
+		    &smlm_unstopped, &work, NULL);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_FAULTED &&
+		    call.fault == SMLM_ISA_FAULT_BOUNDS &&
+		    smlm_process_pc(process).raw == pc);
+		SMLM_CHECK(unit, memcmp(before, f->block, sizeof(before)) == 0);
+		SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) ==
+		    SCRATCH_AT);
+		release(f);
+	}
+}
+
+/* A copy of no bits reads nothing, whatever its view names. */
+static void
+test_step_copy_empty(smlm_unit_t *unit)
+{
+	const bulk_case_t c = { 3, UINT32_MAX, 0, 5 };
+	const uint8_t model[4] = { 0xA0 };
+
+	for (size_t d = 0; d < sizeof(strategies) / sizeof(strategies[0]);
+	    d++) {
+		fixture_t *f = smlm_unit_alloc(sizeof(*f));
+		smlm_call_work_t work;
+		smlm_call_t call;
+
+		memset(f, 0, sizeof(*f));
+		(void)emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, UINT32_MAX, &c, 8);
+		admit(unit, f, UINT32_MAX);
+		call = smlm_interpret_by(strategies[d],
+		    start(unit, f, f->objects), smlm_fuel(1000),
+		    &smlm_unstopped, &work, NULL);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+		    work.owner_resolutions == 0);
+		SMLM_CHECK(unit, is_string(f, SMLM_SPACE_SCRATCH, SCRATCH_AT,
+		    BITS, model, 8));
+		release(f);
+	}
+}
+
+/*
+ * A copy reads a byte string of the heap, a constant and a string of the
+ * region it builds in as it reads a bit string of the heap, and none past the
+ * last bit of its bytes.
+ */
+static void
+test_step_copy_sources(smlm_unit_t *unit)
+{
+	/* Of the 320 bits of the first two, and the 64 of the third. */
+	const bulk_case_t inside = { 2, 20, 300, 0 }, past = { 2, 21, 300, 0 };
+
+	for (uint32_t i = 0; i < 15; i++) {
+		fixture_t *f = smlm_unit_alloc(sizeof(*f));
+		uint8_t model[VALUE_BYTES] = { 0 };
+		uint32_t given = 0, first = 20, dest = SCRATCH_AT, source;
+		bool fits = i / 3 % 2 == 0;
+		smlm_call_work_t work;
+		smlm_call_t call;
+
+		memset(f, 0, sizeof(*f));
+		if (i < 12) {
+			(void)emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, i < 6 ?
+			    4 * HEAP_AT : UINT32_C(1) <<
+			    SMLM_IMAGE_IMAGE_REFERENCE_BIT,
+			    fits ? &inside : &past, 302);
+			model_append(model, &given, 0, 2);
+		} else {
+			emit_word(f, 0, 64);
+			emit_word(f, 6, source_word(1));
+			emit_word(f, 7, source_word(0));
+			emit(f, SMLM_ISA_OPCODE_BUILDR, 0, BYTES.raw);
+			emit(f, SMLM_ISA_OPCODE_PUT64, 6, 63);
+			emit(f, SMLM_ISA_OPCODE_SEAL, 1, 0);
+			emit(f, SMLM_ISA_OPCODE_BUILDR, 0, BITS.raw);
+			emit(f, SMLM_ISA_OPCODE_PUTV, 1, 0);
+			emit(f, SMLM_ISA_OPCODE_SEAL, 5, 0);
+			first = 0;
+			dest = SCRATCH_AT + HEAD_WORDS + 2;
+		}
+		admit(unit, f, UINT32_MAX);
+		bind(f);
+		heap_source(unit, f, BYTES, SOURCE_BYTES * 8, &source);
+		call = smlm_interpret_by(strategies[i % 3],
+		    start(unit, f, f->objects), smlm_fuel(1000),
+		    &smlm_unstopped, &work, NULL);
+		if (i < 12 && !fits) {
+			SMLM_CHECK(unit, call.result ==
+			    SMLM_ISA_RESULT_FAULTED &&
+			    call.fault == SMLM_ISA_FAULT_BOUNDS);
+			release(f);
+			continue;
+		}
+		for (uint32_t b = 0; b < (i < 12 ? 300 : 64); b++)
+			model_append(model, &given, source_bit(first + b), 1);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+		    f->stack[5] == 4 * dest);
+		SMLM_CHECK(unit, is_string(f, SMLM_SPACE_SCRATCH, dest, BITS,
+		    model, given));
+		release(f);
+	}
+}
+
+/*
+ * A stop asked for in the middle of a copy is answered between two chunks,
+ * the build open, and the next call goes on to the value.
+ */
+static void
+test_step_copy_stopped(smlm_unit_t *unit)
+{
+	static const _Atomic uint32_t raised = 1;
+	const smlm_stop_reader_t stop = { .flag_only = &raised };
+	const bulk_case_t c = { 0, 0, 600, 0 };
+
+	for (size_t d = 0; d < sizeof(strategies) / sizeof(strategies[0]);
+	    d++) {
+		fixture_t *f = smlm_unit_alloc(sizeof(*f));
+		uint8_t model[VALUE_BYTES] = { 0 };
+		uint32_t given = 0, source;
+		bulk_program_t at;
+		smlm_process_t *process;
+		smlm_call_work_t work;
+		smlm_fuel_t needed;
+		smlm_call_t call;
+
+		memset(f, 0, sizeof(*f));
+		at = emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, 4 * HEAP_AT, &c, 600);
+		admit(unit, f, UINT32_MAX);
+		bind(f);
+		heap_source(unit, f, BITS, 600, &source);
+		process = start(unit, f, f->objects);
+		step_to(unit, process, strategies[d], at.copy, 1, &needed);
+		call = smlm_interpret_by(strategies[d], process,
+		    smlm_fuel(1000), &stop, &work, NULL);
+		/* A window holds two of the three chunks. */
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_STOPPED &&
+		    smlm_process_pc(process).raw == at.copy &&
+		    work.owner_resolutions == 2 && smlm_build_open(f->objects));
+		call = smlm_interpret_by(strategies[d], process,
+		    smlm_fuel(1000), &smlm_unstopped, &work, NULL);
+		for (uint32_t i = 0; i < 600; i++)
+			model_append(model, &given, source_bit(i), 1);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+		    work.owner_resolutions == 1);
+		SMLM_CHECK(unit, is_string(f, SMLM_SPACE_SCRATCH, SCRATCH_AT,
+		    BITS, model, 600));
+		release(f);
+	}
+}
+
+/*
+ * A bulk write left pending under another PC, which no program brings about:
+ * the copy that finds it writes nothing and faults with Bounds.
+ */
+static void
+test_step_bulk_other_owner(smlm_unit_t *unit)
+{
+	const smlm_owner_t other = { .kind = SMLM_PENDING_BULK_WRITE, .pc = 0 };
+	const bulk_case_t c = { 0, 0, 300, 300 };
+
+	for (size_t d = 0; d < sizeof(strategies) / sizeof(strategies[0]);
+	    d++) {
+		fixture_t *f = smlm_unit_alloc(sizeof(*f));
+		uint32_t before[BLOCK_WORDS], source;
+		bulk_program_t at;
+		smlm_process_t *process;
+		smlm_call_work_t work;
+		smlm_fuel_t needed;
+		smlm_call_t call;
+
+		memset(f, 0, sizeof(*f));
+		at = emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, 4 * HEAP_AT, &c, 600);
+		admit(unit, f, UINT32_MAX);
+		bind(f);
+		heap_source(unit, f, BITS, 300, &source);
+		process = start(unit, f, f->objects);
+		step_to(unit, process, strategies[d], at.copy, 1, &needed);
+		SMLM_CHECK(unit, smlm_build_zeros(f->objects, other, 300) ==
+		    SMLM_BULK_MORE);
+		memcpy(before, f->block, sizeof(before));
+		call = smlm_interpret_by(strategies[d], process, needed,
+		    &smlm_unstopped, &work, NULL);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_FAULTED &&
+		    call.fault == SMLM_ISA_FAULT_BOUNDS &&
+		    memcmp(before, f->block, sizeof(before)) == 0);
+		release(f);
+	}
+}
+
+/*
+ * Between two chunks a bulk write is the pending operation: a write of
+ * another instruction, a seal and every request that would move a frontier
+ * are refused, changing nothing, and its own instruction goes on with the
+ * length and offset of its first chunk.  A process that ends there leaves
+ * the next one no build and nothing pending.
+ */
+static void
+test_build_bulk_pending(smlm_unit_t *unit)
+{
+	const smlm_owner_t mine = { .kind = SMLM_PENDING_BULK_WRITE, .pc = 7 };
+	const smlm_owner_t other = { .kind = SMLM_PENDING_BULK_WRITE,
+	    .pc = 9 };
+	const smlm_owner_t creation = { .kind = SMLM_PENDING_CREATION,
+	    .pc = 7 };
+	fixture_t *f = interface_fixture(unit, UINT32_MAX);
+	uint8_t bytes[VALUE_BYTES] = { 0 }, model[VALUE_BYTES] = { 0 };
+	const smlm_bit_source_t source = { .bytes = bytes, .extent = 600 };
+	uint32_t before[BLOCK_WORDS], read = 0, given = 0, sealed;
+	smlm_object_t o;
+
+	for (uint32_t i = 0; i < 600; i++)
+		model_append(bytes, &read, source_bit(i), 1);
+	SMLM_CHECK(unit, smlm_build_copy(f->objects, mine, source, 0, 0) ==
+	    SMLM_BULK_REFUSED &&
+	    smlm_build_zeros(f->objects, mine, 0) == SMLM_BULK_REFUSED);
+	SMLM_CHECK(unit, begin(f, SMLM_SPACE_SCRATCH, BITS, 560) ==
+	    SMLM_CREATE_STARTED);
+	SMLM_CHECK(unit, smlm_build_copy(f->objects, mine, source, 3, 300) ==
+	    SMLM_BULK_MORE);
+	memcpy(before, f->block, sizeof(before));
+	/* The word of a source that is gone: refused, and the operation stays. */
+	SMLM_CHECK(unit, smlm_build_copy(f->objects, mine,
+	    (smlm_bit_source_t){ .bytes = NULL }, 3, 300) == SMLM_BULK_REFUSED);
+	SMLM_CHECK(unit, smlm_build_copy(f->objects, other, source, 3, 300) ==
+	    SMLM_BULK_REFUSED &&
+	    smlm_build_copy(f->objects, creation, source, 3, 300) ==
+	    SMLM_BULK_REFUSED &&
+	    smlm_build_zeros(f->objects, other, 300) == SMLM_BULK_REFUSED);
+	SMLM_CHECK(unit, !smlm_build_integer(f->objects, 1, 1) &&
+	    !smlm_build_seal(f->objects, &o, &sealed));
+	SMLM_CHECK(unit, begin(f, SMLM_SPACE_HEAP, BITS, 8) ==
+	    SMLM_CREATE_BUSY &&
+	    smlm_region_enter(f->regions, 8) == SMLM_REGION_REFUSED);
+	SMLM_CHECK(unit, memcmp(before, f->block, sizeof(before)) == 0);
+	SMLM_CHECK(unit, smlm_build_copy(f->objects, mine, source, 0, 0) ==
+	    SMLM_BULK_DONE);
+	SMLM_CHECK(unit, smlm_build_zeros(f->objects, other, 260) ==
+	    SMLM_BULK_MORE &&
+	    smlm_build_zeros(f->objects, other, 260) == SMLM_BULK_DONE);
+	for (uint32_t i = 0; i < 300; i++)
+		model_append(model, &given, source_bit(3 + i), 1);
+	SMLM_CHECK(unit, smlm_build_seal(f->objects, &o, &sealed) &&
+	    is_string(f, SMLM_SPACE_SCRATCH, SCRATCH_AT, BITS, model, 560));
+
+	bind(f);
+	SMLM_CHECK(unit, begin(f, SMLM_SPACE_SCRATCH, BITS, 560) ==
+	    SMLM_CREATE_STARTED &&
+	    smlm_build_zeros(f->objects, mine, 560) == SMLM_BULK_MORE);
+	bind(f);
+	SMLM_CHECK(unit, !smlm_build_open(f->objects) &&
+	    begin(f, SMLM_SPACE_HEAP, BITS, 8) == SMLM_CREATE_STARTED &&
+	    smlm_build_zeros(f->objects, other, 8) == SMLM_BULK_DONE &&
+	    smlm_build_seal(f->objects, &o, &sealed));
+	release(f);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_build_any_pause),
 	SMLM_UNIT_CASE(test_step_build_collects_live),
 	SMLM_UNIT_CASE(test_step_refused_under_build),
 	SMLM_UNIT_CASE(test_step_build_faults),
 	SMLM_UNIT_CASE(test_step_objects_under_build),
+	SMLM_UNIT_CASE(test_step_bulk_any_pause),
+	SMLM_UNIT_CASE(test_step_copy_moved_source),
+	SMLM_UNIT_CASE(test_step_copy_charge),
+	SMLM_UNIT_CASE(test_step_bulk_refused),
+	SMLM_UNIT_CASE(test_step_copy_empty),
+	SMLM_UNIT_CASE(test_step_copy_sources),
+	SMLM_UNIT_CASE(test_step_copy_stopped),
+	SMLM_UNIT_CASE(test_step_bulk_other_owner),
+	SMLM_UNIT_CASE(test_build_bulk_pending),
 	SMLM_UNIT_CASE(test_build_every_length),
 	SMLM_UNIT_CASE(test_build_begin_refusals),
 	SMLM_UNIT_CASE(test_build_steps_refused),

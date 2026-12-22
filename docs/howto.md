@@ -2099,7 +2099,7 @@ each test's comment names its seed).
   (kind + PC) that began it, a step of another owner writes nothing:
   `SMLM_CREATE_NOT_OWNER`, ALLOC faults Bounds; tests begin as `TEST_OWNER`);
   the open build (`build_t` in `smlm_objects_t`, state of the process, no
-  pending operation) `smlm_build_begin/_integer/_seal/_open` over
+  pending operation) `smlm_build_begin/_integer/_copy/_zeros/_seal/_open` over
   `bit_write.h`: begin names the space (heap = collection point,
   `HANDS_BUILD`: the finishing step opens it), the rest act on what is
   open; `clear_starts` = start bits of each word a write stores into.
@@ -2128,11 +2128,20 @@ each test's comment names its seed).
   Rows 50-54 (`begin_build`, `put_integer` in steps.h): BUILD A,s (heap,
   collection point) / BUILDR A,s (region): A = count in BITS, s = built-in
   shape ID (0 bytes, 1 bits); PUT / PUT64 A,n: n = width LESS ONE; SEAL A:
-  view in 3 slots, one row for both spaces. No admission or verifier
-  rule on their order: a misplaced step faults Bounds as it runs.
+  view in 3 slots, one row for both spaces. Rows 55-56, a chunk a step:
+  PUTV A = copy of the view in 3 slots, PUTZ A = as many zeros as slot A
+  counts (bits); `meaning_putv/_putz` + `bulk_step` over
+  `smlm_build_copy/_zeros`: between chunks pending as
+  `SMLM_PENDING_BULK_WRITE` w/ the first chunk's offset + length
+  (`bulk_t`), PC stays; owner word read from the slot + resolved again
+  each chunk (`copy_source`, which counts it, over `smlm_string_bits`;
+  not `window_owner`: a second user changes LDW's code). No
+  admission or verifier rule on their order: a misplaced step faults
+  Bounds as it runs.
   Tests `test_build.c` (interface + hand-made programs: every strategy,
   pause, collect-always), seeds `create_under_build`,
-  `build_starts_kept`, `seal_short`; the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
+  `build_starts_kept`, `seal_short`, `source_kept`, `start_only`,
+  `last_short`, `chunk_unpaid`, `resolve_twice`; the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
   "One resolver" row: inline in `object_access.h` as `resolve_word`
   (heap leg inline; `smlm_resolve_outside_heap` = scratch + image, out
   of line in object.c; `smlm_resolve` = it out of line for tests);

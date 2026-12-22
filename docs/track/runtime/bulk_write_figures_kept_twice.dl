@@ -1,0 +1,15 @@
+item(id: :bulk_write_figures_kept_twice, title: "A pending bulk write keeps the length and the offset that its slots hold as well", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Design 6 ("One pending operation") has a bulk write under way keep the length and the source
+    offset of its first chunk, and says that no instruction and no collection runs between two
+    chunks, so the slots hold the same words at every chunk; the owner word is read from its slot
+    on that ground. Every chunk tests the length against what is left of the build and the bits it
+    reads against the source's extent, so no safety rests on the kept figures.
+    """).
+  idea(name: :read_the_slots, claim: """
+    With the design saying that a bulk write's figures are its slots', bulk_t of
+    runtime/src/object_access.h goes, with 8 bytes of each process's object memory and an
+    out-parameter, and test_build passes with its seeds.
+    """, verdict: :untested, evidence: "").
+}

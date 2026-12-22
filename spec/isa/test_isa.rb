@@ -124,7 +124,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3C, 0x40, *0x50..0x54, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3C, 0x40, *0x50..0x56, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 512, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, bulk_chunk: 8, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
@@ -132,7 +132,7 @@ class TestIsa < Minitest::Test
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal %w[ALLOCN BUILD RESERVE], m.rows(:opcode, collection_point: 1).map(&:mnemonic).sort
-    assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD RESERVE TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
+    assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD PUTV PUTZ RESERVE TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xB3, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
@@ -158,7 +158,7 @@ class TestIsa < Minitest::Test
                    update_pair: [2, 2, 0, 0], compare_pair: [2, 1, 0, 0], write_pair: [0, 2, 0, 0],
                    moved: [0, 0, 0, 1], payload: [1, 0, 0, 0], element_in: [1, 0, 0, 0],
                    element_out: [0, 1, 0, 0], indexed: [2, 0, 0, 0], record_closure: [2, 1, 0, 0],
-                   base: [2, 0, 0, 0], window_out: [0, 1, 0, 0], view_out: [0, 3, 0, 0] },
+                   base: [2, 0, 0, 0], window_out: [0, 1, 0, 0], view_out: [0, 3, 0, 0], view_in: [3, 0, 0, 0] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
     assert_equal({ none: 0, k: 1, s: 1, fn: 1, shape: 1, field: 2, window: 1 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
     ldw = m.fetch(:opcode, mnemonic: "LDW")
@@ -170,7 +170,7 @@ class TestIsa < Minitest::Test
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
     assert_equal %w[ADDO ADDO64 ADDOI ALLOC ALLOCN ALLOCR ALLOCRN BUILD BUILDR CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
                     F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE LDE LDF LDW LEAVE LEN MOD MOD64 MULO
-                    MULO64 PUT PUT64 QUOT QUOT64 REM REM64 REMU REMU64 RESERVE SEAL STE STF SUBO SUBO64 TAG TAILCALL TAILCALLC TRYALLOCRN],
+                    MULO64 PUT PUT64 PUTV PUTZ QUOT QUOT64 REM REM64 REMU REMU64 RESERVE SEAL STE STF SUBO SUBO64 TAG TAILCALL TAILCALLC TRYALLOCRN],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
@@ -951,35 +951,45 @@ class TestIsa < Minitest::Test
     m = model("build")
     assert_equal [], refusals(m, :build)
     assert_equal [], verifier_breaches(m, :build)
-    assert_equal %i[ends passes passes passes passes],
-                 %w[BUILD BUILDR PUT PUT64 SEAL].map { m.fetch(:balance_effect, mnemonic: _1).effect }
-    assert_equal [3, 3, 2, 3, 3], %w[BUILD BUILDR PUT PUT64 SEAL].map { m.fetch(:opcode, mnemonic: _1).cost }
+    assert_equal %i[ends passes passes passes passes passes passes],
+                 %w[BUILD BUILDR PUT PUT64 SEAL PUTV PUTZ].map { m.fetch(:balance_effect, mnemonic: _1).effect }
+    assert_equal [3, 3, 2, 3, 3, 12, 8], %w[BUILD BUILDR PUT PUT64 SEAL PUTV PUTZ].map { m.fetch(:opcode, mnemonic: _1).cost }
+    assert_equal %w[PUTV PUTZ], m.rows(:bulk_write).map(&:mnemonic).sort
     { build_no_string: [0, 2, :immediate_out_of_range],
       build_count_past_frame: [1, 13, :slot_out_of_frame],
       build_put_33_bits: [1, 13, :immediate_out_of_range],
       build_put_65_bits: [1, 13, :immediate_out_of_range],
       build_pair_past_frame: [1, 13, :slot_out_of_frame],
       build_view_past_frame: [1, 16, :slot_out_of_frame],
-      build_seal_with_b: [2, 19, :unused_field_nonzero] }.each do |name, (fn, pc, reason)|
+      build_seal_with_b: [2, 19, :unused_field_nonzero],
+      build_copy_past_frame: [3, 21, :slot_out_of_frame],
+      build_zeros_past_frame: [3, 22, :slot_out_of_frame],
+      build_copy_with_b: [3, 21, :unused_field_nonzero],
+      build_zeros_with_b: [3, 22, :unused_field_nonzero] }.each do |name, (fn, pc, reason)|
       assert_refused(sample(name), :build, [[fn, 1, pc, reason]], [fn, pc, reason])
     end
   end
 
   # Each constraint on the builder rows, broken alone: a reserve of either
   # space that names a third string, one that names only the second, a heap reserve that is no collection
-  # point, and writes of up to 31 bits of a slot and from 2 bits of a pair.
+  # point, and writes of up to 31 bits of a slot and from 2 bits of a pair; a
+  # copy and a zero fill each priced a unit below its chunk's words.
   def test_build_constraints
     build = 'mnemonic: "BUILD", trailing: :none, a: :read, b: :immediate, low: 0, high: 1,'
     buildr = build.sub('"BUILD"', '"BUILDR"')
     heap = 'cost: 3, pricing: :table, collection_point: 1,'
     put = 'mnemonic: "PUT", trailing: :none, a: :read, b: :immediate, low: 0, high: 31,'
     put64 = 'mnemonic: "PUT64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63,'
+    putv = 'cost: 12, pricing: :table, collection_point: 0, resumes: 1'
+    putz = 'cost: 8, pricing: :table, collection_point: 0, resumes: 1'
     { { build => build.sub("high: 1", "high: 2") } => :build_range_not_the_strings,
       { build => build.sub("low: 0", "low: 1") } => :build_range_not_the_strings,
       { buildr => buildr.sub("high: 1", "high: 2") } => :build_range_not_the_strings,
       { heap => heap.sub("collection_point: 1", "collection_point: 0") } => :heap_build_not_collection_point,
       { put => put.sub("high: 31", "high: 30") } => :put_range_not_bits_of_a,
-      { put64 => put64.sub("low: 0", "low: 1") } => :put_range_not_bits_of_a }.each do |edits, label|
+      { put64 => put64.sub("low: 0", "low: 1") } => :put_range_not_bits_of_a,
+      { putv => putv.sub("cost: 12", "cost: 7") } => :bulk_chunk_unpaid,
+      { putz => putz.sub("cost: 8", "cost: 7") } => :bulk_chunk_unpaid }.each do |edits, label|
       assert_equal [[:violation, label]], kinds(db(rules: patched(edits)))
     end
   end

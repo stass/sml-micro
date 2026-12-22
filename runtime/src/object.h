@@ -36,6 +36,7 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "bit_write.h"
 #include "frame.h"
 #include "smlm_image.h"
 #include "units.h"
@@ -57,12 +58,13 @@ static_assert(SMLM_ISA_CREATION_CHUNK > 0, "a creation step writes a word");
  * instruction that began an operation continues it, so a step never
  * finishes another instruction's object or another collection point's
  * collection.  The object memory holds one pending operation, none, a
- * construction (a creation under way) or a collection, so the two are
- * never under way at once.
+ * construction (a creation under way), a collection or a bulk write of the
+ * open build with a chunk left, so no two are ever under way at once.
  */
 typedef enum smlm_pending_kind {
 	SMLM_PENDING_CREATION = 1,
 	SMLM_PENDING_COLLECTION,
+	SMLM_PENDING_BULK_WRITE,
 } smlm_pending_kind_t;
 
 typedef struct smlm_owner smlm_owner_t;
@@ -271,7 +273,7 @@ typedef struct smlm_objects smlm_objects_t;
 typedef struct smlm_objects_storage smlm_objects_storage_t;
 
 struct smlm_objects_storage {
-	_Alignas(uint64_t) unsigned char	objects_only[368];
+	_Alignas(uint64_t) unsigned char	objects_only[376];
 };
 
 /*
@@ -459,7 +461,9 @@ void		smlm_create_abandon(smlm_objects_t *objects);
  * pending operation.  It is written beyond the frontier of its space, from
  * its first bit to its last, so nothing resolves to it; the seal publishes
  * it.  Beginning one names the space; every later step acts on the build
- * that is open, whichever instruction began it.
+ * that is open, whichever instruction began it.  A bulk write is a pending
+ * operation between its chunks, and only the instruction that began it
+ * goes on with it.
  */
 
 /*
@@ -495,6 +499,31 @@ bool		smlm_build_open(const smlm_objects_t *objects);
  */
 bool		smlm_build_integer(smlm_objects_t *objects, uint64_t value,
     uint32_t width);
+
+/*
+ * The bits of the byte or bit string that word names, all of them, where
+ * they lie now; none for a word that names no string, null and a value that
+ * is still being built among them.
+ */
+smlm_bit_source_t smlm_string_bits(const smlm_objects_t *objects,
+    uint32_t word);
+
+/*
+ * One chunk (smlm_bit_write_copy()) of a bulk write of the open build: the
+ * length bits of source from bit offset, or length zeros.  The first chunk
+ * begins the operation; while its answer is SMLM_BULK_MORE the operation is
+ * the pending one, owned by owner, and the owner's next call writes its next
+ * chunk, with the length and the offset of the first.  The source is read in
+ * this call only, and its address is not kept: the caller finds it again for
+ * each chunk, so it may have moved since the last.  SMLM_BULK_REFUSED,
+ * nothing written and nothing changed, when no build is open, another
+ * operation is pending, the length passes the end of the value or the bits
+ * read lie outside the source.
+ */
+smlm_bulk_t	smlm_build_copy(smlm_objects_t *objects, smlm_owner_t owner,
+    smlm_bit_source_t source, uint32_t offset, uint32_t length);
+smlm_bulk_t	smlm_build_zeros(smlm_objects_t *objects, smlm_owner_t owner,
+    uint32_t length);
 
 /*
  * Seals the open build: the value is an object below its frontier, *object,

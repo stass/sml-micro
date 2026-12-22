@@ -69,6 +69,12 @@ module IsaSamples
     build_pair_past_frame: ["build", :build, [[:recode, 1, 0x533F, 1]]],
     build_view_past_frame: ["build", :build, [[:recode, 3, 0x5420, 1]]],
     build_seal_with_b: ["build", :build, [[:recode, 1, 0x5401, 2]]],
+    # The view of PUTV and the count of PUTZ each one slot past the frame, and
+    # each row with a B.
+    build_copy_past_frame: ["build", :build, [[:recode, 0, 0x5540, 3]]],
+    build_zeros_past_frame: ["build", :build, [[:recode, 1, 0x5660, 3]]],
+    build_copy_with_b: ["build", :build, [[:recode, 0, 0x5521, 3]]],
+    build_zeros_with_b: ["build", :build, [[:recode, 1, 0x5651, 3]]],
     # Cut after unit 8, inside the JNZ: truncated before its trailing unit.
     golden_cut_8: ["golden", :golden, [[:cut, 9, 10]]],
     # Without its HALT the golden program falls through after JNZ.

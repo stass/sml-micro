@@ -137,6 +137,8 @@ static_assert(SMLM_IMAGE_WORD_BYTES == sizeof(uint32_t),
 static_assert(SMLM_IMAGE_COUNT_WORD == 0,
     "the count word is the first payload word");
 static_assert(SMLM_IMAGE_OBJECT_HEADER_WORDS == 1, "a header is one word");
+static_assert(SMLM_IMAGE_ELEMENT_PAYLOAD_WORDS <=
+    UINT32_MAX / SMLM_ISA_SLOT_BITS, "the bits of a string fit 32 bits");
 static_assert(SMLM_IMAGE_ELEMENT_PAYLOAD_WORDS <
     (UINT32_C(1) << SMLM_IMAGE_OBJECT_HEADER_SIZE_BITS) &&
     SMLM_IMAGE_MAX_SHAPES <=
@@ -740,6 +742,95 @@ smlm_build_integer(smlm_objects_t *objects, uint64_t value, uint32_t width)
 		return (false);
 	clear_starts(objects, from, b->write.position);
 	return (true);
+}
+
+smlm_bit_source_t
+smlm_string_bits(const smlm_objects_t *objects, uint32_t word)
+{
+	extent_t extent;
+
+	if (!owner_extent(objects, word, &extent))
+		return ((smlm_bit_source_t){ .bytes = NULL, .extent = 0 });
+	return ((smlm_bit_source_t){ .bytes = extent.bytes,
+	    .extent = (uint32_t)extent.bits });
+}
+
+/*
+ * Whether owner may write a chunk of a bulk write of the open build, *bulk
+ * its figures: those given for a first chunk, and those the first took for a
+ * later one.
+ */
+static bool
+bulk_continues(const smlm_objects_t *objects, smlm_owner_t owner, bulk_t *bulk)
+{
+	const pending_t *p = &objects->pending;
+
+	if (!objects->build.open)
+		return (false);
+	if (p->owner.kind == PENDING_NONE)
+		return (true);
+	if (p->owner.kind != SMLM_PENDING_BULK_WRITE ||
+	    p->owner.kind != owner.kind || p->owner.pc != owner.pc)
+		return (false);
+	*bulk = p->bulk;
+	return (true);
+}
+
+/*
+ * The end of a chunk of bulk, begun at position from, that answered did: the
+ * operation is pending exactly while it has a chunk left.  A refused chunk
+ * changes nothing.
+ */
+static smlm_bulk_t
+bulk_chunk_end(smlm_objects_t *objects, smlm_owner_t owner, bulk_t bulk,
+    uint32_t from, smlm_bulk_t did)
+{
+	if (did == SMLM_BULK_REFUSED)
+		return (did);
+	clear_starts(objects, from, objects->build.write.position);
+	if (did == SMLM_BULK_MORE) {
+		objects->pending.owner = owner;
+		objects->pending.bulk = bulk;
+	} else {
+		objects->pending.owner.kind = PENDING_NONE;
+	}
+	return (did);
+}
+
+/*
+ * The seeded fault SMLM_OBJECT_SEED_SOURCE_KEPT (test/CMakeLists.txt) reads
+ * every chunk of a copy where the first found its source.
+ */
+smlm_bulk_t
+smlm_build_copy(smlm_objects_t *objects, smlm_owner_t owner,
+    smlm_bit_source_t source, uint32_t offset, uint32_t length)
+{
+	bulk_t bulk = { .offset = offset, .length = length };
+	uint32_t from = objects->build.write.position;
+
+	if (!bulk_continues(objects, owner, &bulk))
+		return (SMLM_BULK_REFUSED);
+#ifdef SMLM_OBJECT_SEED_SOURCE_KEPT
+	if (objects->pending.owner.kind == PENDING_NONE)
+		objects->pending.source = source;
+	source = objects->pending.source;
+#endif
+	return (bulk_chunk_end(objects, owner, bulk, from,
+	    smlm_bit_write_copy(&objects->build.write, build_bytes(objects),
+	    source, bulk.offset, bulk.length)));
+}
+
+smlm_bulk_t
+smlm_build_zeros(smlm_objects_t *objects, smlm_owner_t owner, uint32_t length)
+{
+	bulk_t bulk = { .offset = 0, .length = length };
+	uint32_t from = objects->build.write.position;
+
+	if (!bulk_continues(objects, owner, &bulk))
+		return (SMLM_BULK_REFUSED);
+	return (bulk_chunk_end(objects, owner, bulk, from,
+	    smlm_bit_write_zeros(&objects->build.write, build_bytes(objects),
+	    bulk.length)));
 }
 
 /*

@@ -237,6 +237,9 @@ let wide_programs () =
     ~units:
       [ 0x5100; 0x5212; 0x5001; 0xFF13; 0x533F; 0x521F; 0xFF10; 0x5420;
         0x0700 ];
+  check_program ~name:"bulk writes of a build"
+    ~text:"PUTV r3\nPUTZ r5\nPUTV r253\nPUTZ r16\nHALT r0\n"
+    ~units:[ 0x5530; 0x5650; 0xFFF0; 0x55D0; 0xFF10; 0x5600; 0x0700 ];
   (* The compare-and-branch rows and the addition of a constant: two units,
      the word and a delta or a constant; three under a prefix, which widens a
      slot or a compared number.  The constant is printed as the unit it is. *)

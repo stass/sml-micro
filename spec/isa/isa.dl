@@ -133,6 +133,8 @@ operand(name: :window_out,   reads: 0, writes: 1, immediate: 0, counted: 0).
 # A seal's A: the view of the value it publishes, an owner, a bit offset and a
 # bit length in three slots, all written.
 operand(name: :view_out,     reads: 0, writes: 3, immediate: 0, counted: 0).
+# The A of a copy into a build: the view whose bits it copies, all three read.
+operand(name: :view_in,      reads: 3, writes: 0, immediate: 0, counted: 0).
 
 relation trailing(name: symbol, unit: 0..2) lone per name.
 trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
@@ -541,11 +543,35 @@ opcode(number: 0x40, mnemonic: "LDW",   trailing: :window, a: :window_out, b: :b
 # own: a row for each would let an image name a destination that is not the
 # build's, and need a test and a fault for it. The prices are provisional
 # until a board measurement sets them (tracker builder_step_cycles).
+#
+# PUTV A writes the bits of the view in the three slots from A, and PUTZ A
+# as many zeros as slot A counts. Each writes in chunks, one a step, of
+# `bulk_chunk` words of bits counted from the operation's first bit, the last
+# of what is left: an operation of n bits takes as many steps as the chunk
+# divides n into, whatever the alignment of either side, and one of no bits
+# takes one. Between two chunks the operation is the process's pending one,
+# owned by its instruction's kind and PC, so no other instruction runs until
+# its last chunk moves the PC on. Every chunk of a copy resolves the view's
+# owner again and tests exactly the bits it reads against what that owner
+# gives: Bounds where one lies outside, or the owner gives nothing. A copy of
+# no bits reads and tests nothing. A length that passes what is left of the
+# build, a negative one among them, faults with Bounds at the first chunk. A
+# chunk that faults writes nothing; those before it stay in a build that no
+# seal can then reach. No row says that a build is open, so either faults
+# with Bounds, whatever its length, when none is.
+#
+# Each chunk pays the whole price, the last and the empty one included: a
+# word a unit of fuel, as a creation's words are paid, so a longer chunk is
+# a dearer one (bulk_chunk_unpaid), and for a copy the resolution and the
+# test beside them. Both are provisional until a board measures the worst
+# alignment (tracker bulk_chunk_cycles).
 opcode(number: 0x50, mnemonic: "BUILD", trailing: :none, a: :read, b: :immediate, low: 0, high: 1, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 1, resumes: 1, test_only: 0).
 opcode(number: 0x51, mnemonic: "BUILDR", trailing: :none, a: :read, b: :immediate, low: 0, high: 1, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x52, mnemonic: "PUT", trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x53, mnemonic: "PUT64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x54, mnemonic: "SEAL", trailing: :none, a: :view_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x55, mnemonic: "PUTV", trailing: :none, a: :view_in, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :table, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x56, mnemonic: "PUTZ", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :table, collection_point: 0, resumes: 1, test_only: 0).
 
 # JEQ and JLT A,B,s jump by s if the word in A equals the word in B, and if it
 # is below it, both read signed; JEQI and JLTI A,n,s make the same tests
@@ -759,6 +785,17 @@ forbid put_range_not_bits_of_a if puts(mnemonic: m), opcode(mnemonic: m, low: lo
 forbid put_range_not_bits_of_a if
   puts(mnemonic: m), opcode(mnemonic: m, a: r, high: hi), operand(name: r, reads: x),
   constant(name: :slot_bits, value: w), hi != w * x - 1.
+
+# The writes that take a step a chunk: the builder rows that resume, the
+# reserves apart, which resume while they make room. One priced below a unit
+# of fuel for each word of its chunk would let a longer chunk go unpaid.
+relation bulk_write(mnemonic: opcode).
+bulk_write(mnemonic: m) if
+  opcode(number: n, mnemonic: m, resumes: 1), family_of(number: n, family: :builders),
+  not reserves_build(mnemonic: m).
+forbid bulk_chunk_unpaid if
+  bulk_write(mnemonic: m), opcode(mnemonic: m, cost: c),
+  constant(name: :bulk_chunk, value: k), c < k.
 
 # 11: a step costs between 1 and MAXSTEP fuel.
 forbid cost_above_maxstep if

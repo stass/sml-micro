@@ -5,6 +5,8 @@
 # under WIDE name slots past 15 and a width past 16. The samples of
 # samples.rb break one operand rule each. No rule judges the order: function
 # 2 has a write and a seal with no reserve before them, and is admitted.
+# Function 3 copies the view in its frame's last three slots and then as many
+# zeros as its last slot counts into whatever build is open.
 program(id: :build, role: :test) {
   function(id: 0, last_slot: 20) {
     code(at: 0,  value: 0x0100).  # LI r0,80
@@ -31,6 +33,11 @@ program(id: :build, role: :test) {
   function(id: 2, last_slot: 2) {
     code(at: 0,  value: 0x5200).  # PUT r0,0
     code(at: 1,  value: 0x5400).  # SEAL r0
+    code(at: 2,  value: 0x0700).  # HALT r0
+  }
+  function(id: 3, last_slot: 5) {
+    code(at: 0,  value: 0x5530).  # PUTV r3
+    code(at: 1,  value: 0x5650).  # PUTZ r5
     code(at: 2,  value: 0x0700).  # HALT r0
   }
 }
