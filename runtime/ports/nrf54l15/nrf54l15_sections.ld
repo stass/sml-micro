@@ -63,7 +63,7 @@ SECTIONS
 	 * are gathered here and must be empty.
 	 */
 	.smlm_runtime_writable (NOLOAD) : {
-		*libsmlmicro.a:*(.data .data.* .bss .bss.* COMMON .tdata .tdata.* .tbss .tbss.* .noinit .noinit.*)
+		*libsmlmicro*.a:*(.data .data.* .bss .bss.* COMMON .tdata .tdata.* .tbss .tbss.* .noinit .noinit.*)
 	} > RAM
 	ASSERT(SIZEOF(.smlm_runtime_writable) == 0,
 	    "the runtime archive holds writable static data")

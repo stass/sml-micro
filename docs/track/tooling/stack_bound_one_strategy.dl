@@ -1,0 +1,15 @@
+item(id: :stack_bound_one_strategy, title: "The static stack bound follows only the switch strategy", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    stack_bound.rb refuses a firmware whose interpreter dispatches by computed goto (its
+    label table's relocations name code by a section symbol, which is no function) or by tail
+    calls (no line of stack_targets.txt names the step functions, and the musttail evidence
+    is read from the IR of the build's own strategy alone). So the nRF54L15's
+    dispatch_goto and dispatch_tail measurement firmwares are linked with no static bound:
+    the stack's limit register faults an overflow, and the run reports the mark it reached.
+
+    A platform whose default becomes goto or tail needs the bound to follow it first: the
+    label table's targets as branches inside goto_call, the step tables of tail_call as its
+    declared targets, generated from the opcode list, and the IR of the strategy linked.
+    """).
+}

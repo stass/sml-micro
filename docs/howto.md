@@ -3025,6 +3025,20 @@ Run from repo root.
   refused when the report may have cut the block (`BLOCK_LINES`). Host
   cases of these checks: `tools/board/test_nrf54l15_suite.rb`
   (`make check-runner`).
+* nRF54L15 measurements: `test_figures.c` (cases `costs`, `dispatch` x3
+  strategies = `nrf54l15_dispatch_{switch,goto,tail}`) over
+  `test_measure.c` (cycle counter, GRTC-edge windows, stack paint/mark,
+  `window NAME TICKS CYCLES` / `figure NAME UNIT SAMPLES PER MIN MAX SUM`
+  lines, hex), pure check `window.h` (host test `nrf54l15_window_*`).
+  Suite: `measured(NAMES)` wants exactly those records in order + prints
+  them decimal; new record -> add "KIND NAME" to `COSTS`/`DISPATCH`. Seeds
+  `nrf54l15_seed_{counter_paused,cycdiss,half_speed,unpainted}` via
+  `refused_window` / `refused`. `dispatch` calls `smlm_admit` / `smlm_process_start`
+  / `smlm_interpret` directly: no image loads. Port libs
+  `smlm_nrf54l15_{goto,tail}` link `smlmicro_<strategy>`; stack bound
+  skipped there (tracker `stack_bound_one_strategy`). Trap: a window past
+  ~100 ms may be refused by the two crystals' drift (~5 ppm seen); none may
+  hold a sleep.
 * nRF54L15 recovery (by a person at the board, never the runner): when
   runs end "needs a hand: no device identifier read" after a power cycle
   (debug closed by an image) or the probe reaches no chip, with nothing

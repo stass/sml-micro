@@ -1,7 +1,7 @@
 item(id: :block_fuel_charging, title: "Charging fuel per run of plain steps, exactly", severity: :medium) {
   tag(name: :hypothesis).
   idea(name: :block_charge_saves_10_percent, claim: "Paying a run's advance at once when it fits, and running the per-step path otherwise, saves at least 10% cycles per iteration on the sum-down and byte-scan loops against per-step charging, with no change to any answer under G1's schedules; the on/off measurements of R1.6, N1.5, B1.3 and B1.6a settle it, board by board and host by host, and it is refuted only if every one of them shows less",
-       verdict: :untested, evidence: "").
+       verdict: :inconclusive, evidence: "records:measurements/2026-12-21-nrf54l15-measurements.md: nRF54L15, the sum-down loop alone: block charging costs more, not less, under every strategy (0.7 to 11.2%), its run being only three steps; byte-scan and the other boards still to run").
   idea(name: :advances_in_fast_arena, claim: "Keeping the advances in TCM shortens each check point measurably on an M55 board; B1.3 settles it",
        verdict: :untested, evidence: "").
   idea(name: :listing_share_per_call, claim: "With quanta of POLL, the share of fuel run step by step (the last run of each call) stays under a stated percentage on the sum-down and byte-scan loops; B1.3 settles it, tied to poll_boundary_overhead",

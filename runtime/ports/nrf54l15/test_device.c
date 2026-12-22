@@ -6,8 +6,8 @@
 
 /*
  * A device for the port's test firmware, on the GRTC's channel DEVICE.
- * Built only into the firmware of the loop and post cases; no other
- * firmware has it.
+ * Built only into the test firmware that needs one; no other firmware has
+ * it.
  */
 
 #include <stdbool.h>

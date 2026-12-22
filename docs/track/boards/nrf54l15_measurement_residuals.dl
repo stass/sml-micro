@@ -1,0 +1,21 @@
+item(id: :nrf54l15_measurement_residuals, title: "What the nRF54L15's first measurements leave open", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    From records:measurements/2026-12-21-nrf54l15-measurements.md:
+
+    - The first sleep: in each run one of the hundred idles until a wake time returned 16
+      ticks after it, the rest 1 or 2. Which one, and why, is not established; report the
+      first sleep apart and compare with the other samples.
+    - The clock's reading right after a sleep, when the counter may still be waking, is
+      not timed: a window holds no sleep, so it needs a GRTC-timed bracket or a window
+      opened after the wake with the first reading inside it.
+    - The compare-to-handler time rests on the count the core reads and the count the
+      compare sees moving together, which no measurement here shows: its uncertainty is
+      the GRTC's microsecond, not the figure edge_late's 48 cycles.
+    - Whether the core slept in the idles: a debug power request that outlived the runner's
+      session would keep the clocks on and make the wakes look short; compare the wakes
+      after a run that touched no debugger, or read the power state's own evidence.
+    - The interpreter's own code is measured in RRAM through the cache alone; a placement
+      in RAM needs a section the port's linker script does not have.
+    """).
+}

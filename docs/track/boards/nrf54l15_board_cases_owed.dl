@@ -1,17 +1,13 @@
-item(id: :nrf54l15_board_cases_owed, title: "nRF54L15 board cases with no firmware yet: hand-assembled apps, clock cross-check, measurement windows", severity: :medium) {
+item(id: :nrf54l15_board_cases_owed, title: "nRF54L15 board cases with no firmware yet: the hand-assembled apps", severity: :medium) {
   serves(criterion: "inputs for N1").
   tag(name: :residual).
   body(text: """
     make board (tools/board/nrf54l15_suite.rb) runs the port's tests, their seeds, the run
-    frame's cases and the five scripted schedules with their seed on the PDK. Owed:
+    frame's cases, the measurements that need no loaded app and the five scripted schedules with their seed on the PDK. Owed:
 
     - The hand-assembled apps: none exist to run (the busy loop and the counter come with the
       loader, and the load schedule reports a load unsupported); once they do, a firmware per
       app through the run frame, its trace compared with smlm's as the scripted cases do.
-    - Clock cross-check: the DWT cycle count over a measured interval against the GRTC at
-      128 MHz, within one microsecond; seed: the CPU at 64 MHz, set explicitly.
-    - Measurement windows: a window whose cycle count disagrees with the GRTC is refused;
-      seeds: the cycle counter disabled inside a window, CYCDISS set before it.
     - The float vectors through the runtime's steps on this firmware are
       nrf54l15_float_steps_on_firmware; recovery stays by hand at the board, never the runner.
     """).

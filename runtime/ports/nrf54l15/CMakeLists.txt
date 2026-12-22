@@ -56,27 +56,42 @@ endif()
 # CMSIS's headers are visible to this library alone.  One library per
 # seeded fault: the plain one; the frame check without its range test; the
 # fault handler reading the frame from its own stack; the run frame
-# acting on a runner's line whose checksum is wrong; and the reset path
-# leaving the receive running.
+# acting on a runner's line whose checksum is wrong; the reset path
+# leaving the receive running; and the core at 64 MHz.  Each links the
+# runtime of the build's dispatch strategy; one more plain library for each
+# other strategy, named after it, links that strategy's, for the
+# measurement firmware.
 get_filename_component(smlm_compiler_dir ${CMAKE_C_COMPILER} DIRECTORY)
 find_program(SMLM_LLD NAMES ld.lld HINTS ${smlm_compiler_dir} REQUIRED)
 set_source_files_properties(${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c
     PROPERTIES COMPILE_OPTIONS "-w")
+set(smlm_other_strategies ${SMLM_DISPATCH_STRATEGIES})
+list(REMOVE_ITEM smlm_other_strategies ${SMLM_DISPATCH})
 foreach(variant IN ITEMS plain seed_frame_range seed_frame_own_stack
-    seed_line_unchecked seed_high_first seed_cut_time seed_keep_receive)
+    seed_line_unchecked seed_high_first seed_cut_time seed_keep_receive
+    seed_half_speed ${smlm_other_strategies})
+	set(core_mhz 128)
+	if(variant STREQUAL seed_half_speed)
+		set(core_mhz 64)
+	endif()
+	set(runtime smlmicro)
+	if(variant IN_LIST smlm_other_strategies)
+		set(runtime smlmicro_${variant})
+	endif()
 	add_library(smlm_nrf54l15_${variant} STATIC startup.c console.c run.c
 	    clock.c counter.c idle.c
 	    ${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c)
 	target_compile_options(smlm_nrf54l15_${variant} PRIVATE
 	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
 	target_compile_definitions(smlm_nrf54l15_${variant} PRIVATE
-	    NRF54L15_XXAA NRF_APPLICATION NRF_CONFIG_CPU_FREQ_MHZ=128)
+	    NRF54L15_XXAA NRF_APPLICATION
+	    NRF_CONFIG_CPU_FREQ_MHZ=${core_mhz})
 	target_include_directories(smlm_nrf54l15_${variant} SYSTEM PRIVATE
 	    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
 	    ${SMLM_CMSIS}/CMSIS/Core/Include)
 	target_include_directories(smlm_nrf54l15_${variant} PUBLIC
 	    ${CMAKE_CURRENT_SOURCE_DIR})
-	target_link_libraries(smlm_nrf54l15_${variant} PUBLIC smlm_run_lines smlmicro)
+	target_link_libraries(smlm_nrf54l15_${variant} PUBLIC smlm_run_lines ${runtime})
 endforeach()
 target_compile_definitions(smlm_nrf54l15_seed_frame_range PRIVATE
     SMLM_NRF54L15_SEED_FRAME_RANGE)
@@ -104,8 +119,11 @@ set(smlm_nrf54l15_stack_bound MCPU cortex-m33 VECTORS smlm_nrf54l15_vectors
 # with nothing implicit (the builtins give the run-time ABI helpers, the C
 # library the memory functions alone), by the memory script and the
 # sections script, which check every placement, and checked by the stack
-# bound.  Its build identifier is the first word of the SHA-256 of its name,
-# written beside the ELF as ELF.build for the board runner.
+# bound, except over the port libraries of the other strategies: the bound
+# does not follow computed goto's label table or tail calls' step pointers,
+# so there only the stack's limit register stops an overflow.  Its build
+# identifier is the first word of the SHA-256 of its name, written beside
+# the ELF as ELF.build for the board runner.
 function(smlm_nrf54l15_firmware name source case port memory)
 	string(SHA256 build ${name})
 	string(SUBSTRING ${build} 0 8 build)
@@ -123,7 +141,9 @@ function(smlm_nrf54l15_firmware name source case port memory)
 	    -Wl,-Map,$<TARGET_FILE:${name}>.map)
 	set_target_properties(${name} PROPERTIES SUFFIX .elf LINK_DEPENDS
 	    "${memory};${CMAKE_CURRENT_SOURCE_DIR}/nrf54l15_sections.ld")
-	smlm_stack_bound(${name} ${smlm_nrf54l15_stack_bound})
+	if(NOT port IN_LIST smlm_other_strategies)
+		smlm_stack_bound(${name} ${smlm_nrf54l15_stack_bound})
+	endif()
 	file(GENERATE OUTPUT $<TARGET_FILE:${name}>.build CONTENT "${build}\n")
 endfunction()
 
@@ -181,9 +201,9 @@ foreach(name IN ITEMS quiet seed_keep_receive dma)
 	    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
 	    ${SMLM_CMSIS}/CMSIS/Core/Include)
 endforeach()
-# The test device of the loop, post and quiet cases, a GRTC channel playing
-# a device: outside the port library, so no other firmware links it, and
-# linked to none, so a firmware of a seeded port library takes it too.
+# The test device of the loop, post, quiet and costs cases, a GRTC channel
+# playing a device: outside the port library, so no other firmware links it,
+# and linked to none, so a firmware of a seeded port library takes it too.
 add_library(smlm_nrf54l15_test_device STATIC test_device.c)
 target_compile_options(smlm_nrf54l15_test_device PRIVATE
     ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
@@ -202,6 +222,40 @@ foreach(name IN ITEMS clock loop post quiet seed_high_first seed_cut_time
 	target_include_directories(nrf54l15_${name} PRIVATE
 	    ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(nrf54l15_${name} PRIVATE smlm_tables)
+endforeach()
+
+# The measurement firmware (test_figures.c over test_measure.c): the port's
+# costs, and the interpreter's under each dispatch strategy.  Its seeds, for
+# the board: the cycle counter off for part of a window, the counter
+# disabled in Secure state, the core at 64 MHz, and a stack painted with
+# another word than its mark looks for.
+function(smlm_nrf54l15_figures name case port)
+	smlm_nrf54l15_firmware(nrf54l15_${name} test_figures.c ${case} ${port}
+	    ${smlm_nrf54l15_memory} ${ARGN})
+	target_sources(nrf54l15_${name} PRIVATE test_measure.c)
+	target_compile_definitions(nrf54l15_${name} PRIVATE
+	    NRF54L15_XXAA NRF_APPLICATION NRF_CONFIG_CPU_FREQ_MHZ=128)
+	target_include_directories(nrf54l15_${name} SYSTEM PRIVATE
+	    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
+	    ${SMLM_CMSIS}/CMSIS/Core/Include)
+	target_include_directories(nrf54l15_${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(nrf54l15_${name} PRIVATE smlm_tables
+	    smlm_nrf54l15_test_device)
+endfunction()
+smlm_nrf54l15_figures(costs costs plain)
+smlm_nrf54l15_figures(seed_counter_paused costs plain
+    SMLM_NRF54L15_SEED_COUNTER_PAUSED)
+smlm_nrf54l15_figures(seed_cycdiss costs plain SMLM_NRF54L15_SEED_CYCDISS)
+smlm_nrf54l15_figures(seed_half_speed costs seed_half_speed)
+smlm_nrf54l15_figures(seed_unpainted dispatch plain
+    SMLM_NRF54L15_SEED_UNPAINTED)
+foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
+	set(port ${strategy})
+	if(strategy STREQUAL SMLM_DISPATCH)
+		set(port plain)
+	endif()
+	smlm_nrf54l15_figures(dispatch_${strategy} dispatch ${port})
 endforeach()
 
 # The link check's seed: the pass firmware linked with RAM starting at the

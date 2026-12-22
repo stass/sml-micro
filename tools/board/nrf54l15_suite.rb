@@ -27,6 +27,9 @@
 # smlm (PROGRAM, built for this host) writes for the same schedule. The
 # fault case compares the record's return address with the address
 # llvm-nm (PROGRAM) reads from the firmware's ELF.
+#
+# The measurement cases print the figures of a block that passed, each
+# labeled nRF54L15; no other run's figures are printed.
 
 require "digest"
 require "fileutils"
@@ -319,6 +322,94 @@ module Nrf54l15Suite
     got == expected ? "the changed schedule's trace equals smlm's" : nil
   end
 
+  # ---- measurements ---------------------------------------------------------
+
+  # A figure line's fields: samples counts, each the cost of per units of
+  # work, in unit; sum is over the samples.
+  Figure = Data.define(:name, :unit, :samples, :per, :min, :max, :sum) do
+    def self.parse(text)
+      m = /\Afigure (\w+) (cycles|ticks|bytes)((?: \h{8}){4}) (\h{16})\z/.match(text)
+      return nil if m.nil?
+
+      samples, per, min, max = m[3].split.map(&:hex)
+      figure = new(name: m[1], unit: m[2], samples:, per:, min:, max:, sum: m[4].hex)
+      figure.sound? ? figure : nil
+    end
+
+    def sound? = samples.positive? && per.positive? && sum.between?(min * samples, max * samples)
+
+    def to_s
+      each = per == 1 ? "" : format("; %.3f per unit of %d", sum.fdiv(samples * per), per)
+      format("nRF54L15 %s: min %d, mean %.1f, max %d %s over %d samples%s", name, min, sum.fdiv(samples), max, unit, samples, each)
+    end
+  end
+
+  # A window's line: the GRTC's ticks and the counter's cycles across it.
+  Window = Data.define(:name, :ticks, :cycles) do
+    def self.parse(text)
+      m = /\Awindow (\w+) (\h{8}) (\h{8})\z/.match(text)
+      m && new(name: m[1], ticks: m[2].hex, cycles: m[3].hex)
+    end
+
+    def to_s = "nRF54L15 window #{name}: #{ticks} ticks, #{cycles} cycles"
+  end
+
+  MEASURED = { "figure" => Figure, "window" => Window }.freeze
+
+  # The records each firmware writes, a window before the figures taken in it.
+  COSTS = ["window wait_1ms", "window wait_10ms", "window wait_50ms",
+           "window readings", "figure timestamp", "figure now",
+           "window interrupt", "figure compare_to_handler", "figure edge_late",
+           "figure idle_wake", "figure idle_device_wake",
+           "window transmit", "figure transmit",
+           "window receive_arm", "figure receive_arm", "window receive", "figure receive",
+           "figure stack_engine"].freeze
+  LOOPS = %w[step_charged_rram block_charged_rram step_charged_ram block_charged_ram].freeze
+  DISPATCH = [*LOOPS.flat_map { ["window #{_1}", "figure #{_1}"] },
+              "figure stack_admit", "figure stack_interpret"].freeze
+
+  # A passed run whose figure and window lines are the expected ones, each
+  # given as its kind and name, in order and well formed.
+  def measured(expected)
+    lambda do |report, _context|
+      wrong = outcome(:passed).call(report)
+      return wrong if wrong
+
+      lines = outs(report).select { MEASURED.key?(_1[/\A\w+/]) }
+      records = lines.map { MEASURED.fetch(_1[/\A\w+/]).parse(_1) }
+      bad = lines.zip(records).find { |_, record| record.nil? }
+      return "not a measurement record: #{bad.first}" if bad
+
+      names = lines.map { _1.split.first(2).join(" ") }
+      return "the records are #{names}, not #{expected}" if names != expected
+
+      puts records
+      nil
+    end
+  end
+
+  # A seed's run that ends failed with status, its last line what, and
+  # reports no figure.
+  def refused(status, what)
+    lambda do |report, _context|
+      lines = outs(report)
+      return "#{[report.outcome, report.status]}, not #{[:failed, status]}" if [report.outcome, report.status] != [:failed, status]
+      return "the last line is #{lines.last.inspect}, not #{what.inspect}" if lines.last != what
+
+      lines.any? { _1.start_with?("figure ") } ? "a figure was reported" : nil
+    end
+  end
+
+  # A seed of the cycle counter: the first window is the one refused.
+  def refused_window(report, _context = nil)
+    refused(3, "window refused").call(report, nil) ||
+      (outs(report).grep(/\Awindow /).first&.start_with?("window wait_1ms refused ") ? nil : "another window was refused")
+  end
+
+  def dispatch_case(strategy)
+    Case.new("measurements, dispatch by #{strategy}", "dispatch_#{strategy}", nil, nil, measured(DISPATCH))
+  end
+
   def line_case(name, damage, want, firmware: "pass")
     Case.new("line #{name}", firmware, nil, replacing(:start, DAMAGE.fetch(damage)), not_run(want))
   end
@@ -368,7 +459,18 @@ module Nrf54l15Suite
     Case.new("scripted ring_full", "script_ring_full", nil, nil, script("ring_full", [:failed, 2], 118)),
     Case.new("scripted diverge", "script_diverge", nil, nil, script("diverge", [:failed, 4], 120)),
     Case.new("scripted load", "script_load", nil, nil, script("load", [:failed, 2], 118)),
-    Case.new("scripted, seed: one record changed", "script_seed_changed", nil, nil, method(:script_seed))
+    Case.new("scripted, seed: one record changed", "script_seed_changed", nil, nil, method(:script_seed)),
+    answering_case("measurements, costs", "costs", "measure send", measured(COSTS)),
+    dispatch_case("switch"),
+    dispatch_case("goto"),
+    dispatch_case("tail"),
+    Case.new("measurements, seed: the counter off for ten ticks", "seed_counter_paused", nil, nil,
+             method(:refused_window)),
+    Case.new("measurements, seed: the counter disabled in Secure state", "seed_cycdiss", nil, nil,
+             method(:refused_window)),
+    Case.new("measurements, seed: the core at 64 MHz", "seed_half_speed", nil, nil, method(:refused_window)),
+    Case.new("measurements, seed: a stack never painted", "seed_unpainted", nil, nil,
+             refused(5, "the stack mark misses a frame"))
   ].freeze
 
   def main(argv)

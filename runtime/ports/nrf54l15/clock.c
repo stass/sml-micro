@@ -19,9 +19,9 @@
  * indications, then the request released.  The overflow indication is
  * state of that register set, set when the low half carries after its read
  * and reset by the next read of it, so two readings must never interleave:
- * only the engine thread reads the counter, in now and in the idle, each
- * reading with interrupts masked from the request to its release, and no
- * handler reads it.  grtc.h combines the halves.
+ * only the engine thread reads the counter, in now, in the idle and in the
+ * measurement firmware's edge, each reading with interrupts masked from the
+ * request to its release, and no handler reads it.  grtc.h combines the halves.
  *
  * The alarm is compare channel ALARM.  A write of its low half disables
  * the channel and a write of its high half enables it, and an enabled
