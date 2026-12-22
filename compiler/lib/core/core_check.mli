@@ -22,6 +22,10 @@ type invariant =
       (** every operand, pattern, block result and defined leaf is at the
           leaf type its place takes *)
   | Operation_type  (** every operation is at a type it is defined at *)
+  | Whole_build
+      (** a build's fields make a whole value: each of 1 to 64 bits, held
+          by the words of its integer, and together no more than a byte or
+          bit string holds, whole bytes for [bytes] *)
   | Exact_leaves
       (** a call, a constructor, a constant, a match, a jump, a case's
           fields and a block give and take exactly as many leaves as their
@@ -147,9 +151,9 @@ val closure_code :
 val invariant_name : invariant -> string
 
 (** [operand_and_result_types datatypes computation]: for an operation,
-    an integer operation, a conversion, a window load or a byte reversal,
-    the types of its operands and
-    the type of the leaf it defines, or what is wrong where it is not
+    an integer operation, a conversion, a window load, a byte reversal or
+    a field's check, the types of its operands and
+    the types of the leaves it defines, or what is wrong where it is not
     defined at its types; [None] for any other computation.  It is the
     one statement of these facts, which this checker and the SSA checker
     (Ssa_check) both judge by; [datatypes] are the program's
@@ -157,7 +161,13 @@ val invariant_name : invariant -> string
 val operand_and_result_types :
   Core_ir.datatype_declaration list ->
   Core_ir.computation ->
-  (Core_type.leaf list * Core_type.leaf, string) result option
+  (Core_type.leaf list * Core_type.leaf list, string) result option
+
+(** [build_fault ~value_types build]: what keeps [build], whose fields'
+    values are of [value_types], from making a whole value, if anything:
+    the one statement of a build's shape ([Whole_build]), which this
+    checker and Ssa_check both judge by. *)
+val build_fault : value_types:Core_type.leaf list -> Core_ir.build -> string option
 
 (** [held_leaf ref leaf]: the type of the leaf at [leaf] of what a ref of
     type [ref] holds, or what is wrong where [ref] is not a ref holding

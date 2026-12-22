@@ -36,6 +36,7 @@ type invariant =
   | Dominance
   | Declared
   | Leaf_computation
+  | Whole_build
   | Exact_edges
   | Exact_leaves
   | One_entry
@@ -93,6 +94,7 @@ let invariant_name = function
   | Dominance -> "dominance"
   | Declared -> "declared"
   | Leaf_computation -> "leaf computation"
+  | Whole_build -> "whole build"
   | Exact_edges -> "exact edges"
   | Exact_leaves -> "exact leaves"
   | One_entry -> "one entry"
@@ -432,14 +434,15 @@ let scalar_operands (computation : Core_ir.computation) =
   match computation with
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
-  | Convert { operand; _ } | Reverse_bytes { operand; _ } -> [ operand ]
+  | Convert { operand; _ } | Reverse_bytes { operand; _ } | Check_field { operand; _ } ->
+      [ operand ]
   | Load_window { owner; offset; _ } -> [ owner; offset ]
   | Fault _ | Call _ | Fn _ | Call_value _ | Call_with_environment _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Match _ | Decide _ | Region_block _ ->
+  | Build _ | Match _ | Decide _ | Region_block _ ->
       []
 
-(* An operation, an integer operation, a conversion, a window load or a
-   byte reversal, judged by the one statement of its types the core IR's
+(* An operation, an integer operation, a conversion, a window load, a
+   byte reversal or a field's check, judged by the one statement of its types the core IR's
    checker judges it by. *)
 let check_scalar cx scope span (instruction : Ssa_ir.instruction) computation =
   match Core_check.operand_and_result_types cx.datatype_list computation with
@@ -447,7 +450,7 @@ let check_scalar cx scope span (instruction : Ssa_ir.instruction) computation =
       check_operands ~count:Exact_leaves ~types:Operand_type cx scope span
         ~what:"the operands" operand_types
         (scalar_operands computation);
-      check_gives span ~defined:instruction.defined [ gives ]
+      check_gives span ~defined:instruction.defined gives
   | Some (Error what) -> fail Operation_type span what
   | None -> fail Leaf_computation span "not a scalar computation"
 
@@ -600,8 +603,14 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
   | Operation { at; _ } ->
       check_leaf cx span at;
       check_scalar cx scope span instruction computation
-  | Integer_operation _ | Convert _ | Load_window _ | Reverse_bytes _ ->
+  | Integer_operation _ | Convert _ | Load_window _ | Reverse_bytes _ | Check_field _ ->
       check_scalar cx scope span instruction computation
+  | Build build ->
+      check_placement scope span build.placement;
+      let value (field : Core_ir.build_field) = operand_type cx scope span field.value in
+      (match Core_check.build_fault ~value_types:(List.map value build.fields) build with
+      | Some what -> fail Whole_build span what
+      | None -> check_gives span ~defined:instruction.defined Core_ir.view_leaves)
   | Call { callee; region; arguments; contract = _ } ->
       gives
         (direct_call cx scope span callee

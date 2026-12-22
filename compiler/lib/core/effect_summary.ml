@@ -58,6 +58,7 @@ type built =
   | Constructed of Core_ir.constructor
   | Ref_cell
   | Array_object
+  | Bit_string_object
 
 (* What a call enters: the function it names, or the node of the type of
    the function value it goes through. *)
@@ -136,11 +137,13 @@ let computation_step layout span (computation : Core_ir.computation) =
       Allocates { kind = array_placed placement; built = Array_object }
   | New_zeroed_array { placement; length = _; element = _ } ->
       Allocates { kind = placed placement; built = Array_object }
+  | Build { placement; string = _; fields = _ } ->
+      Allocates { kind = placed placement; built = Bit_string_object }
   | Call { callee; _ } | Call_with_environment { callee; _ } -> Enters (Named callee)
   | Call_value { callee; _ } -> Enters (Value_of (value_type span callee))
   | Operation _ | Integer_operation _ | Convert _ | Read_ref _ | Write_ref _ | Freeze _
   | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Fault _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Fault _ ->
       Plain
   (* What runs inside these is in their nested blocks, whose bindings the
      walk visits on their own; opening a region allocates nothing. *)
@@ -298,6 +301,7 @@ let description t span built =
   | Constructed constructor -> "the constructor " ^ constructor_name t span constructor
   | Ref_cell -> "a ref"
   | Array_object -> "an array"
+  | Bit_string_object -> "a bytes or bits value"
 
 let witness t func kind =
   let sources = sources t kind in

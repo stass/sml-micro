@@ -1,0 +1,16 @@
+item(id: :build_constant_fields, title: "A build's constant fields cost steps the program does not need", severity: :low) {
+  body(text: """
+    Lowering leaves out the check of a constant operand that its field holds, but a value that
+    becomes a constant later, by the copy of a function or the removal of a trivial parameter, keeps
+    its check: a load and a fit each. A little-endian literal is loaded and reversed at run time,
+    and adjacent literal fields are one write
+    each. A build with every operand constant is no constant object. Each is a step
+    or a word the least form of the build does not have, and the words are bounded: every distinct
+    constant of a build has a scratch word of its own at the reserve, so a build of more than about
+    250 different constants is refused as over the 256 slots of a frame, with a message that names
+    the function its code ended in and not the build (the message: frame_over_256_slots_diagnostic).
+  """).
+  idea(name: :fold_constant_build_fields,
+    claim: "Folding a check, a conversion and a byte reversal of a constant where switch folding runs, and joining adjacent constant fields into one write of at most 64 bits, saves steps in the frame programs of the benchmarks; settled by their step counts before and after",
+    verdict: :untested, evidence: "").
+}

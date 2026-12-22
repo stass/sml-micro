@@ -8,6 +8,15 @@
     bits and a view by a digest of its bits.  Every subject is a top-level
     value or a view a program cuts from one. *)
 
+(** The source of the functions that digest a [bytes] value
+    ([digest_bytes (b, h)]), a [bits] value ([digest_bits (b, h)]) and a
+    [u64] ([mix (h, v)]) into the [int] [h], and a list of results. *)
+val digests : string
+
+(** [segments layout]: the segments of the source text of a layout, its
+    brackets included, each as written. *)
+val segments : string -> string list
+
 (** [spec_programs text]: the parse inputs of the bit-syntax
     specification's cases, the records of [text] (bit_vectors.txt), read
     as whole values: one program for each layout and the names in scope

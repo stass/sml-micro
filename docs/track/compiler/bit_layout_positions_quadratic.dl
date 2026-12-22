@@ -1,0 +1,10 @@
+item(id: :bit_layout_positions_quadratic, title: "Typing a bit layout takes time quadratic in its fields", severity: :low) {
+  body(text: """
+    Bit_layout_check.sum_before folds over every field before j to place field j, and the rules ask
+    it for each field. smlmc takes 0.6 s of processor time over a build of 4,000 literal fields, over one of
+    8,000 in 2.6 s and over one of 32,768, the least above the limit of a string, in 85 s (smlmc and
+    test_lower, this Mac). No program written by hand is that long; one written by a tool can be.
+    Fix: one pass that keeps the sums and the phase as it goes, as the evaluator's Bit_build.check
+    does, read by index afterwards.
+  """).
+}

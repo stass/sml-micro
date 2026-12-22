@@ -670,24 +670,28 @@ let compute cx label (instruction : Ssa_ir.instruction) ~form (selection : Selec
       (Select.reserved selection)
   in
   (* A step that collects runs once the parts are placed, as its
-     instruction's only step, reading no scratch word: what it must keep
-     is what lives across the instruction, what it reads from its own
-     slots, and the references among the placed parts. *)
+     instruction's first step: what it must keep is what lives across the
+     instruction, what the steps read from their own slots, and the
+     references among the placed parts.  No scratch word is one. *)
   let step_roots =
     if not (Select.collects selection) then None
-    else if List.length selection.steps <> 1 || selection.scratch <> [] then
+    else if not (Select.collects_first cx.layout selection) then
       Internal_error.at span
-        "a step that collects is not its instruction's only step, or reads scratch words"
+        "a step that collects is not its instruction's first step, or a scratch word is a \
+         reference"
     else
-      match Option.bind result (slot cx) with
-      | Some first ->
-          Some
-            (List.sort_uniq Int.compare
-               (reference_slots cx
-                  (Var_set.union across (Var_set.of_list (Select.step_values selection)))
-               @ List.map (fun offset -> first + offset)
-                   (Select.placed_references cx.layout selection)))
-      | None -> Internal_error.at span "slot assignment placed no result of a step that collects"
+      let placed =
+        match (Select.placed_references cx.layout selection, Option.bind result (slot cx)) with
+        | [], _ -> []
+        | offsets, Some first -> List.map (fun offset -> first + offset) offsets
+        | _ :: _, None ->
+            Internal_error.at span "slot assignment placed no result of a step that collects"
+      in
+      Some
+        (List.sort_uniq Int.compare
+           (reference_slots cx
+              (Var_set.union across (Var_set.of_list (Select.step_values selection)))
+           @ placed))
   in
   Compute
     {
@@ -820,7 +824,7 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
       ( Fn _ | Operation _ | Integer_operation _ | Convert _ | Construct _
       | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
       | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Fault _
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Fault _
       | Match _ | Decide _ | Region_block _ )
   | Load_field _ | Enter_region _ -> (
       (* A run of operands is placed before the results where no part is
@@ -1053,7 +1057,7 @@ let use_sites coalescing layout blocks order live_after =
         | New_ref _ | Read_ref _ | Write_ref _ | New_array _
         | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
         | Length _
-        | Load_window _ | Reverse_bytes _ | Fault _ | Match _ | Decide _ | Region_block _ )
+        | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Fault _ | Match _ | Decide _ | Region_block _ )
     | Load_field _ | Enter_region _ | Leave_region _ ->
         add_run instruction
   in

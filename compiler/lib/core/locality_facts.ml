@@ -488,7 +488,7 @@ and nested st place ~tail (c : Core_ir.computation) =
     | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Match _ | Decide _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ ->
         place.block
   in
   List.iter
@@ -507,7 +507,7 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
   let native = native st place ~tail ~defined in
   match c with
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Load_window _
-  | Reverse_bytes _ ->
+  | Reverse_bytes _ | Check_field _ ->
       List.iter
         (fun v ->
           if borrows v then
@@ -583,6 +583,13 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
                 | [] -> emit st (Standalone id)
                 | _ :: _ -> List.iter (fun from -> emit st (Flow { from; to_ = id })) fields)
           end)
+        defined
+  | Build { placement; string = _; fields = _ } ->
+      (* The object holds bits alone, and only its owner leaf borrows. *)
+      List.iter
+        (fun v ->
+          if borrows v then
+            allocation st (value_row st place v ~lies:true ~closure:false) placement)
         defined
   | New_ref { placement; contents } ->
       List.iter

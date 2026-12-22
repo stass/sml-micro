@@ -91,6 +91,12 @@ type new_array = { placement : array_placement; length : operand; initial : oper
 
 type new_zeroed_array = { placement : placement; length : operand; element : Core_type.leaf list }
 
+type view_type = Bytes_view | Bits_view
+
+type build_field = { value : operand; width : int }
+
+type build = { placement : placement; string : view_type; fields : build_field list }
+
 (* [body] labels both a rule's block and a region block's. *)
 [@@@warning "-duplicate-definitions"]
 
@@ -135,6 +141,8 @@ type computation =
       displacement : int;
     }
   | Reverse_bytes of { at : Types.integer; count : int; operand : operand }
+  | Check_field of { at : Types.integer; field : Types.integer_form; operand : operand }
+  | Build of build
   | Match of { subjects : operand list; rules : rule list }
   | Decide of { joins : join list; tree : tree }
   | Region_block of region_block
@@ -155,7 +163,6 @@ and pattern =
   | Pat_length of { bound : length_bound; subject : view_type }
   | Pat_bits of bit_pattern
 and length_bound = Exactly of int | At_least of int
-and view_type = Bytes_view | Bits_view
 and bit_pattern = {
   subject : view_type;
   owner : operand;
@@ -258,6 +265,22 @@ let new_array (_ : Core_name.authority) ~placement ~length ~initial =
 
 let new_zeroed_array (_ : Core_name.authority) ~placement ~length ~element =
   New_zeroed_array { placement; length; element }
+
+let build (_ : Core_name.authority) ~placement ~string ~fields =
+  Build { placement; string; fields }
+
+let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
+
+let build_bits (fields : build_field list) =
+  List.fold_left (fun bits field -> bits + field.width) 0 fields
+
+let string_bits_max = 8 * Image.element_payload_bytes
+
+(* The payload is a count word and the bits in whole words. *)
+let build_object_bytes fields =
+  let word_bits = 8 * Image.word_bytes in
+  let words = 1 + ((build_bits fields + word_bits - 1) / word_bits) in
+  (Image.object_header_words + words) * Image.word_bytes
 
 let region_block (_ : Core_name.authority) ~region ~limit ~body =
   Region_block { region; limit; body }
@@ -391,7 +414,7 @@ let rebuild_sub_blocks ~guard:in_guard f computation =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ ->
       computation
 
 let with_bindings f { bindings; result } = { bindings = f bindings; result }
@@ -449,6 +472,10 @@ let map_operands f computation =
       Load_window { owner = f owner; offset = f offset; width; displacement }
   | Reverse_bytes { at; count; operand } ->
       Reverse_bytes { at; count; operand = f operand }
+  | Check_field { at; field; operand } -> Check_field { at; field; operand = f operand }
+  | Build { placement; string; fields } ->
+      let field { value; width } = { value = f value; width } in
+      Build { placement; string; fields = List.map field fields }
   | Match { subjects; rules } ->
       let subjects = fs subjects in
       let rule { patterns; guard; body } =
@@ -486,9 +513,10 @@ let rec renamed_in ~from ~into block =
           match p with Placed p -> Placed (placement p) | Checked r -> Checked (region r)
         in
         New_array { placement; length; initial }
+    | Build { placement = p; string; fields } -> Build { placement = placement p; string; fields }
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
     | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Match _ | Decide _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Match _ | Decide _
     | Region_block _ ->
         let renamed = renamed_in ~from ~into in
         rebuild_sub_blocks ~guard:renamed renamed computation
@@ -553,7 +581,7 @@ let copy_block names block ~free ~step =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ ->
         map_operands operand computation
   and copy_rule { patterns; guard; body } =
     let patterns = List.map copy_pattern patterns in
@@ -636,7 +664,7 @@ let body_in_place (callee : func) call =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Call_value _ | Construct _
     | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
         invalid_arg "Core_ir.body_in_place: not a direct call"
   in
   if not (Core_name.same_func called callee.name) then

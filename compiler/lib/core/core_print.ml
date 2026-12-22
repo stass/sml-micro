@@ -146,6 +146,9 @@ let rec bit_size_text (size : Bit_pattern.size) =
       in
       Printf.sprintf "(%s %s %s)" (bit_size_text left) operator (bit_size_text right)
 
+let integer_field_text ~signed ~width =
+  Printf.sprintf "%s%d" (if signed then "i" else "u") width
+
 (* A field as the core program names it, by the variables it binds or the
    operand it must equal, then its format as the source writes it.  A
    size names a binder of the source, so a binder that the rule does not
@@ -165,9 +168,8 @@ let bit_field_text cx (field : Bit_pattern.field) (named : Core_ir.bit_field) =
   let format =
     match field.format with
     | Bit_integer { signed; width; endian } ->
-        Printf.sprintf "%s%d%s"
-          (if signed then "i" else "u")
-          width
+        Printf.sprintf "%s%s"
+          (integer_field_text ~signed ~width)
           (match endian with Big_endian -> "" | Little_endian -> "le")
     | Bit_run { run; size; max } ->
         let run = match run with Bytes_run -> "bytes" | Bits_run -> "bits" | Pad_run -> "pad" in
@@ -291,6 +293,16 @@ let leaf_text cx (computation : Core_ir.computation) =
   | Reverse_bytes { at; count; operand } ->
       Printf.sprintf "reverse@%s %d %s" (Types.integer_name at) count
         (operand_text cx operand)
+  | Check_field { at; field; operand } ->
+      Printf.sprintf "check@%s %s %s" (Types.integer_name at)
+        (integer_field_text ~signed:field.signed ~width:field.bits)
+        (operand_text cx operand)
+  | Build { placement; string; fields } ->
+      let field ({ value; width } : Core_ir.build_field) =
+        Printf.sprintf "%s:%d" (operand_text cx value) width
+      in
+      let name = match string with Bytes_view -> "build bytes" | Bits_view -> "build bits" in
+      placed (applied name (List.map field fields)) placement
   | Match _ -> "match"
   | Decide _ -> "decide"
   | Region_block { region; limit; body = _ } -> region_opening cx region limit
@@ -322,7 +334,7 @@ and binding cx depth (binding : Core_ir.binding) =
       block cx (depth + 1) body
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
   | Call_with_environment _ | Fn _ | Call_value _ ->
       line cx depth (start ^ leaf_text cx binding.computation)
 

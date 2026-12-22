@@ -34,8 +34,10 @@ let operands span ~parameters (operation : Ssa_ir.operation) =
   match computation with
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
-  | Convert { operand; _ } | Reverse_bytes { operand; _ } -> [ operand ]
+  | Convert { operand; _ } | Reverse_bytes { operand; _ } | Check_field { operand; _ } ->
+      [ operand ]
   | Load_window { owner; offset; _ } -> [ owner; offset ]
+  | Build { fields; _ } -> List.map (fun (field : Core_ir.build_field) -> field.value) fields
   | Call _ | Call_value _ | Call_with_environment _ ->
       Select.window_operands (Option.get (Select.call_window operation))
   | Fn { captures; _ } -> captures

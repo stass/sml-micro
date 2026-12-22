@@ -94,7 +94,7 @@ let sites_of declarations bindings =
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
       | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Match _
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
       | Decide _ | Region_block _ ->
           [])
     bindings
@@ -161,7 +161,7 @@ and rewrite calls code_of (computation : Core_ir.computation) :
   | Call_with_environment _ | Fn _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Match _ | Decide _
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _
   | Region_block _ ->
       Core_ir.map_sub_blocks (rewrite_bindings calls code_of) computation
 

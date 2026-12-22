@@ -93,7 +93,8 @@ let step_text ({ opcode; a; second } : Select.step) =
     | Result_word 0 -> ""
     | Result_word word -> Printf.sprintf "@%d" word
     | Scratch offset -> Printf.sprintf "@s%d" offset
-    | Value _ | Immediate _ | Bit_window _ | Value_and_constant _ -> "@?"
+    | Value { var; word } -> Printf.sprintf "@%s.%d" (base_name (Core_name.var_text var)) word
+    | Immediate _ | Bit_window _ | Value_and_constant _ -> "@?"
   in
   let b =
     match second with
@@ -702,6 +703,53 @@ let additions () =
   Alcotest.(check string) "a constant first" "ADDOI x 7" (text Add I32 (integer I32 7) x);
   Alcotest.(check string) "a value from a constant" "none" (text Subtract I32 (integer I32 7) x)
 
+(* A field's check is one fit of its value where the value lies.  A build
+   reads its length and its constants, equal ones once, from scratch words
+   and any other field from its value's own slots. *)
+let build_fields : Core_ir.build_field list =
+  [
+    { value = var "x" (Integer U8); width = 4 };
+    { value = integer U8 5; width = 4 };
+    { value = var "w" (Integer U64); width = 40 };
+    { value = integer U8 5; width = 8 };
+  ]
+
+let build placement string : Core_ir.computation =
+  Core_ir.build authority ~placement ~string ~fields:build_fields
+
+let builds () =
+  let check at field operand : Core_ir.computation = Check_field { at; field; operand } in
+  let unsigned bits : Types.integer_form = { bits; signed = false } in
+  let signed bits : Types.integer_form = { bits; signed = true } in
+  let x integer = var "x" (Integer integer) in
+  let steps = "PUT@x.0 3, PUT@s1 3, PUT64@w.0 39, PUT@s1 7, SEAL 0" in
+  let region = Core_name.region authority names (Block "r") span in
+  check_rows "build"
+    [
+      (check U8 (unsigned 4) (x U8), " /  / FITU@x.0 4");
+      (check I16 (signed 13) (x I16), " /  / FITS@x.0 13");
+      (check U64 (unsigned 40) (x U64), " /  / FITU64@x.0 40");
+      (check I64 (signed 40) (x I64), " /  / FITS64@x.0 40");
+      (check U8 (unsigned 8) (x U8), " /  / ");
+      (check U8 (unsigned 4) (integer U8 16), " / 16:1 / FITU@s0 4");
+      (build (Core_ir.heap authority) Bytes_view, " / 56:1 5:1 / BUILD@s0 0, " ^ steps);
+      (build (Core_ir.in_region authority region) Bits_view, " / 56:1 5:1 / BUILDR@s0 1, " ^ steps);
+    ]
+
+(* Only a selection's first step may collect, with no reference in its
+   scratch words, which no root map lists. *)
+let collecting () =
+  match Select.computation layout (Compute (build (Core_ir.heap authority) Bytes_view)) with
+  | By_convention -> Alcotest.fail "a build has no selection"
+  | Selected t ->
+      let first name expected t =
+        Alcotest.(check bool) name expected (Select.collects_first layout t)
+      in
+      first "a build" true t;
+      first "a step before the reserve" false { t with steps = List.hd (List.tl t.steps) :: t.steps };
+      first "a reference in a scratch word" false
+        { t with scratch = var "l" (Datatype list_type) :: t.scratch }
+
 let () =
   Alcotest.run "select"
     [
@@ -718,5 +766,7 @@ let () =
           Alcotest.test_case "a constant added in one step" `Quick additions;
           Alcotest.test_case "object accesses" `Quick object_accesses;
           Alcotest.test_case "bit data" `Quick bit_data;
+          Alcotest.test_case "builds" `Quick builds;
+          Alcotest.test_case "the step that collects" `Quick collecting;
         ] );
     ]

@@ -70,7 +70,7 @@ let named_by (computation : Core_ir.computation) =
   | Fn { code; placement = _; captures = _ } -> [ code ]
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call_value _ | Construct _
   | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Match _
+  | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
   | Decide _ | Region_block _ ->
       []
 
@@ -116,7 +116,7 @@ let rec called_outside_guards (block : Core_ir.block) =
       | Call_with_environment _ | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _
       | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
           List.concat_map
             (fun ((role : Core_tree.role), nested) ->
               match role with Guard -> [] | Body | Region_body -> called_outside_guards nested)
@@ -143,7 +143,7 @@ let computation_pattern_nodes (computation : Core_ir.computation) =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Load_window _
-  | Reverse_bytes _ | Decide _ | Region_block _ ->
+  | Reverse_bytes _ | Check_field _ | Build _ | Decide _ | Region_block _ ->
       0
 
 (* The nodes of [func] alone, without its group. *)
@@ -207,7 +207,7 @@ let rec with_callees ~in_blocks other_callee bindings =
         | Call_with_environment _ | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _
         | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
         | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-        | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
+        | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
             in_blocks (with_callees ~in_blocks other_callee) binding.computation
       in
       { binding with computation })

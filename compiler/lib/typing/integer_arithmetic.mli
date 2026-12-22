@@ -17,6 +17,13 @@ type fault = Overflow | Divide_by_zero
 (** [fits integer n] says whether [n] is a value of [integer]. *)
 val fits : Types.integer -> Exact.t -> bool
 
+(** [form_holds ~source ~target] says whether every value of [source] is a
+    value of [target]. *)
+val form_holds : source:Types.integer_form -> target:Types.integer_form -> bool
+
+(** [form_fits form n] says whether [n] is a value of [form]. *)
+val form_fits : Types.integer_form -> Exact.t -> bool
+
 (** [literal integer ~negative magnitude] is the integer literal with
     [magnitude] (unsigned, as Ast writes it) at [integer], or [None] when
     the type does not hold it. *)

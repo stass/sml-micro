@@ -1258,6 +1258,13 @@ let zeroed_array_roots () =
 
 (* Changes the root map of each step that collects by [change], given the
    function. *)
+(* A heap build between a ref's parameter and its read. *)
+let build_text =
+  "fun f (x : u8, y : int ref) =\n\
+  \  let val b = Bytes.buildHeap <<x:u8, 1:u8>> in\n\
+  \  (case b of <<_:u8, z:u8>> => U8.toInt z | _ => 0) + !y end\n\
+   fun main () = f (0w2, ref 1) + f (0w3, ref 3)\n"
+
 let change_step_roots change func =
   map_instructions
     (fun (instruction : Slots_ir.instruction) ->
@@ -1304,6 +1311,22 @@ let forbidden_elements =
       "vectorFromList",
       change_step_roots (fun func roots ->
           Option.map (fun roots -> List.sort Int.compare ((first_of func "a" + 1) :: roots)) roots) );
+    ( "a build's root map missing the ref live across it",
+      Root_maps,
+      build_text,
+      "f",
+      change_step_roots (fun func -> without_slot (first_of func "y")) );
+    ( "a build's root map holding a field",
+      Root_maps,
+      build_text,
+      "f",
+      change_step_roots (fun func roots ->
+          Option.map (fun roots -> List.sort Int.compare (first_of func "x" :: roots)) roots) );
+    ( "a build without its reserve's root map",
+      Root_maps,
+      build_text,
+      "f",
+      change_step_roots (fun _ _ -> None) );
     ("an element read's leaves apart", Slots_check.Result_run, element_read_text, "f", move_to_top "t.10");
     ( "an element write's scratch words over a live value",
       No_clobber,
@@ -1499,7 +1522,7 @@ let constructors (ssa : Ssa_ir.program) =
               match leaf_of instruction with
               | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
               | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-              | Length _ | Load_window _ | Reverse_bytes _ ->
+              | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ ->
                   count + 1
               | Fn _ | Call_value _ | Call_with_environment _ ->
                   invalid_arg

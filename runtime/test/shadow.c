@@ -151,7 +151,8 @@ read_span(const smlm_shadow_run_t *run, instruction_t at, uint32_t first,
  * The kind of word j that operand A of the instruction *o writes in the
  * frame at base: a creation's result is a reference; MOV copies its
  * source's kind; LI and LIH write a constant; a field or element load writes
- * what its shape marks; every other write is a scalar.
+ * what its shape marks; a seal writes a view, whose first word is its
+ * owner's reference; every other write is a scalar.
  */
 static uint8_t
 written_kind(const smlm_shadow_run_t *run, const smlm_operands_t *o,
@@ -181,6 +182,8 @@ written_kind(const smlm_shadow_run_t *run, const smlm_operands_t *o,
 		    smlm_shape_id(shape), index / 32) >> index % 32 & 1) != 0 ?
 		    SMLM_SHADOW_REFERENCE : SMLM_SHADOW_SCALAR);
 	}
+	if (info->a == SMLM_ISA_OPERAND_VIEW_OUT)
+		return (j == 0 ? SMLM_SHADOW_REFERENCE : SMLM_SHADOW_SCALAR);
 	if (info->a == SMLM_ISA_OPERAND_ELEMENT_OUT) {
 		shape = smlm_code_unit_at(bytes, o->word_at + 1);
 		if (!smlm_code_describe(run->code, smlm_shape_id(shape), &d) ||

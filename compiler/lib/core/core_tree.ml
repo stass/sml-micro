@@ -53,7 +53,7 @@ let sub_blocks (c : Core_ir.computation) =
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ ->
       []
 
 let bit_patterns patterns =
@@ -77,6 +77,7 @@ let own_uses (c : Core_ir.computation) =
   | Operation { operation = _; at = _; left; right }
   | Integer_operation { operation = _; at = _; left; right } ->
       plain [ left; right ]
+  | Check_field { at = _; field = _; operand }
   | Convert { from = _; into = _; misfit = _; operand }
   | Freeze operand
   | Length operand
@@ -94,6 +95,8 @@ let own_uses (c : Core_ir.computation) =
       (callee, true) :: plain arguments
   | Construct { payload; constructor = _; placement = _ } -> plain payload
   | New_ref { contents; placement = _ } -> plain contents
+  | Build { fields; placement = _; string = _ } ->
+      plain (List.map (fun (field : Core_ir.build_field) -> field.value) fields)
   | Read_ref { ref; leaf = _ } -> plain [ ref ]
   | Write_ref { ref; value; leaf = _ } -> plain [ ref; value ]
   | New_array { length; initial; placement = _ } -> plain (length :: initial)
@@ -132,7 +135,7 @@ let opens_region block =
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
       | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Match _ | Decide _ ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ ->
           false)
     (bindings block)
 

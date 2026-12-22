@@ -124,13 +124,13 @@ let entries () =
   check "v" "the entry v is not a function a top-level fun declares";
   check "D" "the entry D is not a function a top-level fun declares"
 
-(* A build reaches monomorphization typed, and is refused as not compiled,
-   also where its type is no bit string, and so is a value of the types of
-   writing to an output block. *)
-let build_refused () =
+(* An append to a writer reaches monomorphization typed, and is refused as
+   not compiled, and so is a value of the types of writing to an output
+   block. *)
+let writer_refused () =
   Alcotest.(check string)
-    "a build"
-    "a build, a writer or a `Buffer.buildError` is not compiled yet; \
+    "an append"
+    "a writer or a `Buffer.buildError` is not compiled yet; \
      instantiation path: main.0"
     (Mono.describe_error
        (Walk
@@ -139,7 +139,7 @@ let build_refused () =
               fun main () = ignore f\n")));
   Alcotest.(check string)
     "a buildError"
-    "a build, a writer or a `Buffer.buildError` is not compiled yet; \
+    "a writer or a `Buffer.buildError` is not compiled yet; \
      instantiation path: main.0"
     (Mono.describe_error
        (Walk (refusal "fun main () = ignore Buffer.Full\n")));
@@ -148,7 +148,7 @@ let build_refused () =
     (fun text ->
       Alcotest.(check string)
         text
-        "a build, a writer or a `Buffer.buildError` is not compiled yet; \
+        "a writer or a `Buffer.buildError` is not compiled yet; \
          instantiation path: main.0"
         (Mono.describe_error (Walk (refusal text))))
     [ "structure S :> sig type t val e : t option end = struct type t = \
@@ -638,7 +638,7 @@ let function_leaf_nodes () =
             "at the use in f10" (11, 13)
             (span.start.line, span.start.column)
       | Too_many_leaves | Too_many_instances _ | Too_many_constants
-      | Object_too_large _ | Unsupported _ ->
+      | Object_too_large _ | Build_too_long _ | Unsupported _ ->
           Alcotest.fail (Mono.describe_error (Walk error)))
 
 (* A chain of functions [f0] to [f12], each using the one before at two
@@ -684,7 +684,7 @@ let instance_cap () =
         "at the use in f1" (2, 12)
         (error.span.start.line, error.span.start.column)
   | Too_many_leaves | Too_many_nodes | Too_many_constants | Object_too_large _
-  | Unsupported _ ->
+  | Build_too_long _ | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))
 
 (* A regular datatype multiplies instances too: each
@@ -720,7 +720,7 @@ let regular_datatype_cap () =
         "at the declaration" (1, 1)
         (error.span.start.line, error.span.start.column)
   | Too_many_leaves | Too_many_nodes | Too_many_constants | Object_too_large _
-  | Unsupported _ ->
+  | Build_too_long _ | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))
 
 (* A built-in datatype counts as one declaration, named as built in: each
@@ -739,7 +739,7 @@ let cap_names_declarations () =
         [ "list (built in)"; "f2 (test.sml:3:5)"; "f3 (test.sml:4:5)" ]
         (List.map fst most)
   | Too_many_leaves | Too_many_nodes | Too_many_constants | Object_too_large _
-  | Unsupported _ ->
+  | Build_too_long _ | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))
 
 (* Not yet compiled *)
@@ -901,7 +901,7 @@ let () =
         [
           Alcotest.test_case "entries" `Quick entries;
           Alcotest.test_case "entry before walk" `Quick entry_before_walk;
-          Alcotest.test_case "build refused" `Quick build_refused;
+          Alcotest.test_case "writer refused" `Quick writer_refused;
           Alcotest.test_case "parse refused" `Quick parse_refused;
           Alcotest.test_case "reached from entries" `Quick reached_from_entries;
           Alcotest.test_case "basis by use" `Quick basis_by_use;

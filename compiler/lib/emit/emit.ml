@@ -319,44 +319,50 @@ let result_slot cx (instruction : Ssa_ir.instruction) =
   from 0 instruction.defined
 
 (* Where [operation] places the object it allocates, if it allocates
-   one: [None] for an operation that allocates nothing. *)
-let destination (operation : Ssa_ir.operation) : Core_ir.array_placement option =
+   one, and that object's bytes where the operation alone fixes them, as a
+   build does: [None] for an operation that allocates nothing. *)
+let destination (operation : Ssa_ir.operation) :
+    (Core_ir.array_placement * int option) option =
   match operation with
   | Compute
       ( Fn { placement; _ }
       | Construct { placement; _ }
       | New_ref { placement; _ }
       | New_zeroed_array { placement; _ } ) ->
-      Some (Core_ir.placed placement)
-  | Compute (New_array { placement; _ }) -> Some placement
+      Some (Core_ir.placed placement, None)
+  | Compute (New_array { placement; _ }) -> Some (placement, None)
+  | Compute (Build { placement; fields; string = _ }) ->
+      Some (Core_ir.placed placement, Some (Core_ir.build_object_bytes fields))
   | Compute
       ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Read_ref _ | Write_ref _
       | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Match _
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Match _
       | Decide _ | Region_block _ )
   | Load_field _ | Enter_region _ | Leave_region _ ->
       None
 
 (* The opcodes that allocate in [destination]. *)
 let destination_opcodes : Core_ir.array_placement -> Isa.opcode list = function
-  | Placed Heap -> [ Opcode_alloc; Opcode_allocn ]
-  | Placed (In _) -> [ Opcode_allocr; Opcode_allocrn ]
+  | Placed Heap -> [ Opcode_alloc; Opcode_allocn; Opcode_build ]
+  | Placed (In _) -> [ Opcode_allocr; Opcode_allocrn; Opcode_buildr ]
   | Checked _ -> [ Opcode_tryallocrn ]
 
 (* Whether [opcode] allocates an object: the instruction table prices
-   exactly the allocations by the object they create. *)
-let allocates opcode =
+   exactly the allocations of one instruction by the object they create,
+   and a build's reserve takes its object's room. *)
+let allocates (opcode : Isa.opcode) =
   match (Isa.opcode_info opcode).pricing with
   | Creation -> true
-  | Element | Table | Table_plus_count -> false
+  | Element | Table | Table_plus_count -> opcode = Opcode_build || opcode = Opcode_buildr
 
 (* The allocation site of [operation]'s step [opcode], an allocating one:
    its destination, which [opcode] must allocate in, and the bytes of the
-   object, header included, where the shape it names fixes them. *)
+   object, header included, where the operation or the shape it names
+   fixes them. *)
 let allocation_site cx ~at (operation : Ssa_ir.operation)
     ~(shape : Select.shape option) opcode =
-  let destination =
+  let destination, built =
     match destination operation with
     | Some destination -> destination
     | None -> Internal_error.at (Place.span at) "emission met an allocation by an operation that allocates nothing"
@@ -365,12 +371,13 @@ let allocation_site cx ~at (operation : Ssa_ir.operation)
     Internal_error.at (Place.span at)
       "emission met an allocation whose opcode disagrees with its placement";
   let bytes =
-    match shape with
-    | Some (Allocated subject | Named subject) -> (
+    match (built, shape) with
+    | Some _, _ -> built
+    | None, Some (Allocated subject | Named subject) -> (
         match (Layout.shape_of_id cx.shapes (shape_id cx subject)).description with
         | Bitmap words -> Some (Layout.object_bytes words)
         | Element _ | Named_array _ -> None)
-    | None -> Internal_error.at (Place.span at) "emission met an allocation naming no shape"
+    | None, None -> Internal_error.at (Place.span at) "emission met an allocation naming no shape"
   in
   { destination; bytes }
 
@@ -414,7 +421,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
           | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
           | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
           | Freeze _ | Read_element _ | Write_element _ | Length _
-          | Load_window _ | Reverse_bytes _ | Match _
+          | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
           | Decide _ | Region_block _ )
       | Load_field _ | Enter_region _ | Leave_region _ ->
           ());
@@ -464,7 +471,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
       | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
       | Length _
-      | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ )
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ )
   | Load_field _ | Enter_region _ | Leave_region _ ->
       Internal_error.at (Place.span instruction.place) "emission met a call slot of no call"
 

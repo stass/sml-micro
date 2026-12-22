@@ -52,7 +52,7 @@ let rec tally_exp tally (exp : Typed_tree.exp) =
   | Fn rules -> List.iter (tally_rule tally) rules
   | Region_block { limit; body; region = _ } -> each [ limit; body ]
   | At { exp = placed; region = _ } -> each [ placed ]
-  | Build _ -> Internal_error.at exp.span "a build, which monomorphization refuses"
+  | Build { destination; segments } -> each (Typed_tree_walk.build_exps destination segments)
   | Parse _ ->
       Internal_error.at exp.span "a parse form, which monomorphization refuses"
 

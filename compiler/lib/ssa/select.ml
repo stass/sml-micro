@@ -466,18 +466,13 @@ let integer_of (leaf : Core_type.leaf) : Types.integer =
 
 let words_of integer = if wide integer then 2 else 1
 
-(* Whether every value of [source] is a value of [target]. *)
-let holds ~source ~target =
-  if signed source = signed target then bits target >= bits source
-  else (not (signed source)) && bits target > bits source
-
-(* The fit that tests a [source] value, read with the source's
-   signedness, against [target]'s range: the signed fit to the target's
+(* The fit that tests the [source] value in the slot [a], read with the
+   source's signedness, against [target]'s range: the signed fit to the target's
    bits between signed types; otherwise the unsigned fit, below a signed
    target's sign bit, and below a signed source's, which refuses every
    negative value. *)
-let fit ~source ~target =
-  let both_signed = signed source && signed target in
+let fit ~source ~(target : Types.integer_form) a =
+  let both_signed = signed source && target.signed in
   let opcode : Isa.opcode =
     match (both_signed, wide source) with
     | true, false -> Opcode_fits
@@ -486,13 +481,12 @@ let fit ~source ~target =
     | false, true -> Opcode_fitu64
   in
   let width =
-    match (signed source, signed target) with
-    | true, true -> bits target
-    | false, true -> bits target - 1
-    | true, false -> min (bits target) (bits source - 1)
-    | false, false -> bits target
+    match (signed source, target.signed) with
+    | true, true | false, false -> target.bits
+    | false, true -> target.bits - 1
+    | true, false -> min target.bits (bits source - 1)
   in
-  immediate opcode width
+  { opcode; a; second = Immediate width }
 
 (* The high word of a 32-bit value widened to 64 bits: its sign, the low
    word moved and shifted right by 31, or zero. *)
@@ -506,14 +500,18 @@ let high_word ~negative =
 
 let conversion ~from ~into (misfit : Core_ir.misfit) operand =
   let source = integer_of from and target = integer_of into in
+  let target_form = Types.integer_form target in
   let widening ~negative = if wide target && not (wide source) then high_word ~negative else [] in
   (* Every value survives; the fit tests the whole source; the low bits
      are the low words both types have, extended to a narrow target. *)
   let words, steps =
-    if holds ~source ~target then (words_of source, widening ~negative:(signed source))
+    if Integer_arithmetic.form_holds ~source:(Types.integer_form source) ~target:target_form
+    then (words_of source, widening ~negative:(signed source))
     else
       match misfit with
-      | Fault_overflow -> (words_of source, fit ~source ~target :: widening ~negative:false)
+      | Fault_overflow ->
+          ( words_of source,
+            fit ~source ~target:target_form (Result_word 0) :: widening ~negative:false )
       | Keep_low_bits ->
           let extension =
             if narrow target then [ immediate (extension target) (bits target) ] else []
@@ -748,6 +746,46 @@ let created layout subject contents =
       shape = Some (Allocated subject);
     }
 
+(* A build: its reserve, one write a field and its seal, in one sequence.
+   What a step reads is in its slots before the reserve, the length and
+   the constant fields in scratch words, equal constants in the same ones,
+   any other field in its value's own; so nothing loads or moves a word while the build is open.  A
+   field of at most a slot's bits is the low word of its value, whatever
+   its type. *)
+let build scratch (placement : Core_ir.placement) (string : Core_ir.view_type) fields =
+  let reserve : Isa.opcode =
+    match placement with Heap -> Opcode_build | In _ -> Opcode_buildr
+  in
+  let shape : Image.builtin_shape =
+    match string with Bytes_view -> Byte_string | Bits_view -> Bit_string
+  in
+  let length = word_constant (Exact.of_int (Core_ir.build_bits fields)) in
+  let length = from_slot scratch length.operand 0 in
+  let constants = ref [] in
+  let first_slot (value : Core_ir.operand) =
+    match value with
+    | Var _ -> from_slot scratch value 0
+    | Constant constant -> (
+        let same (loaded, _) = Core_tree.same_constant constant loaded in
+        match List.find_opt same !constants with
+        | Some (_, slot) -> slot
+        | None ->
+            let slot = from_slot scratch value 0 in
+            constants := (constant, slot) :: !constants;
+            slot)
+  in
+  let write ({ value; width } : Core_ir.build_field) =
+    let opcode : Isa.opcode = if width <= Isa.slot_bits then Opcode_put else Opcode_put64 in
+    { opcode; a = first_slot value; second = Immediate (width - 1) }
+  in
+  let writes = List.map write fields in
+  let reserve =
+    { opcode = reserve; a = length;
+      second = Immediate (Image.builtin_shape_info shape).id }
+  in
+  let seal = { opcode = Opcode_seal; a = Result_word 0; second = Immediate 0 } in
+  { nothing with scratch = loaded scratch; steps = (reserve :: writes) @ [ seal ] }
+
 let leaf ~exchanged layout (computation : Core_ir.computation) =
   let scratch = { layout; exchanged; loaded = []; words = 0 } in
   match computation with
@@ -907,6 +945,15 @@ let leaf ~exchanged layout (computation : Core_ir.computation) =
          count in B. *)
       let opcode : Isa.opcode = if wide at then Opcode_rev64 else Opcode_rev in
       Selected (selection scratch ~first:operand [ immediate opcode count ])
+  | Check_field { at; field; operand } ->
+      (* The fit alone, on the operand's own slots: it writes nothing. *)
+      let source = Types.integer_form at in
+      let steps =
+        if Integer_arithmetic.form_holds ~source ~target:field then []
+        else [ fit ~source:at ~target:field (from_slot scratch operand 0) ]
+      in
+      Selected { nothing with scratch = loaded scratch; steps }
+  | Build { placement; string; fields } -> Selected (build scratch placement string fields)
   | Call _ | Call_value _ | Call_with_environment _ -> By_convention
   | Fault _ | Match _ | Decide _ | Region_block _ ->
       Internal_error.unlocated "selection met a computation that is not a leaf"
@@ -989,7 +1036,7 @@ let infix (operation : Ssa_ir.operation) =
       | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
       | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
           None)
   | Load_field _ | Enter_region _ | Leave_region _ -> None
 
@@ -1077,7 +1124,7 @@ let leaf_window (computation : Core_ir.computation) =
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
   | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Fn _ | Fault _ | Match _ | Decide _ | Region_block _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Fn _ | Fault _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let call_window (operation : Ssa_ir.operation) =
@@ -1124,6 +1171,15 @@ let reserved (t : t) =
 let collects t =
   List.exists (fun step -> (Isa.opcode_info step.opcode).collection_point) t.steps
 
+let collects_first layout t =
+  let reference (word : Layout.word) =
+    match word with Reference | Nullable_reference -> true | Scalar -> false
+  in
+  let scratch_leaf operand = List.exists reference (Layout.words layout (operand_leaf operand)) in
+  match t.steps with
+  | [] -> false
+  | _ :: later -> not (collects { t with steps = later } || List.exists scratch_leaf t.scratch)
+
 let placed_references layout t =
   let part_references (offset, references) part =
     let leaf_words = Layout.words layout (operand_leaf part.operand) in
@@ -1156,7 +1212,7 @@ let step_values t =
     | Value { var; _ } | Value_and_constant { var; _ } -> Some var
     | Scratch _ | Result_word _ | Immediate _ | Bit_window _ -> None
   in
-  List.filter_map (fun step -> value step.second) t.steps
+  List.concat_map (fun step -> List.filter_map value [ step.a; step.second ]) t.steps
   @ List.concat_map
       (fun field ->
         field.ref

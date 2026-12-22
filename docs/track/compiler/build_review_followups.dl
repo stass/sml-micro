@@ -1,0 +1,11 @@
+item(id: :build_review_followups, title: "What the review of compiled builds left", severity: :low) {
+  body(text: """
+    (1) Emit.allocates names the two reserves of a build beside the pricing that finds every other
+    allocation, though spec/isa has the fact (reserves_build). A writer's reserve would be a third.
+    Fix: the opcode table carries it as a column, as it does balance_effect.
+    (2) The range of an integer field is stated by Integer_arithmetic.form_fits and again by
+    Bit_build.fits_field and Bit_layout_check.literal_outside. The evaluator is the oracle of the
+    compiled check, so either say there that its copy is kept apart on purpose or use form_fits.
+  """).
+  tag(name: :simplify).
+}

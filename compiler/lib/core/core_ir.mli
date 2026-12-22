@@ -211,6 +211,22 @@ type new_zeroed_array = private {
   element : Core_type.leaf list;
 }
 
+(** Whether a view is a [bytes] value, which holds whole bytes, or a
+    [bits] value. *)
+type view_type = Bytes_view | Bits_view
+
+(** A field of a build: the low [width] bits (1 to 64) of [value], of any
+    integer type whose words hold as many, the most significant first. *)
+type build_field = { value : operand; width : int }
+
+(** A build of integer fields, with the value it makes at [placement]: its
+    fields' bits in order, [bytes] or [bits] as [string] says. *)
+type build = private {
+  placement : placement;
+  string : view_type;
+  fields : build_field list;
+}
+
 (* [body] labels both a rule's block and a region block's. *)
 [@@@warning "-duplicate-definitions"]
 
@@ -354,6 +370,17 @@ type computation =
           order, with zeros above them: [at] is [u32] with a [count] of 2
           to 4, or [u64] with 2 to 8.  It defines one leaf of type [at]
           and never faults *)
+  | Check_field of { at : Types.integer; field : Types.integer_form; operand : operand }
+      (** faults with [Overflow] where [operand], of type [at], is no value
+          of the integer field [field] of a build, of 1 to 64 bits; it
+          defines no leaf *)
+  | Build of build
+      (** the reserve, the write of each field and the seal of a build, one
+          computation: nothing has a place between them.  It defines a
+          view's leaves ([view_leaves]), and in the runtime faults with
+          RegionLimit or HeapLimit where its placement has no room for the
+          whole value.  Its fields' checks stand before it, and so does the
+          byte reversal of a little-endian one *)
   | Match of { subjects : operand list; rules : rule list }
       (** the first rule whose patterns match the subjects runs; it
           defines the leaves of that rule's block result.  There is at
@@ -416,8 +443,6 @@ and pattern =
           the tree (Bit_column) or code of its rule (Bit_rule). *)
 
 and length_bound = Exactly of int | At_least of int
-
-and view_type = Bytes_view | Bits_view
 
 (** A bit pattern over a view of type [subject], whose leaves are
     [owner], [offset] and [length]: variables that patterns before it, or
@@ -686,6 +711,28 @@ val new_zeroed_array :
   length:operand ->
   element:Core_type.leaf list ->
   computation
+
+val build :
+  Core_name.authority ->
+  placement:placement ->
+  string:view_type ->
+  fields:build_field list ->
+  computation
+
+(** The leaves of a view, a [bytes] or [bits] value: the reference to the
+    object its bits lie in, its bit offset in that object and its bit
+    length. *)
+val view_leaves : Core_type.leaf list
+
+(** The bits of a build of these fields: its value's length. *)
+val build_bits : build_field list -> int
+
+(** The bytes of the object a build of these fields makes, its header
+    included. *)
+val build_object_bytes : build_field list -> int
+
+(** The most bits a byte string or a bit string holds. *)
+val string_bits_max : int
 
 val region_block :
   Core_name.authority -> region:Core_name.region -> limit:limit -> body:block -> computation

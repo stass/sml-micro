@@ -21,6 +21,11 @@ type invariant =
       (** an instruction is a leaf computation: an operation, an integer
           operation, a conversion, a call, a closure allocation, a
           constructor or an operation on an object *)
+  | Whole_build
+      (** a build's fields make a whole value: each of 1 to 64 bits, held
+          by the words of its integer, and together no more than a byte or
+          bit string holds, whole bytes for [bytes].  The build is one
+          instruction, so nothing stands between its reserve and its seal *)
   | Exact_edges
       (** every edge passes exactly its target's parameters, each at its
           type: a jump its arguments, a constructor case the payload

@@ -1377,6 +1377,20 @@ each test's comment names its seed).
   over bytes"; differential `view_programs` + `Bit_programs` (written
   matches, every spec/bitsyntax parse input as a whole value grouped by
   layout, telemetry frames + every prefix, each its own owner). `Parse` + `Parse.failure` = `Unsupported Parse_forms`.
+  Builds: `Lower.lower_build` = operands, then `Check_field` (a fit w/o
+  result; left out where `always_fits`), then `Reverse_bytes` for `le`,
+  then core `Build` = reserve + writes + seal as ONE computation (also
+  one SSA instruction, so no pass can part it; `Core_check.build_fault`
+  = its shape, both checkers, invariant `Whole_build`); `Select.build` =
+  the only place that spells BUILD/BUILDR, PUT/PUT64, SEAL (constants in
+  scratch before the reserve). Refused by `Mono.build_refusal`: `Writers`,
+  `Runs_built` (`bytes`/`bits`/`pad` fields), `Build_too_long`. Tests:
+  `test_lower` "the order of a build", "builds refused"; `test_ssa`
+  whole builds; differential `Build_programs` (written, spec/bitsyntax
+  builds of integers, generated from seeds; the runner stops at every
+  fuel count) + `build_counts_hold`. A field out of range must beat a
+  full region: only `checked_before_room` shows it, since agreement w/
+  the evaluator lets an earlier RegionLimit pass.
   Refs (core `New_ref` / `Read_ref` / `Write_ref`, one leaf each, lowered
   from `ref` / `!` / `:=` in `Lower`): `New_ref` = a boxed
   construction of the cell's shape (`ref ()` = ALLOC of B = 0);

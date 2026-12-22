@@ -107,8 +107,10 @@ let operands ~parameters (operation : Ssa_ir.operation) =
   match computation with
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
-  | Convert { operand; _ } | Reverse_bytes { operand; _ } -> [ operand ]
+  | Convert { operand; _ } | Reverse_bytes { operand; _ } | Check_field { operand; _ } ->
+      [ operand ]
   | Load_window { owner; offset; _ } -> [ owner; offset ]
+  | Build { fields; _ } -> List.map (fun (field : Core_ir.build_field) -> field.value) fields
   | Call { arguments; _ } -> arguments
   | Call_value { callee; arguments; _ } -> callee :: arguments
   | Call_with_environment { environment; arguments; _ } -> environment :: arguments
@@ -956,11 +958,19 @@ let step_map fx label index (instruction : Ssa_ir.instruction) selection =
   let across =
     Var_set.diff fx.before.(label).(index + 1) (Var_set.of_list instruction.defined)
   in
+  if not (Select.collects_first fx.layout selection) then
+    failf fx Root_maps
+      "instruction %d of block %d collects in a step after its first, or keeps a reference in \
+       a scratch word"
+      index label;
   let placed =
-    match List.filter_map (fun result -> Var_map.find_opt result fx.first) instruction.defined with
-    | [ first ] ->
-        List.map (fun offset -> first + offset) (Select.placed_references fx.layout selection)
-    | _ ->
+    match
+      ( Select.placed_references fx.layout selection,
+        List.filter_map (fun result -> Var_map.find_opt result fx.first) instruction.defined )
+    with
+    | [], _ -> []
+    | offsets, [ first ] -> List.map (fun offset -> first + offset) offsets
+    | _ :: _, _ ->
         failf fx Root_maps
           "instruction %d of block %d collects in a step but has no one placed result" index
           label

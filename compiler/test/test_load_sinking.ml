@@ -44,7 +44,7 @@ let step (instruction : Ssa_ir.instruction) =
   | Compute
       ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call_with_environment _ | Fn _
       | Call_value _ | Construct _ | New_array _ | New_zeroed_array _ | Freeze _
-      | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Match _
+      | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
       | Decide _ | Region_block _ ) ->
       None
 

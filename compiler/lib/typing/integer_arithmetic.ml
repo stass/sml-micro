@@ -31,6 +31,17 @@ let fits integer n =
   | Modular { modulus } ->
       Exact.compare Exact.zero n <= 0 && Exact.compare n modulus < 0
 
+let form_holds ~(source : Types.integer_form) ~(target : Types.integer_form) =
+  if source.signed = target.signed then target.bits >= source.bits
+  else (not source.signed) && target.bits > source.bits
+
+let form_fits (form : Types.integer_form) n =
+  let below bits = Exact.shift_left (Exact.of_int 1) bits in
+  if form.signed then
+    let limit = below (form.bits - 1) in
+    Exact.compare (Exact.negate limit) n <= 0 && Exact.compare n limit < 0
+  else Exact.compare Exact.zero n <= 0 && Exact.compare n (below form.bits) < 0
+
 let literal integer ~negative magnitude =
   let unsigned = Exact.of_unsigned_int64 magnitude in
   let value = if negative then Exact.negate unsigned else unsigned in

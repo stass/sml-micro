@@ -1079,6 +1079,71 @@ let object_operations () =
   check_refusal ~call:"f (make ())" (make ^ "fun f (ref (n : int)) = n\n")
     ~line:2 ~column:8 "a ref pattern is not compiled yet"
 
+(* The checks, the reversals and the build of [text]'s listing, in order,
+   each without the variables it defines. *)
+let build_lines ~call text =
+  let line_of line =
+    match String.index_opt line '=' with
+    | None -> None
+    | Some equals ->
+        let computation = String.trim (String.sub line (equals + 1) (String.length line - equals - 1)) in
+        let starts prefix = String.starts_with ~prefix computation in
+        if List.exists starts [ "check@"; "reverse@"; "build " ] then Some computation else None
+  in
+  List.filter_map line_of (String.split_on_char '\n' (listing ~basis:true ~call text))
+
+(* A build's checks stand in source order, its reversals after all of
+   them, and the build, one computation, last.  A field that holds every
+   value of its operand's type, or its constant, has no check. *)
+let build_order () =
+  Alcotest.(check (list string))
+    "checks, reversals, build"
+    [
+      "check@u16 u12 b.6"; "check@i64 i40 d.7"; "reverse@u64 5 t.8";
+      "build bytes (a.5:8, b.6:12, 5:u8:4, t.9:40)";
+    ]
+    (build_lines ~call:"f (0w1, 0w2, 3)"
+       "fun f (a : u8, b : u16, d : i64) = Bytes.buildHeap <<a:u8, b:u12, 5:u4, d:i40le>>\n")
+
+(* What is not compiled yet, each at what it cannot do, and a build of
+   more bits than a string holds. *)
+let build_refusals () =
+  let runs =
+    "a build with a `bytes`, `bits` or `pad` field is not compiled yet: only integer fields are"
+  in
+  let refused ~column body expected =
+    check_refusal ~basis:true ~call:"f (Bytes.buildHeap <<1:u8>>, 1)"
+      ("fun f (b : bytes, n : int) = " ^ body ^ "\n")
+      ~line:1 ~column
+      (expected ^ "; instantiation path: main.0 -> f.1 (used at test.sml:2:15)")
+  in
+  refused ~column:50 "Bytes.buildHeap <<b:bytes>>" runs;
+  refused ~column:56 "Bytes.buildHeap <<1:u8, b:bytes(n)>>" runs;
+  refused ~column:50 "Bytes.buildHeap <<_:pad(8)>>" runs;
+  (* A source of so many fields takes a minute to type. *)
+  let position : Span.position = { line = 1; column = 1 } in
+  let span : Span.t = { file = Source_text.path "test.sml"; start = position; stop = position } in
+  let word : unit Typed_tree.build_segment =
+    {
+      operand = Build_literal { negative = false; magnitude = 0L };
+      field_format = Bit_integer { signed = false; width = 64; endian = Big_endian };
+      operand_span = span;
+      field_format_span = span;
+    }
+  in
+  let refusal fields = Mono.build_refusal span Bytes_heap (List.init fields (fun _ -> word)) in
+  let longest = Core_ir.string_bits_max / 64 in
+  Alcotest.(check bool) "the longest build of words" true (refusal longest = None);
+  match refusal (longest + 1) with
+  | None -> Alcotest.fail "a build above the limit is accepted"
+  | Some (reason, span) ->
+      Alcotest.(check string)
+        "message"
+        (Printf.sprintf
+           "this build makes a value of %d bits, more than the %d a `bytes` or `bits` value holds"
+           (64 * (longest + 1)) Core_ir.string_bits_max)
+        (Mono.describe_error (Walk { reason; span; path = [] }))
+
 (* [t<n>] pairs [t<n-1>] with itself: n evaluation steps, a tree of
    2^(n+1) - 1 constants where a function uses it. *)
 let shared_chain n =
@@ -1490,7 +1555,7 @@ let rec bindings (block : Core_ir.block) =
           invalid_arg "Test_lower: a function value is not compiled yet"
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Region_block _ ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Region_block _ ->
           [ binding ])
     block.bindings
 
@@ -1519,7 +1584,7 @@ let ref_operations () =
             invalid_arg "Test_lower: a function value is not compiled yet"
         | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | Match _
         | Decide _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-        | Load_window _ | Reverse_bytes _ | Region_block _ ->
+        | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Region_block _ ->
             None)
       (computations (core_function program "f").body)
   in
@@ -1546,6 +1611,7 @@ let array_operations () =
         | Read_element _ -> Some (Printf.sprintf "read %d" (List.length binding.defined))
         | Write_element { value; _ } -> Some (Printf.sprintf "write %d" (List.length value))
         | Length _ | Load_window _ | Reverse_bytes _ -> Some "length"
+        | Check_field _ | Build _ -> Alcotest.fail "a build in a program without one"
         | Operation _ -> Some "operation"
         | Fn _ | Call_value _ | Call_with_environment _ ->
             invalid_arg "Test_lower: a function value is not compiled yet"
@@ -1581,7 +1647,7 @@ let is_call : Core_ir.computation -> bool = function
   | Fn _ | Call_value _ | Call_with_environment _ ->
       invalid_arg "Test_lower: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
   | Match _ | Decide _ | Region_block _ ->
       false
 
@@ -1590,7 +1656,7 @@ let is_convert : Core_ir.computation -> bool = function
   | Fn _ | Call_value _ | Call_with_environment _ ->
       invalid_arg "Test_lower: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
   | Match _ | Decide _ | Region_block _ ->
       false
 
@@ -1600,7 +1666,7 @@ let is_fault (wanted : Core_ir.fault) : Core_ir.computation -> bool =
   | Fn _ | Call_value _ | Call_with_environment _ ->
       invalid_arg "Test_lower: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
   | Match _ | Decide _ | Region_block _ ->
       false
 
@@ -1632,7 +1698,7 @@ let callee_of : Core_ir.computation -> string option = function
       invalid_arg "Test_lower: a function value is not compiled yet"
   | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
   | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let body_instances (program : Core_ir.program) =
@@ -1927,7 +1993,7 @@ let rec function_value_computations (block : Core_ir.block) =
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
       | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
       | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Region_block _ ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Region_block _ ->
           count)
     0 block.bindings
 
@@ -1956,7 +2022,7 @@ let top_level_fn_called_directly () =
         | Call_value _ | Call_with_environment _ | New_ref _ | Read_ref _ | Write_ref _
         | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
         | Length _
-        | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
+        | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
             None)
       (computations (core_function program "main").body)
   in
@@ -2018,7 +2084,7 @@ let function_values_in_constants () =
                 | New_ref _ | Read_ref _ | Write_ref _ | New_array _
                 | New_zeroed_array _ | Freeze _ | Read_element _
                 | Write_element _ | Length _
-                | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
+                | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
                     false)
               (Core_tree.bindings func.body))))
     program.functions
@@ -2050,7 +2116,7 @@ let builder_name_of_an_app () =
         | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
         | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
         | Read_element _ | Write_element _ | Length _
-        | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Fn _
+        | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Fn _
         | Call_value _ | Call_with_environment _ | Region_block _ ->
             false)
       (computations func.body)
@@ -2262,7 +2328,7 @@ let dead_value_call () =
             | Call_with_environment _ | Fn _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
             | Freeze _ | Read_element _ | Write_element _ | Length _
-            | Load_window _ | Reverse_bytes _ | Match _
+            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
             | Decide _ | Region_block _ ->
                 false)
           (bindings body)));
@@ -2322,7 +2388,7 @@ let is_some (computation : Core_ir.computation) =
       invalid_arg "Test_lower: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Match _
   | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Region_block _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Region_block _ ->
       false
 
 (* Whether the lowered option conversion [func] of [x] gives [SOME]: its
@@ -2342,7 +2408,7 @@ let gives_some (func : Core_ir.func) x =
     | Fn _ | Call_value _ | Call_with_environment _ ->
         invalid_arg "Test_lower: a function value is not compiled yet"
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
     | Match _ | Decide _ | Region_block _ ->
         Alcotest.fail "a test of another shape"
   in
@@ -2372,7 +2438,7 @@ let gives_some (func : Core_ir.func) x =
           List.for_all test tests
       | ( ( Construct _ | Match _ | Operation _ | Integer_operation _
           | Convert _ | Fault _ | Call _ | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-          | Load_window _ | Reverse_bytes _
+          | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
           | Call_with_environment _ | Fn _ | Call_value _ | Region_block _ ),
           _ ) ->
           shape ())
@@ -2436,7 +2502,7 @@ let constructions (program : Core_ir.program) =
         invalid_arg "Test_lower: a function value is not compiled yet"
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Read_ref _
     | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Region_block _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Region_block _ ->
         0
   in
   List.fold_left
@@ -2693,6 +2759,7 @@ let int_operations (program : Core_ir.program) =
     | Operation { operation; at; _ } ->
         if Core_type.equal at (Integer I32) then bump operation
     | Read_element _ | Length _ | Load_window _ | Reverse_bytes _ -> incr reads
+    | Check_field _ | Build _ -> Alcotest.fail "a build in a program that only matches"
     | Match { rules; _ } ->
         List.iter
           (fun (rule : Core_ir.rule) ->
@@ -2780,7 +2847,7 @@ let guard_gives_cuts () =
             | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
             | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-            | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _
+            | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
             | Decide _ | Region_block _ ->
                 [])
           func.body.bindings)
@@ -2809,7 +2876,7 @@ let map_bit_patterns f (program : Core_ir.program) =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
     | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
     | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
-    | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Decide _ | Region_block _
+    | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Decide _ | Region_block _
       ->
         binding
   in
@@ -2908,7 +2975,7 @@ let window_loads (program : Core_ir.program) =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
     | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-    | Read_element _ | Write_element _ | Length _ | Reverse_bytes _ | Decide _
+    | Read_element _ | Write_element _ | Length _ | Reverse_bytes _ | Check_field _ | Build _ | Decide _
     | Region_block _ ->
         ()
   in
@@ -3535,6 +3602,8 @@ let () =
           Alcotest.test_case "ref cell too large" `Quick ref_cell_too_large;
           Alcotest.test_case "closure too large" `Quick closure_too_large;
           Alcotest.test_case "object operations" `Quick object_operations;
+          Alcotest.test_case "the order of a build" `Quick build_order;
+          Alcotest.test_case "builds refused" `Quick build_refusals;
           Alcotest.test_case "ref operations" `Quick ref_operations;
           Alcotest.test_case "array operations" `Quick array_operations;
           Alcotest.test_case "element bound through operations" `Quick

@@ -37,13 +37,9 @@
 type unsupported =
   | String_type
   | Parse_forms
-  | Builds
+  | Writers
+  | Runs_built
   | Captured_polymorphic_value
-
-(* The leaves of a [bytes] or [bits] value, a view: the reference to the
-   object its bits lie in, its bit offset in that object and its bit
-   length. *)
-let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
 
 (* Mono reads every type through Types.revealed_view, which views an
    abstract type as its representation, so none reaches a decision. *)
@@ -63,6 +59,7 @@ type reason =
       most : (string * int) list;
     }
   | Object_too_large of { constructor : string; words : int }
+  | Build_too_long of { bits : int }
   | Unsupported of unsupported
 
 type walk_error = { reason : reason; span : Span.t; path : step list }
@@ -594,7 +591,10 @@ let arity (binding : Typed_tree.function_binding) =
 let unsupported_text = function
   | String_type -> "a string value is not compiled yet"
   | Parse_forms -> "a parse form or a `Parse.failure` is not compiled yet"
-  | Builds -> "a build, a writer or a `Buffer.buildError` is not compiled yet"
+  | Writers -> "a writer or a `Buffer.buildError` is not compiled yet"
+  | Runs_built ->
+      "a build with a `bytes`, `bits` or `pad` field is not compiled yet: only \
+       integer fields are"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
        does not stand in is not compiled yet"
@@ -645,6 +645,11 @@ let reason_text = function
         "the constructor %s of this datatype needs an object of %d payload \
          words, more than the %d a boxed datatype's object may hold"
         constructor words Layout.max_object_payload_words
+  | Build_too_long { bits } ->
+      Printf.sprintf
+        "this build makes a value of %d bits, more than the %d a `bytes` or \
+         `bits` value holds"
+        bits Core_ir.string_bits_max
   | Unsupported unsupported -> unsupported_text unsupported
 
 let entry_text entry_name = function
@@ -1128,7 +1133,7 @@ let rec spread_counted maker assignment span ty : leaves =
   | Record fields -> parts (field_types fields)
   | Constructed _ when Types.is_region ty -> []
   | Constructed _ when Types.is_output ty ->
-      refuse maker (Unsupported Builds) span
+      refuse maker (Unsupported Writers) span
   | Constructed _ when Types.is_parse_failure ty ->
       refuse maker (Unsupported Parse_forms) span
   | Function { domain; range } ->
@@ -1171,7 +1176,7 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin Char -> [ Char ]
   | Builtin (Float format) -> [ Float format ]
   | Builtin String -> refuse maker (Unsupported String_type) span
-  | Builtin (Bytes | Bits) -> view_leaves
+  | Builtin (Bytes | Bits) -> Core_ir.view_leaves
   | Builtin Ref -> [ Ref (held maker assignment span args) ]
   | Builtin Array -> [ Array (held maker assignment span args) ]
   | Builtin Vector -> [ Vector (held maker assignment span args) ]
@@ -1891,6 +1896,27 @@ let maker cx = Make { state = cx.state; from = cx.from }
 let spread_node cx span ty =
   ignore (spread (maker cx) (place_assignment cx.place) span ty)
 
+let build_refusal span (destination : _ Build_form.destination)
+    (segments : _ Typed_tree.build_segment list) =
+  let run (segment : _ Typed_tree.build_segment) =
+    match segment.field_format with
+    | Bit_integer _ -> None
+    | Bit_run _ -> Some (Unsupported Runs_built, segment.field_format_span)
+  in
+  let width (segment : _ Typed_tree.build_segment) =
+    match segment.field_format with
+    | Bit_integer { width; signed = _; endian = _ } -> width
+    | Bit_run _ -> 0
+  in
+  match destination with
+  | Writer _ -> Some (Unsupported Writers, span)
+  | Bytes_in _ | Bits_in _ | Bytes_heap -> (
+      match List.find_map run segments with
+      | Some _ as refusal -> refusal
+      | None ->
+          let bits = List.fold_left (fun bits segment -> bits + width segment) 0 segments in
+          if bits > Core_ir.string_bits_max then Some (Build_too_long { bits }, span) else None)
+
 let rec walk_exp cx (exp : Typed_tree.exp) =
   let walk = List.iter (walk_exp cx) in
   (match exp.desc with
@@ -1936,7 +1962,11 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
       List.iter (walk_rule cx) rules
   | Region_block { limit; body; region = _ } -> walk [ limit; body ]
   | At { exp = placed; region = _ } -> walk [ placed ]
-  | Build _ -> refuse (maker cx) (Unsupported Builds) exp.span
+  | Build { destination; segments } ->
+      Option.iter
+        (fun (reason, span) -> refuse (maker cx) reason span)
+        (build_refusal exp.span destination segments);
+      walk (Typed_tree_walk.build_exps destination segments)
   | Parse { layout; _ } ->
       refuse (maker cx) (Unsupported Parse_forms) layout.span);
   spread_node cx exp.span exp.ty

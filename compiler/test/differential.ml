@@ -3409,6 +3409,48 @@ let bit_programs_agree runner ~vectors ~telemetry =
     (List.length Bit_programs.written_programs)
     (List.length spec) frames subjects
 
+(* The builds of Build_programs: each gives what its writer states, a
+   value or a fault, as the evaluator gives it, compiled every way; and
+   one whose field is out of its range where its region has no room
+   faults with Overflow, its check standing before its reserve. *)
+let build_programs_hold runner ~vectors =
+  let failed name why =
+    prerr_endline (Printf.sprintf "differential: %s: %s" name why);
+    exit 1
+  in
+  let agree ({ name; text; outcome } : Build_programs.program) =
+    let stated = match outcome with Value -> "value" | Fault -> "fault" in
+    match
+      check ~refusal:Refusal_fails runner ~basis:(Basis.declarations ()) (Integer I32) text
+    with
+    | Agreed kind when kind = stated -> ()
+    | Agreed kind -> failed name (Printf.sprintf "gives a %s, not a %s" kind stated)
+    | No_verdict why -> failed name ("gives no verdict: " ^ why)
+    | exception (Failed why | Failure why) -> failed name (why ^ "\n" ^ text)
+  in
+  let faults expected (name, text) =
+    match Driver.program Driver.chosen ~path:"build.sml" text with
+    | Error _ -> failed name "does not compile"
+    | Ok compiled -> (
+        match run_vm runner compiled with
+        | Faulted fault when fault = expected -> ()
+        | Faulted fault -> failed name ("the VM faults with " ^ Core_print.fault_name fault)
+        | Returned _ -> failed name "the VM returns"
+        | Vm_no_verdict why -> failed name ("the VM gives no verdict: " ^ why))
+  in
+  let spec = Build_programs.spec_programs (In_channel.with_open_bin vectors In_channel.input_all) in
+  if spec = [] then failed "the builds of the bit-syntax specification" "none is read";
+  List.iter agree (Build_programs.written_programs @ spec @ Build_programs.generated_programs);
+  List.iter (faults Overflow) Build_programs.checked_before_room;
+  faults Region_limit ("a build past its region's limit", Build_programs.past_its_region);
+  Printf.printf
+    "differential: builds agree: %d written, %d of the bit-syntax specification, %d generated; \
+     %d checked before their room\n"
+    (List.length Build_programs.written_programs)
+    (List.length spec)
+    (List.length Build_programs.generated_programs)
+    (List.length Build_programs.checked_before_room)
+
 let written_programs_agree runner =
   List.iter
     (fun (name, ty, text) ->
@@ -4322,6 +4364,46 @@ let started_of (opcodes : Isa.opcode list) compiled started =
       | Error _ -> fail "a counted program's code does not decode at %d" pc)
     0 started
 
+(* The counting test of a build: a frame of four fields built [turns]
+   times in a region.  The least a build of instructions of fixed length
+   takes is a reserve, a write a field and a seal, 6 steps here, with the
+   load of the length the reserve reads, a check for each of the two
+   fields narrower than their type and the reversal of the little-endian
+   one, whose operand lives on and so is copied first.  A turn is those 11
+   steps, the 4 of its region, whose limit is loaded and which gives 0,
+   and the 3 of its loop.  Nothing else is allocated. *)
+let build_counts_hold runner =
+  let run turns =
+    let text =
+      Printf.sprintf
+        "fun go (n : int, a : u8, c : u16, d : u32) = if n = 0 then 0 else\n\
+        \  (region r limit 64 in\n\
+        \     let val b = Bytes.buildIn (r, <<a:u4, a:u4, c:u16le, d:u32>>) in 0 end end;\n\
+        \   go (n - 1, a, c, d))\n\
+         fun main () = let val x : u8 ref = ref 0w5 val y : u16 ref = ref 0w6\n\
+        \  val z : u32 ref = ref 0w7 in go (%d, !x, !y, !z) end\n"
+        turns
+    in
+    let compiled, started, _, _ = counted_run runner Driver.chosen ~what:"build" text in
+    let total = List.fold_left (fun total (_, n) -> total + n) 0 started in
+    let of_opcodes opcodes = started_of opcodes compiled started in
+    [
+      of_opcodes [ Opcode_buildr ]; of_opcodes [ Opcode_put ]; of_opcodes [ Opcode_seal ];
+      of_opcodes [ Opcode_fitu ]; of_opcodes [ Opcode_rev ];
+      of_opcodes
+        [ Opcode_build; Opcode_reserve; Opcode_alloc; Opcode_allocn; Opcode_allocr;
+          Opcode_allocrn; Opcode_tryallocrn ];
+      total;
+    ]
+  in
+  let turns = List.map2 (fun more fewer -> more - fewer) (run 20) (run 10) in
+  let expected = List.map (fun count -> 10 * count) [ 1; 4; 1; 2; 1; 0; 18 ] in
+  if turns <> expected then (
+    let shown counts = String.concat "; " (List.map string_of_int counts) in
+    Printf.eprintf "differential: ten turns of a build's loop count [%s]; expected [%s]\n"
+      (shown turns) (shown expected);
+    exit 1)
+
 (* Programs that divide by zero in a function, with what the stop shows, each
    place its line and its function: with every call kept, and with copies. *)
 let stopping_programs =
@@ -5212,6 +5294,7 @@ let () =
     prerr_endline "differential: the seeded runner's disagreeing strategies were not caught";
     exit 1);
   bit_programs_agree { path = runner; work_dir } ~vectors:bit_vectors ~telemetry;
+  build_programs_hold { path = runner; work_dir } ~vectors:bit_vectors;
   written_programs_agree { path = runner; work_dir };
   if not (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_ldf seeded_field_text)
   then (
@@ -5270,6 +5353,7 @@ let () =
   full_frames_compile ();
   crowded_frames_compile ();
   row_counts_hold { path = runner; work_dir };
+  build_counts_hold { path = runner; work_dir };
   row_programs_hold { path = runner; work_dir };
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;

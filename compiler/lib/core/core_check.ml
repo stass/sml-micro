@@ -63,6 +63,7 @@ type invariant =
   | Declared
   | Operand_type
   | Operation_type
+  | Whole_build
   | Exact_leaves
   | Constant_range
   | Total_switch
@@ -83,6 +84,7 @@ let invariant_name = function
   | Declared -> "declared"
   | Operand_type -> "operand type"
   | Operation_type -> "operation type"
+  | Whole_build -> "whole build"
   | Exact_leaves -> "exact leaves"
   | Constant_range -> "constant range"
   | Total_switch -> "total switch"
@@ -132,7 +134,7 @@ let roles (program : Core_ir.program) : Core_name.func -> role =
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
     | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
     | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
         names
   in
   let of_function names (func : Core_ir.func) =
@@ -537,25 +539,54 @@ let right_operand_type (operation : Core_ir.integer_operation) at :
   | Shift_left | Shift_right_logical | Shift_right_arithmetic -> Integer U32
   | Quotient | Remainder | And | Or | Xor -> Integer at
 
+let field_width_fault width =
+  if width >= 1 && width <= 64 then None
+  else Some (Printf.sprintf "an integer field of %d bits" width)
+
+let build_fault ~value_types (build : Core_ir.build) =
+  let field_fault (value : Core_type.leaf) (field : Core_ir.build_field) =
+    match (field_width_fault field.width, value) with
+    | (Some _ as fault), _ -> fault
+    | None, Integer integer ->
+        let form = Types.integer_form integer in
+        let held = if form.bits <= Isa.slot_bits then Isa.slot_bits else 2 * Isa.slot_bits in
+        if field.width <= held then None
+        else
+          Some
+            (Printf.sprintf "a field of %d bits of a value of type %s" field.width
+               (Types.integer_name integer))
+    | None, (Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _)
+      ->
+        Some ("a field of a value of type " ^ Core_type.text value)
+  in
+  let bits = Core_ir.build_bits build.fields in
+  match List.find_map Fun.id (List.map2 field_fault value_types build.fields) with
+  | Some _ as fault -> fault
+  | None when build.string = Bytes_view && bits mod 8 <> 0 ->
+      Some (Printf.sprintf "a bytes value of %d bits" bits)
+  | None when bits > Core_ir.string_bits_max ->
+      Some (Printf.sprintf "a value of %d bits, above the limit of %d" bits Core_ir.string_bits_max)
+  | None -> None
+
 (* [scalar_signature ~nullary computation]: for an operation, an integer
-   operation, a conversion, a window load or a byte reversal, the types
-   of its operands and the type of the leaf it defines, or what is wrong
+   operation, a conversion, a window load, a byte reversal or a field's
+   check, the types of its operands and those of the leaves it defines, or what is wrong
    where it is not defined at its types; [None] for any other
    computation. *)
 let scalar_signature ~nullary (computation : Core_ir.computation) =
   match computation with
   | Operation { operation; at; left = _; right = _ } -> (
       match operation_result ~nullary operation at with
-      | Some gives -> Some (Ok ([ at; at ], gives))
+      | Some gives -> Some (Ok ([ at; at ], [ gives ]))
       | None ->
           Some
             (Error
                (Printf.sprintf "the operation is not defined at %s"
                   (Core_type.text at))))
   | Integer_operation { operation; at; left = _; right = _ } ->
-      Some (Ok ([ Integer at; right_operand_type operation at ], Integer at))
+      Some (Ok ([ Integer at; right_operand_type operation at ], [ Integer at ]))
   | Convert { from; into; misfit; operand = _ } ->
-      if conversion_defined ~from ~into misfit then Some (Ok ([ from ], into))
+      if conversion_defined ~from ~into misfit then Some (Ok ([ from ], [ into ]))
       else
         Some
           (Error
@@ -579,22 +610,27 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
           (Error (Printf.sprintf "a window %d bits from its base" displacement))
       else
         let gives = Core_ir.window_integer width in
-        Some (Ok ([ Owner; Integer I32 ], Integer gives))
+        Some (Ok ([ Owner; Integer I32 ], [ Integer gives ]))
   | Reverse_bytes { at; count; operand = _ } ->
       (* The reversal leaves zeros above the bytes it reverses, a value of
          an unsigned word or pair, not of a narrower or a signed type. *)
       let bytes = (Types.integer_form at).bits / 8 in
       if (at = U32 || at = U64) && count >= 2 && count <= bytes then
-        Some (Ok ([ Integer at ], Integer at))
+        Some (Ok ([ Integer at ], [ Integer at ]))
       else
         Some
           (Error
              (Printf.sprintf "a reversal of %d bytes at %s" count
                 (Types.integer_name at)))
+  | Check_field { at; field; operand = _ } ->
+      Some
+        (match field_width_fault field.bits with
+        | None -> Ok ([ Integer at ], [])
+        | Some what -> Error what)
   | Fault _ | Call _ | Call_with_environment _ | Fn _ | Call_value _
   | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-  | Length _ | Match _ | Decide _ | Region_block _ ->
+  | Length _ | Build _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let held_leaf (ref : Core_type.leaf) leaf =
@@ -736,7 +772,7 @@ let closures_defined (binding : Core_ir.binding) =
   | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Match _ | Decide _
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _
   | Region_block _ ->
       []
 
@@ -818,8 +854,15 @@ and check_computation cx scope span ~result_types
   | Integer_operation { left; right; operation = _; at = _ } ->
       check_scalar cx scope span ~result_types computation [ left; right ]
   | Convert { operand; from = _; into = _; misfit = _ }
-  | Reverse_bytes { operand; at = _; count = _ } ->
+  | Reverse_bytes { operand; at = _; count = _ }
+  | Check_field { operand; at = _; field = _ } ->
       check_scalar cx scope span ~result_types computation [ operand ]
+  | Build build -> (
+      check_placement scope span ~what:"the build" build.placement;
+      let value (field : Core_ir.build_field) = operand_type cx scope span field.value in
+      match build_fault ~value_types:(List.map value build.fields) build with
+      | Some what -> fail Whole_build span what
+      | None -> check_gives span ~result_types Core_ir.view_leaves)
   | Load_window { owner; offset; width = _; displacement = _ } ->
       check_scalar cx scope span ~result_types computation [ owner; offset ]
   (* It never gives its leaves, so they may be of any declared type. *)
@@ -974,7 +1017,7 @@ and check_scalar cx scope span ~result_types computation operands =
   | Some (Ok (operand_types, gives)) ->
       check_operands cx scope span ~what:"the operands" operand_types
         operands;
-      check_gives span ~result_types [ gives ]
+      check_gives span ~result_types gives
   | Some (Error what) -> fail Operation_type span what
   | None -> invalid_arg "Core_check.check_scalar: not a scalar computation"
 

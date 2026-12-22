@@ -32,7 +32,8 @@ type second =
           [displacement] bits past the offset *)
 
 (** One step: [a] is where its A field points, the result's place at a
-    word ([Result_word]) or the scratch words ([Scratch]). *)
+    word ([Result_word]), the scratch words ([Scratch]) or the slots of a
+    value a step only reads ([Value]). *)
 type step = { opcode : Isa.opcode; a : second; second : second }
 
 (** The first [words] words of [operand], put at the result's place. *)
@@ -102,6 +103,13 @@ type shape = Allocated of Layout.subject | Named of Layout.subject
     words at the result's place.  A byte reversal's one part is its
     operand, and its one step is REV, or REV64 for a pair, with the count
     of bytes in B.
+
+    A field's check is the one fit of its value, on the value's own slot,
+    and writes nothing.  A build is its reserve (BUILD in the heap, BUILDR
+    in a region), one PUT or PUT64 a field and SEAL, which writes the view
+    at the result's place: the length and each constant field are loaded
+    into scratch words before the reserve, and any other field is read
+    from its own slots, so nothing stands between the steps.
 
     [exchange] is the operand a commutative operation's steps read as B:
     [computation] in the form [Exchanged] has it as the
@@ -198,11 +206,17 @@ val reserved : t -> int option
     [collection_point] fact in the instruction table: the step may collect
     once [t]'s parts are placed, and reads its inputs from the result's
     place (a new array's ALLOCN, whose copied initial element must survive
-    the collection there); such a step is its selection's only step and
-    reads no scratch word, which slot assignment holds it to.  Its root map is then the references live
+    the collection there); such a step is its selection's first and
+    no scratch word is a reference, which slot assignment holds it to
+    ([collects_first]).  Its root map is then the references live
     across the instruction and the reference words of the parts
     ([placed_references]). *)
 val collects : t -> bool
+
+(** [collects_first layout t]: of [t]'s steps the first alone may collect,
+    and no scratch word is a reference, so the collection meets every
+    reference [t] reads in a slot its root map lists. *)
+val collects_first : Layout.t -> t -> bool
 
 (** [placed_references layout t] is the offsets, from the result's first
     word, of the reference words [t]'s parts put at the result's place,

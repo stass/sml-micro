@@ -1598,7 +1598,7 @@ let copy_renames_its_own () =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Match _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
     | Decide _ ->
         Alcotest.fail "the copy holds no region block"
   in
@@ -1609,7 +1609,7 @@ let copy_renames_its_own () =
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Match _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
     | Decide _ | Region_block _ ->
         Alcotest.fail "the block's copy holds no operation"
   in
@@ -1698,7 +1698,7 @@ let copy_renames_a_decision () =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Match _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
     | Region_block _ ->
         Alcotest.fail "the copy holds no decision"
   in
@@ -1719,7 +1719,7 @@ let copy_renames_a_decision () =
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Match _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
     | Decide _ | Region_block _ ->
         Alcotest.fail "the join's copy holds no operation"
   in
@@ -1735,7 +1735,7 @@ let copy_renames_a_decision () =
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Match _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
     | Decide _ | Region_block _ ->
         Alcotest.fail "the guard's copy holds no operation"
   in
@@ -1799,7 +1799,7 @@ let clone_returns_the_copy () =
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Match _
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
     | Decide _ | Region_block _ ->
         false
   in
@@ -1972,6 +1972,20 @@ let window_refusals =
                               displacement = 8 })
          ())
       (Operand_type, 31, "the operands: a leaf of type int where owner is expected");
+    refused "a build field wider than its value"
+      (window_program
+         ~load:
+           (Core_ir.build authority ~placement:(Core_ir.heap authority) ~string:Bits_view
+              ~fields:[ { value = Var window_offset; width = 33 } ])
+         ())
+      (Whole_build, 31, "a field of 33 bits of a value of type int");
+    refused "a check of a field of 65 bits"
+      (window_program
+         ~load:
+           (Check_field
+              { at = I32; field = { bits = 65; signed = true }; operand = Var window_offset })
+         ())
+      (Operation_type, 31, "an integer field of 65 bits");
     refused "a reversal of more bytes than a u32 holds"
       (window_program ~reverse:(Reverse_bytes { at = U32; count = 5; operand = Var loaded }) ())
       (Operation_type, 32, "a reversal of 5 bytes at u32");

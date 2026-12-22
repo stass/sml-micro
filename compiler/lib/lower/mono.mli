@@ -41,9 +41,8 @@ type entry_error = { entry_name : string; refusal : entry_refusal }
 type unsupported =
   | String_type  (** a [string] *)
   | Parse_forms  (** a parse form or a [Parse.failure] *)
-  | Builds
-      (** a build function applied to its builder, a writer, or a
-          [Buffer.buildError] *)
+  | Writers  (** a writer, an append to one or a [Buffer.buildError] *)
+  | Runs_built  (** a build with a [bytes], [bits] or [pad] field *)
   | Captured_polymorphic_value
       (** a use of a polymorphic local value inside a nested function, the
           body of a [fn] or a [while] loop its [val] does not stand in *)
@@ -71,6 +70,9 @@ type reason =
       (** a constructor of a boxed datatype instance whose object needs
           [words] payload words, more than [Layout.max_object_payload_words];
           refused at the datatype's declaration, its path the instance alone *)
+  | Build_too_long of { bits : int }
+      (** a build whose fields' constant widths make a value of [bits] bits,
+          more than [Core_ir.string_bits_max] *)
   | Unsupported of unsupported
 
 (** A refusal at the construct [span] covers: the expression or pattern
@@ -84,6 +86,15 @@ type walk_error = { reason : reason; span : Span.t; path : step list }
 (** A refusal of [program]: an entry, refused before any walk, or a
     refusal a walk met. *)
 type error = Entry of entry_error | Walk of walk_error
+
+(** [build_refusal span destination segments]: why the build at [span] is
+    refused, and where, if it is: it appends to a writer, a field is no
+    integer's, or the value is longer than a string holds. *)
+val build_refusal :
+  Span.t ->
+  'exp Build_form.destination ->
+  'exp Typed_tree.build_segment list ->
+  (reason * Span.t) option
 
 (** The most leaves one type may have: one per slot of a frame. *)
 val max_leaves : int
@@ -304,13 +315,8 @@ val code_in : place -> Value_var.t -> given_code option
     leaves; [span] is the construct whose type it is.  [region] spreads
     into none, and a function type passes a region where its argument is
     [region] or a tuple with a [region] component.  A [bytes] or [bits]
-    value is the three leaves of [view_leaves]. *)
+    value is the three leaves of [Core_ir.view_leaves]. *)
 val leaves : t -> place -> Span.t -> Types.t -> Core_type.leaf list
-
-(** The leaves of a view, a [bytes] or [bits] value: [Owner], the
-    reference to the object its bits lie in, then its bit offset in that
-    object and its bit length, each an [int]. *)
-val view_leaves : Core_type.leaf list
 
 (** [signature t place span ty ~arguments]: the positions of a function
     of [arguments] arguments, one or more, whose type is [ty] at [place]:

@@ -552,7 +552,7 @@ let held_view (constant : Mono.constant) =
   | Function _ | Construction _ | Elements _ -> None
 
 (* Each of [atoms] with its leaves, cut in order from [leaves]: three for
-   an atom [is_view] says is a view (Mono.view_leaves), one for any
+   an atom [is_view] says is a view (Core_ir.view_leaves), one for any
    other. *)
 let rec with_leaves span leaves atoms ~is_view =
   match atoms with
@@ -560,7 +560,7 @@ let rec with_leaves span leaves atoms ~is_view =
       if List.is_empty leaves then []
       else Internal_error.at span "a top-level value of other leaves than its type"
   | atom :: atoms ->
-      let count = if is_view atom then List.length Mono.view_leaves else 1 in
+      let count = if is_view atom then List.length Core_ir.view_leaves else 1 in
       if List.length leaves < count then
         Internal_error.at span "a top-level value of other leaves than its type";
       let own = List.filteri (fun index _ -> index < count) leaves in
@@ -642,7 +642,7 @@ and value_constants state span nodes leaves atoms =
          Option.is_some (view_of atom)))
 
 (* A view a top-level value holds, as the constants of its three leaves
-   (Mono.view_leaves): its owner, the one byte string object that every
+   (Core_ir.view_leaves): its owner, the one byte string object that every
    view cut from the same owner names, and its bit offset and bit length
    in it.  The owner counts one constant node, as each reference to an
    object does. *)
@@ -896,6 +896,25 @@ let code_of cx var =
 (* The name of a value the source gives none. *)
 let unnamed = "t"
 
+(* A field of a build once its operand is evaluated: the operand and its
+   type, and where a fault of its check is reported. *)
+type evaluated_field = {
+  value : Core_ir.operand;
+  at : Types.integer;
+  field : Types.integer_form;
+  endian : Ast.endian;
+  at_span : Span.t;
+}
+
+(* Whether [value], of type [at], is a value of [field] whatever the
+   program computes: a constant the field holds, or any value of a type
+   whose values it all holds. *)
+let always_fits (value : Core_ir.operand) at field =
+  match value with
+  | Constant (Integer { value; integer = _ }) -> Integer_arithmetic.form_fits field value
+  | Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) | Var _ ->
+      Integer_arithmetic.form_holds ~source:(Types.integer_form at) ~target:field
+
 (* The operands of [exp], bound in [builder]; [name] is the name the source
    binds its value to, if it does. *)
 let rec lower_exp ?name:written cx builder (exp : Typed_tree.exp) :
@@ -1028,9 +1047,88 @@ let rec lower_exp ?name:written cx builder (exp : Typed_tree.exp) :
              subjects;
              rules = List.map rule rules;
            })
-  | Build _ -> Internal_error.at exp.span "a build, which monomorphization refuses"
+  | Build { destination; segments } ->
+      lower_build ~name cx builder exp destination segments
   | Parse _ ->
       Internal_error.at exp.span "a parse form, which monomorphization refuses"
+
+(* A build of integer fields.  The destination and then each field's
+   operand are evaluated; then each field is checked in source order; then
+   each little-endian field is reversed; and last stands the build itself,
+   one computation, which no later pass can part. *)
+and lower_build ~name cx builder (exp : Typed_tree.exp)
+    (destination : _ Build_form.destination) segments =
+  let placement, (string : Core_ir.view_type) =
+    let placed_in region =
+      (* A region has no leaves: the build goes to the innermost region,
+         the only one typing lets it name. *)
+      ignore (lower_exp cx builder region);
+      Core_ir.in_region cx.state.authority (innermost cx exp.span)
+    in
+    match destination with
+    | Bytes_in region -> (placed_in region, Bytes_view)
+    | Bits_in region -> (placed_in region, Bits_view)
+    | Bytes_heap -> (Core_ir.heap cx.state.authority, Bytes_view)
+    | Writer _ -> Internal_error.at exp.span "an append, which monomorphization refuses"
+  in
+  let in_order f items = List.rev (List.fold_left (fun found item -> f item :: found) [] items) in
+  let fields = in_order (lower_build_field cx builder) segments in
+  List.iter
+    (fun { value; at; field; endian = _; at_span } ->
+      if not (always_fits value at field) then
+        ignore (define cx builder unnamed at_span [] (Check_field { at; field; operand = value })))
+    fields;
+  let written { value; at; field = { bits; signed = _ }; endian; at_span } : Core_ir.build_field =
+    match endian with
+    | Little_endian when bits > 8 ->
+        { value = byte_reversed cx builder at_span ~at ~count:(bits / 8) value; width = bits }
+    | Big_endian | Little_endian -> { value; width = bits }
+  in
+  let fields = in_order written fields in
+  define cx builder name exp.span Core_ir.view_leaves
+    (Core_ir.build cx.state.authority ~placement ~string ~fields)
+
+(* The field [segment] of a build, its operand evaluated: of the type
+   typing gives the field's values.  A literal is a value of its field, as
+   typing holds it to. *)
+and lower_build_field cx builder (segment : _ Typed_tree.build_segment) =
+  let at_span = segment.operand_span in
+  match segment.field_format with
+  | Bit_run _ -> Internal_error.at at_span "a run in a build, which monomorphization refuses"
+  | Bit_integer { signed; width; endian } ->
+      let at = Bit_layout_check.field_integer ~signed ~width in
+      let value =
+        match segment.operand with
+        | Build_literal { negative; magnitude } ->
+            let unsigned = Exact.of_unsigned_int64 magnitude in
+            integer_constant at (if negative then Exact.negate unsigned else unsigned)
+        | Build_operand operand -> (
+            match lower_exp cx builder operand with
+            | [ value ] -> value
+            | [] | _ :: _ :: _ ->
+                Internal_error.at at_span "an integer field's operand of another count of leaves")
+        | Build_zeros -> Internal_error.at at_span "an integer field with no operand"
+      in
+      { value; at; field = { bits = width; signed }; endian; at_span }
+
+(* The low [count] bytes of [value], an integer of type [at], in reverse
+   order: the reversal reads an unsigned word or pair, whose low bytes are
+   the value's. *)
+and byte_reversed cx builder span ~at ~count value =
+  let word = Core_ir.window_integer (8 * count) in
+  let one = function
+    | [ operand ] -> operand
+    | [] | _ :: _ :: _ -> Internal_error.at span "a computation of one leaf defines another count"
+  in
+  let define computation = one (define cx builder unnamed span [ Integer word ] computation) in
+  let low =
+    if at = word then value
+    else
+      define
+        (Convert
+           { from = Integer at; into = Integer word; misfit = Keep_low_bits; operand = value })
+  in
+  define (Reverse_bytes { at = word; count; operand = low })
 
 (* Each of [exps] in order, the operands of each. *)
 and lower_each cx builder exps =
@@ -1314,7 +1412,7 @@ and constant_closure cx span (leaf : Core_type.leaf)
             | New_ref _ | Read_ref _ | Write_ref _ | New_array _
             | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
             | Length _
-            | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ),
+            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ),
             _ ) ->
             not_a_closure ())
     | [ _ ], ([] | Constant _ :: _ | Var _ :: _ :: _)
@@ -1952,7 +2050,7 @@ and lower_pat cx env ~read (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
       ([ List.fold_right cons lowered nil ], env)
   | Pat_bits layout ->
       let subject = List.map (fun (name, leaf) -> fresh cx name pat.span leaf)
-          (List.combine [ "owner"; "offset"; "length" ] Mono.view_leaves)
+          (List.combine [ "owner"; "offset"; "length" ] Core_ir.view_leaves)
       in
       let bits, env = lower_bits cx env ~read:(Lazy.force read) pat layout (operands subject) in
       let last = List.length subject - 1 in
@@ -2450,7 +2548,7 @@ let constant_closures state (program : Core_ir.program) : Core_ir.program =
             | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
             | Freeze _ | Read_element _ | Write_element _ | Length _
-            | Load_window _ | Reverse_bytes _ | Match _
+            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _
             | Decide _ | Region_block _ ),
             _ ) ->
             closures)
@@ -2532,7 +2630,7 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
     | Call_with_environment _ | Call_value _ | Fn _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Match _ | Decide _ | Region_block _ ->
         { binding with computation = Core_ir.map_sub_blocks bindings binding.computation }
   in
   {
