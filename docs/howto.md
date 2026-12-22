@@ -2771,20 +2771,24 @@ Run from repo root.
   named `alif_hp_seed_*` lies under runtime include/src/test, the port
   dir, CMSIS-Core, the clang resource dir or `gen/`; seed
   `alif_hp_seed_pack_include`, a stand-in `soc.h` the build writes).
-  Trap: J-Link `loadbin` and `r` reset the HP (AIRCR.SYSRESETREQ w/ the
-  setup script; core reset, ITCM kept).
+  Bring-up probes and the attended setup check drive J-Link (JLinkExe,
+  `-USB <probe serial>`: select the probe by serial); the runner's own
+  connects go through probe-rs (design 25), and no Alif run is unattended
+  until tracker `alif_probe_rs_qualification` closes. Trap: J-Link
+  `loadbin` and `r` reset the HP (AIRCR.SYSRESETREQ w/ the setup script;
+  core reset, ITCM kept).
   Bring-up probes (test set, never shipped; record in DTCM, saved by
   `savebin` at the record symbol's address from `llvm-nm -S`):
   `alif_hp_probe_clock` (`probe_clock.c`: system counter via
   REFCLK_CNT_BASE0 0x1A23_0000, line 67) and `alif_hp_probe_utimer`
   (`probe_utimer.c`: UTIMER channel 0 at 0x4800_1000, compare A =
   request 0 = line 377). Results: records
-  `measurements/2026-12-21-alif-devkit-bringup-probes.md` + its dir (our
+  `measurements/2026-12-21-alif-devkit-bringup-probes.md@84f97a9` + its dir (our
   command files, transcripts, `lock_probe.rb`). Facts: system counter
   reads 0 (count + frequency) under the park boot entry; UTIMER counts
   at the core's rate (~400 MHz), equality compare (a passed compare
   never fires), `d_post` 0, read-write-read span <= 72 ticks. Load w/
-  one fixed command file: pad the image w/ zeros to 256 KB, `loadbin`
+  one fixed J-Link command file (probes only): pad the image w/ zeros to 256 KB, `loadbin`
   a fixed path at 0, `savebin` 0x0 0x40000, `r`, `go`, `exit`; compare
   the whole file. Trap: a J-Link session's exit turns DEMCR.TRCENA off
   (CYCCNT stops in the running firmware; the next connect turns it on):
@@ -3225,7 +3229,9 @@ Run from repo root.
   5. Cold-boot the board (power cycle, or one J16 reset pulse). Check:
      the toolkit's boot-table read lists the one entry, loaded and
      booted on the M55-HP.
-  6. Setup check, by hand, as the runner's setup check makes it: J-Link over
+  6. Setup check, by hand, J-Link (the runner's setup check is the same
+     comparison made through probe-rs: it reads the park range of ITCM
+     through the access port at 0x0020_0000): over
      SWD, `-USB <probe serial>`, the HP device and its setup file, with
      a command file of `connect`, `halt`, `regs`, `savebin <file> 0x0
      <park size in hex>`, `go`, `exit` (no `loadbin`, no `r`). Compare
