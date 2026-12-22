@@ -4,7 +4,7 @@ item(id: :functions_as_code, title: "Functions as code: its two figures, its fal
     Design 8, "Functions as code", plan rows M7.9c1 to M7.9c5. The rule is decided (tracker
     `fn_as_code_rule`); this item holds what its rows measure and what a later version may add,
     each with the share of executed steps a count over the tuning programs gives it
-    (records:reviews/2026-12-22-functions-as-code-simplicity-fable.md@PENDING, The count: a census of the core program joined with executed counts, an upper bound and
+    (records:reviews/2026-12-22-functions-as-code-simplicity-fable.md@404981f, The count: a census of the core program joined with executed counts, an upper bound and
     not the result of a pass). By that count the rule reaches 41.6% of the steps of life,
     23.0% of fannkuch, 22.0% of mpuz, 21.5% of storage, 20.7% of bounce and 12.1% of
     knuth-bendix before its figures decline anything. Counts are taken on the tuning
