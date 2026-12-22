@@ -57,5 +57,12 @@ item(id: :writer_record_any_image_invariant, title: "The writer record must keep
     negative cases: that callback with a zero and with a nonzero disposition, each faulting with
     RegionLimit, its block abandoned by the teardown, nothing submitted; seeded fault: a close
     that acts on a zero disposition before the mark test submits the block.
+    Owner's decision of 21 December 2026 (design 20; tracker builder_run_shape): the paragraphs
+    above that speak of a run that admission keeps together, a discard and a construction record
+    are superseded. The position, the room and the mark index of an append are in the process's
+    open build (design 6, "An open build"); spec/isa gains no run rule; the allocation interface
+    refuses, while a build is open, the opening and closing of a scope and a truncation, so the
+    mark index and the count hold under an open append; a refused reserve opens nothing and
+    continues at the edge it names, and a write that finds no build open faults with Bounds.
     """).
 }
