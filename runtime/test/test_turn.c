@@ -43,12 +43,20 @@
 #define SINK_BYTES	16384
 #define APPS		2
 
-/* The rounds of each app's loop, whose sums are what the apps return. */
-static const uint32_t rounds[APPS] = { 45, 25 };
+/*
+ * The rounds of each app's loop, whose sums are what the apps return: the
+ * first app's work takes a turn and a quarter, the second's most of one.  A
+ * round of loop_image()'s code costs ROUND_FUEL.
+ */
+#define ROUND_FUEL	5
+static const uint32_t rounds[APPS] = {
+	SMLM_ISA_TURN_SIZE * 5 / 4 / ROUND_FUEL,
+	SMLM_ISA_TURN_SIZE * 7 / 8 / ROUND_FUEL,
+};
 
 /* More fuel than both apps spend, and room for a poll at each unit of it. */
 #define GRANT		1000000
-#define POLLS_MAX	1024
+#define POLLS_MAX	(3 * SMLM_ISA_TURN_SIZE)
 #define DECISIONS_MAX	64
 
 /* No stop, for the fuel from which a poll finds one. */

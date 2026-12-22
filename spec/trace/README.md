@@ -28,7 +28,7 @@ Part 2, the reader: section 17, "Reading a trace" and "Replaying".
 | Relation | Content |
 |---|---|
 | `trace`, `mode`, `written_in`, `form` | One trace or schedule, which it is, and the form it is read in (binary or text) |
-| `engine` | The replaying engine's cost profile and event record size; its format version is this specification's |
+| `engine` | The replaying engine's cost profile and event record size, a case's own figures and not the shipped ones, since the reader takes both from its caller; its format version is this specification's |
 | `limit`, `limit_name` | The reader's limits on bytes (of the form read), records, memory, total fuel, the number of `load` records and, in the text form only, the bytes of a line before its newline, which the tool sets and the trace never does |
 | `requires` | The memory `init`'s configuration requires, as `smlm_required` gives it on the reading host |
 | `rec`, `value`, `trailing`, `bad_line`, `skipped_line`, `read_at` | The decoded records (header, and the payload fields the rules read; in the text form every field a line writes), the bytes after the last whole record (in the text form, a last line without its newline), and in the text form a line that is the text of no record, with its first word and bytes, and a comment or empty line, with its bytes and the index of what is read after it |

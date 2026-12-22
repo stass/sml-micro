@@ -572,8 +572,8 @@ write_result(smlm_engine_t *e, smlm_err code)
 }
 
 /*
- * Sets up the scheduler over every app slot, in slot order, with cost
- * profile 1's constants: each app of weight 1 and no cap with one process
+ * Sets up the scheduler over every app slot, in slot order, with the
+ * cost profile's constants: each app of weight 1 and no cap with one process
  * slot, and no service source.  check_config() has checked the service cap
  * against the rules smlm_sched_init() applies and the other values are
  * constants, so it cannot refuse.

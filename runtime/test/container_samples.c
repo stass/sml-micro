@@ -287,8 +287,10 @@ smlm_samples(size_t *count_out)
 	SAMPLE("trailing_data", TRAILING_DATA, s);
 	s = empty_base(); s.crc_delta = 1;
 	SAMPLE("crc", CRC_MISMATCH, s);
-	s = empty_base(); s.cost_profile = 2;
-	SAMPLE("cost_profile", COST_PROFILE_UNSUPPORTED, s);
+	s = empty_base(); s.cost_profile = SMLM_IMAGE_COST_PROFILE - 1;
+	SAMPLE("cost_profile_earlier", COST_PROFILE_UNSUPPORTED, s);
+	s = empty_base(); s.cost_profile = SMLM_IMAGE_COST_PROFILE + 1;
+	SAMPLE("cost_profile_later", COST_PROFILE_UNSUPPORTED, s);
 	s = empty_base(); s.import_abi = 0;
 	SAMPLE("import_abi", IMPORT_ABI_UNSUPPORTED, s);
 

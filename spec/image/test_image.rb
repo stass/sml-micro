@@ -113,6 +113,21 @@ class TestImage < Minitest::Test
     WHY
   end
 
+  # What a cost profile's number says of where polls and turns end. A trace
+  # holds the number and no minor version, so a figure changed under the old
+  # number would let a trace of the other figures be replayed. A price is
+  # not checked here: a changed one takes the next number by hand.
+  PROFILE_FIGURES = { 2 => { maxstep: 16, poll: 32, turn_size: 512 } }.freeze
+
+  def test_cost_profile_names_the_figures_of_turns
+    number = db.check!.rows(:constant, name: :cost_profile).first.value
+    figures = IsaSamples.program.database.check!.rows(:constant).to_h { [_1.name, _1.value] }.slice(:maxstep, :poll, :turn_size)
+    assert_equal PROFILE_FIGURES[number], figures, <<~WHY
+      Cost profile #{number} names other figures than spec/isa states. State the next number in
+      spec/image/image.dl and its figures here.
+    WHY
+  end
+
   # Each edit alone is another instruction table: a price, a role, a row more,
   # a constant that prices follow, the places of two fields exchanged, and
   # another test in a branch.

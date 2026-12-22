@@ -1,0 +1,11 @@
+item(id: :overspend_within_cap, title: "spec/sched does not check that an app's overspend stays within its cap", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Design 11 ("Scheduling across apps"): a turn dispatched before a period adds at most Q to what
+    is spent in it, and for one app at most its cap, because the credit was lent from its
+    allowance. spec/sched's period_overspend forbids only more than Q. A scheduler that lent up to
+    Q whatever the cap would pass that rule, though negative_allowance catches the variant there
+    is. Adding "ex > cap" for a capped app covers it. With turns of 512 it concerns every cap
+    below 512, where a period can hold up to twice the cap.
+  """).
+}

@@ -18,8 +18,9 @@ item(id: :sched_pass_cost, title: "The end of a turn costs 1000 cycles on the Al
     scans the ring of apps: both grow with the number of slots and apps.
     The two decisions are the largest leg on both boards, about two fifths of the legs, and the
     worker's exit and entry the fifth to eighth. On the nRF54L15 a third of the whole is in no leg:
-    the worker runs slower after an end than in one long call. The Q that design 16's rule gives
-    follows from the records' shares (stop_interval_fits_target).
+    the worker runs slower after an end than in one long call. At the
+    shipped Q of 512 ends of turns still take 6.4% of the cycles on the Alif DevKit and 10.0% on
+    the nRF54L15 by step, so a cheaper end is worth that much at most.
     """).
   idea(name: :turn_end_one_pass, claim: "With one decision after each answer and each observation, the end of a turn with the next call costs under 600 cycles on the Alif DevKit's HP core with one app and one process ready, against about 1800 for five steps of the loop with three selections; the engine rows of plan row A1.5c before and after M2.13 settle it",
        verdict: :refuted, evidence: "records:measurements/2026-12-22-alif-turns.md@56b4966: Alif DevKit-E7 (AE302F80F55D5LE, M55-HP), eight compiled programs, everything in ITCM and DTCM, tail calls, by block, one app: the end of a turn with the next call costs 1021 cycles, 1150 set against one window, where it cost 1802 (1038 with four apps). By its legs: the two decisions 398, the round and the dispatch 99, the clock reading 85, leaving and entering the interpreter 77, the hand-out 72, the poll 60, the other five 42 to 56 each. records:measurements/2026-12-22-nrf54l15-turns.md@56b4966: nRF54L15-PDK, seven compiled programs, code in RRAM behind its cache, switch: 2935 cycles, 1984 of them in the legs, two decisions 846; the rest shows in the worker after the end.").

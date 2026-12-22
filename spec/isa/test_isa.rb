@@ -125,7 +125,7 @@ class TestIsa < Minitest::Test
   def test_table_shape
     m = model
     assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3C, 0x40, *0x50..0x54, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
-    assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
+    assert_equal({ maxstep: 16, poll: 32, turn_size: 512, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, bulk_chunk: 8, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
                    canonical_nan_real_high: 0x7FF80000, window_bits_max: 64, window_displacement_max: 1023 },
@@ -385,7 +385,7 @@ class TestIsa < Minitest::Test
 
   def test_poll_and_turn_constants
     rules = patched("constant(name: :poll, value: 32)" => "constant(name: :poll, value: 15)",
-                    "constant(name: :turn_size, value: 128)" => "constant(name: :turn_size, value: 8)")
+                    "constant(name: :turn_size, value: 512)" => "constant(name: :turn_size, value: 8)")
     assert_equal [[:violation, :poll_below_maxstep, { p: 15, m: 16 }],
                   [:violation, :turn_below_maxstep, { t: 8, m: 16 }]],
                  findings(db(rules: rules))

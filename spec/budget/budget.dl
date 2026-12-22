@@ -192,7 +192,7 @@ design_constant(name: :max_object_words, value: 256).
 design_constant(name: :restart_limit_least, value: 1).
 design_constant(name: :restart_limit_most, value: 16).
 design_constant(name: :restart_window_least_ms, value: 1).
-design_constant(name: :turn_size, value: 128).
+design_constant(name: :turn_size, value: 512).
 
 # ---------------------------------------------------------------------------
 # Board description.

@@ -1,4 +1,4 @@
-item(id: :window_specs_lag, title: "Four specifications do not state polls inside a call yet", severity: :medium) {
+item(id: :window_specs_lag, title: "Two specifications do not state polls inside a call yet", severity: :medium) {
   tag(name: :spec).
   body(text: """
     Design 9 ("Block fuel charging") and 11 ("Four amounts of fuel", "Windows", "Polls", "One
@@ -15,8 +15,6 @@ item(id: :window_specs_lag, title: "Four specifications do not state polls insid
       return; B's parts lack the draw, and E the end of a call whose poll found the flag; the
       spec holds a copy of Q; the cycle table and the derivation of a bound are
       budget_spec_board_cycle_table's.
-    - spec/image and spec/trace: the cost profile's number, its refusals and their fixtures,
-      when plan row M2.14 changes POLL or Q.
     - spec/ownership: the comment of may_end says that a running borrower is ended once its
       run has returned at the next stop poll and the next entry has observed the clock; the
       relation has not been checked against the shared expiry trace.

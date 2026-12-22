@@ -276,10 +276,10 @@ class BudgetTest < Minitest::Test
       findings: [[:fuel_cap_below_maxstep, { a: :logger, f: 8, s: 16 }]]
     },
     # The host gives 4,096 fuel in a period in one grant. The caps, 5,120,
-    # and the turn in flight, 128, exceed it less one fragment of 15.
+    # and the turn in flight, 512, exceed it less one fragment of 15.
     "caps_exceed_host_fuel" => {
       edit: [[:set, :host_window, {}, { fuel_per_period: 4096 }]],
-      findings: [[:caps_exceed_host_fuel, { c: 5120, q: 128, x: 15, f: 4096 }]]
+      findings: [[:caps_exceed_host_fuel, { c: 5120, q: 512, x: 15, f: 4096 }]]
     },
     # One process started and two slots: both started at admission and
     # spawned.

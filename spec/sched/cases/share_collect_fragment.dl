@@ -1,5 +1,5 @@
 # The same example with steps that leave a fragment: collector steps of 9
-# units (a 16-word step of cost profile 1) and code steps of 16. With steps
+# units (a 16-word step of the cost profile) and code steps of 16. With steps
 # of other costs the figures hold to within the fragment of less than
 # MAXSTEP that an app carries ("Fuel share"): the app's rounds spend 250 or 266 of the 256 and its code
 # gets 160 or 176 of the 166. The design's own constants.

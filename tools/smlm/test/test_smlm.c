@@ -431,8 +431,12 @@ smlm_usage(smlm_unit_t *unit)
  * observes on entry, takes its admissions and returns idle, or stopped at
  * the stop the schedule records at the entry poll.
  */
+#define	TEXT_OF(value)	#value
+#define	NUMBER_TEXT(macro)	TEXT_OF(macro)
+#define	PROFILE_TEXT	"cost_profile=" NUMBER_TEXT(SMLM_IMAGE_COST_PROFILE)
+
 #define	INIT_LINE							\
-	"init at=0 format_version=1 cost_profile=1 tick_hz=1000 "	\
+	"init at=0 format_version=1 " PROFILE_TEXT " tick_hz=1000 "	\
 	"event_bytes=8 period=1000 fast_bytes=0 normal_bytes=4096 "	\
 	"dma_bytes=0 apps=1 queues=1 queue_records=2 service_cap=0 "	\
 	"options=0 arena_classes=4 manifest_digest="			\
@@ -675,6 +679,34 @@ smlm_refuses_schedule(smlm_unit_t *unit)
 }
 
 /*
+ * A schedule recorded under another cost profile, the one before smlm's, is
+ * refused at its first record, before anything runs: its turns and polls end
+ * at other fuel counts.
+ */
+static void
+smlm_refuses_profile(smlm_unit_t *unit)
+{
+	char text[sizeof(schedule_text)], path[128], want[256];
+	const char *rest = strstr(schedule_text, PROFILE_TEXT);
+	outcome_t o;
+
+	if (rest == NULL)
+		abort();
+	rest += strlen(PROFILE_TEXT);
+	snprintf(text, sizeof(text), "init at=0 format_version=1 "
+	    "cost_profile=%d%s", SMLM_IMAGE_COST_PROFILE - 1, rest);
+	dir_open(unit);
+	path_of(path, "schedule");
+	write_file(unit, "schedule", (const uint8_t *)text, strlen(text));
+	o = run_schedule(unit, "trace");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	snprintf(want, sizeof(want), "smlm: %s: refused at record 0: "
+	    "unsupported_cost_profile\n", path);
+	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
+	dir_close(schedule_files, 5);
+}
+
+/*
  * A run that admits more records than smlm's trace buffer holds (a queue
  * of 65536 records, about 1 MiB of trace) fills the sink: the trace ends
  * with overflow, and smlm says it is partial and ends with the partial
@@ -686,7 +718,7 @@ static void
 smlm_reports_partial_trace(smlm_unit_t *unit)
 {
 	static const char init[] = "init at=0 format_version=1 "
-	    "cost_profile=1 tick_hz=1000 event_bytes=8 period=1000 "
+	    PROFILE_TEXT " tick_hz=1000 event_bytes=8 period=1000 "
 	    "fast_bytes=0 normal_bytes=4194304 dma_bytes=0 apps=1 queues=1 "
 	    "queue_records=65536 service_cap=0 options=0 arena_classes=4 "
 	    "manifest_digest="
@@ -937,6 +969,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(smlm_follows_schedule),
 	SMLM_UNIT_CASE(smlm_schedule_repeats),
 	SMLM_UNIT_CASE(smlm_refuses_schedule),
+	SMLM_UNIT_CASE(smlm_refuses_profile),
 	SMLM_UNIT_CASE(smlm_reports_partial_trace),
 	SMLM_UNIT_CASE(smlm_refuses_load),
 };

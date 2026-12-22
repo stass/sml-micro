@@ -13,7 +13,7 @@ relation constant(name: symbol, value: integer) lone per name.
 
 constant(name: :maxstep, value: 16).        # 11: a step costs 1..MAXSTEP
 constant(name: :poll, value: 32).           # 11: POLL, fuel between stop polls
-constant(name: :turn_size, value: 128).     # 11: base quantum Q of a turn
+constant(name: :turn_size, value: 512).     # 11: base quantum Q of a turn
 constant(name: :code_unit_bytes, value: n) if code_unit(bytes: n). # 9: code_unit.dl
 constant(name: :slot_bits, value: 32).      # 9: a slot is a 32-bit word
 constant(name: :region_marks, value: 16).   # 9: the region marks of a process

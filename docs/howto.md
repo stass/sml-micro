@@ -2068,6 +2068,14 @@ each test's comment names its seed).
   (next minor version + table digest) in spec/image/image.dl; then
   `spec/bytes/empty_image.hex` (byte 5 + CRC). Step meaning changed behind
   the same columns: raise by hand.
+  MAXSTEP, `poll`, `turn_size` or a price (spec/isa, spec/sched; no check for a
+  price: tracker `cost_profile_number_and_prices`) changed -> also the next `cost_profile` in
+  image.dl (a trace holds it + no minor version), its figures in
+  test_image.rb's `PROFILE_FIGURES`, bytes 22-23 of the hex, `cost_profile=`
+  in `runtime/ports/scripted/schedules/*.sched`, `turn_size` in
+  spec/budget/budget.dl + its test. Tests that mean the shipped turn read
+  `SMLM_ISA_TURN_SIZE`; spec/sched cases, `test_sched`, `test_schedules`, the
+  models + the admission fuzzer keep a turn of 128 on purpose (four windows).
   Rows 50-54 (`begin_build`, `put_integer` in steps.h): BUILD A,s (heap,
   collection point) / BUILDR A,s (region): A = count in BITS, s = built-in
   shape ID (0 bytes, 1 bits); PUT / PUT64 A,n: n = width LESS ONE; SEAL A:

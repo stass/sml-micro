@@ -12,8 +12,9 @@
  * the text form must round trip: a record the binary reader accepted
  * prints as a line that parses back to the same bytes, and a record the
  * text reader accepted prints as exactly the line it was read from.  The
- * engine matches the cases of spec/trace (cost profile 1, records of 16
- * bytes), so the corpus of their vectors reaches past init.
+ * engine is that of the cases of spec/trace (cost profile 1, records of 16
+ * bytes), whatever the shipped profile, so the corpus of their vectors
+ * reaches past init.
  */
 
 #include "fuzz_trace.h"

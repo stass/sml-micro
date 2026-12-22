@@ -1,4 +1,5 @@
 item(id: :turn_size_from_overhead, title: "The turn size Q is a fixed figure, not derived from a measured turn-end cost", severity: :medium) {
+  closed(as: :done, note: "Q is 512, chosen by the owner on 22 December 2026 from the measured tables of the Alif DevKit and the nRF54L15 and not derived from a fraction (design 16, The overhead rule; design 20). turn_size_on_boards measures the shipped figure.").
   tag(name: :hypothesis).
   body(text: """
     spec/isa sets turn_size (Q, the base quantum of a turn, design 11 "Scheduling across apps")
@@ -12,5 +13,6 @@ item(id: :turn_size_from_overhead, title: "The turn size Q is a fixed figure, no
     derive Q from the slowest supported board's measured turn end. sched_pass_cost's claim that
     a pass costs well under one MAXSTEP unit is the same measurement's other half.
     """).
-  idea(name: :turn_end_under_one_percent, claim: "On the E8, the four-app workload run at Q = 128 and at Q = 1,024 gives cycles per turn end as the cycle difference over the difference in turn count, and Q = 128 passes only if that is at most a stated fraction (1% proposed) of Q x R; otherwise Q is raised to the least value that meets the fraction; the two-quanta differential on the E8, screened first by QEMU AN547 instruction counts, settles it", verdict: :untested, evidence: "").
+  idea(name: :turn_end_under_one_percent, claim: "On the E8, the four-app workload run at Q = 128 and at Q = 1,024 gives cycles per turn end as the cycle difference over the difference in turn count, and Q = 128 passes only if that is at most a stated fraction (1% proposed) of Q x R; otherwise Q is raised to the least value that meets the fraction; the two-quanta differential on the E8, screened first by QEMU AN547 instruction counts, settles it",
+       verdict: :inconclusive, evidence: "records:measurements/2026-12-22-turn-size-alif.md: Alif DevKit-E7, eight compiled programs, one app, by step, POLL 32: ends of turns take 21.1, 12.0, 6.4, 3.3 and 1.7% of the cycles at Q 128, 256, 512, 1024 and 2048, so Q 128 misses 1% and so does every Q measured. The E8 and the four-app workload were not run, and the fraction was not adopted.").
 }

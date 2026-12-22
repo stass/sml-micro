@@ -253,7 +253,11 @@ return disarms atomically.
 **Configurations.** The exhaustive ones use small constants (`MAXSTEP` 2,
 `POLL` 3, Q 4; `Sched_remainder` Q 3), so a full turn draws once and a
 window's rest of 1 is met by a unit of 2; the three cases gate G2 lists, the pair module and every
-exported trace use the design's constants (16, 32, 128).
+exported trace use `MAXSTEP` 16, `POLL` 32 and Q 128, a turn of four
+windows. The shipped Q is 512, sixteen windows. The model's one condition on Q
+is `Q >= MAXSTEP`, no rule reads the number of windows in a turn, and a draw
+behind the fourth is one like the second and third, so a longer turn adds
+states of a kind already explored and no new rule.
 
 **Gate and deep.** The rows marked deep run only under `make spec-deep`.
 What makes them large is not one variable or one constant: the

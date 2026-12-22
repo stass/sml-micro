@@ -47,8 +47,9 @@ mode(id: :ordinary). mode(id: :single).
 # Configuration. Every constant and every bound is a fact of a case file.
 # ---------------------------------------------------------------------------
 
-# Rule 1: the base quantum Q (128 in the design). It is also the largest
-# offer: the offer is the smallest of Q, the deficit and the allowance.
+# Rule 1: the base quantum Q, a figure of the case (the shipped one is
+# spec/isa's turn_size). It is also the largest offer: the offer is the
+# smallest of Q, the deficit and the allowance.
 relation quantum(fuel: integer) one.
 # A unit costs 1 to MAXSTEP (16).
 relation maxstep(fuel: integer) one.
@@ -1003,7 +1004,7 @@ forbid running_process_not_ready if
 # ---------------------------------------------------------------------------
 # The halt's tranches. Not part of the turn model above: the processes of a
 # halted app are ended by mandatory tranches, which hold no turn and are paid
-# from the grant alone. These are cost profile 1's figures, the same in every
+# from the grant alone. These are the cost profile's figures, the same in every
 # case.
 # ---------------------------------------------------------------------------
 
@@ -1043,7 +1044,7 @@ forbid config_halting if halting(slots: s), s < 1.
 # The collector's steps (a step pays for advancing its cursor, not for what it
 # finds; the price of the next step comes from its phase). Not part of the
 # turn model above, where `collecting` stands for the steps of a collection.
-# These are cost profile 1's figures, the same in every case.
+# These are the cost profile's figures, the same in every case.
 # ---------------------------------------------------------------------------
 
 # @section collector

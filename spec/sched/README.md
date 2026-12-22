@@ -1,6 +1,6 @@
 # spec/sched: the fuel scheduler
 
-An executable model of the turn, round and period accounting of section 11 of the [design](../../docs/design/README.md), "Fuel and scheduling": weighted deficit round robin over apps with optional period caps, the books settled when an app's turn ends, the cursors over apps and process slots, the turn loop with its windows in the ordinary and the single-step mode, host cutoffs and their resumption. `sched.dl` derives every reachable scheduler state of a small configuration and forbids the states that would break progress, the turn loop, cut-invariance, the rotation, the books, the accounting, the cap, the balances, the weighted share or the host cutoff rule. It also holds the halt batch and the price of a halt tranche by the slots it visits, and the units and the price of a step of each phase of a collection, figures of cost profile 1 that sections 6 and 11 give to this specification. Worked examples of the design's guarantees and the cases of its reviews are cases with the design's own numbers. M2's scheduler tests replay them.
+An executable model of the turn, round and period accounting of section 11 of the [design](../../docs/design/README.md), "Fuel and scheduling": weighted deficit round robin over apps with optional period caps, the books settled when an app's turn ends, the cursors over apps and process slots, the turn loop with its windows in the ordinary and the single-step mode, host cutoffs and their resumption. `sched.dl` derives every reachable scheduler state of a small configuration and forbids the states that would break progress, the turn loop, cut-invariance, the rotation, the books, the accounting, the cap, the balances, the weighted share or the host cutoff rule. It also holds the halt batch and the price of a halt tranche by the slots it visits, and the units and the price of a step of each phase of a collection, figures of the cost profile that sections 6 and 11 give to this specification. Worked examples of the design's guarantees and the cases of its reviews are cases with the design's own numbers. M2's scheduler tests replay them.
 
 ```sh
 ruby -I tools/strata/lib spec/sched/test_sched.rb
@@ -87,14 +87,14 @@ Every constant is a fact of the case (`quantum`, `maxstep`, `poll`); the carry l
 
 | | Design | Explorations | Worked examples and the cap sweep |
 |---|---|---|---|
-| Q | 128 | 32 (64 in `explore_cut`) | 128 (32 in `remainder_two_procs` and `remainder_three_procs`) |
+| Q | 512 | 32 (64 in `explore_cut`) | 128 (32 in `remainder_two_procs` and `remainder_three_procs`) |
 | MAXSTEP | 16 | 16 | 16 |
 | POLL | 32 | 32 (16 in `explore_cut`) | 32 |
 | Weights | 1 to 8 | 1 and 2 | 1 and 2 |
 | Period caps | for example 4,096 | 21, 24, 40 | 16 to 32, 17, 128, 144 |
 | Unit costs | 1 to 16 | subsets of 1, 4, 5, 6, 8, 10, 16 | 1, 2, 5, 9, 16; 1, 6 and 16 in the sweep |
 
-The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn holds more than one largest unit; a cap is at least `MAXSTEP`; caps lie below, between and above one turn. It loses: Q = 4 x POLL (a scaled turn is one window, except in `explore_cut`, where it is four, with `POLL` = `MAXSTEP`); weights above 2; caps of many turns.
+The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn holds more than one largest unit; a cap is at least `MAXSTEP`; caps lie below, between and above one turn. It loses: Q = 16 x POLL (a scaled turn is one window, except in `explore_cut`, where it is four, with `POLL` = `MAXSTEP`); the worked examples keep a turn of 128, four windows, by choice, so that each is worked by hand in eight units of 16, and no rule reads how many windows a turn holds; weights above 2; caps of many turns.
 
 ## States explored
 

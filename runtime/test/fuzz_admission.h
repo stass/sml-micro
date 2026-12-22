@@ -49,6 +49,7 @@
 #define	SMLM_FUZZ_MAX_INPUT	4096
 #define	SMLM_FUZZ_MAX_TABLE	252
 #define	SMLM_FUZZ_MAX_CALLS	256
+/* Four windows, so that a schedule's one byte reaches every quantum. */
 #define	SMLM_FUZZ_MAX_QUANTUM	128
 /* A schedule byte of this or more also has its call stopped at a poll. */
 #define	SMLM_FUZZ_STOPPED	128

@@ -1,0 +1,13 @@
+item(id: :cost_profile_number_and_prices, title: "A changed price does not force a new cost profile number", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    The cost profile's number identifies every charge (design 11, "The cost profile"). spec/image's
+    test ties the number to MAXSTEP, POLL and the turn size only. A changed price in spec/isa
+    forces the image's minor version up, which a trace does not hold; a changed price in
+    spec/sched (collector, clearing, cleanup, halt) forces nothing. So a trace recorded under the
+    old prices is accepted and departs in the middle of its replay, where it should be refused at
+    its first record. The fix: a digest of all prices and figures beside the number, as the
+    minor version has one of the instruction table; before that, whether a trace or the image
+    needs both numbers.
+  """).
+}
