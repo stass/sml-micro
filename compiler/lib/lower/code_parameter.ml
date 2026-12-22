@@ -3,7 +3,9 @@
    [of_function] lists the function leaves of the declared parameters by
    their types ([function_positions]), keeps those that every clause binds
    to one name or to a wildcard ([bound_at]), and drops those with a name
-   that the text reads in any way but applying it ([Reads]). *)
+   that the text reads in any way but applying it or passing it on
+   ([Reads]), and those left that a call which passes another of them on
+   leaves out ([passed_together]). *)
 
 module Var_set = Set.Make (Value_var)
 
@@ -84,15 +86,69 @@ let names_at (binding : Typed_tree.function_binding) position =
       | None, _ | _, None -> None)
     (Some []) binding.clauses
 
-(* The values that some code reads other than by applying them, or that a
-   [fn] written with [at] captures. *)
+let written_at position arguments =
+  let rec part (exp : Typed_tree.exp) components =
+    match (exp.desc, components) with
+    | _, [] -> Some exp
+    | Tuple parts, index :: rest -> part (component exp.span index parts) rest
+    | Record fields, index :: rest ->
+        Option.bind
+          (List.find_opt
+             (fun (field : (Typed_tree.position, _) Typed_tree.field) ->
+               field.label = index)
+             fields)
+          (fun (field : (Typed_tree.position, _) Typed_tree.field) ->
+            part field.value rest)
+    | ( ( Var _ | Literal _ | Con _ | Operation _ | Select _ | Sequence _
+        | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _ | While _
+        | Case _ | Fn _ | Region_block _ | At _ | Build _ | Parse _ ),
+        _ :: _ ) ->
+        None
+  in
+  Option.bind
+    (List.nth_opt arguments position.argument)
+    (fun argument -> part argument position.components)
+
+let passed_on parameter arguments =
+  let name (exp : Typed_tree.exp) =
+    match exp.desc with
+    | Var var when List.exists (Value_var.equal var) parameter.names ->
+        Some exp
+    | Var _ | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+    | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
+    | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ | Parse _ ->
+        None
+  in
+  Option.bind (written_at parameter.position arguments) name
+
+(* What the text of a function does with [parameters], those that code could
+   be given to: [read], the values it reads other than by applying them or
+   passing them on, and those that a [fn] written with [at] captures; and
+   [calls], the parameters that each of its calls of itself passes on. *)
 module Reads = struct
-  type t = { captures : Captures.t; mutable read : Var_set.t }
+  type reads = {
+    captures : Captures.t;
+    binding : Typed_tree.function_binding;
+    parameters : t list;
+    mutable read : Var_set.t;
+    mutable calls : t list list;
+    mutable passing : Typed_tree.exp list;
+        (* the names that the innermost call of itself being read passes on *)
+  }
+
+  (* Whether [arguments] are all that the function takes. *)
+  let full reads arguments =
+    match reads.binding.clauses with
+    | first :: _ ->
+        List.compare_lengths arguments first.desc.params >= 0
+    | [] -> false
 
   let rec exp reads (e : Typed_tree.exp) =
     let each = List.iter (exp reads) in
     match e.desc with
-    | Var var -> reads.read <- Var_set.add var reads.read
+    | Var var ->
+        if not (List.memq e reads.passing) then
+          reads.read <- Var_set.add var reads.read
     | Literal _ | Con _ | Operation _ -> ()
     | Tuple parts | Sequence parts | List parts -> each parts
     | Select { record; _ } -> exp reads record
@@ -101,8 +157,7 @@ module Reads = struct
     | Let { decs; body } ->
         List.iter (dec reads) decs;
         exp reads body
-    | Apply { func = { desc = Var _; _ }; arg } -> exp reads arg
-    | Apply { func; arg } -> each [ func; arg ]
+    | Apply { func; arg } -> application reads func [ arg ]
     | Andalso { left; right } | Orelse { left; right } -> each [ left; right ]
     | If { condition; consequent; alternative } ->
         each [ condition; consequent; alternative ]
@@ -130,6 +185,35 @@ module Reads = struct
     | Parse { subject; on_done; on_need; on_bad; _ } ->
         each [ subject; on_done; on_need; on_bad ]
 
+  (* [func] applied to [arguments]. *)
+  and application reads (func : Typed_tree.exp) arguments =
+    match func.desc with
+    | Apply { func; arg } -> application reads func (arg :: arguments)
+    | Var var ->
+        if Value_var.equal var reads.binding.var && full reads arguments then
+          call reads arguments
+        else List.iter (exp reads) arguments
+    | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+    | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _
+    | Case _ | Fn _ | Region_block _ | At _ | Build _ | Parse _ ->
+        List.iter (exp reads) (func :: arguments)
+
+  (* The function called by itself with [arguments]. *)
+  and call reads arguments =
+    let passed =
+      List.filter_map
+        (fun parameter ->
+          Option.map
+            (fun exp -> (parameter, exp))
+            (passed_on parameter arguments))
+        reads.parameters
+    in
+    reads.calls <- List.map fst passed :: reads.calls;
+    let around = reads.passing in
+    reads.passing <- List.map snd passed;
+    List.iter (exp reads) arguments;
+    reads.passing <- around
+
   and rules reads cases =
     List.iter
       (fun rule -> List.iter (exp reads) (Typed_tree_walk.rule_exps rule))
@@ -152,52 +236,47 @@ module Reads = struct
         List.iter (exp reads) (Typed_tree_walk.clause_exps clause.desc))
       binding.clauses
 
-  let of_function captures binding =
-    let reads = { captures; read = Var_set.empty } in
+  let of_function captures binding parameters =
+    let reads =
+      {
+        captures;
+        binding;
+        parameters;
+        read = Var_set.empty;
+        calls = [];
+        passing = [];
+      }
+    in
     clauses reads binding;
-    reads.read
+    reads
 end
+
+(* Those of [parameters] that each call of [calls], the ones it passes on,
+   passes on if it passes on any of [parameters]. *)
+let passed_together parameters calls =
+  let of_these = List.filter (fun parameter -> List.memq parameter parameters) in
+  let passing = List.filter (( <> ) []) (List.map of_these calls) in
+  List.filter
+    (fun parameter -> List.for_all (List.memq parameter) passing)
+    parameters
 
 let of_function captures (binding : Typed_tree.function_binding) =
   match binding.clauses with
   | [] -> []
   | first :: _ -> (
-      match function_positions first with
+      let named position =
+        Option.map (fun names -> { position; names }) (names_at binding position)
+      in
+      match List.filter_map named (function_positions first) with
       | [] -> []
-      | positions ->
-          let read = Reads.of_function captures binding in
-          List.filter_map
-            (fun position ->
-              match names_at binding position with
-              | Some names
-                when not (List.exists (fun var -> Var_set.mem var read) names)
-                ->
-                  Some { position; names }
-              | Some _ | None -> None)
-            positions)
-
-let written_at position arguments =
-  let rec part (exp : Typed_tree.exp) components =
-    match (exp.desc, components) with
-    | _, [] -> Some exp
-    | Tuple parts, index :: rest -> part (component exp.span index parts) rest
-    | Record fields, index :: rest ->
-        Option.bind
-          (List.find_opt
-             (fun (field : (Typed_tree.position, _) Typed_tree.field) ->
-               field.label = index)
-             fields)
-          (fun (field : (Typed_tree.position, _) Typed_tree.field) ->
-            part field.value rest)
-    | ( ( Var _ | Literal _ | Con _ | Operation _ | Select _ | Sequence _
-        | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _ | While _
-        | Case _ | Fn _ | Region_block _ | At _ | Build _ | Parse _ ),
-        _ :: _ ) ->
-        None
-  in
-  Option.bind
-    (List.nth_opt arguments position.argument)
-    (fun argument -> part argument position.components)
+      | parameters ->
+          let reads = Reads.of_function captures binding parameters in
+          let read parameter =
+            List.exists (fun var -> Var_set.mem var reads.read) parameter.names
+          in
+          passed_together
+            (List.filter (fun parameter -> not (read parameter)) parameters)
+            reads.calls)
 
 let leaves_before span position ~count types =
   let sum = List.fold_left (fun total ty -> total + count ty) 0 in

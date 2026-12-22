@@ -1,0 +1,12 @@
+item(id: :parameter_leaf_places_per_call, title: "Where each parameter that takes code stands is counted again at every call", severity: :low) {
+  body(text: """
+    Found by the review of code for a parameter passed on. Mono.call_of asks
+    Code_parameter.leaves_before for each parameter of the callee that takes code, at each
+    call, and each answer spreads the types of all parameters before it, so a call costs the
+    square of its parameters. A source of 538 KB with 240 function parameters, each passed on by
+    480 calls, takes 13.3 s of compile time with functions as code and 1.8 s without. The
+    places depend on the instance alone and could be counted once in one walk, when the
+    instance is made.
+    """).
+  idea(name: :places_counted_once_an_instance, claim: "Counting the places of all parameters in one walk when an instance is made brings that source under 3 s and changes no image; the compile time of that program and the images of the tuning group settle it", verdict: :untested, evidence: "").
+}

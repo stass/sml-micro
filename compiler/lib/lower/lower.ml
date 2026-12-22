@@ -164,7 +164,7 @@ type state = {
          the instance being lowered, last first *)
   mutable held_by_codes : (Core_name.func * Core_ir.operand list) list;
       (* what each code lowered as an argument holds, until the call that
-         gives it passes that *)
+         gives it passes that, the last lowered first *)
 }
 
 (* A variable of a polymorphic local [val] at one of its value
@@ -180,8 +180,8 @@ end)
    or, for a parameter its function is given code for, that code, with the
    operands of what the code holds; nested code that captures the variable
    binds it alike.  A variable that holds code has no operand of its own: it is
-   applied, or taken by nested code as what the code holds, and any other use
-   of it stops the build ([read_operands]). *)
+   applied, passed on by its function to itself, or taken by nested code as what
+   the code holds, and any other use of it stops the build ([read_operands]). *)
 type bound =
   | Operands of Core_ir.operand list
   | Code of { code : Mono.given_code; held : Core_ir.operand list }
@@ -1039,10 +1039,14 @@ and lower_each cx builder exps =
        (fun found exp -> lower_exp cx builder exp :: found)
        [] exps)
 
-(* A variable in scope, or a top-level value as its constants. *)
+(* A variable in scope, or a top-level value as its constants.  One that holds
+   code is read only where a call passes it on. *)
 and lower_var cx (exp : Typed_tree.exp) var =
   match Var_map.find_opt var cx.env with
-  | Some bound -> read_operands exp.span bound
+  | Some bound -> (
+      match (bound, Mono.code_at cx.state.mono cx.place exp.span) with
+      | Code { code; held }, Some _ -> hold cx code.code_func held
+      | Code _, None | Operands _, _ -> read_operands exp.span bound)
   | None -> (
       match Mono.classify cx.state.mono var with
       | Known_function ->
@@ -1376,18 +1380,22 @@ and hold cx code held : Core_ir.operand list =
   cx.state.held_by_codes <- (code, held) :: cx.state.held_by_codes;
   []
 
-(* What [code] holds, taken by the one call that gives it. *)
+(* What [code] holds, taken by the call that gives it.  Calls that pass one
+   code on can stand in each other's arguments: the last held belongs to the
+   innermost. *)
 and held_for cx span code =
-  let mine, others =
-    List.partition
-      (fun (other, _) -> Core_name.same_func other code)
-      cx.state.held_by_codes
+  let rec take = function
+    | (other, held) :: rest when Core_name.same_func other code -> (held, rest)
+    | other :: rest ->
+        let held, rest = take rest in
+        (held, other :: rest)
+    | [] ->
+        Internal_error.at span
+          "a call that gives code not lowered as its argument"
   in
+  let held, others = take cx.state.held_by_codes in
   cx.state.held_by_codes <- others;
-  match mine with
-  | [ (_, held) ] -> held
-  | [] | _ :: _ :: _ ->
-      Internal_error.at span "a call that gives code not lowered as its argument"
+  held
 
 (* A closure of [code] over [passed], a value of [ty] built here and
    placed at [placed]: the one maker of a [Fn]. *)

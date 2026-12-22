@@ -27,7 +27,9 @@
    instance it stands in is on it ([decide]), and [codes] keeps each
    function it gave by the instance and the span it is written at; lowering's
    question about the same call finds the code there, or finds none and takes
-   a value, so no decision is taken twice or recorded apart.
+   a value, so no decision is taken twice or recorded apart.  A call by which
+   a function passes its parameters on to itself is not decided: it gives what
+   they hold in the instance ([pass_on]), so it calls that instance.
 
    Entry: [program]; lowering then asks [leaves], [callee],
    [value_instances] and [value_used]. *)
@@ -158,8 +160,9 @@ end
 
 module Value_map = Map.Make (Value_key)
 
-(* A function given as code: the number of the place it stands in, and the
-   span of the expression that gives it, one of the place. *)
+(* A function given as code: the number of the place it is given in, and the
+   span of the expression that gives it, one of the place: the function as
+   written, or the name of a parameter that is passed on. *)
 module Code_map = Map.Make (struct
   type t = int * Span.t
 
@@ -270,7 +273,9 @@ and given = {
    order of [captured], the variable's own value or what the code it holds
    holds; then the arguments given to a named function. *)
 and given_code = {
-  code_number : int;  (* distinct for distinct codes, in the order given *)
+  code_number : int;
+      (* distinct for distinct codes, in the order given: how many functions
+         were given or passed on before it *)
   code_func : Core_name.func;
   given_at : Span.t;
   captured : Value_var.t list;  (* in the order they were bound *)
@@ -474,7 +479,7 @@ type switch = Give_code | Keep_closures
 
 type figures = { versions : int; leaves : int }
 
-let chosen_figures = { versions = 8; leaves = 8 }
+let chosen_figures = { versions = 16; leaves = 8 }
 
 type cause = Versions | Leaves of int | Written_in_callee
 
@@ -1572,13 +1577,13 @@ let make_code state place
   state.codes <- Code_map.add at code state.codes;
   code
 
-(* Whether [place] is in an instance of the function [name], or of a
+(* The instance of the function [name] that [place] is in, itself or by a
    declaration inside it. *)
-let rec stands_in name = function
+let rec instance_around name = function
   | Function_place instance ->
-      Value_var.equal instance.info.binding.var name
-      || Option.fold ~none:false ~some:(stands_in name) instance.enclosing
-  | Value_place value -> stands_in name value.declared_in
+      if Value_var.equal instance.info.binding.var name then Some instance
+      else Option.bind instance.enclosing (instance_around name)
+  | Value_place value -> instance_around name value.declared_in
 
 (* Decides one call, whose key with values alone is [plain]: the code each of
    its parameters that takes code is given, where the figures let it.  A
@@ -1591,7 +1596,7 @@ let decide state from place callee plain functions =
   match state.giving with
   | None -> values
   | Some giving when giving.expanded callee -> values
-  | Some _ when stands_in callee place ->
+  | Some _ when Option.is_some (instance_around callee place) ->
       List.iter
         (Option.iter (fun (written : written) ->
              decline state callee written.given_at Written_in_callee))
@@ -1618,6 +1623,27 @@ let decide state from place callee plain functions =
         state.versions <- Function_map.add plain (made + 1) state.versions;
         List.map (Option.map (make_code state place)) candidates)
 
+(* The code each parameter of [callee] that takes code holds in the instance
+   around [place], where a call with [applied] passes them on. *)
+let pass_on state place callee applied =
+  let span = Value_var.span callee in
+  let passed ({ parameter; leaf = _; given_code } : given) =
+    match Code_parameter.passed_on parameter applied with
+    | None ->
+        Internal_error.at span
+          "a call that passes on some of the parameters that take code"
+    | Some exp ->
+        Option.iter
+          (fun code ->
+            state.codes <-
+              Code_map.add (place_number place, exp.span) code state.codes)
+          given_code;
+        given_code
+  in
+  match instance_around callee place with
+  | Some instance -> List.map passed instance.given
+  | None -> Internal_error.at span "a parameter passed on outside its function"
+
 let code_at t place span =
   Code_map.find_opt (place_number place, span) t.settled_codes
 
@@ -1626,20 +1652,27 @@ let registry_of = function
   | Find t -> t.settled_registry
 
 (* The code each of [parameters] is given by the call of [var] with
-   [applied] at [place]: decided while collecting, then found by the
-   functions it wrote. *)
+   [applied] at [place]: what they hold, where the call passes them on, which
+   it does with all of them or none, or decided; then found, where the call
+   writes it. *)
 let given_codes maker place var binding applied ~plain parameters =
-  let written =
-    written_functions (registry_of maker) var binding applied parameters
-  in
   match maker with
-  | Make { state; from } -> decide state from place var plain written
+  | Make { state; from } ->
+      let passes parameter =
+        Option.is_some (Code_parameter.passed_on parameter applied)
+      in
+      if List.exists passes parameters then
+        pass_on state place var applied
+      else
+        decide state from place var plain
+          (written_functions state.registry var binding applied parameters)
   | Find t ->
       List.map
-        (fun written ->
-          Option.bind written (fun { given_at; code = _ } ->
-              code_at t place given_at))
-        written
+        (fun (parameter : Code_parameter.t) ->
+          Option.bind
+            (Code_parameter.written_at parameter.position applied)
+            (fun (written : Typed_tree.exp) -> code_at t place written.span))
+        parameters
 
 (* The key of the instance a use of [var] at [ty] in [from], applied to
    [applied], calls.  A variable of the group the use's type does not fix

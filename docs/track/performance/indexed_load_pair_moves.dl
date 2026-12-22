@@ -1,0 +1,13 @@
+item(id: :indexed_load_pair_moves, title: "An indexed load whose array and index are not in neighboring slots moves both at each iteration", severity: :medium) {
+  body(text: """
+    Found by the sweep of `versions` (records:measurements/2026-12-22-code-in-self-calls.md). LDE reads
+    its array and its index from two neighboring slots. In navier-stokes the relaxation's loop
+    `row` tests `if i > last` and then loads `x[i + 1]`. Where `row` is built in a function of
+    its own, `x` and `i` get neighboring slots and the load is one step. Where every loop
+    around it is built in one frame, `x` and `i` get slots 3 and 9, and each iteration runs
+    `MOV r10,r3; MOV r11,r9` before the LDE: 224,000 steps, 4% of the program's 5.7 million, more
+    than functions as code gain there by their last ten calls. The array does not change in
+    the loop, so its copy could stay beside a slot of the index for the whole loop.
+    """).
+  idea(name: :loop_pair_kept_together, claim: "Giving a loop's index the slot after the array it loads from most often, or keeping one copy of an unchanged array beside it, removes the 224,000 moves of navier-stokes' `row` with functions as code on and adds steps to no tuning program; executed steps of the tuning group with and without settle it", verdict: :untested, evidence: "").
+}

@@ -1503,13 +1503,17 @@ each test's comment names its seed).
   (`capture_parameters`, `pass_captures`), any other read =
   `read_operands`' internal error; a given function lowers to no operand
   (`fn_code`, `lower_function_value`), what it holds is kept (`hold`) until its
-  call passes it after the arguments (`held_for` in `lower_call`),
+  call passes it after the arguments (`held_for` in `lower_call`; innermost call first),
   the instance drops its leaf (`given_parameters`); test
   `test/test_functions_as_code.ml` (keys as `FUNCTION FILE:LINE:COL`; reads
   the tuning programs of `bench/`, a data dir of the dune project).
-  Trap: a function that passes its parameter to itself or a helper takes
-  none; every Basis function takes code (test case `basis`, exceptions
-  listed there w/ reasons).
+  A parameter passed on by name, in its own place, in a full self call takes
+  code too (`Code_parameter.passed_on`; `Mono.pass_on`: same instance, no
+  decision); costs the same as a nested helper that applies it: write either.
+  Trap: a parameter handed to another function (top-level helper, `List.app
+  (walk f)`), or left out of a self call that passes another such parameter on,
+  takes none; every Basis function takes code (test case `basis`,
+  exceptions listed there w/ reasons).
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
   "Monomorphization": `Mono.program names written entries` (entries =
   `Ast.long_name list`) first checks every entry, in order, before any

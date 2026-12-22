@@ -2054,12 +2054,56 @@ fun main () = let val r = ref 1 in
 |}
       elements elements
   in
+  (* Functions that pass their parameter on to themselves: in tail position and
+     not, from a nested function, from a fn, in an argument of such a call,
+     beside another parameter passed on, exchanged or given a new fn, and in a
+     function also called with a new fn in its own text.  Each is given two
+     functions that hold values of one type and compute differently. *)
+  let passed_on =
+    {|datatype tree = Node of int * tree list
+fun app (f : int -> unit) (x :: xs) = (f x; app f xs) | app _ [] = ()
+fun sum (n, {f : int -> int, k : int}) = if n = 0 then k else f n + sum (n - 1, {k = k + n, f = f})
+fun walk (f : int -> int) (Node (x, ts)) =
+  let fun all [] = 0 | all (t :: ts) = walk f t * 2 + all ts in f x + all ts end
+fun each (f : int -> unit) (Node (x, ts)) = (f x; List.app (fn t => each f t) ts)
+fun deep (f : int -> int, n) = if n > 40 then n else deep (f, deep (f, f n) + 1)
+fun pair (f : int -> int, g : int -> int, n) = if n = 0 then f 1 - g 1 else g n + pair (f, g, n - 1)
+fun turn (f : int -> int, g : int -> int, n) = if n = 0 then f 1 else g n + 3 * turn (g, f, n - 1)
+fun fold (f : int * int -> int, k : int -> int, n) =
+  if n = 0 then k 1 else fold (f, fn x => k (f (n, x)), n - 1)
+fun some (f : int -> int, n) =
+  if n = 0 then f 0 else if n > 4 then some (f, n - 1) else some (fn x => f x * 2 + n, n - 1)
+fun later (f : int -> int) = fn n => if n < 2 then f n else later f (n - 2) + f n
+fun main () =
+  let
+    val r = ref 1 val j = !r + 1 val p = (!r + 4, 2.5)
+    val t = Node (1, [Node (2, [Node (3, [])]), Node (4, [])])
+    val a = fn x => x + 100
+  in
+    app (fn x => r := !r + x * j) [1, 2, 3];
+    app (fn x => r := !r * 2 - x + #1 p) [4, 5];
+    each (fn x => r := !r + x * x) t;
+    each (fn x => r := !r - x * j) t;
+    (!r,
+     sum (4, {f = fn x => x * j, k = 5}) + sum (3, {k = j, f = fn x => x - #1 p}),
+     walk (fn x => x * j) t * 1000 + walk (fn x => x + Real.trunc (#2 p * 4.0)) t,
+     deep (fn x => x + j, 0) * 1000 + deep (fn x => x * 2 + #1 p, 1),
+     pair (fn x => x * j, fn x => x - j, 3) * 1000 + pair (a, fn x => x + j, 2),
+     turn (fn x => x * j, fn x => x - j, 3) * 1000 + turn (fn x => x + #1 p, a, 2),
+     fold (fn (x, y) => x * j + y, fn x => x - 1, 3) * 1000 + some (fn x => x + j, 7),
+     later (fn x => x * j) 5 * 1000 + later (fn x => x + #1 p) 4)
+  end
+|}
+  in
   (* Polymorphic local values whose definitions use known functions or
      declare functions and values of their own, each instance settled
      where it stands: an alias, a fn calling a known function, a nested
      function, a nested polymorphic value, each used at int, bool, a
      tuple and real. *)
   [ ("a written argument of a function given, no element", tuple 2 int, written_once "[]");
+    ( "parameters that functions pass on to themselves",
+      tuple 8 int,
+      passed_on );
     ( "a written argument of a function given, three elements",
       tuple 2 int, written_once "[1, 2, 3]" );
     (* Two arguments missing: applied in full, applied to one with the
@@ -4289,6 +4333,14 @@ let stopping_codes =
       "fun loop (f : int -> int, n) = 1 +\n  f n +\n  f (n - 1)\nfun part y x =\n  x div y\n\
        fun main () =\n  loop (part (!(ref 0)), 4)\n",
       same [ (5, "part"); (2, "loop") ] );
+    ( "in code at the second round of a loop its function passes it on in",
+      "fun loop (f : int -> int, n) =\n  if f n > 9 then 1\n  else loop (f, n - 1)\n\
+       fun main () =\n  let val y = !(ref 3) in\n  loop (fn x =>\n    6 div (x - y),\n    4) end\n",
+      ([ (7, "fn"); (2, "loop") ], [ (7, "fn") ]) );
+    ( "in code at the second round of calls that return and pass it on",
+      "fun loop (f : int -> int, n) =\n  f n +\n  loop (f, n - 1)\n\
+       fun main () =\n  let val y = !(ref 3) in\n  loop (fn x =>\n    6 div (x - y),\n    4) end\n",
+      ([ (7, "fn"); (2, "loop"); (3, "loop") ], [ (7, "fn"); (3, "loop") ]) );
     ( "in code built where it is applied",
       "fun loop (f : int -> int, n) =\n  1 +\n  f n\n" ^ main,
       ([ (7, "fn"); (3, "loop") ], [ (7, "fn") ]) );
@@ -4384,6 +4436,14 @@ let code_and_copies runner =
         "fun twice (f : int -> int, n : int) = f n * f (n + 1)\n\
          fun main () = let val k = !(ref 3) in twice (fn x => x - k, 9) end\n",
         ([ 2; 0; 0 ], [ 0; 1; 2 ], [ 0; 0; 0 ]) );
+      (* [app] passes its parameter on in tail position and [sum] in a call that
+         returns, one for each round but the last, which the first call makes. *)
+      ( "a code its function passes on to itself",
+        "fun app (f : int -> unit, n) = if n = 0 then () else (f n; app (f, n - 1))\n\
+         fun sum (f : int -> int, n) = if n = 0 then 0 else f n + sum (f, n - 1)\n\
+         fun main () = let val r = ref 0 val k = !(ref 3) in\n\
+        \  app (fn i => r := !r + i * k, 3); sum (fn i => i * !r, 4) end\n",
+        ([ 4; 0; 0 ], [ 4; 2; 7 ], [ 4; 0; 0 ]) );
     ]
   in
   let counts options text =

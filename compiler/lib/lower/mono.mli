@@ -131,10 +131,11 @@ val program :
 
     The program with functions as code is the same program settled again, its
     instances keyed by code as well: a call that names a function and writes,
-    for a parameter the function only applies (Code_parameter), a [fn] or a
-    known function named with fewer arguments than it takes can give that
-    code, and calls the instance made for it.  Every
-    other call, and every call of the program as written, gives values. *)
+    for a parameter that takes code (Code_parameter), a [fn] or a known
+    function named with fewer arguments than it takes can give that code, and
+    calls the instance made for it.  A call by which a function passes such
+    parameters on to itself calls the instance it stands in.  Every other
+    call, and every call of the program as written, gives values. *)
 
 (** Whether a build has the program with functions as code beside the
     program as written, or, as its off switch, the program as written
@@ -291,7 +292,8 @@ val value_place : value_instance -> place
 
 (** [code_at t place span]: the code of the function that the expression at
     [span] gives at [place], where the call it is written in gives it as
-    code. *)
+    code: a function, or the name of a parameter that holds one and is passed
+    on. *)
 val code_at : t -> place -> Span.t -> given_code option
 
 (** [code_in place var]: the code that [var], in scope at [place], holds

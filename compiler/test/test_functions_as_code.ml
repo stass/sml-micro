@@ -1,7 +1,7 @@
 (* Tests of functions as code: which calls give the code of a [fn], or of a
    known function named with fewer arguments than it takes, to a parameter
-   their function only applies (Code_parameter, Mono), counted
-   on small programs whose keys are worked out by hand, one rule each, and on
+   their function only applies or passes on to itself (Code_parameter, Mono),
+   counted on small programs whose keys are worked out by hand, one rule each, and on
    the tuning benchmarks, whose calls that give a [fn] a census of the
    compiled programs listed; that each function of the Basis that takes a
    function takes code; the functions declined, by cause; what a code
@@ -193,6 +193,90 @@ let taken =
       [ "arrayTabulate t:2:35" ];
   ]
 
+(* Parameters that take code and that their function passes on to itself: one
+   instance for the call from outside, which every call that passes them on
+   calls. *)
+let passed_on =
+  [
+    case "in tail position, by clauses that name the parameter apart"
+      "fun app (f : int -> unit) (x :: xs) = (f x; app f xs)\n\
+      \  | app _ [] = ()\n\
+       fun some (f : int -> bool) [x] = f x\n\
+      \  | some g (x :: xs) = g x orelse some g xs\n\
+      \  | some _ [] = false\n\
+       fun main () = (app (fn x => ()) [1]; some (fn x => x > 1) [1, 2])"
+      [ "app t:6:21"; "some t:6:44" ];
+    case "in a call that returns, through a tuple and a record"
+      "fun sum (n, {f : int -> int, k : int}) = if n = 0 then k else f n + \
+       sum (n - 1, {k = k, f = f})\n\
+       fun main () = let val j = !(ref 1) in sum (3, {f = fn x => x + j, k = 1}) end"
+      [ "sum t:2:52" ];
+    case "from a nested function, a loop, a fn and a polymorphic val"
+      "datatype tree = Node of int * tree list\n\
+       fun walk (f : int -> int) (Node (x, ts)) =\n\
+      \ let fun all [] = 0 | all (t :: ts) = walk f t + all ts in f x + all ts end\n\
+       fun each (f : int -> unit) (Node (x, ts)) = (f x; List.app (fn t => \
+       each f t) ts)\n\
+       fun again (f : int -> int, n) = let val r = ref n in\n\
+      \ while !r > 0 do r := again (f, !r - 1); f n end\n\
+       fun poly (f : int -> int, n) =\n\
+      \ let val p = fn y => (if n = 0 then f 0 else poly (f, n - 1); y) in\n\
+      \ if p true then p 1 else 0 end\n\
+       fun main () = let val t = Node (1, []) in\n\
+      \ each (fn x => ()) t; walk (fn x => x) t + again (fn x => 0, 2) + poly (fn x => x, 1) end"
+      [ "each t:11:8"; "walk t:11:29"; "again t:11:51"; "poly t:11:73"; "app t:4:61" ];
+    case "a call that is an argument of another"
+      "fun twice (f : int -> int, n) = if n > 9 then n else twice (f, twice (f, \
+       f n))\n\
+       fun main () = twice (fn x => x + 1, 0)"
+      [ "twice t:2:22" ];
+    case "a call whose result is applied further"
+      "fun nth (f : int -> int) = fn n => if n = 0 then f 0 else nth f (n - 1)\n\
+       fun main () = nth (fn x => x + 1) 3"
+      [ "nth t:2:20" ];
+    case "at two types of the elements"
+      "fun fold f b (x :: xs) = fold f (f (x, b)) xs | fold _ b [] = b\n\
+       fun main () = fold (fn (x, n) => x + n) 0 [1, 2]\n\
+      \ + fold (fn (x, n) => if x then n else 0) 1 [true]"
+      [ "fold t:2:21"; "fold t:3:10" ];
+    case "two parameters, one of them given a value"
+      "fun both (f : int -> int, g : int -> int, n) = if n = 0 then f 0 + g 0 \
+       else both (f, g, n - 1)\n\
+       fun main () = let val h = fn x => x * 2 in\n\
+      \ both (fn x => x + 1, fn x => x + 2, 3) + both (h, fn x => x + 3, 4) end"
+      [ "both t:3:8 t:3:23"; "both value t:3:52" ];
+    (* A code for [k] would have the call name an instance that holds one of
+       the two codes. *)
+    case "beside a parameter given a new fn, which is a value"
+      "fun fold (f : int * int -> int, k : int -> int, n) = if n = 0 then k 0 \
+       else fold (f, fn x => k (f (n, x)), n - 1)\n\
+       fun main () = fold (fn (x, y) => x + y, fn x => x, 3)"
+      [ "fold t:2:21" ];
+    case "beside a parameter given a new fn, each in one of two calls"
+      "fun two (f : int -> int, g : int -> int, n) = if n = 0 then f 0 + g 0 \
+       else if n = 1 then two (f, fn x => g x, 0) else two (fn x => f x, g, 1)\n\
+       fun main () = two (fn x => x + 1, fn x => x + 2, 3)"
+      [];
+    case "beside a value that the call passes on, which leaves the other its code"
+      "fun go (f : int -> int, k : int -> int, n) =\n\
+      \ if n = 0 then k (List.length (List.map f [1])) else go (f, fn x => k x, n - 1)\n\
+       fun main () = go (fn x => x, fn x => x + 1, 3)"
+      ~gone:[ "go t:2:61 written in it"; "go t:2:61 written in it" ]
+      [ "go t:3:30" ];
+    case "in one call, where another gives a new fn"
+      "fun go (f : int -> int, n) = if n = 0 then f 0 else if n > 5 then go (f, \
+       n - 1) else go (fn x => f x + n, n - 1)\n\
+       fun main () = go (fn x => x, 9)"
+      ~gone:[ "go t:1:90 written in it"; "go t:1:90 written in it" ]
+      [ "go t:2:19" ];
+    case "past versions, by the instance of values"
+      "fun rep (f : int -> int, n) = if n = 0 then f 0 else rep (f, n - 1)\n\
+       fun main () = rep (fn x => x, 1) + rep (fn x => x + 1, 2)"
+      ~figures:{ versions = 1; leaves = 4 }
+      ~gone:[ "rep t:2:41 versions" ]
+      [ "rep t:2:20" ];
+  ]
+
 (* Parameters and calls that take a value. *)
 let values =
   [
@@ -203,10 +287,32 @@ let values =
     case "a parameter that is returned"
       "fun same (f : int -> int) = f\nfun main () = same (fn x => x + 1) 2"
       [];
-    case "a parameter passed to its own function"
-      "fun app (f : int -> unit) xs = case xs of [] => () | x :: t => (f x; \
-       app f t)\n\
-       fun main () = app (fn x => ()) [1]"
+    case "a parameter written in another's place in a call of its function"
+      "fun turn (f : int -> int, g : int -> int, n) = if n = 0 then f 0 else \
+       turn (g, f, n - 1)\n\
+       fun main () = turn (fn x => x + 1, fn x => x + 2, 3)"
+      [];
+    case "another value of the parameter's name, passed in its place"
+      "fun ap (f : int -> int, n) = if n = 0 then f 0 else\n\
+      \ let val f = fn x => x + n in ap (f, 0) end\n\
+       fun on (f : int -> int, n) = if n = 0 then f 0 else\n\
+      \ let val g = f val f = fn x => x + n in on (f, 0) + g 1 end\n\
+       fun main () = on (fn x => x + 1, 3)"
+      [];
+    case "a parameter given to its own function, an argument missing"
+      "datatype tree = Node of int * tree list\n\
+       fun walk (f : int -> unit) (Node (x, ts)) = (f x; List.app (walk f) ts)\n\
+       fun main () = walk (fn x => ()) (Node (1, []))"
+      [ "app t:2:61" ];
+    case "a parameter passed to another function of its group"
+      "fun even (f : int -> int, n) = if n = 0 then f 0 else odd (f, n - 1)\n\
+       and odd (f : int -> int, n) = if n = 0 then f 1 else even (f, n - 1)\n\
+       fun main () = even (fn x => x + 1, 3)"
+      [];
+    case "a parameter passed on by a fn written with at"
+      "fun ap (f : int -> int, n) = if n = 0 then f 0 else\n\
+      \ region r limit 1024 in let val g = (fn x => ap (f, x)) at r in g 0 end end\n\
+       fun main () = ap (fn x => x + 1, 2)"
       [];
     case "a parameter passed to another function"
       "fun ap (f : int -> int) = f 1\n\
@@ -522,6 +628,36 @@ let benchmarks =
       ]
       [ "foreach mpuz.sml:89:28 leaves 11" ];
     tuning "twenty-four" [] [ "insert twenty_four.sml:105:22 written in it" ];
+    tuning "navier-stokes"
+      [
+        "foldl navier_stokes.sml:241:18";
+        "foldli array.sml:147:31";
+        "modify navier_stokes.sml:213:29";
+        "for navier_stokes.sml:207:16";
+        "modifyi array.sml:129:29";
+        "modifyi navier_stokes.sml:91:18";
+        "for navier_stokes.sml:95:18";
+        "for navier_stokes.sml:96:48";
+        "for navier_stokes.sml:161:19";
+        "for navier_stokes.sml:162:49";
+        "for navier_stokes.sml:170:19";
+        "for navier_stokes.sml:171:49";
+        "for navier_stokes.sml:131:19";
+        "for navier_stokes.sml:132:21";
+        "for navier_stokes.sml:103:24";
+        "for navier_stokes.sml:104:20";
+        "for navier_stokes.sml:69:21";
+        "for navier_stokes.sml:73:21";
+      ]
+      [];
+    tuning "splay"
+      [
+        "repeat splay.sml:230:23";
+        "repeat splay.sml:231:32";
+        "foldKeys splay.sml:218:17";
+        "arrayTabulate splay.sml:87:41";
+      ]
+      [];
     tuning "storage" [ "arrayTabulate storage.sml:49:18" ] [];
     tuning "bounce"
       [
@@ -568,10 +704,10 @@ let benchmarks =
       [];
   ]
 
-(* The Basis: a function there that takes a function only applies it, in its
-   own text, so that it takes code.  A program that uses one that hands its
-   parameter on, to itself or to another function, pays for a closure, and
-   for a call through it at each step. *)
+(* The Basis: a function there that takes a function only applies it, or passes
+   it on to itself, so that it takes code.  A program that uses one that hands
+   its parameter on to another function pays for a closure, and for a call
+   through it at each step. *)
 
 (* The functions that take a function and no code for it, each as "FILE NAME"
    with the reason it cannot be written as a loop that applies it. *)
@@ -662,6 +798,63 @@ let core_programs =
           ((settled text).lower ()))
   in
   [
+    (* Seed: give a call the values that the outermost call being lowered
+       holds, and the [fn]'s call names a variable out of its scope. *)
+    case "a parameter passed on by a fn in an argument of a call that passes it on"
+      "fun ap (g : int -> int, n) = g n\n\
+       fun go (f : int -> int, n) = if n < 1 then f n else go (f, ap (fn y => go (f, y), n))\n\
+       fun main () = let val j = !(ref 1) in go (fn x => x + j, 0) end"
+      {|fun main.0 () : (int) =
+  let t.5 : int ref = ref (1:int)
+  let j.6 : int = read t.5.0
+  let t.10 : int = call go.2 (0:int, j.6)
+  in (t.10)
+fun fn.1 (x.8 : int, j.7 : int) : (int) =
+  let t.9 : int = add@int x.8 j.7
+  in (t.9)
+fun go.2 (n.13 : int, j.11 : int) : (int) =
+  let t.14 : bool = lt@int n.13 1:int
+  let t.21 : int = match (t.14)
+    | true =>
+      let t.20 : int = call fn.1 (n.13, j.11)
+      in (t.20)
+    | false =>
+      let t.18 : int = call ap.4 (n.13, j.11)
+      let t.19 : int = call go.2 (t.18, j.11)
+      in (t.19)
+  in (t.21)
+fun fn.3 (y.16 : int, j.15 : int) : (int) =
+  let t.17 : int = call go.2 (y.16, j.15)
+  in (t.17)
+fun ap.4 (n.24 : int, j.22 : int) : (int) =
+  let t.25 : int = call fn.3 (n.24, j.22)
+  in (t.25)
+|};
+    (* Seeds: drop the values the code holds at the call that passes it on, or
+       give that call a value, and no such program is made. *)
+    case "a parameter passed on, in an argument of a call that passes it on"
+      "fun go (f : int -> int, n) = if n > 9 then n else go (f, go (f, f n))\n\
+       fun main () = let val j = !(ref 1) in go (fn x => x + j, 0) end"
+      {|fun main.0 () : (int) =
+  let t.3 : int ref = ref (1:int)
+  let j.4 : int = read t.3.0
+  let t.8 : int = call go.2 (0:int, j.4)
+  in (t.8)
+fun fn.1 (x.6 : int, j.5 : int) : (int) =
+  let t.7 : int = add@int x.6 j.5
+  in (t.7)
+fun go.2 (n.11 : int, j.9 : int) : (int) =
+  let t.12 : bool = gt@int n.11 9:int
+  let t.16 : int = match (t.12)
+    | true =>
+      in (n.11)
+    | false =>
+      let t.13 : int = call fn.1 (n.11, j.9)
+      let t.14 : int = call go.2 (t.13, j.9)
+      let t.15 : int = call go.2 (t.14, j.9)
+      in (t.15)
+  in (t.16)
+|};
     case "every use of a code"
       {|fun each (f : int -> unit, n) =
   let fun go i = if i < n then (f i; go (i + 1)) else () in go 0 end
@@ -1101,7 +1294,10 @@ let corpus =
     end_to_end
   @ List.map
       (fun name -> accepted ~gives:true name (read_file (benchmark_path name)))
-      [ "life"; "fannkuch"; "mpuz"; "storage"; "bounce"; "knuth-bendix" ]
+      [
+        "life"; "fannkuch"; "mpuz"; "storage"; "bounce"; "knuth-bendix";
+        "navier-stokes"; "splay";
+      ]
 
 (* The listing says which program it is of: with the switch on it ends with
    the instances of the program with functions as code. *)
@@ -1243,6 +1439,7 @@ let () =
   Alcotest.run "functions_as_code"
     [
       ("parameters that take code", taken);
+      ("parameters passed on", passed_on);
       ("values", values);
       ("declined", declines);
       ("holdings", holds);
