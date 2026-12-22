@@ -59,7 +59,10 @@ find_program(SMLM_OBJCOPY NAMES llvm-objcopy HINTS ${smlm_compiler_dir}
 # with its alarm and idle, the console and the run's frame, over the runtime
 # and the run format's shared lines.  One variant of it per seed of a
 # decision, one whose compare is written however near by a settling that
-# leaves on the write alone, and one whose tick rate is halved.
+# leaves on the write alone, and one whose tick rate is halved.  Each links
+# the runtime of the build's dispatch strategy; one more plain library for
+# each other strategy, named after it, links that strategy's, for the
+# measurement firmware.
 # CMSIS-Core's headers reach the port's sources and its firmware, never the
 # runtime.
 set(smlm_defines_plain "")
@@ -77,11 +80,18 @@ set(smlm_defines_seed_no_register_region
     SMLM_ALIF_HP_SEED_NO_REGISTER_REGION)
 set(smlm_defines_seed_regions_not_in_handlers
     SMLM_ALIF_HP_SEED_REGIONS_NOT_IN_HANDLERS)
+set(smlm_other_strategies ${SMLM_DISPATCH_STRATEGIES})
+list(REMOVE_ITEM smlm_other_strategies ${SMLM_DISPATCH})
 foreach(variant IN ITEMS plain seed_no_bound seed_line_unchecked
     seed_keep_timer seed_idle_no_deadline seed_deadline_only
     seed_near_compare seed_half_rate seed_no_mram_region
-    seed_no_register_region seed_regions_not_in_handlers)
+    seed_no_register_region seed_regions_not_in_handlers
+    ${smlm_other_strategies})
 	set(library smlm_alif_hp_${variant})
+	set(runtime smlmicro)
+	if(variant IN_LIST smlm_other_strategies)
+		set(runtime smlmicro_${variant})
+	endif()
 	add_library(${library} STATIC startup.c utimer.c timer.c clock.c
 	    console.c receive.c run.c)
 	target_compile_options(${library} PRIVATE ${SMLM_FREESTANDING}
@@ -90,7 +100,7 @@ foreach(variant IN ITEMS plain seed_no_bound seed_line_unchecked
 	    ${smlm_defines_${variant}})
 	target_include_directories(${library} SYSTEM PUBLIC ${smlm_cmsis_core})
 	target_include_directories(${library} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-	target_link_libraries(${library} PUBLIC smlm_run_lines smlmicro)
+	target_link_libraries(${library} PUBLIC smlm_run_lines ${runtime})
 endforeach()
 
 # A firmware: its sources over the libraries given, linked with nothing
@@ -215,6 +225,38 @@ endforeach()
 smlm_alif_hp_test_firmware(alif_hp_regions_seed_store_dtcm
     SOURCE test_regions.c DEFINITIONS SMLM_ALIF_HP_SEED_STORE_DTCM)
 
+# The measurement firmware (test_figures.c over the shared measure.c and
+# measure_loop.c): the port's costs, and the interpreter's under each
+# dispatch strategy.  The costs' vector table names the test's handler for
+# the timer, over the port's.  Its seeds: the cycle counter off for part of a
+# window, and a port that states half its clock's rate.
+function(smlm_alif_hp_figures name case port)
+	smlm_alif_hp_test_firmware(alif_hp_${name} SOURCE test_figures.c
+	    PORT ${port} DEFINITIONS SMLM_ALIF_HP_CASE_${case} ${ARGN})
+	target_sources(alif_hp_${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure_loop.c)
+	target_include_directories(alif_hp_${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/test
+	    ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(alif_hp_${name} PRIVATE smlm_tables)
+	if(case STREQUAL costs)
+		target_link_options(alif_hp_${name} PRIVATE
+		    -Wl,--wrap=smlm_alif_hp_timer_irq)
+	endif()
+endfunction()
+smlm_alif_hp_figures(costs costs plain)
+smlm_alif_hp_figures(costs_seed_counter_paused costs plain
+    SMLM_MEASURE_SEED_COUNTER_PAUSED)
+smlm_alif_hp_figures(costs_seed_half_rate costs seed_half_rate)
+foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
+	set(port ${strategy})
+	if(strategy STREQUAL SMLM_DISPATCH)
+		set(port plain)
+	endif()
+	smlm_alif_hp_figures(dispatch_${strategy} dispatch ${port})
+endforeach()
+
 # The start's two firmwares (test_start.c), whose vector tables name
 # different entries and different stacks.
 smlm_alif_hp_test_firmware(alif_hp_start SOURCE test_start.c
@@ -246,7 +288,8 @@ execute_process(COMMAND ${CMAKE_C_COMPILER} -print-resource-dir
     OUTPUT_VARIABLE smlm_resource_dir OUTPUT_STRIP_TRAILING_WHITESPACE
     COMMAND_ERROR_IS_FATAL ANY)
 set(smlm_include_roots ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src
-    ${PROJECT_SOURCE_DIR}/test ${CMAKE_CURRENT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/ports/arm-m
+    ${CMAKE_CURRENT_SOURCE_DIR}
     ${smlm_cmsis_core} ${smlm_resource_dir} ${PROJECT_BINARY_DIR}/gen)
 add_test(NAME alif_hp_include_check COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/include_check.rb ${CMAKE_MAKE_PROGRAM}

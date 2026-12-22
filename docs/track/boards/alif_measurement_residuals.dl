@@ -1,0 +1,18 @@
+item(id: :alif_measurement_residuals, title: "What the Alif DevKit's first measurements leave open", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    From records:measurements/2026-12-21-alif-devkit-measurements.md:
+
+    - The longest interval with interrupts masked is the longest of the port's functions
+      timed one by one. An engine's own run has not been searched for a longer one, and
+      a call whose settling writes its compare twice was not provoked.
+    - The timed loop's bytes (runtime/test/loop_program.h) are 4-byte aligned by the link's
+      layout alone; an alignment there would hold the figures steady across builds.
+    - Bytecode in bulk SRAM and in MRAM, read through the data cache, is not measured:
+      the link has no section in either.
+    - The runtime's code is built with jump tables among it, in ITCM; design 25 (Costs)
+      wants their price against the same code without them.
+    - What each event of the core's counters includes on this core, above all a
+      mispredicted branch, was not read in the core's manual.
+  """).
+}

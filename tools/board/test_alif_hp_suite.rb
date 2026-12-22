@@ -170,4 +170,21 @@ class TestAlifHpSuite < Minitest::Test
     assert run.call(%i[ready recovered ready])
     refute(S.run_cases(cases, firmware: @dir, out:) { report(:failed) })
   end
+
+  def refused(ticks, cycles)
+    body = [format("out window wait_1ms refused %08x %08x\n", ticks, cycles), "out window refused\n"]
+    report(:failed, body).with(status: 3)
+  end
+
+  # Seeds: a counter that never ran, which neither seed's reason explains,
+  # and each seed's window given to the other's check.
+  def test_a_seeded_window_is_refused_for_its_own_reason
+    paused, half = [S::PAUSED, S::HALF_RATE].map { S.refused_for(_1) }
+    assert_nil paused.call(refused(400_000, 399_360), nil)
+    assert_nil half.call(refused(200_000, 200_010), nil)
+    assert_match(/refused with/, paused.call(refused(400_000, 0), nil))
+    assert_match(/refused with/, half.call(refused(400_000, 0), nil))
+    assert_match(/refused with/, paused.call(refused(200_000, 200_010), nil))
+    assert_match(/refused with/, half.call(refused(400_000, 399_360), nil))
+  end
 end

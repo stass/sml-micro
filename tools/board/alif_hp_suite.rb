@@ -24,10 +24,14 @@
 #
 # The clock's cases read what the firmwares found, but for the rate, which
 # compares the clock with this host's across the arrival of two marks.
+#
+# The measurement cases print the figures of a block that passed, each
+# labeled with the board and its part; no other run's figures are printed.
 
 require "optparse"
 require_relative "alif_hp"
 require_relative "board_suite"
+require_relative "measurements"
 
 module AlifHpSuite
   extend BoardSuite
@@ -278,6 +282,39 @@ module AlifHpSuite
     ->(r, _ = nil) { outcome(:failed).call(r) || (word(r, line) ? nil : "it failed at another line than #{line}") }
   end
 
+  # The records each measurement firmware writes, a window before the figures
+  # taken in it.
+  COSTS = ["window wait_1ms", "window wait_50ms", "window wait_1s",
+           "window readings", "figure timestamp", "figure now",
+           "window masked", "figure alarm_far", "figure alarm_near", "figure alarm_due", "figure alarm_never",
+           "figure idle_rung", "figure idle_due",
+           "window entry", "figure pend_to_handler", "figure handler",
+           "window compare", "figure compare_to_handler", "figure handler_deadline", "figure edge_late",
+           "figure idle_wake"].freeze
+  EVENTS = %w[instructions branches branches_missed frontend_stalls backend_stalls data_refills].freeze
+  DISPATCH = Measurements.loops("itcm", "dtcm", events: EVENTS).freeze
+
+  def measured(expected) = Measurements.measured("Alif DevKit-E7 (AE302F80F55D5LE, M55-HP)", expected)
+
+  # A seed's first window was refused, and for the seed's own reason, by a
+  # check of the window's ticks and cycles.
+  def refused_for(reason)
+    lambda do |report, context|
+      Measurements.refused_window(report, context) || begin
+        ticks, cycles = outs(report).filter_map { _1.match(/\Awindow wait_1ms refused (\h{8}) (\h{8})\z/)&.captures&.map(&:hex) }.first
+        reason.call(ticks, cycles) ? nil : "refused with #{ticks} ticks and #{cycles} cycles"
+      end
+    end
+  end
+
+  # The counter lost some of the window's cycles, but ran for most of it.
+  PAUSED = ->(ticks, cycles) { (ticks - cycles).between?(128, ticks / 2) }
+
+  # The counter ran throughout, a cycle a tick, where the port states two.
+  HALF_RATE = ->(ticks, cycles) { (ticks - cycles).abs < 64 }
+
+  def dispatch_case(strategy) = plain_case("measurements, dispatch by #{strategy}", "dispatch_#{strategy}", measured(DISPATCH))
+
   SPLIT = ->(path, **options) { Splitting.new(SerialConsole.open(path, **options)) }
 
   def line_case(name, console, firmware: "frame", expect: not_run(:refused))
@@ -326,7 +363,14 @@ module AlifHpSuite
     plain_case("idle, seed: no deadline set", "idle_seed_no_deadline", failed_at("a millisecond ahead"), seconds: 15),
     heard_case("clock rate, across wraps", "rate", method(:rate), seconds: 35),
     heard_case("clock rate, seed: no interrupt without a deadline", "rate_seed_deadline_only", method(:rate_off), seconds: 35),
-    heard_case("clock rate, seed: the tick rate halved", "rate_seed_half_rate", method(:rate_off), seconds: 10)
+    heard_case("clock rate, seed: the tick rate halved", "rate_seed_half_rate", method(:rate_off), seconds: 10),
+    plain_case("measurements, costs", "costs", measured(COSTS), seconds: 10),
+    dispatch_case("switch"),
+    dispatch_case("goto"),
+    dispatch_case("tail"),
+    plain_case("measurements, seed: the counter off inside a window", "costs_seed_counter_paused",
+               refused_for(PAUSED)),
+    plain_case("measurements, seed: the tick rate halved", "costs_seed_half_rate", refused_for(HALF_RATE))
   ].freeze
 
   # An ELF a check could not read is that case's own failure.

@@ -3134,6 +3134,15 @@ Run from repo root.
   Port libs `smlm_nrf54l15_{goto,tail}` link `smlmicro_<strategy>`,
   stack-bounded w/ that archive's IR. Trap: a window past
   ~100 ms may be refused by the two crystals' drift (~5 ppm seen).
+* Alif HP measurements: `runtime/ports/alif-hp/test_figures.c` (cases
+  `costs`, `dispatch` x3 strategies = `alif_hp_dispatch_{switch,goto,tail}`,
+  port libs `smlm_alif_hp_{goto,tail}`), seeds
+  `alif_hp_costs_seed_{counter_paused,half_rate}`. Clock ticks once a cycle
+  from the same source: a window shows the counter ran, never the rate (that
+  = case "clock rate"). `costs` wraps the port's timer handler by the
+  linker's `--wrap`. Bytecode in ITCM = its bytes in the load image startup
+  copied. PMU events: counter 0 + chained counter 1, one event a call;
+  never reset or enable the PMU's cycle counter, it is the DWT's.
 * nRF54L15 recovery (by a person at the board, never the runner): when
   runs end "needs a hand: no device identifier read" after a power cycle
   (debug closed by an image) or the probe reaches no chip, with nothing
