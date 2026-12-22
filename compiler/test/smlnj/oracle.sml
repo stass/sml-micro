@@ -64,11 +64,12 @@ structure Oracle = struct
      significant byte first; every NaN alike. *)
   fun hexByte b =
     StringCvt.padLeft #"0" 2 (Word8.fmt StringCvt.HEX b)
+  fun bytes b =
+    Word8Vector.foldr (fn (b, s) => hexByte b ^ s) "" b
   fun real r =
     if Real.isNan r then "nan"
     else
-      Word8Vector.foldr (fn (b, s) => hexByte b ^ s) ""
-        (PackReal64Big.toBytes r)
+      bytes (PackReal64Big.toBytes r)
 
   (* [bits hex] is the real whose encoding is the sixteen hex digits
      [hex], most significant first: how a case writes a real, NaN

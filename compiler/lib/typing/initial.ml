@@ -237,6 +237,16 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Bytes_slice ->
       Types.monomorphic
         (marked_tuple [ (bytes, local); (int, plain); (int, plain) ] (bytes, local))
+  | Bytes_to_bits -> Types.monomorphic (marked (bytes, local) (bits, local))
+  | Bits_length -> Types.monomorphic (marked (bits, local) (int, plain))
+  | Bits_sub ->
+      Types.monomorphic (marked_tuple [ (bits, local); (int, plain) ] (bool, plain))
+  | Bits_read into ->
+      Types.monomorphic
+        (marked_tuple [ (bits, local); (int, plain) ] (integer into, plain))
+  | Bits_slice ->
+      Types.monomorphic
+        (marked_tuple [ (bits, local); (int, plain); (int, plain) ] (bits, local))
   | String_append ->
       Types.monomorphic
         (marked_tuple [ (string, local); (string, local) ] (string, plain))
@@ -245,6 +255,12 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Bytes_concat_in ->
       Types.monomorphic
         (marked_tuple [ (Types.region, plain); (list bytes, local) ] (bytes, local))
+  | Bytes_from_list -> Types.monomorphic (arrow (list (integer U8)) bytes)
+  | Bytes_copy_heap -> Types.monomorphic (marked (bytes, local) (bytes, plain))
+  | Bytes_copy_in ->
+      Types.monomorphic
+        (marked_tuple [ (Types.region, plain); (bytes, local) ] (bytes, local))
+  | Bytes_put_u8 -> Types.monomorphic (arrow (integer U8) unit)
   | Bytes_reserve -> Types.monomorphic (arrow int unit)
   | Bytes_reserve_in -> Types.monomorphic (arrow (pair Types.region int) unit)
   | Bytes_copy -> Types.monomorphic (marked (bytes, local) (unit, plain))

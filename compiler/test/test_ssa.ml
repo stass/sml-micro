@@ -742,6 +742,9 @@ let copy =
        (Core_ir.copy_view authority ~owner:(Var owner) ~offset:(Var offset)
           ~length:(Var length)))
 
+(* A write of [width] bits of a u32. *)
+let put width = Run (instruction [] (Core_ir.put authority ~value:(u32 7) ~width))
+
 (* The leaves of a second value. *)
 let second_view () =
   List.map
@@ -799,6 +802,7 @@ let loop_of_copies ?(turn = [ copy ]) last =
 let build_programs =
   [
     ("a build of one copy", around [ copy ]);
+    ("a build of a copy and a write", around [ copy; put 8 ]);
     ("a loop of copies", loop_of_copies [ seal ~defined:(second_view ()) heap ]);
     ( "a build in a region",
       let placement = Core_ir.in_region authority region in
@@ -845,6 +849,8 @@ let build_forbidden =
            leave;
          ]);
     refused "a copy where no build is open" (returning [ reserve heap; seal heap; copy ]);
+    refused "a write where no build is open" (returning [ reserve heap; seal heap; put 8 ]);
+    ("a write wider than its value", Whole_build, around [ put 40 ]);
     refused "a seal where no build is open" (returning [ seal heap ]);
     refused "a return while a build is open" (returning [ reserve heap ]);
     refused "a fault while a build is open" (in_f_block [ reserve heap ] (Fault Bounds));

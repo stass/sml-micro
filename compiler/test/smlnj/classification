@@ -38,8 +38,43 @@ Array.tryNewIn added the checked allocation in a region, which SML lacks
 Array.update pair NJ.Array.update
 Array.vector pair NJ.Array.vector
 Bool.not pair NJ.Bool.not
-Bytes.concatHeap added a value of bytes, a type SML lacks
-Bytes.concatIn added a value of bytes, a type SML lacks
+Bits.all added a function over bits, a type SML lacks
+Bits.app added a function over bits, a type SML lacks
+Bits.compare added a function over bits, a type SML lacks
+Bits.empty added a function over bits, a type SML lacks
+Bits.equal added a function over bits, a type SML lacks
+Bits.exists added a function over bits, a type SML lacks
+Bits.foldl added a function over bits, a type SML lacks
+Bits.foldr added a function over bits, a type SML lacks
+Bits.length added a function over bits, a type SML lacks
+Bits.slice added a function over bits, a type SML lacks
+Bits.sub added a function over bits, a type SML lacks
+Bytes.all pair NJ.Word8Vector.all
+Bytes.app pair NJ.Word8Vector.app
+Bytes.appi pair NJ.Word8Vector.appi
+Bytes.collate pair fn cmp => fn p => (case NJ.Word8Vector.collate (fn q => case cmp q of LESS => NJ.General.LESS | EQUAL => NJ.General.EQUAL | GREATER => NJ.General.GREATER) p of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
+Bytes.compare pair fn p => (case NJ.Word8Vector.collate NJ.Word8.compare p of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
+Bytes.concatHeap pair NJ.Word8Vector.concat
+Bytes.concatIn added a value in a region, which SML lacks
+Bytes.copyHeap pair fn b => b
+Bytes.copyIn added a copy in a region, which SML lacks
+Bytes.empty pair NJ.Word8Vector.fromList []
+Bytes.equal pair fn (a, b) => a = b
+Bytes.exists pair NJ.Word8Vector.exists
+Bytes.find pair NJ.Word8Vector.find
+Bytes.findi pair NJ.Word8Vector.findi
+Bytes.foldl pair NJ.Word8Vector.foldl
+Bytes.foldli pair NJ.Word8Vector.foldli
+Bytes.foldr pair NJ.Word8Vector.foldr
+Bytes.foldri pair NJ.Word8Vector.foldri
+Bytes.fromList pair NJ.Word8Vector.fromList
+Bytes.length pair NJ.Word8Vector.length
+Bytes.map pair NJ.Word8Vector.map
+Bytes.mapi pair NJ.Word8Vector.mapi
+Bytes.slice pair fn (b, i, n) => NJ.Word8VectorSlice.vector (NJ.Word8VectorSlice.slice (b, i, SOME n))
+Bytes.sub pair NJ.Word8Vector.sub
+Bytes.tabulate pair_small_ints NJ.Word8Vector.tabulate
+Bytes.toBits added a view as bits, a type SML lacks
 ceil pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.ceil r)))
 Char.chr pair NJ.Char.chr
 Char.compare pair fn a => (case NJ.Char.compare a of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)

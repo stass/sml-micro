@@ -2266,6 +2266,9 @@ let body_only_reachability () =
         "local fun each [] = () | each (b :: rest) = (Primitive.bytesCopy b; each rest) in\n\
          structure Open = struct fun copy l = each l end end\n",
         "Open.copy -> each -> bytesCopy" );
+      ( "bytesPutU8",
+        "structure Open = struct fun put byte = Primitive.bytesPutU8 byte end\n",
+        "Open.put -> bytesPutU8" );
       ( "bytesSealIn",
         "local val seal = Primitive.bytesSealIn in\n\
          structure Open = struct fun close r = seal r end end\n",

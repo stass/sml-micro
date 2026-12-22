@@ -658,9 +658,10 @@ let at_build_time : Primitive.t -> build_time = function
       | Integer_to_float _ | Float_to_integer _ | Vector_from_list
       | Vector_from_list_in | Vector_tabulate | Vector_tabulate_in | Vector_sub
       | Vector_length | String_to_bytes | String_of_bytes | Strings_to_bytes
-      | Bytes_length | Bytes_read _ | Bytes_slice | String_append
+      | Bytes_length | Bytes_read _ | Bytes_slice | Bytes_to_bits | Bits_length | Bits_sub
+      | Bits_read _ | Bits_slice | String_append
       | Bytes_limit | Object_too_large_fault
-      | Bytes_concat | Bytes_concat_in ) ->
+      | Bytes_concat | Bytes_concat_in | Bytes_from_list | Bytes_copy_heap | Bytes_copy_in ) ->
       Runs
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
@@ -673,7 +674,7 @@ let at_build_time : Primitive.t -> build_time = function
   | Named Array_length -> State "reading an array's length"
   | Named
       ( Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in | Bytes_copy
-      | Bytes_seal | Bytes_seal_in ) ->
+      | Bytes_put_u8 | Bytes_seal | Bytes_seal_in ) ->
       No_value
 
 (* [~] or [abs] at its number type: the integer operation, which may
@@ -778,6 +779,30 @@ let concatenated_bytes run span home list : Value.t =
   let parts = List.map (fun part -> fst (bit_string_of span part)) (list_elements span list) in
   Bit_string { bits = joined_bytes run span parts; home }
 
+(* The bytes of a value, in a value of their own: a step a byte. *)
+let copied_bytes run span value = joined_bytes run span [ fst (bit_string_of span value) ]
+
+(* The [count] bits, as an unsigned integer, from an index of a value
+   whose elements are [unit] bits each: the pair [arg]. *)
+let read_bits span arg ~unit ~count =
+  let value, index = operands span arg in
+  let bits, _ = bit_string_of span value in
+  let at = checked_index span ~length:(((Bit_string.length bits - count) / unit) + 1) index in
+  Bit_string.unsigned bits ~at:(unit * at) ~count
+
+(* The view of the elements, of [unit] bits each, that the triple [arg]
+   names: a value, an index and a count. *)
+let slice_bits span arg ~unit : Value.t =
+  match Iarray.to_list (record_fields span arg) with
+  | [ value; start; count ] ->
+      let bits, home = bit_string_of span value in
+      let size = Bit_string.length bits / unit in
+      let at = checked_index span ~length:(size + 1) start in
+      let count = checked_index span ~length:(size - at + 1) count in
+      Bit_string
+        { bits = Bit_string.sub bits ~at:(unit * at) ~length:(unit * count); home }
+  | [] | [ _ ] | [ _; _ ] | _ :: _ :: _ :: _ :: _ -> not_a span "a triple"
+
 (* A named primitive's value.  [apply f x] applies a function value, for
    the primitives that take a function, [Vector.tabulate],
    [Vector.tabulateIn] and [Array.tabulate]; a primitive
@@ -858,13 +883,23 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       | _ -> not_a span "a triple")
   | Array_length -> Integer (Exact.of_int (Array.length (slots_of span arg)))
   | Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in | Bytes_copy
-  | Bytes_seal | Bytes_seal_in ->
+  | Bytes_put_u8 | Bytes_seal | Bytes_seal_in ->
       Internal_error.at span "Eval: a body-only primitive past primitive_result"
   | Bytes_limit -> Integer (Exact.of_int (Core_ir.string_bits_max / 8))
   | Bytes_concat -> concatenated_bytes run span Global arg
   | Bytes_concat_in ->
       let region, list = operands span arg in
       concatenated_bytes run span (Local (region_of span region)) list
+  | Bytes_from_list ->
+      charge run span (list_length span arg);
+      let bytes = List.map (integer_of span) (list_elements span arg) in
+      let text = Buffer.create 16 in
+      List.iter (fun byte -> Buffer.add_uint8 text (Int64.to_int (Exact.low_bits byte))) bytes;
+      Bit_string { bits = Bit_string.of_bytes (Buffer.contents text); home = Global }
+  | Bytes_copy_heap -> Bit_string { bits = copied_bytes run span arg; home = Global }
+  | Bytes_copy_in ->
+      let region, value = operands span arg in
+      Bit_string { bits = copied_bytes run span value; home = Local (region_of span region) }
   | Vector_from_list -> vector_of_list run span Global arg
   | Vector_from_list_in -> (
       match Iarray.to_list (record_fields span arg) with
@@ -901,24 +936,13 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       list_value run (List.map bytes (list_elements span arg))
   | Bytes_length ->
       Integer (Exact.of_int (byte_length (fst (bit_string_of span arg))))
-  | Bytes_read into ->
-      let value, index = operands span arg in
-      let bits, _ = bit_string_of span value in
-      let read = (Types.integer_form into).bits in
-      let at =
-        checked_index span ~length:(((Bit_string.length bits - read) / 8) + 1) index
-      in
-      Integer (Bit_string.unsigned bits ~at:(8 * at) ~count:read)
-  | Bytes_slice -> (
-      match Iarray.to_list (record_fields span arg) with
-      | [ value; start; count ] ->
-          let bits, home = bit_string_of span value in
-          let size = byte_length bits in
-          let at = checked_index span ~length:(size + 1) start in
-          let count = checked_index span ~length:(size - at + 1) count in
-          Bit_string
-            { bits = Bit_string.sub bits ~at:(8 * at) ~length:(8 * count); home }
-      | [] | [ _ ] | [ _; _ ] | _ :: _ :: _ :: _ :: _ -> not_a span "a triple")
+  | Bits_length -> Integer (Exact.of_int (Bit_string.length (fst (bit_string_of span arg))))
+  | Bytes_read into -> Integer (read_bits span arg ~unit:8 ~count:(Types.integer_form into).bits)
+  | Bits_read into -> Integer (read_bits span arg ~unit:1 ~count:(Types.integer_form into).bits)
+  | Bits_sub -> bool (not (Exact.equal (read_bits span arg ~unit:1 ~count:1) Exact.zero))
+  | Bytes_slice -> slice_bits span arg ~unit:8
+  | Bits_slice -> slice_bits span arg ~unit:1
+  | Bytes_to_bits -> arg
   | String_append ->
       let a, b = operands span arg in
       let parts = [ fst (string_of span a); fst (string_of span b) ] in

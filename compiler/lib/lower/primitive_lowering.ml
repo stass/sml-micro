@@ -33,14 +33,16 @@ type form =
   | New_zeroed_array_in
   | Freeze
   | Same_leaves
-  | View_length
-  | View_read of Types.integer
-  | View_slice
+  | View_length of Core_ir.view_type
+  | View_read of { view : Core_ir.view_type; into : Types.integer }
+  | View_slice of Core_ir.view_type
+  | Bit_read
   | Append_views
   | Bytes_limit
   | Bytes_reserve
   | Bytes_reserve_in
   | Bytes_copy
+  | Bytes_put of { width : int }
   | Bytes_seal
   | Bytes_seal_in
   | Body of string
@@ -141,19 +143,27 @@ let form : Primitive.t -> form = function
   | Named Object_too_large_fault -> Fault Object_too_large
   | Named Bytes_concat -> Body "bytesConcatHeap"
   | Named Bytes_concat_in -> Body "bytesConcatIn"
+  | Named Bytes_from_list -> Body "bytesFromList"
+  | Named Bytes_copy_heap -> Body "bytesCopyHeap"
+  | Named Bytes_copy_in -> Body "bytesCopyIn"
   | Named Bytes_reserve -> Bytes_reserve
   | Named Bytes_reserve_in -> Bytes_reserve_in
   | Named Bytes_copy -> Bytes_copy
+  | Named Bytes_put_u8 -> Bytes_put { width = 8 }
   | Named Bytes_seal -> Bytes_seal
   | Named Bytes_seal_in -> Bytes_seal_in
   | Named Vector_from_list -> Body "vectorFromList"
   | Named Vector_tabulate -> Body "vectorTabulate"
   | Named Vector_tabulate_in -> Body "vectorTabulateIn"
   | Named Vector_from_list_in -> Body "vectorFromListIn"
-  | Named (String_to_bytes | String_of_bytes | Strings_to_bytes) -> Same_leaves
-  | Named Bytes_length -> View_length
-  | Named (Bytes_read into) -> View_read into
-  | Named Bytes_slice -> View_slice
+  | Named (String_to_bytes | String_of_bytes | Strings_to_bytes | Bytes_to_bits) -> Same_leaves
+  | Named Bytes_length -> View_length Bytes_view
+  | Named (Bytes_read into) -> View_read { view = Bytes_view; into }
+  | Named Bytes_slice -> View_slice Bytes_view
+  | Named Bits_length -> View_length Bits_view
+  | Named (Bits_read into) -> View_read { view = Bits_view; into }
+  | Named Bits_slice -> View_slice Bits_view
+  | Named Bits_sub -> Bit_read
   | Named String_append -> Append_views
   | Named (Float_equal at) -> Operation { operation = Equality Equal_to; at = Float at }
   | Named (Float_to_bits format) ->

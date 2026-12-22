@@ -236,10 +236,10 @@ type build = private {
   fields : build_field list;
 }
 
-(** A step of a build whose parts a loop copies.  The build is open from its
+(** A step of a build that a body writes in steps.  The build is open from its
     reserve to its seal, and that nothing else runs while it is open is
     [Ssa_check.Open_build]'s, not the core program's.  Only the body of a
-    concatenation makes these. *)
+    primitive makes these. *)
 type build_step = private
   | Reserve of { placement : placement; length : operand }
       (** opens a build of [length] bits, whole bytes and no more than a byte
@@ -249,6 +249,9 @@ type build_step = private
   | Copy of { owner : operand; offset : operand; length : operand }
       (** writes the bits of the view of these leaves ([view_leaves]) to
           the open build, after those already written; it defines no leaf *)
+  | Put of { value : operand; width : int }
+      (** writes the low [width] bits (1 to 64) of [value] to the open
+          build, after those already written; it defines no leaf *)
   | Seal of { placement : placement }
       (** ends the open build, which its reserve opened at [placement], and
           defines its value's view leaves *)
@@ -750,11 +753,13 @@ val build :
   fields:build_field list ->
   computation
 
-(** The steps of a build whose parts a loop copies ([build_step]). *)
+(** The steps of a build that a body writes in steps ([build_step]). *)
 val reserve : Core_name.authority -> placement:placement -> length:operand -> computation
 
 val copy_view :
   Core_name.authority -> owner:operand -> offset:operand -> length:operand -> computation
+
+val put : Core_name.authority -> value:operand -> width:int -> computation
 
 val seal : Core_name.authority -> placement:placement -> computation
 
@@ -767,7 +772,7 @@ val view_leaves : Core_type.leaf list
     each field. *)
 val build_operands : build -> operand list
 
-(** The operands of a step of a build whose parts a loop copies, in order. *)
+(** The operands of a step of a build, in order. *)
 val build_step_operands : build_step -> operand list
 
 (** The value of an operand that is an integer constant, where the host's

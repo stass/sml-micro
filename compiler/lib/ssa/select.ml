@@ -749,7 +749,9 @@ let created layout subject contents =
 
 (* The step that opens a build of [string] at [placement], of the bits that
    [length] counts, the one that writes the bits of the view whose three
-   words start at [view], and the one that ends it, its view at the result. *)
+   words start at [view], the one that writes the low [width] bits of the
+   integer whose words start at [value], and the one that ends it, its view
+   at the result. *)
 let reserve_step (placement : Core_ir.placement) (string : Core_ir.view_type) length =
   let opcode : Isa.opcode =
     match placement with Heap -> Opcode_build | In _ -> Opcode_buildr
@@ -760,6 +762,10 @@ let reserve_step (placement : Core_ir.placement) (string : Core_ir.view_type) le
   { opcode; a = length; second = Immediate (Image.builtin_shape_info shape).id }
 
 let copy_step view = { opcode = Opcode_putv; a = view; second = Immediate 0 }
+
+let put_step value width =
+  let opcode : Isa.opcode = if width <= Isa.slot_bits then Opcode_put else Opcode_put64 in
+  { opcode; a = value; second = Immediate (width - 1) }
 
 let seal_step = { opcode = Opcode_seal; a = Result_word 0; second = Immediate 0 }
 
@@ -800,10 +806,7 @@ let build (scratch : scratch) (build : Core_ir.build) =
   in
   List.iter view build.fields;
   let length = first_slot build.length in
-  let integer value width =
-    let opcode : Isa.opcode = if width <= Isa.slot_bits then Opcode_put else Opcode_put64 in
-    { opcode; a = first_slot value; second = Immediate (width - 1) }
-  in
+  let integer value width = put_step (first_slot value) width in
   let write (field : Core_ir.build_field) =
     match field with
     | Integer_bits { value; width } -> integer value width
@@ -996,6 +999,9 @@ let leaf ~exchanged layout (computation : Core_ir.computation) =
       let view = load scratch owner in
       List.iter (fun leaf -> ignore (load scratch leaf)) [ offset; length ];
       Selected { nothing with scratch = loaded scratch; steps = [ copy_step (Scratch view) ] }
+  | Build_step (Put { value; width }) ->
+      let value = from_slot scratch value 0 in
+      Selected { nothing with scratch = loaded scratch; steps = [ put_step value width ] }
   | Build_step (Seal { placement = _ }) -> Selected { nothing with steps = [ seal_step ] }
   | Call _ | Call_value _ | Call_with_environment _ -> By_convention
   | Fault _ | Match _ | Decide _ | Region_block _ ->

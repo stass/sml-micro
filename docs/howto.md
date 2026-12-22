@@ -815,6 +815,11 @@ each test's comment names its seed).
   `Primitive.boundsFault ()` (`List.nth` take drop hd tl last,
   `Option.valOf`); `General.unreachable` = `Primitive.unreachableFault`
   bound, not wrapped, so its FAULT lands at the use's line. Waiting: `String.concat` (`basis_string_and_ref_primitives`).
+  Bytes: `bytes.sml` (loads before `string.sml`, whose `compare` is `Bytes.compare`), `bits.sml` = SM over
+  `bytesLength`, `bytesRead*`, `bytesSlice`, their `bits*` twins + `bitsSub` (one lowering for
+  both views, `Primitive_lowering.View_read`/`View_slice`/`View_length` by `Core_ir.view_type`);
+  bodies `bytesFromList`, `bytesCopyHeap`, `bytesCopyIn` over the open build + `bytesPutU8` (body-only,
+  core `Build_step (Put ...)`, PUT). Programs: `test/bytes_programs.ml` (each states truths: `check`).
   Texts: `string.sml` (`size sub compare substring toBytes fromBytes`; top-level
   `size substring`) = SM over the primitives `stringToBytes`,
   `stringOfBytes` (unchecked: only after `fromBytes`'s validation or a cut
@@ -1513,9 +1518,9 @@ each test's comment names its seed).
   full region: only `checked_before_room` shows it, since agreement w/
   the evaluator lets an earlier RegionLimit pass.
   Concatenation (`Bytes.concatHeap`/`concatIn`) = bodies `bytesConcatHeap`/`bytesConcatIn`
-  (basis/bytes.sml): core `Build_step` = `Reserve` | `Copy` (PUTV) | `Seal`, three
+  (basis/bytes.sml): core `Build_step` = `Reserve` | `Copy` (PUTV) | `Put` (PUT/PUT64) | `Seal`,
   computations; what keeps the open build whole = `Ssa_check.Open_build` (while open only
-  `Load_field` + `Copy`, no whole `Build`, no end of function; extend `Ssa_check.build_part`
+  `Load_field` + `Copy` + `Put`, no whole `Build`, no end of function; extend `Ssa_check.build_part`
   to let a body do more). Trap: the loop of copies must be a function of its own body (one
   continuation -> built in place); shared by two bodies it is a call inside the build ->
   compiler error. Eval: `Eval.joined_bytes`, shared w/ `^`; counts `concat_counts_hold`,

@@ -507,7 +507,7 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
   let native = native st place ~tail ~defined in
   match c with
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Load_window _
-  | Reverse_bytes _ | Check_field _ | Build_step (Reserve _ | Copy _) ->
+  | Reverse_bytes _ | Check_field _ | Build_step (Reserve _ | Copy _ | Put _) ->
       List.iter
         (fun v ->
           if borrows v then

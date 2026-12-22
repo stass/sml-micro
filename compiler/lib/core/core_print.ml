@@ -311,6 +311,8 @@ let leaf_text cx (computation : Core_ir.computation) =
       placed (applied "reserve" [ operand_text cx length ]) placement
   | Build_step (Copy { owner; offset; length }) ->
       applied "copy" (List.map (operand_text cx) [ owner; offset; length ])
+  | Build_step (Put { value; width }) ->
+      applied "put" [ Printf.sprintf "%s:%d" (operand_text cx value) width ]
   | Build_step (Seal { placement }) -> placed "seal" placement
   | Match _ -> "match"
   | Decide _ -> "decide"

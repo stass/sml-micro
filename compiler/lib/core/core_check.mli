@@ -25,7 +25,8 @@ type invariant =
   | Whole_build
       (** a build's fields make a whole value: each of 1 to 64 bits, held
           by the words of its integer, and together no more than a byte or
-          bit string holds, whole bytes for [bytes] *)
+          bit string holds, whole bytes for [bytes]; and a write to an
+          open build is no wider than a field may be *)
   | Exact_leaves
       (** a call, a constructor, a constant, a match, a jump, a case's
           fields and a block give and take exactly as many leaves as their
@@ -162,6 +163,15 @@ val operand_and_result_types :
   Core_ir.datatype_declaration list ->
   Core_ir.computation ->
   (Core_type.leaf list * Core_type.leaf list, string) result option
+
+(** [integer_bits_fault ~type_of ~value ~width]: what keeps the low
+    [width] bits of [value] from being written to a build, as a field of
+    one or as a step of an open one. *)
+val integer_bits_fault :
+  type_of:(Core_ir.operand -> Core_type.leaf) ->
+  value:Core_ir.operand ->
+  width:int ->
+  string option
 
 (** [build_fault ~type_of build]: what keeps [build], whose operands are of
     the types [type_of] gives, from making a whole value, if anything the

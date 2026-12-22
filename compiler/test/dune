@@ -76,7 +76,7 @@
  (name smlnj_oracle)
  (wrapped false)
  (modules smlnj_oracle smlnj_inputs)
- (libraries syntax typing basis host))
+ (libraries tables syntax typing basis host))
 
 (executable
  (name smlnj_stub)
@@ -427,7 +427,7 @@
 (executable
  (name differential)
  (modules differential row_programs float_programs bit_programs build_programs
-  string_programs)
+  bytes_programs string_programs)
  (libraries
   basis
   syntax

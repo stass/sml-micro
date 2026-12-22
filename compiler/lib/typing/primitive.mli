@@ -126,6 +126,17 @@ type named =
       (** [bytes * int * int -> bytes]: the view of the bytes from an index,
           as many as the count says; [Bounds] where they are not inside the
           value *)
+  | Bytes_to_bits
+      (** [bytes -> bits]: [Bytes.toBits], the same view, which no
+          instruction makes *)
+  | Bits_length  (** [bits -> int]: the number of bits *)
+  | Bits_sub
+      (** [bits * int -> bool]: whether the bit at an index is 1; [Bounds]
+          outside the value *)
+  | Bits_read of Types.integer
+      (** [bits * int -> t]: [Bytes_read] at the index of a bit *)
+  | Bits_slice
+      (** [bits * int * int -> bits]: [Bytes_slice] over bits *)
   | String_append
       (** [string * string -> string]: [String.append], a new text in the
           heap of the bytes of the first and then of the second;
@@ -140,14 +151,22 @@ type named =
   | Bytes_concat_in
       (** [region * bytes list -> bytes]: [Bytes.concatIn],
           [Bytes_concat] in the region passed *)
+  | Bytes_from_list
+      (** [u8 list -> bytes]: [Bytes.fromList]; [ObjectTooLarge] for more
+          bytes than a byte string holds *)
+  | Bytes_copy_heap  (** [bytes -> bytes]: [Bytes.copyHeap] *)
+  | Bytes_copy_in
+      (** [region * bytes -> bytes]: [Bytes.copyIn], [Bytes_copy_heap] in
+          the region passed *)
   | Bytes_reserve
       (** [int -> unit]: opens a build of that many bytes in the heap, at
-          most a byte string's limit.  Only a concatenation's body may
-          reach it and the four below, and the evaluator has no value for
+          most a byte string's limit.  Only the body of a primitive may
+          reach it and the five below, and the evaluator has no value for
           them *)
   | Bytes_reserve_in
       (** [region * int -> unit]: [Bytes_reserve] in the region passed *)
   | Bytes_copy  (** [bytes -> unit]: writes a value's bytes to the open build *)
+  | Bytes_put_u8  (** [u8 -> unit]: writes a byte to the open build *)
   | Bytes_seal
       (** [unit -> bytes]: ends the build that [Bytes_reserve] opened and
           gives its value *)

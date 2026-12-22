@@ -111,14 +111,64 @@ let char_types =
       "contains : string -> char -> bool"; "notContains : string -> char -> bool" ]
   |> List.map (fun line -> "Char." ^ line)
 
+let bytes_types =
+  [ "totalLength : bytes list * int -> int";
+    "bytesConcatHeap : bytes list -> bytes";
+    "bytesConcatIn : region * bytes list -> bytes";
+    "bytesCopyHeap : bytes -> bytes";
+    "bytesCopyIn : region * bytes -> bytes";
+    "checkedLength : int -> int";
+    "bytesFromList : u8 list -> bytes";
+    "bytewise : bytes * bytes * int * int -> order";
+    "wordwise : bytes * bytes * int * int -> order";
+    "Bytes.empty : bytes";
+    "Bytes.length : local bytes -> int";
+    "Bytes.sub : local bytes * int -> u8";
+    "Bytes.slice : local bytes * int * int -> local bytes";
+    "Bytes.toBits : local bytes -> local bits";
+    "Bytes.copyHeap : local bytes -> bytes";
+    "Bytes.copyIn : region * local bytes -> local bytes";
+    "Bytes.concatHeap : local bytes list -> bytes";
+    "Bytes.concatIn : region * local bytes list -> local bytes";
+    "Bytes.fromList : u8 list -> bytes";
+    "Bytes.compare : bytes * bytes -> order";
+    "Bytes.equal : bytes * bytes -> bool";
+    "Bytes.foldli : (int * u8 * 'a -> 'a) -> 'a -> bytes -> 'a";
+    "Bytes.foldl : (u8 * 'a -> 'a) -> 'a -> bytes -> 'a";
+    "Bytes.foldri : (int * u8 * 'a -> 'a) -> 'a -> bytes -> 'a";
+    "Bytes.foldr : (u8 * 'a -> 'a) -> 'a -> bytes -> 'a";
+    "Bytes.appi : (int * u8 -> unit) -> bytes -> unit";
+    "Bytes.app : (u8 -> unit) -> bytes -> unit";
+    "Bytes.findi : (int * u8 -> bool) -> bytes -> (int * u8) option";
+    "Bytes.find : (u8 -> bool) -> bytes -> u8 option";
+    "Bytes.exists : (u8 -> bool) -> bytes -> bool";
+    "Bytes.all : (u8 -> bool) -> bytes -> bool";
+    "Bytes.mapi : (int * u8 -> u8) -> bytes -> bytes";
+    "Bytes.map : (u8 -> u8) -> bytes -> bytes";
+    "Bytes.tabulate : int * (int -> u8) -> bytes";
+    "Bytes.collate : (u8 * u8 -> order) -> bytes * bytes -> order" ]
+
+let bits_types =
+  [ "Bits.empty : bits";
+    "Bits.length : local bits -> int";
+    "Bits.sub : local bits * int -> bool";
+    "Bits.slice : local bits * int * int -> local bits";
+    "bitwise : bits * bits * int * int -> order";
+    "wordwise : bits * bits * int * int -> order";
+    "Bits.compare : bits * bits -> order";
+    "Bits.equal : bits * bits -> bool";
+    "Bits.foldl : (bool * 'a -> 'a) -> 'a -> bits -> 'a";
+    "Bits.foldr : (bool * 'a -> 'a) -> 'a -> bits -> 'a";
+    "Bits.app : (bool -> unit) -> bits -> unit";
+    "Bits.exists : (bool -> bool) -> bits -> bool";
+    "Bits.all : (bool -> bool) -> bits -> bool" ]
+
 let string_types =
   [ "String.toBytes : local string -> local bytes";
     "String.append : string * string -> string";
     "String.concat : string list -> string";
     "String.size : string -> int";
     "String.sub : string * int -> char";
-    "bytewise : bytes * bytes * int * int -> order";
-    "wordwise : bytes * bytes * int * int -> order";
     "String.compare : string * string -> order";
     "continues : bytes * int -> bool";
     "String.substring : string * int * int -> string";
@@ -356,7 +406,7 @@ let expected_types =
   @ unsigned "U8" "u8" @ unsigned "U16" "u16"
   @ unsigned "U32" "u32" @ unsigned "U64" "u64" @ char_types
   @ [ "top.ord : char -> int"; "top.chr : int -> char" ]
-  @ string_types
+  @ bytes_types @ string_types
   @ [ "fillFrom : 'a array * int * 'a list -> unit";
       "vectorFromList : 'a list -> 'a vector";
       "vectorTabulate : int * (int -> 'a) -> 'a vector";
@@ -413,11 +463,7 @@ let expected_types =
       "Array.collate : ('a * 'a -> order) -> 'a array * 'a array -> \
        order" ]
   @ math_types @ float_types
-  @ [ "totalLength : bytes list * int -> int";
-      "bytesConcatHeap : bytes list -> bytes";
-      "bytesConcatIn : region * bytes list -> bytes";
-      "Bytes.concatHeap : local bytes list -> bytes";
-      "Bytes.concatIn : region * local bytes list -> local bytes" ]
+  @ bits_types
 
 let after_dot line =
   let name_end = Option.value (String.index_opt line ' ') ~default:(String.length line) in

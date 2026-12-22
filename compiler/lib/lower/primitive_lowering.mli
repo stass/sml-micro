@@ -77,25 +77,31 @@ type form =
           argument names *)
   | Freeze  (** one freeze of the array a builder's body has filled *)
   | Same_leaves
-      (** a conversion between [string] and [bytes], or between lists of
-          them: no computation, the leaves of the operand *)
-  | View_length  (** the bytes of a view, from its length in bits *)
-  | View_read of Types.integer
-      (** the big-endian integer at a byte index of a view: the index
+      (** a conversion between [string], [bytes] and [bits], or between
+          lists of them: no computation, the leaves of the operand *)
+  | View_length of Core_ir.view_type
+      (** the elements of a view, bytes or bits, from its length in bits *)
+  | View_read of { view : Core_ir.view_type; into : Types.integer }
+      (** the big-endian integer at an element's index of a view: the index
           tested against the length, then one window load *)
-  | View_slice
-      (** the view of a range of a view's bytes: its ends tested, then the
-          offset and the length computed; nothing is loaded *)
+  | View_slice of Core_ir.view_type
+      (** the view of a range of a view's elements: its ends tested, then
+          the offset and the length computed; nothing is loaded *)
+  | Bit_read
+      (** whether the bit at an index of a [bits] value is 1, read as
+          [View_read] reads *)
   | Append_views
       (** one build in the heap of the bytes of two views, each copied *)
   | Bytes_limit  (** the constant count of bytes a byte string holds at most *)
   | Bytes_reserve
-      (** a concatenation's reserve in the heap, of its count of bytes in
+      (** a body's reserve in the heap, of its count of bytes in
           bits *)
   | Bytes_reserve_in
       (** [Bytes_reserve] in the innermost region, the one its region
           argument names *)
   | Bytes_copy  (** one bulk copy of a view into the open build *)
+  | Bytes_put of { width : int }
+      (** one write of the low bits of an integer to the open build *)
   | Bytes_seal  (** the seal of a build in the heap *)
   | Bytes_seal_in
       (** the seal of a build in the innermost region, the one its region

@@ -28,6 +28,7 @@ structure NJ = struct
   structure String = String
   structure Byte = Byte
   structure Word8Vector = Word8Vector
+  structure Word8VectorSlice = Word8VectorSlice
 end
 
 (* The sized types.  SMLMicro's `int` is `i32`, one type, and the Basis
@@ -162,6 +163,7 @@ structure Shim = struct
     handle Subscript => raise Fault "Bounds"
 
   fun boundsFault () = raise Fault "Bounds"
+  fun objectTooLargeFault () = raise Fault "ObjectTooLarge"
   fun unreachableFault () = raise Fault "Unreachable"
 
   (* The operations only a builder's body reaches: SML/NJ runs its own
@@ -173,9 +175,10 @@ structure Shim = struct
      oracle runs names one, and these only let the Basis load. *)
   fun regionOnly _ = raise Fail "a region primitive applied"
 
-  (* The operations of the `bytes` type, which SML lacks: no program the
-     oracle runs names one, and these only let the Basis load. *)
-  fun bytesOnly _ = raise Fail "a primitive of bytes values applied"
+  (* The operations of the `bits` type, which SML lacks: no program the
+     oracle runs names one, and these only let the Basis load.  A `bits`
+     value stands as `()`. *)
+  fun bitsOnly _ = raise Fail "a primitive of bits values applied"
 
   (* binary64 through its big-endian bytes. *)
   fun f64ToBits r =

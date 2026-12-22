@@ -111,6 +111,7 @@ type build = {
 type build_step =
   | Reserve of { placement : placement; length : operand }
   | Copy of { owner : operand; offset : operand; length : operand }
+  | Put of { value : operand; width : int }
   | Seal of { placement : placement }
 
 type computation =
@@ -289,6 +290,8 @@ let reserve (_ : Core_name.authority) ~placement ~length =
 let copy_view (_ : Core_name.authority) ~owner ~offset ~length =
   Build_step (Copy { owner; offset; length })
 
+let put (_ : Core_name.authority) ~value ~width = Build_step (Put { value; width })
+
 let seal (_ : Core_name.authority) ~placement = Build_step (Seal { placement })
 
 let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
@@ -296,6 +299,7 @@ let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
 let build_step_operands = function
   | Reserve { length; placement = _ } -> [ length ]
   | Copy { owner; offset; length } -> [ owner; offset; length ]
+  | Put { value; width = _ } -> [ value ]
   | Seal { placement = _ } -> []
 
 let build_operands { length; fields; placement = _; string = _ } =
@@ -528,6 +532,7 @@ let map_operands f computation =
         | Reserve { placement; length } -> Reserve { placement; length = f length }
         | Copy { owner; offset; length } ->
             Copy { owner = f owner; offset = f offset; length = f length }
+        | Put { value; width } -> Put { value = f value; width }
         | Seal _ as step -> step)
   | Match { subjects; rules } ->
       let subjects = fs subjects in
@@ -570,7 +575,7 @@ let rec renamed_in ~from ~into block =
     | Build_step (Reserve { placement = p; length }) ->
         Build_step (Reserve { placement = placement p; length })
     | Build_step (Seal { placement = p }) -> Build_step (Seal { placement = placement p })
-    | Build_step (Copy _) as computation -> computation
+    | Build_step (Copy _ | Put _) as computation -> computation
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
     | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Match _ | Decide _

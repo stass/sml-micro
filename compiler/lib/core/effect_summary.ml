@@ -141,7 +141,7 @@ let computation_step layout span (computation : Core_ir.computation) =
       Allocates { kind = placed placement; built = Bit_string_object }
   | Build_step (Reserve { placement; length = _ }) ->
       Allocates { kind = placed placement; built = Bit_string_object }
-  | Build_step (Copy _ | Seal _) -> Plain
+  | Build_step (Copy _ | Put _ | Seal _) -> Plain
   | Call { callee; _ } | Call_with_environment { callee; _ } -> Enters (Named callee)
   | Call_value { callee; _ } -> Enters (Value_of (value_type span callee))
   | Operation _ | Integer_operation _ | Convert _ | Read_ref _ | Write_ref _ | Freeze _

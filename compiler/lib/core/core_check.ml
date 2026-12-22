@@ -543,6 +543,23 @@ let field_width_fault width =
   if width >= 1 && width <= 64 then None
   else Some (Printf.sprintf "an integer field of %d bits" width)
 
+(* What keeps the low [width] bits of [value] from being written. *)
+let integer_bits_fault ~type_of ~value ~width =
+  match (field_width_fault width, type_of value) with
+  | (Some _ as fault), _ -> fault
+  | None, Core_type.Integer integer ->
+      let form = Types.integer_form integer in
+      let held = if form.bits <= Isa.slot_bits then Isa.slot_bits else 2 * Isa.slot_bits in
+      if width <= held then None
+      else
+        Some
+          (Printf.sprintf "a field of %d bits of a value of type %s" width
+             (Types.integer_name integer))
+  | ( None,
+      ((Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _) as
+       found) ) ->
+      Some ("a field of a value of type " ^ Core_type.text found)
+
 let build_fault ~type_of (build : Core_ir.build) =
   let of_type what expected operand =
     let found = type_of operand in
@@ -552,24 +569,8 @@ let build_fault ~type_of (build : Core_ir.build) =
         (Printf.sprintf "%s of type %s where %s is expected" what (Core_type.text found)
            (Core_type.text expected))
   in
-  let integer_fault value width =
-    match (field_width_fault width, type_of value) with
-    | (Some _ as fault), _ -> fault
-    | None, Core_type.Integer integer ->
-        let form = Types.integer_form integer in
-        let held = if form.bits <= Isa.slot_bits then Isa.slot_bits else 2 * Isa.slot_bits in
-        if width <= held then None
-        else
-          Some
-            (Printf.sprintf "a field of %d bits of a value of type %s" width
-               (Types.integer_name integer))
-    | ( None,
-        ((Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _) as
-         found) ) ->
-        Some ("a field of a value of type " ^ Core_type.text found)
-  in
   let field_fault : Core_ir.build_field -> string option = function
-    | Integer_bits { value; width } -> integer_fault value width
+    | Integer_bits { value; width } -> integer_bits_fault ~type_of ~value ~width
     | Copied { owner; offset; length } ->
         List.find_map Fun.id
           (List.map2 (of_type "a leaf of a copied view") Core_ir.view_leaves
@@ -910,6 +911,10 @@ and check_computation cx scope span ~result_types
       | Copy { owner; offset; length } ->
           operands Core_ir.view_leaves [ owner; offset; length ];
           check_gives span ~result_types []
+      | Put { value; width } -> (
+          match integer_bits_fault ~type_of:(operand_type cx scope span) ~value ~width with
+          | Some what -> fail Whole_build span what
+          | None -> check_gives span ~result_types [])
       | Seal { placement } ->
           check_placement scope span ~what:"the seal" placement;
           check_gives span ~result_types Core_ir.view_leaves)

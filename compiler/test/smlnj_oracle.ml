@@ -487,9 +487,10 @@ let primitive_value (named : Primitive.named) =
   | Array_update -> "NJ.Array.update"
   | Array_length -> "NJ.Array.length"
   | Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in | Bytes_copy
-  | Bytes_seal | Bytes_seal_in ->
+  | Bytes_put_u8 | Bytes_seal | Bytes_seal_in ->
       "Shim.bodyOnly"
-  | Bytes_limit | Object_too_large_fault -> "Shim.bytesOnly"
+  | Bytes_limit -> Printf.sprintf "fn () => %d" Image.element_payload_bytes
+  | Object_too_large_fault -> "Shim.objectTooLargeFault"
   | Bytes_concat -> "NJ.Word8Vector.concat"
   | Bytes_concat_in -> "Shim.regionOnly"
   | Vector_from_list -> "NJ.Vector.fromList"
@@ -503,6 +504,15 @@ let primitive_value (named : Primitive.named) =
   | Bytes_length -> "NJ.Word8Vector.length"
   | Bytes_read into -> "Shim.bytesRead " ^ integer into
   | Bytes_slice -> "Shim.bytesSlice"
+  | Bytes_from_list -> "NJ.Word8Vector.fromList"
+  | Bytes_copy_heap -> "fn b => b"
+  | Bytes_copy_in -> "Shim.regionOnly"
+  | Bytes_to_bits -> "fn (_ : NJ.Word8Vector.vector) => ()"
+  | Bits_length -> "Shim.bitsOnly : unit -> i32"
+  | Bits_sub -> "Shim.bitsOnly : unit * i32 -> bool"
+  | Bits_read into ->
+      Printf.sprintf "Shim.bitsOnly : unit * i32 -> %s" (Types.integer_name into)
+  | Bits_slice -> "Shim.bitsOnly : unit * i32 * i32 -> unit"
   | String_append -> "NJ.String.^"
   | Float_equal F64 -> "Real.=="
   | Float_to_bits F64 -> "Shim.f64ToBits"

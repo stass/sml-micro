@@ -314,7 +314,8 @@ let refused_text : Equality.refused -> string = function
        with `Array.collate`"
   | On_vector -> "vectors; compare them with `Vector.collate`"
   | On_bit_string ->
-      "`bytes` and `bits`, whose length varies; compare their contents"
+      "`bytes` and `bits`, whose length varies; compare them with \
+       `Bytes.equal` or `Bits.equal`"
   | On_function -> "functions, which have no comparison"
   | On_tuple -> "tuples; compare their components"
   | On_record -> "records; compare their fields"

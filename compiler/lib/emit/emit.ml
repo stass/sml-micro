@@ -345,7 +345,7 @@ let destination (operation : Ssa_ir.operation) :
       | Call_with_environment _ | Call_value _ | Read_ref _ | Write_ref _
       | Freeze _ | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _
-      | Build_step (Copy _ | Seal _)
+      | Build_step (Copy _ | Put _ | Seal _)
       | Match _ | Decide _ | Region_block _ )
   | Load_field _ | Enter_region _ | Leave_region _ ->
       None

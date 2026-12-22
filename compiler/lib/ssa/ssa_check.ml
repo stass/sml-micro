@@ -622,6 +622,12 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
       | Copy { owner; offset; length } ->
           operands Core_ir.view_leaves [ owner; offset; length ];
           gives []
+      | Put { value; width } -> (
+          match
+            Core_check.integer_bits_fault ~type_of:(operand_type cx scope span) ~value ~width
+          with
+          | Some what -> fail Whole_build span what
+          | None -> gives [])
       | Seal { placement } ->
           check_placement scope span placement;
           gives Core_ir.view_leaves)
@@ -958,7 +964,7 @@ let same_placement (a : Core_ir.placement) (b : Core_ir.placement) =
 (* What an instruction is to an open build. *)
 type build_part =
   | Opens of Core_ir.placement
-  | Goes_on  (* a copy, which only an open build admits *)
+  | Goes_on  (* a copy or a write, which only an open build admits *)
   | Closes of Core_ir.placement
   | Field_load
   | Elsewhere  (* any other instruction, which no open build admits *)
@@ -970,7 +976,7 @@ let build_part (operation : Ssa_ir.operation) =
   | Compute computation -> (
       match computation with
       | Build_step (Reserve { placement; length = _ }) -> Opens placement
-      | Build_step (Copy _) -> Goes_on
+      | Build_step (Copy _ | Put _) -> Goes_on
       | Build_step (Seal { placement }) -> Closes placement
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
@@ -981,20 +987,21 @@ let build_part (operation : Ssa_ir.operation) =
 
 (* [open_build state instruction]: the placement of the build open after
    [instruction], where [state] is that of the one open before it.  While
-   one is open only field loads and copies run, so nothing there creates,
-   collects, moves a frontier, calls or faults but a copy. *)
+   one is open only field loads, copies and writes run, so nothing there
+   creates, collects, moves a frontier, calls or faults but a copy or a
+   write. *)
 let open_build state (instruction : Ssa_ir.instruction) =
   let refuse what = fail Open_build (Place.span instruction.place) what in
   match (state, build_part instruction.operation) with
   | None, Opens placement -> Some placement
-  | None, (Goes_on | Closes _) -> refuse "a copy or a seal where no build is open"
+  | None, (Goes_on | Closes _) -> refuse "a copy, a write or a seal where no build is open"
   | None, (Field_load | Elsewhere) -> None
   | Some _, (Goes_on | Field_load) -> state
   | Some opened, Closes placement ->
       if same_placement opened placement then None
       else refuse "a seal of a build that its reserve opened at another placement"
   | Some _, (Opens _ | Elsewhere) ->
-      refuse "an instruction other than a field load or a copy while a build is open"
+      refuse "an instruction other than a field load, a copy or a write while a build is open"
 
 (* [check_open_builds blocks] ([Open_build]): from the entry, where no
    build is open, every edge into a block arrives with the same build open

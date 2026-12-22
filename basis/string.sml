@@ -27,38 +27,7 @@ structure String = struct
   fun size s = Primitive.bytesLength (toBytes s)
   fun sub (s, i) = Char.fromU8 (Primitive.bytesReadU8 (toBytes s, i))
 
-  local
-    (* `a` and `b` are equal before `i`, and both have the bytes before
-       `shorter`.  Four bytes read as one number, the first the most
-       significant, compare as the bytes do. *)
-    fun bytewise (a, b, i, shorter) =
-      if i = shorter then
-        Int.compare (Primitive.bytesLength a, Primitive.bytesLength b)
-      else
-        let
-          val x = Primitive.bytesReadU8 (a, i)
-          val y = Primitive.bytesReadU8 (b, i)
-        in
-          if x = y then bytewise (a, b, i + 1, shorter)
-          else if x < y then LESS
-          else GREATER
-        end
-
-    fun wordwise (a, b, i, shorter) =
-      if shorter - i < 4 then bytewise (a, b, i, shorter)
-      else
-        let
-          val x = Primitive.bytesReadU32 (a, i)
-          val y = Primitive.bytesReadU32 (b, i)
-        in
-          if x = y then wordwise (a, b, i + 4, shorter)
-          else if x < y then LESS
-          else GREATER
-        end
-  in
-    fun compare (s, t) =
-      wordwise (toBytes s, toBytes t, 0, Int.min (size s, size t))
-  end
+  fun compare (s, t) = Bytes.compare (toBytes s, toBytes t)
 
   local
     (* Whether the byte at `i` continues a character, so that a text cut

@@ -935,7 +935,7 @@ let bit_error_cases =
        is `bytes` or `bits`; an annotation is needed" );
     ( "fun f (a : bytes) b = a = b",
       "test.sml:1:23: `=` does not apply to `bytes` and `bits`, whose length \
-       varies; compare their contents" );
+       varies; compare them with `Bytes.equal` or `Bits.equal`" );
     (* A name whose type is still open may become an integer: a binder
        may not reuse it. *)
     ( "fun check magic s = (case s of <<magic:u8, _:bytes>> => true | _ => \

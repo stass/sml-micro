@@ -889,33 +889,40 @@ let byte_count cx builder span bits = shifted cx builder "size" span Shift_right
 
 let bit_count cx builder span bytes = shifted cx builder "bits" span Shift_left bytes
 
+(* The elements of a view of [bits] bits, and the bits of [count] of them. *)
+let element_count cx builder span (view : Core_ir.view_type) bits =
+  match view with Bytes_view -> byte_count cx builder span bits | Bits_view -> bits
+
+let element_bits cx builder span (view : Core_ir.view_type) count =
+  match view with Bytes_view -> bit_count cx builder span count | Bits_view -> count
+
 (* The reserve of a build of [length] bytes at [placement]. *)
 let reserve cx builder span placement length =
   let length = bit_count cx builder span length in
   define cx builder "reserve" span [] (Core_ir.reserve cx.state.authority ~placement ~length)
 
-(* The bit position in its owner of the byte at [index] of a view that
+(* The bit position in its owner of the element at [index] of a [view] that
    starts at bit [offset]. *)
-let bit_position cx builder span ~offset index =
+let bit_position cx builder span view ~offset index =
   one_leaf cx builder "position" span (Integer I32)
     (Operation
        {
          operation = Arithmetic Add;
          at = Integer I32;
          left = offset;
-         right = bit_count cx builder span index;
+         right = element_bits cx builder span view index;
        })
 
-(* The last index at which [bytes] bytes lie inside [size]: negative where
-   there is none. *)
-let last_index cx builder span size ~bytes =
+(* The last index at which [count] elements lie inside [size]: negative
+   where there is none. *)
+let last_index cx builder span size ~count =
   one_leaf cx builder "last" span (Integer I32)
     (Operation
        {
          operation = Arithmetic Subtract;
          at = Integer I32;
          left = size;
-         right = integer_constant I32 (Exact.of_int bytes);
+         right = integer_constant I32 (Exact.of_int count);
        })
 
 (* [body], where [index] is from 0 to [last]; the fault [Bounds] where it is
@@ -937,6 +944,17 @@ let within ~name cx builder span result index ~last body =
   in
   where builder Greater_or_equal (integer_constant I32 Exact.zero) (fun builder ->
       where builder Less_or_equal last body)
+
+(* [body] of the load of [width] bits from the element at [index] of a
+   [view]; [Bounds] where they are not all inside its [length] bits. *)
+let read_window ~name cx builder span result (view : Core_ir.view_type) ~owner ~offset ~length
+    ~index ~width body =
+  let size = element_count cx builder span view length in
+  let count = match view with Bytes_view -> width / 8 | Bits_view -> width in
+  let last = last_index cx builder span size ~count in
+  within ~name cx builder span result index ~last (fun builder ->
+      let offset = bit_position cx builder span view ~offset index in
+      body builder (Core_ir.Load_window { owner; offset; width; displacement = 0 }))
 
 (* The application [exp] taken apart: its head and, in application order, each
    argument with the application node that applies it. *)
@@ -1742,24 +1760,33 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
         length
   | Freeze, [ array ] -> define cx builder name exp.span result (Freeze array)
   | Same_leaves, _ -> found
-  | View_length, [ _; _; length ] -> [ byte_count cx builder exp.span length ]
-  | View_read integer, [ owner; offset; length; index ] ->
-      let width = (Types.integer_form integer).bits in
-      let size = byte_count cx builder exp.span length in
-      let last = last_index cx builder exp.span size ~bytes:(width / 8) in
-      within ~name cx builder exp.span result index ~last (fun builder ->
-          let offset = bit_position cx builder exp.span ~offset index in
-          let window = Core_ir.Load_window { owner; offset; width; displacement = 0 } in
+  | View_length view, [ _; _; length ] -> [ element_count cx builder exp.span view length ]
+  | View_read { view; into }, [ owner; offset; length; index ] ->
+      let width = (Types.integer_form into).bits in
+      read_window ~name cx builder exp.span result view ~owner ~offset ~length ~index ~width
+        (fun builder window ->
           let loaded = Core_type.Integer (Core_ir.window_integer width) in
-          if Core_type.equal loaded (Integer integer) then compute builder window
+          if Core_type.equal loaded (Integer into) then compute builder window
           else
             let operand = one_leaf cx builder "window" exp.span loaded window in
             compute builder
-              (Convert
-                 { from = loaded; into = Integer integer; misfit = Keep_low_bits; operand }))
-  | View_slice, [ owner; offset; length; start; count ] ->
+              (Convert { from = loaded; into = Integer into; misfit = Keep_low_bits; operand }))
+  | Bit_read, [ owner; offset; length; index ] ->
+      read_window ~name cx builder exp.span result Bits_view ~owner ~offset ~length ~index
+        ~width:1 (fun builder window ->
+          let at = Core_ir.window_integer 1 in
+          let bit = one_leaf cx builder "bit" exp.span (Integer at) window in
+          compute builder
+            (Operation
+               {
+                 operation = Equality Not_equal_to;
+                 at = Integer at;
+                 left = bit;
+                 right = integer_constant at Exact.zero;
+               }))
+  | View_slice view, [ owner; offset; length; start; count ] ->
       let span = exp.span in
-      let size = byte_count cx builder span length in
+      let size = element_count cx builder span view length in
       let cut = [ Core_type.Integer I32; Integer I32 ] in
       owner
       :: within ~name cx builder span cut start ~last:size (fun builder ->
@@ -1769,8 +1796,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
                     { operation = Arithmetic Subtract; at = Integer I32; left = size; right = start })
              in
              within ~name cx builder span cut count ~last:left (fun builder ->
-                 let from = bit_position cx builder span ~offset start in
-                 [ from; bit_count cx builder span count ]))
+                 let from = bit_position cx builder span view ~offset start in
+                 [ from; element_bits cx builder span view count ]))
   | Append_views, [ owner; offset; length; owner'; offset'; length' ] ->
       let field view : Build_plan.field =
         { term = Run { run = Bytes_run; size = None; max = None; view = Some view };
@@ -1796,6 +1823,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Bytes_copy, [ owner; offset; length ] ->
       define cx builder name exp.span []
         (Core_ir.copy_view cx.state.authority ~owner ~offset ~length)
+  | Bytes_put { width }, [ value ] ->
+      define cx builder name exp.span [] (Core_ir.put cx.state.authority ~value ~width)
   | Bytes_seal, [] ->
       compute builder
         (Core_ir.seal cx.state.authority ~placement:(Core_ir.heap cx.state.authority))
@@ -1824,8 +1853,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Convert_option _ | Float_sign _ | Deref | Assign | New_array
       | New_array_in | Try_new_array_in | Element_read
       | Element_write | Object_length | New_zeroed_array | New_zeroed_array_in | Freeze
-      | View_length | View_read _ | View_slice | Append_views
-      | Bytes_limit | Bytes_reserve | Bytes_reserve_in | Bytes_copy
+      | View_length _ | View_read _ | View_slice _ | Bit_read | Append_views
+      | Bytes_limit | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _
       | Bytes_seal | Bytes_seal_in ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"

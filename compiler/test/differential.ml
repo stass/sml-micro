@@ -3820,7 +3820,7 @@ let build_programs_hold runner ~vectors =
     (List.length spec) (List.length generated)
     (List.length Build_programs.checked_before_room)
 
-(* The programs of String_programs: each gives what its writer states, a
+(* The programs of String_programs and Bytes_programs: each gives what its writer states, a
    value or the fault [Bounds], as the evaluator gives it, compiled every
    way. *)
 let string_programs_hold runner =
@@ -3828,7 +3828,10 @@ let string_programs_hold runner =
     prerr_endline (Printf.sprintf "differential: %s: %s" name why);
     exit 1
   in
-  let programs = String_programs.written_programs @ String_programs.generated_programs in
+  let programs =
+    String_programs.written_programs @ String_programs.generated_programs
+    @ Bytes_programs.written_programs
+  in
   let agree ({ name; text; outcome } : String_programs.program) =
     match
       check ~refusal:Refusal_fails runner ~basis:(Basis.declarations ()) (Integer I32) text
@@ -3842,10 +3845,14 @@ let string_programs_hold runner =
     | exception (Failed why | Failure why) -> failed name (why ^ "\n" ^ text)
   in
   List.iter agree programs;
-  List.iter (vm_faults runner ~failed Object_too_large) String_programs.past_the_limit;
-  Printf.printf "differential: programs over texts agree: %d written, %d generated\n"
+  List.iter
+    (vm_faults runner ~failed Object_too_large)
+    (String_programs.past_the_limit @ Bytes_programs.past_the_limit);
+  Printf.printf
+    "differential: programs over texts agree: %d written, %d generated; %d over bytes and bits\n"
     (List.length String_programs.written_programs)
     (List.length String_programs.generated_programs)
+    (List.length Bytes_programs.written_programs)
 
 let written_programs_agree runner =
   List.iter
@@ -4867,6 +4874,11 @@ let string_counts_hold runner =
   joined "a text joined to the empty one" [ "abc"; "" ];
   expect "three texts of a list joined" ~allocations:1 ~loads:0 ~steps:60
     "val pieces = [\"abc\", \"\", \"defgh\"]\nfun main () = size (String.concat pieces)\n";
+  expect "bytes from a list of 20" ~allocations:1 ~loads:0 ~steps:0
+    "val ten : u8 list = [0w1, 0w2, 0w3, 0w4, 0w5, 0w6, 0w7, 0w8, 0w9, 0w10]\n\
+     val twenty = ten @ ten\nfun main () = Bytes.length (Bytes.fromList twenty)\n";
+  expect "bytes copied" ~allocations:1 ~loads:0 ~steps:0
+    "val b = Bytes.fromList [0w1, 0w2, 0w3]\nfun main () = Bytes.length (Bytes.copyHeap b)\n";
   let validated name bytes ~loads ~steps =
     expect name ~loads ~steps
       (Printf.sprintf
