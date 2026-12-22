@@ -56,6 +56,7 @@ type options = {
   field_loads : Load_sinking.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
+  closures : Mono.switch;
 }
 
 let chosen =
@@ -69,6 +70,7 @@ let chosen =
     field_loads = Sink;
     coalescing = Coalesce;
     bit_tests = Shared;
+    closures = Keep_closures;
   }
 
 let refuse_each texts = raise (Stopped (Refused texts))
@@ -274,7 +276,22 @@ type t = {
   shapes : Shape_section.t;
   constants : string;
   classes : Container.process_class list;
+  functions_as_code : string option;  (* its instances, for the listing *)
 }
+
+(* The instances of the program with functions as code, or why there are
+   none, for the listing: nothing is compiled from them. *)
+let code_instances expansion mono = function
+  | Mono.Keep_closures -> None
+  | Give_code -> (
+      let names, _ = Core_name.program_names () in
+      match
+        Mono.with_code names Mono.chosen_figures
+          ~expanded:(Combinator_expansion.expands expansion)
+          mono
+      with
+      | Ok coded -> Some (Mono.describe coded)
+      | Error error -> Some (Mono.describe_error error ^ "\n"))
 
 let compiled options ~entry ~path text =
   let names, authority = Core_name.program_names () in
@@ -284,6 +301,7 @@ let compiled options ~entry ~path text =
   let layout = Mono.layout mono in
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted, shapes = lowered authority expansion mono in
+  let functions_as_code = code_instances expansion mono options.closures in
   let raised = raised options names layout (Locality_check.program accepted) in
   let decided_by bit_tests = decided bit_tests names raised in
   let built decided =
@@ -300,6 +318,7 @@ let compiled options ~entry ~path text =
       shapes = shape_section emitted shapes;
       constants = Emit.constant_bytes layout constants;
       classes = [];
+      functions_as_code;
     }
   in
   (* Trees that share bit tests can take more code and more slots than each
@@ -376,4 +395,10 @@ let closure_sites t =
 let image t = caught (fun () -> Container.write t.sections t.shapes ~constants:t.constants
     ~classes:t.classes)
 
-let listing t = caught (fun () -> Listing.text t.assigned t.emitted t.sections)
+let listing t =
+  caught (fun () ->
+      Listing.text t.assigned t.emitted t.sections
+      ^
+      match t.functions_as_code with
+      | None -> ""
+      | Some instances -> "functions as code, not compiled:\n" ^ instances)

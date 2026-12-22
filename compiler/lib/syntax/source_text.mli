@@ -70,3 +70,6 @@ val escaped_path : path -> string
 
 (** [equal_path a b] is true when [a] and [b] are the same bytes. *)
 val equal_path : path -> path -> bool
+
+(** A total order of paths, by their bytes. *)
+val compare_path : path -> path -> int

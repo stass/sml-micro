@@ -21,6 +21,14 @@
    (the cap, only while collecting); each carries the path from an entry
    to the instance it was raised in, and [program] catches it.
 
+   Functions as code.  [with_code] runs the same work list over the same
+   roots with each function's key widened by the code its parameters are
+   given.  A call is decided once, at its head, while the walk of the
+   instance it stands in is on it ([decide]), and [codes] keeps each [fn] it
+   gave by the instance and the span the [fn] stands at; lowering's question
+   about the same call finds the code there, or finds none and takes a value,
+   so no decision is taken twice or recorded apart.
+
    Entry: [program]; lowering then asks [leaves], [callee],
    [value_instances] and [value_used]. *)
 
@@ -108,15 +116,25 @@ end
 module Datatype_map = Map.Make (Datatype_key)
 
 (* A function instance's key: its function, the number of the place its
-   group is declared in, and the leaves of its group's variables. *)
+   group is declared in, the leaves of its group's variables and, for each
+   of its parameters that takes code, the number of the code it is given,
+   or none for a value. *)
 module Function_key = struct
-  type t = { var : Value_var.t; inside : int option; arguments : leaves list }
+  type t = {
+    var : Value_var.t;
+    inside : int option;
+    arguments : leaves list;
+    codes : int option list;
+  }
 
   let compare a b =
     match Value_var.compare a.var b.var with
     | 0 -> (
         match Option.compare Int.compare a.inside b.inside with
-        | 0 -> compare_arguments a.arguments b.arguments
+        | 0 -> (
+            match compare_arguments a.arguments b.arguments with
+            | 0 -> List.compare (Option.compare Int.compare) a.codes b.codes
+            | order -> order)
         | order -> order)
     | order -> order
 end
@@ -139,6 +157,15 @@ module Value_key = struct
 end
 
 module Value_map = Map.Make (Value_key)
+
+(* A [fn] given as code: the number of the place it stands in, and its
+   span, one [fn] of the place. *)
+module Code_map = Map.Make (struct
+  type t = int * Span.t
+
+  let compare (a, at) (b, at') =
+    match Int.compare a b with 0 -> Span.compare at at' | order -> order
+end)
 
 (* The value instances of one [val] in one function instance. *)
 module Binding_map = Map.Make (struct
@@ -223,7 +250,38 @@ and instance = {
   enclosing : place option;  (* where its group is declared, none at top *)
   arguments : leaves list;  (* one for each variable of [info.group] *)
   assignment : assignment;  (* [enclosing]'s, then the group's *)
+  given : given list;  (* one for each of its parameters that takes code *)
   reached_from : origin;
+}
+
+(* What an instance's parameter that takes code is given: a code, or none for
+   a value.  [leaf] is the parameter's place among the leaves of the declared
+   parameters. *)
+and given = {
+  parameter : Code_parameter.t;
+  leaf : int;
+  fn_code : fn_code option;
+}
+
+(* A [fn] given as code: the [fn] in the instance it stands in.  [holds] is
+   the values that a call of it passes for its captured variables, in the order
+   of [captured]: a variable's own value, or what the code it holds holds. *)
+and fn_code = {
+  code_number : int;  (* distinct for distinct codes, in the order given *)
+  code_func : Core_name.func;
+  fn_span : Span.t;
+  captured : Value_var.t list;  (* in the order they were bound *)
+  holds : held_value list;
+}
+
+(* A value of one leaf or more, named as the variable it was captured as,
+   bound at [held_at].  Codes passed on bring values of other instances, so
+   one variable of the source can name several of a code's: the name is for
+   listings, never a key. *)
+and held_value = {
+  held_name : string;
+  held_at : Span.t;
+  held_leaves : leaves;
 }
 
 (* A polymorphic local value at one leaf sequence for each variable its
@@ -405,7 +463,25 @@ module Constant_table = Hashtbl.Make (Constant_key)
    large value by its uses. *)
 let max_constant_nodes = 65_536
 
-type binder = Known_function | Polymorphic_value | Value
+type binder = Captures.binder = Known_function | Polymorphic_value | Value
+
+type switch = Give_code | Keep_closures
+
+type figures = { versions : int; leaves : int }
+
+let chosen_figures = { versions = 4; leaves = 4 }
+
+type figure = Versions | Leaves of int
+
+type declined = { callee : Value_var.t; fn : Span.t; figure : figure }
+
+(* What decides the calls that give code: the captures of the program as
+   written, the functions whose calls are expanded, and the figures. *)
+type giving = {
+  captures : Captures.t;
+  expanded : Value_var.t -> bool;
+  figures : figures;
+}
 
 (* Every declaration of the program, from [register]. *)
 type registry = {
@@ -432,6 +508,14 @@ type state = {
   pending_datatypes : datatype_instance Queue.t;
   pending_values : value_instance Queue.t;
   pending_functions : instance Queue.t;
+  giving : giving option;  (* none for the program as written *)
+  mutable code_parameters : Code_parameter.t list Var_map.t;
+      (* of each top-level function asked for *)
+  mutable codes : fn_code Code_map.t;
+  mutable versions : int Function_map.t;
+      (* the instances with code of each function, by the key that gives it
+         values alone *)
+  mutable declined : declined list;  (* newest first *)
   written : Write_back.t;
   top_values : Value.t Var_map.t;  (* the evaluator's, by binder *)
   constants : constant Constant_table.t;
@@ -454,6 +538,11 @@ type t = {
   supply : Core_name.supply;  (* the instances' names came from *)
   written : Write_back.t;  (* the program settled *)
   settled_constants : constant Constant_table.t;
+  roots : Value_var.t list;
+  captures : Captures.t Lazy.t;  (* of the program as written *)
+  settled_parameters : Code_parameter.t list Var_map.t;
+  settled_codes : fn_code Code_map.t;
+  calls_declined : declined list;  (* in the order decided *)
 }
 
 (* Who answers a question about an instance: the collection, which makes
@@ -468,6 +557,8 @@ let functions t = t.instances
 let entries t = t.entries
 
 let func instance = instance.func
+
+let given (instance : instance) = instance.given
 
 let binding instance = instance.info.binding
 
@@ -1271,12 +1362,191 @@ and match_types span group bound generic at =
   | [], _ :: _ | _ :: _, [] ->
       Internal_error.at span "types of different shapes"
 
-(* The key of the instance a use of [var] at [ty] in [from] calls.  A
-   variable of the group the use's type does not fix stands for unit. *)
+(* Functions as code *)
+
+let new_code_parameters (giving : giving) info =
+  match info.nested_in with
+  | None -> Code_parameter.of_function giving.captures info.binding
+  | Some _ -> []
+
+(* The parameters of [info]'s function that take code: none in the program as
+   written, whose every key gives values. *)
+let code_parameters maker info =
+  let var = info.binding.var in
+  match maker with
+  | Find t ->
+      Option.value ~default:[] (Var_map.find_opt var t.settled_parameters)
+  | Make { state; from = _ } -> (
+      match (state.giving, Var_map.find_opt var state.code_parameters) with
+      | None, _ -> []
+      | Some _, Some parameters -> parameters
+      | Some giving, None ->
+          let parameters = new_code_parameters giving info in
+          state.code_parameters <-
+            Var_map.add var parameters state.code_parameters;
+          parameters)
+
+(* The code that [var], in scope at [place], holds there, if any. *)
+let rec code_in place var =
+  match place with
+  | Value_place value -> code_in value.declared_in var
+  | Function_place instance -> (
+      match
+        List.find_opt
+          (fun (given : given) ->
+            List.exists (Value_var.equal var) given.parameter.names)
+          instance.given
+      with
+      | Some given -> given.fn_code
+      | None -> Option.bind instance.enclosing (fun outer -> code_in outer var))
+
+(* The values that the captured variables [captured] of a [fn] at [span]
+   stand for at [place], where it stands.  A variable of no leaf passes
+   nothing and is none, so the values are no more than their leaves. *)
+let held_by maker place captures span captured =
+  List.concat_map
+    (fun var ->
+      match code_in place var with
+      | Some code -> code.holds
+      | None -> (
+          match Captures.binder_type captures var with
+          | None ->
+              Internal_error.at span "a captured variable with no binder"
+          | Some ty -> (
+              match spread maker (place_assignment place) span ty with
+              | [] -> []
+              | _ :: _ as held_leaves ->
+                  [
+                    {
+                      held_name = Value_var.name var;
+                      held_at = Value_var.span var;
+                      held_leaves;
+                    };
+                  ])))
+    captured
+
+let written_fn (exp : Typed_tree.exp) =
+  match exp.desc with
+  | Fn rules -> Some (exp.span, rules)
+  | Var _ | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+  | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
+  | While _ | Case _ | Region_block _ | At _ | Build _ | Parse _ ->
+      None
+
+(* The [fn] that a call of [var] with [applied] writes for each of
+   [parameters], where the call may give code at all: it names the function
+   with all its arguments, not through an opaque signature. *)
+let written_fns var (binding : Typed_tree.function_binding) applied parameters =
+  let direct =
+    List.length applied >= arity binding && not (Value_var.specified var)
+  in
+  List.map
+    (fun (parameter : Code_parameter.t) ->
+      if direct then
+        Option.bind
+          (Code_parameter.written_at parameter.position applied)
+          written_fn
+      else None)
+    parameters
+
+(* A [fn] that a call may give as code: its span, the variables it captures
+   and the values it holds. *)
+type candidate = {
+  fn_at : Span.t;
+  captures_of : Value_var.t list;
+  passes : held_value list;
+}
+
+let decline state callee fn figure =
+  state.declined <- { callee; fn; figure } :: state.declined
+
+(* The [fn] of [rules] at [span], given to a parameter of [callee], if what it
+   holds is within the figure. *)
+let candidate state from place (giving : giving) callee (span, rules) =
+  let captures_of = Captures.of_fn giving.captures rules in
+  let passes =
+    held_by (Make { state; from }) place giving.captures span captures_of
+  in
+  let leaves =
+    List.fold_left
+      (fun sum held -> sum + List.length held.held_leaves)
+      0 passes
+  in
+  if leaves <= giving.figures.leaves then Some { fn_at = span; captures_of; passes }
+  else (
+    decline state callee span (Leaves leaves);
+    None)
+
+(* Makes the code of [candidate], which one call gives. *)
+let make_code state place { fn_at; captures_of; passes } =
+  let at = (place_number place, fn_at) in
+  if Code_map.mem at state.codes then
+    Internal_error.at fn_at "a fn given as code twice";
+  let code =
+    {
+      code_number = Code_map.cardinal state.codes;
+      code_func = Core_name.func state.names "fn" fn_at;
+      fn_span = fn_at;
+      captured = captures_of;
+      holds = passes;
+    }
+  in
+  state.codes <- Code_map.add at code state.codes;
+  code
+
+(* Decides one call, whose key with values alone is [plain]: the code each of
+   its parameters that takes code is given, where the figures let it.  Each
+   call is decided once, when the walk of the instance it stands in meets
+   it. *)
+let decide state from place callee plain fns =
+  let values = List.map (fun _ -> None) fns in
+  match state.giving with
+  | None -> values
+  | Some giving when giving.expanded callee -> values
+  | Some giving ->
+      let candidates =
+        List.map
+          (fun fn ->
+            Option.bind fn (candidate state from place giving callee))
+          fns
+      in
+      let made =
+        Option.value ~default:0 (Function_map.find_opt plain state.versions)
+      in
+      if List.for_all Option.is_none candidates then values
+      else if made >= giving.figures.versions then (
+        List.iter
+          (Option.iter (fun fn -> decline state callee fn.fn_at Versions))
+          candidates;
+        values)
+      else (
+        state.versions <- Function_map.add plain (made + 1) state.versions;
+        List.map (Option.map (make_code state place)) candidates)
+
+let code_at t place span =
+  Code_map.find_opt (place_number place, span) t.settled_codes
+
+(* The code each of [parameters] is given by the call of [var] with
+   [applied] at [place]: decided while collecting, then found by the [fn]s it
+   gave. *)
+let given_codes maker place var binding applied ~plain parameters =
+  let fns = written_fns var binding applied parameters in
+  match maker with
+  | Make { state; from } -> decide state from place var plain fns
+  | Find t ->
+      List.map
+        (fun fn ->
+          Option.bind fn (fun (span, _) -> code_at t place span))
+        fns
+
+(* The key of the instance a use of [var] at [ty] in [from], applied to
+   [applied], calls.  A variable of the group the use's type does not fix
+   stands for unit. *)
 type call = {
   key : Function_key.t;
   callee_info : function_info;
   callee_enclosing : place option;
+  gives : given list;
 }
 
 let registry_of = function
@@ -1298,7 +1568,20 @@ let instantiation maker place span group ~generic ty =
   in
   List.map argument group
 
-let call_of maker place span var ty =
+(* The types of the arguments that [binding] takes. *)
+let parameter_types (binding : Typed_tree.function_binding) =
+  let rec domains ty count =
+    if count = 0 then []
+    else
+      match Types.revealed_view ty with
+      | Function { domain; range } -> domain :: domains range (count - 1)
+      | Variable _ | Tuple _ | Record _ | Constructed _ ->
+          Internal_error.at (Value_var.span binding.var)
+            "a function of fewer arguments than it takes"
+  in
+  domains binding.function_ty (arity binding)
+
+let call_of maker place span var ty applied =
   let info = function_info (registry_of maker) span var in
   let arguments =
     instantiation maker place span info.group
@@ -1307,13 +1590,47 @@ let call_of maker place span var ty =
   let enclosing =
     Option.map (fun name -> declaration_place span name place) info.nested_in
   in
-  let key =
-    { Function_key.var; inside = Option.map place_number enclosing; arguments }
+  let parameters = code_parameters maker info in
+  let plain =
+    {
+      Function_key.var;
+      inside = Option.map place_number enclosing;
+      arguments;
+      codes = List.map (fun _ -> None) parameters;
+    }
   in
-  { key; callee_info = info; callee_enclosing = enclosing }
+  let codes =
+    given_codes maker place var info.binding applied ~plain parameters
+  in
+  (* A function with such a parameter is declared inside no function, so its
+     types name the variables of its group alone. *)
+  let count ty =
+    List.length
+      (spread maker (zip_assignment span info.group arguments) span ty)
+  in
+  let given (parameter : Code_parameter.t) fn_code =
+    let leaf =
+      Code_parameter.leaves_before (Value_var.span var) parameter.position
+        ~count
+        (parameter_types info.binding)
+    in
+    { parameter; leaf; fn_code }
+  in
+  {
+    key =
+      {
+        plain with
+        codes = List.map (Option.map (fun code -> code.code_number)) codes;
+      };
+    callee_info = info;
+    callee_enclosing = enclosing;
+    gives = List.map2 given parameters codes;
+  }
 
 let make_function state reached_from span call =
-  let { key; callee_info = info; callee_enclosing = enclosing } = call in
+  let { key; callee_info = info; callee_enclosing = enclosing; gives } =
+    call
+  in
   let name = Value_var.name key.var in
   check_cap state
     ~instance:(instance_text name key.arguments)
@@ -1329,6 +1646,7 @@ let make_function state reached_from span call =
       enclosing;
       arguments = key.arguments;
       assignment = inherited @ zip_assignment span info.group key.arguments;
+      given = gives;
       reached_from;
     }
   in
@@ -1348,8 +1666,10 @@ let found_or_made_function state from span call =
   | Some instance -> instance
   | None -> make_function state (Use { from; at = span }) span call
 
-let callee_in maker place span var ty =
-  let call = call_of maker place span var ty in
+(* The instance that a use of [var] applied to [applied], none where it is
+   used as a value, calls. *)
+let callee_in maker place span var ty applied =
+  let call = call_of maker place span var ty applied in
   match maker with
   | Find t -> settled_function t span call
   | Make { state; from } -> found_or_made_function state from span call
@@ -1458,7 +1778,7 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
       | Known_function ->
           (* Used as a value: lowering calls the instance from the code of
              the last fn it makes of the use. *)
-          ignore (callee_in (maker cx) cx.place exp.span var exp.ty)
+          ignore (callee_in (maker cx) cx.place exp.span var exp.ty [])
       | Value -> (
           match Var_map.find_opt var cx.state.top_values with
           | Some value ->
@@ -1480,7 +1800,7 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
       List.iter (walk_dec cx) decs;
       walk [ body ]
   | Apply { func; arg } ->
-      walk_head cx func;
+      walk_head cx func [ arg ];
       walk [ arg ]
   | Andalso { left; right } | Orelse { left; right } -> walk [ left; right ]
   | If { condition; consequent; alternative } ->
@@ -1498,14 +1818,15 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
       refuse (maker cx) (Unsupported Parse_forms) layout.span);
   spread_node cx exp.span exp.ty
 
-(* The function position of an application.  An inner application's
-   result is spread: lowering asks for its leaves where a function value
-   it gives is applied further. *)
-and walk_head cx (head : Typed_tree.exp) =
+(* The function position of an application to [applied], in order: a call
+   is decided at its head, before any argument is walked.  An inner
+   application's result is spread: lowering asks for its leaves where a
+   function value it gives is applied further. *)
+and walk_head cx (head : Typed_tree.exp) applied =
   match head.desc with
-  | Var var -> walk_head_var cx head var
+  | Var var -> walk_head_var cx head var applied
   | Apply { func; arg } ->
-      walk_head cx func;
+      walk_head cx func (arg :: applied);
       walk_exp cx arg;
       spread_node cx head.span head.ty
   | Operation _ | Con _ -> ()
@@ -1516,10 +1837,10 @@ and walk_head cx (head : Typed_tree.exp) =
 
 (* A name in function position: a call of a known function, or a function
    value applied, whose type is spread. *)
-and walk_head_var cx (head : Typed_tree.exp) var =
+and walk_head_var cx (head : Typed_tree.exp) var applied =
   match classify_in cx.state.registry var with
   | Known_function ->
-      ignore (callee_in (maker cx) cx.place head.span var head.ty)
+      ignore (callee_in (maker cx) cx.place head.span var head.ty applied)
   | Polymorphic_value | Value -> walk_exp cx head
 
 (* An atom of a top-level value at [ty], which lowering writes as
@@ -1605,7 +1926,7 @@ and function_constant cx span ty ~applied func =
       | Var var ->
           Calls
             {
-              callee = callee_in (maker cx) cx.place span var ty;
+              callee = callee_in (maker cx) cx.place span var ty [];
               use;
               at = cx.place;
             }
@@ -1768,12 +2089,18 @@ let rec settle state =
               settle state
           | None -> ()))
 
+(* An entry has no parameter that takes code: its one argument is a unit. *)
+let root_key var =
+  { Function_key.var; inside = None; arguments = []; codes = [] }
+
 (* An entry named twice is one root. *)
 let make_root state var =
   let span = Value_var.span var in
   let info = function_info state.registry span var in
-  let key = { Function_key.var; inside = None; arguments = [] } in
-  let call = { key; callee_info = info; callee_enclosing = None } in
+  let key = root_key var in
+  let call =
+    { key; callee_info = info; callee_enclosing = None; gives = [] }
+  in
   if not (Function_map.mem key state.function_table) then
     ignore (make_function state Root span call)
 
@@ -1803,7 +2130,9 @@ let laid_out declarations =
                [ { instance = Core_type.datatype_text datatype; reached_at = None } ];
            })
 
-let collect names written roots =
+(* The instances of the program [written] reached from [roots]: with every
+   key a value, or keyed by the code [giving] lets its calls give. *)
+let collect names written roots giving =
   let program = Write_back.typed written in
   let state =
     {
@@ -1820,6 +2149,11 @@ let collect names written roots =
       pending_datatypes = Queue.create ();
       pending_values = Queue.create ();
       pending_functions = Queue.create ();
+      giving;
+      code_parameters = Var_map.empty;
+      codes = Code_map.empty;
+      versions = Function_map.empty;
+      declined = [];
       written;
       top_values =
         List.fold_left
@@ -1835,6 +2169,16 @@ let collect names written roots =
   settle state;
   let values_made = List.rev state.made_values in
   let in_order = dependency_order (List.rev state.made_datatypes) in
+  let instances = List.rev state.made_functions in
+  let captures =
+    match giving with
+    | Some (giving : giving) -> Lazy.from_val giving.captures
+    | None ->
+        lazy
+          (Captures.of_functions
+             (classify_in state.registry)
+             (List.map binding instances))
+  in
   {
     settled_registry = state.registry;
     settled_datatypes = state.datatype_table;
@@ -1843,18 +2187,21 @@ let collect names written roots =
     by_binding = by_binding values_made;
     in_order;
     layout = laid_out (List.map snd in_order);
-    instances = List.rev state.made_functions;
+    instances;
     entries =
       List.map
         (fun var ->
-          Function_map.find
-            { Function_key.var; inside = None; arguments = [] }
-            state.function_table)
+          Function_map.find (root_key var) state.function_table)
         roots;
     values_made;
     supply = names;
     written;
     settled_constants = state.constants;
+    roots;
+    captures;
+    settled_parameters = state.code_parameters;
+    settled_codes = state.codes;
+    calls_declined = List.rev state.declined;
   }
 
 (* Every entry is checked before any walk, the first refused in order
@@ -1865,13 +2212,21 @@ let rec roots written = function
       Result.bind (entry written name) (fun root ->
           Result.map (List.cons root) (roots written rest))
 
+let settled names written roots giving =
+  match collect names written roots giving with
+  | t -> Ok t
+  | exception Refused error -> Error (Walk error)
+
 let program names written entries =
   match roots written entries with
   | Error error -> Error (Entry error)
-  | Ok roots -> (
-      match collect names written roots with
-      | t -> Ok t
-      | exception Refused error -> Error (Walk error))
+  | Ok roots -> settled names written roots None
+
+let captures (t : t) = Lazy.force t.captures
+
+let with_code names figures ~expanded (t : t) =
+  settled names t.written t.roots
+    (Some { captures = captures t; expanded; figures })
 
 (* Lowering's questions *)
 
@@ -1931,7 +2286,10 @@ let constant t place span ty value =
                 "a top-level value no walk met at its type"))
     span ty value
 
-let callee t place span var ty = callee_in (Find t) place span var ty
+let callee t place span var ty applied =
+  callee_in (Find t) place span var ty applied
+
+let declined t = t.calls_declined
 
 let value_instances t place (binding : Typed_tree.val_binding) =
   match pattern_binders binding.pattern with
@@ -1972,18 +2330,46 @@ let rec place_text = function
       Printf.sprintf "value %s in %s" (value_text value)
         (place_text value.declared_in)
 
+(* The code an instance's parameters are given: nothing for an instance whose
+   parameters are all given values. *)
+let given_text instance =
+  let name (parameter : Code_parameter.t) =
+    match parameter.names with var :: _ -> Value_var.name var | [] -> "_"
+  in
+  let texts =
+    List.filter_map
+      (fun { parameter; leaf = _; fn_code } ->
+        Option.map
+          (fun code ->
+            Printf.sprintf "%s = %s (%s)" (name parameter)
+              (Core_name.func_text code.code_func)
+              (Span.describe code.fn_span))
+          fn_code)
+      instance.given
+  in
+  match texts with
+  | [] -> ""
+  | _ :: _ -> " given " ^ String.concat ", " texts
+
+let declined_line { callee; fn; figure } =
+  Printf.sprintf "declined %s for %s: %s" (Span.describe fn)
+    (Value_var.name callee)
+    (match figure with
+    | Versions -> "enough calls gave the function code already"
+    | Leaves count -> Printf.sprintf "it captures %d leaves" count)
+
 let function_line instance =
   let inside =
     match instance.enclosing with
     | Some outer -> " in " ^ place_text outer
     | None -> ""
   in
-  Printf.sprintf "function %s = %s%s"
+  Printf.sprintf "function %s = %s%s%s"
     (Core_name.func_text instance.func)
     (instance_text
        (Value_var.name instance.info.binding.var)
        instance.arguments)
-    inside
+    (given_text instance) inside
 
 let value_line value = place_text (Value_place value)
 
@@ -1992,4 +2378,5 @@ let describe t =
     (List.map (fun line -> line ^ "\n")
        (List.map datatype_line t.in_order
        @ List.map function_line t.instances
+       @ List.map declined_line t.calls_declined
        @ List.map value_line t.values_made))

@@ -1,11 +1,9 @@
 (* Lower: the core program from the typed tree, one function instance at a
    time.
 
-   Data flow.  [program] first reads, from the text of every function
-   instance's binding, which values each function uses and binds
-   ([scope_of]), and from that which variables of enclosing functions
-   each function must take as parameters ([captures]).  Then it lowers
-   each instance in Mono's order ([lower_function]): an expression
+   Data flow.  Which variables of enclosing functions each code must take as
+   parameters is settled before (Mono.captures).  [program] lowers each
+   instance in Mono's order ([lower_function]): an expression
    lowers into the bindings of the block being built and answers the
    operands of its leaves ([lower_exp]); a pattern lowers to one core
    pattern for each leaf and the variables it binds ([lower_pat]).
@@ -83,203 +81,6 @@ module Datatype_map = Map.Make (struct
   let compare = Core_type.compare_datatype
 end)
 
-(* What a piece of a function's text uses and binds *)
-
-(* [uses]: the values it names; [calls]: the known functions it names;
-   [binds]: the values its patterns bind, nested functions' included;
-   [nested]: the functions of the [fun] groups inside it;
-   [known_names]: the values bound by [val] directly to a [fn]. *)
-type tally = {
-  mono : Mono.t;
-  mutable uses : Var_set.t;
-  mutable calls : Var_set.t;
-  mutable binds : Var_set.t;
-  mutable nested : Typed_tree.function_binding list;
-  binder_types : Types.t Var_map.t ref;
-  known_names : Var_set.t ref;
-}
-
-let rec tally_exp tally (exp : Typed_tree.exp) =
-  let each = List.iter (tally_exp tally) in
-  match exp.desc with
-  (* A region is a name, never a value, so no function captures it. *)
-  | Var _ when Types.is_region exp.ty -> ()
-  | Var var -> (
-      match Mono.classify tally.mono var with
-      | Known_function -> tally.calls <- Var_set.add var tally.calls
-      | Value -> tally.uses <- Var_set.add var tally.uses
-      (* Never a capture: Mono refuses a reached use from nested code, and
-         an unreached nested function must not add one to its parent. *)
-      | Polymorphic_value -> ())
-  | Literal _ | Con _ | Operation _ -> ()
-  | Tuple parts | Sequence parts | List parts -> each parts
-  | Select { record; _ } -> each [ record ]
-  | Record fields ->
-      each (List.map (fun { Typed_tree.value; _ } -> value) fields)
-  | Let { decs; body } ->
-      List.iter (tally_dec tally) decs;
-      each [ body ]
-  | Apply { func; arg } -> each [ func; arg ]
-  | Andalso { left; right } | Orelse { left; right } -> each [ left; right ]
-  | If { condition; consequent; alternative } ->
-      each [ condition; consequent; alternative ]
-  | While { condition; body } -> each [ condition; body ]
-  | Case { subject; rules; written = _ } ->
-      each [ subject ];
-      List.iter (tally_rule tally) rules
-  | Fn rules -> List.iter (tally_rule tally) rules
-  | Region_block { limit; body; region = _ } -> each [ limit; body ]
-  | At { exp = placed; region = _ } -> each [ placed ]
-  | Build _ -> Internal_error.at exp.span "a build, which monomorphization refuses"
-  | Parse _ ->
-      Internal_error.at exp.span "a parse form, which monomorphization refuses"
-
-and tally_rule tally (rule : Typed_tree.rule) =
-  tally_pat tally rule.pat;
-  Option.iter (tally_exp tally) rule.guard;
-  tally_exp tally rule.body
-
-and tally_pat tally (pat : Typed_tree.pat) =
-  let bind_at ty var =
-    tally.binds <- Var_set.add var tally.binds;
-    tally.binder_types := Var_map.add var ty !(tally.binder_types)
-  in
-  let bind = bind_at pat.ty in
-  match pat.desc with
-  | Pat_bind var -> bind var
-  | Pat_as { var; pat = inner } ->
-      bind var;
-      tally_pat tally inner
-  | Pat_con { arg = Some arg; _ } -> tally_pat tally arg
-  | Pat_wildcard | Pat_literal _ | Pat_con { arg = None; _ } -> ()
-  | Pat_tuple parts | Pat_list parts -> List.iter (tally_pat tally) parts
-  | Pat_record fields ->
-      List.iter
-        (fun (field : (_, _) Typed_tree.field) -> tally_pat tally field.value)
-        fields
-  | Pat_bits { fields; _ } ->
-      List.iter
-        (fun (var, ty) -> bind_at ty var)
-        (Typed_tree_walk.bit_binders fields);
-      (* A pin reads the variable it names, as a use of it does. *)
-      List.iter
-        (fun (var, ty) -> tally_exp tally { desc = Var var; ty; span = pat.span })
-        (Typed_tree_walk.bit_pins fields)
-
-and tally_dec tally (dec : Typed_tree.dec) =
-  match dec.desc with
-  | Val bindings ->
-      List.iter
-        (fun (binding : Typed_tree.val_binding) ->
-          tally_exp tally binding.definition;
-          tally_pat tally binding.pattern;
-          match binding.pattern.desc with
-          | Pat_bind var when is_fn binding.definition ->
-              tally.known_names := Var_set.add var !(tally.known_names)
-          | Pat_bind _ | Pat_as _ | Pat_con _ | Pat_wildcard | Pat_literal _
-          | Pat_tuple _ | Pat_list _ | Pat_record _ | Pat_bits _ ->
-              ())
-        bindings
-  | Fun { functions; _ } ->
-      tally.nested <- tally.nested @ functions;
-      List.iter (tally_clauses tally) functions
-  | Local { hidden; visible } -> List.iter (tally_dec tally) (hidden @ visible)
-  | Datatype _ -> ()
-
-and tally_clauses tally (binding : Typed_tree.function_binding) =
-  List.iter
-    (fun (clause : Typed_tree.clause Ast.node) ->
-      List.iter (tally_pat tally) clause.desc.params;
-      List.iter (tally_exp tally) (Typed_tree_walk.clause_exps clause.desc))
-    binding.clauses
-
-(* Whether [exp] is a [fn], placed or not. *)
-and is_fn (exp : Typed_tree.exp) =
-  match exp.desc with
-  | Fn _ -> true
-  | At { exp = placed; region = _ } -> is_fn placed
-  | Var _ | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
-  | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Region_block _ | Build _ | Parse _ ->
-      false
-
-let new_tally mono binder_types known_names =
-  {
-    mono;
-    uses = Var_set.empty;
-    calls = Var_set.empty;
-    binds = Var_set.empty;
-    nested = [];
-    binder_types;
-    known_names;
-  }
-
-(* The variables of enclosing functions that every function uses *)
-
-(* [binder_types]: every value bound in the text of a lowered function,
-   with its type; a value used and not among them is a top-level value.
-   [captures]: for each function, the values bound outside its text and
-   inside an enclosing function that it uses, itself or through the
-   nested functions it calls.  [known_names]: every value bound by [val]
-   directly to a [fn] in the text of a lowered function, whose
-   applications are calls of a known function. *)
-type scope = {
-  binder_types : Types.t Var_map.t;
-  captures : Var_set.t Var_map.t;
-  known_names : Var_set.t;
-}
-
-(* The captures of a piece of text that [tally] read, given the captures
-   of the functions it calls. *)
-let captured_by binder_types captures tally =
-  let local var = Var_map.mem var binder_types in
-  let called =
-    Var_set.fold
-      (fun callee found ->
-        match Var_map.find_opt callee captures with
-        | Some captured -> Var_set.union captured found
-        | None -> found)
-      tally.calls Var_set.empty
-  in
-  Var_set.diff
-    (Var_set.union (Var_set.filter local tally.uses) called)
-    tally.binds
-
-(* The tally of every function binding in the text of [bindings], each
-   once, nested ones found in the text of the ones that hold them. *)
-let rec tally_all mono binder_types known_names tallies = function
-  | [] -> tallies
-  | (binding : Typed_tree.function_binding) :: rest ->
-      if Var_map.mem binding.var tallies then
-        tally_all mono binder_types known_names tallies rest
-      else
-        let tally = new_tally mono binder_types known_names in
-        tally_clauses tally binding;
-        tally_all mono binder_types known_names
-          (Var_map.add binding.var tally tallies)
-          (tally.nested @ rest)
-
-(* A function's captures grow with those of the functions it calls, until
-   none grows: a fixpoint over the recursive groups. *)
-let rec settle_captures binder_types tallies captures =
-  let next = Var_map.map (captured_by binder_types captures) tallies in
-  if Var_map.equal Var_set.equal next captures then captures
-  else settle_captures binder_types tallies next
-
-let scope_of mono =
-  let binder_types = ref Var_map.empty in
-  let known_names = ref Var_set.empty in
-  let tallies =
-    tally_all mono binder_types known_names Var_map.empty
-      (List.map Mono.binding (Mono.functions mono))
-  in
-  let binder_types = !binder_types in
-  let captures =
-    settle_captures binder_types tallies
-      (Var_map.map (fun _ -> Var_set.empty) tallies)
-  in
-  { binder_types; captures; known_names = !known_names }
-
 (* Lowering *)
 
 (* What a constant object is written for: a vector, a constructed value
@@ -350,7 +151,7 @@ type state = {
   names : Core_name.supply;
   authority : Core_name.authority;
   mono : Mono.t;
-  scope : scope;
+  captures : Captures.t;
   values : Value.t Var_map.t;
   constant_nodes : int ref;
       (* the constant nodes the uses of top-level values may still make,
@@ -486,7 +287,7 @@ let capture_parameters cx captured =
   List.map
     (fun var ->
       let ty =
-        match Var_map.find_opt var cx.state.scope.binder_types with
+        match Captures.binder_type cx.state.captures var with
         | Some ty -> ty
         | None ->
             Internal_error.at (Value_var.span var)
@@ -494,7 +295,7 @@ let capture_parameters cx captured =
       in
       let span = Value_var.span var in
       (var, List.map (fresh cx (Value_var.name var) span) (leaves cx span ty)))
-    (Var_set.elements captured)
+    captured
 
 (* The captures a function records of [captured], each a captured value's
    name with the parameters that stand for its leaves.  A value of no
@@ -1005,7 +806,8 @@ let rec spine (exp : Typed_tree.exp) applied =
 (* Whether [var] is bound in the text of a function lowered here, a local
    value; every binder there is tallied, so any other value is top-level,
    one that lowering receives as its build-time value. *)
-let bound_in_code cx var = Var_map.mem var cx.state.scope.binder_types
+let bound_in_code cx var =
+  Option.is_some (Captures.binder_type cx.state.captures var)
 
 (* Whether [var] names a [fun], called directly; any other variable holds
    a value, a function value where it is applied. *)
@@ -1231,8 +1033,8 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
    function value. *)
 and applied_head cx (head : Typed_tree.exp) : Core_ir.applied =
   match head.desc with
-  | Var var when Var_set.mem var cx.state.scope.known_names -> Known_name
-  | (Fn _ | At _) when is_fn head -> Known_name
+  | Var var when Captures.known_fn cx.state.captures var -> Known_name
+  | (Fn _ | At _) when Captures.is_fn head -> Known_name
   | Var _ | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
   | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _
@@ -1806,13 +1608,12 @@ and contract cx span var used ~arguments =
    fewer, a use of it as a value. *)
 and lower_call ~name cx builder (exp : Typed_tree.exp)
     (head : Typed_tree.exp) var applied =
-  let callee = Mono.callee cx.state.mono cx.place head.span var head.ty in
-  let arity = Mono.arity (Mono.binding callee) in
-  let captured =
-    match Var_map.find_opt var cx.state.scope.captures with
-    | Some captured -> Var_set.elements captured
-    | None -> []
+  let callee =
+    Mono.callee cx.state.mono cx.place head.span var head.ty
+      (List.map snd applied)
   in
+  let arity = Mono.arity (Mono.binding callee) in
+  let captured = Captures.of_function cx.state.captures var in
   if List.length applied < arity then
     lower_function_value ~name cx builder head var callee captured applied
   else
@@ -1873,7 +1674,7 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
           ( Printf.sprintf "argument %d of %s" (i + 1) function_name,
             fresh_leaves (fst steps.(i)) ))
     in
-    let enclosing = capture_parameters cx (Var_set.of_list captured) in
+    let enclosing = capture_parameters cx captured in
     (* The captures in the order their values were bound: the variables
        of enclosing functions, then the arguments given before. *)
     let records = enclosing_captures enclosing @ captures held in
@@ -2091,10 +1892,7 @@ and lower_rule cx pats guard (body : Typed_tree.exp) : Core_ir.rule =
   { patterns; guard; body = lowered body }
 
 (* The values [exps] name. *)
-and uses_in cx exps =
-  let tally = new_tally cx.state.mono (ref Var_map.empty) (ref Var_set.empty) in
-  List.iter (tally_exp tally) exps;
-  tally.uses
+and uses_in cx exps = Captures.named cx.state.captures exps
 
 (* [fn rules] as a function value: its code is a function of its own, closure
    code, whose own parameters are the leaves of the argument and whose
@@ -2109,11 +1907,8 @@ and lower_fn ~name ~placed cx builder (exp : Typed_tree.exp) rules =
     | Variable _ | Tuple _ | Record _ | Constructed _ ->
         Internal_error.at exp.span "a fn not of a function type"
   in
-  let tally = new_tally cx.state.mono (ref Var_map.empty) (ref Var_set.empty) in
-  List.iter (tally_rule tally) rules;
   let captured =
-    capture_parameters cx
-      (captured_by cx.state.scope.binder_types cx.state.scope.captures tally)
+    capture_parameters cx (Captures.of_fn cx.state.captures rules)
   in
   let records = enclosing_captures captured in
   let env =
@@ -2262,11 +2057,9 @@ and bind_patterns cx builder ~whole bound continue =
    that names a region, and the self call and the loop's [region] field
    read the flag after the condition and the body are lowered. *)
 and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
-  let tally = new_tally cx.state.mono (ref Var_map.empty) (ref Var_set.empty) in
-  List.iter (tally_exp tally) [ condition; body ];
   let captured =
     capture_parameters cx
-      (captured_by cx.state.scope.binder_types cx.state.scope.captures tally)
+      (Captures.of_loop cx.state.captures ~condition ~body)
   in
   let records = enclosing_captures captured in
   let loop = Core_name.func cx.state.names "while" exp.span in
@@ -2359,9 +2152,7 @@ let lower_function state instance : Core_ir.func =
     }
   in
   let captured =
-    capture_parameters cx
-      (Option.value ~default:Var_set.empty
-         (Var_map.find_opt binding.var state.scope.captures))
+    capture_parameters cx (Captures.of_function state.captures binding.var)
   in
   let records = enclosing_captures captured in
   let cx =
@@ -2556,7 +2347,7 @@ let program authority expansion mono =
       names = Mono.supply mono;
       authority;
       mono;
-      scope = scope_of mono;
+      captures = Mono.captures mono;
       values =
         List.fold_left
           (fun values (binding : Eval.binding) ->

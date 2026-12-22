@@ -231,6 +231,18 @@
  (libraries syntax typing core lower basis_testing alcotest))
 
 (test
+ (name test_functions_as_code)
+ (modules test_functions_as_code)
+ (deps
+  %{project_root}/bench/life/life.sml
+  %{project_root}/bench/fannkuch/fannkuch.sml
+  %{project_root}/bench/mpuz/mpuz.sml
+  %{project_root}/bench/storage/storage.sml
+  %{project_root}/bench/bounce/bounce.sml
+  %{project_root}/bench/knuth-bendix/knuth_bendix.sml)
+ (libraries syntax typing core eval lower driver basis_testing alcotest))
+
+(test
  (name test_combinator_expansion)
  (modules test_combinator_expansion)
  (libraries syntax typing core eval lower basis_testing alcotest))

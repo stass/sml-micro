@@ -41,3 +41,5 @@ let path name = name
 let escaped_path = escaped
 
 let equal_path = String.equal
+
+let compare_path = String.compare

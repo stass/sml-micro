@@ -127,7 +127,90 @@ type value_instance
 val program :
   Core_name.supply -> Write_back.t -> Ast.long_name list -> (t, error) result
 
-(** The supply [program] named the function instances from, which
+(** {1 Functions as code}
+
+    The program with functions as code is the same program settled again, its
+    instances keyed by code as well: a call that names a function and writes
+    a [fn] for a parameter the function only applies (Code_parameter) can
+    give the [fn]'s code, and calls the instance made for that code.  Every
+    other call, and every call of the program as written, gives values. *)
+
+(** Whether a build has the program with functions as code beside the
+    program as written, or, as its off switch, the program as written
+    alone. *)
+type switch = Give_code | Keep_closures
+
+(** The two bounds on what that adds: the most calls that give one function
+    code at one leaf sequence for its type variables, and the most leaves
+    one code captures. *)
+type figures = { versions : int; leaves : int }
+
+val chosen_figures : figures
+
+(** A value of one leaf or more that a code holds, named as the variable it
+    was captured as, bound at [held_at].  Several values of one code can have
+    one name, and one variable: they are known by their place in [holds]. *)
+type held_value = private {
+  held_name : string;
+  held_at : Span.t;
+  held_leaves : Core_type.leaf list;
+}
+
+(** A [fn] given as code, in the instance it stands in.  [captured] is the
+    variables it captures, in the order they were bound.  [holds] is the
+    values a call of the code passes for them after its argument, in that
+    order: a variable's own value, if it has a leaf, or, for a variable that
+    itself holds code, every value that code holds. *)
+type fn_code = private {
+  code_number : int;  (** distinct for distinct codes, in the order given *)
+  code_func : Core_name.func;
+  fn_span : Span.t;
+  captured : Value_var.t list;
+  holds : held_value list;
+}
+
+(** What an instance's parameter that takes code is given: [fn_code], or
+    none for a value.  [leaf] is the parameter's place among the leaves of
+    the function's declared parameters. *)
+type given = {
+  parameter : Code_parameter.t;
+  leaf : int;
+  fn_code : fn_code option;
+}
+
+(** [given instance]: one for each of its function's parameters that takes
+    code, in order; none for an instance of the program as written. *)
+val given : instance -> given list
+
+(** [with_code names figures ~expanded written]: the program of [written],
+    the program as written that [program] settled, with functions as code,
+    named from [names], a supply of its own.  [expanded] tells the functions
+    whose calls are expanded in place, which take a value.  Or a refusal,
+    which the program as written need not share: this one has more
+    instances. *)
+val with_code :
+  Core_name.supply ->
+  figures ->
+  expanded:(Value_var.t -> bool) ->
+  t ->
+  (t, error) result
+
+(** What declined a [fn]: the [versions] of [figures], or its [leaves], with
+    the leaves the [fn] captures. *)
+type figure = Versions | Leaves of int
+
+(** A [fn], by its span, that a call of [callee] writes for a parameter that
+    takes code, and that a figure made a value. *)
+type declined = { callee : Value_var.t; fn : Span.t; figure : figure }
+
+(** The [fn]s the figures declined, in the order the calls were decided. *)
+val declined : t -> declined list
+
+(** What each code in the text of the functions captures, as the program as
+    written has it, for that program and for the one made of it. *)
+val captures : t -> Captures.t
+
+(** The supply the function instances were named from, which
     lowering makes the program's variables from. *)
 val supply : t -> Core_name.supply
 
@@ -164,13 +247,11 @@ val binding : instance -> Typed_tree.function_binding
     value, the [fn] of each missing argument. *)
 val arity : Typed_tree.function_binding -> int
 
-(** What a value name in a function's body refers to. *)
-type binder =
-  | Known_function  (** a function of a [fun] group, which a use calls *)
+(** What a value name in a function's body refers to (Captures). *)
+type binder = Captures.binder =
+  | Known_function
   | Polymorphic_value
-      (** a variable of a [val] inside a function whose type generalizes
-          variables: a use reads one of its value instances *)
-  | Value  (** any other value *)
+  | Value
 
 val classify : t -> Value_var.t -> binder
 
@@ -184,6 +265,14 @@ type place
 val function_place : instance -> place
 
 val value_place : value_instance -> place
+
+(** [code_at t place span]: the code of the [fn] at [span] at [place], where
+    the call it is written in gives it as code. *)
+val code_at : t -> place -> Span.t -> fn_code option
+
+(** [code_in place var]: the code that [var], in scope at [place], holds
+    there, if its function is given code for it. *)
+val code_in : place -> Value_var.t -> fn_code option
 
 (** [leaves t place span ty] is [ty], a type at [place], spread into
     leaves; [span] is the construct whose type it is.  [region] spreads
@@ -255,9 +344,18 @@ val max_constant_nodes : int
 val constant :
   t -> place -> Span.t -> Types.t -> Value.t -> constant list
 
-(** [callee t place span var ty] is the instance that a use of the known
-    function [var] at type [ty], at [span] at [place], calls. *)
-val callee : t -> place -> Span.t -> Value_var.t -> Types.t -> instance
+(** [callee t place span var ty applied] is the instance that a use of the
+    known function [var] at type [ty], at [span] at [place], calls, where it
+    is applied to [applied], in order: its first arguments, or fewer or none
+    where it is used as a value. *)
+val callee :
+  t ->
+  place ->
+  Span.t ->
+  Value_var.t ->
+  Types.t ->
+  Typed_tree.exp list ->
+  instance
 
 (** [value_instances t place binding] is every value instance of the
     polymorphic [val] [binding] declared at [place], in the order made:
@@ -275,7 +373,8 @@ val value_used :
 val value_number : value_instance -> int
 
 (** [describe t] lists every datatype instance in declaration order, then
-    every function instance in work-list order, then every value
-    instance in the order made, one per line: the instance, what it is an
-    instance of, and its leaves. *)
+    every function instance in work-list order, then every [fn] a figure
+    declined, then every value instance in the order made, one per line: the
+    instance, what it is an instance of, its leaves and the code it is
+    given. *)
 val describe : t -> string

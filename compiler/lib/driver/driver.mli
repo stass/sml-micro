@@ -52,7 +52,11 @@ type t
     [Keep_moves]), and
     [bit_tests] whether the rules of a match share the loads and content
     checks of bit patterns ([Shared], see Match_compile, or its off switch
-    [Each_rule]). *)
+    [Each_rule]), and
+    [closures] whether the program is also settled with functions as code
+    ([Give_code], see Mono, or its off switch [Keep_closures]): the listing
+    then shows its instances, and what is compiled is the program as written
+    either way. *)
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
@@ -63,11 +67,12 @@ type options = {
   field_loads : Load_sinking.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
+  closures : Mono.switch;
 }
 
 (** The compiler's choice of each option: [Search_tree], [Chained],
-    [Merge_equal], [Raise], [All], [Fold], [Sink], [Coalesce] and
-    [Shared]. *)
+    [Merge_equal], [Raise], [All], [Fold], [Sink], [Coalesce],
+    [Shared] and [Keep_closures]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled

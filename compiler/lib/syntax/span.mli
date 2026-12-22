@@ -16,6 +16,9 @@ val of_lexing : Lexing.position * Lexing.position -> t
     file, start and stop. *)
 val equal : t -> t -> bool
 
+(** A total order of spans, by file, then start, then stop. *)
+val compare : t -> t -> int
+
 (** [contains outer inner] is true when [inner] lies within [outer], in
     the same file. *)
 val contains : t -> t -> bool

@@ -37,6 +37,19 @@ let equal a b =
   && equal_position a.start b.start
   && equal_position a.stop b.stop
 
+let compare_position a b =
+  match Int.compare a.line b.line with
+  | 0 -> Int.compare a.column b.column
+  | order -> order
+
+let compare a b =
+  match Source_text.compare_path a.file b.file with
+  | 0 -> (
+      match compare_position a.start b.start with
+      | 0 -> compare_position a.stop b.stop
+      | order -> order)
+  | order -> order
+
 let describe span =
   Printf.sprintf
     "%s:%d:%d"

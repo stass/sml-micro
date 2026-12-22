@@ -856,8 +856,10 @@ let lookups () =
   let body = main_body main in
   let call (exp : Typed_tree.exp) =
     match exp.desc with
-    | Apply { func = { desc = Var var; ty; span }; _ } ->
-        let callee = Mono.callee t (Mono.function_place main) span var ty in
+    | Apply { func = { desc = Var var; ty; span }; arg } ->
+        let callee =
+          Mono.callee t (Mono.function_place main) span var ty [ arg ]
+        in
         Core_name.func_text (Mono.func callee)
     | Apply _ | Tuple _ | Literal _ | Var _ | Con _ | Operation _
     | Select _
