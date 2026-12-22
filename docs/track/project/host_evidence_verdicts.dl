@@ -16,5 +16,5 @@ item(id: :host_evidence_verdicts, title: "A speed idea refuted on host or QEMU c
     claim; (c) no change. Recommendation: (b), with (a) for ideas whose claim names a board, since
     (b) needs no new rule and keeps each claim's scope in its own text.
     """).
-  asks(question: "Should a speed idea settled only on host or QEMU evidence stay :inconclusive for its board claim (option a), should claims name their platform so a host verdict settles only the host claim (option b, recommended), or should the practice stay as it is (c)?").
+  closed(as: :done, note: "The owner's answer of 21 December 2026: a result counts only for the platform it was measured on. Each claim names its platforms, and a verdict from a host or from QEMU leaves a board's claim open; an older claim that names none is read as the platform of its evidence. Stated in docs/howto.md, Tracker.").
 }

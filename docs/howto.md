@@ -3282,6 +3282,11 @@ Run from repo root.
   non-empty DIR w/o the mark). Tests: `make check C=gen` (needs `cc`,
   `ocamlopt`; scratch in `$(BUILD)/tmp`).
 * Tracker: `tools/track`, `--all`, `--tag NAME`, `ID`.
+* Speed ideas: claim names its platforms (host, a board, a core); verdict
+  settles only the platform measured. Host or QEMU evidence never confirms
+  or refutes a board claim: board part stays open (`:inconclusive`, or an
+  idea of its own) naming the board run owed. Claim naming no platform ->
+  read as the platform of its evidence; name it when next touched.
 * External review: CLAUDE.md "External review" command; background,
   `< /dev/null`, log outside tree; ~15-40 min at `max`.
 
