@@ -1,5 +1,6 @@
-item(id: :builder_run_shape, title: "Whether a build's write phase stays a run of builder instructions or becomes one resumable instruction", severity: :low) {
+item(id: :builder_run_shape, title: "Whether a build's write phase stays a run of builder instructions or becomes one resumable instruction", severity: :medium) {
   needs(on: :g4_memory_abi_allocation).
+  asks(question: "What keeps the steps of one build together: (a) a straight sequence of instructions that admission checks, with one more instruction to concatenate a list, or (b) an open build as state of the process, as an open region is, with loops allowed inside it and no admission rule? The two reviewers differ; (b) is recommended. Until this is answered no builder instruction is specified (M7.5b onward).").
   tag(name: :design).
   tag(name: :simplify).
   body(text: """
@@ -13,6 +14,38 @@ item(id: :builder_run_shape, title: "Whether a build's write phase stays a run o
     end; its risk is a variable-length instruction in decoding, admission and tooling. Opus (not
     filed) holds that builder runs earn their place. Settle before M7's builder family, with a
     measurement of decoder and admission size for the variable-length form.
+    Consulted on 21 December 2026 (Astra at effort high, Opus at effort max, one brief). Both reject the
+    instruction of variable length: its length would no longer follow from the opcode, the field list
+    is a second instruction encoding with operand checks and resumption of its own, and a
+    concatenation still needs more; the case does not rest on size, so the measurement is not needed.
+    Both reject allocating the destination zeroed and freezing it: every byte is written twice and
+    writers still need a build of their own. Both agree on the rest of the family: no discard (the
+    checks come first, a fault ends the process, a writer's refused reserve branches away); every
+    heap build reserves for itself, as an array allocation does, so section 7's exception for a build
+    of static length goes; integers of 1 to 64 bits with REV or REV64 before them; one unfinished
+    byte in the write's state; one chunk length for copy and zero fill, a fact of spec/isa; the
+    check pass of a concatenation as ordinary Basis code.
+    They differ on what keeps the steps of one build together:
+    (a) A straight sequence that admission keeps together (Astra; Opus finds it sound). A rule on
+    neighbors is enough: a continuation stands only directly after a reserve or another continuation
+    that is not the seal, and no edge reaches one. A concatenation needs one more resumable
+    instruction, a copy of all parts of a list whose cell is kept in a mapped slot, and any later
+    build whose number of writes depends on data has to go through a list.
+    (b) An open build as state of the process, as an open region is (Opus). Admission has no rule for
+    it: every builder step tests that a build is open, and the allocation interface refuses, while
+    one is, a creation, a collection, ENTER, LEAVE and the opening or closing of a scope. Loops
+    inside a build are then ordinary code, so concatenation is Basis code and needs no instruction
+    of its own (about five more dispatches a part, counted, not measured). An instruction misplaced
+    inside a build faults when it runs, where (a) refuses the image. Block charging must read an open build
+    with no copy under way as no pending operation: section 6 lets an advance be used only when none
+    is pending, while section 9 enters a builder instruction with its construction pending.
+    Recommendation: (b). One refusal in the one interface that moves a frontier replaces the
+    admission rule, its forbidden samples and the list-copying instruction, and text layout and
+    other Basis code can build a value of data-dependent parts without a list.
+    Two facts the revision must state either way: the step that stores a build's bytes clears the
+    start bit of every word it stores into, since a stale bit of a dead object would let a forged
+    reference name bytes the program chose as a header; and continuation is tested by the kind of
+    the pending operation, since the PC of a builder step is not the PC of its reserve.
     Naming: the design uses "run" for two concepts, a builder run (design 6, Objects come into
     existence at the frontier; design 9, family 50-5F) and a fuel run of plain steps (design 9,
     Runs and advances). If builder runs stay, rename one of the two.
