@@ -818,6 +818,21 @@ foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
 	endif()
 endforeach()
 
+# The engine runner (engine_runner.c), which runs an image through the load
+# and the engine and prints what its process returned, for the end-to-end
+# test of compiled programs; engine_runner_collects does so with a
+# collection at every collection point.
+smlm_runtime_archive(smlmicro_collects SMLM_DISPATCH_IS_SWITCH
+    SMLM_STRESS_COLLECT)
+add_executable(engine_runner engine_runner.c)
+target_link_libraries(engine_runner PRIVATE smlmicro)
+add_executable(engine_runner_collects engine_runner.c)
+target_link_libraries(engine_runner_collects PRIVATE smlmicro_collects)
+foreach(name engine_runner engine_runner_collects)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_section_file smlm_tables)
+endforeach()
+
 # The fuzz target of admission (fuzz_admission.h) and its seed corpus
 # (fuzz_seeds.h), for test_fuzz_admission, which runs the corpus and the
 # committed findings, and for fuzz_admission_seeds, which writes the corpus

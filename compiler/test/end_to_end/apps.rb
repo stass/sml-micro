@@ -1,0 +1,190 @@
+# frozen_string_literal: true
+
+# Compiled programs with heap data through the real load: each benchmark
+# program below, built with its app manifest twice to the same bytes, loaded
+# with smlm_load and run by the engine, must return what the private bench
+# runner says the same image returns:
+#
+#   - by engine_runner, in one large grant, in grants that preempt it often,
+#     in single steps and with fuel charged by instruction;
+#   - by engine_runner_collects, which collects at every collection point;
+#   - and smlm must run it to its end and exit 0 in silence.
+#
+# Then smlm's other answers: a process that faults, beside one that returns,
+# gives status 123 and names the image and the fault; an image with a second
+# process class is unsupported; a process of 2 GiB is not loaded; and
+# smlm-verify names the rule and the class of each fault seeded in the table
+# of process classes.
+#
+#   ruby apps.rb SMLMC RUNTIME_BUILD_DIR BENCH_DIR OUTPUT_DIR
+#
+# Run by `make check-end-to-end`.  Prints one line per failure and exits 1
+# if there was any.
+
+require "fileutils"
+require "open3"
+require "zlib"
+
+module Apps
+  PROGRAMS = { "list" => "list", "richards" => "richards", "binary-trees" => "binary_trees" }.freeze
+  # Fuel of each grant, option bits (smlmicro.h: 1 single step, 2 no block
+  # charging), as engine_runner takes them.
+  RUNS = [[1_000_000_000, 0], [97, 0], [1000, 1], [1000, 2]].freeze
+  DEADLINE = 120
+  FAULTED = 123
+  REFUSED = 118
+
+  # The places of an image this test seeds faults in.
+  KIND_CLASSES = 6
+  TOTAL_AT = 8
+  CLASS_COUNT_AT = 24
+  CRC_AT = 28
+  DIRECTORY_AT = 32
+  RECORD_BYTES = 12
+  CLASS_BYTES = 16
+  STACK_AT = 4
+
+  Answer = Data.define(:status, :stdout, :stderr)
+
+  module_function
+
+  def run(*argv)
+    stdout, stderr, status = Open3.capture3("gtimeout", "-k", "5", DEADLINE.to_s, *argv, stdin_data: "")
+    Answer.new(status: status.exitstatus, stdout:, stderr:)
+  end
+
+  def u32(bytes, at) = bytes[at, 4].unpack1("V")
+
+  def with_u32(bytes, at, value)
+    bytes[0...at] + [value].pack("V") + bytes[at + 4..]
+  end
+
+  def sealed(bytes)
+    bytes = with_u32(bytes, CRC_AT, 0)
+    with_u32(bytes, CRC_AT, Zlib.crc32(bytes))
+  end
+
+  def records(bytes)
+    (0...bytes[20, 2].unpack1("v")).map { DIRECTORY_AT + _1 * RECORD_BYTES }
+  end
+
+  def class_table_at(bytes)
+    u32(bytes, records(bytes).find { bytes[_1, 2].unpack1("v") == KIND_CLASSES } + 4)
+  end
+
+  # The image with its one class stated twice: the table grows by an entry,
+  # and every section after it moves.
+  def two_classes(bytes)
+    table = class_table_at(bytes)
+    records(bytes).each do |at|
+      if bytes[at, 2].unpack1("v") == KIND_CLASSES
+        bytes = with_u32(bytes, at + 8, 2 * CLASS_BYTES)
+      elsif u32(bytes, at + 4) > table
+        bytes = with_u32(bytes, at + 4, u32(bytes, at + 4) + CLASS_BYTES)
+      end
+    end
+    bytes = with_u32(bytes, TOTAL_AT, u32(bytes, TOTAL_AT) + CLASS_BYTES)
+    bytes = bytes[0...CLASS_COUNT_AT] + [2].pack("v") + bytes[CLASS_COUNT_AT + 2..]
+    entry = bytes[table, CLASS_BYTES]
+    sealed(bytes[0...table] + entry + bytes[table..])
+  end
+
+  class Suite
+    def initialize(smlmc, runtime, bench, output)
+      @smlmc = smlmc
+      @runtime = runtime
+      @bench = bench
+      @output = output
+      @failures = 0
+    end
+
+    def run
+      FileUtils.mkdir_p(@output)
+      images = PROGRAMS.map { |dir, name| image(dir, name) }
+      return 1 if images.any?(&:nil?)
+
+      images.each { returns_the_same(_1) }
+      other_answers(images.first)
+      puts "apps: #{images.size} programs run through the load" if @failures.zero?
+      @failures.zero? ? 0 : 1
+    end
+
+    private
+
+    def fail(what)
+      @failures += 1
+      puts "apps: #{what}"
+      nil
+    end
+
+    def check(what, answer, status, stdout, stderr)
+      return if answer.status == status && stdout === answer.stdout && stderr === answer.stderr
+
+      fail("#{what}: #{answer.inspect}")
+    end
+
+    def tool(name) = File.join(@runtime, name)
+
+    def written(name, bytes)
+      File.join(@output, "#{name}.img").tap { File.binwrite(_1, bytes) }
+    end
+
+    def built(manifest, source, name)
+      path = File.join(@output, "#{name}.img")
+      FileUtils.rm_f(path)
+      answer = Apps.run(@smlmc, "build", manifest, source, path)
+      return fail("#{name}: smlmc build: #{answer.inspect}") unless answer == Answer.new(0, "", "")
+
+      path
+    end
+
+    def image(dir, name)
+      source = File.join(@bench, dir, "#{name}.sml")
+      first, second = %w[first second].map { built(File.join(@bench, dir, "app.toml"), source, "#{name}-#{_1}") }
+      return if first.nil? || second.nil?
+      return fail("#{name}: two builds differ") unless File.binread(first) == File.binread(second)
+
+      first
+    end
+
+    def returns_the_same(image)
+      private_runner = Apps.run(tool("test/bench_runner_switch"), image)
+      expected = private_runner.stdout[/\Areturned( \h{8})+/]
+      return fail("#{image}: the private runner: #{private_runner.inspect}") if expected.nil?
+
+      %w[engine_runner engine_runner_collects].each do |runner|
+        RUNS.each do |fuel, options|
+          answer = Apps.run(tool("test/#{runner}"), image, fuel.to_s, options.to_s)
+          check("#{image}: #{runner} #{fuel} #{options}", answer, 0, "#{expected}\n", "")
+        end
+      end
+      check("#{image}: smlm", Apps.run(tool("smlm"), image), 0, "", "")
+    end
+
+    def other_answers(good)
+      manifest = File.read(File.join(@bench, "binary-trees/app.toml")).sub(/^heap_space_bytes = .*/, "heap_space_bytes = 256")
+      small = File.join(@output, "small.toml")
+      File.write(small, manifest)
+      full = built(small, File.join(@bench, "binary-trees/binary_trees.sml"), "small") or return
+      check("a fault beside a return", Apps.run(tool("smlm"), good, full), FAULTED, "",
+            "smlm: #{full}: its process ended by a fault: heap_limit\n")
+
+      bytes = File.binread(good)
+      check("two classes", Apps.run(tool("smlm"), written("two", Apps.two_classes(bytes))), REFUSED, "",
+            /: not loaded \(unsupported\): this build loads at most 1 process class of an app, and none of these sections: message_schemas$/)
+      table = Apps.class_table_at(bytes)
+      large = Apps.sealed(Apps.with_u32(bytes, table + STACK_AT, 1 << 31))
+      check("2 GiB", Apps.run(tool("smlm"), written("large", large)), REFUSED, "", /not loaded: its process needs a block of 2 GiB or more/)
+      { [0, 9999] => "entry_function_missing, process class 0", [STACK_AT, 4] => "entry_frame_exceeds_stack, process class 0",
+        [STACK_AT, 6] => "class_size_misaligned, process class 0", [8, 0] => "class_size_zero, process class 0" }.each do |(at, value), rule|
+        broken = written("broken", Apps.sealed(Apps.with_u32(bytes, table + at, value)))
+        check("a class with #{value} at #{at}", Apps.run(tool("smlm-verify"), "app", broken), 1, /refused: #{rule}/, "")
+        check("smlm on it", Apps.run(tool("smlm"), broken), REFUSED, "", /refused: #{rule}/)
+      end
+      uncounted = Apps.sealed(bytes[0...CLASS_COUNT_AT] + "\0\0".b + bytes[CLASS_COUNT_AT + 2..])
+      check("a class not counted", Apps.run(tool("smlm-verify"), "app", written("uncounted", uncounted)), 1, /refused: class_table_size$/, "")
+    end
+  end
+end
+
+exit Apps::Suite.new(*ARGV).run if $PROGRAM_NAME == __FILE__

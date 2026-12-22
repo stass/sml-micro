@@ -1,0 +1,16 @@
+item(id: :manifest_reader_partial, title: "smlmc reads one part of the manifest format and refuses the rest by name", severity: :medium) {
+  tag(name: :stopgap).
+  body(text: """
+    compiler/lib/driver/manifest.ml takes one [[process]] table with name, entry, start = 1 and
+    the three sizes, and refuses every other table and key of spec/budget's manifest by its
+    name, `on_fault` and `mailbox_bytes`, which that format requires, included. So no manifest
+    satisfies both, and the manifests of bench/ change when plan item M8.3d takes the whole
+    format. The rules on the sizes are also a copy: the bounds in manifest.ml, class_table_rule
+    in spec/image, heap_space_misaligned in spec/budget (budget_image_rules_one_source).
+    Two smaller debts of the first reader: Driver.entry_function takes the entry to be function
+    0, the order Mono and Emit give the one root and no interface promises (Emit.function_id
+    would say it); and the fuzzing of the reader is a seeded test of 200,000 texts in
+    test_cli.ml, with no coverage-guided campaign in make soak. otoml raises Failure for some
+    malformed texts, to be reported upstream.
+    """).
+}

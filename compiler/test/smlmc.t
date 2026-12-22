@@ -169,18 +169,40 @@ another's partial file, are refused before the verifier runs (status 2),
 and nothing is left behind.
 
   $ tools/smlmc build --listing ./k end_to_end/sum_loop.sml k
-  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ mkdir b
   $ tools/smlmc build --listing b/x end_to_end/sum_loop.sml b/x.partial
-  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ tools/smlmc build --listing b/y.partial end_to_end/sum_loop.sml b/y
-  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ ls b
   $ test -e k -o -e k.partial
   [1]
+
+An output that is the manifest, spelled another way or a hard link to it, or
+a manifest that is an output's partial file, is refused as well: the manifest
+stays as it was.
+
+  $ printf '[[process]]\nname = "p"\nentry = "main"\nstart = 1\nstack_bytes = 1024\nheap_space_bytes = 1024\nscratch_bytes = 0\n' > m.toml
+  $ cp m.toml m.orig
+  $ cp end_to_end/sum_loop.sml m.sml
+  $ tools/smlmc build ./m.toml m.sml m.toml
+  smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  [2]
+  $ ln m.toml m.link
+  $ tools/smlmc build m.toml m.sml m.link
+  smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  [2]
+  $ cp m.toml n.partial
+  $ tools/smlmc build n.partial m.sml n
+  smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  [2]
+  $ cmp m.toml m.orig
+  $ cmp n.partial m.orig
+  $ rm m.* n.partial
 
 An output that is the source, spelled alike, spelled another way or a
 hard link to it, a source that is a symbolic link to an output, or a
@@ -190,22 +212,22 @@ before anything is written (status 2): the source stays as it was.
   $ cp end_to_end/sum_loop.sml s.sml
   $ cp s.sml s.orig
   $ tools/smlmc build s.sml s.sml
-  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ tools/smlmc build --listing ./s.sml s.sml s.smlb
-  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ ln s.sml s.link
   $ tools/smlmc build s.sml s.link
-  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ ln -s s.sml s.symlink
   $ tools/smlmc build s.symlink s.sml
-  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ cp s.sml x.partial
   $ tools/smlmc build x.partial x
-  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ cmp s.sml s.orig
   $ cmp x.partial s.orig

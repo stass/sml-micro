@@ -38,11 +38,31 @@ let put image ~base (field : Image.field) value =
       ((value lsr (8 * i)) land 0xFF)
   done
 
+type process_class = {
+  entry : int;
+  stack_bytes : int;
+  heap_space_bytes : int;
+  scratch_bytes : int;
+}
+
+(* The table of process classes, one entry after another. *)
+let class_table classes =
+  let table = Bytes.make (List.length classes * Image.process_class_size) '\000' in
+  List.iteri
+    (fun index { entry; stack_bytes; heap_space_bytes; scratch_bytes } ->
+      let put = put table ~base:(index * Image.process_class_size) in
+      put Image.process_class_entry entry;
+      put Image.process_class_stack_bytes stack_bytes;
+      put Image.process_class_heap_space_bytes heap_space_bytes;
+      put Image.process_class_scratch_bytes scratch_bytes)
+    classes;
+  Bytes.to_string table
+
 (* The bytes of the section of [kind], or [None] for an optional kind,
    which the image leaves out.  Every other required kind is an empty
    table, no bytes: each table's count is its size divided by its
    entry's. *)
-let contents (sections : Code_sections.t) (shapes : Shape_section.t) constants
+let contents (sections : Code_sections.t) (shapes : Shape_section.t) constants classes
     (kind : Image.section_kind) =
   match kind with
   | Code -> Some sections.code_section
@@ -50,7 +70,8 @@ let contents (sections : Code_sections.t) (shapes : Shape_section.t) constants
   | Shapes -> Some (shapes :> string)
   | Root_maps -> Some sections.root_map_table
   | Constants -> Some constants
-  | Message_schemas | Imports_quotas_and_process_classes
+  | Imports_quotas_and_process_classes -> Some (class_table classes)
+  | Message_schemas
   | Debug_metadata ->
     if (Image.section_kind_info kind).optional then None else Some ""
 
@@ -66,7 +87,7 @@ let placed present ~after =
       (start + String.length bytes, (kind, start, bytes)))
     after present
 
-let header image ~total ~count =
+let header image ~total ~count ~classes =
   let put = put image ~base:0 in
   put Image.header_magic Image.magic;
   put Image.header_major Image.major_version;
@@ -77,7 +98,7 @@ let header image ~total ~count =
   put Image.header_directory_offset Image.header_size;
   put Image.header_section_count count;
   put Image.header_cost_profile Image.cost_profile;
-  put Image.header_process_class_count 0;
+  put Image.header_process_class_count classes;
   put Image.header_import_abi Image.import_abi
 
 (* The directory record of the section at [index], and the section's
@@ -91,11 +112,11 @@ let section image index (kind, start, bytes) =
   put Image.directory_record_bytes (String.length bytes);
   Bytes.blit_string bytes 0 image start (String.length bytes)
 
-let write sections shapes ~constants =
+let write sections shapes ~constants ~classes =
   let present =
     List.filter_map
       (fun kind ->
-        Option.map (fun bytes -> (kind, bytes)) (contents sections shapes constants kind))
+        Option.map (fun bytes -> (kind, bytes)) (contents sections shapes constants classes kind))
       Image.section_kind_list
   in
   let count = List.length present in
@@ -105,7 +126,7 @@ let write sections shapes ~constants =
   let last_end, records = placed present ~after:directory_end in
   let total = aligned last_end in
   let image = Bytes.make total '\000' in
-  header image ~total ~count;
+  header image ~total ~count ~classes:(List.length classes);
   List.iteri (section image) records;
   put image ~base:0 Image.header_crc32 (crc32_of_bytes image);
   Bytes.to_string image

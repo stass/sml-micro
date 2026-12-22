@@ -60,11 +60,118 @@ let sum_loop =
 
 let build_text text = run [ ("p.sml", text) ] [ "build"; "p.sml"; "p.img" ]
 
+let manifest =
+  "[[process]]\nname = \"sum\"\nentry = \"main\"\nstart = 1\nstack_bytes = 1024\n\
+   heap_space_bytes = 4096\nscratch_bytes = 64\n"
+
+let build_app ?(source = "fun main () = 7\n") manifest =
+  run [ ("app.toml", manifest); ("p.sml", source) ] [ "build"; "app.toml"; "p.sml"; "p.img" ]
+
+(* An app's image is the image of its source with the class the manifest
+   states: its count in the header, its figures, little-endian, in the
+   quota section. *)
+let app_states_its_class () =
+  match (build_app manifest).output with
+  | Image { sources; image; _ } ->
+    Alcotest.(check (list string)) "sources" [ "app.toml"; "p.sml" ] sources;
+    let at field = String.get_uint8 image.contents field in
+    Alcotest.(check int) "classes" 1 (at 24);
+    let table = "\000\000\000\000\000\004\000\000\000\016\000\000\064\000\000\000" in
+    Alcotest.(check bool) "the table" true
+      (List.exists
+         (fun start -> String.equal table (String.sub image.contents start 16))
+         (List.init ((String.length image.contents / 4) - 3) (fun word -> 4 * word)))
+  | Nothing | File _ -> Alcotest.fail "no image to write"
+
+let swapped ~from ~into =
+  let at =
+    List.find
+      (fun at -> String.equal from (String.sub manifest at (String.length from)))
+      (List.init (String.length manifest - String.length from + 1) Fun.id)
+  in
+  String.sub manifest 0 at ^ into
+  ^ String.sub manifest (at + String.length from)
+      (String.length manifest - at - String.length from)
+
+let manifests_refused () =
+  List.iter
+    (fun (text, reason) ->
+      let outcome = build_app text in
+      check_no_write outcome;
+      check_outcome ~status:1 ~stdout:""
+        ~stderr:("smlmc build: the manifest: " ^ reason ^ "\n") outcome)
+    [ ("", "this smlmc takes one [[process]] table");
+      (manifest ^ manifest, "this smlmc takes one [[process]] table");
+      ("[app]\nid = \"a\"\n" ^ manifest, "app: this smlmc takes no table or key but [[process]]");
+      (manifest ^ "mailbox_bytes = 64\n",
+       "[[process]] mailbox_bytes: this smlmc does not take the key");
+      (manifest ^ "\"\\u001b[2J\" = 1\n",
+       "[[process]] \\027[2J: this smlmc does not take the key");
+      (swapped ~from:"stack_bytes = 1024\n" ~into:"",
+       "[[process]] has no key stack_bytes, which has no default");
+      (swapped ~from:"start = 1" ~into:"start = 2",
+       "[[process]] start: this smlmc builds a class that starts one process, start = 1");
+      (swapped ~from:"1024" ~into:"0",
+       "[[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+      (swapped ~from:"4096" ~into:"4294967296",
+       "[[process]] heap_space_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+      (swapped ~from:"= 64" ~into:"= 63",
+       "[[process]] scratch_bytes is not a whole number of 4-byte words from 0 to 4294967292 bytes");
+      (swapped ~from:"1024" ~into:"\"1024\"", "[[process]] stack_bytes is not an integer");
+      (swapped ~from:"1024" ~into:"99999999999999999999",
+       "not TOML: 99999999999999999999 is not an integer within the supported range");
+      (swapped ~from:"\"main\"" ~into:"\"main ()\"",
+       "[[process]] entry is not the name of a function") ];
+  let source = "fun main () = 7\n" in
+  (match Driver.app Driver.chosen ~path:"p.sml" source
+           ~manifest:{ (Result.get_ok (Manifest.read manifest)) with stack_bytes = 0 } with
+   | Error (Refused messages) ->
+     Alcotest.(check (list string)) "a stack below the entry's frame"
+       [ "process class sum: stack_bytes is 0, and the frame of its entry function alone needs 4" ]
+       messages
+   | Error (Internal _) | Ok _ -> Alcotest.fail "not refused");
+  check_outcome ~status:1 ~stdout:"" ~stderr:"smlmc build: cannot read the manifest: No such file or directory\n"
+    (run [ ("p.sml", source) ] [ "build"; "app.toml"; "p.sml"; "p.img" ])
+
+(* No text stops the reader: texts that made the TOML library raise what it
+   does not document, nesting as deep as the bound allows, and texts of TOML's
+   own words in every order a fixed seed gives, whole and spliced into a
+   manifest. *)
+let any_manifest_answered () =
+  let answered text = match Manifest.read text with Ok _ | Error _ -> () in
+  List.iter
+    (fun text ->
+      match Manifest.read text with
+      | Error reason ->
+        Alcotest.(check string) text "not TOML: " (String.sub reason 0 10)
+      | Ok _ -> Alcotest.fail "read")
+    [ "a.b = 1\n[[a]]\n"; "[process.x]\n[[process]]\n"; "a = \"\"\"x\"" ];
+  answered ("a = " ^ String.make (Manifest.max_bytes - 4) '[');
+  answered (String.concat "." (List.init (Manifest.max_bytes / 2) (fun _ -> "a")));
+  let words =
+    [| "["; "]"; "[["; "]]"; "{"; "}"; "="; "."; ","; "\n"; "\""; "\"\"\""; "'"; "'''"; "\\";
+       "#"; "process"; "name"; "entry"; "start"; "stack_bytes"; "a"; "0x"; "1"; "-"; "1e9";
+       "true"; "inf"; "1979-05-27"; "T07:32:00Z"; "\\u00"; "\255"; "\000"; " " |]
+  in
+  let random = Random.State.make [| 83 |] in
+  for _ = 1 to 100_000 do
+    let count = 1 + Random.State.int random 12 in
+    let text =
+      String.concat ""
+        (List.init count (fun _ -> words.(Random.State.int random (Array.length words))))
+    in
+    answered text;
+    let at = Random.State.int random (String.length manifest) in
+    answered
+      (String.sub manifest 0 at ^ text
+      ^ String.sub manifest at (String.length manifest - at))
+  done
+
 (* The image an answer writes. *)
 let image (outcome : Cli.outcome) =
   match outcome.output with
-  | Image { source; image; listing } ->
-    Alcotest.(check string) "source" "p.sml" source;
+  | Image { sources; image; listing } ->
+    Alcotest.(check (list string)) "sources" [ "p.sml" ] sources;
     Alcotest.(check string) "path" "p.img" image.path;
     Alcotest.(check string) "role" "IMAGE" (Cli.role_word image.role);
     Alcotest.(check bool) "no listing" true (Option.is_none listing);
@@ -81,7 +188,7 @@ let sections text =
     let sections = Driver.sections compiled in
     Alcotest.(check string)
       "the image is the sections in their container"
-      (Container.write sections (Result.get_ok (Shape_section.write [])) ~constants:"")
+      (Container.write sections (Result.get_ok (Shape_section.write [])) ~constants:"" ~classes:[])
       (image (build_text text));
     (sections.function_table, sections.code_section)
 
@@ -332,7 +439,7 @@ let build_refuses_inputs () =
   let overlap args =
     check_outcome ~status:2 ~stdout:""
       ~stderr:
-        "smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or \
+        "smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or \
          one names another's .partial file\n"
       (run [ ("p.sml", sum_loop) ] ("build" :: args))
   in
@@ -786,10 +893,10 @@ let wrong_argument_counts_get_usage () =
   usage_of [ "dis" ] "usage: smlmc dis CODE\n";
   usage_of [ "dis"; "a"; "b" ] "usage: smlmc dis CODE\n";
   let build_usage =
-    "usage: smlmc build [--listing LISTING] SOURCE IMAGE\n"
+    "usage: smlmc build [--listing LISTING] [MANIFEST] SOURCE IMAGE\n"
   in
   usage_of [ "build"; "p.sml" ] build_usage;
-  usage_of [ "build"; "p.sml"; "p.img"; "p.code" ] build_usage;
+  usage_of [ "build"; "app.toml"; "p.sml"; "p.img"; "p.code" ] build_usage;
   usage_of [ "build"; "p.sml"; "p.img"; "--listing" ] build_usage;
   usage_of
     [ "build"; "--listing"; "a"; "p.sml"; "p.img"; "--listing"; "b" ]
@@ -1157,6 +1264,9 @@ let () =
     "smlmc"
     [ ( "cli",
         [ Alcotest.test_case "stub names its item" `Quick stub_names_its_item;
+          Alcotest.test_case "an app states its class" `Quick app_states_its_class;
+          Alcotest.test_case "manifests refused" `Quick manifests_refused;
+          Alcotest.test_case "any manifest is answered" `Quick any_manifest_answered;
           Alcotest.test_case "region limits" `Quick region_limits;
           Alcotest.test_case "region programs pass lowering" `Quick
             region_programs_pass_lowering;

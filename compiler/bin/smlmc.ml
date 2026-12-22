@@ -169,14 +169,14 @@ let identity stat path =
   | (stats : Unix.stats) -> Some (stats.st_dev, stats.st_ino)
 
 (* Whether two of the files an image's build names are one file now,
-   however spelled or linked: the source as read, and each output and each
+   however spelled or linked: the source and the manifest as read, and each output and each
    output's partial as renamed.  No two may be one file: an output that is
-   the source would be renamed over it, one that is another output or its
+   an input would be renamed over it, one that is another output or its
    partial would leave a set the verifier never judged. *)
-let named_twice ~source files =
+let named_twice ~sources files =
   let identities =
-    identity Unix.stat source
-    :: List.concat_map
+    List.map (identity Unix.stat) sources
+    @ List.concat_map
          (fun (file : Cli.file) ->
            [ identity Unix.lstat file.path;
              identity Unix.lstat (partial_path file) ])
@@ -197,12 +197,12 @@ let remove_pending pending =
 (* Writes the partial of each of [files], in order.  If one's partial
    exists already as another file the build names, two outputs are one
    file spelled two ways: [None], and nothing is left behind. *)
-let write_partials ~source files =
+let write_partials ~sources files =
   let rec write pending = function
     | [] -> Some (List.rev pending)
     | (file : Cli.file) :: rest -> (
       match write_partial file with
-      | exception Partial_exists _ when named_twice ~source files ->
+      | exception Partial_exists _ when named_twice ~sources files ->
         remove_pending pending;
         None
       | exception failure ->
@@ -260,13 +260,13 @@ let verdict_applied ~(image : Cli.file) pending =
    link made to the source by another program after the last comparison,
    while the verifier runs, is not found: the outputs' directories are
    trusted not to change under smlmc. *)
-let verified_image ~source ~image ~listing =
+let verified_image ~sources ~image ~listing =
   let files = image :: Option.to_list listing in
-  if named_twice ~source files then Replaced Cli.outputs_overlap
+  if named_twice ~sources files then Replaced Cli.outputs_overlap
   else
-    match write_partials ~source files with
+    match write_partials ~sources files with
     | None -> Replaced Cli.outputs_overlap
-    | Some pending when named_twice ~source files ->
+    | Some pending when named_twice ~sources files ->
       remove_pending pending;
       Replaced Cli.outputs_overlap
     | Some pending -> verdict_applied ~image pending
@@ -277,7 +277,7 @@ let write_output (output : Cli.output) =
   | File file ->
     write_file file;
     Written
-  | Image { source; image; listing } -> verified_image ~source ~image ~listing
+  | Image { sources; image; listing } -> verified_image ~sources ~image ~listing
 
 (* A partial file that exists already is named by its output's role, and
    the message says what to remove without naming the path. *)

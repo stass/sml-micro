@@ -1,0 +1,8 @@
+# The process that runs the benchmark: main, on memory that holds it.
+[[process]]
+name = "bench"
+entry = "main"
+start = 1
+stack_bytes = 8192
+heap_space_bytes = 32768
+scratch_bytes = 4096

@@ -28,7 +28,7 @@ type output =
   | Nothing
   | File of file
   | Image of {
-      source : string;
+      sources : string list;
       image : file;
       listing : file option;
     }

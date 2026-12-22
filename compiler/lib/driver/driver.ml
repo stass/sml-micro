@@ -78,7 +78,7 @@ let written checked =
   | Ok written -> written
   | Error stopped -> refuse (Eval.describe_stop stopped)
 
-let settled names written =
+let settled names ~entry written =
   match Mono.program names written [ entry ] with
   | Ok mono -> mono
   | Error (Entry _ as error) -> refuse (Mono.describe_error error)
@@ -264,13 +264,14 @@ type t = {
   sections : Code_sections.t;
   shapes : Shape_section.t;
   constants : string;
+  classes : Container.process_class list;
 }
 
-let compiled options ~path text =
+let compiled options ~entry ~path text =
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
   let program = written elaborated in
-  let mono = settled names program in
+  let mono = settled names ~entry program in
   let layout = Mono.layout mono in
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted, shapes = lowered authority expansion mono in
@@ -290,6 +291,7 @@ let compiled options ~path text =
     sections = sections emitted.functions;
     shapes = shape_section emitted shapes;
     constants = Emit.constant_bytes layout constants;
+    classes = [];
   }
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as
@@ -304,7 +306,31 @@ let caught run =
       Error (Internal what)
 
 let program options ~path text =
-  caught (fun () -> compiled options ~path text)
+  caught (fun () -> compiled options ~entry ~path text)
+
+(* The function of an app's one entry, the first root, which is emitted
+   first. *)
+let entry_function = 0
+
+(* The words of the entry function's frame. *)
+let entry_frame (emitted : Emit.program) =
+  (List.nth emitted.functions entry_function).code.last_slot + 1
+
+let app options ~(manifest : Manifest.t) ~path text =
+  caught (fun () ->
+      let t = compiled options ~entry:manifest.entry ~path text in
+      let frame = 4 * entry_frame t.emitted in
+      if manifest.stack_bytes < frame then
+        refuse
+          (Printf.sprintf
+             "process class %s: stack_bytes is %d, and the frame of its entry function alone needs %d"
+             manifest.name manifest.stack_bytes frame);
+      { t with
+        classes =
+          [ { Container.entry = entry_function;
+              stack_bytes = manifest.stack_bytes;
+              heap_space_bytes = manifest.heap_space_bytes;
+              scratch_bytes = manifest.scratch_bytes } ] })
 
 let sections t = t.sections
 let shapes t = t.shapes
@@ -322,6 +348,7 @@ let closure_sites t =
          List.map (fun (pc, site) -> (entry + pc, site)) func.closure_sites)
        entries functions)
 
-let image t = caught (fun () -> Container.write t.sections t.shapes ~constants:t.constants)
+let image t = caught (fun () -> Container.write t.sections t.shapes ~constants:t.constants
+    ~classes:t.classes)
 
 let listing t = caught (fun () -> Listing.text t.assigned t.emitted t.sections)

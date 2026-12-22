@@ -3598,6 +3598,15 @@ Run from repo root.
      cold-boot and check again, write nothing. "no verdict" = its connect
      failed or read not clean; the chip may have been reset: read the log
      it names.
+* **Build an app and run it on the engine**: `smlmc build bench/X/app.toml
+  bench/X/X.sml x.img` (manifest = `compiler/lib/driver/manifest.ml`, otoml;
+  writes the class table), `smlm x.img` (exit 0, or 123 + the fault);
+  `$BUILD/runtime/plain/test/engine_runner x.img FUEL OPTIONS` prints what the
+  process returned; `engine_runner_collects` = archive w/
+  `SMLM_STRESS_COLLECT`, a collection at every point. Test:
+  `compiler/test/end_to_end/apps.rb` (`make check-end-to-end`); QEMU:
+  `an547/test_app.c`. Trap: a sanitizer-built `smlm-verify` beside `smlmc`
+  fails every build (it writes to stderr).
 * **Run a benchmark on the bench runner** (stopgap `bench_runner_stopgap`,
   until `smlm` starts a process w/ an object memory; design 16 "Host
   performance"). `runtime/test/bench_runner.c`, one binary per strategy

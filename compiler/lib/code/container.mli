@@ -6,20 +6,30 @@
     (runtime/src/container.h) is the independent decoder of what this
     writes. *)
 
+(** A process class as an image states it: the function ID of its entry, and
+    the bytes of the stack, the heap space and the scratch of its process. *)
+type process_class = {
+  entry : int;
+  stack_bytes : int;
+  heap_space_bytes : int;
+  scratch_bytes : int;
+}
+
 (** [write sections shapes] is the image holding [sections] and [shapes]: the header of
     version 1, one directory record for each required kind in the order of
     their IDs, and the sections in that order, each at the first aligned
     offset after the one before it, with zero padding; the CRC-32 of the
     whole image with its CRC field zero.  The code section, the function
-    table and the root-map table are [sections], the shape section [shapes], the constant section [constants]; every other required section is an empty table,
-    and the optional debug section is left out.  The header names no
-    process class: the quota section that lists them is empty.
+    table and the root-map table are [sections], the shape section [shapes], the constant section [constants], the quota section the table of [classes]; every other required section is an empty table,
+    and the optional debug section is left out.  The header counts
+    [classes].
 
     The bytes depend on [sections] and [shapes] alone, so two builds of one program
     write one image.  Every value fits its field, since [sections] is
     within the bounds of Code_sections.write; [Invalid_argument] would be a
     bug here. *)
-val write : Code_sections.t -> Shape_section.t -> constants:string -> string
+val write : Code_sections.t -> Shape_section.t -> constants:string ->
+  classes:process_class list -> string
 
 (** [crc32 bytes] is the IEEE reflected CRC-32 of [bytes], the checksum of
     the header's CRC field. *)

@@ -19,8 +19,8 @@ type refusal = Refused of string list | Internal of string
 val max_path_bytes : int
 
 (** The name of the app's entry: a top-level [fun main ()] of type
-    [unit -> t], until a manifest names an
-    app's entries (tracker [interim_unit_entry]). *)
+    [unit -> t], for a program built without a manifest, whose image has no
+    process class (tracker [interim_unit_entry]). *)
 val entry : Ast.long_name
 
 (** A compiled program: its sections, and what its listing is made of. *)
@@ -67,6 +67,13 @@ val chosen : options
     untrusted: any strings get an answer.  The same arguments give the
     same bytes. *)
 val program : options -> path:string -> string -> (t, refusal) result
+
+(** [app options ~manifest ~path text] is [program] with the manifest's entry
+    as its one entry and, in its image, the one process class the manifest
+    states; refused too when the class's stack cannot hold the entry's
+    frame. *)
+val app :
+  options -> manifest:Manifest.t -> path:string -> string -> (t, refusal) result
 
 (** [sections t] is the function table and the code section of [t]. *)
 val sections : t -> Code_sections.t

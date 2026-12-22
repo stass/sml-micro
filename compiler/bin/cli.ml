@@ -38,7 +38,7 @@ type output =
   | Nothing
   | File of file
   | Image of {
-      source : string;
+      sources : string list;
       image : file;
       listing : file option;
     }
@@ -166,46 +166,61 @@ let driver_refused (refusal : Driver.refusal) =
   | Refused messages -> input_refused_each "build" messages
   | Internal message -> internal "build" message
 
-let image ~source ~image ~listing compiled =
+let image ~sources ~image ~listing compiled =
   match Driver.image compiled with
   | Ok contents ->
     { (answer ~status:0 ~stdout:"" ~stderr:"") with
       output =
-        Image { source; image = { role = Image; path = image; contents }; listing }
+        Image { sources; image = { role = Image; path = image; contents }; listing }
     }
   | Error refusal -> driver_refused refusal
 
 (* The listing is made only when LISTING is given. *)
-let listed ~source ~image:path ~listing compiled =
+let listed ~sources ~image:path ~listing compiled =
   match listing with
-  | None -> image ~source ~image:path ~listing:None compiled
+  | None -> image ~sources ~image:path ~listing:None compiled
   | Some listing -> (
     match Driver.listing compiled with
     | Ok text ->
       let listing = { role = Listing; path = listing; contents = text } in
-      image ~source ~image:path ~listing:(Some listing) compiled
+      image ~sources ~image:path ~listing:(Some listing) compiled
     | Error refusal -> driver_refused refusal)
 
-let compiled ~source ~image ~listing text =
-  match Driver.program Driver.chosen ~path:source text with
-  | Ok compiled -> listed ~source ~image ~listing compiled
+let compiled ~sources ~image ~listing program =
+  match program with
+  | Ok compiled -> listed ~sources ~image ~listing compiled
   | Error refusal -> driver_refused refusal
 
-let build_file ~read ~source ~image ~listing =
-  match read ~path:source ~limit:Parse.max_source_bytes with
-  | Contents text -> compiled ~source ~image ~listing text
+(* The bytes of one input of a build, called [word], and what [next] makes
+   of them. *)
+let build_input ~read ~word ~path ~limit next =
+  match read ~path ~limit with
+  | Contents text -> next text
   | Too_large ->
-    input_refused
-      "build"
-      (Printf.sprintf
-         "the source is larger than %d bytes"
-         Parse.max_source_bytes)
+    input_refused "build" (Printf.sprintf "the %s is larger than %d bytes" word limit)
   | Unreadable reason ->
-    input_refused "build" ("cannot read the source: " ^ reason)
+    input_refused "build" (Printf.sprintf "cannot read the %s: %s" word reason)
+
+let build_source ~read ~source next =
+  build_input ~read ~word:"source" ~path:source ~limit:Parse.max_source_bytes next
+
+let build_file ~read ~source ~image ~listing =
+  build_source ~read ~source (fun text ->
+      compiled ~sources:[ source ] ~image ~listing
+        (Driver.program Driver.chosen ~path:source text))
+
+let build_app ~read ~manifest:path ~source ~image ~listing =
+  build_input ~read ~word:"manifest" ~path ~limit:Manifest.max_bytes (fun text ->
+      match Manifest.read text with
+      | Error reason -> input_refused "build" ("the manifest: " ^ reason)
+      | Ok manifest ->
+        build_source ~read ~source (fun text ->
+            compiled ~sources:[ path; source ] ~image ~listing
+              (Driver.app Driver.chosen ~manifest ~path:source text)))
 
 let outputs_overlap =
   refuse
-    "smlmc build: two of SOURCE, IMAGE and LISTING name the same file, \
+    "smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, \
      or one names another's .partial file\n"
 
 (* The words of a build: its one option, [--listing LISTING], at most once
@@ -233,8 +248,12 @@ let build ~read arguments =
     if spelled_twice (source :: image :: Option.to_list listing) then
       outputs_overlap
     else build_file ~read ~source ~image ~listing
+  | Some (listing, [ manifest; source; image ]) ->
+    if spelled_twice (manifest :: source :: image :: Option.to_list listing) then
+      outputs_overlap
+    else build_app ~read ~manifest ~source ~image ~listing
   | Some _ | None ->
-    refuse "usage: smlmc build [--listing LISTING] SOURCE IMAGE\n"
+    refuse "usage: smlmc build [--listing LISTING] [MANIFEST] SOURCE IMAGE\n"
 
 let verifier_refused refusal =
   internal "build" ("the verifier refused the image: " ^ refusal)

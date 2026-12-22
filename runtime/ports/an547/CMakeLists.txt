@@ -90,6 +90,23 @@ endforeach()
 smlm_an547_firmware(an547_reset test_reset.c)
 smlm_an547_test(an547_reset 0)
 
+# A compiled program with heap data, the image of bench/richards, which the
+# Makefile builds with smlmc and names in SMLM_RICHARDS_IMAGE: loaded, run by
+# the engine, and held to the count of packets the benchmark defines.
+set(SMLM_RICHARDS_IMAGE "" CACHE FILEPATH "the image of bench/richards")
+if(NOT EXISTS "${SMLM_RICHARDS_IMAGE}")
+	message(FATAL_ERROR "The app test loads the image of bench/richards: set "
+	    "SMLM_RICHARDS_IMAGE to it (make check C=qemu builds it)")
+endif()
+smlm_an547_firmware(an547_app test_app.c)
+target_include_directories(an547_app PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(an547_app PRIVATE smlm_tables)
+target_compile_definitions(an547_app PRIVATE SMLM_AN547_RESULT=23246u
+    SMLM_AN547_IMAGE="${SMLM_RICHARDS_IMAGE}")
+set_source_files_properties(test_app.c PROPERTIES
+    OBJECT_DEPENDS ${SMLM_RICHARDS_IMAGE})
+smlm_an547_test(an547_app 0)
+
 # The scripted mode: one firmware per schedule of ports/scripted/schedules/,
 # which test_script.c links in by #embed, each replayed under QEMU and by
 # smlm of this host, whose traces script_check.rb compares byte for byte.  The

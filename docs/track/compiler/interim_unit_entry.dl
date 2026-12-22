@@ -7,7 +7,9 @@ item(id: :interim_unit_entry, title: "The app's entry is a unit function until p
     classes exist, Mono.program accepts as an entry a top-level fun of type `unit -> t` whose group
     quantifies no variable, and the differential harness of M4.8 reads t back as the words
     the entry frame returns. Replace with the entry type of design 12 (argument and mailbox,
-    returning unit) when M8.3e gives the entries their type; the lookup stays. Until then `smlmc build SOURCE FUNCTIONS CODE`
-    takes the source in place of the manifest and `main` as the one entry (Driver.entry).
+    returning unit) when M8.3e gives the entries their type; the lookup stays. A manifest names the
+    entry (Driver.app); its function is of that type too, and what it returns is dropped.
+    `smlmc build SOURCE IMAGE` without a manifest takes `main` (Driver.entry) and writes an
+    image with no process class, for the private runners.
     """).
 }

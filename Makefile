@@ -231,11 +231,15 @@ stage-smlmc:
 # compiler/test/layout_facts/ with its shape section, which smlm-verify
 # admits, and with a fault seeded in it, which it refuses
 # (compiler/test/layout_facts/admitted.rb).
+# Then the programs of compiler/test/end_to_end/apps.rb, built with their
+# manifests and run through smlm_load, compared with the private runner.
 check-end-to-end: stage-smlmc
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' \
 	  compiler/test/end_to_end/root_map_fault.exe \
 	  compiler/test/layout_facts/shape_image.exe
+	$(CMAKE) --build '$(BUILD)/runtime/plain' --target \
+	    smlm engine_runner engine_runner_collects bench_runner_switch
 	$(RUBY) compiler/test/end_to_end/run.rb '$(abspath $(BUILD))/bin/smlmc' \
 	    '$(abspath $(BUILD))/bin/smlm-verify' \
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/end_to_end/root_map_fault.exe' \
@@ -244,6 +248,8 @@ check-end-to-end: stage-smlmc
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/layout_facts/shape_image.exe' \
 	    '$(abspath $(BUILD))/bin/smlm-verify' compiler/test/layout_facts \
 	    '$(abspath $(BUILD))/shape-images'
+	$(RUBY) compiler/test/end_to_end/apps.rb '$(abspath $(BUILD))/bin/smlmc' \
+	    '$(BUILD)/runtime/plain' bench '$(abspath $(BUILD))/apps'
 
 # The differential test: the generator's programs on the
 # evaluator and, compiled, on the differential test runner of the plain
@@ -330,9 +336,19 @@ check-qemu:
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-qemu: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded' >&2; exit 2; }
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/an547-host' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DSMLM_RUBY:STRING=$(RUBY)'
-	$(CMAKE) --build '$(BUILD)/runtime/an547-host' --target smlm
+	$(CMAKE) --build '$(BUILD)/runtime/an547-host' --target smlm smlm-verify
+	mkdir -p '$(abspath $(BUILD))/qemu-app'
+	RUBY='$(RUBY)' $(DUNE) build --root . \
+	  --build-dir '$(abspath $(BUILD))/compiler' compiler/bin/smlmc.exe
+	cp -f '$(abspath $(BUILD))/compiler/default/compiler/bin/smlmc.exe' \
+	    '$(abspath $(BUILD))/qemu-app/smlmc'
+	cp -f '$(BUILD)/runtime/an547-host/smlm-verify' \
+	    '$(abspath $(BUILD))/qemu-app/smlm-verify'
+	'$(abspath $(BUILD))/qemu-app/smlmc' build bench/richards/app.toml \
+	    bench/richards/richards.sml '$(abspath $(BUILD))/qemu-app/richards.img'
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/an547' -G Ninja \
 	    '-DSMLM_HOST_SMLM=$(abspath $(BUILD))/runtime/an547-host/smlm' \
+	    '-DSMLM_RICHARDS_IMAGE=$(abspath $(BUILD))/qemu-app/richards.img' \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=an547 \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/an547/toolchain.cmake)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)' \
