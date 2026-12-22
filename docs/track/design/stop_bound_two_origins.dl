@@ -1,0 +1,13 @@
+item(id: :stop_bound_two_origins, title: "A board's stop bound is counted from two origins: the request in design 16, the deadline in design 25", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 16 ("Converting work into service bounds") builds a board's stop bound from the
+    moment a stop request becomes visible: P + POLL x R + B + E. Design 25 builds a figure from
+    the deadline, with the timer's delta, the masked intervals and the handler before the
+    request, and names the longest step. If they are two figures, each needs its own name, and
+    the one from the deadline is the whole request-to-return bound plus the board's delay before
+    the request; neither is the p99 from input to handler that design 16 also asks of a board.
+    Found by records:reviews/2026-12-22-cheap-polls-design-astra-high.md, finding 12, which
+    its reviewer marks as unsure.
+    """).
+}

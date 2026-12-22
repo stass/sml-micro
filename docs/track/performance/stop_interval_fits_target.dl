@@ -41,6 +41,8 @@ item(id: :stop_interval_fits_target, title: "Each board's stop bound and p99 lat
     With polls in place (design 11, "Windows") Q is in no term of a stop bound. Plan rows A1.5c
     and N1.5c measure the benchmark set under the engine at POLL 16 to 128 and Q 128 to 512 on
     the Alif DevKit and the nRF54L15, with the share of cycles that draws and ends of turns
-    take, and M2.15 sets POLL, Q and the two shares from those records.
+    take, and M2.14 sets POLL, Q and the two shares from those records. The two figures act on
+    each other (a turn that fits one window draws nothing), so the pair is measured again on
+    each board. The RP2040 has no such row; its records enter the pair when one measures it.
     """).
 }
