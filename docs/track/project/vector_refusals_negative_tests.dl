@@ -10,7 +10,7 @@ item(id: :vector_refusals_negative_tests, title: "Each refusal around vectors ne
     Vector.tabulate or Vector.fromList (done: test_eval "arrays at build time").
     M6 (M6.8b): a vector of local values built by Vector.tabulateIn or fromListIn, with rule 6's
     diagnostic.
-    M8 (M8.5): a message type holding a vector whose element holds an object (bytes vector, a
+    M8 (M8.5a): a message type holding a vector whose element holds an object (bytes vector, a
     vector of a boxed datatype), naming the bound of eight objects; a u16 vector accepted.
     If the owner refuses the literal or the monomorphic structures
     (vector_literal_and_mono_vectors): #[ naming vector [...], and Word8Vector, IntVector and the

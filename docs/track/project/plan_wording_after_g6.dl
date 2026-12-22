@@ -1,4 +1,5 @@
 item(id: :plan_wording_after_g6, title: "Plan item M8.7 names origin and missed, which G6 removes", severity: :low) {
+  closed(as: :done, note: "Plan M8.5 is split into M8.5a to M8.5g around one engine codec over descriptors; M8.7 names the receiveFrom forms and reply targets, M8.8 the end kind, M8.11 serveFrom. No row states a message width: it is spec/codec's bound.").
   needs(on: :g6_messaging).
   tag(name: :design).
   body(text: """
