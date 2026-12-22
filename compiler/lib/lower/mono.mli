@@ -147,15 +147,15 @@ val program :
     parameters on to itself calls the instance it stands in.  Every other
     call, and every call of the program as written, gives values. *)
 
-(** Whether a build has the program with functions as code beside the
-    program as written, or, as its off switch, the program as written
-    alone. *)
-type switch = Give_code | Keep_closures
-
 (** The two bounds on what that adds: the most calls that give one function
     code at one leaf sequence for its type variables, and the most leaves
     one code captures. *)
 type figures = { versions : int; leaves : int }
+
+(** Whether a build has the program with functions as code beside the
+    program as written, within the bounds it names, or, as its off switch,
+    the program as written alone. *)
+type switch = Give_code of figures | Keep_closures
 
 val chosen_figures : figures
 

@@ -471,9 +471,9 @@ let max_constant_nodes = 65_536
 
 type binder = Captures.binder = Known_function | Polymorphic_value | Value
 
-type switch = Give_code | Keep_closures
-
 type figures = { versions : int; leaves : int }
+
+type switch = Give_code of figures | Keep_closures
 
 let chosen_figures = { versions = 16; leaves = 8 }
 

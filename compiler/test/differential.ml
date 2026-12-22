@@ -4496,7 +4496,7 @@ let expect_stop runner name program options expected =
   match Driver.program options ~path:"stop.sml" program with
   | Error (Refused why) -> fail "a stop %s is refused: %s" name (String.concat "; " why)
   | Error (Internal why) -> fail "a stop %s, internal error: %s" name why
-  | Ok compiled when options.closures = Give_code && not (Driver.gives_code compiled) ->
+  | Ok compiled when options.closures <> Keep_closures && not (Driver.gives_code compiled) ->
       fail "a stop %s: no function is given as code" name
   | Ok compiled -> (
       match stop_shown compiled (snd (run_vm_working runner compiled)) with
@@ -4513,7 +4513,7 @@ let stops_hold runner =
   let copied : Driver.options = { as_written with calls = Copy_calls generous } in
   List.iter (built_with [ copied ]) stopping_programs;
   List.iter
-    (built_with [ snd code_alone; { copied with closures = Give_code } ])
+    (built_with [ snd code_alone; { copied with closures = Give_code Mono.chosen_figures } ])
     stopping_codes
 
 (* The counting test of copies for calls: a callee of one operation called
@@ -4611,7 +4611,7 @@ let code_and_copies runner =
         [
           ("functions as code", snd code_alone, code);
           ("copies", copied, copies);
-          ("both", { copied with closures = Give_code }, both);
+          ("both", { copied with closures = Give_code Mono.chosen_figures }, both);
         ])
     programs
 
@@ -5277,13 +5277,13 @@ let closure_counts_hold runner =
   in
   expect "a function that gives itself a fn" gives_itself
     { built = 4; captures = [ (1, 1); (2, 3) ]; calls = 4; bounces = 0 };
-  expect ~closures:Give_code "a function that gives itself a fn, with functions as code"
-    gives_itself
+  expect ~closures:(Give_code Mono.chosen_figures)
+    "a function that gives itself a fn, with functions as code" gives_itself
     { built = 3; captures = [ (2, 3) ]; calls = 3; bounces = 0 };
   List.iter
     (fun (name, text, as_written) ->
       expect name text as_written;
-      expect ~closures:Give_code (name ^ ", with functions as code") text
+      expect ~closures:(Give_code Mono.chosen_figures) (name ^ ", with functions as code") text
         { built = 0; captures = []; calls = 0; bounces = 0 })
     [
       ( "a fn given to a loop",

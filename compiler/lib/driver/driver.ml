@@ -83,7 +83,7 @@ let chosen =
     field_loads = Sink;
     coalescing = Coalesce;
     bit_tests = Shared;
-    closures = Give_code;
+    closures = Give_code Mono.chosen_figures;
     branches = Compare_and_branch;
     additions = Add_constant;
     calls = Copy_calls Inlining.chosen_figures;
@@ -334,13 +334,13 @@ let source options names mono accepted =
       Inlining.reached (raised options names layout (Locality_check.program accepted));
   }
 
-(* The program with functions as code, made from the program as written
-   [mono]: its instances, and its names with the authority to lower it. *)
-let with_functions_as_code expansion mono =
+(* The program with functions as code within [figures], made from the program
+   as written [mono]: its instances, and its names with the authority to lower it. *)
+let with_functions_as_code figures expansion mono =
   let names, authority = Core_name.program_names () in
   let coded =
     settled
-      (Mono.with_code names Mono.chosen_figures
+      (Mono.with_code names figures
          ~expanded:(Combinator_expansion.expands expansion)
          mono)
   in
@@ -359,7 +359,7 @@ let first_build options expansion ~written coded =
     match coded with
     | Some (Error texts) -> refuse_each texts
     | Some (Ok (names, authority, mono)) when Mono.gives_code mono ->
-        (source options names mono (lowered authority expansion mono), Mono.Give_code)
+        (source options names mono (lowered authority expansion mono), options.closures)
     | Some (Ok _) | None -> (Lazy.force written, Keep_closures)
   in
   let core, report = Inlining.program options.calls kept.names kept.layout kept.core in
@@ -440,7 +440,8 @@ let compiled options ~entry ~classes ~path text =
   let coded =
     match options.closures with
     | Keep_closures -> None
-    | Give_code -> Some (unless_refused (fun () -> with_functions_as_code expansion mono))
+    | Give_code figures ->
+        Some (unless_refused (fun () -> with_functions_as_code figures expansion mono))
   in
   let first = unless_refused (fun () -> first_build options expansion ~written coded) in
   let run ~refused build from =
@@ -462,7 +463,7 @@ let compiled options ~entry ~classes ~path text =
       shapes = shape_section emitted shapes;
       constants = Emit.constant_bytes layout constants;
       classes;
-      gives_code = build.closures = Give_code;
+      gives_code = build.closures <> Keep_closures;
       choices = choices_of options coded first ~refused;
     }
   in

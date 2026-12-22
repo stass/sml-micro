@@ -1239,7 +1239,7 @@ fun ap.6 (k.45 : int ref) : (int) =
 
 (* The builds of a program. *)
 
-let given = { Driver.chosen with closures = Give_code }
+let given = { Driver.chosen with closures = Give_code Mono.chosen_figures }
 let kept = { Driver.chosen with closures = Keep_closures }
 
 (* Inlining's figures at which every callee it may copy is copied. *)

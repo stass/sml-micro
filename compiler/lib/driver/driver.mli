@@ -86,8 +86,8 @@ type options = {
 
 (** The compiler's choice of each option: [Search_tree], [Chained],
     [Merge_equal], [Raise], [All], [Fold], [Sink], [Coalesce], [Shared],
-    [Give_code], [Compare_and_branch], [Add_constant] and [Copy_calls] at
-    [Inlining.chosen_figures]. *)
+    [Give_code] at [Mono.chosen_figures], [Compare_and_branch],
+    [Add_constant] and [Copy_calls] at [Inlining.chosen_figures]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled
