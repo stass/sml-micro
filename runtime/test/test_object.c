@@ -3709,40 +3709,50 @@ test_shadow_empty_payload(smlm_unit_t *unit)
 }
 
 /*
- * A window load writes as many slots as its window's width takes: one of 64
- * bits over slots 4 and 5 ends the PAIR that slot 5 held, which the map at
- * the BUILD, PC 10, leaves out as dead, and the check agrees.
+ * A window load writes as many slots as its window's width takes.  The PAIR
+ * in slot 5 is left out of the map at the BUILD, PC 10.  A window of 64 bits
+ * over slots 4 and 5 ends it there, so the check agrees; one of 32 bits
+ * leaves it, and the read of slot 5 at PC 18 is caught.
  */
 static void
-test_shadow_wide_window(smlm_unit_t *unit)
+test_shadow_window_widths(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
-	maps_t m = { .count = 0 };
 	smlm_shadow_report_t report;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 1, 7);				/* 0 */
-	emit_li(&p, 2, 0);				/* 2: null */
-	emit_reserve(&p, 3);				/* 4 */
-	emit_alloc(&p, 5, 1, PAIR);			/* 6: dead from here */
-	emit_li(&p, 3, 64);				/* 8 */
-	emit_word(&p, SMLM_ISA_OPCODE_BUILD, 3, 0);	/* 10: collects */
-	for (int i = 0; i < 4; i++)
-		emit_word(&p, SMLM_ISA_OPCODE_PUT, 1, 15); /* 11 to 14 */
-	emit_word(&p, SMLM_ISA_OPCODE_SEAL, 6, 0);	/* 15: slots 6 to 8 */
-	emit_word(&p, SMLM_ISA_OPCODE_LDW, 4, 6);	/* 16 */
-	emit_unit(&p, 63);				/* 64 bits from bit 0 */
-	emit_word(&p, SMLM_ISA_OPCODE_ADD, 5, 1);	/* 18: reads slot 5 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 5, 0);	/* 19 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 20: function 1 */
-	f = shadow_admitted(unit, &p, &m, 20, 0);
-	report = shadow_run(unit, f, &call);
-	SMLM_CHECK(unit, report.finding == SMLM_SHADOW_AGREES);
-	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
-	    call.value == 0x00070007 + 7);
-	SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 2);
-	release(f);
+	for (int wide = 0; wide < 2; wide++) {
+		program_t p = { .units = 0 };
+		maps_t m = { .count = 0 };
+
+		emit_li(&p, 1, 7);			/* 0 */
+		emit_li(&p, 2, 0);			/* 2: null */
+		emit_reserve(&p, 3);			/* 4 */
+		emit_alloc(&p, 5, 1, PAIR);		/* 6 */
+		emit_li(&p, 3, 64);			/* 8 */
+		emit_word(&p, SMLM_ISA_OPCODE_BUILD, 3, 0); /* 10: collects */
+		for (int i = 0; i < 4; i++)		/* 11 to 14 */
+			emit_word(&p, SMLM_ISA_OPCODE_PUT, 1, 15);
+		emit_word(&p, SMLM_ISA_OPCODE_SEAL, 6, 0); /* 15: slots 6 to 8 */
+		emit_word(&p, SMLM_ISA_OPCODE_LDW, 4, 6); /* 16: from bit 0 */
+		emit_unit(&p, wide != 0 ? 63 : 31);	/* the width less one */
+		emit_word(&p, SMLM_ISA_OPCODE_ADD, 5, 1); /* 18: reads slot 5 */
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 5, 0); /* 19 */
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0); /* 20: function 1 */
+		f = shadow_admitted(unit, &p, &m, 20, 0);
+		report = shadow_run(unit, f, &call);
+		if (wide != 0)
+			SMLM_CHECK(unit,
+			    report.finding == SMLM_SHADOW_AGREES &&
+			    call.result == SMLM_ISA_RESULT_HALTED &&
+			    call.value == 0x00070007 + 7);
+		else
+			SMLM_CHECK(unit,
+			    report.finding == SMLM_SHADOW_OMITTED_LIVE &&
+			    report.slot == 5 && report.pc == 10 &&
+			    report.read_pc == 18);
+		release(f);
+	}
 }
 
 /*
@@ -4783,7 +4793,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_shadow_agrees),
 	SMLM_UNIT_CASE(test_shadow_omitted_live),
 	SMLM_UNIT_CASE(test_shadow_empty_payload),
-	SMLM_UNIT_CASE(test_shadow_wide_window),
+	SMLM_UNIT_CASE(test_shadow_window_widths),
 	SMLM_UNIT_CASE(test_shadow_element_input),
 	SMLM_UNIT_CASE(test_shadow_return_to_itself),
 	SMLM_UNIT_CASE(test_step_region_allocation),

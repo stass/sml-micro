@@ -13,5 +13,10 @@ item(id: :shadow_check_gaps, title: "Smaller gaps of the root-map check: self-ta
     to load.h and use them from both. (4) The seeded build test_object_seed_shadow_forgets passes
     on any failing check of test_shadow_agrees; pin it to the LISTED_SCALAR finding at PC 13,
     slot 3.
+    (5) Which operand roles span more slots than their row says (an element, a creation's
+    inputs, a window's value, a moved run) is a list in commit(), so a new role of that kind
+    is counted by its row: too few reads hide an omitted root, too few writes report a false
+    one, as wide window loads did. Fix: the operand row of spec/isa states that its span is
+    derived, and commit() fails on such a role it does not handle.
     """).
 }
