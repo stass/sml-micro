@@ -348,9 +348,25 @@ out:
  * constants, read by few steps and most only on a fault, are read in
  * place in *home, so no step function holds them across its step; the
  * function that ends the call writes the rest back into *home.
+ *
+ * Where the compiler has it for the target (SMLM_TAIL_PRESERVE_NONE,
+ * runtime/cmake/dispatch.cmake), a step function has the preserve_none
+ * convention: it keeps no general register for its caller but the frame
+ * pointer (and on arm64 the link register), so a step that needs many
+ * registers, or whose rare side calls a helper, pays for no saves on its
+ * common path.  The convention is part of this type, so a call through a
+ * table has it, a definition takes it from its declaration, and the
+ * compiler refuses a musttail between two conventions.  tail_call() is the
+ * one caller from outside.
  */
+#ifdef SMLM_TAIL_PRESERVE_NONE
+#define	TAIL_CONVENTION	[[clang::preserve_none]]
+#else
+#define	TAIL_CONVENTION
+#endif
+
 typedef smlm_step_next_t smlm_tail_t(smlm_home_t *home, const uint8_t *code,
-    uint32_t *slots, uint32_t pc, uint32_t left);
+    uint32_t *slots, uint32_t pc, uint32_t left) TAIL_CONVENTION;
 
 #define	TAIL_PARAMS							\
 	smlm_home_t *home, const uint8_t *code, uint32_t *slots,	\
@@ -535,7 +551,15 @@ tail_no_opcode(TAIL_PARAMS)
 	__builtin_trap();
 }
 
-static smlm_step_next_t
+/*
+ * The way into the step functions, with the target's own convention: it
+ * saves the registers that its caller expects kept and the steps do not
+ * keep.  Never inlined, because clang on arm64 (seen with 22 and 23) does
+ * not save the base pointer of a caller that has one (interpret() under
+ * AddressSanitizer) around a call of a preserve_none function, and the
+ * steps overwrite it.
+ */
+[[gnu::noinline]] static smlm_step_next_t
 tail_call(smlm_home_t *home)
 {
 	const smlm_hot_t *h = &home->hot;
@@ -546,6 +570,7 @@ tail_call(smlm_home_t *home)
 	return (tail_check_point(home, h->code, h->slots, h->pc, h->left));
 }
 
+#undef TAIL_CONVENTION
 #undef TAIL_PARAMS
 #undef TAIL_DECLARE
 #undef TAIL_PER_STEP_ENTRY

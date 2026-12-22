@@ -8,7 +8,10 @@
  * Whether the compiler builds the tail-call dispatch strategy of
  * runtime/src/interp.c for the target: step functions of its signature
  * that end with a call marked musttail through a table of them, which the
- * compiler must turn into a jump or refuse.
+ * compiler must turn into a jump or refuse.  With SMLM_TAIL_PRESERVE_NONE
+ * defined, whether it builds them under the preserve_none calling
+ * convention: a compiler that lacks the convention for the target warns
+ * that it ignores the attribute, an error under the runtime's flags.
  */
 
 #include <stdint.h>
@@ -19,8 +22,14 @@ struct smlm_probe {
 	uint32_t	sum;
 };
 
+#ifdef SMLM_TAIL_PRESERVE_NONE
+#define	TAIL_CONVENTION	[[clang::preserve_none]]
+#else
+#define	TAIL_CONVENTION
+#endif
+
 typedef uint32_t smlm_probe_step_t(smlm_probe_t *home, const uint8_t *code,
-    uint32_t *slots, uint32_t pc, uint32_t left);
+    uint32_t *slots, uint32_t pc, uint32_t left) TAIL_CONVENTION;
 
 static smlm_probe_step_t add;
 static smlm_probe_step_t stop;

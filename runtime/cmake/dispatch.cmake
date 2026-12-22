@@ -25,27 +25,23 @@ set_property(CACHE SMLM_DISPATCH PROPERTY STRINGS ${SMLM_DISPATCH_STRATEGIES})
 
 set(smlm_platform "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
 
-# Sets result to whether the compiler builds strategy for the target.  A
-# function, so that the probe's target type does not replace a toolchain
-# file's.
-function(smlm_dispatch_offered strategy result)
-	if(strategy STREQUAL "switch")
-		set(${result} TRUE PARENT_SCOPE)
-		return()
-	endif()
+# Sets result to whether the compiler builds the probe of strategy for the
+# target, with any further definitions given; try_compile sets it, in the
+# cache.  A function, so that the probe's target type does not replace a
+# toolchain file's.
+function(smlm_dispatch_probe strategy result)
 	set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-	try_compile(smlm_dispatch_${strategy}_builds
-	    ${CMAKE_CURRENT_BINARY_DIR}/dispatch_${strategy}_probe
+	try_compile(${result}
+	    ${CMAKE_CURRENT_BINARY_DIR}/${result}
 	    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/dispatch_${strategy}_probe.c
 	    COMPILE_DEFINITIONS ${SMLM_C_STANDARD} ${SMLM_FREESTANDING}
-	    ${SMLM_WARNINGS})
-	set(${result} ${smlm_dispatch_${strategy}_builds} PARENT_SCOPE)
+	    ${SMLM_WARNINGS} ${ARGN})
 endfunction()
 
-set(smlm_dispatch_offered)
-foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
-	smlm_dispatch_offered(${strategy} offered)
-	if(offered)
+set(smlm_dispatch_offered switch)
+foreach(strategy goto tail)
+	smlm_dispatch_probe(${strategy} smlm_dispatch_${strategy}_builds)
+	if(smlm_dispatch_${strategy}_builds)
 		list(APPEND smlm_dispatch_offered ${strategy})
 	endif()
 endforeach()
@@ -67,6 +63,19 @@ if(SMLM_HOST_TESTS AND NOT smlm_dispatch_offered STREQUAL
 	message(FATAL_ERROR "The host tests compile every dispatch strategy, "
 	    "and ${CMAKE_C_COMPILER} builds only ${offered_text} for "
 	    "${smlm_platform}")
+endif()
+
+# The step functions of the tail-call strategy use the preserve_none calling
+# convention where the compiler has it for the target, and the target's own
+# elsewhere.  Every build of the interpreter gets the definition, whichever
+# strategy it compiles.
+set(SMLM_TAIL_DEFINITION)
+if("tail" IN_LIST smlm_dispatch_offered)
+	smlm_dispatch_probe(tail smlm_tail_preserve_none_builds
+	    -DSMLM_TAIL_PRESERVE_NONE)
+	if(smlm_tail_preserve_none_builds)
+		set(SMLM_TAIL_DEFINITION SMLM_TAIL_PRESERVE_NONE)
+	endif()
 endif()
 
 string(TOUPPER "${SMLM_DISPATCH}" smlm_dispatch_upper)

@@ -2222,7 +2222,11 @@ each test's comment names its seed).
   labels as values cannot be inlined, so one function holds both
   payments), `tail_call` (step functions `tail_<payment>_<mnemonic>`
   ending in `[[clang::musttail]]` through a table per payment; slots, PC, fuel,
-  code in arguments); hot state `smlm_hot_t` (steps.h) = what steps change +
+  code in arguments; `[[clang::preserve_none]]` where `dispatch.cmake`'s second
+  compile of `dispatch_tail_probe.c` finds it (x86-64, arm64; build definition
+  `SMLM_TAIL_PRESERVE_NONE`, a compile of `interp.c` by hand must pass it);
+  `tail_call()` `noinline`: clang on arm64 (seen w/ 22, 23) loses a caller's
+  base pointer across such a call); hot state `smlm_hot_t` (steps.h) = what steps change +
   const `call` pointer to the call's constants (`smlm_call_constants_t`:
   process, objects, advances, function table), which live as a const member of `smlm_home_t`
   in `interpret()`'s frame and are read in place, never copied; every

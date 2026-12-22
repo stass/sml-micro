@@ -228,7 +228,8 @@ function(smlm_runtime_archive name)
 	target_include_directories(${name} PUBLIC ${PROJECT_SOURCE_DIR}/include)
 	target_link_libraries(${name} PRIVATE smlm_tables)
 	target_compile_options(${name} PRIVATE ${SMLM_FREESTANDING})
-	target_compile_definitions(${name} PRIVATE ${ARGN})
+	target_compile_definitions(${name} PRIVATE ${ARGN}
+	    ${SMLM_TAIL_DEFINITION})
 endfunction()
 smlm_runtime_archive(smlmicro ${SMLM_DISPATCH_DEFINITION})
 

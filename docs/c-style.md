@@ -46,7 +46,9 @@ Imported code keeps upstream style. No formatter.
   RT. Labels as values + computed goto (GNU extensions;
   `-Wgnu-label-as-value` silenced by a
   `#pragma clang diagnostic` around the one function using them) and
-  `[[clang::musttail]]`: only in the interpreter's dispatch strategies
+  `[[clang::musttail]]` w/ `[[clang::preserve_none]]` (x86-64, arm64;
+  every function of that convention `static`, its one ordinary caller
+  `noinline`): only in the interpreter's dispatch strategies
   (design 9), which configure probes per target. A label table is
   `static const`, never written (link check `static_state`).
   `[[clang::likely]]`: only on a branch every step runs, where the
