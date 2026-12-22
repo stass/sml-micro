@@ -53,19 +53,26 @@ smlm_alif_hp_test_fail(smlm_alif_hp_run_t *run, const char *what,
 	smlm_alif_hp_run_end(run, SMLM_RUN_RESULT_FAILED, 0);
 }
 
-smlm_engine_t *
-smlm_alif_hp_test_engine(smlm_alif_hp_run_t *run)
+smlm_err
+smlm_alif_hp_test_init(smlm_engine_t **out, const smlm_config_t *config)
 {
 	alignas(SMLM_ARENA_ALIGN) static uint8_t normal[64 * 1024];
-	static smlm_engine_t *engine;
 	const smlm_arena_t arenas[] = {
 		{ normal, sizeof normal, SMLM_MEMORY_NORMAL },
 	};
+
+	return (smlm_alif_hp_init(out, arenas, 1, config));
+}
+
+smlm_engine_t *
+smlm_alif_hp_test_engine(smlm_alif_hp_run_t *run)
+{
+	static smlm_engine_t *engine;
 	smlm_err err;
 
 	if (engine != NULL)
 		return (engine);
-	err = smlm_alif_hp_init(&engine, arenas, 1,
+	err = smlm_alif_hp_test_init(&engine,
 	    &(const smlm_config_t){ .apps = 1 });
 	if (err != SMLM_OK)
 		smlm_alif_hp_test_fail(run, "engine refused", (uint32_t)err);

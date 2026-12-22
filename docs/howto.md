@@ -2799,6 +2799,15 @@ Run from repo root.
   `an547/qemu_run.rb --machine NAME`. Unaligned multi-byte access:
   `-Wcast-align` refuses byte->word casts; through `void *` only UBSan
   (sanitize build) or the M0+ itself catches it.
+* M-profile ports' shared tests (`runtime/ports/arm-m/port_test.h` = the
+  contract both ways, `port_test.c` report lines, `test_loop.c` doorbell +
+  idle + host loop, `test_post.c` posting): each port gives its side in
+  `port_test_<port>.c` (its functions, a device that interrupts, the
+  sources an init must refuse, its firmware's entry) -> firmware
+  `an547_{loop,post}`, `nrf54l15_{loop,post}`, `alif_hp_{loop,post}`. A
+  change there -> `make check C=qemu`, both boards' builds, and both board
+  suites. HP device = SysTick (own table via
+  `SMLM_ALIF_HP_NOT_SYSTICK_VECTORS`).
 * Alif DevKit HP build (`runtime/ports/alif-hp/`, Cortex-M55-HP of the
   E3 part): `make check C=alif-hp BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE
   root>` (needs CMSIS-Core from `make fetch`). Runtime archive w/
@@ -2827,7 +2836,8 @@ Run from repo root.
   over three channel calls `test_timer.c` models on the host:
   `ctest -R alif_hp_timer` in `BUILD/runtime/plain`. Clock on
   the board: `utimer.c` (channel 0 driver), `clock.c` (clock, alarm,
-  compare's handler, `smlm_alif_hp_init`, doorbell, idle). Startup leaves
+  compare's handler, `smlm_alif_hp_init`, `_post`, `_quiesce` (the clock
+  keeps running), doorbell, idle). Startup leaves
   interrupts masked, timer + UART stopped; firmware calls
   `smlm_alif_hp_clock_start(TIME)` before `run_begin` (else no ready
   line), then unmasks. Port seeds = library variants `smlm_alif_hp_seed_*`
@@ -3012,7 +3022,7 @@ Run from repo root.
   `nrf54l15_{grtc,dma}_{plain,SEED_*}` (`smlm_nrf54l15_host_test`) from
   `ports/nrf54l15/host_tests.cmake`, which `runtime/CMakeLists.txt` globs
   as `ports/*/host_tests.cmake` in the host build (check-runtime). Board
-  firmware `test_port.c` (`clock`, `loop`, `post`, `quiet`; seeds
+  firmware `test_port.c` (`clock`, `quiet`; seeds
   `nrf54l15_seed_{high_first,cut_time,keep_receive}`), linked w/ `smlmicro` +
   `smlm_tables`. Trap: a test that arms a passed time in a loop hides the
   high-half-first seed (the second arming enables the first's low half):

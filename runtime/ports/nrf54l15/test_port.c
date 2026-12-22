@@ -5,7 +5,7 @@
  */
 
 /*
- * The test firmware of the nRF54L15 port's time and host loop, one case
+ * The test firmware of the nRF54L15 port's time and quiescence, one case
  * per build (SMLM_NRF54L15_CASE_<name>), each run after the runner's start
  * line inside its result block, over an engine with nothing loaded:
  *
@@ -16,9 +16,6 @@
  *          early; a time at or above 2^52, a distant time whose low 52
  *          bits have passed, and SMLM_NEVER never fire; a firing between
  *          runs costs one run; the port holds one engine;
- *   loop   the doorbell and the idle (idle.c), and a host loop built from
- *          them, with the GRTC's device channel playing a device;
- *   post   posting from the device's handler through the port;
  *   quiet  quiescence at a re-entry of the reset path: a first life leaves
  *          the device's compare pending, a receive and a transmit
  *          running, and enters the reset path again; the second life
@@ -36,24 +33,15 @@
 
 #include "nrf54l15.h"
 #include "smlmicro.h"
-#if !defined(SMLM_NRF54L15_CASE_clock)
-#include "test_device.h"
-#endif
-#if defined(SMLM_NRF54L15_CASE_post)
-#include "engine.h"
-#include "ring.h"
-#endif
 #if defined(SMLM_NRF54L15_CASE_quiet)
 #include "nrf.h"
 #include "nrf54l15_grtc.h"
+#include "test_device.h"
 #endif
 
 enum {
 	MS = SMLM_NRF54L15_TICK_HZ / 1000,
 	NEVER_BOUND = 100 * MS,
-	RECORDS = 4,
-	KIND = 0x5e,
-	EVENTS = 3,
 };
 
 /* Writes "name: what value" as the test's own line; returns false. */
@@ -368,292 +356,6 @@ run_case(void)
 	ok &= test_report("stale_firing_costs_one_run",
 	    test_stale_firing_costs_one_run());
 	smlm_nrf54l15_quiesce();
-	return (ok);
-}
-
-#elif defined(SMLM_NRF54L15_CASE_loop)
-
-/* Device events the handler recorded; those the loop handled. */
-static _Atomic uint32_t events;
-static uint32_t handled;
-static uint32_t last;
-
-void
-smlm_nrf54l15_device_irq(void)
-{
-	if (!smlm_nrf54l15_device_fired())
-		return;
-	atomic_fetch_add_explicit(&events, 1, memory_order_relaxed);
-	smlm_nrf54l15_doorbell_ring();
-}
-
-/* An idle with nothing rung returns once wake has come, having slept. */
-static bool
-test_idle_until_wake(void)
-{
-	uint64_t wake = smlm_nrf54l15_now() + 2 * MS;
-	uint32_t sleeps = 0;
-
-	smlm_nrf54l15_doorbell_clear();
-	while (smlm_nrf54l15_now() < wake) {
-		smlm_nrf54l15_idle_until(wake);
-		sleeps++;
-	}
-	if (sleeps == 0 || sleeps > 100)
-		return (test_fail("idle_until_wake", "sleeps", sleeps));
-	return (true);
-}
-
-/* A doorbell rung before the idle keeps it from sleeping at all. */
-static bool
-test_idle_rung_returns(void)
-{
-	smlm_nrf54l15_doorbell_clear();
-	smlm_nrf54l15_doorbell_ring();
-	smlm_nrf54l15_idle_until(SMLM_NEVER);
-	return (true);
-}
-
-/*
- * The race the idle closes: the device's interrupt arrives, masked, before
- * the idle sleeps with no wake time; the sleep ends at once, and the
- * handler runs once the mask is lifted.
- */
-static bool
-test_idle_closes_the_race(void)
-{
-	const char *name = "idle_closes_the_race";
-	uint32_t before = atomic_load_explicit(&events, memory_order_relaxed);
-
-	smlm_nrf54l15_doorbell_clear();
-	mask();
-	smlm_nrf54l15_device_at(smlm_nrf54l15_now());
-	smlm_nrf54l15_idle_until(SMLM_NEVER);
-	if (atomic_load_explicit(&events, memory_order_relaxed) != before) {
-		unmask();
-		return (test_fail(name, "handler ran while masked", 0));
-	}
-	unmask();
-	if (atomic_load_explicit(&events, memory_order_relaxed) != before + 1)
-		return (test_fail(name, "handler did not run after the mask",
-		    0));
-	return (true);
-}
-
-/* The firmware's work: one device event handled, the next requested. */
-static bool
-firmware_work(void)
-{
-	if (handled == atomic_load_explicit(&events, memory_order_relaxed))
-		return (false);
-	handled++;
-	if (handled < last)
-		smlm_nrf54l15_device_at(smlm_nrf54l15_now() + MS);
-	return (true);
-}
-
-/*
- * The host loop: clear, run a slice, do the firmware's work or sleep until
- * the run's wake time.  The engine has nothing to run, so every run returns
- * IDLE with no wake time, and only the device's doorbell wakes the loop.
- */
-static bool
-test_host_loop(void)
-{
-	const char *name = "host_loop";
-	uint32_t sleeps = 0;
-
-	handled = atomic_load_explicit(&events, memory_order_relaxed);
-	last = handled + EVENTS;
-	smlm_nrf54l15_device_at(smlm_nrf54l15_now() + MS);
-	while (handled < last) {
-		smlm_result_t result;
-
-		smlm_nrf54l15_doorbell_clear();
-		result = smlm_run(engine, 1000, smlm_nrf54l15_now() + MS);
-		if (result.reason != SMLM_RUN_IDLE)
-			return (test_fail(name, "run's reason",
-			    (uint32_t)result.reason));
-		if (firmware_work())
-			continue;
-		smlm_nrf54l15_idle_until(result.wake);
-		sleeps++;
-	}
-	if (sleeps < EVENTS)
-		return (test_fail(name, "sleeps", sleeps));
-	return (true);
-}
-
-static bool
-run_case(void)
-{
-	bool ok = true;
-
-	engine = test_engine(&(const smlm_config_t){ .apps = 1 });
-	if (engine == NULL)
-		return (false);
-	ok &= test_report("idle_until_wake", test_idle_until_wake());
-	ok &= test_report("idle_rung_returns", test_idle_rung_returns());
-	ok &= test_report("idle_closes_the_race", test_idle_closes_the_race());
-	ok &= test_report("host_loop", test_host_loop());
-	smlm_nrf54l15_device_off();
-	smlm_nrf54l15_quiesce();
-	return (ok);
-}
-
-#elif defined(SMLM_NRF54L15_CASE_post)
-
-/* The handler's entries and refused posts; only the handler writes them. */
-static _Atomic uint32_t fired;
-static _Atomic uint32_t refused;
-
-void
-smlm_nrf54l15_device_irq(void)
-{
-	uint32_t n = atomic_load_explicit(&fired, memory_order_relaxed);
-	const smlm_event_t event = { .kind = KIND, .value = n };
-
-	if (!smlm_nrf54l15_device_fired())
-		return;
-	atomic_store_explicit(&fired, n + 1, memory_order_relaxed);
-	if (!smlm_nrf54l15_post(0, &event))
-		atomic_fetch_add_explicit(&refused, 1, memory_order_relaxed);
-}
-
-/* The device fires once, now, and its handler has run on return. */
-static void
-device_fire(void)
-{
-	uint32_t before = atomic_load_explicit(&fired, memory_order_relaxed);
-
-	smlm_nrf54l15_device_at(0);
-	while (atomic_load_explicit(&fired, memory_order_relaxed) == before)
-		;
-}
-
-static smlm_ring_t *
-ring(void)
-{
-	return (smlm_engine_ring(engine, 0));
-}
-
-/* Before an engine, a post from the handler or the thread posts nothing. */
-static bool
-test_post_before_init(void)
-{
-	const char *name = "post_before_init";
-	const smlm_event_t event = { .kind = KIND };
-	uint32_t before = atomic_load_explicit(&refused, memory_order_relaxed);
-
-	device_fire();
-	smlm_nrf54l15_device_off();
-	if (atomic_load_explicit(&refused, memory_order_relaxed) != before + 1)
-		return (test_fail(name, "handler's post not refused", 0));
-	if (smlm_nrf54l15_post(0, &event))
-		return (test_fail(name, "thread's post accepted", 0));
-	return (true);
-}
-
-/* The port refuses to initialize over an enabled source. */
-static bool
-test_init_refuses_enabled_source(void)
-{
-	const smlm_config_t config = { .apps = 1 };
-	smlm_engine_t *e = NULL;
-	smlm_err err;
-
-	smlm_nrf54l15_device_at(SMLM_NEVER - 1);
-	err = smlm_nrf54l15_init(&e, NULL, 0, &config);
-	smlm_nrf54l15_device_off();
-	if (err != SMLM_ERR_PORT || e != NULL)
-		return (test_fail("init_refuses_enabled_source", "error",
-		    (uint32_t)err));
-	return (true);
-}
-
-/* A posted record is admitted only at the next run's observation. */
-static bool
-test_admitted_at_next_observation(void)
-{
-	const char *name = "admitted_at_next_observation";
-	uint32_t value = atomic_load_explicit(&fired, memory_order_relaxed);
-	smlm_event_t out;
-	smlm_result_t result;
-
-	device_fire();
-	if (smlm_ring_take(ring(), RECORDS, &out))
-		return (test_fail(name, "taken before an observation", 0));
-	result = smlm_run(engine, 1000, smlm_nrf54l15_now() + MS);
-	if (result.reason != SMLM_RUN_IDLE)
-		return (test_fail(name, "run's reason", (uint32_t)result.reason));
-	if (!smlm_ring_take(ring(), RECORDS, &out) || out.kind != KIND ||
-	    out.value != value)
-		return (test_fail(name, "record admitted", value));
-	if (smlm_ring_take(ring(), RECORDS, &out))
-		return (test_fail(name, "a second record", out.value));
-	return (true);
-}
-
-/* A full ring refuses the post and counts the loss, keeping the rest. */
-static bool
-test_full_ring_counts_loss(void)
-{
-	const char *name = "full_ring_counts_loss";
-	uint32_t before = atomic_load_explicit(&refused, memory_order_relaxed);
-	uint32_t first = atomic_load_explicit(&fired, memory_order_relaxed);
-	smlm_event_t out;
-
-	for (uint32_t i = 0; i <= RECORDS; i++)
-		device_fire();
-	if (atomic_load_explicit(&refused, memory_order_relaxed) != before + 1)
-		return (test_fail(name, "refused posts",
-		    atomic_load_explicit(&refused, memory_order_relaxed) -
-		    before));
-	if (smlm_ring_lost(ring()) != 1)
-		return (test_fail(name, "losses", smlm_ring_lost(ring())));
-	(void)smlm_run(engine, 1000, smlm_nrf54l15_now() + MS);
-	for (uint32_t i = 0; i < RECORDS; i++)
-		if (!smlm_ring_take(ring(), RECORDS, &out) ||
-		    out.value != first + i)
-			return (test_fail(name, "record", i));
-	return (true);
-}
-
-/* After quiesce the device is off at its source and line, and no engine. */
-static bool
-test_quiesce_forgets_engine(void)
-{
-	const smlm_event_t event = { .kind = KIND };
-
-	smlm_nrf54l15_device_at(SMLM_NEVER - 1);
-	smlm_nrf54l15_quiesce();
-	if (!smlm_nrf54l15_grtc_quiet() || !smlm_nrf54l15_lines_quiet())
-		return (test_fail("quiesce_forgets_engine", "not quiet", 0));
-	if (smlm_nrf54l15_post(0, &event))
-		return (test_fail("quiesce_forgets_engine", "post accepted",
-		    0));
-	return (true);
-}
-
-static bool
-run_case(void)
-{
-	const smlm_config_t config = { .apps = 1, .queues = 1,
-	    .queue_records = RECORDS };
-	bool ok = true;
-
-	ok &= test_report("post_before_init", test_post_before_init());
-	ok &= test_report("init_refuses_enabled_source",
-	    test_init_refuses_enabled_source());
-	engine = test_engine(&config);
-	if (engine == NULL)
-		return (false);
-	ok &= test_report("admitted_at_next_observation",
-	    test_admitted_at_next_observation());
-	ok &= test_report("full_ring_counts_loss",
-	    test_full_ring_counts_loss());
-	ok &= test_report("quiesce_forgets_engine",
-	    test_quiesce_forgets_engine());
 	return (ok);
 }
 

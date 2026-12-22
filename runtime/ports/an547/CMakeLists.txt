@@ -76,13 +76,17 @@ smlm_an547_firmware(an547_fault test_fault.c)
 smlm_an547_test(an547_fault 3)
 smlm_an547_firmware(an547_clock test_clock.c)
 smlm_an547_test(an547_clock 0)
-smlm_an547_firmware(an547_loop test_loop.c)
-smlm_an547_test(an547_loop 0)
-# The post test reads the engine's ring, as the runtime's host tests do.
-smlm_an547_firmware(an547_post test_post.c)
-target_include_directories(an547_post PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(an547_post PRIVATE smlm_tables)
-smlm_an547_test(an547_post 0)
+# The ports' shared tests (arm-m/port_test.h), over port_test_an547.c.  The
+# post test reads the engine's ring, as the runtime's host tests do.
+foreach(case IN ITEMS loop post)
+	smlm_an547_firmware(an547_${case} port_test_an547.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/test_${case}.c)
+	target_include_directories(an547_${case} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(an547_${case} PRIVATE smlm_tables)
+	smlm_an547_test(an547_${case} 0)
+endforeach()
 smlm_an547_firmware(an547_reset test_reset.c)
 smlm_an547_test(an547_reset 0)
 

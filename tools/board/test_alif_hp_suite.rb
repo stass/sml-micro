@@ -84,6 +84,18 @@ class TestAlifHpSuite < Minitest::Test
     assert_match(/not 20001fb8/, set.call(started("20002138", "00000100"), moved))
   end
 
+  # A seed that leaves the firmware waiting, and one a shared test reports.
+  def test_a_shared_tests_seed_stops_at_its_own_check
+    waits = S.waits_after("rung ok")
+    assert_nil waits.call(report(:interrupted, ["out early ok\n", "out rung ok\n"]))
+    assert_match(/after "early ok"/, waits.call(report(:interrupted, ["out early ok\n"])))
+    assert_match(/passed, not interrupted/, waits.call(report(:passed, ["out rung ok\n"])))
+    failed = S.check_failed("admitted")
+    assert_nil failed.call(report(:failed, ["out early ok\n", "out admitted: none 00000000\n", "out later: x 00000001\n"]))
+    assert_match(/failed at "early: x/, failed.call(report(:failed, ["out early: x 00000001\n", "out admitted: none 00000000\n"])))
+    assert_match(/passed, not failed/, failed.call(report(:passed, ["out admitted ok\n"])))
+  end
+
   def test_an_elf_that_cannot_be_read_fails_its_own_case
     kase = S.plain_case("start", "start", S.method(:started_from_table))
     assert_match(/is absent/, S.judge(kase, started("20002138", "00000080"), context(File.join(@dir, "none"))))

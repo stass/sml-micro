@@ -66,3 +66,14 @@ smlm_nrf54l15_device_off(void)
 	smlm_nrf54l15_compare_clear(SMLM_NRF54L15_CC_DEVICE,
 	    SMLM_NRF54L15_IRQ_DEVICE);
 }
+
+void
+smlm_nrf54l15_device_line(bool on)
+{
+	if (on)
+		NVIC_EnableIRQ(SMLM_NRF54L15_IRQ_DEVICE);
+	else
+		NVIC_DisableIRQ(SMLM_NRF54L15_IRQ_DEVICE);
+	__DSB();
+	__ISB();
+}

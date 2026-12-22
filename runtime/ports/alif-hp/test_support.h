@@ -43,6 +43,10 @@ void	smlm_alif_hp_test_time(smlm_alif_hp_run_t *run, const char *name,
 [[noreturn]] void	smlm_alif_hp_test_fail(smlm_alif_hp_run_t *run,
 			    const char *what, uint32_t value);
 
+/* An engine of a configuration, in an arena the tests share. */
+smlm_err	smlm_alif_hp_test_init(smlm_engine_t **out,
+		    const smlm_config_t *config);
+
 /* The one engine, made at the first call; ends the run if it is refused. */
 smlm_engine_t	*smlm_alif_hp_test_engine(smlm_alif_hp_run_t *run);
 

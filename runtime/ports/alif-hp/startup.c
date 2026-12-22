@@ -151,6 +151,19 @@ set_regions(void)
 	__ISB();
 }
 
+void
+smlm_alif_hp_interrupts_off(void)
+{
+	SysTick->CTRL = 0;
+	for (uint32_t i = 0; i < SMLM_ALIF_HP_NVIC_WORDS; i++) {
+		NVIC->ICER[i] = UINT32_MAX;
+		NVIC->ICPR[i] = UINT32_MAX;
+	}
+	SCB->ICSR = SCB_ICSR_PENDSVCLR_Msk | SCB_ICSR_PENDSTCLR_Msk;
+	__DSB();
+	__ISB();
+}
+
 /*
  * The devices first, since a line stays high, and pending, while its event
  * is raised.  It runs before DTCM is loaded, so nothing it calls reads a
@@ -165,14 +178,7 @@ quiesce(void)
 	smlm_alif_hp_channel_stop();
 #endif
 	smlm_alif_hp_console_stop();
-	SysTick->CTRL = 0;
-	for (uint32_t i = 0; i < SMLM_ALIF_HP_NVIC_WORDS; i++) {
-		NVIC->ICER[i] = UINT32_MAX;
-		NVIC->ICPR[i] = UINT32_MAX;
-	}
-	SCB->ICSR = SCB_ICSR_PENDSVCLR_Msk | SCB_ICSR_PENDSTCLR_Msk;
-	__DSB();
-	__ISB();
+	smlm_alif_hp_interrupts_off();
 }
 
 /*

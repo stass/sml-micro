@@ -66,11 +66,28 @@ void		smlm_alif_hp_timer_irq(void);
 
 /*
  * An engine on this port, whose runs the alarm stops.  The port holds one,
- * because it has one alarm: a second is refused with SMLM_ERR_PORT.
+ * because it has one alarm: a second is refused with SMLM_ERR_PORT, and so
+ * is any engine while an interrupt source other than the clock is on.
+ * post gives a record to a queue of the engine from any handler or the
+ * engine thread; false when the queue is full or the port holds no engine.
+ * quiesce is the port's share of making the arenas quiet, on the engine
+ * thread outside a run: every interrupt source but the clock off, with
+ * nothing pending, then the engine forgotten.  The clock keeps its time, and
+ * its handler then serves no engine.  Transfers and sources the port does
+ * not know are the firmware's to quiet first.
  */
 smlm_err	smlm_alif_hp_init(smlm_engine_t **out,
 		    const smlm_arena_t arenas[], size_t count,
 		    const smlm_config_t *cfg);
+bool		smlm_alif_hp_post(uint32_t queue, const smlm_event_t *event);
+void		smlm_alif_hp_quiesce(void);
+
+/*
+ * SysTick stopped, every interrupt line disabled with nothing pending, and
+ * PendSV and SysTick's pending states cleared.  For startup, which calls it
+ * before DTCM is loaded, so it reads nothing there, and quiesce.
+ */
+void		smlm_alif_hp_interrupts_off(void);
 
 /*
  * The host loop's doorbell and idle.  Whoever gives the loop work makes the

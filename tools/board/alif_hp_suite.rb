@@ -282,6 +282,23 @@ module AlifHpSuite
     ->(r, _ = nil) { outcome(:failed).call(r) || (word(r, line) ? nil : "it failed at another line than #{line}") }
   end
 
+  # The block began and never ended, and its last line is this one: the
+  # firmware waits for good in the check after it.
+  def waits_after(line)
+    lambda do |r, _ = nil|
+      outcome(:interrupted).call(r) || (outs(r).last == line ? nil : "it stopped after #{outs(r).last.inspect}")
+    end
+  end
+
+  # A shared port test's seed: the check of this name failed, and every one
+  # before it passed.
+  def check_failed(name)
+    lambda do |r, _ = nil|
+      wrong = outs(r).grep_v(/ ok\z/).first
+      outcome(:failed).call(r) || (wrong&.start_with?("#{name}: ") ? nil : "it failed at #{wrong.inspect}")
+    end
+  end
+
   # The records each measurement firmware writes, a window before the figures
   # taken in it.
   COSTS = ["window wait_1ms", "window wait_50ms", "window wait_1s",
@@ -361,6 +378,14 @@ module AlifHpSuite
     plain_case("clock and alarm, seed: no delta and no exit test", "clock_seed_no_delta", failed_at("near")),
     plain_case("idle", "idle", outcome(:passed), seconds: 15),
     plain_case("idle, seed: no deadline set", "idle_seed_no_deadline", failed_at("a millisecond ahead"), seconds: 15),
+    plain_case("host loop", "loop", outcome(:passed)),
+    plain_case("host loop, seed: the doorbell looked at before the sleep alone", "loop_seed_doorbell_once",
+               waits_after("idle_rung_returns ok")),
+    plain_case("posting", "post", outcome(:passed)),
+    plain_case("posting, seed: the record dropped", "post_seed_dropped", check_failed("admitted_at_next_observation")),
+    plain_case("posting, seed: a source not refused", "post_seed_init_unchecked", check_failed("init_refuses_enabled_source")),
+    plain_case("posting, seed: the clock left off by the quiesce", "post_seed_quiesce_stops_clock",
+               check_failed("quiesce_forgets_engine")),
     heard_case("clock rate, across wraps", "rate", method(:rate), seconds: 35),
     heard_case("clock rate, seed: no interrupt without a deadline", "rate_seed_deadline_only", method(:rate_off), seconds: 35),
     heard_case("clock rate, seed: the tick rate halved", "rate_seed_half_rate", method(:rate_off), seconds: 10),

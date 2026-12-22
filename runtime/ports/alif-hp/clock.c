@@ -17,8 +17,8 @@
  * deadline.
  *
  * What is kept here is read and changed only with interrupts masked or in
- * the compare's handler.  Only the engine thread calls the functions, so
- * no other handler forms the time.
+ * the compare's handler.  Only the engine thread calls the functions but
+ * the doorbell's ring and the post, so no other handler forms the time.
  */
 
 #include <stdatomic.h>
@@ -130,6 +130,22 @@ port_alarm(void *ctx, uint64_t at)
 	smlm_alif_hp_alarm(at);
 }
 
+/* Whether every interrupt source the port can see is off, but the clock. */
+static bool
+others_off(void)
+{
+#ifdef SMLM_ALIF_HP_SEED_INIT_UNCHECKED
+	return (true);
+#endif
+	if ((SysTick->CTRL & SysTick_CTRL_ENABLE_Msk) != 0)
+		return (false);
+	for (uint32_t line = 0; line < SMLM_ALIF_HP_IRQ_LINES; line++)
+		if (line != SMLM_ALIF_HP_IRQ_TIMER &&
+		    NVIC_GetEnableIRQ((IRQn_Type)line) != 0)
+			return (false);
+	return (true);
+}
+
 smlm_err
 smlm_alif_hp_init(smlm_engine_t **out, const smlm_arena_t arenas[],
     size_t count, const smlm_config_t *cfg)
@@ -143,7 +159,7 @@ smlm_alif_hp_init(smlm_engine_t **out, const smlm_arena_t arenas[],
 	uint32_t primask;
 	smlm_err err;
 
-	if (clock.served != NULL)
+	if (clock.served != NULL || !others_off())
 		return (SMLM_ERR_PORT);
 	err = smlm_init(&engine, arenas, count, cfg, &port);
 	if (err != SMLM_OK)
@@ -153,6 +169,45 @@ smlm_alif_hp_init(smlm_engine_t **out, const smlm_arena_t arenas[],
 	leave(primask);
 	*out = engine;
 	return (SMLM_OK);
+}
+
+/*
+ * Masked, so that no other handler or the thread posts between the ring's
+ * load of its index and its publication.
+ */
+bool
+smlm_alif_hp_post(uint32_t queue, const smlm_event_t *event)
+{
+	uint32_t primask = enter();
+	bool posted = false;
+
+	if (clock.served != NULL)
+#ifndef SMLM_ALIF_HP_SEED_POST_DROPPED
+		posted = smlm_post_isr(clock.served, queue, event);
+#else
+		posted = queue == 0 && event != NULL;
+#endif
+	leave(primask);
+	return (posted);
+}
+
+/*
+ * The mask holds from before the first source is off until the engine is
+ * forgotten, so no handler finds it afterwards.  The compare's line, turned
+ * on again, is pending again if its event is raised, so no settling is lost.
+ */
+void
+smlm_alif_hp_quiesce(void)
+{
+	uint32_t primask = enter();
+
+	smlm_alif_hp_interrupts_off();
+	clock.served = NULL;
+	set_deadline(SMLM_NEVER, false);
+#ifndef SMLM_ALIF_HP_SEED_QUIESCE_STOPS_CLOCK
+	NVIC_EnableIRQ(SMLM_ALIF_HP_IRQ_TIMER);
+#endif
+	leave(primask);
 }
 
 void
@@ -167,6 +222,12 @@ smlm_alif_hp_doorbell_clear(void)
 	(void)atomic_exchange_explicit(&doorbell, 0, memory_order_acquire);
 }
 
+static bool
+doorbell_rung(void)
+{
+	return (atomic_load_explicit(&doorbell, memory_order_acquire) != 0);
+}
+
 /*
  * The tests run with interrupts masked, so an interrupt that comes after
  * them is still pending at the WFI, and a pending interrupt that would
@@ -176,17 +237,22 @@ smlm_alif_hp_doorbell_clear(void)
 void
 smlm_alif_hp_idle_until(uint64_t wake)
 {
+	bool rung;
+
 	__disable_irq();
 #ifndef SMLM_ALIF_HP_SEED_IDLE_NO_DEADLINE
 	set_deadline(wake, false);
 #endif
-	while (atomic_load_explicit(&doorbell, memory_order_acquire) == 0 &&
-	    smlm_alif_hp_timer_now(&clock.timer) < wake) {
+	rung = doorbell_rung();
+	while (!rung && smlm_alif_hp_timer_now(&clock.timer) < wake) {
 		__DSB();
 		__WFI();
 		__enable_irq();
 		__ISB();
 		__disable_irq();
+#ifndef SMLM_ALIF_HP_SEED_DOORBELL_ONCE
+		rung = doorbell_rung();
+#endif
 	}
 	set_deadline(SMLM_NEVER, false);
 	__enable_irq();

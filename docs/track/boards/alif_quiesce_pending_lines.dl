@@ -1,0 +1,12 @@
+item(id: :alif_quiesce_pending_lines, title: "The HP core's posting test does not look at pending lines after a quiesce", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    The AN547's and the nRF54L15's sides of the shared posting test find a line left pending
+    after the port's quiesce; the HP core's (runtime/ports/alif-hp/port_test_alif_hp.c,
+    smlm_port_test_quiet) looks at the enables alone, because lines of devices the port does
+    not drive are pending whenever the core starts. A quiesce that stopped clearing pending
+    states would pass. Fix: keep the lines pending at the firmware's start and refuse any
+    other, as test_quiet.c does for startup, which clears them by the same function. Review
+    finding (low) of the commit adding the shared tests.
+    """).
+}

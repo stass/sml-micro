@@ -174,17 +174,28 @@ smlm_nrf54l15_firmware(nrf54l15_seed_line_unchecked test_boot.c pass
 smlm_nrf54l15_firmware(nrf54l15_seed_no_stack_limit test_boot.c stack_limit plain
     ${smlm_nrf54l15_memory} SMLM_NRF54L15_SEED_NO_STACK_LIMIT)
 
-# The port's time and host loop over an engine (test_port.c), which reads
-# the engine's ring as the runtime's host tests do.  The Alarm case's seeds,
+# The port's time over an engine, and its quiescence (test_port.c).  The
+# Alarm case's seeds,
 # for the board: the compare's high half written before its low half, which
 # leaves the channel disabled, so the passed time never stops a run; and
 # times cut to the counter's 52 bits, so the distant time fires at once.
 # The Startup quiescence case's seed: a reset path that drains the
 # transmitter and leaves the receive running, which takes the runner's
 # bytes in the second life.
-foreach(case IN ITEMS clock loop post quiet)
+foreach(case IN ITEMS clock quiet)
 	smlm_nrf54l15_firmware(nrf54l15_${case} test_port.c ${case} plain
 	    ${smlm_nrf54l15_memory})
+endforeach()
+# The ports' shared tests of the host loop and of posting (arm-m/port_test.h),
+# over port_test_nrf54l15.c.
+foreach(case IN ITEMS loop post)
+	smlm_nrf54l15_firmware(nrf54l15_${case} port_test_nrf54l15.c ${case}
+	    plain ${smlm_nrf54l15_memory})
+	target_sources(nrf54l15_${case} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/test_${case}.c)
+	target_include_directories(nrf54l15_${case} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m)
 endforeach()
 foreach(seed IN ITEMS high_first cut_time)
 	smlm_nrf54l15_firmware(nrf54l15_seed_${seed} test_port.c clock

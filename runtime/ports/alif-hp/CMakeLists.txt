@@ -80,12 +80,19 @@ set(smlm_defines_seed_no_register_region
     SMLM_ALIF_HP_SEED_NO_REGISTER_REGION)
 set(smlm_defines_seed_regions_not_in_handlers
     SMLM_ALIF_HP_SEED_REGIONS_NOT_IN_HANDLERS)
+set(smlm_defines_seed_doorbell_once SMLM_ALIF_HP_SEED_DOORBELL_ONCE)
+set(smlm_defines_seed_post_dropped SMLM_ALIF_HP_SEED_POST_DROPPED)
+set(smlm_defines_seed_init_unchecked SMLM_ALIF_HP_SEED_INIT_UNCHECKED)
+set(smlm_defines_seed_quiesce_stops_clock
+    SMLM_ALIF_HP_SEED_QUIESCE_STOPS_CLOCK)
 set(smlm_other_strategies ${SMLM_DISPATCH_STRATEGIES})
 list(REMOVE_ITEM smlm_other_strategies ${SMLM_DISPATCH})
 foreach(variant IN ITEMS plain seed_no_bound seed_line_unchecked
     seed_keep_timer seed_idle_no_deadline seed_deadline_only
     seed_near_compare seed_half_rate seed_no_mram_region
     seed_no_register_region seed_regions_not_in_handlers
+    seed_doorbell_once seed_post_dropped seed_init_unchecked
+    seed_quiesce_stops_clock
     ${smlm_other_strategies})
 	set(library smlm_alif_hp_${variant})
 	set(runtime smlmicro)
@@ -212,6 +219,29 @@ smlm_alif_hp_test_firmware(alif_hp_idle_seed_no_deadline SOURCE test_idle.c
 smlm_alif_hp_test_firmware(alif_hp_quiet SOURCE test_quiet.c)
 smlm_alif_hp_test_firmware(alif_hp_quiet_seed_keep_timer SOURCE test_quiet.c
     PORT seed_keep_timer)
+
+# The ports' shared tests of the host loop and of posting
+# (arm-m/port_test.h), over port_test_alif_hp.c.  Their seeds: an idle that
+# looks at the doorbell only before it sleeps, a post that says it posted and
+# did not, an initialization over any source, and a quiesce that leaves the
+# clock's interrupt off.
+function(smlm_alif_hp_port_test name case port)
+	smlm_alif_hp_test_firmware(alif_hp_${name} SOURCE port_test_alif_hp.c
+	    PORT ${port})
+	target_sources(alif_hp_${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/test_${case}.c)
+	target_include_directories(alif_hp_${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(alif_hp_${name} PRIVATE smlm_tables)
+endfunction()
+smlm_alif_hp_port_test(loop loop plain)
+smlm_alif_hp_port_test(loop_seed_doorbell_once loop seed_doorbell_once)
+smlm_alif_hp_port_test(post post plain)
+smlm_alif_hp_port_test(post_seed_dropped post seed_post_dropped)
+smlm_alif_hp_port_test(post_seed_init_unchecked post seed_init_unchecked)
+smlm_alif_hp_port_test(post_seed_quiesce_stops_clock post
+    seed_quiesce_stops_clock)
 
 # The memory regions' firmware (test_regions.c), one per region left out of
 # startup, one whose regions leave out the fault handlers, and one whose

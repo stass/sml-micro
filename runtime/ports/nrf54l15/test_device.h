@@ -10,7 +10,8 @@
  * interrupt at at (at once for a passed time) on a line of its own, between
  * the alarm's priority and the wake's; device_fired, from its handler,
  * clears its event and reports whether it had fired; device_off disables
- * it, its interrupt and its line.  The handler, smlm_nrf54l15_device_irq,
+ * it, its interrupt and its line; device_line turns its line alone on or
+ * off.  The handler, smlm_nrf54l15_device_irq,
  * is the firmware's; the vector table names it, and without one the
  * device's interrupt is a fault.
  */
@@ -24,6 +25,7 @@
 void	smlm_nrf54l15_device_at(uint64_t at);
 bool	smlm_nrf54l15_device_fired(void);
 void	smlm_nrf54l15_device_off(void);
+void	smlm_nrf54l15_device_line(bool on);
 void	smlm_nrf54l15_device_irq(void);
 
 #endif /* SMLM_NRF54L15_TEST_DEVICE_H */

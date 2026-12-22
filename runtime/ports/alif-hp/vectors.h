@@ -26,13 +26,20 @@ extern uint32_t	smlm_alif_hp_stack_top[];
 #define	SMLM_ALIF_HP_VECTOR(irq)	(16 + (irq))
 
 /*
- * The system exceptions' entries, all to the port's one handler; and those
- * but HardFault's, for a table that takes the faults itself.
+ * The system exceptions' entries, all to the port's one handler; those but
+ * HardFault's, for a table that takes the faults itself; and those but
+ * SysTick's, for one that takes SysTick.
  */
 #define	SMLM_ALIF_HP_EXCEPTION_VECTORS	\
+	SMLM_ALIF_HP_NOT_SYSTICK_VECTORS, \
+	[15] = smlm_alif_hp_exception	/* SysTick */
+#define	SMLM_ALIF_HP_NOT_SYSTICK_VECTORS	\
 	[3] = smlm_alif_hp_exception,	/* HardFault */ \
-	SMLM_ALIF_HP_OTHER_VECTORS
+	SMLM_ALIF_HP_COMMON_VECTORS
 #define	SMLM_ALIF_HP_OTHER_VECTORS	\
+	SMLM_ALIF_HP_COMMON_VECTORS, \
+	[15] = smlm_alif_hp_exception	/* SysTick */
+#define	SMLM_ALIF_HP_COMMON_VECTORS	\
 	[2] = smlm_alif_hp_exception,	/* NMI */ \
 	[4] = smlm_alif_hp_exception,	/* MemManage */ \
 	[5] = smlm_alif_hp_exception,	/* BusFault */ \
@@ -40,7 +47,6 @@ extern uint32_t	smlm_alif_hp_stack_top[];
 	[7] = smlm_alif_hp_exception,	/* SecureFault */ \
 	[11] = smlm_alif_hp_exception,	/* SVCall */ \
 	[12] = smlm_alif_hp_exception,	/* DebugMonitor */ \
-	[14] = smlm_alif_hp_exception,	/* PendSV */ \
-	[15] = smlm_alif_hp_exception	/* SysTick */
+	[14] = smlm_alif_hp_exception	/* PendSV */
 
 #endif /* SMLM_ALIF_HP_VECTORS_H */
