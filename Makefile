@@ -388,10 +388,9 @@ check-nrf54l15:
 # three dispatch strategies, and the link check on each; the park image
 # and the skeleton firmware, compiled with CMSIS-Core's headers from make
 # fetch and linked into ITCM and DTCM, built only, never run here; and the
-# checks that no code stores to the MRAM range and that the build reads no
-# header from outside its named inputs, each with its seed.  It takes the
-# same ARM_TOOLCHAIN as check-qemu, so the gate runs it wherever that is
-# present.
+# check that the build reads no header from outside its named inputs, with
+# its seed.  It takes the same ARM_TOOLCHAIN as check-qemu, so the gate
+# runs it wherever that is present.
 check-alif-hp:
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-alif-hp: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
 	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)/lib/libclang_rt.builtins.a' || { echo 'make check-alif-hp: $(ARM_TOOLCHAIN) has no multilib armv8.1m.main_hard_fpdp_nomve_unaligned' >&2; exit 2; }

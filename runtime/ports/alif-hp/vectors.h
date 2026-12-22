@@ -25,9 +25,15 @@ extern uint32_t	smlm_alif_hp_stack_top[];
 /* The index of an interrupt line's entry. */
 #define	SMLM_ALIF_HP_VECTOR(irq)	(16 + (irq))
 
+/*
+ * The system exceptions' entries, all to the port's one handler; and those
+ * but HardFault's, for a table that takes the faults itself.
+ */
 #define	SMLM_ALIF_HP_EXCEPTION_VECTORS	\
-	[2] = smlm_alif_hp_exception,	/* NMI */ \
 	[3] = smlm_alif_hp_exception,	/* HardFault */ \
+	SMLM_ALIF_HP_OTHER_VECTORS
+#define	SMLM_ALIF_HP_OTHER_VECTORS	\
+	[2] = smlm_alif_hp_exception,	/* NMI */ \
 	[4] = smlm_alif_hp_exception,	/* MemManage */ \
 	[5] = smlm_alif_hp_exception,	/* BusFault */ \
 	[6] = smlm_alif_hp_exception,	/* UsageFault */ \

@@ -59,8 +59,9 @@ find_program(SMLM_OBJCOPY NAMES llvm-objcopy HINTS ${smlm_compiler_dir}
 # with its alarm and idle, the console and the run's frame, over the runtime
 # and the run format's shared lines.  One variant of it per seed of a
 # decision, one whose compare is written however near by a settling that
-# leaves on the write alone, and one whose tick rate is halved.  CMSIS-Core's headers reach the
-# port's sources and its firmware, never the runtime.
+# leaves on the write alone, and one whose tick rate is halved.
+# CMSIS-Core's headers reach the port's sources and its firmware, never the
+# runtime.
 set(smlm_defines_plain "")
 set(smlm_defines_seed_no_bound SMLM_ALIF_HP_SEED_NO_BOUND)
 set(smlm_defines_seed_line_unchecked SMLM_ALIF_HP_SEED_LINE_UNCHECKED)
@@ -71,9 +72,15 @@ set(smlm_defines_seed_near_compare SMLM_ALIF_HP_DELTA_TICKS=0u
     SMLM_ALIF_HP_SEED_LEAVE_ON_WRITE)
 set(smlm_defines_seed_half_rate
     "SMLM_ALIF_HP_TICK_HZ=(SMLM_ALIF_HP_BUS_HZ / 2u)")
+set(smlm_defines_seed_no_mram_region SMLM_ALIF_HP_SEED_NO_MRAM_REGION)
+set(smlm_defines_seed_no_register_region
+    SMLM_ALIF_HP_SEED_NO_REGISTER_REGION)
+set(smlm_defines_seed_regions_not_in_handlers
+    SMLM_ALIF_HP_SEED_REGIONS_NOT_IN_HANDLERS)
 foreach(variant IN ITEMS plain seed_no_bound seed_line_unchecked
     seed_keep_timer seed_idle_no_deadline seed_deadline_only
-    seed_near_compare seed_half_rate)
+    seed_near_compare seed_half_rate seed_no_mram_region
+    seed_no_register_region seed_regions_not_in_handlers)
 	set(library smlm_alif_hp_${variant})
 	add_library(${library} STATIC startup.c utimer.c timer.c clock.c
 	    console.c receive.c run.c)
@@ -196,6 +203,18 @@ smlm_alif_hp_test_firmware(alif_hp_quiet SOURCE test_quiet.c)
 smlm_alif_hp_test_firmware(alif_hp_quiet_seed_keep_timer SOURCE test_quiet.c
     PORT seed_keep_timer)
 
+# The memory regions' firmware (test_regions.c), one per region left out of
+# startup, one whose regions leave out the fault handlers, and one whose
+# store goes to DTCM.
+smlm_alif_hp_test_firmware(alif_hp_regions SOURCE test_regions.c)
+foreach(seed IN ITEMS no_mram_region no_register_region
+    regions_not_in_handlers)
+	smlm_alif_hp_test_firmware(alif_hp_regions_seed_${seed}
+	    SOURCE test_regions.c PORT seed_${seed})
+endforeach()
+smlm_alif_hp_test_firmware(alif_hp_regions_seed_store_dtcm
+    SOURCE test_regions.c DEFINITIONS SMLM_ALIF_HP_SEED_STORE_DTCM)
+
 # The start's two firmwares (test_start.c), whose vector tables name
 # different entries and different stacks.
 smlm_alif_hp_test_firmware(alif_hp_start SOURCE test_start.c
@@ -205,26 +224,17 @@ smlm_alif_hp_test_firmware(alif_hp_start_moved SOURCE test_start.c
     ENTRY smlm_alif_hp_start_entry
     DEFINITIONS SMLM_ALIF_HP_START_SLED=64 SMLM_ALIF_HP_START_BELOW=34)
 
-# No code stores to the MRAM range through a constant address
-# (store_check.rb), in any archive or firmware of the build but the seeds.
-# Its seeds: a library whose two functions store a word and a double to
-# MRAM, built with movw and movt and again with literal pools, each
-# refused for both.
-add_test(NAME alif_hp_store_check COMMAND ${SMLM_RUBY}
-    ${CMAKE_CURRENT_SOURCE_DIR}/store_check.rb ${CMAKE_OBJDUMP}
-    --build ${CMAKE_BINARY_DIR} alif_hp_seed_)
-foreach(variant IN ITEMS movt literal)
-	add_library(alif_hp_seed_store_${variant} STATIC seed_mram_store.c)
-	target_compile_options(alif_hp_seed_store_${variant} PRIVATE
-	    ${SMLM_FREESTANDING})
-	add_test(NAME alif_hp_seed_store_${variant} COMMAND ${SMLM_RUBY}
-	    ${CMAKE_CURRENT_SOURCE_DIR}/store_check.rb ${CMAKE_OBJDUMP}
-	    $<TARGET_FILE:alif_hp_seed_store_${variant}>)
-	set_tests_properties(alif_hp_seed_store_${variant} PROPERTIES
-	    PASS_REGULAR_EXPRESSION
-	    "smlm_alif_hp_seed_store at 0x[0-9a-f]+: str[^ ]* stores through .*smlm_alif_hp_seed_store_double at 0x[0-9a-f]+: vstr[^ ]* stores through")
-endforeach()
-target_compile_options(alif_hp_seed_store_literal PRIVATE -mno-movt)
+# Startup alone writes the memory protection unit, over the port's sources.
+# Its seed: a tree with a source that clears the unit's enable and one that
+# calls CMSIS-Core's function to, both refused.
+set(smlm_chokepoint ${SMLM_RUBY} ${PROJECT_SOURCE_DIR}/test/chokepoint_check.rb)
+add_test(NAME alif_hp_mpu_chokepoint COMMAND ${smlm_chokepoint} mpu
+    ${CMAKE_CURRENT_SOURCE_DIR} startup.c)
+add_test(NAME alif_hp_mpu_chokepoint_seed_refused COMMAND ${smlm_chokepoint}
+    mpu ${PROJECT_SOURCE_DIR}/test/chokepoint_seeds/mpu startup.c)
+set_tests_properties(alif_hp_mpu_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION
+    "calls_disable.c: names ARM_MPU_Disable.*clears_control.c: names MPU->CTRL")
 
 # The build reads no header from outside its named inputs
 # (include_check.rb), so no file of Alif's device pack: the allowed roots

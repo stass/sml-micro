@@ -11,4 +11,5 @@ item(id: :alif_mram_store_by_construction, title: "The Alif HP port's no-MRAM-wr
     constant, and would let the check shrink or go. Settle in design 25 (its "Startup" and
     invariant 5), then implement in the port's startup with a fault case and its seed.
     """).
+  closed(as: :done, note: "Startup sets a region that makes MRAM's whole 48 MB range read-only to the core, fault handlers included; make board's memory regions case takes the fault of a computed store, and three seeds fail. store_check.rb and its two seeds are deleted: the region faults every store they could find, but for the few fixed instructions that run before it is set.").
 }

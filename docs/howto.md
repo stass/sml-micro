@@ -2833,9 +2833,17 @@ Run from repo root.
   line), then unmasks. Port seeds = library variants `smlm_alif_hp_seed_*`
   (`PORT` of `smlm_alif_hp_test_firmware`); test firmwares share
   `test_support.c`, own vector table from `vectors.h`; `.noinit` outlives
-  a re-entered reset path. Trap: a build id that hashes into MRAM's range
-  can trip `store_check.rb`: rename the firmware. Stale ELFs of removed
-  firmwares trip it too: delete them. Frame firmware:
+  a re-entered reset path. Memory regions (`startup.c` `set_regions`, the
+  MPU's one writer by `chokepoint_check.rb mpu`, first after MSPLIM + mask): registers
+  0x1A00_0000-0x1AFF_FFFF Device-nGnRE XN, MRAM 0x8000_0000-0x82FF_FFFF
+  read-only XN, default map behind them (`PRIVDEFENA`), on in HardFault/
+  NMI too (`HFNMIENA`). A store to MRAM = HardFault w/ CFSR 0x82 + MMFAR;
+  a register block of the default map's Normal ranges elsewhere (OSPI/AES
+  at 0x8300_0000) needs its own region. Never CMSIS `ARM_MPU_Enable`: it
+  also enables MemManage. Board case `test_regions.c` (TT + the region's
+  words; stores to MRAM only behind TT's not-writable; its HardFault
+  handler steps over one 4-byte instruction, a pattern for other fault
+  probes). Frame firmware:
   `alif_hp_frame` = the frame alone
   (`test_frame.c`), `alif_hp_frame_seed_*` its seeds. Token place in the
   `.bin`: symbol - `smlm_alif_hp_data_start` + `smlm_alif_hp_data_load`.
@@ -2848,11 +2856,7 @@ Run from repo root.
   the start line only after JLinkExe has exited, else the exit clears
   TRCENA under the test. Each firmware gets `<name>.bin` (objcopy) beside
   the ELF. Build
-  checks: `store_check.rb` (no store whose base register holds a
-  through a register the function ever sets to a constant in MRAM
-  0x8000_0000-0x82FF_FFFF, order-insensitive; movw/movt, mov #imm,
-  literal-pool ldr; `<unknown>` refused; every `.a`/`.elf` of the build
-  but `alif_hp_seed_*`; seeds `alif_hp_seed_store_{movt,literal}`) and
+  checks: the `mpu` chokepoint (seeds `chokepoint_seeds/mpu/`) and
   `include_check.rb` (every header in `ninja -t deps` of every target not
   named `alif_hp_seed_*` lies under runtime include/src/test, the port
   dir, CMSIS-Core, the clang resource dir or `gen/`; seed

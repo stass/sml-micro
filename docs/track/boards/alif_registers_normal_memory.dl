@@ -15,4 +15,5 @@ item(id: :alif_registers_normal_memory, title: "The HP core reads the registers 
     startup that maps the block as Device memory, never executed; it belongs with the region
     alif_mram_store_by_construction asks for, and design 25's "Startup" should state both.
     """).
+  closed(as: :done, note: "Startup sets a region that makes 0x1A00_0000 to 0x1AFF_FFFF Device-nGnRE memory, never executed; make board's memory regions case asks the MPU for four of its addresses, and its seed without the region fails.").
 }

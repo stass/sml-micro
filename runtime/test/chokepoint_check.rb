@@ -33,6 +33,13 @@
 # The vendor's driver headers (nrf_grtc.h, nrf_rramc.h and their nrfy_
 # forms), which reach every guarded register, are refused by name.
 #
+# mpu: only the Alif HP port's startup (runtime/ports/alif-hp/startup.c)
+# writes the memory protection unit's control, regions or attributes, by
+# the unit's members or by a function of CMSIS-Core's: MRAM is read-only
+# to the core, and the registers Device memory, only while the unit holds
+# what startup put there.  Reading it, and selecting a region to read, are
+# free.
+#
 # What the check sees is names: a source that reads a field at a literal
 # offset, includes a source that defines the macro (#include "object.c"), or
 # defines it through a variable or a shell or Ruby harness passes it, and
@@ -81,6 +88,13 @@ module ChokepointCheck
                 NRF_RRAMC\w*[ \t]*->[ \t]*CONFIG\b|\bRRAMC_CONFIG_WEN\w*)/x,
       verb: "names",
       guards: "name the GRTC counter's enable, clear or stop or RRAM's write enable"
+    ),
+    "mpu" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /(?<name>\bMPU(?:_NS)?[ \t]*->[ \t]*(?:CTRL|RBAR|RLAR|MAIR)\w*
+                (?:\[\w+\])?(?=\s*[|&^+-]?=(?!=))|\bARM_MPU_\w+)/x,
+      verb: "names",
+      guards: "write the memory protection unit"
     ),
     "shape_table" => Rule.new(
       files: OPENING_FILES,
