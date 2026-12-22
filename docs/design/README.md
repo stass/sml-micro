@@ -77,6 +77,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | 23 | RP2040 |
 | 24 | nRF54L15 |
 | 25 | Cortex-M55-HP on the Alif DevKit |
+| 26 | Instruction search |
 | A–C | Changes from draft 0.1, prior art, references |
 
 ## 2 Goals and scope

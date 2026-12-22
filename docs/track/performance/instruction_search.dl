@@ -3,34 +3,32 @@ item(id: :instruction_search, title: "New instructions are found by hand: search
   tag(name: :hypothesis).
   body(text: """
     Each new instruction so far came from reading profiles and a prototype by hand. Design 26
-    states the search: a candidate is a chain of existing instructions in emitted code, run as
-    one step, with a row derived from the columns of existing rows, so admission and fuel are not
-    the search's to decide; counts over the tuning programs rank, with each cluster of related
-    programs left out in turn; a board's cycles on the held-out programs accept, by the rule of
-    design 9. No learned selector: a greedy choice with a recount. Plan S1 is the first version:
-    tools/isa-search counts with the compare-and-branch and add-constant rows withheld, builds no
-    instruction, and ends in four verdicts, the ideas below. The owner asked for it on
+    states the search and plan S1 its first version, which builds no instruction: tools/isa-search
+    counts over the tuning programs with the compare-and-branch and add-constant rows withheld.
+    The ideas below are that version's four verdicts; design 26, "The first version", is the one
+    place that defines the rule of each and what each ends. The owner asked for this on
     22 December 2026, in this order: research of prior art
     (records:research/2026-12-22-automated-instruction-set-design.md@654da5f), a design, then a
     small version once the larger benchmark set is in.
-    The question, what a row must earn. Measured: a row costs the M55's interpreter 432 bytes under
-    tail calls, 263 under computed goto and 196 under switch, of 64 KiB for the engine; on the
-    p620 host under tail calls the prototype's five compare-and-branch rows remove 7.3% of cycles
-    and its add-constant row 4.6%, on the programs they were chosen on
-    (records:measurements/2026-12-21-more-work-per-step.md@12187e4). (a) A family's gain on the
-    held-out group, on at least one board, is at least 1% of cycles for each of its rows, with no
-    board slower, and searched rows take at most 4 KiB of interpreter text on any device target
-    (9 rows under tail calls, 20 under switch): recommended. (b) 0.5% a row and 8 KiB: more rows
-    for less gain each. (c) 2% a row: only the strongest one or two families pass.
+    The owner's question is what a searched row must earn, a trade of speed against flash; design
+    26, "Risks and open questions", has the options. Measured: a row costs the M55's interpreter
+    object on average 432 bytes under tail calls, 263 under computed goto and 196 under switch;
+    the target for the engine is 64 KiB, and that object under tail calls is 66,824 bytes before
+    the rows; on the p620 host under tail calls the prototype's five compare-and-branch rows
+    remove 3.7% of instructions and its add-constant row 1.8%, on the programs they were chosen
+    on (records:measurements/2026-12-21-more-work-per-step.md@12187e4). No board figure exists.
     """).
-  asks(question: "What must a searched row earn: (a) 1% of the held-out group's cycles for each row on a board and at most 4 KiB of interpreter text (recommended), (b) 0.5% and 8 KiB, or (c) 2%? The measured figures are in the body.").
+  asks(question: "What must a searched row earn: (a) for each row of a family 1% of the held-out group's cycles on a board, and at most 4 KiB of interpreter text for searched rows (recommended), (b) 0.5% a row and 8 KiB, or (c) 2% a row and 2 KiB? The measured figures are in the body.").
   idea(name: :search_finds_hand_picked_rows,
-       claim: "A search over the tuning programs, given the instruction table without the compare-and-branch and add-constant rows, proposes both families among its first five candidates, and a set it ranks first gains on the held-out programs, on the board it is measured on, at least half of what it gains on the tuning programs; the first small version settles both",
+       claim: "A search over the tuning programs, given the instruction table without the compare-and-branch and add-constant rows, has a form of each of the two families among the first five candidates it chooses (design 26, verdict 1); the first version's report settles it",
+       verdict: :untested, evidence: "").
+  idea(name: :hand_found_rows_carry_over_to_held_out,
+       claim: "On each board where the two families are faster on the tuning group, their gain on the held-out group is at least half their gain on the tuning group (design 26, verdict 3); the first look settles it",
        verdict: :untested, evidence: "").
   idea(name: :count_on_emitted_code_matches_compiler,
-       claim: "The search's estimate of the share of executed steps that each of the two families removes, made on emitted code with the family's rows withheld, is within a quarter of the compiler's own count with the family's switch on, as a mean over the tuning group; the first version's report beside the compiler's counts settles it",
+       claim: "For each of the two families, the mean absolute error of the search's estimate of instruction starts removed, made on the switch-off code with the family's rows withheld, is at most a quarter of the mean starts that the compiler's switch removes over the tuning programs (design 26, verdict 2); the first version's run records with each switch off and on settle it",
        verdict: :untested, evidence: "").
   idea(name: :step_count_ranks_board_gains,
-       claim: "On each board measured, the counted share of steps removed orders the tuning programs as their measured gains in cycles do, with a rank correlation of at least 0.7 for each of the two families, so that board needs no table of step costs; the board run of the first look settles it",
+       claim: "On each board measured and for each of the two families, the counted share of starts removed and the measured gain in use have a Spearman rank correlation of at least 0.7 over the tuning programs whose gain has one sign at every layout (design 26, verdict 4); the first look settles it",
        verdict: :untested, evidence: "").
 }
