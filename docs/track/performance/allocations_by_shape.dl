@@ -1,0 +1,13 @@
+item(id: :allocations_by_shape, title: "Which shapes and library functions allocate most is not counted", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    Fewer allocations beat cheaper ones: each saves its steps and its share of a collection.
+    The design states that map, filter and append take two cells for each element kept, and
+    List.sort about n (ceil (log2 n) + 4). Count by shape and by function, then remove the
+    dearest from the library before any new mechanism
+    (records:research/2026-12-22-vm-and-compiler-techniques.md@892e694, section 5). Related:
+    basis_list_allocation_counting (counting tests for the List builders, and
+    sort_fewer_cells).
+    """).
+  idea(name: :few_shapes_hold_most_words, claim: "On each allocating bench/ program a few shapes and library functions hold most of the allocated words; counts by shape and by function settle it, on any host", verdict: :untested, evidence: "").
+}

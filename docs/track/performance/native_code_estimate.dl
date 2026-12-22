@@ -1,0 +1,12 @@
+item(id: :native_code_estimate, title: "No measure of what ahead-of-time native code would gain over the interpreter", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    Native code is the only large step past an interpreter, and it changes the trust model;
+    two functions compiled by hand are worth doing now, the back end is not
+    (records:research/2026-12-22-vm-and-compiler-techniques.md@892e694, sections 1 and 7).
+    The hand code keeps what a real back end would have to: references in the process frame,
+    only scalars in registers between collection points, the same fuel charges at the same
+    places, and resume points at loop heads and after calls.
+    """).
+  idea(name: :hand_compiled_functions_gain, claim: "Two functions compiled by hand, one a loop of loads and branches and one that mostly allocates and calls the library, with references kept in the frame, exact fuel and resume points, each run at least three times faster than bytecode on the Alif DevKit, at a code size the record states", verdict: :untested, evidence: "").
+}

@@ -1,0 +1,10 @@
+item(id: :image_function_order, title: "An image's functions lie in an order that no call profile chose", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    Ordering an image's functions by call profile, procedures that call each other side by
+    side, costs the runtime nothing and may matter where bytecode is read through a cache
+    (records:research/2026-12-22-vm-and-compiler-techniques.md@892e694, section 6). Related:
+    runtime_text_in_tcm, which places runtime code, not bytecode.
+    """).
+  idea(name: :order_by_call_profile, claim: "Ordering an image's functions by call profile lowers cycles on boards that read bytecode through a cache; two orders of one program on the nRF54L15 settle it for that board", verdict: :untested, evidence: "").
+}

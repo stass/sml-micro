@@ -1,0 +1,10 @@
+item(id: :collect_before_waiting, title: "A waiting process is not collected while the processor is idle", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    A process about to wait with little room left could collect while the processor is idle,
+    so that its next message does not pay. Open with it: whose fuel pays, and whether idle
+    power matters more than latency
+    (records:research/2026-12-22-vm-and-compiler-techniques.md@892e694, section 5).
+    """).
+  idea(name: :handler_collections_had_idle_time, claim: "A share of the collections inside message handlers had enough idle time just before them to run there; a board trace that counts them, and how much of each would have fitted, settles it for that board", verdict: :untested, evidence: "").
+}

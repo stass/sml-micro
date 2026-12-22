@@ -44,4 +44,5 @@ item(id: :dispatch_strategy_per_platform, title: "Each platform's default dispat
     the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
+  idea(name: :whole_programs_on_devkit, claim: "On whole bench/ programs on the Alif DevKit (M55) the order of the three strategies differs from the order on the three-step loop, which calls nothing; cycles per program under each strategy, with the registers saved on each step's shortest path counted beside them, settle it for that board (records:research/2026-12-22-vm-and-compiler-techniques.md@892e694)", verdict: :untested, evidence: "").
 }

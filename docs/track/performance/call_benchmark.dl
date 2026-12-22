@@ -18,4 +18,5 @@ item(id: :call_benchmark, title: "A call and return benchmark in bench/", severi
     milestone; OCaml's extra_args, GRAB and RESTART are not a model (no dynamic application
     state for saturated calls).
     """).
+  idea(name: :call_shortest_path_legs, claim: "The shortest path of CALL and RET on the M55 holds repeated comparisons that one check of the new frame's end against a limit held ready could replace, with no admission rule changed; listing the path by leg and counting the comparisons a call makes before it commits settles it (records:research/2026-12-22-vm-and-compiler-techniques.md@892e694)", verdict: :untested, evidence: "").
 }

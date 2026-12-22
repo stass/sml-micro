@@ -12,4 +12,5 @@ item(id: :ref_flattening, title: "Store a record's ref field inline in the recor
   idea(name: :flattening_effect_on_bounce,
        claim: "Flattening changes Bounce by under 2% on the host: bounce() receives the four refs unpacked, each !x is one LDF either way, and only the 400 ref allocations per iteration go; settled by Bounce instructions and cycles per iteration before and after",
        verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
+  idea(name: :flattened_ref_is_store_target, claim: "A flattened ref makes its constructor's field a store target, so match-load sinking and field-load forwarding must treat it as one; a differential case that writes the field between two loads fails when either pass ignores that and passes when both respect it, on any host (records:research/2026-12-22-vm-and-compiler-techniques.md@892e694)", verdict: :untested, evidence: "").
 }

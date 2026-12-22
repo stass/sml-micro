@@ -1,0 +1,15 @@
+item(id: :loop_invariant_arguments, title: "Recursive calls pass unchanged arguments again on every iteration", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    After slot assignment, parameters that a recursive call passes on unchanged still cost
+    3.3 percent of the executed steps of the eight bench programs and 11.4 percent in
+    permute (records:research/2026-12-22-vm-and-compiler-techniques.md@892e694, section 4).
+    A tail-recursive loop can drop them. In a call that is not a tail call the callee has
+    its own frame, so the value must arrive somehow: the pass does not cover queens or
+    permute as they stand. SSA construction already removes trivial block parameters of a
+    contified loop (loop_parameter_copies), so what is left is what a recursive call passes
+    to itself. Count the candidates first. Related: constant_operand_steps (loop-invariant
+    constants) and field_load_forwarding (loop-invariant field loads).
+    """).
+  idea(name: :drop_invariant_arguments, claim: "Dropping arguments that a contified loop passes to itself unchanged removes a measurable share of executed steps on the bench/ programs; step counts with the pass off and on, the same on every platform, settle it", verdict: :untested, evidence: "").
+}
