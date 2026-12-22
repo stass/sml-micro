@@ -245,7 +245,7 @@ A report holds the runner's own words: the step, the tool's exit status, the dea
 
 ### Measurements
 
-Cycles come from the DWT cycle counter, cross-checked against the engine's clock; a window that disagrees with the clock beyond its resolution, or that is longer than the counter's wrap, is refused, never adjusted. A debugger session may leave the trace enable in any state, so a measurement firmware sets it in the boot that runs its test and checks at each window that the counter advances. The PMU's event counters are there for cache and branch events [H8].
+Cycles come from the DWT cycle counter, cross-checked against the engine's clock; a window that disagrees with the clock beyond its resolution, or that is longer than the counter's wrap, is refused, never adjusted. A debugger session may leave the trace enable in any state, and the load's own session turns it off as it exits, after the core already runs; so every test firmware sets it once it has accepted the start line, which the runner sends only after every debugger process has exited, and a measurement firmware checks at each window that the counter advances. The PMU's event counters are there for cache and branch events [H8].
 
 Each record states the board and part, the Secure Enclave's firmware version, the core frequency measured, the cache state, the placement of code, data and bytecode, the bytes of ITCM the load image takes and the bytes startup copies, the compiler and its flags. Which rows of the plan accept this board's records is the plan's to say. What this board cannot give is anything about another part's memories or clocks.
 
