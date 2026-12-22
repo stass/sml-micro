@@ -1549,13 +1549,15 @@ let doubling_through_pair count use =
   Buffer.add_string buffer use;
   Buffer.contents buffer
 
-(* [check ()], which fails if it takes over two seconds of processor time,
-   [what] naming it. *)
-let within_two_seconds what check =
+(* [check ()], which fails if it takes over [limit] seconds of processor
+   time, [what] naming it. *)
+let within_seconds limit what check =
   let start = Sys.time () in
   check ();
   let seconds = Sys.time () -. start in
-  if seconds > 2.0 then Alcotest.failf "%s took %.1f s" what seconds
+  if seconds > limit then Alcotest.failf "%s took %.1f s" what seconds
+
+let within_two_seconds what check = within_seconds 2.0 what check
 
 (* Sealing such a type behind an abstract one checks its representation
    against the rules on regions.  The check reads each shared part once,
@@ -1582,6 +1584,72 @@ let doubling_includes () =
     diagnostic
     true
     (String.ends_with ~suffix:"a type grows too large" diagnostic)
+
+(* A signature [first], then [levels] more, each holding the one before in
+   two structures. *)
+let doubling_structures first levels =
+  let buffer = Buffer.create 65536 in
+  Printf.bprintf buffer "signature S0 = sig %s end\n" first;
+  for index = 1 to levels do
+    Printf.bprintf buffer
+      "signature S%d = sig structure A : S%d structure B : S%d end\n" index
+      (index - 1) (index - 1)
+  done;
+  Buffer.contents buffer
+
+let numbered count separator name =
+  String.concat separator (List.init count name)
+
+(* One specification of 2,000 parts of any kind, doubled, meets
+   the work bound within seconds: each of them is charged, not only the
+   specification that holds them. *)
+let doubling_large_signatures () =
+  let refused what first =
+    within_seconds 30.0 what (fun () ->
+        let diagnostic = error_of (doubling_structures first 13) in
+        Alcotest.(check bool)
+          diagnostic
+          true
+          (String.ends_with ~suffix:"a type grows too large" diagnostic))
+  in
+  refused "doubled constructors"
+    ("datatype d = " ^ numbered 2000 " | " (Printf.sprintf "C%d"));
+  refused "a doubled value of a large type"
+    ("val x : " ^ numbered 2000 " * " (fun _ -> "int"));
+  refused "a doubled value of many type variables"
+    ("val x : " ^ numbered 2000 " * " (Printf.sprintf "'a%d"));
+  refused "a doubled type of many parameters"
+    (Printf.sprintf "type (%s) t" (numbered 2000 ", " (Printf.sprintf "'a%d")))
+
+(* An [include] binds and checks again each name it brings, and is
+   charged for them, so a chain of them meets the bound. *)
+let including_chain () =
+  let buffer = Buffer.create 65536 in
+  Printf.bprintf buffer "signature S0 = sig %s end\n"
+    (numbered 2000 " " (Printf.sprintf "type t%d"));
+  for index = 1 to 100 do
+    Printf.bprintf buffer "signature S%d = sig include S%d end\n" index
+      (index - 1)
+  done;
+  within_seconds 30.0 "a chain of includes" (fun () ->
+      let diagnostic = error_of (Buffer.contents buffer) in
+      Alcotest.(check bool)
+        diagnostic
+        true
+        (String.ends_with ~suffix:"a type grows too large" diagnostic))
+
+(* A signature's types and structures are bound once, however many
+   signatures hold it in one another's [structure] specifications. *)
+let nested_signatures () =
+  let buffer = Buffer.create 65536 in
+  Printf.bprintf buffer "signature S0 = sig %s end\n"
+    (numbered 500 " " (Printf.sprintf "type t%d"));
+  for index = 1 to 300 do
+    Printf.bprintf buffer "signature S%d = sig structure A : S%d end\n" index
+      (index - 1)
+  done;
+  within_two_seconds "nesting a large signature" (fun () ->
+      ignore (typed_exn (Buffer.contents buffer)))
 
 (* A constructor's argument type is checked against the same rules. *)
 let doubling_constructor_argument () =
@@ -2940,7 +3008,14 @@ let signature_error_cases =
        bool -> e, and its signature specifies int -> e" );
     ( "structure M :> sig datatype e = A end = struct datatype e = A \
        datatype f = A end",
-      "test.sml:1:33: the structure declares no constructor `A` of its \
+      "test.sml:1:33: a later declaration of `A` in the structure hides the \
+       constructor `A` of its datatype `e`, which its signature specifies: \
+       rename one of the two" );
+    (* A constructor a sealed structure exports as a value is hidden by
+       nothing. *)
+    ( "structure N : sig type e val A : e end = struct datatype e = A end \
+       structure M : sig datatype e = A end = N",
+      "test.sml:1:99: the structure declares no constructor `A` of its \
        datatype `e`, which its signature specifies" );
     ( "structure M :> sig datatype e = A end = struct end",
       "test.sml:1:29: the structure declares no type `e`, which its \
@@ -3130,14 +3205,35 @@ let signature_error_cases =
        not the datatype `E.e` its signature names, and a datatype declared \
        again with equal constructors is another type: write `datatype e = \
        datatype ...` in the structure, naming that datatype" );
+    (* Two types of one name are told apart in words. *)
+    ( "datatype t = A structure S : sig datatype u = datatype t end = struct \
+       datatype t = B datatype u = datatype t end",
+      "test.sml:1:34: the structure declares the type `u` as t, another \
+       type of that name than the datatype `t` its signature names: where a \
+       later declaration hides that datatype from the structure, rename one \
+       of the two, and write `datatype u = datatype ...`, naming that \
+       datatype" );
+    (* The same datatype at other arguments is no second type of its name. *)
+    ( "datatype 'a t = A of 'a structure S : sig datatype u = datatype t end \
+       = struct type 'a u = int t end",
+      "test.sml:1:43: the structure declares the type `u` as int t, which is \
+       not the datatype `t` its signature names, and a datatype declared \
+       again with equal constructors is another type: write `datatype u = \
+       datatype ...` in the structure, naming that datatype" );
+    (* An abbreviation brings no constructor that a declaration could hide. *)
+    ( "datatype u = A | B structure S : sig datatype t = datatype u end = \
+       struct datatype z = A | B type t = u end",
+      "test.sml:1:38: the structure declares no constructor `A` of its \
+       datatype `t`, which its signature specifies" );
     ( "datatype u = A | B structure S : sig datatype t = datatype u end = \
        struct type t = u end",
       "test.sml:1:38: the structure declares no constructor `A` of its \
        datatype `t`, which its signature specifies" );
     ( "datatype u = A | B structure S : sig datatype t = datatype u end = \
        struct datatype t = datatype u datatype z = B end",
-      "test.sml:1:38: the structure declares no constructor `B` of its \
-       datatype `t`, which its signature specifies" );
+      "test.sml:1:38: a later declaration of `B` in the structure hides the \
+       constructor `B` of its datatype `t`, which its signature specifies: \
+       rename one of the two" );
     ( "datatype 'a u = A of 'a structure S : sig datatype t = datatype u end \
        = struct datatype t = A of int end",
       "test.sml:1:43: the structure declares the type `t` with 0 type \
@@ -3156,6 +3252,21 @@ let signature_error_cases =
       "test.sml:1:46: the structure's type `X.b` is the built-in datatype \
        `bool`, whose constructors a signature does not list: specify it with \
        `datatype b = datatype bool`" );
+    (* Where another type has the built-in's name, or the name without the
+       constructors, a replication of that name would not name the
+       built-in. *)
+    ( "structure O = struct datatype t = datatype option end datatype option \
+       = N structure S : sig datatype 'a t = NONE | SOME of 'a end = O",
+      "test.sml:1:102: the structure's type `t` is the built-in datatype \
+       `option`, whose constructors a signature does not list, and another \
+       declaration of `option` hides it from the signature: rename that \
+       type, and specify `t` with `datatype t = datatype option`" );
+    ( "structure O = struct datatype t = datatype option end structure S : \
+       sig type 'a option = 'a list datatype 'a t = NONE | SOME of 'a end = O",
+      "test.sml:1:107: the structure's type `t` is the built-in datatype \
+       `option`, whose constructors a signature does not list, and another \
+       declaration of `option` hides it from the signature: rename that \
+       type, and specify `t` with `datatype t = datatype option`" );
     ( "structure S : sig datatype t = A end = struct type t = int option end",
       "test.sml:1:28: the structure declares the type `t` as int option, and \
        its signature specifies a datatype: declare `t` with `datatype` in the \
@@ -3215,6 +3326,10 @@ let () =
             doubling_parameterized_abbreviations;
           Alcotest.test_case "doubling sealed" `Quick doubling_sealed;
           Alcotest.test_case "doubling includes" `Quick doubling_includes;
+          Alcotest.test_case "doubling large signatures" `Quick
+            doubling_large_signatures;
+          Alcotest.test_case "including chain" `Quick including_chain;
+          Alcotest.test_case "nested signatures" `Quick nested_signatures;
           Alcotest.test_case "doubling constructor argument" `Quick
             doubling_constructor_argument;
           Alcotest.test_case "deep sealed" `Quick deep_sealed;

@@ -1,0 +1,13 @@
+item(id: :signature_path_walks, title: "Matching a specification walks and spells its whole structure path, uncharged", severity: :low) {
+  body(text: """
+    `seal` in Infer finds the structure a specification is met by from the ascribed structure
+    down, and spells the specification's path for diagnostics, for each specification
+    (`structure_at`, `qualified`). Under d levels of `structure` specifications each name costs d
+    more steps than the work bound charges. Measured on a loaded arm64 Mac: 1,000 `type`
+    specifications under 300 levels, ascribed 100 times, take 3.1 s of processor time, and 0.4 s
+    under 10 levels. Wanted: descend with the structure in hand, one step a level, and spell a
+    path only when a diagnostic needs it. Test: the time of such a program does not grow with
+    the levels times the names.
+    """).
+  tag(name: :simplify).
+}

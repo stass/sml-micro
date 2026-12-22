@@ -207,10 +207,13 @@ type problem =
       own_name : string;
       declared : Types.t;
       original : string;
+      namesake : bool;
     }
       (** the type [name], by its path, that a structure declares as
           [declared], which is not the datatype [original] its signature's
-          replication of [own_name], the last name of the path, names *)
+          replication of [own_name], the last name of the path, names;
+          [namesake] when the two are different types that print as
+          [original] *)
   | Not_a_datatype of { name : string; declared : Types.t }
       (** a datatype the signature specifies, which the structure
           declares as [declared], no datatype at its own parameters *)
@@ -218,14 +221,19 @@ type problem =
       name : string;
       own_name : string;
       built_in : string;
+      hidden : bool;
     }
       (** a [datatype] specification that lists constructors, for a type
           [name], by its path, the structure declares by replication as the
           datatype [built_in] of the initial environment; [own_name] is the
-          last name of the path *)
+          last name of the path; [hidden] when another declaration has
+          taken the name [built_in] where the specification stands *)
   | Missing_constructor of { datatype : string; constructor : string }
       (** a constructor a [datatype] specification lists, which the
-          structure's datatype lacks or a later binding hides *)
+          structure's datatype lacks or the structure leaves out of scope *)
+  | Hidden_constructor of { datatype : string; constructor : string }
+      (** a constructor a [datatype] specification lists, whose name
+          another declaration of the structure has taken *)
   | Unspecified_constructor of { datatype : string; constructor : string }
       (** a constructor of the structure's datatype that its [datatype]
           specification does not list *)

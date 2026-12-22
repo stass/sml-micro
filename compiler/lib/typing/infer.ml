@@ -98,7 +98,7 @@
    definition ([match_type]), an abstract one with as many parameters,
    an [eqtype] with a definition [=] admits; a specified datatype must
    be a datatype with exactly the constructors listed
-   ([match_constructors]); a specified structure must be declared and
+   ([match_constructor]); a specified structure must be declared and
    match its signature ([seal]).  The ascribed structure binds only what
    the signature specifies, at the client's forms, so under [:>] no
    representation reaches a client; a constructor meeting a value
@@ -282,6 +282,10 @@ and specified =
   | Specified_structure of {
       name : string;
       specified : specified list;
+      client_scope : Env.t;
+      realized_scope : Env.t;
+          (* the types and structures [specified] names, as a client sees
+             them and as the structure defines them *)
       span : Span.t;
     }
 
@@ -489,12 +493,14 @@ let type_variable span tyvars name =
       | None -> fail span Unbound_type_variable)
 
 (* The type a type expression stands for.  The recursion follows the
-   syntax tree, whose depth Parse bounds; applying a definition is a
-   bounded walk of its body.  A [local] mark is refused here: only the
-   parameter and result of a function type, and their components, carry
-   marks ([position]). *)
+   syntax tree, whose depth Parse bounds, at a step of the work bound for
+   each type written, since a signature's are elaborated at each use of
+   it; applying a definition is a bounded walk of its body.  A [local]
+   mark is refused here: only the parameter and result of a function
+   type, and their components, carry marks ([position]). *)
 let rec elaborate cx env tyvars (ty : Ast.ty) =
   let span = ty.span in
+  within span (Types.charge cx.types 1);
   match ty.desc with
   | Ty_local _ -> fail span Local_not_at_position
   | Ty_var name -> type_variable span tyvars name
@@ -2568,7 +2574,8 @@ let qualified path name = String.concat "." (path @ [ name ])
    around it, none for the signature's own: each gets the definition a
    client sees and the realized one, an abstract type from
    [of_abstract], a datatype from [of_datatype], which gives also the
-   constructor each of [constructors] specifies. *)
+   constructor each of [constructors] specifies and reads [env], the
+   realized environment the specification stands in. *)
 type realizer = {
   of_abstract :
     path:string list ->
@@ -2578,6 +2585,7 @@ type realizer = {
     Span.t ->
     Types.scheme * Types.scheme;
   of_datatype :
+    env:Env.t ->
     path:string list ->
     name:string ->
     parameters:string list ->
@@ -2586,13 +2594,9 @@ type realizer = {
     Types.scheme * Types.scheme * Constructor.t list;
 }
 
-(* The type names and structures [specified] binds, as a client sees
-   them or, with [realized], as the structure defines them. *)
-let rec specified_environment ~realized specified =
-  Env.extend Env.empty
-    (List.filter_map (specified_binding ~realized) specified)
-
-and specified_binding ~realized = function
+(* The type or structure name a specification binds, as a client sees it
+   or, with [realized], as the structure defines it; a value binds none. *)
+let specified_binding ~realized = function
   | Specified_value _ -> None
   | Specified_type { name; definition; realized = realized_definition; _ } ->
       let definition = if realized then realized_definition else definition in
@@ -2600,10 +2604,16 @@ and specified_binding ~realized = function
   | Specified_datatype { name; meaning; realized = realized_meaning; _ } ->
       let meaning = if realized then realized_meaning else meaning in
       Some (Env.Type_name { name; meaning })
-  | Specified_structure { name; specified; _ } ->
-      Some
-        (Env.Structure_name
-           { name; structure = specified_environment ~realized specified })
+  | Specified_structure { name; client_scope; realized_scope; _ } ->
+      let structure = if realized then realized_scope else client_scope in
+      Some (Env.Structure_name { name; structure })
+
+(* [client] and [realized], each with the names [specified] binds. *)
+let bind_specified (client, realized) specified =
+  let bind env ~realized =
+    Env.extend env (List.filter_map (specified_binding ~realized) specified)
+  in
+  (bind client ~realized:false, bind realized ~realized:true)
 
 (* The name spaces of a signature, in each of which a name is specified
    once. *)
@@ -2637,6 +2647,38 @@ let check_specified_once names =
            names))
     [ Value_space; Type_space; Structure_space ]
 
+(* The steps of the work bound that one specified name costs.  Elaborating
+   it, in both environments, takes the time and memory of about this many
+   steps of a type's walk. *)
+let specification_steps = 16
+
+let charge_specified cx span ~names =
+  within span (Types.charge cx.types (names * specification_steps))
+
+(* How many names a specification itself declares, constructors and type
+   parameters among them.  Those it does not write are charged where they
+   are found: a value's type variables, the constructors and parameters of
+   a replicated datatype, and the names an [include] brings; the
+   specifications in a signature count for themselves. *)
+let names_written (spec : Ast.specification Ast.node) =
+  match spec.desc with
+  | Val_spec _ | Datatype_replication_spec _ | Structure_spec _
+  | Include_spec _ ->
+      1
+  | Type_spec types ->
+      List.fold_left
+        (fun names (t : Ast.type_specification Ast.node) ->
+          names + 1 + List.length t.desc.spec_params)
+        0 types
+  | Datatype_spec datatypes ->
+      List.fold_left
+        (fun names (datatype : Ast.datatype_binding Ast.node) ->
+          let { Ast.datatype_params; constructors; _ } = datatype.desc in
+          names + 1
+          + List.length datatype_params
+          + List.length constructors)
+        0 datatypes
+
 (* A type written in a specification, with its type [variables], in
    [env]. *)
 let specified_scheme cx env span variables ty =
@@ -2644,6 +2686,7 @@ let specified_scheme cx env span variables ty =
 
 let specify_value cx (client, realized) span name ty =
   let variables = List.map fst (Unguarded.ty ty) in
+  charge_specified cx span ~names:(List.length variables);
   Specified_value
     {
       name;
@@ -2693,7 +2736,7 @@ let specify_datatypes cx (client, realized) ~realize ~path
           datatype.desc
         in
         ( datatype,
-          realize.of_datatype ~path ~name:datatype_name
+          realize.of_datatype ~env:realized ~path ~name:datatype_name
             ~parameters:datatype_params ~constructors datatype.span ))
       datatypes
   in
@@ -2765,6 +2808,10 @@ let unwritten_parameters (definition : Types.scheme) =
 let specify_replication cx (client, realized) span { Ast.replica; original } =
   let meaning = replicated cx client original in
   let realized = replicated cx realized original in
+  charge_specified cx span
+    ~names:
+      (Env.size realized.constructors
+      + List.length realized.definition.quantified);
   let datatype_parameters = unwritten_parameters realized.definition in
   Specified_datatype
     {
@@ -2805,12 +2852,15 @@ let signature_specifications cx envs
    [datatype] group do.  [path] names the structure specifications around
    the signature.  A name is specified once in each name space, as in
    SML, one an [include] brings at the [include].  Each specification is
-   charged one step of the work bound, so a chain of signatures that each
-   include the one before more than once meets the bound. *)
+   charged for the names it writes before it is elaborated, so a chain of
+   signatures that each hold the one before more than once meets the work
+   bound.  The answer is the specifications, in order, and the types and
+   structures they alone name, in each environment. *)
 let rec elaborate_specifications cx envs ~realize ~path
     (specs : Ast.specification Ast.node list) =
-  let specify (envs, specified, names) (spec : Ast.specification Ast.node) =
-    within spec.span (Types.charge cx.types 1);
+  let specify (envs, scopes, specified, names)
+      (spec : Ast.specification Ast.node) =
+    charge_specified cx spec.span ~names:(names_written spec);
     let added, at =
       match spec.desc with
       | Val_spec { value_name; value_ty } ->
@@ -2825,36 +2875,46 @@ let rec elaborate_specifications cx envs ~realize ~path
           let inner_envs, inner =
             signature_specifications cx envs spec_signature
           in
-          let specified =
+          let specified, (client_scope, realized_scope) =
             elaborate_specifications cx inner_envs ~realize
               ~path:(path @ [ spec_structure ])
               inner
           in
           ( [ Specified_structure
-                { name = spec_structure; specified; span = spec.span } ],
+                {
+                  name = spec_structure;
+                  specified;
+                  client_scope;
+                  realized_scope;
+                  span = spec.span;
+                } ],
             None )
       | Include_spec included ->
           let inner_envs, inner = signature_specifications cx envs included in
-          ( elaborate_specifications cx inner_envs ~realize ~path inner,
-            Some spec.span )
+          let specified, _ =
+            elaborate_specifications cx inner_envs ~realize ~path inner
+          in
+          (* The names are bound and checked again in this signature. *)
+          charge_specified cx spec.span
+            ~names:(List.length (specified_names specified));
+          (specified, Some spec.span)
     in
-    let client, realized = envs in
-    let extend env ~realized =
-      Env.extend env (List.filter_map (specified_binding ~realized) added)
-    in
-    ( (extend client ~realized:false, extend realized ~realized:true),
+    ( bind_specified envs added,
+      bind_specified scopes added,
       List.rev_append added specified,
       List.rev_append (specified_names ?at added) names )
   in
-  let _, specified, names = List.fold_left specify (envs, [], []) specs in
+  let _, scopes, specified, names =
+    List.fold_left specify (envs, (Env.empty, Env.empty), [], []) specs
+  in
   check_specified_once (List.rev names);
-  List.rev specified
+  (List.rev specified, scopes)
 
 (* The names of the values the signature of [ascription] specifies,
    those an [include] brings included, none for no signature; an unbound
    signature name is refused when the body is matched, after its items.
-   Each signature read is charged one step of the work bound, as
-   elaboration charges it. *)
+   Each signature read is charged one step of the work bound: a chain of
+   them is refused where it is declared, before it is read here. *)
 let specified_values cx ascription =
   let rec values names (signature : Ast.signature_expression Ast.node) =
     within signature.span (Types.charge cx.types 1);
@@ -2899,7 +2959,7 @@ let unrealized cx =
         in
         (definition, definition));
     of_datatype =
-      (fun ~path:_ ~name ~parameters ~constructors _span ->
+      (fun ~env:_ ~path:_ ~name ~parameters ~constructors _span ->
         let arity = List.length parameters in
         let datatype =
           Types.declare_datatype cx.types ~name ~arity
@@ -3021,6 +3081,29 @@ let datatype_of (definition : Types.scheme) =
   | Constructed { tycon; args = _ } -> Types.constructed_datatype tycon
   | Variable _ | Function _ | Tuple _ | Record _ -> None
 
+(* Whether [declared] is of another type than the [specified] one, which
+   a diagnostic would print as [original], the specified one's name. *)
+let namesake ~original (specified : Types.scheme) (declared : Types.scheme) =
+  match (Types.view specified.body, Types.view declared.body) with
+  | ( Constructed { tycon = specified; args = _ },
+      Constructed { tycon = declared; args = _ } ) ->
+      String.equal (Types.tycon_name declared) original
+      && not (Types.same_tycon specified declared)
+  | (Constructed _ | Variable _ | Function _ | Tuple _ | Record _), _ -> false
+
+(* Whether a replication written in [env] that names [tycon] by its own
+   name reaches it, with its constructors: no other type has taken the
+   name there. *)
+let replicable_by_name env tycon =
+  match Env.find_type env (Types.tycon_name tycon) with
+  | None -> false
+  | Some { definition; constructors } -> (
+      Env.size constructors > 0
+      &&
+      match Types.view definition.body with
+      | Constructed { tycon = named; args = _ } -> Types.same_tycon named tycon
+      | Variable _ | Function _ | Tuple _ | Record _ -> false)
+
 (* The constructor of [datatype] that each of [constructors], a [datatype]
    specification's, names; every constructor of [datatype] is listed.
    [shown] names the datatype in a diagnostic. *)
@@ -3053,8 +3136,10 @@ let listed_constructors span ~shown datatype
 
 (* A constructor of a specified datatype, met in [inner], the structure
    that declares the datatype: its name is that constructor there, of the
-   type specified.  [shown] names the datatype in a diagnostic. *)
-let match_constructor cx inner ~shown
+   type specified.  [shown] names the datatype in a diagnostic.  A
+   constructor among those the structure's type name [brought] is there
+   until a later declaration takes its name. *)
+let match_constructor cx inner ~shown ~brought
     { con; realized_scheme; datatype_parameters; constructor_span } =
   match Env.find inner con.name with
   | Some (Constructor { con = found; scheme = declared })
@@ -3070,8 +3155,11 @@ let match_constructor cx inner ~shown
              })
   | Some (Value _ | Constructor _ | Constructor_value _ | Primitive _ | Build _)
   | None ->
+      let datatype = shown and constructor = con.name in
       fail constructor_span
-        (Missing_constructor { datatype = shown; constructor = con.name })
+        (if Option.is_some (Env.find brought constructor) then
+           Hidden_constructor { datatype; constructor }
+         else Missing_constructor { datatype; constructor })
 
 (* [structure S : SIG = ...] or [structure S :> SIG = ...]: [structure]
    matches [signature], which is elaborated in the environment it was
@@ -3139,7 +3227,7 @@ let seal cx env ~ascription ~structure_name ~structure_span ~held signature
      abstract type is seen.  That the parameters are the datatype's own,
      in their order, follows from its constructors' types
      ([match_constructor]). *)
-  let datatype ~path ~name ~parameters ~constructors span =
+  let datatype ~env ~path ~name ~parameters ~constructors span =
     let { Env.definition = declared; constructors = brought } =
       declared_type span path name
     in
@@ -3156,7 +3244,8 @@ let seal cx env ~ascription ~structure_name ~structure_span ~held signature
             (match Types.view declared.body with
             | Constructed { tycon; args = _ } when Env.size brought > 0 ->
                 let built_in = Types.tycon_name tycon in
-                Built_in_datatype { name; own_name; built_in }
+                let hidden = not (replicable_by_name env tycon) in
+                Built_in_datatype { name; own_name; built_in; hidden }
             | Constructed _ | Variable _ | Function _ | Tuple _ | Record _ ->
                 Not_a_datatype { name; declared = declared.body })
     in
@@ -3235,9 +3324,11 @@ let seal cx env ~ascription ~structure_name ~structure_span ~held signature
     | Specified_datatype
         { name; meaning; realized; original; constructors; span } ->
         let shown = qualified path name in
+        let { Env.definition = declared; constructors = brought } =
+          declared_type span path name
+        in
         Option.iter
           (fun original ->
-            let declared = (declared_type span path name).definition in
             let parameters = unwritten_parameters realized.definition in
             match_arity span shown ~declared parameters;
             match_schemes cx span ~declared realized.definition parameters
@@ -3248,13 +3339,15 @@ let seal cx env ~ascription ~structure_name ~structure_span ~held signature
                      own_name = name;
                      declared = declared.body;
                      original;
+                     namesake =
+                       namesake ~original realized.definition declared;
                    }))
           original;
         List.iter
-          (match_constructor cx (structure_at span path) ~shown)
+          (match_constructor cx (structure_at span path) ~shown ~brought)
           constructors;
         [ Env.Type_name { name; meaning }; Env.Opened meaning.constructors ]
-    | Specified_structure { name; specified; span } ->
+    | Specified_structure { name; specified; span; _ } ->
         let path = path @ [ name ] in
         ignore (structure_at span path);
         [ Env.Structure_name
@@ -3264,11 +3357,12 @@ let seal cx env ~ascription ~structure_name ~structure_span ~held signature
                 Env.extend Env.empty (List.concat_map (matched path) specified);
             } ]
   in
-  Env.extend Env.empty
-    (List.concat_map (matched [])
-       (elaborate_specifications cx envs
-          ~realize:{ of_abstract = abstract; of_datatype = datatype }
-          ~path:[] specifications))
+  let specified, _ =
+    elaborate_specifications cx envs
+      ~realize:{ of_abstract = abstract; of_datatype = datatype }
+      ~path:[] specifications
+  in
+  Env.extend Env.empty (List.concat_map (matched []) specified)
 
 (* A top-level declaration: [walk ()], then the steps that wait for its
    end, in the order the header gives. *)

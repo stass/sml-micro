@@ -512,7 +512,11 @@ each test's comment names its seed).
   environment of the constructors its name brings (empty for an abbreviation or
   abstract type; never `::`), which `datatype t = datatype u` opens, shared, not
   copied (`replicated`; no typed node); its spec = that meaning in both views (`specify_replication`), met
-  by type equality (`Not_the_datatype`) + the same constructors in scope; each spec charges one work step (include chains);
+  by type equality (`Not_the_datatype`) + the same constructors in scope; each spec charges the work bound by the names it declares, constructors
+  + type parameters included (`names_written`, `specification_steps`), an
+  `include` by the names it brings, each part of a written
+  type one step (`elaborate`), so doubled signatures are refused in seconds;
+  a `structure` spec keeps the scopes it names (`client_scope`, `realized_scope`);
   marks: every item of a structure body
   closes on its own (types + marks), except the marks of binders a value
   spec of the body's signature names (`cx.body`, `hold_binders` ->

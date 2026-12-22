@@ -122,14 +122,17 @@ type problem =
       own_name : string;
       declared : Types.t;
       original : string;
+      namesake : bool;
     }
   | Not_a_datatype of { name : string; declared : Types.t }
   | Built_in_datatype of {
       name : string;
       own_name : string;
       built_in : string;
+      hidden : bool;
     }
   | Missing_constructor of { datatype : string; constructor : string }
+  | Hidden_constructor of { datatype : string; constructor : string }
   | Unspecified_constructor of { datatype : string; constructor : string }
   | Constructor_not_matching of {
       name : string;
@@ -721,7 +724,15 @@ let problem_text ~here = function
             "`%s` is not a datatype, and a datatype replication gives a \
              datatype another name: write `type` to give this type one"
             name)
-  | Not_the_datatype { name; own_name; declared; original } ->
+  | Not_the_datatype { name; own_name; declared; original; namesake = true } ->
+      Printf.sprintf
+        "the structure declares the type `%s` as %s, another type of that name \
+         than the datatype `%s` its signature names: where a later declaration \
+         hides that datatype from the structure, rename one of the two, and \
+         write `datatype %s = datatype ...`, naming that datatype"
+        name (one_type declared) original own_name
+  | Not_the_datatype { name; own_name; declared; original; namesake = false }
+    ->
       Printf.sprintf
         "the structure declares the type `%s` as %s, which is not the \
          datatype `%s` its signature names, and a datatype declared again \
@@ -734,7 +745,14 @@ let problem_text ~here = function
          specifies a datatype: declare `%s` with `datatype` in the \
          structure, or specify it with `type`"
         name (one_type declared) name
-  | Built_in_datatype { name; own_name; built_in } ->
+  | Built_in_datatype { name; own_name; built_in; hidden = true } ->
+      Printf.sprintf
+        "the structure's type `%s` is the built-in datatype `%s`, whose \
+         constructors a signature does not list, and another declaration of \
+         `%s` hides it from the signature: rename that type, and specify `%s` \
+         with `datatype %s = datatype %s`"
+        name built_in built_in own_name own_name built_in
+  | Built_in_datatype { name; own_name; built_in; hidden = false } ->
       Printf.sprintf
         "the structure's type `%s` is the built-in datatype `%s`, whose \
          constructors a signature does not list: specify it with \
@@ -745,6 +763,12 @@ let problem_text ~here = function
         "the structure declares no constructor `%s` of its datatype `%s`, \
          which its signature specifies"
         constructor datatype
+  | Hidden_constructor { datatype; constructor } ->
+      Printf.sprintf
+        "a later declaration of `%s` in the structure hides the constructor \
+         `%s` of its datatype `%s`, which its signature specifies: rename one \
+         of the two"
+        constructor constructor datatype
   | Unspecified_constructor { datatype; constructor } ->
       Printf.sprintf
         "the structure's datatype `%s` has the constructor `%s`, which its \
