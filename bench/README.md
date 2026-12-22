@@ -201,7 +201,7 @@ patterns the AWFY micro benchmarks do not reach.
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
 | binary-trees | Benchmarks Game [P5]; SML/NJ's `binary-trees` [P3] | BSD-3-Clause | Datatypes, deep recursion, a long-lived tree beside short-lived ones | ported | The Benchmarks Game's C program `binarytrees.gcc-1` (Kevin Carson): one `malloc` and `free` per node, single-threaded, as the game's rules require |
-| Splay | Octane `splay.js` [P2] | BSD-3-Clause (V8 authors) | Doubles as keys, a large retained tree changed in place, payload trees | ready | Written from `splay.js` |
+| Splay | Octane `splay.js` [P2] | BSD-3-Clause (V8 authors) | Doubles as keys, a large retained tree changed in place, payload trees | ported | Written from `splay.js` |
 
 Splay's payload tag is the text of a double key; nothing checks that text,
 so each port formats it its own way. At Octane's size the live tree takes
@@ -217,7 +217,7 @@ core language, built around objects, leaves out.
 |---|---|---|---|---|---|
 | Tak | MLton `tak.sml` [P4] | HPND | Integer calls only | ported | Written |
 | Boyer | SML/NJ `boyer` [P3], from the Gabriel benchmarks | BSD-3-Clause | Term datatypes, rewriting; exceptions used for failure become `option` | ready | Written from the SML |
-| Knuth-Bendix | SML/NJ `knuth-bendix` [P3], after Huet's CAML program | BSD-3-Clause | Term datatypes, matching; exceptions used for backtracking become `option` | ready | Written from the SML |
+| Knuth-Bendix | SML/NJ `knuth-bendix` [P3], after Huet's CAML program | BSD-3-Clause | Term datatypes, matching; exceptions used for backtracking become `option` | ported | Written from the SML |
 | Life | SML/NJ `life` [P3], from Reade's book | BSD-3-Clause | Lists of pairs, higher-order list functions; pair equality written out | ported | Written from the SML |
 | stream-sieve | SML/NJ `stream-sieve` [P3], from Racket's gradual typing benchmarks | BSD-3-Clause | Lazy streams as closures | ported | Written from the SML, with closures as function pointer and environment |
 | twenty-four | SML/NJ `twenty-four` [P3], from the 3CPS project | BSD-3-Clause | Continuation-passing style, closures, `real` division that yields infinity on a zero divisor | ported | Written from the SML |
