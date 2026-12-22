@@ -37,6 +37,10 @@ let declare name constructors : Core_ir.datatype_declaration =
    null, the second an image singleton); a flat datatype with a tag, one
    with a tag and a 64-bit payload, and one without a tag. *)
 let colour = declare "colour" [ ("R", []); ("G", []); ("B", []) ]
+let place =
+  let supply, (_ : Core_name.authority) = Core_name.program_names () in
+  Place.v span ~written_in:(Core_name.func supply "written" span) ~entered_at:None
+
 let list_type = Core_type.datatype types "list" span ~enumeration:false
 
 let list : Core_ir.datatype_declaration =
@@ -511,7 +515,7 @@ let second_text (second : Select.second) =
 let branch_text operation at left right =
   if not (Select.fuses layout operation at) then "none"
   else
-    let branch = Select.branch layout { operation; at; left; right; span } in
+    let branch = Select.branch layout { operation; at; left; right; place } in
     Printf.sprintf "%s %s,%s%s %s" (Isa.opcode_info branch.opcode).mnemonic
       (second_text branch.a) (second_text branch.second)
       (match branch.scratch with

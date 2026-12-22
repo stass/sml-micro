@@ -81,7 +81,7 @@ let terminator names buffer (ssa : Ssa_ir.terminator) (slots : Slots_ir.terminat
   | Compare_branch { scratch } ->
       let test =
         match ssa with
-        | Compare_branch { comparison = { operation; at; left; right; span = _ }; _ } ->
+        | Compare_branch { comparison = { operation; at; left; right; place = _ }; _ } ->
             Core_print.computation names (Operation { operation; at; left; right })
         | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
         | Tail_call_value _ | Fault _ ->

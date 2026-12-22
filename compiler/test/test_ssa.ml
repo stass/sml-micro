@@ -28,11 +28,17 @@ let names, authority = Core_name.program_names ()
 let datatypes = Core_type.supply ()
 let u32 n = Core_ir.Constant (Integer { integer = U32; value = Exact.of_int n })
 
+(* The place of a construct at [span], in no copy. *)
+let placed =
+  let supply, (_ : Core_name.authority) = Core_name.program_names () in
+  fun span ->
+    Place.v span ~written_in:(Core_name.func supply "written" span) ~entered_at:None
+
 (* A branch comparing 1 with [right] by [operation], to block 1 or [fails]. *)
 let branch operation right fails : Ssa_ir.terminator =
   Compare_branch
     {
-      comparison = { operation; at = Integer U32; left = u32 1; right; span = at 11 };
+      comparison = { operation; at = Integer U32; left = u32 1; right; place = placed (at 11) };
       holds = 1;
       fails;
     }
@@ -52,10 +58,10 @@ let f = Core_name.func names "f" (at 7)
 let g = Core_name.func names "g" (at 8)
 
 let block ?(parameters = []) ?(instructions = []) terminator : Ssa_ir.block =
-  { parameters; instructions; terminator; span = at 9 }
+  { parameters; instructions; terminator; place = placed (at 9) }
 
 let instruction defined computation : Ssa_ir.instruction =
-  { defined; operation = Compute computation; span = at 10 }
+  { defined; operation = Compute computation; place = placed (at 10) }
 
 let f_blocks =
   [
@@ -396,12 +402,12 @@ let opened region : Core_ir.region_block =
       Alcotest.fail "a region block maker made another operation"
 
 let enter_region region : Ssa_ir.instruction =
-  { defined = []; operation = Enter_region (Ssa_region.enter (opened region)); span = at 13 }
+  { defined = []; operation = Enter_region (Ssa_region.enter (opened region)); place = placed (at 13) }
 
 (* [leave_instruction region defined]: the leave of [region], defining
    [defined] from its block's parameters. *)
 let leave_instruction region defined : Ssa_ir.instruction =
-  { defined; operation = Leave_region (Ssa_region.leave (opened region)); span = at 14 }
+  { defined; operation = Leave_region (Ssa_region.leave (opened region)); place = placed (at 14) }
 
 (* [exit_to region target arguments]: an exit of [region]'s block to
    [target], passing [arguments]. *)
@@ -2041,7 +2047,7 @@ let refused_at_allocation captures program =
     List.find_map
       (fun (i : Ssa_ir.instruction) ->
         match i.operation with
-        | Compute computation -> Option.map (fun _ -> i.span) (allocation_of computation)
+        | Compute computation -> Option.map (fun _ -> Place.span i.place) (allocation_of computation)
         | Load_field _ | Enter_region _ | Leave_region _ -> None)
       (instructions program)
   in
@@ -2097,7 +2103,7 @@ let region_value_captured () =
            {
              defined = [ captured_held ];
              operation = Compute (Read_ref { ref = Var kept; leaf = 0 });
-             span = Core_name.var_span cell;
+             place = placed (Core_name.var_span cell);
            };
          ]
        ~allocated:[ Var cell ])
@@ -2147,7 +2153,7 @@ let capture_added () =
                   defined = [ built ];
                   operation = Compute (Core_ir.fn authority
                     ~code ~placement:(Core_ir.heap authority) ~captures:[]);
-                  span = block.span;
+                  place = block.place;
                 };
               ];
           terminator = Tail_call_value { callee = Var built; arguments };
@@ -2210,7 +2216,7 @@ let direct_code_closed () =
               [
                 {
                   i with
-                  defined = [ Core_name.var names "w" closure_type i.span ];
+                  defined = [ Core_name.var names "w" closure_type (Place.span i.place) ];
                   operation =
                     Compute (Core_ir.fn authority
                       ~code:g.name ~placement:(Core_ir.heap authority)

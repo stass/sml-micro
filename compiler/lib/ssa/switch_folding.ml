@@ -292,7 +292,7 @@ let reachable_only (func : Ssa_ir.func) =
 
 (* [func], every block of which the entry reaches, with each jump to a
    block that runs nothing, takes nothing and is entered by that jump alone
-   replaced by that block's terminator, whose span the block then has.  A
+   replaced by that block's terminator, whose place the block then has.  A
    chain of such jumps cannot come back to a block in it, which would be
    entered twice; the entry counts one entry more for its callers. *)
 let ended (func : Ssa_ir.func) =
@@ -311,8 +311,8 @@ let ended (func : Ssa_ir.func) =
         block
   in
   let block (block : Ssa_ir.block) =
-    let { Ssa_ir.terminator; span; _ } = last block in
-    { block with terminator; span }
+    let { Ssa_ir.terminator; place; _ } = last block in
+    { block with terminator; place }
   in
   reachable_only { func with blocks = List.map block func.blocks }
 

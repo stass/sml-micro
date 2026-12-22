@@ -9,10 +9,8 @@ item(id: :listing_parts_with_features, title: "Listing and size report parts tha
     units, text, source chains), placement (allocation and closure sites by PC) and size
     (units per function, code section, function table) parts. Each missing part lands in the commit that
     builds its mechanism; this item keeps the list so none is forgotten.
-    The source chain's inlining half is such a part: Emit.origin.inlined_at is always []
-    (compiler/lib/emit/emit.ml:32, :718; listing.ml:28) until an inliner exists. It lands with
-    the inliner, which also decides whether the field stays on Emit.origin; until then it is
-    an unbuilt feature in the type (drift review 3,
+    The source chain's inlining half has landed: each place names the calls its copy was
+    entered by (Place; asked for by drift review 3,
     records:reviews/2026-12-17-opus-drift-review-3-compiler.md@d49fb11, finding 6). The debug
     section's chains (debug_section_layout) depend on it.
     """).

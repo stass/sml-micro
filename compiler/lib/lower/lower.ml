@@ -2192,7 +2192,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
   let captured = Captures.of_loop cx.state.captures ~condition ~body in
   let taken = capture_parameters cx captured in
   let records = enclosing_captures taken in
-  let loop = Core_name.func cx.state.names "while" exp.span in
+  let loop = Core_name.loop cx.state.names exp.span in
   let parameters = parameters_of taken in
   let loop_region =
     Option.map

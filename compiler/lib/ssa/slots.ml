@@ -486,7 +486,7 @@ let place_run cx ~avoid defined =
    but a shared first one; several results are one run. *)
 let place_results cx label (instruction : Ssa_ir.instruction) selection ~scratch ~live_after =
   let operands =
-    operands instruction.span ~parameters:cx.blocks.(label).parameters instruction.operation
+    operands (Place.span instruction.place) ~parameters:cx.blocks.(label).parameters instruction.operation
   in
   let shared_var = shared_first cx selection live_after in
   let defined = Var_set.of_list instruction.defined in
@@ -561,7 +561,7 @@ let result_words cx (instruction : Ssa_ir.instruction) selection =
    are the words the steps write. *)
 let place_operands cx label (instruction : Ssa_ir.instruction) (selection : Select.t) ~results
     ~live_after : Slots_ir.scratch option =
-  let sources = List.concat_map (sources cx instruction.span) selection.scratch in
+  let sources = List.concat_map (sources cx (Place.span instruction.place)) selection.scratch in
   let across = Var_set.diff live_after (Var_set.of_list instruction.defined) in
   let kept =
     Int_set.union results
@@ -569,7 +569,7 @@ let place_operands cx label (instruction : Ssa_ir.instruction) (selection : Sele
   in
   let avoid =
     let read =
-      operands instruction.span ~parameters:cx.blocks.(label).parameters instruction.operation
+      operands (Place.span instruction.place) ~parameters:cx.blocks.(label).parameters instruction.operation
     in
     Int_set.union kept (words cx (var_set read))
   in
@@ -626,7 +626,7 @@ let place_operands cx label (instruction : Ssa_ir.instruction) (selection : Sele
    element's read or write) has only its scratch operands to load. *)
 let compute cx label (instruction : Ssa_ir.instruction) ~form (selection : Select.t)
     ~(scratch : Slots_ir.scratch option) ~live_after : Slots_ir.instruction =
-  let span = instruction.span in
+  let span = (Place.span instruction.place) in
   let parameters = cx.blocks.(label).parameters in
   let result =
     match instruction.defined with
@@ -716,7 +716,7 @@ let over_argument_limit cx span what (window : Select.window) =
    record upward, and its arguments are placed there. *)
 let place_call cx (instruction : Ssa_ir.instruction) ~live_after window :
     Slots_ir.instruction =
-  let span = instruction.span in
+  let span = (Place.span instruction.place) in
   over_argument_limit cx span "a call's arguments" window;
   over_limit span "a call's results" ~limit:Call_limits.max_result_words
     (Layout.count cx.layout (List.map Core_name.var_type instruction.defined));
@@ -792,7 +792,7 @@ let place_leave cx (instruction : Ssa_ir.instruction) results ~live_after :
            | Some first when Var_set.mem result live_after ->
                List.mapi
                  (fun offset source -> { Slots_ir.destination = first + offset; source })
-                 (sources cx instruction.span operand)
+                 (sources cx (Place.span instruction.place) operand)
            | Some _ | None -> [])
          instruction.defined results)
   in
@@ -851,9 +851,9 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
           match Select.computation ~form cx.layout instruction.operation with
           | Selected selection -> place form selection
           | By_convention ->
-              Internal_error.at instruction.span "selection gave a computation the form of a call")
+              Internal_error.at (Place.span instruction.place) "selection gave a computation the form of a call")
       | By_convention ->
-          Internal_error.at instruction.span "selection placed by the calling convention no call")
+          Internal_error.at (Place.span instruction.place) "selection placed by the calling convention no call")
 
 let place_block cx label =
   place_parameters cx label;
@@ -926,7 +926,7 @@ let terminator_slots cx label : Slots_ir.terminator =
   let block = cx.blocks.(label) in
   match block.terminator with
   | Jump { target; arguments } | Exit { target; arguments } ->
-      Jump { moves = jump_moves cx block.span target arguments }
+      Jump { moves = jump_moves cx (Place.span block.place) target arguments }
   | Switch { subject; cases; default = _ } ->
       (* The case constants are loaded where nothing live after the
          switch, and not the subject, is. *)
@@ -945,14 +945,14 @@ let terminator_slots cx label : Slots_ir.terminator =
       let constants = (Select.branch cx.layout comparison).scratch in
       Compare_branch { scratch = place_scratch ~avoid (total_width cx.layout constants) }
   | Return operands ->
-      over_limit block.span "a return's results" ~limit:Call_limits.max_result_words
+      over_limit (Place.span block.place) "a return's results" ~limit:Call_limits.max_result_words
         (total_width cx.layout operands);
-      let first, words, moves = span_moves cx block.span operands in
+      let first, words, moves = span_moves cx (Place.span block.place) operands in
       Return { first; words; moves }
   | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ ->
       let window = Option.get (Select.tail_call_window block.terminator) in
-      over_argument_limit cx block.span "a tail call's arguments" window;
-      let first, words, moves = span_moves cx block.span (Select.window_operands window) in
+      over_argument_limit cx (Place.span block.place) "a tail call's arguments" window;
+      let first, words, moves = span_moves cx (Place.span block.place) (Select.window_operands window) in
       Tail_call { first; words; moves }
   | Fault _ -> Fault
 

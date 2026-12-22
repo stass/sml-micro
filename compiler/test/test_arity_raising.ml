@@ -333,9 +333,9 @@ fun main () = f 3 + g 4 + v 5
 
 (* The validations of one build of [program], whose arity is raised in one
    attempt: the lowered program, the attempt, which is the raised program's
-   only one, and the program its matches compiled; none skipped, none run
-   twice.  Under [Keep_arity] the pass validates its input in the attempt's
-   place.  The known-closure rewrite between lowering and the pass reads
+   only one, that program without the functions nothing reaches any more, and
+   the program its matches compiled; none skipped, none run twice.  Under [Keep_arity] the pass validates its input in the attempt's
+   place, and every function is still reached, so none is dropped.  The known-closure rewrite between lowering and the pass reads
    the validated program and validates nothing itself. *)
 let validations_counted () =
   let validations arity =
@@ -347,7 +347,7 @@ let validations_counted () =
     | Error (Refused texts) -> Alcotest.fail (String.concat "\n" texts)
     | Error (Internal text) -> Alcotest.fail text
   in
-  Alcotest.(check int) "raised" 3 (validations Raise);
+  Alcotest.(check int) "raised" 4 (validations Raise);
   Alcotest.(check int) "kept" 3 (validations Keep_arity)
 
 let () =

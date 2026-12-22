@@ -506,25 +506,25 @@ let sum_loop_listing =
   \    jump 0\n\
    code\n\
    function 0 main.0: entry 0, 14 units, last slot 4\n\
-  \     0  0110 0003       LI r1,3                  ; p.sml:2:15\n\
-  \     2  0120 0000       LI r2,0                  ; p.sml:2:15\n\
-  \     4  2000 0001       CALL r0,1                ; p.sml:2:15\n\
-  \     6  0130 0004       LI r3,4                  ; p.sml:2:28\n\
-  \     8  0140 0000       LI r4,0                  ; p.sml:2:28\n\
-  \    10  2020 0001       CALL r2,1                ; p.sml:2:28\n\
-  \    12  1113            ADDO r1,r3               ; p.sml:2:15\n\
-  \    13  2211            RET r1,1                 ; p.sml:2:15\n\
+  \     0  0110 0003       LI r1,3                  ; p.sml:2:15 in main\n\
+  \     2  0120 0000       LI r2,0                  ; p.sml:2:15 in main\n\
+  \     4  2000 0001       CALL r0,1                ; p.sml:2:15 in main\n\
+  \     6  0130 0004       LI r3,4                  ; p.sml:2:28 in main\n\
+  \     8  0140 0000       LI r4,0                  ; p.sml:2:28 in main\n\
+  \    10  2020 0001       CALL r2,1                ; p.sml:2:28 in main\n\
+  \    12  1113            ADDO r1,r3               ; p.sml:2:15 in main\n\
+  \    13  2211            RET r1,1                 ; p.sml:2:15 in main\n\
    function 1 sum.1: entry 14, 14 units, last slot 3\n\
-  \    14  0120 0000       LI r2,0                  ; p.sml:1:35\n\
-  \    16  0c20            EQ r2,r0                 ; p.sml:1:35\n\
-  \    17  0520 0008       JNZ r2,+8                ; p.sml:1:32\n\
-  \    19  0220            MOV r2,r0                ; p.sml:1:60\n\
-  \    20  0130 0001       LI r3,1                  ; p.sml:1:60\n\
-  \    22  1223            SUBO r2,r3               ; p.sml:1:60\n\
-  \    23  1110            ADDO r1,r0               ; p.sml:1:67\n\
-  \    24  0202            MOV r0,r2                ; p.sml:1:55\n\
-  \    25  0600 fff3       JMP -13                  ; p.sml:1:55\n\
-  \    27  2211            RET r1,1                 ; p.sml:1:32\n\
+  \    14  0120 0000       LI r2,0                  ; p.sml:1:35 in sum\n\
+  \    16  0c20            EQ r2,r0                 ; p.sml:1:35 in sum\n\
+  \    17  0520 0008       JNZ r2,+8                ; p.sml:1:32 in sum\n\
+  \    19  0220            MOV r2,r0                ; p.sml:1:60 in sum\n\
+  \    20  0130 0001       LI r3,1                  ; p.sml:1:60 in sum\n\
+  \    22  1223            SUBO r2,r3               ; p.sml:1:60 in sum\n\
+  \    23  1110            ADDO r1,r0               ; p.sml:1:67 in sum\n\
+  \    24  0202            MOV r0,r2                ; p.sml:1:55 in sum\n\
+  \    25  0600 fff3       JMP -13                  ; p.sml:1:55 in sum\n\
+  \    27  2211            RET r1,1                 ; p.sml:1:32 in sum\n\
    placement\n\
    size\n\
    function 0 main.0: 14 code units\n\
@@ -604,13 +604,13 @@ let placement_part ~path text =
 let placement_report () =
   let part = placement_part ~path:"p.sml" placements in
   Alcotest.(check string) "placement report"
-    "     4  the heap: no region named, 8 bytes ; p.sml:4:15\n\
-    \    13  the region of the block at 5:5: named by the program, 12 bytes ; p.sml:6:19\n\
-    \    22  the region of the block at 7:9: named by the program, length computed ; p.sml:8:23\n\
+    "     4  the heap: no region named, 8 bytes ; p.sml:4:15 in f\n\
+    \    13  the region of the block at 5:5: named by the program, 12 bytes ; p.sml:6:19 in f\n\
+    \    22  the region of the block at 7:9: named by the program, length computed ; p.sml:8:23 in f\n\
     \    28  the region of the block at 7:9: named by the program, checked, length computed \
-     ; p.sml:9:18\n\
-    \    43  the heap: no region named, 8 bytes, closure of 1 capture ; p.sml:15:18\n\
-    \    48  closure call ; p.sml:2:39"
+     ; p.sml:9:18 in f\n\
+    \    43  the heap: no region named, 8 bytes, closure of 1 capture ; p.sml:15:18 in f\n\
+    \    48  closure call ; p.sml:2:39 in apply"
     part;
   Alcotest.(check string) "the same twice" part
     (placement_part ~path:"p.sml" placements)
@@ -660,15 +660,15 @@ let more_placements =
    one capture one, and a constructor of two fields two. *)
 let placement_report_names_no_invented_region () =
   Alcotest.(check string) "placement report"
-    "     4  the heap: no region named, length computed ; p.sml:5:15\n\
-    \     8  the heap: no region named, length computed ; p.sml:6:15\n\
-    \    48  the heap: no region named, 8 bytes ; p.sml:12:19\n\
+    "     4  the heap: no region named, length computed ; p.sml:5:15 in f\n\
+    \     8  the heap: no region named, length computed ; p.sml:6:15 in f\n\
+    \    48  the heap: no region named, 8 bytes ; p.sml:12:19 in f\n\
     \    53  the region of the block at 10:5: named by the program, 8 bytes, closure of \
-     1 capture ; p.sml:13:20\n\
-    \   112  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26\n\
-    \   160  the heap: no region named, 12 bytes ; p.sml:3:24\n\
+     1 capture ; p.sml:13:20 in f\n\
+    \   112  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
+    \   160  the heap: no region named, 12 bytes ; p.sml:3:24 in mk\n\
     \   167  the region passed to the function at 2:5: named by the program, 12 bytes \
-     ; p.sml:2:37"
+     ; p.sml:2:37 in build"
     (placement_part ~path:"p.sml" more_placements)
 
 (* A source path with control characters reaches the report escaped, as
@@ -725,32 +725,32 @@ let switch_stub_listing =
   \    return 3 x3\n\
    code\n\
    function 0 main.0: entry 0, 14 units, last slot 5\n\
-  \     0  0110 0000       LI r1,0                  ; p.sml:3:35\n\
-  \     2  0120 0002       LI r2,2                  ; p.sml:3:35\n\
-  \     4  2000 0001       CALL r0,1                ; p.sml:3:32\n\
-  \     6  0130 0001       LI r3,1                  ; p.sml:3:56\n\
-  \     8  0140 0003       LI r4,3                  ; p.sml:3:56\n\
-  \    10  2020 0001       CALL r2,1                ; p.sml:3:53\n\
-  \    12  1113            ADDO r1,r3               ; p.sml:3:64\n\
-  \    13  2211            RET r1,1                 ; p.sml:3:64\n\
+  \     0  0110 0000       LI r1,0                  ; p.sml:3:35 in main\n\
+  \     2  0120 0002       LI r2,2                  ; p.sml:3:35 in main\n\
+  \     4  2000 0001       CALL r0,1                ; p.sml:3:32 in main\n\
+  \     6  0130 0001       LI r3,1                  ; p.sml:3:56 in main\n\
+  \     8  0140 0003       LI r4,3                  ; p.sml:3:56 in main\n\
+  \    10  2020 0001       CALL r2,1                ; p.sml:3:53 in main\n\
+  \    12  1113            ADDO r1,r3               ; p.sml:3:64 in main\n\
+  \    13  2211            RET r1,1                 ; p.sml:3:64 in main\n\
    function 1 f.1: entry 14, 23 units, last slot 5\n\
-  \    14  0120 0000       LI r2,0                  ; p.sml:2:17\n\
-  \    16  0c20            EQ r2,r0                 ; p.sml:2:17\n\
-  \    17  0520 000f       JNZ r2,+15               ; p.sml:2:17\n\
-  \    19  0221            MOV r2,r1                ; p.sml:2:17\n\
-  \    20  0600 0006       JMP +6                   ; p.sml:2:17\n\
-  \    22  0130 0001       LI r3,1                  ; p.sml:2:35\n\
-  \    24  1132            ADDO r3,r2               ; p.sml:2:35\n\
-  \    25  0240            MOV r4,r0                ; p.sml:2:35\n\
-  \    26  0251            MOV r5,r1                ; p.sml:2:35\n\
-  \    27  2233            RET r3,3                 ; p.sml:2:35\n\
-  \    28  0130 0002       LI r3,2                  ; p.sml:2:55\n\
-  \    30  1332            MULO r3,r2               ; p.sml:2:55\n\
-  \    31  0240            MOV r4,r0                ; p.sml:2:55\n\
-  \    32  0251            MOV r5,r1                ; p.sml:2:55\n\
-  \    33  2233            RET r3,3                 ; p.sml:2:55\n\
-  \    34  0221            MOV r2,r1                ; p.sml:2:17\n\
-  \    35  0600 fff1       JMP -15                  ; p.sml:2:17\n\
+  \    14  0120 0000       LI r2,0                  ; p.sml:2:17 in f\n\
+  \    16  0c20            EQ r2,r0                 ; p.sml:2:17 in f\n\
+  \    17  0520 000f       JNZ r2,+15               ; p.sml:2:17 in f\n\
+  \    19  0221            MOV r2,r1                ; p.sml:2:17 in f\n\
+  \    20  0600 0006       JMP +6                   ; p.sml:2:17 in f\n\
+  \    22  0130 0001       LI r3,1                  ; p.sml:2:35 in f\n\
+  \    24  1132            ADDO r3,r2               ; p.sml:2:35 in f\n\
+  \    25  0240            MOV r4,r0                ; p.sml:2:35 in f\n\
+  \    26  0251            MOV r5,r1                ; p.sml:2:35 in f\n\
+  \    27  2233            RET r3,3                 ; p.sml:2:35 in f\n\
+  \    28  0130 0002       LI r3,2                  ; p.sml:2:55 in f\n\
+  \    30  1332            MULO r3,r2               ; p.sml:2:55 in f\n\
+  \    31  0240            MOV r4,r0                ; p.sml:2:55 in f\n\
+  \    32  0251            MOV r5,r1                ; p.sml:2:55 in f\n\
+  \    33  2233            RET r3,3                 ; p.sml:2:55 in f\n\
+  \    34  0221            MOV r2,r1                ; p.sml:2:17 in f\n\
+  \    35  0600 fff1       JMP -15                  ; p.sml:2:17 in f\n\
    placement\n\
    size\n\
    function 0 main.0: 14 code units\n\
@@ -812,7 +812,7 @@ let unreachable_faults_at_the_use () =
     in
     Alcotest.(check (list string))
       "faults"
-      [ "FAULT 10 ; p.sml:4:10"; "FAULT 10 ; p.sml:5:14" ]
+      [ "FAULT 10 ; p.sml:4:10 in pick"; "FAULT 10 ; p.sml:5:14 in pick" ]
       (List.filter_map fault_words
          (String.split_on_char '\n' listing.contents))
   | Image { listing = None; _ } | Nothing | File _ ->

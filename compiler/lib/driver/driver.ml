@@ -10,8 +10,9 @@
    annotations (Effect_summary), before any optimization; calls through
    known closures made direct (Known_closures), from the closure
    identities the validated program carries, arity raising
-   (Arity_raising), which validates its output, copies of small functions
-   for the calls Inlining chooses, validated, off among the compiler's
+   (Arity_raising), which validates its output, the functions nothing
+   reaches dropped and copies of small functions made for the calls
+   Inlining chooses, validated, the copies off among the compiler's
    choices, and match compilation (Match_compile), validated; SSA
    construction (Ssa_build),
    validated (Ssa_check), its closures held to the captures the locality
@@ -167,8 +168,8 @@ let shapes_of layout checked =
       refuse (at too_large.span (Layout.describe_too_large_object too_large))
 
 (* The core program the locality rules accepted, after its verdicts on the
-   limits of a call and on the effect annotations, which no later stage
-   changes, and the shapes of its objects. *)
+   limits of a call, on the effect annotations and on the sizes of its
+   objects, which no later stage changes. *)
 let lowered authority expansion mono =
   match Lower.program authority expansion mono with
   | Error error -> refuse (at error.span (Lower.describe_error error))
@@ -181,7 +182,8 @@ let lowered authority expansion mono =
       | Error error -> refuse (at error.span (Call_limits.describe_error error))
       | Ok () -> (
           effects_held (Mono.layout mono) checked;
-          (accepted, shapes_of (Mono.layout mono) checked)))
+          let (_ : Layout.shapes) = shapes_of (Mono.layout mono) checked in
+          accepted))
 
 let decided bit_tests names checked =
   match
@@ -376,17 +378,16 @@ let compiled options ~entry ~classes ~path text =
   let mono = settled names ~entry program in
   let layout = Mono.layout mono in
   let expansion = Combinator_expansion.of_checked elaborated in
-  let accepted, shapes = lowered authority expansion mono in
+  let accepted = lowered authority expansion mono in
   let functions_as_code = functions_as_code expansion mono options.closures in
   let raised = raised options names layout (Locality_check.program accepted) in
-  let inlined, report = Inlining.program options.calls names layout raised in
+  let kept = Inlining.reached raised in
+  let inlined, report = Inlining.program options.calls names layout kept in
   let run ~refused build =
-    (* The program with copies has fewer closure codes, so its own shapes. *)
-    let core, shapes =
-      match build.calls with
-      | Copy_calls _ -> (inlined, shapes_of layout inlined)
-      | Keep_calls -> (raised, shapes)
-    in
+    let core = match build.calls with Copy_calls _ -> inlined | Keep_calls -> kept in
+    (* A closure's shape goes with its code, which the passes drop where
+       nothing reaches it. *)
+    let shapes = shapes_of layout core in
     let assigned =
       assigned build layout
         (ssa build layout names (Ssa_check.captures accepted)
@@ -454,16 +455,44 @@ let shapes t = t.shapes
 let constants t = t.constants
 let duplicate_bytes t = t.emitted.duplicate_bytes
 
-let closure_sites t =
+(* What [facts] gives of each function by the PC of its instruction, by the
+   PC in the code section. *)
+let by_section_pc t facts =
   let functions = t.emitted.functions in
   let entries =
     Code_sections.entries (List.map (fun (func : Emit.func) -> func.code) functions)
   in
   List.concat
     (List.map2
-       (fun entry (func : Emit.func) ->
-         List.map (fun (pc, site) -> (entry + pc, site)) func.closure_sites)
+       (fun entry func -> List.map (fun (pc, fact) -> (entry + pc, fact)) (facts func))
        entries functions)
+
+let closure_sites t = by_section_pc t (fun func -> func.closure_sites)
+
+let stop t ~pc ~continuations =
+  let origins = by_section_pc t (fun func -> func.origins) in
+  let units =
+    match Code_units.of_bytes t.sections.code_section with
+    | Some units -> units
+    | None -> Internal_error.unlocated "Driver: the code section is not code units"
+  in
+  (* Each call that returns, by the PC after it. *)
+  let calls =
+    List.filter_map
+      (fun (at, place) ->
+        match Instruction.decode units ~pc:at with
+        | Ok { instruction; length }
+          when List.mem instruction.opcode Isa_types.[ Opcode_call; Opcode_callc ] ->
+            Some (at + length, place)
+        | Ok _ | Error _ -> None)
+      origins
+  in
+  let found places at =
+    match List.assoc_opt at places with
+    | Some place -> Place.chain place
+    | None -> invalid_arg "Driver.stop: no instruction, or no call, there"
+  in
+  found origins pc @ List.concat_map (found calls) continuations
 
 let image t = caught (fun () -> Container.write t.sections t.shapes ~constants:t.constants
     ~classes:t.classes)

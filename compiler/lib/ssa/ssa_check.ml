@@ -307,12 +307,12 @@ let region_step ~base regions (instruction : Ssa_ir.instruction) =
              && Core_name.same_region top region ->
           outer
       | top :: _ when List.length regions > List.length base ->
-          fail Region_stack instruction.span
+          fail Region_stack (Place.span instruction.place)
             (Printf.sprintf
                "a leave of %s where the innermost open region is %s" named
                (Core_name.region_text top))
       | _ :: _ | [] ->
-          fail Region_stack instruction.span
+          fail Region_stack (Place.span instruction.place)
             (Printf.sprintf
                "a leave of %s where the function has entered no region" named))
 
@@ -577,7 +577,7 @@ let expect_built cx scope span subject (constructor : Core_ir.constructor) =
    is returned; [base] is the function's region parameter and
    [parameters] those of the instruction's block, which a leave gives. *)
 let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instruction) =
-  let span = instruction.span in
+  let span = (Place.span instruction.place) in
   let leaves = check_operands ~count:Exact_leaves ~types:Operand_type in
   let gives = check_gives span ~defined:instruction.defined in
   (match instruction.operation with
@@ -764,7 +764,7 @@ let check_case cx span blocks ~subject (case : Ssa_ir.case) =
 
 let check_terminator cx scope blocks (func : Ssa_ir.func) (block : Ssa_ir.block)
     =
-  let span = block.span in
+  let span = (Place.span block.place) in
   let leaves = check_operands ~count:Exact_leaves ~types:Operand_type in
   (* a tail call's callee returns exactly the function's result types *)
   let tail_results results =
@@ -801,7 +801,8 @@ let check_terminator cx scope blocks (func : Ssa_ir.func) (block : Ssa_ir.block)
             (target_block span blocks target))
         default;
       check_total cx span ~subject cases default
-  | Compare_branch { comparison = { operation; at; left; right; span }; holds; fails } ->
+  | Compare_branch { comparison = { operation; at; left; right; place }; holds; fails } ->
+      let span = Place.span place in
       (match operation with
       | Equality _ | Ordering _ -> ()
       | Arithmetic _ -> fail Operand_type span "a branch on an operation that is no comparison");
@@ -834,7 +835,7 @@ let dominators (blocks : Ssa_ir.block array) =
     Array.map
       (fun (block : Ssa_ir.block) ->
         let targets = successors block.terminator in
-        List.iter (fun target -> ignore (target_block block.span blocks target)) targets;
+        List.iter (fun target -> ignore (target_block (Place.span block.place) blocks target)) targets;
         targets)
       blocks
   in
@@ -842,7 +843,7 @@ let dominators (blocks : Ssa_ir.block array) =
   Array.iteri
     (fun label dominator ->
       if dominator < 0 then
-        fail Reachable (blocks.(label) : Ssa_ir.block).span
+        fail Reachable (Place.span (blocks.(label) : Ssa_ir.block).place)
           (Printf.sprintf "block %d is not reachable from the entry" label))
     dominators.idom;
   dominators
@@ -866,7 +867,7 @@ let entered_once (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
     match instruction.operation with
     | Enter_region { region; limit = _ } ->
         if List.exists (Core_name.same_region region) entered then
-          fail Region_stack instruction.span
+          fail Region_stack (Place.span instruction.place)
             (Printf.sprintf
                "an entry of %s, which the function already has open or \
                 entered"
@@ -897,7 +898,7 @@ let region_stacks (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
     match stacks.(label) with
     | Some known when List.equal Core_name.same_region known regions -> ()
     | Some known ->
-        fail Region_stack block.span
+        fail Region_stack (Place.span block.place)
           (Printf.sprintf "block %d is entered with %s open and with %s"
              label (stack_text known) (stack_text regions))
     | None -> (
@@ -909,7 +910,7 @@ let region_stacks (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
         | ( Return _ | Tail_call _ | Tail_call_with_environment _
           | Tail_call_value _ )
           when List.length regions <> List.length base ->
-            fail Region_stack block.span
+            fail Region_stack (Place.span block.place)
               (Printf.sprintf
                  "a return or a tail call with %d regions the function \
                   entered open"
@@ -943,7 +944,7 @@ let check_exits (blocks : Ssa_ir.block array) =
         (fun index (instruction : Ssa_ir.instruction) ->
           match instruction.operation with
           | Leave_region { region } when index > 0 ->
-              fail Exits instruction.span
+              fail Exits (Place.span instruction.place)
                 (Printf.sprintf
                    "a leave of %s that is instruction %d of block %d, not its first"
                    (Core_name.region_text region) index label)
@@ -959,15 +960,15 @@ let check_exits (blocks : Ssa_ir.block array) =
       in
       List.iter
         (fun target ->
-          match (by_exit, leaves_region (target_block block.span blocks target)) with
+          match (by_exit, leaves_region (target_block (Place.span block.place) blocks target)) with
           | true, true | false, false -> ()
           | false, true ->
-              fail Exits block.span
+              fail Exits (Place.span block.place)
                 (Printf.sprintf
                    "block %d goes to block %d, which leaves a region, by other than an exit"
                    label target)
           | true, false ->
-              fail Exits block.span
+              fail Exits (Place.span block.place)
                 (Printf.sprintf
                    "block %d exits to block %d, which leaves no region" label target))
         (successors block.terminator))
@@ -1021,7 +1022,7 @@ let check_function cx (func : Ssa_ir.func) =
   let rec walk scope label =
     let block : Ssa_ir.block = blocks.(label) in
     let scope =
-      List.fold_left (define cx block.span)
+      List.fold_left (define cx (Place.span block.place))
         {
           scope with
           regions = stacks.(label);

@@ -225,8 +225,8 @@ let copy state callee =
     List.fold_left
       (fun copies ((member : Core_ir.func), _, _) ->
         let copy =
-          Core_name.func state.names (Core_name.func_name member.name)
-            (Core_name.func_span member.name)
+          Core_name.func_copy state.names member.name
+            ~given:(Core_name.same_func member.name callee)
         in
         state.made <- copy :: state.made;
         Func_map.add member.name copy copies)
@@ -335,10 +335,9 @@ let graph functions (objects : Core_ir.constant_object list) =
             edges ~names:(Option.to_list (closure_code o)) ~objects:(objects_inside o))
           objects))
 
-let with_copies figures names layout input =
-  let p = Core_check.program input in
-  let checked = validated (live_only p) in
-  let functions = (Core_check.program checked).functions in
+let with_copies figures names layout checked =
+  let p = Core_check.program checked in
+  let functions = p.functions in
   let continuations = One_continuation.derive checked in
   let inside = built_inside continuations functions in
   let sites =
@@ -378,7 +377,7 @@ let with_copies figures names layout input =
       | _ -> ())
     (Components.of_successors successors);
   let report = { callees = List.rev state.judged; copies = List.length state.made } in
-  if state.made = [] then (input, report)
+  if state.made = [] then (checked, report)
   else
     let as_finished name = (find state.finished name).func in
     let functions =
@@ -387,7 +386,13 @@ let with_copies figures names layout input =
     in
     (within_limits layout (validated (live_only { p with functions })), report)
 
+let reached checked =
+  let p = Core_check.program checked in
+  let cut = live_only p in
+  if List.compare_lengths cut.functions p.functions = 0 then checked else validated cut
+
 let program switch names layout checked =
+  let checked = reached checked in
   match switch with
   | Keep_calls -> (checked, { callees = []; copies = 0 })
   | Copy_calls figures -> with_copies figures names layout checked

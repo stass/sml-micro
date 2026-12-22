@@ -7,8 +7,9 @@
      units and last slot, then each of its instructions as the image holds
      it: the PC in the code section, the code units in hexadecimal, the
      instruction in the one spelling the assembler reads (Dis), and after
-     [;] its source chain (Emit.origin), each location as Span.describe
-     writes it, the path escaped;
+     [;] its source chain (Place.chain): the construct it computes and the
+     calls the copy that holds it was entered by, each with the function
+     it is written in, the path escaped;
    - [placement], the placement report: a line for each PC of the code
      section at which emission recorded an allocation site or a closure
      site (Emit.func), in PC order: where the object goes (the heap, or
@@ -38,9 +39,7 @@
 
    Entry point: [text].  Caller: Driver. *)
 
-let chain (origin : Emit.origin) =
-  String.concat " inlined at "
-    (List.map Span.describe (origin.span :: origin.inlined_at))
+let chain origin = String.concat " inlined at " (List.map Place.describe (Place.chain origin))
 
 let units_text code ~pc ~length =
   String.concat " "
@@ -132,10 +131,10 @@ let size_part buffer (emitted : Emit.program) (sections : Code_sections.t) =
    region is described by where it is bound, said from the instruction,
    never by its listing name, which may be one the program did not
    write. *)
-let destination_text (origin : Emit.origin) (destination : Core_ir.array_placement) =
+let destination_text origin (destination : Core_ir.array_placement) =
   let described region =
     Core_name.region_described (Core_name.region_binder region)
-      ~place:(Span.describe_from ~here:origin.span (Core_name.region_span region))
+      ~place:(Span.describe_from ~here:(Place.span origin) (Core_name.region_span region))
   in
   match destination with
   | Placed Heap -> "the heap: no region named"

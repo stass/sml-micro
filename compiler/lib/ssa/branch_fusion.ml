@@ -20,7 +20,7 @@ let comparison layout instructions subject =
   let fused (instruction : Ssa_ir.instruction) =
     match Select.infix instruction.operation with
     | Some (operation, at, left, right) when Select.fuses layout operation at ->
-        Some { Ssa_ir.operation; at; left; right; span = instruction.span }
+        Some { Ssa_ir.operation; at; left; right; place = instruction.place }
     | Some _ | None -> None
   in
   let defines (instruction : Ssa_ir.instruction) =

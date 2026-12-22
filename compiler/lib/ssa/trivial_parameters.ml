@@ -144,7 +144,7 @@ let edges (blocks : Ssa_ir.block array) =
   let add_jump edges (block : Ssa_ir.block) =
     match block.terminator with
     | Jump { target; arguments } when not (Label_set.mem target excluded) ->
-        List.fold_left add_edge edges (passed_to blocks block.span target arguments)
+        List.fold_left add_edge edges (passed_to blocks (Place.span block.place) target arguments)
     | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
     | Tail_call_with_environment _
     | Tail_call_value _ | Fault _ ->
@@ -217,7 +217,7 @@ let rewritten (blocks : Ssa_ir.block array) removed =
         block with
         parameters = List.filter kept block.parameters;
         instructions = List.map (Ssa_operands.instruction operand) block.instructions;
-        terminator = terminator block.span block.terminator;
+        terminator = terminator (Place.span block.place) block.terminator;
       })
     (Array.to_list blocks)
 

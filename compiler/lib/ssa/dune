@@ -1,5 +1,6 @@
 ; The SSA form: the program
-; (Ssa_ir, type-only), the checker of its invariants (Ssa_check), its
+; (Ssa_ir, type-only), where each instruction is in the source
+; (Place), the checker of its invariants (Ssa_check), its
 ; printer (Ssa_print), its construction from the program match
 ; compilation leaves, with tail calls selected as it walks (Ssa_build),
 ; the removal of trivial block parameters construction and every pass

@@ -10,7 +10,7 @@ type var = {
   var_at : Span.t;
 }
 
-type func = { func_id : int; func_name : string; func_at : Span.t; func_wraps : func option }
+type func = { func_id : int; func_name : string; func_at : Span.t; func_wraps : func option; func_copy : bool; func_loop : bool }
 
 type region_binder = Block of string | Parameter | Loop
 
@@ -32,10 +32,22 @@ let var supply name leaf span =
   { var_id = next supply; var_name = name; leaf; var_at = span }
 
 let func supply name span =
-  { func_id = next supply; func_name = name; func_at = span; func_wraps = None }
+  { func_id = next supply; func_name = name; func_at = span; func_wraps = None; func_copy = false;
+    func_loop = false }
+
+let loop supply span = { (func supply "while" span) with func_loop = true }
 
 let wrapper supply name span ~wraps =
-  { func_id = next supply; func_name = name; func_at = span; func_wraps = Some wraps }
+  { func_id = next supply; func_name = name; func_at = span; func_wraps = Some wraps;
+    func_copy = false; func_loop = false }
+
+let func_copy supply func ~given =
+  { func_id = next supply; func_name = func.func_name; func_at = func.func_at; func_wraps = None;
+    func_copy = given || func.func_copy; func_loop = func.func_loop }
+
+let given_to_call func = func.func_copy
+
+let is_loop func = func.func_loop
 
 let wrapped func = func.func_wraps
 

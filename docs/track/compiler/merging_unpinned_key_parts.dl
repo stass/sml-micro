@@ -3,11 +3,11 @@ item(id: :merging_unpinned_key_parts, title: "Combinator expansion records no in
     Problem: design 8 "Merging equal functions" pins each part of the merging key with a fixed
     program and a seeded fault. Two cannot be written yet: `divide` inlined into `left` and
     into `right` keeping a division fault through `right` naming `right`'s call site (seed:
-    compare only each instruction's span), because every origin's `inlined_at` is empty; and a
+    compare only each instruction's span), which copies of small functions now make possible (Emit's `add_place` spells each place's chain) and no test holds yet; and a
     build with the debug section in the image, one beside it and one with a listing merging
     the same functions (seed: take the attribution from the debug section only when the image
     holds it), because the debug section is not built (debug_section_layout). The key already
-    spells each origin's whole inline chain (Emit `add_origin`), built from emission's items
+    spells each origin's whole inline chain (Emit `add_place`), built from emission's items
     whether or not a listing is asked for.
     What we do: the other parts (layout, root maps, attribution span, callees, self calls,
     cycles, the duplicate-bytes figure) are pinned in test_emit's merging suite.

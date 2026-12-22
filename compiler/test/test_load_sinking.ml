@@ -280,7 +280,7 @@ let slot_of_the_object () =
       (loads_of func.blocks)
   in
   let object_ =
-    Var_set.choose (Liveness.var_set (Liveness.operands wide.span ~parameters:[] wide.operation))
+    Var_set.choose (Liveness.var_set (Liveness.operands (Place.span wide.place) ~parameters:[] wide.operation))
   in
   let slots =
     match Slots.program Coalesce Compare_then_branch Load_constant layout checked with

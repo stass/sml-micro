@@ -57,12 +57,12 @@ type operation =
   | Enter_region of Ssa_region.enter
   | Leave_region of Ssa_region.leave
 
-(** An instruction defines [defined] by [operation]; [span] locates it in
-    the source. *)
+(** An instruction defines [defined] by [operation]; [place] is
+    where the source writes it. *)
 type instruction = {
   defined : Core_name.var list;
   operation : operation;
-  span : Span.t;
+  place : Place.t;
 }
 
 type case =
@@ -82,7 +82,7 @@ type comparison = {
   at : Core_type.leaf;
   left : Core_ir.operand;
   right : Core_ir.operand;
-  span : Span.t;  (** of the source's test *)
+  place : Place.t;  (** of the source's test *)
 }
 (** The test of a [Compare_branch]: [left] and [right], values of type
     [at], compared as an operation of the core IR compares them. *)
@@ -126,12 +126,12 @@ type terminator =
   | Fault of Core_ir.fault  (** ends the process with the language fault *)
 
 (** A block: its parameters, its instructions in the order they run, then
-    its terminator, which [span] locates. *)
+    its terminator, at [place] in the source. *)
 type block = {
   parameters : Core_name.var list;
   instructions : instruction list;
   terminator : terminator;
-  span : Span.t;
+  place : Place.t;
 }
 
 (** How a function is entered: its role in the core program

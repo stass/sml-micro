@@ -1349,9 +1349,9 @@ let signed_constant layout (operand : Core_ir.operand) =
 (* An ordering is one word below another, or not below it: that word below
    a constant, a constant below it, which is it not below the constant's
    successor, or a slot below a slot. *)
-let branch layout ({ operation; at; left; right; span } : Ssa_ir.comparison) =
+let branch layout ({ operation; at; left; right; place } : Ssa_ir.comparison) =
   if not (fuses layout operation at) then
-    Internal_error.at span "selection met a branch on a comparison no instruction branches on";
+    Internal_error.at (Place.span place) "selection met a branch on a comparison no instruction branches on";
   let scratch : scratch = { layout; exchanged = false; loaded = []; words = 0 } in
   let to_slot opcode a b ~taken_when_holds =
     let a = from_slot scratch a 0 in
@@ -1380,7 +1380,7 @@ let branch layout ({ operation; at; left; right; span } : Ssa_ir.comparison) =
   | Ordering Greater_or_equal -> below left right ~taken_when_holds:false
   | Ordering Greater_than -> below right left ~taken_when_holds:true
   | Ordering Less_or_equal -> below right left ~taken_when_holds:false
-  | Arithmetic _ -> Internal_error.at span "selection met a branch on arithmetic"
+  | Arithmetic _ -> Internal_error.at (Place.span place) "selection met a branch on arithmetic"
 
 (* Whether a value case of [value] names the scalar constant [subject].
    The checked program puts every case of a switch at its subject's type,

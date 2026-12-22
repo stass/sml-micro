@@ -29,7 +29,6 @@ type reason =
   | Code_too_large
   | Too_many_functions
 type refusal = { func : Core_name.func; span : Span.t; reason : reason }
-type origin = { span : Span.t; inlined_at : Span.t list }
 type closure_site = Closure_built of { captures : int } | Closure_call | Wrapper_bounce
 
 type allocation_site = {
@@ -40,7 +39,7 @@ type allocation_site = {
 type func = {
   name : Core_name.func;
   code : Code_sections.func;
-  origins : (int * origin) list;
+  origins : (int * Place.t) list;
   closure_sites : (int * closure_site) list;
   allocation_sites : (int * allocation_site) list;
 }
@@ -134,8 +133,8 @@ type cx = {
   constants : Constant_section.t;
   constructor_of : int -> Core_ir.constructor;
   firsts : int Var_map.t;
-  mutable items : (Span.t * item) list;
-  mutable stubs : (int * Span.t * edge) list;
+  mutable items : (Place.t * item) list;
+  mutable stubs : (int * Place.t * edge) list;
   mutable uppers : int;
   wraps : Core_name.func option;
 }
@@ -275,7 +274,7 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
   let shape () =
     match (shape : Select.shape option) with
     | Some (Allocated subject | Named subject) -> shape_id cx subject
-    | None -> Internal_error.at at "emission met a step naming the shape of no object"
+    | None -> Internal_error.at (Place.span at) "emission met a step naming the shape of no object"
   in
   let a = second_slot cx ~result ~scratch step.a in
   let b = second_slot cx ~result ~scratch step.second in
@@ -311,7 +310,7 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
    with a slot less the words of those before it. *)
 let result_slot cx (instruction : Ssa_ir.instruction) =
   let rec from before = function
-    | [] -> Internal_error.at instruction.span "emission met steps writing no result"
+    | [] -> Internal_error.at (Place.span instruction.place) "emission met steps writing no result"
     | var :: rest -> (
         match Var_map.find_opt var cx.firsts with
         | Some slot -> slot - before
@@ -360,10 +359,10 @@ let allocation_site cx ~at (operation : Ssa_ir.operation)
   let destination =
     match destination operation with
     | Some destination -> destination
-    | None -> Internal_error.at at "emission met an allocation by an operation that allocates nothing"
+    | None -> Internal_error.at (Place.span at) "emission met an allocation by an operation that allocates nothing"
   in
   if not (List.mem opcode (destination_opcodes destination)) then
-    Internal_error.at at
+    Internal_error.at (Place.span at)
       "emission met an allocation whose opcode disagrees with its placement";
   let bytes =
     match shape with
@@ -371,7 +370,7 @@ let allocation_site cx ~at (operation : Ssa_ir.operation)
         match (Layout.shape_of_id cx.shapes (shape_id cx subject)).description with
         | Bitmap words -> Some (Layout.object_bytes words)
         | Element _ | Named_array _ -> None)
-    | None -> Internal_error.at at "emission met an allocation naming no shape"
+    | None -> Internal_error.at (Place.span at) "emission met an allocation naming no shape"
   in
   { destination; bytes }
 
@@ -385,7 +384,7 @@ let allocation_site cx ~at (operation : Ssa_ir.operation)
    marker right before it. *)
 let compute cx (instruction : Ssa_ir.instruction) selection
     (reservation : Slots_ir.reservation option) placements scratch step_roots =
-  let at = instruction.span in
+  let at = instruction.place in
   Option.iter
     (fun ({ words; roots } : Slots_ir.reservation) ->
       put cx ~at (Root_map { slots = roots; record = None });
@@ -404,7 +403,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
         if (Isa.opcode_info step.opcode).collection_point then
           match step_roots with
           | Some roots -> put cx ~at (Root_map { slots = roots; record = None })
-          | None -> Internal_error.at at "emission met a step that collects with no root map"
+          | None -> Internal_error.at (Place.span at) "emission met a step that collects with no root map"
       in
       (match instruction.operation with
       | Compute (Fn { captures; _ }) ->
@@ -432,7 +431,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
         steps;
       List.iter (write_field cx ~at ~result ~scratch) fields
   | By_convention ->
-      Internal_error.at instruction.span
+      Internal_error.at (Place.span instruction.place)
         "emission met a computation slot assignment places no steps for"
 
 (* A call: its argument moves, the [CALL] of a callee it names (with its
@@ -441,7 +440,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
    map, which lands at the continuation, the PC the frame is suspended
    at. *)
 let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
-  let at = instruction.span in
+  let at = instruction.place in
   let direct callee = Call_named { opcode = Opcode_call; slot = record; words = 0; callee } in
   let through_value =
     Instruction
@@ -467,7 +466,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
       | Length _
       | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ )
   | Load_field _ | Enter_region _ | Leave_region _ ->
-      Internal_error.at instruction.span "emission met a call slot of no call"
+      Internal_error.at (Place.span instruction.place) "emission met a call slot of no call"
 
 let write_instruction cx (instruction : Ssa_ir.instruction)
     (slots : Slots_ir.instruction) =
@@ -601,7 +600,7 @@ type switch = {
   subject : Core_ir.operand;
   cases : Ssa_ir.case list;
   default : int option;
-  span : Span.t;
+  place : Place.t;
 }
 
 let way_edge cx ~parameters (switch : switch) (way : Select.way option) =
@@ -609,7 +608,7 @@ let way_edge cx ~parameters (switch : switch) (way : Select.way option) =
   | Some (Case case) -> case_edge cx ~parameters ~subject:switch.subject case
   | Some (Default target) -> default_edge target
   | None ->
-      Internal_error.at switch.span
+      Internal_error.at (Place.span switch.place)
         "emission met a switch with no edge for a value"
 
 let edge_or_default cx ~parameters (switch : switch) case =
@@ -643,12 +642,12 @@ let branch_switch cx ~next ~parameters (switch : switch) =
     match switch.subject with
     | Var var -> first cx var
     | Constant _ ->
-        Internal_error.at switch.span "emission met a branch on a constant"
+        Internal_error.at (Place.span switch.place) "emission met a branch on a constant"
   in
   let taken = List.find_opt (nonzero cx) switch.cases in
   let taken = edge_or_default cx ~parameters switch taken in
   let fallen = edge_or_default cx ~parameters switch (zero_case cx switch) in
-  let at = switch.span in
+  let at = switch.place in
   jump_unless_zero cx ~at subject (branch_label cx ~at taken);
   continue_along cx ~at ~next fallen
 
@@ -684,7 +683,7 @@ let load_key cx ~at tests key =
       List.iteri (fun word number -> load_word cx ~at (scratch.first + word) number) key;
       scratch.first
   | Some _ | None ->
-      Internal_error.at at "emission met a case key of other words than its scratch"
+      Internal_error.at (Place.span at) "emission met a case key of other words than its scratch"
 
 (* One test of [key], which branches to [target] as Select.key_test says. *)
 let write_test cx ~at tests key (test : Select.key_test) target =
@@ -705,7 +704,7 @@ let write_test cx ~at tests key (test : Select.key_test) target =
    here and goes on as any block's does; otherwise the next run follows,
    so it moves and jumps. *)
 let run cx ~next ~parameters (switch : switch) tests cases ~last =
-  let at = switch.span in
+  let at = switch.place in
   let compared, fallen =
     match (switch.default, List.rev cases) with
     | Some target, _ -> (cases, default_edge target)
@@ -713,7 +712,7 @@ let run cx ~next ~parameters (switch : switch) tests cases ~last =
         ( List.rev earlier,
           case_edge cx ~parameters ~subject:switch.subject final )
     | None, [] ->
-        Internal_error.at switch.span
+        Internal_error.at (Place.span switch.place)
           "emission met a run with no case and no default"
   in
   List.iter
@@ -741,7 +740,7 @@ let rec search cx ~next ~parameters (switch : switch) tests cases ~last =
   if count <= Select.longest_run then
     run cx ~next ~parameters switch tests cases ~last
   else begin
-    let at = switch.span in
+    let at = switch.place in
     let half = (count + 1) / 2 in
     let lower = List.filteri (fun index _ -> index < half) cases in
     let upper = List.filteri (fun index _ -> index >= half) cases in
@@ -750,7 +749,7 @@ let rec search cx ~next ~parameters (switch : switch) tests cases ~last =
     let key =
       match List.rev lower with
       | highest :: _ -> Select.case_key cx.layout highest
-      | [] -> Internal_error.at at "emission split a run with no lower half"
+      | [] -> Internal_error.at (Place.span at) "emission split a run with no lower half"
     in
     let test = Select.key_test tests.branches tests.comparison Above key in
     let near, away =
@@ -768,7 +767,7 @@ let subject_slot cx (switch : switch) =
   match switch.subject with
   | Var var -> first cx var
   | Constant _ ->
-      Internal_error.at switch.span "emission met a comparison of a constant"
+      Internal_error.at (Place.span switch.place) "emission met a comparison of a constant"
 
 (* The tests of a switch that compares: by the search over its keys, or
    with the search off by the chain of its cases in their order. *)
@@ -798,7 +797,7 @@ let compare_switch cx ~next ~parameters (switch : switch) branches comparison
    keep the switch's subject, from whose object their edges load. *)
 let tag_switch cx ~next ~parameters (switch : switch) branches ~null
     (scratch : Slots_ir.scratch) =
-  let at = switch.span in
+  let at = switch.place in
   let subject = subject_slot cx switch in
   let is_null_case case = not (nonzero cx case) in
   if null then begin
@@ -828,7 +827,7 @@ let write_switch cx ~next ~parameters (switch : switch) branches
     (scratch : Slots_ir.scratch option) =
   match (Select.switch cx.layout switch.subject, scratch) with
   | Static, _ ->
-      continue_along cx ~at:switch.span ~next
+      continue_along cx ~at:switch.place ~next
         (way_edge cx ~parameters switch (known_way cx switch))
   | Branch, _ -> branch_switch cx ~next ~parameters switch
   | Compare comparison, _ ->
@@ -836,26 +835,26 @@ let write_switch cx ~next ~parameters (switch : switch) branches
   | Tag { null }, Some scratch ->
       tag_switch cx ~next ~parameters switch branches ~null scratch
   | Tag _, None ->
-      Internal_error.at switch.span "emission met a tag read into no scratch word"
+      Internal_error.at (Place.span switch.place) "emission met a tag read into no scratch word"
 
 (* A comparison and its branch in one instruction, with the load before it
    of each constant it does not hold.  The arm it is not taken to follows. *)
 let compare_branch cx ~at ~next (comparison : Ssa_ir.comparison) ~holds ~fails
     (scratch : Slots_ir.scratch option) =
   let branch = Select.branch cx.layout comparison in
-  let test_at = comparison.span in
+  let test_at = comparison.place in
   let loaded (operand : Core_ir.operand) =
     match operand with
     | Constant constant -> constant_words cx constant
-    | Var _ -> Internal_error.at test_at "emission met a branch that loads a value"
+    | Var _ -> Internal_error.at (Place.span test_at) "emission met a branch that loads a value"
   in
   (match (List.concat_map loaded branch.scratch, scratch) with
   | [], None -> ()
   | (_ :: _ as loads), Some { first; words } when List.length loads = words ->
       List.iteri (fun offset word -> load_word cx ~at:test_at (first + offset) word) loads
   | ([] | _ :: _), (Some _ | None) ->
-      Internal_error.at test_at "emission met a branch whose scratch is not its constants' words");
-  let result () = Internal_error.at test_at "emission met a branch that reads a result" in
+      Internal_error.at (Place.span test_at) "emission met a branch whose scratch is not its constants' words");
+  let result () = Internal_error.at (Place.span test_at) "emission met a branch that reads a result" in
   let operand = second_slot cx ~result ~scratch in
   let taken, fallen = if branch.taken_when_holds then (holds, fails) else (fails, holds) in
   put cx ~at:test_at
@@ -875,13 +874,13 @@ let span_start ~first ~words = if words = 0 then 0 else first
 
 let terminator cx ~next ~parameters (block : Ssa_ir.block)
     (slots : Slots_ir.terminator) =
-  let at = block.span in
+  let at = block.place in
   match (block.terminator, slots) with
   | (Jump { target; _ } | Exit { target; _ }), Jump { moves } ->
       continue_along cx ~at ~next { target; moves; loads = [] }
   | Switch { subject; cases; default }, Switch { branches; scratch } ->
       write_switch cx ~next ~parameters
-        { subject; cases; default; span = at }
+        { subject; cases; default; place = at }
         branches scratch
   | Compare_branch { comparison; holds; fails }, Compare_branch { scratch } ->
       compare_branch cx ~at ~next comparison ~holds ~fails scratch
@@ -922,7 +921,7 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
   | Tail_call_with_environment _
       | Tail_call_value _ | Fault _ ),
       (Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _ | Fault) ) ->
-      Internal_error.at block.span "emission met slots of another terminator"
+      Internal_error.at (Place.span block.place) "emission met slots of another terminator"
 
 (* Block order *)
 
@@ -938,7 +937,7 @@ let goes_on_to cx (block : Ssa_ir.block) =
   match block.terminator with
   | Jump { target; _ } | Exit { target; _ } -> Some target
   | Switch { subject; cases; default } -> (
-      let switch = { subject; cases; default; span = block.span } in
+      let switch = { subject; cases; default; place = block.place } in
       match Select.switch cx.layout subject with
       | Static -> Option.map Select.way_target (known_way cx switch)
       | Branch ->
@@ -1114,9 +1113,6 @@ let add_map span map = function
             (Printf.sprintf "emission met two collection points or two calls at PC %d" map.pc))
   | maps -> map :: maps
 
-(* The source attribution of an instruction written with [~at]. *)
-let origin at = { span = at; inlined_at = [] }
-
 (* Whether [opcode] is the instruction a closure site of kind [site]
    names: a creation's allocation, a call through a function value, or a
    wrapper's direct tail call. *)
@@ -1132,7 +1128,7 @@ let site_opcode site (opcode : Isa.opcode) =
 
 (* The code units of [items], the origin of each instruction, the root
    maps, the closure sites and the allocation sites by PC: the PC of each
-   label, then each item encoded, its origin the span it was written with,
+   label, then each item encoded, its origin the place it was written with,
    each root map at the PC of the instruction that follows it, and each
    site at the PC of that instruction, which for a closure site must be
    the one its kind names (an allocation site's agreement with its opcode
@@ -1153,11 +1149,11 @@ let code ~function_id span items =
     match (item, resolved ~function_id span labels ~pc:!pc item) with
     | Site (Closure site), _ ->
         if Option.is_some !pending then
-          Internal_error.at at "emission met two closure sites before one instruction";
+          Internal_error.at (Place.span at) "emission met two closure sites before one instruction";
         pending := Some site
     | Site (Allocation site), _ ->
         if Option.is_some !pending_allocation then
-          Internal_error.at at "emission met two allocation sites before one instruction";
+          Internal_error.at (Place.span at) "emission met two allocation sites before one instruction";
         pending_allocation := Some site
     | Root_map { slots; record }, _ ->
         maps := add_map span { pc = !pc; slots = List.sort_uniq Int.compare slots; record } !maps
@@ -1166,7 +1162,7 @@ let code ~function_id span items =
         Option.iter
           (fun site ->
             if not (site_opcode site instruction.Instruction.opcode) then
-              Internal_error.at at
+              Internal_error.at (Place.span at)
                 (Printf.sprintf "emission met a closure site at PC %d on an instruction of another kind" !pc);
             sites := (!pc, site) :: !sites;
             pending := None)
@@ -1177,13 +1173,13 @@ let code ~function_id span items =
             pending_allocation := None
         | None when not (allocates instruction.Instruction.opcode) -> ()
         | Some _ | None ->
-            Internal_error.at at
+            Internal_error.at (Place.span at)
               (Printf.sprintf
                  "emission met an allocation site and an allocating instruction apart at PC %d"
                  !pc));
         let units = Instruction.encode instruction in
         List.iter (Code_units.add buffer) units;
-        origins := (!pc, origin at) :: !origins;
+        origins := (!pc, at) :: !origins;
         pc := !pc + List.length units
   in
   List.iter encode items;
@@ -1249,7 +1245,7 @@ let role cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) :
       | None, false, true -> Ends
       | None, false, false -> Passes
       | Some _, _, _ | None, true, _ ->
-          Internal_error.at instruction.span
+          Internal_error.at (Place.span instruction.place)
             "emission met a computation whose reservation disagrees with what its steps take \
              from or end")
 
@@ -1311,7 +1307,7 @@ let capture_loads cx ~at code captures =
    items its code, origins, root maps and closure sites are encoded from,
    and the last slot of its frame.  Everything the image holds of the function follows
    from it and the function ID of each callee. *)
-type form = { ssa : Ssa_ir.func; last_slot : int; written : (Span.t * item) list }
+type form = { ssa : Ssa_ir.func; last_slot : int; written : (Place.t * item) list }
 
 let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of
     (func : Ssa_ir.func)
@@ -1345,7 +1341,9 @@ let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of
   in
   (match func.role with
   | Direct -> ()
-  | Closure { captures } -> capture_loads cx ~at:span func.name captures);
+  | Closure { captures } ->
+      let at = Place.v span ~written_in:func.name ~entered_at:None in
+      capture_loads cx ~at func.name captures);
   let block_slots = Array.of_list slots.blocks in
   if Array.length block_slots <> Array.length blocks then
     Internal_error.at span "emission met slots of another count of blocks";
@@ -1353,7 +1351,7 @@ let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of
     | [] -> ()
     | label :: rest ->
         let block = blocks.(label) and slots = block_slots.(label) in
-        put cx ~at:block.span (Place (Block label));
+        put cx ~at:block.place (Place (Block label));
         zip "instructions" ~span (write_instruction cx) block.instructions
           (grouped cx ~span block.instructions slots.instructions);
         let next = match rest with next :: _ -> Some next | [] -> None in
@@ -1398,10 +1396,13 @@ let add_span buffer (span : Span.t) =
   List.iter (add_number buffer)
     [ span.start.line; span.start.column; span.stop.line; span.stop.column ]
 
-let add_origin buffer { span; inlined_at } =
-  add_span buffer span;
-  add_number buffer (List.length inlined_at);
-  List.iter (add_span buffer) inlined_at
+(* The spans of [place]'s chain.  The names of the functions its constructs
+   are written in stay out: two functions whose whole forms are equal, spans
+   included, come from the same constructs. *)
+let add_place buffer place =
+  let chain = Place.chain place in
+  add_number buffer (List.length chain);
+  List.iter (fun link -> add_span buffer (Place.span link)) chain
 
 let add_label buffer label =
   let letter, n = match label with Block n -> ('b', n) | Stub n -> ('s', n) | Upper n -> ('u', n) in
@@ -1431,7 +1432,7 @@ let add_layout buffer layout (func : Ssa_ir.func) =
   add_words buffer (List.concat_map (Layout.words layout) func.results)
 
 let add_item buffer ~callee (at, item) =
-  add_origin buffer (origin at);
+  add_place buffer at;
   (match item with
   | Instruction instruction ->
       Buffer.add_char buffer 'i';

@@ -471,8 +471,21 @@ let word_of_hex text =
 
 (* The work of one run as the runner counts it: the fuel it spent, and the
    window loads, owner resolutions and range tests the interpreter made,
-   each summed over the run's calls. *)
-type work = { fuel : int; window_loads : int; owner_resolutions : int; range_tests : int }
+   each summed over the run's calls; and of a fault the PCs of its frames,
+   innermost first, the PC that faulted and then each frame's continuation,
+   where [deeper] says the runner left more frames out. *)
+type work = {
+  fuel : int;
+  window_loads : int;
+  owner_resolutions : int;
+  range_tests : int;
+  frames : int list;
+  deeper : bool;
+}
+
+let decimal text =
+  if text <> "" && String.for_all (fun c -> c >= '0' && c <= '9') text then int_of_string_opt text
+  else None
 
 (* The work at the end of the runner's line, "fuel F loads L resolutions R
    tests T", given in reverse order of its words, and the words before it
@@ -480,19 +493,25 @@ type work = { fuel : int; window_loads : int; owner_resolutions : int; range_tes
 let work_of_reversed = function
   | tests :: "tests" :: resolutions :: "resolutions" :: loads :: "loads" :: fuel :: "fuel" :: before
     -> (
-      let decimal text =
-        if text <> "" && String.for_all (fun c -> c >= '0' && c <= '9') text then
-          int_of_string_opt text
-        else None
-      in
       match List.map decimal [ fuel; loads; resolutions; tests ] with
       | [ Some fuel; Some window_loads; Some owner_resolutions; Some range_tests ] ->
-          Some ({ fuel; window_loads; owner_resolutions; range_tests }, List.rev before)
+          Some
+            ( { fuel; window_loads; owner_resolutions; range_tests; frames = []; deeper = false },
+              List.rev before )
       | _ -> None)
   | _ -> None
 
-(* Its one line, "returned W... WORK" or "faulted NAME WORK", WORK as
-   work_of_reversed reads it: what the runner says and the run's work. *)
+(* The words after "at" on the line of a fault: the PCs of its frames, and
+   whether "more" ends them. *)
+let frames_of_words words =
+  let deeper = List.mem "more" words in
+  let words = List.filter (fun word -> word <> "more") words in
+  let frames = List.filter_map decimal words in
+  if frames <> [] && List.compare_lengths frames words = 0 then Some (frames, deeper) else None
+
+(* Its one line, "returned W... WORK" or "faulted NAME WORK at FRAMES",
+   WORK as work_of_reversed and FRAMES as frames_of_words reads it: what the
+   runner says and the run's work. *)
 let parse_line line =
   match String.split_on_char ' ' line with
   | "returned" :: rest -> (
@@ -501,11 +520,13 @@ let parse_line line =
           let decoded = List.filter_map word_of_hex words in
           if List.compare_lengths decoded words = 0 then Some (Returned decoded, work) else None
       | None -> None)
-  | "faulted" :: rest -> (
-      match work_of_reversed (List.rev rest) with
-      | Some (work, [ name ]) ->
-          Option.map (fun fault -> (Faulted fault, work)) (fault_named name)
-      | Some _ | None -> None)
+  | "faulted" :: name :: rest -> (
+      let ended = List.take_while (fun word -> word <> "at") rest in
+      let stopped = List.drop (List.length ended + 1) rest in
+      match (work_of_reversed (List.rev ended), frames_of_words stopped, fault_named name) with
+      | Some (work, []), Some (frames, deeper), Some fault ->
+          Some (Faulted fault, { work with frames; deeper })
+      | _ -> None)
   | _ -> None
 
 exception Failed of string
@@ -735,15 +756,50 @@ let others_of text =
   let rotated = [ branch_rows; addition_rows; copies_alone; every_off_switch ] in
   [ all_choices; List.nth rotated (Char.code (Digest.string text).[0] land 3) ]
 
-(* [again runner ty answer compiled options ~text ~what ~runs]: the
-   program [compiled] is built with [options] and run again where
+(* What a run of the chosen build and a run of the program with functions
+   copied showed of one language fault. *)
+let stops_compared = ref 0
+
+(* Those of them with a place in a copy. *)
+let stops_in_copies = ref 0
+
+(* What the stop of a run of [compiled] shows, where it faulted. *)
+let stop_shown compiled = function
+  | Some { frames = pc :: continuations; deeper; _ } ->
+      Some (Driver.stop compiled ~pc ~continuations, deeper)
+  | Some { frames = []; _ } | None -> None
+
+let shown places = String.concat " <- " (List.map Place.describe places)
+
+(* Fails unless the stop [copied] of a build with copies shows every place
+   that [kept], of one with every call kept, shows, in its order, the first
+   first.  It may show more: a call kept in tail position in a copy keeps
+   the frame its caller would have given up.  Frames the runner left out are
+   not compared. *)
+let compare_stops (kept, (_ : bool)) (copied, copied_deeper) =
+  let rec shows kept copied =
+    match (kept, copied) with
+    | [], _ -> true
+    | _ :: _, [] -> copied_deeper
+    | k :: ks, c :: cs -> shows (if Place.describe k = Place.describe c then ks else kept) cs
+  in
+  let first = function place :: _ -> Place.describe place | [] -> "" in
+  incr stops_compared;
+  if List.exists (fun (place : Place.t) -> Option.is_some place.entered_at) copied then
+    incr stops_in_copies;
+  if first kept <> first copied || not (shows kept copied) then
+    fail "stopped at %s, with every call kept at %s" (shown copied) (shown kept)
+
+(* [again runner ty answer (compiled, stop) options ~text ~what ~runs]: the
+   program [compiled], whose run showed [stop] if it faulted, is built with [options] and run again where
    anything the runner receives differs: the other build, and why the
    rerun gave no verdict, if it gave none.  The harness assumes an off
    switch compiles every program the compiler's choices compile, so a
    refusal of its build fails, as an internal error does.  An effect
    verdict is taken before every switch, so an annotated program keeps
-   it under each. *)
-let again runner ty answer compiled options ~text ~what ~runs =
+   it under each.  With functions copied, a fault shows the places it shows
+   with none copied (compare_stops). *)
+let again runner ty answer (compiled, stop) options ~text ~what ~runs =
   match Driver.program options ~path:"generated.sml" text with
   | Error (Internal why) -> fail "%s, internal error: %s" what why
   | Error (Refused _) ->
@@ -753,7 +809,18 @@ let again runner ty answer compiled options ~text ~what ~runs =
       if same_runner_input input (runner_input compiled) then (other, None)
       else begin
         incr runs;
-        match compare_answers (layouts_of ty) ty answer (fst (run_input runner input)) with
+        let vm, work = run_input runner input in
+        let compared () =
+          let verdict = compare_answers (layouts_of ty) ty answer vm in
+          (match (verdict, options.calls) with
+          | Agreed _, Copy_calls _ ->
+              Option.iter
+                (fun kept -> Option.iter (compare_stops kept) (stop_shown other work))
+                stop
+          | No_verdict _, _ | _, Keep_calls -> ());
+          verdict
+        in
+        match compared () with
         | Agreed _ -> (other, None)
         | No_verdict why -> (other, Some (what ^ ": " ^ why))
         | exception Failed why -> fail "%s: %s" what why
@@ -788,7 +855,9 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
       | Refusal_fails -> fail "the build refuses a generated program: %s" why)
   | Oracle_no_verdict why, Ok _ -> No_verdict why
   | Answer answer, Ok compiled ->
-      let verdict = compare_answers (layouts_of ty) ty answer (run_vm runner compiled) in
+      let vm, work = run_vm_working runner compiled in
+      let verdict = compare_answers (layouts_of ty) ty answer vm in
+      let first = (compiled, stop_shown compiled work) in
       (* The off switches: the same program with every switch a chain,
          with its blocks in SSA order, with every function emitted, with
          every full application of a function that builds a closure two
@@ -804,17 +873,17 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
          switch's name and bounded with the rest by the share, rather
          than passing unseen or failing the run. *)
       let _, chain_stop =
-        again runner ty answer compiled
+        again runner ty answer first
           { Driver.chosen with search = Compare_chain }
           ~text ~what:"with every switch a chain" ~runs:chain_runs
       in
       let _, ssa_order_stop =
-        again runner ty answer compiled
+        again runner ty answer first
           { Driver.chosen with order = Ssa_order }
           ~text ~what:"with its blocks in SSA order" ~runs:ssa_order_runs
       in
       let unmerged, unmerged_stop =
-        again runner ty answer compiled
+        again runner ty answer first
           { Driver.chosen with merging = Emit_every }
           ~text ~what:"with every function emitted" ~runs:unmerged_runs
       in
@@ -824,37 +893,37 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
         fail "the merged build holds %d duplicate function bytes"
           (Driver.duplicate_bytes compiled);
       let _, unraised_stop =
-        again runner ty answer compiled
+        again runner ty answer first
           { Driver.chosen with arity = Keep_arity }
           ~text ~what:"with the arity of every function kept"
           ~runs:unraised_runs
       in
       let _, indirect_stop =
-        again runner ty answer compiled
+        again runner ty answer first
           { Driver.chosen with value_calls = Known_names }
           ~text ~what:"with the calls through a value kept"
           ~runs:indirect_runs
       in
       let _, unfolded_stop =
-        again runner ty answer compiled
+        again runner ty answer first
           { Driver.chosen with switches = Keep_switches }
           ~text ~what:"with every switch kept unfolded"
           ~runs:unfolded_runs
       in
       let _, uncoalesced_stop =
-        again runner ty answer compiled
+        again runner ty answer first
           { Driver.chosen with coalescing = Keep_moves }
           ~text ~what:"with every move of slot assignment kept"
           ~runs:uncoalesced_runs
       in
       let _, unshared_stop =
-        again runner ty answer compiled
+        again runner ty answer first
           { Driver.chosen with bit_tests = Each_rule }
           ~text ~what:"with no bit test shared"
           ~runs:unshared_runs
       in
       let _, unsunk_stop =
-        again runner ty answer compiled
+        again runner ty answer first
           { Driver.chosen with field_loads = Keep_loads }
           ~text ~what:"with every field loaded at its match"
           ~runs:unsunk_runs
@@ -863,7 +932,7 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
       let other_stops =
         List.map
           (fun (what, options) ->
-            snd (again runner ty answer compiled options ~text ~what ~runs:other_runs))
+            snd (again runner ty answer first options ~text ~what ~runs:other_runs))
           others
       in
       (* The first other build that gave no verdict names the program's. *)
@@ -4053,6 +4122,67 @@ let started_of (opcodes : Isa.opcode list) compiled started =
       | Error _ -> fail "a counted program's code does not decode at %d" pc)
     0 started
 
+(* Programs that divide by zero in a function, with what the stop shows, each
+   place its line and its function: with every call kept, and with copies. *)
+let stopping_programs =
+  let part = "fun part (x : int, y : int) = x div y\n" in
+  let same places = (places, places) in
+  [
+    ( "at a call that returns",
+      part ^ "fun main () =\n  part (6, 2) +\n  part (3, 0)\n",
+      same [ (1, "part"); (4, "main") ] );
+    ( "at a call in tail position",
+      part ^ "fun main () =\n  if part (6, 2) > 2\n  then part (3, 0)\n  else 0\n",
+      same [ (1, "part") ] );
+    ( "through two copies",
+      part
+      ^ "fun both (x : int, y : int) =\n  part (x, y) +\n  part (x, 1)\n\
+         fun main () =\n  both (6, 2) +\n  both (3, 0)\n",
+      same [ (1, "part"); (3, "both"); (7, "main") ] );
+    ( "through a tail call of a copy in a copy",
+      part
+      ^ "fun half (x : int, y : int) =\n  part (x, y)\n\
+         fun main () =\n  half (6, 2) +\n  half (3, 0) +\n  part (1, 1)\n",
+      same [ (1, "part"); (6, "main") ] );
+    ( "at the end of a function built in place at a call that returns",
+      part
+      ^ "fun main () =\n  let fun once (x : int, y : int) =\n    part (x, y)\n\
+        \  in once (3, 0) + part (6, 2) end\n",
+      same [ (1, "part"); (4, "once") ] );
+    ( "in a call kept at the end of a copy",
+      "fun down (n : int, y : int) = if n = 0 then 1 div y else down (n - 1, y)\n\
+       fun go (y : int) =\n  down (3, y)\n\
+       fun main () =\n  go 1 +\n  go 0 +\n  down (1, 1)\n",
+      ([ (1, "down"); (6, "main") ], [ (1, "down"); (3, "go"); (6, "main") ]) );
+  ]
+
+let stops_in_copies_hold runner =
+  let lines places =
+    List.map
+      (fun (place : Place.t) ->
+        (place.span.start.line, Core_name.func_name place.written_in))
+      places
+  in
+  let text places =
+    String.concat ", " (List.map (fun (line, name) -> Printf.sprintf "%d in %s" line name) places)
+  in
+  List.iter
+    (fun (name, program, (kept, copied)) ->
+      List.iter
+        (fun (calls, expected) ->
+          match Driver.program { Driver.chosen with calls } ~path:"stop.sml" program with
+          | Error (Refused why) -> fail "a stop %s is refused: %s" name (String.concat "; " why)
+          | Error (Internal why) -> fail "a stop %s, internal error: %s" name why
+          | Ok compiled -> (
+              match stop_shown compiled (snd (run_vm_working runner compiled)) with
+              | Some (places, false) when lines places = expected -> ()
+              | Some (places, _) ->
+                  fail "a stop %s shows lines %s; expected %s" name (text (lines places))
+                    (text expected)
+              | None -> fail "a stop %s does not fault" name))
+        [ (Inlining.Keep_calls, kept); (Copy_calls generous, copied) ])
+    stopping_programs
+
 (* The counting test of copies for calls: a callee of one operation called
    three times runs three calls with every call kept, and none with its
    copies.  Each call then costs nothing but its operation: the CALL, the
@@ -4753,6 +4883,7 @@ let () =
     exit 1);
   closure_counts_hold { path = runner; work_dir };
   copied_calls_hold { path = runner; work_dir };
+  stops_in_copies_hold { path = runner; work_dir };
   copies_meet_later_passes { path = runner; work_dir };
   window_counts_hold { path = runner; work_dir };
   shared_counts_hold { path = runner; work_dir };
@@ -4804,6 +4935,8 @@ let () =
       Printf.printf "%d run again with every field loaded at its match\n" !unsunk_runs;
       Printf.printf "%d run again under choices off by default, or every off switch\n"
         !other_runs;
+      Printf.printf "%d stops compared with functions copied, %d of them in a copy\n"
+        !stops_compared !stops_in_copies;
       Printf.printf "%d use a region, %d of them agreed, run again %d times\n"
         !region_programs_drawn !region_programs_agreed !region_program_reruns;
       if share > max_no_verdict_share then (

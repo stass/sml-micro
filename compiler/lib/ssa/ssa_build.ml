@@ -48,7 +48,9 @@ end)
 type continuation =
   | Return_result
   | Continue of Ssa_ir.label Lazy.t
-  | Leave of continuation
+  | Leave of { given : bool; exit : continuation }
+      (* [given]: the function built in place is a copy given to a call
+         (Core_name.given_to_call) *)
   | Exit_region of { opened : Core_ir.region_block; exit : Ssa_ir.label Lazy.t }
       (* the body of the region block [opened]: its result is passed by an
          exit to [exit], which leaves the region *)
@@ -59,7 +61,9 @@ type continuation =
 (* The function being built: its name, the role of every function of the
    program (Core_check.role), the self-tail-call switch, the supply that
    names the program's values, the
-   program's functions with one continuation, the entry block of each
+   program's functions with one continuation; the function whose body the
+   walk is in, the host or one built in place, and the call the copy that
+   holds it was entered by, as Place has them; the entry block of each
    one built in this function so far, the region parameter of each one
    built so far that takes one standing for the region its call passes,
    and its blocks by label, each filled once. *)
@@ -69,7 +73,9 @@ type fx = {
   self : self_tail_call;
   names : Core_name.supply;
   in_place : Core_ir.func Func_map.t;
-  mutable entries : Ssa_ir.label Func_map.t;
+  written_in : Core_name.func;
+  entered_at : Place.t option;
+  entries : Ssa_ir.label Func_map.t ref;
   blocks : Ssa_ir.block option Dynarray.t;
 }
 
@@ -87,50 +93,50 @@ let reserve fx =
 
 let start label parameters = { label; parameters; instructions = [] }
 
-let finish fx (block : open_block) span terminator =
+let finish fx (block : open_block) place terminator =
   Dynarray.set fx.blocks block.label
     (Some
        ({
           parameters = block.parameters;
           instructions = List.rev block.instructions;
           terminator;
-          span;
+          place;
         }
          : Ssa_ir.block))
 
-(* [end_block fx block span continuation result]: the core block's
+(* [end_block fx block place continuation result]: the core block's
    result goes where its continuation says. *)
-let rec end_block fx block span continuation result =
+let rec end_block fx block place continuation result =
   match continuation with
-  | Return_result -> finish fx block span (Return result)
+  | Return_result -> finish fx block place (Return result)
   | Continue label ->
-      finish fx block span (Jump { target = Lazy.force label; arguments = result })
-  | Leave exit -> end_block fx block span exit result
+      finish fx block place (Jump { target = Lazy.force label; arguments = result })
+  | Leave { exit; given = _ } -> end_block fx block place exit result
   | Exit_region { opened; exit } ->
-      finish fx block span
+      finish fx block place
         (Exit (Ssa_region.exit opened ~target:(Lazy.force exit) result))
   | Branch { pass; fail } -> (
       match result with
       | subject :: leaves ->
-          let pass = passing fx span (Lazy.force pass) leaves in
+          let pass = passing fx place (Lazy.force pass) leaves in
           let fail = Lazy.force fail in
           let case value target : Ssa_ir.case =
             Value_case { value = Bool value; target }
           in
-          finish fx block span
+          finish fx block place
             (Switch
                { subject; cases = [ case true pass; case false fail ]; default = None })
-      | [] -> Internal_error.at span "a guard of no leaf")
+      | [] -> Internal_error.at (Place.span place) "a guard of no leaf")
 
-(* [passing fx span target leaves] is the label a switch's case reaches
+(* [passing fx place target leaves] is the label a switch's case reaches
    [target] at, passing it [leaves]: [target] itself where there are
    none, as a case passes nothing, and otherwise a block of its own that
    jumps there with them. *)
-and passing fx span target leaves =
+and passing fx place target leaves =
   if List.is_empty leaves then target
   else
     let label = reserve fx in
-    finish fx (start label []) span (Jump { target; arguments = leaves });
+    finish fx (start label []) place (Jump { target; arguments = leaves });
     label
 
 (* [written_tail continuation]: a block ending there is in tail position
@@ -143,7 +149,15 @@ let written_tail = function
 let rec returns = function
   | Return_result -> true
   | Continue _ | Exit_region _ | Branch _ -> false
-  | Leave exit -> returns exit
+  | Leave { exit; given = _ } -> returns exit
+
+(* [ends_frame continuation]: a block ending there gives up the frame it
+   would run in were every copy a function called: it returns from the host,
+   or from a copy. *)
+let rec ends_frame = function
+  | Return_result | Leave { given = true; exit = _ } -> true
+  | Leave { given = false; exit } -> ends_frame exit
+  | Continue _ | Exit_region _ | Branch _ -> false
 
 (* What a call is where it stands. *)
 type call_kind =
@@ -166,7 +180,7 @@ type call_kind =
 let returning_tail continuation ~passes =
   passes && written_tail continuation && returns continuation
 
-(* [call_kind fx continuation ~passes span callee] classifies a call of
+(* [call_kind fx continuation ~passes place callee] classifies a call of
    [callee] in a block whose result goes to [continuation]; [passes]
    says the call passes on its block's position
    (One_continuation.passes_position).  Every call of a function with one
@@ -174,15 +188,15 @@ let returning_tail continuation ~passes =
    so it is in tail position in a function built in this host: anything
    else is a call One_continuation would have counted as a second
    continuation. *)
-let call_kind fx continuation ~passes span callee =
+let call_kind fx continuation ~passes place callee =
   let tail = passes && written_tail continuation in
-  match (Func_map.find_opt callee fx.in_place, Func_map.find_opt callee fx.entries) with
+  match (Func_map.find_opt callee fx.in_place, Func_map.find_opt callee !(fx.entries)) with
   | None, _ -> if returning_tail continuation ~passes then Tail else Instruction
   | Some func, None -> Build_here func
   | Some _, Some entry ->
       if tail then Enter entry
       else
-        Internal_error.at span
+        Internal_error.at (Place.span place)
           ("a second continuation of " ^ Core_name.func_text callee
          ^ ", which has one")
 
@@ -210,73 +224,73 @@ let rec sure_joins (tree : Core_ir.tree) =
   | Step { next; _ } -> sure_joins next
   | Guard _ | Test _ -> []
 
-(* [bindings fx block span continuation bindings result] fills [block]
+(* [bindings fx block place continuation bindings result] fills [block]
    with the rest of a core block: [bindings], then [result] given to
-   [continuation].  [span] locates the construct the block ends with. *)
-let rec bindings fx block span continuation (rest : Core_ir.binding list)
+   [continuation].  [place] locates the construct the block ends with. *)
+let rec bindings fx block place continuation (rest : Core_ir.binding list)
     result =
   match rest with
-  | [] -> end_block fx block span continuation result
+  | [] -> end_block fx block place continuation result
   | binding :: rest -> (
-      let span = binding.span in
+      let place = Place.v binding.span ~written_in:fx.written_in ~entered_at:fx.entered_at in
       let passes = One_continuation.passes_position ~rest binding ~result in
       match binding.computation with
       | Call { callee; region = _; arguments; contract = _ } as computation -> (
           (match fx.role callee with
           | Direct -> ()
           | Closure ->
-              Internal_error.at span
+              Internal_error.at (Place.span place)
                 ("a plain call of " ^ Core_name.func_text callee
                ^ ", which is closure code"));
-          match call_kind fx continuation ~passes span callee with
-          | Enter entry -> finish fx block span (Jump { target = entry; arguments })
+          match call_kind fx continuation ~passes place callee with
+          | Enter entry -> finish fx block place (Jump { target = entry; arguments })
           | Build_here func ->
-              end_with fx span continuation binding ~passes rest result
-                (fun exit -> in_place fx block span exit func computation arguments)
-          | Tail -> finish fx block span (tail_call fx callee arguments)
+              end_with fx place continuation binding ~passes rest result
+                (fun exit -> in_place fx block place exit func computation arguments)
+          | Tail -> finish fx block place (tail_call fx callee arguments)
           | Instruction ->
-              instruction fx block span continuation binding computation rest result)
+              instruction fx block place continuation binding computation rest result)
       | ( Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
         | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
         | Load_window _ | Reverse_bytes _ ) as computation ->
-          instruction fx block span continuation binding computation rest result
-      | Fault fault -> finish fx block span (Fault fault)
+          instruction fx block place continuation binding computation rest result
+      | Fault fault -> finish fx block place (Fault fault)
       | Decide { joins; tree } ->
-          end_with fx span continuation binding ~passes rest result
-            (fun exit -> decision fx block span exit joins tree)
+          end_with fx place continuation binding ~passes rest result
+            (fun exit -> decision fx block place exit joins tree)
       | Fn _ as computation ->
-          instruction fx block span continuation binding computation rest result
+          instruction fx block place continuation binding computation rest result
       | Call_value
           { callee; applied = _; region = _; arguments } as computation ->
           if returning_tail continuation ~passes then
-            finish fx block span (Tail_call_value { callee; arguments })
-          else instruction fx block span continuation binding computation rest result
+            finish fx block place (Tail_call_value { callee; arguments })
+          else instruction fx block place continuation binding computation rest result
       | Call_with_environment { callee; region = _; environment; arguments } as computation ->
           if returning_tail continuation ~passes then
-            finish fx block span
+            finish fx block place
               (Tail_call_with_environment { callee; environment; arguments })
-          else instruction fx block span continuation binding computation rest result
+          else instruction fx block place continuation binding computation rest result
       | Match _ ->
           invalid_arg "Ssa_build: a match is left after match compilation"
       | Region_block opened ->
-          region_block fx block span continuation binding opened rest result)
+          region_block fx block place continuation binding opened rest result)
 
-(* [instruction fx block span continuation binding computation rest
+(* [instruction fx block place continuation binding computation rest
    result]: [binding] is an instruction of [block], and the rest of the
    core block follows in it. *)
-and instruction fx block span continuation (binding : Core_ir.binding)
+and instruction fx block place continuation (binding : Core_ir.binding)
     computation rest result =
   block.instructions <-
     {
       defined = binding.defined;
       operation =
         Compute computation;
-      span;
+      place;
     }
     :: block.instructions;
-  bindings fx block span continuation rest result
+  bindings fx block place continuation rest result
 
-(* [region_block fx block span continuation binding opened rest result]:
+(* [region_block fx block place continuation binding opened rest result]:
    [block] enters the region of the region block [opened], its body
    follows, and every way out of it is an exit to a new block, made only
    if the body reaches it, whose parameters take the leaves the body
@@ -286,14 +300,14 @@ and instruction fx block span continuation (binding : Core_ir.binding)
    straight to [continuation], even where [binding] passes on its block's
    position: the region must still be left, so a call the body ends with
    is no tail call, as One_continuation already counts it. *)
-and region_block fx block span continuation (binding : Core_ir.binding)
+and region_block fx block place continuation (binding : Core_ir.binding)
     (opened : Core_ir.region_block) rest result =
   let body = opened.body in
   block.instructions <-
-    { defined = []; operation = Enter_region (Ssa_region.enter opened); span }
+    { defined = []; operation = Enter_region (Ssa_region.enter opened); place }
     :: block.instructions;
   let exit = lazy (reserve fx) in
-  bindings fx block span (Exit_region { opened; exit }) body.bindings body.result;
+  bindings fx block place (Exit_region { opened; exit }) body.bindings body.result;
   if Lazy.is_val exit then begin
     let given =
       List.map
@@ -308,19 +322,19 @@ and region_block fx block span continuation (binding : Core_ir.binding)
         {
           defined = binding.defined;
           operation = Leave_region (Ssa_region.leave opened);
-          span;
+          place;
         };
       ];
-    bindings fx after span continuation rest result
+    bindings fx after place continuation rest result
   end
 
-(* [end_with fx span continuation binding ~passes rest result build]:
+(* [end_with fx place continuation binding ~passes rest result build]:
    [build exit] ends the open block with [binding], a decision or a call
    built in place, whose result goes to [exit].  [exit] is
    [continuation] when [binding] passes on its block's position;
    otherwise it is a new block with the leaves [binding] defines, made
    only if [build] reaches it, where [rest] follows. *)
-and end_with fx span continuation (binding : Core_ir.binding) ~passes rest
+and end_with fx place continuation (binding : Core_ir.binding) ~passes rest
     result build =
   if passes then build continuation
   else
@@ -329,25 +343,35 @@ and end_with fx span continuation (binding : Core_ir.binding) ~passes rest
     if Lazy.is_val label then
       bindings fx
         (start (Lazy.force label) binding.defined)
-        span continuation rest result
+        place continuation rest result
 
-(* [in_place fx block span exit func call arguments]: [block] ends with
+(* [in_place fx block place exit func call arguments]: [block] ends with
    [call], the first call reached of [func], a function with one
    continuation, passing [arguments]: a jump to a new entry block with
    [func]'s parameters, where [func]'s body follows as built in place of
    [call] (Core_ir.body_in_place: its region parameter standing for the
-   region [call] passes), and [func]'s result goes to [exit]. *)
-and in_place fx block span exit (func : Core_ir.func) call arguments =
+   region [call] passes), and [func]'s result goes to [exit].  A copy
+   given to a call that would return, had it been made, is entered at
+   [place]; one given to a call in tail position where its caller's frame
+   ends, and a function that is no copy, where the caller is. *)
+and in_place fx block place exit (func : Core_ir.func) call arguments =
   let entry = reserve fx in
-  fx.entries <- Func_map.add func.name entry fx.entries;
+  fx.entries := Func_map.add func.name entry !(fx.entries);
   let body =
     try Core_ir.body_in_place func call
-    with Invalid_argument message -> Internal_error.at span message
+    with Invalid_argument message -> Internal_error.at (Place.span place) message
   in
-  finish fx block span (Jump { target = entry; arguments });
-  bindings fx (start entry func.parameters) span (Leave exit) body.bindings body.result
+  finish fx block place (Jump { target = entry; arguments });
+  let given = Core_name.given_to_call func.name in
+  let entered_at = if given && not (ends_frame exit) then Some place else fx.entered_at in
+  let written_in = if Core_name.is_loop func.name then fx.written_in else func.name in
+  bindings
+    { fx with written_in; entered_at }
+    (start entry func.parameters) place
+    (Leave { given; exit })
+    body.bindings body.result
 
-(* [decision fx block span continuation joins tree]: [block] ends with the
+(* [decision fx block place continuation joins tree]: [block] ends with the
    decision's tree, and the body of each join point the tree reaches gets
    a block, whose result goes to [continuation].  The join points the
    tree surely reaches ([sure_joins]) are reserved first, in join order;
@@ -356,48 +380,48 @@ and in_place fx block span exit (func : Core_ir.func) call arguments =
    whole tree, every guard's pass and fail trees within it included, is
    built before the loop over the join points, so the join points reached
    are known by then. *)
-and decision fx block span continuation joins tree =
+and decision fx block place continuation joins tree =
   let labels = Array.of_list (List.map (fun (_ : Core_ir.join) -> lazy (reserve fx)) joins) in
   let sure = sure_joins tree in
   Array.iteri
     (fun index label -> if List.mem index sure then ignore (Lazy.force label : Ssa_ir.label))
     labels;
-  end_with_tree fx block span labels tree;
+  end_with_tree fx block place labels tree;
   List.iteri
     (fun index (join : Core_ir.join) ->
       if Lazy.is_val labels.(index) then
         bindings fx
           (start (Lazy.force labels.(index)) join.join_parameters)
-          span continuation join.join_body.bindings join.join_body.result)
+          place continuation join.join_body.bindings join.join_body.result)
     joins
 
-(* [end_with_tree fx block span labels tree]: [block] ends with [tree]; a
+(* [end_with_tree fx block place labels tree]: [block] ends with [tree]; a
    guard's or a test's instructions go in [block], and its result picks the block of
    its pass or of its fail tree, each built when the guard's code first
    gives its result. *)
-and end_with_tree fx block span labels (tree : Core_ir.tree) =
+and end_with_tree fx block place labels (tree : Core_ir.tree) =
   match tree with
   | Jump { join; arguments } ->
-      finish fx block span (Jump { target = Lazy.force labels.(join); arguments })
+      finish fx block place (Jump { target = Lazy.force labels.(join); arguments })
   | Switch { subject; cases; default } ->
-      finish fx block span (switch fx span labels subject cases default)
+      finish fx block place (switch fx place labels subject cases default)
   | Guard { guard = { test; gives }; pass; fail } ->
-      let pass = lazy (subtree fx span labels gives pass) in
-      let fail = lazy (subtree fx span labels [] fail) in
-      bindings fx block span (Branch { pass; fail }) test.bindings test.result
+      let pass = lazy (subtree fx place labels gives pass) in
+      let fail = lazy (subtree fx place labels [] fail) in
+      bindings fx block place (Branch { pass; fail }) test.bindings test.result
   | Test { test; pass; fail } ->
-      let pass = lazy (subtree fx span labels [] pass) in
-      let fail = lazy (subtree fx span labels [] fail) in
-      bindings fx block span (Branch { pass; fail }) test.bindings test.result
+      let pass = lazy (subtree fx place labels [] pass) in
+      let fail = lazy (subtree fx place labels [] fail) in
+      bindings fx block place (Branch { pass; fail }) test.bindings test.result
   | Step { step; gives; next } ->
-      let next = lazy (subtree fx span labels gives next) in
-      bindings fx block span (Continue next) step.bindings step.result
+      let next = lazy (subtree fx place labels gives next) in
+      bindings fx block place (Continue next) step.bindings step.result
 
-and switch fx span labels subject cases default : Ssa_ir.terminator =
+and switch fx place labels subject cases default : Ssa_ir.terminator =
       let case (case : Core_ir.case) : Ssa_ir.case =
         match case with
         | Value_case { value; tree } ->
-            Value_case { value; target = subtree fx span labels [] tree }
+            Value_case { value; target = subtree fx place labels [] tree }
         | Constructor_case { constructor; fields; tree } ->
             let indexes =
               List.concat
@@ -411,7 +435,7 @@ and switch fx span labels subject cases default : Ssa_ir.terminator =
                 constructor;
                 fields = indexes;
                 target =
-                  subtree fx span labels (List.filter_map Fun.id fields) tree;
+                  subtree fx place labels (List.filter_map Fun.id fields) tree;
               }
       in
       let cases = List.map case cases in
@@ -419,21 +443,21 @@ and switch fx span labels subject cases default : Ssa_ir.terminator =
         {
           subject;
           cases;
-          default = Option.map (subtree fx span labels []) default;
+          default = Option.map (subtree fx place labels []) default;
         }
 
-(* [subtree fx span labels parameters tree] is the label an edge passing
+(* [subtree fx place labels parameters tree] is the label an edge passing
    [parameters] reaches [tree] at: the join point's block itself for a
    jump that passes exactly what the edge passes, in its order, and
    otherwise a block of its own that ends with the tree. *)
-and subtree fx span labels parameters (tree : Core_ir.tree) =
+and subtree fx place labels parameters (tree : Core_ir.tree) =
   match tree with
   | Jump { join; arguments }
     when One_continuation.gives_exactly parameters arguments ->
       Lazy.force labels.(join)
   | Jump _ | Switch _ | Guard _ | Test _ | Step _ ->
       let label = reserve fx in
-      end_with_tree fx (start label parameters) span labels tree;
+      end_with_tree fx (start label parameters) place labels tree;
       label
 
 (* [entry_role role func]: [func]'s role in the SSA program and its entry
@@ -459,14 +483,16 @@ let func self names role in_place (func : Core_ir.func) : Ssa_ir.func =
       self;
       names;
       in_place;
-      entries = Func_map.empty;
+      written_in = func.name;
+      entered_at = None;
+      entries = ref Func_map.empty;
       blocks = Dynarray.create ();
     }
   in
   let ssa_role, parameters = entry_role (role func.name) func in
   let entry = start (reserve fx) parameters in
   bindings fx entry
-    (Core_name.func_span func.name)
+    (Place.v (Core_name.func_span func.name) ~written_in:func.name ~entered_at:None)
     Return_result func.body.bindings func.body.result;
   let blocks =
     List.map

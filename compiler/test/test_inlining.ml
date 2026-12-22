@@ -331,7 +331,9 @@ let places_in_copies () =
   match (listed Keep_calls, listed (Copy_calls Inlining.starting_figures)) with
   | [ place ], places ->
       Alcotest.(check bool) "in the callee" true (mentions "test.sml:2:" place);
-      Alcotest.(check (list string)) "each copy's division stands there" [ place; place ] places
+      Alcotest.(check (list string)) "each copy's division is entered at its own call"
+        [ place ^ " inlined at test.sml:3:15 in main"; place ^ " inlined at test.sml:3:29 in main" ]
+        places
   | places, _ -> Alcotest.failf "%d divisions with the call kept" (List.length places)
 
 (* What the placement report says of each allocation in a region. *)
@@ -355,7 +357,9 @@ fun main () = held 1 + held 2
   in
   match (listed Keep_calls, listed (Copy_calls everything)) with
   | [ place ], places ->
-      Alcotest.(check (list string)) "each copy places in its region" [ place; place ] places
+      Alcotest.(check (list string)) "each copy places in its region"
+        [ place ^ " inlined at test.sml:4:15 in main"; place ^ " inlined at test.sml:4:24 in main" ]
+        places
   | places, _ -> Alcotest.failf "%d placements with the call kept" (List.length places)
 
 (* With no build accepted, the refusal is the off switch's. *)

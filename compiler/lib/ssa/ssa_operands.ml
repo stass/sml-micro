@@ -22,7 +22,7 @@ let instruction operand (instruction : Ssa_ir.instruction) =
       | Var subject ->
           { instruction with operation = Load_field { subject; constructor; field } }
       | Constant _ ->
-          Internal_error.at instruction.span "a constant replaced the object of a field load")
+          Internal_error.at (Place.span instruction.place) "a constant replaced the object of a field load")
   | Leave_region _ -> instruction
   | Enter_region enter ->
       { instruction with operation = Enter_region (Ssa_region.map_enter operand enter) }

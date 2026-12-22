@@ -42,14 +42,6 @@ type reason =
 (** [span] is the function's declaration. *)
 type refusal = { func : Core_name.func; span : Span.t; reason : reason }
 
-(** Where an instruction comes from: [span]
-    locates the source construct it computes, the SSA instruction or the
-    block's terminator it was written for (a move placing an operand or a
-    switch edge's payload is the construct's); [inlined_at] would list each
-    call site its function was inlined at, outward.  No inliner exists, so
-    [inlined_at] is always empty. *)
-type origin = { span : Span.t; inlined_at : Span.t list }
-
 (** What a closure site does each time its instruction runs:
     [Closure_built] creates a closure of [captures] leaves (its [ALLOC]);
     [Closure_call] calls through a function value ([CALLC] or
@@ -76,7 +68,9 @@ type allocation_site = {
 (** A function: its [name] in the program (with merging, the function
     kept for its class), its code, last slot and root maps; the origin of
     each instruction of its code, by the PC it starts at, counted from the
-    function's entry, in order: one for every instruction; and its closure
+    function's entry, in order: one for every instruction, the place of the
+    SSA instruction or the block's terminator it was written for (a move
+    placing an operand or a switch edge's payload is the construct's); and its closure
     sites and its allocation sites, each by the PC of its instruction,
     counted the same way, in order.  Merging keeps two functions apart
     when their closure sites differ; their allocation sites differ only
@@ -86,7 +80,7 @@ type allocation_site = {
 type func = {
   name : Core_name.func;
   code : Code_sections.func;
-  origins : (int * origin) list;
+  origins : (int * Place.t) list;
   closure_sites : (int * closure_site) list;
   allocation_sites : (int * allocation_site) list;
 }

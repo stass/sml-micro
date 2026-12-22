@@ -56,7 +56,7 @@
  *	0  ended          "returned W... fuel F loads L resolutions R tests
  *	                  T": each returned word in eight hexadecimal
  *	                  digits, first word first; or "faulted NAME fuel F
- *	                  loads L resolutions R tests T", NAME the fault's
+ *	                  loads L resolutions R tests T at PC...", NAME the fault's
  *	                  name in spec/isa; F the fuel the run spent, L, R
  *	                  and T the window loads, owner resolutions and
  *	                  range tests it made, each in decimal
@@ -87,6 +87,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "frame.h"
 #include "interp.h"
 #include "runner_start.h"
 #include "section_file.h"
@@ -167,8 +168,22 @@ typedef struct window_work {
 } window_work_t;
 
 /*
+ * The frames of a fault, innermost first: the PC of the step that faulted,
+ * then the PC each frame below it continues at.  At most STOP_FRAMES; more
+ * says that deeper ones were left out.
+ */
+#define	STOP_FRAMES	32
+
+typedef struct stop {
+	uint32_t	pcs[STOP_FRAMES];
+	uint32_t	count;
+	bool		more;
+} stop_t;
+
+/*
  * The end of one run: how, its payload (the count of returned words, the
- * fault or the HALT's value), the fuel it spent and its window work.  The
+ * fault or the HALT's value), the fuel it spent, its window work and, of a
+ * fault, its frames.  The
  * returned words are the first words of the run's stack.
  */
 typedef struct end {
@@ -176,6 +191,7 @@ typedef struct end {
 	uint32_t		 payload;
 	uint64_t		 fuel;
 	window_work_t		 window;
+	stop_t			 stop;
 } end_t;
 
 /*
@@ -208,6 +224,8 @@ static int		 checked(const program_t *program,
 static uint32_t		 first_difference(const uint64_t *a,
 			    const uint64_t *b);
 static uint32_t		 next_derived(derived_t *derived);
+static stop_t		 frames_of(const smlm_process_t *process,
+			    const uint32_t *stack);
 static uint32_t		 input_hash(const program_t *program,
 			    uint32_t entry);
 static void		 print_end(const char *prefix, const end_t *end,
@@ -349,7 +367,7 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 			needed = got.needed.raw;
 			if (needed > FUEL_CAP - spent) {
 				*end = (end_t){ ENDING_CAPPED, 0, spent,
-				    window };
+				    window, { 0 } };
 				return (STATUS_ENDED);
 			}
 			continue;
@@ -359,15 +377,16 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 			break;
 		case SMLM_ISA_RESULT_RETURNED:
 			*end = (end_t){ ENDING_RETURNED, got.words, spent,
-			    window };
+			    window, { 0 } };
 			return (STATUS_ENDED);
 		case SMLM_ISA_RESULT_FAULTED:
 			*end = (end_t){ ENDING_FAULTED, (uint32_t)got.fault,
-			    spent, window };
+			    spent, window,
+			    frames_of(process, lent->held.stack) };
 			return (STATUS_ENDED);
 		case SMLM_ISA_RESULT_HALTED:
 			*end = (end_t){ ENDING_HALTED, got.value, spent,
-			    window };
+			    window, { 0 } };
 			return (STATUS_ENDED);
 		}
 		fprintf(stderr, TOOL ": the interpreter gave result %d\n",
@@ -438,7 +457,7 @@ checked(const program_t *program, smlm_function_id_t entry,
 	 * each returned word that the shadow marks as a reference as the
 	 * first run's word: compaction moves the object it names.
 	 */
-	end = (end_t){ ENDING_CAPPED, 0, first->fuel, first->window };
+	end = (end_t){ ENDING_CAPPED, 0, first->fuel, first->window, { 0 } };
 	if (got.result == SMLM_ISA_RESULT_RETURNED)
 		for (uint32_t i = 0; i < got.words && i < RUNNER_STACK_WORDS;
 		    i++)
@@ -446,13 +465,13 @@ checked(const program_t *program, smlm_function_id_t entry,
 				lent.held.stack[i] = first_words[i];
 	if (got.result == SMLM_ISA_RESULT_RETURNED)
 		end = (end_t){ ENDING_RETURNED, got.words, first->fuel,
-		    first->window };
+		    first->window, { 0 } };
 	else if (got.result == SMLM_ISA_RESULT_FAULTED)
 		end = (end_t){ ENDING_FAULTED, (uint32_t)got.fault,
-		    first->fuel, first->window };
+		    first->fuel, first->window, { 0 } };
 	else if (got.result == SMLM_ISA_RESULT_HALTED)
 		end = (end_t){ ENDING_HALTED, got.value, first->fuel,
-		    first->window };
+		    first->window, { 0 } };
 	if (report.finding != SMLM_SHADOW_AGREES) {
 		fputs("disagree: collecting at every reservation, ", stdout);
 		smlm_shadow_print(stdout, &report);
@@ -510,6 +529,35 @@ same_end(const end_t *a, const uint32_t *words_a, const end_t *b,
 	    sizeof(*words_a)) == 0);
 }
 
+/*
+ * The frames of process, which faulted, on its stack, up to a record that
+ * lies outside the stack or names a frame that does.
+ */
+static stop_t
+frames_of(const smlm_process_t *process, const uint32_t *stack)
+{
+	smlm_frame_record_t record;
+	stop_t stop = { 0 };
+	uint32_t base;
+
+	stop.pcs[stop.count++] = smlm_process_pc(process).raw;
+	base = smlm_process_base(process).raw;
+	while (base != 0) {
+		if (stop.count == STOP_FRAMES) {
+			stop.more = true;
+			break;
+		}
+		if (base > RUNNER_STACK_WORDS)
+			break;
+		record = smlm_frame_record_read(stack[base - 1]);
+		if (record.slot >= base)
+			break;
+		stop.pcs[stop.count++] = record.pc;
+		base -= 1 + record.slot;
+	}
+	return (stop);
+}
+
 static void
 print_end(const char *prefix, const end_t *end, const uint32_t *words)
 {
@@ -538,6 +586,13 @@ print_end(const char *prefix, const end_t *end, const uint32_t *words)
 	    (unsigned long long)end->window.loads,
 	    (unsigned long long)end->window.resolutions,
 	    (unsigned long long)end->window.tests);
+	if (end->ending != ENDING_FAULTED)
+		return;
+	fputs(" at", stdout);
+	for (i = 0; i < end->stop.count; i++)
+		printf(" %lu", (unsigned long)end->stop.pcs[i]);
+	if (end->stop.more)
+		fputs(" more", stdout);
 }
 
 /*

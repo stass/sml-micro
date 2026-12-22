@@ -79,7 +79,7 @@ two instances exist. Tests: `test_emit.ml` "merging" (each key part + figure,
 each test's comment names its seed).
   `Listing.text` = design 17 listing: `slots` (Slots_print), `code` (each
   function's units decoded by `Dis.instructions`, `Dis.line` text, after
-  `;` the source chain from `Emit.origin`), `placement` (= placement
+  `;` the source chain `Place.chain`, each place `LOC in FUNCTION`, copies' calls after `inlined at`), `placement` (= placement
   report of design 5: one line per code-section PC holding an
   `Emit.func.allocation_sites` and/or `closure_sites` entry: the heap / a
   region described by its binder (`Core_name.region_described`: block,
@@ -97,9 +97,12 @@ each test's comment names its seed).
   keeps one allocation site". Region binder (`Core_name.region_binder`:
   `Block name` / `Parameter` / `Loop`) set by lowering; Locality_diagnostic
   describes origins through the same function. Text, not an interface. Source map = per
-  instruction `Emit.func.origins` (fn-relative PC, `span` +
-  `inlined_at`, always [] until an inliner); emission's one item writer
-  `put ~at` takes the span (SSA instruction / block / switch span; a
+  instruction `Emit.func.origins` (fn-relative PC, `Place.t` = span + function
+  written in + `entered_at`, the call a copy was entered by; `lib/ssa/place.ml`;
+  made in `Ssa_build.in_place` alone, carried by every later pass; copies marked
+  by `Core_name.given_to_call`); `Driver.stop` = what a stop shows from its frames'
+  PCs (the runner's `at PC...`); emission's one item writer
+  `put ~at` takes the place (SSA instruction / block / switch span; a
   stub keeps its switch's); golden `switch_stub_listing` in test_cli. Listing raises
   `Internal_error` if a decoded PC has no origin (total by check;
   `test_emit` seeds a dropped origin + runs it over generated programs).
@@ -130,6 +133,10 @@ each test's comment names its seed).
   args FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY [COUNTS], section files as smlmc writes them;
   every run also counts instructions started per PC, must equal the first run's (else
   `disagree: ... instructions started at pc`); COUNTS = file of `PC COUNT` lines of the first run;
+  builds of each program beside the choice: nine off switches alone, `all_choices`
+  (copies + both families) and one of four of `others_of`, by the text's digest
+  (two more builds, not five); a fault's places w/ copies vs without:
+  `compare_stops`, `stopping_programs`;
   closure counters = `closure_counts` in `differential.ml`: `Driver.closure_sites`
   (`Emit.closure_site` by code-section PC: built + captures, closure call, wrapper bounce) x
   those counts, captures as a histogram by capture count; wrapper = `Core_name.wrapped` (set by
@@ -1741,7 +1748,7 @@ each test's comment names its seed).
   `first_accepted`; refusal shown = first build w/ calls kept; the manifest's frame check
   (`classes`) runs inside a build. A new check that can refuse goes there too.
   Listing part `inlining` (sizes, sites, copied/kept, why a build w/ copies was refused) only
-  when the pass ran. Trap: a stop in a copy does not name the call it was entered by.
+  when the pass ran. A stop in a copy names the call it was entered by (`Place`).
   Tests: `test/test_inlining.ml` (input via `Ssa_pipeline.raised`; `everything` = figures that
   copy all), differential builds `all_choices` + `copies_alone` (`generous` figures: more copies than the rule's own) + `copied_calls_hold` (executed
   `CALL`s) + written "calls of small functions".

@@ -239,10 +239,10 @@ let added_constant_origin () =
         List.concat_map
           (fun (func : Emit.func) ->
             List.filter_map
-              (fun (at, (origin : Emit.origin)) ->
+              (fun (at, origin) ->
                 match Instruction.decode func.code.code ~pc:at with
                 | Ok { instruction; length = _ } when instruction.opcode = opcode ->
-                    Some (Span.describe origin.span)
+                    Some (Place.describe origin)
                 | Ok _ -> None
                 | Error _ -> Alcotest.fail "an origin at no instruction")
               func.origins)
@@ -1174,23 +1174,23 @@ let alias_calls () =
   Alcotest.(check (list string))
     "f"
     [
-      "    10  3400 0003       RESERVE 3                ; test.sml:6:17";
-      "    12  0140 0000       LI r4,0                  ; test.sml:6:17";
-      "    14  0250            MOV r5,r0                ; test.sml:6:17";
-      "    15  3544 0004       ALLOC r4,r4,4            ; test.sml:6:17";
-      "    17  0120 0000       LI r2,0                  ; test.sml:9:6";
-      "    19  c620 8000       LIH r2,32768             ; test.sml:9:6";
-      "    21  0130 0008       LI r3,8                  ; test.sml:9:6";
-      "    23  c630 8000       LIH r3,32768             ; test.sml:9:6";
-      "    25  2010 0002       CALL r1,2                ; test.sml:9:6";
-      "    27  0140 0004       LI r4,4                  ; test.sml:9:23";
-      "    29  c640 8000       LIH r4,32768             ; test.sml:9:23";
-      "    31  0250            MOV r5,r0                ; test.sml:9:23";
-      "    32  2030 0003       CALL r3,3                ; test.sml:9:23";
-      "    34  0150 0001       LI r5,1                  ; test.sml:9:23";
-      "    36  2330            CALLC r3                 ; test.sml:9:23";
-      "    37  1124            ADDO r2,r4               ; test.sml:9:6";
-      "    38  2221            RET r2,1                 ; test.sml:9:6";
+      "    10  3400 0003       RESERVE 3                ; test.sml:6:17 in f";
+      "    12  0140 0000       LI r4,0                  ; test.sml:6:17 in f";
+      "    14  0250            MOV r5,r0                ; test.sml:6:17 in f";
+      "    15  3544 0004       ALLOC r4,r4,4            ; test.sml:6:17 in f";
+      "    17  0120 0000       LI r2,0                  ; test.sml:9:6 in f";
+      "    19  c620 8000       LIH r2,32768             ; test.sml:9:6 in f";
+      "    21  0130 0008       LI r3,8                  ; test.sml:9:6 in f";
+      "    23  c630 8000       LIH r3,32768             ; test.sml:9:6 in f";
+      "    25  2010 0002       CALL r1,2                ; test.sml:9:6 in f";
+      "    27  0140 0004       LI r4,4                  ; test.sml:9:23 in f";
+      "    29  c640 8000       LIH r4,32768             ; test.sml:9:23 in f";
+      "    31  0250            MOV r5,r0                ; test.sml:9:23 in f";
+      "    32  2030 0003       CALL r3,3                ; test.sml:9:23 in f";
+      "    34  0150 0001       LI r5,1                  ; test.sml:9:23 in f";
+      "    36  2330            CALLC r3                 ; test.sml:9:23 in f";
+      "    37  1124            ADDO r2,r4               ; test.sml:9:6 in f";
+      "    38  2221            RET r2,1                 ; test.sml:9:6 in f";
     ]
     (alias_code_of_f Driver.chosen)
 
@@ -1299,7 +1299,7 @@ let named_fault () =
       region = None;
       blocks =
         [ { parameters = [ n ]; instructions = []; terminator = Fault fault;
-            span = at line } ];
+            place = Place.v (at line) ~written_in:(Core_name.func names name (at line)) ~entered_at:None } ];
     }
   in
   let program : Ssa_ir.program =
@@ -1342,13 +1342,14 @@ let bit_data () =
   let names = fst (Core_name.program_names ()) in
   let at = { Span.file = Source_text.path "test.sml"; start = { line = 1; column = 1 };
              stop = { line = 1; column = 2 } } in
+  let place = Place.v at ~written_in:(Core_name.func names "written" at) ~entered_at:None in
   let var name leaf = Core_name.var names name leaf at in
   let loading name ~width ~displacement ~count : Ssa_ir.func =
     let o = var "o" Owner and p = var "p" (Integer I32) in
     let integer = Core_ir.window_integer width in
     let x = var "x" (Integer integer) and y = var "y" (Integer integer) in
     let instruction defined computation : Ssa_ir.instruction =
-      { defined = [ defined ]; operation = Compute computation; span = at }
+      { defined = [ defined ]; operation = Compute computation; place }
     in
     {
       name = Core_name.func names name at;
@@ -1361,7 +1362,7 @@ let bit_data () =
             instructions =
               [ instruction x (Load_window { owner = Var o; offset = Var p; width; displacement });
                 instruction y (Reverse_bytes { at = integer; count; operand = Var x }) ];
-            terminator = Return [ Var y ]; span = at } ];
+            terminator = Return [ Var y ]; place } ];
     }
   in
   let program : Ssa_ir.program =

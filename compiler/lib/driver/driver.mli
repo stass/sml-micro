@@ -133,6 +133,15 @@ val duplicate_bytes : t -> int
     tests join with the instructions a run starts at each PC. *)
 val closure_sites : t -> (int * Emit.closure_site) list
 
+(** [stop t ~pc ~continuations] is what a stop shows, innermost first: the
+    place of the instruction at [pc], where the process stopped, and then
+    for each frame below, whose continuation is the PC given in
+    [continuations], the place of its call, the instruction that ends
+    there; each followed by the calls the copy that holds it was entered by
+    (Place.chain).  PCs are of the code section of [sections t].  One that
+    names no instruction, or no call, is an [Invalid_argument]. *)
+val stop : t -> pc:int -> continuations:int list -> Place.t list
+
 (** [image t] is the image of [t]: its sections in their container
     (Container.write), the bytes [smlmc build] writes. *)
 val image : t -> (string, refusal) result

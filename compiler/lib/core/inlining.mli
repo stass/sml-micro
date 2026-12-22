@@ -21,10 +21,9 @@
     judged, the calls in its group already have their copies, so its size
     is what a copy of it makes.
 
-    A copy's constructs keep their places in the callee's source, so a stop
-    in a copy names the place that stopped.  It does not name the call the
-    copy was entered by, as the call kept does, so the compiler's choice is
-    [Keep_calls]. *)
+    A copy's constructs keep their places in the callee's source, and
+    construction records the call the copy was entered by (Place), so a stop
+    in a copy names what a stop in the function called would. *)
 
 (** The two constants of the rule, in nodes: a callee of at most [small]
     is copied at every site, and the copies of a larger one add at most
@@ -54,11 +53,17 @@ type callee = {
     it made, those inside copies included and each member of a group one. *)
 type report = { callees : callee list; copies : int }
 
-(** [program switch names layout p]: [p] with the chosen calls given their
-    copies, and what the pass did.  The functions are those of [p] that an
-    entry or a constant closure reaches, in their order, then the copies in
-    the order made, named from [names].  Where nothing is copied, as under
-    [Keep_calls], the program is [p].
+(** [reached p]: [p] with the functions alone that an entry or a constant
+    closure reaches, in their order, validated: the program with every call
+    kept, and what copies are chosen on.  A function that never runs would
+    count as a caller. *)
+val reached : Core_check.t -> Core_check.t
+
+(** [program switch names layout p]: [reached p] with the chosen calls
+    given their copies, and what the pass did.  The copies stand after the
+    other functions, in the order made, named from [names], the copy given
+    to a call marked as one (Core_name.given_to_call).  Where nothing is
+    copied, as under [Keep_calls], the program is [reached p].
 
     The output is validated, and the limits of a call hold in it as in [p]:
     a function over them that was built in place in [p] is built in place

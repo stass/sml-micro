@@ -123,7 +123,7 @@ let live_after_instructions blocks entry flow (block : Ssa_ir.block) live_out =
     live :=
       Var_set.union
         (var_set
-           (operands instruction.span ~parameters:block.parameters instruction.operation))
+           (operands (Place.span instruction.place) ~parameters:block.parameters instruction.operation))
         (Var_set.diff !live (Var_set.of_list instruction.defined))
   done;
   (after, !live)

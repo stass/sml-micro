@@ -1,0 +1,12 @@
+item(id: :stop_comparison_residuals, title: "Four checks the comparison of stops between copies on and off does not make", severity: :low) {
+  body(text: """
+    The differential suite holds the places a fault shows with functions copied to those it shows
+    with every call kept. Of the 104 stops it compares on 2,000 generated programs one is in a copy,
+    so the six written programs carry the check: the generator writes few small functions that
+    fault. Left out besides: a place shown in addition is accepted wherever it stands, so on
+    generated programs a link added at a tail call passes, and only the written programs catch it;
+    the written programs have no region block and no nested function reached from two tail calls;
+    and the runner does not compare a fault's frames between its modes and schedules, whose ends
+    it compares otherwise.
+  """).
+}

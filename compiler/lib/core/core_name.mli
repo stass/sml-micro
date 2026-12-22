@@ -68,6 +68,22 @@ val wrapper : supply -> string -> Span.t -> wraps:func -> func
 (** The function a value wrapper wraps; [None] for any other function. *)
 val wrapped : func -> func option
 
+(** [loop supply span] is a new function for the [while] loop at [span],
+    which the program writes in another function ([is_loop]). *)
+val loop : supply -> Span.t -> func
+
+val is_loop : func -> bool
+
+(** [func_copy supply func ~given] is a new function named and declared as
+    [func] is, for a copy of it.  [given] says the copy is given to a call
+    of its own ([given_to_call]), as [func] itself may have been; otherwise
+    it is built where the copy of the function it stands in is. *)
+val func_copy : supply -> func -> given:bool -> func
+
+(** [given_to_call func]: [func] is a copy made for one call (Inlining),
+    which a program without copies makes. *)
+val given_to_call : func -> bool
+
 val var_type : var -> Core_type.leaf
 
 val var_span : var -> Span.t

@@ -28,12 +28,13 @@ item(id: :general_inlining, title: "General inlining: copies for chosen calls, i
     knuth-bendix's and under 3% elsewhere, and none of towers', permute's, control-loop's,
     queens', fannkuch's or md5's: the callees that hold those ceilings have sizes above 24, or
     sites too many for `spread`, since the design's size counts operands and the record's proxy
-    did not (records:measurements/2026-12-22-inlining-small-calls.md). Left: the chain of calls
-    a stop shows (M7.9a2, with the cut to live functions moved before the switch, and the
-    comment on `Emit.origin`, which says no inliner exists), then the figures (M7.9b). Until
-    that cut moves, code units with copies also lack the functions no entry reaches, which the
-    build with every call kept still holds where a closure names them. No test has a program
-    accepted only by the third build, its copies refused and then its shared bit tests.
+    did not (records:measurements/2026-12-22-inlining-small-calls.md). The cut to live functions
+    stands before the switch: it changes the default images of knuth-bendix (9,204 to 8,384
+    bytes, 2.0% fewer steps, since a callee that only a dead function also called is built in
+    place) and life (3,416 to 3,264, 0.4%) and of no other tuning program. A stop in a copy
+    shows the calls it was entered by, each place with its function (Place in the compiler);
+    the differential suite compares those places with copies off and on. Left: the figures
+    (M7.9b) and the chain in the debug section (debug_section_layout).
     """).
   idea(name: :copies_of_small_calls, claim: "On every platform (a count of executed steps), copies of callees that do not reach themselves remove at least half of the measured ceiling in list (41.2%), mpuz (21.8%), towers (15.1%), permute (14.1%) and control-loop (11.8%) and add no step to any bench/ program; steps with `Keep_calls` and without settle it, then p620 cycles and board cycles each on its own platform", verdict: :untested, evidence: "at small 8 and spread 16 only list passes half its ceiling and no program of the 22 measured runs more steps; the figures of M7.9b settle it").
   idea(name: :small_and_spread_figures, claim: "On every platform (counts of steps and code units), one pair of `small` and `spread` is within one point of the best pair on the mean steps of the tuning group and keeps code growth under a quarter on every tuning program over 500 code units; row M7.9b's table over three values of each settles it, and the held-out group judges the pair once", verdict: :untested, evidence: "").

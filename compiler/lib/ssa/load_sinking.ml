@@ -35,7 +35,7 @@ type block = {
   parameters : Core_name.var list;
   steps : step list;
   terminator : Ssa_ir.terminator;
-  span : Span.t;
+  place : Place.t;
 }
 
 (* Whether [operation] may collect: a call, whose callee may, or a
@@ -92,7 +92,7 @@ let values_read ~given (blocks : Ssa_ir.block array) =
         (fun (instruction : Ssa_ir.instruction) ->
           Var_set.iter add
             (Liveness.var_set
-               (Liveness.operands instruction.span ~parameters:block.parameters
+               (Liveness.operands (Place.span instruction.place) ~parameters:block.parameters
                   instruction.operation)))
         block.instructions;
       match block.terminator with
@@ -177,7 +177,7 @@ let reads_operand var (operand : Core_ir.operand) =
 
 let reads var block (step : step) =
   List.exists (reads_operand var)
-    (Liveness.operands step.instruction.span ~parameters:block.parameters
+    (Liveness.operands (Place.span step.instruction.place) ~parameters:block.parameters
        step.instruction.operation)
 
 let terminator_reads var terminator =
@@ -312,7 +312,7 @@ let rename cx field copy label =
 
 (* The load [operation] of [field] at [place], defining [field] itself where
    it is the [only] one, else a copy. *)
-let put cx span ~subject operation field ~only { label; position } =
+let put cx place ~subject operation field ~only { label; position } =
   let defined =
     if only then field
     else begin
@@ -330,14 +330,14 @@ let put cx span ~subject operation field ~only { label; position } =
     | Before index -> index
     | Last -> List.length block.steps
   in
-  let load = { instruction = { defined = [ defined ]; operation; span }; barrier = No_barrier } in
+  let load = { instruction = { defined = [ defined ]; operation; place }; barrier = No_barrier } in
   cx.readers <- add_reader label cx.readers subject;
   cx.blocks.(label) <- { block with steps = insert index load block.steps }
 
 (* The loads of the case of [constructor] on [subject], whose edge from a
-   block at [span] passes [fields], moved from the edge into its [target]
+   block at [place] passes [fields], moved from the edge into its [target]
    and below. *)
-let sink cx span ~subject constructor fields target =
+let sink cx place ~subject constructor fields target =
   let block = cx.blocks.(target) in
   cx.blocks.(target) <- { block with parameters = [] };
   List.iter2
@@ -347,9 +347,9 @@ let sink cx span ~subject constructor fields target =
       | Placed places ->
           let only = List.compare_length_with places 1 = 0 in
           List.iter
-            (put cx span ~subject (Ssa_ir.Load_field { subject; constructor; field }) parameter ~only)
+            (put cx place ~subject (Ssa_ir.Load_field { subject; constructor; field }) parameter ~only)
             places
-      | Above -> Internal_error.at span "load sinking found no place for a load")
+      | Above -> Internal_error.at (Place.span place) "load sinking found no place for a load")
     fields block.parameters
 
 (* The case that alone leads into [target], from [block]. *)
@@ -410,7 +410,7 @@ let enter cx ~from target =
       | Fields _ ->
           cx.blocks.(from) <-
             { block with terminator = passing_nothing target block.terminator };
-          sink cx block.span ~subject constructor fields target
+          sink cx block.place ~subject constructor fields target
       | Subject_words -> ())
   | Some (_, _, []) | None -> ());
   let block = cx.blocks.(from) in
@@ -461,7 +461,7 @@ let first_readers (blocks : Ssa_ir.block array) =
       List.iter
         (fun (instruction : Ssa_ir.instruction) ->
           add
-            (Liveness.operands instruction.span ~parameters:block.parameters
+            (Liveness.operands (Place.span instruction.place) ~parameters:block.parameters
                instruction.operation))
         block.instructions;
       add (Ssa_operands.of_terminator block.terminator))
@@ -500,7 +500,7 @@ let func layout names ~constructor_of (func : Ssa_ir.func) =
             })
           block.instructions;
       terminator = block.terminator;
-      span = block.span;
+      place = block.place;
     }
   in
   let predecessors = Array.make (Array.length blocks) [] in
@@ -534,7 +534,7 @@ let func layout names ~constructor_of (func : Ssa_ir.func) =
       parameters = block.parameters;
       instructions = List.map (fun step -> step.instruction) block.steps;
       terminator = block.terminator;
-      span = block.span;
+      place = block.place;
     }
   in
   { func with blocks = List.map written (Array.to_list cx.blocks) }
