@@ -4,31 +4,36 @@ item(id: :instruction_search, title: "New instructions are found by hand: search
   body(text: """
     Each new instruction so far came from reading profiles and a prototype by hand. Design 26
     states the search and plan S1 its first version, which builds no instruction: tools/isa-search
-    counts over the tuning programs with the compare-and-branch and add-constant rows withheld.
+    counts over the tuning programs with the compare-and-branch and add-constant switches off.
     The ideas below are that version's four verdicts; design 26, "The first version", is the one
     place that defines the rule of each and what each ends. The owner asked for this on
     22 December 2026, in this order: research of prior art
     (records:research/2026-12-22-automated-instruction-set-design.md@654da5f), a design, then a
     small version once the larger benchmark set is in.
+    Review state: two external rounds each ended with HIGH findings (records:reviews/,
+    2026-12-22-instruction-search-design-astra-high.md and its round2 file). Design 26 answers
+    the second round's, and that text has had no review. The project's rule allows no third
+    round: a simplicity review comes next, and S1 starts on the owner's word.
     The owner's question is what a searched row must earn, a trade of speed against flash; design
     26, "Risks and open questions", has the options. Measured: a row costs the M55's interpreter
     object on average 432 bytes under tail calls, 263 under computed goto and 196 under switch;
     the target for the engine is 64 KiB, and that object under tail calls is 66,824 bytes before
     the rows; on the p620 host under tail calls the prototype's five compare-and-branch rows
-    remove 3.7% of instructions and its add-constant row 1.8%, on the programs they were chosen
-    on (records:measurements/2026-12-21-more-work-per-step.md@12187e4). No board figure exists.
+    remove 3.7% of instructions and its add-constant row 1.8%, with all ten rows in the build and
+    on the programs they were chosen on
+    (records:measurements/2026-12-21-more-work-per-step.md@12187e4). No board figure exists.
     """).
   asks(question: "What must a searched row earn: (a) for each row of a family 1% of the held-out group's cycles on a board, and at most 4 KiB of interpreter text for searched rows (recommended), (b) 0.5% a row and 8 KiB, or (c) 2% a row and 2 KiB? The measured figures are in the body.").
   idea(name: :search_finds_hand_picked_rows,
-       claim: "A search over the tuning programs, given the instruction table without the compare-and-branch and add-constant rows, has a form of each of the two families among the first five candidates it chooses (design 26, verdict 1); the first version's report settles it",
+       claim: "Verdict 1 of design 26 (its section on the first version) is yes: with both switches off, the first five candidates that the search chooses on the tuning group hold a form of each of the two families; the first version's report settles it",
        verdict: :untested, evidence: "").
   idea(name: :hand_found_rows_carry_over_to_held_out,
-       claim: "On each board where the two families are faster on the tuning group, their gain on the held-out group is at least half their gain on the tuning group (design 26, verdict 3); the first look settles it",
+       claim: "Verdict 3 of design 26 is yes for each of the two families on each board where it is decided: the family's gain on the held-out group is at least half its gain on the tuning group; the first look settles it",
        verdict: :untested, evidence: "").
   idea(name: :count_on_emitted_code_matches_compiler,
-       claim: "For each of the two families, the mean absolute error of the search's estimate of instruction starts removed, made on the switch-off code with the family's rows withheld, is at most a quarter of the mean starts that the compiler's switch removes over the tuning programs (design 26, verdict 2); the first version's run records with each switch off and on settle it",
+       claim: "Verdict 2 of design 26 is yes for each of the two families: the search's estimate of the instruction starts removed, made on the switch-off code, is close to what the compiler's switch removes, by that verdict's rule; the first version's counts with each switch off and on settle it",
        verdict: :untested, evidence: "").
   idea(name: :step_count_ranks_board_gains,
-       claim: "On each board measured and for each of the two families, the counted share of starts removed and the measured gain in use have a Spearman rank correlation of at least 0.7 over the tuning programs whose gain has one sign at every layout (design 26, verdict 4); the first look settles it",
+       claim: "Verdict 4 of design 26 is yes on each board where it is decided: a removed instruction start is worth about the same cycles in both families, by that verdict's rule, so counts order families there; the first look settles it",
        verdict: :untested, evidence: "").
 }
