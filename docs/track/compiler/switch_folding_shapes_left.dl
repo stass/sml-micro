@@ -1,0 +1,18 @@
+item(id: :switch_folding_shapes_left, title: "Switch folding leaves shapes its own steps and load sinking make", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Three findings of the review of the step that moves the terminator of a block that runs
+    nothing to the jump into it. (1) The step runs last, and can make the shape the known-case
+    step folds: in `if not (a < b andalso b < c) then a else b` the join of the andalso only
+    then switches on its parameter itself, and the constant jumps into it stay. Running the
+    step before the rewrites too took 2 to 7% of the steps of three small programs and none of
+    16 tuning programs. (2) plain_comparisons runs before trivial parameters are removed, so
+    the `<=` of `if a < b andalso b <= c` reaches its switch too late and keeps a constant load
+    and an exclusive or, two steps; with the compare-and-branch rows selection takes it
+    anyway. (3) Load sinking runs later and turns a one-way switch into a jump, which can be
+    to a block that runs nothing: `let val c = a < b in case t of T (x, y) => if c then x else y
+    end` keeps its test and branch apart. One small function over the edges, run first and
+    again on what Branch_fusion takes, would cover (1) and (3). (4) The step follows a chain
+    of blocks that run nothing from each of its blocks, so a chain of k takes k * k / 2.
+    """).
+}

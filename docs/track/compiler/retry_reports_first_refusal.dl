@@ -1,0 +1,9 @@
+item(id: :retry_reports_first_refusal, title: "A program every build refuses is reported by its first refusal, not the one its author can act on", severity: :low) {
+  body(text: """
+    Driver builds a refused program again with fewer choices and reports the first refusal
+    where every build is refused. Where the first is a full frame that only the first build
+    has, and a later build is refused for the manifest's stack_bytes alone, raising
+    stack_bytes would build the app and the diagnostic does not say so. The last build's
+    refusal is the better one when it is of the manifest.
+    """).
+}

@@ -681,29 +681,30 @@ let row_runs = ref 0
 (* The builds of the two families of instructions that are off by default.
    [both_rows] has both; the others one each, with the other off switches
    of what that family's selection meets: a chain of tests, blocks in an
-   order that leaves an arm behind its branch; a value kept in a place of
+   order that leaves an arm behind its branch, a comparison that folding
+   would have put in its plain form; a value kept in a place of
    its own, a field in one from its match on. *)
 let both_rows =
   ( "with a test and its branch, and an added constant, one step",
     { Driver.chosen with branches = Compare_and_branch; additions = Add_constant } )
 
 let branch_rows =
-  ( "with a test and its branch one step, in a chain, its blocks in SSA order",
-    { Driver.chosen with branches = Compare_and_branch; search = Compare_chain; order = Ssa_order } )
+  ( "with a test and its branch one step, in a chain, its blocks in SSA order, no switch folded",
+    { Driver.chosen with
+      branches = Compare_and_branch; search = Compare_chain; order = Ssa_order;
+      switches = Keep_switches } )
 
 let addition_rows =
   ( "with an added constant one step, every move kept and every field loaded at its match",
     { Driver.chosen with
       additions = Add_constant; coalescing = Keep_moves; field_loads = Keep_loads } )
 
-(* What [check] runs a program under: both families, and by turns each
-   alone, so the suite takes two builds more for each program and not
-   three. *)
-let rows_by_turns =
-  let turn = ref false in
-  fun () ->
-    turn := not !turn;
-    [ both_rows; (if !turn then branch_rows else addition_rows) ]
+(* What [check] runs the program [text] under: both families, and each
+   alone for about half of the programs, by a digest of the text, so the
+   suite takes two builds more for each program and not three. *)
+let rows_of text =
+  let half = Char.code (Digest.string text).[0] land 1 = 0 in
+  [ both_rows; (if half then branch_rows else addition_rows) ]
 
 (* [again runner ty answer compiled options ~text ~what ~runs]: the
    program [compiled] is built with [options] and run again where
@@ -829,7 +830,7 @@ let check ?(refusal = Refusal_no_verdict) ?rows runner ~basis ty text =
           ~text ~what:"with every field loaded at its match"
           ~runs:unsunk_runs
       in
-      let rows = match rows with Some rows -> rows | None -> rows_by_turns () in
+      let rows = match rows with Some rows -> rows | None -> rows_of text in
       let row_stops =
         List.map
           (fun (what, options) ->

@@ -130,6 +130,28 @@ let manifests_refused () =
        [ "process class sum: stack_bytes is 0, and the frame of its entry function alone needs 4" ]
        messages
    | Error (Internal _) | Ok _ -> Alcotest.fail "not refused");
+  (* a test one step with its branch keeps x and y up to it, two slots
+     more than the stack has, so the app is built again without *)
+  let held =
+    "fun g (n : int) = if n = 0 then 0 else 1 + g (n - 1)\n\
+     fun main () =\n\
+    \  let val x = g 3 val y = g 4 val below = x < y val a = g 5 val b = g 6\n\
+    \  in if below then a + b else a - b end\n"
+  in
+  let built options stack_bytes =
+    match
+      Driver.app options ~path:"p.sml" held
+        ~manifest:{ (Result.get_ok (Manifest.read manifest)) with stack_bytes }
+    with
+    | Ok _ -> true
+    | Error (Refused _) -> false
+    | Error (Internal why) -> Alcotest.fail why
+  in
+  let fused : Driver.options = { Driver.chosen with branches = Compare_and_branch } in
+  Alcotest.(check (pair bool bool)) "a stack of the smaller frame" (true, true)
+    (built Driver.chosen 24, built fused 24);
+  Alcotest.(check (pair bool bool)) "a stack below it" (false, false)
+    (built Driver.chosen 20, built fused 20);
   check_outcome ~status:1 ~stdout:"" ~stderr:"smlmc build: cannot read the manifest: No such file or directory\n"
     (run [ ("p.sml", source) ] [ "build"; "app.toml"; "p.sml"; "p.img" ])
 

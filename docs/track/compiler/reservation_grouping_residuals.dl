@@ -11,7 +11,11 @@ item(id: :reservation_grouping_residuals, title: "Reservation grouping: review r
     tables: a shared test-support helper. (4) No seeded case shows the runner reports
     "refused at verification" (a hand-made ALLOC with no RESERVE, status 2 expected).
     (5) No test pins that the one RESERVE's root map lists a reference used only by a
-    later allocation of its group.
+    later allocation of its group. (6) A group asks for all its words at once, though
+    objects of its first allocations can be dead before its last: eight tuples of 20 ints
+    stored one after another in one ref, written in line, are one RESERVE of 170 words, and a
+    process of 512 heap bytes faults with heap_limit where eight RESERVEs of 21 run. Bound
+    what a group adds past its first allocation, or state the cost in design 6.
     """).
-  idea(name: :group_across_fall_through, claim: "A block reached only through an elided jump is no edge target, so a group could continue into it and save a RESERVE; settled by counting, over the differential corpus, the RESERVEs that sit at the start of such a block", verdict: :untested, evidence: "").
+  idea(name: :group_across_fall_through, claim: "A block reached only through an elided jump is no edge target, so a group could continue into it and save a RESERVE, at the price of point (6) in more programs; settled by counting, over the differential corpus, the RESERVEs that sit at the start of such a block", verdict: :untested, evidence: "").
 }

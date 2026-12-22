@@ -311,7 +311,9 @@ let functions_as_code expansion mono = function
           in
           Some (Mono.describe coded ^ verdict))
 
-let compiled options ~entry ~path text =
+(* [classes] gives the process classes of an emitted program, or refuses
+   it. *)
+let compiled options ~entry ~classes ~path text =
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
   let program = written elaborated in
@@ -329,23 +331,25 @@ let compiled options ~entry ~path text =
     in
     let constants = placed_constants shapes assigned in
     let emitted = emitted options layout shapes constants assigned in
+    let classes = classes emitted in
     {
       assigned;
       emitted;
       sections = sections emitted.functions;
       shapes = shape_section emitted shapes;
       constants = Emit.constant_bytes layout constants;
-      classes = [];
       functions_as_code;
+      classes;
     }
   in
   (* A test made at its branch keeps two operands live where one result was,
      an added constant's place can leave a later value less room, and trees
      that share bit tests can take more code and more slots than each rule's
-     own.  Only the stages after the choice count what a frame holds and a
-     branch spans.  So a program they refuse is built again without the two
-     families of instructions, then with no bit test shared; where the
-     simplest build is refused too, the first refusal is the program's. *)
+     own.  Only the stages after the choice count what a frame holds, a
+     branch spans and an app's stack has room for.  So a program they refuse
+     is built again without the two families of instructions, then with no
+     bit test shared; where the simplest build is refused too, the first
+     refusal is the program's. *)
   let rec built options decided =
     match build options decided with
     | program -> program
@@ -374,7 +378,7 @@ let caught run =
       Error (Internal what)
 
 let program options ~path text =
-  caught (fun () -> compiled options ~entry ~path text)
+  caught (fun () -> compiled options ~entry ~classes:(fun _ -> []) ~path text)
 
 (* The function of an app's one entry, the first root, which is emitted
    first. *)
@@ -385,20 +389,23 @@ let entry_frame (emitted : Emit.program) =
   (List.nth emitted.functions entry_function).code.last_slot + 1
 
 let app options ~(manifest : Manifest.t) ~path text =
-  caught (fun () ->
-      let t = compiled options ~entry:manifest.entry ~path text in
-      let frame = 4 * entry_frame t.emitted in
-      if manifest.stack_bytes < frame then
-        refuse
-          (Printf.sprintf
-             "process class %s: stack_bytes is %d, and the frame of its entry function alone needs %d"
-             manifest.name manifest.stack_bytes frame);
-      { t with
-        classes =
-          [ { Container.entry = entry_function;
-              stack_bytes = manifest.stack_bytes;
-              heap_space_bytes = manifest.heap_space_bytes;
-              scratch_bytes = manifest.scratch_bytes } ] })
+  let classes emitted =
+    let frame = 4 * entry_frame emitted in
+    if manifest.stack_bytes < frame then
+      refuse
+        (Printf.sprintf
+           "process class %s: stack_bytes is %d, and the frame of its entry function alone needs %d"
+           manifest.name manifest.stack_bytes frame);
+    [
+      {
+        Container.entry = entry_function;
+        stack_bytes = manifest.stack_bytes;
+        heap_space_bytes = manifest.heap_space_bytes;
+        scratch_bytes = manifest.scratch_bytes;
+      };
+    ]
+  in
+  caught (fun () -> compiled options ~entry:manifest.entry ~classes ~path text)
 
 let sections t = t.sections
 let shapes t = t.shapes
