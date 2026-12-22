@@ -20,6 +20,12 @@ typedef void (*smlm_alif_hp_vector)(void);
 /* The handlers, entered only by the core. */
 [[noreturn]] void	smlm_alif_hp_reset(void);
 
+/*
+ * The image's one vector table, at the base of ITCM.  The linker takes the
+ * port's from the library (vectors.c) only when the firmware defines none.
+ */
+extern const smlm_alif_hp_vector	smlm_alif_hp_vectors[];
+
 /* The linker script's top of the main stack. */
 extern uint32_t	smlm_alif_hp_stack_top[];
 

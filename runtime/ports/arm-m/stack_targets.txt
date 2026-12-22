@@ -38,5 +38,6 @@ smlm_engine_load: admit_into
 judge: required
 take: required
 
-# The quiet case's second life, which restarts from the reset handler.
+# The quiet cases' first lives, which restart from the reset handler.
 leave_sources_running: restart
+first_life: restart

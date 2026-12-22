@@ -1,0 +1,10 @@
+item(id: :stack_bound_stale_report, title: "A firmware the stack bound refuses keeps the report of its last accepted build", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    runtime/ports/arm-m/stack_bound.rb writes <firmware>.stack only when the firmware passes, and
+    leaves an earlier report in place when it refuses, so a reader of the build directory can
+    take a bound for a firmware that has none. The build fails all the same. Fix: remove the
+    report before the check. Review finding (low) of the commit bounding the Alif DevKit's
+    firmware.
+  """).
+}

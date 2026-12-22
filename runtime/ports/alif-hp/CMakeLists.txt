@@ -101,7 +101,7 @@ foreach(variant IN ITEMS plain seed_no_bound seed_line_unchecked
 	if(variant IN_LIST smlm_other_strategies)
 		set(runtime smlmicro_${variant})
 	endif()
-	add_library(${library} STATIC startup.c utimer.c timer.c clock.c
+	add_library(${library} STATIC startup.c vectors.c utimer.c timer.c clock.c
 	    console.c receive.c run.c ${PROJECT_SOURCE_DIR}/ports/arm-m/fault.c)
 	target_compile_options(${library} PRIVATE ${SMLM_FREESTANDING}
 	    -ffunction-sections -fdata-sections)
@@ -167,18 +167,39 @@ smlm_alif_hp_firmware(alif_hp_probe_utimer SOURCES probe_utimer.c
 target_link_options(alif_hp_probe_utimer PRIVATE
     -Wl,--entry=smlm_alif_hp_reset)
 
+# The whole-program stack bound of every firmware but the park image and the
+# two probes, whose vector tables are made in DTCM as they run: the main stack holds
+# the reset path and the handlers that preempt it, and the fault handler's
+# stack, which it moves to before anything is pushed, the fault record's
+# path.
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/stack_bound.cmake)
+function(smlm_alif_hp_stack_bound firmware port top)
+	set(runtime smlmicro)
+	if(port IN_LIST smlm_other_strategies)
+		set(runtime smlmicro_${port})
+	endif()
+	smlm_stack_bound(${firmware} MCPU cortex-m55 VECTORS smlm_alif_hp_vectors
+	    STACK smlm_alif_hp_stack_limit,${top}
+	    SWITCH smlm_hard_fault,smlm_alif_hp_fault_stack_limit,smlm_alif_hp_fault_stack_top
+	    IR ${runtime})
+endfunction()
+
 # A test firmware for the board runner: its source and what the tests share,
 # over one variant of the port library, PORT, the plain one when not named.
 # Its build identifier is the first word of the SHA-256 of its name, as the
 # other boards' firmware's, written beside the ELF as ELF.build for the
 # runner.
 function(smlm_alif_hp_test_firmware name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "" "SOURCE;PORT;ENTRY" "DEFINITIONS")
+	cmake_parse_arguments(PARSE_ARGV 1 arg "" "SOURCE;PORT;ENTRY;STACK_TOP"
+	    "DEFINITIONS")
 	if(NOT arg_PORT)
 		set(arg_PORT plain)
 	endif()
 	if(NOT arg_ENTRY)
 		set(arg_ENTRY smlm_alif_hp_reset)
+	endif()
+	if(NOT arg_STACK_TOP)
+		set(arg_STACK_TOP smlm_alif_hp_stack_top)
 	endif()
 	string(SHA256 build ${name})
 	string(SUBSTRING ${build} 0 8 build)
@@ -188,7 +209,10 @@ function(smlm_alif_hp_test_firmware name)
 	    SMLM_ALIF_HP_BUILD=0x${build}u ${arg_DEFINITIONS})
 	target_link_options(${name} PRIVATE -Wl,--entry=${arg_ENTRY})
 	file(GENERATE OUTPUT $<TARGET_FILE:${name}>.build CONTENT "${build}\n")
+	smlm_alif_hp_stack_bound(${name} ${arg_PORT} ${arg_STACK_TOP})
 endfunction()
+
+smlm_alif_hp_stack_bound(alif_hp_skeleton plain smlm_alif_hp_stack_top)
 
 # The run frame's firmware (test_frame.c), one per seed of the receive, one
 # that puts a constant in the load token's place, and one that never starts
@@ -202,6 +226,17 @@ smlm_alif_hp_test_firmware(alif_hp_frame_seed_token SOURCE test_frame.c
     DEFINITIONS SMLM_ALIF_HP_SEED_TOKEN)
 smlm_alif_hp_test_firmware(alif_hp_frame_seed_no_clock SOURCE test_frame.c
     DEFINITIONS SMLM_ALIF_HP_SEED_NO_CLOCK)
+
+# The stack bound's seed: the frame's firmware with a frame larger than the
+# main stack, built only by its test, which expects the bound's refusal.
+smlm_alif_hp_test_firmware(alif_hp_frame_seed_deep SOURCE test_frame.c
+    DEFINITIONS SMLM_ALIF_HP_SEED_DEEP)
+set_target_properties(alif_hp_frame_seed_deep alif_hp_frame_seed_deep_stack
+    PROPERTIES EXCLUDE_FROM_ALL ON)
+add_test(NAME alif_hp_frame_seed_deep COMMAND ${CMAKE_COMMAND}
+    --build ${CMAKE_BINARY_DIR} --target alif_hp_frame_seed_deep_stack)
+set_tests_properties(alif_hp_frame_seed_deep PROPERTIES
+    PASS_REGULAR_EXPRESSION "stack bound: stack_below_bound: ")
 
 # The clock's firmwares: the alarm's deadlines (test_clock.c), the rate
 # against the host's clock (test_rate.c), over a wait that spans three wraps
@@ -327,13 +362,19 @@ foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
 endforeach()
 
 # The start's two firmwares (test_start.c), whose vector tables name
-# different entries and different stacks.
-smlm_alif_hp_test_firmware(alif_hp_start SOURCE test_start.c
-    ENTRY smlm_alif_hp_start_entry
-    DEFINITIONS SMLM_ALIF_HP_START_SLED=0 SMLM_ALIF_HP_START_BELOW=2)
-smlm_alif_hp_test_firmware(alif_hp_start_moved SOURCE test_start.c
-    ENTRY smlm_alif_hp_start_entry
-    DEFINITIONS SMLM_ALIF_HP_START_SLED=64 SMLM_ALIF_HP_START_BELOW=34)
+# different entries, after sleds of a number of no-ops, and different stacks,
+# below the main stack's top by a number of words.
+function(smlm_alif_hp_start name sled below)
+	smlm_alif_hp_test_firmware(${name} SOURCE test_start.c
+	    ENTRY smlm_alif_hp_start_entry STACK_TOP smlm_alif_hp_start_top
+	    DEFINITIONS SMLM_ALIF_HP_START_SLED=${sled}
+	    SMLM_ALIF_HP_START_BELOW=${below})
+	math(EXPR bytes "4 * ${below}")
+	target_link_options(${name} PRIVATE
+	    -Wl,--defsym=smlm_alif_hp_start_top=smlm_alif_hp_stack_top-${bytes})
+endfunction()
+smlm_alif_hp_start(alif_hp_start 0 2)
+smlm_alif_hp_start(alif_hp_start_moved 64 34)
 
 # Startup alone writes the memory protection unit, over the port's sources.
 # Its seed: a tree with a source that clears the unit's enable and one that

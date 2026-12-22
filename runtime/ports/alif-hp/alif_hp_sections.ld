@@ -23,25 +23,45 @@ SMLM_ALIF_HP_STACK_BYTES = 8K;
 /* The stack the fault record is written on. */
 SMLM_ALIF_HP_FAULT_STACK_BYTES = 1K;
 
+/* The image's one table: the firmware's, or else the port library's. */
+EXTERN(smlm_alif_hp_vectors)
+
 SECTIONS
 {
 	.vectors : {
 		KEEP(*(.vectors))
 	} > ITCM
-	ASSERT(ADDR(.vectors) == 0, "the vector table is not at the base of ITCM")
+	ASSERT(ADDR(.vectors) == 0 && smlm_alif_hp_vectors == 0,
+	    "smlm_alif_hp_vectors is not at the base of ITCM")
 
+	/*
+	 * The start's test: its sled, which runs into its entry, at the same
+	 * address in each of its images.
+	 */
 	.text : {
+		KEEP(*(.text.start.sled))
+		*(.text.start.entry)
 		*(.text .text.*)
 	} > ITCM
 
-	.data : ALIGN(4) {
+	/*
+	 * Read-only and initialized data, apart so that the ELF says which is
+	 * constant, and side by side in both memories so that one copy loads
+	 * them.
+	 */
+	.rodata : ALIGN(8) {
 		smlm_alif_hp_data_start = .;
 		*(.rodata .rodata.*)
+		. = ALIGN(8);
+	} > DTCM AT > ITCM
+	.data : ALIGN(8) {
 		*(.data .data.*)
 		. = ALIGN(4);
 		smlm_alif_hp_data_end = .;
 	} > DTCM AT > ITCM
-	smlm_alif_hp_data_load = LOADADDR(.data);
+	smlm_alif_hp_data_load = LOADADDR(.rodata);
+	ASSERT(LOADADDR(.data) - LOADADDR(.rodata) == ADDR(.data) - ADDR(.rodata),
+	    "read-only and initialized data lie apart in the load image")
 
 	.bss (NOLOAD) : ALIGN(4) {
 		smlm_alif_hp_bss_start = .;
@@ -74,6 +94,7 @@ SECTIONS
 	/* What is never loaded: the build's attributes, symbols and debug data. */
 	.ARM.attributes 0 : { *(.ARM.attributes) }
 	.comment 0 : { *(.comment) }
+	.stack_sizes 0 : { *(.stack_sizes) }
 	.debug_abbrev 0 : { *(.debug_abbrev) }
 	.debug_addr 0 : { *(.debug_addr) }
 	.debug_aranges 0 : { *(.debug_aranges) }

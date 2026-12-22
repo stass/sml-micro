@@ -20,17 +20,24 @@
 
 #include "alif_hp.h"
 
-/* The link's top of the main stack (alif_hp_sections.ld). */
-extern uint32_t smlm_alif_hp_stack_top[];
+/*
+ * The initial stack pointer, 8 KB into DTCM.  Nothing here uses a stack, so
+ * it is no symbol of the link: a set-up board holds this image, and the setup
+ * check compares its bytes, which no change of the firmware's layout may
+ * change.
+ */
+#define	PARK_STACK	0x20002000u
 
 [[noreturn]] void	smlm_alif_hp_park(void);
 
 typedef void (*smlm_alif_hp_vector)(void);
 
+extern const smlm_alif_hp_vector	smlm_alif_hp_vectors[];
+
 /* The initial stack pointer, then the fifteen system exceptions. */
-[[gnu::section(".vectors"), gnu::used]]
-static const smlm_alif_hp_vector smlm_alif_hp_park_vectors[16] = {
-	[0] = (smlm_alif_hp_vector)(uintptr_t)smlm_alif_hp_stack_top,
+[[gnu::section(".vectors")]]
+const smlm_alif_hp_vector smlm_alif_hp_vectors[16] = {
+	[0] = (smlm_alif_hp_vector)(uintptr_t)PARK_STACK,
 	[1] = smlm_alif_hp_park,
 	[2] = smlm_alif_hp_park,	/* NMI */
 	[3] = smlm_alif_hp_park,	/* HardFault */

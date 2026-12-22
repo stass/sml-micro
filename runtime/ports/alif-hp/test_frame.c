@@ -14,8 +14,9 @@
  * broken (receive.c): one acts on a line whose CRC-32 is wrong, one has no
  * time bound and completes a line that stops partway.  Another seed puts a
  * constant in the load token's place, as an image the runner did not write
- * would carry.  A last one never starts the clock, so its counter stands
- * still and no ready line may come.
+ * would carry.  One never starts the clock, so its counter stands still and
+ * no ready line may come.  The last is never run: its frame is larger than
+ * the main stack, which its build refuses.
  */
 
 #include <stdint.h>
@@ -28,6 +29,11 @@ smlm_alif_hp_firmware(void)
 {
 	smlm_alif_hp_run_t run;
 	uint32_t since;
+#ifdef SMLM_ALIF_HP_SEED_DEEP
+	uint8_t deep[8 * 1024];
+
+	__asm__ volatile ("" : : "r" (deep) : "memory");
+#endif
 
 #ifndef SMLM_ALIF_HP_SEED_NO_CLOCK
 	smlm_alif_hp_clock_start(0);

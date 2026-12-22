@@ -2810,6 +2810,18 @@ Run from repo root.
   change there -> `make check C=qemu`, both boards' builds, and both board
   suites. HP device = SysTick (own table via
   `SMLM_ALIF_HP_NOT_SYSTICK_VECTORS`).
+* HP park image: its bytes = what a set-up board holds in MRAM (70 bytes,
+  SHA-256 160e17d7...881b); a change to `park.c` or its link that alters
+  them makes the setup check refuse every board until its setup is redone.
+* HP stack bound: `<firmware>.stack` of every firmware but the park
+  image and the two probes (vector table made as they run) in the port's
+  build dir (`smlm_alif_hp_stack_bound`, over arm-m/stack_bound.cmake; seed
+  `alif_hp_frame_seed_deep`). It needs one vector table an image
+  (`smlm_alif_hp_vectors`: a test defines its own, else the library's
+  `vectors.c`), `.rodata` apart from `.data` (a table in a writable section
+  is no constant), and `-fstack-size-section` in toolchain.cmake (changed
+  flags need a fresh build dir). New call through a pointer ->
+  `arm-m/stack_targets.txt`.
 * Fault record of the board ports (`runtime/ports/arm-m/fault.{h,c}`):
   `smlm_hard_fault` = every unserved exception's vector, moves to the fault
   stack, lines `fault NAME HHHHHHHH`, `pc` or `fault frame missing`, then
@@ -2857,7 +2869,7 @@ Run from repo root.
   `smlm_alif_hp_clock_start(TIME)` before `run_begin` (else no ready
   line), then unmasks. Port seeds = library variants `smlm_alif_hp_seed_*`
   (`PORT` of `smlm_alif_hp_test_firmware`); test firmwares share
-  `test_support.c`, own vector table from `vectors.h`; `.noinit` outlives
+  `test_support.c`, own `smlm_alif_hp_vectors` from `vectors.h`; `.noinit` outlives
   a re-entered reset path. Memory regions (`startup.c` `set_regions`, the
   MPU's one writer by `chokepoint_check.rb mpu`, first after MSPLIM + mask): registers
   0x1A00_0000-0x1AFF_FFFF Device-nGnRE XN, MRAM 0x8000_0000-0x82FF_FFFF

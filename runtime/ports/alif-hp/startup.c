@@ -68,20 +68,6 @@ static_assert(SMLM_ALIF_HP_NVIC_WORDS <= sizeof NVIC->ICER / sizeof NVIC->ICER[0
     "the device has more interrupt lines than CMSIS-Core's NVIC holds");
 
 /*
- * The vector table: the initial stack pointer, the system exceptions of
- * Armv8-M and the timer's line, the last one the port drives.  No other
- * line is enabled, so the table gives none an entry.
- */
-[[gnu::section(".vectors"), gnu::used]]
-static const smlm_alif_hp_vector
-    smlm_alif_hp_vectors[SMLM_ALIF_HP_VECTOR(SMLM_ALIF_HP_IRQ_TIMER) + 1] = {
-	[0] = (smlm_alif_hp_vector)(uintptr_t)smlm_alif_hp_stack_top,
-	[1] = smlm_alif_hp_reset,
-	SMLM_ALIF_HP_EXCEPTION_VECTORS,
-	[SMLM_ALIF_HP_VECTOR(SMLM_ALIF_HP_IRQ_TIMER)] = smlm_alif_hp_timer_irq,
-};
-
-/*
  * The regions of the Secure memory protection unit, the only ones set: the
  * chip's register blocks below 0x2000_0000 and its whole MRAM range (Alif's
  * E3 hardware reference manual, AHRM0007 v2.11, Table 9-1), whatever part

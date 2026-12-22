@@ -54,10 +54,10 @@ count_handler(void)
 	__DSB();
 }
 
-/* This firmware's table, which the linker places ahead of the port's. */
-[[gnu::section(".vectors"), gnu::used]]
-static const smlm_alif_hp_vector
-    test_vectors[SMLM_ALIF_HP_VECTOR(SMLM_ALIF_HP_IRQ_TIMER) + 1] = {
+/* This firmware's own vector table. */
+[[gnu::section(".vectors")]]
+const smlm_alif_hp_vector
+    smlm_alif_hp_vectors[SMLM_ALIF_HP_VECTOR(SMLM_ALIF_HP_IRQ_TIMER) + 1] = {
 	[0] = (smlm_alif_hp_vector)(uintptr_t)smlm_alif_hp_stack_top,
 	[1] = smlm_alif_hp_reset,
 	SMLM_ALIF_HP_EXCEPTION_VECTORS,
