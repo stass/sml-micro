@@ -12,7 +12,7 @@ All multibyte integers are little-endian regardless of any wire protocol. Fields
 | 8 | total bytes | u32, including directory and padding |
 | 12 | required features | u32 bit set. An unknown set bit rejects the image. Version 1 defines no bit. |
 | 16 | directory offset | u32, 32 in version 1 |
-| 20 | section count, cost profile | Two u16. At most 32 sections. Cost profile 1 (section 11) is the only one. |
+| 20 | section count, cost profile | Two u16. At most 32 sections. The cost profile is the one whose number `spec/image` states (section 11); no other is accepted. |
 | 24 | process class count, import ABI | Two u16. The classes and their entry functions are listed in the quota section. Import ABI 1 is the only one. |
 | 28 | CRC32 | IEEE reflected CRC-32 of the whole image with this field zero. Detects accidental corruption only. |
 

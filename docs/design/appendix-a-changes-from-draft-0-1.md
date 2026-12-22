@@ -137,7 +137,7 @@ Draft 0.7 records owner decisions made after draft 0.6. Nothing in the design's 
 | Subject | Change |
 |---|---|
 | Reference board | The Alif E8 on the E8-AK board, attached by its USB UART, replaces the Alif E7 (sections 2 and 20). Reference H3 still describes the E7; the E8's documents are read at the first board checkpoint. |
-| Release name | The first release is numbered 0.1. The text said v1 before. Image version 1 and cost profile 1 keep their own numbering. |
+| Release name | The first release is numbered 0.1. The text said v1 before. Image versions and cost profiles keep their own numbering. |
 | Build | Ruby is a build tool. Files generated from a specification are build outputs and are not committed; a release distribution carries them (sections 8 and 18). |
 | C interface | Struct types carry a `_t` typedef, after the C style adopted from the owner's erXos project (section 14). |
 | Smaller decisions | External reviews move out of the tree into the records repository. Third-party OCaml packages of good quality may be used. The file extensions `.smlm` and `.smlb` are accepted. |
