@@ -1,0 +1,29 @@
+# A vector of a one-constructor datatype around a small integer.
+#
+#   datatype w = W of u8                       flat, its payload's one slot
+#   wraps  = w vector                          one slot an element, not packed
+#
+# The element run is that of a `u8 vector`; the shape states that this one
+# holds a slot for each element.
+
+descriptor(id: :wraps, root: :wraps_root, slots: 1).
+figures(descriptor: :wraps, limit: 64, objects: 1, words: 61, smallest: 4, largest: 131).
+entry(id: :wraps_vector, run: :wraps_root, ord: 0, type: :vector).
+vector_shape(entry: :wraps_vector, shape: :wraps_shape).
+array_shape(id: :wraps_shape, width: 0, kinds: "s").
+element_run(entry: :wraps_vector, run: :wraps_element).
+end_mark(run: :wraps_element, leaves: :element).
+entry(id: :wraps_u8, run: :wraps_element, ord: 0, type: :u8).
+describes(descriptor: :wraps, form: :wraps_form).
+form(id: :wraps_form, version: 1, name: "t.wraps", root: :wr).
+node(id: :wr, kind: :vector, name: "").
+node(id: :wr_w, kind: :datatype, name: "t.w").
+node(id: :wr_ctor, kind: :constructor, name: "W").
+node(id: :wr_u8, kind: :leaf, name: "u8").
+child(parent: :wr, ord: 0, node: :wr_w, label: "").
+child(parent: :wr_w, ord: 0, node: :wr_ctor, label: "").
+child(parent: :wr_ctor, ord: 0, node: :wr_u8, label: "").
+
+sample(id: :wraps_two, descriptor: :wraps, wire: "020000000105", outcome: :decodes).
+decoded(sample: :wraps_two, slots: "@0000000").
+decoded_object(sample: :wraps_two, ord: 0, words: "00000001 00000005").

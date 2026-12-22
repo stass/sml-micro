@@ -606,8 +606,6 @@ class TestCodec < Minitest::Test
     assert_findings [%i[figure_differs opts]], derived("vectors", ["words: 127,", "words: 126,"])
   end
 
-  # 64 u8 option elements, a byte each on the wire, are 128 words and the
-  # header one more: refused under a limit of 68, admitted under 67.
   # Two counted parts of one value: the words come from one, the bytes from
   # the other, and the smallest encoding from another constructor.
   def test_mixed
@@ -616,6 +614,16 @@ class TestCodec < Minitest::Test
                     derived("mixed", ["limit: 24, objects: 3, words: 39,", "limit: 7, objects: 3, words: 9,"])
   end
 
+  # A wrapped u8 keeps its slot in a vector: the shape says so, and packing
+  # it by its run would describe another object.
+  def test_wraps
+    assert_findings [], database("wraps")
+    assert_findings [%i[figure_differs wraps]],
+                    derived("wraps", ['width: 0, kinds: "s"', 'width: 1, kinds: ""'])
+  end
+
+  # 64 u8 option elements, a byte each on the wire, are 128 words and the
+  # header one more: refused under a limit of 68, admitted under 67.
   def test_too_many_words
     assert_findings [%i[too_many_words opts]],
                     derived("vectors", ["limit: 67, objects: 1, words: 127,", "limit: 68, objects: 1, words: 129,"])
@@ -705,7 +713,7 @@ class TestCodec < Minitest::Test
 
   # A vector entry without its element run: the u16 is reached by nothing.
   def test_vector_element_differs
-    assert_findings [%i[end_mark_differs shorts_element], %i[run_unreached shorts_element], %i[figure_differs shorts],
+    assert_findings [%i[end_mark_differs shorts_element], %i[run_unreached shorts_element],
                      %i[vector_shape_differs shorts_vector],
                      %i[schema_wire_differs shorts], %i[vector_element_differs shorts_vector]],
                     derived("vectors", ["element_run(entry: :shorts_vector, run: :shorts_element).\n", ""])
@@ -713,7 +721,7 @@ class TestCodec < Minitest::Test
 
   # A vector of byte strings: an object for every element.
   def test_element_holds_object
-    assert_findings [%i[element_holds_object shorts_element], %i[figure_differs shorts], %i[schema_wire_differs shorts],
+    assert_findings [%i[element_holds_object shorts_element], %i[schema_wire_differs shorts],
                      %i[vector_shape_differs shorts_vector]],
                     derived("vectors", ["entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :u16)",
                                         "entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :bytes)"])
@@ -721,16 +729,19 @@ class TestCodec < Minitest::Test
 
   # A u32 vector against a u16 vector: the element is compared.
   def test_schema_element_differs
-    assert_findings [%i[figure_differs shorts], %i[schema_wire_differs shorts], %i[vector_shape_differs shorts_vector]],
+    assert_findings [%i[schema_wire_differs shorts], %i[vector_shape_differs shorts_vector]],
                     derived("vectors", ["entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :u16)",
                                         "entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :u32)"])
   end
 
-# A packed u16 vector created under a shape of slot elements, of
-# reference words, or of another width; a vector naming no shape.
+# A u16 vector created under a shape of reference words, or of another
+# width; a vector naming no shape. Under a shape of slots it is another
+# object, whose figures the recorded ones are not.
 def test_vector_shape_differs
-  assert_findings [%i[vector_shape_differs shorts_vector]],
+  assert_findings [%i[figure_differs shorts]],
                   derived("vectors", ['array_shape(id: :shorts_shape, width: 2, kinds: "")', 'array_shape(id: :shorts_shape, width: 0, kinds: "s")'])
+  assert_findings [%i[figure_differs shorts], %i[vector_shape_differs shorts_vector]],
+                  derived("vectors", ['array_shape(id: :shorts_shape, width: 2, kinds: "")', 'array_shape(id: :shorts_shape, width: 0, kinds: "r")'])
   assert_findings [%i[vector_shape_differs opts_vector]],
                   derived("vectors", ['array_shape(id: :opts_shape, width: 0, kinds: "ss")', 'array_shape(id: :opts_shape, width: 0, kinds: "sr")'])
   assert_findings [%i[vector_shape_differs shorts_vector]],
@@ -767,7 +778,7 @@ end
   # table and knows the wire widths, and its walk's visits against the
   # stated figures per byte and per object.
   def test_samples_decode
-    %w[vectors nested nulls].sum { |name| decode_samples(database(name).check!) }.then { assert_equal 21, _1 }
+    %w[vectors nested nulls wraps].sum { |name| decode_samples(database(name).check!) }.then { assert_equal 22, _1 }
   end
 
   def decode_samples(db)
@@ -794,11 +805,10 @@ end
   # words, a tag of one byte up to 256 constructors, an i32 count.
   class Decoder
     WIDTHS = {
-      u8: [[1, false]], i8: [[1, true]], u16: [[2, false]], i16: [[2, true]], u32: [[4, false]], i32: [[4, true]],
+      u8: [[1, false]], i8: [[1, true]], char: [[1, false]], u16: [[2, false]], i16: [[2, true]], u32: [[4, false]], i32: [[4, true]],
       u64: [[8, false]], i64: [[8, false]], f32: [[4, false]], real: [[8, false]],
       pid: [[4, false], [4, false]], service: [[4, false]], reply_to: [[4, false], [8, false]]
     }.freeze
-    PACKED = { u8: 1, i8: 1, u16: 2, i16: 2 }.freeze
 
     attr_reader :slots, :objects, :visits
 
@@ -811,6 +821,8 @@ end
       @runs = db.rows(:run_of).to_h { [[_1.entry, _1.ctor], _1.run] }
       @nulls = db.rows(:null_alternative).to_h { [_1.entry, _1.ctor] }
       @elements = db.rows(:element_run).to_h { [_1.entry, _1.run] }
+      widths = db.rows(:array_shape).to_h { [_1.id, _1.width] }
+      @packed = db.rows(:vector_shape).to_h { [_1.entry, widths.fetch(_1.shape)] }
       @objects = []
       @visits = 0
     end
@@ -878,8 +890,8 @@ end
       inner = @entries[element] || []
       k, obj = open
       out << ref(k)
-      if inner.size == 1 && PACKED.key?(inner[0].type)
-        width = PACKED[inner[0].type]
+      width = @packed.fetch(id)
+      if width.positive?
         obj << format("%08x", n)
         @visits += n
         take(n * width).each_slice(4) { |w| obj << format("%08x", w.each_with_index.sum { |b, i| b << (8 * i) }) }

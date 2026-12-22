@@ -1,14 +1,12 @@
-item(id: :codec_reads_layout_facts, title: "spec/codec restates spec/layout's header word, count word and packed widths", severity: :low) {
+item(id: :codec_reads_layout_facts, title: "spec/codec restates spec/layout's header word and count word", severity: :low) {
   tag(name: :spec).
   tag(name: :simplify).
   body(text: """
     spec/codec derives a descriptor's decoded words from an object's header word, the count word
-    of a packed object or of one whose elements have no slots, and the packed widths of one and
-    two bytes. These are spec/layout's (object.dl), but both programs declare `bound`, so
-    spec/codec cannot load object.dl and restates them (spec/codec README, Findings 6). Fix the
-    tool, not the copy: let a Strata program load another's facts under a prefix, or move the
-    shared object facts into a file both load; then delete the restated facts. spec/codec also
-    decides packing from the element's wire bytes where spec/layout decides it from the type;
-    the two agree while no one- or two-byte leaf other than u8, i8, u16 and i16 is a codec leaf.
+    of a packed object or of one whose elements have no slots. These are spec/layout's
+    (object.dl), but both programs declare `bound`, so spec/codec cannot load object.dl and
+    restates them (spec/codec README, Findings 6). Fix the tool, not the copy: let a Strata program load another's facts under a prefix, or move the
+    shared object facts into a file both load; then delete the restated facts. Whether a
+    vector packs is no longer restated: spec/codec reads it from the shape the entry names.
     """).
 }

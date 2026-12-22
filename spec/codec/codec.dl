@@ -717,18 +717,27 @@ forbid element_holds_object if element_run(run: x), run_slots(run: x, slots: s),
 relation array_shape(id: symbol, width: 0..2, kinds: string) lone per id.
 relation vector_shape(entry: entry, shape: array_shape) lone per entry.
 
+# A vector entry whose shape packs its elements after a count word. The shape
+# says it and the run cannot: `u8 vector` and the vector of `datatype w = W
+# of u8` have the same element run, one u8, and only the first is packed,
+# since a datatype keeps its slot (`spec/layout`, `packing`).
+relation packed(entry: entry).
+
+packed(entry: e) if vector_shape(entry: e, shape: h), array_shape(id: h, width: b), b > 0.
+
 relation vector_shape_fits(entry: entry).
 
 vector_shape_fits(entry: e) if
-  packed(entry: e), element_run(entry: e, run: x), entry(run: x, ord: 0, type: t), leaf(id: t, bytes: b),
+  element_run(entry: e, run: x), run_length(run: x, n: 1), entry(run: x, ord: 0, type: t),
+  number(id: t), leaf(id: t, bytes: b), b > 0,
   vector_shape(entry: e, shape: h), array_shape(id: h, width: b, kinds: "").
 vector_shape_fits(entry: e) if
-  element_run(entry: e, run: x), not packed(entry: e), run_slots(run: x, slots: s),
+  element_run(entry: e, run: x), run_slots(run: x, slots: s),
   vector_shape(entry: e, shape: h), array_shape(id: h, width: 0, kinds: k), k = replace(s, "n", "r").
 
 # A vector entry names the shape its object is created under, and the
-# shape's element description is the element run's: the packed width of
-# its one integer, or its slots word for word. Prevents an object the
+# shape's element description is one of the element run's: the packed width
+# of its one integer, or its slots word for word. Prevents an object the
 # collector and the instructions read otherwise than the decode wrote it:
 # a scalar read as a reference, the first element as a count, a word
 # never written.
@@ -942,19 +951,6 @@ forbid end_action_differs if
 
 relation figures(descriptor: descriptor, limit: integer, objects: integer, words: integer,
   smallest: integer, largest: integer) lone per descriptor.
-
-# The packed widths of a vector element: a vector whose element is one
-# integer of one or two bytes holds it packed, after a count word.
-relation packed_width(bytes: integer).
-
-packed_width(bytes: 1).
-packed_width(bytes: 2).
-
-relation packed(entry: entry).
-
-packed(entry: e) if
-  element_run(entry: e, run: x), run_length(run: x, n: 1), entry(run: x, ord: 0, type: t),
-  number(id: t), leaf(id: t, bytes: b), packed_width(bytes: b).
 
 # The runs whose figures are derived: those one path of alternatives and
 # elements reaches from a root. A run on a cycle, refused by the table
