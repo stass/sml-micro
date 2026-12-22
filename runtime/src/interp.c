@@ -37,7 +37,8 @@
  * strategies have take_step() run the cold leg of a step in place; the
  * tail-call strategy has it answer SMLM_STEP_COLD and runs the leg in a
  * step function of its own (cold_step()), so that a hot step function
- * makes no call (smlm_cold_t).  Each strategy
+ * makes no call (smlm_layout_t), and draws in the step function itself where
+ * the draw calls nothing.  Each strategy
  * instantiates its dispatch once for each payment of smlm_payment_t, with
  * the payment a constant.  Code with advances starts at a check point and
  * goes from paid run to check point while the window holds each run; code
@@ -160,8 +161,8 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 /* The step of an opcode: a case for each member of the generated list. */
 #define	SWITCH_CASE(opcode, name)					\
 	case opcode:							\
-		return (take_step(payment, SMLM_COLD_IN_PLACE, opcode,	\
-		    meaning_##name, r));
+		return (take_step(payment, SMLM_ONE_FUNCTION, opcode,	\
+		    meaning_##name, home, r));
 
 /*
  * Runs the step at the PC, paid by payment, selected by byte, the opcode
@@ -172,7 +173,8 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
  * other byte through.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-switch_step(smlm_payment_t payment, uint8_t byte, smlm_hot_t *r)
+switch_step(smlm_payment_t payment, uint8_t byte, smlm_home_t *home,
+    smlm_hot_t *r)
 {
 	for (;;) {
 		switch (byte) {
@@ -193,12 +195,13 @@ switch_step(smlm_payment_t payment, uint8_t byte, smlm_hot_t *r)
  * check point, does not fit the window or ends the call.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-switch_steps(smlm_payment_t payment, smlm_hot_t *r)
+switch_steps(smlm_payment_t payment, smlm_home_t *home, smlm_hot_t *r)
 {
 	smlm_step_next_t next;
 
 	do
-		next = switch_step(payment, opcode_byte(r->code, r->pc), r);
+		next = switch_step(payment, opcode_byte(r->code, r->pc), home,
+		    r);
 	while (next == SMLM_STEP_GO_ON);
 	return (next);
 }
@@ -219,11 +222,11 @@ switch_call(smlm_home_t *home)
 		next = SMLM_STEP_CHECK_POINT;
 		if (window_payment(home, &r) == SMLM_PAID_RUN)
 			do
-				next = switch_steps(SMLM_PAID_RUN, &r);
+				next = switch_steps(SMLM_PAID_RUN, home, &r);
 			while (next == SMLM_STEP_CHECK_POINT &&
 			    check_point(&r) == SMLM_PAID_RUN);
 		if (next == SMLM_STEP_CHECK_POINT)
-			next = switch_steps(SMLM_PER_STEP, &r);
+			next = switch_steps(SMLM_PER_STEP, home, &r);
 		if (next == SMLM_STEP_DRAW)
 			next = draw(home, &r);
 	} while (next == SMLM_STEP_CHECK_POINT);
@@ -262,8 +265,8 @@ switch_call(smlm_home_t *home)
  */
 #define	GOTO_STEP(table, payment, opcode, name)				\
 table##_##name:								\
-	next = take_step(payment, SMLM_COLD_IN_PLACE, opcode,		\
-	    meaning_##name, &h);					\
+	next = take_step(payment, SMLM_ONE_FUNCTION, opcode,		\
+	    meaning_##name, home, &h);					\
 	if (next == SMLM_STEP_GO_ON)					\
 		GOTO_NEXT(table);					\
 	if (next == SMLM_STEP_CHECK_POINT)				\
@@ -409,6 +412,7 @@ static smlm_tail_t tail_paid_cold;
 static smlm_tail_t tail_check_point;
 static smlm_tail_t tail_window;
 static smlm_tail_t tail_draw;
+static smlm_tail_t tail_stopped;
 static smlm_tail_t tail_no_opcode;
 
 /* The step functions of each payment, indexed by the opcode byte. */
@@ -470,7 +474,9 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
  * Passes control where a step function of table goes after its step told
  * it next: the next step, a check point, the cold leg of the same step in
  * the payment's cold function (table_cold), a draw, which is told the price
- * of the pending step in *home, or out of the call.  On the per-step path
+ * of the pending step in *home, or out of the call, which for a step that a
+ * poll in place stopped is a function of its own (tail_stopped()), so that
+ * the many steps that draw share it.  On the per-step path
  * after() never answers a check point, and only there does it answer a
  * draw.
  */
@@ -481,6 +487,8 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
 		TAIL_PASS(tail_check_point);				\
 	if ((next) == SMLM_STEP_COLD)					\
 		TAIL_PASS(table##_cold);				\
+	if ((next) == SMLM_STEP_STOPPED)				\
+		TAIL_PASS(tail_stopped);				\
 	if ((next) == SMLM_STEP_DRAW) {					\
 		home->hot.need = r.need;				\
 		TAIL_PASS(tail_draw);					\
@@ -489,7 +497,11 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
 	return (next);							\
 } while (0)
 
-/* The step function of opcode paid by payment. */
+/*
+ * The step function of opcode paid by payment.  A step of the per-step path
+ * that drew a window whose check point paid the run at the step passes
+ * control to its own function on the paid path, by name.
+ */
 #define	TAIL_STEP(table, payment, opcode, name)				\
 static smlm_step_next_t							\
 table##_##name(TAIL_PARAMS)						\
@@ -497,8 +509,10 @@ table##_##name(TAIL_PARAMS)						\
 	smlm_hot_t r = tail_hot(home, code, slots, pc, window);		\
 	smlm_step_next_t next;						\
 									\
-	next = take_step(payment, SMLM_COLD_PASSED, opcode,		\
-	    meaning_##name, &r);					\
+	next = take_step(payment, SMLM_STEP_FUNCTIONS, opcode,		\
+	    meaning_##name, home, &r);					\
+	if (next == SMLM_STEP_RUN_PAID)					\
+		TAIL_PASS(tail_paid_##name);				\
 	TAIL_AFTER(table, next);					\
 }
 
@@ -573,11 +587,9 @@ tail_window(TAIL_PARAMS)
 
 /*
  * The draw itself, for the price that *home holds, leaving in *home the
- * window it was handed or the new one.  Never
- * inlined: it calls the reader of the stop flag through a pointer, and a step
- * function that held that call would save registers and make a stack frame on
- * its hot path, and the cycle of tail calls would hold a call that returns, so
- * nothing would bound the stack.
+ * window it was handed or the new one.  Never inlined: it may call the
+ * observer of the polls through a pointer, and the cycle of tail calls would
+ * then hold a call that returns, so nothing would bound the stack.
  */
 [[gnu::noinline]] static smlm_step_next_t
 tail_poll(smlm_home_t *home, smlm_fuel_window_t window)
@@ -587,9 +599,11 @@ tail_poll(smlm_home_t *home, smlm_fuel_window_t window)
 }
 
 /*
- * The end of a window: a draw for the step at the PC, whose price the step
- * function left in *home, then the beginning of the next, or the end of the
- * call.  Never inlined, so that a step function only passes control here.
+ * The end of a window that its last step function did not draw in place
+ * (draw_in_place()): a draw for the step at the PC, whose price that
+ * function left in *home, then the beginning of the next window, or the end
+ * of the call.  Never inlined, so that a step function only passes control
+ * here.
  */
 [[gnu::noinline]] static smlm_step_next_t
 tail_draw(TAIL_PARAMS)
@@ -602,6 +616,16 @@ tail_draw(TAIL_PARAMS)
 	r.need = home->hot.need;
 	write_back(home, &r, next);
 	return (next);
+}
+
+/* The end of a call that a poll in place stopped. */
+[[gnu::noinline]] static smlm_step_next_t
+tail_stopped(TAIL_PARAMS)
+{
+	smlm_hot_t r = tail_hot(home, code, slots, pc, window);
+
+	write_back(home, &r, SMLM_STEP_STOPPED);
+	return (SMLM_STEP_STOPPED);
 }
 
 static smlm_step_next_t

@@ -887,13 +887,13 @@ typedef struct {
 	uint32_t			 before;
 } later_reader_t;
 
-static bool
+static void
 later_poll(void *ctx, smlm_fuel_t spent)
 {
 	const later_reader_t *later = ctx;
 
-	return (later->stop->poll(later->stop->ctx,
-	    smlm_fuel(later->before + spent.raw)));
+	later->stop->observer(later->stop->ctx,
+	    smlm_fuel(later->before + spent.raw));
 }
 
 smlm_call_t	smlm_worker_double(smlm_process_t *process,
@@ -904,6 +904,7 @@ smlm_worker_double(smlm_process_t *process, smlm_fuel_t quantum,
     const smlm_stop_reader_t *stop)
 {
 	smlm_call_t got;
+	smlm_stop_reader_t later;
 	uint32_t left;
 
 	if (poll_after == 0 || quantum.raw <= poll_after)
@@ -912,15 +913,18 @@ smlm_worker_double(smlm_process_t *process, smlm_fuel_t quantum,
 	left = quantum.raw - poll_after + got.left.raw;
 	if (got.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 	    got.needed.raw <= left) {
-		if (left != quantum.raw && stop->poll(stop->ctx,
+		if (left != quantum.raw && smlm_stop_poll(stop,
 		    smlm_fuel(quantum.raw - left)))
 			return ((smlm_call_t){
 			    .result = SMLM_ISA_RESULT_STOPPED,
 			    .left = smlm_fuel(left) });
-		return (smlm_interpret(process, smlm_fuel(left),
-		    &(smlm_stop_reader_t){ .poll = later_poll,
-		    .ctx = &(later_reader_t){ .stop = stop,
-		    .before = quantum.raw - left } }));
+		later = *stop;
+		if (!smlm_stop_unobserved(stop)) {
+			later.observer = later_poll;
+			later.ctx = &(later_reader_t){ .stop = stop,
+			    .before = quantum.raw - left };
+		}
+		return (smlm_interpret(process, smlm_fuel(left), &later));
 	}
 	got.left = smlm_fuel(left);
 	return (got);

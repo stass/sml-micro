@@ -18,17 +18,10 @@
 #include "interp.h"
 #include "units.h"
 
-static inline bool
-smlm_never_stopped(void *ctx, smlm_fuel_t spent)
-{
-	(void)ctx;
-	(void)spent;
-	return (false);
-}
+static const _Atomic uint32_t smlm_never_set = 0;
 
 static const smlm_stop_reader_t smlm_unstopped = {
-	.poll = smlm_never_stopped,
-	.ctx = NULL,
+	.flag_only = &smlm_never_set,
 };
 
 #endif /* !SMLM_UNSTOPPED_H */

@@ -41,6 +41,7 @@
 #include "admission.h"
 #include "object.h"
 #include "smlm_isa.h"
+#include "stop_poll.h"
 #include "units.h"
 
 typedef struct smlm_process smlm_process_t;
@@ -109,21 +110,6 @@ struct smlm_start_outcome {
 	 * class rule the request breaks.
 	 */
 	smlm_isa_class_rule_t	 refused;
-};
-
-/*
- * The reader of the stop flag, which the caller of the interpreter lends to
- * a call.  poll loads the flag once and returns whether it was set; it is
- * told what the call has spent, every step before the poll included and
- * nothing paid ahead.  It neither reads nor changes the process, whose saved
- * state is that of the call's start until the call returns.  A caller whose
- * calls nothing stops lends one that returns false.
- */
-typedef struct smlm_stop_reader smlm_stop_reader_t;
-
-struct smlm_stop_reader {
-	bool	 (*poll)(void *ctx, smlm_fuel_t spent);
-	void	 *ctx;
 };
 
 /*

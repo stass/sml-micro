@@ -46,15 +46,18 @@
 # free.
 #
 # window: only the window's module (runtime/src/fuel_window.h) names the members
-# of the window and of the reserve behind it, and calls the reader of the
-# stop flag that a call of the interpreter was lent: fuel leaves a call only
+# of the window and of the reserve behind it: fuel leaves a call only
 # through the module's one operation that pays, and the window is filled
 # only behind a poll.  window_open: only the interpreter (interp.c), where a
 # call begins, opens one with a whole quantum.
 #
 # stop_flag: only the engine (runtime/src/engine.c) names its stop flag, and
-# three times: the store of a request, the one load of its reader, which each
-# poll makes once, and the exchange with which a run consumes a request.
+# three times: the store of a request, its address in the reader that its polls
+# and those of a call go through, and the exchange with which a run consumes a
+# request.  stop_load: only the module of the poll (runtime/src/stop_poll.h)
+# reads a reader's pointer to its flag, once: the one load, which each poll
+# makes once.  stop_poll: only the window's module, in a draw, and the engine,
+# between calls, poll.
 #
 # What the check sees is names: a source that reads a field at a literal
 # offset, includes a source that defines the macro (#include "object.c"), or
@@ -129,10 +132,22 @@ module ChokepointCheck
     ),
     "window" => Rule.new(
       files: "**/*.{c,h,inc,def}",
-      pattern: /\b(?<name>window_only|reserve_only|smlm_fuel_window_fill|
-                stop(?:->|\.)poll(?=[ \t]*\())/x,
+      pattern: /\b(?<name>window_only|reserve_only|smlm_fuel_window_fill)\b/,
       verb: "names",
-      guards: "change the window and the reserve and poll in a call"
+      guards: "change the window and the reserve"
+    ),
+    "stop_poll" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /\b(?<name>smlm_stop_poll)(?=[ \t]*\()/,
+      verb: "names",
+      guards: "poll the stop flag"
+    ),
+    "stop_load" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /(?:->|\.)[ \t]*(?<name>flag_only)\b(?![ \t]*=[^=])/,
+      verb: "reads",
+      guards: "load a stop flag through its reader",
+      times: 1
     ),
     "window_open" => Rule.new(
       files: "**/*.{c,h,inc,def}",

@@ -1075,8 +1075,9 @@ endforeach()
 # not fit falls at another fuel with block charging than without; a fault that
 # keeps what its run holds returns too little; a per-step path that returns to
 # a check point inside its window pays a run there, after the collection that
-# sent it there; and a draw that begins no check point pays no run after the
-# first window.
+# sent it there; a draw that begins no check point pays no run after the first
+# window; and a step that drew in place and is paid besides its run is paid
+# for twice.
 foreach(seed_case IN ITEMS
     "fuel_window|no_poll|test_schedules|test_polls_of_a_loop"
     "fuel_window|poll_too_dear|test_schedules|test_no_poll_for_a_step_too_dear"
@@ -1086,7 +1087,8 @@ foreach(seed_case IN ITEMS
     "steps|draw_for_run|test_schedules|test_polls_of_a_loop"
     "steps|no_give_back|test_schedules|test_run_longer_than_a_window"
     "steps|draw_no_check_point|test_schedules|test_per_step_to_the_window_end"
-    "steps|check_point_in_window|test_object|test_step_windows_in_operations")
+    "steps|check_point_in_window|test_object|test_step_windows_in_operations"
+    "steps|paid_twice|test_object|test_step_windows_in_operations")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)
 	list(GET seed_case 1 seed)
@@ -1169,33 +1171,43 @@ foreach(seed_case IN ITEMS
 	endif()
 endforeach()
 
-# The loads of the stop flag: test_turn over the engine's source compiled with
-# a count in the place of its atomic load (stop_loads.h).  It passes as it is,
-# and with a call's stop read again the count must fail.
-foreach(seed IN ITEMS "" LOAD_AGAIN)
+# The loads of the stop flag: test_turn over the engine's source and the
+# interpreter's, with step functions, compiled with a count in the place of
+# the flag's atomic load (stop_loads.h), which can also give it as set.  It
+# passes as it is; it fails with a call's stop read again, by the engine or by
+# a draw that a step function hands on after its own poll found the stop.
+foreach(seed_case IN ITEMS "|"
+    "SMLM_ENGINE_SEED_LOAD_AGAIN|test_one_load_a_poll"
+    "SMLM_STEPS_SEED_POLL_AGAIN|test_stop_with_no_port_poll")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 case)
 	set(name test_turn_loads)
-	set(definitions ${SMLM_DISPATCH_DEFINITION} ${SMLM_TAIL_DEFINITION})
+	set(cases test_one_load_a_poll test_stop_with_no_port_poll)
 	if(seed)
-		string(TOLOWER "_seed_${seed}" suffix)
+		string(TOLOWER "${seed}" suffix)
+		string(REPLACE "smlm_" "_" suffix "${suffix}")
 		string(APPEND name ${suffix})
-		list(APPEND definitions SMLM_ENGINE_SEED_${seed})
+		set(cases ${case})
 	endif()
-	add_library(${name}_engine OBJECT ${PROJECT_SOURCE_DIR}/src/engine.c)
-	target_include_directories(${name}_engine PRIVATE
-	    ${PROJECT_SOURCE_DIR}/include)
-	target_link_libraries(${name}_engine PRIVATE smlm_tables)
-	target_compile_definitions(${name}_engine PRIVATE ${definitions})
-	target_compile_options(${name}_engine PRIVATE ${SMLM_FREESTANDING}
+	add_library(${name}_sources OBJECT ${PROJECT_SOURCE_DIR}/src/engine.c
+	    ${PROJECT_SOURCE_DIR}/src/interp.c)
+	target_include_directories(${name}_sources PRIVATE
+	    ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${name}_sources PRIVATE smlm_tables)
+	target_compile_definitions(${name}_sources PRIVATE
+	    SMLM_DISPATCH_IS_TAIL ${SMLM_TAIL_DEFINITION} ${seed})
+	target_compile_options(${name}_sources PRIVATE ${SMLM_FREESTANDING}
 	    -include ${CMAKE_CURRENT_SOURCE_DIR}/stop_loads.h)
-	add_executable(${name} test_turn.c $<TARGET_OBJECTS:${name}_engine>)
+	add_executable(${name} test_turn.c $<TARGET_OBJECTS:${name}_sources>)
 	target_compile_definitions(${name} PRIVATE SMLM_COUNTED_LOADS)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
 	    smlm_container_samples smlm_trace_readers smlmicro)
-	add_test(NAME ${name} COMMAND ${name} test_one_load_a_poll)
+	add_test(NAME ${name} COMMAND ${name} ${cases})
 	if(seed)
 		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
-		    "FAIL test_one_load_a_poll: .*test_turn\\.c:[0-9]+")
+		    "FAIL ${case}: .*test_turn\\.c:[0-9]+")
 	endif()
 	if(SMLM_SANITIZE)
 		set_tests_properties(${name} PROPERTIES
@@ -1325,10 +1337,11 @@ set_tests_properties(trace_record_chokepoint_seed_refused PROPERTIES
     "src/builds_record.c: names smlm_trace_build_")
 
 # Only the window's module changes the window of a call and the reserve
-# behind it and polls inside a call, and only the engine names its stop flag,
-# loading it at one place: each check refuses the source of its seed tree
-# that breaks the rule, a debit written beside the module and a second load
-# in the reader.
+# behind it, only that module and the engine poll, only the engine names its
+# stop flag, and only a poll loads a flag through a reader, at one place: each
+# check refuses the source of its seed tree that breaks the rule, a debit
+# written beside the module, a poll made in a step, a load beside the
+# reader and a second load in a poll.
 add_test(NAME window_chokepoint COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb window ${smlm_root}
     runtime/src/fuel_window.h runtime/test)
@@ -1347,6 +1360,24 @@ add_test(NAME window_open_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
 set_tests_properties(window_open_chokepoint_seed_refused PROPERTIES
     PASS_REGULAR_EXPRESSION
     "window/opens_window.c: names smlm_fuel_window_open")
+add_test(NAME stop_poll_chokepoint COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb stop_poll ${smlm_root}
+    runtime/src/stop_poll.h,runtime/src/fuel_window.h,runtime/src/engine.c
+    runtime/test)
+add_test(NAME stop_poll_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb stop_poll
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds window/window.h)
+set_tests_properties(stop_poll_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION
+    "window/polls.c: names smlm_stop_poll")
+add_test(NAME stop_load_chokepoint COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb stop_load ${smlm_root}
+    runtime/src/stop_poll.h runtime/test)
+add_test(NAME stop_load_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb stop_load
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds stop_flag/stop_poll.h)
+set_tests_properties(stop_load_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION "stop_flag/stop_poll.h: may .* 1 times, not 2")
 add_test(NAME stop_flag_chokepoint COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb stop_flag ${smlm_root}
     runtime/src/engine.c runtime/test)

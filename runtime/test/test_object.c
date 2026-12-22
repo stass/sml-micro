@@ -4558,7 +4558,9 @@ test_step_windows_in_operations(smlm_unit_t *unit)
 	smlm_work_model_t model;
 	smlm_call_work_t work;
 	smlm_polls_t first, polls;
+	static const _Atomic uint32_t set = 1;
 	smlm_stop_reader_t reader = smlm_polls_reader(&polls);
+	smlm_stop_reader_t stopping = smlm_stop_reader(&set, NULL, NULL);
 	smlm_process_t *process;
 	smlm_call_t call;
 	fixture_t *f;
@@ -4590,6 +4592,36 @@ test_step_windows_in_operations(smlm_unit_t *unit)
 			if (n == 0)
 				first = polls;
 			SMLM_CHECK(unit, smlm_same_polls(&polls, &first));
+
+			/* With nothing told of the polls, as many are made. */
+			f = windows_fixture(unit, &p, &m, c == 0);
+			model = modeled(unit, f, &p, quantum, &golden);
+			release(f);
+			f = windows_fixture(unit, &p, &m, c == 0);
+			process = turns_start(unit, f, stack);
+			call = smlm_interpret_by(mode.strategy, process,
+			    smlm_fuel(quantum), &smlm_unstopped, &work, NULL);
+			leave(f, stack, call, &cut);
+			release(f);
+			SMLM_CHECK(unit, same_left(&cut, &golden));
+			SMLM_CHECK(unit, work.polls == first.count);
+			SMLM_CHECK(unit, smlm_same_work(&work, &model.work));
+
+			/* Stopped again and again, each time at its first poll. */
+			f = windows_fixture(unit, &p, &m, c == 0);
+			process = turns_start(unit, f, stack);
+			call.left.raw = quantum;
+			do {
+				uint32_t before = call.left.raw;
+
+				call = smlm_interpret_by(mode.strategy, process,
+				    call.left, &stopping, &work, NULL);
+				SMLM_CHECK(unit, before > call.left.raw &&
+				    before - call.left.raw <= SMLM_ISA_POLL);
+			} while (call.result == SMLM_ISA_RESULT_STOPPED);
+			leave(f, stack, call, &cut);
+			release(f);
+			SMLM_CHECK(unit, same_left(&cut, &golden));
 
 			for (uint32_t k = 0; k < first.count; k++) {
 				f = windows_fixture(unit, &p, &m, c == 0);

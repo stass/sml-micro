@@ -22,9 +22,13 @@
 /* Defined by the test, which clears it before what it counts. */
 extern uint32_t	smlm_stop_loads;
 
+/* The load of the count from which the flag reads as set; UINT32_MAX: none. */
+extern uint32_t	smlm_stop_set_from;
+
 #undef atomic_load_explicit
 #define atomic_load_explicit(object, order)				\
-	(smlm_stop_loads++, __c11_atomic_load((object), (order)))
+	(++smlm_stop_loads >= smlm_stop_set_from ? 1 :			\
+	    __c11_atomic_load((object), (order)))
 #undef atomic_load
 #define atomic_load(object)						\
 	atomic_load_explicit((object), memory_order_seq_cst)

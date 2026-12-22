@@ -63,6 +63,7 @@
 #include "smlmicro.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
+#include "stop_poll.h"
 #include "trace_writer.h"
 
 /* The memory classes, which index the engine's spaces less 1. */
@@ -833,22 +834,27 @@ admit(smlm_engine_t *e, uint32_t queue)
 }
 
 /*
- * The one reader of the stop flag, for the engine's poll and, lent to a
- * call of the interpreter, for the call's own: one load, whose value is
- * what the poll goes by.  in_call is what the call under way has spent, 0
- * from the engine's poll, which is made between calls.  The port's poll(),
- * if it has one, comes first, with what the run has spent, which names the
- * poll; a stop it requests is found by this poll.  Its context is the poll
- * point alone, so it reads nothing of the process.
+ * The port's poll(), as the observer of the engine's polls: told what the run
+ * has spent, which names the poll.  Its context is the poll point alone, so it
+ * reads nothing of the process.
  */
-static bool
-stop_requested(void *ctx, smlm_fuel_t in_call)
+static void
+tell_port(void *ctx, smlm_fuel_t in_call)
 {
 	const poll_point_t *p = ctx;
 
-	if (p->port->poll != NULL)
-		p->port->poll(p->port->ctx, p->spent + in_call.raw);
-	return (atomic_load_explicit(&p->stop_flag, memory_order_relaxed) != 0);
+	p->port->poll(p->port->ctx, p->spent + in_call.raw);
+}
+
+/*
+ * The reader of the engine's stop flag, for its own polls and, lent to a call
+ * of the interpreter, for the call's.
+ */
+static smlm_stop_reader_t
+stop_reader(poll_point_t *p)
+{
+	return (smlm_stop_reader(&p->stop_flag,
+	    p->port->poll != NULL ? tell_port : NULL, p));
 }
 
 /*
@@ -877,7 +883,8 @@ poll(void *ctx)
 {
 	run_t *run = ctx;
 	smlm_engine_t *e = run->e;
-	bool stopped = stop_requested(&e->poll_point, smlm_fuel(0));
+	smlm_stop_reader_t stop = stop_reader(&e->poll_point);
+	bool stopped = smlm_stop_poll(&stop, smlm_fuel(0));
 
 	if (e->clock == SMLM_CLOCK_END) {
 		run->reason = SMLM_RUN_ENDED;
@@ -933,8 +940,7 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 {
 	run_t *run = ctx;
 	smlm_engine_t *e = run->e;
-	const smlm_stop_reader_t stop = { .poll = stop_requested,
-	    .ctx = &e->poll_point };
+	const smlm_stop_reader_t stop = stop_reader(&e->poll_point);
 	smlm_app_slot_t *slot;
 	smlm_call_t c;
 	uint32_t spent;
@@ -978,9 +984,12 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 			__builtin_trap();
 #ifdef SMLM_ENGINE_SEED_LOAD_AGAIN
 		/* Seeded fault: the flag is read again, unseen by the port. */
-		e->poll_point.port = &(const smlm_port_t){ .poll = NULL };
-		(void)stop_requested(&e->poll_point, smlm_fuel(0));
-		e->poll_point.port = &e->port;
+		{
+			smlm_stop_reader_t again = stop;
+
+			again.observer = NULL;
+			(void)smlm_stop_poll(&again, smlm_fuel(0));
+		}
 #endif
 		stop_found(run);
 		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_STOPPED,

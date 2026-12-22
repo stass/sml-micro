@@ -131,6 +131,7 @@ struct smlm_polls {
 	uint32_t	  stop_from;
 	void		(*at_poll)(void *ctx);
 	void		 *ctx;
+	_Atomic uint32_t  flag;		/* the reader's, set at each poll */
 };
 
 /* The reader of the stop flag that records in *polls. */
@@ -199,7 +200,8 @@ void	smlm_work_step(smlm_work_model_t *m, const smlm_work_pending_t *s);
  * test or input (NULL when the caller names none), the seed of a random
  * test (0 when none), the number of the call in its run, from 0, and the
  * mode of the process.  polls records the call's polls and may stop it, or
- * is NULL for a call that nothing stops.
+ * is NULL for a call whose polls nothing observes: they find no stop, or
+ * with stopped set the first one does.
  */
 typedef struct smlm_watch smlm_watch_t;
 
@@ -209,6 +211,7 @@ struct smlm_watch {
 	uint32_t	 call;
 	smlm_mode_t	 mode;
 	smlm_polls_t	*polls;
+	bool		 stopped;
 };
 
 /*

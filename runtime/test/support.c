@@ -35,7 +35,7 @@ struct message {
 static void	add_number(message_t *m, uint64_t n);
 static void	add_text(message_t *m, const char *s);
 static void	on_tick(int number);
-static bool	poll(void *ctx, smlm_fuel_t spent);
+static void	poll(void *ctx, smlm_fuel_t spent);
 static void	work_check_point(smlm_work_model_t *m,
     const smlm_work_pending_t *s);
 static void	start_watchdog(void);
@@ -135,10 +135,10 @@ smlm_same_work(const smlm_call_work_t *a, const smlm_call_work_t *b)
 smlm_stop_reader_t
 smlm_polls_reader(smlm_polls_t *polls)
 {
-	return ((smlm_stop_reader_t){ .poll = poll, .ctx = polls });
+	return (smlm_stop_reader(&polls->flag, poll, polls));
 }
 
-static bool
+static void
 poll(void *ctx, smlm_fuel_t spent)
 {
 	smlm_polls_t *polls = ctx;
@@ -148,7 +148,9 @@ poll(void *ctx, smlm_fuel_t spent)
 	polls->count++;
 	if (polls->at_poll != NULL)
 		polls->at_poll(polls->ctx);
-	return (polls->stops && spent.raw >= polls->stop_from);
+	atomic_store_explicit(&polls->flag,
+	    polls->stops && spent.raw >= polls->stop_from,
+	    memory_order_relaxed);
 }
 
 bool
@@ -286,8 +288,10 @@ smlm_call_t
 smlm_watched_interpret(const smlm_watch_t *watch, smlm_process_t *process,
     smlm_fuel_t quantum, smlm_call_work_t *work, smlm_pc_counts_t *pc_counts)
 {
+	static const _Atomic uint32_t always_set = 1;
 	smlm_stop_reader_t stop = watch->polls != NULL ?
-	    smlm_polls_reader(watch->polls) : smlm_unstopped;
+	    smlm_polls_reader(watch->polls) : watch->stopped ?
+	    smlm_stop_reader(&always_set, NULL, NULL) : smlm_unstopped;
 	smlm_call_t got;
 
 	if (!watchdog_started)

@@ -1,0 +1,9 @@
+item(id: :cold_leg_after_draw_in_place, title: "No test pins an LDF or STF that draws in place and then takes its cold leg", severity: :low) {
+  body(text: """
+    Under the tail-call strategy a step draws a new window in place where nothing observes the
+    polls. An LDF or STF that does so and then takes its cold leg goes to the cold function of the
+    payment that its check point chose; it is charged once by reading, and no test holds it. One
+    program with an LDF at fuel 32, unobserved, in both charging modes, against the reference's
+    fuel and state settles it.
+    """).
+}

@@ -445,6 +445,7 @@ struct process {
 	smlm_watch_t		 watch;
 	smlm_call_work_t	 work;
 	smlm_polls_t		 polls;
+	bool			 unobserved;
 };
 
 /* Frees what open_process() lent; a process that did not open holds none. */
@@ -483,6 +484,7 @@ open_process(smlm_mode_t mode, smlm_isa_role_t role,
 	bool admitted;
 
 	p->polls = (smlm_polls_t){ .count = 0 };
+	p->unobserved = false;
 	p->watch = (smlm_watch_t){ .mode = mode, .polls = &p->polls };
 	map_bytes = smlm_admission_scratch_bytes(sections->code_bytes);
 	map = smlm_unit_alloc(map_bytes);
@@ -575,12 +577,17 @@ struct interp {
 	uint32_t	  banked;
 };
 
-/* A call of p in its mode, its fuel work kept in p->work. */
+/*
+ * A call of p in its mode, its fuel work kept in p->work.  With p->unobserved
+ * set nothing is told of its polls, so its steps draw where nothing observes
+ * them; its work still counts the polls, and p->polls holds none.
+ */
 static smlm_call_t
 call(interp_t *in, process_t *p, uint32_t quantum)
 {
 	smlm_call_t got;
 
+	p->watch.polls = p->unobserved ? NULL : &p->polls;
 	p->polls.count = 0;
 	got = in->run(in, &p->watch, p->process, smlm_fuel(quantum),
 	    &p->work);
@@ -1500,7 +1507,8 @@ struct verdict {
  * no step; one that covers it makes progress, spending at least the cost;
  * an out of fuel needs the cost of the step now pending, more than the
  * fuel left; a stopped call could have paid for that step; and the polls of
- * a call lie from 1 to SMLM_ISA_POLL of its fuel apart (smlm_polls_apart()).
+ * an observed call lie from 1 to SMLM_ISA_POLL of its fuel apart
+ * (smlm_polls_apart()).
  */
 static const char *
 check_call(const process_t *p, const costs_t *costs, uint32_t quantum,
@@ -1528,7 +1536,8 @@ check_call(const process_t *p, const costs_t *costs, uint32_t quantum,
 	if (got->result == SMLM_ISA_RESULT_STOPPED &&
 	    pending_cost(p, costs) > got->left.raw)
 		return ("a call was stopped at a step it could not pay");
-	if (!smlm_polls_apart(&p->polls, quantum - got->left.raw))
+	if (!p->unobserved &&
+	    !smlm_polls_apart(&p->polls, quantum - got->left.raw))
 		return ("a call spent more than POLL without a poll, or polled "
 		    "twice with nothing spent between");
 	return (NULL);
@@ -1674,6 +1683,12 @@ call_every_mode(lineup_t *l, uint32_t quantum, smlm_call_t *got)
 		cost = l->ended ? 0 : pending_cost(p, &l->costs);
 		if (!l->ended && quantum < cost)
 			take(p, &before);
+		/*
+		 * Nothing observes every second call, unless its polls may
+		 * stop it, and its first poll stops every fourth.
+		 */
+		p->unobserved = !p->polls.stops && p->watch.call % 2 == 1;
+		p->watch.stopped = p->watch.call % 4 == 3;
 		answers[i] = call(l->in, p, quantum);
 		if (i == 0)
 			*got = answers[0];
@@ -1755,7 +1770,8 @@ catch_up_reference(lineup_t *l, uint32_t quantum, const smlm_call_t *got)
 		work_steps(l, models, s->spent - begun,
 		    got->result == SMLM_ISA_RESULT_STOPPED);
 	for (i = 0; i < SMLM_MODES; i++)
-		if (!smlm_same_polls(&l->under_test[i].polls, &models[i].polls))
+		if (!l->under_test[i].unobserved &&
+		    !smlm_same_polls(&l->under_test[i].polls, &models[i].polls))
 			return (breach(l, &l->under_test[i],
 			    not_the_reference_polls));
 	for (i = 0; i < SMLM_MODES; i++)
@@ -1828,7 +1844,10 @@ run_with_stops(interp_t *in, const char *what, uint64_t seed,
 	return (v);
 }
 
-/* run_with_stops() with a stop flag that nothing sets. */
+/*
+ * run_with_stops() with no stop of an observed call: only the calls whose polls
+ * nothing observes are stopped, every fourth at its first poll.
+ */
 static verdict_t
 run_against_reference(interp_t *in, const char *what, uint64_t seed,
     const smlm_sections_t *sections, uint32_t scratch,

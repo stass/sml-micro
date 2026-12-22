@@ -34,6 +34,7 @@
 
 #include "interp.h"
 #include "smlm_isa.h"
+#include "stop_poll.h"
 #include "units.h"
 
 static_assert(SMLM_ISA_MAXSTEP <= SMLM_ISA_POLL,
@@ -53,7 +54,7 @@ typedef struct smlm_fuel_window {
 typedef struct smlm_fuel_reserve {
 	uint32_t			 reserve_only;
 	uint32_t			 quantum;
-	const smlm_stop_reader_t	*stop;
+	smlm_stop_reader_t	stop;
 } smlm_fuel_reserve_t;
 
 /* What a draw found (smlm_fuel_window_draw()). */
@@ -89,7 +90,7 @@ smlm_fuel_window_open(smlm_fuel_reserve_t *reserve, smlm_fuel_t quantum,
     const smlm_stop_reader_t *stop)
 {
 	reserve->quantum = quantum.raw;
-	reserve->stop = stop;
+	reserve->stop = *stop;
 	return (smlm_fuel_window_fill(reserve, quantum.raw));
 }
 
@@ -125,9 +126,22 @@ smlm_fuel_window_left(smlm_fuel_window_t window,
 }
 
 /*
+ * True if a draw is a load of the flag and a refill, and calls nothing: no
+ * observer is told of the poll, and the call has a full window left, which
+ * holds any step.
+ */
+[[gnu::always_inline]] static inline bool
+smlm_fuel_window_draw_is_plain(smlm_fuel_window_t window,
+    const smlm_fuel_reserve_t *reserve)
+{
+	return (smlm_stop_unobserved(&reserve->stop) &&
+	    smlm_fuel_window_left(window, reserve).raw >= SMLM_ISA_POLL);
+}
+
+/*
  * A draw, for the pending step, whose price the window does not hold.  A
  * price above what the call has left is too dear, and no poll is made for
- * it.  Otherwise the draw polls, telling the reader what the call has
+ * it.  Otherwise the draw polls, telling the observer what the call has
  * spent, and if the flag is clear begins a new window, which holds the
  * price, since no step costs more than a full one.  A draw pays nothing:
  * the step is paid from the new window, as at the beginning of a call.
@@ -146,13 +160,13 @@ smlm_fuel_window_draw(smlm_fuel_window_t *window, smlm_fuel_reserve_t *reserve,
 
 #ifdef SMLM_FUEL_WINDOW_SEED_POLL_TOO_DEAR
 	if (price > left)
-		(void)reserve->stop->poll(reserve->stop->ctx,
+		(void)smlm_stop_poll(&reserve->stop,
 		    smlm_fuel(reserve->quantum - left));
 #endif
 	if (price > left)
 		return (SMLM_DRAW_TOO_DEAR);
 #ifndef SMLM_FUEL_WINDOW_SEED_NO_POLL
-	if (reserve->stop->poll(reserve->stop->ctx,
+	if (smlm_stop_poll(&reserve->stop,
 	    smlm_fuel(reserve->quantum - left))) {
 #ifdef SMLM_FUEL_WINDOW_SEED_STOP_PAID
 		*window = smlm_fuel_window_fill(reserve, left - price);

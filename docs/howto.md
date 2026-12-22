@@ -1946,8 +1946,8 @@ each test's comment names its seed).
   queue rings),
   `smlm_run` = `smlm_sched_run` w/ engine as env (observe = clock ->
   period, then `smlm_ring_admit` per queue in order; poll = ENDED/STOP/DEADLINE; call = `smlm_interpret` on slot's
-  process, lent `stop_requested()` (= the one load of `stop_flag`, after the
-  port's `poll(spent)`; the engine's poll calls it too), scheduler.h contract
+  process, lent `stop_reader()` (the address of `stop_flag` +, w/ a port
+  `poll(spent)`, `tell_port()`; the engine's poll goes through it too), scheduler.h contract
   checked + trap; a stopped call -> `stop_found()` (reason + trace record,
   no second load) + `SMLM_SCHED_STOPPED`, on which the scheduler returns
   STOP at once, turn saved; first hand-out arms alarm,
@@ -2080,7 +2080,7 @@ each test's comment names its seed).
   via `smlm_accepts_described` (describes); field load/store inline
   there too (`heap_load_field`/`store_resolved_field`: the LDF/STF meaning
   makes the heap range test `in_heap` itself and answers `SMLM_STEP_COLD`
-  for every other word (or no object memory); `smlm_cold_t` (steps.h)
+  for every other word (or no object memory); `smlm_layout_t` (steps.h)
   says where the cold leg `cold_meaning` runs: switch + goto in place in
   `step`, tail-call in its own step function `tail_{paid,per_step}_cold`
   (`cold_step`), so the hot tail LDF/STF functions
@@ -2381,10 +2381,17 @@ each test's comment names its seed).
   `_draw()`, `_left()`; `check_point()` (pays a run the window holds or
   sends the steps to the per-step path), `draw()` (SMLM_STEP_DRAW: the
   window does not hold the pending step's own price: out of fuel w/o a
-  poll, or poll -> stopped, or a new window), `window_payment()` (where a
+  poll, or poll -> stopped, or a new window), `draw_in_place()` (tail calls
+  only: the draw inside the step function where it calls nothing; its
+  check point pays the run -> jump to `tail_paid_<name>`, or the step pays
+  for itself + runs; else `tail_draw`. No table pointer in RAM: the stack
+  bound follows constant tables only), `window_payment()` (where a
   window begins); seeds `SMLM_FUEL_WINDOW_SEED_*` + `SMLM_STEPS_SEED_{DRAW_*,
-  CHECK_POINT_IN_WINDOW, NO_GIVE_BACK}` = `test_schedules_seed_*`,
-  `test_object_seed_check_point_in_window`; + `after()` (where
+  CHECK_POINT_IN_WINDOW, NO_GIVE_BACK, PAID_TWICE}` =
+  `test_schedules_seed_*`, `test_object_seed_*`; `stop_poll.h` = one poll:
+  the flag's only load, after its observer (engine: `tell_port`, only w/ a
+  port `poll()`) is told; an unobserved call takes another path through a
+  draw, so test both; + `after()` (where
   control goes after a step; give-back on an end in a paid run) shared
   by every strategy;
   `interp.c` = the dispatch strategies (design 9 "Dispatch
@@ -2599,9 +2606,11 @@ each test's comment names its seed).
   admission.c; `counter_chokepoint`: any C source naming the GRTC's MODE/
   SYSCOUNTEREN/clear/stop or RRAMC CONFIG/WEN but nrf54l15/counter.c;
   `window_chokepoint`: naming `window_only`/`reserve_only`, filling a window
-  or calling a call's stop reader but `fuel_window.h`; `window_open_chokepoint`:
+  but `fuel_window.h`; `stop_poll_chokepoint`: calling `smlm_stop_poll()` but
+  `fuel_window.h` + engine.c; `stop_load_chokepoint`: reading a reader's
+  `flag_only` but `stop_poll.h`, there once; `window_open_chokepoint`:
   opening one but interp.c; `stop_flag_chokepoint`: naming
-  `->stop_flag` but engine.c, there exactly 3 times (store, load, exchange); seeds `chokepoint_seeds/`),
+  `->stop_flag` but engine.c, there exactly 3 times (store, reader, exchange); seeds `chokepoint_seeds/`),
   `link_check.rb` (link rules `static_state`, `unprefixed_global`,
   `unlisted_import` (imports beyond `link_imports.c`'s: the toolchain's
   own for float-free code; no float helper/libm/libc) + `link_seeds/`

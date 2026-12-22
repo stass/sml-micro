@@ -56,6 +56,7 @@ static const uint32_t rounds[APPS] = { 45, 25 };
 
 #ifdef SMLM_COUNTED_LOADS
 uint32_t smlm_stop_loads;
+uint32_t smlm_stop_set_from = UINT32_MAX;
 #endif
 
 /* A charging mode or the single-step mode, by the options that select it. */
@@ -167,14 +168,18 @@ loop_image(uint32_t count, uint8_t out[SMLM_SAMPLE_MAX])
 	    &class, 1, out));
 }
 
-/* An engine with both apps loaded and started, under the mode's options. */
+/*
+ * An engine with both apps loaded and started, under the mode's options, whose
+ * port has poll(), or none.
+ */
 static void
-begin(smlm_unit_t *unit, play_t *p, uint32_t mode_options)
+begin_with(smlm_unit_t *unit, play_t *p, uint32_t mode_options,
+    void (*port_poll)(void *ctx, uint32_t spent))
 {
 	const smlm_config_t cfg = { .apps = APPS, .options = mode_options,
 	    .fast_bytes = ARENA_BYTES / 2, .normal_bytes = ARENA_BYTES / 2 };
 	const smlm_port_t port = { .ctx = &p->host, .now = now, .alarm = alarm,
-	    .trace = take, .poll = poll, .tick_hz = 1000000 };
+	    .trace = take, .poll = port_poll, .tick_hz = 1000000 };
 	smlm_arena_t arenas[2];
 
 	memset(p, 0, sizeof(*p));
@@ -198,6 +203,12 @@ begin(smlm_unit_t *unit, play_t *p, uint32_t mode_options)
 		    SMLM_OK);
 	}
 	SMLM_CHECK_EQ(unit, smlm_start(p->host.e), SMLM_OK);
+}
+
+static void
+begin(smlm_unit_t *unit, play_t *p, uint32_t mode_options)
+{
+	begin_with(unit, p, mode_options, poll);
 }
 
 static uint64_t
@@ -564,8 +575,50 @@ test_one_load_a_poll(smlm_unit_t *unit)
 }
 #endif
 
+#ifdef SMLM_COUNTED_LOADS
+/*
+ * With no poll() of the port, a run is stopped by each of its polls in turn,
+ * set_from being the load that first reads the flag as set: at the fuel where
+ * the rule puts that poll, with no load behind it, and with results that the
+ * stop does not change.  A run that no poll stops makes the rule's polls.
+ */
+static void
+test_stop_with_no_port_poll(smlm_unit_t *unit)
+{
+	play_t *steps = uncut(unit, SMLM_OPTION_SINGLE_STEP), *p;
+	smlm_result_t r;
+	uint32_t at, polls;	/* the rule's poll under way, and its number */
+
+	for (size_t mode = 0; mode < 2; mode++) {
+		p = smlm_unit_alloc(sizeof(*p));
+		at = 0;
+		for (polls = 1;; polls++) {
+			begin_with(unit, p, options[mode], NULL);
+			smlm_stop_loads = 0;
+			smlm_stop_set_from = polls;
+			r = run(p, GRANT, SMLM_NEVER);
+			smlm_stop_set_from = UINT32_MAX;
+			if (r.reason != SMLM_RUN_STOP)
+				break;
+			SMLM_CHECK_EQ(unit, r.spent, at);
+			SMLM_CHECK_EQ(unit, smlm_stop_loads, polls);
+			finish(unit, p);
+			at = next_poll(steps, at);
+		}
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
+		SMLM_CHECK_EQ(unit, r.spent, steps->spent);
+		SMLM_CHECK_EQ(unit, smlm_stop_loads, polls - 1);
+		SMLM_CHECK_EQ(unit, at, steps->spent);
+		finish(unit, p);
+		free(p);
+	}
+	free(steps);
+}
+#endif
+
 static const smlm_unit_case_t cases[] = {
 #ifdef SMLM_COUNTED_LOADS
+	SMLM_UNIT_CASE(test_stop_with_no_port_poll),
 	SMLM_UNIT_CASE(test_one_load_a_poll),
 #endif
 	SMLM_UNIT_CASE(test_polls_of_a_turn),

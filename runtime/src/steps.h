@@ -121,20 +121,22 @@ _Static_assert(_Alignof(smlm_process_t) <= _Alignof(smlm_process_storage_t),
 
 /*
  * What a step tells the dispatch: go on to the next step of the same run
- * (after a plain step), go on to a check point (after a step that is not
- * plain and did not end the call), go on to the cold leg of the same step
- * (cold_step()), draw a new window (the window does not hold the price of
- * the step at the PC, which has not run: draw()), or end the call out of
- * fuel, stopped, yielded, or at the end of the process.  The meaning of an
- * instruction that commits and goes on answers SMLM_STEP_GO_ON, and step()
- * decides whether that is the next step or a check point.  Only draw()
- * answers out of fuel and stopped.
+ * (after a plain step), go on to a check point (after a step that is not plain
+ * and did not end the call), go on to the cold leg of the same step
+ * (cold_step()), draw a new window (the window does not hold the price of the
+ * step at the PC, which has not run: draw()), run the same step again on the
+ * paid path (it drew in place and its run is paid: draw_in_place()), or end
+ * the call out of fuel, stopped, yielded, or at the end of the process.  The
+ * meaning of an instruction that commits and goes on answers SMLM_STEP_GO_ON,
+ * and step() decides whether that is the next step or a check point.  Only
+ * draw() answers out of fuel and stopped.
  */
 typedef enum smlm_step_next {
 	SMLM_STEP_GO_ON = 1,
 	SMLM_STEP_CHECK_POINT,
 	SMLM_STEP_COLD,
 	SMLM_STEP_DRAW,
+	SMLM_STEP_RUN_PAID,
 	SMLM_STEP_OUT_OF_FUEL,
 	SMLM_STEP_STOPPED,
 	SMLM_STEP_YIELDED,
@@ -153,18 +155,20 @@ typedef enum smlm_payment {
 } smlm_payment_t;
 
 /*
- * Where a strategy runs the cold leg of a step whose meaning answered
- * SMLM_STEP_COLD, which each strategy passes as a constant: in place, in
- * the step, as the switch and goto strategies do, whose hot state stays in
- * the one function of the call either way; or passed on, as the tail-call
- * strategy does, which runs it in a step function of its own (cold_step()),
- * so that the hot step function makes no call and keeps no value live
- * across one.
+ * How a strategy lays out the steps, which each passes as a constant.  The
+ * switch and goto strategies run a whole call in one function, which holds the
+ * hot state whatever a step does: a step runs its cold leg in place, and the
+ * strategy draws at one place behind all of them.  The tail-call strategy has
+ * a function for each step, which makes no call, so that it keeps no value
+ * live across one: it passes the cold leg on, to a step function of its own
+ * (cold_step()), and makes in place a draw that calls nothing
+ * (draw_in_place()), since leaving a step and selecting it again costs
+ * several times what such a draw does.
  */
-typedef enum smlm_cold {
-	SMLM_COLD_IN_PLACE = 1,
-	SMLM_COLD_PASSED,
-} smlm_cold_t;
+typedef enum smlm_layout {
+	SMLM_ONE_FUNCTION = 1,
+	SMLM_STEP_FUNCTIONS,
+} smlm_layout_t;
 
 /*
  * The constants of a call: the process, its object memory (the process's
@@ -286,7 +290,8 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
 static smlm_meaning_t	cold_ldf;
 static smlm_meaning_t	cold_stf;
 
-static inline bool charge(smlm_payment_t payment, smlm_hot_t *r,
+static inline smlm_step_next_t charge(smlm_payment_t payment,
+    smlm_layout_t layout, smlm_home_t *home, smlm_hot_t *r,
     smlm_isa_opcode_t op, const smlm_operands_t *o);
 static inline smlm_step_next_t step_end(smlm_isa_opcode_t op, smlm_hot_t *r,
     const smlm_operands_t *o, smlm_step_next_t next);
@@ -431,6 +436,45 @@ draw(smlm_home_t *home, smlm_hot_t *r)
 }
 
 /*
+ * The draw of a step function on the per-step path, for the step at the PC,
+ * which costs r->need, made in place where it calls nothing, with the check
+ * point of the window that it begins.  Answers SMLM_STEP_RUN_PAID when that
+ * check point paid the run at the step, SMLM_STEP_GO_ON with the step paid by
+ * itself, SMLM_STEP_STOPPED when the poll found the flag set, and
+ * SMLM_STEP_DRAW, with no poll made and nothing changed, when the draw is the
+ * strategy's to make.  The window is a full one, which holds any step, so the
+ * payment cannot fail.
+ *
+ * The seeded faults SMLM_STEPS_SEED_POLL_AGAIN, which hands on a draw whose
+ * poll found the flag set, to be made again, and
+ * SMLM_STEPS_SEED_PAID_TWICE, which pays a step besides its run.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+draw_in_place(smlm_home_t *home, smlm_hot_t *r)
+{
+	smlm_step_next_t next;
+
+	if (!smlm_fuel_window_draw_is_plain(r->window, &home->reserve))
+		return (SMLM_STEP_DRAW);
+	next = draw(home, r);
+#ifdef SMLM_STEPS_SEED_POLL_AGAIN
+	if (next == SMLM_STEP_STOPPED)
+		return (SMLM_STEP_DRAW);
+#endif
+	if (next != SMLM_STEP_CHECK_POINT)
+		return (next);
+	if (window_payment(home, r) == SMLM_PAID_RUN) {
+#ifdef SMLM_STEPS_SEED_PAID_TWICE
+		(void)smlm_fuel_window_pay(&r->window, r->need);
+#endif
+		return (SMLM_STEP_RUN_PAID);
+	}
+	count_check(r);
+	(void)smlm_fuel_window_pay(&r->window, r->need);
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
  * A step of op, the instruction at the PC whose operands take_step() read as
  * *o, paid by payment: the one definition around every instruction's
  * meaning.  meaning is op's meaning_<mnemonic>(), which a strategy passes
@@ -445,26 +489,29 @@ draw(smlm_home_t *home, smlm_hot_t *r)
  * the same answers.
  *
  * Paid by itself, the step first charges its price and does nothing else
- * if the window does not hold it; paid by its run, it charges nothing.  The
+ * if the window does not hold it, unless it can draw in place (charge());
+ * paid by its run, it charges nothing.  The
  * price is the one price function's, smlm_price() of op, the operands and the
  * admitted shape table (every pricing kind of spec/isa is fixed; admission.h
  * asserts it).  Then the meaning commits, yields or ends the process
  * (step_end()).  A meaning that leaves the step, paid and started, to its
- * cold leg (SMLM_STEP_COLD) has the leg run here, as cold chooses, or answers
+ * cold leg (SMLM_STEP_COLD) has the leg run here, as layout chooses, or answers
  * SMLM_STEP_COLD for the strategy to run it (cold_step()).
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-step(smlm_payment_t payment, smlm_cold_t cold, smlm_isa_opcode_t op,
-    smlm_meaning_t *meaning, smlm_hot_t *r, const smlm_operands_t *o)
+step(smlm_payment_t payment, smlm_layout_t layout, smlm_isa_opcode_t op,
+    smlm_meaning_t *meaning, smlm_home_t *home, smlm_hot_t *r,
+    const smlm_operands_t *o)
 {
 	smlm_step_next_t next;
 
-	if (!charge(payment, r, op, o))
-		return (SMLM_STEP_DRAW);
+	next = charge(payment, layout, home, r, op, o);
+	if (next != SMLM_STEP_GO_ON)
+		return (next);
 	count_start(r);
 	next = meaning(r, o, past(op, o));
 	if (next == SMLM_STEP_COLD) {
-		if (cold == SMLM_COLD_PASSED)
+		if (layout == SMLM_STEP_FUNCTIONS)
 			return (next);
 		next = cold_meaning(op, r, o);
 	}
@@ -497,7 +544,8 @@ step_end(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o,
  * Where control goes after a step of op, paid by payment, that told the
  * dispatch next; every strategy goes where this says.  SMLM_STEP_GO_ON:
  * the next step, paid the same way.  SMLM_STEP_CHECK_POINT: a check point.
- * SMLM_STEP_DRAW: the end of the window (draw()).  Anything else: out of the
+ * SMLM_STEP_DRAW: the end of the window (draw()).  SMLM_STEP_RUN_PAID: the
+ * same step on the paid path (draw_in_place()).  Anything else: out of the
  * call, with that answer.
  *
  * The per-step path meets no check point, so there a step that is not
@@ -536,21 +584,21 @@ after(smlm_payment_t payment, smlm_isa_opcode_t op, const smlm_operands_t *o,
 
 /*
  * The step of op, the instruction at the PC, paid by payment, its cold leg
- * run as cold chooses, and where control goes after it: what each strategy
- * runs once it has selected op.  The operands are read here, after the
- * selection, by the reader admission judged them with (load.h), whether the
- * selection came through a WIDE prefix or not, so every opcode has one step
- * for both forms.
+ * run and its window drawn as layout chooses, and where control goes after
+ * it: what each strategy runs once it has selected op.  The operands are
+ * read here, after the selection, by the reader admission judged them with
+ * (load.h), whether the selection came through a WIDE prefix or not, so
+ * every opcode has one step for both forms.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-take_step(smlm_payment_t payment, smlm_cold_t cold, smlm_isa_opcode_t op,
-    smlm_meaning_t *meaning, smlm_hot_t *r)
+take_step(smlm_payment_t payment, smlm_layout_t layout, smlm_isa_opcode_t op,
+    smlm_meaning_t *meaning, smlm_home_t *home, smlm_hot_t *r)
 {
 	smlm_operands_t o;
 
 	smlm_operands_at(r->code, r->pc, &o);
 	return (after(payment, op, &o,
-	    step(payment, cold, op, meaning, r, &o), r));
+	    step(payment, layout, op, meaning, home, r, &o), r));
 }
 
 /*
@@ -3167,21 +3215,23 @@ step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
 
 /*
  * Charges the price of the next step, of op whose operands are *o
- * (step_price()), and returns true if the window holds it; otherwise
- * returns false with the price in r->need and charges nothing.  A
+ * (step_price()), and returns SMLM_STEP_GO_ON if the window holds it.
+ * Otherwise the step draws: SMLM_STEP_DRAW, with the price in r->need and
+ * nothing charged, leaves the draw to the strategy, and a step function
+ * first tries to make it in place (draw_in_place()).  A
  * step of a paid run is charged nothing here: its run's advance paid for
  * it, and no step of a pending collection is in a paid run
  * (check_point()).  The seeded fault SMLM_STEPS_SEED_DRAW_FOR_RUN draws for
  * a run that the window does not hold though it holds the step.
  */
-[[gnu::always_inline]] static inline bool
-charge(smlm_payment_t payment, smlm_hot_t *r, smlm_isa_opcode_t op,
-    const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+charge(smlm_payment_t payment, smlm_layout_t layout, smlm_home_t *home,
+    smlm_hot_t *r, smlm_isa_opcode_t op, const smlm_operands_t *o)
 {
 	uint32_t need;
 
 	if (payment == SMLM_PAID_RUN)
-		return (true);
+		return (SMLM_STEP_GO_ON);
 	count_check(r);
 	need = step_price(r, op, o);
 #ifdef SMLM_STEPS_SEED_DRAW_FOR_RUN
@@ -3192,13 +3242,15 @@ charge(smlm_payment_t payment, smlm_hot_t *r, smlm_isa_opcode_t op,
 
 		r->need = r->call->advances[r->pc];
 		if (!smlm_fuel_window_pay(&unpaid, r->need))
-			return (false);
+			return (SMLM_STEP_DRAW);
 	}
 #endif
 	if (smlm_fuel_window_pay(&r->window, need))
-		return (true);
+		return (SMLM_STEP_GO_ON);
 	r->need = need;
-	return (false);
+	if (layout == SMLM_ONE_FUNCTION)
+		return (SMLM_STEP_DRAW);
+	return (draw_in_place(home, r));
 }
 
 /*
