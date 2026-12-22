@@ -69,7 +69,7 @@ The counting build is the one thing built for the search. The runner's timing bu
 
 ## Failure handling
 
-The tool stops, says what is wrong and writes no report when a named program is not a tuning program, when a line of the runner's output is malformed or names an opcode the model lacks, or when a run fails its check. A program that the counting runner cannot run is named in the report's head as not counted. What was not measured is reported as such, never as zero.
+The tool stops, says what is wrong and writes no report when a named program is not a tuning program, when a line of the runner's output is malformed or names an opcode the model lacks, or when a run fails its check. A listed tuning program that is not ported is named in the report's head as not counted; one that is ported and does not run stops the tool, since every ported program runs. What was not measured is reported as such, never as zero.
 
 There is no concurrency.
 
