@@ -1976,7 +1976,8 @@ let window_refusals =
       (window_program
          ~load:
            (Core_ir.build authority ~placement:(Core_ir.heap authority) ~string:Bits_view
-              ~fields:[ { value = Var window_offset; width = 33 } ])
+              ~length:(Constant (Integer { integer = I32; value = Exact.of_int 33 }))
+              ~fields:[ Integer_bits { value = Var window_offset; width = 33 } ])
          ())
       (Whole_build, 31, "a field of 33 bits of a value of type int");
     refused "a check of a field of 65 bits"

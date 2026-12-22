@@ -52,7 +52,12 @@ let rec tally_exp tally (exp : Typed_tree.exp) =
   | Fn rules -> List.iter (tally_rule tally) rules
   | Region_block { limit; body; region = _ } -> each [ limit; body ]
   | At { exp = placed; region = _ } -> each [ placed ]
-  | Build { destination; segments } -> each (Typed_tree_walk.build_exps destination segments)
+  | Build { destination; segments } ->
+      List.iter
+        (fun var ->
+          tally_exp tally { desc = Var var; ty = Initial.int; span = exp.span })
+        (Typed_tree_walk.build_size_vars segments);
+      each (Typed_tree_walk.build_exps destination segments)
   | Parse { subject; layout; used; on_done; need; on_need; reason; offset; on_bad } ->
       each [ subject ];
       tally_pat tally layout;

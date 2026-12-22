@@ -27,6 +27,7 @@ let at line =
 let names, authority = Core_name.program_names ()
 let datatypes = Core_type.supply ()
 let u32 n = Core_ir.Constant (Integer { integer = U32; value = Exact.of_int n })
+let i32 n = Core_ir.Constant (Integer { integer = I32; value = Exact.of_int n })
 
 (* The place of a construct at [span], in no copy. *)
 let placed =
@@ -216,21 +217,33 @@ let offset = Core_name.var names "p" (Integer I32) (at 12)
 let length = Core_name.var names "l" (Integer I32) (at 12)
 
 (* The program with a build into the heap before [f]'s first instruction. *)
-let with_build ?(defined = [ owner; offset; length ]) string fields =
-  let build = Core_ir.build authority ~placement:(Core_ir.heap authority) ~string ~fields in
+let with_build ?(defined = [ owner; offset; length ]) ?length string fields =
+  let length =
+    match length with
+    | Some length -> length
+    | None ->
+        let bits (field : Core_ir.build_field) =
+          match field with Integer_bits { width; value = _ } -> width | Copied _ | Zeros _ -> 0
+        in
+        i32 (List.fold_left (fun sum field -> sum + bits field) 0 fields)
+  in
+  let build =
+    Core_ir.build authority ~placement:(Core_ir.heap authority) ~string ~length ~fields
+  in
   with_f_block 0
     { (f_block 0) with instructions = instruction defined build :: (f_block 0).instructions }
 
-let u32_field width : Core_ir.build_field = { value = u32 1; width }
+let u32_field width : Core_ir.build_field = Integer_bits { value = u32 1; width }
 
 let u64_field : Core_ir.build_field =
-  { value = Constant (Integer { integer = U64; value = Exact.zero }); width = 64 }
+  Integer_bits { value = Constant (Integer { integer = U64; value = Exact.zero }); width = 64 }
 
 let whole_builds =
   [
     ("a build of whole bytes", with_build Bytes_view [ u32_field 1; u32_field 7; u64_field ]);
     ("a build of bits", with_build Bits_view [ u32_field 13 ]);
     ("a build of no field", with_build Bytes_view []);
+    ("a build of zeros", with_build ~length:(i32 80) Bytes_view [ Zeros (i32 80) ]);
     ("a build at the limit", with_build Bytes_view (List.init 32_767 (fun _ -> u64_field)));
   ]
 
@@ -277,6 +290,15 @@ let forbidden =
     ("a build of bytes of 12 bits", Whole_build, with_build Bytes_view [ u32_field 12 ]);
     ("a build field of no bits", Whole_build, with_build Bytes_view [ u32_field 8; u32_field 0 ]);
     ("a build field wider than its value", Whole_build, with_build Bytes_view [ u32_field 40 ]);
+    ( "a build longer than its fields",
+      Whole_build,
+      with_build ~length:(i32 16) Bytes_view [ u32_field 8 ] );
+    ("a build of a length of type u32", Whole_build, with_build ~length:(u32 8) Bytes_view [ Zeros (i32 8) ]);
+    ("a build of a u32 of zeros", Whole_build, with_build ~length:(i32 8) Bytes_view [ Zeros (u32 8) ]);
+    ( "a build that copies a view of no owner",
+      Whole_build,
+      with_build ~length:(i32 8) Bytes_view
+        [ Copied { owner = i32 0; offset = i32 0; length = i32 8 } ] );
     ( "a build above the limit",
       Whole_build,
       with_build Bytes_view (List.init 32_768 (fun _ -> u64_field)) );

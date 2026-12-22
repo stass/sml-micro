@@ -607,8 +607,7 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
       check_scalar cx scope span instruction computation
   | Build build ->
       check_placement scope span build.placement;
-      let value (field : Core_ir.build_field) = operand_type cx scope span field.value in
-      (match Core_check.build_fault ~value_types:(List.map value build.fields) build with
+      (match Core_check.build_fault ~type_of:(operand_type cx scope span) build with
       | Some what -> fail Whole_build span what
       | None -> check_gives span ~defined:instruction.defined Core_ir.view_leaves)
   | Call { callee; region; arguments; contract = _ } ->

@@ -215,15 +215,24 @@ type new_zeroed_array = private {
     [bits] value. *)
 type view_type = Bytes_view | Bits_view
 
-(** A field of a build: the low [width] bits (1 to 64) of [value], of any
-    integer type whose words hold as many, the most significant first. *)
-type build_field = { value : operand; width : int }
+(** A field of a build. *)
+type build_field =
+  | Integer_bits of { value : operand; width : int }
+      (** the low [width] bits (1 to 64) of [value], of any integer type
+          whose words hold as many, the most significant first *)
+  | Copied of { owner : operand; offset : operand; length : operand }
+      (** the bits of the view of these three leaves ([view_leaves]) *)
+  | Zeros of operand  (** as many zeros as this [int] counts *)
 
-(** A build of integer fields, with the value it makes at [placement]: its
-    fields' bits in order, [bytes] or [bits] as [string] says. *)
+(** A build, with the value it makes at [placement]: its fields' bits in
+    order, [bytes] or [bits] as [string] says.  [length], an [int], is the
+    bits its fields write, which the checks before the build have summed.
+    In the runtime a build of another length faults with Bounds, so a
+    wrong one never makes a value. *)
 type build = private {
   placement : placement;
   string : view_type;
+  length : operand;
   fields : build_field list;
 }
 
@@ -378,8 +387,10 @@ type computation =
       (** the reserve, the write of each field and the seal of a build, one
           computation: nothing has a place between them.  It defines a
           view's leaves ([view_leaves]), and in the runtime faults with
-          RegionLimit or HeapLimit where its placement has no room for the
-          whole value.  Its fields' checks stand before it, and so does the
+          Bounds where a [bytes] value is no whole bytes, with
+          ObjectTooLarge where its length is above the limit of a string,
+          and with RegionLimit or HeapLimit where its placement has no room
+          for the whole value.  Its fields' checks stand before it, and so does the
           byte reversal of a little-endian one *)
   | Match of { subjects : operand list; rules : rule list }
       (** the first rule whose patterns match the subjects runs; it
@@ -716,6 +727,7 @@ val build :
   Core_name.authority ->
   placement:placement ->
   string:view_type ->
+  length:operand ->
   fields:build_field list ->
   computation
 
@@ -724,12 +736,17 @@ val build :
     length. *)
 val view_leaves : Core_type.leaf list
 
-(** The bits of a build of these fields: its value's length. *)
-val build_bits : build_field list -> int
+(** The operands of a build in order, its length first and then those of
+    each field. *)
+val build_operands : build -> operand list
 
-(** The bytes of the object a build of these fields makes, its header
-    included. *)
-val build_object_bytes : build_field list -> int
+(** The value of an operand that is an integer constant, where the host's
+    [int] holds it. *)
+val constant_integer : operand -> int option
+
+(** The bytes of the object a build makes, its header included, where its
+    length is a constant that a string can have. *)
+val build_object_bytes : build -> int option
 
 (** The most bits a byte string or a bit string holds. *)
 val string_bits_max : int

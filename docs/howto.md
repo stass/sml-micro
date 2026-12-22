@@ -1426,18 +1426,35 @@ each test's comment names its seed).
   `Bit_programs.*_parses`, `parse_form_programs`; counts
   `parse_counts_hold` (differential). Reason constants =
   `Constructor.of_parse_reason`.
-  Builds: `Lower.lower_build` = operands, then `Check_field` (a fit w/o
-  result; left out where `always_fits`), then `Reverse_bytes` for `le`,
-  then core `Build` = reserve + writes + seal as ONE computation (also
-  one SSA instruction, so no pass can part it; `Core_check.build_fault`
-  = its shape, both checkers, invariant `Whole_build`); `Select.build` =
-  the only place that spells BUILD/BUILDR, PUT/PUT64, SEAL (constants in
-  scratch before the reserve). Refused by `Mono.build_refusal`: `Writers`,
-  `Runs_built` (`bytes`/`bits`/`pad` fields), `Build_too_long`. Tests:
-  `test_lower` "the order of a build", "builds refused"; `test_ssa`
-  whole builds; differential `Build_programs` (written, spec/bitsyntax
-  builds of integers, generated from seeds; the runner stops at every
-  fuel count) + `build_counts_hold`. A field out of range must beat a
+  Builds: `Lower.lower_build` = operands + sizes (`lower_size`, checked
+  `int` arithmetic), then `lower/build_plan.ml` (`Build_plan.plan`: the
+  checks field by field, the last sum = the length, then `Reverse_bytes`
+  for `le`), then core `Build` = reserve + writes + seal as ONE
+  computation (also one SSA instruction, so no pass can part it;
+  `Core_check.build_fault` = its shape, both checkers, invariant
+  `Whole_build`: a build of integers only has the constant sum as length,
+  any other a computed one the runtime proves). Fields: `Integer_bits`,
+  `Copied` (view leaves), `Zeros`. Order of faults: size `Bounds`, start
+  `Bounds`, end `Overflow` (= the checked addition, no test), value; whole
+  bytes = the reserve's own test, before its room, never compiled;
+  constant widths wait in `state.start.constant` until `settled` (before a
+  check that faults with `Bounds`). Trap: a size can be constant only here
+  (`let val n = 3`, an evaluated top-level `val`), so a constant that fails
+  its check compiles and faults; static = `build_segment.static_width`,
+  typing's.
+  `Select.build` = the only place that spells BUILD/BUILDR, PUT/PUT64,
+  PUTV, PUTZ, SEAL; copied views = scratch triples, first in the run, so
+  slot assignment lays the run over the view's own slots where it can
+  (`place_operands`); their owners are in the reserve's root map
+  (`Select.scratch_references`). A size's names are uses w/o an expression:
+  walk `Typed_tree_walk.build_size_vars` wherever variables are collected
+  (`Captures`, `Write_back`, `Eval`). Refused by `Mono.build_refusal`:
+  `Writers`, `Build_too_long` (every width static). Tests: `test_lower`
+  "the order of a build", "builds refused"; `test_ssa` whole builds;
+  `test_slots` the owner missing from the map; differential
+  `Build_programs` (written, runs, spec/bitsyntax, generated from seeds;
+  the runner stops at every fuel count and collects at every reserve) +
+  `build_counts_hold`, `run_build_counts_hold`. A failed check must beat a
   full region: only `checked_before_room` shows it, since agreement w/
   the evaluator lets an earlier RegionLimit pass.
   Refs (core `New_ref` / `Read_ref` / `Write_ref`, one leaf each, lowered

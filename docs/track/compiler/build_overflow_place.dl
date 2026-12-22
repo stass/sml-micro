@@ -1,0 +1,9 @@
+item(id: :build_overflow_place, title: "A build whose length passes int names a later field than the one that did", severity: :low) {
+  body(text: """
+    Build_plan adds the constant widths of a build where their sum is next read, so the Overflow of
+    an end beyond int is reported at that check or at the build, while the evaluator reports it at
+    the field that ends beyond int. In `<<_:pad(n), 1:u8, 1:u16, _:pad(m)>>` with n = 2147483640 the
+    stop names the last pad. The fault is the same. Fix: keep the span of the constant widths with
+    them, or say in the message that the length of the build does not fit int.
+  """).
+}

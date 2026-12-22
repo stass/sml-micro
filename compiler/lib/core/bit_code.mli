@@ -13,6 +13,9 @@ type builder
     in what it gives. *)
 val block : (builder -> Core_ir.operand list) -> Core_ir.block
 
+(** [built build] is the bindings [build] appends, and what it gives. *)
+val built : (builder -> 'a) -> Core_ir.binding list * 'a
+
 val append : builder -> Core_ir.binding list -> unit
 
 (** [map_bindings builder f]: each binding appended so far replaced by
@@ -87,6 +90,11 @@ val bitwise :
 val low_bits :
   _ cx -> builder -> Span.t -> from:Types.integer -> into:Types.integer -> Core_ir.operand ->
   Core_ir.operand
+
+(** The low [count] bytes of the operand in reverse order, zeros above
+    them. *)
+val reverse_bytes :
+  _ cx -> builder -> Span.t -> Types.integer -> count:int -> Core_ir.operand -> Core_ir.operand
 
 (** [power_of_two n] and [low_ones n]: 2 to the [n], and the value whose
     low [n] bits are set. *)

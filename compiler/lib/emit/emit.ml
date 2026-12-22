@@ -318,21 +318,26 @@ let result_slot cx (instruction : Ssa_ir.instruction) =
   in
   from 0 instruction.defined
 
+(* What says how many bytes an allocated object takes: the shape its step
+   names, or the build that makes it, where that fixes them. *)
+type object_bytes = Of_shape | Of_build of int option
+
 (* Where [operation] places the object it allocates, if it allocates
    one, and that object's bytes where the operation alone fixes them, as a
-   build does: [None] for an operation that allocates nothing. *)
+   build of a constant length does: [None] for an operation that allocates
+   nothing. *)
 let destination (operation : Ssa_ir.operation) :
-    (Core_ir.array_placement * int option) option =
+    (Core_ir.array_placement * object_bytes) option =
   match operation with
   | Compute
       ( Fn { placement; _ }
       | Construct { placement; _ }
       | New_ref { placement; _ }
       | New_zeroed_array { placement; _ } ) ->
-      Some (Core_ir.placed placement, None)
-  | Compute (New_array { placement; _ }) -> Some (placement, None)
-  | Compute (Build { placement; fields; string = _ }) ->
-      Some (Core_ir.placed placement, Some (Core_ir.build_object_bytes fields))
+      Some (Core_ir.placed placement, Of_shape)
+  | Compute (New_array { placement; _ }) -> Some (placement, Of_shape)
+  | Compute (Build build) ->
+      Some (Core_ir.placed build.placement, Of_build (Core_ir.build_object_bytes build))
   | Compute
       ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Read_ref _ | Write_ref _
@@ -372,12 +377,12 @@ let allocation_site cx ~at (operation : Ssa_ir.operation)
       "emission met an allocation whose opcode disagrees with its placement";
   let bytes =
     match (built, shape) with
-    | Some _, _ -> built
-    | None, Some (Allocated subject | Named subject) -> (
+    | Of_build bytes, _ -> bytes
+    | Of_shape, Some (Allocated subject | Named subject) -> (
         match (Layout.shape_of_id cx.shapes (shape_id cx subject)).description with
         | Bitmap words -> Some (Layout.object_bytes words)
         | Element _ | Named_array _ -> None)
-    | None, None -> Internal_error.at (Place.span at) "emission met an allocation naming no shape"
+    | Of_shape, None -> Internal_error.at (Place.span at) "emission met an allocation naming no shape"
   in
   { destination; bytes }
 

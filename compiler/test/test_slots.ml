@@ -1265,6 +1265,24 @@ let build_text =
   \  (case b of <<_:u8, z:u8>> => U8.toInt z | _ => 0) + !y end\n\
    fun main () = f (0w2, ref 1) + f (0w3, ref 3)\n"
 
+(* A heap build that copies a view no one reads after it. *)
+let copying_build_text =
+  "fun f (x : u8, a : bytes, y : int ref) =\n\
+  \  let val b = Bytes.buildHeap <<a:bytes, x:u8>> in\n\
+  \  (case b of <<_:u8, z:u8, _:bytes>> => U8.toInt z | _ => 0) + !y end\n\
+   fun main () = let val a = Bytes.buildHeap <<1:u8>> in f (0w2, a, ref 1) + f (0w3, a, ref 3) end\n"
+
+(* Leaves out of the root map of each step that collects the first of the
+   scratch words, the owner of the first view a build copies. *)
+let without_copied_owner func =
+  map_instructions
+    (fun (instruction : Slots_ir.instruction) ->
+      match instruction with
+      | Compute ({ step_roots = Some roots; scratch = Some { first; words = _ }; _ } as compute) ->
+          Compute { compute with step_roots = Some (List.filter (fun root -> root <> first) roots) }
+      | Compute _ | Call _ -> instruction)
+    func
+
 let change_step_roots change func =
   map_instructions
     (fun (instruction : Slots_ir.instruction) ->
@@ -1316,6 +1334,11 @@ let forbidden_elements =
       build_text,
       "f",
       change_step_roots (fun func -> without_slot (first_of func "y")) );
+    ( "a build's root map missing the owner of a view it copies",
+      Root_maps,
+      copying_build_text,
+      "f",
+      without_copied_owner );
     ( "a build's root map holding a field",
       Root_maps,
       build_text,

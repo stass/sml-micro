@@ -37,7 +37,7 @@ let operands span ~parameters (operation : Ssa_ir.operation) =
   | Convert { operand; _ } | Reverse_bytes { operand; _ } | Check_field { operand; _ } ->
       [ operand ]
   | Load_window { owner; offset; _ } -> [ owner; offset ]
-  | Build { fields; _ } -> List.map (fun (field : Core_ir.build_field) -> field.value) fields
+  | Build build -> Core_ir.build_operands build
   | Call _ | Call_value _ | Call_with_environment _ ->
       Select.window_operands (Option.get (Select.call_window operation))
   | Fn { captures; _ } -> captures

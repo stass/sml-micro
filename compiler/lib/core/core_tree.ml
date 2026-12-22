@@ -95,8 +95,7 @@ let own_uses (c : Core_ir.computation) =
       (callee, true) :: plain arguments
   | Construct { payload; constructor = _; placement = _ } -> plain payload
   | New_ref { contents; placement = _ } -> plain contents
-  | Build { fields; placement = _; string = _ } ->
-      plain (List.map (fun (field : Core_ir.build_field) -> field.value) fields)
+  | Build build -> plain (Core_ir.build_operands build)
   | Read_ref { ref; leaf = _ } -> plain [ ref ]
   | Write_ref { ref; value; leaf = _ } -> plain [ ref; value ]
   | New_array { length; initial; placement = _ } -> plain (length :: initial)

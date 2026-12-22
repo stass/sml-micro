@@ -672,13 +672,11 @@ let compute cx label (instruction : Ssa_ir.instruction) ~form (selection : Selec
   (* A step that collects runs once the parts are placed, as its
      instruction's first step: what it must keep is what lives across the
      instruction, what the steps read from their own slots, and the
-     references among the placed parts.  No scratch word is one. *)
+     references among the placed parts and the scratch words. *)
   let step_roots =
     if not (Select.collects selection) then None
-    else if not (Select.collects_first cx.layout selection) then
-      Internal_error.at span
-        "a step that collects is not its instruction's first step, or a scratch word is a \
-         reference"
+    else if not (Select.collects_first selection) then
+      Internal_error.at span "a step that collects is not its instruction's first step"
     else
       let placed =
         match (Select.placed_references cx.layout selection, Option.bind result (slot cx)) with
@@ -687,11 +685,17 @@ let compute cx label (instruction : Ssa_ir.instruction) ~form (selection : Selec
         | _ :: _, None ->
             Internal_error.at span "slot assignment placed no result of a step that collects"
       in
+      let loaded =
+        match scratch with
+        | Some { first; words = _ } ->
+            List.map (fun offset -> first + offset) (Select.scratch_references cx.layout selection)
+        | None -> []
+      in
       Some
         (List.sort_uniq Int.compare
            (reference_slots cx
               (Var_set.union across (Var_set.of_list (Select.step_values selection)))
-           @ placed))
+           @ placed @ loaded))
   in
   Compute
     {

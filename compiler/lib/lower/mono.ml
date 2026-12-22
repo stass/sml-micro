@@ -36,7 +36,6 @@
 
 type unsupported =
   | Writers
-  | Runs_built
   | Captured_polymorphic_value
 
 (* Mono reads every type through Types.revealed_view, which views an
@@ -588,9 +587,6 @@ let arity (binding : Typed_tree.function_binding) =
 
 let unsupported_text = function
   | Writers -> "a writer or a `Buffer.buildError` is not compiled yet"
-  | Runs_built ->
-      "a build with a `bytes`, `bits` or `pad` field is not compiled yet: only \
-       integer fields are"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
        does not stand in is not compiled yet"
@@ -1897,24 +1893,18 @@ let spread_node cx span ty =
 
 let build_refusal span (destination : _ Build_form.destination)
     (segments : _ Typed_tree.build_segment list) =
-  let run (segment : _ Typed_tree.build_segment) =
-    match segment.field_format with
-    | Bit_integer _ -> None
-    | Bit_run _ -> Some (Unsupported Runs_built, segment.field_format_span)
-  in
-  let width (segment : _ Typed_tree.build_segment) =
-    match segment.field_format with
-    | Bit_integer { width; signed = _; endian = _ } -> width
-    | Bit_run _ -> 0
-  in
   match destination with
   | Writer _ -> Some (Unsupported Writers, span)
   | Bytes_in _ | Bits_in _ | Bytes_heap -> (
-      match List.find_map run segments with
-      | Some _ as refusal -> refusal
-      | None ->
-          let bits = List.fold_left (fun bits segment -> bits + width segment) 0 segments in
-          if bits > Core_ir.string_bits_max then Some (Build_too_long { bits }, span) else None)
+      let add length (segment : _ Typed_tree.build_segment) =
+        match (length, segment.static_width) with
+        | Some length, Some width -> Some (length + width)
+        | (Some _ | None), (Some _ | None) -> None
+      in
+      match List.fold_left add (Some 0) segments with
+      | Some bits when bits > Core_ir.string_bits_max -> Some (Build_too_long { bits }, span)
+      | Some _ | None -> None)
+
 
 let rec walk_exp cx (exp : Typed_tree.exp) =
   let walk = List.iter (walk_exp cx) in

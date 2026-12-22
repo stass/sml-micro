@@ -1752,8 +1752,8 @@ and infer_builder cx env span ~whole_bytes segments =
         layout_lookup cx env name
   in
   (* A build has every value before it starts and makes its checks in
-     field order, so it does not read its schedule. *)
-  let (_ : Bit_layout_check.schedule) =
+     field order, so its schedule gives nothing but the static widths. *)
+  let schedule =
     accept_layout ~span
       (Bit_layout_check.check (Builder { whole_bytes }) ~lookup ~span segments)
   in
@@ -1774,7 +1774,7 @@ and infer_builder cx env span ~whole_bytes segments =
         fix_size left;
         fix_size right
   in
-  let segment (segment : Ast.exp Ast.segment) : pending_exp Typed_tree.build_segment =
+  let segment index (segment : Ast.exp Ast.segment) : pending_exp Typed_tree.build_segment =
     let operand_span = segment.term.span in
     let operand (e : Ast.exp) =
       let (e : pending_exp) = infer_exp cx env e in
@@ -1802,11 +1802,12 @@ and infer_builder cx env span ~whole_bytes segments =
     {
       operand;
       field_format = bit_format cx env [] segment.format.desc;
+      static_width = Bit_layout_check.static_width schedule index;
       operand_span;
       field_format_span = segment.format.span;
     }
   in
-  List.map segment segments
+  List.mapi segment segments
 
 (* A known function or a primitive named here takes the marks expected of
    it on its spine, unless [opened] is false: the definition of a

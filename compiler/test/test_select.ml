@@ -708,14 +708,29 @@ let additions () =
    and any other field from its value's own slots. *)
 let build_fields : Core_ir.build_field list =
   [
-    { value = var "x" (Integer U8); width = 4 };
-    { value = integer U8 5; width = 4 };
-    { value = var "w" (Integer U64); width = 40 };
-    { value = integer U8 5; width = 8 };
+    Integer_bits { value = var "x" (Integer U8); width = 4 };
+    Integer_bits { value = integer U8 5; width = 4 };
+    Integer_bits { value = var "w" (Integer U64); width = 40 };
+    Integer_bits { value = integer U8 5; width = 8 };
   ]
 
-let build placement string : Core_ir.computation =
-  Core_ir.build authority ~placement ~string ~fields:build_fields
+let build ?(length = integer I32 56) ?(fields = build_fields) placement string :
+    Core_ir.computation =
+  Core_ir.build authority ~placement ~string ~length ~fields
+
+(* A build with a copy of a view, made twice, between zeros and an
+   integer, of a computed length. *)
+let build_of_runs placement =
+  let view : Core_ir.build_field =
+    Copied { owner = var "o" Owner; offset = integer I32 0; length = var "l" (Integer I32) }
+  in
+  build ~length:(var "n" (Integer I32))
+    ~fields:
+      [
+        Integer_bits { value = integer U8 5; width = 8 }; view; Zeros (var "z" (Integer I32)); view;
+        Zeros (integer I32 128); Zeros (integer I32 3);
+      ]
+    placement Bytes_view
 
 let builds () =
   let check at field operand : Core_ir.computation = Check_field { at; field; operand } in
@@ -734,21 +749,30 @@ let builds () =
       (check U8 (unsigned 4) (integer U8 16), " / 16:1 / FITU@s0 4");
       (build (Core_ir.heap authority) Bytes_view, " / 56:1 5:1 / BUILD@s0 0, " ^ steps);
       (build (Core_ir.in_region authority region) Bits_view, " / 56:1 5:1 / BUILDR@s0 1, " ^ steps);
+      ( build_of_runs (Core_ir.heap authority),
+        " / o:1 0:1 l:1 5:1 128:1 0:1 / BUILD@n.0 0, PUT@s3 7, PUTV@s0 0, PUTZ@z.0 0, PUTV@s0 0, \
+         PUTZ@s4 0, PUT@s5 2, SEAL 0" );
     ]
 
-(* Only a selection's first step may collect, with no reference in its
-   scratch words, which no root map lists. *)
+(* Only a selection's first step may collect; the references among its
+   scratch words, the owners of the views a build copies, are listed. *)
+let offsets = Alcotest.list Alcotest.int
+
 let collecting () =
   match Select.computation layout (Compute (build (Core_ir.heap authority) Bytes_view)) with
   | By_convention -> Alcotest.fail "a build has no selection"
   | Selected t ->
       let first name expected t =
-        Alcotest.(check bool) name expected (Select.collects_first layout t)
+        Alcotest.(check bool) name expected (Select.collects_first t)
       in
       first "a build" true t;
       first "a step before the reserve" false { t with steps = List.hd (List.tl t.steps) :: t.steps };
-      first "a reference in a scratch word" false
-        { t with scratch = var "l" (Datatype list_type) :: t.scratch }
+      Alcotest.check offsets "no owner" [] (Select.scratch_references layout t);
+      match Select.computation layout (Compute (build_of_runs (Core_ir.heap authority))) with
+      | By_convention -> Alcotest.fail "a build has no selection"
+      | Selected t ->
+          first "a build of runs" true t;
+          Alcotest.check offsets "a view's owner" [ 0 ] (Select.scratch_references layout t)
 
 let () =
   Alcotest.run "select"

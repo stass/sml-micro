@@ -106,10 +106,12 @@ type shape = Allocated of Layout.subject | Named of Layout.subject
 
     A field's check is the one fit of its value, on the value's own slot,
     and writes nothing.  A build is its reserve (BUILD in the heap, BUILDR
-    in a region), one PUT or PUT64 a field and SEAL, which writes the view
-    at the result's place: the length and each constant field are loaded
-    into scratch words before the reserve, and any other field is read
-    from its own slots, so nothing stands between the steps.
+    in a region), one step a field and SEAL, which writes the view at the
+    result's place: PUT or PUT64 for an integer, PUTV for a copied view and
+    PUTZ for zeros, or for a constant few of them PUT or PUT64.  The three words of each copied view, and each constant
+    among the length and the fields, are put into scratch words before the
+    reserve, and any other operand is read from its own slots, so nothing
+    stands between the steps.
 
     [exchange] is the operand a commutative operation's steps read as B:
     [computation] in the form [Exchanged] has it as the
@@ -206,22 +208,26 @@ val reserved : t -> int option
     [collection_point] fact in the instruction table: the step may collect
     once [t]'s parts are placed, and reads its inputs from the result's
     place (a new array's ALLOCN, whose copied initial element must survive
-    the collection there); such a step is its selection's first and
-    no scratch word is a reference, which slot assignment holds it to
-    ([collects_first]).  Its root map is then the references live
-    across the instruction and the reference words of the parts
-    ([placed_references]). *)
+    the collection there; a build's reserve, whose copies read the owner
+    of each view after it); such a step is its selection's first, which
+    slot assignment holds it to ([collects_first]).  Its root map is then
+    the references live across the instruction and the reference words of
+    the parts ([placed_references]) and of the scratch words
+    ([scratch_references]). *)
 val collects : t -> bool
 
-(** [collects_first layout t]: of [t]'s steps the first alone may collect,
-    and no scratch word is a reference, so the collection meets every
-    reference [t] reads in a slot its root map lists. *)
-val collects_first : Layout.t -> t -> bool
+(** [collects_first t]: of [t]'s steps the first alone may collect, so the
+    collection meets every reference [t] reads where [t]'s moves put it. *)
+val collects_first : t -> bool
 
 (** [placed_references layout t] is the offsets, from the result's first
     word, of the reference words [t]'s parts put at the result's place,
     ascending. *)
 val placed_references : Layout.t -> t -> int list
+
+(** [scratch_references layout t] is the offsets, from the first scratch
+    word, of the reference words among them, ascending. *)
+val scratch_references : Layout.t -> t -> int list
 
 (** The scratch words [t] loads: the words of its [scratch] operands. *)
 val scratch_words : Layout.t -> t -> int

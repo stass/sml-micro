@@ -173,9 +173,10 @@ plan whose features it needs, or what it waits on, until it is ported:
 Bit patterns in `case` and the `parse` form compile; a build with bit
 syntax does not, other than a top-level value that is made when the program
 is built. So the telemetry parse is ready, over frames that are top-level
-values. Of the tuning programs, `ethernet-udp` still waits on M7 for the
-packets it builds, its parsing half compiles, and `frame-decoder` never
-waited: it reads arrays of bytes.
+values. Of the tuning programs, `ethernet-udp` waits on nothing: what it
+parses and what it builds both compile, and the program and its C twin are
+still to be written. `frame-decoder` never waited: it reads arrays of
+bytes.
 
 ## Tier 1: Are We Fast Yet
 

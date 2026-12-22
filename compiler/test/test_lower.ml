@@ -1099,8 +1099,8 @@ let build_order () =
   Alcotest.(check (list string))
     "checks, reversals, build"
     [
-      "check@u16 u12 b.6"; "check@i64 i40 d.7"; "reverse@u64 5 t.8";
-      "build bytes (a.5:8, b.6:12, 5:u8:4, t.9:40)";
+      "check@u16 u12 b.6"; "check@i64 i40 d.7"; "reverse@u64 5 bits.8";
+      "build bytes of 64:int (a.5:8, b.6:12, 5:u8:4, bits.9:40)";
     ]
     (build_lines ~call:"f (0w1, 0w2, 3)"
        "fun f (a : u8, b : u16, d : i64) = Bytes.buildHeap <<a:u8, b:u12, 5:u4, d:i40le>>\n")
@@ -1108,18 +1108,16 @@ let build_order () =
 (* What is not compiled yet, each at what it cannot do, and a build of
    more bits than a string holds. *)
 let build_refusals () =
-  let runs =
-    "a build with a `bytes`, `bits` or `pad` field is not compiled yet: only integer fields are"
-  in
-  let refused ~column body expected =
-    check_refusal ~basis:true ~call:"f (Bytes.buildHeap <<1:u8>>, 1)"
-      ("fun f (b : bytes, n : int) = " ^ body ^ "\n")
-      ~line:1 ~column
-      (expected ^ "; instantiation path: main.0 -> f.1 (used at test.sml:2:15)")
-  in
-  refused ~column:50 "Bytes.buildHeap <<b:bytes>>" runs;
-  refused ~column:56 "Bytes.buildHeap <<1:u8, b:bytes(n)>>" runs;
-  refused ~column:50 "Bytes.buildHeap <<_:pad(8)>>" runs;
+  check_refusal ~basis:true ~call:"f 0w1"
+    (Printf.sprintf
+       "val words : int = 1024\nfun f (x : u8) = Bytes.buildHeap <<x:u8, _:pad(words * %d)>>\n"
+       (Core_ir.string_bits_max / 1024 + 1))
+    ~line:2 ~column:18
+    (Printf.sprintf
+       "this build makes a value of %d bits, more than the %d a `bytes` or `bits` value holds; \
+        instantiation path: main.0 -> f.1 (used at test.sml:3:15)"
+       (8 + (1024 * (Core_ir.string_bits_max / 1024 + 1)))
+       Core_ir.string_bits_max);
   (* A source of so many fields takes a minute to type. *)
   let position : Span.position = { line = 1; column = 1 } in
   let span : Span.t = { file = Source_text.path "test.sml"; start = position; stop = position } in
@@ -1127,6 +1125,7 @@ let build_refusals () =
     {
       operand = Build_literal { negative = false; magnitude = 0L };
       field_format = Bit_integer { signed = false; width = 64; endian = Big_endian };
+      static_width = Some 64;
       operand_span = span;
       field_format_span = span;
     }

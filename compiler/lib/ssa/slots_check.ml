@@ -110,7 +110,7 @@ let operands ~parameters (operation : Ssa_ir.operation) =
   | Convert { operand; _ } | Reverse_bytes { operand; _ } | Check_field { operand; _ } ->
       [ operand ]
   | Load_window { owner; offset; _ } -> [ owner; offset ]
-  | Build { fields; _ } -> List.map (fun (field : Core_ir.build_field) -> field.value) fields
+  | Build build -> Core_ir.build_operands build
   | Call { arguments; _ } -> arguments
   | Call_value { callee; arguments; _ } -> callee :: arguments
   | Call_with_environment { environment; arguments; _ } -> environment :: arguments
@@ -954,15 +954,13 @@ let same_map fx what expected found =
    references live across the instruction or read by the steps from their
    own slots, and the reference words of the parts at the result's place.
    The result's own slots hold the parts then, not its value. *)
-let step_map fx label index (instruction : Ssa_ir.instruction) selection =
+let step_map fx label index (instruction : Ssa_ir.instruction) selection
+    (scratch : Slots_ir.scratch option) =
   let across =
     Var_set.diff fx.before.(label).(index + 1) (Var_set.of_list instruction.defined)
   in
-  if not (Select.collects_first fx.layout selection) then
-    failf fx Root_maps
-      "instruction %d of block %d collects in a step after its first, or keeps a reference in \
-       a scratch word"
-      index label;
+  if not (Select.collects_first selection) then
+    failf fx Root_maps "instruction %d of block %d collects in a step after its first" index label;
   let placed =
     match
       ( Select.placed_references fx.layout selection,
@@ -975,9 +973,15 @@ let step_map fx label index (instruction : Ssa_ir.instruction) selection =
           "instruction %d of block %d collects in a step but has no one placed result" index
           label
   in
+  let loaded =
+    match scratch with
+    | Some { first; words = _ } ->
+        List.map (fun offset -> first + offset) (Select.scratch_references fx.layout selection)
+    | None -> []
+  in
   List.sort_uniq Int.compare
     (reference_slots fx (Var_set.union across (Var_set.of_list (Select.step_values selection)))
-    @ placed)
+    @ placed @ loaded)
 
 let root_maps fx =
   iter_instructions fx (fun label index instruction (slots : Slots_ir.instruction) ->
@@ -992,9 +996,9 @@ let root_maps fx =
         | Selected _ | By_convention -> None
       in
       match (slots, collects) with
-      | Compute { step_roots = Some roots; _ }, Some selection ->
+      | Compute { step_roots = Some roots; scratch; _ }, Some selection ->
           same_map fx ("the collecting step of " ^ what)
-            (step_map fx label index instruction selection)
+            (step_map fx label index instruction selection scratch)
             roots
       | Compute { step_roots = None; _ }, Some _ ->
           failf fx Root_maps "%s collects in a step but has no root map for it" what

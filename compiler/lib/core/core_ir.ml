@@ -93,9 +93,17 @@ type new_zeroed_array = { placement : placement; length : operand; element : Cor
 
 type view_type = Bytes_view | Bits_view
 
-type build_field = { value : operand; width : int }
+type build_field =
+  | Integer_bits of { value : operand; width : int }
+  | Copied of { owner : operand; offset : operand; length : operand }
+  | Zeros of operand
 
-type build = { placement : placement; string : view_type; fields : build_field list }
+type build = {
+  placement : placement;
+  string : view_type;
+  length : operand;
+  fields : build_field list;
+}
 
 (* [body] labels both a rule's block and a region block's. *)
 [@@@warning "-duplicate-definitions"]
@@ -266,21 +274,35 @@ let new_array (_ : Core_name.authority) ~placement ~length ~initial =
 let new_zeroed_array (_ : Core_name.authority) ~placement ~length ~element =
   New_zeroed_array { placement; length; element }
 
-let build (_ : Core_name.authority) ~placement ~string ~fields =
-  Build { placement; string; fields }
+let build (_ : Core_name.authority) ~placement ~string ~length ~fields =
+  Build { placement; string; length; fields }
 
 let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
 
-let build_bits (fields : build_field list) =
-  List.fold_left (fun bits field -> bits + field.width) 0 fields
+let build_operands { length; fields; placement = _; string = _ } =
+  let field = function
+    | Integer_bits { value; width = _ } -> [ value ]
+    | Copied { owner; offset; length } -> [ owner; offset; length ]
+    | Zeros count -> [ count ]
+  in
+  length :: List.concat_map field fields
 
 let string_bits_max = 8 * Image.element_payload_bytes
 
 (* The payload is a count word and the bits in whole words. *)
-let build_object_bytes fields =
-  let word_bits = 8 * Image.word_bytes in
-  let words = 1 + ((build_bits fields + word_bits - 1) / word_bits) in
-  (Image.object_header_words + words) * Image.word_bytes
+let constant_integer = function
+  | Constant (Integer { value; integer = _ }) -> Exact.to_small_int value
+  | Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) | Var _ -> None
+
+let build_object_bytes (build : build) =
+  let bytes bits =
+    let word_bits = 8 * Image.word_bytes in
+    let words = 1 + ((bits + word_bits - 1) / word_bits) in
+    (Image.object_header_words + words) * Image.word_bytes
+  in
+  match constant_integer build.length with
+  | Some bits when bits >= 0 && bits <= string_bits_max -> Some (bytes bits)
+  | Some _ | None -> None
 
 let region_block (_ : Core_name.authority) ~region ~limit ~body =
   Region_block { region; limit; body }
@@ -473,9 +495,14 @@ let map_operands f computation =
   | Reverse_bytes { at; count; operand } ->
       Reverse_bytes { at; count; operand = f operand }
   | Check_field { at; field; operand } -> Check_field { at; field; operand = f operand }
-  | Build { placement; string; fields } ->
-      let field { value; width } = { value = f value; width } in
-      Build { placement; string; fields = List.map field fields }
+  | Build { placement; string; length; fields } ->
+      let field = function
+        | Integer_bits { value; width } -> Integer_bits { value = f value; width }
+        | Copied { owner; offset; length } ->
+            Copied { owner = f owner; offset = f offset; length = f length }
+        | Zeros count -> Zeros (f count)
+      in
+      Build { placement; string; length = f length; fields = List.map field fields }
   | Match { subjects; rules } ->
       let subjects = fs subjects in
       let rule { patterns; guard; body } =
@@ -513,7 +540,7 @@ let rec renamed_in ~from ~into block =
           match p with Placed p -> Placed (placement p) | Checked r -> Checked (region r)
         in
         New_array { placement; length; initial }
-    | Build { placement = p; string; fields } -> Build { placement = placement p; string; fields }
+    | Build ({ placement = p; _ } as build) -> Build { build with placement = placement p }
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
     | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Match _ | Decide _

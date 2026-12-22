@@ -1,5 +1,4 @@
-(** Build_programs: programs that build byte and bit strings of integer
-    fields of constant width, for the differential test, which runs each
+(** Build_programs: programs that build byte and bit strings, for the differential test, which runs each
     on the evaluator and, compiled, on the runtime and compares what
     [main] gives: an [int] that digests every bit built, or a fault. *)
 
@@ -15,19 +14,35 @@ type program = { name : string; text : string; outcome : outcome }
     that is copied. *)
 val written_programs : program list
 
-(** Builds whose field is out of its range and whose region has no room,
-    each by its name: the run faults with Overflow, never RegionLimit. *)
-val checked_before_room : (string * string) list
+(** Builds with [bytes], [bits] and [pad] fields and computed sizes:
+    copies at every byte phase and longer than a chunk, empty ones, sources
+    in the heap and in regions, sizes of every kind, the telemetry frame
+    through its match and its parse, each check that fails alone, and pairs
+    of failing checks in both orders. *)
+val run_programs : program list
+
+(** Builds that pass their checks and find no room, each with its fault:
+    the runtime's own stops, which the evaluator does not have. *)
+val past_their_room : (Isa.fault * string * string) list
+
+(** Builds that fail a check and whose destination has no room either, each
+    with the check's fault: the run gives it, never the destination's. *)
+val checked_before_room : (Isa.fault * string * string) list
 
 (** The first of those with its field in range: RegionLimit. *)
 val past_its_region : string
 
 (** [spec_programs text]: the builds of the bit-syntax specification's
-    cases, the records of [text] (bit_vectors.txt), whose fields are all
-    integers and whose destination is a region or the heap. *)
+    cases, the records of [text] (bit_vectors.txt), whose destination is a
+    region or the heap. *)
 val spec_programs : string -> program list
 
 (** Builds drawn from fixed seeds: one to five fields of any width,
     signedness and byte order, their operands at the edges of their
     ranges, one past them or anywhere between. *)
 val generated_programs : program list
+
+(** Builds drawn from fixed seeds: one to six fields, of integers, copies
+    of any bits of one source and zeros, their sizes computed; a size, a
+    max, a start or the whole length is sometimes wrong. *)
+val generated_run_programs : program list

@@ -8,10 +8,14 @@
 (* The bindings of the block being built, last first. *)
 type builder = { mutable rev_bindings : Core_ir.binding list }
 
-let block build : Core_ir.block =
+let built build =
   let builder = { rev_bindings = [] } in
-  let result = build builder in
-  { bindings = List.rev builder.rev_bindings; result }
+  let given = build builder in
+  (List.rev builder.rev_bindings, given)
+
+let block build : Core_ir.block =
+  let bindings, result = built build in
+  { bindings; result }
 
 let append builder bindings =
   builder.rev_bindings <- List.rev_append bindings builder.rev_bindings

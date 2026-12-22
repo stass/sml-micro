@@ -65,10 +65,13 @@ type 'exp build_term =
   | Build_zeros  (** [_], the term of a [pad] field, which writes zeros *)
 
 (** A segment of a build.  A size names variables in scope; its literals
-    are [int] values and a [max] the value of its constant. *)
+    are [int] values and a [max] the value of its constant.
+    [static_width] is the field's width in bits where the layout alone
+    fixes it. *)
 type 'exp build_segment = {
   operand : 'exp build_term;
   field_format : Bit_pattern.format;
+  static_width : int option;
   operand_span : Span.t;
   field_format_span : Span.t;
 }

@@ -8,6 +8,10 @@
     bits and a view by a digest of its bits.  Every subject is a top-level
     value or a view a program cuts from one. *)
 
+(** [byte_string name hex]: the source of a top-level [val name] of the
+    bytes [hex] writes, two digits each. *)
+val byte_string : string -> string -> string
+
 (** The source of the functions that digest a [bytes] value
     ([digest_bytes (b, h)]), a [bits] value ([digest_bits (b, h)]) and a
     [u64] ([mix (h, v)]) into the [int] [h], and a list of results. *)

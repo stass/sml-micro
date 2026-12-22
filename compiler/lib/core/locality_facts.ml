@@ -584,7 +584,7 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
                 | _ :: _ -> List.iter (fun from -> emit st (Flow { from; to_ = id })) fields)
           end)
         defined
-  | Build { placement; string = _; fields = _ } ->
+  | Build { placement; string = _; length = _; fields = _ } ->
       (* The object holds bits alone, and only its owner leaf borrows. *)
       List.iter
         (fun v ->

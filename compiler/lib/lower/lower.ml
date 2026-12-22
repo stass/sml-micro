@@ -967,25 +967,6 @@ let code_of cx var =
 (* The name of a value the source gives none. *)
 let unnamed = "t"
 
-(* A field of a build once its operand is evaluated: the operand and its
-   type, and where a fault of its check is reported. *)
-type evaluated_field = {
-  value : Core_ir.operand;
-  at : Types.integer;
-  field : Types.integer_form;
-  endian : Ast.endian;
-  at_span : Span.t;
-}
-
-(* Whether [value], of type [at], is a value of [field] whatever the
-   program computes: a constant the field holds, or any value of a type
-   whose values it all holds. *)
-let always_fits (value : Core_ir.operand) at field =
-  match value with
-  | Constant (Integer { value; integer = _ }) -> Integer_arithmetic.form_fits field value
-  | Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) | Var _ ->
-      Integer_arithmetic.form_holds ~source:(Types.integer_form at) ~target:field
-
 (* The operands of [exp], bound in [builder]; [name] is the name the source
    binds its value to, if it does. *)
 let rec lower_exp ?name:written cx builder (exp : Typed_tree.exp) :
@@ -1128,10 +1109,10 @@ let rec lower_exp ?name:written cx builder (exp : Typed_tree.exp) :
         (lower_parse cx subject layout ~on_done:(used, on_done) ~on_need:(need, on_need)
            ~on_bad:(offset, reason, on_bad))
 
-(* A build of integer fields.  The destination and then each field's
-   operand are evaluated; then each field is checked in source order; then
-   each little-endian field is reversed; and last stands the build itself,
-   one computation, which no later pass can part. *)
+(* A build.  The destination and then each field's operand and size are
+   evaluated in source order; then come the checks and the reversals of
+   Build_plan; and last stands the build itself, one computation, which no
+   later pass can part. *)
 and lower_build ~name cx builder (exp : Typed_tree.exp)
     (destination : _ Build_form.destination) segments =
   let placement, (string : Core_ir.view_type) =
@@ -1147,64 +1128,113 @@ and lower_build ~name cx builder (exp : Typed_tree.exp)
     | Bytes_heap -> (Core_ir.heap cx.state.authority, Bytes_view)
     | Writer _ -> Internal_error.at exp.span "an append, which monomorphization refuses"
   in
-  let in_order f items = List.rev (List.fold_left (fun found item -> f item :: found) [] items) in
-  let fields = in_order (lower_build_field cx builder) segments in
-  List.iter
-    (fun { value; at; field; endian = _; at_span } ->
-      if not (always_fits value at field) then
-        ignore (define cx builder unnamed at_span [] (Check_field { at; field; operand = value })))
-    fields;
-  let written { value; at; field = { bits; signed = _ }; endian; at_span } : Core_ir.build_field =
-    match endian with
-    | Little_endian when bits > 8 ->
-        { value = byte_reversed cx builder at_span ~at ~count:(bits / 8) value; width = bits }
-    | Big_endian | Little_endian -> { value; width = bits }
+  let fields =
+    List.rev
+      (List.fold_left
+         (fun fields segment -> lower_build_field cx builder segment :: fields)
+         [] segments)
   in
-  let fields = in_order written fields in
+  let checks, length, fields = Build_plan.plan cx.state.names ~span:exp.span fields in
+  List.iter (emit builder) checks;
   define cx builder name exp.span Core_ir.view_leaves
-    (Core_ir.build cx.state.authority ~placement ~string ~fields)
+    (Core_ir.build cx.state.authority ~placement ~string ~length ~fields)
 
-(* The field [segment] of a build, its operand evaluated: of the type
-   typing gives the field's values.  A literal is a value of its field, as
-   typing holds it to. *)
-and lower_build_field cx builder (segment : _ Typed_tree.build_segment) =
-  let at_span = segment.operand_span in
-  match segment.field_format with
-  | Bit_run _ -> Internal_error.at at_span "a run in a build, which monomorphization refuses"
-  | Bit_integer { signed; width; endian } ->
-      let at = Bit_layout_check.field_integer ~signed ~width in
-      let value =
-        match segment.operand with
-        | Build_literal { negative; magnitude } ->
-            let unsigned = Exact.of_unsigned_int64 magnitude in
-            integer_constant at (if negative then Exact.negate unsigned else unsigned)
-        | Build_operand operand -> (
-            match lower_exp cx builder operand with
-            | [ value ] -> value
-            | [] | _ :: _ :: _ ->
-                Internal_error.at at_span "an integer field's operand of another count of leaves")
-        | Build_zeros -> Internal_error.at at_span "an integer field with no operand"
+(* The field [segment] of a build, its operand and then its size
+   evaluated.  An integer operand is of the type typing gives the field's
+   values, and a literal is a value of its field, as typing holds it to. *)
+and lower_build_field cx builder (segment : _ Typed_tree.build_segment) : Build_plan.field =
+  let term_span = segment.operand_span and format_span = segment.field_format_span in
+  let mismatch () =
+    Internal_error.at term_span "a field of a build whose operand does not fit its format"
+  in
+  let term : Build_plan.term =
+    match segment.field_format with
+    | Bit_integer { signed; width; endian } ->
+        let at = Bit_layout_check.field_integer ~signed ~width in
+        let value =
+          match segment.operand with
+          | Build_literal { negative; magnitude } ->
+              let unsigned = Exact.of_unsigned_int64 magnitude in
+              integer_constant at (if negative then Exact.negate unsigned else unsigned)
+          | Build_operand operand -> (
+              match lower_exp cx builder operand with
+              | [ value ] -> value
+              | [] | _ :: _ :: _ -> mismatch ())
+          | Build_zeros -> mismatch ()
+        in
+        Integer { value; at; field = { bits = width; signed }; endian }
+    | Bit_run { run; size; max } ->
+        let view =
+          match segment.operand with
+          | Build_operand operand -> (
+              match lower_exp cx builder operand with
+              | [ owner; offset; length ] -> Some (owner, offset, length)
+              | [] | [ _ ] | [ _; _ ] | _ :: _ :: _ :: _ :: _ -> mismatch ())
+          | Build_zeros -> None
+          | Build_literal _ -> mismatch ()
+        in
+        let size = Option.map (lower_size cx builder format_span) size in
+        Run { run; size; max; view }
+  in
+  { term; term_span; format_span }
+
+(* The value of a size of a build, an [int]: a constant where every name
+   it reads is one, or the checked arithmetic of [int], each name's value
+   converted to it, in the order they are written. *)
+and lower_size cx builder span (size : Bit_pattern.size) : Core_ir.operand =
+  let constant var =
+    match Var_map.find_opt var cx.state.values with
+    | Some (Value.Integer value) -> Some value
+    | Some
+        ( Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _ | Array _ | Vector _
+        | Function _ | Region _ | Bit_string _ )
+    | None ->
+        None
+  in
+  match Build_plan.constant_size ~constant size with
+  | Some value -> integer_constant I32 value
+  | None -> (
+      let one = function
+        | [ operand ] -> operand
+        | [] | _ :: _ :: _ -> Internal_error.at span "a size of other than one leaf"
       in
-      { value; at; field = { bits = width; signed }; endian; at_span }
-
-(* The low [count] bytes of [value], an integer of type [at], in reverse
-   order: the reversal reads an unsigned word or pair, whose low bytes are
-   the value's. *)
-and byte_reversed cx builder span ~at ~count value =
-  let word = Core_ir.window_integer (8 * count) in
-  let one = function
-    | [ operand ] -> operand
-    | [] | _ :: _ :: _ -> Internal_error.at span "a computation of one leaf defines another count"
-  in
-  let define computation = one (define cx builder unnamed span [ Integer word ] computation) in
-  let low =
-    if at = word then value
-    else
-      define
-        (Convert
-           { from = Integer at; into = Integer word; misfit = Keep_low_bits; operand = value })
-  in
-  define (Reverse_bytes { at = word; count; operand = low })
+      match size with
+      | Literal value -> integer_constant I32 value
+      | Name var -> (
+          let operand =
+            match constant var with
+            (* A constant outside [int], whose conversion faults. *)
+            | Some value ->
+                let negative = Exact.compare value Exact.zero < 0 in
+                integer_constant (if negative then I64 else U64) value
+            | None -> one (lower_var cx { desc = Var var; ty = Initial.int; span } var)
+          in
+          let from : Core_type.leaf =
+            match operand with
+            | Var var -> Core_name.var_type var
+            | Constant (Integer { integer; value = _ }) -> Integer integer
+            | Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) ->
+                Internal_error.at span "a size's name of no integer"
+          in
+          if Core_type.equal from (Integer I32) then operand
+          else
+            one
+              (define cx builder unnamed span [ Integer I32 ]
+                 (Convert { from; into = Integer I32; misfit = Fault_overflow; operand })))
+      | Operation { operator; left; right } ->
+          let left = lower_size cx builder span left in
+          let right = lower_size cx builder span right in
+          let operation : Infix.arithmetic =
+            match operator with
+            | Size_add -> Add
+            | Size_sub -> Subtract
+            | Size_mul -> Multiply
+            | Size_div -> Floor_divide
+            | Size_mod -> Floor_modulo
+          in
+          one
+            (define cx builder unnamed span [ Integer I32 ]
+               (Operation { operation = Arithmetic operation; at = Integer I32; left; right })))
 
 (* Each of [exps] in order, the operands of each. *)
 and lower_each cx builder exps =

@@ -163,11 +163,11 @@ val operand_and_result_types :
   Core_ir.computation ->
   (Core_type.leaf list * Core_type.leaf list, string) result option
 
-(** [build_fault ~value_types build]: what keeps [build], whose fields'
-    values are of [value_types], from making a whole value, if anything:
-    the one statement of a build's shape ([Whole_build]), which this
-    checker and Ssa_check both judge by. *)
-val build_fault : value_types:Core_type.leaf list -> Core_ir.build -> string option
+(** [build_fault ~type_of build]: what keeps [build], whose operands are of
+    the types [type_of] gives, from making a whole value, if anything the
+    build alone shows: the one statement of a build's shape
+    ([Whole_build]), which this checker and Ssa_check both judge by. *)
+val build_fault : type_of:(Core_ir.operand -> Core_type.leaf) -> Core_ir.build -> string option
 
 (** [held_leaf ref leaf]: the type of the leaf at [leaf] of what a ref of
     type [ref] holds, or what is wrong where [ref] is not a ref holding

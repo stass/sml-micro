@@ -543,30 +543,68 @@ let field_width_fault width =
   if width >= 1 && width <= 64 then None
   else Some (Printf.sprintf "an integer field of %d bits" width)
 
-let build_fault ~value_types (build : Core_ir.build) =
-  let field_fault (value : Core_type.leaf) (field : Core_ir.build_field) =
-    match (field_width_fault field.width, value) with
+let build_fault ~type_of (build : Core_ir.build) =
+  let of_type what expected operand =
+    let found = type_of operand in
+    if Core_type.equal found expected then None
+    else
+      Some
+        (Printf.sprintf "%s of type %s where %s is expected" what (Core_type.text found)
+           (Core_type.text expected))
+  in
+  let integer_fault value width =
+    match (field_width_fault width, type_of value) with
     | (Some _ as fault), _ -> fault
-    | None, Integer integer ->
+    | None, Core_type.Integer integer ->
         let form = Types.integer_form integer in
         let held = if form.bits <= Isa.slot_bits then Isa.slot_bits else 2 * Isa.slot_bits in
-        if field.width <= held then None
+        if width <= held then None
         else
           Some
-            (Printf.sprintf "a field of %d bits of a value of type %s" field.width
+            (Printf.sprintf "a field of %d bits of a value of type %s" width
                (Types.integer_name integer))
-    | None, (Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _)
-      ->
-        Some ("a field of a value of type " ^ Core_type.text value)
+    | ( None,
+        ((Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _) as
+         found) ) ->
+        Some ("a field of a value of type " ^ Core_type.text found)
   in
-  let bits = Core_ir.build_bits build.fields in
-  match List.find_map Fun.id (List.map2 field_fault value_types build.fields) with
+  let field_fault : Core_ir.build_field -> string option = function
+    | Integer_bits { value; width } -> integer_fault value width
+    | Copied { owner; offset; length } ->
+        List.find_map Fun.id
+          (List.map2 (of_type "a leaf of a copied view") Core_ir.view_leaves
+             [ owner; offset; length ])
+    | Zeros count -> of_type "a count of zeros" (Integer I32) count
+  in
+  (* The sum of the widths, where every field is an integer's.  Beside a
+     copy or zeros the length may be computed, or a constant that a failed
+     check before the build keeps from being used. *)
+  let whole =
+    List.fold_left
+      (fun bits (field : Core_ir.build_field) ->
+        match (bits, field) with
+        | Some bits, Integer_bits { width; value = _ } -> Some (bits + width)
+        | None, _ | Some _, (Copied _ | Zeros _) -> None)
+      (Some 0) build.fields
+  in
+  let length_fault () =
+    match (of_type "a length" (Integer I32) build.length, whole) with
+    | (Some _ as fault), _ -> fault
+    | None, None -> None
+    | None, Some bits when Core_ir.constant_integer build.length <> Some bits ->
+        Some (Printf.sprintf "a length that is not the constant %d of its fields" bits)
+    | None, Some bits ->
+        if build.string = Bytes_view && bits mod 8 <> 0 then
+          Some (Printf.sprintf "a bytes value of %d bits" bits)
+        else if bits > Core_ir.string_bits_max then
+          Some
+            (Printf.sprintf "a value of %d bits, above the limit of %d" bits
+               Core_ir.string_bits_max)
+        else None
+  in
+  match List.find_map field_fault build.fields with
   | Some _ as fault -> fault
-  | None when build.string = Bytes_view && bits mod 8 <> 0 ->
-      Some (Printf.sprintf "a bytes value of %d bits" bits)
-  | None when bits > Core_ir.string_bits_max ->
-      Some (Printf.sprintf "a value of %d bits, above the limit of %d" bits Core_ir.string_bits_max)
-  | None -> None
+  | None -> length_fault ()
 
 (* [scalar_signature ~nullary computation]: for an operation, an integer
    operation, a conversion, a window load, a byte reversal or a field's
@@ -859,8 +897,7 @@ and check_computation cx scope span ~result_types
       check_scalar cx scope span ~result_types computation [ operand ]
   | Build build -> (
       check_placement scope span ~what:"the build" build.placement;
-      let value (field : Core_ir.build_field) = operand_type cx scope span field.value in
-      match build_fault ~value_types:(List.map value build.fields) build with
+      match build_fault ~type_of:(operand_type cx scope span) build with
       | Some what -> fail Whole_build span what
       | None -> check_gives span ~result_types Core_ir.view_leaves)
   | Load_window { owner; offset; width = _; displacement = _ } ->

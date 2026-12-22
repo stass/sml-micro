@@ -3712,7 +3712,7 @@ let bit_programs_agree runner ~vectors ~telemetry =
     @ parses);
   Printf.printf
     "differential: bit matches agree: %d written, %d layouts of the bit-syntax inputs, %d \
-     telemetry frames as %d subjects with their prefixes\n"
+     telemetry frames as %d subjects with their prefixes\n%!"
     (List.length Bit_programs.written_programs)
     (List.length spec) frames subjects
 
@@ -3747,15 +3747,17 @@ let build_programs_hold runner ~vectors =
   in
   let spec = Build_programs.spec_programs (In_channel.with_open_bin vectors In_channel.input_all) in
   if spec = [] then failed "the builds of the bit-syntax specification" "none is read";
-  List.iter agree (Build_programs.written_programs @ spec @ Build_programs.generated_programs);
-  List.iter (faults Overflow) Build_programs.checked_before_room;
+  let written = Build_programs.written_programs @ Build_programs.run_programs in
+  let generated = Build_programs.generated_programs @ Build_programs.generated_run_programs in
+  List.iter agree (written @ spec @ generated);
   faults Region_limit ("a build past its region's limit", Build_programs.past_its_region);
+  List.iter
+    (fun (fault, name, text) -> faults fault (name, text))
+    (Build_programs.checked_before_room @ Build_programs.past_their_room);
   Printf.printf
     "differential: builds agree: %d written, %d of the bit-syntax specification, %d generated; \
-     %d checked before their room\n"
-    (List.length Build_programs.written_programs)
-    (List.length spec)
-    (List.length Build_programs.generated_programs)
+     %d checked before their room\n%!"
+    (List.length written) (List.length spec) (List.length generated)
     (List.length Build_programs.checked_before_room)
 
 (* The programs of String_programs: each gives what its writer states, a
@@ -4803,6 +4805,53 @@ let string_counts_hold runner =
      val texts = [\"PULL\"]\n\
      fun main () = case texts of s :: _ => f s | [] => 9\n"
 
+(* The work of a build of a frame: a header, a payload of a computed size,
+   zeros of a computed size and a little-endian checksum, counted as that
+   of ten more turns of a loop.  A turn makes one reserve, one seal and no
+   other allocation; four writes of integers, one copy of the payload, a
+   chunk for its 5 bytes, and one step for the zeros.  Its 31 steps are
+   those 8; 3 tests of the sizes and the load of a max; a load of 8 and the
+   multiplication by it; the constant widths before the payload, one
+   addition, and the test of the payload's length; the sum of the two
+   computed widths; the constant width before the checksum, one addition,
+   and the 3 steps of the test that it starts on a byte; one more addition
+   for the length; the reversal, with a copy; the 4 of its region and the 3
+   of its loop.  None copies the three words of the payload's view, which
+   the build reads where they lie. *)
+let run_build_counts_hold runner =
+  let run turns =
+    let text =
+      Printf.sprintf
+        "fun put (r : region, a : u8, c : u16, d : bytes, n : int, z : int) =\n\
+        \  Bytes.buildIn (r, <<a:u8, c:u16, d:bytes(n max 512), _:pad(z), a:u8, c:u16le>>)\n\
+         fun go (k : int, a : u8, c : u16, d : bytes, n : int, z : int) = if k = 0 then 0 else\n\
+        \  (region r limit 64 in let val b = put (r, a, c, d, n, z) in 0 end end;\n\
+        \   go (k - 1, a, c, d, n, z))\n\
+         fun main () = let val x : u8 ref = ref 0w5 val y : u16 ref = ref 0w6\n\
+        \  val n = ref 5 val z = ref 16\n\
+        \  in go (%d, !x, !y, Bytes.buildHeap <<(!y):u16, 7:u24>>, !n, !z) end\n"
+        turns
+    in
+    let compiled, started, _, _ = counted_run runner Driver.chosen ~what:"build of runs" text in
+    let of_opcodes opcodes = started_of opcodes compiled started in
+    [
+      of_opcodes [ Opcode_buildr ]; of_opcodes [ Opcode_put ]; of_opcodes [ Opcode_putv ];
+      of_opcodes [ Opcode_putz ]; of_opcodes [ Opcode_seal ]; of_opcodes [ Opcode_mulo ];
+      of_opcodes [ Opcode_addo ];
+      of_opcodes
+        [ Opcode_build; Opcode_reserve; Opcode_alloc; Opcode_allocn; Opcode_allocr;
+          Opcode_allocrn; Opcode_tryallocrn ];
+      List.fold_left (fun total (_, n) -> total + n) 0 started;
+    ]
+  in
+  let turns = List.map2 (fun more fewer -> more - fewer) (run 20) (run 10) in
+  let expected = List.map (fun count -> 10 * count) [ 1; 4; 1; 1; 1; 1; 1; 0; 31 ] in
+  if turns <> expected then (
+    let shown counts = String.concat "; " (List.map string_of_int counts) in
+    Printf.eprintf "differential: ten turns of a loop that builds runs count [%s]; expected [%s]\n"
+      (shown turns) (shown expected);
+    exit 1)
+
 (* Programs that divide by zero in a function, with what the stop shows, each
    place its line and its function: with every call kept, and with copies. *)
 let stopping_programs =
@@ -5810,6 +5859,7 @@ let () =
   row_counts_hold { path = runner; work_dir };
   string_counts_hold { path = runner; work_dir };
   build_counts_hold { path = runner; work_dir };
+  run_build_counts_hold { path = runner; work_dir };
   row_programs_hold { path = runner; work_dir };
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;

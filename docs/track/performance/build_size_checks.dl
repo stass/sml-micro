@@ -1,0 +1,14 @@
+item(id: :build_size_checks, title: "A build's computed size is tested where its range already shows that it passes", severity: :low) {
+  body(text: """
+    A computed size takes a test that it is not negative and, with a max, one more, whatever the
+    types of its names say: `d:bytes(n)` with `n : u16` tests both signs of a value that has none.
+    Build_plan.checked knows no range of a size but its max; Bit_parse.greatest_size has such a
+    bound for a parse and could serve both. The width of a `bytes` field is a load of 8 and a
+    checked multiplication, two steps, where a size with a small max needs one shift. The constant
+    widths are added to the sum before every check that faults with Bounds, though a max shows that
+    the sum fits: one addition for a payload between a header and a checksum.
+  """).
+  idea(name: :range_of_a_size,
+    claim: "The range of a size from the types of its names and its operators removes the test of its sign for unsigned names and, with a max, the overflow test of its width; settled by the steps of the frame builds of the differential counting test and of the benchmarks that build frames",
+    verdict: :untested, evidence: "").
+}

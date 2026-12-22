@@ -748,41 +748,67 @@ let created layout subject contents =
     }
 
 (* A build: its reserve, one write a field and its seal, in one sequence.
-   What a step reads is in its slots before the reserve, the length and
-   the constant fields in scratch words, equal constants in the same ones,
-   any other field in its value's own; so nothing loads or moves a word while the build is open.  A
-   field of at most a slot's bits is the low word of its value, whatever
-   its type. *)
-let build scratch (placement : Core_ir.placement) (string : Core_ir.view_type) fields =
-  let reserve : Isa.opcode =
-    match placement with Heap -> Opcode_build | In _ -> Opcode_buildr
+   What a step reads is in slots before the reserve, so nothing loads or
+   moves a word while the build is open: the three words of a copied view
+   in adjacent scratch words, a constant in scratch words too, equal ones
+   once, and any other operand in its value's own.  The views come first,
+   whose words the values before them often lie next to, so that the
+   scratch words can lie on them.  As many zeros as an integer field has
+   bits are one, whose step costs less than a zero fill's.  A field of at most a slot's bits is the
+   low word of its value, whatever its type. *)
+let build (scratch : scratch) (build : Core_ir.build) =
+  let placed = ref [] in
+  let same (left : Core_ir.operand) (right : Core_ir.operand) =
+    match (left, right) with
+    | Var left, Var right -> Core_name.same_var left right
+    | Constant left, Constant right -> Core_tree.same_constant left right
+    | Var _, Constant _ | Constant _, Var _ -> false
   in
-  let shape : Image.builtin_shape =
-    match string with Bytes_view -> Byte_string | Bits_view -> Bit_string
+  (* The first of the scratch words that hold [operands] side by side. *)
+  let in_scratch operands =
+    match List.find_opt (fun (held, _) -> List.equal same operands held) !placed with
+    | Some (_, slot) -> slot
+    | None ->
+        let slot = Scratch scratch.words in
+        List.iter (fun operand -> ignore (load scratch operand)) operands;
+        placed := (operands, slot) :: !placed;
+        slot
   in
-  let length = word_constant (Exact.of_int (Core_ir.build_bits fields)) in
-  let length = from_slot scratch length.operand 0 in
-  let constants = ref [] in
   let first_slot (value : Core_ir.operand) =
-    match value with
-    | Var _ -> from_slot scratch value 0
-    | Constant constant -> (
-        let same (loaded, _) = Core_tree.same_constant constant loaded in
-        match List.find_opt same !constants with
-        | Some (_, slot) -> slot
-        | None ->
-            let slot = from_slot scratch value 0 in
-            constants := (constant, slot) :: !constants;
-            slot)
+    match value with Var var -> Value { var; word = 0 } | Constant _ -> in_scratch [ value ]
   in
-  let write ({ value; width } : Core_ir.build_field) =
+  let view (field : Core_ir.build_field) =
+    match field with
+    | Copied { owner; offset; length } -> ignore (in_scratch [ owner; offset; length ])
+    | Integer_bits _ | Zeros _ -> ()
+  in
+  List.iter view build.fields;
+  let length = first_slot build.length in
+  let integer value width =
     let opcode : Isa.opcode = if width <= Isa.slot_bits then Opcode_put else Opcode_put64 in
     { opcode; a = first_slot value; second = Immediate (width - 1) }
   in
-  let writes = List.map write fields in
+  let write (field : Core_ir.build_field) =
+    match field with
+    | Integer_bits { value; width } -> integer value width
+    | Copied { owner; offset; length } ->
+        { opcode = Opcode_putv; a = in_scratch [ owner; offset; length ]; second = Immediate 0 }
+    | Zeros count -> (
+        match Core_ir.constant_integer count with
+        | Some width when width >= 1 && width <= 2 * Isa.slot_bits ->
+            let at = Core_ir.window_integer width in
+            integer (Constant (Integer { integer = at; value = Exact.zero })) width
+        | Some _ | None -> { opcode = Opcode_putz; a = first_slot count; second = Immediate 0 })
+  in
+  let writes = List.map write build.fields in
   let reserve =
-    { opcode = reserve; a = length;
-      second = Immediate (Image.builtin_shape_info shape).id }
+    let opcode : Isa.opcode =
+      match build.placement with Heap -> Opcode_build | In _ -> Opcode_buildr
+    in
+    let shape : Image.builtin_shape =
+      match build.string with Bytes_view -> Byte_string | Bits_view -> Bit_string
+    in
+    { opcode; a = length; second = Immediate (Image.builtin_shape_info shape).id }
   in
   let seal = { opcode = Opcode_seal; a = Result_word 0; second = Immediate 0 } in
   { nothing with scratch = loaded scratch; steps = (reserve :: writes) @ [ seal ] }
@@ -954,7 +980,7 @@ let leaf ~exchanged layout (computation : Core_ir.computation) =
         else [ fit ~source:at ~target:field (from_slot scratch operand 0) ]
       in
       Selected { nothing with scratch = loaded scratch; steps }
-  | Build { placement; string; fields } -> Selected (build scratch placement string fields)
+  | Build fields -> Selected (build scratch fields)
   | Call _ | Call_value _ | Call_with_environment _ -> By_convention
   | Fault _ | Match _ | Decide _ | Region_block _ ->
       Internal_error.unlocated "selection met a computation that is not a leaf"
@@ -1172,14 +1198,16 @@ let reserved (t : t) =
 let collects t =
   List.exists (fun step -> (Isa.opcode_info step.opcode).collection_point) t.steps
 
-let collects_first layout t =
-  let reference (word : Layout.word) =
+let collects_first t =
+  match t.steps with [] -> false | _ :: later -> not (collects { t with steps = later })
+
+let scratch_references layout t =
+  let is_reference (word : Layout.word) =
     match word with Reference | Nullable_reference -> true | Scalar -> false
   in
-  let scratch_leaf operand = List.exists reference (Layout.words layout (operand_leaf operand)) in
-  match t.steps with
-  | [] -> false
-  | _ :: later -> not (collects { t with steps = later } || List.exists scratch_leaf t.scratch)
+  List.concat_map (fun operand -> Layout.words layout (operand_leaf operand)) t.scratch
+  |> List.mapi (fun offset word -> (offset, word))
+  |> List.filter_map (fun (offset, word) -> if is_reference word then Some offset else None)
 
 let placed_references layout t =
   let part_references (offset, references) part =

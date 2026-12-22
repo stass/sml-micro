@@ -9,6 +9,8 @@ item(id: :build_constant_fields, title: "A build's constant fields cost steps th
     constant of a build has a scratch word of its own at the reserve, so a build of more than about
     250 different constants is refused as over the 256 slots of a frame, with a message that names
     the function its code ended in and not the build (the message: frame_over_256_slots_diagnostic).
+    A copied view that is a constant has a constant length that no sum folds. Each distinct view a
+    build copies takes three scratch words, so one of about 85 is refused in the same way.
   """).
   idea(name: :fold_constant_build_fields,
     claim: "Folding a check, a conversion and a byte reversal of a constant where switch folding runs, and joining adjacent constant fields into one write of at most 64 bits, saves steps in the frame programs of the benchmarks; settled by their step counts before and after",

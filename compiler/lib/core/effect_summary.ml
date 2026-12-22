@@ -137,7 +137,7 @@ let computation_step layout span (computation : Core_ir.computation) =
       Allocates { kind = array_placed placement; built = Array_object }
   | New_zeroed_array { placement; length = _; element = _ } ->
       Allocates { kind = placed placement; built = Array_object }
-  | Build { placement; string = _; fields = _ } ->
+  | Build { placement; string = _; length = _; fields = _ } ->
       Allocates { kind = placed placement; built = Bit_string_object }
   | Call { callee; _ } | Call_with_environment { callee; _ } -> Enters (Named callee)
   | Call_value { callee; _ } -> Enters (Value_of (value_type span callee))
