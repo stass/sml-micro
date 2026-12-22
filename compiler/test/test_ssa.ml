@@ -1542,21 +1542,22 @@ let case_targets (func : Ssa_ir.func) =
           [])
     func.blocks
 
-(* The blocks of [func] that one jump alone enters, passing nothing: each
-   is the end of the block that jumps. *)
-let unjoined (func : Ssa_ir.func) =
+(* The jumps of [func], passing nothing, to a block that runs nothing and
+   that no other edge enters: each should be that block's terminator. *)
+let idle_jumps (func : Ssa_ir.func) =
+  let blocks = Array.of_list func.blocks in
   let targets =
     List.concat_map
       (fun (block : Ssa_ir.block) -> Liveness.successors block.terminator)
       func.blocks
   in
+  let alone target = List.compare_length_with (List.filter (Int.equal target) targets) 1 = 0 in
   List.filter_map
     (fun (block : Ssa_ir.block) ->
       match block.terminator with
       | Jump { target; arguments = [] }
-        when target <> 0
-             && List.compare_length_with (List.filter (Int.equal target) targets) 1 = 0 ->
-          Some (Printf.sprintf "block %d of %s" target (Core_name.func_text func.name))
+        when target <> 0 && alone target && List.is_empty blocks.(target).instructions ->
+          Some (Printf.sprintf "to block %d of %s" target (Core_name.func_text func.name))
       | Jump _ | Switch _ | Compare_branch _ | Exit _ | Return _ | Tail_call _
       | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
           None)
@@ -1677,9 +1678,9 @@ let builds_and_counts self (generated : Program_gen.t) =
               QCheck2.Test.fail_reportf "trivial parameters %s:\n%s\nfolded:\n%s"
                 (String.concat ", " (List.map Core_name.var_text trivial))
                 (Ssa_print.program ssa) (Ssa_print.program folded)
-          | [] when List.concat_map unjoined folded.functions <> [] ->
-              QCheck2.Test.fail_reportf "not joined to the block before: %s\n%s"
-                (String.concat ", " (List.concat_map unjoined folded.functions))
+          | [] when List.concat_map idle_jumps folded.functions <> [] ->
+              QCheck2.Test.fail_reportf "jumps to blocks that run nothing: %s\n%s"
+                (String.concat ", " (List.concat_map idle_jumps folded.functions))
                 (Ssa_print.program folded)
           | [] ->
               if (fault && found <= expected) || found = expected then true

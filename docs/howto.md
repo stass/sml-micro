@@ -1172,9 +1172,10 @@ each test's comment names its seed).
   constant into a block that only switches on its one parameter, read
   once, goes to the case (each such block's cases indexed once in a map),
   unreachable blocks dropped + renumbered, then trivial parameters
-  removed, and a block one jump alone enters joined to the block that jumps
-  (`joined`: what puts `not (a < b)` and its switch in one block for
-  `Branch_fusion`; block numbers after it follow the joined blocks); a switch on a
+  removed, and a jump to a block that runs nothing, entered by it alone, replaced by
+  that block's terminator (`ended`: what puts `not (a < b)` and its switch in
+  one block for `Branch_fusion`; blocks that run something stay apart: one
+  block = one RESERVE); a switch on a
   `<=`/`>=`/`<>` read once tests `>`/`<`/`=`, cases exchanged, never at a
   float; off switch `Keep_switches` = `Driver.options.switches`; this is
   what removes a contified `not`; `test_emit` "what switch folding leaves
