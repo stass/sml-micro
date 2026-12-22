@@ -881,7 +881,11 @@ let basis_function cx span operator ~structure ~name =
   | Some (Value { var; scheme }) ->
       exp_node (Var var) (instantiate cx span scheme) span
   | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) | None ->
-      fail span (Undeclared_basis_function { operator; structure; name })
+      (* The Basis declares every operator's function, so only its own
+         source, before that declaration, reaches this. *)
+      Internal_error.at span
+        (Printf.sprintf "`%s` where the Basis does not yet declare `%s.%s`"
+           (Infix.spelling operator) structure name)
 
 (* The operator as a value, with its fixed meaning. *)
 let infer_operator cx span operator : pending_exp =

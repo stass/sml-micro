@@ -113,6 +113,7 @@ let char_types =
 
 let string_types =
   [ "String.toBytes : local string -> local bytes";
+    "String.append : string * string -> string";
     "String.size : string -> int";
     "String.sub : string * int -> char";
     "bytewise : bytes * bytes * int * int -> order";
@@ -124,6 +125,12 @@ let string_types =
     "characters : bytes * int * int -> bool";
     "continued : bytes * int * int * int * u8 * u8 -> bool";
     "String.fromBytes : bytes -> string option";
+    "stringEqual : string * string -> bool";
+    "stringUnequal : string * string -> bool";
+    "stringLess : string * string -> bool";
+    "stringAtMost : string * string -> bool";
+    "stringGreater : string * string -> bool";
+    "stringAtLeast : string * string -> bool";
     "top.size : string -> int";
     "top.substring : string * int * int -> string" ]
 
@@ -903,7 +910,11 @@ let char =
       [ "a = true"; "b = false"; "c = true" ] ) ]
 
 let texts =
-  [ ( "val a = size \"\" val b = size \"a\\195\\169\" val c = String.sub (\"abc\", 2) \
+  [ ( "val a = \"ab\" ^ \"c\" val b = \"\" ^ \"\" val c = [a = \"abc\", a <> \"abc\", a = \"abd\", a = \"\"] \
+       val d = [a < \"abd\", a <= \"abc\", \"ab\" > a, a >= \"ab\", \"\\195\\169\" < \"z\"]",
+      [ "a = \"abc\""; "b = \"\""; "c = [true, false, false, false]";
+        "d = [true, true, false, true, false]" ] );
+    ( "val a = size \"\" val b = size \"a\\195\\169\" val c = String.sub (\"abc\", 2) \
        val d = String.sub (\"\\195\\169\", 1) val e = substring (\"abcdef\", 2, 3) \
        val f = substring (\"abc\", 3, 0) val g = substring (\"a\\195\\169b\", 1, 2)",
       [ "a = 0"; "b = 3"; "c = #\"c\""; "d = #\"\\169\""; "e = \"cde\""; "f = \"\"";

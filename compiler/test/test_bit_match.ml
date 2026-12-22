@@ -989,12 +989,42 @@ let extension =
             results)
         results)
 
+(* The bytes of a view, read whole and compared, at every bit of a byte it
+   can start at, the end of its owner among its ends: each is the byte its
+   bits make, read one at a time. *)
+let shifted_bytes () =
+  let owner = "\x00\xFF\x81\x7E\x5A" in
+  let by_bits view =
+    String.init (Bit_string.length view / 8) (fun index ->
+        let add byte k = (2 * byte) + Bit_string.bit view ((8 * index) + k) in
+        Char.chr (List.fold_left add 0 (List.init 8 Fun.id)))
+  in
+  let views =
+    List.concat_map
+      (fun at ->
+        List.init (((8 * String.length owner) - at) / 8 + 1) (fun count ->
+            Bit_string.view owner ~at ~length:(8 * count)))
+      (List.init 9 Fun.id)
+  in
+  List.iter
+    (fun view ->
+      Alcotest.(check string) "bytes" (by_bits view) (Bit_string.bytes view);
+      List.iter
+        (fun other ->
+          let sign order = Int.compare order 0 in
+          Alcotest.(check int) "order"
+            (sign (String.compare (by_bits view) (by_bits other)))
+            (sign (Bit_string.compare_bytes view other)))
+        views)
+    views
+
 let () =
   Alcotest.run "bit_match"
     [ ( "fields",
         [ Alcotest.test_case "every integer format" `Quick widths;
           Alcotest.test_case "integers" `Quick integers;
           Alcotest.test_case "bytes and bits runs" `Quick runs;
+          Alcotest.test_case "bytes of a shifted view" `Quick shifted_bytes;
           Alcotest.test_case "literals and pins" `Quick pins ] );
       ( "matches",
         [ Alcotest.test_case "clauses fall through" `Quick fall_through;

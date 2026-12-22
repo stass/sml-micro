@@ -10,7 +10,12 @@ type program = { name : string; text : string; outcome : outcome }
 
 val written_programs : program list
 
-(** [compared a b]: a program whose [main] compares two texts made from
+(** A program that joins two texts of more bytes together than the limit
+    of a byte string: the compiled program faults with ObjectTooLarge, and
+    the evaluator, which has no limits, does not. *)
+val past_the_limit : string
+
+(** [compared a b]: a program whose [main] compares and joins two texts made from
     [a] and [b], one a view cut from the middle of another, so a
     comparison of owners or of offsets differs from one of bytes. *)
 val compared : string -> string -> string

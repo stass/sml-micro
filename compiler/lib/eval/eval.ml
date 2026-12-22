@@ -541,13 +541,26 @@ let is_unit span (value : Value.t) =
   | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "unit"
 
+(* The order of two texts, by their bytes, unsigned: a step for each byte
+   the comparison may read, taken before it reads any. *)
+let compare_texts run span a b =
+  let a = fst (string_of span a) and b = fst (string_of span b) in
+  charge run span (min (Bit_string.length a) (Bit_string.length b) / 8);
+  Bit_string.compare_bytes a b
+
+(* Texts of two sizes are told apart unread. *)
+let equal_texts run span a b =
+  Bit_string.length (fst (string_of span a)) = Bit_string.length (fst (string_of span b))
+  && compare_texts run span a b = 0
+
 (* [unit]'s one value is equal to itself; an enumeration's values ([bool],
    a nullary enum) are equal when they are the same constructor. *)
-let equal span (at : Primitive.equality_type) a b =
+let equal run span (at : Primitive.equality_type) a b =
   match at with
   | Equal_integer _ -> Exact.equal (integer_of span a) (integer_of span b)
   | Equal_char ->
       Source_text.compare_character (char_of span a) (char_of span b) = 0
+  | Equal_string -> equal_texts run span a b
   | Equal_unit -> is_unit span a && is_unit span b
   | Equal_constructor ->
       Constructor.equal (nullary_of span a) (nullary_of span b)
@@ -592,9 +605,9 @@ let holds_for_comparison (ordering : Infix.ordering) comparison =
   | Less_or_equal -> comparison <= 0
   | Greater_or_equal -> comparison >= 0
 
-(* Integers and characters are totally ordered; floats are not, as a NaN
+(* Integers, characters and texts are totally ordered; floats are not, as a NaN
    is unordered with everything (Float_arithmetic.holds). *)
-let ordered span ordering (at : Primitive.ordered) a b =
+let ordered run span ordering (at : Primitive.ordered) a b =
   match at with
   | Ordered_number (Integer_number _) ->
       holds_for_comparison ordering
@@ -602,12 +615,13 @@ let ordered span ordering (at : Primitive.ordered) a b =
   | Ordered_char ->
       holds_for_comparison ordering
         (Source_text.compare_character (char_of span a) (char_of span b))
+  | Ordered_string -> holds_for_comparison ordering (compare_texts run span a b)
   | Ordered_number (Float_number format) ->
       Float_arithmetic.holds format ordering (float_of span a)
         (float_of span b)
 
 (* SMLMicro's operators at the operand type typing decided. *)
-let operator_result span (operator : Primitive.operator) arg =
+let operator_result run span (operator : Primitive.operator) arg =
   let a, b = operands span arg in
   match operator with
   | Ring { operation; at } -> arithmetic span at (ring operation) a b
@@ -615,9 +629,9 @@ let operator_result span (operator : Primitive.operator) arg =
       arithmetic span (Float_number format) Float_divide a b
   | Integer_division { operation; at } ->
       arithmetic span (Integer_number at) (division operation) a b
-  | Ordering { ordering; at } -> bool (ordered span ordering at a b)
-  | Equality { equality = Equal_to; at } -> bool (equal span at a b)
-  | Equality { equality = Not_equal_to; at } -> bool (not (equal span at a b))
+  | Ordering { ordering; at } -> bool (ordered run span ordering at a b)
+  | Equality { equality = Equal_to; at } -> bool (equal run span at a b)
+  | Equality { equality = Not_equal_to; at } -> bool (not (equal run span at a b))
 
 (* Primitives: the value of each, and whether build-time evaluation may run
    it, by total matches over the closed set. *)
@@ -643,7 +657,7 @@ let at_build_time : Primitive.t -> build_time = function
       | Integer_to_float _ | Float_to_integer _ | Vector_from_list
       | Vector_from_list_in | Vector_tabulate | Vector_tabulate_in | Vector_sub
       | Vector_length | String_to_bytes | String_of_bytes | Bytes_length
-      | Bytes_read _ | Bytes_slice ) ->
+      | Bytes_read _ | Bytes_slice | String_append ) ->
       Runs
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
@@ -666,9 +680,9 @@ let sign_operation span (at : Primitive.number) arg integer_operation
   | Float_number format ->
       Value.Float (float_operation format (float_of span arg))
 
-let overload_result span (overload : Primitive.overload) arg =
+let overload_result run span (overload : Primitive.overload) arg =
   match overload with
-  | Operator operator -> operator_result span operator arg
+  | Operator operator -> operator_result run span operator arg
   | Negate at ->
       sign_operation span at arg Integer_arithmetic.negate
         Float_arithmetic.negate
@@ -869,6 +883,12 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
           Bit_string
             { bits = Bit_string.sub bits ~at:(8 * at) ~length:(8 * count); home }
       | [] | [ _ ] | [ _; _ ] | _ :: _ :: _ :: _ :: _ -> not_a span "a triple")
+  | String_append ->
+      let a, b = operands span arg in
+      let a = fst (string_of span a) and b = fst (string_of span b) in
+      (* A step for each byte, taken before the text is made, as a build's. *)
+      charge run span ((Bit_string.length a + Bit_string.length b) / 8);
+      String { bits = Bit_string.of_bytes (Bit_string.bytes a ^ Bit_string.bytes b); home = Global }
   | Float_equal format ->
       let a, b = operands span arg in
       bool
@@ -900,7 +920,7 @@ let primitive_result run ~apply span (primitive : Primitive.t) arg =
          builder itself and runs no body"
   | Runs | State _ -> ());
   match primitive with
-  | Overloaded overload -> overload_result span overload arg
+  | Overloaded overload -> overload_result run span overload arg
   | Named named -> named_result run ~apply span named arg
 
 (* Patterns: [matches pat value scope] is [scope] with the binders of [pat]

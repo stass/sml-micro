@@ -2,7 +2,8 @@
    replaces each use of a binder bound to a primitive, and each use
    written as a primitive, by that primitive, or by its body's binder
    where lowering compiles the primitive as Basis code (a binder bound to
-   such a primitive goes straight to the body); and each use of a binder
+   such a primitive goes straight to the body), but a text compared for
+   equality with a short literal by a match on it; and each use of a binder
    bound to a top-level [fun] by that function's binder, and of one bound
    to a constructor by that constructor.  Before the evaluator runs, each top-level [val f = fn rules] becomes
    the function [f].  The result keeps the tree and the values it was
@@ -440,6 +441,34 @@ let primitive_use bodies primitive : Typed_tree.exp_desc =
   | Some body -> Var body
   | None -> Operation primitive
 
+(* The longest literal, in bytes, that a comparison becomes a match on.  A
+   match has code for every four bytes of its literal, so past about this
+   length it takes more of the image than a call, which is of one size, and
+   a very long one more than a function may have.  No literal but a text is
+   compared with a text. *)
+let longest_matched_literal = 32
+
+let is_short (literal : Typed_tree.literal) =
+  match literal with
+  | String_value text -> Source_text.length text <= longest_matched_literal
+  | Integer_value _ | Float_value _ | Char_value _ -> true
+
+(* The comparison [node] of [subject] with a text written as [literal], as
+   the match that it is: [equal] on the literal, its negation on any other.
+   It reads the text against constants and calls nothing. *)
+let match_on_literal (node : Typed_tree.exp) ~equal (subject : Typed_tree.exp) span
+    literal : Typed_tree.exp_desc =
+  let rule desc value : Typed_tree.rule =
+    let con = if value then Constructor.bool_true else Constructor.bool_false in
+    { pat = { desc; span; ty = subject.ty };
+      guard = None;
+      body = { node with desc = Con con } }
+  in
+  Case
+    { subject;
+      rules = [ rule (Pat_literal literal) equal; rule Pat_wildcard (not equal) ];
+      written = Case_expression }
+
 let rec exp ({ bodies; uses } as cx) (node : Typed_tree.exp) :
     Typed_tree.exp =
   let exp = exp cx in
@@ -469,6 +498,21 @@ let rec exp ({ bodies; uses } as cx) (node : Typed_tree.exp) :
     | List elements -> List (List.map exp elements)
     | Let { decs; body } ->
         Let { decs = List.map (dec cx) decs; body = exp body }
+    | Apply
+        { func = { desc = Operation primitive; _ } as func;
+          arg =
+            { desc =
+                Tuple
+                  ( [ subject; { desc = Literal literal; span; _ } ]
+                  | [ { desc = Literal literal; span; _ }; subject ] );
+              _ } as arg }
+      when primitive = Primitive.text_equality Equal_to
+           || primitive = Primitive.text_equality Not_equal_to ->
+        if is_short literal then
+          match_on_literal node
+            ~equal:(primitive = Primitive.text_equality Equal_to)
+            (exp subject) span literal
+        else Apply { func = exp func; arg = exp arg }
     | Apply { func; arg } -> Apply { func = exp func; arg = exp arg }
     | Andalso { left; right } -> Andalso { left = exp left; right = exp right }
     | Orelse { left; right } -> Orelse { left = exp left; right = exp right }

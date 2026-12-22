@@ -9,6 +9,8 @@
     binder, becomes instead a use of its body's binder (Basis_bodies) at
     the type of the use: applied, as a value or aliased, it is an ordinary
     known function, and no primitive with a body is left in the tree.
+    [=] or [<>] applied to a text and a short string literal becomes a
+    [case] on the text with that literal as its pattern.
     Each use of a top-level binder whose value is a top-level [fun] other
     than its own, such as [not] of [val not = Bool.not], becomes a use of
     that function at the type of the use, so [not b] is a direct call of

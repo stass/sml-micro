@@ -809,7 +809,7 @@ each test's comment names its seed).
   Basis source (`char.sml`, `integer.sml`); a fault = apply
   `Primitive.boundsFault ()` (`List.nth` take drop hd tl last,
   `Option.valOf`); `General.unreachable` = `Primitive.unreachableFault`
-  bound, not wrapped, so its FAULT lands at the use's line. Waiting: `^`, `:=` (`basis_string_and_ref_primitives`).
+  bound, not wrapped, so its FAULT lands at the use's line. Waiting: `String.concat` (`basis_string_and_ref_primitives`).
   Texts: `string.sml` (`size sub compare substring toBytes fromBytes`; top-level
   `size substring`) = SM over the primitives `stringToBytes`,
   `stringOfBytes` (unchecked: only after `fromBytes`'s validation or a cut
@@ -1381,7 +1381,15 @@ each test's comment names its seed).
   as any bit pattern (`lower_view_pattern`); match check + eval keep the
   literal. Reads by index, slices = `Lower.within` (index from 0 to last,
   else Bounds) + `bit_position`. Eval: `Value.String {bits; home}`, a
-  `Bit_string` as `bytes`; `Bit_string.of_text`/`to_text`. Tests:
+  `Bit_string` as `bytes`; `Bit_string.of_text`/`to_text`. Operators at
+  `string` = overloads w/ a body (`Primitive.text_comparisons` ->
+  `Primitive_lowering.form` -> `stringEqual` ... in basis/string.sml, found
+  by `Basis_bodies`); `=` / `<>` w/ a short literal operand = a match on it
+  (`Write_back.match_on_literal`). `^` = `String.append` = primitive
+  `String_append` -> `Append_views`, one build (no body: SML/NJ loads the
+  Basis file, reads no builder). A Basis function over texts = `fun`, never a
+  `val` alias of a primitive with `local` marks: `foldl (op ^)` needs an
+  unmarked type. Tests:
   differential `String_programs` (written, every fault, generated compares +
   literal matches), `string_counts_hold` (no allocation, loads up to the
   first difference); `test_basis` "against OCaml" (UTF-8 forms, order):

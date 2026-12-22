@@ -1,18 +1,15 @@
-item(id: :basis_string_and_ref_primitives, title: "`String.append` (`^`) and the text functions that build wait for builds of `bytes` fields", severity: :high) {
+item(id: :basis_string_and_ref_primitives, title: "The text functions that build from a list wait for the concatenations of bytes", severity: :high) {
   body(text: """
-    Texts compile, with `String.size`, `sub`, `compare`, `substring`, `toBytes` and
-    `fromBytes` as Basis code. `^` stays refused with a diagnostic naming its Basis
-    function: `String.append (s, t)` is `Primitive.stringOfBytes (Bytes.buildHeap
-    <<(toBytes s):bytes, (toBytes t):bytes>>)`, one line of basis/string.sml once a build
-    with `bytes` fields compiles (plan M7.5f), but the Basis's files load into SML/NJ as
-    written, which has no builder, so the oracle needs a form of the build SML/NJ reads
-    (a primitive for the append of two, say). `String.concat` is `Bytes.concatHeap` over the texts'
-    bytes (plan M7.5g), and so are `implode`, `str`, `concatWith` and `translate`.
+    Texts compile, with `String.size`, `sub`, `compare`, `substring`, `toBytes`,
+    `fromBytes` and `append` (`^`, the primitive `stringAppend`, one build of two copied
+    views) and the comparison operators. `String.concat` is `Bytes.concatHeap` over the
+    texts' bytes (plan M7.5g), and so are `implode`, `concatWith` and `translate`; `str` is
+    a build of one byte, which needs a form SML/NJ loads, as `append` has.
     `!` and `General.assign` (`:=`) are the primitives `deref` and `assign`, the first two
     build-time evaluation may not run (Eval.at_build_time).
     The text functions of `Real` and `F32` (plan M7.6b) return a `string` built from
     digits, signs and exponents, so they need an operation that builds a text from
-    characters or joins texts: plan M7.6c, before M7.6b. The only public path to the
+    characters or joins texts: plan M7.6c2, before M7.6b. The only public path to the
     shortest digits is `fmt EXACT`.
     """).
 }

@@ -1,5 +1,5 @@
 (* Texts: literals as constants and as patterns, comparison, a view cut
-   from a text, and bytes read as a text. *)
+   from a text, bytes read as a text, and texts joined. *)
 datatype command = Get of string | Put of string * int | Unknown
 
 val verbs = ["GET", "PUT"]
@@ -16,7 +16,7 @@ fun command_of (line : string) =
 
 fun score (command : command) =
   case command of
-    Get name => if String.compare (name, "/index") = EQUAL then 1 else 2
+    Get name => if name = "/" ^ "index" then 1 else 2
   | Put (name, n) => Char.ord (String.sub (name, 0)) + n
   | Unknown => 0
 

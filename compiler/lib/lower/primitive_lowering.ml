@@ -36,6 +36,7 @@ type form =
   | View_length
   | View_read of Types.integer
   | View_slice
+  | Append_views
   | Body of string
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
@@ -60,6 +61,16 @@ let operator (operator : Primitive.operator) =
       at_integer at
   | Ordering { at = Ordered_char; _ } | Equality { at = Equal_char; _ } ->
       Operation { operation; at = Char }
+  | Equality { equality = Equal_to; at = Equal_string } -> Body "stringEqual"
+  | Equality { equality = Not_equal_to; at = Equal_string } ->
+      Body "stringUnequal"
+  | Ordering { ordering; at = Ordered_string } ->
+      Body
+        (match ordering with
+        | Less_than -> "stringLess"
+        | Less_or_equal -> "stringAtMost"
+        | Greater_than -> "stringGreater"
+        | Greater_or_equal -> "stringAtLeast")
   | Equality { equality; at = Equal_unit } -> Unit_equality equality
   | Equality { equality; at = Equal_constructor } ->
       Constructor_equality equality
@@ -128,6 +139,7 @@ let form : Primitive.t -> form = function
   | Named Bytes_length -> View_length
   | Named (Bytes_read into) -> View_read into
   | Named Bytes_slice -> View_slice
+  | Named String_append -> Append_views
   | Named (Float_equal at) -> Operation { operation = Equality Equal_to; at = Float at }
   | Named (Float_to_bits format) ->
       Convert

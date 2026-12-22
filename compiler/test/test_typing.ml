@@ -567,9 +567,14 @@ let error_cases =
     ( "fun same (a : int array, b) = a = b",
       "test.sml:1:31: `=` does not apply to arrays, which have no \
        identity comparison; compare their elements with `Array.collate`" );
-    ( "val b = \"a\" <> \"b\"",
-      "test.sml:1:9: `<>` does not apply to strings; compare them with \
-       `String.compare`" );
+    ( "val b = \"a\" + \"b\"", "test.sml:1:9: `+` does not apply to string" );
+    ( "val b = (\"a\", 1) = (\"a\", 1)",
+      "test.sml:1:9: `=` does not apply to tuples; compare their components" );
+    ( "val b = [\"a\"] = [\"a\"]",
+      "test.sml:1:9: `=` does not apply to lists; compare them with \
+       `List.collate`" );
+    ( "val b = SOME \"a\" = NONE",
+      "test.sml:1:9: " ^ equality_on_datatype );
     ( "val b = (fn x => x) = (fn y => y)",
       "test.sml:1:9: `=` does not apply to functions, which have no \
        comparison" );
@@ -868,11 +873,6 @@ let error_cases =
       "test.sml:1:9: `=` does not apply to records; compare their fields" );
     ( "val x = Lists.map",
       "test.sml:1:9: this structure name is not bound" );
-    (* `^` names a Basis function that waits for strings (tracker
-       basis_string_and_ref_primitives). *)
-    ( "val s = \"a\" ^ \"b\"",
-      "test.sml:1:9: `^` names the Basis function `String.append`, \
-       which the Basis does not provide" );
   ]
 
 (* Bit patterns: the subject's type, the types binders take, pins by type
@@ -2205,17 +2205,19 @@ let structure_error_cases =
 (* `@` is the Basis's own `List.append`, whatever `List` means where it is
    written. *)
 let append_ignores_user_list () =
-  let typed =
+  let closed =
     match
-      Basis_fixture.infer
+      Basis_fixture.closed
         (parse_exn
            "structure List = struct fun append (x, y) = x end val z = [1] @ \
             [2]")
     with
-    | Ok typed -> typed
+    | Ok closed -> closed
     | Error error -> Alcotest.fail (Type_error.describe error)
   in
-  match (List.rev typed, Basis_fixture.basis_binder typed "append") with
+  match
+    (List.rev closed.typed, Basis_fixture.basis_binder closed ~structure:"List" "append")
+  with
   | last :: _, Some basis_append -> (
       let func, _ = application (definition_of last) in
       Alcotest.(check string)

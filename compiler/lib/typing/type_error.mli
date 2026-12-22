@@ -111,14 +111,6 @@ type problem =
   | Unbound_float_name of { structure : string; name : float_name }
       (** a name of SML's REAL left unbound in [Real], [F64] or [F32], as
           the program qualified it *)
-  | Undeclared_basis_function of {
-      operator : Infix.t;
-      structure : string;
-      name : string;
-    }
-      (** an operator whose Basis function the Basis does not declare where
-          the operator is looked up: [^], as the Basis has no
-          [String.append] *)
   | Not_a_constructor  (** a constructor pattern names no constructor *)
   | Constructor_needs_argument
   | Constructor_takes_no_argument

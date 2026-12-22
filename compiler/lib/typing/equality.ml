@@ -5,7 +5,6 @@
 
 type refused =
   | On_float
-  | On_text
   | On_list
   | On_ref
   | On_array
@@ -23,14 +22,13 @@ let admitted_here () =
 
 let builtin_refusal : Types.builtin -> refused = function
   | Float _ -> On_float
-  | String -> On_text
   | List -> On_list
   | Option | Result -> On_datatype
   | Ref -> On_ref
   | Array -> On_array
   | Vector -> On_vector
   | Bytes | Bits -> On_bit_string
-  | Integer _ | Bool | Char -> admitted_here ()
+  | Integer _ | Bool | Char | String -> admitted_here ()
 
 let refusal operand =
   match Types.view operand with

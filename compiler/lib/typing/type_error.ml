@@ -68,11 +68,6 @@ type problem =
   | Unbound_from_large
   | Unbound_vector_max_len
   | Unbound_float_name of { structure : string; name : float_name }
-  | Undeclared_basis_function of {
-      operator : Infix.t;
-      structure : string;
-      name : string;
-    }
   | Not_a_constructor
   | Constructor_needs_argument
   | Constructor_takes_no_argument
@@ -311,7 +306,6 @@ let refused_text : Equality.refused -> string = function
   | On_float ->
       "floats; compare them with `Real.==` and `Real.!=` (`F32.==` and \
        `F32.!=` for f32), or their bit patterns with `toBits`"
-  | On_text -> "strings; compare them with `String.compare`"
   | On_list -> "lists; compare them with `List.collate`"
   | On_ref -> "ref cells; compare what they hold"
   | On_array ->
@@ -582,13 +576,6 @@ let problem_text ~here = function
          takes a rounding mode and only rounding to nearest exists: \
          `F32.fromReal` rounds a `real` into `f32`"
         structure
-  | Undeclared_basis_function { operator; structure; name } ->
-      Printf.sprintf
-        "`%s` names the Basis function `%s.%s`, which the Basis does not \
-         provide"
-        (Infix.spelling operator)
-        structure
-        name
   | Not_a_constructor -> "this pattern applies a name that is not a constructor"
   | Constructor_needs_argument -> "this constructor needs an argument"
   | Constructor_takes_no_argument -> "this constructor takes no argument"

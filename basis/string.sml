@@ -6,7 +6,9 @@
    does so too for an end inside a character's bytes, whose result would
    not be UTF-8.
 
-   Left out: every function of STRING that builds a text (`^`, `concat`,
+   `append` is `^`: one new text, each byte of the two copied once.
+
+   Left out: every other function of STRING that builds a text (`concat`,
    `concatWith`, `str`, `implode`, `map`, `translate`, `tokens`, `fields`),
    and `explode`, `extract`, the tests of a part (`isPrefix`,
    `isSubstring`, `isSuffix`), `collate`, `maxSize` and the escape-text
@@ -17,6 +19,7 @@ structure String = struct
   type char = char
 
   val toBytes = Primitive.stringToBytes
+  fun append (s, t) = Primitive.stringAppend (s, t)
 
   fun size s = Primitive.bytesLength (toBytes s)
   fun sub (s, i) = Char.fromU8 (Primitive.bytesReadU8 (toBytes s, i))
@@ -118,6 +121,19 @@ structure String = struct
         SOME (Primitive.stringOfBytes b)
       else NONE
   end
+end
+
+local
+  (* The bodies of the operators at `string`.  Texts of two sizes are told
+     apart unread. *)
+  fun stringEqual (s, t) =
+    String.size s = String.size t andalso String.compare (s, t) = EQUAL
+  fun stringUnequal (s, t) = not (stringEqual (s, t))
+  fun stringLess (s, t) = String.compare (s, t) = LESS
+  fun stringAtMost (s, t) = String.compare (s, t) <> GREATER
+  fun stringGreater (s, t) = String.compare (s, t) = GREATER
+  fun stringAtLeast (s, t) = String.compare (s, t) <> LESS
+in
 end
 
 val size = String.size

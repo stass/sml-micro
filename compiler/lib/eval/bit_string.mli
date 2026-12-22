@@ -28,6 +28,15 @@ val of_text : Source_text.t -> t
     when [value] is not whole bytes of valid UTF-8. *)
 val to_text : t -> Source_text.t option
 
+(** [bytes value] is a copy of the bytes of [value].  [Invalid_argument]
+    when it is not whole bytes. *)
+val bytes : t -> string
+
+(** The order of two values by their bytes, unsigned, and then by their
+    sizes.  It reads no byte past the first that differs and copies none.
+    [Invalid_argument] when either is not whole bytes. *)
+val compare_bytes : t -> t -> int
+
 (** The number of bits. *)
 val length : t -> int
 

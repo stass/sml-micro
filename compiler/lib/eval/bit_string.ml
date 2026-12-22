@@ -67,14 +67,36 @@ let unsigned value ~at ~count =
   in
   from 0 Exact.zero
 
+(* The number of bytes of [value], which must be whole ones. *)
+let byte_count value =
+  if value.length mod 8 = 0 then value.length / 8
+  else invalid_arg "Bit_string: a value that is not whole bytes"
+
+(* The byte at [index], inside the value, wherever it starts in its owner. *)
+let byte value index =
+  let first = (value.at / 8) + index and shift = value.at mod 8 in
+  if shift = 0 then owner_byte value.owner first
+  else
+    ((owner_byte value.owner first lsl shift)
+    lor (owner_byte value.owner (first + 1) lsr (8 - shift)))
+    land 0xFF
+
+let bytes value = String.init (byte_count value) (fun index -> Char.chr (byte value index))
+
+let compare_bytes a b =
+  let a_count = byte_count a and b_count = byte_count b in
+  let shorter = min a_count b_count in
+  let rec from index =
+    if index = shorter then Int.compare a_count b_count
+    else
+      match Int.compare (byte a index) (byte b index) with
+      | 0 -> from (index + 1)
+      | order -> order
+  in
+  from 0
+
 let to_text value =
   match value.owner with
   | Text text when value.length = 8 * Source_text.length text -> Some text
   | Bytes _ | Text _ ->
-      if value.length mod 8 <> 0 then None
-      else
-        Source_text.of_utf_8
-          (String.init (value.length / 8) (fun index ->
-               match Exact.to_small_int (unsigned value ~at:(8 * index) ~count:8) with
-               | Some byte -> Char.chr byte
-               | None -> Internal_error.unlocated "eight bits past an int"))
+      if value.length mod 8 <> 0 then None else Source_text.of_utf_8 (bytes value)

@@ -11,4 +11,5 @@ item(id: :string_equality_operator, title: "Whether `=` and the orderings apply 
     Recommended: (b), after the consult the working agreement asks for.
     """).
   tag(name: :design).
+  closed(as: :done, note: "Option (c), on mainstream precedent: every SML has all six at `string`, and they accept more and refuse nothing new. Design 4, Text and the operators: by value, bytes unsigned, the sizes first for `=` and `<>`; the cost follows the texts and is paid in fuel by the steps of the Basis code. Nothing that holds a text gains `=`, as the language has no equality type variables; an abstract type specified `eqtype` may be a string.").
 }

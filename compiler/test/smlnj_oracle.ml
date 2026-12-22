@@ -497,6 +497,7 @@ let primitive_value (named : Primitive.named) =
   | Bytes_length -> "NJ.Word8Vector.length"
   | Bytes_read into -> "Shim.bytesRead " ^ integer into
   | Bytes_slice -> "Shim.bytesSlice"
+  | String_append -> "NJ.String.^"
   | Float_equal F64 -> "Real.=="
   | Float_to_bits F64 -> "Shim.f64ToBits"
   | Float_of_bits F64 -> "Shim.f64FromBits"

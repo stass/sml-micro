@@ -6,9 +6,8 @@ item(id: :basis_review_leftovers, title: "Review findings of M3.7's Basis left f
     over walks taking the length and the element read could share them without a name
     programs see, if the extra call per element proves free once inlined (simplify). (2) Operator lookup trusts the Basis
     never to rebind `List` or `General` after declaring them; a test that each operator's binder
-    is the one the final Basis environment names would pin it. (3) `Basis_fixture.basis_binder`
-    finds `append` by bare name; it fails loudly once another Basis `append` (`String.append`)
-    follows `list.sml`: resolve `List.append` through the environment instead. (4) The fixture
+    is the one the final Basis environment names would pin it. (3) Done:
+    `Basis_fixture.basis_binder` reads the Basis's own environment. (4) The fixture
     drops the first N declarations and bindings; a check that their names equal the Basis's
     alone would catch a Basis `val` that stops. (5) The dune rule lists the Basis files by
     hand, so a new file of `basis/` is ignored until listed; Embed could take the glob and the

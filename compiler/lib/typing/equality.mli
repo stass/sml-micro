@@ -6,7 +6,6 @@
 (** Why [=] is refused on a type; each names what to write instead. *)
 type refused =
   | On_float  (** [real], [f32]: [Real.==], [F32.==], [toBits] *)
-  | On_text  (** [string]: [String.compare] *)
   | On_list  (** a list: [List.collate] *)
   | On_ref  (** a ref cell: compare what it holds *)
   | On_array

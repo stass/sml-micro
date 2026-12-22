@@ -386,6 +386,7 @@ Result.withDefault added SMLMicro's result type, which SML lacks
 rev pair NJ.List.rev
 round pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.round r)))
 size pair NJ.String.size
+String.append pair NJ.String.^
 String.compare pair fn a => (case NJ.String.compare a of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
 String.fromBytes added a conversion between text and SMLMicro's bytes, checked as UTF-8
 String.size pair NJ.String.size

@@ -43,6 +43,7 @@ type named =
   | Bytes_length
   | Bytes_read of Types.integer
   | Bytes_slice
+  | String_append
   | Float_equal of Types.float_format
   | Float_to_bits of Types.float_format
   | Float_of_bits of Types.float_format
@@ -60,11 +61,12 @@ type number =
   | Integer_number of Types.integer
   | Float_number of Types.float_format
 
-type ordered = Ordered_number of number | Ordered_char
+type ordered = Ordered_number of number | Ordered_char | Ordered_string
 
 type equality_type =
   | Equal_integer of Types.integer
   | Equal_char
+  | Equal_string
   | Equal_unit
   | Equal_constructor
 
@@ -99,6 +101,7 @@ type kind =
   | Integer_kind of Types.integer
   | Float_kind of Types.float_format
   | Char_kind
+  | String_kind
   | Unit_kind
   | Enumeration_kind  (* [bool], a nullary enum *)
   | Other_kind
@@ -114,8 +117,9 @@ let kind ty =
       | Integer integer -> Integer_kind integer
       | Float format -> Float_kind format
       | Char -> Char_kind
+      | String -> String_kind
       | Bool -> Enumeration_kind
-      | String | List | Option | Result | Ref | Array | Vector | Bytes | Bits ->
+      | List | Option | Result | Ref | Array | Vector | Bytes | Bits ->
           Other_kind)
   | Constructed { tycon = Datatype datatype; _ } ->
       if Types.nullary_enum datatype then Enumeration_kind else Other_kind
@@ -128,23 +132,27 @@ let number ty =
   match kind ty with
   | Integer_kind integer -> Integer_number integer
   | Float_kind format -> Float_number format
-  | Char_kind | Unit_kind | Enumeration_kind | Other_kind -> refused ty
+  | Char_kind | String_kind | Unit_kind | Enumeration_kind | Other_kind ->
+      refused ty
 
 let integer ty =
   match kind ty with
   | Integer_kind integer -> integer
-  | Float_kind _ | Char_kind | Unit_kind | Enumeration_kind | Other_kind ->
+  | Float_kind _ | Char_kind | String_kind | Unit_kind | Enumeration_kind
+  | Other_kind ->
       refused ty
 
 let float_format ty =
   match kind ty with
   | Float_kind format -> format
-  | Integer_kind _ | Char_kind | Unit_kind | Enumeration_kind | Other_kind ->
+  | Integer_kind _ | Char_kind | String_kind | Unit_kind | Enumeration_kind
+  | Other_kind ->
       refused ty
 
 let ordered ty =
   match kind ty with
   | Char_kind -> Ordered_char
+  | String_kind -> Ordered_string
   | Integer_kind _ | Float_kind _ | Unit_kind | Enumeration_kind | Other_kind
     ->
       Ordered_number (number ty)
@@ -153,6 +161,7 @@ let equality_type ty =
   match kind ty with
   | Integer_kind integer -> Equal_integer integer
   | Char_kind -> Equal_char
+  | String_kind -> Equal_string
   | Unit_kind -> Equal_unit
   | Enumeration_kind -> Equal_constructor
   | Float_kind _ | Other_kind -> refused ty
@@ -268,7 +277,7 @@ let all =
       Array_length; Array_zeroed; Array_zeroed_in; Freeze; Vector_from_list;
       Vector_from_list_in; Vector_tabulate; Vector_tabulate_in; Vector_sub; Vector_length;
       String_to_bytes; String_of_bytes; Bytes_length; Bytes_read U8; Bytes_read U32;
-      Bytes_slice ]
+      Bytes_slice; String_append ]
   @ List.concat_map
       (fun (format : Types.float_format) ->
         let other : Types.float_format =
@@ -286,6 +295,16 @@ let all =
             [ Float_rounding.Floor; Ceiling; Truncate; Nearest ])
       [ F32; F64 ]
 
+let text_equality equality =
+  Overloaded (Operator (Equality { equality; at = Equal_string }))
+
+let text_ordering ordering =
+  Overloaded (Operator (Ordering { ordering; at = Ordered_string }))
+
+let text_comparisons =
+  List.map text_equality [ Equal_to; Not_equal_to ]
+  @ List.map text_ordering [ Less_than; Less_or_equal; Greater_than; Greater_or_equal ]
+
 let body_only = function
   | Array_zeroed | Array_zeroed_in | Freeze -> true
   | Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _ | Convert _
@@ -293,7 +312,8 @@ let body_only = function
   | Assign | Array_make | Array_new_in | Array_try_new_in | Array_from_list | Array_tabulate | Array_sub
   | Array_update | Array_length | Vector_from_list | Vector_from_list_in | Vector_tabulate
   | Vector_tabulate_in | Vector_sub | Vector_length | String_to_bytes
-  | String_of_bytes | Bytes_length | Bytes_read _ | Bytes_slice | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
+  | String_of_bytes | Bytes_length | Bytes_read _ | Bytes_slice
+  | String_append | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
   | Integer_to_float _ | Float_to_integer _ ->
       false
 
@@ -353,6 +373,7 @@ let name = function
   | Bytes_length -> "bytesLength"
   | Bytes_read into -> "bytesRead" ^ integer_name into
   | Bytes_slice -> "bytesSlice"
+  | String_append -> "stringAppend"
   | Float_equal format -> "equal" ^ float_name format
   | Float_to_bits format ->
       String.lowercase_ascii (float_name format) ^ "ToBits"

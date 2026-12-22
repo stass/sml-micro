@@ -123,6 +123,10 @@ type named =
       (** [bytes * int * int -> bytes]: the view of the bytes from an index,
           as many as the count says; [Bounds] where they are not inside the
           value *)
+  | String_append
+      (** [string * string -> string]: [String.append], a new text in the
+          heap of the bytes of the first and then of the second;
+          [ObjectTooLarge] above the limit of a byte string *)
   | Float_equal of Types.float_format
       (** [==]: IEEE 754's equality, false when either operand is a NaN,
           true for the two zeros *)
@@ -164,16 +168,19 @@ type number =
   | Integer_number of Types.integer
   | Float_number of Types.float_format
 
-(** What [<], [>], [<=] and [>=] are over: the numbers and [char]. *)
-type ordered = Ordered_number of number | Ordered_char
+(** What [<], [>], [<=] and [>=] are over: the numbers, [char] and
+    [string], whose texts are ordered by their bytes, unsigned. *)
+type ordered = Ordered_number of number | Ordered_char | Ordered_string
 
-(** What [=] and [<>] are over: the integer types, [char], [unit], whose
+(** What [=] and [<>] are over: the integer types, [char], [string], whose
+    texts are equal when their bytes are, [unit], whose
     one value is equal to itself, and the enumerations ([bool] and every
     nullary enum), whose values are equal when they are the same
     constructor. *)
 type equality_type =
   | Equal_integer of Types.integer
   | Equal_char
+  | Equal_string
   | Equal_unit
   | Equal_constructor
 
@@ -225,6 +232,13 @@ val operation : operator -> Infix.operation
     between floats and integers are those the Basis names: from [int] and
     [i64], and to [int] by each rounding. *)
 val all : named list
+
+(** [text_equality equality] is [=] or [<>] at [string]. *)
+val text_equality : Infix.equality -> t
+
+(** The operators that compare two texts, each [string * string -> bool]:
+    [=], [<>] and the four orderings at [string]. *)
+val text_comparisons : t list
 
 (** [bits_type format] is the unsigned integer type of [format]'s width,
     which holds its pattern in [toBits] and [fromBits]. *)

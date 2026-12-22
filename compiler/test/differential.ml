@@ -3716,6 +3716,18 @@ let bit_programs_agree runner ~vectors ~telemetry =
     (List.length Bit_programs.written_programs)
     (List.length spec) frames subjects
 
+(* Stops the run, by [failed], unless the program [text] called [name]
+   compiles and the VM ends it with the fault [expected]. *)
+let vm_faults runner ~failed (expected : Isa.fault) (name, text) =
+  match Driver.program Driver.chosen ~path:"faulting.sml" text with
+  | Error _ -> failed name "does not compile"
+  | Ok compiled -> (
+      match run_vm runner compiled with
+      | Faulted fault when fault = expected -> ()
+      | Faulted fault -> failed name ("the VM faults with " ^ Core_print.fault_name fault)
+      | Returned _ -> failed name "the VM returns"
+      | Vm_no_verdict why -> failed name ("the VM gives no verdict: " ^ why))
+
 (* The builds of Build_programs: each gives what its writer states, a
    value or a fault, as the evaluator gives it, compiled every way; and
    one whose field is out of its range where its region has no room
@@ -3735,16 +3747,7 @@ let build_programs_hold runner ~vectors =
     | No_verdict why -> failed name ("gives no verdict: " ^ why)
     | exception (Failed why | Failure why) -> failed name (why ^ "\n" ^ text)
   in
-  let faults expected (name, text) =
-    match Driver.program Driver.chosen ~path:"build.sml" text with
-    | Error _ -> failed name "does not compile"
-    | Ok compiled -> (
-        match run_vm runner compiled with
-        | Faulted fault when fault = expected -> ()
-        | Faulted fault -> failed name ("the VM faults with " ^ Core_print.fault_name fault)
-        | Returned _ -> failed name "the VM returns"
-        | Vm_no_verdict why -> failed name ("the VM gives no verdict: " ^ why))
-  in
+  let faults = vm_faults runner ~failed in
   let spec = Build_programs.spec_programs (In_channel.with_open_bin vectors In_channel.input_all) in
   if spec = [] then failed "the builds of the bit-syntax specification" "none is read";
   let written = Build_programs.written_programs @ Build_programs.run_programs in
@@ -3764,7 +3767,6 @@ let build_programs_hold runner ~vectors =
    value or the fault [Bounds], as the evaluator gives it, compiled every
    way. *)
 let string_programs_hold runner =
-  let bounds : Isa.fault = Bounds in
   let failed name why =
     prerr_endline (Printf.sprintf "differential: %s: %s" name why);
     exit 1
@@ -3777,20 +3779,14 @@ let string_programs_hold runner =
     | Agreed kind -> (
         match outcome with
         | Value when kind = "value" -> ()
-        | Bounds when kind = "fault" -> (
-            match Driver.program Driver.chosen ~path:"string.sml" text with
-            | Error _ -> failed name "does not compile"
-            | Ok compiled -> (
-                match run_vm runner compiled with
-                | Faulted fault when fault = bounds -> ()
-                | Faulted fault ->
-                    failed name ("the VM faults with " ^ Core_print.fault_name fault)
-                | Returned _ | Vm_no_verdict _ -> failed name "the VM does not fault"))
+        | Bounds when kind = "fault" -> vm_faults runner ~failed Bounds (name, text)
         | Value | Bounds -> failed name ("gives another outcome than stated: a " ^ kind))
     | No_verdict why -> failed name ("gives no verdict: " ^ why)
     | exception (Failed why | Failure why) -> failed name (why ^ "\n" ^ text)
   in
   List.iter agree programs;
+  vm_faults runner ~failed Object_too_large
+    ("a joined text above the limit of a byte string", String_programs.past_the_limit);
   Printf.printf "differential: programs over texts agree: %d written, %d generated\n"
     (List.length String_programs.written_programs)
     (List.length String_programs.generated_programs)
@@ -4757,18 +4753,20 @@ let build_counts_hold runner =
    the first that differ and none after them, whatever their lengths: two
    loads for each four bytes equal before them and two for them.  A
    validation loads each four bytes of ASCII once, and no byte more than
-   twice.  A match on literals reads each window of the text once. *)
+   twice.  The equality of texts of two sizes loads nothing, and that with a
+   literal is the match on it.  Joining two
+   texts allocates once, whatever their sizes.  A match on literals reads each window of the text once. *)
 let string_counts_hold runner =
-  let expect name ~loads ~steps text =
+  let expect ?(allocations = 0) name ~loads ~steps text =
     let compiled, started, work, _ = counted_run runner Driver.chosen ~what:name text in
     let built = started_of (Opcode_buildr :: allocating) compiled started in
     let total = List.fold_left (fun total (_, n) -> total + n) 0 started in
     Printf.printf "differential: counts of %s: %d loads, %d steps\n" name work.window_loads total;
-    if built <> 0 || work.window_loads <> loads || total > steps then (
+    if built <> allocations || work.window_loads <> loads || total > steps then (
       Printf.eprintf
-        "differential: the counts of %s: %d allocations, %d window loads, %d steps; expected no \
-         allocation, %d loads and at most %d steps\n"
-        name built work.window_loads total loads steps;
+        "differential: the counts of %s: %d allocations, %d window loads, %d steps; expected %d \
+         allocations, %d loads and at most %d steps\n"
+        name built work.window_loads total allocations loads steps;
       exit 1)
   in
   let long c = String.make 400 c in
@@ -4786,6 +4784,31 @@ let string_counts_hold runner =
     (compare ("123456789a" ^ long 'x') ("123456789b" ^ long 'x'));
   expect "a comparison of 32 equal bytes" ~loads:16 ~steps:247
     (compare (String.make 32 'q') (String.make 32 'q'));
+  let equal a b =
+    Printf.sprintf
+      "val a = %S\nval b = %S\nfun main () = if a = b then 1 else if a <> b then 2 else 3\n" a b
+  in
+  expect "the equality of texts of two sizes" ~loads:0 ~steps:36 (equal (long 'x') (long 'x' ^ "x"));
+  expect "the equality of 32 equal bytes" ~loads:16 ~steps:261
+    (equal (String.make 32 'q') (String.make 32 'q'));
+  let against_literal name condition =
+    expect name ~loads:1 ~steps:11
+      (Printf.sprintf
+         "val texts = [\"PULL\"]\n\
+          fun main () = case texts of s :: _ => if %s then 1 else 2 | [] => 9\n"
+         condition)
+  in
+  against_literal "a text matched with a literal" "(case s of \"PULL\" => true | _ => false)";
+  against_literal "a text equal to a literal" "s = \"PULL\"";
+  let joined name pieces =
+    expect name ~allocations:1 ~loads:0 ~steps:22
+      (Printf.sprintf
+         "val pieces = [%s]\n\
+          fun main () = case pieces of a :: b :: _ => size (a ^ b) | _ => ~1\n"
+         (String.concat ", " (List.map (Printf.sprintf "%S") pieces)))
+  in
+  joined "two texts joined" [ "abc"; "defgh" ];
+  joined "a text joined to the empty one" [ "abc"; "" ];
   let validated name bytes ~loads ~steps =
     expect name ~loads ~steps
       (Printf.sprintf

@@ -6,8 +6,8 @@ item(id: :string_append_accumulation, title: "Repeated string concatenation with
     backing in place when the left operand ends at the backing's fill (a new mechanism that needs
     a design, since strings are immutable byte strings with three-slot views), or make the writer
     the obvious path and say so in diagnostics or docs. First establish whether programs
-    accumulate with ^ at all; folds over ^ are common in SML code. Related:
-    basis_string_and_ref_primitives (^ itself waits for strings).
+    accumulate with ^ at all; folds over ^ are common in SML code. `^` compiles,
+    as one build of two copies.
     """).
   idea(name: :append_in_hot_paths, claim: "A count of ^ in recursive or fold position over embedded_program_corpus finds it on hot paths; if so, fuel per piece for ^ against String.concat at 2,000 and 8,000 bytes shows the quadratic cost and settles whether a mechanism or guidance is needed", verdict: :untested, evidence: "").
   needs(on: :embedded_program_corpus).

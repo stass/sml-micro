@@ -236,6 +236,9 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Bytes_slice ->
       Types.monomorphic
         (marked_tuple [ (bytes, local); (int, plain); (int, plain) ] (bytes, local))
+  | String_append ->
+      Types.monomorphic
+        (marked_tuple [ (string, local); (string, local) ] (string, plain))
   | Float_equal format ->
       Types.monomorphic (arrow (pair (float format) (float format)) bool)
   | Float_to_bits format ->
@@ -248,6 +251,9 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
       Types.monomorphic (arrow (integer from) (float into))
   | Float_to_integer { from; into; rounding = _ } ->
       Types.monomorphic (arrow (float from) (integer into))
+
+let text_comparison_scheme =
+  Types.monomorphic (arrow (pair string string) bool)
 
 let environment =
   Env.extend

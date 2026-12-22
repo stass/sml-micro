@@ -1766,6 +1766,20 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
              within ~name cx builder span cut count ~last:left (fun builder ->
                  let from = bit_position cx builder span ~offset start in
                  [ from; bit_count cx builder span count ]))
+  | Append_views, [ owner; offset; length; owner'; offset'; length' ] ->
+      let field view : Build_plan.field =
+        { term = Run { run = Bytes_run; size = None; max = None; view = Some view };
+          term_span = exp.span;
+          format_span = exp.span }
+      in
+      let checks, length, fields =
+        Build_plan.plan cx.state.names ~span:exp.span
+          [ field (owner, offset, length); field (owner', offset', length') ]
+      in
+      List.iter (emit builder) checks;
+      define cx builder name exp.span result
+        (Core_ir.build cx.state.authority ~placement:(Core_ir.heap cx.state.authority)
+          ~string:Bytes_view ~length ~fields)
   | Body _, _ ->
       Internal_error.at exp.span
         "a primitive with a body, which Write_back writes back as its body"
@@ -1787,7 +1801,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Convert_option _ | Float_sign _ | Deref | Assign | New_array
       | New_array_in | Try_new_array_in | Element_read
       | Element_write | Object_length | New_zeroed_array | New_zeroed_array_in | Freeze
-      | Same_view | View_length | View_read _ | View_slice ),
+      | Same_view | View_length | View_read _ | View_slice | Append_views ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 

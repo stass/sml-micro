@@ -721,6 +721,16 @@ let allocation_per_step text () =
   if per_step > 400. then
     Alcotest.failf "%.1f bytes allocated a step, above 400" per_step
 
+(* A short text compared with a long one is of the work of the short one. *)
+let ordered_beside_a_long_text =
+  Printf.sprintf
+    "val big = \"%s\" val x = let fun go (n : int, less : bool) : int = go (n + 1, \"b\" < big) \
+     in go (0, true) end"
+    (String.make 100_000 'a')
+
+let joined_without_end =
+  "val x = let fun grow (s : string) : int = grow (s ^ s) in grow \"ab\" end"
+
 let endless_list =
   "val x = let fun grow (n : int, acc : int list) : int list = grow (n + 1, \
    n :: acc) in grow (0, []) end"
@@ -1320,5 +1330,9 @@ let () =
             (allocation_per_step closure_chain);
           Alcotest.test_case "a long literal in a loop" `Quick
             (allocation_per_step long_literal);
+          Alcotest.test_case "a short text ordered with a long one" `Quick
+            (allocation_per_step ordered_beside_a_long_text);
+          Alcotest.test_case "texts joined without end" `Quick
+            (allocation_per_step joined_without_end);
           Alcotest.test_case "huge lengths" `Quick huge_lengths;
           Alcotest.test_case "vector work" `Quick vector_work ] ) ]

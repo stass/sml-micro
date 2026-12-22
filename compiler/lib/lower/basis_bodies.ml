@@ -1,6 +1,6 @@
 (* Each primitive that has a body, with its binder; none where the
    Basis declares no function of the body's name. *)
-type t = (Primitive.named * Value_var.t option) list
+type t = (Primitive.t * Value_var.t option) list
 
 (* Every function the Basis's source declares, with the variables its
    group quantifies. *)
@@ -46,14 +46,20 @@ let same_scheme (scheme : Types.scheme) ~variables found =
   and all a b = List.length a = List.length b && List.for_all2 same a b in
   List.length scheme.quantified = List.length variables && same scheme.body found
 
-(* The body of [named] among the functions [declared]: none if no [fun]
+(* The type scheme of [primitive], which has a body: an operator that has
+   one compares two texts. *)
+let scheme : Primitive.t -> Types.scheme = function
+  | Named named -> Initial.primitive_scheme named
+  | Overloaded _ -> Initial.text_comparison_scheme
+
+(* The body of [primitive] among the functions [declared]: none if no [fun]
    is named [name]; the internal error if two are, or if the one there
    has a type scheme other than the primitive's. *)
-let resolve_one declared named name =
+let resolve_one declared primitive name =
   let refuse what =
     Internal_error.unlocated
       (Printf.sprintf "the Basis's body %s of the primitive %s %s" name
-         (Primitive.name named) what)
+         (Primitive.spelling primitive) what)
   in
   match
     List.filter
@@ -61,36 +67,34 @@ let resolve_one declared named name =
         Value_var.name binding.var = name)
       declared
   with
-  | [] -> (named, None)
+  | [] -> (primitive, None)
   | _ :: _ :: _ -> refuse "is declared more than once"
   | [ (binding, variables) ] ->
-      if not (same_scheme (Initial.primitive_scheme named) ~variables binding.function_ty)
+      if not (same_scheme (scheme primitive) ~variables binding.function_ty)
       then refuse "has a type scheme other than the primitive's";
-      (named, Some binding.var)
+      (primitive, Some binding.var)
 
 let resolve basis =
   let declared = List.concat_map functions basis in
   List.filter_map
-    (fun named ->
-      match Primitive_lowering.form (Named named) with
-      | Body name -> Some (resolve_one declared named name)
+    (fun primitive ->
+      match Primitive_lowering.form primitive with
+      | Body name -> Some (resolve_one declared primitive name)
       | Operation _ | Unit_equality _ | Constructor_equality _
       | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
       | Convert_option _ | Fault _ | Float_sign _ | Deref | Assign | New_array
       | New_array_in | Try_new_array_in | Element_read | Element_write | Object_length | New_zeroed_array
       | New_zeroed_array_in
-      | Freeze | Same_view | View_length | View_read _ | View_slice ->
+      | Freeze | Same_view | View_length | View_read _ | View_slice | Append_views ->
           None)
-    Primitive.all
+    (List.map (fun named : Primitive.t -> Named named) Primitive.all
+    @ Primitive.text_comparisons)
 
-let body t (primitive : Primitive.t) =
-  match primitive with
-  | Named named -> (
-      match List.assoc_opt named t with
-      | None -> None
-      | Some (Some body) -> Some body
-      | Some None ->
-          Internal_error.unlocated
-            (Printf.sprintf "the primitive %s has no body in the Basis"
-               (Primitive.name named)))
-  | Overloaded _ -> None
+let body t primitive =
+  match List.assoc_opt primitive t with
+  | None -> None
+  | Some (Some body) -> Some body
+  | Some None ->
+      Internal_error.unlocated
+        (Printf.sprintf "the primitive %s has no body in the Basis"
+           (Primitive.spelling primitive))

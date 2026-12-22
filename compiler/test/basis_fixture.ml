@@ -19,31 +19,11 @@ let rec drop count list =
 
 let program_part typed = drop (List.length (Lazy.force basis_only)) typed
 
-let rec binders (dec : Typed_tree.dec) =
-  match dec.desc with
-  | Val bindings ->
-      List.filter_map
-        (fun ({ pattern; _ } : Typed_tree.val_binding) ->
-          match pattern.desc with
-          | Pat_bind var -> Some var
-          | Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _
-          | Pat_record _ | Pat_list _ | Pat_as _ | Pat_bits _ ->
-              None)
-        bindings
-  | Fun { functions; _ } ->
-      List.map (fun (f : Typed_tree.function_binding) -> f.var) functions
-  | Local { visible; _ } -> List.concat_map binders visible
-  | Datatype _ -> []
-
-let basis_binder typed name =
-  let basis_part =
-    List.filteri
-      (fun index _ -> index < List.length (Lazy.force basis_only))
-      typed
-  in
-  List.find_opt
-    (fun var -> String.equal (Value_var.name var) name)
-    (List.rev (List.concat_map binders basis_part))
+let basis_binder (closed : Infer.closed) ~structure name =
+  let members = Env.find_structure closed.basis_environment [ structure ] in
+  match Option.bind members (fun members -> Env.find members name) with
+  | Some (Value { var; _ }) -> Some var
+  | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) | None -> None
 
 let basis_bindings =
   lazy (List.length (Eval.program (Lazy.force basis_only)).bindings)

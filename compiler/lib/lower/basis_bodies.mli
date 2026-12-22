@@ -6,7 +6,8 @@
     A body is the function that a [fun] of the name lowering's fact gives
     declares in the Basis's source, at top level, in a structure or in a
     [local].  Its type scheme must be the primitive's
-    (Initial.primitive_scheme), its variables renamed, so a use of the
+    (Initial.primitive_scheme, or Initial.text_comparison_scheme for an
+    operator on texts), its variables renamed, so a use of the
     primitive at a type is a use of the body at that type.  A body
     declared twice or of another scheme fails [resolve]; a primitive
     whose body the Basis does not declare fails at its first use, so that

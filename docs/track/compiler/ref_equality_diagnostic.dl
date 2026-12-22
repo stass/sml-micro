@@ -8,7 +8,6 @@ item(id: :ref_equality_diagnostic, title: "The refusal of `=` on refs proposes c
     evaluator and typing create refs. Found by the code review of the evaluator's refs.
     Drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-compiler.md, E) found the
     same for On_array; it now says arrays have no identity comparison and names
-    `Array.collate` for their elements, the wording On_ref can follow. On_text names a
-    proposal the Basis does not bind: see diagnostic_names_unbound_basis.
+    `Array.collate` for their elements, the wording On_ref can follow.
     """).
 }

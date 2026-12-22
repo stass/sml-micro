@@ -49,6 +49,10 @@ val constructor_scheme : Constructor.t -> Types.scheme
     its result, which lives there. *)
 val primitive_scheme : Primitive.named -> Types.scheme
 
+(** [string * string -> bool]: the type of each of
+    Primitive.text_comparisons. *)
+val text_comparison_scheme : Types.scheme
+
 (** [environment], with the structure [Primitive], whose members are the
     named primitives (Primitive.all): the environment the Basis is
     elaborated in, and only the Basis.  The environment a program is

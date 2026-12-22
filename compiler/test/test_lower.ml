@@ -1387,6 +1387,11 @@ let forms_carry_decided_types () =
     Primitive.(
       Overloaded
         (Operator (Equality { equality = Infix.Not_equal_to; at = Equal_unit })));
+  check "<= at string"
+    Primitive_lowering.(Body "stringAtMost")
+    Primitive.(
+      Overloaded
+        (Operator (Ordering { ordering = Infix.Less_or_equal; at = Ordered_string })));
   check "quot at i8"
     Primitive_lowering.(
       Integer_operation { operation = Core_ir.Quotient; at = Types.I8 })
@@ -2221,7 +2226,7 @@ let builder_scheme_checked () =
                      [ { qualifiers = []; name = "main" } ])))
   in
   Alcotest.(check string) "internal error"
-    "the Basis's body vectorFromList of the primitive vectorFromList has a \
+    "the Basis's body vectorFromList of the primitive Primitive.vectorFromList has a \
      type scheme other than the primitive's"
     what
 

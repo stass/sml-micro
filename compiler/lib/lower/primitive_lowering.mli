@@ -86,6 +86,8 @@ type form =
   | View_slice
       (** the view of a range of a view's bytes: its ends tested, then the
           offset and the length computed; nothing is loaded *)
+  | Append_views
+      (** one build in the heap of the bytes of two views, each copied *)
   | Body of string
       (** no computation: the Basis function of this name, the
           primitive's body, which Write_back puts in place of every use

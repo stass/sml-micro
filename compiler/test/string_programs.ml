@@ -13,6 +13,10 @@ let digests =
 fun digest_all (texts : string list, h : int) =
   case texts of [] => h | s :: rest => digest_all (rest, digest (s, h))
 fun rank (c : order) = case c of LESS => 1 | EQUAL => 2 | GREATER => 3
+fun bit (b : bool) = if b then 1 else 0
+fun operators (s : string, t : string) =
+  ((((bit (s = t) * 2 + bit (s <> t)) * 2 + bit (s < t)) * 2 + bit (s <= t)) * 2 + bit (s > t)) * 2
+  + bit (s >= t)
 |}
 
 let program ?(outcome = Value) name body = { name; text = digests ^ body; outcome }
@@ -31,9 +35,13 @@ let compared a b =
       \  let val u = substring (held, from, size s) in\n\
       \  (rank (String.compare (s, t)) * 10 + rank (String.compare (t, u))) * 10\n\
       \  + rank (String.compare (s, u)) end\n\
-       fun main () = f (%s, %s, 3)\n"
+       fun g (s : string, t : string, from : int) =\n\
+      \  let val u = substring (held, from, size s) val j = t ^ u in\n\
+      \  digest (j, digest (u ^ t, combine ([operators (s, t), operators (t, u), operators (u, s),\n\
+      \    operators (j, t ^ s), operators (s ^ t, j)], 0))) end\n\
+       fun main () = f (%s, %s, 3) + 1000 * g (%s, %s, 3)\n"
       (literal ("xyz" ^ a ^ "w"))
-      (literal a) (literal b)
+      (literal a) (literal b) (literal a) (literal b)
 
 let matched ~literals subject =
   let rules =
@@ -73,6 +81,70 @@ let faulting =
 
 let written_programs =
   [
+    program "the operators on two texts"
+      "fun main () = combine ([operators (\"\", \"\"), operators (\"\", \"a\"), operators (\"a\", \"\"),\n\
+      \  operators (\"abcd\", \"abcd\"), operators (\"abcde\", \"abcdf\"), operators (\"abc\", \"abd\"),\n\
+      \  operators (\"b\", \"ab\"), operators (\"\\127\", \"\\195\\169\"), operators (\"abcdefgh\", \"abcdefg\")], 7)\n";
+    program "the operators as values"
+      "fun apply (f, s : string, t : string) = f (s, t)\n\
+       fun member (same, s, texts) = case texts of [] => false | t :: rest => same (s, t) orelse member (same, s, rest)\n\
+       fun f (s, t) = combine ([bit (apply (op =, s, t)), bit (apply (op <>, s, t)), bit (apply (op <, s, t)),\n\
+      \  bit (apply (op <=, s, t)), bit (apply (op >, s, t)), bit (apply (op >=, s, t)),\n\
+      \  bit (member (op =, s, [\"x\", t, \"ab\"]))], digest (apply (op ^, s, t), 3))\n\
+       fun main () = combine ([f (\"ab\", \"ac\"), f (\"ac\", \"ab\"), f (\"q\", \"q\")], 0)\n";
+    program "a text against a literal, on either side"
+      "fun f (s : string) = combine ([bit (s = \"\"), bit (\"\" = s), bit (s <> \"\"), bit (\"\" <> s),\n\
+      \  bit (s = \"index\"), bit (\"index\" = s), bit (s <> \"index\"), bit (\"index\" <> s),\n\
+      \  if s = \"index\" andalso size s = 5 then 3 else 4, bit (\"a\" = \"a\"), bit (\"a\" <> \"a\"),\n\
+      \  bit (s < \"index\"), bit (\"index\" <= s)], 0)\n\
+       fun main () = combine ([f \"\", f \"index\", f \"indey\", f (substring (\"xindexx\", 1, 5)), f \"indexx\"], 0)\n";
+    (let long = String.init 40 (fun i -> Char.chr (97 + (i mod 26))) in
+     let at_the_limit = String.sub long 0 32 and past_it = String.sub long 0 33 in
+     let last_changed text = String.sub text 0 (String.length text - 1) ^ "!" in
+     let compared text =
+       Printf.sprintf
+         "bit (s = \"%s\"), bit (\"%s\" = s), bit (s <> \"%s\"), bit (\"%s\" <> s)" text text text text
+     in
+     program "a text against literals around the longest one matched"
+       (Printf.sprintf
+          "fun f (s : string) = combine ([%s, %s], 0)\n\
+           fun main () = combine ([f \"%s\"], 0)\n"
+          (compared at_the_limit) (compared past_it)
+          (String.concat "\", f \""
+             [ at_the_limit; past_it; last_changed at_the_limit; last_changed past_it; long; "" ])));
+    program "a faulting operand beside a literal"
+      ~outcome:Bounds
+      "fun f (s : string) = substring (s, 3, 9) = \"abc\"\nfun main () = bit (f \"abc\")\n";
+    program "an abstract type that holds a text"
+      "structure Name :> sig eqtype t val make : string -> t end = struct\n\
+      \  type t = string\n\
+      \  fun make s = s ^ \"!\" end\n\
+       fun main () = bit (Name.make \"a\" = Name.make \"a\") * 2 + bit (Name.make \"a\" <> Name.make \"b\")\n";
+    program "texts joined"
+      "fun repeat (s, n) = if n = 0 then \"\" else s ^ repeat (s, n - 1)\n\
+       fun main () = digest_all ([\"\" ^ \"\", \"a\" ^ \"\", \"\" ^ \"a\", \"ab\" ^ \"cde\", repeat (\"xyz\", 9),\n\
+      \  substring (\"abcdef\", 1, 3) ^ substring (\"\\195\\169z\", 0, 2), foldl (fn (s, t) => t ^ s) \">\" [\"p\", \"qr\", \"\"]], 1)\n";
+    program "joined texts that only the join holds"
+      "fun f (n : int, held : string) = if n = 0 then digest (held, 5)\n\
+      \  else f (n - 1, (held ^ \"a\") ^ (substring (held, 0, 1) ^ \"b\"))\n\
+       fun main () = f (6, \"-\" ^ \"=\")\n";
+    program "texts of a region compared and joined"
+      "fun f (x : u32, y : u32) =\n\
+      \  region r limit 64 in\n\
+      \    case (String.fromBytes (Bytes.buildIn (r, <<x:u32>>)), String.fromBytes (Bytes.buildIn (r, <<y:u32>>))) of\n\
+      \      (SOME s, SOME t) => digest (s ^ t, operators (s, t) * 2 + bit (s = \"abcd\"))\n\
+      \    | _ => 0\n\
+      \  end\n\
+       fun main () = combine ([f (0wx61626364, 0wx61626364), f (0wx61626364, 0wx61626365), f (0wx62626364, 0wx61626364)], 0)\n";
+    program "a joined text that leaves its operand's region"
+      "fun f (x : u16) = region r limit 64 in\n\
+      \  case String.fromBytes (Bytes.buildIn (r, <<x:u16>>)) of SOME s => s ^ \"!\" | NONE => \"\" end\n\
+       fun main () = digest (f 0wx6162, 2)\n";
+    program "operators in top-level values"
+      "val greeting = \"hello, \" ^ \"world\"\n\
+       val flags = [greeting = \"hello, world\", \"a\" < \"b\", \"a\" > \"b\", greeting <> \"\"]\n\
+       val join = op ^\n\
+       fun main () = combine (map bit flags, digest (join (greeting, \".\"), 1))\n";
     program "a literal" "fun main () = digest (\"abc\", 7)\n";
     program "the empty literal and one of every kind of byte"
       "fun main () = digest_all ([\"\", \"\\000\\001\\127\", \"\\195\\169\", \
@@ -171,6 +243,13 @@ let written_programs =
       \  b (Bytes.buildHeap <<0x80:u8>>), b (Bytes.buildHeap <<0x616263C3:u32, 0xA9:u8>>)], 0)\n";
   ]
   @ faulting
+
+(* Two texts of more bytes together than a byte string holds, each far
+   below it. *)
+let past_the_limit =
+  digests
+  ^ "fun double (s : string, n : int) = if n = 0 then s else double (s ^ s, n - 1)\n\
+     fun main () = size (double (\"x\", 18))\n"
 
 (* Texts of a few characters, so that pairs share prefixes, of one, two
    and three bytes, on both sides of 128. *)

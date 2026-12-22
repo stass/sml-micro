@@ -871,11 +871,19 @@ let rigid cx name =
 (* Overloads *)
 
 (* The families of types an overload may stand for: [Enumerated] is
-   [unit], [bool] and every nullary enum; [Binary] is [bytes] and [bits]. *)
-type family = Signed | Unsigned | Floating | Character | Enumerated | Binary
+   [unit], [bool] and every nullary enum; [Textual] is [string]; [Binary] is
+   [bytes] and [bits]. *)
+type family =
+  | Signed
+  | Unsigned
+  | Floating
+  | Character
+  | Enumerated
+  | Textual
+  | Binary
 
 let all_families =
-  [ Signed; Unsigned; Floating; Character; Enumerated; Binary ]
+  [ Signed; Unsigned; Floating; Character; Enumerated; Textual; Binary ]
 
 let family_rank = function
   | Signed -> 0
@@ -883,7 +891,8 @@ let family_rank = function
   | Floating -> 2
   | Character -> 3
   | Enumerated -> 4
-  | Binary -> 5
+  | Textual -> 5
+  | Binary -> 6
 
 let same_family a b = Int.equal (family_rank a) (family_rank b)
 
@@ -922,8 +931,9 @@ let demand use =
   | Bit_subject -> Bit_string_subject
 
 (* Arithmetic over the integer and float types, [/] over the
-   floats, [div] and [mod] over the integers, ordering also over [char],
-   [=] over [unit], nullary enums and the scalars other than floats; a
+   floats, [div] and [mod] over the integers, ordering also over [char] and
+   [string], [=] over [unit], nullary enums, [string] and the scalars other
+   than floats; a
    region's limit and an integer literal over the integer types, a word literal over the
    unsigned ones, a float literal over the floats; [~] as arithmetic,
    [abs] over the signed integer types and the floats only; a bit
@@ -933,8 +943,8 @@ let admitted = function
   | Absolute_value -> [ Signed; Floating ]
   | Float_division -> [ Floating ]
   | Any_integer | Integer_constant -> [ Signed; Unsigned ]
-  | Ordering -> [ Signed; Unsigned; Floating; Character ]
-  | Equality -> [ Signed; Unsigned; Character; Enumerated ]
+  | Ordering -> [ Signed; Unsigned; Floating; Character; Textual ]
+  | Equality -> [ Signed; Unsigned; Character; Enumerated; Textual ]
   | Word_constant -> [ Unsigned ]
   | Float_constant -> [ Floating ]
   | Bit_string_subject -> [ Binary ]
@@ -968,8 +978,9 @@ let builtin_family = function
   | Float _ -> Some Floating
   | Char -> Some Character
   | Bool -> Some Enumerated
+  | String -> Some Textual
   | Bytes | Bits -> Some Binary
-  | String | List | Option | Result | Ref | Array | Vector -> None
+  | List | Option | Result | Ref | Array | Vector -> None
 
 (* The family of a type that is no variable, if any overload admits it. *)
 let family_of t =
