@@ -36,7 +36,6 @@
 
 type unsupported =
   | String_type
-  | Parse_forms
   | Writers
   | Runs_built
   | Captured_polymorphic_value
@@ -590,7 +589,6 @@ let arity (binding : Typed_tree.function_binding) =
 
 let unsupported_text = function
   | String_type -> "a string value is not compiled yet"
-  | Parse_forms -> "a parse form or a `Parse.failure` is not compiled yet"
   | Writers -> "a writer or a `Buffer.buildError` is not compiled yet"
   | Runs_built ->
       "a build with a `bytes`, `bits` or `pad` field is not compiled yet: only \
@@ -1134,8 +1132,6 @@ let rec spread_counted maker assignment span ty : leaves =
   | Constructed _ when Types.is_region ty -> []
   | Constructed _ when Types.is_output ty ->
       refuse maker (Unsupported Writers) span
-  | Constructed _ when Types.is_parse_failure ty ->
-      refuse maker (Unsupported Parse_forms) span
   | Function { domain; range } ->
       let domain_marks, range_marks = function_marks span ty in
       [
@@ -1211,6 +1207,12 @@ let constructors_of registry span (tycon : Types.tycon) =
       ( Integer _ | Float _ | Bool | Char | String | Ref | Array | Vector
       | Bytes | Bits ) ->
       Internal_error.at span "a datatype instance of a scalar or object type"
+  (* The Basis names it, and no declaration of a program makes it. *)
+  | Datatype _
+    when Types.compare_tycon tycon (Datatype Types.parse_failure_datatype) = 0 ->
+      List.map
+        (fun con -> (con, Types.monomorphic Types.parse_failure))
+        (Constructor.of_datatype Types.parse_failure_datatype)
   | Datatype _ -> (
       match Tycon_map.find_opt tycon registry.datatypes with
       | Some declared -> declared.constructors
@@ -1967,8 +1969,11 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
         (fun (reason, span) -> refuse (maker cx) reason span)
         (build_refusal exp.span destination segments);
       walk (Typed_tree_walk.build_exps destination segments)
-  | Parse { layout; _ } ->
-      refuse (maker cx) (Unsupported Parse_forms) layout.span);
+  | Parse { subject; layout; used = _; on_done; need = _; on_need; reason; offset = _; on_bad } ->
+      walk [ subject ];
+      walk_pat cx layout;
+      if Option.is_some reason then spread_node cx layout.span Types.parse_failure;
+      walk [ on_done; on_need; on_bad ]);
   spread_node cx exp.span exp.ty
 
 (* The function position of an application to [applied], in order: a call

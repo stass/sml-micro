@@ -1,0 +1,14 @@
+item(id: :size_checks_by_static_bounds, title: "A size read from an unsigned field is still compared with zero", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    compiler/lib/core/bit_fields.ml, sized. Every size read from the input is compared with zero and
+    with its max, also where the types of its binders show the answer: `body:bytes(n max 512)` with
+    `n:u16` can never be negative. A parse of a complete telemetry frame makes five comparisons
+    where four decide it. Bit_parse.greatest_size already bounds a size from above by its binders, to
+    drop end checks; bounds from below would drop this one for rules of a `case` and for parses
+    alike.
+    """).
+  idea(name: :size_interval,
+       claim: "an interval of each size from the types of its binders, in Bit_fields, drops the comparison with zero for unsigned binders and the one with max where the type fits it: the telemetry parse counts four comparisons (parse_counts_hold) and the bit matches of the differential test keep their values",
+       verdict: :untested, evidence: "").
+}

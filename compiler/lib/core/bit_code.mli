@@ -19,24 +19,47 @@ val append : builder -> Core_ir.binding list -> unit
     [f] of it. *)
 val map_bindings : builder -> (Core_ir.binding -> Core_ir.binding) -> unit
 
+(** What checks are made of.  Code with checks is written in
+    continuation-passing style, and ['r] is what it results in: the leaves
+    of a block, or a decision tree.  [choose builder span condition ~holds]
+    is the code that goes on with [holds] where [condition] holds, and with
+    the failure that [cx] stands for where it does not.  [names] gives the
+    new variables. *)
+type 'r cx = private {
+  names : Core_name.supply;
+  choose : builder -> Span.t -> Core_ir.operand -> holds:(builder -> 'r) -> 'r;
+}
+
 (** What a block results in where a check fails: the types of its leaves,
-    and the operands it gives there. *)
-type failure = { leaves : Core_type.leaf list; failed : Core_ir.operand list }
+    and the code that computes them there, in a block of its own. *)
+type failure = { leaves : Core_type.leaf list; failed : builder -> Core_ir.operand list }
 
-(** [names] gives the new variables; [failure] is that of the block being
-    built, none for one that makes no check. *)
-type cx = { names : Core_name.supply; failure : failure option }
+(** Checks of a block: each a match on its [bool], of which every rule's
+    block results in the leaves of [failure]. *)
+val guarding : Core_name.supply -> failure -> Core_ir.operand list cx
 
-(** [check cx builder span condition k] is [k builder'], in a block of its
-    own, where [condition] holds, and the failure where it does not, so
-    nothing after a failed check runs. *)
+(** No checks: a check made with it is an internal error. *)
+val unchecked : Core_name.supply -> 'r cx
+
+(** Checks of a decision tree: each a two-way test, whose other subtree
+    [fails] grows. *)
+val testing :
+  Core_name.supply -> fails:(builder -> Core_ir.tree) -> Core_ir.tree cx
+
+(** [grown names build] is the tree [build] gives after a step that makes
+    the bindings [build] appends. *)
+val grown : Core_name.supply -> (builder -> Core_ir.tree) -> Core_ir.tree
+
+(** [check cx builder span condition k] is [k builder'] where [condition]
+    holds, in a block or subtree of its own, and the failure of [cx] where
+    it does not, so nothing after a failed check runs. *)
 val check :
-  cx ->
+  'r cx ->
   builder ->
   Span.t ->
   Core_ir.operand ->
-  (builder -> Core_ir.operand list) ->
-  Core_ir.operand list
+  (builder -> 'r) ->
+  'r
 
 (** {2 Computations} *)
 
@@ -44,25 +67,25 @@ val integer_constant : Types.integer -> Exact.t -> Core_ir.operand
 val int_constant : Types.integer -> int -> Core_ir.operand
 
 val arithmetic :
-  cx -> builder -> Span.t -> Types.integer -> Infix.arithmetic -> Core_ir.operand ->
+  _ cx -> builder -> Span.t -> Types.integer -> Infix.arithmetic -> Core_ir.operand ->
   Core_ir.operand -> Core_ir.operand
 
 val ordering :
-  cx -> builder -> Span.t -> Types.integer -> Infix.ordering -> Core_ir.operand ->
+  _ cx -> builder -> Span.t -> Types.integer -> Infix.ordering -> Core_ir.operand ->
   Core_ir.operand -> Core_ir.operand
 
 val equality :
-  cx -> builder -> Span.t -> Types.integer -> Infix.equality -> Core_ir.operand ->
+  _ cx -> builder -> Span.t -> Types.integer -> Infix.equality -> Core_ir.operand ->
   Core_ir.operand -> Core_ir.operand
 
 val bitwise :
-  cx -> builder -> Span.t -> Types.integer -> Core_ir.integer_operation -> Core_ir.operand ->
+  _ cx -> builder -> Span.t -> Types.integer -> Core_ir.integer_operation -> Core_ir.operand ->
   Core_ir.operand -> Core_ir.operand
 
 (** [low_bits cx builder span ~from ~into operand]: [operand], of type
     [from], as an [into]: its low bits. *)
 val low_bits :
-  cx -> builder -> Span.t -> from:Types.integer -> into:Types.integer -> Core_ir.operand ->
+  _ cx -> builder -> Span.t -> from:Types.integer -> into:Types.integer -> Core_ir.operand ->
   Core_ir.operand
 
 (** [power_of_two n] and [low_ones n]: 2 to the [n], and the value whose
@@ -79,22 +102,22 @@ val low_ones : int -> Exact.t
 type place = { anchor : Core_ir.operand option; delta : int }
 
 (** [position cx builder span place]: [place] as an [i64]. *)
-val position : cx -> builder -> Span.t -> place -> Core_ir.operand
+val position : _ cx -> builder -> Span.t -> place -> Core_ir.operand
 
 (** [int_position cx builder span place]: [place] as an [int]. *)
-val int_position : cx -> builder -> Span.t -> place -> Core_ir.operand
+val int_position : _ cx -> builder -> Span.t -> place -> Core_ir.operand
 
 (** [owner_offset cx builder span ~offset place]: the bit offset of
     [place] in the owner of a subject that starts at [offset], an [int]:
     one checked addition, none at the subject's start. *)
 val owner_offset :
-  cx -> builder -> Span.t -> offset:Core_ir.operand -> place -> Core_ir.operand
+  _ cx -> builder -> Span.t -> offset:Core_ir.operand -> place -> Core_ir.operand
 
 (** [rest_length cx builder span ~length place]: how many bits of a
     subject [length] bits long, an [int], lie from [place] on, where
     [place] lies in it. *)
 val rest_length :
-  cx -> builder -> Span.t -> length:Core_ir.operand -> place -> Core_ir.operand
+  _ cx -> builder -> Span.t -> length:Core_ir.operand -> place -> Core_ir.operand
 
 (** A window's value, the type it is loaded at and its width in bits. *)
 type loaded = { value : Core_ir.operand; at : Types.integer; window_width : int }
@@ -102,7 +125,7 @@ type loaded = { value : Core_ir.operand; at : Types.integer; window_width : int 
 (** [load_window cx builder span ~owner ~offset ~width start]: the window
     of [width] bits at [start] of the subject at [offset] in [owner]. *)
 val load_window :
-  cx -> builder -> Span.t -> owner:Core_ir.operand -> offset:Core_ir.operand -> width:int ->
+  _ cx -> builder -> Span.t -> owner:Core_ir.operand -> offset:Core_ir.operand -> width:int ->
   place -> loaded
 
 (** {2 Fields} *)
@@ -121,7 +144,7 @@ val is_content : field -> bool
     the field of [width] bits at [distance] bits from the start of
     [loaded], as the integer it binds. *)
 val cut_field :
-  cx -> builder -> Span.t -> loaded -> distance:int -> width:int -> signed:bool ->
+  _ cx -> builder -> Span.t -> loaded -> distance:int -> width:int -> signed:bool ->
   endian:Ast.endian -> Core_ir.operand
 
 (** [literal_value field]: the value a literal field must hold. *)
@@ -139,16 +162,16 @@ type run = (field * int) list
     that each pin fits its field, so that a pin outside its field's range
     matches nothing. *)
 val compare_run :
-  cx ->
+  'r cx ->
   builder ->
   loaded ->
   run ->
-  (Core_ir.operand -> builder -> Core_ir.operand list) ->
-  Core_ir.operand list
+  (Core_ir.operand -> builder -> 'r) ->
+  'r
 
 (** [run_bits cx builder loaded run]: the bits [loaded] holds of [run], at
     the bottom of a value of the window's type. *)
-val run_bits : cx -> builder -> loaded -> run -> Core_ir.operand
+val run_bits : _ cx -> builder -> loaded -> run -> Core_ir.operand
 
 (** [literal_run run]: what [run_bits] is where every field of [run], a
     literal, holds its value. *)

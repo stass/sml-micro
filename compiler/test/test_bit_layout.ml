@@ -125,6 +125,15 @@ let reasons () =
     |> List.map (fun (c : Constructor.t) ->
            String.uncapitalize_ascii c.name)
   in
+  List.iter
+    (fun (reason : Types.parse_reason) ->
+      let con = Constructor.of_parse_reason reason in
+      Alcotest.check Alcotest.bool
+        "a reason's constructor is one of the datatype's" true
+        (con.name = Types.parse_reason_name reason
+        && List.exists (Constructor.equal con)
+             (Constructor.of_datatype Types.parse_failure_datatype)))
+    [ Literal; Length; Alignment ];
   Alcotest.check Alcotest.(list string)
     "the reasons" (List.sort compare (spec_reasons ()))
     (List.sort compare constructors)

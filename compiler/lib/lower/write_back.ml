@@ -107,6 +107,25 @@ type scan = {
   mutable bound : unit Binder_map.t;
 }
 
+(* The variables the pins of [pat] name, at any depth. *)
+let rec pattern_pins (pat : Typed_tree.pat) =
+  match pat.desc with
+  | Pat_bits { fields; _ } -> List.map fst (Typed_tree_walk.bit_pins fields)
+  | Pat_wildcard | Pat_literal _ | Pat_bind _ | Pat_con { arg = None; _ } -> []
+  | Pat_con { arg = Some inner; _ } | Pat_as { pat = inner; _ } -> pattern_pins inner
+  | Pat_tuple parts | Pat_list parts -> List.concat_map pattern_pins parts
+  | Pat_record fields ->
+      List.concat_map
+        (fun (field : (_, _) Typed_tree.field) -> pattern_pins field.value)
+        fields
+
+(* A pattern binds its variables and reads those its pins name. *)
+let scan_pat scan pat =
+  scan.bound <- pattern_binders scan.bound pat;
+  List.iter
+    (fun var -> scan.used <- Binder_map.add var () scan.used)
+    (pattern_pins pat)
+
 let rec scan_exp scan (exp : Typed_tree.exp) =
   let walk = List.iter (scan_exp scan) in
   match exp.desc with
@@ -149,14 +168,14 @@ let rec scan_exp scan (exp : Typed_tree.exp) =
       { subject; layout; used; on_done; need; on_need; reason; offset; on_bad }
     ->
       walk [ subject ];
-      scan.bound <- pattern_binders scan.bound layout;
+      scan_pat scan layout;
       List.iter
         (fun var -> scan.bound <- Binder_map.add var () scan.bound)
         (List.filter_map Fun.id [ used; need; reason; offset ]);
       walk [ on_done; on_need; on_bad ]
 
 and scan_rule scan (rule : Typed_tree.rule) =
-  scan.bound <- pattern_binders scan.bound rule.pat;
+  scan_pat scan rule.pat;
   List.iter (scan_exp scan) (Typed_tree_walk.rule_exps rule)
 
 and scan_dec scan (dec : Typed_tree.dec) =
@@ -164,7 +183,7 @@ and scan_dec scan (dec : Typed_tree.dec) =
   | Val bindings ->
       List.iter
         (fun (binding : Typed_tree.val_binding) ->
-          scan.bound <- pattern_binders scan.bound binding.pattern;
+          scan_pat scan binding.pattern;
           scan_exp scan binding.definition)
         bindings
   | Fun { functions; _ } ->
@@ -173,8 +192,7 @@ and scan_dec scan (dec : Typed_tree.dec) =
           scan.bound <- Binder_map.add binding.var () scan.bound;
           List.iter
             (fun (clause : Typed_tree.clause Ast.node) ->
-              scan.bound <-
-                List.fold_left pattern_binders scan.bound clause.desc.params;
+              List.iter (scan_pat scan) clause.desc.params;
               List.iter (scan_exp scan)
                 (Typed_tree_walk.clause_exps clause.desc))
             binding.clauses)

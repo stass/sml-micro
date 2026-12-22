@@ -39,3 +39,34 @@ val telemetry_program : string -> int * int * string
     and a field whose presence a short subject does not establish.  Each
     is named. *)
 val written_programs : (string * string) list
+
+(** {2 Parse forms}
+
+    Programs whose [main] parses each of their subjects with one layout
+    and digests which arm ran, its count, the reason and every binder.
+    Each subject's owner ends with the byte the subject ends in, so a read
+    past the subject's last byte faults. *)
+
+(** [spec_parses text]: for each layout of [spec_programs text], every
+    prefix of each of its inputs, a [bytes] subject cut at every byte and,
+    with the layout's [bytes] fields as [bits] fields, at every bit. *)
+val spec_parses : string -> (string * string) list
+
+(** [telemetry_parses text]: every prefix of the telemetry frames in
+    [text], at every byte, and at every bit under the layout for [bits]. *)
+val telemetry_parses : string -> (string * string) list
+
+(** Layouts and inputs written by hand, over every prefix of each input:
+    runs of literals and pins, several lengths before what they size, ends
+    beyond [int], starts after computed widths, and layouts of no field or
+    of a rest alone. *)
+val written_parses : (string * string) list
+
+(** Layouts and inputs drawn from a fixed seed, over every prefix of each
+    input. *)
+val random_parses : (string * string) list
+
+(** Parse forms where a program puts them: copied, given, in loops, in
+    regions, nested, and with the reason kept as a value.  [main] gives an
+    [int]. *)
+val parse_form_programs : (string * string) list

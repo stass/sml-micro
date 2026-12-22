@@ -46,6 +46,10 @@ val of_builtin : Types.builtin -> t list
     in declaration order (Types.constructors). *)
 val of_datatype : Types.datatype -> t list
 
+(** [of_parse_reason reason] is the constructor of [Types.parse_failure]
+    that stands for [reason]. *)
+val of_parse_reason : Types.parse_reason -> t
+
 (** [sibling constructor index] is the constructor at [index] of the type
     [constructor] belongs to, if it has one, without listing the others. *)
 val sibling : t -> int -> t option

@@ -700,17 +700,6 @@ let conversion run span (into : Types.integer) (misfit : Primitive.misfit) n =
   | None_option -> option_value run (if fits then Some (Integer n) else None)
   | Keep_low_bits -> Integer (Integer_arithmetic.truncate into n)
 
-(* The constructor of [Parse.failure] that names [reason]. *)
-let parse_failure span (reason : Bit_match.reason) =
-  let name = Types.parse_reason_name reason in
-  match
-    List.find_opt
-      (fun (con : Constructor.t) -> con.name = name)
-      (Constructor.of_datatype Types.parse_failure_datatype)
-  with
-  | Some con -> con
-  | None -> Internal_error.at span ("Eval: no constructor " ^ name)
-
 (* The region a region argument names. *)
 let region_of span : Value.t -> Value.region = function
   | Region region -> region
@@ -1204,7 +1193,7 @@ and parse_form run depth env subject ~home (layout : Typed_tree.pat) arms =
   | Need k ->
       evaluate run depth (bind arms.need (integer k) env) arms.on_need
   | Bad { reason; offset } ->
-      let reason = constructor_value run (parse_failure layout.span reason) in
+      let reason = constructor_value run (Constructor.of_parse_reason reason) in
       let env =
         bind arms.reason reason (bind arms.offset (integer offset) env)
       in

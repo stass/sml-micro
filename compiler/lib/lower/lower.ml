@@ -1049,8 +1049,11 @@ let rec lower_exp ?name:written cx builder (exp : Typed_tree.exp) :
            })
   | Build { destination; segments } ->
       lower_build ~name cx builder exp destination segments
-  | Parse _ ->
-      Internal_error.at exp.span "a parse form, which monomorphization refuses"
+  | Parse { subject; layout; used; on_done; need; on_need; reason; offset; on_bad } ->
+      let subject = lower_exp cx builder subject in
+      define cx builder name exp.span (leaves cx exp.span exp.ty)
+        (lower_parse cx subject layout ~on_done:(used, on_done) ~on_need:(need, on_need)
+           ~on_bad:(offset, reason, on_bad))
 
 (* A build of integer fields.  The destination and then each field's
    operand are evaluated; then each field is checked in source order; then
@@ -2147,6 +2150,57 @@ and lower_bits cx env ~read (pat : Typed_tree.pat) (layout : Bit_pattern.t) subj
       span = pat.span;
     },
     env )
+
+(* The parse of [subject] by [layout] as a decision whose join points are
+   the arms, each with the variables it names of the outcome. *)
+and lower_parse cx subject (layout : Typed_tree.pat) ~on_done:(used, on_done)
+    ~on_need:(need, on_need) ~on_bad:(offset, reason, on_bad) =
+  let written =
+    match layout.desc with
+    | Pat_bits written -> written
+    | Pat_wildcard | Pat_literal _ | Pat_bind _ | Pat_con _ | Pat_tuple _ | Pat_record _
+    | Pat_list _ | Pat_as _ ->
+        Internal_error.at layout.span "the layout of a parse is no bit pattern"
+  in
+  let bits, env = lower_bits cx cx.env ~read:(uses_in cx [ on_done ]) layout written subject in
+  (* The join point of [body], whose parameters are the leaves of each of
+     [named], a variable with its type, then those [given] picks. *)
+  let arm env named body given : Core_ir.join =
+    let name (parameters, env) (var, ty) =
+      match var with
+      | None -> (parameters, env)
+      | Some var ->
+          let pat : Typed_tree.pat = { desc = Pat_bind var; ty; span = layout.span } in
+          let own = pattern_vars cx pat in
+          (parameters @ own, bind_simple cx env pat (operands own))
+    in
+    let parameters, env = List.fold_left name ([], env) named in
+    let join_body = block (fun builder -> lower_exp { cx with env } builder body) in
+    { join_parameters = parameters @ given join_body; join_body }
+  in
+  let given body = Bit_fields.read_by body [ bits ] in
+  let nothing _ = [] in
+  let when_done = arm env [ (used, Initial.int) ] on_done given in
+  let when_need = arm cx.env [ (need, Initial.int) ] on_need nothing in
+  let when_bad =
+    arm cx.env [ (offset, Initial.int); (reason, Types.parse_failure) ] on_bad nothing
+  in
+  let constant reason : Core_ir.constant =
+    let written = Constructor.of_parse_reason reason in
+    let constructor = constructor_at cx layout.span Types.parse_failure written in
+    Constructed { constructor; payload = [] }
+  in
+  let tree =
+    Bit_parse.tree cx.state.names bits
+      {
+        used = Option.is_some used;
+        missing = Option.is_some need;
+        offset = Option.is_some offset;
+        reason = Option.map (fun _ -> constant) reason;
+        given = given when_done.join_body;
+      }
+  in
+  Core_ir.Decide { joins = [ when_done; when_need; when_bad ]; tree }
 
 (* The rule of a match in [cx] whose patterns are [pats], one for each
    value matched: its guard and its body are each a block of its own. *)

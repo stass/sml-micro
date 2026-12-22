@@ -643,13 +643,7 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
       (* The results of the rules' bodies, which [nested] does not read:
          each joins the leaf the match defines at its position. *)
       List.iter
-        (fun ({ patterns = _; guard = _; body } : Core_ir.rule) ->
-          List.iter2
-            (fun join operand ->
-              match (join, operand_value st place operand) with
-              | Some to_, Some from -> emit st (Flow { from; to_ })
-              | Some _, None | None, _ -> ())
-            joined body.result)
+        (fun ({ patterns = _; guard = _; body } : Core_ir.rule) -> joining st place joined body)
         rules
   | Region_block { region; limit = _; body } ->
       let r = region_name st region in
@@ -669,7 +663,39 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
                 emit st (Block_result { block = r; index = i + 1; value; out })
             | None -> invalid_arg "Locality_facts: a block result of a borrowing type")
         (List.combine defined body.result)
-  | Decide _ -> invalid_arg "Locality_facts: the core program holds no decision"
+  | Decide { joins; tree } ->
+      let joins = Array.of_list joins in
+      let joined =
+        List.map
+          (fun v -> if borrows v then Some (value_row st place v ~lies:true ~closure:false) else None)
+          defined
+      in
+      let rec jumps (tree : Core_ir.tree) =
+        match tree with
+        | Jump { join; arguments } ->
+            List.iter2
+              (fun var argument ->
+                bound st place (operand_value st place argument)
+                  (Core_ir.Pat_bind { var; pattern = Pat_wildcard }))
+              joins.(join).join_parameters arguments
+        | Test { test = _; pass; fail } -> jumps pass; jumps fail
+        | Step { step = _; gives = _; next } -> jumps next
+        | Switch _ | Guard _ ->
+            invalid_arg "Locality_facts: a match compiled before the locality rules"
+      in
+      jumps tree;
+      nested st place ~tail c;
+      Array.iter (fun (join : Core_ir.join) -> joining st place joined join.join_body) joins
+
+(* The results of [body], each flowing to the value of [joined] at its
+   position, where that is one the rules follow. *)
+and joining st place joined (body : Core_ir.block) =
+  List.iter2
+    (fun join operand ->
+      match (join, operand_value st place operand) with
+      | Some to_, Some from -> emit st (Flow { from; to_ })
+      | Some _, None | None, _ -> ())
+    joined body.result
 
 (* A [flow] from the subject to each borrowing variable the pattern binds,
    at any depth: a field has the provenance of the whole. *)

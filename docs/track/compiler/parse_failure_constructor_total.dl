@@ -12,4 +12,5 @@ item(id: :parse_failure_constructor_total, title: "Eval.parse_failure finds by n
     the array from it. basis_declared_reason_datatypes dissolves this item if taken: close it with
     that. Found by drift review 8 (records:reviews/2026-12-21-opus-drift-review-8a.md@bbeddaf).
     """).
+  closed(as: :done, note: "Constructor.of_parse_reason is total by an exhaustive match, the evaluator and lowering read it, and test_bit_layout holds the datatype's list to it.").
 }

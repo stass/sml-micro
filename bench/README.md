@@ -170,6 +170,13 @@ plan whose features it needs, or what it waits on, until it is ported:
 - **M8**: processes and messages.
 - **license**: waits on the owner's decision about its source.
 
+Bit patterns in `case` and the `parse` form compile; a build with bit
+syntax does not, other than a top-level value that is made when the program
+is built. So the telemetry parse is ready, over frames that are top-level
+values. Of the tuning programs, `ethernet-udp` still waits on M7 for the
+packets it builds, its parsing half compiles, and `frame-decoder` never
+waited: it reads arrays of bytes.
+
 ## Tier 1: Are We Fast Yet
 
 The cross-language core. AWFY's rules fix one program shape for every
@@ -283,7 +290,7 @@ and wire formats.
 | Four-app load | Protocol table, design section 16 | BSD-2-Clause | Apps with weights and quotas, an allocator, a busy loop, timer bursts | M9a | None: SMLMicro-only measurement |
 | Numeric loop, indirect map, tag dispatch | Protocol table | BSD-2-Clause | Integer loops, arrays, datatype dispatch | M4; hand-assembled at B1 | Written |
 | List and tree churn | Protocol table | BSD-2-Clause | Allocation with set survival rates, regions on and off | M5 | Written |
-| Telemetry parse | Protocol table | BSD-2-Clause | Bit syntax over the telemetry frame | M7 | Written |
+| Telemetry parse | Protocol table | BSD-2-Clause | Bit syntax over the telemetry frame | ready | Written |
 | Ethernet, IPv4 and UDP | Ours, from RFC 791 and RFC 768 framing | BSD-2-Clause | Bit syntax parse and build, checksums | M7 | Written |
 | CBOR | Ours, from RFC 8949 | BSD-2-Clause | Bit syntax, recursive decode and encode | M7 | Written |
 | CRC-32 | Protocol table | BSD-2-Clause | Bytes, table and bitwise forms | M5 | Written |

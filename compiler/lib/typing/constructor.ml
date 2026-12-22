@@ -62,6 +62,11 @@ let of_declared datatype index (declared : Types.declared_constructor) =
 let of_datatype datatype =
   List.mapi (of_declared datatype) (Types.constructors datatype)
 
+let of_parse_reason (reason : Types.parse_reason) =
+  let index = match reason with Literal -> 0 | Length -> 1 | Alignment -> 2 in
+  of_declared Types.parse_failure_datatype index
+    { constructor_name = Types.parse_reason_name reason; has_argument = false }
+
 let sibling constructor index =
   match constructor.owner with
   | Builtin builtin -> List.nth_opt (of_builtin builtin) index

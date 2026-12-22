@@ -53,20 +53,24 @@ let rec tally_exp tally (exp : Typed_tree.exp) =
   | Region_block { limit; body; region = _ } -> each [ limit; body ]
   | At { exp = placed; region = _ } -> each [ placed ]
   | Build { destination; segments } -> each (Typed_tree_walk.build_exps destination segments)
-  | Parse _ ->
-      Internal_error.at exp.span "a parse form, which monomorphization refuses"
+  | Parse { subject; layout; used; on_done; need; on_need; reason; offset; on_bad } ->
+      each [ subject ];
+      tally_pat tally layout;
+      List.iter (Option.iter (tally_binder tally Initial.int)) [ used; need; offset ];
+      Option.iter (tally_binder tally Types.parse_failure) reason;
+      each [ on_done; on_need; on_bad ]
 
 and tally_rule tally (rule : Typed_tree.rule) =
   tally_pat tally rule.pat;
   Option.iter (tally_exp tally) rule.guard;
   tally_exp tally rule.body
 
+and tally_binder tally ty var =
+  tally.binds <- Var_set.add var tally.binds;
+  tally.binder_types := Var_map.add var ty !(tally.binder_types)
+
 and tally_pat tally (pat : Typed_tree.pat) =
-  let bind_at ty var =
-    tally.binds <- Var_set.add var tally.binds;
-    tally.binder_types := Var_map.add var ty !(tally.binder_types)
-  in
-  let bind = bind_at pat.ty in
+  let bind = tally_binder tally pat.ty in
   match pat.desc with
   | Pat_bind var -> bind var
   | Pat_as { var; pat = inner } ->
@@ -81,7 +85,7 @@ and tally_pat tally (pat : Typed_tree.pat) =
         fields
   | Pat_bits { fields; _ } ->
       List.iter
-        (fun (var, ty) -> bind_at ty var)
+        (fun (var, ty) -> tally_binder tally ty var)
         (Typed_tree_walk.bit_binders fields);
       (* A pin reads the variable it names, as a use of it does. *)
       List.iter

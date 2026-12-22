@@ -1376,7 +1376,20 @@ each test's comment names its seed).
   checker), "loads of integer fields"; `test_match_compile` "the loop
   over bytes"; differential `view_programs` + `Bit_programs` (written
   matches, every spec/bitsyntax parse input as a whole value grouped by
-  layout, telemetry frames + every prefix, each its own owner). `Parse` + `Parse.failure` = `Unsupported Parse_forms`.
+  layout, telemetry frames + every prefix, each its own owner).
+  `parse` = `Lower.lower_parse`: a core `Decide` made at lowering (the one
+  before match compilation; `Locality_facts` reads its jumps), joins = the
+  arms, tree = `core/bit_parse.ml` (`Bit_parse.tree`). `take` = input that
+  reaches the known extent (compares the length only on reaching a field not
+  yet `present`; whole windows; joined runs, `blame` finds the failed one);
+  `short` = input that ends inside it (only fields that decide `Need` / `Bad`).
+  `unfit` = an end check still owed, `longest` = extent's static bound, which
+  drops it. Pieces shared with `Bit_rule` = `core/bit_fields.ml`; what a check
+  makes = the `Bit_code.cx`: `guarding` (match in a guard), `testing` (`Test`
+  of a tree), `unchecked`. Never-refused layouts: tests over every prefix
+  `Bit_programs.*_parses`, `parse_form_programs`; counts
+  `parse_counts_hold` (differential). Reason constants =
+  `Constructor.of_parse_reason`.
   Builds: `Lower.lower_build` = operands, then `Check_field` (a fit w/o
   result; left out where `always_fits`), then `Reverse_bytes` for `le`,
   then core `Build` = reserve + writes + seal as ONE computation (also

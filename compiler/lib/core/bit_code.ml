@@ -1,9 +1,9 @@
 (* Bit_code: the code a bit pattern's fields and checks are made of.
 
    Every function appends its bindings to the block being built.  A check
-   is written in continuation-passing style: a match on its [bool] whose
-   [true] block holds all that follows and whose [false] block is the
-   failure's leaves, so nothing after a failed check runs. *)
+   is written in continuation-passing style, over what [cx] makes of one
+   ([guarding], [testing]): what follows it stands where it holds, so
+   nothing after a failed check runs. *)
 
 (* The bindings of the block being built, last first. *)
 type builder = { mutable rev_bindings : Core_ir.binding list }
@@ -18,12 +18,18 @@ let append builder bindings =
 
 let map_bindings builder f = builder.rev_bindings <- List.map f builder.rev_bindings
 
-(* What a guard results in where a check fails: the types of its leaves,
-   and [false] followed by a value for each leaf it gives, which nothing
-   reads. *)
-type failure = { leaves : Core_type.leaf list; failed : Core_ir.operand list }
+type failure = { leaves : Core_type.leaf list; failed : builder -> Core_ir.operand list }
 
-type cx = { names : Core_name.supply; failure : failure option }
+type 'r cx = {
+  names : Core_name.supply;
+  choose : builder -> Span.t -> Core_ir.operand -> holds:(builder -> 'r) -> 'r;
+}
+
+let unchecked names =
+  let choose _ span _ ~holds:_ = Internal_error.at span "a bit check where none is made" in
+  { names; choose }
+
+let check cx builder span condition k = cx.choose builder span condition ~holds:k
 
 (* Computations *)
 
@@ -74,21 +80,43 @@ let shift cx builder span integer operation operand count =
 let reverse_bytes cx builder span integer ~count operand =
   computed cx builder span (Integer integer) (Reverse_bytes { at = integer; count; operand })
 
-(* [k builder] where [condition] holds; where it does not, the guard gives
-   [false]. *)
-let check cx builder span condition k =
-  match cx.failure with
-  | None -> Internal_error.at span "a bit check in a rule that makes none"
-  | Some { leaves; failed } ->
-      let rule value body : Core_ir.rule =
-        { patterns = [ Pat_constant (Bool value) ]; guard = None; body }
+let guarding names { leaves; failed } =
+  let choose builder span condition ~holds =
+    let rule value body : Core_ir.rule =
+      { patterns = [ Pat_constant (Bool value) ]; guard = None; body = block body }
+    in
+    define (unchecked names) builder "checked" span leaves
+      (Match { subjects = [ condition ]; rules = [ rule true holds; rule false failed ] })
+  in
+  { names; choose }
+
+let grown names build : Core_ir.tree =
+  let builder = { rev_bindings = [] } in
+  let next = build builder in
+  match List.rev builder.rev_bindings with
+  | [] -> next
+  | bindings ->
+      let gives =
+        List.concat_map (fun ({ defined; _ } : Core_ir.binding) -> defined) bindings
       in
-      define cx builder "checked" span leaves
-        (Match
-           {
-             subjects = [ condition ];
-             rules = [ rule true (block k); rule false (block (fun _ -> failed)) ];
-           })
+      let result = List.map (fun var -> Core_ir.Var var) gives in
+      let step =
+        Core_ir.copy_block names { bindings; result }
+          ~free:(fun var -> Core_ir.Var var)
+          ~step:ignore
+      in
+      Step { step; gives; next }
+
+let testing names ~fails =
+  let choose _ _ condition ~holds : Core_ir.tree =
+    Test
+      {
+        test = { bindings = []; result = [ condition ] };
+        pass = grown names holds;
+        fail = grown names fails;
+      }
+  in
+  { names; choose }
 
 (* Fields *)
 

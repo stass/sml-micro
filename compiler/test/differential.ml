@@ -3387,7 +3387,13 @@ let bit_programs_agree runner ~vectors ~telemetry =
   let frames, subjects, telemetry_text =
     Bit_programs.telemetry_program (In_channel.with_open_bin telemetry In_channel.input_all)
   in
-  let spec = Bit_programs.spec_programs (In_channel.with_open_bin vectors In_channel.input_all) in
+  let vectors = In_channel.with_open_bin vectors In_channel.input_all in
+  let spec = Bit_programs.spec_programs vectors in
+  let parses =
+    Bit_programs.telemetry_parses (In_channel.with_open_bin telemetry In_channel.input_all)
+    @ Bit_programs.parse_form_programs @ Bit_programs.written_parses
+    @ Bit_programs.spec_parses vectors @ Bit_programs.random_parses
+  in
   List.iter
     (fun (name, text) ->
       match check ~refusal:Refusal_fails runner ~basis:(Basis.declarations ()) ty text with
@@ -3402,7 +3408,8 @@ let bit_programs_agree runner ~vectors ~telemetry =
           prerr_endline (Printf.sprintf "differential: %s: %s" name why);
           exit 1)
     (Bit_programs.written_programs @ spec
-    @ [ ("the telemetry frames and their prefixes", telemetry_text) ]);
+    @ [ ("the telemetry frames and their prefixes", telemetry_text) ]
+    @ parses);
   Printf.printf
     "differential: bit matches agree: %d written, %d layouts of the bit-syntax inputs, %d \
      telemetry frames as %d subjects with their prefixes\n"
@@ -4791,6 +4798,60 @@ fun main () = f frame
 |}
     ~comparisons:2 ~loads:1 ~value:7
 
+(* The counting tests of parses, each of one input: exactly the loads, and
+   the comparisons of the whole run.
+
+   A complete telemetry frame makes one load and five comparisons: the
+   length with the end of the header, the run of literals, the size with
+   zero and with its [max], and the length with the end of the body; the
+   arm's own match makes the sixth.  A frame cut inside the body makes the
+   same five.  One cut inside the length field makes two loads and six
+   comparisons: the length with the end of the header, with the end of each
+   literal and with that of the length field, and the value of each
+   literal.  Three lengths before what they size share one comparison of
+   the input's length, beside the one with the end of the lengths and each
+   size's with zero. *)
+let parse_counts_hold runner =
+  let expect name text ~value ~loads ~compared =
+    let compiled, started, work, returned = counted_run runner Driver.chosen ~what:name text in
+    let made = comparisons compiled started in
+    if work.window_loads <> loads || made <> compared || returned <> [ value ] then (
+      Printf.eprintf
+        "differential: %s: %d loads and %d comparisons, returned %s; expected %d, %d and %08x\n" name
+        work.window_loads made (words_text returned) loads compared value;
+      exit 1);
+    Printf.printf "differential: the loads and comparisons of %s hold\n" name
+  in
+  let telemetry frame =
+    Printf.sprintf
+      {|val frame = Bytes.buildHeap <<%s>>
+fun f (b : bytes) =
+  parse b with <<0xA7:u8, 1:u3, flags:u5, n:u16, t:i16le, body:bytes(n max 512)>> of
+    Done used => used + U8.toInt flags + U16.toInt n + I16.toInt t
+      + (case body of <<_:bytes(2)>> => 1 | _ => 0)
+  | Need k => 1000 + k
+  | Bad (_, offset) => 2000 + offset
+fun main () = f frame
+|}
+      (String.concat ", " (List.map (Printf.sprintf "%d:u8") frame))
+  in
+  expect "a parse of a telemetry frame" (telemetry [ 0xA7; 0x25; 0; 2; 0x34; 0x12; 0xAA; 0xBB ])
+    ~value:(64 + 5 + 2 + 0x1234 + 1) ~loads:1 ~compared:6;
+  expect "a parse of a frame cut in its body" (telemetry [ 0xA7; 0x25; 0; 2; 0x34; 0x12; 0xAA ])
+    ~value:1008 ~loads:1 ~compared:5;
+  expect "a parse of a frame cut in its length field" (telemetry [ 0xA7; 0x25; 0 ]) ~value:1024
+    ~loads:2 ~compared:6;
+  expect "a parse of three lengths and what they size"
+    {|val frame = Bytes.buildHeap <<1:u8, 0:u8, 2:u8, 7:u8, 8:u8, 9:u8>>
+fun f (b : bytes) =
+  parse b with <<x:u8, y:u8, z:u8, p:bytes(x), q:bytes(y), r:bytes(z)>> of
+    Done used => used + (case r of <<_:bytes(2)>> => 1 | _ => 0)
+  | Need k => 1000 + k
+  | Bad (_, offset) => 2000 + offset
+fun main () = f frame
+|}
+    ~value:49 ~loads:1 ~compared:6
+
 (* The counting tests of matches over one view, with the loads and content
    checks of its rows shared and with each rule making its own: exactly the
    figures, which are what each match needs, the comparisons those of the
@@ -5341,6 +5402,7 @@ let () =
   copies_meet_later_passes { path = runner; work_dir };
   window_counts_hold { path = runner; work_dir };
   shared_counts_hold { path = runner; work_dir };
+  parse_counts_hold { path = runner; work_dir };
   (match
      forged_views_hold { path = runner; work_dir } ~start_only:{ path = start_only; work_dir }
    with

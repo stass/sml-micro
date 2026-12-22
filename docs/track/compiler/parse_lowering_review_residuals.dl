@@ -1,0 +1,14 @@
+item(id: :parse_lowering_review_residuals, title: "Lowering of parse: what its code review left", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    1. compiler/lib/core/bit_parse.ml and lower.ml, lower_parse: which join point is which arm and the
+       order of its parameters are agreed by comments in both; Bit_parse could make the whole
+       decision from three functions that build the arms.
+    2. bit_parse.ml, need and reaches, and bit_rule.ml, reaching: the same match on a place's anchor
+       and the subject's 64-bit length, with the same internal error; one function of Bit_fields
+       would do.
+    3. Bit_programs.random_parses draws no bytes field and no little-endian field, so start checks
+       are covered by the written, specification and telemetry layouts alone; and no size with a
+       negative literal, which one written layout covers.
+    """).
+}

@@ -9,7 +9,9 @@
 ; annotations checked against them (Effect_summary), and match
 ; compilation (Match_compile), the pass that replaces each match by a
 ; decision, after the bit patterns of each rule became code of the rule
-; (Bit_rule), which loads their fields through windows (Bit_windows); and the facts of the core program
+; (Bit_rule), which loads their fields through windows (Bit_windows); the
+; checks of a parse form as code (Bit_parse), which takes fields as a rule
+; does (Bit_fields); and the facts of the core program
 ; for the locality rules (Locality_facts), their checker (Locality_check)
 ; and its findings as diagnostics (Locality_diagnostic).
 ; Pure: no I/O.

@@ -156,24 +156,6 @@ let writer_refused () =
       "structure S :> sig type t val x : t end = struct type t = \
        Buffer.buildError val x = Buffer.Full end\nfun main () = ignore S.x\n" ]
 
-(* A parse form and its reason reach monomorphization typed, and are
-   refused as not compiled. *)
-let parse_refused () =
-  List.iter
-    (fun (text, path) ->
-      Alcotest.(check string)
-        text
-        ("a parse form or a `Parse.failure` is not compiled yet; \
-          instantiation path: " ^ path)
-        (Mono.describe_error (Walk (refusal text))))
-    [ ( "fun f (b : bytes) = parse b with <<x:u8>> of Done n => n | Need k \
-         => k | Bad (_, i) => i\nfun main () = ignore f\n",
-        "main.0 -> f.2 (used at test.sml:2:22)" );
-      ("fun main () = ignore Parse.Length\n", "main.0");
-      ( "structure S :> sig type t val x : t end = struct type t = \
-         Parse.failure val x = Parse.Alignment end\nfun main () = ignore S.x\n",
-        "main.0" ) ]
-
 (* Every entry is checked before any walk: the first refused in the order
    given stops the build, even past an entry whose walk would refuse. *)
 let entry_before_walk () =
@@ -902,7 +884,6 @@ let () =
           Alcotest.test_case "entries" `Quick entries;
           Alcotest.test_case "entry before walk" `Quick entry_before_walk;
           Alcotest.test_case "writer refused" `Quick writer_refused;
-          Alcotest.test_case "parse refused" `Quick parse_refused;
           Alcotest.test_case "reached from entries" `Quick reached_from_entries;
           Alcotest.test_case "basis by use" `Quick basis_by_use;
         ] );

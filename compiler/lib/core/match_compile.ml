@@ -865,7 +865,7 @@ and with_bits cx index row bits =
 (* [step cx name leaf compute next]: [compute] in a step that gives its
    value to [next]; no step where it is an operand already. *)
 and step cx name leaf compute next : built =
-  let code = { Bit_code.names = cx.env.names; failure = None } in
+  let code = Bit_code.unchecked cx.env.names in
   let step = Bit_code.block (fun builder -> [ compute code builder ]) in
   match (step.bindings, step.result) with
   | [], [ value ] -> next value
@@ -1044,10 +1044,8 @@ and contents_compared cx columns rows first index bits run window =
            ({ field with named }, distance))
   in
   let code =
-    {
-      Bit_code.names = cx.env.names;
-      failure = Some { leaves = [ Bool ]; failed = [ Constant (Bool false) ] };
-    }
+    Bit_code.guarding cx.env.names
+      { leaves = [ Bool ]; failed = (fun _ -> [ Constant (Bool false) ]) }
   in
   let test =
     Bit_code.block (fun builder ->
