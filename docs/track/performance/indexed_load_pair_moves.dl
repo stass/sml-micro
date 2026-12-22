@@ -1,6 +1,6 @@
 item(id: :indexed_load_pair_moves, title: "An indexed load whose array and index are not in neighboring slots moves both at each iteration", severity: :medium) {
   body(text: """
-    Found by the sweep of `versions` (records:measurements/2026-12-22-code-in-self-calls.md). LDE reads
+    Found by the sweep of `versions` (records:measurements/2026-12-22-code-in-self-calls.md@5e8e098). LDE reads
     its array and its index from two neighboring slots. In navier-stokes the relaxation's loop
     `row` tests `if i > last` and then loads `x[i + 1]`. Where `row` is built in a function of
     its own, `x` and `i` get neighboring slots and the load is one step. Where every loop
