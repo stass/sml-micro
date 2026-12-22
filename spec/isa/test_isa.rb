@@ -134,7 +134,6 @@ class TestIsa < Minitest::Test
     assert_equal %w[ALLOCN BUILD RESERVE], m.rows(:opcode, collection_point: 1).map(&:mnemonic).sort
     assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD RESERVE TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
-    assert_equal [], m.rows(:opcode, intake: 1).to_a
     assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xB3, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal 10, m.rows(:family).count
@@ -217,13 +216,11 @@ class TestIsa < Minitest::Test
     assert_equal %w[JEQI JLTI], m.rows(:compares_constant).map(&:mnemonic).sort
   end
 
-  # Broken variants: a row that leaves out a fact the runtime derives
-  # plainness, the end of a run or an advance from does not build, so no later
-  # row can be summed into an advance for want of one.
+  # Broken variants: a row that leaves out a fact of its step does not build.
   def test_a_row_must_state_every_fact_of_its_step
-    %w[trailing: a: b: low: high: flow: faults: cost: pricing: intake: collection_point: resumes:].each do |column|
+    %w[trailing: a: b: low: high: flow: faults: cost: pricing: collection_point: resumes:].each do |column|
       row = 'opcode(number: 0x00, mnemonic: "NOP",   trailing: :none, a: :none, b: :none, low: 0, ' \
-            "high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0)."
+            "high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0)."
       cut = row.sub(/ #{column} [^,]+,/, "")
       refute_equal row, cut
       error = assert_raises(Strata::ProgramError) { patched(row => cut) }
@@ -355,14 +352,14 @@ class TestIsa < Minitest::Test
   end
 
   def test_halt_must_be_test_only
-    rules = patched('intake: 0, collection_point: 0, resumes: 0, test_only: 1' =>
-                    'intake: 0, collection_point: 0, resumes: 0, test_only: 0')
+    rules = patched('collection_point: 0, resumes: 0, test_only: 1' =>
+                    'collection_point: 0, resumes: 0, test_only: 0')
     assert_equal [[:violation, :halt_not_test_only, { n: 7 }]], findings(db(rules: rules))
   end
 
   def test_collection_point_must_resume
-    rules = patched('cost: 2, pricing: :table, intake: 0, collection_point: 1, resumes: 1' =>
-                    'cost: 2, pricing: :table, intake: 0, collection_point: 1, resumes: 0')
+    rules = patched('cost: 2, pricing: :table, collection_point: 1, resumes: 1' =>
+                    'cost: 2, pricing: :table, collection_point: 1, resumes: 0')
     assert_equal [[:violation, :collection_point_not_resumable, { n: 0x34 }]], findings(db(rules: rules))
   end
 
@@ -974,7 +971,7 @@ class TestIsa < Minitest::Test
   def test_build_constraints
     build = 'mnemonic: "BUILD", trailing: :none, a: :read, b: :immediate, low: 0, high: 1,'
     buildr = build.sub('"BUILD"', '"BUILDR"')
-    heap = 'cost: 3, pricing: :table, intake: 0, collection_point: 1,'
+    heap = 'cost: 3, pricing: :table, collection_point: 1,'
     put = 'mnemonic: "PUT", trailing: :none, a: :read, b: :immediate, low: 0, high: 31,'
     put64 = 'mnemonic: "PUT64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63,'
     { { build => build.sub("high: 1", "high: 2") } => :build_range_not_the_strings,
@@ -1041,7 +1038,7 @@ class TestIsa < Minitest::Test
     seeded = db("allocation", rules: patched('region_creation(mnemonic: "ALLOCR"). ' => "")).check!
     assert_equal :takes, seeded.fetch(:balance_effect, mnemonic: "ALLOCR").effect
     refute_empty verifier_breaches(seeded, :region_creation)
-    row = 'mnemonic: "ALLOCR", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0,'
+    row = 'mnemonic: "ALLOCR", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, collection_point: 0,'
     assert_includes kinds(db(rules: patched(row => row.sub("collection_point: 0", "collection_point: 1")))),
                     %i[violation region_creation_collects]
   end
@@ -1181,10 +1178,10 @@ class TestIsa < Minitest::Test
     alloc = 'mnemonic: "ALLOC", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation,'
     assert_equal [[:violation, :payload_without_its_price, { n: 0x35, k: :table }]],
                  findings(db(rules: patched(alloc => alloc.sub(":creation", ":table"))))
-    resumes = "#{alloc} intake: 0, collection_point: 0, resumes: 1,"
+    resumes = "#{alloc} collection_point: 0, resumes: 1,"
     assert_equal [[:violation, :creation_without_resumes, { n: 0x35 }]],
                  findings(db(rules: patched(resumes => resumes.sub("resumes: 1", "resumes: 0"))))
-    tag = 'mnemonic: "TAG",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0,'
+    tag = 'mnemonic: "TAG",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0,'
     assert_equal [[:violation, :creation_without_payload, { n: 0x30, r: :read }]],
                  findings(db(rules: patched(tag => tag.sub(":table", ":creation").sub("resumes: 0", "resumes: 1"))))
   end
@@ -1199,7 +1196,7 @@ class TestIsa < Minitest::Test
                  kinds(db("allocation", rules: patched(row => "#{row} accepts(mnemonic: \"ALLOC\", kind: :array).")))
     assert_equal [%i[violation payload_of_unsized_kind]],
                  kinds(db("allocation", rules: patched(row => "#{row} accepts(mnemonic: \"ALLOC\", kind: :vector).")))
-    tag = 'mnemonic: "TAG",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0,'
+    tag = 'mnemonic: "TAG",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0,'
     payload = tag.sub("b: :read", "b: :payload").sub(":table", ":creation").sub("resumes: 0", "resumes: 1")
     assert_equal [%i[violation payload_without_shape]],
                  kinds(db("allocation", rules: patched(tag => payload)))

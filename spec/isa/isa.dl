@@ -183,8 +183,7 @@ forbid window_not_two_slots if
 # its callee; its continuation, the next instruction, must be an instruction
 # of the same function, as the successor of a step that falls through must.
 # :tail (TAILCALL) continues at the entry of its callee in the same frame and
-# does not fall through. Neither is :seq, so each ends its run of block
-# charging.
+# does not fall through.
 # ---------------------------------------------------------------------------
 
 relation flow(name: symbol, falls_through: 0..1, continues: 0..1) lone per name.
@@ -207,9 +206,8 @@ flow(name: :tail,  falls_through: 0, continues: 1).
 # step of the creation pays it. :element: the cost plus the words of one
 # element of the shape the row names, at most the element bound. All four are
 # fixed: the opcode, the operands and the admitted shape table they name give
-# the price, and one function of them prices a step for the advances, the
-# per-step charge and the give-back of a fault. A family whose price the state
-# of the process sets adds its kind here; a step of it belongs to no run.
+# the price of every step. A family whose price the state of the process sets
+# adds its kind here.
 # ---------------------------------------------------------------------------
 
 relation pricing(name: symbol).
@@ -224,17 +222,15 @@ pricing(name: :element).
 # without one. flow: what a step does to control. faults: 1 if a step can
 # fault, in which case the run below states the condition under which it
 # commits ("Writes and commits"); every step of an opcode with 0 commits.
-# cost: the price of a step, as pricing says. intake: 1 if any step of the
-# opcode can take an intake, as the crossing of a native import does.
-# collection_point: 1 for an instruction whose step can begin a collection of
-# the heap, as RESERVE's can. resumes: 1 if a step can leave a pending
-# operation and the next step continue at the same PC, so the instruction ends
-# its run and moves its own PC; a collection a collection point begins is such
-# an operation, so every collection point resumes
-# (collection_point_not_resumable). test_only: 1 if code admitted for an app
-# may not hold it. The runtime derives plainness and the end of a run from
-# flow, pricing, intake and resumes; every row states each column, so a row
-# that leaves one out does not build. mnemonic is the first column, so
+# cost: the price of a step, as pricing says. collection_point: 1 for an
+# instruction whose step can begin a collection of the heap, as RESERVE's can.
+# resumes: 1 if a step can leave a pending operation and the next step continue
+# at the same PC, so the instruction moves its own PC; the interpreter moves
+# the PC past a :seq instruction only when its row does not resume. A
+# collection a collection point begins is such an operation, so every
+# collection point resumes (collection_point_not_resumable). test_only: 1 if
+# code admitted for an app may not hold it. Every row states each column, so a
+# row that leaves one out does not build. mnemonic is the first column, so
 # `opcode` is the closed domain of the mnemonics stated here: a column typed
 # `opcode` holds a mnemonic, and a rule naming a mnemonic this table lacks
 # does not build. The facts keep the design table's column order: number,
@@ -243,43 +239,43 @@ pricing(name: :element).
 
 relation opcode(mnemonic: string, number: 0x00..0xFF, trailing: trailing,
                 a: operand, b: operand, low: 0..255, high: 0..255, flow: flow,
-                faults: 0..1, cost: integer, pricing: pricing, intake: 0..1,
+                faults: 0..1, cost: integer, pricing: pricing,
                 collection_point: 0..1, resumes: 0..1, test_only: 0..1)
   lone per number, lone per mnemonic.
 
-opcode(number: 0x00, mnemonic: "NOP",   trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x01, mnemonic: "LI",    trailing: :k, a: :write, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x02, mnemonic: "MOV",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x03, mnemonic: "ADD",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x04, mnemonic: "SUB",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x05, mnemonic: "JNZ",   trailing: :s, a: :read, b: :none, low: 0, high: 0, flow: :cond, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x06, mnemonic: "JMP",   trailing: :s, a: :none, b: :none, low: 0, high: 0, flow: :jump, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x07, mnemonic: "HALT",  trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :end, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 1).
-opcode(number: 0x08, mnemonic: "YIELD", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :pause, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x09, mnemonic: "ENTER", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x0A, mnemonic: "LEAVE", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x0C, mnemonic: "EQ",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x0D, mnemonic: "AND",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x0E, mnemonic: "SHR",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x0F, mnemonic: "OR",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x00, mnemonic: "NOP",   trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x01, mnemonic: "LI",    trailing: :k, a: :write, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x02, mnemonic: "MOV",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x03, mnemonic: "ADD",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x04, mnemonic: "SUB",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x05, mnemonic: "JNZ",   trailing: :s, a: :read, b: :none, low: 0, high: 0, flow: :cond, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x06, mnemonic: "JMP",   trailing: :s, a: :none, b: :none, low: 0, high: 0, flow: :jump, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x07, mnemonic: "HALT",  trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :end, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 1).
+opcode(number: 0x08, mnemonic: "YIELD", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :pause, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x09, mnemonic: "ENTER", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x0A, mnemonic: "LEAVE", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x0C, mnemonic: "EQ",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x0D, mnemonic: "AND",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x0E, mnemonic: "SHR",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x0F, mnemonic: "OR",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # The operations on words beyond the slice, in 10-1F and C0-DF. The prices are
 # provisional until a board measurement sets them.
-opcode(number: 0x10, mnemonic: "MUL",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x11, mnemonic: "ADDO",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x12, mnemonic: "SUBO",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x13, mnemonic: "MULO",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x14, mnemonic: "QUOT",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x15, mnemonic: "REM",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x16, mnemonic: "DIV",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x17, mnemonic: "MOD",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x18, mnemonic: "DIVU",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x19, mnemonic: "REMU",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x1A, mnemonic: "XOR",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x1B, mnemonic: "SHL",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x1C, mnemonic: "SAR",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x1D, mnemonic: "SHLV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x1E, mnemonic: "SHRV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x1F, mnemonic: "SARV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x10, mnemonic: "MUL",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x11, mnemonic: "ADDO",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x12, mnemonic: "SUBO",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x13, mnemonic: "MULO",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x14, mnemonic: "QUOT",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x15, mnemonic: "REM",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x16, mnemonic: "DIV",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x17, mnemonic: "MOD",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x18, mnemonic: "DIVU",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x19, mnemonic: "REMU",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x1A, mnemonic: "XOR",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x1B, mnemonic: "SHL",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x1C, mnemonic: "SAR",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x1D, mnemonic: "SHLV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x1E, mnemonic: "SHRV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x1F, mnemonic: "SARV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # CALL A,k writes the frame record into slot A and continues at the entry of
 # function k, whose frame begins at slot A + 1. TAILCALL A,B,k moves B words
 # from slot A to slot 0 and continues at the entry of function k in the same
@@ -288,9 +284,9 @@ opcode(number: 0x1F, mnemonic: "SARV",  trailing: :none, a: :update, b: :read, l
 # caller, or ends the process in the entry frame. The price of TAILCALL and
 # RET is their cost plus B, and the top of B's range is derived from that
 # price (`range` below), so the row states 0 for it.
-opcode(number: 0x20, mnemonic: "CALL",  trailing: :fn, a: :write, b: :none, low: 0, high: 0, flow: :call, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x21, mnemonic: "TAILCALL", trailing: :fn, a: :moved, b: :immediate, low: 0, high: 0, flow: :tail, faults: 1, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x22, mnemonic: "RET",   trailing: :none, a: :moved, b: :immediate, low: 0, high: 0, flow: :return, faults: 0, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x20, mnemonic: "CALL",  trailing: :fn, a: :write, b: :none, low: 0, high: 0, flow: :call, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x21, mnemonic: "TAILCALL", trailing: :fn, a: :moved, b: :immediate, low: 0, high: 0, flow: :tail, faults: 1, cost: 3, pricing: :table_plus_count, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x22, mnemonic: "RET",   trailing: :none, a: :moved, b: :immediate, low: 0, high: 0, flow: :return, faults: 0, cost: 3, pricing: :table_plus_count, collection_point: 0, resumes: 0, test_only: 0).
 # The closure calls are CALL and TAILCALL with the function found through a
 # closure. CALLC A writes the frame record into slot A and continues at the
 # entry of the function of the closure in slot A + 1, which becomes slot 0
@@ -303,8 +299,8 @@ opcode(number: 0x22, mnemonic: "RET",   trailing: :none, a: :moved, b: :immediat
 # StackLimit, each before a word is written. Neither names a function in
 # its code, so neither has a trailing unit, and the runs below, which hold
 # no objects, do not run them.
-opcode(number: 0x23, mnemonic: "CALLC", trailing: :none, a: :record_closure, b: :none, low: 0, high: 0, flow: :call, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x24, mnemonic: "TAILCALLC", trailing: :none, a: :moved, b: :immediate, low: 1, high: 0, flow: :tail, faults: 1, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x23, mnemonic: "CALLC", trailing: :none, a: :record_closure, b: :none, low: 0, high: 0, flow: :call, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x24, mnemonic: "TAILCALLC", trailing: :none, a: :moved, b: :immediate, low: 1, high: 0, flow: :tail, faults: 1, cost: 3, pricing: :table_plus_count, collection_point: 0, resumes: 0, test_only: 0).
 # 30-3F, the first rows of the object family. Every reference is followed
 # through the resolver, and a step faults with Bounds, writing nothing, when
 # it gives no object for the access. TAG A,B writes to slot A the tag of the
@@ -317,10 +313,10 @@ opcode(number: 0x24, mnemonic: "TAILCALLC", trailing: :none, a: :moved, b: :imme
 # The value operand is A, and the words a field row moves are its span
 # (`moves`). The run below does not model objects: these rows are judged here
 # by admission only, and the runtime's tests run their steps.
-opcode(number: 0x30, mnemonic: "TAG",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x31, mnemonic: "LDF",   trailing: :field, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x32, mnemonic: "STF",   trailing: :field, a: :read, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x33, mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x30, mnemonic: "TAG",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x31, mnemonic: "LDF",   trailing: :field, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x32, mnemonic: "STF",   trailing: :field, a: :read, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x33, mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # Static allocation. RESERVE k makes sure that k words are free beyond the
 # heap's frontier; it is a collection point, and faults with HeapLimit where
 # they are not (before the collector it collects nothing: tracker
@@ -361,12 +357,12 @@ opcode(number: 0x33, mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, l
 # RegionLimit it writes null to slot A, the NONE of the array option, and
 # moves past, having written nothing else; Bounds and ObjectTooLarge stay
 # faults, and its price is ALLOCRN's at every step, that one included.
-opcode(number: 0x34, mnemonic: "RESERVE", trailing: :k, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 1, resumes: 1, test_only: 0).
-opcode(number: 0x35, mnemonic: "ALLOC", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
-opcode(number: 0x36, mnemonic: "ALLOCN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 1, resumes: 1, test_only: 0).
-opcode(number: 0x37, mnemonic: "ALLOCRN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
-opcode(number: 0x3B, mnemonic: "ALLOCR", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
-opcode(number: 0x3C, mnemonic: "TRYALLOCRN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x34, mnemonic: "RESERVE", trailing: :k, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 1, resumes: 1, test_only: 0).
+opcode(number: 0x35, mnemonic: "ALLOC", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x36, mnemonic: "ALLOCN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, collection_point: 1, resumes: 1, test_only: 0).
+opcode(number: 0x37, mnemonic: "ALLOCRN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x3B, mnemonic: "ALLOCR", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x3C, mnemonic: "TRYALLOCRN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, collection_point: 0, resumes: 1, test_only: 0).
 # Element loads and stores. LDE A,B,s writes to the slots from A the element
 # at the index in slot B + 1 of the array or vector of exactly shape s that
 # slot B names, after it has read B and B + 1, so A may overlap them; STE
@@ -376,8 +372,8 @@ opcode(number: 0x3C, mnemonic: "TRYALLOCRN", trailing: :shape, a: :write, b: :pa
 # count. A packed element is one slot: a load writes its bits zero-extended, a
 # store writes only its low bits. Each costs 2 and the element's words: 3 for
 # a one-word element, 14 at the element bound.
-opcode(number: 0x38, mnemonic: "LDE", trailing: :shape, a: :element_out, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x39, mnemonic: "STE", trailing: :shape, a: :element_in, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x38, mnemonic: "LDE", trailing: :shape, a: :element_out, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x39, mnemonic: "STE", trailing: :shape, a: :element_in, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, collection_point: 0, resumes: 0, test_only: 0).
 # The freeze. FREEZE A,s changes the shape in the header of the array that
 # slot A names to the vector shape s, in place: the object keeps its words,
 # its size and its reference. It resolves A under exactly the array shape that
@@ -386,7 +382,7 @@ opcode(number: 0x39, mnemonic: "STE", trailing: :shape, a: :element_in, b: :inde
 # object of any other shape, a vector already frozen, an object still being
 # created. It writes one header after one resolution at any size, so it is of
 # the table kind, and it allocates nothing.
-opcode(number: 0x3A, mnemonic: "FREEZE", trailing: :shape, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x3A, mnemonic: "FREEZE", trailing: :shape, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 
 # The kinds of shape that each row naming a shape accepts, an allow-list
 # (spec/layout's kinds). The built-in shapes have no kind, so no row accepts
@@ -508,7 +504,7 @@ balance_effect(mnemonic: m, effect: :passes) if
 # slot_bits, two above. A window that is not wholly inside those bytes, or an
 # owner word that gives none, faults with Bounds and writes nothing. One price
 # for every window and outcome, provisional until a board measurement sets it.
-opcode(number: 0x40, mnemonic: "LDW",   trailing: :window, a: :window_out, b: :base, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x40, mnemonic: "LDW",   trailing: :window, a: :window_out, b: :base, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 
 # A build writes one value of bytes or bits from its first bit to its last
 # beyond a frontier, where nothing names it, and its seal publishes it. The
@@ -531,7 +527,7 @@ opcode(number: 0x40, mnemonic: "LDW",   trailing: :window, a: :window_out, b: :b
 # RegionLimit or HeapLimit where the whole value has no room. BUILD is a
 # collection point, whatever the count: it resumes until its collection has
 # made the room, and the step that ends the collection opens the build. BUILDR
-# is plain.
+# does not resume.
 #
 # PUT A,n writes the low n + 1 bits of slot A, the most significant first, and
 # PUT64 A,n those of the pair from A. n is the width less one, as a window's
@@ -545,11 +541,11 @@ opcode(number: 0x40, mnemonic: "LDW",   trailing: :window, a: :window_out, b: :b
 # own: a row for each would let an image name a destination that is not the
 # build's, and need a test and a fault for it. The prices are provisional
 # until a board measurement sets them (tracker builder_step_cycles).
-opcode(number: 0x50, mnemonic: "BUILD", trailing: :none, a: :read, b: :immediate, low: 0, high: 1, flow: :seq, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 1, resumes: 1, test_only: 0).
-opcode(number: 0x51, mnemonic: "BUILDR", trailing: :none, a: :read, b: :immediate, low: 0, high: 1, flow: :seq, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x52, mnemonic: "PUT", trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x53, mnemonic: "PUT64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x54, mnemonic: "SEAL", trailing: :none, a: :view_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x50, mnemonic: "BUILD", trailing: :none, a: :read, b: :immediate, low: 0, high: 1, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 1, resumes: 1, test_only: 0).
+opcode(number: 0x51, mnemonic: "BUILDR", trailing: :none, a: :read, b: :immediate, low: 0, high: 1, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x52, mnemonic: "PUT", trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x53, mnemonic: "PUT64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x54, mnemonic: "SEAL", trailing: :none, a: :view_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 
 # JEQ and JLT A,B,s jump by s if the word in A equals the word in B, and if it
 # is below it, both read signed; JEQI and JLTI A,n,s make the same tests
@@ -559,125 +555,125 @@ opcode(number: 0x54, mnemonic: "SEAL", trailing: :none, a: :view_out, b: :none, 
 # writes, when the sum lies outside the signed range. The prices are those the
 # boards' cycles give: a test and its branch in one step takes more on each
 # measured board than JNZ does, and the branch rows cost 2.
-opcode(number: 0xB0, mnemonic: "JEQ", trailing: :s, a: :read, b: :read, low: 0, high: 0, flow: :cond, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xB1, mnemonic: "JLT", trailing: :s, a: :read, b: :read, low: 0, high: 0, flow: :cond, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xB2, mnemonic: "JEQI", trailing: :s, a: :read, b: :immediate, low: 0, high: 255, flow: :cond, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xB3, mnemonic: "JLTI", trailing: :s, a: :read, b: :immediate, low: 0, high: 255, flow: :cond, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xB4, mnemonic: "ADDOI", trailing: :k, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xB0, mnemonic: "JEQ", trailing: :s, a: :read, b: :read, low: 0, high: 0, flow: :cond, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xB1, mnemonic: "JLT", trailing: :s, a: :read, b: :read, low: 0, high: 0, flow: :cond, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xB2, mnemonic: "JEQI", trailing: :s, a: :read, b: :immediate, low: 0, high: 255, flow: :cond, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xB3, mnemonic: "JLTI", trailing: :s, a: :read, b: :immediate, low: 0, high: 255, flow: :cond, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xB4, mnemonic: "ADDOI", trailing: :k, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 
 # FAULT n ends the process with the language fault whose number is n (`fault`
 # below) and writes nothing. It is a slow-path operation of 70-7F, admitted in
 # an app, since Basis code ends a process with it. Its range is the numbers of
 # the faults (fault_range_not_the_faults), so admission's
 # immediate_out_of_range refuses an n that names no language fault.
-opcode(number: 0x70, mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate, low: 1, high: 10, flow: :end, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xC0, mnemonic: "LT",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xC1, mnemonic: "LTU",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xC2, mnemonic: "SEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xC3, mnemonic: "ZEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xC4, mnemonic: "FITS",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xC5, mnemonic: "FITU",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xC6, mnemonic: "LIH",   trailing: :k, a: :update, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x70, mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate, low: 1, high: 10, flow: :end, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xC0, mnemonic: "LT",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xC1, mnemonic: "LTU",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xC2, mnemonic: "SEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xC3, mnemonic: "ZEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xC4, mnemonic: "FITS",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xC5, mnemonic: "FITU",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xC6, mnemonic: "LIH",   trailing: :k, a: :update, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # The second forms, on 64-bit values in two slots, low word first: a 64-bit
 # operand is a pair, the count of a shift by a slot is one slot and a
 # comparison writes its result in the first slot of A. The prices of the
 # multiplications and divisions, which a 32-bit core computes with routines,
 # are provisional as the others are (tracker int64_step_fits_maxstep).
-opcode(number: 0xC7, mnemonic: "ADD64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xC8, mnemonic: "SUB64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xC9, mnemonic: "MUL64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xCA, mnemonic: "ADDO64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xCB, mnemonic: "SUBO64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xCC, mnemonic: "MULO64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xCD, mnemonic: "QUOT64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xCE, mnemonic: "REM64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xCF, mnemonic: "DIV64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xD0, mnemonic: "MOD64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xD1, mnemonic: "DIVU64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xD2, mnemonic: "REMU64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xD3, mnemonic: "SHL64",  trailing: :none, a: :update_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xD4, mnemonic: "SHR64",  trailing: :none, a: :update_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xD5, mnemonic: "SAR64",  trailing: :none, a: :update_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xD6, mnemonic: "SHLV64", trailing: :none, a: :update_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xD7, mnemonic: "SHRV64", trailing: :none, a: :update_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xD8, mnemonic: "SARV64", trailing: :none, a: :update_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xD9, mnemonic: "EQ64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xDA, mnemonic: "LT64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xDB, mnemonic: "LTU64",  trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xDC, mnemonic: "FITS64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xDD, mnemonic: "FITU64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xC7, mnemonic: "ADD64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xC8, mnemonic: "SUB64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xC9, mnemonic: "MUL64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xCA, mnemonic: "ADDO64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xCB, mnemonic: "SUBO64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xCC, mnemonic: "MULO64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xCD, mnemonic: "QUOT64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xCE, mnemonic: "REM64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xCF, mnemonic: "DIV64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xD0, mnemonic: "MOD64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xD1, mnemonic: "DIVU64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xD2, mnemonic: "REMU64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xD3, mnemonic: "SHL64",  trailing: :none, a: :update_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xD4, mnemonic: "SHR64",  trailing: :none, a: :update_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xD5, mnemonic: "SAR64",  trailing: :none, a: :update_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xD6, mnemonic: "SHLV64", trailing: :none, a: :update_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xD7, mnemonic: "SHRV64", trailing: :none, a: :update_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xD8, mnemonic: "SARV64", trailing: :none, a: :update_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xD9, mnemonic: "EQ64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xDA, mnemonic: "LT64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xDB, mnemonic: "LTU64",  trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xDC, mnemonic: "FITS64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xDD, mnemonic: "FITU64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # REV and REV64 A,n: the low n bytes of A in reverse order, zeros above them;
 # n runs from 2 to the bytes of A (`reversal_range_not_bytes_of_a`).
-opcode(number: 0xDE, mnemonic: "REV",    trailing: :none, a: :update, b: :immediate, low: 2, high: 4, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xDF, mnemonic: "REV64",  trailing: :none, a: :update_pair, b: :immediate, low: 2, high: 8, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xDE, mnemonic: "REV",    trailing: :none, a: :update, b: :immediate, low: 2, high: 4, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xDF, mnemonic: "REV64",  trailing: :none, a: :update_pair, b: :immediate, low: 2, high: 8, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # The arithmetic and comparisons, each operation in each format an opcode of
 # its own, in the forms of the integers: an f32 in one slot, a real in the
 # pair from its slot. A square root is A <- op B; a real comparison writes 0
 # or 1 into the first slot of A. Every step commits. The prices are
 # provisional until a board measurement sets them (tracker
 # float_step_prices).
-opcode(number: 0x80, mnemonic: "FADD",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x81, mnemonic: "FSUB",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x82, mnemonic: "FMUL",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x83, mnemonic: "FDIV",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x84, mnemonic: "FSQRT",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x85, mnemonic: "FEQ",     trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x86, mnemonic: "FLT",     trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x87, mnemonic: "FLE",     trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x88, mnemonic: "FADD64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x89, mnemonic: "FSUB64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x8A, mnemonic: "FMUL64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x8B, mnemonic: "FDIV64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 4, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x8C, mnemonic: "FSQRT64", trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 4, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x8D, mnemonic: "FEQ64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x8E, mnemonic: "FLT64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x8F, mnemonic: "FLE64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x80, mnemonic: "FADD",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x81, mnemonic: "FSUB",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x82, mnemonic: "FMUL",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x83, mnemonic: "FDIV",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x84, mnemonic: "FSQRT",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x85, mnemonic: "FEQ",     trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x86, mnemonic: "FLT",     trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x87, mnemonic: "FLE",     trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x88, mnemonic: "FADD64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x89, mnemonic: "FSUB64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x8A, mnemonic: "FMUL64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x8B, mnemonic: "FDIV64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x8C, mnemonic: "FSQRT64", trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x8D, mnemonic: "FEQ64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x8E, mnemonic: "FLT64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x8F, mnemonic: "FLE64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # The conversions into a float, A <- B, named as Arm's run-time ABI and the
 # JVM name them, source then result: F an f32, D a real, I an i32, L an
 # i64, UL a u64. A is written at its format's width and B read at its
 # source's (float_conversion below); every one rounds once and commits.
-opcode(number: 0x90, mnemonic: "F2D",     trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x91, mnemonic: "D2F",     trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x92, mnemonic: "I2F",     trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x93, mnemonic: "I2D",     trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x94, mnemonic: "L2F",     trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x95, mnemonic: "L2D",     trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x96, mnemonic: "UL2F",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x97, mnemonic: "UL2D",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x90, mnemonic: "F2D",     trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x91, mnemonic: "D2F",     trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x92, mnemonic: "I2F",     trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x93, mnemonic: "I2D",     trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x94, mnemonic: "L2F",     trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x95, mnemonic: "L2D",     trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x96, mnemonic: "UL2F",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x97, mnemonic: "UL2D",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # The conversions to an integer, A <- B, named as those into a float, with
 # the rounding last: M toward minus infinity (floor), P toward plus
 # infinity (ceiling), Z toward zero (truncation), N to nearest with ties to
 # even. A is written at its integer's width and B read at its format's
 # (integer_conversion below). A NaN, an infinity or a rounded value outside
 # A's type faults with Overflow, which writes nothing.
-opcode(number: 0x98, mnemonic: "F2IM",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x99, mnemonic: "F2IP",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x9A, mnemonic: "F2IZ",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x9B, mnemonic: "F2IN",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x9C, mnemonic: "D2IM",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x9D, mnemonic: "D2IP",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x9E, mnemonic: "D2IZ",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x9F, mnemonic: "D2IN",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xA0, mnemonic: "F2LM",    trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xA1, mnemonic: "F2LP",    trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xA2, mnemonic: "F2LZ",    trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xA3, mnemonic: "F2LN",    trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xA4, mnemonic: "D2LM",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xA5, mnemonic: "D2LP",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xA6, mnemonic: "D2LZ",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xA7, mnemonic: "D2LN",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x98, mnemonic: "F2IM",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x99, mnemonic: "F2IP",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x9A, mnemonic: "F2IZ",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x9B, mnemonic: "F2IN",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x9C, mnemonic: "D2IM",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x9D, mnemonic: "D2IP",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x9E, mnemonic: "D2IZ",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x9F, mnemonic: "D2IN",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xA0, mnemonic: "F2LM",    trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xA1, mnemonic: "F2LP",    trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xA2, mnemonic: "F2LZ",    trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xA3, mnemonic: "F2LN",    trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xA4, mnemonic: "D2LM",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xA5, mnemonic: "D2LP",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xA6, mnemonic: "D2LZ",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xA7, mnemonic: "D2LN",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # Rounding to an integral value, A <- B in B's format, named as PowerPC's
 # frim, frip, friz and frin, whose rounding letters are those of the
 # conversions to an integer; a real's with the suffix 64 (integral_rounding
 # below). Every step commits.
-opcode(number: 0xA8, mnemonic: "FRIM",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xA9, mnemonic: "FRIP",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xAA, mnemonic: "FRIZ",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xAB, mnemonic: "FRIN",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xAC, mnemonic: "FRIM64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xAD, mnemonic: "FRIP64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xAE, mnemonic: "FRIZ64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0xAF, mnemonic: "FRIN64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xA8, mnemonic: "FRIM",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xA9, mnemonic: "FRIP",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xAA, mnemonic: "FRIZ",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xAB, mnemonic: "FRIN",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xAC, mnemonic: "FRIM64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xAD, mnemonic: "FRIP64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xAE, mnemonic: "FRIZ64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xAF, mnemonic: "FRIN64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 
 # An immediate is a number written in B, and the destinations of the table are
 # A's slots (the run below keeps every slot outside them; asm and disasm place
@@ -788,7 +784,7 @@ forbid counted_in_b if opcode(number: n, b: r), operand(name: r, counted: 1).
 forbid payload_without_its_price if opcode(number: n, b: :payload, pricing: k), k != :creation.
 forbid creation_without_payload if opcode(number: n, pricing: :creation, b: r), r != :payload.
 # A creation larger than a chunk stays pending at its PC, so a creation row
-# resumes; else a plain step would move past it with its object unfinished and
+# resumes; else the interpreter would move past it with its object unfinished and
 # A unwritten.
 forbid creation_without_resumes if opcode(number: n, pricing: :creation, resumes: 0).
 # A full step of a creation, the row's cost and a whole
@@ -832,9 +828,10 @@ forbid moves_below_call_words if
 forbid halt_not_test_only if opcode(number: n, mnemonic: "HALT", test_only: 0).
 
 # A collection point's step can begin a collection, which stays pending at
-# its PC and is continued there by the next steps, each at its own price, so
-# the row must resume: a row that does not would let the point join a run
-# whose advance pays its table price for a step of the collection.
+# its PC and is continued there by the next steps, so a step of it can leave
+# the PC where it is, and the row must resume: the interpreter moves the PC
+# past an instruction whose row does not, and the next step would leave the
+# collection behind.
 forbid collection_point_not_resumable if
   opcode(number: n, collection_point: 1, resumes: 0).
 
@@ -1452,8 +1449,8 @@ sched(name: "zero_twos_one") {
   quantum(index: 3, size: 2). quantum(index: 4, size: 1).
 }
 sched(name: "one_two") { quantum(index: 1, size: 1). quantum(index: 2, size: 2). }
-# The vector of a run of two plain steps that ends in a call of price 16:
-# the plain steps' prices plus 15 and plus 16.
+# The vector of two steps and then a call of price 16: the two steps' prices
+# plus 15 and plus 16.
 sched(name: "seventeen") { quantum(index: 1, size: 17). }
 sched(name: "eighteen") { quantum(index: 1, size: 18). }
 sched(name: "four_then_one") {

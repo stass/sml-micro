@@ -235,7 +235,7 @@ Constraints of the earlier version that are gone, and why:
 - Spare transfer records for abandoned transfers. "It does not make every submission succeed": the check covers the request slots and no margin.
 - Alignment padding inside an arena, beyond the per-app guard reserve.
 - Flash.
-- The lines of an image: the advances of block fuel charging and the start map of its constant section (section 16 "RAM"). No fact here gives an image's code or constant-section size (tracker `budget_lacks_advances_line`).
+- The line of an image: the start map of its constant section (section 16 "RAM"). No fact here gives an image's constant-section size (tracker `budget_lacks_start_map_line`).
 
 The weight interval 1..8 and MAXSTEP = 16 were given to this specification as section 11 values. Section 11 was not read for it.
 
