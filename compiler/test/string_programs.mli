@@ -1,0 +1,25 @@
+(** String_programs: programs over [string] values, for the differential
+    test.  Each [main] gives an [int] digest of the texts, characters and
+    comparisons it computed, or faults. *)
+
+(** What the evaluator gives of a program, which the program's writer
+    states too: a value, or the fault [Bounds]. *)
+type outcome = Value | Bounds
+
+type program = { name : string; text : string; outcome : outcome }
+
+val written_programs : program list
+
+(** [compared a b]: a program whose [main] compares two texts made from
+    [a] and [b], one a view cut from the middle of another, so a
+    comparison of owners or of offsets differs from one of bytes. *)
+val compared : string -> string -> string
+
+(** [matched ~literals subject]: a program that matches [subject] with a
+    rule for each of [literals] and a last [_], and gives the number of
+    the rule that ran, from 1, or 0. *)
+val matched : literals:string list -> string -> string
+
+(** Texts drawn from a fixed seed: every pair compared, and each matched
+    with literals near it. *)
+val generated_programs : program list

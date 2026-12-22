@@ -26,6 +26,8 @@ structure NJ = struct
   structure Real = Real
   structure IEEEReal = IEEEReal
   structure String = String
+  structure Byte = Byte
+  structure Word8Vector = Word8Vector
 end
 
 (* The sized types.  SMLMicro's `int` is `i32`, one type, and the Basis
@@ -143,6 +145,21 @@ structure Shim = struct
 
   fun charToU8 c = Word8.fromInt (Char.ord c)
   fun u8ToChar w = Char.chr (Word8.toInt w)
+
+  (* A byte string is a Word8Vector. *)
+  fun bytesRead (into : 'a integer) (b, i) =
+    let
+      val count = #bits into div 8
+      fun from (n, read) =
+        if n = count then #fromLarge into read
+        else from (n + 1, read * 256 + Word8.toLargeInt (Word8Vector.sub (b, i + n)))
+    in
+      from (0, 0)
+    end
+    handle Subscript => raise Fault "Bounds" | Overflow => raise Fault "Bounds"
+  fun bytesSlice (b, i, n) =
+    Word8VectorSlice.vector (Word8VectorSlice.slice (b, i, SOME n))
+    handle Subscript => raise Fault "Bounds"
 
   fun boundsFault () = raise Fault "Bounds"
   fun unreachableFault () = raise Fault "Unreachable"

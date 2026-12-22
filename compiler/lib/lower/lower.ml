@@ -103,16 +103,16 @@ type source =
   | Closure_code of Core_name.func
   | Function_code of Core_name.func
   | Holding of int
-  | Owner_bytes of string
+  | Owner_bytes of Bit_string.owner
 
 module Object_table = Hashtbl.Make (struct
   type t = Core_type.leaf * source
 
   let equal (leaf, source) (leaf', source') =
     (match (source, source') with
-    (* The evaluator's owner of a view, by identity: every view cut from
-       one owner names one object, and owners built apart are apart. *)
-    | Owner_bytes owner, Owner_bytes owner' -> owner == owner'
+    (* Every view cut from one owner names one object; owners built apart
+       are apart, and the literals of one text are one. *)
+    | Owner_bytes owner, Owner_bytes owner' -> Bit_string.same_owner owner owner'
     | Evaluated stamp, Evaluated stamp' -> Int.equal stamp stamp'
     | Singleton index, Singleton index' -> Int.equal index index'
     | Closure_code code, Closure_code code' -> Core_name.same_func code code'
@@ -137,7 +137,7 @@ module Object_table = Hashtbl.Make (struct
         | Closure_code code -> Hashtbl.hash (Core_name.func_text code)
         | Function_code callee -> Hashtbl.hash (Core_name.func_text callee)
         | Holding number -> number
-        | Owner_bytes owner -> String.length owner )
+        | Owner_bytes owner -> Bit_string.hash_owner owner )
 end)
 
 (* The constant objects written so far: the number each got, and the
@@ -402,13 +402,6 @@ let read_operands span = function
 
 (* Constants *)
 
-let literal_constant span (literal : Typed_tree.literal) : Core_ir.constant =
-  match literal with
-  | Integer_value { at; value } -> Integer { integer = at; value }
-  | Char_value character -> Char character
-  | Float_value pattern -> Float pattern
-  | String_value _ -> Internal_error.at span "a literal Mono refused"
-
 let is_bool (con : Constructor.t) =
   match con.owner with
   | Builtin Bool -> true
@@ -541,8 +534,8 @@ let rec atoms (value : Value.t) =
    none for any other atom. *)
 let view_of (atom : Value.t) =
   match atom with
-  | Bit_string { bits; home } -> Some (bits, home)
-  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
+  | Bit_string { bits; home } | String { bits; home } -> Some (bits, home)
+  | Integer _ | Float _ | Char _ | Record _ | Constructed _ | Ref _
   | Array _ | Vector _ | Function _ | Region _ ->
       None
 
@@ -613,9 +606,9 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
       (* Build-time evaluation stops at the creation of a ref or an array,
          so no top-level value holds one. *)
       Internal_error.at span "a top-level value holding a ref or an array"
-  | _, Bit_string _ ->
+  | _, (Bit_string _ | String _) ->
       (* [value_constants] gives a view its three leaves. *)
-      Internal_error.at span "a bytes or bits value as one leaf"
+      Internal_error.at span "a view as one leaf"
   | _, Region _ ->
       (* Build-time evaluation stops at a region block. *)
       Internal_error.at span "a top-level value holding a region"
@@ -624,7 +617,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
       (* Mono's walk gives every function value apart (Mono.constant). *)
       Internal_error.at span "a function value among a top-level value's data"
   | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Owner),
-      ( Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+      ( Integer _ | Float _ | Char _ | Record _ | Constructed _
       | Ref _ | Array _ | Vector _ | Function _ ) ) ->
       Internal_error.at span "a top-level value not of its type"
 
@@ -652,9 +645,14 @@ and view_constants state span nodes bits (home : Value.origin) :
   | Global -> ()
   | Local _ -> Internal_error.at span "a top-level bytes value placed in a region");
   charge_constant span nodes;
+  owned_view state span bits
+
+(* The constants of the three leaves of [bits], a view of the byte string
+   object that holds its whole owner. *)
+and owned_view state span bits : Core_ir.constant list =
   let owner = Bit_string.owner bits in
   (* every bit position of the owner fits the [int] of an offset *)
-  if String.length owner > Int32.to_int Int32.max_int / 8 then
+  if Bit_string.owner_size owner > Int32.to_int Int32.max_int / 8 then
     refuse Constant_too_large span;
   let int value : Core_ir.constant =
     Integer { integer = I32; value = Exact.of_int value }
@@ -664,12 +662,22 @@ and view_constants state span nodes bits (home : Value.origin) :
       {
         object_id =
           object_for state span Owner (Owner_bytes owner) (fun () ->
-              Byte_string owner);
+              Byte_string (Bit_string.owner_bytes owner));
         object_type = Owner;
       };
     int (Bit_string.at bits);
     int (Bit_string.length bits);
   ]
+
+(* A literal as the constants of its leaves: a scalar, or a text's view of
+   the one object of its bytes, so evaluating a literal builds nothing. *)
+let literal_constants state span (literal : Typed_tree.literal) :
+    Core_ir.constant list =
+  match literal with
+  | Integer_value { at; value } -> [ Integer { integer = at; value } ]
+  | Char_value character -> [ Char character ]
+  | Float_value pattern -> [ Float pattern ]
+  | String_value text -> owned_view state span (Bit_string.of_text text)
 
 (* Records and tuples *)
 
@@ -773,14 +781,14 @@ let integer_constant integer value : Core_ir.operand =
 (* Which view the subject of the bit pattern [pat] is. *)
 let view_type (pat : Typed_tree.pat) : Core_ir.view_type =
   match Types.revealed_view pat.ty with
-  | Constructed { tycon = Builtin Bytes; args = _ } -> Bytes_view
+  | Constructed { tycon = Builtin (Bytes | String); args = _ } -> Bytes_view
   | Constructed { tycon = Builtin Bits; args = _ } -> Bits_view
   | Constructed
       {
         tycon =
           Builtin
             ( Float _ | Bool | List | Option | Result | Ref | Array | Vector
-            | Char | Integer _ | String )
+            | Char | Integer _ )
           | Datatype _ | Abstract _;
         args = _;
       }
@@ -862,6 +870,69 @@ let bool_rules ~on_true ~on_false : Core_ir.rule list =
     { guard = None; patterns = [ Pat_constant (Bool false) ]; body = block on_false };
   ]
 
+(* [define] of one leaf. *)
+let one_leaf cx builder name span leaf computation =
+  match define cx builder name span [ leaf ] computation with
+  | [ operand ] -> operand
+  | [] | _ :: _ :: _ -> Internal_error.at span "a leaf defined as other than one"
+
+(* Reading a view of whole bytes by the index of a byte.  A view's offset
+   and length count bits and fit an [int], so no computation on an index
+   inside the view leaves [int]. *)
+
+let shifted cx builder name span operation operand =
+  one_leaf cx builder name span (Integer I32)
+    (Integer_operation
+       { operation; at = I32; left = operand; right = integer_constant U32 (Exact.of_int 3) })
+
+let byte_count cx builder span bits = shifted cx builder "size" span Shift_right_logical bits
+
+let bit_count cx builder span bytes = shifted cx builder "bits" span Shift_left bytes
+
+(* The bit position in its owner of the byte at [index] of a view that
+   starts at bit [offset]. *)
+let bit_position cx builder span ~offset index =
+  one_leaf cx builder "position" span (Integer I32)
+    (Operation
+       {
+         operation = Arithmetic Add;
+         at = Integer I32;
+         left = offset;
+         right = bit_count cx builder span index;
+       })
+
+(* The last index at which [bytes] bytes lie inside [size]: negative where
+   there is none. *)
+let last_index cx builder span size ~bytes =
+  one_leaf cx builder "last" span (Integer I32)
+    (Operation
+       {
+         operation = Arithmetic Subtract;
+         at = Integer I32;
+         left = size;
+         right = integer_constant I32 (Exact.of_int bytes);
+       })
+
+(* [body], where [index] is from 0 to [last]; the fault [Bounds] where it is
+   not, before anything of [body]. *)
+let within ~name cx builder span result index ~last body =
+  let where builder ordering right body =
+    let test =
+      define cx builder "inside" span [ Bool ]
+        (Operation { operation = Ordering ordering; at = Integer I32; left = index; right })
+    in
+    define cx builder name span result
+      (Match
+         {
+           subjects = test;
+           rules =
+             bool_rules ~on_true:body ~on_false:(fun builder ->
+                 define cx builder name span result (Fault Bounds));
+         })
+  in
+  where builder Greater_or_equal (integer_constant I32 Exact.zero) (fun builder ->
+      where builder Less_or_equal last body)
+
 (* The application [exp] taken apart: its head and, in application order, each
    argument with the application node that applies it. *)
 let rec spine (exp : Typed_tree.exp) applied =
@@ -922,7 +993,9 @@ let rec lower_exp ?name:written cx builder (exp : Typed_tree.exp) :
   let name = Option.value ~default:unnamed written in
   match exp.desc with
   | Literal literal ->
-      [ Constant (literal_constant exp.span literal) ]
+      List.map
+        (fun constant -> Core_ir.Constant constant)
+        (literal_constants cx.state exp.span literal)
   (* A region name, an argument of a call, stands for no leaf: the call
      passes the region apart from its arguments. *)
   | Var _ when Types.is_region exp.ty -> []
@@ -1633,6 +1706,36 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
         (Core_ir.in_region cx.state.authority (innermost cx exp.span))
         length
   | Freeze, [ array ] -> define cx builder name exp.span result (Freeze array)
+  | Same_view, [ _; _; _ ] -> found
+  | View_length, [ _; _; length ] -> [ byte_count cx builder exp.span length ]
+  | View_read integer, [ owner; offset; length; index ] ->
+      let width = (Types.integer_form integer).bits in
+      let size = byte_count cx builder exp.span length in
+      let last = last_index cx builder exp.span size ~bytes:(width / 8) in
+      within ~name cx builder exp.span result index ~last (fun builder ->
+          let offset = bit_position cx builder exp.span ~offset index in
+          let window = Core_ir.Load_window { owner; offset; width; displacement = 0 } in
+          let loaded = Core_type.Integer (Core_ir.window_integer width) in
+          if Core_type.equal loaded (Integer integer) then compute builder window
+          else
+            let operand = one_leaf cx builder "window" exp.span loaded window in
+            compute builder
+              (Convert
+                 { from = loaded; into = Integer integer; misfit = Keep_low_bits; operand }))
+  | View_slice, [ owner; offset; length; start; count ] ->
+      let span = exp.span in
+      let size = byte_count cx builder span length in
+      let cut = [ Core_type.Integer I32; Integer I32 ] in
+      owner
+      :: within ~name cx builder span cut start ~last:size (fun builder ->
+             let left =
+               one_leaf cx builder "left" span (Integer I32)
+                 (Operation
+                    { operation = Arithmetic Subtract; at = Integer I32; left = size; right = start })
+             in
+             within ~name cx builder span cut count ~last:left (fun builder ->
+                 let from = bit_position cx builder span ~offset start in
+                 [ from; bit_count cx builder span count ]))
   | Body _, _ ->
       Internal_error.at exp.span
         "a primitive with a body, which Write_back writes back as its body"
@@ -1641,12 +1744,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       let reinterpret ~from ~into operand =
         Core_ir.Convert { from; into; misfit = Same_bits; operand }
       in
-      let one name computation =
-        match define cx builder name exp.span [ Integer bits ] computation with
-        | [ operand ] -> operand
-        | [] | _ :: _ :: _ ->
-            Internal_error.at exp.span "a leaf defined as other than one"
-      in
+      let one name = one_leaf cx builder name exp.span (Integer bits) in
       let pattern = one "bits" (reinterpret ~from:(Float format) ~into:(Integer bits) x) in
       let masked =
         one "masked"
@@ -1658,7 +1756,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
       | Convert_option _ | Float_sign _ | Deref | Assign | New_array
       | New_array_in | Try_new_array_in | Element_read
-      | Element_write | Object_length | New_zeroed_array | New_zeroed_array_in | Freeze ),
+      | Element_write | Object_length | New_zeroed_array | New_zeroed_array_in | Freeze
+      | Same_view | View_length | View_read _ | View_slice ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 
@@ -2002,8 +2101,13 @@ and lower_pat cx env ~read (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
       in
       ( List.map snd bound,
         Var_map.add var (Operands (operands (List.map fst bound))) env )
-  | Pat_literal literal ->
-      ([ Pat_constant (literal_constant pat.span literal) ], env)
+  | Pat_literal (String_value text) ->
+      lower_view_pattern cx env ~read:Var_set.empty pat (Text_pattern.layout text pat.span)
+  | Pat_literal ((Integer_value _ | Char_value _ | Float_value _) as literal) ->
+      ( List.map
+          (fun constant -> Core_ir.Pat_constant constant)
+          (literal_constants cx.state pat.span literal),
+        env )
   | Pat_con { con; arg = _ } when is_bool con ->
       ( [ Pat_constant (Bool (Constructor.equal con Constructor.bool_true)) ],
         env )
@@ -2051,20 +2155,24 @@ and lower_pat cx env ~read (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
             payload = element @ [ tail ] }
       in
       ([ List.fold_right cons lowered nil ], env)
-  | Pat_bits layout ->
-      let subject = List.map (fun (name, leaf) -> fresh cx name pat.span leaf)
-          (List.combine [ "owner"; "offset"; "length" ] Core_ir.view_leaves)
-      in
-      let bits, env = lower_bits cx env ~read:(Lazy.force read) pat layout (operands subject) in
-      let last = List.length subject - 1 in
-      ( List.mapi
-          (fun position var ->
-            let pattern : Core_ir.pattern =
-              if position = last then Pat_bits bits else Pat_wildcard
-            in
-            Core_ir.Pat_bind { var; pattern })
-          subject,
-        env )
+  | Pat_bits layout -> lower_view_pattern cx env ~read:(Lazy.force read) pat layout
+
+(* The patterns of the three leaves of a view that [pat], of layout
+   [layout], matches: each leaf bound, and the bit pattern on the length. *)
+and lower_view_pattern cx env ~read pat layout =
+  let subject = List.map (fun (name, leaf) -> fresh cx name pat.span leaf)
+      (List.combine [ "owner"; "offset"; "length" ] Core_ir.view_leaves)
+  in
+  let bits, env = lower_bits cx env ~read pat layout (operands subject) in
+  let last = List.length subject - 1 in
+  ( List.mapi
+      (fun position var ->
+        let pattern : Core_ir.pattern =
+          if position = last then Pat_bits bits else Pat_wildcard
+        in
+        Core_ir.Pat_bind { var; pattern })
+      subject,
+    env )
 
 and lower_pats cx env ~read pats =
   List.fold_left

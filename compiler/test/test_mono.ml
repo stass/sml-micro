@@ -159,10 +159,13 @@ let writer_refused () =
 (* Every entry is checked before any walk: the first refused in the order
    given stops the build, even past an entry whose walk would refuse. *)
 let entry_before_walk () =
-  let text = "fun main () = \"s\"\nfun f (x : int) = x\n" in
+  let text =
+    "fun main () = let val id = fn x => x in (fn y => id y) 1 end\nfun f (x : int) = x\n"
+  in
   Alcotest.(check string)
     "the walk alone"
-    "a string value is not compiled yet; instantiation path: main.0"
+    "a polymorphic value used inside a nested function or loop its val \
+     does not stand in is not compiled yet; instantiation path: main.0"
     (Mono.describe_error (Walk (refusal text)));
   Alcotest.(check string)
     "after a refused walk" "the entry nope names no value"
@@ -742,9 +745,9 @@ let unsupported () =
     ~line:1 ~column:50
     "a polymorphic value used inside a nested function or loop its val \
      does not stand in is not compiled yet; instantiation path: main.0";
-  check_refusal "fun any () = any ()\nfun main () = (any () : string)\n" ~line:2
+  check_refusal "fun any () = any ()\nfun main () = (any () : Buffer.writer)\n" ~line:2
     ~column:16
-    "a string value is not compiled yet; instantiation path: main.0"
+    "a writer or a `Buffer.buildError` is not compiled yet; instantiation path: main.0"
 
 (* A type whose boxed representation would exceed 256 payload words is
    rejected at compile time, at the datatype's

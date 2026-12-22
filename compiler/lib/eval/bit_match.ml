@@ -21,26 +21,13 @@ let integer_of field (value : Value.t) =
 
 let power_of_two n = Exact.shift_left (Exact.of_int 1) n
 
-(* The [count] bits of [value] from [at], most significant first, as an
-   unsigned number. *)
-let unsigned_bits value ~at ~count =
-  let rec from i acc =
-    if i = count then acc
-    else
-      from (i + 1)
-        (Exact.add
-           (Exact.shift_left acc 1)
-           (Exact.of_int (Bit_string.bit value (at + i))))
-  in
-  from 0 Exact.zero
-
 (* An integer field's value: in big endian its bits most significant
    first; in little endian its bytes, the first least significant; signed
    in two's complement. *)
 let integer_value value ~at ~width ~signed ~(endian : Ast.endian) =
   let raw =
     match endian with
-    | Big_endian -> unsigned_bits value ~at ~count:width
+    | Big_endian -> Bit_string.unsigned value ~at ~count:width
     | Little_endian ->
         let rec bytes_from k acc =
           if k < 0 then acc
@@ -48,7 +35,7 @@ let integer_value value ~at ~width ~signed ~(endian : Ast.endian) =
             bytes_from (k - 1)
               (Exact.add
                  (Exact.shift_left acc 8)
-                 (unsigned_bits value ~at:(at + (8 * k)) ~count:8))
+                 (Bit_string.unsigned value ~at:(at + (8 * k)) ~count:8))
         in
         if width mod 8 <> 0 then
           invalid_arg "Bit_match: little endian of a width not whole bytes"

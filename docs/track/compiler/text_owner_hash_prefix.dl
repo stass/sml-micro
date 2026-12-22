@@ -1,0 +1,8 @@
+item(id: :text_owner_hash_prefix, title: "Long literals that begin alike share a bucket of the constant objects", severity: :low) {
+  body(text: """
+    Bit_string.hash_owner hashes a size and the first 32 bytes, so that a reference to a long
+    text costs the same as to a short one. 10,000 literals of 38 bytes with the same first 32
+    build in 2.2 s, and in 0.6 s with the part that differs first (Mac, other work running). Hashing the last
+    bytes as well as the first keeps the work fixed and leaves only texts that differ in the middle.
+    """).
+}

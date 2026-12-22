@@ -107,8 +107,25 @@ let char_types =
       (fun name -> name ^ " : char -> bool")
       [ "isAscii"; "isUpper"; "isLower"; "isDigit"; "isAlpha"; "isAlphaNum";
         "isHexDigit"; "isSpace"; "isGraph"; "isPrint"; "isPunct"; "isCntrl" ]
-  @ [ "toUpper : char -> char"; "toLower : char -> char" ]
+  @ [ "toUpper : char -> char"; "toLower : char -> char";
+      "contains : string -> char -> bool"; "notContains : string -> char -> bool" ]
   |> List.map (fun line -> "Char." ^ line)
+
+let string_types =
+  [ "String.toBytes : local string -> local bytes";
+    "String.size : string -> int";
+    "String.sub : string * int -> char";
+    "bytewise : bytes * bytes * int * int -> order";
+    "wordwise : bytes * bytes * int * int -> order";
+    "String.compare : string * string -> order";
+    "continues : bytes * int -> bool";
+    "String.substring : string * int * int -> string";
+    "ascii : u32 -> bool";
+    "characters : bytes * int * int -> bool";
+    "continued : bytes * int * int * int * u8 * u8 -> bool";
+    "String.fromBytes : bytes -> string option";
+    "top.size : string -> int";
+    "top.substring : string * int * int -> string" ]
 
 (* The members of a float structure at [ty], whose pattern is the
    unsigned [bits]; [between] are its conversions between the formats. *)
@@ -331,6 +348,7 @@ let expected_types =
   @ unsigned "U8" "u8" @ unsigned "U16" "u16"
   @ unsigned "U32" "u32" @ unsigned "U64" "u64" @ char_types
   @ [ "top.ord : char -> int"; "top.chr : int -> char" ]
+  @ string_types
   @ [ "fillFrom : 'a array * int * 'a list -> unit";
       "vectorFromList : 'a list -> 'a vector";
       "vectorTabulate : int * (int -> 'a) -> 'a vector";
@@ -879,7 +897,110 @@ let char =
     ("val a = ord #\"a\" val b = chr 98", [ "a = 97"; "b = #\"b\"" ]);
     ("val a = Char.chr 256", [ "fault Overflow" ]);
     ("val a = Char.succ Char.maxChar", [ "fault Overflow" ]);
-    ("val a = Char.pred Char.minChar", [ "fault Overflow" ]) ]
+    ("val a = Char.pred Char.minChar", [ "fault Overflow" ]);
+    ( "val a = Char.contains \"abc\" #\"c\" val b = Char.contains \"abc\" #\"d\" \
+       val c = Char.notContains \"\" #\"a\"",
+      [ "a = true"; "b = false"; "c = true" ] ) ]
+
+let texts =
+  [ ( "val a = size \"\" val b = size \"a\\195\\169\" val c = String.sub (\"abc\", 2) \
+       val d = String.sub (\"\\195\\169\", 1) val e = substring (\"abcdef\", 2, 3) \
+       val f = substring (\"abc\", 3, 0) val g = substring (\"a\\195\\169b\", 1, 2)",
+      [ "a = 0"; "b = 3"; "c = #\"c\""; "d = #\"\\169\""; "e = \"cde\""; "f = \"\"";
+        "g = \"\\195\\169\"" ] );
+    ( "val a = String.toBytes \"a\\195\\169\" val b = String.fromBytes a \
+       val c = String.fromBytes (Bytes.buildHeap <<0xC3:u8>>) \
+       val d = case \"ab\" of \"a\" => 1 | \"ac\" => 2 | \"ab\" => 3 | _ => 4",
+      [ "a = <<0x61:u8, 0xC3:u8, 0xA9:u8>>"; "b = SOME \"a\\195\\169\""; "c = NONE";
+        "d = 3" ] );
+    ("val a = String.sub (\"abc\", 3)", [ "fault Bounds" ]);
+    ("val a = String.sub (\"abc\", ~1)", [ "fault Bounds" ]);
+    ("val a = substring (\"abc\", 2, 2)", [ "fault Bounds" ]);
+    ("val a = substring (\"abc\", 4, 0)", [ "fault Bounds" ]);
+    ("val a = substring (\"abc\", 1, ~1)", [ "fault Bounds" ]);
+    ("val a = substring (\"\\195\\169\", 1, 1)", [ "fault Bounds" ]);
+    ("val a = substring (\"\\195\\169\", 0, 1)", [ "fault Bounds" ]);
+    ("val a = substring (\"\\195\\169\", 1, 0)", [ "fault Bounds" ]) ]
+
+(* [items] in runs of at most [length], in order. *)
+let rec runs length items =
+  if List.is_empty items then []
+  else
+    List.filteri (fun i _ -> i < length) items
+    :: runs length (List.filteri (fun i _ -> i >= length) items)
+
+(* Cases whose results are booleans, each an expression with the value OCaml
+   gives it, several to a value so that none passes the step bound. *)
+let truths items =
+  let values = runs 25 items in
+  let name i = Printf.sprintf "a%d" i in
+  ( String.concat "\n"
+      (List.mapi
+         (fun i run ->
+           Printf.sprintf "val %s = [%s]" (name i) (String.concat ", " (List.map fst run)))
+         values),
+    List.mapi
+      (fun i run ->
+        Printf.sprintf "%s = [%s]" (name i)
+          (String.concat ", " (List.map (fun (_, truth) -> string_of_bool truth) run)))
+      values )
+
+(* Every first byte around a boundary of the UTF-8 forms with every second
+   one around a boundary, whole, one byte short and one long, after 0 to 5
+   bytes of ASCII: OCaml's own validation is the oracle. *)
+let utf_8 =
+  let firsts =
+    [ 0x7F; 0x80; 0xBF; 0xC0; 0xC1; 0xC2; 0xDF; 0xE0; 0xE1; 0xEC; 0xED; 0xEE; 0xEF; 0xF0;
+      0xF1; 0xF3; 0xF4; 0xF5; 0xFF ]
+  in
+  let seconds = [ 0x41; 0x7F; 0x80; 0x8F; 0x90; 0x9F; 0xA0; 0xBF; 0xC0 ] in
+  let tails =
+    [ []; [ 0x80 ]; [ 0xBF ]; [ 0x7F ]; [ 0xC0 ]; [ 0x80; 0xBF ]; [ 0xBF; 0x80 ];
+      [ 0x80; 0x7F ]; [ 0x80; 0xC0 ]; [ 0x80; 0x80; 0x80 ] ]
+  in
+  let sequences =
+    [ [] ] @ List.map (fun first -> [ first ]) firsts
+    @ List.concat_map
+        (fun first ->
+          List.concat_map
+            (fun second -> List.map (fun tail -> first :: second :: tail) tails)
+            seconds)
+        firsts
+  in
+  truths
+    (List.mapi
+       (fun i sequence ->
+         let bytes = List.init (i mod 6) (fun _ -> 0x61) @ sequence in
+         let text = String.init (List.length bytes) (fun i -> Char.chr (List.nth bytes i)) in
+         ( Printf.sprintf
+             "(case String.fromBytes (Bytes.buildHeap <<%s>>) of SOME s => size s = %d | NONE => \
+              false)"
+             (String.concat ", " (List.map (Printf.sprintf "%d:u8") bytes))
+             (String.length text),
+           String.is_valid_utf_8 text ))
+       sequences)
+
+(* Texts that differ around a boundary of four bytes, by a byte on either
+   side of 128 or by their lengths, against OCaml's order of bytes. *)
+let string_order =
+  let ends = [ ""; "a"; "b"; "\x7F"; "\xC3\xA9"; "\xF0\x9F\x98\x80"; "az" ] in
+  let texts =
+    List.concat_map
+      (fun prefix -> List.map (fun last -> prefix ^ last) ends)
+      [ ""; "aaa"; "aaaa"; "aaaaaaa" ]
+  in
+  truths
+    (List.concat_map
+       (fun a ->
+         List.map
+           (fun b ->
+             let source text = Source_text.escaped (Option.get (Source_text.of_utf_8 text)) in
+             let order = String.compare a b in
+             ( Printf.sprintf "String.compare (\"%s\", \"%s\") = %s" (source a) (source b)
+                 (if order < 0 then "LESS" else if order = 0 then "EQUAL" else "GREATER"),
+               true ))
+           texts)
+       texts)
 
 (* Where SML raises [Subscript] or [Size], [Bounds]; the boundaries pass. *)
 let partial_lists =
@@ -1607,6 +1728,9 @@ let () =
       ("bits", List.map case bits);
       ("signs", List.map case signs);
       ("Char", List.map case char);
+      ("String", List.map case texts);
+      ("String.fromBytes against OCaml", [ case utf_8 ]);
+      ("String.compare against OCaml", [ case string_order ]);
       ("float constants", List.map case float_constants);
       ("float equality", List.map case float_equality);
       ("float classification", List.map case float_classification);

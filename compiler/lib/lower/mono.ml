@@ -35,7 +35,6 @@
    [value_instances] and [value_used]. *)
 
 type unsupported =
-  | String_type
   | Writers
   | Runs_built
   | Captured_polymorphic_value
@@ -588,7 +587,6 @@ let arity (binding : Typed_tree.function_binding) =
 (* Diagnostics *)
 
 let unsupported_text = function
-  | String_type -> "a string value is not compiled yet"
   | Writers -> "a writer or a `Buffer.buildError` is not compiled yet"
   | Runs_built ->
       "a build with a `bytes`, `bits` or `pad` field is not compiled yet: only \
@@ -1171,8 +1169,7 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin Bool -> [ Bool ]
   | Builtin Char -> [ Char ]
   | Builtin (Float format) -> [ Float format ]
-  | Builtin String -> refuse maker (Unsupported String_type) span
-  | Builtin (Bytes | Bits) -> Core_ir.view_leaves
+  | Builtin (Bytes | Bits | String) -> Core_ir.view_leaves
   | Builtin Ref -> [ Ref (held maker assignment span args) ]
   | Builtin Array -> [ Array (held maker assignment span args) ]
   | Builtin Vector -> [ Vector (held maker assignment span args) ]
@@ -1269,8 +1266,8 @@ let payload maker instance span
    constructors' generic types before any instance is made, so every instance
    of it shares the answer: its payloads, through tuples and records, reach a
    datatype only through one of its own type parameters (abbreviations are
-   already expanded, Types).  A function type, [ref] and [string] are
-   references and lead nowhere; any other named type with constructors, the
+   already expanded, Types).  A function type, [ref] and [string]
+   lead nowhere; any other named type with constructors, the
    declaration's own included, is a datatype. *)
 let exempt span constructors =
   let rec through_parameters ty =

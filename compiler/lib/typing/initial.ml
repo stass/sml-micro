@@ -217,6 +217,15 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Vector_length ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> marked (vector_type a, local) (int, plain)))
+  | String_to_bytes -> Types.monomorphic (marked (string, local) (bytes, local))
+  | String_of_bytes -> Types.monomorphic (marked (bytes, local) (string, local))
+  | Bytes_length -> Types.monomorphic (marked (bytes, local) (int, plain))
+  | Bytes_read into ->
+      Types.monomorphic
+        (marked_tuple [ (bytes, local); (int, plain) ] (integer into, plain))
+  | Bytes_slice ->
+      Types.monomorphic
+        (marked_tuple [ (bytes, local); (int, plain); (int, plain) ] (bytes, local))
   | Float_equal format ->
       Types.monomorphic (arrow (pair (float format) (float format)) bool)
   | Float_to_bits format ->

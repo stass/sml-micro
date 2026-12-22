@@ -115,7 +115,10 @@ let pieces_of shown (value : Value.t) =
   | Integer n -> [ Text (Exact.to_string n) ]
   | Float pattern -> [ Text (float_text pattern) ]
   | Char c -> [ Text ("#\"" ^ Source_text.escaped_character c ^ "\"") ]
-  | String s -> [ Text ("\"" ^ Source_text.escaped s ^ "\"") ]
+  | String { bits; _ } -> (
+      match Bit_string.to_text bits with
+      | Some text -> [ Text ("\"" ^ Source_text.escaped text ^ "\"") ]
+      | None -> Internal_error.unlocated "a string value that is not UTF-8")
   | Record fields -> record_pieces fields
   | Constructed { con; arg; _ } -> constructed_pieces value con arg
   | Ref cell -> ref_pieces shown cell

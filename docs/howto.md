@@ -800,6 +800,15 @@ each test's comment names its seed).
   `Primitive.boundsFault ()` (`List.nth` take drop hd tl last,
   `Option.valOf`); `General.unreachable` = `Primitive.unreachableFault`
   bound, not wrapped, so its FAULT lands at the use's line. Waiting: `^`, `:=` (`basis_string_and_ref_primitives`).
+  Texts: `string.sml` (`size sub compare substring toBytes fromBytes`; top-level
+  `size substring`) = SM over the primitives `stringToBytes`,
+  `stringOfBytes` (unchecked: only after `fromBytes`'s validation or a cut
+  tested at both ends), `bytesLength`, `bytesReadU8`/`U32` (big-endian, by byte index),
+  `bytesSlice`; `Char.contains` reads bytes, since `char.sml` loads
+  first. Trap: no `<<...>>` in the Basis outside build functions' names:
+  SML/NJ loads these files as written (shim: `bytes` = `Word8Vector`).
+  Trap: a line added above a faulting line of `char.sml` moves the place
+  `test_basis` "positions" states.
   Tests with the
   Basis: `test/basis_fixture.ml` (`infer`, `program_part`,
   `program_bindings` drop the Basis's decs/bindings, counted from the
@@ -1330,6 +1339,22 @@ each test's comment names its seed).
   operand, `No_leaf` (skip, literal, binder no guard or body reads) +
   the constants its sizes name. New operand / binder position in a
   pattern: `Core_ir.map_bits`, `bit_operands`, `bound_by_bits`.
+  Texts: `string` = the leaves of a `bytes` from `Mono.spread_constructed`
+  on, nothing after Mono knows the type. Literal = `Lower.literal_constants`
+  = the evaluator's own `Bit_string.of_text` (owner = the literal's
+  `Source_text.t`, never copied: a literal's evaluation is O(1)); object
+  source `Owner_bytes`, `Bit_string.same_owner` = one object per distinct
+  literal text, by identity for a build. Literal pattern =
+  `Text_pattern.layout` (typing/: one `u8` literal field a byte), lowered
+  as any bit pattern (`lower_view_pattern`); match check + eval keep the
+  literal. Reads by index, slices = `Lower.within` (index from 0 to last,
+  else Bounds) + `bit_position`. Eval: `Value.String {bits; home}`, a
+  `Bit_string` as `bytes`; `Bit_string.of_text`/`to_text`. Tests:
+  differential `String_programs` (written, every fault, generated compares +
+  literal matches), `string_counts_hold` (no allocation, loads up to the
+  first difference); `test_basis` "against OCaml" (UTF-8 forms, order):
+  the differential alone cannot catch a wrong Basis function, both sides
+  run it.
   Bit tests of a match (`Match_compile.bit_tests`, driver option
   `bit_tests`): `Shared` (chosen) = the tree makes loads and content
   checks of the static fields; `Each_rule` = off switch, every rule its

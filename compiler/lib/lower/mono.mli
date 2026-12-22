@@ -39,7 +39,6 @@ type entry_error = { entry_name : string; refusal : entry_refusal }
 
 (** What the core IR cannot hold yet; each joins with its feature. *)
 type unsupported =
-  | String_type  (** a [string] *)
   | Writers  (** a writer, an append to one or a [Buffer.buildError] *)
   | Runs_built  (** a build with a [bytes], [bits] or [pad] field *)
   | Captured_polymorphic_value

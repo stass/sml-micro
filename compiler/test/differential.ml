@@ -3716,6 +3716,41 @@ let build_programs_hold runner ~vectors =
     (List.length Build_programs.generated_programs)
     (List.length Build_programs.checked_before_room)
 
+(* The programs of String_programs: each gives what its writer states, a
+   value or the fault [Bounds], as the evaluator gives it, compiled every
+   way. *)
+let string_programs_hold runner =
+  let bounds : Isa.fault = Bounds in
+  let failed name why =
+    prerr_endline (Printf.sprintf "differential: %s: %s" name why);
+    exit 1
+  in
+  let programs = String_programs.written_programs @ String_programs.generated_programs in
+  let agree ({ name; text; outcome } : String_programs.program) =
+    match
+      check ~refusal:Refusal_fails runner ~basis:(Basis.declarations ()) (Integer I32) text
+    with
+    | Agreed kind -> (
+        match outcome with
+        | Value when kind = "value" -> ()
+        | Bounds when kind = "fault" -> (
+            match Driver.program Driver.chosen ~path:"string.sml" text with
+            | Error _ -> failed name "does not compile"
+            | Ok compiled -> (
+                match run_vm runner compiled with
+                | Faulted fault when fault = bounds -> ()
+                | Faulted fault ->
+                    failed name ("the VM faults with " ^ Core_print.fault_name fault)
+                | Returned _ | Vm_no_verdict _ -> failed name "the VM does not fault"))
+        | Value | Bounds -> failed name ("gives another outcome than stated: a " ^ kind))
+    | No_verdict why -> failed name ("gives no verdict: " ^ why)
+    | exception (Failed why | Failure why) -> failed name (why ^ "\n" ^ text)
+  in
+  List.iter agree programs;
+  Printf.printf "differential: programs over texts agree: %d written, %d generated\n"
+    (List.length String_programs.written_programs)
+    (List.length String_programs.generated_programs)
+
 let written_programs_agree runner =
   List.iter
     (fun (name, ty, text) ->
@@ -4629,6 +4664,12 @@ let started_of (opcodes : Isa.opcode list) compiled started =
       | Error _ -> fail "a counted program's code does not decode at %d" pc)
     0 started
 
+(* Every instruction that takes room for an object but BUILDR, a build in
+   a region. *)
+let allocating : Isa.opcode list =
+  [ Opcode_build; Opcode_reserve; Opcode_alloc; Opcode_allocn; Opcode_allocr; Opcode_allocrn;
+    Opcode_tryallocrn ]
+
 (* The counting test of a build: a frame of four fields built [turns]
    times in a region.  The least a build of instructions of fixed length
    takes is a reserve, a write a field and a seal, 6 steps here, with the
@@ -4655,9 +4696,7 @@ let build_counts_hold runner =
     [
       of_opcodes [ Opcode_buildr ]; of_opcodes [ Opcode_put ]; of_opcodes [ Opcode_seal ];
       of_opcodes [ Opcode_fitu ]; of_opcodes [ Opcode_rev ];
-      of_opcodes
-        [ Opcode_build; Opcode_reserve; Opcode_alloc; Opcode_allocn; Opcode_allocr;
-          Opcode_allocrn; Opcode_tryallocrn ];
+      of_opcodes allocating;
       total;
     ]
   in
@@ -4668,6 +4707,59 @@ let build_counts_hold runner =
     Printf.eprintf "differential: ten turns of a build's loop count [%s]; expected [%s]\n"
       (shown turns) (shown expected);
     exit 1)
+
+(* The counting tests of texts.  Using a literal builds nothing, wherever
+   it stands.  A comparison reads the two texts four bytes at a time up to
+   the first that differ and none after them, whatever their lengths: two
+   loads for each four bytes equal before them and two for them.  A
+   validation loads each four bytes of ASCII once, and no byte more than
+   twice.  A match on literals reads each window of the text once. *)
+let string_counts_hold runner =
+  let expect name ~loads ~steps text =
+    let compiled, started, work, _ = counted_run runner Driver.chosen ~what:name text in
+    let built = started_of (Opcode_buildr :: allocating) compiled started in
+    let total = List.fold_left (fun total (_, n) -> total + n) 0 started in
+    Printf.printf "differential: counts of %s: %d loads, %d steps\n" name work.window_loads total;
+    if built <> 0 || work.window_loads <> loads || total > steps then (
+      Printf.eprintf
+        "differential: the counts of %s: %d allocations, %d window loads, %d steps; expected no \
+         allocation, %d loads and at most %d steps\n"
+        name built work.window_loads total loads steps;
+      exit 1)
+  in
+  let long c = String.make 400 c in
+  let compare a b =
+    Printf.sprintf
+      "fun main () = case String.compare (%S, %S) of LESS => 1 | EQUAL => 2 | GREATER => 3\n" a b
+  in
+  expect "literals used" ~loads:0 ~steps:1157
+    "fun go (n : int, s : string, h : int) = if n = 0 then h + size s\n\
+    \  else go (n - 1, if n mod 2 = 0 then \"even\" else \"odd\", h + size s)\n\
+     fun main () = go (100, \"start\", 0)\n";
+  expect "a comparison that differs at its first byte" ~loads:2 ~steps:40
+    (compare ("a" ^ long 'x') ("b" ^ long 'x'));
+  expect "a comparison that differs at its tenth byte" ~loads:6 ~steps:96
+    (compare ("123456789a" ^ long 'x') ("123456789b" ^ long 'x'));
+  expect "a comparison of 32 equal bytes" ~loads:16 ~steps:247
+    (compare (String.make 32 'q') (String.make 32 'q'));
+  let validated name bytes ~loads ~steps =
+    expect name ~loads ~steps
+      (Printf.sprintf
+         "val b = Bytes.buildHeap <<%s>>\n\
+          fun main () = case String.fromBytes b of SOME s => size s | NONE => ~1\n"
+         (String.concat ", "
+            (List.map
+               (fun byte -> Printf.sprintf "%d:u8" (Char.code byte))
+               (List.of_seq (String.to_seq bytes)))))
+  in
+  validated "the validation of 33 bytes of ASCII" ~loads:9 ~steps:234 (String.make 33 'a');
+  validated "the validation of 16 characters of two bytes" ~loads:40 ~steps:926
+    (String.concat "" (List.init 16 (fun _ -> "\xC3\xA9")));
+  expect "a match on six literals of one length" ~loads:1 ~steps:15
+    "fun f (s : string) = case s of \"GET \" => 1 | \"PUT \" => 2 | \"POST\" => 3 | \"HEAD\" => 4\n\
+    \  | \"PUSH\" => 5 | \"PULL\" => 6 | _ => 0\n\
+     val texts = [\"PULL\"]\n\
+     fun main () = case texts of s :: _ => f s | [] => 9\n"
 
 (* Programs that divide by zero in a function, with what the stop shows, each
    place its line and its function: with every call kept, and with copies. *)
@@ -5614,6 +5706,7 @@ let () =
     exit 1);
   bit_programs_agree { path = runner; work_dir } ~vectors:bit_vectors ~telemetry;
   build_programs_hold { path = runner; work_dir } ~vectors:bit_vectors;
+  string_programs_hold { path = runner; work_dir };
   written_programs_agree { path = runner; work_dir };
   if not (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_ldf seeded_field_text)
   then (
@@ -5673,6 +5766,7 @@ let () =
   full_frames_compile ();
   crowded_frames_compile ();
   row_counts_hold { path = runner; work_dir };
+  string_counts_hold { path = runner; work_dir };
   build_counts_hold { path = runner; work_dir };
   row_programs_hold { path = runner; work_dir };
   float_programs_hold { path = runner; work_dir }

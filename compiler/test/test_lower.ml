@@ -2581,6 +2581,26 @@ let boxed_constants () =
     (objects_text singleton);
   Alcotest.(check int) "constructions" 1 (constructions singleton)
 
+(* One object for each distinct literal text, wherever a literal of it
+   stands and however often build-time evaluation reached it: in code, in
+   two top-level values, in a list a loop built; a text cut from another
+   names the other's. *)
+let text_objects () =
+  let program =
+    lowered_exn ~basis:true ~call:"f ()"
+      "val a = \"hello\"\nval l = List.tabulate (9, fn i => if i mod 2 = 0 then \"hello\" else \"x\")\n\
+       val cut = substring (a, 1, 3)\nfun f () = (l, \"hello\", cut, \"x\", a)\n"
+  in
+  let texts =
+    List.filter_map
+      (fun (constant_object : Core_ir.constant_object) ->
+        match constant_object.contents with
+        | Byte_string bytes -> Some bytes
+        | Elements _ | Construction _ | Singleton _ | Closure _ -> None)
+      program.objects
+  in
+  Alcotest.(check (slist string compare)) "the texts written" [ "hello"; "x" ] texts
+
 (* An image singleton whose constructor has a payload of no word ([C of
    unit], [D of u] with [datatype u = U]) is its one object however the
    program builds it: a top-level value, a construction at run time, a
@@ -3566,6 +3586,7 @@ let () =
           Alcotest.test_case "constant sharing" `Quick constant_sharing;
           Alcotest.test_case "constant objects linear" `Quick
             constant_objects_linear;
+          Alcotest.test_case "texts as objects" `Quick text_objects;
           Alcotest.test_case "boxed constants" `Quick boxed_constants;
           Alcotest.test_case "wordless singletons" `Quick wordless_singletons;
           Alcotest.test_case "a nested wordless singleton" `Quick

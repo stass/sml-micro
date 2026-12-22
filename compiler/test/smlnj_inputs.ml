@@ -191,7 +191,11 @@ let rec samples cx ty =
       | Float F64, _ -> real_samples cx
       | Bool, _ -> [ "true"; "false" ]
       | Char, _ -> char_samples
-      | String, _ -> [ "\"\""; "\"a\""; "\"Hello, world\""; "\"\\000\\255\"" ]
+      | String, _ ->
+          (* No byte from 128 to 191, which continues a character: a text is
+             cut before one here with a fault, and in SML with none. *)
+          [ "\"\""; "\"a\""; "\"Hello, world\""; "\"\\000\\255\""; "\"Hello, worle\"";
+            "\"Hell\""; "\"Hell\\127\""; "\"Hell\\200\"" ]
       | List, [ element ] ->
           let s = samples cx element in
           let list n = "[" ^ String.concat ", " (List.init n (fun _ -> pick cx s)) ^ "]" in

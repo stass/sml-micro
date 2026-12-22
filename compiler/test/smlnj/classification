@@ -41,6 +41,7 @@ Bool.not pair NJ.Bool.not
 ceil pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.ceil r)))
 Char.chr pair NJ.Char.chr
 Char.compare pair fn a => (case NJ.Char.compare a of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
+Char.contains pair NJ.Char.contains
 Char.fromU8 added a conversion SML's Char lacks
 Char.isAlpha pair NJ.Char.isAlpha
 Char.isAlphaNum pair NJ.Char.isAlphaNum
@@ -57,6 +58,7 @@ Char.isUpper pair NJ.Char.isUpper
 Char.maxChar pair NJ.Char.maxChar
 Char.maxOrd pair NJ.Char.maxOrd
 Char.minChar pair NJ.Char.minChar
+Char.notContains pair NJ.Char.notContains
 Char.ord pair NJ.Char.ord
 Char.pred pair NJ.Char.pred
 Char.succ pair NJ.Char.succ
@@ -383,6 +385,14 @@ Result.toOption added SMLMicro's result type, which SML lacks
 Result.withDefault added SMLMicro's result type, which SML lacks
 rev pair NJ.List.rev
 round pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.round r)))
+size pair NJ.String.size
+String.compare pair fn a => (case NJ.String.compare a of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
+String.fromBytes added a conversion between text and SMLMicro's bytes, checked as UTF-8
+String.size pair NJ.String.size
+String.sub pair NJ.String.sub
+String.substring pair NJ.String.substring
+String.toBytes added a conversion between text and SMLMicro's bytes
+substring pair NJ.String.substring
 tl pair NJ.List.tl
 trunc pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.trunc r)))
 U16.~ outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim

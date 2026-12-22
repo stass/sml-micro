@@ -76,6 +76,16 @@ type form =
       (** [New_zeroed_array] in the innermost region, the one its region
           argument names *)
   | Freeze  (** one freeze of the array a builder's body has filled *)
+  | Same_view
+      (** a conversion between [string] and [bytes]: no computation, the
+          leaves of the operand *)
+  | View_length  (** the bytes of a view, from its length in bits *)
+  | View_read of Types.integer
+      (** the big-endian integer at a byte index of a view: the index
+          tested against the length, then one window load *)
+  | View_slice
+      (** the view of a range of a view's bytes: its ends tested, then the
+          offset and the length computed; nothing is loaded *)
   | Body of string
       (** no computation: the Basis function of this name, the
           primitive's body, which Write_back puts in place of every use

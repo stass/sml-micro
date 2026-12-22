@@ -28,6 +28,8 @@ let compare = String.compare
 
 let length = String.length
 
+let byte text index = Char.code text.[index]
+
 let compare_character = Char.compare
 
 let ordinal = Char.code

@@ -1,0 +1,14 @@
+item(id: :string_equality_operator, title: "Whether `=` and the orderings apply to string", severity: :low) {
+  body(text: """
+    Design 4 keeps `=` to scalars, nullary enums and abstract eqtypes, so `s = t` on texts is
+    refused with a diagnostic naming `String.compare`, and SML's `<` on strings likewise.
+    A literal is matched by a pattern; two texts are equal where `String.compare (s, t) =
+    EQUAL`. SML programs write `s = t` often, and here it would be true to its name: texts
+    are immutable, so equality of contents is the only one there is. Against it: `=` stops
+    being a constant number of steps, and a text would be the one type of several slots it
+    takes. Options: (a) as it is; (b) admit `=` and `<>` at `string`, compiled as a call of a
+    Basis function that tests the sizes first; (c) also the four orderings, as SML has them.
+    Recommended: (b), after the consult the working agreement asks for.
+    """).
+  tag(name: :design).
+}

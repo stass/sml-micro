@@ -1,0 +1,10 @@
+item(id: :generated_programs_lack_texts, title: "The generator of differential programs draws no string value", severity: :low) {
+  body(text: """
+    compiler/test/program_gen.ml has no `string` type, so texts meet the other features only
+    in the written programs of String_programs and in its generated comparisons and matches.
+    A text in the generator is a type of its own (literals, `substring` with ends in range,
+    `size`, `String.compare` and literal patterns), drawn as part of tuples, payloads, lists
+    and captures, and observed through a digest, since a result type reaches no object. A
+    `bytes` type would share all of it but the literals.
+    """).
+}

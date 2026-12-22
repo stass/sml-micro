@@ -4,7 +4,7 @@ type t =
   | Integer of Exact.t
   | Float of Float_pattern.t
   | Char of Source_text.character
-  | String of Source_text.t
+  | String of { bits : Bit_string.t; home : origin }
   | Record of t iarray
   | Constructed of {
       con : Constructor.t;
@@ -49,8 +49,8 @@ let youngest a b =
 
 let rec origin value =
   match value with
-  | Integer _ | Float _ | Char _ | String _ -> Global
-  | Bit_string { home; _ } -> home
+  | Integer _ | Float _ | Char _ -> Global
+  | String { home; _ } | Bit_string { home; _ } -> home
   | Array slots -> slots.home
   | Vector { home; _ } -> home
   | Record fields ->

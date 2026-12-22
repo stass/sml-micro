@@ -729,6 +729,13 @@ let closure_chain =
   "val x = let fun chain (g : int -> int) (n : int) : int = chain (fn y => g \
    (y + n)) (n + 1) in chain (fn y => y) 0 end"
 
+(* Evaluating a literal makes no copy of its text, whatever its length. *)
+let long_literal =
+  Printf.sprintf
+    "val x = let fun keep (n : int, acc : string list) : int = keep (n + 1, \
+     [\"%s\"]) in keep (0, []) end"
+    (String.make 100_000 'z')
+
 (* A length is charged as steps before anything of that length is
    allocated, so a huge one meets the step bound and allocates nothing. *)
 let huge_lengths () =
@@ -1311,5 +1318,7 @@ let () =
             (allocation_per_step endless_list);
           Alcotest.test_case "a chain of closures" `Quick
             (allocation_per_step closure_chain);
+          Alcotest.test_case "a long literal in a loop" `Quick
+            (allocation_per_step long_literal);
           Alcotest.test_case "huge lengths" `Quick huge_lengths;
           Alcotest.test_case "vector work" `Quick vector_work ] ) ]

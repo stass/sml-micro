@@ -1,0 +1,13 @@
+item(id: :string_compare_steps, title: "String.compare takes 26 steps for each four equal bytes", severity: :low) {
+  body(text: """
+    basis/string.sml compares two texts four bytes at a time with `bytesReadU32`. Counted on
+    the host by string_counts_hold (compiler/test/differential.ml): 40 steps where the first
+    bytes differ, 96 where the tenth do, 247 for 32 equal bytes. Of the 26 steps of a word,
+    18 are the two reads, 9 each: the size from the length in bits, the last index, two
+    tests, the position in three steps and the window load. The loop has established both
+    bounds already, and neither text changes size in it.
+    """).
+  idea(name: :bounds_established_once, claim: "Computing the size and the last index of an unchanging view outside the loop, or removing a test the loop's own test implies, takes the word below 16 steps: settled by string_counts_hold", verdict: :untested, evidence: "").
+  idea(name: :bulk_compare_instruction, claim: "On an M-profile board a comparison instruction in chunks, as the bulk copy is, beats the loop of window loads by more than 3 times at 32 bytes and up, and programs of the embedded corpus compare texts of that length: settled by cycles on a board and a count over the corpus", verdict: :untested, evidence: "").
+  tag(name: :hypothesis).
+}

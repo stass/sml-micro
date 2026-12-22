@@ -32,6 +32,10 @@ type form =
   | New_zeroed_array
   | New_zeroed_array_in
   | Freeze
+  | Same_view
+  | View_length
+  | View_read of Types.integer
+  | View_slice
   | Body of string
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
@@ -120,6 +124,10 @@ let form : Primitive.t -> form = function
   | Named Vector_tabulate -> Body "vectorTabulate"
   | Named Vector_tabulate_in -> Body "vectorTabulateIn"
   | Named Vector_from_list_in -> Body "vectorFromListIn"
+  | Named (String_to_bytes | String_of_bytes) -> Same_view
+  | Named Bytes_length -> View_length
+  | Named (Bytes_read into) -> View_read into
+  | Named Bytes_slice -> View_slice
   | Named (Float_equal at) -> Operation { operation = Equality Equal_to; at = Float at }
   | Named (Float_to_bits format) ->
       Convert

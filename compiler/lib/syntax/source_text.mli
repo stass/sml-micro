@@ -43,6 +43,11 @@ val compare : t -> t -> int
     comparing it takes, which build-time evaluation counts (Eval). *)
 val length : t -> int
 
+(** [byte text index] is the byte at [index] of [text], 0 to 255: the view
+    of a text as numbers, from which a string value is made and a literal
+    pattern is tested.  [Invalid_argument] outside the text. *)
+val byte : t -> int -> int
+
 (** [compare_character a b] orders characters by ordinal, the view the
     match check uses to tell character literals apart. *)
 val compare_character : character -> character -> int

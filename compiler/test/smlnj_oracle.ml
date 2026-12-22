@@ -492,6 +492,11 @@ let primitive_value (named : Primitive.named) =
   | Vector_from_list_in | Vector_tabulate_in -> "Shim.regionOnly"
   | Vector_sub -> "NJ.Vector.sub"
   | Vector_length -> "NJ.Vector.length"
+  | String_to_bytes -> "NJ.Byte.stringToBytes"
+  | String_of_bytes -> "NJ.Byte.bytesToString"
+  | Bytes_length -> "NJ.Word8Vector.length"
+  | Bytes_read into -> "Shim.bytesRead " ^ integer into
+  | Bytes_slice -> "Shim.bytesSlice"
   | Float_equal F64 -> "Real.=="
   | Float_to_bits F64 -> "Shim.f64ToBits"
   | Float_of_bits F64 -> "Shim.f64FromBits"

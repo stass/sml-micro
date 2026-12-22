@@ -108,6 +108,21 @@ type named =
       (** ['a vector * int -> 'a]: [Vector.sub], the element at an
           index; [Bounds] outside the vector *)
   | Vector_length  (** ['a vector -> int]: [Vector.length] *)
+  | String_to_bytes
+      (** [string -> bytes]: [String.toBytes], the same view, which no
+          instruction makes *)
+  | String_of_bytes
+      (** [bytes -> string]: the same view as a text.  The bytes are UTF-8:
+          the Basis applies it only where it has established that *)
+  | Bytes_length  (** [bytes -> int]: the number of bytes *)
+  | Bytes_read of Types.integer
+      (** [bytes * int -> t]: the unsigned integer of the [U8] or [U32]
+          type whose first, most significant byte is the one at an index;
+          [Bounds] where it is not wholly inside the value *)
+  | Bytes_slice
+      (** [bytes * int * int -> bytes]: the view of the bytes from an index,
+          as many as the count says; [Bounds] where they are not inside the
+          value *)
   | Float_equal of Types.float_format
       (** [==]: IEEE 754's equality, false when either operand is a NaN,
           true for the two zeros *)

@@ -430,7 +430,7 @@ let literal_value (literal : Typed_tree.literal) : Value.t =
   | Integer_value { value; at = _ } -> Integer value
   | Float_value pattern -> Float pattern
   | Char_value c -> Char c
-  | String_value s -> String s
+  | String_value text -> String { bits = Bit_string.of_text text; home = Global }
 
 (* Operations: SMLMicro's [=] on scalars, arithmetic and ordering. *)
 
@@ -468,7 +468,7 @@ let char_of span (value : Value.t) =
 
 let string_of span (value : Value.t) =
   match value with
-  | String s -> s
+  | String { bits; home } -> (bits, home)
   | Integer _ | Float _ | Char _ | Record _ | Constructed _
   | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "a string"
@@ -642,7 +642,8 @@ let at_build_time : Primitive.t -> build_time = function
       | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
       | Integer_to_float _ | Float_to_integer _ | Vector_from_list
       | Vector_from_list_in | Vector_tabulate | Vector_tabulate_in | Vector_sub
-      | Vector_length ) ->
+      | Vector_length | String_to_bytes | String_of_bytes | Bytes_length
+      | Bytes_read _ | Bytes_slice ) ->
       Runs
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
@@ -842,6 +843,32 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
         :> Value.t)
   | Vector_length ->
       Integer (Exact.of_int (Iarray.length (elements_of span arg)))
+  | String_to_bytes ->
+      let bits, home = string_of span arg in
+      Bit_string { bits; home }
+  | String_of_bytes ->
+      let bits, home = bit_string_of span arg in
+      String { bits; home }
+  | Bytes_length ->
+      Integer (Exact.of_int (Bit_string.length (fst (bit_string_of span arg)) / 8))
+  | Bytes_read into ->
+      let value, index = operands span arg in
+      let bits, _ = bit_string_of span value in
+      let read = (Types.integer_form into).bits in
+      let at =
+        checked_index span ~length:(((Bit_string.length bits - read) / 8) + 1) index
+      in
+      Integer (Bit_string.unsigned bits ~at:(8 * at) ~count:read)
+  | Bytes_slice -> (
+      match Iarray.to_list (record_fields span arg) with
+      | [ value; start; count ] ->
+          let bits, home = bit_string_of span value in
+          let size = Bit_string.length bits / 8 in
+          let at = checked_index span ~length:(size + 1) start in
+          let count = checked_index span ~length:(size - at + 1) count in
+          Bit_string
+            { bits = Bit_string.sub bits ~at:(8 * at) ~length:(8 * count); home }
+      | [] | [ _ ] | [ _; _ ] | _ :: _ :: _ :: _ :: _ -> not_a span "a triple")
   | Float_equal format ->
       let a, b = operands span arg in
       bool
@@ -880,17 +907,21 @@ let primitive_result run ~apply span (primitive : Primitive.t) arg =
    bound, when [value] matches it. *)
 
 (* A literal pattern matches the value its literal denotes. *)
-let same_literal span (denoted : Value.t) value =
-  match denoted with
-  | Integer n -> Exact.equal n (integer_of span value)
-  | Char c -> Source_text.compare_character c (char_of span value) = 0
-  | String s -> Source_text.compare s (string_of span value) = 0
-  | Float _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
-      not_a span "a literal"
-
-let literal_matches (pat : Typed_tree.pat) literal value =
-  same_literal pat.span (literal_value literal) value
+let literal_matches (pat : Typed_tree.pat) (literal : Typed_tree.literal) value =
+  let span = pat.span in
+  match literal with
+  | Integer_value { value = n; at = _ } -> Exact.equal n (integer_of span value)
+  | Char_value c -> Source_text.compare_character c (char_of span value) = 0
+  | String_value text -> (
+      let bits, _ = string_of span value in
+      (* A text of another length is told apart unread, so the work is the
+         literal's, whatever the value's length. *)
+      Bit_string.length bits = 8 * Source_text.length text
+      &&
+      match Bit_string.to_text bits with
+      | Some held -> Source_text.compare text held = 0
+      | None -> Internal_error.at span "Eval: a string value that is not UTF-8")
+  | Float_value _ -> not_a span "a literal"
 
 (* A literal pattern counts its own step and, for a string, one more for
    each byte the comparison may read. *)

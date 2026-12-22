@@ -18,27 +18,29 @@
     their stamps are equal.  Lowering keys its constant objects by stamp,
     so an object's identity is a number, never its structure.
 
-    Origins.  A region block, each time the running program enters it, is
-    a [region] of its own, open until the block is left.  A value reaches
-    a region when it is the region's name, an object placed in it ([at]),
-    a [bytes] or [bits] value built in it or cut from one that reaches it,
-    or holds such a value: an object through its fields, a closure through
-    the values its code names from its scope.  What a ref, an array slot
-    and a vector element hold is [global]: it reaches no region, so the
-    contents of mutable storage add nothing to what a location reaches,
-    and no read of them can bring back a value of a region that has ended.
-    Regions open and end as a stack, and a value built while some are open
-    reaches only open ones, so once any region it reaches has ended its
-    youngest has too: an object holds only its youngest origin, and a
-    value's is the youngest of its parts'.  A value built while no region
-    is open reaches none. *)
+    Origins.  A region block, each time the running program enters it, is a
+    [region] of its own, open until the block is left.  A value reaches a
+    region when it is the region's name, an object placed in it ([at]), a
+    [bytes], [bits] or [string] value built in it or cut from one that
+    reaches it, or holds such a value: an object through its fields, a
+    closure through the values its code names from its scope.  What a ref,
+    an array slot and a vector element hold is [global]: it reaches no
+    region, so the contents of mutable storage add nothing to what a
+    location reaches, and no read of them can bring back a value of a region
+    that has ended.  Regions open and end as a stack, and a value built while
+    some are open reaches only open ones, so once any region it reaches has
+    ended its youngest has too: an object holds only its youngest origin,
+    and a value's is the youngest of its parts'.  A value built while no
+    region is open reaches none. *)
 
 type t =
   | Integer of Exact.t
   | Float of Float_pattern.t
       (** a float as its bit pattern *)
   | Char of Source_text.character
-  | String of Source_text.t
+  | String of { bits : Bit_string.t; home : origin }
+      (** a text: whole bytes, valid UTF-8, with [home] as for a
+          [Bit_string]; a literal is [Global] *)
   | Record of t iarray
       (** the fields in Types' label order, each at its position
           (Typed_tree.position) *)

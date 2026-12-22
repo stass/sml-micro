@@ -6,9 +6,9 @@
    comparisons are the overloaded operators, which no structure names
    again.
 
-   Left out: `contains` and `notContains`, which need `String`; the
-   escape-text functions (`toString`, `fromString`, `scan` and their C
-   forms), which wait for the Basis's text functions. *)
+   Left out: the escape-text functions (`toString`, `fromString`, `scan`
+   and their C forms, `toCString` and the rest), which wait for the
+   Basis's text functions. *)
 
 structure Char = struct
   val toU8 = Primitive.charToU8
@@ -44,6 +44,19 @@ structure Char = struct
 
   fun toUpper c = if isLower c then chr (ord c - 32) else c
   fun toLower c = if isUpper c then chr (ord c + 32) else c
+
+  fun contains s c =
+    let
+      val b = Primitive.stringToBytes s
+      val size = Primitive.bytesLength b
+      val byte = toU8 c
+      fun from i =
+        i < size
+        andalso (Primitive.bytesReadU8 (b, i) = byte orelse from (i + 1))
+    in
+      from 0
+    end
+  fun notContains s c = if contains s c then false else true
 
   type char = char
 end

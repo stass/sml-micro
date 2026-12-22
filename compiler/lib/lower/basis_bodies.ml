@@ -79,7 +79,7 @@ let resolve basis =
       | Convert_option _ | Fault _ | Float_sign _ | Deref | Assign | New_array
       | New_array_in | Try_new_array_in | Element_read | Element_write | Object_length | New_zeroed_array
       | New_zeroed_array_in
-      | Freeze ->
+      | Freeze | Same_view | View_length | View_read _ | View_slice ->
           None)
     Primitive.all
 

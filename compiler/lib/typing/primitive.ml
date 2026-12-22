@@ -38,6 +38,11 @@ type named =
   | Vector_tabulate_in
   | Vector_sub
   | Vector_length
+  | String_to_bytes
+  | String_of_bytes
+  | Bytes_length
+  | Bytes_read of Types.integer
+  | Bytes_slice
   | Float_equal of Types.float_format
   | Float_to_bits of Types.float_format
   | Float_of_bits of Types.float_format
@@ -261,7 +266,9 @@ let all =
   @ [ Char_to_u8; U8_to_char; Bounds_fault; Unreachable_fault; Deref; Assign;
       Array_make; Array_new_in; Array_try_new_in; Array_from_list; Array_tabulate; Array_sub; Array_update;
       Array_length; Array_zeroed; Array_zeroed_in; Freeze; Vector_from_list;
-      Vector_from_list_in; Vector_tabulate; Vector_tabulate_in; Vector_sub; Vector_length ]
+      Vector_from_list_in; Vector_tabulate; Vector_tabulate_in; Vector_sub; Vector_length;
+      String_to_bytes; String_of_bytes; Bytes_length; Bytes_read U8; Bytes_read U32;
+      Bytes_slice ]
   @ List.concat_map
       (fun (format : Types.float_format) ->
         let other : Types.float_format =
@@ -285,7 +292,8 @@ let body_only = function
   | Char_to_u8 | U8_to_char | Bounds_fault | Unreachable_fault | Deref
   | Assign | Array_make | Array_new_in | Array_try_new_in | Array_from_list | Array_tabulate | Array_sub
   | Array_update | Array_length | Vector_from_list | Vector_from_list_in | Vector_tabulate
-  | Vector_tabulate_in | Vector_sub | Vector_length | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
+  | Vector_tabulate_in | Vector_sub | Vector_length | String_to_bytes
+  | String_of_bytes | Bytes_length | Bytes_read _ | Bytes_slice | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
   | Integer_to_float _ | Float_to_integer _ ->
       false
 
@@ -340,6 +348,11 @@ let name = function
   | Vector_tabulate_in -> "vectorTabulateIn"
   | Vector_sub -> "vectorSub"
   | Vector_length -> "vectorLength"
+  | String_to_bytes -> "stringToBytes"
+  | String_of_bytes -> "stringOfBytes"
+  | Bytes_length -> "bytesLength"
+  | Bytes_read into -> "bytesRead" ^ integer_name into
+  | Bytes_slice -> "bytesSlice"
   | Float_equal format -> "equal" ^ float_name format
   | Float_to_bits format ->
       String.lowercase_ascii (float_name format) ^ "ToBits"
