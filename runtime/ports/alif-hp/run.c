@@ -181,6 +181,18 @@ smlm_alif_hp_run_out(smlm_alif_hp_run_t *run, const char *message)
 	send_in_block(run, smlm_run_make_out(&text, message), &text);
 }
 
+bool
+smlm_alif_hp_run_trace(smlm_alif_hp_run_t *run, const uint8_t *record,
+    size_t count)
+{
+	smlm_run_text_t text;
+
+	if (!smlm_run_make_trace(&text, record, count))
+		return (false);
+	send_in_block(run, true, &text);
+	return (true);
+}
+
 void
 smlm_alif_hp_run_end(smlm_alif_hp_run_t *run, smlm_run_result_t result,
     uint32_t status)

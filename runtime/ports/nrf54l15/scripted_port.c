@@ -10,29 +10,17 @@
  * digits and the mode's text is an out line, both inside the open block;
  * the arenas its link places, NORMAL and DMA; and its engine and
  * quiescence.
- *
- * Every record the engine writes has a line: the longest is either a
- * record of fields alone or an event record with its event, and both are
- * checked here against the most bytes a line carries, so a build whose
- * engine could write a longer one does not compile.
  */
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
+#include "run_records.h"
 #include "scripted.h"
-#include "smlm_run.h"
-#include "smlm_trace.h"
 #include "smlmicro.h"
 
 #include "nrf54l15.h"
-
-static_assert(SMLM_TRACE_FIXED_RECORD_BYTES <= SMLM_RUN_RECORD_BYTES,
-    "every record of fields alone has a line");
-static_assert(SMLM_TRACE_HEADER_SIZE + SMLM_TRACE_RECORD_SIZE +
-    sizeof(smlm_event_t) <= SMLM_RUN_RECORD_BYTES,
-    "an event record has a line");
 
 bool
 smlm_scripted_record(const uint8_t *record, size_t count)

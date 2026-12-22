@@ -1,0 +1,11 @@
+item(id: :alif_fault_in_startup_case, title: "No case faults in the HP core's startup, where the fault record must find no earlier run", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    The HP core's startup first states that no run has begun (smlm_alif_hp_run_none in
+    runtime/ports/alif-hp/run.c), so that a fault before DTCM is loaded waits instead of
+    writing through an earlier life's run. No test fails when the call is deleted. A case would
+    leave a run open in a first life, enter the reset path again with a fault planted before
+    the data is loaded, and expect silence from the second life; its seed leaves the call out.
+    Review finding (low) of the commit adding the scripted mode.
+  """).
+}

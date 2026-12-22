@@ -9,14 +9,17 @@ item(id: :scripted_mode_shared_residuals, title: "Review notes on the shared scr
 
     From the review of the nRF54L15 half (no critical or high): (M1) long_record does not
     pin record_bytes: add a 20-byte / 21-byte pair at line_bytes 41 and assert record_bytes
-    127 in test_run.rb and fixed_record_bytes in test_trace.rb; (M2) the nRF port assumes
-    record is the one kind that carries bytes: export the trace writer's longest record from
+    127 in test_run.rb and fixed_record_bytes in test_trace.rb; (M2) the run format's ports
+    (runtime/ports/scripted/run_records.h) assume record is the one kind that carries bytes: export the trace writer's longest record from
     trace_writer.c and assert that one constant; (M3) no bound on a say line across the port
-    call: export a say bound from scripted.h and assert the out line fits; (M4) the schedule
-    list is set in both ports' CMakeLists: one list under ports/scripted. Low: SAY_BYTES'
+    call: export a say bound from scripted.h and assert the out line fits. Low: SAY_BYTES'
     comment names the wrong longest line (the stop_app refusal, 100 bytes); check() repeats
     say_at's wording; scripted.h should state a transmit failing part-way; trace.dl's new
-    constant sits between max_carry and its comment; the seed's CMake diagnostic reads as a
-    temporal mark.
+    constant sits between max_carry and its comment; the seed's CMake diagnostic
+    (schedules.cmake) reads as a temporal mark.
+
+    From the review of the HP core's half (no critical or high): both board suites write
+    smlm's traces to BOARD_LOGS/smlm_NAME.trace, so make -j board with both boards configured
+    can delete one suite's file under the other: a directory or a name per suite.
     """).
 }

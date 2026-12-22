@@ -2,8 +2,8 @@ item(id: :an547_script_build_id, title: "The scripted mode's trace comparison mu
   tag(name: :tooling).
   body(text: """
     runtime/ports/an547/script_check.rb compares the AN547 firmware's trace with smlm's of the
-    same schedule byte for byte, and so does the nRF54L15 board suite's scripted cases
-    (tools/board/nrf54l15_suite.rb, script), which print both traces' sizes and digests. Design 17 ("Replaying") leaves init's build identifier out of a
+    same schedule byte for byte, and so do the scripted cases of the
+    nRF54L15's and the Alif DevKit's board suites (tools/board/scripted_replay.rb, script), which print both traces' sizes and digests. Design 17 ("Replaying") leaves init's build identifier out of a
     replay's comparison, since it names the native build that wrote each trace; the comparison
     holds whole only because this runtime writes 0 on every build (engine.c, smlm_trace_write_init).
     Once builds write their own identifiers, the check must skip that field at the offset spec/trace

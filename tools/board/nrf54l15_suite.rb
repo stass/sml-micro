@@ -31,13 +31,13 @@
 # The measurement cases print the figures of a block that passed, each
 # labeled nRF54L15; no other run's figures are printed.
 
-require "digest"
 require "fileutils"
 require "optparse"
 require "securerandom"
 require_relative "board_suite"
 require_relative "measurements"
 require_relative "nrf54l15"
+require_relative "scripted_replay"
 
 module Nrf54l15Suite
   LOCKUP = "00000080" # RESETREAS with the LOCKUP bit alone
@@ -45,9 +45,6 @@ module Nrf54l15Suite
   # What the dma firmware checks it received, and what the quiet firmware's
   # stopped receive must not take.
   ANSWER = "0123456789abcdef"
-
-  SCHEDULES = File.join(BoardRun::TREE, "runtime/ports/scripted/schedules")
-  TOOL_SECONDS = 30 # smlm's replay of a schedule
 
   # console: nil for the runner's own, else a lambda from the console's
   # path to the console the run uses. expect: a lambda from the report and
@@ -90,6 +87,8 @@ module Nrf54l15Suite
   end
 
   extend BoardSuite
+  extend ScriptedReplay
+  SCRIPTS = ScriptedReplay::SCRIPTS
 
   module_function
 
@@ -157,61 +156,6 @@ module Nrf54l15Suite
     outcome(:failed).call(report) || (word(report, "upper ram lost at") ? nil : "no loss reported")
   end
 
-  # ---- the scripted mode ----------------------------------------------------
-
-  # The trace the block carries, its untagged lines' records in order, as
-  # bytes; nil when the report has no result, since only the end line's
-  # checksum vouches for the block's lines, or may list fewer lines than
-  # the block had.
-  def device_trace(report)
-    return nil unless %i[passed failed].include?(report.outcome) && report.block.size < BoardRun::BLOCK_LINES
-
-    block_lines(report).select { _1.kind == :trace }.map { [_1.values[:record]].pack("H*") }.join.b
-  end
-
-  # smlm's replay of the schedule on this host: [exit status, its trace].
-  def smlm_trace(context, name)
-    path = File.join(context.logs, "smlm_#{name}.trace")
-    File.delete(path) if File.exist?(path) # raises when it cannot, so no old trace is read as new
-    run = ToolRun.run([context.smlm, "--schedule", File.join(SCHEDULES, "#{name}.sched"), "--trace", path], TOOL_SECONDS)
-    [run.status, File.exist?(path) ? File.binread(path) : "".b]
-  end
-
-  def described(trace) = "#{trace.bytesize} bytes, SHA-256 #{Digest::SHA256.hexdigest(trace)}"
-
-  # The schedule's replay on the board ends as the AN547's does (result:
-  # [outcome, status]) and smlm's with smlm_status, and the two traces are
-  # the same bytes. The comparison is whole, init's build identifier
-  # included, since both builds write 0 there; the suite prints both
-  # traces' sizes and digests for the record.
-  def script(name, result, smlm_status)
-    lambda do |report, context|
-      status, expected = smlm_trace(context, name)
-      got = device_trace(report)
-      puts "trace of #{name}: board #{got ? described(got) : 'none'}; smlm #{described(expected)}"
-      return "#{[report.outcome, report.status]}, not #{result}" if [report.outcome, report.status] != result
-      return "smlm ended with #{status.inspect}, not #{smlm_status}" if status != smlm_status
-      return "the block may list fewer lines than it had" if got.nil?
-      return "the replay wrote no schedule: line" if outs(report).none? { _1.start_with?("schedule: ") }
-
-      got == expected ? nil : "the traces differ (board #{got.bytesize} bytes, smlm #{expected.bytesize})"
-    end
-  end
-
-  # The seed: a firmware replaying the follow schedule with one record
-  # changed writes a trace other than smlm's of the follow schedule.
-  # The changed schedule still follows, so the firmware passes, and smlm
-  # replays the follow schedule whole: only the changed record can make
-  # the traces differ.
-  def script_seed(report, context)
-    status, expected = smlm_trace(context, "follow")
-    got = device_trace(report)
-    return "#{report.outcome}, not passed" if report.outcome != :passed || got.nil?
-    return "smlm ended with #{status.inspect} and #{expected.bytesize} bytes" if status != 0 || expected.empty?
-
-    got == expected ? "the changed schedule's trace equals smlm's" : nil
-  end
-
   # ---- measurements ---------------------------------------------------------
 
   # The records each firmware writes, a window before the figures taken in it.
@@ -274,11 +218,7 @@ module Nrf54l15Suite
     Case.new("upper ram kept", "upper_ram", nil, nil, upper_ram_kept("upper ram")),
     Case.new("upper ram, seed: last word lost", "seed_ram_lost", nil, nil, outcome(:passed)),
     Case.new("upper ram after the seed", "upper_ram", nil, nil, method(:upper_ram_lost)),
-    Case.new("scripted follow", "script_follow", nil, nil, script("follow", [:passed, nil], 0)),
-    Case.new("scripted malformed", "script_malformed", nil, nil, script("malformed", [:failed, 2], 118)),
-    Case.new("scripted ring_full", "script_ring_full", nil, nil, script("ring_full", [:failed, 2], 118)),
-    Case.new("scripted diverge", "script_diverge", nil, nil, script("diverge", [:failed, 4], 120)),
-    Case.new("scripted load", "script_load", nil, nil, script("load", [:failed, 2], 118)),
+    *SCRIPTS.map { |name, *ends| Case.new("scripted #{name}", "script_#{name}", nil, nil, script(name, *ends)) },
     Case.new("scripted, seed: one record changed", "script_seed_changed", nil, nil, method(:script_seed)),
     answering_case("measurements, costs", "costs", "measure send", measured(COSTS)),
     dispatch_case("switch"),

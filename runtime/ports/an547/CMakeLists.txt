@@ -27,7 +27,7 @@ endforeach()
 # The port's code: hosted by no C library, with the runtime's warnings.  A
 # port may hold static state (an interrupt handler has no argument to carry
 # a pointer), so the runtime's link rules do not apply to it.
-set(smlm_scripted ${PROJECT_SOURCE_DIR}/ports/scripted)
+include(${PROJECT_SOURCE_DIR}/ports/scripted/schedules.cmake)
 add_library(smlm_an547 STATIC startup.c uart.c clock.c idle.c scripted_port.c
     ${smlm_scripted}/scripted.c)
 target_compile_options(smlm_an547 PRIVATE ${SMLM_FREESTANDING})
@@ -101,12 +101,6 @@ if(NOT EXISTS "${SMLM_HOST_SMLM}")
 	message(FATAL_ERROR "The scripted mode's tests compare with smlm on "
 	    "this host: set SMLM_HOST_SMLM to it (make check C=qemu builds it)")
 endif()
-set(smlm_schedules follow malformed ring_full diverge load)
-list(TRANSFORM smlm_schedules PREPEND ${smlm_scripted}/schedules/
-    OUTPUT_VARIABLE smlm_schedule_files)
-list(TRANSFORM smlm_schedule_files APPEND .sched)
-set_source_files_properties(test_script.c PROPERTIES
-    OBJECT_DEPENDS "${smlm_schedule_files}")
 function(smlm_an547_script name status smlm_status)
 	set(schedule ${smlm_scripted}/schedules/${name}.sched)
 	smlm_an547_firmware(an547_script_${name} test_script.c)

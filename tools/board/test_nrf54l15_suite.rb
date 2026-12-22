@@ -102,6 +102,16 @@ class TestNrf54l15Suite < Minitest::Test
     assert_match(/traces differ/, check(S.script("follow", [:passed, nil], 0), r, context(smlm: smlm(TRACE[0], 0))))
   end
 
+  # Seeds: a trace smlm did not write, and a refusal of another record.
+  def test_empty_traces_are_equal_only_for_the_refusal_named
+    r = report(:failed, ["out schedule: refused at record 2: out_of_place\n"], status: 2)
+    silent = context(smlm: smlm("", 118))
+    speaking = context(smlm: stand_in("smlm", "warn 'smlm: refused at record 2: out_of_place'; exit 118"))
+    assert_nil check(S.script("malformed", [:failed, 2], 118, /record 2: out_of_place/), r, speaking)
+    assert_match(/refusals are not/, check(S.script("malformed", [:failed, 2], 118, /record 3: out_of_place/), r, speaking))
+    assert_match(/wrote no trace/, check(S.script("follow", [:failed, 2], 118), r, silent))
+  end
+
   def test_statuses_are_checked
     r = report(:passed, trace_lines(TRACE))
     assert_match(/not \[:failed, 2\]/, check(S.script("follow", [:failed, 2], 118), r, context(smlm: smlm(TRACE.join, 118))))

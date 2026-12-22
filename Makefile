@@ -53,7 +53,7 @@ endif
 	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-alif-hp \
 	check-comments \
 	check-ascii check-region-authority check-jlink-starts fetch \
-	board-nrf54l15 board-alif-hp
+	board-nrf54l15 board-alif-hp board-host-smlm
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -469,10 +469,13 @@ board: $(if $(NRF54L15_CONFIG),board-nrf54l15) $(if $(ALIF_HP_CONFIG),board-alif
 # smlm is built for this host first, in a build directory of its own.
 BOARD_LOGS ?= $(BUILD)/board
 
-board-nrf54l15: check-nrf54l15
+# smlm for this host, whose traces the boards' scripted cases compare with.
+board-host-smlm:
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/board-host' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DSMLM_RUBY:STRING=$(RUBY)'
 	$(CMAKE) --build '$(BUILD)/runtime/board-host' --target smlm
+
+board-nrf54l15: check-nrf54l15 board-host-smlm
 	mkdir -p '$(BOARD_LOGS)'
 	$(RUBY) tools/board/nrf54l15_suite.rb --config '$(NRF54L15_CONFIG)' \
 	    --firmware '$(BUILD)/runtime/nrf54l15/ports/nrf54l15' \
@@ -483,8 +486,9 @@ board-nrf54l15: check-nrf54l15
 # bridge, J-Link program, qualification record), over the port's firmware
 # that check-alif-hp builds, with the runner's logs in BOARD_LOGS.  It
 # starts no run on a board that needs a hand.
-board-alif-hp: check-alif-hp
+board-alif-hp: check-alif-hp board-host-smlm
 	mkdir -p '$(BOARD_LOGS)'
 	$(RUBY) tools/board/alif_hp_suite.rb --config '$(ALIF_HP_CONFIG)' \
 	    --firmware '$(BUILD)/runtime/alif-hp/ports/alif-hp' \
-	    --logs '$(BOARD_LOGS)'
+	    --logs '$(BOARD_LOGS)' \
+	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm'

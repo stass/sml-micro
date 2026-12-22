@@ -263,6 +263,25 @@ smlm_alif_hp_port_test(post_seed_init_unchecked post seed_init_unchecked)
 smlm_alif_hp_port_test(post_seed_quiesce_stops_clock post
     seed_quiesce_stops_clock)
 
+# The scripted mode (ports/scripted, shared with the other bare-metal
+# ports): one firmware per schedule and one of the changed schedule, whose
+# traces the board suite compares with smlm's.
+include(${PROJECT_SOURCE_DIR}/ports/scripted/schedules.cmake)
+function(smlm_alif_hp_script name schedule)
+	smlm_alif_hp_test_firmware(alif_hp_script_${name} SOURCE test_script.c
+	    DEFINITIONS SMLM_ALIF_HP_SCHEDULE="${schedule}")
+	target_sources(alif_hp_script_${name} PRIVATE
+	    ${smlm_scripted}/scripted.c)
+	target_include_directories(alif_hp_script_${name} PRIVATE
+	    ${smlm_scripted} ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(alif_hp_script_${name} PRIVATE
+	    smlm_trace_readers smlm_tables)
+endfunction()
+foreach(name IN LISTS smlm_schedules)
+	smlm_alif_hp_script(${name} ${smlm_scripted}/schedules/${name}.sched)
+endforeach()
+smlm_alif_hp_script(seed_changed ${smlm_changed_schedule})
+
 # The memory regions' firmware (test_regions.c), one per region left out of
 # startup, one whose regions leave out the fault handlers, and one whose
 # store goes to DTCM.
@@ -331,7 +350,7 @@ set_tests_properties(alif_hp_mpu_chokepoint_seed_refused PROPERTIES
 # The build reads no header from outside its named inputs
 # (include_check.rb), so no file of Alif's device pack: the allowed roots
 # are the runtime's sources, CMSIS-Core's headers, the compiler's own
-# headers and the generated sources.  Every target but the seeds is
+# headers, the generated sources and the schedule changed for its seed.  Every target but the seeds is
 # checked.  Its seed: a library whose source includes a stand-in header
 # from a directory outside those roots, refused.
 execute_process(COMMAND ${CMAKE_C_COMPILER} -print-resource-dir
@@ -339,6 +358,7 @@ execute_process(COMMAND ${CMAKE_C_COMPILER} -print-resource-dir
     COMMAND_ERROR_IS_FATAL ANY)
 set(smlm_include_roots ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src
     ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/ports/arm-m
+    ${smlm_scripted} ${smlm_changed_schedule}
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${smlm_cmsis_core} ${smlm_resource_dir} ${PROJECT_BINARY_DIR}/gen)
 add_test(NAME alif_hp_include_check COMMAND ${SMLM_RUBY}

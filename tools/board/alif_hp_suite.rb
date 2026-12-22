@@ -7,6 +7,7 @@
 # image or the report the one before it left.
 #
 #   ruby tools/board/alif_hp_suite.rb --config FILE --firmware DIR --logs DIR
+#                                     --smlm PROGRAM
 #
 # DIR holds the port's test firmwares (alif_hp_<case>.elf and their .build
 # files). Every report is printed; the suite exits 1 when one is not what
@@ -25,6 +26,9 @@
 # The clock's cases read what the firmwares found, but for the rate, which
 # compares the clock with this host's across the arrival of two marks.
 #
+# The scripted cases compare the trace a block carries with the one smlm
+# (PROGRAM, built for this host) writes for the same schedule.
+#
 # The measurement cases print the figures of a block that passed, each
 # labeled with the board and its part; no other run's figures are printed.
 
@@ -32,9 +36,12 @@ require "optparse"
 require_relative "alif_hp"
 require_relative "board_suite"
 require_relative "measurements"
+require_relative "scripted_replay"
 
 module AlifHpSuite
   extend BoardSuite
+  extend ScriptedReplay
+  SCRIPTS = ScriptedReplay::SCRIPTS
 
   # A run's deadline when its case gives none: those firmwares end their
   # block in well under a second, and a refused line keeps the runner
@@ -50,9 +57,9 @@ module AlifHpSuite
   end
 
   # What a case's check may use besides its report: the reports of the
-  # cases before it by name, its firmware's ELF, and the firmware's
-  # directory.
-  Context = Data.define(:earlier, :elf, :firmware)
+  # cases before it by name, its firmware's ELF, the firmware's directory,
+  # smlm for this host, and the directory where smlm's traces are kept.
+  Context = Data.define(:earlier, :elf, :firmware, :smlm, :logs)
 
   # Longer than the firmware waits for the rest of a line it has begun.
   SPLIT_SECONDS = 0.5
@@ -394,6 +401,8 @@ module AlifHpSuite
     plain_case("posting, seed: a source not refused", "post_seed_init_unchecked", check_failed("init_refuses_enabled_source")),
     plain_case("posting, seed: the clock left off by the quiesce", "post_seed_quiesce_stops_clock",
                check_failed("quiesce_forgets_engine")),
+    *SCRIPTS.map { |name, *ends| plain_case("scripted #{name}", "script_#{name}", script(name, *ends)) },
+    plain_case("scripted, seed: one record changed", "script_seed_changed", method(:script_seed)),
     heard_case("clock rate, across wraps", "rate", method(:rate), seconds: 35),
     heard_case("clock rate, seed: no interrupt without a deadline", "rate_seed_deadline_only", method(:rate_off), seconds: 35),
     heard_case("clock rate, seed: the tick rate halved", "rate_seed_half_rate", method(:rate_off), seconds: 10),
@@ -415,13 +424,13 @@ module AlifHpSuite
 
   # Runs the cases in order, run giving each one's report, until one leaves
   # a board that needs a hand; returns whether every case was as expected.
-  def run_cases(cases, firmware:, out: $stdout)
+  def run_cases(cases, firmware:, smlm: nil, logs: nil, out: $stdout)
     reports = {}
     failures = 0
     cases.each do |c|
       elf = File.join(firmware, "alif_hp_#{c.firmware}.elf")
       report = reports[c.name] = yield(c, elf)
-      wrong = judge(c, report, Context.new(earlier: reports, elf:, firmware:))
+      wrong = judge(c, report, Context.new(earlier: reports, elf:, firmware:, smlm:, logs:))
       failures += 1 if wrong
       out.puts verdict(c.name, wrong)
       break if report.session.state == :needs_hand
@@ -435,12 +444,12 @@ module AlifHpSuite
   def main(argv)
     options = {}
     OptionParser.new do |o|
-      %i[config firmware logs].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } }
+      %i[config firmware logs smlm].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } }
     end.parse!(argv)
-    abort "alif_hp_suite.rb: give --config, --firmware and --logs" unless options.size == 3
+    abort "alif_hp_suite.rb: give --config, --firmware, --logs and --smlm" unless options.size == 4
 
     config = AlifHp.config(BoardRun.config_text(options[:config]))
-    passed = run_cases(CASES, firmware: options[:firmware]) do |c, elf|
+    passed = run_cases(CASES, **options.slice(:firmware, :smlm, :logs)) do |c, elf|
       c.run.call(config:, elf:, logs: options[:logs], deadline: c.seconds, console: c.console || SerialConsole.method(:open))
        .call { AlifHp.print_report(_1) }
     end

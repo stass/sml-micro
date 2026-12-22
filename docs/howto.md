@@ -2734,24 +2734,26 @@ Run from repo root.
   Scripted logical-time mode (shared: `runtime/ports/scripted/scripted.c`
   + `scripted.h`, `smlm_scripted`; port-neutral, reaches its port only via
   `smlm_scripted_{record,say,arena,init,quiesce}`, which each port defines in its
-  `scripted_port.c`; `record` + `say` render the port's own line forms
-  (AN547: "trace HEX" + raw text lines; nRF54L15: untagged trace + `out`
-  lines in the block via `smlm_nrf54l15_write_trace`/`_write_out`);
+  `scripted_port.c` (the HP core in `test_script.c`); `record` + `say` render the port's own line forms
+  (AN547: "trace HEX" + raw text lines; the boards: untagged trace + `out`
+  lines in the run format's block);
   the AN547 port lib compiles `scripted.c`, the nRF54L15 its own
   `smlm_nrf54l15_scripted` lib; design 15
   "Logical time on the bare-metal ports"): firmware links a schedule
   (either form) by C23 `#embed` (`test_script.c`, macro
-  `SMLM_AN547_SCHEDULE` / `SMLM_NRF54L15_SCHEDULE`); reads it whole first
+  `SMLM_<PORT>_SCHEDULE`); reads it whole first
   (refusal -> "schedule: refused at record N: RULE", status 2), then
   replays streaming, one record held; diverged = status 4. Line bound:
   `SMLM_RUN_RECORD_BYTES` (spec/run) vs `SMLM_TRACE_FIXED_RECORD_BYTES`
-  (spec/trace) asserted in nRF54L15 `scripted_port.c`; board case
-  `nrf54l15_trace_line`. nRF54L15 firmwares `nrf54l15_script_{follow,
-  malformed,ring_full,diverge,load,seed_changed}` (seed = follow w/ first
-  observe clock 3 -> 4, written by CMake); `make board`'s scripted cases
+  (spec/trace) asserted in `ports/scripted/run_records.h`; board case
+  `nrf54l15_trace_line`. Board firmwares `{nrf54l15,alif_hp}_script_{follow,
+  malformed,ring_full,diverge,load,seed_changed}` (names + seed = follow w/
+  first observe clock 3 -> 4: `ports/scripted/schedules.cmake`); `make board`'s scripted cases
+  (`tools/board/scripted_replay.rb`, `SCRIPTS` = each schedule's ends)
   compare each block's trace w/ smlm's (see nRF54L15 runner below).
-  Engine via `smlm_an547_init_scripted` (alarm IRQ stays off). Add a case:
-  `ports/scripted/schedules/NAME.sched` + `smlm_an547_script(NAME fw-status
+  Engine via `smlm_<port>_init_scripted`. Add a case:
+  `ports/scripted/schedules/NAME.sched`, its name in `schedules.cmake` and
+  `SCRIPTS`, + `smlm_an547_script(NAME fw-status
   smlm-status)` in `CMakeLists.txt`; `script_check.rb` runs QEMU + host
   `smlm --schedule` (built by `check-qemu` in `BUILD/runtime/an547-host`,
   passed as `SMLM_HOST_SMLM`) and compares traces byte for byte. Shared

@@ -32,7 +32,7 @@ class TestAlifHpSuite < Minitest::Test
     end
   end
 
-  def context(elf, earlier: {}) = S::Context.new(earlier:, elf:, firmware: @dir)
+  def context(elf, earlier: {}) = S::Context.new(earlier:, elf:, firmware: @dir, smlm: nil, logs: @dir)
 
   def started(sp, pc) = report(:passed, ["out start sp #{sp}\n", *("out start pc #{pc}\n" if pc)])
 

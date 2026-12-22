@@ -146,6 +146,31 @@ others_off(void)
 	return (true);
 }
 
+/*
+ * The one way to an engine, in either time: with no deadline left from
+ * before it, which would stop it.
+ */
+static smlm_err
+attach(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
+    const smlm_config_t *cfg, const smlm_port_t *port)
+{
+	smlm_engine_t *engine;
+	uint32_t primask;
+	smlm_err err;
+
+	if (clock.served != NULL || !others_off())
+		return (SMLM_ERR_PORT);
+	err = smlm_init(&engine, arenas, count, cfg, port);
+	if (err != SMLM_OK)
+		return (err);
+	primask = enter();
+	set_deadline(SMLM_NEVER, false);
+	clock.served = engine;
+	leave(primask);
+	*out = engine;
+	return (SMLM_OK);
+}
+
 smlm_err
 smlm_alif_hp_init(smlm_engine_t **out, const smlm_arena_t arenas[],
     size_t count, const smlm_config_t *cfg)
@@ -155,20 +180,16 @@ smlm_alif_hp_init(smlm_engine_t **out, const smlm_arena_t arenas[],
 		.alarm = port_alarm,
 		.tick_hz = SMLM_ALIF_HP_TICK_HZ,
 	};
-	smlm_engine_t *engine;
-	uint32_t primask;
-	smlm_err err;
 
-	if (clock.served != NULL || !others_off())
-		return (SMLM_ERR_PORT);
-	err = smlm_init(&engine, arenas, count, cfg, &port);
-	if (err != SMLM_OK)
-		return (err);
-	primask = enter();
-	clock.served = engine;
-	leave(primask);
-	*out = engine;
-	return (SMLM_OK);
+	return (attach(out, arenas, count, cfg, &port));
+}
+
+/* Its alarm is never the timer's deadline, so no settling stops it. */
+smlm_err
+smlm_alif_hp_init_scripted(smlm_engine_t **out, const smlm_arena_t arenas[],
+    size_t count, const smlm_config_t *cfg, const smlm_port_t *port)
+{
+	return (attach(out, arenas, count, cfg, port));
 }
 
 /*

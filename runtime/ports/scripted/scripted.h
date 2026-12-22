@@ -34,9 +34,9 @@
  *
  * smlm_scripted_init makes the port's one engine on the mode's port, whose
  * clock, stop and trace come from the schedule, with no interrupt of the
- * port's enabled, since no alarm of a schedule fires: SMLM_ERR_PORT when the
- * machine is not quiet or the port already serves an engine, otherwise
- * smlm_init()'s result.  smlm_scripted_quiesce makes the machine quiet again
+ * port's that could stop it, since no alarm of a schedule fires:
+ * SMLM_ERR_PORT when the machine is not quiet or the port already serves an
+ * engine, otherwise smlm_init()'s result.  smlm_scripted_quiesce makes the machine quiet again
  * and forgets that engine.
  */
 bool		smlm_scripted_record(const uint8_t *record, size_t count);

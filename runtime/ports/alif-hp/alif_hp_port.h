@@ -68,6 +68,7 @@ void		smlm_alif_hp_timer_irq(void);
  * An engine on this port, whose runs the alarm stops.  The port holds one,
  * because it has one alarm: a second is refused with SMLM_ERR_PORT, and so
  * is any engine while an interrupt source other than the clock is on.
+ * init_scripted is the same on the port given, whose time is not the clock's.
  * post gives a record to a queue of the engine from any handler or the
  * engine thread; false when the queue is full or the port holds no engine.
  * quiesce is the port's share of making the arenas quiet, on the engine
@@ -79,6 +80,9 @@ void		smlm_alif_hp_timer_irq(void);
 smlm_err	smlm_alif_hp_init(smlm_engine_t **out,
 		    const smlm_arena_t arenas[], size_t count,
 		    const smlm_config_t *cfg);
+smlm_err	smlm_alif_hp_init_scripted(smlm_engine_t **out,
+		    const smlm_arena_t arenas[], size_t count,
+		    const smlm_config_t *cfg, const smlm_port_t *port);
 bool		smlm_alif_hp_post(uint32_t queue, const smlm_event_t *event);
 void		smlm_alif_hp_quiesce(void);
 
@@ -136,7 +140,9 @@ smlm_alif_hp_poll_t	smlm_alif_hp_console_poll(void);
  * run_none, startup's first step, states that no run has begun; it reads
  * nothing.  run_resume programs the console and takes up a run whose block an
  * earlier life of the same boot left open.
- * run_out writes the test's own text into the block; run_end closes it with
+ * run_out writes the test's own text into the block, and run_trace a trace
+ * record; false, with nothing written, when a line cannot carry the record.
+ * run_end closes it with
  * the result and waits.  A console write that fails ends the boot in the
  * wait, since nothing more can reach the runner; so does a text the run
  * format cannot carry (empty, too long, or with a character it refuses),
@@ -153,6 +159,8 @@ void			smlm_alif_hp_run_none(void);
 void			smlm_alif_hp_run_resume(smlm_alif_hp_run_t *run);
 void			smlm_alif_hp_run_out(smlm_alif_hp_run_t *run,
 			    const char *text);
+bool			smlm_alif_hp_run_trace(smlm_alif_hp_run_t *run,
+			    const uint8_t *record, size_t count);
 [[noreturn]] void	smlm_alif_hp_run_end(smlm_alif_hp_run_t *run,
 			    smlm_run_result_t result, uint32_t status);
 

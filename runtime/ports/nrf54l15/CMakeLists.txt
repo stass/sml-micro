@@ -290,13 +290,9 @@ endforeach()
 # key push area, which the sections script refuses.  It is built only by
 # its test, which expects the refusal.
 # The scripted mode (ports/scripted, shared with the other bare-metal
-# ports): one firmware per schedule of ports/scripted/schedules/, which
-# test_script.c links in by #embed, the ones the AN547 replays; and its
-# seed, the follow schedule with one record changed (the clock its first
-# observation reads), whose trace the board suite finds differs from smlm's
-# of the follow schedule.  The board suite compares each block's trace with
-# smlm's.
-set(smlm_scripted ${PROJECT_SOURCE_DIR}/ports/scripted)
+# ports): one firmware per schedule and one of the changed schedule, whose
+# traces the board suite compares with smlm's.
+include(${PROJECT_SOURCE_DIR}/ports/scripted/schedules.cmake)
 add_library(smlm_nrf54l15_scripted STATIC scripted_port.c
     ${smlm_scripted}/scripted.c)
 target_compile_options(smlm_nrf54l15_scripted PRIVATE ${SMLM_FREESTANDING}
@@ -305,29 +301,12 @@ target_include_directories(smlm_nrf54l15_scripted PRIVATE
     ${PROJECT_SOURCE_DIR}/src PUBLIC ${smlm_scripted})
 target_link_libraries(smlm_nrf54l15_scripted PUBLIC smlm_nrf54l15_plain
     smlm_trace_readers PRIVATE smlm_tables)
-file(READ ${smlm_scripted}/schedules/follow.sched smlm_follow)
-string(REPLACE "observe at=0 clock=3" "observe at=0 clock=4" smlm_changed
-    "${smlm_follow}")
-if(smlm_changed STREQUAL smlm_follow)
-	message(FATAL_ERROR "The scripted mode's seed changes the follow "
-	    "schedule's first observation, which it no longer has")
-endif()
-set(smlm_changed_schedule ${CMAKE_CURRENT_BINARY_DIR}/seed_changed.sched)
-file(WRITE ${smlm_changed_schedule} "${smlm_changed}")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    ${smlm_scripted}/schedules/follow.sched)
 function(smlm_nrf54l15_script name schedule)
 	smlm_nrf54l15_firmware(nrf54l15_script_${name} test_script.c script plain
 	    ${smlm_nrf54l15_memory} SMLM_NRF54L15_SCHEDULE="${schedule}")
 	target_link_libraries(nrf54l15_script_${name} PRIVATE
 	    smlm_nrf54l15_scripted)
 endfunction()
-set(smlm_schedules follow malformed ring_full diverge load)
-list(TRANSFORM smlm_schedules PREPEND ${smlm_scripted}/schedules/
-    OUTPUT_VARIABLE smlm_schedule_files)
-list(TRANSFORM smlm_schedule_files APPEND .sched)
-set_source_files_properties(test_script.c PROPERTIES OBJECT_DEPENDS
-    "${smlm_schedule_files};${smlm_changed_schedule}")
 foreach(name IN LISTS smlm_schedules)
 	smlm_nrf54l15_script(${name} ${smlm_scripted}/schedules/${name}.sched)
 endforeach()
