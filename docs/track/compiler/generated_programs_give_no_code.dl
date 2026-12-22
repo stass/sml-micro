@@ -1,0 +1,14 @@
+item(id: :generated_programs_give_no_code, title: "The program generator hardly ever gives a function to a loop that only applies it", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    The differential suite builds each of its programs with functions as code once or twice,
+    and over its written programs and 2,000 generated ones only 58 builds give any code, most
+    of them written by hand for it. So the rule's scoping, its order of evaluation and what a
+    code holds are tested by hand-written programs and not by drawn ones. Do: let Program_gen
+    draw a top-level function that applies a parameter in a nested loop, calls of it with a
+    `fn` that captures and with a known function named with one or two arguments missing, some
+    of whose given arguments write a ref; and require a floor on the suite's count of builds
+    with functions as code. A reviewer's throwaway generator of 2,000 such programs of `int`
+    found no difference between the settings.
+    """).
+}

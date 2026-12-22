@@ -1,0 +1,13 @@
+item(id: :given_code_names, title: "The code of a named function given as code is called a fn in Mono and is no wrapper in the listing", severity: :low) {
+  body(text: """
+    A call can give a loop a `fn` or a known function named with arguments missing
+    (`Mono.written_function`), and both are a `Mono.fn_code` with an `fn_span`, declined as
+    `declined.fn`: names of the first form alone, which each comment has to widen. And the
+    code of the second form is made with `Core_name.func`, where the closure's code is a
+    `Core_name.wrapper`, so where it is not built in place its tail call of the function
+    counts as a plain call and not as a wrapper bounce (`Emit.closure_site`). Results do not
+    depend on it. Do: rename the type for what it holds, and decide whether that call should
+    count as a bounce before closure calls and bounces of builds with functions as code are
+    compared. Found by the review of the change that gives named functions as code.
+    """).
+}

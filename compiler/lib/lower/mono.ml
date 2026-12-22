@@ -24,10 +24,10 @@
    Functions as code.  [with_code] runs the same work list over the same
    roots with each function's key widened by the code its parameters are
    given.  A call is decided once, at its head, while the walk of the
-   instance it stands in is on it ([decide]), and [codes] keeps each [fn] it
-   gave by the instance and the span the [fn] stands at; lowering's question
-   about the same call finds the code there, or finds none and takes a value,
-   so no decision is taken twice or recorded apart.
+   instance it stands in is on it ([decide]), and [codes] keeps each
+   function it gave by the instance and the span it is written at; lowering's
+   question about the same call finds the code there, or finds none and takes
+   a value, so no decision is taken twice or recorded apart.
 
    Entry: [program]; lowering then asks [leaves], [callee],
    [value_instances] and [value_used]. *)
@@ -158,8 +158,8 @@ end
 
 module Value_map = Map.Make (Value_key)
 
-(* A [fn] given as code: the number of the place it stands in, and its
-   span, one [fn] of the place. *)
+(* A function given as code: the number of the place it stands in, and the
+   span of the expression that gives it, one of the place. *)
 module Code_map = Map.Make (struct
   type t = int * Span.t
 
@@ -263,9 +263,12 @@ and given = {
   fn_code : fn_code option;
 }
 
-(* A [fn] given as code: the [fn] in the instance it stands in.  [holds] is
-   the values that a call of it passes for its captured variables, in the order
-   of [captured]: a variable's own value, or what the code it holds holds. *)
+(* A function given as code, in the instance it is written in: a [fn], or a
+   known function named with fewer arguments than it takes, whose code is
+   that of the first missing argument.  [holds] is the values that a call of
+   it passes after its argument: for each of its captured variables, in the
+   order of [captured], the variable's own value or what the code it holds
+   holds; then the arguments given to a named function. *)
 and fn_code = {
   code_number : int;  (* distinct for distinct codes, in the order given *)
   code_func : Core_name.func;
@@ -274,12 +277,14 @@ and fn_code = {
   holds : held_value list;
 }
 
-(* A value of one leaf or more, named as the variable it was captured as,
-   bound at [held_at].  Codes passed on bring values of other instances, so
-   one variable of the source can name several of a code's: the name is for
-   listings, never a key. *)
+(* A value of one leaf or more, bound at [held_at]: [held_name] is what a
+   diagnostic calls it, the variable it was captured as or the argument it is,
+   and [held_as] the name of the variables that stand for it.  Codes passed on
+   bring values of other instances, so one variable of the source can name
+   several of a code's: the names are for reading, never a key. *)
 and held_value = {
   held_name : string;
+  held_as : string;
   held_at : Span.t;
   held_leaves : leaves;
 }
@@ -1400,7 +1405,7 @@ let rec code_in place var =
       | Some given -> given.fn_code
       | None -> Option.bind instance.enclosing (fun outer -> code_in outer var))
 
-(* The values that the captured variables [captured] of a [fn] at [span]
+(* The values that the captured variables [captured] of a function at [span]
    stand for at [place], where it stands.  A variable of no leaf passes
    nothing and is none, so the values are no more than their leaves. *)
 let held_by maker place captures span captured =
@@ -1419,6 +1424,7 @@ let held_by maker place captures span captured =
                   [
                     {
                       held_name = Value_var.name var;
+                      held_as = Value_var.name var;
                       held_at = Value_var.span var;
                       held_leaves;
                     };
@@ -1427,18 +1433,56 @@ let held_by maker place captures span captured =
 
 let literal_name = "fn"
 
-let written_fn (exp : Typed_tree.exp) =
+(* The types of the first [count] arguments of the function type [ty]. *)
+let rec argument_types span ty count =
+  if count = 0 then []
+  else
+    match Types.revealed_view ty with
+    | Function { domain; range } ->
+        domain :: argument_types span range (count - 1)
+    | Variable _ | Tuple _ | Record _ | Constructed _ ->
+        Internal_error.at span "a function of fewer arguments than it takes"
+
+(* A function written as an argument, [at] the span of the whole expression:
+   the [Rules] of a [fn], or the function [var], known and [Named] at
+   [name_at] of type [ty] with [given] arguments, fewer than it takes. *)
+type written = { at : Span.t; code : written_code }
+
+and written_code =
+  | Rules of Typed_tree.rule list
+  | Named of { var : Value_var.t; name_at : Span.t; ty : Types.t; given : int }
+
+let written_function registry (exp : Typed_tree.exp) =
+  let rec named (head : Typed_tree.exp) given =
+    match head.desc with
+    | Apply { func; arg = _ } -> named func (given + 1)
+    | Var var -> (
+        match classify_in registry var with
+        | Known_function
+          when given < arity (function_info registry head.span var).binding ->
+            Some
+              {
+                at = exp.span;
+                code = Named { var; name_at = head.span; ty = head.ty; given };
+              }
+        | Known_function | Polymorphic_value | Value -> None)
+    | Fn _ | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+    | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _
+    | Case _ | Region_block _ | At _ | Build _ | Parse _ ->
+        None
+  in
   match exp.desc with
-  | Fn rules -> Some (exp.span, rules)
-  | Var _ | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
-  | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Region_block _ | At _ | Build _ | Parse _ ->
+  | Fn rules -> Some { at = exp.span; code = Rules rules }
+  | Var _ | Apply _ -> named exp 0
+  | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+  | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _
+  | Case _ | Region_block _ | At _ | Build _ | Parse _ ->
       None
 
-(* The [fn] that a call of [var] with [applied] writes for each of
+(* The function that a call of [var] with [applied] writes for each of
    [parameters], where the call may give code at all: it names the function
    with all its arguments, not through an opaque signature. *)
-let written_fns var (binding : Typed_tree.function_binding) applied parameters =
+let written_functions registry var (binding : Typed_tree.function_binding) applied parameters =
   let direct =
     List.length applied >= arity binding && not (Value_var.specified var)
   in
@@ -1447,14 +1491,17 @@ let written_fns var (binding : Typed_tree.function_binding) applied parameters =
       if direct then
         Option.bind
           (Code_parameter.written_at parameter.position applied)
-          written_fn
+          (written_function registry)
       else None)
     parameters
 
-(* A [fn] that a call may give as code: its span, the variables it captures
-   and the values it holds. *)
+(* A function that a call may give as code: the span of its expression, the
+   name of its code and where that is written, the variables it captures and
+   the values it holds. *)
 type candidate = {
   fn_at : Span.t;
+  code_name : string;
+  code_name_at : Span.t;
   captures_of : Value_var.t list;
   passes : held_value list;
 }
@@ -1462,32 +1509,59 @@ type candidate = {
 let decline state callee fn figure =
   state.declined <- { callee; fn; figure } :: state.declined
 
-(* The [fn] of [rules] at [span], given to a parameter of [callee], if what it
-   holds is within the figure. *)
-let candidate state from place (giving : giving) callee (span, rules) =
-  let captures_of = Captures.of_fn giving.captures rules in
-  let passes =
-    held_by (Make { state; from }) place giving.captures span captures_of
+let argument_name index name = Printf.sprintf "argument %d of %s" (index + 1) name
+
+(* The values of the arguments given to the function [name] of type [ty],
+   [given] of them. *)
+let held_arguments maker place span name ty given =
+  List.mapi
+    (fun i ty ->
+      {
+        held_name = argument_name i name;
+        held_as = "arg";
+        held_at = span;
+        held_leaves = spread maker (place_assignment place) span ty;
+      })
+    (argument_types span ty given)
+  |> List.filter (fun held -> held.held_leaves <> [])
+
+(* The function [written], given to a parameter of [callee], if what it holds
+   is within the figure. *)
+let candidate state from place (giving : giving) callee { at = span; code } =
+  let maker = Make { state; from } in
+  let code_name, code_name_at, captures_of, given =
+    match code with
+    | Rules rules ->
+        (literal_name, span, Captures.of_fn giving.captures rules, [])
+    | Named { var; name_at; ty; given } ->
+        let name = Value_var.name var in
+        ( name,
+          name_at,
+          Captures.of_function giving.captures var,
+          held_arguments maker place name_at name ty given )
   in
+  let passes = held_by maker place giving.captures span captures_of @ given in
   let leaves =
     List.fold_left
       (fun sum held -> sum + List.length held.held_leaves)
       0 passes
   in
-  if leaves <= giving.figures.leaves then Some { fn_at = span; captures_of; passes }
+  if leaves <= giving.figures.leaves then
+    Some { fn_at = span; code_name; code_name_at; captures_of; passes }
   else (
     decline state callee span (Leaves leaves);
     None)
 
 (* Makes the code of [candidate], which one call gives. *)
-let make_code state place { fn_at; captures_of; passes } =
+let make_code state place
+    { fn_at; code_name; code_name_at; captures_of; passes } =
   let at = (place_number place, fn_at) in
   if Code_map.mem at state.codes then
-    Internal_error.at fn_at "a fn given as code twice";
+    Internal_error.at fn_at "a function given as code twice";
   let code =
     {
       code_number = Code_map.cardinal state.codes;
-      code_func = Core_name.func state.names literal_name fn_at;
+      code_func = Core_name.func state.names code_name code_name_at;
       fn_span = fn_at;
       captured = captures_of;
       holds = passes;
@@ -1500,17 +1574,17 @@ let make_code state place { fn_at; captures_of; passes } =
    its parameters that takes code is given, where the figures let it.  Each
    call is decided once, when the walk of the instance it stands in meets
    it. *)
-let decide state from place callee plain fns =
-  let values = List.map (fun _ -> None) fns in
+let decide state from place callee plain functions =
+  let values = List.map (fun _ -> None) functions in
   match state.giving with
   | None -> values
   | Some giving when giving.expanded callee -> values
   | Some giving ->
       let candidates =
         List.map
-          (fun fn ->
-            Option.bind fn (candidate state from place giving callee))
-          fns
+          (fun written ->
+            Option.bind written (candidate state from place giving callee))
+          functions
       in
       let made =
         Option.value ~default:0 (Function_map.find_opt plain state.versions)
@@ -1528,18 +1602,24 @@ let decide state from place callee plain fns =
 let code_at t place span =
   Code_map.find_opt (place_number place, span) t.settled_codes
 
+let registry_of = function
+  | Make { state; from = _ } -> state.registry
+  | Find t -> t.settled_registry
+
 (* The code each of [parameters] is given by the call of [var] with
-   [applied] at [place]: decided while collecting, then found by the [fn]s it
-   gave. *)
+   [applied] at [place]: decided while collecting, then found by the
+   functions it wrote. *)
 let given_codes maker place var binding applied ~plain parameters =
-  let fns = written_fns var binding applied parameters in
+  let written =
+    written_functions (registry_of maker) var binding applied parameters
+  in
   match maker with
-  | Make { state; from } -> decide state from place var plain fns
+  | Make { state; from } -> decide state from place var plain written
   | Find t ->
       List.map
-        (fun fn ->
-          Option.bind fn (fun (span, _) -> code_at t place span))
-        fns
+        (fun written ->
+          Option.bind written (fun { at; code = _ } -> code_at t place at))
+        written
 
 (* The key of the instance a use of [var] at [ty] in [from], applied to
    [applied], calls.  A variable of the group the use's type does not fix
@@ -1550,10 +1630,6 @@ type call = {
   callee_enclosing : place option;
   gives : given list;
 }
-
-let registry_of = function
-  | Make { state; from = _ } -> state.registry
-  | Find t -> t.settled_registry
 
 (* The leaves at [place] of each variable of [group] that [generic] has
    where the use's type [ty] has a type; a variable [ty] does not fix
@@ -1572,16 +1648,8 @@ let instantiation maker place span group ~generic ty =
 
 (* The types of the arguments that [binding] takes. *)
 let parameter_types (binding : Typed_tree.function_binding) =
-  let rec domains ty count =
-    if count = 0 then []
-    else
-      match Types.revealed_view ty with
-      | Function { domain; range } -> domain :: domains range (count - 1)
-      | Variable _ | Tuple _ | Record _ | Constructed _ ->
-          Internal_error.at (Value_var.span binding.var)
-            "a function of fewer arguments than it takes"
-  in
-  domains binding.function_ty (arity binding)
+  argument_types (Value_var.span binding.var) binding.function_ty
+    (arity binding)
 
 let call_of maker place span var ty applied =
   let info = function_info (registry_of maker) span var in

@@ -130,9 +130,10 @@ val program :
 (** {1 Functions as code}
 
     The program with functions as code is the same program settled again, its
-    instances keyed by code as well: a call that names a function and writes
-    a [fn] for a parameter the function only applies (Code_parameter) can
-    give the [fn]'s code, and calls the instance made for that code.  Every
+    instances keyed by code as well: a call that names a function and writes,
+    for a parameter the function only applies (Code_parameter), a [fn] or a
+    known function named with fewer arguments than it takes can give that
+    code, and calls the instance made for it.  Every
     other call, and every call of the program as written, gives values. *)
 
 (** Whether a build has the program with functions as code beside the
@@ -147,20 +148,27 @@ type figures = { versions : int; leaves : int }
 
 val chosen_figures : figures
 
-(** A value of one leaf or more that a code holds, named as the variable it
-    was captured as, bound at [held_at].  Several values of one code can have
+(** A value of one leaf or more that a code holds, bound at [held_at]:
+    [held_name] is what a diagnostic calls it, the variable it was captured as
+    or the argument it is, and [held_as] the name of the variables that stand
+    for it.  Several values of one code can have
     one name, and one variable: they are known by their place in [holds]. *)
 type held_value = private {
   held_name : string;
+  held_as : string;
   held_at : Span.t;
   held_leaves : Core_type.leaf list;
 }
 
-(** A [fn] given as code, in the instance it stands in.  [captured] is the
-    variables it captures, in the order they were bound.  [holds] is the
-    values a call of the code passes for them after its argument, in that
-    order: a variable's own value, if it has a leaf, or, for a variable that
-    itself holds code, every value that code holds. *)
+(** A function given as code, in the instance it is written in, by the
+    expression at [fn_span]: a [fn]; or a known function named with fewer
+    arguments than it takes, whose code takes the first missing one and gives
+    what the function applied to it does.  [captured] is the variables of
+    enclosing functions it uses, in the order they were bound.  [holds] is the
+    values a call of the code passes after its argument: for each captured
+    variable, in that order, its own value, if it has a leaf, or, where it
+    itself holds code, every value that code holds; then each argument given
+    to a named function, if it has a leaf. *)
 type fn_code = private {
   code_number : int;  (** distinct for distinct codes, in the order given *)
   code_func : Core_name.func;
@@ -195,21 +203,26 @@ val with_code :
   t ->
   (t, error) result
 
-(** What declined a [fn]: the [versions] of [figures], or its [leaves], with
-    the leaves the [fn] captures. *)
+(** What declined a function: the [versions] of [figures], or its [leaves],
+    with the leaves the function holds. *)
 type figure = Versions | Leaves of int
 
-(** A [fn], by its span, that a call of [callee] writes for a parameter that
-    takes code, and that a figure made a value. *)
+(** A [fn] or a named function, by its span, that a call of [callee] writes
+    for a parameter that takes code, and that a figure made a value. *)
 type declined = { callee : Value_var.t; fn : Span.t; figure : figure }
 
-(** The [fn]s the figures declined, in the order the calls were decided. *)
+(** The functions the figures declined, in the order the calls were decided. *)
 val declined : t -> declined list
 
 (** The name of the code of a [fn] that the program binds to no name, given as
     code or built as a closure: a word of the language, so no function of a
     program has it. *)
 val literal_name : string
+
+(** [argument_name index name]: what a diagnostic calls the argument [index],
+    counted from 0, given to the function [name] that is used as a value or as
+    code with it. *)
+val argument_name : int -> string -> string
 
 (** Whether some call of [t] gives code.  Where none does, [t] has the
     instances of the program as written. *)
@@ -275,8 +288,9 @@ val function_place : instance -> place
 
 val value_place : value_instance -> place
 
-(** [code_at t place span]: the code of the [fn] at [span] at [place], where
-    the call it is written in gives it as code. *)
+(** [code_at t place span]: the code of the function that the expression at
+    [span] gives at [place], where the call it is written in gives it as
+    code. *)
 val code_at : t -> place -> Span.t -> fn_code option
 
 (** [code_in place var]: the code that [var], in scope at [place], holds
@@ -382,8 +396,8 @@ val value_used :
 val value_number : value_instance -> int
 
 (** [describe t] lists every datatype instance in declaration order, then
-    every function instance in work-list order, then every [fn] a figure
-    declined, then every value instance in the order made, one per line: the
+    every function instance in work-list order, then every function a
+    figure declined, then every value instance in the order made, one per line: the
     instance, what it is an instance of, its leaves and the code it is
     given. *)
 val describe : t -> string

@@ -2021,12 +2021,79 @@ let faulting_programs : (string * string) list =
    runs, and the program gives what the evaluator gives. *)
 let function_value_programs : (string * Program_gen.ty * string) list =
   let tuple n ty = Program_gen.Tuple (List.init n (fun _ -> ty)) in
+  (* A function named with an argument that writes, given to a loop beside an
+     argument that reads: the write happens once, before the read, however
+     often the loop applies the function. *)
+  let written_once elements =
+    Printf.sprintf
+      {|fun add (a : int) (b : int) = a + b
+fun add3 (a : int) (b : int) (c : int) = a * 3 - b * 2 + c
+fun note (r : int ref, v : int) = (r := !r * 10 + v; !r)
+fun total (f : int -> int, n : int, xs : int list) =
+  let fun go (sum, []) = sum | go (sum, x :: rest) = go (sum + f x, rest) in go (n, xs) end
+fun main () = let val r = ref 1 in
+  (total (add (note (r, 2)), note (r, 3), %s)
+   + total (add3 (note (r, 4)) (note (r, 5)), note (r, 6), %s), !r) end
+|}
+      elements elements
+  in
   (* Polymorphic local values whose definitions use known functions or
      declare functions and values of their own, each instance settled
      where it stands: an alias, a fn calling a known function, a nested
      function, a nested polymorphic value, each used at int, bool, a
      tuple and real. *)
-  [ (* A loop's call through its function value whose result only a case
+  [ ("a written argument of a function given, no element", tuple 2 int, written_once "[]");
+    ( "a written argument of a function given, three elements",
+      tuple 2 int, written_once "[1, 2, 3]" );
+    (* Two arguments missing: applied in full, applied to one with the
+       second stage stored and applied twice, and inside a loop that captures;
+       a function that captures, and one that captures a given function. *)
+    ( "functions given with two arguments missing",
+      tuple 4 int,
+      {|fun three (r : int ref) (a : int, b : int) (c : int) = (r := !r + 1; a * 100 + b * 10 + c + !r)
+fun full (f : int * int -> int -> int) = f (1, 2) 3
+fun kept (f : int * int -> int -> int) =
+  let val g = ref (f (4, 5)) val h = !g in h 6 - h 7 * 2 end
+fun times (f : int -> int, n) = let fun go i = if i = 0 then 0 else f i + go (i - 1) in go n end
+fun both (f : int -> int, n) =
+  let fun twice k i = f (f (i + k)) in times (twice n, n) end
+fun main () = let val r = ref 0 in
+  (full (three r), kept (three r), both (three r (7, 8), 3), !r) end
+|} );
+    (* What a code holds, all of one type: what the function captures, then
+       its arguments; and a call that gives code in an argument given to the
+       function of another. *)
+    ( "functions given that hold several integers",
+      tuple 3 int,
+      {|fun ap (f : int -> int, n : int) = f n + f (n + 1)
+fun add (a : int) (b : int) = a * 7 - b
+fun nested (g : int -> int, m : int, y : int) =
+  let fun h a b = g a * b + y in ap (h m, 5) end
+fun sum (t : int) (acc : int, n : int) = if n = 0 then acc + t else ap (sum (t + 1), (n - 1) * 0 + n - 1)
+and ap (f : int * int -> int, n : int) = f (n, n)
+fun once (f : int -> int, n : int) = f n
+fun main () = let val k = !(ref 3) in
+  (nested (fn x => x - k * 2, k * 11, k * 13),
+   once (add (once (add (k + 1), k * 5)), k),
+   if k < 9 then sum k (1, 2) else 0) end
+|} );
+    ( "a function given whose missing argument is a region, and in a polymorphic value",
+      tuple 3 int,
+      {|datatype list = Nil | Cons of int * list
+fun within (f : region -> int, n : int) = region r limit 64 in f r + n end
+fun size (k : int) (r : region) = case Cons (k, Nil) at r of Cons (n, _) => n | Nil => 0
+fun once (f : int -> int) = f 1
+fun shift (a : int) (b : int) = a - b * 2
+fun main () = let val k = !(ref 5) val keep = fn y => (once (shift k) + k, y) in
+  (within (size k, 100), #1 (keep true), #1 (keep 3)) end
+|} );
+    ( "a fault in an argument given to a function before any use",
+      int,
+      {|fun add (a : int) (b : int) = a + b
+fun none (f : int -> int, n : int) = if n > 9 then f n else n
+fun main () = let val r = ref 0 in none (add (1 div !r), 1) end
+|} );
+    (* A loop's call through its function value whose result only a case
        on it reads, then a switch on [true] that builds a closure in the
        case it takes and passes the function value on in the case it
        never takes: the call's continuation is the closure's reservation,
@@ -4206,6 +4273,10 @@ let stopping_codes =
     ( "in code applied by tail calls",
       "fun loop (f : int -> int, n) =\n  if n > 3 then f n\n  else f (n - 1)\n" ^ main,
       same [ (7, "fn") ] );
+    ( "in a function given with an argument missing",
+      "fun loop (f : int -> int, n) = 1 +\n  f n +\n  f (n - 1)\nfun part y x =\n  x div y\n\
+       fun main () =\n  loop (part (!(ref 0)), 4)\n",
+      same [ (5, "part"); (2, "loop") ] );
     ( "in code built where it is applied",
       "fun loop (f : int -> int, n) =\n  1 +\n  f n\n" ^ main,
       ([ (7, "fn"); (3, "loop") ], [ (7, "fn") ]) );
@@ -4950,6 +5021,13 @@ let closure_counts_hold runner =
         \    else Array.sub (Array.tabulate (4, fn j => j * k), 2) + go (i - 1)\n\
         \  in go 3 end\n",
         { built = 3; captures = [ (1, 3) ]; calls = 12; bounces = 0 } );
+      ( "a function with an argument missing, given to one that returns its loop",
+        "fun equal (a : int) (b : int) = a = b\n\
+         fun exists p = let fun go [] = false | go (x :: xs) = p x orelse go xs in go end\n\
+         fun member (x, xs) = exists (equal x) xs\n\
+         fun main () = let val r = ref 3 in member (!r, [1, 2, 3, 4]) andalso member (!r + 9, [1, 2]) \
+         end\n",
+        { built = 2; captures = [ (1, 2) ]; calls = 5; bounces = 0 } );
       ( "a fn given to Array.app",
         "fun main () = let val r = ref 0 val a = Array.tabulate (4, fn j => j)\n\
         \  fun go i = if i = 0 then !r\n\

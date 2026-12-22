@@ -1495,12 +1495,14 @@ each test's comment names its seed).
   given; `Code_parameter` (which parameters take code, read from one
   function's text), `Captures` (what each fun, `fn`, `while` captures, read
   from text, shared by Mono + Lower), `Mono.decide` (the one place a call
-  gives code or a figure declines), `Mono.given` / `declined`; Lower binds
+  gives code or a figure declines; `written_function` = what counts: a `fn`, or a
+  known function named w/ arguments missing), `Mono.given` / `declined`; Lower binds
   a variable in scope to `Operands` or `Code` (`bound`): code is applied
   (`lower_code_call`) or taken by nested code as the values it holds
   (`capture_parameters`, `pass_captures`), any other read =
-  `read_operands`' internal error; a given `fn` lowers to no operand
-  (`fn_code`), its values follow the call's arguments (`lower_call`),
+  `read_operands`' internal error; a given function lowers to no operand
+  (`fn_code`, `lower_function_value`), what it holds is kept (`hold`) until its
+  call passes it after the arguments (`held_for` in `lower_call`),
   the instance drops its leaf (`given_parameters`); test
   `test/test_functions_as_code.ml` (keys as `FUNCTION FILE:LINE:COL`; reads
   the tuning programs of `bench/`, a data dir of the dune project).

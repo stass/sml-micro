@@ -162,6 +162,9 @@ type state = {
   mutable inner_functions : Core_ir.func list;
       (* the functions of the [while] loops and the codes of the [fn]s of
          the instance being lowered, last first *)
+  mutable held_by_codes : (Core_name.func * Core_ir.operand list) list;
+      (* what each code lowered as an argument holds, until the call that
+         gives it passes that *)
 }
 
 (* A variable of a polymorphic local [val] at one of its value
@@ -306,8 +309,8 @@ type taken = {
 (* Fresh parameters for what [code] holds. *)
 let held_parameters cx (code : Mono.fn_code) =
   List.map
-    (fun ({ held_name; held_at; held_leaves } : Mono.held_value) ->
-      (held_name, List.map (fresh cx held_name held_at) held_leaves))
+    (fun ({ held_name; held_as; held_at; held_leaves } : Mono.held_value) ->
+      (held_name, List.map (fresh cx held_as held_at) held_leaves))
     code.holds
 
 let parameters_of taken =
@@ -381,8 +384,7 @@ let lookup cx span var =
 
 (* The operands that code taking the variables [captured] is passed for them
    from [cx], in the order of the parameters [capture_parameters] makes of the
-   same list, which for a [fn] given as code is the order of what its code
-   holds. *)
+   same list, which is the order in which a code holds what it captures. *)
 let pass_captures cx span captured =
   List.concat_map
     (fun var ->
@@ -930,11 +932,10 @@ let rec lower_exp ?name:written cx builder (exp : Typed_tree.exp) :
   | Fn rules -> (
       match Mono.code_at cx.state.mono cx.place exp.span with
       | Some code ->
-          (* The call it is written in passes what the code holds, after its
-             arguments. *)
           let name () = code.code_func in
-          ignore (fn_code ~name ~captured:code.captured cx exp rules);
-          []
+          hold cx
+            (fn_code ~name ~captured:code.captured cx exp rules)
+            (pass_captures cx exp.span code.captured)
       | None ->
           lower_fn ?name:written ~placed:(Core_ir.heap cx.state.authority) cx
             builder exp rules)
@@ -1284,8 +1285,8 @@ and constant_closure cx span (leaf : Core_type.leaf)
     | Calls { callee; use; at = place } ->
         ( Function_code (Mono.func callee),
           fun builder ->
-            lower_function_value ~name:"constant" (at place) builder use
-              (Mono.binding callee).var callee [] [] )
+            lower_function_value ~name:"constant" ~given_as:None (at place)
+              builder use (Mono.binding callee).var callee [] [] )
     | Applies { applied; use; at = place } ->
         ( Evaluated (applied_stamp span applied),
           fun builder -> lower_exp (at place) builder use )
@@ -1367,6 +1368,26 @@ and push_code cx ~name span ~own ~captured ~captures
       ~body
     :: cx.state.inner_functions;
   code
+
+(* [code], lowered as an argument of the call that gives it, stands for no
+   operand there: that call passes [held], what the code holds, after its
+   arguments ([held_for]). *)
+and hold cx code held : Core_ir.operand list =
+  cx.state.held_by_codes <- (code, held) :: cx.state.held_by_codes;
+  []
+
+(* What [code] holds, taken by the one call that gives it. *)
+and held_for cx span code =
+  let mine, others =
+    List.partition
+      (fun (other, _) -> Core_name.same_func other code)
+      cx.state.held_by_codes
+  in
+  cx.state.held_by_codes <- others;
+  match mine with
+  | [ (_, held) ] -> held
+  | [] | _ :: _ :: _ ->
+      Internal_error.at span "a call that gives code not lowered as its argument"
 
 (* A closure of [code] over [passed], a value of [ty] built here and
    placed at [placed]: the one maker of a [Fn]. *)
@@ -1715,10 +1736,10 @@ and contract cx span var used ~arguments =
       Some (signature cx span specified ~arguments).marks
 
 (* A known function applied to [applied]: with all its arguments, a direct
-   call that passes its own arguments, less the [fn]s it gives as code, then
-   the variables of enclosing functions it uses, then what each code it gives
-   holds, and applies the value it answers to the rest; with
-   fewer, a use of it as a value. *)
+   call that passes its own arguments, less the functions it gives as code,
+   then the variables of enclosing functions it uses, then what each code it
+   gives holds, and applies the value it answers to the rest; with fewer, a
+   use of it as a value or as code. *)
 and lower_call ~name cx builder (exp : Typed_tree.exp)
     (head : Typed_tree.exp) var applied =
   let callee =
@@ -1728,7 +1749,9 @@ and lower_call ~name cx builder (exp : Typed_tree.exp)
   let arity = Mono.arity (Mono.binding callee) in
   let captured = Captures.of_function cx.state.captures var in
   if List.length applied < arity then
-    lower_function_value ~name cx builder head var callee captured applied
+    let given_as = Mono.code_at cx.state.mono cx.place exp.span in
+    lower_function_value ~name ~given_as cx builder head var callee captured
+      applied
   else
     let call_args = List.filteri (fun i _ -> i < arity) applied in
     let further = List.filteri (fun i _ -> i >= arity) applied in
@@ -1743,7 +1766,7 @@ and lower_call ~name cx builder (exp : Typed_tree.exp)
         (fun ({ fn_code; _ } : Mono.given) ->
           match fn_code with
           | None -> []
-          | Some code -> pass_captures cx head.span code.captured)
+          | Some code -> held_for cx head.span code.code_func)
         (Mono.given callee)
     in
     let passed = pass_captures cx head.span captured @ held in
@@ -1759,17 +1782,18 @@ and lower_call ~name cx builder (exp : Typed_tree.exp)
     in
     apply_values ~name ~written:Function_value cx builder result further
 
-(* The known function [callee] used as a value, applied to [applied], fewer
-   arguments than it takes, [captured] the variables of enclosing functions
-   it uses: the [fn] of each missing argument, as Standard ML defines them.
-   The arguments given are evaluated here, and one closure is built over
-   them and the captured variables, that of the first missing argument's
-   [fn].  The code of each [fn] but the last builds the next closure over
-   what its own closure holds and its argument; the last calls [callee]
-   with all of them, in a tail call.  Each [fn] is closure code of its own,
-   so a function also called directly stays direct code. *)
-and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
-    captured applied =
+(* The known function [callee] used as a value, [head] applied to [applied],
+   fewer arguments than it takes, [captured] the variables of enclosing
+   functions it uses: the [fn] of each missing argument, as Standard ML defines
+   them.  The arguments given are evaluated here, and one closure is built over
+   them and the captured variables, that of the first missing argument's [fn];
+   or none, where [given_as] is the code of that [fn], which the call this use
+   is an argument of gives with what it holds.  The code of each [fn] but the
+   last builds the next closure over what it holds itself and its argument; the
+   last calls [callee] with all of them, in a tail call.  Each [fn] is code of
+   its own, so a function also called directly stays direct code. *)
+and lower_function_value ~name ~given_as cx builder
+    (head : Typed_tree.exp) var callee captured applied =
   let arity = Mono.arity (Mono.binding callee) in
   let given = List.concat (lower_each cx builder (List.map snd applied)) in
   (* The domain and range of each of the [arity] arguments in turn. *)
@@ -1786,20 +1810,21 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
   let called = signature cx span head.ty ~arguments:arity in
   let fresh_leaves ty = List.map (fresh cx "arg" span) (leaves cx span ty) in
   let function_name = Value_var.name var in
+  let given_count = List.length applied in
   (* The code of the [fn] of argument [j], counted from 0. *)
   let rec code_of j =
     let domain, range = steps.(j) in
     let own = fresh_leaves domain in
-    let held =
+    let earlier =
       List.init j (fun i ->
-          ( Printf.sprintf "argument %d of %s" (i + 1) function_name,
+          ( Mono.argument_name i function_name,
             fresh_leaves (fst steps.(i)) ))
     in
     let enclosing = capture_parameters cx captured in
     (* The captures in the order their values were bound: the variables
        of enclosing functions, then the arguments given before. *)
-    let records = enclosing_captures enclosing @ captures held in
-    let held = List.concat_map snd held in
+    let records = enclosing_captures enclosing @ captures earlier in
+    let earlier = List.concat_map snd earlier in
     let passed = parameters_of enclosing in
     let arrow = if j = 0 then head.ty else snd steps.(j - 1) in
     let signature = signature cx span arrow ~arguments:1 in
@@ -1810,31 +1835,36 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
           if j + 1 < arity then
             closure_of ~name:function_name ~placed:(Core_ir.heap inside.state.authority) inside builder span
               range (code_of (j + 1))
-              (operands (passed @ held @ own))
+              (operands (passed @ earlier @ own))
           else
             define inside builder function_name span results
               (Core_ir.call cx.state.authority
                 ~callee:(Mono.func callee)
                 ~region:(passed_region inside span called)
-                ~arguments:(operands (held @ own @ passed))
+                ~arguments:(operands (earlier @ own @ passed))
                 ~contract:(contract cx span var head.ty ~arguments:arity)))
     in
     (* The last [fn] of a function used as a value passes its arguments on. *)
     let name () =
-      if j + 1 = arity then
-        Core_name.wrapper cx.state.names function_name span
-          ~wraps:(Mono.func callee)
-      else Core_name.func cx.state.names function_name span
+      match given_as with
+      | Some code when j = given_count -> code.code_func
+      | Some _ | None ->
+          if j + 1 = arity then
+            Core_name.wrapper cx.state.names function_name span
+              ~wraps:(Mono.func callee)
+          else Core_name.func cx.state.names function_name span
     in
     push_code cx ~name span ~own
-      ~captured:(passed @ held)
+      ~captured:(passed @ earlier)
       ~captures:records ~signature body
   in
-  let given_count = List.length applied in
-  let ty = if given_count = 0 then head.ty else snd steps.(given_count - 1) in
   let first = code_of given_count in
-  closure_of ~name ~placed:(Core_ir.heap cx.state.authority) cx builder span ty first
-    (pass_captures cx span captured @ given)
+  let passed = pass_captures cx span captured @ given in
+  match given_as with
+  | Some _ -> hold cx first passed
+  | None ->
+      let ty = if given_count = 0 then head.ty else snd steps.(given_count - 1) in
+      closure_of ~name ~placed:(Core_ir.heap cx.state.authority) cx builder span ty first passed
 
 (* [pat] as one core pattern for each leaf, and [env] with what it binds.
    [read] is the variables that what follows the pattern reads, its rule's
@@ -2525,11 +2555,14 @@ let program authority expansion mono =
       constant_nodes = ref max_constant_nodes;
       objects = { ids = Object_table.create 16; written = [] };
       inner_functions = [];
+      held_by_codes = [];
     }
   in
   let lower instance =
     state.inner_functions <- [];
     let func = lower_function state instance in
+    if state.held_by_codes <> [] then
+      Internal_error.unlocated "a code lowered that no call gives";
     func :: List.rev state.inner_functions
   in
   let combinators =

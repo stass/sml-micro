@@ -1,5 +1,6 @@
-(* Tests of functions as code: which calls give the code of a [fn] to a
-   parameter their function only applies (Code_parameter, Mono), counted
+(* Tests of functions as code: which calls give the code of a [fn], or of a
+   known function named with fewer arguments than it takes, to a parameter
+   their function only applies (Code_parameter, Mono), counted
    on small programs whose keys are worked out by hand, one rule each, and on
    the tuning benchmarks, whose calls that give a [fn] a census of the
    compiled programs listed; that each function of the Basis that takes a
@@ -163,6 +164,25 @@ let taken =
       "val ap = fn (f : int -> int) => f 1\n\
        fun main () = ap (fn x => x + 1)"
       [ "ap t:2:19" ];
+    case "a function named with no argument, one missing and two"
+      "fun inc x = x + 1\n\
+       fun add a b = a + b\n\
+       fun three a b c = a + b * c\n\
+       fun ap (f : int -> int) = f 1\n\
+       fun on (f : int -> int -> int) = f 1 2\n\
+       fun main () = ap inc + ap (add 2) + ap (three 3 4) + on (three 5) + on add"
+      [ "ap t:6:18"; "ap t:6:28"; "ap t:6:41"; "on t:6:58"; "on t:6:72" ];
+    case "a function declared in another, which holds what it captures"
+      (each
+      ^ "fun main () = let val r = ref 0 fun put k i = r := !r + k * i in\n\
+        \ each (put 2, 3); !r end")
+      [ "each t:4:8" ];
+    case "a function named through an opaque signature, given"
+      "structure S :> sig val inc : int -> int end = struct\n\
+       fun inc x = x + 1 end\n\
+       fun ap (f : int -> int) = f 1\n\
+       fun main () = ap S.inc"
+      [ "ap t:4:18" ];
     case "an Array loop"
       "fun main () = let val k = 3 in\n\
       \ Array.length (Array.tabulate (4, fn i => i + k)) end"
@@ -221,6 +241,19 @@ let values =
       "fun ap (f : int -> int) = f 1\n\
        fun main () = let val h = ap in h (fn x => x + 1) end"
       [];
+    case "a constructor, a primitive and a value"
+      "datatype one = One of int\n\
+       fun ap (f : int -> one) = f 1\n\
+       fun two (f : int * int -> int) = f (1, 2)\n\
+       fun three (f : int -> int) = f 3\n\
+       fun main () = let val add = fn a => fn b => a + b in\n\
+      \ (ap One; two op+; three (add 1)) end"
+      [];
+    case "a call of a function that answers one, all its arguments given"
+      "fun add a = fn b => a + b\n\
+       fun ap (f : int -> int) = f 1\n\
+       fun main () = ap (add 2)"
+      [];
     case "a combinator the compiler expands"
       "fun main () = let val k = 2 in\n\
       \ Option.getOpt (Option.map (fn x => x + k) (SOME 1), 0) end"
@@ -273,6 +306,14 @@ let figures =
       \ ap (fn x => case z of One => a + b + c + d) end"
       ~gone:[ "ap t:8:6 leaves 5" ]
       [ "ap t:6:6"; "ap t:7:6" ];
+    case "leaves counts the arguments given to a function, and its captures"
+      "fun sum (a, b, c) (d : int * int) x = a + b + c + #1 d + #2 d + x\n\
+       fun ap (f : int -> int) = f 1\n\
+       fun main () = let val p = (4, 5) val z = !(ref 1)\n\
+      \ fun more (a, b, c) x = a + b + c + z + x in\n\
+      \ ap (sum (1, 2, 3) p) + ap (more (1, 2, 3)) end"
+      ~gone:[ "ap t:5:6 leaves 5" ]
+      [ "ap t:5:29" ];
     case "a chain of adapters stops widening at leaves"
       "fun a0 (f : int -> int, g : int -> int) = f 1 + g 2\n\
        fun a1 (f : int -> int, g : int -> int) = a0 (fn x => f (g x), fn x => \
@@ -414,7 +455,25 @@ let tuning name expected gone =
 
 let benchmarks =
   [
-    tuning "life" [ "accumulate life.sml:146:15" ] [];
+    tuning "life"
+      [
+        "accumulate life.sml:146:15";
+        "filter life.sml:122:31";
+        "collect life.sml:123:33";
+        "exists life.sml:63:26";
+        "accumulate life.sml:71:56";
+        "accumulate life.sml:53:22";
+        "accumulate life.sml:53:22";
+        "filter life.sml:80:26";
+        "filter life.sml:81:28";
+        "accumulate life.sml:69:29";
+        "filter life.sml:92:28";
+        "accumulate life.sml:53:22";
+      ]
+      [
+        "accumulate life.sml:53:22 versions";
+        "accumulate life.sml:53:22 versions";
+      ];
     tuning "fannkuch"
       [
         "arrayTabulate fannkuch.sml:67:36";
@@ -444,21 +503,39 @@ let benchmarks =
       [];
     tuning "knuth-bendix"
       [
+        "kb_completion knuth_bendix.sml:432:22";
+        "rpo knuth_bendix.sml:417:32 knuth_bendix.sml:417:49";
         "foldl knuth_bendix.sml:427:15";
+        "foldl knuth_bendix.sml:423:18";
         "for_all knuth_bendix.sml:277:29";
+        "gt_ord knuth_bendix.sml:277:45";
         "exists knuth_bendix.sml:281:28";
+        "ge_ord knuth_bendix.sml:281:44";
         "for_all knuth_bendix.sml:258:27";
         "exists knuth_bendix.sml:262:26";
+        "allEq knuth_bendix.sml:113:40";
         "partition knuth_bendix.sml:360:34";
+        "map knuth_bendix.sml:367:39";
+        "map knuth_bendix.sml:322:13";
         "it_list knuth_bendix.sml:193:16";
+        "exists knuth_bendix.sml:166:45";
         "try_find knuth_bendix.sml:215:13";
+        "map knuth_bendix.sml:332:60";
+        "map knuth_bendix.sml:318:13";
+        "exists knuth_bendix.sml:210:42";
+        "it_list knuth_bendix.sml:293:30";
+        "map knuth_bendix.sml:124:62";
         "change knuth_bendix.sml:142:31";
         "map knuth_bendix.sml:292:26";
+        "super_sons knuth_bendix.sml:302:40";
         "exists knuth_bendix.sml:88:31";
+        "it_list2 knuth_bendix.sml:154:38";
+        "it_list knuth_bendix.sml:293:30";
         "it_list2 knuth_bendix.sml:177:19";
+        "map knuth_bendix.sml:292:26";
         "map knuth_bendix.sml:161:13";
       ]
-      [];
+      [ "map knuth_bendix.sml:364:43 leaves 5" ];
   ]
 
 (* The Basis: a function there that takes a function only applies it, in its
@@ -811,6 +888,67 @@ fun on.4 (p.27 : int, p.28 : int ref) : (int) =
     |  =>
       in (7:int)
   in (t.34)
+|};
+    (* The argument given is evaluated where the use stands, before the one
+       after it, and the code passes it on; the second stage of [three] is a
+       closure that the first builds; and a function that returns its loop
+       builds that over what the code holds (seed: pass what the code holds
+       before its argument, and the types still agree). *)
+    case "functions named with arguments missing"
+      {|fun three a b c = a - b * c : int
+fun ap (f : int -> int -> int, n) = f n (n + 1)
+fun some p = let fun go n = if p n then n else go (n + 1) in go end
+fun above a b = a < b : bool
+fun main () = let val r = ref 1 in ap (three (!r), (r := 5; !r)) + some (above (!r)) 0 end
+|}
+      {|fun main.0 () : (int) =
+  let r.8 : int ref = ref (1:int)
+  let t.9 : int = read r.8.0
+  let () = write r.8.0 5:int
+  let t.18 : int = read r.8.0
+  let t.19 : int = call ap.2 (t.18, t.9)
+  let t.20 : int = read r.8.0
+  let t.24 : (int -> int) = call some.5 (t.20)
+  let t.25 : int = call value t.24 (0:int)
+  let t.26 : int = add@int t.19 t.25
+  in (t.26)
+fun three.16 (arg.12 : int, arg.13 : int, arg.14 : int) : (int) =
+  let three.15 : int = call three.3 (arg.13, arg.14, arg.12)
+  in (three.15)
+fun three.1 (arg.10 : int, arg.11 : int) : ((int -> int)) =
+  let three.17 : (int -> int) = fn three.16 (arg.11, arg.10)
+  in (three.17)
+fun above.4 (arg.21 : int, arg.22 : int) : (bool) =
+  let above.23 : bool = call above.6 (arg.22, arg.21)
+  in (above.23)
+fun ap.2 (n.29 : int, arg.27 : int) : (int) =
+  let t.30 : (int -> int) = call three.1 (n.29, arg.27)
+  let t.31 : int = add@int n.29 1:int
+  let t.32 : int = call value t.30 (t.31)
+  in (t.32)
+fun three.3 (a.33 : int, b.34 : int, c.35 : int) : (int) =
+  let t.36 : int = mul@int b.34 c.35
+  let t.37 : int = sub@int a.33 t.36
+  in (t.37)
+fun some.5 (arg.38 : int) : ((int -> int)) =
+  let t.44 : (int -> int) = fn go.43 (arg.38)
+  in (t.44)
+fun go.43 (arg.40 : int, arg.41 : int) : (int) =
+  let go.42 : int = call go.7 (arg.40, arg.41)
+  in (go.42)
+fun above.6 (a.45 : int, b.46 : int) : (bool) =
+  let t.47 : bool = lt@int a.45 b.46
+  in (t.47)
+fun go.7 (n.49 : int, arg.48 : int) : (int) =
+  let t.50 : bool = call above.4 (n.49, arg.48)
+  let t.53 : int = match (t.50)
+    | true =>
+      in (n.49)
+    | false =>
+      let t.51 : int = add@int n.49 1:int
+      let t.52 : int = call go.7 (t.51, arg.48)
+      in (t.52)
+  in (t.53)
 |};
     (* The call passes the region that is open, and a value instance has its
        own code. *)
