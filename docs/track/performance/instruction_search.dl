@@ -1,39 +1,55 @@
-item(id: :instruction_search, title: "New instructions are found by hand: search for a good set over the tuning programs", severity: :medium) {
-  tag(name: :question).
+item(id: :instruction_search, title: "New instructions are found by hand: rank short patterns over the tuning programs", severity: :medium) {
   tag(name: :hypothesis).
   body(text: """
     Each new instruction so far came from reading profiles and a prototype by hand. Design 26
-    states the search and plan S1 its first version, which builds no instruction: tools/isa-search
-    counts over the tuning programs with the compare-and-branch and add-constant switches off.
-    The ideas below are that version's four verdicts; design 26, "The first version", is the one
-    place that defines the rule of each and what each ends. The owner asked for this on
+    states the search: tools/isa-search counts runs of two or three consecutive instructions that
+    share slots over the tuning programs and writes a report of independent rows. Plan S1 builds
+    it and runs it on rows that exist, with the compare-and-branch and add-constant switches off
+    and on; it builds no instruction and needs no board. The owner asked for this on
     22 December 2026, in this order: research of prior art
     (records:research/2026-12-22-automated-instruction-set-design.md@654da5f), a design, then a
     small version once the larger benchmark set is in.
-    Review state: two external rounds each ended with HIGH findings (records:reviews/,
-    2026-12-22-instruction-search-design-astra-high.md and its round2 file). Design 26 answers
-    the second round's, and that text has had no review. The project's rule allows no third
-    round: a simplicity review comes next, and S1 starts on the owner's word.
-    The owner's question is what a searched row must earn, a trade of speed against flash; design
-    26, "Risks and open questions", has the options. Measured: a row costs the M55's interpreter
-    object on average 432 bytes under tail calls, 263 under computed goto and 196 under switch;
-    the target for the engine is 64 KiB, and that object under tail calls is 66,824 bytes before
-    the rows; on the p620 host under tail calls the prototype's five compare-and-branch rows
-    remove 3.7% of instructions and its add-constant row 1.8%, with all ten rows in the build and
-    on the programs they were chosen on
+    Review state: two external rounds on the first design each ended with HIGH findings
+    (records:reviews/, 2026-12-22-instruction-search-design-astra-high.md and its round2 file).
+    A simplicity review by two reviewers followed (records:reviews/,
+    2026-12-22-instruction-search-simplicity-brief.md, -astra-high.md and -opus-high.md), and
+    design 26 is the smaller design that both asked for. What that review cut and a later
+    version may need is in the ideas below.
+    Not asked yet, and the owner's when it is due: what a searched row must earn, a trade of
+    speed against flash. S1 needs no answer, since it builds no row. The question becomes this
+    item's asks when a pattern from a report is first proposed as an instruction family, with
+    that report's figures. Its options as they stand: (a) for each row of a family 1% of the
+    held-out group's cycles on a board, and at most 4 KiB of interpreter text for searched rows,
+    (b) 0.5% a row and 8 KiB, (c) 2% a row and 2 KiB. Measured: a row costs the M55's
+    interpreter object on average 432 bytes under tail calls, 263 under computed goto and 196
+    under switch; the target for the engine is 64 KiB, and that object under tail calls is
+    66,824 bytes before the rows; on the p620 host under tail calls the prototype's five
+    compare-and-branch rows remove 3.7% of instructions and its add-constant row 1.8%, with all
+    ten rows in the build and on the programs they were chosen on
     (records:measurements/2026-12-21-more-work-per-step.md@12187e4). No board figure exists.
     """).
-  asks(question: "What must a searched row earn: (a) for each row of a family 1% of the held-out group's cycles on a board, and at most 4 KiB of interpreter text for searched rows (recommended), (b) 0.5% a row and 8 KiB, or (c) 2% a row and 2 KiB? The measured figures are in the body.").
   idea(name: :search_finds_hand_picked_rows,
-       claim: "Verdict 1 of design 26 (its section on the first version) is yes: with both switches off, the first five candidates that the search chooses on the tuning group hold a form of each of the two families; the first version's report settles it",
-       verdict: :untested, evidence: "").
-  idea(name: :hand_found_rows_carry_over_to_held_out,
-       claim: "Verdict 3 of design 26 is yes for each of the two families on each board where it is decided: the family's gain on the held-out group is at least half its gain on the tuning group; the first look settles it",
+       claim: "With both switches off, each of the compare-and-branch and add-constant families has a pattern among the first ten rows of the report over the tuning group; what counts as a pattern of each family is written down before the run, and S1.2's report settles it",
        verdict: :untested, evidence: "").
   idea(name: :count_on_emitted_code_matches_compiler,
-       claim: "Verdict 2 of design 26 is yes for each of the two families: the search's estimate of the instruction starts removed, made on the switch-off code, is close to what the compiler's switch removes, by that verdict's rule; the first version's counts with each switch off and on settle it",
+       claim: "The bound that a row gives is honest enough to rank by: for each of the two switches, the fall in instruction starts over the tuning group when the switch is turned on is at least three quarters of the bound of the family's largest row in the switch-off report; S1.2's reports with each switch off and on settle it",
+       verdict: :untested, evidence: "").
+  idea(name: :hand_found_rows_carry_over_to_held_out,
+       claim: "On each board that B3.5 measures, the gain of each of the two families as the held-out group's mean is at least half its gain as the tuning group's mean; B3.5's record, which gives both means, settles it",
        verdict: :untested, evidence: "").
   idea(name: :step_count_ranks_board_gains,
-       claim: "Verdict 4 of design 26 is yes on each board where it is decided: a removed instruction start is worth about the same cycles in both families, by that verdict's rule, so counts order families there; the first look settles it",
+       claim: "Counts order families as a board does: on each board that B3.5 measures, the family whose switch removes more instruction starts on the tuning group is the one that saves more cycles there; B3.5's record beside S1.2's counts settles it, as one observation of two families",
+       verdict: :untested, evidence: "").
+  idea(name: :dead_word_check_tightens_bound,
+       claim: "Counting an occurrence only where the words written inside it are not read afterwards brings a row's bound within a quarter of what a switch removes, where S1.2 finds it looser; settled by S1.2's figures for the two switches, and built only if they are loose",
+       verdict: :untested, evidence: "").
+  idea(name: :chosen_set_with_recount,
+       claim: "A greedy choice that claims each picked pattern's instructions and counts again orders the rows beyond a built family differently from the report taken with that family's switch on; settled by comparing the two orders on S1.2's data, and worth building only if they differ in the first ten rows",
+       verdict: :untested, evidence: "").
+  idea(name: :cheap_to_design_mark,
+       claim: "A mark on rows made only of word arithmetic, branches, moves and constant loads, from a list of opcode names, saves the reader of a report a misjudgment; settled by whether the reader of S1.2's report takes a row with an object access or a second fault for a cheap one",
+       verdict: :untested, evidence: "").
+  idea(name: :table_comparison_needs_layouts,
+       claim: "On a board, images that use no row of a new family run within the spread between repeats under the table with the rows and under the table without; settled by the before and after of M7.8a repeated on a board, and if refuted a board comparison of two tables is taken over several layouts of the interpreter's code",
        verdict: :untested, evidence: "").
 }
