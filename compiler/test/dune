@@ -129,8 +129,7 @@
  (modules basis_fixture)
  (libraries syntax typing eval basis))
 
-; The programs that append to a writer, for the evaluator's test of them and
-; for the differential test.
+; The programs that append to a writer.
 
 (library
  (name writer_programs)
@@ -140,6 +139,7 @@
 (test
  (name test_writer)
  (modules test_writer)
+ (deps bit_writers.txt)
  (libraries basis_testing writer_programs syntax typing eval exact tables
   alcotest))
 
@@ -627,6 +627,27 @@
     bit_layouts/render.rb
     %{workspace_root}/spec/bitsyntax
     vectors))))
+
+; The writers of its cases, each with its actions and their outcomes;
+; test_writer replays the appends.
+
+(rule
+ (targets bit_writers.txt)
+ (deps
+  bit_layouts/render.rb
+  %{workspace_root}/spec/bitsyntax/bitsyntax.dl
+  (glob_files %{workspace_root}/spec/bitsyntax/cases/*.dl)
+  (source_tree %{workspace_root}/tools/strata/lib))
+ (action
+  (with-stdout-to
+   bit_writers.txt
+   (run
+    %{env:RUBY=ruby}
+    -I
+    %{workspace_root}/tools/strata/lib
+    bit_layouts/render.rb
+    %{workspace_root}/spec/bitsyntax
+    writers))))
 
 ; The matches of the bit-syntax specification's cases, each with its
 ; clauses' layouts and the specification's verdicts on it; test_match_check

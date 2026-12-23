@@ -10,5 +10,5 @@ item(id: :eval_writer_builds, title: "The evaluator does not run a build into a 
     a record of capacity and count fed by the recorded outcomes, with the spec's writer cases
     replayed through it.
     """).
-  closed(as: :done, note: "The evaluator appends to a writer that its caller lends (Eval.program's argument, Writer): a block of a stated capacity and its count, so an append's outcome is a function of the block and no recorded outcome is needed. The writer of a scoped operation joins with loans.").
+  closed(as: :done, note: "The evaluator appends to a writer that its caller lends (Eval.program's writer): a block of a stated capacity and its count, so an append's outcome is a function of the block and no recorded outcome is needed. Its test replays the appends of spec/bitsyntax's writer cases. The writer of a scoped operation joins with loans.").
 }

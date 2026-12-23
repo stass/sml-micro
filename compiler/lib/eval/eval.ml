@@ -807,8 +807,12 @@ let region_of span : Value.t -> Value.region = function
   | Array _ | Vector _ | Function _ | Process _ | Writer _ | Bit_string _ ->
       not_a span "a region"
 
+(* Where a build's first failure stops the program. *)
+let failed_build span ({ fault; at } : Bit_build.failure) =
+  stop_at (Option.value at ~default:span) (Fault fault)
+
 let writer_of span : Value.t -> Writer.t = function
-  | Writer writer -> writer
+  | Writer { writer; home = _ } -> writer
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
   | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
       not_a span "a writer"
@@ -1487,17 +1491,13 @@ and placed_object run depth env span (built : Typed_tree.exp) name =
   | Case _ | Region_block _ | At _ | Build _ | Parse _ ->
       Internal_error.at built.span "Eval: `at` on an expression that builds no object"
 
-(* Where a build's first failure stops the program. *)
-and failed_build : 'value. Span.t -> Bit_build.failure -> 'value =
- fun span { fault; at } -> stop_at (Option.value at ~default:span) (Fault fault)
-
 (* A build: its destination, then its segments by Bit_build's three
    phases, each operand evaluated in turn; a fault stops at the segment
    that failed, or at the build for the value as a whole.  The value is
    placed where the destination says.  Writing the value is bulk work, one
    step for each byte, taken before the value is made. *)
 and build run depth env span destination segments =
-  let write reserve =
+  let evaluate_and_write reserve =
     charge run span (List.length segments);
     Bit_build.build
       ~operand:(fun exp -> evaluate run (depth + 1) env exp)
@@ -1510,7 +1510,7 @@ and build run depth env span destination segments =
       segments
   in
   let placed (home : Value.origin) =
-    match write (fun _length -> Ok ()) with
+    match evaluate_and_write (fun _length -> Ok ()) with
     | Built bits -> Value.Bit_string { bits; home }
     | Refused () -> Internal_error.at span "Eval: a value refused without a writer"
     | Faulted failure -> failed_build span failure
@@ -1521,7 +1521,10 @@ and build run depth env span destination segments =
   | Bytes_heap -> placed Global
   | Writer writer -> (
       let writer = writer_of writer.span (evaluate run (depth + 1) env writer) in
-      match write (fun length -> Writer.room writer ~bytes:(length / 8)) with
+      match
+        evaluate_and_write (fun length ->
+            Writer.room writer ~bytes:(length / 8))
+      with
       | Built bits ->
           Writer.append writer bits;
           constructed run Constructor.ok (Some unit)
@@ -1774,18 +1777,26 @@ let function_of span (value : Value.t) =
   | Ref _ | Array _ | Vector _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a function"
 
-(* [entry argument] as the program runs it, on its own budget of [step_bound]
+(* [entry ()], or the entry applied to the writer that the caller lends for
+   as long as it runs, as the program runs it, on its own budget of [step_bound]
    steps, stopping at the binder's span when what it names is not a
    function. *)
-let run_entry stamps step_bound argument ({ var; value } : binding) =
+let run_entry stamps step_bound writer ({ var; value } : binding) =
   let span = Value_var.span var in
   let run = start Program_entry stamps step_bound in
+  let argument : Value.t =
+    match writer with
+    | None -> unit
+    | Some writer ->
+        Writer
+          { writer; home = Local { name = var; entered = stamp run; ended = false } }
+  in
   match apply_function run 0 span (function_of span value) argument with
   | result -> Ok result
   | exception Stop_at { stop; at } ->
       Error ({ stop; at; declaration = span } : stopped)
 
-let program ?(step_bound = step_bound) ?entry ?(argument = unit) typed =
+let program ?(step_bound = step_bound) ?entry ?writer typed =
   let stamps = { next_stamp = first_drawn_stamp } in
   let outcome =
     top_level (start Build_time stamps step_bound) Binder_map.empty typed
@@ -1799,7 +1810,7 @@ let program ?(step_bound = step_bound) ?entry ?(argument = unit) typed =
           outcome.bindings
       with
       | Some binding ->
-          { outcome with entry = Some (run_entry stamps step_bound argument binding) }
+          { outcome with entry = Some (run_entry stamps step_bound writer binding) }
       | None ->
           invalid_arg
             ("Eval.program: the entry " ^ Value_var.name var

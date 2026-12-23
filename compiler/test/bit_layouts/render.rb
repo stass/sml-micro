@@ -398,6 +398,22 @@ module BitLayouts
     end
   end
 
+  # Every writer of the cases that acts, one line each: its capacity, then
+  # each action in order as OP N OUTCOME, up to the one that faulted.
+  def render_writers(spec_dir, out)
+    program = Strata.program(files: [File.join(spec_dir, "bitsyntax.dl")])
+    Dir[File.join(spec_dir, "cases", "*.dl")].sort.each do |path|
+      facts = Facts.new(program, program.database(text: case_text(path), name: File.basename(path, ".dl")))
+      facts.all(:writer).sort_by { _1[:id] }.each do |writer|
+        actions = facts.all(:action, writer: writer[:id]).sort_by { _1[:ord] }.filter_map do |action|
+          stated = facts.all(:expect_action, writer: writer[:id], ord: action[:ord]).first
+          "#{action[:op]} #{action[:n]} #{stated[:outcome]}" if stated
+        end
+        out.puts [writer[:id], writer[:capacity], *actions].join(" ") unless actions.empty?
+      end
+    end
+  end
+
   def render(spec_dir, out)
     program = Strata.program(files: [File.join(spec_dir, "bitsyntax.dl")])
     Dir[File.join(spec_dir, "cases", "*.dl")].sort.each do |path|
@@ -447,8 +463,9 @@ if $PROGRAM_NAME == __FILE__
     case ARGV
     in [spec_dir] then BitLayouts.render(spec_dir, $stdout)
     in [spec_dir, "vectors"] then BitLayouts.render_vectors(spec_dir, $stdout)
+    in [spec_dir, "writers"] then BitLayouts.render_writers(spec_dir, $stdout)
     in [spec_dir, "matches"] then BitLayouts.render_matches(spec_dir, $stdout)
-    else abort "usage: render.rb SPEC_DIR [vectors | matches]"
+    else abort "usage: render.rb SPEC_DIR [vectors | matches | writers]"
     end
   rescue BitLayouts::Error => e
     abort "render.rb: #{e.message}"

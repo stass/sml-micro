@@ -66,15 +66,15 @@ type process = Eval_types.process
 
     [entry] is a top-level binder, which the caller resolves through the
     program's environment.  When no declaration stops, its value is
-    applied to [argument], [()] unless the caller lends the program a
-    writer, as the program does when it runs, on a budget of its
+    applied to [()] as the program does when it runs, or to [writer],
+    lent as a local value for as long as it runs, on a budget of its
     own of [step_bound] steps: what only build-time evaluation refuses
     runs there, refs included.  [Invalid_argument] when [entry] is not a
     binder of the top level of [typed]. *)
 val program :
   ?step_bound:int ->
   ?entry:Value_var.t ->
-  ?argument:Value.t ->
+  ?writer:Writer.t ->
   Typed_tree.program ->
   outcome
 
