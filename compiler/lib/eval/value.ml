@@ -18,6 +18,7 @@ type t =
   | Function of { func : func; stamp : int; origin : origin }
   | Process of process_name
   | Region of region
+  | Writer of Writer.t
   | Bit_string of { bits : Bit_string.t; home : origin }
 
 and cell = { mutable contents : global; placed : origin }
@@ -57,7 +58,7 @@ let youngest a b =
 
 let rec origin value =
   match value with
-  | Integer _ | Float _ | Char _ | Process _ -> Global
+  | Integer _ | Float _ | Char _ | Process _ | Writer _ -> Global
   | String { home; _ } | Bit_string { home; _ } -> home
   | Array slots -> slots.home
   | Vector { home; _ } -> home

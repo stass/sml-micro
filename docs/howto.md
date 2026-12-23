@@ -249,6 +249,7 @@ each test's comment names its seed).
   array, ref + closure list across collections); written: (floats at NaN payloads, zeros, infinities,
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
   refused): evaluator (`Eval.program ~entry:main`, `main` from the env: `main ()` at run time,
+  a program given a writer: `~argument:(Writer (Writer.make ~capacity))`, bytes from `Writer.contents`;
   `~basis:[]`; written: `Basis.declarations ()`) vs
   `Driver.program`, both `Emit.switch_search`es, both `Emit.block_order`s, both `Emit.merging`s + `Keep_arity` + `Known_names` of `value_calls` + `Keep_switches` + `Keep_moves` (each off switch run only where its `runner_input` differs: all five sections the runner gets, compared by `same_runner_input`, never `Driver.sections` alone (shape links + constant bytes would be missed); seed `rerun_decision_bites`; an off switch's no verdict (resource stop; its refusal fails) where the chosen build agreed = the program's no verdict, kind prefixed by the switch, in the 10% share; written programs fail on it; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS 0` (main = function 0; SHAPES empty when none).
   Words decoded by main's result type via a `Layout` the harness builds

@@ -59,7 +59,7 @@ let list_elements value =
       when Constructor.equal con Constructor.cons && Iarray.length cell = 2 ->
         walk (Iarray.get cell 1) (Iarray.get cell 0 :: elements)
     | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-    | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+    | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
         List.rev elements
   in
   walk value []
@@ -135,6 +135,7 @@ let pieces_of shown (value : Value.t) =
   | Function _ -> [ Text "fn" ]
   | Process name -> [ Text (process_text name) ]
   | Region _ -> [ Text "region" ]
+  | Writer _ -> [ Text "writer" ]
   | Bit_string { bits; _ } -> [ Text (bit_string_text bits) ]
 
 (* A constructor's argument is parenthesized when it is itself an
@@ -148,7 +149,7 @@ let argument_pieces (value : Value.t) =
       [ Text "("; Whole value; Text ")" ]
   | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _
   | Process _
-  | Region _
+  | Region _ | Writer _
   | Bit_string _ ->
       [ Whole value ]
 

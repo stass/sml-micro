@@ -2,6 +2,11 @@ open Typed_tree
 
 type failure = { fault : Isa.fault; at : Span.t option }
 
+type 'refusal outcome =
+  | Built of Bit_string.t
+  | Refused of 'refusal
+  | Faulted of failure
+
 (* A segment once its term and size are evaluated: its format and spans,
    the value its term gave ([None] for a [pad] field's zeros), and, for a
    sized run, the size its expression gave, not yet checked. *)
@@ -69,7 +74,7 @@ let operand_bits (field : evaluated) =
   | Some (Bit_string { bits; _ }) -> bits
   | Some
       ( Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-      | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ )
+      | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ )
   | None ->
       internal field "a run's operand is no bytes or bits"
 
@@ -78,7 +83,7 @@ let integer_operand (field : evaluated) =
   | Some (Integer n) -> n
   | Some
       ( Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
-      | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ )
+      | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ )
   | None ->
       internal field "an integer field's operand"
 
@@ -193,9 +198,10 @@ let write placed ~length =
     placed;
   Bit_string.view (Bytes.to_string store) ~at:0 ~length
 
-let build ~operand ~scope ~whole_bytes ~charge segments =
+let build ~operand ~scope ~whole_bytes ~reserve segments =
   match check ~whole_bytes (evaluate ~operand ~scope segments) with
-  | placed, length ->
-      charge length;
-      Ok (write placed ~length)
-  | exception Failed failure -> Error failure
+  | placed, length -> (
+      match reserve length with
+      | Ok () -> Built (write placed ~length)
+      | Error refusal -> Refused refusal)
+  | exception Failed failure -> Faulted failure

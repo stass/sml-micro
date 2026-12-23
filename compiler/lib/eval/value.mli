@@ -60,6 +60,7 @@ type t =
   | Function of { func : func; stamp : int; origin : origin }
   | Process of process_name
   | Region of region  (** a region's name, passed to a function *)
+  | Writer of Writer.t  (** a block that was lent, which builds append to *)
   | Bit_string of { bits : Bit_string.t; home : origin }
       (** a [bytes] or [bits] value, immutable: [home] is the region a
           build placed it in, or that of the value it was cut from, or

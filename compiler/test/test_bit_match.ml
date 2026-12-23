@@ -887,10 +887,11 @@ let build_lines vector =
   match
     Bit_build.build ~operand ~scope
       ~whole_bytes:(Build_form.whole_bytes destination)
-      ~charge:ignore segments
+      ~reserve:(fun _length -> Ok ()) segments
   with
-  | Ok bits -> [ "built " ^ view_text bits ]
-  | Error { fault; _ } -> [ "fault " ^ fault_text fault ]
+  | Built bits -> [ "built " ^ view_text bits ]
+  | Refused () -> [ "refused" ]
+  | Faulted { fault; _ } -> [ "fault " ^ fault_text fault ]
 
 (* Every vector's results are exactly the ones the specification states. *)
 let spec_vectors () =

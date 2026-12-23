@@ -129,6 +129,20 @@
  (modules basis_fixture)
  (libraries syntax typing eval basis))
 
+; The programs that append to a writer, for the evaluator's test of them and
+; for the differential test.
+
+(library
+ (name writer_programs)
+ (modules writer_programs)
+ (libraries tables))
+
+(test
+ (name test_writer)
+ (modules test_writer)
+ (libraries basis_testing writer_programs syntax typing eval exact tables
+  alcotest))
+
 (test
  (name test_typing)
  (modules test_typing)

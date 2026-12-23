@@ -170,7 +170,7 @@ let rec put t out ty (value : Value.t) =
   | ( ( Integer _ | Float _ | Char | Text | Bytes | Vector _ | Address | Service | Fields _
       | Constructors _ ),
       ( Integer _ | Float _ | Char _ | String _ | Bit_string _ | Vector _ | Record _
-      | Constructed _ | Ref _ | Array _ | Function _ | Region _
+      | Constructed _ | Ref _ | Array _ | Function _ | Region _ | Writer _
       | Process (Class _ | Address _ | Mailbox _) ) ) ->
       Internal_error.unlocated "Eval: a message with a value that its type does not have"
 

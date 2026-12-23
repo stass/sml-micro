@@ -409,14 +409,14 @@ let truth span (value : Value.t) =
     when Constructor.equal con Constructor.bool_false ->
       false
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a bool"
 
 let record_fields span (value : Value.t) =
   match value with
   | Record fields -> fields
   | Integer _ | Float _ | Char _ | String _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a record"
 
 (* The field at [position] (Typed_tree.position): a value's fields stand
@@ -432,7 +432,7 @@ let pair span (value : Value.t) =
   | Record fields when Iarray.length fields = 2 ->
       (Iarray.get fields 0, Iarray.get fields 1)
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a pair"
 
 (* The cell at the head of a list value. *)
@@ -448,7 +448,7 @@ let list_cell span (value : Value.t) =
       let head, tail = pair span cell in
       Cons_cell { head; tail }
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a list"
 
 (* A list value's length, by a loop along its spine that keeps nothing. *)
@@ -485,14 +485,14 @@ let integer_of span (value : Value.t) =
   match value with
   | Integer n -> n
   | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "an integer"
 
 let float_of span (value : Value.t) =
   match value with
   | Float pattern -> pattern
   | Integer _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a float"
 
 (* A float that typing gave [format]; one of the other format is a typing
@@ -508,21 +508,21 @@ let char_of span (value : Value.t) =
   match value with
   | Char c -> c
   | Integer _ | Float _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a char"
 
 let string_of span (value : Value.t) =
   match value with
   | String { bits; home } -> (bits, home)
   | Integer _ | Float _ | Char _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a string"
 
 let bit_string_of span (value : Value.t) =
   match value with
   | Bit_string { bits; home } -> (bits, home)
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ ->
       not_a span "a bytes or bits value"
 
 (* The cell a ref value names. *)
@@ -530,7 +530,7 @@ let cell_of span (value : Value.t) =
   match value with
   | Ref cell -> cell
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a ref"
 
 (* The locations an array value names. *)
@@ -538,14 +538,14 @@ let slots_of span (value : Value.t) =
   match value with
   | Array array -> array.slots
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "an array"
 
 let elements_of span (value : Value.t) =
   match value with
   | Vector { elements; _ } -> elements
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a vector"
 
 (* An [int] index or length as a host integer; typing gave it [int], so
@@ -576,7 +576,7 @@ let process_name_of span (value : Value.t) =
   match value with
   | Process name -> name
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a process address, a service or a mailbox"
 
 let address_of span value =
@@ -600,14 +600,14 @@ let nullary_of span (value : Value.t) =
   match value with
   | Constructed { con; arg = None; _ } -> con
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a constructor without an argument"
 
 let is_unit span (value : Value.t) =
   match value with
   | Record fields when Iarray.length fields = 0 -> true
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "unit"
 
 (* The order of two texts, by their bytes, unsigned: a step for each byte
@@ -804,8 +804,14 @@ let conversion run span (into : Types.integer) (misfit : Primitive.misfit) n =
 let region_of span : Value.t -> Value.region = function
   | Region region -> region
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
-  | Array _ | Vector _ | Function _ | Process _ | Bit_string _ ->
+  | Array _ | Vector _ | Function _ | Process _ | Writer _ | Bit_string _ ->
       not_a span "a region"
+
+let writer_of span : Value.t -> Writer.t = function
+  | Writer writer -> writer
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
+  | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+      not_a span "a writer"
 
 (* [Array.newIn (r, n, x)]: an array of [n] elements, each [x], placed in
    region [r], which a value of it reaches as a ref placed there does. *)
@@ -907,14 +913,21 @@ let refusal_name : Eval_types.refusal -> string = function
   | Closed -> "Closed"
   | Too_large -> "TooLarge"
 
-let send_error_constructor span refusal =
+let constructor_named span datatype name =
   match
     List.find_opt
-      (fun (con : Constructor.t) -> String.equal con.name (refusal_name refusal))
-      (Constructor.of_datatype Types.send_error_datatype)
+      (fun (con : Constructor.t) -> String.equal con.name name)
+      (Constructor.of_datatype datatype)
   with
   | Some con -> con
-  | None -> Internal_error.at span "Eval: a refusal that sendError has no constructor for"
+  | None -> Internal_error.at span "Eval: a refusal that its datatype has no constructor for"
+
+let send_error_constructor span refusal =
+  constructor_named span Types.send_error_datatype (refusal_name refusal)
+
+let build_error_constructor span (refusal : Writer.refusal) =
+  constructor_named span Types.build_error_datatype
+    (match refusal with Too_large -> "TooLarge" | Full -> "Full")
 
 (* The codec and the message type of the process that runs. *)
 let process_of run span =
@@ -1262,7 +1275,7 @@ and constructor_matches run pat con arg value scope =
   | Ref cell when Constructor.equal con Constructor.ref_cell ->
       argument_matches run pat arg (Some (cell.contents :> Value.t)) scope
   | Integer _ | Float _ | Char _ | String _ | Record _
-  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a pat.span "constructed"
 
 and argument_matches run pat arg found scope =
@@ -1459,7 +1472,7 @@ and placed_object run depth env span (built : Typed_tree.exp) name =
     match lookup span name env with
     | Region region -> Local region
     | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-    | Ref _ | Array _ | Vector _ | Function _ | Process _ | Bit_string _ ->
+    | Ref _ | Array _ | Vector _ | Function _ | Process _ | Writer _ | Bit_string _ ->
         not_a span "a region"
   in
   charge run built.span 1;
@@ -1474,32 +1487,48 @@ and placed_object run depth env span (built : Typed_tree.exp) name =
   | Case _ | Region_block _ | At _ | Build _ | Parse _ ->
       Internal_error.at built.span "Eval: `at` on an expression that builds no object"
 
+(* Where a build's first failure stops the program. *)
+and failed_build : 'value. Span.t -> Bit_build.failure -> 'value =
+ fun span { fault; at } -> stop_at (Option.value at ~default:span) (Fault fault)
+
 (* A build: its destination, then its segments by Bit_build's three
    phases, each operand evaluated in turn; a fault stops at the segment
    that failed, or at the build for the value as a whole.  The value is
-   placed where the destination says.  The evaluator has no writer, which
-   only a scoped operation of a running program acquires. *)
+   placed where the destination says.  Writing the value is bulk work, one
+   step for each byte, taken before the value is made. *)
 and build run depth env span destination segments =
-  let home : Value.origin =
-    match (destination : _ Build_form.destination) with
-    | Bytes_in region | Bits_in region ->
-        Local (region_of region.span (evaluate run (depth + 1) env region))
-    | Bytes_heap -> Global
-    | Writer _ -> stop_at span (Unsupported Writer_builds)
-  in
-  charge run span (List.length segments);
-  let operand exp = evaluate run (depth + 1) env exp in
-  (* Writing the value is bulk work, one step for each byte, taken before
-     the value is made. *)
-  let charge length = charge run span ((length + 7) / 8) in
-  match
-    Bit_build.build ~operand ~scope:env
+  let write reserve =
+    charge run span (List.length segments);
+    Bit_build.build
+      ~operand:(fun exp -> evaluate run (depth + 1) env exp)
+      ~scope:env
       ~whole_bytes:(Build_form.whole_bytes destination)
-      ~charge segments
-  with
-  | Ok bits -> Bit_string { bits; home }
-  | Error { fault; at } ->
-      stop_at (Option.value at ~default:span) (Fault fault)
+      ~reserve:(fun length ->
+        let room = reserve length in
+        if Result.is_ok room then charge run span ((length + 7) / 8);
+        room)
+      segments
+  in
+  let placed (home : Value.origin) =
+    match write (fun _length -> Ok ()) with
+    | Built bits -> Value.Bit_string { bits; home }
+    | Refused () -> Internal_error.at span "Eval: a value refused without a writer"
+    | Faulted failure -> failed_build span failure
+  in
+  match (destination : _ Build_form.destination) with
+  | Bytes_in region | Bits_in region ->
+      placed (Local (region_of region.span (evaluate run (depth + 1) env region)))
+  | Bytes_heap -> placed Global
+  | Writer writer -> (
+      let writer = writer_of writer.span (evaluate run (depth + 1) env writer) in
+      match write (fun length -> Writer.room writer ~bytes:(length / 8)) with
+      | Built bits ->
+          Writer.append writer bits;
+          constructed run Constructor.ok (Some unit)
+      | Refused refusal ->
+          constructed run Constructor.err
+            (Some (constructed run (build_error_constructor span refusal) None))
+      | Faulted failure -> failed_build span failure)
 
 (* [parse subject with <<layout>> of Done used => ... | Need k => ... |
    Bad (reason, offset) => ...]: the subject evaluated once, its layout
@@ -1572,7 +1601,7 @@ and application run depth env span func arg =
   match func_value with
   | Function { func; _ } -> apply_function run depth span func arg_value
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a function"
 
 and conjunction run depth env left right =
@@ -1609,7 +1638,7 @@ and apply_function run depth span (func : Value.func) arg =
         match func with
         | Function { func; _ } -> apply_function run (depth + 1) span func arg
         | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-        | Ref _ | Array _ | Vector _ | Process _ | Region _ | Bit_string _ ->
+        | Ref _ | Array _ | Vector _ | Process _ | Region _ | Writer _ | Bit_string _ ->
             not_a span "a function"
       in
       primitive_result run ~apply span primitive arg
@@ -1742,21 +1771,21 @@ let function_of span (value : Value.t) =
   match value with
   | Function { func; _ } -> func
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Process _ | Region _ | Bit_string _ ->
+  | Ref _ | Array _ | Vector _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a function"
 
-(* [entry ()] as the program runs it, on its own budget of [step_bound]
+(* [entry argument] as the program runs it, on its own budget of [step_bound]
    steps, stopping at the binder's span when what it names is not a
    function. *)
-let run_entry stamps step_bound ({ var; value } : binding) =
+let run_entry stamps step_bound argument ({ var; value } : binding) =
   let span = Value_var.span var in
   let run = start Program_entry stamps step_bound in
-  match apply_function run 0 span (function_of span value) unit with
+  match apply_function run 0 span (function_of span value) argument with
   | result -> Ok result
   | exception Stop_at { stop; at } ->
       Error ({ stop; at; declaration = span } : stopped)
 
-let program ?(step_bound = step_bound) ?entry typed =
+let program ?(step_bound = step_bound) ?entry ?(argument = unit) typed =
   let stamps = { next_stamp = first_drawn_stamp } in
   let outcome =
     top_level (start Build_time stamps step_bound) Binder_map.empty typed
@@ -1770,7 +1799,7 @@ let program ?(step_bound = step_bound) ?entry typed =
           outcome.bindings
       with
       | Some binding ->
-          { outcome with entry = Some (run_entry stamps step_bound binding) }
+          { outcome with entry = Some (run_entry stamps step_bound argument binding) }
       | None ->
           invalid_arg
             ("Eval.program: the entry " ^ Value_var.name var
@@ -1889,9 +1918,6 @@ let describe_unsupported (unsupported : unsupported) =
        region in the process that uses it)"
   | Clock_outside_app ->
       "a reading of the clock outside the processes of an app, where the clock has no value"
-  | Writer_builds ->
-      "a build into a writer, which only a scoped operation of a running \
-       program provides"
 
 let describe_stop ({ stop; at; declaration } : stopped) =
   let why =

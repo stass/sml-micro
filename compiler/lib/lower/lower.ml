@@ -448,7 +448,7 @@ let applied_stamp span (applied : Value.t) =
   match applied with
   | Function { stamp; _ } -> stamp
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
-  | Array _ | Vector _ | Region _ | Process _ | Bit_string _ ->
+  | Array _ | Vector _ | Region _ | Writer _ | Process _ | Bit_string _ ->
       Internal_error.at span "an applied constant that is no function value"
 
 (* Where the values of [constructor] lie, as layout places them. *)
@@ -540,7 +540,7 @@ let rec atoms (value : Value.t) =
   | Record fields ->
       List.concat_map atoms (Iarray.to_list fields)
   | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _ | Array _
-  | Vector _ | Function _ | Region _ | Process _ | Bit_string _ ->
+  | Vector _ | Function _ | Region _ | Writer _ | Process _ | Bit_string _ ->
       [ value ]
 
 (* The view an atom of a top-level value is, with where it was placed;
@@ -549,7 +549,7 @@ let view_of (atom : Value.t) =
   match atom with
   | Bit_string { bits; home } | String { bits; home } -> Some (bits, home)
   | Integer _ | Float _ | Char _ | Record _ | Constructed _ | Ref _
-  | Array _ | Vector _ | Function _ | Region _ | Process _ ->
+  | Array _ | Vector _ | Function _ | Region _ | Writer _ | Process _ ->
       None
 
 let held_view (constant : Mono.constant) =
@@ -634,6 +634,9 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
   | _, Region _ ->
       (* Build-time evaluation stops at a region block. *)
       Internal_error.at span "a top-level value holding a region"
+  | _, Writer _ ->
+      (* A writer is lent to a program that runs. *)
+      Internal_error.at span "a top-level value holding a writer"
   | Vector _, _ -> Internal_error.at span "a top-level value not of its type"
   | Function _, _ ->
       (* Mono's walk gives every function value apart (Mono.constant). *)
@@ -827,7 +830,7 @@ let size_constants cx (layout : Bit_pattern.t) =
       | Some (Integer value) -> value
       | Some
           ( Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _ | Array _
-          | Vector _ | Function _ | Region _ | Process _ | Bit_string _ )
+          | Vector _ | Function _ | Region _ | Writer _ | Process _ | Bit_string _ )
       | None ->
           Internal_error.at field.format_span "a name of a bit pattern with no integer value"
     in
@@ -1235,7 +1238,7 @@ and lower_size cx builder span (size : Bit_pattern.size) : Core_ir.operand =
     | Some (Value.Integer value) -> Some value
     | Some
         ( Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _ | Array _ | Vector _
-        | Function _ | Region _ | Process _ | Bit_string _ )
+        | Function _ | Region _ | Writer _ | Process _ | Bit_string _ )
     | None ->
         None
   in

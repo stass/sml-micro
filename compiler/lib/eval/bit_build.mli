@@ -18,27 +18,35 @@
     boundary unless any length is allowed, else [Bounds].  The first
     failure is the build's fault.
 
-    Write.  The caller is charged for the value's length before any of it
-    is made, so a build it cannot afford allocates nothing.  The value is
-    then made whole in a new owner: an integer in two's complement, big
+    Write.  The caller is asked for room for the value's length before any
+    of it is made, so a build it cannot afford allocates nothing.  The
+    value is then made whole in a new owner: an integer in two's complement, big
     endian from its first bit or little endian by bytes, an operand's bits
     copied, a [pad] field zero, and the bits after the value's end in its
-    last byte zero.  The evaluator runs without resource limits, so the
-    destination never refuses the room. *)
+    last byte zero.  The evaluator runs without resource limits, so only a
+    writer refuses the room. *)
 
 (** A build's fault and where it lies: the segment whose check or size
     failed, or [None] for the value as a whole. *)
 type failure = { fault : Isa.fault; at : Span.t option }
 
-(** [build ~operand ~scope ~whole_bytes ~charge segments] runs the three
+(** What a build gave: its value, the refusal of the room it asked for, or
+    its first failure. *)
+type 'refusal outcome =
+  | Built of Bit_string.t
+  | Refused of 'refusal
+  | Faulted of failure
+
+(** [build ~operand ~scope ~whole_bytes ~reserve segments] runs the three
     phases: [operand] evaluates a segment's operand, [scope] gives the
     names its sizes read, [whole_bytes] requires the value to end on a
-    byte boundary, and [charge] is given the checked value's length in
-    bits before the write; an exception it raises stops the build. *)
+    byte boundary, and [reserve] is given the checked value's length in
+    bits before the write; its error, or an exception it raises, ends the
+    build. *)
 val build :
   operand:('exp -> Value.t) ->
   scope:Value.env ->
   whole_bytes:bool ->
-  charge:(int -> unit) ->
+  reserve:(int -> (unit, 'refusal) result) ->
   'exp Typed_tree.build_segment list ->
-  (Bit_string.t, failure) result
+  'refusal outcome
