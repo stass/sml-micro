@@ -268,6 +268,7 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
 #define	COLD_OPCODES(X)						\
 	X(SMLM_ISA_OPCODE_LDF, ldf)					\
 	X(SMLM_ISA_OPCODE_STF, stf)					\
+	X(SMLM_ISA_OPCODE_TAG, tag)					\
 	X(SMLM_ISA_OPCODE_RESERVE, reserve)				\
 	X(SMLM_ISA_OPCODE_ALLOC, alloc)
 
@@ -895,9 +896,32 @@ meaning_ldw(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * shape_not_accepted and field_outside_shape).
  */
 
-/* TAG A,B: A becomes the tag of the constructor object that B names. */
+/*
+ * TAG A,B: A becomes the tag of the constructor object that B names.  A word
+ * outside the heap and the constant section, and a process with no object
+ * memory, answer SMLM_STEP_COLD for cold_tag().
+ */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_tag(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	const smlm_objects_t *objects = r->call->objects;
+
+	if (objects == NULL)
+		return (SMLM_STEP_COLD);
+	switch (near_load_tag(objects, r->slots[o->b], &r->slots[o->a])) {
+	case NEAR_DONE:
+		return (SMLM_STEP_GO_ON);
+	case NEAR_REFUSED:
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	case NEAR_FAR:
+		break;
+	}
+	return (SMLM_STEP_COLD);
+}
+
+/* The cold leg of TAG, as cold_ldf() is of LDF. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_tag(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	const smlm_objects_t *objects = r->call->objects;
 	uint32_t tag;

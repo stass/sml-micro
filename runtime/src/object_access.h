@@ -863,6 +863,32 @@ heap_store_field(smlm_objects_t *objects, uint32_t word,
 	return (NEAR_DONE);
 }
 
+/*
+ * The tag of the constructor object that word names, by the resolver's near
+ * leg alone, all inline, with no call: smlm_object_tag().  *tag, which the
+ * step points at its destination slot, is written only when it is done.  The
+ * object's shape is read from the table once, for its kind and for its tag.
+ */
+[[gnu::always_inline]] static inline near_field_t
+near_load_tag(const smlm_objects_t *objects, uint32_t word, uint32_t *tag)
+{
+	smlm_shape_t shape;
+	place_t place;
+
+	if (!placed_near(objects, word, &place))
+		return (NEAR_FAR);
+	/* A string has no entry in the table, and so no tag. */
+	if (!starts(place) || !smlm_shapes_find(objects->shapes,
+	    smlm_header_shape(header_at(place)), &shape))
+		return (NEAR_REFUSED);
+#ifndef SMLM_OBJECT_SEED_TAG_ANY_KIND
+	if (shape.kind != SMLM_IMAGE_SHAPE_KIND_CONSTRUCTOR)
+		return (NEAR_REFUSED);
+#endif
+	*tag = shape.link;
+	return (NEAR_DONE);
+}
+
 /* The header of an object of shape and size, each of which fits its field. */
 [[gnu::always_inline]] static inline smlm_header_t
 header_of(smlm_shape_id_t shape, uint32_t size)

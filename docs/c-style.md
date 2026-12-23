@@ -38,7 +38,7 @@ Imported code keeps upstream style. No formatter.
   `check_point()`, the switch strategy's dispatch, so each dispatch's
   mode is a constant; object memory `object_access.h`: the resolver's near
   leg `resolve_word()` + `placed_in()`, `starts()`, `accepts()`, `writable_of()`,
-  `payload_word()`, `near_load_field()`, `heap_store_field()`,
+  `payload_word()`, `near_load_field()`, `near_load_tag()`, `heap_store_field()`,
   `create_whole()`, `reserved_at_once()` + their helpers, so the common case
   of an object step makes no call + LOAD/STORE fold to one shape compare; object.c
   `element_at()`, so the element load + store keep the description in

@@ -1,6 +1,6 @@
-item(id: :hot_step_no_call_check, title: "Nothing checks that the hot tail step functions of LDF and STF make no call", severity: :low) {
+item(id: :hot_step_no_call_check, title: "Nothing checks that the hot tail step functions of LDF, STF and TAG make no call", severity: :low) {
   body(text: """
-    The tail-call strategy's LDF and STF step functions (tail_step_ldf and its kin in
+    The tail-call strategy's LDF, STF and TAG step functions (tail_step_ldf and its kin in
     runtime/src/interp.c) make no call because the cold leg runs in a step function of its own.
     A change that brings a call back into a meaning would pass every test and show only as a slower benchmark. A check over the bench
     runner's disassembly (no call in the hot step functions of the tail-call strategy) or a size

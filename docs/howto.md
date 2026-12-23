@@ -2444,7 +2444,7 @@ each test's comment names its seed).
   there too (`near_load_field`/`heap_store_field`: `holds_shape`, no size
   test: admission bounds the field by the shape; answer
   `NEAR_FAR`, or no object memory -> the LDF/STF meaning answers
-  `SMLM_STEP_COLD`), as are an ALLOC one step makes
+  `SMLM_STEP_COLD`), as are TAG (`near_load_tag`), an ALLOC one step makes
   whole (`create_whole`) + a RESERVE w/ its room there
   (`reserved_at_once`), any other step of the three = its cold leg; trap: a
   new cold leg = one entry of `COLD_OPCODES` (steps.h), else tail calls trap
