@@ -101,65 +101,38 @@ runs it.
 This section shows the accepted design. Devices are not built
 yet, so the program does not compile today.
 
-A process receives its devices when it starts, as a record. No device
-operation makes the program wait: it starts the work, and a message says when
-the answer is there. This program reads a temperature sensor every second over
-I2C and sends each reading over a serial line:
+A process is given its devices when it starts. This one asks a temperature
+sensor on an I2C bus for a reading every second, and sends it to a process
+called `display`:
 
 ```sml
-datatype message = Answered
+datatype reading = Celsius of i16 | NoReading
 
-(* We ask for register 0; the sensor answers with a 16-bit number. *)
+(* The question is one byte, a zero; the answer is a 16-bit number. *)
 fun question out = Buffer.buildInto (out, <<0:u8>>)
-fun temperature (answer : bytes) =
-  case answer of <<t:i16be>> => SOME t | _ => NONE
+fun number (answer : bytes) =
+  case answer of <<n:i16be>> => SOME n | _ => NONE
 
-fun main ({sensor : I2c.device, line : Stream.writer}, inbox) =
-  let
-    (* Waits until the sensor has answered. *)
-    fun answer () =
-      (Process.receive inbox;
-       case I2c.answer (sensor, temperature) of
-         Err I2c.Empty => answer ()            (* not yet: wait again *)
-       | result => result)
+fun measure (sensor, inbox : unit Process.mailbox) : unit =
+  (I2c.exchange (sensor, 2, question);                (* ask for two bytes *)
+   Process.receiveBy (inbox, Time.deadline (Time.fromSeconds 1));  (* wait *)
+   case I2c.answer (sensor, number) of                (* look at the answer *)
+     Ok (SOME n) => Service.send (Services.display, Celsius n)
+   | _ => Service.send (Services.display, NoReading);
+   measure (sensor, inbox))                           (* and again *)
 
-    fun reading () =
-      let
-        val* () = I2c.exchange (sensor, 2, question)
-      in
-        answer ()
-      end
-
-    (* One report: a start byte, a status (0 is good) and the reading. *)
-    fun report (status, t) =
-      ignore (Stream.send (line, fn out =>
-        Buffer.buildInto (out, <<0xA5:u8, status:u8, t:i16be>>)))
-
-    fun pause () =
-      Process.receiveUntil (inbox, Time.deadline (Time.fromSeconds 1),
-                            fn Answered => NONE)
-
-    fun run () : unit =
-      (case reading () of
-         Ok (SOME t) => report (0, t)
-       | Err I2c.Timeout => report (1, 0)
-       | _ => report (2, 0);
-       pause ();
-       run ())
-  in
-    I2c.watch (sensor, inbox, Answered);
-    run ()
-  end
+fun thermometer ({sensor : I2c.device}, inbox) = measure (sensor, inbox)
 ```
 
-- **Steps that can fail** follow `val*`: where the exchange cannot start, its
-  error is at once the result of `reading`.
-- **Bytes have a layout.** `<<t:i16be>>` reads a signed 16-bit number, high
-  byte first, and matches only an answer of exactly two bytes.
-- **A sensor that stops answering** ends in `Timeout`, which is an answer too,
-  so `answer` never waits forever, and the program goes on.
+- **Talking to a device never blocks.** `exchange` starts the work and returns
+  at once; the answer is there to be looked at later. Nobody writes to this
+  process, so its `receiveBy` just waits for a second.
+- **A sensor that is broken or missing** gives `NoReading`, and the program
+  goes on asking.
+- **Bytes have a layout.** `<<n:i16be>>` matches an answer of exactly two bytes
+  and reads them as a signed number, high byte first.
 - **The program names no board.** The board's description says which pins and
-  which bus stand behind `sensor` and `line`.
+  which bus stand behind `sensor`.
 
 ## Documents
 
