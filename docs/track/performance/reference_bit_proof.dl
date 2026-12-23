@@ -1,0 +1,22 @@
+item(id: :reference_bit_proof, title: "A checked bit for each word in place of an access's tests", severity: :medium) {
+  body(text: """
+    An object step tests at run time that its reference reaches a live object of the
+    shape it names. A check of the image can prove the first part from one bit for each word at a
+    join, reference or not, with 14 rules; full types take 18 rules, more bytes, and prove no more
+    of it. The comparison of the header's shape stays at run time. Any such proof needs a closure's
+    shape to name the signature of its code, which it does not today. Dropping a test widens what
+    a wrong write by a driver or a collector defect can reach, so it is a security decision, and
+    design 10 asks for the proof at every load.
+    Record: records:measurements/2026-12-23-slot-types.md@3dd7d60.
+    """).
+  idea(name: :one_bit_a_word, claim: "One bit a word at joins proves that at least 99% of the object steps started reach a live object or null; the check run over the tuning programs settles it.",
+       verdict: :confirmed, evidence: "records:measurements/2026-12-23-slot-types.md@3dd7d60: 99.95% of the starts of the tuning programs, 99.8% of their object steps, 0.9 to 5.2% more image").
+  idea(name: :header_compared_only, claim: "An access that compares only the header's shape saves at least 5% of cycles on a board against one with all tests; a build of both on the two boards settles it.",
+       verdict: :untested, evidence: "").
+  idea(name: :null_by_reserved_header, claim: "A header at offset zero that no step names makes the test for null part of the comparison of shapes; the same build settles it.",
+       verdict: :untested, evidence: "").
+  idea(name: :flat_option_null, claim: "An optional value whose payload is a reference that is never null, held as one slot where a function returns it, removes most tests for null of the tuning programs; counting starts with it settles it.",
+       verdict: :untested, evidence: "2.83 M of 21.9 M object steps started test for null, all in knuth-bendix").
+  idea(name: :region_access_proof, claim: "A rule for references into regions and loans covers at least half of the object steps that ethernet-udp keeps under test; the check with that rule settles it.",
+       verdict: :untested, evidence: "57% of the object steps ethernet-udp starts use region references").
+}

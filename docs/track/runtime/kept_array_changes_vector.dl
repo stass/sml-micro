@@ -1,0 +1,10 @@
+item(id: :kept_array_changes_vector, title: "An image can store into a vector through an array kept from before its freeze", severity: :low) {
+  body(text: """
+    FREEZE turns an array into a vector in place. The compiler keeps no array reference past
+    it; admission does not check that. An image not made by the compiler can keep one in another
+    slot and store through it, so a vector changes under its own process. No other process sees
+    the object, and the store stays inside it. Decide whether the design names this among what
+    only the compiler guarantees, or a check refuses it. Found by hand-changed images:
+    records:measurements/2026-12-23-slot-types.md@3dd7d60, "FREEZE".
+    """).
+}
