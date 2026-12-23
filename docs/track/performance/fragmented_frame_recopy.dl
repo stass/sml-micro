@@ -1,0 +1,12 @@
+item(id: :fragmented_frame_recopy, title: "A frame that arrives in pieces may be copied and parsed once for each piece", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :growing_prefix_cost, claim: "Lending a growing prefix of an incomplete frame costs bytes copied and bytes inspected in proportion to the square of the frame when it arrives one byte at a time; counting both over a whole fragmented frame of the walkthrough of design 19, one-byte arrivals included, settles whether a driver must keep what it already copied or a program must wait for the extent Need names",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 13: an attempt that takes nothing owes none by itself, and each new arrival owes one, so
+    a program whose frame is incomplete is lent the same bytes again with those that follow. The
+    engine's counting tests show no copy in the engine and say nothing of the driver's copy or of
+    the parser's repeated pass (records:reviews/2026-12-23-devices-simplicity-astra.md@1d8e368,
+    section 5). Measure with the stream kinds, plan row M9b.5, before designing anything for it.
+    """).
+}

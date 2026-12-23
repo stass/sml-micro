@@ -2,8 +2,9 @@ item(id: :mandatory_figure_is_loose, title: "G2's per-period mandatory-work figu
   needs(on: :g6_messaging).
   needs(on: :g7b_asynchronous_ownership).
   tag(name: :hypothesis).
+  closed(as: :superseded, note: "Design 11, after the simplification of design 13 (records:reviews/2026-12-23-devices-simplicity-astra.md@1d8e368, section 3 A): the mandatory bound has two counts, the reset starts of ended holders and the slot visits of halts, and none in marks. spec/budget follows with budget_spec_lags_devices.").
   idea(name: :figure_from_process_lives, claim: "A per-period figure counted from process lives is tighter than the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md)'s T x 2 x (M + floor((C + Q) / m)) + H x (S + ceil(S / 8)), which counts every mark an app can pay to make; computing both once G6 and G7b fix T and m settles it",
-       verdict: :untested, evidence: "").
+       verdict: :inconclusive, evidence: "Not computed: design 11 no longer makes the removal of marks mandatory work, so the figure counts one reset start for each device of each end a slot can have and the slot visits of halts, which is a count from process lives; the term in marks that the idea compared against is gone").
   body(text: """
     The figure bounds the mandatory work one capped app can cause per period.
     """).

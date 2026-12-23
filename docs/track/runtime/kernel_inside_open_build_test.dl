@@ -5,7 +5,7 @@ item(id: :kernel_inside_open_build_test, title: "A bulk kernel paused inside an 
     not depend on it") states a test: a bulk kernel begun inside an open build and paused between
     two chunks goes on with its next chunk, with a query at a quantum of
     zero between the chunks; seeded failure: the kernel entered again after the pause. The builder
-    steps land in M7.5c and M7.5d, the first kernel (CRC) in M9b.9, so the test lands with M9b.9,
+    steps land in M7.5c and M7.5d, the first kernel (CRC) in K1.1, so the test lands with K1.1,
     and again over an array that a kernel writes when the first such kernel lands.
     """).
 }

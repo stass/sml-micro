@@ -1,0 +1,23 @@
+item(id: :device_cuts_one_review_proposed, title: "Cuts to design 13 that one simplicity review proposed and the other did not", severity: :low) {
+  tag(name: :simplify).
+  tag(name: :design).
+  body(text: """
+    The revision of design 13 after its two simplicity reviews took what both would build. One
+    review alone proposed these (records:reviews/2026-12-23-devices-simplicity-opus.md@1d8e368,
+    sections E to H and 6; records:reviews/2026-12-23-devices-simplicity-astra.md@1d8e368, section
+    7), and the other kept the mechanism or did not speak of it. No general end policy: each kind
+    says what its reset does, a transaction cancels, a writer drains, a pin goes to a rest level of
+    its wiring, which removes the end policies as a fact of kinds, their manifest check and the
+    choice drop. Resources in place of identities: a device lists the exclusive resources it uses,
+    none may appear twice, and the exemption for multiplexing units goes. A timeout that starts with
+    the transfer and not at acceptance: one timer for each unit in place of a deadline for each
+    waiting client. A writer that lends a whole block or answers Busy, so that Full means the
+    program wrote more than a block. A granted file as a Stream.reader or Stream.writer, with
+    handles waiting for directory grants, which changes the scope of 0.1 and is the owner's. The
+    separate AN547 UART driver of plan row M9b.7, if controlled native drivers and the board cover
+    its interrupt cases.
+
+    Weigh each when its row comes up; the transaction unit of plan row M9b.4 is where the timeout's
+    form costs least to change.
+    """).
+}

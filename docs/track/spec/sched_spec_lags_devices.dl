@@ -1,17 +1,25 @@
-item(id: :sched_spec_lags_devices, title: "spec/sched and the scheduler model lag design 11: no scope expires, and a reset's start is mandatory work", severity: :medium) {
+item(id: :sched_spec_lags_devices, title: "spec/sched and the scheduler model lag design 11: no scope expires, no mark is removed, and a reset's start is the mandatory work of an end", severity: :medium) {
   tag(name: :spec).
   body(text: """
-    Design 11 after the devices decision: the alarm is armed for the run's deadline alone, the
-    mandatory queue no longer expires scopes and starts the reset of each device of an ended process
-    instead, one bounded call for each ended incarnation, and a reset that answers later is ordinary
-    service work. spec/sched prices an expiry; spec/tla/Sched.tla has the set of scope deadlines,
-    the properties AlarmEarliest and ExpiredHolderNeverRuns and the fault LoanExpired; the traces
-    the scheduler and ownership models share are those in which a scope expires. Design 11 also
-    queues a process that ends with devices and no mark, keeps unpaid reset starts across returns,
-    counts one reset start for each device of each ended incarnation in the mandatory bound, and
-    gives the devices' service source its order, from the device after the one served last; the
-    model needs a case for each: a holder with no mark whose last paid instruction ends it, and a
-    device that keeps signaling beside one that signals once. Align in plan row M9a.1a, before the
-    engine code of M9a.6 and M9a.7, and keep AlarmArmed.
+    Design 11 after the devices decision and its simplification: the alarm is armed for the run's
+    deadline alone; the mandatory queue neither expires scopes nor removes the marks of an ended
+    process, and starts the reset of each of its devices instead, one bounded call for each ended
+    incarnation; the engine keeps nothing of a reset afterward, so no reset is continued as service
+    work and the devices' service source serves deliveries only. spec/sched prices an expiry and a
+    mark removal; spec/tla/Sched.tla has the set of scope deadlines, the properties AlarmEarliest,
+    ExpiredHolderNeverRuns and MarksRemoved, the fault LoanExpired, and the configurations
+    Sched_expiry_tail, Sched_witness_marks, Sched_churn_mark and Sched_broken_remove_lazy; the
+    traces the scheduler and ownership models share are those in which a scope expires. Design 11
+    names the property that takes MarksRemoved's place ResetsStarted: every reset owed for an ended
+    holder is started before anything else runs.
+
+    Design 11 also queues a process that ends with devices, whether or not it has a scope open, and
+    no process that has none; keeps unpaid reset starts across returns; counts one reset start for
+    each device of each ended incarnation in the mandatory bound, which has two counts and none in
+    marks; and gives the devices' service source its order, from the device after the one served
+    last. The model needs a case for each: a holder with no scope open whose last paid instruction
+    ends it, and a device that keeps signaling beside one that signals once. The scheduler's tests
+    that remove marks (runtime/test/test_sched_service.c) follow the specification. Align in plan
+    row M9a.1a, before the engine code of M9a.1c and M9a.6, and keep AlarmArmed.
     """).
 }

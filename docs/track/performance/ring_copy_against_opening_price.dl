@@ -1,0 +1,15 @@
+item(id: :ring_copy_against_opening_price, title: "A ring driver's copy at an opening grows with the board's room, and the opening's price does not", severity: :medium) {
+  tag(name: :hypothesis).
+  idea(name: :opening_copy_fits_kind_price, claim: "The copy a ring driver makes into the span it lends fits the one price a stream's opening has on every board, because the kind bounds the room a board may choose; the worst step of the reference driver with the ring full, measured on a board in plan row M9b.8a, settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 13 fixes a step's price in the kind and lets a board choose a stream's room; a driver
+    that receives into a ring copies once into the contiguous span it lends (design 7, Fragmented
+    input). If that copy happens in the opening step, its cost grows with a figure the price does
+    not see, and contract item 2 of design 13 (every whole step fits its price at the board's R)
+    fails on a board with a large room. Either the kind states the largest room, or the copy happens
+    outside the priced step (records:reviews/2026-12-23-devices-simplicity-opus.md@1d8e368, sections
+    1 and 5). Lending the ring in place where a frame does not wrap would remove the copy for most
+    frames.
+    """).
+}

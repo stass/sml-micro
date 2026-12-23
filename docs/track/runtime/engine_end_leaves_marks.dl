@@ -1,19 +1,21 @@
-item(id: :engine_end_leaves_marks, title: "A process that ends with region marks leaves their removal undone: the engine makes no mandatory work", severity: :medium) {
+item(id: :engine_end_leaves_marks, title: "The engine makes no mandatory work: the reset starts of an ended holder will need its queue", severity: :medium) {
   tag(name: :stopgap).
   body(text: """
-    Design 12 ("Failure and supervision") removes an ended process's region and scope marks
-    first, as mandatory work (design 11, "Service work"), before its cleanup. The engine of
-    M2.4c (runtime/src/engine.c) gives the scheduler a mandatory predicate that is always
-    false and answers an end as its slot's last unit: no scope exists, no app halts
-    (smlm_stop takes an app identity, gate G8a), and region marks hold no memory while a
-    scratch reservation is a number with nothing behind it (interp.h), so nothing is left
-    undone that anything reads. Once regions own memory (M5) or scopes exist (G7b), a process
-    that ends inside a region needs the engine's mandatory queue: one queue that the
-    predicate reads, the removal tranches priced by spec/sched (G7b sets the costs), and the
-    slot's cleanup after them. With it: smlm_run's runnable() already passes the predicate
-    (a return with only mandatory work pending is runnable); the predicate and the queue's
-    call must read one queue head, and the engine's call traps on a mandatory WAITING that
-    spent nothing while the predicate says work, since the scheduler no longer clears a copy
-    on WAITING and such a lie would loop with no fuel spent until a stop (review of M2.4c).
+    Design 12 ("Failure and supervision") discards an ended process's marks and scratch whole,
+    with no mandatory work, and starts the reset of each of its devices as mandatory work (design
+    11, "Service work"; design 13, "Ends") before its cleanup. The engine of M2.4c
+    (runtime/src/engine.c) gives the scheduler a mandatory predicate that is always false and
+    answers an end as its slot's last unit: no device exists and no app halts (smlm_stop takes an
+    app identity, gate G8a), so nothing is left undone that anything reads. Once devices exist (plan
+    row M9a.1c), a process that ends with devices needs the engine's mandatory queue: one queue that
+    the predicate reads, the tranche of a reset's start priced by spec/sched (G7b sets the cost),
+    and the slot's cleanup after them. With it: smlm_run's runnable() already passes the predicate
+    (a return with only mandatory work pending is runnable); the predicate and the queue's call must
+    read one queue head, and the engine's call traps on a mandatory WAITING that spent nothing while
+    the predicate says work, since the scheduler no longer clears a copy on WAITING and such a lie
+    would loop with no fuel spent until a stop (review of M2.4c).
+
+    The scheduler's own tests (runtime/test/test_sched_service.c) and its model still remove marks
+    as mandatory work, which design 11 no longer has; they follow with sched_spec_lags_devices.
     """).
 }

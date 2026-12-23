@@ -1,16 +1,20 @@
 item(id: :steps_with_waits_between, title: "How a program writes several steps with waits between them", severity: :medium) {
   tag(name: :design).
+  closed(as: :done, note: "Decided by the owner on 23 December 2026 (design 20, Decisions recorded): no Process.await; a sequence of steps with waits is written as ordinary functions that receive, with val* carrying a stop or a failure out; Process.receiveUntil is in the Basis of 0.1. Study and review: records:reviews/2026-12-23-steps-with-waits-proposal.md@0cf3382, records:reviews/2026-12-23-steps-with-waits-astra-high.md@0cf3382.").
   body(text: """
-    Open in design 20 (Open questions). A program that starts a long operation and wants its
-    outcome, or asks a server and wants the reply, writes the steps as arms of its receive loop. Two
-    receive forms were put to the owner: a receive that takes the delivery of one registration and
-    leaves the other messages queued, and a private completion that fires once and is waited on
-    directly. The owner, 23 December 2026: "I kinda like none of these options. How does erlang
-    handle this situation? Perhaps we can have some state machine module/framework to handle this?"
+    A program that starts a long operation and wants its outcome, or asks a server and wants the
+    reply, writes the steps as arms of its receive loop. Two receive forms were put to the owner: a
+    receive that takes the delivery of one registration and leaves the other messages queued, and a
+    private completion that fires once and is waited on directly. The owner, 23 December 2026: "I
+    kinda like none of these options. How does erlang handle this situation? Perhaps we can have
+    some state machine module/framework to handle this?"
 
-    Direction: a library module over the ordinary receive loop, worked out in a proposal of its own.
-    Design 13 depends on no answer: its operations return at once, and a watch sends a message of
-    the program's choice. The mailbox objections to the first form are in
-    records:reviews/2026-12-23-devices-proposal-1-astra-max.md@e726bd3, section 3.
+    The study that followed found a form that needs neither: ordinary functions that receive while
+    they carry out the sequence, each wait taking every message in its turn, with val* carrying a
+    stop or a failure out through the steps, and one Basis function, Process.receiveUntil : 'm
+    mailbox * instant * ('m -> 'r option) -> 'r option, for a wait with a time. Asked whether to
+    leave out await, document the val* style and add receiveUntil, the owner answered yes on 23
+    December 2026. Design 13 depends on no more: its operations return at once, and a watch sends a
+    message of the program's choice.
     """).
 }

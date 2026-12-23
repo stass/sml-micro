@@ -15,7 +15,7 @@ item(id: :bulk_numeric_kernels, title: "Helium through bulk array operations imp
     bit-identical results, fuel per chunk), not vector types in the language.
 
     Designed in docs/design/22-bulk-kernels.md, with edits to sections 4, 6, 8, 9, 11, 15, 16
-    and 20, the README, appendices B and C, and the plan (M9b.9, M9b.10, M10.3, After 0.1 item
+    and 20, the README, appendices B and C, and the plan (K1.1, K1.2, M10.3, After 0.1 item
     10, section 6). Revised after records:reviews/2026-12-17-gpt-6.3-astra-review-bulk-kernels.md
     and records:reviews/2026-12-17-opus-simplicity-review-bulk-kernels.md. Decided there: a
     kernel is the allocation-free loop of a Basis operation (a kernel body, named by a row of a
@@ -44,12 +44,12 @@ item(id: :bulk_numeric_kernels, title: "Helium through bulk array operations imp
     covering row meanings (designs 10, 22; tracker native_kernel_interface_timing); MVE
     canonicalization only on arithmetic results (design 15); kernels on and off each compared
     with the evaluator under their own outcomes and event order (designs 9, 22); the plan gives
-    M9b.10's parts that wait for the numeric rows and the identity-rule and item-work samples their later homes.
+    K1.2's parts that wait for the numeric rows and the identity-rule and item-work samples their later homes.
 
     Remains: spec/isa (the instruction, the kernel pricing kind, the kernel table with its
     closed sets, its constraints and their broken variants, maxTaps and maxStages) and
     spec/layout (whether Fixed.Q15 shares the i16 element description), with the CRC slice
-    (M9b.9, M9b.10) first.
+    (K1.1, K1.2) first.
 
     From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7. Related:
     cmsis_dsp_fit, native_kernel_interface_timing, mve_float_fpscr_semantics,

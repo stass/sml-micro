@@ -4,14 +4,15 @@ item(id: :trace_spec_lags_devices, title: "spec/trace lags design 13: the two ta
   body(text: """
     Design 13 (Load and replay): a trace records the table of kinds and the table of devices by
     identification, the bindings, and every outcome a driver decides at the point where the engine
-    uses it: declines, lent lengths and bytes, a writer's room, statuses, ready flags found set,
-    reset answers. spec/trace has the result of an import at its crossing and the records of a
-    producer ring. Design 17: the service of a device's watch stands in the projection as a timer's
-    does, by its tranche, so its place among the sends is replayed; a tranche names the device of a
-    reset started or continued; the evaluator compares the bytes a program writes through a writer
-    and the count a take used. The reader checks the order of a device's records, an opening before
-    its closing and no outcome before a start, beside each size and status, and a replayed lend
-    stays in force through nested calls and preemption. How a policy record names a binding is
-    trace_policy_item_names. Align first in plan row M9a.8, before the records are written.
+    uses it: declines, lent lengths and bytes, a writer's room, statuses, ready flags found set; a
+    reset gives no answer. spec/trace has the result of an import at its crossing and the records of
+    a producer ring. Design 17: the service of a device's watch stands in the projection as a
+    timer's does, by its tranche, so its place among the sends is replayed; a tranche names the
+    device of a reset started, and no tranche removes a mark, so spec/trace's kind for it goes; the
+    evaluator compares the bytes a program writes through a writer and the count a take used. The
+    reader checks the order of a device's records, an opening before its closing and no outcome
+    before a start, beside each size and status, and a replayed lend stays in force through nested
+    calls and preemption. How a policy record names a binding is trace_policy_item_names. Align
+    first in plan row M9a.8, before the records are written.
     """).
 }

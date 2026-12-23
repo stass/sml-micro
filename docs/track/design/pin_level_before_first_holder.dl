@@ -1,0 +1,12 @@
+item(id: :pin_level_before_first_holder, title: "Design 13 does not say what level an output pin has before its first holder starts", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 13 (Ends) gives an output pin an end policy, off, on or hold, which its reset starts when
+    its holder ends. It says nothing of the level between power-on and the first start of the
+    holder, or of a pin whose app is never loaded. One of the two simplicity reviews proposes a rest
+    level as a wiring field of the board manifest (off, on or hold), used both before the first
+    holder and at every reset (records:reviews/2026-12-23-devices-simplicity-opus.md@1d8e368,
+    section E). Decide with the kind Pin.output, plan row M9a.9, and state it in design 13; the
+    blink of plan row M9a.1d may meet it first.
+    """).
+}

@@ -1,0 +1,19 @@
+item(id: :device_names_promise_more, title: "Names of device operations that promise more than they do", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Both simplicity reviews of design 13 list names that a firmware engineer would read as more than
+    the operation does (records:reviews/2026-12-23-devices-simplicity-opus.md@1d8e368, section 4;
+    records:reviews/2026-12-23-devices-simplicity-astra.md@1d8e368, section 4). I2c.exchange
+    suggests that the exchange happens and returns its reply; it starts one, and both propose
+    I2c.start. Stream.send returning Ok suggests sent; it means accepted into the driver's room, and
+    a later failure shows only at a later send. The message of a watch named Answered in design 13's
+    example suggests that an answer exists; it asks the program to try. Timeout suggests the
+    operation was canceled; its outcome is unknown and the hardware may still run. Busy covers an
+    outcome the program has not taken, which it can mend, and three states it can only wait out. The
+    end policy drain suggests output will finish promptly. Standard input after a restart gives no
+    report of bytes the driver had buffered and discarded.
+
+    The names are the owner's surface. Weigh a rename of I2c.exchange, and a sentence beside each
+    signature that says what Ok means, with the kinds of plan rows M9b.5 and M9b.8b.
+    """).
+}

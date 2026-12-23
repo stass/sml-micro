@@ -17,6 +17,6 @@ item(id: :native_kernel_interface_timing, title: "The native kernel interface is
     22 ("One compatibility obligation") now require the image identification and the override
     array's to name every row's meaning as well as the shared metadata. Remains: spec/image and
     spec/isa choose the representation and how the build derives or checks it from the table
-    and the bodies, before the first kernel image (plan M9b.9).
+    and the bodies, before the first kernel image (plan K1.1).
     """).
 }

@@ -1,40 +1,52 @@
 item(id: :g7a_devices_handles, title: "G7a: devices, their kinds and their binding", severity: :high) {
   serves(criterion: "gates before M9a").
   tag(name: :gate).
+  closed(as: :done, note: "Closed 23 December 2026. The design had its two external rounds (records:reviews/2026-12-23-devices-proposal-1-astra-max.md@e726bd3, records:reviews/2026-12-23-devices-design-astra-max.md@390170d) and then, in place of a third, two simplicity reviews made apart from each other, both of which would build it (records:reviews/2026-12-23-devices-simplicity-opus.md@1d8e368, records:reviews/2026-12-23-devices-simplicity-astra.md@1d8e368). Their cuts are in design 13 and its neighbors, and design 20 records them. What they would leave out of 0.1 (Store, the released tool for declarations and manifests, opens by name) stays in, the scope being the owner's. What G7b still decides is in this item's last paragraph and in g7b_asynchronous_ownership.").
   body(text: """
     Gate G7a, before M9a. The gate is the decisions below, which design 13 makes after the owner's
     answers of 23 December 2026 (design 20, Decisions recorded;
-    records:reviews/2026-12-23-devices-proposal-2.md@e726bd3) and after its second review
-    (records:reviews/2026-12-23-devices-design-astra-max.md@390170d).
+    records:reviews/2026-12-23-devices-proposal-2.md@e726bd3), after its second review
+    (records:reviews/2026-12-23-devices-design-astra-max.md@390170d) and after its two simplicity
+    reviews (records:reviews/2026-12-23-devices-simplicity-opus.md@1d8e368,
+    records:reviews/2026-12-23-devices-simplicity-astra.md@1d8e368).
 
     Decided in design 13 and the sections it names. Device identity: a device is an entry of the
     trusted table that the board build generates, bound by policy to one field of one class's entry;
     a device bound twice refuses the selection before any image is read; the board build refuses two
     devices of one unit with the same identity, which is all that a device's operations and its
-    reset act on; a table of devices serves one engine. Handles: a device has none and nothing is
-    opened; only files opened at run time have handles, from a quota of the file interface, and a
-    handle carries its own long operations (design 21). Kind identity: the identification digests
-    what a program can tell of a kind, each operation's name, form, types, errors and price, and
-    nothing a board states; the verifier and admission are handed the same table of kinds and find
-    a need's kind in it by identification (design 10). Entry layout: one derivation of the entry's
-    argument words for the verifier, the loader and the start, none for the mailbox (design 9).
-    Operation results: a take says whether it consumes; a stream writer has no outcome to take; a
-    long operation is carried by a device or a file handle; a timeout exists only where the unit has
-    a timer. Sharing a unit: clients in turn, native code among them, so a start answers Busy only
-    for its own device's state. Watches: a second takes the first's slot; the driver signals
-    whenever a refused operation can answer otherwise. Ends: the reset of a device is the one end of
-    its holder, started as mandatory work for every ended holder, marks or none, and counted in the
-    mandatory bound (design 11). Prices: one for each whole step, charged before the driver
+    reset act on; a table of devices serves one engine. Holder: one at a time, the process in one
+    slot, which outlives its processes. Handles: a device has none and nothing is opened; only files
+    opened at run time have handles, from a quota of the file interface, and a handle carries one
+    long operation at a time (design 21). Kind identity: the identification digests what a program
+    can tell of a kind, each operation's name, form, types, errors and price, and nothing a board
+    states; the verifier and admission are handed the same table of kinds and find a need's kind in
+    it by identification (design 10). Entry layout: one derivation of the entry's argument words for
+    the verifier, the loader and the start, none for the mailbox (design 9). Operation results: a
+    take's close takes what the program used, an outcome whole or a stream's count; a stream writer
+    has no outcome to take, and one whose accepted bytes failed is unavailable to its holder until
+    the reset after that holder's end; a long operation is carried by a device or a file handle; a
+    timeout exists only where the unit has a timer. Sharing a unit: clients in turn, native code
+    among them, in one transaction unit of portable C, so a start answers Busy only for its own
+    device's state. Watches: a second takes the first's slot; one rule, stated for the program, says
+    when an attempt is owed, and the origin of a watch's message carries no count. Ends: the reset
+    of a device is the one end of its holder and all that tells a driver of it, started as mandatory
+    work for every ended holder, scope open or not, and then forgotten by the engine; no mark of an
+    ended process is walked (design 11). Prices: one for each whole step, charged before the driver
     answers; a kind that no board runs has the price its declaration states.
 
     After the gate, and no part of it: the format of a kind's declaration and of a board manifest
     with the released tool that reads them (kind_and_board_manifest_tool, before plan row M9a.2);
     the spec alignments (isa_spec_lags_devices, image_spec_lags_devices, budget_spec_lags_devices,
-    trace_spec_lags_devices); the prices of the first kinds, which their declarations state and
-    plan row M9a.9b qualifies on a board.
+    trace_spec_lags_devices); the prices of the first kinds, which their declarations state and plan
+    row M9a.1d qualifies on a board.
 
-    What closes it: the design has had its two external rounds and takes no third, so the working
-    agreement's simplicity review of the repaired sections comes next, and what that review leaves
-    goes to the owner.
+    What G7b still decides. First the ownership model (ownership_model_before_drivers, plan row
+    M9a.1), which tests the two claims this gate rests on: that one holder and one operation at a
+    time need no transfer record and no identity, and that a reset the engine starts and forgets,
+    with no walk over an ended process's marks, is all an end needs. Then how a driver publishes its
+    state from each of its contexts, quiet in the transaction unit and in a stream's driver, a
+    stable source during a copying receive, the release of a lent span when an engine is given up,
+    the disposal of a host's descriptors and threads, and the costs of these. A claim the model
+    refutes changes design 13 before plan row M9a.1b starts.
     """).
 }

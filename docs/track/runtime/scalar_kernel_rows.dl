@@ -1,13 +1,13 @@
 item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest digits run as native, bit-identical rows of the kernel family", severity: :medium) {
   tag(name: :design).
-  idea(name: :scalar_row_speedup, claim: "sin of a real and the shortest digits of a real, as scalar rows, each run at least 5 times faster than their compiled bodies on a board, and each row's worst work fits its price at R0 on at least one measured board and leaves every measured board's R at most twice its R0 (the threshold of fp_steps_within_r_ceiling); settled by board cycles of the body compiled against the C, on ordinary arguments and on the operands of each row's identified worst work, with QEMU instruction counts first (plan M9b.11)",
+  idea(name: :scalar_row_speedup, claim: "sin of a real and the shortest digits of a real, as scalar rows, each run at least 5 times faster than their compiled bodies on a board, and each row's worst work fits its price at R0 on at least one measured board and leaves every measured board's R at most twice its R0 (the threshold of fp_steps_within_r_ceiling); settled by board cycles of the body compiled against the C, on ordinary arguments and on the operands of each row's identified worst work, with QEMU instruction counts first (plan K1.3)",
        verdict: :untested, evidence: "").
   body(text: """
     Decided by consultation, Opus-max and Astra agreeing, on 18 December 2026
     (records:reviews/2026-12-18-opus-max-consult-math-kernels.md@ddf4573,
     records:reviews/2026-12-18-gpt-6.3-astra-consult-math-kernels.md@ddf4573), and written into
     design 22 ("Scalar rows"), with edits to designs 4, 9, 16 and 20, the README and the plan
-    (M5.10b, M5.10c, M9b.11 to M9b.14, M10.3). Reviewed by Astra
+    (M5.10b, M5.10c, K1.3 to K1.6, M10.3). Reviewed by Astra
     (records:reviews/2026-12-18-gpt-6.3-astra-review-design22-scalar-rows.md@93d5fe2): one
     high, four medium and two low findings, each answered in the design text, the plan and
     the list below.
@@ -54,7 +54,7 @@ item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest 
       nothing; a row whose worst work cannot be bounded by argument stays Basis code;
     - each row's vectors on each board's firmware as linked, against the evaluator's bits;
     - spec/isa: a row of scalar parameters and results only, that its step does not resume derived
-      from its roles by the generator (with plan M9b.12; the kernel table itself is M9b.9's);
+      from its roles by the generator (with plan K1.4; the kernel table itself is K1.1's);
     - the one generator of the constants and tables that a body and its row's C share, and
       where its source is kept;
     - the gate's coverage check of the vectors over each row's C, and the exhaustive f32
@@ -75,7 +75,7 @@ item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest 
     is under 2,000 cycles, and under 1,000 with POLL at twice MAXSTEP; pow and the digits of
     a real are the likeliest to need a split, a small measured R multiplies the splits, and
     the consultation proposed that a function that does not fit after one split stays Basis
-    code; QEMU instruction counts come first and settle nothing alone (plan M9b.11); no
+    code; QEMU instruction counts come first and settle nothing alone (plan K1.3); no
     override of a scalar row is expected on the M55, whose vector unit has no double
     precision and gains nothing on one value; the consultation leans to f32 Math as the
     real function rounded once (math_bound_unverified_for_f32, idea f32_through_real), which
