@@ -159,18 +159,22 @@ let cases =
   ]
 
 (* The comparison of [cases] on the stub in [mode], once it qualifies:
-   a qualified installation is the only kind compare_cases takes. *)
+   a qualified installation is the only kind compare_parts takes. *)
 let compared ?(cases = cases) mode =
   match Smlnj_oracle.qualify (stub mode) with
   | Error failure -> "not qualified: " ^ Smlnj_oracle.describe_failure failure
   | Ok qualified -> (
       match
-        Smlnj_oracle.compare_cases qualified
+        Smlnj_oracle.compare_parts ~size:(max 1 (List.length cases)) ~at_once:1
+          qualified
           (Smlnj_oracle.sources ~directory:"smlnj" ~basis:Basis_text.files)
           (classification ()) cases
       with
-      | Ok _ -> "agreed"
-      | Error failure -> Smlnj_oracle.describe_failure failure)
+      | [ (_, result) ] -> (
+          match result with
+          | Ok _ -> "agreed"
+          | Error failure -> Smlnj_oracle.describe_failure failure)
+      | parts -> Printf.sprintf "%d parts" (List.length parts))
 
 let qualified mode =
   match Smlnj_oracle.qualify (stub mode) with
@@ -203,6 +207,76 @@ let test_drop_last () =
     "comparison"
     "SML/NJ gave no answer for case List.rev/1/smlnj; its output ends: Standard ML of New Jersey [Version 2026.3; 64-bit]\\n"
     (compared "drop_last")
+
+(* Five cases in parts of two, two at once, on the stub failing only in
+   the part that holds a case of the binding named: each part's verdict,
+   the failing part named, wherever it stands, and no other affected. *)
+let part_cases =
+  List.map
+    (fun binding ->
+      { Smlnj_oracle.binding; printer = "Oracle.int"; arguments = [ "[1]" ] })
+    [ "List.length"; "List.length"; "List.rev"; "List.rev"; "List.nth" ]
+
+let verdicts ?seconds mode =
+  match Smlnj_oracle.qualify (stub ?seconds mode) with
+  | Error failure -> [ "not qualified: " ^ Smlnj_oracle.describe_failure failure ]
+  | Ok qualified ->
+      Smlnj_oracle.compare_parts ~size:2 ~at_once:2 qualified
+        (Smlnj_oracle.sources ~directory:"smlnj" ~basis:Basis_text.files)
+        (classification ()) part_cases
+      |> List.map (fun (part, result) ->
+             Smlnj_oracle.describe_part part ^ ": "
+             ^
+             match result with
+             | Error failure -> Smlnj_oracle.describe_failure failure
+             | Ok outcomes ->
+                 let agree =
+                   List.filter
+                     (fun (o : Smlnj_oracle.outcome) ->
+                       Smlnj_oracle.same_answer o.basis o.smlnj)
+                     outcomes
+                 in
+                 Printf.sprintf "%d of %d agree" (List.length agree)
+                   (List.length outcomes))
+
+let test_parts () =
+  let first = "part 1 of 3 (2 cases, List.length to List.length): "
+  and middle = "part 2 of 3 (2 cases, List.rev to List.rev): "
+  and last = "part 3 of 3 (1 cases, List.nth to List.nth): " in
+  let expect ?seconds what expected mode =
+    Alcotest.(check (list string)) what expected (verdicts ?seconds mode)
+  in
+  expect "differs in the first"
+    [ first ^ "0 of 2 agree"; middle ^ "2 of 2 agree"; last ^ "1 of 1 agree" ]
+    "differ@List.length";
+  expect "differs in the middle"
+    [ first ^ "2 of 2 agree"; middle ^ "0 of 2 agree"; last ^ "1 of 1 agree" ]
+    "differ@List.rev";
+  expect "differs in the last"
+    [ first ^ "2 of 2 agree"; middle ^ "2 of 2 agree"; last ^ "0 of 1 agree" ]
+    "differ@List.nth";
+  expect "crashes in the middle"
+    [
+      first ^ "2 of 2 agree";
+      middle ^ "SML/NJ was ended by signal SIGSEGV";
+      last ^ "1 of 1 agree";
+    ]
+    "crash@List.rev";
+  expect "an answer short in the last"
+    [
+      first ^ "2 of 2 agree";
+      middle ^ "2 of 2 agree";
+      last
+      ^ "SML/NJ gave no answer for case List.nth/0/smlnj; its output ends: Standard ML of New Jersey [Version 2026.3; 64-bit]\\n";
+    ]
+    "drop_last@List.nth";
+  expect ~seconds:5.0 "hangs in the first"
+    [
+      first ^ "SML/NJ ran past its deadline";
+      middle ^ "2 of 2 agree";
+      last ^ "1 of 1 agree";
+    ]
+    "hang@List.length"
 
 (* The minimum SML/NJ release is 2026.3, the first release with PackReal64's byte
    orders right; FreeBSD's port, 110.99.6.1, and the year-numbered release
@@ -327,5 +401,6 @@ let () =
           Alcotest.test_case "below the floor" `Quick test_below_floor;
           Alcotest.test_case "never finishes" `Quick test_hang;
           Alcotest.test_case "no Int64" `Quick test_no_int64;
+          Alcotest.test_case "in one part of three" `Quick test_parts;
         ] );
     ]

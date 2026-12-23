@@ -19,7 +19,14 @@
      hang           starts, then sleeps 30 seconds without output, as an
                     SML/NJ that never finishes would
      no_int64       answers the probe of Int64 "no", as an installation
-                    without Int64 would *)
+                    without Int64 would
+     crash          qualifies, then ends itself with SIGSEGV on a comparison
+     differ         qualifies, then answers "y" for SML/NJ's side
+
+   A mode of a comparison, silent, drop_last, stop_in_basis, hang, crash or
+   differ, may name a binding, MODE@BINDING: it then fails only on a
+   comparison with a case of BINDING, and answers every other run in
+   full, as the mode answers does every run. *)
 
 let banner = "Standard ML of New Jersey [Version 2026.3; 64-bit]\n"
 
@@ -77,17 +84,37 @@ let () =
     print_string banner;
     List.iter answer asked
   in
-  match Sys.getenv_opt "SMLNJ_STUB" with
+  let mode =
+    match Option.map (String.split_on_char '@') (Sys.getenv_opt "SMLNJ_STUB") with
+    | Some [ mode; binding ] ->
+        if List.exists (String.starts_with ~prefix:(binding ^ "/")) asked then
+          Some mode
+        else Some "answers"
+    | Some [ mode ] -> Some mode
+    | Some _ | None -> None
+  in
+  match mode with
+  | Some "answers" -> qualify ()
   | Some "no_banner" -> ()
   | Some "old" ->
       print_string
         "Standard ML of New Jersey (64-bit) v110.99.6.1 [built: Mon Jan 1]\n"
   | Some "old_year" ->
       print_string "Standard ML of New Jersey [Version 2026.2; 64-bit]\n"
-  | Some ("silent" | "drop_last" | "stop_in_basis" | "no_int64") when probing ->
+  | Some ("silent" | "drop_last" | "stop_in_basis" | "no_int64" | "crash" | "differ")
+    when probing ->
       qualify ()
   | Some "silent" -> ()
   | Some "hang" -> Unix.sleepf 30.0
+  | Some "crash" -> Unix.kill (Unix.getpid ()) Sys.sigsegv
+  | Some "differ" ->
+      print_string banner;
+      List.iter
+        (fun label ->
+          if String.ends_with ~suffix:"/smlnj" label then
+            print_string (Smlnj_oracle.frame label "complete" "y")
+          else answer label)
+        asked
   | Some "drop_last" -> (
       print_string banner;
       match List.rev asked with
@@ -106,5 +133,6 @@ let () =
   | _ ->
       prerr_endline
         "smlnj_stub: SMLNJ_STUB is not no_banner, old, old_year, silent, \
-         drop_last, stop_in_basis, hang or no_int64";
+         drop_last, stop_in_basis, hang, no_int64, crash or differ, \
+         one of these and @BINDING, or answers";
       exit 2

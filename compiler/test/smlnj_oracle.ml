@@ -1,11 +1,11 @@
 (* Smlnj_oracle: see the interface.  Data flow: public_bindings reads the
    environment the Basis leaves; check holds it against the
-   classification; qualify and compare_cases each write the SML files of
+   classification; qualify and compare_parts each write the SML files of
    one run into a fresh directory, run SML/NJ on them through Spawn, and
    read its output with read_answers, the only reader of SML/NJ's text.
 
    Entry points: public_bindings, read_classification, check, qualify,
-   compare_cases.  Callers: test_smlnj (no SML/NJ needed) and
+   compare_parts.  Callers: test_smlnj (no SML/NJ needed) and
    smlnj_level1 (the run against SML/NJ). *)
 
 (* The Basis's public bindings *)
@@ -275,7 +275,7 @@ type failure =
 let describe_failure = function
   | Cannot_start reason -> "SML/NJ cannot be started: " ^ reason
   | Timed_out -> "SML/NJ ran past its deadline"
-  | Crashed signal -> Printf.sprintf "SML/NJ was ended by signal %d" signal
+  | Crashed signal -> "SML/NJ was ended by signal " ^ Sys.signal_to_string signal
   | Output_past_bound -> "SML/NJ wrote past its output bound"
   | Exited (status, text) ->
       Printf.sprintf "SML/NJ exited with status %d; its output ends: %s" status
@@ -634,26 +634,28 @@ let write_file path text =
       Out_channel.output_string channel text)
 
 (* SML/NJ run on [files], each (name, text), written in that order into a
-   fresh directory; its output, or the failure of the run itself. *)
+   fresh directory; its output, or the failure of the run itself, that
+   of its files (a full disk) included. *)
 let run installation files =
-  let directory = Filename.temp_dir "smlnj-oracle" "" in
-  let paths =
-    List.map
-      (fun (name, _) -> Filename.concat directory (Filename.basename name))
-      files
-  in
-  let remove () =
-    List.iter (fun path -> if Sys.file_exists path then Sys.remove path) paths;
-    Sys.rmdir directory
-  in
-  let finished =
+  let in_directory directory =
+    let paths =
+      List.map
+        (fun (name, _) -> Filename.concat directory (Filename.basename name))
+        files
+    in
+    let remove () =
+      List.iter (fun path -> if Sys.file_exists path then Sys.remove path) paths;
+      Sys.rmdir directory
+    in
     Fun.protect ~finally:remove (fun () ->
         List.iter2 (fun path (_, text) -> write_file path text) paths files;
         Spawn.run ~program:installation.program ~arguments:paths
           ~environment:installation.environment ~output_limit
           ~seconds:installation.seconds)
   in
-  match finished with
+  match in_directory (Filename.temp_dir "smlnj-oracle" "") with
+  | exception (Sys_error reason | Fun.Finally_raised (Sys_error reason)) ->
+      Error (Cannot_start reason)
   | Error reason -> Error (Cannot_start reason)
   | Ok { ending = Timed_out; _ } -> Error Timed_out
   | Ok { ending = Signaled signal; _ } -> Error (Crashed signal)
@@ -815,8 +817,10 @@ let pairings_file entries =
 (* Each case observed on the Basis's binding and on its pairing, each
    side applying its own copy of the argument text, so that neither sees
    the values the other builds.  Consecutive cases of one binding share
-   one declaration.  A case whose binding is not paired is the caller's
-   error. *)
+   one declaration.  The semicolon after each declaration makes it a
+   compilation unit of its own: without one SML/NJ compiles the file as a
+   single unit, whose collections take longer with every case.  A case
+   whose binding is not paired is the caller's error. *)
 let cases_file entries cases =
   let paired = paired entries in
   let index binding =
@@ -839,7 +843,7 @@ let cases_file entries cases =
             cases
         in
         let count = List.length group in
-        Printf.sprintf "val () = let val show = %s in\n  %s end\n" first.printer
+        Printf.sprintf "val () = let val show = %s in\n  %s end;\n" first.printer
           (String.concat ";\n  " (List.mapi (fun i c -> case_text (n + i) c) group))
         :: declarations (n + count) (List.drop count cases)
   in
@@ -882,10 +886,11 @@ let comparison_files sources entries cases =
   in
   (List.map mark marked @ [ ("cases.sml", cases_file entries cases) ], expected)
 
-let compare_cases { installation } sources entries cases =
+(* The outcomes of [cases] from one run of SML/NJ on [files], which must
+   give the answers [expected]. *)
+let compare_cases installation (files, expected) cases =
   if cases = [] then Error No_cases
   else
-    let files, expected = comparison_files sources entries cases in
     match run installation files with
     | Error failure -> Error failure
     | Ok (status, output) -> (
@@ -902,3 +907,64 @@ let compare_cases { installation } sources entries cases =
               | _ -> assert false
             in
             Ok (outcomes cases answers))
+
+type part = { number : int; count : int; cases : case list }
+
+let describe_part part =
+  let range =
+    match part.cases with
+    | [] -> "no cases"
+    | first :: _ ->
+        let last = List.nth part.cases (List.length part.cases - 1) in
+        Printf.sprintf "%d cases, %s to %s" (List.length part.cases)
+          first.binding last.binding
+  in
+  Printf.sprintf "part %d of %d (%s)" part.number part.count range
+
+(* [cases] in order in parts of [size], the last one shorter; no cases are
+   one empty part, so that they fail and never pass unseen. *)
+let parts_of ~size cases =
+  let rec split cases =
+    match List.drop size cases with
+    | [] -> [ cases ]
+    | rest -> List.take size cases :: split rest
+  in
+  let split = split cases in
+  List.mapi
+    (fun i cases -> { number = i + 1; count = List.length split; cases })
+    split
+
+(* [f] of each of [inputs], in order, on [at_once] threads, each taking
+   the next input not taken yet.  What [f] raises is raised here, once
+   every thread has ended. *)
+let map_at_once ~at_once f inputs =
+  let inputs = Array.of_list inputs in
+  let results = Array.map (fun _ -> None) inputs in
+  let next = Atomic.make 0 in
+  let rec work () =
+    let i = Atomic.fetch_and_add next 1 in
+    if i < Array.length inputs then begin
+      results.(i) <-
+        Some (match f inputs.(i) with
+          | result -> Ok result
+          | exception failure -> Error failure);
+      work ()
+    end
+  in
+  List.iter Thread.join (List.init at_once (fun _ -> Thread.create work ()));
+  List.map
+    (function
+      | Some (Ok result) -> result
+      | Some (Error failure) -> raise failure
+      | None -> assert false)
+    (Array.to_list results)
+
+(* The text of every part's files is made here, before any thread starts:
+   a thread writes its part's files, runs SML/NJ and reads its answers. *)
+let compare_parts ~size ~at_once { installation } sources entries cases =
+  if size < 1 || at_once < 1 then
+    invalid_arg "Smlnj_oracle.compare_parts: size and at_once are at least 1";
+  parts_of ~size cases
+  |> List.map (fun part -> (part, comparison_files sources entries part.cases))
+  |> map_at_once ~at_once (fun (part, files) ->
+         (part, compare_cases installation files part.cases))

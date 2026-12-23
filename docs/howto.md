@@ -282,7 +282,12 @@ each test's comment names its seed).
   classified name shadowed by `Oracle.Unbound`, so only the Basis can
   define it), `Basis_text.files`, `pairings.sml`, `cases.sml`; each file
   but `cases.sml` ends w/ a load mark (`Load_mark`), so SML/NJ stopping at a load error fails as
-  `Not_loaded FILE`. `compare_cases` takes only `qualify`'s `qualified`.
+  `Not_loaded FILE`. `compare_parts` takes only `qualify`'s `qualified`:
+  the cases in parts of `cases_per_part`, `runs_at_once` SML/NJ runs at
+  a time (both + the per-part deadline in `smlnj_level1.ml`); a failing
+  part is named (`part 2 of 6 (1500 cases, A to B)`), the others still
+  report. Trap: SML/NJ compiles top-level declarations w/o a `;` between
+  them as one unit; a large one costs far more than its parts.
   New Basis binding -> `test_smlnj` (in
   `@runtest`, no SML/NJ) names it until classified; a pairing's type is
   checked only by the SML/NJ run. Trap: change to `basis/` or to
@@ -292,7 +297,7 @@ each test's comment names its seed).
   @compiler/test/smlnj` = `make check C=smlnj` (in `make gate`; `sml`
   from `$SML` or PATH, missing -> fails; not in `@runtest`). It also
   runs design 18's seeded faults on real SML/NJ (`smlnj_level1.ml`). `smlnj_stub.exe` (env `SMLNJ_STUB`) fakes
-  failing SML/NJ. Floor 2026.3 (`Smlnj_oracle.floor_version`, plan 2;
+  failing SML/NJ (`MODE@BINDING` = only the run w/ a case of BINDING). Floor 2026.3 (`Smlnj_oracle.floor_version`, plan 2;
   older releases swap PackReal64's byte orders; 110.x < year-numbered).
   Host w/o a release at the floor (FreeBSD): `make gate
   SMLNJ_NOT_RUN='<reason>'` -> `check-smlnj: not run: <reason>` + gate

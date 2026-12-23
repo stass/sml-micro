@@ -7,5 +7,6 @@ item(id: :smlnj_crash_on_freebsd_gate, title: "SML/NJ crashes in its collector o
     2026.3), with a core of 3.3 GB. The gate at commit 03eb8f24 passed there with 6,009 cases of
     227 bindings. Until this is settled no Basis case is compared with SML/NJ on FreeBSD.
     """).
-  idea(name: :input_in_parts, claim: "The crash depends on the size of one compilation unit's literals: the same cases given to SML/NJ in several smaller files pass on the FreeBSD gate host; settled by halving the input until it passes", verdict: :untested, evidence: "").
+  idea(name: :input_in_parts, claim: "The crash depends on the size of one compilation unit's literals: the same cases given to SML/NJ in several smaller files pass on the FreeBSD gate host; settled by halving the input until it passes", verdict: :confirmed, evidence: "The driver was one compilation unit: SML/NJ compiles a file's declarations as one when no semicolon stands between them. With a semicolon after each declaration and the cases in parts of 1,500, each its own SML/NJ process, make check-smlnj passes on the FreeBSD gate host: 8,613 cases of 289 bindings agree in 49 s of wall time and 119 CPU seconds, largest process 0.67 GB (the crash left a core of 3.3 GB).").
+  closed(as: :done, note: "On the same host the input as one unit still crashes: SIGSEGV after 501 s of wall time and 505 CPU seconds, largest process 3.1 GB. In parts it passes there. A part that crashes, hangs or gives too few answers fails the check by name (test_smlnj, in one part of three).").
 }

@@ -81,7 +81,7 @@
  (name smlnj_oracle)
  (wrapped false)
  (modules smlnj_oracle smlnj_inputs)
- (libraries tables syntax typing basis host))
+ (libraries tables syntax typing basis host threads.posix))
 
 (executable
  (name smlnj_stub)

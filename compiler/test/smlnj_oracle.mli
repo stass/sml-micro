@@ -153,20 +153,35 @@ type sources = { shim : string; oracle : string; basis : (string * string) list 
     [directory]. *)
 val sources : directory:string -> basis:(string * string) list -> sources
 
-(** [compare_cases installation sources entries cases] runs SML/NJ once:
-    it loads the shim, SML/NJ's own value of every unqualified name
-    [entries] classify shadowed so that only the Basis can define it,
-    the Basis files, every pairing of [entries] checked
-    against the type of its binding, and the cases, each answered on both
-    sides.  A file that does not load fails it as [Not_loaded], so none
-    of SML/NJ's own structures answers for one of ours; no cases fail it
-    as [No_cases].  Each case's binding must be paired in [entries]. *)
-val compare_cases :
+(** A part of a comparison's cases, compared by one run of SML/NJ: the
+    [number]th, from 1, of [count]. *)
+type part = { number : int; count : int; cases : case list }
+
+(** The part as a report names it: its number, its size and the bindings
+    of its first and last case. *)
+val describe_part : part -> string
+
+(** [compare_parts ~size ~at_once installation sources entries cases] is
+    [cases], in order, in parts of [size] (the last may be shorter), each
+    with its outcomes or the failure of its run.  Each part is one run of
+    SML/NJ under the installation's deadline, at most [at_once] of them at
+    the same time, and a part that fails stops no other.  A run loads the
+    shim, SML/NJ's own value of every unqualified name [entries] classify
+    shadowed so that only the Basis can define it, the Basis files, every
+    pairing of [entries] checked against the type of its binding, and the
+    part's cases, each answered on both sides.  A file that does not load
+    fails the part as [Not_loaded], so none of SML/NJ's own structures
+    answers for one of ours; no cases are one part, failed as [No_cases].
+    Each case's binding must be paired in [entries]; [size] and [at_once]
+    are at least 1. *)
+val compare_parts :
+  size:int ->
+  at_once:int ->
   qualified ->
   sources ->
   entry list ->
   case list ->
-  (outcome list, failure) result
+  (part * (outcome list, failure) result) list
 
 (** {1 Pieces the tests reach} *)
 

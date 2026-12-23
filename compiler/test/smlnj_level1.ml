@@ -3,14 +3,14 @@
    directory of the oracle's SML files (smlnj/).  It finds [sml] (the
    variable SML, else the first [sml] in PATH), qualifies the
    installation, then compares every paired binding on the cases
-   Smlnj_inputs generates, and exits 0 only when every case's two answers
-   are the same bytes and each seeded fault makes
-   the comparison fail the way it should: a Basis file that does not
-   type-check, List.partition applying its predicate from right to left,
-   List.nth answering at the length, Array.update without its store,
-   and a fault mapping without Subscript.  Every failure of the run, a
-   missing SML/NJ and SML/NJ's own failures included, exits 1 naming its
-   cause: nothing passes unrun. *)
+   Smlnj_inputs generates, in parts that are each one SML/NJ run, and
+   exits 0 only when every case's two answers are the same bytes and
+   each seeded fault makes the comparison fail the way it should: a
+   Basis file that does not type-check, List.partition applying its
+   predicate from right to left, List.nth answering at the length,
+   Array.update without its store, and a fault mapping without
+   Subscript.  Every failure of a run, a missing SML/NJ and SML/NJ's own
+   failures included, exits 1 naming its cause: nothing passes unrun. *)
 
 let fail message =
   prerr_endline ("smlnj_level1: " ^ message);
@@ -70,11 +70,20 @@ let describe (o : Smlnj_oracle.outcome) =
     (String.concat " " o.case.arguments)
     (Smlnj_oracle.shown o.basis) (Smlnj_oracle.shown o.smlnj)
 
-(* The wall-clock time one SML/NJ run may take.  The comparison is one run
-   of about 160 CPU seconds; the limit is more than ten times that, so a
-   host loaded to many times its core count still finishes, while an
-   SML/NJ that hangs is killed after half an hour. *)
-let deadline_seconds = 1800.0
+(* The most cases one SML/NJ run compares, so that neither its time nor
+   its memory grows with the Basis.  Each run also loads the Basis anew,
+   about 10 CPU seconds, so much smaller parts cost more in all. *)
+let cases_per_part = 1500
+
+(* The most SML/NJ runs at one time: the host is shared with other work. *)
+let runs_at_once = 4
+
+(* The wall-clock time one SML/NJ run, one part's, may take.  The longest
+   part takes about 50 CPU seconds, and took 68 seconds of wall time on a
+   host with as much other work as it has cores; the limit is about ten
+   times that, so a slower or busier host still finishes, while an SML/NJ
+   that hangs is killed after ten minutes. *)
+let deadline_seconds = 600.0
 
 let () =
   let directory =
@@ -112,8 +121,16 @@ let () =
     List.filter (fun (c : Smlnj_oracle.case) -> c.binding = binding) cases
   in
   let sources = Smlnj_oracle.sources ~directory ~basis:Basis_text.files in
-  let run_cases ?(sources = sources) cases =
-    Smlnj_oracle.compare_cases qualified sources entries cases
+  let compare_parts sources cases =
+    Smlnj_oracle.compare_parts ~size:cases_per_part ~at_once:runs_at_once
+      qualified sources entries cases
+  in
+  (* The one part of a seeded fault's few cases. *)
+  let run_seeded sources cases =
+    match compare_parts sources cases with
+    | [ (_, result) ] -> result
+    | parts ->
+        fail (Printf.sprintf "a seeded fault's cases make %d parts" (List.length parts))
   in
   let seeded name check = function
     | Ok outcomes -> (
@@ -127,7 +144,7 @@ let () =
   in
   (* A Basis file that does not type-check fails to load, by name. *)
   (let basis, file = planted "structure Planted = struct val x : int = \"x\" end" in
-   match run_cases ~sources:{ sources with basis } (cases_of "List.length") with
+   match run_seeded { sources with basis } (cases_of "List.length") with
    | Ok _ -> fail ("the planted Basis loaded: " ^ file)
    | Error failure ->
        let described = Smlnj_oracle.describe_failure failure in
@@ -156,7 +173,7 @@ let () =
          with
          | Some o -> Some ("differs in a value: " ^ describe o)
          | None -> None)
-     (run_cases ~sources:{ sources with basis } (cases_of "List.partition")));
+     (run_seeded { sources with basis } (cases_of "List.partition")));
   (* List.nth at the length: a value against SML/NJ's Bounds. *)
   (let basis, _ =
      planted
@@ -173,7 +190,7 @@ let () =
            differ
        then None
        else Some "was not caught as a value against Bounds")
-     (run_cases ~sources:{ sources with basis } (cases_of "List.nth")));
+     (run_seeded { sources with basis } (cases_of "List.nth")));
   (* Array.update with its store dropped: its outcome, a fault outside
      the array included, and its callbacks agree; the array's contents
      after the call do not. *)
@@ -203,7 +220,7 @@ let () =
          with
          | Some o -> Some ("differs otherwise than in the array's state: " ^ describe o)
          | None -> None)
-     (run_cases ~sources:{ sources with basis } (cases_of "Array.update")));
+     (run_seeded { sources with basis } (cases_of "Array.update")));
   (* A fault mapping without Subscript: SML/NJ's List.nth raises an
      exception no fault maps, which fails the run. *)
   (let line = "    | fault Subscript = SOME \"Bounds\"\n" in
@@ -215,7 +232,7 @@ let () =
              (String.length sources.oracle - at - String.length line)
      | None -> fail "oracle.sml maps no Subscript to remove"
    in
-   match run_cases ~sources:{ sources with oracle } (cases_of "List.nth") with
+   match run_seeded { sources with oracle } (cases_of "List.nth") with
    | Ok _ -> fail "the seeded fault Subscript unmapped was not caught"
    | Error failure ->
        let described = Smlnj_oracle.describe_failure failure in
@@ -226,13 +243,29 @@ let () =
            && has "/smlnj raised exception Subscript")
        then
          fail ("the seeded fault Subscript unmapped failed otherwise: " ^ described));
-  match run_cases cases with
-  | Error failure -> fail (Smlnj_oracle.describe_failure failure)
-  | Ok outcomes ->
-      let differ = differing outcomes in
-      List.iter (fun o -> prerr_endline ("smlnj_level1: differs: " ^ describe o)) differ;
-      if differ <> [] then
-        fail (Printf.sprintf "%d of %d cases differ" (List.length differ) (List.length outcomes));
-      Printf.printf "smlnj_level1: %d cases of %d bindings agree\n"
-        (List.length outcomes)
-        (List.length (List.sort_uniq compare (List.map (fun (c : Smlnj_oracle.case) -> c.binding) cases)))
+  let parts = compare_parts sources cases in
+  let outcomes =
+    List.concat_map (fun (_, result) -> Result.value result ~default:[]) parts
+  in
+  let differ = differing outcomes in
+  List.iter (fun o -> prerr_endline ("smlnj_level1: differs: " ^ describe o)) differ;
+  let failed =
+    List.filter_map
+      (fun (part, result) ->
+        match result with
+        | Ok _ -> None
+        | Error failure ->
+            Some
+              (Smlnj_oracle.describe_part part ^ ": "
+              ^ Smlnj_oracle.describe_failure failure))
+      parts
+  in
+  List.iter (fun failure -> prerr_endline ("smlnj_level1: " ^ failure)) failed;
+  if failed <> [] || differ <> [] then
+    fail
+      (Printf.sprintf "%d of %d parts failed; %d of the %d cases answered differ"
+         (List.length failed) (List.length parts) (List.length differ)
+         (List.length outcomes));
+  Printf.printf "smlnj_level1: %d cases of %d bindings agree\n"
+    (List.length outcomes)
+    (List.length (List.sort_uniq compare (List.map (fun (c : Smlnj_oracle.case) -> c.binding) cases)))
