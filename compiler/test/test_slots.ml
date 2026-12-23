@@ -926,8 +926,8 @@ let index_apart_text =
   "fun f (a : int array, k : int, i : int) = Array.sub (a, i)\n\
    fun main () = let val a = Array.array (3, 0) in f (a, 1, 2) + f (a, 2, 1) end\n"
 
-(* An element's write reads the array, the index and the element from one
-   run, here the function's own parameters. *)
+(* An element's write reads the array and the index from one run, here the
+   function's own parameters, and the element from its own slot. *)
 let write_text =
   "fun f (a : int array, i : int, x : int) = Array.update (a, i, x)\n\
    fun main () = let val a = Array.array (3, 0) in (f (a, 1, 2); f (a, 2, 1); 0) end\n"
@@ -951,7 +951,7 @@ let operands_in_their_run () =
     [
       ("side by side", side_by_side_text, 2, 0);
       ("the index apart", index_apart_text, 2, 1);
-      ("a write", write_text, 3, 0);
+      ("a write", write_text, 2, 0);
       ("crossed", crossed_text, 2, 1);
     ]
 
@@ -1158,11 +1158,12 @@ let element_read_text =
   "fun f (a : (int * int) array, i : int) = let val (x, y) = Array.sub (a, i) in x + y + i end\n\
    fun main () = f (Array.array (2, (1, 2)), 1) + f (Array.array (3, (4, 5)), 2)\n"
 
-(* A write of an element: the array, the index and the value are copied
-   into scratch words, which the step reads; k is live across it. *)
+(* A write of an element: the array and the index are copied into scratch
+   words, which the step reads, and the value stays where it was made; k is
+   live across it. *)
 let element_write_text =
-  "fun f (a : int array, i : int, k : int) = (Array.update (a, i, k + 1); k)\n\
-   fun main () = f (Array.array (2, 1), 1, 3) + f (Array.array (3, 4), 2, 5)\n"
+  "fun f (i : int, a : int array, k : int) = (Array.update (a, i, k + 1); k)\n\
+   fun main () = f (1, Array.array (2, 1), 3) + f (2, Array.array (3, 4), 5)\n"
 
 (* Puts the value named exactly [var_text] in a new slot at the top of
    the frame. *)
@@ -1376,6 +1377,11 @@ let forbidden_elements =
       element_write_text,
       "f",
       scratch_onto "k" );
+    ( "an element write's scratch words over the element",
+      No_clobber,
+      element_write_text,
+      "f",
+      scratch_onto "t" );
     ( "an element write's array not copied to scratch",
       Simultaneous,
       element_write_text,

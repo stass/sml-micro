@@ -1729,7 +1729,8 @@ each test's comment names its seed).
   ALLOCN, its parts placed from the result's slot (length at B, initial
   leaves from B + 1, reference written at A = B); `Length` = LEN. `Read_element` / `Write_element` copy the
   array + index into scratch words (LDE/STE read ref at B, index at
-  B + 1) and STE's element too; `Select.step` operands are
+  B + 1); STE's element of one leaf is read from its value's own slots, the leaves of
+  any other copied after the index; `Select.step` operands are
   `second` values: `Result_word n` (result's word n) or `Scratch n`
   (scratch word n), so a step may name scratch as A. An element of no
   word (unit) has A = `Immediate 0` (admission wants it). An element

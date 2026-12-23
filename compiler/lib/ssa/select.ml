@@ -979,15 +979,23 @@ let leaf ~exchanged layout (computation : Core_ir.computation) =
         }
   | Write_element { array; index; value } ->
       (* STE reads the reference at B, the index at B + 1 and the element
-         where A points: loaded in that order, the reference and the index
-         one word each, the element starts at scratch offset 2. *)
+         where A points: the reference and the index are loaded in that
+         order, one word each.  An element of one leaf is read from its
+         value's own slots; the leaves of any other are loaded side by
+         side after the index. *)
       let at = load scratch array in
       ignore (load scratch index);
+      let element =
+        match value with
+        | [ leaf ] -> from_slot scratch leaf 0
+        | [] | _ :: _ :: _ ->
+            let first = scratch.words in
+            List.iter (fun leaf -> ignore (load scratch leaf)) value;
+            Scratch first
+      in
       (* An element of no word is read from nowhere, and admission wants
          the A that STE then does not use to be 0. *)
-      let element = scratch.words in
-      List.iter (fun leaf -> ignore (load scratch leaf)) value;
-      let a = if element_words layout array = 0 then Immediate 0 else Scratch element in
+      let a = if element_words layout array = 0 then Immediate 0 else element in
       Selected
         {
           nothing with
