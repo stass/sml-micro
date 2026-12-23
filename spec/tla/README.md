@@ -610,24 +610,21 @@ step as the end of its abort.
 ### Findings
 
 The two claims hold: quiet replaces the identity of a transfer, and a reset can
-be started and forgotten. They need what design sections 13 and 14 do not say
-yet, each shown by the broken configuration named; tracker
-`device_design_after_model` has the proposals.
+be started and forgotten. They need the following, which design sections 13 and
+14 state; the broken configuration named shows what happens without it.
 
-- **Quiet of every device is not quiet of the storage.** A host that keeps the
-  storage "until every device reports quiet" can use it again under native
-  code's transfer (`reuse_native`). It must also wait for the context that
+- **Quiet of every device is not quiet of the storage.** A host that waits for
+  the devices alone can use the storage again under native code's transfer
+  (`reuse_native`), so it waits for the units. It must also wait for the context that
   published quiet to set its flag (`reuse_signal`) and for an expiry not yet
   handled (`reuse_expiry`), which a handler cannot publish of itself.
 - **A change that the program makes itself** (`own_change_awaited`). A start
   refused inside a callback on the same device, or because an outcome is not
-  taken, is useful once the program closes or takes. The rule of a watch says
-  that such a change owes an attempt; its list of changes does not have it. The
-  passing configurations take the program to know what it did.
-- **A failure behind a reset** (`drain_failure_kept`) falls between two rules:
-  the reset that would discard it has passed, and "unavailable" would hold the
-  next holder to bytes that were not its own.
+  taken, is useful once the program closes or takes. No signal is owed for it: the
+  program knows what it did and tries again itself.
+- **A failure behind a reset** (`drain_failure_kept`) ends the drain and leaves
+  the device usable: the reset that would discard the failure has passed, and an
+  unavailable device would hold the next holder to bytes that were not its own.
 - **One report for each start** (`reports_twice`) and **a look at the deadline by
   the timer's handler** (`expiry_trusted`) are obligations of a bus driver and
-  of the unit that the design does not state. Without them, quiet does not
-  replace identities.
+  of the unit. Without them, quiet does not replace identities.

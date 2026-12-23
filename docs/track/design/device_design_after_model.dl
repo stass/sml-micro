@@ -51,4 +51,5 @@ item(id: :device_design_after_model, title: "Design 13 and 14: what the ownershi
     Beside these, design 12 ("Failure and supervision") still lists "the expiry of a scope it holds"
     among the ways a process ends, and design 13 gives a scope no deadline.
     """).
+  closed(as: :done, note: "Every repair is taken as recommended: design 13 states quiet of a unit, the watch's rule for a change the program makes itself, a failure while a reset drains, one report for each start and the look at the deadline; design 14 the host's wait and the health report's row; design 12 lists no expiry.").
 }

@@ -26,6 +26,8 @@ An operation that takes time, such as an exchange on a bus, is a start and a tak
 - **The answer**: its outcome, a reply or an error, kept by the device until the program takes it or its holder ends. Where the unit has a timer, `Timeout` is an answer, made within the board's bound from acceptance, the wait for the turn included, whether or not the hardware responds. It says the outcome is unknown, never that nothing happened, and an operation timed out while it waited never starts. A host's system call has no timer (section 21).
 - **Quiet**: nothing of it can still act: no DMA, no handler in progress, no late confirmation of an abort, no port thread. Until then the unit starts nothing the old work could touch, on the same device or on another that shares state with it. A taken `Timeout` makes nothing quiet.
 
+A **unit is quiet** when every operation of every client of it is quiet, native code's included, no expiry of its timer is set or left to handle, and no context of its driver is still in its storage, which is the port's to establish, as it is for the arenas (section 14).
+
 A device carries one operation at a time, as does a file handle (section 21): a start answers `Busy` until the last one is taken and quiet. That rule replaces request slots, transfer records and identities: nothing new starts where something old can still arrive. A stream has no long operation: `Stream.send` is accepted once its bytes are in the writer's room, and answers `Busy` while there is none.
 
 ### The surface
@@ -105,8 +107,8 @@ A lent span exists only inside a **scoped call**, which the compiler lowers to t
 A device has one watch, a registration of section 12, which `Process.cancel` ends; a second takes the first's slot. Its message asks the program to **attempt** its operation, by one rule, stated for the program:
 
 - installing a watch owes an attempt, so that what came earlier is not missed;
-- a change that can make an unsuccessful attempt useful owes one: input, a loss, an end, an outcome, quiet, and room, also after a send that found some room but too little for its frame;
-- taking input while more remains owes one, the report of a loss being input;
+- a change that the program does not make itself and that can make an unsuccessful attempt useful owes one: input, a loss, an end, an outcome, quiet, and room, also after a send that found some room but too little for its frame;
+- a program's own close or take owes none: a start refused because a callback on the same device was open, or its last outcome not taken, is the program's to try again behind it. Taking input while more remains is the one exception and owes one; the report of a loss counts as input;
 - owed attempts merge into one message;
 - an attempt that takes nothing owes none by itself, so an incomplete frame causes no spinning.
 
@@ -118,15 +120,16 @@ A driver signals, from any of its contexts, by setting its device's ready flag o
 
 The board states an **end policy** for each device, from those its kind lists: a pin `off`, `on` or `hold`; a writer `drain` or `drop`; a transaction `cancel`.
 
-**A holder ends in one transition, its device's `reset`**, whatever ended it. In that call, which returns nothing, the driver abandons a span still lent, discards what the holder had not taken (input, an outcome, the count of a loss, a writer's failure) and starts the end policy. The device then answers `Busy` until it is quiet and the policy is carried out, and signals. A reset during a reset, when a holder ends twice quickly, discards nothing new and cancels or closes nothing twice.
+**A holder ends in one transition, its device's `reset`**, whatever ended it. In that call, which returns nothing, the driver abandons a span still lent, discards what the holder had not taken (input, an outcome, the count of a loss, a writer's failure) and starts the end policy. The device then answers `Busy` until it is quiet and the policy has ended, and signals. A reset during a reset, when a holder ends twice quickly, discards nothing new and cancels or closes nothing twice.
 
-**The engine starts each reset and forgets it.** The start is mandatory work (section 11): one bounded call for each device of each ended incarnation, scope open or not. The engine tracks, joins and continues none: a restart waits for no driver, and the new holder meets `Busy` and is told by its watch. One function of a driver reads a device's state without changing it (usable, busy, unavailable and why), for the health report and for a host that gives up its engine.
+**The engine starts each reset and forgets it.** The start is mandatory work (section 11): one bounded call for each device of each ended incarnation, scope open or not. The engine tracks, joins and continues none: a restart waits for no driver, and the new holder meets `Busy` and is told by its watch. A driver tells, without changing anything, a device's state (usable, busy, unavailable and why) for the health report, and whether its unit is quiet for a host that gives up its engine.
 
 | What fails or ends | What happens |
 |---|---|
 | A writer's accepted bytes fail | The writer is unavailable to its holder. The reset after that holder's end discards the unsent bytes and the failure, and the next holder's send tries the hardware again |
-| A device cannot become quiet or carry out its policy | It is unavailable, with every device the stuck work could touch: operations say so, the health report says why, and the host recovers |
-| The engine ends, however it does | The host calls each reset in the engine's place and keeps the devices' table, storage and native resources until every device reports quiet (section 14) |
+| An end policy fails, as when accepted bytes fail while a reset drains them | The policy ends there and the device is quiet and usable: the next holder is not held to what was not its own, and the health report has the failure |
+| A device cannot become quiet | It is unavailable, with every device the stuck work could touch: operations say so, the health report says why, and the host recovers |
+| The engine ends, however it does | The host calls each reset in the engine's place, starts no more native work on the units, and keeps the devices' table, storage and native resources until every unit is quiet (section 14) |
 
 **Promised:** when the holder ends and the host goes on giving the engine opportunities (section 11), the reset of each of its devices is started, whatever fuel the app has. **Not promised:** anything for a program that is alive but stuck, which the health report shows and the host ends by stopping the app; anything from a host that stops calling the engine; a time by which a policy completes; that `hold` is safe. An output that must be off within a physical deadline needs protection outside the engine.
 
@@ -134,7 +137,7 @@ The board states an **end policy** for each device, from those its kind lists: a
 
 A driver implements a unit and fills the generated table of each kind the unit offers. A kind's declaration states its operations, each with its form, scalar arguments, errors and price, the end policies a board may choose from, and the **identity** that two devices of one unit never share, such as an I2C address: all that a device's operations and its reset act on.
 
-**The transaction unit.** The rules of a long operation are one state machine, and the runtime has it once, in portable C that touches no register and reads no clock: a slot for each client of a bus, holding the turn, the outcome, quiet, the timeout's deadline and the reset. A bus driver supplies a start of the operation whose turn has come, an abort, and a report from its handler that the hardware finished or confirmed the abort; the port supplies the timer. A new bus's driver is then register code, and the ownership model describes one unit, not each driver's version of it. A stream's driver keeps its own storage and meets the contract directly:
+**The transaction unit.** The rules of a long operation are one state machine, and the runtime has it once, in portable C that touches no register and reads no clock: a slot for each client of a bus, holding the turn, the outcome, quiet and the timeout's deadline. A reset is no state of its own there: what it leaves at the hardware is what a taken `Timeout` leaves. A bus driver supplies a start of the operation whose turn has come, an abort, and **one report for each start**, from its handler, whether the transfer finished, failed or was aborted. The port supplies the timer, whose handler hands the unit the time, and the unit compares it with the deadline of the operation it finds, since an expiry can be left from an earlier one. A new bus's driver is then register code, and the ownership model describes one unit, not each driver's version of it. A stream's driver keeps its own storage and meets the contract directly:
 
 1. The engine calls a driver only through a table, on the engine thread, one call at a time. A driver never calls the engine.
 2. A function never waits. Every whole step, the crossing included, fits its price at its board's R (section 16) whatever the driver answers.
@@ -163,7 +166,7 @@ A trace records both tables by identification, the bindings, and every answer of
 | A physical thing has one holder, unless a unit multiplexes or policy shares a directory | Bindings name devices of the trusted table and are counted before any image is read; the board build refuses aliases | Taking the device from the image | Two apps bound to one device, and two board entries on one line, are refused |
 | A process reaches only its devices, each as its kind | A device word is a position among its process's devices, and each crossing compares the kind | Trusting the word's type | Hand-assembled images: a word past the devices, and one of another kind, fault |
 | No address of a process or an arena reaches a driver | No form carries one | A form with a `bytes` argument | A check on the generated signatures |
-| Old work never changes new storage or another device's operation | Nothing starts where an operation not yet quiet could touch it | A unit freed at its timeout | The ownership model |
+| Old work never changes new storage or another device's operation | Nothing starts where an operation not yet quiet could touch it | A unit freed at its timeout; a second report for one start; an expiry taken without a look at the deadline | The ownership model |
 | Nothing of a holder reaches the next, and no span stays lent | Every device of an ended holder is reset, scope open or not, and answers `Busy` until quiet | A reset only where a scope was open | The model: an end inside nested callbacks and inside a build, the engine given up, a restart while a reset is at work |
 | No wakeup is lost, and none spins | The rule of a watch; a publication is read after the clearing or leaves the flag set | A count for the flag; an attempt owed while bytes merely remain | The model; the conformance cases |
 | A paused callback holds no unit | A unit is taken at acceptance | Reserving the bus at an opening | The model |
