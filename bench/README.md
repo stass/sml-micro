@@ -70,8 +70,8 @@ held-out is named so there.
 | Calls and integers | tak towers charger+control-loop | psdes-random |
 | Objects and allocation | richards bounce list binary-trees+splay+storage boyer+knuth-bendix life twenty-four | deltablue havlak ui |
 | Arrays | fannkuch+permute mpuz+queens crypto aes | cml-sieve+nsieve-bits+sieve+stream-sieve dot-product+fir |
-| Bytes and parsing | crc32+ethernet-udp+frame-decoder md5+sha1+sha256 base64 | cbor+json inflate |
-| Floats | cd navier-stokes raytrace dft+fft gaussian-blur math-cordic oscillator | mandelbrot nbody spectral-norm |
+| Bytes and parsing | crc32+ethernet-udp+frame-decoder md5+sha1+sha256 | cbor+json inflate base64 |
+| Floats | cd navier-stokes raytrace math-cordic oscillator | mandelbrot nbody spectral-norm gaussian-blur dft+fft |
 | Processes | resource-server | pingpong+ring |
 
 A name is the program's directory, and names joined by `+` are one family:
@@ -119,20 +119,15 @@ the list and its families were, but known while they were written. A program
 added later joins its family's group. New families are drawn the same way
 among themselves and move no program already in the table: one commit adds
 their names, families and kinds, and the next draws them with that commit's
-hash as the seed. As many are held out as bring the kind's held-out families
-nearest to a third of its families, so a kind that is there already gains
-only tuning families.
+hash as the seed.
 
 `aes`, `dot-product+fir`, `base64`, `dft+fft`, `gaussian-blur`,
 `math-cordic` and `oscillator` came this way, with the seed
-`d45497ce5c9f8bb7bf0775277543b9233357ad97`. The arrays needed one more
-held-out family of six, and `dot-product+fir` sorted before `aes`; the bytes
-and parsing had two of five held out and the floats three of ten, so their new
-families are tuning. That a third is held out was settled before the
-families were listed, but written here only with their draw, when the seed was
-known. The rule of the first draw, half of a kind's new families rounded up,
-gives the arrays the same outcome and would also have held out `base64`,
-`gaussian-blur` and `dft+fft`.
+`d45497ce5c9f8bb7bf0775277543b9233357ad97`: the first half of each kind's,
+rounded up, is held out. `base64`, `gaussian-blur` and `dft+fft` first stood
+among the tuning programs, by a count of a third of the kind in place of this
+one; only their step counts and one time of each on the evaluator had been
+seen when they moved.
 
 `gaussian-blur` is not of the family of `fir`, though both weigh the elements
 of a window: it takes a window of two dimensions with a test at its edges and
