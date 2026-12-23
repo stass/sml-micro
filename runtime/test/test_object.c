@@ -73,6 +73,7 @@ enum {
 	WORDS,					/* array of one scalar slot */
 	TEXT,					/* vector of BYTES */
 	UNITS_16,				/* vector of HALVES */
+	REFS,					/* array of one reference */
 	SHAPES_END
 };
 
@@ -133,7 +134,9 @@ struct fixture {
 	const smlm_code_t	*code;
 	smlm_objects_t		*objects;
 	uint8_t			*scratch;
-	uint8_t			 shapes[144];
+	/* Its head, an entry for each shape and the three bitmap words. */
+	uint8_t			 shapes[SMLM_IMAGE_SHAPE_HEAD_SIZE +
+	    8 * (SHAPES_END - PAIR) + 3 * 4];
 	/* At a word's address: a near space of the object memory. */
 	_Alignas(uint32_t) uint8_t constants[CONSTANT_WORDS * 4];
 	/* The section again from byte 1 on, which is no word's address. */
@@ -177,7 +180,8 @@ put_entry(uint8_t *at, smlm_image_shape_kind_t kind, uint32_t width,
 /*
  * The table: every shape reads bitmap word 0, whose bit 1 is set, so
  * PAIR's second word and the second slot of RUN's element are references;
- * SPAN and SPAN_PAST also read word 1, which is clear.
+ * SPAN and SPAN_PAST also read word 1, which is clear, and REFS reads word 2,
+ * whose bit 0 is set.
  * Returns the bytes of the section.
  */
 static size_t
@@ -204,8 +208,13 @@ shape_section(uint8_t *s)
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_ARRAY, 0, 1, 0);
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_VECTOR, 0, 0, BYTES);
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_VECTOR, 0, 0, HALVES);
+	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_ARRAY, 0, 1, 0);
+	put_le(s + at, field(SMLM_IMAGE_WORD_FIELD_KIND,
+	    SMLM_IMAGE_SHAPE_KIND_ARRAY) |
+	    field(SMLM_IMAGE_WORD_FIELD_BITMAP_INDEX, 2));
 	put_le(s + (at += 8), 1u << 1);
 	put_le(s + (at += 4), 0);
+	put_le(s + (at += 4), 1u << 0);
 	return (at + 4);
 }
 
@@ -2456,15 +2465,18 @@ test_step_element_run(smlm_unit_t *unit)
 	emit_li(&p, 2, 1);
 	emit_word(&p, SMLM_ISA_OPCODE_STE, 10, 1);
 	emit_unit(&p, FIVE);
+	emit_unit(&p, 2);
 	emit_li(&p, 7, 2);
 	emit_li(&p, 6, FIRST_REF);
 	emit_word(&p, SMLM_ISA_OPCODE_LDE, 1, 1);
 	emit_unit(&p, FIVE);
-	/* LDE r20,r6,FIVE under the prefix: A 20, B 6. */
+	emit_unit(&p, 2);
+	/* LDE r20,r6,FIVE,r7 under the prefix: A 20, B 6. */
 	emit_unit(&p, isa_field(SMLM_ISA_WORD_FIELD_OP, SMLM_ISA_WIDE_PREFIX) |
 	    isa_field(SMLM_ISA_WORD_FIELD_A, 1));
 	emit_word(&p, SMLM_ISA_OPCODE_LDE, 4, 6);
 	emit_unit(&p, FIVE);
+	emit_unit(&p, 7);
 	f = step_fixture(unit, &p);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, FIVE, 3, fill, 5, &run) > 0 &&
 	    smlm_object_word(&run) == FIRST_REF);
@@ -2478,10 +2490,11 @@ test_step_element_run(smlm_unit_t *unit)
 	for (uint32_t i = 0; i < 4; i++) {
 		emit_word(&priced, SMLM_ISA_OPCODE_LDE, 0, 1);
 		emit_unit(&priced, shapes[i]);
+		emit_unit(&priced, 2);
 	}
 	f = step_fixture(unit, &priced);
 	for (uint32_t i = 0; i < 4; i++) {
-		smlm_operands_at(smlm_code_bytes(f->code), 2 * i, &o);
+		smlm_operands_at(smlm_code_bytes(f->code), 3 * i, &o);
 		SMLM_CHECK(unit, smlm_price(f->code, SMLM_ISA_OPCODE_LDE, &o) ==
 		    (uint32_t)lde.cost + slots[i]);
 	}
@@ -2508,21 +2521,27 @@ test_step_element_packed(smlm_unit_t *unit)
 	emit_li(&p, 0, 0xFF7F);
 	emit_word(&p, SMLM_ISA_OPCODE_STE, 0, 1);
 	emit_unit(&p, BYTES);
+	emit_unit(&p, 2);
 	emit_word(&p, SMLM_ISA_OPCODE_LDE, 3, 1);
 	emit_unit(&p, BYTES);
+	emit_unit(&p, 2);
 	emit_li(&p, 2, 4);
 	emit_word(&p, SMLM_ISA_OPCODE_LDE, 4, 1);
 	emit_unit(&p, BYTES);
+	emit_unit(&p, 2);
 	emit_li(&p, 6, 4 * (HEAP_AT + 4));
 	emit_li(&p, 7, 1);
 	emit_li(&p, 0, 0x1234);
 	emit_word(&p, SMLM_ISA_OPCODE_STE, 0, 6);
 	emit_unit(&p, HALVES);
+	emit_unit(&p, 7);
 	emit_word(&p, SMLM_ISA_OPCODE_LDE, 8, 6);
 	emit_unit(&p, HALVES);
+	emit_unit(&p, 7);
 	emit_li(&p, 7, 2);
 	emit_word(&p, SMLM_ISA_OPCODE_LDE, 9, 6);
 	emit_unit(&p, HALVES);
+	emit_unit(&p, 7);
 	f = step_fixture(unit, &p);
 	/* Five bytes: a count word and two payload words; three halves. */
 	SMLM_CHECK(unit,
@@ -2573,6 +2592,7 @@ enum { ELEMENT_COUNT = 3, ELEMENT_MOST = 5 };
 typedef struct element_case {
 	uint32_t	array, vector;	/* vector is 0 for none */
 	uint32_t	slots, mask;
+	bool		word;	/* by the rows of one-word elements */
 } element_case_t;
 
 typedef enum element_way {
@@ -2589,8 +2609,9 @@ check_element_access(smlm_unit_t *unit, const element_case_t *c,
 	const uint32_t first[ELEMENT_MOST] = { 0x5A5A, 0, 7, 8, 9 };
 	const uint32_t other[ELEMENT_MOST] = { 0xC3F1, 0, 17, 18, 19 };
 	const bool stores = way == STORE_TO_ARRAY;
-	const smlm_isa_opcode_t op = stores ? SMLM_ISA_OPCODE_STE :
-	    SMLM_ISA_OPCODE_LDE;
+	const smlm_isa_opcode_t op = c->word ?
+	    (stores ? SMLM_ISA_OPCODE_STEW : SMLM_ISA_OPCODE_LDEW) :
+	    (stores ? SMLM_ISA_OPCODE_STE : SMLM_ISA_OPCODE_LDE);
 	const uint32_t shape = way == LOAD_FROM_VECTOR ? c->vector : c->array;
 	const uint32_t value_at = c->slots == 0 ? 0 : stores ? FROM : TO;
 	uint32_t stack[STEP_SLOTS] = { 0 }, read[ELEMENT_MOST], price;
@@ -2606,6 +2627,7 @@ check_element_access(smlm_unit_t *unit, const element_case_t *c,
 		emit_li(&p, FROM + i, other[i]);
 	emit_word(&p, op, value_at, REF);
 	emit_unit(&p, shape);
+	emit_unit(&p, INDEX);
 	f = step_fixture(unit, &p);
 	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, c->array, ELEMENT_COUNT,
 	    first, c->slots, &object) > 0 &&
@@ -2647,9 +2669,13 @@ static void
 test_step_element_forms(smlm_unit_t *unit)
 {
 	static const element_case_t cases[] = {
-		{ WORDS, 0, 1, UINT32_MAX }, { RUN, FROZEN, 2, UINT32_MAX },
-		{ FIVE, 0, 5, UINT32_MAX }, { BYTES, TEXT, 1, 0xFF },
-		{ HALVES, UNITS_16, 1, 0xFFFF }, { UNITS, 0, 0, 0 },
+		{ WORDS, 0, 1, UINT32_MAX, false },
+		{ WORDS, 0, 1, UINT32_MAX, true },
+		{ RUN, FROZEN, 2, UINT32_MAX, false },
+		{ FIVE, 0, 5, UINT32_MAX, false },
+		{ BYTES, TEXT, 1, 0xFF, false },
+		{ HALVES, UNITS_16, 1, 0xFFFF, false },
+		{ UNITS, 0, 0, 0, false },
 	};
 
 	for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
@@ -2689,11 +2715,11 @@ fault_objects(fixture_t *f)
  * Element rows that fault with Bounds and write nothing: an index equal to
  * the count, a negative index, an index whose product with the element's
  * slots wraps to 0, an element of no slot at its count, a store into a
- * frozen array under the array's shape, a load under another array shape,
- * and a reference that names no object (null, an interior word).  Each
- * program writes 77 to slot 0, the load's destination.  The seeded fault
- * SMLM_OBJECT_SEED_NO_ELEMENT_BOUND (test/CMakeLists.txt) drops the index
- * test, which the first three cases then pass.
+ * frozen array under the array's shape, a load and a store under another
+ * array shape, and a reference that names no object (null, an interior
+ * word).  Each program writes 77 to slot 0, the load's destination.  The
+ * seeded fault SMLM_OBJECT_SEED_NO_ELEMENT_BOUND (test/CMakeLists.txt)
+ * drops the index test, which the first three cases then pass.
  */
 static void
 test_step_element_faults(smlm_unit_t *unit)
@@ -2709,6 +2735,10 @@ test_step_element_faults(smlm_unit_t *unit)
 		{ SMLM_ISA_OPCODE_LDE, UNITS, 4 * (HEAP_AT + 7), 4 },
 		{ SMLM_ISA_OPCODE_STE, RUN, 4 * (HEAP_AT + 9), 0 },
 		{ SMLM_ISA_OPCODE_LDE, FIVE, FIRST_REF, 0 },
+		{ SMLM_ISA_OPCODE_LDEW, WORDS, FIRST_REF, 0 },
+		{ SMLM_ISA_OPCODE_STEW, WORDS, FIRST_REF, 0 },
+		{ SMLM_ISA_OPCODE_LDEW, WORDS, 0, 0 },
+		{ SMLM_ISA_OPCODE_STEW, WORDS, 0, 0 },
 		{ SMLM_ISA_OPCODE_LDE, RUN, 0, 0 },
 		{ SMLM_ISA_OPCODE_LDE, RUN, FIRST_REF + 4, 0 },
 		{ SMLM_ISA_OPCODE_STE, RUN, FIRST_REF + 4, 0 },
@@ -2730,6 +2760,7 @@ test_step_element_faults(smlm_unit_t *unit)
 		emit_word(&p, SMLM_ISA_OPCODE_OR, 2, 3);
 		emit_word(&p, cases[i].op, 0, 1);
 		emit_unit(&p, cases[i].shape);
+		emit_unit(&p, 2);
 		f = step_fixture(unit, &p);
 		SMLM_CHECK(unit, fault_objects(f));
 		/* The scalar of an element looks like the header of a RUN. */
@@ -2766,12 +2797,14 @@ test_step_freeze(smlm_unit_t *unit)
 	emit_li(&p, 4, 9);
 	emit_word(&p, SMLM_ISA_OPCODE_STE, 4, 1);
 	emit_unit(&p, RUN);
+	emit_unit(&p, 2);
 	emit_word(&p, SMLM_ISA_OPCODE_FREEZE, 1, 0);
 	emit_unit(&p, FROZEN);
 	emit_word(&p, SMLM_ISA_OPCODE_LEN, 3, 1);
 	emit_unit(&p, FROZEN);
 	emit_word(&p, SMLM_ISA_OPCODE_LDE, 6, 1);
 	emit_unit(&p, FROZEN);
+	emit_unit(&p, 2);
 	f = step_fixture(unit, &p);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 2, fill, 2, &run) > 0 &&
 	    smlm_object_word(&run) == FIRST_REF);
@@ -2794,6 +2827,7 @@ test_step_freeze(smlm_unit_t *unit)
 	emit_unit(&stored, FROZEN);
 	emit_word(&stored, SMLM_ISA_OPCODE_STE, 4, 1);
 	emit_unit(&stored, RUN);
+	emit_unit(&stored, 2);
 	f = step_fixture(unit, &stored);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 2, fill, 2, &run) > 0 &&
 	    smlm_object_word(&run) == FIRST_REF);
@@ -2941,10 +2975,12 @@ test_step_constants(smlm_unit_t *unit)
 	emit_li(&p, 2, 0);
 	emit_word(&p, SMLM_ISA_OPCODE_LDE, 5, 1);
 	emit_unit(&p, FROZEN);
+	emit_unit(&p, 2);
 	emit_image_ref(&p, 7, 11);
 	emit_li(&p, 8, 2);
 	emit_word(&p, SMLM_ISA_OPCODE_LDE, 9, 7);
 	emit_unit(&p, TEXT);
+	emit_unit(&p, 8);
 	emit_li(&p, 0, 0);
 	f = step_fixture(unit, &p);
 	call = run_steps(unit, f, f->objects, stack);
@@ -2981,10 +3017,12 @@ test_step_odd_constants(smlm_unit_t *unit)
 		emit_li(&p, 2, 0);
 		emit_word(&p, SMLM_ISA_OPCODE_LDE, 7, 1);
 		emit_unit(&p, FROZEN);
+		emit_unit(&p, 2);
 		emit_image_ref(&p, 9, 11);
 		emit_li(&p, 10, 2);
 		emit_word(&p, SMLM_ISA_OPCODE_LDE, 11, 9);
 		emit_unit(&p, TEXT);
+		emit_unit(&p, 10);
 		if (bad < 3) {
 			emit_image_bytes(&p, 1, refused[bad]);
 			emit_field(&p, SMLM_ISA_OPCODE_LDF, 5, 1, PAIR, 0);
@@ -3034,6 +3072,8 @@ test_step_constant_writes_fault(smlm_unit_t *unit)
 			emit_word(&p, i == 1 ? SMLM_ISA_OPCODE_STE :
 			    SMLM_ISA_OPCODE_FREEZE, i == 1 ? 4 : 1, i == 1 ? 1 : 0);
 			emit_unit(&p, i == 1 ? RUN : FROZEN);
+			if (i == 1)
+				emit_unit(&p, 2);
 		}
 		f = step_fixture(unit, &p);
 		memcpy(constants, f->constants, sizeof(constants));
@@ -4044,6 +4084,54 @@ test_shadow_omitted_live(smlm_unit_t *unit)
 }
 
 /*
+ * An element of an array of references is a reference to the check, by either
+ * row that loads it: the map at the reservation after the load, PC 18, lists
+ * slot 8, or leaves it out and the HALT that reads it is caught.
+ */
+static void
+test_shadow_element(smlm_unit_t *unit)
+{
+	const smlm_isa_opcode_t ops[] = { SMLM_ISA_OPCODE_LDE,
+	    SMLM_ISA_OPCODE_LDEW };
+
+	for (uint32_t i = 0; i < 4; i++) {
+		const bool listed = i % 2 == 0;
+		program_t p = { .units = 0 };
+		maps_t m = { .count = 0 };
+		smlm_shadow_report_t report;
+		smlm_call_t call;
+		fixture_t *f;
+
+		emit_li(&p, 1, 7);				/* 0 */
+		emit_li(&p, 2, 0);				/* 2: null */
+		emit_reserve(&p, 3);				/* 4 */
+		emit_alloc(&p, 3, 1, PAIR);			/* 6 */
+		emit_li(&p, 4, 1);				/* 8 */
+		emit_word(&p, SMLM_ISA_OPCODE_MOV, 5, 3);	/* 10 */
+		emit_word(&p, SMLM_ISA_OPCODE_ALLOCN, 6, 4);	/* 11 */
+		emit_unit(&p, REFS);
+		emit_li(&p, 7, 0);				/* 13 */
+		emit_word(&p, ops[i / 2], 8, 6);		/* 15 */
+		emit_unit(&p, REFS);
+		emit_unit(&p, 7);
+		emit_reserve(&p, 3);				/* 18 */
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 8, 0);	/* 20 */
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 21 */
+		map_at(&m, 11, 1u << 5);
+		if (listed)
+			map_at(&m, 18, 1u << 8);
+		f = shadow_admitted(unit, &p, &m, 21, 0);
+		report = shadow_run(unit, f, &call);
+		SMLM_CHECK(unit, listed ?
+		    report.finding == SMLM_SHADOW_AGREES &&
+		    call.result == SMLM_ISA_RESULT_HALTED :
+		    report.finding == SMLM_SHADOW_OMITTED_LIVE &&
+		    report.pc == 18 && report.slot == 8);
+		release(f);
+	}
+}
+
+/*
  * A creation reads the slots its shape gives, not its B alone.  A closure
  * of no captures reads no slot: its B, which admission keeps at zero, is no
  * read, so slot 0 may hold a PAIR that the map at the reservation before
@@ -4743,8 +4831,7 @@ check_store_mid_collection(smlm_unit_t *unit, smlm_isa_opcode_t op)
 	/* Field 0, or element 0 by the index in slot 2, which stays 0. */
 	emit_word(&p, op, 0, 1);
 	emit_unit(&p, shape);
-	if (op == SMLM_ISA_OPCODE_STF)
-		emit_unit(&p, 0);
+	emit_unit(&p, op == SMLM_ISA_OPCODE_STF ? 0 : 2);
 	f = step_fixture(unit, &p);
 	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, shape, 1, &held, 1,
 	    &object) > 0 && smlm_object_word(&object) == FIRST_REF);
@@ -4763,6 +4850,7 @@ test_step_store_mid_collection(smlm_unit_t *unit)
 {
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STF);
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STE);
+	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STEW);
 }
 
 /*
@@ -5202,6 +5290,7 @@ static const smlm_unit_case_t cases[] = {
 #endif
 	SMLM_UNIT_CASE(test_shadow_agrees),
 	SMLM_UNIT_CASE(test_shadow_omitted_live),
+	SMLM_UNIT_CASE(test_shadow_element),
 	SMLM_UNIT_CASE(test_shadow_empty_payload),
 	SMLM_UNIT_CASE(test_shadow_window_widths),
 	SMLM_UNIT_CASE(test_shadow_element_input),

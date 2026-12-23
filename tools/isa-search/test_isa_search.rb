@@ -80,7 +80,7 @@ class TestIsaSearch < Minitest::Test
 
   # An operand of several slots names each of them.
   def test_slots_of_an_operand
-    listing = "0 MOV 5 1 0 0 5\n1 LDE 3 4 2 0 5\n3 FADD64 2 4 0 0 5\n4 YIELD 0 0 0 0 5\n5 LI 1 0 7 0 5\n7 RET 0 2 0 0 5\n"
+    listing = "0 MOV 5 1 0 0 5\n1 LDE 3 4 2 5 5\n4 FADD64 2 4 0 0 5\n5 YIELD 0 0 0 0 5\n6 LI 1 0 7 0 5\n8 RET 0 2 0 0 5\n"
     assert_empty ['MOV a, b; LDE c, [d a]', 'LDE a, [b c]; FADD64 [d a], [b c]', 'LI a, #; RET [b a], #'] - starts(listing).keys
   end
 

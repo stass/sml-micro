@@ -16,6 +16,7 @@ type reason = Frame_full
 type refusal = { func : Core_name.func; reason : reason }
 type coalescing = Coalesce | Keep_moves
 type additions = Add_constant | Load_constant
+type elements = Access_in_place | Copy_operands
 
 (* A slot at or above [max_frame] was needed, which is known as soon as a
    slot is fixed (pin, place_call, placement, span_moves), so no search
@@ -86,6 +87,7 @@ type cx = {
   coalescing : coalescing;
   branches : Slots_ir.branches;
   additions : additions;
+  elements : elements;
   layout : Layout.t;
   role : Ssa_ir.role;
   blocks : Ssa_ir.block array;
@@ -551,15 +553,18 @@ let exchanged cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live
   | Coalesce, Some other, { operand = first; _ } :: _ -> saves other > saves first
   | (Coalesce | Keep_moves), (Some _ | None), _ -> false
 
-(* The form [instruction]'s selection takes: a constant added in one step
+(* The form [instruction]'s selection takes: an element access with its
+   array and index copied where that is asked for; a constant added in one step
    where that is on and it can be, or else the order of a commutative
    operation's operands. *)
 let form cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_after :
     Slots_ir.form =
-  match (cx.additions, Select.added_constant instruction.operation) with
-  | Add_constant, Some _ -> Constant_added
-  | Add_constant, None | Load_constant, _ ->
-      if exchanged cx instruction selection ~live_after then Exchanged else Chosen
+  if cx.elements = Copy_operands && Select.accesses_element selection then Element_copied
+  else
+    match (cx.additions, Select.added_constant instruction.operation) with
+    | Add_constant, Some _ -> Constant_added
+    | Add_constant, None | Load_constant, _ ->
+        if exchanged cx instruction selection ~live_after then Exchanged else Chosen
 
 (* Results that one step writes together, the leaves of an element read,
    take one run of slots in leaf order, which avoids [avoid]: from [shared]'s
@@ -1314,7 +1319,7 @@ let edges (blocks : Ssa_ir.block array) =
     blocks;
   (Array.map List.rev incoming, Array.map List.rev payloads)
 
-let assign_function coalescing branches additions layout ~constructor_of (func : Ssa_ir.func) :
+let assign_function coalescing branches additions elements layout ~constructor_of (func : Ssa_ir.func) :
     Slots_ir.func =
   let blocks = Array.of_list func.blocks in
   let order = Liveness.reverse_postorder blocks in
@@ -1327,6 +1332,7 @@ let assign_function coalescing branches additions layout ~constructor_of (func :
       coalescing;
       branches;
       additions;
+      elements;
       layout;
       role = func.role;
       blocks;
@@ -1368,20 +1374,20 @@ let assign_function coalescing branches additions layout ~constructor_of (func :
 (* A place that saves a move can take a slot more than the lowest one, so a
    function whose frame is full with [Coalesce] is assigned with
    [Keep_moves]: coalescing refuses no function. *)
-let assign coalescing branches additions layout ~constructor_of func =
-  match assign_function coalescing branches additions layout ~constructor_of func with
+let assign coalescing branches additions elements layout ~constructor_of func =
+  match assign_function coalescing branches additions elements layout ~constructor_of func with
   | slots -> slots
   | exception Refused Frame_full when coalescing = Coalesce ->
-      assign_function Keep_moves branches additions layout ~constructor_of func
+      assign_function Keep_moves branches additions elements layout ~constructor_of func
 
-let program coalescing branches additions layout checked =
+let program coalescing branches additions elements layout checked =
   let ssa = Ssa_check.program checked in
   let constructor_of = Select.object_constructor ssa.objects in
   let rec each assigned (functions : Ssa_ir.func list) =
     match functions with
     | [] -> Ok { Slots_ir.functions = List.rev assigned }
     | func :: rest -> (
-        match assign coalescing branches additions layout ~constructor_of func with
+        match assign coalescing branches additions elements layout ~constructor_of func with
         | slots -> each (slots :: assigned) rest
         | exception Refused reason -> Error { func = func.name; reason })
   in

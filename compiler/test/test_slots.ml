@@ -51,14 +51,15 @@ let fused_exn branches layout checked =
 (* The slots of [checked] with a test and its branch, and an added constant,
    each a sequence. *)
 let slots_of coalescing layout checked =
-  Slots.program coalescing Compare_then_branch Load_constant layout checked
+  Slots.program coalescing Compare_then_branch Load_constant Copy_operands layout checked
 
-(* The slots of [text], checked. *)
+(* The slots of [text], checked.  An element access copies its array and index
+   by default, so that the tests of a run have one. *)
 let assigned_exn ?basis ?(coalescing = Slots.Coalesce)
-    ?(branches = Slots_ir.Compare_then_branch) ?(additions = Slots.Load_constant) text =
+    ?(branches = Slots_ir.Compare_then_branch) ?(additions = Slots.Load_constant) ?(elements = Slots.Copy_operands) text =
   let layout, checked = compiled_exn ?basis text in
   let checked = fused_exn branches layout checked in
-  match Slots.program coalescing branches additions layout checked with
+  match Slots.program coalescing branches additions elements layout checked with
   | Error refusal -> Alcotest.fail (Slots.describe refusal)
   | Ok slots -> (
       match Slots_check.check layout checked slots with
@@ -440,7 +441,7 @@ let calls_text count =
 let words_to_refuse count =
   let layout, checked = compiled_exn (calls_text count) in
   let before = Gc.minor_words () in
-  match Slots.program Coalesce Compare_then_branch Add_constant layout checked with
+  match Slots.program Coalesce Compare_then_branch Add_constant Copy_operands layout checked with
   | Ok _ -> Alcotest.fail "a frame of more values than its slots is assigned"
   | Error { reason = Frame_full; func = _ } -> Gc.minor_words () -. before
 
@@ -956,8 +957,8 @@ let read_two_text =
    fun main () = let val a = Array.array (3, 0) in f (1, a, ref a, 0) + f (2, a, ref a, 0) end\n"
 
 (* Two arrays loaded one after the other and read in one loop at two
-   indexes: what is made after the first array leaves the slot beside it to
-   its index, and each index takes the slot beside its array. *)
+   indexes.  The copies are the off switch's, whose runs no slot is kept free
+   for, so one index alone finds the slot beside its array. *)
 let two_arrays_text =
   "fun f (n : int, p : int array ref, q : int array ref, u : int, v : int, w : int) =\n\
   \  let val a = !p val m = n * w val b = !q\n\
@@ -967,6 +968,23 @@ let two_arrays_text =
   \  in go (u, v, 0) end\n\
    fun main () =\n\
   \  let val a = Array.array (3, 0) in f (2, ref a, ref a, 0, 0, 1) + f (1, ref a, ref a, 0, 0, 1) end\n"
+
+(* Two element accesses of one array, read where they lie, save every copy: the
+   array and two indexes, as the second copy of the array is one that the
+   first run left in its slot. *)
+let element_operands_in_place () =
+  let moves elements =
+    let _, _, slots = assigned_exn ~basis:true ~elements (read_twice "") in
+    let count = ref 0 in
+    let counted moves scratch =
+      count := !count + List.length (List.filter (fun move -> not (is_load move)) moves);
+      (moves, scratch)
+    in
+    List.iter (fun func -> ignore (change_scratch counted func)) slots.functions;
+    !count
+  in
+  Alcotest.(check int) "the copies that an access in its place saves" 3
+    (moves Copy_operands - moves Access_in_place)
 
 let operands_in_their_run () =
   let copied coalescing text =
@@ -986,7 +1004,7 @@ let operands_in_their_run () =
       ("read twice", read_twice "", 4, 3);
       ("read twice with a call between", read_twice "val k = k + g i", 4, 4);
       ("read twice with a collection between", read_twice "val r = ref x val x = !r", 4, 4);
-      ("two arrays in a loop", two_arrays_text, 6, 4);
+      ("two arrays in a loop", two_arrays_text, 6, 5);
     ]
 
 (* The frame of [f] is near the bound with every move kept, and room for a
@@ -1851,6 +1869,7 @@ let () =
             non_commutative_constant;
           Alcotest.test_case "a constant operand of an addition" `Quick commutative_constant;
           Alcotest.test_case "a loop's increment in place" `Quick increment_in_place;
+          Alcotest.test_case "an element's operands in place" `Quick element_operands_in_place;
           Alcotest.test_case "an element's operands in their run" `Quick operands_in_their_run;
           Alcotest.test_case "a frame too full for a run's room" `Quick full_frame_kept;
           Alcotest.test_case "a payload in its subject's words" `Quick payload_in_place;

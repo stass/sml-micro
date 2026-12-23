@@ -15,8 +15,10 @@ item(id: :element_bulk_copy, title: "A copy of a run of elements between vectors
     valid throughout, as an array of zeros is; the price by words and the poll between chunks; and
     whether Array.copy of an array onto itself needs a direction. The runs are short, so a step
     that costs more to start than a few element copies gains nothing there.
-    The cheaper cut comes first: three of the 8 steps are moves into scratch words
-    (element_scratch_copies).
+    These counts are of the time when LDE and STE read the array and the index from neighboring
+    slots. Reading the index from any slot took 414720 steps from splay, which runs 1971858 now
+    (records:measurements/2026-12-23-operand-forms.md@c4349ee), and Vector.concat takes 5 steps an element. The
+    others want a new count.
     """).
   idea(name: :splay_with_bulk_copy, claim: "With a bulk copy step in Vector.concat's body splay takes under 1.1 million steps and its cycles on a board fall by more than a third; settled by the step in a scratch build and splay timed on a board before and after", verdict: :untested, evidence: "").
 }

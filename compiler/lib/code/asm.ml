@@ -168,9 +168,9 @@ let signed text =
    the answer. *)
 let spelled_value (operand : Instruction.operand) text =
   match operand with
-  | Slot_a | Slot_b when String.starts_with ~prefix:"r" text ->
+  | Slot_a | Slot_b | Index_slot when String.starts_with ~prefix:"r" text ->
     decimal (after_first text)
-  | Slot_a | Slot_b -> Malformed
+  | Slot_a | Slot_b | Index_slot -> Malformed
   | Immediate | Constant | Function | Shape | Descriptor | Word_index | Width | Displacement ->
     decimal text
   | Delta -> signed text
@@ -190,14 +190,14 @@ let with_written found (operand : Instruction.operand) written =
   | Slot_a -> { found with a = written }
   | Slot_b | Immediate -> { found with b = written }
   | Constant | Delta | Function | Shape | Descriptor | Width -> { found with imm = written }
-  | Word_index | Displacement -> { found with index = written }
+  | Word_index | Index_slot | Displacement -> { found with index = written }
 
 let written_of found (operand : Instruction.operand) =
   match operand with
   | Slot_a -> found.a
   | Slot_b | Immediate -> found.b
   | Constant | Delta | Function | Shape | Descriptor | Width -> found.imm
-  | Word_index | Displacement -> found.index
+  | Word_index | Index_slot | Displacement -> found.index
 
 (* Before every operand but the first: a comma. *)
 let after_separator operand tokens ~end_of_line =
@@ -313,7 +313,7 @@ let operand_description operand =
       (Dis.operand_text operand high)
   in
   match (operand : Instruction.operand) with
-  | Slot_a | Slot_b -> "a slot, " ^ span
+  | Slot_a | Slot_b | Index_slot -> "a slot, " ^ span
   | Immediate -> "a number, " ^ span
   | Constant -> "a constant, " ^ span
   | Delta -> "a delta with its sign, " ^ span

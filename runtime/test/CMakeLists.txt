@@ -627,6 +627,8 @@ foreach(seed_case IN ITEMS
     "admission|no_payload_rule|test_admission|test_vectors|allocation_payload_past_frame"
     "admission|no_length_slot|test_admission|test_vectors|computed_allocation_past_frame"
     "admission|no_element_rule|test_admission|test_vectors|elements_value_past_frame"
+    "admission|no_index_rule|test_admission|test_vectors|elements_index_past_frame"
+    "admission|any_word_element|test_admission|test_vectors|word_elements_packed"
     "admission|row_price|test_object|test_step_alloc_price|test_object\.c:[0-9]+"
     "object|any_owner|test_object|test_step_alloc_other_owner|test_object\.c:[0-9]+"
     "object|no_load_bound|test_object|test_load_past_size|test_object\.c:[0-9]+"

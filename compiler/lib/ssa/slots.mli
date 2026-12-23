@@ -37,12 +37,17 @@ type coalescing = Coalesce | Keep_moves
     constant's load and the operation. *)
 type additions = Add_constant | Load_constant
 
+(** Whether an element access reads its array and its index from their own
+    slots, or from copies side by side in scratch words. *)
+type elements = Access_in_place | Copy_operands
+
 (** The most slots a frame holds. *)
 val max_frame : int
 
-(** [program coalescing branches additions layout checked] is the slots of every
+(** [program coalescing branches additions elements layout checked] is the slots of every
     function of [checked], its switches' tests of keys selected as [branches] says
-    and its additions of constants as [additions] does,
+    and its additions of constants as [additions] does and its element accesses
+    as [elements] does,
     or the first function, in program order, that would need a slot at or
     above [max_frame] or holds what selection does not compile.  A call, a return or a tail call over the 12-word limits
     of the VM, which lowering refuses at each declaration, stops as an
@@ -51,6 +56,7 @@ val program :
   coalescing ->
   Slots_ir.branches ->
   additions ->
+  elements ->
   Layout.t -> Ssa_check.t -> (Slots_ir.program, refusal) result
 
 (** [describe refusal] is the diagnostic, naming the function or the

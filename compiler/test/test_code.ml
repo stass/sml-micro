@@ -251,13 +251,21 @@ let wide_programs () =
       [ 0xB001; 0xFFFE; 0xFF10; 0xB141; 0x0000; 0xB20F; 0x0000; 0xFF0F;
         0xB30F; 0xFFFD; 0xFF10; 0xB345; 0x0002; 0xB410; 0xFFFF; 0xFF01;
         0xB400; 0x7FFF; 0x0700 ];
-  (* Element loads and stores, as spec/isa's elements case writes them: two
-     units, the word and an array or vector shape ID; three under a prefix. *)
+  (* Element loads and stores, as spec/isa's elements case writes them: three
+     units, the word, an array or vector shape ID and the slot of the index;
+     four under a prefix. *)
   check_program ~name:"elements"
-    ~text:"LDE r3,r4,4\nSTE r3,r4,4\nLDE r3,r0,5\nLDE r0,r4,7\nLDE r17,r18,4\nHALT r0\n"
+    ~text:"LDE r3,r4,4,r5\nSTE r3,r4,4,r5\nLDE r3,r0,5,r1\nLDE r0,r4,7,r5\nLDE r17,r18,4,r19\nHALT r0\n"
     ~units:
-      [ 0x3834; 0x0004; 0x3934; 0x0004; 0x3830; 0x0005; 0x3804; 0x0007;
-        0xFF11; 0x3812; 0x0004; 0x0700 ];
+      [ 0x3834; 0x0004; 0x0005; 0x3934; 0x0004; 0x0005; 0x3830; 0x0005; 0x0001; 0x3804; 0x0007;
+        0x0005; 0xFF11; 0x3812; 0x0004; 0x0013; 0x0700 ];
+  (* Element loads and stores of one word, as spec/isa's word_elements case
+     writes them: the units of an element row. *)
+  check_program ~name:"word elements"
+    ~text:"LDEW r3,r0,4,r5\nLDEW r5,r1,5,r2\nSTEW r3,r0,4,r5\nLDEW r19,r18,4,r17\nHALT r0\n"
+    ~units:
+      [ 0x3D30; 0x0004; 0x0005; 0x3D51; 0x0005; 0x0002; 0x3E30; 0x0004; 0x0005;
+        0xFF11; 0x3D32; 0x0004; 0x0011; 0x0700 ];
   (* The freeze, as spec/isa's freeze case writes it: two units, the word
      and the vector shape ID; three under a prefix, which widens only A. *)
   check_program ~name:"freeze" ~text:"FREEZE r2,5\nFREEZE r17,5\nHALT r0\n"
@@ -274,7 +282,7 @@ let sample_values (operand : Instruction.operand) =
   | Function -> [ 0; 1; 65535 ]
   | Shape -> [ 0; 4; 65535 ]
   | Descriptor -> [ 0; 1; 65535 ]
-  | Word_index -> [ 0; 1; 65535 ]
+  | Word_index | Index_slot -> [ 0; 1; 65535 ]
   | Width -> [ 1; 8; 32; 33; 64 ]
   | Displacement -> [ 0; 1; 1023 ]
 
@@ -354,7 +362,7 @@ let leading_units_table () =
   let add opcode a b =
     let assignment =
       [ (Instruction.Slot_a, a); (Slot_b, b); (Immediate, b); (Constant, 0);
-        (Delta, 0); (Function, 0); (Shape, 0); (Descriptor, 0); (Word_index, 0); (Width, 1);
+        (Delta, 0); (Function, 0); (Shape, 0); (Descriptor, 0); (Word_index, 0); (Index_slot, 0); (Width, 1);
         (Displacement, 0) ]
     in
     match Instruction.make opcode (fun operand -> List.assoc operand assignment) with
@@ -519,7 +527,7 @@ let bound_values (operand : Instruction.operand) =
   let { Instruction.low; high } = Instruction.range operand in
   match operand with
   | Slot_a | Slot_b | Immediate -> List.init (high - low + 1) (fun i -> low + i)
-  | Constant | Delta | Function | Shape | Descriptor | Word_index | Width | Displacement ->
+  | Constant | Delta | Function | Shape | Descriptor | Word_index | Index_slot | Width | Displacement ->
     [ low; high ]
 
 let check_line_fits ~per_unit_limit t =

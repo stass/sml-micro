@@ -31,6 +31,11 @@ type second =
           and the trailing unit holds the window, [width] bits at
           [displacement] bits past the offset *)
 
+  | Element_at of { indexed : second; index : second }
+      (** for [LDE] and [STE]: B reads the slot of the array or the vector,
+          and the trailing slot is the index's; each is a [Value] or a
+          [Scratch] *)
+
 (** One step: [a] is where its A field points, the result's place at a
     word ([Result_word]), the scratch words ([Scratch]) or the slots of a
     value a step only reads ([Value]). *)
@@ -95,13 +100,13 @@ type message = { descriptor : int; taken : int }
     the element, so no element starts as a reference.  A freeze's one part
     is the array's reference, and its one step is FREEZE on the result's
     first word under the vector's shape, which changes the object's shape
-    in place: the reference is the vector's.  An element read copies the
-    object and the index into two scratch words, which LDE reads as B and
-    B + 1, and writes the element at the result's place, the defined
+    in place: the reference is the vector's.  An element read or write
+    takes the object and the index each from its own slot, a constant one
+    from a scratch word ([Element_at]).  A read writes the element at the result's place, the defined
     leaves one run in leaf order (an element of no word is written
-    nowhere: LDE's A is the immediate 0).  An element write copies the
-    array, the index and the element into the scratch words, which STE
-    reads, and defines nothing.  A length is LEN from the object's own
+    nowhere: LDE's A is the immediate 0).  A write copies the
+    element's leaves into the scratch words where they are several, and
+    defines nothing.  A length is LEN from the object's own
     slot into the result.
 
     A window load copies the owner and the offset into two scratch words,
@@ -153,7 +158,11 @@ type selection =
     one.  In the form [Constant_added], which only an operation with an
     [added_constant] has, a checked addition or subtraction of a constant
     has no part and no scratch word: its first step is ADDOI, from its
-    source's own slot to the result's, then its type's width step. *)
+    source's own slot to the result's, then its type's width step.  In the
+    form [Element_copied] an element access reads its object and its index
+    from two scratch words, by LDE or STE whatever the element is; in
+    the others LDEW and STEW take an element that is one word and not
+    packed. *)
 val computation : ?form:Slots_ir.form -> Layout.t -> Ssa_ir.operation -> selection
 
 (** The operator, type and two operands of an infix operation; [None] for
@@ -164,6 +173,10 @@ val infix :
 
 (** [source] plus [constant] at the type [integer]. *)
 type addition = { source : Core_name.var; constant : int; integer : Types.integer }
+
+val accesses_element : t -> bool
+(** Whether a step reads or writes an element: what the form
+    [Element_copied] is for. *)
 
 (** The checked addition ADDOI makes of [operation]: of a value and a
     constant at a signed one-word type, a subtraction adding its negated

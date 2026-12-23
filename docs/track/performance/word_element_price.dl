@@ -1,0 +1,8 @@
+item(id: :word_element_price, title: "The price of LDEW and STEW rests on the general rows, not on a measurement of their own", severity: :low) {
+  body(text: """
+    LDEW and STEW cost 3, what LDE and STE charge for the same element, and do less work a step than
+    they do, so their cycles a unit are expected under those of the general rows. Their worst step
+    was not timed on a board (records:measurements/2026-12-23-operand-forms.md@c4349ee). The pricing rule asks for the measured one.
+    """).
+  idea(name: :worst_step_of_the_one_word_rows, claim: "The worst step of LDEW and STEW, a reference and index that fault included, takes no more cycles a unit than LDE and STE on the Alif and on the nRF54L15; the step timings of both boards settle it", verdict: :untested, evidence: "").
+}

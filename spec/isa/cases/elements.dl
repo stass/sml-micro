@@ -1,5 +1,5 @@
-# Element loads and stores: A the element's slots, B the reference and B + 1
-# the index. Function 0 loads and stores an element of three slots whose span
+# Element loads and stores: A the element's slots, B the reference and the
+# second trailing unit the slot of the index. Function 0 loads and stores an element of three slots whose span
 # ends in the frame's last slot, loads it through the vector of that array,
 # loads and stores a packed element (one slot) and an element of no slot,
 # whose A is zero; function 1, under the prefix, loads into slots 17 to 19,
@@ -12,26 +12,34 @@ program(id: :elements, role: :test) {
   shape(id: 8, kind: :cell, words: 1).
   packed(shape: 6, width: 1).
   function(id: 0, last_slot: 5) {
-    code(at: 0,  value: 0x3834).  # LDE r3,r4,4
-    code(at: 1,  value: 0x0004).
-    code(at: 2,  value: 0x3934).  # STE r3,r4,4
-    code(at: 3,  value: 0x0004).
-    code(at: 4,  value: 0x3830).  # LDE r3,r0,5
-    code(at: 5,  value: 0x0005).
-    code(at: 6,  value: 0x3854).  # LDE r5,r4,6
-    code(at: 7,  value: 0x0006).
-    code(at: 8,  value: 0x3954).  # STE r5,r4,6
-    code(at: 9,  value: 0x0006).
-    code(at: 10, value: 0x3804).  # LDE r0,r4,7
-    code(at: 11, value: 0x0007).
-    code(at: 12, value: 0x3904).  # STE r0,r4,7
-    code(at: 13, value: 0x0007).
-    code(at: 14, value: 0x0700).  # HALT r0
+    code(at: 0, value: 0x3834).  # LDE r3,r4,4,r5
+    code(at: 1, value: 0x0004).
+    code(at: 2, value: 0x0005).
+    code(at: 3, value: 0x3934).  # STE r3,r4,4,r5
+    code(at: 4, value: 0x0004).
+    code(at: 5, value: 0x0005).
+    code(at: 6, value: 0x3830).  # LDE r3,r0,5,r1
+    code(at: 7, value: 0x0005).
+    code(at: 8, value: 0x0001).
+    code(at: 9, value: 0x3854).  # LDE r5,r4,6,r5
+    code(at: 10, value: 0x0006).
+    code(at: 11, value: 0x0005).
+    code(at: 12, value: 0x3954).  # STE r5,r4,6,r5
+    code(at: 13, value: 0x0006).
+    code(at: 14, value: 0x0005).
+    code(at: 15, value: 0x3804).  # LDE r0,r4,7,r5
+    code(at: 16, value: 0x0007).
+    code(at: 17, value: 0x0005).
+    code(at: 18, value: 0x3904).  # STE r0,r4,7,r5
+    code(at: 19, value: 0x0007).
+    code(at: 20, value: 0x0005).
+    code(at: 21, value: 0x0700).  # HALT r0
   }
   function(id: 1, last_slot: 19) {
     code(at: 0, value: 0xFF11).  # WIDE: A and B from 16
-    code(at: 1, value: 0x3812).  # LDE r17,r18,4
+    code(at: 1, value: 0x3812).  # LDE r17,r18,4,r19
     code(at: 2, value: 0x0004).
-    code(at: 3, value: 0x0700).  # HALT r0
+    code(at: 3, value: 0x0013).
+    code(at: 4, value: 0x0700).  # HALT r0
   }
 }

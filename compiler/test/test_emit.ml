@@ -30,7 +30,7 @@ let slotted ?(branches = Slots_ir.Compare_then_branch) ?(additions = Slots.Load_
     | Error failure ->
         Alcotest.fail (Ssa_check.invariant_name failure.invariant ^ ": " ^ failure.what)
   in
-  match Slots.program Coalesce branches additions layout checked with
+  match Slots.program Coalesce branches additions Access_in_place layout checked with
   | Error refusal -> Error (Slots.describe refusal)
   | Ok slots -> (
       match Slots_check.check layout checked slots with
@@ -1744,7 +1744,7 @@ let well_formed ~functions (func : Code_sections.func) =
           | Trailing_fn when instruction.imm >= functions ->
               Some (Printf.sprintf "pc %d names no function" pc)
           | Trailing_s | Trailing_fn | Trailing_k | Trailing_shape
-          | Trailing_descriptor | Trailing_field | Trailing_window | Trailing_none ->
+          | Trailing_descriptor | Trailing_field | Trailing_indexed | Trailing_window | Trailing_none ->
               None
       in
       let last_falls_through =
@@ -1873,9 +1873,9 @@ let root_maps_at_points () =
   Alcotest.(check (list point)) "the maps of main" [] (points "main")
 
 (* Vector.fromList's cost: over the whole program, one ALLOCN (the array
-   of zeros), one STE (the write in the loop over the list, run once per
+   of zeros), one STEW (the write in the loop over the list, run once per
    element), one FREEZE (which makes the array the vector in place) and no
-   LDE: no element is read, so none is copied to a second object. *)
+   LDEW: no element is read, so none is copied to a second object. *)
 let vector_from_list_counts () =
   let _, functions =
     emitted_exn ~basis:true
@@ -1895,12 +1895,12 @@ let vector_from_list_counts () =
   in
   let count opcode = List.length (List.filter (( = ) opcode) opcodes) in
   Alcotest.(check (list (pair string int)))
-    "ALLOCN, STE, FREEZE, LDE"
-    [ ("ALLOCN", 1); ("STE", 1); ("FREEZE", 1); ("LDE", 0) ]
+    "ALLOCN, STEW, FREEZE, LDEW"
+    [ ("ALLOCN", 1); ("STEW", 1); ("FREEZE", 1); ("LDEW", 0) ]
     [ ("ALLOCN", count Isa_types.Opcode_allocn);
-      ("STE", count Isa_types.Opcode_ste);
+      ("STEW", count Isa_types.Opcode_stew);
       ("FREEZE", count Isa_types.Opcode_freeze);
-      ("LDE", count Isa_types.Opcode_lde) ]
+      ("LDEW", count Isa_types.Opcode_ldew) ]
 
 (* Each opcode's count over the whole program [text] compiles to. *)
 let opcode_counts text opcodes =
@@ -1921,30 +1921,30 @@ let opcode_counts text opcodes =
     opcodes
 
 let object_opcodes =
-  [ ("ALLOCN", Isa_types.Opcode_allocn); ("STE", Isa_types.Opcode_ste);
-    ("FREEZE", Isa_types.Opcode_freeze); ("LDE", Isa_types.Opcode_lde) ]
+  [ ("ALLOCN", Isa_types.Opcode_allocn); ("STEW", Isa_types.Opcode_stew);
+    ("FREEZE", Isa_types.Opcode_freeze); ("LDEW", Isa_types.Opcode_ldew) ]
 
-(* Vector.tabulate's cost: one ALLOCN (the array of zeros), one STE (the
+(* Vector.tabulate's cost: one ALLOCN (the array of zeros), one STEW (the
    write in the loop over the indices, run once per element, after the
    ALLOCN's own write of zeros: two writes per element), one FREEZE (the
-   array made the vector in place) and no LDE: no element is read, so
+   array made the vector in place) and no LDEW: no element is read, so
    none is copied to a second object. *)
 let vector_tabulate_counts () =
   Alcotest.(check (list (pair string int)))
-    "ALLOCN, STE, FREEZE, LDE"
-    [ ("ALLOCN", 1); ("STE", 1); ("FREEZE", 1); ("LDE", 0) ]
+    "ALLOCN, STEW, FREEZE, LDEW"
+    [ ("ALLOCN", 1); ("STEW", 1); ("FREEZE", 1); ("LDEW", 0) ]
     (opcode_counts
        "fun f (x : int) = Vector.length (Vector.tabulate (x, fn i => x + i))\n\
         fun main () = f 1 + f 2\n"
        object_opcodes)
 
 (* A read of a top-level vector: the vector is built at build time into
-   the image, so the program reads it in place with one LDE per read and
+   the image, so the program reads it in place with one LDEW per read and
    allocates, writes and freezes nothing. *)
 let top_level_vector_read_counts () =
   Alcotest.(check (list (pair string int)))
-    "ALLOCN, STE, FREEZE, LDE"
-    [ ("ALLOCN", 0); ("STE", 0); ("FREEZE", 0); ("LDE", 1) ]
+    "ALLOCN, STEW, FREEZE, LDEW"
+    [ ("ALLOCN", 0); ("STEW", 0); ("FREEZE", 0); ("LDEW", 1) ]
     (opcode_counts
        "val table = Vector.tabulate (4, fn i => i * i)\n\
         fun f (x : int) = Vector.sub (table, x)\n\

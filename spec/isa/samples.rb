@@ -23,7 +23,7 @@ module IsaSamples
     add_constant allocation alu branch_operands build calls checked classes closure_calls compare_branch division division_edges edges elements enter_first faults fields freeze golden
     jump_forward_after_jmp leave_unopened
     float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret reversal shifts two wide_frame wide_ok
-    widths window yield zero_view
+    widths window word_elements yield zero_view
   ].freeze
 
   # The cases whose programs name message descriptors: the runtime judges them
@@ -301,11 +301,23 @@ module IsaSamples
     # the prefix.
     elements_bit_string: ["elements", :elements, [[:recode, 1, 0x0001]]],
     elements_cell: ["elements", :elements, [[:recode, 1, 0x0008]]],
-    elements_store_vector: ["elements", :elements, [[:recode, 3, 0x0005]]],
+    elements_store_vector: ["elements", :elements, [[:recode, 4, 0x0005]]],
     elements_value_past_frame: ["elements", :elements, [[:recode, 0, 0x3844]]],
-    elements_index_past_frame: ["elements", :elements, [[:recode, 0, 0x3835]]],
-    elements_zero_slot_a: ["elements", :elements, [[:recode, 10, 0x3814]]],
+    elements_reference_past_frame: ["elements", :elements, [[:recode, 0, 0x3836]]],
+    elements_index_past_frame: ["elements", :elements, [[:recode, 2, 0x0006]]],
+    elements_zero_slot_a: ["elements", :elements, [[:recode, 15, 0x3814]]],
     elements_wide_past_frame: ["elements", :elements, [[:recode, 1, 0x3822, 1]]],
+    word_elements_packed: ["word_elements", :word_elements, [[:recode, 1, 0x0006]]],
+    word_elements_packed_vector: ["word_elements", :word_elements, [[:recode, 1, 0x0007]]],
+    word_elements_pair: ["word_elements", :word_elements, [[:recode, 1, 0x0008]]],
+    word_elements_cell: ["word_elements", :word_elements, [[:recode, 1, 0x0009]]],
+    word_elements_store_vector: ["word_elements", :word_elements, [[:recode, 7, 0x0005]]],
+    word_elements_store_packed: ["word_elements", :word_elements, [[:recode, 7, 0x0006]]],
+    word_elements_index_past_frame: ["word_elements", :word_elements, [[:recode, 2, 0x0006]]],
+    word_elements_store_index_past_frame: ["word_elements", :word_elements, [[:recode, 8, 0x0106]]],
+    word_elements_value_past_frame: ["word_elements", :word_elements, [[:recode, 0, 0x3D60]]],
+    # The code ends between the shape of the last store and its index.
+    word_elements_cut_before_index: ["word_elements", :word_elements, [[:cut, 8, 9]]],
     # A freeze naming a closure, the array itself and the bit string shape;
     # its reference one slot past the frame, with and without the prefix;
     # a nonzero B, which it does not use.

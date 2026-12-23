@@ -41,6 +41,7 @@ type operand =
   | Shape
   | Descriptor
   | Word_index
+  | Index_slot
   | Width
   | Displacement
 
@@ -95,6 +96,7 @@ let trailing_operand (trailing : Isa.trailing) =
   | Trailing_shape -> [ Shape ]
   | Trailing_descriptor -> [ Descriptor ]
   | Trailing_field -> [ Shape; Word_index ]
+  | Trailing_indexed -> [ Shape; Index_slot ]
   | Trailing_window -> [ Width; Displacement ]
 
 (* The VM places an immediate in B only; spec/isa states no row with one
@@ -117,7 +119,7 @@ let slot_range field = { low = 0; high = (1 lsl (2 * width field)) - 1 }
 let range = function
   | Slot_a -> slot_range A
   | Slot_b | Immediate -> slot_range B
-  | Constant | Function | Shape | Descriptor | Word_index ->
+  | Constant | Function | Shape | Descriptor | Word_index | Index_slot ->
     { low = 0; high = (1 lsl unit_bits) - 1 }
   | Delta ->
     let half = 1 lsl (unit_bits - 1) in
@@ -134,7 +136,7 @@ let with_operand t (operand, value) =
   | Slot_a -> { t with a = value }
   | Slot_b | Immediate -> { t with b = value }
   | Constant | Delta | Function | Shape | Descriptor | Width -> { t with imm = value }
-  | Word_index | Displacement -> { t with index = value }
+  | Word_index | Index_slot | Displacement -> { t with index = value }
 
 (* Each operand's value is asked once, so the value checked is the value
    kept. *)
@@ -176,7 +178,7 @@ let trailing_units t =
   | Trailing_none -> []
   | Trailing_k | Trailing_fn | Trailing_shape | Trailing_descriptor -> [ t.imm ]
   | Trailing_s -> [ t.imm land ((1 lsl unit_bits) - 1) ]
-  | Trailing_field -> [ t.imm; t.index ]
+  | Trailing_field | Trailing_indexed -> [ t.imm; t.index ]
   | Trailing_window -> [ window_unit ~width:t.imm ~displacement:t.index ]
 
 let encode t =
@@ -209,7 +211,7 @@ let read_trailing units (trailing : Isa.trailing) ~at =
   | Trailing_none -> (0, 0)
   | Trailing_k | Trailing_fn | Trailing_shape | Trailing_descriptor -> (get 0, 0)
   | Trailing_s -> (signed (get 0), 0)
-  | Trailing_field -> (get 0, get 1)
+  | Trailing_field | Trailing_indexed -> (get 0, get 1)
   | Trailing_window -> window_of_unit (get 0)
 
 let opcode_of_word word =

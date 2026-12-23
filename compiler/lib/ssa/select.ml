@@ -14,6 +14,7 @@ type second =
   | Immediate of int
   | Value_and_constant of { var : Core_name.var; constant : int }
   | Bit_window of { base : int; width : int; displacement : int }
+  | Element_at of { indexed : second; index : second }
 
 type step = { opcode : Isa.opcode; a : second; second : second }
 type part = { operand : Core_ir.operand; words : int }
@@ -87,7 +88,7 @@ let commutative (opcode : Isa.opcode) =
   | Opcode_fits64 | Opcode_fitu64 | Opcode_fault | Opcode_tag | Opcode_ldf
   | Opcode_stf | Opcode_len | Opcode_reserve | Opcode_alloc | Opcode_allocn
   | Opcode_allocrn | Opcode_allocr | Opcode_tryallocrn
-  | Opcode_lde | Opcode_ste | Opcode_freeze | Opcode_callc | Opcode_tailcallc
+  | Opcode_lde | Opcode_ste | Opcode_ldew | Opcode_stew | Opcode_freeze | Opcode_callc | Opcode_tailcallc
   | Opcode_send | Opcode_sends | Opcode_recv | Opcode_recvr | Opcode_self
   | Opcode_whereis | Opcode_recvby | Opcode_due | Opcode_timer | Opcode_cancel ->
       false
@@ -162,6 +163,16 @@ let from_slot (scratch : scratch) (operand : Core_ir.operand) =
   | Constant _ ->
       let base = load scratch operand in
       fun word -> Scratch (base + word)
+
+(* Where an element's array or vector and its index are read from: each
+   from its own slot, a constant from a scratch word; [copied], both from
+   scratch words. *)
+let element_at ~copied scratch indexed index =
+  let read operand =
+    if copied then Scratch (load scratch operand) else from_slot scratch operand 0
+  in
+  let indexed = read indexed in
+  Element_at { indexed; index = read index }
 
 (* B of [opcode] for [operand], as a function of the operand's word, by
    the opcode's B role: the slots it is read from, or an immediate. *)
@@ -694,6 +705,13 @@ let element_leaves (indexed : Core_ir.operand) =
 
 let element_words layout indexed = Layout.count layout (element_leaves indexed)
 
+(* Whether an element is one word that is not packed, which has loads and
+   stores of its own, LDEW and STEW. *)
+let word_element layout indexed =
+  match Layout.element layout (element_leaves indexed) with
+  | Run [ _ ] -> true
+  | Run _ | Packed _ -> false
+
 (* A packed load gives the element's bytes zero-extended to the word; a
    signed element is then sign-extended from its width, the canonical
    word of its type. *)
@@ -902,7 +920,7 @@ let results_fill_span layout (instruction : Ssa_ir.instruction) =
       Layout.count layout (List.map Core_name.var_type instruction.defined)
       = arrival + Layout.count layout leaves + Isa.origin_words
 
-let leaf ~exchanged layout (computation : Core_ir.computation) =
+let leaf ~exchanged ~copied layout (computation : Core_ir.computation) =
   let scratch = { layout; exchanged; loaded = []; words = 0 } in
   match computation with
   | Operation { operation = infix; at; left; right } ->
@@ -998,10 +1016,8 @@ let leaf ~exchanged layout (computation : Core_ir.computation) =
           shape = Some (Named (Object (Vector (element_leaves array))));
         }
   | Read_element { indexed; index } ->
-      (* LDE reads the reference at B and the index at B + 1, so the
-         index is loaded right after the one word of the reference. *)
-      let at = load scratch indexed in
-      ignore (load scratch index);
+      let at = element_at ~copied scratch indexed index in
+      let word = (not copied) && word_element layout indexed in
       (* An element of no word is written nowhere, and admission wants
          the A that LDE then does not use to be 0. *)
       let a = if element_words layout indexed = 0 then Immediate 0 else Result_word 0 in
@@ -1009,17 +1025,14 @@ let leaf ~exchanged layout (computation : Core_ir.computation) =
         {
           nothing with
           scratch = loaded scratch;
-          steps = { opcode = Opcode_lde; a; second = Scratch at } :: packed_extension layout indexed;
+          steps = { opcode = (if word then Opcode_ldew else Opcode_lde); a; second = at } :: packed_extension layout indexed;
           shape = Some (Named (Object (operand_leaf indexed)));
         }
   | Write_element { array; index; value } ->
-      (* STE reads the reference at B, the index at B + 1 and the element
-         where A points: the reference and the index are loaded in that
-         order, one word each.  An element of one leaf is read from its
-         value's own slots; the leaves of any other are loaded side by
-         side after the index. *)
-      let at = load scratch array in
-      ignore (load scratch index);
+      (* An element of one leaf is read from its value's own slots; the
+         leaves of any other are loaded side by side. *)
+      let at = element_at ~copied scratch array index in
+      let word = (not copied) && word_element layout array in
       let element =
         match value with
         | [ leaf ] -> from_slot scratch leaf 0
@@ -1035,7 +1048,7 @@ let leaf ~exchanged layout (computation : Core_ir.computation) =
         {
           nothing with
           scratch = loaded scratch;
-          steps = [ { opcode = Opcode_ste; a; second = Scratch at } ];
+          steps = [ { opcode = (if word then Opcode_stew else Opcode_ste); a; second = at } ];
           shape = Some (Named (Object (operand_leaf array)));
         }
   | Length indexed ->
@@ -1234,15 +1247,18 @@ let adding_constant operation =
         }
   | None -> Internal_error.unlocated "selection added a constant in an operation that adds none"
 
+let accesses_element t =
+  List.exists (fun step -> (Isa.opcode_info step.opcode).trailing = Trailing_indexed) t.steps
+
 let computation ?(form = Slots_ir.Chosen) layout (operation : Ssa_ir.operation) =
   match (form, operation) with
   | Constant_added, _ -> adding_constant operation
-  | (Chosen | Exchanged), Compute computation ->
-      leaf ~exchanged:(form = Exchanged) layout computation
-  | (Chosen | Exchanged), Load_field { subject; constructor; field } ->
+  | (Chosen | Exchanged | Element_copied), Compute computation ->
+      leaf ~exchanged:(form = Exchanged) ~copied:(form = Element_copied) layout computation
+  | (Chosen | Exchanged | Element_copied), Load_field { subject; constructor; field } ->
       Selected { nothing with fields = payload_fields layout subject constructor field }
-  | (Chosen | Exchanged), Enter_region { region = _; limit } -> entered limit
-  | (Chosen | Exchanged), Leave_region _ -> left
+  | (Chosen | Exchanged | Element_copied), Enter_region { region = _; limit } -> entered limit
+  | (Chosen | Exchanged | Element_copied), Leave_region _ -> left
 
 let assigned layout operation (slots : Slots_ir.instruction) =
   match slots with
@@ -1290,7 +1306,7 @@ let first t =
   let added_to step =
     match step.second with
     | Value_and_constant { var; constant = _ } -> Some var
-    | Value _ | Scratch _ | Result_word _ | Immediate _ | Bit_window _ -> None
+    | Value _ | Scratch _ | Result_word _ | Immediate _ | Bit_window _ | Element_at _ -> None
   in
   match (t.parts, t.fields) with
   | { operand = Var var; _ } :: _, _ -> Some var
@@ -1344,15 +1360,20 @@ let keeps_scratch t =
     (fun step ->
       match step.a with
       | Scratch _ -> (Isa.operand_info (Isa.opcode_info step.opcode).a).writes = 0
-      | Value _ | Result_word _ | Immediate _ | Bit_window _ | Value_and_constant _ -> true)
+      | Value _ | Result_word _ | Immediate _ | Bit_window _ | Value_and_constant _ | Element_at _ -> true)
     t.steps
 
 let step_values t =
   let value = function
     | Value { var; _ } | Value_and_constant { var; _ } -> Some var
-    | Scratch _ | Result_word _ | Immediate _ | Bit_window _ -> None
+    | Scratch _ | Result_word _ | Immediate _ | Bit_window _ | Element_at _ -> None
   in
-  List.concat_map (fun step -> List.filter_map value [ step.a; step.second ]) t.steps
+  let read = function
+    | Element_at { indexed; index } -> [ indexed; index ]
+    | (Value _ | Scratch _ | Result_word _ | Immediate _ | Value_and_constant _ | Bit_window _) as one ->
+        [ one ]
+  in
+  List.concat_map (fun step -> List.filter_map value (step.a :: read step.second)) t.steps
   @ List.concat_map
       (fun field ->
         field.ref

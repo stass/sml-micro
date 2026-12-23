@@ -49,6 +49,8 @@ module IsaSearch
     'LEN' => 'load the length of the array %{b} into %{a}',
     'LDE' => 'load into %{a} the element of the array and index in %{b}',
     'STE' => 'store %{a} to the element of the array and index in %{b}',
+    'LDEW' => 'load into %{a} the one-word element of the array and index in %{b}',
+    'STEW' => 'store %{a} to the one-word element of the array and index in %{b}',
     'ALLOC' => 'allocate an object from the slots at %{b}, its reference in %{a}',
     'FADD64' => 'add the 64-bit float %{b} to %{a}',
     'FSUB64' => 'subtract the 64-bit float %{b} from %{a}',

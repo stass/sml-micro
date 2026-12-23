@@ -72,7 +72,10 @@ type t
     [additions] whether a checked
     addition or subtraction of a small constant is one instruction
     ([Add_constant], see Select.added_constant, or its off switch
-    [Load_constant]); and
+    [Load_constant]);
+    [elements] whether an element access reads its array and its index
+    from their own slots ([Access_in_place]) or, its off switch, from
+    copies ([Copy_operands]); and
     [calls] whether calls of small functions get their own copies
     ([Copy_calls], see Inlining, or its off switch [Keep_calls]). *)
 type options = {
@@ -91,6 +94,7 @@ type options = {
   closures : Mono.switch;
   branches : Slots_ir.branches;
   additions : Slots.additions;
+  elements : Slots.elements;
   calls : Inlining.switch;
 }
 

@@ -87,7 +87,8 @@ forbid record_slot_does_not_fit if
 # instruction), :fn (a function ID,
 # zero-extended, which must name a function of the program), :shape (a shape
 # ID, zero-extended) or :field (a shape ID, then the word index of the field's
-# first word in that shape's payload, both zero-extended); `unit` is the count
+# first word in that shape's payload, both zero-extended) or :indexed (a shape
+# ID, then the slot of an element's index); `unit` is the count
 # of units after the instruction word, the kind's and never an operand's.
 # `operand` and `trailing` are stated here only, so both are closed domains: a
 # rule naming another does not build.
@@ -120,11 +121,10 @@ operand(name: :payload,      reads: 1, writes: 0, immediate: 0, counted: 0).
 # An element row's value A: the element's slots, which a store reads and a
 # load writes, a packed element one slot. Its span is derived from the shape
 # (the element clause of slot_out_of_frame below); each judges at least its
-# first slot, and an element of no slot names none, so its A is zero. Its B is
-# :indexed: the reference, then the index.
+# first slot, and an element of no slot names none, so its A is zero.
+# The reference is B and the index's slot the trailing kind's (:indexed).
 operand(name: :element_in,   reads: 1, writes: 0, immediate: 0, counted: 0).
 operand(name: :element_out,  reads: 0, writes: 1, immediate: 0, counted: 0).
-operand(name: :indexed,      reads: 2, writes: 0, immediate: 0, counted: 0).
 # A window load's B is its base, an owner word and a bit offset in two slots,
 # both read. Its A is the window's value: one slot for a window of at most
 # slot_bits bits, two above, a span derived from the width that the trailing
@@ -162,7 +162,7 @@ operand(name: :timer_request, reads: 3, writes: 1, immediate: 0, counted: 0).
 relation trailing(name: symbol, unit: 0..2) lone per name.
 trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
 trailing(name: :fn, unit: 1). trailing(name: :shape, unit: 1). trailing(name: :field, unit: 2).
-trailing(name: :window, unit: 1).
+trailing(name: :window, unit: 1). trailing(name: :indexed, unit: 2).
 # The number of a message descriptor of the program's own image.
 trailing(name: :descriptor, unit: 1).
 
@@ -400,17 +400,25 @@ opcode(number: 0x36, mnemonic: "ALLOCN", trailing: :shape, a: :write, b: :payloa
 opcode(number: 0x37, mnemonic: "ALLOCRN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x3B, mnemonic: "ALLOCR", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x3C, mnemonic: "TRYALLOCRN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, collection_point: 0, resumes: 1, test_only: 0).
-# Element loads and stores. LDE A,B,s writes to the slots from A the element
-# at the index in slot B + 1 of the array or vector of exactly shape s that
-# slot B names, after it has read B and B + 1, so A may overlap them; STE
-# A,B,s writes the element in the slots from A to that index of the array of
-# exactly shape s. Each faults with Bounds, writing nothing, where the
+# Element loads and stores. LDE A,B,s,c writes to the slots from A the element
+# at the index in slot c of the array or vector of exactly shape s that slot B
+# names, after it has read B and c, so A may overlap them; STE A,B,s,c writes
+# the element in the slots from A to that index of the array of exactly shape
+# s. The array, the index and the value lie anywhere in the frame, so none is
+# copied to stand beside another. Each faults with Bounds, writing nothing, where the
 # resolver gives no object or the index, read unsigned, is not below the
 # count. A packed element is one slot: a load writes its bits zero-extended, a
 # store writes only its low bits. Each costs 2 and the element's words: 3 for
 # a one-word element, 14 at the element bound.
-opcode(number: 0x38, mnemonic: "LDE", trailing: :shape, a: :element_out, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x39, mnemonic: "STE", trailing: :shape, a: :element_in, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x38, mnemonic: "LDE", trailing: :indexed, a: :element_out, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x39, mnemonic: "STE", trailing: :indexed, a: :element_in, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, collection_point: 0, resumes: 0, test_only: 0).
+# Element loads and stores of one word, the commonest element. LDEW A,B,s,c
+# and STEW A,B,s,c are LDE and STE for a shape whose element is one word that
+# is not packed: the row states the element's form, which its step so reads
+# from no table, and its price is one figure, LDE's and STE's of such an
+# element.
+opcode(number: 0x3D, mnemonic: "LDEW", trailing: :indexed, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x3E, mnemonic: "STEW", trailing: :indexed, a: :read, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # The freeze. FREEZE A,s changes the shape in the header of the array that
 # slot A names to the vector shape s, in place: the object keeps its words,
 # its size and its reference. It resolves A under exactly the array shape that
@@ -438,10 +446,12 @@ accepts(mnemonic: "ALLOCR", kind: :closure).
 accepts(mnemonic: "TRYALLOCRN", kind: :array).
 accepts(mnemonic: "LDE", kind: :array). accepts(mnemonic: "LDE", kind: :vector).
 accepts(mnemonic: "STE", kind: :array).
+accepts(mnemonic: "LDEW", kind: :array). accepts(mnemonic: "LDEW", kind: :vector).
+accepts(mnemonic: "STEW", kind: :array).
 accepts(mnemonic: "FREEZE", kind: :vector).
 
 relation names_shape(trailing: trailing).
-names_shape(trailing: :shape). names_shape(trailing: :field).
+names_shape(trailing: :shape). names_shape(trailing: :field). names_shape(trailing: :indexed).
 
 # A row accepts kinds exactly when it names a shape.
 forbid shape_row_accepts_nothing if
@@ -455,7 +465,7 @@ forbid field_of_unsized_kind if
   shape_kind(name: k, described: d), d != :bitmap.
 # 6: no store accepts a kind that is not writable.
 relation stores(mnemonic: opcode).
-stores(mnemonic: "STF"). stores(mnemonic: "STE").
+stores(mnemonic: "STF"). stores(mnemonic: "STE"). stores(mnemonic: "STEW").
 forbid store_accepts_unwritable if
   stores(mnemonic: m), accepts(mnemonic: m, kind: k), shape_kind(name: k, writable: 0).
 # The freeze resolves its object under the array shape that its operand names,
@@ -495,7 +505,19 @@ forbid element_without_shape if
 forbid element_of_unsized_kind if
   element_row(mnemonic: m), accepts(mnemonic: m, kind: k), k != :array, k != :vector.
 forbid element_value_in_b if opcode(number: n, b: o), element_value(name: o).
-forbid element_without_index if element_row(mnemonic: m), opcode(mnemonic: m, b: b), b != :indexed.
+# An element row whose value is one slot by its role takes only a shape whose
+# element is one word that is not packed.
+relation word_element_row(mnemonic: opcode).
+word_element_row(mnemonic: m) if
+  opcode(mnemonic: m, trailing: :indexed), not element_row(mnemonic: m).
+forbid word_element_of_other_span if
+  word_element_row(mnemonic: m), opcode(mnemonic: m, a: o), operand(name: o, reads: r, writes: w),
+  max(r, w) != 1.
+forbid word_element_of_unsized_kind if
+  word_element_row(mnemonic: m), accepts(mnemonic: m, kind: k), k != :array, k != :vector.
+# Every element row names the slot of an index.
+forbid element_without_index if
+  element_row(mnemonic: m), opcode(mnemonic: m, trailing: t), t != :indexed.
 
 # What each instruction does to the balance of reserved words, the verifier's
 # at build. RESERVE sets it to its count; an allocation of static size in the
@@ -800,6 +822,7 @@ loop_step(mnemonic: "I2D").
 # Objects, and the windows and writes of binary data.
 loop_step(mnemonic: "LDF"). loop_step(mnemonic: "STF").
 loop_step(mnemonic: "LDE"). loop_step(mnemonic: "STE").
+loop_step(mnemonic: "LDEW"). loop_step(mnemonic: "STEW").
 loop_step(mnemonic: "LEN"). loop_step(mnemonic: "TAG").
 loop_step(mnemonic: "RESERVE"). loop_step(mnemonic: "ALLOC").
 loop_step(mnemonic: "LDW"). loop_step(mnemonic: "PUT").
@@ -1297,7 +1320,7 @@ relation code(prog: program, fn: integer, at: 0..16777215, value: 0..65535)
 # section (spec/image): each shape by its ID, its kind and, for a kind
 # described by a reference bitmap, its fixed payload in words; for an
 # array, the slots of its element, a packed element one, and for a vector
-# its array's (0 for every other kind); `packed` gives a packed array its
+# its array's (0 for every other kind); `packed` gives a packed array and its vector their
 # width in bytes, which the spans here do not read and the vectors' shape
 # sections carry. The IDs follow the built-in shapes (spec/layout), which no
 # table holds, with no gap.
@@ -1310,7 +1333,8 @@ forbid shape_gap if
   not shape(prog: p, id: j).
 relation packed(prog: program, shape: integer, width: 1..2) lone per (prog, shape).
 forbid packed_not_one_slot_array if
-  packed(prog: p, shape: s), not shape(prog: p, id: s, kind: :array, words: 1).
+  packed(prog: p, shape: s), not shape(prog: p, id: s, kind: :array, words: 1),
+  not shape(prog: p, id: s, kind: :vector, words: 1).
 
 # The message descriptors of a program, as admission has derived them from its
 # schema section (spec/image, spec/codec): each by its number, with the slots
@@ -1404,7 +1428,7 @@ head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name,
   opcode(number: op, mnemonic: name, trailing: t), trailing(name: t, unit: n).
 
 # A decoded instruction; imm is 0 without a trailing unit, k for :k, :fn,
-# :shape, :descriptor and :window (its fields are `window`), the shape ID for :field, and the two's complement reading of the
+# :shape, :descriptor and :window (its fields are `window`), the shape ID for :field and :indexed, and the two's complement reading of the
 # unit for :s. A field's word index is `field_index`.
 relation instr(prog: program, fn: integer, pc: integer, op: integer,
                mnemonic: opcode, a: integer, b: integer, imm: integer,
@@ -1450,6 +1474,17 @@ instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k - shl(1
        units: n, trailing: :s),
   q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k),
   unit_bits(bits: w), k >= shl(1, w - 1).
+
+instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
+  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
+       units: n, trailing: :indexed),
+  q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, r = at + 1, unit(prog: p, pc: r, value: k).
+
+# The slot of the index that an element row reads.
+relation index_slot(prog: program, fn: integer, pc: integer, slot: integer).
+index_slot(prog: p, fn: f, pc: pc, slot: c) if
+  head(prog: p, fn: f, pc: pc, at: at, trailing: :indexed),
+  q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: c).
 
 relation field_index(prog: program, fn: integer, pc: integer, index: integer).
 field_index(prog: p, fn: f, pc: pc, index: i) if
@@ -1558,6 +1593,14 @@ accepted(prog: p, fn: f, pc: pc, words: w) if
   shape(prog: p, id: k, kind: c, words: w), accepts(mnemonic: m, kind: c).
 breach(prog: p, fn: f, pc: pc, reason: :shape_not_accepted) if
   shape_operand(prog: p, fn: f, pc: pc), not accepted(prog: p, fn: f, pc: pc).
+# Nor is a shape accepted by a row of one-word elements whose element is not
+# one word, or is packed.
+breach(prog: p, fn: f, pc: pc, reason: :shape_not_accepted) if
+  shape_operand(prog: p, fn: f, pc: pc, mnemonic: m), word_element_row(mnemonic: m),
+  accepted(prog: p, fn: f, pc: pc, words: w), w != 1.
+breach(prog: p, fn: f, pc: pc, reason: :shape_not_accepted) if
+  shape_operand(prog: p, fn: f, pc: pc, mnemonic: m, shape: k), word_element_row(mnemonic: m),
+  packed(prog: p, shape: k).
 breach(prog: p, fn: f, pc: pc, reason: :field_outside_shape) if
   accepted(prog: p, fn: f, pc: pc, words: w), field_index(prog: p, fn: f, pc: pc, index: i),
   head(prog: p, fn: f, pc: pc, mnemonic: m), moves(mnemonic: m, words: n), i + n > w.
@@ -1591,6 +1634,9 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
 breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
   operand_at(prog: p, fn: f, pc: pc, field: :a, value: v, operand: o), element_value(name: o),
   v != 0, accepted(prog: p, fn: f, pc: pc, words: 0).
+# The slot of an element's index lies past the function's last slot.
+breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
+  index_slot(prog: p, fn: f, pc: pc, slot: c), function(prog: p, id: f, last_slot: l), c > l.
 # A descriptor number names no descriptor of the program's image. Only one
 # that does gives a span: the slots of the message a send reads from B, none
 # of them where the message has no slot, and for a receive's A the slots of the

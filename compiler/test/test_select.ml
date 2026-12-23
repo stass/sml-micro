@@ -94,10 +94,11 @@ let step_text ({ opcode; a; second } : Select.step) =
     | Result_word word -> Printf.sprintf "@%d" word
     | Scratch offset -> Printf.sprintf "@s%d" offset
     | Value { var; word } -> Printf.sprintf "@%s.%d" (base_name (Core_name.var_text var)) word
-    | Immediate _ | Bit_window _ | Value_and_constant _ -> "@?"
+    | Immediate _ | Bit_window _ | Value_and_constant _ | Element_at _ -> "@?"
   in
-  let b =
+  let rec read (second : Select.second) =
     match second with
+    | Element_at { indexed; index } -> read indexed ^ "[" ^ read index ^ "]"
     | Value { var; word } -> Printf.sprintf "%s.%d" (base_name (Core_name.var_text var)) word
     | Scratch offset -> Printf.sprintf "s%d" offset
     | Result_word offset -> Printf.sprintf "r%d" offset
@@ -107,7 +108,7 @@ let step_text ({ opcode; a; second } : Select.step) =
     | Bit_window { base; width; displacement } ->
         Printf.sprintf "s%d w%d+%d" base width displacement
   in
-  Printf.sprintf "%s%s %s" (Isa.opcode_info opcode).mnemonic a b
+  Printf.sprintf "%s%s %s" (Isa.opcode_info opcode).mnemonic a (read second)
 
 let selection_text (selection : Select.selection) =
   match selection with
@@ -279,8 +280,8 @@ let object_accesses () =
     [
       (Core_ir.Length table, " / object:1 / LEN s0");
       (Length held, " /  / LEN v.0");
-      (Read_element { indexed = table; index = integer I32 2 }, " / object:1 2:1 / LDE s0");
-      (Read_element { indexed = held; index = integer I32 2 }, " / v:1 2:1 / LDE s0");
+      (Read_element { indexed = table; index = integer I32 2 }, " / object:1 2:1 / LDEW s0[s1]");
+      (Read_element { indexed = held; index = integer I32 2 }, " / 2:1 / LDEW v.0[s0]");
     ]
 
 (* A window load copies its base, the owner and then the offset, into two
@@ -511,7 +512,7 @@ let second_text (second : Select.second) =
   | Value { var; word = 0 } -> base_name (Core_name.var_text var)
   | Scratch word -> "s" ^ string_of_int word
   | Immediate number -> string_of_int number
-  | Value _ | Result_word _ | Bit_window _ | Value_and_constant _ -> "?"
+  | Value _ | Result_word _ | Bit_window _ | Value_and_constant _ | Element_at _ -> "?"
 
 let branch_text operation at left right =
   if not (Select.fuses layout operation at) then "none"

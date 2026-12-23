@@ -601,6 +601,19 @@ bool		smlm_code_function_at(const smlm_code_t *code,
     smlm_code_units_t pc, smlm_function_t *function);
 
 /*
+ * Whether a row takes only arrays and vectors whose element is one word that is
+ * not packed: it names the slot of an index, and its value is one slot by its
+ * role, not a span that the shape gives.
+ */
+static inline bool
+smlm_takes_word_element(const smlm_isa_opcode_info_t *info)
+{
+	return (info->trailing == SMLM_ISA_TRAILING_INDEXED &&
+	    info->a != SMLM_ISA_OPERAND_ELEMENT_IN &&
+	    info->a != SMLM_ISA_OPERAND_ELEMENT_OUT);
+}
+
+/*
  * Whether an instruction of the row info has an edge: a target that its
  * trailing unit names as a delta, where
  * it continues other than at the next instruction.  Admission checks that

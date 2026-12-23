@@ -1059,10 +1059,12 @@ test_step_objects_under_build(smlm_unit_t *unit)
 		emit(f, reserves[s], 0, BYTES.raw);
 		emit(f, SMLM_ISA_OPCODE_STE, 1, 2);
 		emit_unit(f, ARRAY);
+		emit_unit(f, 3);
 		emit(f, SMLM_ISA_OPCODE_FREEZE, 2, 0);
 		emit_unit(f, VECTOR);
 		emit(f, SMLM_ISA_OPCODE_LDE, 4, 2);
 		emit_unit(f, VECTOR);
+		emit_unit(f, 3);
 		emit(f, SMLM_ISA_OPCODE_PUT, 4, 7);
 		emit(f, SMLM_ISA_OPCODE_SEAL, 5, 0);
 		admit(unit, f, UINT32_MAX);

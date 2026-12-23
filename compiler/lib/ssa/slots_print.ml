@@ -50,6 +50,7 @@ let instruction names firsts buffer
         (match form with
         | Chosen -> ""
         | Exchanged -> " exchanged"
+        | Element_copied -> " element_copied"
         | Constant_added -> " constant added")
         (scratch_text scratch) collects
   | Call { record; moves; roots } ->

@@ -76,6 +76,7 @@ type options = {
   closures : Mono.switch;
   branches : Slots_ir.branches;
   additions : Slots.additions;
+  elements : Slots.elements;
   calls : Inlining.switch;
 }
 
@@ -96,6 +97,7 @@ let chosen =
     closures = Give_code Mono.chosen_figures;
     branches = Compare_and_branch;
     additions = Add_constant;
+    elements = Access_in_place;
     calls = Copy_calls Inlining.chosen_figures;
   }
 
@@ -326,7 +328,7 @@ let assigned options names layout built =
     validated_ssa "after held bounds: "
       (Held_bounds.program options.loop_tests layout names fused)
   in
-  match Slots.program options.coalescing options.branches options.additions layout checked with
+  match Slots.program options.coalescing options.branches options.additions options.elements layout checked with
   | Ok slots -> validated_slots layout checked slots
   | Error refusal -> refuse (Slots.describe refusal)
 

@@ -36,6 +36,7 @@ type operand =
   | Shape
   | Descriptor
   | Word_index
+  | Index_slot  (** the slot of an element's index *)
   | Width
   | Displacement
 

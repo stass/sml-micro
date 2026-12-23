@@ -1337,6 +1337,7 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 		    at + 1);
 		break;
 	case SMLM_ISA_TRAILING_FIELD:
+	case SMLM_ISA_TRAILING_INDEXED:
 		decoded->imm = (int32_t)smlm_code_unit_at(code->code,
 		    at + 1);
 		decoded->field = smlm_code_unit_at(code->code, at + 2);
@@ -1432,7 +1433,9 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
  * SMLM_ADMISSION_SEED_NO_PAYLOAD_RULE drops the inputs' span, and
  * SMLM_ADMISSION_SEED_NO_LENGTH_SLOT leaves the length slot out of an
  * allocation of computed length's span, and
- * SMLM_ADMISSION_SEED_NO_ELEMENT_RULE drops the element's span.  A and B
+ * SMLM_ADMISSION_SEED_NO_ELEMENT_RULE drops the element's span and
+ * SMLM_ADMISSION_SEED_NO_INDEX_RULE the slot of its index, and
+ * SMLM_ADMISSION_SEED_ANY_WORD_ELEMENT the form of a one-word element.  A and B
  * are below SMLM_ISA_B_VALUES and a span at most one more than the 16-bit
  * slots field, so each sum is exact.
  */
@@ -1513,6 +1516,18 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 			breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
 #endif
 	}
+#ifndef SMLM_ADMISSION_SEED_ANY_WORD_ELEMENT
+	if (smlm_takes_word_element(&decoded->opcode) &&
+	    (!smlm_shapes_find_element(smlm_code_shapes(code),
+	    smlm_shape_id((uint32_t)decoded->imm), &form) ||
+	    form.width != 0 || form.slots != 1))
+		breach(least, SMLM_ISA_REASON_SHAPE_NOT_ACCEPTED);
+#endif
+#ifndef SMLM_ADMISSION_SEED_NO_INDEX_RULE
+	if (decoded->opcode.trailing == SMLM_ISA_TRAILING_INDEXED &&
+	    decoded->field > last_slot)
+		breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
+#endif
 	if (decoded->opcode.trailing != SMLM_ISA_TRAILING_FIELD)
 		return;
 	(void)smlm_isa_operand_lookup(decoded->opcode.a, &value);

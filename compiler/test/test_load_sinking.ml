@@ -283,7 +283,7 @@ let slot_of_the_object () =
     Var_set.choose (Liveness.var_set (Liveness.operands (Place.span wide.place) ~parameters:[] wide.operation))
   in
   let slots =
-    match Slots.program Coalesce Compare_then_branch Load_constant layout checked with
+    match Slots.program Coalesce Compare_then_branch Load_constant Access_in_place layout checked with
     | Ok slots -> slots
     | Error refusal -> Alcotest.fail (Slots.describe refusal)
   in
@@ -368,7 +368,7 @@ let moves_and_checks (generated : Program_gen.t) =
                 QCheck2.Test.fail_reportf "Ssa_check after branch fusion: %s"
                   (Ssa_check.invariant_name failure.invariant)
             | Ok fused -> (
-                match Slots.program coalescing branches additions layout fused with
+                match Slots.program coalescing branches additions Access_in_place layout fused with
                 | Error refusal -> QCheck2.Test.fail_report (Slots.describe refusal)
                 | Ok slots -> (
                     match Slots_check.check layout fused slots with

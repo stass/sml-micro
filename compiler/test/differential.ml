@@ -910,9 +910,10 @@ let branch_rows =
 
 let addition_rows =
   ( "with an added constant one step, a test and its branch a sequence, \
-     every move kept and every field loaded at its match",
+     every element access from copies, every move kept and every field loaded at its match",
     { without_rows with
-      additions = Add_constant; coalescing = Keep_moves; field_loads = Keep_loads } )
+      additions = Add_constant; elements = Copy_operands; coalescing = Keep_moves;
+      field_loads = Keep_loads } )
 
 let every_off_switch =
   ( "with every off switch",
@@ -932,6 +933,7 @@ let every_off_switch =
       closures = Keep_closures;
       branches = Compare_then_branch;
       additions = Load_constant;
+      elements = Copy_operands;
       calls = Keep_calls;
     } )
 
@@ -5124,9 +5126,8 @@ let concat_counts_hold runner =
 
 (* The counting test of [Vector.concat]: what one concatenation of [parts]
    vectors of [elements] integers starts.  It makes one array and no other
-   object, reads and writes each element once, and takes seven steps for an
-   element: the two accesses, two moves that lay the write's operands side by
-   side, two additions and the loop's test. *)
+   object, reads and writes each element once, and takes five steps for an
+   element: the two accesses, two additions and the loop's test. *)
 let vector_concat_counts_hold runner =
   let run ~times ~parts ~elements =
     let compiled, started, _, _ =
@@ -5138,7 +5139,8 @@ let vector_concat_counts_hold runner =
       of_opcodes [ Opcode_allocn ];
       of_opcodes
         [ Opcode_reserve; Opcode_alloc; Opcode_allocr; Opcode_allocrn; Opcode_tryallocrn ];
-      of_opcodes [ Opcode_freeze ]; of_opcodes [ Opcode_lde ]; of_opcodes [ Opcode_ste ];
+      of_opcodes [ Opcode_freeze ]; of_opcodes [ Opcode_lde; Opcode_ldew ];
+      of_opcodes [ Opcode_ste; Opcode_stew ];
       List.fold_left (fun total (_, n) -> total + n) 0 started;
     ]
   in
@@ -5162,7 +5164,7 @@ let vector_concat_counts_hold runner =
     [ 1; 0; 1; 0; 0 ];
   holds "ten more elements in each of 6 vectors"
     (less (once ~parts:6 ~elements:20) (once ~parts:6 ~elements:10))
-    [ 0; 0; 0; 60; 60; 60 * 7 ]
+    [ 0; 0; 0; 60; 60; 60 * 5 ]
 
 (* Programs that divide by zero in a function, with what the stop shows, each
    place its line and its function: with every call kept, and with copies. *)

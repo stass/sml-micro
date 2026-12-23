@@ -124,7 +124,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3C, 0x40, *0x50..0x56, *0x60..0x69, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3E, 0x40, *0x50..0x56, *0x60..0x69, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 512, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, bulk_chunk: 8, message_chunk: 32, origin_words: 3, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
@@ -158,12 +158,12 @@ class TestIsa < Minitest::Test
                    immediate: [0, 0, 1, 0], read_pair: [2, 0, 0, 0],
                    update_pair: [2, 2, 0, 0], compare_pair: [2, 1, 0, 0], write_pair: [0, 2, 0, 0],
                    moved: [0, 0, 0, 1], payload: [1, 0, 0, 0], element_in: [1, 0, 0, 0],
-                   element_out: [0, 1, 0, 0], indexed: [2, 0, 0, 0], record_closure: [2, 1, 0, 0],
+                   element_out: [0, 1, 0, 0], record_closure: [2, 1, 0, 0],
                    base: [2, 0, 0, 0], window_out: [0, 1, 0, 0], view_out: [0, 3, 0, 0], view_in: [3, 0, 0, 0],
                    message_in: [1, 0, 0, 0], message_out: [0, 3, 0, 0], send_address: [2, 1, 0, 0], found_out: [0, 3, 0, 0],
                    message_by: [3, 4, 0, 0], timer_request: [3, 1, 0, 0] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
-    assert_equal({ none: 0, k: 1, s: 1, fn: 1, shape: 1, field: 2, window: 1, descriptor: 1 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
+    assert_equal({ none: 0, k: 1, s: 1, fn: 1, shape: 1, field: 2, window: 1, indexed: 2, descriptor: 1 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
     ldw = m.fetch(:opcode, mnemonic: "LDW")
     assert_equal [0x40, :window, :window_out, :base, :table], [ldw.number, ldw.trailing, ldw.a, ldw.b, ldw.pricing]
     # The window unit: the width less one in 6 bits, so 1 to 64, and the
@@ -172,8 +172,8 @@ class TestIsa < Minitest::Test
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
     assert_equal %w[ADDO ADDO64 ADDOI ALLOC ALLOCN ALLOCR ALLOCRN BUILD BUILDR CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
-                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE LDE LDF LDW LEAVE LEN MOD MOD64 MULO
-                    MULO64 PUT PUT64 PUTV PUTZ QUOT QUOT64 RECV RECVBY RECVR REM REM64 REMU REMU64 RESERVE SEAL SEND SENDS STE STF SUBO SUBO64 TAG TAILCALL TAILCALLC TIMER TRYALLOCRN],
+                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE LDE LDEW LDF LDW LEAVE LEN MOD MOD64 MULO
+                    MULO64 PUT PUT64 PUTV PUTZ QUOT QUOT64 RECV RECVBY RECVR REM REM64 REMU REMU64 RESERVE SEAL SEND SENDS STE STEW STF SUBO SUBO64 TAG TAILCALL TAILCALLC TIMER TRYALLOCRN],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
@@ -1078,24 +1078,51 @@ class TestIsa < Minitest::Test
     {
       elements_bit_string: [0, 0, :shape_not_accepted],
       elements_cell: [0, 0, :shape_not_accepted],
-      elements_store_vector: [0, 2, :shape_not_accepted],
+      elements_store_vector: [0, 3, :shape_not_accepted],
       elements_value_past_frame: [0, 0, :slot_out_of_frame],
+      elements_reference_past_frame: [0, 0, :slot_out_of_frame],
       elements_index_past_frame: [0, 0, :slot_out_of_frame],
-      elements_zero_slot_a: [0, 10, :unused_field_nonzero],
-      elements_wide_past_frame: [1, 15, :slot_out_of_frame]
+      elements_zero_slot_a: [0, 15, :unused_field_nonzero],
+      elements_wide_past_frame: [1, 22, :slot_out_of_frame]
     }.each do |name, (fn, pc, reason)|
       assert_refused(sample(name), :elements, [[fn, 1, pc, reason]], [fn, pc, reason])
     end
   end
 
+  # The rows of one-word elements: a packed element, one of two words, another
+  # kind and a slot outside the frame are refused, and a row of them whose value
+  # is two slots or that takes a cell breaks its rule.
+  def test_word_elements
+    m = model("word_elements")
+    assert_equal [], refusals(m, :word_elements)
+    assert_equal [], verifier_breaches(m, :word_elements)
+    { word_elements_packed: [0, :shape_not_accepted], word_elements_packed_vector: [0, :shape_not_accepted],
+      word_elements_pair: [0, :shape_not_accepted], word_elements_cell: [0, :shape_not_accepted],
+      word_elements_store_vector: [6, :shape_not_accepted],
+      word_elements_store_packed: [6, :shape_not_accepted],
+      word_elements_index_past_frame: [0, :slot_out_of_frame],
+      word_elements_store_index_past_frame: [6, :slot_out_of_frame],
+      word_elements_value_past_frame: [0, :slot_out_of_frame] }.each do |name, (pc, reason)|
+      assert_refused(sample(name), :word_elements, [[0, 1, pc, reason]], [0, pc, reason])
+    end
+    assert_refused(sample(:word_elements_cut_before_index), :word_elements,
+                   [[0, 1, 6, :truncated_instruction], [0, 2, 6, :runs_off_end]], [0, 6, :truncated_instruction])
+    row = 'mnemonic: "LDEW", trailing: :indexed, a: :write,'
+    assert_equal [%i[violation word_element_of_other_span]],
+                 kinds(db(rules: patched(row => row.sub("a: :write", "a: :write_pair"))))
+    store = 'accepts(mnemonic: "STEW", kind: :array).'
+    assert_equal [%i[violation word_element_of_unsized_kind]],
+                 kinds(db(rules: patched(store => "#{store} accepts(mnemonic: \"STEW\", kind: :cell).")))
+  end
+
   # The element price and the element bound: LDE and STE are priced by the
   # element kind. Seeded failures: a cost of 5, so the widest element costs
   # MAXSTEP plus one; LDE priced by the table; LEN priced by the element;
-  # LDE's index in a plain read; STE accepting the cell; LDE naming no shape;
+  # LDE without the slot of its index; STE accepting the cell; LDE naming no shape;
   # LEN's B an element value; a packed shape that is not an array of one slot.
   def test_element_rules
     assert_equal %w[LDE STE], model.rows(:opcode, pricing: :element).map(&:mnemonic).sort
-    lde = 'mnemonic: "LDE", trailing: :shape, a: :element_out, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element,'
+    lde = 'mnemonic: "LDE", trailing: :indexed, a: :element_out, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element,'
     assert_equal [[:violation, :element_above_maxstep, { n: 0x38, c: 5, m: 16, e: 12 }]],
                  findings(db(rules: patched(lde => lde.sub("cost: 2", "cost: 5"))))
     assert_equal [%i[violation element_without_its_price]],
@@ -1104,13 +1131,13 @@ class TestIsa < Minitest::Test
     assert_equal [%i[violation price_without_its_element]],
                  kinds(db(rules: patched(len => len.sub(":table,", ":element,"))))
     assert_equal [%i[violation element_without_index]],
-                 kinds(db(rules: patched(lde => lde.sub("b: :indexed", "b: :read_pair"))))
+                 kinds(db(rules: patched(lde => lde.sub("trailing: :indexed", "trailing: :shape"))))
     store = 'accepts(mnemonic: "STE", kind: :array).'
     assert_equal [%i[violation element_of_unsized_kind]],
                  kinds(db(rules: patched(store => "#{store} accepts(mnemonic: \"STE\", kind: :cell).")))
     lde_kinds = 'accepts(mnemonic: "LDE", kind: :array). accepts(mnemonic: "LDE", kind: :vector).'
-    assert_equal [%i[violation element_without_shape]],
-                 kinds(db(rules: patched(lde => lde.sub("trailing: :shape", "trailing: :k"), lde_kinds => ""))).sort
+    assert_equal [%i[violation element_without_index], %i[violation element_without_shape]],
+                 kinds(db(rules: patched(lde => lde.sub("trailing: :indexed", "trailing: :k"), lde_kinds => ""))).sort
     assert_equal [%i[violation element_value_in_b]],
                  kinds(db(rules: patched(len => len.sub("b: :read", "b: :element_in")))).sort
     assert_equal [%i[violation packed_not_one_slot_array]],

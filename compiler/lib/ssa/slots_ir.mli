@@ -37,8 +37,9 @@ type reservation = { words : int; roots : int list }
     selection chooses by itself; that of a commutative operation with its
     operands in the other order; or that of a checked addition or
     subtraction of a constant as the one instruction that holds the
-    constant. *)
-type form = Chosen | Exchanged | Constant_added
+    constant; or that of an element access that reads its array and its
+    index from copies in scratch words. *)
+type form = Chosen | Exchanged | Constant_added | Element_copied
 
 (** An instruction of the SSA program: its results are in their values'
     slots (a call's in its window). *)

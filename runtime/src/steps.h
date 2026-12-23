@@ -293,6 +293,8 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
 	X(SMLM_ISA_OPCODE_STF, stf)					\
 	X(SMLM_ISA_OPCODE_LDE, lde)					\
 	X(SMLM_ISA_OPCODE_STE, ste)					\
+	X(SMLM_ISA_OPCODE_LDEW, ldew)					\
+	X(SMLM_ISA_OPCODE_STEW, stew)					\
 	X(SMLM_ISA_OPCODE_TAG, tag)					\
 	X(SMLM_ISA_OPCODE_RESERVE, reserve)				\
 	X(SMLM_ISA_OPCODE_ALLOC, alloc)
@@ -331,6 +333,8 @@ static inline smlm_function_word_t callee(const smlm_hot_t *r,
 static inline bool closure_callee(const smlm_call_constants_t *call,
     uint32_t word, smlm_function_word_t *f);
 static inline smlm_step_next_t fault(smlm_hot_t *r, smlm_isa_fault_t f);
+static inline uint32_t index_slot(const smlm_hot_t *r,
+    const smlm_operands_t *o);
 static inline uint32_t field_index(const smlm_hot_t *r,
     const smlm_operands_t *o);
 static inline uint32_t length(smlm_isa_opcode_t op);
@@ -500,7 +504,8 @@ pays_first(smlm_layout_t layout, smlm_isa_opcode_t op)
  * out of line, cold_meaning(), and prices it out of line: the element load and
  * store in one function that holds many steps.  Their inline legs and the read
  * of the shape table would take registers from the hot state there, and every
- * other step would pay for it.  With a constant op it folds to a constant.
+ * other step would pay for it.  LDEW and STEW read no table, and keep their
+ * inline legs.  With a constant op it folds to a constant.
  */
 static inline bool
 runs_apart(smlm_layout_t layout, smlm_isa_opcode_t op)
@@ -1084,11 +1089,34 @@ meaning_len(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	return (SMLM_STEP_GO_ON);
 }
 
+/* The form of an element that is one word and not packed. */
+static const smlm_element_form_t word_element = { .width = 0, .slots = 1 };
+
+/* The load of an element of form by the near spaces' leg: every row of it. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+load_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form)
+{
+	const smlm_objects_t *objects = r->call->objects;
+
+	if (objects == NULL)
+		return (SMLM_STEP_COLD);
+	switch (near_load_element(objects, r->slots[o->b],
+	    smlm_shape_id(trailing(r, o)), form, r->slots[index_slot(r, o)],
+	    &r->slots[o->a])) {
+	case NEAR_DONE:
+		return (SMLM_STEP_GO_ON);
+	case NEAR_REFUSED:
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	case NEAR_FAR:
+		break;
+	}
+	return (SMLM_STEP_COLD);
+}
+
 /*
- * LDE A,B,s: the slots from A become the element at the index in slot
- * B + 1 of the array or vector of exactly shape s that slot B names: a packed
- * element zero-extended
- * into A, nothing for an element of no slot.  The reference and the index
+ * LDE A,B,s,c: the slots from A become the element at the index in slot c of
+ * the array or vector of exactly shape s that slot B names: a packed element
+ * zero-extended into A, nothing for an element of no slot.  The reference and the index
  * are read before A is written, so A may overlap them; admission keeps the
  * element's slots from A, which the object memory writes, in the frame.  The
  * element's form is the one step_price() read with the price.  A word outside
@@ -1098,21 +1126,17 @@ meaning_len(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_lde(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	const smlm_objects_t *objects = r->call->objects;
+	return (load_near(r, o, o->element));
+}
 
-	if (objects == NULL)
-		return (SMLM_STEP_COLD);
-	switch (near_load_element(objects, r->slots[o->b],
-	    smlm_shape_id(trailing(r, o)), o->element, r->slots[o->b + 1],
-	    &r->slots[o->a])) {
-	case NEAR_DONE:
-		return (SMLM_STEP_GO_ON);
-	case NEAR_REFUSED:
-		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
-	case NEAR_FAR:
-		break;
-	}
-	return (SMLM_STEP_COLD);
+/*
+ * LDEW A,B,s,c: LDE for a shape whose element is one word that is not packed,
+ * as admission has judged the shape, so the step reads no table.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ldew(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (load_near(r, o, word_element));
 }
 
 /* The cold leg of LDE, as cold_ldf() is of LDF, for any word. */
@@ -1122,27 +1146,29 @@ cold_lde(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	const smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL || !smlm_object_element_load(objects,
-	    r->slots[o->b], smlm_shape_id(trailing(r, o)), r->slots[o->b + 1],
+	    r->slots[o->b], smlm_shape_id(trailing(r, o)), r->slots[index_slot(r, o)],
 	    &r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	return (SMLM_STEP_GO_ON);
 }
 
-/*
- * STE A,B,s: the element at the index in slot B + 1 of the array of exactly
- * shape s that slot B names becomes the element in the slots from A, of a
- * packed element only its low bits.  A word outside the heap, and a process
- * with no object memory, answer SMLM_STEP_COLD for cold_ste().
- */
+/* The cold leg of LDEW, for any word. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+cold_ldew(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	return (cold_lde(r, o, end));
+}
+
+/* The store of an element of form by the near spaces' leg: every row of it. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+store_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form)
 {
 	smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL)
 		return (SMLM_STEP_COLD);
 	switch (heap_store_element(objects, r->slots[o->b],
-	    smlm_shape_id(trailing(r, o)), o->element, r->slots[o->b + 1],
+	    smlm_shape_id(trailing(r, o)), form, r->slots[index_slot(r, o)],
 	    &r->slots[o->a])) {
 	case NEAR_DONE:
 		return (SMLM_STEP_GO_ON);
@@ -1154,6 +1180,28 @@ meaning_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	return (SMLM_STEP_COLD);
 }
 
+/*
+ * STE A,B,s,c: the element at the index in slot c of the array of exactly
+ * shape s that slot B names becomes the element in the slots from A, of a
+ * packed element only its low bits.  A word outside the heap, and a process
+ * with no object memory, answer SMLM_STEP_COLD for cold_ste().
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (store_near(r, o, o->element));
+}
+
+/*
+ * STEW A,B,s,c: STE for a shape whose element is one word that is not packed,
+ * as admission has judged the shape, so the step reads no table.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_stew(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (store_near(r, o, word_element));
+}
+
 /* The cold leg of STE, as cold_lde() is of LDE. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
@@ -1161,10 +1209,17 @@ cold_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL || !smlm_object_element_store(objects,
-	    r->slots[o->b], smlm_shape_id(trailing(r, o)), r->slots[o->b + 1],
+	    r->slots[o->b], smlm_shape_id(trailing(r, o)), r->slots[index_slot(r, o)],
 	    &r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	return (SMLM_STEP_GO_ON);
+}
+
+/* The cold leg of STEW, for any word. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_stew(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	return (cold_ste(r, o, end));
 }
 
 /*
@@ -3926,6 +3981,13 @@ closure_callee(const smlm_call_constants_t *call, uint32_t word,
 trailing(const smlm_hot_t *r, const smlm_operands_t *o)
 {
 	return (smlm_code_unit_at(r->code, o->word_at + 1));
+}
+
+/* The slot of an element's index: the second unit after its instruction word. */
+[[gnu::always_inline]] static inline uint32_t
+index_slot(const smlm_hot_t *r, const smlm_operands_t *o)
+{
+	return (smlm_code_unit_at(r->code, o->word_at + 2));
 }
 
 /* The word index of a field: the second unit after its instruction word. */

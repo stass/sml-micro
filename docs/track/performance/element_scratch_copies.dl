@@ -1,25 +1,12 @@
-item(id: :element_scratch_copies, title: "Each element access and window load copies its two-slot base into scratch words", severity: :medium) {
+item(id: :element_scratch_copies, title: "Each window load copies its two-slot base into scratch words", severity: :medium) {
   body(text: """
-    LDE and STE read the array reference at slot B and the index at slot B + 1, and STE reads the
-    element from A on. Select copies the array and the index (and a written element's words) into
-    fresh scratch words for every access, so Array.sub (a, i) costs two MOV steps before its LDE
-    and Array.update one more per element word. Slot assignment could place an index next to its
-    array where both are values (a loop's i beside a), or a written value at A where it is
-    computed, and drop the copies; the cost is a placement preference across instructions, which
-    Slots has for call windows only. Found in M5.3c4b1.
-    LDW reads its base, an owner word and a bit offset, from slots B and B + 1 the same way, and
+    LDW reads its base, an owner word and a bit offset, from slots B and B + 1, and
     Select copies both into scratch words for every window load: two MOV steps per load, even
     where the base is the first two slots of a view, which a view parameter or a view that a cut
     defines already holds side by side.
-    Over the 22 ported tuning programs the pattern search counts a copy of the index right
-    before its LDE at 1.15% of all instruction starts, in 0.52% with a copy of the array before
-    it (records:measurements/2026-12-22-instruction-search-first-report.md@881fd5a). It bounds what a
-    placement could remove before loads; a copy further from its load is not in it.
-    The copy loop of Vector.concat holds three such moves in the 8 steps of an element, 673920 of
-    the 2672778 steps of the tuning program splay. The Basis's loops over one array keep reading
-    its length at each turn for the same reason: a length held in a variable takes the slot after
-    the array, the index moves elsewhere, and two moves replace the one LEN.
+    The element rows had the same cost and read their index from any slot instead, by a unit that
+    names it (records:measurements/2026-12-23-operand-forms.md@c4349ee); the window load could do the same.
     """).
-  idea(name: :adjacent_array_and_index, claim: "Placing an element access's index in the slot after its array, and a written element where STE reads it, removes most of the scratch MOV steps of element accesses without raising frame sizes; settled by the dynamic MOV count in scratch positions before LDE and STE over the differential and end-to-end array programs, and the frame-size change", verdict: :untested, evidence: "").
+  idea(name: :adjacent_array_and_index, claim: "Placing an element access's index in the slot after its array, and a written element where STE reads it, removes most of the scratch MOV steps of element accesses without raising frame sizes; settled by the dynamic MOV count in scratch positions before LDE and STE over the differential and end-to-end array programs, and the frame-size change", verdict: :inconclusive, evidence: "Never run: the element rows read their three operands from any slots, so an access copies neither its array nor its index; only a stored element of two or more words is still copied (element_forms_left) (records:measurements/2026-12-23-operand-forms.md@c4349ee).").
   idea(name: :view_slots_as_window_base, claim: "Reading a window load's base from the view's own owner and offset slots where they are adjacent removes the two MOV steps of most window loads; settled by the dynamic MOV count before LDW over the bit-pattern differential programs", verdict: :untested, evidence: "").
 }

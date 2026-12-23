@@ -315,6 +315,7 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 	smlm_isa_flow_info_t flow;
 	smlm_test_instr_t instr;
 	smlm_shape_t shape;
+	smlm_description_t described;
 	uint32_t last, pc;
 
 	for (pc = function->entry.raw; pc < function->end.raw;
@@ -338,6 +339,17 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 		    (instr.opcode.accepts >> shape.kind & 1) == 0 ||
 		    (instr.opcode.trailing == SMLM_ISA_TRAILING_FIELD &&
 		    instr.field >= shape.slots)))
+			return (false);
+		/* The slot of an element's index lies in the frame. */
+		if (instr.opcode.trailing == SMLM_ISA_TRAILING_INDEXED &&
+		    instr.field > last)
+			return (false);
+		/* LDEW and STEW take an element of one word, not packed. */
+		if ((instr.opcode.number == SMLM_ISA_OPCODE_LDEW ||
+		    instr.opcode.number == SMLM_ISA_OPCODE_STEW) &&
+		    (!smlm_code_describe(code, smlm_shape_id((uint32_t)instr.imm),
+		    &described) || described.element_bits != 0 ||
+		    described.slots != 1))
 			return (false);
 		if (instr.opcode.test_only &&
 		    smlm_code_role(code) != SMLM_ISA_ROLE_TEST)

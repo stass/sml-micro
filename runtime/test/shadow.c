@@ -184,7 +184,8 @@ written_kind(const smlm_shadow_run_t *run, const smlm_operands_t *o,
 	}
 	if (info->a == SMLM_ISA_OPERAND_VIEW_OUT)
 		return (j == 0 ? SMLM_SHADOW_REFERENCE : SMLM_SHADOW_SCALAR);
-	if (info->a == SMLM_ISA_OPERAND_ELEMENT_OUT) {
+	if (info->a == SMLM_ISA_OPERAND_ELEMENT_OUT ||
+	    smlm_takes_word_element(info)) {
 		shape = smlm_code_unit_at(bytes, o->word_at + 1);
 		if (!smlm_code_describe(run->code, smlm_shape_id(shape), &d) ||
 		    d.element_bits != 0)
@@ -239,6 +240,10 @@ commit(const smlm_shadow_run_t *run, instruction_t at, bool committed,
 		if (!read_span(run, at, first, count, report))
 			return (false);
 	}
+	if (info.trailing == SMLM_ISA_TRAILING_INDEXED &&
+	    !read_span(run, at, smlm_code_unit_at(smlm_code_bytes(run->code),
+	    o.word_at + 2), 1, report))
+		return (false);
 	if (!committed)
 		return (true);
 	if (info.a == SMLM_ISA_OPERAND_MOVED) {

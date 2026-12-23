@@ -16,11 +16,14 @@ module IsaSearch
   Opcode = Data.define(:a, :b, :trailing, :flow) do
     # The slots that the instruction reads or writes through A and through B.
     # Where a shape or a window's width gives an operand's span, the role
-    # states its least, and only those slots are known here.
+    # states its least, and only those slots are known here. The slot of an
+    # element's index goes with the array of B.
     def slots(instruction)
-      [[a, instruction.a], [b, instruction.b]].map do |role, first|
+      spans = [[a, instruction.a], [b, instruction.b]].map do |role, first|
         Array.new(role.counted == 1 ? instruction.b : [role.reads, role.writes].max) { first + _1 }
       end
+      spans.last << instruction.field if trailing.name == :indexed
+      spans
     end
 
     def immediate? = b.immediate == 1 || trailing.name == :k

@@ -410,6 +410,10 @@ let shape_of_block fx label (block : Ssa_ir.block) =
             match Select.computation fx.layout instruction.operation with
             | Selected selection -> Option.is_some selection.exchange
             | By_convention -> false)
+        | Compute { form = Element_copied; _ } -> (
+            match Select.computation fx.layout instruction.operation with
+            | Selected selection -> Select.accesses_element selection
+            | By_convention -> false)
       in
       if not offered then
         failf fx Shape "instruction %d of block %d takes a form its operation does not have" index

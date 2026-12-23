@@ -1,0 +1,10 @@
+item(id: :index_room_in_slots, title: "Slot assignment keeps a slot free beside a value for a run that an array and its index no longer need", severity: :low) {
+  body(text: """
+    Where an instruction reads two values from neighboring slots, slot assignment keeps the slot
+    beside the first free for the second (rooms_beside in slots.ml), so that an index stood beside
+    its array through a loop. The element rows name the index's slot now (records:measurements/2026-12-23-operand-forms.md@c4349ee), which leaves the
+    base of a window load and the words of a stored element.
+    """).
+  tag(name: :simplify).
+  idea(name: :drop_the_index_room, claim: "Deleting the rooms adds at most 0.1% to the steps of the tuning programs and no slot to a frame; the step counts and the frame sizes with and without settle it", verdict: :untested, evidence: "").
+}
