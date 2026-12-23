@@ -24,6 +24,7 @@
 #include "object.h"
 #include "peers.h"
 #include "smlmicro.h"
+#include "smlm_image.h"
 #include "units.h"
 
 /*
@@ -32,6 +33,9 @@
  * collection's cost and never its result.
  */
 #define	SMLM_MARK_STACK_ENTRIES	UINT32_C(32)
+static_assert(SMLM_MARK_STACK_ENTRIES * 2 * SMLM_IMAGE_WORD_BYTES >=
+    SMLM_IMAGE_GREATEST_MESSAGE_LIMIT,
+    "a send packs the longest message in the mark stack");
 
 /*
  * The parts of a block of bytes bytes, by their offsets from its start,

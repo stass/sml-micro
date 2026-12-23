@@ -190,13 +190,12 @@ test_end_of_a_slot(smlm_unit_t *unit)
 	};
 	const smlm_peers_t peers = { .slots = slots, .services = services,
 	    .slot_count = 2, .service_count = 1 };
-	smlm_mailbox_place_t place;
+	const uint8_t record[4] = { 0 };
 	smlm_mailbox_head_t head;
 
 	smlm_mailbox_init(&inbox.mailbox, ring, COUNT(ring), 0);
-	SMLM_CHECK(unit, smlm_mailbox_offer(&inbox.mailbox, 4, &place));
-	memset(place.first, 0, 4);
-	smlm_mailbox_publish(&inbox.mailbox, &place, 0, 0);
+	SMLM_CHECK(unit, smlm_mailbox_append(&inbox.mailbox, record,
+	    sizeof(record), 0, 0));
 	SMLM_CHECK(unit, smlm_peer_at(&peers, 1, 0) == &slots[1]);
 	SMLM_CHECK(unit, smlm_peer_at(&peers, 1, 1) == NULL);
 	SMLM_CHECK(unit, smlm_peer_at(&peers, 0, 0) == NULL);

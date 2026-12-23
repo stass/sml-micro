@@ -54,23 +54,15 @@ message_bytes(char units, uint32_t spare)
 static bool
 arrive(ring_t *r, const char *record, uint32_t spare)
 {
-	smlm_mailbox_place_t place;
+	uint8_t encoding[SMLM_IMAGE_GREATEST_MESSAGE_LIMIT];
 	const uint32_t bytes = message_bytes(record[1], spare);
 
 	if (record[0] == 'M')
 		return (smlm_mailbox_mark(&r->mailbox,
 		    (uint32_t)(record[1] - '0')));
-	if (!smlm_mailbox_offer(&r->mailbox, bytes, &place))
-		return (false);
-	for (uint32_t i = 0; i < bytes; i++) {
-		if (i < place.first_bytes)
-			place.first[i] = (uint8_t)record[1];
-		else
-			place.second[i - place.first_bytes] =
-			    (uint8_t)record[1];
-	}
-	smlm_mailbox_publish(&r->mailbox, &place, (uint8_t)record[1], bytes);
-	return (true);
+	memset(encoding, record[1], sizeof(encoding));
+	return (smlm_mailbox_append(&r->mailbox, encoding, bytes,
+	    (uint8_t)record[1], bytes));
 }
 
 /* Whether the head of the ring is the record, whole. */

@@ -48,12 +48,12 @@ smlm_peers_whereis(const smlm_peers_t *peers, uint32_t service, uint32_t *to)
 
 bool
 smlm_peers_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
-    const smlm_objects_t *objects, uint32_t descriptor,
-    const uint32_t *message, uint32_t *outcome)
+    smlm_objects_t *objects, uint32_t descriptor, const uint32_t *message,
+    uint32_t *outcome)
 {
-	smlm_mailbox_place_t place;
 	smlm_inbox_t *inbox;
-	smlm_sized_t sized;
+	uint8_t *record;
+	uint32_t bytes;
 
 	if (to == NULL) {
 #ifndef SMLM_PEERS_SEED_OUTCOMES_EXCHANGED
@@ -66,18 +66,27 @@ smlm_peers_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
 	inbox = inbox_of(to, descriptor);
 	if (inbox == NULL)
 		return (false);
+	record = smlm_objects_packing_room(objects);
+	/* Not reached: no send begins while an operation is pending. */
+	if (record == NULL)
+		__builtin_trap();
 	/* Both processes are of one app, so the one limit is the app's. */
-	switch (smlm_message_size(objects, descriptor, message,
-	    SMLM_IMAGE_GREATEST_MESSAGE_LIMIT, &sized)) {
-	case SMLM_SIZED:
+	switch (smlm_message_pack(objects, descriptor, message,
+	    SMLM_IMAGE_GREATEST_MESSAGE_LIMIT, record, &bytes)) {
+	case SMLM_PACKED:
 		break;
-	case SMLM_SIZING_BAD_MESSAGE:
+	case SMLM_PACKING_BAD_MESSAGE:
 		return (false);
-	case SMLM_SIZING_TOO_LARGE:
+	case SMLM_PACKING_TOO_LARGE:
 		*outcome = SMLM_ISA_SEND_OUTCOME_TOO_LARGE;
 		return (true);
 	}
-	if (!smlm_mailbox_offer(&inbox->mailbox, sized.bytes, &place)) {
+#ifdef SMLM_PEERS_SEED_PUBLISHED_EARLY
+	/* Seeded fault: the record is published without its last byte. */
+	bytes = bytes > 0 ? bytes - 1 : 0;
+#endif
+	if (!smlm_mailbox_append(&inbox->mailbox, record, bytes,
+	    (uint16_t)peers->app, *peers->clock)) {
 #ifndef SMLM_PEERS_SEED_OUTCOMES_EXCHANGED
 		*outcome = SMLM_ISA_SEND_OUTCOME_FULL;
 #else
@@ -86,20 +95,6 @@ smlm_peers_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
 #endif
 		return (true);
 	}
-#ifdef SMLM_PEERS_SEED_PUBLISHED_EARLY
-	/* Seeded fault: the record is published without its last byte. */
-	if (sized.bytes > 0)
-		sized.bytes--;
-	(void)smlm_message_encode(&sized, place.first, place.first_bytes,
-	    place.second);
-#else
-	/* Not reached: no step runs between the walk and the encoder. */
-	if (!smlm_message_encode(&sized, place.first, place.first_bytes,
-	    place.second))
-		__builtin_trap();
-#endif
-	smlm_mailbox_publish(&inbox->mailbox, &place, (uint16_t)peers->app,
-	    *peers->clock);
 #ifndef SMLM_PEERS_SEED_NO_WAKE
 	/* Seeded fault: without this, a process that waits never runs again. */
 	(void)smlm_sched_wake(peers->sched, peers->app,

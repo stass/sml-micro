@@ -3641,15 +3641,16 @@ step_price(smlm_layout_t layout, const smlm_hot_t *r, smlm_isa_opcode_t op,
 #ifdef SMLM_STEPS_SEED_SEND_BY_CONTENT
 	{
 		smlm_isa_opcode_info_t info = { .cost = 0 };
-		smlm_sized_t sized;
+		uint8_t record[SMLM_IMAGE_GREATEST_MESSAGE_LIMIT];
+		uint32_t bytes;
 
 		(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
 		if (info.pricing == SMLM_ISA_PRICING_MESSAGE &&
 		    r->call->objects != NULL &&
-		    smlm_message_size(r->call->objects, trailing(r, o),
-		    &r->slots[o->b], UINT32_MAX, &sized) == SMLM_SIZED)
+		    smlm_message_pack(r->call->objects, trailing(r, o),
+		    &r->slots[o->b], UINT32_MAX, record, &bytes) == SMLM_PACKED)
 			return ((uint32_t)info.cost +
-			    smlm_message_units(sized.bytes));
+			    smlm_message_units(bytes));
 	}
 #endif
 	/* The object memory holds the code's shape table at hand. */

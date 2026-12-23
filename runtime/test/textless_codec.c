@@ -22,6 +22,5 @@ any_bytes(const uint8_t *bytes, uint32_t count)
 }
 
 #define	smlm_utf8_valid		any_bytes
-#define	smlm_message_size	textless_message_size
-#define	smlm_message_encode	textless_message_encode
+#define	smlm_message_pack	textless_message_pack
 #include "../src/codec.c"

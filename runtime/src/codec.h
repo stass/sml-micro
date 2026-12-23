@@ -6,9 +6,8 @@
 
 /*
  * The codec of messages, the sending side: the walk that checks a value
- * against the codec table of its message descriptor and gives the bytes of
- * its encoding, and the encoder that writes them into the two pieces of a
- * mailbox's ring.
+ * against the codec table of its message descriptor and writes its encoding
+ * into memory of the sender, from where the finished record enters a ring.
  *
  * A walk follows a table of admitted code and nothing else, since it takes
  * the table from the code of an object memory by the descriptor's number.
@@ -33,8 +32,8 @@
  * encoding leaves out, and it never reads a slot that a constructor leaves
  * unused, which holds whatever the sender's code left there.
  *
- * The encoding has no padding and no gap, so each byte of it is written by
- * the encoder that was given room for it.
+ * The encoding has no padding and no gap, so each byte of it is one that the
+ * walk wrote.
  */
 
 #ifndef SMLM_CODEC_WALK_H
@@ -45,57 +44,34 @@
 
 #include "object.h"
 
-/* What the sizing walk makes of a value. */
-typedef enum smlm_sizing {
-	SMLM_SIZED = 1,
+/* What the walk makes of a value. */
+typedef enum smlm_packing {
+	SMLM_PACKED = 1,
 	/* A check failed in the bytes the limit admits: the sender's fault. */
-	SMLM_SIZING_BAD_MESSAGE,
+	SMLM_PACKING_BAD_MESSAGE,
 	/* The encoding passes the limit; nothing past it was read. */
-	SMLM_SIZING_TOO_LARGE,
-} smlm_sizing_t;
-
-/*
- * A value that the sizing walk passed, with the bytes of its encoding.  It
- * names the slots and the objects of the value and holds no copy of them, so
- * it is good until any of them changes: within the step that sized it.
- */
-typedef struct smlm_sized smlm_sized_t;
-
-struct smlm_sized {
-	const smlm_objects_t	*objects;
-	const uint32_t		*slots;
-	uint32_t		 descriptor;
-	uint32_t		 bytes;
-};
+	SMLM_PACKING_TOO_LARGE,
+} smlm_packing_t;
 
 /*
  * Checks the value in slots, as many as the descriptor of the code of objects
- * states, and sizes its encoding against the smaller of limit and the message
- * limit of the code's app.  The first of a failed check and a part past the
- * limit, in the order of the encoding, decides the outcome; the size of each
- * part is tested before the part is read.  A number that is no descriptor's
- * is a bad message.  *sized is filled for SMLM_SIZED alone.
+ * states, and writes its encoding to record, *bytes bytes, against the smaller
+ * of limit and the message limit of the code's app.  record has room for
+ * SMLM_IMAGE_GREATEST_MESSAGE_LIMIT bytes, which the walk never writes past.
+ * The first of a failed check and a part past the limit, in the order of the
+ * encoding, decides the outcome; the size of each part is tested before the
+ * part is read.  A number that is no descriptor's is a bad message.  *bytes is
+ * written for SMLM_PACKED alone; after any other outcome record may hold part
+ * of an encoding, which nobody may send.
  *
- * For each byte sized and each object opened it visits at most
+ * For each byte written and each object opened it visits at most
  * SMLM_CODEC_VISITS_PER_BYTE and SMLM_CODEC_VISITS_PER_OBJECT entries of the
  * table, whatever the outcome, and one more where that one stops the walk.  It
- * alone reads a text to judge it.
+ * reads each word of the value once and judges a text in the record, so no byte
+ * of a finished record is one that was not checked.
  */
-smlm_sizing_t	smlm_message_size(const smlm_objects_t *objects,
+smlm_packing_t	smlm_message_pack(const smlm_objects_t *objects,
     uint32_t descriptor, const uint32_t *slots, uint32_t limit,
-    smlm_sized_t *sized);
-
-/*
- * Writes the encoding of the value to first, first_bytes bytes, and what is
- * left of it to second, which is not read where the encoding fits in first.
- * Returns true with exactly sized->bytes bytes written.  It never writes
- * more.  False says that the value changed since it was sized, which no
- * process can do within a step but a host that posts its own memory can: fewer
- * bytes may be written then, and the caller must not publish the record.  It
- * judges no text again, nor the tags of a vector's plain elements, so such a
- * host has to keep its memory as it was sized until the record is published.
- */
-[[nodiscard]] bool	smlm_message_encode(const smlm_sized_t *sized,
-    uint8_t *first, uint32_t first_bytes, uint8_t *second);
+    uint8_t *record, uint32_t *bytes);
 
 #endif /* !SMLM_CODEC_WALK_H */

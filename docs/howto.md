@@ -82,10 +82,11 @@ M0 in progress (repo + skeletons). Today:
   (`schema_samples.rb`: new rule -> sample there), random tables
   (`schema_hostile.rb`; 100 tables = 3 s of Strata), writer
   `schema_tables.rb`; fuzz target `fuzz_tables.c`, seeds `--seeds DIR`);
-  walked by `runtime/src/codec.c` (M8.5d; `smlm_message_size` checks + sizes,
-  `smlm_message_encode` writes a ring's two pieces; one `walk()` does both;
+  walked by `runtime/src/codec.c` (`smlm_message_pack`: one walk
+  checks + encodes into 256 bytes of the caller; a send gives it the mark stack,
+  `smlm_objects_packing_room`, then `smlm_mailbox_append` copies + publishes;
   elements of numbers + tags alone (`smlm_plain_bytes`) by `columns()`, a loop a
-  field, here + in the decoder; an element across the ring's end = the walk;
+  field, here + in the decoder;
   table + limit only via `smlm_code_messages`; words of a table read through
   `codec_table.h`, shared w/ admission); `utf8.c` = RT's one UTF-8 judge
   (its rule = `characters` in basis/string.sml; the same digest in
@@ -3467,6 +3468,10 @@ Run from repo root.
   `an547/qemu_run.rb --machine NAME`. Unaligned multi-byte access:
   `-Wcast-align` refuses byte->word casts; through `void *` only UBSan
   (sanitize build) or the M0+ itself catches it.
+* `memcpy`, `memmove`, `memset` by words (`runtime/ports/arm-m/memory.c`),
+  linked ahead of libc.a by a port whose multilib is a `_size` one (byte
+  loops): the nRF54L15. A large struct initializer on a step path = a
+  `memset` call: assign the fields instead. Host test `memory_by_words_*`.
 * M-profile ports' shared tests (`runtime/ports/arm-m/port_test.h` = the
   contract both ways, `port_test.c` report lines, `test_loop.c` doorbell +
   idle + host loop, `test_post.c` posting): each port gives its side in

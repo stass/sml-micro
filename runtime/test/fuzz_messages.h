@@ -5,9 +5,9 @@
  */
 
 /*
- * A value of a message type made from bytes, sized and encoded: for
+ * A value of a message type made from bytes, packed: for
  * message_verdicts, by which message_encoding.rb holds the codec to an
- * encoder of its own, and the fuzz target of the sending walks.
+ * encoder of its own, and the fuzz target of the sending walk.
  *
  * A frame is the image of fuzz_tables.h, which must be admitted, and a value
  * for the first descriptor of it, every number little-endian:
@@ -36,18 +36,17 @@ enum { SMLM_MESSAGE_HEAP_AT = 1 };
 typedef struct message_verdict message_verdict_t;
 
 struct message_verdict {
-	smlm_sizing_t	outcome;
+	smlm_packing_t	outcome;
 	uint32_t	bytes;
-	uint32_t	table_words;	/* that the sizing walk read */
+	uint32_t	table_words;	/* that the walk read */
 	uint32_t	judged;		/* bytes of texts that it judged */
 	uint8_t		wire[256];
 };
 
 /*
- * Sizes the value of the frame and, where it is sized, encodes it with the
- * ring's end at every place in it, aborting unless every encoding is the
- * same and lies in its two pieces alone.  Returns false for a frame with no
- * admitted table.
+ * Packs the value of the frame, aborting where a byte past the limit or past
+ * the finished record was written.  Returns false for a frame with no admitted
+ * table.
  */
 bool	fuzz_messages(const uint8_t *data, size_t size,
     message_verdict_t *verdict);

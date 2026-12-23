@@ -258,15 +258,14 @@ decode_split(receiver_t *r, const smlm_code_t *code, const frame_t *f,
 static void
 check_encoding(const receiver_t *r, const frame_t *f, const uint32_t *slots)
 {
-	uint8_t wire[256];
-	smlm_sized_t sized;
+	uint8_t wire[SMLM_IMAGE_GREATEST_MESSAGE_LIMIT];
+	uint32_t bytes;
 
 	/* No ring holds a longer one. */
 	if (f->bytes > f->limit)
 		return;
-	require(textless_message_size(r->objects, f->descriptor, slots, f->limit, &sized) ==
-	    SMLM_SIZED && sized.bytes == f->bytes &&
-	    textless_message_encode(&sized, wire, sizeof(wire), NULL) &&
+	require(textless_message_pack(r->objects, f->descriptor, slots, f->limit,
+	    wire, &bytes) == SMLM_PACKED && bytes == f->bytes &&
 	    memcmp(wire, f->record, f->bytes) == 0,
 	    "a value that is not the record's");
 }

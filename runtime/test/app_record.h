@@ -30,7 +30,7 @@ void		recorded_whereis(const smlm_peers_t *peers, uint32_t service,
     uint32_t *to);
 
 [[nodiscard]] bool	recorded_send(const smlm_peers_t *peers,
-    const smlm_process_slot_t *to, const smlm_objects_t *objects,
+    const smlm_process_slot_t *to, smlm_objects_t *objects,
     uint32_t descriptor, const uint32_t *message, uint32_t *outcome);
 
 [[nodiscard]] smlm_receipt_t	recorded_receive(const smlm_peers_t *peers,

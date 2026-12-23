@@ -734,6 +734,17 @@ bool		smlm_collection_phase(const smlm_objects_t *objects,
     smlm_sched_collector_step_t *phase);
 
 /*
+ * Where the process packs a message that it sends:
+ * SMLM_IMAGE_GREATEST_MESSAGE_LIMIT bytes of the mark stack, whose entries a
+ * collection writes before it reads them, so that it finds nothing of what a
+ * send left there.  NULL while any operation is pending, since a collection
+ * under way keeps its place in them, and where the mark stack is smaller, which
+ * no process's is.  The room is the caller's until its step ends.  The seeded
+ * fault SMLM_OBJECT_SEED_PACK_MID_COLLECTION gives it during a collection too.
+ */
+uint8_t		*smlm_objects_packing_room(smlm_objects_t *objects);
+
+/*
  * Makes every later collection point of objects collect, whether or not
  * its room is short: the stress mode that collects at every reservation.
  */

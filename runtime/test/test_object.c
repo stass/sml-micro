@@ -94,6 +94,9 @@ enum {
 #define	MARK_STACK_AT	(BLOCKS_AT + 2)
 #define	MARK_ENTRIES	2
 #define	BLOCK_WORDS	(MARK_STACK_AT + 2 * MARK_ENTRIES)
+/* A mark stack that holds a message, for test_packing_room() alone. */
+#define	DEEP_ENTRIES	(SMLM_IMAGE_GREATEST_MESSAGE_LIMIT / 8)
+#define	DEEP_WORDS	(MARK_STACK_AT + 2 * DEEP_ENTRIES)
 #define	CONSTANT_WORDS	14
 
 /*
@@ -114,6 +117,9 @@ static const smlm_block_layout_t LAYOUT = {
 	.mark_at = MARK_AT, .blocks_at = BLOCKS_AT,
 	.mark_stack_at = MARK_STACK_AT, .mark_stack_entries = MARK_ENTRIES,
 };
+
+/* Whether the next fixture has the deep mark stack. */
+static bool deep;
 
 typedef struct fixture fixture_t;
 
@@ -138,7 +144,7 @@ struct fixture {
 	 */
 	smlm_process_storage_t	 process;
 	uint32_t		 starts[1];
-	uint32_t		 block[BLOCK_WORDS];
+	uint32_t		 block[DEEP_WORDS];
 };
 
 static void
@@ -258,6 +264,8 @@ fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
     size_t table_bytes, const uint8_t *code, size_t code_bytes,
     const uint8_t *maps, size_t maps_bytes)
 {
+	smlm_block_layout_t layout = LAYOUT;
+	uint32_t words = BLOCK_WORDS;
 	smlm_sections_t sections;
 	fixture_t *f;
 
@@ -283,8 +291,12 @@ fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 	    smlm_admission_scratch_bytes(code_bytes, 0),
 	    &f->code_storage, &f->code, &f->refusal) != SMLM_ADMITTED)
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture not admitted"), exit(1);
-	if (!smlm_objects_init(&f->storage, f->block, BLOCK_WORDS, &LAYOUT,
-	    f->code, &f->objects))
+	if (deep) {
+		layout.mark_stack_entries = DEEP_ENTRIES;
+		words = DEEP_WORDS;
+	}
+	if (!smlm_objects_init(&f->storage, f->block, words, &layout, f->code,
+	    &f->objects))
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture refused"), exit(1);
 	/* The whole scratch, as the binding lowers the ceiling to it. */
 	f->region_state = smlm_regions_init(&f->regions, UINT32_MAX);
@@ -4664,6 +4676,51 @@ test_collection_refuses_changes(smlm_unit_t *unit)
 }
 
 /*
+ * A process packs a message in its mark stack between collections and at no
+ * time during one, whatever unit it stopped after; and a collection leaves the
+ * same whatever a message left there.
+ */
+static void
+test_packing_room(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	maps_t m = { .count = 0 };
+	uint32_t stack[STEP_SLOTS], used, steps = 0;
+	smlm_room_outcome_t ended;
+	smlm_frames_t frames;
+	fixture_t *f = slicing_fixture(unit, &p, &m, stack, &frames);
+	uint8_t *room;
+
+	/* Its mark stack holds less than a message. */
+	SMLM_CHECK(unit, smlm_objects_packing_room(f->objects) == NULL);
+	release(f);
+	p = (program_t){ .units = 0 };
+	m = (maps_t){ .count = 0 };
+	deep = true;
+	f = slicing_fixture(unit, &p, &m, stack, &frames);
+	deep = false;
+	room = smlm_objects_packing_room(f->objects);
+	SMLM_CHECK(unit, room == (uint8_t *)&f->block[MARK_STACK_AT]);
+	memset(room, 0x5a, SMLM_IMAGE_GREATEST_MESSAGE_LIMIT);
+	fixture_holds(unit, begin_collection(f, &frames));
+	do {
+		SMLM_CHECK(unit, smlm_objects_packing_room(f->objects) == NULL);
+		steps++;
+	} while (!smlm_collection_step(f->objects, TEST_COLLECTOR, 1, &used,
+	    &ended) && steps < 10000);
+	SMLM_CHECK(unit, ended == SMLM_ROOM_THERE &&
+	    smlm_objects_packing_room(f->objects) == room);
+	SMLM_CHECK(unit, memcmp(f->block + HEAP_AT, COLLECTED,
+	    sizeof(COLLECTED)) == 0 && memcmp(stack, COLLECTED_SLOTS,
+	    sizeof(COLLECTED_SLOTS)) == 0);
+	/* No other pending operation gives it either. */
+	fixture_holds(unit, smlm_create_begin(f->objects, TEST_OWNER,
+	    SMLM_SPACE_HEAP, smlm_shape_id(PAIR), 0, 0) == SMLM_CREATE_STARTED);
+	SMLM_CHECK(unit, smlm_objects_packing_room(f->objects) == NULL);
+	release(f);
+}
+
+/*
  * A store op, STF or STE, to an object of the heap while a collection is under
  * way, inline or out of line by the strategy, faults with Bounds and writes
  * nothing.
@@ -5122,6 +5179,7 @@ test_step_collect_in_turns(smlm_unit_t *unit)
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_collect_in_turns),
 	SMLM_UNIT_CASE(test_collection_refuses_changes),
+	SMLM_UNIT_CASE(test_packing_room),
 	SMLM_UNIT_CASE(test_step_store_mid_collection),
 	SMLM_UNIT_CASE(test_step_closure_calls),
 	SMLM_UNIT_CASE(test_step_closure_call_faults),

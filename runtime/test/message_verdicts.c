@@ -22,14 +22,14 @@
 #include "load.h"
 
 static const char *
-outcome_name(smlm_sizing_t outcome)
+outcome_name(smlm_packing_t outcome)
 {
 	switch (outcome) {
-	case SMLM_SIZED:
+	case SMLM_PACKED:
 		return ("sized");
-	case SMLM_SIZING_BAD_MESSAGE:
+	case SMLM_PACKING_BAD_MESSAGE:
 		return ("bad_message");
-	case SMLM_SIZING_TOO_LARGE:
+	case SMLM_PACKING_TOO_LARGE:
 		return ("too_large");
 	}
 	return ("no_outcome");

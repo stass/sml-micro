@@ -10,6 +10,9 @@ item(id: :message_step_above_bound, title: "A message of many constructors takes
     it by more: 62 flat constructors of a u8 30986 and 37791, eight nested boxes of seven fields
     11371 and 16515, 84 characters of three bytes 5556 and 9700. A visit costs such a send some 160
     cycles on the Alif DevKit. Figures: records:measurements/2026-12-23-message-visits.md@bbb026b.
+    A send in one walk (records:measurements/2026-12-23-send-in-one-walk.md) takes half as long: 62
+    constructors 14506 and 18238, the boxes 5422 and 8303, 84 characters 5171 and 6557, 124 bools
+    2681 and 4640. The receives are as they were, 16217 and 19165 at most.
     So fuel does not isolate as it should where such messages are sent, and that step sets R.
 
     Settled: every message type of today stays allowed, and the walk of a long message goes on over
@@ -22,11 +25,13 @@ item(id: :message_step_above_bound, title: "A message of many constructors takes
     Left: plan M8.6g2 (a send in steps), M8.6g3 (a receive in steps) and M8.6g4 (units and prices from
     both boards' cycles). Until then spec/isa prices a send by its type and a receive by its record,
     and spec/mailbox charges a send the price of its type (`charged`), which the design no longer
-    says.
+    says. M8.6g2 also takes "sizing walk" out of the comments of spec/isa, spec/mailbox and spec/codec:
+    a send checks and encodes in one walk. No check yet holds that a firmware links the port's
+    copy by words and not the library's (runtime/ports/arm-m/memory.c).
   """).
   idea(name: :size_fixed_runs_once, claim: "The sizing walk visits each element of a vector although an element of numbers alone always encodes to the same bytes and has nothing to check: multiplying the bytes of one by the count leaves a send of 63 pairs of u16 at 0.6 of its cycles; settled by the same program on both boards", verdict: :implemented, evidence: "records:measurements/2026-12-23-message-visits.md@bbb026b: the sizing of 63 pairs takes 666 cycles for 9396 on the Alif DevKit, and with the encoder by columns the send 2830 for 22943.").
   idea(name: :leaf_figures_at_hand, claim: "Reading a leaf's bytes and kind from one constant table, in place of a switch that fills a record of its row, takes a third off each visit; settled by the cycles of a send of eight ints on both boards", verdict: :inconclusive, evidence: "records:measurements/2026-12-23-message-visits.md@bbb026b: with each word of a table read by one load as well, the sizing walk's visit of an int is about a quarter shorter on the Alif DevKit and the whole send of eight ints 12%; on the nRF54L15 that send is 3% longer; clang still makes a jump of the switch, so the constant table alone is not measured.").
   idea(name: :walk_in_steps, claim: "A send and a receive that walk at most as many entries a step as MAXSTEP pays for keep the longest message step under what the other rows reach, at a cost below a tenth for messages that fit one step; settled by a prototype on both boards", verdict: :untested, evidence: "").
-  idea(name: :short_messages_slower_on_nrf54l15, claim: "On the nRF54L15 the greatest, cold cycles of a send of an int went from 2660 to 3205 and of a unit from 2322 to 2965 with the walk by columns, though neither has a vector, since more code is fetched from RRAM; keeping columns() and elements_left() out of the walk's own function gives them back; settled by the same program with both out of line", verdict: :untested, evidence: "").
-  idea(name: :send_in_one_walk, claim: "A send that checks and encodes in one walk into the sender's mark stack, and copies the record into the ring only when the value is whole and fits, takes the sizing walk's cycles, some 45%, off every send of constructors; settled by the send of 62 flat constructors on both boards", verdict: :untested, evidence: "").
+  idea(name: :short_messages_slower_on_nrf54l15, claim: "On the nRF54L15 the greatest, cold cycles of a send of an int went from 2660 to 3205 and of a unit from 2322 to 2965 with the walk by columns, though neither has a vector, since more code is fetched from RRAM; keeping columns() and elements_left() out of the walk's own function gives them back; settled by the same program with both out of line", verdict: :refuted, evidence: "records:measurements/2026-12-23-send-in-one-walk.md: the cost was the library's memset and memcpy, loops of a byte, which clear the walk's state. With them by words a send of a unit takes 1717 cycles for 2883 and of an int 2021 for 3129, no function moved out of line; a walk that sets its fields and leaves the open objects alone takes the rest.").
+  idea(name: :send_in_one_walk, claim: "A send that checks and encodes in one walk into the sender's mark stack, and copies the record into the ring only when the value is whole and fits, takes the sizing walk's cycles, some 45%, off every send of constructors; settled by the send of 62 flat constructors on both boards", verdict: :implemented, evidence: "records:measurements/2026-12-23-send-in-one-walk.md: 62 flat constructors 30943 to 14506 cycles on the Alif DevKit and 37791 to 18238 on the nRF54L15, an int 812 to 422 and 2021 to 1373 (3129 before the copy by words).").
 }

@@ -48,15 +48,14 @@ smlm_mailbox_init(smlm_mailbox_t *m, uint32_t *ring, uint32_t words,
 }
 
 bool
-smlm_mailbox_offer(const smlm_mailbox_t *m, uint32_t bytes,
-    smlm_mailbox_place_t *place)
+smlm_mailbox_append(smlm_mailbox_t *m, const uint8_t *record, uint32_t bytes,
+    uint16_t sender, uint64_t arrival)
 {
-	const uint32_t need = message_words(bytes);
-	uint32_t room = m->area - m->messages;
-	uint32_t at;
+	const uint32_t need = message_words(bytes), tail = used(m);
+	uint32_t room = m->area - m->messages, at, first;
 
 #ifdef SMLM_MAILBOX_SEED_MARKERS_CHARGED
-	room = m->markers < room ? room - m->markers : 0;
+	room = room > m->markers ? room - m->markers : 0;
 #endif
 #ifdef SMLM_MAILBOX_SEED_EXACT_REFUSED
 	room = room > 0 ? room - 1 : 0;
@@ -64,29 +63,26 @@ smlm_mailbox_offer(const smlm_mailbox_t *m, uint32_t bytes,
 	if (bytes > SMLM_IMAGE_GREATEST_MESSAGE_LIMIT || need > room)
 		return (false);
 #ifdef SMLM_MAILBOX_SEED_PAD
-	if (word_at(m, used(m)) + need > m->words)
+	if (word_at(m, tail) + need > m->words)
 		return (false);
 #endif
-	at = word_at(m, used(m) + FRAMING_WORDS);
-	*place = (smlm_mailbox_place_t){
-	    .first = (uint8_t *)&m->ring[at],
-	    .second = (uint8_t *)m->ring,
-	    .first_bytes = (m->words - at) * SMLM_IMAGE_WORD_BYTES,
-	    .bytes = bytes,
-	};
-	return (true);
-}
-
-void
-smlm_mailbox_publish(smlm_mailbox_t *m, const smlm_mailbox_place_t *place,
-    uint16_t sender, uint64_t arrival)
-{
-	const uint32_t tail = used(m);
-
-	m->ring[word_at(m, tail)] = place->bytes << LENGTH_SHIFT | sender;
+	at = word_at(m, tail + FRAMING_WORDS);
+	first = (m->words - at) * SMLM_IMAGE_WORD_BYTES;
+	if (bytes <= first) {
+		__builtin_memcpy(&m->ring[at], record, bytes);
+	} else {
+		__builtin_memcpy(&m->ring[at], record, first);
+#ifndef SMLM_MAILBOX_SEED_SPLIT_SHORT
+		__builtin_memcpy(m->ring, record + first, bytes - first);
+#else
+		__builtin_memcpy(m->ring, record + first, bytes - first - 1);
+#endif
+	}
+	m->ring[word_at(m, tail)] = bytes << LENGTH_SHIFT | sender;
 	m->ring[word_at(m, tail + ARRIVAL_AT)] = (uint32_t)arrival;
 	m->ring[word_at(m, tail + ARRIVAL_AT + 1)] = (uint32_t)(arrival >> 32);
-	m->messages += message_words(place->bytes);
+	m->messages += need;
+	return (true);
 }
 
 bool

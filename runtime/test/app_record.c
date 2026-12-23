@@ -116,20 +116,21 @@ recorded_whereis(const smlm_peers_t *peers, uint32_t service, uint32_t *to)
 
 bool
 recorded_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
-    const smlm_objects_t *objects, uint32_t descriptor,
+    smlm_objects_t *objects, uint32_t descriptor,
     const uint32_t *message, uint32_t *outcome)
 {
 	const uint32_t named[] = { outcome[0], outcome[1] };
 	const bool service = by_service;
 	const uint32_t slot = slot_of_word(peers, outcome);
 	smlm_mailbox_t entered = { .ring = NULL };
-	smlm_sized_t sized = { .bytes = 0 };
+	uint8_t record[SMLM_IMAGE_GREATEST_MESSAGE_LIMIT];
+	uint32_t bytes = 0;
 	message_copy_t copy;
 
 	by_service = false;
 	/* Before the send, whose outcome may take a slot of the message. */
-	(void)smlm_message_size(objects, descriptor, message,
-	    SMLM_IMAGE_GREATEST_MESSAGE_LIMIT, &sized);
+	(void)smlm_message_pack(objects, descriptor, message,
+	    SMLM_IMAGE_GREATEST_MESSAGE_LIMIT, record, &bytes);
 	if (to != NULL && to->inbox != NULL)
 		entered = to->inbox->mailbox;
 	if (!smlm_peers_send(peers, to, objects, descriptor, message, outcome))
@@ -158,7 +159,7 @@ recorded_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
 		print_message(&copy);
 		break;
 	case SMLM_ISA_SEND_OUTCOME_FULL:
-		printf("full %" PRIu32 "\n", sized.bytes);
+		printf("full %" PRIu32 "\n", bytes);
 		break;
 	case SMLM_ISA_SEND_OUTCOME_CLOSED:
 		puts("closed");

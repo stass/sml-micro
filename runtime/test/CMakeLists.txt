@@ -542,10 +542,12 @@ endforeach()
 # The seeded faults of a mailbox's ring (src/mailbox.h): test_mailbox built over
 # a ring compiled with one fault, which passes only if the named case fails on
 # a check of test_mailbox.c: a message padded to the ring's start, a message
-# that fits exactly refused, a marker that takes room from the messages.
+# that fits exactly refused, a marker that takes room from the messages, a
+# record that is one of the ring without the last byte of its second piece.
 foreach(seed_case IN ITEMS
     "pad|test_every_split"
     "exact_refused|test_exact_fit"
+    "split_short|test_every_split"
     "markers_charged|test_largest_behind_markers")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
@@ -659,6 +661,7 @@ foreach(seed_case IN ITEMS
     "steps|phase_unpaid|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"
     "steps|pc_early|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"
     "object|change_mid_collection|test_object|test_collection_refuses_changes|test_object\.c:[0-9]+"
+    "object|pack_mid_collection|test_object|test_packing_room|test_object\.c:[0-9]+"
     "object|store_mid_collection|test_object|test_step_store_mid_collection|test_object\.c:[0-9]+"
     "object|create_under_build|test_build|test_build_refuses_moves|test_build\.c:[0-9]+"
     "object|build_starts_kept|test_build|test_build_every_length|test_build\.c:[0-9]+"
@@ -1270,7 +1273,7 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fuzz_tables_seeds
     "#!/bin/sh\nexec ${schema_admission_line} --seeds \"$1\"\n")
 file(CHMOD ${CMAKE_CURRENT_BINARY_DIR}/fuzz_tables_seeds
     PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
-# The sending walks of the codec: message_verdicts sizes and encodes the values
+# The sending walk of the codec: message_verdicts packs the values
 # of frames (fuzz_messages.h), by which message_encoding.rb holds them to
 # spec/codec's samples and to an encoder of its own.  Each seeded fault of the
 # walks and of the judge of texts fails that comparison or an abort of the
@@ -1284,8 +1287,8 @@ target_link_libraries(message_verdicts PRIVATE smlm_fuzz_tables smlmicro
 add_test(NAME message_encoding
     COMMAND ${message_encoding} $<TARGET_FILE:message_verdicts>)
 foreach(seed_case IN ITEMS
-    "codec_seed_split_short|an encoding that depends on where the ring ends"
-    "codec_seed_columns_short|a sized value that does not encode"
+    "codec_seed_columns_short|sample wraps_two: sized 11"
+    "codec_seed_tags_unchecked|type 4 value 15 of seed 1: sized 23"
     "codec_seed_text_as_bytes|sample note_cut: sized"
     "codec_seed_check_past_limit|sample note_cut cut: bad_message"
     "codec_seed_any_singleton|a foreign object for a singleton: sized"

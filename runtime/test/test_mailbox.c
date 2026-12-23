@@ -69,19 +69,12 @@ message_byte(uint32_t seed, uint32_t i)
 static bool
 put(box_t *b, uint32_t bytes, uint32_t seed)
 {
-	smlm_mailbox_place_t place;
+	uint8_t record[LARGEST];
 
-	if (!smlm_mailbox_offer(&b->mailbox, bytes, &place))
-		return (false);
-	for (uint32_t i = 0; i < bytes; i++) {
-		if (i < place.first_bytes)
-			place.first[i] = message_byte(seed, i);
-		else
-			place.second[i - place.first_bytes] =
-			    message_byte(seed, i);
-	}
-	smlm_mailbox_publish(&b->mailbox, &place, (uint16_t)seed, seed);
-	return (true);
+	for (uint32_t i = 0; i < bytes; i++)
+		record[i] = message_byte(seed, i);
+	return (smlm_mailbox_append(&b->mailbox, record, bytes, (uint16_t)seed,
+	    seed));
 }
 
 /* Whether the head is the message that put() makes, which is then removed. */
@@ -201,36 +194,18 @@ test_exact_fit(smlm_unit_t *unit)
 	}
 }
 
-/* An offer that nobody publishes leaves the ring without a record. */
-static void
-test_offer_alone(smlm_unit_t *unit)
-{
-	smlm_mailbox_place_t place;
-	box_t b;
-
-	box_init(&b, 16, 0, 9);
-	SMLM_CHECK(unit, smlm_mailbox_offer(&b.mailbox, 30, &place));
-	memset(place.first, 0xff, place.first_bytes);
-	SMLM_CHECK(unit, empty(&b));
-	SMLM_CHECK(unit, put(&b, 30, 7));
-	SMLM_CHECK(unit, take(&b, 30, 7));
-	SMLM_CHECK(unit, empty(&b));
-}
-
 static void
 test_framing(smlm_unit_t *unit)
 {
 	const uint32_t size = LARGEST_RECORD;
-	smlm_mailbox_place_t place;
+	const uint8_t record[LARGEST] = { 0 };
 	smlm_mailbox_head_t at_head;
 	box_t b;
 
 	for (uint32_t head = 0; head < size; head++) {
 		box_init(&b, size, 0, head);
-		SMLM_CHECK(unit, smlm_mailbox_offer(&b.mailbox, LARGEST,
-		    &place));
-		smlm_mailbox_publish(&b.mailbox, &place, UINT16_MAX,
-		    UINT64_C(0xfedcba9876543210));
+		SMLM_CHECK(unit, smlm_mailbox_append(&b.mailbox, record,
+		    LARGEST, UINT16_MAX, UINT64_C(0xfedcba9876543210)));
 		SMLM_CHECK_EQ(unit, smlm_mailbox_head(&b.mailbox, &at_head),
 		    SMLM_MAILBOX_MESSAGE);
 		SMLM_CHECK_EQ(unit, at_head.record.bytes, LARGEST);
@@ -244,16 +219,16 @@ test_framing(smlm_unit_t *unit)
 static void
 test_no_ring(smlm_unit_t *unit)
 {
-	smlm_mailbox_place_t place;
+	const uint8_t record[1] = { 0 };
 	smlm_mailbox_t none = { 0 };
 	smlm_mailbox_head_t head;
 
-	SMLM_CHECK(unit, !smlm_mailbox_offer(&none, 0, &place));
+	SMLM_CHECK(unit, !smlm_mailbox_append(&none, record, 0, 0, 0));
 	SMLM_CHECK_EQ(unit, smlm_mailbox_head(&none, &head),
 	    SMLM_MAILBOX_EMPTY);
 	smlm_mailbox_clear(&none);
 	smlm_mailbox_init(&none, NULL, 2, 3);
-	SMLM_CHECK(unit, !smlm_mailbox_offer(&none, 0, &place));
+	SMLM_CHECK(unit, !smlm_mailbox_append(&none, record, 0, 0, 0));
 }
 
 /*
@@ -263,7 +238,7 @@ test_no_ring(smlm_unit_t *unit)
 static void
 test_refused_calls(smlm_unit_t *unit)
 {
-	smlm_mailbox_place_t place;
+	const uint8_t record[LARGEST + 1] = { 0 };
 	box_t b, before;
 
 	box_init(&b, 9, 1, 3);
@@ -280,8 +255,10 @@ test_refused_calls(smlm_unit_t *unit)
 	SMLM_CHECK(unit, !put(&b, 21, 2));
 
 	box_init(&b, MOST_WORDS, 0, 0);
-	SMLM_CHECK(unit, !smlm_mailbox_offer(&b.mailbox, LARGEST + 1,
-	    &place));
+	memcpy(&before, &b, sizeof(b));
+	SMLM_CHECK(unit, !smlm_mailbox_append(&b.mailbox, record, LARGEST + 1, 0,
+	    0));
+	SMLM_CHECK(unit, memcmp(&b, &before, sizeof(b)) == 0);
 }
 
 static void
@@ -345,7 +322,6 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_every_split),
 	SMLM_UNIT_CASE(test_largest_behind_markers),
 	SMLM_UNIT_CASE(test_exact_fit),
-	SMLM_UNIT_CASE(test_offer_alone),
 	SMLM_UNIT_CASE(test_framing),
 	SMLM_UNIT_CASE(test_no_ring),
 	SMLM_UNIT_CASE(test_refused_calls),

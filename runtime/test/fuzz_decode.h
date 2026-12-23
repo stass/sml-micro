@@ -70,11 +70,9 @@ bool	fuzz_decode(const uint8_t *data, size_t size,
     record_verdict_t *verdict);
 
 /* The walks over a value with every byte string taken for a text. */
-smlm_sizing_t	textless_message_size(const smlm_objects_t *objects,
+smlm_packing_t	textless_message_pack(const smlm_objects_t *objects,
     uint32_t descriptor, const uint32_t *slots, uint32_t limit,
-    smlm_sized_t *sized);
-bool		textless_message_encode(const smlm_sized_t *sized,
-    uint8_t *first, uint32_t first_bytes, uint8_t *second);
+    uint8_t *record, uint32_t *bytes);
 
 int	LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 

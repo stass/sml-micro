@@ -20,16 +20,16 @@
  * message that fits an empty area enters whatever markers the ring holds, and
  * a slot without a marker can always append one.
  *
- * A message enters in two steps.  smlm_mailbox_offer() decides whether it fits
- * and says where its bytes go, changing nothing; smlm_mailbox_publish() makes
- * the record one of the ring, once every byte has been written.  A sender that
- * stops between them has left the ring as it was.  Between the two nothing
- * else may be done to the ring.
+ * A message enters by one call, smlm_mailbox_append(), which is given the
+ * finished encoding: it decides whether the message fits, copies it and makes
+ * it a record of the ring, so no ring ever holds part of one.
  *
- * SMLM_MAILBOX_SEED_PAD, SMLM_MAILBOX_SEED_EXACT_REFUSED and
- * SMLM_MAILBOX_SEED_MARKERS_CHARGED plant a fault that the ring's tests must
- * catch: a message that would reach past the ring's end is refused, one that
- * takes exactly what is left is refused, and markers take room from messages.
+ * SMLM_MAILBOX_SEED_PAD, SMLM_MAILBOX_SEED_EXACT_REFUSED,
+ * SMLM_MAILBOX_SEED_MARKERS_CHARGED and SMLM_MAILBOX_SEED_SPLIT_SHORT plant a
+ * fault that the ring's tests must catch: a message that would reach past the
+ * ring's end is refused, one that takes exactly what is left is refused, markers
+ * take room from messages, and a record that continues at the ring's start is
+ * one of the ring without its last byte.
  */
 
 #ifndef SMLM_MAILBOX_H
@@ -62,34 +62,13 @@ void		smlm_mailbox_init(smlm_mailbox_t *m, uint32_t *ring,
     uint32_t words, uint32_t registrations);
 
 /*
- * Where the encoding of a message goes: its first first_bytes bytes to first,
- * which may be more than bytes, and what is left of it to second.
+ * Appends the message whose encoding is the bytes bytes at record, which are
+ * none of the ring's.  sender is the number of the app or the endpoint that
+ * sent it.  False, changing nothing, when the area has no room for it, which it
+ * never has for more than SMLM_IMAGE_GREATEST_MESSAGE_LIMIT bytes.
  */
-typedef struct smlm_mailbox_place smlm_mailbox_place_t;
-
-struct smlm_mailbox_place {
-	uint8_t		*first;
-	uint8_t		*second;
-	uint32_t	 first_bytes;
-	uint32_t	 bytes;
-};
-
-/*
- * Whether the area has room for a message of bytes bytes, which it never has
- * for more than SMLM_IMAGE_GREATEST_MESSAGE_LIMIT; *place is filled only when
- * it has.
- */
-[[nodiscard]] bool	smlm_mailbox_offer(const smlm_mailbox_t *m,
-    uint32_t bytes, smlm_mailbox_place_t *place);
-
-/*
- * Appends the message whose bytes were all written to the place that the last
- * offer gave: never one whose encoder reported that it stopped short, since
- * the rest would be what the ring held before.  sender is the number of the
- * app or the endpoint that sent it.
- */
-void		smlm_mailbox_publish(smlm_mailbox_t *m,
-    const smlm_mailbox_place_t *place, uint16_t sender, uint64_t arrival);
+[[nodiscard]] bool	smlm_mailbox_append(smlm_mailbox_t *m,
+    const uint8_t *record, uint32_t bytes, uint16_t sender, uint64_t arrival);
 
 /*
  * Appends the marker of a registration slot, below 2^31, which has none in the

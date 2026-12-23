@@ -1489,6 +1489,19 @@ smlm_collection_pending(const smlm_objects_t *objects)
 	return (collection_pending(objects));
 }
 
+uint8_t *
+smlm_objects_packing_room(smlm_objects_t *objects)
+{
+#ifndef SMLM_OBJECT_SEED_PACK_MID_COLLECTION
+	if (objects->pending.owner.kind != PENDING_NONE)
+		return (NULL);
+#endif
+	if (objects->mark_stack_entries < SMLM_IMAGE_GREATEST_MESSAGE_LIMIT /
+	    (2 * SMLM_IMAGE_WORD_BYTES))
+		return (NULL);
+	return ((uint8_t *)(objects->block + objects->mark_stack_at));
+}
+
 bool
 smlm_collection_phase(const smlm_objects_t *objects,
     smlm_sched_collector_step_t *phase)

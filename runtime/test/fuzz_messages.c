@@ -5,8 +5,8 @@
  */
 
 /*
- * The value of a frame, sized and encoded (fuzz_messages.h).  The codec is
- * compiled here with a load and a judge of texts that count.
+ * The value of a frame, packed (fuzz_messages.h).  The codec is compiled here
+ * with a load and a judge of texts that count.
  */
 
 #include "fuzz_messages.h"
@@ -43,26 +43,27 @@ counted_utf8_valid(const uint8_t *bytes, uint32_t count)
 	return (smlm_utf8_valid(bytes, count));
 }
 
-smlm_sizing_t	counted_message_size(const smlm_objects_t *objects,
+smlm_packing_t	counted_message_pack(const smlm_objects_t *objects,
     uint32_t descriptor, const uint32_t *slots, uint32_t limit,
-    smlm_sized_t *sized);
-bool		counted_message_encode(const smlm_sized_t *sized,
-    uint8_t *first, uint32_t first_bytes, uint8_t *second);
+    uint8_t *record, uint32_t *bytes);
 
 /* Only the reads of a table and of the message's slots go through load.h. */
 #define	smlm_load_le		counted_load
 #define	smlm_load_word		counted_word
 #define	smlm_utf8_valid		counted_utf8_valid
-#define	smlm_message_size	counted_message_size
-#define	smlm_message_encode	counted_message_encode
+#define	smlm_message_pack	counted_message_pack
 #include "../src/codec.c"
 #undef	smlm_load_le
 #undef	smlm_load_word
 #undef	smlm_utf8_valid
-#undef	smlm_message_size
-#undef	smlm_message_encode
+#undef	smlm_message_pack
 
-enum { HEAP = 1024, SCRATCH = 32, GUARD = 0xA5 };
+enum {
+	HEAP = 1024,
+	SCRATCH = 32,
+	GUARD = 0xA5,
+	MOST = SMLM_IMAGE_GREATEST_MESSAGE_LIMIT,
+};
 
 static void
 require(bool holds, const char *what)
@@ -120,36 +121,34 @@ fill_heap(smlm_objects_t *objects, uint32_t *block, const uint8_t *from,
 	}
 }
 
-/* Encodes the value with first_bytes in the first piece, and compares. */
+/*
+ * Packs the value into memory of the greatest message's bytes exactly, and
+ * requires that no byte past the limit, nor past a whole record, was written.
+ */
 static void
-encode_split(const smlm_sized_t *sized, uint32_t first_bytes,
+pack(const smlm_objects_t *objects, const uint32_t *slots, uint32_t limit,
     message_verdict_t *verdict)
 {
-	const uint32_t head = first_bytes < sized->bytes ? first_bytes :
-	    sized->bytes;
-	uint8_t *first = malloc((size_t)first_bytes + 1);
-	uint8_t *second = malloc((size_t)(sized->bytes - head) + 1);
-	uint8_t wire[256] = { 0 };
+	uint8_t *record = malloc(MOST);
+	uint32_t bytes = 0;
 
-	require(first != NULL && second != NULL, "out of memory");
-	memset(first, GUARD, (size_t)first_bytes + 1);
-	memset(second, GUARD, (size_t)(sized->bytes - head) + 1);
+	require(record != NULL, "out of memory");
+	memset(record, GUARD, MOST);
 	loads = judged = 0;
-	require(counted_message_encode(sized, first, first_bytes, second),
-	    "a sized value that does not encode");
-	require(judged == 0, "a text judged twice");
-	for (uint32_t i = head; i <= first_bytes; i++)
-		require(first[i] == GUARD, "a byte past the first piece's part");
-	require(second[sized->bytes - head] == GUARD,
-	    "a byte past the second piece's part");
-	memcpy(wire, first, head);
-	memcpy(wire + head, second, sized->bytes - head);
-	if (first_bytes == 0)
-		memcpy(verdict->wire, wire, sizeof(wire));
-	require(memcmp(wire, verdict->wire, sizeof(wire)) == 0,
-	    "an encoding that depends on where the ring ends");
-	free(second);
-	free(first);
+	verdict->outcome = counted_message_pack(objects, 0, slots, limit, record,
+	    &bytes);
+	verdict->table_words = loads;
+	verdict->judged = judged;
+	require(judged <= limit, "a text judged past the limit");
+	require(bytes <= limit, "a value past the limit");
+	if (verdict->outcome == SMLM_PACKED) {
+		verdict->bytes = bytes;
+		memcpy(verdict->wire, record, bytes);
+	}
+	for (uint32_t i = verdict->outcome == SMLM_PACKED ? bytes : limit;
+	    i < MOST; i++)
+		require(record[i] == GUARD, "a byte past the record");
+	free(record);
 }
 
 typedef struct value value_t;
@@ -174,7 +173,6 @@ send_value(const smlm_code_t *code, void *context)
 	uint32_t slots[SMLM_CODEC_SENDABLE_SLOTS];
 	smlm_objects_storage_t storage;
 	smlm_objects_t *objects;
-	smlm_sized_t sized;
 
 	memset(block, 0, sizeof(block));
 	require(smlm_objects_init(&storage, block,
@@ -184,18 +182,7 @@ send_value(const smlm_code_t *code, void *context)
 		slots[i] = take(&from, &left, 4);
 	fill_heap(objects, block, from, left);
 
-	loads = judged = 0;
-	verdict->outcome = counted_message_size(objects, 0, slots, value->limit,
-	    &sized);
-	verdict->table_words = loads;
-	verdict->judged = judged;
-	require(judged <= value->limit, "a text judged past the limit");
-	if (verdict->outcome != SMLM_SIZED)
-		return;
-	verdict->bytes = sized.bytes;
-	require(sized.bytes <= value->limit, "a value past the limit");
-	for (uint32_t split = 0; split <= sized.bytes + 1; split++)
-		encode_split(&sized, split, verdict);
+	pack(objects, slots, value->limit, verdict);
 }
 
 bool
@@ -206,7 +193,7 @@ fuzz_messages(const uint8_t *data, size_t size, message_verdict_t *verdict)
 	const uint8_t *from = data;
 	size_t image, left = size;
 
-	*verdict = (message_verdict_t){ .outcome = SMLM_SIZING_BAD_MESSAGE };
+	*verdict = (message_verdict_t){ .outcome = SMLM_PACKING_BAD_MESSAGE };
 	value.limit = take(&from, &left, 1) + 1;
 	image = take(&from, &left, 2);
 	if (image > left)
