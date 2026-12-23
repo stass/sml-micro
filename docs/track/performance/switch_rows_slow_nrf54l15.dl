@@ -1,0 +1,15 @@
+item(id: :switch_rows_slow_nrf54l15, title: "Adding rows to the switch interpreter slows programs that do not use them on the nRF54L15", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    The same images on the nRF54L15, engine at 512 units a turn, 19 tuning programs, against the
+    interpreter without the rows: eight more rows +3.29%, four of them +3.17%, two of them
+    +6.89%; by program -5 to +30%, alike in three layouts of the code
+    (records:measurements/2026-12-22-instruction-search-second-report.md). On the Alif
+    under tail calls eight rows cost +0.02%. So on this board a new instruction cannot be judged by
+    its images alone, and a change that adds any code to a step is under the same doubt. The
+    interpreter under switch is one function of about 8,300 instructions; those that touch the
+    stack are 370 without the rows, 423 with four and 458 with eight.
+    """).
+  idea(name: :tail_calls_free_of_it, claim: "Under tail calls on the nRF54L15 the same eight unused rows cost at most 0.5%, and the programs run no slower than under switch without them; settled by the same images under both strategies with and without the rows", verdict: :untested, evidence: "").
+  idea(name: :spills_in_hot_steps, claim: "The loss comes from registers that clang spills in the steps programs run most, and not from where the code lies in RRAM; settled by comparing those steps' instructions in the interpreters without rows and with two, and by the same firmwares run from RAM", verdict: :untested, evidence: "").
+}

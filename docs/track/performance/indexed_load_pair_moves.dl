@@ -8,6 +8,13 @@ item(id: :indexed_load_pair_moves, title: "An indexed load whose array and index
     `MOV r10,r3; MOV r11,r9` before the LDE: 224,000 steps, 4% of the program's 5.7 million, more
     than functions as code gain there by their last ten calls. The array does not change in
     the loop, so its copy could stay beside a slot of the index for the whole loop.
+
+    Over the 23 tuning programs the copies before LDE and STE are 5.5% of the steps, and 3.5 of
+    them belong to an index that its loop uses with one array only, which is the most that
+    keeping the pair together could save; 1.3 belong to an index used with several arrays and
+    0.7 are in no loop (records:measurements/2026-12-22-instruction-search-second-report.md).
+    The other way is a row whose index lies in a slot of its own (instruction_search,
+    index_slot_of_its_own): measure this first, then what the row still adds.
     """).
   idea(name: :loop_pair_kept_together, claim: "Giving a loop's index the slot after the array it loads from most often, or keeping one copy of an unchanged array beside it, removes the 224,000 moves of navier-stokes' `row` with functions as code on and adds steps to no tuning program; executed steps of the tuning group with and without settle it", verdict: :untested, evidence: "").
 }

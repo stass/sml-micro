@@ -70,6 +70,12 @@ item(id: :constant_operand_steps, title: "Constant operands cost a load step eac
     bench/ethernet-udp, one iteration of 173,506 steps (ruby bench/starts.rb): LI and LIH are 12.1%.
     Its hash loop, sum * 31 + x over 32-bit words, takes 9 steps a pass, of which one loads 31 and
     one moves the sum back, since the product is formed in the constant's slot: 6,060 steps, 3.5%.
+
+    Counted over the 23 tuning programs with compare and branch and add a constant in the
+    compiler (records:measurements/2026-12-22-instruction-search-second-report.md): constant loads read once within four steps are
+    7.0% of the steps, 4.5 of them in a loop, where a held constant would save them with no new
+    row; the readers are RET 0.87, MULO 0.79, JLT 0.67, DIV 0.56, STF 0.47 and MOD 0.42. The
+    second half of a wide constant is 0.9% more in loops.
     """).
   idea(name: :immediates_by_value_width, claim: "Over the corpus, the executed constant loads whose value fits 4 bits (or 8 bits with a prefix) are a large enough share of constant loads that an immediate form with that field covers the common cases and the 16-bit and larger loads stay LI; the dynamic count by consuming opcode and value width settles it", verdict: :confirmed, evidence: "records:measurements/2026-12-21-more-work-per-step.md@12187e4: eight programs, LI is 13.8% of steps; of the LIs feeding a comparison 90% hold 0 to 15 (3.90 of 4.33 points), of those feeding an addition or subtraction 95% (4.40 of 4.61), of those feeding other arithmetic 58%; 16 to 255 adds under 0.2 points in all").
   needs(on: :slots_scratch_words).

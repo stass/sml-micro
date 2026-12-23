@@ -16,25 +16,20 @@ item(id: :instruction_search, title: "New instructions are found by hand: rank s
     design 26 is the smaller design that both asked for. What that review cut and a later
     version may need is in the ideas below.
     Not asked yet, and the owner's when it is due: what a searched row must earn, a trade of
-    speed against flash. S1 needs no answer, since it builds no row. The question becomes this
-    item's asks when a pattern from a report is first proposed as an instruction family, with
-    that report's figures. Its options as they stand: (a) for each row of a family 1% of the
-    held-out group's cycles on a board, and at most 4 KiB of interpreter text for searched rows,
-    (b) 0.5% a row and 8 KiB, (c) 2% a row and 2 KiB. Measured: a row costs the M55's
-    interpreter object on average 432 bytes under tail calls, 263 under computed goto and 196
-    under switch; the target for the engine is 64 KiB, and that object under tail calls is
-    66,824 bytes before the rows; on the p620 host under tail calls the prototype's five
-    compare-and-branch rows remove 3.7% of instructions and its add-constant row 1.8%, with all
-    ten rows in the build and on the programs they were chosen on
-    (records:measurements/2026-12-21-more-work-per-step.md@12187e4). No board figure exists.
-    What remains of S1.2: the two reports with a switch on, once the compiler selects the two
-    families (M7.8b). The tool counts what the harness builds, so it needs the harness, or the
-    compiler's default, to turn the switch on, and the head of its report must then name it.
-    The fall of a switch stands beside the bound of the family's largest row, but a family can
-    be several disjoint rows, so that fall may be larger than the bound; the sum of the family's
-    disjoint cores (EQ and LT; the family has no unsigned row) is the figure to set beside it as well (first report: compare and branch
-    5.93% of starts by its comparison and branch pairs and 3.88% by the constant loads they
-    read, add a constant 4.05%).
+    speed against flash. Options: (a) for each row 1% of the held-out group's cycles on a board,
+    and at most 4 KiB of interpreter text for searched rows, (b) 0.5% a row and 8 KiB, (c) 2% a
+    row and 2 KiB. Figures of five candidates tried and not landed (records:measurements/2026-12-22-instruction-search-second-report.md;
+    engine at 512 units a turn, tuning programs, Alif under tail calls and nRF54L15 under
+    switch, on an interpreter that holds the rows; bytes under tail calls):
+    the index in a slot of its own, 2 rows, -1.64% and -1.58%, 602 bytes;
+    two fields of one object, 1 row, -1.07% and -0.51%, 505 bytes;
+    a constant added to a field, 1 row, -1.19% and -1.12%, 537 bytes;
+    a field loaded and branched on, 2 rows, -0.64% and 0.00%, 942 bytes;
+    a branch where two words differ, 2 rows, -0.34% and -0.20%, 309 bytes.
+    The first three together: -3.86% and -3.00%, 1,796 bytes; held-out group -2.93% and -2.24%.
+    By (a) the two single rows pass on the tuning group, by (b) the first three, by (c) none.
+    Held-out figures exist for the set of three alone. On the nRF54L15 the rows' presence costs
+    as much as the set saves (switch_rows_slow_nrf54l15), so the question waits for that.
     """).
   idea(name: :search_above_the_listing, claim: "A search over the compiler's SSA graphs, before slots are assigned, finds patterns of at most three operations and one result that the search over the listing lacks and that together cover at least 2% of the tuning programs' starts; one listing pass over the SSA with the recorded run counts settles it",
        verdict: :untested, evidence: "Worth settling: dispatch and decoding are the largest leg of a hot loop, 43 to 51% of its cycles on two boards (records:measurements/2026-12-22-interpreter-ceiling.md@37ea0aa), and longer steps are what reduces it.").
@@ -43,7 +38,7 @@ item(id: :instruction_search, title: "New instructions are found by hand: rank s
        verdict: :confirmed, evidence: "records:measurements/2026-12-22-instruction-search-first-report.md@881fd5a: compare and branch holds ranks 1, 4, 5, 7 and 8 of the report over 22 tuning programs, add a constant rank 10 (a copy, a constant load and a checked subtraction, 1.70% at most), by the rule written before the run. Add a constant is split over three disjoint rows, one for each opcode and operand order, so its rows rank below its size: together they start at 4.05% of all starts").
   idea(name: :count_on_emitted_code_matches_compiler,
        claim: "The bound that a row gives is honest enough to rank by: for each of the two switches, the fall in instruction starts over the tuning group when the switch is turned on is at least three quarters of the bound of the family's largest row in the switch-off report; S1.2's reports with each switch off and on settle it",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "records:measurements/2026-12-22-instruction-search-second-report.md: compare and branch 16.79% of the starts against a largest bound of 5.50%, add a constant 7.51% against 2.48%, 23 tuning programs. The bound is about three times too low for a family, since a family is several rows").
   idea(name: :hand_found_rows_carry_over_to_held_out,
        claim: "On each board that B3.5 measures, the gain of each of the two families as the held-out group's mean is at least half its gain as the tuning group's mean; B3.5's record, which gives both means, settles it",
        verdict: :untested, evidence: "").
@@ -64,5 +59,17 @@ item(id: :instruction_search, title: "New instructions are found by hand: rank s
        verdict: :implemented, evidence: "The tool and design 26 count so. records:measurements/2026-12-22-instruction-search-first-report.md@881fd5a: of the first twenty rows three change. The two rows of field loads from one object fall from 4.15% to 2.89% and from 3.95% to 1.97%, rank 2 to 3 and 3 to 8, and a copy chain from 0.91% to 0.79%; each family keeps a row among the first ten").
   idea(name: :table_comparison_needs_layouts,
        claim: "On a board, images that use no row of a new family run within the spread between repeats under the table with the rows and under the table without; settled by the before and after of M7.8a repeated on a board, and if refuted a board comparison of two tables is taken over several layouts of the interpreter's code",
-       verdict: :untested, evidence: "").
+       verdict: :refuted, evidence: "records:measurements/2026-12-22-instruction-search-second-report.md: on the nRF54L15 under switch images that use no new row run 3.29% slower with eight rows present, 3.17% with four and 6.89% with two, -5 to +30% by program, and three layouts agree on it; on the Alif under tail calls +0.02%. Layouts alone do not average it out (switch_rows_slow_nrf54l15)").
+  idea(name: :index_slot_of_its_own,
+       claim: "An element load and store that name the index slot in a trailing unit save the copies of the array and the index before each access, 4% of the steps, and at least 1.5% of the cycles on each board",
+       verdict: :inconclusive, evidence: "records:measurements/2026-12-22-instruction-search-second-report.md: steps -4.34%, Alif -1.64%, nRF54L15 -1.58% without the cost of the rows there. Up to 3.5 of the 5.5% of steps in such copies may go by slot assignment alone (indexed_load_pair_moves), so that is measured first").
+  idea(name: :two_fields_in_one_step,
+       claim: "One step that loads two fields of one object into two slots saves a dispatch and a check of the object, at least 1% of the cycles on each board",
+       verdict: :inconclusive, evidence: "records:measurements/2026-12-22-instruction-search-second-report.md: steps -1.36%, Alif -1.07%, nRF54L15 -0.51% without the cost of the row there, programs 1.3% shorter").
+  idea(name: :constant_added_to_a_field,
+       claim: "One step that adds a small constant to a field of a cell, for a load, an addition and a store, saves at least 1% of the cycles on each board",
+       verdict: :inconclusive, evidence: "records:measurements/2026-12-22-instruction-search-second-report.md: steps -1.34%, Alif -1.19%, nRF54L15 -1.12% without the cost of the row there").
+  idea(name: :field_loaded_and_branched_on,
+       claim: "One step that loads a field and branches on it, for JNZ and JEQ, saves at least 1% of the cycles on each board",
+       verdict: :inconclusive, evidence: "records:measurements/2026-12-22-instruction-search-second-report.md: steps -1.46%, Alif -0.64%, nRF54L15 0.00%, nearly all of it one program (life -9.4% on the Alif), 942 bytes of the interpreter under tail calls: not worth its rows on this set of programs").
 }
