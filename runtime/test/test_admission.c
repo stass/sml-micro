@@ -988,8 +988,9 @@ test_message_limit(smlm_unit_t *unit)
 
 /*
  * A class's mailbox: whole or absent, of a descriptor that the image has, and
- * with room for the largest record of it.  The section holds the descriptor
- * of a u32, whose record is 16 bytes.
+ * with room for the largest record that a send lets through.  The section
+ * holds the descriptor of a u32, whose record is 16 bytes, and that of a byte
+ * string, of up to 508 bytes, of which the message limit lets 64 through.
  */
 static void
 test_mailboxes(smlm_unit_t *unit)
@@ -1004,7 +1005,10 @@ test_mailboxes(smlm_unit_t *unit)
 		{ 1, 16, 0, good },
 		{ 1, 12, SMLM_REFUSAL_ENDPOINT,
 		    SMLM_IMAGE_ENDPOINT_RULE_RECORD_EXCEEDS_MAILBOX },
-		{ 2, 16, SMLM_REFUSAL_ENDPOINT,
+		{ 2, 76, 0, good },
+		{ 2, 72, SMLM_REFUSAL_ENDPOINT,
+		    SMLM_IMAGE_ENDPOINT_RULE_RECORD_EXCEEDS_MAILBOX },
+		{ 3, 16, SMLM_REFUSAL_ENDPOINT,
 		    SMLM_IMAGE_ENDPOINT_RULE_MAILBOX_DESCRIPTOR_UNKNOWN },
 		{ UINT32_MAX, 16, SMLM_REFUSAL_ENDPOINT,
 		    SMLM_IMAGE_ENDPOINT_RULE_MAILBOX_DESCRIPTOR_UNKNOWN },
@@ -1015,9 +1019,11 @@ test_mailboxes(smlm_unit_t *unit)
 		{ 1, 18, SMLM_REFUSAL_QUOTA,
 		    SMLM_IMAGE_QUOTA_RULE_CLASS_SIZE_MISALIGNED },
 	};
-	/* The head, the one record, and its table, the leaf u32. */
-	const uint32_t schemas[] = { 1, 4, 1, 4 | 4 << 16,
-	    SMLM_IMAGE_RUN_KIND_LEAF | SMLM_IMAGE_TABLE_LEAF_U32 << 16 };
+	/* The head, the two records, and their tables of one leaf each. */
+	const uint32_t schemas[] = { 2, 7, 1, 4 | 4 << 16,
+	    8, 3 | 1 << 8 | 18 << 16, 4 | 508 << 16,
+	    SMLM_IMAGE_RUN_KIND_LEAF | SMLM_IMAGE_TABLE_LEAF_U32 << 16,
+	    SMLM_IMAGE_RUN_KIND_LEAF | SMLM_IMAGE_TABLE_LEAF_BYTES << 16 };
 	const smlm_vector_t *v = smlm_vector_named("isa/golden/golden");
 	uint32_t quotas[] = { 64, 0, 1024, 4096, 0, 1 | 1 << 16,
 	    SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 0, 0 };

@@ -404,6 +404,8 @@ let forms () =
 
 let refusals =
   let receives = "fun main ((), self : int Process.mailbox) = ignore (Process.receive self)" in
+  let receives_bytes =
+    "fun main ((), self : bytes Process.mailbox) = ignore (Process.receive self)" in
   let main ?mailbox_bytes () = [ class_ "one" "main" ?mailbox_bytes ] in
   [
     refused "no ring for a mailbox in use" (main ()) receives
@@ -413,6 +415,11 @@ let refusals =
       [ "process class one: [[process]] mailbox_bytes is 12, and the largest message of the \
          mailbox needs 16" ];
     refused "a ring of the largest record" (main ~mailbox_bytes:16 ()) receives [];
+    refused "a ring of the message limit, below the type's largest"
+      (main ~mailbox_bytes:76 ()) receives_bytes [];
+    refused "a ring below the message limit" (main ~mailbox_bytes:72 ()) receives_bytes
+      [ "process class one: [[process]] mailbox_bytes is 72, and the largest message of the \
+         mailbox needs 76" ];
     refused "a ring for a unit entry" (main ~mailbox_bytes:16 ()) "fun main () = ()"
       [ "process class one: [[process]] mailbox_bytes: the entry of the class takes no mailbox" ];
     refused "a ring for a mailbox never used" (main ~mailbox_bytes:16 ())

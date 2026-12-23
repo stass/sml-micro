@@ -1143,11 +1143,11 @@ class TestImage < Minitest::Test
   # A class with a mailbox of the descriptor numbered `number`, in `bytes`.
   def mailed(number, bytes, **others) = GOOD_CLASS.merge(mailbox: number + 1, mailbox_bytes: bytes, **others)
 
-  # The first refusal of an image with descriptors whose largest messages are
-  # `largest` bytes, by the rules on mailboxes.
-  def mailbox_refusal(classes, largest)
+  # The first refusal of an image with descriptors whose figures `largest`
+  # are these, under a message limit, by the rules on mailboxes.
+  def mailbox_refusal(classes, largest, limit: 256)
     facts = largest.each_with_index.map { |n, d| "descriptor_largest(image: :classes, number: #{d}, bytes: #{n})." }
-    text = [class_text(classes), "descriptor_count(image: :classes, count: #{largest.size}).", *facts].join("\n")
+    text = [class_text(classes, limit:), "descriptor_count(image: :classes, count: #{largest.size}).", *facts].join("\n")
     PROGRAM.database(text:, name: "mailboxes").check!.rows(:first_endpoint_refusal).map { [_1.rule, _1.index] }
   end
 
@@ -1161,6 +1161,14 @@ class TestImage < Minitest::Test
     assert_equal [[:record_exceeds_mailbox, 1]], mailbox_refusal([GOOD_CLASS, mailed(1, 76), mailed(0, 8)], [0, 65])
     assert_equal [[:mailbox_descriptor_unknown, 1]], mailbox_refusal([mailed(1, 4), mailed(2, 80)], [0, 65])
     assert_equal [[:mailbox_descriptor_unknown, 0]], mailbox_refusal([mailed(0, 80)], [])
+  end
+
+  # The largest message is the lesser of the descriptor's figure and the
+  # message limit: under 64 bytes, a type of up to 508 needs a ring of 76.
+  def test_mailbox_holds_no_more_than_the_message_limit
+    assert_equal [], mailbox_refusal([mailed(0, 76)], [508], limit: 64)
+    assert_equal [[:record_exceeds_mailbox, 0]], mailbox_refusal([mailed(0, 72)], [508], limit: 64)
+    assert_equal [], mailbox_refusal([mailed(0, 76)], [64], limit: 65)
   end
 
   # A ring and its descriptor are stated together, the ring in whole words.

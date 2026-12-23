@@ -1274,11 +1274,9 @@ endpoint_rule(name: :mailbox_descriptor_unknown, rank: 1, place: :class).
 endpoint_rule(name: :record_exceeds_mailbox,     rank: 2, place: :class).
 endpoint_rule(name: :route_descriptor_unknown,   rank: 3, place: :section).
 
-# What a case states: the count of an image's descriptors, the most bytes a
-# message of each encodes to where a mailbox needs it, and the number each
-# route's entry holds. A mailbox's is its class's. Those bytes are the
-# descriptor's figure `largest` or the app's message limit, whichever is less:
-# the figure counts what a decode could hold, and no send passes the limit.
+# What a case states: the count of an image's descriptors, the figure
+# `largest` of each where a mailbox needs it, and the number each route's
+# entry holds. A mailbox's is its class's.
 relation descriptor_count(image: image, count: 0..65536) lone per image.
 relation descriptor_largest(image: image, number: 0..65535, bytes: 0..65535) lone per (image, number).
 relation endpoint_descriptor(image: image, list: endpoint_list, index: 0..65535, number: 0..4294967295)
@@ -1286,11 +1284,18 @@ relation endpoint_descriptor(image: image, list: endpoint_list, index: 0..65535,
 endpoint_descriptor(image: i, list: :mailbox, index: x, number: d - 1) if
   class_entry(image: i, index: x, mailbox: d), d > 0, classes_admitted(image: i).
 
-# A mailbox of a known descriptor whose largest message the case leaves out
+# A mailbox of a known descriptor whose figure `largest` the case leaves out
 # would be judged by one rule less.
 forbid mailbox_largest_not_stated if
   class_entry(image: i, index: x), endpoint_descriptor(image: i, list: :mailbox, index: x, number: d),
   descriptor_count(image: i, count: c), d < c, not descriptor_largest(image: i, number: d).
+
+# The most bytes of a message that can enter a mailbox: the figure or the
+# app's message limit, whichever is less. The figure counts what a decode
+# could hold, and no send passes the limit.
+relation largest_message(image: image, number: 0..65535, bytes: integer) lone per (image, number).
+largest_message(image: i, number: d, bytes: n) if
+  descriptor_largest(image: i, number: d, bytes: e), message_limit(image: i, bytes: m), n = min(m, e).
 
 relation endpoint_breach_at(image: image, rule: endpoint_rule, index: integer).
 endpoint_breach_at(image: i, rule: r, index: x) if
@@ -1301,7 +1306,7 @@ endpoint_breach_at(image: i, rule: r, index: x) if
 # (spec/budget, mailbox_capacity); no image states any.
 endpoint_breach_at(image: i, rule: :record_exceeds_mailbox, index: x) if
   class_entry(image: i, index: x, mailbox_bytes: b),
-  endpoint_descriptor(image: i, list: :mailbox, index: x, number: d), descriptor_largest(image: i, number: d, bytes: n),
+  endpoint_descriptor(image: i, list: :mailbox, index: x, number: d), largest_message(image: i, number: d, bytes: n),
   constant(name: :record_framing_bytes, value: f), bound(id: :word_bytes, n: w),
   f + w * ((n + w - 1) / w) > b.
 forbid endpoint_without_descriptor_count if

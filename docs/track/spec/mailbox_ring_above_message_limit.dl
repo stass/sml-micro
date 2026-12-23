@@ -9,4 +9,5 @@ item(id: :mailbox_ring_above_message_limit, title: "Admission sizes a ring by th
     writes is refused; one figure, the lesser, belongs in spec/image, admission and
     Driver.mailbox_of together.
   """).
+  closed(as: :done, note: "One figure, the lesser of the message limit and the descriptor's largest: spec/image derives it (largest_message), as spec/budget did; admission reads it from smlm_code_message; Driver.mailbox_of asks for it. A ring of 76 bytes for a mailbox of bytes under a limit of 64 is admitted and 72 refused on each side (test_image, test_admission, test_message_steps).").
 }

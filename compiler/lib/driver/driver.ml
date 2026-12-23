@@ -617,18 +617,18 @@ let program options ~path text =
 
 (* The mailbox of the class at the position [entry]: the descriptor of its
    messages, and the ring that the manifest states, which holds the largest
-   of them.  A mailbox that no operation of the program uses takes no
-   memory: no process sends to it. *)
-let mailbox_of messages entry (stated : Manifest.process_class) : Container.mailbox option =
+   that a send under [message_limit] lets through.  A mailbox that no
+   operation of the program uses takes no memory: no process sends to it. *)
+let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
+    Container.mailbox option =
   let refuse text = refuse (Printf.sprintf "process class %s: [[process]] %s" stated.name text) in
   match (App_messages.mailbox messages ~entry, stated.mailbox_bytes) with
   | (No_mailbox | Never_used), None | Never_used, Some _ -> None
   | No_mailbox, Some _ -> refuse "mailbox_bytes: the entry of the class takes no mailbox"
   | Used { number; figures }, stated_bytes -> (
       let word = (Image.word_info Image_types.Word_function).bytes in
-      let least =
-        Image.record_framing_bytes + (word * ((figures.largest + word - 1) / word))
-      in
+      let largest = min figures.largest message_limit in
+      let least = Image.record_framing_bytes + (word * ((largest + word - 1) / word)) in
       match stated_bytes with
       | None ->
           refuse
@@ -662,8 +662,9 @@ let app options ~(manifest : Manifest.t) ~path text =
     }
   in
   let entries = List.map (fun (stated : Manifest.process_class) -> stated.entry) manifest.classes in
+  let message_limit = Manifest.message_limit (Some manifest) in
   let classes messages =
-    let mailboxes = List.mapi (mailbox_of messages) manifest.classes in
+    let mailboxes = List.mapi (mailbox_of messages ~message_limit) manifest.classes in
     fun emitted ids ->
       List.map2 (fun (stated, mailbox) id -> class_of emitted stated mailbox id)
         (List.combine manifest.classes mailboxes) ids
@@ -676,7 +677,7 @@ let app options ~(manifest : Manifest.t) ~path text =
       compiled options ~typed:(typed_app manifest.classes)
         ~class_names:(List.map (fun (stated : Manifest.process_class) -> stated.name) manifest.classes)
         ~services ~entries
-        ~message_limit:(Manifest.message_limit (Some manifest))
+        ~message_limit
         ~classes ~path text)
 
 let gives_code t = t.gives_code
