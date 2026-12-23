@@ -12,4 +12,5 @@ item(id: :basis_string_and_ref_primitives, title: "The text functions over Strin
     characters or joins texts: plan M7.6c2, before M7.6b. The only public path to the
     shortest digits is `fmt EXACT`.
     """).
+  closed(as: :done, note: "String has STRING but the escape texts, and each integer structure toString and fromString; ! and := are primitives. The texts of Real are plan M7.6b.").
 }

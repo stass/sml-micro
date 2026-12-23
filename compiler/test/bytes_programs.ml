@@ -108,6 +108,8 @@ let written_programs =
       [
         ("a byte before the value", "U8.toInt (Bytes.sub (b, ~1))");
         ("a byte at the value's length", "U8.toInt (Bytes.sub (b, Bytes.length b))");
+        ("a byte past a slice, inside its owner", "U8.toInt (Bytes.sub (Bytes.slice (b, 0, 2), 2))");
+        ("a bit past a slice, inside its owner", "if Bits.sub (Bits.slice (Bytes.toBits b, 0, 9), 9) then 1 else 0");
         ("a byte of no bytes", "U8.toInt (Bytes.sub (Bytes.empty, 0))");
         ("a slice one byte too long", "Bytes.length (Bytes.slice (b, 1, 3))");
         ("a slice from past the value", "Bytes.length (Bytes.slice (b, 4, 0))");

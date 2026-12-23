@@ -624,7 +624,7 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
           gives []
       | Put { value; width } -> (
           match
-            Core_check.integer_bits_fault ~type_of:(operand_type cx scope span) ~value ~width
+            Core_check.put_fault ~type_of:(operand_type cx scope span) ~value ~width
           with
           | Some what -> fail Whole_build span what
           | None -> gives [])

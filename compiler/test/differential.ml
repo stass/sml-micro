@@ -3820,7 +3820,7 @@ let build_programs_hold runner ~vectors =
     (List.length spec) (List.length generated)
     (List.length Build_programs.checked_before_room)
 
-(* The programs of String_programs and Bytes_programs: each gives what its writer states, a
+(* The programs of String_programs, Bytes_programs and Text_programs: each gives what its writer states, a
    value or the fault [Bounds], as the evaluator gives it, compiled every
    way. *)
 let string_programs_hold runner =
@@ -3830,7 +3830,7 @@ let string_programs_hold runner =
   in
   let programs =
     String_programs.written_programs @ String_programs.generated_programs
-    @ Bytes_programs.written_programs
+    @ Bytes_programs.written_programs @ Text_programs.written_programs
   in
   let agree ({ name; text; outcome } : String_programs.program) =
     match
@@ -3848,11 +3848,14 @@ let string_programs_hold runner =
   List.iter
     (vm_faults runner ~failed Object_too_large)
     (String_programs.past_the_limit @ Bytes_programs.past_the_limit);
+  List.iter (vm_faults runner ~failed Overflow) Text_programs.past_their_type;
   Printf.printf
-    "differential: programs over texts agree: %d written, %d generated; %d over bytes and bits\n"
+    "differential: programs over texts agree: %d written, %d generated; %d over bytes and bits, %d \
+     over texts built and numbers read\n"
     (List.length String_programs.written_programs)
     (List.length String_programs.generated_programs)
     (List.length Bytes_programs.written_programs)
+    (List.length Text_programs.written_programs + List.length Text_programs.past_their_type)
 
 let written_programs_agree runner =
   List.iter
@@ -4816,7 +4819,8 @@ let build_counts_hold runner =
    the first that differ and none after them, whatever their lengths: two
    loads for each four bytes equal before them and two for them.  A
    validation loads each four bytes of ASCII once, and no byte more than
-   twice.  The equality of texts of two sizes loads nothing, and that with a
+   twice.  A text or a value of bytes of a size known before its bytes is one
+   allocation, and one character's text none.  The equality of texts of two sizes loads nothing, and that with a
    literal is the match on it.  Joining two
    texts allocates once, whatever their sizes.  A match on literals reads each window of the text once. *)
 let string_counts_hold runner =
@@ -4874,10 +4878,24 @@ let string_counts_hold runner =
   joined "a text joined to the empty one" [ "abc"; "" ];
   expect "three texts of a list joined" ~allocations:1 ~loads:0 ~steps:60
     "val pieces = [\"abc\", \"\", \"defgh\"]\nfun main () = size (String.concat pieces)\n";
-  expect "bytes from a list of 20" ~allocations:1 ~loads:0 ~steps:0
+  expect "bytes from a list of 20" ~allocations:1 ~loads:0 ~steps:195
     "val ten : u8 list = [0w1, 0w2, 0w3, 0w4, 0w5, 0w6, 0w7, 0w8, 0w9, 0w10]\n\
      val twenty = ten @ ten\nfun main () = Bytes.length (Bytes.fromList twenty)\n";
-  expect "bytes copied" ~allocations:1 ~loads:0 ~steps:0
+  expect "20 characters to a text" ~allocations:1 ~loads:5 ~steps:334
+    "val held = explode \"01234567890123456789\"\nfun main () = size (implode held)\n";
+  expect "a character to a text" ~loads:2 ~steps:54
+    "fun f (c : char) = size (str c)\nfun main () = f #\"x\"\n";
+  expect "three texts joined with a separator" ~allocations:1 ~loads:0 ~steps:76
+    "val pieces = [\"abc\", \"\", \"defgh\"]\nfun main () = size (String.concatWith \", \" pieces)\n";
+  let number name structure x ~steps =
+    expect ("the text of " ^ name) ~allocations:1 ~loads:0 ~steps
+      (Printf.sprintf "val held = [%s]\nfun main () = size (%s.toString (hd held))\n" x structure)
+  in
+  number "an int of one digit" "Int" "7" ~steps:83;
+  number "the least int" "Int" "~2147483648" ~steps:299;
+  number "the least i64" "I64" "(~9223372036854775808 : i64)" ~steps:525;
+  number "the greatest u64" "U64" "(0wxFFFFFFFFFFFFFFFF : u64)" ~steps:382;
+  expect "bytes copied" ~allocations:1 ~loads:0 ~steps:12
     "val b = Bytes.fromList [0w1, 0w2, 0w3]\nfun main () = Bytes.length (Bytes.copyHeap b)\n";
   let validated name bytes ~loads ~steps =
     expect name ~loads ~steps

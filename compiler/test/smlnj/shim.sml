@@ -162,7 +162,20 @@ structure Shim = struct
     Word8VectorSlice.vector (Word8VectorSlice.slice (b, i, SOME n))
     handle Subscript => raise Fault "Bounds"
 
+  fun bytesConcatWith (b, l) =
+    Byte.stringToBytes (String.concatWith (Byte.bytesToString b) (List.map Byte.bytesToString l))
+  fun bytesFromWords (count, high, middle, low) =
+    let
+      fun byte (word, i) =
+        Word8.fromLarge (Word64.toLarge (Word64.>> (word, Word.fromInt (56 - 8 * i))))
+      fun bytes word = List.tabulate (8, fn i => byte (word, i))
+      val all = Word8Vector.fromList (bytes high @ bytes middle @ bytes low)
+    in
+      bytesSlice (all, 24 - count, count)
+    end
+
   fun boundsFault () = raise Fault "Bounds"
+  fun overflowFault () = raise Fault "Overflow"
   fun objectTooLargeFault () = raise Fault "ObjectTooLarge"
   fun unreachableFault () = raise Fault "Unreachable"
 

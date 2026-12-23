@@ -267,6 +267,7 @@ let past_the_limit =
   [
     ("a joined text above the limit of a byte string", doubled "s ^ s");
     ("a text of a list above the limit of a byte string", doubled "String.concat [s, s]");
+    ("texts above the limit with their separators", doubled "String.concatWith s [\"\", \"\", \"\"]");
   ]
 
 (* Texts of a few characters, so that pairs share prefixes, of one, two

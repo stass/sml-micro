@@ -1,0 +1,9 @@
+item(id: :integer_text_steps, title: "Int.toString takes about 27 steps a digit", severity: :low) {
+  body(text: """
+    basis/integer.sml computes one digit at a time and places it in a `u64`. Counted on the host
+    by string_counts_hold (compiler/test/differential.ml): 83 steps for one digit, 299 for the
+    least int, 525 for the least i64, one allocation each.
+    """).
+  idea(name: :two_digits_a_division, claim: "Taking two digits a division from a table of 100 pairs of characters, or an `i32`'s digits in `u32` pieces, takes the least int below 200 steps: settled by string_counts_hold and by cycles on a board", verdict: :untested, evidence: "").
+  tag(name: :hypothesis).
+}

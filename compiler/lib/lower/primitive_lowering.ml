@@ -125,6 +125,7 @@ let form : Primitive.t -> form = function
   | Named U8_to_char ->
       Convert { from = Integer U8; into = Char; misfit = Fault_overflow }
   | Named Bounds_fault -> Fault Bounds
+  | Named Overflow_fault -> Fault Overflow
   | Named Unreachable_fault -> Fault Unreachable
   | Named Deref -> Deref
   | Named Assign -> Assign
@@ -143,13 +144,17 @@ let form : Primitive.t -> form = function
   | Named Object_too_large_fault -> Fault Object_too_large
   | Named Bytes_concat -> Body "bytesConcatHeap"
   | Named Bytes_concat_in -> Body "bytesConcatIn"
+  | Named Bytes_concat_with -> Body "bytesConcatWith"
+  | Named Bytes_from_chars -> Body "bytesFromChars"
+  | Named Bytes_from_words -> Body "bytesFromWords"
   | Named Bytes_from_list -> Body "bytesFromList"
   | Named Bytes_copy_heap -> Body "bytesCopyHeap"
   | Named Bytes_copy_in -> Body "bytesCopyIn"
   | Named Bytes_reserve -> Bytes_reserve
   | Named Bytes_reserve_in -> Bytes_reserve_in
   | Named Bytes_copy -> Bytes_copy
-  | Named Bytes_put_u8 -> Bytes_put { width = 8 }
+  | Named (Bytes_put_u8 | Bytes_put_char) -> Bytes_put { width = 8 }
+  | Named (Bytes_put_last bytes) -> Bytes_put { width = 8 * bytes }
   | Named Bytes_seal -> Bytes_seal
   | Named Bytes_seal_in -> Bytes_seal_in
   | Named Vector_from_list -> Body "vectorFromList"

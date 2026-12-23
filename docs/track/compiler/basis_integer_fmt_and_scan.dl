@@ -1,0 +1,10 @@
+item(id: :basis_integer_fmt_and_scan, title: "No integer structure has fmt or scan, so an unsigned value has no decimal text", severity: :medium) {
+  body(text: """
+    basis/integer.sml offers SML's `toString` and `fromString`, which are hexadecimal in an
+    unsigned structure. `fmt StringCvt.DEC` is SML's way to the decimal text of a word, and
+    `StringCvt` (`radix`, `padLeft`, `padRight`, `scanString`) is not in the Basis. Until then
+    a `u32` is written through `I64.toString`, and a `u64` above the greatest `i64` not at all.
+    `StringCvt` comes with the texts of `Real` (`realfmt`) at the latest. `BIN` of 64 bits is
+    longer than the 24 bytes `bytesFromWords` holds.
+    """).
+}

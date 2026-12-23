@@ -103,6 +103,8 @@ Char.toLower pair NJ.Char.toLower
 Char.toU8 added a form returning option, SMLMicro's naming rule
 Char.toUpper pair NJ.Char.toUpper
 chr pair NJ.Char.chr
+concat pair NJ.String.concat
+explode pair NJ.String.explode
 F32.!= outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.== outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.~ outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
@@ -187,6 +189,7 @@ I16.compare outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a st
 I16.fromBits outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I16.fromInt outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I16.fromLarge outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
+I16.fromString outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I16.max outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I16.maxInt outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I16.min outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
@@ -202,6 +205,7 @@ I16.toI64 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stan
 I16.toI8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I16.toInt outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I16.toLarge outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
+I16.toString outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I16.toU16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I16.toU32 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I16.toU64 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
@@ -213,6 +217,7 @@ I32.compare same Int.compare
 I32.fromBits same Int.fromBits
 I32.fromInt same Int.fromInt
 I32.fromLarge same Int.fromLarge
+I32.fromString same Int.fromString
 I32.max same Int.max
 I32.maxInt same Int.maxInt
 I32.min same Int.min
@@ -228,6 +233,7 @@ I32.toI64 same Int.toI64
 I32.toI8 same Int.toI8
 I32.toInt same Int.toInt
 I32.toLarge same Int.toLarge
+I32.toString same Int.toString
 I32.toU16 same Int.toU16
 I32.toU32 same Int.toU32
 I32.toU64 same Int.toU64
@@ -239,6 +245,7 @@ I64.compare pair fn a => (case NJ.Int64.compare a of NJ.General.LESS => LESS | N
 I64.fromBits added a conversion of the bit pattern, SMLMicro's naming rule
 I64.fromInt pair NJ.Int64.fromInt
 I64.fromLarge differs its large type is i64 or u64, where SML's LargeInt.int is unbounded and LargeWord.word is the widest word
+I64.fromString pair NJ.Int64.fromString
 I64.max pair NJ.Int64.max
 I64.maxInt pair NJ.Int64.maxInt
 I64.min pair NJ.Int64.min
@@ -254,6 +261,7 @@ I64.toI32 added a form returning option, SMLMicro's naming rule
 I64.toI8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I64.toInt pair NJ.Int64.toInt
 I64.toLarge differs its large type is i64 or u64, where SML's LargeInt.int is unbounded and LargeWord.word is the widest word
+I64.toString pair NJ.Int64.toString
 I64.toU16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I64.toU32 added a form returning option, SMLMicro's naming rule
 I64.toU64 added a form returning option, SMLMicro's naming rule
@@ -265,6 +273,7 @@ I8.compare outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a sta
 I8.fromBits outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I8.fromInt outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I8.fromLarge outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
+I8.fromString outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I8.max outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I8.maxInt outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I8.min outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
@@ -280,18 +289,21 @@ I8.toI32 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand
 I8.toI64 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I8.toInt outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I8.toLarge outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
+I8.toString outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I8.toU16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I8.toU32 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I8.toU64 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I8.toU8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I8.truncate outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 ignore pair NJ.General.ignore
+implode pair fn x => Oracle.utf8 (NJ.String.implode x)
 Int.~ pair fn x => NJ.Int32.toInt (NJ.Int32.~ (NJ.Int32.fromInt x))
 Int.abs pair fn x => NJ.Int32.toInt (NJ.Int32.abs (NJ.Int32.fromInt x))
 Int.compare pair fn a => (case NJ.Int.compare a of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
 Int.fromBits added a conversion of the bit pattern, SMLMicro's naming rule
 Int.fromInt pair NJ.Int.fromInt
 Int.fromLarge differs its large type is i64 or u64, where SML's LargeInt.int is unbounded and LargeWord.word is the widest word
+Int.fromString pair NJ.Int.fromString
 Int.max pair NJ.Int.max
 Int.maxInt pair NJ.Option.map NJ.Int32.toInt NJ.Int32.maxInt
 Int.min pair NJ.Int.min
@@ -307,6 +319,7 @@ Int.toI64 added a form returning option, SMLMicro's naming rule
 Int.toI8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 Int.toInt pair NJ.Int.toInt
 Int.toLarge differs its large type is i64 or u64, where SML's LargeInt.int is unbounded and LargeWord.word is the widest word
+Int.toString pair NJ.Int.toString
 Int.toU16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 Int.toU32 added a form returning option, SMLMicro's naming rule
 Int.toU64 added a form returning option, SMLMicro's naming rule
@@ -423,14 +436,29 @@ Result.withDefault added SMLMicro's result type, which SML lacks
 rev pair NJ.List.rev
 round pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.round r)))
 size pair NJ.String.size
+str pair fn x => Oracle.utf8 (NJ.String.str x)
 String.append pair NJ.String.^
+String.collate pair fn cmp => fn p => (case NJ.String.collate (fn q => case cmp q of LESS => NJ.General.LESS | EQUAL => NJ.General.EQUAL | GREATER => NJ.General.GREATER) p of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
 String.concat pair NJ.String.concat
 String.compare pair fn a => (case NJ.String.compare a of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
+String.concatWith pair NJ.String.concatWith
+String.explode pair NJ.String.explode
+String.extract pair NJ.String.extract
+String.fields pair NJ.String.fields
 String.fromBytes added a conversion between text and SMLMicro's bytes, checked as UTF-8
+String.implode pair fn x => Oracle.utf8 (NJ.String.implode x)
+String.isPrefix pair NJ.String.isPrefix
+String.isSubstring pair NJ.String.isSubstring
+String.isSuffix pair NJ.String.isSuffix
+String.map pair fn f => fn s => Oracle.utf8 (NJ.String.map f s)
+String.maxSize differs the most bytes a byte string holds here
 String.size pair NJ.String.size
+String.str pair fn x => Oracle.utf8 (NJ.String.str x)
 String.sub pair NJ.String.sub
 String.substring pair NJ.String.substring
 String.toBytes added a conversion between text and SMLMicro's bytes
+String.tokens pair NJ.String.tokens
+String.translate pair NJ.String.translate
 substring pair NJ.String.substring
 tl pair NJ.List.tl
 trunc pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.trunc r)))
@@ -438,6 +466,7 @@ U16.~ outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in
 U16.andb outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U16.compare outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U16.fromInt outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
+U16.fromString outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U16.max outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U16.min outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U16.notb outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
@@ -451,6 +480,7 @@ U16.toI64 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stan
 U16.toI8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U16.toInt outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U16.toLarge outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
+U16.toString outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U16.toU32 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U16.toU64 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U16.toU8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
@@ -461,6 +491,7 @@ U32.~ differs faults with Overflow on a nonzero operand where SML's word negatio
 U32.andb pair NJ.Word32.andb
 U32.compare pair fn a => (case NJ.Word32.compare a of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
 U32.fromInt differs faults with Overflow where SML's fromInt keeps the low bits of its argument
+U32.fromString pair NJ.Word32.fromString
 U32.max pair NJ.Word32.max
 U32.min pair NJ.Word32.min
 U32.notb pair NJ.Word32.notb
@@ -474,6 +505,7 @@ U32.toI64 added a form returning option, SMLMicro's naming rule
 U32.toI8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U32.toInt pair NJ.Word32.toInt
 U32.toLarge differs its large type is i64 or u64, where SML's LargeInt.int is unbounded and LargeWord.word is the widest word
+U32.toString pair NJ.Word32.toString
 U32.toU16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U32.toU64 added a form returning option, SMLMicro's naming rule
 U32.toU8 added a form returning option, SMLMicro's naming rule
@@ -484,6 +516,7 @@ U64.~ differs faults with Overflow on a nonzero operand where SML's word negatio
 U64.andb pair NJ.Word64.andb
 U64.compare pair fn a => (case NJ.Word64.compare a of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
 U64.fromInt differs faults with Overflow where SML's fromInt keeps the low bits of its argument
+U64.fromString pair NJ.Word64.fromString
 U64.max pair NJ.Word64.max
 U64.min pair NJ.Word64.min
 U64.notb pair NJ.Word64.notb
@@ -497,6 +530,7 @@ U64.toI64 added a form returning option, SMLMicro's naming rule
 U64.toI8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U64.toInt pair NJ.Word64.toInt
 U64.toLarge differs its large type is i64 or u64, where SML's LargeInt.int is unbounded and LargeWord.word is the widest word
+U64.toString pair NJ.Word64.toString
 U64.toU16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U64.toU32 added a form returning option, SMLMicro's naming rule
 U64.toU8 added a form returning option, SMLMicro's naming rule
@@ -507,6 +541,7 @@ U8.~ differs faults with Overflow on a nonzero operand where SML's word negation
 U8.andb pair NJ.Word8.andb
 U8.compare pair fn a => (case NJ.Word8.compare a of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
 U8.fromInt differs faults with Overflow where SML's fromInt keeps the low bits of its argument
+U8.fromString pair NJ.Word8.fromString
 U8.max pair NJ.Word8.max
 U8.min pair NJ.Word8.min
 U8.notb pair NJ.Word8.notb
@@ -520,6 +555,7 @@ U8.toI64 added a form returning option, SMLMicro's naming rule
 U8.toI8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U8.toInt pair NJ.Word8.toInt
 U8.toLarge differs its large type is i64 or u64, where SML's LargeInt.int is unbounded and LargeWord.word is the widest word
+U8.toString pair NJ.Word8.toString
 U8.toU16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U8.toU32 added a form returning option, SMLMicro's naming rule
 U8.toU64 added a form returning option, SMLMicro's naming rule

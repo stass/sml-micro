@@ -1,18 +1,20 @@
-(* String: operations of SML's STRING signature over `string`, which is
-   UTF-8, and the conversions to and from `bytes`.  A position and a size
-   count bytes, as SML's count its characters; the functions that build
-   nothing give a view of the text they are given.  Where SML raises
-   `Subscript`, `sub` and `substring` fault with `Bounds`, and `substring`
-   does so too for an end inside a character's bytes, whose result would
-   not be UTF-8.
+(* String: SML's STRING signature over `string`, which is UTF-8, and the
+   conversions to and from `bytes`.  A character is a byte, as `char` is,
+   and a position and a size count bytes.  Where SML raises `Subscript`
+   the functions fault with `Bounds`.
 
-   `append` is `^`: one new text, each byte of the two copied once, and
-   `concat` is that of every text of a list.
+   Every text is UTF-8, so `str` faults so too for a character above 127,
+   `implode` and `map` for characters that are no UTF-8 together, and
+   `substring`, `extract`, `tokens` and `fields` where a text they cut starts
+   or ends inside a character's bytes, an empty one too.
 
-   Left out: every other function of STRING that builds a text (`concatWith`,
-   `str`, `implode`, `map`, `translate`, `tokens`, `fields`), and `explode`,
-   `extract`, the tests of a part (`isPrefix`, `isSubstring`, `isSuffix`),
-   `collate`, `maxSize` and the escape-text functions. *)
+   `append` is `^`: one new text, each byte of the two copied once.
+   `concat`, `concatWith` and `implode` make one new text too, of all the
+   texts or characters of a list; `substring`, `extract`, `str` and each
+   text of `tokens` and `fields` are views, which copy nothing.
+
+   Left out: the escape-text functions (`toString`, `fromString`, `scan` and
+   their C forms). *)
 
 structure String = struct
   type string = string
@@ -24,6 +26,12 @@ structure String = struct
     Primitive.stringOfBytes
       (Primitive.bytesConcatHeap (Primitive.stringsToBytes texts))
 
+  (* `concatWith s texts`: the texts in list order, `s` between each two. *)
+  fun concatWith s texts =
+    Primitive.stringOfBytes
+      (Primitive.bytesConcatWith (toBytes s, Primitive.stringsToBytes texts))
+
+  val maxSize = Primitive.bytesLimit ()
   fun size s = Primitive.bytesLength (toBytes s)
   fun sub (s, i) = Char.fromU8 (Primitive.bytesReadU8 (toBytes s, i))
 
@@ -93,6 +101,98 @@ structure String = struct
         SOME (Primitive.stringOfBytes b)
       else NONE
   end
+
+  local
+    (* Every character of one byte, each at its ordinal. *)
+    val ascii =
+      "\000\001\002\003\004\005\006\007\008\009\010\011\012\013\014\015\
+      \\016\017\018\019\020\021\022\023\024\025\026\027\028\029\030\031\
+      \ !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_\
+      \`abcdefghijklmnopqrstuvwxyz{|}~\127"
+  in
+    (* `str c`: a view of the one character, which allocates nothing. *)
+    fun str c = substring (ascii, Char.ord c, 1)
+  end
+
+  fun implode chars =
+    case fromBytes (Primitive.bytesFromChars chars) of
+      SOME s => s
+    | NONE => Primitive.boundsFault ()
+
+  (* A cell for each character, made from the last to the first. *)
+  fun explode s =
+    let
+      fun down (0, l) = l
+        | down (i, l) = down (i - 1, sub (s, i - 1) :: l)
+    in
+      down (size s, [])
+    end
+
+  local
+    (* The results of `f` on the characters of `s`, applied from the first
+       to the last.  Its callers apply the function they take and do not pass
+       it on, so a function a program gives them can become code. *)
+    fun results f s =
+      let
+        val n = size s
+        fun from (i, l) = if i = n then List.rev l else from (i + 1, f (sub (s, i)) :: l)
+      in
+        from (0, [])
+      end
+  in
+    fun map f s = implode (results (fn c => f c) s)
+    fun translate f s = concat (results (fn c => f c) s)
+  end
+
+  (* `extract (s, i, SOME n)` is `substring (s, i, n)`, and `NONE` takes
+     the text from `i` to its end. *)
+  fun extract (s, i, NONE) =
+        substring (s, i, if i < 0 then 0 else size s - i)
+    | extract (s, i, SOME n) = substring (s, i, n)
+
+  (* `fields isSeparator s`: the texts between the separators, in order, one
+     more than they; `tokens` leaves the empty ones out. *)
+  local
+    fun split keepEmpty isSeparator s =
+      let
+        val n = size s
+        fun cut (start, i, l) =
+          if keepEmpty orelse start < i then substring (s, start, i - start) :: l
+          else l
+        fun from (start, i, l) =
+          if i = n then List.rev (cut (start, i, l))
+          else if isSeparator (sub (s, i)) then from (i + 1, i + 1, cut (start, i, l))
+          else from (start, i + 1, l)
+      in
+        from (0, 0, [])
+      end
+  in
+    fun tokens isSeparator s = split false (fn c => isSeparator c) s
+    fun fields isSeparator s = split true (fn c => isSeparator c) s
+  end
+
+  local
+    (* Whether the bytes of `t` from `i`, as many as `s` has, are those of
+       `s`; they are inside `t`. *)
+    fun standsAt (s, t, i) =
+      Bytes.equal (toBytes s, Primitive.bytesSlice (toBytes t, i, size s))
+  in
+    fun isPrefix s t = size s <= size t andalso standsAt (s, t, 0)
+    fun isSuffix s t = size s <= size t andalso standsAt (s, t, size t - size s)
+
+    (* Each place is tried in turn, so the work can reach the product of the
+       sizes. *)
+    fun isSubstring s t =
+      let
+        val last = size t - size s
+        fun from i = i <= last andalso (standsAt (s, t, i) orelse from (i + 1))
+      in
+        from 0
+      end
+  end
+
+  fun collate f (s, t) =
+    Bytes.collate (fn (x, y) => f (Char.fromU8 x, Char.fromU8 y)) (toBytes s, toBytes t)
 end
 
 local
@@ -110,3 +210,7 @@ end
 
 val size = String.size
 val substring = String.substring
+val str = String.str
+val concat = String.concat
+val implode = String.implode
+val explode = String.explode

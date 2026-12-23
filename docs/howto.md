@@ -814,14 +814,18 @@ each test's comment names its seed).
   Basis source (`char.sml`, `integer.sml`); a fault = apply
   `Primitive.boundsFault ()` (`List.nth` take drop hd tl last,
   `Option.valOf`); `General.unreachable` = `Primitive.unreachableFault`
-  bound, not wrapped, so its FAULT lands at the use's line. Waiting: `String.concat` (`basis_string_and_ref_primitives`).
+  bound, not wrapped, so its FAULT lands at the use's line.
   Bytes: `bytes.sml` (loads before `string.sml`, whose `compare` is `Bytes.compare`), `bits.sml` = SM over
   `bytesLength`, `bytesRead*`, `bytesSlice`, their `bits*` twins + `bitsSub` (one lowering for
   both views, `Primitive_lowering.View_read`/`View_slice`/`View_length` by `Core_ir.view_type`);
-  bodies `bytesFromList`, `bytesCopyHeap`, `bytesCopyIn` over the open build + `bytesPutU8` (body-only,
-  core `Build_step (Put ...)`, PUT). Programs: `test/bytes_programs.ml` (each states truths: `check`).
-  Texts: `string.sml` (`size sub compare substring toBytes fromBytes`; top-level
-  `size substring`) = SM over the primitives `stringToBytes`,
+  bodies `bytesFromList`/`bytesFromChars` (`u8 list` + `char list` are two list instances, so no
+  `Same_leaves` between them), `bytesCopyHeap`, `bytesCopyIn`, `bytesConcatWith`, `bytesFromWords` (up
+  to 24 bytes from three u64, for integers' texts) over the open build + `bytesPutU8`, `bytesPutChar`,
+  `bytesPutLast1`-`8` (body-only, core `Build_step (Put ...)`, PUT/PUT64; no arithmetic while open:
+  compute before the reserve). Programs: `test/bytes_programs.ml`, `test/text_programs.ml` (each states truths: `check`);
+  their truths are the only oracle of Basis code SML/NJ does not pair (`Bits`): evaluator + VM run one source.
+  Texts: `string.sml` (STRING but the escape texts; top-level `size substring str concat implode
+  explode`; integers' `toString`/`fromString` in `integer.sml`, which loads before it) = SM over the primitives `stringToBytes`,
   `stringOfBytes` (unchecked: only after `fromBytes`'s validation or a cut
   tested at both ends), `bytesLength`, `bytesReadU8`/`U32` (big-endian, by byte index),
   `bytesSlice`; `Char.contains` reads bytes, since `char.sml` loads

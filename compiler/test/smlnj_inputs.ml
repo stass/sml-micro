@@ -195,7 +195,8 @@ let rec samples cx ty =
           (* No byte from 128 to 191, which continues a character: a text is
              cut before one here with a fault, and in SML with none. *)
           [ "\"\""; "\"a\""; "\"Hello, world\""; "\"\\000\\255\""; "\"Hello, worle\"";
-            "\"Hell\""; "\"Hell\\127\""; "\"Hell\\200\"" ]
+            "\"Hell\""; "\"Hell\\127\""; "\"Hell\\200\""; "\" ~42x\""; "\"2147483648\"";
+            "\"0wxFg\""; "\"-0x1F\"" ]
       | List, [ element ] ->
           let s = samples cx element in
           let list n = "[" ^ String.concat ", " (List.init n (fun _ -> pick cx s)) ^ "]" in

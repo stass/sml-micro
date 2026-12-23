@@ -164,10 +164,10 @@ val operand_and_result_types :
   Core_ir.computation ->
   (Core_type.leaf list * Core_type.leaf list, string) result option
 
-(** [integer_bits_fault ~type_of ~value ~width]: what keeps the low
-    [width] bits of [value] from being written to a build, as a field of
-    one or as a step of an open one. *)
-val integer_bits_fault :
+(** [put_fault ~type_of ~value ~width]: what keeps the low [width] bits of
+    [value] from being written to an open build, which takes what a field of
+    a build takes and a character's byte. *)
+val put_fault :
   type_of:(Core_ir.operand -> Core_type.leaf) ->
   value:Core_ir.operand ->
   width:int ->

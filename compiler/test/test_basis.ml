@@ -72,7 +72,9 @@ let signed name ty ~bits =
   @ [ "quot : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty;
       "rem : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty;
       "abs : " ^ ty ^ " -> " ^ ty;
-      "~ : " ^ ty ^ " -> " ^ ty ]
+      "~ : " ^ ty ^ " -> " ^ ty;
+      "toString : " ^ ty ^ " -> string";
+      "fromString : string -> " ^ ty ^ " option" ]
   |> List.map (fun line -> name ^ "." ^ line)
 
 let unsigned name ty =
@@ -89,8 +91,28 @@ let unsigned name ty =
   @ List.map
       (fun op -> op ^ " : " ^ ty ^ " * u32 -> " ^ ty)
       [ "shiftLeft"; "shiftRight"; "shiftRightArithmetic" ]
-  @ [ "~ : " ^ ty ^ " -> " ^ ty ]
+  @ [ "~ : " ^ ty ^ " -> " ^ ty;
+      "toString : " ^ ty ^ " -> string";
+      "fromString : string -> " ^ ty ^ " option" ]
   |> List.map (fun line -> name ^ "." ^ line)
+
+let integer_text_types =
+  [ "text : int * u64 * u64 * u64 -> string";
+    "placed : u64 * u32 * u32 -> u64";
+    "digits : u32 * u32 * u64 * u32 * u32 -> u64 * u32";
+    "eightDigits : u32 * u32 -> u64";
+    "characters : u32 -> int";
+    "decimal : bool * u32 * int * u64 * u64 -> string";
+    "decimal32 : int -> string";
+    "decimal64 : i64 -> string";
+    "hexadecimal32 : u32 -> string";
+    "hexadecimal64 : u64 -> string";
+    "byteAt : bytes * int -> u8";
+    "afterSpaces : bytes * int -> int";
+    "isDigit : u8 -> bool";
+    "decimalOf : string -> i64 option";
+    "hexadecimalDigit : u8 -> u8";
+    "hexadecimalOf : string -> u64 option" ]
 
 let char_types =
   [ "toU8 : char -> u8";
@@ -112,13 +134,17 @@ let char_types =
   |> List.map (fun line -> "Char." ^ line)
 
 let bytes_types =
-  [ "totalLength : bytes list * int -> int";
+  [ "longer : bytes * int -> int";
+    "totalLength : bytes list * int -> int";
     "bytesConcatHeap : bytes list -> bytes";
     "bytesConcatIn : region * bytes list -> bytes";
+    "bytesConcatWith : bytes * bytes list -> bytes";
+    "bytesFromWords : int * u64 * u64 * u64 -> bytes";
     "bytesCopyHeap : bytes -> bytes";
     "bytesCopyIn : region * bytes -> bytes";
     "checkedLength : int -> int";
     "bytesFromList : u8 list -> bytes";
+    "bytesFromChars : char list -> bytes";
     "bytewise : bytes * bytes * int * int -> order";
     "wordwise : bytes * bytes * int * int -> order";
     "Bytes.empty : bytes";
@@ -167,6 +193,8 @@ let string_types =
   [ "String.toBytes : local string -> local bytes";
     "String.append : string * string -> string";
     "String.concat : string list -> string";
+    "String.concatWith : string -> string list -> string";
+    "String.maxSize : int";
     "String.size : string -> int";
     "String.sub : string * int -> char";
     "String.compare : string * string -> order";
@@ -176,6 +204,22 @@ let string_types =
     "characters : bytes * int * int -> bool";
     "continued : bytes * int * int * int * u8 * u8 -> bool";
     "String.fromBytes : bytes -> string option";
+    "ascii : string";
+    "String.str : char -> string";
+    "String.implode : char list -> string";
+    "String.explode : string -> char list";
+    "results : (char -> 'a) -> string -> 'a list";
+    "String.map : (char -> char) -> string -> string";
+    "String.translate : (char -> string) -> string -> string";
+    "String.extract : string * int * int option -> string";
+    "split : bool -> (char -> bool) -> string -> string list";
+    "String.tokens : (char -> bool) -> string -> string list";
+    "String.fields : (char -> bool) -> string -> string list";
+    "standsAt : string * string * int -> bool";
+    "String.isPrefix : string -> string -> bool";
+    "String.isSuffix : string -> string -> bool";
+    "String.isSubstring : string -> string -> bool";
+    "String.collate : (char * char -> order) -> string * string -> order";
     "stringEqual : string * string -> bool";
     "stringUnequal : string * string -> bool";
     "stringLess : string * string -> bool";
@@ -183,7 +227,11 @@ let string_types =
     "stringGreater : string * string -> bool";
     "stringAtLeast : string * string -> bool";
     "top.size : string -> int";
-    "top.substring : string * int * int -> string" ]
+    "top.substring : string * int * int -> string";
+    "top.str : char -> string";
+    "top.concat : string list -> string";
+    "top.implode : char list -> string";
+    "top.explode : string -> char list" ]
 
 (* The members of a float structure at [ty], whose pattern is the
    unsigned [bits]; [between] are its conversions between the formats. *)
@@ -401,6 +449,7 @@ let expected_types =
     "ListPair.all : ('a * 'b -> bool) -> 'a list * 'b list -> bool";
     "ListPair.exists : ('a * 'b -> bool) -> 'a list * 'b list -> bool";
     "ListPair.allEq : ('a * 'b -> bool) -> 'a list * 'b list -> bool" ]
+  @ integer_text_types
   @ signed "Int" "int" ~bits:"u32" @ signed "I8" "i8" ~bits:"u8"
   @ signed "I16" "i16" ~bits:"u16" @ signed "I64" "i64" ~bits:"u64"
   @ unsigned "U8" "u8" @ unsigned "U16" "u16"

@@ -8,6 +8,10 @@ type outcome = Value | Bounds
 
 type program = { name : string; text : string; outcome : outcome }
 
+(** The functions these programs share, each over [Bit_programs.digests]:
+    [digest], [digest_all], [combine] and the rest. *)
+val digests : string
+
 val written_programs : program list
 
 (** Programs, by name, that join texts of more bytes together than the limit

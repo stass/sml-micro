@@ -14,27 +14,29 @@
    which `concatHeap` and `concatIn` name with their destination; and
    `maxLen`.
 
-   The concatenations, the copies and `fromList` are primitives, which the
+   The concatenations, the copies, `fromList` and the two builds that texts
+   use, of characters and of integers' bytes, are primitives, which the
    evaluator computes itself.  The compiled program runs each as Basis
    code, its body below, which no name this file leaves visible reaches:
    every use of one, under any name, is a use of its body.  A body opens
    one build, writes each byte into it once and seals it.  While the build
-   is open a body only walks its list, copies and writes: the compiler
+   is open a body only walks its list, chooses, copies and writes: the compiler
    refuses anything else there, a call included, so the loop of writes is
    each body's own and no function that two call. *)
 
 local
-  (* The bytes of the parts together, and `total`; `ObjectTooLarge` at the
-     first part that takes the sum above what a byte string holds, so no sum
-     leaves `int`. *)
+  (* `total` and the bytes of `part`; `ObjectTooLarge` where they are more
+     than a byte string holds, so no sum leaves `int`. *)
+  fun longer (part, total) =
+    let
+      val sum = total + Primitive.bytesLength part
+    in
+      if Primitive.bytesLimit () < sum then Primitive.objectTooLargeFault () else sum
+    end
+
+  (* The bytes of the parts together, and `total`. *)
   fun totalLength ([], total) = total
-    | totalLength (part :: rest, total) =
-        let
-          val sum = total + Primitive.bytesLength part
-        in
-          if Primitive.bytesLimit () < sum then Primitive.objectTooLargeFault ()
-          else totalLength (rest, sum)
-        end
+    | totalLength (part :: rest, total) = totalLength (rest, longer (part, total))
 
   (* The body of `Bytes.concatHeap`. *)
   fun bytesConcatHeap parts =
@@ -59,6 +61,50 @@ local
       Primitive.bytesReserveIn (r, total);
       copyEach parts;
       Primitive.bytesSealIn r
+    end
+
+  (* The body of the concatenation of `parts` with `between` between each
+     two of them. *)
+  fun bytesConcatWith (_, []) = bytesConcatHeap []
+    | bytesConcatWith (between, first :: rest) =
+        let
+          fun lengths ([], total) = total
+            | lengths (part :: rest, total) =
+                lengths (rest, longer (part, longer (between, total)))
+          val total = lengths (rest, longer (first, 0))
+          fun copyEach [] = ()
+            | copyEach (part :: rest) =
+                (Primitive.bytesCopy between; Primitive.bytesCopy part; copyEach rest)
+        in
+          Primitive.bytesReserve total;
+          Primitive.bytesCopy first;
+          copyEach rest;
+          Primitive.bytesSeal ()
+        end
+
+  (* The body of the byte string of up to 24 bytes that three integers hold,
+     which it ends at the last byte of `low`: `count` bytes, 1 to 24. *)
+  fun bytesFromWords (count, high, middle, low) =
+    let
+      val whole = (count - 1) div 8
+      val first = if whole = 0 then low else if whole = 1 then middle else high
+      val firstCount = count - 8 * whole
+    in
+      Primitive.bytesReserve count;
+      (case firstCount of
+         1 => Primitive.bytesPutLast1 first
+       | 2 => Primitive.bytesPutLast2 first
+       | 3 => Primitive.bytesPutLast3 first
+       | 4 => Primitive.bytesPutLast4 first
+       | 5 => Primitive.bytesPutLast5 first
+       | 6 => Primitive.bytesPutLast6 first
+       | 7 => Primitive.bytesPutLast7 first
+       | _ => Primitive.bytesPutLast8 first);
+      (case whole of
+         0 => ()
+       | 1 => Primitive.bytesPutLast8 low
+       | _ => (Primitive.bytesPutLast8 middle; Primitive.bytesPutLast8 low));
+      Primitive.bytesSeal ()
     end
 
   (* The body of `Bytes.copyHeap`. *)
@@ -93,6 +139,18 @@ local
     in
       Primitive.bytesReserve size;
       putEach bytes;
+      Primitive.bytesSeal ()
+    end
+
+  (* The body of the byte string of a list's characters. *)
+  fun bytesFromChars chars =
+    let
+      val size = checkedLength (List.length chars)
+      fun putEach [] = ()
+        | putEach (c :: rest) = (Primitive.bytesPutChar c; putEach rest)
+    in
+      Primitive.bytesReserve size;
+      putEach chars;
       Primitive.bytesSeal ()
     end
 

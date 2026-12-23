@@ -18,6 +18,7 @@ type named =
   | Char_to_u8
   | U8_to_char
   | Bounds_fault
+  | Overflow_fault
   | Unreachable_fault
   | Deref
   | Assign
@@ -54,13 +55,18 @@ type named =
   | Object_too_large_fault
   | Bytes_concat
   | Bytes_concat_in
+  | Bytes_concat_with
   | Bytes_from_list
+  | Bytes_from_chars
+  | Bytes_from_words
   | Bytes_copy_heap
   | Bytes_copy_in
   | Bytes_reserve
   | Bytes_reserve_in
   | Bytes_copy
   | Bytes_put_u8
+  | Bytes_put_char
+  | Bytes_put_last of int
   | Bytes_seal
   | Bytes_seal_in
   | Float_equal of Types.float_format
@@ -291,15 +297,19 @@ let all =
         Shift { shift = Right_arithmetic; at } ])
     integers
   @ conversions
-  @ [ Char_to_u8; U8_to_char; Bounds_fault; Unreachable_fault; Deref; Assign;
+  @ [ Char_to_u8; U8_to_char; Bounds_fault; Overflow_fault; Unreachable_fault; Deref; Assign;
       Array_make; Array_new_in; Array_try_new_in; Array_from_list; Array_tabulate; Array_sub; Array_update;
       Array_length; Array_zeroed; Array_zeroed_in; Freeze; Vector_from_list;
       Vector_from_list_in; Vector_tabulate; Vector_tabulate_in; Vector_sub; Vector_length;
       String_to_bytes; String_of_bytes; Strings_to_bytes; Bytes_length;
       Bytes_read U8; Bytes_read U32; Bytes_slice; Bytes_to_bits; Bits_length; Bits_sub;
       Bits_read U32; Bits_slice; String_append; Bytes_limit;
-      Object_too_large_fault; Bytes_concat; Bytes_concat_in; Bytes_from_list; Bytes_copy_heap;
-      Bytes_copy_in; Bytes_put_u8;
+      Object_too_large_fault; Bytes_concat; Bytes_concat_in; Bytes_concat_with;
+      Bytes_from_list; Bytes_from_chars;
+      Bytes_from_words; Bytes_copy_heap;
+      Bytes_copy_in; Bytes_put_u8; Bytes_put_char; Bytes_put_last 1;
+      Bytes_put_last 2; Bytes_put_last 3; Bytes_put_last 4; Bytes_put_last 5; Bytes_put_last 6;
+      Bytes_put_last 7; Bytes_put_last 8;
       Bytes_reserve; Bytes_reserve_in; Bytes_copy; Bytes_seal; Bytes_seal_in ]
   @ List.concat_map
       (fun (format : Types.float_format) ->
@@ -330,17 +340,18 @@ let text_comparisons =
 
 let body_only = function
   | Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in | Bytes_copy
-  | Bytes_put_u8 | Bytes_seal | Bytes_seal_in ->
+  | Bytes_put_u8 | Bytes_put_char | Bytes_put_last _ | Bytes_seal | Bytes_seal_in ->
       true
   | Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _ | Convert _
-  | Char_to_u8 | U8_to_char | Bounds_fault | Unreachable_fault | Deref
+  | Char_to_u8 | U8_to_char | Bounds_fault | Overflow_fault | Unreachable_fault | Deref
   | Assign | Array_make | Array_new_in | Array_try_new_in | Array_from_list | Array_tabulate | Array_sub
   | Array_update | Array_length | Vector_from_list | Vector_from_list_in | Vector_tabulate
   | Vector_tabulate_in | Vector_sub | Vector_length | String_to_bytes
   | String_of_bytes | Strings_to_bytes | Bytes_length | Bytes_read _ | Bytes_slice
   | Bytes_to_bits | Bits_length | Bits_sub | Bits_read _ | Bits_slice
   | String_append | Bytes_limit | Object_too_large_fault
-  | Bytes_concat | Bytes_concat_in | Bytes_from_list | Bytes_copy_heap | Bytes_copy_in
+  | Bytes_concat | Bytes_concat_in | Bytes_concat_with | Bytes_from_list
+  | Bytes_from_chars | Bytes_from_words | Bytes_copy_heap | Bytes_copy_in
   | Float_equal _ | Float_to_bits _
   | Float_of_bits _ | Float_convert _
   | Integer_to_float _ | Float_to_integer _ ->
@@ -377,6 +388,7 @@ let name = function
   | Char_to_u8 -> "charToU8"
   | U8_to_char -> "u8ToChar"
   | Bounds_fault -> "boundsFault"
+  | Overflow_fault -> "overflowFault"
   | Unreachable_fault -> "unreachableFault"
   | Deref -> "deref"
   | Assign -> "assign"
@@ -413,13 +425,18 @@ let name = function
   | Object_too_large_fault -> "objectTooLargeFault"
   | Bytes_concat -> "bytesConcatHeap"
   | Bytes_concat_in -> "bytesConcatIn"
+  | Bytes_concat_with -> "bytesConcatWith"
   | Bytes_from_list -> "bytesFromList"
+  | Bytes_from_chars -> "bytesFromChars"
+  | Bytes_from_words -> "bytesFromWords"
   | Bytes_copy_heap -> "bytesCopyHeap"
   | Bytes_copy_in -> "bytesCopyIn"
   | Bytes_reserve -> "bytesReserve"
   | Bytes_reserve_in -> "bytesReserveIn"
   | Bytes_copy -> "bytesCopy"
   | Bytes_put_u8 -> "bytesPutU8"
+  | Bytes_put_char -> "bytesPutChar"
+  | Bytes_put_last bytes -> "bytesPutLast" ^ string_of_int bytes
   | Bytes_seal -> "bytesSeal"
   | Bytes_seal_in -> "bytesSealIn"
   | Float_equal format -> "equal" ^ float_name format

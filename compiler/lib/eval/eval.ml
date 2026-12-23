@@ -653,7 +653,7 @@ let at_build_time : Primitive.t -> build_time = function
   | Overloaded (Operator _ | Negate _ | Absolute _) -> Runs
   | Named
       ( Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
-      | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Unreachable_fault
+      | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Overflow_fault | Unreachable_fault
       | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
       | Integer_to_float _ | Float_to_integer _ | Vector_from_list
       | Vector_from_list_in | Vector_tabulate | Vector_tabulate_in | Vector_sub
@@ -661,7 +661,9 @@ let at_build_time : Primitive.t -> build_time = function
       | Bytes_length | Bytes_read _ | Bytes_slice | Bytes_to_bits | Bits_length | Bits_sub
       | Bits_read _ | Bits_slice | String_append
       | Bytes_limit | Object_too_large_fault
-      | Bytes_concat | Bytes_concat_in | Bytes_from_list | Bytes_copy_heap | Bytes_copy_in ) ->
+      | Bytes_concat | Bytes_concat_in | Bytes_concat_with
+      | Bytes_from_list | Bytes_from_chars | Bytes_from_words
+      | Bytes_copy_heap | Bytes_copy_in ) ->
       Runs
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
@@ -674,7 +676,7 @@ let at_build_time : Primitive.t -> build_time = function
   | Named Array_length -> State "reading an array's length"
   | Named
       ( Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in | Bytes_copy
-      | Bytes_put_u8 | Bytes_seal | Bytes_seal_in ) ->
+      | Bytes_put_u8 | Bytes_put_char | Bytes_put_last _ | Bytes_seal | Bytes_seal_in ) ->
       No_value
 
 (* [~] or [abs] at its number type: the integer operation, which may
@@ -782,6 +784,14 @@ let concatenated_bytes run span home list : Value.t =
 (* The bytes of a value, in a value of their own: a step a byte. *)
 let copied_bytes run span value = joined_bytes run span [ fst (bit_string_of span value) ]
 
+(* A heap value of the bytes that [byte] gives of a list's elements: a step
+   an element. *)
+let bytes_of_list run span ~byte list : Value.t =
+  charge run span (list_length span list);
+  let text = Buffer.create 16 in
+  List.iter (fun value -> Buffer.add_uint8 text (byte value)) (list_elements span list);
+  Bit_string { bits = Bit_string.of_bytes (Buffer.contents text); home = Global }
+
 (* The [count] bits, as an unsigned integer, from an index of a value
    whose elements are [unit] bits each: the pair [arg]. *)
 let read_bits span arg ~unit ~count =
@@ -836,6 +846,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       | Some c -> Char c
       | None -> Internal_error.at span "Eval: a u8 outside 0 to 255")
   | Bounds_fault -> stop_at span (Fault Bounds)
+  | Overflow_fault -> stop_at span (Fault Overflow)
   | Unreachable_fault -> stop_at span (Fault Unreachable)
   | Object_too_large_fault -> stop_at span (Fault Object_too_large)
   | Deref -> ((cell_of span arg).contents :> Value.t)
@@ -883,7 +894,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       | _ -> not_a span "a triple")
   | Array_length -> Integer (Exact.of_int (Array.length (slots_of span arg)))
   | Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in | Bytes_copy
-  | Bytes_put_u8 | Bytes_seal | Bytes_seal_in ->
+  | Bytes_put_u8 | Bytes_put_char | Bytes_put_last _ | Bytes_seal | Bytes_seal_in ->
       Internal_error.at span "Eval: a body-only primitive past primitive_result"
   | Bytes_limit -> Integer (Exact.of_int (Core_ir.string_bits_max / 8))
   | Bytes_concat -> concatenated_bytes run span Global arg
@@ -891,11 +902,32 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       let region, list = operands span arg in
       concatenated_bytes run span (Local (region_of span region)) list
   | Bytes_from_list ->
-      charge run span (list_length span arg);
-      let bytes = List.map (integer_of span) (list_elements span arg) in
-      let text = Buffer.create 16 in
-      List.iter (fun byte -> Buffer.add_uint8 text (Int64.to_int (Exact.low_bits byte))) bytes;
-      Bit_string { bits = Bit_string.of_bytes (Buffer.contents text); home = Global }
+      let byte value = Int64.to_int (Exact.low_bits (integer_of span value)) in
+      bytes_of_list run span ~byte arg
+  | Bytes_from_chars ->
+      bytes_of_list run span ~byte:(fun c -> Source_text.ordinal (char_of span c)) arg
+  | Bytes_concat_with ->
+      let between, list = operands span arg in
+      let parts = List.map (fun part -> fst (bit_string_of span part)) (list_elements span list) in
+      charge run span (List.length parts);
+      let between = fst (bit_string_of span between) in
+      let parts =
+        List.concat (List.mapi (fun i part -> if i = 0 then [ part ] else [ between; part ]) parts)
+      in
+      Bit_string { bits = joined_bytes run span parts; home = Global }
+  | Bytes_from_words -> (
+      match Iarray.to_list (record_fields span arg) with
+      | count :: words ->
+          let text = Buffer.create 24 in
+          List.iter
+            (fun word -> Buffer.add_int64_be text (Exact.low_bits (integer_of span word)))
+            words;
+          let size = Buffer.length text in
+          let count = checked_index span ~length:(size + 1) count in
+          if count = 0 then stop_at span (Fault Bounds);
+          Bit_string
+            { bits = Bit_string.of_bytes (Buffer.sub text (size - count) count); home = Global }
+      | [] -> not_a span "a tuple")
   | Bytes_copy_heap -> Bit_string { bits = copied_bytes run span arg; home = Global }
   | Bytes_copy_in ->
       let region, value = operands span arg in

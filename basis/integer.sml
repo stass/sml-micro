@@ -29,10 +29,186 @@
    bit and never faults; an unsigned `fromInt` faults on a negative
    value.
 
-   Left out: `toString`, `fromString`, `fmt` and `scan`, which need
-   `String`.  The structures repeat one text per type (tracker
+   `toString` and `fromString` are SML's: decimal with `~` for a sign in a
+   signed structure, hexadecimal in an unsigned one, written in capitals
+   and without a prefix.  `fromString` skips white space, reads what it can
+   and ignores what follows; it gives `NONE` where no digit is, and faults
+   with `Overflow`, as SML raises it, on a number outside the type.
+
+   Left out: `fmt` and `scan`.  The structures repeat one text per type (tracker
    basis_integer_structures_repeat). *)
 
+local
+  (* A text of up to 24 characters as three integers hold it, eight
+     characters each, the last in the low byte of `low`. *)
+  fun text (count, high, middle, low) =
+    Primitive.stringOfBytes (Primitive.bytesFromWords (count, high, middle, low))
+
+  fun placed (word, code : u32, shift) =
+    Primitive.orbU64 (word, Primitive.shiftLeftU64 (Primitive.u32ToU64 code, shift))
+
+  (* The characters of the digits of `m` in `base`, the last at bit `shift`
+     of `word` and each earlier one eight bits higher, with zeros before
+     them up to bit `least`; and the bit above the first. *)
+  fun digits (m : u32, base : u32, word : u64, shift : u32, least : u32) =
+    let
+      val rest = m div base
+      val digit = m - rest * base
+      val code = if digit < 0w10 then digit + 0w48 else digit + 0w55
+      val word = placed (word, code, shift)
+      val above = shift + 0w8
+    in
+      if rest = 0w0 andalso above >= least then (word, above)
+      else digits (rest, base, word, above, least)
+    end
+
+  fun eightDigits (m, base) =
+    let val (word, _) = digits (m, base, 0w0, 0w0, 0w64) in word end
+
+  fun characters shift =
+    Primitive.u32ToI32Truncate (Primitive.shiftRightU32 (shift, 0w3))
+
+  (* `leading` in decimal, under a sign where `negative`, before the `below`
+     digits, 0, 8 or 16, that `middle` and `low` hold.  A sign above eight
+     digits stands in the next integer, for which there is room: `leading`
+     has at most three digits where 16 are below. *)
+  fun decimal (negative, leading, below, middle, low) =
+    let
+      val (word, above) = digits (leading, 0w10, 0w0, 0w0, 0w0)
+      val (sign, word, above) =
+        if not negative then (0w0, word, above)
+        else if above = 0w64 then (0w126, word, 0w72)
+        else (0w0, placed (word, 0w126, above), above + 0w8)
+      val count = characters above + below
+    in
+      case below of
+        0 => text (count, 0w0, sign, word)
+      | 8 => text (count, sign, word, low)
+      | _ => text (count, word, middle, low)
+    end
+
+  fun decimal32 (x : i32) =
+    let
+      val negative = x < 0
+      val bits = Primitive.i32ToU32Truncate x
+      val m = if negative then 0w0 - bits else bits
+    in
+      if m < 0w100000000 then decimal (negative, m, 0, 0w0, 0w0)
+      else
+        decimal
+          (negative, m div 0w100000000, 8, 0w0, eightDigits (m mod 0w100000000, 0w10))
+    end
+
+  fun decimal64 (x : i64) =
+    let
+      val negative = x < 0
+      val bits = Primitive.i64ToU64Truncate x
+      val m = if negative then 0w0 - bits else bits
+      val rest = m div 0w100000000
+      fun part m = Primitive.u64ToU32Truncate m
+      fun low () = eightDigits (part (m mod 0w100000000), 0w10)
+    in
+      if rest = 0w0 then decimal (negative, part m, 0, 0w0, 0w0)
+      else if rest < 0w100000000 then decimal (negative, part rest, 8, 0w0, low ())
+      else
+        decimal
+          (negative, part (rest div 0w100000000), 16,
+           eightDigits (part (rest mod 0w100000000), 0w10), low ())
+    end
+
+  fun hexadecimal32 m =
+    let
+      val (word, above) = digits (m, 0w16, 0w0, 0w0, 0w0)
+    in
+      text (characters above, 0w0, 0w0, word)
+    end
+
+  fun hexadecimal64 (m : u64) =
+    let
+      val high = Primitive.u64ToU32Truncate (Primitive.shiftRightU64 (m, 0w32))
+      val low = Primitive.u64ToU32Truncate m
+    in
+      if high = 0w0 then hexadecimal32 low
+      else
+        let
+          val (word, above) = digits (high, 0w16, 0w0, 0w0, 0w0)
+        in
+          text (8 + characters above, 0w0, word, eightDigits (low, 0w16))
+        end
+    end
+
+  (* The byte of `b` at `i`, or 0, no part of a number, at its end. *)
+  fun byteAt (b, i) =
+    if i < Primitive.bytesLength b then Primitive.bytesReadU8 (b, i) else 0w0
+
+  fun afterSpaces (b, i) =
+    let
+      val byte = byteAt (b, i)
+    in
+      if byte = 0w32 orelse (0w9 <= byte andalso byte <= 0w13) then afterSpaces (b, i + 1)
+      else i
+    end
+
+  fun isDigit (byte : u8) = 0w48 <= byte andalso byte <= 0w57
+
+  (* The number that begins `s`, in decimal, a digit at a time below zero,
+     where the least number lies too. *)
+  fun decimalOf s =
+    let
+      val b = Primitive.stringToBytes s
+      val start = afterSpaces (b, 0)
+      val sign = byteAt (b, start)
+      val negative = sign = 0w126 orelse sign = 0w45
+      val first = if negative orelse sign = 0w43 then start + 1 else start
+      fun from (i, below : i64) =
+        let
+          val byte = byteAt (b, i)
+        in
+          if isDigit byte then
+            from (i + 1, below * 10 - Primitive.u8ToI64 (byte - 0w48))
+          else if negative then below
+          else ~ below
+        end
+    in
+      if isDigit (byteAt (b, first)) then SOME (from (first, 0)) else NONE
+    end
+
+  (* The value of a hexadecimal digit, or 16. *)
+  fun hexadecimalDigit byte =
+    let
+      val letter = Primitive.orbU8 (byte, 0wx20)
+    in
+      if isDigit byte then byte - 0w48
+      else if 0w97 <= letter andalso letter <= 0w102 then letter - 0w87
+      else 0w16
+    end
+
+  (* The number that begins `s`, in hexadecimal, after `0x` or `0wx` where a
+     digit follows it. *)
+  fun hexadecimalOf s =
+    let
+      val b = Primitive.stringToBytes s
+      fun digitAt i = hexadecimalDigit (byteAt (b, i))
+      fun isX i = Primitive.orbU8 (byteAt (b, i), 0wx20) = 0w120
+      val start = afterSpaces (b, 0)
+      val first =
+        if byteAt (b, start) <> 0w48 then start
+        else if isX (start + 1) andalso digitAt (start + 2) < 0w16 then start + 2
+        else if byteAt (b, start + 1) = 0w119 andalso isX (start + 2)
+                andalso digitAt (start + 3) < 0w16 then start + 3
+        else start
+      fun from (i, m : u64) =
+        let
+          val digit = digitAt i
+        in
+          if digit = 0w16 then m
+          else if m >= 0wx1000000000000000 then Primitive.overflowFault ()
+          else from (i + 1, m * 0w16 + Primitive.u8ToU64 digit)
+        end
+    in
+      if digitAt first < 0w16 then SOME (from (first, 0w0)) else NONE
+    end
+in
 structure Int = struct
   val precision = SOME 32
   val minInt = SOME (~2147483648 : int)
@@ -61,6 +237,8 @@ structure Int = struct
   val rem = Primitive.remI32
   val abs : i32 -> i32 = abs
   val ~ : i32 -> i32 = ~
+  fun toString x = decimal32 x
+  fun fromString s = Option.map Primitive.i64ToI32 (decimalOf s)
   type int = int
 end
 
@@ -94,6 +272,8 @@ structure I8 = struct
   val rem = Primitive.remI8
   val abs : i8 -> i8 = abs
   val ~ : i8 -> i8 = ~
+  fun toString x = decimal32 (Primitive.i8ToI32 x)
+  fun fromString s = Option.map Primitive.i64ToI8 (decimalOf s)
   type int = i8
 end
 
@@ -125,6 +305,8 @@ structure I16 = struct
   val rem = Primitive.remI16
   val abs : i16 -> i16 = abs
   val ~ : i16 -> i16 = ~
+  fun toString x = decimal32 (Primitive.i16ToI32 x)
+  fun fromString s = Option.map Primitive.i64ToI16 (decimalOf s)
   type int = i16
 end
 
@@ -156,6 +338,8 @@ structure I64 = struct
   val rem = Primitive.remI64
   val abs : i64 -> i64 = abs
   val ~ : i64 -> i64 = ~
+  fun toString x = decimal64 x
+  fun fromString s = decimalOf s
   type int = i64
 end
 
@@ -184,6 +368,8 @@ structure U8 = struct
   val shiftRight = Primitive.shiftRightU8
   val shiftRightArithmetic = Primitive.shiftRightArithmeticU8
   val ~ : u8 -> u8 = ~
+  fun toString x = hexadecimal32 (Primitive.u8ToU32 x)
+  fun fromString s = Option.map Primitive.u64ToU8 (hexadecimalOf s)
   type word = u8
 end
 
@@ -212,6 +398,8 @@ structure U16 = struct
   val shiftRight = Primitive.shiftRightU16
   val shiftRightArithmetic = Primitive.shiftRightArithmeticU16
   val ~ : u16 -> u16 = ~
+  fun toString x = hexadecimal32 (Primitive.u16ToU32 x)
+  fun fromString s = Option.map Primitive.u64ToU16 (hexadecimalOf s)
   type word = u16
 end
 
@@ -240,6 +428,8 @@ structure U32 = struct
   val shiftRight = Primitive.shiftRightU32
   val shiftRightArithmetic = Primitive.shiftRightArithmeticU32
   val ~ : u32 -> u32 = ~
+  fun toString x = hexadecimal32 x
+  fun fromString s = Option.map Primitive.u64ToU32 (hexadecimalOf s)
   type word = u32
 end
 
@@ -268,5 +458,8 @@ structure U64 = struct
   val shiftRight = Primitive.shiftRightU64
   val shiftRightArithmetic = Primitive.shiftRightArithmeticU64
   val ~ : u64 -> u64 = ~
+  fun toString x = hexadecimal64 x
+  fun fromString s = hexadecimalOf s
   type word = u64
+end
 end

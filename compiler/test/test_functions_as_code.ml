@@ -1267,7 +1267,7 @@ let mentions part text =
 let fell_back = "\nthe program as written built, every call kept, since this was refused: "
 
 (* The end-to-end programs with a call that gives code. *)
-let giving_end_to_end = [ "closures.sml"; "regions.sml" ]
+let giving_end_to_end = [ "closures.sml"; "numbers_as_text.sml"; "regions.sml" ]
 
 (* The checks of a core program accept the one with functions as code, and so
    does the rest of the build: of the end-to-end programs, few of which give

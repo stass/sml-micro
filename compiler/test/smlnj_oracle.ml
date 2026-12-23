@@ -476,6 +476,7 @@ let primitive_value (named : Primitive.named) =
   | Char_to_u8 -> "Shim.charToU8"
   | U8_to_char -> "Shim.u8ToChar"
   | Bounds_fault -> "Shim.boundsFault"
+  | Overflow_fault -> "Shim.overflowFault"
   | Unreachable_fault -> "Shim.unreachableFault"
   | Deref -> "NJ.General.!"
   | Assign -> "NJ.General.:="
@@ -487,7 +488,7 @@ let primitive_value (named : Primitive.named) =
   | Array_update -> "NJ.Array.update"
   | Array_length -> "NJ.Array.length"
   | Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in | Bytes_copy
-  | Bytes_put_u8 | Bytes_seal | Bytes_seal_in ->
+  | Bytes_put_u8 | Bytes_put_char | Bytes_put_last _ | Bytes_seal | Bytes_seal_in ->
       "Shim.bodyOnly"
   | Bytes_limit -> Printf.sprintf "fn () => %d" Image.element_payload_bytes
   | Object_too_large_fault -> "Shim.objectTooLargeFault"
@@ -504,7 +505,10 @@ let primitive_value (named : Primitive.named) =
   | Bytes_length -> "NJ.Word8Vector.length"
   | Bytes_read into -> "Shim.bytesRead " ^ integer into
   | Bytes_slice -> "Shim.bytesSlice"
+  | Bytes_concat_with -> "Shim.bytesConcatWith"
   | Bytes_from_list -> "NJ.Word8Vector.fromList"
+  | Bytes_from_chars -> "NJ.Byte.stringToBytes o NJ.String.implode"
+  | Bytes_from_words -> "Shim.bytesFromWords"
   | Bytes_copy_heap -> "fn b => b"
   | Bytes_copy_in -> "Shim.regionOnly"
   | Bytes_to_bits -> "fn (_ : NJ.Word8Vector.vector) => ()"

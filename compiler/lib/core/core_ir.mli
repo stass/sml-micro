@@ -250,8 +250,8 @@ type build_step = private
       (** writes the bits of the view of these leaves ([view_leaves]) to
           the open build, after those already written; it defines no leaf *)
   | Put of { value : operand; width : int }
-      (** writes the low [width] bits (1 to 64) of [value] to the open
-          build, after those already written; it defines no leaf *)
+      (** writes the low [width] bits (1 to 64) of [value], an integer or a
+          character, to the open build, after those already written; it defines no leaf *)
   | Seal of { placement : placement }
       (** ends the open build, which its reserve opened at [placement], and
           defines its value's view leaves *)

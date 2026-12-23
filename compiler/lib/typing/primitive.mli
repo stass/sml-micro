@@ -44,6 +44,7 @@ type named =
   | Bounds_fault
       (** [unit -> 'a]: stops the process with the [Bounds] fault, for
           the Basis code SML raises [Subscript] or [Size] in *)
+  | Overflow_fault  (** [unit -> 'a]: stops the process with the [Overflow] fault *)
   | Unreachable_fault
       (** [unit -> 'a]: stops the process with the [Unreachable] fault;
           [General.unreachable] names it, for a branch the program's
@@ -151,9 +152,20 @@ type named =
   | Bytes_concat_in
       (** [region * bytes list -> bytes]: [Bytes.concatIn],
           [Bytes_concat] in the region passed *)
+  | Bytes_concat_with
+      (** [bytes * bytes list -> bytes]: [Bytes_concat] with the first
+          between each two of the list's values *)
   | Bytes_from_list
       (** [u8 list -> bytes]: [Bytes.fromList]; [ObjectTooLarge] for more
           bytes than a byte string holds *)
+  | Bytes_from_chars
+      (** [char list -> bytes]: [Bytes_from_list] of the characters' bytes;
+          the two element types make two types of list *)
+  | Bytes_from_words
+      (** [int * u64 * u64 * u64 -> bytes]: the last bytes, as many as the
+          count says, 1 to 24, of the three integers written one after
+          another, the most significant byte of each first; [Bounds] for
+          another count *)
   | Bytes_copy_heap  (** [bytes -> bytes]: [Bytes.copyHeap] *)
   | Bytes_copy_in
       (** [region * bytes -> bytes]: [Bytes.copyIn], [Bytes_copy_heap] in
@@ -161,12 +173,16 @@ type named =
   | Bytes_reserve
       (** [int -> unit]: opens a build of that many bytes in the heap, at
           most a byte string's limit.  Only the body of a primitive may
-          reach it and the five below, and the evaluator has no value for
+          reach it and those down to [Bytes_seal_in], and the evaluator has no value for
           them *)
   | Bytes_reserve_in
       (** [region * int -> unit]: [Bytes_reserve] in the region passed *)
   | Bytes_copy  (** [bytes -> unit]: writes a value's bytes to the open build *)
   | Bytes_put_u8  (** [u8 -> unit]: writes a byte to the open build *)
+  | Bytes_put_char  (** [char -> unit]: [Bytes_put_u8] of a character's byte *)
+  | Bytes_put_last of int
+      (** [u64 -> unit]: writes the last bytes, 1 to 8, of an integer to the
+          open build, the most significant first *)
   | Bytes_seal
       (** [unit -> bytes]: ends the build that [Bytes_reserve] opened and
           gives its value *)

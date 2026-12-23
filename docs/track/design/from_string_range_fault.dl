@@ -1,0 +1,9 @@
+item(id: :from_string_range_fault, title: "Int.fromString of a number outside the type ends the process, and no form gives NONE", severity: :medium) {
+  body(text: """
+    Design 4's rule "Where SML raises" makes `fromString` fault with `Overflow` on a number that
+    does not fit, as SML raises it, although it returns an option and gives NONE for no digits. A
+    program that reads numbers from a peer must bound the digits first. Options: leave it; add
+    a form named by the `try` prefix that gives NONE, as `List.tryNth` does; or give NONE from
+    `fromString` itself, which changes an SML name's meaning. Consult first; it goes to the owner only if that differs.
+    """).
+}

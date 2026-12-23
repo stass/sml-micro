@@ -294,6 +294,11 @@ let forbidden =
       Whole_build,
       with_build ~length:(i32 16) Bytes_view [ u32_field 8 ] );
     ("a build of a length of type u32", Whole_build, with_build ~length:(u32 8) Bytes_view [ Zeros (i32 8) ]);
+    ( "a build field of a character",
+      Whole_build,
+      with_build Bytes_view
+        [ Integer_bits
+            { value = Constant (Char (Option.get (Source_text.of_ordinal 97))); width = 8 } ] );
     ("a build of a u32 of zeros", Whole_build, with_build ~length:(i32 8) Bytes_view [ Zeros (u32 8) ]);
     ( "a build that copies a view of no owner",
       Whole_build,
@@ -743,7 +748,7 @@ let copy =
           ~length:(Var length)))
 
 (* A write of [width] bits of a u32. *)
-let put width = Run (instruction [] (Core_ir.put authority ~value:(u32 7) ~width))
+let put ?(value = u32 7) width = Run (instruction [] (Core_ir.put authority ~value ~width))
 
 (* The leaves of a second value. *)
 let second_view () =
@@ -851,6 +856,9 @@ let build_forbidden =
     refused "a copy where no build is open" (returning [ reserve heap; seal heap; copy ]);
     refused "a write where no build is open" (returning [ reserve heap; seal heap; put 8 ]);
     ("a write wider than its value", Whole_build, around [ put 40 ]);
+    ( "a write of seven bits of a character",
+      Whole_build,
+      around [ put ~value:(Constant (Char (Option.get (Source_text.of_ordinal 97)))) 7 ] );
     refused "a seal where no build is open" (returning [ seal heap ]);
     refused "a return while a build is open" (returning [ reserve heap ]);
     refused "a fault while a build is open" (in_f_block [ reserve heap ] (Fault Bounds));

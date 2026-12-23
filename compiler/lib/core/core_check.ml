@@ -543,7 +543,7 @@ let field_width_fault width =
   if width >= 1 && width <= 64 then None
   else Some (Printf.sprintf "an integer field of %d bits" width)
 
-(* What keeps the low [width] bits of [value] from being written. *)
+(* What keeps the low [width] bits of [value] from being a field. *)
 let integer_bits_fault ~type_of ~value ~width =
   match (field_width_fault width, type_of value) with
   | (Some _ as fault), _ -> fault
@@ -559,6 +559,12 @@ let integer_bits_fault ~type_of ~value ~width =
       ((Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _) as
        found) ) ->
       Some ("a field of a value of type " ^ Core_type.text found)
+
+(* What keeps a write to an open build from being one: it takes what a field
+   does and a character's byte. *)
+let put_fault ~type_of ~value ~width =
+  if width = 8 && Core_type.equal (type_of value) Char then None
+  else integer_bits_fault ~type_of ~value ~width
 
 let build_fault ~type_of (build : Core_ir.build) =
   let of_type what expected operand =
@@ -912,7 +918,7 @@ and check_computation cx scope span ~result_types
           operands Core_ir.view_leaves [ owner; offset; length ];
           check_gives span ~result_types []
       | Put { value; width } -> (
-          match integer_bits_fault ~type_of:(operand_type cx scope span) ~value ~width with
+          match put_fault ~type_of:(operand_type cx scope span) ~value ~width with
           | Some what -> fail Whole_build span what
           | None -> check_gives span ~result_types [])
       | Seal { placement } ->

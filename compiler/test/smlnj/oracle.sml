@@ -49,6 +49,37 @@ structure Oracle = struct
   fun bool b = if b then "true" else "false"
   fun char c = "#" ^ Int.toString (Char.ord c)
   fun string s = "\"" ^ String.toString s ^ "\""
+  (* [utf8 s] is [s], or the fault of a text that would not be UTF-8. *)
+  fun utf8 s =
+    let
+      fun ok [] = true
+        | ok (c :: rest) =
+            let
+              val n = Char.ord c
+              fun follow (count, least) =
+                let
+                  fun go (0, value, rest) =
+                        value >= least andalso value <= 0x10FFFF
+                        andalso not (value >= 0xD800 andalso value <= 0xDFFF)
+                        andalso ok rest
+                    | go (_, _, []) = false
+                    | go (k, value, c :: rest) =
+                        Char.ord c div 64 = 2
+                        andalso go (k - 1, value * 64 + Char.ord c mod 64, rest)
+                in
+                  go (count, n mod (if count = 1 then 32 else if count = 2 then 16 else 8), rest)
+                end
+            in
+              if n < 128 then ok rest
+              else if n < 192 then false
+              else if n < 224 then follow (1, 0x80)
+              else if n < 240 then follow (2, 0x800)
+              else if n < 248 then follow (3, 0x10000)
+              else false
+            end
+    in
+      if ok (String.explode s) then s else raise Shim.Fault "Bounds"
+    end
   fun unit () = "()"
   fun list show xs = "[" ^ String.concatWith "," (List.map show xs) ^ "]"
   fun option _ NONE = "NONE"

@@ -155,7 +155,7 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
       Types.monomorphic (arrow (integer from) (option (integer into)))
   | Char_to_u8 -> Types.monomorphic (arrow char (integer U8))
   | U8_to_char -> Types.monomorphic (arrow (integer U8) char)
-  | Bounds_fault | Unreachable_fault | Object_too_large_fault ->
+  | Bounds_fault | Overflow_fault | Unreachable_fault | Object_too_large_fault ->
       Types.generic_scheme ~arity:1 (one_variable (arrow unit))
   | Deref ->
       Types.generic_scheme ~arity:1
@@ -255,6 +255,14 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Bytes_concat_in ->
       Types.monomorphic
         (marked_tuple [ (Types.region, plain); (list bytes, local) ] (bytes, local))
+  | Bytes_concat_with ->
+      Types.monomorphic (marked_tuple [ (bytes, local); (list bytes, local) ] (bytes, plain))
+  | Bytes_from_chars -> Types.monomorphic (arrow (list char) bytes)
+  | Bytes_put_char -> Types.monomorphic (arrow char unit)
+  | Bytes_from_words ->
+      let word = integer U64 in
+      Types.monomorphic (arrow (Types.tuple [ int; word; word; word ]) bytes)
+  | Bytes_put_last _ -> Types.monomorphic (arrow (integer U64) unit)
   | Bytes_from_list -> Types.monomorphic (arrow (list (integer U8)) bytes)
   | Bytes_copy_heap -> Types.monomorphic (marked (bytes, local) (bytes, plain))
   | Bytes_copy_in ->
