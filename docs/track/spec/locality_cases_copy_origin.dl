@@ -1,0 +1,10 @@
+item(id: :locality_cases_copy_origin, title: "The locality cases take Bytes.copyIn for a native function, and it is Basis code", severity: :low) {
+  body(text: """
+    The facts of the cases over `Bytes.copyIn` state it by its marks, so its result borrows from
+    the region and from the view copied. In the compiler it is Basis code over one build, whose
+    result borrows from the region alone. The verdicts agree; nine cases have a
+    second finding whose origin is the view, listed as VIEW_ORIGIN in
+    compiler/test/locality_facts/check.rb, which leaves those findings out. When the
+    specification is next revised, the cases give `copyIn` a body and the list goes.
+    """).
+}

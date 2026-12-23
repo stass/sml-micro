@@ -1105,7 +1105,9 @@ each test's comment names its seed).
   binding: compiler ids differ) to the spec's
   on the case's own facts; or refused by the front end w/ the diagnostic
   of its one rule (`FRONT_END`: region_not_innermost); or in `DEFERRED`
-  w/ the item bringing what it uses (`Bytes` M7.6 for most). A deferred
+  w/ the item bringing what it uses. `VIEW_ORIGIN` = cases whose facts give
+  `Bytes.copyIn` a second origin, the view (tracker
+  `locality_cases_copy_origin`). A deferred
   case the front end accepts fails the run: its item landed, so add a
   `DRIVERS` entry and drop the entry. A later stage stopping a case, a case
   w/ no `main`, or a `DRIVERS` entry that prints nothing fails the run.

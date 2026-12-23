@@ -179,6 +179,7 @@ type state = {
   mutable type_rows : Row.t list;
   mutable native_rows : Row.t list;
   mutable rows : Row.t list;
+  mutable related : String_set.t;  (** the texts of the rows [relate] has printed *)
 }
 
 (* Where a site lies: its function, the innermost region block open
@@ -188,6 +189,15 @@ type state = {
 type place = { fn : string; block : string option; tail : bool; site : Span.t }
 
 let emit st row = st.rows <- row :: st.rows
+
+(* [emit] of a [flow] or a [part], once: two rules of a match can give one
+   value to one result, and an object can hold one value twice. *)
+let relate st row =
+  let text = Row.text row in
+  if not (String_set.mem text st.related) then begin
+    st.related <- String_set.add text st.related;
+    emit st row
+  end
 
 (* A new symbol of [namer] for what [source] names in the program: the one
    way a symbol other than a type's is made, so each has its source. *)
@@ -574,14 +584,14 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
             with
             | Object_built, _ ->
                 allocation st id placement;
-                List.iter (fun part -> emit st (Part { whole = id; part })) fields
+                List.iter (fun part -> relate st (Part { whole = id; part })) fields
             | (Image_singleton | In_slots), In _ ->
                 invalid_arg "Locality_facts: a value that is no object placed in a region"
             | Image_singleton, Heap -> emit st (Standalone id)
             | In_slots, Heap -> (
                 match fields with
                 | [] -> emit st (Standalone id)
-                | _ :: _ -> List.iter (fun from -> emit st (Flow { from; to_ = id })) fields)
+                | _ :: _ -> List.iter (fun from -> relate st (Flow { from; to_ = id })) fields)
           end)
         defined
   | Build { placement; string = _; length = _; fields = _ } | Build_step (Seal { placement }) ->
@@ -693,7 +703,7 @@ and joining st place joined (body : Core_ir.block) =
   List.iter2
     (fun join operand ->
       match (join, operand_value st place operand) with
-      | Some to_, Some from -> emit st (Flow { from; to_ })
+      | Some to_, Some from -> relate st (Flow { from; to_ })
       | Some _, None | None, _ -> ())
     joined body.result
 
@@ -708,7 +718,7 @@ and bound st place subject (pattern : Core_ir.pattern) =
       (match subject with
       | Some from when borrows var ->
           let to_ = value_row st place var ~lies:true ~closure:false in
-          emit st (Flow { from; to_ })
+          relate st (Flow { from; to_ })
       | Some _ | None -> ());
       bound st place subject pattern
 
@@ -779,6 +789,7 @@ let facts layout checked : t =
       type_rows = [];
       native_rows = [];
       rows = [];
+      related = String_set.empty;
     }
   in
   List.iter (fun (f : Core_ir.func) -> ignore (func_name st f.name)) program.functions;

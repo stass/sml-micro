@@ -31,6 +31,9 @@ require "fileutils"
 require "strata"
 
 module LocalityFacts
+  # The entry of a case over byte strings: CALL, where `b` is a heap value.
+  def self.over_bytes(call) = "fun main () = let val b = Bytes.fromList [0w1, 0w2, 0w3, 0w4] in #{call} end"
+
   # The compiler enters a program only at a `main` that takes unit, and a
   # case is written as functions of arguments. A case the front end accepts
   # has the call that enters it here, appended to its source; one with no
@@ -38,27 +41,57 @@ module LocalityFacts
   DRIVERS = {
     "accept_alloc_in_region_param" => "fun main () = use ()",
     "accept_call_after_block" => "fun main () = loop (3, 0w0 : u32)",
+    "accept_call_through_alias_of_val_bound_fn" => over_bytes("f b"),
     "accept_count_standalone" => "fun main () = (make 1, both (1, ref 2))",
+    "accept_direct_call_of_region_closure_over_heap_value" => over_bytes("f b"),
+    "accept_first_returns_outer" => over_bytes("pick b"),
     "accept_fn_identity_at_plain_type" =>
       "fun main () = let val b = Vector.fromList [0w1 : u8] in keep (ref b, b) end",
     "accept_heap_closure_returns_param_capture" => "fun main () = const (Vector.fromList [0w1 : u8]) ()",
     "accept_heap_closure_updates_captured_ref" =>
       "fun main () = let val b = Vector.fromList [0w1 : u8] in remember (ref b, b) () end",
     "accept_identity_at_plain_type" => "fun main () = use (Vector.fromList [0w1 : u8])",
+    "accept_inner_points_at_outer" => over_bytes("f b"),
+    "accept_known_closure_through_lifted_parameter" => over_bytes("f b"),
     "accept_mutual_recursion" => "fun main () = let val b = Vector.fromList [0w1 : u8] in use (b, b, ref b) end",
     "accept_region_closure_over_recursive_function" =>
       "fun main () = let val b = Vector.fromList [0w1 : u8] in f (ref b, b) end",
+    "accept_region_closure_to_local_param" => over_bytes("g b"),
     "accept_region_points_at_heap" => "fun main () = f ()",
+    "accept_results_by_position" => over_bytes("(keep b, pickJoined (Bytes.length b = 1, b, b))"),
     "accept_use_demo" => "fun main () = demo (Vector.fromList [0w1 : u8])",
     "broken_inner_value_in_outer_result" => "fun main () = f ()",
     "broken_return_of_block_value" => "fun main () = f ()",
+    "reject_block_returns_own_slice" => over_bytes("head b"),
+    "reject_call_through_local_alias_of_known_fn" => over_bytes("f b"),
     "reject_fn_use_result_borrows" => "fun main () = Same.same (Vector.fromList [0w1 : u8])",
     "reject_fn_use_retains_local_param" =>
       "fun main () = let val b = Vector.fromList [0w1 : u8] in Stash.stash (ref b, b) end",
+    "reject_heap_closure_captures_region_value" => over_bytes("f b"),
+    "reject_heap_object_holds_region_value" => over_bytes("f b"),
+    "reject_heap_ref_holds_region_value" => over_bytes("f (ref b, b)"),
+    "reject_inner_object_leaves_both_blocks" => over_bytes("f b"),
     "reject_keep_pair_datatype" => "fun main () = keepP (Array.array (4, 0w0 : u32))",
+    "reject_later_by_arity" => over_bytes("(client b (), C.second 1 b)"),
+    "reject_length_later_as_local_value" => over_bytes("(run b (), now b)"),
+    "reject_list_map_retains_list" => over_bytes("(leak b, save (ref [b], b), bump b)"),
     "reject_local_param_stored" => "fun main () = let val b = Vector.fromList [0w1 : u8] in note (ref b, b) end",
+    "reject_local_stored_in_array" => over_bytes("f (Array.array (4, b), b)"),
+    "reject_local_to_param_stored_in_region_array" => over_bytes("g b"),
+    "reject_mutual_recursion_escape" => over_bytes("use (ref b, b)"),
+    "reject_pack_ascribed_unmarked" => over_bytes("escape b"),
+    "reject_pack_escape" => over_bytes("escape b"),
+    "reject_r1_closure_returns_capture" => over_bytes("escape b"),
+    "reject_r1_higher_order" => over_bytes("escape b"),
+    "reject_region_closure_over_recursive_function_escapes" => over_bytes("f b"),
+    "reject_region_closure_stores_capture" => over_bytes("leak (ref b, b)"),
+    "reject_region_closure_stores_one_capture_reads_another" => over_bytes("f (ref b, b, b)"),
+    "reject_region_value_through_function_value" => over_bytes("feed (fn _ => (), b)"),
+    "reject_region_value_to_abstract_function" => over_bytes("f b"),
+    "reject_region_value_to_inferred_retainer" => over_bytes("f (ref b, b)"),
     "reject_tail_call_in_nested_region" => "fun main () = drain 3",
     "reject_tail_call_in_region" => "fun main () = pump ((), 3)",
+    "reject_through_escape" => over_bytes("escape b"),
     "reject_vector_from_list_checked_through_body" =>
       "fun main () = (table (), save hello, ints (), keep [hello], views hello)"
   }.freeze
@@ -69,7 +102,6 @@ module LocalityFacts
   # run. The reasons are read from the programs; the run does not check
   # that the refusal is for the construct named, so a case refused for
   # another stays deferred unnoticed when its item lands.
-  BYTES = "the Basis structure Bytes and its type bytes: M7.6"
   SEND = "send, a native of the process interface: M8.6"
   SCOPED = "scoped calls (Tx.send, Rx.withFrame) and the writer of Buffer: M9b.2a"
   BITS = "bit syntax: M7.1"
@@ -77,46 +109,34 @@ module LocalityFacts
   IMPORTED = "a native no Basis structure has (Sched.later, Histogram.fill, Histogram.maximum), " \
              "which only an import declares: M9a.2"
   DEFERRED = {
-    "accept_call_through_alias_of_val_bound_fn" => BYTES,
-    "accept_direct_call_of_region_closure_over_heap_value" => BYTES,
-    "accept_first_returns_outer" => BYTES,
-    "accept_inner_points_at_outer" => BYTES,
-    "accept_known_closure_through_lifted_parameter" => BYTES,
-    "accept_region_closure_returns_heap_capture" => "#{SPECIFIED}; #{IMPORTED}; #{BYTES}",
-    "accept_region_closure_to_local_param" => BYTES,
-    "accept_results_by_position" => BYTES,
-    "accept_send_local" => "#{SEND}; #{BYTES}",
+    "accept_region_closure_returns_heap_capture" => "#{SPECIFIED}; #{IMPORTED}",
+    "accept_send_local" => "#{SEND}",
     "accept_summarize" => IMPORTED,
     "accept_writer_used_in_callback" => "#{SCOPED}; #{BITS}",
-    "reject_block_returns_own_slice" => BYTES,
-    "reject_call_through_local_alias_of_known_fn" => BYTES,
-    "reject_heap_closure_captures_region_value" => BYTES,
-    "reject_heap_object_holds_region_value" => BYTES,
-    "reject_heap_ref_holds_region_value" => BYTES,
-    "reject_inner_object_leaves_both_blocks" => BYTES,
-    "reject_later_by_arity" => BYTES,
-    "reject_length_later_as_local_value" => BYTES,
-    "reject_list_map_retains_list" => BYTES,
-    "reject_local_stored_in_array" => BYTES,
-    "reject_local_to_param_stored_in_region_array" => BYTES,
-    "reject_mutual_recursion_escape" => BYTES,
-    "reject_pack_ascribed_unmarked" => BYTES,
-    "reject_pack_escape" => BYTES,
-    "reject_r1_closure_returns_capture" => BYTES,
-    "reject_r1_higher_order" => BYTES,
-    "reject_r3_loan_callback_returns_slice" => "#{SPECIFIED}; #{SCOPED}; #{BYTES}",
-    "reject_region_closure_over_param_at_plain_type" => "#{SPECIFIED}; #{IMPORTED}; #{BYTES}",
-    "reject_region_closure_over_recursive_function_escapes" => BYTES,
-    "reject_region_closure_result_at_plain_type" => "#{SPECIFIED}; #{IMPORTED}; #{BYTES}",
-    "reject_region_closure_stores_capture" => BYTES,
-    "reject_region_closure_stores_one_capture_reads_another" => BYTES,
-    "reject_region_value_through_function_value" => BYTES,
-    "reject_region_value_to_abstract_function" => BYTES,
-    "reject_region_value_to_inferred_retainer" => BYTES,
-    "reject_through_escape" => BYTES,
+    "reject_r3_loan_callback_returns_slice" => "#{SPECIFIED}; #{SCOPED}",
+    "reject_region_closure_over_param_at_plain_type" => "#{SPECIFIED}; #{IMPORTED}",
+    "reject_region_closure_result_at_plain_type" => "#{SPECIFIED}; #{IMPORTED}",
     "reject_writer_escapes_callback" => SCOPED,
     "reject_writer_returned_in_err" => SCOPED
   }.freeze
+
+  # The cases whose facts take `Bytes.copyIn` for a native function, which
+  # by its marks borrows from the view it copies as well as from the
+  # region. It is Basis code, and what its body returns borrows from the
+  # region alone. So the findings whose origin is the view are left out of
+  # these cases' own, of which there must be one, and every origin the
+  # compiler names in them must be a region.
+  VIEW_ORIGIN = %w[
+    reject_heap_closure_captures_region_value
+    reject_heap_object_holds_region_value
+    reject_heap_ref_holds_region_value
+    reject_local_stored_in_array
+    reject_mutual_recursion_escape
+    reject_region_closure_stores_capture
+    reject_region_value_through_function_value
+    reject_region_value_to_abstract_function
+    reject_region_value_to_inferred_retainer
+  ].freeze
 
   # The rules the front end checks, each with the words of its
   # diagnostic: a case whose findings are all of such a rule is built when
@@ -287,6 +307,35 @@ module LocalityFacts
     problems + (deferred.keys - cases.keys).map { "#{_1}: deferred, but there is no such case" }
   end
 
+  # Whether the origin a finding names is a value, not a region of FACTS.
+  def self.value_origin?(finding, facts)
+    origin = finding[/ o: :(\w+)/, 1]
+    origin && !facts.include?("block(id: :#{origin}")
+  end
+
+  # EXPECTED with the view left out of the origins of each case of
+  # VIEW_ORIGIN; stops the run where a case has none.
+  def self.without_view_origins(expected, spec)
+    VIEW_ORIGIN.each_with_object(expected.dup) do |name, kept|
+      facts = File.read(File.join(spec, "cases", "#{name}.dl"))
+      kept[name] = expected.fetch(name).reject { value_origin?(_1, facts) }
+      abort "#{name}: no finding has the copied view as its origin" if kept[name] == expected[name]
+    end
+  end
+
+  # The cases of VIEW_ORIGIN that are not built, or on whose print the
+  # compiler names a value as an origin, as lines.
+  def self.view_origin_problems(built)
+    VIEW_ORIGIN.filter_map do |name|
+      next "#{name}: listed for its view's origin, but not built" unless built.include?(name)
+
+      facts = File.read("facts/cases.#{name}.facts.dl")
+      found = File.readlines(findings_path("facts/cases.#{name}.facts.dl"), chomp: true)
+      named = found.select { value_origin?(_1, facts) }
+      "#{name}: the compiler names a value as an origin: #{named.inspect}" if named.any?
+    end
+  end
+
   # Where the compiler's findings on the print of a source case differ
   # from the case's findings on its own facts, compared by shape, as
   # lines. A broken_ case's facts are ones no program prints, so its print
@@ -385,7 +434,8 @@ module LocalityFacts
     abort "drivers of cases that print nothing: #{unbuilt.join(", ")}" if unbuilt.any?
 
     built = cases.keys.reject { refused.key?(_1) }
-    verdicts = case_disagreements(built, expected)
+    expected = without_view_origins(expected, spec)
+    verdicts = view_origin_problems(built) + case_disagreements(built, expected)
     abort verdicts.join("\n") unless verdicts.empty?
     seeded_coverage_faults(cases, refused, expected, built)
 
