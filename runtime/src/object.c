@@ -155,6 +155,10 @@ static bool	inside(uint32_t at, uint32_t words, uint32_t block_words);
 static uint32_t	packed_tail_mask(uint32_t count, uint32_t element_bits);
 static uint32_t	packed_fill(uint32_t value, uint32_t element_bits);
 static void	map_put(uint32_t *map, uint32_t bit, bool set);
+static void	map_object(smlm_batch_t *batch, uint32_t words);
+static bool	batch_measure(const smlm_batch_t *batch, smlm_shape_id_t shape,
+		    bool element, uint32_t count, smlm_description_t *d,
+		    smlm_header_t *header);
 static void	put_start(smlm_objects_t *objects, const creation_t *c,
     uint32_t w, bool set);
 static void	poison_released(const smlm_objects_t *objects, uint32_t from,
@@ -875,6 +879,160 @@ smlm_build_seal(smlm_objects_t *objects, smlm_object_t *object,
 	    .shape = c->shape, .size = c->size };
 	*bits = b->write.size;
 	return (true);
+}
+
+/* ------------------------------------------------------------ batches */
+
+smlm_create_outcome_t
+smlm_batch_begin(smlm_objects_t *objects, smlm_space_kind_t space,
+    uint32_t words, smlm_batch_t *batch)
+{
+	uint32_t at, end;
+
+	if (moves_refused(objects))
+		return (SMLM_CREATE_BUSY);
+	if (space != SMLM_SPACE_HEAP && space != SMLM_SPACE_SCRATCH)
+		return (SMLM_CREATE_NO_ROOM);
+	at = frontier(objects, space);
+	if (ckd_add(&end, at, words) || end > room_end(objects, space))
+		return (SMLM_CREATE_NO_ROOM);
+	*batch = (smlm_batch_t){ .objects = objects, .space = space, .at = at,
+	    .top = end };
+	return (SMLM_CREATE_STARTED);
+}
+
+/*
+ * The description of shape, which has elements or not as element says and is
+ * not writable, and the header of its object of count elements;
+ * false where there is no such object or it does not fit between the finished
+ * objects and the open ones.  The seeded fault SMLM_OBJECT_SEED_BATCH_SHORT
+ * leaves the header out of what must fit, and SMLM_OBJECT_SEED_BATCH_WRAPS
+ * multiplies the count in 32 bits.
+ */
+static bool
+batch_measure(const smlm_batch_t *batch, smlm_shape_id_t shape,
+    bool element, uint32_t count, smlm_description_t *d,
+    smlm_header_t *header)
+{
+	uint32_t size, words;
+
+#ifdef SMLM_OBJECT_SEED_BATCH_WRAPS
+	if ((int32_t)count < 0 ||
+	    !smlm_shapes_describe(batch->objects->shapes, shape, d))
+		return (false);
+	size = !d->element ? d->slots : d->count_word ?
+	    1 + (count * d->element_bits + 31) / 32 : count * d->slots;
+#else
+	if (measure(batch->objects->shapes, batch->space, shape,
+	    (int32_t)count, 0, d, &size) != SMLM_CREATE_STARTED)
+		return (false);
+#endif
+	/* Below the element payload limit, so the sum does not wrap. */
+	words = size + SMLM_IMAGE_OBJECT_HEADER_WORDS;
+#ifdef SMLM_OBJECT_SEED_BATCH_SHORT
+	words--;
+#endif
+	return (d->element == element && !d->writable &&
+	    words <= batch->top - batch->at &&
+	    smlm_header_make(shape, size, header));
+}
+
+bool
+smlm_batch_add(smlm_batch_t *batch, smlm_shape_id_t shape, uint32_t count,
+    smlm_batch_elements_t *elements)
+{
+	uint32_t *words = batch->objects->block + batch->at;
+	smlm_header_t header;
+	smlm_description_t d;
+	uint32_t size;
+
+	if (!batch_measure(batch, shape, true, count, &d, &header))
+		return (false);
+	size = smlm_header_size(header);
+	words[0] = header.raw;
+	if (d.count_word) {
+		/* What the last bytes leave of their word is zero. */
+		words[size] = 0;
+		words[SMLM_IMAGE_OBJECT_HEADER_WORDS + SMLM_IMAGE_COUNT_WORD] =
+		    count;
+	}
+	*elements = (smlm_batch_elements_t){
+		.words = words + SMLM_IMAGE_OBJECT_HEADER_WORDS +
+		    (d.count_word ? SMLM_IMAGE_COUNT_WORD + 1 : 0),
+		.reference = batch->at * SMLM_IMAGE_WORD_BYTES,
+		.slots = d.element_bits > 0 ? 1 : d.slots,
+		.width = d.element_bits / 8,
+	};
+	map_object(batch, SMLM_IMAGE_OBJECT_HEADER_WORDS + size);
+	return (true);
+}
+
+bool
+smlm_batch_open(smlm_batch_t *batch, smlm_shape_id_t shape, uint32_t **fields)
+{
+	smlm_header_t header;
+	smlm_description_t d;
+
+	if (!batch_measure(batch, shape, false, 0, &d, &header))
+		return (false);
+	batch->top -= smlm_header_size(header) + SMLM_IMAGE_OBJECT_HEADER_WORDS;
+	/* The header stays with the fields, so closing needs no shape. */
+	batch->objects->block[batch->top] = header.raw;
+	*fields = batch->objects->block + batch->top +
+	    SMLM_IMAGE_OBJECT_HEADER_WORDS;
+	return (true);
+}
+
+/* The object's two places overlap where it nearly fills the room. */
+uint32_t
+smlm_batch_close(smlm_batch_t *batch)
+{
+	uint32_t *block = batch->objects->block;
+	const uint32_t reference = batch->at * SMLM_IMAGE_WORD_BYTES;
+	const uint32_t words = SMLM_IMAGE_OBJECT_HEADER_WORDS +
+	    smlm_header_size((smlm_header_t){ .raw = block[batch->top] });
+
+	__builtin_memmove(block + batch->at, block + batch->top,
+	    (size_t)words * SMLM_IMAGE_WORD_BYTES);
+	batch->top += words;
+	map_object(batch, words);
+	return (reference);
+}
+
+void
+smlm_batch_publish(smlm_batch_t *batch)
+{
+	publish(batch->objects, batch->space, batch->at);
+}
+
+/*
+ * Counts the object of words words at the end of the finished ones among them:
+ * sets the start bit of its header and clears that of every other word, which
+ * can carry the bit of a dead object.
+ */
+static void
+map_object(smlm_batch_t *batch, uint32_t words)
+{
+	const space_t *s = space_of(batch->objects, batch->space);
+	uint32_t *map = batch->objects->block + s->map_at;
+	const uint32_t header = batch->at - s->at;
+	uint32_t end = header + words;
+
+	/*
+	 * The seeded fault SMLM_OBJECT_SEED_BATCH_STARTS_KEPT leaves each bit
+	 * but the header's as the storage had it.
+	 */
+#ifdef SMLM_OBJECT_SEED_BATCH_STARTS_KEPT
+	end = header;
+#endif
+	for (uint32_t bit = header, n; bit < end; bit += n) {
+		n = 32 - bit % 32;
+		if (n > end - bit)
+			n = end - bit;
+		map[bit / 32] &= ~((UINT32_MAX >> (32 - n)) << bit % 32);
+	}
+	map_put(map, header, true);
+	batch->at += words;
 }
 
 /*

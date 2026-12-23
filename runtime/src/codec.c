@@ -51,8 +51,7 @@ typedef struct walk walk_t;
 struct walk {
 	const smlm_objects_t	*objects;
 	const smlm_code_t	*code;
-	const uint8_t		*table;	/* the words of the descriptor's table */
-	uint32_t		 end;	/* their count */
+	smlm_codec_table_t	 table;
 	uint32_t		 at;	/* the next word */
 	const uint8_t		*from;	/* the next slot of the value */
 	uint32_t		 room;	/* bytes the encoding may still take */
@@ -63,19 +62,6 @@ struct walk {
 	uint32_t		 depth;
 	level_t			 levels[SMLM_CODEC_DECODED_OBJECTS];
 };
-
-static uint32_t
-table_word(const walk_t *w, uint32_t at)
-{
-	return (smlm_load_le(w->table + (size_t)at * WORD, WORD));
-}
-
-static uint32_t
-names_of(const walk_t *w, uint32_t at)
-{
-	return (smlm_table_field(table_word(w, at),
-	    SMLM_IMAGE_WORD_FIELD_NAMES));
-}
 
 static uint32_t
 slot_at(const walk_t *w, uint32_t index)
@@ -183,28 +169,6 @@ leaf(walk_t *w, uint32_t names)
 	return (SMLM_SIZED);
 }
 
-/*
- * The bytes of an element that lie in the vector as they do on the wire, all
- * of them one leaf's, or 0: those of a packed element, and those of a number
- * that fills its slots.  run is the word the element's run starts at.
- */
-static uint32_t
-verbatim_bytes(const walk_t *w, uint32_t run, const smlm_elements_t *elements)
-{
-	const uint32_t memory = elements->width > 0 ? elements->width :
-	    elements->slots * SLOT;
-	const uint32_t word = table_word(w, run);
-	smlm_codec_leaf_info_t info = { .bytes = 0 };
-
-	if (smlm_table_field(word, SMLM_IMAGE_WORD_FIELD_RUN_KIND) !=
-	    SMLM_IMAGE_RUN_KIND_LEAF)
-		return (0);
-	(void)smlm_table_leaf(smlm_table_field(word,
-	    SMLM_IMAGE_WORD_FIELD_NAMES), &info);
-	/* As many bytes as the element has leave no room for another entry. */
-	return ((uint32_t)info.bytes == memory ? memory : 0);
-}
-
 /* The vector whose word is at entry, and the word of its shape after it. */
 static smlm_sizing_t
 vector(walk_t *w, uint32_t entry, uint32_t next)
@@ -216,14 +180,15 @@ vector(walk_t *w, uint32_t entry, uint32_t next)
 	if (!fits(w, SLOT))
 		return (SMLM_SIZING_TOO_LARGE);
 	if (!smlm_elements_read(w->objects, slot_at(w, 0),
-	    smlm_shape_id(names_of(w, entry + 1)), &elements))
+	    smlm_shape_id(smlm_table_names(w->table, entry + 1)), &elements))
 		return (SMLM_SIZING_BAD_MESSAGE);
 	put_number(w, elements.count, SLOT);
 	w->from += SLOT;
 	w->at = next;
 	if (elements.count == 0 || elements.slots == 0)
 		return (SMLM_SIZED);
-	bytes = verbatim_bytes(w, run, &elements);
+	bytes = smlm_verbatim_bytes(w->table, run, elements.slots,
+	    elements.width);
 	if (bytes > 0) {
 		if (!fits(w, (uint64_t)elements.count * bytes))
 			return (SMLM_SIZING_TOO_LARGE);
@@ -281,7 +246,7 @@ constructor_of(const walk_t *w, uint32_t representation, uint32_t stated,
 static smlm_sizing_t
 enter_object(walk_t *w, uint32_t run, const smlm_constructor_t *object)
 {
-	if (names_of(w, run) != object->shape.raw)
+	if (smlm_table_names(w->table, run) != object->shape.raw)
 		return (SMLM_SIZING_BAD_MESSAGE);
 	w->at = run + 1;
 	w->levels[w->depth++] = (level_t){ .after = w->from + SLOT };
@@ -293,37 +258,28 @@ enter_object(walk_t *w, uint32_t run, const smlm_constructor_t *object)
 static smlm_sizing_t
 datatype(walk_t *w, uint32_t entry, uint32_t word)
 {
-	const uint32_t representation = smlm_table_field(word,
-	    SMLM_IMAGE_WORD_FIELD_REPRESENTATION);
-	const bool flat = representation == SMLM_IMAGE_TABLE_REPRESENTATION_FLAT;
-	const uint32_t size = table_word(w, entry + 1);
-	const uint32_t constructors = smlm_table_field(size,
-	    SMLM_IMAGE_WORD_FIELD_CONSTRUCTORS);
-	const uint32_t stated = smlm_table_field(size,
-	    SMLM_IMAGE_WORD_FIELD_SLOTS_OR_NULL);
-	/* A flat one's layout, a bit for each slot, is before the alternatives. */
-	const uint32_t first = entry + 2 + (!flat ? 0 :
-	    (stated + SMLM_IMAGE_BITMAP_WORD_BITS - 1) /
-	    SMLM_IMAGE_BITMAP_WORD_BITS);
-	const uint32_t tag_bytes = smlm_tag_bytes(constructors);
+	const smlm_datatype_t d = smlm_table_datatype(w->table, entry, word);
+	const bool flat = d.representation ==
+	    SMLM_IMAGE_TABLE_REPRESENTATION_FLAT;
+	const uint32_t tag_bytes = smlm_tag_bytes(d.constructors);
 	smlm_constructor_t object;
 	uint32_t alternative, number, operand, value;
 
 	if (!fits(w, tag_bytes))
 		return (SMLM_SIZING_TOO_LARGE);
 	value = slot_at(w, 0);
-	if (!constructor_of(w, representation, stated, value, &number,
-	    &object) || number >= constructors)
+	if (!constructor_of(w, d.representation, d.stated, value, &number,
+	    &object) || number >= d.constructors)
 		return (SMLM_SIZING_BAD_MESSAGE);
 	put_number(w, number, tag_bytes);
 
-	alternative = table_word(w, first + number);
+	alternative = smlm_table_word(w->table, d.first + number);
 	operand = smlm_table_field(alternative, SMLM_IMAGE_WORD_FIELD_OPERAND);
 	w->at = smlm_table_field(word, SMLM_IMAGE_WORD_FIELD_NAMES);
 	switch (smlm_table_field(alternative,
 	    SMLM_IMAGE_WORD_FIELD_ALTERNATIVE_KIND)) {
 	case SMLM_IMAGE_TABLE_ALTERNATIVE_RUN:
-		if (representation == SMLM_IMAGE_TABLE_REPRESENTATION_BOXED)
+		if (d.representation == SMLM_IMAGE_TABLE_REPRESENTATION_BOXED)
 			return (enter_object(w, operand, &object));
 		w->at = operand;
 		/* A nullable datatype's payload takes the same reference. */
@@ -374,7 +330,7 @@ end_run(walk_t *w, uint32_t word)
 		w->from = level->after;
 		w->depth--;
 	}
-	w->at = names_of(w, entry);
+	w->at = smlm_table_names(w->table, entry);
 }
 
 /* Walks the value in slots from the table's first word to its last. */
@@ -383,9 +339,9 @@ walk(walk_t *w)
 {
 	smlm_sizing_t outcome = SMLM_SIZED;
 
-	while (w->at < w->end && outcome == SMLM_SIZED) {
+	while (w->at < w->table.end && outcome == SMLM_SIZED) {
 		const uint32_t at = w->at++;
-		const uint32_t word = table_word(w, at);
+		const uint32_t word = smlm_table_word(w->table, at);
 		const uint32_t names = smlm_table_field(word,
 		    SMLM_IMAGE_WORD_FIELD_NAMES);
 
@@ -412,16 +368,9 @@ static walk_t
 walk_of(const smlm_objects_t *objects, const smlm_messages_t *messages,
     uint32_t descriptor, const uint32_t *slots, uint32_t room)
 {
-	const uint8_t *record = messages->section + SMLM_IMAGE_SCHEMA_HEAD_SIZE +
-	    (size_t)descriptor * SMLM_IMAGE_MESSAGE_DESCRIPTOR_SIZE;
-	const uint32_t start = smlm_descriptor_table(record);
-	const uint32_t stop = descriptor + 1 < messages->count ?
-	    smlm_descriptor_table(record + SMLM_IMAGE_MESSAGE_DESCRIPTOR_SIZE) :
-	    messages->words;
-
 	return ((walk_t){ .objects = objects, .code = smlm_objects_code(objects),
-	    .table = messages->section + (size_t)start * WORD,
-	    .end = stop - start, .from = (const uint8_t *)slots, .room = room });
+	    .table = smlm_codec_table_of(messages, descriptor),
+	    .from = (const uint8_t *)slots, .room = room });
 }
 
 smlm_sizing_t

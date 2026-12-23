@@ -537,6 +537,7 @@ test_build_refuses_moves(smlm_unit_t *unit)
 			smlm_frames_t frames = frames_of(f);
 			uint32_t before[BLOCK_WORDS], at, sealed;
 			smlm_room_outcome_t room;
+			smlm_batch_t batch;
 			smlm_object_t o;
 
 			for (uint32_t m = 0; m < marks; m++)
@@ -559,6 +560,8 @@ test_build_refuses_moves(smlm_unit_t *unit)
 				SMLM_CHECK(unit, smlm_create_begin(f->objects,
 				    creator, spaces[t], BYTES, -1, 0) ==
 				    SMLM_CREATE_BUSY);
+				SMLM_CHECK(unit, smlm_batch_begin(f->objects,
+				    spaces[t], 0, &batch) == SMLM_CREATE_BUSY);
 			}
 			SMLM_CHECK(unit, smlm_create_at_point(f->objects,
 			    creator, &frames, BYTES, 1, 0) == SMLM_CREATE_BUSY);

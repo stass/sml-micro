@@ -232,7 +232,8 @@ module Gen
     Source.new(
       spec: :codec, path: "spec/codec/codec.dl", uses: [],
       constants: :constant,
-      enums: [EnumSource.new(relation: :leaf, name: :id)],
+      enums: [EnumSource.new(relation: :extension, name: :id),
+              EnumSource.new(relation: :leaf, name: :id)],
       layouts: false
     ),
     Source.new(

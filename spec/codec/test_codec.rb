@@ -83,9 +83,9 @@ class TestCodec < Minitest::Test
 
   def test_wire_table
     assert_equal [
-      [:bytes, 4, "rss"], [:char, 1, "s"], [:f32, 4, "s"], [:i16, 2, "s"], [:i32, 4, "s"], [:i64, 8, "ss"], [:i8, 1, "s"],
-      [:pid, 8, "ss"], [:real, 8, "ss"], [:reply_to, 12, "sss"], [:service, 4, "s"], [:string, 4, "rss"], [:u16, 2, "s"],
-      [:u32, 4, "s"], [:u64, 8, "ss"], [:u8, 1, "s"], [:unit, 0, ""], [:vector, 4, "r"]
+      [:bytes, 4, "rss", :sign], [:char, 1, "s", :zero], [:f32, 4, "s", :pattern], [:i16, 2, "s", :sign], [:i32, 4, "s", :sign], [:i64, 8, "ss", :sign], [:i8, 1, "s", :sign],
+      [:pid, 8, "ss", :zero], [:real, 8, "ss", :pattern], [:reply_to, 12, "sss", :zero], [:service, 4, "s", :zero], [:string, 4, "rss", :sign], [:u16, 2, "s", :zero],
+      [:u32, 4, "s", :zero], [:u64, 8, "ss", :zero], [:u8, 1, "s", :zero], [:unit, 0, "", :zero], [:vector, 4, "r", :sign]
     ].sort_by(&:to_s), rows(database, :leaf)
   end
 

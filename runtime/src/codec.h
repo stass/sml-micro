@@ -78,7 +78,8 @@ struct smlm_sized {
  *
  * For each byte sized and each object opened it visits at most
  * SMLM_CODEC_VISITS_PER_BYTE and SMLM_CODEC_VISITS_PER_OBJECT entries of the
- * table, whatever the outcome.  It alone reads a text to judge it.
+ * table, whatever the outcome, and one more where that one stops the walk.  It
+ * alone reads a text to judge it.
  */
 smlm_sizing_t	smlm_message_size(const smlm_objects_t *objects,
     uint32_t descriptor, const uint32_t *slots, uint32_t limit,

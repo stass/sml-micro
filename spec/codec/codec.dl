@@ -147,8 +147,9 @@ relation empty(id: symbol).
 empty(id: :unit).
 
 # Every leaf of the wire table, the bytes of its fixed part (the count of a
-# counted leaf) and its slots.
-relation leaf(id: symbol, bytes: integer, slots: string) lone per id.
+# counted leaf), its slots and how a decode fills what those bytes leave of the
+# last slot. Only a number leaves any of it: an address is whole slots.
+relation leaf(id: symbol, bytes: integer, slots: string, extension: extension) lone per id.
 
 relation fill(n: integer, slots: string, letter: string).   # n copies of a letter
 
@@ -169,11 +170,13 @@ number_slots(number: t, bytes: b / 8, slots: s) if
   number(id: t, bits: b), bound(id: :slot_bytes, n: w),
   k = (b / 8 + w - 1) / w, fill(n: k, slots: s, letter: "s").
 
-leaf(id: t, bytes: b, slots: s) if number_slots(number: t, bytes: b, slots: s).
-leaf(id: a, bytes: b, slots: s) if
+leaf(id: t, bytes: b, slots: s, extension: e) if
+  number_slots(number: t, bytes: b, slots: s), number(id: t, extension: e).
+leaf(id: a, bytes: b, slots: s, extension: :zero) if
   part(of: a, ord: 0), n = count { part(of: a) }, row(of: a, n: n, bytes: b, slots: s).
-leaf(id: c, bytes: b, slots: s) if counted(id: c, count: t, slots: s), number_slots(number: t, bytes: b).
-leaf(id: u, bytes: 0, slots: "") if empty(id: u).
+leaf(id: c, bytes: b, slots: s, extension: e) if
+  counted(id: c, count: t, slots: s), number_slots(number: t, bytes: b), number(id: t, extension: e).
+leaf(id: u, bytes: 0, slots: "", extension: :zero) if empty(id: u).
 
 # The bytes and slots of an address leaf: its numbers' slots in order.
 relation row(of: symbol, n: integer, bytes: integer, slots: string).

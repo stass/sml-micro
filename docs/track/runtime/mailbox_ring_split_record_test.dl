@@ -4,6 +4,6 @@ item(id: :mailbox_ring_split_record_test, title: "The M8 mailbox ring and codec 
     its start. The ring's C test puts the head mid-ring with a
     marker present and enters the largest message into an empty message area, with a padding
     ring as the seeded fault; the codec's decoder fuzz target takes the split offset from its
-    input. Plan row M8.6 names the first and M8.5e the second.
+    input (runtime/test/fuzz_decode.c). Plan row M8.6 names the first, which is what is left.
     """).
 }

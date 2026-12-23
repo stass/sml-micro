@@ -79,7 +79,7 @@ class MessageEncoding
 
   def lines(wanted)
     out, status = Open3.capture2e(@verdicts, stdin_data: wanted.map { [_1.frame.bytesize].pack("V") + _1.frame }.join, binmode: true)
-    abort "message_verdicts failed:\n#{out}" unless status.success? && out.lines.length == wanted.length
+    abort "#{File.basename(@verdicts)} failed:\n#{out}" unless status.success? && out.lines.length == wanted.length
     out.lines(chomp: true)
   end
 
@@ -151,15 +151,17 @@ class MessageEncoding
 
   # Each sample that decodes, its value read back into a memory, and the same
   # value under a limit that its last byte passes.
-  def samples
+  def samples = sample_rows.select { |_, row, _| row.outcome == :decodes }.flat_map { sample(*_1) }
+
+  # Every sample with its case and its type.
+  def sample_rows
     CASES.flat_map do |name|
       db = Strata.program(files: [File.join(SchemaAdmission::SPEC, "codec/codec.dl")])
                  .database(text: File.read(File.join(SchemaAdmission::SPEC, "codec/cases/#{name}.dl")), name:).check!
       runs = SchemaTables::Reader.new(db).tables
       limits = db.rows(:descriptor).to_h { |d| [d.id, db.rows(:app).find { _1.id == d.app }.limit] }
       types = runs.keys.zip(types(runs.values, runs.keys.map { limits.fetch(_1) })).to_h
-      rows = db.rows(:sample).select { _1.outcome == :decodes }
-      rows.flat_map { |row| sample(db, row, types.fetch(row.descriptor)) }
+      db.rows(:sample).map { |row| [db, row, types.fetch(row.descriptor)] }
     end
   end
 
@@ -244,6 +246,8 @@ class MessageEncoding
     end
   end
 end
+
+return unless $PROGRAM_NAME == __FILE__
 
 if ARGV.first == "--seeds"
   MessageEncoding.new(nil).write_seeds(ARGV.fetch(1))

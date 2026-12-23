@@ -61,7 +61,17 @@ M0 in progress (repo + skeletons). Today:
   `runtime/test/message_encoding.rb VERDICTS [TYPES [SEED]]` (built
   `message_verdicts`): spec/codec samples encoded, random types + values,
   words of them changed, against the encoder of `message_values.rb`; fuzz
-  target `fuzz_messages.c`; seeds `SMLM_CODEC_SEED_*`, `SMLM_UTF8_SEED_*`),
+  target `fuzz_messages.c`; seeds `SMLM_CODEC_SEED_*`, `SMLM_UTF8_SEED_*`);
+  received by `runtime/src/message_decode.c` (`smlm_message_words` = the room to
+  reserve, `smlm_message_decode` = record in a ring's two pieces -> slots +
+  objects; `..._without_objects` for a process w/o object memory) in a batch of the object memory (`smlm_batch_*` in object.h: add =
+  finished object at the room's low end, open/close = constructor's object at
+  its high end moved down when done, one publish; dropped = nothing to undo).
+  Tested by `runtime/test/message_decoding.rb VERDICTS [TYPES [SEED]]` (built
+  `record_verdicts`): spec samples, encodings of random values, each short one
+  cut + changed at every byte, against its own `RecordReader`; re-encoded by
+  `textless_codec.c`; fuzz target `fuzz_decode.c`; seeds `SMLM_DECODE_SEED_*`,
+  `SMLM_OBJECT_SEED_BATCH_*`),
   `Image_word` (packing shared by the section writers), `Container`
   (one writer of header + directory + CRC around them: version 1
   values + layouts from `Image`; kinds 1-7 in ID order, sections packed

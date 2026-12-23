@@ -536,6 +536,98 @@ smlm_bulk_t	smlm_build_zeros(smlm_objects_t *objects, smlm_owner_t owner,
 bool		smlm_build_seal(smlm_objects_t *objects, smlm_object_t *object,
     uint32_t *bits);
 
+/* ------------------------------------------------------------ batches */
+
+/*
+ * A batch: the objects of one received message, created in one step of the
+ * process and published by one move of the frontier, or not at all.  It is
+ * the one creation of objects that refer to objects no frontier has passed.
+ *
+ * A batch takes the words from the frontier on that its beginning tested, its
+ * room, and writes nowhere else.  A finished object lies at the room's low
+ * end, right after the one finished before it.  A constructor's object is
+ * open while its fields are written, and an open object lies at the room's
+ * high end, right below the one opened before it: closing the innermost moves
+ * it down to the finished ones, and only then has it a reference.  So an
+ * object refers only to objects that were finished before it and lie below
+ * it, which is what marking asks of a scratch object, and at the cost of
+ * writing the words of each constructor's object twice.  The objects open and
+ * finished at any time are objects of one value, so the room of the largest
+ * value is enough for both ends.
+ *
+ * Until smlm_batch_publish() no frontier has moved: nothing resolves to an
+ * object of the batch and no collection sees one.  There is nothing to give
+ * back.  The words that a published batch did not use were never taken from
+ * the space, and a batch that is dropped, the record that it was made from
+ * being refused, leaves no trace but words and start bits beyond the
+ * frontier, which nobody reads.
+ *
+ * The caller holds the batch in its own step and makes no other request of the
+ * object memory between its beginning and its end.  Its fields are the object
+ * memory's own.
+ */
+typedef struct smlm_batch smlm_batch_t;
+
+struct smlm_batch {
+	smlm_objects_t		*objects;
+	smlm_space_kind_t	 space;
+	uint32_t		 at;	/* the block word after the finished */
+	uint32_t		 top;	/* that of the innermost open object */
+};
+
+/*
+ * Begins a batch of at most words words, headers included, in the heap or the
+ * scratch: SMLM_CREATE_STARTED with *batch filled; SMLM_CREATE_BUSY while an
+ * operation is pending or a build is open; SMLM_CREATE_NO_ROOM where the
+ * words are not free beyond the frontier (HeapLimit, or RegionLimit in the
+ * scratch, whose room ends at the ceiling), as in the image they never are.
+ * It changes nothing.
+ */
+smlm_create_outcome_t smlm_batch_begin(smlm_objects_t *objects,
+    smlm_space_kind_t space, uint32_t words, smlm_batch_t *batch);
+
+/*
+ * The elements of a byte string or a vector of a batch, whose header, count
+ * word and padding are written: their words, for the caller to write every
+ * one, the slots of each element and the bytes of a packed one, or 0.
+ */
+typedef struct smlm_batch_elements smlm_batch_elements_t;
+
+struct smlm_batch_elements {
+	uint32_t	*words;
+	uint32_t	 reference;	/* of the object */
+	uint32_t	 slots;
+	uint32_t	 width;
+};
+
+/*
+ * Adds a byte string or a vector of count elements.  It is finished, so its
+ * caller writes the elements before it adds or closes another object; they
+ * hold no reference to an object of the batch.  False, changing nothing, for
+ * another shape, a count that is not a non-negative int or an object that does not fit in
+ * what is left of the room, whatever the count.
+ */
+bool		smlm_batch_add(smlm_batch_t *batch, smlm_shape_id_t shape,
+    uint32_t count, smlm_batch_elements_t *elements);
+
+/*
+ * Opens an object of the constructor shape, *fields its payload for the caller
+ * to write every word of until it is closed.  False, changing nothing, for a
+ * shape with elements or that is written after its creation, or where it does
+ * not fit in what is left of the room.
+ */
+bool		smlm_batch_open(smlm_batch_t *batch, smlm_shape_id_t shape,
+    uint32_t **fields);
+
+/* Closes the object opened last of those still open; its reference. */
+uint32_t	smlm_batch_close(smlm_batch_t *batch);
+
+/*
+ * Ends the batch, no object being open: its objects exist, and the frontier is
+ * right after the last.
+ */
+void		smlm_batch_publish(smlm_batch_t *batch);
+
 /* ------------------------------------------------------------ collector */
 
 typedef enum smlm_room_outcome {

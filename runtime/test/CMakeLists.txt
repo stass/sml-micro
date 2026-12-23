@@ -1152,6 +1152,52 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fuzz_messages_seeds
     "#!/bin/sh\nexec ${message_encoding_line} --seeds \"$1\"\n")
 file(CHMOD ${CMAKE_CURRENT_BINARY_DIR}/fuzz_messages_seeds
     PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+# The receiving side: record_verdicts decodes the records of frames
+# (fuzz_decode.h), by which message_decoding.rb holds the decoder to a decoder
+# of its own.  Each seeded fault of the decoder and of the batch it builds in
+# fails that comparison or an abort of the frames' own checks.
+set(message_decoding ${SMLM_RUBY} -I ${smlm_root}/tools/strata/lib
+    ${CMAKE_CURRENT_SOURCE_DIR}/message_decoding.rb)
+set(record_verdicts_sources record_verdicts.c fuzz_decode.c textless_codec.c)
+add_executable(record_verdicts ${record_verdicts_sources})
+target_include_directories(record_verdicts PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(record_verdicts PRIVATE smlm_fuzz_tables smlmicro
+    smlm_tables)
+add_test(NAME message_decoding
+    COMMAND ${message_decoding} $<TARGET_FILE:record_verdicts>)
+foreach(seed_case IN ITEMS
+    "decode_seed_one_piece|a decode that depends on where the ring ends"
+    "decode_seed_closed_early|a value that is not the record's"
+    "decode_seed_view_of_ring|a value that is not the record's"
+    "decode_seed_any_constructor|a value that is not the record's"
+    "decode_seed_unused_kept|sample nested_b .*slots"
+    "decode_seed_slot_past|a write past the message's slots"
+    "decode_seed_published_early|an object of a refused record"
+    "object_seed_batch_wraps|a write outside the room"
+    "object_seed_batch_short|a write outside the room"
+    "object_seed_batch_starts_kept|a start bit of no header")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 failure)
+	string(TOUPPER "${seed}" seed_macro)
+	set(name record_verdicts_${seed})
+	# The object memory is compiled in, ahead of the archive's.
+	add_executable(${name} ${record_verdicts_sources}
+	    ${PROJECT_SOURCE_DIR}/src/object.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_fuzz_tables smlmicro
+	    smlm_tables)
+	target_compile_definitions(${name} PRIVATE SMLM_${seed_macro})
+	add_test(NAME message_decoding_${seed}
+	    COMMAND ${message_decoding} $<TARGET_FILE:${name}> 0)
+	set_tests_properties(message_decoding_${seed} PROPERTIES
+	    PASS_REGULAR_EXPRESSION "${failure}")
+endforeach()
+string(JOIN " " message_decoding_line ${message_decoding})
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fuzz_decode_seeds
+    "#!/bin/sh\nexec ${message_decoding_line} --seeds \"$1\"\n")
+file(CHMOD ${CMAKE_CURRENT_BINARY_DIR}/fuzz_decode_seeds
+    PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 # The fuzz target of the runner's line reader (fuzz_run_line.h), for
 # test_run_line, which runs the fixtures and the committed findings through
 # it, and for fuzz_run_line_seeds, which writes its seed corpus.
@@ -1771,6 +1817,13 @@ if(SMLM_FUZZER)
 	    smlm_tables)
 	target_link_options(fuzz_messages PRIVATE -fsanitize=fuzzer)
 
+	add_executable(fuzz_decode fuzz_decode.c textless_codec.c)
+	target_include_directories(fuzz_decode PRIVATE
+	    ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(fuzz_decode PRIVATE smlm_fuzz_tables smlmicro
+	    smlm_tables)
+	target_link_options(fuzz_decode PRIVATE -fsanitize=fuzzer)
+
 	add_custom_target(soak
 	    COMMAND ${CMAKE_COMMAND} -E env ${sanitizer_env}
 	        ${SMLM_RUBY} ${CMAKE_CURRENT_SOURCE_DIR}/soak.rb
@@ -1782,6 +1835,7 @@ if(SMLM_FUZZER)
 	        --fuzz schemas:$<TARGET_FILE:fuzz_schemas>:$<TARGET_FILE:fuzz_schemas_seeds>
 	        --fuzz tables:$<TARGET_FILE:fuzz_tables>:${CMAKE_CURRENT_BINARY_DIR}/fuzz_tables_seeds
 	        --fuzz messages:$<TARGET_FILE:fuzz_messages>:${CMAKE_CURRENT_BINARY_DIR}/fuzz_messages_seeds
+	        --fuzz decode:$<TARGET_FILE:fuzz_decode>:${CMAKE_CURRENT_BINARY_DIR}/fuzz_decode_seeds
 	        --schedules $<TARGET_FILE:test_schedules>
 	        --dir ${CMAKE_CURRENT_BINARY_DIR}/soak
 	    USES_TERMINAL VERBATIM)
@@ -1789,7 +1843,7 @@ if(SMLM_FUZZER)
 	    fuzz_container fuzz_container_seeds fuzz_trace fuzz_trace_seeds
 	    fuzz_shapes fuzz_shapes_seeds fuzz_run_line fuzz_run_line_seeds
 	    fuzz_schemas fuzz_schemas_seeds fuzz_tables
-	    fuzz_messages test_schedules)
+	    fuzz_messages fuzz_decode test_schedules)
 endif()
 
 # interp.h declares smlm_interpret_by and the strategies only with
