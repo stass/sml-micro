@@ -1,0 +1,13 @@
+item(id: :switch_gain_from_moved_steps, title: "A change to the step definitions made the nRF54L15's switch loop faster, and which part did is unknown", severity: :low) {
+  body(text: """
+    The experiment with steps that never return changed the definitions that every strategy shares:
+    the lookups of a shape are always inlined, the words that a call or a return moves go by a
+    loop that is not unrolled, and an element of two slots moves without a loop. On the
+    nRF54L15, with a profile, the switch strategy then took 1.97% fewer cycles over 19 tuning
+    programs at turns of 512 fuel and 4.4% fewer at 64. The same change cost builds without a
+    profile much more: 39% more cycles under switch on an x86-64 Mac, and fewer payments of fuel
+    in a register than the check of the step code asks for.
+    Records: records:measurements/2026-12-23-steps-without-a-frame.md
+  """).
+  idea(name: :one_part_alone, claim: "One of the three parts alone keeps the gain and passes the check of the step code; settled by each part by itself on the board and on the host", verdict: :untested, evidence: "").
+}

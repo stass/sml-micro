@@ -6,10 +6,16 @@ item(id: :tail_steps_save_registers, title: "Most step functions of the tail-cal
     151 step functions did so on the Alif before each opcode had two functions. The way out is a
     step function that never returns to its caller, which needs no save.
     The attribute is false for the source as it stands: the last step function of a call
-    returns its answer through the chain, so a noreturn on it is undefined behavior. It would be
-    true if the end of a call left by __builtin_longjmp to a __builtin_setjmp in tail_call(),
-    whose function then saves the registers once for each call of the interpreter.
+    returns its answer through the chain, so a noreturn on it is undefined behavior. It is true
+    when the end of a call leaves by __builtin_longjmp to a __builtin_setjmp in tail_call(),
+    whose __builtin_unwind_init has every kept register saved once for each call of the
+    interpreter. That form needs no assembly and no assembler alias, and was built and measured
+    (steps_never_return). It does not land: clang warns of every return statement in a function
+    declared never to return (-Winvalid-noreturn; clang/lib/Sema/SemaStmt.cpp:4094 at 23.1.0,
+    :3912 at 20.1.0) and takes musttail on a return statement alone, so the source must silence
+    a diagnostic, which the project does not take. It waits for a compiler that has preserve_none
+    for 32-bit Arm or that does not warn of a musttail return there.
   """).
-  idea(name: :steps_never_return, claim: "Step functions that never return, the end of a call leaving by a jump to a context that tail_call() saved, take 5% off the Alif's cycles; settled by the tuning programs on the board, with the cost of the end of a call at turns of 128 and 512 fuel, the sanitizer suites and the stack bound", verdict: :inconclusive, evidence: "records:measurements/2026-12-23-lean-steps.md@fe8ab38: today's step functions made never to return run 1.07 times as fast on the Alif and 1.17 times on the nRF54L15 under tail calls, six tuning programs at turns of 512. That is the speed alone: the scratch engine's entry and end of a call are assembly, its cold paths need an assembler alias and a silenced diagnostic, the stack bound counts its entry's saves as released, and its entry keeps no floating-point register (records:reviews/2026-12-23-execution-form-astra-max.md@fdf02f0). Design 9, What a target may add, leaves the convention to a target under four obligations; plan item X1.1 tries it under the project's rules on the present code units, and X1.11 compares it on bytes, a board taking it at a gain of 5% or more").
-  idea(name: :check_no_saves, claim: "A check of the archive's code refuses a push on the common path of a step function; settled by the check and a seeded step that saves", verdict: :untested, evidence: "").
+  idea(name: :steps_never_return, claim: "Step functions that never return, the end of a call leaving by a jump to a context that tail_call() saved, take 5% off the Alif's cycles; settled by the tuning programs on the board, with the cost of the end of a call at turns of 128 and 512 fuel, the sanitizer suites and the stack bound", verdict: :confirmed, evidence: "Alif, 21 tuning programs, turns of 512 fuel: the same source takes 5.1% fewer cycles with steps that never return than with steps that return, and 3.5% fewer than the tree before it (1.7% more when they return); 0.6% fewer at turns of 64, as a turn costs 52 cycles more. nRF54L15: 7.4% fewer than the tree before it under tail calls, 4.8% fewer than its switch. The stack bound and the kept registers hold on the emulator; the hosts, where the sanitizers run, leave by a return; the bound on a stop is not measured (records:measurements/2026-12-23-steps-without-a-frame.md). Needs a silenced diagnostic, so it is not built").
+  idea(name: :check_no_saves, claim: "A check of the archive's code refuses a push on the common path of a step function; settled by the check and a seeded step that saves", verdict: :confirmed, evidence: "In the same experiment a check of the disassembly of the 306 step functions, which refuses the stack pointer and a call and has no exceptions, passed on the M55 and the M33 and named the step function of each of two seeded faults, one that calls a helper and one that holds more than the registers. Of use only to a target whose steps never return").
 }
