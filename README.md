@@ -15,7 +15,8 @@ and the interfaces still change without notice.
 |---|---|
 | Works | the language, its compiler and a reference evaluator; memory management; reading and building binary data; applications of several processes that send each other messages |
 | In progress | timers and deadlines; faster execution |
-| Not started | access to devices, embedding in C firmware, sleep, restarting failed processes, Zephyr, a release |
+| Designed, not built | access to devices: pins, serial lines, I2C |
+| Not started | embedding in C firmware, sleep, restarting failed processes, Zephyr, a release |
 
 Programs run on macOS, Linux and FreeBSD, on QEMU's `mps3-an547` machine, and
 on two boards: Alif's Ensemble DevKit (Cortex-M55) and Nordic's nRF54L15-PDK
@@ -94,6 +95,57 @@ A manifest, `app.toml`, names the processes and states the memory of each, as
 [this one](runtime/test/apps/ping_pong.toml) does. Then `smlmc build app.toml
 counter.sml counter.img` compiles the application, and `smlm counter.img`
 runs it.
+
+## Devices
+
+This section shows the accepted design. Devices are not built
+yet, so the program does not compile today.
+
+A process receives its devices when it starts, as a record. No device
+operation makes the program wait: it starts the work, and a message says when
+there is something to look at. This program reads a temperature sensor every
+second over I2C and sends each reading over a serial line:
+
+```sml
+datatype message = Tick | Answered
+
+(* We ask for register 0; the sensor answers with a 16-bit number. *)
+fun question out = Buffer.buildInto (out, <<0:u8>>)
+fun temperature (answer : bytes) =
+  case answer of <<t:i16be>> => SOME t | _ => NONE
+
+(* One report: a start byte, a status (0 is good) and the reading. *)
+fun report (line, status, t) =
+  ignore (Stream.send (line, fn out =>
+    Buffer.buildInto (out, <<0xA5:u8, status:u8, t:i16be>>)))
+
+fun run (sensor, line, inbox) : unit =
+  (case Process.receive inbox of
+     Tick =>
+       (case I2c.exchange (sensor, 2, question) of
+          Ok () => ()                              (* the answer comes later *)
+        | Err I2c.Busy => ()                       (* still asking: skip one *)
+        | Err _ => report (line, 3, 0))
+   | Answered =>
+       (case I2c.answer (sensor, temperature) of
+          Ok (SOME t) => report (line, 0, t)
+        | Err I2c.Empty => ()                      (* nothing there yet *)
+        | Err I2c.Timeout => report (line, 1, 0)
+        | Err I2c.NoAnswer => report (line, 2, 0)
+        | _ => report (line, 3, 0));
+   run (sensor, line, inbox))
+
+fun main ({sensor : I2c.device, line : Stream.writer}, inbox) =
+  (Process.sendEvery (inbox, Time.fromSeconds 1, Tick);
+   I2c.watch (sensor, inbox, Answered);
+   run (sensor, line, inbox))
+```
+
+- **Bytes have a layout.** `<<t:i16be>>` reads a signed 16-bit number, high
+  byte first, and matches only an answer of exactly two bytes.
+- **A sensor that stops answering** ends in `Timeout`; the program goes on.
+- **The program names no board.** The board's description says which pins and
+  which bus stand behind `sensor` and `line`.
 
 ## Documents
 
