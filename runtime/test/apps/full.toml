@@ -9,3 +9,4 @@ stack_bytes = 1024
 heap_space_bytes = 2048
 scratch_bytes = 1024
 mailbox_bytes = 48
+on_fault = "stop"
