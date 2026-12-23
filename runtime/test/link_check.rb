@@ -87,6 +87,11 @@ module LinkCheck
   # lists these marks, GNU objdump hides them.
   MAPPING_SYMBOL = /\A\$[adtx](\.|\z)/
 
+  # An intrinsic of LLVM's own, which no code calls by name.  It is written
+  # among the symbols of an archive built by a profile, whose notes for the
+  # linker, never linked, weigh the calls of each function.
+  INTRINSIC = "llvm."
+
   # The rules archive breaks; imports_archive is that of link_imports.c, and
   # helpers the floating-point helpers the build's list names.
   def self.findings(archive, objdump:, imports_archive:, helpers: [])
@@ -175,6 +180,7 @@ module LinkCheck
     raise Error, "unrecognized symbol line: #{line}" if m.nil?
     return nil if m[:section] == ABSOLUTE
     return nil if format == :elf && m[:name].match?(MAPPING_SYMBOL)
+    return nil if m[:section] == UNDEFINED && m[:name].start_with?(INTRINSIC)
 
     name = format == :mach_o ? m[:name].delete_prefix("_") : m[:name]
     global = "gu!".include?(m[:scope]) || m[:weak] == "w"

@@ -9,4 +9,6 @@ item(id: :image_place_moves_nrf54l15_cycles, title: "On the nRF54L15 the place o
   idea(name: :image_against_interpreter_in_the_cache,
     claim: "The difference is lines of the image that push lines of the interpreter out of the cache; settled by the cache's miss counts for the two copies of queens, and by the same copies run from RAM, where the difference should go",
     verdict: :untested, evidence: "").
+  idea(name: :image_against_interpreter_in_the_cache_by_misses, claim: "The cycles that the place of an image moves are misses of the code cache, which it shares with the interpreter",
+       verdict: :confirmed, evidence: "records:research/2026-12-22-fuel-on-the-nrf54l15.md@baa7ccf: cycles less 7 for each miss agree over six layouts to 0.4% while the misses run from 1.11 to 1.21 a step; two copies of one image were not run").
 }

@@ -21,6 +21,9 @@
 # (records:measurements/2026-12-22-one-way-of-charging.md@5cfa939).
 
 set(SMLM_DISPATCH_DEFAULT switch)
+# The core fetches its code through a small cache, so the runtime is laid out
+# by a profile (cmake/profile.cmake).
+set(SMLM_PROFILED switch)
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_C_COMPILER_TARGET thumbv8m.main-none-eabihf)

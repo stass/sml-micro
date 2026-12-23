@@ -3374,6 +3374,21 @@ Run from repo root.
   change there -> `make check C=qemu`, both boards' builds, and both board
   suites. HP device = SysTick (own table via
   `SMLM_ALIF_HP_NOT_SYSTICK_VECTORS`).
+* **Runtime laid out by a profile** (`runtime/cmake/profile.cmake`): toolchain
+  file names strategies in `SMLM_PROFILED` (nRF54L15 switch, Alif HP tail);
+  their archives get `-fprofile-instr-use=<SMLM_PROFILE>/<strategy>.profdata`,
+  clang's stale-profile warnings as errors, function sections (lld orders by
+  weighed calls). `make runtime-profile` (before every device build; ~4 s a
+  strategy + the counting runners once) = `bench/profile.rb`: tuning programs
+  (`profile_images_<s>` = `engine_runner.c`) + `spec/isa`'s processes without
+  a fault (`profile_steps_<s>`, `profile_steps.c`) over
+  `smlmicro_profiling_<s>` -> `BUILD/profile/<s>.profdata`, the same bytes on
+  every host. `make ... PROFILE=OFF` = without, slower. Stale-profile seeds +
+  refusals: `test/profile_check.cmake`. New runtime `.c` nothing in the
+  profile reaches -> "no profile data available for file": have a program or
+  a spec process reach it, else `smlm_never_profiled`. Block counts must not
+  depend on addresses (branch on a pointer's order -> another profile each
+  run). Archive symbols `llvm.*` = call weights, no imports.
 * App test on the ports (`arm-m/test_app.c`, over `port_test.h`): compiled
   images through `smlm_load` + engine. `make app-images` (`app_images.rb`):
   `PROGRAMS` of bench/, `bench/list/classes.toml` (started + spawned class, FAST)

@@ -1023,6 +1023,40 @@ foreach(name engine_runner engine_runner_collects)
 	target_link_libraries(${name} PRIVATE smlm_section_file smlm_tables)
 endforeach()
 
+# The runners that bench/profile.rb makes a strategy's profile with: the engine
+# runner and the runner of every step (profile_steps.c), over the archive a
+# firmware links, compiled to count what runs (cmake/profile.cmake).  Built for
+# that alone.  As for a core without an FPU, so that the profile names the
+# runtime's own square roots, which such a core's build has.
+if(NOT SMLM_SANITIZE)
+	foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
+		string(TOUPPER "${strategy}" upper)
+		set(archive smlmicro_profiling_${strategy})
+		smlm_runtime_archive(${archive} SMLM_DISPATCH_IS_${upper}
+		    SMLM_NO_FPU)
+		target_compile_options(${archive} PRIVATE
+		    -fprofile-instr-generate)
+		add_executable(profile_images_${strategy} engine_runner.c)
+		target_link_libraries(profile_images_${strategy} PRIVATE
+		    smlm_section_file)
+		add_executable(profile_steps_${strategy} profile_steps.c)
+		target_link_libraries(profile_steps_${strategy} PRIVATE
+		    smlm_unit smlm_vectors)
+		foreach(runner IN ITEMS profile_images_${strategy}
+		    profile_steps_${strategy})
+			target_include_directories(${runner} PRIVATE
+			    ${PROJECT_SOURCE_DIR}/src)
+			target_link_libraries(${runner} PRIVATE ${archive}
+			    smlm_tables)
+			target_link_options(${runner} PRIVATE
+			    -fprofile-instr-generate)
+			set_target_properties(${runner} PROPERTIES
+			    EXCLUDE_FROM_ALL ON)
+		endforeach()
+		set_target_properties(${archive} PROPERTIES EXCLUDE_FROM_ALL ON)
+	endforeach()
+endif()
+
 # The fuzz target of admission (fuzz_admission.h) and its seed corpus
 # (fuzz_seeds.h), for test_fuzz_admission, which runs the corpus and the
 # committed findings, and for fuzz_admission_seeds, which writes the corpus

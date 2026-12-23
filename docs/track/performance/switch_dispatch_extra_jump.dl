@@ -12,4 +12,6 @@ item(id: :switch_dispatch_extra_jump, title: "The switch loop on the nRF54L15 re
     so an overhead taken against it is too low.
   """).
   closed(as: :done, note: "The M33's dispatch block falls into the jump table since no function out of line is handed the hot state's address; records:measurements/2026-12-22-cheaper-fuel-check.md.").
+  idea(name: :no_extra_jump_when_common_cases_lead, claim: "The interpreter without fuel has no extra jump before the table jump once the common cases come first",
+       verdict: :confirmed, evidence: "records:research/2026-12-22-fuel-on-the-nrf54l15.md@baa7ccf: 4.3% fewer cycles than the same without").
 }

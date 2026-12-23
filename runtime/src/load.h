@@ -239,8 +239,10 @@ smlm_word_at(const uint8_t *code, uint32_t pc)
  * the unprefixed side the fall-through: without it clang puts the prefixed
  * side between the test and the step, a jump on every step, and in a step
  * that uses word_at alone computes it by arithmetic instead of a branch.
+ * Always inlined: a step that a profile finds rare is otherwise built to
+ * call it.
  */
-static inline void
+[[gnu::always_inline]] static inline void
 smlm_operands_at(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
 {
 	uint32_t first, word;

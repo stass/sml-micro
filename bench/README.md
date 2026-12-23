@@ -39,6 +39,10 @@ measure-nrf54l15` the seven of them its heap holds).
 line for each. It refuses a held-out program. `tools/isa-search` ranks
 instruction patterns by these counts.
 
+`profile.rb` makes the profiles that a target's runtime is laid out by, from
+runs of the tuning programs and never of a held-out one
+(`make runtime-profile`).
+
 ## Tuning and held-out programs
 
 Every program of the set but the protocol table's is in one of two groups, so that the interpreter

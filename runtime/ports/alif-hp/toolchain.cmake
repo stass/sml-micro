@@ -21,6 +21,9 @@
 # (records:measurements/2026-12-22-one-way-of-charging.md@5cfa939).
 
 set(SMLM_DISPATCH_DEFAULT tail)
+# The runtime is laid out by a profile (cmake/profile.cmake): fewer cycles here
+# too, though this core runs the code from ITCM.
+set(SMLM_PROFILED tail)
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_C_COMPILER_TARGET thumbv8.1m.main-none-eabihf)

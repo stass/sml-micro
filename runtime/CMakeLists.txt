@@ -171,6 +171,7 @@ endfunction()
 smlm_check_c23()
 
 include(cmake/dispatch.cmake)
+include(cmake/profile.cmake)
 
 # The instruction, image, trace, collector and run-format tables
 # (smlm_isa.h, smlm_image.h, smlm_trace.h, smlm_codec.h, smlm_sched.h,
@@ -241,6 +242,7 @@ function(smlm_runtime_archive name)
 	set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/interp.c
 	    TARGET_DIRECTORY ${name} PROPERTY COMPILE_OPTIONS
 	    ${SMLM_TAIL_OPTIONS})
+	smlm_use_profile(${name} ${ARGN})
 endfunction()
 smlm_runtime_archive(smlmicro ${SMLM_DISPATCH_DEFINITION})
 
@@ -419,4 +421,7 @@ if(SMLM_PORT)
 	endif()
 	enable_testing()
 	add_subdirectory(ports/${SMLM_PORT})
+	if(SMLM_PROFILED)
+		include(test/profile_check.cmake)
+	endif()
 endif()

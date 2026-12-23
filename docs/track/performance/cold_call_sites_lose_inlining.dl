@@ -1,0 +1,9 @@
+item(id: :cold_call_sites_lose_inlining, title: "Helpers of a step are called out of line where a profile finds the step rare", severity: :low) {
+  body(text: """
+    clang stops inlining a small function at a call that its profile finds cold. The operand
+    reader of the steps is always inlined for that reason, and no check holds the rest.
+    """).
+  tag(name: :hypothesis).
+  idea(name: :cold_inlining_limit, claim: "Raising the inlining limit of cold calls (-mllvm -inline-cold-callsite-threshold=225) for the archives built by a profile takes 1% or more off the engine on either board",
+       verdict: :refuted, evidence: "records:measurements/2026-12-22-runtime-from-a-profile.md: 0.2 points better on the Alif DevKit, all of it in twenty-four, and 1.2 worse on the nRF54L15").
+}

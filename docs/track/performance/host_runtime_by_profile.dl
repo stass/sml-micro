@@ -1,0 +1,9 @@
+item(id: :host_runtime_by_profile, title: "A profile for the runtime on a host", severity: :low) {
+  body(text: """
+    The host tools are built without a profile. A checkout makes profiles with a host build, so
+    a host build that took one would need a build before it.
+    """).
+  tag(name: :hypothesis).
+  idea(name: :host_by_profile, claim: "Laid out by a profile the host runtime takes 1% or more fewer cycles in the mean and no program loses",
+       verdict: :refuted, evidence: "records:measurements/2026-12-22-runtime-from-a-profile.md: on one x86-64 Mac -1.8% under switch with programs from -12 to +9, and +4.9% under tail calls with programs from -10 to +39").
+}

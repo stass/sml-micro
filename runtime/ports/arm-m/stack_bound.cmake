@@ -36,6 +36,7 @@ function(smlm_stack_ir target)
 	target_include_directories(${target}_stack_ir PRIVATE
 	    $<TARGET_PROPERTY:${target},INCLUDE_DIRECTORIES>)
 	target_link_libraries(${target}_stack_ir PRIVATE smlm_tables)
+	smlm_follow_profiles(${target}_stack_ir)
 endfunction()
 
 # smlm_stack_bound(<firmware> MCPU <cpu> VECTORS <symbol>

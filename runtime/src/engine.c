@@ -362,8 +362,8 @@ check_align(const smlm_arena_t *by_class[CLASSES])
 static bool
 shares_byte(range_t a, range_t b)
 {
-	return (a.start < a.end && b.start < b.end && a.start < b.end &&
-	    b.start < a.end);
+	return ((a.start < a.end) & (b.start < b.end) & (a.start < b.end) &
+	    (b.start < a.end));
 }
 
 /* The bytes of an object of the host's; one that wraps reaches the top. */

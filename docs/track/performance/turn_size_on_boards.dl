@@ -15,4 +15,6 @@ item(id: :turn_size_on_boards, title: "The shipped pair of POLL 32 and turn size
        is the owner's choice from those tables, so a table that was wrong goes back to the owner.
     The item closes with the numbers and the record's commit.
     """).
+  idea(name: :ends_at_the_shipped_pair, claim: "At turns of 512 and POLL 32 the engine without a profile takes 19.5% over the same source without fuel on the nRF54L15 and 8.6% over its own worker",
+       verdict: :confirmed, evidence: "records:research/2026-12-22-fuel-on-the-nrf54l15.md@baa7ccf; the pair is to be judged again on the runtime laid out by a profile").
 }

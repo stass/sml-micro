@@ -54,7 +54,7 @@ endif
 	check-comments \
 	check-ascii check-region-authority check-jlink-starts fetch \
 	board-nrf54l15 board-alif-hp board-host-smlm \
-	app-images image-tools alif-hp-programs measure-alif-hp \
+	app-images image-tools runtime-profile alif-hp-programs measure-alif-hp \
 	nrf54l15-programs measure-nrf54l15
 
 help:
@@ -415,7 +415,7 @@ check-rp2040:
 # check-qemu, so the gate runs it wherever those are present.
 ARM_MULTILIB_NRF54L15 = lib/clang-runtimes/arm-none-eabi/armv8m.main_hard_fp_unaligned_size
 
-check-nrf54l15: app-images
+check-nrf54l15: app-images runtime-profile
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-nrf54l15: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
 	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)/lib/libclang_rt.builtins.a' || { echo 'make check-nrf54l15: $(ARM_TOOLCHAIN) has no multilib armv8m.main_hard_fp_unaligned_size' >&2; exit 2; }
 	@test -d '$(NRFX)' -a -d '$(CMSIS)' || { echo 'make check-nrf54l15: nrfx $(NRFX_VERSION) and CMSIS-Core $(CMSIS_VERSION) have not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
@@ -423,6 +423,7 @@ check-nrf54l15: app-images
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=nrf54l15 \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/nrf54l15/toolchain.cmake)' \
 	    '-DSMLM_APP_IMAGES=$(APP_IMAGES)' \
+	    '-DSMLM_PROFILE=$(PROFILE)' \
 	    '-DSMLM_NRFX=$(NRFX)' '-DSMLM_CMSIS=$(CMSIS)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)' \
 	    '-DSMLM_RUBY:STRING=$(RUBY)'
@@ -439,13 +440,14 @@ check-nrf54l15: app-images
 # check that the build reads no header from outside its named inputs, with
 # its seed.  It takes the same ARM_TOOLCHAIN as check-qemu, so the gate
 # runs it wherever that is present.
-check-alif-hp: app-images
+check-alif-hp: app-images runtime-profile
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-alif-hp: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
 	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)/lib/libclang_rt.builtins.a' || { echo 'make check-alif-hp: $(ARM_TOOLCHAIN) has no multilib armv8.1m.main_hard_fpdp_nomve_unaligned' >&2; exit 2; }
 	@test -d '$(CMSIS)' || { echo 'make check-alif-hp: CMSIS-Core $(CMSIS_VERSION) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/alif-hp' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=alif-hp \
 	    '-DSMLM_APP_IMAGES=$(APP_IMAGES)' \
+	    '-DSMLM_PROFILE=$(PROFILE)' \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/alif-hp/toolchain.cmake)' \
 	    '-DSMLM_CMSIS=$(CMSIS)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)' \
@@ -543,7 +545,9 @@ board-alif-hp: check-alif-hp board-host-smlm
 
 # Cycles of compiled benchmark programs on a board, under each dispatch
 # strategy: ROUNDS runs of each strategy's firmware, the strategies
-# alternated, then a table (tools/board/programs.rb).  measure-alif-hp runs
+# alternated, then a table (tools/board/programs.rb).  The strategies that the
+# board's runtime takes a profile for run laid out by it and the others
+# without one, so compare strategies with PROFILE=OFF.  measure-alif-hp runs
 # on the Alif DevKit that ALIF_HP_CONFIG names, measure-nrf54l15 on the
 # nRF54L15-PDK that NRF54L15_CONFIG names.  Each board's programs and their
 # counts are its _PROGRAMS, each a directory of bench/; the nRF54L15's RAM
@@ -560,6 +564,23 @@ image-tools: stage-smlmc
 	$(CMAKE) --build '$(BUILD)/runtime/plain' \
 	    --target bench_counter engine_runner
 
+# The profiles that a target's build lays the runtime out by
+# (runtime/cmake/profile.cmake), one for each strategy that a target takes:
+# the instrumented runners built for this host, and their runs over the tuning
+# programs and the instruction set's own processes.  PROFILE=OFF builds the
+# targets without one.
+PROFILE ?= $(abspath $(BUILD))/profile
+PROFILED = switch tail
+
+runtime-profile: image-tools
+ifneq ($(PROFILE),OFF)
+	$(CMAKE) --build '$(BUILD)/runtime/plain' \
+	    --target $(PROFILED:%=profile_images_%) $(PROFILED:%=profile_steps_%)
+	@mkdir -p '$(PROFILE)'
+	$(RUBY) bench/profile.rb --smlmc '$(BUILD)/bin/smlmc' \
+	    --build '$(BUILD)/runtime/plain' --out '$(PROFILE)' $(PROFILED)
+endif
+
 # The firmwares of the port $(1), whose targets are named $(2), over the
 # programs $(3), configured with the flags $(4).
 define build_programs
@@ -571,6 +592,7 @@ define build_programs
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/$(1)/toolchain.cmake)' \
 	    '-DSMLM_CMSIS=$(CMSIS)' $(4) \
 	    '-DSMLM_BENCH_PROGRAMS=$(abspath $(BUILD))/programs/$(1)/programs.c' \
+	    '-DSMLM_PROFILE=$(PROFILE)' \
 	    '-DSMLM_RUBY:STRING=$(RUBY)'
 	$(CMAKE) --build '$(BUILD)/runtime/$(1)-programs' --target $(2)_programs
 endef
@@ -585,13 +607,13 @@ define run_programs
 	    $(foreach program,$(3),$(firstword $(subst =, ,$(program))))
 endef
 
-alif-hp-programs: image-tools
+alif-hp-programs: image-tools runtime-profile
 	$(call build_programs,alif-hp,alif_hp,$(ALIF_HP_PROGRAMS),'-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)')
 
 measure-alif-hp: alif-hp-programs
 	$(call run_programs,alif-hp,alif_hp,$(ALIF_HP_PROGRAMS),$(ALIF_HP_CONFIG))
 
-nrf54l15-programs: image-tools
+nrf54l15-programs: image-tools runtime-profile
 	$(call build_programs,nrf54l15,nrf54l15,$(NRF54L15_PROGRAMS),'-DSMLM_NRFX=$(NRFX)' '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)')
 
 measure-nrf54l15: nrf54l15-programs

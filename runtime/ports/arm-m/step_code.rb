@@ -29,6 +29,8 @@ module StepCode
   Instruction = Data.define(:name, :operands)
 
   LINE = /\A\s*\h+:\s+(\S+)\s*(.*?)\s*(?:@.*)?\z/
+  # The highest price of a step.
+  MAXSTEP = Integer(File.read(ENV.fetch("SMLM_ISA_HEADER"))[/^#define\s+SMLM_ISA_MAXSTEP\s+(\d+)$/, 1])
   # How far after a subtraction or a comparison its branch is looked for: the
   # scheduler puts a few instructions of the step between.
   NEAR = 4
@@ -92,11 +94,13 @@ module StepCode
   end
 
   # The register and the price of a comparison: a window that is compared with
-  # zero does not hold a price of one.
+  # zero does not hold a price of one.  An amount above the highest price is
+  # none: a draw compares and subtracts so what a call has left.
   def self.price_compared(instruction)
     register, amount = instruction.operands.split(", ")
     return [register, "0x1"] if instruction.name == "cbz" || (instruction.name.start_with?("cmp") && amount == "#0x0")
-    [register, amount.delete_prefix("#")] if instruction.name.start_with?("cmp") && amount&.start_with?("#")
+    return unless instruction.name.start_with?("cmp") && amount&.start_with?("#")
+    [register, amount.delete_prefix("#")] if amount.delete_prefix("#").hex <= MAXSTEP
   end
 
   # Whether a jump through a table stands at the end of a run of code that
@@ -161,6 +165,7 @@ class TestStepCode < Minitest::Test
   def test_a_price_compared_and_then_subtracted_is_found
     ["cmp\tr0, #0x2\nblo.w\t0x10\nsubs\tr0, #0x2", "cbz\tr4, 0x10\nldr\tr1, [r2]\nsubs\tr5, r4, #0x1",
      "cmp.w\tr10, #0x0\nbeq.w\t0x10\nsub.w\tr10, r10, #0x1"].each { assert_equal 1, StepCode.compared(sample(_1)), _1 }
+    assert_equal 0, StepCode.compared(sample("cmp\tr4, #0x20\nblo\t0x10\nsub.w\tr3, r4, #0x20"))
     assert_equal 0, StepCode.compared(sample("subs.w\tr0, r6, #0x2\nblo.w\t0x10\ncmp\tr1, #0x2\nbeq\t0x20"))
   end
 

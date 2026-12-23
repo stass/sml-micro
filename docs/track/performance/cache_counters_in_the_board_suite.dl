@@ -1,0 +1,10 @@
+item(id: :cache_counters_in_the_board_suite, title: "Count the cache misses of a step and of the end of a turn in the nRF54L15 board suite", severity: :low) {
+  body(text: """
+    The nRF54L15's cache counts its misses, and most of what fuel cost there was misses. No
+    test fails when a change of the runtime or of its profile brings them back.
+    """).
+  tag(name: :hypothesis).
+  tag(name: :tooling).
+  idea(name: :misses_bounded, claim: "A counting case over one compiled program, with a bound on misses a step and misses an end, fails when the runtime is built without its profile and passes with it at every layout",
+       verdict: :untested, evidence: "").
+}
