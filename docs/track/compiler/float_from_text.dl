@@ -1,0 +1,18 @@
+item(id: :float_from_text, title: "A program can write a float as text and cannot read one", severity: :medium) {
+  body(text: """
+    Design 4 and 20: 0.1 writes floats as text; reading one comes later (owner, 16 December
+    2026, fp_library_scope). `Real.fmt StringCvt.EXACT` gives text that reads back, and nothing
+    in the Basis reads it: a configuration value or a peer's number is parsed by hand.
+    Options:
+    (a) `fromString` in 0.1, in both structures, as a plan row of its own after M7.6b: SML's
+        syntax, rounded once to nearest with ties to even, a text of any length read in one
+        pass, `inf` and `nan` as SML spells them. The table of basis/real.sml serves the common
+        case (up to 17 digits, by one product with a power of five); a number it cannot decide
+        needs an exact comparison with integers of up to about 1,100 bits, which is the larger
+        part of the work and of the image. No cost is measured.
+    (b) As decided: after 0.1.
+    Recommendation: (a), if a device or a tool of 0.1 is to take settings or measurements as
+    text; otherwise (b), which costs nothing now. `scan` waits for `StringCvt.reader` either way
+    (basis_integer_fmt_and_scan).
+    """).
+}
