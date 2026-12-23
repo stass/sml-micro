@@ -27,11 +27,11 @@
  * to one dispatch strategy, which runs the steps from the PC to the end of
  * the call and writes the hot state back (write_back()).
  * A strategy adds only the passing of control: it selects the next step by
- * the opcode byte of the unit at the PC alone, the WIDE prefix having an
- * entry of its own that selects by the byte of the word after it; it runs
- * the step by passing take_step() the opcode and its meaning from the list
- * of opcodes generated from spec/isa, and take_step() reads the operands
- * once the step is selected; and it goes where take_step() says, so it
+ * the opcode byte of the unit at the PC, the WIDE prefix having an entry of its
+ * own that selects again by the byte of the word after it, so that no step
+ * tests for a prefix; it runs the step by passing take_step() the opcode, its
+ * meaning from the list of opcodes generated from spec/isa and where its
+ * operands come from; and it goes where take_step() says, so it
  * names no opcode and decides nothing about fuel.  The switch and goto
  * strategies have take_step() run the cold leg of a step in place; the
  * tail-call strategy has it answer SMLM_STEP_COLD and runs the leg in a
@@ -56,8 +56,8 @@
  * build compiles all three and adds smlm_interpret_by(), which names the
  * strategy per call, so that one test run compares them call by call.
  * Each table of the goto and tail-call strategies has an entry for every
- * value of the opcode byte: the WIDE prefix's leads to the prefix entry of
- * the same table, and any other byte that names no opcode to a trap, as
+ * value of the opcode byte: the WIDE prefix's leads to the prefix entry, and
+ * any other byte that names no opcode to a trap, as
  * switch_outside() traps after its cases: admission lets no such byte through, and
  * only a broken loan of the code or of the process storage reaches one.
  */
@@ -151,6 +151,15 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 	return ((smlm_start_outcome_t){ .started = true });
 }
 
+/* A table made of the generated list has an entry for every opcode byte. */
+#define	ONE_ENTRY(opcode, name)	0,
+#define	ONE_NONE(byte)		0,
+static_assert(sizeof((const char[]){
+    SMLM_ISA_OPCODE_BY_NUMBER(ONE_ENTRY, ONE_NONE) }) == 256,
+    "the list of the opcode bytes leaves one out");
+#undef ONE_ENTRY
+#undef ONE_NONE
+
 /* ---- The switch strategy ---------------------------------------------- */
 
 #ifdef SMLM_BUILD_SWITCH
@@ -173,29 +182,33 @@ typedef enum switch_part {
 	case opcode:							\
 		if (in_loop(opcode) != (part == SWITCH_LOOP))		\
 			break;						\
-		return (take_step(SMLM_ONE_FUNCTION, opcode,		\
-		    meaning_##name, home, r));
+		return (take_step(SMLM_ONE_FUNCTION,			\
+		    SMLM_OPERANDS_SELECTED, opcode, meaning_##name,	\
+		    home, r, &o));
 
 /*
- * Runs the step at the PC, selected by byte, the opcode byte at the PC, if
- * part holds it.  The WIDE case selects once more by the byte of the word
- * after the prefix, which prefixed_opcode_byte() traps on if it is a prefix
- * too, so the loop turns at most twice.  The cases come from the generated
- * list, so none can be missing.  Any other byte leaves the loop of the call
- * (SMLM_STEP_OUTSIDE) and traps there: admission lets no byte through that
- * names no opcode, and only a broken loan reaches the trap (see the top of
- * the file).  So a row whose step is outside adds nothing to the loop, whose
- * table has the same entry for its byte as for one that names no opcode.
+ * Selects the step at the PC, and runs it if part holds it.  The WIDE case
+ * selects once more, by the word after the prefix, so the steps test for no
+ * prefix; select_prefixed() traps on a second prefix, so the loop turns at most
+ * twice.  The cases come from the generated list, so none can be missing.  Any
+ * other byte leaves the loop of the call (SMLM_STEP_OUTSIDE) and traps there:
+ * admission lets no byte through that names no opcode, and only a broken loan
+ * reaches the trap (see the top of the file).  So a row whose step is outside
+ * adds nothing to the loop, whose table has the same entry for its byte as for
+ * one that names no opcode.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-switch_step(switch_part_t part, uint8_t byte, smlm_home_t *home,
-    smlm_hot_t *r)
+switch_step(switch_part_t part, smlm_home_t *home, smlm_hot_t *r)
 {
+	smlm_operands_t o;
+	uint8_t byte;
+
+	byte = select_plain(r, &o);
 	for (;;) {
 		switch (byte) {
 		SMLM_ISA_OPCODE_LIST(SWITCH_CASE)
 		case SMLM_ISA_WIDE_PREFIX:
-			byte = prefixed_opcode_byte(r->code, r->pc);
+			byte = select_prefixed(r, &o);
 			continue;
 		}
 		if (part == SWITCH_LOOP)
@@ -222,7 +235,7 @@ switch_outside(smlm_home_t *home)
 	smlm_hot_t r = home->hot;
 	smlm_step_next_t next;
 
-	next = switch_step(SWITCH_OUTSIDE, opcode_byte(r.code, r.pc), home, &r);
+	next = switch_step(SWITCH_OUTSIDE, home, &r);
 	if (next == SMLM_STEP_DRAW)
 		next = draw(home, &r);
 	write_back(home, &r, next);
@@ -232,17 +245,18 @@ switch_outside(smlm_home_t *home)
 /*
  * The test for a step that goes on stands first and alone, so that clang
  * sends each case straight back to the selection: a loop condition that a
- * draw shares makes every step report through one test of its answer.
+ * draw shares makes every step report through one test of its answer.  Never
+ * inlined: in its caller the loop would share registers with the start and the
+ * end of a call.
  */
-static smlm_step_next_t
+[[gnu::noinline]] static smlm_step_next_t
 switch_call(smlm_home_t *home)
 {
 	smlm_hot_t r = home->hot;
 	smlm_step_next_t next;
 
 	for (;;) {
-		next = switch_step(SWITCH_LOOP, opcode_byte(r.code, r.pc),
-		    home, &r);
+		next = switch_step(SWITCH_LOOP, home, &r);
 		if (next == SMLM_STEP_GO_ON)
 			continue;
 		if (next == SMLM_STEP_OUTSIDE) {
@@ -279,14 +293,14 @@ switch_call(smlm_home_t *home)
 #define	GOTO_NONE(byte)							\
 	(byte) == SMLM_ISA_WIDE_PREFIX ? &&wide : &&no_opcode,
 
-/* Jumps to the label of the opcode byte at the PC. */
-#define	GOTO_NEXT	goto *steps[opcode_byte(h.code, h.pc)]
+/* Reads the operands at the PC and jumps to the label of the opcode byte. */
+#define	GOTO_NEXT	goto *steps[select_plain(&h, &o)]
 
 /* The block of opcode: its step, then where that sends control. */
 #define	GOTO_STEP(opcode, name)						\
 step_##name:								\
-	next = take_step(SMLM_ONE_FUNCTION, opcode, meaning_##name,	\
-	    home, &h);							\
+	next = take_step(SMLM_ONE_FUNCTION, SMLM_OPERANDS_SELECTED,	\
+	    opcode, meaning_##name, home, &h, &o);			\
 	if (next == SMLM_STEP_GO_ON)					\
 		GOTO_NEXT;						\
 	if (next == SMLM_STEP_DRAW)					\
@@ -302,9 +316,8 @@ goto_call(smlm_home_t *home)
 	static const void *const steps[] = {
 		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_LABEL, GOTO_NONE)
 	};
-	static_assert(sizeof(steps) == 256 * sizeof(steps[0]),
-	    "the label table has no entry for some opcode byte");
 	smlm_hot_t h = home->hot;
+	smlm_operands_t o;
 	smlm_step_next_t next;
 
 	GOTO_NEXT;
@@ -317,7 +330,7 @@ at_draw:
 	SMLM_ISA_OPCODE_LIST(GOTO_STEP)
 
 wide:
-	goto *steps[prefixed_opcode_byte(h.code, h.pc)];
+	goto *steps[select_prefixed(&h, &o)];
 no_opcode:
 	/* Not reached but by a broken loan (see the top of the file). */
 	__builtin_trap();
@@ -364,16 +377,40 @@ out:
  * The convention is part of this type and of each definition, so a call
  * through a table has it, and the compiler refuses a definition or a musttail
  * of another.  tail_call() is the one caller from outside.
+ *
+ * preserve_none passes more arguments in registers than the hot state has, so
+ * there the table of the step functions travels as one more (TAIL_TABLE), and
+ * no step computes its address.  Elsewhere a step names the table.
  */
 #if defined(SMLM_TAIL_PRESERVE_NONE)
 #define	TAIL_CONVENTION	[[clang::preserve_none]]
 #define	TAIL_HOME
+#define	TAIL_CARRIES_TABLE
 #elif defined(SMLM_TAIL_SWIFT)
 #define	TAIL_CONVENTION	[[clang::swiftcall]]
 #define	TAIL_HOME	[[clang::swift_context]]
 #else
 #define	TAIL_CONVENTION
 #define	TAIL_HOME
+#endif
+
+/* The step functions, indexed by the opcode byte. */
+typedef struct tail_table tail_table_t;
+
+/*
+ * The table as the last parameter of a step function, as the argument that a
+ * step function passes on and tail_call() starts with, and as a step names it.
+ */
+#ifdef TAIL_CARRIES_TABLE
+#define	TAIL_TABLE_PARAM	, const tail_table_t *table SMLM_UNUSED
+#define	TAIL_TABLE_PASSED	, table
+#define	TAIL_TABLE_FIRST	, &tail_plain_table
+#define	TAIL_TABLE		table
+#else
+#define	TAIL_TABLE_PARAM
+#define	TAIL_TABLE_PASSED
+#define	TAIL_TABLE_FIRST
+#define	TAIL_TABLE		(&tail_plain_table)
 #endif
 
 /* The moving part of the hot state, as parameters. */
@@ -383,16 +420,30 @@ out:
 
 /* The parameters and the convention of a step function. */
 #define	TAIL_PARAMS							\
-	(TAIL_HOME smlm_home_t *home, TAIL_STATE) TAIL_CONVENTION
+	(TAIL_HOME smlm_home_t *home, TAIL_STATE TAIL_TABLE_PARAM)	\
+	TAIL_CONVENTION
 
 typedef smlm_step_next_t smlm_tail_t TAIL_PARAMS;
 
+struct tail_table {
+	smlm_tail_t	*steps[256];
+};
+
 /*
- * One step function per opcode, tail_step_name.  A byte that names no opcode
- * leads to tail_no_opcode, but the WIDE prefix's, which leads to tail_wide.
+ * Two step functions per opcode: tail_step_name of the instruction without a
+ * prefix, and tail_wide_name of the one with it, whose table tail_wide() alone
+ * selects by.  So neither tests which form it runs, and a program that runs few
+ * prefixed instructions runs none of the second set.  A byte that names no
+ * opcode leads to tail_no_opcode, but the WIDE prefix's in the plain table,
+ * which leads to tail_wide.  After a prefix it names no step: admission lets no
+ * second prefix through, and only a broken loan (see the top of the file)
+ * reaches the trap.
  */
-#define	TAIL_DECLARE(opcode, name)	static smlm_tail_t tail_step_##name;
+#define	TAIL_DECLARE(opcode, name)					\
+static smlm_tail_t tail_step_##name, tail_wide_##name;
 #define	TAIL_ENTRY(opcode, name)	tail_step_##name,
+#define	TAIL_WIDE_ENTRY(opcode, name)	tail_wide_##name,
+#define	TAIL_NONE_WIDE(byte)		tail_no_opcode,
 #define	TAIL_NONE(byte)							\
 	(byte) == SMLM_ISA_WIDE_PREFIX ? tail_wide : tail_no_opcode,
 
@@ -403,12 +454,12 @@ static smlm_tail_t tail_draw;
 static smlm_tail_t tail_stopped;
 static smlm_tail_t tail_no_opcode;
 
-/* The step functions, indexed by the opcode byte. */
-static smlm_tail_t *const tail_steps[] = {
+static const tail_table_t tail_plain_table = { {
 	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_ENTRY, TAIL_NONE)
-};
-static_assert(sizeof(tail_steps) == 256 * sizeof(tail_steps[0]),
-    "the step-function table has no entry for some opcode byte");
+} };
+static const tail_table_t tail_wide_table = { {
+	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_WIDE_ENTRY, TAIL_NONE_WIDE)
+} };
 
 /*
  * The hot state of a step function: its arguments, the constants in *home
@@ -448,11 +499,12 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
 #define	TAIL_PASS(f) do {						\
 	tail_keep_work(home, &r);					\
 	[[clang::musttail]] return ((f)(home, r.code, r.slots, r.pc,	\
-	    r.window));							\
+	    r.window TAIL_TABLE_PASSED));				\
 } while (0)
 
 /* Passes control to the step function of the instruction at r's PC. */
-#define	TAIL_NEXT	TAIL_PASS(tail_steps[opcode_byte(r.code, r.pc)])
+#define	TAIL_NEXT	TAIL_PASS(					\
+	TAIL_TABLE->steps[opcode_byte(r.code, r.pc)])
 
 /*
  * Passes control where a step function goes after its step told it next: the
@@ -476,30 +528,36 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
 	return (next);							\
 } while (0)
 
-/* The step function of opcode. */
+/* The two step functions of opcode. */
 #define	TAIL_STEP(opcode, name)						\
+TAIL_FUNCTION(tail_step_##name, SMLM_OPERANDS_PLAIN, opcode, name)	\
+TAIL_FUNCTION(tail_wide_##name, SMLM_OPERANDS_PREFIXED, opcode, name)
+
+/* The step function of opcode that finds its operands as from says. */
+#define	TAIL_FUNCTION(function, from, opcode, name)			\
 static smlm_step_next_t							\
-tail_step_##name TAIL_PARAMS						\
+function TAIL_PARAMS							\
 {									\
 	smlm_hot_t r = tail_hot(home, code, slots, pc, window);		\
 	smlm_step_next_t next;						\
 									\
-	next = take_step(SMLM_STEP_FUNCTIONS, opcode, meaning_##name,	\
-	    home, &r);							\
+	next = take_step(SMLM_STEP_FUNCTIONS, from, opcode,		\
+	    meaning_##name, home, &r, NULL);				\
 	TAIL_AFTER(next);						\
 }
 
 SMLM_ISA_OPCODE_LIST(TAIL_STEP)
 
 /*
- * The function of a WIDE prefix: passes control to the step function of the
- * opcode of the word after the prefix.
+ * The function of a WIDE prefix: passes control to the step function, of those
+ * that read a prefix, of the opcode of the word after the prefix.  The PC stays
+ * at the prefix, the start of the instruction.
  */
 static smlm_step_next_t
 tail_wide TAIL_PARAMS
 {
-	[[clang::musttail]] return (tail_steps[prefixed_opcode_byte(code,
-	    pc)](home, code, slots, pc, window));
+	[[clang::musttail]] return (tail_wide_table.steps[opcode_byte(code,
+	    pc + 1)](home, code, slots, pc, window TAIL_TABLE_PASSED));
 }
 
 /*
@@ -512,13 +570,14 @@ static smlm_step_next_t
 tail_cold TAIL_PARAMS
 {
 	smlm_hot_t r = tail_hot(home, code, slots, pc, window);
+	smlm_operands_t o;
 	smlm_step_next_t next;
 	uint8_t byte;
 
-	byte = opcode_byte(code, pc);
+	byte = select_plain(&r, &o);
 	if (byte == SMLM_ISA_WIDE_PREFIX)
-		byte = prefixed_opcode_byte(code, pc);
-	next = cold_step((smlm_isa_opcode_t)byte, &r);
+		byte = select_prefixed(&r, &o);
+	next = cold_step((smlm_isa_opcode_t)byte, &r, &o);
 	TAIL_AFTER(next);
 }
 
@@ -589,21 +648,29 @@ tail_call(smlm_home_t *home)
 {
 	const smlm_hot_t *h = &home->hot;
 
-	return (tail_steps[opcode_byte(h->code, h->pc)](home, h->code,
-	    h->slots, h->pc, h->window));
+	return (tail_plain_table.steps[opcode_byte(h->code, h->pc)](home,
+	    h->code, h->slots, h->pc, h->window TAIL_TABLE_FIRST));
 }
 
 #undef TAIL_CONVENTION
 #undef TAIL_HOME
 #undef TAIL_PARAMS
+#undef TAIL_CARRIES_TABLE
+#undef TAIL_TABLE_PARAM
+#undef TAIL_TABLE_PASSED
+#undef TAIL_TABLE_FIRST
+#undef TAIL_TABLE
 #undef TAIL_STATE
 #undef TAIL_DECLARE
 #undef TAIL_ENTRY
 #undef TAIL_NONE
+#undef TAIL_WIDE_ENTRY
+#undef TAIL_NONE_WIDE
 #undef TAIL_PASS
 #undef TAIL_NEXT
 #undef TAIL_AFTER
 #undef TAIL_STEP
+#undef TAIL_FUNCTION
 
 #endif /* SMLM_BUILD_TAIL */
 

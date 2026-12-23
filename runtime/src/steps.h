@@ -143,6 +143,20 @@ typedef enum smlm_layout {
 } smlm_layout_t;
 
 /*
+ * Where a step finds its operands, which a strategy passes as a constant.  In
+ * one function that holds many steps the selection reads them: an entry of the
+ * prefix reads them again, joined with its nibbles, and selects again, so that
+ * one step serves both forms.  A step function reads them itself, since not
+ * every target can hand it two more registers, and each opcode has two of them,
+ * one for each form.
+ */
+typedef enum smlm_operands_from {
+	SMLM_OPERANDS_SELECTED = 1,	/* read as the step was selected */
+	SMLM_OPERANDS_PLAIN,		/* to read: the word at the PC */
+	SMLM_OPERANDS_PREFIXED,		/* to read: a WIDE prefix and its word */
+} smlm_operands_from_t;
+
+/*
  * The constants of a call: the process, its object memory (the process's own,
  * or NULL; a copy of the process's pointer, so that a step reaches it with one
  * load), the function table of its code and, in the build that counts the
@@ -304,6 +318,9 @@ COLD_OPCODES(COLD_DECLARE)
 #undef COLD_DECLARE
 
 static inline bool pays_first(smlm_layout_t layout, smlm_isa_opcode_t op);
+static inline void read_operands(const smlm_hot_t *r,
+    smlm_operands_from_t from, const smlm_operands_t *selected,
+    smlm_operands_t *o);
 static inline smlm_step_next_t charge(smlm_layout_t layout,
     smlm_home_t *home, smlm_hot_t *r, uint32_t need);
 static inline uint32_t row_price(const smlm_hot_t *r, smlm_isa_opcode_t op);
@@ -313,7 +330,7 @@ static inline bool runs_apart(smlm_layout_t layout, smlm_isa_opcode_t op);
 static inline smlm_step_next_t step_end(smlm_isa_opcode_t op, smlm_hot_t *r,
     const smlm_operands_t *o, smlm_step_next_t next);
 static inline smlm_step_next_t cold_step_of(smlm_isa_opcode_t op,
-    smlm_hot_t *r);
+    smlm_hot_t *r, const smlm_operands_t *o);
 static inline smlm_step_next_t cold_meaning(smlm_isa_opcode_t op,
     smlm_hot_t *r, const smlm_operands_t *o);
 static inline void count_bytes_read(smlm_hot_t *r, uint64_t from,
@@ -352,12 +369,9 @@ static inline bool window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first,
     uint32_t width, uint64_t *bits);
 
 /*
- * The opcode byte of the unit at pc, which a strategy selects the step by:
- * an opcode, or the WIDE prefix, whose entry selects again by
- * prefixed_opcode_byte().  The byte alone selects; the step reads the
- * operands once selected (take_step()), so selection reads one unit and
- * extracts no operand.  Every value of the byte has an entry in each
- * table, so no unit can index past one.
+ * The opcode byte of the unit at pc: an opcode, or the WIDE prefix.  Every
+ * value of the byte has an entry in each table that a strategy selects by, so
+ * no unit can index past one.
  */
 static inline uint8_t
 opcode_byte(const uint8_t *code, uint32_t pc)
@@ -367,22 +381,33 @@ opcode_byte(const uint8_t *code, uint32_t pc)
 }
 
 /*
- * The opcode byte of the instruction whose WIDE prefix is at pc: the byte
- * of the word after the prefix.  The PC stays at the prefix, the start of
- * the instruction, so a prefixed and an unprefixed form run as one step.
- * A second prefix names no step; admission lets none through, and only a
- * broken loan (interp.c) reaches the trap, which keeps a prefix entry from
- * selecting itself forever.
+ * The selection of a strategy that reads the operands with the opcode: leaves
+ * in *o the operands of the unit at the PC, as an instruction without a prefix,
+ * and returns the opcode byte.  The prefix's own entry selects again by
+ * select_prefixed().
  */
-static inline uint8_t
-prefixed_opcode_byte(const uint8_t *code, uint32_t pc)
+[[gnu::always_inline]] static inline uint8_t
+select_plain(const smlm_hot_t *r, smlm_operands_t *o)
 {
-	uint8_t byte;
+	smlm_operands_in(r->code, r->pc, false, o);
+	return ((uint8_t)o->op);
+}
 
-	byte = opcode_byte(code, pc + 1);
-	if (byte == SMLM_ISA_WIDE_PREFIX)
+/*
+ * The selection of the instruction whose WIDE prefix is at the PC: the operands
+ * with the prefix's nibbles, and the opcode byte of the word after the prefix.
+ * The PC stays at the prefix, the start of the instruction, so a prefixed and
+ * an unprefixed form run as one step.  A second prefix names no step; admission
+ * lets none through, and only a broken loan (interp.c) reaches the trap, which
+ * keeps a prefix entry from selecting itself forever.
+ */
+[[gnu::always_inline]] static inline uint8_t
+select_prefixed(const smlm_hot_t *r, smlm_operands_t *o)
+{
+	smlm_operands_in(r->code, r->pc, true, o);
+	if (o->op == SMLM_ISA_WIDE_PREFIX)
 		__builtin_trap();
-	return (byte);
+	return ((uint8_t)o->op);
 }
 
 /*
@@ -527,10 +552,12 @@ runs_apart(smlm_layout_t layout, smlm_isa_opcode_t op)
  * every optimized build; an unoptimized build (-O0, the sanitizer build)
  * calls it out of line, with the same answers.
  *
- * The operands are read here, after the selection, by the reader admission
- * judged them with (load.h), whether the selection came through a WIDE prefix
- * or not, so every opcode has one step for both forms.  They are read before
- * the step is charged or after it, as pays_first() decides.  In either order
+ * from says where the operands come from (smlm_operands_from_t), and selected
+ * holds them when the selection read them.  The selection and the step both use
+ * the reader that admission judged the operands with (load.h), and the step tests
+ * for no WIDE prefix.  A
+ * step that reads them itself does so before it is charged or after it, as
+ * pays_first() decides.  In either order
  * a step that the window does not hold does nothing else, unless it can draw
  * in place (charge()): it leaves the PC as it found it.  Then the meaning
  * commits, yields or ends the process (step_end()).  A meaning that leaves the
@@ -539,8 +566,9 @@ runs_apart(smlm_layout_t layout, smlm_isa_opcode_t op)
  * (cold_step()); a step that runs apart (runs_apart()) goes to its leg at once.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-take_step(smlm_layout_t layout, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
-    smlm_home_t *home, smlm_hot_t *r)
+take_step(smlm_layout_t layout, smlm_operands_from_t from,
+    smlm_isa_opcode_t op, smlm_meaning_t *meaning, smlm_home_t *home,
+    smlm_hot_t *r, const smlm_operands_t *selected)
 {
 	smlm_step_next_t next;
 	uint32_t need;
@@ -562,7 +590,7 @@ take_step(smlm_layout_t layout, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
 		    (size_t)(r->pc + 2) * SMLM_ISA_CODE_UNIT_BYTES];
 #endif
 	} else {
-		smlm_operands_at(r->code, r->pc, &o);
+		read_operands(r, from, selected, &o);
 		need = step_price(layout, r, op, &o);
 	}
 #ifdef SMLM_STEPS_SEED_CHUNK_UNPAID
@@ -570,7 +598,7 @@ take_step(smlm_layout_t layout, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
 	if (op == SMLM_ISA_OPCODE_PUTV) {
 		smlm_step_next_t ran;
 
-		smlm_operands_at(r->code, r->pc, &o);
+		read_operands(r, from, selected, &o);
 		ran = meaning(r, &o, past(op, &o));
 		next = charge(layout, home, r, need);
 		return (next != SMLM_STEP_GO_ON ? next :
@@ -586,7 +614,7 @@ take_step(smlm_layout_t layout, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
 	if (next != SMLM_STEP_GO_ON)
 		return (next);
 	if (pays_first(layout, op))
-		smlm_operands_at(r->code, r->pc, &o);
+		read_operands(r, from, selected, &o);
 	count_start(r);
 	next = runs_apart(layout, op) ? SMLM_STEP_COLD :
 	    meaning(r, &o, past(op, &o));
@@ -599,21 +627,37 @@ take_step(smlm_layout_t layout, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
 }
 
 /*
+ * Leaves in *o the operands of the step at the PC, from *selected or from the
+ * code.  A step has a copy of its own of what the selection read: a rare call
+ * that is handed the operands then puts the copy in memory, and the selection's
+ * stay in registers for every step.
+ */
+[[gnu::always_inline]] static inline void
+read_operands(const smlm_hot_t *r, smlm_operands_from_t from,
+    const smlm_operands_t *selected, smlm_operands_t *o)
+{
+	if (from == SMLM_OPERANDS_SELECTED)
+		*o = *selected;
+	else
+		smlm_operands_in(r->code, r->pc, from == SMLM_OPERANDS_PREFIXED,
+		    o);
+}
+
+/*
  * The cold leg of the step of op at the PC, whose take_step() answered
  * SMLM_STEP_COLD, and where control goes after it: what the tail-call
  * strategy runs in the step function it passes control to on that answer.
- * The step was charged and started and did nothing else; the operands are
- * read again, as take_step() read them.  op is the opcode that function reads
- * at the PC, not a constant, so each opcode of COLD_OPCODES has a case of its
+ * The step was charged and started and did nothing else.  op and *o are the
+ * opcode and the operands that function selects again at the PC; op is not a constant, so each opcode of COLD_OPCODES has a case of its
  * own here, in which it is one: its row of the opcode table folds away.  Any
  * other opcode traps, and no step reaches that.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_step(smlm_isa_opcode_t op, smlm_hot_t *r)
+cold_step(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
 {
 #define	COLD_CASE(opcode, name)						\
 	if (op == (opcode))						\
-		return (cold_step_of((opcode), r));
+		return (cold_step_of((opcode), r, o));
 	COLD_OPCODES(COLD_CASE)
 #undef COLD_CASE
 	__builtin_trap();
@@ -621,12 +665,9 @@ cold_step(smlm_isa_opcode_t op, smlm_hot_t *r)
 
 /* cold_step() of a constant op. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_step_of(smlm_isa_opcode_t op, smlm_hot_t *r)
+cold_step_of(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	smlm_operands_t o;
-
-	smlm_operands_at(r->code, r->pc, &o);
-	return (step_end(op, r, &o, cold_meaning(op, r, &o)));
+	return (step_end(op, r, o, cold_meaning(op, r, o)));
 }
 
 /*

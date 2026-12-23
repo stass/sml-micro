@@ -1,0 +1,15 @@
+item(id: :tail_steps_save_registers, title: "Most step functions of the tail-call strategy save registers on the Alif", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    clang has no preserve_none for the 32-bit Arm convention, so a step function that needs more
+    registers than the convention gives freely pushes and pops them, on the common path. 150 of
+    151 step functions did so on the Alif before each opcode had two functions. The way out is a
+    step function that never returns to its caller, which needs no save.
+    The attribute is false for the source as it stands: the last step function of a call
+    returns its answer through the chain, so a noreturn on it is undefined behavior. It would be
+    true if the end of a call left by __builtin_longjmp to a __builtin_setjmp in tail_call(),
+    whose function then saves the registers once for each call of the interpreter.
+  """).
+  idea(name: :steps_never_return, claim: "Step functions that never return, the end of a call leaving by a jump to a context that tail_call() saved, take 5% off the Alif's cycles; settled by the tuning programs on the board, with the cost of the end of a call at turns of 128 and 512 fuel, the sanitizer suites and the stack bound", verdict: :untested, evidence: "A scratch patch with the attribute alone, neither tested nor sanitized, took 5.4% off the mean of eight programs on the Alif").
+  idea(name: :check_no_saves, claim: "A check of the archive's code refuses a push on the common path of a step function; settled by the check and a seeded step that saves", verdict: :untested, evidence: "").
+}

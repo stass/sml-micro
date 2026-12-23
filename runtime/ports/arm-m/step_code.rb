@@ -17,7 +17,7 @@
 #   dispatch  under the switch strategy the byte of the next opcode is loaded
 #             in the straight run of code that ends in the jump through the
 #             table, with no jump between the two and nothing read from the
-#             stack: what every step needs stays in registers.  A port asks for it
+#             stack or written there: what every step needs stays in registers.  A port asks for it
 #             (SMLM_STRAIGHT_DISPATCH) where switch is its default.
 #   priced    no step calls a function for its row of the opcode table or for
 #             the price that the row gives: both are constants of a step.
@@ -107,15 +107,14 @@ module StepCode
   end
 
   # Whether a jump through a table stands at the end of a run of code that
-  # loads the byte of the opcode at the PC, the second of its unit, and reads
-  # nothing from the stack.
+  # loads the byte of the opcode at the PC, the second of its unit, and no such
+  # run reads the stack or writes it.  The prefix's entry can have a jump of its
+  # own, which says nothing of the loop's.
   def self.straight_dispatch?(code)
-    code.each_index.any? do |jump|
-      next false unless code[jump].name == "tbh"
-      run = code[0...jump].reverse.take_while { !_1.name.match?(JUMP) }
-      run.none? { _1.name.start_with?("ldr") && _1.operands.include?("[sp") } &&
-        run.any? { _1.name.start_with?("ldrb") && _1.operands.end_with?("#0x1]") }
-    end
+    runs = code.each_index.select { code[_1].name == "tbh" }
+               .map { |jump| code[0...jump].reverse.take_while { !_1.name.match?(JUMP) } }
+               .select { |run| run.any? { _1.name.start_with?("ldrb") && _1.operands.end_with?("#0x1]") } }
+    runs.any? && runs.flatten.none? { _1.name.match?(/\A(?:ldr|str)/) && _1.operands.include?("[sp") }
   end
 end
 
@@ -123,9 +122,9 @@ class TestStepCode < Minitest::Test
   # The functions of a row and of its price.
   ROW = /<smlm_(?:isa_opcode_lookup|price\w*|pricing|row_cost)>/
   STRATEGY = ENV.fetch("SMLM_STRATEGY")
-  # The strategy's functions: the loop and the steps outside it, or a
-  # function for each step.
-  NAMES = { "switch" => /\Aswitch_(?:call|outside)\z/, "goto" => /\Agoto_call\z/, "tail" => /\Atail_step_/ }.freeze
+  # The strategy's functions: the loop and the steps outside it, or two
+  # functions for each step.
+  NAMES = { "switch" => /\Aswitch_(?:call|outside)\z/, "goto" => /\Agoto_call\z/, "tail" => /\Atail_(?:step|wide)_/ }.freeze
 
   def code
     text, status = Open3.capture2(ENV.fetch("OBJDUMP"), "-d", "--no-show-raw-insn", ENV.fetch("SMLM_RUNTIME"))
@@ -153,7 +152,7 @@ class TestStepCode < Minitest::Test
   def test_a_step_of_the_switch_loop_is_one_jump_from_the_table
     skip "the port does not ask for it" unless STRATEGY == "switch" && ENV.fetch("SMLM_STRAIGHT_DISPATCH") == "1"
     assert StepCode.straight_dispatch?(code.fetch("switch_call")),
-      "the switch loop jumps between loading the next opcode and the jump through the table, or reads the stack there: " \
+      "the switch loop jumps between loading the next opcode and the jump through the table, or uses the stack there: " \
       "see SMLM_SWITCH_OPTIONS and which steps the loop holds (loop_step)"
   end
 
@@ -192,6 +191,8 @@ class TestStepCode < Minitest::Test
     range = "cmp\tr3, #0xff\nbhi.w\t0x10\ntbh\t[pc, r3, lsl #1]"
     assert StepCode.straight_dispatch?(sample(load + range))
     refute StepCode.straight_dispatch?(sample("ldr\tr0, [sp, #0x28]\n#{load}#{range}"))
+    refute StepCode.straight_dispatch?(sample("ldr\tr0, [sp, #0x28]\n#{load}#{range}\nb.w\t0x23a\n#{load}#{range}"))
+    refute StepCode.straight_dispatch?(sample("#{load}strd\tr1, r2, [sp, #0x28]\n#{range}"))
     refute StepCode.straight_dispatch?(sample("#{range}\n#{load}b.w\t0x23a"))
     refute StepCode.straight_dispatch?(sample("#{load}b.w\t0x23a\n#{range}"))
   end

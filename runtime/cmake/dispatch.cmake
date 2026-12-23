@@ -85,6 +85,7 @@ if("tail" IN_LIST smlm_dispatch_offered)
 	endif()
 endif()
 
+# Measured on x86-64 hosts: records:measurements/2026-12-23-dispatch.md.
 if(NOT DEFINED SMLM_DISPATCH_DEFAULT)
 	set(SMLM_DISPATCH_DEFAULT switch)
 	if(SMLM_TAIL_DEFINITION STREQUAL "SMLM_TAIL_PRESERVE_NONE")

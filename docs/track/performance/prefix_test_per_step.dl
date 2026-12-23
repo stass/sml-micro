@@ -1,0 +1,13 @@
+item(id: :prefix_test_per_step, title: "Each step tested for a WIDE prefix that the opcode byte had already told", severity: :medium) {
+  body(text: """
+    A step was selected by the opcode byte, the prefix having an entry of its own, and its
+    operand reader then tested the same byte again: a load, a comparison and a branch in every
+    step, and the join of the prefix's nibbles in the code of every step.
+  """).
+  idea(name: :entry_per_form, claim: "Two entries for each opcode, one for each form, take 3% or more off the instructions of the tuning programs under tail calls", verdict: :implemented, evidence: "records:measurements/2026-12-23-dispatch.md: Alif 11.2% fewer cycles, every program of 21 faster, two layouts alike; x86-64 Mac 11.5% fewer instructions, 12.9% with the table of the step functions in a register").
+  idea(name: :selection_reads_operands, claim: "Where one function holds the steps, a selection that reads the operands with the opcode, and a prefix entry that reads them again, serves both forms with one step and fewer cycles on the nRF54L15", verdict: :implemented, evidence: "records:measurements/2026-12-23-dispatch.md: nRF54L15 6.0% fewer cycles over 15 programs and four layouts, every program faster, the loop's function 7.5 KB for 12.6 KB; with the operands reached by address and not copied for each step it was 2.2% slower, by four stores a step").
+  idea(name: :prefixed_steps_outside_the_loop, claim: "Prefixed steps are rare enough to stand outside the loop of the switch strategy", verdict: :refuted, evidence: "records:measurements/2026-12-23-dispatch.md: 7% of the steps in the mean, 50% of md5's and 41% of navier-stokes'; md5 26% slower on the nRF54L15, control-loop 10%").
+  idea(name: :operands_in_arguments, claim: "Under preserve_none the selection hands A, B and the place of the word to the step function in registers, one function for both forms", verdict: :refuted, evidence: "records:measurements/2026-12-23-dispatch.md: 3.9% fewer instructions than before on the Mac against 12.9% for two functions; half the code").
+  idea(name: :unit_in_an_argument, claim: "Under preserve_none the selection hands the unit it read to the step function, which saves the step a load", verdict: :refuted, evidence: "records:measurements/2026-12-23-dispatch.md: 7.9% more instructions than two functions with the table in a register").
+  closed(as: :done, note: "No step tests for a prefix: two functions for each opcode under tail calls, operands read by the selection under switch and computed goto").
+}

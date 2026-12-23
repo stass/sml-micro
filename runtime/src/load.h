@@ -14,12 +14,13 @@
  * the fields of a unit and of a function word are those of the generated
  * tables; called with a constant field, a lookup folds to a constant.
  * Admission and the interpreter find an instruction's operands, prefix
- * included, through smlm_operands_at and nothing else.
+ * included, through smlm_operands_in and nothing else.
  */
 
 #ifndef SMLM_LOAD_H
 #define SMLM_LOAD_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -205,13 +206,13 @@ typedef struct smlm_element_form {
 } smlm_element_form_t;
 
 /*
- * The operands of an instruction as smlm_operands_at() reads them: the
+ * The operands of an instruction as smlm_operands_in() reads them: the
  * opcode field of its instruction word, not yet looked up; A and B with a
  * prefix's nibbles above the word's fields; and word_at, the position of
  * the instruction word, which is the instruction's start or, after a WIDE
  * prefix, the unit after it.  The instruction ends at word_at plus the
  * units of its trailing kind, and a trailing unit is the one at word_at + 1.
- * smlm_operands_at() leaves element alone: a step that runs an element access
+ * smlm_operands_in() leaves element alone: a step that runs an element access
  * inline sets it as it reads the price (step_price() in steps.h), and its
  * meaning reads the shape table no second time.  No other step reads it.
  */
@@ -247,49 +248,49 @@ smlm_word_at(const uint8_t *code, uint32_t pc)
 
 /*
  * The one reader of an instruction's operands: admission judges the operands
- * it returns, and the
- * interpreter's steps index slots with them, so the slots admission keeps
- * in the frame are the slots a step uses.  Reads the instruction that
- * starts at pc, whose instruction word the caller knows lies in the code:
- * pc and smlm_word_at(code, pc) are below the count of units.  Admission
- * checks both before it reads; the interpreter reads only at instruction
- * starts admission found whole.  A prefix's nibbles are the high nibbles
- * of A and B.  The word after a prefix is read as an instruction word
- * whatever it holds; that a second prefix there is no opcode is the
- * caller's to judge.
+ * it returns, and the interpreter's steps index slots with them, so the slots
+ * admission keeps in the frame are the slots a step uses.  Reads the
+ * instruction that starts at pc, whose instruction word the caller knows lies
+ * in the code: pc and smlm_word_at(code, pc) are below the count of units.
+ * Admission checks both before it reads; the interpreter reads only at
+ * instruction starts admission found whole.
  *
- * An instruction without a prefix, the common case, takes its operands
- * from its one unit and returns; only a prefixed one reads a second unit
- * and joins the nibbles.  So an unprefixed step of the interpreter pays
- * for the prefix only by one test of its opcode byte.  The attribute keeps
- * the unprefixed side the fall-through: without it clang puts the prefixed
- * side between the test and the step, a jump on every step, and in a step
- * that uses word_at alone computes it by arithmetic instead of a branch.
- * Always inlined: a step that a profile finds rare is otherwise built to
- * call it.
+ * prefixed says whether the instruction starts with a WIDE prefix, which the
+ * caller found by its first unit (smlm_is_prefix(), or an opcode byte that is
+ * the prefix's).  A prefix's nibbles are the high nibbles of A and B.  The word
+ * after a prefix is read as an instruction word whatever it holds; that a
+ * second prefix there is no opcode is the caller's to judge.
+ *
+ * The interpreter passes a constant: a dispatch knows the form of the
+ * instruction it selected, so a step tests for no prefix.  Always inlined: a
+ * step that a profile finds rare is otherwise built to call it.
  */
 [[gnu::always_inline]] static inline void
-smlm_operands_at(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
+smlm_operands_in(const uint8_t *code, uint32_t pc, bool prefixed,
+    smlm_operands_t *o)
 {
-	uint32_t first, word;
+	uint32_t prefix, word;
 
-	first = smlm_code_unit_at(code, pc);
-	if (!smlm_is_prefix(first)) [[clang::likely]] {
-		o->word_at = pc;
-		o->op = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_OP);
-		o->a = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_A);
-		o->b = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_B);
-		return;
-	}
-	o->word_at = pc + 1;
+	o->word_at = prefixed ? pc + 1 : pc;
 	word = smlm_code_unit_at(code, o->word_at);
 	o->op = smlm_unit_field(word, SMLM_ISA_WORD_FIELD_OP);
-	o->a = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_A) <<
-	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_A) |
-	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_A);
-	o->b = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_B) <<
-	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B) |
-	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_B);
+	o->a = smlm_unit_field(word, SMLM_ISA_WORD_FIELD_A);
+	o->b = smlm_unit_field(word, SMLM_ISA_WORD_FIELD_B);
+	if (!prefixed)
+		return;
+	prefix = smlm_code_unit_at(code, pc);
+	o->a |= smlm_unit_field(prefix, SMLM_ISA_WORD_FIELD_A) <<
+	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_A);
+	o->b |= smlm_unit_field(prefix, SMLM_ISA_WORD_FIELD_B) <<
+	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B);
+}
+
+/* smlm_operands_in() of an instruction whose form its first unit says. */
+static inline void
+smlm_operands_at(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
+{
+	smlm_operands_in(code, pc,
+	    smlm_is_prefix(smlm_code_unit_at(code, pc)), o);
 }
 
 /*

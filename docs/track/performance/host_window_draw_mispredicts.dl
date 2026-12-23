@@ -1,0 +1,11 @@
+item(id: :host_window_draw_mispredicts, title: "A new fuel window every 32 fuel spoils the branch history of the hosts", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    A draw falls at a different step each time round a loop, and the taken branch to it enters the
+    history by which a host predicts the indirect jumps that follow. On an x86-64 server richards
+    mispredicts 658 thousand branches with a window of 32 fuel and 42 thousand with one of 512, and
+    takes 29% fewer cycles with the latter. The window of 32 and the turn of 512 are decided
+    for every target and do not change; what may change is the way through the draw.
+  """).
+  idea(name: :draw_leaves_the_history, claim: "A draw made as a cold call out of the paying step, which then goes on in that step's own dispatch, wins back a part of the mispredictions on richards with the window of 32; settled by mispredictions and cycles of the tuning programs on the server at three alignments of the functions", verdict: :untested, evidence: "").
+}

@@ -1,0 +1,9 @@
+item(id: :prefixed_steps_unseen_by_the_profile, title: "The profile never runs the prefixed form of 28 step functions, so clang builds them as cold", severity: :low) {
+  body(text: """
+    The profile of a target runs each step without a prefix (runtime/test/profile_steps.c) and the
+    tuning programs, and under tail calls the prefixed form is a function of its own. 28 of 151,
+    send, recv, reserve, tag and len among them, have no run in the profile of the Alif. For
+    another family of unseen steps the loss was 11% (unseen_steps_lose_under_a_profile).
+  """).
+  idea(name: :prefixed_vectors, claim: "Processes that run every opcode with a prefix, in the profile, take cycles off a program whose sends and allocations carry one and off no tuning program add any; settled on the Alif", verdict: :untested, evidence: "").
+}

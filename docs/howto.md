@@ -2756,7 +2756,8 @@ each test's comment names its seed).
   row up at run time, 4x the instructions a step; `load.h` = the
   one load function `smlm_load_le` (every
   code unit + function word, admission + interpreter) + unit fields from
-  `smlm_isa.h` + the one operand reader `smlm_operands_at` (WIDE prefix +
+  `smlm_isa.h` + the one operand reader `smlm_operands_in` (form given;
+  `smlm_operands_at` finds it; WIDE prefix +
   word -> opcode field, A, B, `word_at`; admission's `decode()` and the
   interpreter's; instruction ends at `word_at` + 1 + its trailing kind's
   `unit`; never decode
@@ -2857,24 +2858,30 @@ each test's comment names its seed).
   list only with a board measurement (whole tuning set, code moved by
   several distances, cycles AND misses); clang's load PRE is off for
   an archive of switch alone (`SMLM_SWITCH_OPTIONS`, dispatch.cmake); each
-  selects by `opcode_byte()` alone, WIDE has its own entry per table
-  (switch case, goto label `wide`, tail `tail_wide`) that
-  reselects by `prefixed_opcode_byte()` (traps on a second prefix), and
-  `take_step()` (`steps.h`) = the one place a step reads its operands,
-  after selection, before `charge()` or after it as `pays_first()` says
+  selects by the opcode byte, and WIDE has its own entry per table, so no
+  step tests for a prefix: switch + goto read the operands as they select
+  (`select_plain()`; the prefix entry `select_prefixed()`, which traps on a
+  second prefix, then selects again) and pass them to `take_step()` as
+  `SMLM_OPERANDS_SELECTED`, which copies them (w/o the copy one rare call that
+  takes their address puts the selection's in memory at every step: 4 stores
+  a step on the M33); tail calls have two functions per opcode, `tail_step_*`
+  and `tail_wide_*`, each reading its own form (`SMLM_OPERANDS_PLAIN`,
+  `_PREFIXED`) after selection, before `charge()` or after it as `pays_first()` says
   (tail calls + `smlm_price_ignores_operands()`, admission.h; the opcodes
   priced through operands and one-function strategies read first);
   `row_price()` takes no operands; seeds of that path
   `SMLM_STEPS_SEED_{PC_UNPAID,OTHER_ROW,READS_AHEAD}` (the last in
   sanitizer builds only), `SMLM_ADMISSION_SEED_COUNT_IGNORED`: `switch_call` (switch from generated
-  `SMLM_ISA_OPCODE_LIST`),
+  `SMLM_ISA_OPCODE_LIST`; a case for all 256 bytes drops clang's range check
+  before the jump, but was slower on the nRF54L15),
   `goto_call` (one function, one label table `steps` from
   `SMLM_ISA_OPCODE_BY_NUMBER`, 256 entries, WIDE -> the prefix
   label `wide`, other non-opcodes trap; one copy of each step: w/ a second
   copy in the function clang merges the indirect jumps), `tail_call` (step
-  functions `tail_step_<mnemonic>`
-  ending in `[[clang::musttail]]` through one table; slots, PC, fuel,
-  code in arguments; `[[clang::preserve_none]]` where `dispatch.cmake`'s second
+  functions `tail_step_<mnemonic>` + `tail_wide_<mnemonic>`
+  ending in `[[clang::musttail]]` through `tail_plain_table`, only `tail_wide`
+  through `tail_wide_table`; slots, PC, fuel, code in arguments, the table too
+  w/ `preserve_none`; `[[clang::preserve_none]]` where `dispatch.cmake`'s second
   compile of `dispatch_tail_probe.c` finds it (x86-64, arm64; build definition
   `SMLM_TAIL_PRESERVE_NONE`, a compile of `interp.c` by hand must pass it);
   32-bit Arm passes 4 arguments in registers -> `[[clang::swiftcall]]`, home
