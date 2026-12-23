@@ -547,7 +547,7 @@ A value found while a region is open is not used after the region is left, as th
 
 **Cost.** A value used again stays in the frame from its first use to its last. Where a program so compiled does not fit a limit, this pass is given up first, with the bounds that loops hold and before any copy of a call. Down a function the pass looks at each block once, and at each join at the blocks between it and its dominator. The checker sees that a value used is defined on every path; that a place was not written between rests on this pass, which the differential tests hold to the evaluator with it off and on.
 
-**Not done.** A read that gives the same in every pass of a loop stays in the loop. Moving it before the loop, where every pass makes it, took 0.3% of the steps of the tuning programs, on two of them; moving every such read made one of them run 12% more, whose loops end before most of their reads (records:measurements/2026-12-23-surplus-steps.md).
+**Not done.** A read that gives the same in every pass of a loop stays in the loop. Moving it before the loop, where every pass makes it, took 0.3% of the steps of the tuning programs, on two of them; moving every such read made one of them run 12% more, whose loops end before most of their reads (records:measurements/2026-12-23-surplus-steps.md@ffa202c).
 
 ## Sinking field loads
 

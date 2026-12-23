@@ -5,7 +5,7 @@ item(id: :local_refs_as_values, title: "A ref that never leaves its function is 
     value of the SSA program: its reads are the last value written, its joins block parameters,
     and its allocation goes. OCaml does it in Simplif (eliminate_ref) and again in Flambda's
     Ref_to_variables, MLton in its localRef pass. Counted on the tuning programs after
-    Value_numbering (records:measurements/2026-12-23-surplus-steps.md): reads, writes and allocations of such
+    Value_numbering (records:measurements/2026-12-23-surplus-steps.md@ffa202c): reads, writes and allocations of such
     refs are 11.9% of frame-decoder's executed steps, whose record of refs is one after
     inlining, 1.8% of bounce's, and none of the other 21 programs': 0.60% on the mean. Not
     built, since one program carries it; the tuning programs hold few loops written with
