@@ -128,7 +128,16 @@ only tuning families.
 `d45497ce5c9f8bb7bf0775277543b9233357ad97`. The arrays needed one more
 held-out family of six, and `dot-product+fir` sorted before `aes`; the bytes
 and parsing had two of five held out and the floats three of ten, so their new
-families are tuning.
+families are tuning. That a third is held out was settled before the
+families were listed, but written here only with their draw, when the seed was
+known. The rule of the first draw, half of a kind's new families rounded up,
+gives the arrays the same outcome and would also have held out `base64`,
+`gaussian-blur` and `dft+fft`.
+
+`gaussian-blur` is not of the family of `fir`, though both weigh the elements
+of a window: it takes a window of two dimensions with a test at its edges and
+four sums of doubles, where `fir` takes a run of 16-bit integers into one sum
+of 64 bits.
 
 The draw left the processes without a tuning family, their only one being
 held out. `resource-server` was added to give the kind a tuning family, so it
@@ -162,6 +171,8 @@ the value of a program ported in between.
 | Computer Language Benchmarks Game [P5] | site version 25.03, read 16 December 2026 | BSD-3-Clause ("revised BSD") |
 | Martin Richards' benchmark [P6] | README of 23 February 2007 | The author invites re-implementation in any language |
 | zlib `puff` [P7] | `madler/zlib` tag v1.3.1, `contrib/puff` version 2.3 | zlib |
+| SunSpider 1.0.2 [P8] | `WebKit/WebKit` commit `d55388c0286407afebf578ba9f6e320e1056fba0`, `PerformanceTests/SunSpider/tests/sunspider-1.0.2` | Per file: BSD-3-Clause for `crypto-sha1.js`, BSD-2-Clause for `math-cordic.js`, none stated for `bitops-nsieve-bits.js` |
+| Kraken 1.1 [P9] | `mozilla/krakenbenchmark.mozilla.org` commit `0112a237e0f3f87a465fd2d04ac9674c27595d76`, `tests/kraken-1.1` | None stated for its audio, blur and AES files, LGPL-3.0 or later for its beat detector, so nothing is ported from them |
 
 The bracketed names are the references of design appendix C, which records
 the SHA-256 of what was read. Every fact in this file was read at those
@@ -319,6 +330,29 @@ queue of copied messages, run to completion in turn. The recommendation is
 that form, which does the same copies and the same number of handoffs; on
 hosts, the same programs under Erlang/OTP are context, not a target.
 
+## Tier 6: kernels
+
+Small programs that each spend their time in one well-known computation:
+digests and checks, ciphers, text forms, filters, transforms and images. The suites of JavaScript engines have such programs too; where the
+files of one state no license, the program here is written from the published
+algorithm and shares only its subject.
+
+| Benchmark | Source | License | Needs | Status | C version |
+|---|---|---|---|---|---|
+| sha1 | SunSpider `crypto-sha1.js` [P8] (Paul Johnston) | BSD-3-Clause | 32-bit word operations, a schedule changed in place, a text as bytes | ported | Written from `crypto-sha1.js` |
+| sha256 | Ours, from FIPS 180-4 [P10] | BSD-2-Clause | 32-bit word operations, a record of 8 words made anew at each step | ported | Written with the SMLMicro program |
+| crc32 | Ours, IEEE 802.3's polynomial by a table | BSD-2-Clause | Bytes, a table of words; tier 5's CRC-32 measures forms and sizes, this is a member of the set | ported | Written with the SMLMicro program |
+| base64 | Ours, from RFC 4648 [P10] | BSD-2-Clause | A bit pattern over bytes, small tables, a refusal as `option` | ported | Written with the SMLMicro program |
+| aes | Ours, from FIPS 197 [P10] | BSD-2-Clause | 32-bit word operations over tables of words, a key expanded for each direction | ready | Written with the SMLMicro program |
+| math-cordic | SunSpider `math-cordic.js` [P8] (Rich Moore) | BSD-2-Clause | Doubles cut to integers, shifted and widened again | ready | Written from `math-cordic.js` |
+| dft | Ours, the definition of the transform | BSD-2-Clause | Doubles in arrays, tables of the sine and cosine | ready | Written with the SMLMicro program |
+| fft | Ours, the radix-2 transform of Cooley and Tukey | BSD-2-Clause | Two arrays of doubles changed in place, tables read with a stride | ready | Written with the SMLMicro program |
+| gaussian-blur | Ours, the definition of the convolution | BSD-2-Clause | Bytes to doubles and back, a window of two dimensions | ready | Written with the SMLMicro program |
+| oscillator | Ours, a table of one wave read by a phase | BSD-2-Clause | Doubles cut to an index, a table read between its entries | ready | Written with the SMLMicro program |
+| dot-product | Ours | BSD-2-Clause | 16-bit fixed-point numbers, a sum in 64 bits | ready | Written with the SMLMicro program |
+| fir | Ours, the definition of the filter | BSD-2-Clause | 16-bit fixed-point numbers, a sum in 64 bits, a line of samples moved along | ready | Written with the SMLMicro program |
+| nsieve-bits | Ours, after the subject of SunSpider's `bitops-nsieve-bits.js` | BSD-2-Clause | Single bits of an array of words | ready | Written with the SMLMicro program |
+
 ## Porting rules
 
 Design section 16 gives the rules; these are the mappings that recur:
@@ -352,7 +386,9 @@ Design section 16 gives the rules; these are the mappings that recur:
 - Octane RegExp, CodeLoad, TypeScript, PdfJS (GPL-2.0) and Mandreel: they
   measure a JavaScript engine's own libraries, parser or compiled-code
   handling.
-- SML/NJ nucleic: floating point is covered by five other members, and
+- Kraken audio-beat-detection: its beat detector is LGPL-3.0 or later, and the
+  transform it rests on is in tier 6.
+- SML/NJ nucleic: floating point is covered by other members, and
   nucleic adds about 3,000 lines of constant data and no construct the
   others lack.
 - SML/NJ mazefun, minimax and the remaining programs: covered by Life,
