@@ -88,7 +88,7 @@ Goal 6 is judged on programs that other language implementations also run, so th
 
 A program belongs to the set when it is:
 
-- **standard**: from a published suite that several language implementations run, Are We Fast Yet [P1], Octane [P2], the SML/NJ suite [P3], MLton's programs [P4] or the Benchmarks Game [P5]. A program of our own enters only for a property that no suite measures;
+- **standard**: from a published suite that several language implementations run, Are We Fast Yet [P1], Octane [P2], the SML/NJ suite [P3], MLton's programs [P4], the Benchmarks Game [P5] or SunSpider [P8]. A program of our own enters only for a property that no suite measures;
 - **needed**: it measures dispatch, calls, allocation and collection, pattern matching, closures, byte and bit work or message passing in a way no other member already does;
 - **expressible**: the 0.1 language runs it, now or after a named feature, in a port that keeps its algorithm;
 - **comparable**: a C version exists or can be written faithfully under the suite's rules, and it builds for WebAssembly: one thread, no exceptions, memory from `malloc` and `free` only;
@@ -97,7 +97,7 @@ A program belongs to the set when it is:
 
 The set is split into a group that changes are tuned on and a group that is held out and only judges a finished change, so that the interpreter and the compiler are not fitted to the programs that measure them. The split is drawn and not chosen, and the record of a change gives both groups' means. [bench/README.md](../../bench/README.md) holds the rule and the split.
 
-The set has six tiers, each for what the others do not measure:
+The set has seven tiers, each for what the others do not measure:
 
 1. **Are We Fast Yet**, the cross-language core. The suite fixes one program shape for every language, objects with fields, polymorphic calls, closures, fixed arrays and strings, so a result compares across implementations [P1].
 2. **Allocation and collection**: binary-trees and Splay. A long-lived structure beside short-lived churn, and a large tree changed in place, are retention patterns that load the collector and expose its longest step.
@@ -105,6 +105,7 @@ The set has six tiers, each for what the others do not measure:
 4. **Application workloads**: larger programs from Octane, and a user-interface workload of our own, because no suite measures a microcontroller user interface written in the language under test.
 5. **SMLMicro workloads**: the protocol table's workloads, processes and messages, and wire formats, which no outside suite measures.
 6. **Kernels**: small programs that each spend their time in one well-known computation, a digest, a cipher, a text form, a filter, a transform or an image, so that a gain or a loss can be traced to one kind of work.
+7. **Common kinds of work**: small programs for work that programs do often and the other tiers leave out, such as tables with keys, building and reading text, search, small interpreters and running filters.
 
 A member waits for the language feature it needs: floating point, bit syntax, or processes. It is never replaced by a variant that avoids the feature. Every floating-point member of the set is double precision.
 

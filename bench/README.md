@@ -67,11 +67,12 @@ held-out is named so there.
 
 | Kind | Tuning | Held-out |
 |---|---|---|
-| Calls and integers | tak towers charger+control-loop | psdes-random |
-| Objects and allocation | richards bounce list binary-trees+splay+storage boyer+knuth-bendix life twenty-four | deltablue havlak ui |
-| Arrays | fannkuch+permute mpuz+queens crypto aes | cml-sieve+nsieve-bits+sieve+stream-sieve dot-product+fir |
+| Calls and integers | tak+recursive towers charger+control-loop | psdes-random |
+| Objects and allocation | richards bounce list binary-trees+splay+storage boyer+knuth-bendix life twenty-four astar | deltablue havlak ui hash-table |
+| Arrays | fannkuch+permute mpuz+queens crypto aes sensor-filter | cml-sieve+nsieve-bits+sieve+stream-sieve dot-product+fir bytecode |
 | Bytes and parsing | crc32+ethernet-udp+frame-decoder md5+sha1+sha256 | cbor+json inflate base64 |
-| Floats | cd navier-stokes raytrace math-cordic oscillator | mandelbrot nbody spectral-norm gaussian-blur dft+fft |
+| Floats | cd navier-stokes raytrace math-cordic oscillator partial-sums | mandelbrot nbody spectral-norm gaussian-blur dft+fft cube |
+| Text | fasta | number-text text-build |
 | Processes | resource-server | pingpong+ring |
 
 A name is the program's directory, and names joined by `+` are one family:
@@ -91,7 +92,8 @@ taken; `cbor` and `json` decode nested values by recursive descent;
 rounds of word operations over padded blocks of 64 bytes; `dft` and `fft` are
 one transform by two algorithms, and an output of `fir` is a dot product; `charger` and
 `control-loop` run a controller against a simulated plant from one skeleton;
-`ring` is `pingpong` with more processes.
+`ring` is `pingpong` with more processes; `recursive` holds Tak beside two
+other recursive functions.
 
 The split is drawn, not chosen. Tak, Towers, Richards, Bounce, List,
 Storage, binary-trees, Permute and Queens had been tuned on before it, so
@@ -121,18 +123,33 @@ among themselves and move no program already in the table: one commit adds
 their names, families and kinds, and the next draws them with that commit's
 hash as the seed.
 
-`aes`, `dot-product+fir`, `base64`, `dft+fft`, `gaussian-blur`,
-`math-cordic` and `oscillator` came this way, with the seed
-`d45497ce5c9f8bb7bf0775277543b9233357ad97`: the first half of each kind's,
-rounded up, is held out. `base64`, `gaussian-blur` and `dft+fft` first stood
-among the tuning programs, by a count of a third of the kind in place of this
-one; only their step counts and one time of each on the evaluator had been
-seen when they moved.
+Two sets of new families came this way, those of tier 6 and those of tier
+7. Each family was drawn once, with its own set's seed:
+
+| Set | Seed | Held-out | Tuning |
+|---|---|---|---|
+| Tier 6 | `d45497ce5c9f8bb7bf0775277543b9233357ad97` | dot-product+fir base64 dft+fft gaussian-blur | aes math-cordic oscillator |
+| Tier 7 | `72272ec9b703392d605cda5f5f4ed565b8e66572` | hash-table bytecode number-text text-build cube | astar sensor-filter fasta partial-sums |
+
+A seed is the hash that the commit naming the set's families had when they
+were drawn: "Bench: new families of kernels listed, before their draw" for tier
+6, and "Benchmark set: families of common kinds of work, named before their
+draw" for tier 7. A rebase gives a commit another hash and leaves its seed as
+it is here. Within a kind, the families of one set are drawn among themselves,
+and the first half, rounded up, is held out.
+
+Both draws were first read by a count of a third of the kind in place of the
+half, which in tier 7's the naming commit had also written into this rule.
+That put `base64`, `gaussian-blur`, `dft+fft`, `cube` and `number-text` among
+the tuning programs until it was put right. By then only step counts and
+other totals of their whole runs, times among them, had been read, never where
+the steps go or the emitted code.
 
 `gaussian-blur` is not of the family of `fir`, though both weigh the elements
 of a window: it takes a window of two dimensions with a test at its edges and
 four sums of doubles, where `fir` takes a run of 16-bit integers into one sum
-of 64 bits.
+of 64 bits. Nor is `sensor-filter`: it multiplies nothing, and keeps its window
+sorted, or its sum, from one sample to the next.
 
 The draw left the processes without a tuning family, their only one being
 held out. `resource-server` was added to give the kind a tuning family, so it
@@ -166,8 +183,8 @@ the value of a program ported in between.
 | Computer Language Benchmarks Game [P5] | site version 25.03, read 16 December 2026 | BSD-3-Clause ("revised BSD") |
 | Martin Richards' benchmark [P6] | README of 23 February 2007 | The author invites re-implementation in any language |
 | zlib `puff` [P7] | `madler/zlib` tag v1.3.1, `contrib/puff` version 2.3 | zlib |
-| SunSpider 1.0.2 [P8] | `WebKit/WebKit` commit `d55388c0286407afebf578ba9f6e320e1056fba0`, `PerformanceTests/SunSpider/tests/sunspider-1.0.2` | Per file: BSD-3-Clause for `crypto-sha1.js`, BSD-2-Clause for `math-cordic.js`, none stated for `bitops-nsieve-bits.js` |
-| Kraken 1.1 [P9] | `mozilla/krakenbenchmark.mozilla.org` commit `0112a237e0f3f87a465fd2d04ac9674c27595d76`, `tests/kraken-1.1` | None stated for its audio, blur and AES files, LGPL-3.0 or later for its beat detector, so nothing is ported from them |
+| SunSpider 1.0.2 [P8] | `WebKit/WebKit` commit `d55388c0286407afebf578ba9f6e320e1056fba0`, `PerformanceTests/SunSpider/tests/sunspider-1.0.2` | Per file: BSD-3-Clause for `crypto-sha1.js`, BSD-2-Clause for `math-cordic.js`, none stated for `bitops-nsieve-bits.js`. BSD-3-Clause, the Benchmarks Game's [P5], for `string-fasta.js`, which its site publishes; the same, as that site's license names the Computer Language Shootout, for `controlflow-recursive.js` and `math-partial-sums.js`, which the site no longer lists (tracker `shootout_program_licenses`) |
+| Kraken 1.1 [P9] | `mozilla/krakenbenchmark.mozilla.org` commit `0112a237e0f3f87a465fd2d04ac9674c27595d76`, `tests/kraken-1.1` | None stated for its audio, blur, AES and `ai-astar` files, LGPL-3.0 or later for its beat detector, so nothing is ported from them |
 
 The bracketed names are the references of design appendix C, which records
 the SHA-256 of what was read. Every fact in this file was read at those
@@ -205,7 +222,7 @@ language, so a result compares across languages and implementations.
 | Richards | Octane `richards.js` [P2], [P6]; AWFY's check values | BSD-3-Clause (V8 authors) | Records with mutable fields, dispatch over task kinds | ported | Written from `richards.js` |
 | DeltaBlue | AWFY [P1] | Refers to Wolczko's terms (see below); MIT for the vector | Records, mutable fields, object identity, growable vectors | ported | Written from AWFY's ports |
 | Havlak | AWFY [P1] | MIT, Apache-2.0 | Growable vectors, sets and identity dictionaries | ported | Written from AWFY's Java port |
-| Json | AWFY [P1] | MIT | A 29 KB byte-string constant, byte access, parse errors as a result | M7 | Written from AWFY's ports |
+| Json | AWFY [P1] | MIT | A text constant of 25,820 characters, substrings, parse errors as a result | ready | Written from AWFY's JavaScript port |
 | CD | AWFY [P1] | MIT for `CD.java`; `cd/*.java` carry no notice (origin CDjs, *unverified*) | Doubles, square root, sine and cosine, red-black tree, vectors | square root | Written from AWFY's ports |
 | Bounce | AWFY [P1] | MIT | Records, closures over arrays, AWFY's integer random generator | ported | Written from AWFY's ports |
 | List | AWFY [P1] | MIT | Recursive lists | ported | Written from AWFY's ports |
@@ -348,6 +365,26 @@ algorithm and shares only its subject.
 | fir | Ours, the definition of the filter | BSD-2-Clause | 16-bit fixed-point numbers, a sum in 64 bits, a line of samples moved along | ported | Written with the SMLMicro program |
 | nsieve-bits | Ours, after the subject of SunSpider's `bitops-nsieve-bits.js` | BSD-2-Clause | Single bits of an array of words | ported | Written with the SMLMicro program |
 
+## Tier 7: common kinds of work
+
+Small programs, each for one kind of work that programs do often and the
+tiers above leave out: tables with keys, text, numbers as text, search, small
+interpreters, running filters, recursion and series. A kernel of tier 6 is one
+computation; these combine several operations of the language and its Basis.
+
+| Benchmark | Source | License | Needs | Status | C version |
+|---|---|---|---|---|---|
+| recursive | SunSpider `controlflow-recursive` [P8] | BSD-3-Clause | Integer calls: Ackermann's function, Fibonacci numbers, Tak | ready | Written from the JavaScript |
+| partial-sums | SunSpider `math-partial-sums` [P8] | BSD-3-Clause | Doubles, `sin`, `cos`, `pow` | ready | Written from the JavaScript |
+| fasta | SunSpider `string-fasta` [P8] | BSD-3-Clause | Substrings, texts of characters drawn from a table of frequencies | ready | Written from the JavaScript |
+| cube | Ours, from the algorithms: rotation matrices and Bresenham's lines. SunSpider's `3d-cube` [P8] does this work, but states no license | BSD-2-Clause | Doubles in 4 by 4 matrices, `sin`, `cos`, lines into a grid | ready | Written with the SMLMicro program |
+| astar | Ours, from Hart, Nilsson and Raphael's algorithm (1968). Kraken's `ai-astar` [P9] does this work, but states no license | BSD-2-Clause | A grid of nodes, records with mutable fields, an open list | ready | Written with the SMLMicro program |
+| hash-table | Ours | BSD-2-Clause | A growing table with integer keys and with text keys: insert, look up, delete | ready | Written with the SMLMicro program |
+| text-build | Ours | BSD-2-Clause | A long text built from pieces | ready | Written with the SMLMicro program |
+| number-text | Ours | BSD-2-Clause | Integers and doubles to text and back | ready | Written with the SMLMicro program |
+| sensor-filter | Ours | BSD-2-Clause | Running median and moving average over integer samples | ready | Written with the SMLMicro program |
+| bytecode | Ours | BSD-2-Clause | A loop that dispatches on the instructions of a small stack machine in an array | ready | Written with the SMLMicro program |
+
 ## Porting rules
 
 Design section 16 gives the rules; these are the mappings that recur:
@@ -399,7 +436,8 @@ None of them is a request for new language work.
 - No reference identity and no polymorphic equality: DeltaBlue and Havlak
   compare objects by identity, and Life compares pairs with `=`; ports add
   ids or write the equality out.
-- No operations on strings yet: Boyer's function symbols are numbers, and
-  Crypto's hexadecimal text and ui's labels are vectors and lists.
+- Texts: Boyer's function symbols are numbers, and Crypto's hexadecimal text
+  and ui's labels are vectors and lists, written without `String`.
+- No square root: nbody, spectral-norm, CD and RayTrace wait for it.
 - No mutable global state: AWFY's shared constants become top-level
   constants or are passed along.
