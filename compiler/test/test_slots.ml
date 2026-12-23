@@ -454,6 +454,13 @@ let refusal_is_linear () =
 (* Constant operands.  x stays live after each operation, so a variable
    first operand is copied to the result's place. *)
 
+(* [put]'s append takes three slots from its result's on, above the writer it
+   needs again, and nothing else lies as high. *)
+let append_text =
+  "fun put (w : Buffer.writer) = let val _ = Buffer.buildInto (w, <<>>) in 1 + put w end\n\
+   fun lent (n : int) : Buffer.writer = case lent (n + 1) of w => if n = 0 then lent 7 else w\n\
+   fun main () = put (lent 0)\n"
+
 let subtract_text = "fun f (x : int) = (x - 1) * x\nfun main () = f 3 + f 4\n"
 
 (* x - 1: x is copied to the result, and 1, SUB's second operand, is
@@ -1899,7 +1906,10 @@ let () =
             (fun (name, invariant, text, func, change) ->
               Alcotest.test_case name `Quick (refused_by ~basis:true invariant text func change))
             (forbidden_fields @ forbidden_elements @ forbidden_sharing)
-        @ [ Alcotest.test_case "an exit without its moves" `Quick exit_without_moves ] );
+        @ [ Alcotest.test_case "an exit without its moves" `Quick exit_without_moves;
+            Alcotest.test_case "a frame short of a slot that only a seal writes" `Quick
+              (refused_by ~basis:true Frame_bound append_text "put" (fun func ->
+                   { func with frame = func.frame - 1 })) ] );
       ( "generator",
         [
           generated "jump to entry" Ssa_build.Jump_to_entry;

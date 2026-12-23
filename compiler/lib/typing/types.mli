@@ -233,9 +233,11 @@ val build_error_datatype : datatype
 
 val build_error : t
 
-(** [is_output t]: [t] is [writer] or [buildError], the types of writing
-    to an output block, also behind an abstract type. *)
-val is_output : t -> bool
+(** [is_writer t]: [t] is [writer], also behind an abstract type. *)
+val is_writer : t -> bool
+
+(** [is_build_error t]: [t] is [buildError], likewise. *)
+val is_build_error : t -> bool
 
 (** Why a parse can never match an input or anything that extends it: a
     literal or pin its field does not equal, an invalid size or an end

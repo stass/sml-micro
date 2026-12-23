@@ -39,7 +39,6 @@
    [value_instances] and [value_used]. *)
 
 type unsupported =
-  | Writers
   | Time_operation of string
   | Captured_polymorphic_value
 
@@ -655,7 +654,6 @@ let arity (binding : Typed_tree.function_binding) =
 (* Diagnostics *)
 
 let unsupported_text = function
-  | Writers -> "a writer or a `Buffer.buildError` is not compiled yet"
   | Time_operation operation ->
       operation ^ " is not compiled yet"
   | Captured_polymorphic_value ->
@@ -1152,8 +1150,7 @@ let rec spread_counted maker assignment span ty : leaves =
   | Constructed _ when Types.is_region ty -> []
   (* Its slot and that slot's generation, in one word. *)
   | Constructed _ when Types.is_token ty -> [ Integer U32 ]
-  | Constructed _ when Types.is_output ty ->
-      refuse maker (Unsupported Writers) span
+  | Constructed _ when Types.is_writer ty -> [ Core_ir.writer_leaf ]
   | Function { domain; range } ->
       let domain_marks, range_marks = function_marks span ty in
       [
@@ -1242,7 +1239,7 @@ let constructors_of registry span (tycon : Types.tycon) =
           let ty = Types.constructed tycon [] in
           match Constructor.of_datatype datatype with
           | (_ :: _) as constructors
-            when Types.is_parse_failure ty || Types.is_send_error ty ->
+            when Types.is_parse_failure ty || Types.is_send_error ty || Types.is_build_error ty ->
               List.map (fun con -> (con, Types.monomorphic ty)) constructors
           | _ :: _ | [] ->
               Internal_error.at span "a datatype the program does not declare"))
@@ -1948,7 +1945,8 @@ let spread_node cx span ty =
 let build_refusal span (destination : _ Build_form.destination)
     (segments : _ Typed_tree.build_segment list) =
   match destination with
-  | Writer _ -> Some (Unsupported Writers, span)
+  (* A length no block holds is an outcome of the append. *)
+  | Writer _ -> None
   | Bytes_in _ | Bits_in _ | Bytes_heap -> (
       let add length (segment : _ Typed_tree.build_segment) =
         match (length, segment.static_width) with

@@ -518,7 +518,8 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
   let native ?region named operands = native_giving defined ?region named operands in
   match c with
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Load_window _
-  | Reverse_bytes _ | Check_field _ | Build_step (Reserve _ | Copy _ | Put _) ->
+  | Reverse_bytes _ | Check_field _ | Build { place = Appended_to _; _ }
+  | Build_step (Reserve _ | Copy _ | Put _) ->
       List.iter
         (fun v ->
           if borrows v then
@@ -595,7 +596,8 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
                 | _ :: _ -> List.iter (fun from -> relate st (Flow { from; to_ = id })) fields)
           end)
         defined
-  | Build { placement; string = _; length = _; fields = _ } | Build_step (Seal { placement }) ->
+  | Build { place = Made { placement; string = _ }; length = _; fields = _ }
+  | Build_step (Seal { placement }) ->
       (* The object holds bits alone, and only its owner leaf borrows. *)
       List.iter
         (fun v ->

@@ -415,10 +415,10 @@ type oracle =
   | Region_stop of string
   | Oracle_no_verdict of string
 
-(* [oracle ~basis ty text]: the program after the declarations [basis],
-   the Basis as the compiler builds every program after it, or a seeded
-   fault's change of it. *)
-let oracle ~basis ty text =
+(* [oracle_main ~basis text]: the program typed after the declarations
+   [basis], the Basis as the compiler builds every program after it, or a
+   seeded fault's change of it, and its [main]. *)
+let oracle_main ~basis text =
   let closed =
     match Parse.program ~path:"generated.sml" text with
     | Error error -> failwith (Parse.describe error)
@@ -438,7 +438,11 @@ let oracle ~basis ty text =
     | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) | None ->
         failwith "no value main"
   in
-  let outcome = Eval.program ~entry:main closed.typed in
+  (closed.typed, main)
+
+(* What [main] of [typed] gives, applied to [writer] where one is given. *)
+let oracle_answer ?writer ty (typed, main) =
+  let outcome = Eval.program ~entry:main ?writer typed in
   match (outcome.stopped, outcome.entry) with
   | Some ({ stop = Fault _; _ } as stopped), _ ->
       Build_fault (Eval.describe_stop stopped)
@@ -456,6 +460,9 @@ let oracle ~basis ty text =
   | None, Some (Ok value) -> Answer (Value (of_value ty value))
   | None, Some (Error { stop = Fault fault; _ }) -> Answer (Fault fault)
   | None, None -> failwith "the evaluator did not apply main"
+
+(* What [main ()] of [text] gives. *)
+let oracle ~basis ty text = oracle_answer ty (oracle_main ~basis text)
 
 (* The VM *)
 
@@ -482,6 +489,9 @@ let word_of_hex text =
   if String.length text <> 8 then None
   else int_of_string_opt ("0x" ^ text)
 
+(* The block an entry appended to: the count of its writer and all its bytes. *)
+type block = { count : int; bytes : string }
+
 (* The work of one run as the runner counts it: the fuel it spent, and the
    window loads, owner resolutions and range tests the interpreter made,
    each summed over the run's calls; and of a fault the PCs of its frames,
@@ -494,6 +504,7 @@ type work = {
   range_tests : int;
   frames : int list;
   deeper : bool;
+  block : block option;  (* of a run that was given one *)
 }
 
 let decimal text =
@@ -509,7 +520,7 @@ let work_of_reversed = function
       match List.map decimal [ fuel; loads; resolutions; tests ] with
       | [ Some fuel; Some window_loads; Some owner_resolutions; Some range_tests ] ->
           Some
-            ( { fuel; window_loads; owner_resolutions; range_tests; frames = []; deeper = false },
+            ( { fuel; window_loads; owner_resolutions; range_tests; frames = []; deeper = false; block = None },
               List.rev before )
       | _ -> None)
   | _ -> None
@@ -542,6 +553,25 @@ let parse_line line =
       | _ -> None)
   | _ -> None
 
+(* [line] before its last words, "block COUNT BYTES", and those as the count
+   and the bytes, where it ends in them. *)
+let block_of_line line =
+  match List.rev (String.split_on_char ' ' line) with
+  | bytes :: count :: "block" :: before -> (
+      let rec decoded at =
+        if at = String.length bytes then Some []
+        else if at + 2 > String.length bytes then None
+        else
+          match (int_of_string_opt ("0x" ^ String.sub bytes at 2), decoded (at + 2)) with
+          | Some byte, Some rest -> Some (Char.chr byte :: rest)
+          | (Some _ | None), _ -> None
+      in
+      match (decimal count, if bytes = "-" then Some [] else decoded 0) with
+      | Some count, Some bytes ->
+          (String.concat " " (List.rev before), Some { count; bytes = String.of_seq (List.to_seq bytes) })
+      | _ -> (line, None))
+  | _ -> (line, None)
+
 exception Failed of string
 
 let fail fmt = Printf.ksprintf (fun s -> raise (Failed s)) fmt
@@ -552,8 +582,10 @@ type runner = { path : string; work_dir : string }
    what the runner says of the image's sections, given as bytes so a seeded
    fault can change them, and the work of the run, which a run without a
    verdict does not report. Given [counts], the runner writes there the
-   instructions the run started at each PC. *)
-let run_working ?counts runner ~function_table ~code ~shapes ~constants ~root_maps =
+   instructions the run started at each PC.  The run starts at the function
+   [entry]; given [room], it takes a writer over a block of that many bytes,
+   and the work holds the block. *)
+let run_working ?counts ?room ?(entry = 0) runner ~function_table ~code ~shapes ~constants ~root_maps =
   let written name bytes =
     let path = Filename.concat runner.work_dir name in
     Out_channel.with_open_bin path (fun out -> Out_channel.output_string out bytes);
@@ -567,7 +599,9 @@ let run_working ?counts runner ~function_table ~code ~shapes ~constants ~root_ma
   match
     Spawn.run ~program:runner.path
       ~arguments:
-        ([ functions; code; shapes; constants; root_maps; "0" ] @ Option.to_list counts)
+        ((match room with None -> [] | Some bytes -> [ "-w"; string_of_int bytes ])
+        @ [ functions; code; shapes; constants; root_maps; string_of_int entry ]
+        @ Option.to_list counts)
       ~environment:[] ~output_limit:65_536 ~seconds:120.
   with
   | Error reason -> fail "the runner cannot start: %s" reason
@@ -576,8 +610,11 @@ let run_working ?counts runner ~function_table ~code ~shapes ~constants ~root_ma
       if truncated then fail "the runner wrote too much";
       match ending with
       | Exited status when status = runner_ended -> (
+          let line, block = block_of_line line in
+          if Option.is_some block <> Option.is_some room then
+            fail "the runner's line says nothing of the block it was asked for: %S" line;
           match parse_line line with
-          | Some (vm, work) -> (vm, Some work)
+          | Some (vm, work) -> (vm, Some { work with block })
           | None -> fail "the runner's line is unreadable: %S" line)
       | Exited status when status = runner_no_verdict -> (Vm_no_verdict line, None)
       | Exited status when status = runner_disagree ->
@@ -6208,6 +6245,131 @@ let seeded_faults_caught runner ~seeded =
         fun () -> truncated_constant_refused runner );
     ]
 
+(* Appends to a writer *)
+
+(* What the runner fills a block with before a run. *)
+let unwritten = '\xA5'
+
+(* A run over a block of [room] bytes against the evaluator's: the answer, the
+   bytes counted, and every byte behind them as it was, since no append that a
+   program can write begins to write before nothing can refuse it. *)
+let append_run_agrees runner ~room ~entry input answer contents =
+  match run_working ~room ~entry runner ~function_table:input.function_table ~code:input.code
+          ~shapes:input.shapes ~constants:input.constants ~root_maps:input.root_maps with
+  | vm, Some { block = Some { count; bytes }; _ } -> (
+      let held = String.length contents in
+      match compare_answers (layouts_of int) int answer vm with
+      | No_verdict why -> fail "no verdict: %s" why
+      | Agreed _ when count <> held -> fail "the writer counts %d bytes, not %d" count held
+      | Agreed _ when bytes <> contents ^ String.make (room - held) unwritten ->
+          fail "the block holds %S, the evaluator's %S" bytes contents
+      | Agreed _ -> ())
+  | _, (Some { block = None; _ } | None) -> fail "the runner gave no block"
+
+(* No program makes a writer, and [main] takes none, so the runner starts
+   [start], a function that [main] of the compiled text calls with a writer it
+   never gets.  A function that calls itself is no caller's copy, so it is
+   there to start; the slot of [again], past its writer, is zero then, as all
+   of a new stack is. *)
+let with_start text =
+  text
+  ^ "\nfun lent (n : int) : Buffer.writer = case lent (n + 1) of w => if n = 0 then lent 7 else w\n\
+     fun start (w : Buffer.writer, again : int) = if again = 0 then main w else 1 + start (w, again - 1)\n\
+     fun main () = start (lent 0, 1)\n"
+
+(* The ID of [start] in [compiled], as its listing has it. *)
+let start_of compiled =
+  let id line =
+    match String.split_on_char ' ' line with
+    | "function" :: id :: name :: "entry" :: _ when String.starts_with ~prefix:"start." name ->
+        decimal id
+    | _ -> None
+  in
+  match Driver.listing compiled with
+  | Error _ -> fail "a program with no listing"
+  | Ok text -> (
+      match List.find_map id (String.split_on_char '\n' text) with
+      | Some id -> id
+      | None -> fail "the program's start is not among its functions")
+
+let append_builds = ("as chosen", Driver.chosen) :: off_switches
+
+(* [appends_agree runner name text rooms]: [text], whose [main] takes a
+   writer, built each way and run over a block of each of the [rooms] that the
+   evaluator's outcomes give; the count of its runs. *)
+let appends_agree runner name text ~builds rooms =
+  let typed = oracle_main ~basis:(Basis.declarations ()) text in
+  let evaluated room =
+    let writer = Writer.make ~capacity:room in
+    match oracle_answer ~writer int typed with
+    | Answer answer -> (room, answer, Writer.contents writer)
+    | Build_fault why | Region_stop why | Oracle_no_verdict why ->
+        fail "%s: the evaluator: %s" name why
+  in
+  let runs = List.map evaluated (rooms (fun room -> evaluated room)) in
+  let input (what, options) =
+    match Driver.program options ~path:"appends.sml" (with_start text) with
+    | Ok compiled -> (what, start_of compiled, runner_input compiled)
+    | Error (Internal why) -> fail "%s, %s: internal error of the compiler: %s" name what why
+    | Error (Refused why) -> fail "%s, %s: refused: %s\n%s" name what (String.concat "; " why) text
+  in
+  let distinct =
+    List.fold_left
+      (fun kept ((_, _, input) as build) ->
+        if List.exists (fun (_, _, other) -> same_runner_input input other) kept then kept
+        else build :: kept)
+      [] (List.map input builds)
+  in
+  List.iter
+    (fun (what, entry, input) ->
+      List.iter
+        (fun (room, answer, contents) ->
+          try append_run_agrees runner ~room ~entry input answer contents
+          with Failed why -> fail "%s, %s, over %d bytes: %s\n%s" name what room why text)
+        runs)
+    distinct;
+  List.length runs * List.length distinct
+
+(* The largest block the generated programs are given, above all they append,
+   and the rooms at which what they do changes, each with the one below. *)
+let edges evaluated =
+  let largest = 1 + (4 * 3 * 90) in
+  let _, _, all = evaluated largest in
+  let results = Array.init (String.length all + 2) evaluated in
+  let outcome room =
+    let _, answer, contents = results.(room) in
+    (answer, contents)
+  in
+  let differs room = room > 0 && outcome room <> outcome (room - 1) in
+  List.filter
+    (fun room -> room = 0 || differs room || (room + 1 < Array.length results && differs (room + 1)))
+    (List.init (Array.length results) Fun.id)
+
+let generated_appends = 150
+
+let writer_programs_agree runner =
+  let written =
+    List.fold_left
+      (fun total ({ name; text; runs } : Writer_programs.program) ->
+        let rooms _ = List.map (fun (run : Writer_programs.run) -> run.capacity) runs in
+        total + appends_agree runner name text ~builds:append_builds rooms)
+      0 Writer_programs.programs
+  in
+  let generated =
+    List.init generated_appends (fun i ->
+        let text = Writer_gen.program (Random.State.make [| seed; i |]) in
+        appends_agree runner (Printf.sprintf "append program %d" i) text
+          ~builds:[ List.nth append_builds (i mod List.length append_builds) ]
+          edges)
+  in
+  Printf.printf
+    "differential: appends to a writer: %d runs of %d written programs and %d of %d generated \
+     ones agree in answer, count and bytes\n"
+    written
+    (List.length Writer_programs.programs)
+    (List.fold_left ( + ) 0 generated)
+    generated_appends
+
 (* The whole check, in the order of its report. *)
 let jobs (inputs : inputs) =
   let runner_of path = { path; work_dir = inputs.work_dir } in
@@ -6220,6 +6382,7 @@ let jobs (inputs : inputs) =
         fun () ->
           bit_programs_agree runner ~vectors:inputs.bit_vectors ~telemetry:inputs.telemetry );
       ("build-programs", fun () -> build_programs_hold runner ~vectors:inputs.bit_vectors);
+      ("writer-programs", fun () -> writer_programs_agree runner);
       ("string-programs", fun () -> string_programs_hold runner ~shortest_file:inputs.shortest_file);
       ("written-programs", fun () -> written_programs_agree runner);
       ("closure-counts", fun () -> closure_counts_hold runner);

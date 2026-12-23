@@ -100,6 +100,9 @@ val process : outcome -> step_bound:int -> start -> process
     where there is none. *)
 val send_error_constructor : Span.t -> Eval_types.refusal -> Constructor.t
 
+(** The constructor of [buildError] for a refusal, likewise. *)
+val build_error_constructor : Span.t -> Writer.refusal -> Constructor.t
+
 (** The constructor of [sendError] that a program sees a refusal as. *)
 val refusal_name : Eval_types.refusal -> string
 

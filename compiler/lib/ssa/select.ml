@@ -795,7 +795,10 @@ let put_step value width =
 
 let seal_step = { opcode = Opcode_seal; a = Result_word 0; second = Immediate 0 }
 
-(* A build: its reserve, one write a field and its seal, in one sequence.
+(* A build: its reserve, one write a field and its seal, in one sequence.  An
+   append counts its bits in the result's own slot, the first of the seal's
+   three: there the reserve writes why it refuses, going on past the seal, and
+   the seal the zero of an append that is committed.
    What a step reads is in slots before the reserve, so nothing loads or
    moves a word while the build is open: the three words of a copied view
    in adjacent scratch words, a constant in scratch words too, equal ones
@@ -805,6 +808,7 @@ let seal_step = { opcode = Opcode_seal; a = Result_word 0; second = Immediate 0 
    bits are one, whose step costs less than a zero fill's.  A field of at most a slot's bits is the
    low word of its value, whatever its type. *)
 let build (scratch : scratch) (build : Core_ir.build) =
+  let layout = scratch.layout in
   let placed = ref [] in
   let same (left : Core_ir.operand) (right : Core_ir.operand) =
     match (left, right) with
@@ -831,7 +835,13 @@ let build (scratch : scratch) (build : Core_ir.build) =
     | Integer_bits _ | Zeros _ -> ()
   in
   List.iter view build.fields;
-  let length = first_slot build.length in
+  let parts, reserve =
+    match build.place with
+    | Made { placement; string } -> ([], reserve_step placement string (first_slot build.length))
+    | Appended_to writer ->
+        ( [ whole layout build.length ],
+          { opcode = Isa_types.Opcode_buildw; a = Result_word 0; second = first_slot writer } )
+  in
   let integer value width = put_step (first_slot value) width in
   let write (field : Core_ir.build_field) =
     match field with
@@ -846,8 +856,7 @@ let build (scratch : scratch) (build : Core_ir.build) =
         | Some _ | None -> { opcode = Opcode_putz; a = first_slot count; second = Immediate 0 })
   in
   let writes = List.map write build.fields in
-  let reserve = reserve_step build.placement build.string length in
-  { nothing with scratch = loaded scratch; steps = (reserve :: writes) @ [ seal_step ] }
+  { nothing with parts; scratch = loaded scratch; steps = (reserve :: writes) @ [ seal_step ] }
 
 (* A step on mailboxes or addresses.  A send's address and then its message are
    placed from the result's place on, where the outcome replaces the first word
@@ -1316,6 +1325,14 @@ let first t =
   | [], ([] | _ :: _ :: _) -> List.find_map added_to t.steps
 
 let placed t = placed_words t.parts
+
+let written t =
+  let ends step =
+    match step.a with
+    | Result_word word -> word + (Isa.operand_info (Isa.opcode_info step.opcode).a).writes
+    | Value _ | Scratch _ | Immediate _ | Value_and_constant _ | Bit_window _ | Element_at _ -> 0
+  in
+  List.fold_left (fun words step -> max words (ends step)) (placed t) t.steps
 
 let reserved (t : t) =
   match (t.shape, t.message) with

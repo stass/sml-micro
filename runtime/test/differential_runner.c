@@ -14,7 +14,8 @@
  * process boundary (output, a second process, mailboxes, timers, grants, the
  * loader, images) until smlm takes its place.
  *
- *	differential_runner FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY [COUNTS]
+ *	differential_runner [-w BYTES] FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS
+ *	    ENTRY [COUNTS]
  *
  * FUNCTIONS, CODE, SHAPES, CONSTANTS and ROOT_MAPS are files holding a
  * function table, a code section, a shape section, a constant section and
@@ -45,6 +46,11 @@
  * sums over its calls.  Given COUNTS, the runner writes there, when the
  * program ends, one line "PC COUNT" in decimal for each PC of the code
  * whose instruction the first run started, in order of PC.
+ * Given -w, each run's process has a writer open over a block of BYTES bytes,
+ * its number in the first two slots of ENTRY's frame, where a function takes
+ * the writer that is its argument.  The block is filled with UNWRITTEN before
+ * each run, and the runs must agree in its bytes and in the count of the
+ * writer; bytes written beside the block are a disagreement too.
  * What the words mean is the harness's question;
  * this program knows no type and no value, and never reads an object: a
  * returned reference is a word like any other.
@@ -58,6 +64,9 @@
  *	                  name in spec/isa; F the fuel the run spent, L, R
  *	                  and T the window loads, owner resolutions and
  *	                  range tests it made, each in decimal
+ *	                  With -w the line ends in "block COUNT BYTES": the
+ *	                  writer's count in decimal, then every byte of the
+ *	                  block in two hexadecimal digits, "-" for none
  *	1  disagree       "disagree: ..." naming the strategy and schedule
  *	                  whose run differs from the first run, or the root map,
  *	                  PC and slot the check found wrong
@@ -87,6 +96,7 @@
 #include "frame.h"
 #include "interp.h"
 #include "least_quotas.h"
+#include "object.h"
 #include "runner_start.h"
 #include "section_file.h"
 #include "shadow.h"
@@ -183,6 +193,22 @@ typedef struct end {
 } end_t;
 
 /*
+ * The block that a run's writer is open over, between two margins, and the
+ * count of its writer when the run ended.
+ */
+#define	BLOCK_BYTES_MAX	(UINT32_C(1) << 16)
+#define	MARGIN		8
+#define	UNWRITTEN	0xA5
+
+typedef struct block {
+	smlm_writers_t	 writers;
+	uint8_t		*storage;	/* MARGIN, capacity and MARGIN bytes */
+	uint32_t	 capacity;
+	uint32_t	 count;
+	uint64_t	 number;
+} block_t;
+
+/*
  * The five section files of the program, and the start map of its constant
  * section, which every admission writes and the admitted code borrows.
  */
@@ -198,11 +224,19 @@ typedef struct program {
 
 static bool		 admit(const program_t *program,
 			    runner_lent_t *lent);
-static int		 checked(const runner_lent_t *lent,
-			    smlm_function_id_t entry, const end_t *first,
+static bool		 block_make(block_t *block, uint32_t capacity);
+static int		 checked(const runner_lent_t *lent, block_t *block,
+			    smlm_function_id_t entry,
+			    const block_t *first_block, const end_t *first,
 			    const uint32_t *first_words,
 			    const uint64_t *first_counts, uint64_t *counts,
 			    uint32_t units);
+static void		 closed(const smlm_objects_t *objects, block_t *block);
+static bool		 decimal(const char *text, uint32_t *value);
+static void		 drive(const runner_lent_t *lent,
+			    smlm_process_t *process, smlm_watch_t *watch,
+			    size_t schedule, uint32_t hash,
+			    smlm_pc_counts_t *pc_counts, end_t *end);
 static uint32_t		 first_difference(const uint64_t *a,
 			    const uint64_t *b);
 static uint32_t		 next_derived(derived_t *derived);
@@ -210,9 +244,13 @@ static stop_t		 frames_of(const smlm_process_t *process,
 			    const uint32_t *stack);
 static uint32_t		 input_hash(const program_t *program,
 			    uint32_t entry);
+static void		 lend(smlm_objects_t *objects, block_t *block,
+			    uint32_t *stack);
+static bool		 margins_kept(const block_t *block);
+static void		 print_block(const block_t *block);
 static void		 print_end(const char *prefix, const end_t *end,
 			    const uint32_t *words);
-static int		 run(const runner_lent_t *lent,
+static int		 run(const runner_lent_t *lent, block_t *block,
 			    smlm_function_id_t entry, smlm_dispatch_t strategy,
 			    size_t schedule, uint32_t hash, end_t *end,
 			    uint64_t *counts);
@@ -220,15 +258,109 @@ static bool		 write_counts(const char *path, const uint64_t *counts,
 			    uint32_t units);
 static bool		 same_end(const end_t *a, const uint32_t *words_a,
 			    const end_t *b, const uint32_t *words_b);
+static bool		 same_block(const block_t *a, const block_t *b);
 static int		 runner(const program_t *program, uint32_t entry,
+			    const uint32_t *capacity,
 			    const char *counts_path);
 static void		 usage(void);
 
 static void
 usage(void)
 {
-	fputs("usage: " TOOL " FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS "
-	    "ENTRY [COUNTS]\n", stderr);
+	fputs("usage: " TOOL " [-w BYTES] FUNCTIONS CODE SHAPES CONSTANTS "
+	    "ROOT_MAPS ENTRY [COUNTS]\n", stderr);
+}
+
+/* Whether text is a number in decimal digits that *value holds. */
+static bool
+decimal(const char *text, uint32_t *value)
+{
+	unsigned long number;
+	char *rest;
+
+	errno = 0;
+	number = strtoul(text, &rest, 10);
+	if (text[0] < '0' || text[0] > '9' || *rest != '\0' || errno != 0 ||
+	    number > UINT32_MAX)
+		return (false);
+	*value = (uint32_t)number;
+	return (true);
+}
+
+/* A block of capacity bytes, nothing written; false where no memory is left. */
+static bool
+block_make(block_t *block, uint32_t capacity)
+{
+	*block = (block_t){ .capacity = capacity,
+	    .storage = malloc((size_t)capacity + 2 * MARGIN) };
+	if (block->storage == NULL)
+		return (false);
+	memset(block->storage, UNWRITTEN, (size_t)capacity + 2 * MARGIN);
+	return (true);
+}
+
+/*
+ * Opens a writer over block for the process of objects, which has started on
+ * stack and run no step, and gives it to the entry as its argument.
+ */
+static void
+lend(smlm_objects_t *objects, block_t *block, uint32_t *stack)
+{
+	memset(block->storage, UNWRITTEN, (size_t)block->capacity + 2 * MARGIN);
+	smlm_writers_lend(objects, &block->writers);
+	if (!smlm_writer_open(objects, block->storage + MARGIN, block->capacity,
+	    &block->number)) {
+		fputs(TOOL ": the writer was refused\n", stderr);
+		exit(STATUS_USAGE);
+	}
+	stack[0] = (uint32_t)block->number;
+	stack[1] = (uint32_t)(block->number >> 32);
+}
+
+/* The run on block has ended: takes the count of its writer. */
+static void
+closed(const smlm_objects_t *objects, block_t *block)
+{
+	if (!smlm_writer_count(objects, block->number, &block->count)) {
+		fputs(TOOL ": the writer is not open\n", stderr);
+		exit(STATUS_USAGE);
+	}
+}
+
+/* Whether the bytes beside block are as they were filled. */
+static bool
+margins_kept(const block_t *block)
+{
+	uint32_t i;
+
+	for (i = 0; i < MARGIN; i++)
+		if (block->storage[i] != UNWRITTEN ||
+		    block->storage[MARGIN + block->capacity + i] != UNWRITTEN)
+			return (false);
+	return (true);
+}
+
+/*
+ * Whether two runs left the same count and the same bytes in their blocks and
+ * beside them.
+ */
+static bool
+same_block(const block_t *a, const block_t *b)
+{
+	return (a->count == b->count && memcmp(a->storage, b->storage,
+	    (size_t)a->capacity + 2 * MARGIN) == 0);
+}
+
+static void
+print_block(const block_t *block)
+{
+	uint32_t i;
+
+	printf(" block %lu ", (unsigned long)block->count);
+	if (block->capacity == 0)
+		fputs("-", stdout);
+	for (i = 0; i < block->capacity; i++)
+		printf("%02x", block->storage[MARGIN + i]);
 }
 
 /*
@@ -294,9 +426,9 @@ admit(const program_t *program, runner_lent_t *lent)
 }
 
 /*
- * Starts the process of lent at entry and runs it with strategy under the
- * schedule until it ends or its pending step costs more than is left of
- * FUEL_CAP, writing the end, with the window work of all its calls, to *end
+ * Starts the process of lent at entry, with a writer open over block unless it
+ * is NULL, and runs it with strategy under the schedule until it ends or its
+ * pending step costs more than is left of FUEL_CAP, writing the end, with the window work of all its calls, to *end
  * and the instructions it starts at each PC to counts, one count for each
  * unit of the code.  Every step is paid by its own price, so runs that make
  * the same steps end, or stop short of the cap, at the same fuel whatever
@@ -304,7 +436,7 @@ admit(const program_t *program, runner_lent_t *lent)
  * printed, when the start refuses the request.
  */
 static int
-run(const runner_lent_t *lent, smlm_function_id_t entry,
+run(const runner_lent_t *lent, block_t *block, smlm_function_id_t entry,
     smlm_dispatch_t strategy, size_t schedule, uint32_t hash, end_t *end,
     uint64_t *counts)
 {
@@ -313,13 +445,7 @@ run(const runner_lent_t *lent, smlm_function_id_t entry,
 	smlm_objects_t *objects;
 	smlm_process_t *process;
 	smlm_watch_t watch = { .what = TOOL, .strategy = strategy };
-	smlm_call_work_t work;
 	smlm_pc_counts_t pc_counts;
-	derived_t derived = { .state = hash == 0 ? 1 : hash };
-	window_work_t window = { 0 };
-	smlm_call_t got;
-	uint64_t spent;
-	uint32_t quantum, needed;
 
 	if (!runner_start(TOOL, lent, entry, &objects_storage,
 	    &storage, &objects, &process))
@@ -327,10 +453,30 @@ run(const runner_lent_t *lent, smlm_function_id_t entry,
 	pc_counts = (smlm_pc_counts_t){ .counts = counts,
 	    .units = smlm_code_length(lent->code).raw };
 	memset(counts, 0, (size_t)pc_counts.units * sizeof(*counts));
+	if (block != NULL)
+		lend(objects, block, lent->stack);
+	drive(lent, process, &watch, schedule, hash, &pc_counts, end);
+	if (block != NULL)
+		closed(objects, block);
+	return (STATUS_ENDED);
+}
+
+/* The calls of run() on the process it started. */
+static void
+drive(const runner_lent_t *lent, smlm_process_t *process, smlm_watch_t *watch,
+    size_t schedule, uint32_t hash, smlm_pc_counts_t *pc_counts, end_t *end)
+{
+	derived_t derived = { .state = hash == 0 ? 1 : hash };
+	window_work_t window = { 0 };
+	smlm_call_work_t work;
+	smlm_call_t got;
+	uint64_t spent;
+	uint32_t quantum, needed;
+
 	spent = 0;
 #ifdef SMLM_DIFFERENTIAL_SEED_DISAGREE
 	/* The seeded fault: the last strategy begins with one fuel spent. */
-	if (strategy == smlm_strategies[SMLM_STRATEGIES - 1])
+	if (watch->strategy == smlm_strategies[SMLM_STRATEGIES - 1])
 		spent = 1;
 #endif
 	needed = 0;
@@ -341,9 +487,9 @@ run(const runner_lent_t *lent, smlm_function_id_t entry,
 			quantum = needed;
 		if (quantum > FUEL_CAP - spent)
 			quantum = (uint32_t)(FUEL_CAP - spent);
-		got = smlm_watched_interpret(&watch, process,
-		    smlm_fuel(quantum), &work, &pc_counts);
-		watch.call++;
+		got = smlm_watched_interpret(watch, process,
+		    smlm_fuel(quantum), &work, pc_counts);
+		watch->call++;
 		spent += quantum - got.left.raw;
 		window.loads += work.window_loads;
 		window.resolutions += work.owner_resolutions;
@@ -355,7 +501,7 @@ run(const runner_lent_t *lent, smlm_function_id_t entry,
 			if (needed > FUEL_CAP - spent) {
 				*end = (end_t){ ENDING_CAPPED, 0, spent,
 				    window, { 0 } };
-				return (STATUS_ENDED);
+				return;
 			}
 			continue;
 		case SMLM_ISA_RESULT_YIELDED:
@@ -366,16 +512,16 @@ run(const runner_lent_t *lent, smlm_function_id_t entry,
 		case SMLM_ISA_RESULT_RETURNED:
 			*end = (end_t){ ENDING_RETURNED, got.words, spent,
 			    window, { 0 } };
-			return (STATUS_ENDED);
+			return;
 		case SMLM_ISA_RESULT_FAULTED:
 			*end = (end_t){ ENDING_FAULTED, (uint32_t)got.fault,
 			    spent, window,
 			    frames_of(process, lent->stack) };
-			return (STATUS_ENDED);
+			return;
 		case SMLM_ISA_RESULT_HALTED:
 			*end = (end_t){ ENDING_HALTED, got.value, spent,
 			    window, { 0 } };
-			return (STATUS_ENDED);
+			return;
 		}
 		fprintf(stderr, TOOL ": the interpreter gave result %d\n",
 		    (int)got.result);
@@ -399,8 +545,8 @@ run(const runner_lent_t *lent, smlm_function_id_t entry,
  * a check that did not finish is no pass.
  */
 static int
-checked(const runner_lent_t *lent, smlm_function_id_t entry,
-    const end_t *first, const uint32_t *first_words,
+checked(const runner_lent_t *lent, block_t *block, smlm_function_id_t entry,
+    const block_t *first_block, const end_t *first, const uint32_t *first_words,
     const uint64_t *first_counts, uint64_t *counts, uint32_t units)
 {
 	smlm_pc_counts_t pc_counts = { .counts = counts, .units = units };
@@ -428,6 +574,8 @@ checked(const runner_lent_t *lent, smlm_function_id_t entry,
 		exit(STATUS_USAGE);
 	}
 	smlm_objects_collect_always(objects);
+	if (block != NULL)
+		lend(objects, block, lent->stack);
 	memset(counts, 0, (size_t)units * sizeof(*counts));
 	got = smlm_shadow_check(&(smlm_shadow_run_t){
 	    .process = process, .objects = objects, .code = lent->code,
@@ -435,6 +583,8 @@ checked(const runner_lent_t *lent, smlm_function_id_t entry,
 	    .stack_words = RUNNER_STACK_WORDS,
 	    .fuel_cap = CHECKED_FUEL_CAP, .pc_counts = &pc_counts }, &spent,
 	    &report);
+	if (block != NULL)
+		closed(objects, block);
 	status = STATUS_ENDED;
 	/*
 	 * The fuel and the window work are taken as the first run's, so
@@ -469,6 +619,11 @@ checked(const runner_lent_t *lent, smlm_function_id_t entry,
 		fputs("disagree: collecting at every reservation: ", stdout);
 		print_end("", &end, lent->stack);
 		print_end("; first: ", first, first_words);
+		putchar('\n');
+		status = STATUS_DISAGREE;
+	} else if (block != NULL && !same_block(block, first_block)) {
+		fputs("disagree: collecting at every reservation:", stdout);
+		print_block(block);
 		putchar('\n');
 		status = STATUS_DISAGREE;
 	} else if (memcmp(counts, first_counts,
@@ -581,14 +736,19 @@ print_end(const char *prefix, const end_t *end, const uint32_t *words)
 
 /*
  * Runs every strategy under every schedule and compares each end, one at
- * the cap included, and the instructions it starts at each PC with the
- * first run's; then the checked run, where the first run ended.  When all
- * agree, writes the first run's counts to counts_path, unless it is NULL.
+ * the cap included, the instructions it starts at each PC and what it leaves
+ * in the block with the first run's; then the checked run, where the first run
+ * ended.  When all agree, writes the first run's counts to counts_path, unless it is NULL.
+ * Each run has a writer over a block of *capacity bytes, unless that is NULL.
  * Returns the exit status, its line printed.
  */
 static int
-runner(const program_t *program, uint32_t entry, const char *counts_path)
+runner(const program_t *program, uint32_t entry, const uint32_t *capacity,
+    const char *counts_path)
 {
+	/* The first run writes to first_block and every later one to block. */
+	block_t first_block = { .storage = NULL }, block = { .storage = NULL };
+	block_t *lent_block;
 	runner_lent_t lent;
 	end_t first = { .ending = ENDING_CAPPED }, end;
 	uint64_t *first_counts, *counts;
@@ -606,7 +766,9 @@ runner(const program_t *program, uint32_t entry, const char *counts_path)
 	first_counts = calloc((size_t)units + 1, sizeof(*first_counts));
 	counts = calloc((size_t)units + 1, sizeof(*counts));
 	status = STATUS_ENDED;
-	if (first_words == NULL || first_counts == NULL || counts == NULL) {
+	if (first_words == NULL || first_counts == NULL || counts == NULL ||
+	    (capacity != NULL && (!block_make(&first_block, *capacity) ||
+	    !block_make(&block, *capacity)))) {
 		fputs(TOOL ": out of memory\n", stderr);
 		status = STATUS_USAGE;
 	}
@@ -614,8 +776,10 @@ runner(const program_t *program, uint32_t entry, const char *counts_path)
 	    i++) {
 		strategy = smlm_strategies[i / SCHEDULES];
 		s = i % SCHEDULES;
-		status = run(&lent, smlm_function_id(entry), strategy, s,
-		    hash, &end, i == 0 ? first_counts : counts);
+		lent_block = i == 0 ? &first_block : &block;
+		status = run(&lent, capacity == NULL ? NULL : lent_block,
+		    smlm_function_id(entry), strategy, s, hash, &end,
+		    i == 0 ? first_counts : counts);
 		if (status != STATUS_ENDED)
 			break;
 		if (i == 0) {
@@ -623,11 +787,23 @@ runner(const program_t *program, uint32_t entry, const char *counts_path)
 			if (end.ending == ENDING_RETURNED)
 				memcpy(first_words, lent.stack,
 				    (size_t)end.payload * sizeof(*first_words));
+			if (capacity != NULL && !margins_kept(&first_block)) {
+				puts("disagree: bytes written beside the block");
+				status = STATUS_DISAGREE;
+			}
 		} else if (!same_end(&first, first_words, &end, lent.stack)) {
 			printf("disagree: %s, schedule %zu: ",
 			    smlm_strategy_name(strategy), s);
 			print_end("", &end, lent.stack);
 			print_end("; first: ", &first, first_words);
+			putchar('\n');
+			status = STATUS_DISAGREE;
+		} else if (capacity != NULL && !same_block(&block, &first_block)) {
+			printf("disagree: %s, schedule %zu:",
+			    smlm_strategy_name(strategy), s);
+			print_block(&block);
+			fputs("; first:", stdout);
+			print_block(&first_block);
 			putchar('\n');
 			status = STATUS_DISAGREE;
 		} else if (memcmp(counts, first_counts,
@@ -645,15 +821,20 @@ runner(const program_t *program, uint32_t entry, const char *counts_path)
 		puts("no verdict: fuel cap");
 		status = STATUS_NO_VERDICT;
 	} else if (status == STATUS_ENDED)
-		status = checked(&lent, smlm_function_id(entry), &first,
-		    first_words, first_counts, counts, units);
+		status = checked(&lent, capacity == NULL ? NULL : &block,
+		    smlm_function_id(entry), &first_block, &first, first_words,
+		    first_counts, counts, units);
 	if (status == STATUS_ENDED && counts_path != NULL &&
 	    !write_counts(counts_path, first_counts, units))
 		status = STATUS_USAGE;
 	if (status == STATUS_ENDED) {
 		print_end("", &first, first_words);
+		if (capacity != NULL)
+			print_block(&first_block);
 		putchar('\n');
 	}
+	free(first_block.storage);
+	free(block.storage);
 	runner_release(&lent);
 	free(first_words);
 	free(first_counts);
@@ -669,18 +850,26 @@ main(int argc, char *argv[])
 	    .constants = { .bytes = NULL }, .root_maps = { .bytes = NULL },
 	    .starts = NULL };
 	size_t table_cap, code_cap, shapes_cap, constants_cap, maps_cap;
-	unsigned long entry;
-	char *rest;
+	uint32_t entry, capacity;
+	bool writes;
 	int status;
 
+	capacity = 0;
+	writes = argc > 2 && strcmp(argv[1], "-w") == 0;
+	if (writes) {
+		if (!decimal(argv[2], &capacity) || capacity > BLOCK_BYTES_MAX) {
+			fputs(TOOL ": BYTES is no size of a block\n", stderr);
+			usage();
+			return (STATUS_USAGE);
+		}
+		argc -= 2;
+		argv += 2;
+	}
 	if (argc != 7 && argc != 8) {
 		usage();
 		return (STATUS_USAGE);
 	}
-	errno = 0;
-	entry = strtoul(argv[6], &rest, 10);
-	if (argv[6][0] < '0' || argv[6][0] > '9' || *rest != '\0' ||
-	    errno != 0 || entry > UINT32_MAX) {
+	if (!decimal(argv[6], &entry)) {
 		fputs(TOOL ": ENTRY is no function ID: ", stderr);
 		put_untrusted(stderr, (untrusted_text_t){ argv[6] });
 		fputc('\n', stderr);
@@ -717,8 +906,8 @@ main(int argc, char *argv[])
 		if (program.starts == NULL)
 			fputs(TOOL ": out of memory\n", stderr);
 		else
-			status = runner(&program, (uint32_t)entry,
-			    argc == 8 ? argv[7] : NULL);
+			status = runner(&program, entry,
+			    writes ? &capacity : NULL, argc == 8 ? argv[7] : NULL);
 	}
 	free(program.table.bytes);
 	free(program.code.bytes);

@@ -219,6 +219,10 @@ val first : t -> Core_name.var option
 (** The words [t]'s parts put at the result's place. *)
 val placed : t -> int
 
+(** The words from the result's first that [t]'s parts and steps write, which
+    may be more than the result has. *)
+val written : t -> int
+
 (** [reserved t] is the words to reserve before [t]'s parts are placed:
     the payload and header words of the object [t] creates by ALLOC, or the
     words that a receive into the heap takes, if any. *)

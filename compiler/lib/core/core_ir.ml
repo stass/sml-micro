@@ -99,9 +99,12 @@ type build_field =
   | Copied of { owner : operand; offset : operand; length : operand }
   | Zeros of operand
 
+type build_place =
+  | Made of { placement : placement; string : view_type }
+  | Appended_to of operand
+
 type build = {
-  placement : placement;
-  string : view_type;
+  place : build_place;
   length : operand;
   fields : build_field list;
 }
@@ -296,8 +299,7 @@ let new_array (_ : Core_name.authority) ~placement ~length ~initial =
 let new_zeroed_array (_ : Core_name.authority) ~placement ~length ~element =
   New_zeroed_array { placement; length; element }
 
-let build (_ : Core_name.authority) ~placement ~string ~length ~fields =
-  Build { placement; string; length; fields }
+let build (_ : Core_name.authority) ~place ~length ~fields = Build { place; length; fields }
 
 let reserve (_ : Core_name.authority) ~placement ~length =
   Build_step (Reserve { placement; length })
@@ -337,19 +339,27 @@ let message_step_operands = function
 
 let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
 
+let append_leaves : Core_type.leaf list = [ Integer U32 ]
+let writer_leaf : Core_type.leaf = Integer U64
+
+let build_leaves = function
+  | Made _ -> view_leaves
+  | Appended_to _ -> append_leaves
+
 let build_step_operands = function
   | Reserve { length; placement = _ } -> [ length ]
   | Copy { owner; offset; length } -> [ owner; offset; length ]
   | Put { value; width = _ } -> [ value ]
   | Seal { placement = _ } -> []
 
-let build_operands { length; fields; placement = _; string = _ } =
+let build_operands { place; length; fields } =
+  let writer = match place with Appended_to writer -> [ writer ] | Made _ -> [] in
   let field = function
     | Integer_bits { value; width = _ } -> [ value ]
     | Copied { owner; offset; length } -> [ owner; offset; length ]
     | Zeros count -> [ count ]
   in
-  length :: List.concat_map field fields
+  writer @ (length :: List.concat_map field fields)
 
 let string_bits_max = 8 * Image.element_payload_bytes
 
@@ -559,14 +569,17 @@ let map_operands f computation =
   | Reverse_bytes { at; count; operand } ->
       Reverse_bytes { at; count; operand = f operand }
   | Check_field { at; field; operand } -> Check_field { at; field; operand = f operand }
-  | Build { placement; string; length; fields } ->
+  | Build { place; length; fields } ->
       let field = function
         | Integer_bits { value; width } -> Integer_bits { value = f value; width }
         | Copied { owner; offset; length } ->
             Copied { owner = f owner; offset = f offset; length = f length }
         | Zeros count -> Zeros (f count)
       in
-      Build { placement; string; length = f length; fields = List.map field fields }
+      let place =
+        match place with Appended_to writer -> Appended_to (f writer) | Made _ -> place
+      in
+      Build { place; length = f length; fields = List.map field fields }
   | Build_step step ->
       Build_step
         (match step with
@@ -628,13 +641,15 @@ let rec renamed_in ~from ~into block =
           match p with Placed p -> Placed (placement p) | Checked r -> Checked (region r)
         in
         New_array { placement; length; initial }
-    | Build ({ placement = p; _ } as build) -> Build { build with placement = placement p }
+    | Build ({ place = Made { placement = p; string }; _ } as build) ->
+        Build { build with place = Made { placement = placement p; string } }
     | Build_step (Reserve { placement = p; length }) ->
         Build_step (Reserve { placement = placement p; length })
     | Build_step (Seal { placement = p }) -> Build_step (Seal { placement = placement p })
     | Message_step (Receive { placement = p; message }) ->
         Message_step (Receive { placement = placement p; message })
-    | ( Build_step (Copy _ | Put _)
+    | ( Build { place = Appended_to _; _ }
+      | Build_step (Copy _ | Put _)
       | Message_step (Send _ | Receive_by _ | Instant_after _ | Own_address | Service_address _) ) as computation ->
         computation
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _

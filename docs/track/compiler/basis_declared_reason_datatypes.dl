@@ -2,7 +2,7 @@ item(id: :basis_declared_reason_datatypes, title: "Parse.failure and Buffer.buil
   tag(name: :simplify).
   body(text: """
     compiler/lib/typing/types.ml:660-734 (stamps -1 to -4, parse_reason and its second enumeration at
-    :713, is_made, is_output); compiler/lib/typing/initial.ml:282-333 binds them in Primitive.Buffer and
+    :713, is_made, is_build_error); compiler/lib/typing/initial.ml:282-333 binds them in Primitive.Buffer and
     Primitive.Parse; basis/parse.sml:11-13 and basis/buffer.sml only open them;
     compiler/lib/eval/eval.ml:703-712; compiler/test/smlnj_oracle.ml writes SML datatypes for them
     (c2b51be8); docs/design/07-binary-data.md:185. The compiler has two ways to know a Basis datatype:
@@ -16,7 +16,7 @@ item(id: :basis_declared_reason_datatypes, title: "Parse.failure and Buffer.buil
     basis/parse.sml and datatype buildError = TooLarge | Full in basis/buffer.sml; the parse form's
     typing and the build's result type find them in basis_environment (a Basis without them is one
     internal error at Basis typing); keep only region and writer compiler-made. Removes stamps -3 and
-    -4, the build_error half of is_output and of Mono's refusal, the oracle's writing for these two and
+    -4, is_build_error and its place in Mono's list, the oracle's writing for these two and
     Eval.parse_failure's lookup. Constructor tags follow Basis declaration order, as option's do; when
     the runtime produces reasons, compiler_made_datatype_stamps' point about one generated source for
     the order binds the Basis text to it. Not an owner ask: the owner's 20 December decision chose the

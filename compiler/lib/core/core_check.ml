@@ -645,15 +645,27 @@ let build_fault ~type_of (build : Core_ir.build) =
     | None, Some bits when Core_ir.constant_integer build.length <> Some bits ->
         Some (Printf.sprintf "a length that is not the constant %d of its fields" bits)
     | None, Some bits ->
-        if build.string = Bytes_view && bits mod 8 <> 0 then
+        let whole_bytes, held =
+          match build.place with
+          | Made { string = Bytes_view; placement = _ } -> (true, true)
+          | Made { string = Bits_view; placement = _ } -> (false, true)
+          (* A length no block holds is an outcome of the append. *)
+          | Appended_to _ -> (true, false)
+        in
+        if whole_bytes && bits mod 8 <> 0 then
           Some (Printf.sprintf "a bytes value of %d bits" bits)
-        else if bits > Core_ir.string_bits_max then
+        else if held && bits > Core_ir.string_bits_max then
           Some
             (Printf.sprintf "a value of %d bits, above the limit of %d" bits
                Core_ir.string_bits_max)
         else None
   in
-  match List.find_map field_fault build.fields with
+  let writer_fault =
+    match build.place with
+    | Made _ -> None
+    | Appended_to writer -> of_type "a writer" Core_ir.writer_leaf writer
+  in
+  match writer_fault :: List.map field_fault build.fields |> List.find_map Fun.id with
   | Some _ as fault -> fault
   | None -> length_fault ()
 
@@ -952,10 +964,12 @@ and check_computation cx scope span ~result_types
   | Check_field { operand; at = _; field = _ } ->
       check_scalar cx scope span ~result_types computation [ operand ]
   | Build build -> (
-      check_placement scope span ~what:"the build" build.placement;
+      (match build.place with
+      | Made { placement; string = _ } -> check_placement scope span ~what:"the build" placement
+      | Appended_to _ -> ());
       match build_fault ~type_of:(operand_type cx scope span) build with
       | Some what -> fail Whole_build span what
-      | None -> check_gives span ~result_types Core_ir.view_leaves)
+      | None -> check_gives span ~result_types (Core_ir.build_leaves build.place))
   | Build_step step -> (
       let operands = check_operands cx scope span ~what:"the build step's operands" in
       match step with

@@ -779,9 +779,9 @@ let is_made datatype t =
 let is_region = is_made region_datatype
 let is_token t = is_made token_datatype (reveal t)
 
-let is_output t =
-  let t = reveal t in
-  is_made writer_datatype t || is_made build_error_datatype t
+let is_writer t = is_made writer_datatype (reveal t)
+
+let is_build_error t = is_made build_error_datatype (reveal t)
 
 let is_send_error t = is_made send_error_datatype (reveal t)
 

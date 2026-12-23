@@ -87,10 +87,11 @@ let programs =
       \              | _ => 7\n\
       \  in a * 10 + c end\n";
     program "a length the block can never hold, and one of no byte"
-      [ ends 2 1000 "\x01\x02"; ends 0 1010 "" ]
+      [ ends 2 11000 "\x01\x02"; ends 0 11010 "" ]
       "fun zeros (w : Buffer.writer, n : int) = Buffer.buildInto (w, <<_:pad(n)>>)\n\
        fun main (w : Buffer.writer) =\n\
-      \  code (zeros (w, 1073741824)) * 1000 + code (zeros (w, 0)) * 100\n\
+      \  code (Buffer.buildInto (w, <<_:pad(1073741824)>>)) * 10000\n\
+      \  + code (zeros (w, 1073741824)) * 1000 + code (zeros (w, 0)) * 100\n\
       \  + code (Buffer.buildInto (w, <<258:u16>>)) * 10 + code (zeros (w, 0))\n";
     program "values built, a region and a writer between them"
       [ ends 6 0 "\x00\x05\x00\x05\x00\x06"; ends 5 2 "\x00\x05\x00\x05"; ends 1 1 "" ]

@@ -228,7 +228,7 @@ let with_build ?(defined = [ owner; offset; length ]) ?length string fields =
         i32 (List.fold_left (fun sum field -> sum + bits field) 0 fields)
   in
   let build =
-    Core_ir.build authority ~placement:(Core_ir.heap authority) ~string ~length ~fields
+    Core_ir.build authority ~place:(Made { placement = Core_ir.heap authority; string }) ~length ~fields
   in
   with_f_block 0
     { (f_block 0) with instructions = instruction defined build :: (f_block 0).instructions }
@@ -760,7 +760,7 @@ let second_view () =
 let whole_build bits fields =
   Run
     (instruction (second_view ())
-       (Core_ir.build authority ~placement:heap ~string:Bytes_view ~length:(i32 bits) ~fields))
+       (Core_ir.build authority ~place:(Made { placement = heap; string = Bytes_view }) ~length:(i32 bits) ~fields))
 
 (* A value of no copy, then a build open around [steps]. *)
 let around ?(sealed = heap) steps =

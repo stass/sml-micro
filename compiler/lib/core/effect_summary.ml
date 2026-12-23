@@ -151,11 +151,13 @@ let computation_step layout span (computation : Core_ir.computation) =
       Has [ { kind = array_placed placement; built = Array_object } ]
   | New_zeroed_array { placement; length = _; element = _ } ->
       Has [ { kind = placed placement; built = Array_object } ]
-  | Build { placement; string = _; length = _; fields = _ } ->
+  | Build { place = Made { placement; string = _ }; length = _; fields = _ } ->
       Has [ { kind = placed placement; built = Bit_string_object } ]
   | Build_step (Reserve { placement; length = _ }) ->
       Has [ { kind = placed placement; built = Bit_string_object } ]
-  | Build_step (Copy _ | Put _ | Seal _) -> plain
+  | Build { place = Appended_to _; length = _; fields = _ }
+  | Build_step (Copy _ | Put _ | Seal _) ->
+      plain
   | Message_step (Receive { placement; message }) ->
       received (placed placement) message
   | Message_step (Receive_by { deadline = _; message; given = _ }) ->

@@ -717,7 +717,7 @@ let build_fields : Core_ir.build_field list =
 
 let build ?(length = integer I32 56) ?(fields = build_fields) placement string :
     Core_ir.computation =
-  Core_ir.build authority ~placement ~string ~length ~fields
+  Core_ir.build authority ~place:(Made { placement; string }) ~length ~fields
 
 (* A build with a copy of a view, made twice, between zeros and an
    integer, of a computed length. *)
@@ -753,6 +753,11 @@ let builds () =
       ( build_of_runs (Core_ir.heap authority),
         " / o:1 0:1 l:1 5:1 128:1 0:1 / BUILD@n.0 0, PUT@s3 7, PUTV@s0 0, PUTZ@z.0 0, PUTV@s0 0, \
          PUTZ@s4 0, PUT@s5 2, SEAL 0" );
+      (* An append: a step for each field and two more, its length where its
+         outcome comes, its writer in its own slots. *)
+      ( Core_ir.build authority ~place:(Appended_to (var "to" Core_ir.writer_leaf))
+          ~length:(integer I32 56) ~fields:build_fields,
+        "56:1 / 5:1 / BUILDW to.0, PUT@x.0 3, PUT@s0 3, PUT64@w.0 39, PUT@s0 7, SEAL 0" );
     ]
 
 (* Only a selection's first step may collect; the references among its

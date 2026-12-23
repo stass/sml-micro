@@ -1,0 +1,12 @@
+item(id: :writer_leaf_does_not_borrow, title: "A compiled writer is a plain u64 leaf, so no locality rule sees one kept", severity: :medium) {
+  body(text: """
+    Core_ir.writer_leaf is Integer U64, and Core_type.borrows is false of it, so Locality_facts has no
+    row for a writer. With w : Buffer.writer, `val r = ref w  val f = fn () => Buffer.buildInto (!r,
+    <<1:u8>>)` compiles with no diagnostic, against design 5 (a capability borrows whatever its
+    representation); the evaluator refuses a writer in a ref or an array. No program has a writer
+    before loans, and a number kept past its scope names nothing at run time (Bounds), so no memory is
+    at risk. Settle before a scoped operation gives a program a writer (plan M9b.2a): a leaf of its own in
+    Core_type, which borrows and is laid out as two scalar words; Core_check then also tells a writer
+    from any u64 (code review of compiled appends).
+    """).
+}

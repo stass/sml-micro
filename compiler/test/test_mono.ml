@@ -126,34 +126,15 @@ let entries () =
   check "v" "the entry v is not a function a top-level fun declares";
   check "D" "the entry D is not a function a top-level fun declares"
 
-(* An append to a writer reaches monomorphization typed, and is refused as
-   not compiled, and so is a value of the types of writing to an output
-   block. *)
-let writer_refused () =
-  Alcotest.(check string)
-    "an append"
-    "a writer or a `Buffer.buildError` is not compiled yet; \
-     instantiation path: main.0"
-    (Mono.describe_error
-       (Walk
-          (refusal
-             "fun f (w : Buffer.writer) = Buffer.buildInto (w, <<1:u8>>)\n\
-              fun main () = ignore f\n")));
-  Alcotest.(check string)
-    "a buildError"
-    "a writer or a `Buffer.buildError` is not compiled yet; \
-     instantiation path: main.0"
-    (Mono.describe_error
-       (Walk (refusal "fun main () = ignore Buffer.Full\n")));
-  (* Also behind an abstract type. *)
+(* An append to a writer settles, and so does a value of the types of writing
+   to an output block, also behind an abstract type. *)
+let writer_settles () =
   List.iter
-    (fun text ->
-      Alcotest.(check string)
-        text
-        "a writer or a `Buffer.buildError` is not compiled yet; \
-         instantiation path: main.0"
-        (Mono.describe_error (Walk (refusal text))))
-    [ "structure S :> sig type t val e : t option end = struct type t = \
+    (fun text -> ignore (settled_exn text))
+    [ "fun f (w : Buffer.writer) = Buffer.buildInto (w, <<1:u8>>)\n\
+       fun main () = ignore f\n";
+      "fun main () = ignore Buffer.Full\n";
+      "structure S :> sig type t val e : t option end = struct type t = \
        Buffer.writer val e = NONE end\nfun main () = ignore S.e\n";
       "structure S :> sig type t val x : t end = struct type t = \
        Buffer.buildError val x = Buffer.Full end\nfun main () = ignore S.x\n" ]
@@ -748,9 +729,7 @@ let unsupported () =
     ~line:1 ~column:50
     "a polymorphic value used inside a nested function or loop its val \
      does not stand in is not compiled yet; instantiation path: main.0";
-  check_refusal "fun any () = any ()\nfun main () = (any () : Buffer.writer)\n" ~line:2
-    ~column:16
-    "a writer or a `Buffer.buildError` is not compiled yet; instantiation path: main.0"
+  ignore (settled_exn "fun any () = any ()\nfun main () = (any () : Buffer.writer)\n")
 
 (* A type whose boxed representation would exceed 256 payload words is
    rejected at compile time, at the datatype's
@@ -889,7 +868,7 @@ let () =
         [
           Alcotest.test_case "entries" `Quick entries;
           Alcotest.test_case "entry before walk" `Quick entry_before_walk;
-          Alcotest.test_case "writer refused" `Quick writer_refused;
+          Alcotest.test_case "writer settles" `Quick writer_settles;
           Alcotest.test_case "reached from entries" `Quick reached_from_entries;
           Alcotest.test_case "basis by use" `Quick basis_by_use;
         ] );

@@ -1166,7 +1166,7 @@ let rec lower_exp ?name:written cx builder (exp : Typed_tree.exp) :
    later pass can part. *)
 and lower_build ~name cx builder (exp : Typed_tree.exp)
     (destination : _ Build_form.destination) segments =
-  let placement, (string : Core_ir.view_type) =
+  let (place : Core_ir.build_place) =
     let placed_in region =
       (* A region has no leaves: the build goes to the innermost region,
          the only one typing lets it name. *)
@@ -1174,10 +1174,13 @@ and lower_build ~name cx builder (exp : Typed_tree.exp)
       Core_ir.in_region cx.state.authority (innermost cx exp.span)
     in
     match destination with
-    | Bytes_in region -> (placed_in region, Bytes_view)
-    | Bits_in region -> (placed_in region, Bits_view)
-    | Bytes_heap -> (Core_ir.heap cx.state.authority, Bytes_view)
-    | Writer _ -> Internal_error.at exp.span "an append, which monomorphization refuses"
+    | Bytes_in region -> Made { placement = placed_in region; string = Bytes_view }
+    | Bits_in region -> Made { placement = placed_in region; string = Bits_view }
+    | Bytes_heap -> Made { placement = Core_ir.heap cx.state.authority; string = Bytes_view }
+    | Writer writer -> (
+        match lower_exp cx builder writer with
+        | [ writer ] -> Appended_to writer
+        | [] | _ :: _ :: _ -> Internal_error.at writer.span "a writer that is not one leaf")
   in
   let fields =
     List.rev
@@ -1187,8 +1190,22 @@ and lower_build ~name cx builder (exp : Typed_tree.exp)
   in
   let checks, length, fields = Build_plan.plan cx.state.names ~span:exp.span fields in
   List.iter (emit builder) checks;
-  define cx builder name exp.span Core_ir.view_leaves
-    (Core_ir.build cx.state.authority ~placement ~string ~length ~fields)
+  let build = Core_ir.build cx.state.authority ~place ~length ~fields in
+  match place with
+  | Made _ -> define cx builder name exp.span Core_ir.view_leaves build
+  | Appended_to _ -> (
+      match define cx builder "appended" exp.span Core_ir.append_leaves build with
+      | [ outcome ] ->
+          let refusal : Isa.append_outcome -> Constructor.t option = function
+            | Append_outcome_committed -> None
+            | Append_outcome_too_large -> Some (Eval.build_error_constructor exp.span Too_large)
+            | Append_outcome_full -> Some (Eval.build_error_constructor exp.span Full)
+          in
+          outcome_result ~name cx builder exp (leaves cx exp.span exp.ty) outcome
+            (List.map
+               (fun gave -> ((Isa.append_outcome_info gave).number, refusal gave))
+               Isa.append_outcome_list)
+      | [] | _ :: _ :: _ -> Internal_error.at exp.span "an append that gives no outcome")
 
 (* The field [segment] of a build, its operand and then its size
    evaluated.  An integer operand is of the type typing gives the field's
@@ -1822,7 +1839,16 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
         one_leaf cx builder "outcome" exp.span (Integer U32)
           (Core_ir.send cx.state.authority ~destination ~message ~value)
       in
-      send_result ~name cx builder exp result outcome
+      let refusal : Isa.send_outcome -> Constructor.t option = function
+        | Send_outcome_sent -> None
+        | Send_outcome_full -> Some (Eval.send_error_constructor exp.span Full)
+        | Send_outcome_closed -> Some (Eval.send_error_constructor exp.span Closed)
+        | Send_outcome_too_large -> Some (Eval.send_error_constructor exp.span Too_large)
+      in
+      outcome_result ~name cx builder exp result outcome
+        (List.map
+           (fun gave -> ((Isa.send_outcome_info gave).number, refusal gave))
+           Isa.send_outcome_list)
   | Receive, [] ->
       lower_receive ~name cx builder exp result primitive ~arg_ty (Core_ir.heap cx.state.authority)
   | Receive_in, [] ->
@@ -1886,8 +1912,9 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       in
       List.iter (emit builder) checks;
       define cx builder name exp.span result
-        (Core_ir.build cx.state.authority ~placement:(Core_ir.heap cx.state.authority)
-          ~string:Bytes_view ~length ~fields)
+        (Core_ir.build cx.state.authority
+           ~place:(Made { placement = Core_ir.heap cx.state.authority; string = Bytes_view })
+           ~length ~fields)
   | Bytes_limit, [] -> [ integer_constant I32 (Exact.of_int (Core_ir.string_bits_max / 8)) ]
   | Bytes_reserve, [ length ] ->
       reserve cx builder exp.span (Core_ir.heap cx.state.authority) length
@@ -2010,41 +2037,39 @@ and lower_receive_by ~name cx builder (exp : Typed_tree.exp) result primitive ~a
                          construction ~name ~placed:(Core_ir.heap cx.state.authority) cx builder
                            span result some payload) ] }))
 
-(* The [result] of a send, of type [exp.ty], from the number of its [outcome]. *)
-and send_result ~name cx builder (exp : Typed_tree.exp) result outcome =
+(* The [result] of a send or an append, of type [exp.ty], from the number of its
+   [outcome]: [outcomes] gives each number its step writes the constructor of
+   the error it stands for, or none for a success. *)
+and outcome_result ~name cx builder (exp : Typed_tree.exp) result outcome outcomes =
   let error_ty =
     match Types.revealed_view exp.ty with
     | Constructed { args = [ _; error ]; _ } -> error
     | Constructed _ | Variable _ | Tuple _ | Record _ | Function _ ->
-        Internal_error.at exp.span "a send that gives no result"
+        Internal_error.at exp.span "an outcome that is no result"
   in
-  let give builder con payload =
+  let given refusal builder =
+    let con, payload =
+      match refusal with
+      | None -> (Constructor.ok, [])
+      | Some con ->
+          (Constructor.err, [ Core_ir.Constant (nullary_constant cx exp.span error_ty con) ])
+    in
     construct ~name ~placed:(Core_ir.heap cx.state.authority) cx builder exp.span exp.ty con payload
   in
-  let refused builder refusal =
-    let con = Eval.send_error_constructor exp.span refusal in
-    give builder Constructor.err [ Constant (nullary_constant cx exp.span error_ty con) ]
-  in
-  let given (outcome : Isa.send_outcome) builder =
-    match outcome with
-    | Send_outcome_sent -> give builder Constructor.ok []
-    | Send_outcome_full -> refused builder Full
-    | Send_outcome_closed -> refused builder Closed
-    | Send_outcome_too_large -> refused builder Too_large
-  in
   (* The step writes one of the outcomes, so the last needs no test. *)
-  let rec rules : Isa.send_outcome list -> Core_ir.rule list = function
+  let rec rules : _ -> Core_ir.rule list = function
     | [] -> []
-    | [ last ] -> [ { guard = None; patterns = [ Pat_wildcard ]; body = block (given last) } ]
-    | one :: rest ->
-        let value = Exact.of_int (Isa.send_outcome_info one).number in
+    | [ (_, last) ] ->
+        [ { guard = None; patterns = [ Pat_wildcard ]; body = block (given last) } ]
+    | (number, one) :: rest ->
+        let value = Exact.of_int number in
         { guard = None;
           patterns = [ Pat_constant (Integer { integer = U32; value }) ];
           body = block (given one) }
         :: rules rest
   in
   define cx builder name exp.span result
-    (Match { subjects = [ outcome ]; rules = rules Isa.send_outcome_list })
+    (Match { subjects = [ outcome ]; rules = rules outcomes })
 
 (* [x] at the option of [into] (SMLMicro's conversion naming rule): the
    bounds of [into] that a value of [from] can pass, tested, then [SOME]

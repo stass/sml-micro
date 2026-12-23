@@ -63,15 +63,16 @@ type switch_search = Search_tree | Compare_chain
 type block_order = Tests_last | Chained | Ssa_order
 
 (* A place in a function's code: the start of a block, of the stub of a
-   switch edge, or of the upper half of a run of a switch's search, the
-   last two numbered in the order they are made. *)
-type label = Block of int | Stub of int | Upper of int
+   switch edge, of the upper half of a run of a switch's search, or past the
+   steps of a computation that may be refused, the last three numbered in the
+   order they are made. *)
+type label = Block of int | Stub of int | Upper of int | Past of int
 
 let compare_label a b =
-  let rank = function Block _ -> 0 | Stub _ -> 1 | Upper _ -> 2 in
+  let rank = function Block _ -> 0 | Stub _ -> 1 | Upper _ -> 2 | Past _ -> 3 in
   match (a, b) with
-  | Block a, Block b | Stub a, Stub b | Upper a, Upper b -> Int.compare a b
-  | (Block _ | Stub _ | Upper _), _ -> Int.compare (rank a) (rank b)
+  | Block a, Block b | Stub a, Stub b | Upper a, Upper b | Past a, Past b -> Int.compare a b
+  | (Block _ | Stub _ | Upper _ | Past _), _ -> Int.compare (rank a) (rank b)
 
 module Label_map = Map.Make (struct
   type t = label
@@ -90,7 +91,8 @@ type item =
   | Branch of { opcode : Isa.opcode; a : int; b : int; target : label }
       (** a conditional branch: [JNZ] on slot [a], whose [b] is 0, or a
           compare-and-branch instruction of slot [a] with [b], a slot or
-          the number it holds *)
+          the number it holds; or [BUILDW] of the count in slot [a] and the
+          writer in slot [b], which goes to [target] where it is refused *)
   | Place of label
   | Root_map of { slots : int list; record : int option }
       (** the reference slots live on entry to the instruction that
@@ -121,7 +123,7 @@ type edge = { target : int; moves : Slots_ir.move list; loads : Instruction.t li
    writer of [items] and takes it, so no item can be written without a
    source location.  The writers below the instruction and the terminator
    take [~at] from their caller; those two, and each switch, take it from
-   what they write.  [uppers] counts the [Upper] labels made.  [wraps]
+   what they write.  [uppers] counts the [Upper] labels made and [pasts] the [Past] ones.  [wraps]
    is the function this one wraps, for a value wrapper
    (Core_name.wrapped), whose direct tail call to it, where one survives,
    is a wrapper's bounce.  [constructor_of] gives a constant object's
@@ -137,6 +139,7 @@ type cx = {
   mutable items : (Place.t * item) list;
   mutable stubs : (int * Place.t * edge) list;
   mutable uppers : int;
+  mutable pasts : int;
   wraps : Core_name.func option;
 }
 
@@ -350,8 +353,8 @@ let destination (operation : Ssa_ir.operation) :
       | New_zeroed_array { placement; _ } ) ->
       Some (Core_ir.placed placement, Of_shape)
   | Compute (New_array { placement; _ }) -> Some (placement, Of_shape)
-  | Compute (Build build) ->
-      Some (Core_ir.placed build.placement, Of_build (Core_ir.build_object_bytes build))
+  | Compute (Build ({ place = Made { placement; string = _ }; _ } as build)) ->
+      Some (Core_ir.placed placement, Of_build (Core_ir.build_object_bytes build))
   | Compute (Build_step (Reserve { placement; length = _ })) ->
       Some (Core_ir.placed placement, Of_build None)
   | Compute
@@ -359,6 +362,7 @@ let destination (operation : Ssa_ir.operation) :
       | Call_with_environment _ | Call_value _ | Read_ref _ | Write_ref _
       | Freeze _ | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _
+      | Build { place = Appended_to _; _ }
       | Build_step (Copy _ | Put _ | Seal _)
       | Message_step _ | Match _ | Decide _ | Region_block _ )
   | Load_field _ | Enter_region _ | Leave_region _ ->
@@ -403,10 +407,17 @@ let allocation_site cx ~at (operation : Ssa_ir.operation)
   in
   { destination; bytes }
 
+(* The label past the steps of one computation. *)
+let new_past cx =
+  let label = Past cx.pasts in
+  cx.pasts <- cx.pasts + 1;
+  label
+
 (* A computation: the reservation placed before it, if any (that of the
    group of allocations it opens; see [grouped]), its moves, then its
-   steps.  A reservation is a collection point, and so is
-   a step whose opcode the instruction table marks as one; each gets its
+   steps, one that is refused going on past them all.  A reservation is a
+   collection point, and so is a step whose opcode the instruction table marks
+   as one; each gets its
    root map right before it, so the map lands at its PC.  A closure's
    creation also puts its site marker before its steps, which lands on
    its allocation, and each allocating step gets its allocation site
@@ -457,6 +468,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
           | Decide _ | Region_block _ )
       | Load_field _ | Enter_region _ | Leave_region _ ->
           ());
+      let past = lazy (new_past cx) in
       List.iter
         (fun (step : Select.step) ->
           step_map step;
@@ -466,8 +478,19 @@ let compute cx (instruction : Ssa_ir.instruction) selection
                  (Allocation
                     (allocation_site cx ~at instruction.operation ~shape
                        step.opcode)));
-          write_step cx ~at ~result ~scratch ~shape ~message step)
+          match (Isa.opcode_info step.opcode).flow with
+          | Flow_refusal ->
+              put cx ~at
+                (Branch
+                   { opcode = step.opcode;
+                     a = second_slot cx ~result ~scratch step.a;
+                     b = second_slot cx ~result ~scratch step.second;
+                     target = Lazy.force past })
+          | Flow_seq | Flow_cond | Flow_jump | Flow_end | Flow_pause | Flow_return | Flow_call
+          | Flow_tail ->
+              write_step cx ~at ~result ~scratch ~shape ~message step)
         steps;
+      if Lazy.is_val past then put cx ~at (Place (Lazy.force past));
       List.iter (write_field cx ~at ~result ~scratch) fields
   | By_convention ->
       Internal_error.at (Place.span instruction.place)
@@ -1316,7 +1339,7 @@ let reserve_limit = (Instruction.range Constant).high
    balance effect the instruction table gives each opcode it emits: a
    call's CALL or CALLC ends it; a computation ends it when one of its
    steps or field instructions does (a heap allocation of computed size,
-   or a step that does not fall through), and takes from it when one
+   a step that does not fall through or one that may be refused), and takes from it when one
    takes, which is exactly when slot assignment gave it a reservation, of
    the words that step takes.  Its moves (MOV, LI, LIH) pass it on.  A
    computation whose effects and reservation disagree is an internal
@@ -1346,7 +1369,15 @@ let role cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) :
                   | Load _ -> Isa_types.Opcode_ldf
                   | Store _ -> Isa_types.Opcode_stf)
                 fields
-            |> List.map (fun opcode -> (Isa.opcode_info opcode).balance_effect)
+            |> List.map (fun opcode ->
+                   let info = Isa.opcode_info opcode in
+                   match info.flow with
+                   (* Its edge lands past the computation's steps, and the
+                      verifier counts nothing reserved where an edge lands. *)
+                   | Flow_refusal -> Isa_types.Ends
+                   | Flow_seq | Flow_cond | Flow_jump | Flow_end | Flow_pause | Flow_return
+                   | Flow_call | Flow_tail ->
+                       info.balance_effect)
         | By_convention -> []
       in
       let has action = List.mem action effects in
@@ -1444,6 +1475,7 @@ let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of
       items = [];
       stubs = [];
       uppers = 0;
+      pasts = 0;
       wraps = Core_name.wrapped func.name;
     }
   in
@@ -1530,7 +1562,7 @@ let add_place buffer place =
   List.iter (fun link -> add_span buffer (Place.span link)) chain
 
 let add_label buffer label =
-  let letter, n = match label with Block n -> ('b', n) | Stub n -> ('s', n) | Upper n -> ('u', n) in
+  let letter, n = match label with Block n -> ('b', n) | Stub n -> ('s', n) | Upper n -> ('u', n) | Past n -> ('e', n) in
   Buffer.add_char buffer letter;
   add_number buffer n
 

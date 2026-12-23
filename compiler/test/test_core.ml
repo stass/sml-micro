@@ -1994,11 +1994,19 @@ let window_refusals =
     refused "a build field wider than its value"
       (window_program
          ~load:
-           (Core_ir.build authority ~placement:(Core_ir.heap authority) ~string:Bits_view
+           (Core_ir.build authority ~place:(Made { placement = Core_ir.heap authority; string = Bits_view })
               ~length:(Constant (Integer { integer = I32; value = Exact.of_int 33 }))
               ~fields:[ Integer_bits { value = Var window_offset; width = 33 } ])
          ())
       (Whole_build, 31, "a field of 33 bits of a value of type int");
+    refused "an append to what is no writer"
+      (window_program
+         ~load:
+           (Core_ir.build authority ~place:(Appended_to (Var window_offset))
+              ~length:(Constant (Integer { integer = I32; value = Exact.of_int 8 }))
+              ~fields:[ Integer_bits { value = Var window_offset; width = 8 } ])
+         ())
+      (Whole_build, 31, "a writer of type int where u64 is expected");
     refused "a check of a field of 65 bits"
       (window_program
          ~load:

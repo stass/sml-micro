@@ -608,10 +608,12 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
   | Integer_operation _ | Convert _ | Load_window _ | Reverse_bytes _ | Check_field _ ->
       check_scalar cx scope span instruction computation
   | Build build ->
-      check_placement scope span build.placement;
+      (match build.place with
+      | Made { placement; string = _ } -> check_placement scope span placement
+      | Appended_to _ -> ());
       (match Core_check.build_fault ~type_of:(operand_type cx scope span) build with
       | Some what -> fail Whole_build span what
-      | None -> check_gives span ~defined:instruction.defined Core_ir.view_leaves)
+      | None -> check_gives span ~defined:instruction.defined (Core_ir.build_leaves build.place))
   | Build_step step -> (
       let operands = leaves cx scope span ~what:"the build step's operands" in
       match step with

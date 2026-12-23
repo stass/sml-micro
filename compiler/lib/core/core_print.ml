@@ -298,16 +298,20 @@ let leaf_text cx (computation : Core_ir.computation) =
       Printf.sprintf "check@%s %s %s" (Types.integer_name at)
         (integer_field_text ~signed:field.signed ~width:field.bits)
         (operand_text cx operand)
-  | Build { placement; string; length; fields } ->
+  | Build { place; length; fields } ->
       let field : Core_ir.build_field -> string = function
         | Integer_bits { value; width } -> Printf.sprintf "%s:%d" (operand_text cx value) width
         | Copied { owner; offset; length } ->
             Printf.sprintf "view %s" (operands_text cx [ owner; offset; length ])
         | Zeros count -> "zeros " ^ operand_text cx count
       in
-      let name = match string with Bytes_view -> "build bytes" | Bits_view -> "build bits" in
-      let name = Printf.sprintf "%s of %s" name (operand_text cx length) in
-      placed (applied name (List.map field fields)) placement
+      let built name =
+        applied (Printf.sprintf "%s of %s" name (operand_text cx length)) (List.map field fields)
+      in
+      (match place with
+      | Made { placement; string = Bytes_view } -> placed (built "build bytes") placement
+      | Made { placement; string = Bits_view } -> placed (built "build bits") placement
+      | Appended_to writer -> built (Printf.sprintf "append to %s" (operand_text cx writer)))
   | Build_step (Reserve { placement; length }) ->
       placed (applied "reserve" [ operand_text cx length ]) placement
   | Build_step (Copy { owner; offset; length }) ->

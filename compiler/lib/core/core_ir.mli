@@ -228,14 +228,21 @@ type build_field =
       (** the bits of the view of these three leaves ([view_leaves]) *)
   | Zeros of operand  (** as many zeros as this [int] counts *)
 
-(** A build, with the value it makes at [placement]: its fields' bits in
-    order, [bytes] or [bits] as [string] says.  [length], an [int], is the
-    bits its fields write, which the checks before the build have summed.
-    In the runtime a build of another length faults with Bounds, so a
-    wrong one never makes a value. *)
+(** Where the bits of a build go. *)
+type build_place =
+  | Made of { placement : placement; string : view_type }
+      (** into a value of its own at [placement], [bytes] or [bits] as
+          [string] says *)
+  | Appended_to of operand
+      (** behind the bytes that this writer ([writer_leaf]) counts, whole
+          bytes, or nowhere where its block has no room for them all *)
+
+(** A build: its fields' bits in order, put at [place].  [length], an [int],
+    is the bits its fields write, which the checks before the build have
+    summed.  In the runtime a build of another length faults with Bounds, so
+    a wrong one never makes a value and never moves a writer's count. *)
 type build = private {
-  placement : placement;
-  string : view_type;
+  place : build_place;
   length : operand;
   fields : build_field list;
 }
@@ -457,8 +464,10 @@ type computation =
           defines no leaf *)
   | Build of build
       (** the reserve, the write of each field and the seal of a build, one
-          computation: nothing has a place between them.  It defines a
-          view's leaves ([view_leaves]), and in the runtime faults with
+          computation: nothing has a place between them.  It defines
+          [build_leaves] of its place: the view of the value made, or the
+          outcome of an append, which is a value where the block has no
+          room.  In the runtime a value made faults with
           Bounds where a [bytes] value is no whole bytes, with
           ObjectTooLarge where its length is above the limit of a string,
           and with RegionLimit or HeapLimit where its placement has no room
@@ -800,8 +809,7 @@ val new_zeroed_array :
 
 val build :
   Core_name.authority ->
-  placement:placement ->
-  string:view_type ->
+  place:build_place ->
   length:operand ->
   fields:build_field list ->
   computation
@@ -843,8 +851,19 @@ val message_step_operands : message_step -> operand list
     length. *)
 val view_leaves : Core_type.leaf list
 
-(** The operands of a build in order, its length first and then those of
-    each field. *)
+(** The leaf of a writer: the number its opening took, which names it only to
+    the process that has it open. *)
+val writer_leaf : Core_type.leaf
+
+(** The one leaf an append defines: the number of its outcome
+    ([Isa.append_outcome]). *)
+val append_leaves : Core_type.leaf list
+
+(** What a build that goes to this place defines. *)
+val build_leaves : build_place -> Core_type.leaf list
+
+(** The operands of a build in order: the writer it appends to, if it does,
+    its length and then those of each field. *)
 val build_operands : build -> operand list
 
 (** The operands of a step of a build, in order. *)
@@ -854,8 +873,8 @@ val build_step_operands : build_step -> operand list
     [int] holds it. *)
 val constant_integer : operand -> int option
 
-(** The bytes of the object a build makes, its header included, where its
-    length is a constant that a string can have. *)
+(** The bytes of the object that a build makes a value in, its header
+    included, where its length is a constant that a string can have. *)
 val build_object_bytes : build -> int option
 
 (** The most bits a byte string or a bit string holds. *)

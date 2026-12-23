@@ -157,13 +157,14 @@ let reference_offsets layout var =
        (Layout.words layout (Core_name.var_type var)))
 
 (* The words an instruction writes from its result's first slot: the result's
-   own, or, where it is all that is [defined], the words of its selection's
-   parts placed there when more (a comparison of two 64-bit values writes
-   two).  The parts of several results lie within the run of them all. *)
+   own, or, where it is all that is [defined], those its selection writes
+   there when more (a comparison of two 64-bit values places two, the seal of
+   an append writes three).  What is written of several results lies within
+   the run of them all. *)
 let written_width layout (selection : Select.selection) ~defined result =
   let own = width layout result in
   match (selection, defined) with
-  | Selected selection, [ _ ] -> max own (Select.placed selection)
+  | Selected selection, [ _ ] -> max own (Select.written selection)
   | Selected _, ([] | _ :: _ :: _) | By_convention, _ -> own
 
 (* Words of values and operands *)
@@ -1147,8 +1148,9 @@ let terminator_slots cx label : Slots_ir.terminator =
 (* The frame *)
 
 (* The frame size: one above the highest slot a value, a move, a record,
-   a span or scratch words name, and at least one. *)
-let frame layout (values : Slots_ir.value list) (blocks : Slots_ir.block list) =
+   a span or scratch words name or a step of [code] writes, and at least one. *)
+let frame layout (values : Slots_ir.value list) (code : Ssa_ir.block array)
+    (blocks : Slots_ir.block list) =
   let top = ref 1 in
   let reach slots = top := max !top slots in
   let reach_scratch (scratch : Slots_ir.scratch option) =
@@ -1166,10 +1168,25 @@ let frame layout (values : Slots_ir.value list) (blocks : Slots_ir.block list) =
   List.iter
     (fun ({ var; first } : Slots_ir.value) -> reach (first + width layout var))
     values;
-  List.iter
-    (fun (block : Slots_ir.block) ->
-      List.iter
-        (fun (instruction : Slots_ir.instruction) ->
+  let firsts =
+    List.fold_left
+      (fun firsts ({ var; first } : Slots_ir.value) -> Var_map.add var first firsts)
+      Var_map.empty values
+  in
+  let reach_written (instruction : Ssa_ir.instruction) selection =
+    List.iter
+      (fun result ->
+        Option.iter
+          (fun first ->
+            reach (first + written_width layout selection ~defined:instruction.defined result))
+          (Var_map.find_opt result firsts))
+      instruction.defined
+  in
+  List.iteri
+    (fun label (block : Slots_ir.block) ->
+      List.iter2
+        (fun (computed : Ssa_ir.instruction) (instruction : Slots_ir.instruction) ->
+          reach_written computed (Select.assigned layout computed.operation instruction);
           match instruction with
           | Compute { moves; scratch; _ } ->
               reach_scratch scratch;
@@ -1177,7 +1194,7 @@ let frame layout (values : Slots_ir.value list) (blocks : Slots_ir.block list) =
           | Call { record; moves; _ } ->
               reach (record + 1);
               reach_moves moves)
-        block.instructions;
+        code.(label).instructions block.instructions;
       match block.terminator with
       | Jump { moves } -> reach_moves moves
       | Return { first; words; moves } | Tail_call { first; words; moves } ->
@@ -1366,7 +1383,7 @@ let assign_function coalescing branches additions elements layout ~constructor_o
   let values = List.rev cx.placed in
   {
     name = func.name;
-    frame = frame layout values assigned;
+    frame = frame layout values blocks assigned;
     values;
     blocks = assigned;
   }

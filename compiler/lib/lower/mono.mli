@@ -39,7 +39,6 @@ type entry_error = { entry_name : string; refusal : entry_refusal }
 
 (** What the core IR cannot hold yet; each joins with its feature. *)
 type unsupported =
-  | Writers  (** a writer, an append to one or a [Buffer.buildError] *)
   | Time_operation of string
       (** an operation on the clock or on registrations, as a program calls it *)
   | Captured_polymorphic_value
@@ -87,8 +86,8 @@ type walk_error = { reason : reason; span : Span.t; path : step list }
 type error = Entry of entry_error | Walk of walk_error
 
 (** [build_refusal span destination segments]: why the build at [span] is
-    refused, and where, if it is: it appends to a writer, or its length is
-    static and above what a string holds. *)
+    refused, and where, if it is: it makes a value whose length is static
+    and above what a string holds. *)
 val build_refusal :
   Span.t ->
   'exp Build_form.destination ->

@@ -467,6 +467,17 @@ let in_frame fx what first count =
     failf fx Frame_bound "%s at slot %d over %d slots lies outside the frame of %d"
       what first count fx.frame
 
+(* The words an instruction writes for [result]: from its first slot, as
+   many as Slots.written_width says. *)
+let written_run fx (instruction : Ssa_ir.instruction) slots result =
+  Option.map
+    (fun first ->
+      ( first,
+        Slots.written_width fx.layout
+          (Select.assigned fx.layout instruction.operation slots)
+          ~defined:instruction.defined result ))
+    (Var_map.find_opt result fx.first)
+
 let frame_bound fx (values : Slots_ir.value list) =
   if fx.frame < 1 || fx.frame > Slots.max_frame then
     failf fx Frame_bound "a frame of %d slots" fx.frame;
@@ -482,6 +493,12 @@ let frame_bound fx (values : Slots_ir.value list) =
       | Constant_word _ -> ())
     (all_moves fx);
   iter_instructions fx (fun _ _ instruction (slots : Slots_ir.instruction) ->
+      List.iter
+        (fun result ->
+          Option.iter
+            (fun (first, words) -> in_frame fx "the words a step writes" first words)
+            (written_run fx instruction slots result))
+        instruction.defined;
       match (slots, call_parts instruction.operation) with
       | Call { record; _ }, Some arguments ->
           let window =
@@ -546,18 +563,10 @@ let disjoint_words fx invariant what defined defined_words live =
 let disjoint fx invariant what defined live =
   disjoint_words fx invariant what defined (words fx defined) live
 
-(* The words an instruction writes for [result]: from its first slot, as
-   many as Slots.written_width says. *)
-let written fx (instruction : Ssa_ir.instruction) slots result =
-  match Var_map.find_opt result fx.first with
+let written fx instruction slots result =
+  match written_run fx instruction slots result with
   | None -> Int_set.empty
-  | Some first ->
-      Int_set.of_list
-        (List.init
-           (Slots.written_width fx.layout
-              (Select.assigned fx.layout instruction.operation slots)
-              ~defined:instruction.defined result)
-           (fun offset -> first + offset))
+  | Some (first, words) -> Int_set.of_list (List.init words (fun offset -> first + offset))
 
 (* The words of an instruction's scratch run that hold already what its
    steps read there: they are not written, as long as the steps only read
