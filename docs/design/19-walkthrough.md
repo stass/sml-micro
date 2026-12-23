@@ -1,57 +1,53 @@
 # 19 Walkthrough · receive to report
 
-The parser process of the sensor app keeps one piece of state, a drop counter. The driver owns the receive ring and announces frames with a message. `Rx.take` hands the next frame to a non-retaining callback as a loan. The callback matches the frame in place and sends a three-field summary along a route to the reporting app.
+The parser process of the sensor app keeps one piece of state, a drop counter. The driver owns the bytes it receives and announces them with a message. `Stream.take` lends the bytes received and not yet used to a non-retaining callback, which returns how many it used. The callback parses one frame in place and sends a three-field summary along a route to the reporting app.
 
 ```sml
-datatype msg    = FrameReady | Stop
+datatype msg    = Arrived | Stop
 datatype report = Summary of {flags : u8, t : i16, peak : u32}
-datatype status = Accepted | Dropped | Invalid
 
-(* val Rx.notify : rx * msg mailbox * msg -> u32
-   val Rx.take   : rx * local (local bytes -> status) -> status option *)
+(* val Stream.watch : Stream.reader * msg mailbox * msg -> Process.token
+   val Stream.take  : Stream.reader * local (local bytes -> int)
+                      -> (int, Stream.takeError) result *)
 
+(* The bytes used: a frame, one byte of noise, or none of a frame that
+   is incomplete and can still fit. *)
 @noheap @nosuspend
-fun consume (frame, out) =
-  case frame of
+fun consume (input, out, room, drops) =
+  parse input with
     <<0xA7:u8, 1:u3, flags:u5, n:u16be, t:i16le,
-      data:bytes(n max 512)>> =>
+      data:bytes(n max 512)>> of
+    Done bits =>
       region r limit 128 in
         let
           val bins = Array.newIn (r, 16, 0w0 : u32)
           val _ = Histogram.fill (bins, data)
           val peak = Histogram.maximum bins
-        in
-          case Service.send (out, Summary {flags = flags, t = t, peak = peak}) of
-            Ok () => Accepted
-          | Err _ => Dropped
-        end
+          val _ =
+            case Service.send (out, Summary {flags = flags, t = t, peak = peak}) of
+              Ok () => ()
+            | Err _ => Counter.record drops 0w1
+        in bits div 8 end
       end
-  | _ => Invalid
+  | Need k => if (k + 7) div 8 <= room - Bytes.length input then 0 else 1
+  | Bad (_, _) => 1
 
 @noheap
-fun loop (self, rx, out, drops) =
+fun loop (self, rx, out, room, drops) =
   case Process.receive self of
     Stop => ()
-  | FrameReady =>
-      let
-        val taken =
-          region r limit 192 in
-            Rx.take (rx, (fn frame => consume (frame, out)) at r)
-          end
-        val _ = case taken of
-            SOME Accepted => ()
-          | SOME _ => Counter.record drops 0w1
-          | NONE => ()
-      in loop (self, rx, out, drops) end
+  | Arrived =>
+      ( region r limit 192 in
+          ignore (Stream.take (rx,
+            (fn input => consume (input, out, room, drops)) at r))
+        end
+      ; loop (self, rx, out, room, drops) )
 
-fun main ((), self) =
-  let
-    val rx = Board.sensorRx
-    val _ = Rx.notify (rx, self, FrameReady)
-  in loop (self, rx, Routes.samples, Counter.create ()) end
+fun main ({rx : Stream.reader}, self) =
+  ( Stream.watch (rx, self, Arrived)
+  ; loop (self, rx, Routes.samples, Stream.room rx, Counter.create ()) )
 ```
 
-The types carry the protocol. The callback parameter of `Rx.take` is `local`, so the closure may live in a region, and the frame it receives is `local`, so it cannot be kept. `msg` and `status` are enums, `report` and `status option` are flat sums, and `send` returns a flat sum, so none of them allocates. The outer limit of 192 bytes covers the 12-byte closure and the nested 128-byte region of `consume`, because a nested region is bounded by its parent's ceiling. `Rx.take` is a scoped import (section 13): the VM runs the callback itself, inside the region that the loan opens. The notification is level-triggered: if another frame is ready when `Rx.take` returns, `FrameReady` becomes pending again.
+The types carry the protocol. The process is handed its reader in the record its entry takes (section 13). The callback parameter of `Stream.take` is `local`, so the closure may live in a region, and the bytes it receives are `local`, so they cannot be kept. `msg` is an enum, `report` is a flat sum, and `send` and `take` return flat sums, so none of them allocates. The outer limit of 192 bytes covers the closure and the nested 128-byte region of `consume`, because a nested region is bounded by its parent's ceiling. `Stream.take` is a scoped call (section 13): the VM runs the callback itself, inside the region that the scope opens. `Need` is held to the transport's bound, which `Stream.room` gives (section 7, "Fragmented input"): a frame that is incomplete and still fits uses nothing and is lent again with the bytes that follow. One message handles one frame, and the watch owes another delivery whenever a take used something and usable input remains.
 
-**Resource trace.** The process waits in `receive` with no region open and no loan. A frame arrives. The interrupt handler writes the completion and rings the doorbell, and the driver adapter fires the registration, which makes `FrameReady` pending. The process becomes ready and receives the message into a slot. It opens a region and places the 12-byte closure in it. `Rx.take` opens the loan's own region above that, with the loan descriptor in it, and calls the closure. The callback matches the frame in place, opens a third region, reserves 68 bytes for the histogram and increments 16 bins. If the process is paused, the loop index and region marks stay with it and other processes run. On resume it encodes the 7-byte summary into the reporter's mailbox in one step and leaves the histogram region. Returning from the callback leaves the loan's region and returns the buffer. Then the outer region is left. A full mailbox counts a drop without holding the input block. `loop` calls itself outside any region, so the call is a proper tail call and the frame stack does not grow. In steady state this path allocates zero collected bytes per frame. `@noheap` makes that a build-time fact, and the high-water marks confirm it at run time.
-
+**Resource trace.** The process waits in `receive` with no region open and no scope. A frame arrives. The driver publishes its bytes, sets its ready flag and wakes the host loop; at its next observation the engine clears the flag and makes `Arrived` pending. The process becomes ready and receives the message into a slot. It opens a region and places the closure in it. `Stream.take` opens the scope's own region above that, with the descriptor in it, and calls the closure. The callback parses the frame in place, opens a third region, reserves 68 bytes for the histogram and increments 16 bins. If the process is paused, the loop index and region marks stay with it and other processes run. On resume it encodes the 7-byte summary into the reporter's mailbox in one step and leaves the histogram region. The closing instruction hands the driver the count used and leaves the scope's region. Then the outer region is left. A full mailbox counts a drop, and the frame is used all the same, so the driver's room is not held for it. `loop` calls itself outside any region, so the call is a proper tail call and the frame stack does not grow. In steady state this path allocates zero collected bytes per frame. `@noheap` makes that a build-time fact, and the high-water marks confirm it at run time.

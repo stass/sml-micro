@@ -23,7 +23,7 @@ Each section of the design is its own file; this file holds sections 1-3 and the
 - [10 Image format and admission](10-image-format-and-admission.md)
 - [11 Fuel and scheduling](11-fuel-and-scheduling.md)
 - [12 Applications and processes](12-applications-and-processes.md)
-- [13 Host I/O](13-host-io.md)
+- [13 Devices](13-devices.md)
 - [14 Firmware integration](14-firmware-integration.md)
 - [15 Cortex-M55](15-cortex-m55.md)
 - [16 Budgets and performance](16-budgets-and-performance.md)
@@ -68,7 +68,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | 6 | Values, objects and collection |
 | 7 | Binary data |
 | 8–10 | Compiler, virtual machine, image format |
-| 11–13 | Fuel and scheduling, apps and processes, host I/O |
+| 11–13 | Fuel and scheduling, apps and processes, devices |
 | 14–15 | Firmware integration, Cortex-M55 |
 | 16–18 | Budgets and performance, diagnostics, verification |
 | 19–20 | Walkthrough, risks and open questions |
@@ -86,7 +86,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 
 1. **A typed functional language for device applications.** An SML-flavored dialect with sized integers, algebraic data, pattern matching, modules, explicit regions and a bit syntax for wire formats.
 2. **Isolated processes, several apps on one engine.** Processes share no memory and communicate by messages. A looping, leaking or crashing process cannot corrupt another process, and a misbehaving app cannot starve another app. Isolation is enforced by the language and the VM, not by hardware.
-3. **Explained allocation.** Every allocation has a stated destination: frame slot, region, heap or pool block. Annotations turn "this path does not touch the heap" into a build error when false.
+3. **Explained allocation.** Every allocation has a stated destination: frame slot, region, heap or room that a driver lends. Annotations turn "this path does not touch the heap" into a build error when false.
 4. **Deterministic replay.** The same image and the same logical schedule of external occurrences produce the same results, fuel counts and scheduling decisions on a POSIX host, on QEMU and on a board. A run on a board or on a host can be recorded and replayed (section 11).
 5. **Small footprint.** Targets: at most 64 KiB of flash for the scalar engine and a 128 KiB RAM arena for four resident apps.
 6. **Speed.** Target: with the interpreter and the optimizing compiler, workloads run faster on each device target's board than the same C compiled to WebAssembly and run by the wasm3 and WAMR interpreters (section 16). Speed on a POSIX host, which is a release target and where the test suites run, is a goal too: it is measured with the same workloads against the same baselines built for the host, reported beside the board's and never in place of them, and not given up for a gain on the board without both numbers stated.
@@ -109,9 +109,9 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | Memory | Explicit regions, locality checking, per-process sliding mark-compact collector run in slices | Automatic local placement, collection that skips settled data, no-heap profile that links the collector out |
 | Effects | `@noheap`, `@noalloc`, `@nosuspend` | `@bounded(n)` fuel proofs |
 | Binary data | Patterns, builders with explicit destinations, generated prefix parser | UTF segments, variable-width integer codecs |
-| Concurrency | Isolated processes, typed bounded mailboxes, atomic copied messages, arrival-order `receive` with a timeout, services, monitors, spawn from declared process classes, restart policies in the manifest | Transfer of pool blocks between processes, selective receive, links, supervisors written in the language |
+| Concurrency | Isolated processes, typed bounded mailboxes, atomic copied messages, arrival-order `receive` with a timeout, services, monitors, spawn from declared process classes, restart policies in the manifest | Passing lent bytes between processes, selective receive, links, supervisors written in the language |
 | Scheduling | Fuel, weighted round robin across apps, period caps, rotation of processes inside an app | Priorities, deadline scheduling |
-| Host I/O | Native imports from a board manifest over a small set of declaration forms, generated accessors for simple registers, asynchronous requests with separate transfer records, loans, timers, one complete reference driver with copying receive; on POSIX hosts, console streams, program arguments and exit status, calendar time, and files opened beneath granted directories (section 21) | The full import description language, a general register generator, direct loans of DMA spans, typed pin modules, a service interface for the NPU; sockets and further file operations on POSIX hosts |
+| Devices | Devices handed to a process at its start, in a record that policy binds to the board's table; kinds declared once, with calls, bytes lent to read and to fill, watches and end policies; pins, I2C, and byte streams with one complete reference driver that receives by copy; timers; on POSIX hosts, console streams, program arguments and exit status, calendar time, and files opened beneath granted directories (section 21) | A full description language for kinds, direct loans of DMA spans, a service interface for the NPU; sockets and further file operations on POSIX hosts |
 | Firmware integration | Arenas by memory class, typed C endpoints into services, health interface for the watchdog, next-wake and sleep information, crash record and snapshot decoder, typed store interface with a file backend on POSIX hosts; the same C interface embedding the runtime in a host program, with the POSIX port as a library | A flash backend for the store, sleep modes that lose memory, independent app update, VM-level breakpoints |
 | Hosts | macOS on arm64 and x86-64, Linux on x86-64 and arm64, FreeBSD on amd64; bare metal on QEMU `mps3-an547`; bare metal and Zephyr on one measured M55 board | FreeRTOS, Zephyr on other boards, ports to the ESP32-S3 and the ESP32-P4 |
 | Tooling | `smlmc` compiler as a standalone binary, listings, placement and size reports, memory planning report, measured workload report, disassembler, `smlm` to run images on a host in real time or under a schedule and to replay traces, CMake integration, prebuilt for each host platform | Automatic timing analysis, live host session |
@@ -126,7 +126,7 @@ The 0.1 column is what the implementation plan builds. A later item moves into a
 
 | Unit | Owns | Lifetime |
 |---|---|---|
-| Runtime | Ready ring, the last clock reading, driver adapters, event queues, image registry, global buffer pool | Host boot to shutdown |
+| Runtime | Ready ring, the last clock reading, the tables of kinds and devices, event queues, image registry | Host boot to shutdown |
 | App | Image instance, grants, routes, process slots, fuel and resource accounts | Admission to completed teardown |
 | Process | A private memory block (heap, frame stack, scratch), a mailbox, PC, wait state, one in-progress operation | Start or spawn to return or fault |
 
@@ -140,7 +140,7 @@ The device targets of 0.1 are little-endian Thumb code on Arm Cortex-M cores, on
 
 The Espressif ESP32-S3, whose cores are Xtensa LX7, and the ESP32-P4, whose high-performance cores are RISC-V, are later targets [H10] [H11]. The language, the compiler, the instruction set, the image format and the portable runtime stay portable to them: what depends on a core, a board or an operating system sits behind the port interface of section 14 or in a target's own section, as section 15 does for the M55. Their ports and their board evidence are outside 0.1. The RP2040, two Cortex-M0+ cores implementing Armv6-M, is a supported port with its own section (section 23), and the portable runtime meets that architecture's limits: no unaligned access, no divide instruction, no exclusive access. The nRF54L15, one Cortex-M33 implementing Armv8-M Mainline with a single-precision FPU, is a supported port with its own section (section 24): the portable runtime builds for it unchanged, and `make board` runs on its board through the on-board debugger.
 
-macOS, Linux and FreeBSD on 64-bit processors are targets of 0.1 as well, through the POSIX port (section 21). A host runs images of the same format under the same rules as a board, offers console streams, arguments, time and files as the drivers of its own board manifest, and makes no timing claim.
+macOS, Linux and FreeBSD on 64-bit processors are targets of 0.1 as well, through the POSIX port (section 21). A host runs images of the same format under the same rules as a board, offers console streams, arguments, time and files as devices of its own table (section 13), and makes no timing claim.
 
 | Host | Role | Release |
 |---|---|---|
@@ -155,7 +155,7 @@ macOS, Linux and FreeBSD on 64-bit processors are targets of 0.1 as well, throug
 
 ### Startup and admission
 
-At boot the host supplies an arena for each memory class it uses, a port and the selected part of its app catalog, in one call (sections 10 and 14). A route whose receiving app was not admitted is closed: its sends return `Closed`, as they would for a stopped app, so leaving an optional app out refuses nothing else. For each app the engine checks image bounds and compatibility, admits its code (section 9), compares the requested imports and quotas with policy and reserves every fixed allocation, including the processes that the manifest declares. Loading starts nothing. The reserved processes are activated when the host starts the engine (section 14). A refusal of a required app rolls the whole load back; a refusal of an optional app leaves that app out. In 0.1 every image is self-contained. Sharing byte-identical code and constants between images is a later size optimization.
+At boot the host supplies an arena for each memory class it uses, a port and the selected part of its app catalog, in one call (sections 10 and 14). A route whose receiving app was not admitted is closed: its sends return `Closed`, as they would for a stopped app, so leaving an optional app out refuses nothing else. For each app the engine checks image bounds and compatibility, admits its code (section 9), compares its needs of devices and its quotas with policy and reserves every fixed allocation, including the processes that the manifest declares. Loading starts nothing. The reserved processes are activated when the host starts the engine (section 14). A refusal of a required app rolls the whole load back; a refusal of an optional app leaves that app out. In 0.1 every image is self-contained. Sharing byte-identical code and constants between images is a later size optimization.
 
 ### Trust model
 
