@@ -188,7 +188,8 @@ typedef enum smlm_admission_outcome {
  * offset of a constant's header in the section, except the rule on the
  * section's size; a root-map rule names the index of an entry of the table,
  * except the rule on the table's size; a quota rule names a process
- * class by its index where it is on a class; a schema rule names a message
+ * class, or an entry of the table of restarts, by its index where it is on
+ * one; a schema rule names a message
  * descriptor by its number and a word by its index in the section, each only
  * where it concerns one; and a class rule
  * always names one; an instruction rule names the
@@ -248,6 +249,8 @@ struct smlm_refusal {
 			smlm_image_quota_rule_t rule;
 			bool			 names_class;
 			uint32_t		 class_index;
+			bool			 names_restart;
+			uint32_t		 restart_index;
 		} quota;
 		/* kind SMLM_REFUSAL_CLASS */
 		struct {
@@ -296,21 +299,50 @@ struct smlm_class {
 };
 
 /*
+ * What follows an end of the processes of a class that restarts, as its entry
+ * of the table of restarts states it: an smlm_image_fault_policy_t and an
+ * smlm_image_exit_policy_t once the section's rules have passed, at most
+ * limit restarts of a slot in window_ms milliseconds of its time alive.  The
+ * entries ascend by class, and a class without one stops.
+ */
+typedef struct smlm_restart smlm_restart_t;
+
+struct smlm_restart {
+	uint32_t	class_index;
+	uint32_t	on_fault;
+	uint32_t	on_exit;
+	uint32_t	limit;
+	uint32_t	window_ms;
+};
+
+/* The message limit of an app in bytes, and the entries of its restarts. */
+typedef struct smlm_app_figures smlm_app_figures_t;
+
+struct smlm_app_figures {
+	uint32_t	message_limit;
+	uint32_t	restart_count;
+};
+
+/*
  * The rules on the quota section that need nothing but the section and the
- * count of classes, by rank, one on a class at the least class that breaks
- * it: a load judges them before it reserves anything, and smlm_admit()
+ * count of classes, by rank, one on a class or a restart at the least that
+ * breaks it: a load judges them before it reserves anything, and smlm_admit()
  * before every other rule, those on the schema section among them.
- * Returns true with *message_limit the app's message limit in bytes, the one
- * that was judged: the figures of the image's message descriptors are
- * derived under it, so what derives them takes it from here and does not
- * read the image for it again.
+ * Returns true with *app the figures of the app as a whole, the ones that were
+ * judged: what derives the figures of a message descriptor from the limit, or
+ * reads the table of restarts by its count, takes them from here and does not
+ * read the image for them again, whose bytes a host may have changed.
  * Returns false with *refusal set to the first broken.
  */
 bool		smlm_quotas_stated(const smlm_sections_t *sections,
-    uint32_t *message_limit, smlm_refusal_t *refusal);
+    smlm_app_figures_t *app, smlm_refusal_t *refusal);
 
 /* The class at index, below the count of a table that passed those rules. */
 smlm_class_t	smlm_class_at(const smlm_sections_t *sections,
+    uint32_t index);
+
+/* The restart at index, below the count that those rules passed. */
+smlm_restart_t	smlm_restart_at(const smlm_sections_t *sections,
     uint32_t index);
 
 /*

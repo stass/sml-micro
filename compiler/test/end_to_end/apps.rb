@@ -173,6 +173,7 @@ module Apps
         name = "#{name}"
         entry = "main"
         start = #{start}
+        on_fault = "stop"
         stack_bytes = 8192
         heap_space_bytes = #{heap}
         scratch_bytes = 4096
@@ -260,6 +261,11 @@ module Apps
       started = process("pair", start: 2, rest: "memory = \"fast\"")
       runs = of_classes("classes", spawned, started, process("one", start: 1)) or return
       check("several classes", Apps.run(tool("smlm"), runs), 0, "", "")
+      restarts = process("again", start: 1, rest: "restart_limit = 3\nrestart_window_ms = 1000")
+      again = of_classes("again", started, restarts.sub('on_fault = "stop"', 'on_fault = "restart"')) or return
+      check("a class that restarts: smlm-verify", Apps.run(tool("smlm-verify"), "app", again), 0, "admitted\n", "")
+      check("a class that restarts", Apps.run(tool("smlm"), again), REFUSED, "",
+            /not loaded \(unsupported\): a process class restarts after a fault or a return/)
       short = of_classes("short", spawned, started, process("small", start: 1, heap: 16)) or return
       check("the third process short of heap", Apps.run(tool("smlm"), short), FAULTED, "",
             "smlm: #{short}: process 2 ended by a fault: heap_limit\n")

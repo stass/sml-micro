@@ -1,0 +1,11 @@
+item(id: :smlm_blames_a_section_for_restarts, title: "smlm would blame a section for an image refused for its restarts", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    say_load_refusal in tools/smlm/smlm.c explains SMLM_ERR_UNSUPPORTED by listing the section
+    kinds that smlm_loads_section denies, and names a class that restarts when it denies none.
+    Every kind loads, so the text is right. Once a kind is denied again (an import, a route), an
+    image refused for its restarts alone would be told of that section. Plan row M8.9 takes the
+    refusal of restarts away; if a section is denied before that, ask which of the two the image
+    has.
+    """).
+}

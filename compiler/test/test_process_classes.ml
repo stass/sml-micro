@@ -15,6 +15,7 @@ let class_ ?(start = 1) ?(slots = start) ?mailbox_bytes ?(registrations = 0) nam
     scratch_bytes = 0;
     mailbox_bytes;
     registrations;
+    restart = None;
   }
 
 let one = [ class_ "one" "main" ]

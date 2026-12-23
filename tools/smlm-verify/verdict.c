@@ -355,6 +355,9 @@ image_verdict_put(FILE *stream, const image_verdict_t *v)
 		if (v->refusal.quota.names_class)
 			fprintf(stream, ", process class %lu", (unsigned long)
 			    v->refusal.quota.class_index);
+		if (v->refusal.quota.names_restart)
+			fprintf(stream, ", restart %lu", (unsigned long)
+			    v->refusal.quota.restart_index);
 		return;
 	}
 	if (v->refusal.kind == SMLM_REFUSAL_CLASS) {

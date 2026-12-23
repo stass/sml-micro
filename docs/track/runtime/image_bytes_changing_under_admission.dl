@@ -1,0 +1,16 @@
+item(id: :image_bytes_changing_under_admission, title: "No test changes an image's bytes while admission reads them", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    A host promises that an image's bytes stay as they are, and runtime/test/changed_classes.c
+    holds a load to safety when they change after admission. Nothing in the tree changes them
+    inside it. The quota section is safe there: the count of restarts is read once with the size,
+    and restart_breaks bounds a class index in the rule that uses it. No test fails when either
+    is undone. A fuzz target that alters each read of the quota section (one accessor in place of
+    smlm_load_le), on buffers of their exact size under ASan, found the bound's removal at once.
+    The code section is not safe: decode checks a prefix through smlm_word_at and
+    smlm_operands_at reads the unit again (runtime/src/admission.c, load.h), so a last code unit
+    that becomes a prefix in between reads 2 bytes past the code, under ASan. Code runs in place
+    from the same bytes, so either state that the promise is assumed for code, or read the unit
+    once.
+    """).
+}

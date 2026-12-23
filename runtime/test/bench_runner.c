@@ -129,6 +129,7 @@ runner(const uint8_t *bytes, size_t size)
 	smlm_container_t container;
 	smlm_sections_t sections;
 	runner_lent_t lent;
+	uint8_t app[SMLM_IMAGE_APP_QUOTA_SIZE];
 	int status;
 
 	rule = smlm_container_read(bytes, size, &container);
@@ -137,9 +138,17 @@ runner(const uint8_t *bytes, size_t size)
 		return (STATUS_REFUSED);
 	}
 	sections = smlm_image_sections(&container);
-	/* The one process is ENTRY's, on the runner's memory. */
-	if (sections.quotas_bytes > SMLM_IMAGE_APP_QUOTA_SIZE)
-		sections.quotas_bytes = SMLM_IMAGE_APP_QUOTA_SIZE;
+	/*
+	 * The one process is ENTRY's, on the runner's memory: the figures of
+	 * the app stay, with no class and no restart of one.
+	 */
+	if (sections.quotas_bytes > SMLM_IMAGE_APP_QUOTA_SIZE) {
+		memcpy(app, sections.quotas, sizeof(app));
+		memset(app + SMLM_IMAGE_APP_QUOTA_RESTART_COUNT_OFFSET, 0,
+		    SMLM_IMAGE_APP_QUOTA_RESTART_COUNT_SIZE);
+		sections.quotas = app;
+		sections.quotas_bytes = sizeof(app);
+	}
 	sections.class_count = 0;
 	sections.start_words =
 	    smlm_admission_start_words(sections.constants_bytes);

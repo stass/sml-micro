@@ -6,12 +6,12 @@ item(id: :quota_section_rules_in_image_spec, title: "spec/image states the posit
     stated_figures), then body (code_form, shapes, schemas, constants, functions, root_maps,
     classes, derived_figures). Of those parts spec/image states the rules on the message
     limit and the process classes (quota_rule), a class's mailbox and its registrations (class_mailbox_incomplete, class_registrations_without_mailbox,
-    slot_identities_exceed_word, and in the derived_figures part mailbox_descriptor_unknown and record_exceeds_mailbox) and scope_duration_zero. The rules on the figures an image states (weight, cap, quotas, class sizes,
-    restart bounds, import and route lists, each in its range) and on figures the schemas derive
-    (a mailbox holding its largest record, for a spawned class also its argument) are forbids of
-    spec/budget (restart_limit_out_of_range, restart_window_too_short, record_exceeds_mailbox and
-    the like), with no rank and no place, and the schemas have no rule in spec/image. When the
-    quota section gets a layout (M8.3a, M8.3b and M8.3b2 lay out and emit the message limit and its first table, M8.3d1 the registrations, M8.3d2 and M8.3d3 the rest), those rules move into spec/image as rule tables
+    slot_identities_exceed_word, and in the derived_figures part mailbox_descriptor_unknown and record_exceeds_mailbox), a class's
+    restarts (restart_class_unknown to restart_window_zero) and scope_duration_zero. The rules on the figures an image states (weight, cap, quotas,
+    import and route lists, each in its range) and on figures the schemas derive
+    (for a spawned class, a mailbox that holds its argument) are forbids of
+    spec/budget, with no rank and no place, and the schemas have no rule in spec/image. When the
+    quota section gets a layout (M8.3a, M8.3b and M8.3b2 lay out and emit the message limit and its first table, M8.3d1 the registrations, M8.3d2 the restarts, M8.3d3 the rest), those rules move into spec/image as rule tables
     of the stated_figures, schemas and derived_figures parts, each with a forbidden sample, and
     the layout's generator reads each millisecond field's width from ms_figure, so no field is
     wider than the bound checks (spec/image README, findings "The load contract", 2 to 4). The

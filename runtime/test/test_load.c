@@ -751,32 +751,34 @@ static const uint32_t u8_schema[] = { 1, 4, 0x00000001, 0x00010001,
     SMLM_IMAGE_TABLE_LEAF_U8 << 16 | SMLM_IMAGE_RUN_KIND_LEAF };
 
 /*
- * image with u8_schema as its schema section, which is empty in image; *at is
- * the offset of the section.
+ * image with count words after what its section of kind holds; *at is the
+ * offset of the first of them.
  */
 static image_t
-with_schema(const image_t *image, size_t *at)
+with_words(const image_t *image, smlm_image_section_kind_t extended,
+    const uint32_t *words, size_t count, size_t *at)
 {
-	const uint32_t bytes = sizeof(u8_schema);
+	const uint32_t bytes = (uint32_t)count * SMLM_IMAGE_WORD_BYTES;
+	smlm_container_section_t section;
 	smlm_container_t c;
 	image_t with;
 
 	(void)smlm_container_read(image->bytes, image->size, &c);
-	*at = (size_t)(smlm_container_section(&c,
-	    SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS).bytes - image->bytes);
+	section = smlm_container_section(&c, extended);
+	*at = (size_t)(section.bytes - image->bytes) + section.size;
 	with.size = image->size + bytes;
 	with.bytes = smlm_unit_alloc(with.size);
 	memcpy(with.bytes, image->bytes, *at);
 	for (size_t i = 0; i < bytes; i++)
-		with.bytes[*at + i] = (uint8_t)(u8_schema[i / 4] >> 8 * (i % 4));
+		with.bytes[*at + i] = (uint8_t)(words[i / 4] >> 8 * (i % 4));
 	memcpy(with.bytes + *at + bytes, image->bytes + *at, image->size - *at);
 	add_to(with.bytes + SMLM_IMAGE_HEADER_TOTAL_BYTES_OFFSET, bytes);
-	for (size_t kind = SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS;
-	    kind < SMLM_IMAGE_SECTION_KIND_COUNT; kind++) {
+	for (size_t kind = extended; kind < SMLM_IMAGE_SECTION_KIND_COUNT;
+	    kind++) {
 		uint8_t *record = with.bytes + SMLM_IMAGE_HEADER_SIZE +
 		    (kind - 1) * SMLM_IMAGE_DIRECTORY_RECORD_SIZE;
 
-		if (kind == SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS)
+		if (kind == extended)
 			add_to(record + SMLM_IMAGE_DIRECTORY_RECORD_BYTES_OFFSET,
 			    bytes);
 		else
@@ -785,6 +787,14 @@ with_schema(const image_t *image, size_t *at)
 	}
 	recount(&with, with.bytes[SMLM_IMAGE_HEADER_PROCESS_CLASS_COUNT_OFFSET]);
 	return (with);
+}
+
+/* image with u8_schema as its schema section, which is empty in image. */
+static image_t
+with_schema(const image_t *image, size_t *at)
+{
+	return (with_words(image, SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS,
+	    u8_schema, sizeof(u8_schema) / sizeof(u8_schema[0]), at));
 }
 
 /*
@@ -870,6 +880,40 @@ test_load_reserves_mailboxes(smlm_unit_t *unit)
 	check_fails(unit, cfg, 0, &image, SMLM_ERR_MEMORY);
 	free(plain.bytes);
 	free(image.bytes);
+}
+
+/*
+ * A class that restarts its processes, which nothing here does, is refused as
+ * unsupported once the section's rules have passed, and an entry of the table
+ * of restarts that breaks one is no image; both give the reservation back.
+ */
+static void
+test_load_refuses_restarts(smlm_unit_t *unit)
+{
+	const smlm_class_t class = { .stack_bytes = 1024,
+	    .heap_space_bytes = 256, SMLM_STARTS(1) };
+	uint32_t restart[] = {
+	    SMLM_IMAGE_FAULT_POLICY_RESTART << 16 |
+	    SMLM_IMAGE_EXIT_POLICY_STOP << 24, 16, 1000 };
+	const size_t words = sizeof(restart) / sizeof(restart[0]);
+	image_t plain = app(&class, 1), image;
+	size_t at;
+
+	for (int broken = 0; broken < 2; broken++) {
+		if (broken)
+			restart[1] = 17;
+		image = with_words(&plain,
+		    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES,
+		    restart, words, &at);
+		image.bytes[at - SMLM_IMAGE_PROCESS_CLASS_SIZE -
+		    SMLM_IMAGE_APP_QUOTA_SIZE +
+		    SMLM_IMAGE_APP_QUOTA_RESTART_COUNT_OFFSET] = 1;
+		recount(&image, 1);
+		check_fails(unit, small_config(), 0, &image,
+		    broken ? SMLM_ERR_IMAGE : SMLM_ERR_UNSUPPORTED);
+		free(image.bytes);
+	}
+	free(plain.bytes);
 }
 
 /*
@@ -962,6 +1006,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_load_constants),
 	SMLM_UNIT_CASE(test_load_judges_schemas),
 	SMLM_UNIT_CASE(test_load_reserves_mailboxes),
+	SMLM_UNIT_CASE(test_load_refuses_restarts),
 	SMLM_UNIT_CASE(test_load_refuses_arguments),
 	SMLM_UNIT_CASE(test_load_refuses_fast_overlap),
 };

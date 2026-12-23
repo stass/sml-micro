@@ -291,10 +291,13 @@ plan(load_t *load, smlm_demand_t *demand)
 	smlm_refusal_t refusal;
 	smlm_class_t c;
 	placed_t p;
-	uint32_t message_limit;
+	smlm_app_figures_t app;
 
-	if (!smlm_quotas_stated(sections, &message_limit, &refusal))
+	if (!smlm_quotas_stated(sections, &app, &refusal))
 		return (SMLM_ERR_IMAGE);
+	/* Nothing here starts an ended process again. */
+	if (app.restart_count != 0)
+		return (SMLM_ERR_UNSUPPORTED);
 	/*
 	 * No size can overflow: each count is at most one for each code unit,
 	 * below 2^24, or one bit for each word of a constant section below

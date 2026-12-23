@@ -64,7 +64,7 @@ let app_table = "[app]\nmax_message_bytes = 200\n"
 
 let process_table =
   "[[process]]\nname = \"sum\"\nentry = \"main\"\nstart = 1\nstack_bytes = 1024\n\
-   heap_space_bytes = 4096\nscratch_bytes = 64\n"
+   heap_space_bytes = 4096\nscratch_bytes = 64\non_fault = \"stop\"\n"
 
 let manifest = app_table ^ process_table
 
@@ -107,6 +107,38 @@ let app_states_its_registrations () =
     (manifest ^ "mailbox_bytes = 28\nregistrations = 3\n") ~count:1
     (little_endian [ 0; 1024; 4096; 64; 1 lor (1 lsl 16); 2 lor (3 lsl 16); 1; 28 ])
 
+(* The second and the third of four classes restart, each with figures of its
+   own at an end of their range; the bounds of the last, which stops, are in no
+   image, and neither is an entry of a class that states none. *)
+let app_states_its_restarts () =
+  let class_ name on_fault rest =
+    Printf.sprintf
+      "[[process]]\nname = %S\nentry = \"main\"\nstart = 1\nstack_bytes = 1024\n\
+       heap_space_bytes = 4096\nscratch_bytes = 64\non_fault = %S\n%s"
+      name on_fault rest
+  in
+  let row = row ~entry:0 ~stack:1024 ~start:1 ~slots:1 ~memory:2 in
+  let build_restarts classes table =
+    match (build_app (app_table ^ String.concat "" classes)).output with
+    | Image { image; _ } ->
+      let text = image.contents in
+      let length = String.length table in
+      Alcotest.(check bool) "the section" true
+        (List.exists
+           (fun at -> String.equal table (String.sub text at length))
+           (List.init (String.length text - length + 1) Fun.id))
+    | Nothing | File _ -> Alcotest.fail "no image"
+  in
+  build_restarts
+    [ class_ "a" "stop" "";
+      class_ "b" "restart-app" "restart_limit = 16\nrestart_window_ms = 1\n";
+      class_ "c" "stop" "on_exit = \"restart\"\nrestart_limit = 1\nrestart_window_ms = 4294967295\n";
+      class_ "d" "stop" "restart_limit = 2\nrestart_window_ms = 3\n" ]
+    (little_endian [ 200 lor (2 lsl 16) ] ^ row ^ row ^ row ^ row
+     ^ little_endian
+         [ 1 lor (3 lsl 16) lor (1 lsl 24); 16; 1; 2 lor (1 lsl 16) lor (2 lsl 24); 1; 0xFFFFFFFF ]);
+  build_restarts [ class_ "a" "stop" "on_exit = \"stop\"\n" ] (little_endian [ 200 ] ^ row)
+
 (* Each end of the range, and the limit of a program with no manifest. *)
 let app_states_its_message_limit () =
   let table = row ~entry:0 ~stack:1024 ~start:1 ~slots:1 ~memory:2 in
@@ -138,7 +170,7 @@ let app_states_its_message_limit () =
 let class_table ?(rest = "") ~name ~entry ~start stack =
   Printf.sprintf
     "[[process]]\nname = %S\nentry = %S\nstart = %d\nstack_bytes = %d\n\
-     heap_space_bytes = 4096\nscratch_bytes = 64\n%s"
+     heap_space_bytes = 4096\nscratch_bytes = 64\non_fault = \"stop\"\n%s"
     name entry start stack rest
 
 (* Classes of entries of their own, of one entry twice, compiled once,
@@ -191,7 +223,7 @@ let manifests_refused () =
         ~stderr:("smlmc build: the manifest: " ^ reason ^ "\n") outcome)
     [ ("", "the manifest has no [[process]] table");
       ("process = []\n", "the manifest has no [[process]] table");
-      (process_table ^ app_table ^ process_table, "line 11: [[process]] name: two classes are named sum");
+      (process_table ^ app_table ^ process_table, "line 12: [[process]] name: two classes are named sum");
       (process_table, "the manifest has no [app] table");
       ("app = 1\n" ^ process_table, "app is not an [app] table");
       ("[app]\n" ^ process_table, "line 1: [app] has no key max_message_bytes, which has no default");
@@ -202,15 +234,15 @@ let manifests_refused () =
       ("[app]\nmax_message_bytes = 257\n" ^ process_table,
        "line 2: [app] max_message_bytes is not from 1 to 256");
       (manifest ^ class_table ~name:"b" ~entry:"main" ~start:1 6,
-       "line 14: [[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+       "line 15: [[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       ("[app]\nid = \"a\"\n" ^ process_table, "line 2: [app] id: nothing in this smlmc acts on the key, so it is refused");
       ("[board]\n" ^ manifest, "line 1: board: a manifest has no table or key but [app] and [[process]]");
       (manifest ^ "mailbox_bytes = 6\n",
-       "line 10: [[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+       "line 11: [[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (manifest ^ "mailbox_bytes = 4294967296\n",
-       "line 10: [[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+       "line 11: [[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (manifest ^ "\"\\u001b[2J\" = 1\n",
-       "line 10: [[process]] \\027[2J: a manifest has no such key");
+       "line 11: [[process]] \\027[2J: a manifest has no such key");
       (swapped ~from:"stack_bytes = 1024\n" ~into:"",
        "line 3: [[process]] has no key stack_bytes, which has no default");
       (swapped ~from:"start = 1\n" ~into:"",
@@ -233,8 +265,8 @@ let manifests_refused () =
        "line 4: [[process]] name: true is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
       (swapped ~from:"\"sum\"" ~into:"\"div\"",
        "line 4: [[process]] name: div is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
-      (manifest ^ "memory = \"dma\"\n", "line 10: [[process]] memory is not \"normal\" or \"fast\"");
-      (manifest ^ "memory = 1\n", "line 10: [[process]] memory is not a string");
+      (manifest ^ "memory = \"dma\"\n", "line 11: [[process]] memory is not \"normal\" or \"fast\"");
+      (manifest ^ "memory = 1\n", "line 11: [[process]] memory is not a string");
       (swapped ~from:"1024" ~into:"0",
        "line 7: [[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (swapped ~from:"4096" ~into:"4294967296",
@@ -246,24 +278,48 @@ let manifests_refused () =
        "not TOML: 99999999999999999999 is not an integer within the supported range");
       (swapped ~from:"\"main\"" ~into:"\"main ()\"",
        "line 5: [[process]] entry is not the name of a function");
-      (manifest ^ "registrations = -1\n", "line 10: [[process]] registrations is not from 0 to 65535");
-      (manifest ^ "registrations = 65536\n", "line 10: [[process]] registrations is not from 0 to 65535");
+      (manifest ^ "registrations = -1\n", "line 11: [[process]] registrations is not from 0 to 65535");
+      (manifest ^ "registrations = 65536\n", "line 11: [[process]] registrations is not from 0 to 65535");
       (* 65,538 slots of 65,535 numbers each pass 2^32 by 65,534 *)
       (manifest ^ "mailbox_bytes = 1048576\nregistrations = 65535\n"
        ^ class_table ~name:"b" ~entry:"main" ~start:65535 512 ^ class_table ~name:"c" ~entry:"main" ~start:2 512,
-       "line 11: [[process]] registrations is 65535, and the app has 65538 process slots: the two may multiply to at most 4294967296");
+       "line 12: [[process]] registrations is 65535, and the app has 65538 process slots: the two may multiply to at most 4294967296");
       (* a comment of 4,000 lines, whose place a search by halves finds *)
       (manifest ^ String.concat "" (List.init 4000 (fun _ -> "#\n")) ^ "a = 1\n",
-       "line 4010: [[process]] a: a manifest has no such key");
+       "line 4011: [[process]] a: a manifest has no such key");
       (* a value of more lines than the search passes: the refusal has no line *)
       (manifest ^ "a = [" ^ String.make 100 '\n' ^ "]\nmemory = 1\n",
        "[[process]] a: a manifest has no such key");
-      (manifest ^ "on_exit = \"stop\"\n",
-       "line 10: [[process]] on_exit: nothing in this smlmc acts on the key, so it is refused");
+      (manifest ^ "heartbeat_ms = 10\n",
+       "line 11: [[process]] heartbeat_ms: nothing in this smlmc acts on the key, so it is refused");
+      (swapped ~from:"on_fault = \"stop\"\n" ~into:"",
+       "line 3: [[process]] has no key on_fault, which every class states: \"restart\", \"restart-app\" or \"stop\", as in on_fault = \"stop\"");
+      (swapped ~from:"on_fault = \"stop\"" ~into:"on_fault = \"restart_app\"",
+       "line 10: [[process]] on_fault is not \"restart\", \"restart-app\" or \"stop\"");
+      (manifest ^ "on_exit = \"restart-app\"\n",
+       "line 11: [[process]] on_exit is not \"restart\" or \"stop\"");
+      (manifest ^ "on_exit = \"restart\"\n",
+       "line 11: [[process]] on_exit is not \"stop\", and a class that restarts states how often, as in restart_limit = 3 and restart_window_ms = 60000");
+      (swapped ~from:"on_fault = \"stop\"" ~into:"on_fault = \"restart\"",
+       "line 10: [[process]] on_fault is not \"stop\", and a class that restarts states how often, as in restart_limit = 3 and restart_window_ms = 60000");
+      (manifest ^ "restart_limit = 1\n",
+       "line 11: [[process]] restart_limit is stated without restart_window_ms");
+      (manifest ^ "restart_window_ms = 1\n",
+       "line 11: [[process]] restart_window_ms is stated without restart_limit");
+      (manifest ^ "restart_limit = 0\nrestart_window_ms = 1\n",
+       "line 11: [[process]] restart_limit is not from 1 to 16");
+      (manifest ^ "restart_limit = 17\nrestart_window_ms = 1\n",
+       "line 11: [[process]] restart_limit is not from 1 to 16");
+      (manifest ^ "restart_limit = 1\nrestart_window_ms = 0\n",
+       "line 12: [[process]] restart_window_ms is not from 1 to 4294967295");
+      (manifest ^ "restart_limit = 1\nrestart_window_ms = 4294967296\n",
+       "line 12: [[process]] restart_window_ms is not from 1 to 4294967295");
+      (swapped ~from:"start = 1" ~into:"start = 0\nslots = 1\non_exit = \"restart\"",
+       "line 8: [[process]] on_exit is not \"stop\", and a class with start = 0 restarts no process");
       (manifest ^ "[[route]]\nname = \"a\"\n",
-       "line 10: [[route]]: nothing in this smlmc acts on the table, so it is refused");
+       "line 11: [[route]]: nothing in this smlmc acts on the table, so it is refused");
       (manifest ^ "\n# start\nregistration = 1\n",
-       "line 12: [[process]] registration: a manifest has no such key");
+       "line 13: [[process]] registration: a manifest has no such key");
       (* lines that a string holds are no keys *)
       ("[app]\nmax_message_bytes = 64\n[[process]]\nentry = \"\"\"\nstart = 1\n\"\"\"\nstart = -1\n",
        "line 7: [[process]] start is not from 0 to 65535") ];
@@ -1456,6 +1512,7 @@ let () =
           Alcotest.test_case "an app states its message limit" `Quick app_states_its_message_limit;
           Alcotest.test_case "an app states its classes" `Quick app_states_its_classes;
           Alcotest.test_case "an app states its registrations" `Quick app_states_its_registrations;
+          Alcotest.test_case "an app states its restarts" `Quick app_states_its_restarts;
           Alcotest.test_case "registrations told apart" `Quick registrations_told_apart;
           Alcotest.test_case "manifests refused" `Quick manifests_refused;
           Alcotest.test_case "any manifest is answered" `Quick any_manifest_answered;

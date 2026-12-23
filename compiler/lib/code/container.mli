@@ -11,6 +11,16 @@
     has room for beside its messages. *)
 type mailbox = { descriptor : int; bytes : int; registrations : int }
 
+(** What follows an end of a class's processes, for a class that restarts:
+    after a fault and after a return, at most [limit] restarts of a process
+    slot in [window_ms] milliseconds of its time alive. *)
+type restart = {
+  on_fault : Image.fault_policy;
+  on_exit : Image.exit_policy;
+  limit : int;
+  window_ms : int;
+}
+
 (** A process class as an image states it: the function ID of its entry, and
     the processes that start with the app, its slots, the memory its blocks lie
     in, and the bytes of the stack, the heap space and the scratch of each
@@ -24,6 +34,7 @@ type process_class = {
   heap_space_bytes : int;
   scratch_bytes : int;
   mailbox : mailbox option;
+  restart : restart option;  (** [None] for a class whose processes stay ended *)
 }
 
 (** [write sections shapes ~schemas ~constants ~message_limit ~classes] is the

@@ -14,6 +14,7 @@ let class_ ?(start = 1) ?mailbox_bytes ?(registrations = 0) name entry : Manifes
     scratch_bytes = 0;
     mailbox_bytes;
     registrations;
+    restart = None;
   }
 
 let build ?(options = Driver.chosen) classes text =

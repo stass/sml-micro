@@ -30,6 +30,13 @@ let put image ~base field value =
 
 type mailbox = { descriptor : int; bytes : int; registrations : int }
 
+type restart = {
+  on_fault : Image.fault_policy;
+  on_exit : Image.exit_policy;
+  limit : int;
+  window_ms : int;
+}
+
 type process_class = {
   entry : int;
   start : int;
@@ -39,17 +46,29 @@ type process_class = {
   heap_space_bytes : int;
   scratch_bytes : int;
   mailbox : mailbox option;
+  restart : restart option;
 }
 
-(* The quota section: the message limit, then the table of process classes, one
-   entry after another. *)
+(* The quota section: the message limit and the count of restarts, then the
+   table of process classes and the table of restarts, each one entry after
+   another. *)
 let quota_section ~message_limit classes =
+  let restarts =
+    List.concat
+      (List.mapi
+         (fun index { restart; _ } ->
+           Option.to_list (Option.map (fun restart -> (index, restart)) restart))
+         classes)
+  in
+  let restarts_at = Image.app_quota_size + (List.length classes * Image.process_class_size) in
   let section =
-    Bytes.make (Image.app_quota_size + (List.length classes * Image.process_class_size)) '\000'
+    Bytes.make (restarts_at + (List.length restarts * Image.class_restart_size)) '\000'
   in
   put section ~base:0 Image.app_quota_max_message_bytes message_limit;
+  put section ~base:0 Image.app_quota_restart_count (List.length restarts);
   List.iteri
-    (fun index { entry; start; slots; memory; stack_bytes; heap_space_bytes; scratch_bytes; mailbox } ->
+    (fun index { entry; start; slots; memory; stack_bytes; heap_space_bytes; scratch_bytes; mailbox;
+           restart = _ } ->
       let put = put section ~base:(Image.app_quota_size + (index * Image.process_class_size)) in
       put Image.process_class_entry entry;
       put Image.process_class_stack_bytes stack_bytes;
@@ -65,6 +84,15 @@ let quota_section ~message_limit classes =
           put Image.process_class_registrations registrations)
         mailbox)
     classes;
+  List.iteri
+    (fun index (class_index, { on_fault; on_exit; limit; window_ms }) ->
+      let put = put section ~base:(restarts_at + (index * Image.class_restart_size)) in
+      put Image.class_restart_class class_index;
+      put Image.class_restart_on_fault (Image.fault_policy_info on_fault).id;
+      put Image.class_restart_on_exit (Image.exit_policy_info on_exit).id;
+      put Image.class_restart_restart_limit limit;
+      put Image.class_restart_restart_window_ms window_ms)
+    restarts;
   Bytes.to_string section
 
 (* The bytes of the section of [kind], or [None] for the optional kind,

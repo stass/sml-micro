@@ -19,6 +19,8 @@ let class_ ?(start = 1) ?(ring = 128) ?(heap = 4096) ?(mailbox = true) name entr
     heap_space_bytes = heap;
     scratch_bytes = 1024;
     mailbox_bytes = (if mailbox then Some ring else None);
+    registrations = 0;
+    restart = None;
   }
 
 let program ?(limit = 64) ?(settled = []) ?(shows = []) name classes text =

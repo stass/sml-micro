@@ -4248,7 +4248,8 @@ Run from repo root.
      it names.
 * **Build an app and run it on the engine**: `smlmc build bench/X/app.toml
   bench/X/X.sml x.img` (manifest = `compiler/lib/driver/manifest.ml`, otoml:
-  `[app] max_message_bytes`, required; one `[[process]]` a class, `start`, `slots`, `memory`, `registrations`; writes the class table;
+  `[app] max_message_bytes`, required; one `[[process]]` a class, `on_fault` required, `start`, `slots`, `memory`, `registrations`, `on_exit`, `restart_*`; writes the class table + the table of restarts,
+  whose image `smlm_load` refuses as unsupported;
   a new key = `app_keys`/`process_keys` there, leaving `idle_*_keys`, refusals via `refuse_key`, which finds the line), `smlm x.img` (exit 0, or 123 + the fault);
   `$BUILD/runtime/plain/test/engine_runner x.img FUEL OPTIONS` prints what the
   process returned (exit 4 + the reason once a run spends nothing: an image

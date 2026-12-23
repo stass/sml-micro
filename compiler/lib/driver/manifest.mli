@@ -16,7 +16,9 @@
     - [start], the processes of the class that start with the app: 0 for a
       class whose processes are spawned;
     - [stack_bytes], [heap_space_bytes] and [scratch_bytes], each a whole
-      number of words below 2^32, zero for [scratch_bytes] alone.
+      number of words below 2^32, zero for [scratch_bytes] alone;
+    - [on_fault], what follows a fault of a process: ["restart"],
+      ["restart-app"] or ["stop"], the one a class with [start] 0 may state.
 
     These have a default:
 
@@ -27,7 +29,13 @@
     - [registrations], the registration slots of each process, 0 by default,
       each with room for one marker in the ring of the mailbox, and like
       the ring in no image where the program uses no mailbox of the class: over
-      the app, its most in a class times the process slots are at most 2^32.
+      the app, its most in a class times the process slots are at most 2^32;
+    - [on_exit], what follows a return: ["stop"], the default, or ["restart"],
+      which a class with [start] 0 may not state;
+    - [restart_limit], from 1 to 16, and [restart_window_ms], from 1 to
+      2^32 - 1, stated together: at most so many restarts of a process slot in
+      so long of its time alive.  A class that restarts states them; those of
+      a class that does not are judged and mean nothing.
 
     Neither a size nor the message limit has a default, and every other table
     and key is refused by its name, so nothing a manifest asks for is dropped
@@ -47,6 +55,7 @@ type process_class = {
       (** of the ring of each process, where the table states it; whether a
           class must, and the least it may, follow from its messages *)
   registrations : int;
+  restart : Container.restart option;  (** [None] for a class that restarts nothing *)
 }
 
 type t = {

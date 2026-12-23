@@ -1078,9 +1078,13 @@ class TestImage < Minitest::Test
 
   # cases/base.dl with a quota section of `bytes` that holds the message
   # limit and `classes`, `count` of them counted by the header.
-  def class_text(classes, count: classes.size, bytes: 4 + (32 * classes.size), limit: 64)
+  def class_text(classes, restarts = [], count: classes.size, restart_count: restarts.size,
+                 bytes: 4 + (32 * classes.size) + (12 * restarts.size), limit: 64)
     rows = classes.each_with_index.map do |c, x|
       "class_entry(image: :classes, index: #{x}, #{c.map { |k, v| "#{k}: #{v}" }.join(", ")})."
+    end
+    rows += restarts.each_with_index.map do |r, x|
+      "restart_entry(image: :classes, index: #{x}, #{r.map { |k, v| "#{k}: #{v}" }.join(", ")})."
     end
     <<~DL
       image(id: :classes) {
@@ -1090,12 +1094,13 @@ class TestImage < Minitest::Test
       }
       class_count(image: :classes, count: #{count}).
       message_limit(image: :classes, bytes: #{limit}).
+      restart_count(image: :classes, count: #{restart_count}).
       #{rows.join("\n")}
     DL
   end
 
-  # [the first refusal of the table: its rule, then its class if it names
-  #  one; every rule the table breaks; admitted].
+  # [the first refusal of the section: its rule, then the class or the restart
+  #  if it names one; every rule the table breaks; admitted].
   def class_verdict(...)
     m = PROGRAM.database(text: class_text(...), name: "classes").check!
     [m.rows(:first_quota_refusal).map(&:rule) + m.rows(:first_quota_refusal_at).map(&:index),
@@ -1107,7 +1112,8 @@ class TestImage < Minitest::Test
     text = class_text([GOOD_CLASS])
     { class_entry_outside_count: text.sub("index: 0, entry", "index: 1, entry"),
       class_entry_not_stated: text.sub(/^class_entry.*$/, ""),
-      message_limit_not_stated: text.sub(/^message_limit.*$/, "") }.each do |rule, broken|
+      message_limit_not_stated: text.sub(/^message_limit.*$/, ""),
+      restart_count_not_stated: text.sub(/^restart_count.*$/, "") }.each do |rule, broken|
       assert_equal [rule], PROGRAM.database(text: broken, name: "c").check.findings.map { summary(_1)[1] }, rule
     end
   end
@@ -1247,7 +1253,11 @@ class TestImage < Minitest::Test
     assert_equal [[1, :quota_section_size, :section], [2, :message_limit_out_of_range, :section],
                   [3, :class_size_misaligned, :class], [4, :class_size_zero, :class],
                   [5, :class_slots_zero, :class], [6, :class_started_and_spawned, :class], [7, :class_memory_unknown, :class], [8, :class_mailbox_incomplete, :class],
-                  [9, :class_registrations_without_mailbox, :class], [10, :slot_identities_exceed_word, :section]],
+                  [9, :class_registrations_without_mailbox, :class], [10, :slot_identities_exceed_word, :section],
+                  [11, :restart_class_unknown, :restart], [12, :restart_classes_not_ascending, :restart],
+                  [13, :restart_policy_unknown, :restart], [14, :restart_never, :restart],
+                  [15, :spawned_class_restarts, :restart], [16, :restart_limit_out_of_range, :restart],
+                  [17, :restart_window_zero, :restart]],
                  db.check!.rows(:quota_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
   end
 
@@ -1259,7 +1269,8 @@ class TestImage < Minitest::Test
   end
 
   def test_quota_section_size
-    [{ count: 0 }, { count: 2 }, { bytes: 24 }, { bytes: 27 }, { bytes: 32 }, { bytes: 4 }, { bytes: 0 }].each do |fault|
+    [{ count: 0 }, { count: 2 }, { bytes: 24 }, { bytes: 27 }, { bytes: 32 }, { bytes: 4 }, { bytes: 0 },
+     { restart_count: 1 }, { bytes: 48 }].each do |fault|
       assert_equal [[:quota_section_size], [:quota_section_size], false], class_verdict([GOOD_CLASS], **fault), fault
     end
   end
@@ -1268,7 +1279,7 @@ class TestImage < Minitest::Test
   # too; the limit is refused before a class is.
   def test_message_limit
     [1, 256].each { |limit| assert_equal [[], [], true], class_verdict([], limit:), limit }
-    [0, 257, 65_600, 4_294_967_295].each do |limit|
+    [0, 257, 65_535].each do |limit|
       assert_equal [[:message_limit_out_of_range], [:message_limit_out_of_range], false], class_verdict([], limit:), limit
       assert_equal [[:message_limit_out_of_range], %i[class_slots_zero message_limit_out_of_range], false],
                    class_verdict([GOOD_CLASS.merge(start: 0, slots: 0)], limit:), limit
@@ -1281,6 +1292,46 @@ class TestImage < Minitest::Test
     range = budget[/^relation app\(.*?max_message_bytes: (\d+\.\.\d+)/m, 1]
     stated = db.check!.rows(:constant).to_h { [_1.name, _1.value] }
     assert_equal range, stated.values_at(:least_message_limit, :greatest_message_limit).join("..")
+  end
+
+  def test_restart_figures_are_the_manifests
+    budget = File.read(File.join(__dir__, "..", "budget", "budget.dl"))
+    stated = db.check!.rows(:constant).to_h { [_1.name, _1.value] }
+    { restart_limit_least: :least_restart_limit, restart_limit_most: :greatest_restart_limit }.each do |theirs, ours|
+      assert_equal budget[/:#{theirs}, value: (\d+)/, 1].to_i, stated.fetch(ours), ours
+    end
+    assert_equal 1, budget[/:restart_window_least_ms, value: (\d+)/, 1].to_i, "restart_window_zero refuses 0 alone"
+    assert_equal budget.scan(/^(fault|exit)_policy\(id: :(\w+)\)/).sort,
+                 %i[fault_policy exit_policy].flat_map { |kind|
+                   db.check!.rows(kind).map { [kind.to_s.delete_suffix("_policy"), _1.name.to_s] }
+                 }.sort
+  end
+
+  GOOD_RESTART = { class_index: 0, on_fault: 2, on_exit: 1, restart_limit: 1, restart_window_ms: 1 }.freeze
+
+  def test_restarts_admitted
+    classes = [GOOD_CLASS, GOOD_CLASS.merge(start: 0, slots: 2), GOOD_CLASS]
+    [[GOOD_RESTART], [GOOD_RESTART.merge(on_fault: 1, on_exit: 2), GOOD_RESTART.merge(class_index: 2, on_fault: 3)],
+     [GOOD_RESTART.merge(class_index: 2, on_exit: 2, restart_limit: 16, restart_window_ms: 4_294_967_295)]].each do |restarts|
+      assert_equal [[], [], true], class_verdict(classes, restarts)
+    end
+  end
+
+  # Each rule on a restart, broken alone by the second of two, after a
+  # restart of class 1.
+  # Seeded failure: a range that ends one past the greatest limit admits 17.
+  def test_restart_rules
+    classes = [GOOD_CLASS, GOOD_CLASS, GOOD_CLASS, GOOD_CLASS.merge(start: 0)]
+    { { class_index: 4 } => :restart_class_unknown, { class_index: 1 } => :restart_classes_not_ascending,
+      { class_index: 0 } => :restart_classes_not_ascending, { on_fault: 0 } => :restart_policy_unknown,
+      { on_fault: 4 } => :restart_policy_unknown, { on_exit: 0 } => :restart_policy_unknown,
+      { on_exit: 3 } => :restart_policy_unknown, { on_fault: 1 } => :restart_never,
+      { class_index: 3 } => :spawned_class_restarts, { restart_limit: 0 } => :restart_limit_out_of_range,
+      { restart_limit: 17 } => :restart_limit_out_of_range,
+      { restart_window_ms: 0 } => :restart_window_zero }.each do |fault, rule|
+      restarts = [GOOD_RESTART.merge(class_index: 1), GOOD_RESTART.merge(class_index: 2).merge(fault)]
+      assert_equal [[rule, 1], [rule], false], class_verdict(classes, restarts), fault
+    end
   end
 
   # Each size in turn, in the second of two classes.

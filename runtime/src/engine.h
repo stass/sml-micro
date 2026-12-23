@@ -93,7 +93,9 @@ smlm_err	smlm_load_demand(const smlm_sections_t *sections,
 /*
  * What a load of this build offers, the one statement of it: an image with a
  * byte in a section that smlm_loads_section() denies is SMLM_ERR_UNSUPPORTED,
- * never loaded without the part that reads it.  A tool that explains the
+ * never loaded without the part that reads it.  So is one with a class that
+ * restarts, whatever its sections: nothing here starts an ended process
+ * again.  A tool that explains the
  * refusal asks here.
  */
 bool		smlm_loads_section(smlm_image_section_kind_t kind);

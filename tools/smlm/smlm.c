@@ -392,21 +392,26 @@ fault_name(smlm_isa_fault_t fault)
 static void
 say_load_refusal(const char *path, smlm_err err)
 {
-	const char *separator = ": ";
+	bool denied = false;
 
 	switch (err) {
 	case SMLM_ERR_UNSUPPORTED:
 		say_prefix(path);
-		fputs("not loaded (unsupported): this build loads none of "
-		    "these sections", stderr);
+		fputs("not loaded (unsupported): ", stderr);
 		for (uint32_t kind = 1; kind <= SMLM_IMAGE_SECTION_KIND_COUNT;
 		    kind++)
 			if (!smlm_loads_section(
 			    (smlm_image_section_kind_t)kind)) {
-				fprintf(stderr, "%s%s", separator, section_name(
+				fprintf(stderr, "%s%s", denied ? ", " :
+				    "this build loads none of these sections: ",
+				    section_name(
 				    (smlm_image_section_kind_t)kind));
-				separator = ", ";
+				denied = true;
 			}
+		/* What is refused beside a section is a class that restarts. */
+		if (!denied)
+			fputs("a process class restarts after a fault or a "
+			    "return, which this build does not do", stderr);
 		fputc('\n', stderr);
 		return;
 	case SMLM_ERR_IMAGE:

@@ -7,6 +7,7 @@ max_message_bytes = 64
 name = "bench"
 entry = "main"
 start = 1
+on_fault = "stop"
 stack_bytes = 8192
 heap_space_bytes = 256
 scratch_bytes = 4096

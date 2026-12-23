@@ -14,6 +14,7 @@ type process_class = {
   scratch_bytes : int;
   mailbox_bytes : int option;
   registrations : int;
+  restart : Container.restart option;
 }
 
 type t = {
@@ -23,7 +24,7 @@ type t = {
 
 (* Otoml's work grows with the square of a hostile text: it compares each key
    with the ones before it and walks a dotted header for each key under it.
-   The bound keeps that small, at many times the size of a manifest. *)
+   The bound keeps one parse below a second, at many times the size of a manifest. *)
 let max_bytes = 8192
 
 (* What a refusal is about: the table at the top level, numbered where it is
@@ -57,15 +58,14 @@ let app_keys = [ "max_message_bytes" ]
 
 let process_keys =
   [ "name"; "entry"; "start"; "slots"; "memory"; "stack_bytes"; "heap_space_bytes"; "scratch_bytes";
-    "mailbox_bytes"; "registrations" ]
+    "mailbox_bytes"; "registrations"; "on_fault"; "on_exit"; "restart_limit"; "restart_window_ms" ]
 
 (* The tables and keys of a manifest that nothing here acts on. *)
 let idle_tables = [ "route" ]
 let idle_app_keys =
   [ "id"; "abi"; "weight"; "pending_io"; "fuel_per_period"; "imports"; "pool_blocks" ]
 
-let idle_process_keys =
-  [ "on_fault"; "on_exit"; "restart_limit"; "restart_window_ms"; "heartbeat_ms" ]
+let idle_process_keys = [ "heartbeat_ms" ]
 
 (* A table as its keys are read: the [header] that a refusal calls it, where
    it stands, and its members. *)
@@ -143,6 +143,62 @@ let memory table : Image.process_memory =
     | "fast" -> Fast
     | _ -> refuse_key table "memory" " is not \"normal\" or \"fast\""
 
+let on_fault table : Image.fault_policy =
+  if not (states table "on_fault") then
+    refuse_table table
+      "has no key on_fault, which every class states: \"restart\", \"restart-app\" or \"stop\", as in \
+       on_fault = \"stop\"";
+  match text table "on_fault" with
+  | "stop" -> Fault_policy_stop
+  | "restart" -> Fault_policy_restart
+  | "restart-app" -> Fault_policy_restart_app
+  | _ -> refuse_key table "on_fault" " is not \"restart\", \"restart-app\" or \"stop\""
+
+let on_exit table : Image.exit_policy =
+  if not (states table "on_exit") then Exit_policy_stop
+  else
+    match text table "on_exit" with
+    | "stop" -> Exit_policy_stop
+    | "restart" -> Exit_policy_restart
+    | _ -> refuse_key table "on_exit" " is not \"restart\" or \"stop\""
+
+(* The restart limit and window, stated together or not at all. *)
+let restart_bound table =
+  let limit_key = "restart_limit" and window_key = "restart_window_ms" in
+  let read key ~least ~most =
+    if states table key then Some (between table key ~least ~most) else None
+  in
+  match
+    ( read limit_key ~least:Image.least_restart_limit ~most:Image.greatest_restart_limit,
+      read window_key ~least:1 ~most:(size_end - 1) )
+  with
+  | Some limit, Some window_ms -> Some (limit, window_ms)
+  | None, None -> None
+  | Some _, None -> refuse_key table limit_key " is stated without %s" window_key
+  | None, Some _ -> refuse_key table window_key " is stated without %s" limit_key
+
+(* What follows an end of the processes of a class that starts [start], [None]
+   for a class that stops either way.  The engine keeps no argument of a spawn,
+   so it could start no spawned process again. *)
+let restart table ~start : Container.restart option =
+  let on_fault = on_fault table in
+  let on_exit = on_exit table in
+  let bound = restart_bound table in
+  let restarts key =
+    if start = 0 then
+      refuse_key table key " is not \"stop\", and a class with start = 0 restarts no process";
+    match bound with
+    | Some (limit, window_ms) -> Some { Container.on_fault; on_exit; limit; window_ms }
+    | None ->
+      refuse_key table key
+        " is not \"stop\", and a class that restarts states how often, as in restart_limit = 3 \
+         and restart_window_ms = 60000"
+  in
+  match (on_fault, on_exit) with
+  | Fault_policy_stop, Exit_policy_stop -> None
+  | (Fault_policy_restart | Fault_policy_restart_app), _ -> restarts "on_fault"
+  | Fault_policy_stop, Exit_policy_restart -> restarts "on_exit"
+
 let letter c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 let digit c = c >= '0' && c <= '9'
 
@@ -193,7 +249,8 @@ let process table =
       (if states table "mailbox_bytes" then Some (size table "mailbox_bytes" ~least:word_bytes)
        else None);
     registrations =
-      (if states table "registrations" then count table "registrations" ~least:0 else 0) }
+      (if states table "registrations" then count table "registrations" ~least:0 else 0);
+    restart = restart table ~start }
 
 let distinct_names tables classes =
   let rec distinct = function
@@ -277,9 +334,9 @@ let holds toml { table; position; key } =
   | exception Otoml.Type_error _ -> false
 
 (* The most parses that the search for a line may take: enough to halve the
-   lines of any manifest and to pass a value of a few lines, and few enough
-   for a hostile text, whose one parse is slow. *)
-let max_line_parses = 20
+   lines of any manifest and to pass a value of a few lines.  They bound the
+   wait on a hostile text, each at most the parse of the whole. *)
+let max_line_parses = 14
 
 (* The line of [text] on which [place] is first complete.  Otoml's tree has no
    positions, so ever shorter openings of the text are parsed again, which no

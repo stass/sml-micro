@@ -171,7 +171,9 @@ refusal_is(const smlm_refusal_t *got, const smlm_refusal_t *want)
 	case SMLM_REFUSAL_QUOTA:
 		return (got->quota.rule == want->quota.rule &&
 		    got->quota.names_class == want->quota.names_class &&
-		    got->quota.class_index == want->quota.class_index);
+		    got->quota.class_index == want->quota.class_index &&
+		    got->quota.names_restart == want->quota.names_restart &&
+		    got->quota.restart_index == want->quota.restart_index);
 	case SMLM_REFUSAL_CLASS:
 		return (got->class.rule == want->class.rule &&
 		    got->class.class_index == want->class.class_index);
@@ -928,7 +930,7 @@ test_class_rules(smlm_unit_t *unit)
 
 /*
  * The message limit, at each end of its range and past it, a limit whose low
- * half alone is in the range among them; it is refused before a class is.
+ * byte alone is in the range among them; it is refused before a class is.
  */
 static void
 test_message_limit(smlm_unit_t *unit)
@@ -941,8 +943,8 @@ test_message_limit(smlm_unit_t *unit)
 		{ 1, SMLM_ADMITTED },
 		{ 256, SMLM_ADMITTED },
 		{ 257, SMLM_REFUSED },
-		{ 65600, SMLM_REFUSED },
-		{ UINT32_MAX, SMLM_REFUSED },
+		{ 0xFF40, SMLM_REFUSED },
+		{ UINT16_MAX, SMLM_REFUSED },
 	};
 	const smlm_vector_t *v = smlm_vector_named("isa/golden/golden");
 	/* The limit, then a class of zeros, which breaks a class's rules. */
@@ -952,7 +954,7 @@ test_message_limit(smlm_unit_t *unit)
 	const smlm_code_t *code;
 	smlm_refusal_t refusal;
 	smlm_sections_t sections;
-	uint32_t limit;
+	smlm_app_figures_t app;
 	uint8_t *scratch;
 	size_t scratch_bytes;
 
@@ -969,8 +971,8 @@ test_message_limit(smlm_unit_t *unit)
 		    scratch_bytes, &storage, &code, &refusal),
 		    samples[i].want);
 		if (samples[i].want == SMLM_ADMITTED) {
-			SMLM_CHECK(unit, smlm_quotas_stated(&sections, &limit,
-			    &refusal) && limit == samples[i].limit);
+			SMLM_CHECK(unit, smlm_quotas_stated(&sections, &app,
+			    &refusal) && app.message_limit == samples[i].limit);
 			continue;
 		}
 		SMLM_CHECK(unit, refusal_is(&refusal, &(smlm_refusal_t){
@@ -1111,15 +1113,98 @@ test_slot_identities(smlm_unit_t *unit)
 		    .quotas = (const uint8_t *)quotas,
 		    .quotas_bytes = sizeof(quotas), .class_count = 3 };
 		smlm_refusal_t refusal;
-		uint32_t limit;
+		smlm_app_figures_t app;
 
-		SMLM_CHECK_EQ(unit, smlm_quotas_stated(&sections, &limit,
+		SMLM_CHECK_EQ(unit, smlm_quotas_stated(&sections, &app,
 		    &refusal), samples[i].stated);
 		if (samples[i].stated)
 			continue;
 		SMLM_CHECK(unit, refusal.kind == SMLM_REFUSAL_QUOTA &&
 		    !refusal.quota.names_class && refusal.quota.rule ==
 		    SMLM_IMAGE_QUOTA_RULE_SLOT_IDENTITIES_EXCEED_WORD);
+	}
+}
+
+/*
+ * The table of restarts, after the classes: three that start with the app and
+ * a spawned one.  The second of two entries breaks each rule in turn and is
+ * named by its place in the table.
+ */
+static void
+test_restarts(smlm_unit_t *unit)
+{
+#define	ENDS(c, fault, exit)	((c) | (fault) << 16 | (uint32_t)(exit) << 24)
+	const uint32_t good = 0;
+	const struct {
+		uint32_t ends, limit, window_ms, rule;
+	} samples[] = {
+		{ ENDS(1, 2, 1), 1, 1, good },
+		{ ENDS(2, 1, 2), 16, UINT32_MAX, good },
+		{ ENDS(1, 3, 2), 3, 1000, good },
+		{ ENDS(4, 2, 1), 1, 1,
+		    SMLM_IMAGE_QUOTA_RULE_RESTART_CLASS_UNKNOWN },
+		{ ENDS(65535, 2, 1), 1, 1,
+		    SMLM_IMAGE_QUOTA_RULE_RESTART_CLASS_UNKNOWN },
+		{ ENDS(0, 2, 1), 1, 1,
+		    SMLM_IMAGE_QUOTA_RULE_RESTART_CLASSES_NOT_ASCENDING },
+		{ ENDS(1, 0, 2), 1, 1,
+		    SMLM_IMAGE_QUOTA_RULE_RESTART_POLICY_UNKNOWN },
+		{ ENDS(1, 4, 2), 1, 1,
+		    SMLM_IMAGE_QUOTA_RULE_RESTART_POLICY_UNKNOWN },
+		{ ENDS(1, 2, 0), 1, 1,
+		    SMLM_IMAGE_QUOTA_RULE_RESTART_POLICY_UNKNOWN },
+		{ ENDS(1, 2, 3), 1, 1,
+		    SMLM_IMAGE_QUOTA_RULE_RESTART_POLICY_UNKNOWN },
+		{ ENDS(1, 1, 1), 1, 1, SMLM_IMAGE_QUOTA_RULE_RESTART_NEVER },
+		{ ENDS(3, 2, 1), 1, 1,
+		    SMLM_IMAGE_QUOTA_RULE_SPAWNED_CLASS_RESTARTS },
+		{ ENDS(1, 2, 1), 0, 1,
+		    SMLM_IMAGE_QUOTA_RULE_RESTART_LIMIT_OUT_OF_RANGE },
+		{ ENDS(1, 2, 1), 17, 1,
+		    SMLM_IMAGE_QUOTA_RULE_RESTART_LIMIT_OUT_OF_RANGE },
+		{ ENDS(1, 2, 1), 1, 0,
+		    SMLM_IMAGE_QUOTA_RULE_RESTART_WINDOW_ZERO },
+	};
+#define	CLASS(start) 0, 64, 64, 0, (start) | 1 << 16,			\
+	SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 0, 0
+	uint32_t quotas[] = { 64 | 2 << 16, CLASS(1), CLASS(1), CLASS(1),
+	    CLASS(0), ENDS(0, 2, 2), 2, 3, 0, 0, 0 };
+#undef	CLASS
+	const size_t words = sizeof(quotas) / sizeof(quotas[0]);
+	smlm_sections_t sections = { .quotas = (const uint8_t *)quotas,
+	    .quotas_bytes = sizeof(quotas), .class_count = 4 };
+	smlm_refusal_t refusal;
+	smlm_restart_t r;
+	smlm_app_figures_t app;
+
+	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+		quotas[words - 3] = samples[i].ends;
+		quotas[words - 2] = samples[i].limit;
+		quotas[words - 1] = samples[i].window_ms;
+		SMLM_CHECK_EQ(unit, smlm_quotas_stated(&sections, &app,
+		    &refusal), samples[i].rule == good);
+		if (samples[i].rule != good) {
+			SMLM_CHECK(unit, refusal.kind == SMLM_REFUSAL_QUOTA &&
+			    refusal.quota.rule == samples[i].rule &&
+			    refusal.quota.names_restart &&
+			    refusal.quota.restart_index == 1);
+			continue;
+		}
+		SMLM_CHECK(unit, app.message_limit == 64 &&
+		    app.restart_count == 2);
+		r = smlm_restart_at(&sections, 1);
+		SMLM_CHECK(unit, ENDS(r.class_index, r.on_fault, r.on_exit) ==
+		    samples[i].ends && r.limit == samples[i].limit &&
+		    r.window_ms == samples[i].window_ms);
+	}
+#undef	ENDS
+
+	/* The section holds the entries it counts and nothing else. */
+	for (size_t bytes = 0; bytes < sizeof(quotas); bytes += 2) {
+		sections.quotas_bytes = bytes;
+		SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app,
+		    &refusal) && refusal.quota.rule ==
+		    SMLM_IMAGE_QUOTA_RULE_QUOTA_SECTION_SIZE);
 	}
 }
 
@@ -1185,6 +1270,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_message_limit),
 	SMLM_UNIT_CASE(test_mailboxes),
 	SMLM_UNIT_CASE(test_slot_identities),
+	SMLM_UNIT_CASE(test_restarts),
 	SMLM_UNIT_CASE(test_sections_at_any_address),
 	SMLM_UNIT_CASE(test_scratch_too_small),
 	SMLM_UNIT_CASE(test_branch_below_zero),

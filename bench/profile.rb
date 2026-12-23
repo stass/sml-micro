@@ -59,6 +59,7 @@ module Profile
       name = "bench"
       entry = "main"
       start = 1
+      on_fault = "stop"
       stack_bytes = #{STACK_BYTES * times}
       heap_space_bytes = #{HEAP_BYTES * times}
       scratch_bytes = 4096
