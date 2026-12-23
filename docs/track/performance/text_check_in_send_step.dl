@@ -11,5 +11,5 @@ item(id: :text_check_in_send_step, title: "What the UTF-8 check of a text adds t
     (records:reviews/2026-12-22-message-design-astra-max.md@73e421f, M4). The measurement covers
     the check and the encoding, refused sends included; a cheaper check earns a lower price.
     """).
-  idea(name: :text_check_is_cheap, claim: "The check of the longest text of a type neither moves a board's R nor adds more than a tenth to the price of a send of that type; settled by the board measurement of the longest message step with a text at the message limit, on each board", verdict: :untested, evidence: "").
+  idea(name: :text_check_is_cheap, claim: "The check of the longest text of a type neither moves a board's R nor adds more than a tenth to the price of a send of that type; settled by the board measurement of the longest message step with a text at the message limit, on each board", verdict: :refuted, evidence: "records:measurements/2026-12-23-message-cycles.md: a text of 256 bytes takes 1885 cycles to send on the Alif DevKit when it is ASCII and 7169 when each character has two bytes, against 1228 for the same bytes unchecked; on the nRF54L15 5190 and 10805 against 4464. At the price of 16 the worst is 448 and 675 cycles a unit, above what the other rows reach (146 and 353).").
 }

@@ -118,7 +118,7 @@ class TestImage < Minitest::Test
   # holds the number and no minor version, so a figure changed under the old
   # number would let a trace of the other figures be replayed. A price is
   # not checked here: a changed one takes the next number by hand.
-  PROFILE_FIGURES = { 2 => { maxstep: 16, poll: 32, turn_size: 512 } }.freeze
+  PROFILE_FIGURES = { 3 => { maxstep: 16, poll: 32, turn_size: 512 } }.freeze
 
   def test_cost_profile_names_the_figures_of_turns
     number = db.check!.rows(:constant, name: :cost_profile).first.value

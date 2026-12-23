@@ -41,6 +41,8 @@ typedef struct {
 	uint8_t		*normal;
 	uint8_t		*image;
 	size_t		 image_bytes;
+	bool		 stops;		/* a stop at each poll */
+	uint32_t	 stopped;	/* runs that a stop ended */
 } host_t;
 
 /* ------------------------------------------------------------- images */
@@ -56,6 +58,16 @@ alarm(void *ctx SMLM_UNUSED, uint64_t at SMLM_UNUSED)
 {
 }
 
+/* A host's poll, which asks for a stop once the run has spent any fuel. */
+static void
+poll(void *ctx, uint32_t spent)
+{
+	host_t *h = ctx;
+
+	if (h->stops && spent > 0)
+		smlm_request_stop(h->e);
+}
+
 /* An engine that holds no app yet. */
 static void
 host_init(smlm_unit_t *unit, host_t *h, uint32_t options)
@@ -63,7 +75,7 @@ host_init(smlm_unit_t *unit, host_t *h, uint32_t options)
 	const smlm_config_t cfg = { .apps = 1, .normal_bytes = 1 << 17,
 	    .options = options };
 	const smlm_port_t port = { .ctx = h, .now = now, .alarm = alarm,
-	    .tick_hz = 1000000 };
+	    .tick_hz = 1000000, .poll = poll };
 	smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
 
 	*h = (host_t){ .image = smlm_unit_alloc(IMAGE_MAX) };
@@ -233,7 +245,7 @@ test_end_of_a_slot(smlm_unit_t *unit)
 	    classes, COUNT(classes), NULL, 0 }
 
 /* The prices of a send and of a receive of bytes bytes, and of a wait. */
-#define	SEND_PRICE(bytes)	(2 + ((bytes) + 31) / 32)
+#define	SEND_PRICE(bytes)	(8 + ((bytes) + 31) / 32)
 #define	WAIT_PRICE		1
 
 /*
@@ -250,7 +262,9 @@ run_out(smlm_unit_t *unit, host_t *h, uint32_t grant)
 		r = smlm_run(h->e, next, SMLM_NEVER);
 		spent += r.spent;
 		next = r.needed > grant ? r.needed : grant;
-	} while (r.reason == SMLM_RUN_GRANT && spent < GRANT);
+		h->stopped += r.reason == SMLM_RUN_STOP;
+	} while ((r.reason == SMLM_RUN_GRANT || r.reason == SMLM_RUN_STOP) &&
+	    spent < GRANT);
 	if (r.reason != SMLM_RUN_IDLE)
 		smlm_unit_fail(unit, __FILE__, __LINE__, "the run is not idle");
 	return (spent);
@@ -281,11 +295,20 @@ waits(const host_t *h, uint32_t p)
 }
 
 /*
+ * The steps of the exchange below: ten rounds of seven steps on each side, the
+ * first's two before them and its RET, and the receives that wait: each of the
+ * first's ten, and each of the second's but the one that finds the number sent
+ * before it began.
+ */
+#define	PING_PONG_STEPS	(10 * (7 + 7) + 2 + 1 + 10 + 10)
+
+/*
  * Two processes that send a number back and forth: the first sends it to the
  * service of the second, which adds 1 and sends it to the address it looks up.
  * Whatever the grants, so wherever the runs return, the steps and their fuel
  * are the same; the first returns, and the second waits, at which the engine
- * is idle and stays so for no fuel.
+ * is idle and stays so for no fuel.  So too where the host's poll stops the run
+ * at every poll that follows a step: in single-step mode, after each one.
  */
 static void
 test_ping_pong(smlm_unit_t *unit)
@@ -310,13 +333,21 @@ test_ping_pong(smlm_unit_t *unit)
 	uint32_t all = 0;
 	host_t h;
 
-	for (uint32_t grant = 60; grant > 0; grant--) {
+	for (uint32_t run = 0; run < 2 + 60; run++) {
+		/* First two that stop at polls, then grants of 60 down to 1. */
+		const bool stops = run < 2;
+		const uint32_t grant = stops ? GRANT : 62 - run;
 		const uint32_t want[8] = { 10, 0, 10, 0, 0, 0, 0, 1 };
 		uint32_t spent;
 
-		host_open(unit, &h, &p, LIMIT, grant % 2 == 0 ? 0 :
+		host_open(unit, &h, &p, LIMIT, run % 2 == 0 ? 0 :
 		    SMLM_OPTION_SINGLE_STEP);
-		spent = run_out(unit, &h, grant == 60 ? GRANT : grant);
+		h.stops = stops;
+		spent = run_out(unit, &h, grant);
+		if (stops)
+			SMLM_CHECK(unit, h.stopped > 0);
+		if (stops && run % 2 != 0)
+			SMLM_CHECK_EQ(unit, h.stopped, PING_PONG_STEPS);
 		if (all == 0)
 			all = spent;
 		SMLM_CHECK_EQ(unit, spent, all);

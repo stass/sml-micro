@@ -702,14 +702,21 @@ opcode(number: 0x56, mnemonic: "PUTZ", trailing: :none, a: :read, b: :none, low:
 # space pays, and the one with a deadline because admission must know from the
 # row that its outcome takes a slot of the frame. A timer that fires once and one
 # that repeats are one row, since only the entry left behind differs. The
-# prices are provisional until a board measures them.
-opcode(number: 0x60, mnemonic: "SEND",  trailing: :descriptor, a: :send_address, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :message, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x61, mnemonic: "SENDS", trailing: :descriptor, a: :update, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :message, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x62, mnemonic: "RECV",  trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
-opcode(number: 0x63, mnemonic: "RECVR", trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
+# five sends and receives pay for the ring and the walk's start, whatever the
+# message holds; two boards' cycles set that at 8, the most that leaves the
+# longest message its units under maxstep, at which one of a number or of 256
+# bytes, ASCII text among them, costs no more cycles a unit than the other
+# rows. A text of other characters does, and so does a value of many fields,
+# constructors or records: the codec's work follows the entries it visits,
+# which a price by bytes does not count. The prices of DUE, TIMER and CANCEL
+# are provisional until a board measures them.
+opcode(number: 0x60, mnemonic: "SEND",  trailing: :descriptor, a: :send_address, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :message, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x61, mnemonic: "SENDS", trailing: :descriptor, a: :update, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :message, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x62, mnemonic: "RECV",  trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x63, mnemonic: "RECVR", trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x64, mnemonic: "SELF",  trailing: :none, a: :write_pair, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x65, mnemonic: "WHEREIS", trailing: :none, a: :found_out, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x66, mnemonic: "RECVBY", trailing: :descriptor, a: :message_by, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x66, mnemonic: "RECVBY", trailing: :descriptor, a: :message_by, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x67, mnemonic: "DUE", trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x68, mnemonic: "TIMER", trailing: :descriptor, a: :timer_request, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 6, pricing: :message, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x69, mnemonic: "CANCEL", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).

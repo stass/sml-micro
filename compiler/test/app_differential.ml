@@ -123,7 +123,7 @@ let runs =
    its dearest step on. *)
 let every_grant =
   List.init 64 (fun more ->
-      { runner = "app_runner_switch"; fuel = 3 + more; options = 0 })
+      { runner = "app_runner_switch"; fuel = 9 + more; options = 0 })
 
 let image_file work_dir image =
   let path = Filename.concat work_dir "app.img" in

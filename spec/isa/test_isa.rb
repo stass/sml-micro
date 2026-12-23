@@ -134,8 +134,9 @@ class TestIsa < Minitest::Test
     assert_equal %w[ALLOCN BUILD RESERVE], m.rows(:opcode, collection_point: 1).map(&:mnemonic).sort
     assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD PUTV PUTZ RECV RECVBY RECVR RESERVE TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
-    assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, *0x60..0x63, 0x65, 0x66, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xB3, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, 0x65, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xB3, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x67, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
+    assert_equal [0x56, *0x60..0x63, 0x66], m.rows(:opcode).select { _1.cost == 8 }.map(&:number).sort
     assert_equal 10, m.rows(:family).count
     assert_equal [*0..10, *12..15], m.rows(:family_of, family: :bringup).map(&:number).sort
     assert_equal [*0x10..0x1F, *0xC0..0xDF], m.rows(:family_of, family: :integers).map(&:number).sort
@@ -1156,7 +1157,7 @@ class TestIsa < Minitest::Test
     m = model("messages")
     assert_equal [], refusals(m, :messages)
     assert_equal [], verifier_breaches(m, :messages)
-    assert_equal [[0, 3], [2, 4], [5, 2]], m.rows(:send_price, prog: :messages).map { [_1.pc, _1.fuel] }.sort
+    assert_equal [[0, 9], [2, 10], [5, 8]], m.rows(:send_price, prog: :messages).map { [_1.pc, _1.fuel] }.sort
     assert_equal({ "SEND" => :passes, "SENDS" => :passes, "RECV" => :takes, "RECVR" => :passes, "SELF" => :passes, "WHEREIS" => :passes },
                  %w[SEND SENDS RECV RECVR SELF WHEREIS].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
     {
@@ -1224,11 +1225,11 @@ class TestIsa < Minitest::Test
   end
 
   def test_message_row_constraints
-    recv = 'mnemonic: "RECV",  trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :record, collection_point: 0, resumes: 1'
+    recv = 'mnemonic: "RECV",  trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :record, collection_point: 0, resumes: 1'
     { message_without_descriptor: ["trailing: :descriptor", "trailing: :k"],
       message_without_its_price: ["pricing: :record", "pricing: :message"],
       receive_without_resumes: ["resumes: 1", "resumes: 0"],
-      message_above_maxstep: ["cost: 2", "cost: 9"] }.each do |label, (from, to)|
+      message_above_maxstep: ["cost: 8", "cost: 9"] }.each do |label, (from, to)|
       found = findings(patched(recv => recv.sub(from, to)).database)
       assert_equal [label], found.select { _1.first == :violation }.map { _1[1] }.uniq, label
       assert_equal [:violation], found.map(&:first).uniq, label

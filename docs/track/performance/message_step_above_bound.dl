@@ -1,0 +1,21 @@
+item(id: :message_step_above_bound, title: "A message of many fields takes far more cycles than its price stands for", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    The four rows cost 8 and one more for each 32 bytes (spec/isa). That holds the cycles a unit
+    under what the other rows reach for a message of up to three numbers, of bytes, of ASCII text
+    and of a vector of numbers, at every length. It cannot for others: the walks do their work by
+    the entries of the table that they visit, some 135 cycles a field of a send and 75 of a receive on the Alif DevKit and
+    not by the bytes. A send of 63 pairs of u16 takes 23203 cycles and one of 124 bools 37743,
+    where MAXSTEP times the other rows' worst is 2341. So the longest message step sets each board's
+    R and with it the stop bound, which holds POLL times R: that step takes 94 microseconds on the Alif DevKit, 338 on the nRF54L15. Until then
+    fuel does not isolate as it should: an app that sends such messages takes some 20 times the
+    cycles that its fuel stands for on the Alif DevKit and 10 times on the nRF54L15. No price up to MAXSTEP covers it. Figures: records:measurements/2026-12-23-message-cycles.md.
+    Design 12 names the remedies: a cheaper visit, a charge that counts visits, a lower limit, walks in steps.
+    Order to try: the two ideas that make a visit cheaper, then a price by the visits that a
+    type's largest message needs, with either a limit on them, which refuses more types, or a walk
+    in resumable steps, which needs the state of a walk kept between steps.
+  """).
+  idea(name: :size_fixed_runs_once, claim: "The sizing walk visits each element of a vector although an element of numbers alone always encodes to the same bytes and has nothing to check: multiplying the bytes of one by the count leaves a send of 63 pairs of u16 at 0.6 of its cycles; settled by the same program on both boards", verdict: :untested, evidence: "").
+  idea(name: :leaf_figures_at_hand, claim: "Reading a leaf's bytes and kind from one constant table, in place of a switch that fills a record of its row, takes a third off each visit; settled by the cycles of a send of eight ints on both boards", verdict: :untested, evidence: "").
+  idea(name: :walk_in_steps, claim: "A send and a receive that walk at most as many entries a step as MAXSTEP pays for keep the longest message step under what the other rows reach, at a cost below a tenth for messages that fit one step; settled by a prototype on both boards", verdict: :untested, evidence: "").
+}

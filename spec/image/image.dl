@@ -27,7 +27,7 @@ constant(name: :max_sections, value: 32).   # at most 32 sections
 constant(name: :magic, value: 0x4D4C4D53).
 constant(name: :major_version, value: 1).
 constant(name: :minor_version, value: n) if instruction_set(minor: n).
-constant(name: :cost_profile, value: 2).   # the only one; a trace holds it too
+constant(name: :cost_profile, value: 3).   # the only one; a trace holds it too
 constant(name: :import_abi, value: 1).     # the only one
 
 # The range of an app's message limit, the most bytes one of its messages
@@ -53,7 +53,7 @@ constant(name: :first_generation, value: 0).
 # new digest. A digest restated beside the old version passes, so the two
 # stand on one line, where such an edit shows.
 relation instruction_set(minor: 0..255, table: string) one.
-instruction_set(minor: 12, table: "125f839eb19c606c8aa59a8a5458cf7a99b1f935f1b103a7d87237c3dca3df18").
+instruction_set(minor: 13, table: "54696d1c46e282a28f7c5e9d91e9ea581b3816fdb64162c56dccf602b5bec523").
 
 # A fixed-size record layout: the header and the directory record.
 relation layout(name: symbol, bytes: integer) lone per name.
