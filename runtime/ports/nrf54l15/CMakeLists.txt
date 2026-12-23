@@ -67,6 +67,10 @@ get_filename_component(smlm_compiler_dir ${CMAKE_C_COMPILER} DIRECTORY)
 find_program(SMLM_LLD NAMES ld.lld HINTS ${smlm_compiler_dir} REQUIRED)
 set_source_files_properties(${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c
     PROPERTIES COMPILE_OPTIONS "-w")
+# The code comes from the RRAM through a small cache, so a copy's loops stay as
+# short as they are written.
+set_source_files_properties(${PROJECT_SOURCE_DIR}/ports/arm-m/memory.c
+    PROPERTIES COMPILE_OPTIONS -fno-unroll-loops)
 set(smlm_other_strategies ${SMLM_DISPATCH_STRATEGIES})
 list(REMOVE_ITEM smlm_other_strategies ${SMLM_DISPATCH})
 foreach(variant IN ITEMS plain seed_frame_range seed_frame_own_stack
@@ -83,7 +87,8 @@ foreach(variant IN ITEMS plain seed_frame_range seed_frame_own_stack
 	add_library(smlm_nrf54l15_${variant} STATIC startup.c console.c run.c
 	    clock.c counter.c idle.c
 	    ${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c
-	    ${PROJECT_SOURCE_DIR}/ports/arm-m/fault.c)
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/fault.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/memory.c)
 	target_compile_options(smlm_nrf54l15_${variant} PRIVATE
 	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
 	target_compile_definitions(smlm_nrf54l15_${variant} PRIVATE
@@ -121,10 +126,10 @@ set(smlm_nrf54l15_stack_bound MCPU cortex-m33 VECTORS smlm_nrf54l15_vectors
     SWITCH smlm_hard_fault,smlm_nrf54l15_fault_stack_limit,smlm_nrf54l15_fault_stack_top)
 
 # A firmware: test_boot.c built for one case over a port library, linked
-# with nothing implicit (the builtins give the run-time ABI helpers, the C
-# library the memory functions alone), by the memory script and the
-# sections script, which check every placement, and checked by the stack
-# bound, whose evidence is the IR of the runtime the port library links, and
+# with nothing implicit (the builtins give the run-time ABI helpers, the port
+# library memcpy, memmove and memset by words, the C library memcmp), by the
+# memory script and the sections script, which check every placement, and
+# checked by the stack bound, whose evidence is the IR of the runtime the port library links, and
 # of the program itself where it dispatches (seed_steps.c).
 # Its build identifier is the first word of the SHA-256 of its name, written
 # beside the ELF as ELF.build for the board runner.
