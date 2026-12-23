@@ -36,6 +36,12 @@ bound(id: :table_slots, n: 128).            # the words a decode creates; no lay
 bound(id: :decoded_objects, n: 8).          # the objects a decode creates
 bound(id: :object_header_words, n: 1).      # an object's header
 bound(id: :count_words, n: 1).              # the count word of a packed or slotless element object
+# A sendable type written out keeps within the nodes and levels of a form,
+# whether or not it has one, so its table keeps within these: a run, the
+# root run the first, is a level of the type, and a constructor a node
+# beside its datatype's, as every entry is one.
+bound(id: :table_levels, n: b) if bound(id: :form_levels, n: b).
+bound(id: :table_nodes, n: b) if bound(id: :form_nodes, n: b).
 # A walk visits, for each wire byte it reads or writes and for each object
 # it opens, at most one entry and the end mark that may follow it: every
 # entry but an end mark reads a byte or opens an object (entry_reads_nothing),
@@ -114,11 +120,26 @@ forbid reply_target_differs if
 
 # The leaves that create an object on decode: a count, a non-negative int
 # as every count is, then the elements. Slots: a view is a reference and
-# two scalars, a vector one reference.
+# two scalars, a vector one reference. A string has the wire form, the
+# slots and the object of a byte string and is another leaf: a form tells
+# the two apart, and the sizing walk checks the text of a string alone.
 relation counted(id: symbol, count: number, slots: string) lone per id.
 
 counted(id: :bytes, count: :i32, slots: "rss").
+counted(id: :string, count: :i32, slots: "rss").
 counted(id: :vector, count: :i32, slots: "r").
+
+# The counted leaves whose elements are bytes, and those of them whose bytes
+# are text: UTF-8, which the walk that sizes a value for a send checks, and
+# a decode does not.
+relation byte_string(id: symbol).
+
+byte_string(id: :bytes).
+byte_string(id: t) if text_leaf(id: t).
+
+relation text_leaf(id: symbol).
+
+text_leaf(id: :string).
 
 # `unit` has no wire byte and no slot.
 relation empty(id: symbol).
@@ -185,14 +206,17 @@ tag_bytes(ctors: n, bytes: b) if
 
 # ---------------------------------------------------------------- canonical form
 #
-# A descriptor's canonical form describes the type and nothing about any
-# image; a route whose two sides disagree on a float type does not bind.
+# The canonical form of a message type that crosses a route describes the
+# type and nothing about any image; a route whose two sides disagree on a
+# float type does not bind. No other type needs one: inside an app both ends
+# of a send name a table of one image.
+#
 # The form is a tree in preorder: an integer or float names its leaf type,
-# f32 and real distinct from u32 and u64, and char from u8; a tuple its
-# components (at least two); a record its fields in label order (at least one), each with its
-# label; a datatype its qualified name and its constructors (at least one)
-# in declaration order, each with its name and its payload if it has one;
-# a vector its element.
+# f32 and real distinct from u32 and u64, char from u8, and string from
+# bytes; a tuple its components (at least two); a record its fields in label
+# order (at least one), each with its label; a datatype the path of its
+# declaration and its constructors (at least one) in declaration order, each
+# with its name and its payload if it has one; a vector its element.
 
 relation node_kind(id: symbol, least: integer, most: integer) lone per id.
 
@@ -210,8 +234,8 @@ named(kind: :leaf).
 named(kind: :datatype).
 named(kind: :constructor).
 
-# A node of a form. A leaf node's name is its leaf type; a datatype's its
-# qualified name; a constructor's its name; others have the name "".
+# A node of a form. A leaf node's name is its leaf type; a datatype's the
+# path of its declaration; a constructor's its name; others have the name "".
 relation node(id: symbol, kind: node_kind, name: string) lone per id.
 
 # A child, with the label of a record field that is a name ("" for a
@@ -222,9 +246,10 @@ relation child(parent: node, ord: integer, node: node, label: string)
 # The numeric label of a record field, such as `2` in `{1 = x, 2 = y}`.
 relation number_label(parent: node, ord: integer, value: integer) lone per (parent, ord).
 
-# A form: the version of the wire encoding, the qualified name of the
-# message type, and the root of its tree.
-relation form(id: symbol, version: integer, name: string, root: node) lone per id.
+# A form: the version of the wire encoding and the root of its tree. It has
+# no name beside the tree's: a protocol that wants one wraps its message in
+# a datatype of one constructor, which adds no byte to an encoding.
+relation form(id: symbol, version: integer, root: node) lone per id.
 
 # The nodes and levels of a form: a node is one level below the tuple,
 # record or constructor that holds it, and a constructor one level below
@@ -251,8 +276,8 @@ relation tag(node: node, bytes: integer).
 tag(node: d, bytes: b) if
   node(id: d, kind: :datatype), n = count { child(parent: d) }, tag_bytes(ctors: n, bytes: b).
 
-# Two forms agree when their bytes are equal, that is, when their versions,
-# names and trees are equal: node for node the same kind, name and number
+# Two forms agree when their bytes are equal, that is, when their versions
+# and trees are equal: node for node the same kind, name and number
 # of children, and child for child the same label. `compared` pairs the
 # nodes that a route's two forms hold at the same place; `differs` marks a
 # pair that is unequal there or below.
@@ -281,8 +306,6 @@ relation forms_differ(route: route).
 forms_differ(route: r) if
   route(id: r, sender: f, receiver: g), form(id: f, version: v), form(id: g, version: w), v != w.
 forms_differ(route: r) if
-  route(id: r, sender: f, receiver: g), form(id: f, name: m), form(id: g, name: n), m != n.
-forms_differ(route: r) if
   route(id: r, sender: f, receiver: g), form(id: f, root: x), form(id: g, root: y), differs(a: x, b: y).
 
 # A form holds an address at some depth.
@@ -293,7 +316,9 @@ holds_address(form: f) if
 
 # Binding a route: the sender's form and the destination mailbox's form
 # are compared byte for byte, and no form that holds an address at any
-# depth binds.
+# depth binds. A route names two forms, so a mailbox whose type carries none
+# is bound by no route. Equal forms say nothing about the two sides' tables
+# or figures, which are each image's own.
 relation route(id: symbol, sender: form, receiver: form) lone per id.
 # The outcomes of the decision. A load admits a binding only when it binds;
 # each other outcome is the rule its refusal names.
@@ -398,11 +423,12 @@ forbid labels_unordered if
 
 # ---------------------------------------------------------------- descriptors
 #
-# Each message type has a descriptor: its canonical form, its codec table
-# and its figures. This part states the table's representation of slots
-# and the slot figure. The verifier checks a representation and does not
-# derive one, so every rule below compares what the table states with what
-# the codec writes along each choice of constructors.
+# Each message type has a descriptor: its codec table and its figures; two
+# types with one table have one descriptor. This part states the table's
+# representation of slots and the slot figure. The verifier checks a
+# representation and does not derive one, so every rule below compares what
+# the table states with what the codec writes along each choice of
+# constructors.
 #
 # The table is runs of entries. The root run is the message; a datatype
 # entry has one alternative for each constructor, and an alternative with a
@@ -411,8 +437,7 @@ forbid labels_unordered if
 
 relation representation(id: symbol).
 
-representation(id: :scalar).     # the value is the constructor
-representation(id: :flat).       # a tag slot, then the payload slots
+representation(id: :flat).       # a tag slot, then the payload slots, if any
 representation(id: :nullable).   # one reference, null for the nullary constructor
 representation(id: :boxed).      # one reference to an object of the constructor's shape
 
@@ -424,7 +449,11 @@ leaving(id: :inline).
 leaving(id: :object).
 leaving(id: :element).   # back to the element run's start, or behind the vector's reference after the last
 
-relation descriptor(id: symbol, root: symbol, slots: integer) lone per id, lone per root.
+# The app of an image, with its message limit L, under which the figures of
+# all its descriptors are derived. A descriptor states no limit of its own.
+relation app(id: symbol, limit: integer) lone per id.
+
+relation descriptor(id: symbol, app: app, root: symbol, slots: integer) lone per id, lone per root.
 
 relation entry(id: symbol, run: symbol, ord: integer, type: symbol)
   lone per id, lone per (run, ord).
@@ -444,20 +473,34 @@ relation run_of(entry: datatype_entry, ctor: integer, run: symbol) lone per (ent
 # The end mark of a run, with where it leaves the cursor.
 relation end_mark(run: symbol, leaves: leaving) lone per run.
 
-# The shape a boxed constructor with a payload creates, and its payload:
-# one letter per word, s for a scalar word and r for a word the reference
-# bitmap marks. A shape states its constructor tag, so no two constructors
-# share one (`lone per shape`): a receiver tells them apart by the shape.
-relation shape(id: symbol, payload: string) lone per id.
-relation box(entry: datatype_entry, ctor: integer, shape: shape) lone per (entry, ctor), lone per shape.
+# The kinds of the shapes of an image, as `spec/layout` lists them.
+relation shape_kind(id: symbol).
+
+shape_kind(id: :constructor).
+shape_kind(id: :cell).
+shape_kind(id: :closure).
+shape_kind(id: :array).
+shape_kind(id: :vector).
+
+# A shape of the image read by a reference bitmap: its kind; its tag, the
+# number a constructor's shape states, by which a receiver tells the
+# constructors of a datatype apart, and which is a closure's function; and
+# its payload, one letter per word, s for a scalar word and r for a word the
+# bitmap marks. A boxed constructor with a payload creates an object of one.
+# Every use of a datatype in a table is an entry of its own, so one shape has
+# a box for each use.
+relation shape(id: symbol, kind: shape_kind, tag: integer, payload: string) lone per id.
+relation box(entry: datatype_entry, ctor: integer, shape: shape) lone per (entry, ctor).
 
 # The constructor a decode writes as null, in an entry represented by one
 # reference.
 relation null_alternative(entry: datatype_entry, ctor: integer) lone per entry.
 
 # A nullary constructor of a boxed entry that a decode writes as the
-# reference of its image singleton.
-relation singleton(entry: datatype_entry, ctor: integer).
+# reference of its image singleton, an object of the image.
+relation singleton(entry: datatype_entry, ctor: integer, object: image_object) lone per (entry, ctor).
+
+relation image_object(id: symbol, shape: shape) lone per id.
 
 # The element run of a vector entry: one element's entries, which a walk
 # repeats as many times as the count on the wire says, never for an
@@ -514,7 +557,7 @@ relation run_slots(run: symbol, slots: string).
 run_slots(run: r, slots: s) if run(id: r), n = count { entry(run: r) }, run_prefix(run: r, n: n, slots: s).
 
 # What the codec writes in the owner of a datatype entry for constructor c:
-#   scalar and flat: the tag, then the constructor's run, then its unused
+#   flat:            the tag, then the constructor's run, then its unused
 #                    slots as zero;
 #   nullable:        null for the null alternative, else its run, which is
 #                    the one reference;
@@ -525,7 +568,7 @@ run_slots(run: r, slots: s) if run(id: r), n = count { entry(run: r) }, run_pref
 relation writes(entry: datatype_entry, ctor: integer, slots: string).
 
 writes(entry: e, ctor: c, slots: cat("s", p, z)) if
-  datatype_entry(entry: e, repr: r), tagged(repr: r),
+  datatype_entry(entry: e, repr: :flat),
   alternative(entry: e, ctor: c, unused: u), payload(entry: e, ctor: c, slots: p),
   fill(n: u, slots: z, letter: "z").
 writes(entry: e, ctor: c, slots: cat(p, z)) if
@@ -542,11 +585,6 @@ writes(entry: e, ctor: c, slots: cat("r", z)) if
 writes(entry: e, ctor: c, slots: cat("r", z)) if
   opens(entry: e, ctor: c), alternative(entry: e, ctor: c, unused: u), fill(n: u, slots: z, letter: "z").
 
-relation tagged(repr: representation).
-
-tagged(repr: :scalar).
-tagged(repr: :flat).
-
 relation untagged_null(repr: representation).
 
 untagged_null(repr: :nullable).
@@ -560,7 +598,7 @@ relation payload(entry: datatype_entry, ctor: integer, slots: string).
 
 payload(entry: e, ctor: c, slots: "") if nullary(entry: e, ctor: c).
 payload(entry: e, ctor: c, slots: replace(s, "r", "n")) if
-  datatype_entry(entry: e, repr: r), tagged(repr: r), run_of(entry: e, ctor: c, run: x), run_slots(run: x, slots: s).
+  datatype_entry(entry: e, repr: :flat), run_of(entry: e, ctor: c, run: x), run_slots(run: x, slots: s).
 payload(entry: e, ctor: c, slots: s) if
   datatype_entry(entry: e, repr: :nullable), run_of(entry: e, ctor: c, run: x), run_slots(run: x, slots: s).
 
@@ -608,7 +646,7 @@ leaves(run: r, leaves: :element) if element_run(run: r).
 
 # The destination of every entry: its owner and the offset of its first
 # slot in it. A root run and an opened object's run start at offset 0; a
-# flat or scalar alternative's run behind its tag; a nullable one's in the
+# flat alternative's run behind its tag; a nullable one's in the
 # slot of its reference.
 relation start(run: symbol, offset: integer).
 
@@ -616,7 +654,7 @@ start(run: r, offset: 0) if descriptor(root: r).
 start(run: r, offset: 0) if run_of(entry: e, ctor: c, run: r), opens(entry: e, ctor: c).
 start(run: r, offset: 0) if element_run(run: r).   # the first element's; each next one behind it
 start(run: r, offset: k + 1) if
-  run_of(entry: e, run: r), datatype_entry(entry: e, repr: x), tagged(repr: x), destination(entry: e, offset: k).
+  run_of(entry: e, run: r), datatype_entry(entry: e, repr: :flat), destination(entry: e, offset: k).
 start(run: r, offset: k) if
   run_of(entry: e, run: r), datatype_entry(entry: e, repr: :nullable), destination(entry: e, offset: k).
 
@@ -658,7 +696,7 @@ forbid datatype_without_constructor if datatype_entry(entry: e, ctors: n), n < 1
 # Every entry reads wire bytes or opens an object: a leaf with no wire
 # bytes (unit) has no entry, and a datatype of one constructor, which has
 # no tag on the wire, has an entry only when it is boxed with a payload, so
-# a scalar or flat one is exactly its payload. Prevents a walk visiting
+# a flat one is exactly its payload. Prevents a walk visiting
 # entries no byte and no object pays for, as ten singletons of
 # `datatype z = Z` in a tuple for a record of no bytes, and a decode that
 # writes a tag the wire never carries.
@@ -675,6 +713,25 @@ forbid entry_reads_nothing if datatype_entry(entry: e, ctors: n), n >= 1, not re
 # selects past the alternatives.
 forbid alternative_out_of_range if alternative(entry: e, ctor: c), datatype_entry(entry: e, ctors: n), c >= n.
 forbid alternative_out_of_range if alternative(entry: e, ctor: c), c < 0.
+
+# A table's entries and alternatives are no more than the nodes of a type,
+# so no entry has more constructors either. Prevents a table whose admission
+# takes work that no type a program can send asks for.
+relation table_entry(descriptor: descriptor, entry: entry).
+
+table_entry(descriptor: d, entry: e) if run(id: r, descriptor: d), entry(id: e, run: r).
+
+relation table_alternative(descriptor: descriptor, entry: entry, ctor: integer).
+
+table_alternative(descriptor: d, entry: e, ctor: c) if
+  table_entry(descriptor: d, entry: e), alternative(entry: e, ctor: c).
+
+relation table_size(descriptor: descriptor, nodes: integer).
+
+table_size(descriptor: d, nodes: n + m) if
+  descriptor(id: d), n = count { table_entry(descriptor: d) }, m = count { table_alternative(descriptor: d) }.
+
+forbid table_too_large if table_size(descriptor: d, nodes: n), bound(id: :table_nodes, n: b), n > b.
 
 # Every constructor has an alternative. Prevents a tag that selects no
 # action.
@@ -716,10 +773,11 @@ forbid vector_element_differs if element_run(entry: e), not entry(id: e, type: :
 forbid element_holds_object if element_run(run: x), run_slots(run: x, slots: s), index(s, "r") > 0.
 forbid element_holds_object if element_run(run: x), run_slots(run: x, slots: s), index(s, "n") > 0.
 
-# The array shape a vector entry's object is created under, as its element
-# description gives it: a packed width of one or two bytes, or (width 0)
-# the kinds of an element's slots, s for a scalar and r for a reference.
-relation array_shape(id: symbol, width: 0..2, kinds: string) lone per id.
+# A shape of the image read by an element description, that of an array or
+# of a vector, which reads the array's it names: a packed width of one or
+# two bytes, or (width 0) the kinds of an element's slots, s for a scalar
+# and r for a reference. A vector entry's object is created under one.
+relation array_shape(id: symbol, kind: shape_kind, width: 0..2, kinds: string) lone per id.
 relation vector_shape(entry: entry, shape: array_shape) lone per entry.
 
 # A vector entry whose shape packs its elements after a count word. The shape
@@ -735,17 +793,17 @@ relation vector_shape_fits(entry: entry).
 vector_shape_fits(entry: e) if
   element_run(entry: e, run: x), run_length(run: x, n: 1), entry(run: x, ord: 0, type: t),
   number(id: t), leaf(id: t, bytes: b), b > 0,
-  vector_shape(entry: e, shape: h), array_shape(id: h, width: b, kinds: "").
+  vector_shape(entry: e, shape: h), array_shape(id: h, kind: :vector, width: b, kinds: "").
 vector_shape_fits(entry: e) if
   element_run(entry: e, run: x), run_slots(run: x, slots: s),
-  vector_shape(entry: e, shape: h), array_shape(id: h, width: 0, kinds: k), k = replace(s, "n", "r").
+  vector_shape(entry: e, shape: h), array_shape(id: h, kind: :vector, width: 0, kinds: k), k = replace(s, "n", "r").
 
 # A vector entry names the shape its object is created under, and the
 # shape's element description is one of the element run's: the packed width
 # of its one integer, or its slots word for word. Prevents an object the
 # collector and the instructions read otherwise than the decode wrote it:
-# a scalar read as a reference, the first element as a count, a word
-# never written.
+# a scalar read as a reference, the first element as a count, a word never
+# written, a vector that a program may store into.
 forbid vector_shape_differs if entry(id: e, type: :vector), not vector_shape(entry: e).
 forbid vector_shape_differs if vector_shape(entry: e), not vector_shape_fits(entry: e).
 
@@ -780,13 +838,16 @@ forbid slot_kind_differs if
   position(n: k), k <= length(w), k <= length(l),
   x = substr(w, k, 1), y = substr(l, k, 1), not fits(written: x, layout: y).
 
-# A boxed constructor's run fills its shape's payload exactly, word for
-# word, references where the bitmap marks them. Prevents an object with a
-# word never written or a reference word holding a scalar.
+# A boxed constructor's shape is a constructor's and states its number, and
+# its run fills the shape's payload exactly, word for word, references where
+# the bitmap marks them. Prevents a record decoded into a closure, whose
+# function the tag would be, or into a cell; a value decoded as one
+# constructor and read as another; and an object with a word never written
+# or a reference word holding a scalar.
 relation box_fits(entry: datatype_entry, ctor: integer).
 
 box_fits(entry: e, ctor: c) if
-  box(entry: e, ctor: c, shape: h), shape(id: h, payload: p),
+  box(entry: e, ctor: c, shape: h), shape(id: h, kind: :constructor, tag: c, payload: p),
   run_of(entry: e, ctor: c, run: r), run_slots(run: r, slots: s), replace(s, "n", "r") = p.
 
 forbid shape_differs if opens(entry: e, ctor: c), not box(entry: e, ctor: c).
@@ -807,11 +868,15 @@ forbid null_constructor_differs if null_alternative(entry: e, ctor: c), not null
 
 # A singleton is named only for a nullary constructor of a boxed entry
 # that is not its null constructor. Prevents a decode that writes an object
-# where the receiver's code tests for null, or a singleton's reference for
-# a constructor whose payload the receiver then reads.
+# where the receiver's code tests for null, a singleton's reference for a
+# constructor whose payload the receiver then reads, or, where the object
+# is not one of the constructor's shape without a payload, a value read as
+# another constructor.
 forbid singleton_differs if singleton(entry: e, ctor: c), not datatype_entry(entry: e, repr: :boxed).
 forbid singleton_differs if singleton(entry: e, ctor: c), run_of(entry: e, ctor: c).
 forbid singleton_differs if singleton(entry: e, ctor: c), null_ctor(entry: e, ctor: c).
+forbid singleton_differs if
+  singleton(entry: e, ctor: c, object: o), image_object(id: o, shape: h), not shape(id: h, kind: :constructor, tag: c, payload: "").
 
 # A nullable entry is two constructors, one nullary: its null, and one
 # whose payload is the reference. Prevents two constructors that decode to
@@ -827,17 +892,19 @@ forbid nullable_payload_nullable if
 
 # ---------------------------------------------------------------- agreement with the form
 #
-# A table agrees with its descriptor's canonical form when the form's tree,
-# read in preorder, is the table's runs: a leaf is one entry of its leaf
-# type, unit none; a tuple or record its components' entries in a row; a
-# datatype one datatype entry of as many constructors, each constructor's
-# payload the entries of its alternative's run and a constructor without
-# one, or whose payload has no wire bytes (of unit), no run; a datatype of one constructor may also be its payload's entries
-# alone, as a flat datatype of one constructor has no entry; a vector one
-# vector entry whose element run is its element.
+# A canonical form describes a table when the form's tree, read in preorder,
+# is the table's runs: a leaf is one entry of its leaf type, unit none; a
+# tuple or record its components' entries in a row; a datatype one datatype
+# entry of as many constructors, each constructor's payload the entries of
+# its alternative's run and a constructor without one, or whose payload has
+# no wire bytes (of unit), no run; a datatype of one constructor may also be
+# its payload's entries alone, as a flat datatype of one constructor has no
+# entry; a vector one vector entry whose element run is its element.
 
-# The form a descriptor's table describes.
-relation describes(descriptor: descriptor, form: form) lone per descriptor.
+# A form of a type whose table is the descriptor's. A descriptor whose types
+# cross no route has none, and one table may have several: `int` and
+# `{a : int}` have one table and two forms.
+relation describes(descriptor: descriptor, form: form).
 
 # The nodes of described forms and the points between a run's entries.
 relation described(node: node).
@@ -905,13 +972,71 @@ ctors_agree(node: x, entry: e, k: k + 1) if
   ctors_agree(node: x, entry: e, k: k), child(parent: x, ord: k, node: c), child(parent: c, node: p),
   run_of(entry: e, ctor: k, run: q), run_length(run: q, n: m), matches(node: p, run: q, from: 0, to: m).
 
-# A table that is not its form's preorder. Prevents a decode that reads
-# the bytes of one type into the slots of another: a u16 where the form
-# sends a u32, a tag of three constructors where the form has two.
+# A form that does not describe the table it is stated for. Prevents a
+# decode that reads the bytes of one type into the slots of another: a u16
+# where the form sends a u32, a tag of three constructors where the form has
+# two.
 forbid schema_wire_differs if
   describes(descriptor: d, form: f), descriptor(id: d, root: r), form(id: f, root: x),
   run_length(run: r, n: n), not matches(node: x, run: r, from: 0, to: n).
-forbid schema_wire_differs if descriptor(id: d), not describes(descriptor: d).
+
+# ---------------------------------------------------------------- numbering by content
+#
+# A table written out as a text, which is the descriptor's identity: two
+# types whose tables are equal have one descriptor. A leaf is its type; a
+# vector its shape and its element's run; a datatype its representation,
+# its layout and each alternative in order with its unused slots, its box,
+# null or singleton, and its run.
+
+relation entry_text(entry: entry, text: string).
+
+entry_text(entry: e, text: string(t)) if entry(id: e, type: t), leaf(id: t), t != :vector.
+entry_text(entry: e, text: cat("vector ", string(h), "(", s, ")")) if
+  entry(id: e, type: :vector), vector_shape(entry: e, shape: h), element_run(entry: e, run: x), run_text(run: x, text: s).
+entry_text(entry: e, text: cat(string(p), " ", l, "[", s, "]")) if
+  entry(id: e, type: :datatype), datatype_entry(entry: e, repr: p, ctors: n, layout: l), ctors_text(entry: e, k: n, text: s).
+
+# The first k alternatives of a datatype entry.
+relation ctors_text(entry: datatype_entry, k: integer, text: string).
+
+ctors_text(entry: e, k: 0, text: "") if datatype_entry(entry: e).
+ctors_text(entry: e, k: c + 1, text: cat(s, "|", string(u), action, body)) if
+  ctors_text(entry: e, k: c, text: s), alternative(entry: e, ctor: c, unused: u),
+  action_text(entry: e, ctor: c, text: action), body_text(entry: e, ctor: c, text: body).
+
+relation action_text(entry: datatype_entry, ctor: integer, text: string).
+
+action_text(entry: e, ctor: c, text: cat(" box ", string(h))) if box(entry: e, ctor: c, shape: h).
+action_text(entry: e, ctor: c, text: " null") if null_alternative(entry: e, ctor: c).
+action_text(entry: e, ctor: c, text: cat(" singleton ", string(o))) if singleton(entry: e, ctor: c, object: o).
+action_text(entry: e, ctor: c, text: "") if
+  alternative(entry: e, ctor: c), not box(entry: e, ctor: c), not null_alternative(entry: e, ctor: c),
+  not singleton(entry: e, ctor: c).
+
+relation body_text(entry: datatype_entry, ctor: integer, text: string).
+
+body_text(entry: e, ctor: c, text: "") if nullary(entry: e, ctor: c).
+body_text(entry: e, ctor: c, text: cat("(", s, ")")) if run_of(entry: e, ctor: c, run: x), run_text(run: x, text: s).
+
+# The first k entries of a run, and the whole run.
+relation entries_text(run: symbol, k: integer, text: string).
+
+entries_text(run: r, k: 0, text: "") if run(id: r).
+entries_text(run: r, k: k + 1, text: cat(a, s, ";")) if
+  entries_text(run: r, k: k, text: a), entry(id: e, run: r, ord: k), entry_text(entry: e, text: s).
+
+relation run_text(run: symbol, text: string).
+
+run_text(run: r, text: s) if run_length(run: r, n: n), entries_text(run: r, k: n, text: s).
+
+# Prevents two numbers for one table: a function that serves `int` and
+# `{a : int}` alike names one descriptor, which must be that of either
+# type's mailbox in its app. The compiler numbers by content; an admission
+# need not check it, since a send to a process whose mailbox has another
+# number is refused.
+relation table_text(app: app, descriptor: descriptor, text: string) lone per (app, text).
+
+table_text(app: a, descriptor: d, text: s) if descriptor(id: d, app: a, root: r), run_text(run: r, text: s).
 
 # ---------------------------------------------------------------- ownership rules
 
@@ -924,13 +1049,12 @@ forbid end_action_differs if
 
 # ---------------------------------------------------------------- figures
 #
-# Besides its slots, a descriptor records the message limit L it was built
-# for (the app's) and four figures: the most objects a decode creates; w,
-# the most words of objects, headers included, a decode of a message of at
-# most L bytes creates; and the fewest and the most bytes a value encodes
-# to, the most among the values whose decode creates at most the words
-# bound (`table_slots`), so every type has a largest encoding, whatever its
-# counts. Admission derives each again from the table and refuses a
+# Besides its slots, a descriptor records four figures: the most objects a
+# decode creates; w, the most words of objects, headers included, a decode
+# of a message of at most the app's limit L bytes creates; and the fewest
+# and the most bytes a value encodes to, the most among the values whose
+# decode creates at most the words bound (`table_slots`), so every type has
+# a largest encoding, whatever its counts. Admission derives each again from the table and refuses a
 # descriptor that records another.
 #
 # A choice is one constructor for every datatype entry a value passes
@@ -954,23 +1078,29 @@ forbid end_action_differs if
 # so 64 `u8 option` elements, a byte each, are 128 words; a vector whose
 # element has no wire bytes takes its count word alone.
 
-relation figures(descriptor: descriptor, limit: integer, objects: integer, words: integer,
+relation figures(descriptor: descriptor, objects: integer, words: integer,
   smallest: integer, largest: integer) lone per descriptor.
 
 # The runs whose figures are derived: those one path of alternatives and
 # elements reaches from a root. A run on a cycle, refused by the table
-# rules, has more than one depth and no figures.
+# rules, has more than one depth and no figures. Depths are counted from
+# zero to one past the bound, where table_too_deep finds them.
 relation depth(run: symbol, n: integer).
 
 depth(run: r, n: 0) if descriptor(root: r).
 depth(run: r, n: k + 1) if
-  depth(run: p, n: k), entry(id: e, run: p), run_of(entry: e, run: r), bound(id: :form_levels, n: b), k < b.
+  depth(run: p, n: k), entry(id: e, run: p), run_of(entry: e, run: r), bound(id: :table_levels, n: b), k < b.
 depth(run: r, n: k + 1) if
-  depth(run: p, n: k), entry(id: e, run: p), element_run(entry: e, run: r), bound(id: :form_levels, n: b), k < b.
+  depth(run: p, n: k), entry(id: e, run: p), element_run(entry: e, run: r), bound(id: :table_levels, n: b), k < b.
 
 relation tree_run(run: symbol).
 
 tree_run(run: r) if depth(run: r), n = count { depth(run: r) }, n = 1.
+
+# At most 32 levels of runs, whether or not the table has a form to bound
+# it: a type within a form's levels has fewer. Prevents a verifier's or a
+# codec's stack that grows with the image.
+forbid table_too_deep if tree_run(run: r), depth(run: r, n: k), bound(id: :table_levels, n: b), k >= b.
 
 # The figures of a choice for a run's first n entries.
 relation choice(run: symbol, n: integer, words: integer, objects: integer, bytes: integer, round: integer,
@@ -1007,7 +1137,7 @@ entry_part(entry: e, words: 0, objects: 0, bytes: g, round: 0, dense_words: 0, d
 # A byte string: its header and count word, its count's bytes, a word for
 # each four bytes.
 entry_part(entry: e, words: h + c, objects: 1, bytes: g, round: 1, dense_words: 1, dense_bytes: 4, long_bytes: 4, long_words: 1) if
-  entry(id: e, run: r, type: :bytes), tree_run(run: r), leaf(id: :bytes, bytes: g),
+  entry(id: e, run: r, type: t), byte_string(id: t), tree_run(run: r), leaf(id: t, bytes: g),
   bound(id: :object_header_words, n: h), bound(id: :count_words, n: c).
 # A packed vector: as a byte string.
 entry_part(entry: e, words: h + c, objects: 1, bytes: g, round: 1, dense_words: 1, dense_bytes: 4, long_bytes: 4, long_words: 1) if
@@ -1044,10 +1174,10 @@ entry_part(entry: e, words: o + h + length(z), objects: k + 1, bytes: t + f, rou
 relation choice_words(descriptor: descriptor, words: integer).
 
 choice_words(descriptor: d, words: o + u + y * a / b) if
-  descriptor(id: d, root: r), figures(descriptor: d, limit: l),
+  descriptor(id: d, app: p, root: r), app(id: p, limit: l),
   run_choice(run: r, words: o, bytes: f, round: u, dense_words: a, dense_bytes: b), y = l - f, y >= 0.
 choice_words(descriptor: d, words: o + u) if
-  descriptor(id: d, root: r), figures(descriptor: d, limit: l),
+  descriptor(id: d, app: p, root: r), app(id: p, limit: l),
   run_choice(run: r, words: o, bytes: f, round: u), l < f.
 
 relation choice_bytes(descriptor: descriptor, bytes: integer).
@@ -1070,12 +1200,14 @@ derived_figures(descriptor: d, objects: k, words: w, smallest: m, largest: e) if
 
 # The descriptor's slot figure is its root run's length, and its other
 # figures are the derived ones: the engine relies on no figure an image
-# chose. A table the walk derives no figures from is refused here too, so
-# no figure check is skipped.
+# chose. A table with a run that the walk derives nothing from is refused
+# here too, whatever its other alternatives give: figures without the
+# choices of that run would be smaller than a value needs.
 forbid figure_differs if
   descriptor(id: d, root: r, slots: n), run_slots(run: r, slots: s), length(s) != n.
 forbid figure_differs if descriptor(id: d), not figures(descriptor: d).
 forbid figure_differs if descriptor(id: d), not derived_figures(descriptor: d).
+forbid figure_differs if run(id: r, descriptor: d), not run_choice(run: r).
 forbid figure_differs if
   figures(descriptor: d, objects: k), derived_figures(descriptor: d, objects: j), k != j.
 forbid figure_differs if
@@ -1098,7 +1230,7 @@ forbid too_many_words if
 # Some value encodes within the limit. Prevents a mailbox to which nothing
 # can ever be sent.
 forbid no_value_within_limit if
-  figures(descriptor: d, limit: l), derived_figures(descriptor: d, smallest: m), m > l.
+  descriptor(id: d, app: a), app(id: a, limit: l), derived_figures(descriptor: d, smallest: m), m > l.
 
 # At most nine slots. Prevents a message wider than every receive form
 # and Reply.send take.
@@ -1168,8 +1300,10 @@ forbid slot_out_of_frame if receive(id: i, at: a), a < 0.
 # record that does not decode. A decoded value is the message's slots and
 # the objects the decode creates, in the order it opens them; each is a
 # list of eight-character tokens separated by single spaces, a word in hex
-# or `@` and an object's number in seven digits for a reference, an
-# object's words from its first payload word (the header is the shape's).
+# or `@` and an object's number in seven digits for a reference; `^` and
+# seven digits are the reference of the image's singleton of the constructor
+# so numbered. An object's words are listed from its first payload word (the
+# header is the shape's).
 # The test decodes every sample by the table with a decoder of its own and
 # compares.
 
@@ -1216,10 +1350,132 @@ forbid sample_outside_figures if
 forbid sample_outside_figures if
   sample(id: s, descriptor: d), sample_figures(sample: s, bytes: b), figures(descriptor: d, largest: e), b > e.
 forbid sample_outside_figures if
-  sample(id: s, descriptor: d), sample_figures(sample: s, bytes: b), figures(descriptor: d, limit: l), b > l.
+  sample(id: s, descriptor: d), sample_figures(sample: s, bytes: b), descriptor(id: d, app: a), app(id: a, limit: l), b > l.
 forbid sample_outside_figures if
   sample(id: s, descriptor: d), sample_figures(sample: s, objects: k), figures(descriptor: d, objects: j), k > j.
 forbid sample_outside_figures if
   sample(id: s, descriptor: d), sample_figures(sample: s, words: k), figures(descriptor: d, words: j), k > j.
 forbid sample_outside_figures if
   sample(id: s, descriptor: d), decoded(sample: s, slots: x), descriptor(id: d, slots: n), (length(x) + 1) / 9 != n.
+
+# ---------------------------------------------------------------- text
+#
+# The bytes of a string are UTF-8, a promise of its type that the walk
+# which sizes a value for a send checks before a byte of the record is
+# written. A decode judges no text, so the record of a bad one, which no
+# send writes, decodes like any other.
+#
+# A sequence encodes one code point in one to four bytes: a lead byte whose
+# value tells the length and holds the code point's highest bits, then bytes
+# from 0x80 to 0xbf with six bits each.
+
+relation utf8_length(n: integer, lead: integer, bits: integer) lone per n.
+
+utf8_length(n: 1, lead: 0x00, bits: 7).
+utf8_length(n: 2, lead: 0xc0, bits: 5).
+utf8_length(n: 3, lead: 0xe0, bits: 4).
+utf8_length(n: 4, lead: 0xf0, bits: 3).
+
+# The least code point of a length: the first that no shorter one holds.
+relation utf8_least(n: integer, code: integer) lone per n.
+
+utf8_least(n: 1, code: 0).
+utf8_least(n: k + 1, code: shl(1, b + 6 * (k - 1))) if
+  utf8_length(n: k, bits: b), j = k + 1, utf8_length(n: j).
+
+# The code points that are characters: all to the last, 0x10ffff, but the
+# surrogates.
+relation code_points(low: integer, high: integer).
+
+code_points(low: 0, high: 0xd7ff).
+code_points(low: 0xe000, high: 0x10ffff).
+
+# What the walk makes of a text: it is UTF-8, or the walk stops at the first
+# sequence that is not.
+relation text_verdict(id: symbol).
+
+text_verdict(id: :utf8).
+text_verdict(id: :no_lead).      # a byte that begins no sequence
+text_verdict(id: :cut).          # a sequence ended early by the text's end or by another byte
+text_verdict(id: :overlong).     # a code point that a shorter sequence holds
+text_verdict(id: :not_a_character).   # a surrogate, or past the last code point
+
+# A text of a sample's record: the offset of its first byte in the record,
+# its length, and what the walk makes of it. A sample states each of its
+# record's; the test holds the rows to the strings its decoder meets.
+relation text(sample: sample, at: integer, bytes: integer, verdict: text_verdict) lone per (sample, at).
+
+# A byte as the two digits of a record.
+relation octet(digits: string, value: integer).
+
+octet(digits: "00", value: 0).
+octet(digits: hex(v + 1, 2), value: v + 1) if octet(value: v), v < 255.
+
+relation text_index(sample: sample, at: integer, i: integer).
+
+text_index(sample: s, at: a, i: 0) if text(sample: s, at: a, bytes: n), n > 0.
+text_index(sample: s, at: a, i: i + 1) if text_index(sample: s, at: a, i: i), text(sample: s, at: a, bytes: n), i + 1 < n.
+
+relation text_byte(sample: sample, at: integer, i: integer, value: integer) lone per (sample, at, i).
+
+text_byte(sample: s, at: a, i: i, value: v) if
+  text_index(sample: s, at: a, i: i), sample(id: s, wire: w), d = substr(w, 2 * (a + i) + 1, 2), octet(digits: d, value: v).
+
+# Where the walk begins a sequence, or ends the text.
+relation sequence(sample: sample, at: integer, i: integer).
+
+sequence(sample: s, at: a, i: 0) if text(sample: s, at: a).
+sequence(sample: s, at: a, i: i + n) if
+  complete(sample: s, at: a, i: i, n: n, code: c), utf8_least(n: n, code: l), c >= l,
+  code_points(low: p, high: q), c >= p, c <= q.
+
+# The code of the first k bytes of the sequence of n that begins at i.
+relation partial(sample: sample, at: integer, i: integer, n: integer, k: integer, code: integer).
+
+partial(sample: s, at: a, i: i, n: n, k: 1, code: v - l) if
+  sequence(sample: s, at: a, i: i), text_byte(sample: s, at: a, i: i, value: v),
+  utf8_length(n: n, lead: l, bits: b), v >= l, v < l + shl(1, b).
+partial(sample: s, at: a, i: i, n: n, k: k + 1, code: 64 * c + v - 0x80) if
+  partial(sample: s, at: a, i: i, n: n, k: k, code: c), k < n,
+  j = i + k, text_byte(sample: s, at: a, i: j, value: v), v >= 0x80, v < 0xc0.
+
+relation complete(sample: sample, at: integer, i: integer, n: integer, code: integer).
+
+complete(sample: s, at: a, i: i, n: n, code: c) if partial(sample: s, at: a, i: i, n: n, k: n, code: c).
+
+relation judged(sample: sample, at: integer, verdict: text_verdict) lone per (sample, at).
+
+judged(sample: s, at: a, verdict: :utf8) if text(sample: s, at: a, bytes: n), sequence(sample: s, at: a, i: n).
+judged(sample: s, at: a, verdict: :no_lead) if
+  sequence(sample: s, at: a, i: i), text_byte(sample: s, at: a, i: i), not partial(sample: s, at: a, i: i).
+judged(sample: s, at: a, verdict: :cut) if partial(sample: s, at: a, i: i), not complete(sample: s, at: a, i: i).
+judged(sample: s, at: a, verdict: :overlong) if
+  complete(sample: s, at: a, n: n, code: c), utf8_least(n: n, code: l), c < l.
+judged(sample: s, at: a, verdict: :not_a_character) if
+  complete(sample: s, at: a, n: n, code: c), utf8_least(n: n, code: l), c >= l, not character(code: c).
+
+relation character(code: integer).
+
+character(code: c) if complete(code: c), code_points(low: p, high: q), c >= p, c <= q.
+
+# A text lies in its sample's record, and its verdict is the derived one.
+# Prevents a sample that calls a bad text sent, or a good one refused.
+forbid text_differs if text(sample: s, at: a, verdict: v), not judged(sample: s, at: a, verdict: v).
+forbid text_differs if text(sample: s, at: a, bytes: n), sample(id: s, wire: w), 2 * (a + n) > length(w).
+
+# What the sizing walk makes of the value a record decodes to: every other
+# check of a value holds for a decoded one.
+relation sizing_outcome(id: symbol).
+
+sizing_outcome(id: :sized).
+sizing_outcome(id: :text_not_utf8).   # the sender's fault, with nothing written
+
+relation sizing(sample: sample, outcome: sizing_outcome) lone per sample.
+
+sizing(sample: s, outcome: :text_not_utf8) if sample(id: s, outcome: :decodes), sizing_refused(sample: s).
+sizing(sample: s, outcome: :sized) if
+  sample(id: s, outcome: :decodes), not sizing_refused(sample: s).
+
+relation sizing_refused(sample: sample).
+
+sizing_refused(sample: s) if text(sample: s, at: a), not judged(sample: s, at: a, verdict: :utf8).

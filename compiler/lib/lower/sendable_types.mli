@@ -12,7 +12,6 @@ type part =
   | Function
   | Ref
   | Array
-  | Text  (** a [string] *)
   | Bits
   | Runtime_value of string
       (** a value of this type, which has no constructor: only the runtime

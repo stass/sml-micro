@@ -34,8 +34,8 @@ module CodecFacts
   ACCEPTED = /\Aslots (\d+) objects (\d+) words (\d+) smallest (\d+) largest (\d+)\z/
   REFUSED = /\Arefused (\w+) (\d+)\z/
 
-  # The cases with the compiler's figures under limit in place of those they
-  # record; a refused type keeps the recorded ones, which then differ.
+  # The cases with limit as every app's and the compiler's figures under it in
+  # place of those they record; a refused type keeps the recorded ones, which then differ.
   def self.restated(text, limit, verdicts)
     verdicts.reduce(text.gsub(/(?<=, limit: )\d+/, limit.to_s)) do |stated, (name, verdict)|
       accepted = ACCEPTED.match(verdict) or next stated
@@ -43,7 +43,7 @@ module CodecFacts
       next stated unless text.match?(/^descriptor\(id: :#{name},/)
 
       stated = replaced(stated, /^descriptor\(id: :#{name}, .* slots: \K\d+/, slots)
-      replaced(stated, /^figures\(descriptor: :#{name}, limit: \d+, \K.*$/,
+      replaced(stated, /^figures\(descriptor: :#{name}, \K.*$/,
                "objects: #{objects}, words: #{words}, smallest: #{smallest}, largest: #{largest}).")
     end
   end

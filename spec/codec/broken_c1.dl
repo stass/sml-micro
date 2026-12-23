@@ -4,7 +4,7 @@
 # side: a nullary constructor of a flat datatype writes nothing, as if its
 # alternative took no slot. The constraints alternative_slots_differ and
 # alternative_unwritten (two actions for one constructor) must then fire on
-# the nullary constructor Idle of the mode case.
+# the nullary constructors of the mode case, Idle, On and Off.
 
 writes(entry: e, ctor: c, slots: "") if
   datatype_entry(entry: e, repr: :flat), alternative(entry: e, ctor: c), not run_of(entry: e, ctor: c).

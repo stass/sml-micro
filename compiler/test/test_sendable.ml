@@ -68,7 +68,6 @@ let parts =
         Field "run" ];
     holds "a ref" "int * int ref" Ref [ Component 2 ];
     holds "an array" "{ samples : u8 array }" Array [ Field "samples" ];
-    holds "a text" "string option" Text [ Payload "SOME" ];
     holds "a bits value" "u8 * bits" Bits [ Component 2 ];
     holds "a list" "u8 list" (Recursive "list")
       [ Payload "::"; Component 2 ];
@@ -79,6 +78,8 @@ let parts =
       [ Component 2; Payload "Even"; Payload "Odd"; Component 2 ];
     holds "a vector of byte strings" "bytes vector" Object_in_vector
       [ Element ];
+    holds "a vector of texts" "string option vector" Object_in_vector
+      [ Element; Payload "SOME" ];
     holds "a vector of vectors" "(u8 * u8 vector) vector" Object_in_vector
       [ Element; Component 2 ];
     holds "a vector of a boxed datatype" ~declarations:boxed "wide vector"
@@ -226,9 +227,6 @@ let diagnostics =
       "a value of type event cannot be a message: it holds a function, at the \
        payload of Call, component 2, the payload of SOME, the payload of \
        Handler, field run";
-    diagnostic "a text names its bytes" "string"
-      "a value of type string cannot be a message: it holds a string; send its \
-       bytes, String.toBytes";
     diagnostic "a vector of objects names the bound" "bytes vector"
       "a value of type bytes vector cannot be a message: it holds a vector \
        whose element is an object, so its objects grow in number with its \

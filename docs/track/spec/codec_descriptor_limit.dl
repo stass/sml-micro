@@ -5,7 +5,8 @@ item(id: :codec_descriptor_limit, title: "Design 12 does not say under which lim
     and its Alternatives count every choice of constructors, but a byte string's or a vector's
     length, and so w, is bounded only by a message limit, and the design does not say which: the
     limit the image was built for, or the one host policy grants. spec/codec (README, Findings 5)
-    records the build limit beside the figures and derives w under it; a lower granted limit
+    derives w under the one limit of the image's app and lets no descriptor state its own
+    (records:reviews/2026-12-22-message-design-astra-max.md@73e421f, H1); a lower granted limit
     makes w generous, never short. A granted limit above the build limit would let a legal message decode into
     more than w words, leaving only the engine's per-object room test: state the obligation
     that the granted limit is at most the build limit, or that w is derived again for the

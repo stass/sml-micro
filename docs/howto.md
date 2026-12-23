@@ -1031,7 +1031,8 @@ each test's comment names its seed).
   largest; a descriptor's) or `refusal` (`Holds {part; place}`, place =
   steps from the type; else a figure past its `Codec.*` bound w/ the
   constructors reaching it); `describe` = diagnostic. Reads the type, not
-  leaves: `string` / `bits` / `bytes` share leaves. Expands type into
+  leaves: `string` / `bits` / `bytes` share leaves (`string` accepted as its
+  own `Codec.String` leaf, sized as `bytes`; `bits` refused). Expands type into
   `tree` (`Mono.constructors` = payload types; object words from
   `Layout.placement` / `expansion` / `element`), bounded by
   `Codec.form_nodes` / `form_levels`; figures = heaviest choice of constructors
@@ -2901,15 +2902,18 @@ each test's comment names its seed).
   derived from `cases/base.dl` by text edits in the test),
   `codec` (message codec, design 12: wire leaves `leaf` (bytes, slots),
   `number` extension (sign/zero/pattern: floats never canonicalized), tag
-  widths; canonical form as `node`/`child` trees, `form_too_large` (4,096
+  widths; `text` + `judged`: UTF-8 of a sample's strings, checked by the
+  sizing walk, never by a decode; canonical form (only types that cross a
+  route: `describes` = 0..n forms per descriptor) as `node`/`child` trees, `form_too_large` (4,096
   nodes, 32 levels), route `binding` by tree comparison (`compared`/
   `differs`, no rendered string: Strata strings stop at 64 KiB); descriptor
   table = runs of entries, `datatype_entry` states its `layout` (s/r/n),
-  each `alternative` its unused count, `end_mark` its `leaves`
+  a `shape` its constructor's `tag`, each `alternative` its unused count, `end_mark` its `leaves`
   (inline/object); `writes` = what the codec writes per constructor, C1 =
   `alternative_slots_differ` + `slot_kind_differs`, H1 = `owner`/`leaves`
   vs `end_action_differs`; `destination` = owner + offset of every entry;
-  receive `span` from the root run, not the recorded figure; bounds 9 + 13
+  `table_text` = table rendered, one descriptor per text (numbering by
+  content); receive `span` from the root run, not the recorded figure; bounds 9 + 13
   checked by `destination_bound_differs`; refusal samples = text edits of a
   case in the test; broken variants `broken_c1.dl`, `broken_h1.dl`).
   `spec/bytes/` = byte fixtures for decoders, not a spec (telemetry frames

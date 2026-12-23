@@ -8,7 +8,7 @@
 # Every case asserts its complete list of findings. A forbidden sample is an
 # accepted case with a few edits, refused by the rule it breaks; where the
 # edit also leaves an alternative with no action or two, or a table that
-# no form describes (schema_wire_differs), that is listed.
+# its form does not describe (schema_wire_differs), that is listed.
 
 require "minitest/autorun"
 require "strata"
@@ -25,15 +25,15 @@ class TestCodec < Minitest::Test
     labels_unordered: %i[p],
     entry_type_unknown: %i[e], datatype_entry_differs: %i[e], run_unreached: %i[r], entry_gap: %i[r],
     datatype_without_constructor: %i[e], entry_reads_nothing: %i[e], alternative_out_of_range: %i[e c],
-    alternative_missing: %i[e], constructor_unknown: %i[e c], end_mark_differs: %i[r], root_run_reused: %i[r], empty_run: %i[r],
-    table_too_wide: [], vector_element_differs: %i[e], element_holds_object: %i[x], vector_shape_differs: %i[e],
+    alternative_missing: %i[e], table_too_large: %i[d], constructor_unknown: %i[e c], end_mark_differs: %i[r], root_run_reused: %i[r], empty_run: %i[r],
+    table_too_wide: [], table_too_deep: %i[r], vector_element_differs: %i[e], element_holds_object: %i[x], vector_shape_differs: %i[e],
     alternative_slots_differ: %i[e c], alternative_unwritten: %i[e c], slot_kind_differs: %i[e c k],
     shape_differs: %i[e c],
     null_constructor_differs: %i[e c], singleton_differs: %i[e c], nullable_ctors_differ: %i[e],
     nullable_payload_nullable: %i[e c], schema_wire_differs: %i[d],
     end_action_differs: %i[r], figure_differs: %i[d], too_many_slots: %i[d],
     too_many_objects: %i[d], too_many_words: %i[d], no_value_within_limit: %i[d], reply_target_differs: %i[t],
-    sample_differs: %i[s], sample_outside_figures: %i[s],
+    sample_differs: %i[s], text_differs: %i[s a], sample_outside_figures: %i[s],
     destination_bound_differs: [], reply_send_exceeds_call: [], slot_out_of_frame: %i[i]
   }.freeze
 
@@ -84,7 +84,7 @@ class TestCodec < Minitest::Test
   def test_wire_table
     assert_equal [
       [:bytes, 4, "rss"], [:char, 1, "s"], [:f32, 4, "s"], [:i16, 2, "s"], [:i32, 4, "s"], [:i64, 8, "ss"], [:i8, 1, "s"],
-      [:pid, 8, "ss"], [:real, 8, "ss"], [:reply_to, 12, "sss"], [:service, 4, "s"], [:u16, 2, "s"],
+      [:pid, 8, "ss"], [:real, 8, "ss"], [:reply_to, 12, "sss"], [:service, 4, "s"], [:string, 4, "rss"], [:u16, 2, "s"],
       [:u32, 4, "s"], [:u64, 8, "ss"], [:u8, 1, "s"], [:unit, 0, ""], [:vector, 4, "r"]
     ].sort_by(&:to_s), rows(database, :leaf)
   end
@@ -101,7 +101,7 @@ class TestCodec < Minitest::Test
   # Tag widths at their edges, from forms of datatypes of 1, 2, 256 and 257
   # constructors.
   def datatype_form(id, ctors)
-    lines = ["form(id: :#{id}, version: 1, name: \"t.#{id}\", root: :#{id})."]
+    lines = ["form(id: :#{id}, version: 1, root: :#{id})."]
     lines << "node(id: :#{id}, kind: :datatype, name: \"t.#{id}\")."
     ctors.times do |c|
       lines << "node(id: :#{id}_#{c}, kind: :constructor, name: \"C#{c}\")."
@@ -129,7 +129,7 @@ class TestCodec < Minitest::Test
 
   # A tuple of n u8 components: n + 1 nodes.
   def wide_form(n)
-    lines = ["form(id: :wide, version: 1, name: \"t.wide\", root: :w).", "node(id: :w, kind: :tuple, name: \"\")."]
+    lines = ["form(id: :wide, version: 1, root: :w).", "node(id: :w, kind: :tuple, name: \"\")."]
     n.times do |k|
       lines << "node(id: :w#{k}, kind: :leaf, name: \"u8\")."
       lines << "child(parent: :w, ord: #{k}, node: :w#{k}, label: \"\")."
@@ -139,7 +139,7 @@ class TestCodec < Minitest::Test
 
   # Records nested to n levels, the innermost holding a u8.
   def deep_form(n)
-    lines = ["form(id: :deep, version: 1, name: \"t.deep\", root: :r1)."]
+    lines = ["form(id: :deep, version: 1, root: :r1)."]
     (1...n).each do |k|
       lines << "node(id: :r#{k}, kind: :record, name: \"\")."
       lines << "child(parent: :r#{k}, ord: 0, node: :r#{k + 1}, label: \"a\")."
@@ -156,7 +156,7 @@ class TestCodec < Minitest::Test
   end
 
   def test_children_count_differs
-    one = "form(id: :one, version: 1, name: \"t\", root: :t).\nnode(id: :t, kind: :tuple, name: \"\").\n" \
+    one = "form(id: :one, version: 1, root: :t).\nnode(id: :t, kind: :tuple, name: \"\").\n" \
           "node(id: :t0, kind: :leaf, name: \"u8\").\nchild(parent: :t, ord: 0, node: :t0, label: \"\")."
     assert_findings [%i[children_count_differs t]], database(text: one)
     # A vector with two elements.
@@ -172,6 +172,8 @@ class TestCodec < Minitest::Test
   def test_leaf_type_unknown
     assert_findings [%i[leaf_type_unknown tu]], derived("forms", ['name: "u32"', 'name: "u24"'])
     assert_findings [%i[leaf_type_unknown tu]], derived("forms", ['name: "u32"', 'name: "u 32"'])
+    # A value of bits, which no message holds.
+    assert_findings [%i[leaf_type_unknown tu]], derived("forms", ['name: "u32"', 'name: "bits"'])
   end
 
   # A vector written as a leaf, which would make a u8 vector and a u16
@@ -282,10 +284,10 @@ class TestCodec < Minitest::Test
   def test_c1_zero_width
     assert_findings [[:alternative_slots_differ, :state, 0], [:alternative_slots_differ, :state, 1]],
                     derived("mode",
-                            ['datatype_entry(entry: :state, repr: :scalar, ctors: 2, layout: "s")',
+                            ['datatype_entry(entry: :state, repr: :flat, ctors: 2, layout: "s")',
                              'datatype_entry(entry: :state, repr: :flat, ctors: 2, layout: "")'],
-                            ["descriptor(id: :mode, root: :mode_root, slots: 2)",
-                             "descriptor(id: :mode, root: :mode_root, slots: 1)"])
+                            ["descriptor(id: :mode, app: :mode_app, root: :mode_root, slots: 2)",
+                             "descriptor(id: :mode, app: :mode_app, root: :mode_root, slots: 1)"])
   end
 
   def test_c1_nullary_short
@@ -295,7 +297,8 @@ class TestCodec < Minitest::Test
   end
 
   def test_c1_broken
-    assert_findings [[:alternative_slots_differ, :mode_field, 0], [:alternative_unwritten, :mode_field, 0]],
+    nullary = [[:mode_field, 0], *%i[state state_field].product([0, 1])]
+    assert_findings nullary.flat_map { [[:alternative_slots_differ, *_1], [:alternative_unwritten, *_1]] },
                     database("mode", program: broken("broken_c1.dl"))
   end
 
@@ -314,18 +317,18 @@ class TestCodec < Minitest::Test
                             ["child(parent: :f_vec, ord: 0, node: :f_vec_u32, label: \"\").", ""],
                             [%q(node(id: :f_vec_u32, kind: :leaf, name: "u32").), ""],
                             ["element_run(entry: :some_vector, run: :some_elem).\nend_mark(run: :some_elem, leaves: :element).\nentry(id: :some_elem_u32, run: :some_elem, ord: 0, type: :u32).\n", ""],
-                            ["vector_shape(entry: :some_vector, shape: :some_vector_shape).\narray_shape(id: :some_vector_shape, width: 0, kinds: \"s\").\n", ""])
+                            ["vector_shape(entry: :some_vector, shape: :some_vector_shape).\narray_shape(id: :some_vector_shape, kind: :vector, width: 0, kinds: \"s\").\n", ""])
   end
 
   def test_shape_differs
     assert_findings [[:shape_differs, :m, 0]],
-                    derived("mode", ['shape(id: :m_shape, payload: "sssssr")', 'shape(id: :m_shape, payload: "ssssss")'])
+                    derived("mode", ['payload: "sssssr"', 'payload: "ssssss"'])
   end
 
   def test_figure_differs
     assert_findings [%i[figure_differs mode]],
-                    derived("mode", ["descriptor(id: :mode, root: :mode_root, slots: 2)",
-                                     "descriptor(id: :mode, root: :mode_root, slots: 3)"])
+                    derived("mode", ["descriptor(id: :mode, app: :mode_app, root: :mode_root, slots: 2)",
+                                     "descriptor(id: :mode, app: :mode_app, root: :mode_root, slots: 3)"])
   end
 
   # A layout longer than the table bound, whose positions past it no check
@@ -346,11 +349,18 @@ class TestCodec < Minitest::Test
                     derived("nested", ["entry(id: :p_u8, run: :p, ord: 1, type: :u8)", "entry(id: :p_u8, run: :p, ord: 1, type: :u24)"])
   end
 
+  # An entry of bits, which no message holds.
+  def test_entry_of_bits
+    assert_findings [%i[entry_type_unknown note_string], %i[figure_differs note]],
+                    derived("texts", ["entry(id: :note_string, run: :note_root, ord: 0, type: :string)",
+                                      "entry(id: :note_string, run: :note_root, ord: 0, type: :bits)"])
+  end
+
   def test_datatype_entry_differs
     assert_findings [%i[figure_differs nested], %i[datatype_entry_differs p_u8], %i[schema_wire_differs nested]],
                     derived("nested", ["entry(id: :p_u8, run: :p, ord: 1, type: :u8)", "entry(id: :p_u8, run: :p, ord: 1, type: :datatype)"])
     assert_findings [%i[datatype_entry_differs p_u8]],
-                    derived("nested", added: 'datatype_entry(entry: :p_u8, repr: :scalar, ctors: 2, layout: "s").' \
+                    derived("nested", added: 'datatype_entry(entry: :p_u8, repr: :flat, ctors: 2, layout: "s").' \
                                              "\nalternative(entry: :p_u8, ctor: 0, unused: 0).\nalternative(entry: :p_u8, ctor: 1, unused: 0).")
   end
 
@@ -364,14 +374,14 @@ class TestCodec < Minitest::Test
 
   def test_datatype_without_constructor
     assert_findings [%i[figure_differs mode], %i[datatype_without_constructor state], %i[schema_wire_differs mode]],
-                    derived("mode", ["datatype_entry(entry: :state, repr: :scalar, ctors: 2", "datatype_entry(entry: :state, repr: :scalar, ctors: 0"],
+                    derived("mode", ["datatype_entry(entry: :state, repr: :flat, ctors: 2", "datatype_entry(entry: :state, repr: :flat, ctors: 0"],
                             ["alternative(entry: :state, ctor: 0, unused: 0).\nalternative(entry: :state, ctor: 1, unused: 0).", ""])
   end
 
-  # A scalar datatype of one constructor, which has no tag on the wire.
-  def test_entry_reads_nothing_scalar
+  # A flat datatype of one constructor, which has no tag on the wire.
+  def test_entry_reads_nothing_flat
     assert_findings [%i[entry_reads_nothing state], %i[figure_differs mode], %i[schema_wire_differs mode]],
-                    derived("mode", ["datatype_entry(entry: :state, repr: :scalar, ctors: 2", "datatype_entry(entry: :state, repr: :scalar, ctors: 1"],
+                    derived("mode", ["datatype_entry(entry: :state, repr: :flat, ctors: 2", "datatype_entry(entry: :state, repr: :flat, ctors: 1"],
                             ["alternative(entry: :state, ctor: 1, unused: 0).", ""])
   end
 
@@ -387,7 +397,7 @@ class TestCodec < Minitest::Test
   end
 
   def test_constructor_unknown
-    assert_findings [[:constructor_unknown, :lex, 5]], derived("nulls", added: "singleton(entry: :lex, ctor: 5).")
+    assert_findings [[:constructor_unknown, :lex, 5]], derived("nulls", added: singleton(:lex, 5))
   end
 
   def test_end_mark_differs
@@ -406,7 +416,7 @@ class TestCodec < Minitest::Test
                     derived("nested", ["run_of(entry: :msg, ctor: 0, run: :p)", "run_of(entry: :msg, ctor: 0, run: :nested_root)"],
                             ["end_mark(run: :p, leaves: :object)", "end_mark(run: :nested_root, leaves: :object)"],
                             ["box(entry: :msg, ctor: 0, shape: :p_shape)", "box(entry: :msg, ctor: 0, shape: :root_shape)"],
-                            added: 'shape(id: :root_shape, payload: "r").')
+                            added: 'shape(id: :root_shape, kind: :constructor, tag: 0, payload: "r").')
   end
 
   # ------------------------------------------------------------ descriptors: null and singleton alternatives
@@ -443,15 +453,26 @@ class TestCodec < Minitest::Test
     assert_findings [[:null_constructor_differs, :opt, 0]], derived("nulls", added: "null_alternative(entry: :opt, ctor: 0).")
   end
 
+  def singleton(entry, ctor)
+    "singleton(entry: :#{entry}, ctor: #{ctor}, object: :added).\nimage_object(id: :added, shape: :added_shape).\n" \
+      "shape(id: :added_shape, kind: :constructor, tag: #{ctor}, payload: \"\")."
+  end
+
   def test_singleton_differs
     # Eof, the null constructor, given a singleton as well.
     assert_findings [[:singleton_differs, :lex, 0], [:alternative_unwritten, :lex, 0]],
-                    derived("nulls", added: "singleton(entry: :lex, ctor: 0).")
+                    derived("nulls", added: singleton(:lex, 0))
     # A singleton in a nullable entry.
-    assert_findings [[:singleton_differs, :option_field, 0]], derived("mode", added: "singleton(entry: :option_field, ctor: 0).")
+    assert_findings [[:singleton_differs, :option_field, 0]], derived("mode", added: singleton(:option_field, 0))
     # A singleton for a constructor with a payload, whose action is the
     # reference the box's own action writes.
-    assert_findings [[:singleton_differs, :lex, 2]], derived("nulls", added: "singleton(entry: :lex, ctor: 2).")
+    assert_findings [[:singleton_differs, :lex, 2]], derived("nulls", added: singleton(:lex, 2))
+    # Comma's object of the shape of Word: of another constructor, and with a
+    # payload; then of Comma's own number and with a payload.
+    assert_findings [[:singleton_differs, :lex, 1]],
+                    derived("nulls", ["image_object(id: :comma, shape: :comma_shape)", "image_object(id: :comma, shape: :word_shape)"])
+    assert_findings [[:singleton_differs, :lex, 1]],
+                    derived("nulls", ['shape(id: :comma_shape, kind: :constructor, tag: 1, payload: "")', 'shape(id: :comma_shape, kind: :constructor, tag: 1, payload: "s")'])
   end
 
   # reply described with two payload constructors: both decode to one
@@ -472,12 +493,12 @@ class TestCodec < Minitest::Test
   # packet option described as a nullable reference to packet, whose own
   # null is Empty: NONE and SOME Empty would decode alike.
   def test_nullable_payload_nullable
-    assert_findings [[:nullable_payload_nullable, :opt, 1]],
+    assert_findings [[:nullable_payload_nullable, :opt, 1], *%i[lexes_nulls lexes_comma lexes_objects].map { [:sample_outside_figures, _1] }],
                     derived("nulls", ['datatype_entry(entry: :opt, repr: :flat, ctors: 2, layout: "sn")',
                                       'datatype_entry(entry: :opt, repr: :nullable, ctors: 2, layout: "n")'],
                             ["alternative(entry: :opt, ctor: 0, unused: 1).",
                              "alternative(entry: :opt, ctor: 0, unused: 0).\nnull_alternative(entry: :opt, ctor: 0)."],
-                            ["descriptor(id: :lexes, root: :lexes_root, slots: 3)", "descriptor(id: :lexes, root: :lexes_root, slots: 2)"])
+                            ["descriptor(id: :lexes, app: :nulls_app, root: :lexes_root, slots: 3)", "descriptor(id: :lexes, app: :nulls_app, root: :lexes_root, slots: 2)"])
   end
 
   def test_nullable_payload_broken
@@ -490,11 +511,12 @@ class TestCodec < Minitest::Test
   # datatype w = W of v, datatype v = V of u8: a chain of one-constructor
   # wrappers around a u8 is the u8's entry alone.
   WRAPPERS = <<~DL
-    descriptor(id: :w, root: :w_root, slots: 1).
-    figures(descriptor: :w, limit: 64, objects: 0, words: 0, smallest: 1, largest: 1).
+    app(id: :w_app, limit: 64).
+    descriptor(id: :w, app: :w_app, root: :w_root, slots: 1).
+    figures(descriptor: :w, objects: 0, words: 0, smallest: 1, largest: 1).
     entry(id: :w_u8, run: :w_root, ord: 0, type: :u8).
     describes(descriptor: :w, form: :w_form).
-    form(id: :w_form, version: 1, name: "t.w", root: :w).
+    form(id: :w_form, version: 1, root: :w).
     node(id: :w, kind: :datatype, name: "t.w").
     node(id: :w_w, kind: :constructor, name: "W").
     node(id: :v, kind: :datatype, name: "t.v").
@@ -511,10 +533,56 @@ class TestCodec < Minitest::Test
     assert_findings [%i[schema_wire_differs w], %i[figure_differs w]], database(text: WRAPPERS.sub("type: :u8)", "type: :u16)"))
   end
 
-  # A descriptor with no canonical form, whose table nothing compares.
-  def test_schema_missing
-    assert_findings [%i[schema_wire_differs nested]],
-                    derived("nested", ["describes(descriptor: :nested, form: :nested_form).", ""])
+  # A descriptor with no canonical form, as that of a type which crosses no
+  # route.
+  def test_no_form
+    assert_findings [], derived("nested", ["describes(descriptor: :nested, form: :nested_form).", ""])
+  end
+
+  # int and {a : int}: one table, so one descriptor, and two forms.
+  ONE_TABLE = <<~DL
+    app(id: :int_app, limit: 64).
+    descriptor(id: :int, app: :int_app, root: :int_root, slots: 1).
+    figures(descriptor: :int, objects: 0, words: 0, smallest: 4, largest: 4).
+    entry(id: :int_i32, run: :int_root, ord: 0, type: :i32).
+    describes(descriptor: :int, form: :int_form).
+    form(id: :int_form, version: 1, root: :in).
+    node(id: :in, kind: :leaf, name: "i32").
+    describes(descriptor: :int, form: :field_form).
+    form(id: :field_form, version: 1, root: :ia).
+    node(id: :ia, kind: :record, name: "").
+    node(id: :ia_a, kind: :leaf, name: "i32").
+    child(parent: :ia, ord: 0, node: :ia_a, label: "a").
+  DL
+
+  def test_one_table_two_forms
+    assert_findings [], database(text: ONE_TABLE)
+    # The second of the forms is held to the table too.
+    assert_findings [%i[schema_wire_differs int]],
+                    database(text: ONE_TABLE.sub('node(id: :ia_a, kind: :leaf, name: "i32")', 'node(id: :ia_a, kind: :leaf, name: "u32")'))
+  end
+
+  # A second descriptor of a table that has one. A string's table and a
+  # byte string's are two, and so are those of two shapes.
+  def test_table_numbered_twice
+    second = "descriptor(id: :again, app: :int_app, root: :again_root, slots: 1).\n" \
+             "figures(descriptor: :again, objects: 0, words: 0, smallest: 4, largest: 4).\n" \
+             "entry(id: :again_i32, run: :again_root, ord: 0, type: :i32)."
+    assert_findings [[:duplicate, :table_text, { app: :int_app, text: "i32;" }]], database(text: ONE_TABLE + second)
+    assert_findings [], database("vectors", "texts")
+    assert_equal [[:texts_app, :label, "flat snss[|0(string;)|3];"], [:texts_app, :note, "string;"]], rows(database("texts"), :table_text)
+    assert_equal [:twice_app, :node, "boxed r[|0 box near_shape(u32;u32;u32;u32;)|0 box far_shape(bytes;u32;)];"],
+                 rows(database("twice"), :table_text).first
+  end
+
+  # A form of a string over an entry of bytes, and of bytes over an entry of
+  # a string: one wire form, but only the string's text is checked.
+  def test_schema_text_differs
+    assert_findings [%i[schema_wire_differs label]],
+                    derived("texts", ["entry(id: :label_string, run: :label_named, ord: 0, type: :string)",
+                                      "entry(id: :label_string, run: :label_named, ord: 0, type: :bytes)"])
+    assert_findings [%i[schema_wire_differs label]],
+                    derived("texts", ['node(id: :lb_string, kind: :leaf, name: "string")', 'node(id: :lb_string, kind: :leaf, name: "bytes")'])
   end
 
   # A u32 where the form sends a u16, inside the inner box.
@@ -549,13 +617,49 @@ class TestCodec < Minitest::Test
                             ['node(id: :rp_vec, kind: :vector, name: "")', 'node(id: :rp_vec, kind: :leaf, name: "unit")'],
                             ['child(parent: :rp_vec, ord: 0, node: :rp_u32, label: "").', ""],
                             ['node(id: :rp_u32, kind: :leaf, name: "u32").', ""],
-                            ["vector_shape(entry: :data_vector, shape: :data_vector_shape).\narray_shape(id: :data_vector_shape, width: 0, kinds: \"s\").\n", ""])
+                            ["vector_shape(entry: :data_vector, shape: :data_vector_shape).\narray_shape(id: :data_vector_shape, kind: :vector, width: 0, kinds: \"s\").\n", ""])
   end
 
-  # Two constructors naming one shape, which states one tag.
-  def test_shape_shared
-    assert_findings [[:duplicate, :box, { shape: :word_shape }]],
+  # A constructor whose box names the shape of another, of the same payload.
+  def test_shape_of_another_constructor
+    assert_findings [[:shape_differs, :packet, 1]],
                     derived("nulls", ["box(entry: :packet, ctor: 1, shape: :pair_shape)", "box(entry: :packet, ctor: 1, shape: :word_shape)"])
+  end
+
+  # A box or a singleton under a shape of another kind whose tag and payload
+  # are the constructor's: the closure of function 1, and a cell. A vector
+  # under the array's shape, which a program may store into.
+  def test_shape_of_another_kind
+    %w[closure cell].each do |kind|
+      assert_findings [[:shape_differs, :packet, 1]],
+                      derived("nulls", ["shape(id: :pair_shape, kind: :constructor", "shape(id: :pair_shape, kind: :#{kind}"])
+      assert_findings [[:singleton_differs, :lex, 1]],
+                      derived("nulls", ["shape(id: :comma_shape, kind: :constructor", "shape(id: :comma_shape, kind: :#{kind}"])
+    end
+    assert_findings [%i[vector_shape_differs opts_vector]],
+                    derived("vectors", ["array_shape(id: :opts_shape, kind: :vector", "array_shape(id: :opts_shape, kind: :array"])
+    assert_findings [%i[vector_shape_differs shorts_vector]],
+                    derived("vectors", ["array_shape(id: :shorts_shape, kind: :vector", "array_shape(id: :shorts_shape, kind: :array"])
+  end
+
+  # A boxed datatype in two fields of a message, and in a second message
+  # type: each use boxes under the datatype's two shapes.
+  def test_twice
+    db = database("twice")
+    assert_findings [], db
+    assert_equal [[:from, 0, :near_shape], [:from, 1, :far_shape], [:node, 0, :near_shape], [:node, 1, :far_shape],
+                  [:to, 0, :near_shape], [:to, 1, :far_shape]], rows(db, :box)
+    assert_findings [[:shape_differs, :to, 1]],
+                    derived("twice", ["box(entry: :to, ctor: 1, shape: :far_shape)", "box(entry: :to, ctor: 1, shape: :near_shape)"])
+  end
+
+  # One shape for one use refuses both message types: the two fields share
+  # the shapes, and so does the second type.
+  def test_twice_one_use_a_shape
+    one_use = patched("relation box(entry: datatype_entry, ctor: integer, shape: shape) lone per (entry, ctor).",
+                      "relation box(entry: datatype_entry, ctor: integer, shape: shape) lone per (entry, ctor), lone per shape.")
+    assert_findings [[:duplicate, :box, { shape: :near_shape }], [:duplicate, :box, { shape: :far_shape }]],
+                    database("twice", program: one_use)
   end
 
   # ------------------------------------------------------------ slots and destinations
@@ -606,12 +710,23 @@ class TestCodec < Minitest::Test
     assert_findings [%i[figure_differs opts]], derived("vectors", ["words: 127,", "words: 126,"])
   end
 
+  # The figures of a bytes message under a limit of 4, each right under it,
+  # in an app whose limit is 64: a record of 60 bytes would decode to more.
+  def test_figures_of_another_limit
+    assert_findings [%i[figure_differs blob]],
+                    derived("vectors", ["figures(descriptor: :blob, objects: 1, words: 18", "figures(descriptor: :blob, objects: 1, words: 3"])
+    assert_findings [%i[sample_outside_figures blob_abc]],
+                    derived("vectors", ["descriptor(id: :blob, app: :vectors_app", "descriptor(id: :blob, app: :small_app"],
+                            ["figures(descriptor: :blob, objects: 1, words: 18", "figures(descriptor: :blob, objects: 1, words: 3"],
+                            added: "app(id: :small_app, limit: 4).")
+  end
+
   # Two counted parts of one value: the words come from one, the bytes from
   # the other, and the smallest encoding from another constructor.
   def test_mixed
     assert_findings [], database("mixed")
     assert_findings [%i[no_value_within_limit mixed]],
-                    derived("mixed", ["limit: 24, objects: 3, words: 39,", "limit: 7, objects: 3, words: 9,"])
+                    derived("mixed", ["limit: 24", "limit: 7"], ["objects: 3, words: 39,", "objects: 3, words: 9,"])
   end
 
   # A wrapped u8 keeps its slot in a vector: the shape says so, and packing
@@ -626,16 +741,16 @@ class TestCodec < Minitest::Test
   # header one more: refused under a limit of 68, admitted under 67.
   def test_too_many_words
     assert_findings [%i[too_many_words opts]],
-                    derived("vectors", ["limit: 67, objects: 1, words: 127,", "limit: 68, objects: 1, words: 129,"])
+                    derived("vectors", ["limit: 67", "limit: 68"], ["objects: 1, words: 127,", "objects: 1, words: 129,"])
   end
 
   # n boxed datatypes, each but the innermost holding a u8 and the next:
   #   datatype c1 = C1 of u8, datatype ck = Ck of u8 * c(k-1)
   def box_chain(n)
-    lines = ["descriptor(id: :chain, root: :chain_root, slots: 1).",
-             "figures(descriptor: :chain, limit: 64, objects: #{n}, words: #{3 * n - 1}, smallest: #{n}, largest: #{n}).",
+    lines = ["app(id: :chain_app, limit: 64).", "descriptor(id: :chain, app: :chain_app, root: :chain_root, slots: 1).",
+             "figures(descriptor: :chain, objects: #{n}, words: #{3 * n - 1}, smallest: #{n}, largest: #{n}).",
              "describes(descriptor: :chain, form: :chain_form).",
-             "form(id: :chain_form, version: 1, name: \"t.c#{n}\", root: :n#{n})."]
+             "form(id: :chain_form, version: 1, root: :n#{n})."]
     run = :chain_root
     n.downto(1) do |k|
       payload = k == 1 ? "s" : "sr"
@@ -645,7 +760,7 @@ class TestCodec < Minitest::Test
       lines << "run_of(entry: :b#{k}, ctor: 0, run: :c#{k})."
       lines << "end_mark(run: :c#{k}, leaves: :object)."
       lines << "box(entry: :b#{k}, ctor: 0, shape: :s#{k})."
-      lines << "shape(id: :s#{k}, payload: \"#{payload}\")."
+      lines << "shape(id: :s#{k}, kind: :constructor, tag: 0, payload: \"#{payload}\")."
       lines << "entry(id: :u#{k}, run: :c#{k}, ord: 0, type: :u8)."
       lines << "node(id: :n#{k}, kind: :datatype, name: \"t.c#{k}\")."
       lines << "node(id: :k#{k}, kind: :constructor, name: \"C#{k}\")."
@@ -669,15 +784,87 @@ class TestCodec < Minitest::Test
     assert_findings [%i[too_many_objects chain]], database(text: box_chain(9))
   end
 
+  # A box whose run holds options of options to n levels of runs, the root's
+  # the first and the box's the second. The last run holds an entry of type
+  # `last` with the slots `ends`.
+  def option_chain(n, last: :u8, ends: "s", figures: "words: #{n}, smallest: 1, largest: #{n - 1}")
+    deepest = n - 2
+    lines = ["app(id: :deep_app, limit: 64).", "descriptor(id: :deep, app: :deep_app, root: :deep_root, slots: 1).",
+             "figures(descriptor: :deep, objects: 1, #{figures}).",
+             "entry(id: :box, run: :deep_root, ord: 0, type: :datatype).",
+             'datatype_entry(entry: :box, repr: :boxed, ctors: 1, layout: "r").',
+             "alternative(entry: :box, ctor: 0, unused: 0).", "run_of(entry: :box, ctor: 0, run: :o0).",
+             "end_mark(run: :o0, leaves: :object).", "box(entry: :box, ctor: 0, shape: :deep_shape).",
+             "shape(id: :deep_shape, kind: :constructor, tag: 0, payload: \"#{'s' * deepest}#{ends}\")."]
+    deepest.times do |k|
+      layout = "#{'s' * (deepest - k)}#{ends.tr('r', 'n')}"
+      lines << "entry(id: :e#{k}, run: :o#{k}, ord: 0, type: :datatype)."
+      lines << "datatype_entry(entry: :e#{k}, repr: :flat, ctors: 2, layout: \"#{layout}\")."
+      lines << "alternative(entry: :e#{k}, ctor: 0, unused: #{layout.size - 1})."
+      lines << "alternative(entry: :e#{k}, ctor: 1, unused: 0)."
+      lines << "run_of(entry: :e#{k}, ctor: 1, run: :o#{k + 1})."
+      lines << "end_mark(run: :o#{k + 1}, leaves: :inline)."
+    end
+    lines << "entry(id: :last, run: :o#{deepest}, ord: 0, type: :#{last})."
+    lines.join("\n")
+  end
+
+  # A table without a form, whose runs its own bound of levels holds.
+  def test_table_too_deep
+    assert_findings [], database(text: option_chain(32))
+    assert_findings [%i[table_too_deep o31]], database(text: option_chain(33))
+  end
+
+  # 32 nested options in a box, ending in a byte string that only the last
+  # run holds. The choices of the runs before it give one object, 36 words
+  # and 32 bytes, where the value of every SOME has two, 38 and 36: a ring
+  # and a receive's room of those figures would be too small.
+  def test_run_without_figures
+    text = option_chain(34, last: :bytes, ends: "rss", figures: "words: 36, smallest: 1, largest: 32")
+    assert_findings [%i[table_too_deep o31], %i[figure_differs deep]], database(text: text)
+    unbounded = patched("forbid table_too_deep if tree_run(run: r), depth(run: r, n: k), bound(id: :table_levels, n: b), k >= b.\n", "")
+    assert_findings [%i[figure_differs deep]], database(text: text, program: unbounded)
+  end
+
+  # An enumeration of n constructors, a table without a form: n nodes and
+  # its entry's.
+  def enumeration(n)
+    ["app(id: :many_app, limit: 64).", "descriptor(id: :many, app: :many_app, root: :many_root, slots: 1).",
+     "figures(descriptor: :many, objects: 0, words: 0, smallest: 2, largest: 2).",
+     "entry(id: :many, run: :many_root, ord: 0, type: :datatype).",
+     "datatype_entry(entry: :many, repr: :flat, ctors: #{n}, layout: \"s\").",
+     *(0...n).map { "alternative(entry: :many, ctor: #{_1}, unused: 0)." }].join("\n")
+  end
+
+  def test_table_too_large
+    assert_findings [], database(text: enumeration(4095))
+    assert_findings [%i[table_too_large many]], database(text: enumeration(4096))
+  end
+
+  # 64 constructors, each with an enumeration of 64: no entry is large, and
+  # the table is 65 entries and 65 times 64 alternatives.
+  def test_table_too_large_in_sum
+    lines = ["app(id: :many_app, limit: 64).", "descriptor(id: :many, app: :many_app, root: :many_root, slots: 2).",
+             "figures(descriptor: :many, objects: 0, words: 0, smallest: 2, largest: 2).",
+             "entry(id: :many, run: :many_root, ord: 0, type: :datatype).",
+             'datatype_entry(entry: :many, repr: :flat, ctors: 64, layout: "ss").']
+    64.times do |c|
+      lines << "alternative(entry: :many, ctor: #{c}, unused: 0).\nrun_of(entry: :many, ctor: #{c}, run: :m#{c})."
+      lines << "end_mark(run: :m#{c}, leaves: :inline).\nentry(id: :n#{c}, run: :m#{c}, ord: 0, type: :datatype)."
+      lines << "datatype_entry(entry: :n#{c}, repr: :flat, ctors: 64, layout: \"s\")."
+      64.times { lines << "alternative(entry: :n#{c}, ctor: #{_1}, unused: 0)." }
+    end
+    assert_findings [%i[table_too_large many]], database(text: lines.join("\n"))
+  end
+
   # A byte string's smallest encoding, its four-byte count, above a limit of
   # three: nothing can be sent, and the samples lie past the limit.
   def test_no_value_within_limit
     assert_findings [%i[no_value_within_limit blob], %i[sample_outside_figures blob_abc],
                      %i[sample_outside_figures blob_empty]],
-                    derived("vectors", ["limit: 64, objects: 1, words: 18, smallest: 4, largest: 508).\n" \
-                                        "entry(id: :blob_bytes",
-                                        "limit: 3, objects: 1, words: 3, smallest: 4, largest: 508).\n" \
-                                        "entry(id: :blob_bytes"])
+                    derived("vectors", ["descriptor(id: :blob, app: :vectors_app", "descriptor(id: :blob, app: :small_app"],
+                            ["figures(descriptor: :blob, objects: 1, words: 18", "figures(descriptor: :blob, objects: 1, words: 3"],
+                            added: "app(id: :small_app, limit: 3).")
   end
 
   # ------------------------------------------------------------ entry grammar and vectors
@@ -694,14 +881,15 @@ class TestCodec < Minitest::Test
   # null: an entry that reads no byte and opens no object, so a tuple of
   # ten would visit ten entries for a record of no bytes.
   ZS = <<~DL
-    descriptor(id: :zs, root: :zs_root, slots: 1).
-    figures(descriptor: :zs, limit: 64, objects: 0, words: 0, smallest: 0, largest: 0).
+    app(id: :zs_app, limit: 64).
+    descriptor(id: :zs, app: :zs_app, root: :zs_root, slots: 1).
+    figures(descriptor: :zs, objects: 0, words: 0, smallest: 0, largest: 0).
     entry(id: :z, run: :zs_root, ord: 0, type: :datatype).
     datatype_entry(entry: :z, repr: :boxed, ctors: 1, layout: "n").
     alternative(entry: :z, ctor: 0, unused: 0).
     null_alternative(entry: :z, ctor: 0).
     describes(descriptor: :zs, form: :zs_form).
-    form(id: :zs_form, version: 1, name: "t.z", root: :zn).
+    form(id: :zs_form, version: 1, root: :zn).
     node(id: :zn, kind: :datatype, name: "t.z").
     node(id: :zc, kind: :constructor, name: "Z").
     child(parent: :zn, ord: 0, node: :zc, label: "").
@@ -719,12 +907,14 @@ class TestCodec < Minitest::Test
                     derived("vectors", ["element_run(entry: :shorts_vector, run: :shorts_element).\n", ""])
   end
 
-  # A vector of byte strings: an object for every element.
+  # A vector of byte strings or of texts: an object for every element.
   def test_element_holds_object
-    assert_findings [%i[element_holds_object shorts_element], %i[schema_wire_differs shorts],
-                     %i[vector_shape_differs shorts_vector]],
-                    derived("vectors", ["entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :u16)",
-                                        "entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :bytes)"])
+    %w[bytes string].each do |type|
+      assert_findings [%i[element_holds_object shorts_element], %i[schema_wire_differs shorts],
+                       %i[vector_shape_differs shorts_vector]],
+                      derived("vectors", ["entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :u16)",
+                                          "entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :#{type})"])
+    end
   end
 
   # A u32 vector against a u16 vector: the element is compared.
@@ -739,13 +929,13 @@ class TestCodec < Minitest::Test
 # object, whose figures the recorded ones are not.
 def test_vector_shape_differs
   assert_findings [%i[figure_differs shorts]],
-                  derived("vectors", ['array_shape(id: :shorts_shape, width: 2, kinds: "")', 'array_shape(id: :shorts_shape, width: 0, kinds: "s")'])
+                  derived("vectors", ['array_shape(id: :shorts_shape, kind: :vector, width: 2, kinds: "")', 'array_shape(id: :shorts_shape, kind: :vector, width: 0, kinds: "s")'])
   assert_findings [%i[figure_differs shorts], %i[vector_shape_differs shorts_vector]],
-                  derived("vectors", ['array_shape(id: :shorts_shape, width: 2, kinds: "")', 'array_shape(id: :shorts_shape, width: 0, kinds: "r")'])
+                  derived("vectors", ['array_shape(id: :shorts_shape, kind: :vector, width: 2, kinds: "")', 'array_shape(id: :shorts_shape, kind: :vector, width: 0, kinds: "r")'])
   assert_findings [%i[vector_shape_differs opts_vector]],
-                  derived("vectors", ['array_shape(id: :opts_shape, width: 0, kinds: "ss")', 'array_shape(id: :opts_shape, width: 0, kinds: "sr")'])
+                  derived("vectors", ['array_shape(id: :opts_shape, kind: :vector, width: 0, kinds: "ss")', 'array_shape(id: :opts_shape, kind: :vector, width: 0, kinds: "sr")'])
   assert_findings [%i[vector_shape_differs shorts_vector]],
-                  derived("vectors", ['array_shape(id: :shorts_shape, width: 2, kinds: "")', 'array_shape(id: :shorts_shape, width: 1, kinds: "")'])
+                  derived("vectors", ['array_shape(id: :shorts_shape, kind: :vector, width: 2, kinds: "")', 'array_shape(id: :shorts_shape, kind: :vector, width: 1, kinds: "")'])
   assert_findings [%i[vector_shape_differs units_vector]],
                   derived("vectors", ["vector_shape(entry: :units_vector, shape: :units_shape).\n", ""])
 end
@@ -778,13 +968,79 @@ end
   # table and knows the wire widths, and its walk's visits against the
   # stated figures per byte and per object.
   def test_samples_decode
-    %w[vectors nested nulls wraps].sum { |name| decode_samples(database(name).check!) }.then { assert_equal 22, _1 }
+    cases = %w[vectors nested nulls wraps twice texts]
+    assert_equal 47, cases.sum { |name| decode_samples(database(name).check!) }
+  end
+
+  # The bytes of a decoded view, read by byte operations: its slots are the
+  # byte string's reference, a bit offset and a length in bits, and a byte
+  # string's object is its count and its bytes, four a word.
+  def view_bytes(slots, objects)
+    reference, offset, length = slots.split
+    count, *words = objects.fetch(reference.delete_prefix("@").to_i(10)).split.map { _1.to_i(16) }
+    bytes = words.pack("V*").bytes.first(count)
+    assert_equal [0, 0], [offset.to_i(16) % 8, length.to_i(16) % 8]
+    bytes[offset.to_i(16) / 8, length.to_i(16) / 8]
+  end
+
+  def test_view_read_by_bytes
+    views = database("vectors", "texts").check!
+    objects = views.rows(:decoded_object).group_by(&:sample).transform_values { |r| r.sort_by(&:ord).map(&:words) }
+    read = views.rows(:sample).select { %i[blob note].include?(_1.descriptor) && _1.outcome == :decodes }.map do |s|
+      slots = views.rows(:decoded).find { _1.sample == s.id }.slots
+      assert_equal [s.wire].pack("H*").bytes.drop(4), view_bytes(slots, objects.fetch(s.id)), s.id
+    end
+    assert_equal 17, read.size
+  end
+
+  # ------------------------------------------------------------ texts
+
+  # A send refuses each sample whose text is not UTF-8, by Ruby's own
+  # judgment of the bytes, and a decode takes them all.
+  def test_texts
+    db = database("texts").check!
+    sizing = db.rows(:sizing).to_h { [_1.sample, _1.outcome] }
+    texts = db.rows(:text).group_by(&:sample)
+    db.rows(:sample).select { _1.outcome == :decodes }.each do |s|
+      record = [s.wire].pack("H*")
+      valid = texts.fetch(s.id, []).all? { record[_1.at, _1.bytes].force_encoding("UTF-8").valid_encoding? }
+      assert_equal valid ? :sized : :text_not_utf8, sizing.fetch(s.id), s.id
+    end
+    verdicts = db.rows(:text).map(&:verdict).tally
+    assert_equal({ utf8: 6, no_lead: 2, cut: 3, overlong: 3, not_a_character: 3 }, verdicts)
+  end
+
+  def test_text_differs
+    [%w[note_one cut], %w[note_cut utf8], %w[note_above overlong]].each do |sample, verdict|
+      text = case_text("texts")[/^text\(sample: :#{sample}, .*$/]
+      assert_findings [[:text_differs, sample.to_sym, 4]],
+                      derived("texts", [text, text.sub(/verdict: :\w+/, "verdict: :#{verdict}")])
+    end
+    # A text that ends past its record.
+    assert_findings [[:text_differs, :note_one, 4]], derived("texts", ["at: 4, bytes: 2, verdict: :utf8", "at: 4, bytes: 3, verdict: :utf8"])
+  end
+
+  # The bytes at which the rule for a lead, a continuation or a code point
+  # changes, in every pair, followed by up to two continuation bytes.
+  BOUNDARY = [0x7f, 0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0xc0, 0xc1, 0xc2, 0xdf, 0xe0, 0xec, 0xed, 0xee,
+              0xef, 0xf0, 0xf3, 0xf4, 0xf5, 0xf8, 0xff].freeze
+
+  def test_text_boundaries
+    texts = BOUNDARY.product(BOUNDARY, [[], [0x80], [0xbf, 0xbf]]).map { |a, b, rest| [a, b, *rest].pack("C*") }
+    offsets = texts.each_with_object([0]) { |t, all| all << all.last + t.size }
+    stated = texts.zip(offsets).map { |t, at| "text(sample: :all, at: #{at}, bytes: #{t.size}, verdict: :utf8)." }
+    record = "sample(id: :all, descriptor: :note, wire: \"#{texts.join.unpack1('H*')}\", outcome: :length_past_record)."
+    db = database("texts", text: "\n#{record}\n#{stated.join("\n")}")
+    wrong = findings(db).map { |label, sample, offset| [label, sample] == %i[text_differs all] ? offset : flunk(label.to_s) }
+    refused = texts.zip(offsets).filter_map { |t, at| at unless t.force_encoding("UTF-8").valid_encoding? }
+    assert_equal refused.sort, wrong.sort
   end
 
   def decode_samples(db)
     samples = db.rows(:sample).map(&:to_h)
     expected = db.rows(:decoded).to_h { [_1.sample, _1.slots] }
     objects = db.rows(:decoded_object).group_by(&:sample).transform_values { |r| r.sort_by(&:ord).map(&:words) }
+    texts = db.rows(:text).group_by(&:sample)
     bounds = db.rows(:bound).to_h { [_1.id, _1.n] }
     samples.each do |s|
       decoder = Decoder.new(db, s[:wire])
@@ -794,6 +1050,7 @@ end
 
       assert_equal expected.fetch(s[:id]), decoder.slots.join(" "), s[:id]
       assert_equal objects.fetch(s[:id], []), decoder.objects.map { _1.join(" ") }, s[:id]
+      assert_equal texts.fetch(s[:id], []).map { [_1.at, _1.bytes] }.sort, decoder.texts, s[:id]
       limit = bounds[:visits_per_byte] * s[:wire].size / 2 + bounds[:visits_per_object] * decoder.objects.size
       assert_operator decoder.visits, :<=, limit, s[:id]
     end
@@ -810,7 +1067,7 @@ end
       pid: [[4, false], [4, false]], service: [[4, false]], reply_to: [[4, false], [8, false]]
     }.freeze
 
-    attr_reader :slots, :objects, :visits
+    attr_reader :slots, :objects, :visits, :texts
 
     def initialize(db, wire)
       @bytes = [wire].pack("H*").bytes
@@ -820,10 +1077,12 @@ end
       @unused = db.rows(:alternative).to_h { [[_1.entry, _1.ctor], _1.unused] }
       @runs = db.rows(:run_of).to_h { [[_1.entry, _1.ctor], _1.run] }
       @nulls = db.rows(:null_alternative).to_h { [_1.entry, _1.ctor] }
+      @singletons = db.rows(:singleton).map { [_1.entry, _1.ctor] }
       @elements = db.rows(:element_run).to_h { [_1.entry, _1.run] }
       widths = db.rows(:array_shape).to_h { [_1.id, _1.width] }
       @packed = db.rows(:vector_shape).to_h { [_1.entry, widths.fetch(_1.shape)] }
       @objects = []
+      @texts = []
       @visits = 0
     end
 
@@ -872,13 +1131,14 @@ end
       @visits += 1
       case e.type
       when :datatype then datatype(e.id, out)
-      when :bytes
+      when :bytes, :string
         n = count
+        @texts << [@at, n] if e.type == :string
         data = take(n)
         k, obj = open
         obj << format("%08x", n)
         data.each_slice(4) { |w| obj << format("%08x", w.each_with_index.sum { |b, i| b << (8 * i) }) }
-        out.push(ref(k), "00000000", format("%08x", n))
+        out.push(ref(k), "00000000", format("%08x", 8 * n))
       when :vector then vector(e.id, out)
       else WIDTHS.fetch(e.type).each { |n, signed| out.concat(words(number(n, signed), n)) }
       end
@@ -911,7 +1171,6 @@ end
       throw :refused, :tag_out_of_range if tag >= d.ctors
       body = @runs[[id, tag]]
       case d.repr
-      when :scalar then out << format("%08x", tag)
       when :flat
         out << format("%08x", tag)
         alternative(body, out)
@@ -919,6 +1178,7 @@ end
         @nulls[id] == tag ? out << "00000000" : alternative(body, out)
       when :boxed
         if @nulls[id] == tag then out << "00000000"
+        elsif @singletons.include?([id, tag]) then out << format("^%07d", tag)
         else
           k, obj = open
           out << ref(k)

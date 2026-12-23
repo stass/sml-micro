@@ -2,12 +2,14 @@
 # whose message fits the frame while a word the instruction adds does not.
 # Loaded with nine.dl.
 
-descriptor(id: :one, root: :one_root, slots: 1).
-figures(descriptor: :one, limit: 64, objects: 0, words: 0, smallest: 4, largest: 4).
+app(id: :receive_app, limit: 64).
+
+descriptor(id: :one, app: :receive_app, root: :one_root, slots: 1).
+figures(descriptor: :one, objects: 0, words: 0, smallest: 4, largest: 4).
 entry(id: :one_u32, run: :one_root, ord: 0, type: :u32).
 
-descriptor(id: :none, root: :none_root, slots: 0).
-figures(descriptor: :none, limit: 64, objects: 0, words: 0, smallest: 0, largest: 0).
+descriptor(id: :none, app: :receive_app, root: :none_root, slots: 0).
+figures(descriptor: :none, objects: 0, words: 0, smallest: 0, largest: 0).
 
 # Accepted: the whole span ends at the frame's last slot.
 receive(id: :nine_by_243, form: :receive_by, descriptor: :nine, at: 243, frame: 256).
@@ -24,8 +26,8 @@ receive(id: :none_by_255, form: :receive_by, descriptor: :none, at: 255, frame: 
 
 # The canonical forms the tables describe: u32 and unit.
 describes(descriptor: :one, form: :one_form).
-form(id: :one_form, version: 1, name: "t.one", root: :one_leaf).
+form(id: :one_form, version: 1, root: :one_leaf).
 node(id: :one_leaf, kind: :leaf, name: "u32").
 describes(descriptor: :none, form: :none_form).
-form(id: :none_form, version: 1, name: "t.none", root: :none_leaf).
+form(id: :none_form, version: 1, root: :none_leaf).
 node(id: :none_leaf, kind: :leaf, name: "unit").

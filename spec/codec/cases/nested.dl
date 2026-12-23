@@ -8,8 +8,10 @@
 # returns behind P's reference. The last u8 is P's payload word 4 under
 # every choice of constructors.
 
-descriptor(id: :nested, root: :nested_root, slots: 1).
-figures(descriptor: :nested, limit: 64, objects: 1, words: 6, smallest: 4, largest: 5).
+app(id: :nested_app, limit: 64).
+
+descriptor(id: :nested, app: :nested_app, root: :nested_root, slots: 1).
+figures(descriptor: :nested, objects: 1, words: 6, smallest: 4, largest: 5).
 
 entry(id: :msg, run: :nested_root, ord: 0, type: :datatype).
 datatype_entry(entry: :msg, repr: :boxed, ctors: 1, layout: "r").
@@ -17,7 +19,7 @@ alternative(entry: :msg, ctor: 0, unused: 0).
 run_of(entry: :msg, ctor: 0, run: :p).
 end_mark(run: :p, leaves: :object).
 box(entry: :msg, ctor: 0, shape: :p_shape).
-shape(id: :p_shape, payload: "sssss").
+shape(id: :p_shape, kind: :constructor, tag: 0, payload: "sssss").
 
 entry(id: :outer, run: :p, ord: 0, type: :datatype).
 entry(id: :p_u8, run: :p, ord: 1, type: :u8).
@@ -46,7 +48,7 @@ entry(id: :b_u16, run: :b, ord: 1, type: :u16).
 
 # The canonical form the table describes.
 describes(descriptor: :nested, form: :nested_form).
-form(id: :nested_form, version: 1, name: "t.msg", root: :n_msg).
+form(id: :nested_form, version: 1, root: :n_msg).
 node(id: :n_msg, kind: :datatype, name: "t.msg").
 node(id: :n_p, kind: :constructor, name: "P").
 node(id: :n_pt, kind: :tuple, name: "").

@@ -1,0 +1,145 @@
+# Texts: a string at the root of a message and inside a datatype, whose
+# bytes the walk that sizes a value for a send checks, and a decode does
+# not. The descriptors have no canonical form but label's, as no type inside
+# an app needs one.
+#
+#   note  = string
+#   label = Named of string | Unnamed        flat, four slots
+#
+# Every sample decodes. Those whose text is not utf8 are records that no send
+# writes, which a decoder must take as it takes any other.
+
+app(id: :texts_app, limit: 64).
+
+# ---------------------------------------------------------------- note
+
+descriptor(id: :note, app: :texts_app, root: :note_root, slots: 3).
+figures(descriptor: :note, objects: 1, words: 18, smallest: 4, largest: 508).
+entry(id: :note_string, run: :note_root, ord: 0, type: :string).
+
+# The empty text.
+sample(id: :note_empty, descriptor: :note, wire: "00000000", outcome: :decodes).
+decoded(sample: :note_empty, slots: "@0000000 00000000 00000000").
+decoded_object(sample: :note_empty, ord: 0, words: "00000000").
+text(sample: :note_empty, at: 4, bytes: 0, verdict: :utf8).
+
+# The least and the last code point of one byte: 0 and 0x7f.
+sample(id: :note_one, descriptor: :note, wire: "02000000007f", outcome: :decodes).
+decoded(sample: :note_one, slots: "@0000000 00000000 00000010").
+decoded_object(sample: :note_one, ord: 0, words: "00000002 00007f00").
+text(sample: :note_one, at: 4, bytes: 2, verdict: :utf8).
+
+# Of two bytes: 0x80 and 0x7ff.
+sample(id: :note_two, descriptor: :note, wire: "04000000c280dfbf", outcome: :decodes).
+decoded(sample: :note_two, slots: "@0000000 00000000 00000020").
+decoded_object(sample: :note_two, ord: 0, words: "00000004 bfdf80c2").
+text(sample: :note_two, at: 4, bytes: 4, verdict: :utf8).
+
+# Of three: 0x800, those on either side of the surrogates, and 0xffff.
+sample(id: :note_three, descriptor: :note, wire: "0c000000e0a080ed9fbfee8080efbfbf", outcome: :decodes).
+decoded(sample: :note_three, slots: "@0000000 00000000 00000060").
+decoded_object(sample: :note_three, ord: 0, words: "0000000c ed80a0e0 80eebf9f bfbfef80").
+text(sample: :note_three, at: 4, bytes: 12, verdict: :utf8).
+
+# Of four: 0x10000 and the last, 0x10ffff.
+sample(id: :note_four, descriptor: :note, wire: "08000000f0908080f48fbfbf", outcome: :decodes).
+decoded(sample: :note_four, slots: "@0000000 00000000 00000040").
+decoded_object(sample: :note_four, ord: 0, words: "00000008 808090f0 bfbf8ff4").
+text(sample: :note_four, at: 4, bytes: 8, verdict: :utf8).
+
+# A continuation byte alone, after an `a`.
+sample(id: :note_lone, descriptor: :note, wire: "020000006180", outcome: :decodes).
+decoded(sample: :note_lone, slots: "@0000000 00000000 00000010").
+decoded_object(sample: :note_lone, ord: 0, words: "00000002 00008061").
+text(sample: :note_lone, at: 4, bytes: 2, verdict: :no_lead).
+
+# A byte that no sequence holds.
+sample(id: :note_no_lead, descriptor: :note, wire: "01000000ff", outcome: :decodes).
+decoded(sample: :note_no_lead, slots: "@0000000 00000000 00000008").
+decoded_object(sample: :note_no_lead, ord: 0, words: "00000001 000000ff").
+text(sample: :note_no_lead, at: 4, bytes: 1, verdict: :no_lead).
+
+# The first two bytes of three, at the text's end.
+sample(id: :note_cut, descriptor: :note, wire: "0300000061e282", outcome: :decodes).
+decoded(sample: :note_cut, slots: "@0000000 00000000 00000018").
+decoded_object(sample: :note_cut, ord: 0, words: "00000003 0082e261").
+text(sample: :note_cut, at: 4, bytes: 3, verdict: :cut).
+
+# The first byte of two, before an `a`.
+sample(id: :note_cut_inside, descriptor: :note, wire: "02000000c361", outcome: :decodes).
+decoded(sample: :note_cut_inside, slots: "@0000000 00000000 00000010").
+decoded_object(sample: :note_cut_inside, ord: 0, words: "00000002 000061c3").
+text(sample: :note_cut_inside, at: 4, bytes: 2, verdict: :cut).
+
+# 0x7f in two bytes.
+sample(id: :note_overlong_two, descriptor: :note, wire: "02000000c1bf", outcome: :decodes).
+decoded(sample: :note_overlong_two, slots: "@0000000 00000000 00000010").
+decoded_object(sample: :note_overlong_two, ord: 0, words: "00000002 0000bfc1").
+text(sample: :note_overlong_two, at: 4, bytes: 2, verdict: :overlong).
+
+# 0x7ff in three bytes.
+sample(id: :note_overlong_three, descriptor: :note, wire: "03000000e09fbf", outcome: :decodes).
+decoded(sample: :note_overlong_three, slots: "@0000000 00000000 00000018").
+decoded_object(sample: :note_overlong_three, ord: 0, words: "00000003 00bf9fe0").
+text(sample: :note_overlong_three, at: 4, bytes: 3, verdict: :overlong).
+
+# 0xffff in four bytes.
+sample(id: :note_overlong_four, descriptor: :note, wire: "04000000f08fbfbf", outcome: :decodes).
+decoded(sample: :note_overlong_four, slots: "@0000000 00000000 00000020").
+decoded_object(sample: :note_overlong_four, ord: 0, words: "00000004 bfbf8ff0").
+text(sample: :note_overlong_four, at: 4, bytes: 4, verdict: :overlong).
+
+# The first surrogate, 0xd800.
+sample(id: :note_surrogate_first, descriptor: :note, wire: "03000000eda080", outcome: :decodes).
+decoded(sample: :note_surrogate_first, slots: "@0000000 00000000 00000018").
+decoded_object(sample: :note_surrogate_first, ord: 0, words: "00000003 0080a0ed").
+text(sample: :note_surrogate_first, at: 4, bytes: 3, verdict: :not_a_character).
+
+# The last surrogate, 0xdfff.
+sample(id: :note_surrogate_last, descriptor: :note, wire: "03000000edbfbf", outcome: :decodes).
+decoded(sample: :note_surrogate_last, slots: "@0000000 00000000 00000018").
+decoded_object(sample: :note_surrogate_last, ord: 0, words: "00000003 00bfbfed").
+text(sample: :note_surrogate_last, at: 4, bytes: 3, verdict: :not_a_character).
+
+# The code point above the last, 0x110000.
+sample(id: :note_above, descriptor: :note, wire: "04000000f4908080", outcome: :decodes).
+decoded(sample: :note_above, slots: "@0000000 00000000 00000020").
+decoded_object(sample: :note_above, ord: 0, words: "00000004 808090f4").
+text(sample: :note_above, at: 4, bytes: 4, verdict: :not_a_character).
+
+# A length past the record is refused before its text is looked at.
+sample(id: :note_short, descriptor: :note, wire: "0400000061ff", outcome: :length_past_record).
+
+# ---------------------------------------------------------------- label
+
+descriptor(id: :label, app: :texts_app, root: :label_root, slots: 4).
+figures(descriptor: :label, objects: 1, words: 17, smallest: 1, largest: 509).
+entry(id: :label, run: :label_root, ord: 0, type: :datatype).
+datatype_entry(entry: :label, repr: :flat, ctors: 2, layout: "snss").
+alternative(entry: :label, ctor: 0, unused: 0).
+run_of(entry: :label, ctor: 0, run: :label_named).
+end_mark(run: :label_named, leaves: :inline).
+entry(id: :label_string, run: :label_named, ord: 0, type: :string).
+alternative(entry: :label, ctor: 1, unused: 3).
+describes(descriptor: :label, form: :label_form).
+form(id: :label_form, version: 1, root: :lb).
+node(id: :lb, kind: :datatype, name: "t.label").
+node(id: :lb_named, kind: :constructor, name: "Named").
+node(id: :lb_string, kind: :leaf, name: "string").
+node(id: :lb_unnamed, kind: :constructor, name: "Unnamed").
+child(parent: :lb, ord: 0, node: :lb_named, label: "").
+child(parent: :lb, ord: 1, node: :lb_unnamed, label: "").
+child(parent: :lb_named, ord: 0, node: :lb_string, label: "").
+
+sample(id: :label_named, descriptor: :label, wire: "00030000006ec3a9", outcome: :decodes).
+decoded(sample: :label_named, slots: "00000000 @0000000 00000000 00000018").
+decoded_object(sample: :label_named, ord: 0, words: "00000003 00a9c36e").
+text(sample: :label_named, at: 5, bytes: 3, verdict: :utf8).
+
+sample(id: :label_bad, descriptor: :label, wire: "00020000006ec3", outcome: :decodes).
+decoded(sample: :label_bad, slots: "00000000 @0000000 00000000 00000010").
+decoded_object(sample: :label_bad, ord: 0, words: "00000002 0000c36e").
+text(sample: :label_bad, at: 5, bytes: 2, verdict: :cut).
+
+sample(id: :label_unnamed, descriptor: :label, wire: "01", outcome: :decodes).
+decoded(sample: :label_unnamed, slots: "00000001 00000000 00000000 00000000").

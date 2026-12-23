@@ -1,0 +1,142 @@
+# One boxed datatype used more than once: twice in one message, and by a
+# second message type. Each use is a datatype entry of its own, with its own
+# alternatives and runs, and every use names the same two shapes of the
+# image.
+#
+#   datatype node = Near of u32 * u32 * u32 * u32 | Far of bytes * u32   boxed
+#   twice = {from : node, to : node}
+#   node
+
+app(id: :twice_app, limit: 64).
+
+shape(id: :near_shape, kind: :constructor, tag: 0, payload: "ssss").
+shape(id: :far_shape, kind: :constructor, tag: 1, payload: "rsss").
+
+# ---------------------------------------------------------------- twice
+
+descriptor(id: :twice, app: :twice_app, root: :twice_root, slots: 2).
+figures(descriptor: :twice, objects: 4, words: 27, smallest: 18, largest: 490).
+entry(id: :from, run: :twice_root, ord: 0, type: :datatype).
+entry(id: :to, run: :twice_root, ord: 1, type: :datatype).
+
+datatype_entry(entry: :from, repr: :boxed, ctors: 2, layout: "r").
+alternative(entry: :from, ctor: 0, unused: 0).
+run_of(entry: :from, ctor: 0, run: :from_near).
+end_mark(run: :from_near, leaves: :object).
+box(entry: :from, ctor: 0, shape: :near_shape).
+entry(id: :from_a, run: :from_near, ord: 0, type: :u32).
+entry(id: :from_b, run: :from_near, ord: 1, type: :u32).
+entry(id: :from_c, run: :from_near, ord: 2, type: :u32).
+entry(id: :from_d, run: :from_near, ord: 3, type: :u32).
+alternative(entry: :from, ctor: 1, unused: 0).
+run_of(entry: :from, ctor: 1, run: :from_far).
+end_mark(run: :from_far, leaves: :object).
+box(entry: :from, ctor: 1, shape: :far_shape).
+entry(id: :from_bytes, run: :from_far, ord: 0, type: :bytes).
+entry(id: :from_u32, run: :from_far, ord: 1, type: :u32).
+
+datatype_entry(entry: :to, repr: :boxed, ctors: 2, layout: "r").
+alternative(entry: :to, ctor: 0, unused: 0).
+run_of(entry: :to, ctor: 0, run: :to_near).
+end_mark(run: :to_near, leaves: :object).
+box(entry: :to, ctor: 0, shape: :near_shape).
+entry(id: :to_a, run: :to_near, ord: 0, type: :u32).
+entry(id: :to_b, run: :to_near, ord: 1, type: :u32).
+entry(id: :to_c, run: :to_near, ord: 2, type: :u32).
+entry(id: :to_d, run: :to_near, ord: 3, type: :u32).
+alternative(entry: :to, ctor: 1, unused: 0).
+run_of(entry: :to, ctor: 1, run: :to_far).
+end_mark(run: :to_far, leaves: :object).
+box(entry: :to, ctor: 1, shape: :far_shape).
+entry(id: :to_bytes, run: :to_far, ord: 0, type: :bytes).
+entry(id: :to_u32, run: :to_far, ord: 1, type: :u32).
+
+# The canonical form the table describes: the datatype written out at each
+# use.
+describes(descriptor: :twice, form: :twice_form).
+form(id: :twice_form, version: 1, root: :tw).
+node(id: :tw, kind: :record, name: "").
+child(parent: :tw, ord: 0, node: :tw_from, label: "from").
+child(parent: :tw, ord: 1, node: :tw_to, label: "to").
+
+node(id: :tw_from, kind: :datatype, name: "t.node").
+node(id: :tw_from_near, kind: :constructor, name: "Near").
+node(id: :tw_from_far, kind: :constructor, name: "Far").
+child(parent: :tw_from, ord: 0, node: :tw_from_near, label: "").
+child(parent: :tw_from, ord: 1, node: :tw_from_far, label: "").
+node(id: :tw_from_near_row, kind: :tuple, name: "").
+child(parent: :tw_from_near, ord: 0, node: :tw_from_near_row, label: "").
+node(id: :tw_from_near_0, kind: :leaf, name: "u32").
+child(parent: :tw_from_near_row, ord: 0, node: :tw_from_near_0, label: "").
+node(id: :tw_from_near_1, kind: :leaf, name: "u32").
+child(parent: :tw_from_near_row, ord: 1, node: :tw_from_near_1, label: "").
+node(id: :tw_from_near_2, kind: :leaf, name: "u32").
+child(parent: :tw_from_near_row, ord: 2, node: :tw_from_near_2, label: "").
+node(id: :tw_from_near_3, kind: :leaf, name: "u32").
+child(parent: :tw_from_near_row, ord: 3, node: :tw_from_near_3, label: "").
+node(id: :tw_from_far_row, kind: :tuple, name: "").
+child(parent: :tw_from_far, ord: 0, node: :tw_from_far_row, label: "").
+node(id: :tw_from_far_0, kind: :leaf, name: "bytes").
+child(parent: :tw_from_far_row, ord: 0, node: :tw_from_far_0, label: "").
+node(id: :tw_from_far_1, kind: :leaf, name: "u32").
+child(parent: :tw_from_far_row, ord: 1, node: :tw_from_far_1, label: "").
+
+node(id: :tw_to, kind: :datatype, name: "t.node").
+node(id: :tw_to_near, kind: :constructor, name: "Near").
+node(id: :tw_to_far, kind: :constructor, name: "Far").
+child(parent: :tw_to, ord: 0, node: :tw_to_near, label: "").
+child(parent: :tw_to, ord: 1, node: :tw_to_far, label: "").
+node(id: :tw_to_near_row, kind: :tuple, name: "").
+child(parent: :tw_to_near, ord: 0, node: :tw_to_near_row, label: "").
+node(id: :tw_to_near_0, kind: :leaf, name: "u32").
+child(parent: :tw_to_near_row, ord: 0, node: :tw_to_near_0, label: "").
+node(id: :tw_to_near_1, kind: :leaf, name: "u32").
+child(parent: :tw_to_near_row, ord: 1, node: :tw_to_near_1, label: "").
+node(id: :tw_to_near_2, kind: :leaf, name: "u32").
+child(parent: :tw_to_near_row, ord: 2, node: :tw_to_near_2, label: "").
+node(id: :tw_to_near_3, kind: :leaf, name: "u32").
+child(parent: :tw_to_near_row, ord: 3, node: :tw_to_near_3, label: "").
+node(id: :tw_to_far_row, kind: :tuple, name: "").
+child(parent: :tw_to_far, ord: 0, node: :tw_to_far_row, label: "").
+node(id: :tw_to_far_0, kind: :leaf, name: "bytes").
+child(parent: :tw_to_far_row, ord: 0, node: :tw_to_far_0, label: "").
+node(id: :tw_to_far_1, kind: :leaf, name: "u32").
+child(parent: :tw_to_far_row, ord: 1, node: :tw_to_far_1, label: "").
+
+sample(id: :twice_near_near, descriptor: :twice, wire: "00010000000200000003000000040000000005000000060000000700000008000000", outcome: :decodes).
+decoded(sample: :twice_near_near, slots: "@0000000 @0000001").
+decoded_object(sample: :twice_near_near, ord: 0, words: "00000001 00000002 00000003 00000004").
+decoded_object(sample: :twice_near_near, ord: 1, words: "00000005 00000006 00000007 00000008").
+sample(id: :twice_near_far, descriptor: :twice, wire: "0001000000020000000300000004000000010300000061626309000000", outcome: :decodes).
+decoded(sample: :twice_near_far, slots: "@0000000 @0000001").
+decoded_object(sample: :twice_near_far, ord: 0, words: "00000001 00000002 00000003 00000004").
+decoded_object(sample: :twice_near_far, ord: 1, words: "@0000002 00000000 00000018 00000009").
+decoded_object(sample: :twice_near_far, ord: 2, words: "00000003 00636261").
+
+# ---------------------------------------------------------------- node
+#
+# A message type of one app alone, without a canonical form.
+
+descriptor(id: :node, app: :twice_app, root: :node_root, slots: 1).
+figures(descriptor: :node, objects: 2, words: 21, smallest: 9, largest: 493).
+entry(id: :node, run: :node_root, ord: 0, type: :datatype).
+datatype_entry(entry: :node, repr: :boxed, ctors: 2, layout: "r").
+alternative(entry: :node, ctor: 0, unused: 0).
+run_of(entry: :node, ctor: 0, run: :node_near).
+end_mark(run: :node_near, leaves: :object).
+box(entry: :node, ctor: 0, shape: :near_shape).
+entry(id: :node_a, run: :node_near, ord: 0, type: :u32).
+entry(id: :node_b, run: :node_near, ord: 1, type: :u32).
+entry(id: :node_c, run: :node_near, ord: 2, type: :u32).
+entry(id: :node_d, run: :node_near, ord: 3, type: :u32).
+alternative(entry: :node, ctor: 1, unused: 0).
+run_of(entry: :node, ctor: 1, run: :node_far).
+end_mark(run: :node_far, leaves: :object).
+box(entry: :node, ctor: 1, shape: :far_shape).
+entry(id: :node_bytes, run: :node_far, ord: 0, type: :bytes).
+entry(id: :node_u32, run: :node_far, ord: 1, type: :u32).
+
+sample(id: :node_far, descriptor: :node, wire: "010300000061626309000000", outcome: :decodes).
+decoded(sample: :node_far, slots: "@0000000").
+decoded_object(sample: :node_far, ord: 0, words: "@0000001 00000000 00000018 00000009").
+decoded_object(sample: :node_far, ord: 1, words: "00000003 00636261").

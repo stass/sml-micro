@@ -46,10 +46,19 @@ fun mixed (_ : mixed_message) = ()
 datatype w = W of u8
 fun wraps (_ : w vector) = ()
 
+datatype node = Near of u32 * u32 * u32 * u32 | Far of bytes * u32
+fun twice (_ : { from : node, to : node }) = ()
+fun node (_ : node) = ()
+
+fun note (_ : string) = ()
+datatype label_message = Named of string | Unnamed
+fun label (_ : label_message) = ()
+
 fun main () =
   let
     val first = (boxes, mode, nested, nine, reply, lexes, one, none)
     val second = (pair, floats, pick, blob, shorts, units, opts, mixed, wraps)
+    val third = (twice, node, note, label)
   in
     ()
   end

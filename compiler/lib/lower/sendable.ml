@@ -309,6 +309,9 @@ let integer_leaf : Types.integer -> Codec.leaf = function
   | U32 -> U32
   | U64 -> U64
 
+let byte_string here count =
+  if here.in_vector then refuse here Object_in_vector else packed_object count
+
 let rec expand cx here ty =
   count_node cx here;
   match Types.revealed_view ty with
@@ -338,13 +341,11 @@ let rec expand cx here ty =
           sum cx here ~object_words:(fun _ -> None)
             [ (Constructor.bool_false.name, None);
               (Constructor.bool_true.name, None) ]
-      | Builtin Bytes, _ ->
-          if here.in_vector then refuse here Object_in_vector
-          else packed_object Bytes
+      | Builtin Bytes, _ -> byte_string here Bytes
+      | Builtin String, _ -> byte_string here String
       | Builtin Vector, [ element ] -> vector cx here element
       | Builtin Vector, ([] | _ :: _ :: _) ->
           Internal_error.at cx.span "a vector type of another arity than one"
-      | Builtin String, _ -> refuse here Text
       | Builtin Bits, _ -> refuse here Bits
       | Builtin Ref, _ -> refuse here Ref
       | Builtin Array, _ -> refuse here Array
@@ -436,7 +437,6 @@ let part_text : part -> string = function
   | Function -> "a function"
   | Ref -> "a ref"
   | Array -> "an array"
-  | Text -> "a string; send its bytes, String.toBytes"
   | Bits -> "a bits value"
   | Runtime_value name ->
       Printf.sprintf "a %s, which only the process that has it can use" name

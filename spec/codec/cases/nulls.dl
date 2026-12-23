@@ -12,8 +12,10 @@
 # reference: packet's reference may be null, so the option has no word
 # left for NONE.
 
-descriptor(id: :reply, root: :reply_root, slots: 1).
-figures(descriptor: :reply, limit: 64, objects: 1, words: 15, smallest: 1, largest: 513).
+app(id: :nulls_app, limit: 64).
+
+descriptor(id: :reply, app: :nulls_app, root: :reply_root, slots: 1).
+figures(descriptor: :reply, objects: 1, words: 15, smallest: 1, largest: 513).
 
 entry(id: :reply, run: :reply_root, ord: 0, type: :datatype).
 datatype_entry(entry: :reply, repr: :nullable, ctors: 2, layout: "n").
@@ -25,12 +27,12 @@ element_run(entry: :data_vector, run: :data_elem).
 end_mark(run: :data_elem, leaves: :element).
 entry(id: :data_elem_u32, run: :data_elem, ord: 0, type: :u32).
 vector_shape(entry: :data_vector, shape: :data_vector_shape).
-array_shape(id: :data_vector_shape, width: 0, kinds: "s").
+array_shape(id: :data_vector_shape, kind: :vector, width: 0, kinds: "s").
 alternative(entry: :reply, ctor: 1, unused: 0).
 null_alternative(entry: :reply, ctor: 1).
 
-descriptor(id: :lexes, root: :lexes_root, slots: 3).
-figures(descriptor: :lexes, limit: 64, objects: 4, words: 27, smallest: 2, largest: 495).
+descriptor(id: :lexes, app: :nulls_app, root: :lexes_root, slots: 3).
+figures(descriptor: :lexes, objects: 4, words: 27, smallest: 2, largest: 495).
 
 entry(id: :lex, run: :lexes_root, ord: 0, type: :datatype).
 entry(id: :opt, run: :lexes_root, ord: 1, type: :datatype).
@@ -39,12 +41,14 @@ datatype_entry(entry: :lex, repr: :boxed, ctors: 3, layout: "n").
 alternative(entry: :lex, ctor: 0, unused: 0).
 null_alternative(entry: :lex, ctor: 0).
 alternative(entry: :lex, ctor: 1, unused: 0).
-singleton(entry: :lex, ctor: 1).
+singleton(entry: :lex, ctor: 1, object: :comma).
+image_object(id: :comma, shape: :comma_shape).
+shape(id: :comma_shape, kind: :constructor, tag: 1, payload: "").
 alternative(entry: :lex, ctor: 2, unused: 0).
 run_of(entry: :lex, ctor: 2, run: :word).
 end_mark(run: :word, leaves: :object).
 box(entry: :lex, ctor: 2, shape: :word_shape).
-shape(id: :word_shape, payload: "rsss").
+shape(id: :word_shape, kind: :constructor, tag: 2, payload: "rsss").
 entry(id: :word_bytes, run: :word, ord: 0, type: :bytes).
 entry(id: :word_u32, run: :word, ord: 1, type: :u32).
 
@@ -62,13 +66,13 @@ alternative(entry: :packet, ctor: 1, unused: 0).
 run_of(entry: :packet, ctor: 1, run: :pair).
 end_mark(run: :pair, leaves: :object).
 box(entry: :packet, ctor: 1, shape: :pair_shape).
-shape(id: :pair_shape, payload: "rsss").
+shape(id: :pair_shape, kind: :constructor, tag: 1, payload: "rsss").
 entry(id: :pair_bytes, run: :pair, ord: 0, type: :bytes).
 entry(id: :pair_u32, run: :pair, ord: 1, type: :u32).
 
 # The canonical forms the two tables describe.
 describes(descriptor: :reply, form: :reply_form).
-form(id: :reply_form, version: 1, name: "t.reply", root: :rp).
+form(id: :reply_form, version: 1, root: :rp).
 node(id: :rp, kind: :datatype, name: "t.reply").
 node(id: :rp_data, kind: :constructor, name: "Data").
 node(id: :rp_vec, kind: :vector, name: "").
@@ -80,7 +84,7 @@ child(parent: :rp_data, ord: 0, node: :rp_vec, label: "").
 child(parent: :rp_vec, ord: 0, node: :rp_u32, label: "").
 
 describes(descriptor: :lexes, form: :lexes_form).
-form(id: :lexes_form, version: 1, name: "t.lexes", root: :lx).
+form(id: :lexes_form, version: 1, root: :lx).
 node(id: :lx, kind: :tuple, name: "").
 child(parent: :lx, ord: 0, node: :lx_lex, label: "").
 child(parent: :lx, ord: 1, node: :lx_opt, label: "").
@@ -122,3 +126,16 @@ decoded(sample: :reply_missing, slots: "00000000").
 sample(id: :reply_data, descriptor: :reply, wire: "00020000000100000002000000", outcome: :decodes).
 decoded(sample: :reply_data, slots: "@0000000").
 decoded_object(sample: :reply_data, ord: 0, words: "00000001 00000002").
+
+# Eof and Empty decode as null, Comma as its singleton, and Word and Pair as
+# the objects they open.
+sample(id: :lexes_nulls, descriptor: :lexes, wire: "000100", outcome: :decodes).
+decoded(sample: :lexes_nulls, slots: "00000000 00000001 00000000").
+sample(id: :lexes_comma, descriptor: :lexes, wire: "0100", outcome: :decodes).
+decoded(sample: :lexes_comma, slots: "^0000001 00000000 00000000").
+sample(id: :lexes_objects, descriptor: :lexes, wire: "02010000006107000000010100000000ffffffff", outcome: :decodes).
+decoded(sample: :lexes_objects, slots: "@0000000 00000001 @0000002").
+decoded_object(sample: :lexes_objects, ord: 0, words: "@0000001 00000000 00000008 00000007").
+decoded_object(sample: :lexes_objects, ord: 1, words: "00000001 00000061").
+decoded_object(sample: :lexes_objects, ord: 2, words: "@0000003 00000000 00000000 ffffffff").
+decoded_object(sample: :lexes_objects, ord: 3, words: "00000000").

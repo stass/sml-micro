@@ -1,7 +1,9 @@
 # A record of nine u32 fields, the most slots a sendable type takes.
 
-descriptor(id: :nine, root: :nine_root, slots: 9).
-figures(descriptor: :nine, limit: 64, objects: 0, words: 0, smallest: 36, largest: 36).
+app(id: :nine_app, limit: 64).
+
+descriptor(id: :nine, app: :nine_app, root: :nine_root, slots: 9).
+figures(descriptor: :nine, objects: 0, words: 0, smallest: 36, largest: 36).
 
 entry(id: :f0, run: :nine_root, ord: 0, type: :u32).
 entry(id: :f1, run: :nine_root, ord: 1, type: :u32).
@@ -15,7 +17,7 @@ entry(id: :f8, run: :nine_root, ord: 8, type: :u32).
 
 # The canonical form the table describes: {a .. i : u32}.
 describes(descriptor: :nine, form: :nine_form).
-form(id: :nine_form, version: 1, name: "t.nine", root: :g).
+form(id: :nine_form, version: 1, root: :g).
 node(id: :g, kind: :record, name: "").
 node(id: :g0, kind: :leaf, name: "u32").
 node(id: :g1, kind: :leaf, name: "u32").

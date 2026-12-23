@@ -10,8 +10,10 @@
 # object, and that of Q1 returns behind q's reference in P's object, never
 # into Q1's.
 
-descriptor(id: :boxes, root: :boxes_root, slots: 1).
-figures(descriptor: :boxes, limit: 64, objects: 2, words: 11, smallest: 4, largest: 19).
+app(id: :boxes_app, limit: 64).
+
+descriptor(id: :boxes, app: :boxes_app, root: :boxes_root, slots: 1).
+figures(descriptor: :boxes, objects: 2, words: 11, smallest: 4, largest: 19).
 
 entry(id: :msg, run: :boxes_root, ord: 0, type: :datatype).
 datatype_entry(entry: :msg, repr: :boxed, ctors: 1, layout: "r").
@@ -19,7 +21,7 @@ alternative(entry: :msg, ctor: 0, unused: 0).
 run_of(entry: :msg, ctor: 0, run: :p).
 end_mark(run: :p, leaves: :object).
 box(entry: :msg, ctor: 0, shape: :p_shape).
-shape(id: :p_shape, payload: "sssrs").
+shape(id: :p_shape, kind: :constructor, tag: 0, payload: "sssrs").
 
 entry(id: :inner, run: :p, ord: 0, type: :datatype).
 entry(id: :q, run: :p, ord: 1, type: :datatype).
@@ -43,7 +45,7 @@ alternative(entry: :q, ctor: 1, unused: 0).
 run_of(entry: :q, ctor: 1, run: :q1).
 end_mark(run: :q1, leaves: :object).
 box(entry: :q, ctor: 1, shape: :q1_shape).
-shape(id: :q1_shape, payload: "ssss").
+shape(id: :q1_shape, kind: :constructor, tag: 1, payload: "ssss").
 entry(id: :q1_u16, run: :q1, ord: 0, type: :u16).
 entry(id: :q1_u32a, run: :q1, ord: 1, type: :u32).
 entry(id: :q1_u32b, run: :q1, ord: 2, type: :u32).
@@ -51,7 +53,7 @@ entry(id: :q1_u32c, run: :q1, ord: 3, type: :u32).
 
 # The canonical form the table describes.
 describes(descriptor: :boxes, form: :boxes_form).
-form(id: :boxes_form, version: 1, name: "t.msg", root: :bx).
+form(id: :boxes_form, version: 1, root: :bx).
 node(id: :bx, kind: :datatype, name: "t.msg").
 node(id: :bx_p, kind: :constructor, name: "P").
 node(id: :bx_pt, kind: :tuple, name: "").

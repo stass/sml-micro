@@ -1,20 +1,17 @@
-item(id: :codec_spec_form_bytes, title: "spec/codec does not state a canonical form's node codes and bytes, a singleton's image object or a shape's tag", severity: :medium) {
+item(id: :codec_spec_form_bytes, title: "spec/codec does not state a canonical form's node codes and bytes, the bytes of a name or the endpoint a form belongs to", severity: :medium) {
   tag(name: :spec).
   tag(name: :security).
   body(text: """
     What spec/codec still leaves out of the message codec (README, "Not yet stated"), needed by
     M8's codec and binding rather than by the G6 decisions: the node codes and bytes of a
-    canonical form, which binding compares byte for byte; a singleton being an object of its
-    constructor's shape in the image, and a box's shape stating its constructor's tag (today
-    `lone per shape` keeps two constructors off one shape, but the tag is not compared); the
+    canonical form, which binding compares byte for byte; that every name of a node and every
+    label is printable ASCII without a space, and a named bound on the bytes of a form, each
+    with a forbidden sample (design 12, "Routes between apps"); the
     encode direction of the conformance samples (the test's decoder checks decode only); a
     sample per branch of the multi-branch rules (nullable_ctors_differ's constructor count,
     constructor_unknown's run branch, shape_differs' box-without-run and run-without-box
-    branches, table_too_wide's run branch, with keys on table_too_wide); a scalar entry treated as
-    a flat one in every rule (refuse a scalar with a run or a layout other than one slot, or
-    drop the representation); test names that still carry review-finding names (C1, H1).
-    From the review of the figures part: the test's decoder has no singleton branch, and no
-    sample covers a singleton, a boxed null, a boxed entry with a tag, a scalar entry, a two-byte
+    branches, table_too_wide's run branch, with keys on table_too_wide); test names that still carry review-finding names (C1, H1).
+    From the review of the figures part: no sample covers a two-byte
     tag, i8, a packed u8 or i8 vector, pid, service, u64 or i64 (medium); no sample per branch
     of figure_differs (not figures, objects, smallest, largest), reply_target_differs (negative
     slot, negative registration), vector_element_differs (element run on a non-vector),
@@ -24,5 +21,12 @@ item(id: :codec_spec_form_bytes, title: "spec/codec does not state a canonical f
     vector of count 0x55555556 refused as length_past_record (medium); visits_per_byte and
     visits_per_object checked only by the test's decoder, not derived (low); sample tokens not
     checked to be hex of eight characters, negative object numbers not refused (low).
+    From records:reviews/2026-12-22-message-design-astra-max.md@73e421f (H3): `describes` holds
+    any number of forms for a descriptor, but the pair belongs to an exported endpoint, a route
+    or a mailbox that a route or the host may reach. State the endpoint with its descriptor and
+    its form, let a route name two endpoints in place of two forms, and add the cases: one app
+    with a route of `int` and another of `{a : int}`, one descriptor and two forms; two
+    descriptors of one form; a private abstract type that shares the table of an exported type
+    and has no endpoint, which no route binds.
     """).
 }

@@ -27,4 +27,5 @@ item(id: :codec_box_shape_used_twice, title: "spec/codec refuses a message that 
     records:reviews/2026-12-22-message-types-astra-high.md@bca9926 (Finish schema agreement before implementing the walks).
     Confirmed by reading; no sample was run.
     """).
+  closed(as: :done, note: "spec/codec: box is keyed by the entry and its constructor, a shape states its constructor's tag, and shape_differs holds each box to it. cases/twice.dl holds both cases with no finding; the forbidden sample and a shape of equal payload and another tag are refused by shape_differs alone; the former key is the seed under which both message types are refused (test_twice_one_use_a_shape).").
 }

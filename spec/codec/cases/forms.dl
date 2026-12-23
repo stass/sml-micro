@@ -2,20 +2,20 @@
 
 # f32 against u32, and real against u64: the same bytes on the wire, other
 # forms, no binding.
-form(id: :temp_f32, version: 1, name: "sensor.temp", root: :tf).
+form(id: :temp_f32, version: 1, root: :tf).
 node(id: :tf, kind: :leaf, name: "f32").
-form(id: :temp_u32, version: 1, name: "sensor.temp", root: :tu).
+form(id: :temp_u32, version: 1, root: :tu).
 node(id: :tu, kind: :leaf, name: "u32").
 route(id: :float_against_int, sender: :temp_f32, receiver: :temp_u32).
 
-form(id: :wide_real, version: 1, name: "sensor.wide", root: :wr).
+form(id: :wide_real, version: 1, root: :wr).
 node(id: :wr, kind: :leaf, name: "real").
-form(id: :wide_u64, version: 1, name: "sensor.wide", root: :wu).
+form(id: :wide_u64, version: 1, root: :wu).
 node(id: :wu, kind: :leaf, name: "u64").
 route(id: :real_against_u64, sender: :wide_real, receiver: :wide_u64).
 
 # datatype reply = Data of u16 vector | Missing, written by two images.
-form(id: :reply_a, version: 1, name: "store.reply", root: :ra).
+form(id: :reply_a, version: 1, root: :ra).
 node(id: :ra, kind: :datatype, name: "store.reply").
 node(id: :ra_data, kind: :constructor, name: "Data").
 node(id: :ra_vec, kind: :vector, name: "").
@@ -26,7 +26,7 @@ child(parent: :ra, ord: 1, node: :ra_missing, label: "").
 child(parent: :ra_data, ord: 0, node: :ra_vec, label: "").
 child(parent: :ra_vec, ord: 0, node: :ra_u16, label: "").
 
-form(id: :reply_b, version: 1, name: "store.reply", root: :rb).
+form(id: :reply_b, version: 1, root: :rb).
 node(id: :rb, kind: :datatype, name: "store.reply").
 node(id: :rb_data, kind: :constructor, name: "Data").
 node(id: :rb_vec, kind: :vector, name: "").
@@ -39,7 +39,7 @@ child(parent: :rb_vec, ord: 0, node: :rb_u16, label: "").
 route(id: :same_reply, sender: :reply_a, receiver: :reply_b).
 
 # The same datatype with a bytes payload: u16 vector against bytes.
-form(id: :reply_bytes, version: 1, name: "store.reply", root: :rc).
+form(id: :reply_bytes, version: 1, root: :rc).
 node(id: :rc, kind: :datatype, name: "store.reply").
 node(id: :rc_data, kind: :constructor, name: "Data").
 node(id: :rc_bytes, kind: :leaf, name: "bytes").
@@ -51,7 +51,7 @@ route(id: :vector_against_bytes, sender: :reply_a, receiver: :reply_bytes).
 
 # {n : u8, to : reply_to vector}: a reply address inside a vector element
 # keeps the type off every route.
-form(id: :fanout, version: 1, name: "hub.fanout", root: :fo).
+form(id: :fanout, version: 1, root: :fo).
 node(id: :fo, kind: :record, name: "").
 node(id: :fo_vec, kind: :vector, name: "").
 node(id: :fo_to, kind: :leaf, name: "reply_to").
@@ -64,7 +64,7 @@ route(id: :address_in_element, sender: :fanout, receiver: :fanout).
 # {2 : u8, 10 : u16, id : u8}: numeric labels by value, so 2 before 10,
 # then names; written by two images, the same form. Byte order of the
 # labels would put 10 first.
-form(id: :numbered_a, version: 1, name: "hub.numbered", root: :na).
+form(id: :numbered_a, version: 1, root: :na).
 node(id: :na, kind: :record, name: "").
 node(id: :na_2, kind: :leaf, name: "u8").
 node(id: :na_10, kind: :leaf, name: "u16").
@@ -75,7 +75,7 @@ child(parent: :na, ord: 2, node: :na_id, label: "id").
 number_label(parent: :na, ord: 0, value: 2).
 number_label(parent: :na, ord: 1, value: 10).
 
-form(id: :numbered_b, version: 1, name: "hub.numbered", root: :nb).
+form(id: :numbered_b, version: 1, root: :nb).
 node(id: :nb, kind: :record, name: "").
 node(id: :nb_2, kind: :leaf, name: "u8").
 node(id: :nb_10, kind: :leaf, name: "u16").
@@ -88,7 +88,7 @@ number_label(parent: :nb, ord: 1, value: 10).
 route(id: :same_numbered, sender: :numbered_a, receiver: :numbered_b).
 
 # {2 : u8, 11 : u16, id : u8}: another numeric label, another form.
-form(id: :numbered_c, version: 1, name: "hub.numbered", root: :nc).
+form(id: :numbered_c, version: 1, root: :nc).
 node(id: :nc, kind: :record, name: "").
 node(id: :nc_2, kind: :leaf, name: "u8").
 node(id: :nc_11, kind: :leaf, name: "u16").
