@@ -85,9 +85,9 @@ in
 
     fun receiveBy (mailbox, instant) =
       Primitive.processReceiveBy (mailbox, Time.ticks instant)
-    fun sendAfter (mailbox, delay, message : local 'a) =
+    fun sendAfter (mailbox, delay, message) =
       Primitive.processSendAfter (mailbox, Time.microseconds delay, message)
-    fun sendEvery (mailbox, period, message : local 'a) =
+    fun sendEvery (mailbox, period, message) =
       Primitive.processSendEvery (mailbox, Time.microseconds period, message)
     val cancel = Primitive.processCancel
   end

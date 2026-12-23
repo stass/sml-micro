@@ -816,6 +816,16 @@ let times =
           ignore (Process.sendAfter (self, Time.fromSeconds 1, \"a long text\"))")
       [ turn 0 ]
       [ "process 0.0 ends with the fault Quota"; "quiet" ];
+    runs "a timer's message in a region"
+      (timed
+         "fun main ((), self : bytes Process.mailbox) : unit =\n\
+          (region r limit 64 in\n\
+           ignore (Process.sendAfter (self, Time.fromMilliseconds 1, Bytes.buildIn (r, <<7:u8>>)))\n\
+           end; ignore (Process.receive self))")
+      [ turn 0; observe 1; fire 2; turn 0 ]
+      [ "process 0.0 registers timer 2, due at 1"; "the clock is read: 1";
+        "timer 2 of process 0.0 fires 1 times";
+        "process 0.0 receives 01 00 00 00 07 from timer 2, 0 missed"; "ready: 0" ];
     runs "a timer of a process that has ended" (timed (main "ignore (Process.sendAfter (self, ms 1, 0w1))"))
       [ turn 0; turn 0; observe 1; fire 2 ]
       [ "process 0.0 registers timer 2, due at 1"; "process 0.0 returns"; "the clock is read: 1";

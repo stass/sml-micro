@@ -571,8 +571,8 @@ let expected_types =
       "Process.receiveIn : region * 'a mailbox -> local 'a";
       "Process.self : 'a mailbox -> 'a pid";
       "Process.receiveBy : 'a mailbox * Time.instant -> 'a option";
-      "Process.sendAfter : 'a mailbox * Time.duration * local 'a -> token";
-      "Process.sendEvery : 'a mailbox * Time.duration * local 'a -> token";
+      "Process.sendAfter : 'a mailbox * Time.duration * 'a -> token";
+      "Process.sendEvery : 'a mailbox * Time.duration * 'a -> token";
       "Process.cancel : token -> unit";
       "Time.fromMicroseconds : int -> Time.duration";
       "Time.fromMilliseconds : int -> Time.duration";
