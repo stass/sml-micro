@@ -1,51 +1,95 @@
-item(id: :execution_form, title: "The execution form: code in bytes, steps that never return", severity: :high) {
+item(id: :execution_form, title: "The execution form: code in bytes", severity: :high) {
   serves(criterion: "release targets hold").
   tag(name: :gate).
-  tag(name: :question).
-  asks(question: "In the byte form a branch reaches 32,767 bytes each way inside its function, half of what it reaches counted in 16-bit units, so the compiler refuses a function with a branch across more than 32 KB of its own code. The whole code of the 23 tuning programs is 35 KB. May the refusal be made wider in this way? A (recommended): yes; a jump with a longer delta stays an idea until a program needs it. B: no; a row with a longer delta, chosen by the compiler for a whole function, is added before the form becomes the default.").
   body(text: """
-    Gate G10 of the plan, before X1. Decided in design section 9 (Operands and prices, Dispatch
-    strategies) and recorded in section 20: a code unit is one byte; an instruction is its opcode
-    byte, a byte for each operand field with a role, and its trailing kind, whose unit is two
-    bytes at any address; no prefix and no second form; under tail calls a step is a function of
-    five values in fixed registers (PC as an address, slot base, window, step table, home) that
-    decodes nothing, never returns, holds no native frame and calls nothing, held by a build
-    check; tail calls are the default of both Cortex-M boards; fuel, polls and stops unchanged.
-    Every test of an access stays (stage A). What a proof at admission could replace (stage B) is
-    the owner's question on reference_bit_proof, and nothing here waits for it.
+    Gate G10 of the plan, before X1.5. Decided in design section 9 (Operands and prices, Dispatch
+    strategies) and section 6 (Alternatives considered), recorded in section 20: a code unit is
+    one byte; an instruction is its opcode byte, a byte for each operand field with a role, and
+    its trailing kind, whose unit is two bytes at any address; no prefix and no second form; a
+    branch delta counts bytes from the first byte of its instruction, -32,768 to 32,767, one rule
+    for the compiler, the engine and every tool; every strategy owes the same of a step (it reads
+    its instruction once, pays its exact price once before any effect, stops where the listing
+    stops, and no instruction is excepted); what a step function saves and where a call's state
+    is held is an optimization that a target takes on its own measurement, with four obligations
+    (the same answers with alignment checked, a stack bound that counts the entry's frame, every
+    kept register restored, the bound on a stop measured again); the three strategies and each
+    platform's default stand until the byte form is measured; admission's start map covers one
+    function at a time; fuel, polls and stops unchanged; every test of an access stays, and the
+    proof at admission is not adopted (reference_bit_proof).
 
-    Evidence: records:measurements/2026-12-23-lean-steps.md@fe8ab38 (E1), on six tuning programs,
-    no held-out program, lean code written from listings and 28 steps built. Its base is
+    The owner, 23 December 2026: asked whether the two size limits may be lowered for the faster
+    format (longest jump 32 KB instead of 64, code of an app 16 MB instead of 32), answered yes.
+    Design 20 records it with the diagnostic for each. Nothing here waits for an answer.
+
+    Review: records:reviews/2026-12-23-execution-form-astra-max.md@fdf02f0, each finding checked
+    against the tree, the experiment's sources and its firmware. Found true and answered in the
+    design: design 8 counted a delta from the end of its instruction and design 9 from its
+    start, and the golden program was still in 16-bit units (in bytes it is 24 bytes, the loop
+    at 12, a delta of -6, stops at 15, 18 and 22); the experiment's entry and end are assembly,
+    its cold paths need an assembler alias and a silenced diagnostic, and its own window load
+    with every test allocates 32 bytes of native stack and calls smlm_resolve_far and
+    smlm_code_constants on both boards, so the build check that design 9 stated would have
+    refused it; the stack bound takes a jump as releasing its frame and finds the targets of an
+    indirect call by a constant table that the function addresses itself, so an entry that jumps
+    while it keeps 40 bytes of saves is counted as released and a table held in a register has
+    no targets it can name; the experiment's entry saves no floating-point register; its faults
+    and the last polls of a turn ran the old interpreter, so no fault path of the form was timed.
+
+    Evidence for the encoding: records:measurements/2026-12-23-lean-steps.md@fe8ab38 (E1), six
+    tuning programs, no held-out program, code written from listings, 28 steps built by hand,
+    none that allocates or computes with floats, the base's profile reused. Its base is
     344c1c63, which lacks the steps that test for no prefix
     (records:measurements/2026-12-23-dispatch.md@9fdcdde: 11.2% fewer cycles on the Alif, 6.0% on
-    the nRF54L15). Over a tree that has them, the product gives about 1.4 times on the Alif and
-    1.5 on the nRF54L15 with every test kept, and 1.7 and 1.8 with the shape and one bound; a
-    product of separate runs, to be measured at X1.6.
+    the nRF54L15). E1 gives 1.47 and 1.45 times over steps that save no register. An estimate
+    for bytes alone, with steps that return, over a tree that has the prefix steps, for those
+    six programs: about 1.3 times on each board (Alif: 53.8 x 0.888 = 47.8 cycles a step against
+    34.4 x 1.07 = 36.8; nRF54L15 under switch: 61.1 x 0.94 = 57.4 against 44.0). A product of
+    separate runs, not a measurement.
 
-    Code size, counted over the stored listings of the 23 tuning programs with each row carried
-    over as it is (no record holds it; X1.6 measures it): 33,812 bytes become 35,887, 6% more;
-    by program from 0.94 (ethernet-udp) and 0.99 (md5), which carry many prefixes, to 1.16 to
-    1.17 (permute, fannkuch); binary-trees 1.12, bounce 1.07, boyer 1.08, charger 1.06,
-    control-loop 1.02, crypto 1.08, frame-decoder 1.14, knuth-bendix 1.04, life 1.12, list 1.10,
-    mpuz 1.09, navier-stokes 1.08, queens 1.11, richards 1.01, splay 1.10, storage 1.11, tak
-    1.15, towers 1.13, twenty-four 1.13. The held-out programs were not counted.
+    The bar of plan item X1.9, and why 1.2: a program that allocates, computes with floats or
+    parses packets spends more of a step on its work, which the encoding does not shorten, so
+    the mean over every tuning program lies below the estimate for six loops. A mean of 1.2 on
+    each board keeps two thirds of the estimated gain; below it the experiment's result did not
+    carry over to the built form, and its legs have to be found before more is spent. Not
+    passed: nothing lands, master is the baseline and has nothing to undo, and the owner decides
+    with the record. The package's goal stays 1.3 on each board with the held-out group not
+    slower, reported at X1.11. The held-out group is judged by its mean (bench/README.md), never
+    by one program.
+
+    Counted over the stored listings of the 23 tuning programs with each row carried over as it
+    is (the review's count, reproduced by a second count; the size report measures it at X1.9):
+    9,153 instructions; 33,812 bytes become 35,887, 6.1% more; by program from 0.94
+    (ethernet-udp) and 0.99 (md5), which carry many prefixes, to 1.16 to 1.17 (permute,
+    fannkuch); 1,347 branches, the longest 2,333 bytes back (crypto) and 1,189 forward; 2,526
+    instructions need more than four bytes, so a form of four bytes with a further word where
+    the operands need one would take 46,716 bytes, 30% more than bytes. A start map of the whole
+    code of the largest image would take 900 bytes against 419 in 16-bit units; the map of its
+    largest function, 2,340 bytes of code, takes 293 (no record holds the last figure).
 
     Hand-written code: 16 C files of runtime/test and one port file name opcodes, 475 times,
     most in test_object.c (229), test_schedules.c (75) and test_build.c (74), each packing its
-    own units; X1.2 moves them to one generated encoder with labels.
+    own units; X1.2 and X1.3 move them to one generated encoder with labels. What a search for
+    opcodes misses, each in a plan row: the tests that edit a unit of a vector by its index
+    (test_run.c and unread_records.c turn a HALT into a RET, which are two and three bytes;
+    test_admission.c, test_process.c, test_schedules.c, bench_runner_images.c) and the measuring
+    loop's 22 bytes, X1.3; the float vectors, the shadow check, the test decoder and the search
+    tool's branch targets, which rebuild the layout by hand, X1.4; the check of the step code in
+    the Arm ports, which looks for the opcode at the second byte of a unit and for two sets of
+    step functions, X1.7; the assembler texts with a delta, carried over by their targets, X1.8;
+    the profile, made anew for X1.9.
 
-    Items this form absorbs: tail_steps_save_registers, hot_step_no_call_check,
-    per_step_instruction_budget, operand_reader_code_size. Items whose subject goes with the
-    prefix: wide_prefix_share, prefixed_steps_unseen_by_the_profile, server_tail_calls_mispredict,
+    Items this form absorbs: per_step_instruction_budget, hot_step_no_call_check,
+    operand_reader_code_size. Items whose subject goes with the prefix: wide_prefix_share,
+    prefixed_steps_unseen_by_the_profile, server_tail_calls_mispredict,
     permute_tail_calls_without_second_copy. Items to measure again under it, not settled by it:
     dispatch_strategy_per_platform, switch_loop_membership, unprofiled_switch_window_on_stack,
     cold_steps_out_of_loop, goto_unmeasured_on_boards, host_window_draw_mispredicts,
-    turn_size_on_boards. Each closes in the plan item that settles it.
+    turn_size_on_boards, tail_steps_save_registers. Each closes in the plan item that settles it.
 
     Not decided here, and why: a separate result for arithmetic, a four-byte constant, an
     operand in the opcode and any other new row are the instruction search's (design 26); E1
     measured none. Whether computed goto stays a strategy when no platform takes it is the
-    owner's rule to change; X1.6 gives its figures on both boards.
+    owner's rule to change; X1.9 and X1.11 give its figures on both boards.
     """).
   idea(name: :lean_steps, claim: "Steps over whole bytes that save no register, without the tests of an object, run at least 1.35 times as fast as today's steps made to save no register on the Alif and 1.2 times on the nRF54L15; E1 settles it",
        verdict: :confirmed, evidence: "records:measurements/2026-12-23-lean-steps.md@fe8ab38: 2.04 and 2.00 times; with the header's shape compared 1.92 and 1.85, with one bound beside it 1.84 and 1.77, with every test 1.47 and 1.45; six tuning programs").
@@ -53,6 +97,8 @@ item(id: :execution_form, title: "The execution form: code in bytes, steps that 
        verdict: :refuted, evidence: "records:measurements/2026-12-23-lean-steps.md@fe8ab38: 0.4% slower on the Alif and 11% slower on the nRF54L15 (byte-ub over byte-u); runs are short and the price is one more load before the jump").
   idea(name: :whole_halfwords, claim: "Instructions of whole halfwords with aligned trailing units run faster than instructions of bytes on a board; E1's even builds settle it",
        verdict: :refuted, evidence: "records:measurements/2026-12-23-lean-steps.md@fe8ab38: no change on the Alif, 2% on the nRF54L15 within what layouts move, for 14% more code over six programs").
-  idea(name: :built_form_holds_the_gain, claim: "The form built from spec/isa, every row a step of the new kind, code from the compiler and every object test kept, runs the tuning programs at least 1.3 times as fast as the tree before it on the Alif and on the nRF54L15, and no held-out program slower; the board runs of plan item X1.6 settle it",
+  idea(name: :byte_form_holds_the_gain, claim: "Code in bytes built from spec/isa and the compiler, with step functions that return and every object test kept, runs the tuning programs at least 1.2 times as fast as the frozen baseline on the Alif and on the nRF54L15, each tree under its fastest strategy, with no tuning program slower beyond its placements and the held-out group not slower; the board runs of plan item X1.9 settle it",
+       verdict: :untested, evidence: "").
+  idea(name: :built_form_holds_the_gain, claim: "The form as it ships, bytes with each board's default strategy and whatever optimization the board takes, every object test kept, runs the tuning programs at least 1.3 times as fast as the frozen baseline on the Alif and on the nRF54L15, with the held-out group not slower; the board runs of plan items X1.9 and X1.11 settle it",
        verdict: :untested, evidence: "").
 }

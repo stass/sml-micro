@@ -7,7 +7,7 @@ item(id: :isa_spec_lags_execution_form, title: "spec/isa and spec/image state 16
     no prefix. spec/isa still states the instruction word, the prefix, redundant_prefix and the
     prefix clauses of three rules; spec/image derives the count of functions from the size of a
     code unit, which must come from the trailing unit, and refuses a code section of an odd
-    count of bytes. Plan item X1.3 aligns both, the byte encoding beside the present one until
-    X1.7 deletes the latter.
+    count of bytes. Plan item X1.5 aligns both on the branch of the byte form, which holds that
+    encoding and no other and lands with X1.10.
     """).
 }
