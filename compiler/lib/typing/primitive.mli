@@ -105,6 +105,9 @@ type named =
   | Vector_tabulate_in
       (** [region * int * (int -> 'a) -> 'a vector]: [Vector.tabulateIn],
           [Vector_tabulate] in the region passed *)
+  | Vector_concat
+      (** ['a vector list -> 'a vector]: [Vector.concat], the elements of
+          each vector in order *)
   | Vector_sub
       (** ['a vector * int -> 'a]: [Vector.sub], the element at an
           index; [Bounds] outside the vector *)

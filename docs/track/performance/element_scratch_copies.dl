@@ -15,6 +15,10 @@ item(id: :element_scratch_copies, title: "Each element access and window load co
     before its LDE at 1.15% of all instruction starts, in 0.52% with a copy of the array before
     it (records:measurements/2026-12-22-instruction-search-first-report.md@881fd5a). It bounds what a
     placement could remove before loads; a copy further from its load is not in it.
+    The copy loop of Vector.concat holds three such moves in the 8 steps of an element, 673920 of
+    the 2672778 steps of the tuning program splay. The Basis's loops over one array keep reading
+    its length at each turn for the same reason: a length held in a variable takes the slot after
+    the array, the index moves elsewhere, and two moves replace the one LEN.
     """).
   idea(name: :adjacent_array_and_index, claim: "Placing an element access's index in the slot after its array, and a written element where STE reads it, removes most of the scratch MOV steps of element accesses without raising frame sizes; settled by the dynamic MOV count in scratch positions before LDE and STE over the differential and end-to-end array programs, and the frame-size change", verdict: :untested, evidence: "").
   idea(name: :view_slots_as_window_base, claim: "Reading a window load's base from the view's own owner and offset slots where they are adjacent removes the two MOV steps of most window loads; settled by the dynamic MOV count before LDW over the bit-pattern differential programs", verdict: :untested, evidence: "").

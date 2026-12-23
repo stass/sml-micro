@@ -715,7 +715,7 @@ let at_build_time : Primitive.t -> build_time = function
       | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Overflow_fault | Unreachable_fault
       | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
       | Integer_to_float _ | Float_to_integer _ | Vector_from_list
-      | Vector_from_list_in | Vector_tabulate | Vector_tabulate_in | Vector_sub
+      | Vector_from_list_in | Vector_tabulate | Vector_tabulate_in | Vector_concat | Vector_sub
       | Vector_length | String_to_bytes | String_of_bytes | Strings_to_bytes
       | Bytes_length | Bytes_read _ | Bytes_slice | Bytes_to_bits | Bits_length | Bits_sub
       | Bits_read _ | Bits_slice | String_append
@@ -818,6 +818,13 @@ let vector_of_list run span home list : Value.t =
       stamp = stamp run;
       home;
     }
+
+(* [Vector.concat]: the elements of each vector of [list], in order. *)
+let concatenated_vectors run span list : Value.t =
+  charge run span (list_length span list);
+  let parts = List.map (elements_of span) (list_elements span list) in
+  List.iter (fun part -> charge run span (Iarray.length part)) parts;
+  Vector { elements = Iarray.concat parts; stamp = stamp run; home = Global }
 
 (* [Vector.tabulate] and [Vector.tabulateIn]: [f] applied to each index
    in increasing order, in a vector placed at [home]; a negative length
@@ -1064,6 +1071,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       | [ region; length; f ] ->
           tabulated_vector run ~apply span (Local (region_of span region)) length f
       | [] | [ _ ] | [ _; _ ] | _ :: _ :: _ :: _ :: _ -> not_a span "a triple")
+  | Vector_concat -> concatenated_vectors run span arg
   | Vector_sub ->
       let vector, index = operands span arg in
       let elements = elements_of span vector in

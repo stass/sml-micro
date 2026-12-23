@@ -462,7 +462,7 @@
  (name differential)
  (modules differential row_programs float_programs bit_programs build_programs
   bytes_programs string_programs text_programs range_programs
-  loop_programs)
+  loop_programs vector_programs)
  (libraries
   basis
   syntax

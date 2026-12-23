@@ -68,6 +68,39 @@ local
       fill 0;
       Primitive.freeze a
     end
+
+  (* The body of `Vector.concat`: one walk of the list for the length of
+     the result, one array, a second walk that writes each element once,
+     from index 0, and the freeze.  The first walk counts down from the
+     greatest `int`, and a length above it faults with `ObjectTooLarge`,
+     as one above the largest vector does where the array is made. *)
+  fun vectorConcat vs =
+    let
+      val greatestInt = 0x7FFFFFFF
+      fun unused ([], left) = left
+        | unused (v :: rest, left) =
+            let
+              val n = Primitive.vectorLength v
+            in
+              if left < n then Primitive.objectTooLargeFault ()
+              else unused (rest, left - n)
+            end
+      val a = Primitive.arrayZeroed (greatestInt - unused (vs, greatestInt))
+      (* Writes the elements of `v`, which has `n`, from index `i` up into
+         `a` from index `j` up, and gives the index after the last one
+         written. *)
+      fun copy (v, n, i, j) =
+        if i < n then
+          (Primitive.arrayUpdate (a, j, Primitive.vectorSub (v, i));
+           copy (v, n, i + 1, j + 1))
+        else j
+      fun copyEach ([], _) = ()
+        | copyEach (v :: rest, j) =
+            copyEach (rest, copy (v, Primitive.vectorLength v, 0, j))
+    in
+      copyEach (vs, 0);
+      Primitive.freeze a
+    end
 in
   structure Vector = struct
     (* `fromList l`: the elements of `l`, in order. *)
@@ -93,7 +126,8 @@ in
     (* Every function below reads the vector by `sub` from index 0 up,
        or from the last index down for a right fold, and calls its
        callback once per element read, in that order; a search stops at
-       the first element that answers. *)
+       the first element that answers.  A fold moves its index
+       after the callback, so that it holds one index and not two. *)
 
     (* `update (v, i, x)`: a new vector equal to `v` but `x` at index
        `i`; an index outside `v` faults before anything is built. *)
@@ -101,19 +135,8 @@ in
       if i < 0 orelse length v <= i then Primitive.boundsFault ()
       else tabulate (length v, fn j => if j = i then x else sub (v, j))
 
-    (* `concat vs`: the elements of each vector of `vs`, in order.  Its
-       elements are gathered into one list, from the last vector's last
-       element back, so it costs one list cell per element on top of the
-       vector it builds. *)
-    fun concat vs =
-      let
-        fun gather (v, i, acc) =
-          if i < 0 then acc else gather (v, i - 1, sub (v, i) :: acc)
-        fun each ([], acc) = acc
-          | each (v :: rest, acc) = each (rest, gather (v, length v - 1, acc))
-      in
-        fromList (each (List.rev vs, []))
-      end
+    (* `concat vs`: the elements of each vector of `vs`, in order. *)
+    val concat = Primitive.vectorConcat
 
     fun mapi f v = tabulate (length v, fn i => f (i, sub (v, i)))
 
@@ -133,7 +156,9 @@ in
     fun foldli f acc v =
       let
         fun loop (i, acc) =
-          if i < length v then loop (i + 1, f (i, sub (v, i), acc)) else acc
+          if i < length v then
+            let val acc = f (i, sub (v, i), acc) in loop (i + 1, acc) end
+          else acc
       in
         loop (0, acc)
       end
@@ -141,7 +166,9 @@ in
     fun foldri f acc v =
       let
         fun loop (i, acc) =
-          if i < 0 then acc else loop (i - 1, f (i, sub (v, i), acc))
+          if 0 <= i then
+            let val acc = f (i, sub (v, i), acc) in loop (i - 1, acc) end
+          else acc
       in
         loop (length v - 1, acc)
       end
@@ -182,13 +209,15 @@ in
        element type. *)
     fun collate (compare : 'a * 'a -> order) (v, w) =
       let
+        val n = length v
+        val m = length w
+        val common = if n < m then n else m
         fun loop i =
-          if i = length v orelse i = length w then
-            Int.compare (length v, length w)
-          else
+          if i < common then
             case compare (sub (v, i), sub (w, i)) of
               EQUAL => loop (i + 1)
             | unequal => unequal
+          else Int.compare (n, m)
       in
         loop 0
       end

@@ -631,10 +631,10 @@ let benchmarks =
     tuning "navier-stokes"
       [
         "foldl navier_stokes.sml:241:18";
-        "foldli array.sml:147:31";
+        "foldli array.sml:152:31";
         "modify navier_stokes.sml:213:29";
         "for navier_stokes.sml:207:16";
-        "modifyi array.sml:129:29";
+        "modifyi array.sml:130:29";
         "modifyi navier_stokes.sml:91:18";
         "for navier_stokes.sml:95:18";
         "for navier_stokes.sml:96:48";
@@ -663,7 +663,7 @@ let benchmarks =
       [
         "arrayTabulate bounce.sml:70:44";
         "app bounce.sml:74:21";
-        "appi array.sml:115:23";
+        "appi array.sml:116:23";
       ]
       [];
     tuning "knuth-bendix"

@@ -461,6 +461,7 @@ let expected_types =
       "vectorTabulate : int * (int -> 'a) -> 'a vector";
       "vectorFromListIn : region * 'a list -> 'a vector";
       "vectorTabulateIn : region * int * (int -> 'a) -> 'a vector";
+      "vectorConcat : 'a vector list -> 'a vector";
       "Vector.fromList : 'a list -> 'a vector";
       "Vector.tabulate : int * (int -> 'a) -> 'a vector";
       "Vector.fromListIn : region * 'a list -> local 'a vector";

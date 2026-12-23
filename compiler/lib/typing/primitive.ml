@@ -37,6 +37,7 @@ type named =
   | Vector_from_list_in
   | Vector_tabulate
   | Vector_tabulate_in
+  | Vector_concat
   | Vector_sub
   | Vector_length
   | String_to_bytes
@@ -317,7 +318,8 @@ let all =
   @ [ Char_to_u8; U8_to_char; Bounds_fault; Overflow_fault; Unreachable_fault; Deref; Assign;
       Array_make; Array_new_in; Array_try_new_in; Array_from_list; Array_tabulate; Array_sub; Array_update;
       Array_length; Array_zeroed; Array_zeroed_in; Freeze; Vector_from_list;
-      Vector_from_list_in; Vector_tabulate; Vector_tabulate_in; Vector_sub; Vector_length;
+      Vector_from_list_in; Vector_tabulate; Vector_tabulate_in; Vector_concat; Vector_sub;
+      Vector_length;
       String_to_bytes; String_of_bytes; Strings_to_bytes; Bytes_length;
       Bytes_read U8; Bytes_read U32; Bytes_slice; Bytes_to_bits; Bits_length; Bits_sub;
       Bits_read U32; Bits_slice; String_append; Bytes_limit;
@@ -365,7 +367,7 @@ let body_only = function
   | Char_to_u8 | U8_to_char | Bounds_fault | Overflow_fault | Unreachable_fault | Deref
   | Assign | Array_make | Array_new_in | Array_try_new_in | Array_from_list | Array_tabulate | Array_sub
   | Array_update | Array_length | Vector_from_list | Vector_from_list_in | Vector_tabulate
-  | Vector_tabulate_in | Vector_sub | Vector_length | String_to_bytes
+  | Vector_tabulate_in | Vector_concat | Vector_sub | Vector_length | String_to_bytes
   | String_of_bytes | Strings_to_bytes | Bytes_length | Bytes_read _ | Bytes_slice
   | Bytes_to_bits | Bits_length | Bits_sub | Bits_read _ | Bits_slice
   | String_append | Bytes_limit | Object_too_large_fault
@@ -410,7 +412,7 @@ let message_type primitive ty =
       | Array_from_list | Array_tabulate | Array_sub | Array_update
       | Array_length | Array_zeroed | Array_zeroed_in | Freeze
       | Vector_from_list | Vector_from_list_in | Vector_tabulate
-      | Vector_tabulate_in | Vector_sub | Vector_length | String_to_bytes
+      | Vector_tabulate_in | Vector_concat | Vector_sub | Vector_length | String_to_bytes
       | String_of_bytes | Strings_to_bytes | Bytes_length | Bytes_read _
       | Bytes_slice | Bytes_to_bits | Bits_length | Bits_sub | Bits_read _
       | Bits_slice | String_append | Bytes_limit | Object_too_large_fault
@@ -473,6 +475,7 @@ let name = function
   | Vector_from_list_in -> "vectorFromListIn"
   | Vector_tabulate -> "vectorTabulate"
   | Vector_tabulate_in -> "vectorTabulateIn"
+  | Vector_concat -> "vectorConcat"
   | Vector_sub -> "vectorSub"
   | Vector_length -> "vectorLength"
   | String_to_bytes -> "stringToBytes"

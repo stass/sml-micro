@@ -1,0 +1,22 @@
+item(id: :element_bulk_copy, title: "A copy of a run of elements between vectors and arrays takes seven or eight steps an element", severity: :medium) {
+  body(text: """
+    Vector.concat, Array.copy, Array.copyVec, Array.vector and Vector.update copy elements one at
+    a time: an LDE, an STE, the moves that lay their operands side by side, one or two additions
+    and the loop's test. Vector.concat takes 8 steps an element, Array.copy and Array.copyVec 7,
+    Array.vector 7, Vector.update 8.
+    A bulk copy step that takes the source and its first index, the destination and its first
+    index, and a count would do the work in chunks, as the copies of bytes do, at one price a
+    chunk. Its case today is one tuning program: splay copies 224640 elements in 17280 runs of 13
+    on average, so the loop's 8 steps an element are 1797120 of the program's 2672778 steps, 67%.
+    No other tuning program calls
+    one of these functions but crypto, which calls Array.vector once.
+    What it needs decided: the bounds check of both ranges before anything is written; both
+    objects of one element layout, which the verifier has to know; the destination reachable and
+    valid throughout, as an array of zeros is; the price by words and the poll between chunks; and
+    whether Array.copy of an array onto itself needs a direction. The runs are short, so a step
+    that costs more to start than a few element copies gains nothing there.
+    The cheaper cut comes first: three of the 8 steps are moves into scratch words
+    (element_scratch_copies).
+    """).
+  idea(name: :splay_with_bulk_copy, claim: "With a bulk copy step in Vector.concat's body splay takes under 1.1 million steps and its cycles on a board fall by more than a third; settled by the step in a scratch build and splay timed on a board before and after", verdict: :untested, evidence: "").
+}

@@ -228,6 +228,9 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
         (one_variable (fun a ->
              marked (Types.tuple [ Types.region; int; arrow int a ], plain)
                (vector_type a, local)))
+  | Vector_concat ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (list (vector_type a)) (vector_type a)))
   | Vector_sub ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a ->

@@ -1256,6 +1256,21 @@ let zeroed_array_roots () =
     [ [ first_of body "xs" ] ]
     (step_roots_of body)
 
+(* The array of zeros of [Vector.concat]'s body: its step's root map holds
+   vs, the list whose vectors the body still copies after it. *)
+let concat_text =
+  "fun f (vs : int ref vector list, ws : int ref vector list) =\n\
+  \  Vector.length (Vector.concat vs) + Vector.length (Vector.concat ws)\n\
+   fun main () = let val v = Vector.fromList [ref 1] in f ([v, v], []) + f ([v], [v]) end\n"
+
+let concat_roots () =
+  let _, _, slots = assigned_exn ~basis:true concat_text in
+  let body = function_named slots "vectorConcat" in
+  Alcotest.(check (list (list int)))
+    "step root maps of the body"
+    [ [ first_of body "vs" ] ]
+    (step_roots_of body)
+
 (* Changes the root map of each step that collects by [change], given the
    function. *)
 (* A heap build between a ref's parameter and its read. *)
@@ -1323,6 +1338,11 @@ let forbidden_elements =
       zeroed_array_text,
       "vectorFromList",
       change_step_roots (fun func -> without_slot (first_of func "xs")) );
+    ( "a concatenation's root map missing the list of its vectors",
+      Root_maps,
+      concat_text,
+      "vectorConcat",
+      change_step_roots (fun func -> without_slot (first_of func "vs")) );
     ( "an array of zeros' root map holding its zero element",
       Root_maps,
       zeroed_array_text,
@@ -1655,6 +1675,7 @@ let () =
           Alcotest.test_case "a new array's step root map" `Quick new_array_roots;
           Alcotest.test_case "a new array of pairs' step root map" `Quick new_array_pair_roots;
           Alcotest.test_case "an array of zeros' step root map" `Quick zeroed_array_roots;
+          Alcotest.test_case "a concatenation's step root map" `Quick concat_roots;
           Alcotest.test_case "root maps" `Quick root_maps;
           Alcotest.test_case "an argument of a dead parameter is no root" `Quick
             dead_parameter_roots;

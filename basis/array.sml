@@ -7,7 +7,8 @@
    Every function below reads and writes the array by `sub` and `update`
    from index 0 up, or from the last index down for a right fold, and
    calls its callback once per element, in that order; a search stops at
-   the first element that answers. *)
+   the first element that answers.  A fold moves its index after the
+   callback, so that it holds one index and not two. *)
 
 local
   (* The body of `Array.tabulate`, which the compiled program runs and
@@ -82,12 +83,12 @@ structure Array = struct
     if di < 0 orelse length dst - length src < di then Primitive.boundsFault ()
     else
       let
-        fun loop i =
-          if i < length src then
-            (update (dst, di + i, sub (src, i)); loop (i + 1))
+        val n = length src
+        fun loop (i, j) =
+          if i < n then (update (dst, j, sub (src, i)); loop (i + 1, j + 1))
           else ()
       in
-        loop 0
+        loop (0, di)
       end
 
   (* `copyVec {src, dst, di}`: `copy` from a vector. *)
@@ -96,12 +97,12 @@ structure Array = struct
       Primitive.boundsFault ()
     else
       let
-        fun loop i =
-          if i < Vector.length src then
-            (update (dst, di + i, Vector.sub (src, i)); loop (i + 1))
+        val n = Vector.length src
+        fun loop (i, j) =
+          if i < n then (update (dst, j, Vector.sub (src, i)); loop (i + 1, j + 1))
           else ()
       in
-        loop 0
+        loop (0, di)
       end
 
   fun appi f a =
@@ -131,7 +132,9 @@ structure Array = struct
   fun foldli f acc a =
     let
       fun loop (i, acc) =
-        if i < length a then loop (i + 1, f (i, sub (a, i), acc)) else acc
+        if i < length a then
+          let val acc = f (i, sub (a, i), acc) in loop (i + 1, acc) end
+        else acc
     in
       loop (0, acc)
     end
@@ -139,7 +142,9 @@ structure Array = struct
   fun foldri f acc a =
     let
       fun loop (i, acc) =
-        if i < 0 then acc else loop (i - 1, f (i, sub (a, i), acc))
+        if 0 <= i then
+          let val acc = f (i, sub (a, i), acc) in loop (i - 1, acc) end
+        else acc
     in
       loop (length a - 1, acc)
     end
@@ -178,13 +183,15 @@ structure Array = struct
      SML's type: both arrays hold one element type. *)
   fun collate (compare : 'a * 'a -> order) (a, b) =
     let
+      val n = length a
+      val m = length b
+      val common = if n < m then n else m
       fun loop i =
-        if i = length a orelse i = length b then
-          Int.compare (length a, length b)
-        else
+        if i < common then
           case compare (sub (a, i), sub (b, i)) of
             EQUAL => loop (i + 1)
           | unequal => unequal
+        else Int.compare (n, m)
     in
       loop 0
     end

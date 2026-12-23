@@ -3759,17 +3759,11 @@ let vm_faults runner ~failed (expected : Isa.fault) (name, text) =
       | Returned _ -> failed name "the VM returns"
       | Vm_no_verdict why -> failed name ("the VM gives no verdict: " ^ why))
 
-(* The seed of a concatenation whose reserve is given no root map: the list
-   of its parts, which the reserve's collection moves, is then read where it
-   was.  The reserve of a concatenation is the one the next instruction does
-   not write to. *)
-let concat_root_seed_caught runner =
-  let text =
-    "fun part (n : int) = Bytes.buildHeap <<n:i32>>\n\
-     fun parts (0, l) = l | parts (n, l) = parts (n - 1, part n :: l)\n\
-     fun last (b : bytes) = case b of <<_:bytes(16), n:i32>> => n | _ => 0\n\
-     fun main () = last (Bytes.concatHeap (parts (5, [])))\n"
-  in
+(* The seed of a concatenation, the program [text], whose reserve is given no
+   root map: the list of its parts, which the reserve's collection moves, is
+   then read where it was.  [reserves] tells that reserve, given an
+   instruction and, where one follows, the next.  The program returns 5. *)
+let concat_root_seed_caught runner ~reserves text =
   let compiled =
     match Driver.program Driver.chosen ~path:"seeded.sml" text with
     | Ok compiled -> compiled
@@ -3786,12 +3780,12 @@ let concat_root_seed_caught runner =
     | Error _ -> failwith "the seeded concatenation has no reserve of its own"
     | Ok { instruction; length } ->
         let next = pc + length in
-        let written =
+        let following =
           match Instruction.decode units ~pc:next with
-          | Ok { instruction; _ } -> List.mem instruction.opcode [ Opcode_put; Opcode_put64 ]
-          | Error _ -> false
+          | Ok { instruction; _ } -> Some instruction.opcode
+          | Error _ -> None
         in
-        if instruction.opcode = Opcode_build && not written then pc else reserve next
+        if reserves instruction.opcode ~following then pc else reserve next
   in
   let at = reserve 0 in
   let maps = sections.root_map_table in
@@ -3812,6 +3806,22 @@ let concat_root_seed_caught runner =
      | Returned [ 5 ] -> false
      | Returned _ | Faulted _ | Vm_no_verdict _ -> true
      | exception Failed _ -> true)
+
+(* The seeds of the concatenations of byte strings and of vectors.  A byte
+   string's reserve is the one the next instruction does not write to, and a
+   vector's is the program's one creation of an array. *)
+let concat_root_seeds_caught runner =
+  concat_root_seed_caught runner
+    ~reserves:(fun (opcode : Isa.opcode) ~following ->
+      opcode = Opcode_build
+      && not (List.mem following [ Some Isa_types.Opcode_put; Some Opcode_put64 ]))
+    "fun part (n : int) = Bytes.buildHeap <<n:i32>>\n\
+     fun parts (0, l) = l | parts (n, l) = parts (n - 1, part n :: l)\n\
+     fun last (b : bytes) = case b of <<_:bytes(16), n:i32>> => n | _ => 0\n\
+     fun main () = last (Bytes.concatHeap (parts (5, [])))\n"
+  && concat_root_seed_caught runner
+       ~reserves:(fun (opcode : Isa.opcode) ~following:_ -> opcode = Opcode_allocn)
+       Vector_programs.moved_parts
 
 (* The builds of Build_programs: each gives what its writer states, a
    value or a fault, as the evaluator gives it, compiled every way; and
@@ -3881,7 +3891,8 @@ let string_programs_hold runner =
   List.iter agree programs;
   List.iter
     (vm_faults runner ~failed Object_too_large)
-    (String_programs.past_the_limit @ Bytes_programs.past_the_limit);
+    (String_programs.past_the_limit @ Bytes_programs.past_the_limit
+   @ Vector_programs.past_the_limit);
   List.iter (vm_faults runner ~failed Overflow) Text_programs.past_their_type;
   Printf.printf
     "differential: programs over texts agree: %d written, %d generated; %d over bytes and bits, %d \
@@ -3903,7 +3914,10 @@ let written_programs_agree runner =
           prerr_endline (Printf.sprintf "differential: %s: %s" name why);
           exit 1)
     (written_programs @ function_value_programs @ combinator_programs
-   @ stress_programs @ signature_programs @ region_programs @ view_programs);
+   @ stress_programs @ signature_programs @ region_programs @ view_programs
+   @ List.map
+       (fun ({ name; answer; text } : Vector_programs.program) -> (name, answer, text))
+       Vector_programs.programs);
   region_room runner;
   List.iter
     (fun (name, text) ->
@@ -5141,6 +5155,48 @@ let concat_counts_hold runner =
   in
   List.iter holds_in [ In_heap; In_region ]
 
+(* The counting test of [Vector.concat]: what one concatenation of [parts]
+   vectors of [elements] integers starts.  It makes one array and no other
+   object, reads and writes each element once, and takes eight steps for an
+   element: the two accesses, three moves that lay their operands side by
+   side, two additions and the loop's test. *)
+let vector_concat_counts_hold runner =
+  let run ~times ~parts ~elements =
+    let compiled, started, _, _ =
+      counted_run runner Driver.chosen ~what:"concatenation of vectors"
+        (Vector_programs.concatenation ~times ~parts ~elements)
+    in
+    let of_opcodes opcodes = started_of opcodes compiled started in
+    [
+      of_opcodes [ Opcode_allocn ];
+      of_opcodes
+        [ Opcode_reserve; Opcode_alloc; Opcode_allocr; Opcode_allocrn; Opcode_tryallocrn ];
+      of_opcodes [ Opcode_freeze ]; of_opcodes [ Opcode_lde ]; of_opcodes [ Opcode_ste ];
+      List.fold_left (fun total (_, n) -> total + n) 0 started;
+    ]
+  in
+  let less = List.map2 (fun more fewer -> more - fewer) in
+  let once ~parts ~elements =
+    less (run ~times:2 ~parts ~elements) (run ~times:1 ~parts ~elements)
+  in
+  let holds what counts expected =
+    if counts <> expected then (
+      let shown counts = String.concat "; " (List.map string_of_int counts) in
+      Printf.eprintf "differential: %s starts [%s]; expected [%s]\n" what (shown counts)
+        (shown expected);
+      exit 1)
+  in
+  let without_steps = List.filteri (fun i _ -> i < 5) in
+  holds "a concatenation of 6 vectors of 10 elements"
+    (without_steps (once ~parts:6 ~elements:10))
+    [ 1; 0; 1; 60; 60 ];
+  holds "a concatenation of 6 empty vectors"
+    (without_steps (once ~parts:6 ~elements:0))
+    [ 1; 0; 1; 0; 0 ];
+  holds "ten more elements in each of 6 vectors"
+    (less (once ~parts:6 ~elements:20) (once ~parts:6 ~elements:10))
+    [ 0; 0; 0; 60; 60; 60 * 8 ]
+
 (* Programs that divide by zero in a function, with what the stop shows, each
    place its line and its function: with every call kept, and with copies. *)
 let stopping_programs =
@@ -6134,7 +6190,7 @@ let () =
   build_programs_hold { path = runner; work_dir } ~vectors:bit_vectors;
   string_programs_hold { path = runner; work_dir };
   written_programs_agree { path = runner; work_dir };
-  if not (concat_root_seed_caught { path = runner; work_dir }) then (
+  if not (concat_root_seeds_caught { path = runner; work_dir }) then (
     prerr_endline "differential: a concatenation's list left out of a root map was not caught";
     exit 1);
   if not (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_ldf seeded_field_text)
@@ -6202,6 +6258,7 @@ let () =
   size_counts_hold { path = runner; work_dir };
   run_build_counts_hold { path = runner; work_dir };
   concat_counts_hold { path = runner; work_dir };
+  vector_concat_counts_hold { path = runner; work_dir };
   row_programs_hold { path = runner; work_dir };
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;

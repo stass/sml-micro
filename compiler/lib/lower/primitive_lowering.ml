@@ -168,6 +168,7 @@ let form : Primitive.t -> form = function
   | Named Bytes_seal_in -> Bytes_seal_in
   | Named Vector_from_list -> Body "vectorFromList"
   | Named Vector_tabulate -> Body "vectorTabulate"
+  | Named Vector_concat -> Body "vectorConcat"
   | Named Vector_tabulate_in -> Body "vectorTabulateIn"
   | Named Vector_from_list_in -> Body "vectorFromListIn"
   | Named (String_to_bytes | String_of_bytes | Strings_to_bytes | Bytes_to_bits) -> Same_leaves

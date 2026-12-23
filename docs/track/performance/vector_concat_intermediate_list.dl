@@ -19,5 +19,6 @@ item(id: :vector_concat_intermediate_list, title: "Vector.concat builds an inter
     there would weaken the oracle).
     """).
   idea(name: :concat_one_allocation, claim: "A concat of 1,000 one-word elements in 10 vectors allocates one 1,000-element vector and no list cells, shown by the heap high-water mark before and after",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "Counted by instruction: a concatenation of 6 vectors of 10 integers starts one ALLOCN, one FREEZE, 60 LDE, 60 STE and no other allocation (vector_concat_counts_hold), where it started one ALLOC for each element and each vector as well. Steps an element: 17 before, 8 after. The tuning program splay: 4706058 steps before, 2672778 after; 285962 allocations before, 44042 after.").
+  closed(as: :done, note: "Vector.concat is a primitive the evaluator computes and the compiled program runs as Basis code: one walk for the length, one array, one copy of each element in place, the freeze.").
 }

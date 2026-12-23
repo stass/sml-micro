@@ -497,6 +497,7 @@ let primitive_value (named : Primitive.named) =
   | Bytes_concat_in -> "Shim.regionOnly"
   | Vector_from_list -> "NJ.Vector.fromList"
   | Vector_tabulate -> "NJ.Vector.tabulate"
+  | Vector_concat -> "NJ.Vector.concat"
   | Vector_from_list_in | Vector_tabulate_in -> "Shim.regionOnly"
   | Vector_sub -> "NJ.Vector.sub"
   | Vector_length -> "NJ.Vector.length"

@@ -450,7 +450,7 @@ let vectors =
       [ "v = vector [1, 9, 3]"; "w = vector [2, 18, 6]";
         "c = vector [1, 9, 3, 2, 18, 6]"; "s = [1, 9, 3, 2, 18, 6]" ] );
     ( "val v = Vector.update (vector [1], 1, 0)",
-      [ "fault Bounds at basis/vector.sml:101:42, in the declaration at \
+      [ "fault Bounds at basis/vector.sml:135:42, in the declaration at \
          test.sml:1:1" ] ) ]
 
 (* Arrays at build time: creating one is refused with a diagnostic that names
@@ -503,7 +503,7 @@ let arrays_at_run_time =
       "(vector [0, 1, 2, 3], Array.fromList [1, 2, 3])" );
     ( "fun main () = Array.copy {src = Array.array (2, 0), dst = Array.array \
        (2, 0), di = 1}",
-      "fault Bounds at basis/array.sml:82:56, in the declaration at \
+      "fault Bounds at basis/array.sml:83:56, in the declaration at \
        test.sml:1:5" ) ]
 
 let unsupported =

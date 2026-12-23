@@ -1,0 +1,11 @@
+item(id: :basis_loop_steps_uncounted, title: "The steps an element of the Basis's folds, array copies and collate are held by no counting test", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    A count of small programs at two lengths gives, for each element, 5 steps for a fold of a
+    vector or an array by an addition, 7 for Array.copy and Array.copyVec and 10 for
+    Vector.collate and Array.collate by Int.compare. Only the 8 of Vector.concat are held by a
+    test (vector_concat_counts_hold in the differential test), so a change of the Basis or of slot
+    assignment that costs a step an element in the others shows in no check. The same function
+    over a table of programs would hold them.
+    """).
+}

@@ -454,6 +454,10 @@ each test's comment names its seed).
   `Checked` region; result = option datatype, checked in Core_check +
   Ssa_check) -> ALLOCN/ALLOCRN/TRYALLOCRN in Select; eval arrays carry
   `home` (origin) as ref cells carry `placed`, and so do eval vectors.
+  `Vector.concat` = builder w/ body `vectorConcat`; its programs +
+  `Array.copy`'s, the folds', `collate`'s = `test/vector_programs.ml`
+  (one program per element kind), counts `vector_concat_counts_hold`,
+  dropped root map `concat_root_seeds_caught` (differential).
   `Vector.fromListIn`/`tabulateIn` = builders w/ bodies
   `vectorFromListIn`/`vectorTabulateIn`, which take `arrayZeroedIn`
   (core `New_zeroed_array` placed `In` the innermost region -> ALLOCRN). Trap: a computation
@@ -1638,7 +1642,7 @@ each test's comment names its seed).
   to let a body do more). Trap: the loop of copies must be a function of its own body (one
   continuation -> built in place); shared by two bodies it is a call inside the build ->
   compiler error. Eval: `Eval.joined_bytes`, shared w/ `^`; counts `concat_counts_hold`,
-  dropped root map `concat_root_seed_caught` (differential), `test_ssa`
+  dropped root map `concat_root_seeds_caught` (differential), `test_ssa`
   `build_programs`/`build_forbidden`.
   Refs (core `New_ref` / `Read_ref` / `Write_ref`, one leaf each, lowered
   from `ref` / `!` / `:=` in `Lower`): `New_ref` = a boxed
