@@ -1462,8 +1462,13 @@ each test's comment names its seed).
   bound; new bound = a case of `Interval`, never of a caller. Its conversions
   that every value survives = misfit `Always_fits` (listing `fit@`), no step.
   Trap: a test program whose arguments are constants is folded once inlined:
-  take them from a loop or a `ref`. Tests: `test_interval` (every small
-  interval), differential `Range_programs`), `Load_sinking` (after ranges, same verdict-in/verdict-out;
+  take them from a loop or an array (a `ref` read after its own write is the value written). Tests: `test_interval` (every small
+  interval), differential `Range_programs`), `Value_numbering` (after ranges, same
+  verdict-in/verdict-out; `Compute_again` = `Driver.options.repeats`; facts carried down the
+  dominator tree, renames as it goes; what a call or a path between may write =
+  `Written_places` (by ref / array TYPE, not by reference); trap: `tidied`
+  (`Switch_folding`) after it, never keep a fact with a value over a `Leave_region`; tests
+  `test_value_numbering`, differential `Repeat_programs`), `Load_sinking` (after it, same verdict-in/verdict-out;
   `Keep_loads` = `Driver.options.field_loads`; each payload leaf a
   constructor case's edge loads from an object -> `Ssa_ir.Load_field` at its
   first use per path; the only maker of `Load_field`, which `Ssa_check`

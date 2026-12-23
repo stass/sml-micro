@@ -46,6 +46,8 @@ type t
     its off switch [Keep_switches]),
     [ranges] whether the work that the ranges of integers make needless is
     left out (Known_ranges),
+    [repeats] whether a value the program has already is used again
+    (Value_numbering),
     [loop_tests] whether a loop that goes on while a value is above a
     constant holds it, so that its test can be written last ([Hold_bounds],
     or its off switch [Keep_tests]),
@@ -81,6 +83,7 @@ type options = {
   value_calls : Known_closures.calls;
   switches : Switch_folding.switch;
   ranges : Known_ranges.switch;
+  repeats : Value_numbering.switch;
   field_loads : Load_sinking.switch;
   loop_tests : Held_bounds.switch;
   coalescing : Slots.coalescing;
@@ -92,7 +95,8 @@ type options = {
 }
 
 (** The compiler's choice of each option: [Search_tree], [Tests_last],
-    [Merge_equal], [Raise], [All], [Fold], [Sink], [Hold_bounds], [Coalesce], [Shared],
+    [Merge_equal], [Raise], [All], [Fold],
+    [Use_ranges], [Reuse_values], [Sink], [Hold_bounds], [Coalesce], [Shared],
     [Give_code] at [Mono.chosen_figures], [Compare_and_branch],
     [Add_constant] and [Copy_calls] at [Inlining.chosen_figures]. *)
 val chosen : options
@@ -100,7 +104,7 @@ val chosen : options
 (** [program options ~path text] is the program [text] spells, compiled
     after the Basis with [entry] as its one entry, or its refusal.
     A program that match compilation or a later stage refuses is built
-    again, giving up one choice more each time and none twice: the copies
+    again, giving up one choice more each time: the copies
     of [Copy_calls] and the code of [Give_code] in one step, which leaves the
     program as written with every call kept, then [branches] and [additions], then [Shared] bit
     tests.  It is refused only where each of these builds is, with the

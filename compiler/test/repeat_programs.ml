@@ -1,0 +1,106 @@
+(* Repeat_programs: programs whose answer tells a value read again from the
+   one read before.
+
+   Each reads a ref or an array, lets something write it, and reads it again:
+   through another name of the same object, in a called function, on one arm of
+   a test, in the pass of a loop before; or repeats a computation that faults
+   after an effect, or passes a switch a constant that it knows.  The arguments come from loops or from functions, so no
+   stage knows them. *)
+
+open Build_programs
+
+let value name text = { name; text; outcome = Value }
+let fault name text = { name; text; outcome = Fault }
+
+let programs =
+  [
+    value "a ref written through its other name"
+      "fun f (r : int ref, s : int ref, n : int) =\n\
+      \  let val a = !r in s := a + n; a * 100 + !r end\n\
+       fun main () = let val r = ref 3 val s = ref 5 in f (r, r, 4) * 10000 + f (r, s, 2) end";
+    value "an array written through its other name"
+      "fun f (a : int array, b : int array, i : int, j : int) =\n\
+      \  let val x = Array.sub (a, i) in\n\
+      \    Array.update (b, j, x + 7); x * 100 + Array.sub (a, i)\n\
+      \  end\n\
+       fun main () =\n\
+      \  let val a = Array.tabulate (4, fn i => i + 1) val b = Array.array (4, 9) in\n\
+      \    f (a, a, 2, 2) + 1000 * f (a, a, 1, 3) + 100000 * f (a, b, 0, 0)\n\
+      \  end";
+    value "what a write stored, over a write beside it"
+      "fun f (a : int array, i : int, j : int, x : int) =\n\
+      \  (Array.update (a, i, x); Array.update (a, j, x + 1); Array.sub (a, i) + Array.sub (a, j))\n\
+       fun main () =\n\
+      \  let val a = Array.array (3, 0) in f (a, 1, 1, 10) * 1000 + f (a, 1, 2, 20) end";
+    value "a write in a function called between"
+      "fun bump (r : int ref, n : int) = if n = 0 then () else (r := !r + n; bump (r, n - 1))\n\
+       fun twice (r : int ref, n : int) = (bump (r, n); bump (r, n - 1))\n\
+       fun f (r : int ref, n : int) = let val a = !r in twice (r, n); a * 1000 + !r end\n\
+       fun main () = f (ref 5, 4) + f (ref 6, 3)";
+    value "a write in a function value called between"
+      "fun run (g : int -> unit, n : int) = if n = 0 then () else (g n; run (g, n - 1))\n\
+       fun f (r : int ref, n : int) =\n\
+      \  let val a = !r in run (fn i => r := !r * 2 + i, n); a * 1000 + !r end\n\
+       fun main () = f (ref 1, 4) + f (ref 2, 3)";
+    value "a write on one arm of a test"
+      "fun f (r : int ref, n : int) =\n\
+      \  let val a = !r in if n > 2 then r := a + n else (); a * 100 + !r end\n\
+       fun main () = f (ref 1, 1) + 1000 * f (ref 2, 5)";
+    value "a write in the pass of a loop before"
+      "fun f (r : int ref, a : int array, n : int) =\n\
+      \  let\n\
+      \    val first = !r + Array.sub (a, 0)\n\
+      \    fun loop (i : int, h : int) =\n\
+      \      if i = n then h\n\
+      \      else\n\
+      \        let val h = (h * 31 + !r + Array.sub (a, 0)) mod 65521 in\n\
+      \          r := !r + i; Array.update (a, i mod 2, h); loop (i + 1, h)\n\
+      \        end\n\
+      \  in loop (0, first) end\n\
+       fun main () = f (ref 3, Array.array (2, 8), 9)";
+    value "leaves of one ref written one after another"
+      "fun f (r : (int * int) ref, n : int) =\n\
+      \  let val (a, b) = !r in\n\
+      \    r := (b, a + n); let val (c, d) = !r in a + 10 * b + 100 * c + 1000 * d end\n\
+      \  end\n\
+       fun main () = f (ref (1, 2), 3) + f (ref (4, 5), 6)";
+    value "one value matched again below its case"
+      "datatype t = L of int | N of t * int * t\n\
+       fun build (n : int) = if n = 0 then L 3 else N (build (n - 1), n, L n)\n\
+       fun left (t : t) = case t of L n => n | N (l, _, _) => left l\n\
+       fun f (t : t) =\n\
+      \  case t of\n\
+      \    L n => n\n\
+      \  | N (l, k, r) =>\n\
+      \      let val a = case t of N (_, m, L x) => m * x | N (_, m, _) => m | L x => ~x in\n\
+      \        (case t of N (l2, _, _) => left l2 | L _ => 1000) + a * 100 + k + f l + f r\n\
+      \      end\n\
+       fun main () = f (build 6)";
+    value "constants of a datatype passed to a loop that switches on them"
+      "datatype s = Idle | Busy of int | Done | Pair of int * s | Name of string * s\n\
+       fun next (s : s, n : int) : s =\n\
+       \  if n mod 5 = 0 then Idle else if n mod 5 = 1 then Busy 3 else if n mod 5 = 2 then Done\n\
+       \  else if n mod 5 = 3 then Pair (4, Pair (5, Idle)) else Name (\"ab\", Done)\n\
+       fun cost (s : s) = case s of Idle => 1 | Busy _ => 20 | Name _ => 300 | _ => 4000\n\
+       fun cost2 (s : s) = case s of Pair (_, Pair _) => 7 | Pair _ => 11 | Busy k => k | _ => 13\n\
+       fun loop (s : s, n : int, a : int) : int =\n\
+       \  case s of\n\
+       \    Idle => if n > 40 then a else loop (Done, n + 1, a * 3 + n)\n\
+       \  | Done => if n > 40 then a + 1 else loop (Busy 9, n + 1, a + 2)\n\
+       \  | Busy k => if n mod 2 = 0 then loop (Idle, n + 1, (a + k) mod 9973) else loop (Pair (n, Idle), n + 1, a)\n\
+       \  | Pair _ => loop (Name (\"x\", Idle), n + 1, a + 5)\n\
+       \  | Name _ => if n mod 3 = 0 then loop (Pair (1, Done), n + 1, a mod 7919) else loop (Idle, n + 1, a + 1)\n\
+       fun spin (s : s, n : int) : int = case s of Idle => if n = 0 then 5 else spin (Done, n - 1) | Done => if n < 2 then 6 else spin (Idle, n - 2) | _ => 9\n\
+       fun sum (n : int, a : int) = if n = 0 then a else sum (n - 1, (a * 7 + cost (next (Idle, n)) + cost2 (next (Done, n))) mod 100003)\n\
+       fun pick (n : int, t : s) = let val u = if n > 2 then Busy 8 else if n > 1 then t else Done in case u of Busy k => k + n | Done => 2 | _ => 70 end\n\
+       fun main () = sum (23, 1) + 3 * loop (Idle, 0, 1) + 5 * loop (Busy 2, 4, 6) + 11 * spin (Idle, 17) + 13 * spin (Done, 8)\n\
+       \  + pick (3, Idle) + pick (2, Busy 6) * 17 + pick (2, Pair (1, Idle)) * 19 + pick (0, Idle)";
+    value "a comparison of floats repeated under its outcome"
+      "fun f (x : real, y : real) =\n\
+      \  if x < y then (if x < y then 1 else 2) else (if x < y then 3 else if y < x then 4 else 5)\n\
+       fun main () =\n\
+      \  let val nan = 0.0 / 0.0 in f (1.0, 2.0) + 10 * f (2.0, 1.0) + 100 * f (nan, 1.0) end";
+    fault "a sum that faults after a write, repeated"
+      "fun f (r : int ref, a : int, b : int) = (r := a; if a > 5 then r := a + b else (); !r + (a + b))\n\
+       fun main () = f (ref 0, 1, 2) + f (ref 0, 2147483647, 1)";
+  ]

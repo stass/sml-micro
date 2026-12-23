@@ -477,6 +477,24 @@
  (libraries typing core ssa exact alcotest))
 
 (test
+ (name test_value_numbering)
+ (modules test_value_numbering)
+ (libraries
+  syntax
+  syntax_testing
+  typing
+  scalar
+  core
+  eval
+  lower
+  ssa
+  ssa_testing
+  program_testing
+  alcotest
+  qcheck-core
+  qcheck-alcotest))
+
+(test
  (name test_load_sinking)
  (modules test_load_sinking)
  (libraries
@@ -532,7 +550,7 @@
 (executable
  (name differential)
  (modules differential row_programs float_programs bit_programs build_programs
-  bytes_programs string_programs text_programs range_programs
+  bytes_programs string_programs text_programs range_programs repeat_programs
   loop_programs vector_programs)
  (libraries
   basis

@@ -880,7 +880,7 @@ let placement_report_names_no_invented_region () =
     \    61  the region of the block at 10:5: named by the program, 8 bytes, closure of 1 capture \
      ; p.sml:13:20 in f\n\
     \    67  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
-    \   141  the region passed to the function at 2:5: named by the program, 12 bytes \
+    \   138  the region passed to the function at 2:5: named by the program, 12 bytes \
      ; p.sml:2:37 in build"
     (placement_part ~path:"p.sml" more_placements)
 
@@ -1011,7 +1011,8 @@ let unreachable_faults_at_the_use () =
     \    0 => 1\n\
     \  | 1 => General.unreachable ()\n\
     \  | _ => 2 + General.unreachable ()\n\
-     fun main () = pick 0\n"
+     fun count (n : int, k : int) = if k = 0 then pick n else count (n + 1, k - 1)\n\
+     fun main () = count (0, 3)\n"
   in
   let outcome =
     run [ ("p.sml", program) ]
@@ -1034,7 +1035,7 @@ let unreachable_faults_at_the_use () =
     in
     Alcotest.(check (list string))
       "faults"
-      [ "FAULT 10 ; p.sml:4:10 in pick"; "FAULT 10 ; p.sml:5:14 in pick" ]
+      [ "FAULT 10 ; p.sml:5:14 in pick"; "FAULT 10 ; p.sml:4:10 in pick" ]
       (List.filter_map fault_words
          (String.split_on_char '\n' listing.contents))
   | Image { listing = None; _ } | Nothing | File _ ->

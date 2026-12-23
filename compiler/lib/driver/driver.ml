@@ -18,7 +18,8 @@
    construction (Ssa_build),
    validated (Ssa_check), its closures held to the captures the locality
    check read, and switch folding (Switch_folding), the work that the
-   ranges of integers make needless left out (Known_ranges) and the sinking
+   ranges of integers make needless left out (Known_ranges), the values the
+   program has already used again (Value_numbering) and the sinking
    of field loads (Load_sinking), each of which takes
    the verdict before it and validates its own output; slot assignment
    (Slots), validated (Slots_check); emission (Emit); and the
@@ -67,6 +68,7 @@ type options = {
   value_calls : Known_closures.calls;
   switches : Switch_folding.switch;
   ranges : Known_ranges.switch;
+  repeats : Value_numbering.switch;
   field_loads : Load_sinking.switch;
   loop_tests : Held_bounds.switch;
   coalescing : Slots.coalescing;
@@ -86,6 +88,7 @@ let chosen =
     value_calls = All;
     switches = Fold;
     ranges = Use_ranges;
+    repeats = Reuse_values;
     field_loads = Sink;
     loop_tests = Hold_bounds;
     coalescing = Coalesce;
@@ -300,8 +303,11 @@ let ssa options layout names captures decided =
   let ranged =
     validated_ssa "after known ranges: " (Known_ranges.program options.ranges names folded)
   in
+  let numbered =
+    validated_ssa "after value numbering: " (Value_numbering.program options.repeats ranged)
+  in
   validated_ssa "after load sinking: "
-    (Load_sinking.program options.field_loads layout names ranged)
+    (Load_sinking.program options.field_loads layout names numbered)
 
 let validated_slots layout checked slots =
   match Slots_check.check layout checked slots with
@@ -469,14 +475,17 @@ let first_build options expansion ~services ~sendable ~written coded =
 (* Whether [build] compiles the program as written with every call kept. *)
 let as_written build = build.closures = Mono.Keep_closures && build.calls = Inlining.Keep_calls
 
-(* [build] with every loop as it is: a constant a loop holds takes a slot
-   over the loop, and no other choice rests on it, so it is given up first
-   and alone, for the same program. *)
-let unturned build = { build with loop_tests = Held_bounds.Keep_tests }
+(* [build] with every loop as it is and no value used again: a constant a
+   loop holds takes a slot over the loop, and a value used again one from its
+   first use to its last, and no other choice rests on either, so they are
+   given up first and alone, for the same program. *)
+let unturned build =
+  { build with loop_tests = Held_bounds.Keep_tests; repeats = Value_numbering.Compute_again }
 
 (* The builds tried after one with [options] and the same unturned, in order,
-   all of the program as written with every call kept, each giving up one
-   choice more than the one before it.  Code given to a function and a copy
+   all of the program as written with every call kept: those it has with its
+   calls kept from the start, each giving up one choice more than the one
+   before it.  Code given to a function and a copy
    fill the caller's frame, a test made at its branch keeps two operands
    live where one result was, an added constant's place can leave a later
    value less room, and trees that share bit tests can take more code and
@@ -486,9 +495,11 @@ let unturned build = { build with loop_tests = Held_bounds.Keep_tests }
    in one step, since the program as written has neither; the sharing goes
    last, since a match can compile only with its tests shared. *)
 let simpler_builds options =
-  let kept = { (unturned options) with closures = Keep_closures; calls = Keep_calls } in
-  let plain = { kept with branches = Compare_then_branch; additions = Load_constant } in
-  [ kept; plain; { plain with bit_tests = Each_rule } ]
+  let kept = { options with closures = Keep_closures; calls = Keep_calls } in
+  let plain =
+    { (unturned kept) with branches = Compare_then_branch; additions = Load_constant }
+  in
+  [ kept; unturned kept; plain; { plain with bit_tests = Each_rule } ]
 
 (* [builds], each with what it compiles, without each whose options are those
    of the one before it. *)
@@ -615,8 +626,10 @@ let built options
   in
   let simpler = List.map (fun build -> (build, written)) (simpler_builds options) in
   match first with
+  | Ok { build; from; _ } when as_written build ->
+      first_accepted run ~refused:[] (distinct ((build, lazy from) :: simpler))
   | Ok { build; from; _ } ->
-      first_accepted run ~refused:[] (distinct ((build, lazy from) :: (unturned build, lazy from) :: simpler))
+      first_accepted run ~refused:[] ((build, lazy from) :: (unturned build, lazy from) :: distinct simpler)
   | Error texts -> first_accepted run ~refused:[ (options, texts) ] (distinct simpler)
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as

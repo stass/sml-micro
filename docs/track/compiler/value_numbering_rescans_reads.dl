@@ -1,0 +1,13 @@
+item(id: :value_numbering_rescans_reads, title: "Value numbering looks at every read it holds at each write and join", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    Value_numbering keeps the reads it has seen by the object read, and at each write, call and
+    join goes through all of them to drop those whose place may be written, so a long function
+    with many reads costs their product: a function of 2,000 conditional writes builds in 3.5 s
+    instead of 1.8, and one of 2,000 joins in a loop in 3.2 s instead of 2.2. Keeping them by
+    place (a leaf of a ref type, the elements of an array type) drops a place's reads at once.
+    Hand-written programs do not come near it. In the same pass, a switch on a datatype constant
+    that a ref was seen to hold keeps its switch, though a case that takes no leaf could be
+    jumped to.
+    """).
+}

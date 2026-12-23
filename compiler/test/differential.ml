@@ -832,7 +832,8 @@ let emit_every = { Driver.chosen with merging = Emit_every }
    through a value left a call through it, every switch on a known constant
    or a negated comparison kept unfolded, every value moved to where it is
    used, each rule of a match making its own loads and content checks of bit
-   patterns, every field loaded at its match, every loop's test where the
+   patterns, every value computed where it is used, every field loaded at its
+   match, every loop's test where the
    loop has it, and no range of an integer used.
    An off switch does more work at run time, so its build can stop at a
    limit the chosen build did not reach; a program the chosen build gives a
@@ -851,6 +852,7 @@ let off_switches : (string * Driver.options) list =
     ("with every move of slot assignment kept", { Driver.chosen with coalescing = Keep_moves });
     ("with no bit test shared", { Driver.chosen with bit_tests = Each_rule });
     ("with every field loaded at its match", { Driver.chosen with field_loads = Keep_loads });
+    ("with every value computed where it is used", { Driver.chosen with repeats = Compute_again });
     ("with no loop turned", { Driver.chosen with loop_tests = Keep_tests });
     ("with no range of an integer used", { Driver.chosen with ranges = Ignore_ranges });
   ]
@@ -922,6 +924,7 @@ let every_off_switch =
       value_calls = Known_names;
       switches = Keep_switches;
       ranges = Ignore_ranges;
+      repeats = Compute_again;
       loop_tests = Keep_tests;
       field_loads = Keep_loads;
       coalescing = Keep_moves;
@@ -3783,6 +3786,7 @@ let build_programs_hold runner ~vectors =
   if spec = [] then failed "the builds of the bit-syntax specification" "none is read";
   let written =
     Build_programs.written_programs @ Build_programs.run_programs @ Range_programs.programs
+    @ Repeat_programs.programs
     @ Loop_programs.programs
   in
   let generated = Build_programs.generated_programs @ Build_programs.generated_run_programs in
@@ -4241,7 +4245,8 @@ let math_programs_hold runner ~math_file =
    value that differs, both words scalars, so admission takes the seeded
    code and only the comparison can catch it.  The load: [P (a, b, _)]
    read as [P (b, b, _)].  The store: [(7, 3)] assigned as [3] over the
-   second word alone, leaving [(1, 3)]. *)
+   second word alone, leaving [(1, 3)]; its values are read again, not used
+   again, or no load would meet the wrong word. *)
 let seeded_field_text =
   {|datatype p = Z | P of int * int * p
 fun mk (a : int, b : int) = P (a, b, Z)
@@ -4264,7 +4269,10 @@ fun main () =
 let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
   let basis = Basis.declarations () in
   let compiled =
-    match Driver.program Driver.chosen ~path:"seeded.sml" seeded_field_text with
+    match
+      Driver.program { Driver.chosen with repeats = Compute_again } ~path:"seeded.sml"
+        seeded_field_text
+    with
     | Ok compiled -> compiled
     | Error _ -> failwith "the seeded field program does not compile"
   in
@@ -4773,14 +4781,15 @@ let crowded_frame seed =
 (* Crowded frames in which a constant added in one step would leave a later
    value no room, where the off switch leaves it some: under both families
    and under that one each is built again without either, so to what the
-   off switches build. *)
+   off switches build.  No value is used again in any of them: the builds that
+   give up the families give that up too. *)
 let crowded_seeds = [ 34; 143 ]
 
 let crowded_frames_compile () =
   List.iter
     (fun seed ->
       let built what options =
-        match Driver.program options ~path:"crowded.sml" (crowded_frame seed) with
+        match Driver.program { options with repeats = Compute_again } ~path:"crowded.sml" (crowded_frame seed) with
         | Ok compiled -> runner_input compiled
         | Error (Refused _) -> fail "the crowded frame %d is refused %s" seed what
         | Error (Internal why) -> fail "a crowded frame, internal error: %s" why
@@ -4867,8 +4876,9 @@ let build_counts_hold runner =
         \  (region r limit 64 in\n\
         \     let val b = Bytes.buildIn (r, <<a:u4, a:u4, c:u16le, d:u32>>) in 0 end end;\n\
         \   go (n - 1, a, c, d))\n\
-         fun main () = let val x : u8 ref = ref 0w5 val y : u16 ref = ref 0w6\n\
-        \  val z : u32 ref = ref 0w7 in go (%d, !x, !y, !z) end\n"
+         fun main () = let val x : u8 array = Array.array (1, 0w5)\n\
+        \  val y : u16 array = Array.array (1, 0w6) val z : u32 array = Array.array (1, 0w7)\n\
+        \  in go (%d, Array.sub (x, 0), Array.sub (y, 0), Array.sub (z, 0)) end\n"
         turns
     in
     let compiled, started, _, _ = counted_run runner Driver.chosen ~what:"build" text in
@@ -5016,9 +5026,14 @@ let run_build_counts_hold runner =
          fun go (k : int, a : u8, c : u16, d : bytes, n : int, z : int) = if k = 0 then 0 else\n\
         \  (region r limit 64 in let val b = put (r, a, c, d, n, z) in 0 end end;\n\
         \   go (k - 1, a, c, d, n, z))\n\
-         fun main () = let val x : u8 ref = ref 0w5 val y : u16 ref = ref 0w6\n\
-        \  val n = ref 5 val z = ref 16\n\
-        \  in go (%d, !x, !y, Bytes.buildHeap <<(!y):u16, 7:u24>>, !n, !z) end\n"
+         fun main () = let val x : u8 array = Array.array (1, 0w5)\n\
+        \  val y : u16 array = Array.array (1, 0w6)\n\
+        \  val n : int array = Array.array (1, 5) val z : int array = Array.array (1, 16)\n\
+        \  val c = Array.sub (y, 0)\n\
+        \  in\n\
+        \    go (%d, Array.sub (x, 0), c, Bytes.buildHeap <<c:u16, 7:u24>>, Array.sub (n, 0),\n\
+        \        Array.sub (z, 0))\n\
+        \  end\n"
         turns
     in
     let compiled, started, _, _ = counted_run runner Driver.chosen ~what:"build of runs" text in
@@ -5396,7 +5411,9 @@ let copies_meet_later_passes runner =
      \  let val r = ref 0 in pick (Node (!r, 5, End)) + swap (Node (!r + 1, 9, End)) end\n"
   in
   let loads : Isa.opcode list list = [ [ Opcode_call ]; [ Opcode_ldf ] ] in
-  let options : Driver.options = { Driver.chosen with calls = copies } in
+  let options : Driver.options =
+    { Driver.chosen with calls = copies; repeats = Compute_again }
+  in
   let early, also =
     ran { options with field_loads = Keep_loads } "a match copied" matched loads
   in
@@ -5456,7 +5473,8 @@ let comparisons =
    holds.  Neither they nor the places after them take a 64-bit step, the
    product they share is one shift, and a turn compares the loop's count,
    the length of the static fields, the size that can be negative and the
-   length left for each field. *)
+   length left for the fields; a comparison that one above it settles is not
+   made again. *)
 let size_counts_hold runner =
   let run turns =
     let text =
@@ -5486,7 +5504,7 @@ let size_counts_hold runner =
     ]
   in
   let turns = List.map2 (fun more fewer -> more - fewer) (run 20) (run 10) in
-  let expected = List.map (fun count -> 10 * count) [ 0; 0; 3; 5 ] in
+  let expected = List.map (fun count -> 10 * count) [ 0; 0; 3; 4 ] in
   if turns <> expected then (
     let shown counts = String.concat "; " (List.map string_of_int counts) in
     Printf.eprintf "differential: ten turns of a size's match count [%s]; expected [%s]\n"
