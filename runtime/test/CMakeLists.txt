@@ -507,6 +507,46 @@ foreach(seed_case IN ITEMS
 	endif()
 endforeach()
 
+# The seeded faults of a mailbox's ring (src/mailbox.h): test_mailbox built over
+# a ring compiled with one fault, which passes only if the named case fails on
+# a check of test_mailbox.c: a message padded to the ring's start, a message
+# that fits exactly refused, a marker that takes room from the messages.
+foreach(seed_case IN ITEMS
+    "pad|test_every_split"
+    "exact_refused|test_exact_fit"
+    "markers_charged|test_largest_behind_markers")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 case)
+	string(TOUPPER "${seed}" seed_macro)
+	set(name test_mailbox_seed_${seed})
+	add_executable(${name} test_mailbox.c
+	    ${PROJECT_SOURCE_DIR}/src/mailbox.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables)
+	target_compile_definitions(${name} PRIVATE
+	    SMLM_MAILBOX_SEED_${seed_macro})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*test_mailbox\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		target_compile_definitions(${name} PRIVATE SMLM_SANITIZED)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
+# The steps that spec/mailbox takes on a ring, taken by mailbox_steps on the
+# ring of the archive.
+add_executable(mailbox_steps mailbox_steps.c)
+target_include_directories(mailbox_steps PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(mailbox_steps PRIVATE smlmicro smlm_tables)
+add_test(NAME mailbox_replay COMMAND ${SMLM_RUBY}
+    -I ${smlm_root}/tools/strata/lib
+    ${CMAKE_CURRENT_SOURCE_DIR}/mailbox_replay.rb
+    $<TARGET_FILE:mailbox_steps>)
+
 # The seeded faults of the shape operands and the field load:
 # a test built over a runtime compiled with one rule dropped, which passes
 # only if the named case fails on the program or check that the rule

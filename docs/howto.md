@@ -75,7 +75,11 @@ M0 in progress (repo + skeletons). Today:
   `record_verdicts`): spec samples, encodings of random values, each short one
   cut + changed at every byte, against its own `RecordReader`; re-encoded by
   `textless_codec.c`; fuzz target `fuzz_decode.c`; seeds `SMLM_DECODE_SEED_*`,
-  `SMLM_OBJECT_SEED_BATCH_*`),
+  `SMLM_OBJECT_SEED_BATCH_*`); the ring they lie in = `runtime/src/mailbox.c`
+  (`offer` = room + place, `publish`, `head`, `remove`, `mark`; not `ring.c`, a
+  producer's queue), tested by `test_mailbox.c` + `mailbox_replay.rb STEPS`
+  (every step of spec/mailbox's scenarios on a ring; seeds
+  `SMLM_MAILBOX_SEED_*`),
   `Image_word` (packing shared by the section writers), `Container`
   (one writer of header + directory + CRC around them: version 1
   values + layouts from `Image`; kinds 1-7 in ID order, sections packed
