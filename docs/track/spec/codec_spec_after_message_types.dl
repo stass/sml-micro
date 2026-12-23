@@ -28,4 +28,5 @@ item(id: :codec_spec_after_message_types, title: "spec/codec and spec/budget lag
     vectors_of_elements_without_wire_bytes. Which mailboxes carry a form: mailbox_open_to_routes.
     """).
   needs(on: :codec_box_shape_used_twice).
+  closed(as: :done, note: "(1) to (4), (6) and (7) are stated: string as a leaf and an entry of its own with its UTF-8 rule as a check at the send; a descriptor without a form, with table_too_deep for its runs; one descriptor for one table (table_text); a form without a name; a binding to a mailbox without a form refused as binding_target_unknown; largest encodings per image's type in spec/budget. (5), the bytes of a name and of a form, needs the byte form and is in codec_spec_form_bytes; (8) waits for the owner's answers in the three items it names.").
 }

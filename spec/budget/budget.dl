@@ -448,20 +448,22 @@ load_order(app: a, rank: r + n) if
 # image, not the manifest.
 # ---------------------------------------------------------------------------
 
-# A message type of the build, named by the tool, with its canonical form
-# and the largest encoding of a value of it. The canonical form is the type
-# written out, names included: two images carry the same type exactly when
-# they carry the same form, and every figure of a type follows from its
-# form. So a form has one row, and two images cannot state two figures for
-# one type. A type may encode in no bytes (`unit`). The largest encoding may
-# exceed every message limit: a value whose encoding exceeds the limit is
-# refused at the send (`TooLarge`, `ArgTooLarge`).
-relation message_type(id: symbol, form: string,
-                      largest_encoding: 0..4294967295)
-  lone per id, lone per form.
+# A message type of an image, named by the tool, with the largest encoding
+# of a value of it, a figure of the image's own descriptor. A type may
+# encode in no bytes (`unit`). The largest encoding may exceed every message
+# limit: a value whose encoding exceeds the limit is refused at the send
+# (`TooLarge`, `ArgTooLarge`).
+relation message_type(id: symbol, largest_encoding: 0..4294967295) lone per id.
 
-# The type a route sends, from the sender's image.
-relation route_message(route: route, type: message_type) one per route.
+# The canonical form of a type that crosses a route: the type written out,
+# the names in it included. The type of a route has one, and that of a
+# mailbox which a route or the host may reach; no other type needs any. Two
+# types of one form are one type on the wire and may differ in every
+# figure, since each image lays its own type out.
+relation canonical_form(type: message_type, form: string) lone per type.
+
+# The type a route sends, from the sender's image, which carries its form.
+relation route_message(route: route, type: canonical_form) one per route.
 
 # The type a class's mailbox takes, from its own image.
 relation mailbox_message(process: process, type: message_type) one per process.
@@ -959,8 +961,12 @@ mailbox_capacity(process: p, usable: b - k * g) if
 # whose encoding exceeds the app's message limit, so the largest message is
 # the lesser of the limit and the type's largest encoding. A record is the
 # framing and the message padded to whole words. A message over a route is
-# bounded by both apps' limits and binds only to a mailbox of its own type,
-# so it is never larger than the receiver's ordinary record.
+# bounded by both apps' limits and binds only to a mailbox of its own form.
+# A value has one encoding, and every one within the receiver's limit is
+# within the largest encoding of the receiver's type, whatever the sender's
+# states: `spec/codec` refuses a type of which an encoding within the limit
+# decodes to more words than that figure counts (too_many_words). So it is
+# never larger than the receiver's ordinary record.
 relation record_type(process: process, kind: symbol, type: message_type)
   lone per (process, kind).
 record_type(process: p, kind: :message, type: t) if
@@ -1045,32 +1051,41 @@ route_link(route: r, sender: a, receiver: b, process: p, sent: s,
   route_message(route: r, type: s), mailbox_message(process: p, type: t).
 
 # "The build report lists every route with both schemas and both limits":
-# the largest encoding of the type, and the sender's and the receiver's
-# message limits. A send over the route refuses a message above either
+# the largest encoding of the type as each side's image states it, and the
+# sender's and the receiver's message limits. A send over the route refuses a message above either
 # limit.
-relation route_ledger(route: route, encoded_bytes: integer,
+relation route_ledger(route: route, sender_largest: integer,
+                      receiver_largest: integer,
                       sender_limit: integer, receiver_limit: integer)
   lone per route.
-route_ledger(route: r, encoded_bytes: n, sender_limit: l, receiver_limit: m) if
-  route_link(route: r, sender: a, receiver: b, sent: s),
+route_ledger(route: r, sender_largest: n, receiver_largest: k,
+             sender_limit: l, receiver_limit: m) if
+  route_link(route: r, sender: a, receiver: b, sent: s, accepted: t),
   message_type(id: s, largest_encoding: n),
+  message_type(id: t, largest_encoding: k),
   app(id: a, max_message_bytes: l),
   app(id: b, max_message_bytes: m).
 
 
-# A binding names a service of an app's image or an endpoint of the
-# manifest. A missing endpoint is a catalog built for another board, not an
-# absent app, so it is refused, not closed.
+# A binding names a service of an app's image whose mailbox carries a
+# canonical form, or an endpoint of the manifest. A missing endpoint is a
+# catalog built for another board, not an absent app, so it is refused, not
+# closed. A mailbox without a form was not made for another app's messages,
+# and nothing could tell whether the sender's records are its own type's.
 forbid binding_target_unknown if
   binding(route: r, kind: :app, target: p), not service(process: p).
 forbid binding_target_unknown if
+  binding(route: r, kind: :app, target: p), service(process: p),
+  mailbox_message(process: p, type: t), not canonical_form(type: t).
+forbid binding_target_unknown if
   binding(route: r, kind: :endpoint, target: e), not endpoint(id: e).
 
-# Binding succeeds only when both sides' canonical forms are equal: the
-# type the route sends is the type the receiver's mailbox takes. Checked at
-# build for every binding to an app, admitted or not.
+# Binding succeeds only when both sides' canonical forms are equal. The two
+# types' figures are not compared. Checked at build for every binding to an
+# app, admitted or not.
 forbid route_forms_differ if
-  route_link(route: r, sent: s, accepted: t), s != t.
+  route_link(route: r, sent: s, accepted: t),
+  canonical_form(type: s, form: f), canonical_form(type: t, form: g), f != g.
 
 # A report: a required app's route to an app the load may not admit, an
 # optional app, or one that a declared recovery selection leaves out. The

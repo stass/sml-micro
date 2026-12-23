@@ -7,4 +7,5 @@ item(id: :budget_four_app_case_slots, title: "Three message types of spec/budget
     forms and largest encodings, not slots. Check each type with the sendable check once the
     case's types are written as source (plan row M8.3d), and restructure the three.
     """).
+  closed(as: :done, note: "Verified with the sendable check: report took 12 slots, line 16 and parser_event 10; in the two other cases parser_event and sensor_event took 10 and worker_order 11 or more. Each is wrapped in a datatype of one constructor, one slot and the same bytes, which the check accepts. The label at, a reserved word that no source could name a field, is time.").
 }

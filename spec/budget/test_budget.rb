@@ -322,6 +322,13 @@ class BudgetTest < Minitest::Test
       edit: [[:set, :binding, { route: :sensor_samples }, { kind: :endpoint, target: :host_log }]],
       findings: [[:binding_target_unknown, { r: :sensor_samples, e: :host_log }]]
     },
+    # The logger's mailbox takes a type that carries no canonical form: the
+    # author made it for messages of the logger's own processes.
+    "binding_target_without_form" => {
+      edit: [[:add, "message_type(id: :logger_inner, largest_encoding: 24)."],
+             [:set, :mailbox_message, { process: :logger_main }, { type: :logger_inner }]],
+      findings: [[:binding_target_unknown, { r: :sensor_samples, p: :logger_main, t: :logger_inner }]]
+    },
     # A report. The required sensor's route is bound to the optional
     # logger, which fits here; a load that leaves logger out closes it.
     "required_route_may_close" => {
@@ -337,29 +344,24 @@ class BudgetTest < Minitest::Test
       FACTS
       findings: [[:required_route_may_close, { s: :maintenance, a: :sensor, r: :sensor_samples, b: :logger }]]
     },
-    # The sender's image has Logger.sample with a field named `reading`
+    # The sender's image has the logger's sample with a field named `reading`
     # where the logger's has `value`: the same shape and size, another
     # canonical form, since names are part of it.
     "route_forms_differ" => {
       edit: [[:add, <<~FACTS],
-               message_type(id: :logger_sample_renamed,
-                            form: "Logger.sample = {at : u64, reading : real, seq : u64}",
-                            largest_encoding: 24).
+               message_type(id: :logger_sample_renamed, largest_encoding: 24).
+               canonical_form(type: :logger_sample_renamed, form: "{reading : real, seq : u64, time : u64}").
              FACTS
              [:set, :route_message, { route: :sensor_samples }, { type: :logger_sample_renamed }]],
-      findings: [[:route_forms_differ, { r: :sensor_samples, s: :logger_sample_renamed, t: :logger_sample }]]
+      findings: [[:route_forms_differ, { r: :sensor_samples, s: :logger_sample_renamed, t: :logger_sample,
+                                          f: "{reading : real, seq : u64, time : u64}",
+                                          g: "{seq : u64, time : u64, value : real}" }]]
     },
-    # A second row for the form of Logger.sample with a largest encoding of
-    # 200 bytes. A form has one row, so a route's two sides cannot disagree
-    # on a figure: that is what keeps a routed record within the receiver's
-    # ring, which is sized for its own type.
-    "message_type_form_twice" => {
-      edit: [[:add, <<~FACTS]],
-        message_type(id: :logger_sample_wide,
-                     form: "Logger.sample = {at : u64, seq : u64, value : real}",
-                     largest_encoding: 200).
-      FACTS
-      findings: [[:duplicate, :message_type, { form: "Logger.sample = {at : u64, seq : u64, value : real}" }]]
+    # The parser's event, which no other app sends or takes, sent over a
+    # route: the sender's image has no form for it.
+    "route_type_without_form" => {
+      edit: [[:set, :route_message, { route: :sensor_samples }, { type: :parser_event }]],
+      findings: [[:dangling, :route_message, :type, :sensor_samples, :parser_event]]
     },
     # A period of 0 is none, and logger has a cap. Sensor's cap is left out.
     "cap_without_period" => {
@@ -437,8 +439,10 @@ class BudgetTest < Minitest::Test
   end
 
   # The manifest example with the edit of one broken case.
-  def broken(name)
-    BROKEN.fetch(name).fetch(:edit).reduce(database("manifest_example")) do |db, step|
+  def broken(name) = edited(BROKEN.fetch(name).fetch(:edit), "broken_#{name}")
+
+  def edited(steps, name)
+    steps.reduce(database("manifest_example")) do |db, step|
       case step
       in [:set, relation, key, changes]
         row = db.fetch(relation, **key)
@@ -446,7 +450,7 @@ class BudgetTest < Minitest::Test
       in [:drop, relation, key]
         db.without(db.fetch(relation, **key))
       in [:add, facts]
-        db.with(text: facts, name: "broken_#{name}")
+        db.with(text: facts, name: name)
       end
     end
   end
@@ -498,14 +502,14 @@ class BudgetTest < Minitest::Test
   # finding, so no constraint holds only in the company of another. The
   # labels binding_target_unknown, figure_above_ceiling, required_route_may_close,
   # spawned_class_restarts and restart_limit_out_of_range each name two
-  # constraints that bind different variables, so a label needs as many
+  # or three constraints that bind different variables, so a label needs as many
   # cases, told apart by the variables bound, as it has constraints.
   def test_every_constraint_fires_alone
     constraints = File.read(RULES).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).tally
     assert_equal 24, constraints.size
     assert_equal(
       {
-        binding_target_unknown: 2, figure_above_ceiling: 2, required_route_may_close: 2,
+        binding_target_unknown: 3, figure_above_ceiling: 2, required_route_may_close: 2,
         spawned_class_restarts: 2, restart_limit_out_of_range: 2
       },
       constraints.reject { |_, count| count == 1 }
@@ -675,15 +679,15 @@ class BudgetTest < Minitest::Test
       { large: [2, 2, 4], small: [8, 8, 16] },
       model.rows(:pool_ledger).to_h { [_1.pool_class, [_1.quotas, _1.receive_queues, _1.blocks]] }
     )
-    # The largest encoding and both limits of every route.
+    # Both sides' largest encodings and limits of every route.
     assert_equal(
       {
-        console_commands: [32, 64, 64], control_log: [64, 64, 64],
-        control_status: [48, 64, 64], sensor_samples: [24, 64, 64],
-        telemetry_commands: [32, 64, 64]
+        console_commands: [32, 32, 64, 64], control_log: [64, 64, 64, 64],
+        control_status: [48, 48, 64, 64], sensor_samples: [24, 24, 64, 64],
+        telemetry_commands: [32, 32, 64, 64]
       },
       model.rows(:route_ledger).to_h do
-        [_1.route, [_1.encoded_bytes, _1.sender_limit, _1.receiver_limit]]
+        [_1.route, [_1.sender_largest, _1.receiver_largest, _1.sender_limit, _1.receiver_limit]]
       end
     )
     # "16 bytes are set aside for the markers of the four registrations":
@@ -816,6 +820,21 @@ class BudgetTest < Minitest::Test
     # framing alone.
     unit = db.replace(job, job.with(largest_encoding: 0))
     assert_equal [0, 12, 128], records(unit).fetch(%i[sensor_worker message])
+  end
+
+  # The sender's own type of the form that the logger's mailbox takes, laid
+  # out otherwise and so with another largest encoding: the forms are equal,
+  # so the route binds. The logger's ring is sized by the logger's type. (A
+  # type of scalars alone has one largest encoding; only the rule matters.)
+  def test_one_form_two_figures
+    db = edited([[:add, <<~FACTS], [:set, :route_message, { route: :sensor_samples }, { type: :sensor_sample }]], "two_figures")
+      message_type(id: :sensor_sample, largest_encoding: 200).
+      canonical_form(type: :sensor_sample, form: "{seq : u64, time : u64, value : real}").
+    FACTS
+    assert_equal [], findings(db)
+    route = db.check!.rows(:route_ledger).first
+    assert_equal [200, 24], [route.sender_largest, route.receiver_largest]
+    assert_equal [24, 36, 248], records(db).fetch(%i[logger_main message])
   end
 
   def records(db)

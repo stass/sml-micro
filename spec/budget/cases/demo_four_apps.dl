@@ -213,24 +213,28 @@ binding(route: :console_commands, kind: :app, target: :control_planner, item: 1)
 
 host_reachable(service: :console_shell).
 
-# --- Message types, one row per canonical form ------------------------------
+# --- Message types ---------------------------------------------------------
+#
+# The types that a route or the host may reach carry a canonical form. A
+# type of more than nine slots is wrapped in a datatype of one constructor,
+# which takes one slot and adds no byte to an encoding.
 
-message_type(id: :loop_input, form: "Control.Loop.input = {at : u64, x : real, y : real}",
-             largest_encoding: 24).
-message_type(id: :command, form: "Control.Planner.command = {arg0 : u64, arg1 : u64, at : u64, code : u64}",
-             largest_encoding: 32).
-message_type(id: :report, form: "Telemetry.Uplink.report = {at : u64, v0 : real, v1 : real, v2 : real, v3 : real, v4 : real}",
-             largest_encoding: 48).
-message_type(id: :line, form: "Console.Logger.line = {at : u64, w0 : u64, w1 : u64, w2 : u64, w3 : u64, w4 : u64, w5 : u64, w6 : u64}",
-             largest_encoding: 64).
-message_type(id: :acquire_event, form: "Sensor.Acquire.event = {at : u64, value : real}",
-             largest_encoding: 16).
-message_type(id: :parser_event, form: "Sensor.Parser.event = {a : real, at : u64, b : real, c : real, d : real}",
-             largest_encoding: 40).
-message_type(id: :downlink_event, form: "Telemetry.Downlink.event = {at : u64, code : u64}",
-             largest_encoding: 16).
-message_type(id: :shell_event, form: "Console.Shell.event = {arg : u64, at : u64, code : u64, key : u64}",
-             largest_encoding: 32).
+message_type(id: :loop_input, largest_encoding: 24).
+canonical_form(type: :loop_input, form: "{time : u64, x : real, y : real}").
+message_type(id: :command, largest_encoding: 32).
+canonical_form(type: :command, form: "{arg0 : u64, arg1 : u64, code : u64, time : u64}").
+message_type(id: :report, largest_encoding: 48).
+canonical_form(type: :report, form: "Telemetry.Uplink.report = Report of {time : u64, v0 : real, v1 : real, v2 : real, v3 : real, v4 : real}").
+message_type(id: :line, largest_encoding: 64).
+canonical_form(type: :line, form: "Console.Logger.line = Line of {time : u64, w0 : u64, w1 : u64, w2 : u64, w3 : u64, w4 : u64, w5 : u64, w6 : u64}").
+# {time : u64, value : real}
+message_type(id: :acquire_event, largest_encoding: 16).
+# Sensor.Parser.event = Parsed of {a : real, b : real, c : real, d : real, time : u64}
+message_type(id: :parser_event, largest_encoding: 40).
+# {code : u64, time : u64}
+message_type(id: :downlink_event, largest_encoding: 16).
+message_type(id: :shell_event, largest_encoding: 32).
+canonical_form(type: :shell_event, form: "{arg : u64, code : u64, key : u64, time : u64}").
 
 route_message(route: :sensor_samples, type: :loop_input).
 route_message(route: :control_status, type: :report).

@@ -18,6 +18,9 @@ item(id: :mailbox_open_to_routes, title: "A manifest key that opens a mailbox to
     (b) No key: every class with a service is reachable. Each carries a form if its type has
     one; a class whose type has none is bound by no route and its author learns it from the
     build report. Costs form bytes in the image for every such class.
+    With either, a class the host may reach (`host_reachable`) whose type has no form should
+    be refused; spec/budget does not refuse it, and its case single_process without the
+    `canonical_form` row has no finding.
     Raised by records:reviews/2026-12-22-message-types-opus-max.md@bca9926 (Missing; security pass); the other review is silent on it.
     Recommendation: (a). It makes what another app can reach an allow-list the author wrote,
     and it gives the refusal of an abstract type on the receiving side a place to stand.

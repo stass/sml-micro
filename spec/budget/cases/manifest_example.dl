@@ -115,14 +115,14 @@ host_reachable(service: :logger_main).
 
 # --- Message types, from the schema sections of the images -----------------
 
-message_type(id: :logger_sample, form: "Logger.sample = {at : u64, seq : u64, value : real}",
-             largest_encoding: 24).
-message_type(id: :parser_event, form: "Parser.event = {a : real, at : u64, b : real, c : real, d : real}",
-             largest_encoding: 40).
-message_type(id: :worker_job, form: "Worker.job = {at : u64, id : u64}",
-             largest_encoding: 16).
-message_type(id: :worker_order, form: "Worker.order = {a : real, b : real, c : real, d : real, e : real, id : u64}",
-             largest_encoding: 48).
+message_type(id: :logger_sample, largest_encoding: 24).
+canonical_form(type: :logger_sample, form: "{seq : u64, time : u64, value : real}").
+# Parser.event = Parsed of {a : real, b : real, c : real, d : real, time : u64}
+message_type(id: :parser_event, largest_encoding: 40).
+# {id : u64, time : u64}
+message_type(id: :worker_job, largest_encoding: 16).
+# Worker.order = Order of {a : real, b : real, c : real, d : real, e : real, id : u64}
+message_type(id: :worker_order, largest_encoding: 48).
 
 route_message(route: :sensor_samples, type: :logger_sample).
 

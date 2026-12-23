@@ -98,7 +98,7 @@ host_reachable(service: :sensor_main).
 
 # --- Message types ---------------------------------------------------------
 
-message_type(id: :sensor_event, form: "Sensor.event = {a : real, at : u64, b : real, c : real, d : real}",
-             largest_encoding: 40).
+message_type(id: :sensor_event, largest_encoding: 40).
+canonical_form(type: :sensor_event, form: "Sensor.event = Event of {a : real, b : real, c : real, d : real, time : u64}").
 
 mailbox_message(process: :sensor_main, type: :sensor_event).
