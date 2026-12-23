@@ -900,27 +900,27 @@ let rigid cx name =
 
 (* Overloads *)
 
-(* The families of types an overload may stand for: [Enumerated] is
-   [unit], [bool] and every nullary enum; [Textual] is [string]; [Binary] is
-   [bytes] and [bits]. *)
+(* The families of types an overload may stand for: [Equality_only]
+   is [unit], [bool], every nullary enum, [pid] and an abstract type that
+   admits [=]; [Textual] is [string]; [Binary] is [bytes] and [bits]. *)
 type family =
   | Signed
   | Unsigned
   | Floating
   | Character
-  | Enumerated
+  | Equality_only
   | Textual
   | Binary
 
 let all_families =
-  [ Signed; Unsigned; Floating; Character; Enumerated; Textual; Binary ]
+  [ Signed; Unsigned; Floating; Character; Equality_only; Textual; Binary ]
 
 let family_rank = function
   | Signed -> 0
   | Unsigned -> 1
   | Floating -> 2
   | Character -> 3
-  | Enumerated -> 4
+  | Equality_only -> 4
   | Textual -> 5
   | Binary -> 6
 
@@ -962,11 +962,10 @@ let demand use =
 
 (* Arithmetic over the integer and float types, [/] over the
    floats, [div] and [mod] over the integers, ordering also over [char] and
-   [string], [=] over [unit], nullary enums, [string] and the scalars other
-   than floats; a
-   region's limit and an integer literal over the integer types, a word literal over the
-   unsigned ones, a float literal over the floats; [~] as arithmetic,
-   [abs] over the signed integer types and the floats only; a bit
+   [string], [=] over [unit], nullary enums, [string], [pid] and the
+   scalars other than floats; a region's limit and an integer literal over
+   the integer types, a word literal over the unsigned ones, a float
+   literal over the floats; [~] as arithmetic, [abs] over the signed integer types and the floats only; a bit
    pattern's subject over [bytes] and [bits]. *)
 let admitted = function
   | Arithmetic -> [ Signed; Unsigned; Floating ]
@@ -974,7 +973,7 @@ let admitted = function
   | Float_division -> [ Floating ]
   | Any_integer | Integer_constant -> [ Signed; Unsigned ]
   | Ordering -> [ Signed; Unsigned; Floating; Character; Textual ]
-  | Equality -> [ Signed; Unsigned; Character; Enumerated; Textual ]
+  | Equality -> [ Signed; Unsigned; Character; Equality_only; Textual ]
   | Word_constant -> [ Unsigned ]
   | Float_constant -> [ Floating ]
   | Bit_string_subject -> [ Binary ]
@@ -1007,20 +1006,20 @@ let builtin_family = function
   | Integer (U8 | U16 | U32 | U64) -> Some Unsigned
   | Float _ -> Some Floating
   | Char -> Some Character
-  | Bool -> Some Enumerated
+  | Bool | Pid -> Some Equality_only
   | String -> Some Textual
   | Bytes | Bits -> Some Binary
-  | List | Option | Result | Ref | Array | Vector | Pid | Mailbox -> None
+  | List | Option | Result | Ref | Array | Vector | Mailbox -> None
 
 (* The family of a type that is no variable, if any overload admits it. *)
 let family_of t =
   match t with
   | Con { tycon = Builtin builtin; _ } -> builtin_family builtin
   | Con { tycon = Datatype datatype; _ } ->
-      if datatype.enum then Some Enumerated else None
+      if datatype.enum then Some Equality_only else None
   | Con { tycon = Abstract abstract; _ } ->
-      if abstract.admits_equality then Some Enumerated else None
-  | Product [] -> Some Enumerated
+      if abstract.admits_equality then Some Equality_only else None
+  | Product [] -> Some Equality_only
   | Product (_ :: _) | Arrow _ | Fields _ -> None
   | Var _ -> Internal_error.unlocated "the family of a variable"
 

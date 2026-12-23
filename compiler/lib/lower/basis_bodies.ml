@@ -81,7 +81,8 @@ let resolve basis =
       match Primitive_lowering.form primitive with
       | Body name -> Some (resolve_one declared primitive name)
       | Operation _ | Unit_equality _ | Constructor_equality _
-      | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
+      | Address_equality _ | Integer_operation _ | Negate _ | Absolute _
+      | Complement _ | Convert _
       | Convert_option _ | Fault _ | Float_sign _ | Deref | Assign | New_array
       | New_array_in | Try_new_array_in | Element_read | Element_write | Object_length | New_zeroed_array
       | New_zeroed_array_in

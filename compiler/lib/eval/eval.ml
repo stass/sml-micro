@@ -525,8 +525,7 @@ let checked_length run span length =
   charge run span length;
   length
 
-(* [=] compares the scalars typing admits it on: integers, characters,
-   nullary constructors (bool and every nullary enum) and unit. *)
+(* The constructor of a value of [bool] or of a nullary enum. *)
 let nullary_of span (value : Value.t) =
   match value with
   | Constructed { con; arg = None; _ } -> con
@@ -564,6 +563,8 @@ let equal run span (at : Primitive.equality_type) a b =
   | Equal_unit -> is_unit span a && is_unit span b
   | Equal_constructor ->
       Constructor.equal (nullary_of span a) (nullary_of span b)
+  | Equal_address ->
+      Internal_error.at span "Eval: a comparison of process addresses, which no value names"
 
 let integer_result span (result : (Exact.t, Integer_arithmetic.fault) result) =
   match result with

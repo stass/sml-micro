@@ -98,6 +98,7 @@ type equality_type =
   | Equal_string
   | Equal_unit
   | Equal_constructor
+  | Equal_address
 
 type ring = Add | Subtract | Multiply
 
@@ -133,6 +134,7 @@ type kind =
   | String_kind
   | Unit_kind
   | Enumeration_kind  (* [bool], a nullary enum *)
+  | Address_kind  (* [pid] *)
   | Other_kind
 
 (* The operation is chosen on the type the program builds, so an abstract
@@ -148,8 +150,8 @@ let kind ty =
       | Char -> Char_kind
       | String -> String_kind
       | Bool -> Enumeration_kind
-      | List | Option | Result | Ref | Array | Vector | Bytes | Bits | Pid
-      | Mailbox ->
+      | Pid -> Address_kind
+      | List | Option | Result | Ref | Array | Vector | Bytes | Bits | Mailbox ->
           Other_kind)
   | Constructed { tycon = Datatype datatype; _ } ->
       if Types.nullary_enum datatype then Enumeration_kind else Other_kind
@@ -162,29 +164,30 @@ let number ty =
   match kind ty with
   | Integer_kind integer -> Integer_number integer
   | Float_kind format -> Float_number format
-  | Char_kind | String_kind | Unit_kind | Enumeration_kind | Other_kind ->
+  | Char_kind | String_kind | Unit_kind | Enumeration_kind | Address_kind
+  | Other_kind ->
       refused ty
 
 let integer ty =
   match kind ty with
   | Integer_kind integer -> integer
   | Float_kind _ | Char_kind | String_kind | Unit_kind | Enumeration_kind
-  | Other_kind ->
+  | Address_kind | Other_kind ->
       refused ty
 
 let float_format ty =
   match kind ty with
   | Float_kind format -> format
   | Integer_kind _ | Char_kind | String_kind | Unit_kind | Enumeration_kind
-  | Other_kind ->
+  | Address_kind | Other_kind ->
       refused ty
 
 let ordered ty =
   match kind ty with
   | Char_kind -> Ordered_char
   | String_kind -> Ordered_string
-  | Integer_kind _ | Float_kind _ | Unit_kind | Enumeration_kind | Other_kind
-    ->
+  | Integer_kind _ | Float_kind _ | Unit_kind | Enumeration_kind
+  | Address_kind | Other_kind ->
       Ordered_number (number ty)
 
 let equality_type ty =
@@ -194,6 +197,7 @@ let equality_type ty =
   | String_kind -> Equal_string
   | Unit_kind -> Equal_unit
   | Enumeration_kind -> Equal_constructor
+  | Address_kind -> Equal_address
   | Float_kind _ | Other_kind -> refused ty
 
 

@@ -2,6 +2,7 @@ type form =
   | Operation of { operation : Infix.operation; at : Core_type.leaf }
   | Unit_equality of Infix.equality
   | Constructor_equality of Infix.equality
+  | Address_equality of Infix.equality
   | Integer_operation of {
       operation : Core_ir.integer_operation;
       at : Types.integer;
@@ -83,6 +84,7 @@ let operator (operator : Primitive.operator) =
   | Equality { equality; at = Equal_unit } -> Unit_equality equality
   | Equality { equality; at = Equal_constructor } ->
       Constructor_equality equality
+  | Equality { equality; at = Equal_address } -> Address_equality equality
   | Ring { at = Float_number at; _ }
   | Float_divide at
   | Ordering { at = Ordered_number (Float_number at); _ } ->

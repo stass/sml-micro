@@ -1069,7 +1069,7 @@ each test's comment names its seed).
   `None`), refused. Traps: new runtime-only type (token, handle) =
   datatype w/o constructors, as `Types.region`, else the check reads
   through it; an address type = `Types.builtin` (`Pid`; two `u32` leaves in
-  `Mono.spread_constructed`) + its leaf in `expand` (`service`, `replyTo` not
+  `Mono.spread_constructed`; `=` = `Primitive_lowering.Address_equality`) + its leaf in `expand` (`service`, `replyTo` not
   there yet). Caller = `App_messages` (lib/lower; run by Driver between Mono
   and Lower): `check mono ~limit` = every message operation the entries reach
   (`Mono.messages`), one refusal per operation + type w/ its path, else the

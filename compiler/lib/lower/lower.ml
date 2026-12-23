@@ -1686,6 +1686,24 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | [ (Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Owner | Function _); _ ]
       | [] | [ _ ] | _ :: _ :: _ :: _ ->
           Internal_error.at exp.span "a constructor equality off an enumeration")
+  | ( Address_equality equality,
+      [ left_slot; left_generation; right_slot; right_generation ] ) ->
+      (* One comparison and no branch: the words' differences, joined, are
+         zero where both words agree. *)
+      let word operation left right =
+        one_leaf cx builder name exp.span (Core_type.Integer U32)
+          (Core_ir.Integer_operation { operation; at = U32; left; right })
+      in
+      let slots = word Xor left_slot right_slot in
+      let generations = word Xor left_generation right_generation in
+      compute builder
+        (Operation
+           {
+             operation = Equality equality;
+             at = Integer U32;
+             left = word Or slots generations;
+             right = Constant (Integer { integer = U32; value = Exact.of_int 0 });
+           })
   | Integer_operation { operation; at }, [ left; right ] ->
       compute builder (Integer_operation { operation; at; left; right })
   | Negate at, [ x ] -> compute builder (negation at x)
@@ -1855,7 +1873,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
              { operation; at = bits; left = pattern; right = integer_constant bits mask })
       in
       compute builder (reinterpret ~from:(Integer bits) ~into:(Float format) masked)
-  | ( ( Operation _ | Unit_equality _ | Constructor_equality _
+  | ( ( Operation _ | Unit_equality _ | Constructor_equality _ | Address_equality _
       | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
       | Convert_option _ | Float_sign _ | Deref | Assign | New_array
       | New_array_in | Try_new_array_in | Element_read

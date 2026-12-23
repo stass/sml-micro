@@ -250,13 +250,15 @@ type ordered = Ordered_number of number | Ordered_char | Ordered_string
     texts are equal when their bytes are, [unit], whose
     one value is equal to itself, and the enumerations ([bool] and every
     nullary enum), whose values are equal when they are the same
-    constructor. *)
+    constructor; [Equal_address] is [pid], whose values are equal when they
+    name one process, the same slot in the same generation. *)
 type equality_type =
   | Equal_integer of Types.integer
   | Equal_char
   | Equal_string
   | Equal_unit
   | Equal_constructor
+  | Equal_address
 
 type ring = Add | Subtract | Multiply
 

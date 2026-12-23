@@ -129,11 +129,6 @@ let direct =
         "m.sml:3:28: type mismatch in the argument of an application: \
          expected int pid * int, found int pid * bool";
       ];
-    diagnostics "two addresses are not compared"
-      "fun same (a : int Process.pid, b) = a = b" [
-        "m.sml:3:37: `=` does not apply to process addresses, which \
-         have no comparison";
-      ];
     diagnostics "a send at build time"
       "fun f (p : int Process.pid) = Process.send (p, 1)\n\
        val sent = f (none ())\n\
@@ -332,7 +327,8 @@ let mailboxes =
     receiving "two mailboxes compared"
       "fun main () = (box () : int Process.mailbox) = box ()"
       [
-        "m.sml:4:15: `=` does not apply to mailboxes, which have no comparison";
+        "m.sml:4:15: `=` does not apply to mailboxes, which have no comparison; \
+         compare the addresses that Process.self gives";
       ];
   ]
 
@@ -693,6 +689,43 @@ let addresses_alone () =
   | Error (Refused texts) -> Alcotest.fail (String.concat "\n" texts)
   | Error (Internal text) -> Alcotest.fail text
 
+(* ---- Addresses compared ---- *)
+
+let compiles name text = diagnostics name text []
+
+let comparisons =
+  [
+    compiles "at one message type"
+      "fun main () = (none () : int Process.pid) = none ()\n\
+       andalso (none () : bits Process.pid) <> none ()";
+    compiles "in a function over every message type"
+      "fun among (who : 'a Process.pid, others) = List.exists (fn p => p = who) others\n\
+       fun main () = among (none () : int Process.pid, [])\n\
+       orelse among (none () : bytes Process.pid, [])";
+    compiles "= as a value"
+      "fun holds f = f (none () : int Process.pid, none ())\n\
+       fun main () = holds (op =) orelse holds (op <>)";
+    compiles "an eqtype that is an address"
+      "structure Peer :> sig eqtype t val find : unit -> t end =\n\
+       struct type t = int Process.pid fun find () = none () end\n\
+       fun main () = Peer.find () = Peer.find ()";
+    diagnostics "of two message types"
+      "fun main () = (none () : int Process.pid) = (none () : bool Process.pid)"
+      [
+        "m.sml:3:15: type mismatch in the argument of an application: expected \
+         int pid * int pid, found int pid * bool pid";
+      ];
+    diagnostics "an address inside a value"
+      "fun main () = SOME (none () : int Process.pid) = NONE"
+      [
+        "m.sml:3:15: `=` does not apply to a datatype with a constructor that \
+         takes an argument; compare these with a function that matches both";
+      ];
+    diagnostics "two addresses ordered"
+      "fun main () = (none () : int Process.pid) < none ()"
+      [ "m.sml:3:15: `<` does not apply to int pid" ];
+  ]
+
 let () =
   Alcotest.run "messages"
     [
@@ -700,6 +733,7 @@ let () =
       ("reach", reach);
       ("other names", aliases);
       ("mailboxes", mailboxes);
+      ("addresses compared", comparisons);
       ("settled", settled);
       ("hidden arguments", hidden_arguments);
       ( "cost",

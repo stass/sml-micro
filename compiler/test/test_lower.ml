@@ -115,6 +115,29 @@ let check_listing ?basis ~call text expected =
   | None -> ());
   Alcotest.(check string) "listing" (String.concat "\n" expected ^ "\n") actual
 
+(* Two addresses compared: the slots with each other and the generations with
+   each other, in one comparison. *)
+let addresses_compared () =
+  check_listing ~basis:true ~call:"f ()"
+    "fun other (a : int Process.pid, b) = a <> b\n\
+     fun f () = other (General.unreachable (), General.unreachable ())\n"
+    [
+      "fun main.0 () : (bool) =";
+      "  let t.3 : bool = call f.1 ()";
+      "  in (t.3)";
+      "fun f.1 () : (bool) =";
+      "  let t.4 : u32, t.5 : u32 = fault Unreachable";
+      "  let t.6 : u32, t.7 : u32 = fault Unreachable";
+      "  let t.8 : bool = call other.2 (t.4, t.5, t.6, t.7)";
+      "  in (t.8)";
+      "fun other.2 (a.9 : u32, a.10 : u32, b.11 : u32, b.12 : u32) : (bool) =";
+      "  let t.13 : u32 = xorb@u32 a.9 b.11";
+      "  let t.14 : u32 = xorb@u32 a.10 b.12";
+      "  let t.15 : u32 = orb@u32 t.13 t.14";
+      "  let t.16 : bool = ne@u32 t.15 0:u32";
+      "  in (t.16)";
+    ]
+
 (* Marks of each arrow of a curried fun: [add] used with one argument is
    the wrapper, whose closure takes the marked ref. *)
 let marks_of_a_curried_fun () =
@@ -1382,6 +1405,11 @@ let forms_carry_decided_types () =
     Primitive.(
       Overloaded
         (Operator (Equality { equality = Infix.Equal_to; at = Equal_constructor })));
+  check "= at pid"
+    Primitive_lowering.(Address_equality Infix.Equal_to)
+    Primitive.(
+      Overloaded
+        (Operator (Equality { equality = Infix.Equal_to; at = Equal_address })));
   check "<> at unit"
     Primitive_lowering.(Unit_equality Infix.Not_equal_to)
     Primitive.(
@@ -3564,6 +3592,7 @@ let () =
         [
           Alcotest.test_case "operations" `Quick operations;
           Alcotest.test_case "marks in the core program" `Quick marks_in_the_core_program;
+          Alcotest.test_case "addresses compared" `Quick addresses_compared;
           Alcotest.test_case "marks of a curried fun" `Quick marks_of_a_curried_fun;
           Alcotest.test_case "marks of a val rec member" `Quick marks_of_a_val_rec_member;
           Alcotest.test_case "marks dropped on an enumeration" `Quick

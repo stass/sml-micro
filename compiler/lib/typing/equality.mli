@@ -1,6 +1,6 @@
 (** Equality: why SMLMicro's [=] and [<>] refuse a type.  They compare two
-    values of one type that is [unit], a nullary enum or a scalar other
-    than a float, and are refused on every other type; Types decides which
+    values of one type that is [unit], a nullary enum, a scalar other than
+    a float, [string], [pid] or an abstract type that admits them, and are refused on every other type; Types decides which
     (an overload's admitted families), and this names the refusal. *)
 
 (** Why [=] is refused on a type; each names what to write instead. *)
@@ -13,7 +13,6 @@ type refused =
           identity, which is not offered *)
   | On_vector  (** a vector: [Vector.collate] *)
   | On_bit_string  (** [bytes] or [bits] *)
-  | On_pid  (** a process's address: no comparison exists *)
   | On_mailbox  (** a mailbox: no comparison exists *)
   | On_function  (** no comparison exists *)
   | On_tuple  (** compare the components *)

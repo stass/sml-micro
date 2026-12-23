@@ -21,6 +21,9 @@ type form =
           pair at the operand's leaf, an enumerated leaf that names the
           instance (a datatype's at its arguments, or [bool]), a fact of
           lowering, not of typing *)
+  | Address_equality of Infix.equality
+      (** [=] or [<>] on [pid]: whether both words of the two addresses, the
+          slot and the generation, are equal *)
   | Integer_operation of {
       operation : Core_ir.integer_operation;
       at : Types.integer;

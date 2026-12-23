@@ -1,5 +1,6 @@
 item(id: :process_address_equality, title: "Design 12 does not say whether two pids can be compared", severity: :low) {
   tag(name: :design).
+  closed(as: :done, note: "Admitted, comparing the slot and the generation, as Erlang compares pids: it only widens what is accepted. Design 12, \"Processes\", states it with its cost, four word operations.").
   body(text: """
     `=` on a `'a Process.pid` is refused with a diagnostic of its own ("process addresses, which
     have no comparison"). An Erlang programmer compares pids to tell which peer a message is

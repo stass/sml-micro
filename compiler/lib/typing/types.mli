@@ -400,8 +400,8 @@ val declare_abstract :
   tycon
 
 (** Whether [=] and [<>] admit [t]: [unit], a nullary enum, a scalar other
-    than a float, or an abstract type that admits them; never a type
-    variable. *)
+    than a float, [string], [pid], or an abstract type that admits them;
+    never a type variable. *)
 val admits_equality : t -> bool
 
 (** [with_inner_level cx f] runs [f] one let-nesting level deeper, for the
