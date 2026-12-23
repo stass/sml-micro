@@ -69,8 +69,8 @@ held-out is named so there.
 |---|---|---|
 | Calls and integers | tak towers charger+control-loop | psdes-random |
 | Objects and allocation | richards bounce list binary-trees+splay+storage boyer+knuth-bendix life twenty-four | deltablue havlak ui |
-| Arrays | fannkuch+permute mpuz+queens crypto | cml-sieve+sieve+stream-sieve |
-| Bytes and parsing | ethernet-udp+frame-decoder md5 | cbor+json inflate |
+| Arrays | fannkuch+permute mpuz+queens crypto | cml-sieve+nsieve-bits+sieve+stream-sieve |
+| Bytes and parsing | crc32+ethernet-udp+frame-decoder md5+sha1+sha256 | cbor+json inflate |
 | Floats | cd navier-stokes raytrace | mandelbrot nbody spectral-norm |
 | Processes | resource-server | pingpong+ring |
 
@@ -82,11 +82,13 @@ reads this table, the one place that holds a program's group.
 
 The families of more than one program: `binary-trees`, `splay` and `storage`
 build and drop trees; `boyer` and `knuth-bendix` rewrite terms by matching
-and substitution; `cml-sieve`, `sieve` and `stream-sieve` are the sieve of
-Eratosthenes; `fannkuch` and `permute` step through permutations in an
+and substitution; `cml-sieve`, `nsieve-bits`, `sieve` and `stream-sieve` are the
+sieve of Eratosthenes; `fannkuch` and `permute` step through permutations in an
 array; `mpuz` and `queens` search by backtracking over flags of what is
 taken; `cbor` and `json` decode nested values by recursive descent;
-`ethernet-udp` and `frame-decoder` decode checked frames; `charger` and
+`ethernet-udp` and `frame-decoder` decode checked frames, and `crc32` is
+`frame-decoder`'s check over a wider word; `md5`, `sha1` and `sha256` chain
+rounds of word operations over padded blocks of 64 bytes; `charger` and
 `control-loop` run a controller against a simulated plant from one skeleton;
 `ring` is `pingpong` with more processes.
 
@@ -117,6 +119,15 @@ added later joins its family's group. New families are drawn the same way
 among themselves and move no program already in the table: one commit adds
 their names, families and kinds, and the next draws them with that commit's
 hash as the seed.
+
+Families listed later and not drawn yet, by kind:
+
+- Arrays: aes, dot-product+fir
+- Bytes and parsing: base64
+- Floats: dft+fft, gaussian-blur, math-cordic, oscillator
+
+(`dft` and `fft` are one transform by two algorithms; an output of `fir` is
+a dot product.)
 
 The draw left the processes without a tuning family, their only one being
 held out. `resource-server` was added to give the kind a tuning family, so it
