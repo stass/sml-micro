@@ -50,7 +50,7 @@ same_refusal(const smlm_refusal_t *got, const smlm_refusal_t *want)
 /*
  * Every vector through the target gives its verdict, the vectors reach
  * every instruction rule and every rule on form, and their runs reach every
- * result of a call.
+ * result of a call but the wait of a process that others can reach.
  */
 static void
 test_corpus_is_the_vectors(smlm_unit_t *unit)
@@ -93,12 +93,13 @@ test_corpus_is_the_vectors(smlm_unit_t *unit)
 	}
 	for (i = 1; i <= SMLM_IMAGE_FORM_RULE_COUNT; i++)
 		SMLM_CHECK(unit, form[i]);
-	/* No row of the runtime's table names a descriptor. */
+	/* No image of the target has a descriptor, nor a row that names one. */
 	for (i = 1; i <= SMLM_ISA_REASON_COUNT; i++)
 		SMLM_CHECK(unit, instruction[i] !=
 		    (i == SMLM_ISA_REASON_DESCRIPTOR_OUT_OF_RANGE));
 	for (i = 1; i <= SMLM_ISA_RESULT_COUNT; i++)
-		SMLM_CHECK(unit, result[i]);
+		SMLM_CHECK(unit, result[i] !=
+		    (i == SMLM_ISA_RESULT_WAITING));
 }
 
 /*

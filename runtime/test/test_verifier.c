@@ -35,6 +35,8 @@
 #define	VECTOR_COUNT	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]))
 #define	SHAPED_PROGRAM_COUNT \
 	(sizeof(smlm_shaped_programs) / sizeof(smlm_shaped_programs[0]))
+#define	MESSAGE_VECTOR_COUNT						\
+    (sizeof(smlm_message_vectors) / sizeof(smlm_message_vectors[0]))
 #define	CONSTANT_VECTOR_COUNT \
 	(sizeof(smlm_constant_vectors) / sizeof(smlm_constant_vectors[0]))
 
@@ -80,8 +82,10 @@ verify_vector(const smlm_vector_t *v, size_t scratch_bytes,
 	    .table_bytes = v->table_bytes, .code_bytes = v->code_bytes,
 	    .shapes_bytes = v->shapes_bytes, .constants = constants_copy,
 	    .constants_bytes = v->constants_bytes, .starts = starts,
-	    .start_words = start_words };
-	map_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
+	    .start_words = start_words, .schemas = v->schemas,
+	    .schemas_bytes = v->schemas_bytes };
+	map_bytes = smlm_admission_scratch_bytes(v->code_bytes,
+	    v->schemas_bytes);
 	map = smlm_unit_alloc(map_bytes);
 	admitted = smlm_admit(v->role, &sections, map, map_bytes, &storage,
 	    &code, &refusal) == SMLM_ADMITTED;
@@ -132,9 +136,13 @@ test_vectors(smlm_unit_t *unit)
 	size_t i, judged, breached;
 
 	judged = breached = 0;
-	for (i = 0; i < VECTOR_COUNT + SHAPED_PROGRAM_COUNT; i++) {
+	for (i = 0; i < VECTOR_COUNT + SHAPED_PROGRAM_COUNT +
+	    MESSAGE_VECTOR_COUNT; i++) {
 		v = i < VECTOR_COUNT ? &smlm_vectors[i] :
-		    &smlm_shaped_programs[i - VECTOR_COUNT];
+		    i < VECTOR_COUNT + SHAPED_PROGRAM_COUNT ?
+		    &smlm_shaped_programs[i - VECTOR_COUNT] :
+		    &smlm_message_vectors[i - VECTOR_COUNT -
+		    SHAPED_PROGRAM_COUNT];
 		if (v->verdict != SMLM_VECTOR_ADMITTED)
 			continue;
 		judged++;

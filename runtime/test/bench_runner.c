@@ -341,6 +341,7 @@ run(const runner_lent_t *lent, size_t code_bytes)
 		case SMLM_ISA_RESULT_HALTED:
 			printf("halted %08lx", (unsigned long)got.value);
 			break;
+		case SMLM_ISA_RESULT_WAITING:	/* the process is alone */
 		case SMLM_ISA_RESULT_STOPPED:	/* no flag stops these calls */
 		default:
 			fprintf(stderr, TOOL ": the interpreter gave result "

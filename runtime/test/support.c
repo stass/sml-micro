@@ -103,6 +103,7 @@ smlm_same_answer(const smlm_call_t *a, const smlm_call_t *b)
 	case SMLM_ISA_RESULT_RETURNED:
 		return (a->words == b->words);
 	case SMLM_ISA_RESULT_YIELDED:
+	case SMLM_ISA_RESULT_WAITING:
 	case SMLM_ISA_RESULT_STOPPED:
 		return (true);
 	}

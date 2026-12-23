@@ -681,8 +681,6 @@ send_outcome(name: :too_large, number: 3).
 # leaves this list in the change that brings its step and the rules it relies
 # on.
 relation without_step(mnemonic: opcode).
-without_step(mnemonic: "SEND"). without_step(mnemonic: "SENDS").
-without_step(mnemonic: "RECV"). without_step(mnemonic: "RECVR").
 
 # The most bytes a message of any app encodes to: spec/image's
 # greatest_message_limit, which the test of this file holds equal.
@@ -1131,6 +1129,7 @@ forbid fault_range_not_the_faults if
 relation result(name: symbol, ready: 0..1) lone per name.
 result(name: :out_of_fuel, ready: 1).
 result(name: :yielded,     ready: 1).
+result(name: :waiting,     ready: 1).
 result(name: :halted,      ready: 0).
 result(name: :faulted,     ready: 0).
 result(name: :returned,    ready: 0).

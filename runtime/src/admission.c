@@ -44,6 +44,7 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "codec_table.h"
 #include "load.h"
 #include "schemas.h"
 #include "shape_table.h"
@@ -189,6 +190,9 @@ static smlm_image_shape_rule_t shape_breach(const smlm_code_t *code,
 static void	shape_operand_breach(smlm_isa_reason_t *least,
     const smlm_code_t *code, const smlm_decoded_t *decoded,
     uint32_t last_slot);
+static void	message_operand_breach(smlm_isa_reason_t *least,
+    const smlm_code_t *code, const smlm_decoded_t *decoded,
+    uint32_t last_slot);
 static bool	shapes_admitted(const smlm_sections_t *sections,
     smlm_code_t *code, smlm_refusal_t *refusal);
 static bool	second_pass(const smlm_code_t *code,
@@ -318,6 +322,33 @@ smlm_code_messages(const smlm_code_t *code)
 	    SMLM_IMAGE_SCHEMA_HEAD_DESCRIPTORS_OFFSET,
 	    SMLM_IMAGE_SCHEMA_HEAD_DESCRIPTORS_SIZE),
 	    .limit = code->message_limit });
+}
+
+bool
+smlm_code_message(const smlm_code_t *code, uint32_t descriptor,
+    smlm_message_figures_t *out)
+{
+	const smlm_messages_t messages = smlm_code_messages(code);
+	const uint8_t *record;
+	uint32_t largest;
+
+	if (descriptor >= messages.count)
+		return (false);
+	record = smlm_descriptor_record(&messages, descriptor);
+	largest = smlm_load_le(record +
+	    SMLM_IMAGE_MESSAGE_DESCRIPTOR_LARGEST_OFFSET,
+	    SMLM_IMAGE_MESSAGE_DESCRIPTOR_LARGEST_SIZE);
+	*out = (smlm_message_figures_t){
+		.slots = smlm_load_le(record +
+		    SMLM_IMAGE_MESSAGE_DESCRIPTOR_SLOTS_OFFSET,
+		    SMLM_IMAGE_MESSAGE_DESCRIPTOR_SLOTS_SIZE),
+		.words = smlm_load_le(record +
+		    SMLM_IMAGE_MESSAGE_DESCRIPTOR_WORDS_OFFSET,
+		    SMLM_IMAGE_MESSAGE_DESCRIPTOR_WORDS_SIZE),
+		.largest = largest < code->message_limit ? largest :
+		    code->message_limit,
+	};
+	return (true);
 }
 
 smlm_shapes_t
@@ -524,33 +555,36 @@ smlm_class_at(const smlm_sections_t *sections, uint32_t index)
 	    SMLM_IMAGE_WORD_BYTES) });
 }
 
+bool
+smlm_mailbox_fits(const smlm_class_t *c, const smlm_code_t *code)
+{
+	smlm_message_figures_t message;
+
+	if (c->mailbox == 0)
+		return (c->mailbox_bytes == 0);
+	/* The largest message is a u16, so the sum does not wrap. */
+	return (smlm_code_message(code, c->mailbox - 1, &message) &&
+	    SMLM_IMAGE_RECORD_FRAMING_BYTES +
+	    (message.largest + SMLM_IMAGE_WORD_BYTES - 1) /
+	    SMLM_IMAGE_WORD_BYTES * SMLM_IMAGE_WORD_BYTES <= c->mailbox_bytes);
+}
+
 /*
  * Whether class c breaks rule, one of those on a mailbox, once the schemas
- * are admitted: messages holds their descriptors.
+ * of code are admitted.
  */
 static bool
-mailbox_breaks(const smlm_class_t *c, const smlm_messages_t *messages,
+mailbox_breaks(const smlm_class_t *c, const smlm_code_t *code,
     smlm_image_endpoint_rule_t rule)
 {
-	const uint8_t *record;
-	uint32_t largest;
+	smlm_message_figures_t message;
 
 	if (c->mailbox == 0 ||
 	    rule == SMLM_IMAGE_ENDPOINT_RULE_ROUTE_DESCRIPTOR_UNKNOWN)
 		return (false);
-	if (c->mailbox > messages->count)
-		return (true);
 	if (rule == SMLM_IMAGE_ENDPOINT_RULE_MAILBOX_DESCRIPTOR_UNKNOWN)
-		return (false);
-	record = messages->section + SMLM_IMAGE_SCHEMA_HEAD_SIZE +
-	    (size_t)(c->mailbox - 1) * SMLM_IMAGE_MESSAGE_DESCRIPTOR_SIZE;
-	largest = smlm_load_le(record +
-	    SMLM_IMAGE_MESSAGE_DESCRIPTOR_LARGEST_OFFSET,
-	    SMLM_IMAGE_MESSAGE_DESCRIPTOR_LARGEST_SIZE);
-	/* A u16, so the sum does not wrap. */
-	return (SMLM_IMAGE_RECORD_FRAMING_BYTES +
-	    (largest + SMLM_IMAGE_WORD_BYTES - 1) / SMLM_IMAGE_WORD_BYTES *
-	    SMLM_IMAGE_WORD_BYTES > c->mailbox_bytes);
+		return (!smlm_code_message(code, c->mailbox - 1, &message));
+	return (!smlm_mailbox_fits(c, code));
 }
 
 /*
@@ -561,14 +595,13 @@ static bool
 mailboxes_admitted(const smlm_sections_t *sections, const smlm_code_t *code,
     smlm_refusal_t *refusal)
 {
-	const smlm_messages_t messages = smlm_code_messages(code);
 	uint32_t index, rule;
 	smlm_class_t c;
 
 	for (rule = 1; rule <= SMLM_IMAGE_ENDPOINT_RULE_COUNT; rule++) {
 		for (index = 0; index < sections->class_count; index++) {
 			c = smlm_class_at(sections, index);
-			if (!mailbox_breaks(&c, &messages,
+			if (!mailbox_breaks(&c, code,
 			    (smlm_image_endpoint_rule_t)rule))
 				continue;
 			*refusal = (smlm_refusal_t){
@@ -1186,6 +1219,7 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	case SMLM_ISA_TRAILING_FN:
 	case SMLM_ISA_TRAILING_SHAPE:
 	case SMLM_ISA_TRAILING_WINDOW:
+	case SMLM_ISA_TRAILING_DESCRIPTOR:
 		decoded->imm = (int32_t)smlm_code_unit_at(code->code,
 		    at + 1);
 		break;
@@ -1194,14 +1228,6 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 		    at + 1);
 		decoded->field = smlm_code_unit_at(code->code, at + 2);
 		break;
-	case SMLM_ISA_TRAILING_DESCRIPTOR:
-		/*
-		 * No rule here judges a descriptor's number or the spans it
-		 * gives, so a row that names one is not run, whatever the
-		 * table says.
-		 */
-		*rule = SMLM_ISA_REASON_UNDEFINED_OPCODE;
-		return (false);
 	case SMLM_ISA_TRAILING_S:
 		trailing = smlm_code_unit_at(code->code, at + 1);
 		decoded->imm = smlm_signed_unit(trailing);
@@ -1249,6 +1275,7 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
 		breach(&least, SMLM_ISA_REASON_FUNCTION_ID_OUT_OF_RANGE);
 
 	shape_operand_breach(&least, code, decoded, last_slot);
+	message_operand_breach(&least, code, decoded, last_slot);
 
 	/*
 	 * A window's value fills one slot or two by its width; field_breach
@@ -1382,6 +1409,52 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 	if (decoded->field + operand_span(&value) > shape.slots)
 		breach(least, SMLM_ISA_REASON_FIELD_OUTSIDE_SHAPE);
 #endif
+}
+
+/*
+ * The rules of a descriptor operand, judged against the schemas of code, which
+ * admission has checked by the time any function is judged: the number is a
+ * descriptor's (descriptor_out_of_range), and the slots of its message, which a
+ * receive follows with the words of the origin, lie in the frame
+ * (slot_out_of_frame); a message of no slot that a send reads names none, so
+ * its B is zero (unused_field_nonzero).  The slots are a byte, so the sums are
+ * exact.  The seeded fault SMLM_ADMISSION_SEED_NO_ORIGIN leaves the origin out.
+ */
+static void
+message_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
+    const smlm_decoded_t *decoded, uint32_t last_slot)
+{
+	smlm_message_figures_t message;
+
+	if (decoded->opcode.trailing != SMLM_ISA_TRAILING_DESCRIPTOR)
+		return;
+	if (!smlm_code_message(code, (uint32_t)decoded->imm, &message)) {
+		breach(least, SMLM_ISA_REASON_DESCRIPTOR_OUT_OF_RANGE);
+		return;
+	}
+	if (decoded->opcode.a == SMLM_ISA_OPERAND_MESSAGE_OUT) {
+#ifndef SMLM_ADMISSION_SEED_NO_ORIGIN
+		message.slots += SMLM_ISA_ORIGIN_WORDS;
+#endif
+		if (decoded->a + message.slots > last_slot + 1)
+			breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
+	} else if (message.slots == 0) {
+		if (decoded->b != 0)
+			breach(least, SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
+	} else if (decoded->b + message.slots > last_slot + 1) {
+		breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
+	}
+}
+
+/* Its trailing unit, the descriptor, lies in the code: decode() admitted it. */
+uint32_t
+smlm_code_send_units(const smlm_code_t *code, const smlm_operands_t *o)
+{
+	smlm_message_figures_t message = { .largest = 0 };
+
+	(void)smlm_code_message(code,
+	    smlm_code_unit_at(code->code, o->word_at + 1), &message);
+	return (smlm_message_units(message.largest));
 }
 
 /* The slots an operand of this role spans: the more it reads or writes. */

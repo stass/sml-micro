@@ -79,9 +79,9 @@ smlm_start_outcome_t smlm_process_block_start(const smlm_process_block_t *block,
 /*
  * Where the processes of an app lie in the blocks its load takes: the record
  * of its processes, the table of their slots, the words that hold a ready bit
- * for each and those that hold the slot of each service, in the NORMAL
- * block; then the blocks of each class, in the block of its memory class.
- * normal and fast are the bytes laid out so far.
+ * for each and those that hold the slot of each service, in the NORMAL block;
+ * then the blocks of each class, in the block of its memory class. normal and
+ * fast are the bytes laid out so far.
  */
 typedef struct smlm_app_layout smlm_app_layout_t;
 

@@ -697,6 +697,11 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 	e->room[SMLM_MEMORY_NORMAL - 1] -= (size_t)kept;
 	e->apps[slot].code = admitted.code;
 	e->apps[slot].peers = admitted.peers;
+	if (admitted.peers != NULL) {
+		admitted.peers->app = (uint32_t)slot;
+		admitted.peers->sched = &e->sched;
+		admitted.peers->clock = &e->clock;
+	}
 	/* The slot was empty, so its books have no process slot yet. */
 	if (!smlm_sched_give_slots(&e->sched, (uint32_t)slot, admitted.count,
 	    admitted.ready))
@@ -947,7 +952,8 @@ arm(run_t *run)
  * Its answer is checked against what the scheduler trusts and does not check
  * (scheduler.h), so that a break of that contract stops the engine instead of
  * overdrawing the books.  The only workers ever ready are the process slots
- * that smlm_start() woke, and a slot stops being ready when its process ends.
+ * that smlm_start() or a send woke, and a slot stops being ready when its
+ * process waits or ends.
  *
  * An end answers WAITING: with no cleanup, the step that ends the process is
  * its slot's last unit, and the slot keeps the call that ended it.  A call that
@@ -1014,6 +1020,11 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		if (spent == 0)
 			__builtin_trap();
 		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_YIELDED,
+		    .spent = smlm_fuel(spent) });
+	case SMLM_ISA_RESULT_WAITING:
+		if (spent == 0)
+			__builtin_trap();
+		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_WAITING,
 		    .spent = smlm_fuel(spent) });
 	case SMLM_ISA_RESULT_STOPPED:
 		if (spent == 0)

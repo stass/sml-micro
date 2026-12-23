@@ -13,16 +13,29 @@
  * word: the two lookups answer NULL for one that names no live process, and
  * nothing else turns a word into a process.  A process reaches the slots of
  * its own app alone, since these are all that its peers hold.
+ *
+ * A message goes from the slots of its sender into the ring of its receiver
+ * and from there into the slots and the object memory of the receiver, each in
+ * one step and whole or not at all, so neither process ever holds a word that
+ * names a place of the other.  Every record in a ring was written by a send
+ * that named the mailbox's own descriptor, the one a receive must name too.
+ *
+ * SMLM_PEERS_SEED_GENERATION_KEPT, SMLM_PEERS_SEED_ANY_GENERATION,
+ * SMLM_PEERS_SEED_ANY_DESCRIPTOR, SMLM_PEERS_SEED_NO_WAKE and
+ * SMLM_PEERS_SEED_PUBLISHED_EARLY plant a fault that the tests must catch.
  */
 
 #ifndef SMLM_PEERS_H
 #define SMLM_PEERS_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "interp.h"
 #include "mailbox.h"
+#include "object.h"
+#include "scheduler.h"
 
 /*
  * The mailbox of a process whose class has one: its ring, and the number of
@@ -57,13 +70,17 @@ static_assert(SMLM_IMAGE_FIRST_GENERATION == 0,
 
 /*
  * The slots of an app, those without a process included, and the slot of each
- * of its services.
+ * of its services; and what the engine sets once the app is loaded: the app's
+ * number, the scheduler that wakes a receiver and the engine's clock.
  */
 struct smlm_peers {
 	smlm_process_slot_t	*slots;
 	const uint32_t		*services;
 	uint32_t		 slot_count;
 	uint32_t		 service_count;
+	uint32_t		 app;
+	smlm_sched_t		*sched;
+	const uint64_t		*clock;
 };
 
 /* The slot whose live process has the address, or NULL. */
@@ -75,7 +92,13 @@ smlm_peer_at(const smlm_peers_t *peers, uint32_t slot, uint32_t generation)
 	if (peers == NULL || slot >= peers->slot_count)
 		return (NULL);
 	s = &peers->slots[slot];
+#ifndef SMLM_PEERS_SEED_ANY_GENERATION
 	return (s->process != NULL && s->generation == generation ? s : NULL);
+#else
+	/* Seeded fault: an address reaches whatever process the slot has. */
+	(void)generation;
+	return (s->process != NULL ? s : NULL);
+#endif
 }
 
 /* The slot of the live process of the service, or NULL. */
@@ -106,5 +129,74 @@ smlm_process_slot_end(smlm_process_slot_t *s, smlm_call_t end)
 	if (s->inbox != NULL)
 		smlm_mailbox_clear(&s->inbox->mailbox);
 }
+
+/*
+ * Writes to the two words at to the address of the process in slot slot, zeros
+ * for one that is alone.
+ */
+void	smlm_peers_self(const smlm_peers_t *peers, uint32_t slot,
+    uint32_t *to);
+
+/*
+ * Writes to the three words at to 1 and the address of the live process of the
+ * service, or zeros.
+ */
+void	smlm_peers_whereis(const smlm_peers_t *peers,
+    uint32_t service, uint32_t *to);
+
+/*
+ * Sends the message in the slots at message to the process of slot to, or to
+ * none where it is NULL, and wakes that process.  The first of these decides:
+ * to is NULL (closed); the process has no mailbox of the descriptor, or the
+ * value fails a check of the walk; the encoding passes the message limit (too
+ * large); the ring has no room (full); sent.  Returns false for the second, the
+ * fault BadMessage, and otherwise true with the smlm_isa_send_outcome_t in
+ * *outcome, which may be a slot of the message.  Anything but sent changes
+ * nothing of the receiver.
+ */
+[[nodiscard]] bool	smlm_peers_send(const smlm_peers_t *peers,
+    const smlm_process_slot_t *to, const smlm_objects_t *objects,
+    uint32_t descriptor, const uint32_t *message, uint32_t *outcome);
+
+/*
+ * Whether a receive of the process in slot slot that names the descriptor would
+ * find a message at the head of its ring, and then its bytes.  False for a
+ * process that is alone, whose peers are NULL.
+ */
+bool		smlm_peers_pending(const smlm_peers_t *peers, uint32_t slot,
+    uint32_t descriptor, uint32_t *bytes);
+
+/* Where a receive puts the objects of a message. */
+typedef enum smlm_receive_space {
+	SMLM_RECEIVE_HEAP = 1,
+	SMLM_RECEIVE_REGION,
+	/* A receive into a region while none is open. */
+	SMLM_RECEIVE_NO_REGION,
+} smlm_receive_space_t;
+
+/* What a receive made of the ring, in the order of the tests. */
+typedef enum smlm_receipt {
+	/* The mailbox is not of the descriptor, or there is none. */
+	SMLM_RECEIPT_BAD_MESSAGE = 1,
+	/* The ring is empty. */
+	SMLM_RECEIPT_WAITING,
+	/* A build is open where the objects of a message would go. */
+	SMLM_RECEIPT_BUILD_OPEN,
+	/* The words of the largest message are not free, or no region is open. */
+	SMLM_RECEIPT_NO_ROOM,
+	/* The message and its origin are in the slots, and its record is gone. */
+	SMLM_RECEIPT_TAKEN,
+} smlm_receipt_t;
+
+/*
+ * Takes the message at the head of the ring of the process in slot slot into
+ * the slots at to, and after it the words of its origin.  Whatever else it
+ * answers, it has written no slot and left the record in the ring, but for a
+ * record that no send wrote, which is BAD_MESSAGE after some slots are written
+ * and must end the process.
+ */
+[[nodiscard]] smlm_receipt_t	smlm_peers_receive(const smlm_peers_t *peers,
+    uint32_t slot, smlm_objects_t *objects, smlm_receive_space_t space,
+    uint32_t descriptor, uint32_t *to);
 
 #endif /* !SMLM_PEERS_H */

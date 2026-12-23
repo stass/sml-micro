@@ -74,7 +74,8 @@ struct smlm_process_storage {
  * it is used only while the process's storage lives),
  * or NULL, under which no reference names an object; and the app's processes
  * with the number of the process's own slot among them, or NULL for a process
- * that is alone: no address names it, and no word it holds names another.
+ * that is alone: no address names it, and no word it holds names another.  One
+ * without object memory is alone whatever it is given.
  * The object memory is the process's alone, as its stack is, from a
  * successful start until the caller discards the process.  None of what
  * the request names lies in the storage or the stack it lends.
@@ -125,7 +126,7 @@ struct smlm_start_outcome {
  * quantum.  The result's payload is the fuel the pending step needs, more
  * than the fuel left, for out of fuel; the value of the HALT's slot for
  * halted; the fault for faulted; the count of words for returned; and
- * nothing for yielded and for stopped.
+ * nothing for yielded, for waiting and for stopped.
  */
 typedef struct smlm_call smlm_call_t;
 
@@ -166,7 +167,8 @@ smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
  * runs only if the cost fits the fuel left.  The call returns when the
  * pending step does not fit (out of fuel; the process is as the last
  * committed step left it), when a poll finds the stop flag set (stopped;
- * the process likewise), after a YIELD (yielded; the PC past it), at a
+ * the process likewise), after a YIELD (yielded; the PC past it), at a receive
+ * that finds no message (waiting; the process as the step found it), at a
  * HALT (halted; the process ends with the PC at the HALT), at a RET in the
  * entry frame (returned; the PC at the RET) or at a step that
  * cannot commit (faulted; the step is paid for, the process ends with the

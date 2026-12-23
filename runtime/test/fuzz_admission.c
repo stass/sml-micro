@@ -621,6 +621,7 @@ check_call(const smlm_code_t *code, const bool *starts,
 		break;
 	case SMLM_ISA_RESULT_OUT_OF_FUEL:
 	case SMLM_ISA_RESULT_YIELDED:
+	case SMLM_ISA_RESULT_WAITING:
 	case SMLM_ISA_RESULT_STOPPED:
 		want = SMLM_ISA_STATUS_READY;
 		break;

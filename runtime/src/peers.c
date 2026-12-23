@@ -1,0 +1,182 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * A message from one process of an app to another: peers.h.
+ */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "admission.h"
+#include "codec.h"
+#include "mailbox.h"
+#include "message_decode.h"
+#include "object.h"
+#include "peers.h"
+#include "scheduler.h"
+#include "smlm_image.h"
+#include "smlm_isa.h"
+
+static_assert(SMLM_ISA_ORIGIN_WORDS == 3, "the origin is three words");
+
+static smlm_inbox_t	*inbox_of(const smlm_process_slot_t *s,
+    uint32_t descriptor);
+
+void
+smlm_peers_self(const smlm_peers_t *peers, uint32_t slot, uint32_t *to)
+{
+	to[0] = peers != NULL ? slot : 0;
+	to[1] = peers != NULL ? peers->slots[slot].generation : 0;
+}
+
+void
+smlm_peers_whereis(const smlm_peers_t *peers, uint32_t service, uint32_t *to)
+{
+	const smlm_process_slot_t *s = smlm_peer_of_service(peers, service);
+
+	to[0] = s != NULL;
+	to[1] = s != NULL ? (uint32_t)(s - peers->slots) : 0;
+	to[2] = s != NULL ? s->generation : 0;
+}
+
+bool
+smlm_peers_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
+    const smlm_objects_t *objects, uint32_t descriptor,
+    const uint32_t *message, uint32_t *outcome)
+{
+	smlm_mailbox_place_t place;
+	smlm_inbox_t *inbox;
+	smlm_sized_t sized;
+
+	if (to == NULL) {
+		*outcome = SMLM_ISA_SEND_OUTCOME_CLOSED;
+		return (true);
+	}
+	inbox = inbox_of(to, descriptor);
+	if (inbox == NULL)
+		return (false);
+	/* Both processes are of one app, so the one limit is the app's. */
+	switch (smlm_message_size(objects, descriptor, message,
+	    SMLM_IMAGE_GREATEST_MESSAGE_LIMIT, &sized)) {
+	case SMLM_SIZED:
+		break;
+	case SMLM_SIZING_BAD_MESSAGE:
+		return (false);
+	case SMLM_SIZING_TOO_LARGE:
+		*outcome = SMLM_ISA_SEND_OUTCOME_TOO_LARGE;
+		return (true);
+	}
+	if (!smlm_mailbox_offer(&inbox->mailbox, sized.bytes, &place)) {
+		*outcome = SMLM_ISA_SEND_OUTCOME_FULL;
+		return (true);
+	}
+#ifdef SMLM_PEERS_SEED_PUBLISHED_EARLY
+	/* Seeded fault: the record is published without its last byte. */
+	if (sized.bytes > 0)
+		sized.bytes--;
+	(void)smlm_message_encode(&sized, place.first, place.first_bytes,
+	    place.second);
+#else
+	/* Not reached: no step runs between the walk and the encoder. */
+	if (!smlm_message_encode(&sized, place.first, place.first_bytes,
+	    place.second))
+		__builtin_trap();
+#endif
+	smlm_mailbox_publish(&inbox->mailbox, &place, (uint16_t)peers->app,
+	    *peers->clock);
+#ifndef SMLM_PEERS_SEED_NO_WAKE
+	/* Seeded fault: without this, a process that waits never runs again. */
+	(void)smlm_sched_wake(peers->sched, peers->app,
+	    (uint32_t)(to - peers->slots));
+#endif
+	*outcome = SMLM_ISA_SEND_OUTCOME_SENT;
+	return (true);
+}
+
+bool
+smlm_peers_pending(const smlm_peers_t *peers, uint32_t slot,
+    uint32_t descriptor, uint32_t *bytes)
+{
+	const smlm_inbox_t *inbox = peers == NULL ? NULL :
+	    inbox_of(&peers->slots[slot], descriptor);
+	smlm_mailbox_head_t head;
+
+	if (inbox == NULL || smlm_mailbox_head(&inbox->mailbox, &head) !=
+	    SMLM_MAILBOX_MESSAGE)
+		return (false);
+	*bytes = head.record.bytes;
+	return (true);
+}
+
+smlm_receipt_t
+smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
+    smlm_objects_t *objects, smlm_receive_space_t space, uint32_t descriptor,
+    uint32_t *to)
+{
+	smlm_inbox_t *inbox = peers == NULL ? NULL :
+	    inbox_of(&peers->slots[slot], descriptor);
+	smlm_message_figures_t figures;
+	smlm_mailbox_head_t head;
+
+	if (inbox == NULL || !smlm_code_message(smlm_objects_code(objects),
+	    descriptor, &figures))
+		return (SMLM_RECEIPT_BAD_MESSAGE);
+	switch (smlm_mailbox_head(&inbox->mailbox, &head)) {
+	case SMLM_MAILBOX_EMPTY:
+		return (SMLM_RECEIPT_WAITING);
+	case SMLM_MAILBOX_MESSAGE:
+		break;
+	case SMLM_MAILBOX_MARKER:
+		/* Not reached: no mailbox has room for a marker. */
+		__builtin_trap();
+	}
+	if (figures.words > 0 && smlm_build_open(objects))
+		return (SMLM_RECEIPT_BUILD_OPEN);
+	/* The room of the scratch does not show whether a region is open. */
+	if (space == SMLM_RECEIVE_NO_REGION)
+		return (SMLM_RECEIPT_NO_ROOM);
+	switch (smlm_message_decode(objects, space == SMLM_RECEIVE_HEAP ?
+	    SMLM_SPACE_HEAP : SMLM_SPACE_SCRATCH, descriptor, &head.record,
+	    to)) {
+	case SMLM_DECODED:
+		break;
+	case SMLM_DECODING_BUSY:
+		return (SMLM_RECEIPT_BUILD_OPEN);
+	case SMLM_DECODING_NO_ROOM:
+		return (SMLM_RECEIPT_NO_ROOM);
+	case SMLM_DECODING_BAD_RECORD:
+		/*
+		 * Not reached: no send writes such a record.  The fault ends
+		 * the process, whose slots nothing may read any more.
+		 */
+		return (SMLM_RECEIPT_BAD_MESSAGE);
+	}
+	/* The origin of a message of the app's own: the app, and no route. */
+	to[figures.slots] = 0;
+	to[figures.slots + 1] = head.sender;
+	to[figures.slots + 2] = 0;
+	smlm_mailbox_remove(&inbox->mailbox);
+	return (SMLM_RECEIPT_TAKEN);
+}
+
+/*
+ * The mailbox of the process in s, or NULL where it has none or its records do
+ * not follow descriptor, a number of the app's own image.
+ */
+static smlm_inbox_t *
+inbox_of(const smlm_process_slot_t *s, uint32_t descriptor)
+{
+#ifndef SMLM_PEERS_SEED_ANY_DESCRIPTOR
+	return (s->inbox != NULL && s->inbox->descriptor == descriptor ?
+	    s->inbox : NULL);
+#else
+	/* Seeded fault: a value is walked by a table not the mailbox's. */
+	(void)descriptor;
+	return (s->inbox);
+#endif
+}

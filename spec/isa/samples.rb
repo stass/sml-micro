@@ -26,10 +26,9 @@ module IsaSamples
     widths window yield zero_view
   ].freeze
 
-  # The program cases with rows that the interpreter has no step for
-  # (isa.dl, without_step): the runtime's admission refuses each as an
-  # undefined opcode, so no vector of it is made from them.
-  STEPLESS_CASES = %w[messages].freeze
+  # The cases whose programs name message descriptors: the runtime judges them
+  # with a schema section, so their vectors are a list of their own.
+  DESCRIPTOR_CASES = %w[messages].freeze
 
   # The refused forms of a program of the case messages, whose functions are
   # numbered as in the case: the edits, by what each breaks.
@@ -47,7 +46,8 @@ module IsaSamples
     receive_b_nonzero: [[:recode, 0, 0x6201, 1]],
     receive_descriptor_unknown: [[:recode, 1, 0xFFFF, 1]],
     receive_nine_past_frame: [[:recode, 1, 0x6250, 2]],
-    receive_no_slot_past_frame: [[:recode, 1, 0x62E0, 2], [:recode, 2, 2, 2]]
+    receive_no_slot_past_frame: [[:recode, 1, 0x62E0, 2], [:recode, 2, 2, 2]],
+    receive_reservation_short: [[:recode, 1, 17, 3]]
   }.freeze
 
   # The refused forms of a program of the case branch_operands, one program

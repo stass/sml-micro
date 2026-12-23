@@ -242,7 +242,7 @@ class TestIsa < Minitest::Test
                     unreachable bad_message],
                  m.rows(:fault).sort_by(&:number).map(&:name)
     assert_equal (1..11).to_a, m.rows(:fault).map(&:number).sort
-    assert_equal({ out_of_fuel: 1, yielded: 1, halted: 0, faulted: 0, returned: 0, stopped: 1 },
+    assert_equal({ out_of_fuel: 1, yielded: 1, waiting: 1, halted: 0, faulted: 0, returned: 0, stopped: 1 },
                  m.rows(:result).to_h { [_1.name, _1.ready] })
     assert_equal({ ready: 1, halted: 0, faulted: 0, returned: 0 }, m.rows(:status).to_h { [_1.name, _1.ready] })
   end
@@ -1164,7 +1164,7 @@ class TestIsa < Minitest::Test
   # A reservation a word short of the descriptor's largest message is admitted
   # and refused by the balance.
   def test_receive_takes_its_reservation
-    short = IsaSamples.apply(IsaSamples.database("messages"), :messages, :recode, 1, 17, 3).check!
+    short = sample(:receive_reservation_short).check!
     assert_equal [], refusals(short, :messages)
     assert_equal [[3, 21, :allocation_exceeds_reservation]], verifier_breaches(short, :messages)
   end

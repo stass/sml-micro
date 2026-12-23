@@ -60,6 +60,7 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "codec.h"
 #include "defs.h"
 #include "fuel_window.h"
 #include "interp.h"
@@ -106,7 +107,7 @@ _Static_assert(_Alignof(smlm_process_t) <= _Alignof(smlm_process_storage_t),
  * What a step tells the dispatch: go on to the step at the PC, go on to the
  * cold leg of the same step (cold_step()), draw a new window (the window does
  * not hold the price of the step at the PC, which has not run: draw()), or end
- * the call out of fuel, stopped, yielded, or at the end of the process.  Only
+ * the call out of fuel, stopped, yielded, waiting, or at the process's end.  Only
  * draw() answers out of fuel and stopped.
  */
 typedef enum smlm_step_next {
@@ -116,6 +117,7 @@ typedef enum smlm_step_next {
 	SMLM_STEP_OUT_OF_FUEL,
 	SMLM_STEP_STOPPED,
 	SMLM_STEP_YIELDED,
+	SMLM_STEP_WAITING,
 	SMLM_STEP_ENDED,
 } smlm_step_next_t;
 
@@ -243,10 +245,11 @@ write_back(smlm_home_t *home, const smlm_hot_t *r, smlm_step_next_t next)
 /*
  * The meaning of one instruction, meaning_<mnemonic>() below: what a step of
  * it does once paid for.  *o holds the operands that take_step() read at the
- * PC, and end is the PC just past the instruction.  It answers one of three
+ * PC, and end is the PC just past the instruction.  It answers one of four
  * things: SMLM_STEP_GO_ON when it commits and goes on, having moved the PC
  * itself if the step does (moves_to_next()); SMLM_STEP_YIELDED when it yields,
- * the PC moved; SMLM_STEP_ENDED when it ends the process, with the PC left at
+ * the PC moved; SMLM_STEP_WAITING when it waits, the PC at the instruction;
+ * SMLM_STEP_ENDED when it ends the process, with the PC left at
  * the instruction.  Never SMLM_STEP_DRAW, which only charge() decides.  The
  * meaning of LDF and of STF may also answer SMLM_STEP_COLD, having done
  * nothing, for the words its inline path does not reach; its cold leg,
@@ -3176,18 +3179,18 @@ meaning_frin64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 /*
- * SELF A: the pair from A becomes the address of the process, zeros where it
- * is alone.
+ * The steps that reach another process.  What each does is a function of its
+ * own, never inlined and handed no hot state, so that the one function of the
+ * switch and goto strategies keeps its registers for the common steps.
  */
+
+/* SELF A: the pair from A becomes the address of the process. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_self(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	const smlm_process_t *process = r->call->process;
-	const smlm_peers_t *peers = process->peers;
 
-	r->slots[o->a] = process->slot;
-	r->slots[o->a + 1] =
-	    peers != NULL ? peers->slots[process->slot].generation : 0;
+	smlm_peers_self(process->peers, process->slot, &r->slots[o->a]);
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -3199,14 +3202,137 @@ meaning_self(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 meaning_whereis(smlm_hot_t *r, const smlm_operands_t *o,
     uint32_t end SMLM_UNUSED)
 {
-	const smlm_peers_t *peers = r->call->process->peers;
-	const smlm_process_slot_t *s = smlm_peer_of_service(peers,
-	    r->slots[o->b]);
-
-	r->slots[o->a] = s != NULL;
-	r->slots[o->a + 1] = s != NULL ? (uint32_t)(s - peers->slots) : 0;
-	r->slots[o->a + 2] = s != NULL ? s->generation : 0;
+	smlm_peers_whereis(r->call->process->peers, r->slots[o->b],
+	    &r->slots[o->a]);
 	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * A send of the message at message to the service that *a names, or to the
+ * process whose address the two words at a hold, with its outcome in *a.
+ * False is the fault BadMessage.
+ */
+[[gnu::noinline]] static bool
+send_from(const smlm_process_t *process, bool service, uint32_t descriptor,
+    const uint32_t *message, uint32_t *a)
+{
+	const smlm_peers_t *peers = process->peers;
+
+	return (smlm_peers_send(peers, service ?
+	    smlm_peer_of_service(peers, a[0]) : smlm_peer_at(peers, a[0], a[1]),
+	    process->objects, descriptor, message, a));
+}
+
+/* SEND A,B,d: A becomes the outcome of a send to the address in A and A + 1. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_send(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	if (!send_from(r->call->process, false, trailing(r, o),
+	    &r->slots[o->b], &r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BAD_MESSAGE));
+	return (SMLM_STEP_GO_ON);
+}
+
+/* SENDS A,B,d: A becomes the outcome of a send to the service that A names. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_sends(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	if (!send_from(r->call->process, true, trailing(r, o),
+	    &r->slots[o->b], &r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BAD_MESSAGE));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * A receive into the heap, or into the innermost region, of the message and its
+ * origin to the slots at to: SMLM_STEP_GO_ON when it took one,
+ * SMLM_STEP_WAITING when there is none, or SMLM_STEP_ENDED with the fault in
+ * *refused.
+ */
+[[gnu::noinline]] static smlm_step_next_t
+receive_to(const smlm_process_t *process, bool region, uint32_t descriptor,
+    uint32_t *to, smlm_isa_fault_t *refused)
+{
+	smlm_receive_space_t space = SMLM_RECEIVE_HEAP;
+
+	if (region)
+		space = smlm_region_depth(process->regions) > 0 ?
+		    SMLM_RECEIVE_REGION : SMLM_RECEIVE_NO_REGION;
+	switch (smlm_peers_receive(process->peers, process->slot,
+	    process->objects, space, descriptor, to)) {
+	case SMLM_RECEIPT_TAKEN:
+		return (SMLM_STEP_GO_ON);
+	case SMLM_RECEIPT_WAITING:
+		return (SMLM_STEP_WAITING);
+	case SMLM_RECEIPT_BAD_MESSAGE:
+		*refused = SMLM_ISA_FAULT_BAD_MESSAGE;
+		break;
+	case SMLM_RECEIPT_BUILD_OPEN:
+		*refused = SMLM_ISA_FAULT_BOUNDS;
+		break;
+	case SMLM_RECEIPT_NO_ROOM:
+		*refused = region ? SMLM_ISA_FAULT_REGION_LIMIT :
+		    SMLM_ISA_FAULT_HEAP_LIMIT;
+		break;
+	}
+	return (SMLM_STEP_ENDED);
+}
+
+/*
+ * RECV and RECVR.  One that waits leaves the PC at the instruction, which runs
+ * again from its first test once a send has made the process ready.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+receive_step(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end, bool region)
+{
+	smlm_isa_fault_t refused = SMLM_ISA_FAULT_BAD_MESSAGE;
+	smlm_step_next_t next;
+
+	next = receive_to(r->call->process, region, trailing(r, o),
+	    &r->slots[o->a], &refused);
+	if (next == SMLM_STEP_ENDED)
+		return (fault(r, refused));
+	if (next == SMLM_STEP_GO_ON)
+		r->pc = end;
+	return (next);
+}
+
+/* RECV A,d: the slots from A become the next message and its origin. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_recv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	return (receive_step(r, o, end, false));
+}
+
+/* RECVR A,d: RECV with the objects of the message in the innermost region. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_recvr(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	return (receive_step(r, o, end, true));
+}
+
+/*
+ * The price of the next step of a receive whose row costs cost: that and the
+ * units of the message at the head of the ring, or the least where the step
+ * will find none or will not read it.
+ */
+[[gnu::noinline]] static uint32_t
+record_price(const smlm_process_t *process, uint32_t cost, uint32_t descriptor)
+{
+	uint32_t bytes;
+
+	return (smlm_peers_pending(process->peers, process->slot, descriptor,
+	    &bytes) ? cost + smlm_message_units(bytes) : 1);
+}
+
+/* Whether op is priced by the record that it takes; folds as collects_at(). */
+static inline bool
+takes_record(smlm_isa_opcode_t op)
+{
+	smlm_isa_opcode_info_t info = { .pricing = SMLM_ISA_PRICING_TABLE };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+	return (info.pricing == SMLM_ISA_PRICING_RECORD);
 }
 
 /*
@@ -3254,8 +3380,10 @@ phase_price(const smlm_hot_t *r, smlm_isa_opcode_t op, uint32_t *fuel)
 
 /*
  * The price of the next step, of op at the PC with operands *o: that of the
- * phase of a pending collection (phase_price()), otherwise smlm_price() of
- * op, its operands and the admitted shape table.
+ * phase of a pending collection (phase_price()), that of the record a receive
+ * takes (record_price()), otherwise smlm_price() of op, its operands and the
+ * admitted tables.  The seeded fault SMLM_STEPS_SEED_SEND_BY_CONTENT prices a
+ * send by the message in its slots.
  */
 [[gnu::always_inline]] static inline uint32_t
 step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
@@ -3265,6 +3393,23 @@ step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
 
 	if (phase_price(r, op, &fuel))
 		return (fuel);
+	if (takes_record(op))
+		return (record_price(r->call->process, smlm_row_cost(op),
+		    trailing(r, o)));
+#ifdef SMLM_STEPS_SEED_SEND_BY_CONTENT
+	{
+		smlm_isa_opcode_info_t info = { .cost = 0 };
+		smlm_sized_t sized;
+
+		(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+		if (info.pricing == SMLM_ISA_PRICING_MESSAGE &&
+		    r->call->objects != NULL &&
+		    smlm_message_size(r->call->objects, trailing(r, o),
+		    &r->slots[o->b], UINT32_MAX, &sized) == SMLM_SIZED)
+			return ((uint32_t)info.cost +
+			    smlm_message_units(sized.bytes));
+	}
+#endif
 	return (smlm_price(r->call->process->code, op, o));
 }
 

@@ -1,0 +1,11 @@
+item(id: :messaging_steps_tests_left, title: "Tests of the messaging steps still owed", severity: :medium) {
+  body(text: """
+    (1) Counting tests of a send and a receive: each byte copied once, no allocation by a send, one
+    pass of the table each. (2) A stop after every step of an exchange, by the port's poll; grants
+    of 1 to 60 and single-step mode return at every step now. (3) The corpus of fuzz_admission lacks
+    smlm_message_vectors, and its harness passes no schema section and starts no process with
+    peers, so no fuzz input has a descriptor row admitted or reaches a send or a receive with
+    hostile slots. (4) A send while its receiver collects runs only where every collection point
+    collects (test_messages_collects).
+  """).
+}

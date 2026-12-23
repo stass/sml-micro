@@ -39,8 +39,8 @@ module Gen
     # finds in it: [pc, window, bits] for each window of a map that holds a
     # slot, from spec/image's root_map_slot.
     Vector = Data.define(:name, :role, :table, :code, :verdict, :shapes, :verifier, :constants, :starts,
-                         :root_maps, :maps) do
-      def initialize(shapes: [], verifier: nil, constants: [], starts: [], root_maps: [], maps: [], **rest) = super
+                         :root_maps, :maps, :schemas) do
+      def initialize(shapes: [], verifier: nil, constants: [], starts: [], root_maps: [], maps: [], schemas: [], **rest) = super
     end
 
     # One process: name, the name of its program's vector, its entry
@@ -155,8 +155,8 @@ module Gen
       end
     end
 
-    def isa_cases
-      IsaSamples::PROGRAM_CASES.flat_map do |file|
+    def isa_cases(files = IsaSamples::PROGRAM_CASES)
+      files.flat_map do |file|
         model = case_model(file)
         model.rows(:program).map { isa_vector("isa/#{file}/#{_1.id}", model, _1.id) }
       end
@@ -165,12 +165,46 @@ module Gen
     # The model of a program case, checked once for both kinds of vector.
     def case_model(file) = (@case_models ||= {})[file] ||= IsaSamples.database(file).check!
 
-    def isa_samples
-      run = IsaSamples::SAMPLES.reject { |_, (file, *)| IsaSamples::STEPLESS_CASES.include?(file) }
-      run.keys.map do |name|
+    def isa_samples = sample_vectors(IsaSamples::SAMPLES.reject { |_, (file, *)| IsaSamples::DESCRIPTOR_CASES.include?(file) })
+
+    def sample_vectors(samples)
+      samples.keys.map do |name|
         database, prog = IsaSamples.sample(name)
         isa_vector("isa/sample/#{name}", database.check!, prog)
       end
+    end
+
+    # The programs of the cases that name message descriptors and the samples
+    # derived from them, each with the schema section of its descriptors.
+    def message_programs
+      samples = IsaSamples::SAMPLES.select { |_, (file, *)| IsaSamples::DESCRIPTOR_CASES.include?(file) }
+      isa_cases(IsaSamples::DESCRIPTOR_CASES) + sample_vectors(samples)
+    end
+
+    # The schema section that states a program's descriptors: a type of the
+    # figures of each, a byte string where a decode creates words and else as
+    # many u32 as it has slots.
+    #
+    # BYTE_STRING is the objects of a byte string and the fewest and the most
+    # bytes that one encodes to, whatever the message limit: admission derives
+    # them again and refuses a section that states others.
+    BYTE_STRING = [1, 4, 508].freeze
+
+    def isa_schemas(model, prog)
+      rows = model.rows(:descriptor, prog:).sort_by(&:number)
+      return [] if rows.empty?
+
+      image = ImageSamples.program.database.check!
+      leaf = ->(name) { image.fetch(:run_kind, name: :leaf).id | (image.fetch(:table_leaf, name:).id << 16) }
+      tables = rows.map { _1.words.zero? ? [leaf.(:u32)] * _1.slots : [leaf.(:bytes)] }
+      at = 1 + (3 * rows.size)
+      heads = rows.zip(tables).flat_map do |row, table|
+        objects, smallest, largest = row.words.zero? ? [0, row.largest, row.largest] : BYTE_STRING
+        head = [at, row.slots | (objects << 8) | (row.words << 16), smallest | (largest << 16)]
+        at += table.size
+        head
+      end
+      [rows.size, *heads, *tables.flatten].flat_map { le(_1, 4) }
     end
 
     # spec/isa states a program's functions by entry and last slot;
@@ -184,7 +218,7 @@ module Gen
       verdict = isa_verdict(model, prog)
       constants, starts = isa_constants(model, prog)
       Vector.new(name:, role: model.fetch(:program, id: prog).role, table:, code:,
-                 shapes: isa_shapes(name, model, prog), verdict:, constants:,
+                 shapes: isa_shapes(name, model, prog), schemas: isa_schemas(model, prog), verdict:, constants:,
                  starts: verdict.first == :admitted ? starts : [],
                  verifier: verdict.first == :admitted ? verifier_verdict(model, prog) : nil)
     end
@@ -451,7 +485,7 @@ module Gen
 
     def render(vectors, processes, starts, schedules)
       { "smlm_admission_vectors.h" => render_admission(vectors, shaped_programs, image_shapes, image_constants,
-                                                         image_root_maps),
+                                                         image_root_maps, message_programs),
         "smlm_process_vectors.h" => render_processes(vectors, processes, starts, schedules) }
     end
 
@@ -460,8 +494,8 @@ module Gen
     # shape table, which the admission, verifier and smlm-verify tests and
     # the admission fuzz target read, and the samples of spec/image's shape
     # rules, which the admission test and the shape fuzz target read.
-    def render_admission(vectors, shaped, shape_vectors, constant_vectors, root_map_vectors)
-      all = vectors + shaped + shape_vectors + constant_vectors + root_map_vectors
+    def render_admission(vectors, shaped, shape_vectors, constant_vectors, root_map_vectors, message_vectors)
+      all = vectors + shaped + shape_vectors + constant_vectors + root_map_vectors + message_vectors
       arrays = all.each_with_index.flat_map { |v, i| arrays(v, i) }
       rows = vectors.each_with_index.map { |v, i| row(v, i) }
       shaped_rows = shaped.each_with_index.map { |v, i| row(v, vectors.size + i) }
@@ -469,6 +503,7 @@ module Gen
       constant_rows = constant_vectors.each_with_index.map { |v, i| row(v, vectors.size + shaped.size + shape_vectors.size + i) }
       before = vectors.size + shaped.size + shape_vectors.size + constant_vectors.size
       root_map_rows = root_map_vectors.each_with_index.map { |v, i| row(v, before + i) }
+      message_rows = message_vectors.each_with_index.map { |v, i| row(v, before + root_map_vectors.size + i) }
       <<~C
         /*
          * SPDX-License-Identifier: BSD-2-Clause
@@ -537,6 +572,9 @@ module Gen
         \tsize_t\t\t\t\t start_count;
         \tconst uint8_t\t\t\t*root_maps;
         \tsize_t\t\t\t\t root_maps_bytes;
+        \t/* The schema section, NULL when the program names no descriptor. */
+        \tconst uint8_t\t\t\t*schemas;
+        \tsize_t\t\t\t\t schemas_bytes;
         \t/* Admitted root maps: every window of a map that holds a slot. */
         \tconst smlm_vector_map_t\t\t*maps;
         \tsize_t\t\t\t\t map_count;
@@ -574,6 +612,10 @@ module Gen
 
         static const smlm_vector_t smlm_root_map_vectors[] = {
         #{root_map_rows.join}};
+
+        /* The programs that name message descriptors, each with its schemas. */
+        static const smlm_vector_t smlm_message_vectors[] = {
+        #{message_rows.join}};
 
         #endif /* !SMLM_ADMISSION_VECTORS_H */
       C
@@ -779,6 +821,7 @@ module Gen
       out << bytes_array("shapes", index, vector.shapes) unless vector.shapes.empty?
       out << bytes_array("constants", index, vector.constants) unless vector.constants.empty?
       out << bytes_array("root_maps", index, vector.root_maps) unless vector.root_maps.empty?
+      out << bytes_array("schemas", index, vector.schemas) unless vector.schemas.empty?
       unless vector.maps.empty?
         lines = vector.maps.map { |pc, window, bits| "\t{ .pc = #{pc}, .window = #{window}, .bits = #{bits}u },\n" }
         out << "static const smlm_vector_map_t smlm_vector_#{index}_maps[] = {\n#{lines.join}};\n"
@@ -811,6 +854,7 @@ module Gen
       constants = vector.constants.empty? ? "NULL" : "smlm_vector_#{index}_constants"
       starts = vector.starts.empty? ? "NULL" : "smlm_vector_#{index}_starts"
       root_maps = vector.root_maps.empty? ? "NULL" : "smlm_vector_#{index}_root_maps"
+      schemas = vector.schemas.empty? ? "NULL" : "smlm_vector_#{index}_schemas"
       maps = vector.maps.empty? ? "NULL" : "smlm_vector_#{index}_maps"
       refusal = kind == :refused ? detail : "{ .kind = SMLM_REFUSAL_FORM }"
       "\t{\n\t\t.name = \"#{Gen.plain(vector.name, origin: 'vector name')}\",\n" \
@@ -820,6 +864,7 @@ module Gen
         "\t\t.constants = #{constants}, .constants_bytes = #{vector.constants.size},\n" \
         "\t\t.starts = #{starts}, .start_count = #{vector.starts.size},\n" \
         "\t\t.root_maps = #{root_maps}, .root_maps_bytes = #{vector.root_maps.size},\n" \
+        "\t\t.schemas = #{schemas}, .schemas_bytes = #{vector.schemas.size},\n" \
         "\t\t.maps = #{maps}, .map_count = #{vector.maps.size},\n" \
         "\t\t.instrs = #{instrs}, .instr_count = #{count},\n" \
         "\t\t.refusal = #{refusal},\n" \

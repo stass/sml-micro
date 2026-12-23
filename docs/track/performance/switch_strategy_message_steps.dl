@@ -1,0 +1,11 @@
+item(id: :switch_strategy_message_steps, title: "The messaging steps cost the switch strategy host instructions", severity: :low) {
+  body(text: """
+    Host instructions of programs that use no mailbox, the runtime with the six messaging steps
+    against the one before (x86-64, clang 23, switch): tak +3.9%, mpuz +1.1%, richards +0.9%,
+    fannkuch and permute +0.3%; under goto each is lower than before. The steps are out of line
+    and take no hot state; what is left is how the one function of the switch strategy spends its
+    registers. Marking the calls cold took tak to +1.8% and the mean to zero, and grew the
+    interpreter by 7 KiB on an M33 and 9 on the host, so it was not kept. Settled by cycles on a board,
+    where the switch strategy is the default of the nRF54L15.
+  """).
+}

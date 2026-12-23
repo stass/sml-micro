@@ -202,11 +202,40 @@ test_changed_start(smlm_unit_t *unit)
 	check_change(unit, started, spawned);
 }
 
+/* A class of two processes that becomes a service, for which no word counts. */
+static void
+test_new_services(smlm_unit_t *unit)
+{
+	const smlm_class_t started =
+	    class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 64);
+	smlm_class_t two = started;
+
+	two.start = two.slots = 2;
+	check_change(unit, two, started);
+}
+
+/*
+ * A class that gains a mailbox, of a descriptor that the image has not, and
+ * loses more of its stack than that takes, so that its bytes fit.
+ */
+static void
+test_new_mailbox(smlm_unit_t *unit)
+{
+	smlm_class_t after = class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 64);
+
+	after.mailbox = 99;
+	after.mailbox_bytes = 4;
+	check_change(unit, class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 1024),
+	    after);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_grown_class),
 	SMLM_UNIT_CASE(test_grown_fast_class),
 	SMLM_UNIT_CASE(test_split_class),
 	SMLM_UNIT_CASE(test_changed_start),
+	SMLM_UNIT_CASE(test_new_services),
+	SMLM_UNIT_CASE(test_new_mailbox),
 };
 
 int

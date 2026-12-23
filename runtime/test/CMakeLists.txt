@@ -1648,13 +1648,22 @@ endif()
 # dispatch strategy, and over an archive whose processes collect at every
 # collection point; then the seeded faults, each a runtime archive compiled with
 # one, which passes only if its case fails on a check of the test: a service
-# found at its class's place, and a generation that an end keeps.
+# found at its class's place; a generation that an end keeps, and one that no
+# lookup compares; a value walked by the table of another mailbox; a receiver
+# that no send wakes; a record published without its last byte; a send priced
+# by its message; and a receive whose origin may lie past the frame.
 set(message_variants "switch|SMLM_DISPATCH_IS_SWITCH"
     "goto|SMLM_DISPATCH_IS_GOTO"
     "tail|SMLM_DISPATCH_IS_TAIL"
     "collects|SMLM_STRESS_COLLECT")
 set(message_seeds "LOADER_SEED_SERVICE_BY_CLASS|test_addresses"
-    "PEERS_SEED_GENERATION_KEPT|test_end_of_a_slot")
+    "PEERS_SEED_GENERATION_KEPT|test_end_of_a_slot"
+    "PEERS_SEED_ANY_GENERATION|test_closed"
+    "PEERS_SEED_ANY_DESCRIPTOR|test_faults"
+    "PEERS_SEED_NO_WAKE|test_ping_pong"
+    "PEERS_SEED_PUBLISHED_EARLY|test_ping_pong"
+    "STEPS_SEED_SEND_BY_CONTENT|test_faults"
+    "ADMISSION_SEED_NO_ORIGIN|test_origin_in_frame")
 foreach(row IN LISTS message_variants message_seeds)
 	string(REPLACE "|" ";" row "${row}")
 	list(GET row 0 seed_macro)

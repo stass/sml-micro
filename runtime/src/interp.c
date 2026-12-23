@@ -97,7 +97,7 @@
 /*
  * A dispatch strategy's run of a call: from the PC of the hot state in *home
  * to the end of the call, with the hot state written back.  Returns how the
- * call ended: out of fuel, stopped, yielded or ended.
+ * call ended: out of fuel, stopped, yielded, waiting or ended.
  */
 typedef smlm_step_next_t smlm_strategy_t(smlm_home_t *home);
 
@@ -140,7 +140,7 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 	    request.scratch_bytes);
 	if (p->objects != NULL)
 		smlm_objects_bind(p->objects, p->code, p->regions);
-	p->peers = request.peers;
+	p->peers = request.objects != NULL ? request.peers : NULL;
 	p->slot = request.slot;
 	p->pc = entry.entry;
 	p->status = SMLM_ISA_STATUS_READY;
@@ -670,8 +670,8 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 
 	/*
 	 * Out of fuel or stopped, the PC names the pending step; after a
-	 * YIELD, the instruction after it; at an end, the instruction that
-	 * ended it.
+	 * YIELD, the instruction after it; waiting, the receive that found
+	 * nothing; at an end, the instruction that ended it.
 	 */
 	process->pc = smlm_code_units(home.hot.pc);
 	process->base = smlm_words((uint32_t)(home.hot.slots - process->stack));
@@ -689,6 +689,11 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 	else if (next == SMLM_STEP_YIELDED)
 		call = (smlm_call_t){
 			.result = SMLM_ISA_RESULT_YIELDED,
+			.left = left,
+		};
+	else if (next == SMLM_STEP_WAITING)
+		call = (smlm_call_t){
+			.result = SMLM_ISA_RESULT_WAITING,
 			.left = left,
 		};
 	else

@@ -753,6 +753,7 @@ status_agrees(const process_t *p, smlm_isa_result_t result)
 	switch (result) {
 	case SMLM_ISA_RESULT_OUT_OF_FUEL:
 	case SMLM_ISA_RESULT_YIELDED:
+	case SMLM_ISA_RESULT_WAITING:
 	case SMLM_ISA_RESULT_STOPPED:
 		return (status == SMLM_ISA_STATUS_READY);
 	case SMLM_ISA_RESULT_HALTED:
@@ -1327,8 +1328,9 @@ draw_opcode(rng_t *r, bool loops, bool last)
 		if (n == SMLM_ISA_WIDE_PREFIX ||
 		    !smlm_isa_opcode_lookup((uint8_t)n, &info))
 			continue;
-		/* A random program has no shape table to name. */
+		/* A random program has no table of shapes or messages to name. */
 		if (info.accepts != 0 ||
+		    info.trailing == SMLM_ISA_TRAILING_DESCRIPTOR ||
 		    (!loops && (branches(n) || calls(n))) ||
 		    (last && falls_through(n)) ||
 		    (mostly_ends(n) && draw(r, 4) != 0))
@@ -2077,6 +2079,7 @@ call_is(const process_t *p, const smlm_call_t *got,
 		payload = (uint32_t)got->fault;
 		break;
 	case SMLM_ISA_RESULT_YIELDED:
+	case SMLM_ISA_RESULT_WAITING:
 	case SMLM_ISA_RESULT_STOPPED:
 		payload = 0;
 		break;

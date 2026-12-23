@@ -15,7 +15,8 @@ item(id: :step_descriptor_within_image, title: "The rows of the messaging instru
     image's own schema section.
     spec/isa states the comparison and the fault BadMessage, number 11, for SEND, SENDS, RECV and
     RECVR, in their contracts, before the row writes a word.
-    Left: (1) the steps themselves (M8.6c), and the rows of a registration (M8.7), of `spawn`
+    The steps compare (runtime/src/peers.c, `inbox_of`), and a seed that does not is caught.
+    Left: (1) the rows of a registration (M8.7), of `spawn`
     (M8.8) and of a route (M8.3f), each with its comparison. An omitted comparison is a `bytes`
     argument decoded as `string`, its text unchecked.
     (2) spec/image part 9 names no descriptor for the argument of a spawned class: a third

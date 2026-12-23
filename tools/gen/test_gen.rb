@@ -78,7 +78,6 @@ class TestGen < Minitest::Test
     return rows unless enum.without_step
 
     stepless = spec.model.rows(enum.without_step).map(&:mnemonic)
-    refute_empty stepless
     rows.reject { stepless.include?(_1.fetch(:mnemonic)) }
   end
 

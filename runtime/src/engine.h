@@ -115,7 +115,8 @@ struct smlm_grant {
  * What a load admits into its app slot: the admitted code, which lies in
  * the blocks of its grant or in the image; and the app's processes, count
  * of the slots of peers, each with its process started, with the words of
- * their ready bits at ready, all in the blocks.  The empty slots of spawned
+ * their ready bits at ready, all in the blocks; the engine sets in peers what
+ * is its own.  The empty slots of spawned
  * classes follow the count, with room for their bits, and the engine reads
  * none.  An app whose image has no started class has a count of 0.
  */
@@ -123,7 +124,7 @@ typedef struct smlm_admitted smlm_admitted_t;
 
 struct smlm_admitted {
 	const smlm_code_t	*code;
-	const smlm_peers_t	*peers;
+	smlm_peers_t		*peers;
 	uint32_t		*ready;
 	uint32_t		 count;
 };

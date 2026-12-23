@@ -399,6 +399,29 @@ smlm_constants_t smlm_code_constants(const smlm_code_t *code);
 smlm_messages_t smlm_code_messages(const smlm_code_t *code);
 
 /*
+ * The figures of the messages of a descriptor: the slots of one, the most
+ * words of objects a decode creates and the most bytes one that a send of the
+ * app admits encodes to, which the message limit cuts.  Returns false, with
+ * *out unchanged, for a number that is no descriptor's.
+ */
+typedef struct smlm_message_figures smlm_message_figures_t;
+
+struct smlm_message_figures {
+	uint32_t	slots;
+	uint32_t	words;
+	uint32_t	largest;
+};
+
+bool		smlm_code_message(const smlm_code_t *code, uint32_t descriptor,
+    smlm_message_figures_t *out);
+
+/*
+ * Whether class c has no mailbox at all, or one of a descriptor of code whose
+ * ring holds the largest record.
+ */
+bool		smlm_mailbox_fits(const smlm_class_t *c, const smlm_code_t *code);
+
+/*
  * The root map at pc, one window of it, for a frame whose bound is bound
  * slots: bit j of the result marks slot window * 32 + j, below bound, as a
  * slot that holds a reference live on entry to the instruction at pc.  Zero
@@ -579,6 +602,21 @@ uint32_t	smlm_code_element_words(const smlm_code_t *code,
 uint32_t	smlm_code_creation_inputs(const smlm_code_t *code,
     const smlm_operands_t *o);
 
+/*
+ * The fuel of a send past its row's cost: the units of the largest message of
+ * the descriptor that its trailing unit names, whatever the value holds, so
+ * that it is known before the value is read.
+ */
+uint32_t	smlm_code_send_units(const smlm_code_t *code,
+    const smlm_operands_t *o);
+
+/* The fuel of bytes bytes of a message. */
+static inline uint32_t
+smlm_message_units(uint32_t bytes)
+{
+	return ((bytes + SMLM_ISA_MESSAGE_CHUNK - 1) / SMLM_ISA_MESSAGE_CHUNK);
+}
+
 /* The cost in the row of op.  With a constant op it folds to a constant. */
 static inline uint32_t
 smlm_row_cost(smlm_isa_opcode_t op)
@@ -610,16 +648,16 @@ smlm_price_ignores_operands(smlm_isa_opcode_t op)
 
 /*
  * The price of a step of op whose operands are *o, in code: the row's cost;
- * plus B for the kind that includes a count;
- * plus smlm_code_creation_words() for a creation; plus
- * smlm_code_element_words() for an element.  This is the one price
- * function.  The opcode, the operands and the admitted shape table give the
- * price of every kind, so it is one figure per PC.  Admission keeps a count
- * at most MAXSTEP less the cost, spec/isa a creation's cost plus its
- * chunk and an element row's cost plus the element bound at most MAXSTEP,
- * and spec/image an element at most that bound, so the price is at most
- * MAXSTEP.  Called with a constant op, it folds to the cost, the cost plus
- * B, the creation call or the element call.
+ * plus B for the kind that includes a count; plus smlm_code_creation_words()
+ * for a creation; plus smlm_code_element_words() for an element; plus
+ * smlm_code_send_units() for a send.  This is the one price function, but for
+ * a receive, whose price the state of the ring sets.  The opcode, the operands
+ * and the admitted shape table give the price of every other kind, so it is
+ * one figure per PC.  Admission keeps a count at most MAXSTEP less the cost,
+ * spec/isa a creation's cost plus its chunk and an element row's cost plus the
+ * element bound at most MAXSTEP, and spec/image an element at most that bound,
+ * so the price is at most MAXSTEP.  Called with a constant op, it folds to the
+ * cost, the cost plus B, the creation call or the element call.
  * The seeded fault SMLM_ADMISSION_SEED_ROW_PRICE (test/CMakeLists.txt)
  * prices a creation step by the row's cost alone.
  */
@@ -633,8 +671,9 @@ smlm_price(const smlm_code_t *code, smlm_isa_opcode_t op,
 	switch (info.pricing) {
 	case SMLM_ISA_PRICING_TABLE:
 		break;
-	/* No row of this table is priced by a message: admission refuses it. */
 	case SMLM_ISA_PRICING_MESSAGE:
+		return ((uint32_t)info.cost + smlm_code_send_units(code, o));
+	/* The record sets it, and the step that takes one adds its units. */
 	case SMLM_ISA_PRICING_RECORD:
 		break;
 	case SMLM_ISA_PRICING_TABLE_PLUS_COUNT:

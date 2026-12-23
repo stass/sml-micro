@@ -360,6 +360,7 @@ run(const runner_lent_t *lent, smlm_function_id_t entry,
 			continue;
 		case SMLM_ISA_RESULT_YIELDED:
 			continue;
+		case SMLM_ISA_RESULT_WAITING:	/* the process is alone */
 		case SMLM_ISA_RESULT_STOPPED:	/* no flag stops these calls */
 			break;
 		case SMLM_ISA_RESULT_RETURNED:

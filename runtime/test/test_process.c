@@ -414,6 +414,7 @@ call_is(const smlm_call_t *got, const smlm_vector_call_t *want,
 	case SMLM_ISA_RESULT_FAULTED:
 		return (got->fault == p->fault);
 	case SMLM_ISA_RESULT_YIELDED:
+	case SMLM_ISA_RESULT_WAITING:
 	case SMLM_ISA_RESULT_STOPPED:
 		return (true);
 	}

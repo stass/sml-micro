@@ -247,10 +247,12 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 		    normal) + p.run.at;
 		for (uint32_t s = 0; s < started_slots(&p.class); s++) {
 			/*
-			 * Admission judged the class; the start judges the
-			 * copy it runs.
+			 * Admission judged the class, and this judges the
+			 * copy that runs: the mailbox here, the rest in the
+			 * start.
 			 */
-			if (!smlm_process_block_start(&p.block, base, &p.class,
+			if (!smlm_mailbox_fits(&p.class, out->code) ||
+			    !smlm_process_block_start(&p.block, base, &p.class,
 			    out->code, peers,
 #ifndef SMLM_LOADER_SEED_ONE_SLOT
 			    next).started)

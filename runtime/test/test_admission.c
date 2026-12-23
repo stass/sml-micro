@@ -1054,7 +1054,59 @@ test_mailboxes(smlm_unit_t *unit)
 	free(scratch);
 }
 
+/*
+ * Every program that names message descriptors, under the schema section that
+ * states them: admission answers as the specification, and the rules of a
+ * descriptor operand are each reached.
+ */
+static void
+test_message_vectors(smlm_unit_t *unit)
+{
+	bool range = false, frame = false, unused = false, admitted = false;
+	smlm_code_storage_t storage;
+	const smlm_code_t *code;
+	smlm_refusal_t refusal;
+	smlm_sections_t sections;
+	const smlm_vector_t *v;
+	size_t scratch_bytes;
+	uint8_t *scratch;
+
+	for (size_t i = 0; i < sizeof(smlm_message_vectors) /
+	    sizeof(smlm_message_vectors[0]); i++) {
+		v = &smlm_message_vectors[i];
+		scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes,
+		    v->schemas_bytes);
+		scratch = smlm_unit_alloc(scratch_bytes);
+		sections = (smlm_sections_t){ .table = v->table,
+		    .table_bytes = v->table_bytes, .code = v->code,
+		    .code_bytes = v->code_bytes, .schemas = v->schemas,
+		    .schemas_bytes = v->schemas_bytes,
+		    .quotas = smlm_least_quotas,
+		    .quotas_bytes = sizeof(smlm_least_quotas) };
+		if (v->verdict == SMLM_VECTOR_REFUSED) {
+			SMLM_CHECK_EQ(unit, smlm_admit(v->role, &sections,
+			    scratch, scratch_bytes, &storage, &code, &refusal),
+			    SMLM_REFUSED);
+			SMLM_CHECK(unit, refusal_is(&refusal, &v->refusal));
+			range |= refusal.instruction.rule ==
+			    SMLM_ISA_REASON_DESCRIPTOR_OUT_OF_RANGE;
+			frame |= refusal.instruction.rule ==
+			    SMLM_ISA_REASON_SLOT_OUT_OF_FRAME;
+			unused |= refusal.instruction.rule ==
+			    SMLM_ISA_REASON_UNUSED_FIELD_NONZERO;
+		} else {
+			SMLM_CHECK_EQ(unit, smlm_admit(v->role, &sections,
+			    scratch, scratch_bytes, &storage, &code, &refusal),
+			    SMLM_ADMITTED);
+			admitted = true;
+		}
+		free(scratch);
+	}
+	SMLM_CHECK(unit, range && frame && unused && admitted);
+}
+
 static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_message_vectors),
 	SMLM_UNIT_CASE(test_vectors),
 	SMLM_UNIT_CASE(test_shape_vectors),
 	SMLM_UNIT_CASE(test_constant_vectors),

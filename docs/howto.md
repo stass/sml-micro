@@ -18,11 +18,15 @@ M0 in progress (repo + skeletons). Today:
   `dune` = the one flag set (env stanza).
 * Row in spec/isa before its step: `without_step` (isa.dl); C table omits it
   (`EnumSource without_step:`, tools/gen), so a load refuses it as undefined;
-  its cases in `IsaSamples::STEPLESS_CASES`, no runtime vector.
+  no runtime vector of its cases. None at present.
+* Case that names message descriptors: `IsaSamples::DESCRIPTOR_CASES`; its
+  vectors = `smlm_message_vectors`, each with a schema section
+  (`isa_schemas`, tools/gen/vectors.rb).
 * An app's processes as a step reaches them = `runtime/src/peers.h`
   (`smlm_peers_t`: slots w/ generation + `smlm_inbox_t`, slot of each service;
   `smlm_peer_at`, `smlm_peer_of_service` = the only way from a word to a
-  process; `smlm_process_slot_end` = the only end). The loader fills it,
+  process; `smlm_process_slot_end` = the only end; `peers.c` = a send and a
+  receive whole, `smlm_peers_pending` = what prices a receive). The loader fills it,
   `smlm_process_block_start` a slot of it; a process started without = alone
   (vectors, `differential_runner`). Test: `test_messages.c` (hand-built images,
   each dispatch strategy, seeds `test_messages_*_seed_*`).

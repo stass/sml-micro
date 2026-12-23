@@ -241,13 +241,18 @@ mark_edges(const smlm_code_t *code, uint8_t *map)
  * The words an instruction takes from the reservation: those of the object
  * it creates, with the header (spec/isa `figure`).  A shape operand that
  * names no shape of the table, which admission refuses, takes more than
- * any balance holds, so the pass fails closed.
+ * any balance holds, so the pass fails closed.  A receive takes the words of
+ * the largest message of the descriptor it names, and fails closed likewise.
  */
 static uint32_t
 figure(const smlm_code_t *code, const instruction_t *in)
 {
+	smlm_message_figures_t message;
 	smlm_shape_t shape;
 
+	if (in->row.trailing == SMLM_ISA_TRAILING_DESCRIPTOR)
+		return (smlm_code_message(code, in->unit, &message) ?
+		    message.words : UINT32_MAX);
 	if (!smlm_code_shape(code, smlm_shape_id(in->unit), &shape))
 		return (UINT32_MAX);
 	return (shape.slots + SMLM_IMAGE_OBJECT_HEADER_WORDS);
