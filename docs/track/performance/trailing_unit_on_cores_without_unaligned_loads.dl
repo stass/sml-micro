@@ -1,0 +1,13 @@
+item(id: :trailing_unit_on_cores_without_unaligned_loads, title: "A trailing unit is two byte loads on a core that cannot load from an odd address", severity: :low) {
+  tag(name: :hypothesis).
+  tag(name: :portability).
+  body(text: """
+    Design 9 gives a trailing unit no alignment, so the Cortex-M0+, and any later core that
+    faults or traps on an unaligned load, reads it as two bytes, a shift and an or, as it
+    reads a 16-bit code unit today. About half of the steps of the tuning programs carry a
+    unit. Instructions of whole halfwords would make it one load there for 14% more code,
+    which the two boards measured do not repay (records:measurements/2026-12-23-lean-steps.md@fe8ab38).
+    """).
+  idea(name: :two_byte_loads_cost, claim: "On the RP2040 under switch, instructions of whole halfwords with aligned units take at least 5% fewer cycles than instructions of bytes; a build of both forms of one loop on that board settles it",
+       verdict: :untested, evidence: "").
+}

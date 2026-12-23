@@ -1,0 +1,12 @@
+item(id: :decoded_code_in_ram, title: "Code decoded into RAM at load: an option for a board with slow flash", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    Each instruction rewritten at load as the address of its step and operands already scaled,
+    run by the same steps. Design 9 rejects it (Dispatch strategies, Alternatives considered):
+    execution in place is given up, the decoded form is native addresses derived from an image,
+    and it is a second form of code to test. Measured once, on the steps of the byte form. A
+    board that reads its code slowly may weigh it again with its own figures; nothing is built.
+    """).
+  idea(name: :decoded_gains_a_tenth, claim: "Decoded code in RAM takes at least 10% off the cycles of steps over whole bytes on both boards; E1's ram builds settle it",
+       verdict: :refuted, evidence: "records:measurements/2026-12-23-lean-steps.md@fe8ab38: 6% on the Alif (ITCM), 11 to 14% on the nRF54L15 (RRAM behind its cache), for 2.0 to 2.6 times the code, in RAM").
+}
