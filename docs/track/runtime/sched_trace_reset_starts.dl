@@ -1,0 +1,16 @@
+item(id: :sched_trace_reset_starts, title: "The replay of the scheduler model's traces has no reset start, and the scheduler's service test removes marks", severity: :medium) {
+  serves(criterion: "gates before M9a").
+  body(text: """
+    spec/tla/Sched.tla ends a holder with StartReset, one mandatory tranche for each device, and
+    has no Expire and no RemoveMark. runtime/test/test_sched_replay.c classifies those two and not
+    StartReset, so tools/gen/sched_traces.rb keeps their names and refuses StartReset, and the
+    exported rows Sched_witness_deadline and Sched_broken_overdraw_deadline owe a halt's tranche in
+    its place. The replay also wakes the mandatory queue only where the trace's next selection
+    hands out to it, so it cannot follow a tranche that is owed across a return for want of fuel
+    (sched_trace_mandatory_ready): it departs, settling the turn. runtime/test/test_sched_service.c still models scopes with a deadline and the
+    removal of marks. With the engine's reset starts (plan row M9a.1c): the replay takes StartReset,
+    the two names go, the deadline script ends a holder with two devices (the constants of
+    Sched_deadline.cfg), and the service test starts resets, one for each device, kept across
+    returns.
+    """).
+}

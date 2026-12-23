@@ -1,0 +1,4 @@
+# @replaces reset_figures
+# The start of a reset priced at 17, more than MAXSTEP: an opportunity whose
+# grant is MAXSTEP may not pay it.
+constant(name: :reset_tranche, value: 17).

@@ -81,7 +81,7 @@ kind the runner does not know stops the run. The last column is `always` for a r
 and so `make gate`) and `deep` for a row too slow for every change: it runs
 only when `SPEC_DEEP` is set, which `make spec-deep` does, and the totals line
 of any other run counts the deep rows it left out. `SPEC_DEEP` is the one
-switch for every slow case: the ownership spec's deep cases read it too.
+switch for every slow case.
 Every `.cfg` file in the directory must appear in the table; the runner
 refuses to start if one does not, because no row would check it.
 
@@ -159,8 +159,8 @@ leaves out is listed at the end of this section).
 
 **Shape.** The engine's actions are `Settle`, `Poll`, `Select` (the deadline
 test, the rule, `GRANT` or a hand-out with its dispatch, round and arming),
-the units `Step`, `Cleanup`, `Clear`, `Tranche`/`Release`, `Expire`, `EndHalted`,
-`RemoveMark`, a worker's `Draw`, or `Stopped` when that draw's poll finds
+the units `Step`, `Cleanup`, `Clear`, `Tranche`/`Release`, `EndHalted`,
+`StartReset`, a worker's `Draw`, or `Stopped` when that draw's poll finds
 the flag set, and `EndCall`; a turn ends by `TurnEnd` or `YieldEnd` (suffix
 `Obs` when it observes) and a run by `Return<reason>`.
 
@@ -173,8 +173,13 @@ and `win` becomes the smaller of `POLL` and what the call has left. A draw
 that finds the flag set ends the call with the answer `"stopped"`, and the
 next action is `ReturnSTOP`, with nothing in between. Settling, the passing
 of a remainder among it, comes before the engine's poll and reads no grant.
-The same operation, `ArmAfter`, arms the alarm in every unit that changes
-which scope deadline is first, a step's or a mandatory tranche's.
+The hand-out arms the alarm for the run's deadline, and nothing else arms.
+
+**Ends.** A process that ends, by its own step or by a halt's tranche, joins the
+mandatory queue once if its slot holds devices (`Devs`), and each `StartReset`
+starts one of their resets (`rowed` counts those owed). A return keeps what its
+grant could not pay. What a reset does is the device model's subject, and the
+scheduler sees no scope.
 
 A phase variable `pc`
 enables exactly one of them in a running engine, so the engine is
@@ -199,58 +204,56 @@ waits or ends and its app is never halted). The engine's own steps are weakly
 fair. Each liveness property is stated as `assumptions => property`.
 
 **Properties.** Each names the design rule it checks in a comment beside it.
-State invariants: `Conservation`, `NoOverdraw`, `WindowExact`, `HandOutStraight`,
-`StopWithinPoll`, `PollDistance`, `AlarmEarliest`, `AlarmArmed`, `CursorPastLast`,
-`PeriodCap`, `SourceHasWork`. Action properties, evaluated on every step by `StepOK` and
-recorded in the ghost `bad`: `EveryUnitPaid`, `MandatoryFirst`,
-`MandatoryAnswers`, `HaltedNeverRuns`, `ExpiredHolderNeverRuns`,
-`TurnEndCause`, `PollsApart`, `FragmentBound`, `NeedExact`,
-`OpportunityCommits`, `ObserveAfterUnit`, `WakeAhead`, `Settled`,
-`StopAnswers` (a `STOP` return answers a request made since the previous
-return, so no return but `STOP` may leave the flag set). Liveness:
-`MarksRemoved`, `ExpiryReclaimed`, `AppProgress` (per busy process, not per
-app), `SourceProgress` (from publication; as `Live...` under their
-assumptions). Each liveness property has a witness, `Witness...`, the
-negation of "its assumptions hold and its progress happens again and
-again"; the witness rows expect it to fail, so no `Live...` property passes
-because its assumptions exclude every behavior or its premise never occurs. `NeedExact`
-and `WakeAhead` look across a return: the return records the fuel needed
-(`need`) and the wake time, the host may grant exactly the fuel needed, and
-a run entered with that grant, or before the wake time, with no host call,
-`smlm_stop` or publication since the return and nothing new at its entry
-observation (`quiet`, `NothingNew`), must commit the priced unit first, or
-find nothing runnable at its first poll. `StopWithinPoll` also requires a
-run entered with a stop pending to spend nothing. `PollDistance`,
-`PollsApart` and `StopWithinPoll` are stated over the polls made, the
-engine's and the workers' together, and the fuel spent, never over the
-window, so a window filled wrongly cannot hide from them. `WindowExact`
-says that the window and the reserve hold all that the worker may spend and
-nothing more, at the hand-out, after every unit and after every draw.
-`AlarmEarliest` holds in every call, the mandatory queue's included, and is
-stated over the deadlines, not by the function the engine arms with;
-`AlarmArmed` says that the port's alarm is set for the armed value. There is no liveness
-property for the stop flag: every run ends with its grant, so "a request
-makes the run return" cannot fail; `StopWithinPoll` states the bound.
+State invariants: `Conservation`, `NoOverdraw`, `WindowExact`,
+`HandOutStraight`, `StopWithinPoll`, `PollDistance`, `AlarmArmed`,
+`CursorPastLast`, `PeriodCap`, `SourceHasWork`. Action properties, evaluated on
+every step by `StepOK` and recorded in the ghost `bad`: `EveryUnitPaid`,
+`MandatoryFirst`, `MandatoryAnswers`, `HaltedNeverRuns`, `ResetsStarted` (every
+reset owed is started before a process or a source runs), `EndOwes` (an end
+owes one start for each device of its slot, stated over the end and not over
+what the engine has noted), `EntryObserves`, `TurnEndCause`, `PollsApart`,
+`FragmentBound`, `NeedExact`, `OpportunityCommits`, `ObserveAfterUnit`,
+`WakeAhead`, `Settled`, `StopAnswers` (a `STOP` return answers a request made
+since the previous return, so no return but `STOP` may leave the flag set).
+Liveness: `ResetsAllStarted`, `AppProgress` (per busy process, not per app),
+`SourceProgress` (from publication; as `Live...` under their assumptions). Each
+liveness property has a witness, `Witness...`, the negation of "its assumptions
+hold and its progress happens again and again"; the witness rows expect it to
+fail, so no `Live...` property passes because its assumptions exclude every
+behavior or its premise never occurs. `NeedExact` and `WakeAhead` look across a
+return: the return records the fuel needed (`need`) and the wake time, the host
+may grant exactly the fuel needed, and a run entered with that grant, or before
+the wake time, with no host call, `smlm_stop` or publication since the return
+and nothing new at its entry observation (`quiet`, `NothingNew`), must commit
+the priced unit first, or find nothing runnable at its first poll.
+`StopWithinPoll` also requires a run entered with a stop pending to spend
+nothing. `PollDistance`, `PollsApart` and `StopWithinPoll` are stated over the
+polls made, the engine's and the workers' together, and the fuel spent, never
+over the window, so a window filled wrongly cannot hide from them.
+`WindowExact` says that the window and the reserve hold all that the worker may
+spend and nothing more, at the hand-out, after every unit and after every draw.
+`AlarmArmed` holds in every call, the mandatory queue's included: the alarm is
+armed for the run's deadline, and set at the port until it has fired. There is
+no liveness property for the stop flag: every run ends with its grant, so "a
+request makes the run return" cannot fail; `StopWithinPoll` states the bound.
 
-**Abstractions.** A process holds at most one mark, which is a scope with a
-deadline. Due scopes are expired in process order rather than deadline order.
-A halt tranche visits one slot. A request is visible when it is made (the
-port's publication delay is no fuel). A call pays unit by unit; that an
-interpreter that pays a run of steps at once polls and answers alike is the
-window module's subject. Costs are drawn from small sets per
-configuration. A spawned process starts in the state `start`, clearing its
-stack in `Clear` units of its slot drawn from the cleanup's costs, and is
-live, with a step pending, after the last one; no step runs before (by
-construction: `Step` needs a live process). The environment's asynchronous actions (tick, stop, alarm,
-publication) are taken between runs, before a settling and during a call,
-and a stop also after the poll, but nothing between the answer `"stopped"`
-and the return, which reads nothing more: between a settling and the hand-out the
-engine makes no observation, so a tick or publication there is
-indistinguishable from one at the start of the call. Safety configs use
-`VIEW SafetyView`, which leaves out `act`: no action reads it. The
-observation a host endpoint's `post` makes is not modeled (`Change` reads no
-clock), and a stale alarm left from an earlier run cannot fire, since the
-return disarms atomically.
+**Abstractions.** A device is a count of its slot. A halt tranche visits one
+slot. A request is visible when it is made (the port's publication delay is no
+fuel). A call pays unit by unit; that an interpreter that pays a run of steps
+at once polls and answers alike is the window module's subject. Costs are drawn
+from small sets per configuration. A spawned process starts in the state
+`start`, clearing its stack in `Clear` units of its slot drawn from the
+cleanup's costs, and is live, with a step pending, after the last one; no step
+runs before (by construction: `Step` needs a live process). The environment's
+asynchronous actions (tick, stop, alarm, publication) are taken between runs,
+before a settling and during a call, and a stop also after the poll, but
+nothing between the answer `"stopped"` and the return, which reads nothing
+more: between a settling and the hand-out the engine makes no observation, so a
+tick or publication there is indistinguishable from one at the start of the
+call. Safety configs use `VIEW SafetyView`, which leaves out `act`: no action
+reads it. The observation a host endpoint's `post` makes is not modeled
+(`Change` reads no clock), and a stale alarm left from an earlier run cannot
+fire, since the return disarms atomically.
 
 **Configurations.** The exhaustive ones use small constants (`MAXSTEP` 2,
 `POLL` 3, Q 4; `Sched_remainder` Q 3), so a full turn draws once and a
@@ -268,16 +271,16 @@ environment's independent choices between and inside runs (a stop request,
 each multiply the space, and the ghost variables and a bound on the depth
 remove too little. The gate rows split the scenarios instead:
 `Sched_turns` and `Sched_turns_step` keep the two apps and drop the stop
-requests, the host calls, the source and run deadlines; `Sched_scopes_small`
+requests, the host calls, the source and run deadlines; `Sched_ends_small`
 keeps the two apps and drops the stop requests, `smlm_stop` and run
 deadlines;
-`Sched_expiry_tail`, `Sched_remainder` and `Sched_draws` hold what no other row
+`Sched_reset_tail`, `Sched_remainder` and `Sched_draws` hold what no other row
 reaches: the mandatory queue drawing, a stop behind a passed remainder, and a
 cleanup and a source drawing;
 `Sched_host` has the stop requests, `smlm_stop`, the host calls and run
 deadlines with one app and no source. What only the deep rows check is
 these together with two apps or with a source, and stops and `smlm_stop`
-beside scopes and halts. The broken configurations all stay in the gate on
+beside ends and halts. The broken configurations all stay in the gate on
 their large scenarios, where they stop at the first violation. Every property is listed by at least one
 gate configuration and fails in at least one gate broken configuration.
 `Sched_progress` checks `AppProgress` and `SourceProgress` together, a busy capped
@@ -290,27 +293,27 @@ grants configurations.
 | `Sched_step.cfg` (deep) | The same in single-step mode |
 | `Sched_turns.cfg` | `Sched.cfg` without the source, run deadlines, stops and host calls, with grants of 4: turns, books, rounds, a cap, alternation between the apps, period boundaries |
 | `Sched_turns_step.cfg` | The same in single-step mode |
-| `Sched_scopes.cfg` (deep) | Scopes, expiry, the mandatory queue, the alarm, a halting fault and `smlm_stop`, cleanup in the app's turns |
-| `Sched_scopes_small.cfg` | `Sched_scopes.cfg` without run deadlines, stop requests and `smlm_stop`, with grants of 2, a period of 1 and durations of 1 |
+| `Sched_ends.cfg` (deep) | Ends with one device and with two, the mandatory queue, a halting fault and `smlm_stop`, run deadlines, cleanup in the app's turns |
+| `Sched_ends_small.cfg` | `Sched_ends.cfg` without run deadlines, stop requests and `smlm_stop`, with grants of 2 and a period of 1 |
 | `Sched_host.cfg` | One app with one process and no source: stop requests, `smlm_stop`, host calls changing the pending unit, run deadlines, grants below and above `MAXSTEP` |
 | `Sched_grants.cfg` | A cap of 16 supplied by grants of 16 while ordinary service takes one fuel of each: the app and the source still progress |
 | `Sched_grants_svccap.cfg` | The same with a service cap of 16 |
-| `Sched_deadline.cfg` | A deadline observed at the end of an exhausted grant of 16, tranches of 6 and 4: marks removed, expiry reclaimed |
-| `Sched_alarm.cfg` | One alarm shared by the run's deadline and a scope opened in the turn, later and earlier; stops from the alarm only |
-| `Sched_expiry_tail.cfg` | One app, three scopes, two due and the third due later, more than `POLL` of mark removals behind the expiries in one call of the mandatory queue, run deadlines before the third deadline and after it, a turn saved across the call: `AlarmEarliest`, a stop at a mandatory draw |
+| `Sched_deadline.cfg` | A holder with no scope open whose last paid step uses up a grant of 16 and ends it: the resets of its two devices are owed across the return, and started |
+| `Sched_alarm.cfg` | The alarm armed for a run's deadline; stops from the alarm only |
+| `Sched_reset_tail.cfg` | One app of three slots with a device each that halts or not: more than `POLL` of mandatory work, a halt's tranches and the resets behind them, in one call of the mandatory queue, run deadlines, a turn saved across the call, a stop at a mandatory draw |
 | `Sched_remainder.cfg` | A remainder that fits the next ready worker and one that does not, each with a stop at the poll behind the settling, a grant too short for the unit, and a host call that wakes the first worker before the next run |
 | `Sched_draws.cfg` | Every kind of a turn's worker in calls of up to four windows (Q 8, `POLL` 3): a step, a cleanup of several units, a source's record of several tranches, with stops anywhere |
-| `Sched_progress.cfg` (deep) | The liveness properties: a busy capped app beside a scope holder, one source |
+| `Sched_progress.cfg` (deep) | The liveness properties: a busy capped app beside a process that waits, one source |
 | `Sched_slots.cfg` | `AppProgress` per worker: one app whose two slots are both busy |
 | `Sched_sources.cfg` | `SourceProgress` with two sources whose producers may keep publishing, beside a busy process |
 | `Sched_withdraw.cfg` | `SourceHasWork` with a process that waits and whose steps may take a due entry out of a source, as a step that takes a message does with its deadline |
-| `Sched_churn_small.cfg` | The gate's share of the churn cases: `Sched_churn_mark`'s constants, every invariant, no liveness property |
+| `Sched_churn_small.cfg` | The gate's share of the churn cases: `Sched_churn_reset`'s constants, every invariant, no liveness property |
 | `Sched_churn.cfg` (deep) | G6's churn case: a parent that spawns a child that returns at once, again and again, each life paying its clearing and cleanup in its app's turns, beside a busy app: `AppProgress` of the busy app, every invariant |
-| `Sched_churn_mark.cfg` (deep) | The same with a child that opens a scope before it returns: one mark a life, removed by mandatory work (`MandatoryAnswers`, `MarksRemoved`, `ExpiryReclaimed`) |
+| `Sched_churn_reset.cfg` (deep) | The same with a child whose slot holds a device: one reset a life, started by mandatory work (`MandatoryAnswers`, `ResetsAllStarted`) |
 | `Sched_cleanup.cfg` | G6's cleanup case: a capped app (cap 2) whose cleanups and clearings take several units and so several periods, and which the host may stop: `Settled`, `PeriodCap`, every invariant |
-| `Sched_witness_<property>.cfg` | One witness per liveness property, each on the constants of a configuration that checks the property: `app` (`Sched_slots`) and `source` (`Sched_sources`) in the gate; `marks` and `expiry` on the churn case with one mark a life (deep: about two minutes each), because a mark is removed again and again only where processes are made again and again |
-| `Sched_witness_two_draws.cfg`, `Sched_witness_clean_stop.cfg`, `Sched_witness_source_stop.cfg`, `Sched_witness_mand_stop.cfg`, `Sched_witness_pass_stop.cfg` | Witnesses that the states the window rules are about are reached: a slot's call in its third window, a cleanup and a source's call stopped at a second draw (`Sched_draws`), a stop at a draw of the mandatory queue behind a saved turn and with a scope open (`Sched_expiry_tail`), a stop at the poll behind a passed remainder (`Sched_remainder`) |
-| `Sched_broken_<fault>.cfg` | Thirty-four broken configurations: thirty-two faults selected by the constant `Fault`, each on the constants of a good configuration, each failing the one property its row names. Every safety property and every liveness property has one. Two faults serve twice: `pcur_stuck` fails `CursorPastLast` and, as `slot_passed_over`, `AppProgress`; `observe_every_end` fails `ObserveAfterUnit` and, as `settle_observes`, `OpportunityCommits` (a clock reading between the entry observation and the first poll). `poll_once` (only the first poll reads the flag) seeds the during-run bound of `StopWithinPoll`, which `ack_at_entry` does not reach. The window rules' faults: `fill_unpolled` (a window filled without a load) fails `PollDistance`; `draw_unpaid` (a draw for a unit that the call cannot pay) `PollsApart`; `quantum_poll` (a quantum capped at `POLL`) and `rest_lost` (a draw that loses the window's rest) `WindowExact`, and so does `step_wide` in single-step mode (a quantum of `MAXSTEP`); `expire_no_arm` (a mandatory expiry that does not arm) and `arm_due` (an alarm armed for a due scope) `AlarmEarliest`; `arm_unset` (an alarm armed inside a call and not set at the port) `AlarmArmed`; `pass_unfit` (a remainder passed to a worker whose unit does not fit it) `Settled`. `period_return` runs on the constants of `Sched_turns`, where it fails sooner |
+| `Sched_witness_<property>.cfg` | One witness per liveness property, each on the constants of a configuration that checks the property: `app` (`Sched_slots`) and `source` (`Sched_sources`) in the gate; `resets` on the churn case with one reset a life (deep), because resets are started again and again only where processes are made again and again |
+| `Sched_witness_two_draws.cfg`, `Sched_witness_clean_stop.cfg`, `Sched_witness_source_stop.cfg`, `Sched_witness_mand_stop.cfg`, `Sched_witness_pass_stop.cfg` | Witnesses that the states the window rules are about are reached: a slot's call in its third window, a cleanup and a source's call stopped at a second draw (`Sched_draws`), a stop at a draw of the mandatory queue behind a saved turn and with a reset owed (`Sched_reset_tail`), a stop at the poll behind a passed remainder (`Sched_remainder`) |
+| `Sched_broken_<fault>.cfg` | The broken configurations: faults selected by the constant `Fault`, each on the constants of a good configuration, each failing the one property its row names. Every safety property and every liveness property has one. Two faults serve twice: `pcur_stuck` fails `CursorPastLast` and, as `slot_passed_over`, `AppProgress`; `observe_every_end` fails `ObserveAfterUnit` and, as `settle_observes`, `OpportunityCommits` (a clock reading between the entry observation and the first poll). `poll_once` (only the first poll reads the flag) seeds the during-run bound of `StopWithinPoll`, which `ack_at_entry` does not reach. The window rules' faults: `fill_unpolled` (a window filled without a load) fails `PollDistance`; `draw_unpaid` (a draw for a unit that the call cannot pay) `PollsApart`; `quantum_poll` (a quantum capped at `POLL`) and `rest_lost` (a draw that loses the window's rest) `WindowExact`, and so does `step_wide` in single-step mode (a quantum of `MAXSTEP`); `arm_unset` (an alarm armed and not set at the port) `AlarmArmed`; `reset_once` (one tranche for a process, whatever its devices) and `reset_at_return` (a return forgets the unpaid ones) `ResetsStarted`, which `MandatoryFirst` implies and design section 11 names; `end_unqueued` and `halt_unqueued` (an end by the process's own step, or by a halt's tranche, owes nothing) `EndOwes`; `halt_goes_on` (the call goes on behind the step that ended its process) `HandOutStraight`; `entry_unobserved` (an entry with a turn in flight does not observe) `EntryObserves`; `pass_unfit` (a remainder passed to a worker whose unit does not fit it) `Settled`. `period_return` runs on the constants of `Sched_turns`, where it fails sooner |
 | Trace rows | See "Exported traces" below |
 | `SchedPair*.cfg` | See "The pair module" below |
 
@@ -319,7 +322,7 @@ model. Section 11, "Progress", says a grant of exactly the fuel needed
 commits the unit it was reported for "when no host call came between and
 the entry observation takes nothing new", and does not say what "new"
 covers. The model reads it as: no record published since the return, no
-period boundary crossed and no scope deadline reached (`quiet`,
+period boundary crossed (`quiet`,
 `NothingNew`), each of which can change the rule's choice. The model also
 requires what the sentence leaves implicit: a deadline later than the
 clock (else `DEADLINE` comes first) and no stop at the first poll (`STOP`
@@ -333,15 +336,13 @@ retired G2 note's pair module: its broken configuration `settle_per_call`
 go) cannot fail inside property 2's premises, which exclude a deadline and
 `smlm_stop`: there a turn's worker can end only by its own step, and the
 pass after that step is judged the same way in either mode. The rule it
-breaks shows only when mandatory work ends the turn's worker (RV2 H1, an
-expiry), which `Sched_deadline` and `Sched_scopes` explore for one
-execution. The pair module seeds `entry_acts` instead. The note's
+breaks shows only when mandatory work ends the turn's worker, which
+`Sched_ends` explores for one execution. The pair module seeds `entry_acts` instead. The note's
 `ASSUME Q >= 2 * MAXSTEP` and `Q % MAXSTEP = 0` are not section 11's and
 are dropped; the model needs only `Q >= MAXSTEP`.
 
 **Left out** (tracker `sched_tla_model`): timers as a source, with their
-own order (`SourceOrder`); several marks per process and due scopes in
-deadline order; the rest of the retired G2 note's list of scenario traces
+own order (`SourceOrder`); the rest of the retired G2 note's list of scenario traces
 (the three cases here are the review cases); and the lower-severity review
 findings the tracker item lists. None changes a G2 decision: each is a
 finer abstraction of a rule the model already checks in its coarse form.
@@ -376,13 +377,12 @@ that line's state, and the behavior repeats from there for ever) or
 `pend=` lists every worker's pending unit after the step, in worker order,
 which is how the script's choices (a worker's next unit, a process woken
 or spawned) reach the test. Every other choice the model draws is recorded
-too: `phase` (ticks to the next period boundary) after an observation,
-`dur` for a scope a step opens, and `inrun` and `spent` for a stop request.
+too: `phase` (ticks to the next period boundary) after an observation, and `inrun` and `spent` for a stop request.
 Values hold no spaces.
 
 | Row | Kind | What the engine's test requires |
 |---|---|---|
-| `Sched_witness_grants.cfg`, `Sched_witness_deadline.cfg`, `Sched_witness_alarm.cfg` | `scenario` | The three review cases. Driven by the environment's actions of the trace, the engine takes the engine's actions of the trace, all of them and in order. The config's only invariant is the negation of the scenario's end (`Scenario...`), so the trace is the shortest behavior of the script that reaches it. `deadline` is the expiry and reclamation of a scope, the trace the ownership model must also accept (`Expire`, `End`, `RemoveMark`). |
+| `Sched_witness_grants.cfg`, `Sched_witness_deadline.cfg`, `Sched_witness_alarm.cfg` | `scenario` | The three review cases. Driven by the environment's actions of the trace, the engine takes the engine's actions of the trace, all of them and in order. The config's only invariant is the negation of the scenario's end (`Scenario...`), so the trace is the shortest behavior of the script that reaches it. `deadline` is a halt's tranche ahead of the turn in flight: no exported row holds a `StartReset`, which the engine does not have (tracker `sched_trace_reset_starts`). |
 | `Sched_witness_window.cfg` | `scenario` | A stop inside a turn: every grant is 128, a request made in the call is found by the worker's draw (`Stopped`), and a later run resumes the turn with its credit and worker and completes it |
 | `Sched_broken_overdraw_deadline.cfg` | `fault` | The deadline script with a fault, failing an invariant: driven by the environment's actions, the engine departs from the trace at the faulty action, and the test names the action it took instead |
 | `Sched_broken_slot_passed_over_16.cfg` | `loop` | A liveness failure with the assumptions kept: driven round the loop, the engine commits the unit the trace never commits, within a number of rounds the test states |
@@ -423,7 +423,7 @@ hand-out to a worker the trace never steps. Seeded faults
 show each check bites.
 
 **Findings of the replay.** The trace does not record the mandatory
-queue's readiness, which the engine's scopes and halts decide: the replay
+queue's readiness, which the engine's ends and halts decide: the replay
 wakes the queue where the trace's next selection hands out to it, at the
 observation or unit before, and prices its tranche from the next tranche
 line. Tracker `sched_trace_mandatory_ready`.
@@ -448,11 +448,11 @@ the logs.
 
 | Config | Contains | Result |
 |---|---|---|
-| `SchedPair.cfg` | RV2 H1 with a halt instead of an expiry: P opens a scope or not and halts its app; a halt tranche and the mark's removal; app 2's process; one source. A in the ordinary mode, B in single-step mode, grants of 16, 32 and the fuel needed, up to 96 | Both hold |
+| `SchedPair.cfg` | P holds a device and halts its app; a halt tranche and the start of the reset; app 2's process; one source. A in the ordinary mode, B in single-step mode, grants of 16, 32 and the fuel needed, up to 96 | Both hold |
 | `SchedPair_witness_reached.cfg` | The same | Fails `PairReached`: both copies reach a GRANT return at one spend of at least 32, so the comparison is not empty |
 | `SchedPair_broken_credit_by_left.cfg` | A turn is lent no more than the grant has left | Fails `SameSequence` |
 | `SchedPair_broken_entry_acts.cfg` | An entry adds to a deficit | Fails `SameAtSameSpend` |
-| `SchedPair_stops.cfg` | A stopped, B not and in single-step mode: P opens a scope or not and halts its app, whose three slots give the mandatory queue 48 of work, more than a window; app 2's process draws in its turn | Both hold |
+| `SchedPair_stops.cfg` | A stopped, B not and in single-step mode: P holds a device and halts its app, whose three slots give the mandatory queue 48 of work, more than a window; app 2's process draws in its turn | Both hold |
 | `SchedPair_witness_stop.cfg`, `SchedPair_witness_mand_stop.cfg` | The same | Fail: A is stopped at a draw of a slot, and at one of the mandatory queue behind a saved turn, at a spend at which B is at a GRANT return |
 | `SchedPair_broken_stop_ends_turn.cfg` | The answer stopped ends the turn | Fails `SameSequence` |
 
@@ -472,6 +472,15 @@ adds no case.
 | `StopIsPrefix` | A stopped call has committed the steps of a call whose quantum ends at the same fuel | `pay_first`: a step's price is taken before the poll of its draw |
 
 `Window_witness_stopped.cfg` shows that a call is stopped at its second draw.
+
+### The device source module
+
+`DeviceSource.tla` has the order in which the devices' service source serves its
+owed deliveries: the first owed device after the one served last. `OnceEach`: an
+owed delivery waits for at most one of each other device; `Delivered`: a device
+that keeps signaling holds back no other that signaled once. Serving the first
+owed device of the table instead breaks both. `Sched.tla` has this source as any
+other, one that is ready while it has work.
 
 ## The device model
 

@@ -23,9 +23,11 @@ module Gen
 
     KINDS = %w[scenario fault loop owes].freeze
 
-    # The model's action vocabulary (spec/tla/Sched.tla, TraceArg) and the
-    # parameters each carries.
-    UNIT = %w[w cost effect dur pend].freeze
+    # The actions a trace may hold and the parameters each carries: the model's
+    # (spec/tla/Sched.tla, TraceArg) but for StartReset, which the replay does
+    # not take and no exported row has, and the Expire and RemoveMark that the
+    # replay names and the model does not take.
+    UNIT = %w[w cost effect pend].freeze
     MAND = %w[p cost pend].freeze
     STOP = %w[inrun spent].freeze
     DISPATCH = %w[kind own w credit quantum].freeze
@@ -55,7 +57,7 @@ module Gen
     }.freeze
 
     # The effects a unit may carry (StepEffects, CleanEffs, TrEffs) and none.
-    EFFECTS = %w[none more yield wait end halt open close spawn send
+    EFFECTS = %w[none more yield wait end halt spawn send withdraw
                  cmore cdone tmore tlast].freeze
 
     # The test's arrays: workers (slots and sources) and apps.
@@ -178,7 +180,7 @@ module Gen
       %w[cost quantum credit own back need spent grant phase].each do |key|
         items << ".#{key} = #{int(line, key)}" if f.key?(key)
       end
-      %w[deadline wake dur s app].each { int(line, _1, min: -1) if f.key?(_1) }
+      %w[deadline wake s app].each { int(line, _1, min: -1) if f.key?(_1) }
       items << ".svc = true" if f["kind"] == "svc"
       if f.key?("kind") && !%w[app svc].include?(f["kind"])
         raise Error, "line #{line.number}: turn kind #{f['kind']}"

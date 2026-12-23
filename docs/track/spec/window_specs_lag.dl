@@ -1,10 +1,9 @@
-item(id: :window_specs_lag, title: "Two specifications do not state polls inside a call yet", severity: :medium) {
+item(id: :window_specs_lag, title: "spec/budget does not state polls inside a call yet", severity: :medium) {
   tag(name: :spec).
   body(text: """
     Design 9 ("Charging by step") and 11 ("Four amounts of fuel", "Windows", "Polls", "One
     decision after each answer and each observation") hand a worker its whole quantum, have it
-    pay from a window of at most POLL and draw in place where a unit does not fit, and add the answer stopped; design 14 ("The alarm") has
-    the operation that changes the first scope deadline arm within the unit's cost. The scheduler
+    pay from a window of at most POLL and draw in place where a unit does not fit, and add the answer stopped. The scheduler
     model, its pair module, the window module, spec/sched and spec/isa state it, and the
     scheduler, its tests, the replay of the model's traces and the bounded check of the
     hand-out follow. spec/trace needs no change: its grammar lets a stop follow any decision or
@@ -14,8 +13,5 @@ item(id: :window_specs_lag, title: "Two specifications do not state polls inside
       return; B's parts lack the draw, and E the end of a call whose poll found the flag; the
       spec holds a copy of Q; the cycle table and the derivation of a bound are
       budget_spec_board_cycle_table's.
-    - spec/ownership: the comment of may_end says that a running borrower is ended once its
-      run has returned at the next stop poll and the next entry has observed the clock; the
-      relation has not been checked against the shared expiry trace.
     """).
 }

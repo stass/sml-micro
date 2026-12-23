@@ -3290,7 +3290,8 @@ each test's comment names its seed).
   text, form in its README;
   `test_bytes.rb` runs under `make spec` / `make check C=spec/bytes`.
 * `spec/tla/`: `run.sh` runner; `Sched.tla` scheduler model + `SchedPair.tla`
-  pair module + `Window.tla` one call's windows, polls + stops (README
+  pair module + `Window.tla` one call's windows, polls + stops +
+  `DeviceSource.tla` order of the devices' service source (README
   "The scheduler model"); `Device.tla` ownership of devices (unit, scopes,
   resets, engine given up) + `Watch.tla` signals; `DeviceRuns.tla`,
   `WatchRuns.tla` scripted executions over `Execution.tla` (README "The
@@ -3445,13 +3446,11 @@ each test's comment names its seed).
 Run from repo root.
 
 * `make spec` = every spec + every model row marked `always` + `tools/track`;
-  `make spec-deep` adds `SPEC_DEEP=1` (one switch: spec deep cases + model
-  rows marked `deep`). One: `make check C=spec/<name>`,
+  `make spec-deep` adds `SPEC_DEEP=1` (model rows marked `deep`). One: `make check C=spec/<name>`,
   `make check C=tla` or `C=tla/<filter>`. Direct commands below.
 
 * One spec: `ruby -I tools/strata/lib spec/<name>/test_<name>.rb`; one
-  test: add `-n test_name`. Deep cases only w/ `SPEC_DEEP=1`
-  (milestone gates).
+  test: add `-n test_name`.
 * Models: `spec/tla/run.sh [filter]` (`deep` rows only w/ `SPEC_DEEP=1`);
   cache of met expectations in `TLA_CACHE_DIR` (`make` exports
   `$(BUILD)/tla-cache`, shared w/ runtime builds' trace export; key = every

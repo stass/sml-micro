@@ -12,7 +12,8 @@
 # Lines of the form "# @section name" and "# @end name" delimit the rules a
 # broken variant (variant_*.dl) replaces; a section may lie inside another.
 # See README.md, "Broken variants". The section `figures` holds the
-# prices of the collector's steps and of the timers' tranche, which the runtime
+# prices of the collector's steps, of the timers' tranche and of the start of a
+# device's reset, which the runtime
 # reads, without a configuration.
 
 # ---------------------------------------------------------------------------
@@ -1085,11 +1086,19 @@ constant(name: :payload_stretch, value: 32).
 # @section timer_figures
 constant(name: :timer_tranche, value: 4).
 # @end timer_figures
+
+# A process that ends owes the start of the reset of each of its devices, scope
+# open or not: one mandatory tranche for each, at one price, whatever the
+# device. Nothing of a reset is priced after its start.
+# @section reset_figures
+constant(name: :reset_tranche, value: 4).
+# @end reset_figures
 # @end figures
 
 # A unit costs 1 to MAXSTEP, and a collector step is a unit of its slot.
 forbid config_collector_step if collector_step(fuel: f), maxstep(fuel: m), f > m.
 forbid config_timer_tranche if constant(name: :timer_tranche, value: f), maxstep(fuel: m), f > m.
+forbid config_reset_tranche if constant(name: :reset_tranche, value: f), maxstep(fuel: m), f > m.
 
 # ---------------------------------------------------------------------------
 # Worked examples: the values a case expects are reached, and no others.

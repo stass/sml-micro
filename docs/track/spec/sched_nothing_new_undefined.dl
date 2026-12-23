@@ -4,8 +4,7 @@ item(id: :sched_nothing_new_undefined, title: "Section 11 does not say what an e
     Design 11, "Progress": "A grant of exactly the fuel needed commits the unit it was reported
     for when no host call came between and the entry observation takes nothing new." The text
     does not say what "new" covers. spec/tla/Sched.tla (NeedExact, NothingNew, quiet) reads it as:
-    no record published since the return, no period boundary crossed and no scope deadline
-    reached, since each can change what the rule selects. State it in section 11 or name a
+    no record published since the return and no period boundary crossed, since each can change what the rule selects. State it in section 11 or name a
     narrower reading; the model follows whatever the design settles. The model also requires a
     deadline later than the clock and lets a STOP at the first poll return before the unit,
     neither of which the sentence says, and it checks only the fuel needed a GRANT return

@@ -32,10 +32,10 @@ CONSTANTS
 VARIABLES
     b_running, b_pc, b_grant, b_left, b_spent, b_callW, b_win, b_rsv, b_callSt,
     b_turn, b_def, b_alw, b_salw, b_ring, b_rstart, b_pcur, b_scur,
-    b_lastKind, b_st, b_pend, b_marks, b_inset, b_srel, b_mq, b_halted,
+    b_lastKind, b_st, b_pend, b_rowed, b_mq, b_halted,
     b_hvisit, b_sadm, b_spub, b_lag, b_prel, b_rrel, b_arel, b_alive,
     b_stop, b_wrel, b_need, b_owed, b_sinceUnit, b_lastPoll, b_stopAt,
-    b_committed, b_oppEntry, b_oppPend, b_pspent, b_carry, b_clockPast,
+    b_committed, b_oppEntry, b_oppPend, b_pspent, b_carry,
     b_lastApp, b_lastProc, b_lastSrc, b_roundSince, b_quiet, b_needW,
     b_needArm, b_wakeArm, b_stopPre, b_reqd, b_act, b_bad, b_arg,
     totA, totB,     \* fuel each copy has spent over its runs
@@ -49,7 +49,7 @@ B == INSTANCE Sched WITH
     callSt <- b_callSt, turn <- b_turn, def <- b_def, alw <- b_alw,
     salw <- b_salw, ring <- b_ring, rstart <- b_rstart, pcur <- b_pcur,
     scur <- b_scur, lastKind <- b_lastKind, st <- b_st, pend <- b_pend,
-    marks <- b_marks, inset <- b_inset, srel <- b_srel, mq <- b_mq,
+    rowed <- b_rowed, mq <- b_mq,
     halted <- b_halted, hvisit <- b_hvisit, sadm <- b_sadm,
     spub <- b_spub, lag <- b_lag, prel <- b_prel, rrel <- b_rrel,
     arel <- b_arel, alive <- b_alive, stop <- b_stop, wrel <- b_wrel,
@@ -57,7 +57,7 @@ B == INSTANCE Sched WITH
     lastPoll <- b_lastPoll, stopAt <- b_stopAt,
     committed <- b_committed, oppEntry <- b_oppEntry,
     oppPend <- b_oppPend, pspent <- b_pspent, carry <- b_carry,
-    clockPast <- b_clockPast, lastApp <- b_lastApp,
+    lastApp <- b_lastApp,
     lastProc <- b_lastProc, lastSrc <- b_lastSrc,
     roundSince <- b_roundSince, quiet <- b_quiet, needW <- b_needW,
     needArm <- b_needArm, wakeArm <- b_wakeArm, stopPre <- b_stopPre,
@@ -70,10 +70,10 @@ pairV == <<totA, totB, logA, logB, entA, entB>>
 bVars ==
     <<b_running, b_pc, b_grant, b_left, b_spent, b_callW, b_win, b_rsv, b_callSt,
       b_turn, b_def, b_alw, b_salw, b_ring, b_rstart, b_pcur, b_scur,
-      b_lastKind, b_st, b_pend, b_marks, b_inset, b_srel, b_mq, b_halted,
+      b_lastKind, b_st, b_pend, b_rowed, b_mq, b_halted,
       b_hvisit, b_sadm, b_spub, b_lag, b_prel, b_rrel, b_arel, b_alive,
       b_stop, b_wrel, b_need, b_owed, b_sinceUnit, b_lastPoll, b_stopAt,
-      b_committed, b_oppEntry, b_oppPend, b_pspent, b_carry, b_clockPast,
+      b_committed, b_oppEntry, b_oppPend, b_pspent, b_carry,
       b_lastApp, b_lastProc, b_lastSrc, b_roundSince, b_quiet, b_needW,
       b_needArm, b_wakeArm, b_stopPre, b_reqd, b_act, b_bad, b_arg>>
 
@@ -172,23 +172,25 @@ StoppedAt(W) == /\ pc = "call" /\ callSt = "stopped" /\ callW \in W
 PairStopReached     == ~StoppedAt(Procs)
 PairMandStopReached == ~(StoppedAt({MW}) /\ turn.kind # "none")
 
-\* RV2 H1 with the design's constants and a frozen clock.  App 1's P opens
-\* a scope or not and then halts its app; a halt tranche ends app 1's other
-\* slot and the mark is removed, with the turn left to P's slot and its
-\* cleanup.  App 2's process steps by 10.  One source.  Mandatory tranches
+\* RV2 H1 with the design's constants and a frozen clock.  App 1's P
+\* holds a device and halts its app; a halt tranche ends app 1's
+\* other slot and the device's reset is started, with the turn left to P's slot
+\* and its cleanup.  App 2's process steps by 10.  One source.  Mandatory tranches
 \* cost 16, P's steps 10, a cleanup 9.
 PrOwner == <<1, 2, 1>>
 PrW     == <<1, 1>>
 PrCap   == <<0, 0>>
 PrCosts == <<{10}, {10}, {10}>>
-PrEff   == <<{"open", "halt"}, {"more"}, {"more"}>>
+PrEff   == <<{"halt"}, {"more"}, {"more"}>>
+PrDevs  == <<1, 0, 0>>
 PrInit  == <<"live", "live", "live">>
 
 \* The stopped copy's script: the same with a third slot of app 1, so that the
-\* halt's tranches and the mark's removal cost 48 and are more than a window.
+\* halt's tranches and the reset's start cost 48 and are more than a window.
 PsOwner == <<1, 2, 1, 1>>
 PsCosts == <<{10}, {10}, {10}, {10}>>
-PsEff   == <<{"open", "halt"}, {"more"}, {"more"}, {"more"}>>
+PsEff   == <<{"halt"}, {"more"}, {"more"}, {"more"}>>
+PsDevs  == <<1, 0, 0, 0>>
 PsInit  == <<"live", "live", "live", "live">>
 
 =============================================================================

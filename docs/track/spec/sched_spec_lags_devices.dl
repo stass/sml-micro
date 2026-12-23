@@ -22,4 +22,5 @@ item(id: :sched_spec_lags_devices, title: "spec/sched and the scheduler model la
     that remove marks (runtime/test/test_sched_service.c) follow the specification. Align in plan
     row M9a.1a, before the engine code of M9a.1c and M9a.6, and keep AlarmArmed.
     """).
+  closed(as: :done, note: "Sched.tla has no scope and no mark: an end queues its process once if it has devices and each StartReset starts one reset, kept across returns (EndOwes, ResetsStarted, ResetsAllStarted, five faults); AlarmArmed is the alarm's one property; DeviceSource.tla has the order of the devices' source; spec/sched prices the start of a reset. The two counts of the mandatory bound follow from MandatoryAnswers, one discharge for each tranche; their figure is spec/budget's (budget_spec_lags_devices). The runtime's tests follow with sched_trace_reset_starts.").
 }
