@@ -69,9 +69,9 @@ held-out is named so there.
 |---|---|---|
 | Calls and integers | tak towers charger+control-loop | psdes-random |
 | Objects and allocation | richards bounce list binary-trees+splay+storage boyer+knuth-bendix life twenty-four | deltablue havlak ui |
-| Arrays | fannkuch+permute mpuz+queens crypto | cml-sieve+nsieve-bits+sieve+stream-sieve |
-| Bytes and parsing | crc32+ethernet-udp+frame-decoder md5+sha1+sha256 | cbor+json inflate |
-| Floats | cd navier-stokes raytrace | mandelbrot nbody spectral-norm |
+| Arrays | fannkuch+permute mpuz+queens crypto aes | cml-sieve+nsieve-bits+sieve+stream-sieve dot-product+fir |
+| Bytes and parsing | crc32+ethernet-udp+frame-decoder md5+sha1+sha256 base64 | cbor+json inflate |
+| Floats | cd navier-stokes raytrace dft+fft gaussian-blur math-cordic oscillator | mandelbrot nbody spectral-norm |
 | Processes | resource-server | pingpong+ring |
 
 A name is the program's directory, and names joined by `+` are one family:
@@ -88,7 +88,8 @@ array; `mpuz` and `queens` search by backtracking over flags of what is
 taken; `cbor` and `json` decode nested values by recursive descent;
 `ethernet-udp` and `frame-decoder` decode checked frames, and `crc32` is
 `frame-decoder`'s check over a wider word; `md5`, `sha1` and `sha256` chain
-rounds of word operations over padded blocks of 64 bytes; `charger` and
+rounds of word operations over padded blocks of 64 bytes; `dft` and `fft` are
+one transform by two algorithms, and an output of `fir` is a dot product; `charger` and
 `control-loop` run a controller against a simulated plant from one skeleton;
 `ring` is `pingpong` with more processes.
 
@@ -118,16 +119,16 @@ the list and its families were, but known while they were written. A program
 added later joins its family's group. New families are drawn the same way
 among themselves and move no program already in the table: one commit adds
 their names, families and kinds, and the next draws them with that commit's
-hash as the seed.
+hash as the seed. As many are held out as bring the kind's held-out families
+nearest to a third of its families, so a kind that is there already gains
+only tuning families.
 
-Families listed later and not drawn yet, by kind:
-
-- Arrays: aes, dot-product+fir
-- Bytes and parsing: base64
-- Floats: dft+fft, gaussian-blur, math-cordic, oscillator
-
-(`dft` and `fft` are one transform by two algorithms; an output of `fir` is
-a dot product.)
+`aes`, `dot-product+fir`, `base64`, `dft+fft`, `gaussian-blur`,
+`math-cordic` and `oscillator` came this way, with the seed
+`d45497ce5c9f8bb7bf0775277543b9233357ad97`. The arrays needed one more
+held-out family of six, and `dot-product+fir` sorted before `aes`; the bytes
+and parsing had two of five held out and the floats three of ten, so their new
+families are tuning.
 
 The draw left the processes without a tuning family, their only one being
 held out. `resource-server` was added to give the kind a tuning family, so it
