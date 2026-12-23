@@ -533,3 +533,85 @@ class TestMailbox < Minitest::Test
     assert_equal labels.sort, fired.uniq.sort
   end
 end
+
+# The tables of a registration's time and tokens (timer.dl).
+class TestTimer < Minitest::Test
+  DIR = __dir__
+  CASES = File.join(DIR, "timer_cases.dl")
+  END_OF_TIME = 2**62 - 1
+
+  def program(*variant) = Strata.program(files: [File.join(DIR, "timer.dl"), *variant])
+  def model = @@model ||= program.database(files: [CASES]).check!
+  def table(name, *key, value) = model.rows(name).to_h { |row| [row.to_h.values_at(*key), row.to_h.fetch(value)] }
+
+  # A duration rounds up, reads any 64 bits unsigned and saturates; a period
+  # differs from it only where it would be zero.
+  def test_ticks
+    ticks = table(:ticks, :us, :hz, :ticks)
+    assert_equal({ [0, 1000] => 0, [1, 1000] => 1, [1500, 1000] => 2, [1_000_000, 1000] => 1000,
+                   [1001, 32_768] => 33, [999_999, 32_768] => 32_768, [1, 10**9] => 1000,
+                   [10**9, 10**9] => 10**12, [250_000, 10**6] => 250_000,
+                   [4_611_686_018_427_388, 10**9] => END_OF_TIME,
+                   [2**64 - 1, 1000] => 18_446_744_073_709_552, [2**64 - 1, 10**9] => END_OF_TIME }, ticks)
+    assert_equal ticks.merge([0, 1000] => 1), table(:period, :us, :hz, :ticks)
+    instants = table(:instant, :clock, :us, :hz, :at)
+    assert_equal [0, 7, END_OF_TIME], [0, 7, END_OF_TIME].map { instants.fetch([_1, 0, 1000]) }
+    assert_equal END_OF_TIME, instants.fetch([END_OF_TIME - 1, 1500, 1000])
+    first = table(:first_due, :clock, :us, :hz, :at)
+    assert_equal [8, 9, END_OF_TIME], [[7, 0], [7, 1500], [END_OF_TIME - 1, 0]].map { |clock, us| first.fetch([clock, us, 1000]) }
+  end
+
+  def test_late_timers
+    late = model.rows(:late).to_h { [[_1.clock, _1.due, _1.period], [_1.count, _1.next]] }
+    assert_equal [1, 6], late.fetch([3, 3, 3])
+    assert_equal [3, 12], late.fetch([9, 3, 3])
+    assert_equal [1000, 5_005_000], late.fetch([5_000_500, 5000, 5000])
+    assert_equal [1, END_OF_TIME], late.fetch([END_OF_TIME - 1, END_OF_TIME - 2, 5])
+    missed = table(:pending, :held, :more, :missed)
+    assert_equal [0, 2, 2**31 - 1, 2**31 - 1], [[0, 1], [1, 2], [2**31, 1], [0, 5_000_000_001]].map { missed.fetch(_1) }
+  end
+
+  # Whatever stands in the ring is taken; an empty ring waits up to the tick
+  # before the deadline, and never past the end of the engine's time.
+  def test_receives
+    does = table(:receive_by, :head, :clock, :deadline, :does)
+    assert_equal %i[waits waits times_out times_out], [0, 4, 5, 6].map { does.fetch([0, _1, 5]) }
+    assert_equal %i[takes], [0, 4, 5, 6].map { does.fetch([1, _1, 5]) }.uniq
+    assert_equal :waits, does.fetch([0, 5, 2**64 - 1])
+  end
+
+  # Every slot has a token for each generation but zero, and no two share one.
+  def test_tokens
+    { 1 => 1, 3 => 4, 4 => 4, 65_535 => 65_536 }.each { |slots, stride| assert_equal stride, model.fetch(:stride, slots:).stride }
+    [1, 3, 4].each do |slots|
+      stride = model.fetch(:stride, slots:).stride
+      issued = model.rows(:issued, slots:).map(&:token)
+      assert_equal (stride...32).select { _1 % stride < slots }, issued.sort
+    end
+    following = table(:next_token, :slots, :bits, :token, :next)
+    assert_equal [6, 10, 6], [2, 6, 2**32 - 2].map { following.fetch([3, 32, _1]) }
+    assert_equal 1, following.fetch([1, 32, 2**32 - 1])
+    assert_equal 2 * 65_536 - 2, following.fetch([65_535, 32, 65_534])
+    assert_equal [3, 1], model.fetch(:word_reads, slots: 3, word: 7).then { [_1.slot, _1.generation] }
+  end
+
+  # Each variant's labels, and every constraint fired by one of them.
+  def test_each_variant_fires_its_constraints_alone
+    expected = {
+      from_service: %i[due_off_phase firing_lost_or_doubled], one_firing: %i[due_not_later firing_lost_or_doubled],
+      count_dropped: %i[firing_lost_or_doubled], rounds_down: %i[duration_early], rounds_twice: %i[duration_late],
+      period_zero: %i[first_due_not_later period_of_no_tick], count_unbounded: %i[missed_past_int], deadline_first: %i[record_left_behind], tick_early: %i[timed_out_early],
+      waits_at_deadline: %i[waits_at_deadline], generation_zero: %i[token_names_nothing],
+      stride_of_slots: %i[token_of_other_slot]
+    }
+    variants = Dir[File.join(DIR, "timer_variant_*.dl")].to_h { [File.basename(_1, ".dl").delete_prefix("timer_variant_").to_sym, _1] }
+    assert_equal expected.keys.sort, variants.keys.sort
+    variants.each do |name, file|
+      findings = program(file).database(files: [CASES]).check.findings
+      assert_equal [Strata::Violation], findings.map(&:class).uniq, name
+      assert_equal expected.fetch(name), findings.map(&:label).uniq.sort, name
+    end
+    labels = File.read(File.join(DIR, "timer.dl")).scan(/^forbid (\w+)/).flatten.map(&:to_sym)
+    assert_equal labels.uniq.sort, expected.values.flatten.uniq.sort
+  end
+end

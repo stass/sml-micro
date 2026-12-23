@@ -1,0 +1,9 @@
+# Broken variant: a registration counts its firings without a bound, so a word
+# that keeps the count wraps.
+#
+# Loaded after timer.dl. It replaces `pending`.
+#
+# Expected: missed_past_int alone.
+
+replaced(rule: :pending).
+pending(held: h, more: n, count: h + n, missed: h + n - 1) if adds(held: h, more: n).

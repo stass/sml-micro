@@ -93,7 +93,7 @@ forbid record_slot_does_not_fit if
 # rule naming another does not build.
 # ---------------------------------------------------------------------------
 
-relation operand(name: symbol, reads: 0..3, writes: 0..3, immediate: 0..1, counted: 0..1)
+relation operand(name: symbol, reads: 0..3, writes: 0..4, immediate: 0..1, counted: 0..1)
   lone per name.
 operand(name: :none,      reads: 0, writes: 0, immediate: 0, counted: 0).
 operand(name: :read,      reads: 1, writes: 0, immediate: 0, counted: 0).  # a word read
@@ -151,6 +151,13 @@ operand(name: :send_address, reads: 2, writes: 1, immediate: 0, counted: 0).
 # What a lookup of a service gives: whether a process is there, then its
 # address in two slots.
 operand(name: :found_out,    reads: 0, writes: 3, immediate: 0, counted: 0).
+# The A of a receive with a deadline: it reads the deadline, an instant in two
+# slots, and a token, and writes from the same slot its outcome, then what the
+# receive without a deadline writes.
+operand(name: :message_by,   reads: 3, writes: 4, immediate: 0, counted: 0).
+# The A of a timer's registration: a duration in two slots and whether the
+# timer repeats, of which the first slot takes the token.
+operand(name: :timer_request, reads: 3, writes: 1, immediate: 0, counted: 0).
 
 relation trailing(name: symbol, unit: 0..2) lone per name.
 trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
@@ -230,9 +237,10 @@ flow(name: :tail,  falls_through: 0, continues: 1).
 # the outcome. These five are fixed: the opcode, the operands and the admitted
 # tables they name give the price of every step. The state of the process sets
 # the last. :record: the cost plus one for each message_chunk bytes, or part of
-# them, of the message at the head of the ring, and the least price, 1, for a
-# step that waits, removes a canceled marker or names another descriptor than
-# its mailbox's, as every one is where there is no mailbox, which is decided
+# them, of the message at the head of the ring, or of the registration whose
+# marker stands there, and the least price, 1, for a step that waits, times
+# out, removes a canceled marker or names another descriptor than its
+# mailbox's, as every one is where there is no mailbox, which is decided
 # before the ring is read. So that price holds
 # only for the state it was asked in.
 # ---------------------------------------------------------------------------
@@ -515,7 +523,8 @@ heap_fixed_payload(mnemonic: m) if fixed_payload(mnemonic: m), not region_creati
 # A receive into the heap takes the words of its descriptor's largest message
 # from the reservation made before it, however long it waits between.
 relation heap_receive(mnemonic: opcode).
-heap_receive(mnemonic: m) if opcode(mnemonic: m, a: :message_out), not region_creation(mnemonic: m).
+heap_receive(mnemonic: m) if
+  opcode(mnemonic: m, a: o), destination(name: o), not region_creation(mnemonic: m).
 relation balance_effect(mnemonic: opcode, effect: balance_action) one per mnemonic.
 balance_effect(mnemonic: m, effect: :takes) if heap_receive(mnemonic: m).
 balance_effect(mnemonic: "RESERVE", effect: :sets).
@@ -629,11 +638,13 @@ opcode(number: 0x56, mnemonic: "PUTZ", trailing: :none, a: :read, b: :none, low:
 #
 # RECV A,d takes the item at the head of the ring of the process that executes
 # it: it writes the message to the slots from A, its objects to the heap, and
-# after the message the origin in three words: for a peer's message zero, the
-# identity of the sending app, and zero. RECVR A,d is RECV with the objects in
-# the innermost region. Both decide in this order. BadMessage, where d is not
-# the descriptor of the process's own mailbox or it has none, before the ring
-# is read. With the ring empty the step writes nothing: the process waits at
+# after the message the origin in three words, the first an `origin_kind`: for a
+# peer's message the identity of the sending app and zero follow it, and for a
+# timer's the timer's token and the count of firings that the delivery stands
+# for beyond the first, at most the greatest int. RECVR A,d is RECV with the
+# objects in the innermost region. Both decide in this order. BadMessage, where
+# d is not the descriptor of the process's own mailbox or it has none, before
+# the ring is read. With the ring empty the step writes nothing: the process waits at
 # the same PC, and once a record is there the instruction runs again from its
 # first test. A canceled marker at the head is removed and the instruction
 # runs again. Then, for a message at the head, Bounds while a build is open and
@@ -647,6 +658,35 @@ opcode(number: 0x56, mnemonic: "PUTZ", trailing: :none, a: :read, b: :none, low:
 # room and collects nothing: the reservation before it did, and a waiting
 # process runs no step that could spend it.
 #
+# RECVBY A,d is RECV with a deadline, the instant in slots A and A + 1, and a
+# token in A + 2. It decides as RECV does, but for an empty ring: at or after
+# the deadline, by the engine's clock value, it times out, and otherwise it
+# waits, and runs again from its first test once a record is there or the
+# deadline has come. So a record in the ring is taken whatever the clock says.
+# A step that times out ends the reply target that the token names, where that
+# one still waits, and writes zero to its whole span; one that takes an item
+# writes 1 to A and from A + 1 what RECV writes from A. So the first word is
+# the constructor of an option. A step that waits, or removes a marker, writes
+# nothing here either, so the deadline and the token stay in their slots. A
+# deadline at or past the end of the engine's time never comes, and no token is
+# refused: a word that names no waiting target ends none.
+#
+# DUE A,B writes to the pair A the instant that lies the duration in the pair
+# B, microseconds read unsigned, after the engine's clock value. TIMER A,B,d
+# registers a timer in the lowest free registration slot of the process that runs
+# it: the message in the slots from B is encoded into the slot, and delivered
+# to the process itself once the duration in slots A and A + 1, read as DUE
+# reads one but at least one tick, has passed, and again after each further
+# duration where slot A + 2 is not zero. It writes the token to A. It decides in this order, before
+# it writes: BadMessage for the descriptor, which is that of the process's own
+# mailbox, then for a value that fails a check of the sizing walk; Quota for a
+# message above the app's limit, then where no slot is free. CANCEL A ends the
+# registration whose token is in A, of whatever kind; a firing not yet
+# delivered is discarded, and its marker stays until a receive meets it. A word
+# that is the token of no registration of the process, one that has ended among
+# them, changes nothing. spec/mailbox states the token, the ticks of a duration
+# and the due times of a timer served late.
+#
 # SELF A writes the address of the process, slot and generation. WHEREIS A,B
 # writes to the three slots from A 1 and the address of the process that is
 # live in the service whose number is in slot B, or three zeros where the
@@ -654,10 +694,14 @@ opcode(number: 0x56, mnemonic: "PUTZ", trailing: :none, a: :read, b: :none, low:
 # constructor of an option. Neither can fault: a word that names nothing is an
 # answer.
 #
-# A send, and a wait, act on state of the engine that no sequence of the
-# other instructions reaches, and so does each lookup of an address. The two
+# A send, a wait, a registration and its end act on state of the engine that no
+# sequence of the other instructions reaches, and so does each lookup of an
+# address and each reading of the clock. The two
 # sends are two rows because a service is found and sent to in one step; the
-# two receives because the row alone tells the verifier which space pays. The
+# two receives without a deadline because the row alone tells the verifier which
+# space pays, and the one with a deadline because admission must know from the
+# row that its outcome takes a slot of the frame. A timer that fires once and one
+# that repeats are one row, since only the entry left behind differs. The
 # prices are provisional until a board measures them.
 opcode(number: 0x60, mnemonic: "SEND",  trailing: :descriptor, a: :send_address, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :message, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x61, mnemonic: "SENDS", trailing: :descriptor, a: :update, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :message, collection_point: 0, resumes: 0, test_only: 0).
@@ -665,6 +709,10 @@ opcode(number: 0x62, mnemonic: "RECV",  trailing: :descriptor, a: :message_out, 
 opcode(number: 0x63, mnemonic: "RECVR", trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x64, mnemonic: "SELF",  trailing: :none, a: :write_pair, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x65, mnemonic: "WHEREIS", trailing: :none, a: :found_out, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x66, mnemonic: "RECVBY", trailing: :descriptor, a: :message_by, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x67, mnemonic: "DUE", trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x68, mnemonic: "TIMER", trailing: :descriptor, a: :timer_request, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 6, pricing: :message, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x69, mnemonic: "CANCEL", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 
 # The outcome of a send in slot A: zero for a message sent, else one more than
 # the number of the refusal among the constructors of the language's
@@ -675,12 +723,19 @@ send_outcome(name: :full,      number: 1).
 send_outcome(name: :closed,    number: 2).
 send_outcome(name: :too_large, number: 3).
 
+# Where a delivered message came from, the first of the origin's three words.
+relation origin_kind(name: symbol, number: 0..1) lone per name, lone per number.
+origin_kind(name: :peer,  number: 0).
+origin_kind(name: :timer, number: 1).
+
 # The rows that the interpreter has no step for yet. The runtime's table is
 # generated without them, so their opcodes are undefined there and admission
 # refuses an image that holds one; the compiler's table has every row. A row
 # leaves this list in the change that brings its step and the rules it relies
 # on.
 relation without_step(mnemonic: opcode).
+without_step(mnemonic: "RECVBY"). without_step(mnemonic: "DUE").
+without_step(mnemonic: "TIMER"). without_step(mnemonic: "CANCEL").
 
 # The most bytes a message of any app encodes to: spec/image's
 # greatest_message_limit, which the test of this file holds equal.
@@ -688,11 +743,17 @@ relation longest_message(bytes: integer) one.
 longest_message(bytes: 256).
 
 # A row that reads or writes a message names the descriptor that says how many
-# slots it has, and pays for its bytes: a send by the type, a receive by the
-# record.
+# slots it has, and pays for its bytes: a send and a registration by the type,
+# a receive by the record.
 relation message_operand(name: operand, pricing: pricing) lone per name.
 message_operand(name: :message_in,  pricing: :message).
 message_operand(name: :message_out, pricing: :record).
+message_operand(name: :message_by,  pricing: :record).
+# The destination of a receive, with the words it holds beside the message: the
+# origin, and with a deadline the outcome.
+relation destination(name: operand, beside: 0..255) lone per name.
+destination(name: :message_out, beside: k) if constant(name: :origin_words, value: k).
+destination(name: :message_by, beside: k + 1) if constant(name: :origin_words, value: k).
 relation message_row(mnemonic: opcode, pricing: pricing).
 message_row(mnemonic: m, pricing: k) if opcode(mnemonic: m, a: o), message_operand(name: o, pricing: k).
 message_row(mnemonic: m, pricing: k) if opcode(mnemonic: m, b: o), message_operand(name: o, pricing: k).
@@ -701,7 +762,8 @@ forbid message_without_descriptor if
 forbid message_without_its_price if
   message_row(mnemonic: m, pricing: k), opcode(mnemonic: m, pricing: q), q != k.
 # A receive that waits stays at its PC, so the row moves its own.
-forbid receive_without_resumes if opcode(mnemonic: m, a: :message_out, resumes: 0).
+forbid receive_without_resumes if
+  opcode(mnemonic: m, a: o, resumes: 0), destination(name: o).
 # The longest message fits one step, sent or taken.
 forbid message_above_maxstep if
   message_row(mnemonic: m), opcode(mnemonic: m, cost: c), longest_message(bytes: n),
@@ -1461,7 +1523,7 @@ breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
 # A descriptor number names no descriptor of the program's image. Only one
 # that does gives a span: the slots of the message a send reads from B, none
 # of them where the message has no slot, and for a receive's A the slots of the
-# message with the words of the origin after them.
+# message with the words its destination holds beside them.
 breach(prog: p, fn: f, pc: pc, reason: :descriptor_out_of_range) if
   instr(prog: p, fn: f, pc: pc, op: op, imm: d), opcode(number: op, trailing: :descriptor),
   not descriptor(prog: p, number: d).
@@ -1470,8 +1532,8 @@ message_span(prog: p, fn: f, pc: pc, field: :b, slots: n) if
   instr(prog: p, fn: f, pc: pc, mnemonic: m, imm: d), opcode(mnemonic: m, b: :message_in),
   descriptor(prog: p, number: d, slots: n).
 message_span(prog: p, fn: f, pc: pc, field: :a, slots: n + k) if
-  instr(prog: p, fn: f, pc: pc, mnemonic: m, imm: d), opcode(mnemonic: m, a: :message_out),
-  descriptor(prog: p, number: d, slots: n), constant(name: :origin_words, value: k).
+  instr(prog: p, fn: f, pc: pc, mnemonic: m, imm: d), opcode(mnemonic: m, a: o),
+  destination(name: o, beside: k), descriptor(prog: p, number: d, slots: n).
 breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
   message_span(prog: p, fn: f, pc: pc, field: x, slots: n), n > 0,
   operand_at(prog: p, fn: f, pc: pc, field: x, value: v),

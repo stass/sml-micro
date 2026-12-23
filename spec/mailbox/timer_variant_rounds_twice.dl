@@ -1,0 +1,10 @@
+# Broken variant: a duration is first rounded up to whole milliseconds, so a
+# timeout can be ticks late.
+#
+# Loaded after timer.dl. It replaces `rounding`.
+#
+# Expected: duration_late alone.
+
+replaced(rule: :rounding).
+rounded_up(rest: r, hz: h, ticks: ((r + 999) / 1000 * h + 999) / 1000) if
+  duration(us: u, hz: h), time_limit(name: :us_per_second, value: k), r = u mod k.

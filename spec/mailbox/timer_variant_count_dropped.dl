@@ -1,0 +1,9 @@
+# Broken variant: a service moves the timer past the clock and fires once.
+#
+# Loaded after timer.dl. It replaces `late`.
+#
+# Expected: firing_lost_or_doubled alone.
+
+replaced(rule: :late).
+late(clock: c, due: d, period: p, count: 1, next: d + (1 + (c - d) / p) * p) if
+  served_at(clock: c, due: d, period: p).

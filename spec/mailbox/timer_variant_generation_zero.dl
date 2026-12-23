@@ -1,0 +1,11 @@
+# Broken variant: a generation that comes round takes zero, so a registration has
+# a word that a program passes to name none.
+#
+# Loaded after timer.dl. It replaces `passes_zero`.
+#
+# Expected: token_names_nothing alone.
+
+replaced(rule: :passes_zero).
+next_token(slots: r, bits: b, token: t, next: u) if
+  token_of(slots: r, bits: b, token: t), stride(slots: r, stride: s),
+  u = (t + s) mod shl(1, b), u < s.

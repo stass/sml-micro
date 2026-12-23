@@ -12,6 +12,8 @@ ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb
 |---|---|
 | `mailbox.dl` | The ring, its registration slots and reply targets, and the process slot's serial: bounds, the decisions a variant may replace, the steps the design states, the table of an ordinary send's outcomes, the accounting and seventeen constraints. |
 | `monitor.dl` | A monitor and the watched slot: the end kind a monitor's delivery carries; two constraints. Loaded with `mailbox.dl`; its relations start with `m`. |
+| `timer.dl` | The tables of a registration's time and tokens, loaded alone: the ticks of a duration, a timer served late, a receive with a deadline, the words that name a registration; thirteen constraints. |
+| `timer_cases.dl`, `timer_variant_*.dl` | The cases and small runs of `timer.dl`, and its twelve variants. |
 | `variant_*.dl` | Thirty variants, each with one broken rule. Each is loaded after both files and replaces or adds the rules it names. |
 | `cases/bounds.dl` | The bounds. Every test loads it; alone it is the exhaustive exploration. |
 | `cases/<scenario>.dl` | A script: which event each arrival is, and the serial width where the scenario needs two serials. Loaded with `bounds.dl`. |
@@ -53,6 +55,31 @@ A receive with nothing live in the ring, after the dead markers at its head are 
 
 The decisions a variant replaces are small relations of their own, each guarded by `not replaced(rule: ...)`: `held_to`, `walked`, `send_order`, `charged`, `fits`, `placed`, `room`, `takes`, `after_take`, `released`, `reported`, `discarded`, `issue` (the serial `Reply.expect` issues), `retires`, `accepts` (the target a reply reaches), `reply_refusal`, `on_timeout`, `restarted_serial`, and in `monitor.dl` `m_registers`, `m_fires` and `m_delivers`; three steps are guarded the same way, `send_full`, `drop_dead` and `cancel`. The mechanism negates no relation computed from the states, so the states are computed in one stratum: a target that is not waiting is stated positively (`not_waiting`).
 
+## Time and tokens
+
+`timer.dl` holds what design section 12 ("Events are messages", Timers; "Due times") and section 14 ("The clock") leave to a table, for the engine, the evaluator and a test to replay. It explores a repeating timer of one, two and three ticks served at any of its clock values, and every token of a class of one, three and four slots in a word of five bits.
+
+| Table | What it states |
+|---|---|
+| `ticks`, `period`, `instant`, `first_due` | A duration is a count of microseconds, any 64 bits read unsigned. It becomes ticks rounded up and saturates at the end of the engine's time, 2^62 - 1; a timer's duration is at least one tick, so its first due time (`first_due`) is later than the clock; an instant is a clock value and a duration, saturated likewise. The seconds and the rest are converted apart, so no product leaves 64 bits. |
+| `late` | A repeating timer due at `due`, served at a clock value at or past it: the firings it counts, one for each due time reached, and its next due time, the first one later. |
+| `pending` | The firings that a registration holds for its next delivery, saturating so that what the delivery reports beyond the first is at most the greatest int. |
+| `receive_by` | A receive with a deadline takes the first record, once canceled markers ahead of it are removed, whatever the clock; on an empty ring it waits before the deadline and times out at it. |
+| `stride`, `next_token`, `word_reads` | A token is its slot and, above it, a generation in units of `stride`, the least power of two that holds the class's slots. The next token of a slot is the last one and the stride, past generation zero when the word comes round. A word of generation zero, or of a slot past the class's, names none. A word names a registration only where it is the token that the slot holds now. |
+
+| Constraint | Rule | Broken variants |
+|---|---|---|
+| `duration_early`, `duration_late` | A duration in ticks is never shorter than stated, and longer by less than a tick. | `rounds_down`; `rounds_twice` |
+| `period_of_no_tick`, `first_due_not_later` | A repeating timer moves on, and no timer is due when it is registered. | `period_zero` |
+| `missed_past_int` | The count of firings never wraps. | `count_unbounded` |
+| `firing_lost_or_doubled` | However it is served, a timer has fired once for each due time that the clock has reached. | `count_dropped`, `one_firing`, `from_service` |
+| `due_off_phase` | A late service shifts no later due time. | `from_service` |
+| `due_not_later` | A served timer is due later than the clock, so only an observation makes it due. | `one_firing` |
+| `record_left_behind` | A message that came with the deadline is taken. | `deadline_first` |
+| `timed_out_early`, `waits_at_deadline` | A receive times out at its deadline, not before, and never waits at one that has come. | `tick_early`; `waits_at_deadline` |
+| `token_names_nothing` | No token has generation zero. | `generation_zero` |
+| `token_of_other_slot` | No two slots of a process have one token. | `stride_of_slots` |
+
 ## The outcomes of an ordinary send
 
 `outcome` gives each send one outcome from five facts: whether the receiver is live, the sender (its app's limit), the size of the value's encoding, the place of its first failed check, and whether the message area has room. It reads no state, so the engine, the evaluator and a test can replay it whole: 144 rows on the bounds. `send_order` is the order; the first outcome of it that `holds` decides.
@@ -73,7 +100,7 @@ A check that fails beyond the limit is never made, so such a value is `TooLarge`
 - **One message type with two encodings.** The larger, two units, is the message limit and the room a receive needs, and an empty message area holds it; a value of three units stands for one above it. Of the two apps that send on a route, one has a limit of one unit and one of three. Each slot's registration message is one of the encodings, named in `reg_slot`, so it is an encoding of the type by construction.
 - **Sources.** Any registered event slot may fire at any arrival, as an environment would; a canceled or delivered registration's source is stopped, so it has no firing. A request's completion behaves as slot 2's event registration.
 - **Repliers and addresses.** Every address the process slot has issued is held by some replier, who may send at any point; the address is its serial, since the model has one process slot and one slot that holds targets. A reply's arrival number stands for the replier's step that produces the firing.
-- **Tokens and generations** are not modeled: a token never leaves its incarnation, and a stale one acts only on a later registration of that incarnation, which the model's registrations cover. A receive with a deadline names its target by serial, which no other target of the slot shares.
+- **Tokens and generations** are not in the ring's model but in `timer.dl`: a token never leaves its incarnation, and a stale one acts only on a later registration of that incarnation, which the model's registrations cover. A receive with a deadline names its target by serial, which no other target of the slot shares.
 - **Restarts.** A process restart and an app restart are one step: the mailbox sees the same thing, a cleaned slot that begins again with its serial. Re-admission, which starts the serial afresh when no address survives, is not modeled. The restart rule, backoff and escalations are `spec/lifecycle`'s.
 - **A heap receive only.** A region receive tests its ceiling in the step that takes the message; the model checks the heap form's reservation.
 - **The cleanup's bounded steps** are one step, and the removal of a dead marker is one step with no price; who pays for a step is `spec/budget`'s and the runtime's counting tests'. A firing is produced by one step of the model (a reply by `reply_ok`, an immediate `AlreadyEnded` by `monitor`, a watched end by `cleanup`), which is where the design charges it.

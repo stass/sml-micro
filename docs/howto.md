@@ -16,9 +16,14 @@ M0 in progress (repo + skeletons). Today:
   tools)` (allow-list: keeps `runtime/` + in-tree build dirs out),
   `basis/` + `spec/` data only; root
   `dune` = the one flag set (env stanza).
+* Time + tokens of registrations (ticks of a duration, late timer, receive
+  with a deadline, token words): `spec/mailbox/timer.dl`, loaded alone; its
+  tests in a second: `ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb
+  -n '/TestTimer/'`.
 * Row in spec/isa before its step: `without_step` (isa.dl); C table omits it
   (`EnumSource without_step:`, tools/gen), so a load refuses it as undefined;
-  no runtime vector of its cases. None at present.
+  no runtime vector of its cases (`STEPLESS_CASES`, spec/isa/samples.rb).
+  Step lands -> case to `PROGRAM_CASES` or `DESCRIPTOR_CASES`.
 * Case that names message descriptors: `IsaSamples::DESCRIPTOR_CASES`; its
   vectors = `smlm_message_vectors`, each with a schema section
   (`isa_schemas`, tools/gen/vectors.rb).

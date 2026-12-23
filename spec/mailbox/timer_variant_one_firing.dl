@@ -1,0 +1,9 @@
+# Broken variant: a service fires one due time, whatever the clock has reached.
+#
+# Loaded after timer.dl. It replaces `late`.
+#
+# Expected: due_not_later and firing_lost_or_doubled alone.
+
+replaced(rule: :late).
+late(clock: c, due: d, period: p, count: 1, next: d + p) if
+  served_at(clock: c, due: d, period: p).

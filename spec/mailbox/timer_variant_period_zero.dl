@@ -1,0 +1,8 @@
+# Broken variant: a timer of no duration has a period of no tick, so it stays due.
+#
+# Loaded after timer.dl. It replaces `period`.
+#
+# Expected: first_due_not_later and period_of_no_tick alone.
+
+replaced(rule: :period).
+period(us: u, hz: h, ticks: t) if ticks(us: u, hz: h, ticks: t).

@@ -34,7 +34,10 @@ item(id: :receive_span_includes_form_words, title: "spec/isa's receive rows must
 
     RECV and RECVR in spec/isa derive the span from the descriptor and the three words of the
     origin (message_span), with the sample of a one-word message in the last slots of a frame, a
-    nine-slot message under the prefix and a message of no slot. Left for M8.7: the outcome word of
-    the forms with a deadline, with their two samples.
+    nine-slot message under the prefix and a message of no slot. RECVBY's
+    span adds its outcome (message_by), with samples of one, nine and no slots, each past the frame
+    by the outcome alone. It is the one row with a deadline: no operation of the Basis receives
+    into a region with one. Left for M8.7c: that span in runtime/src/admission.c, before the row
+    leaves `without_step`.
   """).
 }

@@ -165,7 +165,7 @@ module Gen
     # The model of a program case, checked once for both kinds of vector.
     def case_model(file) = (@case_models ||= {})[file] ||= IsaSamples.database(file).check!
 
-    def isa_samples = sample_vectors(IsaSamples::SAMPLES.reject { |_, (file, *)| IsaSamples::DESCRIPTOR_CASES.include?(file) })
+    def isa_samples = sample_vectors(IsaSamples::SAMPLES.select { |_, (file, *)| IsaSamples::PROGRAM_CASES.include?(file) })
 
     def sample_vectors(samples)
       samples.keys.map do |name|

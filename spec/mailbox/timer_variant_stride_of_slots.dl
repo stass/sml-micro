@@ -1,0 +1,9 @@
+# Broken variant: the stride is the count of slots, no power of two, so a
+# generation that comes round gives a slot the token of another.
+#
+# Loaded after timer.dl. It replaces `stride`.
+#
+# Expected: token_of_other_slot alone.
+
+replaced(rule: :stride).
+stride(slots: r, stride: r) if class(slots: r).

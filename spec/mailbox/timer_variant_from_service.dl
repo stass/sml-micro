@@ -1,0 +1,10 @@
+# Broken variant: a timer is due again one period after its service, so serving
+# it late shifts every later due time.
+#
+# Loaded after timer.dl. It replaces `late`.
+#
+# Expected: due_off_phase and firing_lost_or_doubled alone.
+
+replaced(rule: :late).
+late(clock: c, due: d, period: p, count: 1 + (c - d) / p, next: c + p) if
+  served_at(clock: c, due: d, period: p).

@@ -1,0 +1,193 @@
+# Time and tokens of a registration, as tables that the engine, the evaluator
+# and a test replay: the ticks of a duration, what a timer served late fires
+# and when it is due next, what a receive with a deadline does, and the words
+# that name a registration. Loaded alone: it shares no state with mailbox.dl,
+# which models what a firing does once it is counted.
+#
+# A variant replaces a rule guarded by `not replaced(rule: ...)`.
+
+relation rule_name(name: symbol).
+rule_name(name: :late). rule_name(name: :rounding). rule_name(name: :period).
+rule_name(name: :pending). rule_name(name: :receive_by). rule_name(name: :stride). rule_name(name: :passes_zero).
+relation replaced(rule: rule_name).
+
+relation time_limit(name: symbol, value: integer) lone per name.
+# The end of the engine's time, where every tick count saturates.
+time_limit(name: :time_end, value: 4611686018427387903).
+time_limit(name: :us_per_second, value: 1000000).
+# The most that a delivery reports beyond its first firing, the greatest int.
+time_limit(name: :missed_max, value: 2147483647).
+
+# ---------------------------------------------------------------------------
+# The ticks of a duration: a count of microseconds, any 64 bits, at a tick
+# rate, rounded up. The seconds and the rest are converted apart, so no
+# product leaves 64 bits.
+# ---------------------------------------------------------------------------
+
+relation duration(us: integer, hz: 1000..1000000000).
+relation rounded_up(rest: integer, hz: integer, ticks: integer).
+rounded_up(rest: r, hz: h, ticks: (r * h + k - 1) / k) if
+  duration(us: u, hz: h), time_limit(name: :us_per_second, value: k), r = u mod k,
+  not replaced(rule: :rounding).
+relation ticks(us: integer, hz: integer, ticks: integer)
+  one per (us, hz), in duration(us, hz).
+ticks(us: u, hz: h, ticks: min(e, u / k * h + t)) if
+  duration(us: u, hz: h), time_limit(name: :us_per_second, value: k),
+  time_limit(name: :time_end, value: e), u / k <= e / h, r = u mod k,
+  rounded_up(rest: r, hz: h, ticks: t).
+ticks(us: u, hz: h, ticks: e) if
+  duration(us: u, hz: h), time_limit(name: :us_per_second, value: k),
+  time_limit(name: :time_end, value: e), u / k > e / h.
+
+# The duration of a timer, for its first due time and each repetition: at least
+# one tick.
+relation period(us: integer, hz: integer, ticks: integer)
+  one per (us, hz), in duration(us, hz).
+period(us: u, hz: h, ticks: max(1, t)) if ticks(us: u, hz: h, ticks: t), not replaced(rule: :period).
+
+# An instant: a duration after the engine's clock value. A timer registered
+# there is first due at least one tick later.
+relation reading(clock: 0..4611686018427387903).
+relation instant(clock: integer, us: integer, hz: integer, at: integer).
+instant(clock: c, us: u, hz: h, at: min(e, c + t)) if
+  reading(clock: c), ticks(us: u, hz: h, ticks: t), time_limit(name: :time_end, value: e).
+relation first_due(clock: integer, us: integer, hz: integer, at: integer).
+first_due(clock: c, us: u, hz: h, at: min(e, c + p)) if
+  reading(clock: c), period(us: u, hz: h, ticks: p), time_limit(name: :time_end, value: e).
+# The engine runs nothing at the end of its time.
+forbid first_due_not_later if
+  first_due(clock: c, at: d), time_limit(name: :time_end, value: e), c < e, d <= c.
+
+# No timeout is early by its rounding, and none is a whole tick late. The
+# bound on the duration keeps the products below in 64 bits.
+forbid duration_early if
+  ticks(us: u, hz: h, ticks: t), u <= 1000000000, time_limit(name: :us_per_second, value: k), t * k < u * h.
+forbid duration_late if
+  ticks(us: u, hz: h, ticks: t), u <= 1000000000, time_limit(name: :us_per_second, value: k),
+  t * k >= u * h + k.
+forbid period_of_no_tick if period(ticks: t), t < 1.
+
+# ---------------------------------------------------------------------------
+# A repeating timer served at a clock value: due at `due`, at or before the
+# clock, it fires once for each of its due times that the clock has reached,
+# and is due next at the first one later. One that fires once is no case of the
+# table: it fires once and leaves nothing due.
+# ---------------------------------------------------------------------------
+
+relation served_at(clock: integer, due: integer, period: integer).
+relation late(clock: integer, due: integer, period: integer, count: integer, next: integer)
+  lone per (clock, due, period).
+late(clock: c, due: d, period: p, count: 1 + (c - d) / p,
+     next: min(e, d + (1 + (c - d) / p) * p)) if
+  served_at(clock: c, due: d, period: p), time_limit(name: :time_end, value: e),
+  not replaced(rule: :late).
+
+# The firings of a registration that no delivery has taken: those it held and
+# those that a service adds, up to one beyond the greatest int. A delivery
+# reports them less one.
+relation adds(held: 0..2147483648, more: integer).
+adds(held: 0, more: n) if late(count: n).
+relation pending(held: integer, more: integer, count: integer, missed: integer) lone per (held, more).
+pending(held: h, more: n, count: min(m + 1, h + n), missed: min(m + 1, h + n) - 1) if
+  adds(held: h, more: n), time_limit(name: :missed_max, value: m), not replaced(rule: :pending).
+forbid missed_past_int if pending(missed: x), time_limit(name: :missed_max, value: m), x > m.
+
+# A small run: a timer registered at zero, a clock that moves by one tick, and
+# a service at any of its values, so every wait before a service occurs.
+relation run_period(ticks: 1..9).
+relation run_end(clock: 1..99) one.
+relation at(period: integer, clock: integer, due: integer, fired: integer).
+at(period: p, clock: 0, due: p, fired: 0) if run_period(ticks: p).
+at(period: p, clock: c + 1, due: d, fired: f) if
+  at(period: p, clock: c, due: d, fired: f), run_end(clock: l), c < l.
+served_at(clock: c, due: d, period: p) if at(period: p, clock: c, due: d), d <= c.
+relation served(period: integer, clock: integer, due: integer, fired: integer).
+served(period: p, clock: c, due: n, fired: f + k) if
+  at(period: p, clock: c, due: d, fired: f), d <= c,
+  late(clock: c, due: d, period: p, count: k, next: n).
+at(period: p, clock: c, due: n, fired: f) if
+  served(period: p, clock: c, due: n, fired: f), n > c.
+
+# The due times are the multiples of the period, whenever the timer is served.
+forbid firing_lost_or_doubled if served(period: p, clock: c, fired: f), f != c / p.
+forbid due_off_phase if served(period: p, due: n), n mod p != 0.
+forbid due_not_later if served(clock: c, due: n), n <= c.
+
+# ---------------------------------------------------------------------------
+# What a receive with a deadline does, by whether the ring holds a record once
+# the canceled markers at its head are removed (0 or 1), the engine's clock value
+# and the deadline. One at or past the end of the engine's time never comes,
+# since nothing runs there.
+# ---------------------------------------------------------------------------
+
+relation does(name: symbol).
+does(name: :takes). does(name: :waits). does(name: :times_out).
+relation receive_case(head: 0..1, clock: integer, deadline: integer).
+relation receive_by(head: 0..1, clock: integer, deadline: integer, does: does)
+  one per (head, clock, deadline), in receive_case(head, clock, deadline).
+receive_by(head: 1, clock: c, deadline: d, does: :takes) if
+  receive_case(head: 1, clock: c, deadline: d), not replaced(rule: :receive_by).
+receive_by(head: 0, clock: c, deadline: d, does: :waits) if
+  receive_case(head: 0, clock: c, deadline: d), c < d, not replaced(rule: :receive_by).
+receive_by(head: 0, clock: c, deadline: d, does: :times_out) if
+  receive_case(head: 0, clock: c, deadline: d), c >= d, not replaced(rule: :receive_by).
+
+forbid record_left_behind if receive_by(head: 1, does: x), x != :takes.
+forbid timed_out_early if receive_by(clock: c, deadline: d, does: :times_out), c < d.
+# Its entry would be due at once, which no observation makes so.
+forbid waits_at_deadline if receive_by(clock: c, deadline: d, does: :waits), c >= d.
+
+# ---------------------------------------------------------------------------
+# Tokens. A token is a word: its slot, in the bits that the slots of the class
+# need, and above them the generation of the slot, which each registration
+# raises and which passes over zero when it comes round. `stride` is the least
+# power of two that is no less than the slots, so the word of a slot's next
+# registration is the last one and the stride.
+# ---------------------------------------------------------------------------
+
+relation token_width(bits: 1..32) one.
+token_width(bits: 32).
+relation power(n: 1..65536).
+power(n: 1).
+power(n: 2 * n) if power(n: n), n < 65536.
+
+# A class of so many slots, with a word of `bits` bits: token_width's, or fewer
+# where every token of it is explored.
+relation class(slots: 1..65535, bits: 1..32).
+relation stride(slots: integer, stride: integer) lone per slots.
+stride(slots: r, stride: s) if
+  class(slots: r), s = min(p) { power(n: p), p >= r }, not replaced(rule: :stride).
+
+relation token_of(slots: integer, bits: integer, token: integer).
+relation next_token(slots: integer, bits: integer, token: integer, next: integer) lone per (slots, bits, token).
+next_token(slots: r, bits: b, token: t, next: u) if
+  token_of(slots: r, bits: b, token: t), stride(slots: r, stride: s),
+  u = (t + s) mod shl(1, b), u >= s.
+next_token(slots: r, bits: b, token: t, next: u + s) if
+  token_of(slots: r, bits: b, token: t), stride(slots: r, stride: s),
+  u = (t + s) mod shl(1, b), u < s, not replaced(rule: :passes_zero).
+
+# The slot and the generation that a word reads as; a slot past the class's or
+# a generation of zero names no registration.
+relation word_reads(slots: integer, word: integer, slot: integer, generation: integer).
+word_reads(slots: r, word: t, slot: t mod s, generation: t / s) if
+  token_of(slots: r, token: t), stride(slots: r, stride: s).
+
+# Every token of a class with a word of few bits: a slot starts at its number,
+# of generation zero, which is no token.
+relation explored(slots: integer, bits: integer).
+relation issued(slots: integer, bits: integer, slot: integer, token: integer).
+relation slot(n: 0..7).
+slot(n: 0). slot(n: n + 1) if slot(n: n), n < 7.
+class(slots: r, bits: b) if explored(slots: r, bits: b).
+token_of(slots: r, bits: b, token: i) if explored(slots: r, bits: b), slot(n: i), i < r.
+issued(slots: r, bits: b, slot: i, token: t) if
+  explored(slots: r, bits: b), slot(n: i), i < r, next_token(slots: r, bits: b, token: i, next: t).
+issued(slots: r, bits: b, slot: i, token: t) if
+  issued(slots: r, bits: b, slot: i, token: q), next_token(slots: r, bits: b, token: q, next: t).
+token_of(slots: r, bits: b, token: t) if issued(slots: r, bits: b, token: t).
+
+forbid token_names_nothing if
+  issued(slots: r, token: t), word_reads(slots: r, word: t, generation: 0).
+forbid token_of_other_slot if
+  issued(slots: r, bits: b, slot: i, token: t), issued(slots: r, bits: b, slot: j, token: t), i < j.

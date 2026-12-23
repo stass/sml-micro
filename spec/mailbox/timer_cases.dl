@@ -1,0 +1,43 @@
+# The bounds of timer.dl's small runs, and the cases at its edges. An engine's
+# tick rate lies between 1,000 and 1,000,000,000.
+
+run_period(ticks: 1). run_period(ticks: 2). run_period(ticks: 3).
+run_end(clock: 9).
+
+# No time, a part of a tick, a whole second, a duration that is no whole number
+# of ticks, the longest that the checks of the rounding read, the first that
+# reaches the end of the engine's time, and the largest word.
+duration(us: 0, hz: 1000). duration(us: 1, hz: 1000). duration(us: 1500, hz: 1000).
+duration(us: 1000000, hz: 1000). duration(us: 1001, hz: 32768). duration(us: 999999, hz: 32768).
+duration(us: 1000000000, hz: 1000000000). duration(us: 1, hz: 1000000000).
+duration(us: 250000, hz: 1000000). duration(us: 4611686018427388, hz: 1000000000).
+duration(us: 18446744073709551615, hz: 1000). duration(us: 18446744073709551615, hz: 1000000000).
+
+reading(clock: 0). reading(clock: 7). reading(clock: 4611686018427387902). reading(clock: 4611686018427387903).
+
+# A timer served late by a thousand periods and a part, one whose next due time
+# lies past the end of the engine's time, and one whose firings pass a word.
+served_at(clock: 5000500, due: 5000, period: 5000).
+served_at(clock: 4611686018427387902, due: 4611686018427387901, period: 5).
+served_at(clock: 5000000001, due: 1, period: 1).
+# A firing that merges, and one at the most that a registration counts.
+adds(held: 1, more: 2). adds(held: 2147483648, more: 1).
+
+# Before, at and after the deadline, with and without a record, and a deadline
+# past the end of the engine's time.
+receive_case(head: 0, clock: 0, deadline: 5). receive_case(head: 1, clock: 0, deadline: 5).
+receive_case(head: 0, clock: 4, deadline: 5). receive_case(head: 1, clock: 4, deadline: 5).
+receive_case(head: 0, clock: 5, deadline: 5). receive_case(head: 1, clock: 5, deadline: 5).
+receive_case(head: 0, clock: 6, deadline: 5). receive_case(head: 1, clock: 6, deadline: 5).
+receive_case(head: 0, clock: 5, deadline: 18446744073709551615). receive_case(head: 1, clock: 5, deadline: 18446744073709551615).
+
+# Classes of one slot, of a whole and of no whole power of two of them, with
+# every token of a word of five bits.
+explored(slots: 1, bits: 5). explored(slots: 3, bits: 5). explored(slots: 4, bits: 5).
+# Words of classes at the full width: a slot's number, its first and its last
+# token, a slot past the class's, and the largest class.
+class(slots: 1, bits: 32). class(slots: 3, bits: 32). class(slots: 65535, bits: 32).
+token_of(slots: 3, bits: 32, token: 2). token_of(slots: 3, bits: 32, token: 6).
+token_of(slots: 3, bits: 32, token: 7). token_of(slots: 3, bits: 32, token: 4294967294).
+token_of(slots: 65535, bits: 32, token: 65534). token_of(slots: 65535, bits: 32, token: 4294967294).
+token_of(slots: 1, bits: 32, token: 4294967295).

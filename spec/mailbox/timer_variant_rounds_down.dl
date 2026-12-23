@@ -1,0 +1,9 @@
+# Broken variant: a duration loses its part of a tick, so a timeout is early.
+#
+# Loaded after timer.dl. It replaces `rounding`.
+#
+# Expected: duration_early alone.
+
+replaced(rule: :rounding).
+rounded_up(rest: r, hz: h, ticks: r * h / k) if
+  duration(us: u, hz: h), time_limit(name: :us_per_second, value: k), r = u mod k.

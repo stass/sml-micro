@@ -1,0 +1,13 @@
+# Broken variant: a receive gives up one tick before its deadline.
+#
+# Loaded after timer.dl. It replaces `receive_by`.
+#
+# Expected: timed_out_early alone.
+
+replaced(rule: :receive_by).
+receive_by(head: 1, clock: c, deadline: d, does: :takes) if
+  receive_case(head: 1, clock: c, deadline: d).
+receive_by(head: 0, clock: c, deadline: d, does: :waits) if
+  receive_case(head: 0, clock: c, deadline: d), c + 1 < d.
+receive_by(head: 0, clock: c, deadline: d, does: :times_out) if
+  receive_case(head: 0, clock: c, deadline: d), c + 1 >= d.
