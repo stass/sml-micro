@@ -39,9 +39,13 @@ add_compile_options(${SMLM_C_STANDARD})
 
 include(cmake/warnings.cmake)
 
+# AddressSanitizer checks every access to the stack: the analysis that would
+# leave out the provably safe ones takes several gigabytes and most of the
+# time of a compile of the interpreter.
 if(SMLM_SANITIZE)
 	add_compile_options(-fsanitize=address,undefined
-	    -fno-sanitize-recover=all -fno-omit-frame-pointer)
+	    -fno-sanitize-recover=all -fno-omit-frame-pointer
+	    "SHELL:-mllvm -asan-use-stack-safety=0")
 	add_link_options(-fsanitize=address,undefined)
 endif()
 

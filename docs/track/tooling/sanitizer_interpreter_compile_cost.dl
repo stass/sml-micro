@@ -1,0 +1,13 @@
+item(id: :sanitizer_interpreter_compile_cost, title: "A sanitizer compile of the interpreter takes gigabytes, and the gate runs dozens at once", severity: :medium) {
+  body(text: """
+    The sanitizer build compiles interp.c without optimization once for the library and once for
+    every seed of the runtime, about 110 times, as many at a time as the host has CPUs. One
+    compile grew from 9 s of CPU time and 1.0 GB (microml 4bb62a36) to 50 s and 5 to 7 GB
+    (microml 1ceab7b0), so 34 of them swapped on a host of 96 GB and one took up to 865 s.
+    AddressSanitizer's stack-safety analysis is the cost; the build turns it off, which checks
+    more accesses and none less.
+    """).
+  tag(name: :tooling).
+  idea(name: :no_stack_safety_analysis, claim: "Without clang's stack-safety analysis the sanitizer compile of the interpreter takes about the memory and time it took before", verdict: :implemented, evidence: "1.4 GB and 13 s of user time, 32 s elapsed, against 5 to 7 GB, 50 s and 865 s elapsed for the same source, on a loaded host (records:measurements/2026-12-23-fast-paths-together.md).").
+  closed(as: :done, note: "runtime/CMakeLists.txt passes -asan-use-stack-safety=0 in the sanitizer build.").
+}
