@@ -263,10 +263,11 @@ let expected fx (operand : Core_ir.operand) =
   | Constant constant ->
       List.init (operand_width fx operand) (fun word -> Loaded { constant; word })
 
-(* Runs [moves] one after another and checks that each destination of
+(* Runs [moves] one after another, from slots that hold what they are but
+   where [holding] says otherwise, and checks that each destination of
    [wanted] then holds its content, and that no slot of [preserve] was
    written. *)
-let placement fx what ~preserve ~wanted (moves : Slots_ir.move list) =
+let placement fx what ?(holding = Int_map.empty) ~preserve ~wanted (moves : Slots_ir.move list) =
   let content state slot =
     Option.value (Int_map.find_opt slot state) ~default:(Original slot)
   in
@@ -282,7 +283,7 @@ let placement fx what ~preserve ~wanted (moves : Slots_ir.move list) =
           | Constant_word { constant; word } -> Loaded { constant; word }
         in
         Int_map.add move.destination value state)
-      Int_map.empty moves
+      holding moves
   in
   List.iter
     (fun (slot, wanted) ->
@@ -805,12 +806,68 @@ let scratch_count fx what (scratch : Slots_ir.scratch option) needed =
     failf fx Simultaneous "%s has %d scratch words for the %d its selection loads" what found
       needed
 
+(* What a slot that no value lives in holds of the last run of scratch
+   words put there: a word of a value or of a constant. *)
+type kept = Word_of of { var : Core_name.var; word : int } | Constant_of of { constant : Core_ir.constant; word : int }
+
+let kept_words fx (operand : Core_ir.operand) =
+  List.init (operand_width fx operand) (fun word ->
+      match operand with
+      | Var var -> Word_of { var; word }
+      | Constant constant -> Constant_of { constant; word })
+
+(* [kept] after [instruction] has run in [slots]: each word of a scratch
+   run that its steps only read stays until its slot is written.  Nothing
+   stays past a call, whose callee writes above its record, a collection,
+   which moves the objects that no root map names, or the entry or the
+   leave of a region. *)
+let kept_after fx kept (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) =
+  let without written = Int_map.filter (fun slot _ -> not (Int_set.mem slot written)) in
+  match (slots, instruction.operation, Select.assigned fx.layout instruction.operation slots) with
+  | ( Compute { reservation = None; step_roots = None; moves; scratch; form = _ },
+      (Compute _ | Load_field _), Selected selection ) ->
+      let moved = Int_set.of_list (List.map (fun (move : Slots_ir.move) -> move.destination) moves) in
+      let run =
+        match scratch with
+        | Some { first; words = _ } when Select.keeps_scratch selection ->
+            List.mapi
+              (fun offset word -> (first + offset, word))
+              (List.concat_map (kept_words fx) selection.scratch)
+        | Some _ | None -> []
+      in
+      let results =
+        List.fold_left
+          (fun results result -> Int_set.union results (written fx instruction slots result))
+          Int_set.empty instruction.defined
+      in
+      without (Int_set.union moved (scratch_slots scratch)) kept
+      |> Int_map.union (fun _ word _ -> Some word) (Int_map.of_list run)
+      |> without results
+  | (Compute _ | Call _), (Compute _ | Load_field _ | Enter_region _ | Leave_region _),
+    (Selected _ | By_convention) ->
+      Int_map.empty
+
+(* What [kept] is worth before instruction [index] of block [label]: a word
+   of a value that still lives is in that value's slot too. *)
+let holding fx label index kept (slots : Slots_ir.instruction) =
+  match slots with
+  | Compute { reservation = None; _ } ->
+      Int_map.filter_map
+        (fun _ word ->
+          match word with
+          | Constant_of { constant; word } -> Some (Loaded { constant; word })
+          | Word_of { var; word } when Var_set.mem var fx.before.(label).(index) ->
+              Option.map (fun first -> Original (first + word)) (Var_map.find_opt var fx.first)
+          | Word_of _ -> None)
+        kept
+  | Compute { reservation = Some _; _ } | Call _ -> Int_map.empty
+
 (* A computation's moves place its selection's parts at its result's
    place and its scratch constants in its scratch words, as one
    simultaneous assignment that keeps what is live across it and what
    its steps still read. *)
 let compute_placement fx label index (instruction : Ssa_ir.instruction)
-    (selection : Select.selection) moves scratch =
+    (selection : Select.selection) ~holding moves scratch =
   let what = Printf.sprintf "instruction %d of block %d" index label in
   scratch_count fx what scratch
     (match selection with
@@ -847,7 +904,7 @@ let compute_placement fx label index (instruction : Ssa_ir.instruction)
     | By_convention -> ([], Var_set.empty)
   in
   let defined = Var_set.of_list instruction.defined in
-  placement fx ("the moves of " ^ what)
+  placement fx ("the moves of " ^ what) ~holding
     ~preserve:
       (set_words fx (Var_set.union read (Var_set.diff fx.before.(label).(index + 1) defined)))
     ~wanted moves
@@ -872,8 +929,12 @@ let leave_placement fx label index (instruction : Ssa_ir.instruction) results mo
     moves
 
 let simultaneous fx =
+  let kept = ref Int_map.empty in
   iter_instructions fx
     (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
+      if index = 0 then kept := Int_map.empty;
+      let holding = holding fx label index !kept slots in
+      kept := kept_after fx !kept instruction slots;
       match (slots, call_parts instruction.operation) with
       | Call { record; moves; _ }, Some arguments ->
           let across =
@@ -895,7 +956,7 @@ let simultaneous fx =
           | Compute _ | Load_field _ | Enter_region _ ->
               compute_placement fx label index instruction
                 (Select.assigned fx.layout instruction.operation slots)
-                moves scratch)
+                ~holding moves scratch)
       | (Call _ | Compute _), _ -> ());
   iter_terminators fx (fun label (block : Ssa_ir.block) (slots : Slots_ir.terminator) ->
       match (block.terminator, slots) with

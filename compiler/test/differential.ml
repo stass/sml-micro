@@ -5109,8 +5109,8 @@ let concat_counts_hold runner =
 
 (* The counting test of [Vector.concat]: what one concatenation of [parts]
    vectors of [elements] integers starts.  It makes one array and no other
-   object, reads and writes each element once, and takes eight steps for an
-   element: the two accesses, three moves that lay their operands side by
+   object, reads and writes each element once, and takes seven steps for an
+   element: the two accesses, two moves that lay the write's operands side by
    side, two additions and the loop's test. *)
 let vector_concat_counts_hold runner =
   let run ~times ~parts ~elements =
@@ -5147,7 +5147,7 @@ let vector_concat_counts_hold runner =
     [ 1; 0; 1; 0; 0 ];
   holds "ten more elements in each of 6 vectors"
     (less (once ~parts:6 ~elements:20) (once ~parts:6 ~elements:10))
-    [ 0; 0; 0; 60; 60; 60 * 8 ]
+    [ 0; 0; 0; 60; 60; 60 * 7 ]
 
 (* Programs that divide by zero in a function, with what the stop shows, each
    place its line and its function: with every call kept, and with copies. *)

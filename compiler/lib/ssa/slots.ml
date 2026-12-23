@@ -36,6 +36,7 @@ end)
 module Var_set = Liveness.Var_set
 
 module Int_set = Set.Make (Int)
+module Int_map = Map.Make (Int)
 
 let operand_leaf = Select.operand_leaf
 let var_set = Liveness.var_set
@@ -100,12 +101,27 @@ type cx = {
   payloads : payload list array;
       (* what each constructor case into each block passes it *)
   uses : use list Var_map.t;
+  mutable rooms : room list;
+      (* of the last value placed at each slot, one for each slot beside it *)
+  mutable top : int;  (* one above the highest slot a value has taken *)
   crossing : Var_set.t Lazy.t;
       (* the values live across a call, which only an added constant's result
          is looked up in *)
+  mutable kept : word Int_map.t;
+      (* what a slot that no value lives in still holds of the scratch
+         words the block has put there *)
   mutable first_slots : int Var_map.t;
   mutable placed : Slots_ir.value list;  (* in reverse order of placement *)
 }
+
+(* One word of a value or of a constant. *)
+and word =
+  | Value_part of { var : Core_name.var; word : int }
+  | Constant_part of { constant : Core_ir.constant; word : int }
+
+(* The slot where each value of [wanted] lies beside the one whose first slot
+   is [beside], in a run that an instruction reads both from. *)
+and room = { slot : int; beside : int; wanted : Core_name.var list }
 
 (* The payload leaves at [fields] of [subject], built by [constructor],
    which a case's edge passes to its target's parameters in order. *)
@@ -229,6 +245,8 @@ let placed_all cx vars =
     (fun var -> Option.is_some (slot cx var) || width cx.layout var = 0)
     vars
 
+let uses cx var = Option.value (Var_map.find_opt var cx.uses) ~default:[]
+
 let preferred_by_use cx use =
   match use with
   | Run_word { run; words = _; offset } ->
@@ -248,10 +266,16 @@ let preferred_by_use cx use =
       else []
   | Span_word offset -> [ offset ]
 
-let preferred_by_uses cx var =
-  match Var_map.find_opt var cx.uses with
-  | None -> []
-  | Some uses -> List.concat_map (preferred_by_use cx) uses
+let preferred_by_uses cx var = List.concat_map (preferred_by_use cx) (uses cx var)
+
+(* The places beside the other values of [var]'s runs. *)
+let preferred_by_runs cx var =
+  List.concat_map
+    (fun use ->
+      match use with
+      | Run_word _ -> preferred_by_use cx use
+      | Argument _ | Window _ | Span_word _ -> [])
+    (uses cx var)
 
 (* The lowest places [var] can take in the windows of its uses by calls
    not all of whose live values have a place yet: above as many words as
@@ -264,7 +288,7 @@ let lowest_windows cx var =
         Some (below + 1 + offset)
     | Window _ | Argument _ | Span_word _ | Run_word _ -> None
   in
-  List.filter_map lowest (Option.value (Var_map.find_opt var cx.uses) ~default:[])
+  List.filter_map lowest (uses cx var)
 
 (* Whether [width] slots from [start] avoid every slot of [avoid], and
    either start at [shared]'s first slot or avoid its words. *)
@@ -280,8 +304,33 @@ let fits ~avoid ~shared ~width start =
       start = first
       || not (List.exists (fun slot -> Int_set.mem slot shared_words) range)
 
+(* The rooms that [var] at [first] gives the values of its runs that have no
+   place yet. *)
+let rooms_beside cx var first =
+  let add rooms (slot, value) =
+    let same, others = List.partition (fun (room : room) -> room.slot = slot) rooms in
+    let wanted = List.concat_map (fun (room : room) -> room.wanted) same in
+    { slot; beside = first; wanted = value :: wanted } :: others
+  in
+  let wanted_by use =
+    match use with
+    | Run_word { run; words = _; offset } ->
+        List.filter_map
+          (fun (value, at) ->
+            if Core_name.same_var value var || Option.is_some (slot cx value) then None
+            else Some (first - offset + at, value))
+          run
+    | Argument _ | Window _ | Span_word _ -> []
+  in
+  List.fold_left add [] (List.concat_map wanted_by (uses cx var))
+
 let pin cx var first =
-  if first + width cx.layout var > max_frame then raise (Refused Frame_full);
+  let above = first + width cx.layout var in
+  if above > max_frame then raise (Refused Frame_full);
+  cx.rooms <-
+    rooms_beside cx var first
+    @ List.filter (fun room -> room.beside < first || room.beside >= above) cx.rooms;
+  cx.top <- max cx.top above;
   cx.first_slots <- Var_map.add var first cx.first_slots;
   cx.placed <- { Slots_ir.var; first } :: cx.placed
 
@@ -303,8 +352,7 @@ let with_room cx ~avoid var =
     | Run_word { run = _; words; offset } -> Some (words, offset)
     | Argument _ | Window _ | Span_word _ -> None
   in
-  let uses = Option.value (Var_map.find_opt var cx.uses) ~default:[] in
-  Option.bind (List.find_map run_word uses) (fun (words, offset) ->
+  Option.bind (List.find_map run_word (uses cx var)) (fun (words, offset) ->
       let free = fits ~avoid ~shared:None ~width:words in
       let rec from start =
         if start + words > max_frame then None
@@ -313,19 +361,59 @@ let with_room cx ~avoid var =
       in
       from 0)
 
+(* The rooms beside the values that live in [avoid], for others than [var].
+   A value that has its place is wanted no more. *)
+let rooms_kept cx ~avoid var =
+  let rec unplaced = function
+    | value :: rest when Option.is_some (slot cx value) -> unplaced rest
+    | wanted -> wanted
+  in
+  let for_another = function
+    | [] -> false
+    | [ value ] -> not (Core_name.same_var value var)
+    | _ :: _ :: _ -> true
+  in
+  cx.rooms <-
+    List.filter_map
+      (fun room ->
+        match unplaced room.wanted with [] -> None | wanted -> Some { room with wanted })
+      cx.rooms;
+  List.filter (fun room -> Int_set.mem room.beside avoid && for_another room.wanted) cx.rooms
+  |> List.map (fun room -> room.slot)
+  |> Int_set.of_list
+
+(* The place that [choose] gives [var] clear of the slots it is passed:
+   [avoid], and the rooms of other values where that takes no slot above
+   those already taken. *)
+let clear_of_rooms cx ~avoid ~written var choose =
+  let plain = choose avoid in
+  let rooms = rooms_kept cx ~avoid var in
+  let takes_a_room =
+    List.exists (fun offset -> Int_set.mem (plain + offset) rooms) (List.init written Fun.id)
+  in
+  if not takes_a_room then plain
+  else
+    match choose (Int_set.union avoid rooms) with
+    | clear when clear + written <= cx.top -> clear
+    | _ -> plain
+    | exception Refused Frame_full -> plain
+
 (* Places [var] at the first of [preferred] where the [written] words its
    definition writes from its first slot fit, or else where it has room
-   for a run of operands, or else at the lowest such run of slots. *)
+   for a run of operands, or else at the lowest such run of slots; the last
+   two clear of the rooms of others where that costs the frame nothing. *)
 let place cx ~avoid ~shared ~preferred ~written var =
   if width cx.layout var > 0 then begin
-    let fit = fits ~avoid ~shared ~width:written in
+    let fit avoid = fits ~avoid ~shared ~width:written in
+    let choose avoid =
+      match with_room cx ~avoid var with
+      | Some first when fit avoid first -> first
+      | Some _ | None -> lowest (fit avoid) written
+    in
     let first =
-      match List.find_opt fit preferred with
+      match List.find_opt (fit avoid) preferred with
       | Some first -> first
-      | None -> (
-          match with_room cx ~avoid var with
-          | Some first when fit first -> first
-          | Some _ | None -> lowest fit written)
+      | None -> clear_of_rooms cx ~avoid ~written var choose
     in
     pin cx var first
   end
@@ -388,7 +476,9 @@ let payload_slot cx { subject; constructor; fields } position =
    block, it takes the very words its payload leaf already lies in, so the
    case's edge moves nothing, or none; that needs the subject dead in the
    block, and the one case the only way in with a payload.  It then tries
-   the slot an incoming jump's argument is in. *)
+   the places beside the other values of a run it is read from, since a
+   loop reads the run each pass and enters once, and then the slot an
+   incoming jump's argument is in. *)
 let place_join_parameters cx label =
   let parameters = cx.parameters.(label) in
   let live =
@@ -419,7 +509,9 @@ let place_join_parameters cx label =
           cx.incoming.(label)
       in
       place cx ~avoid:avoid_subject ~shared
-        ~preferred:(Option.to_list in_place @ incoming @ preferred_by_uses cx parameter)
+        ~preferred:
+          (Option.to_list in_place @ preferred_by_runs cx parameter @ incoming
+         @ preferred_by_uses cx parameter)
         ~written:(width cx.layout parameter) parameter;
       avoid := Int_set.union !avoid (words cx (Var_set.singleton parameter)))
     parameters
@@ -551,19 +643,56 @@ let result_words cx (instruction : Ssa_ir.instruction) selection =
         (written_words cx result (written_width cx.layout (Selected selection) result)))
     Int_set.empty instruction.defined
 
+(* The words of [operand], each with where a move reads it. *)
+let words_of cx span (operand : Core_ir.operand) =
+  List.mapi
+    (fun word source ->
+      match operand with
+      | Var var -> (source, Value_part { var; word })
+      | Constant constant -> (source, Constant_part { constant; word }))
+    (sources cx span operand)
+
+let same_word a b =
+  match (a, b) with
+  | Value_part a, Value_part b -> a.word = b.word && Core_name.same_var a.var b.var
+  | Constant_part a, Constant_part b ->
+      a.word = b.word && Core_tree.same_constant a.constant b.constant
+  | Value_part _, Constant_part _ | Constant_part _, Value_part _ -> false
+
+(* The slots that still hold [word]. *)
+let kept_at cx word =
+  Int_map.fold (fun slot held slots -> if same_word held word then slot :: slots else slots) cx.kept []
+
+let still_holds cx slot word =
+  match Int_map.find_opt slot cx.kept with Some held -> same_word held word | None -> false
+
+(* The moves that put [words] in the run from [first], but for the words
+   that are still there. *)
+let run_moves cx first words =
+  List.concat
+    (List.mapi
+       (fun offset (source, word) ->
+         let destination = first + offset in
+         if still_holds cx destination word then [] else [ { Slots_ir.destination; source } ])
+       words)
+
 (* The scratch run of [sources], the words a computation loads into it:
    the lowest that avoids [avoid]; or, where the steps only read the run,
    one that lies on a word of [sources] already in its place and leaves
    the fewest words to move, if it takes fewer moves.  A word not in place
-   there takes no slot of [kept], which the steps read or write or which is
+   there takes no slot of [taken], which the steps read or write or which is
    live after them; it may take an operand's that dies, the placement being
-   simultaneous.  Each word of [sources] gives one run to try.  [results]
-   are the words the steps write. *)
+   simultaneous.  A word is in its place where it is the value's own slot,
+   or a slot that still holds it from an earlier run.  Each word of
+   [sources] gives a run to try for each place it is in.  [results] are the
+   words the steps write. *)
 let place_operands cx label (instruction : Ssa_ir.instruction) (selection : Select.t) ~results
     ~live_after : Slots_ir.scratch option =
-  let sources = List.concat_map (sources cx (Place.span instruction.place)) selection.scratch in
+  let sources =
+    List.concat_map (words_of cx (Place.span instruction.place)) selection.scratch
+  in
   let across = Var_set.diff live_after (Var_set.of_list instruction.defined) in
-  let kept =
+  let taken =
     Int_set.union results
       (words cx (Var_set.union across (Var_set.of_list (Select.step_values selection))))
   in
@@ -571,13 +700,14 @@ let place_operands cx label (instruction : Ssa_ir.instruction) (selection : Sele
     let read =
       operands (Place.span instruction.place) ~parameters:cx.blocks.(label).parameters instruction.operation
     in
-    Int_set.union kept (words cx (var_set read))
+    Int_set.union taken (words cx (var_set read))
   in
   let words = List.length sources in
   let apart = place_scratch ~avoid words in
-  let at_slot slot (source : Slots_ir.source) =
+  let own slot ((source : Slots_ir.source), _) =
     match source with Slot source -> source = slot | Constant_word _ -> false
   in
+  let at_slot slot ((_, word) as source) = own slot source || still_holds cx slot word in
   let moved first =
     List.length
       (List.filteri (fun offset source -> not (at_slot (first + offset) source)) sources)
@@ -589,14 +719,13 @@ let place_operands cx label (instruction : Ssa_ir.instruction) (selection : Sele
          (List.mapi
             (fun offset source ->
               let slot = first + offset in
-              (at_slot slot source && not (Int_set.mem slot results))
-              || not (Int_set.mem slot kept))
+              (own slot source && not (Int_set.mem slot results))
+              || not (Int_set.mem slot taken))
             sources)
   in
-  let around offset (source : Slots_ir.source) =
-    match source with
-    | Slot slot when fits (slot - offset) -> Some (slot - offset)
-    | Slot _ | Constant_word _ -> None
+  let around offset ((source : Slots_ir.source), word) =
+    let own = match source with Slot slot -> [ slot ] | Constant_word _ -> [] in
+    List.filter fits (List.map (fun slot -> slot - offset) (own @ kept_at cx word))
   in
   let better best first =
     match best with
@@ -604,12 +733,10 @@ let place_operands cx label (instruction : Ssa_ir.instruction) (selection : Sele
     | Some _ | None -> Some first
   in
   (* Moves that form a cycle take one more each, so the moves are counted. *)
-  let moves first =
-    placement ~preserve:kept
-      (List.mapi (fun offset source -> { Slots_ir.destination = first + offset; source }) sources)
+  let moves first = placement ~preserve:taken (run_moves cx first sources)
   in
   if cx.coalescing = Coalesce && Select.keeps_scratch selection then
-    match List.fold_left better None (List.filter_map Fun.id (List.mapi around sources)) with
+    match List.fold_left better None (List.concat (List.mapi around sources)) with
     | Some first when List.length (moves first) < words -> Some { first; words }
     | Some _ | None -> apart
   else apart
@@ -638,7 +765,8 @@ let compute cx label (instruction : Ssa_ir.instruction) ~form (selection : Selec
   in
   let across = Var_set.diff live_after (Var_set.of_list instruction.defined) in
   let preserve =
-    words cx (Var_set.union across (Var_set.of_list (Select.step_values selection)))
+    Int_set.union (scratch_slots scratch)
+      (words cx (Var_set.union across (Var_set.of_list (Select.step_values selection))))
   in
   let into first sources =
     List.mapi (fun offset source -> { Slots_ir.destination = first + offset; source }) sources
@@ -654,7 +782,8 @@ let compute cx label (instruction : Ssa_ir.instruction) ~form (selection : Selec
   in
   let scratch_moves =
     match scratch with
-    | Some { first; _ } -> into first (List.concat_map (sources cx span) selection.scratch)
+    | Some { first; _ } ->
+        run_moves cx first (List.concat_map (words_of cx span) selection.scratch)
     | None -> []
   in
   let reservation =
@@ -835,6 +964,8 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
          placed at a result: an operand can keep its slot in the run, and
          a result is as well anywhere else. *)
       let place form (selection : Select.t) =
+        (* A reservation may collect before the moves. *)
+        if Option.is_some (Select.reserved selection) then cx.kept <- Int_map.empty;
         let operands results =
           place_operands cx label instruction selection ~results ~live_after
         in
@@ -863,12 +994,44 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
       | By_convention ->
           Internal_error.at (Place.span instruction.place) "selection placed by the calling convention no call")
 
+(* The words that stay in the slots once [instruction] has run in [slots]:
+   those of a run that its steps only read stay until their slots are
+   written.  None stays past a call, whose callee writes above its record, a
+   collection, which moves objects and corrects only the slots of its root
+   map, or the entry or the leave of a region. *)
+let keep_words cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) =
+  let forget written =
+    cx.kept <- Int_map.filter (fun slot _ -> not (Int_set.mem slot written)) cx.kept
+  in
+  match
+    ( cx.coalescing, instruction.operation, slots,
+      Select.assigned cx.layout instruction.operation slots )
+  with
+  | ( Coalesce, (Compute _ | Load_field _),
+      Compute { reservation = None; step_roots = None; moves; scratch; form = _ },
+      Selected selection ) ->
+      forget
+        (Int_set.of_list (List.map (fun (move : Slots_ir.move) -> move.destination) moves));
+      (match scratch with
+      | Some { first; words = _ } when Select.keeps_scratch selection ->
+          List.concat_map (words_of cx (Place.span instruction.place)) selection.scratch
+          |> List.iteri (fun offset (_, word) ->
+                 cx.kept <- Int_map.add (first + offset) word cx.kept)
+      | Some _ | None -> forget (scratch_slots scratch));
+      forget (result_words cx instruction selection)
+  | ( (Coalesce | Keep_moves), (Compute _ | Load_field _ | Enter_region _ | Leave_region _),
+      (Compute _ | Call _), (Selected _ | By_convention) ) ->
+      cx.kept <- Int_map.empty
+
 let place_block cx label =
+  cx.kept <- Int_map.empty;
   place_parameters cx label;
   let placed = ref [] in
   List.iteri
     (fun index instruction ->
-      placed := place_instruction cx label index instruction :: !placed)
+      let slots = place_instruction cx label index instruction in
+      keep_words cx instruction slots;
+      placed := slots :: !placed)
     cx.blocks.(label).instructions;
   List.rev !placed
 
@@ -1166,6 +1329,9 @@ let assign_function coalescing branches additions layout ~constructor_of (func :
       payloads;
       uses = use_sites coalescing layout blocks order live_after;
       crossing = lazy (live_across_calls blocks live_after);
+      kept = Int_map.empty;
+      rooms = [];
+      top = 0;
       first_slots = Var_map.empty;
       placed = [];
     }

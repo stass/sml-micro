@@ -1756,7 +1756,11 @@ each test's comment names its seed).
   subject words (moves) or `Fields` (LDF per word, emission's
   `case_edge_of`). Constants = `Compute` moves w/ `Constant_word`
   sources, checked by `Slots_check.compute_placement` like a call's
-  window.
+  window. `Slots.keep_words`: what each free slot still holds of a run the
+  block loaded, so a later run skips those moves (`run_moves`); `Slots_check`
+  walks the block for the same (`kept_after`, `holding`): change both.
+  `rooms`: slots beside a placed run operand, left to the other operand where
+  that takes no slot above `top`. Counting moves of a program: `bench/starts.rb`.
   Tests: `test/test_slots.ml` (listings, move + frame counts, each
   invariant broken once, generator both self-call modes, refusal at 257
   slots, reservations). Generator programs go through `Slots_check`.

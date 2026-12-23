@@ -938,6 +938,36 @@ let crossed_text =
   "fun f (i : int, a : int array) = Array.sub (a, i)\n\
    fun main () = let val a = Array.array (3, 0) in f (1, a) + f (2, a) end\n"
 
+(* Two reads of one array at two indexes, none beside it: the second run
+   finds the array where the first put it, unless a call or a collection
+   came between, or its slot was taken. *)
+let read_twice between =
+  Printf.sprintf
+    "fun g (x : int) = x + 1\n\
+     fun f (i : int, a : int array, k : int, j : int) =\n\
+    \  let val x = Array.sub (a, i) %s in x + Array.sub (a, j) + k end\n\
+     fun main () = let val a = Array.array (3, 0) in f (1, a, 2, 0) + f (2, a, 1, 0) + g 1 end\n"
+    between
+
+(* The array of the first read dies there, and b is loaded after it. *)
+let read_two_text =
+  "fun f (i : int, a : int array, p : int array ref, j : int) =\n\
+  \  let val x = Array.sub (a, i) val b = !p in x + Array.sub (b, j) + j end\n\
+   fun main () = let val a = Array.array (3, 0) in f (1, a, ref a, 0) + f (2, a, ref a, 0) end\n"
+
+(* Two arrays loaded one after the other and read in one loop at two
+   indexes: what is made after the first array leaves the slot beside it to
+   its index, and each index takes the slot beside its array. *)
+let two_arrays_text =
+  "fun f (n : int, p : int array ref, q : int array ref, u : int, v : int, w : int) =\n\
+  \  let val a = !p val m = n * w val b = !q\n\
+  \      fun go (i : int, j : int, s : int) =\n\
+  \        if i < m then go (i + 1, j + 1, s + Array.sub (a, i) + Array.sub (b, j))\n\
+  \        else s + n + w + Array.length (!p) + Array.length (!q)\n\
+  \  in go (u, v, 0) end\n\
+   fun main () =\n\
+  \  let val a = Array.array (3, 0) in f (2, ref a, ref a, 0, 0, 1) + f (1, ref a, ref a, 0, 0, 1) end\n"
+
 let operands_in_their_run () =
   let copied coalescing text =
     let _, _, slots = assigned_exn ~basis:true ~coalescing text in
@@ -953,6 +983,10 @@ let operands_in_their_run () =
       ("the index apart", index_apart_text, 2, 1);
       ("a write", write_text, 2, 0);
       ("crossed", crossed_text, 2, 1);
+      ("read twice", read_twice "", 4, 3);
+      ("read twice with a call between", read_twice "val k = k + g i", 4, 4);
+      ("read twice with a collection between", read_twice "val r = ref x val x = !r", 4, 4);
+      ("two arrays in a loop", two_arrays_text, 6, 4);
     ]
 
 (* The frame of [f] is near the bound with every move kept, and room for a
@@ -1195,6 +1229,52 @@ let scratch_onto var_name func =
         { scratch with first } ))
     func
 
+(* Every run but the first without the move that loads its first word. *)
+let later_runs_not_loaded func =
+  let seen = ref false in
+  change_scratch
+    (fun moves scratch ->
+      let loads_first (move : Slots_ir.move) = move.destination = scratch.first in
+      let kept =
+        if !seen then List.filter (fun move -> not (loads_first move)) moves else moves
+      in
+      seen := true;
+      (kept, scratch))
+    func
+
+(* The second run in the slots of the first, with only its index loaded,
+   from [index]'s slot. *)
+let second_run_in_first index func =
+  let source = Slots_ir.Slot (first_of func index) in
+  let first = ref None in
+  change_scratch
+    (fun moves (scratch : Slots_ir.scratch) ->
+      match !first with
+      | None ->
+          first := Some scratch.first;
+          (moves, scratch)
+      | Some first -> ([ { Slots_ir.destination = first + 1; source } ], { scratch with first }))
+    func
+
+(* The first run in slots of its own at the top of the frame. *)
+let first_run_to_top (func : Slots_ir.func) =
+  let seen = ref false in
+  let changed =
+    change_scratch
+      (fun moves (scratch : Slots_ir.scratch) ->
+        if !seen then (moves, scratch)
+        else begin
+          seen := true;
+          ( List.map
+              (fun (move : Slots_ir.move) ->
+                { move with destination = move.destination - scratch.first + func.frame })
+              moves,
+            { scratch with first = func.frame } )
+        end)
+      func
+  in
+  { changed with frame = func.frame + 2 }
+
 (* A new array of refs: its ALLOCN collects once the length and the
    initial element are placed at the result's place, so its step's root
    map holds y, a reference live across it, and the copied element at
@@ -1377,6 +1457,26 @@ let forbidden_elements =
       element_write_text,
       "f",
       scratch_onto "k" );
+    ( "a run's word left out though its slot does not hold it",
+      Simultaneous,
+      read_twice "",
+      "f",
+      first_run_to_top );
+    ( "a run's word left out where a dead value's word in the same slot stays",
+      Simultaneous,
+      read_two_text,
+      "f",
+      fun func -> second_run_in_first "j" (move_onto "b" "a" func) );
+    ( "a run not loaded after a call",
+      Simultaneous,
+      read_twice "val k = k + g i",
+      "f",
+      later_runs_not_loaded );
+    ( "a run not loaded after a collection",
+      Simultaneous,
+      read_twice "val r = ref x val x = !r",
+      "f",
+      later_runs_not_loaded );
     ( "an element write's scratch words over the element",
       No_clobber,
       element_write_text,

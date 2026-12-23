@@ -1,0 +1,15 @@
+item(id: :slots_check_kept_words_independent, title: "The checker of slots forgets the words of a run by the same rule as slot assignment", severity: :medium) {
+  body(text: """
+    A later run of a block may take slots that still hold its words (design 8, "A run that is
+    still there"). Slots_check walks the block for what each slot holds, but forgets a slot by
+    the list Slots uses: moves, scratch words, results by Slots.written_width, calls,
+    collections, regions. With the results left out of both, a review's own walk found wrong
+    words in 28 of 200 random programs and Slots_check accepted 19. No program is wrong today:
+    the same walk found nothing in 71 programs of the tree and 399 random ones. A later opcode
+    that writes more than written_width says would be a silent miscompile.
+
+    The remedy: the checker follows the content of every slot and forgets what each step's
+    operands write by the instruction table's own counts, so its verdict rests on the
+    specification and not on a list that matches.
+    """).
+}
