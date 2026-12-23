@@ -1,0 +1,9 @@
+# Broken variant: a receive takes the record out of the ring in its first step,
+# so that a send may write over what the later ones read.
+#
+# Loaded after walk.dl. It replaces `leaves`.
+#
+# Expected: record_given_up alone.
+
+replaced(rule: :leaves).
+leaves(kind: :begin).

@@ -1,0 +1,9 @@
+# Broken variant: a send looks up its destination in its first step alone.
+#
+# Loaded after walk.dl. It replaces `found`.
+#
+# Expected: absent_not_closed and record_reached_another alone.
+
+replaced(rule: :found).
+found(id:, k:, yes:) if there(id:, k:, yes:), sender(id:, k:, place: 0).
+found(id:, k:, yes: 1) if sender(id:, k:, place: 1).

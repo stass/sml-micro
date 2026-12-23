@@ -1,0 +1,12 @@
+# Broken variant: a send under way holds room in the ring, so that another
+# sender finds it full although no record is there.
+#
+# Loaded after walk.dl. It replaces `fits`.
+#
+# Expected: full_with_room alone.
+
+replaced(rule: :fits).
+fits(id:, k:, yes: 0) if sender(id:, k:), room(id:, yes: 0).
+fits(id:, k:, yes: 0) if st(id:, n: 1), sender(id:, k:), sender(id:, k: j, place: 1), j != k.
+fits(id:, k:, yes: 1) if room(id:, yes: 1), sender(id:, k:), sender(id:, k: j, place: p), j != k, p != 1.
+fits(id:, k:, yes: 1) if room(id:, yes: 1), st(id:, n: 2), sender(id:, k:).

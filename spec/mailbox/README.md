@@ -13,6 +13,8 @@ ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb
 | `mailbox.dl` | The ring, its registration slots and reply targets, and the process slot's serial: bounds, the decisions a variant may replace, the steps the design states, the table of an ordinary send's outcomes, the accounting and seventeen constraints. |
 | `monitor.dl` | A monitor and the watched slot: the end kind a monitor's delivery carries; two constraints. Loaded with `mailbox.dl`; its relations start with `m`. |
 | `timer.dl` | The tables of a registration's time and tokens, loaded alone: the ticks of a duration, a timer served late, a receive with a deadline, the words that name a registration; thirteen constraints. |
+| `walk.dl` | Two sends and a receive of two steps each, to a process that ends and restarts, loaded alone; five constraints. |
+| `walk_variant_*.dl` | The four variants of `walk.dl`. |
 | `timer_cases.dl`, `timer_variant_*.dl` | The cases and small runs of `timer.dl`, and its twelve variants. |
 | `variant_*.dl` | Thirty variants, each with one broken rule. Each is loaded after both files and replaces or adds the rules it names. |
 | `cases/bounds.dl` | The bounds. Every test loads it; alone it is the exhaustive exploration. |
@@ -79,6 +81,18 @@ The decisions a variant replaces are small relations of their own, each guarded 
 | `timed_out_early`, `waits_at_deadline` | A receive times out at its deadline, not before, and never waits at one that has come. | `tick_early`; `waits_at_deadline` |
 | `token_names_nothing` | No token has generation zero. | `generation_zero` |
 | `token_of_other_slot` | No two slots of a process have one token. | `stride_of_slots` |
+
+## Sends and receives of several steps
+
+`mailbox.dl` makes a send and a receive one step each. The engine's take several for a long message (design section 12, "A message in steps"), and each stands in `mailbox.dl` as its last step: the send's earlier steps change nothing that another process sees, and the receive's leave its record at the head. `walk.dl` checks that this is so. Two senders pack one value each in two steps, sender 1 for the first incarnation by its address, sender 2 for whichever is live by its service; the process takes a record in two steps, ends and restarts between any two steps. A bad value is one whose second half fails a check; a value above the limit ends its walk as a bad one does and is not modeled apart.
+
+| Constraint | Rule | Broken variants |
+|---|---|---|
+| `record_before_whole` | A record in the ring is of a walk that has ended and found nothing bad. | `published_first`: the record enters with the first step. |
+| `record_reached_another` | A record is in the ring only of the incarnation its sender named, while that is live. | `found_once`: the destination is looked up in the first step alone. |
+| `absent_not_closed` | A step whose destination is gone answers `Closed`, whatever the value. | `found_once` |
+| `full_with_room` | `Full` means that the records in the ring leave no room. | `room_reserved`: a send under way holds room. |
+| `record_given_up` | The record that a receive unpacks stays at the head until the receive's last step. | `removed_first`: the record leaves with the first step. |
 
 ## The outcomes of an ordinary send
 

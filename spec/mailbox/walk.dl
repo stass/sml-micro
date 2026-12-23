@@ -1,0 +1,167 @@
+# SMLMicro mailbox: sends and a receive that take several steps, explored
+# exhaustively. Loaded alone: it shares nothing with mailbox.dl, whose sends
+# and receives are the last steps of these.
+#
+# Two senders, 1 and 2, send one value each to one process. A walk packs its
+# value in the sender's own memory, half of it a step, and the step that packs
+# the second half commits. Sender 1 names the process by its address, and so
+# its first incarnation; sender 2 by its service, and so whichever is live.
+# The process takes a record in two steps, ends once and restarts once.
+
+# The records the message area holds.
+relation area(n: 1..2).
+area(n: 1).
+area(n: 2).
+
+# 1 for a value whose second half fails a check.
+relation bad(b: 0..1).
+bad(b: 0).
+bad(b: 1).
+
+# The decisions a variant replaces.
+relation replaced(rule: symbol).
+
+# What a step came to: the walk goes on, or a send's outcome; for the process,
+# the first and the last step of a receive, its end and its restart.
+relation kind(name: symbol, last: 0..1) lone per name.
+kind(name: :goes_on, last: 0).
+kind(name: :sent,    last: 1).
+kind(name: :closed,  last: 1).
+kind(name: :fault,   last: 1).
+kind(name: :full,    last: 1).
+kind(name: :begin,   last: 0).
+kind(name: :take,    last: 0).
+kind(name: :end,     last: 0).
+kind(name: :restart, last: 0).
+
+# A reachable state. The id writes out the columns in order:
+#
+#   n b c   the area; whether the values of sender 1 and of sender 2 are bad
+#   u g     the process: u 1 live, 0 ended; g its incarnation
+#   p q     the places of the senders: 0 at the entry of the send, 1 half of
+#           the value packed, 2 past the send
+#   x y     the senders of the records in the ring, oldest first, 0 none
+#   t       the sender of the record that a receive has begun to unpack
+relation st(id: string, n: 1..2, b: 0..1, c: 0..1, u: 0..1, g: 1..2, p: 0..2, q: 0..2,
+            x: 0..2, y: 0..2, t: 0..2) lone per id.
+
+# One row per transition: by is the sender that steps, 0 for the process.
+relation next(from: string, by: 0..2, kind: kind, n: 1..2, b: 0..1, c: 0..1, u: 0..1, g: 1..2,
+              p: 0..2, q: 0..2, x: 0..2, y: 0..2, t: 0..2).
+relation step(from: string, by: 0..2, kind: kind, to: string).
+
+relation start(id: string, n: 1..2, b: 0..1, c: 0..1).
+start(id: cat(hex(n, 1), hex(b, 1), hex(c, 1), "-11-00-000"), n:, b:, c:) if area(n:), bad(b:), bad(b: c).
+
+st(id:, n:, b:, c:, u: 1, g: 1, p: 0, q: 0, x: 0, y: 0, t: 0) if start(id:, n:, b:, c:).
+st(id: cat(hex(n, 1), hex(b, 1), hex(c, 1), "-", hex(u, 1), hex(g, 1), "-", hex(p, 1), hex(q, 1),
+           "-", hex(x, 1), hex(y, 1), hex(t, 1)), n:, b:, c:, u:, g:, p:, q:, x:, y:, t:) if
+  next(n:, b:, c:, u:, g:, p:, q:, x:, y:, t:).
+step(from:, by:, kind:, to: s) if
+  next(from:, by:, kind:, n:, b:, c:, u:, g:, p:, q:, x:, y:, t:),
+  st(id: s, n:, b:, c:, u:, g:, p:, q:, x:, y:, t:).
+
+# The place of each sender and whether its value is bad.
+relation sender(id: string, k: 1..2, place: 0..2, bad: 0..1).
+sender(id:, k: 1, place: p, bad: b) if st(id:, p:, b:).
+sender(id:, k: 2, place: q, bad: c) if st(id:, q:, c:).
+
+# Whether what a sender names is there: the first incarnation, or a live one.
+relation there(id: string, k: 1..2, yes: 0..1).
+there(id:, k: 1, yes: 1) if st(id:, u: 1, g: 1).
+there(id:, k: 1, yes: 0) if st(id:, u: 0).
+there(id:, k: 1, yes: 0) if st(id:, g: 2).
+there(id:, k: 2, yes: u) if st(id:, u:).
+
+# Whether the area has room for one more record.
+relation room(id: string, yes: 0..1).
+room(id:, yes: 1) if st(id:, x: 0).
+room(id:, yes: 0) if st(id:, n: 1, x:), x > 0.
+room(id:, yes: 1) if st(id:, n: 2, y: 0).
+room(id:, yes: 0) if st(id:, n: 2, y:), y > 0.
+
+# --- the decisions a variant may replace -----------------------------------
+
+# Every step of a send looks up its destination anew.
+relation found(id: string, k: 1..2, yes: 0..1).
+found(id:, k:, yes:) if there(id:, k:, yes:), not replaced(rule: :found).
+
+# The room is what the records in the ring leave: a walk takes none of it.
+relation fits(id: string, k: 1..2, yes: 0..1).
+fits(id:, k:, yes:) if room(id:, yes:), sender(id:, k:), not replaced(rule: :fits).
+
+# The step at which the record enters the ring: the one that commits.
+relation enters(kind: kind).
+enters(kind: :sent) if not replaced(rule: :enters).
+
+# The step of a receive at which the record leaves the ring: the last.
+relation leaves(kind: kind).
+leaves(kind: :take) if not replaced(rule: :leaves).
+
+# --- the steps --------------------------------------------------------------
+
+# What the next step of a sender comes to, in the order of an atomic send.
+relation outcome(id: string, k: 1..2, kind: kind).
+outcome(id:, k:, kind: :closed) if sender(id:, k:, place: p), p < 2, found(id:, k:, yes: 0).
+outcome(id:, k:, kind: :goes_on) if sender(id:, k:, place: 0), found(id:, k:, yes: 1).
+outcome(id:, k:, kind: :fault) if sender(id:, k:, place: 1, bad: 1), found(id:, k:, yes: 1).
+outcome(id:, k:, kind: :full) if
+  sender(id:, k:, place: 1, bad: 0), found(id:, k:, yes: 1), fits(id:, k:, yes: 0).
+outcome(id:, k:, kind: :sent) if
+  sender(id:, k:, place: 1, bad: 0), found(id:, k:, yes: 1), fits(id:, k:, yes: 1).
+
+relation place_after(kind: kind, place: 1..2).
+place_after(kind: :goes_on, place: 1).
+place_after(kind: v, place: 2) if kind(name: v, last: 1).
+
+# The ring after the step of sender k.
+relation ring(id: string, k: 1..2, x: 0..2, y: 0..2).
+ring(id:, k:, x:, y:) if outcome(id:, k:, kind: v), st(id:, x:, y:), not enters(kind: v).
+ring(id:, k:, x: k, y: 0) if outcome(id:, k:, kind: v), enters(kind: v), st(id:, x: 0).
+ring(id:, k:, x:, y: k) if outcome(id:, k:, kind: v), enters(kind: v), st(id:, x:, y: 0), x > 0.
+ring(id:, k:, x:, y:) if outcome(id:, k:, kind: v), enters(kind: v), st(id:, x:, y:), y > 0.
+
+next(from: s, by: 1, kind: v, n:, b:, c:, u:, g:, p: r, q:, x:, y:, t:) if
+  st(id: s, n:, b:, c:, u:, g:, q:, t:), outcome(id: s, k: 1, kind: v), place_after(kind: v, place: r),
+  ring(id: s, k: 1, x:, y:).
+next(from: s, by: 2, kind: v, n:, b:, c:, u:, g:, p:, q: r, x:, y:, t:) if
+  st(id: s, n:, b:, c:, u:, g:, p:, t:), outcome(id: s, k: 2, kind: v), place_after(kind: v, place: r),
+  ring(id: s, k: 2, x:, y:).
+
+# A receive begins with the record at the head and ends by taking it.
+next(from: s, by: 0, kind: :begin, n:, b:, c:, u: 1, g:, p:, q:, x:, y:, t: x) if
+  st(id: s, n:, b:, c:, u: 1, g:, p:, q:, x:, y:, t: 0), x > 0, not leaves(kind: :begin).
+next(from: s, by: 0, kind: :begin, n:, b:, c:, u: 1, g:, p:, q:, x: y, y: 0, t: x) if
+  st(id: s, n:, b:, c:, u: 1, g:, p:, q:, x:, y:, t: 0), x > 0, leaves(kind: :begin).
+next(from: s, by: 0, kind: :take, n:, b:, c:, u: 1, g:, p:, q:, x: y, y: 0, t: 0) if
+  st(id: s, n:, b:, c:, u: 1, g:, p:, q:, y:, t:), t > 0, leaves(kind: :take).
+next(from: s, by: 0, kind: :take, n:, b:, c:, u: 1, g:, p:, q:, x:, y:, t: 0) if
+  st(id: s, n:, b:, c:, u: 1, g:, p:, q:, x:, y:, t:), t > 0, not leaves(kind: :take).
+
+# The end empties the ring and drops a receive half done; one restart.
+next(from: s, by: 0, kind: :end, n:, b:, c:, u: 0, g: 1, p:, q:, x: 0, y: 0, t: 0) if
+  st(id: s, n:, b:, c:, u: 1, g: 1, p:, q:).
+next(from: s, by: 0, kind: :restart, n:, b:, c:, u: 1, g: 2, p:, q:, x: 0, y: 0, t: 0) if
+  st(id: s, n:, b:, c:, u: 0, g: 1, p:, q:).
+
+# --- the constraints --------------------------------------------------------
+
+relation holds(id: string, k: 1..2).
+holds(id:, k: x) if st(id:, x:), x > 0.
+holds(id:, k: y) if st(id:, y:), y > 0.
+
+# A record in a ring is whole: its walk has ended, and found nothing bad.
+forbid record_before_whole if holds(id: s, k:), sender(id: s, k:, place: p), p < 2.
+forbid record_before_whole if holds(id: s, k:), sender(id: s, k:, bad: 1).
+
+# A record reaches only the incarnation its sender named, and only a live one.
+forbid record_reached_another if holds(id: s, k:), there(id: s, k:, yes: 0).
+
+# The step that finds the destination gone answers Closed, whatever the value.
+forbid absent_not_closed if step(from: s, by: k, kind: v), v != :closed, there(id: s, k:, yes: 0).
+
+# Full means that the records in the ring leave no room.
+forbid full_with_room if step(from: s, by:, kind: :full), by > 0, room(id: s, yes: 1).
+
+# What a receive unpacks stays at the head of the ring until its last step.
+forbid record_given_up if st(id:, x:, t:), t > 0, t != x.

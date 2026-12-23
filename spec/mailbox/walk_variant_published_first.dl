@@ -1,0 +1,8 @@
+# Broken variant: the record enters the ring with the first step of its walk.
+#
+# Loaded after walk.dl. It replaces `enters`.
+#
+# Expected: record_before_whole alone.
+
+replaced(rule: :enters).
+enters(kind: :goes_on).

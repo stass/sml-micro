@@ -615,3 +615,64 @@ class TestTimer < Minitest::Test
     assert_equal labels.uniq.sort, expected.values.flatten.uniq.sort
   end
 end
+
+# Sends and a receive that take several steps (walk.dl).
+class TestWalk < Minitest::Test
+  DIR = __dir__
+
+  def program(*variant) = Strata.program(files: [File.join(DIR, "walk.dl"), *variant])
+  def model = @@model ||= program.database.check!
+
+  # The state that the steps lead to from the start of an area and two values,
+  # each step a sender's number or a kind of the process's; and the last's kind.
+  def walk(start, *moves)
+    moves.reduce(["#{start}-11-00-000", nil]) do |(state, _), move|
+      key = move.is_a?(Integer) ? { by: move } : { by: 0, kind: move }
+      model.fetch(:step, from: state, **key).then { [_1.to, _1.kind] }
+    end
+  end
+
+  def test_exploration_covers_the_steps
+    assert_equal model.rows(:kind).map(&:name).sort, model.rows(:step).map(&:kind).uniq.sort
+    assert_equal 8, model.rows(:start).size
+  end
+
+  # The one that commits first is ahead, whichever began first, and the other
+  # finds the ring as it is then.
+  def test_two_senders
+    assert_equal ["200-11-22-210", :sent], walk("200", 1, 2, 2, 1)
+    assert_equal ["100-11-22-200", :full], walk("100", 1, 2, 2, 1)
+    assert_equal ["100-11-22-100", :sent], walk("100", 2, 2, 1, :begin, :take, 1)
+  end
+
+  # An address answers Closed for good, a service reaches the incarnation that
+  # is live at the commit; a bad value is not read for an absent process.
+  def test_the_receiver_ends_during_a_walk
+    assert_equal :closed, walk("210", 1, :end, 1).last
+    assert_equal :closed, walk("210", 1, :end, :restart, 1).last
+    assert_equal :fault, walk("210", 1, 1).last
+    assert_equal ["200-12-02-200", :sent], walk("200", 2, :end, :restart, 2)
+  end
+
+  # Another sender commits behind the record that is being unpacked.
+  def test_a_send_during_a_receive
+    assert_equal ["200-11-22-121", :sent], walk("200", 1, 1, :begin, 2, 2)
+    assert_equal ["200-11-22-200", :take], walk("200", 1, 1, :begin, 2, 2, :take)
+  end
+
+  def test_each_variant_fires_its_constraints_alone
+    expected = {
+      found_once: %i[absent_not_closed record_reached_another], room_reserved: %i[full_with_room],
+      published_first: %i[record_before_whole], removed_first: %i[record_given_up]
+    }
+    variants = Dir[File.join(DIR, "walk_variant_*.dl")].to_h { [File.basename(_1, ".dl").delete_prefix("walk_variant_").to_sym, _1] }
+    assert_equal expected.keys.sort, variants.keys.sort
+    variants.each do |name, file|
+      findings = program(file).database.check.findings
+      assert_equal [Strata::Violation], findings.map(&:class).uniq, name
+      assert_equal expected.fetch(name), findings.map(&:label).uniq.sort, name
+    end
+    labels = File.read(File.join(DIR, "walk.dl")).scan(/^forbid (\w+)/).flatten.map(&:to_sym)
+    assert_equal labels.uniq.sort, expected.values.flatten.uniq.sort
+  end
+end

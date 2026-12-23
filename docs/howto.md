@@ -20,6 +20,9 @@ M0 in progress (repo + skeletons). Today:
   with a deadline, token words): `spec/mailbox/timer.dl`, loaded alone; its
   tests in a second: `ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb
   -n '/TestTimer/'`.
+* Sends + receives that take several steps (two senders, a receiver that
+  ends between steps): `spec/mailbox/walk.dl`, loaded alone; tests
+  `-n '/TestWalk/'`. `mailbox.dl` has each as its last step.
 * Row in spec/isa before its step: `without_step` (isa.dl); C table omits it
   (`EnumSource without_step:`, tools/gen), so a load refuses it as undefined;
   no runtime vector of its cases (`STEPLESS_CASES`, spec/isa/samples.rb).
