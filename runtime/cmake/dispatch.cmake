@@ -15,21 +15,17 @@
 #
 # Each platform's default is the offered strategy that measures fastest
 # with bench/ there: SMLM_DISPATCH_DEFAULT, which its toolchain file sets
-# beside the citation of its record.  A platform whose file sets none gets
-# switch, which needs nothing beyond plain C.
+# beside the citation of its record.  A platform whose file sets none, as every
+# host, gets tail calls where the compiler has the calling convention that keeps
+# the whole hot state in registers for them, preserve_none, and switch, which
+# needs nothing beyond plain C, elsewhere.
 set(SMLM_DISPATCH_STRATEGIES switch goto tail)
 list(JOIN SMLM_DISPATCH_STRATEGIES ", " smlm_dispatch_strategies_text)
-if(NOT DEFINED SMLM_DISPATCH_DEFAULT)
-	set(SMLM_DISPATCH_DEFAULT switch)
-endif()
 # The cache keeps a strategy someone chose, never the default, so a build
 # directory follows its platform's default when that changes.
 set(SMLM_DISPATCH "" CACHE STRING
     "The interpreter's dispatch strategy, the platform's default when empty: ${smlm_dispatch_strategies_text}")
 set_property(CACHE SMLM_DISPATCH PROPERTY STRINGS "" ${SMLM_DISPATCH_STRATEGIES})
-if(SMLM_DISPATCH STREQUAL "")
-	set(SMLM_DISPATCH ${SMLM_DISPATCH_DEFAULT})
-endif()
 
 set(smlm_platform "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
 
@@ -56,24 +52,6 @@ foreach(strategy goto tail)
 	endif()
 endforeach()
 list(JOIN smlm_dispatch_offered ", " offered_text)
-
-# A name that is no strategy is offered nowhere, and is refused the same
-# way; the test of the refusal selects one (test/CMakeLists.txt).
-if(NOT SMLM_DISPATCH IN_LIST smlm_dispatch_offered)
-	message(FATAL_ERROR "The dispatch strategy ${SMLM_DISPATCH} is not "
-	    "offered on ${smlm_platform}, which offers ${offered_text}.  The "
-	    "strategies are ${smlm_dispatch_strategies_text}, and a platform "
-	    "offers those that ${CMAKE_C_COMPILER} builds for it with the "
-	    "runtime's flags (runtime/cmake/dispatch_<strategy>_probe.c).")
-endif()
-# The host tests run every suite under all three, so their build needs all
-# three.
-if(SMLM_HOST_TESTS AND NOT smlm_dispatch_offered STREQUAL
-    "${SMLM_DISPATCH_STRATEGIES}")
-	message(FATAL_ERROR "The host tests compile every dispatch strategy, "
-	    "and ${CMAKE_C_COMPILER} builds only ${offered_text} for "
-	    "${smlm_platform}")
-endif()
 
 # The step functions of the tail-call strategy use the preserve_none calling
 # convention where the compiler has it for the target, the swiftcall
@@ -105,6 +83,34 @@ if("tail" IN_LIST smlm_dispatch_offered)
 			set(SMLM_TAIL_DEFINITION SMLM_TAIL_SWIFT)
 		endif()
 	endif()
+endif()
+
+if(NOT DEFINED SMLM_DISPATCH_DEFAULT)
+	set(SMLM_DISPATCH_DEFAULT switch)
+	if(SMLM_TAIL_DEFINITION STREQUAL "SMLM_TAIL_PRESERVE_NONE")
+		set(SMLM_DISPATCH_DEFAULT tail)
+	endif()
+endif()
+if(SMLM_DISPATCH STREQUAL "")
+	set(SMLM_DISPATCH ${SMLM_DISPATCH_DEFAULT})
+endif()
+
+# A name that is no strategy is offered nowhere, and is refused the same
+# way; the test of the refusal selects one (test/CMakeLists.txt).
+if(NOT SMLM_DISPATCH IN_LIST smlm_dispatch_offered)
+	message(FATAL_ERROR "The dispatch strategy ${SMLM_DISPATCH} is not "
+	    "offered on ${smlm_platform}, which offers ${offered_text}.  The "
+	    "strategies are ${smlm_dispatch_strategies_text}, and a platform "
+	    "offers those that ${CMAKE_C_COMPILER} builds for it with the "
+	    "runtime's flags (runtime/cmake/dispatch_<strategy>_probe.c).")
+endif()
+# The host tests run every suite under all three, so their build needs all
+# three.
+if(SMLM_HOST_TESTS AND NOT smlm_dispatch_offered STREQUAL
+    "${SMLM_DISPATCH_STRATEGIES}")
+	message(FATAL_ERROR "The host tests compile every dispatch strategy, "
+	    "and ${CMAKE_C_COMPILER} builds only ${offered_text} for "
+	    "${smlm_platform}")
 endif()
 
 string(TOUPPER "${SMLM_DISPATCH}" smlm_dispatch_upper)

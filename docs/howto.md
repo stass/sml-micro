@@ -2893,9 +2893,9 @@ each test's comment names its seed).
   (`step_writes_call_constants`, `step_rebinds_call_constants`,
   `step_writes_code`, `strategy_writes_call_constants`); build compiles the one CMake option
   `SMLM_DISPATCH` (switch|goto|tail; `cmake/dispatch.cmake`: probes
-  `dispatch_<s>_probe.c`, refuses an unoffered one; default switch, or the
-  `SMLM_DISPATCH_DEFAULT` of the platform's toolchain file: tail on the Alif
-  HP; the cache holds only a strategy chosen by hand) names as `smlm_interpret`; archives made by
+  `dispatch_<s>_probe.c`, refuses an unoffered one; default: the
+  `SMLM_DISPATCH_DEFAULT` of the platform's toolchain file (tail on the Alif
+  HP), else tail where the compiler has `preserve_none` (every host), else switch; the cache holds only a strategy chosen by hand) names as `smlm_interpret`; archives made by
   `smlm_runtime_archive()`: `smlmicro` = what ships (one strategy, no
   counters; firmware, `smlm-verify`, tests naming no strategy),
   test-only `smlmicro_counting` (`SMLM_EVERY_DISPATCH`: all three +
