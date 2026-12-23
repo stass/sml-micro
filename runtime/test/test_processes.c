@@ -695,8 +695,11 @@ test_layout(smlm_unit_t *unit)
 
 	for (uint32_t slots = 0; slots < 70; slots++) {
 		SMLM_CHECK(unit, smlm_app_layout(4, slots, slots / 2, &l));
-		SMLM_CHECK(unit, l.slots_at % SMLM_ARENA_ALIGN == 0 &&
-		    l.slots_at >= 4 && l.fast == 0);
+		SMLM_CHECK(unit, l.peers_at % SMLM_ARENA_ALIGN == 0 &&
+		    l.peers_at >= 4 && l.fast == 0);
+		SMLM_CHECK(unit, l.slots_at >= l.peers_at +
+		    sizeof(smlm_peers_t) &&
+		    l.slots_at % alignof(smlm_process_slot_t) == 0);
 		SMLM_CHECK(unit, l.ready_at >= l.slots_at +
 		    slots * sizeof(smlm_process_slot_t));
 		SMLM_CHECK(unit, l.normal >= l.ready_at +
