@@ -1,0 +1,10 @@
+item(id: :differential_runner_rebuilds_vectors, title: "The differential runner's target regenerates the specification's vectors, which it does not read", severity: :low) {
+  body(text: """
+    differential_runner links smlm_support and smlm_unit, and smlm_unit holds vectors.c and so
+    depends on smlm_vectors: every change of the instruction table runs tools/gen/vectors.rb,
+    96 s, before the runner links. The runner reads no vector. A library of unit.c, instr.c and
+    memory.c without vectors.c is enough for it; with that cut in a scratch copy the runner
+    builds in seconds after a change of the table (records:measurements/2026-12-22-candidate-instructions-first-table.md).
+    """).
+  tag(name: :tooling).
+}

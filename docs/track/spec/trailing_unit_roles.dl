@@ -1,0 +1,11 @@
+item(id: :trailing_unit_roles, title: "A trailing unit cannot name a slot", severity: :low) {
+  body(text: """
+    The opcode table gives roles to A and B only. An instruction with a third slot, or with a list
+    of slots, needs fields in its trailing units whose role and span admission judges against
+    the frame, as it judges A and B. A scratch build does it with one relation of fields (place,
+    width, kind, span) that admission reads and no case for an opcode
+    (records:measurements/2026-12-22-candidate-instructions-first-table.md). Needed only if an element form with
+    three slots or a call that lists its arguments is to land.
+    """).
+  tag(name: :spec).
+}

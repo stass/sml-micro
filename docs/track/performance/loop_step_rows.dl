@@ -1,0 +1,8 @@
+item(id: :loop_step_rows, title: "A counted loop counts and tests in two steps", severity: :low) {
+  body(text: """
+    The end of a counted loop is ADDOI A,A,1 and then JLT or JLTI on A. One step for both would
+    be a conditional branch that also writes and can fault, which spec/isa refuses today
+    (conditional_without_test, and immediate_reaches_width for the form with a number).
+    """).
+  idea(name: :count_test_and_jump_in_one_step, claim: "One instruction that adds one, tests and jumps is worth its rows and the exception to those constraints; settled by the steps of the tuning programs on the host, then by cycles on a board", verdict: :inconclusive, evidence: "-0.66% of steps on the mean for both forms together, queens -5.07%, 13 of 23 programs unchanged, with a matcher that sees past labels and unrelated steps; no board; records:measurements/2026-12-22-candidate-instructions-first-table.md").
+}

@@ -1,0 +1,9 @@
+item(id: :fused_row_stated_three_times, title: "The meaning of a row that a sequence gives is stated three times", severity: :low) {
+  body(text: """
+    What ADDOI, JEQ, JLT, JEQI and JLTI do is written in runtime/src/steps.h, in the run of
+    spec/isa/isa.dl and in the compiler's selection, though design 9 defines each as a sequence
+    of other instructions. A row defined by its steps would state it once
+    (records:research/2026-12-22-instructions-from-a-description.md, section 5).
+    """).
+  tag(name: :simplify).
+}

@@ -1,0 +1,8 @@
+item(id: :commutative_listed_by_opcode, title: "Select.commutative names every opcode", severity: :low) {
+  body(text: """
+    The match in compiler/lib/ssa/select.ml that says which operations commute lists every
+    opcode of the table, so each new row edits it. A column of the opcode table would end that
+    edit and put the fact with the row.
+    """).
+  tag(name: :simplify).
+}

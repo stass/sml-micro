@@ -1,0 +1,10 @@
+item(id: :differential_suite_stops_at_pinned_counts, title: "The differential suite ends at the first count it pins, before the groups that compare results", severity: :low) {
+  body(text: """
+    A change that removes steps on purpose ends compiler/test/differential.ml at the first
+    expected count of instructions, so the later groups, the generated programs among them, do
+    not run and say nothing about results. A way to report such a count and go on, or to run
+    the generated programs alone, would let one run judge both; a scratch copy that skips the
+    groups before the generated programs is the second (records:measurements/2026-12-22-candidate-instructions-first-table.md).
+    """).
+  tag(name: :tooling).
+}

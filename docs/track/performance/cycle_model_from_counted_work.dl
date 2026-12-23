@@ -1,0 +1,8 @@
+item(id: :cycle_model_from_counted_work, title: "Cycles of a step or of a changed program are estimated without a board", severity: :low) {
+  body(text: """
+    Ranking candidates needs an estimate of cycles before a board runs. Neither model below sets
+    a price or accepts a change; both only rank.
+    """).
+  idea(name: :nine_terms_predict_a_step, claim: "Nine counted terms (slots read and written, the trailing unit, a branch, an overflow test and so on) predict the cycles of a step within 10%", verdict: :inconclusive, evidence: "4.4% off on the mean for the compare-and-branch rows, ADDOI off by up to 36%, unexplained; records:research/2026-12-22-instructions-from-a-description.md").
+  idea(name: :nine_classes_predict_a_change, claim: "One cost for each of nine classes of opcode, fitted on the measured tuning programs, predicts the change of cycles between two images of a program outside the fit within 2 points", verdict: :confirmed, evidence: "Over changes among existing instructions, mean error 1.1 points on the Alif DevKit-E7 (28 pairs, worst 10.1) and 2.0 on the nRF54L15-PDK (25 pairs, worst 8.2). The cost of a new instruction is not in the fit; records:measurements/2026-12-22-candidate-instructions-first-table.md").
+}
