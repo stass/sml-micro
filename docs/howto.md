@@ -143,7 +143,7 @@ each test's comment names its seed).
   args FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY [COUNTS], section files as smlmc writes them;
   every run also counts instructions started per PC, must equal the first run's (else
   `disagree: ... instructions started at pc`); COUNTS = file of `PC COUNT` lines of the first run;
-  builds of each program beside the choice: eleven off switches alone, `kept` (as
+  builds of each program beside the choice: twelve off switches alone, `kept` (as
   written, every call kept), `many_copies` (copies at the `generous` figures, code
   within `Program_gen.figures`) and one of seven of
   `others_of` (among them `sequences`: neither family), by the text's
@@ -1314,6 +1314,12 @@ each test's comment names its seed).
   puts a load inside a region or past a call; its test = `test_load_sinking`;
   `Ssa_pipeline.compiled` defaults to `Keep_loads`, the driver to `Sink`),
   `Loops` (natural loops from `Dominators`: header + `holds`, a loop inside another in both; test `test_loops`),
+  `Held_bounds` (after `Branch_fusion`, before `Slots`: a loop that goes on while
+  `x >= c` / `x > c` holds `c - 1` / `c` in a last header parameter (listing name `bound`), test
+  `bound < x`, so `Tests_last` applies; a header that is block 0 goes behind a new entry; not
+  where the constant takes two loads, a non-jump enters, or the loop calls; off switch
+  `Keep_tests` = `Driver.options.loop_tests`; counting test `held_bound_counts_hold`; the
+  parameter is trivial: never run `Trivial_parameters` after it),
   `Liveness` (shared by `Slots` + `Load_sinking`; `Slots_check` has its own),
   `Ssa_operands` (reads of a terminator, substitution of operands). Tests:
   `test/test_ssa.ml` (hand-built

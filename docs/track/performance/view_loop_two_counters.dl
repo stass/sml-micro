@@ -7,8 +7,19 @@ item(id: :view_loop_two_counters, title: "A loop over a byte string moves its of
     over a view run 13,830 passes: one addition of each is 8.0% of all steps. Only the
     length is tested, so a loop that compares the offset with where the last whole field can start
     needs one addition, and its exit computes the length again where a later clause reads it.
+
+    The JMP back is gone (tracker emission_block_order, test_against_the_constant_below): the
+    checksum's pass is five steps, the window load, the two additions, the sum and the test. One
+    counter would make it four. What stops it is a proof. The bound is the offset and the length
+    added, before the loop, and that sum must not leave int: it cannot for the two of one view, whose
+    owner is far shorter than 2^31 bits, but in the SSA form both are plain int values, as any
+    other pair of loop counters is, and a wrong guess gives a fault the program does not have. The
+    position beside an owner in a parameter list is no proof, since captures pass the leaves of a view one
+    by one; nor is a window load at the offset, which bounds the offset of a pass that runs
+    and not the length. Needed first: the offset and the length of a view known as such where lowering makes
+    them, a fact of the value that Known_ranges reads (design 8, "Known ranges").
   """).
   idea(name: :one_counter_for_a_view,
     claim: "Keeping one of the offset and the length of a view that a loop only shortens from the front saves one step a pass and takes at least 6% of the steps of ethernet-udp, with no program of the tuning group longer; settled by step counts before and after",
-    verdict: :untested, evidence: "").
+    verdict: :untested, evidence: "By count over the 23 tuning programs only ethernet-udp has loops with such a pair: 13,630 passes and 816 entries, so 13,630 steps saved against about 4 an entry (the bound's two steps, the length again at the exit in two), 7.6% of its 135,833 steps; the claim's 6% stands, not yet built.").
 }

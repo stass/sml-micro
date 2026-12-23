@@ -1,0 +1,13 @@
+item(id: :held_bounds_of_short_loops, title: "A loop that holds its constant loses two steps where it makes no pass", severity: :low) {
+  body(text: """
+    Held_bounds (compiler/lib/ssa/held_bounds.ml) turns every loop above a constant that it can, a
+    loop headed by its function's entry too, whose test the block order otherwise leaves above it for
+    the same reason. A function of such a loop that is called often and seldom makes a pass loses:
+    if n >= 100 then g (n - 100, a + 1) else .., called with n below 97, runs 18,049 steps for
+    16,049. So does a loop whose passes mostly end in an arm other than the one written before the
+    test: 31,804 steps for 31,604 with two arms and 100 entries. Of the 23 tuning programs one
+    loses, crypto 0.07%; without the loops headed by an entry ethernet-udp loses its whole gain
+    of 6.8%.
+  """).
+  idea(name: :first_test_before_the_entry, claim: "Copying the first test into the new entry, so that the constant is loaded and the jump runs only where a pass follows, ends the loss of a loop with no pass for one compare and branch of code; settled by the step counts and image sizes of the tuning programs", verdict: :untested, evidence: "").
+}

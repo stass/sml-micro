@@ -707,6 +707,9 @@ let uncoalesced_runs = ref 0
 (* The programs run again with every field loaded at its match. *)
 let unsunk_runs = ref 0
 
+(* The programs run again with no loop turned. *)
+let unturned_runs = ref 0
+
 (* The programs run again with the work kept that ranges show needless. *)
 let unranged_runs = ref 0
 
@@ -898,6 +901,7 @@ let every_off_switch =
       value_calls = Known_names;
       switches = Keep_switches;
       ranges = Ignore_ranges;
+      loop_tests = Keep_tests;
       field_loads = Keep_loads;
       coalescing = Keep_moves;
       bit_tests = Each_rule;
@@ -1199,6 +1203,11 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
           ~text ~what:"with no bit test shared"
           ~runs:unshared_runs
       in
+      let _, unturned_stop =
+        again runner ty answer first
+          { Driver.chosen with loop_tests = Keep_tests }
+          ~text ~what:"with no loop turned" ~runs:unturned_runs
+      in
       let _, unsunk_stop =
         again runner ty answer first
           { Driver.chosen with field_loads = Keep_loads }
@@ -1221,7 +1230,7 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
       (* The first other build that gave no verdict names the program's. *)
       let reasons =
         [ chain_stop; ssa_order_stop; chained_stop; unmerged_stop; unraised_stop; indirect_stop;
-          unfolded_stop; uncoalesced_stop; unshared_stop; unsunk_stop;
+          unfolded_stop; uncoalesced_stop; unshared_stop; unturned_stop; unsunk_stop;
           unranged_stop ]
         @ other_stops
       in
@@ -1259,7 +1268,7 @@ let region_program_reruns = ref 0
 let reruns () =
   !chain_runs + !ssa_order_runs + !chained_runs + !unmerged_runs + !unraised_runs
   + !indirect_runs + !unfolded_runs + !uncoalesced_runs
-  + !unshared_runs + !unsunk_runs + !unranged_runs + !other_runs
+  + !unshared_runs + !unturned_runs + !unsunk_runs + !unranged_runs + !other_runs
 
 (* Whether a generated program uses a region: [region] is a reserved word,
    and no name the generator writes holds it, so it is in the text exactly
@@ -4633,6 +4642,43 @@ let loop_test_counts_hold runner =
         4 );
     ]
 
+(* The counting test of loops turned to hold their constant.  The words of a
+   byte string, whose pass is the window load, the steps of the offset and
+   the length, the sum, and the test.  Unturned a pass runs the JMP back
+   too.  Of 100 passes and of none, the turned loop runs 100 fewer, and at
+   each of its two entries a load of the constant and a jump to the test.
+   Each other way to write a test above a constant turns too: 100 passes and
+   one entry. *)
+let held_bound_counts_hold runner =
+  let bytes =
+    "fun sum (b : bytes, a : int) = case b of <<x:u16, r:bytes>> => sum (r, a + U16.toInt x) \
+     | _ => a\n\
+     fun main () = sum (Bytes.buildHeap <<_:pad(1600)>>, 1) + sum (Bytes.buildHeap <<_:pad(8)>>, 1)\n"
+  in
+  let above test =
+    Printf.sprintf
+      "fun f (n : int, a : int) = if %s then f (n - 1, a + n) else a\nfun main () = f (103, 1)\n"
+      test
+  in
+  let holds (what, text, fewer) =
+    let executed loop_tests =
+      let _, started, _, _ = counted_run runner { Driver.chosen with loop_tests } ~what text in
+      List.fold_left (fun total (_, n) -> total + n) 0 started
+    in
+    let turned = executed Hold_bounds and kept = executed Keep_tests in
+    if kept - turned <> fewer then (
+      Printf.eprintf
+        "differential: the loop of %s ran %d instructions with its constant held and %d without; \
+         expected %d fewer\n"
+        what turned kept fewer;
+      exit 1)
+  in
+  List.iter holds
+    (("the words of bytes", bytes, 96)
+    :: List.map
+         (fun test -> (test, above test, 98))
+         [ "n > 3"; "n >= 4"; "3 < n"; "4 <= n"; "not (n < 4)"; "not (n <= 3)" ])
+
 (* The programs of the two families, each under neither and under each
    alone, and with functions copied: every one compiles and agrees.  With
    every call kept too, under both families and under each alone, since a
@@ -6145,6 +6191,7 @@ let () =
       exit 1);
   block_order_counts_hold { path = runner; work_dir };
   loop_test_counts_hold { path = runner; work_dir };
+  held_bound_counts_hold { path = runner; work_dir };
   chain_start_counts_hold { path = runner; work_dir };
   full_frames_compile ();
   crowded_frames_compile ();
@@ -6193,6 +6240,7 @@ let () =
       Printf.printf "%d run again with every move of slot assignment kept\n" !uncoalesced_runs;
       Printf.printf "%d run again with no bit test shared\n" !unshared_runs;
       Printf.printf "%d run again with every field loaded at its match\n" !unsunk_runs;
+      Printf.printf "%d run again with no loop turned\n" !unturned_runs;
       Printf.printf "%d run again with no range of an integer used\n" !unranged_runs;
       Printf.printf "%d run again under several choices at once, or with most functions copied\n"
         !other_runs;

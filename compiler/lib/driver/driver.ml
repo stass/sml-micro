@@ -68,6 +68,7 @@ type options = {
   switches : Switch_folding.switch;
   ranges : Known_ranges.switch;
   field_loads : Load_sinking.switch;
+  loop_tests : Held_bounds.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
   closures : Mono.switch;
@@ -86,6 +87,7 @@ let chosen =
     switches = Fold;
     ranges = Use_ranges;
     field_loads = Sink;
+    loop_tests = Hold_bounds;
     coalescing = Coalesce;
     bit_tests = Shared;
     closures = Give_code Mono.chosen_figures;
@@ -253,10 +255,15 @@ let validated_slots layout checked slots =
       internal ("Slots_check: " ^ Slots_check.invariant_name failure.invariant)
 
 (* The slots of [built], its tests made at their branches first where
-   [options.branches] says so. *)
-let assigned options layout built =
-  let checked =
+   [options.branches] says so, and its loops then turned where
+   [options.loop_tests] does. *)
+let assigned options names layout built =
+  let fused =
     validated_ssa "after branch fusion: " (Branch_fusion.program options.branches layout built)
+  in
+  let checked =
+    validated_ssa "after held bounds: "
+      (Held_bounds.program options.loop_tests layout names fused)
   in
   match Slots.program options.coalescing options.branches options.additions layout checked with
   | Ok slots -> validated_slots layout checked slots
@@ -400,18 +407,24 @@ let first_build options expansion descriptors ~written coded =
 (* Whether [build] compiles the program as written with every call kept. *)
 let as_written build = build.closures = Mono.Keep_closures && build.calls = Inlining.Keep_calls
 
-(* The builds tried after one with [options], in order, all of the program as
-   written with every call kept, each giving up one choice more than the one
-   before it.  Code given to a function and a copy fill the caller's frame, a
-   test made at its branch keeps two operands live where one result was, an
-   added constant's place can leave a later value less room, and trees that
-   share bit tests can take more code and more slots than each rule's own.
+(* [build] with every loop as it is: a constant a loop holds takes a slot
+   over the loop, and no other choice rests on it, so it is given up first
+   and alone, for the same program. *)
+let unturned build = { build with loop_tests = Held_bounds.Keep_tests }
+
+(* The builds tried after one with [options] and the same unturned, in order,
+   all of the program as written with every call kept, each giving up one
+   choice more than the one before it.  Code given to a function and a copy
+   fill the caller's frame, a test made at its branch keeps two operands
+   live where one result was, an added constant's place can leave a later
+   value less room, and trees that share bit tests can take more code and
+   more slots than each rule's own.
    Only the stages after a choice count what a frame holds, a branch spans
    and an app's stack has room for.  Functions as code and the copies go first,
    in one step, since the program as written has neither; the sharing goes
    last, since a match can compile only with its tests shared. *)
 let simpler_builds options =
-  let kept = { options with closures = Keep_closures; calls = Keep_calls } in
+  let kept = { (unturned options) with closures = Keep_closures; calls = Keep_calls } in
   let plain = { kept with branches = Compare_then_branch; additions = Load_constant } in
   [ kept; plain; { plain with bit_tests = Each_rule } ]
 
@@ -486,7 +499,7 @@ let compiled options ~entries ~message_limit ~classes ~path text =
        nothing reaches it. *)
     let shapes = shapes_of layout descriptors core in
     let assigned =
-      assigned build layout
+      assigned build names layout
         (ssa build layout names captures (decided build.bit_tests names core))
     in
     let constants = placed_constants shapes descriptors assigned in
@@ -513,7 +526,7 @@ let compiled options ~entries ~message_limit ~classes ~path text =
   let simpler = List.map (fun build -> (build, written)) (simpler_builds options) in
   match first with
   | Ok { build; from; _ } ->
-      first_accepted run ~refused:[] (distinct ((build, lazy from) :: simpler))
+      first_accepted run ~refused:[] (distinct ((build, lazy from) :: (unturned build, lazy from) :: simpler))
   | Error texts -> first_accepted run ~refused:[ (options, texts) ] (distinct simpler)
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as

@@ -54,6 +54,10 @@ val reachable_only : Ssa_ir.func -> Ssa_ir.func
     terminator. *)
 val tidied : Ssa_ir.func -> Ssa_ir.func
 
+(** [relabeled label_of terminator]: [terminator] with each block it names
+    replaced by [label_of] of it. *)
+val relabeled : (Ssa_ir.label -> Ssa_ir.label) -> Ssa_ir.terminator -> Ssa_ir.terminator
+
 type switch = Fold | Keep_switches
 
 (** [program switch checked]: under [Fold], the program [checked] holds

@@ -18,7 +18,7 @@ let over last f_of_n =
      fun main () = over (0, 7)\n"
     last f_of_n
 
-let programs =
+let ordered =
   [
     value "a loop that goes on while below, its exit reading both counters"
       ("fun f (n : int) = let fun go (i : int, a : int) = if i < n then go (i + 1, a * 3 + i) \
@@ -62,3 +62,59 @@ let programs =
        go (i + 1, a + 10 div (by - i)) else a in go (0, 0) end\n\
        fun main () = f (3, 5) + f (0, 0) + f (3, 2)\n";
   ]
+
+(* Loops that go on while a value is above a constant: [test] of [n], on
+   both sides of the last value that goes on, the exit reading what the
+   last pass left. *)
+let above ?(ty = "int") ?(first = "k - 4") what test step =
+  value ("a loop that goes on while " ^ what)
+    (Printf.sprintf
+       "fun f (n : %s, a : int) = if %s then f (n - %d, a * 3 mod 65521 + 1) else a * 7 + %s\n\
+        fun g (n : %s) = let fun go (n : %s, a : int) = if %s then go (n - %d, a * 5 mod 65521 + 2) \
+        else a * 11 + %s in go (n, 1) end\n"
+       ty test step
+       (if ty = "int" then "n" else "I8.toInt n")
+       ty ty test step
+       (if ty = "int" then "n" else "I8.toInt n")
+    ^ over 12
+        (let n = if ty = "int" then first else "I8.fromInt (" ^ first ^ ")" in
+         let n = "(let val k = n in " ^ n ^ " end)" in
+         Printf.sprintf "(f (%s, 1) + g (%s)) mod 65521" n n))
+
+let above_a_constant =
+  [
+    above "n >= 3" "n >= 3" 2;
+    above "n > 3" "n > 3" 1;
+    above "not (n < 4)" "not (n < 4)" 3;
+    above "not (n <= 4)" "not (n <= 4)" 1;
+    above "3 < n" "3 < n" 2;
+    above "3 <= n" "3 <= n" 2;
+    above "n > 0" "n > 0" 1;
+    above "n >= 0, whose constant below takes two loads" "n >= 0" 1;
+    above ~ty:"i8" ~first:"k * 20 - 113" "an i8 is above 100" "n > 100" 9;
+    above ~first:"k + 65530" "n >= 65536, the last constant one load gives" "n >= 65536" 2;
+    above ~first:"k + 65530" "n >= 65537, one load too many" "n >= 65537" 2;
+    value "the words of bytes, and what is left of them"
+      ("fun sum (b : bytes, a : int) = case b of <<x:u16, r:bytes>> => sum (r, a * 3 mod 65521 + U16.toInt x) \
+        | <<x:u8, _:bytes>> => a * 7 + U8.toInt x | <<>> => a * 5\n"
+      ^ over 9 "sum (Bytes.buildHeap <<(n + 1):i32, 77:i32, _:pad(n * 8)>>, 1) \
+                + sum (Bytes.buildHeap <<_:pad(n * 8)>>, 2)");
+    value "a loop with two exits, one above a constant"
+      ("fun f (n : int, stop : int) = let fun go (n : int, a : int) = if n > 2 then \
+        (if a > stop then a * 7 + n else go (n - 2, a + n)) else ~ (a * 5 + n) in go (n, 1) end\n"
+      ^ over 9 "f (n, 0) + 3 * f (n, 6) + 5 * f (n, 100)");
+    value "a loop above a constant in another, entered again by each pass"
+      ("fun f (n : int) = let fun outer (i : int, a : int) = if i > 1 then \
+        let fun inner (j : int, a : int) = if j >= 3 then inner (j - 1, a * 3 mod 65521 + j) \
+        else outer (i - 1, a + j) in inner (i, a) end else a * 10 + i in outer (n, 1) end\n"
+      ^ over 7 "f n mod 65521");
+    value "a loop above a constant that calls"
+      ("fun depth (n : int) = if n = 0 then 0 else 1 + depth (n - 1)\n\
+        fun f (n : int, a : int) = if n > 2 then f (n - 1, a * 3 mod 65521 + depth n) else a + n\n"
+      ^ over 7 "f (n, 1)");
+    fault "a fault in the last pass of a loop above a constant"
+      "fun f (n : int, a : int) = if n > 2 then f (n - 1, a + 10 div (n - 3)) else a\n\
+       fun main () = f (2, 1) + f (5, 0)\n";
+  ]
+
+let programs = ordered @ above_a_constant

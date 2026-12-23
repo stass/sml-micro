@@ -46,6 +46,9 @@ type t
     its off switch [Keep_switches]),
     [ranges] whether the work that the ranges of integers make needless is
     left out (Known_ranges),
+    [loop_tests] whether a loop that goes on while a value is above a
+    constant holds it, so that its test can be written last ([Hold_bounds],
+    or its off switch [Keep_tests]),
     [field_loads] whether a field a match binds is loaded at its first use
     on each path ([Sink], see Load_sinking, or its off switch
     [Keep_loads]),
@@ -79,6 +82,7 @@ type options = {
   switches : Switch_folding.switch;
   ranges : Known_ranges.switch;
   field_loads : Load_sinking.switch;
+  loop_tests : Held_bounds.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
   closures : Mono.switch;
@@ -88,7 +92,7 @@ type options = {
 }
 
 (** The compiler's choice of each option: [Search_tree], [Tests_last],
-    [Merge_equal], [Raise], [All], [Fold], [Sink], [Coalesce], [Shared],
+    [Merge_equal], [Raise], [All], [Fold], [Sink], [Hold_bounds], [Coalesce], [Shared],
     [Give_code] at [Mono.chosen_figures], [Compare_and_branch],
     [Add_constant] and [Copy_calls] at [Inlining.chosen_figures]. *)
 val chosen : options
