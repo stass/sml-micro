@@ -273,7 +273,7 @@ typedef struct smlm_objects smlm_objects_t;
 typedef struct smlm_objects_storage smlm_objects_storage_t;
 
 struct smlm_objects_storage {
-	_Alignas(uint64_t) unsigned char	objects_only[376];
+	_Alignas(uint64_t) unsigned char	objects_only[416];
 };
 
 /*

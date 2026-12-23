@@ -107,7 +107,10 @@ struct fixture {
 	smlm_objects_t		*objects;
 	uint8_t			*scratch;
 	uint8_t			 shapes[120];
-	uint8_t			 constants[CONSTANT_WORDS * 4];
+	/* At a word's address: a near space of the object memory. */
+	_Alignas(uint32_t) uint8_t constants[CONSTANT_WORDS * 4];
+	/* The section again from byte 1 on, which is no word's address. */
+	_Alignas(uint32_t) uint8_t odd_constants[CONSTANT_WORDS * 4 + 1];
 	/*
 	 * The storage of the process run_steps starts, whose copy of the code
 	 * the object memory reads from then on, so it lives as the fixture.
@@ -197,9 +200,14 @@ constant_section(fixture_t *f)
 	    header(SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING, 2), 3, 0x00636261,
 	    header(FROZEN, 2), 5, 0, header(CLOSURE, 1), 5 };
 
-	for (int i = 0; i < CONSTANT_WORDS; i++)
+	for (int i = 0; i < CONSTANT_WORDS; i++) {
 		put_le(f->constants + 4 * i, words[i]);
+		put_le(f->odd_constants + 1 + 4 * i, words[i]);
+	}
 }
+
+/* Whether the next fixture's code has its constants at an odd address. */
+static bool constants_odd;
 
 /*
  * The object memory of code of the role whose function table and code
@@ -238,7 +246,8 @@ fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 		.table = table, .table_bytes = table_bytes,
 		.code = code, .code_bytes = code_bytes,
 		.shapes = f->shapes, .shapes_bytes = shape_section(f->shapes),
-		.constants = f->constants, .constants_bytes = sizeof(f->constants),
+		.constants = constants_odd ? f->odd_constants + 1 : f->constants,
+		.constants_bytes = sizeof(f->constants),
 		.starts = f->starts, .start_words = 1,
 		.root_maps = maps, .root_maps_bytes = maps_bytes,
 	};
@@ -721,7 +730,7 @@ test_store(smlm_unit_t *unit)
 	SMLM_CHECK(unit, !store(f, &cell, 1, 0));
 	SMLM_CHECK(unit, load(f, &cell, 0, &value) &&
 	    value == 0x64636261);
-	/* A scratch word leaves the inline heap leg for the one out of line. */
+	/* A scratch word leaves the inline near leg for the one out of line. */
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_SCRATCH, CELL, 0, NULL, 0,
 	    &scratch));
 	SMLM_CHECK(unit, store(f, &scratch, 0, 0x41424344));
@@ -900,16 +909,16 @@ emit_wide_a(program_t *p, uint32_t a)
 }
 
 /*
- * Every refusal of the resolver, its heap leg inline in the steps and its
- * legs out of line, faults a field load or store with Bounds under every
+ * Every refusal of the resolver, its near leg inline in the steps and its
+ * leg out of line, faults a field load or store with Bounds under every
  * dispatch strategy and writes no slot and no object: null, an unaligned
  * word, an interior word, a word past the heap's frontier, a pair under
  * the cell shape; null and the word past the frontier go to the cold leg of
  * the step.  A load of the pair under its shape and a store to a cell under
  * its shape pass.  Each case runs unprefixed and under a WIDE prefix, whose
  * step the tail-call strategy's cold function finds again by the byte after
- * the prefix.  The legs out of line for the image are
- * test_step_constants' and test_step_constant_writes_fault's.
+ * the prefix.  The legs for the image are
+ * test_step_constants', test_step_odd_constants' and test_step_constant_writes_fault's.
  */
 static void
 test_step_field_faults_every_dispatch(smlm_unit_t *unit)
@@ -928,12 +937,17 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 		{ SMLM_ISA_OPCODE_LDF, FIRST_REF, CELL, true, 0 },
 		{ SMLM_ISA_OPCODE_STF, FIRST_REF, CELL, true, 0 },
 		{ SMLM_ISA_OPCODE_STF, FIRST_REF + 4, CELL, true, 0 },
-		{ SMLM_ISA_OPCODE_LDF, FIRST_REF, PAIR, false, 5 },
+		{ SMLM_ISA_OPCODE_TAG, 0, PAIR, true, 0 },
+		{ SMLM_ISA_OPCODE_TAG, FIRST_REF + 4, PAIR, true, 0 },
+		{ SMLM_ISA_OPCODE_TAG, FIRST_REF, PAIR, false, 1 },
+		{ SMLM_ISA_OPCODE_LDF, FIRST_REF, PAIR, false,
+		    PAIR << SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT | 2 },
 		{ SMLM_ISA_OPCODE_STF, FIRST_REF + 4 * 3, CELL, false, 77 },
 	};
 	static const smlm_dispatch_t dispatches[] = { SMLM_DISPATCH_SWITCH,
 	    SMLM_DISPATCH_GOTO, SMLM_DISPATCH_TAIL };
-	const uint32_t pair[2] = { 5, 6 };
+	/* The interior word reads as a header of the pair's own shape. */
+	const uint32_t pair[2] = { header(PAIR, 2), 6 };
 	smlm_access_t load = { .kind = SMLM_ACCESS_LOAD,
 	    .shape = smlm_shape_id(PAIR) };
 	smlm_access_t cell = { .kind = SMLM_ACCESS_LOAD,
@@ -959,8 +973,11 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 			emit_li(&p, a % 16, 77);
 			emit_li(&p, 1, cases[c].word);
 			emit_wide_a(&p, a);
-			emit_field(&p, cases[c].op, a % 16, 1, cases[c].shape,
-			    0);
+			if (cases[c].op == SMLM_ISA_OPCODE_TAG)
+				emit_word(&p, cases[c].op, a % 16, 1);
+			else
+				emit_field(&p, cases[c].op, a % 16, 1,
+				    cases[c].shape, 0);
 			f = step_fixture(unit, &p);
 			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair,
 			    2, &o) > 0 && smlm_object_word(&o) == FIRST_REF);
@@ -985,7 +1002,7 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 			    call.result == SMLM_ISA_RESULT_HALTED &&
 			    stack[a] == cases[c].value);
 			SMLM_CHECK(unit, smlm_object_load(f->objects, FIRST_REF,
-			    &load, 0, &first) && first == 5 &&
+			    &load, 0, &first) && first == pair[0] &&
 			    smlm_object_load(f->objects, FIRST_REF, &load, 1,
 			    &second) && second == 6);
 			SMLM_CHECK(unit, smlm_object_load(f->objects,
@@ -1058,6 +1075,30 @@ test_step_tag_faults(smlm_unit_t *unit)
 		SMLM_CHECK(unit, faulted_bounds(call) && stack[0] == 77);
 		release(f);
 	}
+}
+
+/*
+ * LDF of the last word of a pair from a cell, an object of fewer words, faults
+ * with Bounds: the shape alone bounds a field load.  The seeded fault
+ * SMLM_OBJECT_SEED_ANY_SHAPE reads the word after the cell.
+ */
+static void
+test_step_field_load_other_shape(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_object_t o;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 0, 77);
+	emit_li(&p, 1, FIRST_REF);
+	emit_field(&p, SMLM_ISA_OPCODE_LDF, 0, 1, PAIR, 1);
+	f = step_fixture(unit, &p);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, CELL, 0, NULL, 0, &o) > 0);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, faulted_bounds(call) && stack[0] == 77);
+	release(f);
 }
 
 /* LDF reads each word of a constructor's payload. */
@@ -1420,6 +1461,10 @@ test_step_reserve_and_alloc(smlm_unit_t *unit)
 	    &value) && value == 7);
 	SMLM_CHECK(unit, smlm_object_load(f->objects, FIRST_REF, &access, 1,
 	    &value) && value == 0);
+	/* The noise in the start map is gone from the object's own words. */
+	SMLM_CHECK(unit, !resolves(f, FIRST_REF + 4, SMLM_ACCESS_COLLECTOR, 0,
+	    NULL) && !resolves(f, FIRST_REF + 8, SMLM_ACCESS_COLLECTOR, 0,
+	    NULL));
 	release(f);
 
 	emit_reserve(&over, HEAP_WORDS + 1);
@@ -2599,16 +2644,87 @@ test_step_freeze_faults(smlm_unit_t *unit)
 	}
 }
 
-/* Puts the image reference to word of the constant section in slot a. */
+/* Puts the image word of byte offset offset of the section in slot a. */
 static void
-emit_image_ref(program_t *p, uint32_t a, uint32_t word)
+emit_image_bytes(program_t *p, uint32_t a, uint32_t offset)
 {
 	emit_li(p, a, 1);
 	emit_word(p, SMLM_ISA_OPCODE_SHL, a, 15);
 	emit_word(p, SMLM_ISA_OPCODE_SHL, a, 15);
 	emit_word(p, SMLM_ISA_OPCODE_SHL, a, 1);
-	emit_li(p, a + 1, 4 * word);
+	emit_li(p, a + 1, offset);
 	emit_word(p, SMLM_ISA_OPCODE_OR, a, a + 1);
+}
+
+/* Puts the image reference to word of the constant section in slot a. */
+static void
+emit_image_ref(program_t *p, uint32_t a, uint32_t word)
+{
+	emit_image_bytes(p, a, 4 * word);
+}
+
+/* Puts the header of an object of shape and size in slot a. */
+static void
+emit_header(program_t *p, uint32_t a, uint32_t shape, uint32_t size)
+{
+	emit_li(p, a, shape);
+	emit_word(p, SMLM_ISA_OPCODE_SHL, a, 15);
+	emit_word(p, SMLM_ISA_OPCODE_SHL, a, 1);
+	emit_li(p, a + 1, size);
+	emit_word(p, SMLM_ISA_OPCODE_OR, a, a + 1);
+}
+
+/*
+ * A word that names no object start faults a field load, a tag and a field
+ * store with Bounds, in the heap, the scratch and the constant section, and
+ * writes no slot, although the word there reads as a header of the shape
+ * named: the first payload word of a pair or a cell holds one.  The start map
+ * alone refuses it.  The pair itself loads and gives its tag.
+ */
+static void
+test_step_interior_words(smlm_unit_t *unit)
+{
+	const uint32_t forged[2] = { header(PAIR, 2), 9 };
+	const uint32_t cell[1] = { header(CELL, 1) };
+
+	for (int c = 0; c < 11; c++) {
+		const bool tag = c == 3 || c == 4 || c >= 9;
+		const bool store = c == 5 || c == 6;
+		const bool interior = c < 7 || c == 9;
+		program_t p = { .units = 0 };
+		uint32_t stack[STEP_SLOTS] = { 0 };
+		smlm_object_t o;
+		smlm_call_t call;
+		fixture_t *f;
+
+		emit_li(&p, 0, 77);
+		/* The constant section, then the scratch, then the heap. */
+		if (c == 0 || c == 3 || c == 7)
+			emit_image_ref(&p, 1, interior ? 1 : 0);
+		else if (c == 1 || c == 5 || c >= 8) {
+			/* The object of the scratch, its payload from slot 2. */
+			emit_header(&p, 2, store ? CELL : PAIR, store ? 1 : 2);
+			emit_enter(&p, 16);
+			emit_allocr(&p, 1, 2, store ? CELL : PAIR);
+			emit_li(&p, 1, 4 * (SCRATCH_AT + (interior ? 1 : 0)));
+		} else
+			emit_li(&p, 1, FIRST_REF + 4);
+		if (tag)
+			emit_word(&p, SMLM_ISA_OPCODE_TAG, 0, 1);
+		else
+			emit_field(&p, store ? SMLM_ISA_OPCODE_STF :
+			    SMLM_ISA_OPCODE_LDF, 0, 1, store ? CELL : PAIR, 0);
+		f = step_fixture(unit, &p);
+		put_le(f->constants + 4, forged[0]);
+		SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, store ? CELL : PAIR,
+		    0, store ? cell : forged, store ? 1 : 2, &o) > 0 &&
+		    smlm_object_word(&o) == FIRST_REF);
+		call = run_steps(unit, f, f->objects, stack);
+		SMLM_CHECK(unit, interior ? faulted_bounds(call) &&
+		    stack[0] == 77 : call.result == SMLM_ISA_RESULT_HALTED &&
+		    stack[0] == (tag ? 1 : forged[0]));
+		release(f);
+	}
 }
 
 /*
@@ -2637,6 +2753,45 @@ test_step_constants(smlm_unit_t *unit)
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
 	    stack[3] == 7 && stack[4] == 1 && stack[5] == 5 && stack[6] == 0);
 	release(f);
+}
+
+/*
+ * A constant section at an odd address reads as one at a word's: the field, the
+ * tag and the length of its objects, and Bounds for its interior word, the word
+ * past its end and a word that is no multiple of four.
+ */
+static void
+test_step_odd_constants(smlm_unit_t *unit)
+{
+	static const uint32_t refused[] = { 4, 4 * CONSTANT_WORDS, 2 };
+
+	for (size_t c = 0; c < 2 * 4; c++) {
+		const size_t bad = c / 2;
+		program_t p = { .units = 0 };
+		uint32_t stack[STEP_SLOTS] = { 0 };
+		smlm_call_t call;
+		fixture_t *f;
+
+		emit_image_ref(&p, 1, 0);
+		emit_field(&p, SMLM_ISA_OPCODE_LDF, 3, 1, PAIR, 0);
+		emit_word(&p, SMLM_ISA_OPCODE_TAG, 6, 1);
+		emit_image_ref(&p, 1, 6);
+		emit_word(&p, SMLM_ISA_OPCODE_LEN, 4, 1);
+		emit_unit(&p, FROZEN);
+		if (bad < 3) {
+			emit_image_bytes(&p, 1, refused[bad]);
+			emit_field(&p, SMLM_ISA_OPCODE_LDF, 5, 1, PAIR, 0);
+		}
+		constants_odd = c % 2 == 0;
+		f = step_fixture(unit, &p);
+		constants_odd = false;
+		call = run_steps(unit, f, f->objects, stack);
+		SMLM_CHECK(unit, bad < 3 ? faulted_bounds(call) :
+		    call.result == SMLM_ISA_RESULT_HALTED);
+		SMLM_CHECK(unit, stack[3] == 7 && stack[4] == 1 &&
+		    stack[5] == 0 && stack[6] == 1);
+		release(f);
+	}
 }
 
 /*
@@ -4832,12 +4987,15 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_store),
 	SMLM_UNIT_CASE(test_step_tag),
 	SMLM_UNIT_CASE(test_step_tag_faults),
+	SMLM_UNIT_CASE(test_step_interior_words),
+	SMLM_UNIT_CASE(test_step_field_load_other_shape),
 	SMLM_UNIT_CASE(test_step_load_each_word),
 	SMLM_UNIT_CASE(test_load_past_size),
 	SMLM_UNIT_CASE(test_step_store_then_load),
 	SMLM_UNIT_CASE(test_step_store_faults),
 	SMLM_UNIT_CASE(test_step_length),
 	SMLM_UNIT_CASE(test_step_constants),
+	SMLM_UNIT_CASE(test_step_odd_constants),
 	SMLM_UNIT_CASE(test_step_constant_writes_fault),
 	SMLM_UNIT_CASE(test_step_length_vector_of_array),
 	SMLM_UNIT_CASE(test_step_null_faults),

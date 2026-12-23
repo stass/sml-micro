@@ -18,5 +18,5 @@ void	smlm_seed_publish(smlm_objects_t *objects, uint32_t words);
 void
 smlm_seed_publish(smlm_objects_t *objects, uint32_t words)
 {
-	objects->heap_frontier += words;
+	objects->near[0].used += words;
 }

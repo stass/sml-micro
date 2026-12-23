@@ -259,8 +259,19 @@ write_back(smlm_home_t *home, const smlm_hot_t *r, smlm_step_next_t next)
 typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
     const smlm_operands_t *o, uint32_t end);
 
-static smlm_meaning_t	cold_ldf;
-static smlm_meaning_t	cold_stf;
+
+/*
+ * The opcodes with a cold leg, X(opcode, name) for each: the one list of them,
+ * by which cold_<name>() is declared, found by cold_meaning() and run by
+ * cold_step().
+ */
+#define	COLD_OPCODES(X)						\
+	X(SMLM_ISA_OPCODE_LDF, ldf)					\
+	X(SMLM_ISA_OPCODE_STF, stf)
+
+#define	COLD_DECLARE(opcode, name)	static smlm_meaning_t cold_##name;
+COLD_OPCODES(COLD_DECLARE)
+#undef COLD_DECLARE
 
 static inline bool pays_first(smlm_layout_t layout, smlm_isa_opcode_t op);
 static inline smlm_step_next_t charge(smlm_layout_t layout,
@@ -270,6 +281,8 @@ static inline uint32_t step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
     const smlm_operands_t *o);
 static inline smlm_step_next_t step_end(smlm_isa_opcode_t op, smlm_hot_t *r,
     const smlm_operands_t *o, smlm_step_next_t next);
+static inline smlm_step_next_t cold_step_of(smlm_isa_opcode_t op,
+    smlm_hot_t *r);
 static inline smlm_step_next_t cold_meaning(smlm_isa_opcode_t op,
     smlm_hot_t *r, const smlm_operands_t *o);
 static inline void count_byte_read(smlm_hot_t *r, uint64_t index);
@@ -527,11 +540,24 @@ take_step(smlm_layout_t layout, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
  * strategy runs in the step function it passes control to on that answer.
  * The step was charged and started and did nothing else; the operands are
  * read again, as take_step() read them.  op is the opcode that function reads
- * at the PC, not a constant, so the lookups of step_end() run in full: the
- * leg is cold.
+ * at the PC, not a constant, so each opcode of COLD_OPCODES has a case of its
+ * own here, in which it is one: its row of the opcode table folds away.  Any
+ * other opcode traps, and no step reaches that.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_step(smlm_isa_opcode_t op, smlm_hot_t *r)
+{
+#define	COLD_CASE(opcode, name)						\
+	if (op == (opcode))						\
+		return (cold_step_of((opcode), r));
+	COLD_OPCODES(COLD_CASE)
+#undef COLD_CASE
+	__builtin_trap();
+}
+
+/* cold_step() of a constant op. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_step_of(smlm_isa_opcode_t op, smlm_hot_t *r)
 {
 	smlm_operands_t o;
 
@@ -547,10 +573,11 @@ cold_step(smlm_isa_opcode_t op, smlm_hot_t *r)
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_meaning(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	if (op == SMLM_ISA_OPCODE_LDF)
-		return (cold_ldf(r, o, past(op, o)));
-	if (op == SMLM_ISA_OPCODE_STF)
-		return (cold_stf(r, o, past(op, o)));
+#define	COLD_CASE(opcode, name)						\
+	if (op == (opcode))						\
+		return (cold_##name(r, o, past(op, o)));
+	COLD_OPCODES(COLD_CASE)
+#undef COLD_CASE
 	__builtin_trap();
 }
 
@@ -882,8 +909,8 @@ meaning_tag(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /*
  * LDF A,B,s,i: A becomes word i of the payload of the object of exactly
- * shape s that B names.  A word outside the heap, and a process with no
- * object memory, answer SMLM_STEP_COLD for cold_ldf().
+ * shape s that B names.  A word outside the heap and the constant section, and
+ * a process with no object memory, answer SMLM_STEP_COLD for cold_ldf().
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
@@ -892,14 +919,14 @@ meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 	if (objects == NULL)
 		return (SMLM_STEP_COLD);
-	switch (heap_load_field(objects, r->slots[o->b],
+	switch (near_load_field(objects, r->slots[o->b],
 	    smlm_shape_id(trailing(r, o)), field_index(r, o),
 	    &r->slots[o->a])) {
-	case HEAP_FIELD_DONE:
+	case NEAR_DONE:
 		return (SMLM_STEP_GO_ON);
-	case HEAP_FIELD_REFUSED:
+	case NEAR_REFUSED:
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
-	case HEAP_FIELD_OUTSIDE:
+	case NEAR_FAR:
 		break;
 	}
 	return (SMLM_STEP_COLD);
@@ -907,14 +934,14 @@ meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /*
  * The cold leg of LDF (cold_meaning()): the step of a process with no object
- * memory, which has no object, or of a word outside the heap.
+ * memory, which has no object, or of a word outside the near spaces.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	const smlm_objects_t *objects = r->call->objects;
 
-	if (objects == NULL || !smlm_load_field_outside_heap(objects,
+	if (objects == NULL || !smlm_load_field_far(objects,
 	    r->slots[o->b], smlm_shape_id(trailing(r, o)), field_index(r, o),
 	    &r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
@@ -935,11 +962,11 @@ meaning_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 		return (SMLM_STEP_COLD);
 	switch (heap_store_field(objects, r->slots[o->b],
 	    smlm_shape_id(trailing(r, o)), field_index(r, o), r->slots[o->a])) {
-	case HEAP_FIELD_DONE:
+	case NEAR_DONE:
 		return (SMLM_STEP_GO_ON);
-	case HEAP_FIELD_REFUSED:
+	case NEAR_REFUSED:
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
-	case HEAP_FIELD_OUTSIDE:
+	case NEAR_FAR:
 		break;
 	}
 	return (SMLM_STEP_COLD);
@@ -951,7 +978,7 @@ cold_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	smlm_objects_t *objects = r->call->objects;
 
-	if (objects == NULL || !smlm_store_field_outside_heap(objects,
+	if (objects == NULL || !smlm_store_field_far(objects,
 	    r->slots[o->b], smlm_shape_id(trailing(r, o)), field_index(r, o),
 	    r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));

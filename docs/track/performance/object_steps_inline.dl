@@ -1,0 +1,31 @@
+item(id: :object_steps_inline, title: "The steps that touch objects do their common case out of line or twice", severity: :medium) {
+  body(text: """
+    records:measurements/2026-12-22-object-fast-paths.md holds the legs of LDF, STF, TAG, ALLOC and
+    RESERVE on both boards and each change in cycles. An image object cost about eight times a heap object
+    (521 instructions of the M55 against 62), about 300 of them the cold leg of the tail calls, which
+    searched the opcode table twice at run time. Its start map has to be asked at
+    every access while a slot can hold any word, so the check cannot move to admission before the
+    verifier proves shapes. ALLOC read the shape table three times and passed each word through one
+    general loop. What is left: ALLOCN and ALLOCR go through that loop still, and the object memory of
+    each process of a 32-bit device takes 416 bytes and uses 352, as its storage is sized for a
+    64-bit host.
+  """).
+  idea(name: :image_as_near_space,
+       claim: "One inline leg for the heap and the constant section, chosen by the image bit, with one compare for the range and none for the object's size, takes 1% or more off the tuning programs; settled by cycles on both boards",
+       verdict: :implemented, evidence: "records:measurements/2026-12-22-object-fast-paths.md: engine at Q 512, Alif -2.7%. The nRF54L15 alone +3.2%, all of it cache misses (3.0% fewer cycles without them), which the next idea more than takes back; so the two land together.").
+  idea(name: :alloc_whole_in_one_step,
+       claim: "An ALLOC of at most a chunk and a RESERVE with its room there, done in the step with no call, take 1% or more off the tuning programs; settled as above",
+       verdict: :implemented, evidence: "records:measurements/2026-12-22-object-fast-paths.md: with the idea above, Alif -7.3%, nRF54L15 -9.7%.").
+  idea(name: :tag_inline,
+       claim: "TAG with one read of the shape table and no call takes 1% or more off the tuning programs; settled as above",
+       verdict: :implemented, evidence: "records:measurements/2026-12-22-object-fast-paths.md: a further -1.3% on the Alif; no change of the mean on the nRF54L15 (+0.2%, layouts +0.8 to -0.6), where knuth-bendix and twenty-four gain 17% and 11% and others lose to the cache.").
+  idea(name: :creation_step_by_words,
+       claim: "A step of a creation that writes its chunk by runs, its start bits at once and with no division for each word, takes 1% or more off the tuning programs; settled as above",
+       verdict: :refuted, evidence: "records:measurements/2026-12-22-object-fast-paths.md: a chunk of ALLOCN falls from 741 to 290 instructions of the M55, but only storage allocates arrays in a loop, so the mean on the Alif gains 0.6%. The patch is kept beside the record.").
+  idea(name: :region_object_whole_in_one_step,
+       claim: "ALLOCR through the one-step creation of ALLOC falls from about 430 instructions of the M55 to about 140; no tuning program allocates in a region, so a program that does settles whether it matters",
+       verdict: :untested, evidence: "").
+  idea(name: :object_storage_by_pointer_size,
+       claim: "smlm_objects_storage_t sized by the width of a pointer gives each process of a 32-bit device 64 bytes back; settled by sizeof on the M33",
+       verdict: :untested, evidence: "").
+}

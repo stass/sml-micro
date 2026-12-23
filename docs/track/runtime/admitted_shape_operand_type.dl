@@ -4,8 +4,9 @@ item(id: :admitted_shape_operand_type, title: "Field and element accesses trust 
     The resolver accepts a LOAD or a STORE by comparing the object's shape with the named one,
     because admission proves the shape operand of every LDF, STF, LDE, STE and LEN a table
     shape of a kind the row accepts, writable for a store (rule shape_not_accepted). The field
-    load and store inline in the steps (heap_load_field, store_resolved_field in runtime/src/object_access.h)
-    therefore rely on every caller passing such a shape. A store given a counted shape would
+    load and store inline in the steps (near_load_field, heap_store_field in runtime/src/object_access.h)
+    therefore rely on every caller passing such a shape, and since they test no size, on a
+    field index that admission bounded by it (field_outside_shape). A store given a counted shape would
     overwrite the count word, which element_count trusts, so a later element access would read
     or write past the object: a memory-safety precondition held by a comment. The exported
     smlm_object_store judges the shape itself (table, writable, no count word), off the

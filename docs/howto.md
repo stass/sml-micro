@@ -2434,20 +2434,25 @@ each test's comment names its seed).
   `build_starts_kept`, `seal_short`, `source_kept`, `start_only`,
   `last_short`, `chunk_unpaid`, `resolve_twice`; the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
   "One resolver" row: inline in `object_access.h` as `resolve_word`
-  (heap leg inline; `smlm_resolve_outside_heap` = scratch + image, out
-  of line in object.c; `smlm_resolve` = it out of line for tests);
+  (near spaces inline = `reach_t near[2]` by the word's image bit: heap +
+  constant section, one range test `placed_in` -> `place_t`, start map
+  `starts`; `smlm_resolve_far` = scratch, + a constant section at an odd
+  address by bytes, out of line in object.c; `smlm_resolve` = it out of line for tests);
   LOAD/STORE accept by one shape compare (admission proved the operand's
   kind + writability: rule `shape_not_accepted`), TAG/CALL/FREEZE/KERNEL
   via `smlm_accepts_described` (describes); field load/store inline
-  there too (`heap_load_field`/`heap_store_field`: one range test
-  `in_heap` -> `heap_word_t`, which `resolve_in_heap` takes; answer
-  `HEAP_FIELD_OUTSIDE`, or no object memory -> the LDF/STF meaning answers
-  `SMLM_STEP_COLD`); `smlm_layout_t` (steps.h)
+  there too (`near_load_field`/`heap_store_field`: `holds_shape`, no size
+  test: admission bounds the field by the shape; answer
+  `NEAR_FAR`, or no object memory -> the LDF/STF meaning answers
+  `SMLM_STEP_COLD`); trap: a
+  new cold leg = one entry of `COLD_OPCODES` (steps.h), else tail calls trap
+  on it; each entry folds the opcode's row (searching it at run time took
+  about 300 instructions a step); `smlm_layout_t` (steps.h)
   says where the cold leg `cold_meaning` runs: switch + goto in place in
   `take_step`, tail-call in its own step function `tail_cold`
   (`cold_step`), so the hot tail LDF/STF functions
-  make no call; the cold leg calls `smlm_{load,store}_field_outside_heap`
-  in object.c, which are `load_resolved_field`/`store_resolved_field`; exported out of line
+  make no call; the cold leg calls `smlm_{load,store}_field_far`
+  in object.c, which answer as `load_resolved_field`/`store_resolved_field`; exported out of line
   as `smlm_object_load`/`_store`; steps read the object memory as
   `r->call->objects`, a copy of `process->objects` among the call's constants (read in place); the inline store trusts its caller's
   admitted shape operand (tracker `admitted_shape_operand_type`), the

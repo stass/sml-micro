@@ -36,11 +36,10 @@ Imported code keeps upstream style. No formatter.
   `step_end()`, `cold_step()`, `cold_meaning()`, the meanings + cold legs (inlined once `step()` is, so
   not at -O0), `charge()`, `after()`,
   `check_point()`, the switch strategy's dispatch, so each dispatch's
-  mode is a constant; object memory `object_access.h`: the resolver's heap
-  leg `resolve_word()` + `located()`, `accepts()`, `writable_of()`,
-  `payload_word()`, `heap_load_field()`, `store_resolved_field()` + their helpers
-  `map_has()`, `changes_refused()`, `put_word()`, so a heap field access
-  in a step makes no call + LOAD/STORE fold to one shape compare; object.c
+  mode is a constant; object memory `object_access.h`: the resolver's near
+  leg `resolve_word()` + `placed_in()`, `starts()`, `accepts()`, `writable_of()`,
+  `payload_word()`, `near_load_field()`, `heap_store_field()` + their helpers,
+  so the common case of a field step makes no call + LOAD/STORE fold to one shape compare; object.c
   `element_at()`, so the element load + store keep the description in
   registers + describe w/o a call), on the definition; clang-only
   RT. Labels as values + computed goto (GNU extensions;

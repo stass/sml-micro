@@ -6,7 +6,7 @@
 
 /*
  * The object memory of a process: the allocation interface (object.h) and
- * the resolver's legs out of line; the resolver's heap leg and the field
+ * the resolver's legs out of line; the resolver's near leg and the field
  * load and store are inline in object_access.h, which object.c and the
  * interpreter share, and object.h exports them out of line.
  *
@@ -163,7 +163,6 @@ static void	put_start(smlm_objects_t *objects, const creation_t *c,
     uint32_t w, bool set);
 static void	poison_released(const smlm_objects_t *objects, uint32_t from,
     uint32_t to);
-static bool	reaches_image(const smlm_access_t *access);
 static space_t	*space_of(smlm_objects_t *objects, smlm_space_kind_t space);
 static uint32_t	frontier(const smlm_objects_t *objects, smlm_space_kind_t space);
 static uint32_t	room_end(const smlm_objects_t *objects, smlm_space_kind_t space);
@@ -360,13 +359,24 @@ smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
 
 /*
  * Makes code the code of objects, with its shape table, which every
- * description of an object reads.
+ * description of an object reads, and its constant section, the near space of
+ * the image.  A section at an address that is no word's is no near space:
+ * resolve_image() reads it by bytes.
  */
 static void
 use_code(smlm_objects_t *objects, const smlm_code_t *code)
 {
+	const smlm_constants_t k = smlm_code_constants(code);
+
 	objects->code = code;
 	objects->shapes = smlm_code_shapes(code);
+	objects->near[NEAR_IMAGE] = (reach_t){
+		.words = (const uint32_t *)(const void *)k.bytes,
+		.map = k.starts,
+		.first = (UINT32_C(1) << SMLM_IMAGE_IMAGE_REFERENCE_BIT) /
+		    SMLM_IMAGE_WORD_BYTES,
+		.used = (uintptr_t)k.bytes % alignof(uint32_t) == 0 ? k.words : 0,
+	};
 }
 
 bool
@@ -415,12 +425,13 @@ smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
 
 	o = (smlm_objects_t *)(void *)storage;
 	*o = (smlm_objects_t){
+		.near[NEAR_HEAP] = { .words = block + l.heap_at,
+		    .map = block + l.heap_map_at, .first = l.heap_at },
 		.block = block,
 		.heap = { .at = l.heap_at, .words = l.heap_words,
 		    .map_at = l.heap_map_at },
 		.scratch = { .at = l.scratch_at, .words = l.scratch_words,
 		    .map_at = l.scratch_map_at },
-		.heap_frontier = l.heap_at,
 		.mark_at = l.mark_at,
 		.blocks_at = l.blocks_at,
 		.mark_stack_at = l.mark_stack_at,
@@ -455,7 +466,7 @@ smlm_heap_has_room(const smlm_objects_t *objects, uint32_t words)
 {
 	uint32_t end;
 
-	return (!ckd_add(&end, objects->heap_frontier, words) &&
+	return (!ckd_add(&end, heap_frontier(objects), words) &&
 	    end <= room_end(objects, SMLM_SPACE_HEAP));
 }
 
@@ -1106,10 +1117,10 @@ clear_starts(smlm_objects_t *objects, uint32_t from, uint32_t to)
 }
 
 /*
- * The resolver's leg for an object of the constant section, by the rule
- * resolve_word() states: a word with the image bit names the object whose
- * header is at that offset of the section, as the section's start map
- * records, for an access that may reach the image.
+ * The resolver's leg for an object of a constant section at an odd address, by
+ * the rule resolve_word() states: a word with the image bit names the object
+ * whose header is at that offset of the section, as the section's start map
+ * records.  resolve_word() asked whether the access may reach the image.
  */
 static bool
 resolve_image(const smlm_objects_t *objects, uint32_t word,
@@ -1120,11 +1131,10 @@ resolve_image(const smlm_objects_t *objects, uint32_t word,
 	smlm_object_t found;
 	uint32_t w;
 
-	if (!reaches_image(access))
-		return (false);
 	w = (word & ~(UINT32_C(1) << SMLM_IMAGE_IMAGE_REFERENCE_BIT)) /
 	    SMLM_IMAGE_WORD_BYTES;
-	if (w >= k.words || !map_has(k.starts, w))
+	if (word % SMLM_IMAGE_WORD_BYTES != 0 || w >= k.words ||
+	    !map_has(k.starts, w))
 		return (false);
 	/* Admission found the object at a start bit whole in the section. */
 	header.raw = smlm_load_le(k.bytes + (size_t)w * SMLM_IMAGE_WORD_BYTES,
@@ -1138,38 +1148,45 @@ resolve_image(const smlm_objects_t *objects, uint32_t word,
 	return (true);
 }
 
+/* The scratch as the resolver reads it, up to its frontier. */
+static reach_t
+scratch_reach(const smlm_objects_t *objects)
+{
+	const space_t *s = &objects->scratch;
+
+	return ((reach_t){ .words = objects->block + s->at,
+	    .map = objects->block + s->map_at, .first = s->at,
+	    .used = frontier(objects, SMLM_SPACE_SCRATCH) - s->at });
+}
+
 bool
-smlm_resolve_outside_heap(const smlm_objects_t *objects, uint32_t word,
+smlm_resolve_far(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, smlm_object_t *object)
 {
-	smlm_object_t found = { .space = SMLM_SPACE_SCRATCH };
-	uint32_t end, w;
+	const reach_t scratch = scratch_reach(objects);
+	place_t place;
 
-	if (word == 0 || word % SMLM_IMAGE_WORD_BYTES != 0)
-		return (false);
 	if (word >> SMLM_IMAGE_IMAGE_REFERENCE_BIT != 0)
 		return (resolve_image(objects, word, access, object));
-	w = word / SMLM_IMAGE_WORD_BYTES;
-	end = frontier(objects, SMLM_SPACE_SCRATCH);
-	if (w < objects->scratch.at || w >= end ||
-	    !located(objects, &objects->scratch, end, w, &found) ||
-	    !accepts(objects, access, &found))
-		return (false);
-	*object = found;
-	return (true);
+	return (word != 0 && placed_in(&scratch, word, &place) &&
+	    resolve_placed(objects, place, SMLM_SPACE_SCRATCH, access, object));
 }
 
 bool
-smlm_load_field_outside_heap(const smlm_objects_t *objects, uint32_t word,
+smlm_load_field_far(const smlm_objects_t *objects, uint32_t word,
     smlm_shape_id_t shape, uint32_t index, uint32_t *value)
 {
-	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
+	const smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
+	const reach_t scratch = scratch_reach(objects);
+	place_t place;
 
-	return (load_resolved_field(objects, word, &access, index, value));
+	if (!placed_in(&scratch, word, &place))
+		return (load_resolved_field(objects, word, &access, index, value));
+	return (load_placed_field(place, shape, index, value));
 }
 
 bool
-smlm_store_field_outside_heap(smlm_objects_t *objects, uint32_t word,
+smlm_store_field_far(smlm_objects_t *objects, uint32_t word,
     smlm_shape_id_t shape, uint32_t index, uint32_t value)
 {
 	return (store_resolved_field(objects, word, shape, index, value));
@@ -1423,7 +1440,7 @@ smlm_collection_begin(smlm_objects_t *objects, smlm_owner_t owner,
 		.stage = STAGE_CLEAR,
 		.frames = *frames,
 		.request = words,
-		.original = objects->heap_frontier - objects->heap.at,
+		.original = objects->near[NEAR_HEAP].used,
 		.owed = NONE,
 		.walk = NONE,
 	};
@@ -2077,7 +2094,7 @@ update_heap_unit(collector_t *c)
 	if (s->cursor >= objects->heap.at + s->original) {
 		next_stage(s);
 		publish(objects, SMLM_SPACE_HEAP, objects->heap.at + s->prefix);
-		s->cursor = objects->heap_frontier;
+		s->cursor = heap_frontier(objects);
 		s->move = 0;
 		return (UNIT_MORE);
 	}
@@ -2134,7 +2151,7 @@ slide_unit(collector_t *c)
 	if (s->move <= s->moved)
 		s->move = s->moved + 1;
 #endif
-	to = objects->heap_frontier;
+	to = heap_frontier(objects);
 	last = s->move - s->moved > CHUNK ? s->moved + CHUNK : s->move;
 	for (; s->moved < last; s->moved++) {
 		objects->block[to + s->moved] =
@@ -2454,29 +2471,6 @@ same_description(const smlm_objects_t *objects, const smlm_description_t *d,
 	return (true);
 }
 
-/*
- * Whether the access may reach the image: only those named here, which
- * write nothing there.
- */
-static bool
-reaches_image(const smlm_access_t *access)
-{
-	switch (access->kind) {
-	case SMLM_ACCESS_LOAD:
-	case SMLM_ACCESS_TAG:
-	case SMLM_ACCESS_CALL:
-	case SMLM_ACCESS_OWNER:
-	case SMLM_ACCESS_COLLECTOR:
-		return (true);
-	case SMLM_ACCESS_KERNEL:
-		return (!access->writes);
-	case SMLM_ACCESS_STORE:
-	case SMLM_ACCESS_FREEZE:
-		return (false);
-	}
-	return (false);
-}
-
 static space_t *
 space_of(smlm_objects_t *objects, smlm_space_kind_t space)
 {
@@ -2496,7 +2490,7 @@ static uint32_t
 frontier(const smlm_objects_t *objects, smlm_space_kind_t space)
 {
 	if (space == SMLM_SPACE_HEAP)
-		return (objects->heap_frontier);
+		return (heap_frontier(objects));
 	if (objects->regions == NULL)
 		return (objects->scratch.at);
 	return (objects->scratch.at +
@@ -2531,7 +2525,7 @@ static void
 publish(smlm_objects_t *objects, smlm_space_kind_t space, uint32_t end)
 {
 	if (space == SMLM_SPACE_HEAP)
-		objects->heap_frontier = end;
+		objects->near[NEAR_HEAP].used = end - objects->heap.at;
 	else
 		objects->regions->now.bump = (end - objects->scratch.at) *
 		    SMLM_IMAGE_WORD_BYTES;

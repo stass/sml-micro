@@ -3,7 +3,7 @@ item(id: :resolver_start_check_cost, title: "The start-map test on every load an
   tag(name: :hypothesis).
   idea(name: :start_check_affordable,
        claim: "The start-map test of section 6's resolver adds less than 10 percent to the field load and store benchmarks of bench/ against a range test alone, on the host and on a board; a build with the test removed, run on the same workload, settles it",
-       verdict: :untested, evidence: "").
+       verdict: :inconclusive, evidence: "records:measurements/2026-12-22-object-fast-paths.md: a loop that does little but load fields of heap objects falls by 8.4% on the Alif and 10.8% on the nRF54L15 without the test, about 9 and 12 cycles a load, in one layout; that loop is not of bench/, whose programs would show less.").
   body(text: """
     Design section 6, One resolver: every access that follows a reference reads one start-map bit
     and the header, and the maps take 1/32 of each space. A load through an interior offset reads
