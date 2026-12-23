@@ -8,8 +8,11 @@
  * Compiled programs on a port (port_test.h): each image, linked into the
  * firmware, is loaded with smlm_load(), started and run by the engine in
  * grants smaller than its work until its process ends, and must return the
- * word it returned on the host.  Then what a load refuses, and a process
- * that faults beside one that returns.
+ * word it returned on the host.  The processes of an app that send each other
+ * messages return nothing: one that finds a message or the outcome of a send
+ * other than it must be faults, and one whose message is missing waits, so
+ * that every one returned is the whole of the test.  Then what a load refuses,
+ * and a process that faults beside one that returns.
  *
  * Every engine's configuration has the room its images ask for and no more.
  *
@@ -33,6 +36,8 @@
 enum {
 	/* The fuel of one grant. */
 	GRANT = 10000,
+	/* For an app that sends messages, less than one exchange takes. */
+	MESSAGES_GRANT = 50,
 	/* Room for a copy of the first program's image. */
 	COPY_BYTES = 1024,
 	/* A byte of no opcode. */
@@ -115,9 +120,12 @@ start(smlm_engine_t *engine)
 #endif
 }
 
-/* Starts the loaded apps and runs them until nothing is left to run. */
+/*
+ * Starts the loaded apps and runs them, grant fuel at a time, until nothing is
+ * left to run.
+ */
 static bool
-run_apps(smlm_engine_t *engine, const char *name)
+run_apps(smlm_engine_t *engine, const char *name, uint32_t grant)
 {
 	smlm_err err = start(engine);
 	smlm_result_t run;
@@ -125,13 +133,13 @@ run_apps(smlm_engine_t *engine, const char *name)
 	if (err != SMLM_OK)
 		return (smlm_port_test_fail(name, "start", err));
 	do
-		run = smlm_run(engine, GRANT, SMLM_NEVER);
+		run = smlm_run(engine, grant, SMLM_NEVER);
 	while (run.reason == SMLM_RUN_GRANT);
 	return (run.reason == SMLM_RUN_IDLE ||
 	    smlm_port_test_fail(name, "run stopped", run.reason));
 }
 
-/* Whether process of the app in slot returned the word it did on the host. */
+/* Whether process of the app in slot returned what it did on the host. */
 static bool
 process_returned(const smlm_engine_t *engine, uint32_t slot, uint32_t process,
     const smlm_app_program_t *program)
@@ -144,14 +152,14 @@ process_returned(const smlm_engine_t *engine, uint32_t slot, uint32_t process,
 	if (end.result != SMLM_ISA_RESULT_RETURNED)
 		return (smlm_port_test_fail(program->name, "ended by",
 		    (uint32_t)end.result));
-	if (end.words != 1)
+	if (end.words != program->words)
 		return (smlm_port_test_fail(program->name, "words",
 		    end.words));
-	return (stack[0] == EXPECTED(program) ||
+	return (program->words == 0 || stack[0] == EXPECTED(program) ||
 	    smlm_port_test_fail(program->name, "returned", stack[0]));
 }
 
-/* Whether every process of the app in slot returned that word. */
+/* Whether every process of the app in slot returned so. */
 static bool
 returned(const smlm_engine_t *engine, uint32_t slot,
     const smlm_app_program_t *program)
@@ -184,7 +192,8 @@ test_program(const smlm_app_program_t *program)
 	if (!load_program(engine, program))
 		return (false);
 	loaded = smlm_port_test_now();
-	if (!run_apps(engine, program->name))
+	if (!run_apps(engine, program->name,
+	    program->words == 0 ? MESSAGES_GRANT : GRANT))
 		return (false);
 	ended = smlm_port_test_now();
 	if (!returned(engine, 0, program))
@@ -288,7 +297,7 @@ test_refused_images(void)
 	ok = ok && refused(engine, layout.tables_end, copy, good->bytes,
 	    SMLM_CONTAINER_ACCEPTED);
 	if (!ok || !load_program(engine, good) ||
-	    !run_apps(engine, good->name) || !returned(engine, 0, good))
+	    !run_apps(engine, good->name, GRANT) || !returned(engine, 0, good))
 		return (false);
 	smlm_port_test_quiesce();
 	return (true);
@@ -312,7 +321,7 @@ test_fault_beside_return(void)
 		return (false);
 	engine = smlm_port_test_engine(&config);
 	if (engine == NULL || !load_program(engine, full) ||
-	    !load_program(engine, good) || !run_apps(engine, name))
+	    !load_program(engine, good) || !run_apps(engine, name, GRANT))
 		return (false);
 	if (!smlm_engine_ended(engine, 0, 0, &end, &stack))
 		return (smlm_port_test_fail(name, "not ended", 0));

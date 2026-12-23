@@ -2,8 +2,8 @@
 #
 # The runtime laid out by a profile: how often each block ran when the
 # runtime's own source, built for a host with a counter in every block, ran
-# the tuning programs of bench/ and once each step of the instruction set
-# (bench/profile.rb).  By it the compiler puts the code that runs often
+# the tuning programs of bench/, the apps of test/apps/ and once each step of
+# the instruction set (bench/profile.rb).  By it the compiler puts the code that runs often
 # together and the rest apart, and the linker puts functions that call each
 # other often side by side.  It changes how fast the runtime is and nothing
 # else.
@@ -71,16 +71,16 @@ endforeach()
 set(smlm_profile_options -Werror=profile-instr-out-of-date
     -Werror=profile-instr-missing -Werror=profile-instr-unprofiled
     -ffunction-sections)
-# What no program of the profile reaches: the files that code and read
-# messages, which no compiled program sends yet, and the verifier, which only
-# host tools call.  They are built as without a profile.
-set(smlm_never_profiled codec.c message_decode.c utf8.c verifier.c)
+# What no program of the profile reaches: the verifier, which only host tools
+# call.  What the profile never saw run the compiler builds small and slow, so
+# a file that a program does reach belongs in the profile and not here.
+set(smlm_never_profiled verifier.c)
 list(TRANSFORM smlm_never_profiled PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/src/)
 
 # What the sources of the target name need beside the options of
 # smlm_use_profile(), in any target that compiles with them: to be compiled
 # again when a profile changes, which no dependency file of clang names, and
-# those files to be without data.
+# that file to be without data.
 function(smlm_follow_profiles name)
 	list(TRANSFORM SMLM_PROFILED PREPEND ${smlm_profile_dir}/
 	    OUTPUT_VARIABLE profiles)

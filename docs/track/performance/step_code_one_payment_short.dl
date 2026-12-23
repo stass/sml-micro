@@ -1,0 +1,12 @@
+item(id: :step_code_one_payment_short, title: "The nRF54L15's step-code check fails by one payment when a profile lays the runtime out", severity: :medium) {
+  body(text: """
+    `step_code_switch` of `make check-nrf54l15` counts 148 payments of a subtraction and a branch on
+    its borrow for 149 opcodes in the switch strategy's function. The build laid out by a profile of
+    the programs alone has 148 too, one whose four messaging steps only fault 147, and one by a
+    profile that weighs the messaging apps a hundred times as much passes. So the compiler shares or
+    turns one or two payments of steps the profile seldom sees, whatever those steps are. The check
+    has not run over a profile until the profiling runners linked. Either the steps that lose the form
+    are found and the check lets cold ones share, or the check counts hot steps alone; the firmwares
+    are right, and every other test of that target passes.
+  """).
+}

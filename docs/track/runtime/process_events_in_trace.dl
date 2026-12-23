@@ -6,6 +6,10 @@ item(id: :process_events_in_trace, title: "The engine's trace carries no process
     such kinds. The comparison of compiled apps records them in a test build instead
     (runtime/test/app_record.c, between the steps and the processes' peers), which needs no change of
     the runtime but works on a host alone. A trace from a board, or of an app that a user runs, cannot
-    be compared until spec/trace has the kinds and the engine writes them.
+    be compared until spec/trace has the kinds and the engine writes them. On QEMU and the boards the
+    messaging apps judge themselves (runtime/test/apps/): a process that finds another message or
+    outcome than it must faults, and one that misses a message never ends. The kinds were not added
+    for that: a message is longer than the longest record a trace has, so its payload's form, the
+    line that carries it and the engine's writer would all come first.
   """).
 }

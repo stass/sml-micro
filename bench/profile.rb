@@ -7,7 +7,7 @@
 #   ruby bench/profile.rb --smlmc PROGRAM --build DIR --out DIR STRATEGY...
 #
 # For each dispatch strategy, runs the runtime's own source, built for this
-# host with a counter in every block, over two parts, and writes
+# host with a counter in every block, over three parts, and writes
 # STRATEGY.profdata in the directory --out, the merge of what the counters
 # held:
 #
@@ -16,6 +16,8 @@
 #   held-out program is never run. Each program weighs the same, whatever its
 #   length: its counts are multiplied by the inverse of the steps the bench
 #   counter gives.
+# * each app of runtime/test/apps/, whose processes send each other messages,
+#   which no program of bench/ does. An app that finds a message wrong faults.
 # * once, each process of the instruction set's specification that ends
 #   without a fault (runtime/test/profile_steps.c), so that a step no tuning
 #   program takes is not taken for one that never runs.
@@ -35,6 +37,12 @@ module Profile
   PROGRAM_STEPS = 1_000_000_000
   # What the counts of the specification's processes are multiplied by.
   STEPS_WEIGHT = 1_000
+  # What the counts of an app are multiplied by: enough that the code of
+  # messages is not taken for code that seldom runs, and so little that the
+  # interpreter is laid out by the programs. At a hundred times as much the
+  # programs took 2.6% more cycles on the nRF54L15.
+  APP_WEIGHT = 500
+  APPS = File.join(BenchRun::REPO, 'runtime/test/apps')
   # Programs whose smallest workload runs for a minute here; their kind has others.
   TOO_LONG = %w[tak].freeze
   # A grant that ends no run before its program.
@@ -98,6 +106,19 @@ module Profile
     made.is_a?(String) ? made : raise(Error, "#{bench.name}: #{made.inspect}")
   end
 
+  # Every process of an app returns the unit.
+  def app_part(manifest, tools)
+    name = File.basename(manifest, '.toml')
+    image = File.join(tools[:work], "#{name}-app.img")
+    made = BenchRun.build_step([tools[:smlmc], 'build', manifest, manifest.sub(/toml\z/, 'sml'), image], image, timeout: SECONDS)
+    raise Error, "#{name}: #{made.inspect}" unless made == image
+
+    out, raw = recorded(name, [tools[:images], image, GRANT, '0'], tools)
+    raise Error, "#{name}: under the engine it gave #{out.inspect}" unless out.match?(/\A(returned\n)+\z/)
+
+    Part.new(raw:, weight: APP_WEIGHT)
+  end
+
   def steps_part(tools)
     _, raw = recorded('steps', [tools[:steps]], tools)
     Part.new(raw:, weight: STEPS_WEIGHT)
@@ -130,9 +151,13 @@ module Profile
     tools = { smlmc: options[:smlmc], counter: "#{tests}/bench_counter", images: "#{tests}/profile_images_#{strategy}",
               steps: "#{tests}/profile_steps_#{strategy}", cc: compiler(options[:build]), out:, work: "#{out}.work" }
     FileUtils.mkdir_p(tools[:work])
-    parts = tuning.map { |program| Thread.new { program_part(program, tools) } }.map(&:value) << steps_part(tools)
+    parts = tuning.map { |program| Thread.new { program_part(program, tools) } }.map(&:value)
+    apps = Dir[File.join(APPS, '*.toml')].sort
+    raise Error, "#{APPS} holds no app" if apps.empty?
+
+    parts.concat(apps.map { app_part(_1, tools) }) << steps_part(tools)
     merge(parts, tools)
-    puts "#{out}: #{parts.size - 1} programs and the specification's processes, #{File.size(out)} bytes"
+    puts "#{out}: #{parts.size - 1} programs and apps, and the specification's processes, #{File.size(out)} bytes"
   end
 
   def main(argv)

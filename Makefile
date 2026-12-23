@@ -289,7 +289,7 @@ check-differential:
 	    differential_runner_seeded_nan differential_runner_seeded_start_only \
 	    app_runners
 	'$(abspath $(BUILD))/compiler/default/compiler/test/app_differential.exe' \
-	    '$(abspath $(BUILD))/runtime/plain/test' '$(abspath $(BUILD))/differential'
+	    '$(abspath $(BUILD))/runtime/plain/test' runtime/test/apps '$(abspath $(BUILD))/differential'
 	'$(abspath $(BUILD))/compiler/default/compiler/test/differential.exe' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded' \

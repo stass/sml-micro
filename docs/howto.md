@@ -1194,7 +1194,10 @@ each test's comment names its seed).
   `test/app_differential.ml` builds each app (`Driver.app`), runs its image on
   `runtime/test/app_runner_{switch,goto,tail,collects}` (`runs`: grants, single
   steps), reads the acts back as `App_run.event`s + wants `App_run.compare` =
-  `Agrees`; `settled` = slots whose acts must be equal in every run; `shows` =
+  `Agrees`; the apps of `runtime/test/apps/` (`NAME.sml` + `.toml`; also the
+  ports' app test, QEMU + boards, through `arm-m/app_images.rb`, and the runtime's
+  profile) are among them: each process returns the unit, `wrong` faults, so a new
+  one needs no list; `settled` = slots whose acts must be equal in every run; `shows` =
   what some run must reach; `mailboxes_hold` judges `Full`, which `compare`
   takes as given. Add a program = `App_programs.written`; a message type =
   `kinds`; random messages over the echo shape = `App_gen` (seed + count at the
@@ -3424,7 +3427,7 @@ Run from repo root.
   clang's stale-profile warnings as errors, function sections (lld orders by
   weighed calls). `make runtime-profile` (before every device build; ~4 s a
   strategy + the counting runners once) = `bench/profile.rb`: tuning programs
-  (`profile_images_<s>` = `engine_runner.c`) + `spec/isa`'s processes without
+  + the apps of `runtime/test/apps/` (`profile_images_<s>` = `engine_runner.c`) + `spec/isa`'s processes without
   a fault (`profile_steps_<s>`, `profile_steps.c`) over
   `smlmicro_profiling_<s>` -> `BUILD/profile/<s>.profdata`, the same bytes on
   every host. `make ... PROFILE=OFF` = without, slower. Stale-profile seeds +

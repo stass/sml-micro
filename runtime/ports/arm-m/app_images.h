@@ -16,11 +16,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* A program: its image, and the word its process returned on the host. */
+/*
+ * A program: its image, how many words each of its processes returned on the
+ * host, 1 or 0, and that word.
+ */
 typedef struct smlm_app_program {
 	const char	*name;
 	const uint8_t	*image;
 	size_t		 bytes;
+	uint32_t	 words;
 	uint32_t	 returned;
 } smlm_app_program_t;
 

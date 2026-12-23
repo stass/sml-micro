@@ -4,9 +4,10 @@
    every act of every process: the bytes of each message, the outcome of each
    send, what each look-up found, and each process's return or fault.
 
-     app_differential RUNNERS_DIR WORK_DIR
+     app_differential RUNNERS_DIR APPS_DIR WORK_DIR
 
-   A program runs under each dispatch strategy, with a collection at every
+   The apps of APPS_DIR (runtime/test/apps/), each a source and its manifest, are
+   among them.  A program runs under each dispatch strategy, with a collection at every
    collection point, in large and small grants and in single steps, and built
    with choices of the compiler off.  The schedules differ, so what does not
    depend on one is compared between the runs as well.  Then each runner with
@@ -297,6 +298,23 @@ let caught ~runners ~work_dir seed programs =
 
 (* ---- All ---- *)
 
+(* The apps of runtime/test/apps/, each a source and its manifest. *)
+let of_directory directory =
+  let read name = In_channel.with_open_bin (Filename.concat directory name) In_channel.input_all in
+  let program source =
+    let name = Filename.chop_suffix source ".sml" in
+    match Manifest.read (read (name ^ ".toml")) with
+    | Error text -> fail "%s.toml: %s" name text
+    | Ok { max_message_bytes = limit; classes } ->
+        { App_programs.name; limit; classes; text = read source; settled = []; shows = [] }
+  in
+  let sources =
+    Sys.readdir directory |> Array.to_list
+    |> List.filter (fun name -> Filename.check_suffix name ".sml")
+  in
+  if sources = [] then fail "no app in %s" directory;
+  List.map program (List.sort String.compare sources)
+
 let seed = 8606
 let generated_programs = 120
 
@@ -309,14 +327,14 @@ let past_bound text = List.exists (fun part -> contains ~part text)
 let least_exchanging = generated_programs * 6 / 10
 
 let () =
-  let runners = Sys.argv.(1) and work_dir = Sys.argv.(2) in
+  let runners = Sys.argv.(1) and directory = Sys.argv.(2) and work_dir = Sys.argv.(3) in
   let failures = ref 0 in
   let failed name text =
     incr failures;
     Printf.printf "app_differential: %s: %s\n%!" name text
   in
   let total = { runs = 0; events = 0; said = [] } in
-  let written = App_programs.written @ App_programs.kinds in
+  let written = App_programs.written @ App_programs.kinds @ of_directory directory in
   List.iter
     (fun (program : App_programs.t) ->
       let tally = { runs = 0; events = 0; said = [] } in

@@ -1,0 +1,11 @@
+[app]
+max_message_bytes = 32
+
+[[process]]
+name = "one"
+entry = "main"
+start = 1
+stack_bytes = 1024
+heap_space_bytes = 2048
+scratch_bytes = 1024
+mailbox_bytes = 48

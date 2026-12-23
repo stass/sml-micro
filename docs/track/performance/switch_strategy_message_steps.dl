@@ -1,11 +1,17 @@
-item(id: :switch_strategy_message_steps, title: "The messaging steps cost the switch strategy host instructions", severity: :low) {
+item(id: :switch_strategy_message_steps, title: "The messaging steps cost programs without messages 4% on the nRF54L15", severity: :medium) {
   body(text: """
-    Host instructions of programs that use no mailbox, the runtime with the six messaging steps
-    against the one before (x86-64, clang 23, switch): tak +3.9%, mpuz +1.1%, richards +0.9%,
-    fannkuch and permute +0.3%; under goto each is lower than before. The steps are out of line
-    and take no hot state; what is left is how the one function of the switch strategy spends its
-    registers. Marking the calls cold took tak to +1.8% and the mean to zero, and grew the
-    interpreter by 7 KiB on an M33 and 9 on the host, so it was not kept. Settled by cycles on a board,
-    where the switch strategy is the default of the nRF54L15.
+    Cycles of programs that use no mailbox under the engine at a turn of 512, switch strategy, the
+    runtime laid out by its profile, against the same tree whose four steps only fault: nRF54L15,
+    13 tuning programs, +4.2% on the mean over four layouts (+3.8 to +4.6), +5.5% in a second build
+    over two; by program md5 -5.5 to towers +9.4. Misses of the 8 KB code cache rise by a third, and
+    the one function of the strategy grows from 25016 to 25776 bytes, though no such step runs and
+    each calls out of line. Two builds that should agree differ by a point, so smaller gains than
+    that are not seen. On the host tak alone counted +3.9% (x86-64, clang 23), under goto less than
+    before the steps. Marking the calls cold took the host's mean to zero and grew the interpreter
+    by 7 KiB on an M33, before the profile, and was not kept.
+    records:measurements/2026-12-23-message-cycles.md.
   """).
+  idea(name: :one_call_for_four_steps, claim: "One out-of-line call that serves the four steps and answers in one word, so that no local's address is taken, removes most of the cost; settled by the same programs", verdict: :refuted, evidence: "records:measurements/2026-12-23-message-cycles.md: -0.2% against its control over two layouts, below what two equal builds differ by, and 18 bytes more in the function.").
+  idea(name: :message_steps_leave_the_loop, claim: "The loop of the switch strategy ends for a messaging step as it does for a wait, with the price and the step made by its caller and the loop entered again, so that the function holds one short exit for the four; settled by the same programs and the cycles of a send of an int", verdict: :untested, evidence: "").
+  idea(name: :codec_by_its_own_profile, claim: "The codec, the decoder, the mailbox and the UTF-8 check built by a profile of messaging apps alone, and the rest by the programs', beats one profile of both; settled by the same programs", verdict: :inconclusive, evidence: "records:measurements/2026-12-23-message-cycles.md: -1.2% against its control over two layouts (-1.6, -0.7), about what two equal builds differ by; it needs a second profile for each strategy.").
 }

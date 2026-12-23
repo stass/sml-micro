@@ -9,8 +9,9 @@
 # Builds each program of bench/ below with smlmc from its source and its
 # manifest into DIR, and runs the image on this host through the same load
 # and engine (runtime/test/engine_runner.c). A word returned must be the
-# benchmark's check value. DIR/app_images.c then holds the images, each with
-# the word its run returned (app_images.h). It is written
+# benchmark's check value. So with each app of runtime/test/apps/, whose
+# processes send each other messages and return the unit. DIR/app_images.c then
+# holds the images, each with what its run returned (app_images.h). It is written
 # anew, and only when every program was built and ended as its row says.
 
 require 'fileutils'
@@ -22,14 +23,16 @@ module AppImages
   # A grant smaller than any program's work, and no option bits.
   RUN = %w[1000 0].freeze
 
-  # A program: its directory of bench/, its source's stem, the count its
+  # A program: its directory, relative to bench/ or absolute, its source's stem, the count its
   # source states, its manifest, and what the runner prints of the end its
   # process must come to.
   Program = Data.define(:dir, :stem, :count, :manifest, :ends)
-  Built = Data.define(:name, :image, :word)
+  # words: how many words each process returned, 1 or 0; word: that word.
+  Built = Data.define(:name, :image, :words, :word)
 
   # One line for each process that started, alike.
   RETURNED = /\Areturned (?<word>\h{8})\n(?:returned \k<word>\n)*\z/
+  RETURNED_UNIT = /\A(?:returned\n)+\z/
   FAULTED = /\Afaulted \d+\n\z/
   # The first runs again in the test's other cases, so it is the quickest.
   PROGRAMS = [
@@ -39,6 +42,10 @@ module AppImages
   ].freeze
   # The first program as two processes of one class, beside a class that starts none.
   CLASSES = Program.new('list', 'list', 1, 'classes.toml', RETURNED)
+  MESSAGES = Dir[File.join(BenchRun::REPO, 'runtime/test/apps/*.sml')].sort.map do |source|
+    stem = File.basename(source, '.sml')
+    Program.new(File.dirname(source), stem, 1, "#{stem}.toml", RETURNED_UNIT)
+  end.freeze
   SMALL_HEAP = Program.new('binary-trees', 'binary_trees', 10, 'small_heap.toml', FAULTED)
 
   module_function
@@ -46,7 +53,7 @@ module AppImages
   def built(program, name, tools)
     image = File.join(tools[:out], "#{name}.img")
     FileUtils.rm_f(image)
-    source = File.join(BenchRun::REPO, 'bench', program.dir)
+    source = File.expand_path(program.dir, File.join(BenchRun::REPO, 'bench'))
     made = BenchRun.build_step([tools[:smlmc], 'build', File.join(source, program.manifest),
                                 File.join(source, "#{program.stem}.sml"), image], image, timeout: SECONDS)
     raise BenchRun::Error, "#{name}: #{made.inspect}" unless made == image
@@ -56,7 +63,8 @@ module AppImages
     ended = program.ends.match(ran.stdout.to_s) if ran.status&.success?
     raise BenchRun::Error, "#{name}: it did not end as it must (log #{image}.run.out)" unless ended
 
-    Built.new(name:, image: File.basename(image), word: ended.names.include?('word') ? checked(program, ended[:word].hex) : 0)
+    words = ended.names.include?('word') ? 1 : 0
+    Built.new(name:, image: File.basename(image), words:, word: words == 1 ? checked(program, ended[:word].hex) : 0)
   end
 
   # The word, which must be the benchmark's own check value.
@@ -68,7 +76,7 @@ module AppImages
   end
 
   def bytes(row) = "alignas(8) static const uint8_t image_#{row.name}[] = {\n#embed \"#{row.image}\"\n};\n"
-  def entry(row) = format('{ "%<name>s", image_%<name>s, sizeof(image_%<name>s), 0x%<word>08xu }', row.to_h)
+  def entry(row) = format('{ "%<name>s", image_%<name>s, sizeof(image_%<name>s), %<words>d, 0x%<word>08xu }', row.to_h)
 
   def source(rows, small)
     <<~C
@@ -95,10 +103,12 @@ module AppImages
     end.parse!(argv)
     raise BenchRun::Error, 'give --smlmc, --runner and --out alone' unless tools.size == 3 && argv.empty?
 
+    raise BenchRun::Error, 'runtime/test/apps/ holds no app' if MESSAGES.empty?
+
     FileUtils.mkdir_p(tools[:out])
     path = File.join(tools[:out], 'app_images.c')
     FileUtils.rm_f(path)
-    rows = PROGRAMS.map { built(_1, _1.stem, tools) } << built(CLASSES, 'classes', tools)
+    rows = (PROGRAMS + MESSAGES).map { built(_1, _1.stem, tools) } << built(CLASSES, 'classes', tools)
     File.write(path, source(rows, built(SMALL_HEAP, 'small_heap', tools)))
   end
 end
