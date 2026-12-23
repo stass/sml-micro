@@ -745,6 +745,7 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 		admitted.peers->app = (uint32_t)slot;
 		admitted.peers->sched = &e->sched;
 		admitted.peers->clock = &e->clock;
+		admitted.peers->tick_hz = e->port.tick_hz;
 		admitted.peers->timers = &e->timers;
 		admitted.peers->timer_source = timer_source(e);
 	}

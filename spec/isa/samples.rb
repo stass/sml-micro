@@ -28,7 +28,7 @@ module IsaSamples
 
   # The cases whose programs name message descriptors: the runtime judges them
   # with a schema section, so their vectors are a list of their own.
-  DESCRIPTOR_CASES = %w[messages].freeze
+  DESCRIPTOR_CASES = %w[messages deadlines].freeze
 
   # The cases of rows that the runtime has no step for: their opcodes are
   # undefined in its table, so no vector is made of them.
@@ -54,8 +54,8 @@ module IsaSamples
     receive_reservation_short: [[:recode, 1, 17, 3]]
   }.freeze
 
-  # The refused forms of a program of the case timers, as those above.
-  TIMER_SAMPLES = {
+  # The refused forms of a program of the case deadlines, as those above.
+  DEADLINE_SAMPLES = {
     due_instant_past_frame: [[:recode, 0, 0x6754]],
     due_duration_past_frame: [[:recode, 0, 0x6745]],
     receive_by_outcome_past_frame: [[:recode, 1, 0x6620]],
@@ -63,13 +63,17 @@ module IsaSamples
     receive_by_no_slot_past_frame: [[:recode, 4, 0x66D0, 1]],
     receive_by_b_nonzero: [[:recode, 1, 0x6611]],
     receive_by_descriptor_unknown: [[:recode, 2, 4]],
-    receive_by_reservation_short: [[:recode, 1, 17, 2]],
-    timer_request_past_frame: [[:recode, 7, 0x68E0, 1]],
-    timer_message_past_frame: [[:recode, 4, 3]],
-    timer_no_slot_names_one: [[:recode, 7, 0x68D1, 1]],
-    timer_descriptor_unknown: [[:recode, 4, 9]],
-    cancel_past_frame: [[:recode, 5, 0x6960]],
-    cancel_b_nonzero: [[:recode, 5, 0x6951]]
+    receive_by_reservation_short: [[:recode, 1, 17, 2]]
+  }.freeze
+
+  # The refused forms of a program of the case timers, as those above.
+  TIMER_SAMPLES = {
+    timer_request_past_frame: [[:recode, 1, 0x68E0, 1]],
+    timer_message_past_frame: [[:recode, 1, 3]],
+    timer_no_slot_names_one: [[:recode, 1, 0x68D1, 1]],
+    timer_descriptor_unknown: [[:recode, 1, 9]],
+    cancel_past_frame: [[:recode, 2, 0x6960]],
+    cancel_b_nonzero: [[:recode, 2, 0x6951]]
   }.freeze
 
   # The refused forms of a program of the case branch_operands, one program
@@ -317,6 +321,7 @@ module IsaSamples
     # by unused_field_nonzero; B 14; a span past the frame; under the
     # prefix, a CALLC whose closure slot is 18.
     **MESSAGE_SAMPLES.to_h { |name, edits| [name, ["messages", :messages, edits]] },
+    **DEADLINE_SAMPLES.to_h { |name, edits| [name, ["deadlines", :deadlines, edits]] },
     **TIMER_SAMPLES.to_h { |name, edits| [name, ["timers", :timers, edits]] },
     closure_calls_call_past_frame: ["closure_calls", :closure_calls, [[:recode, 0, 0x2320]]],
     closure_calls_call_b_nonzero: ["closure_calls", :closure_calls, [[:recode, 0, 0x2311]]],

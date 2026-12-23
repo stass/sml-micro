@@ -253,8 +253,9 @@ add_library(smlm_sched_vectors INTERFACE
 target_include_directories(smlm_sched_vectors INTERFACE
     ${smlm_sched_vectors_dir})
 
-# The timer vectors (smlm_timer_vectors.h): the tables of spec/mailbox on a
-# timer served late and a receive with a deadline, for test_timers.
+# The timer vectors (smlm_timer_vectors.h): the tables of spec/mailbox on an
+# instant, a timer served late and a receive with a deadline, and the steps of
+# such a receive on a ring, for test_timers and test_deadlines.
 set(smlm_timer_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/timers)
 add_custom_command(
     OUTPUT ${smlm_timer_vectors_dir}/smlm_timer_vectors.h
@@ -262,6 +263,11 @@ add_custom_command(
         ${smlm_timer_vectors_dir}
     DEPENDS ${smlm_tables_inputs} ${smlm_root}/spec/mailbox/timer.dl
         ${smlm_root}/spec/mailbox/timer_cases.dl
+        ${smlm_root}/spec/mailbox/mailbox.dl
+        ${smlm_root}/spec/mailbox/monitor.dl
+        ${smlm_root}/spec/mailbox/cases/bounds.dl
+        ${smlm_root}/spec/mailbox/cases/messages_in_order.dl
+        ${smlm_root}/spec/mailbox/cases/full_refused.dl
     COMMENT "Generating the timer vectors of spec/mailbox"
     VERBATIM)
 add_library(smlm_timer_vectors INTERFACE
@@ -1184,6 +1190,8 @@ target_link_libraries(test_container PRIVATE smlm_container_samples)
 target_link_libraries(test_load PRIVATE smlm_container_samples)
 target_link_libraries(test_run PRIVATE smlm_container_samples)
 target_link_libraries(test_messages PRIVATE smlm_container_samples)
+target_link_libraries(test_deadlines PRIVATE smlm_timer_vectors
+    smlm_container_samples)
 target_link_libraries(test_turn PRIVATE smlm_container_samples)
 target_compile_definitions(test_container PRIVATE
     "SMLM_FUZZ_CONTAINER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/container\""
@@ -1824,6 +1832,64 @@ foreach(row IN LISTS message_variants message_seeds)
 		set_tests_properties(${name} PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
+endforeach()
+
+# A receive with a deadline (test_deadlines.c): over the archives of
+# test_messages, one for each dispatch strategy and one whose processes collect at
+# every collection point; over a runtime that counts the work on the due times;
+# and the seeded faults, each a runtime archive compiled with one, which passes
+# only if each of its cases fails on a check of the test: an entry that stays
+# armed after a message was taken, which leaves a wake time and wakes the next
+# wait; a wait at an instant that has come; a duration rounded down; a timeout
+# that leaves the outcome's slot; and a receive whose last word may lie past the
+# frame.
+set(deadline_variants "switch|smlmicro_messages_switch|SMLM_DISPATCH_IS_SWITCH"
+    "goto|smlmicro_messages_goto|SMLM_DISPATCH_IS_GOTO"
+    "tail|smlmicro_messages_tail|SMLM_DISPATCH_IS_TAIL"
+    "collects|smlmicro_collects|SMLM_STRESS_COLLECT"
+    "counted|smlmicro_timers_counted|SMLM_TIMERS_COUNTED")
+set(deadline_seeds
+    "PEERS_SEED_TAKEN_STAYS_ARMED|test_taken_disarms|test_next_wait"
+    "PEERS_SEED_ARMED_WHEN_PAST|test_receive_table"
+    "TICKS_SEED_ROUNDED_DOWN|test_instants"
+    "PEERS_SEED_OUTCOME_UNWRITTEN|test_receive_table"
+    "ADMISSION_SEED_NO_OUTCOME|test_outcome_in_frame")
+function(smlm_deadline_test name archive definition)
+	add_executable(${name} test_deadlines.c)
+	target_compile_definitions(${name} PRIVATE ${definition})
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_timer_vectors smlm_container_samples ${archive})
+endfunction()
+function(smlm_deadline_case name program case)
+	add_test(NAME ${name} COMMAND ${program} ${case})
+	if(case)
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL ${case}: .*test_deadlines\\.c:[0-9]+")
+	endif()
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endfunction()
+foreach(row IN LISTS deadline_variants)
+	string(REPLACE "|" ";" row "${row}")
+	list(POP_FRONT row suffix archive definition)
+	smlm_deadline_test(test_deadlines_${suffix} ${archive} ${definition})
+	smlm_deadline_case(test_deadlines_${suffix} test_deadlines_${suffix} "")
+endforeach()
+foreach(row IN LISTS deadline_seeds)
+	string(REPLACE "|" ";" row "${row}")
+	list(POP_FRONT row seed_macro)
+	string(TOLOWER "${seed_macro}" seed)
+	smlm_runtime_archive(smlmicro_${seed} ${SMLM_DISPATCH_DEFINITION}
+	    SMLM_${seed_macro})
+	smlm_deadline_test(test_deadlines_${seed} smlmicro_${seed}
+	    SMLM_${seed_macro})
+	foreach(case IN LISTS row)
+		smlm_deadline_case(test_deadlines_${seed}_${case}
+		    test_deadlines_${seed} ${case})
+	endforeach()
 endforeach()
 
 # The source of timers: test_timers over a runtime that counts the matches of the

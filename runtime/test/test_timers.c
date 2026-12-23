@@ -226,9 +226,11 @@ test_tables(smlm_unit_t *unit)
 	for (size_t i = 0; i < COUNT(smlm_timer_receive); i++) {
 		const smlm_timer_receive_t *row = &smlm_timer_receive[i];
 
+		if (row->head != 0)
+			continue;
 		table_set(&t, 0, 1, row->deadline);
 		SMLM_CHECK(unit, (smlm_timers_earliest(&t.timers) >
-		    row->clock) == row->waits);
+		    row->clock) == (row->does == SMLM_TIMER_WAITS));
 	}
 	table_close(&t);
 }

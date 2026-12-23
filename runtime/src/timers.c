@@ -11,6 +11,7 @@
  * that the tests must catch.
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "timers.h"
@@ -73,7 +74,7 @@ play(smlm_due_times_t *t, uint32_t number, uint64_t due)
 	t->winner[0] = winner;
 }
 
-void
+bool
 smlm_timers_set(smlm_timers_t *t, uint32_t app, uint32_t number, uint64_t due)
 {
 	smlm_due_times_t *entries;
@@ -84,14 +85,15 @@ smlm_timers_set(smlm_timers_t *t, uint32_t app, uint32_t number, uint64_t due)
 		__builtin_trap();
 	entries = &t->entries[app];
 	if (entries->due[number] == due)
-		return;
+		return (false);
 #ifdef SMLM_TIMERS_SEED_REMOVED_STAYS
 	/* Seeded fault: a removed entry leaves its app's order alone. */
 	if (due == SMLM_DUE_NEVER && entries->winner[0] != number)
-		return;
+		return (true);
 #endif
 	play(entries, number, due);
 	first = entries->due[entries->winner[0]];
 	if (first != t->firsts.due[app])
 		play(&t->firsts, app, first);
+	return (true);
 }

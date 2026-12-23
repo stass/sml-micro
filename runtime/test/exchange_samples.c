@@ -89,7 +89,17 @@ static const uint16_t bytes_code[] = {
 	OP(LDW, 13, 7), 7, OP(LEAVE, 0, 0), OP(RET, 0, 1),
 };
 
+/* Takes a word it sent, before a deadline, and then waits until another. */
+static const uint16_t deadline_code[] = {
+	OP(LI, 0, 0), 7, OP(LI, 1, 0), 0, OP(SENDS, 1, 0), WORD,
+	OP(LI, 2, 0), 100, OP(LI, 3, 0), 0, OP(DUE, 2, 2), OP(LI, 4, 0), 0,
+	OP(RECVBY, 2, 0), WORD,
+	OP(LI, 7, 0), 50, OP(LI, 8, 0), 0, OP(DUE, 7, 7), OP(LI, 9, 0), 0,
+	OP(RECVBY, 7, 0), WORD, OP(RET, 0, 1),
+};
+
 static const uint32_t word_functions[] = { SMLM_EXCHANGE_FUNCTION(0, 12) };
+static const uint32_t deadline_functions[] = { SMLM_EXCHANGE_FUNCTION(0, 12) };
 static const uint32_t bytes_functions[] = { SMLM_EXCHANGE_FUNCTION(0, 14) };
 
 /* One process with a mailbox of the descriptor, in a ring of ring bytes. */
@@ -99,6 +109,7 @@ static const uint32_t bytes_functions[] = { SMLM_EXCHANGE_FUNCTION(0, 14) };
 	.mailbox = (descriptor) + 1, .mailbox_bytes = (ring) }
 
 static const smlm_class_t word_class = SELF_CLASS(WORD, 32);
+static const smlm_class_t deadline_class = SELF_CLASS(WORD, 32);
 static const smlm_class_t bytes_class = SELF_CLASS(BYTES, 96);
 
 #define	SELF_PROGRAM(kind) {						\
@@ -113,4 +124,6 @@ const smlm_named_exchange_t smlm_exchanges[SMLM_EXCHANGES] = {
 	    .last = 8, .value = 7 },
 	{ .name = "exchange_bytes", .program = SELF_PROGRAM(bytes),
 	    .last = 13, .value = 9 },
+	{ .name = "exchange_deadline", .program = SELF_PROGRAM(deadline),
+	    .last = 3, .value = 7 },
 };

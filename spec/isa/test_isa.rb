@@ -1191,37 +1191,48 @@ class TestIsa < Minitest::Test
     assert_equal({ sent: 0, full: 1, closed: 2, too_large: 3 }, m.rows(:send_outcome).to_h { [_1.name, _1.number] })
   end
 
-  # The rows of time, as the messaging rows above: the span of a receive with a
-  # deadline holds its outcome beside the message and the origin. Its samples
-  # keep the message and the origin inside the frame, exactly for nine slots,
-  # so each is refused for the outcome alone.
+  # An instant and the receive with a deadline, as the messaging rows above: the
+  # span of the receive holds its outcome beside the message and the origin. Its
+  # samples keep the message and the origin inside the frame, exactly for nine
+  # slots, so each is refused for the outcome alone.
   # Seeded failure: a span without the outcome admits the first two; the row of
   # its operand already keeps four words in the frame.
+  def test_deadlines
+    m = model("deadlines")
+    assert_equal [], refusals(m, :deadlines)
+    assert_equal [], verifier_breaches(m, :deadlines)
+    assert_equal({ "RECVBY" => :takes, "DUE" => :passes },
+                 %w[RECVBY DUE].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
+    assert_equal({ message_out: 3, message_by: 4 }, m.rows(:destination).to_h { [_1.name, _1.beside] })
+    {
+      due_instant_past_frame: [0, 0, :slot_out_of_frame], due_duration_past_frame: [0, 0, :slot_out_of_frame],
+      receive_by_outcome_past_frame: [0, 1, :slot_out_of_frame], receive_by_nine_past_frame: [1, 4, :slot_out_of_frame],
+      receive_by_no_slot_past_frame: [1, 7, :slot_out_of_frame], receive_by_b_nonzero: [0, 1, :unused_field_nonzero],
+      receive_by_descriptor_unknown: [0, 1, :descriptor_out_of_range]
+    }.each { |name, (fn, pc, rule)| assert_refused(sample(name), :deadlines, [[fn, 1, pc, rule]], [fn, pc, rule]) }
+    short = sample(:receive_by_reservation_short).check!
+    assert_equal [], refusals(short, :deadlines)
+    assert_equal [[2, 13, :allocation_exceeds_reservation]], verifier_breaches(short, :deadlines)
+    narrow = patched("destination(name: :message_by, beside: k + 1)" => "destination(name: :message_by, beside: k)")
+    %i[receive_by_outcome_past_frame receive_by_nine_past_frame].each do |name|
+      assert_equal [], refusals(IsaSamples.sample(name, rules: narrow).first.check!, :deadlines), name
+    end
+  end
+
+  # A timer's registration and its end, whose spans are those of a send.
   def test_timers
     m = model("timers")
     assert_equal [], refusals(m, :timers)
     assert_equal [], verifier_breaches(m, :timers)
-    assert_equal [[3, 7], [13, 6]], m.rows(:send_price, prog: :timers).map { [_1.pc, _1.fuel] }.sort
-    assert_equal({ "RECVBY" => :takes, "DUE" => :passes, "TIMER" => :passes, "CANCEL" => :passes },
-                 %w[RECVBY DUE TIMER CANCEL].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
-    assert_equal({ message_out: 3, message_by: 4 }, m.rows(:destination).to_h { [_1.name, _1.beside] })
+    assert_equal [[0, 7], [4, 6]], m.rows(:send_price, prog: :timers).map { [_1.pc, _1.fuel] }.sort
+    assert_equal({ "TIMER" => :passes, "CANCEL" => :passes },
+                 %w[TIMER CANCEL].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
     assert_equal({ peer: 0, timer: 1 }, m.rows(:origin_kind).to_h { [_1.name, _1.number] })
     {
-      due_instant_past_frame: [0, 0, :slot_out_of_frame], due_duration_past_frame: [0, 0, :slot_out_of_frame],
-      receive_by_outcome_past_frame: [0, 1, :slot_out_of_frame], receive_by_nine_past_frame: [1, 7, :slot_out_of_frame],
-      receive_by_no_slot_past_frame: [1, 10, :slot_out_of_frame], receive_by_b_nonzero: [0, 1, :unused_field_nonzero],
-      receive_by_descriptor_unknown: [0, 1, :descriptor_out_of_range], timer_request_past_frame: [1, 13, :slot_out_of_frame],
-      timer_message_past_frame: [0, 3, :slot_out_of_frame], timer_no_slot_names_one: [1, 13, :unused_field_nonzero],
-      timer_descriptor_unknown: [0, 3, :descriptor_out_of_range], cancel_past_frame: [0, 5, :slot_out_of_frame],
-      cancel_b_nonzero: [0, 5, :unused_field_nonzero]
+      timer_request_past_frame: [1, 4, :slot_out_of_frame], timer_message_past_frame: [0, 0, :slot_out_of_frame],
+      timer_no_slot_names_one: [1, 4, :unused_field_nonzero], timer_descriptor_unknown: [0, 0, :descriptor_out_of_range],
+      cancel_past_frame: [0, 2, :slot_out_of_frame], cancel_b_nonzero: [0, 2, :unused_field_nonzero]
     }.each { |name, (fn, pc, rule)| assert_refused(sample(name), :timers, [[fn, 1, pc, rule]], [fn, pc, rule]) }
-    short = sample(:receive_by_reservation_short).check!
-    assert_equal [], refusals(short, :timers)
-    assert_equal [[2, 19, :allocation_exceeds_reservation]], verifier_breaches(short, :timers)
-    narrow = patched("destination(name: :message_by, beside: k + 1)" => "destination(name: :message_by, beside: k)")
-    %i[receive_by_outcome_past_frame receive_by_nine_past_frame].each do |name|
-      assert_equal [], refusals(IsaSamples.sample(name, rules: narrow).first.check!, :timers), name
-    end
   end
 
   def test_message_row_constraints

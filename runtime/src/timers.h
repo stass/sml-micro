@@ -25,6 +25,7 @@
 #ifndef SMLM_TIMERS_H
 #define SMLM_TIMERS_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -68,10 +69,10 @@ struct smlm_timers {
 
 /*
  * Arms entry number of app at due, in place of what it had, or removes it with
- * SMLM_DUE_NEVER.  An entry that has that due time already costs one
- * comparison.
+ * SMLM_DUE_NEVER, and returns true; false, after one comparison, when the entry
+ * has that due time already.
  */
-void	smlm_timers_set(smlm_timers_t *t, uint32_t app, uint32_t number,
+bool	smlm_timers_set(smlm_timers_t *t, uint32_t app, uint32_t number,
     uint64_t due);
 
 #ifdef SMLM_TIMERS_COUNTED

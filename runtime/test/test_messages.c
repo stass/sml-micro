@@ -43,14 +43,15 @@ typedef struct {
 	size_t		 image_bytes;
 	bool		 stops;		/* a stop at each poll */
 	uint32_t	 stopped;	/* runs that a stop ended */
+	uint64_t	 clock;
 } host_t;
 
 /* ------------------------------------------------------------- images */
 
 static uint64_t
-now(void *ctx SMLM_UNUSED)
+now(void *ctx)
 {
-	return (0);
+	return (((host_t *)ctx)->clock);
 }
 
 static void
@@ -697,8 +698,8 @@ test_collects_between(smlm_unit_t *unit)
 
 /*
  * The exchanges that seed the container's fuzz target: each is loaded, and its
- * process, which a missing message would leave waiting, returns with what the
- * second one carried.
+ * process, which a missing message would leave waiting, returns with what a
+ * message carried, on a clock that goes to each wake time.
  */
 static void
 test_exchange_seeds(smlm_unit_t *unit)
@@ -710,7 +711,10 @@ test_exchange_seeds(smlm_unit_t *unit)
 		host_t h;
 
 		host_open(unit, &h, &seed->program, LIMIT, 0);
-		(void)run_out(unit, &h, GRANT);
+		for (uint64_t at = 0; at != SMLM_NEVER;) {
+			h.clock = at;
+			at = smlm_run(h.e, GRANT, SMLM_NEVER).wake;
+		}
 		if (!smlm_engine_ended(h.e, 0, 0, &end, &stack) ||
 		    end.result != SMLM_ISA_RESULT_RETURNED ||
 		    stack[seed->last] != seed->value)

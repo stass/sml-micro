@@ -1,4 +1,5 @@
 item(id: :receive_span_includes_form_words, title: "spec/isa's receive rows must derive the destination span from the form and the descriptor together", severity: :high) {
+  closed(as: :done, note: "The span is derived from the row and its descriptor in spec/isa (message_span, destination) and in the runtime's admission: the message, the origin and, with a deadline, the outcome. The samples past the frame by the origin or by the outcome alone are vectors of admission, and SMLM_ADMISSION_SEED_NO_ORIGIN and SMLM_ADMISSION_SEED_NO_OUTCOME are caught.").
   needs(on: :g6_messaging).
   tag(name: :spec).
   tag(name: :security).
@@ -37,7 +38,6 @@ item(id: :receive_span_includes_form_words, title: "spec/isa's receive rows must
     nine-slot message under the prefix and a message of no slot. RECVBY's
     span adds its outcome (message_by), with samples of one, nine and no slots, each past the frame
     by the outcome alone. It is the one row with a deadline: no operation of the Basis receives
-    into a region with one. Left for M8.7c: that span in runtime/src/admission.c, before the row
-    leaves `without_step`.
+    into a region with one.
   """).
 }

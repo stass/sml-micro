@@ -6,8 +6,8 @@
 
 /*
  * Images of apps whose processes send and receive messages, assembled by hand,
- * and the programs that seed the container's fuzz target with the four
- * messaging rows.
+ * and the programs that seed the container's fuzz target with the messaging
+ * rows.
  */
 
 #ifndef SMLM_EXCHANGE_SAMPLES_H
@@ -59,9 +59,8 @@ size_t	smlm_exchange_image(const smlm_exchange_t *p, uint32_t limit,
 extern const uint32_t smlm_exchange_schemas[SMLM_EXCHANGE_SCHEMA_WORDS];
 
 /*
- * A program of one process that sends to its own service and to its own
- * address and receives both messages, and the slot last, which holds value when
- * it returns: what the second message carried.
+ * A program of one process that sends to itself and receives what it sent, and
+ * the slot last, which holds value when it returns: what a message carried.
  */
 typedef struct smlm_named_exchange smlm_named_exchange_t;
 
@@ -72,9 +71,13 @@ struct smlm_named_exchange {
 	uint32_t	 value;
 };
 
-#define	SMLM_EXCHANGES	2
+#define	SMLM_EXCHANGES	3
 
-/* SENDS, SEND and RECV of a word; and of a byte string, with RECVR too. */
+/*
+ * SENDS, SEND and RECV of a word; and of a byte string, with RECVR too; and
+ * DUE and RECVBY, which takes a word, and then times out once the clock has come
+ * to the wake time.
+ */
 extern const smlm_named_exchange_t smlm_exchanges[SMLM_EXCHANGES];
 
 #endif

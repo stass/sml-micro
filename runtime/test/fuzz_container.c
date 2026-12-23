@@ -41,9 +41,9 @@
 #define	RUN_FUEL	2048u
 
 static uint64_t
-now_zero(void *ctx SMLM_UNUSED)
+now(void *ctx)
 {
-	return (0);
+	return (*(const uint64_t *)ctx);
 }
 
 static void
@@ -68,14 +68,18 @@ correct_crc(uint8_t *image, size_t size)
 		at[i] = (uint8_t)(~crc >> 8 * i);
 }
 
-/* Loads and runs a copy of the image in arenas of exactly their sizes. */
+/*
+ * Loads and runs a copy of the image in arenas of exactly their sizes, on a clock
+ * that goes to the wake time of each run, so that what waits for one goes on.
+ */
 static void
 check_load(const uint8_t *data, size_t size)
 {
 	const smlm_config_t cfg = { .apps = 1, .fast_bytes = FAST_SHARE,
 	    .normal_bytes = NORMAL_SHARE };
-	const smlm_port_t port = { .now = now_zero, .alarm = alarm_none,
-	    .tick_hz = 1000000 };
+	uint64_t clock = 0, wake;
+	const smlm_port_t port = { .ctx = &clock, .now = now,
+	    .alarm = alarm_none, .tick_hz = 1000000 };
 	smlm_arena_t arenas[2];
 	smlm_engine_t *e;
 	smlm_layout_t layout;
@@ -113,8 +117,11 @@ check_load(const uint8_t *data, size_t size)
 	} else {
 		if (smlm_start(e) != SMLM_OK)
 			abort();
-		for (int i = 0; i < RUNS; i++)
-			(void)smlm_run(e, RUN_FUEL, SMLM_NEVER);
+		for (int i = 0; i < RUNS; i++) {
+			wake = smlm_run(e, RUN_FUEL, SMLM_NEVER).wake;
+			if (wake != SMLM_NEVER && wake > clock)
+				clock = wake;
+		}
 	}
 	if (memcmp(copy, bytes, size) != 0)
 		abort();

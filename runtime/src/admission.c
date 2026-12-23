@@ -1529,10 +1529,12 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
  * The rules of a descriptor operand, judged against the schemas of code, which
  * admission has checked by the time any function is judged: the number is a
  * descriptor's (descriptor_out_of_range), and the slots of its message, which a
- * receive follows with the words of the origin, lie in the frame
- * (slot_out_of_frame); a message of no slot that a send reads names none, so
- * its B is zero (unused_field_nonzero).  The slots are a byte, so the sums are
- * exact.  The seeded fault SMLM_ADMISSION_SEED_NO_ORIGIN leaves the origin out.
+ * receive follows with the words of the origin, and one with a deadline
+ * precedes with its outcome, lie in the frame (slot_out_of_frame); a message of
+ * no slot that a send reads names none, so its B is zero
+ * (unused_field_nonzero).  The slots are a byte, so the sums are exact.  The
+ * seeded faults SMLM_ADMISSION_SEED_NO_ORIGIN and
+ * SMLM_ADMISSION_SEED_NO_OUTCOME leave the origin and the outcome out.
  */
 static void
 message_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
@@ -1546,9 +1548,14 @@ message_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 		breach(least, SMLM_ISA_REASON_DESCRIPTOR_OUT_OF_RANGE);
 		return;
 	}
-	if (decoded->opcode.a == SMLM_ISA_OPERAND_MESSAGE_OUT) {
+	if (decoded->opcode.a == SMLM_ISA_OPERAND_MESSAGE_OUT ||
+	    decoded->opcode.a == SMLM_ISA_OPERAND_MESSAGE_BY) {
 #ifndef SMLM_ADMISSION_SEED_NO_ORIGIN
 		message.slots += SMLM_ISA_ORIGIN_WORDS;
+#endif
+#ifndef SMLM_ADMISSION_SEED_NO_OUTCOME
+		message.slots += decoded->opcode.a ==
+		    SMLM_ISA_OPERAND_MESSAGE_BY;
 #endif
 		if (decoded->a + message.slots > last_slot + 1)
 			breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);

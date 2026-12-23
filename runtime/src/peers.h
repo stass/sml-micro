@@ -22,8 +22,10 @@
  *
  * SMLM_PEERS_SEED_GENERATION_KEPT, SMLM_PEERS_SEED_ANY_GENERATION,
  * SMLM_PEERS_SEED_ANY_DESCRIPTOR, SMLM_PEERS_SEED_NO_WAKE,
- * SMLM_PEERS_SEED_PUBLISHED_EARLY, SMLM_PEERS_SEED_OUTCOMES_EXCHANGED and
- * SMLM_PEERS_SEED_ORIGIN_OVER_MESSAGE plant a fault that the tests must catch.
+ * SMLM_PEERS_SEED_PUBLISHED_EARLY, SMLM_PEERS_SEED_OUTCOMES_EXCHANGED,
+ * SMLM_PEERS_SEED_ORIGIN_OVER_MESSAGE, SMLM_PEERS_SEED_TAKEN_STAYS_ARMED,
+ * SMLM_PEERS_SEED_ARMED_WHEN_PAST and SMLM_PEERS_SEED_OUTCOME_UNWRITTEN plant a
+ * fault that the tests must catch.
  */
 
 #ifndef SMLM_PEERS_H
@@ -76,8 +78,9 @@ static_assert(SMLM_IMAGE_FIRST_GENERATION == 0,
 /*
  * The slots of an app, those without a process included, and the slot of each
  * of its services; and what the engine sets once the app is loaded: the app's
- * number, the scheduler that wakes a receiver, the engine's clock and its due
- * times, whose source is the scheduler's source timer_source.
+ * number, the scheduler that wakes a receiver, the engine's clock, its ticks a
+ * second, and its due times, whose source is the scheduler's source
+ * timer_source.
  */
 struct smlm_peers {
 	smlm_process_slot_t	*slots;
@@ -87,6 +90,7 @@ struct smlm_peers {
 	uint32_t		 app;
 	smlm_sched_t		*sched;
 	const uint64_t		*clock;
+	uint32_t		 tick_hz;
 	smlm_timers_t		*timers;
 	uint32_t		 timer_source;
 };
@@ -194,6 +198,8 @@ typedef enum smlm_receipt {
 	SMLM_RECEIPT_NO_ROOM,
 	/* The message and its origin are in the slots, and its record is gone. */
 	SMLM_RECEIPT_TAKEN,
+	/* The ring is empty and the deadline has come: the slots are zero. */
+	SMLM_RECEIPT_TIMED_OUT,
 } smlm_receipt_t;
 
 /*
@@ -208,10 +214,29 @@ typedef enum smlm_receipt {
     uint32_t descriptor, uint32_t *to);
 
 /*
+ * smlm_peers_receive() into the heap with a deadline, the instant in the two
+ * words at at; the word after them, a token, names no target that waits.  It
+ * writes 1 to *at and the message with its origin after it (TAKEN).  Only an
+ * empty ring makes it look at the deadline: at or after it, it writes zero to
+ * all of those words (TIMED_OUT); before it, it writes nothing and arms the
+ * deadline (WAITING).  What ends the receive takes the deadline out.
+ */
+[[nodiscard]] smlm_receipt_t	smlm_peers_receive_by(const smlm_peers_t *peers,
+    uint32_t slot, smlm_objects_t *objects, uint32_t descriptor, uint32_t *at);
+
+/*
+ * The instant that lies us microseconds after the engine's clock, at most the
+ * clock's end; 0 for a process that is alone, whose peers are NULL: it has no
+ * clock, and no mailbox to wait at.
+ */
+uint64_t	smlm_peers_instant(const smlm_peers_t *peers, uint64_t us);
+
+/*
  * Gives timer entry number of the app the due time due, later than the clock,
  * or removes it with SMLM_DUE_NEVER: the one way to change a due time.  It
  * settles whether the source of timers is still ready, so the source never has
- * a turn without an entry that is due.
+ * a turn without an entry that is due.  One comparison where the entry has that
+ * due time already.
  */
 void	smlm_peers_set_timer(const smlm_peers_t *peers, uint32_t number,
     uint64_t due);

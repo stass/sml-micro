@@ -22,6 +22,7 @@
 #include "scheduler.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
+#include "ticks.h"
 
 static_assert(SMLM_ISA_ORIGIN_WORDS == 3, "the origin is three words");
 
@@ -178,6 +179,56 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 	return (SMLM_RECEIPT_TAKEN);
 }
 
+smlm_receipt_t
+smlm_peers_receive_by(const smlm_peers_t *peers, uint32_t slot,
+    smlm_objects_t *objects, uint32_t descriptor, uint32_t *at)
+{
+	const uint64_t deadline = at[0] | (uint64_t)at[1] << 32;
+	smlm_message_figures_t figures;
+	smlm_receipt_t receipt;
+
+	receipt = smlm_peers_receive(peers, slot, objects, SMLM_RECEIVE_HEAP,
+	    descriptor, &at[1]);
+	if (receipt == SMLM_RECEIPT_TAKEN) {
+		at[0] = 1;
+#ifndef SMLM_PEERS_SEED_TAKEN_STAYS_ARMED
+		/* Seeded fault: without this, a later wait is woken by this one's. */
+		smlm_peers_remove_deadline(peers, slot);
+#endif
+		return (receipt);
+	}
+	if (receipt != SMLM_RECEIPT_WAITING)
+		return (receipt);
+#ifndef SMLM_PEERS_SEED_ARMED_WHEN_PAST
+	if (*peers->clock < deadline) {
+#else
+	/* Seeded fault: a receive waits at its deadline too. */
+	if (*peers->clock <= deadline) {
+#endif
+		smlm_peers_arm_deadline(peers, slot, deadline);
+		return (receipt);
+	}
+	/* Not reached: the receive found the descriptor. */
+	if (!smlm_code_message(smlm_objects_code(objects), descriptor,
+	    &figures))
+		__builtin_trap();
+	__builtin_memset(at, 0, (1 + figures.slots + SMLM_ISA_ORIGIN_WORDS) *
+	    sizeof(at[0]));
+#ifdef SMLM_PEERS_SEED_OUTCOME_UNWRITTEN
+	/* Seeded fault: the outcome's slot keeps the deadline's low word. */
+	at[0] = (uint32_t)deadline;
+#endif
+	smlm_peers_remove_deadline(peers, slot);
+	return (SMLM_RECEIPT_TIMED_OUT);
+}
+
+uint64_t
+smlm_peers_instant(const smlm_peers_t *peers, uint64_t us)
+{
+	return (peers != NULL ? smlm_instant(*peers->clock,
+	    smlm_ticks(us, peers->tick_hz)) : 0);
+}
+
 /*
  * The mailbox of the process in s, or NULL where it has none or its records do
  * not follow descriptor, a number of the app's own image.
@@ -198,7 +249,8 @@ inbox_of(const smlm_process_slot_t *s, uint32_t descriptor)
 void
 smlm_peers_set_timer(const smlm_peers_t *peers, uint32_t number, uint64_t due)
 {
-	smlm_timers_set(peers->timers, peers->app, number, due);
+	if (!smlm_timers_set(peers->timers, peers->app, number, due))
+		return;
 #ifndef SMLM_PEERS_SEED_SOURCE_STAYS
 	/* Seeded fault: without this, the source keeps its turn. */
 	if (smlm_timers_earliest(peers->timers) > *peers->clock)
@@ -213,8 +265,10 @@ smlm_peers_arm_deadline(const smlm_peers_t *peers, uint32_t slot, uint64_t due)
 	 * A due time that has come would go ahead of other apps' entries again
 	 * and again; the step that arms has compared it with the clock.
 	 */
+#ifndef SMLM_PEERS_SEED_ARMED_WHEN_PAST
 	if (due <= *peers->clock)
 		__builtin_trap();
+#endif
 	smlm_peers_set_timer(peers, peers->slots[slot].timers_end - 1,
 	    due < SMLM_CLOCK_END ? due : SMLM_CLOCK_END);
 }

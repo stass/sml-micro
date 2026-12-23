@@ -741,7 +741,6 @@ origin_kind(name: :timer, number: 1).
 # leaves this list in the change that brings its step and the rules it relies
 # on.
 relation without_step(mnemonic: opcode).
-without_step(mnemonic: "RECVBY"). without_step(mnemonic: "DUE").
 without_step(mnemonic: "TIMER"). without_step(mnemonic: "CANCEL").
 
 # A dispatch strategy that runs a call in one loop holds in it the steps that

@@ -23,7 +23,8 @@ M0 in progress (repo + skeletons). Today:
 * Row in spec/isa before its step: `without_step` (isa.dl); C table omits it
   (`EnumSource without_step:`, tools/gen), so a load refuses it as undefined;
   no runtime vector of its cases (`STEPLESS_CASES`, spec/isa/samples.rb).
-  Step lands -> case to `PROGRAM_CASES` or `DESCRIPTOR_CASES`.
+  Step lands -> case to `PROGRAM_CASES` or `DESCRIPTOR_CASES`; a case that also
+  has a row w/o step -> split it first.
 * Case that names message descriptors: `IsaSamples::DESCRIPTOR_CASES`; its
   vectors = `smlm_message_vectors`, each with a schema section
   (`isa_schemas`, tools/gen/vectors.rb).
@@ -35,6 +36,13 @@ M0 in progress (repo + skeletons). Today:
   `smlm_process_block_start` a slot of it; a process started without = alone
   (vectors, `differential_runner`). Test: `test_messages.c` (hand-built images,
   each dispatch strategy, seeds `test_messages_*_seed_*`).
+* A receive w/ a deadline (RECVBY) = `smlm_peers_receive_by` (peers.c: the
+  receive, then the deadline only where the ring is empty; arms + removes its
+  timer entry); DUE = `smlm_peers_instant`; a duration -> ticks only by
+  `smlm_ticks` (`runtime/src/ticks.h`), an instant only by `smlm_instant`.
+  Test: `test_deadlines.c`: hand-built images on a clock moved to each wake
+  time, + the tables + ring steps of spec/mailbox (`smlm_timer_vectors.h`, by
+  `tools/gen/timer_vectors.rb`).
 * `compiler/`: all OCaml. `lib/tables/` = generated `Isa`, `Image`, `Trace`, `Codec` (+
   `*_types.mli`), lib `tables`, unwrapped: rule runs `gen.rb ocaml` into
   sandbox scratch dir, copies modules out. `lib/code/` (lib `code`,
@@ -3220,8 +3228,9 @@ each test's comment names its seed).
   `smlm_start_vectors`: every process of admitted code w/o argument
   words, started or its first `class_rule`; argument words -> no
   vector: RT start takes none); `timer_vectors.rb DIR` ->
-  `smlm_timer_vectors.h` (`spec/mailbox/timer.dl`: late timers, receives
-  with a deadline; `test_timers`); `sched_vectors.rb DIR` ->
+  `smlm_timer_vectors.h` (`spec/mailbox/timer.dl`: instants, late timers,
+  receives with a deadline; `mailbox.dl`: such a receive's steps on a ring;
+  `test_timers`, `test_deadlines`); `sched_vectors.rb DIR` ->
   `smlm_sched_vectors.h` (every `spec/sched` case w/ processes, listed in
   its CASES, + `cap_sweep` per cap: config + every `reach` state
   projected on scheduler state + ghosts `l`, `q`, `ex`, sorted

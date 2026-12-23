@@ -1,0 +1,10 @@
+item(id: :timeout_clears_its_span, title: "A receive that times out costs one unit whatever its span", severity: :low) {
+  body(text: """
+    The step of a receive with a deadline that finds the ring empty costs the least of a step (spec/isa, pricing
+    `:record`), and one that times out writes zero to its whole span: the message's slots and four words. The
+    language's messages have at most nine slots, but a hand-made image may name a descriptor of up to 128
+    (spec/codec's table_slots), so a loop of such receives with a deadline of zero writes about 130 words for
+    each unit of fuel and a jump.
+  """).
+  idea(name: :timeout_priced_by_its_span, claim: "The time of a timeout step of 128 slots exceeds what one unit of fuel stands for on a board; settled by its cycles on the RP2040 and the nRF54L15 beside those of the other rows, when their prices are set", verdict: :untested, evidence: "").
+}
