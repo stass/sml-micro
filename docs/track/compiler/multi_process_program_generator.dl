@@ -1,0 +1,10 @@
+item(id: :multi_process_program_generator, title: "No generator makes programs of several processes", severity: :medium) {
+  body(text: """
+    compiler/test/test_app_run.ml runs programs written by hand. A generator of programs of two
+    or three processes that send each other numbers, small datatypes and addresses, bounded in
+    their acts, would let the compiled program be compared with App_run.compare over schedules
+    no one wrote. It is worth making once a compiled program can send (the plan's M8.6): the
+    evaluator alone has nothing to be compared with. The generator of the differential harness
+    (compiler/test/differential.ml) has expressions to reuse.
+    """).
+}

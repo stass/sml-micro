@@ -202,6 +202,20 @@
  (modules test_eval)
  (libraries syntax typing scalar eval basis_testing alcotest))
 
+; The app of a source text for the evaluator (App_run): the tests of the
+; evaluator's processes, and of compiled apps against it.
+
+(library
+ (name app_testing)
+ (wrapped false)
+ (modules app_fixture)
+ (libraries syntax typing basis eval driver))
+
+(test
+ (name test_app_run)
+ (modules test_app_run)
+ (libraries unix syntax typing eval driver app_testing alcotest))
+
 (test
  (name test_basis)
  (modules test_basis)

@@ -1,7 +1,8 @@
 ; The reference evaluator: its values and their origins
 ; (Value) and their text (Value_text), scopes keyed by binder
-; (Binder_map), the types of its answers (Eval_types, type-only) and the
-; evaluator itself (Eval).  Pure: no I/O.
+; (Binder_map), the types of its answers (Eval_types, type-only), the
+; evaluator itself (Eval), messages as bytes (Message_codec) and the
+; processes of an app under a schedule (App_run).  Pure: no I/O.
 
 (library
  (name eval)

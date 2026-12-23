@@ -1,0 +1,12 @@
+item(id: :process_numbers_unstated, title: "The numbers of process slots, generations and services are stated nowhere", severity: :medium) {
+  body(text: """
+    A pid is encoded as its slot and generation and a service as its number in its app
+    (spec/codec), and the bytes of a message are compared between the evaluator and a compiled
+    run, so both must count alike. App_run (compiler/lib/eval) numbers the slots from 0 through
+    the classes in the manifest's order, a slot's first process as generation 0, and the
+    services from 0 through the classes with one process from the start. No design section or
+    spec says so, and design 12 gives a service to each route too, with no number. State the
+    numbering in one spec before the first compiled program sends an address (the plan's M8.6),
+    or have the comparison map one side's addresses to the other's.
+    """).
+}

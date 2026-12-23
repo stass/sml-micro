@@ -1,0 +1,8 @@
+item(id: :eval_step_bound_wording, title: "A process stopped at its step bound is told about build-time evaluation", severity: :low) {
+  body(text: """
+    Eval.describe_stop words Step_bound for the evaluation of top-level values ("the build-time
+    step bound of all top-level values together ..."). The entry of a program (Eval.program) and
+    a process (App_run) stop with the same words, which are wrong there. Only tests and the
+    differential harness show them. The stop could say which evaluation it bounds.
+    """).
+}

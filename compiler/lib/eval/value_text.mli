@@ -13,5 +13,6 @@
     field labels (Value), so a record shows as its fields in its type's
     label order in parentheses, as a tuple does: [{b = 2, a = 1}] as
     [(1, 2)], [{a = 1}] as [(1)].  The text of a string or a character is
-    escaped (Source_text), so the result is printable ASCII. *)
+    escaped (Source_text), so the result is printable ASCII.  An address is
+    [process SLOT.GENERATION] and a service its name in the program. *)
 val describe : Value.t -> string

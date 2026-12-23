@@ -419,7 +419,7 @@ let uses_of typed (bindings : Eval.binding list) =
       match binding.value with
       | Function { func = Primitive_function primitive; _ } ->
           Binder_map.add binding.var (Primitive_value primitive) found
-      | Service { class_name } ->
+      | Process (Class { class_name }) ->
           Binder_map.add binding.var (Primitive_value (Service { class_name })) found
       | Function { func = Recursive { name; supplied = []; _ }; _ }
         when Binder_map.mem name functions ->
@@ -428,7 +428,8 @@ let uses_of typed (bindings : Eval.binding list) =
           Binder_map.add binding.var (Constructor_value con) found
       | Function { func = Closure _ | Recursive _; _ }
       | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-      | Ref _ | Array _ | Vector _ | Region _ | Bit_string _ ->
+      | Ref _ | Array _ | Vector _ | Region _ | Bit_string _
+      | Process (Address _ | Mailbox _) ->
           found)
     Binder_map.empty bindings
 
@@ -616,9 +617,9 @@ let program checked =
   in
   let typed = List.concat_map (functions_of_fns lifting) typed in
   match Eval.program typed with
-  | { stopped = Some stopped; bindings = _; steps = _; entry = _ } ->
+  | { stopped = Some stopped; bindings = _; steps = _; stamps_drawn = _; entry = _ } ->
       Error stopped
-  | { stopped = None; bindings; steps = _; entry = _ } ->
+  | { stopped = None; bindings; steps = _; stamps_drawn = _; entry = _ } ->
       let bodies = Basis_bodies.resolve basis in
       let cx = { bodies; uses = uses_of typed bindings } in
       Ok

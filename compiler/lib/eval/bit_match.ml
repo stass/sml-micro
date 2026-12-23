@@ -14,7 +14,7 @@ let integer_of field (value : Value.t) =
   match value with
   | Integer n -> n
   | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _ | Array _
-  | Vector _ | Function _ | Service _ | Region _ | Bit_string _ ->
+  | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
       internal field "a pin or size names a value that is not an integer"
 
 (* --- Reading the value *)
@@ -64,7 +64,7 @@ let size scope ~at size =
     | Some (Value.Integer n) -> n
     | Some
         ( Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
-        | Array _ | Vector _ | Function _ | Service _ | Region _ | Bit_string _ )
+        | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ )
     | None ->
         Internal_error.at at "Bit_match: a size names no integer in scope"
   in

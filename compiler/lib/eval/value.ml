@@ -16,7 +16,7 @@ type t =
   | Array of slots
   | Vector of { elements : global iarray; stamp : int; home : origin }
   | Function of { func : func; stamp : int; origin : origin }
-  | Service of { class_name : string }
+  | Process of process_name
   | Region of region
   | Bit_string of { bits : Bit_string.t; home : origin }
 
@@ -41,6 +41,13 @@ and func =
   | Constructor_function of Constructor.t
   | Primitive_function of Primitive.t
 
+and process_name =
+  | Class of { class_name : string }
+  | Address of address
+  | Mailbox of address
+
+and address = { slot : int; generation : int }
+
 and env = t Binder_map.t
 
 let youngest a b =
@@ -50,7 +57,7 @@ let youngest a b =
 
 let rec origin value =
   match value with
-  | Integer _ | Float _ | Char _ | Service _ -> Global
+  | Integer _ | Float _ | Char _ | Process _ -> Global
   | String { home; _ } | Bit_string { home; _ } -> home
   | Array slots -> slots.home
   | Vector { home; _ } -> home

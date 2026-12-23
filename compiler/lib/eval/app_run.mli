@@ -1,0 +1,142 @@
+(** App_run: the processes of an app evaluated together, one act at a time in
+    the order a schedule gives: the oracle of a compiled program with several
+    processes.
+
+    An act is what another process can tell: a send, a receive, an end.  What
+    a process evaluates between two acts no other can see, since processes
+    share nothing, so the order of the acts decides everything, and a run is a
+    function of the app and its schedule: the same schedule gives the same run.
+    Nothing here reads a clock or draws a random number.
+
+    Every process that the app starts with exists from the first act on, so
+    its start is no act.  An ended process stays ended.
+
+    What a run cannot know it does not guess.  The evaluator has no limits, so
+    that a mailbox was full, or that a process ended for want of memory, is an
+    answer the schedule supplies.  [Closed] follows from the acts before the
+    send, and [Too_large] from the bytes of the message and the app's limit.  A
+    language fault follows from the program. *)
+
+(** A process class of the app, in the order of its manifest: [start]
+    processes start with the app, and the class has [slots] slots.  Slots are
+    numbered from 0, through the classes in order, and [start] is at most
+    [slots].  A class with one process
+    from the start has a service; services are numbered likewise. *)
+type process_class = {
+  name : string;
+  entry : Process_entry.t;
+  start : int;
+  slots : int;
+}
+
+type t
+
+(** [app typed classes ~message_limit ~step_bound] is the app of the program
+    [typed], or why the evaluation of its top level stopped.  [typed] has
+    passed the checks of a build, that of its messages included; a message is
+    at most [message_limit] bytes; the top level, and each process until its
+    end, takes at most [step_bound] steps.  [Invalid_argument] where an entry
+    is not a function that a process can start at, or a class starts more
+    processes than it has slots. *)
+val app :
+  Typed_tree.program ->
+  process_class list ->
+  message_limit:int ->
+  step_bound:int ->
+  (t, Eval.stopped) result
+
+(** ---- Acts ---- *)
+
+type destination = Eval_types.destination
+
+type sent =
+  | Delivered of string  (** the bytes of the message *)
+  | Refused of Eval_types.refusal  (** nothing of the message was sent *)
+
+type act =
+  | Sent of { destination : destination; sent : sent }
+  | Received of string  (** the bytes of the message *)
+  | Returned
+  | Faulted of Eval_types.fault
+
+type event = { process : Value.address; act : act }
+
+(** [describe_event event] is one line of printable ASCII, whatever a
+    recorded event holds. *)
+val describe_event : event -> string
+
+(** ---- A run under a schedule ---- *)
+
+(** What the outside answers at an act. *)
+type supplied =
+  | Nothing
+  | Mailbox_full
+      (** the act is a send, and its destination has no room.  A send that is
+          refused for a reason looked for before this one is refused for that
+          one. *)
+  | Resource_fault of Eval_types.fault
+      (** the process ends here, before its next act, with a fault that is not
+          the program's *)
+
+(** The process that acts next. *)
+type choice = { process : Value.address; supplied : supplied }
+
+(** Why the process of a choice cannot act so. *)
+type misfit =
+  | No_process  (** none has this address, or it has ended *)
+  | Waits  (** it receives, and its mailbox is empty *)
+  | Not_a_send  (** [Mailbox_full] for another act *)
+  | Not_a_resource_fault  (** a fault that only the program can cause *)
+
+type ending =
+  | Quiet of { waiting : Value.address list }
+      (** every process waits for a message or has ended, so none acts again:
+          no fault, and the end of any app whose processes serve others *)
+  | Schedule_ended of { ready : Value.address list }
+      (** these processes, at least one, neither wait nor have ended; a choice
+          of one gives its next act, or [Evaluation_stopped] *)
+  | Misfit of { choice : int; misfit : misfit }
+      (** the schedule is refused at its choice of this number, from 0 *)
+  | Evaluation_stopped of { process : Value.address; stopped : Eval.stopped }
+      (** the evaluator gives no act of the process, chosen next: its bound or
+          its depth is reached, say *)
+
+(** The acts in their order, up to the ending. *)
+type run = { events : event list; ending : ending }
+
+val run : t -> choice list -> run
+
+(** ---- A recorded run compared ---- *)
+
+(** The acts that a compiled program's run recorded, in their order.  [whole]
+    says that the app was quiet at the end; a record that was cut, or a run
+    whose fuel ended, is not whole. *)
+type recording = { events : event list; whole : bool }
+
+(** What the evaluator has where the record has something else. *)
+type evaluated =
+  | Acts of event
+  | Cannot_act of misfit
+  | Stops of Eval.stopped
+      (** a value that outlives its region, which a build refuses *)
+
+type verdict =
+  | Agrees  (** every act of every process, to the end *)
+  | Agrees_as_prefix
+      (** every recorded act, where the record is not whole or a process ended
+          with a resource fault: nothing is said of what would have come after *)
+  | Differs of { event : int; recorded : event option; evaluated : evaluated }
+      (** at the act of this number, from 0; no recorded one where the record
+          says that the app was quiet *)
+  | Undecided of { event : int; process : Value.address; stopped : Eval.stopped }
+      (** the evaluator stopped before this act of the process, at a bound of
+          its own or at what it does not evaluate: neither agreement nor a
+          difference *)
+
+(** [compare t recording] evaluates the recorded acts in their order, supplying
+    what the outside answered, [Full] and the resource faults alone, and
+    compares each act whole.  Whether the outside answered rightly is not
+    judged here. *)
+val compare : t -> recording -> verdict
+
+val describe_verdict : verdict -> string

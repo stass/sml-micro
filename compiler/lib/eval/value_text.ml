@@ -27,6 +27,12 @@ let record_pieces fields =
   (Text "(" :: separated (fun v -> [ Whole v ]) (Iarray.to_list fields))
   @ [ Text ")" ]
 
+let process_text : Value.process_name -> string = function
+  | Class { class_name } -> Primitive.spelling (Service { class_name })
+  | Address { slot; generation } -> Printf.sprintf "process %d.%d" slot generation
+  | Mailbox { slot; generation } ->
+      Printf.sprintf "mailbox of process %d.%d" slot generation
+
 (* A bytes or bits value as the builder that makes it: each byte a [u8]
    field in hexadecimal, and the bits after the last whole byte one field
    of their width, so [<<0xA7:u8, 0x1:u3>>]. *)
@@ -53,7 +59,7 @@ let list_elements value =
       when Constructor.equal con Constructor.cons && Iarray.length cell = 2 ->
         walk (Iarray.get cell 1) (Iarray.get cell 0 :: elements)
     | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-    | Ref _ | Array _ | Vector _ | Function _ | Service _ | Region _ | Bit_string _ ->
+    | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Bit_string _ ->
         List.rev elements
   in
   walk value []
@@ -127,7 +133,7 @@ let pieces_of shown (value : Value.t) =
       Text "vector "
       :: elements_pieces (Iarray.to_list elements :> Value.t list)
   | Function _ -> [ Text "fn" ]
-  | Service { class_name } -> [ Text ("Services." ^ class_name) ]
+  | Process name -> [ Text (process_text name) ]
   | Region _ -> [ Text "region" ]
   | Bit_string { bits; _ } -> [ Text (bit_string_text bits) ]
 
@@ -141,7 +147,7 @@ let argument_pieces (value : Value.t) =
   | Float _ | Ref _ | Array _ | Vector _ ->
       [ Text "("; Whole value; Text ")" ]
   | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _
-  | Service _
+  | Process _
   | Region _
   | Bit_string _ ->
       [ Whole value ]

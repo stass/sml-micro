@@ -63,7 +63,41 @@ type outcome = {
   steps : int;
       (** the steps the evaluation of the top-level declarations took, up
           to the stop *)
+  stamps_drawn : int;
+      (** the stamp after the last one the top level drew: that of the first
+          object a process makes *)
   entry : (Value.t, stopped) result option;
       (** what the entry function applied to [()] at run time gave, when
           one was named and the declarations did not stop *)
 }
+
+(** Where a program sends a message: to one process, or to the process that a
+    class has at the time of the send. *)
+type destination = To_process of Value.address | To_service of { class_name : string }
+
+(** Why a message was not sent, in the order the reasons are looked for:
+    [sendError]'s constructors. *)
+type refusal =
+  | Closed  (** no process is there *)
+  | Too_large  (** the message has more bytes than the app's limit *)
+  | Full  (** the mailbox has no room for it now *)
+
+type send_outcome = (unit, refusal) result
+
+(** One process of an app, evaluated up to the next thing it does that another
+    process can tell, or its end.  What a process does between two of these no
+    other can see, since processes share nothing.  A process that sends or
+    receives waits on a stack of its own, so it must either go on by [resume]
+    or be given up by [abandon], one of them, once. *)
+type process =
+  | Sends of {
+      destination : destination;
+      message : Value.t;
+      resume : send_outcome -> process;
+      abandon : unit -> unit;
+    }
+  | Receives of { resume : string -> process; abandon : unit -> unit }
+      (** resumed with the bytes of the message at the head of its mailbox
+          (Message_codec) *)
+  | Returned
+  | Stopped of stopped

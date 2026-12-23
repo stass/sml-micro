@@ -141,7 +141,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
     match value with
     | Constructed { con; arg; _ } -> (con, arg)
     | Integer _ | Float _ | Char _ | String _ | Record _ | Ref _ | Array _
-    | Vector _ | Function _ | Service _ | Region _
+    | Vector _ | Function _ | Process _ | Region _
     | Bit_string _ ->
         mismatch ()
   in
@@ -150,7 +150,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
       match value with
       | Integer n -> Int n
       | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
-      | Array _ | Vector _ | Function _ | Service _ | Region _
+      | Array _ | Vector _ | Function _ | Process _ | Region _
     | Bit_string _ ->
           mismatch ())
   | Bool -> Con ((fst (constructed value)).index, None)
@@ -160,7 +160,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
           Tup (List.map2 of_value tys (Iarray.to_list fields))
       | Record _ -> mismatch ()
       | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _
-      | Array _ | Vector _ | Function _ | Service _ | Region _
+      | Array _ | Vector _ | Function _ | Process _ | Region _
     | Bit_string _ ->
           mismatch ())
   | Data datatype -> (
@@ -174,7 +174,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
       match value with
       | Float pattern when Float_pattern.format pattern = format -> Flt pattern
       | Float _ | Integer _ | Char _ | String _ | Record _ | Constructed _
-      | Ref _ | Array _ | Vector _ | Function _ | Service _ | Region _
+      | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _
     | Bit_string _ ->
           mismatch ())
 

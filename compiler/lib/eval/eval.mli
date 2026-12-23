@@ -55,6 +55,8 @@ type binding = Eval_types.binding
 
 type outcome = Eval_types.outcome
 
+type process = Eval_types.process
+
 (** [program typed] evaluates the top-level declarations of [typed] in
     source order, each seeing the values of those before it, and stops at
     the first stop.  The Basis is code of the program like any other: its
@@ -70,6 +72,27 @@ type outcome = Eval_types.outcome
     binder of the top level of [typed]. *)
 val program :
   ?step_bound:int -> ?entry:Value_var.t -> Typed_tree.program -> outcome
+
+(** A process that starts at [entry], a top-level binder: at [address], with a
+    mailbox of messages of the type [messages], or with none where its entry
+    takes a unit alone. *)
+type start = {
+  codec : Message_codec.t;
+  entry : Value_var.t;
+  address : Value.address;
+  messages : Types.t option;
+}
+
+(** [process outcome ~step_bound start] is the process of [start] in the
+    program whose top level [outcome] is the evaluation of, which did not stop,
+    evaluated up to the first thing it does.  All it evaluates until its end
+    takes at most [step_bound] steps.  It holds nothing mutable that another
+    process holds: a top-level value has no ref and no array, and a message
+    reaches it as bytes. *)
+val process : outcome -> step_bound:int -> start -> process
+
+(** The constructor of [sendError] that a program sees a refusal as. *)
+val refusal_name : Eval_types.refusal -> string
 
 (** [describe_stop stopped] is one line that says why and where evaluation
     stopped: printable ASCII, without a newline. *)

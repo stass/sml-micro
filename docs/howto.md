@@ -1122,11 +1122,25 @@ each test's comment names its seed).
   the service's first use (`note_service`), by the entry if declared before it;
   each service is an ordinary `Value` binder, its definition the primitive
   `Primitive.Service` before the program's items (`service_definitions`),
-  `Value.Service` in the evaluator (whoever models processes resolves it by
-  class name); a mailbox's messages reach `App_messages` as `Mono.met =
+  `Value.Process (Class _)` in the evaluator, resolved by `App_run` at each send; a mailbox's messages reach `App_messages` as `Mono.met =
   Mailbox`, checked, not numbered. Test: `test/test_process_classes.ml`;
   `mailboxes_unused` in `test/end_to_end/apps.rb`.
-  `Locality_facts` (lib/core; M6.5c) = the validated core program as
+* **Processes in the evaluator** (M8.4a): `App_run` (lib/eval) = an app under a
+  schedule (`run`: a list of choices, one act each: send, receive, return or
+  fault) + `compare` (a recorded run vs evaluated: `Agrees`,
+  `Agrees_as_prefix`, `Differs`, `Undecided`). `act` = the one transition.
+  `Eval.process` = one process up to its next act: `Eval` performs an effect
+  at a send/receive (`send`, `receive`, handled by `progress` alone), so the
+  walk stays direct; each waiting process is
+  resumed once or `abandon`ed (its stack leaks otherwise) -> replay by a
+  fresh `run`, never by keeping a state. `Message_codec` = value <-> bytes by the
+  receiver's mailbox type, on purpose not by `Codec_table`; a mailbox holds
+  bytes, so nothing is shared. Slots by class order, generation 0, services
+  by class order. Source text -> app: `test/app_fixture.ml` (lib
+  `app_testing`). Tests: `test/test_app_run.ml` (`every_run` = all
+  interleavings). Trap: the message check is `Driver`'s; `App_run` stops
+  with an internal error on an unsendable value.
+* `Locality_facts` (lib/core; M6.5c) = the validated core program as
   spec/locality's facts (`print layout checked`: text, one flat row per
   line; the schema's relations, plain OCaml `Row`, no generator: only
   OCaml writes the facts, Strata reads them as the oracle). One pass,

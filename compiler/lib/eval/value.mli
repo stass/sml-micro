@@ -58,7 +58,7 @@ type t =
           region [home] or, [Global], in the heap; the evaluator builds it
           whole, never through an array *)
   | Function of { func : func; stamp : int; origin : origin }
-  | Service of { class_name : string }  (** the name of a process class's one process *)
+  | Process of process_name
   | Region of region  (** a region's name, passed to a function *)
   | Bit_string of { bits : Bit_string.t; home : origin }
       (** a [bytes] or [bits] value, immutable: [home] is the region a
@@ -115,6 +115,18 @@ and func =
       (** a constructor that takes an argument, as a value *)
   | Primitive_function of Primitive.t
       (** a primitive at the type of its use *)
+
+(** What names a process to a program: a class, whose one process
+    [Service.send] looks up at each send; the address of one process; or, in
+    the process at that address alone, its mailbox. *)
+and process_name =
+  | Class of { class_name : string }
+  | Address of address
+  | Mailbox of address
+
+(** One process of an app: its slot among the app's process slots, from 0,
+    and how many processes the slot held before it. *)
+and address = { slot : int; generation : int }
 
 (** The values bound in a scope, by binder. *)
 and env = t Binder_map.t

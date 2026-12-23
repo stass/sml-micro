@@ -16,5 +16,10 @@ item(id: :resource_outcomes_as_evaluator_input, title: "The evaluator does not t
     checked allocation, and test/differential.ml:2625-2653 tests NONE against the VM only, so the
     evaluator cannot check code reached after a failed checked allocation. Implement the
     recorded-outcome input design 5 requires, kept separate from simulated resource limits.
+
+    Of the outcomes named here, a send's `Full` and a resource fault are supplied by the
+    schedule of App_run (compiler/lib/eval), and App_run.compare takes them from a recorded run.
+    A checked allocation is no act of a process, since no other can tell it, so it has no place
+    in a schedule yet: its outcomes would be a list of their own for each process.
     """).
 }
