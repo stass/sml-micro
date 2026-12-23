@@ -8,7 +8,7 @@ item(id: :instruction_vectors_generation_time, title: "Three quarters of make ru
     processes and their programs alone, but one command writes both headers and a process names its
     program by its index among all vectors. make check C=runtime needs every vector, so within one
     build directory the time is spent once.
-    Source: records:measurements/2026-12-23-fast-paths-together.md.
+    Source: records:measurements/2026-12-23-fast-paths-together.md@0e5f539.
   """).
   idea(name: :vectors_in_parallel, claim: "Deriving the samples in as many Ruby processes as the host has cores to spare takes the generator under 40 s, with the same bytes",
        verdict: :untested, evidence: "").
