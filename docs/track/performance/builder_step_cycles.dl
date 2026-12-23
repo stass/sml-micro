@@ -10,4 +10,10 @@ item(id: :builder_step_cycles, title: "The prices of the builder steps are provi
     On each board, the cycles of a PUT64 of 64 bits at bit offset 1 and of a SEAL that ends inside
     a byte lie within the cycles per fuel unit that the other table steps show at their prices.
     """, verdict: :untested, evidence: "").
+  idea(name: :writer_test_in_every_put, claim: """
+    PUT, PUT64 and a chunk of PUTV or PUTZ each test whether the open build appends to a writer,
+    once for where its bytes lie and once for its start bits. The cycles of a PUT of 32 bits into
+    a region on each board, with the two tests and without them, differ by no more
+    than two; more says to keep the first byte's place in the open build.
+    """, verdict: :untested, evidence: "").
 }
