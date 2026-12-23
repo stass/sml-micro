@@ -7,4 +7,5 @@ item(id: :differential_suite_stops_at_pinned_counts, title: "The differential su
     groups before the generated programs is the second (records:measurements/2026-12-22-candidate-instructions-first-table.md@33054d6).
     """).
   tag(name: :tooling).
+  closed(as: :done, note: "each group of pinned counts is a job of its own; a job that fails is named and the others, the generated programs among them, still run and report").
 }

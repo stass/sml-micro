@@ -72,6 +72,18 @@
 (cram
  (deps ../bin/smlmc.exe spawn_stub.exe end_to_end/sum_loop.sml))
 
+; A check divided into jobs of worker processes (Jobs).
+
+(library
+ (name jobs)
+ (modules jobs)
+ (libraries host threads.posix))
+
+(test
+ (name test_jobs)
+ (modules test_jobs)
+ (libraries jobs host alcotest threads.posix))
+
 ; The SML/NJ oracle, level 1 (Smlnj_oracle).  test_smlnj
 ; needs no SML/NJ: the classification against the Basis, the reader of
 ; answers, and smlnj_stub standing in for an SML/NJ that fails.
@@ -81,7 +93,7 @@
  (name smlnj_oracle)
  (wrapped false)
  (modules smlnj_oracle smlnj_inputs)
- (libraries tables syntax typing basis host threads.posix))
+ (libraries tables syntax typing basis host jobs))
 
 (executable
  (name smlnj_stub)
@@ -505,6 +517,7 @@
   core
   code
   driver
+  jobs
   host
   tables
   program_testing

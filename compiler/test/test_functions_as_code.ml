@@ -1333,6 +1333,26 @@ let nothing_given () =
   Alcotest.(check bool) "no code" false (Driver.gives_code program);
   Alcotest.(check bool) "the image as written" true (image program = image (built kept text))
 
+(* The builds of one prepared program are those of the program built anew each
+   time, to the byte, whatever was built before them (seed: a build that
+   leaves a name's number in its image). *)
+let prepared_once () =
+  let text =
+    "fun each (f : int -> int, n) = if n = 0 then 0 else f n + each (f, n - 1)\n\
+     fun twice (x : int) = x * 2\n\
+     fun main () = let val k = !(ref 3) in each (fn x => x + k, 4) + each (twice, 3) end"
+  in
+  let prepared = made (Driver.prepared ~path:"t" text) in
+  let builds =
+    [ Driver.chosen; kept; { kept with closures = Give_code Mono.chosen_figures };
+      { Driver.chosen with order = Ssa_order; merging = Emit_every } ]
+  in
+  List.iter
+    (fun options ->
+      Alcotest.(check bool) "the image of a build of its own" true
+        (image (built options text) = image (made (Driver.build options prepared))))
+    (builds @ List.rev builds)
+
 (* A build that falls back is the build of the program as written with every
    call kept, whether copies were asked for or not, and says what refused the
    other (seed: raise the refusal, and the build stops). *)
@@ -1460,6 +1480,7 @@ let () =
         [
           case "the listing" listed;
           case "no call gives code" nothing_given;
+          case "builds of one prepared program" prepared_once;
           case "refused by the limits of a call" refused_by_a_check;
           case "refused by the manifest's stack" refused_by_the_stack;
           case "one verdict under every setting" one_verdict;

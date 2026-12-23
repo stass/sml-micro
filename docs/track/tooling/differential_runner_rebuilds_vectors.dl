@@ -7,4 +7,5 @@ item(id: :differential_runner_rebuilds_vectors, title: "The differential runner'
     builds in seconds after a change of the table (records:measurements/2026-12-22-candidate-instructions-first-table.md@33054d6).
     """).
   tag(name: :tooling).
+  closed(as: :done, note: "the runners link smlm_test_base (unit.c, instr.c, memory.c), which reads no vector; ninja -t inputs lists no generated vector file for them").
 }

@@ -1,0 +1,10 @@
+item(id: :program_gen_test_time, title: "test_program_gen takes more than 11 CPU minutes, the longest of the compiler's tests", severity: :low) {
+  body(text: """
+    One process of make check C=compiler, on one core: 11.4 CPU minutes and still running
+    after 14 wall minutes on a loaded macOS host, when every other test had ended. Not looked
+    into. The differential test spent most of its time making one program's front end again for
+    every build (Driver.prepared), so the same may hold here; if not, Jobs divides it.
+    """).
+  idea(name: :measure_its_stages, claim: "a profile of test_program_gen names one stage repeated for the same program", verdict: :untested, evidence: "").
+  tag(name: :tooling).
+}

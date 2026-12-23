@@ -934,31 +934,6 @@ let parts_of ~size cases =
     (fun i cases -> { number = i + 1; count = List.length split; cases })
     split
 
-(* [f] of each of [inputs], in order, on [at_once] threads, each taking
-   the next input not taken yet.  What [f] raises is raised here, once
-   every thread has ended. *)
-let map_at_once ~at_once f inputs =
-  let inputs = Array.of_list inputs in
-  let results = Array.map (fun _ -> None) inputs in
-  let next = Atomic.make 0 in
-  let rec work () =
-    let i = Atomic.fetch_and_add next 1 in
-    if i < Array.length inputs then begin
-      results.(i) <-
-        Some (match f inputs.(i) with
-          | result -> Ok result
-          | exception failure -> Error failure);
-      work ()
-    end
-  in
-  List.iter Thread.join (List.init at_once (fun _ -> Thread.create work ()));
-  List.map
-    (function
-      | Some (Ok result) -> result
-      | Some (Error failure) -> raise failure
-      | None -> assert false)
-    (Array.to_list results)
-
 (* The text of every part's files is made here, before any thread starts:
    a thread writes its part's files, runs SML/NJ and reads its answers. *)
 let compare_parts ~size ~at_once { installation } sources entries cases =
@@ -966,5 +941,5 @@ let compare_parts ~size ~at_once { installation } sources entries cases =
     invalid_arg "Smlnj_oracle.compare_parts: size and at_once are at least 1";
   parts_of ~size cases
   |> List.map (fun part -> (part, comparison_files sources entries part.cases))
-  |> map_at_once ~at_once (fun (part, files) ->
+  |> Jobs.map_at_once ~at_once (fun (part, files) ->
          (part, compare_cases installation files part.cases))

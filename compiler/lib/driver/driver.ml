@@ -529,15 +529,30 @@ let choices_of options instances first ~refused : Listing.choices =
         refused;
   }
 
-(* The program [text], as [typed] types it, compiled from [entries], those of
-   the process classes [class_names], its messages under
-   [message_limit], its services those of the classes
-   [services] in the order of their numbers.  [classes] gives, of the messages of the program, the process
-   classes of an emitted program from the function ID of each entry, or refuses
-   either as a stage does.  The program
-   as written is lowered and put to every check first, whatever the options, so
-   no choice changes a verdict on the source. *)
-let compiled options ~typed ~class_names ~services ~entries ~message_limit ~classes ~path text =
+(* A program as every build of it starts: checked, instantiated and lowered,
+   which no option changes.  A build takes further names from [names], which
+   only grows, so the builds of one program do not meet. *)
+type prepared = {
+  names : Core_name.supply;
+  mono : Mono.t;
+  sendable : Mono.t -> App_messages.t;
+  messages : App_messages.t;
+  services : string list;
+  message_limit : int;
+  classes : App_messages.t -> Emit.program -> int list -> Container.process_class list;
+  expansion : Combinator_expansion.t;
+  accepted : Locality_check.accepted;
+}
+
+(* The program [text], as [typed] types it, prepared to be built from
+   [entries], those of the process classes [class_names], its messages under
+   [message_limit], its services those of the classes [services] in the order
+   of their numbers.  [classes] gives, of the messages of the program, the
+   process classes of an emitted program from the function ID of each entry,
+   or refuses either as a stage does.  The program as written is lowered and
+   put to every check here, whatever the options, so no choice changes a
+   verdict on the source. *)
+let prepare_from ~typed ~class_names ~services ~entries ~message_limit ~classes ~path text =
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
   let mono = settled (Mono.program names (written elaborated) entries) in
@@ -548,6 +563,11 @@ let compiled options ~typed ~class_names ~services ~entries ~message_limit ~clas
   let (_ : Emit.program -> int list -> Container.process_class list) = classes messages in
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted = lowered authority expansion ~services messages mono in
+  { names; mono; sendable; messages; services; message_limit; classes; expansion; accepted }
+
+(* The build of a prepared program with [options]. *)
+let built options
+    { names; mono; sendable; messages; services; message_limit; classes; expansion; accepted } =
   let written = lazy (source options names mono messages accepted) in
   let coded =
     match options.closures with
@@ -610,10 +630,14 @@ let caught run =
   | exception Internal_error.Stop { span = None; what } ->
       Error (Internal what)
 
-let program options ~path text =
-  caught (fun () -> compiled options ~typed:typed_program ~class_names:[] ~services:[] ~entries:[ entry ]
-        ~message_limit:(Manifest.message_limit None)
-        ~classes:(fun _ _ _ -> []) ~path text)
+let prepare_program ~path text =
+  prepare_from ~typed:typed_program ~class_names:[] ~services:[] ~entries:[ entry ]
+    ~message_limit:(Manifest.message_limit None)
+    ~classes:(fun _ _ _ -> []) ~path text
+
+let program options ~path text = caught (fun () -> built options (prepare_program ~path text))
+let prepared ~path text = caught (fun () -> prepare_program ~path text)
+let build options prepared = caught (fun () -> built options prepared)
 
 (* The mailbox of the class at the position [entry]: the descriptor of its
    messages, and the ring that the manifest states, which holds the largest
@@ -685,11 +709,10 @@ let app options ~(manifest : Manifest.t) ~path text =
       (List.filter_map service_of manifest.classes)
   in
   caught (fun () ->
-      compiled options ~typed:(typed_app manifest.classes)
-        ~class_names:(List.map (fun (stated : Manifest.process_class) -> stated.name) manifest.classes)
-        ~services ~entries
-        ~message_limit
-        ~classes ~path text)
+      built options
+        (prepare_from ~typed:(typed_app manifest.classes)
+           ~class_names:(List.map (fun (stated : Manifest.process_class) -> stated.name) manifest.classes)
+           ~services ~entries ~message_limit ~classes ~path text))
 
 let gives_code t = t.gives_code
 let instances t = t.instances

@@ -1,7 +1,7 @@
 (* The differential test of the compiler (the evaluator is the
    oracle for the compiler): each program of the generator (Program_gen), floats
    drawn too, and each of the written float programs below runs on the reference
-   evaluator, which applies [main ()], and is compiled by [Driver.program] and
+   evaluator, which applies [main ()], and is compiled by [Driver.build] and
    run by the differential test runner of the runtime's host tests
    (runtime/test/differential_runner.c), which runs it under every strategy and
    schedule of the VM and checks the VM against itself.  The two answers must
@@ -22,10 +22,10 @@
      generator's needs, so it counts as no verdict, under the share
      below;
    - a fault of the evaluator in a top-level value: the build refuses such
-     a program, so [Driver.program] must refuse it;
+     a program, so [Driver.prepared] must refuse it;
    - the evaluator stopping at a region's object used after its block or
      stored where it outlives it: the locality check refuses such a
-     program, so [Driver.program] must not compile it.
+     program, so [Driver.prepared] must refuse it.
 
    Each program is compiled under each off switch too (a switch tested
    as a chain, its blocks in SSA order, each loop's test above the loop,
@@ -63,8 +63,16 @@
    deterministic; the runner's seeded build, whose strategies disagree by
    construction, is run once to see the runner catch it.
 
-     differential.exe RUNNER SEEDED_RUNNER NAN_SEEDED_RUNNER START_ONLY_RUNNER
-       VECTORS MATH_VECTORS BIT_VECTORS TELEMETRY WORK_DIR [COUNT]
+   The run is divided into jobs that need nothing of each other: a group of
+   written programs or of pinned counts, or a range of the generated programs.
+   Each is run by a worker, this program with [--job], and the reports are
+   printed in one order, whatever order the workers end in.  A job that fails
+   is named and the others still run; a worker that crashes, passes its
+   deadline or ends before its report does is a failure too.
+
+     differential.exe [--workers N | --job NAME] RUNNER SEEDED_RUNNER
+       NAN_SEEDED_RUNNER START_ONLY_RUNNER VECTORS MATH_VECTORS
+       SHORTEST_VECTORS BIT_VECTORS TELEMETRY WORK_DIR [COUNT]
 
    Run by [make check-differential], which builds the runners. *)
 
@@ -672,53 +680,41 @@ let main_result (generated : Program_gen.t) =
   | Some ty -> ty
   | None -> failwith "a generated program without main"
 
-(* The programs run a second time, with every switch a chain. *)
-let chain_runs = ref 0
+(* What the run counts, each count by the words the report gives it, or by
+   its kind after one of the prefixes below: a job's worker hands its counts
+   over with its report, and the counts of all jobs add up. *)
+let tallies : (string, int) Hashtbl.t = Hashtbl.create 64
 
-(* The programs run again with their blocks in SSA order. *)
-let ssa_order_runs = ref 0
+let tally ?(by = 1) key =
+  Hashtbl.replace tallies key (by + Option.value ~default:0 (Hashtbl.find_opt tallies key))
 
-(* The programs run again with every loop's test above the loop. *)
-let chained_runs = ref 0
+let tallied () = List.sort compare (List.of_seq (Hashtbl.to_seq tallies))
 
-(* The programs run again with every function emitted, and the duplicate
-   function bytes they hold: zero for each merged build, and the sum over
-   the builds with merging off, what merging saves in code. *)
-let unmerged_runs = ref 0
+(* The programs run again under another build, by what the build does. *)
+let run_again = "run again "
 
-let unmerged_duplicate_bytes = ref 0
+(* The generated programs of each verdict, and those of each kind of
+   [code_kinds]. *)
+let agreed = "agreed: "
 
-let unraised_runs = ref 0
+let no_verdict = "no verdict: "
 
-(* The programs run again with every call through a value left one. *)
-let indirect_runs = ref 0
+let programs_with_code = "with code: "
 
-(* The programs run again with every switch kept as SSA construction built it. *)
-let unfolded_runs = ref 0
-let unshared_runs = ref 0
+(* What the builds that emit every function hold and merged builds do not:
+   what merging saves in code. *)
+let duplicate_bytes = "duplicate function bytes with merging off, 0 with it on"
 
 (* Figures of inlining far over its own, so that one more build of each
    program holds copies of most callees that may be copied: what a program
    means must not depend on the figures. *)
 let generous : Inlining.figures = { small = 100; spread = 400 }
 
-(* The programs run again with every move of slot assignment kept. *)
-let uncoalesced_runs = ref 0
-
-(* The programs run again with every field loaded at its match. *)
-let unsunk_runs = ref 0
-
-(* The programs run again with no loop turned. *)
-let unturned_runs = ref 0
-
-(* The programs run again with the work kept that ranges show needless. *)
-let unranged_runs = ref 0
-
-(* The programs run again under a build of [others_of]. *)
-let other_runs = ref 0
+(* What [run_again] calls the builds of [others_of]. *)
+let other_builds = "under several choices at once, or with most functions copied"
 
 (* The builds, run again or not, of a program with functions as code. *)
-let builds_giving_code = ref 0
+let builds_giving_code = "builds with functions as code"
 
 (* Whether [inner] lies in [outer], a span of the same file. *)
 let within (outer : Span.t) (inner : Span.t) =
@@ -808,9 +804,6 @@ let code_kinds compiled mono =
       ("fell back from code", given <> [] && not (Driver.gives_code compiled));
     ]
 
-(* The programs of each of those kinds. *)
-let programs_with_code = Hashtbl.create 16
-
 (* The fewest programs of each kind in a hundred generated: about half of
    what the generator gives, so a change that stops it reaching one fails here.
    The generator chooses no fallback, which comes seldom. *)
@@ -829,11 +822,38 @@ let least_programs_with_code =
   ]
 
 let count_code compiled mono =
-  List.iter
-    (fun kind ->
-      Hashtbl.replace programs_with_code kind
-        (1 + Option.value ~default:0 (Hashtbl.find_opt programs_with_code kind)))
-    (code_kinds compiled mono)
+  List.iter (fun kind -> tally (programs_with_code ^ kind)) (code_kinds compiled mono)
+
+let emit_every = { Driver.chosen with merging = Emit_every }
+
+(* The off switches, each alone: every switch a chain, the blocks in SSA
+   order, each loop's test above it, every function emitted, every full
+   application of a function that builds a closure two calls, every call
+   through a value left a call through it, every switch on a known constant
+   or a negated comparison kept unfolded, every value moved to where it is
+   used, each rule of a match making its own loads and content checks of bit
+   patterns, every field loaded at its match, every loop's test where the
+   loop has it, and no range of an integer used.
+   An off switch does more work at run time, so its build can stop at a
+   limit the chosen build did not reach; a program the chosen build gives a
+   verdict on then gives none, counted under the off switch's name and
+   bounded with the rest by the share, rather than passing unseen or failing
+   the run. *)
+let off_switches : (string * Driver.options) list =
+  [
+    ("with every switch a chain", { Driver.chosen with search = Compare_chain });
+    ("with the blocks in SSA order", { Driver.chosen with order = Ssa_order });
+    ("with each loop's test above it", { Driver.chosen with order = Chained });
+    ("with every function emitted", emit_every);
+    ("with the arity of every function kept", { Driver.chosen with arity = Keep_arity });
+    ("with the calls through a value kept", { Driver.chosen with value_calls = Known_names });
+    ("with every switch kept unfolded", { Driver.chosen with switches = Keep_switches });
+    ("with every move of slot assignment kept", { Driver.chosen with coalescing = Keep_moves });
+    ("with no bit test shared", { Driver.chosen with bit_tests = Each_rule });
+    ("with every field loaded at its match", { Driver.chosen with field_loads = Keep_loads });
+    ("with no loop turned", { Driver.chosen with loop_tests = Keep_tests });
+    ("with no range of an integer used", { Driver.chosen with ranges = Ignore_ranges });
+  ]
 
 (* The builds beside the chosen one and each off switch alone.  Each names
    whether it gives functions as code and copies functions, so it stays what
@@ -928,13 +948,13 @@ let others_of text =
 
 (* The stops of [many_copies], run again or the same as the chosen build.  Only
    that build's count, so that one fault counts once. *)
-let stops_counted = ref 0
+let stops_counted = "stops"
 
 (* Those of them with a place in a copy. *)
-let stops_in_copies = ref 0
+let stops_in_copies = "stops in a copy"
 
 (* Those of them at a construct of a [fn] given as code. *)
-let stops_in_code = ref 0
+let stops_in_code = "stops in a fn given"
 
 (* What the stop of a run of [compiled] shows, where it faulted. *)
 let stop_shown compiled = function
@@ -991,17 +1011,17 @@ let count_stop compiled (places, (_ : bool)) =
       (fun (_, (code : Mono.given_code)) -> is_fn code && within code.given_at place.span)
       (Option.fold ~none:[] ~some:codes_given (Driver.instances compiled))
   in
-  incr stops_counted;
+  tally stops_counted;
   if List.exists (fun (place : Place.t) -> Option.is_some place.entered_at) places then
-    incr stops_in_copies;
+    tally stops_in_copies;
   if Driver.gives_code compiled && List.exists in_code (List.take 1 places) then
-    incr stops_in_code
+    tally stops_in_code
 
-(* What the stop of a run of the program [text], built with [options], shows,
+(* What the stop of a run of the program [prepared], built with [options], shows,
    if it builds and stops at the fault [answer] names: a run that a limit
    stops earlier has no stop of that fault to compare. *)
-let stop_of runner answer options text =
-  match Driver.program options ~path:"generated.sml" text with
+let stop_of runner answer options prepared =
+  match Driver.build options prepared with
   | Error (Internal why) -> fail "internal error of a build compared at a stop: %s" why
   | Error (Refused _) -> None
   | Ok compiled -> (
@@ -1020,12 +1040,12 @@ type stops = {
   kept : Driver.options -> (Place.t list * bool) option;
 }
 
-(* The stops of the program [text], which the evaluator gives [answer] and
+(* The stops of the program [prepared], which the evaluator gives [answer] and
    whose run under the compiler's choices showed [shown]: nothing is built
    where that run did not fault. *)
-let stops_of runner answer ~text shown =
+let stops_of runner answer prepared shown =
   let of_build options =
-    Option.bind shown (fun _ -> stop_of runner answer options text)
+    Option.bind shown (fun _ -> stop_of runner answer options prepared)
   in
   {
     chosen = shown;
@@ -1052,10 +1072,11 @@ let compare_shown stops (options : Driver.options) stop =
           (stops.kept options)
   | None, _ | _, None -> ()
 
-(* [again runner ty answer (compiled, stops) options ~text ~what ~runs]: the
+(* [again runner ty answer prepared (compiled, stops) (what, options)]: the
    program of [compiled], whose fault, if it has one, shows [stops], is built
    with [options] and run again where anything the runner receives differs:
-   the other build, and why the rerun gave no verdict, if it gave none.
+   why the rerun gave no verdict, if it gave none.  A rerun is counted as
+   [counted], which is [what] unless given.
    A refusal of the other build fails, as an internal error does.  An off
    switch may refuse a program at a bound, a frame of 256 slots or the reach
    of a branch, that the compiler's choices just meet; the programs compared
@@ -1063,13 +1084,14 @@ let compare_shown stops (options : Driver.options) stop =
    effect verdict is taken before every switch, so an annotated program
    keeps it under each.  The stop of a fault agrees with [stops]
    (compare_shown). *)
-let again runner ty answer (compiled, stops) options ~text ~what ~runs =
-  match Driver.program options ~path:"generated.sml" text with
+let again ?counted runner ty answer prepared (compiled, stops) (what, options) =
+  match Driver.build options prepared with
   | Error (Internal why) -> fail "%s, internal error: %s" what why
   | Error (Refused _) ->
       fail "%s refused a program the compiler's choices compiled" what
   | Ok other ->
-      if Driver.gives_code other then incr builds_giving_code;
+      if Driver.gives_code other then tally builds_giving_code;
+      if options = emit_every then tally ~by:(Driver.duplicate_bytes other) duplicate_bytes;
       if options = snd many_copies then
         Option.iter (count_code other) (Driver.instances other);
       let input = runner_input other in
@@ -1078,10 +1100,10 @@ let again runner ty answer (compiled, stops) options ~text ~what ~runs =
       in
       if same_runner_input input (runner_input compiled) then begin
         count stops.chosen;
-        (other, None)
+        None
       end
       else begin
-        incr runs;
+        tally (run_again ^ Option.value counted ~default:what);
         let vm, work = run_input runner input in
         let compared () =
           let verdict = compare_answers (layouts_of ty) ty answer vm in
@@ -1094,8 +1116,8 @@ let again runner ty answer (compiled, stops) options ~text ~what ~runs =
           verdict
         in
         match compared () with
-        | Agreed _ -> (other, None)
-        | No_verdict why -> (other, Some (what ^ ": " ^ why))
+        | Agreed _ -> None
+        | No_verdict why -> Some (what ^ ": " ^ why)
         | exception Failed why -> fail "%s: %s" what why
       end
 
@@ -1109,10 +1131,16 @@ type build_refusal = Refusal_fails | Refusal_no_verdict
    locality check accept it, and every construct it uses compiles, so its
    refusal fails.  A program the evaluator stops at a region's end that
    the build compiles fails either way: the locality check missed it.  The
-   chosen build is compared with each off switch alone and with [others]. *)
+   chosen build is compared with each off switch alone and with [others].
+   No option changes how a program is checked and lowered, so that is done
+   once and every build is made of it. *)
 let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
   let oracle = oracle ~basis ty text in
-  match (oracle, Driver.program Driver.chosen ~path:"generated.sml" text) with
+  let built =
+    Result.bind (Driver.prepared ~path:"generated.sml" text) (fun prepared ->
+        Result.map (fun compiled -> (prepared, compiled)) (Driver.build Driver.chosen prepared))
+  in
+  match (oracle, built) with
   | _, Error (Internal why) -> fail "internal error of the compiler: %s" why
   | Build_fault _, Error (Refused _) -> Agreed "refused at build"
   | Build_fault why, Ok _ ->
@@ -1125,151 +1153,59 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
       | Refusal_no_verdict -> No_verdict ("not compiled: " ^ why)
       | Refusal_fails -> fail "the build refuses a generated program: %s" why)
   | Oracle_no_verdict why, Ok _ -> No_verdict why
-  | Answer answer, Ok compiled ->
+  | Answer answer, Ok (prepared, compiled) ->
       let vm, work = run_vm_working runner compiled in
       let verdict = compare_answers (layouts_of ty) ty answer vm in
       let shown = stop_shown compiled work in
-      let stops = stops_of runner answer ~text shown in
+      let stops = stops_of runner answer prepared shown in
       (match verdict with
       | Agreed _ -> compare_shown stops Driver.chosen shown
       | No_verdict _ -> ());
       let first = (compiled, stops) in
-      (* The off switches: the same program with every switch a chain,
-         with its blocks in SSA order, with each loop's test above it, with
-         every function emitted, with
-         every full application of a function that builds a closure two
-         calls, with every call through a value left a call through it,
-         with every switch on a known constant or a negated comparison
-         kept unfolded, with every value moved to where it is used,
-         with each rule of a match making its own loads and content
-         checks of bit patterns, with every field loaded at its match, and
-         with no range of an integer used.
-         An off switch does more work at run time, so its build can stop
-         at a limit the chosen build did not reach; a program the chosen
-         build gives a verdict on then gives none, counted under the off
-         switch's name and bounded with the rest by the share, rather
-         than passing unseen or failing the run. *)
-      let _, chain_stop =
-        again runner ty answer first
-          { Driver.chosen with search = Compare_chain }
-          ~text ~what:"with every switch a chain" ~runs:chain_runs
-      in
-      let _, ssa_order_stop =
-        again runner ty answer first
-          { Driver.chosen with order = Ssa_order }
-          ~text ~what:"with its blocks in SSA order" ~runs:ssa_order_runs
-      in
-      let _, chained_stop =
-        again runner ty answer first
-          { Driver.chosen with order = Chained }
-          ~text ~what:"with each loop's test above it" ~runs:chained_runs
-      in
-      let unmerged, unmerged_stop =
-        again runner ty answer first
-          { Driver.chosen with merging = Emit_every }
-          ~text ~what:"with every function emitted" ~runs:unmerged_runs
-      in
-      unmerged_duplicate_bytes :=
-        !unmerged_duplicate_bytes + Driver.duplicate_bytes unmerged;
       if Driver.duplicate_bytes compiled <> 0 then
         fail "the merged build holds %d duplicate function bytes"
           (Driver.duplicate_bytes compiled);
-      let _, unraised_stop =
-        again runner ty answer first
-          { Driver.chosen with arity = Keep_arity }
-          ~text ~what:"with the arity of every function kept"
-          ~runs:unraised_runs
-      in
-      let _, indirect_stop =
-        again runner ty answer first
-          { Driver.chosen with value_calls = Known_names }
-          ~text ~what:"with the calls through a value kept"
-          ~runs:indirect_runs
-      in
-      let _, unfolded_stop =
-        again runner ty answer first
-          { Driver.chosen with switches = Keep_switches }
-          ~text ~what:"with every switch kept unfolded"
-          ~runs:unfolded_runs
-      in
-      let _, uncoalesced_stop =
-        again runner ty answer first
-          { Driver.chosen with coalescing = Keep_moves }
-          ~text ~what:"with every move of slot assignment kept"
-          ~runs:uncoalesced_runs
-      in
-      let _, unshared_stop =
-        again runner ty answer first
-          { Driver.chosen with bit_tests = Each_rule }
-          ~text ~what:"with no bit test shared"
-          ~runs:unshared_runs
-      in
-      let _, unturned_stop =
-        again runner ty answer first
-          { Driver.chosen with loop_tests = Keep_tests }
-          ~text ~what:"with no loop turned" ~runs:unturned_runs
-      in
-      let _, unsunk_stop =
-        again runner ty answer first
-          { Driver.chosen with field_loads = Keep_loads }
-          ~text ~what:"with every field loaded at its match"
-          ~runs:unsunk_runs
-      in
-      let _, unranged_stop =
-        again runner ty answer first
-          { Driver.chosen with ranges = Ignore_ranges }
-          ~text ~what:"with no range of an integer used"
-          ~runs:unranged_runs
-      in
       let others = match others with Some others -> others | None -> others_of text in
-      let other_stops =
-        List.map
-          (fun (what, options) ->
-            snd (again runner ty answer first options ~text ~what ~runs:other_runs))
-          others
-      in
       (* The first other build that gave no verdict names the program's. *)
-      let reasons =
-        [ chain_stop; ssa_order_stop; chained_stop; unmerged_stop; unraised_stop; indirect_stop;
-          unfolded_stop; uncoalesced_stop; unshared_stop; unturned_stop; unsunk_stop;
-          unranged_stop ]
-        @ other_stops
-      in
+      let off = List.map (again runner ty answer prepared first) off_switches in
+      let other = List.map (again ~counted:other_builds runner ty answer prepared first) others in
+      let reasons = off @ other in
       (match (verdict, List.filter_map Fun.id reasons) with
        | Agreed _, why :: _ -> No_verdict why
        | (Agreed _ | No_verdict _), _ -> verdict)
 
 (* The run *)
 
-(* The programs of each verdict, by kind: the reason without its digits,
-   so that the places of one kind count as one. *)
-let agreed = Hashtbl.create 8
-
-let no_verdict = Hashtbl.create 16
-
+(* Counts a program of the verdict [table], by its kind: the reason without
+   its digits, so that the places of one kind count as one. *)
 let count table why =
   let kind = String.to_seq why |> Seq.filter (fun c -> c < '0' || c > '9') |> String.of_seq in
-  let kind = if String.length kind > 100 then String.sub kind 0 100 else kind in
-  Hashtbl.replace table kind (1 + Option.value ~default:0 (Hashtbl.find_opt table kind))
+  tally (table ^ if String.length kind > 100 then String.sub kind 0 100 else kind)
 
-let total table = Hashtbl.fold (fun _ n sum -> n + sum) table 0
+(* The kinds counted under [table], and their counts. *)
+let kinds_of table tallies =
+  List.filter_map
+    (fun (key, n) ->
+      if String.starts_with ~prefix:table key then
+        let start = String.length table in
+        Some (String.sub key start (String.length key - start), n)
+      else None)
+    tallies
 
-let print_counts table =
-  Hashtbl.to_seq table |> List.of_seq |> List.sort compare
-  |> List.iter (fun (kind, n) -> Printf.printf "  %5d  %s\n" n kind)
+let total table tallies = List.fold_left (fun sum (_, n) -> sum + n) 0 (kinds_of table tallies)
+
+let print_counts table tallies =
+  List.iter (fun (kind, n) -> Printf.printf "  %5d  %s\n" n kind) (kinds_of table tallies)
 
 (* The generated programs that use a region, those of them that agreed, and
    how many runs under an off switch they took. *)
-let region_programs_drawn = ref 0
+let region_programs_drawn = "programs with a region"
 
-let region_programs_agreed = ref 0
+let region_programs_agreed = "programs with a region that agreed"
 
-let region_program_reruns = ref 0
+let region_program_reruns = "reruns of programs with a region"
 
-let reruns () =
-  !chain_runs + !ssa_order_runs + !chained_runs + !unmerged_runs + !unraised_runs
-  + !indirect_runs + !unfolded_runs + !uncoalesced_runs
-  + !unshared_runs + !unturned_runs + !unsunk_runs + !unranged_runs + !other_runs
+let reruns () = total run_again (tallied ())
 
 (* Whether a generated program uses a region: [region] is a reserved word,
    and no name the generator writes holds it, so it is in the text exactly
@@ -1289,8 +1225,8 @@ let property runner ~basis (generated : Program_gen.t) =
   let before = reruns () in
   let counted () =
     if region then (
-      incr region_programs_drawn;
-      region_program_reruns := !region_program_reruns + reruns () - before)
+      tally region_programs_drawn;
+      tally ~by:(reruns () - before) region_program_reruns)
   in
   match
     check ~refusal:Refusal_fails runner ~basis (main_result generated) text
@@ -1298,7 +1234,7 @@ let property runner ~basis (generated : Program_gen.t) =
   | Agreed kind ->
       counted ();
       count agreed kind;
-      if region then incr region_programs_agreed;
+      if region then tally region_programs_agreed;
       true
   | No_verdict why ->
       counted ();
@@ -6161,190 +6097,303 @@ let closure_counts_hold runner =
         { built = 6; captures = [ (1, 3); (2, 3) ]; calls = 28; bounces = 0 } );
     ]
 
-let () =
-  let usage () =
-    prerr_endline
-      "usage: differential.exe RUNNER SEEDED_RUNNER NAN_SEEDED_RUNNER START_ONLY_RUNNER \
-       VECTORS MATH_VECTORS BIT_VECTORS TELEMETRY WORK_DIR [COUNT]";
-    exit 2
+(* The files a run takes, in the order of its arguments, and how many
+   programs it generates. *)
+type inputs = {
+  runner : string;
+  seeded : string;
+  seeded_nan : string;
+  start_only : string;
+  vectors_file : string;
+  math_file : string;
+  shortest_file : string;
+  bit_vectors : string;
+  telemetry : string;
+  work_dir : string;
+  count : int;
+}
+
+(* A part of the check that needs no other: [run] prints its report, and
+   raises [Failed] or exits 1 where a comparison fails. *)
+type job = { name : string; run : unit -> unit }
+
+(* The programs one job generates and compares: few enough that no job is
+   much longer than the longest group of written programs. *)
+let programs_per_job = 100
+
+let generated_prefix = "generated-programs-"
+
+(* The generated programs from the number [first] to the number [last],
+   counted from 1.  A program is what the generator draws after those before
+   it from the one seed, so the programs before [first] are drawn too, and
+   not compared: the programs are the same whatever the jobs.  Once one has
+   failed, every program that comes is a smaller one to compare. *)
+let generated_programs_agree runner ~first ~last =
+  let drawn = ref 0 in
+  let failed = ref false in
+  let compared generated =
+    if not !failed then incr drawn;
+    !drawn < first
+    ||
+    match property runner ~basis:(Basis.declarations ()) generated with
+    | holds -> holds
+    | exception failure ->
+        (* Said at once: the search for a smaller program may outlast the
+           job's deadline. *)
+        if not !failed then
+          Printf.eprintf "differential: the generated program %d differs, as drawn:\n%s\n%!" !drawn
+            (Pretty.program generated.program);
+        failed := true;
+        raise failure
   in
-  let ( (runner, seeded, seeded_nan, start_only),
-        vectors_file,
-        (math_file, shortest_file),
-        (bit_vectors, telemetry),
-        work_dir,
-        count ) =
-    match Array.to_list Sys.argv with
-    | [ _; runner; seeded; seeded_nan; start_only; vectors_file; math_file; shortest_file;
-        bit_vectors;
-        telemetry; work_dir ] ->
-        ( (runner, seeded, seeded_nan, start_only),
-          vectors_file,
-          (math_file, shortest_file),
-          (bit_vectors, telemetry),
-          work_dir,
-          default_count )
-    | [ _; runner; seeded; seeded_nan; start_only; vectors_file; math_file; shortest_file;
-        bit_vectors;
-        telemetry; work_dir; count ] -> (
-        match int_of_string_opt count with
-        | Some count when count > 0 ->
-            ( (runner, seeded, seeded_nan, start_only),
-              vectors_file,
-              (math_file, shortest_file),
-              (bit_vectors, telemetry),
-              work_dir,
-              count )
-        | _ -> usage ())
-    | _ -> usage ()
-  in
-  if not (decoder_checks ()) then (
-    prerr_endline "differential: the decoder accepts or misreads words of its checks";
-    exit 1);
-  if not (seeded_runner_bites { path = seeded; work_dir }) then (
-    prerr_endline "differential: the seeded runner's disagreeing strategies were not caught";
-    exit 1);
-  bit_programs_agree { path = runner; work_dir } ~vectors:bit_vectors ~telemetry;
-  build_programs_hold { path = runner; work_dir } ~vectors:bit_vectors;
-  string_programs_hold { path = runner; work_dir } ~shortest_file;
-  written_programs_agree { path = runner; work_dir };
-  if not (concat_root_seeds_caught { path = runner; work_dir }) then (
-    prerr_endline "differential: a concatenation's list left out of a root map was not caught";
-    exit 1);
-  if not (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_ldf seeded_field_text)
-  then (
-    prerr_endline "differential: a field load of the wrong word was not caught";
-    exit 1);
-  if
-    not
-      (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_stf
-         seeded_store_text)
-  then (
-    prerr_endline "differential: a field store of the wrong word was not caught";
-    exit 1);
-  if
-    not
-      (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_ldf
-         seeded_closure_text)
-  then (
-    prerr_endline
-      "differential: a capture loaded from the wrong word was not caught";
-    exit 1);
-  if not (closure_shape_seed_caught { path = runner; work_dir }) then (
-    prerr_endline
-      "differential: a closure shape with a field dropped was not refused";
-    exit 1);
-  if not (constant_closure_seed_refused { path = runner; work_dir }) then (
-    prerr_endline
-      "differential: a constant closure with a payload word its shape does \
-       not state was not refused by its constant rule";
-    exit 1);
-  if not (rerun_decision_bites ()) then (
-    prerr_endline
-      "differential: builds differing only in a closure shape's function or \
-       a constant byte would not both be run";
-    exit 1);
-  if not (truncated_constant_refused { path = runner; work_dir }) then (
-    prerr_endline
-      "differential: a truncated constant section was not refused by its \
-       constant rule";
-    exit 1);
-  closure_counts_hold { path = runner; work_dir };
-  copied_calls_hold { path = runner; work_dir };
-  stops_hold { path = runner; work_dir };
-  code_and_copies { path = runner; work_dir };
-  copies_meet_later_passes { path = runner; work_dir };
-  window_counts_hold { path = runner; work_dir };
-  shared_counts_hold { path = runner; work_dir };
-  parse_counts_hold { path = runner; work_dir };
-  (match
-     forged_views_hold { path = runner; work_dir } ~start_only:{ path = start_only; work_dir }
-   with
-  | () -> ()
-  | exception Failed why ->
-      prerr_endline ("differential: forged views: " ^ why);
-      exit 1);
-  block_order_counts_hold { path = runner; work_dir };
-  loop_test_counts_hold { path = runner; work_dir };
-  held_bound_counts_hold { path = runner; work_dir };
-  chain_start_counts_hold { path = runner; work_dir };
-  full_frames_compile ();
-  crowded_frames_compile ();
-  row_counts_hold { path = runner; work_dir };
-  string_counts_hold { path = runner; work_dir };
-  build_counts_hold { path = runner; work_dir };
-  size_counts_hold { path = runner; work_dir };
-  run_build_counts_hold { path = runner; work_dir };
-  concat_counts_hold { path = runner; work_dir };
-  vector_concat_counts_hold { path = runner; work_dir };
-  row_programs_hold { path = runner; work_dir };
-  float_programs_hold { path = runner; work_dir }
-    ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;
-  math_programs_hold { path = runner; work_dir } ~math_file;
-  Hashtbl.reset programs_with_code;
-  stops_counted := 0;
-  stops_in_copies := 0;
-  stops_in_code := 0;
   let test =
-    QCheck2.Test.make ~count ~name:"the VM agrees with the evaluator"
+    QCheck2.Test.make ~count:last ~name:"the VM agrees with the evaluator"
       ~print:(fun (generated : Program_gen.t) -> Pretty.program generated.program)
       QCheck2.Gen.(
         let* objects = bool in
         Program_gen.generate ~floats:true ~objects)
-      (property { path = runner; work_dir } ~basis:(Basis.declarations ()))
+      compared
   in
   match QCheck2.Test.check_exn ~rand:(Random.State.make [| seed |]) test with
   | exception QCheck2.Test.Test_fail (_, reports) ->
-      List.iter prerr_endline reports;
-      exit 1
-  | () ->
-      let share = float_of_int (total no_verdict) /. float_of_int count in
-      Printf.printf "differential: %d programs, %d agreed:\n" count (total agreed);
-      print_counts agreed;
-      Printf.printf "%d without a verdict (%.1f%%, at most %.0f%%):\n"
-        (total no_verdict) (100. *. share) (100. *. max_no_verdict_share);
-      print_counts no_verdict;
-      Printf.printf "%d run again with every switch a chain\n" !chain_runs;
-      Printf.printf "%d run again with the blocks in SSA order\n" !ssa_order_runs;
-      Printf.printf "%d run again with each loop's test above it\n" !chained_runs;
-      Printf.printf "%d run again with every function emitted\n" !unmerged_runs;
-      Printf.printf "%d duplicate function bytes with merging off, 0 with it on\n"
-        !unmerged_duplicate_bytes;
-      Printf.printf "%d run again with the arity of every function kept\n" !unraised_runs;
-      Printf.printf "%d run again with the calls through a value kept\n" !indirect_runs;
-      Printf.printf "%d run again with every switch kept unfolded\n" !unfolded_runs;
-      Printf.printf "%d run again with every move of slot assignment kept\n" !uncoalesced_runs;
-      Printf.printf "%d run again with no bit test shared\n" !unshared_runs;
-      Printf.printf "%d run again with every field loaded at its match\n" !unsunk_runs;
-      Printf.printf "%d run again with no loop turned\n" !unturned_runs;
-      Printf.printf "%d run again with no range of an integer used\n" !unranged_runs;
-      Printf.printf "%d run again under several choices at once, or with most functions copied\n"
-        !other_runs;
-      Printf.printf "%d builds with functions as code\n" !builds_giving_code;
-      if !builds_giving_code = 0 then (
-        prerr_endline "differential: no program was built with functions as code";
-        exit 1);
-      Printf.printf "Of the generated programs, %s:\n" (fst many_copies);
-      print_counts programs_with_code;
-      Printf.printf "%d stops of theirs, %d of them in a copy and %d in a fn given\n"
-        !stops_counted !stops_in_copies !stops_in_code;
-      let require what found least =
-        if found < least then (
-          Printf.eprintf "differential: too few %s: %d of %d programs\n" what
-            found count;
+      fail "the generated program %d of the seed %d differs:\n%s" !drawn seed
+        (String.concat "\n" reports)
+  | () -> ()
+
+(* Each seeded fault, and whether the check catches it. *)
+let seeded_faults_caught runner ~seeded =
+  List.iter
+    (fun (what, caught) -> if not (caught ()) then fail "%s" what)
+    [
+      ("the decoder accepts or misreads words of its checks", decoder_checks);
+      ( "the seeded runner's disagreeing strategies were not caught",
+        fun () -> seeded_runner_bites seeded );
+      ( "a concatenation's list left out of a root map was not caught",
+        fun () -> concat_root_seeds_caught runner );
+      ( "a field load of the wrong word was not caught",
+        fun () -> field_seed_caught runner ~opcode:Opcode_ldf seeded_field_text );
+      ( "a field store of the wrong word was not caught",
+        fun () -> field_seed_caught runner ~opcode:Opcode_stf seeded_store_text );
+      ( "a capture loaded from the wrong word was not caught",
+        fun () -> field_seed_caught runner ~opcode:Opcode_ldf seeded_closure_text );
+      ( "a closure shape with a field dropped was not refused",
+        fun () -> closure_shape_seed_caught runner );
+      ( "a constant closure with a payload word its shape does not state was not refused by its \
+         constant rule",
+        fun () -> constant_closure_seed_refused runner );
+      ( "builds differing only in a closure shape's function or a constant byte would not both be \
+         run",
+        rerun_decision_bites );
+      ( "a truncated constant section was not refused by its constant rule",
+        fun () -> truncated_constant_refused runner );
+    ]
+
+(* The whole check, in the order of its report. *)
+let jobs (inputs : inputs) =
+  let runner_of path = { path; work_dir = inputs.work_dir } in
+  let runner = runner_of inputs.runner in
+  let written =
+    [
+      ( "seeded-faults",
+        fun () -> seeded_faults_caught runner ~seeded:(runner_of inputs.seeded) );
+      ( "bit-programs",
+        fun () ->
+          bit_programs_agree runner ~vectors:inputs.bit_vectors ~telemetry:inputs.telemetry );
+      ("build-programs", fun () -> build_programs_hold runner ~vectors:inputs.bit_vectors);
+      ("string-programs", fun () -> string_programs_hold runner ~shortest_file:inputs.shortest_file);
+      ("written-programs", fun () -> written_programs_agree runner);
+      ("closure-counts", fun () -> closure_counts_hold runner);
+      ("copied-calls", fun () -> copied_calls_hold runner);
+      ("stops", fun () -> stops_hold runner);
+      ("code-and-copies", fun () -> code_and_copies runner);
+      ("copies-and-later-passes", fun () -> copies_meet_later_passes runner);
+      ("window-counts", fun () -> window_counts_hold runner);
+      ("shared-counts", fun () -> shared_counts_hold runner);
+      ("parse-counts", fun () -> parse_counts_hold runner);
+      ( "forged-views",
+        fun () -> forged_views_hold runner ~start_only:(runner_of inputs.start_only) );
+      ("block-order-counts", fun () -> block_order_counts_hold runner);
+      ("loop-test-counts", fun () -> loop_test_counts_hold runner);
+      ("held-bound-counts", fun () -> held_bound_counts_hold runner);
+      ("chain-start-counts", fun () -> chain_start_counts_hold runner);
+      ( "full-and-crowded-frames",
+        fun () ->
+          full_frames_compile ();
+          crowded_frames_compile () );
+      ("row-counts", fun () -> row_counts_hold runner);
+      ("string-counts", fun () -> string_counts_hold runner);
+      ("build-counts", fun () -> build_counts_hold runner);
+      ("size-counts", fun () -> size_counts_hold runner);
+      ("run-build-counts", fun () -> run_build_counts_hold runner);
+      ("concat-counts", fun () -> concat_counts_hold runner);
+      ("vector-concat-counts", fun () -> vector_concat_counts_hold runner);
+      ("row-programs", fun () -> row_programs_hold runner);
+      ( "float-programs",
+        fun () ->
+          float_programs_hold runner ~seeded_nan:(runner_of inputs.seeded_nan)
+            ~vectors_file:inputs.vectors_file );
+      ("math-programs", fun () -> math_programs_hold runner ~math_file:inputs.math_file);
+    ]
+  in
+  let generated =
+    List.init
+      ((inputs.count + programs_per_job - 1) / programs_per_job)
+      (fun i ->
+        let first = (i * programs_per_job) + 1 in
+        let last = min inputs.count (first + programs_per_job - 1) in
+        ( Printf.sprintf "%s%d-to-%d" generated_prefix first last,
+          fun () -> generated_programs_agree runner ~first ~last ))
+  in
+  List.map (fun (name, run) -> { name; run }) (written @ generated)
+
+(* What the counts say of the whole run: [everywhere] those of every job,
+   [generated] those of the generated programs.  Exits 1 where they are not
+   what the check needs. *)
+let print_totals ~count everywhere generated =
+  let found key = Option.value ~default:0 (List.assoc_opt key generated) in
+  let found_everywhere key = Option.value ~default:0 (List.assoc_opt key everywhere) in
+  let judged = total agreed generated + total no_verdict generated in
+  if judged <> count then (
+    Printf.eprintf "differential: %d of %d generated programs were judged\n" judged count;
+    exit 1);
+  let share = float_of_int (total no_verdict generated) /. float_of_int count in
+  Printf.printf "differential: %d programs, %d agreed:\n" count (total agreed generated);
+  print_counts agreed generated;
+  Printf.printf "%d without a verdict (%.1f%%, at most %.0f%%):\n" (total no_verdict generated)
+    (100. *. share) (100. *. max_no_verdict_share);
+  print_counts no_verdict generated;
+  List.iter
+    (fun (what, options) ->
+      Printf.printf "%d %s%s\n" (found_everywhere (run_again ^ what)) run_again what;
+      if options = emit_every then
+        Printf.printf "%d %s\n" (found_everywhere duplicate_bytes) duplicate_bytes)
+    off_switches;
+  Printf.printf "%d %s%s\n" (found_everywhere (run_again ^ other_builds)) run_again other_builds;
+  Printf.printf "%d %s\n" (found_everywhere builds_giving_code) builds_giving_code;
+  if found_everywhere builds_giving_code = 0 then (
+    prerr_endline "differential: no program was built with functions as code";
+    exit 1);
+  Printf.printf "Of the generated programs, %s:\n" (fst many_copies);
+  print_counts programs_with_code generated;
+  Printf.printf "%d stops of theirs, %d of them in a copy and %d in a fn given\n"
+    (found stops_counted) (found stops_in_copies) (found stops_in_code);
+  let require what found least =
+    if found < least then (
+      Printf.eprintf "differential: too few %s: %d of %d programs\n" what found count;
+      exit 1)
+  in
+  let of_count per_cent = int_of_float (per_cent *. float_of_int count /. 100.) in
+  require "stops in a fn given as code" (found stops_in_code) (of_count 1.);
+  List.iter
+    (fun (kind, least) ->
+      require ("programs that " ^ kind) (found (programs_with_code ^ kind)) (of_count least))
+    least_programs_with_code;
+  Printf.printf "%d use a region, %d of them agreed, run again %d times\n"
+    (found region_programs_drawn) (found region_programs_agreed) (found region_program_reruns);
+  if share > max_no_verdict_share then (
+    prerr_endline "differential: too many programs without a verdict";
+    exit 1)
+
+(* The wall-clock time one job may take: a job that hangs is killed then.
+   The longest takes about two minutes on a host with as much other work as
+   it has cores; the limit is about fifteen times that. *)
+let deadline_seconds = 1_800.
+
+(* The most a job may write, far above any report. *)
+let output_limit = 1 lsl 20
+
+(* Runs the job [name] here, as a worker does: its report, closed by its
+   counts. *)
+let run_job inputs name =
+  match List.find_opt (fun job -> job.name = name) (jobs inputs) with
+  | None ->
+      Printf.eprintf "differential: no job is named %s\n" name;
+      exit 2
+  | Some { run; _ } -> (
+      match run () with
+      | () -> print_string (Jobs.closing ~name (tallied ()))
+      | exception Failed why ->
+          prerr_endline ("differential: " ^ why);
           exit 1)
-      in
-      let of_count per_cent = int_of_float (per_cent *. float_of_int count /. 100.) in
-      require "stops in a fn given as code" !stops_in_code (of_count 1.);
-      List.iter
-        (fun (kind, least) ->
-          let programs = Hashtbl.find_opt programs_with_code kind in
-          require ("programs that " ^ kind)
-            (Option.value ~default:0 programs)
-            (of_count least))
-        least_programs_with_code;
-      Printf.printf "%d use a region, %d of them agreed, run again %d times\n"
-        !region_programs_drawn !region_programs_agreed !region_program_reruns;
-      if share > max_no_verdict_share then (
-        prerr_endline "differential: too many programs without a verdict";
-        exit 1)
+
+(* Runs every job in a process of its own, [workers] at a time, each in its
+   own directory under the run's, and prints their reports in the order of
+   the jobs.  A job that fails does not stop the others; the first failure
+   of the report is the first difference of the check. *)
+let run_all (inputs : inputs) ~workers =
+  let directory name = Filename.concat inputs.work_dir name in
+  let jobs = jobs inputs in
+  List.iter
+    (fun { name; _ } ->
+      if not (Sys.file_exists (directory name)) then Sys.mkdir (directory name) 0o755)
+    jobs;
+  let arguments name =
+    [ "--job"; name; inputs.runner; inputs.seeded; inputs.seeded_nan; inputs.start_only;
+      inputs.vectors_file; inputs.math_file; inputs.shortest_file; inputs.bit_vectors;
+      inputs.telemetry; directory name; string_of_int inputs.count ]
+  in
+  let results =
+    Jobs.map_at_once ~at_once:workers
+      (fun { name; _ } ->
+        ( name,
+          Jobs.read ~name
+            (Spawn.run ~program:Sys.executable_name ~arguments:(arguments name) ~environment:[]
+               ~output_limit ~seconds:deadline_seconds) ))
+      jobs
+  in
+  let failed =
+    List.filter_map
+      (fun (name, result) ->
+        match result with
+        | Ok (report : Jobs.report) ->
+            print_string report.text;
+            None
+        | Error (why, output) ->
+            Printf.printf "%s%!" output;
+            Printf.eprintf "differential: the job %s %s\n%!" name why;
+            Some name)
+      results
+  in
+  if failed <> [] then (
+    Printf.eprintf "differential: %d of %d jobs failed: %s\n" (List.length failed)
+      (List.length jobs) (String.concat " " failed);
+    exit 1);
+  let counts_of select =
+    Jobs.sum
+      (List.filter_map
+         (fun (name, result) -> if select name then Result.to_option result else None)
+         results)
+  in
+  print_totals ~count:inputs.count
+    (counts_of (fun _ -> true))
+    (counts_of (String.starts_with ~prefix:generated_prefix))
+
+let () =
+  let usage () =
+    prerr_endline
+      "usage: differential.exe [--workers N | --job NAME] RUNNER SEEDED_RUNNER \
+       NAN_SEEDED_RUNNER START_ONLY_RUNNER VECTORS MATH_VECTORS SHORTEST_VECTORS BIT_VECTORS \
+       TELEMETRY WORK_DIR [COUNT]";
+    exit 2
+  in
+  let positive text =
+    match int_of_string_opt text with
+    | Some n when n > 0 -> n
+    | Some _ | None -> usage ()
+  in
+  let inputs = function
+    | runner :: seeded :: seeded_nan :: start_only :: vectors_file :: math_file :: shortest_file
+      :: bit_vectors :: telemetry :: work_dir :: rest ->
+        let count =
+          match rest with [] -> default_count | [ count ] -> positive count | _ :: _ -> usage ()
+        in
+        { runner; seeded; seeded_nan; start_only; vectors_file; math_file; shortest_file;
+          bit_vectors; telemetry; work_dir; count }
+    | _ -> usage ()
+  in
+  match List.tl (Array.to_list Sys.argv) with
+  | "--job" :: name :: files -> run_job (inputs files) name
+  | "--workers" :: workers :: files -> run_all (inputs files) ~workers:(positive workers)
+  | files ->
+      run_all (inputs files)
+        ~workers:(Jobs.default_workers ~cores:(Domain.recommended_domain_count ()))

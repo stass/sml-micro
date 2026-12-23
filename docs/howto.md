@@ -121,7 +121,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `ranges` + `field_loads` + `coalescing` + `bit_tests` + `closures` + `branches` + `additions` + `calls`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Ignore_ranges`, `Keep_loads`, `Keep_moves`, `Each_rule`, `Keep_closures` (`Give_code`, the choice, compiles the program w/ functions as code, made after the program as written passed every check: `first_build`, `with_functions_as_code`; `Driver.gives_code t` = that one was compiled; the listing's last part = its instances, + the refusal where it was given up), `Compare_then_branch`, `Load_constant`, `Keep_calls`; a program refused in or after match compilation is built again down one list, `simpler_builds`: as written w/ every call kept (no code given, no copies, one step), then w/o `branches` + `additions`, then w/o shared `bit_tests`; `first_accepted` runs it (an app's `stack_bytes` is held inside: `classes`); all refused = the refusal of the first as written; combinator expansion has none: part of the core program)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text`; many builds of one program: `Driver.prepared`, then `Driver.build options` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `ranges` + `field_loads` + `coalescing` + `bit_tests` + `closures` + `branches` + `additions` + `calls`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Ignore_ranges`, `Keep_loads`, `Keep_moves`, `Each_rule`, `Keep_closures` (`Give_code`, the choice, compiles the program w/ functions as code, made after the program as written passed every check: `first_build`, `with_functions_as_code`; `Driver.gives_code t` = that one was compiled; the listing's last part = its instances, + the refusal where it was given up), `Compare_then_branch`, `Load_constant`, `Keep_calls`; a program refused in or after match compilation is built again down one list, `simpler_builds`: as written w/ every call kept (no code given, no copies, one step), then w/o `branches` + `additions`, then w/o shared `bit_tests`; `first_accepted` runs it (an app's `stack_bytes` is held inside: `classes`); all refused = the refusal of the first as written; combinator expansion has none: part of the core program)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -255,8 +255,18 @@ each test's comment names its seed).
   `_seeded_start_only` (archive `smlmicro_window_seed_start_only`,
   `SMLM_STEPS_SEED_START_ONLY`) must give each view w/ `starts_inside` a value.
   Only lengths forged (tracker `forged_view_offsets`). Ad hoc:
-  `differential.exe RUNNER SEEDED NAN_SEEDED START_ONLY VECTORS
-  MATH_VECTORS BIT_VECTORS TELEMETRY DIR [COUNT]`.
+  `differential.exe [--workers N | --job NAME] RUNNER SEEDED NAN_SEEDED START_ONLY VECTORS
+  MATH_VECTORS SHORTEST_VECTORS BIT_VECTORS TELEMETRY DIR [COUNT]`.
+  Run in jobs (`jobs` in `differential.ml`: one per group of written programs, per
+  pinned count, + one per 100 generated programs), each a worker process
+  (`--job NAME`, own dir `DIR/NAME`, deadline `deadline_seconds`), `--workers` at a time (make:
+  `DIFFERENTIAL_WORKERS=`; default a quarter of the cores, 1 to 8); reports printed in job order,
+  counts summed (`Jobs`, `test/jobs.ml`: thread map, worker's closing lines; also
+  used by `Smlnj_oracle`). A failed job is named, the others still run, so a pinned
+  count that is off hides no result. New group = one line in `jobs`. One group alone: `--job closure-counts`.
+  Counts = `tally KEY`, never a global ref (lost between workers). `check` prepares a program
+  once (`Driver.prepared`) and makes every build of it (`Driver.build`): the front end +
+  instantiation are most of a build. The runners link `smlm_test_base`, not `smlm_unit`, so they build w/o the vectors.
   SML/NJ oracle, level 1 (M4.14a-b, design 18): `test/smlnj_oracle.ml`
   (public bindings from `Infer.program`'s env minus `Initial`'s;
   classification check; `Primitive` structure written from

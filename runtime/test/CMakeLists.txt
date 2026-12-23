@@ -167,20 +167,28 @@ foreach(seed_expect IN ITEMS "start_bytes_as_words|missing-braces"
 	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 endforeach()
 
-# What every test may use, naming no dispatch strategy: the test runner,
-# the access to the vectors, and instr.h, the reader of admitted
-# instructions.  It calls the runtime but links no runtime archive, so each
+# What every test may use, naming no dispatch strategy: smlm_test_base, the
+# test runner and instr.h, the reader of admitted instructions; and
+# smlm_unit, which is that and the access to the vectors.  A program that
+# reads no vector links the first, and is built without generating them.  It
+# calls the runtime but links no runtime archive, so each
 # executable links the one it runs against, after smlm_unit (GNU ld reads
 # archives in order).
-add_library(smlm_unit STATIC unit.c vectors.c instr.c memory.c)
-target_include_directories(smlm_unit PRIVATE ${PROJECT_SOURCE_DIR}/src
-    ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(smlm_unit PRIVATE smlm_tables smlm_vectors)
+add_library(smlm_test_base_objects OBJECT unit.c instr.c memory.c)
+add_library(smlm_test_base STATIC $<TARGET_OBJECTS:smlm_test_base_objects>)
+add_library(smlm_unit STATIC vectors.c
+    $<TARGET_OBJECTS:smlm_test_base_objects>)
+foreach(library IN ITEMS smlm_test_base_objects smlm_unit)
+	target_include_directories(${library} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${library} PRIVATE smlm_tables)
+endforeach()
+target_link_libraries(smlm_unit PRIVATE smlm_vectors)
 # What the interpreter's tests and the fuzz target share, naming the
 # strategies: support.h, and the runner of a suite under each (strategies.h).
 add_library(smlm_support STATIC support.c strategies.c)
 target_include_directories(smlm_support PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(smlm_support PRIVATE smlm_unit smlmicro_counting
+target_link_libraries(smlm_support PRIVATE smlm_test_base smlmicro_counting
     smlm_tables)
 
 # The admission vectors (smlm_admission_vectors.h): every program and image
@@ -848,7 +856,7 @@ foreach(runner IN ITEMS differential_runner differential_runner_seeded)
 	add_executable(${runner} differential_runner.c runner_start.c shadow.c)
 	target_include_directories(${runner} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${runner} PRIVATE smlm_section_file smlm_support
-	    smlm_unit smlmicro_counting smlm_tables)
+	    smlm_test_base smlmicro_counting smlm_tables)
 	target_compile_definitions(${runner} PRIVATE SMLM_EVERY_DISPATCH)
 endforeach()
 target_compile_definitions(differential_runner_seeded PRIVATE
@@ -901,7 +909,7 @@ add_executable(differential_runner_seeded_nan differential_runner.c
 target_include_directories(differential_runner_seeded_nan PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(differential_runner_seeded_nan PRIVATE
-    smlm_section_file smlm_unit smlmicro_seed_nan_test smlm_tables)
+    smlm_section_file smlm_test_base smlmicro_seed_nan_test smlm_tables)
 target_compile_definitions(differential_runner_seeded_nan PRIVATE
     SMLM_EVERY_DISPATCH)
 # Its window-seeded build runs the runtime whose window load tests only that
@@ -913,7 +921,8 @@ add_executable(differential_runner_seeded_start_only differential_runner.c
 target_include_directories(differential_runner_seeded_start_only PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(differential_runner_seeded_start_only PRIVATE
-    smlm_section_file smlm_unit smlmicro_window_seed_start_only smlm_tables)
+    smlm_section_file smlm_test_base smlmicro_window_seed_start_only
+    smlm_tables)
 target_compile_definitions(differential_runner_seeded_start_only PRIVATE
     SMLM_EVERY_DISPATCH)
 

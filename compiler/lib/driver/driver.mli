@@ -113,6 +113,20 @@ val chosen : options
     same bytes. *)
 val program : options -> path:string -> string -> (t, refusal) result
 
+(** A program that [program] would compile, with everything done that no
+    option changes: checked, instantiated and lowered. *)
+type prepared
+
+(** [prepared ~path text] is the program [text] spells, prepared to be built,
+    or its refusal, which every build of it would give. *)
+val prepared : path:string -> string -> (prepared, refusal) result
+
+(** [build options prepared] is [program options] of the program [prepared]
+    was made of: the same image, to the byte, or the same refusal, whatever
+    was built of it before.  Only the numbers that a listing gives names
+    count on through the builds made before. *)
+val build : options -> prepared -> (t, refusal) result
+
 (** [app options ~manifest ~path text] is [program] with the entries of the
     manifest's classes as its entries, a function that several classes name
     compiled once, and, in its image, those process classes in the

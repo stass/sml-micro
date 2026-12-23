@@ -71,7 +71,8 @@ help:
 	@echo '                           benchmark program,'
 	@echo '                           end-to-end for smlmc build with smlm-verify,'
 	@echo '                           differential for compiled programs against'
-	@echo '                           the evaluator, smlnj for the Basis against'
+	@echo '                           the evaluator, DIFFERENTIAL_WORKERS='
+	@echo '                           processes at a time, smlnj for the Basis against'
 	@echo '                           SML/NJ, which needs sml in PATH or SML=,'
 	@echo '                           cbmc for the bounded checks of the runtime,'
 	@echo '                           which need cbmc in PATH or CBMC=,'
@@ -277,6 +278,9 @@ check-end-to-end: stage-smlmc
 # must catch too.  Then the apps of several processes that send each other
 # messages (compiler/test/app_differential.ml), compared under the schedule
 # that the app runners (runtime/test/app_runner.c) took.
+# The comparison runs in jobs, one worker process each, as many at a time as
+# DIFFERENTIAL_WORKERS says: unset, a quarter of the host's cores and at most
+# eight, since a gate runs other checks beside it.
 check-differential:
 	mkdir -p '$(abspath $(BUILD))/differential'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
@@ -291,6 +295,7 @@ check-differential:
 	'$(abspath $(BUILD))/compiler/default/compiler/test/app_differential.exe' \
 	    '$(abspath $(BUILD))/runtime/plain/test' runtime/test/apps '$(abspath $(BUILD))/differential'
 	'$(abspath $(BUILD))/compiler/default/compiler/test/differential.exe' \
+	    $(if $(DIFFERENTIAL_WORKERS),--workers '$(DIFFERENTIAL_WORKERS)') \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded_nan' \

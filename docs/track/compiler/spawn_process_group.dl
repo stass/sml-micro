@@ -7,7 +7,9 @@ item(id: :spawn_process_group, title: "Spawn kills only the program it started, 
     Timed_out, and that process is never killed. posix_spawnp, under create_process_env, runs an
     executable file with no #! line through /bin/sh (verified on macOS with a stand-in
     smlm-verify). Descriptors smlmc itself inherited without close-on-exec (a make jobserver)
-    reach the child. smlm-verify starts nothing, so no consumer breaks today. Options: fork +
+    reach the child. smlm-verify starts nothing. The workers of compiler/test/differential.ml
+    do: one killed at its deadline leaves its runner, which its own fuel cap ends, and a
+    coordinator killed alone leaves its workers, each until its job ends. Options: fork +
     setpgid + execv in Spawn (one domain), or change the style rule; owner's call on the rule.
     """).
   tag(name: :security).
