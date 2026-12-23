@@ -1,14 +1,15 @@
-item(id: :interim_unit_entry, title: "The app's entry is a unit function until process classes name it", severity: :medium) {
+item(id: :interim_unit_entry, title: "A unit function is an entry beside the one that takes a mailbox", severity: :medium) {
   tag(name: :stopgap).
   body(text: """
     Design 8, "Monomorphization": the roots of monomorphization are the app's entry
     functions, looked up by qualified name in the environment the closed program leaves, the
-    lookup the manifest's entry of a process class gets (design 12, plan M8.3b). Until process
-    classes exist, Mono.program accepts as an entry a top-level fun of type `unit -> t` whose group
-    quantifies no variable, and the differential harness of M4.8 reads t back as the words
-    the entry frame returns. Replace with the entry type of design 12 (argument and mailbox,
-    returning unit) when M8.3e gives the entries their type; the lookup stays. A manifest names the
-    entry (Driver.app); its function is of that type too, and what it returns is dropped.
+    lookup the manifest's entry of a process class gets (design 12, plan M8.3b). An entry has
+    the type of design 12, a unit and a mailbox to unit, or `unit -> t` (Process_entry). The
+    second stays, also for a class of a manifest, because three harnesses read t back as the
+    words the entry frame returns, which is their check of a result: the differential one of
+    M4.8, compiler/test/end_to_end/apps.rb and the board suites (runtime/ports/arm-m/app_images.rb).
+    Such a class has no mailbox and no message type; a program that names its service is
+    refused. Drop the form once those programs send their result as a message (M8.6).
     `smlmc build SOURCE IMAGE` without a manifest takes `main` (Driver.entry) and writes an
     image with no process class, for the private runners.
     """).

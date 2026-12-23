@@ -90,6 +90,15 @@ type problem =
   | Float_literal_pattern
   | Equality_open
   | Undetermined_binding of { ty : Types.t; kept_application : bool }
+  | Service_type_open of { class_name : string; entry : Ast.long_name }
+  | Entry_messages of {
+      class_name : string;
+      entry : Ast.long_name;
+      found : Types.t;
+      expected : Types.t;
+      fixed_at : Span.t;
+    }
+  | Services_declared
   | Unbound_type_name
   | Type_arity of { takes : int; given : int }
   | Unbound_type_variable
@@ -319,6 +328,7 @@ let refused_text : Equality.refused -> string = function
   | On_mailbox ->
       "mailboxes, which have no comparison; compare the addresses that \
        Process.self gives"
+  | On_service -> "services, which have no comparison; a program knows each by its name"
   | On_function -> "functions, which have no comparison"
   | On_tuple -> "tuples; compare their components"
   | On_record -> "records; compare their fields"
@@ -411,7 +421,7 @@ let builtin_number : Types.builtin -> number = function
   | Integer _ -> Integer_number
   | Float _ -> Float_number
   | Bool | Char | String | List | Option | Result | Ref | Array | Vector
-  | Bytes | Bits | Pid | Mailbox ->
+  | Bytes | Bits | Pid | Mailbox | Service ->
       Not_a_number
 
 let number_of ty =
@@ -643,6 +653,22 @@ let problem_text ~here = function
         (if kept_application then
            ", or a function written `fun f x = ...`, which generalizes"
          else "")
+  | Service_type_open { class_name; entry } ->
+      Printf.sprintf
+        "the type of the messages of `Services.%s` is not fixed by this \
+         declaration, nor by the class's entry %s before it; an annotation is needed, as in `(Services.%s : t \
+         Service.service)`"
+        class_name (Process_entry.spelled entry) class_name
+  | Entry_messages { class_name; entry; found; expected; fixed_at } ->
+      let found, expected = two_types found (Process_entry.process_type ~message:expected) in
+      Printf.sprintf
+        "process class %s: its entry %s has type %s; expected %s, since \
+         `Services.%s` has the messages of this type at %s"
+        class_name (Process_entry.spelled entry) found expected class_name (Span.describe fixed_at)
+  | Services_declared ->
+      "the structure Services is the app's: it holds the service of each process \
+       class that [[process]] name in the manifest names; give the program's \
+       structure another name"
   | Unbound_type_name -> "this type name is not bound"
   | Type_arity { takes; given } ->
       Printf.sprintf

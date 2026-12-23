@@ -17,6 +17,10 @@ type outcome = Lexer_types.outcome
     comments and in string and character literals. *)
 val token : Lexing.lexbuf -> outcome
 
+(** [is_identifier text] is whether [text] is one alphanumeric identifier that
+    names what a program likes: no reserved word, no infix identifier. *)
+val is_identifier : string -> bool
+
 (** The kind of a token, such as an identifier or the reserved word
     [then]: what a syntax error keeps of the token it met.  It holds
     nothing of the token's payload, which may be text of the source. *)

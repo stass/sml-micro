@@ -111,9 +111,11 @@ let entries () =
   check "S.nope" "the entry S.nope names no value";
   check "T.start" "the entry T.start names no value";
   check "hidden" "the entry hidden names no value";
-  check "f" "the entry f does not have a type unit -> t";
+  check "f" "the entry f does not have a type unit -> t, or unit * t \
+     Process.mailbox -> unit";
   Alcotest.check Alcotest.string
-    "curried" "the entry c does not have a type unit -> t"
+    "curried" "the entry c does not have a type unit -> t, or unit * t \
+     Process.mailbox -> unit"
     (entry_refusal "fun c () (x : int) = x + 1\n" "c");
   check "p"
     "the entry p is polymorphic: an entry's fun group quantifies no type \
@@ -171,7 +173,8 @@ let entry_before_walk () =
     "after a refused walk" "the entry nope names no value"
     (entries_refusal text [ "main"; "nope" ]);
   Alcotest.(check string)
-    "first in order" "the entry f does not have a type unit -> t"
+    "first in order" "the entry f does not have a type unit -> t, or unit * t \
+     Process.mailbox -> unit"
     (entries_refusal text [ "f"; "nope" ])
 
 (* Only what an entry reaches has instances: an unused function, even one

@@ -837,7 +837,7 @@ let stamps () =
     | Ref cell -> walk (cell.contents :> Value.t)
     | Array { slots; home = _ } ->
         Array.iter (fun slot -> walk (slot : Value.global :> Value.t)) slots
-    | Integer _ | Float _ | Char _ | String _ | Region _ | Bit_string _ -> ()
+    | Integer _ | Float _ | Char _ | String _ | Service _ | Region _ | Bit_string _ -> ()
   in
   List.iter
     (fun (binding : Eval.binding) -> walk binding.value)

@@ -207,6 +207,29 @@ module Apps
             [110, 10, 120, 110].map { "returned #{format("%08x", _1)}\n" }.join, "")
     end
 
+    # Entries that take a mailbox and use none, of two message types, beside one
+    # that takes none.
+    def mailboxes_unused
+      source = File.join(@output, "mailboxes.sml")
+      File.write(source, <<~SML)
+        datatype report = Report of int | Done
+        fun count (n : int) = if n = 0 then () else count (n - 1)
+        fun sense ((), _ : report Process.mailbox) = count 100
+        structure Log = struct fun run ((), _ : (u8 * bytes) Process.mailbox) = count 200 end
+        fun main () = count 300
+      SML
+      tables = %w[sense Log.run main].each_with_index.map do |entry, at|
+        process("p#{at}", start: at + 1).sub('"main"', "\"#{entry}\"")
+      end
+      manifest = File.join(@output, "mailboxes.toml")
+      File.write(manifest, [APP, *tables].join("\n"))
+      image = built(manifest, source, "mailboxes") or return
+      check("mailboxes unused: smlm-verify", Apps.run(tool("smlm-verify"), "app", image), 0, "admitted\n", "")
+      check("mailboxes unused", Apps.run(tool("smlm"), image), 0, "", "")
+      check("mailboxes unused, collected", Apps.run(tool("test/engine_runner_collects"), image, "7", "0"), 0,
+            "returned\n" * 6, "")
+    end
+
     # Classes of several processes in both memories beside a spawned one: all
     # that start run to their ends, numbered past no empty slot, and what no
     # engine holds is not loaded.
@@ -231,6 +254,7 @@ module Apps
 
       bytes = File.binread(good)
       several_entries
+      mailboxes_unused
       several_classes
       table = Apps.class_table_at(bytes)
       large = Apps.sealed(Apps.with_u32(bytes, table + STACK_AT, 1 << 31))

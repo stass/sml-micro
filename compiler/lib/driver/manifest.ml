@@ -104,8 +104,16 @@ let digit c = c >= '0' && c <= '9'
 
 let class_name table =
   let name = text table "name" in
-  if name = "" || not (String.for_all (fun c -> letter c || digit c || c = '_' || c = '-') name) then
-    refuse "[[process]] name is not letters, digits, _ and - alone";
+  let is_constructor =
+    match Env.find Initial.environment name with
+    | Some (Constructor _) -> true
+    | Some (Value _ | Constructor_value _ | Primitive _ | Build _) | None -> false
+  in
+  if is_constructor || not (Lexer.is_identifier name) then
+    refuse
+      "[[process]] name: %s is no name that a program can give a value: letters, digits, _ and ' \
+       from a letter on, and no reserved word, operator or built-in constructor"
+      (shown name);
   name
 
 let identifier word =

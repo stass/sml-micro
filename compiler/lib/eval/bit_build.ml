@@ -69,7 +69,7 @@ let operand_bits (field : evaluated) =
   | Some (Bit_string { bits; _ }) -> bits
   | Some
       ( Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-      | Ref _ | Array _ | Vector _ | Function _ | Region _ )
+      | Ref _ | Array _ | Vector _ | Function _ | Service _ | Region _ )
   | None ->
       internal field "a run's operand is no bytes or bits"
 
@@ -78,7 +78,7 @@ let integer_operand (field : evaluated) =
   | Some (Integer n) -> n
   | Some
       ( Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
-      | Array _ | Vector _ | Function _ | Region _ | Bit_string _ )
+      | Array _ | Vector _ | Function _ | Service _ | Region _ | Bit_string _ )
   | None ->
       internal field "an integer field's operand"
 

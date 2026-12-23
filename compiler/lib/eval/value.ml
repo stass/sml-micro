@@ -16,6 +16,7 @@ type t =
   | Array of slots
   | Vector of { elements : global iarray; stamp : int; home : origin }
   | Function of { func : func; stamp : int; origin : origin }
+  | Service of { class_name : string }
   | Region of region
   | Bit_string of { bits : Bit_string.t; home : origin }
 
@@ -49,7 +50,7 @@ let youngest a b =
 
 let rec origin value =
   match value with
-  | Integer _ | Float _ | Char _ -> Global
+  | Integer _ | Float _ | Char _ | Service _ -> Global
   | String { home; _ } | Bit_string { home; _ } -> home
   | Array slots -> slots.home
   | Vector { home; _ } -> home

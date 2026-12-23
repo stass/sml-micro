@@ -58,6 +58,7 @@ type t =
           region [home] or, [Global], in the heap; the evaluator builds it
           whole, never through an array *)
   | Function of { func : func; stamp : int; origin : origin }
+  | Service of { class_name : string }  (** the name of a process class's one process *)
   | Region of region  (** a region's name, passed to a function *)
   | Bit_string of { bits : Bit_string.t; home : origin }
       (** a [bytes] or [bits] value, immutable: [home] is the region a

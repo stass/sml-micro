@@ -24,14 +24,14 @@
 (** Why an entry is refused.  An entry is the function its name names in
     the environment the program leaves, the lookup a process class's
     entry gets: a top-level [fun] whose group quantifies no
-    variable, of type [unit -> t] until process classes exist (tracker
-    [interim_unit_entry]). *)
+    variable, of type [unit * t mailbox -> unit], which a process class's is,
+    or [unit -> t] (tracker [interim_unit_entry]). *)
 type entry_refusal =
   | Entry_unbound  (** the name is bound to no value *)
   | Entry_not_function
       (** a constructor, or a value no top-level [fun] declares *)
   | Entry_polymorphic  (** its [fun] group quantifies a type variable *)
-  | Entry_not_unit_argument  (** its type is not [unit -> t] *)
+  | Entry_other_type  (** its type is neither *)
 
 (** The entry as written, its qualifiers joined by dots, and why it is
     refused. *)
@@ -393,14 +393,20 @@ val max_constant_nodes : int
 val constant :
   t -> place -> Span.t -> Types.t -> Value.t -> constant list
 
+(** What a message type was met at: a message operation, or the mailbox that the
+    entry at the position [entry] of those [program] was given takes. *)
+type met = Operation | Mailbox of { entry : int }
+
 (** A message operation in the code the entries reach: the use at [operation],
     applied or as a value, met at [sent_at], sends a message of the type
-    [sent].  An operation has one for each type its instances send. *)
+    [sent].  An operation has one for each type its instances send.  The
+    mailbox of an entry has one at the entry's name. *)
 type message = private {
   operation : Span.t;
   sent : Closed_type.t;
   sent_at : place;
   sent_from : node;
+  met : met;
 }
 
 (** The message operations, in the order the work list met them. *)

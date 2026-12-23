@@ -1114,6 +1114,18 @@ each test's comment names its seed).
   `test/test_descriptors.ml` (sharing, numbering, misuse),
   `test/test_messages.ml` (whole programs: diagnostics of the build, aliases,
   forwarders, descriptors over two builds).
+* **Entries of process classes, services** (M8.3e): `Process_entry` (lib/typing)
+  = the one lookup + shape check of an entry (`find`: `Infer.app` settles by it,
+  `Mono.program` roots by it, `Driver.entry_refusal` writes a class's refusal);
+  `Infer.app ~services` = a program that reads `Services.NAME`: one awaited
+  variable a class (`Types.fresh_awaited`, never defaulted at a close), fixed at
+  the service's first use (`note_service`), by the entry if declared before it;
+  each service is an ordinary `Value` binder, its definition the primitive
+  `Primitive.Service` before the program's items (`service_definitions`),
+  `Value.Service` in the evaluator (whoever models processes resolves it by
+  class name); a mailbox's messages reach `App_messages` as `Mono.met =
+  Mailbox`, checked, not numbered. Test: `test/test_process_classes.ml`;
+  `mailboxes_unused` in `test/end_to_end/apps.rb`.
   `Locality_facts` (lib/core; M6.5c) = the validated core program as
   spec/locality's facts (`print layout checked`: text, one flat row per
   line; the schema's relations, plain OCaml `Row`, no generator: only

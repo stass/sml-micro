@@ -437,6 +437,7 @@ Result.map added SMLMicro's result type, which SML lacks
 Result.mapErr added SMLMicro's result type, which SML lacks
 Result.toOption added SMLMicro's result type, which SML lacks
 Result.withDefault added SMLMicro's result type, which SML lacks
+Service.send added SMLMicro's processes, which SML lacks
 rev pair NJ.List.rev
 round pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.round r)))
 size pair NJ.String.size

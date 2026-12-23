@@ -29,6 +29,8 @@ let pid message = Types.constructed (Builtin Pid) [ message ]
 
 let mailbox message = Types.constructed (Builtin Mailbox) [ message ]
 
+let service message = Types.constructed (Builtin Service) [ message ]
+
 let ref_type contents = Types.constructed (Builtin Ref) [ contents ]
 
 let array_type element = Types.constructed (Builtin Array) [ element ]
@@ -92,7 +94,7 @@ let constructor_scheme (con : Constructor.t) =
         ~result:(one_variable ref_type)
   | Builtin
       ( Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits
-      | Pid | Mailbox )
+      | Pid | Mailbox | Service )
   | Declared _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
@@ -295,6 +297,12 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Process_self ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (mailbox a) (pid a)))
+  | Service_send ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a ->
+             marked_tuple
+               [ (service a, plain); (a, local) ]
+               (result unit Types.send_error, plain)))
   | Float_equal format ->
       Types.monomorphic (arrow (pair (float format) (float format)) bool)
   | Float_to_bits format ->
@@ -351,7 +359,8 @@ let environment =
    and [Buffer.buildInto].  [Buffer] also holds the writer type and
    [buildError] with its constructors, [Parse] the reason of the parse form,
    [failure], with its constructors, and [Process] the types of a process's
-   address and of its mailbox, and [sendError] with its constructors. *)
+   address and of its mailbox, and [sendError] with its constructors, and
+   [Service] the type of a service. *)
 let build_structures =
   let build name destination =
     Env.Value_name { name; entry = Build destination }
@@ -381,7 +390,8 @@ let build_structures =
       (enumeration "failure" Types.parse_failure_datatype Types.parse_failure);
     structure "Process"
       (builtin_type "pid" Pid :: builtin_type "mailbox" Mailbox
-      :: enumeration "sendError" Types.send_error_datatype Types.send_error) ]
+      :: enumeration "sendError" Types.send_error_datatype Types.send_error);
+    structure "Service" [ builtin_type "service" Service ] ]
 
 (* The structure [Primitive]: every named primitive under its name, and
    the structures of the build functions and of the reason of `parse`. *)

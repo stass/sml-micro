@@ -73,6 +73,7 @@ type named =
   | Process_receive
   | Process_receive_in
   | Process_self
+  | Service_send
   | Float_equal of Types.float_format
   | Float_to_bits of Types.float_format
   | Float_of_bits of Types.float_format
@@ -84,7 +85,10 @@ type named =
       rounding : Float_rounding.rounding;
     }
 
-type reference = Overload_reference of Overload.t | Named_reference of named
+type reference =
+  | Overload_reference of Overload.t
+  | Named_reference of named
+  | Service_reference of { class_name : string }
 
 type number =
   | Integer_number of Types.integer
@@ -116,7 +120,10 @@ type overload =
   | Negate of number
   | Absolute of number
 
-type t = Overloaded of overload | Named of named
+type t =
+  | Overloaded of overload
+  | Named of named
+  | Service of { class_name : string }
 
 (* Resolution reads the operand type of a use whose declaration has
    closed.  Typing admitted the use only at a type the overload policy
@@ -151,7 +158,7 @@ let kind ty =
       | String -> String_kind
       | Bool -> Enumeration_kind
       | Pid -> Address_kind
-      | List | Option | Result | Ref | Array | Vector | Bytes | Bits | Mailbox ->
+      | List | Option | Result | Ref | Array | Vector | Bytes | Bits | Mailbox | Service ->
           Other_kind)
   | Constructed { tycon = Datatype datatype; _ } ->
       if Types.nullary_enum datatype then Enumeration_kind else Other_kind
@@ -233,6 +240,7 @@ let resolve reference ty =
   match reference with
   | Overload_reference overload -> Overloaded (overload_at overload ty)
   | Named_reference named -> Named named
+  | Service_reference { class_name } -> Service { class_name }
 
 let operation : operator -> Infix.operation = function
   | Ring { operation = Add; _ } -> Arithmetic Add
@@ -320,7 +328,8 @@ let all =
       Bytes_put_last 2; Bytes_put_last 3; Bytes_put_last 4; Bytes_put_last 5; Bytes_put_last 6;
       Bytes_put_last 7; Bytes_put_last 8;
       Bytes_reserve; Bytes_reserve_in; Bytes_copy; Bytes_seal; Bytes_seal_in;
-      Process_send; Process_receive; Process_receive_in; Process_self ]
+      Process_send; Process_receive; Process_receive_in; Process_self;
+      Service_send ]
   @ List.concat_map
       (fun (format : Types.float_format) ->
         let other : Types.float_format =
@@ -365,7 +374,7 @@ let body_only = function
   | Float_equal _ | Float_to_bits _
   | Float_of_bits _ | Float_convert _
   | Integer_to_float _ | Float_to_integer _ | Process_send
-  | Process_receive | Process_receive_in | Process_self ->
+  | Process_receive | Process_receive_in | Process_self | Service_send ->
       false
 
 let message_type primitive ty =
@@ -390,7 +399,7 @@ let message_type primitive ty =
     | Constructed _ | Tuple _ | Variable _ | Function _ | Record _ -> unexpected ()
   in
   match primitive with
-  | Named Process_send -> Some (second_component (domain ()))
+  | Named (Process_send | Service_send) -> Some (second_component (domain ()))
   | Named (Process_receive | Process_self) -> Some (of_mailbox (domain ()))
   | Named Process_receive_in -> Some (of_mailbox (second_component (domain ())))
   | Overloaded _
@@ -410,7 +419,8 @@ let message_type primitive ty =
       | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put_u8
       | Bytes_put_char | Bytes_put_last _ | Bytes_seal | Bytes_seal_in | Float_equal _
       | Float_to_bits _ | Float_of_bits _ | Float_convert _
-      | Integer_to_float _ | Float_to_integer _ ) ->
+      | Integer_to_float _ | Float_to_integer _ )
+  | Service _ ->
       None
 
 let float_name : Types.float_format -> string = function
@@ -499,6 +509,7 @@ let name = function
   | Process_receive -> "processReceive"
   | Process_receive_in -> "processReceiveIn"
   | Process_self -> "processSelf"
+  | Service_send -> "serviceSend"
   | Float_equal format -> "equal" ^ float_name format
   | Float_to_bits format ->
       String.lowercase_ascii (float_name format) ^ "ToBits"
@@ -515,6 +526,7 @@ let name = function
 let spelling = function
   | Overloaded overload -> Overload.spelling (source overload)
   | Named named -> "Primitive." ^ name named
+  | Service { class_name } -> "Services." ^ class_name
 
 let bits_type : Types.float_format -> Types.integer = function
   | F32 -> U32

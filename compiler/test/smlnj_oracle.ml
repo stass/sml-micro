@@ -72,7 +72,7 @@ let entry_body (entry : Env.entry) =
       Some scheme.body
   | Primitive (Named_reference named) ->
       Some (Initial.primitive_scheme named).body
-  | Primitive (Overload_reference _) | Build _ -> None
+  | Primitive (Overload_reference _ | Service_reference _) | Build _ -> None
 
 let entry_type entry =
   match entry_body entry with
@@ -492,7 +492,7 @@ let primitive_value (named : Primitive.named) =
       "Shim.bodyOnly"
   | Bytes_limit -> Printf.sprintf "fn () => %d" Image.element_payload_bytes
   | Object_too_large_fault -> "Shim.objectTooLargeFault"
-  | Process_send | Process_receive | Process_receive_in | Process_self -> "Shim.processOnly"
+  | Process_send | Process_receive | Process_receive_in | Process_self | Service_send -> "Shim.processOnly"
   | Bytes_concat -> "NJ.Word8Vector.concat"
   | Bytes_concat_in -> "Shim.regionOnly"
   | Vector_from_list -> "NJ.Vector.fromList"
@@ -567,6 +567,8 @@ let rec structure_text path env =
     match b with
     | Value_name { name; entry = Primitive (Named_reference named) } ->
         Printf.sprintf "%sval %s = %s\n" indent name (primitive_value named)
+    | Value_name { entry = Primitive (Service_reference _); _ } ->
+        failwith "the SML/NJ oracle cannot write a service, which only an app has"
     | Value_name
         { entry = Build _ | Constructor _ | Constructor_value _; _ } ->
         ""
@@ -588,9 +590,10 @@ let rec structure_text path env =
                   (String.concat " | "
                      (List.map constructor_name constructors)))
         | Constructed { tycon; _ }
-          when Types.same_tycon tycon (Builtin Pid)
-               || Types.same_tycon tycon (Builtin Mailbox) ->
-            (* An address or a mailbox, which no program the oracle runs
+          when List.exists
+                 (fun builtin -> Types.same_tycon tycon (Builtin builtin))
+                 [ Pid; Mailbox; Service ] ->
+            (* An address, a mailbox or a service, which no program the oracle runs
                names. *)
             Printf.sprintf "%stype 'a %s = unit\n" indent name
         | Constructed { tycon = Datatype _ | Builtin _ | Abstract _; _ }

@@ -8,8 +8,9 @@
     [Image.least_message_limit] to [Image.greatest_message_limit].  These keys
     of a [[process]] are required:
 
-    - [name], what a refusal calls the class, no other class's: ASCII letters,
-      digits, [_] and [-];
+    - [name], what a refusal calls the class and what the program calls its
+      service, no other class's: a name that a program can
+      give a value;
     - [entry], the name of the entry function, structures before it joined by
       dots;
     - [start], the processes of the class that start with the app: 0 for a

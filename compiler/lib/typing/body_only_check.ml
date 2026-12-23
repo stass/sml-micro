@@ -76,7 +76,7 @@ and walk_exp walk path (exp : Typed_tree.exp) =
   match exp.desc with
   | Var var -> visit walk (Value_var.name var :: path) var
   | Operation (Named named) when Primitive.body_only named -> failure path named
-  | Operation (Named _ | Overloaded _) | Literal _ | Con _ -> ()
+  | Operation (Named _ | Overloaded _ | Service _) | Literal _ | Con _ -> ()
   | Tuple parts | Sequence parts | List parts -> each parts
   | Select { record; _ } -> each [ record ]
   | Record fields ->

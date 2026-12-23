@@ -419,6 +419,8 @@ let uses_of typed (bindings : Eval.binding list) =
       match binding.value with
       | Function { func = Primitive_function primitive; _ } ->
           Binder_map.add binding.var (Primitive_value primitive) found
+      | Service { class_name } ->
+          Binder_map.add binding.var (Primitive_value (Service { class_name })) found
       | Function { func = Recursive { name; supplied = []; _ }; _ }
         when Binder_map.mem name functions ->
           Binder_map.add binding.var (Function_value name) found

@@ -113,10 +113,54 @@ let parsed ~path text =
     | Ok program -> program
     | Error error -> refuse (Parse.describe error)
 
-let typed program =
-  match Infer.program ~basis:(Basis.declarations ()) program with
+let typed (answer : (Infer.closed, Type_error.t) result) =
+  match answer with
   | Ok closed -> closed
   | Error error -> refuse (Type_error.describe error)
+
+let typed_program program = typed (Infer.program ~basis:(Basis.declarations ()) program)
+
+(* Why the entry that [stated] names is no entry of a process class, if so. *)
+let entry_refusal (closed : Infer.closed) (stated : Manifest.process_class) =
+  let described text =
+    Printf.sprintf "process class %s: its entry %s %s" stated.name
+      (Process_entry.spelled stated.entry) text
+  in
+  let refused (var : Value_var.t) ty text =
+    let shown =
+      match Types.describe [ ty ] with
+      | [ shown ] -> shown
+      | _ -> Internal_error.unlocated "describe answered the wrong count"
+    in
+    Some (at (Value_var.span var) (described (Printf.sprintf text shown)))
+  in
+  match Process_entry.find closed.environment closed.typed stated.entry with
+  | Ok { form = Process _ | Unit_function; _ } -> None
+  | Ok { form = Other_type; var; ty } ->
+      refused var ty
+        "has type %s; expected unit * t mailbox -> unit, where t is the type of the \
+         process's messages"
+  | Error (Polymorphic { var; ty }) ->
+      refused var ty
+        "has the polymorphic type %s; the messages of a class have one type: annotate \
+         the mailbox with it, as in `mailbox : t Process.mailbox`"
+  | Error Unbound -> Some (described "names no value")
+  | Error Not_function -> Some (described "is not a function that a top-level fun declares")
+
+(* A class with one started process has a service. *)
+let service_of (stated : Manifest.process_class) : Infer.service option =
+  if stated.start = 1 then Some { class_name = stated.name; entry = stated.entry } else None
+
+let typed_app (classes : Manifest.process_class list) program =
+  let closed =
+    typed
+      (Infer.app ~basis:(Basis.declarations ())
+         ~services:(List.filter_map service_of classes)
+         program)
+  in
+  match List.filter_map (entry_refusal closed) classes with
+  | [] -> closed
+  | refusals -> refuse_each refusals
 
 let checked closed =
   match Match_check.closed closed with
@@ -130,15 +174,24 @@ let written checked =
   | Error stopped -> refuse (Eval.describe_stop stopped)
 
 (* The descriptors of the messages the program sends, checked under the
-   app's limit. *)
-let sendable mono ~message_limit =
+   app's limit, as are those of each entry's mailbox.  [class_names] gives the
+   process class of each entry, in order. *)
+let sendable mono ~message_limit ~class_names =
   match App_messages.check mono ~limit:message_limit with
   | Ok messages -> App_messages.descriptors messages
   | Error refusals ->
       refuse_each
         (List.map
            (fun (refusal : App_messages.refusal) ->
-             at refusal.error.span (App_messages.describe refusal))
+             let text = App_messages.describe refusal in
+             at refusal.error.span
+               (match refusal.met with
+               | Operation -> text
+               | Mailbox { entry } -> (
+                   match List.nth_opt class_names entry with
+                   | Some name ->
+                       Printf.sprintf "process class %s: the messages of its mailbox: %s" name text
+                   | None -> "the messages of the entry's mailbox: " ^ text)))
            refusals)
 
 (* The instances of a program, or the refusal to make them. *)
@@ -467,17 +520,18 @@ let choices_of options instances first ~refused : Listing.choices =
         refused;
   }
 
-(* The program [text] compiled from [entries], its messages under
+(* The program [text], as [typed] types it, compiled from [entries], those of
+   the process classes [class_names], its messages under
    [message_limit].  [classes] gives the process
    classes of an emitted program from the function ID of each entry, or refuses
    it as a stage does.  The program
    as written is lowered and put to every check first, whatever the options, so
    no choice changes a verdict on the source. *)
-let compiled options ~entries ~message_limit ~classes ~path text =
+let compiled options ~typed ~class_names ~entries ~message_limit ~classes ~path text =
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
   let mono = settled (Mono.program names (written elaborated) entries) in
-  let descriptors = sendable mono ~message_limit in
+  let descriptors = sendable mono ~message_limit ~class_names in
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted = lowered authority expansion descriptors mono in
   let written = lazy (source options names mono accepted) in
@@ -541,7 +595,7 @@ let caught run =
       Error (Internal what)
 
 let program options ~path text =
-  caught (fun () -> compiled options ~entries:[ entry ]
+  caught (fun () -> compiled options ~typed:typed_program ~class_names:[] ~entries:[ entry ]
         ~message_limit:(Manifest.message_limit None)
         ~classes:(fun _ _ -> []) ~path text)
 
@@ -566,7 +620,9 @@ let app options ~(manifest : Manifest.t) ~path text =
   let entries = List.map (fun (stated : Manifest.process_class) -> stated.entry) manifest.classes in
   let classes emitted ids = List.map2 (class_of emitted) manifest.classes ids in
   caught (fun () ->
-      compiled options ~entries
+      compiled options ~typed:(typed_app manifest.classes)
+        ~class_names:(List.map (fun (stated : Manifest.process_class) -> stated.name) manifest.classes)
+        ~entries
         ~message_limit:(Manifest.message_limit (Some manifest))
         ~classes ~path text)
 

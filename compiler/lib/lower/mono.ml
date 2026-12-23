@@ -69,7 +69,7 @@ type entry_refusal =
   | Entry_unbound
   | Entry_not_function
   | Entry_polymorphic
-  | Entry_not_unit_argument
+  | Entry_other_type
 
 type entry_error = { entry_name : string; refusal : entry_refusal }
 
@@ -489,7 +489,7 @@ let kept_stamp span (value : Value.t) =
   match value with
   | Constructed { stamp; _ } | Vector { stamp; _ } | Function { stamp; _ } ->
       Some stamp
-  | Integer _ | Float _ | Char _ | String _ | Ref _ | Array _ | Region _
+  | Integer _ | Float _ | Char _ | String _ | Ref _ | Array _ | Region _ | Service _
   | Bit_string _ ->
       None
   | Record _ -> Internal_error.at span "a record as an atom of a value"
@@ -532,11 +532,14 @@ type registry = {
 
 (* A message operation a walk met: where it stands, the type of its message,
    closed, the place that type is of and the instance whose walk met it. *)
+type met = Operation | Mailbox of { entry : int }
+
 type message = {
   operation : Span.t;
   sent : Closed_type.t;
   sent_at : place;
   sent_from : node;
+  met : met;
 }
 
 module Message_set = Set.Make (struct
@@ -598,7 +601,7 @@ type t = {
   supply : Core_name.supply;  (* the instances' names came from *)
   written : Write_back.t;  (* the program settled *)
   settled_constants : constant Constant_table.t;
-  roots : Value_var.t list;
+  roots : Process_entry.t list;
   captures : Captures.t Lazy.t;  (* of the program as written *)
   settled_parameters : Code_parameter.t list Var_map.t;
   settled_codes : given_code Code_map.t;
@@ -711,8 +714,11 @@ let entry_text entry_name = function
         "the entry %s is polymorphic: an entry's fun group quantifies no \
          type variable"
         entry_name
-  | Entry_not_unit_argument ->
-      Printf.sprintf "the entry %s does not have a type unit -> t" entry_name
+  | Entry_other_type ->
+      Printf.sprintf
+        "the entry %s does not have a type unit -> t, or unit * t \
+         Process.mailbox -> unit"
+        entry_name
 
 let with_path text = function
   | [] -> text
@@ -854,59 +860,17 @@ let register (program : Typed_tree.program) =
 
 (* Entries *)
 
-(* The [fun] group of the top-level function [var], with the variables it
-   quantifies: a structure's declarations stand among the program's. *)
-let rec top_level_function var (dec : Typed_tree.dec) =
-  match dec.desc with
-  | Fun { functions; generalized; _ } ->
-      List.find_map
-        (fun (binding : Typed_tree.function_binding) ->
-          if Value_var.equal binding.var var then Some (binding, generalized)
-          else None)
-        functions
-  | Local { hidden; visible } ->
-      List.find_map (top_level_function var) (hidden @ visible)
-  | Val _ | Datatype _ -> None
-
-let is_unit ty =
-  match Types.revealed_view ty with
-  | Tuple [] -> true
-  | Tuple (_ :: _) | Variable _ | Record _ | Function _ | Constructed _ ->
-      false
-
-(* The binder of the entry [name] in the environment the program [written]
-   holds leaves, checked against the same program's tree: a binder is
-   numbered per elaboration, so the two must be of one. *)
-let entry written (name : Ast.long_name) =
-  let entry_name = String.concat "." (name.qualifiers @ [ name.name ]) in
-  let refused refusal = Error { entry_name; refusal } in
-  let found =
-    Option.bind
-      (Env.find_structure (Write_back.environment written) name.qualifiers)
-      (fun structure -> Env.find structure name.name)
-  in
-  match found with
-  | None -> refused Entry_unbound
-  | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) ->
-      refused Entry_not_function
-  | Some (Value { var; scheme = _ }) -> (
-      match
-        List.find_map (top_level_function var) (Write_back.typed written)
-      with
-      | None -> refused Entry_not_function
-      | Some (_, _ :: _) -> refused Entry_polymorphic
-      | Some (binding, []) -> (
-          (* One parameter: a curried entry would take more than unit. *)
-          let one_parameter =
-            match binding.clauses with
-            | clause :: _ -> List.length clause.desc.params = 1
-            | [] -> false
-          in
-          match Types.revealed_view binding.function_ty with
-          | Function { domain; _ } when is_unit domain && one_parameter ->
-              Ok var
-          | Function _ | Variable _ | Tuple _ | Record _ | Constructed _ ->
-              refused Entry_not_unit_argument))
+(* The entry [name] of the program [written] holds. *)
+let entry written name =
+  let refused refusal = Error { entry_name = Process_entry.spelled name; refusal } in
+  match
+    Process_entry.find (Write_back.environment written) (Write_back.typed written) name
+  with
+  | Ok ({ form = Process _ | Unit_function; _ } as entry) -> Ok entry
+  | Ok { form = Other_type; _ } -> refused Entry_other_type
+  | Error Unbound -> refused Entry_unbound
+  | Error Not_function -> refused Entry_not_function
+  | Error (Polymorphic _) -> refused Entry_polymorphic
 
 (* Instantiation paths and the cap *)
 
@@ -1221,6 +1185,8 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin Pid -> [ Integer U32; Integer U32 ]
   (* A process has one mailbox, so an operation on it needs no value. *)
   | Builtin Mailbox -> []
+  (* Its number in the app. *)
+  | Builtin Service -> [ Integer U32 ]
   | Builtin Ref -> [ Ref (held maker assignment span args) ]
   | Builtin Array -> [ Array (held maker assignment span args) ]
   | Builtin Vector -> [ Vector (held maker assignment span args) ]
@@ -1253,7 +1219,7 @@ let constructors_of registry span (tycon : Types.tycon) =
         (Constructor.of_builtin builtin)
   | Builtin
       ( Integer _ | Float _ | Bool | Char | String | Ref | Array | Vector
-      | Bytes | Bits | Pid | Mailbox ) ->
+      | Bytes | Bits | Pid | Mailbox | Service ) ->
       Internal_error.at span "a datatype instance of a scalar or object type"
   | Datatype datatype -> (
       match Tycon_map.find_opt tycon registry.datatypes with
@@ -1341,7 +1307,7 @@ let exempt span constructors =
           tycon =
             Builtin
               ( Integer _ | Float _ | Bool | Char | String | Ref | Array
-              | Vector | Bytes | Bits | Pid | Mailbox );
+              | Vector | Bytes | Bits | Pid | Mailbox | Service );
           _;
         } ->
         true
@@ -1955,7 +1921,7 @@ let rec constant_atoms atom span ty (value : Value.t) : constant list =
   | Record _, (Variable _ | Function _ | Constructed _) ->
       Internal_error.at span "a top-level value not of its type"
   | ( ( Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _
-      | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ),
+      | Array _ | Vector _ | Function _ | Region _ | Service _ | Bit_string _ ),
       _ ) ->
       [ atom ty value ]
 
@@ -1981,22 +1947,29 @@ let build_refusal span (destination : _ Build_form.destination)
       | Some _ | None -> None)
 
 
+(* Notes [message] as the type of a message at [span], once for each type at one
+   place of the source. *)
+let note_message cx span message met =
+  let assignment = place_assignment cx.place in
+  counted (maker cx) assignment span message;
+  (* An address or a mailbox names the type of its messages and holds none, so
+     nothing else need have made the datatype instances that the check reads. *)
+  let (_ : Core_type.leaf list) = spread (maker cx) assignment span message in
+  let sent = closed (maker cx) assignment span message in
+  let key = (span, sent) in
+  if not (Message_set.mem key cx.state.messages_met) then begin
+    cx.state.messages_met <- Message_set.add key cx.state.messages_met;
+    cx.state.messages <-
+      { operation = span; sent; sent_at = cx.place; sent_from = cx.from; met }
+      :: cx.state.messages
+  end
+
 (* A use of a primitive, applied or as a value: a message operation is noted
-   with the type it sends, once for each type at one place of the source. *)
+   with the type it sends. *)
 let walk_operation cx (exp : Typed_tree.exp) primitive =
-  match Primitive.message_type primitive exp.ty with
-  | None -> ()
-  | Some message ->
-      let assignment = place_assignment cx.place in
-      counted (maker cx) assignment exp.span message;
-      let sent = closed (maker cx) assignment exp.span message in
-      let key = (exp.span, sent) in
-      if not (Message_set.mem key cx.state.messages_met) then begin
-        cx.state.messages_met <- Message_set.add key cx.state.messages_met;
-        cx.state.messages <-
-          { operation = exp.span; sent; sent_at = cx.place; sent_from = cx.from }
-          :: cx.state.messages
-      end
+  Option.iter
+    (fun message -> note_message cx exp.span message Operation)
+    (Primitive.message_type primitive exp.ty)
 
 let rec walk_exp cx (exp : Typed_tree.exp) =
   let walk = List.iter (walk_exp cx) in
@@ -2123,7 +2096,7 @@ and new_constant cx span ty (value : Value.t) : constant =
     Internal_error.at span "a top-level value not of its type"
   in
   match value with
-  | Integer _ | Float _ | Char _ | String _ | Ref _ | Array _ | Region _
+  | Integer _ | Float _ | Char _ | String _ | Ref _ | Array _ | Region _ | Service _
   | Bit_string _ | Constructed { arg = None; _ } ->
       Data value
   | Function { func; _ } ->
@@ -2327,12 +2300,30 @@ let rec settle state =
               settle state
           | None -> ()))
 
-(* An entry has no parameter that takes code: its one argument is a unit. *)
+(* An entry has no parameter that takes code: its arguments are a unit and a
+   mailbox at most. *)
 let root_key var =
   { Function_key.var; inside = None; arguments = []; codes = [] }
 
+(* The messages of the mailbox that the entry at [position] is handed, checked
+   whether or not an operation of the program uses it: the type is that of the
+   process class. *)
+let note_mailbox state position (entry : Process_entry.t) =
+  match entry.form with
+  | Unit_function | Other_type -> ()
+  | Process { message } ->
+      let instance = Function_map.find (root_key entry.var) state.function_table in
+      note_message
+        { state;
+          place = function_place instance;
+          from = Function_node instance;
+          code = { in_function = entry.var; inner = None } }
+        (Value_var.span entry.var) message
+        (Mailbox { entry = position })
+
 (* An entry named twice is one root. *)
-let make_root state var =
+let make_root state position (entry : Process_entry.t) =
+  let var = entry.var in
   let span = Value_var.span var in
   let info = function_info state.registry span var in
   let key = root_key var in
@@ -2340,7 +2331,8 @@ let make_root state var =
     { key; callee_info = info; callee_enclosing = None; gives = [] }
   in
   if not (Function_map.mem key state.function_table) then
-    ignore (make_function state Root span call)
+    ignore (make_function state Root span call);
+  note_mailbox state position entry
 
 (* The value instances of each [val] at each place it is declared in, in
    the order made. *)
@@ -2405,7 +2397,7 @@ let collect names written roots giving =
       messages_met = Message_set.empty;
     }
   in
-  List.iter (make_root state) roots;
+  List.iteri (make_root state) roots;
   settle state;
   let values_made = List.rev state.made_values in
   let in_order = dependency_order (List.rev state.made_datatypes) in
@@ -2430,8 +2422,8 @@ let collect names written roots giving =
     instances;
     entries =
       List.map
-        (fun var ->
-          Function_map.find (root_key var) state.function_table)
+        (fun (root : Process_entry.t) ->
+          Function_map.find (root_key root.var) state.function_table)
         roots;
     values_made;
     supply = names;

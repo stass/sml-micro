@@ -49,6 +49,10 @@ val constructor_scheme : Constructor.t -> Types.scheme
     its result, which lives there. *)
 val primitive_scheme : Primitive.named -> Types.scheme
 
+(** [service message] is the type of a service whose process takes messages of
+    the type [message]. *)
+val service : Types.t -> Types.t
+
 (** [string * string -> bool]: the type of each of
     Primitive.text_comparisons. *)
 val text_comparison_scheme : Types.scheme

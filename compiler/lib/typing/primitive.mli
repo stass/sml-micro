@@ -201,6 +201,9 @@ type named =
   | Process_self
       (** ['a mailbox -> 'a pid]: [Process.self], the address of the process
           the mailbox belongs to *)
+  | Service_send
+      (** ['a service * 'a -> (unit, sendError) result]: [Service.send], a send
+          to the process that the service names now *)
   | Float_equal of Types.float_format
       (** [==]: IEEE 754's equality, false when either operand is a NaN,
           true for the two zeros *)
@@ -225,7 +228,11 @@ type named =
 (** A primitive as a name or an operator refers to it, before typing has
     settled an overload's type: what the environment holds and what Infer
     types at each use. *)
-type reference = Overload_reference of Overload.t | Named_reference of named
+type reference =
+  | Overload_reference of Overload.t
+  | Named_reference of named
+  | Service_reference of { class_name : string }
+      (** the service of a process class, of the type Infer gives the class *)
 
 (** {1 An overload at its type}
 
@@ -280,7 +287,11 @@ type overload =
   | Absolute of number  (** [abs] *)
 
 (** A primitive at the type of its use, as the typed tree holds it. *)
-type t = Overloaded of overload | Named of named
+type t =
+  | Overloaded of overload
+  | Named of named
+  | Service of { class_name : string }
+      (** a value and no function: the service of the process class *)
 
 (** Whether only the body of a primitive may reach [named]: the operations
     that a value still being filled needs, an array with an element that

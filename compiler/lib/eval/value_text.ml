@@ -53,7 +53,7 @@ let list_elements value =
       when Constructor.equal con Constructor.cons && Iarray.length cell = 2 ->
         walk (Iarray.get cell 1) (Iarray.get cell 0 :: elements)
     | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-    | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
+    | Ref _ | Array _ | Vector _ | Function _ | Service _ | Region _ | Bit_string _ ->
         List.rev elements
   in
   walk value []
@@ -127,6 +127,7 @@ let pieces_of shown (value : Value.t) =
       Text "vector "
       :: elements_pieces (Iarray.to_list elements :> Value.t list)
   | Function _ -> [ Text "fn" ]
+  | Service { class_name } -> [ Text ("Services." ^ class_name) ]
   | Region _ -> [ Text "region" ]
   | Bit_string { bits; _ } -> [ Text (bit_string_text bits) ]
 
@@ -140,6 +141,7 @@ let argument_pieces (value : Value.t) =
   | Float _ | Ref _ | Array _ | Vector _ ->
       [ Text "("; Whole value; Text ")" ]
   | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _
+  | Service _
   | Region _
   | Bit_string _ ->
       [ Whole value ]

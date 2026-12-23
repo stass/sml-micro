@@ -28,3 +28,21 @@ type closed = private {
     program's.  [basis] is Basis.declarations for every program a user
     writes. *)
 val program : basis:Ast.program -> Ast.program -> (closed, Type_error.t) result
+
+(** A process class whose one process the program names by its service. *)
+type service = { class_name : string; entry : Ast.long_name }
+
+(** [app ~basis ~services ast] is [program ~basis ast] where the program can
+    read [Services.NAME], for each of [services], of type ['a service].  The
+    ['a] is one type, that of the messages of the mailbox which the class's
+    entry takes.  What names it first settles it: the entry's declaration, or a
+    use before that one, whose own declaration must then fix it.  An entry
+    whose mailbox has messages of another type is refused at its name, and so is
+    one that takes no mailbox where the program names the service; an entry
+    that the program lacks is left to Process_entry.  A top-level structure [Services] of the program is
+    refused where [services] has one. *)
+val app :
+  basis:Ast.program ->
+  services:service list ->
+  Ast.program ->
+  (closed, Type_error.t) result

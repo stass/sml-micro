@@ -70,6 +70,7 @@ type builtin =
   | Bits  (** a run of bits of any length *)
   | Pid  (** the address of a process, by the type of its messages *)
   | Mailbox  (** the mailbox of the process itself, by the type of its messages *)
+  | Service  (** the name of a process class's one process, by the type of its messages *)
 
 (** A datatype a program declares.  Each declaration makes a new one,
     different from every other, whatever its name, and it carries its
@@ -348,6 +349,11 @@ val start : unit -> cx
 
 (** [fresh cx] is a new variable at the current level. *)
 val fresh : cx -> t
+
+(** [fresh_awaited cx] is a new variable at the current level that waits for the
+    declaration that fixes it: [close_declaration] leaves it as it is.  A
+    declaration that reads it while it is [undetermined] cannot be closed. *)
+val fresh_awaited : cx -> t
 
 (** [overloaded cx use] is a new variable at the current level that stands
     for one type [use] admits. *)

@@ -35,7 +35,7 @@ mkdir "$work/as_is" "$work/with_member"
 cp "$primitive_mli" "$work/as_is/primitive.mli"
 cp "$fact_mli" "$fact_ml" "$work/as_is"
 cp "$fact_mli" "$fact_ml" "$work/with_member"
-sed 's/^type t = Overloaded of overload | Named of named$/& | Seeded_member/' \
+sed 's/^  | Named of named$/& | Seeded_member/' \
   "$primitive_mli" >"$work/with_member/primitive.mli"
 if ! grep -q Seeded_member "$work/with_member/primitive.mli"; then
   echo "missing_fact.sh: the declaration of Primitive.t was not found" >&2

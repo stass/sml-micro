@@ -105,6 +105,7 @@ type builtin =
   | Bits
   | Pid
   | Mailbox
+  | Service
 
 type declared_constructor = { constructor_name : string; has_argument : bool }
 
@@ -354,6 +355,7 @@ let builtin_rank = function
   | Bits -> 20
   | Pid -> 21
   | Mailbox -> 22
+  | Service -> 23
 
 (* A builtin by its rank, a datatype or an abstract type by its stamp,
    which the two draw from one numbering. *)
@@ -372,7 +374,7 @@ let same_tycon a b = compare_tycon a b = 0
 
 let arity = function
   | Builtin (Integer _ | Float _ | Bool | Char | String | Bytes | Bits) -> 0
-  | Builtin (List | Option | Ref | Array | Vector | Pid | Mailbox) -> 1
+  | Builtin (List | Option | Ref | Array | Vector | Pid | Mailbox | Service) -> 1
   | Builtin Result -> 2
   | Datatype datatype -> datatype.datatype_arity
   | Abstract abstract -> List.length abstract.representation.quantified
@@ -404,6 +406,7 @@ let tycon_name = function
   | Builtin Bits -> "bits"
   | Builtin Pid -> "pid"
   | Builtin Mailbox -> "mailbox"
+  | Builtin Service -> "service"
   | Datatype datatype -> datatype.name
   | Abstract abstract -> Qualified_name.spelled abstract.abstract_name
 
@@ -805,6 +808,9 @@ let logged cx state =
 
 let fresh cx = logged cx (Unbound { level = cx.level; uses = [] })
 
+(* Not among the variables made since the last close. *)
+let fresh_awaited cx = Var (new_variable (Unbound { level = cx.level; uses = [] }))
+
 let overloaded cx use = logged cx (Unbound { level = cx.level; uses = [ use ] })
 
 let pending_record cx selection labeled =
@@ -1009,7 +1015,7 @@ let builtin_family = function
   | Bool | Pid -> Some Equality_only
   | String -> Some Textual
   | Bytes | Bits -> Some Binary
-  | List | Option | Result | Ref | Array | Vector | Mailbox -> None
+  | List | Option | Result | Ref | Array | Vector | Mailbox | Service -> None
 
 (* The family of a type that is no variable, if any overload admits it. *)
 let family_of t =
@@ -1728,7 +1734,7 @@ let rec borrows cx depth t =
   visit cx depth;
   match resolve t with
   | Var _ | Arrow _ | Con { tycon = Abstract _; _ } -> true
-  | Con { tycon = Builtin (Integer _ | Float _ | Bool | Char | Pid | Mailbox); _ } ->
+  | Con { tycon = Builtin (Integer _ | Float _ | Bool | Char | Pid | Mailbox | Service); _ } ->
       false
   | Con { tycon = Builtin (String | List | Ref | Array | Vector | Bytes | Bits); _ }
     ->

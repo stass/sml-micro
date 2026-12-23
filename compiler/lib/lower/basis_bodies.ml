@@ -51,6 +51,7 @@ let same_scheme (scheme : Types.scheme) ~variables found =
 let scheme : Primitive.t -> Types.scheme = function
   | Named named -> Initial.primitive_scheme named
   | Overloaded _ -> Initial.text_comparison_scheme
+  | Service _ -> Internal_error.unlocated "a service, which has no body"
 
 (* The body of [primitive] among the functions [declared]: none if no [fun]
    is named [name]; the internal error if two are, or if the one there

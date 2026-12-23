@@ -148,6 +148,18 @@ type problem =
           a variable that the value restriction kept from
           generalization; [kept_application] when the binding is itself
           the expression the restriction kept *)
+  | Service_type_open of { class_name : string; entry : Ast.long_name }
+      (** a declaration that names the service of the class where nothing
+          has fixed the type of the class's messages *)
+  | Entry_messages of {
+      class_name : string;
+      entry : Ast.long_name;
+      found : Types.t;  (** the entry's type *)
+      expected : Types.t;  (** the type of the messages of the class *)
+      fixed_at : Span.t;  (** what fixed [expected] *)
+    }
+  | Services_declared
+      (** a structure of the program that would hide the app's services *)
   | Unbound_type_name
   | Type_arity of { takes : int; given : int }
       (** a type name applied to another number of arguments than its

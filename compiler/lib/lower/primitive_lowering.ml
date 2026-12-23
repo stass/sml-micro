@@ -147,6 +147,8 @@ let form : Primitive.t -> form = function
   | Named Process_receive -> Not_offered "Process.receive"
   | Named Process_receive_in -> Not_offered "Process.receiveIn"
   | Named Process_self -> Not_offered "Process.self"
+  | Named Service_send -> Not_offered "Service.send"
+  | Service { class_name } -> Not_offered ("Services." ^ class_name)
   | Named Bytes_limit -> Bytes_limit
   | Named Object_too_large_fault -> Fault Object_too_large
   | Named Bytes_concat -> Body "bytesConcatHeap"

@@ -413,7 +413,7 @@ let is_bool (con : Constructor.t) =
   | Builtin Bool -> true
   | Builtin
       ( Integer _ | Float _ | Char | String | List | Option | Result | Ref
-      | Array | Vector | Bytes | Bits | Pid | Mailbox )
+      | Array | Vector | Bytes | Bits | Pid | Mailbox | Service )
   | Declared _ ->
       false
 
@@ -449,7 +449,7 @@ let applied_stamp span (applied : Value.t) =
   match applied with
   | Function { stamp; _ } -> stamp
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
-  | Array _ | Vector _ | Region _ | Bit_string _ ->
+  | Array _ | Vector _ | Region _ | Service _ | Bit_string _ ->
       Internal_error.at span "an applied constant that is no function value"
 
 (* Where the values of [constructor] lie, as layout places them. *)
@@ -533,7 +533,7 @@ let rec atoms (value : Value.t) =
   | Record fields ->
       List.concat_map atoms (Iarray.to_list fields)
   | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _ | Array _
-  | Vector _ | Function _ | Region _ | Bit_string _ ->
+  | Vector _ | Function _ | Region _ | Service _ | Bit_string _ ->
       [ value ]
 
 (* The view an atom of a top-level value is, with where it was placed;
@@ -542,7 +542,7 @@ let view_of (atom : Value.t) =
   match atom with
   | Bit_string { bits; home } | String { bits; home } -> Some (bits, home)
   | Integer _ | Float _ | Char _ | Record _ | Constructed _ | Ref _
-  | Array _ | Vector _ | Function _ | Region _ ->
+  | Array _ | Vector _ | Function _ | Region _ | Service _ ->
       None
 
 let held_view (constant : Mono.constant) =
@@ -570,6 +570,8 @@ let rec with_leaves span leaves atoms ~is_view =
 let charge_constant span nodes =
   decr nodes;
   if !nodes < 0 then refuse Constant_too_large span
+
+let refuse_service span class_name = refuse (Messages ("Services." ^ class_name)) span
 
 (* [nodes]: the constant nodes the program's uses of top-level values may
    still make, so values that make, over all their uses together, more
@@ -615,6 +617,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
   | _, (Bit_string _ | String _) ->
       (* [value_constants] gives a view its three leaves. *)
       Internal_error.at span "a view as one leaf"
+  | _, Service { class_name } -> refuse_service span class_name
   | _, Region _ ->
       (* Build-time evaluation stops at a region block. *)
       Internal_error.at span "a top-level value holding a region"
@@ -794,7 +797,7 @@ let view_type (pat : Typed_tree.pat) : Core_ir.view_type =
         tycon =
           Builtin
             ( Float _ | Bool | List | Option | Result | Ref | Array | Vector
-            | Char | Integer _ | Pid | Mailbox )
+            | Char | Integer _ | Pid | Mailbox | Service )
           | Datatype _ | Abstract _;
         args = _;
       }
@@ -811,7 +814,7 @@ let size_constants cx (layout : Bit_pattern.t) =
       | Some (Integer value) -> value
       | Some
           ( Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _ | Array _
-          | Vector _ | Function _ | Region _ | Bit_string _ )
+          | Vector _ | Function _ | Region _ | Service _ | Bit_string _ )
       | None ->
           Internal_error.at field.format_span "a name of a bit pattern with no integer value"
     in
@@ -1029,8 +1032,10 @@ let rec lower_exp ?name:written cx builder (exp : Typed_tree.exp) :
               lower_primitive ~name cx builder
                 { exp with ty = range }
                 (leaves cx exp.span range) primitive ~arg_ty:domain operand)
-      | Variable _ | Tuple _ | Record _ | Constructed _ ->
-          Internal_error.at exp.span "a primitive not of a function type")
+      | Variable _ | Tuple _ | Record _ | Constructed _ -> (
+          match primitive with
+          | Service { class_name } -> refuse_service exp.span class_name
+          | Overloaded _ | Named _ -> Internal_error.at exp.span "a primitive not of a function type"))
   | Fn rules -> (
       match Mono.code_at cx.state.mono cx.place exp.span with
       | Some code ->
@@ -1216,7 +1221,7 @@ and lower_size cx builder span (size : Bit_pattern.size) : Core_ir.operand =
     | Some (Value.Integer value) -> Some value
     | Some
         ( Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _ | Array _ | Vector _
-        | Function _ | Region _ | Bit_string _ )
+        | Function _ | Region _ | Service _ | Bit_string _ )
     | None ->
         None
   in

@@ -155,6 +155,24 @@ module Name_set = Set.Make (String)
 module Names = Map.Make (String)
 module Var_map = Map.Make (Value_var)
 
+type service = { class_name : string; entry : Ast.long_name }
+
+(* A process class with a service: the value that names it, the one type of its
+   messages, and what has fixed that type.  An entry fixes it where the program
+   first uses the service, and not where it is declared, since a later
+   declaration can take the entry's name. *)
+type class_messages = {
+  service : service;
+  service_var : Value_var.t;
+  message : Types.t;
+  mutable entry_messages : (Span.t * Types.t) option;
+      (* those of what the entry's name last named, and where *)
+  mutable fixed_at : Span.t option;
+      (* the entry, or the first use where the entry is not before it; none
+         while the program has not used the service *)
+  mutable used_here : bool;  (* in the current top-level declaration *)
+}
+
 type cx = {
   types : Types.cx;
   vars : Value_var.supply;
@@ -207,6 +225,7 @@ type cx = {
          last solved, newest first, which [close_marks] reads *)
   mutable body : body;
       (* the structure body whose items are typed, or the program *)
+  classes : class_messages list;  (* those with a service *)
 }
 
 (* A value specification matched with a binder of the structure: a mark
@@ -879,12 +898,30 @@ let known_arguments cx var =
   | Some _ as arguments -> arguments
   | None -> Var_map.find_opt var cx.aliases
 
+let is_service cx var = List.exists (fun class_ -> Value_var.equal class_.service_var var) cx.classes
+
+(* Notes a use of [var] at [span], if it is a service: a name in an expression or
+   the value that a signature specifies. *)
+let note_service cx span var =
+  match List.find_opt (fun class_ -> Value_var.equal class_.service_var var) cx.classes with
+  | None -> ()
+  | Some class_ ->
+      class_.used_here <- true;
+      if Option.is_none class_.fixed_at then begin
+        class_.fixed_at <- Some (Option.fold ~none:span ~some:fst class_.entry_messages);
+        Option.iter
+          (fun (_, message) ->
+            unify cx span Application_argument ~expected:class_.message ~found:message)
+          class_.entry_messages
+      end
+
 (* A primitive's type at one use: an overload's, or an instance of a
    named one's scheme (Initial.primitive_scheme). *)
 let primitive_type cx span : Primitive.reference -> Types.t = function
   | Overload_reference overload -> overload_type cx span overload
   | Named_reference named ->
       instantiate cx span (Initial.primitive_scheme named)
+  | Service_reference _ -> Internal_error.at span "a service is named by its value"
 
 (* The Basis's own binder of the function an operator names, never what
    the name means where the operator is written. *)
@@ -962,7 +999,7 @@ let layout_type ty : Bit_layout_check.name_type =
       | Bytes -> Byte_string
       | Bits -> Bit_string
       | Float _ | Bool | Char | String | List | Option | Result | Ref | Array
-      | Vector | Pid | Mailbox ->
+      | Vector | Pid | Mailbox | Service ->
           Other)
   | Constructed { tycon = Datatype _ | Abstract _; _ }
   | Variable _ | Function _ | Tuple _ | Record _ ->
@@ -1324,7 +1361,7 @@ let builds_value (con : Constructor.t) =
   | Builtin Ref -> false
   | Builtin
       ( Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits | Pid
-      | Mailbox ) ->
+      | Mailbox | Service ) ->
       Internal_error.unlocated "a constructor of a type that has none"
 
 let is_value_constructor (exp : pending_exp) =
@@ -1848,6 +1885,7 @@ and infer_name ?(opened = true) cx env span long_name =
   in
   match lookup cx span env long_name with
   | Some (Value { var; scheme }) ->
+      note_service cx span var;
       let ty = instantiate cx span scheme in
       let ty =
         match known_arguments cx var with
@@ -2421,6 +2459,7 @@ let settle_pending cx =
    the descent. *)
 let rec check_visible cx declaration_span (binding : Env.binding) =
   match binding with
+  | Value_name { entry = Value { var; _ }; _ } when is_service cx var -> ()
   | Value_name { entry = Value { var; scheme }; _ } ->
       let span = Value_var.span var in
       if within span (Types.undetermined cx.types scheme.body) then
@@ -3355,6 +3394,7 @@ let seal cx env ~ascription ~structure_name ~structure_span ~held signature
         | Some (Build destination) ->
             fail span (Build_function_misused { name; destination })
         | Some (Value { var; scheme = declared }) ->
+            note_service cx span var;
             let declared_arguments = Var_map.find_opt var cx.fun_binders in
             let by_val = Option.is_none declared_arguments in
             (* A name another signature already exports is its client's
@@ -3456,6 +3496,21 @@ let seal cx env ~ascription ~structure_name ~structure_span ~held signature
   Env.extend Env.empty
     (List.concat_map (matched ~path:Qualified_name.root structure) specified)
 
+(* A declaration that names a service leaves the type of its messages fixed,
+   so nothing that a declaration has closed with changes after it. *)
+let check_services_known cx =
+  List.iter
+    (fun class_ ->
+      if class_.used_here then begin
+        class_.used_here <- false;
+        match class_.fixed_at with
+        | Some span when within span (Types.undetermined cx.types class_.message) ->
+            let { class_name; entry } = class_.service in
+            fail span (Service_type_open { class_name; entry })
+        | Some _ | None -> ()
+      end)
+    cx.classes
+
 (* A top-level declaration: [walk ()], then the steps that wait for its
    end, in the order the header gives. *)
 let decide (typed : pending_dec) =
@@ -3468,6 +3523,7 @@ let close_top_dec cx span walk =
   cx.declared <- [];
   let typed, bindings = walk () in
   settle_pending cx;
+  check_services_known cx;
   let decided = List.map decide typed in
   let region_checked = function
     | Ok () -> ()
@@ -3619,8 +3675,6 @@ let rec infer_item cx env (dec : Ast.dec) =
   | Open _ ->
       close_top_dec cx dec.span (fun () -> walk_item cx env dec)
 
-let infer_items cx env decs = item_sequence ~item:infer_item cx env decs
-
 type closed = {
   typed : Typed_tree.program;
   basis : Typed_tree.program;
@@ -3634,6 +3688,9 @@ type closed = {
    Basis line that opens or renames [Primitive] stops the compiler. *)
 let rec refuse_primitive_export (binding : Env.binding) =
   match binding with
+  | Value_name { entry = Primitive (Service_reference { class_name }); name } ->
+      Internal_error.unlocated
+        (Printf.sprintf "the Basis exports the service of %s as %s" class_name name)
   | Value_name { entry = Primitive (Named_reference named); name } ->
       Internal_error.unlocated
         (Printf.sprintf "the Basis exports the primitive %s as %s"
@@ -3651,6 +3708,87 @@ let rec refuse_primitive_export (binding : Env.binding) =
   | Structure_name { structure; name = _ } | Opened structure ->
       List.iter refuse_primitive_export (Env.bindings structure)
 
+let services_structure = "Services"
+
+let refuse_messages class_ (found : Process_entry.t) fixed_at =
+  let { class_name; entry } = class_.service in
+  fail (Value_var.span found.var)
+    (Entry_messages { class_name; entry; found = found.ty; expected = class_.message; fixed_at })
+
+(* The type of the messages of a class is that of the mailbox which the function
+   that its entry's name names in [environment], left by an item of the program,
+   takes. *)
+let settle_messages cx environment class_ =
+  match Process_entry.declared environment class_.service.entry with
+  | None | Some { form = Unit_function | Other_type; _ } -> class_.entry_messages <- None
+  | Some ({ var; form = Process { message }; _ } as entry) -> (
+      let span = Value_var.span var in
+      class_.entry_messages <- Some (span, message);
+      match class_.fixed_at with
+      | None -> ()
+      | Some fixed_at -> (
+          match
+            within span (Types.unify cx.types ~at:span ~expected:class_.message ~found:message)
+          with
+          | Unified -> ()
+          | Mismatch _ | Cyclic | Not_admitted _ | No_common_type _ ->
+              refuse_messages class_ entry fixed_at))
+
+(* A service that the program uses is of a class whose entry takes a mailbox.
+   An entry that is no function of one type, or names a service itself, is
+   refused with every class's (Process_entry.find). *)
+let check_mailbox cx environment class_ =
+  match (class_.fixed_at, Process_entry.declared environment class_.service.entry) with
+  | None, _ | Some _, (None | Some { form = Process _; _ }) -> ()
+  | Some _, Some { var; _ } when is_service cx var -> ()
+  | Some fixed_at, Some ({ form = Unit_function | Other_type; _ } as entry) ->
+      refuse_messages class_ entry fixed_at
+
+(* An item of the program itself, which alone can declare an entry. *)
+let infer_program_item cx env (dec : Ast.dec) =
+  let typed, bindings = infer_item cx env dec in
+  if cx.classes <> [] then begin
+    let bound = Env.extend Env.empty bindings in
+    if Option.is_some (Env.find_structure bound [ services_structure ]) then
+      fail dec.span Services_declared;
+    List.iter (settle_messages cx (Env.extend env bindings)) cx.classes
+  end;
+  (typed, bindings)
+
+(* The structure of the services: none where no class has one, so the name is
+   then the program's. *)
+let services_bindings = function
+  | [] -> []
+  | _ :: _ as classes ->
+      let value class_ =
+        value_binding class_.service.class_name class_.service_var
+          (Types.monomorphic (Initial.service class_.message))
+      in
+      [ Env.Structure_name
+          { name = services_structure;
+            structure = Env.extend Env.empty (List.map value classes) } ]
+
+(* The definitions of the services that the program uses, each of a type that
+   its use has left fixed. *)
+let service_definitions classes =
+  let definition class_ =
+    let span = Value_var.span class_.service_var in
+    let ty = Initial.service class_.message in
+    let { class_name; entry = _ } = class_.service in
+    let binding : pending_val_binding =
+      { pattern = pat_node (Pat_bind class_.service_var) ty span;
+        definition = exp_node (Operation (Service_reference { class_name })) ty span;
+        generalized = [] }
+    in
+    decide { Ast.desc = Typed_tree.Val [ binding ]; span }
+  in
+  List.map definition (List.filter (fun class_ -> Option.is_some class_.fixed_at) classes)
+
+(* A service is declared by the manifest and not at a place of the program. *)
+let service_span =
+  let start : Span.position = { line = 1; column = 1 } in
+  { Span.file = Source_text.path "the manifest"; start; stop = start }
+
 (* The Basis's items, then the program's in the environment the Basis
    leaves: one sequence, the order of build-time evaluation.  The Basis
    alone sees the structure [Primitive] (Initial.basis_environment): the
@@ -3658,12 +3796,13 @@ let rec refuse_primitive_export (binding : Env.binding) =
    never the environment the Basis was elaborated in.  An operator
    inside the Basis looks its function up among the Basis items before
    it, and in the program among all of them. *)
-let infer_program ~basis program =
+let infer_program ~basis ~services program =
   let types = Types.start () in
+  let vars = Value_var.supply () in
   let cx =
     {
       types;
-      vars = Value_var.supply ();
+      vars;
       kept = [];
       instances = [];
       regions = Region_check.known ();
@@ -3676,6 +3815,16 @@ let infer_program ~basis program =
       constants = Var_map.empty;
       matched_values = [];
       body = { specified = Name_set.empty; binders = Names.empty };
+      classes =
+        List.map
+          (fun service ->
+            { service;
+              service_var = Value_var.fresh vars service.class_name service_span;
+              message = Types.fresh_awaited types;
+              entry_messages = None;
+              fixed_at = None;
+              used_here = false })
+          services;
     }
   in
   let basis, basis_bindings =
@@ -3690,16 +3839,24 @@ let infer_program ~basis program =
   Body_only_check.check basis basis_bindings;
   let after_basis = Env.extend Initial.environment basis_bindings in
   cx.fixed <- after_basis;
-  let program, bindings = infer_items cx after_basis program in
+  let program, bindings =
+    item_sequence ~item:infer_program_item cx
+      (Env.extend after_basis (services_bindings cx.classes))
+      program
+  in
+  let environment = Env.extend after_basis bindings in
+  List.iter (check_mailbox cx environment) cx.classes;
   {
-    typed = basis @ program;
+    typed = basis @ service_definitions cx.classes @ program;
     basis;
-    environment = Env.extend after_basis bindings;
+    environment;
     basis_environment = after_basis;
     binders = cx.vars;
   }
 
-let program ~basis program =
-  match infer_program ~basis program with
+let app ~basis ~services program =
+  match infer_program ~basis ~services program with
   | typed -> Ok typed
   | exception Failed error -> Error error
+
+let program ~basis program = app ~basis ~services:[] program

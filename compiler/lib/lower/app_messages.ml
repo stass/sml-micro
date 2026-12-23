@@ -2,6 +2,7 @@
    number of operations send it, and its answer is the answer for each. *)
 
 module Type_map = Map.Make (Closed_type)
+module Type_set = Set.Make (Closed_type)
 
 type t = {
   settled : Mono.t;
@@ -9,7 +10,7 @@ type t = {
   descriptors : Descriptors.t;
 }
 
-type refusal = { error : Sendable.error; path : Mono.step list }
+type refusal = { error : Sendable.error; path : Mono.step list; met : Mono.met }
 
 let check settled ~limit =
   let add (answers, refusals) (message : Mono.message) =
@@ -26,19 +27,32 @@ let check settled ~limit =
       | Ok _ -> refusals
       | Error error ->
           { error = { error with span = message.operation };
-            path = Mono.path_to_message message }
+            path = Mono.path_to_message message;
+            met = message.met }
           :: refusals
     in
     (Type_map.add message.sent answer answers, refusals)
   in
-  match List.fold_left add (Type_map.empty, []) (Mono.messages settled) with
+  let messages = Mono.messages settled in
+  match List.fold_left add (Type_map.empty, []) messages with
   | answers, [] ->
-      let checked = Type_map.filter_map (fun _ -> Result.to_option) answers in
+      let operated =
+        List.filter_map
+          (fun (message : Mono.message) ->
+            match message.met with Operation -> Some message.sent | Mailbox _ -> None)
+          messages
+        |> Type_set.of_list
+      in
+      let checked =
+        Type_map.filter_map
+          (fun ty answer -> if Type_set.mem ty operated then Result.to_option answer else None)
+          answers
+      in
       let sendable = List.map snd (Type_map.bindings checked) in
       Ok { settled; checked; descriptors = Descriptors.number ~limit sendable }
   | _, (_ :: _ as refusals) -> Error (List.rev refusals)
 
-let describe { error; path } = Mono.with_path (Sendable.describe error) path
+let describe { error; path; met = _ } = Mono.with_path (Sendable.describe error) path
 let descriptors t = t.descriptors
 
 let descriptor_at t place span ty =

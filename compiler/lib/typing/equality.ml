@@ -11,6 +11,7 @@ type refused =
   | On_vector
   | On_bit_string
   | On_mailbox
+  | On_service
   | On_function
   | On_tuple
   | On_record
@@ -30,6 +31,7 @@ let builtin_refusal : Types.builtin -> refused = function
   | Vector -> On_vector
   | Bytes | Bits -> On_bit_string
   | Mailbox -> On_mailbox
+  | Service -> On_service
   | Integer _ | Bool | Char | String | Pid -> admitted_here ()
 
 let refusal operand =

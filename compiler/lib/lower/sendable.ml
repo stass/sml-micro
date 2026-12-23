@@ -151,6 +151,7 @@ let rec expand cx here ty : Codec_table.t =
       | Builtin Vector, ([] | _ :: _ :: _) ->
           Internal_error.at cx.span "a vector type of another arity than one"
       | Builtin Pid, _ -> [ Fixed Pid ]
+      | Builtin Service, _ -> [ Fixed Service ]
       | Builtin Bits, _ -> refuse here Bits
       | Builtin Mailbox, _ -> refuse here Mailbox
       | Builtin Ref, _ -> refuse here Ref

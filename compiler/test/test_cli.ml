@@ -203,6 +203,14 @@ let manifests_refused () =
        "[[process]] slots is not from 1 to 65535");
       (swapped ~from:"start = 1" ~into:"start = 1\nslots = 2",
        "[[process]] slots is 2 and start is 1: a class starts a process in every slot, or with start = 0 in none");
+      (swapped ~from:"\"sum\"" ~into:"\"case\"",
+       "[[process]] name: case is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
+      (swapped ~from:"\"sum\"" ~into:"\"a-b\"",
+       "[[process]] name: a-b is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
+      (swapped ~from:"\"sum\"" ~into:"\"true\"",
+       "[[process]] name: true is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
+      (swapped ~from:"\"sum\"" ~into:"\"div\"",
+       "[[process]] name: div is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
       (manifest ^ "memory = \"dma\"\n", "[[process]] memory is not \"normal\" or \"fast\"");
       (manifest ^ "memory = 1\n", "[[process]] memory is not a string");
       (swapped ~from:"1024" ~into:"0",

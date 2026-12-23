@@ -230,6 +230,13 @@ let add_unicode_escape buffer digits =
       true
   | Some _ | None -> false
 
+let is_identifier text =
+  let letter = function 'a' .. 'z' | 'A' .. 'Z' -> true | _ -> false in
+  let later = function '0' .. '9' | '_' | '\'' -> true | c -> letter c in
+  text <> "" && letter text.[0] && String.for_all later text
+  && Option.is_none (Infix.of_spelling text)
+  && not (List.mem_assoc text reserved_words)
+
 (* The answers of the rules' actions, with the types that resolve their
    constructors. *)
 let emit (token : Parser.token) : outcome = Token token
