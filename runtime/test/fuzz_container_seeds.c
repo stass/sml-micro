@@ -7,14 +7,16 @@
 /*
  * Writes the seed corpus of the container fuzz target (fuzz_container.h),
  * every sample of container_samples.h and an app of each program of
- * spec/isa that fits one, with a process class, one new file each under the
- * directory its command line names.
+ * spec/isa that fits one, with a process class, and the apps of
+ * exchange_samples.h, one new file each under the directory its command line
+ * names.
  */
 
 #include <stdbool.h>
 #include <stdio.h>
 
 #include "container_samples.h"
+#include "exchange_samples.h"
 #include "smlm_admission_vectors.h"
 
 /* Writes the size bytes at image to the new file name under dir. */
@@ -78,6 +80,17 @@ main(int argc, char *argv[])
 		    v->table_bytes, &app, 1, image);
 		(void)snprintf(name, sizeof(name), "app_%zu", i);
 		if (size != 0 && !write_seed(argv[1], name, image, size))
+			return (1);
+	}
+	for (size_t i = 0; i < SMLM_EXCHANGES; i++) {
+		size = smlm_exchange_image(&smlm_exchanges[i].program,
+		    SMLM_EXCHANGE_LIMIT, image, sizeof(image));
+		if (size == 0) {
+			fprintf(stderr, "fuzz_container_seeds: %s does not "
+			    "fit\n", smlm_exchanges[i].name);
+			return (1);
+		}
+		if (!write_seed(argv[1], smlm_exchanges[i].name, image, size))
 			return (1);
 	}
 	return (0);

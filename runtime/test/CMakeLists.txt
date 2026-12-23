@@ -1138,13 +1138,14 @@ target_include_directories(fuzz_shapes_seeds PRIVATE
 target_link_libraries(fuzz_shapes_seeds PRIVATE smlm_fuzz_shapes smlmicro
     smlm_tables smlm_vectors)
 
-# The container reader's samples (container_samples.h) and its fuzz target
+# The container reader's samples (container_samples.h), the apps that exchange
+# messages (exchange_samples.h) and the reader's fuzz target
 # (fuzz_container.h), for test_container, which runs every sample, the
 # corpus and the committed findings, for fuzz_container_seeds, which
 # writes the samples out as the corpus of a fuzzing engine, and for
 # test_load, test_run and test_messages, which load images built by them.
 add_library(smlm_container_samples STATIC container_samples.c
-    fuzz_container.c)
+    exchange_samples.c fuzz_container.c)
 target_include_directories(smlm_container_samples PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(smlm_container_samples PRIVATE smlmicro smlm_tables)

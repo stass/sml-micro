@@ -2903,7 +2903,9 @@ each test's comment names its seed).
   header values + records, encoded w/ CRC; empty base = M0.6 fixture
   `spec/bytes/empty_image.hex`, compared byte for byte; replays
   `fuzz/container/`), `fuzz_container.{h,c}` (fuzz target: input = image
-  bytes; seeds = the samples, written by `fuzz_container_seeds.c`),
+  bytes, loaded + run; seeds = the samples + the apps of
+  `exchange_samples.{h,c}`, which reach SEND SENDS RECV RECVR, written by
+  `fuzz_container_seeds.c`),
   `test_trace_reader.c` (trace reader `src/trace_reader.{h,c}`; both
   readers + text printer = lib `smlm_trace_readers` (host + device), not in the
   device archive `smlmicro`; a target reading traces links it: every

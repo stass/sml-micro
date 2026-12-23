@@ -7,10 +7,10 @@
 /*
  * The fuzz target of the container reader.  An input is an image: its
  * bytes, cut to SMLM_FUZZ_CONTAINER_MAX_INPUT, copied into an allocation
- * of exactly their size and read once.  The seed corpus is every sample of
- * container_samples.h; test_container runs it and the committed findings
- * (runtime/test/fuzz/container) in the gate, and fuzz_container_seeds
- * writes it out for a fuzzing engine.
+ * of exactly their size and read once, then loaded and run.  test_container
+ * runs every sample of container_samples.h and the committed findings
+ * (runtime/test/fuzz/container) in the gate; fuzz_container_seeds writes the
+ * samples, and apps that run, out for a fuzzing engine.
  */
 
 #ifndef SMLM_FUZZ_CONTAINER_H

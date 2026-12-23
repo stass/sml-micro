@@ -1,0 +1,80 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * Images of apps whose processes send and receive messages, assembled by hand,
+ * and the programs that seed the container's fuzz target with the four
+ * messaging rows.
+ */
+
+#ifndef SMLM_EXCHANGE_SAMPLES_H
+#define SMLM_EXCHANGE_SAMPLES_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "admission.h"
+#include "smlm_isa.h"
+
+/* A code unit of an instruction, and a word of the function table. */
+#define	SMLM_EXCHANGE_OP(name, a, b)					\
+	(uint16_t)(SMLM_ISA_OPCODE_##name << 8 | (a) << 4 | (b))
+#define	SMLM_EXCHANGE_FUNCTION(entry, slots)				\
+	((uint32_t)(entry) | ((uint32_t)(slots) - 1) << 24)
+
+/* The sections of an image under test, in the host's byte order. */
+typedef struct smlm_exchange smlm_exchange_t;
+
+struct smlm_exchange {
+	const uint16_t		*code;
+	uint32_t		 units;
+	const uint32_t		*functions;
+	uint32_t		 function_count;
+	const uint32_t		*schemas;
+	uint32_t		 schema_words;
+	const smlm_class_t	*classes;
+	uint32_t		 class_count;
+	const uint32_t		*maps;
+	uint32_t		 map_count;
+};
+
+/*
+ * Writes to out, of room bytes, the image of p, whose app has the message
+ * limit limit, and returns its size; 0 when it does not fit.
+ * Aborts on more than four classes.
+ */
+size_t	smlm_exchange_image(const smlm_exchange_t *p, uint32_t limit,
+    uint8_t *out, size_t room);
+
+/* The descriptors of smlm_exchange_schemas, under the message limit. */
+#define	SMLM_EXCHANGE_WORD		0	/* a u32 */
+#define	SMLM_EXCHANGE_BYTES		1	/* a byte string */
+#define	SMLM_EXCHANGE_BYTES_WORDS	18	/* the most words of objects of one */
+#define	SMLM_EXCHANGE_LIMIT		64
+#define	SMLM_EXCHANGE_SCHEMA_WORDS	9
+
+extern const uint32_t smlm_exchange_schemas[SMLM_EXCHANGE_SCHEMA_WORDS];
+
+/*
+ * A program of one process that sends to its own service and to its own
+ * address and receives both messages, and the slot last, which holds value when
+ * it returns: what the second message carried.
+ */
+typedef struct smlm_named_exchange smlm_named_exchange_t;
+
+struct smlm_named_exchange {
+	const char	*name;
+	smlm_exchange_t	 program;
+	uint32_t	 last;
+	uint32_t	 value;
+};
+
+#define	SMLM_EXCHANGES	2
+
+/* SENDS, SEND and RECV of a word; and of a byte string, with RECVR too. */
+extern const smlm_named_exchange_t smlm_exchanges[SMLM_EXCHANGES];
+
+#endif

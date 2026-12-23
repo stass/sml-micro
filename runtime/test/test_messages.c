@@ -19,6 +19,7 @@
 #include "container_samples.h"
 #include "defs.h"
 #include "engine.h"
+#include "exchange_samples.h"
 #include "interp.h"
 #include "peers.h"
 #include "smlm_image.h"
@@ -30,24 +31,10 @@
 #define	GRANT		1000000
 #define	COUNT(a)	((uint32_t)(sizeof(a) / sizeof((a)[0])))
 
-/* A code unit of an instruction, and a word of the function table. */
-#define	OP(name, a, b)	(uint16_t)(SMLM_ISA_OPCODE_##name << 8 |	\
-    (a) << 4 | (b))
-#define	FUNCTION(entry, slots)	((uint32_t)(entry) | ((uint32_t)(slots) - 1) << 24)
+#define	OP		SMLM_EXCHANGE_OP
+#define	FUNCTION	SMLM_EXCHANGE_FUNCTION
 
-/* The sections of an image under test, in the host's byte order. */
-typedef struct {
-	const uint16_t		*code;
-	uint32_t		 units;
-	const uint32_t		*functions;
-	uint32_t		 function_count;
-	const uint32_t		*schemas;
-	uint32_t		 schema_words;
-	const smlm_class_t	*classes;
-	uint32_t		 class_count;
-	const uint32_t		*maps;
-	uint32_t		 map_count;
-} program_t;
+typedef smlm_exchange_t program_t;
 
 typedef struct {
 	smlm_engine_t	*e;
@@ -67,53 +54,6 @@ now(void *ctx SMLM_UNUSED)
 static void
 alarm(void *ctx SMLM_UNUSED, uint64_t at SMLM_UNUSED)
 {
-}
-
-/* The image of p, whose apps' message limit is limit. */
-static size_t
-image_of(const program_t *p, uint32_t limit, uint8_t out[IMAGE_MAX])
-{
-	uint32_t quotas[1 + 4 * 8] = { limit };
-	smlm_sample_t s = smlm_sample_image((const uint8_t *)p->code,
-	    p->units * 2, (const uint8_t *)p->functions,
-	    p->function_count * 4, NULL, 0, NULL, 0);
-	uint32_t at;
-
-	if (p->class_count > 4)
-		abort();
-	for (uint32_t i = 0; i < p->class_count; i++) {
-		const smlm_class_t *c = &p->classes[i];
-		const uint32_t words[8] = { c->entry, c->stack_bytes,
-		    c->heap_space_bytes, c->scratch_bytes,
-		    c->start | c->slots << 16,
-		    c->memory | c->registrations << 16, c->mailbox,
-		    c->mailbox_bytes };
-
-		memcpy(&quotas[1 + 8 * i], words, sizeof(words));
-	}
-	s.process_classes = (uint16_t)p->class_count;
-	at = s.records[0].offset;
-	for (uint32_t r = 0; r < s.section_count; r++) {
-		smlm_sample_record_t *record = &s.records[r];
-
-		if (record->kind ==
-		    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES) {
-			record->contents = (const uint8_t *)quotas;
-			record->bytes = (1 + 8 * p->class_count) * 4;
-		} else if (record->kind ==
-		    SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS) {
-			record->contents = (const uint8_t *)p->schemas;
-			record->bytes = p->schema_words * 4;
-		} else if (record->kind == SMLM_IMAGE_SECTION_KIND_ROOT_MAPS) {
-			record->contents = (const uint8_t *)p->maps;
-			record->bytes = p->map_count * 8;
-		}
-		record->offset = at;
-		at = (at + record->bytes + 3) / 4 * 4;
-	}
-	s.total = at;
-	s.size = at;
-	return (smlm_sample_encode_into(&s, out, IMAGE_MAX));
 }
 
 /* An engine that holds no app yet. */
@@ -141,7 +81,8 @@ host_open(smlm_unit_t *unit, host_t *h, const program_t *p, uint32_t limit,
 	smlm_image_t image;
 
 	host_init(unit, h, options);
-	h->image_bytes = image_of(p, limit, h->image);
+	h->image_bytes = smlm_exchange_image(p, limit, h->image,
+	    IMAGE_MAX);
 	image = (smlm_image_t){ .bytes = h->image, .size = h->image_bytes };
 	SMLM_CHECK_EQ(unit, smlm_load(h->e, &image, NULL, NULL), SMLM_OK);
 	SMLM_CHECK_EQ(unit, smlm_start(h->e), SMLM_OK);
@@ -268,16 +209,10 @@ test_end_of_a_slot(smlm_unit_t *unit)
 
 /* ----------------------------------------------------------- messages */
 
-/* The descriptors of the messages below, under a message limit of 64 bytes. */
-#define	WORD		0	/* a u32 */
-#define	BYTES		1	/* a byte string */
-#define	BYTES_WORDS	18	/* the most words of objects of one */
-#define	LIMIT		64
-static const uint32_t schemas[] = { 2,
-    7, 1, 4 | 4 << 16,
-    8, 3 | 1 << 8 | BYTES_WORDS << 16, 4 | 508 << 16,
-    SMLM_IMAGE_RUN_KIND_LEAF | SMLM_IMAGE_TABLE_LEAF_U32 << 16,
-    SMLM_IMAGE_RUN_KIND_LEAF | SMLM_IMAGE_TABLE_LEAF_BYTES << 16 };
+#define	WORD		SMLM_EXCHANGE_WORD
+#define	BYTES		SMLM_EXCHANGE_BYTES
+#define	BYTES_WORDS	SMLM_EXCHANGE_BYTES_WORDS
+#define	LIMIT		SMLM_EXCHANGE_LIMIT
 
 /* The bytes of a ring that holds n messages of a u32. */
 #define	RING(n)		((n) * 16)
@@ -293,8 +228,9 @@ static const uint32_t schemas[] = { 2,
 	.scratch_bytes = 128, SMLM_STARTS(n) }
 
 #define	PROGRAM(code, functions, classes)				\
-	{ code, COUNT(code), functions, COUNT(functions), schemas,	\
-	    COUNT(schemas), classes, COUNT(classes), NULL, 0 }
+	{ code, COUNT(code), functions, COUNT(functions),		\
+	    smlm_exchange_schemas, SMLM_EXCHANGE_SCHEMA_WORDS,		\
+	    classes, COUNT(classes), NULL, 0 }
 
 /* The prices of a send and of a receive of bytes bytes, and of a wait. */
 #define	SEND_PRICE(bytes)	(2 + ((bytes) + 31) / 32)
@@ -575,7 +511,8 @@ test_faults(smlm_unit_t *unit)
 		    WITHOUT_MAILBOX(1, 1) };
 		uint16_t code[24];
 		const program_t p = { code, rows[i].units + 2, functions, 2,
-		    schemas, COUNT(schemas), classes, 2, NULL, 0 };
+		    smlm_exchange_schemas, SMLM_EXCHANGE_SCHEMA_WORDS,
+		    classes, 2, NULL, 0 };
 		uint32_t spent;
 		host_t h;
 
@@ -662,7 +599,7 @@ test_origin_in_frame(smlm_unit_t *unit)
 	host_open(unit, &h, &p, LIMIT, 0);
 	host_close(&h);
 	p.functions = past;
-	bytes.size = image_of(&p, LIMIT, image);
+	bytes.size = smlm_exchange_image(&p, LIMIT, image, IMAGE_MAX);
 	host_init(unit, &h, 0);
 	SMLM_CHECK_EQ(unit, smlm_load(h.e, &bytes, NULL, NULL),
 	    SMLM_ERR_IMAGE);
@@ -708,8 +645,9 @@ test_collects_between(smlm_unit_t *unit)
 	static const uint32_t maps[] = { 31 << 3, 1 };
 	static const smlm_class_t classes[] = { WITHOUT_MAILBOX(0, 1),
 	    CLASS(1, 1, BYTES, 96) };
-	static const program_t p = { code, COUNT(code), functions, 2, schemas,
-	    COUNT(schemas), classes, 2, maps, 1 };
+	static const program_t p = { code, COUNT(code), functions, 2,
+	    smlm_exchange_schemas, SMLM_EXCHANGE_SCHEMA_WORDS,
+	    classes, 2, maps, 1 };
 	const uint32_t *stack;
 	smlm_call_t end;
 	host_t h;
@@ -726,6 +664,30 @@ test_collects_between(smlm_unit_t *unit)
 	}
 }
 
+/*
+ * The exchanges that seed the container's fuzz target: each is loaded, and its
+ * process, which a missing message would leave waiting, returns with what the
+ * second one carried.
+ */
+static void
+test_exchange_seeds(smlm_unit_t *unit)
+{
+	for (uint32_t i = 0; i < SMLM_EXCHANGES; i++) {
+		const smlm_named_exchange_t *seed = &smlm_exchanges[i];
+		const uint32_t *stack;
+		smlm_call_t end;
+		host_t h;
+
+		host_open(unit, &h, &seed->program, LIMIT, 0);
+		(void)run_out(unit, &h, GRANT);
+		if (!smlm_engine_ended(h.e, 0, 0, &end, &stack) ||
+		    end.result != SMLM_ISA_RESULT_RETURNED ||
+		    stack[seed->last] != seed->value)
+			smlm_unit_fail(unit, __FILE__, __LINE__, seed->name);
+		host_close(&h);
+	}
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_addresses),
 	SMLM_UNIT_CASE(test_end_of_a_slot),
@@ -737,6 +699,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_order_of_outcomes),
 	SMLM_UNIT_CASE(test_origin_in_frame),
 	SMLM_UNIT_CASE(test_collects_between),
+	SMLM_UNIT_CASE(test_exchange_seeds),
 };
 
 int
