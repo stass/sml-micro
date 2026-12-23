@@ -266,7 +266,8 @@ bool		smlm_region_mark(const smlm_regions_t *regions, uint32_t level,
  *
  * While a build is open (smlm_build_open()) every request that would move
  * a frontier or a region's mark is refused as well, changing nothing: a
- * creation, a second build, a collection, a region's entry and exit.  So
+ * creation, a second build, a collection, a region's entry and exit; and
+ * every one that would move a writer's count or open or close a writer.  So
  * nothing writes over the unfinished value, which lies beyond its
  * frontier, or moves that frontier back.  Loads, stores and freezes of the
  * objects below the frontiers go on.
@@ -546,12 +547,118 @@ smlm_bulk_t	smlm_build_zeros(smlm_objects_t *objects, smlm_owner_t owner,
     uint32_t length);
 
 /*
- * Seals the open build: the value is an object below its frontier, *object,
- * of *bits bits, and no build is open.  False, changing nothing, when no
- * build is open or the value is not complete.
+ * Seals the open build of an object: the value lies below its frontier,
+ * *object, of *bits bits, and no build is open.  False, changing nothing, when
+ * no build is open, the one that is appends to a writer or the value is not
+ * complete.
  */
 bool		smlm_build_seal(smlm_objects_t *objects, smlm_object_t *object,
     uint32_t *bits);
+
+/* ------------------------------------------------------------ writers */
+
+/*
+ * A writer: a block of bytes that was lent to the process, and the count of
+ * the bytes written there, which only the seal of an append raises.  An
+ * append is an open build whose destination is a writer: it is begun by
+ * smlm_append_begin(), filled by the writes of any build, and ended by
+ * smlm_append_seal().
+ *
+ * The words of a program name a writer by the number its opening took.  The
+ * numbers of a process start at 0 and none is taken twice, so a word kept
+ * from a writer that is closed names nothing.  An append looks its writer up
+ * once, as it begins, and holds its place among the open ones, which no
+ * request changes while a build is open.
+ */
+
+/* The writers a process may have open at once, which bounds a look-up. */
+#define	SMLM_OPEN_WRITERS	4
+
+typedef struct smlm_writer smlm_writer_t;
+
+struct smlm_writer {
+	uint8_t		*bytes;
+	uint32_t	 capacity;
+	uint32_t	 count;
+	uint64_t	 number;
+};
+
+/*
+ * The writers of one process, in storage its host lends; the fields are the
+ * object memory's own.  The first `open` are open, the last opened last.
+ */
+typedef struct smlm_writers smlm_writers_t;
+
+struct smlm_writers {
+	uint64_t	opened;		/* the number of the next opening */
+	uint32_t	open;
+	smlm_writer_t	open_writers[SMLM_OPEN_WRITERS];
+};
+
+/*
+ * Gives the process of objects, just started, room for its writers, none of
+ * them open.  *writers stays until the process has ended.  A process begins
+ * without that room, and no word of it names a writer then.
+ */
+void		smlm_writers_lend(smlm_objects_t *objects,
+    smlm_writers_t *writers);
+
+/*
+ * Opens a writer over the capacity bytes at bytes, which nothing else uses
+ * until it is closed: nothing written, *number the word that names it.
+ * False, changing nothing, while a build or another operation is under way,
+ * for more bytes than an int counts and where no room or no number is left.
+ */
+bool		smlm_writer_open(smlm_objects_t *objects, uint8_t *bytes,
+    uint32_t capacity, uint64_t *number);
+
+/*
+ * Closes the writer opened last, *count the bytes written to it.  False,
+ * changing nothing, while a build or another operation is under way, and
+ * where none is open.
+ */
+bool		smlm_writer_close(smlm_objects_t *objects, uint32_t *count);
+
+/* The count of the open writer number; false where it names none. */
+bool		smlm_writer_count(const smlm_objects_t *objects,
+    uint64_t number, uint32_t *count);
+
+/*
+ * Lowers the count of the open writer number to count.  False, changing
+ * nothing, for a count above it, for a number that names no writer and while
+ * a build or another operation is under way.
+ */
+bool		smlm_writer_truncate(smlm_objects_t *objects, uint64_t number,
+    uint32_t count);
+
+typedef enum smlm_append_outcome {
+	/* The append is the open build. */
+	SMLM_APPEND_STARTED = 1,
+	/*
+	 * A build or another operation is under way, the number names no
+	 * writer, or bits is negative or no whole count of bytes: Bounds.
+	 */
+	SMLM_APPEND_REFUSED,
+	/* More bytes than the block holds. */
+	SMLM_APPEND_TOO_LARGE,
+	/* More bytes than the block has left. */
+	SMLM_APPEND_FULL,
+} smlm_append_outcome_t;
+
+/*
+ * Opens the build of bits bits behind the count of the open writer number.
+ * The outcomes are tested in the order of the enumeration's refusals, and
+ * all but STARTED change nothing.
+ */
+smlm_append_outcome_t smlm_append_begin(smlm_objects_t *objects,
+    uint64_t number, int32_t bits);
+
+/*
+ * Ends the append that is open: its writer counts its bytes, and no build is
+ * open.  False, changing nothing, when no append is open or its value is not
+ * complete.
+ */
+bool		smlm_append_seal(smlm_objects_t *objects);
 
 /* ------------------------------------------------------------ batches */
 

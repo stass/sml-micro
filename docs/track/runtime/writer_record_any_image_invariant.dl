@@ -64,5 +64,9 @@ item(id: :writer_record_any_image_invariant, title: "The writer record must keep
     refuses, while a build is open, the opening and closing of a scope and a truncation, so the
     mark index and the count hold under an open append; a refused reserve opens nothing and
     continues at the edge it names, and a write that finds no build open faults with Bounds.
+    M7.5h2 gives the four statements for a writer whose block a host lends (runtime/src/object.h,
+    smlm_writers_t): BUILDW resolves the opening number once and keeps the record's index, SEAL
+    alone raises the count, TRUNCW lowers it. Left for M9b.2: the opening and closing instructions,
+    the number in the scope's mark in place of the lent table, and a loan's number refused.
     """).
 }

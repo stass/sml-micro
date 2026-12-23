@@ -241,9 +241,6 @@ struct pending {
 		smlm_message_place_t	message;
 	};
 	bulk_t		bulk;
-#ifdef SMLM_OBJECT_SEED_SOURCE_KEPT
-	smlm_bit_source_t source;
-#endif
 };
 
 static_assert(sizeof(smlm_message_place_t) <= sizeof(collection_t),
@@ -262,6 +259,9 @@ typedef struct build build_t;
 
 struct build {
 	bool			open;
+	/* An append, to writers->open_writers[writer]; object is unused. */
+	bool			appends;
+	uint32_t		writer;
 	creation_t		object;
 	smlm_bit_write_t	write;
 };
@@ -279,6 +279,8 @@ struct smlm_objects {
 	smlm_regions_t		*regions;
 	pending_t		 pending;
 	build_t			 build;
+	/* The writers of the process; NULL until some are lent. */
+	smlm_writers_t		*writers;
 	/* The collector's working memory (smlm_block_layout_t). */
 	uint32_t		 mark_at;
 	uint32_t		 blocks_at;
@@ -365,7 +367,8 @@ changes_refused(const smlm_objects_t *objects)
  * mark, or begin an operation that would: true while an operation is
  * pending, whose own steps alone go on, and while a build is open, whose
  * value lies beyond a frontier.  The one test of it: every such request, a
- * creation, a build, a collection, ENTER and LEAVE, asks here first,
+ * creation, a build, a collection, ENTER and LEAVE, and every request on a
+ * writer but the reading of its count, asks here first,
  * before any other test and any effect.  It asks nothing of a load, a store
  * or a freeze, which an open build leaves alone.
  */

@@ -1871,9 +1871,57 @@ meaning_putz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 }
 
 /*
+ * BUILDW A,B,s: opens a build behind the count of the writer in the pair B, of
+ * the bits that slot A counts, or writes to A why it has no room for them and
+ * goes on at s past the instruction with no build open.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_buildw(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	smlm_isa_append_outcome_t refusal;
+
+	if (r->call->objects == NULL)
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	switch (smlm_append_begin(r->call->objects, pair_at(r->slots, o->b),
+	    signed_word(r->slots[o->a]))) {
+	case SMLM_APPEND_STARTED:
+		r->pc = end;
+		return (SMLM_STEP_GO_ON);
+	case SMLM_APPEND_TOO_LARGE:
+		refusal = SMLM_ISA_APPEND_OUTCOME_TOO_LARGE;
+		break;
+	case SMLM_APPEND_FULL:
+		refusal = SMLM_ISA_APPEND_OUTCOME_FULL;
+		break;
+	case SMLM_APPEND_REFUSED:
+	default:
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	}
+	r->slots[o->a] = refusal;
+	r->pc = smlm_branch_target(end, trailing(r, o));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * TRUNCW A,B: lowers the count of the writer in the pair B to the word in A;
+ * Bounds where that is above it, and while a build is open.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_truncw(smlm_hot_t *r, const smlm_operands_t *o,
+    uint32_t end SMLM_UNUSED)
+{
+	if (r->call->objects == NULL ||
+	    !smlm_writer_truncate(r->call->objects, pair_at(r->slots, o->b),
+	    r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
  * SEAL A: the value is an object of its space, and the slots from A its
- * view: the owner, bit offset 0 and its length in bits.  Bounds, publishing
- * nothing, where bits are missing.
+ * view: the owner, bit offset 0 and its length in bits.  An append's writer
+ * counts its bytes, and the three slots are zero, the first the word of a
+ * success.  Bounds, publishing nothing, where bits are missing.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_seal(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
@@ -1881,9 +1929,16 @@ meaning_seal(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	smlm_object_t object;
 	uint32_t bits;
 
-	if (r->call->objects == NULL ||
-	    !smlm_build_seal(r->call->objects, &object, &bits))
+	if (r->call->objects == NULL)
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	if (!smlm_build_seal(r->call->objects, &object, &bits)) {
+		if (!smlm_append_seal(r->call->objects))
+			return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+		r->slots[o->a] = 0;
+		r->slots[o->a + 1] = 0;
+		r->slots[o->a + 2] = 0;
+		return (SMLM_STEP_GO_ON);
+	}
 	r->slots[o->a] = smlm_object_word(&object);
 	r->slots[o->a + 1] = 0;
 	r->slots[o->a + 2] = bits;

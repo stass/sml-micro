@@ -2027,10 +2027,10 @@ and send_result ~name cx builder (exp : Typed_tree.exp) result outcome =
   in
   let given (outcome : Isa.send_outcome) builder =
     match outcome with
-    | Sent -> give builder Constructor.ok []
-    | Full -> refused builder Full
-    | Closed -> refused builder Closed
-    | Too_large -> refused builder Too_large
+    | Send_outcome_sent -> give builder Constructor.ok []
+    | Send_outcome_full -> refused builder Full
+    | Send_outcome_closed -> refused builder Closed
+    | Send_outcome_too_large -> refused builder Too_large
   in
   (* The step writes one of the outcomes, so the last needs no test. *)
   let rec rules : Isa.send_outcome list -> Core_ir.rule list = function

@@ -6,7 +6,9 @@
 # samples.rb break one operand rule each. No rule judges the order: function
 # 2 has a write and a seal with no reserve before them, and is admitted.
 # Function 3 copies the view in its frame's last three slots and then as many
-# zeros as its last slot counts into whatever build is open.
+# zeros as its last slot counts into whatever build is open. Function 4 asks
+# the writer that its frame's slots 3 and 4 name for room, truncates it where
+# that is refused.
 program(id: :build, role: :test) {
   function(id: 0, last_slot: 20) {
     code(at: 0,  value: 0x0100).  # LI r0,80
@@ -39,5 +41,14 @@ program(id: :build, role: :test) {
     code(at: 0,  value: 0x5530).  # PUTV r3
     code(at: 1,  value: 0x5650).  # PUTZ r5
     code(at: 2,  value: 0x0700).  # HALT r0
+  }
+  function(id: 4, last_slot: 4) {
+    code(at: 0,  value: 0x5713).  # BUILDW r1,r3,+3        a refusal at TRUNCW
+    code(at: 1,  value: 0x0003).
+    code(at: 2,  value: 0x5207).  # PUT r0,7               8 bits
+    code(at: 3,  value: 0x5400).  # SEAL r0
+    code(at: 4,  value: 0x0700).  # HALT r0
+    code(at: 5,  value: 0x5803).  # TRUNCW r0,r3
+    code(at: 6,  value: 0x0700).  # HALT r0
   }
 }

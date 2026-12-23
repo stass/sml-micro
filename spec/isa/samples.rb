@@ -119,6 +119,14 @@ module IsaSamples
     build_pair_past_frame: ["build", :build, [[:recode, 1, 0x533F, 1]]],
     build_view_past_frame: ["build", :build, [[:recode, 3, 0x5420, 1]]],
     build_seal_with_b: ["build", :build, [[:recode, 1, 0x5401, 2]]],
+    # The writer's pair one slot past the frame, for each row that names one;
+    # the count of BUILDW past it; and its edge, into the second unit of an
+    # instruction and past the function.
+    build_writer_past_frame: ["build", :build, [[:recode, 0, 0x5714, 4]]],
+    build_truncate_past_frame: ["build", :build, [[:recode, 5, 0x5804, 4]]],
+    build_append_past_frame: ["build", :build, [[:recode, 0, 0x5753, 4]]],
+    build_refusal_inside: ["build", :build, [[:recode, 1, 0xFFFF, 4]]],
+    build_refusal_outside: ["build", :build, [[:recode, 1, 0x0007, 4]]],
     # The view of PUTV and the count of PUTZ each one slot past the frame, and
     # each row with a B.
     build_copy_past_frame: ["build", :build, [[:recode, 0, 0x5540, 3]]],

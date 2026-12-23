@@ -210,7 +210,8 @@ forbid window_not_two_slots if
 # instruction in the code can follow it, so it cannot be the last of a
 # function. continues: the call of the interpreter goes on after it commits.
 # :seq advances, :cond jumps or advances as its row's test decides
-# (`branch_test` below), :jump is JMP, :end ends the process (HALT when
+# (`branch_test` below), :refusal advances, or jumps where what it asks for
+# has no room, :jump is JMP, :end ends the process (HALT when
 # it commits, FAULT, which never commits, with its fault), :pause advances and
 # ends the call (YIELD), :return resumes the caller after its call, or ends
 # the process in the entry frame (RET), so the call of the interpreter goes on
@@ -224,6 +225,7 @@ forbid window_not_two_slots if
 relation flow(name: symbol, falls_through: 0..1, continues: 0..1) lone per name.
 flow(name: :seq,   falls_through: 1, continues: 1).
 flow(name: :cond,  falls_through: 1, continues: 1).
+flow(name: :refusal, falls_through: 1, continues: 1).
 flow(name: :jump,  falls_through: 0, continues: 1).
 flow(name: :end,   falls_through: 0, continues: 0).
 flow(name: :pause, falls_through: 1, continues: 0).
@@ -612,8 +614,8 @@ opcode(number: 0x40, mnemonic: "LDW",   trailing: :window, a: :window_out, b: :b
 #
 # SEAL A publishes the value, closes the build and writes its view to the
 # three slots from A; it faults with Bounds, publishing nothing, where bits
-# are missing. One row serves both spaces, since the open build knows its
-# own: a row for each would let an image name a destination that is not the
+# are missing. One row serves every destination, since the open build knows
+# its own: a row for each would let an image name a destination that is not the
 # build's, and need a test and a fault for it. The prices are provisional
 # until a board measurement sets them (tracker builder_step_cycles).
 #
@@ -645,6 +647,48 @@ opcode(number: 0x53, mnemonic: "PUT64", trailing: :none, a: :read_pair, b: :imme
 opcode(number: 0x54, mnemonic: "SEAL", trailing: :none, a: :view_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x55, mnemonic: "PUTV", trailing: :none, a: :view_in, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :table, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x56, mnemonic: "PUTZ", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :table, collection_point: 0, resumes: 1, test_only: 0).
+
+# A writer is a block of bytes that was lent to the process, and the count of
+# the bytes written there. The value that names it is the number its opening
+# took, 64 bits in a pair; the process has it open, or the value names
+# nothing and the step faults with Bounds.
+#
+# BUILDW A,B,s opens a build of whole bytes behind the count of the writer in
+# the pair B, of the bits that slot A counts, or refuses it: with its number
+# in `append_outcome` in A it goes on s past the instruction, having opened
+# nothing, where the block can never hold the value, or has no room for it
+# now. Bounds on a negative count, one of no whole bytes and a build that is
+# open. The writes and the seal are those of any build: SEAL sets the count to
+# the end of the value and writes three zeros, the first the outcome of an
+# append that is committed. Until then the count stands, so a build
+# that faults leaves the writer as it was. TRUNCW A,B lowers the count of the
+# writer in the pair B to the word in A: Bounds where that is above the count,
+# read unsigned, and while a build is open.
+#
+# The edge of BUILDW is judged as a branch's is, and no rule asks what stands
+# there: a write at it finds no build and faults. Both prices are provisional
+# as the other reserves' are.
+opcode(number: 0x57, mnemonic: "BUILDW", trailing: :s, a: :update, b: :read_pair, low: 0, high: 0, flow: :refusal, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x58, mnemonic: "TRUNCW", trailing: :none, a: :read, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+
+# The outcome of an append: zero for one that its seal committed, else one more
+# than the number of the refusal among the constructors of the language's
+# buildError. The reserve writes a refusal and the seal the zero, so an append
+# whose edge leads past its seal, into whose first slot it counts its bits,
+# holds the outcome there on both ways and tests nothing itself.
+relation append_outcome(name: symbol, number: 0..2) lone per name, lone per number.
+append_outcome(name: :committed, number: 0).
+append_outcome(name: :too_large, number: 1).
+append_outcome(name: :full,      number: 2).
+
+# An instruction that may be refused names where that leads, and is no test of
+# its operands: only the reserve of a writer has such an edge, and it can
+# fault too.
+forbid refusal_without_its_edge if opcode(mnemonic: m, flow: :refusal, trailing: t), t != :s.
+forbid edge_without_its_flow if
+  opcode(mnemonic: m, trailing: :s, flow: f), f != :cond, f != :jump, f != :refusal.
+forbid refusal_outside_the_builders if
+  opcode(number: n, mnemonic: m, flow: :refusal), not family_of(number: n, family: :builders).
 
 # Messages between the processes of an app. Every descriptor number is of the
 # program's own image. The engine keeps for each class with a mailbox the

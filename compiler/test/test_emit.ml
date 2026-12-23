@@ -1752,7 +1752,7 @@ let well_formed ~functions (func : Code_sections.func) =
         | (_, { instruction; _ }) :: _ -> (
             match (Isa.opcode_info instruction.opcode).flow with
             | Flow_jump | Flow_end | Flow_return | Flow_tail -> false
-            | Flow_seq | Flow_cond | Flow_pause | Flow_call -> true)
+            | Flow_seq | Flow_cond | Flow_refusal | Flow_pause | Flow_call -> true)
         | [] -> true
       in
       if last_falls_through then Some "the code runs off its end"

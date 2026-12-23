@@ -355,6 +355,7 @@ smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
 	objects->pending.owner.kind = PENDING_NONE;
 #endif
 	objects->build.open = false;
+	objects->writers = NULL;
 }
 
 /*
@@ -861,8 +862,13 @@ bulk_chunk_end(smlm_objects_t *objects, smlm_owner_t owner, bulk_t bulk,
 
 /*
  * The seeded fault SMLM_OBJECT_SEED_SOURCE_KEPT (test/CMakeLists.txt) reads
- * every chunk of a copy where the first found its source.
+ * every chunk of a copy where the first found its source, kept outside the
+ * object memory, whose storage has no room for it.
  */
+#ifdef SMLM_OBJECT_SEED_SOURCE_KEPT
+static smlm_bit_source_t kept_source;
+#endif
+
 smlm_bulk_t
 smlm_build_copy(smlm_objects_t *objects, smlm_owner_t owner,
     smlm_bit_source_t source, uint32_t offset, uint32_t length)
@@ -874,8 +880,8 @@ smlm_build_copy(smlm_objects_t *objects, smlm_owner_t owner,
 		return (SMLM_BULK_REFUSED);
 #ifdef SMLM_OBJECT_SEED_SOURCE_KEPT
 	if (objects->pending.owner.kind == PENDING_NONE)
-		objects->pending.source = source;
-	source = objects->pending.source;
+		kept_source = source;
+	source = kept_source;
 #endif
 	return (bulk_chunk_end(objects, owner, bulk, from,
 	    smlm_bit_write_copy(&objects->build.write, build_bytes(objects),
@@ -910,7 +916,7 @@ smlm_build_seal(smlm_objects_t *objects, smlm_object_t *object,
 	const creation_t *c = &b->object;
 	uint32_t *words = objects->block + c->at;
 
-	if (!b->open)
+	if (!b->open || b->appends)
 		return (false);
 #ifndef SMLM_OBJECT_SEED_SEAL_SHORT
 	if (!smlm_bit_write_end(&b->write, build_bytes(objects)))
@@ -930,6 +936,145 @@ smlm_build_seal(smlm_objects_t *objects, smlm_object_t *object,
 	*object = (smlm_object_t){ .space = c->space, .at = c->at,
 	    .shape = c->shape, .size = c->size };
 	*bits = b->write.size;
+	return (true);
+}
+
+/* ------------------------------------------------------------ writers */
+
+void
+smlm_writers_lend(smlm_objects_t *objects, smlm_writers_t *writers)
+{
+	*writers = (smlm_writers_t){ .open = 0 };
+	objects->writers = writers;
+}
+
+bool
+smlm_writer_open(smlm_objects_t *objects, uint8_t *bytes, uint32_t capacity,
+    uint64_t *number)
+{
+	smlm_writers_t *w = objects->writers;
+
+	if (w == NULL || moves_refused(objects) ||
+	    capacity > INT32_MAX || w->open == SMLM_OPEN_WRITERS ||
+	    w->opened == UINT64_MAX)
+		return (false);
+	*number = w->opened++;
+	w->open_writers[w->open++] = (smlm_writer_t){ .bytes = bytes,
+	    .capacity = capacity, .number = *number };
+	return (true);
+}
+
+bool
+smlm_writer_close(smlm_objects_t *objects, uint32_t *count)
+{
+	smlm_writers_t *w = objects->writers;
+
+	if (w == NULL || moves_refused(objects) || w->open == 0)
+		return (false);
+	*count = w->open_writers[--w->open].count;
+	return (true);
+}
+
+/* The open writer that number names, or NULL: the one look-up of a writer. */
+static smlm_writer_t *
+writer_of(const smlm_objects_t *objects, uint64_t number)
+{
+	smlm_writers_t *w = objects->writers;
+
+	if (w == NULL)
+		return (NULL);
+	for (uint32_t i = w->open; i > 0; i--)
+		if (w->open_writers[i - 1].number == number)
+			return (&w->open_writers[i - 1]);
+	return (NULL);
+}
+
+bool
+smlm_writer_count(const smlm_objects_t *objects, uint64_t number,
+    uint32_t *count)
+{
+	const smlm_writer_t *w = writer_of(objects, number);
+
+	if (w == NULL)
+		return (false);
+	*count = w->count;
+	return (true);
+}
+
+bool
+smlm_writer_truncate(smlm_objects_t *objects, uint64_t number, uint32_t count)
+{
+	smlm_writer_t *w;
+
+	if (moves_refused(objects))
+		return (false);
+	w = writer_of(objects, number);
+	if (w == NULL || count > w->count)
+		return (false);
+	w->count = count;
+	return (true);
+}
+
+/*
+ * The seeded faults (test/CMakeLists.txt): SMLM_OBJECT_SEED_APPEND_PAST gives
+ * room for one byte more than the block has, _APPEND_SWAPPED answers each
+ * refusal of room with the other, _APPEND_COUNTED counts the bytes before
+ * they are written and _APPEND_LEFT_OPEN opens the build it refuses.
+ */
+smlm_append_outcome_t
+smlm_append_begin(smlm_objects_t *objects, uint64_t number, int32_t bits)
+{
+	smlm_append_outcome_t answer = SMLM_APPEND_STARTED;
+	smlm_writer_t *w;
+	uint32_t bytes, room;
+
+	if (moves_refused(objects))
+		return (SMLM_APPEND_REFUSED);
+	w = writer_of(objects, number);
+	if (w == NULL || bits < 0 || bits % 8 != 0)
+		return (SMLM_APPEND_REFUSED);
+	bytes = (uint32_t)bits / 8;
+	room = w->capacity - w->count;
+#ifdef SMLM_OBJECT_SEED_APPEND_PAST
+	room++;
+#endif
+	if (bytes > w->capacity)
+		answer = SMLM_APPEND_TOO_LARGE;
+	else if (bytes > room)
+		answer = SMLM_APPEND_FULL;
+#ifdef SMLM_OBJECT_SEED_APPEND_SWAPPED
+	if (answer != SMLM_APPEND_STARTED)
+		answer = answer == SMLM_APPEND_FULL ? SMLM_APPEND_TOO_LARGE :
+		    SMLM_APPEND_FULL;
+#endif
+#ifndef SMLM_OBJECT_SEED_APPEND_LEFT_OPEN
+	if (answer != SMLM_APPEND_STARTED)
+		return (answer);
+#endif
+	objects->build = (build_t){
+		.open = true,
+		.appends = true,
+		.writer = (uint32_t)(w - objects->writers->open_writers),
+		.write = smlm_bit_write_begin((uint32_t)bits),
+	};
+#ifdef SMLM_OBJECT_SEED_APPEND_COUNTED
+	w->count += bytes;
+#endif
+	return (answer);
+}
+
+bool
+smlm_append_seal(smlm_objects_t *objects)
+{
+	build_t *b = &objects->build;
+
+	if (!b->open || !b->appends ||
+	    !smlm_bit_write_end(&b->write, build_bytes(objects)))
+		return (false);
+#ifndef SMLM_OBJECT_SEED_APPEND_COUNTED
+	objects->writers->open_writers[b->writer].count += b->write.size / 8;
+#endif
+	b->open = false;
 	return (true);
 }
 
@@ -1119,10 +1264,21 @@ open_build(smlm_objects_t *objects, const creation_t *object)
 	};
 }
 
-/* Where the open build's first byte lies: after the header and the count. */
+/*
+ * Where the open build's first byte lies: behind what its writer counts, or
+ * after the header and the count of its object.
+ */
 static uint8_t *
 build_bytes(const smlm_objects_t *objects)
 {
+	const build_t *b = &objects->build;
+
+	if (b->appends) {
+		const smlm_writer_t *w =
+		    &objects->writers->open_writers[b->writer];
+
+		return (w->bytes + w->count);
+	}
 	return ((uint8_t *)(objects->block + objects->build.object.at +
 	    SMLM_IMAGE_OBJECT_HEADER_WORDS + SMLM_IMAGE_COUNT_WORD + 1));
 }
@@ -1134,7 +1290,7 @@ build_bytes(const smlm_objects_t *objects)
  * once the build is sealed a bit left there would let a reference word
  * name bytes of the program's choosing as a header.  The seeded fault
  * SMLM_OBJECT_SEED_BUILD_STARTS_KEPT (test/CMakeLists.txt) leaves each bit
- * as the storage had it.
+ * as the storage had it.  The words of a block that was lent have none.
  */
 static void
 clear_starts(smlm_objects_t *objects, uint32_t from, uint32_t to)
@@ -1147,7 +1303,7 @@ clear_starts(smlm_objects_t *objects, uint32_t from, uint32_t to)
 #ifdef SMLM_OBJECT_SEED_BUILD_STARTS_KEPT
 	end = byte;
 #endif
-	if (byte == end)
+	if (byte == end || objects->build.appends)
 		return;
 	for (uint32_t w = byte / SMLM_IMAGE_WORD_BYTES;
 	    w <= (end - 1) / SMLM_IMAGE_WORD_BYTES; w++)

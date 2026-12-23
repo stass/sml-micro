@@ -1701,6 +1701,514 @@ test_build_bulk_pending(smlm_unit_t *unit)
 	release(f);
 }
 
+/* ------------------------------------------------------------ writers */
+
+enum {
+	/* The bytes of the largest block a case lends, and of its margins. */
+	LENT_BYTES = 48,
+	MARGIN = 4,
+	/* What the storage of a block holds before anything is written. */
+	UNWRITTEN = 0xA5,
+};
+
+/* A block of capacity bytes between two margins, lent to f's process. */
+typedef struct lent lent_t;
+
+struct lent {
+	smlm_writers_t	 writers;
+	uint64_t	 number;
+	uint32_t	 capacity;
+	uint8_t		 bytes[MARGIN + LENT_BYTES + MARGIN];
+};
+
+static void
+lend(smlm_unit_t *unit, fixture_t *f, lent_t *lent, uint32_t capacity)
+{
+	memset(lent->bytes, UNWRITTEN, sizeof(lent->bytes));
+	lent->capacity = capacity;
+	smlm_writers_lend(f->objects, &lent->writers);
+	SMLM_CHECK(unit, smlm_writer_open(f->objects, lent->bytes + MARGIN,
+	    capacity, &lent->number));
+}
+
+/* True when the block holds count bytes of model and nothing else is written. */
+static bool
+lent_holds(const lent_t *lent, const uint8_t *model, uint32_t count)
+{
+	for (size_t i = 0; i < sizeof(lent->bytes); i++) {
+		bool counted = i >= MARGIN && i < MARGIN + count;
+
+		if (lent->bytes[i] != (counted ? model[i - MARGIN] : UNWRITTEN))
+			return (false);
+	}
+	return (true);
+}
+
+/* The count of the open writer number; UINT32_MAX, which no case has, for none. */
+static uint32_t
+count_of(const fixture_t *f, uint64_t number)
+{
+	uint32_t count;
+
+	return (smlm_writer_count(f->objects, number, &count) ? count :
+	    UINT32_MAX);
+}
+
+/*
+ * Writes the bits of a value of bytes bytes to the open append and to model,
+ * in fields of 3, 13 and up to 40 bits, so that fields cross the edges of
+ * bytes.
+ */
+static void
+fill_append(smlm_unit_t *unit, fixture_t *f, uint8_t *model,
+    uint32_t *position, uint32_t bytes)
+{
+	static const uint32_t widths[] = { 3, 13, 40, 5 };
+	uint32_t left = 8 * bytes;
+
+	for (uint32_t i = 0; left > 0; i++) {
+		uint32_t width = widths[i % 4] < left ? widths[i % 4] : left;
+		uint64_t value = UINT64_C(0x9E3779B97F4A7C15) * (*position + 1);
+
+		SMLM_CHECK(unit, smlm_build_integer(f->objects, value, width));
+		model_append(model, position, value, width);
+		left -= width;
+	}
+}
+
+/*
+ * An append of every length up to past the block, to a block of every size
+ * filled to every count: the outcome, the bytes and the count; nothing beside
+ * the bytes counted is written, and a refused append leaves no build open.
+ */
+static void
+test_append_every_fill(smlm_unit_t *unit)
+{
+	fixture_t *f = interface_fixture(unit, 0);
+
+	for (uint32_t c = 0; c < 9 * 10 * 11; c++) {
+		uint32_t capacity = c % 9;
+		uint32_t filled = c / 9 % 10;
+		uint32_t bytes = c / 90;
+		uint8_t model[VALUE_BYTES] = { 0 };
+		smlm_append_outcome_t want, gave;
+		uint32_t position = 0;
+		lent_t lent;
+
+		if (filled > capacity)
+			continue;
+		lend(unit, f, &lent, capacity);
+		SMLM_CHECK(unit, smlm_append_begin(f->objects, lent.number,
+		    (int32_t)(8 * filled)) == SMLM_APPEND_STARTED);
+		fill_append(unit, f, model, &position, filled);
+		SMLM_CHECK(unit, count_of(f, lent.number) == 0 &&
+		    smlm_append_seal(f->objects) &&
+		    count_of(f, lent.number) == filled);
+		want = bytes > capacity ? SMLM_APPEND_TOO_LARGE :
+		    bytes > capacity - filled ? SMLM_APPEND_FULL :
+		    SMLM_APPEND_STARTED;
+		gave = smlm_append_begin(f->objects, lent.number,
+		    (int32_t)(8 * bytes));
+		SMLM_CHECK(unit, gave == want);
+		SMLM_CHECK(unit, smlm_build_open(f->objects) ==
+		    (want == SMLM_APPEND_STARTED));
+		SMLM_CHECK(unit, count_of(f, lent.number) == filled);
+		if (gave != want || gave != SMLM_APPEND_STARTED) {
+			SMLM_CHECK(unit, lent_holds(&lent, model, filled));
+			smlm_objects_bind(f->objects, f->code, f->regions);
+			continue;
+		}
+		fill_append(unit, f, model, &position, bytes);
+		SMLM_CHECK(unit, !smlm_build_integer(f->objects, 0, 1) &&
+		    count_of(f, lent.number) == filled &&
+		    smlm_append_seal(f->objects));
+		SMLM_CHECK(unit, count_of(f, lent.number) ==
+		    filled + bytes && lent_holds(&lent, model, filled + bytes));
+	}
+	release(f);
+}
+
+/*
+ * While an append is open no writer opens, closes or is truncated and no other
+ * append or build begins; the seal of an object is not its seal, and a seal
+ * short of the value changes nothing.
+ */
+static void
+test_append_refuses_moves(smlm_unit_t *unit)
+{
+	fixture_t *f = interface_fixture(unit, 0);
+	uint8_t other[1];
+	smlm_object_t o;
+	uint64_t number;
+	uint32_t count, sealed;
+	lent_t lent;
+
+	lend(unit, f, &lent, 4);
+	SMLM_CHECK(unit, smlm_append_begin(f->objects, lent.number, 16) ==
+	    SMLM_APPEND_STARTED && smlm_build_integer(f->objects, 0x12, 8));
+	SMLM_CHECK(unit, !smlm_writer_open(f->objects, other, 1, &number) &&
+	    !smlm_writer_close(f->objects, &count) &&
+	    !smlm_writer_truncate(f->objects, lent.number, 0) &&
+	    smlm_append_begin(f->objects, lent.number, 8) ==
+	    SMLM_APPEND_REFUSED);
+	SMLM_CHECK(unit, begin(f, SMLM_SPACE_HEAP, BYTES, 8) ==
+	    SMLM_CREATE_BUSY && begin(f, SMLM_SPACE_SCRATCH, BYTES, 8) ==
+	    SMLM_CREATE_BUSY &&
+	    smlm_region_enter(f->regions, 0) == SMLM_REGION_REFUSED);
+	SMLM_CHECK(unit, !smlm_build_seal(f->objects, &o, &sealed) &&
+	    !smlm_append_seal(f->objects) && smlm_build_open(f->objects) &&
+	    count_of(f, lent.number) == 0);
+	SMLM_CHECK(unit, smlm_build_integer(f->objects, 0x34, 8) &&
+	    smlm_append_seal(f->objects) && !smlm_append_seal(f->objects));
+	SMLM_CHECK(unit, lent_holds(&lent, (const uint8_t[]){ 0x12, 0x34 }, 2));
+	/* An object's build is no append. */
+	SMLM_CHECK(unit, begin(f, SMLM_SPACE_HEAP, BYTES, 0) ==
+	    SMLM_CREATE_STARTED && !smlm_append_seal(f->objects) &&
+	    smlm_build_seal(f->objects, &o, &sealed));
+	release(f);
+}
+
+/*
+ * Several writers open: each append reaches the one its number names, a
+ * number whose writer is closed names nothing, also when another is open in
+ * its place, and a process that is lent none has none.
+ */
+static void
+test_append_writers(smlm_unit_t *unit)
+{
+	fixture_t *f = interface_fixture(unit, 0);
+	uint8_t other[2] = { 0, 0 };
+	uint64_t inner, next, last;
+	uint32_t count;
+	lent_t lent;
+
+	SMLM_CHECK(unit, !smlm_writer_open(f->objects, other, 2, &inner) &&
+	    !smlm_writer_close(f->objects, &count) &&
+	    !smlm_writer_truncate(f->objects, 0, 0) &&
+	    smlm_append_begin(f->objects, 0, 0) == SMLM_APPEND_REFUSED);
+	lend(unit, f, &lent, 4);
+	SMLM_CHECK(unit, smlm_writer_open(f->objects, other, 2, &inner) &&
+	    inner != lent.number);
+	SMLM_CHECK(unit, smlm_append_begin(f->objects, lent.number, 24) ==
+	    SMLM_APPEND_STARTED &&
+	    smlm_build_integer(f->objects, 0x010203, 24) &&
+	    smlm_append_seal(f->objects));
+	SMLM_CHECK(unit, smlm_append_begin(f->objects, inner, 8) ==
+	    SMLM_APPEND_STARTED && smlm_build_integer(f->objects, 9, 8) &&
+	    smlm_append_seal(f->objects));
+	SMLM_CHECK(unit, count_of(f, lent.number) == 3 &&
+	    count_of(f, inner) == 1 && other[0] == 9 && other[1] == 0);
+	SMLM_CHECK(unit, smlm_writer_close(f->objects, &count) && count == 1);
+	SMLM_CHECK(unit, smlm_writer_open(f->objects, other, 2, &next) &&
+	    next != inner &&
+	    smlm_append_begin(f->objects, inner, 8) == SMLM_APPEND_REFUSED &&
+	    !smlm_writer_truncate(f->objects, inner, 0));
+	/* A count is lowered, to itself at most. */
+	SMLM_CHECK(unit, !smlm_writer_truncate(f->objects, lent.number, 4) &&
+	    smlm_writer_truncate(f->objects, lent.number, 3) &&
+	    smlm_writer_truncate(f->objects, lent.number, 1) &&
+	    !smlm_writer_truncate(f->objects, lent.number, 2) &&
+	    count_of(f, lent.number) == 1);
+	for (uint32_t open = 2; open < SMLM_OPEN_WRITERS; open++)
+		SMLM_CHECK(unit, smlm_writer_open(f->objects, other, 0, &last));
+	SMLM_CHECK(unit, !smlm_writer_open(f->objects, other, 0, &last));
+	release(f);
+}
+
+/* Slots 0 and 1 of each program hold the number of the writer it is lent. */
+enum { WRITER = 0, LENGTH = 2, VALUE = 3, VIEW = 4 };
+
+/* BUILDW of the bits in LENGTH, refused to edge units past the instruction. */
+static void
+emit_append(fixture_t *f, uint32_t edge)
+{
+	emit(f, SMLM_ISA_OPCODE_BUILDW, LENGTH, WRITER);
+	emit_unit(f, edge);
+}
+
+/*
+ * An append of fields of 3 and 13 bits and of a copy of two chunks, stopped at
+ * every step boundary: one step for the reserve, for each field, for each
+ * chunk and for the seal.  Between two steps every byte stored is overwritten,
+ * and the writer's number in its record: each stays so, so no byte is stored
+ * twice or read, and no step after the reserve looks the writer up.
+ */
+static void
+test_step_append_counts(smlm_unit_t *unit)
+{
+	for (size_t d = 0; d < sizeof(strategies) / sizeof(strategies[0]);
+	    d++) {
+		fixture_t *f = smlm_unit_alloc(sizeof(*f));
+		smlm_process_t *process;
+		smlm_call_work_t work;
+		smlm_fuel_t needed;
+		smlm_call_t call;
+		uint32_t bytes = 2 + SOURCE_BYTES, steps = 0, reserve;
+		lent_t lent;
+
+		memset(f, 0, sizeof(*f));
+		emit_word(f, LENGTH, 8 * bytes);
+		emit_word(f, VALUE, 5);
+		emit_word(f, VIEW, UINT32_C(1) <<
+		    SMLM_IMAGE_IMAGE_REFERENCE_BIT);
+		emit_word(f, VIEW + 1, 0);
+		emit_word(f, VIEW + 2, 8 * SOURCE_BYTES);
+		reserve = f->units;
+		emit_append(f, 0);
+		emit(f, SMLM_ISA_OPCODE_PUT, VALUE, 2);
+		emit(f, SMLM_ISA_OPCODE_PUT, VALUE, 12);
+		emit(f, SMLM_ISA_OPCODE_PUTV, VIEW, 0);
+		emit(f, SMLM_ISA_OPCODE_SEAL, 0, 0);
+		admit(unit, f, 0);
+		process = start(unit, f, f->objects);
+		lend(unit, f, &lent, bytes);
+		step_to(unit, process, strategies[d], reserve, 1, &needed);
+		do {
+			call = smlm_interpret_by(strategies[d], process, needed,
+			    &smlm_unstopped, &work, NULL);
+			needed = call.needed;
+			steps++;
+			for (uint32_t i = 0; i < sizeof(lent.bytes); i++)
+				if (lent.bytes[i] != UNWRITTEN)
+					lent.bytes[i] = 0x5A;
+			lent.writers.open_writers[0].number = UINT64_MAX;
+			SMLM_CHECK(unit, count_of(f, UINT64_MAX) ==
+			    (smlm_build_open(f->objects) ? 0 : bytes));
+		} while (smlm_build_open(f->objects) && steps < 100);
+		SMLM_CHECK(unit, steps == 2 + 2 + chunks_of(8 * SOURCE_BYTES));
+		for (uint32_t i = 0; i < sizeof(lent.bytes); i++)
+			SMLM_CHECK(unit, lent.bytes[i] == (i >= MARGIN &&
+			    i < MARGIN + bytes ? 0x5A : UNWRITTEN));
+		SMLM_CHECK(unit, f->stack[0] == 0 && f->stack[1] == 0 &&
+		    f->stack[2] == 0);
+		release(f);
+	}
+}
+
+/*
+ * Four writers open, their numbers apart in the low word, the high word or
+ * both, and a fifth number whose writer is closed: an append of a zero fill
+ * and a truncation in a program reach the writer whose number they hold in two
+ * slots and no other, and fault for the one that is closed.
+ */
+static void
+test_step_append_names(smlm_unit_t *unit)
+{
+	static const uint64_t numbers[] = { 0, 1, UINT64_C(1) << 32,
+		(UINT64_C(1) << 32) + 1, 7 };
+	const uint32_t count = sizeof(numbers) / sizeof(numbers[0]);
+
+	for (uint32_t c = 0; c < 2 * count; c++) {
+		uint32_t named = c / 2;
+		bool cut = c % 2 != 0;
+		fixture_t *f = smlm_unit_alloc(sizeof(*f));
+		uint8_t bytes[SMLM_OPEN_WRITERS][2];
+		smlm_writers_t writers;
+		smlm_process_t *process;
+		smlm_call_work_t work;
+		smlm_call_t call;
+		uint64_t number;
+
+		memset(f, 0, sizeof(*f));
+		memset(bytes, UNWRITTEN, sizeof(bytes));
+		emit_word(f, WRITER, (uint32_t)numbers[named]);
+		emit_word(f, WRITER + 1, (uint32_t)(numbers[named] >> 32));
+		emit_word(f, LENGTH, 8);
+		emit_word(f, VALUE, 0);
+		if (cut) {
+			emit(f, SMLM_ISA_OPCODE_TRUNCW, VALUE, WRITER);
+		} else {
+			emit_append(f, 2);
+			emit(f, SMLM_ISA_OPCODE_PUTZ, LENGTH, 0);
+			emit(f, SMLM_ISA_OPCODE_SEAL, VIEW, 0);
+		}
+		admit(unit, f, 0);
+		process = start(unit, f, f->objects);
+		smlm_writers_lend(f->objects, &writers);
+		for (uint32_t w = 0; w < SMLM_OPEN_WRITERS; w++) {
+			writers.opened = numbers[w];
+			SMLM_CHECK(unit, smlm_writer_open(f->objects, bytes[w],
+			    2, &number) && number == numbers[w]);
+			SMLM_CHECK(unit, smlm_append_begin(f->objects, number,
+			    8) == SMLM_APPEND_STARTED &&
+			    smlm_build_integer(f->objects, 9, 8) &&
+			    smlm_append_seal(f->objects));
+		}
+		call = smlm_interpret_by(strategies[0], process, smlm_fuel(1000),
+		    &smlm_unstopped, &work, NULL);
+		SMLM_CHECK(unit, call.result == (named < SMLM_OPEN_WRITERS ?
+		    SMLM_ISA_RESULT_HALTED : SMLM_ISA_RESULT_FAULTED));
+		for (uint32_t w = 0; w < SMLM_OPEN_WRITERS; w++) {
+			SMLM_CHECK(unit, count_of(f, numbers[w]) ==
+			    (w != named ? 1 : cut ? 0 : 2));
+			SMLM_CHECK(unit, bytes[w][0] == 9 && bytes[w][1] ==
+			    (w == named && !cut ? 0 : UNWRITTEN));
+		}
+		/* A start binds the object memory, whose process has none. */
+		smlm_objects_bind(f->objects, f->code,
+		    smlm_regions_init(&f->region_storage, UINT32_MAX));
+		SMLM_CHECK(unit, count_of(f, 0) == UINT32_MAX &&
+		    smlm_append_begin(f->objects, 0, 0) ==
+		    SMLM_APPEND_REFUSED);
+		release(f);
+	}
+}
+
+/* What a program of an append does, and how it ends. */
+typedef struct append_case append_case_t;
+
+struct append_case {
+	/* The bits reserved, the block's bytes and those already counted. */
+	uint32_t	bits, capacity, counted;
+	/* The value of its halt, or FAULTS; and the count when it ends. */
+	uint32_t	halts, ends;
+	const char	*steps;
+	/* The word in VALUE. */
+	uint32_t	value;
+};
+
+/*
+ * The steps of a program by letter, from the unit that is the first of the
+ * case: A an append whose refusal goes past the next two instructions, W one
+ * whose refusal leads to the write after it, P a write of 8 bits, S a seal
+ * into 0 to 2, T a truncation to VALUE.  Each program ends by halting with
+ * LENGTH.
+ */
+static uint32_t
+emit_steps(fixture_t *f, const char *steps)
+{
+	uint32_t last = 0;
+
+	for (; *steps != '\0'; steps++) {
+		last = f->units;
+		switch (*steps) {
+		case 'A':
+			emit_append(f, 2);
+			break;
+		case 'W':
+			emit_append(f, 0);
+			break;
+		case 'P':
+			emit(f, SMLM_ISA_OPCODE_PUT, VALUE, 7);
+			break;
+		case 'S':
+			emit(f, SMLM_ISA_OPCODE_SEAL, 0, 0);
+			break;
+		default:
+			emit(f, SMLM_ISA_OPCODE_TRUNCW, VALUE, WRITER);
+			break;
+		}
+	}
+	return (last);
+}
+
+/*
+ * The refusals of an append in a program: the edge with its number in slot
+ * LENGTH; and the misuses, each Bounds at its last step, the count as it was:
+ * a refusal that leads to a write, a second append and a truncation while one
+ * is open, a truncation above the count or negative, a length that is negative or no whole
+ * byte, a write past the value, a seal short of it.
+ */
+static void
+test_step_append_refused(smlm_unit_t *unit)
+{
+	enum { FAULTS = 99 };
+	static const append_case_t each[] = {
+		{ 8, 1, 0, 0, 1, "APS", 1 },
+		{ 8, 1, 1, SMLM_ISA_APPEND_OUTCOME_FULL, 1, "APS", 1 },
+		{ 16, 1, 0, SMLM_ISA_APPEND_OUTCOME_TOO_LARGE, 0, "APS", 1 },
+		{ 16, 1, 1, SMLM_ISA_APPEND_OUTCOME_TOO_LARGE, 1, "APS", 1 },
+		{ 8, 1, 1, FAULTS, 1, "WP", 1 },
+		{ 8, 4, 0, FAULTS, 0, "WW", 1 },
+		{ 8, 4, 1, FAULTS, 1, "WT", 1 },
+		{ 8, 4, 0, FAULTS, 0, "T", 1 },
+		{ 8, 4, 1, 8, 1, "T", 1 },
+		{ 8, 4, 1, FAULTS, 1, "T", UINT32_MAX },
+		{ UINT32_MAX - 7, 4, 0, FAULTS, 0, "W", 1 },
+		{ 7, 4, 0, FAULTS, 0, "W", 1 },
+		{ 8, 4, 0, FAULTS, 0, "WPP", 1 },
+		{ 16, 4, 0, FAULTS, 0, "WPS", 1 },
+	};
+
+	for (size_t c = 0; c < sizeof(each) / sizeof(each[0]) *
+	    (sizeof(strategies) / sizeof(strategies[0])); c++) {
+		const append_case_t *k = &each[c / (sizeof(strategies) /
+		    sizeof(strategies[0]))];
+		smlm_dispatch_t strategy = strategies[c %
+		    (sizeof(strategies) / sizeof(strategies[0]))];
+		fixture_t *f = smlm_unit_alloc(sizeof(*f));
+		smlm_process_t *process;
+		smlm_call_work_t work;
+		smlm_call_t call;
+		uint32_t last, count;
+		lent_t lent;
+
+		memset(f, 0, sizeof(*f));
+		emit_word(f, LENGTH, k->bits);
+		emit_word(f, VALUE, k->value);
+		last = emit_steps(f, k->steps);
+		emit(f, SMLM_ISA_OPCODE_HALT, LENGTH, 0);
+		admit(unit, f, 0);
+		process = start(unit, f, f->objects);
+		lend(unit, f, &lent, k->capacity);
+		if (k->counted > 0)
+			SMLM_CHECK(unit, smlm_append_begin(f->objects,
+			    lent.number, 8) == SMLM_APPEND_STARTED &&
+			    smlm_build_integer(f->objects, 7, 8) &&
+			    smlm_append_seal(f->objects));
+		call = smlm_interpret_by(strategy, process, smlm_fuel(1000),
+		    &smlm_unstopped, &work, NULL);
+		count = count_of(f, lent.number);
+		if (k->halts == FAULTS) {
+			SMLM_CHECK(unit, call.result ==
+			    SMLM_ISA_RESULT_FAULTED &&
+			    call.fault == SMLM_ISA_FAULT_BOUNDS &&
+			    smlm_process_pc(process).raw == last);
+			SMLM_CHECK(unit, count == k->ends);
+		} else {
+			SMLM_CHECK(unit, call.result ==
+			    SMLM_ISA_RESULT_HALTED && call.value == k->halts);
+			SMLM_CHECK(unit, count == k->ends &&
+			    !smlm_build_open(f->objects));
+		}
+		release(f);
+	}
+	/* A word that names no writer, with room lent for writers and without. */
+	for (uint32_t c = 0; c < 4; c++) {
+		fixture_t *f = smlm_unit_alloc(sizeof(*f));
+		smlm_writers_t none;
+		smlm_process_t *process;
+		smlm_call_work_t work;
+		smlm_call_t call;
+
+		memset(f, 0, sizeof(*f));
+		if ((c & 1) != 0)
+			emit_append(f, 0);
+		else
+			emit(f, SMLM_ISA_OPCODE_TRUNCW, VALUE, WRITER);
+		admit(unit, f, 0);
+		process = start(unit, f, f->objects);
+		if ((c & 2) != 0)
+			smlm_writers_lend(f->objects, &none);
+		call = smlm_interpret_by(strategies[0], process, smlm_fuel(1000),
+		    &smlm_unstopped, &work, NULL);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_FAULTED &&
+		    call.fault == SMLM_ISA_FAULT_BOUNDS);
+		release(f);
+	}
+	for (uint32_t c = 0; c < 2; c++) {
+		fixture_t *f = smlm_unit_alloc(sizeof(*f));
+
+		memset(f, 0, sizeof(*f));
+		if (c == 0)
+			emit_append(f, 0);
+		else
+			emit(f, SMLM_ISA_OPCODE_TRUNCW, VALUE, WRITER);
+		expect_fault(unit, f, strategies[0], SMLM_ISA_FAULT_BOUNDS, 0,
+		    false);
+	}
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_build_any_pause),
 	SMLM_UNIT_CASE(test_step_build_collects_live),
@@ -1721,6 +2229,12 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_build_steps_refused),
 	SMLM_UNIT_CASE(test_build_refuses_moves),
 	SMLM_UNIT_CASE(test_build_collects),
+	SMLM_UNIT_CASE(test_append_every_fill),
+	SMLM_UNIT_CASE(test_append_refuses_moves),
+	SMLM_UNIT_CASE(test_append_writers),
+	SMLM_UNIT_CASE(test_step_append_counts),
+	SMLM_UNIT_CASE(test_step_append_refused),
+	SMLM_UNIT_CASE(test_step_append_names),
 };
 
 int
