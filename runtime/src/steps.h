@@ -130,12 +130,12 @@ typedef enum smlm_step_next {
  * hot state whatever a step does: a step runs its cold leg in place, and the
  * strategy draws behind all of them (the switch strategy has a second
  * function, for the steps outside its loop, which draws for them).  The
- * tail-call strategy has a function for each step, which makes no call, so
- * that it keeps no value live across one: it passes the cold leg on, to a step
- * function of its own (cold_step()), and makes in place a draw that calls
- * nothing (draw_in_place()), since leaving a step and selecting it again costs
- * several times what such a draw does.  It also pays, where it can, before it
- * reads the operands (pays_first()).
+ * tail-call strategy has a function for each step, which makes no call on the
+ * way of a common step, so that it keeps no value live across one: it passes
+ * the cold leg on, to a step function of its own (cold_step()), and makes in
+ * place a draw that calls nothing (draw_in_place()), since leaving a step and
+ * selecting it again costs several times what such a draw does.  It also pays,
+ * where it can, before it reads the operands (pays_first()).
  */
 typedef enum smlm_layout {
 	SMLM_ONE_FUNCTION = 1,
@@ -196,7 +196,9 @@ typedef struct smlm_call_constants {
  * address goes nowhere: one call out of line that is handed it puts the slot
  * base, the PC and the window in memory for every step of the loop.  So every
  * function that takes the state is always inlined, and one that is compiled out
- * of line takes what it needs of the state.
+ * of line takes what it needs of the state.  What a step does rarely, or by a
+ * long way, goes into such a function, of at most four arguments, which travel
+ * in registers: in the loop its code takes registers from every other step.
  *
  * A strategy keeps the PC and the window in its own copy and writes them back
  * when the call ends or a step outside its loop takes over (write_back()).
@@ -280,6 +282,28 @@ read_back(const smlm_home_t *home, smlm_hot_t *r)
 }
 
 /*
+ * The hot state in *home but the need, which a payment that fails sets, as a
+ * dispatch starts from it.  The constants are
+ * found from the home and not by the pointer kept there, which is the same
+ * place: one register then serves both.  The switch loop reads the pointer
+ * (switch_call()).
+ */
+[[gnu::always_inline]] static inline smlm_hot_t
+hot_of(const smlm_home_t *home)
+{
+	return ((smlm_hot_t){
+		.call = &home->constants,
+		.code = home->hot.code,
+		.slots = home->hot.slots,
+		.pc = home->hot.pc,
+		.window = home->hot.window,
+#ifdef SMLM_COUNT_WORK
+		.work = home->hot.work,
+#endif
+	});
+}
+
+/*
  * The meaning of one instruction, meaning_<mnemonic>() below: what a step of
  * it does once paid for.  *o holds the operands that take_step() read at the
  * PC, and end is the PC just past the instruction.  It answers one of four
@@ -328,6 +352,7 @@ static inline uint32_t row_price(const smlm_hot_t *r, smlm_isa_opcode_t op);
 static inline uint32_t step_price(smlm_layout_t layout, const smlm_hot_t *r,
     smlm_isa_opcode_t op, smlm_operands_t *o);
 static inline bool runs_apart(smlm_layout_t layout, smlm_isa_opcode_t op);
+static inline bool creates_array(smlm_isa_opcode_t op);
 static inline smlm_step_next_t step_end(smlm_isa_opcode_t op, smlm_hot_t *r,
     const smlm_operands_t *o, smlm_step_next_t next);
 static inline smlm_step_next_t cold_step_of(smlm_isa_opcode_t op,
@@ -532,17 +557,19 @@ pays_first(smlm_layout_t layout, smlm_isa_opcode_t op)
 
 /*
  * Whether a strategy of this layout runs the whole of op's meaning in the leg
- * out of line, cold_meaning(), and prices it out of line: the element load and
- * store in one function that holds many steps.  Their inline legs and the read
- * of the shape table would take registers from the hot state there, and every
- * other step would pay for it.  LDEW and STEW read no table, and keep their
- * inline legs.  With a constant op it folds to a constant.
+ * out of line, cold_meaning(): the element load and store, which it prices out
+ * of line too, and the array creation, in one function that holds many steps.
+ * Their inline legs and the read of the shape table would take registers from
+ * the hot state there, and every other step would pay for it.  LDEW and STEW
+ * read no table, and keep their inline legs.  With a constant op it folds to a
+ * constant.
  */
 static inline bool
 runs_apart(smlm_layout_t layout, smlm_isa_opcode_t op)
 {
 	return (layout == SMLM_ONE_FUNCTION &&
-	    (op == SMLM_ISA_OPCODE_LDE || op == SMLM_ISA_OPCODE_STE));
+	    (op == SMLM_ISA_OPCODE_LDE || op == SMLM_ISA_OPCODE_STE ||
+	    op == SMLM_ISA_OPCODE_ALLOCN));
 }
 
 /*
@@ -1290,13 +1317,28 @@ meaning_freeze(smlm_hot_t *r, const smlm_operands_t *o,
 
 /*
  * What a step of the collection point at r->pc left: its room there, a
- * collection still pending, or a fault in *refused (HeapLimit or Bounds).
+ * collection still pending, or the fault of the process (HeapLimit or Bounds).
  */
 typedef enum point_outcome {
 	POINT_THERE = 1,
 	POINT_COLLECTING,
 	POINT_FAULT,
 } point_outcome_t;
+
+/*
+ * The hot state of the step at pc with the slot base slots, for a function out
+ * of line that a step hands these values: it holds no window and pays nothing.
+ */
+[[gnu::always_inline]] static inline smlm_hot_t
+apart(const smlm_call_constants_t *call, uint32_t *slots, uint32_t pc)
+{
+	return ((smlm_hot_t){
+		.call = call,
+		.code = smlm_code_bytes(call->process->code),
+		.slots = slots,
+		.pc = pc,
+	});
+}
 
 /* The frames of the process stopped at its collection point r->pc. */
 [[gnu::always_inline]] static inline smlm_frames_t
@@ -1325,14 +1367,17 @@ point_frames(const smlm_hot_t *r)
  * between its steps.  A refusal faults, no word of the process changed but
  * by a collection that ended: HeapLimit where no collection leaves the
  * room, Bounds where marking refused a word, another instruction's
- * operation is pending or a build is open.
+ * operation is pending or a build is open.  POINT_FAULT has recorded the
+ * fault, which ends the process.  Out of line, as create_at() is.
  */
-[[gnu::always_inline]] static inline point_outcome_t
-collection_point(smlm_hot_t *r, uint32_t words, smlm_isa_fault_t *refused)
+[[gnu::noinline]] static point_outcome_t
+collection_point(const smlm_call_constants_t *call, uint32_t *slots,
+    uint32_t pc, uint32_t words)
 {
-	smlm_objects_t *objects = r->call->objects;
-	smlm_owner_t owner = { .kind = SMLM_PENDING_COLLECTION, .pc = r->pc };
-	smlm_frames_t frames = point_frames(r);
+	smlm_objects_t *objects = call->objects;
+	smlm_owner_t owner = { .kind = SMLM_PENDING_COLLECTION, .pc = pc };
+	smlm_hot_t r = apart(call, slots, pc);
+	smlm_frames_t frames = point_frames(&r);
 	smlm_room_outcome_t outcome;
 	uint32_t used;
 
@@ -1347,12 +1392,12 @@ collection_point(smlm_hot_t *r, uint32_t words, smlm_isa_fault_t *refused)
 	case SMLM_ROOM_THERE:
 		return (POINT_THERE);
 	case SMLM_ROOM_HEAP_LIMIT:
-		*refused = SMLM_ISA_FAULT_HEAP_LIMIT;
+		(void)fault(&r, SMLM_ISA_FAULT_HEAP_LIMIT);
 		return (POINT_FAULT);
 	case SMLM_ROOM_BOUNDS:
 		break;
 	}
-	*refused = SMLM_ISA_FAULT_BOUNDS;
+	(void)fault(&r, SMLM_ISA_FAULT_BOUNDS);
 	return (POINT_FAULT);
 }
 
@@ -1387,13 +1432,12 @@ meaning_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 cold_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
 	uint32_t words = trailing(r, o);
-	smlm_isa_fault_t refused;
 
 	if (r->call->objects == NULL) {
 		if (words != 0)
 			return (fault(r, SMLM_ISA_FAULT_HEAP_LIMIT));
 	} else
-		switch (collection_point(r, words, &refused)) {
+		switch (collection_point(r->call, r->slots, r->pc, words)) {
 		case POINT_THERE:
 			break;
 		case POINT_COLLECTING:
@@ -1402,7 +1446,7 @@ cold_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 #endif
 			return (SMLM_STEP_GO_ON);
 		case POINT_FAULT:
-			return (fault(r, refused));
+			return (SMLM_STEP_ENDED);
 		}
 	r->pc = end;
 	return (SMLM_STEP_GO_ON);
@@ -1499,7 +1543,6 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 	smlm_owner_t owner = { .kind = SMLM_PENDING_CREATION, .pc = r->pc };
 	smlm_isa_fault_t limit = space == SMLM_SPACE_HEAP ?
 	    SMLM_ISA_FAULT_HEAP_LIMIT : SMLM_ISA_FAULT_REGION_LIMIT;
-	smlm_isa_fault_t refused;
 	smlm_create_outcome_t begun;
 	smlm_frames_t frames = point_frames(r);
 	smlm_shape_id_t shape = smlm_shape_id(trailing(r, o));
@@ -1513,12 +1556,12 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 	 * creation over as it ends: its first chunk is the step after.
 	 */
 	if (collection_pending(objects))
-		switch (collection_point(r, 0, &refused)) {
+		switch (collection_point(r->call, r->slots, r->pc, 0)) {
 		case POINT_THERE:
 		case POINT_COLLECTING:
 			return (SMLM_STEP_GO_ON);
 		case POINT_FAULT:
-			return (fault(r, refused));
+			return (SMLM_STEP_ENDED);
 		}
 	if (!smlm_creation_pending(objects)) {
 		/*
@@ -1546,17 +1589,69 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 	return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 }
 
-/* A creation of fixed payload of ALLOC or ALLOCR in space: its payload from B. */
-[[gnu::always_inline]] static inline smlm_step_next_t
-create_fixed(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
-    smlm_space_kind_t space)
+/*
+ * The step of op, the creation row at pc, with the slot base slots: the array
+ * or the region's object that one step makes whole, and any other step of a
+ * creation, those too that ALLOC leaves (create_in()).  Every creation row
+ * shares this one function out of line, which takes values and reads the
+ * instruction again, so what a creation needs takes no register from the steps
+ * of a loop.  The op keeps the rows' code apart, which the check of the
+ * payments counts by row.  Answers the PC that the step leaves; one that ends
+ * the process has recorded the fault there.
+ */
+[[gnu::noinline]] static uint32_t
+create_at(const smlm_call_constants_t *call, uint32_t *slots, uint32_t pc,
+    smlm_isa_opcode_t op)
 {
+	smlm_hot_t r = apart(call, slots, pc);
 	smlm_shape_t shape = { .slots = 0 };
+	smlm_operands_t o;
+	smlm_shape_id_t id;
+	const uint32_t *source;
+	uint32_t count, end;
+	bool array, heap;
 
-	(void)smlm_code_shape(r->call->process->code,
-	    smlm_shape_id(trailing(r, o)), &shape);
-	return (create_in(r, o, end, space, false, false, 0, shape.slots,
-	    &r->slots[o->b]));
+	if (select_plain(&r, &o) == SMLM_ISA_WIDE_PREFIX)
+		(void)select_prefixed(&r, &o);
+	/* Of a constant op, so that nothing searches the table at run time. */
+#define	CREATION_ROW(opcode)						\
+	if (op == (opcode)) {						\
+		end = past((opcode), &o);				\
+		array = creates_array(opcode);				\
+	} else
+	CREATION_ROW(SMLM_ISA_OPCODE_ALLOC)
+	CREATION_ROW(SMLM_ISA_OPCODE_ALLOCN)
+	CREATION_ROW(SMLM_ISA_OPCODE_ALLOCR)
+	CREATION_ROW(SMLM_ISA_OPCODE_ALLOCRN)
+	CREATION_ROW(SMLM_ISA_OPCODE_TRYALLOCRN)
+		__builtin_trap();
+#undef CREATION_ROW
+	id = smlm_shape_id(trailing(&r, &o));
+	heap = op == SMLM_ISA_OPCODE_ALLOC || op == SMLM_ISA_OPCODE_ALLOCN;
+	count = array ? slots[o.b] : 0;
+	source = &slots[o.b + (array ? 1 : 0)];
+
+	/* An ALLOC that one step makes whole does not come here. */
+	if (call->objects != NULL && op != SMLM_ISA_OPCODE_ALLOC &&
+	    (heap ? create_array_whole(call->objects, id, count, source,
+	    &slots[o.a]) : smlm_create_in_region(call->objects, id, count,
+	    source, &slots[o.a])))
+		return (end);
+	(void)smlm_code_shape(call->process->code, id, &shape);
+	(void)create_in(&r, &o, end,
+	    heap ? SMLM_SPACE_HEAP : SMLM_SPACE_SCRATCH, array && heap,
+	    op == SMLM_ISA_OPCODE_TRYALLOCRN, signed_word(count),
+	    array ? smlm_element_slots(&shape) : shape.slots, source);
+	return (r.pc);
+}
+
+/* The step of the creation row at r's PC, by create_at(). */
+[[gnu::always_inline]] static inline smlm_step_next_t
+create(smlm_hot_t *r, smlm_isa_opcode_t op)
+{
+	r->pc = create_at(r->call, r->slots, r->pc, op);
+	return (r->call->process->status == SMLM_ISA_STATUS_READY ?
+	    SMLM_STEP_GO_ON : SMLM_STEP_ENDED);
 }
 
 /*
@@ -1578,24 +1673,10 @@ meaning_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 
 /* ALLOC whole, for a step that meaning_alloc() leaves. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+cold_alloc(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
+    uint32_t end SMLM_UNUSED)
 {
-	return (create_fixed(r, o, end, SMLM_SPACE_HEAP));
-}
-
-/*
- * Whether the creation of a region row, of count elements for an array, its
- * source at source, was made whole by this step, which is then complete.
- */
-[[gnu::always_inline]] static inline bool
-made_in_region(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
-    uint32_t count, const uint32_t *source)
-{
-	if (r->call->objects == NULL || !smlm_create_in_region(r->call->objects,
-	    smlm_shape_id(trailing(r, o)), count, source, &r->slots[o->a]))
-		return (false);
-	r->pc = end;
-	return (true);
+	return (create(r, SMLM_ISA_OPCODE_ALLOC));
 }
 
 /*
@@ -1606,28 +1687,10 @@ made_in_region(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
  * bump offset past the object, which the LEAVE of its region moves back.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_allocr(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_allocr(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
+    uint32_t end SMLM_UNUSED)
 {
-	if (made_in_region(r, o, end, 0, &r->slots[o->b]))
-		return (SMLM_STEP_GO_ON);
-	return (create_fixed(r, o, end, SMLM_SPACE_SCRATCH));
-}
-
-/*
- * An array creation of ALLOCN, ALLOCRN or TRYALLOCRN in space, checked
- * for TRYALLOCRN: its inputs from B.
- */
-[[gnu::always_inline]] static inline smlm_step_next_t
-create_array(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
-    smlm_space_kind_t space, bool checked)
-{
-	smlm_shape_t shape = { .slots = 0 };
-
-	(void)smlm_code_shape(r->call->process->code,
-	    smlm_shape_id(trailing(r, o)), &shape);
-	return (create_in(r, o, end, space, space == SMLM_SPACE_HEAP, checked,
-	    signed_word(r->slots[o->b]), smlm_element_slots(&shape),
-	    &r->slots[o->b + 1]));
+	return (create(r, SMLM_ISA_OPCODE_ALLOCR));
 }
 
 /*
@@ -1646,7 +1709,8 @@ create_array(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
  * slot.  Admission has checked that s is an array shape of the table and
  * that the inputs lie in the frame.  The array that this step makes whole is
  * made here, as ALLOC's object is; any other step answers SMLM_STEP_COLD for
- * cold_allocn(), which is the whole of it.
+ * cold_allocn(), which is the whole of it and in some strategies every step
+ * (runs_apart()).
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
@@ -1661,9 +1725,10 @@ meaning_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 
 /* ALLOCN whole, for a step that meaning_allocn() leaves. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+cold_allocn(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
+    uint32_t end SMLM_UNUSED)
 {
-	return (create_array(r, o, end, SMLM_SPACE_HEAP, false));
+	return (create(r, SMLM_ISA_OPCODE_ALLOCN));
 }
 
 /*
@@ -1676,11 +1741,10 @@ cold_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
  * offset past the array, which the LEAVE of its region moves back.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_allocrn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_allocrn(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
+    uint32_t end SMLM_UNUSED)
 {
-	if (made_in_region(r, o, end, r->slots[o->b], &r->slots[o->b + 1]))
-		return (SMLM_STEP_GO_ON);
-	return (create_array(r, o, end, SMLM_SPACE_SCRATCH, false));
+	return (create(r, SMLM_ISA_OPCODE_ALLOCRN));
 }
 
 /*
@@ -1690,11 +1754,10 @@ meaning_allocrn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
  * steps and price are ALLOCRN's.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_tryallocrn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_tryallocrn(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
+    uint32_t end SMLM_UNUSED)
 {
-	if (made_in_region(r, o, end, r->slots[o->b], &r->slots[o->b + 1]))
-		return (SMLM_STEP_GO_ON);
-	return (create_array(r, o, end, SMLM_SPACE_SCRATCH, true));
+	return (create(r, SMLM_ISA_OPCODE_TRYALLOCRN));
 }
 
 /*
@@ -1733,18 +1796,17 @@ begin_build(smlm_hot_t *r, const smlm_operands_t *o, smlm_space_kind_t space)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_build(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
-	smlm_isa_fault_t refused;
 	smlm_create_outcome_t begun;
 
 	if (collection_pending(r->call->objects))
-		switch (collection_point(r, 0, &refused)) {
+		switch (collection_point(r->call, r->slots, r->pc, 0)) {
 		case POINT_THERE:
 			r->pc = end;
 			return (SMLM_STEP_GO_ON);
 		case POINT_COLLECTING:
 			return (SMLM_STEP_GO_ON);
 		case POINT_FAULT:
-			return (fault(r, refused));
+			return (SMLM_STEP_ENDED);
 		}
 	begun = begin_build(r, o, SMLM_SPACE_HEAP);
 	if (begun != SMLM_CREATE_STARTED)

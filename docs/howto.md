@@ -2564,9 +2564,16 @@ each test's comment names its seed).
   `SMLM_STEP_COLD`), as are TAG (`near_load_tag`), an ALLOC or ALLOCN one step
   makes whole (`create_whole`, `create_array_whole`: header + payload fit a
   chunk, room there, nothing pending, no stress) + a RESERVE w/ its room there
-  (`reserved_at_once`), any other step of the four = its cold leg; the region
-  rows make such an object by `smlm_create_in_region` (object.c: only it
-  changes the region state), else the common path; every way writes elements by
+  (`reserved_at_once`), any other step of the four = its cold leg, + ALLOCN's
+  every step under switch + goto (`runs_apart`); every other
+  creation step = one call of `create_at` (steps.h, noinline, takes values):
+  the array made whole there too, a region row's object by
+  `smlm_create_in_region` (object.c: only it
+  changes the region state), else `create_in`; trap: such work inline, or
+  `collection_point` inline, puts the fuel window on the stack in
+  `switch_outside` on the M33 (`step_code_switch`), + so does an address of the
+  hot state or a fifth argument; registers left: tracker
+  `step_code_one_payment_short`; every way writes elements by
   `put_run` + heads the object by `map_words`; an array row's price = a whole
   chunk w/o reading its shape (`creates_array`); element
   load/store under tail calls the same way (`near_load_element`/
@@ -2679,7 +2686,7 @@ each test's comment names its seed).
   (cost + object words w/ header, up to the chunk: `smlm_shapes_creation_words`
   in `shape_table.h`, `smlm_code_creation_words` by the code); spec/isa column `resumes`: the
   step moves its own PC (`moves_to_next()`). ALLOCN (computed length, array shapes only): same
-  path (`create_in` + `create_array` in steps.h: count from slot B, element from
+  path (`create_in` by `create_at` in steps.h: count from slot B, element from
   B + 1, a packed element = one slot whose low bits fill it,
   `packed_fill` in object.c); every step = cost + whole chunk (array =>
   `smlm_code_creation_words` gives the chunk); collection point =>

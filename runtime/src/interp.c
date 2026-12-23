@@ -232,7 +232,7 @@ switch_step(switch_part_t part, smlm_home_t *home, smlm_hot_t *r)
 [[gnu::noinline]] static smlm_step_next_t
 switch_outside(smlm_home_t *home)
 {
-	smlm_hot_t r = home->hot;
+	smlm_hot_t r = hot_of(home);
 	smlm_step_next_t next;
 
 	next = switch_step(SWITCH_OUTSIDE, home, &r);
@@ -247,7 +247,9 @@ switch_outside(smlm_home_t *home)
  * sends each case straight back to the selection: a loop condition that a
  * draw shares makes every step report through one test of its answer.  Never
  * inlined: in its caller the loop would share registers with the start and the
- * end of a call.
+ * end of a call.  It takes the hot state as the home has it and not by
+ * hot_of(), with which clang keeps the slot base on the stack on a Cortex-M33,
+ * a load in nearly every step.
  */
 [[gnu::noinline]] static smlm_step_next_t
 switch_call(smlm_home_t *home)
@@ -316,7 +318,7 @@ goto_call(smlm_home_t *home)
 	static const void *const steps[] = {
 		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_LABEL, GOTO_NONE)
 	};
-	smlm_hot_t h = home->hot;
+	smlm_hot_t h = hot_of(home);
 	smlm_operands_t o;
 	smlm_step_next_t next;
 

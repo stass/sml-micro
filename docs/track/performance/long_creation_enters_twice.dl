@@ -1,8 +1,9 @@
 item(id: :long_creation_enters_twice, title: "Each step of a creation of several chunks is tried as a whole one first", severity: :low) {
   body(text: """
-    An ALLOC or ALLOCN that one step cannot make whole asks for its room and its size in the
-    hot leg, then goes to the cold leg, in each of its steps: Cortex-M55 at 400 MHz, an array of 12
-    words takes 860 cycles over two steps, one of 11 words 290 in one
+    An ALLOC or ALLOCN that one step cannot make whole asks for its room and its size on the
+    way of a whole object, then takes the way of a creation in steps (create_in), in each
+    step: Cortex-M55 at 400 MHz, an array of 12 words takes 860 cycles over two steps, one of
+    11 words 290 in one
     (records:measurements/2026-12-23-small-allocations.md@fda815a).
     """).
   idea(name: :first_step_goes_on, claim: "a resumed creation goes to its cold leg on the one test of the pending operation, before the shape and the length are read; settled by the array of 22 words over two steps on the Alif and the nRF54L15, and by the steps of ALLOC not slowing", verdict: :untested, evidence: "").
