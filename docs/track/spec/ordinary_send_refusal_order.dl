@@ -1,0 +1,24 @@
+item(id: :ordinary_send_refusal_order, title: "spec/mailbox has no table of an ordinary send's outcomes when several hold", severity: :high) {
+  tag(name: :spec).
+  body(text: """
+    Design 12 ("Send never waits, and its outcomes come in one order") gives `send` one order:
+    `Closed` for an absent receiver, with nothing of the value read; then a fault when a check
+    of the sizing walk fails; then `TooLarge` above the smaller of the two limits; then `Full`.
+    spec/mailbox models send_ok, send_full and send_closed, and `TooLarge` only for
+    `Reply.send` (records:reviews/2026-12-22-message-design-astra-max.md@73e421f, H6), so the
+    engine, the evaluator and the ledger of M8.10 have no one table to replay. Before plan row
+    M8.6. To state, as a decision of `send` beside the one of `Reply.send`:
+    (1) a transition for a value above the limit, and the limit it is held to: the app's inside
+    an app, the smaller of the sender's and the receiver's on a route;
+    (2) the cases, each with nothing written and the destination unchanged: above the limit to
+    an absent receiver (`Closed`), above it to a full ring (`TooLarge`), within it to a full ring
+    (`Full`), an absent receiver with a full ring left behind (`Closed`);
+    (3) a failed check as an outcome of the model, so that its place is stated: after `Closed`,
+    before `TooLarge` when the walk meets it before the byte that passes the limit, and never
+    for a byte beyond that one; the same for a step whose descriptor is not its own image's;
+    (4) broken variants: the ring's space tested before the size (a program retries a message
+    that can never fit); the size tested before the destination;
+    (5) that every attempted send pays the price of its type, whatever its outcome.
+    The README's rule table names the design passage.
+    """).
+}

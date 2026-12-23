@@ -1,9 +1,9 @@
 item(id: :mailbox_ring_split_record_test, title: "The M8 mailbox ring and codec carry the split-record obligations", severity: :low) {
   body(text: """
     Design 12 (Arrival order, Verification): a record that reaches the ring's end continues at
-    its start. M8.6's row does not name it. The ring's C test puts the head mid-ring with a
+    its start. The ring's C test puts the head mid-ring with a
     marker present and enters the largest message into an empty message area, with a padding
     ring as the seeded fault; the codec's decoder fuzz target takes the split offset from its
-    input. Add both to M8.6's tests when it lands.
+    input. Plan row M8.6 names the first and M8.5e the second.
     """).
 }

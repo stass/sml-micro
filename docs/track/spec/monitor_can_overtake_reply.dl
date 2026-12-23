@@ -1,0 +1,16 @@
+item(id: :monitor_can_overtake_reply, title: "spec/mailbox has no scenario of a monitor delivered ahead of an accepted reply", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design 12 ("A monitor says that the incarnation ended, not that nothing of it is still to
+    come"): a monitor's firing that takes over a canceled registration's marker is delivered at
+    that marker's place, ahead of a reply its server sent before it ended
+    (records:reviews/2026-12-22-message-design-astra-max.md@73e421f, M3). A client that cancels
+    its reply target at the monitor discards an accepted reply. Add the scenario to spec/mailbox:
+    a registration canceled with its marker in the ring, a monitor in that slot, the server's
+    `Reply.send` and its return, the monitor delivered first, then the client's receive that
+    names the target with a deadline already due, which delivers the reply and never returns
+    `NONE` while a reply is accepted. Broken variant: a monitor's firing that always appends
+    its marker, under which the reply comes first. Plan row M8.8 replays the trace with a
+    client that reads the origins `Monitor` and `Reply`.
+    """).
+}

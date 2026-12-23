@@ -1,0 +1,18 @@
+item(id: :step_descriptor_within_image, title: "No specification states what a messaging step's descriptor is compared with", severity: :high) {
+  tag(name: :spec).
+  tag(name: :security).
+  body(text: """
+    Design 12 ("One codec: descriptors"): a descriptor's number means something only in its own image, and
+    a step is compared only with a descriptor of the same image: a send inside an app with the
+    destination mailbox's, a send on a route with the route's, a receive with its own mailbox's,
+    `Reply.send` with the target owner's mailbox's. The text before said "the other side's",
+    which across a route compares numbers of two images: a legitimate `string` send is refused,
+    and a send that names a `bytes` table with the receiver's number is admitted with its text
+    unchecked (records:reviews/2026-12-22-message-design-astra-max.md@73e421f, C2). To state:
+    spec/image, the descriptor of each route and of each class's mailbox in the quota section;
+    spec/isa, the comparison in each messaging row and its fault; spec/budget or spec/codec, a
+    case of two images with one form and two numberings that bind, and the forbidden sample of
+    a send on that route naming the receiver's number. Before plan rows M8.6 (inside an app)
+    and M8.3f (a route).
+    """).
+}

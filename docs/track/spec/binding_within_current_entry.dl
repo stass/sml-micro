@@ -1,0 +1,15 @@
+item(id: :binding_within_current_entry, title: "spec/budget's load order decides no binding of an app to a service of its own", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    A route may be bound to a service of its own app (spec/budget README: `route_bound_within_app`
+    deleted). The load decided the bindings between an entry and the apps admitted before it,
+    and its bindings to host endpoints, so a route of an entry to itself was decided by nothing
+    (records:reviews/2026-12-22-message-design-astra-max.md@73e421f, M1). Design 10 ("Catalog,
+    load and activation", step 2, and its invariant) now decides each binding when both its
+    endpoints have passed admission, a route of an app to itself at its own entry. Align
+    spec/budget's load order and add two cases: an app whose route is bound to its own service
+    binds at its own entry; the same with a mailbox that states no canonical form is refused
+    there as a binding to any such mailbox is. Broken variant: bindings decided only against
+    apps admitted earlier, under which the second case is admitted. Plan row M8.3f.
+    """).
+}

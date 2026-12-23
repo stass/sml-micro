@@ -1,0 +1,17 @@
+item(id: :message_design_repetition, title: "Design 12 restates spec/lifecycle's state machine in prose", severity: :low) {
+  tag(name: :design).
+  tag(name: :simplify).
+  body(text: """
+    The revision that answered records:reviews/2026-12-22-message-design-astra-max.md@73e421f
+    (L2) cut the repeated contracts of the message parts of design 12, the consultation history
+    and the lists of scenarios that the READMEs of spec/mailbox and spec/lifecycle hold, and the
+    file ended about where it began, since the answers to the review took what the cuts gave.
+    What remains long is outside that review: "Failure and supervision" with "The restart
+    rule", "A stop overrides a restart" and "Due times" (about 10 KB) and the fifteen entries
+    of "Spawn, end and restart" under "Alternatives considered" (about 5 KB) tell in prose the
+    slot and app states, the start condition, the precedence of a stop and the entries of due
+    times, which spec/lifecycle states. A pass of its own, read against spec/lifecycle's README
+    so that no contract is lost: keep contracts, costs and who pays; name the specification for
+    the state machine.
+    """).
+}
