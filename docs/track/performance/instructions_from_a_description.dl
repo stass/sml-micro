@@ -2,12 +2,12 @@ item(id: :instructions_from_a_description, title: "A candidate instruction is bu
   body(text: """
     A scratch tool outside the tree takes an instruction as the sequence of existing steps it
     stands for, derives its row, its C, its rule for the compiler and its cases, throws out a
-    wrong one and gives one line of figures for a right one (records:measurements/2026-12-22-candidate-instructions-first-table.md).
+    wrong one and gives one line of figures for a right one (records:measurements/2026-12-22-candidate-instructions-first-table.md@33054d6).
     Open: whether a row that a sequence gives is defined by that sequence in
     spec/isa when the first candidate is to land (design B of
     records:research/2026-12-22-instructions-from-a-description.md).
     """).
   tag(name: :tooling).
-  idea(name: :candidate_from_its_steps, claim: "The row, the C meaning, the compiler's rule and an equivalence test of an instruction follow from the steps it stands for; settled by candidates that agree with their steps on the interpreter and leave every tuning program's check value right", verdict: :confirmed, evidence: "Host only: 11 instructions, three-slot element forms and direct calls among them, agree with their steps on every case, every planted fault of the C is seen, and a rule wrong on purpose is thrown out; records:measurements/2026-12-22-candidate-instructions-first-table.md").
+  idea(name: :candidate_from_its_steps, claim: "The row, the C meaning, the compiler's rule and an equivalence test of an instruction follow from the steps it stands for; settled by candidates that agree with their steps on the interpreter and leave every tuning program's check value right", verdict: :confirmed, evidence: "Host only: 11 instructions, three-slot element forms and direct calls among them, agree with their steps on every case, every planted fault of the C is seen, and a rule wrong on purpose is thrown out; records:measurements/2026-12-22-candidate-instructions-first-table.md@33054d6").
   idea(name: :rules_win_back_hand_selection, claim: "Rules over the written code win back most of what a selection by hand wins; settled by the steps of the tuning programs with the tree's selection of ADDOI off and a description's rules on", verdict: :inconclusive, evidence: "62% of it for adjacent steps (8.40% more steps than the tree falls to 3.15%); not measured again with the matcher that follows slots; records:research/2026-12-22-instructions-from-a-description.md").
 }

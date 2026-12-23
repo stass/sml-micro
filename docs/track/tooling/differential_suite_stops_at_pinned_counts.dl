@@ -4,7 +4,7 @@ item(id: :differential_suite_stops_at_pinned_counts, title: "The differential su
     expected count of instructions, so the later groups, the generated programs among them, do
     not run and say nothing about results. A way to report such a count and go on, or to run
     the generated programs alone, would let one run judge both; a scratch copy that skips the
-    groups before the generated programs is the second (records:measurements/2026-12-22-candidate-instructions-first-table.md).
+    groups before the generated programs is the second (records:measurements/2026-12-22-candidate-instructions-first-table.md@33054d6).
     """).
   tag(name: :tooling).
 }

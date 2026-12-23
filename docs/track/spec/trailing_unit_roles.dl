@@ -4,7 +4,7 @@ item(id: :trailing_unit_roles, title: "A trailing unit cannot name a slot", seve
     of slots, needs fields in its trailing units whose role and span admission judges against
     the frame, as it judges A and B. A scratch build does it with one relation of fields (place,
     width, kind, span) that admission reads and no case for an opcode
-    (records:measurements/2026-12-22-candidate-instructions-first-table.md). Needed only if an element form with
+    (records:measurements/2026-12-22-candidate-instructions-first-table.md@33054d6). Needed only if an element form with
     three slots or a call that lists its arguments is to land.
     """).
   tag(name: :spec).
