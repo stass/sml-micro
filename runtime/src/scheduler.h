@@ -31,16 +31,16 @@
  * polls inside its call before it spends more than POLL past the last poll,
  * so a request is found within POLL of fuel however much a call is handed.
  *
- * Three kinds of worker: a process
- * slot, a service source and the mandatory queue.  What a unit does, which
- * account it names, the scopes, deadlines and the engine's clock are the
- * engine's; the scheduler sees only whether a worker is ready and what its
- * calls answer.  A slot or a source becomes ready by a wake function, which
- * the host calls between runs and the engine calls from a unit or an
- * observation that makes work pending; it stops being ready only by its own
- * answer.  The mandatory queue is the engine's, and the scheduler keeps no
- * copy of whether it has work: each decision asks the environment, so no path
- * that makes mandatory work can leave it unseen.
+ * Three kinds of worker: a process slot, a service source and the mandatory
+ * queue.  What a unit does, which account it names, the scopes, deadlines and
+ * the engine's clock are the engine's; the scheduler sees only whether a
+ * worker is ready and what its calls answer.  A slot or a source becomes ready
+ * by a wake function, which the host calls between runs and the engine calls
+ * from a unit or an observation that makes work pending; it stops being ready
+ * by its own answer, and a source also when another worker's unit takes the
+ * last of its work.  The mandatory queue is the engine's, and the scheduler
+ * keeps no copy of whether it has work: each decision asks the environment, so
+ * no path that makes mandatory work can leave it unseen.
  */
 
 #ifndef SMLM_SCHEDULER_H
@@ -79,8 +79,9 @@ struct smlm_sched_config {
  * worker that has a pending unit, in smlm_sched_ready_words(count) words at
  * ready.  smlm_sched_init() takes the count and ready that the host passes,
  * and smlm_sched_give_slots() sets those of an app that began with none; both
- * clear the rest.  ready_count is the number of bits set: after that a wake
- * function and the worker's waiting answer are its only writers.
+ * clear the rest.  ready_count is the number of bits set: after that the wake
+ * functions, smlm_sched_rest_source() and the worker's waiting answer are its
+ * only writers.
  */
 struct smlm_sched_rotation {
 	uint32_t	 count;		/* workers */
@@ -258,8 +259,9 @@ struct smlm_sched_step {
  *
  * The entry of a period is not reported here: an observation records it
  * between its clock reading and its admissions, inside env's observe, which
- * decides it.  The mandatory queue's tranches and
- * service work are not reported yet (tracker trace_tranche_records).
+ * decides it.  Nor are tranches: the engine records those of its source of
+ * timers itself, and none of the mandatory queue exists yet (tracker
+ * trace_tranche_records).
  */
 typedef enum smlm_sched_decision_kind {
 	SMLM_SCHED_DECIDED_ROUND = 1,
@@ -375,6 +377,13 @@ bool		smlm_sched_give_slots(smlm_sched_t *s, uint32_t app,
  */
 bool		smlm_sched_wake(smlm_sched_t *s, uint32_t app, uint32_t slot);
 bool		smlm_sched_wake_source(smlm_sched_t *s, uint32_t source);
+
+/*
+ * The source has no pending unit left, whether a unit of another worker or its
+ * own took the last of its work; one that is not ready stays so.  False,
+ * changing nothing, when source is out of range.
+ */
+bool		smlm_sched_rest_source(smlm_sched_t *s, uint32_t source);
 
 /*
  * Whether anything is runnable between two runs: the mandatory queue's work,

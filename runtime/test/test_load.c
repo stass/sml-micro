@@ -709,7 +709,7 @@ test_load_reserves_processes(smlm_unit_t *unit)
 	smlm_block_run_t run;
 	size_t kept;
 
-	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 6, 1, &l));
+	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 6, 1, 0, &l));
 	for (size_t i = 0; i < 3; i++)
 		SMLM_CHECK(unit, smlm_process_block(&classes[i], &b) &&
 		    smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL, b.bytes,
@@ -866,7 +866,8 @@ test_load_reserves_mailboxes(smlm_unit_t *unit)
 	    SMLM_CONTAINER_ACCEPTED);
 	sections = smlm_image_sections(&c);
 	SMLM_CHECK_EQ(unit, smlm_load_demand(&sections, &demand), SMLM_OK);
-	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 2, 0, &l) &&
+	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 2, 0,
+	    2 * smlm_class_timers(&class), &l) &&
 	    smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL, with.bytes, 2,
 	    &run) && demand.normal == l.normal);
 	cfg.normal_bytes = (uint32_t)(round_up(demand.normal) +

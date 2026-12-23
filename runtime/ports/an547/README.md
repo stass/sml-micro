@@ -36,8 +36,8 @@ builds `smlm` for the host, which the scripted mode's tests compare with.
   `libc.a` (picolibc) gives `memcpy`, `memmove`, `memset` and `memcmp`, and
   `__aeabi_memclr*` beside them. The link check (`runtime/test/link_check.rb`)
   bounds what the runtime archive references: the M55 build references
-  `__aeabi_ldivmod`, `__aeabi_uldivmod`, `__aeabi_memclr4`, `__aeabi_memclr8`
-  and `__aeabi_memmove4`, and no floating-point helper.
+  `__aeabi_ldivmod`, `__aeabi_uldivmod`, `__aeabi_memclr4`, `__aeabi_memclr8`,
+  `__aeabi_memset8` and `__aeabi_memmove4`, and no floating-point helper.
 
 ## Sources
 

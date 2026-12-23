@@ -245,6 +245,22 @@ add_library(smlm_sched_vectors INTERFACE
 target_include_directories(smlm_sched_vectors INTERFACE
     ${smlm_sched_vectors_dir})
 
+# The timer vectors (smlm_timer_vectors.h): the tables of spec/mailbox on a
+# timer served late and a receive with a deadline, for test_timers.
+set(smlm_timer_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/timers)
+add_custom_command(
+    OUTPUT ${smlm_timer_vectors_dir}/smlm_timer_vectors.h
+    COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/timer_vectors.rb
+        ${smlm_timer_vectors_dir}
+    DEPENDS ${smlm_tables_inputs} ${smlm_root}/spec/mailbox/timer.dl
+        ${smlm_root}/spec/mailbox/timer_cases.dl
+    COMMENT "Generating the timer vectors of spec/mailbox"
+    VERBATIM)
+add_library(smlm_timer_vectors INTERFACE
+    ${smlm_timer_vectors_dir}/smlm_timer_vectors.h)
+target_include_directories(smlm_timer_vectors INTERFACE
+    ${smlm_timer_vectors_dir})
+
 # The scheduler model's exported traces:
 # spec/tla/run.sh checks the trace rows, each of which writes its trace into
 # this build, and tools/gen/sched_traces.rb turns them into
@@ -306,6 +322,8 @@ foreach(source IN LISTS unit_tests)
 endforeach()
 
 target_link_libraries(test_sched PRIVATE smlm_sched_vectors)
+target_link_libraries(test_timers PRIVATE smlm_timer_vectors
+    smlm_container_samples)
 target_link_libraries(test_sched_replay PRIVATE smlm_sched_traces)
 
 # The seeded faults of the scheduler (src/sched.c): test_sched built over a
@@ -1709,7 +1727,8 @@ foreach(seed_case IN ITEMS "|"
     "SMLM_LOADER_SEED_UNBOUNDED_NORMAL|test_grown_class"
     "SMLM_LOADER_SEED_UNBOUNDED_FAST|test_grown_fast_class"
     "SMLM_LOADER_SEED_UNBOUNDED_SLOTS|test_split_class"
-    "SMLM_LOADER_SEED_UNBOUNDED_REGISTRATIONS|test_grown_registrations")
+    "SMLM_LOADER_SEED_UNBOUNDED_REGISTRATIONS|test_grown_registrations"
+    "SMLM_LOADER_SEED_UNBOUNDED_TIMERS|test_grown_timers")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
 	list(GET seed_case 1 case)
@@ -1796,6 +1815,45 @@ foreach(row IN LISTS message_variants message_seeds)
 	endif()
 endforeach()
 
+# The source of timers: test_timers over a runtime that counts the matches of the
+# due times; and the seeded faults, each a runtime archive compiled with one,
+# which passes only if its case fails on a check of the test: a wake time one
+# tick late, two entries of one instant in the wrong order, a removed entry that
+# stays, one left behind by an ended process, a tranche charged to another app,
+# and a source that stays ready without an entry.
+foreach(seed_case IN ITEMS
+    "TIMERS_COUNTED|"
+    "ENGINE_SEED_WAKE_LATE|test_wake_time"
+    "TIMERS_SEED_TIE_LAST|test_order_and_accounts"
+    "TIMERS_SEED_REMOVED_STAYS|test_random"
+    "ENGINE_SEED_DEADLINE_LEFT|test_ended_process"
+    "ENGINE_SEED_OTHER_ACCOUNT|test_order_and_accounts"
+    "PEERS_SEED_SOURCE_STAYS|test_removed_when_due")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed_macro)
+	list(GET seed_case 1 case)
+	string(TOLOWER "${seed_macro}" seed)
+	set(name test_timers_${seed})
+	smlm_runtime_archive(smlmicro_${seed} ${SMLM_DISPATCH_DEFINITION}
+	    SMLM_${seed_macro})
+	add_executable(${name} test_timers.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_timer_vectors smlm_container_samples smlm_trace_readers
+	    smlmicro_${seed})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	if(case)
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL ${case}: .*test_timers\\.c:[0-9]+")
+	else()
+		target_compile_definitions(${name} PRIVATE SMLM_${seed_macro})
+	endif()
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
 # The seeded fault of a load (src/engine.c): a refused load that keeps its
 # blocks, which test_rollback of test_engine finds; and with it, the load
 # after is refused and writes nothing past an arena's end.
@@ -1869,6 +1927,15 @@ add_test(NAME window_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
 set_tests_properties(window_chokepoint_seed_refused PROPERTIES
     PASS_REGULAR_EXPRESSION
     "window/debits_window.c: names window_only.*window/fills_window.c: names")
+add_test(NAME timers_set_chokepoint COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb timers_set ${smlm_root}
+    runtime/src/timers.h,runtime/src/timers.c,runtime/src/peers.c runtime/test)
+add_test(NAME timers_set_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb timers_set
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds window/window.h)
+set_tests_properties(timers_set_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION
+    "timers/sets_a_due_time.c: names smlm_timers_set")
 add_test(NAME window_open_chokepoint COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb window_open ${smlm_root}
     runtime/src/fuel_window.h,runtime/src/interp.c runtime/test)

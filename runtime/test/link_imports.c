@@ -7,13 +7,13 @@
 /*
  * The imports of the toolchain, for link_check.rb: code with no floating
  * point, compiled with the runtime's flags, that does what the runtime
- * leaves to its toolchain or its port.  It calls each of
- * the four memory functions, on bytes, on aligned words and on aligned
- * doublewords, which some toolchains call by other names (an Arm build calls
- * __aeabi_memclr4 to zero words and __aeabi_memclr8 to zero doublewords); it
- * divides and takes the remainder of 32-bit and of 64-bit integers, signed
- * and unsigned, multiplies 64-bit integers and shifts them both ways, which a
- * core without the instruction does in a helper; it loads, stores and
+ * leaves to its toolchain or its port.  It calls each of the four memory
+ * functions, on bytes, on aligned words and on aligned doublewords, which some
+ * toolchains call by other names (an Arm build calls __aeabi_memclr4 to zero
+ * words, __aeabi_memclr8 to zero doublewords and __aeabi_memset8 to fill
+ * them); it divides and takes the remainder of 32-bit and of 64-bit integers,
+ * signed and unsigned, multiplies 64-bit integers and shifts them both ways,
+ * which a core without the instruction does in a helper; it loads, stores and
  * exchanges a 32-bit atomic, which a core without exclusive access does in
  * the three functions its port supplies, and no other atomic
  * operation; and it fills a buffer on the stack, which a stack protector
@@ -46,6 +46,7 @@ void	smlm_imports_copy_doublewords(uint64_t *to, const uint64_t *from,
 void	smlm_imports_move_doublewords(uint64_t *to, const uint64_t *from,
 	    size_t n);
 void	smlm_imports_zero_doublewords(uint64_t *to, size_t n);
+void	smlm_imports_fill_doublewords(uint64_t *to, int c, size_t n);
 int	smlm_imports_compare(const void *a, const void *b, size_t n);
 int64_t	smlm_imports_quotient(int64_t a, int64_t b);
 int64_t	smlm_imports_remainder(int64_t a, int64_t b);
@@ -188,6 +189,12 @@ void
 smlm_imports_zero_doublewords(uint64_t *to, size_t n)
 {
 	__builtin_memset(to, 0, n * sizeof(*to));
+}
+
+void
+smlm_imports_fill_doublewords(uint64_t *to, int c, size_t n)
+{
+	__builtin_memset(to, c, n * sizeof(*to));
 }
 
 int

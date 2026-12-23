@@ -108,20 +108,20 @@ untouched(const smlm_arena_t *arena, size_t from)
 }
 
 /*
- * A load of an image whose last class is before, and becomes after inside the
- * load, is refused with nothing written past its reservation; and the image
- * that keeps its table is then loaded into the same engine.
+ * A load of an image of class first and a last class, which is before and
+ * becomes after inside the load, is refused with nothing written past its
+ * reservation; and the image that keeps its table is then loaded into the same
+ * engine.
  */
 static void
-check_change(smlm_unit_t *unit, smlm_class_t before, smlm_class_t after)
+check_change_behind(smlm_unit_t *unit, smlm_class_t first, smlm_class_t before,
+    smlm_class_t after)
 {
-	const smlm_class_t first =
-	    class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 64);
 	const smlm_port_t port = { .now = now, .alarm = alarm,
 	    .tick_hz = 1000000 };
 	/* Far more than the image takes, so that what is added fits too. */
 	const smlm_config_t cfg = { .apps = 1, .fast_bytes = 1u << 17,
-	    .normal_bytes = 1u << 14 };
+	    .normal_bytes = 1u << 18 };
 	smlm_arena_t arenas[] = {
 		{ .memory_class = SMLM_MEMORY_NORMAL },
 		{ .memory_class = SMLM_MEMORY_FAST },
@@ -161,10 +161,19 @@ check_change(smlm_unit_t *unit, smlm_class_t before, smlm_class_t after)
 	(void)image_of(&first, &before, loaded);
 	memcpy(changed, loaded, sizeof(changed));
 	SMLM_CHECK_EQ(unit, smlm_load(e, &image, NULL, NULL), SMLM_OK);
-	SMLM_CHECK_EQ(unit, smlm_engine_processes(e, 0), 1 + before.start);
+	SMLM_CHECK_EQ(unit, smlm_engine_processes(e, 0),
+	    first.start + before.start);
 	free(tables);
 	for (size_t i = 0; i < 2; i++)
 		free(arenas[i].base);
+}
+
+/* The same, behind a class of one process without a mailbox. */
+static void
+check_change(smlm_unit_t *unit, smlm_class_t before, smlm_class_t after)
+{
+	check_change_behind(unit, class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1,
+	    64), before, after);
 }
 
 /* A larger stack, which a start clears, past what either arena reserved. */
@@ -249,14 +258,39 @@ static void
 test_grown_registrations(smlm_unit_t *unit)
 {
 	smlm_class_t before = class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 64);
-	smlm_class_t after;
+	smlm_class_t after, first;
 
 	before.mailbox = 1;
 	before.mailbox_bytes = 512;
 	before.registrations = 1;
+	/* Slots of a class that a spawn starts, whose entries are room enough. */
+	first = before;
+	first.start = 0;
+	first.slots = 40;
+	first.registrations = 0;
 	after = before;
-	after.registrations = 100;
-	check_change(unit, before, after);
+	after.registrations = 40;
+	check_change_behind(unit, first, before, after);
+}
+
+/*
+ * More registration slots than the class was judged with, but no more than
+ * another class has: the due times of the app would pass their table.
+ */
+static void
+test_grown_timers(smlm_unit_t *unit)
+{
+	smlm_class_t before = class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 64);
+	smlm_class_t after, first;
+
+	before.mailbox = 1;
+	before.mailbox_bytes = 512;
+	first = before;
+	first.registrations = 50;
+	before.registrations = 1;
+	after = before;
+	after.registrations = 50;
+	check_change_behind(unit, first, before, after);
 }
 
 static const smlm_unit_case_t cases[] = {
@@ -267,6 +301,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_new_services),
 	SMLM_UNIT_CASE(test_new_mailbox),
 	SMLM_UNIT_CASE(test_grown_registrations),
+	SMLM_UNIT_CASE(test_grown_timers),
 };
 
 int

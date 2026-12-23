@@ -79,9 +79,10 @@ smlm_start_outcome_t smlm_process_block_start(const smlm_process_block_t *block,
 /*
  * Where the processes of an app lie in the blocks its load takes: the record
  * of its processes, the table of their slots, the words that hold a ready bit
- * for each and those that hold the slot of each service, in the NORMAL block;
- * then the blocks of each class, in the block of its memory class. normal and
- * fast are the bytes laid out so far.
+ * for each, those that hold the slot of each service, and the due times of the
+ * processes' timer entries, in the NORMAL block; then the blocks of each
+ * class, in the block of its memory class. normal and fast are the bytes laid
+ * out so far.
  */
 typedef struct smlm_app_layout smlm_app_layout_t;
 
@@ -90,17 +91,19 @@ struct smlm_app_layout {
 	size_t	slots_at;
 	size_t	ready_at;
 	size_t	services_at;
+	size_t	timers_at;
 	size_t	normal;
 	size_t	fast;
 };
 
 /*
- * Begins the layout of an app of slots process slots and services services,
- * whose tables follow the first at bytes of its NORMAL block.  Returns false, with *l unchanged, when
+ * Begins the layout of an app of slots process slots, services services and
+ * timers timer entries, whose tables follow the first at bytes of its NORMAL
+ * block.  Returns false, with *l unchanged, when
  * the size passes the target's.
  */
 bool		smlm_app_layout(size_t at, uint32_t slots, uint32_t services,
-    smlm_app_layout_t *l);
+    uint32_t timers, smlm_app_layout_t *l);
 
 /*
  * The peers of an app so laid out, in the bytes at normal, which are zero:
@@ -108,6 +111,17 @@ bool		smlm_app_layout(size_t at, uint32_t slots, uint32_t services,
  */
 smlm_peers_t	*smlm_app_peers(const smlm_app_layout_t *l, void *normal,
     uint32_t slots);
+
+/*
+ * The timer entries that each process of class c has: one for each of its
+ * registration slots, and then, with a mailbox, one for the deadline of a
+ * receive.
+ */
+static inline uint32_t
+smlm_class_timers(const smlm_class_t *c)
+{
+	return (c->registrations + (c->mailbox != 0));
+}
 
 /*
  * The blocks of a class: the first at offset at of the load's block of its

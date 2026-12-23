@@ -8,12 +8,13 @@
  * The engine's placement of memory, for the runtime's other modules and the
  * tests.
  *
- * The engine structure sits at the base of the NORMAL arena, followed by
- * the app table, the scheduler's books of the apps and the queues' rings
- * (ring.h), one after another in queue order; every later
- * reservation is taken from the front of what is free in the arena of its
- * class, and nothing is moved or reused for the life of the engine.  A FAST
- * reservation without a FAST arena comes from NORMAL.  Placement is
+ * The engine structure sits at the base of the NORMAL arena, followed by the
+ * app table, the scheduler's books of the apps, the ready bits of the service
+ * sources, the apps' records and first due times of the source of timers
+ * (timers.h) and the queues' rings (ring.h), one after another in queue order;
+ * every later reservation is taken from the front of what is free in the arena
+ * of its class, and nothing is moved or reused for the life of the engine.  A
+ * FAST reservation without a FAST arena comes from NORMAL.  Placement is
  * therefore a function of the configuration and the order of loads.
  *
  * A load reserves through smlm_engine_load() alone, the funnel that takes the
@@ -47,6 +48,9 @@ typedef struct smlm_layout smlm_layout_t;
 struct smlm_layout {
 	size_t	apps_at;	/* offset of the app table in NORMAL */
 	size_t	books_at;	/* offset of the apps' books in NORMAL */
+	size_t	sources_at;	/* offset of the sources' ready bits in NORMAL */
+	size_t	timers_at;	/* offset of the apps' timer records in NORMAL */
+	size_t	firsts_at;	/* offset of their first due times in NORMAL */
 	size_t	rings_at;	/* offset of the first queue's ring in NORMAL */
 	size_t	ring_bytes;	/* the bytes of each ring; 0 without queues */
 	size_t	tables_end;	/* offset of NORMAL's first free byte */
@@ -117,7 +121,8 @@ struct smlm_grant {
  * What a load admits into its app slot: the admitted code, which lies in
  * the blocks of its grant or in the image; and the app's processes, count
  * of the slots of peers, each with its process started, with the words of
- * their ready bits at ready, all in the blocks; the engine sets in peers what
+ * their ready bits at ready and the due times of their timer entries, none
+ * armed, in timers, all in the blocks; the engine sets in peers what
  * is its own.  The empty slots of spawned
  * classes follow the count, with room for their bits, and the engine reads
  * none.  An app whose image has no started class has a count of 0.
@@ -128,6 +133,7 @@ struct smlm_admitted {
 	const smlm_code_t	*code;
 	smlm_peers_t		*peers;
 	uint32_t		*ready;
+	smlm_due_times_t	 timers;
 	uint32_t		 count;
 };
 
@@ -164,14 +170,21 @@ bool		smlm_engine_overlaps(const smlm_engine_t *e, const void *bytes,
 
 /*
  * The ring of queue, or NULL when queue is not below the configuration's
- * queues; its capacity is the configuration's queue_records.  Every observation admits what its
- * producer has published (ring.h); no source of this build takes from it,
- * so the source that serves a queue and the tests do.
+ * queues; its capacity is the configuration's queue_records.  Every
+ * observation admits what its producer has published (ring.h); no source of
+ * this build takes from it, so the source that serves a queue and the tests
+ * do.
  */
 smlm_ring_t	*smlm_engine_ring(smlm_engine_t *e, uint32_t queue);
 
 /* The admitted code of the app in slot, or NULL when the slot holds none. */
 const smlm_code_t *smlm_engine_app(const smlm_engine_t *e, uint32_t slot);
+
+/*
+ * The processes of the app in slot as one of them reaches them, for the tests
+ * that stand for a step; NULL when the slot holds none.
+ */
+const smlm_peers_t *smlm_engine_peers(const smlm_engine_t *e, uint32_t slot);
 
 /* The count of processes started in the app in slot, 0 when it holds none. */
 uint32_t	smlm_engine_processes(const smlm_engine_t *e, uint32_t slot);
@@ -186,6 +199,13 @@ uint32_t	smlm_engine_processes(const smlm_engine_t *e, uint32_t slot);
  */
 bool		smlm_engine_ended(const smlm_engine_t *e, uint32_t slot,
     uint32_t process, smlm_call_t *end, const uint32_t **stack);
+
+/*
+ * The fuel of the ordinary service work done for the app in slot, its account
+ * of that work, saturating, for the tests; 0 for a slot past the
+ * configuration's.
+ */
+uint64_t	smlm_engine_served(const smlm_engine_t *e, uint32_t slot);
 
 /* The scheduler of e, for the tests that compare its books with the rules. */
 const smlm_sched_t *smlm_engine_scheduler(const smlm_engine_t *e);

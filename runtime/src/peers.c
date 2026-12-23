@@ -18,6 +18,7 @@
 #include "message_decode.h"
 #include "object.h"
 #include "peers.h"
+#include "period.h"
 #include "scheduler.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -192,4 +193,54 @@ inbox_of(const smlm_process_slot_t *s, uint32_t descriptor)
 	(void)descriptor;
 	return (s->inbox);
 #endif
+}
+
+void
+smlm_peers_set_timer(const smlm_peers_t *peers, uint32_t number, uint64_t due)
+{
+	smlm_timers_set(peers->timers, peers->app, number, due);
+#ifndef SMLM_PEERS_SEED_SOURCE_STAYS
+	/* Seeded fault: without this, the source keeps its turn. */
+	if (smlm_timers_earliest(peers->timers) > *peers->clock)
+		(void)smlm_sched_rest_source(peers->sched, peers->timer_source);
+#endif
+}
+
+void
+smlm_peers_arm_deadline(const smlm_peers_t *peers, uint32_t slot, uint64_t due)
+{
+	/*
+	 * A due time that has come would go ahead of other apps' entries again
+	 * and again; the step that arms has compared it with the clock.
+	 */
+	if (due <= *peers->clock)
+		__builtin_trap();
+	smlm_peers_set_timer(peers, peers->slots[slot].timers_end - 1,
+	    due < SMLM_CLOCK_END ? due : SMLM_CLOCK_END);
+}
+
+void
+smlm_peers_remove_deadline(const smlm_peers_t *peers, uint32_t slot)
+{
+	smlm_peers_set_timer(peers, peers->slots[slot].timers_end - 1,
+	    SMLM_DUE_NEVER);
+}
+
+uint32_t
+smlm_peers_timer_slot(const smlm_peers_t *peers, uint32_t count, uint32_t number)
+{
+	uint32_t low = 0, high = count, middle;
+
+	/* The first slot whose entries end past number. */
+	while (low < high) {
+#ifdef SMLM_TIMERS_COUNTED
+		smlm_timers_work.probes++;
+#endif
+		middle = low + (high - low) / 2;
+		if (peers->slots[middle].timers_end > number)
+			high = middle;
+		else
+			low = middle + 1;
+	}
+	return (low);
 }

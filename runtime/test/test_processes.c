@@ -142,6 +142,17 @@ round_up(size_t n)
 	    SMLM_ARENA_ALIGN);
 }
 
+/* The timer entries of the crew. */
+static uint32_t
+crew_timers(const crew_t *c)
+{
+	uint32_t n = 0;
+
+	for (uint32_t i = 0; i < c->count; i++)
+		n += smlm_class_timers(&c->members[i].class);
+	return (n);
+}
+
 /*
  * Lays out crew c behind its admitted code and the start map of its constants:
  * the block of each member in blocks and its place in at.
@@ -155,7 +166,7 @@ lay_out(const crew_t *c, smlm_process_block_t blocks[], size_t at[])
 	smlm_app_layout_t l;
 	smlm_block_run_t run;
 
-	if (c->count > CREW_MAX || !smlm_app_layout(tables, c->count, 0, &l))
+	if (c->count > CREW_MAX || !smlm_app_layout(tables, c->count, 0, crew_timers(c), &l))
 		abort();
 	for (uint32_t i = 0; i < c->count; i++) {
 		if (!smlm_process_block(&c->members[i].class, &blocks[i]) ||
@@ -190,6 +201,7 @@ fill(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 	smlm_sections_t sections = c->sections;
 	uint8_t *normal = grant->normal, *base;
 	smlm_refusal_t refusal;
+	uint32_t timers = 0;
 
 	sections.starts = (void *)(normal +
 	    round_up(sizeof(smlm_code_storage_t)));
@@ -203,12 +215,15 @@ fill(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 	out->peers = smlm_app_peers(&l, normal, c->count);
 	out->ready = (void *)(normal + l.ready_at);
 	out->count = c->count;
+	out->timers = smlm_due_times(normal + l.timers_at, crew_timers(c));
 	for (uint32_t i = 0; i < c->count; i++) {
 		base = (c->members[i].memory == SMLM_MEMORY_FAST ?
 		    (uint8_t *)grant->fast : normal) + at[i];
 		if (!smlm_process_block_start(&blocks[i], base,
 		    &c->members[i].class, out->code, out->peers, i).started)
 			return (SMLM_ERR_IMAGE);
+		timers += smlm_class_timers(&c->members[i].class);
+		out->peers->slots[i].timers_end = timers;
 	}
 	return (c->fail);
 }
@@ -694,7 +709,7 @@ test_layout(smlm_unit_t *unit)
 	smlm_block_run_t run;
 
 	for (uint32_t slots = 0; slots < 70; slots++) {
-		SMLM_CHECK(unit, smlm_app_layout(4, slots, slots / 2, &l));
+		SMLM_CHECK(unit, smlm_app_layout(4, slots, slots / 2, slots, &l));
 		SMLM_CHECK(unit, l.peers_at % SMLM_ARENA_ALIGN == 0 &&
 		    l.peers_at >= 4 && l.fast == 0);
 		SMLM_CHECK(unit, l.slots_at >= l.peers_at +
@@ -704,6 +719,10 @@ test_layout(smlm_unit_t *unit)
 		    slots * sizeof(smlm_process_slot_t));
 		SMLM_CHECK(unit, l.normal >= l.ready_at +
 		    (size_t)smlm_sched_ready_words(slots) * sizeof(uint32_t));
+		SMLM_CHECK(unit, l.timers_at % alignof(uint64_t) == 0 &&
+		    l.timers_at >= l.services_at +
+		    slots / 2 * sizeof(uint32_t) &&
+		    l.normal == l.timers_at + slots * SMLM_DUE_TIME_BYTES);
 	}
 	end[0] = l.normal;
 	end[1] = 0;
@@ -734,7 +753,7 @@ test_layout(smlm_unit_t *unit)
 	SMLM_CHECK(unit, !smlm_app_layout_class(&l, SMLM_MEMORY_FAST,
 	    SIZE_MAX / 2 + 1, 2, &run));
 	SMLM_CHECK(unit, run.at == 1 && memcmp(&l, &before, sizeof(l)) == 0);
-	SMLM_CHECK(unit, !smlm_app_layout(SIZE_MAX - 2, 1, 0, &l));
+	SMLM_CHECK(unit, !smlm_app_layout(SIZE_MAX - 2, 1, 0, 0, &l));
 	SMLM_CHECK(unit, memcmp(&l, &before, sizeof(l)) == 0);
 }
 

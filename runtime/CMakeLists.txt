@@ -234,6 +234,7 @@ function(smlm_runtime_archive name)
 		${PROJECT_SOURCE_DIR}/src/ring.c
 		${PROJECT_SOURCE_DIR}/src/sched.c
 		${PROJECT_SOURCE_DIR}/src/schemas.c
+		${PROJECT_SOURCE_DIR}/src/timers.c
 		${PROJECT_SOURCE_DIR}/src/trace_writer.c
 		${PROJECT_SOURCE_DIR}/src/utf8.c
 		${PROJECT_SOURCE_DIR}/src/verifier.c

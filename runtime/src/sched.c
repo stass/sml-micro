@@ -254,6 +254,15 @@ set_ready(smlm_sched_rotation_t *r, uint32_t i)
 	}
 }
 
+static void
+clear_ready(smlm_sched_rotation_t *r, uint32_t i)
+{
+	if (is_ready(r, i)) {
+		r->ready[i / 32] &= ~(1u << (i % 32));
+		r->ready_count--;
+	}
+}
+
 /* The rotation with no worker ready, at its first worker. */
 static void
 clear(smlm_sched_rotation_t *r)
@@ -544,6 +553,15 @@ smlm_sched_wake_source(smlm_sched_t *s, uint32_t source)
 	if (source >= s->service->sources.count)
 		return (false);
 	set_ready(&s->service->sources, source);
+	return (true);
+}
+
+bool
+smlm_sched_rest_source(smlm_sched_t *s, uint32_t source)
+{
+	if (source >= s->service->sources.count)
+		return (false);
+	clear_ready(&s->service->sources, source);
 	return (true);
 }
 
@@ -850,8 +868,7 @@ apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
 #endif
 	case SMLM_SCHED_WAITING:
 #ifndef SMLM_SCHED_SEED_IGNORE_WAITING
-		r->ready[w / 32] &= ~(1u << (w % 32));
-		r->ready_count--;
+		clear_ready(r, w);
 #endif
 		break;
 #ifndef SMLM_SCHED_SEED_ENDED_WAITS

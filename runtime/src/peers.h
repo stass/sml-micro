@@ -37,6 +37,7 @@
 #include "mailbox.h"
 #include "object.h"
 #include "scheduler.h"
+#include "timers.h"
 
 /*
  * The mailbox of a process whose class has one: its ring, and the number of
@@ -54,7 +55,9 @@ struct smlm_inbox {
  * has steps to run, NULL once it has ended, by the call end; its stack, whose
  * words stay as the end left them; its mailbox, in its block, or NULL; and the
  * generation, which counts the ends of the slot's processes, so that no
- * address of an ended one names what the slot holds later.
+ * address of an ended one names what the slot holds later.  timers_end is one
+ * past the number of its last timer entry in the app, which with a mailbox is
+ * the deadline of its receive; those of its registrations come before it.
  */
 typedef struct smlm_process_slot smlm_process_slot_t;
 
@@ -63,6 +66,7 @@ struct smlm_process_slot {
 	const uint32_t	*stack;
 	smlm_inbox_t	*inbox;
 	uint32_t	 generation;
+	uint32_t	 timers_end;
 	smlm_call_t	 end;
 };
 
@@ -72,7 +76,8 @@ static_assert(SMLM_IMAGE_FIRST_GENERATION == 0,
 /*
  * The slots of an app, those without a process included, and the slot of each
  * of its services; and what the engine sets once the app is loaded: the app's
- * number, the scheduler that wakes a receiver and the engine's clock.
+ * number, the scheduler that wakes a receiver, the engine's clock and its due
+ * times, whose source is the scheduler's source timer_source.
  */
 struct smlm_peers {
 	smlm_process_slot_t	*slots;
@@ -82,6 +87,8 @@ struct smlm_peers {
 	uint32_t		 app;
 	smlm_sched_t		*sched;
 	const uint64_t		*clock;
+	smlm_timers_t		*timers;
+	uint32_t		 timer_source;
 };
 
 /* The slot whose live process has the address, or NULL. */
@@ -199,5 +206,33 @@ typedef enum smlm_receipt {
 [[nodiscard]] smlm_receipt_t	smlm_peers_receive(const smlm_peers_t *peers,
     uint32_t slot, smlm_objects_t *objects, smlm_receive_space_t space,
     uint32_t descriptor, uint32_t *to);
+
+/*
+ * Gives timer entry number of the app the due time due, later than the clock,
+ * or removes it with SMLM_DUE_NEVER: the one way to change a due time.  It
+ * settles whether the source of timers is still ready, so the source never has
+ * a turn without an entry that is due.
+ */
+void	smlm_peers_set_timer(const smlm_peers_t *peers, uint32_t number,
+    uint64_t due);
+
+/*
+ * Arms the deadline of a receive of the process in slot slot, which has a
+ * mailbox, at due, later than the clock, in place of one it had.  Once the
+ * clock has reached it the process is woken, and nothing else happens.  A due
+ * time past the clock's end is its end, which wakes nothing.
+ */
+void	smlm_peers_arm_deadline(const smlm_peers_t *peers, uint32_t slot,
+    uint64_t due);
+
+/*
+ * Removes the deadline of the process in slot slot, which has a mailbox: it
+ * wakes nothing from here on.  One comparison where none is armed.
+ */
+void	smlm_peers_remove_deadline(const smlm_peers_t *peers, uint32_t slot);
+
+/* The slot, below count, whose process has timer entry number of the app. */
+uint32_t	smlm_peers_timer_slot(const smlm_peers_t *peers, uint32_t count,
+    uint32_t number);
 
 #endif /* !SMLM_PEERS_H */

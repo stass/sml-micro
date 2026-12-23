@@ -2986,6 +2986,13 @@ each test's comment names its seed).
   (`src/period.h`: keeps the period's end, divides only past it;
   `test_period.c` vs the division, CBMC `period.c`, seeds
   `SMLM_PERIOD_SEED_{END_LATE,ONE_STEP}`) enters one;
+  source of timers = `runtime/src/timers.{h,c}` (due times by app + entry,
+  played off in pairs; `smlm_timers_set` = arm, replace, remove; no clock),
+  served by engine.c `serve_timers` (source number = `config.queues`), armed
+  by a step through `smlm_peers_arm_deadline`/`_remove_deadline` alone (they
+  settle whether the source is ready); entries of a slot =
+  `smlm_class_timers`: its registrations', then its receive's; tests
+  `test_timers.c` + seeds, `test_timers_timers_counted` counts matches;
   `port.poll(ctx, spent)` before each stop-flag read; `env.step` = tests'
   per-step view, not the trace; tests `test_run.c` `test_trace_*`,
   `test_poll_requests_stop`; `test_run_worker_double` = the same file over
@@ -3195,7 +3202,9 @@ each test's comment names its seed).
   the end's payload, the schedules + the `call`/`final` rows of each run;
   `smlm_start_vectors`: every process of admitted code w/o argument
   words, started or its first `class_rule`; argument words -> no
-  vector: RT start takes none); `sched_vectors.rb DIR` ->
+  vector: RT start takes none); `timer_vectors.rb DIR` ->
+  `smlm_timer_vectors.h` (`spec/mailbox/timer.dl`: late timers, receives
+  with a deadline; `test_timers`); `sched_vectors.rb DIR` ->
   `smlm_sched_vectors.h` (every `spec/sched` case w/ processes, listed in
   its CASES, + `cap_sweep` per cap: config + every `reach` state
   projected on scheduler state + ghosts `l`, `q`, `ex`, sorted

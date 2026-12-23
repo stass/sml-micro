@@ -159,17 +159,20 @@ append(size_t *end, size_t bytes, size_t *at)
 
 bool
 smlm_app_layout(size_t at, uint32_t slots, uint32_t services,
-    smlm_app_layout_t *l)
+    uint32_t timers, smlm_app_layout_t *l)
 {
 	const uint32_t words = smlm_sched_ready_words(slots);
-	size_t bytes, service_bytes, peers_at, slots_at, ready_at;
+	size_t bytes, service_bytes, timer_bytes, peers_at, slots_at, ready_at;
+	size_t timers_at;
 
 	if (ckd_mul(&bytes, (size_t)slots, sizeof(smlm_process_slot_t)) ||
 	    ckd_add(&bytes, bytes, sizeof(smlm_peers_t)) ||
 	    ckd_add(&bytes, bytes, (size_t)words * sizeof(uint32_t)) ||
 	    ckd_mul(&service_bytes, (size_t)services, sizeof(uint32_t)) ||
 	    ckd_add(&bytes, bytes, service_bytes) ||
-	    !append(&at, bytes, &peers_at))
+	    !append(&at, bytes, &peers_at) ||
+	    ckd_mul(&timer_bytes, (size_t)timers, SMLM_DUE_TIME_BYTES) ||
+	    !append(&at, timer_bytes, &timers_at))
 		return (false);
 	slots_at = peers_at + sizeof(smlm_peers_t);
 	ready_at = slots_at + slots * sizeof(smlm_process_slot_t);
@@ -178,6 +181,7 @@ smlm_app_layout(size_t at, uint32_t slots, uint32_t services,
 		.slots_at = slots_at,
 		.ready_at = ready_at,
 		.services_at = ready_at + words * sizeof(uint32_t),
+		.timers_at = timers_at,
 		.normal = at,
 	};
 	return (true);

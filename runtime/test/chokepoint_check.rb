@@ -51,6 +51,9 @@
 # only behind a poll.  window_open: only the interpreter (interp.c), where a
 # call begins, opens one with a whole quantum.
 #
+# timers_set: only the timers' module and the one function of an app's processes
+# (peers.c) that settles whether the source of timers is ready change a due time.
+#
 # stop_flag: only the engine (runtime/src/engine.c) names its stop flag, and
 # three times: the store of a request, its address in the reader that its polls
 # and those of a call go through, and the exchange with which a run consumes a
@@ -148,6 +151,13 @@ module ChokepointCheck
       verb: "reads",
       guards: "load a stop flag through its reader",
       times: 1
+    ),
+    "timers_set" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /\b(?<name>smlm_timers_set)\(/,
+      verb: "names",
+      guards: "change a due time",
+      times: 3
     ),
     "window_open" => Rule.new(
       files: "**/*.{c,h,inc,def}",

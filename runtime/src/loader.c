@@ -53,9 +53,9 @@
 /*
  * What admission reads, and the layout of the app's processes: tables, the
  * bytes of the NORMAL block before them; slots, how many slots its classes
- * have, started, how many of them start, and services, how many of its classes
- * have one; and end, the bytes of the grant
- * they end at, as reserved.
+ * have, started, how many of them start, services, how many of its classes
+ * have one, and timers, how many timer entries its slots have; and end, the
+ * bytes of the grant they end at, as reserved.
  */
 typedef struct load {
 	smlm_sections_t		 sections;
@@ -63,6 +63,7 @@ typedef struct load {
 	uint32_t		 slots;
 	uint32_t		 started;
 	uint32_t		 services;
+	uint32_t		 timers;
 	/* The most registration slots of a process of any class. */
 	uint32_t		 registrations;
 	smlm_app_layout_t	 end;
@@ -207,19 +208,21 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 	const smlm_sections_t *sections = &load->sections;
 	uint8_t *base, *normal = grant->normal;
 	uint32_t *services;
-	uint32_t next = 0;
+	uint32_t next = 0, timers = 0;
 	smlm_peers_t *peers;
 	smlm_app_layout_t l;
 	placed_t p;
 
 	if (sections->class_count == 0)
 		return (SMLM_OK);
-	if (!smlm_app_layout(load->tables, load->slots, load->services, &l))
+	if (!smlm_app_layout(load->tables, load->slots, load->services,
+	    load->timers, &l))
 		return (SMLM_ERR_MEMORY);
 	peers = smlm_app_peers(&l, normal, load->slots);
 	services = (void *)(normal + l.services_at);
 	out->peers = peers;
 	out->ready = (void *)(normal + l.ready_at);
+	out->timers = smlm_due_times(normal + l.timers_at, load->timers);
 #ifndef SMLM_LOADER_SEED_EMPTY_READY
 	out->count = load->started;
 #else
@@ -231,8 +234,9 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 			return (SMLM_ERR_IMAGE);
 		/*
 		 * Seeded faults: without each of these, a class that grew leaves
-		 * the grant, one with more slots leaves the slot table, and one
-		 * with more registration slots leaves the numbers of a word.
+		 * the grant, one with more slots leaves the slot table, one with
+		 * more registration slots leaves the numbers of a word, and one
+		 * with more timer entries leaves their table.
 		 */
 #ifndef SMLM_LOADER_SEED_UNBOUNDED_NORMAL
 		if (l.normal > load->end.normal)
@@ -254,6 +258,11 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 		if (p.class.registrations > load->registrations)
 			return (SMLM_ERR_IMAGE);
 #endif
+#ifndef SMLM_LOADER_SEED_UNBOUNDED_TIMERS
+		if ((uint64_t)started_slots(&p.class) *
+		    smlm_class_timers(&p.class) > load->timers - timers)
+			return (SMLM_ERR_IMAGE);
+#endif
 		base = (p.memory == SMLM_MEMORY_FAST ? (uint8_t *)grant->fast :
 		    normal) + p.run.at;
 		for (uint32_t s = 0; s < started_slots(&p.class); s++) {
@@ -272,6 +281,8 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 			    0).started)
 #endif
 				return (SMLM_ERR_IMAGE);
+			timers += smlm_class_timers(&p.class);
+			peers->slots[next].timers_end = timers;
 			next++;
 			base += p.run.stride;
 		}
@@ -303,6 +314,7 @@ plan(load_t *load, smlm_demand_t *demand)
 	smlm_class_t c;
 	placed_t p;
 	smlm_app_figures_t app;
+	uint64_t timers = 0;
 
 	if (!smlm_quotas_stated(sections, &app, &refusal))
 		return (SMLM_ERR_IMAGE);
@@ -330,6 +342,8 @@ plan(load_t *load, smlm_demand_t *demand)
 		load->slots += c.slots;
 		load->started += started_slots(&c);
 		load->services += has_service(&c);
+		/* Below 2^32 slots of at most 2^16 entries: below 2^48. */
+		timers += (uint64_t)c.slots * smlm_class_timers(&c);
 		if (c.registrations > load->registrations)
 			load->registrations = c.registrations;
 	}
@@ -340,8 +354,11 @@ plan(load_t *load, smlm_demand_t *demand)
 	if ((uint64_t)load->slots * load->registrations >
 	    (uint64_t)UINT32_MAX + 1)
 		return (SMLM_ERR_IMAGE);
+	if (timers > SMLM_DUE_TIMES_MAX)
+		return (SMLM_ERR_MEMORY);
+	load->timers = (uint32_t)timers;
 	if (!smlm_app_layout(load->tables, load->slots, load->services,
-	    &load->end))
+	    load->timers, &load->end))
 		return (SMLM_ERR_MEMORY);
 	for (uint32_t i = 0; i < sections->class_count; i++)
 		if (!place(sections, i, &load->end, &p))

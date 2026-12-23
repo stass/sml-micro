@@ -120,6 +120,7 @@ COUNT_FIELDS(verdict)
 COUNT_FIELDS(dispatch)
 COUNT_FIELDS(pass)
 COUNT_FIELDS(turn_end)
+COUNT_FIELDS(tranche)
 
 static void
 count_decision(void *ctx, const smlm_sched_decision_t *d)
