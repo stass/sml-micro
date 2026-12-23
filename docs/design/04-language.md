@@ -249,7 +249,7 @@ Beside SML's functions, `List.tryNth` is the form of `nth` that returns `NONE` w
 
 `General` holds the functions that `o`, `before` and `:=` name (above), and SML's `ignore`, also bound at the top level, which drops its argument's value and returns `()`.
 
-Elapsed durations and absolute monotonic instants are distinct abstract types. A timer delivers a message to its owner's mailbox (section 12). A periodic timer coalesces missed ticks and reports the count (section 12). That is the only policy in 0.1. A periodic timer advances from the scheduled deadline, not from the wakeup time, so it does not drift.
+Elapsed durations and absolute monotonic instants are distinct abstract types. A duration is never negative; an instant is made from the engine's clock and a duration (section 14), and `receiveBy` takes one, so a deadline kept across several receives stays where it was, where the duration that Erlang's `after` takes would start again at each. A timer delivers a message to its owner's mailbox (section 12). A periodic timer coalesces missed ticks and reports the count (section 12). That is the only policy in 0.1. A periodic timer advances from the scheduled deadline, not from the wakeup time, so serving it late does not shift it (section 12, "Events are messages").
 
 ## Alternatives considered
 

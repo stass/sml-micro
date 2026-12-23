@@ -1,0 +1,34 @@
+item(id: :time_and_timer_surface, title: "The signatures of Time, Timer and receiveBy are not stated", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 4 lists the structures `Time` and `Timer` and has durations and instants as distinct
+    abstract types; design 12 names `receiveBy` and a timer that repeats or fires once. No text
+    states a signature, and the typing of M8.4b needs one. Consult first; a change of the language's
+    surface is the owner's.
+
+    Proposed, over the rows DUE, RECVBY, TIMER and CANCEL of spec/isa:
+
+      structure Time:  type duration  type instant
+                       val microseconds, milliseconds, seconds : int -> duration
+                       val after : duration -> instant          (DUE; `after (seconds 0)` is the clock)
+                       val compare : instant * instant -> order
+      structure Timer: type token
+                       val after : 'a mailbox * Time.duration * 'a -> token    (fires once)
+                       val every : 'a mailbox * Time.duration * 'a -> token    (repeats)
+                       val cancel : token -> unit
+      structure Process: val receiveBy : 'a mailbox * Time.instant -> 'a option
+
+    A reply target is named by a second function, or by an option beside the instant, when reply
+    targets land; the row takes the token already.
+
+    Names. SML's Basis has a `Timer` too, a stopwatch (`startRealTimer`, `checkRealTimer`), so one
+    of ours that delivers messages promises an SML programmer another thing; an Erlang programmer
+    knows `timer:send_after` and `timer:send_interval`. Either the name stays, as design 4 has it,
+    with a diagnostic on SML's names as design 21 has for `Time.now`, or the structure is named
+    otherwise. Recommended: it stays. SML's `Time.fromSeconds` makes a value that serves as an
+    instant as well as a duration, which ours keeps apart; `seconds` avoids that name.
+    A negative count of units ends the process with Bounds where the duration is made.
+    Open as well: the length of time between two instants. Ticks are never converted back (design
+    14), so `Time` has no subtraction until a program needs one.
+  """).
+}
