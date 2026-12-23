@@ -21,4 +21,4 @@ val check :
   t ->
   Types.t ->
   limit:int ->
-  (Sendable_types.figures, Sendable_types.refusal) result
+  (Sendable.t, Sendable.error) result

@@ -21,6 +21,7 @@ let compare_datatype a b = Int.compare a.id b.id
 
 let datatype_span datatype = datatype.at
 
+let datatype_name datatype = datatype.name
 let datatype_text datatype = Printf.sprintf "%s.%d" datatype.name datatype.id
 
 type mark = Types.mark = Local | Plain

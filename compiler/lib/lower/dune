@@ -3,7 +3,9 @@
 ; (Lower), with the evaluator's values of top-level binders as constants,
 ; after the primitives among them are written back into the typed tree
 ; (Write_back); lowering's fact about each primitive (Primitive_lowering);
-; which types a message can have (Sendable, its answers in Sendable_types).
+; which types a message can have, with the codec table of each (Sendable, its
+; answers in Sendable_types, Codec_table, Codec_figures) and the numbers of an
+; app's message descriptors (Descriptors).
 ; Pure: no I/O.
 
 (library

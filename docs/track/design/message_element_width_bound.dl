@@ -1,0 +1,14 @@
+item(id: :message_element_width_bound, title: "Design 12 states no bound on the width of a vector's element in a message", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    spec/codec refuses a table with a run of more than 128 slots (`table_too_wide`, `table_slots`),
+    a vector's element run included, and the sendable check refuses such an element with a
+    diagnostic of its own. No figure catches it: a limit too small for one element leaves w small,
+    as a vector of 130-word elements under a limit of 64 bytes decodes to 15 words at most by the
+    figure's formula. Design 12 ("Sendable types") lists the bounds of a sendable type (slots,
+    objects, words, nodes and levels) without this one. Two ways to close it: name the bound there,
+    or say that a program's element bound of 12 words (design 8, "Lowering") already holds for a
+    type that no program builds a vector of. The check needs its refusal until the second is true:
+    an element of a type whose vector is never built is not refused elsewhere.
+    """).
+}

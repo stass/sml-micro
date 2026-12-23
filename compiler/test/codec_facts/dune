@@ -1,7 +1,10 @@
-; The sendable check against spec/codec, the normative form: dump.exe gives
-; the figures of the message types of spec/codec's cases, written as the
-; program cases.sml, at several message limits, and check.rb compares them
-; with those the specification derives from the cases' codec tables.
+; The sendable check and the codec tables against spec/codec, the normative
+; form.  dump.exe gives the figures of the message types of spec/codec's
+; cases, written as the program cases.sml, at several message limits, and
+; the codec tables of those types and of the sendable types of generated
+; programs.  check.rb compares the figures with those the specification
+; derives and each case's table with the case's, and checks every table of
+; the compiler by every rule of the specification.
 ; Message_types is shared with the tests of the refusals (test_sendable).
 
 (library
@@ -12,7 +15,7 @@
 
 (executable
  (name dump)
- (modules dump)
+ (modules dump table_facts type_gen)
  (libraries lower codec_testing))
 
 (rule
@@ -26,11 +29,19 @@
   (progn
    (with-stdout-to
     figures.txt
-    (run ./dump.exe %{dep:cases.sml}))
+    (run ./dump.exe figures %{dep:cases.sml}))
+   (with-stdout-to
+    tables.dl
+    (run ./dump.exe tables %{dep:cases.sml}))
+   (with-stdout-to
+    generated.dl
+    (run ./dump.exe generated 20 60))
    (run
     %{env:RUBY=ruby}
     -I
     %{workspace_root}/tools/strata/lib
     check.rb
     %{workspace_root}/spec/codec
-    figures.txt))))
+    figures.txt
+    tables.dl
+    generated.dl))))

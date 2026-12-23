@@ -1,7 +1,7 @@
-(* The sendable dump: the figures the compiler gives the message types of a
-   program, for check.rb to compare with what spec/codec derives.
+(* The sendable dump: the figures and the codec tables the compiler gives
+   message types, for check.rb to compare with spec/codec.
 
-     dump.exe PROGRAM.sml
+     dump.exe figures PROGRAM.sml
 
    prints, for each function of the program (Message_types) and each message
    limit, one line:
@@ -11,7 +11,23 @@
 
    RULE being the constraint of spec/codec that refuses the figure, whose
    value FIGURE is.  A program that does not compile, or a type that holds a
-   part no message does, stops the run. *)
+   part no message does, stops the run.
+
+     dump.exe tables PROGRAM.sml
+
+   prints the descriptors of the program's message types as facts of
+   spec/codec (Table_facts), after a comment for each type that names its
+   descriptor:
+
+     # NAME DESCRIPTOR
+
+     dump.exe generated SEED COUNT
+
+   prints the descriptors of the sendable types of COUNT generated programs
+   (Type_gen), each program an app, after a comment with the number of
+   descriptors:
+
+     # descriptors N *)
 
 (* The least and the greatest message limit of an app, and those between them
    at which a case's figures change: the fixed bytes of its choices, and the
@@ -22,35 +38,143 @@ let fail message =
   prerr_endline message;
   exit 1
 
-let verdict ty = function
-  | Ok ({ slots; objects; words; smallest; largest } : Sendable_types.figures)
-    ->
+let verdict : (Sendable.t, Sendable.error) result -> string = function
+  | Ok { figures = { slots; objects; words; smallest; largest }; _ } ->
       Printf.sprintf "slots %d objects %d words %d smallest %d largest %d" slots
         objects words smallest largest
-  | Error (Sendable_types.Too_many_slots n) ->
+  | Error { refusal = Too_many_slots n; _ } ->
       Printf.sprintf "refused too_many_slots %d" n
-  | Error (Too_many_objects { objects; _ }) ->
+  | Error { refusal = Too_many_objects { objects; _ }; _ } ->
       Printf.sprintf "refused too_many_objects %d" objects
-  | Error (Too_many_words { words; _ }) ->
+  | Error { refusal = Too_many_words { words; _ }; _ } ->
       Printf.sprintf "refused too_many_words %d" words
-  | Error (Beyond_limit { smallest; _ }) ->
+  | Error { refusal = Beyond_limit { smallest; _ }; _ } ->
       Printf.sprintf "refused no_value_within_limit %d" smallest
-  | Error (Holds _ as refusal) -> fail (Sendable.describe ty refusal)
+  | Error ({ refusal = Holds _; _ } as error) -> fail (Sendable.describe error)
+
+let program path =
+  let text = In_channel.with_open_bin path In_channel.input_all in
+  match Message_types.of_text ~path text with
+  | Error message -> fail message
+  | Ok types ->
+      ( types,
+        List.map
+          (fun name -> (name, Option.get (Message_types.ty types name)))
+          (Message_types.names types) )
+
+let print_figures path =
+  let types, named = program path in
+  List.iter
+    (fun (name, ty) ->
+      List.iter
+        (fun limit ->
+          Printf.printf "%s %d %s\n" name limit
+            (verdict (Message_types.check types ty ~limit)))
+        limits)
+    named
+
+(* A limit under which every case is accepted. *)
+let table_limit = 64
+
+(* The entries of a table without the names of its constructors. *)
+let rec unnamed run =
+  List.map
+    (function
+      | (Codec_table.Fixed _ | Byte_string _) as entry -> entry
+      | Vector vector ->
+          Vector { vector with element_run = unnamed vector.element_run }
+      | Datatype datatype ->
+          Datatype
+            {
+              datatype with
+              alternatives = List.map unnamed_alternative datatype.alternatives;
+            })
+    run
+
+and unnamed_alternative { constructor = _; action } =
+  let action : Codec_table.action =
+    match action with
+    | (Null | Singleton) as action -> action
+    | In_place { run; unused } -> In_place { run = unnamed run; unused }
+    | Box { payload; run } -> Box { payload; run = unnamed run }
+  in
+  { constructor = ""; action }
+
+(* The descriptors of [messages], each message's number that of its own
+   table.  The specification finds two numbers of one table and cannot find
+   one number of two, of which the dump shows one. *)
+let numbered messages =
+  let descriptors = Descriptors.number messages in
+  let tables =
+    List.map
+      (fun ({ table; _ } : Descriptors.descriptor) -> unnamed table)
+      (Descriptors.descriptors descriptors)
+  in
+  List.iter
+    (fun (message : Sendable.t) ->
+      let number = Descriptors.number_of descriptors message in
+      if List.nth tables number <> unnamed message.table then
+        fail
+          (String.concat "" (Types.describe [ message.ty ])
+          ^ ": a number of another table"))
+    messages;
+  descriptors
+
+let print_tables path =
+  let types, named = program path in
+  let messages =
+    List.map
+      (fun (name, ty) ->
+        match Message_types.check types ty ~limit:table_limit with
+        | Ok message -> (name, message)
+        | Error error -> fail (name ^ ": " ^ Sendable.describe error))
+      named
+  in
+  let descriptors = numbered (List.map snd messages) in
+  List.iter
+    (fun (name, message) ->
+      Printf.printf "# %s %s\n" name
+        (Table_facts.descriptor "cases"
+           (Descriptors.number_of descriptors message)))
+    messages;
+  print_string (Table_facts.app "cases" ~limit:table_limit descriptors)
+
+(* The sendable types of a generated program. *)
+let generated_messages text =
+  match Message_types.of_text text with
+  | Error message -> fail (message ^ "\n" ^ text)
+  | Ok types ->
+      List.filter_map
+        (fun name ->
+          let ty = Option.get (Message_types.ty types name) in
+          Result.to_option (Message_types.check types ty ~limit:table_limit))
+        (Message_types.names types)
+
+let print_generated seed count =
+  let state = Random.State.make [| seed |] in
+  let apps =
+    List.init count (fun _ ->
+        numbered (generated_messages (Type_gen.program state)))
+  in
+  Printf.printf "# descriptors %d\n"
+    (List.fold_left
+       (fun sum app -> sum + List.length (Descriptors.descriptors app))
+       0 apps);
+  List.iteri
+    (fun i descriptors ->
+      print_string
+        (Table_facts.app
+           (Printf.sprintf "p%d" i)
+           ~limit:table_limit descriptors))
+    apps
 
 let () =
   match Array.to_list Sys.argv with
-  | [ _; path ] -> (
-      let text = In_channel.with_open_bin path In_channel.input_all in
-      match Message_types.of_text ~path text with
-      | Error message -> fail message
-      | Ok types ->
-          List.iter
-            (fun name ->
-              let ty = Option.get (Message_types.ty types name) in
-              List.iter
-                (fun limit ->
-                  Printf.printf "%s %d %s\n" name limit
-                    (verdict ty (Message_types.check types ty ~limit)))
-                limits)
-            (Message_types.names types))
-  | _ -> fail "usage: dump.exe PROGRAM.sml"
+  | [ _; "figures"; path ] -> print_figures path
+  | [ _; "tables"; path ] -> print_tables path
+  | [ _; "generated"; seed; count ] ->
+      print_generated (int_of_string seed) (int_of_string count)
+  | _ ->
+      fail
+        "usage: dump.exe figures PROGRAM.sml | tables PROGRAM.sml | generated \
+         SEED COUNT"

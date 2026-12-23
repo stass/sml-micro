@@ -1,220 +1,35 @@
-(* Sendable: the sendable check.  It reads the type, not its leaves alone: a
-   [string], a [bits] value and a [bytes] value have the same leaves, and a
-   record's fields have names only in the type.
+(* Sendable: the sendable check and the codec table of a type, which are one
+   walk.  It reads the type, not its leaves alone: a [string], a [bits] value
+   and a [bytes] value have the same leaves, and a record's fields have names
+   only in the type.
 
-   The check first expands the type into a [tree] of what the codec writes
-   and what a decode creates, refusing a part no message holds and stopping
-   at the bounds of a canonical form, so a type whose expansion is
-   exponential costs no more than the bound.  Then it computes the figures
-   from the tree. *)
+   The walk expands the type into the entries of its codec table
+   (Codec_table), refusing a part no message holds and stopping at the
+   bounds of a canonical form, so a type whose expansion is exponential
+   costs no more than the bound.  The figures are read from that table
+   (Codec_figures), and a type is refused by them.  Entry point: [check]. *)
 
 type step = Sendable_types.step
 type part = Sendable_types.part
 type refusal = Sendable_types.refusal
+type error = Sendable_types.error
 type figures = Sendable_types.figures
 
+type t = {
+  program : Mono.t;
+  ty : Types.t;
+  span : Span.t;
+  limit : int;
+  table : Codec_table.t;
+  figures : figures;
+}
+
 exception Refused of refusal
-
-(* ---- The tree ---- *)
-
-(* The bytes and words that the elements of a counted object add beside it:
-   [words] words for each element, or for each few packed ones, whose
-   encoding takes [least] to [most] bytes. *)
-type growth = { words : int; least : int; most : int }
-
-type tree =
-  | Leaf of Codec.leaf  (* no object, a fixed number of bytes *)
-  | Counted of {
-      count : Codec.leaf;
-      words : int;
-      part_filled : int;
-      growth : growth option;
-    }
-      (* one object after a count: [words] words with a count of zero, and
-         [part_filled] more, one or none, that its elements can need beyond
-         their growth *)
-  | Product of tree list
-  | Sum of { tag_bytes : int; constructors : constructor list }
-
-and constructor = {
-  name : string;
-  payload : tree option;
-  object_words : int option;
-      (* of the object that holds the payload, if it is one, header included *)
-}
-
-let bytes leaf = (Codec.leaf_info leaf).bytes
-
-(* ---- Figures ----
-
-   A choice is one constructor for every datatype a value passes through.
-   Its [amounts] are those of a value with every count zero. *)
-
-type amounts = {
-  words : int;
-  objects : int;
-  bytes : int;
-  part_filled : int;  (* of its counted objects *)
-}
-
-let none = { words = 0; objects = 0; bytes = 0; part_filled = 0 }
-
-(* A choice weighed: its weight, whether it holds an object, and those of its
-   constructors that hold one, outermost first. *)
-type choice = { weight : int; holds : bool; by : string list }
-
-(* The heaviest choice, and the heaviest of those that hold an object of the
-   growth asked for, if one does. *)
-type heaviest = { any : choice; growing : choice option }
-
-let heavier (a : choice) b = if b.weight > a.weight then b else a
-
-let heavier_growing a b =
-  match (a, b) with
-  | Some a, Some b -> Some (heavier a b)
-  | (Some _ as one), None | None, one -> one
-
-(* Two values in a row.  Where one of the two must grow, the other is any
-   choice. *)
-let beside a b =
-  let join (a : choice) (b : choice) =
-    {
-      weight = a.weight + b.weight;
-      holds = a.holds || b.holds;
-      by = a.by @ b.by;
-    }
-  in
-  {
-    any = join a.any b.any;
-    growing =
-      heavier_growing
-        (Option.map (fun growing -> join growing b.any) a.growing)
-        (Option.map (join a.any) b.growing);
-  }
-
-let either a b =
-  {
-    any = heavier a.any b.any;
-    growing = heavier_growing a.growing b.growing;
-  }
-
-let without_object weight =
-  { any = { weight; holds = false; by = [] }; growing = None }
-
-(* The heaviest choices of [tree], [weigh] giving the weight of a choice's
-   amounts.  [weigh] is linear, so the heaviest choice of a product is the
-   heaviest of each component, and no walk visits the choices one by one. *)
-let rec heaviest weigh ~grown tree =
-  match tree with
-  | Leaf leaf -> without_object (weigh { none with bytes = bytes leaf })
-  | Counted { count; words; part_filled; growth } ->
-      let weight =
-        weigh { words; objects = 1; bytes = bytes count; part_filled }
-      in
-      let one = { weight; holds = true; by = [] } in
-      let grows = Option.is_some grown && growth = grown in
-      { any = one; growing = (if grows then Some one else None) }
-  | Product components ->
-      List.fold_left
-        (fun before component ->
-          beside before (heaviest weigh ~grown component))
-        (without_object 0) components
-  | Sum { tag_bytes; constructors } -> (
-      match List.map (alternative weigh ~grown ~tag_bytes) constructors with
-      | [] -> without_object 0
-      | first :: rest -> List.fold_left either first rest)
-
-and alternative weigh ~grown ~tag_bytes { name; payload; object_words } =
-  let boxed = Option.is_some object_words in
-  let own =
-    weigh
-      {
-        words = Option.value object_words ~default:0;
-        objects = (if boxed then 1 else 0);
-        bytes = tag_bytes;
-        part_filled = 0;
-      }
-  in
-  let built (inner : choice) =
-    let holds = boxed || inner.holds in
-    {
-      weight = own + inner.weight;
-      holds;
-      by = (if holds then name :: inner.by else []);
-    }
-  in
-  let inner =
-    match payload with
-    | None -> without_object 0
-    | Some payload -> heaviest weigh ~grown payload
-  in
-  { any = built inner.any; growing = Option.map built inner.growing }
-
-let most weigh tree = (heaviest weigh ~grown:None tree).any
-let smallest tree = -(most (fun amounts -> -amounts.bytes) tree).weight
-let largest_fixed tree = (most (fun amounts -> amounts.bytes) tree).weight
-
-(* The growths of the counted objects of [tree], each once. *)
-let growths tree =
-  let rec collect found = function
-    | Leaf _ | Counted { growth = None; _ } -> found
-    | Counted { growth = Some growth; _ } ->
-        if List.mem growth found then found else growth :: found
-    | Product components -> List.fold_left collect found components
-    | Sum { constructors; _ } ->
-        List.fold_left
-          (fun found { payload; _ } ->
-            match payload with
-            | None -> found
-            | Some payload -> collect found payload)
-          found constructors
-  in
-  List.rev (collect [] tree)
-
-(* The most, over the choices, of [fixed] and what the rest of [room] adds:
-
-     fixed + floor ((room - spent) * gain / cost)
-
-   for the choice's growth of the best rate, [gain] units of the figure for
-   each [cost] units of the room; or [fixed] alone, for a choice that does
-   not grow or has spent the room.  For one growth the sum times [cost] is
-   linear in the amounts, so one walk finds its heaviest choice.  A choice
-   past the room weighs less there than its [fixed], and so does the
-   quotient, however a negative one is rounded; the first walk, which weighs
-   [fixed] alone, has it already. *)
-let filled tree ~room ~fixed ~spent ~gain ~cost =
-  List.fold_left
-    (fun found growth ->
-      let gain = gain growth and cost = cost growth in
-      let weigh amounts = (fixed amounts * cost) - (spent amounts * gain) in
-      match (heaviest weigh ~grown:(Some growth) tree).growing with
-      | None -> found
-      | Some choice ->
-          let weight = (choice.weight + (room * gain)) / cost in
-          heavier found { choice with weight })
-    (most fixed tree) (growths tree)
-
-(* The room is the message limit, and an object grows by words for bytes. *)
-let most_words tree ~limit =
-  filled tree ~room:limit
-    ~fixed:(fun amounts -> amounts.words + amounts.part_filled)
-    ~spent:(fun amounts -> amounts.bytes)
-    ~gain:(fun growth -> growth.words)
-    ~cost:(fun growth -> growth.least)
-
-(* The room is the bound on words, and an encoding grows by bytes for
-   words. *)
-let most_bytes tree =
-  filled tree ~room:Codec.table_slots
-    ~fixed:(fun amounts -> amounts.bytes)
-    ~spent:(fun amounts -> amounts.words)
-    ~gain:(fun growth -> growth.most)
-    ~cost:(fun growth -> growth.words)
 
 (* ---- Expansion of a type ---- *)
 
 type cx = {
-  program : Mono.t;
+  settled : Mono.t;
   at : Mono.place;
   span : Span.t;
   mutable nodes : int;  (* of the canonical form, so far *)
@@ -242,60 +57,11 @@ let count_node cx here =
 let below here (step : step) =
   { here with steps = step :: here.steps; level = here.level + 1 }
 
-(* The fewest bytes that number [count] constructors. *)
-let tag_bytes count =
-  let rec from bytes =
-    if 1 lsl (8 * bytes) >= count then bytes else from (bytes + 1)
-  in
-  from 0
-
-let slot_bytes = Codec.slot_bytes
-
-(* A byte string or a vector of packed elements: its count is a word of the
-   object, and each word after it holds [Codec.slot_bytes] bytes, the last
-   one fewer. *)
-let packed_object count =
-  Counted
-    {
-      count;
-      words = Codec.object_header_words + Codec.count_words;
-      part_filled = 1;
-      growth = Some { words = 1; least = slot_bytes; most = slot_bytes };
-    }
-
-let vector_object (element : Layout.element) tree =
-  match element with
-  | Packed _ -> packed_object Vector
-  | Run [] ->
-      Counted
-        {
-          count = Vector;
-          words = Codec.object_header_words + Codec.count_words;
-          part_filled = 0;
-          growth = None;
-        }
-  (* An element with a slot has a byte on the wire: its slots are those of
-     its leaves and tags. *)
-  | Run (_ :: _ as run) ->
-      Counted
-        {
-          count = Vector;
-          words = Codec.object_header_words;
-          part_filled = 0;
-          growth =
-            Some
-              {
-                words = List.length run;
-                least = smallest tree;
-                most = largest_fixed tree;
-              };
-        }
-
 (* The leaves of [ty], a type inside the message type.  One past the bounds
    of a type is past those of a canonical form, or names the excess only in
    arguments that no value holds. *)
 let leaves cx here ty =
-  match Mono.leaves_within cx.program cx.at cx.span ty with
+  match Mono.leaves_within cx.settled cx.at cx.span ty with
   | Some leaves -> leaves
   | None -> refuse here Too_many_nodes
 
@@ -309,38 +75,76 @@ let integer_leaf : Types.integer -> Codec.leaf = function
   | U32 -> U32
   | U64 -> U64
 
-let byte_string here count =
-  if here.in_vector then refuse here Object_in_vector else packed_object count
+let byte_string here leaf : Codec_table.t =
+  if here.in_vector then refuse here Object_in_vector else [ Byte_string leaf ]
 
-let rec expand cx here ty =
+(* What a decode writes for constructor [number] of [instance], the entries
+   of its payload being [run]. *)
+let action layout instance number run : Codec_table.action =
+  match Layout.placement layout instance number with
+  | Object_built ->
+      Box { payload = Layout.expansion layout instance number; run }
+  | Image_singleton -> Singleton
+  | In_slots when Layout.null_constructor layout instance = Some number -> Null
+  | In_slots ->
+      let tag =
+        match Layout.number_role layout instance number with
+        | Some (Tag | Value) -> 1
+        | Some Shape | None -> 0
+      in
+      let written =
+        tag + List.length (Layout.expansion layout instance number)
+      in
+      let slots = List.length (Layout.words layout (Datatype instance)) in
+      In_place { run; unused = slots - written }
+
+(* The entries of a datatype's slots, [runs] being its constructors with the
+   entries of their payloads.  One without a tag whose value is its payload
+   has no entry of its own. *)
+let datatype_entries layout instance runs : Codec_table.t =
+  let entry representation : Codec_table.t =
+    let alternative number (constructor, run) : Codec_table.alternative =
+      { constructor; action = action layout instance number run }
+    in
+    [
+      Datatype
+        {
+          representation;
+          layout = Layout.words layout (Datatype instance);
+          alternatives = List.mapi alternative runs;
+        };
+    ]
+  in
+  match Layout.representation layout instance with
+  | Flat { tagged = false; payload = _ } -> List.concat_map snd runs
+  | Flat { tagged = true; payload = _ } | Enumeration -> entry Flat
+  | Nullable _ -> entry Nullable
+  | Boxed _ -> entry (Boxed instance)
+
+let rec expand cx here ty : Codec_table.t =
   count_node cx here;
   match Types.revealed_view ty with
   | Variable _ ->
       Internal_error.at cx.span "a message type with a type variable"
   | Function _ -> refuse here Function
-  | Tuple [] -> Leaf Unit
   | Tuple components ->
-      Product
+      List.concat
         (List.mapi
            (fun i component ->
              expand cx (below here (Component (i + 1))) component)
            components)
   | Record fields ->
-      Product
-        (List.map
-           (fun ({ label; field_ty } : Types.field) ->
-             expand cx (below here (Field label)) field_ty)
-           fields)
+      List.concat_map
+        (fun ({ label; field_ty } : Types.field) ->
+          expand cx (below here (Field label)) field_ty)
+        fields
   | Constructed { tycon; args } -> (
       match (tycon, args) with
-      | Builtin (Integer integer), _ -> Leaf (integer_leaf integer)
-      | Builtin (Float F32), _ -> Leaf F32
-      | Builtin (Float F64), _ -> Leaf Real
-      | Builtin Char, _ -> Leaf Char
-      | Builtin Bool, _ ->
-          sum cx here ~object_words:(fun _ -> None)
-            [ (Constructor.bool_false.name, None);
-              (Constructor.bool_true.name, None) ]
+      | Builtin (Integer integer), _ -> [ Fixed (integer_leaf integer) ]
+      | Builtin (Float F32), _ -> [ Fixed F32 ]
+      | Builtin (Float F64), _ -> [ Fixed Real ]
+      | Builtin Char, _ -> [ Fixed Char ]
+      | Builtin Bool, _ -> bool cx here
       | Builtin Bytes, _ -> byte_string here Bytes
       | Builtin String, _ -> byte_string here String
       | Builtin Vector, [ element ] -> vector cx here element
@@ -356,11 +160,33 @@ let rec expand cx here ty =
       | Abstract _, _ ->
           Internal_error.at cx.span "an abstract type after its seal is read")
 
+and bool cx here =
+  let constructor name : Codec_table.alternative =
+    count_node cx { here with level = here.level + 1 };
+    { constructor = name; action = In_place { run = []; unused = 0 } }
+  in
+  [
+    Datatype
+      {
+        representation = Flat;
+        layout = Layout.words (Mono.layout cx.settled) Bool;
+        alternatives =
+          List.map constructor
+            [ Constructor.bool_false.name; Constructor.bool_true.name ];
+      };
+  ]
+
 and vector cx here element =
   if here.in_vector then refuse here Object_in_vector;
-  let tree = expand cx { (below here Element) with in_vector = true } element in
-  let leaves = leaves cx here element in
-  vector_object (Layout.element (Mono.layout cx.program) leaves) tree
+  let inside = { (below here Element) with in_vector = true } in
+  let element_run = expand cx inside element in
+  let elements = leaves cx here element in
+  let description = Layout.element (Mono.layout cx.settled) elements in
+  (match description with
+  | Run words when List.length words > Codec.table_slots ->
+      refuse inside (Too_wide_element (List.length words))
+  | Run _ | Packed _ -> ());
+  [ Vector { elements; description; element_run } ]
 
 and datatype cx here ty tycon args =
   let instance =
@@ -374,62 +200,59 @@ and datatype cx here ty tycon args =
   in
   if List.exists (Core_type.same_datatype instance) here.inside then
     refuse here (Recursive (Types.tycon_name tycon));
-  let layout = Mono.layout cx.program in
-  let object_words number =
-    match Layout.placement layout instance number with
-    | In_slots | Image_singleton -> None
-    | Object_built ->
-        Some
-          (Codec.object_header_words
-          + List.length (Layout.expansion layout instance number))
+  let layout = Mono.layout cx.settled in
+  (* The constructor's node stands between the datatype's and its payload's,
+     and is no step of its own. *)
+  let node =
+    { here with inside = instance :: here.inside; level = here.level + 1 }
   in
-  sum cx
-    { here with inside = instance :: here.inside }
-    ~object_words
-    (Mono.constructors cx.program cx.span tycon args)
-
-(* A datatype: its constructors, each by its name and the type of its
-   payload, with the words of the object that holds a value of the one so
-   numbered, if one does. *)
-and sum cx here ~object_words constructors =
   let constructor number (name, payload) =
-    (* The constructor's node stands between the datatype's and its
-       payload's, and is no step of its own. *)
-    let node = { here with level = here.level + 1 } in
     count_node cx node;
     let inner = below node (Payload name) in
-    let object_words = object_words number in
-    if Option.is_some object_words && here.in_vector then
-      refuse inner Object_in_vector;
-    { name; payload = Option.map (expand cx inner) payload; object_words }
+    (match Layout.placement layout instance number with
+    | Object_built when here.in_vector -> refuse inner Object_in_vector
+    | Object_built | Image_singleton | In_slots -> ());
+    match payload with
+    | None -> (name, [])
+    | Some payload -> (name, expand cx inner payload)
   in
-  Sum
-    {
-      tag_bytes = tag_bytes (List.length constructors);
-      constructors = List.mapi constructor constructors;
-    }
+  datatype_entries layout instance
+    (List.mapi constructor (Mono.constructors cx.settled cx.span tycon args))
 
 (* ---- The check ---- *)
 
-let figures_of cx ty ~limit : figures =
-  let whole = { steps = []; level = 1; inside = []; in_vector = false } in
-  let tree = expand cx whole ty in
-  let slots = Layout.count (Mono.layout cx.program) (leaves cx whole ty) in
+let within_bounds slots table ~limit : figures =
   if slots > Codec.sendable_slots then raise (Refused (Too_many_slots slots));
-  let { weight = objects; by; _ } = most (fun a -> a.objects) tree in
+  let { amount = objects; by } : Codec_figures.reached =
+    Codec_figures.objects table
+  in
   if objects > Codec.decoded_objects then
     raise (Refused (Too_many_objects { objects; by }));
-  let { weight = words; by; _ } = most_words tree ~limit in
+  let { amount = words; by } : Codec_figures.reached =
+    Codec_figures.words table ~limit
+  in
   if words > Codec.table_slots then
     raise (Refused (Too_many_words { words; limit; by }));
-  let smallest = smallest tree in
+  let smallest = Codec_figures.smallest table in
   if smallest > limit then raise (Refused (Beyond_limit { smallest; limit }));
-  { slots; objects; words; smallest; largest = (most_bytes tree).weight }
+  { slots; objects; words; smallest; largest = Codec_figures.largest table }
 
-let check program at span ty ~limit =
-  match figures_of { program; at; span; nodes = 0 } ty ~limit with
-  | figures -> Ok figures
-  | exception Refused refusal -> Error refusal
+let derived cx ty ~limit =
+  let whole = { steps = []; level = 1; inside = []; in_vector = false } in
+  let table = expand cx whole ty in
+  let slots = Layout.count (Mono.layout cx.settled) (leaves cx whole ty) in
+  let figures = within_bounds slots table ~limit in
+  { program = cx.settled; ty; span = cx.span; limit; table; figures }
+
+(* A count is an [int], so no encoding is longer. *)
+let largest_limit = Int32.to_int Int32.max_int
+
+let check program at span ty ~limit : (t, error) result =
+  if limit < 1 || limit > largest_limit then
+    Internal_error.at span "a message limit that no app has";
+  match derived { settled = program; at; span; nodes = 0 } ty ~limit with
+  | message -> Ok message
+  | exception Refused refusal -> Error { ty; span; refusal }
 
 (* ---- Diagnostics ---- *)
 
@@ -447,6 +270,11 @@ let part_text : part -> string = function
         "a vector whose element is an object, so its objects grow in number \
          with its length and a message has at most %d"
         Codec.decoded_objects
+  | Too_wide_element words ->
+      Printf.sprintf
+        "a vector whose element takes %d words, and an element of a message \
+         takes at most %d"
+        words Codec.table_slots
   | Too_many_nodes ->
       Printf.sprintf
         "more than %d nodes, each constructor and each use of a type counted"
@@ -473,13 +301,23 @@ let place_text = function
   | [] -> ""
   | place -> Printf.sprintf ", at %s" (sequence (List.map step_text place))
 
+(* What to send in place of a part, where one answer serves every program. *)
+let instead_text : part -> string = function
+  | Bits ->
+      "; send its bits as a bytes value, padded to whole bytes, and their \
+       number beside it"
+  | Function | Ref | Array | Runtime_value _ | Recursive _ | Object_in_vector
+  | Too_wide_element _ | Too_many_nodes | Too_many_levels ->
+      ""
+
 let by_text = function
   | [] -> ""
   | by -> Printf.sprintf ", as a value built with %s does" (sequence by)
 
 let reason_text : refusal -> string = function
   | Holds { part; place } ->
-      Printf.sprintf "it holds %s%s" (part_text part) (place_text place)
+      Printf.sprintf "it holds %s%s%s" (part_text part) (place_text place)
+        (instead_text part)
   | Too_many_slots slots ->
       Printf.sprintf
         "it takes %d slots and a message at most %d; a datatype that wraps it \
@@ -498,7 +336,7 @@ let reason_text : refusal -> string = function
         "its smallest value takes %d bytes, more than the message limit of %d"
         smallest limit
 
-let describe ty refusal =
+let describe ({ ty; span = _; refusal } : error) =
   Printf.sprintf "a value of type %s cannot be a message: %s"
     (String.concat "" (Types.describe [ ty ]))
     (reason_text refusal)

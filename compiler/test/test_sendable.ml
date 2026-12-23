@@ -19,13 +19,16 @@ let checked ?(limit = 64) declarations ty =
       let ty = Option.get (Message_types.ty types "message") in
       (ty, Message_types.check types ty ~limit)
 
-(* [found], the check's answer for [ty], is the refusal [expected]. *)
+let type_text ty = String.concat "" (Types.describe [ ty ])
+
+(* [found], the check's answer for [ty], is the refusal [expected] of that
+   type. *)
 let same_refusal (ty, found) (expected : Sendable.refusal) =
-  if found <> Error expected then
-    Alcotest.fail
-      (match found with
-      | Ok _ -> "accepted"
-      | Error refusal -> Sendable.describe ty refusal)
+  match found with
+  | Ok _ -> Alcotest.fail (type_text ty ^ " is accepted")
+  | Error ({ ty = reported; span = _; refusal } as error : Sendable.error) ->
+      if refusal <> expected then Alcotest.fail (Sendable.describe error);
+      Alcotest.(check string) "the type" (type_text ty) (type_text reported)
 
 let refused name ?limit ?(declarations = "") ty expected =
   Alcotest.test_case name `Quick (fun () ->
@@ -37,8 +40,8 @@ let holds name ?declarations ty part place =
 let accepted name ?(declarations = "") ?limit ty expected =
   Alcotest.test_case name `Quick (fun () ->
       match checked ?limit declarations ty with
-      | ty, Error refusal -> Alcotest.fail (Sendable.describe ty refusal)
-      | _, Ok { slots; objects; words; smallest; largest } ->
+      | _, Error error -> Alcotest.fail (Sendable.describe error)
+      | _, Ok { figures = { slots; objects; words; smallest; largest }; _ } ->
           Alcotest.(check (list int))
             ty expected
             [ slots; objects; words; smallest; largest ])
@@ -104,8 +107,16 @@ let runtime_value () =
             (Holds { part = Runtime_value name; place = [ Field "b" ] }))
         [ ("region", Types.region); ("writer", Types.writer) ]
 
+let enumeration count =
+  Printf.sprintf "datatype many = %s"
+    (String.concat " | " (List.init count (Printf.sprintf "N%d")))
+
 let accepts =
   [
+    accepted "256 constructors, numbered in a byte" "many"
+      ~declarations:(enumeration 256) [ 1; 0; 0; 1; 1 ];
+    accepted "257 constructors, numbered in two bytes" "many"
+      ~declarations:(enumeration 257) [ 1; 0; 0; 2; 2 ];
     accepted "a vector of u16" "u16 vector" [ 1; 1; 18; 4; 508 ];
     accepted "characters, packed in a vector" "char * char vector"
       [ 2; 1; 17; 5; 509 ];
@@ -158,10 +169,14 @@ let doubled_argument n =
 let too_many_nodes declarations ty () =
   let part =
     match checked declarations ty with
-    | _, Error (Holds { part; _ }) -> Some part
+    | _, Error { refusal = Holds { part; _ }; _ } -> Some part
     | _, Error
-        (Too_many_slots _ | Too_many_objects _ | Too_many_words _
-        | Beyond_limit _)
+        {
+          refusal =
+            ( Too_many_slots _ | Too_many_objects _ | Too_many_words _
+            | Beyond_limit _ );
+          _;
+        }
     | _, Ok _ ->
         None
   in
@@ -198,6 +213,12 @@ let bounds =
            objects = 9;
            by = [ "C9"; "C8"; "C7"; "C6"; "C5"; "C4"; "C3"; "C2"; "C1" ];
          });
+    accepted "an element of 128 words" ~limit:4
+      (Printf.sprintf "(%s) vector" (wide 128))
+      [ 1; 1; 1; 4; 512 ];
+    refused "an element of 129 words" ~limit:4
+      (Printf.sprintf "(%s) vector" (wide 129))
+      (Holds { part = Too_wide_element 129; place = [ Element ] });
     accepted "127 words" ~limit:67 "u8 option vector" [ 1; 1; 127; 4; 131 ];
     refused "129 words" ~limit:68 "u8 option vector"
       (Too_many_words { words = 129; limit = 68; by = [] });
@@ -218,8 +239,20 @@ let diagnostic name ?limit ?(declarations = "") ty expected =
   Alcotest.test_case name `Quick (fun () ->
       match checked ?limit declarations ty with
       | _, Ok _ -> Alcotest.fail (ty ^ " is accepted")
-      | ty, Error refusal ->
-          Alcotest.(check string) name expected (Sendable.describe ty refusal))
+      | _, Error error ->
+          Alcotest.(check string) name expected (Sendable.describe error))
+
+(* A diagnostic names so long a type cut short. *)
+let too_wide_element () =
+  match checked "" (Printf.sprintf "(%s) vector" (wide 129)) with
+  | _, Ok _ -> Alcotest.fail "accepted"
+  | ty, Error error ->
+      Alcotest.(check string)
+        "the diagnostic"
+        ("a value of type " ^ type_text ty
+       ^ " cannot be a message: it holds a vector whose element takes 129 \
+          words, and an element of a message takes at most 128, at the element")
+        (Sendable.describe error)
 
 let diagnostics =
   [
@@ -231,6 +264,12 @@ let diagnostics =
       "a value of type bytes vector cannot be a message: it holds a vector \
        whose element is an object, so its objects grow in number with its \
        length and a message has at most 8, at the element";
+    diagnostic "a bits value names what to send instead" "u8 * bits"
+      "a value of type u8 * bits cannot be a message: it holds a bits value, \
+       at component 2; send its bits as a bytes value, padded to whole bytes, \
+       and their number beside it";
+    Alcotest.test_case "an element past the words of a table" `Quick
+      too_wide_element;
     diagnostic "ten slots name the wrap" (wide 10)
       ("a value of type " ^ wide 10
      ^ " cannot be a message: it takes 10 slots and a message at most 9; a \

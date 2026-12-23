@@ -33,6 +33,9 @@ val compare_datatype : datatype -> datatype -> int
 
 val datatype_span : datatype -> Span.t
 
+(** The instance's source name alone, which other instances may share. *)
+val datatype_name : datatype -> string
+
 (** The instance's name in listings: its source name and its number. *)
 val datatype_text : datatype -> string
 

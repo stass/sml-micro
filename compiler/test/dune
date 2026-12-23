@@ -158,6 +158,11 @@
  (libraries syntax typing lower codec_testing alcotest))
 
 (test
+ (name test_descriptors)
+ (modules test_descriptors)
+ (libraries syntax typing lower codec_testing alcotest))
+
+(test
  (name test_float_literal)
  (modules test_float_literal)
  (libraries exact alcotest qcheck-core qcheck-alcotest))

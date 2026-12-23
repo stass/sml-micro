@@ -1026,28 +1026,40 @@ each test's comment names its seed).
   `test/test_layout.ml` (vectors restated by hand: tracker
   `layout_vectors_not_generated`).
   `Sendable` (lib/lower; answers in `Sendable_types`) = which types a
-  message can have: `check mono place span ty ~limit` (closed type +
-  message limit in bytes) -> `figures` (slots, objects, words, smallest,
-  largest; a descriptor's) or `refusal` (`Holds {part; place}`, place =
-  steps from the type; else a figure past its `Codec.*` bound w/ the
-  constructors reaching it); `describe` = diagnostic. Reads the type, not
-  leaves: `string` / `bits` / `bytes` share leaves (`string` accepted as its
-  own `Codec.String` leaf, sized as `bytes`; `bits` refused). Expands type into
-  `tree` (`Mono.constructors` = payload types; object words from
-  `Layout.placement` / `expansion` / `element`), bounded by
-  `Codec.form_nodes` / `form_levels`; figures = heaviest choice of constructors
-  under a linear weight, one walk per distinct `growth` (words per element
-  bytes), never by listing choices (spec/codec lists them). Payload types
-  can outgrow a settled type (`Mono.leaves_within` = `None`), refused. Traps: new
-  runtime-only type (token, handle) = datatype w/o constructors, as
-  `Types.region`, else the check reads through it; address types (`pid`,
-  `service`, `replyTo`) not there yet -> add leaf in `expand` w/ the type.
-  Callers: none until `send`. Tests: `test/codec_facts/` (runtest:
-  `dump.exe` = figures of `cases.sml` at several limits, `check.rb` states
-  them in spec/codec's cases, which must find no `figure_differs`; new
-  spec case = function of the descriptor's name in `cases.sml`),
+  message can have, w/ the codec table: `check mono place span ty ~limit`
+  (closed type + message limit in bytes) -> `Sendable.t` (private record:
+  `program`, source `ty` w/ seals + labels, `span`, `limit`, `table`, `figures`) or
+  `error` (`ty`, `span`, `refusal`: `Holds {part; place}`, place = steps
+  from the type; else a figure past its `Codec.*` bound w/ the
+  constructors reaching it); `describe` = diagnostic w/o the span. One
+  walk (`expand`) checks and builds the table. Reads the type, not leaves:
+  `string` / `bits` / `bytes` share leaves (`bits` refused).
+  `Codec_table` = runs of entries (`Fixed`, `Byte_string`, `Vector`,
+  `Datatype`); no entry for a type w/o wire bytes or a flat datatype of one
+  constructor; layouts all from `Layout` (`placement`, `null_constructor`,
+  `number_role`, `words`, `expansion`, `element`), shapes named by subject:
+  a box / singleton is of `Constructor (Boxed's datatype, its number)`, a
+  vector of `Object (Vector elements)`; `text` = identity. `Codec_figures` =
+  the figures from the table: heaviest choice of constructors under a
+  linear weight, one walk per distinct `growth` (words per element bytes),
+  never by listing choices (spec/codec lists them). `Descriptors` = an
+  app's descriptors numbered by content: `number messages`, `descriptors`,
+  `number_of`; every message of one program under one limit. Bounded by
+  `Codec.form_nodes` / `form_levels` and, an element, `table_slots`.
+  Payload types can outgrow a settled type (`Mono.leaves_within` =
+  `None`), refused. Traps: new runtime-only type (token, handle) =
+  datatype w/o constructors, as `Types.region`, else the check reads
+  through it; address types (`pid`, `service`, `replyTo`) not there yet ->
+  add leaf in `expand` w/ the type. Callers: none until `send`. Tests:
+  `test/codec_facts/` (runtest: `dump.exe` = figures of `cases.sml` at
+  several limits, tables of the same types + of `Type_gen`'s random types
+  as spec/codec facts (`Table_facts`); `check.rb` states the figures in
+  spec/codec's cases, compares the tables' texts w/ the cases', and wants
+  no finding on any table; new spec case = function of the descriptor's
+  name in `cases.sml`; more random types: `dump.exe generated SEED COUNT`),
   `test/test_sendable.ml` (refusals, places, diagnostics, bounds;
-  `Message_types` settles a program from its functions' argument types).
+  `Message_types` settles a program from its functions' argument types),
+  `test/test_descriptors.ml` (sharing, numbering, misuse).
   `Locality_facts` (lib/core; M6.5c) = the validated core program as
   spec/locality's facts (`print layout checked`: text, one flat row per
   line; the schema's relations, plain OCaml `Row`, no generator: only

@@ -20,6 +20,9 @@ type part =
   | Object_in_vector
       (** an object in a vector's element: a message's objects would grow
           in number with the vector's length *)
+  | Too_wide_element of int
+      (** a vector's element of this many words, more than
+          [Codec.table_slots] *)
   | Too_many_nodes
       (** the node past [Codec.form_nodes], or a type of more nodes than
           [Mono.max_nodes] *)
@@ -29,7 +32,8 @@ type part =
     from the type to the part; or a figure of the type is past its bound.
     A figure that depends on the constructors a value is built with comes
     with [by], those of the value that reaches it that hold its objects,
-    outermost first. *)
+    outermost first, without the one constructor of a datatype kept in
+    place, which is no choice. *)
 type refusal =
   | Holds of { part : part; place : step list }
   | Too_many_slots of int  (** more than [Codec.sendable_slots] *)
@@ -39,6 +43,10 @@ type refusal =
       (** more than [Codec.table_slots], within the message limit [limit] *)
   | Beyond_limit of { smallest : int; limit : int }
       (** no value encodes within the message limit [limit] *)
+
+(** The refusal of a message of type [ty] by the construct at [span], where
+    it is reported. *)
+type error = { ty : Types.t; span : Span.t; refusal : refusal }
 
 (** What a message of a sendable type takes, the figures of its descriptor:
     the slots of its value; the most objects one decode creates; the most
