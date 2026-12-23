@@ -44,6 +44,7 @@
 #include "defs.h"
 #include "engine.h"
 #include "interp.h"
+#include "peers.h"
 #include "process_block.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -52,7 +53,8 @@
 /*
  * What admission reads, and the layout of the app's processes: tables, the
  * bytes of the NORMAL block before them; slots, how many slots its classes
- * have, and started, how many of them start; and end, the bytes of the grant
+ * have, started, how many of them start, and services, how many of its classes
+ * have one; and end, the bytes of the grant
  * they end at, as reserved.
  */
 typedef struct load {
@@ -60,6 +62,7 @@ typedef struct load {
 	size_t			 tables;
 	uint32_t		 slots;
 	uint32_t		 started;
+	uint32_t		 services;
 	smlm_app_layout_t	 end;
 } load_t;
 
@@ -79,6 +82,7 @@ static smlm_err	admit_into(void *ctx, const smlm_grant_t *grant,
 static bool	place(const smlm_sections_t *sections, uint32_t index,
     smlm_app_layout_t *l, placed_t *out);
 static uint32_t	started_slots(const smlm_class_t *c);
+static bool	has_service(const smlm_class_t *c);
 static smlm_err	plan(load_t *load, smlm_demand_t *demand);
 static size_t	round_up(size_t bytes);
 static smlm_err	start_processes(const load_t *load,
@@ -157,6 +161,13 @@ started_slots(const smlm_class_t *c)
 	return (c->start != 0 ? c->slots : 0);
 }
 
+/* Whether class c is a service: one process, which starts with the app. */
+static bool
+has_service(const smlm_class_t *c)
+{
+	return (started_slots(c) == 1);
+}
+
 /*
  * Lays out the blocks of class index of sections after those l holds, in the
  * memory class it names.  False when a block, or the layout with them, is too
@@ -192,17 +203,20 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
     smlm_admitted_t *out)
 {
 	const smlm_sections_t *sections = &load->sections;
-	smlm_process_slot_t *slot;
 	uint8_t *base, *normal = grant->normal;
+	uint32_t *services;
 	uint32_t next = 0;
+	smlm_peers_t *peers;
 	smlm_app_layout_t l;
 	placed_t p;
 
 	if (sections->class_count == 0)
 		return (SMLM_OK);
-	if (!smlm_app_layout(load->tables, load->slots, &l))
+	if (!smlm_app_layout(load->tables, load->slots, load->services, &l))
 		return (SMLM_ERR_MEMORY);
-	out->slots = (void *)(normal + l.slots_at);
+	peers = smlm_app_peers(&l, normal, load->slots);
+	services = (void *)(normal + l.services_at);
+	out->peers = peers;
 	out->ready = (void *)(normal + l.ready_at);
 #ifndef SMLM_LOADER_SEED_EMPTY_READY
 	out->count = load->started;
@@ -232,25 +246,36 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 		base = (p.memory == SMLM_MEMORY_FAST ? (uint8_t *)grant->fast :
 		    normal) + p.run.at;
 		for (uint32_t s = 0; s < started_slots(&p.class); s++) {
-#ifndef SMLM_LOADER_SEED_ONE_SLOT
-			slot = &out->slots[next++];
-#else
-			/* Seeded fault: every process is put in the first slot. */
-			slot = out->slots;
-			next++;
-#endif
 			/*
 			 * Admission judged the class; the start judges the
 			 * copy it runs.
 			 */
 			if (!smlm_process_block_start(&p.block, base, &p.class,
-			    out->code, &slot->process).started)
+			    out->code, peers,
+#ifndef SMLM_LOADER_SEED_ONE_SLOT
+			    next).started)
+#else
+			    /* Seeded fault: every process is in the first slot. */
+			    0).started)
+#endif
 				return (SMLM_ERR_IMAGE);
-			slot->stack = smlm_process_block_stack(&p.block, base);
+			next++;
 			base += p.run.stride;
 		}
+		if (!has_service(&p.class))
+			continue;
+		/* Its one process was the last started. */
+		if (peers->service_count == load->services)
+			return (SMLM_ERR_IMAGE);
+#ifndef SMLM_LOADER_SEED_SERVICE_BY_CLASS
+		services[peers->service_count++] = next - 1;
+#else
+		/* Seeded fault: a service is taken for the slot of its class. */
+		services[peers->service_count++] = i;
+#endif
 	}
-	return (next == load->started ? SMLM_OK : SMLM_ERR_IMAGE);
+	return (next == load->started &&
+	    peers->service_count == load->services ? SMLM_OK : SMLM_ERR_IMAGE);
 }
 
 /*
@@ -286,13 +311,12 @@ plan(load_t *load, smlm_demand_t *demand)
 	/* Fewer than 2^16 classes of fewer than 2^16 slots: below 2^32. */
 	for (uint32_t i = 0; i < sections->class_count; i++) {
 		c = smlm_class_at(sections, i);
-		/* No step takes a message yet, so a load offers no mailbox. */
-		if (c.mailbox != 0)
-			return (SMLM_ERR_UNSUPPORTED);
 		load->slots += c.slots;
 		load->started += started_slots(&c);
+		load->services += has_service(&c);
 	}
-	if (!smlm_app_layout(load->tables, load->slots, &load->end))
+	if (!smlm_app_layout(load->tables, load->slots, load->services,
+	    &load->end))
 		return (SMLM_ERR_MEMORY);
 	for (uint32_t i = 0; i < sections->class_count; i++)
 		if (!place(sections, i, &load->end, &p))

@@ -95,7 +95,7 @@ typedef struct smlm_space smlm_space_t;
  */
 struct smlm_app_slot {
 	const smlm_code_t	*code;
-	smlm_process_slot_t	*slots;
+	const smlm_peers_t	*peers;
 };
 
 /* One arena as the engine takes from it: bytes [0, used) are taken. */
@@ -696,7 +696,7 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 	e->room[SMLM_MEMORY_FAST - 1] -= (size_t)fast;
 	e->room[SMLM_MEMORY_NORMAL - 1] -= (size_t)kept;
 	e->apps[slot].code = admitted.code;
-	e->apps[slot].slots = admitted.slots;
+	e->apps[slot].peers = admitted.peers;
 	/* The slot was empty, so its books have no process slot yet. */
 	if (!smlm_sched_give_slots(&e->sched, (uint32_t)slot, admitted.count,
 	    admitted.ready))
@@ -739,7 +739,7 @@ smlm_engine_ended(const smlm_engine_t *e, uint32_t slot, uint32_t process,
 
 	if (process >= smlm_engine_processes(e, slot))
 		return (false);
-	s = &e->apps[slot].slots[process];
+	s = &e->apps[slot].peers->slots[process];
 	if (s->process != NULL)
 		return (false);
 	*end = s->end;
@@ -968,7 +968,7 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	if (worker.kind != SMLM_SCHED_SLOT ||
 	    worker.index >= smlm_engine_processes(e, worker.app))
 		__builtin_trap();
-	slot = &e->apps[worker.app].slots[worker.index];
+	slot = &e->apps[worker.app].peers->slots[worker.index];
 	process = slot->process;
 	if (process == NULL)
 		__builtin_trap();
@@ -983,10 +983,10 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	 * unused end marks that the copy is made.
 	 */
 	if (worker.index == 1 && slot->end.left.raw == 0 &&
-	    e->apps[worker.app].slots->process != NULL) {
+	    e->apps[worker.app].peers->slots->process != NULL) {
 		slot->end.left = smlm_fuel(1);
 		__builtin_memcpy(process,
-		    e->apps[worker.app].slots->process,
+		    e->apps[worker.app].peers->slots->process,
 		    sizeof(smlm_process_storage_t));
 	}
 #endif
@@ -1035,12 +1035,12 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	case SMLM_ISA_RESULT_FAULTED:
 		if (spent == 0)
 			__builtin_trap();
-		slot->process = NULL;
 #ifndef SMLM_ENGINE_SEED_OTHER_END
-		slot->end = c;
+		smlm_process_slot_end(slot, c);
 #else
 		/* Seeded fault: an end is charged to the app's first process. */
-		e->apps[worker.app].slots->end = c;
+		slot->process = NULL;
+		e->apps[worker.app].peers->slots->end = c;
 #endif
 		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_WAITING,
 		    .spent = smlm_fuel(spent) });

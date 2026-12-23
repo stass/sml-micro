@@ -45,6 +45,8 @@
 #include "units.h"
 
 typedef struct smlm_process smlm_process_t;
+/* The processes of an app, which one of them reaches (peers.h). */
+typedef struct smlm_peers smlm_peers_t;
 
 /*
  * Storage for one process's saved state and its copy of the admitted code,
@@ -70,7 +72,9 @@ struct smlm_process_storage {
  * (smlm_objects_init; the start refuses one made for other code, and binds
  * it to its own copy of the code, so a second start with it is refused and
  * it is used only while the process's storage lives),
- * or NULL, under which no reference names an object.
+ * or NULL, under which no reference names an object; and the app's processes
+ * with the number of the process's own slot among them, or NULL for a process
+ * that is alone: no address names it, and no word it holds names another.
  * The object memory is the process's alone, as its stack is, from a
  * successful start until the caller discards the process.  None of what
  * the request names lies in the storage or the stack it lends.
@@ -84,6 +88,8 @@ struct smlm_start {
 	smlm_function_id_t		 entry;
 	smlm_words_t			 stack_words;
 	uint32_t			 scratch_bytes;
+	const smlm_peers_t		*peers;
+	uint32_t			 slot;
 };
 
 /*

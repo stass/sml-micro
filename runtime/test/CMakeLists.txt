@@ -1062,7 +1062,7 @@ target_link_libraries(fuzz_shapes_seeds PRIVATE smlm_fuzz_shapes smlmicro
 # (fuzz_container.h), for test_container, which runs every sample, the
 # corpus and the committed findings, for fuzz_container_seeds, which
 # writes the samples out as the corpus of a fuzzing engine, and for
-# test_load and test_run, which load images built by them.
+# test_load, test_run and test_messages, which load images built by them.
 add_library(smlm_container_samples STATIC container_samples.c
     fuzz_container.c)
 target_include_directories(smlm_container_samples PRIVATE
@@ -1071,6 +1071,7 @@ target_link_libraries(smlm_container_samples PRIVATE smlmicro smlm_tables)
 target_link_libraries(test_container PRIVATE smlm_container_samples)
 target_link_libraries(test_load PRIVATE smlm_container_samples)
 target_link_libraries(test_run PRIVATE smlm_container_samples)
+target_link_libraries(test_messages PRIVATE smlm_container_samples)
 target_link_libraries(test_turn PRIVATE smlm_container_samples)
 target_compile_definitions(test_container PRIVATE
     "SMLM_FUZZ_CONTAINER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/container\""
@@ -1642,6 +1643,50 @@ if(SMLM_SANITIZE)
 	set_tests_properties(${class_seed_tests} PROPERTIES
 	    ENVIRONMENT "${sanitizer_env}")
 endif()
+
+# The processes of an app as they reach each other (test_messages.c): over each
+# dispatch strategy, and over an archive whose processes collect at every
+# collection point; then the seeded faults, each a runtime archive compiled with
+# one, which passes only if its case fails on a check of the test: a service
+# found at its class's place, and a generation that an end keeps.
+set(message_variants "switch|SMLM_DISPATCH_IS_SWITCH"
+    "goto|SMLM_DISPATCH_IS_GOTO"
+    "tail|SMLM_DISPATCH_IS_TAIL"
+    "collects|SMLM_STRESS_COLLECT")
+set(message_seeds "LOADER_SEED_SERVICE_BY_CLASS|test_addresses"
+    "PEERS_SEED_GENERATION_KEPT|test_end_of_a_slot")
+foreach(row IN LISTS message_variants message_seeds)
+	string(REPLACE "|" ";" row "${row}")
+	list(GET row 0 seed_macro)
+	list(GET row 1 case)
+	string(TOLOWER "${seed_macro}" suffix)
+	set(name test_messages_${suffix})
+	if(seed_macro MATCHES "_SEED_")
+		set(definitions ${SMLM_DISPATCH_DEFINITION} SMLM_${seed_macro})
+	else()
+		list(SUBLIST row 1 -1 definitions)
+		set(case)
+	endif()
+	set(archive smlmicro_collects)
+	if(NOT suffix STREQUAL collects)
+		set(archive smlmicro_messages_${suffix})
+		smlm_runtime_archive(${archive} ${definitions})
+	endif()
+	add_executable(${name} test_messages.c)
+	target_compile_definitions(${name} PRIVATE ${definitions})
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_container_samples ${archive})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	if(case)
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL ${case}: .*test_messages\\.c:[0-9]+")
+	endif()
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
 
 # The seeded fault of a load (src/engine.c): a refused load that keeps its
 # blocks, which test_rollback of test_engine finds; and with it, the load

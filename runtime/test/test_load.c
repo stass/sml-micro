@@ -709,7 +709,7 @@ test_load_reserves_processes(smlm_unit_t *unit)
 	smlm_block_run_t run;
 	size_t kept;
 
-	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 6, &l));
+	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 6, 1, &l));
 	for (size_t i = 0; i < 3; i++)
 		SMLM_CHECK(unit, smlm_process_block(&classes[i], &b) &&
 		    smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL, b.bytes,
@@ -746,35 +746,30 @@ add_to(uint8_t *bytes, uint32_t added)
 		bytes[i] = (uint8_t)(value >> 8 * i);
 }
 
+/* One descriptor, of a u8: the count, its record and its table. */
+static const uint32_t u8_schema[] = { 1, 4, 0x00000001, 0x00010001,
+    SMLM_IMAGE_TABLE_LEAF_U8 << 16 | SMLM_IMAGE_RUN_KIND_LEAF };
+
 /*
- * An image whose schema section holds a message descriptor loads, in the
- * working memory that the passes over a table need, and one whose section
- * breaks a rule is refused with nothing left reserved.
+ * image with u8_schema as its schema section, which is empty in image; *at is
+ * the offset of the section.
  */
-static void
-test_load_judges_schemas(smlm_unit_t *unit)
+static image_t
+with_schema(const image_t *image, size_t *at)
 {
-	/* One descriptor, of a u8: the count, its record and its table. */
-	static const uint32_t words[] = { 1, 4, 0x00000001, 0x00010001,
-	    SMLM_IMAGE_TABLE_LEAF_U8 << 16 | SMLM_IMAGE_RUN_KIND_LEAF };
-	const uint32_t bytes = sizeof(words);
-	image_t image = program(SMALL, true);
-	smlm_config_t cfg = small_config();
+	const uint32_t bytes = sizeof(u8_schema);
 	smlm_container_t c;
 	image_t with;
-	fixture_t f;
-	size_t at;
 
-	/* The words are put where the empty section stands. */
-	(void)smlm_container_read(image.bytes, image.size, &c);
-	at = (size_t)(smlm_container_section(&c,
-	    SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS).bytes - image.bytes);
-	with.size = image.size + bytes;
+	(void)smlm_container_read(image->bytes, image->size, &c);
+	*at = (size_t)(smlm_container_section(&c,
+	    SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS).bytes - image->bytes);
+	with.size = image->size + bytes;
 	with.bytes = smlm_unit_alloc(with.size);
-	memcpy(with.bytes, image.bytes, at);
+	memcpy(with.bytes, image->bytes, *at);
 	for (size_t i = 0; i < bytes; i++)
-		with.bytes[at + i] = (uint8_t)(words[i / 4] >> 8 * (i % 4));
-	memcpy(with.bytes + at + bytes, image.bytes + at, image.size - at);
+		with.bytes[*at + i] = (uint8_t)(u8_schema[i / 4] >> 8 * (i % 4));
+	memcpy(with.bytes + *at + bytes, image->bytes + *at, image->size - *at);
 	add_to(with.bytes + SMLM_IMAGE_HEADER_TOTAL_BYTES_OFFSET, bytes);
 	for (size_t kind = SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS;
 	    kind < SMLM_IMAGE_SECTION_KIND_COUNT; kind++) {
@@ -789,6 +784,22 @@ test_load_judges_schemas(smlm_unit_t *unit)
 			    SMLM_IMAGE_DIRECTORY_RECORD_OFFSET_OFFSET, bytes);
 	}
 	recount(&with, with.bytes[SMLM_IMAGE_HEADER_PROCESS_CLASS_COUNT_OFFSET]);
+	return (with);
+}
+
+/*
+ * An image whose schema section holds a message descriptor loads, in the
+ * working memory that the passes over a table need, and one whose section
+ * breaks a rule is refused with nothing left reserved.
+ */
+static void
+test_load_judges_schemas(smlm_unit_t *unit)
+{
+	image_t image = program(SMALL, true);
+	smlm_config_t cfg = small_config();
+	size_t at;
+	image_t with = with_schema(&image, &at);
+	fixture_t f;
 
 	/* The engine that holds the image without the section is too small. */
 	check_fails(unit, cfg, 0, &with, SMLM_ERR_MEMORY);
@@ -805,17 +816,59 @@ test_load_judges_schemas(smlm_unit_t *unit)
 	free(image.bytes);
 }
 
-/* A class with a mailbox is refused, never started without one. */
+/*
+ * The mailboxes of a class's processes are reserved with the rest: each block
+ * holds the record of one, after the object memory's, and its ring at the end;
+ * the share that holds them all loads, and one that lacks an alignment unit of
+ * the last ring refuses the load and leaves nothing.
+ */
 static void
-test_load_offers_no_mailbox(smlm_unit_t *unit)
+test_load_reserves_mailboxes(smlm_unit_t *unit)
 {
-	const smlm_class_t class = { .stack_bytes = 1024,
-	    .heap_space_bytes = 256, .start = 1, .slots = 1,
-	    .memory = SMLM_IMAGE_PROCESS_MEMORY_NORMAL, .mailbox = 1,
-	    .mailbox_bytes = 16 };
-	image_t image = app(&class, 1);
+	const uint32_t ring = 4096;
+	smlm_class_t class = { .stack_bytes = 1024, .heap_space_bytes = 256,
+	    SMLM_STARTS(2) };
+	smlm_config_t cfg = small_config();
+	smlm_process_block_t with, without;
+	smlm_app_layout_t l;
+	smlm_block_run_t run;
+	smlm_sections_t sections;
+	smlm_container_t c;
+	smlm_demand_t demand;
+	image_t plain, image;
+	fixture_t f;
+	size_t at;
 
-	check_fails(unit, small_config(), 0, &image, SMLM_ERR_UNSUPPORTED);
+	SMLM_CHECK(unit, smlm_process_block(&class, &without));
+	class.mailbox = 1;
+	class.mailbox_bytes = ring;
+	SMLM_CHECK(unit, smlm_process_block(&class, &with));
+	SMLM_CHECK(unit, with.inbox_at == without.stack_at &&
+	    with.stack_at - with.inbox_at == sizeof(smlm_inbox_t) &&
+	    with.ring_at - with.memory_at ==
+	    without.bytes - without.memory_at &&
+	    with.bytes == with.ring_at + ring && with.ring_words == ring / 4 &&
+	    without.ring_words == 0);
+
+	plain = app(&class, 1);
+	image = with_schema(&plain, &at);
+	SMLM_CHECK_EQ(unit, smlm_container_read(image.bytes, image.size, &c),
+	    SMLM_CONTAINER_ACCEPTED);
+	sections = smlm_image_sections(&c);
+	SMLM_CHECK_EQ(unit, smlm_load_demand(&sections, &demand), SMLM_OK);
+	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 2, 0, &l) &&
+	    smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL, with.bytes, 2,
+	    &run) && demand.normal == l.normal);
+	cfg.normal_bytes = (uint32_t)(round_up(demand.normal) +
+	    round_up(demand.scratch));
+	fixture_init(unit, &f, cfg);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_engine_processes(f.e, 0), 2);
+	fixture_free(&f);
+	cfg.normal_bytes = (uint32_t)round_up(demand.normal) -
+	    SMLM_ARENA_ALIGN;
+	check_fails(unit, cfg, 0, &image, SMLM_ERR_MEMORY);
+	free(plain.bytes);
 	free(image.bytes);
 }
 
@@ -908,7 +961,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_load_share_is_exact),
 	SMLM_UNIT_CASE(test_load_constants),
 	SMLM_UNIT_CASE(test_load_judges_schemas),
-	SMLM_UNIT_CASE(test_load_offers_no_mailbox),
+	SMLM_UNIT_CASE(test_load_reserves_mailboxes),
 	SMLM_UNIT_CASE(test_load_refuses_arguments),
 	SMLM_UNIT_CASE(test_load_refuses_fast_overlap),
 };

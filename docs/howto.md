@@ -18,8 +18,14 @@ M0 in progress (repo + skeletons). Today:
   `dune` = the one flag set (env stanza).
 * Row in spec/isa before its step: `without_step` (isa.dl); C table omits it
   (`EnumSource without_step:`, tools/gen), so a load refuses it as undefined;
-  its cases in `IsaSamples::STEPLESS_CASES`, no runtime vector. A class with
-  a mailbox: `smlm-verify` judges and admits it, a load = `SMLM_ERR_UNSUPPORTED`.
+  its cases in `IsaSamples::STEPLESS_CASES`, no runtime vector.
+* An app's processes as a step reaches them = `runtime/src/peers.h`
+  (`smlm_peers_t`: slots w/ generation + `smlm_inbox_t`, slot of each service;
+  `smlm_peer_at`, `smlm_peer_of_service` = the only way from a word to a
+  process; `smlm_process_slot_end` = the only end). The loader fills it,
+  `smlm_process_block_start` a slot of it; a process started without = alone
+  (vectors, `differential_runner`). Test: `test_messages.c` (hand-built images,
+  each dispatch strategy, seeds `test_messages_*_seed_*`).
 * `compiler/`: all OCaml. `lib/tables/` = generated `Isa`, `Image`, `Trace`, `Codec` (+
   `*_types.mli`), lib `tables`, unwrapped: rule runs `gen.rb ocaml` into
   sandbox scratch dir, copies modules out. `lib/code/` (lib `code`,

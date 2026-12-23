@@ -22,6 +22,7 @@
 #include "admission.h"
 #include "interp.h"
 #include "object.h"
+#include "peers.h"
 #include "smlmicro.h"
 #include "units.h"
 
@@ -35,19 +36,23 @@
 /*
  * The parts of a block of bytes bytes, by their offsets from its start,
  * which is aligned to SMLM_ARENA_ALIGN: the process's storage at 0, the
- * storage of its object memory, its stack, and the block of its object
- * memory, laid out as memory says.
+ * storage of its object memory, the record of its mailbox, its stack, the
+ * block of its object memory, laid out as memory says, and the ring of its
+ * mailbox.  A class without a mailbox has neither its record nor its ring.
  */
 typedef struct smlm_process_block smlm_process_block_t;
 
 struct smlm_process_block {
 	size_t			bytes;
 	size_t			objects_at;
+	size_t			inbox_at;
 	size_t			stack_at;
 	size_t			memory_at;
+	size_t			ring_at;
 	smlm_words_t		stack_words;
 	uint32_t		memory_words;
 	uint32_t		scratch_bytes;
+	uint32_t		ring_words;	/* 0 without a mailbox */
 	smlm_block_layout_t	memory;
 };
 
@@ -61,54 +66,48 @@ bool		smlm_process_block(const smlm_class_t *c,
     smlm_process_block_t *out);
 
 /*
- * Starts the process of class c in the bytes at base, which are a block as
- * laid out: its object memory over code's shapes and constants, its entry
- * at the class's entry function.  Returns the start's outcome, refused by
- * the class rule that c breaks against code.
+ * Starts the process of class c in slot slot of peers, which holds none, in the
+ * bytes at base, which are a block as laid out: its object memory over code's
+ * shapes and constants, its mailbox empty, its entry at the class's entry
+ * function.  Returns the start's outcome, refused by the class rule that c
+ * breaks against code, which leaves the slot as it was.
  */
 smlm_start_outcome_t smlm_process_block_start(const smlm_process_block_t *block,
     void *base, const smlm_class_t *c, const smlm_code_t *code,
-    smlm_process_t **process);
-
-/* The stack of a process started in the block at base. */
-const uint32_t	*smlm_process_block_stack(const smlm_process_block_t *block,
-    const void *base);
+    const smlm_peers_t *peers, uint32_t slot);
 
 /*
- * What the engine keeps of a process outside its block: the process while it
- * has steps to run, NULL once it has ended, by the call end; and its stack,
- * whose words stay as the end left them.
- */
-typedef struct smlm_process_slot smlm_process_slot_t;
-
-struct smlm_process_slot {
-	smlm_process_t	*process;
-	const uint32_t	*stack;
-	smlm_call_t	 end;
-};
-
-/*
- * Where the processes of an app lie in the blocks its load takes: the table of
- * their slots and the words that hold a ready bit for each, in the NORMAL
+ * Where the processes of an app lie in the blocks its load takes: the record
+ * of its processes, the table of their slots, the words that hold a ready bit
+ * for each and those that hold the slot of each service, in the NORMAL
  * block; then the blocks of each class, in the block of its memory class.
  * normal and fast are the bytes laid out so far.
  */
 typedef struct smlm_app_layout smlm_app_layout_t;
 
 struct smlm_app_layout {
+	size_t	peers_at;
 	size_t	slots_at;
 	size_t	ready_at;
+	size_t	services_at;
 	size_t	normal;
 	size_t	fast;
 };
 
 /*
- * Begins the layout of an app of slots process slots, whose tables follow the
- * first at bytes of its NORMAL block.  Returns false, with *l unchanged, when
+ * Begins the layout of an app of slots process slots and services services,
+ * whose tables follow the first at bytes of its NORMAL block.  Returns false, with *l unchanged, when
  * the size passes the target's.
  */
-bool		smlm_app_layout(size_t at, uint32_t slots,
+bool		smlm_app_layout(size_t at, uint32_t slots, uint32_t services,
     smlm_app_layout_t *l);
+
+/*
+ * The peers of an app so laid out, in the bytes at normal, which are zero:
+ * its slots, each without a process, and no service.
+ */
+smlm_peers_t	*smlm_app_peers(const smlm_app_layout_t *l, void *normal,
+    uint32_t slots);
 
 /*
  * The blocks of a class: the first at offset at of the load's block of its

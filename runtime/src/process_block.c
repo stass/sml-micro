@@ -28,12 +28,14 @@ static_assert(alignof(smlm_process_storage_t) <= SMLM_ARENA_ALIGN &&
 static_assert(sizeof(smlm_process_storage_t) %
     alignof(smlm_objects_storage_t) == 0 &&
     (sizeof(smlm_process_storage_t) + sizeof(smlm_objects_storage_t)) %
-    alignof(uint32_t) == 0,
+    alignof(smlm_inbox_t) == 0 &&
+    alignof(smlm_inbox_t) % alignof(uint32_t) == 0,
     "each part of a block follows the one before it aligned");
 static_assert(BLOCK_LIMIT <= SIZE_MAX, "a size_t holds every block's size");
-static_assert(alignof(smlm_process_slot_t) <= SMLM_ARENA_ALIGN &&
+static_assert(alignof(smlm_peers_t) <= SMLM_ARENA_ALIGN &&
+    sizeof(smlm_peers_t) % alignof(smlm_process_slot_t) == 0 &&
     sizeof(smlm_process_slot_t) % alignof(uint32_t) == 0,
-    "the slots begin aligned, and the ready words follow them");
+    "the slots follow the peers aligned, and words follow the slots");
 
 static bool	append(size_t *end, size_t bytes, size_t *at);
 
@@ -49,24 +51,32 @@ smlm_process_block(const smlm_class_t *c, smlm_process_block_t *out)
 	const uint32_t heap_map = smlm_start_map_words(space);
 	const uint32_t scratch_map = smlm_start_map_words(scratch);
 	const size_t objects_at = sizeof(smlm_process_storage_t);
-	const size_t stack_at = objects_at + sizeof(smlm_objects_storage_t);
+	const size_t inbox_at = objects_at + sizeof(smlm_objects_storage_t);
+	const size_t stack_at = inbox_at +
+	    (c->mailbox != 0 ? sizeof(smlm_inbox_t) : 0);
+	const uint32_t ring = c->mailbox != 0 ?
+	    c->mailbox_bytes / SMLM_IMAGE_WORD_BYTES : 0;
 	uint64_t memory, bytes;
 
 	/* No term passes 2^32, so no sum here nears the end of 64 bits. */
 	memory = (uint64_t)1 + heap + scratch + (uint64_t)3 * heap_map +
 	    scratch_map + 2 * SMLM_MARK_STACK_ENTRIES;
-	bytes = stack_at + ((uint64_t)stack + memory) * SMLM_IMAGE_WORD_BYTES;
+	bytes = stack_at + ((uint64_t)stack + memory + ring) *
+	    SMLM_IMAGE_WORD_BYTES;
 	if (bytes >= BLOCK_LIMIT)
 		return (false);
 
 	*out = (smlm_process_block_t){
 		.bytes = (size_t)bytes,
 		.objects_at = objects_at,
+		.inbox_at = inbox_at,
 		.stack_at = stack_at,
 		.memory_at = stack_at + (size_t)stack * SMLM_IMAGE_WORD_BYTES,
+		.ring_at = (size_t)bytes - (size_t)ring * SMLM_IMAGE_WORD_BYTES,
 		.stack_words = smlm_words(stack),
 		.memory_words = (uint32_t)memory,
 		.scratch_bytes = scratch * SMLM_IMAGE_WORD_BYTES,
+		.ring_words = ring,
 		.memory = {
 			.heap_at = 1,
 			.heap_words = heap,
@@ -85,8 +95,12 @@ smlm_process_block(const smlm_class_t *c, smlm_process_block_t *out)
 
 smlm_start_outcome_t
 smlm_process_block_start(const smlm_process_block_t *block, void *base,
-    const smlm_class_t *c, const smlm_code_t *code, smlm_process_t **process)
+    const smlm_class_t *c, const smlm_code_t *code, const smlm_peers_t *peers,
+    uint32_t slot)
 {
+	smlm_process_slot_t *s = &peers->slots[slot];
+	smlm_start_outcome_t outcome;
+	smlm_process_t *process;
 	uint8_t *at = base;
 	smlm_start_t start = {
 		.code = code,
@@ -94,6 +108,8 @@ smlm_process_block_start(const smlm_process_block_t *block, void *base,
 		.entry = smlm_function_id(c->entry),
 		.stack_words = block->stack_words,
 		.scratch_bytes = block->scratch_bytes,
+		.peers = peers,
+		.slot = slot,
 	};
 
 	/* The layout meets the rules of an object memory by construction. */
@@ -105,13 +121,19 @@ smlm_process_block_start(const smlm_process_block_t *block, void *base,
 	/* A test archive's processes collect at every collection point. */
 	smlm_objects_collect_always(start.objects);
 #endif
-	return (smlm_process_start(&start, base, process));
-}
-
-const uint32_t *
-smlm_process_block_stack(const smlm_process_block_t *block, const void *base)
-{
-	return ((const void *)((const uint8_t *)base + block->stack_at));
+	outcome = smlm_process_start(&start, base, &process);
+	if (!outcome.started)
+		return (outcome);
+	s->process = process;
+	s->stack = start.stack;
+	s->inbox = NULL;
+	if (c->mailbox != 0) {
+		s->inbox = (void *)(at + block->inbox_at);
+		s->inbox->descriptor = c->mailbox - 1;
+		smlm_mailbox_init(&s->inbox->mailbox,
+		    (void *)(at + block->ring_at), block->ring_words, 0);
+	}
+	return (outcome);
 }
 
 /*
@@ -135,21 +157,43 @@ append(size_t *end, size_t bytes, size_t *at)
 }
 
 bool
-smlm_app_layout(size_t at, uint32_t slots, smlm_app_layout_t *l)
+smlm_app_layout(size_t at, uint32_t slots, uint32_t services,
+    smlm_app_layout_t *l)
 {
 	const uint32_t words = smlm_sched_ready_words(slots);
-	size_t bytes, slots_at;
+	size_t bytes, service_bytes, peers_at, slots_at, ready_at;
 
 	if (ckd_mul(&bytes, (size_t)slots, sizeof(smlm_process_slot_t)) ||
+	    ckd_add(&bytes, bytes, sizeof(smlm_peers_t)) ||
 	    ckd_add(&bytes, bytes, (size_t)words * sizeof(uint32_t)) ||
-	    !append(&at, bytes, &slots_at))
+	    ckd_mul(&service_bytes, (size_t)services, sizeof(uint32_t)) ||
+	    ckd_add(&bytes, bytes, service_bytes) ||
+	    !append(&at, bytes, &peers_at))
 		return (false);
+	slots_at = peers_at + sizeof(smlm_peers_t);
+	ready_at = slots_at + slots * sizeof(smlm_process_slot_t);
 	*l = (smlm_app_layout_t){
+		.peers_at = peers_at,
 		.slots_at = slots_at,
-		.ready_at = slots_at + slots * sizeof(smlm_process_slot_t),
+		.ready_at = ready_at,
+		.services_at = ready_at + words * sizeof(uint32_t),
 		.normal = at,
 	};
 	return (true);
+}
+
+smlm_peers_t *
+smlm_app_peers(const smlm_app_layout_t *l, void *normal, uint32_t slots)
+{
+	uint8_t *at = normal;
+	smlm_peers_t *peers = (void *)(at + l->peers_at);
+
+	*peers = (smlm_peers_t){
+		.slots = (void *)(at + l->slots_at),
+		.services = (void *)(at + l->services_at),
+		.slot_count = slots,
+	};
+	return (peers);
 }
 
 bool

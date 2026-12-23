@@ -140,6 +140,8 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 	    request.scratch_bytes);
 	if (p->objects != NULL)
 		smlm_objects_bind(p->objects, p->code, p->regions);
+	p->peers = request.peers;
+	p->slot = request.slot;
 	p->pc = entry.entry;
 	p->status = SMLM_ISA_STATUS_READY;
 	*process = p;

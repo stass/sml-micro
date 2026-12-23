@@ -683,7 +683,6 @@ send_outcome(name: :too_large, number: 3).
 relation without_step(mnemonic: opcode).
 without_step(mnemonic: "SEND"). without_step(mnemonic: "SENDS").
 without_step(mnemonic: "RECV"). without_step(mnemonic: "RECVR").
-without_step(mnemonic: "SELF"). without_step(mnemonic: "WHEREIS").
 
 # The most bytes a message of any app encodes to: spec/image's
 # greatest_message_limit, which the test of this file holds equal.

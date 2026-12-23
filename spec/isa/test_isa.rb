@@ -1149,7 +1149,7 @@ class TestIsa < Minitest::Test
     assert_equal [], verifier_breaches(m, :messages)
     assert_equal [[0, 3], [2, 4], [5, 2]], m.rows(:send_price, prog: :messages).map { [_1.pc, _1.fuel] }.sort
     assert_equal({ "SEND" => :passes, "SENDS" => :passes, "RECV" => :takes, "RECVR" => :passes, "SELF" => :passes, "WHEREIS" => :passes },
-                 m.rows(:without_step).to_h { [_1.mnemonic, m.fetch(:balance_effect, mnemonic: _1.mnemonic).effect] })
+                 %w[SEND SENDS RECV RECVR SELF WHEREIS].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
     {
       send_message_past_frame: [0, 0], send_nine_past_frame: [0, 0], send_address_past_frame: [0, 0],
       service_past_frame: [0, 2], self_past_frame: [0, 7], whereis_past_frame: [0, 8],

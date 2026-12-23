@@ -66,6 +66,7 @@
 #include "load.h"
 #include "object.h"
 #include "object_access.h"
+#include "peers.h"
 #include "smlm_isa.h"
 #include "soft_sqrt.h"
 #include "units.h"
@@ -92,6 +93,8 @@ struct smlm_process {
 	smlm_isa_status_t	 status;
 	uint32_t		 value;		/* halted: slot A; returned: B */
 	smlm_isa_fault_t	 fault;		/* when faulted */
+	const smlm_peers_t	*peers;		/* NULL when it is alone */
+	uint32_t		 slot;		/* its own among peers */
 };
 
 _Static_assert(sizeof(smlm_process_t) <= sizeof(smlm_process_storage_t),
@@ -3170,6 +3173,40 @@ meaning_friz64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 meaning_frin64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	return (integral_f64(r, o, SMLM_ROUND_NEAREST));
+}
+
+/*
+ * SELF A: the pair from A becomes the address of the process, zeros where it
+ * is alone.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_self(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	const smlm_process_t *process = r->call->process;
+	const smlm_peers_t *peers = process->peers;
+
+	r->slots[o->a] = process->slot;
+	r->slots[o->a + 1] =
+	    peers != NULL ? peers->slots[process->slot].generation : 0;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * WHEREIS A,B: the three slots from A become 1 and the address of the live
+ * process of the service that B names, or zeros.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_whereis(smlm_hot_t *r, const smlm_operands_t *o,
+    uint32_t end SMLM_UNUSED)
+{
+	const smlm_peers_t *peers = r->call->process->peers;
+	const smlm_process_slot_t *s = smlm_peer_of_service(peers,
+	    r->slots[o->b]);
+
+	r->slots[o->a] = s != NULL;
+	r->slots[o->a + 1] = s != NULL ? (uint32_t)(s - peers->slots) : 0;
+	r->slots[o->a + 2] = s != NULL ? s->generation : 0;
+	return (SMLM_STEP_GO_ON);
 }
 
 /*
