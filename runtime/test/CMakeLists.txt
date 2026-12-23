@@ -1044,7 +1044,8 @@ if(NOT SMLM_SANITIZE)
 		    SMLM_NO_FPU)
 		target_compile_options(${archive} PRIVATE
 		    -fprofile-instr-generate)
-		add_executable(profile_images_${strategy} engine_runner.c)
+		add_executable(profile_images_${strategy} engine_runner.c
+		    engine_start.c)
 		target_link_libraries(profile_images_${strategy} PRIVATE
 		    smlm_section_file)
 		add_executable(profile_steps_${strategy} profile_steps.c)
