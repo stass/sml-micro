@@ -10,9 +10,9 @@
  * It follows the codec table forward, an entry at a time, with the place of
  * the next slot to write, as the walk over a value does.  A run in place goes
  * on in the slots it was in, so only an open object keeps a record of where
- * its reference goes.  Every read of the record is by take(), which tests the
- * bytes left in both pieces together, and every object is of the batch, which
- * tests the room.
+ * its reference goes.  Every read of the record is by take_bytes(), which
+ * tests the bytes left in both pieces together, and every object is of the
+ * batch, which tests the room.
  *
  * The seeded faults (test/CMakeLists.txt), each caught by a test:
  *   SMLM_DECODE_SEED_ONE_PIECE tests a length against the first piece alone;
@@ -69,7 +69,7 @@ struct decoder {
 
 /* Copies the next bytes of the record, or none where it has fewer left. */
 static bool
-take(decoder_t *d, void *to, uint32_t bytes)
+take_bytes(decoder_t *d, void *to, uint32_t bytes)
 {
 	const uint32_t head = bytes < d->piece ? bytes : d->piece;
 	const uint32_t rest = bytes - head;
@@ -100,7 +100,7 @@ static bool
 number(decoder_t *d, uint32_t bytes, uint32_t *value)
 {
 	*value = 0;
-	return (take(d, value, bytes));
+	return (take_bytes(d, value, bytes));
 }
 
 static void
@@ -128,7 +128,7 @@ view(decoder_t *d)
 	d->to[1] = 0;
 	d->to[2] = length * BYTE_BITS;
 	d->to += VIEW_SLOTS;
-	return (take(d, bytes.words, length));
+	return (take_bytes(d, bytes.words, length));
 }
 
 static bool
@@ -143,7 +143,7 @@ leaf(decoder_t *d, uint32_t names)
 		return (view(d));
 	bytes = (uint32_t)info.bytes;
 	if (bytes >= SLOT) {
-		if (!take(d, d->to, bytes))
+		if (!take_bytes(d, d->to, bytes))
 			return (false);
 		d->to += bytes / SLOT;
 		return (true);
@@ -178,7 +178,7 @@ vector(decoder_t *d, uint32_t entry, uint32_t next)
 	    elements.width);
 	/* They fit in the room, so the product does not wrap. */
 	if (bytes > 0)
-		return (take(d, elements.words, count * bytes));
+		return (take_bytes(d, elements.words, count * bytes));
 	d->levels[d->depth++] = (level_t){ .after = d->to, .left = count };
 	d->to = elements.words;
 	d->at = run;
