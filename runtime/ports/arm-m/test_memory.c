@@ -7,7 +7,8 @@
 /*
  * The memory functions by words against copies a byte at a time: each length
  * from 0 to LONGEST from and to each alignment, every distance of two ranges
- * that overlap, and nothing written beside a range.
+ * that overlap, and nothing written beside a range.  Copies between blocks of
+ * exactly the length show the address sanitizer an access past either end.
  */
 
 #include <stdint.h>
@@ -86,10 +87,40 @@ set(size_t to, int value, size_t bytes)
 	check("memset", &got, &want, to, to, bytes);
 }
 
+static uint8_t *
+block(size_t bytes)
+{
+	uint8_t *b = malloc(bytes);
+
+	if (b == nullptr)
+		exit(EXIT_FAILURE);
+	return (b);
+}
+
+/* Works on ranges that end where their blocks do. */
+static void
+tight(size_t offset, size_t bytes)
+{
+	uint8_t *from = block(offset + bytes), *to = block(offset + bytes);
+
+	for (size_t i = 0; i < offset + bytes; i++)
+		from[i] = (uint8_t)(i * 7 + 1);
+	(void)words_memcpy(to + offset, from + offset, bytes);
+	(void)words_memmove(to + offset, from + offset, bytes);
+	for (size_t i = offset; i < offset + bytes; i++)
+		if (to[i] != from[i])
+			exit(EXIT_FAILURE);
+	(void)words_memset(to + offset, 0, bytes);
+	free(from);
+	free(to);
+}
+
 int
 main(void)
 {
 	for (size_t bytes = 0; bytes <= LONGEST; bytes++) {
+		for (size_t offset = 1; offset <= 4; offset++)
+			tight(offset, bytes);
 		for (size_t to = 4; to < 8; to++) {
 			for (size_t from = 0; from < 4; from++)
 				move(to + 2 * LONGEST, from + 4, bytes);

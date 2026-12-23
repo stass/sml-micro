@@ -19,10 +19,14 @@ endforeach()
 
 # The memory functions, under names of their own beside the host's: each length
 # to 70 bytes at each alignment of both ranges, and every overlap.  The seed
-# copies forward over a range that overlaps, and the test must fail.
+# copies forward over a range that overlaps, and the test must fail.  They are
+# compiled freestanding, as the firmware's are: a hosted compiler may turn their
+# loops into calls of the host's functions, which are then what is tested.
 foreach(variant IN ITEMS plain SEED_FORWARD_ONLY)
 	set(name memory_by_words_${variant})
 	add_executable(${name} ${CMAKE_CURRENT_LIST_DIR}/test_memory.c)
+	target_compile_options(${name} PRIVATE -ffreestanding
+	    -fno-strict-aliasing)
 	add_test(NAME ${name} COMMAND ${name})
 	if(NOT variant STREQUAL plain)
 		target_compile_definitions(${name} PRIVATE

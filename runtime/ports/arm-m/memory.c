@@ -23,9 +23,9 @@ void	*memmove(void *to, const void *from, size_t bytes);
 void	*memset(void *to, int value, size_t bytes);
 
 /*
- * A word at any address, of whatever type its bytes are.  It is copied by its
- * value: the two places may share some of its bytes, and C gives an assignment
- * of whole structures no meaning then.
+ * A word at any address, of whatever type its bytes are.  Where two places may
+ * share some of its bytes, it goes through a local: C gives an assignment from
+ * one of them to the other no meaning then.
  */
 typedef struct word word_t;
 
@@ -50,8 +50,11 @@ copy_up(uint8_t *to, const uint8_t *from, size_t bytes)
 		*(word_t *)(to + 2 * WORD) = c;
 		*(word_t *)(to + 3 * WORD) = d;
 	}
-	for (; bytes >= WORD; to += WORD, from += WORD, bytes -= WORD)
-		((word_t *)to)->raw = ((const word_t *)from)->raw;
+	for (; bytes >= WORD; to += WORD, from += WORD, bytes -= WORD) {
+		const word_t a = *(const word_t *)from;
+
+		*(word_t *)to = a;
+	}
 	for (; bytes > 0; bytes--)
 		*to++ = *from++;
 }
@@ -62,9 +65,11 @@ copy_down(uint8_t *to, const uint8_t *from, size_t bytes)
 {
 	for (; bytes % WORD != 0; bytes--)
 		to[bytes - 1] = from[bytes - 1];
-	for (; bytes > 0; bytes -= WORD)
-		((word_t *)(to + bytes - WORD))->raw =
-		    ((const word_t *)(from + bytes - WORD))->raw;
+	for (; bytes > 0; bytes -= WORD) {
+		const word_t a = *(const word_t *)(from + bytes - WORD);
+
+		*(word_t *)(to + bytes - WORD) = a;
+	}
 }
 
 void *
