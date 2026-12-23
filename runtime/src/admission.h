@@ -652,7 +652,7 @@ smlm_message_units(uint32_t bytes)
 }
 
 /* The cost in the row of op.  With a constant op it folds to a constant. */
-static inline uint32_t
+[[gnu::always_inline]] static inline uint32_t
 smlm_row_cost(smlm_isa_opcode_t op)
 {
 	smlm_isa_opcode_info_t info = { .cost = 0 };
@@ -667,7 +667,7 @@ smlm_row_cost(smlm_isa_opcode_t op)
  * constant.  The seeded fault SMLM_ADMISSION_SEED_COUNT_IGNORED says so of
  * the kind that includes a count.
  */
-static inline bool
+[[gnu::always_inline]] static inline bool
 smlm_price_ignores_operands(smlm_isa_opcode_t op)
 {
 	smlm_isa_opcode_info_t info = { .pricing = SMLM_ISA_PRICING_ELEMENT };
@@ -693,11 +693,13 @@ smlm_price_ignores_operands(smlm_isa_opcode_t op)
  * spec/isa a creation's cost plus its chunk and an element row's cost plus the
  * element bound at most MAXSTEP, and spec/image an element at most that bound,
  * so the price is at most MAXSTEP.  Called with a constant op, it folds to the
- * cost, the cost plus B or the cost plus words.
+ * cost, the cost plus B or the cost plus words.  It and the functions of a
+ * price below are always inlined: in a loop that holds every step the compiler
+ * otherwise calls them, and each step then looks its row up at run time.
  * The seeded fault SMLM_ADMISSION_SEED_ROW_PRICE (test/CMakeLists.txt)
  * prices a creation step by the row's cost alone.
  */
-static inline uint32_t
+[[gnu::always_inline]] static inline uint32_t
 smlm_price_with(smlm_isa_opcode_t op, const smlm_operands_t *o,
     uint32_t words)
 {
@@ -724,7 +726,7 @@ smlm_price_with(smlm_isa_opcode_t op, const smlm_operands_t *o,
 }
 
 /* How op is priced; with a constant op it folds to a constant. */
-static inline smlm_isa_pricing_t
+[[gnu::always_inline]] static inline smlm_isa_pricing_t
 smlm_pricing(smlm_isa_opcode_t op)
 {
 	smlm_isa_opcode_info_t info = { .pricing = SMLM_ISA_PRICING_TABLE };
@@ -734,7 +736,7 @@ smlm_pricing(smlm_isa_opcode_t op)
 }
 
 /* smlm_price_with() the words or units that the tables of code give. */
-static inline uint32_t
+[[gnu::always_inline]] static inline uint32_t
 smlm_price(const smlm_code_t *code, smlm_isa_opcode_t op,
     const smlm_operands_t *o)
 {

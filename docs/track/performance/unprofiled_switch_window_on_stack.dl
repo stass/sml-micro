@@ -1,0 +1,12 @@
+item(id: :unprofiled_switch_window_on_stack, title: "Without a profile the nRF54L15's switch loop keeps the fuel window on the stack", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    Built with PROFILE=OFF for the Cortex-M33 without a call for the price in each step, the switch
+    loop pays from a register at 5 places for 149 opcodes, so step_code_switch fails there; with the
+    profile, which every firmware of that board takes, and on the AN547 it passes. The calls had
+    hidden it: with them the loop took 38 KB in place of 28.
+    Source: records:measurements/2026-12-23-fast-paths-together.md.
+  """).
+  idea(name: :messaging_steps_take_the_register, claim: "The steps of the messages, inlined into the loop, take the register; called out of line they leave the window in one without a profile too",
+       verdict: :untested, evidence: "").
+}

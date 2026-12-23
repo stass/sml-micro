@@ -2681,7 +2681,9 @@ each test's comment names its seed).
   `smlm_price_with(op, o, words)` (admission.h) = the one price function (cost, + B
   for `:table_plus_count`, + the caller's words for `:creation`, `:element`;
   `smlm_price(code, op, o)` = it w/ the words read by the code) of a step's charge
-  + the need a call reports; its `switch` names every pricing kind; `load.h` = the
+  + the need a call reports; its `switch` names every pricing kind;
+  all always inlined: called in a loop of every step they looked the opcode's
+  row up at run time, 4x the instructions a step; `load.h` = the
   one load function `smlm_load_le` (every
   code unit + function word, admission + interpreter) + unit fields from
   `smlm_isa.h` + the one operand reader `smlm_operands_at` (WIDE prefix +
@@ -4113,8 +4115,8 @@ Run from repo root.
 * Fuel payment + dispatch as compiled (Thumb-2 ports: an547, alif-hp,
   nrf54l15): `runtime/ports/arm-m/step_code.rb` (`step_code.cmake`; tests
   `step_code_<strategy>`, optimized builds only): >= 1 `subs` + `blo` w/ the
-  window in a register per opcode, no price compared and then subtracted, on
-  each strategy's archive; nrf54l15 (switch default): next opcode's load falls
+  window in a register per opcode, no price compared and then subtracted, no
+  call for an opcode's row or price, on each strategy's archive; nrf54l15 (switch default): next opcode's load falls
   through to `tbh`. Fails for switch/goto -> usually the hot state's address
   went to a function compiled out of line, which puts slots, PC and window in
   memory for every step (slot base + PC + window loaded from adjacent `[sp,

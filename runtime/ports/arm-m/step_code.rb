@@ -18,6 +18,8 @@
 #             in the straight run of code that ends in the jump through the
 #             table, with no jump between the two.  A port asks for it
 #             (SMLM_STRAIGHT_DISPATCH) where switch is its default.
+#   priced    no step calls a function for its row of the opcode table or for
+#             the price that the row gives: both are constants of a step.
 #
 # CTest runs this file with OBJDUMP, SMLM_RUNTIME, the archive, SMLM_STRATEGY,
 # its dispatch strategy, SMLM_ISA_HEADER, the generated opcodes, and
@@ -115,6 +117,8 @@ module StepCode
 end
 
 class TestStepCode < Minitest::Test
+  # The functions of a row and of its price.
+  ROW = /<smlm_(?:isa_opcode_lookup|price\w*|pricing|row_cost)>/
   STRATEGY = ENV.fetch("SMLM_STRATEGY")
   # The strategy's functions: the loop, or a function for each step.
   NAMES = { "switch" => /\Aswitch_call\z/, "goto" => /\Agoto_call\z/, "tail" => /\Atail_step_/ }.freeze
@@ -146,6 +150,15 @@ class TestStepCode < Minitest::Test
     skip "the port does not ask for it" unless STRATEGY == "switch" && ENV.fetch("SMLM_STRAIGHT_DISPATCH") == "1"
     assert StepCode.straight_dispatch?(code.fetch("switch_call")),
       "the switch loop jumps between loading the next opcode and the jump through the table"
+  end
+
+  def test_no_step_calls_for_its_row_or_price
+    assert_empty code.select { |_, step| calls_for_row?(step) }.keys, "functions of steps that look up a row at run time"
+  end
+
+  def test_a_call_for_a_price_is_found
+    assert calls_for_row?(sample("mov\tr0, r4\nbl\t0x4c8 <smlm_price>\nsubs\tr6, r6, r0"))
+    refute calls_for_row?(sample("bl\t0x4c8 <smlm_code_element_words>\nadds\tr0, #0x2"))
   end
 
   # The forms that the check must refuse.
@@ -180,5 +193,6 @@ class TestStepCode < Minitest::Test
   private
 
   def sample(body) = StepCode.functions("00000000 <f>:\n#{body.lines.map { " 0: \t#{_1}" }.join}\n").fetch("f")
+  def calls_for_row?(code) = code.any? { _1.name.start_with?("bl") && _1.operands.match?(ROW) }
   def payments_in(body) = StepCode.payments(sample(body))
 end
