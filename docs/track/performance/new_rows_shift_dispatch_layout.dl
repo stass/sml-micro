@@ -16,4 +16,5 @@ item(id: :new_rows_shift_dispatch_layout, title: "New instruction rows change wh
     On a board the builder rows change the cycles of binary-trees by less than 1% under the
     strategy its port ships.
     """, verdict: :untested, evidence: "").
+  idea(name: :rare_steps_outside_the_loop, claim: "With the rare steps outside the loop of the switch strategy a row that no program runs changes no instruction of a common step", verdict: :implemented, evidence: "records:measurements/2026-12-23-rows-under-switch.md: the shortest way of each common step has the same instructions with eight more rows, in the loop or outside. Goto still holds every step.").
 }

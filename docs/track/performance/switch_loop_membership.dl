@@ -1,0 +1,12 @@
+item(id: :switch_loop_membership, title: "Which steps the switch loop holds is chosen on 13 programs, and what a step outside costs is not measured", severity: :low) {
+  body(text: """
+    spec/isa loop_step names the steps of the loop: those that the 13 tuning programs of the
+    nRF54L15 harness take often, and the arithmetic of integers and f32. A step outside pays for a
+    call, the state written and read back and a second selection. The steps of ethernet-udp and of
+    the other six tuning programs that run on the board are in the loop by their kind, not by a
+    measurement of this change. Source: records:measurements/2026-12-23-rows-under-switch.md.
+  """).
+  idea(name: :cost_of_a_step_outside, claim: "A step outside the loop takes at most 50 cycles more than in it on the nRF54L15; settled by the single-step harness of the messages' cycles on REV or F2IZ in either place", verdict: :untested, evidence: "").
+  idea(name: :loop_misses_by_order, claim: "The loop's cache misses, which rose while its cycles fell, come down when the cases lie in the order of their use; settled by the misses of the 13 programs over eight distances", verdict: :untested, evidence: "").
+  idea(name: :range_check_of_the_opcode_byte, claim: "The loop compares the opcode byte with 255 before the jump through its table of 256 entries, two instructions a step that decide nothing; without them the programs gain 1% or more", verdict: :untested, evidence: "").
+}

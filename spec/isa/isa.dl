@@ -737,6 +737,71 @@ relation without_step(mnemonic: opcode).
 without_step(mnemonic: "RECVBY"). without_step(mnemonic: "DUE").
 without_step(mnemonic: "TIMER"). without_step(mnemonic: "CANCEL").
 
+# A dispatch strategy that runs a call in one loop holds in it the steps that
+# `loop_step` names. Any other step stands outside: the loop hands it to a
+# function of its own and goes on after it, which costs that step a call. The
+# compiler gives the loop's registers and lays its code out as a
+# whole, so each step in it can cost every program, one that never runs it
+# too; a step outside costs the others nothing. So a new row stands outside,
+# and joins this list when it is measured to earn the place: a program takes it
+# often, and the programs that do not lose nothing by it. The choice changes
+# no result and no price.
+relation loop_step(mnemonic: opcode).
+# Moves, constants, branches and calls.
+loop_step(mnemonic: "NOP"). loop_step(mnemonic: "LI").
+loop_step(mnemonic: "LIH"). loop_step(mnemonic: "MOV").
+loop_step(mnemonic: "JNZ"). loop_step(mnemonic: "JMP").
+loop_step(mnemonic: "JEQ"). loop_step(mnemonic: "JLT").
+loop_step(mnemonic: "JEQI"). loop_step(mnemonic: "JLTI").
+loop_step(mnemonic: "CALL"). loop_step(mnemonic: "TAILCALL").
+loop_step(mnemonic: "CALLC"). loop_step(mnemonic: "TAILCALLC").
+loop_step(mnemonic: "RET").
+# Integers of a word and of two.
+loop_step(mnemonic: "ADD"). loop_step(mnemonic: "SUB").
+loop_step(mnemonic: "AND"). loop_step(mnemonic: "OR").
+loop_step(mnemonic: "XOR"). loop_step(mnemonic: "EQ").
+loop_step(mnemonic: "SHR"). loop_step(mnemonic: "SHL").
+loop_step(mnemonic: "SAR"). loop_step(mnemonic: "SHLV").
+loop_step(mnemonic: "SHRV"). loop_step(mnemonic: "SARV").
+loop_step(mnemonic: "MUL"). loop_step(mnemonic: "ADDO").
+loop_step(mnemonic: "SUBO"). loop_step(mnemonic: "MULO").
+loop_step(mnemonic: "ADDOI"). loop_step(mnemonic: "QUOT").
+loop_step(mnemonic: "REM"). loop_step(mnemonic: "DIV").
+loop_step(mnemonic: "MOD"). loop_step(mnemonic: "DIVU").
+loop_step(mnemonic: "REMU"). loop_step(mnemonic: "LT").
+loop_step(mnemonic: "LTU"). loop_step(mnemonic: "SEXT").
+loop_step(mnemonic: "ZEXT"). loop_step(mnemonic: "FITS").
+loop_step(mnemonic: "FITU"). loop_step(mnemonic: "ADD64").
+loop_step(mnemonic: "SUB64"). loop_step(mnemonic: "MUL64").
+loop_step(mnemonic: "ADDO64"). loop_step(mnemonic: "SUBO64").
+loop_step(mnemonic: "MULO64"). loop_step(mnemonic: "DIV64").
+loop_step(mnemonic: "MOD64"). loop_step(mnemonic: "SHL64").
+loop_step(mnemonic: "SHR64"). loop_step(mnemonic: "SAR64").
+loop_step(mnemonic: "SHLV64"). loop_step(mnemonic: "SHRV64").
+loop_step(mnemonic: "SARV64"). loop_step(mnemonic: "EQ64").
+loop_step(mnemonic: "LT64"). loop_step(mnemonic: "LTU64").
+loop_step(mnemonic: "FITS64"). loop_step(mnemonic: "FITU64").
+# Floats: f32 as the core has it, f64 as programs take it often.
+loop_step(mnemonic: "FADD"). loop_step(mnemonic: "FSUB").
+loop_step(mnemonic: "FMUL"). loop_step(mnemonic: "FDIV").
+loop_step(mnemonic: "FEQ"). loop_step(mnemonic: "FLT").
+loop_step(mnemonic: "FLE"). loop_step(mnemonic: "I2F").
+loop_step(mnemonic: "F2D"). loop_step(mnemonic: "FADD64").
+loop_step(mnemonic: "FSUB64"). loop_step(mnemonic: "FMUL64").
+loop_step(mnemonic: "FDIV64"). loop_step(mnemonic: "FEQ64").
+loop_step(mnemonic: "FLT64"). loop_step(mnemonic: "FLE64").
+loop_step(mnemonic: "I2D").
+# Objects, and the windows and writes of binary data.
+loop_step(mnemonic: "LDF"). loop_step(mnemonic: "STF").
+loop_step(mnemonic: "LDE"). loop_step(mnemonic: "STE").
+loop_step(mnemonic: "LEN"). loop_step(mnemonic: "TAG").
+loop_step(mnemonic: "RESERVE"). loop_step(mnemonic: "ALLOC").
+loop_step(mnemonic: "LDW"). loop_step(mnemonic: "PUT").
+loop_step(mnemonic: "PUT64").
+relation in_loop(mnemonic: opcode, holds: 0..1) one per mnemonic.
+in_loop(mnemonic: m, holds: 1) if loop_step(mnemonic: m).
+in_loop(mnemonic: m, holds: 0) if opcode(mnemonic: m), not loop_step(mnemonic: m).
+
 # The most bytes a message of any app encodes to: spec/image's
 # greatest_message_limit, which the test of this file holds equal.
 relation longest_message(bytes: integer) one.

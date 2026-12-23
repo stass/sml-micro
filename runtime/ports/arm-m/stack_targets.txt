@@ -33,9 +33,11 @@ emit: script_trace
 
 # The observer of the polls (smlm_stop_reader_t), called at a poll of the
 # engine's and at a draw: the engine's, which calls the port's poll.
-# switch_call and goto_call draw in their loop, the tail calls in tail_poll.
+# switch_call and goto_call draw in their loop, switch_outside for the steps
+# outside the loop, the tail calls in tail_poll.
 poll: tell_port script_poll
 switch_call: tell_port
+switch_outside: tell_port
 goto_call: tell_port
 tail_poll: tell_port
 interpret: tell_port

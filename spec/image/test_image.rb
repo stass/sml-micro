@@ -84,10 +84,11 @@ class TestImage < Minitest::Test
   # generated tables of the runtime and the compiler are made from, with the
   # tests that the branch rows make and the bounds of the object layout that
   # prices count words by. What a step does beyond them is not here: a change
-  # of that alone raises the version by hand.
+  # of that alone raises the version by hand. Where an interpreter keeps a step
+  # (in_loop) is no part of it: no image can tell.
   INSTRUCTION_TABLE = begin
     source = Gen::SOURCES.find { _1.spec == :isa }
-    generated = source.enums.flat_map { |enum| [enum.relation, *enum.sets.map(&:relation), *enum.joins.map(&:relation)] }
+    generated = source.enums.flat_map { |enum| [enum.relation, *enum.sets.map(&:relation), *enum.joins.map(&:relation)] } - [:in_loop]
     [source.constants, *generated, :branch_test, :bound].freeze
   end
 

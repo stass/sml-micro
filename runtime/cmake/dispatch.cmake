@@ -109,3 +109,10 @@ endif()
 
 string(TOUPPER "${SMLM_DISPATCH}" smlm_dispatch_upper)
 set(SMLM_DISPATCH_DEFINITION SMLM_DISPATCH_IS_${smlm_dispatch_upper})
+
+# The options of interp.c in an archive that compiles the switch strategy alone.
+# clang's load PRE keeps a constant of the call, read by many steps, in a
+# register around the whole loop once enough steps read it, and the loop then
+# reads the code's address from the stack at every step.  Without it a step
+# reads such a constant where it uses it.
+set(SMLM_SWITCH_OPTIONS -mllvm -enable-load-pre=false)

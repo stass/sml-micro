@@ -916,6 +916,14 @@ class TestIsa < Minitest::Test
                    [[0, 1, 6, :unused_field_nonzero]], [0, 6, :unused_field_nonzero])
   end
 
+  # The choice falls on the side that costs the other programs nothing: a row
+  # that no fact places in the loop stands outside it.
+  def test_a_step_stands_outside_the_loop_unless_it_is_placed_there
+    assert_equal 1, db.check!.fetch(:in_loop, mnemonic: "MOV").holds
+    seeded = db(rules: patched('loop_step(mnemonic: "MOV").' => "")).check!
+    assert_equal 0, seeded.fetch(:in_loop, mnemonic: "MOV").holds
+  end
+
   # The heap allocation of computed length: admitted with its inputs' span
   # ending in the frame's last slot, with and without the prefix, and with an
   # element of no slot; it ends a reservation and takes none. Refused: naming

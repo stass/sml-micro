@@ -2799,7 +2799,12 @@ each test's comment names its seed).
   `moves_to_next()` = flow `:seq` + not `resumes`) shared
   by every strategy;
   `interp.c` = the dispatch strategies (design 9 "Dispatch
-  strategies"), each `<s>_call(home)` running a call to its end; each
+  strategies"), each `<s>_call(home)` running a call to its end; under
+  switch the loop holds only the steps of spec/isa `loop_step`, any other
+  runs in `switch_outside()`: a new row stands outside by default, + joins the
+  list only with a board measurement (whole tuning set, code moved by
+  several distances, cycles AND misses); clang's load PRE is off for
+  an archive of switch alone (`SMLM_SWITCH_OPTIONS`, dispatch.cmake); each
   selects by `opcode_byte()` alone, WIDE has its own entry per table
   (switch case, goto label `wide`, tail `tail_wide`) that
   reselects by `prefixed_opcode_byte()` (traps on a second prefix), and

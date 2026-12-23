@@ -106,7 +106,9 @@ _Static_assert(_Alignof(smlm_process_t) <= _Alignof(smlm_process_storage_t),
 /*
  * What a step tells the dispatch: go on to the step at the PC, go on to the
  * cold leg of the same step (cold_step()), draw a new window (the window does
- * not hold the price of the step at the PC, which has not run: draw()), or end
+ * not hold the price of the step at the PC, which has not run: draw()), have
+ * the step at the PC, which has not run, taken outside the loop of the call
+ * (in_loop(), which a dispatch alone answers), or end
  * the call out of fuel, stopped, yielded, waiting, or at the process's end.  Only
  * draw() answers out of fuel and stopped.
  */
@@ -119,17 +121,19 @@ typedef enum smlm_step_next {
 	SMLM_STEP_YIELDED,
 	SMLM_STEP_WAITING,
 	SMLM_STEP_ENDED,
+	SMLM_STEP_OUTSIDE,
 } smlm_step_next_t;
 
 /*
  * How a strategy lays out the steps, which each passes as a constant.  The
  * switch and goto strategies run a whole call in one function, which holds the
  * hot state whatever a step does: a step runs its cold leg in place, and the
- * strategy draws at one place behind all of them.  The tail-call strategy has
- * a function for each step, which makes no call, so that it keeps no value
- * live across one: it passes the cold leg on, to a step function of its own
- * (cold_step()), and makes in place a draw that calls nothing
- * (draw_in_place()), since leaving a step and selecting it again costs
+ * strategy draws behind all of them (the switch strategy has a second
+ * function, for the steps outside its loop, which draws for them).  The
+ * tail-call strategy has a function for each step, which makes no call, so
+ * that it keeps no value live across one: it passes the cold leg on, to a step
+ * function of its own (cold_step()), and makes in place a draw that calls
+ * nothing (draw_in_place()), since leaving a step and selecting it again costs
  * several times what such a draw does.  It also pays, where it can, before it
  * reads the operands (pays_first()).
  */
@@ -180,15 +184,15 @@ typedef struct smlm_call_constants {
  * function that takes the state is always inlined, and one that is compiled out
  * of line takes what it needs of the state.
  *
- * A strategy keeps the PC and the window in its own copy for the whole call
- * and writes them back when the call ends.  The stop invariant holds because
- * no step calls a helper that can allocate,
- * collect or call the host (fault() only records the end in the process,
- * and the call returns at once); the first that does needs a write-back
- * before it (tracker hot_state_write_back).  A draw does call out, to the
- * reader of the stop flag that the call was lent, between two steps with
- * nothing paid ahead: the process's saved PC and frame base are then those
- * of the call's start, so the reader may read nothing of the process.
+ * A strategy keeps the PC and the window in its own copy and writes them back
+ * when the call ends or a step outside its loop takes over (write_back()).
+ * The stop invariant holds because no step calls a helper that can allocate,
+ * collect or call the host (fault() only records the end in the process, and
+ * the call returns at once); the first that does needs a write-back before it
+ * (tracker hot_state_write_back).  A draw does call out, to the reader of the
+ * stop flag that the call was lent, between two steps with nothing paid ahead:
+ * the process's saved PC and frame base are then those of the call's start, so
+ * the reader may read nothing of the process.
  */
 typedef struct smlm_hot smlm_hot_t;
 
@@ -210,7 +214,9 @@ struct smlm_hot {
  * writes after, the hot state, whose call member points at them, as
  * interpret() made it and then as the strategy wrote it back, and the
  * reserve behind the window, which only a draw changes.  While the call
- * runs, the home's slot base, PC and window are stale: the strategy's
+ * runs, the home's slot base, PC and window are stale, but where a strategy
+ * hands a step to a function outside its loop, which starts from them and
+ * leaves them current (read_back()): the strategy's
  * own copy is the one that moves, so no step reads them from the home.
  * Under the tail-call strategy in the build that counts the work, the
  * home's work is the running count, kept there before control passes from
@@ -223,7 +229,8 @@ typedef struct smlm_home {
 } smlm_home_t;
 
 /*
- * Writes back into home what a step changes of r as the call ends with
+ * Writes back into home what a step changes of r as the call, or the loop of a
+ * strategy that hands on a step, ends with
  * next, for interpret() to read: the slot base, the PC, the window, the
  * fuel the pending step needs when the call ends out of fuel (read only
  * then, and storing it only then keeps the paid steps from loading it), and
@@ -239,6 +246,22 @@ write_back(smlm_home_t *home, const smlm_hot_t *r, smlm_step_next_t next)
 		home->hot.need = r->need;
 #ifdef SMLM_COUNT_WORK
 	home->hot.work = r->work;
+#endif
+}
+
+/*
+ * Reads into r what write_back() wrote to home but the need, which only a call
+ * that ended leaves there: how a dispatch goes on after a step that a function
+ * of its own took.
+ */
+[[gnu::always_inline]] static inline void
+read_back(const smlm_home_t *home, smlm_hot_t *r)
+{
+	r->slots = home->hot.slots;
+	r->pc = home->hot.pc;
+	r->window = home->hot.window;
+#ifdef SMLM_COUNT_WORK
+	r->work = home->hot.work;
 #endif
 }
 
@@ -428,6 +451,20 @@ moves_to_next(smlm_isa_opcode_t op)
 }
 
 /*
+ * Whether a dispatch that runs a call in one loop holds the step of op in it,
+ * as the opcode's row says; any other step stands outside the loop.  With a
+ * constant op it folds to a constant.
+ */
+static inline bool
+in_loop(smlm_isa_opcode_t op)
+{
+	smlm_isa_opcode_info_t info = { .in_loop = false };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+	return (info.in_loop);
+}
+
+/*
  * The end of a step of op whose meaning, or cold leg, answered next.  This is
  * the one place that moves the PC of a step that goes on to the next
  * instruction; any other has moved the PC itself (moves_to_next()).
@@ -448,7 +485,7 @@ step_end(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o,
  * depends on its operands reads them first, under every strategy.  Any other
  * can pay first, and a step function does: no register then holds the place
  * of the instruction word beside the PC across the payment.  In one function
- * that holds every step, paying first costs cycles on a core whose code comes
+ * that holds many steps, paying first costs cycles on a core whose code comes
  * through a cache, so there the operands come first.  With a constant op it
  * folds to a constant.
  */
@@ -461,7 +498,7 @@ pays_first(smlm_layout_t layout, smlm_isa_opcode_t op)
 /*
  * Whether a strategy of this layout runs the whole of op's meaning in the leg
  * out of line, cold_meaning(), and prices it out of line: the element load and
- * store in one function that holds every step.  Their inline legs and the read
+ * store in one function that holds many steps.  Their inline legs and the read
  * of the shape table would take registers from the hot state there, and every
  * other step would pay for it.  With a constant op it folds to a constant.
  */

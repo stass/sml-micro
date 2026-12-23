@@ -40,7 +40,10 @@
  * the draw calls nothing.  After a draw that begins a window, the step at the
  * PC is paid like any other.
  *
- * - switch_call(): a loop that selects the step with a switch.
+ * - switch_call(): a loop that selects the step with a switch.  The loop
+ *   holds the steps that their rows name for it (in_loop()); for any other
+ *   it writes the hot state back, has switch_outside() take that one step, and
+ *   reads the state again.
  * - goto_call(): each step ends by jumping through a table of label
  *   addresses indexed by the next opcode byte.
  * - tail_call(): each step is a function that ends with a call marked
@@ -54,8 +57,8 @@
  * strategy per call, so that one test run compares them call by call.
  * Each table of the goto and tail-call strategies has an entry for every
  * value of the opcode byte: the WIDE prefix's leads to the prefix entry of
- * the same table, and any other byte that names no opcode to a trap, as the
- * switch traps after its cases: admission lets no such byte through, and
+ * the same table, and any other byte that names no opcode to a trap, as
+ * switch_outside() traps after its cases: admission lets no such byte through, and
  * only a broken loan of the code or of the process storage reaches one.
  */
 
@@ -152,21 +155,41 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 
 #ifdef SMLM_BUILD_SWITCH
 
-/* The step of an opcode: a case for each member of the generated list. */
+/*
+ * Where a function that selects by a switch leaves the step at the PC: in the
+ * loop of the call, with the steps that the opcode's row names for it
+ * (in_loop()), or outside it, with every other.
+ */
+typedef enum switch_part {
+	SWITCH_LOOP = 1,
+	SWITCH_OUTSIDE,
+} switch_part_t;
+
+/*
+ * The step of an opcode in the part that holds it; in the other part, no
+ * case.  The test is of constants, so nothing of the step stays there.
+ */
 #define	SWITCH_CASE(opcode, name)					\
 	case opcode:							\
+		if (in_loop(opcode) != (part == SWITCH_LOOP))		\
+			break;						\
 		return (take_step(SMLM_ONE_FUNCTION, opcode,		\
 		    meaning_##name, home, r));
 
 /*
- * Runs the step at the PC, selected by byte, the opcode byte at the PC.  The
- * WIDE case selects once more by the byte of the word after the prefix, which
- * prefixed_opcode_byte() traps on if it is a prefix too, so the loop turns at
- * most twice.  The cases come from the generated list, so none can be missing;
- * no default: admission lets no other byte through.
+ * Runs the step at the PC, selected by byte, the opcode byte at the PC, if
+ * part holds it.  The WIDE case selects once more by the byte of the word
+ * after the prefix, which prefixed_opcode_byte() traps on if it is a prefix
+ * too, so the loop turns at most twice.  The cases come from the generated
+ * list, so none can be missing.  Any other byte leaves the loop of the call
+ * (SMLM_STEP_OUTSIDE) and traps there: admission lets no byte through that
+ * names no opcode, and only a broken loan reaches the trap (see the top of
+ * the file).  So a row whose step is outside adds nothing to the loop, whose
+ * table has the same entry for its byte as for one that names no opcode.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-switch_step(uint8_t byte, smlm_home_t *home, smlm_hot_t *r)
+switch_step(switch_part_t part, uint8_t byte, smlm_home_t *home,
+    smlm_hot_t *r)
 {
 	for (;;) {
 		switch (byte) {
@@ -175,12 +198,36 @@ switch_step(uint8_t byte, smlm_home_t *home, smlm_hot_t *r)
 			byte = prefixed_opcode_byte(r->code, r->pc);
 			continue;
 		}
-		/* Not reached but by a broken loan (see the top of the file). */
+		if (part == SWITCH_LOOP)
+			return (SMLM_STEP_OUTSIDE);
 		__builtin_trap();
 	}
 }
 
 #undef SWITCH_CASE
+
+/*
+ * One step that stands outside the loop of the call, at the PC of the hot
+ * state in *home, with its draw when the window does not hold its price.
+ * Writes the hot state back, and answers SMLM_STEP_GO_ON when the loop goes on,
+ * at the same step after a draw, or how the call ended.
+ *
+ * Never inlined: the compiler gives registers to the values of a function and
+ * lays its code out as a whole, so a step in the loop's function can cost each
+ * program that runs the loop, one that never takes the step too.
+ */
+[[gnu::noinline]] static smlm_step_next_t
+switch_outside(smlm_home_t *home)
+{
+	smlm_hot_t r = home->hot;
+	smlm_step_next_t next;
+
+	next = switch_step(SWITCH_OUTSIDE, opcode_byte(r.code, r.pc), home, &r);
+	if (next == SMLM_STEP_DRAW)
+		next = draw(home, &r);
+	write_back(home, &r, next);
+	return (next);
+}
 
 /*
  * The test for a step that goes on stands first and alone, so that clang
@@ -194,9 +241,18 @@ switch_call(smlm_home_t *home)
 	smlm_step_next_t next;
 
 	for (;;) {
-		next = switch_step(opcode_byte(r.code, r.pc), home, &r);
+		next = switch_step(SWITCH_LOOP, opcode_byte(r.code, r.pc),
+		    home, &r);
 		if (next == SMLM_STEP_GO_ON)
 			continue;
+		if (next == SMLM_STEP_OUTSIDE) {
+			write_back(home, &r, next);
+			next = switch_outside(home);
+			if (next != SMLM_STEP_GO_ON)
+				return (next);
+			read_back(home, &r);
+			continue;
+		}
 		if (next == SMLM_STEP_DRAW)
 			next = draw(home, &r);
 		if (next != SMLM_STEP_GO_ON)

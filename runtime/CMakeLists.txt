@@ -246,7 +246,12 @@ function(smlm_runtime_archive name)
 	    ${SMLM_TAIL_DEFINITION})
 	set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/interp.c
 	    TARGET_DIRECTORY ${name} PROPERTY COMPILE_OPTIONS
-	    ${SMLM_TAIL_OPTIONS})
+	    ${SMLM_TAIL_OPTIONS}
+	    "$<$<BOOL:$<TARGET_PROPERTY:SMLM_SWITCH_ALONE>>:${SMLM_SWITCH_OPTIONS}>")
+	if("SMLM_DISPATCH_IS_SWITCH" IN_LIST ARGN AND
+	    NOT "SMLM_EVERY_DISPATCH" IN_LIST ARGN)
+		set_property(TARGET ${name} PROPERTY SMLM_SWITCH_ALONE ON)
+	endif()
 	smlm_use_profile(${name} ${ARGN})
 endfunction()
 smlm_runtime_archive(smlmicro ${SMLM_DISPATCH_DEFINITION})
