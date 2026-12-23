@@ -54,7 +54,11 @@ smlm_peers_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
 	smlm_sized_t sized;
 
 	if (to == NULL) {
+#ifndef SMLM_PEERS_SEED_OUTCOMES_EXCHANGED
 		*outcome = SMLM_ISA_SEND_OUTCOME_CLOSED;
+#else
+		*outcome = SMLM_ISA_SEND_OUTCOME_FULL;
+#endif
 		return (true);
 	}
 	inbox = inbox_of(to, descriptor);
@@ -72,7 +76,12 @@ smlm_peers_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
 		return (true);
 	}
 	if (!smlm_mailbox_offer(&inbox->mailbox, sized.bytes, &place)) {
+#ifndef SMLM_PEERS_SEED_OUTCOMES_EXCHANGED
 		*outcome = SMLM_ISA_SEND_OUTCOME_FULL;
+#else
+		/* Seeded fault: a full ring and no process change places. */
+		*outcome = SMLM_ISA_SEND_OUTCOME_CLOSED;
+#endif
 		return (true);
 	}
 #ifdef SMLM_PEERS_SEED_PUBLISHED_EARLY
@@ -156,6 +165,10 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 		 */
 		return (SMLM_RECEIPT_BAD_MESSAGE);
 	}
+#ifdef SMLM_PEERS_SEED_ORIGIN_OVER_MESSAGE
+	/* Seeded fault: the origin starts at the message's last slot. */
+	figures.slots--;
+#endif
 	/* The origin of a message of the app's own: the app, and no route. */
 	to[figures.slots] = 0;
 	to[figures.slots + 1] = head.sender;

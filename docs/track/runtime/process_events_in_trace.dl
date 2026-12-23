@@ -1,0 +1,11 @@
+item(id: :process_events_in_trace, title: "The engine's trace carries no process events", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 17 ("Process events and the evaluator") has a trace carry each send, receive, look-up of a
+    service and end as a record, and compares the evaluator with their projection. spec/trace has no
+    such kinds. The comparison of compiled apps records them in a test build instead
+    (runtime/test/app_record.c, between the steps and the processes' peers), which needs no change of
+    the runtime but works on a host alone. A trace from a board, or of an app that a user runs, cannot
+    be compared until spec/trace has the kinds and the engine writes them.
+  """).
+}

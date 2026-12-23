@@ -21,8 +21,9 @@
  * that named the mailbox's own descriptor, the one a receive must name too.
  *
  * SMLM_PEERS_SEED_GENERATION_KEPT, SMLM_PEERS_SEED_ANY_GENERATION,
- * SMLM_PEERS_SEED_ANY_DESCRIPTOR, SMLM_PEERS_SEED_NO_WAKE and
- * SMLM_PEERS_SEED_PUBLISHED_EARLY plant a fault that the tests must catch.
+ * SMLM_PEERS_SEED_ANY_DESCRIPTOR, SMLM_PEERS_SEED_NO_WAKE,
+ * SMLM_PEERS_SEED_PUBLISHED_EARLY, SMLM_PEERS_SEED_OUTCOMES_EXCHANGED and
+ * SMLM_PEERS_SEED_ORIGIN_OVER_MESSAGE plant a fault that the tests must catch.
  */
 
 #ifndef SMLM_PEERS_H

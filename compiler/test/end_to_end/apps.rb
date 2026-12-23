@@ -10,7 +10,8 @@
 #   - by engine_runner_collects, which collects at every collection point;
 #   - and smlm must run it to its end and exit 0 in silence.
 #
-# Then engine_runner must end with status 4 where a run spends nothing. Then
+# Then engine_runner must end with status 4 where a run spends nothing, and a
+# text that is no UTF-8 must end the process that sends it. Then
 # smlm's other answers: a process that faults, beside one that returns,
 # gives status 123 and names the image, the process and the fault; an image of
 # two process classes runs both; a process of 2 GiB is not loaded; and
@@ -230,6 +231,27 @@ module Apps
             "returned\n" * 6, "")
     end
 
+    # A string that is no UTF-8, which only a changed image holds, ends the
+    # process that sends it and never enters a mailbox.
+    def text_sent_unchecked
+      source = File.join(@output, "text.sml")
+      File.write(source, <<~SML)
+        fun main ((), self : string Process.mailbox) =
+          (ignore (Process.send (Process.self self, "text")); ignore (Process.receive self))
+      SML
+      manifest = File.join(@output, "text.toml")
+      File.write(manifest, [APP, process("p", start: 1, rest: "mailbox_bytes = 128")].join("\n"))
+      image = built(manifest, source, "text") or return
+      check("a text sent", Apps.run(tool("test/app_runner_switch"), image, "1000", "0"), 0,
+            "0 0 send process 0 0 0400000074657874\n0 0 receive 0400000074657874\n0 0 returned\nquiet\n", "")
+      bytes = File.binread(image)
+      return fail("a text sent: the image holds it other than once") unless bytes.scan("text").size == 1
+
+      changed = written("changed_text", Apps.sealed(bytes.sub("text", "te\xFFt".b)))
+      check("a text that is no UTF-8", Apps.run(tool("test/app_runner_switch"), changed, "1000", "0"), 0,
+            "0 0 faulted bad_message\nquiet\n", "")
+    end
+
     # Classes of several processes in both memories beside a spawned one: all
     # that start run to their ends, numbered past no empty slot, and what no
     # engine holds is not loaded.
@@ -255,6 +277,7 @@ module Apps
       bytes = File.binread(good)
       several_entries
       mailboxes_unused
+      text_sent_unchecked
       several_classes
       table = Apps.class_table_at(bytes)
       large = Apps.sealed(Apps.with_u32(bytes, table + STACK_AT, 1 << 31))

@@ -568,3 +568,11 @@
  (name test_message_steps)
  (modules test_message_steps)
  (libraries syntax typing code tables core ssa emit lower driver alcotest))
+
+; Compiled apps of several processes against the evaluator, run by
+; `make check-differential` with the app runners of the runtime's build.
+
+(executable
+ (name app_differential)
+ (modules app_differential app_programs app_gen)
+ (libraries tables eval typing driver host app_testing))

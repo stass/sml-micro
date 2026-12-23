@@ -1014,9 +1014,9 @@ endforeach()
 # collection at every collection point.
 smlm_runtime_archive(smlmicro_collects SMLM_DISPATCH_IS_SWITCH
     SMLM_STRESS_COLLECT)
-add_executable(engine_runner engine_runner.c)
+add_executable(engine_runner engine_runner.c engine_start.c)
 target_link_libraries(engine_runner PRIVATE smlmicro)
-add_executable(engine_runner_collects engine_runner.c)
+add_executable(engine_runner_collects engine_runner.c engine_start.c)
 target_link_libraries(engine_runner_collects PRIVATE smlmicro_collects)
 foreach(name engine_runner engine_runner_collects)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -1056,6 +1056,43 @@ if(NOT SMLM_SANITIZE)
 		set_target_properties(${archive} PROPERTIES EXCLUDE_FROM_ALL ON)
 	endforeach()
 endif()
+
+# The app runner (app_runner.c), which prints what the processes of an image
+# did that another process can tell, for the comparison of compiled apps with
+# the evaluator (compiler/test/app_differential.ml): one for each dispatch
+# strategy, and one that collects at every collection point.  The engine and
+# the interpreter are the test's builds of them, which take the places of the
+# archive's.  The comparison must catch the fault that each seed plants.
+add_custom_target(app_runners)
+function(smlm_app_runner name archive)
+	add_executable(${name} app_runner.c engine_start.c app_record.c
+	    recorded_engine.c recorded_interp.c runner_start.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_compile_definitions(${name} PRIVATE ${ARGN}
+	    ${SMLM_TAIL_DEFINITION})
+	target_link_libraries(${name} PRIVATE smlm_section_file smlm_tables
+	    ${archive})
+	add_dependencies(app_runners ${name})
+endfunction()
+set_property(SOURCE recorded_interp.c PROPERTY COMPILE_OPTIONS
+    ${SMLM_TAIL_OPTIONS})
+foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
+	string(TOUPPER ${strategy} strategy_upper)
+	smlm_app_runner(app_runner_${strategy} smlmicro_bench_${strategy}
+	    SMLM_DISPATCH_IS_${strategy_upper})
+endforeach()
+smlm_app_runner(app_runner_collects smlmicro_collects
+    SMLM_DISPATCH_IS_SWITCH SMLM_STRESS_COLLECT)
+foreach(seed IN ITEMS PEERS_SEED_OUTCOMES_EXCHANGED PEERS_SEED_NO_WAKE
+    PEERS_SEED_ORIGIN_OVER_MESSAGE CODEC_SEED_FIELDS_EXCHANGED
+    MAILBOX_SEED_EXACT_REFUSED)
+	string(TOLOWER ${seed} seed_name)
+	string(REGEX REPLACE "^.*_seed_" "" seed_name ${seed_name})
+	smlm_runtime_archive(smlmicro_app_${seed_name} SMLM_DISPATCH_IS_SWITCH
+	    SMLM_${seed})
+	smlm_app_runner(app_runner_seed_${seed_name}
+	    smlmicro_app_${seed_name} SMLM_DISPATCH_IS_SWITCH SMLM_${seed})
+endforeach()
 
 # The fuzz target of admission (fuzz_admission.h) and its seed corpus
 # (fuzz_seeds.h), for test_fuzz_admission, which runs the corpus and the

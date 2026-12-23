@@ -347,6 +347,20 @@ walk(walk_t *w)
 
 		switch (smlm_table_field(word, SMLM_IMAGE_WORD_FIELD_RUN_KIND)) {
 		case SMLM_IMAGE_RUN_KIND_LEAF:
+#ifdef SMLM_CODEC_SEED_FIELDS_EXCHANGED
+			/* Seeded fault: two words in a row change places. */
+			if (names == SMLM_IMAGE_TABLE_LEAF_I32 &&
+			    w->at < w->table.end &&
+			    smlm_table_word(w->table, w->at) == word) {
+				w->from += SLOT;
+				(void)leaf(w, names);
+				w->from -= 2 * SLOT;
+				outcome = leaf(w, names);
+				w->from += SLOT;
+				w->at++;
+				break;
+			}
+#endif
 			outcome = leaf(w, names);
 			break;
 		case SMLM_IMAGE_RUN_KIND_VECTOR:

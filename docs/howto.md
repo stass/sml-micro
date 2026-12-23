@@ -1178,6 +1178,21 @@ each test's comment names its seed).
   `app_testing`). Tests: `test/test_app_run.ml` (`every_run` = all
   interleavings). Trap: the message check is `Driver`'s; `App_run` stops
   with an internal error on an unsendable value.
+* **Compiled apps vs the evaluator** (M8.6e; `make check-differential`):
+  `test/app_differential.ml` builds each app (`Driver.app`), runs its image on
+  `runtime/test/app_runner_{switch,goto,tail,collects}` (`runs`: grants, single
+  steps), reads the acts back as `App_run.event`s + wants `App_run.compare` =
+  `Agrees`; `settled` = slots whose acts must be equal in every run; `shows` =
+  what some run must reach; `mailboxes_hold` judges `Full`, which `compare`
+  takes as given. Add a program = `App_programs.written`; a message type =
+  `kinds`; random messages over the echo shape = `App_gen` (seed + count at the
+  end of `app_differential.ml`). By hand: `app_runner_switch x.img FUEL OPTIONS`
+  (lines stated in `app_runner.c`). Recorder = `runtime/test/app_record.c`, between
+  the steps + `peers.c`: `recorded_interp.c`/`recorded_engine.c` `#include` the
+  runtime's source w/ the calls renamed, so any strategy or stress archive
+  records unchanged. Seeds: `app_runner_seed_*` (`SMLM_PEERS_SEED_*`,
+  `SMLM_CODEC_SEED_*`). A string that is no UTF-8: a changed image,
+  `text_sent_unchecked` in `end_to_end/apps.rb`.
 * `Locality_facts` (lib/core; M6.5c) = the validated core program as
   spec/locality's facts (`print layout checked`: text, one flat row per
   line; the schema's relations, plain OCaml `Row`, no generator: only

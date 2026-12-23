@@ -253,7 +253,8 @@ check-end-to-end: stage-smlmc
 	  compiler/test/end_to_end/root_map_fault.exe \
 	  compiler/test/layout_facts/shape_image.exe
 	$(CMAKE) --build '$(BUILD)/runtime/plain' --target \
-	    smlm engine_runner engine_runner_collects bench_runner_switch
+	    smlm engine_runner engine_runner_collects app_runner_switch \
+	    bench_runner_switch
 	$(RUBY) compiler/test/end_to_end/run.rb '$(abspath $(BUILD))/bin/smlmc' \
 	    '$(abspath $(BUILD))/bin/smlm-verify' \
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/end_to_end/root_map_fault.exe' \
@@ -273,17 +274,22 @@ check-end-to-end: stage-smlmc
 # run there as programs too, and on a runner whose float
 # steps keep a NaN's pattern, which they must catch; forged views run on a
 # runner whose window load tests only where a window starts, which they
-# must catch too.
+# must catch too.  Then the apps of several processes that send each other
+# messages (compiler/test/app_differential.ml), compared under the schedule
+# that the app runners (runtime/test/app_runner.c) took.
 check-differential:
 	mkdir -p '$(abspath $(BUILD))/differential'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' compiler/test/differential.exe \
-	  compiler/test/bit_vectors.txt
+	  compiler/test/app_differential.exe compiler/test/bit_vectors.txt
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
 	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
 	$(CMAKE) --build '$(BUILD)/runtime/plain' \
 	    --target differential_runner differential_runner_seeded \
-	    differential_runner_seeded_nan differential_runner_seeded_start_only
+	    differential_runner_seeded_nan differential_runner_seeded_start_only \
+	    app_runners
+	'$(abspath $(BUILD))/compiler/default/compiler/test/app_differential.exe' \
+	    '$(abspath $(BUILD))/runtime/plain/test' '$(abspath $(BUILD))/differential'
 	'$(abspath $(BUILD))/compiler/default/compiler/test/differential.exe' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded' \
