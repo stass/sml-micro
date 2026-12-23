@@ -1226,7 +1226,15 @@ each test's comment names its seed).
   a duration + an instant are). The primitives (`timeDue`, `processReceiveBy`,
   `processSendAfter`, `processSendEvery`, `processCancel`) type + evaluate;
   `Mono.time_operations` refuses each until lowered (test_messages "time and
-  timers").
+  timers"): the three over registrations.
+  Compiled (M8.7d): `timeDue` = `Core_ir.Instant_after` = DUE; `processReceiveBy`
+  = `Receive_by` = RECVBY, `Lower.lower_receive_by`: an option w/ its number in
+  its own slots (Flat, Enumeration) = the step's span itself (`Whole_option`);
+  one that is a reference (Nullable, Boxed) is made on the fall-through after
+  one test (`Beside_message`), its object in the RESERVE before the wait
+  (`Reservations.counts ~before ~after`, only for RECVBY). Token = 0 until reply
+  targets. A step that places operands at a run of results = `Slots.place_run
+  ~shared`.
 * **Compiled apps vs the evaluator** (M8.6e; `make check-differential`):
   `test/app_differential.ml` builds each app (`Driver.app`), runs its image on
   `runtime/test/app_runner_{switch,goto,tail,collects}` (`runs`: grants, single
@@ -1236,7 +1244,11 @@ each test's comment names its seed).
   profile) are among them: each process returns the unit, `wrong` faults, so a new
   one needs no list; `settled` = slots whose acts must be equal in every run; `shows` =
   what some run must reach; `mailboxes_hold` judges `Full`, which `compare`
-  takes as given. Add a program = `App_programs.written`; a message type =
+  takes as given. Time: the runner's clock moves by PACE a reading (4th argument)
+  and to the next wake when nothing runs (`engine_run_on`, also `engine_runner`);
+  lines `clock N`, `S G instant N`, `S G gave_up`; a program w/ "Time." in its text
+  runs `paced_runs` too, and `orders` names the order of answer, deadline and turn.
+  Add a program = `App_programs.written`; a message type =
   `kinds`; random messages over the echo shape = `App_gen` (seed + count at the
   end of `app_differential.ml`). By hand: `app_runner_switch x.img FUEL OPTIONS`
   (lines stated in `app_runner.c`). Recorder = `runtime/test/app_record.c`, between

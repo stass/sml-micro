@@ -1977,13 +1977,10 @@ let note_message cx span message met =
       :: cx.state.messages
   end
 
-(* What a program calls the primitives over the clock and over registrations,
-   which nothing lowers yet. *)
+(* What a program calls the primitives over registrations, which nothing lowers yet. *)
 let time_operations =
   [
-    (Primitive.Time_due, "reading the clock (`Time.deadline`, `Time.reached`)");
-    (Process_receive_by, "`Process.receiveBy`");
-    (Process_send_after, "`Process.sendAfter`");
+    (Primitive.Process_send_after, "`Process.sendAfter`");
     (Process_send_every, "`Process.sendEvery`");
     (Process_cancel, "`Process.cancel`");
   ]

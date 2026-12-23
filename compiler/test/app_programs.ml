@@ -276,6 +276,117 @@ let written =
        ignore (Service.send (Services.divider, (0, me))); until () end";
   ]
 
+(* ---- Time ---- *)
+
+(* The process of slot 0 asks for answers until a deadline of 4 ms each, of a
+   server that works longer for each than for the last and leaves the final
+   question without an answer.  After a wait that ended with none it waits again,
+   until an answer that comes late. *)
+let every_order_of_an_answer =
+  program "an answer and a deadline in every order"
+    [ class_ "client" "client" ~ring:64; class_ "server" "server" ~ring:64 ]
+    ~shows:
+      [ "an answer in time"; "an answer in time, taken after the deadline";
+        "an answer after the deadline, before the turn"; "no answer by the deadline" ]
+    "datatype question = Question of int * int Process.pid | Stop\n\
+     fun work 0 = () | work n = work (n - 1)\n\
+     fun server ((), self) = case Process.receive self of\n\
+     Question (n, from) =>\n\
+     (if n < 12 then (work (n * 8); ignore (Process.send (from, n))) else (); server ((), self))\n\
+     | Stop => ()\n\
+     fun client ((), self : int Process.mailbox) =\n\
+     let val me = Process.self self\n\
+     fun wait (n, limit) = case Process.receiveBy (self, limit) of\n\
+     SOME m => m = n | NONE => false\n\
+     fun ask n = if n > 12 then ignore (Service.send (Services.server, Stop)) else\n\
+     let val limit = Time.deadline (Time.fromMilliseconds 4) in\n\
+     ignore (Service.send (Services.server, Question (n, me)));\n\
+     if wait (n, limit) then ()\n\
+     else ignore (wait (n, Time.deadline (Time.fromSeconds 1000)));\n\
+     ask (n + 1) end\n\
+     in ask 0 end"
+
+(* A message of each layout that an option of it can have, taken by a deadline
+   that has come and so found or not found: what each wait gave is kept over an
+   allocation, and what it found is sent once more, so its words are compared. *)
+let taken_by_deadline ?(declarations = "") ~ty ~value name =
+  program ("by a deadline: " ^ name) ~limit:64
+    [ class_ "one" "main" ~ring:160 ]
+    ~shows:[ "receives nothing by its deadline" ]
+    (Printf.sprintf
+       "%s\n\
+        fun value n : %s = %s\n\
+        fun main ((), self : (%s) Process.mailbox) =\n\
+        let val me = Process.self self\n\
+        val limit = Time.deadline (Time.fromMilliseconds 3)\n\
+        fun again (m : %s) = ignore (Process.send (me, m))\n\
+        fun rounds (0, size) = size\n\
+        | rounds (n, size) =\n\
+        let val earlier = Int.toString n ^ \"-\"\n\
+        val none = Process.receiveBy (self, limit)\n\
+        val between = earlier ^ Int.toString size\n\
+        val () = case none of SOME m => (again m; again m) | NONE => ()\n\
+        val () = again (value n)\n\
+        val some = Process.receiveBy (self, limit)\n\
+        val later = between ^ Int.toString n\n\
+        in\n\
+        case some of SOME m => again m | NONE => ();\n\
+        ignore (Process.receive self);\n\
+        rounds (n - 1, String.size later mod 7)\n\
+        end\n\
+        in ignore (rounds (4, 1)) end"
+       declarations ty value ty ty)
+
+let timed =
+  [
+    every_order_of_an_answer;
+    taken_by_deadline "the unit" ~ty:"unit" ~value:"ignore (n + 0)";
+    taken_by_deadline "a bool" ~ty:"bool" ~value:"n mod 2 = 0";
+    taken_by_deadline "an int" ~ty:"int" ~value:"n * 1000";
+    taken_by_deadline "a u64" ~ty:"u64" ~value:"U64.fromInt n * 0w6000000000";
+    taken_by_deadline "an option" ~ty:"int option" ~value:"if n = 2 then NONE else SOME n";
+    taken_by_deadline "a string" ~ty:"string" ~value:"\"n = \" ^ Int.toString n";
+    taken_by_deadline "a vector" ~ty:"int vector" ~value:"Vector.tabulate (n, fn i => i + n)";
+    taken_by_deadline "two ints and a vector" ~ty:"int * int * int vector"
+      ~value:"(n, n + 1, Vector.tabulate (3, fn i => i * n))";
+    taken_by_deadline "four ints" ~ty:"int * int * int * int" ~value:"(n, n + 1, n + 2, n + 3)";
+    taken_by_deadline "a record of objects" ~ty:"{name : string, count : int, more : int vector}"
+      ~value:"{name = \"m\" ^ Int.toString n, count = n, more = Vector.tabulate (2, fn i => n)}";
+    taken_by_deadline "a boxed datatype"
+      ~declarations:"datatype word = Said of string * int | Counted of int * int * int * int"
+      ~ty:"word" ~value:"if n = 3 then Said (\"three\", n) else Counted (n, 2, 3, n)";
+    program "a deadline that a loop keeps"
+      [ class_ "taker" "take" ~ring:256; class_ "giver" "give" ~start:2 ~mailbox:false ]
+      ~shows:[ "receives nothing by its deadline" ]
+      "fun give () = let fun go n = if n = 0 then () else\n\
+       (ignore (Service.send (Services.taker, n)); go (n - 1)) in go 20 end\n\
+       fun take ((), self : int Process.mailbox) =\n\
+       let val limit = Time.deadline (Time.fromMilliseconds 6)\n\
+       fun loop sum = case Process.receiveBy (self, limit) of\n\
+       SOME n => if Time.reached limit then sum + n else loop (sum + n)\n\
+       | NONE => sum\n\
+       val sum = loop 0\n\
+       in ignore (Process.send (Process.self self, sum)) end";
+    program "durations and instants"
+      [ class_ "one" "main"; class_ "two" "none" ~mailbox:false ]
+      ~shows:[ "Overflow" ]
+      "fun none () = ignore (Time.deadline (Time.fromMilliseconds (0 - 1)))\n\
+       fun main ((), self : int Process.mailbox) =\n\
+       let val me = Process.self self\n\
+       val now = Time.deadline (Time.fromSeconds 0)\n\
+       val soon = Time.deadline (Time.fromMicroseconds 1)\n\
+       val far = Time.deadline (Time.fromSeconds 2147483647)\n\
+       fun code order = case order of LESS => 1 | EQUAL => 2 | GREATER => 3\n\
+       fun tell n = ignore (Process.send (me, n))\n\
+       fun told () = ignore (Process.receive self)\n\
+       in tell (code (Time.compare (now, now))); told ();\n\
+       tell (code (Time.compare (soon, far))); told ();\n\
+       tell (code (Time.compare (far, now))); told ();\n\
+       tell (if Time.reached now then 4 else 5); told ();\n\
+       tell (if Time.reached far then 6 else 7); told ();\n\
+       ignore (Process.receiveBy (self, far)) end";
+  ]
+
 let shades = "datatype shade = Red | Green of u8 | Blue of {b : bool, a : int option}\n\
               datatype 'a only = Only of 'a"
 

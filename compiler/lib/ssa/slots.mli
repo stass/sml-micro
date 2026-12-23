@@ -57,9 +57,10 @@ val program :
     span. *)
 val describe : refusal -> string
 
-(** [written_width layout selection result] is the count of words an
+(** [written_width layout selection ~defined result] is the count of words an
     instruction whose selection (Select.computation) is [selection] writes
     from [result]'s first slot: a two-address form of the VM first
     places its parts there, so it writes as many words as it
-    places when more than [result] has. *)
-val written_width : Layout.t -> Select.selection -> Core_name.var -> int
+    places when more than [result] has and [result] is all that is [defined]. *)
+val written_width :
+  Layout.t -> Select.selection -> defined:Core_name.var list -> Core_name.var -> int

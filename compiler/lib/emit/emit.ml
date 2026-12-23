@@ -443,7 +443,10 @@ let compute cx (instruction : Ssa_ir.instruction) selection
           | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
           | Freeze _ | Read_element _ | Write_element _ | Length _
           | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
-          | Message_step (Send { destination = To_process _; _ } | Receive _ | Own_address) | Match _
+          | Message_step
+              ( Send { destination = To_process _; _ } | Receive _ | Receive_by _ | Instant_after _
+              | Own_address )
+          | Match _
           | Decide _ | Region_block _ )
       | Load_field _ | Enter_region _ | Leave_region _ ->
           ());
@@ -1008,6 +1011,32 @@ let into_tests_last blocks successor =
           if List.exists (enters block target) loops then None else Some target))
     successor
 
+(* Whether [block]'s code ends in one branch and falls past it into [next], so
+   that no label lies between the two. *)
+let falls_past_branch cx (block : Ssa_ir.block) next =
+  goes_on_to cx block = Some next
+  &&
+  match block.terminator with
+  | Compare_branch _ -> true
+  | Switch { subject; cases = _; default = _ } -> (
+      match Select.switch cx.layout subject with
+      | Branch -> true
+      | Static | Compare _ | Tag _ -> false)
+  | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
+  | Fault _ ->
+      false
+
+(* The edges that reach each block. *)
+let edge_counts (blocks : Ssa_ir.block array) =
+  let counts = Array.make (Array.length blocks) 0 in
+  Array.iter
+    (fun (block : Ssa_ir.block) ->
+      List.iter
+        (fun target -> counts.(target) <- counts.(target) + 1)
+        (Liveness.successors block.terminator))
+    blocks;
+  counts
+
 (* The order of a function's blocks in its code, the entry block first and
    each block written once.
 
@@ -1316,7 +1345,9 @@ let role cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) :
       let has action = List.mem action effects in
       match (reservation, has Isa_types.Takes, has Isa_types.Ends) with
       | Some { words; _ }, true, false ->
-          if takes_message then Receives words else Allocates words
+          if not takes_message then Allocates words
+          else if Select.gives_up instruction.operation then Receives_by words
+          else Receives words
       | None, false, true -> Ends
       | None, false, false -> Passes
       | Some _, _, _ | None, true, _ ->
@@ -1334,13 +1365,8 @@ let role cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) :
    collects, so what is made after it is never a root of that
    collection.  The rewritten reservation means the RESERVE before the
    instruction, no longer that allocation's own need. *)
-let grouped cx ~span (instructions : Ssa_ir.instruction list)
-    (slots : Slots_ir.instruction list) =
-  if List.compare_lengths instructions slots <> 0 then
-    Internal_error.at span "emission met slots of another count of instructions";
-  let counts =
-    Reservations.counts ~span ~limit:reserve_limit (List.map2 (role cx) instructions slots)
-  in
+let grouped ~span ~before roles ~after (slots : Slots_ir.instruction list) =
+  let counts = Reservations.counts ~span ~limit:reserve_limit ~before roles ~after in
   List.map2
     (fun (slot : Slots_ir.instruction) count ->
       match (slot, count) with
@@ -1422,18 +1448,34 @@ let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of
   let block_slots = Array.of_list slots.blocks in
   if Array.length block_slots <> Array.length blocks then
     Internal_error.at span "emission met slots of another count of blocks";
-  let rec write = function
+  let roles label =
+    let instructions = blocks.(label).instructions and slots = block_slots.(label).instructions in
+    if List.compare_lengths instructions slots <> 0 then
+      Internal_error.at span "emission met slots of another count of instructions";
+    List.map2 (role cx) instructions slots
+  in
+  let edges = edge_counts blocks in
+  (* [before] holds the roles of the block written last, where its code goes on
+     to the next and no other edge reaches that one. *)
+  let rec write ~before = function
     | [] -> ()
     | label :: rest ->
         let block = blocks.(label) and slots = block_slots.(label) in
+        let next = match rest with next :: _ -> Some next | [] -> None in
+        let only =
+          Option.bind next (fun next ->
+              if edges.(next) = 1 && falls_past_branch cx block next then Some next else None)
+        in
+        let own = roles label in
         put cx ~at:block.place (Place (Block label));
         zip "instructions" ~span (write_instruction cx) block.instructions
-          (grouped cx ~span block.instructions slots.instructions);
-        let next = match rest with next :: _ -> Some next | [] -> None in
+          (grouped ~span ~before own
+             ~after:(Option.fold ~none:[] ~some:roles only)
+             slots.instructions);
         terminator cx ~next ~parameters block slots.terminator;
-        write rest
+        write ~before:(if Option.is_some only then own else []) rest
   in
-  write (block_order cx order blocks);
+  write ~before:[] (block_order cx order blocks);
   List.iter
     (fun (stub, at, edge) ->
       put cx ~at (Place (Stub stub));

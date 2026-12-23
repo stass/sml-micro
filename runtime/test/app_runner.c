@@ -9,15 +9,20 @@
  * did that another process can tell (app_record.h), for the comparison of a
  * compiled app with the evaluator:
  *
- *	app_runner IMAGE FUEL OPTIONS
+ *	app_runner IMAGE FUEL OPTIONS [PACE]
  *
  * FUEL is the grant of each run and OPTIONS the configuration's option bits,
- * both decimal.  Each act is a line, which starts with the slot and the
+ * both decimal.  PACE is the count of ticks that the clock moves on by at each
+ * reading, 0 where it is absent; when no process can act before a time that one
+ * waits for, the clock moves to it.  A reading that moves the clock is the line
+ * "clock" and its value.  Each act is a line, which starts with the slot and the
  * generation of the process that acted:
  *
  *	S G send process S G ANSWER
  *	S G send service N ANSWER
  *	S G receive BYTES
+ *	S G gave_up
+ *	S G instant TICKS
  *	S G whereis N none
  *	S G whereis N W S G
  *	S G returned
@@ -31,6 +36,7 @@
  * states, 0 for both of these.
  */
 
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,28 +49,41 @@
 /* The fuel after which a program counts as one that does not end. */
 #define	FUEL_BOUND	50000000u
 
+static void
+print_reading(uint64_t now)
+{
+	static uint64_t last;
+
+	if (now != last)
+		printf("clock %" PRIu64 "\n", now);
+	last = now;
+}
+
 static int
-run(const section_file_t *file, uint32_t fuel, uint32_t options)
+run(const section_file_t *file, uint32_t fuel, uint32_t options,
+    runner_clock_t *clock)
 {
 	started_engine_t started;
 	uint64_t spent = 0;
 	smlm_result_t r;
+	bool more;
 	int status;
 
-	status = engine_start(file, options, &started);
+	clock->read = print_reading;
+	status = engine_start(file, options, clock, &started);
 	if (status != 0)
 		return (status);
 	do {
-		r = smlm_run(started.engine, fuel, SMLM_NEVER);
+		more = engine_run_on(started.engine, clock, fuel, &r);
 		spent += r.spent;
-	} while (r.spent != 0 && spent < FUEL_BOUND);
+	} while (more && spent < FUEL_BOUND);
 	free(started.memory);
 	/* A grant below the cost of a step runs nothing. */
 	if (r.spent == 0 && r.reason == SMLM_RUN_GRANT) {
 		puts("a step costs more than FUEL");
 		return (RUNNER_FAILED);
 	}
-	puts(r.spent == 0 ? "quiet" : "cut");
+	puts(more ? "cut" : "quiet");
 	return (0);
 }
 

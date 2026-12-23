@@ -9,10 +9,11 @@
  * and run by the engine, and prints what each process returned, which no
  * interface tells a host:
  *
- *	engine_runner IMAGE FUEL OPTIONS
+ *	engine_runner IMAGE FUEL OPTIONS [PACE]
  *
  * FUEL is the grant of each run and OPTIONS the configuration's option bits,
- * both decimal.  Prints "returned" and each word in hexadecimal, or
+ * both decimal; PACE is the count of ticks that each reading moves the clock on
+ * by, 0 where it is absent.  Prints "returned" and each word in hexadecimal, or
  * "faulted" and the fault's number, as the private bench runner does, so a
  * test compares the two; exits 0 when the process ended, 2 when the image was
  * not loaded, with the error's number, and 4 for any other failure, among
@@ -34,7 +35,8 @@
 
 /* Runs the image to the end of its processes. */
 static int
-run(const section_file_t *file, uint32_t fuel, uint32_t options)
+run(const section_file_t *file, uint32_t fuel, uint32_t options,
+    runner_clock_t *clock)
 {
 	const uint32_t *stack;
 	started_engine_t started;
@@ -43,12 +45,11 @@ run(const section_file_t *file, uint32_t fuel, uint32_t options)
 	uint32_t count;
 	int status;
 
-	status = engine_start(file, options, &started);
+	status = engine_start(file, options, clock, &started);
 	if (status != 0)
 		return (status);
-	do
-		r = smlm_run(started.engine, fuel, SMLM_NEVER);
-	while (r.spent != 0);
+	while (engine_run_on(started.engine, clock, fuel, &r))
+		;
 	count = smlm_engine_processes(started.engine, 0);
 	if (count == 0 || r.reason == SMLM_RUN_GRANT) {
 		printf("not run to its end: a run spent nothing: %s\n",

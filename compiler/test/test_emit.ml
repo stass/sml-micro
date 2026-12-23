@@ -1994,20 +1994,41 @@ let reservation_split_at_edge_target () =
   let cell = 1 + Image.object_header_words in
   Alcotest.(check (list int)) "the RESERVEs of g" [ cell; cell ] (reserve_counts emitted "g")
 
+let no_span = Span.of_lexing (Lexing.dummy_pos, Lexing.dummy_pos)
+
 (* The grouping itself: a group spans instructions that pass the
    reservation on, closes at one that ends it, and closes before an
    allocation that would take it past the limit, which opens the next;
    an allocation over the limit alone is an internal error. *)
 let reservation_groups () =
-  let span = Span.of_lexing (Lexing.dummy_pos, Lexing.dummy_pos) in
+  let counts roles = Reservations.counts ~span:no_span ~limit:10 ~before:[] roles ~after:[] in
   Alcotest.(check (list (option int)))
     "the counts under a limit of 10"
     [ Some 8; None; None; Some 4; None; Some 3; Some 10; None ]
-    (Reservations.counts ~span ~limit:10
-       [ Allocates 4; Passes; Allocates 4; Allocates 4; Ends; Allocates 3; Allocates 10; Passes ]);
-  match Reservations.counts ~span ~limit:10 [ Passes; Allocates 11 ] with
+    (counts [ Allocates 4; Passes; Allocates 4; Allocates 4; Ends; Allocates 3; Allocates 10; Passes ]);
+  match counts [ Passes; Allocates 11 ] with
   | _ -> Alcotest.fail "an allocation over the limit was given a RESERVE"
   | exception Internal_error.Stop _ -> ()
+
+(* A receive with a deadline counts what the first instruction after its branch
+   allocates, where there is room, and that one reserves nothing; no other
+   allocation joins from another block. *)
+let reservation_across_a_wait () =
+  let check name ~first ~next expected =
+    let counts = Reservations.counts ~span:no_span ~limit:10 in
+    Alcotest.(check (pair (list (option int)) (list (option int))))
+      name expected
+      (counts ~before:[] first ~after:next, counts ~before:first next ~after:[])
+  in
+  check "the message's object" ~first:[ Receives_by 4; Passes ] ~next:[ Allocates 3; Allocates 2 ]
+    ([ Some 7; None ], [ None; Some 2 ]);
+  check "past the limit" ~first:[ Receives_by 8 ] ~next:[ Allocates 3 ] ([ Some 8 ], [ Some 3 ]);
+  check "not first" ~first:[ Receives_by 4 ] ~next:[ Passes; Allocates 3 ]
+    ([ Some 4 ], [ None; Some 3 ]);
+  check "a receive that only waits" ~first:[ Receives 4 ] ~next:[ Allocates 3 ]
+    ([ Some 4 ], [ Some 3 ]);
+  check "a call between" ~first:[ Receives_by 4; Ends ] ~next:[ Allocates 3 ]
+    ([ Some 4; None ], [ Some 3 ])
 
 (* The listing's check that every instruction has an origin bites: with
    the last origin of sum.1 dropped, the listing is an internal error. *)
@@ -2533,6 +2554,7 @@ let () =
           Alcotest.test_case "a reservation split at an edge target" `Quick
             reservation_split_at_edge_target;
           Alcotest.test_case "reservation groups" `Quick reservation_groups;
+          Alcotest.test_case "a reservation across a wait" `Quick reservation_across_a_wait;
         ] );
       ( "merging",
         [

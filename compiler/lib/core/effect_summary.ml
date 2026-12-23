@@ -135,6 +135,12 @@ let value_type span (callee : Core_ir.operand) =
   | Constant (Integer _ | Float _ | Bool _ | Char _ | Constructed _) ->
       Internal_error.at span "effect summaries met a call through a constant that is no closure"
 
+(* A receive whose message is an allocation of [kind].  A message of no object takes
+   no room, wherever it is placed. *)
+let received kind (message : Core_ir.message) =
+  let made = if message.words = 0 then [] else [ { kind; built = Message } ] in
+  Has (made @ [ { kind = Waiting; built = Receive } ])
+
 let computation_step layout span (computation : Core_ir.computation) =
   match computation with
   | Fn { code; placement; captures = _ } ->
@@ -151,10 +157,10 @@ let computation_step layout span (computation : Core_ir.computation) =
       Has [ { kind = placed placement; built = Bit_string_object } ]
   | Build_step (Copy _ | Put _ | Seal _) -> plain
   | Message_step (Receive { placement; message }) ->
-      (* A message of no object takes no room, wherever it is placed. *)
-      let made = if message.words = 0 then [] else [ { kind = placed placement; built = Message } ] in
-      Has (made @ [ { kind = Waiting; built = Receive } ])
-  | Message_step (Send _ | Own_address | Service_address _) -> plain
+      received (placed placement) message
+  | Message_step (Receive_by { deadline = _; message; given = _ }) ->
+      received Heap_allocation message
+  | Message_step (Send _ | Instant_after _ | Own_address | Service_address _) -> plain
   | Call { callee; _ } | Call_with_environment { callee; _ } -> Enters (Named callee)
   | Call_value { callee; _ } -> Enters (Value_of (value_type span callee))
   | Operation _ | Integer_operation _ | Convert _ | Read_ref _ | Write_ref _ | Freeze _

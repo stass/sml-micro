@@ -552,7 +552,7 @@ let written fx (instruction : Ssa_ir.instruction) slots result =
         (List.init
            (Slots.written_width fx.layout
               (Select.assigned fx.layout instruction.operation slots)
-              result)
+              ~defined:instruction.defined result)
            (fun offset -> first + offset))
 
 (* The words of an instruction's scratch run that hold already what its
@@ -664,20 +664,24 @@ let operand_overlap fx =
           (vars (operands ~parameters:fx.blocks.(label).parameters instruction.operation))
       in
       let live_after = fx.before.(label).(index + 1) in
-      (* The result may take the first slot of its selection's first
-         operand, the two-address form's, where the instruction is its
-         last use. *)
+      (* The result, or the run of several, may start at the first slot of
+         its selection's first operand, the two-address form's, where the
+         instruction is its last use. *)
       let first =
         match Select.assigned fx.layout instruction.operation slots with
         | Selected selection -> Select.first selection
         | By_convention -> None
       in
-      let shared_first result =
+      let first_result =
+        match instruction.defined with
+        | result :: _ -> Var_map.find_opt result fx.first
+        | [] -> None
+      in
+      let operands_apart =
         match first with
         | Some first
           when (not (Var_set.mem first live_after))
-               && Option.equal Int.equal (Var_map.find_opt result fx.first)
-                    (Var_map.find_opt first fx.first) ->
+               && Option.equal Int.equal first_result (Var_map.find_opt first fx.first) ->
             Var_set.remove first operand_vars
         | Some _ | None -> operand_vars
       in
@@ -691,7 +695,7 @@ let operand_overlap fx =
           List.iter
             (fun result ->
               disjoint_words fx Operand_overlap "the result" result
-                (written fx instruction slots result) (shared_first result))
+                (written fx instruction slots result) operands_apart)
             instruction.defined);
   Array.iter
     (fun (block : Ssa_ir.block) ->
@@ -751,6 +755,9 @@ let call_window fx =
 let result_run fx =
   iter_instructions fx
     (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
+      if not (Select.results_fill_span fx.layout instruction) then
+        failf fx Result_run
+          "the results of instruction %d of block %d are not the words its step writes" index label;
       match (slots, instruction.operation, instruction.defined) with
       | Compute _, (Compute _ | Load_field _ | Enter_region _), (_ :: _ :: _ as defined) ->
           ignore
@@ -879,11 +886,10 @@ let compute_placement fx label index (instruction : Ssa_ir.instruction)
         let part_contents (part : Select.part) =
           List.filteri (fun word _ -> word < part.words) (expected fx part.operand)
         in
-        (* Only a selected computation of one leaf places parts. *)
         let result_first =
           match instruction.defined with
-          | [ result ] -> Var_map.find_opt result fx.first
-          | [] | _ :: _ :: _ -> None
+          | result :: _ -> Var_map.find_opt result fx.first
+          | [] -> None
         in
         let first_wanted =
           match result_first with

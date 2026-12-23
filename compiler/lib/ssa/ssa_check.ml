@@ -634,16 +634,16 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
   | Message_step step -> (
       (match step with
       | Receive { placement; message = _ } -> check_placement scope span placement
-      | Send _ | Own_address | Service_address _ -> ());
+      | Send _ | Receive_by _ | Instant_after _ | Own_address | Service_address _ -> ());
       let operands, defined = Core_check.message_step_types step in
       leaves cx scope span ~what:"the message step's operands" operands
         (Core_ir.message_step_operands step);
       match defined with
       | Leaves leaves -> gives leaves
-      | Address_option ->
+      | Option_then _ ->
           let found = List.map Core_name.var_type instruction.defined in
-          if not (Core_check.is_address_option (declaration cx span) found) then
-            fail Operand_type span "a lookup of a service defines no option of an address")
+          if not (Core_check.defines (declaration cx span) defined found) then
+            fail Operand_type span "the message step defines no option of what it finds")
   | Call { callee; region; arguments; contract = _ } ->
       gives
         (direct_call cx scope span callee

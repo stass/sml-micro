@@ -16,11 +16,18 @@
 #include "smlmicro.h"
 #include "section_file.h"
 
+/* Ticks in a second of a runner's clock: as many as the evaluator counts. */
+#define	RUNNER_TICK_HZ	1000
+
 static uint64_t
-now_zero(void *ctx)
+clock_now(void *ctx)
 {
-	(void)ctx;
-	return (0);
+	runner_clock_t *clock = ctx;
+
+	clock->now += clock->pace;
+	if (clock->read != NULL)
+		clock->read(clock->now);
+	return (clock->now);
 }
 
 static void
@@ -39,12 +46,12 @@ not_loaded(smlm_err err)
 
 int
 engine_start(const section_file_t *file, uint32_t options,
-    started_engine_t *out)
+    runner_clock_t *clock, started_engine_t *out)
 {
 	const smlm_image_t image = { .bytes = file->bytes,
 	    .size = file->size };
-	const smlm_port_t port = { .now = now_zero, .alarm = alarm_none,
-	    .tick_hz = 1000000 };
+	const smlm_port_t port = { .ctx = clock, .now = clock_now,
+	    .alarm = alarm_none, .tick_hz = RUNNER_TICK_HZ };
 	smlm_config_t cfg = { .apps = 1, .options = options };
 	smlm_container_t container;
 	smlm_sections_t sections;
@@ -84,25 +91,45 @@ engine_start(const section_file_t *file, uint32_t options,
 	return (0);
 }
 
+bool
+engine_run_on(smlm_engine_t *engine, runner_clock_t *clock, uint32_t fuel,
+    smlm_result_t *r)
+{
+	*r = smlm_run(engine, fuel, SMLM_NEVER);
+	if (r->spent != 0)
+		return (true);
+	if (r->reason != SMLM_RUN_IDLE || r->wake == SMLM_NEVER ||
+	    r->wake <= clock->now)
+		return (false);
+	/* The next reading moves the clock on by its pace too. */
+	clock->now = r->wake - clock->pace;
+	return (true);
+}
+
 int
 engine_runner_main(const char *tool, int argc, char *argv[],
-    int (*run)(const section_file_t *file, uint32_t fuel, uint32_t options))
+    int (*run)(const section_file_t *file, uint32_t fuel, uint32_t options,
+    runner_clock_t *clock))
 {
+	runner_clock_t clock = { .now = 0 };
 	section_file_t file = { .bytes = NULL };
-	unsigned long fuel, options;
+	unsigned long fuel, options, pace;
 	size_t cap;
 	int status;
 
-	fuel = argc == 4 ? strtoul(argv[2], NULL, 10) : 0;
-	options = argc == 4 ? strtoul(argv[3], NULL, 10) : 0;
-	if (fuel == 0 || fuel > UINT32_MAX || options > UINT32_MAX) {
-		fprintf(stderr, "usage: %s IMAGE FUEL OPTIONS\n", tool);
+	fuel = argc == 4 || argc == 5 ? strtoul(argv[2], NULL, 10) : 0;
+	options = fuel != 0 ? strtoul(argv[3], NULL, 10) : 0;
+	pace = argc == 5 ? strtoul(argv[4], NULL, 10) : 0;
+	if (fuel == 0 || fuel > UINT32_MAX || options > UINT32_MAX ||
+	    pace > UINT32_MAX) {
+		fprintf(stderr, "usage: %s IMAGE FUEL OPTIONS [PACE]\n", tool);
 		return (RUNNER_FAILED);
 	}
 	if (!image_cap(tool, &cap) || !section_read(tool,
 	    (untrusted_text_t){ argv[1] }, cap, &file))
 		return (RUNNER_FAILED);
-	status = run(&file, (uint32_t)fuel, (uint32_t)options);
+	clock.pace = (uint32_t)pace;
+	status = run(&file, (uint32_t)fuel, (uint32_t)options, &clock);
 	free(file.bytes);
 	return (status);
 }

@@ -194,14 +194,17 @@ val index_type : Core_type.leaf
     null is the constructor without a payload. *)
 val is_array_option : Core_ir.datatype_declaration -> Core_type.leaf -> bool
 
-(** What a computation defines: these leaves, or one datatype that is an
-    option of an address ([is_address_option]). *)
-type defined = Leaves of Core_type.leaf list | Address_option
+(** What a message step defines: these leaves; or one datatype of option's
+    shape, a constructor of no argument and then one of [payload], and the leaves
+    [after] it. *)
+type defined =
+  | Leaves of Core_type.leaf list
+  | Option_then of { payload : Core_type.leaf list; after : Core_type.leaf list }
 
-(** Whether leaves are one datatype of option's shape around an address: a
-    constructor of no argument, then one of [Core_ir.address_leaves]. *)
-val is_address_option :
-  (Core_type.datatype -> Core_ir.datatype_declaration) -> Core_type.leaf list -> bool
+(** [defines declaration defined leaves]: whether [leaves] are what [defined]
+    states. *)
+val defines :
+  (Core_type.datatype -> Core_ir.datatype_declaration) -> defined -> Core_type.leaf list -> bool
 
 (** The types of the operands of a step on mailboxes or addresses, in the order
     of [Core_ir.message_step_operands], and what it defines.  The one statement

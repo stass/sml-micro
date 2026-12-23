@@ -319,21 +319,27 @@ let check_array_option cx span ~result_types (array : Core_type.leaf) =
          (String.concat ", " (List.map Core_type.text result_types))
          (Core_type.text array))
 
-type defined = Leaves of Core_type.leaf list | Address_option
+type defined =
+  | Leaves of Core_type.leaf list
+  | Option_then of { payload : Core_type.leaf list; after : Core_type.leaf list }
 
-let is_address_option declaration (leaves : Core_type.leaf list) =
-  match leaves with
-  | [ Datatype datatype ] ->
+let defines declaration defined (found : Core_type.leaf list) =
+  match (defined, found) with
+  | Leaves leaves, _ -> List.equal Core_type.equal leaves found
+  | Option_then { payload; after }, Datatype datatype :: rest ->
       let payload_types (constructor : Core_ir.constructor_declaration) =
         constructor.payload_types
       in
       List.equal
         (List.equal Core_type.equal)
         (List.map payload_types (declaration datatype).Core_ir.constructors)
-        [ []; Core_ir.address_leaves ]
-  | []
-  | [ (Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner | Function _) ]
-  | _ :: _ :: _ ->
+        [ []; payload ]
+      && List.equal Core_type.equal after rest
+  | ( Option_then _,
+      ( []
+      | ( Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner
+        | Function _ )
+        :: _ ) ) ->
       false
 
 let message_step_types (step : Core_ir.message_step) : Core_type.leaf list * defined =
@@ -346,7 +352,15 @@ let message_step_types (step : Core_ir.message_step) : Core_type.leaf list * def
       (service :: message.leaves, Leaves [ Integer U32 ])
   | Receive { placement = _; message } -> ([], Leaves (message.leaves @ Core_ir.origin_leaves))
   | Own_address -> ([], Leaves words)
-  | Service_address _ -> ([ service ], Address_option)
+  | Service_address _ ->
+      ([ service ], Option_then { payload = Core_ir.address_leaves; after = [] })
+  | Receive_by { deadline = _; message; given } ->
+      ( [ Integer U64 ],
+        (match given with
+        | Whole_option -> Option_then { payload = message.leaves; after = Core_ir.origin_leaves }
+        | Beside_message ->
+            Leaves ((Core_type.Integer U32 :: message.leaves) @ Core_ir.origin_leaves)) )
+  | Instant_after _ -> ([ Integer U64 ], Leaves [ Integer U64 ])
 
 (* [check_passed_region scope span ~callee ~takes region]: a call passes
    a region exactly when [callee], which [takes] one or not, does, and
@@ -963,15 +977,15 @@ and check_computation cx scope span ~result_types
       (match step with
       | Receive { placement; message = _ } ->
           check_placement scope span ~what:"the received message" placement
-      | Send _ | Own_address | Service_address _ -> ());
+      | Send _ | Receive_by _ | Instant_after _ | Own_address | Service_address _ -> ());
       let operands, defined = message_step_types step in
       check_operands cx scope span ~what:"the message step's operands" operands
         (Core_ir.message_step_operands step);
       match defined with
       | Leaves leaves -> check_gives span ~result_types leaves
-      | Address_option ->
-          if not (is_address_option (declaration cx span) result_types) then
-            fail Operand_type span "a lookup of a service gives no option of an address")
+      | Option_then _ ->
+          if not (defines (declaration cx span) defined result_types) then
+            fail Operand_type span "the message step gives no option of what it finds")
   | Load_window { owner; offset; width = _; displacement = _ } ->
       check_scalar cx scope span ~result_types computation [ owner; offset ]
   (* It never gives its leaves, so they may be of any declared type. *)

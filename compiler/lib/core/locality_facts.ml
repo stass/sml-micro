@@ -646,6 +646,14 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
       match placement with
       | Heap -> native_giving received Process_receive [ [] ]
       | In region -> native_giving received ~region Process_receive_in [ [] ])
+  | Message_step (Receive_by { deadline; message; given }) ->
+      (* As for a receive; what says that a message came borrows nothing. *)
+      let count =
+        match given with Whole_option -> 1 | Beside_message -> 1 + List.length message.leaves
+      in
+      let received = List.filteri (fun index _ -> index < count) defined in
+      native_giving received Process_receive_by [ []; [ deadline ] ]
+  | Message_step (Instant_after duration) -> native Time_due [ [ duration ] ]
   | Message_step Own_address -> native Process_self [ [] ]
   | Message_step (Service_address service) -> native Service_whereis [ [ service ] ]
   | Read_element { indexed; index } ->

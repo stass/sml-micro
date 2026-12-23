@@ -122,7 +122,8 @@ start(smlm_engine_t *engine)
 
 /*
  * Starts the loaded apps and runs them, grant fuel at a time, until nothing is
- * left to run.
+ * left to run and no process waits for a time: until one comes, each run finds
+ * nothing to do.
  */
 static bool
 run_apps(smlm_engine_t *engine, const char *name, uint32_t grant)
@@ -134,7 +135,8 @@ run_apps(smlm_engine_t *engine, const char *name, uint32_t grant)
 		return (smlm_port_test_fail(name, "start", err));
 	do
 		run = smlm_run(engine, grant, SMLM_NEVER);
-	while (run.reason == SMLM_RUN_GRANT);
+	while (run.reason == SMLM_RUN_GRANT ||
+	    (run.reason == SMLM_RUN_IDLE && run.wake != SMLM_NEVER));
 	return (run.reason == SMLM_RUN_IDLE ||
 	    smlm_port_test_fail(name, "run stopped", run.reason));
 }

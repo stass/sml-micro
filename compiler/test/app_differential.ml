@@ -66,6 +66,7 @@ let act_of_line classes line =
     | _ -> None
   in
   match String.split_on_char ' ' line with
+  | [ "clock"; value ] -> { event = Observed (number value); found_no_room = None }
   | slot :: generation :: words ->
       let act =
         match words with
@@ -75,6 +76,8 @@ let act_of_line classes line =
             sent (To_service { class_name = service named }) answer
         | [ "receive"; hex ] -> (
             match bytes_of_hex hex with Some bytes -> App_run.Received bytes | None -> bad ())
+        | [ "gave_up" ] -> Gave_up
+        | [ "instant"; ticks ] -> Made_instant (number ticks)
         | [ "whereis"; named; "none" ] ->
             Looked_up { class_name = service named; found = None }
         | [ "whereis"; named; "1"; slot; generation ] ->
@@ -102,39 +105,57 @@ let record_of classes output =
 
 (* ---- One run ---- *)
 
-type run = { runner : string; fuel : int; options : int }
+(* [pace] is the ticks that each reading of the clock moves it on by. *)
+type run = { runner : string; fuel : int; options : int; pace : int }
 
-let run_text { runner; fuel; options } = Printf.sprintf "%s %d %d" runner fuel options
+let run_text { runner; fuel; options; pace } =
+  Printf.sprintf "%s %d %d %d" runner fuel options pace
 let single_step = 1
 let whole_grant = 1_000_000
 
 let runs =
   [
-    { runner = "app_runner_switch"; fuel = whole_grant; options = 0 };
-    { runner = "app_runner_switch"; fuel = 499; options = single_step };
-    { runner = "app_runner_goto"; fuel = 1009; options = 0 };
-    { runner = "app_runner_tail"; fuel = 211; options = 0 };
-    { runner = "app_runner_tail"; fuel = whole_grant; options = single_step };
-    { runner = "app_runner_collects"; fuel = whole_grant; options = 0 };
-    { runner = "app_runner_collects"; fuel = 307; options = 0 };
+    { runner = "app_runner_switch"; fuel = whole_grant; options = 0; pace = 0 };
+    { runner = "app_runner_switch"; fuel = 499; options = single_step; pace = 0 };
+    { runner = "app_runner_goto"; fuel = 1009; options = 0; pace = 0 };
+    { runner = "app_runner_tail"; fuel = 211; options = 0; pace = 0 };
+    { runner = "app_runner_tail"; fuel = whole_grant; options = single_step; pace = 0 };
+    { runner = "app_runner_collects"; fuel = whole_grant; options = 0; pace = 0 };
+    { runner = "app_runner_collects"; fuel = 307; options = 0; pace = 0 };
   ]
+
+(* What a program that reads the clock runs under too: the clock moves while the
+   processes run, so that a deadline comes at each point of their work. *)
+let paced_runs =
+  List.concat_map
+    (fun pace ->
+      List.map
+        (fun fuel -> { runner = "app_runner_switch"; fuel; options = 0; pace })
+        [ 17; 29; 43; 67; 101; 151 ])
+    [ 1; 2; 5 ]
+  @ [
+      { runner = "app_runner_goto"; fuel = 37; options = 0; pace = 1 };
+      { runner = "app_runner_tail"; fuel = 53; options = single_step; pace = 1 };
+      { runner = "app_runner_collects"; fuel = 41; options = 0; pace = 1 };
+      { runner = "app_runner_collects"; fuel = 97; options = 0; pace = 3 };
+    ]
 
 (* The grants of which some end before each step of ping-pong: from the cost of
    its dearest step on. *)
 let every_grant =
   List.init 64 (fun more ->
-      { runner = "app_runner_switch"; fuel = 9 + more; options = 0 })
+      { runner = "app_runner_switch"; fuel = 9 + more; options = 0; pace = 0 })
 
 let image_file work_dir image =
   let path = Filename.concat work_dir "app.img" in
   Out_channel.with_open_bin path (fun channel -> Out_channel.output_string channel image);
   path
 
-let recorded ~runners ~image classes ({ runner; fuel; options } : run) =
+let recorded ~runners ~image classes ({ runner; fuel; options; pace } : run) =
   match
     Spawn.run
       ~program:(Filename.concat runners runner)
-      ~arguments:[ image; string_of_int fuel; string_of_int options ]
+      ~arguments:[ image; string_of_int fuel; string_of_int options; string_of_int pace ]
       ~environment:[] ~output_limit:4_000_000 ~seconds:60.
   with
   | Ok { ending = Exited 0; output; truncated = false } -> record_of classes output
@@ -183,16 +204,17 @@ let mailboxes_hold ({ classes; _ } : App_programs.t) lines =
         if used slot + bytes <= rings.(slot) then
           fail "event %d is refused a mailbox with room" index
     | Received _ -> ignore (Queue.pop queues.(process.slot))
-    | Received_from_timer _ | Gave_up | Removed_marker | Made_instant _ | Registered _ | Canceled _ ->
-        fail "event %d is of time, which no compiled program has" index
+    | Received_from_timer _ | Removed_marker | Registered _ | Canceled _ ->
+        fail "event %d is of a timer, which no compiled program has" index
     | Returned | Faulted _ -> Queue.clear queues.(process.slot)
-    | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ -> ()
+    | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ | Gave_up | Made_instant _ -> ()
   in
   List.iteri
     (fun index { event; found_no_room } ->
       match event with
       | Acted { process; act } -> step index process act found_no_room
-      | Observed _ | Fired _ -> fail "event %d is of time, which no compiled program has" index)
+      | Observed _ -> ()
+      | Fired _ -> fail "event %d is of a timer, which no compiled program has" index)
     lines
 
 let acts_of slot (events : App_run.event list) =
@@ -201,6 +223,39 @@ let acts_of slot (events : App_run.event list) =
       | App_run.Acted { process; _ } | Fired { process; _ } -> process.slot = slot
       | Observed _ -> false)
     events
+
+(* What became of each answer that the process of slot 0 waited for with a
+   deadline, in a program where other processes send it one answer at a time, to
+   its address, and that makes the instant of each wait before it asks: the
+   orders of the answer's arrival, the deadline and the turn that looks. *)
+let orders (events : App_run.event list) =
+  let acted (clock, limit, arrived, said) slot (act : App_run.act) =
+    match act with
+    | Made_instant limit when slot = 0 -> (clock, limit, arrived, said)
+    | Sent { destination = To_process { slot = 0; _ }; sent = Delivered _ } ->
+        (clock, limit, Some clock, said)
+    | Gave_up when slot = 0 -> (clock, limit, arrived, "no answer by the deadline" :: said)
+    | Received _ when slot = 0 ->
+        let order arrived =
+          if arrived >= limit then "an answer after the deadline, before the turn"
+          else if clock >= limit then "an answer in time, taken after the deadline"
+          else "an answer in time"
+        in
+        (clock, limit, None, Option.to_list (Option.map order arrived) @ said)
+    | Made_instant _ | Gave_up | Received _
+    | Sent { destination = To_process _ | To_service _; sent = Delivered _ | Refused _ }
+    | Received_from_timer _ | Removed_marker | Registered _ | Canceled _ | Looked_up _ | Returned
+    | Faulted _ ->
+        (clock, limit, arrived, said)
+  in
+  let step ((_, limit, arrived, said) as state) (event : App_run.event) =
+    match event with
+    | Observed clock -> (clock, limit, arrived, said)
+    | Acted { process; act } -> acted state process.slot act
+    | Fired _ -> state
+  in
+  let _, _, _, said = List.fold_left step (0, 0, None, []) events in
+  said
 
 (* ---- One program ---- *)
 
@@ -213,6 +268,14 @@ let builds =
     ( "moves",
       { Driver.chosen with coalescing = Keep_moves; branches = Compare_then_branch;
         field_loads = Keep_loads } );
+  ]
+
+(* For a program that reads the clock: the two other orders of a function's
+   blocks, one of which has the arm of a message elsewhere. *)
+let orders_of_blocks =
+  [
+    ("chained", { Driver.chosen with order = Chained });
+    ("in SSA order", { Driver.chosen with order = Ssa_order; branches = Compare_then_branch });
   ]
 
 let manifest ({ limit; classes; _ } : App_programs.t) : Manifest.t =
@@ -242,10 +305,24 @@ let judged program app record =
       fail "%s" (App_run.describe_verdict verdict));
   mailboxes_hold program record.lines
 
+let contains ~part text =
+  let length = String.length part in
+  let rec from at =
+    at + length <= String.length text && (String.sub text at length = part || from (at + 1))
+  in
+  from 0
+
 (* What a program did over all its runs. *)
 type tally = { mutable runs : int; mutable events : int; mutable said : string list }
 
-let run_program ?(runs = runs) ~runners ~work_dir ~builds tally (program : App_programs.t) =
+let reads_the_clock (program : App_programs.t) = contains ~part:"Time." program.text
+
+let run_program ?runs:stated ~runners ~work_dir ~builds tally (program : App_programs.t) =
+  let runs =
+    match stated with
+    | Some runs -> runs
+    | None -> if reads_the_clock program then runs @ paced_runs else runs
+  in
   let app = lazy (evaluated program) in
   let first = ref None in
   let check image run =
@@ -258,7 +335,10 @@ let run_program ?(runs = runs) ~runners ~work_dir ~builds tally (program : App_p
     | Some others -> if others <> settled then fail "a settled process acts otherwise");
     tally.runs <- tally.runs + 1;
     tally.events <- tally.events + List.length events;
-    tally.said <- List.map App_run.describe_event events @ tally.said
+    tally.said <-
+      List.map App_run.describe_event events
+      @ (if reads_the_clock program then orders events else [])
+      @ tally.said
   in
   List.iter
     (fun (name, options) ->
@@ -273,25 +353,18 @@ let run_program ?(runs = runs) ~runners ~work_dir ~builds tally (program : App_p
             runs)
     builds
 
-let contains ~part text =
-  let length = String.length part in
-  let rec from at =
-    at + length <= String.length text && (String.sub text at length = part || from (at + 1))
-  in
-  from 0
-
 let says tally part = List.exists (contains ~part) tally.said
 
 (* ---- The seeded faults ---- *)
 
 let seeds =
   [ "outcomes_exchanged"; "fields_exchanged"; "no_wake"; "origin_over_message";
-    "exact_refused" ]
+    "exact_refused"; "outcome_unwritten" ]
 
 (* The first program whose comparison finds the runner's fault, and what it
    finds.  One that the fault keeps from its end says nothing. *)
 let caught ~runners ~work_dir seed programs =
-  let run = { runner = "app_runner_seed_" ^ seed; fuel = whole_grant; options = 0 } in
+  let run = { runner = "app_runner_seed_" ^ seed; fuel = whole_grant; options = 0; pace = 0 } in
   List.find_map
     (fun (program : App_programs.t) ->
       match build Driver.chosen program with
@@ -345,12 +418,16 @@ let () =
     Printf.printf "app_differential: %s: %s\n%!" name text
   in
   let total = { runs = 0; events = 0; said = [] } in
-  let written = App_programs.written @ App_programs.kinds @ of_directory directory in
+  let written =
+    App_programs.written @ App_programs.timed @ App_programs.kinds @ of_directory directory
+  in
   List.iter
     (fun (program : App_programs.t) ->
       let tally = { runs = 0; events = 0; said = [] } in
       try
         run_program ~runners ~work_dir ~builds tally program;
+        if reads_the_clock program then
+          run_program ~runs:paced_runs ~runners ~work_dir ~builds:orders_of_blocks tally program;
         List.iter
           (fun part -> if not (says tally part) then fail "no run says %s" part)
           program.shows;

@@ -435,3 +435,11 @@ val integer_words : Layout.t -> Types.integer -> Exact.t -> int list
 
 (** The leaf type of an operand. *)
 val operand_leaf : Core_ir.operand -> Core_type.leaf
+
+(** Whether an operation is a receive that gives up at a deadline. *)
+val gives_up : Ssa_ir.operation -> bool
+
+(** [results_fill_span layout instruction]: whether the results of a receive with
+    a deadline have as many words as its step writes, one that says whether a
+    message came, the message and its origin; true of any other instruction. *)
+val results_fill_span : Layout.t -> Ssa_ir.instruction -> bool

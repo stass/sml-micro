@@ -174,26 +174,71 @@ recorded_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
 	return (true);
 }
 
+/* The message that a receive of the process in slot would take, if any. */
+static message_copy_t
+waiting_message(const smlm_peers_t *peers, uint32_t slot)
+{
+	const smlm_inbox_t *inbox = peers == NULL ? NULL :
+	    peers->slots[slot].inbox;
+	message_copy_t copy = { .count = 0 };
+
+	if (inbox != NULL)
+		(void)copy_head(&inbox->mailbox, &copy);
+	return (copy);
+}
+
+static void
+print_receive(const smlm_peers_t *peers, uint32_t slot,
+    const message_copy_t *message)
+{
+	print_actor(peers, slot);
+	fputs("receive ", stdout);
+	print_message(message);
+}
+
 smlm_receipt_t
 recorded_receive(const smlm_peers_t *peers, uint32_t slot,
     smlm_objects_t *objects, smlm_receive_space_t space, uint32_t descriptor,
     uint32_t *to)
 {
-	const smlm_inbox_t *inbox = peers == NULL ? NULL :
-	    peers->slots[slot].inbox;
-	message_copy_t copy = { .count = 0 };
+	const message_copy_t copy = waiting_message(peers, slot);
 	smlm_receipt_t receipt;
 
-	if (inbox != NULL)
-		(void)copy_head(&inbox->mailbox, &copy);
 	receipt = smlm_peers_receive(peers, slot, objects, space, descriptor,
 	    to);
-	if (receipt == SMLM_RECEIPT_TAKEN) {
+	if (receipt == SMLM_RECEIPT_TAKEN)
+		print_receive(peers, slot, &copy);
+	return (receipt);
+}
+
+smlm_receipt_t
+recorded_receive_by(const smlm_peers_t *peers, uint32_t slot,
+    smlm_objects_t *objects, uint32_t descriptor, uint32_t *at)
+{
+	const message_copy_t copy = waiting_message(peers, slot);
+	smlm_receipt_t receipt;
+
+	receipt = smlm_peers_receive_by(peers, slot, objects, descriptor, at);
+	if (receipt == SMLM_RECEIPT_TAKEN)
+		print_receive(peers, slot, &copy);
+	else if (receipt == SMLM_RECEIPT_TIMED_OUT) {
 		print_actor(peers, slot);
-		fputs("receive ", stdout);
-		print_message(&copy);
+		puts("gave_up");
 	}
 	return (receipt);
+}
+
+uint64_t
+recorded_instant(const smlm_peers_t *peers, uint32_t slot, uint64_t us)
+{
+	const uint64_t instant = smlm_peers_instant(peers, us);
+
+	/* A process that is alone has no clock. */
+	if (peers != NULL) {
+		print_actor(peers, slot);
+		printf("instant %" PRIu64 "\n", instant);
+	}
+	return (instant);
 }
 
 void

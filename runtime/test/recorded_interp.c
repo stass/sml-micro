@@ -15,5 +15,12 @@
 #define	smlm_peers_whereis	recorded_whereis
 #define	smlm_peers_send		recorded_send
 #define	smlm_peers_receive	recorded_receive
+#define	smlm_peers_receive_by	recorded_receive_by
+/*
+ * Stands in the scope of the step, for the number of the process's slot, which
+ * the peers do not hold.
+ */
+#define	smlm_peers_instant(peers, us)					\
+	recorded_instant((peers), r->call->process->slot, (us))
 
 #include "interp.c"

@@ -1134,7 +1134,7 @@ smlm_app_runner(app_runner_collects smlmicro_collects
     SMLM_DISPATCH_IS_SWITCH SMLM_STRESS_COLLECT)
 foreach(seed IN ITEMS PEERS_SEED_OUTCOMES_EXCHANGED PEERS_SEED_NO_WAKE
     PEERS_SEED_ORIGIN_OVER_MESSAGE CODEC_SEED_FIELDS_EXCHANGED
-    MAILBOX_SEED_EXACT_REFUSED)
+    MAILBOX_SEED_EXACT_REFUSED PEERS_SEED_OUTCOME_UNWRITTEN)
 	string(TOLOWER ${seed} seed_name)
 	string(REGEX REPLACE "^.*_seed_" "" seed_name ${seed_name})
 	smlm_runtime_archive(smlmicro_app_${seed_name} SMLM_DISPATCH_IS_SWITCH

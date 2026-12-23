@@ -456,6 +456,14 @@ let placement (state : state) (constructor : Core_ir.constructor) =
   Layout.placement (Mono.layout state.mono) constructor.datatype
     constructor.index
 
+(* Whether a value of [datatype] has its constructor's number in its own slots,
+   before the payload. *)
+let numbered_in_slots (state : state) datatype =
+  match Layout.representation (Mono.layout state.mono) datatype with
+  | Enumeration -> true
+  | Flat { tagged; payload = _ } -> tagged
+  | Nullable _ | Boxed _ -> false
+
 (* The image singleton of [constructor], an object of its datatype for
    which the constructor alone stands: its payload has no word, so the one
    value of its payload's types is never spelled out, however deep those
@@ -1818,6 +1826,10 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       (* As for [New_array_in], the region argument has no leaves. *)
       lower_receive ~name cx builder exp result primitive ~arg_ty
         (Core_ir.in_region cx.state.authority (innermost cx exp.span))
+  | Receive_by, [ deadline ] ->
+      lower_receive_by ~name cx builder exp result primitive ~arg_ty deadline
+  | Instant_after, [ duration ] ->
+      compute builder (Core_ir.instant_after cx.state.authority ~duration)
   | Own_address, [] -> compute builder (Core_ir.own_address cx.state.authority)
   | Service_address, [ service ] ->
       compute builder (Core_ir.service_address cx.state.authority ~service)
@@ -1916,7 +1928,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Element_write | Object_length | New_zeroed_array | New_zeroed_array_in | Freeze
       | View_length _ | View_read _ | View_slice _ | Bit_read | Append_views
       | Bytes_limit | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _
-      | Bytes_seal | Bytes_seal_in | Receive | Receive_in | Own_address | Service_address
+      | Bytes_seal | Bytes_seal_in | Receive | Receive_in | Receive_by
+      | Instant_after | Own_address | Service_address
       | Service_number _ | Not_compiled ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
@@ -1948,6 +1961,51 @@ and lower_receive ~name cx builder (exp : Typed_tree.exp) result primitive ~arg_
       computation = Core_ir.receive cx.state.authority ~placement ~message;
       span = exp.span };
   operands received
+
+(* A receive that gives up at [deadline]: the option of its message, whose leaves
+   are [result].  Its step writes the constructor's number and then the message,
+   which is the option itself where that lies in slots with its number.  An
+   option that is one reference is made from the message, on the arm that the
+   code goes on to, where its object can lie in the room reserved before the
+   receive. *)
+and lower_receive_by ~name cx builder (exp : Typed_tree.exp) result primitive ~arg_ty deadline =
+  let span = exp.span in
+  let message = message_of cx exp primitive ~arg_ty in
+  let received given leaves =
+    let defined = List.map (fresh cx name span) leaves in
+    let origin = List.map (fresh cx "origin" span) Core_ir.origin_leaves in
+    emit builder
+      { Core_ir.defined = defined @ origin;
+        computation = Core_ir.receive_by cx.state.authority ~deadline ~message ~given;
+        span };
+    operands defined
+  in
+  let some = constructor_at cx span exp.ty Constructor.some in
+  let none = constructor_at cx span exp.ty Constructor.none in
+  match numbered_in_slots cx.state some.datatype with
+  | true -> received Whole_option result
+  | false -> (
+      match received Beside_message (Core_type.Integer U32 :: message.leaves) with
+      | [] -> Internal_error.at span "a receive that says nothing of an arrival"
+      | arrived :: payload ->
+          let nothing_came =
+            define cx builder "timedOut" span [ Bool ]
+              (Operation
+                 { operation = Equality Equal_to; at = Integer U32; left = arrived;
+                   right = integer_constant U32 Exact.zero })
+          in
+          let rule pattern body : Core_ir.rule =
+            { guard = None; patterns = [ pattern ]; body = block body }
+          in
+          define cx builder name span result
+            (Match
+               { subjects = nothing_came;
+                 rules =
+                   [ rule (Pat_constant (Bool true)) (fun _ ->
+                         [ Constant (nullary_construction cx.state span none) ]);
+                     rule Pat_wildcard (fun builder ->
+                         construction ~name ~placed:(Core_ir.heap cx.state.authority) cx builder
+                           span result some payload) ] }))
 
 (* The [result] of a send, of type [exp.ty], from the number of its [outcome]. *)
 and send_result ~name cx builder (exp : Typed_tree.exp) result outcome =

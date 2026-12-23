@@ -1,0 +1,14 @@
+item(id: :receive_by_option_unmade, title: "A receive with a deadline makes an option that the program only takes apart", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    `case Process.receiveBy (self, t) of SOME m => ... | NONE => ...` where the option is a reference:
+    the compiled code tests the step's first word, makes the option and tests it again. For a message
+    of one reference that is a move, a constant and a second test; for one of more than three slots it
+    is also an object of the message's words and a header, and loads that read it back. An option that
+    lies in slots with its number costs none of this.
+  """).
+  idea(name: :match_of_match, claim: "Joining the match on the option to the arms that make it removes the object and the second test; counted in steps and allocated words of runtime/test/apps/deadlines.sml",
+       verdict: :untested, evidence: "").
+  idea(name: :nullable_from_span, claim: "For an option that is the message's reference, the step's second word is the option itself, null where none came, so no test makes it; counted in steps per receive of an int vector",
+       verdict: :untested, evidence: "").
+}

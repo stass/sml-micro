@@ -49,6 +49,8 @@ type form =
   | Send
   | Receive
   | Receive_in
+  | Receive_by
+  | Instant_after
   | Own_address
   | Service_address
   | Service_number of { class_name : string }
@@ -154,8 +156,9 @@ let form : Primitive.t -> form = function
   | Named Process_receive_in -> Receive_in
   | Named Process_self -> Own_address
   | Named Service_whereis -> Service_address
-  | Named (Time_due | Process_receive_by | Process_send_after | Process_send_every | Process_cancel)
-    ->
+  | Named Process_receive_by -> Receive_by
+  | Named Time_due -> Instant_after
+  | Named (Process_send_after | Process_send_every | Process_cancel) ->
       Not_compiled
   | Service { class_name } -> Service_number { class_name }
   | Named Bytes_limit -> Bytes_limit

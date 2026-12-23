@@ -1770,6 +1770,52 @@ let added_constant_across_a_call () =
          fun main () = let val a = Array.array (16, 1) in deep (8, 9, a) end\n" );
     ]
 
+(* The results of a receive with a deadline are the words its step writes: an
+   option that is one reference has no word for whether a message came, so it is
+   made after the receive and never is its result. *)
+let receive_span () =
+  let layout, _ =
+    compiled_exn
+      "datatype word = Said of int * int | Counted of int ref\n\
+       datatype 'a found = Nothing | Found of 'a\n\
+       fun main () = (Found (Said (1, 2)), Found 3)"
+  in
+  let names, authority = Core_name.program_names () in
+  let span = Span.of_lexing (Lexing.dummy_pos, Lexing.dummy_pos) in
+  let var leaf = Core_name.var names "x" leaf span in
+  let place = Place.v span ~written_in:(Core_name.func names "f" span) ~entered_at:None in
+  let options =
+    List.filter_map
+      (fun ({ declared; constructors; exempt = _ } : Core_ir.datatype_declaration) ->
+        match constructors with
+        | [ { payload_types = []; _ }; { payload_types = _ :: _ as leaves; _ } ] ->
+            Some (declared, leaves)
+        | _ -> None)
+      (Layout.declarations layout)
+  in
+  let fills given (option, leaves) =
+    let defined =
+      match (given : Core_ir.given) with
+      | Whole_option -> [ Core_type.Datatype option ]
+      | Beside_message -> Core_type.Integer U32 :: leaves
+    in
+    let message : Core_ir.message = { descriptor = 0; leaves; words = 0 } in
+    let deadline = Core_ir.Var (var (Core_type.Integer U64)) in
+    Select.results_fill_span layout
+      { defined = List.map var (defined @ Core_ir.origin_leaves);
+        operation = Compute (Core_ir.receive_by authority ~deadline ~message ~given);
+        place }
+  in
+  let in_slots, references =
+    List.partition (fun (option, _) -> Layout.count layout [ Core_type.Datatype option ] > 1) options
+  in
+  let all name expected given options =
+    Alcotest.(check (list bool)) name [ expected ] (List.map (fills given) options)
+  in
+  all "an option in slots" true Whole_option in_slots;
+  all "an option that is a reference" false Whole_option references;
+  all "a message beside its arrival" true Beside_message references
+
 let () =
   Alcotest.run "slots"
     [
@@ -1823,6 +1869,7 @@ let () =
           Alcotest.test_case "a constant added in place" `Quick constant_added_in_place;
           Alcotest.test_case "a constant's sum across a call" `Quick added_constant_across_a_call;
           Alcotest.test_case "many calls refused in linear work" `Quick refusal_is_linear;
+          Alcotest.test_case "the results of a receive with a deadline" `Quick receive_span;
         ] );
       ( "check",
         List.map

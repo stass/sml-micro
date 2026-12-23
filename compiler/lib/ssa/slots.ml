@@ -155,13 +155,14 @@ let reference_offsets layout var =
        (Layout.words layout (Core_name.var_type var)))
 
 (* The words an instruction writes from its result's first slot: the result's
-   own, or the words of its selection's parts placed there when more (a
-   comparison of two 64-bit values writes two). *)
-let written_width layout (selection : Select.selection) result =
+   own, or, where it is all that is [defined], the words of its selection's
+   parts placed there when more (a comparison of two 64-bit values writes
+   two).  The parts of several results lie within the run of them all. *)
+let written_width layout (selection : Select.selection) ~defined result =
   let own = width layout result in
-  match selection with
-  | Selected selection -> max own (Select.placed selection)
-  | By_convention -> own
+  match (selection, defined) with
+  | Selected selection, [ _ ] -> max own (Select.placed selection)
+  | Selected _, ([] | _ :: _ :: _) | By_convention, _ -> own
 
 (* Words of values and operands *)
 
@@ -561,18 +562,24 @@ let form cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_afte
       if exchanged cx instruction selection ~live_after then Exchanged else Chosen
 
 (* Results that one step writes together, the leaves of an element read,
-   take one run of slots in leaf order, which avoids [avoid]. *)
-let place_run cx ~avoid defined =
+   take one run of slots in leaf order, which avoids [avoid]: from [shared]'s
+   first slot where it fits there, and otherwise clear of its words. *)
+let place_run cx ~avoid ~shared defined =
   let widths = List.map (width cx.layout) defined in
   let total = List.fold_left ( + ) 0 widths in
+  let fit = fits ~avoid ~shared ~width:total in
+  let first =
+    match shared with
+    | Some (first, _) when fit first -> first
+    | Some _ | None -> lowest fit total
+  in
   if total > 0 then
     ignore
       (List.fold_left2
          (fun at var width ->
            if width > 0 then pin cx var at;
            at + width)
-         (lowest (fits ~avoid ~shared:None ~width:total) total)
-         defined widths)
+         first defined widths)
 
 (* A result avoids what is live after its instruction and every operand
    but a shared first one; several results are one run. *)
@@ -606,7 +613,7 @@ let place_results cx label (instruction : Ssa_ir.instruction) selection ~scratch
      result kept in a high slot raises the record of a call it lives across,
      so one that itself lives across a call then takes the lowest place of
      all, which is no higher than that slot. *)
-  let written = written_width cx.layout (Selected selection) in
+  let written = written_width cx.layout (Selected selection) ~defined:instruction.defined in
   let preferred result =
     match (instruction.operation, shared_slot, selection.Select.parts) with
     | Load_field _, _ :: _, _ ->
@@ -627,7 +634,7 @@ let place_results cx label (instruction : Ssa_ir.instruction) selection ~scratch
             ~preferred:(preferred result)
             ~written:(written result) result)
         instruction.defined
-  | _ :: _ :: _ -> place_run cx ~avoid instruction.defined
+  | _ :: _ :: _ -> place_run cx ~avoid ~shared instruction.defined
 
 (* The words [written] from [var]'s first slot. *)
 let written_words cx var written =
@@ -640,7 +647,8 @@ let result_words cx (instruction : Ssa_ir.instruction) selection =
   List.fold_left
     (fun written result ->
       Int_set.union written
-        (written_words cx result (written_width cx.layout (Selected selection) result)))
+        (written_words cx result
+           (written_width cx.layout (Selected selection) ~defined:instruction.defined result)))
     Int_set.empty instruction.defined
 
 (* The words of [operand], each with where a move reads it. *)
@@ -741,8 +749,8 @@ let place_operands cx label (instruction : Ssa_ir.instruction) (selection : Sele
     | Some _ | None -> apart
   else apart
 
-(* A selected computation's moves: its parts placed at its result's place
-   (the two-address copy, or the load of a constant, which replaces it;
+(* A selected computation's moves: its parts placed from its first result's
+   place on (the two-address copy, or the load of a constant, which replaces it;
    a constructor's tag, payload and unused words) and its scratch
    operands in the run [scratch], each word that is not there already
    loaded or copied; run as one simultaneous placement
@@ -758,10 +766,14 @@ let compute cx label (instruction : Ssa_ir.instruction) ~form (selection : Selec
   let result =
     match instruction.defined with
     | [ result ] -> Some result
-    | ([] | _ :: _ :: _) when Select.placed selection = 0 -> None
+    | result :: _ :: _
+      when Select.placed selection
+           <= Layout.count cx.layout (List.map Core_name.var_type instruction.defined) ->
+        Some result
+    | [] when Select.placed selection = 0 -> None
     | [] | _ :: _ :: _ ->
         Internal_error.at span
-          "a selected computation places parts at a result's place and defines other than one leaf"
+          "a selected computation places more words than its results have"
   in
   let across = Var_set.diff live_after (Var_set.of_list instruction.defined) in
   let preserve =

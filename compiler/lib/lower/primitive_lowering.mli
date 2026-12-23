@@ -116,6 +116,8 @@ type form =
   | Receive_in
       (** one receive in the innermost region, the one its region argument
           names *)
+  | Receive_by  (** one receive in the heap that gives up at an instant *)
+  | Instant_after  (** the instant a count of microseconds after the clock *)
   | Own_address  (** the address of the process *)
   | Service_address  (** the option of the address of a service's process *)
   | Service_number of { class_name : string }

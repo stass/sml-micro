@@ -33,5 +33,9 @@ val ping_pong : t
 (** The programs written for one act or outcome each. *)
 val written : t list
 
+(** The programs that read the clock: a deadline against an answer in every order,
+    an option of each layout taken by a deadline, and the arithmetic of time. *)
+val timed : t list
+
 (** The messages of each kind of type. *)
 val kinds : t list

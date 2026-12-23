@@ -327,6 +327,14 @@ let leaf_text cx (computation : Core_ir.computation) =
         (List.map (operand_text cx) value)
   | Message_step (Receive { placement; message }) ->
       placed (Printf.sprintf "receive by descriptor %d" message.descriptor) placement
+  | Message_step (Receive_by { deadline; message; given }) ->
+      applied
+        (Printf.sprintf "receive %sby descriptor %d until"
+           (match given with Whole_option -> "" | Beside_message -> "beside its arrival ")
+           message.descriptor)
+        [ operand_text cx deadline ]
+  | Message_step (Instant_after duration) ->
+      applied "instant after" [ operand_text cx duration ]
   | Message_step Own_address -> "own address"
   | Message_step (Service_address service) -> "address of service " ^ operand_text cx service
   | Match _ -> "match"

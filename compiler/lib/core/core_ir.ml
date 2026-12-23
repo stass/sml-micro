@@ -118,9 +118,13 @@ type build_step =
 type message = { descriptor : int; leaves : Core_type.leaf list; words : int }
 type destination = To_process of { slot : operand; generation : operand } | To_service of operand
 
+type given = Whole_option | Beside_message
+
 type message_step =
   | Send of { destination : destination; message : message; value : operand list }
   | Receive of { placement : placement; message : message }
+  | Receive_by of { deadline : operand; message : message; given : given }
+  | Instant_after of operand
   | Own_address
   | Service_address of operand
 
@@ -311,6 +315,10 @@ let send (_ : Core_name.authority) ~destination ~message ~value =
 let receive (_ : Core_name.authority) ~placement ~message =
   Message_step (Receive { placement; message })
 
+let receive_by (_ : Core_name.authority) ~deadline ~message ~given =
+  Message_step (Receive_by { deadline; message; given })
+
+let instant_after (_ : Core_name.authority) ~duration = Message_step (Instant_after duration)
 let own_address (_ : Core_name.authority) = Message_step Own_address
 let service_address (_ : Core_name.authority) ~service = Message_step (Service_address service)
 let address_leaves : Core_type.leaf list = [ Integer U32; Integer U32 ]
@@ -324,6 +332,8 @@ let message_step_operands = function
   | Send { destination = To_service service; message = _; value } -> service :: value
   | Receive { placement = _; message = _ } | Own_address -> []
   | Service_address service -> [ service ]
+  | Receive_by { deadline; message = _; given = _ } -> [ deadline ]
+  | Instant_after duration -> [ duration ]
 
 let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
 
@@ -577,7 +587,10 @@ let map_operands f computation =
             in
             Send { destination; message; value = fs value }
         | (Receive _ | Own_address) as step -> step
-        | Service_address service -> Service_address (f service))
+        | Service_address service -> Service_address (f service)
+        | Receive_by { deadline; message; given } ->
+            Receive_by { deadline = f deadline; message; given }
+        | Instant_after duration -> Instant_after (f duration))
   | Match { subjects; rules } ->
       let subjects = fs subjects in
       let rule { patterns; guard; body } =
@@ -622,7 +635,7 @@ let rec renamed_in ~from ~into block =
     | Message_step (Receive { placement = p; message }) ->
         Message_step (Receive { placement = placement p; message })
     | ( Build_step (Copy _ | Put _)
-      | Message_step (Send _ | Own_address | Service_address _) ) as computation ->
+      | Message_step (Send _ | Receive_by _ | Instant_after _ | Own_address | Service_address _) ) as computation ->
         computation
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
     | Freeze _ | Read_element _ | Write_element _ | Length _

@@ -862,10 +862,45 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
         steps = [ at_result opcode (Immediate 0) ];
         message = Some { descriptor = message.descriptor; taken };
       }
+  | Receive_by { deadline; message; given = _ } ->
+      (* The deadline and the token stand where the step writes what it gives.
+         No reply target closes with the wait, which the token 0 says. *)
+      let no_token : Core_ir.operand = Constant (Integer { integer = U32; value = Exact.zero }) in
+      { nothing with
+        parts = [ whole layout deadline; whole layout no_token ];
+        steps = [ at_result Isa_types.Opcode_recvby (Immediate 0) ];
+        message = Some { descriptor = message.descriptor; taken = message.words };
+      }
+  | Instant_after duration ->
+      let duration = second scratch Opcode_due duration 0 in
+      { nothing with scratch = loaded scratch; steps = [ at_result Opcode_due duration ] }
   | Own_address -> { nothing with steps = [ at_result Opcode_self (Immediate 0) ] }
   | Service_address service ->
       let service = second scratch Opcode_whereis service 0 in
       { nothing with scratch = loaded scratch; steps = [ at_result Opcode_whereis service ] }
+
+(* The message of a receive with a deadline. *)
+let awaited : Ssa_ir.operation -> Core_ir.message option = function
+  | Compute (Message_step (Receive_by { message; deadline = _; given = _ })) -> Some message
+  | Compute
+      ( Message_step (Send _ | Receive _ | Instant_after _ | Own_address | Service_address _)
+      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+      | Call_with_environment _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
+      | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
+      | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
+      | Build_step _ | Fn _ | Match _ | Decide _ | Region_block _ )
+  | Load_field _ | Enter_region _ | Leave_region _ ->
+      None
+
+let gives_up operation = Option.is_some (awaited operation)
+
+let results_fill_span layout (instruction : Ssa_ir.instruction) =
+  match awaited instruction.operation with
+  | None -> true
+  | Some { leaves; descriptor = _; words = _ } ->
+      let arrival = 1 in
+      Layout.count layout (List.map Core_name.var_type instruction.defined)
+      = arrival + Layout.count layout leaves + Isa.origin_words
 
 let leaf ~exchanged layout (computation : Core_ir.computation) =
   let scratch = { layout; exchanged; loaded = []; words = 0 } in

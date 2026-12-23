@@ -6,7 +6,7 @@
 
 /*
  * What the processes of an app do that another process can tell: each send,
- * receive, look-up of a service and end, in the order the engine took them,
+ * receive, wait given up, instant, look-up of a service and end, in the order the engine took them,
  * one line each on the standard output (app_runner.c states the lines).
  *
  * The functions stand between the steps and the processes' peers: each does
@@ -36,6 +36,13 @@ void		recorded_whereis(const smlm_peers_t *peers, uint32_t service,
 [[nodiscard]] smlm_receipt_t	recorded_receive(const smlm_peers_t *peers,
     uint32_t slot, smlm_objects_t *objects, smlm_receive_space_t space,
     uint32_t descriptor, uint32_t *to);
+
+[[nodiscard]] smlm_receipt_t	recorded_receive_by(const smlm_peers_t *peers,
+    uint32_t slot, smlm_objects_t *objects, uint32_t descriptor, uint32_t *at);
+
+/* The instant that the process of the slot numbered slot makes. */
+uint64_t	recorded_instant(const smlm_peers_t *peers, uint32_t slot,
+    uint64_t us);
 
 /* Ends the process of the slot numbered slot. */
 void		recorded_end(uint32_t slot, smlm_process_slot_t *s,

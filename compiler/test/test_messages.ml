@@ -48,6 +48,47 @@ let holds_function place =
      function"
     place
 
+(* ---- The room of a receive with a deadline ---- *)
+
+(* The opcodes of [text]'s listing that reserve, take or receive, in order. *)
+let allocating text =
+  let manifest =
+    match
+      Manifest.read
+        "[app]\nmax_message_bytes = 64\n[[process]]\nname = \"one\"\nentry = \"main\"\nstart = 1\n\
+         stack_bytes = 1024\nheap_space_bytes = 2048\nscratch_bytes = 1024\nmailbox_bytes = 128\n\
+         on_fault = \"stop\"\n"
+    with
+    | Ok manifest -> manifest
+    | Error text -> Alcotest.fail text
+  in
+  match Driver.app Driver.chosen ~manifest ~path:"m.sml" text with
+  | Error _ -> Alcotest.fail "the program was not built"
+  | Ok built -> (
+      match Driver.listing built with
+      | Error _ -> Alcotest.fail "the program has no listing"
+      | Ok listing ->
+          let words line = List.filter (( <> ) "") (String.split_on_char ' ' line) in
+          List.filter
+            (fun word -> List.mem word [ "RESERVE"; "ALLOC"; "RECVBY" ])
+            (List.concat_map words (String.split_on_char '\n' listing)))
+
+(* An option that is an object of its own is made of the message with no RESERVE
+   between, unless the message has no object and so no RESERVE before it. *)
+let option_reserved () =
+  let of_type ty =
+    allocating
+      (Printf.sprintf
+         "fun main ((), self : (%s) Process.mailbox) =\n\
+          case Process.receiveBy (self, Time.deadline (Time.fromSeconds 1)) of\n\
+          SOME m => ignore (Process.send (Process.self self, m)) | NONE => ()\n"
+         ty)
+  in
+  let check name expected ty = Alcotest.(check (list string)) name expected (of_type ty) in
+  check "a message of objects" [ "RESERVE"; "RECVBY"; "ALLOC" ] "int * int * int vector * int";
+  check "a message of none" [ "RECVBY"; "RESERVE"; "ALLOC" ] "int * int * int * int";
+  check "an option in slots" [ "RESERVE"; "RECVBY" ] "string"
+
 (* ---- Time and timers ---- *)
 
 let box = "fun box () : int Process.mailbox = General.unreachable ()\nfun main () = "
@@ -57,16 +98,11 @@ let timers =
   [
     accepted "durations, which need no clock"
       "val limit = Time.fromSeconds 5\nfun main () = (limit, Time.fromMilliseconds 1)";
-    refused "a deadline" "Time.deadline (Time.fromSeconds 1)"
-      "basis/process.sml:75:29: reading the clock (`Time.deadline`, `Time.reached`) is \
-       not compiled yet; instantiation path: main.0 -> deadline.1 (used at m.sml:4:15)";
-    refused "an instant that has come" "fn t => Time.reached t"
-      "basis/process.sml:75:29: reading the clock (`Time.deadline`, `Time.reached`) is \
-       not compiled yet; instantiation path: main.0 -> reached.1 (used at m.sml:4:23) \
-       -> deadline.3 (used at basis/process.sml:108:19)";
-    refused "a receive with a deadline" "fn t => Process.receiveBy (box (), t)"
-      "basis/process.sml:87:7: `Process.receiveBy` is not compiled yet; instantiation \
-       path: main.0 -> receiveBy.1 (used at m.sml:4:23)";
+    accepted "a deadline" (box ^ "Time.deadline (Time.fromSeconds 1)\n");
+    accepted "an instant that has come" (box ^ "fn t => Time.reached t\n");
+    accepted "a receive with a deadline"
+      (box ^ "ignore (Process.receiveBy (box (), Time.deadline (Time.fromSeconds 1)))\n");
+    accepted "a receive with a deadline, not applied" (box ^ "fn t => Process.receiveBy (box (), t)\n");
     refused "a timer" "Process.sendAfter (box (), Time.fromSeconds 1, 1)"
       "basis/process.sml:89:7: `Process.sendAfter` is not compiled yet; instantiation \
        path: main.0 -> sendAfter.1 (used at m.sml:4:15)";
@@ -804,6 +840,9 @@ let () =
             Alcotest.test_case "asked at each instance" `Quick asked;
             Alcotest.test_case "the limit" `Quick limit;
           ] );
+      ( "with a deadline",
+        [ Alcotest.test_case "the option's object is reserved before the wait" `Quick
+            option_reserved ] );
       ( "without a message",
         [ Alcotest.test_case "compiled" `Quick addresses_alone ] );
     ]

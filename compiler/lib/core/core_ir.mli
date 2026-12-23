@@ -272,6 +272,17 @@ type message = { descriptor : int; leaves : Core_type.leaf list; words : int }
     the service of this number has when the step runs. *)
 type destination = To_process of { slot : operand; generation : operand } | To_service of operand
 
+(** What a receive with a deadline defines before the origin. *)
+type given =
+  | Whole_option
+      (** the option of the message, a datatype whose constructors are one of no
+          argument and then one of the message's leaves, and whose number lies
+          in a word before them *)
+  | Beside_message
+      (** a [u32] that is 1 where a message came and 0 where none did, and then
+          the message's leaves, which hold no value of their types in the
+          second case *)
+
 (** A step on the mailboxes and the addresses of the app's processes.  Each acts
     on state of the engine, so none is dropped, made twice or moved over
     another. *)
@@ -286,6 +297,13 @@ type message_step = private
           [origin_leaves]; it waits while the mailbox is empty, and faults
           with RegionLimit or HeapLimit where its placement has no room for
           [words] *)
+  | Receive_by of { deadline : operand; message : message; given : given }
+      (** [Receive] into the heap that gives up where the mailbox is empty once
+          the instant [deadline], a [u64], has come; it defines what [given]
+          says and then [origin_leaves] *)
+  | Instant_after of operand
+      (** reads the clock and defines the instant, a [u64], this many
+          microseconds, a [u64], later *)
   | Own_address  (** defines the address of the process, [address_leaves] *)
   | Service_address of operand
       (** defines the option of the address of the process that the service of
@@ -803,6 +821,10 @@ val send :
   Core_name.authority -> destination:destination -> message:message -> value:operand list -> computation
 
 val receive : Core_name.authority -> placement:placement -> message:message -> computation
+val receive_by :
+  Core_name.authority -> deadline:operand -> message:message -> given:given -> computation
+
+val instant_after : Core_name.authority -> duration:operand -> computation
 val own_address : Core_name.authority -> computation
 val service_address : Core_name.authority -> service:operand -> computation
 
