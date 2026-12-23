@@ -143,7 +143,7 @@ each test's comment names its seed).
   args FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY [COUNTS], section files as smlmc writes them;
   every run also counts instructions started per PC, must equal the first run's (else
   `disagree: ... instructions started at pc`); COUNTS = file of `PC COUNT` lines of the first run;
-  builds of each program beside the choice: ten off switches alone, `kept` (as
+  builds of each program beside the choice: eleven off switches alone, `kept` (as
   written, every call kept), `many_copies` (copies at the `generous` figures, code
   within `Program_gen.figures`) and one of seven of
   `others_of` (among them `sequences`: neither family), by the text's
@@ -1313,6 +1313,7 @@ each test's comment names its seed).
   edges the code takes (`Liveness.of_blocks`, as root maps); mixing them
   puts a load inside a region or past a call; its test = `test_load_sinking`;
   `Ssa_pipeline.compiled` defaults to `Keep_loads`, the driver to `Sink`),
+  `Loops` (natural loops from `Dominators`: header + `holds`, a loop inside another in both; test `test_loops`),
   `Liveness` (shared by `Slots` + `Load_sinking`; `Slots_check` has its own),
   `Ssa_operands` (reads of a terminator, substitution of operands). Tests:
   `test/test_ssa.ml` (hand-built
@@ -1658,7 +1659,7 @@ each test's comment names its seed).
   `FAULT n`, n = `(Isa.fault_info f).number`) or a refusal
   (`Branch_out_of_reach`: delta past
   16 bits, no long form; `Code_too_large`; `Too_many_functions`, checked
-  before any ID is encoded). Review residuals: tracker `emit_review_residuals`. Block order `Emit.block_order` (`Chained`: from the entry, each block followed by the one its code goes on to (`goes_on_to`: jump target, known case, branch zero case, compare default; none for a compare w/o default) while unplaced, so a bool branch = one JNZ falling into its zero case; off switch `Ssa_order`; counting test `block_order_counts_hold`); jump to
+  before any ID is encoded). Review residuals: tracker `emit_review_residuals`. Block order `Emit.block_order` (`Tests_last` = the choice: `Chained` + `into_tests_last`: a loop header that leaves its loop by falling (`goes_on_to` outside `Loops.holds`) is gone on to only from inside the loop, so it lands after the loop, entered by a JMP; never block 0; counting test `loop_test_counts_hold`, programs `Loop_programs`; `Chained`: from the entry, each block followed by the one its code goes on to (`goes_on_to`: jump target, known case, branch zero case, compare default; none for a compare w/o default) while unplaced, so a bool branch = one JNZ falling into its zero case; off switch `Ssa_order`; counting test `block_order_counts_hold`); jump to
   the block written next elided; a branched constructor case that moves payload words
   goes through a stub after the blocks; a compare switch w/o default
   doesn't compare its last case; jumps through a jump-only block (a match
@@ -4184,7 +4185,8 @@ Run from repo root.
   counts, interleaved timing);
   `records:measurements/2026-12-20-loop-rotation-mac/backjumps.rb` lists
   each executed backward JMP w/ the test it jumps to + that test's JNZ
-  polarity. Traps: under `Chained` every executed JMP on the five
+  polarity. Traps: under `Chained` (the default `Tests_last` enters a loop
+  by a forward JMP) every executed JMP on the five
   benchmarks is backward, but not every one is a loop back edge (a
   payload stub jumps back too); no JZ, so a loop whose top test exits on
   nonzero cannot be rotated w/o an extra instruction.

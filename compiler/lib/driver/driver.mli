@@ -29,8 +29,8 @@ type t
 (** The compiler's optional optimizations, each with its off switch,
     which the differential test also runs: [search] is how a switch that
     compares decides ([Search_tree], or its off switch [Compare_chain]),
-    [order] how a function's blocks are laid out ([Chained], or its off
-    switch [Ssa_order]),
+    [order] how a function's blocks are laid out ([Tests_last], or its off
+    switches [Chained] and [Ssa_order]),
     [merging] whether functions with equal keys are one function
     ([Merge_equal], or its off switch [Emit_every]), and [arity] whether
     a full application of a function that only builds a closure calls a
@@ -87,7 +87,7 @@ type options = {
   calls : Inlining.switch;
 }
 
-(** The compiler's choice of each option: [Search_tree], [Chained],
+(** The compiler's choice of each option: [Search_tree], [Tests_last],
     [Merge_equal], [Raise], [All], [Fold], [Sink], [Coalesce], [Shared],
     [Give_code] at [Mono.chosen_figures], [Compare_and_branch],
     [Add_constant] and [Copy_calls] at [Inlining.chosen_figures]. *)

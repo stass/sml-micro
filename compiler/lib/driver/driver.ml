@@ -79,7 +79,7 @@ type options = {
 let chosen =
   {
     search = Search_tree;
-    order = Chained;
+    order = Tests_last;
     merging = Merge_equal;
     arity = Raise;
     value_calls = All;

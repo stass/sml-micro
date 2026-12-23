@@ -61,7 +61,7 @@ let placed_constants shapes checked =
   | Error refusal -> Alcotest.fail (Constant_section.describe refusal)
 
 (* [checked] emitted with every function kept, its constants placed. *)
-let emit_every ?(search = Emit.Search_tree) ?(order = Emit.Chained) layout shapes checked =
+let emit_every ?(search = Emit.Search_tree) ?(order = Emit.Tests_last) layout shapes checked =
   Emit.program search order Emit_every layout shapes
     (placed_constants shapes checked)
     checked
@@ -171,6 +171,49 @@ let loop_in_ssa_order () =
       "ADDO r1,r0";
       "MOV r0,r2";
       "JMP -16";
+    ]
+
+(* A loop inside its function.  Its JNZ is taken while i < n, so its test follows
+   the loop, which is entered by a JMP to it: a pass is 7
+   instructions.  With each loop's test above it the same instructions stand
+   in another order, and a pass takes the JMP back besides. *)
+let inner_loop_text =
+  "fun f (n : int, a : int) = let fun go (i : int, a : int) = if i < n then \
+   go (i + 1, a + i) else a in go (0, a) end\n\
+   fun main () = f (3, 1) + f (4, 2)\n"
+
+let inner_loop_listing () =
+  check_function (emitted_exn inner_loop_text) "f"
+    [
+      "last slot 3";
+      "MOV r2,r1";
+      "LI r1,0";
+      "JMP +5";
+      "LI r3,1";
+      "ADDO r3,r1";
+      "ADDO r2,r1";
+      "MOV r1,r3";
+      "MOV r3,r1";
+      "LT r3,r0";
+      "JNZ r3,-9";
+      "RET r2,1";
+    ]
+
+let inner_loop_with_its_test_above () =
+  check_function (emitted_exn ~order:Chained inner_loop_text) "f"
+    [
+      "last slot 3";
+      "MOV r2,r1";
+      "LI r1,0";
+      "MOV r3,r1";
+      "LT r3,r0";
+      "JNZ r3,+1";
+      "RET r2,1";
+      "LI r3,1";
+      "ADDO r3,r1";
+      "ADDO r2,r1";
+      "MOV r1,r3";
+      "JMP -12";
     ]
 
 (* A branch on a negation.  [not], called once, is built as blocks of f
@@ -2249,7 +2292,7 @@ let merged_and_every text =
   let layout, shapes, checked = assigned_exn ~basis:true text in
   let constants = placed_constants shapes checked in
   let emitted merging =
-    match Emit.program Search_tree Chained merging layout shapes constants checked with
+    match Emit.program Search_tree Tests_last merging layout shapes constants checked with
     | Ok emitted -> emitted
     | Error refusal -> Alcotest.fail (Emit.describe refusal)
   in
@@ -2425,6 +2468,9 @@ let () =
           Alcotest.test_case "a loop" `Quick loop_listing;
           Alcotest.test_case "a loop by tail call" `Quick loop_as_tail_call;
           Alcotest.test_case "a loop with its blocks in SSA order" `Quick loop_in_ssa_order;
+          Alcotest.test_case "a loop inside its function" `Quick inner_loop_listing;
+          Alcotest.test_case "a loop inside its function, its test above it" `Quick
+            inner_loop_with_its_test_above;
           Alcotest.test_case "a branch on not" `Quick negated_branch_listing;
           Alcotest.test_case "a branch on >=" `Quick greater_or_equal_listing;
           Alcotest.test_case "negations under the off switch" `Quick negations_unfolded;

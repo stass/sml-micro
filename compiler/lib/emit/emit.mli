@@ -94,14 +94,19 @@ type func = {
     off switch of the search.  Both reach the same case for every subject. *)
 type switch_search = Search_tree | Compare_chain
 
-(** The order of a function's blocks in its code: each block followed,
-    where it can be, by the block its code goes on to without a branch,
-    so that a branch on a bool or a nullable reference is one [JNZ]
-    falling into its other case ([Chained], the compiler's choice), or
-    the blocks in SSA order ([Ssa_order], the off switch, which the
-    differential test also runs).  Both run the same program; only the
-    jumps differ. *)
-type block_order = Chained | Ssa_order
+(** The order of a function's blocks in its code.  [Chained]: each block
+    followed, where it can be, by the block its code goes on to without a
+    branch, so that a branch on a bool or a nullable reference is one [JNZ]
+    falling into its other case.  [Tests_last], the compiler's choice: the
+    same, but the test that leaves a loop follows a block of the loop, so
+    that a pass which ends in that block runs no jump back to the test; the
+    loop is entered by a jump to the test, one step more where it makes no
+    pass.  A loop whose test is the function's entry, or whose test falls
+    into the loop and branches out of it, stays as [Chained] writes it.
+    [Ssa_order]: the blocks in SSA order.  [Chained] and [Ssa_order] are off
+    switches, which the differential test also runs.  Every order runs the
+    same program; only the jumps differ. *)
+type block_order = Tests_last | Chained | Ssa_order
 
 (** Whether functions with equal keys are one function in the image
     ([Merge_equal], the compiler's choice), or each is emitted

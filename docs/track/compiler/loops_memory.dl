@@ -1,0 +1,9 @@
+item(id: :loops_memory, title: "The loops of a function take memory of loops times blocks", severity: :low) {
+  body(text: """
+    Loops.of_blocks (compiler/lib/ssa/loops.ml) gives each loop an array over all blocks, and
+    emission holds them at once: a function of 1,000 while loops in a row takes 88 MB against 58
+    and 0.85 s against 0.74, one of 2,000 takes 277 MB against 113 and is then refused for a branch
+    out of reach. A set of labels for each loop, or a depth for each block, would end it if a
+    program ever comes near.
+    """).
+}

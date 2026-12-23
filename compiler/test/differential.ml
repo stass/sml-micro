@@ -28,7 +28,8 @@
      program, so [Driver.program] must not compile it.
 
    Each program is compiled under each off switch too (a switch tested
-   as a chain, its blocks in SSA order, every function emitted, the
+   as a chain, its blocks in SSA order, each loop's test above the loop,
+   every function emitted, the
    arity of every function kept, every switch kept unfolded, every move
    of slot assignment kept) and run
    that way too where its code differs; that run must agree with the evaluator as the first must,
@@ -676,6 +677,9 @@ let chain_runs = ref 0
 (* The programs run again with their blocks in SSA order. *)
 let ssa_order_runs = ref 0
 
+(* The programs run again with every loop's test above the loop. *)
+let chained_runs = ref 0
+
 (* The programs run again with every function emitted, and the duplicate
    function bytes they hold: zero for each merged build, and the sum over
    the builds with merging off, what merging saves in code. *)
@@ -1126,7 +1130,8 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
       | No_verdict _ -> ());
       let first = (compiled, stops) in
       (* The off switches: the same program with every switch a chain,
-         with its blocks in SSA order, with every function emitted, with
+         with its blocks in SSA order, with each loop's test above it, with
+         every function emitted, with
          every full application of a function that builds a closure two
          calls, with every call through a value left a call through it,
          with every switch on a known constant or a negated comparison
@@ -1148,6 +1153,11 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
         again runner ty answer first
           { Driver.chosen with order = Ssa_order }
           ~text ~what:"with its blocks in SSA order" ~runs:ssa_order_runs
+      in
+      let _, chained_stop =
+        again runner ty answer first
+          { Driver.chosen with order = Chained }
+          ~text ~what:"with each loop's test above it" ~runs:chained_runs
       in
       let unmerged, unmerged_stop =
         again runner ty answer first
@@ -1210,7 +1220,7 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
       in
       (* The first other build that gave no verdict names the program's. *)
       let reasons =
-        [ chain_stop; ssa_order_stop; unmerged_stop; unraised_stop; indirect_stop;
+        [ chain_stop; ssa_order_stop; chained_stop; unmerged_stop; unraised_stop; indirect_stop;
           unfolded_stop; uncoalesced_stop; unshared_stop; unsunk_stop;
           unranged_stop ]
         @ other_stops
@@ -1247,7 +1257,7 @@ let region_programs_agreed = ref 0
 let region_program_reruns = ref 0
 
 let reruns () =
-  !chain_runs + !ssa_order_runs + !unmerged_runs + !unraised_runs
+  !chain_runs + !ssa_order_runs + !chained_runs + !unmerged_runs + !unraised_runs
   + !indirect_runs + !unfolded_runs + !uncoalesced_runs
   + !unshared_runs + !unsunk_runs + !unranged_runs + !other_runs
 
@@ -3817,6 +3827,7 @@ let build_programs_hold runner ~vectors =
   if spec = [] then failed "the builds of the bit-syntax specification" "none is read";
   let written =
     Build_programs.written_programs @ Build_programs.run_programs @ Range_programs.programs
+    @ Loop_programs.programs
   in
   let generated = Build_programs.generated_programs @ Build_programs.generated_run_programs in
   List.iter agree (written @ Build_programs.concatenations @ spec @ generated);
@@ -4581,6 +4592,47 @@ let block_order_counts_hold runner =
       chained in_ssa_order;
     exit 1)
 
+(* The counting test of a loop's test written last: how many instructions
+   fewer than with each test above its loop, which are the jumps.
+   - One loop, of 100 passes, 1 and 0: 101 jumps back against 3 jumps in.
+   - A loop in a loop, 4 passes with 0, 1, 2 and 3 inside: 6 jumps back in
+     the inner and 4 in the outer, against 4 jumps in and 1.
+   - Two jumps back to one test, 5 passes by each: 10 against 5 by the one
+     that still jumps and 1 in. *)
+let loop_test_counts_hold runner =
+  let holds (what, text, fewer) =
+    let executed order =
+      let _, started, _, _ = counted_run runner { Driver.chosen with order } ~what text in
+      List.fold_left (fun total (_, n) -> total + n) 0 started
+    in
+    let last = executed Tests_last and above = executed Chained in
+    if above - last <> fewer then (
+      Printf.eprintf
+        "differential: %s ran %d instructions with each loop's test last and %d with it above; \
+         expected %d fewer\n"
+        what last above fewer;
+      exit 1)
+  in
+  List.iter holds
+    [
+      ( "one loop",
+        "fun f (n : int, a : int) = let fun go (i : int, a : int) = if i < n then \
+         go (i + 1, a + i) else a in go (0, a) end\n\
+         fun main () = f (100, 1) + f (1, 2) + f (0, 3)\n",
+        98 );
+      ( "a loop in a loop",
+        "fun f (n : int) = let fun outer (i : int, a : int) = if i < n then \
+         let fun inner (j : int, a : int) = if j < i then inner (j + 1, a + j) \
+         else outer (i + 1, a) in inner (0, a) end else a in outer (0, 1) end\n\
+         fun main () = f 4\n",
+        5 );
+      ( "two jumps back to one test",
+        "fun f (n : int, k : int) = let fun go (i : int, a : int) = if i < n then \
+         (if i < k then go (i + 1, a + 3) else go (i + 1, a + i)) else a in go (0, 1) end\n\
+         fun main () = f (10, 5)\n",
+        4 );
+    ]
+
 (* The programs of the two families, each under neither and under each
    alone, and with functions copied: every one compiles and agrees.  With
    every call kept too, under both families and under each alone, since a
@@ -4979,18 +5031,21 @@ let run_build_counts_hold runner =
 (* The counting test of a concatenation: what ten more parts of [bytes] bytes
    add to one.  The least a part takes with no instruction that walks a list
    is, in the loop that copies, the test of the list, the loads of the
-   view's three words and of the tail, one copy, whose chunks after the
-   first show in the fuel alone, and the jump back;
+   view's three words and of the tail, and one copy, whose chunks after the
+   first show in the fuel alone;
    and in the loop that adds the lengths the test of the list, the loads of
-   the length and of the tail, the shift to bytes, the addition, the test of
-   the limit, whose constant takes two steps to load, and the jump back.  A
+   the length and of the tail, the shift to bytes, the addition, and the test of
+   the limit, whose constant takes two steps to load.  Each loop's test is
+   written last, so neither jumps back, but where the region's program calls
+   the loop of the lengths as a function of its own, whose test is its entry
+   and stays above it: one jump back more.  A
    part adds no reservation and no byte is copied twice. *)
 let concat_counts_hold runner =
   let holds_in (destination : Build_programs.destination) =
-    let reserve, other_reserve =
+    let reserve, other_reserve, steps =
       match destination with
-      | In_heap -> (Isa_types.Opcode_build, Isa_types.Opcode_buildr)
-      | In_region -> (Opcode_buildr, Opcode_build)
+      | In_heap -> (Isa_types.Opcode_build, Isa_types.Opcode_buildr, 14)
+      | In_region -> (Opcode_buildr, Opcode_build, 15)
     in
     let run ~times ~parts ~bytes =
       let compiled, started, work, _ =
@@ -5017,7 +5072,7 @@ let concat_counts_hold runner =
     let copy = (Isa.opcode_info Opcode_putv).cost in
     let holds ~bytes ~chunks =
       let expected =
-        List.map (fun n -> 10 * n) [ 0; 0; 0; 1; 16 ]
+        List.map (fun n -> 10 * n) [ 0; 0; 0; 1; steps ]
         @ [ List.nth short 5 + (10 * (chunks - 1) * copy) ]
       in
       let one = List.filteri (fun i _ -> i < 3) (once ~parts:20 ~bytes) in
@@ -6089,6 +6144,7 @@ let () =
       prerr_endline ("differential: forged views: " ^ why);
       exit 1);
   block_order_counts_hold { path = runner; work_dir };
+  loop_test_counts_hold { path = runner; work_dir };
   chain_start_counts_hold { path = runner; work_dir };
   full_frames_compile ();
   crowded_frames_compile ();
@@ -6127,6 +6183,7 @@ let () =
       print_counts no_verdict;
       Printf.printf "%d run again with every switch a chain\n" !chain_runs;
       Printf.printf "%d run again with the blocks in SSA order\n" !ssa_order_runs;
+      Printf.printf "%d run again with each loop's test above it\n" !chained_runs;
       Printf.printf "%d run again with every function emitted\n" !unmerged_runs;
       Printf.printf "%d duplicate function bytes with merging off, 0 with it on\n"
         !unmerged_duplicate_bytes;

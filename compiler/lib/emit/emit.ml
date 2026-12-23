@@ -59,7 +59,7 @@ module Func_map = Map.Make (struct
 end)
 
 type switch_search = Search_tree | Compare_chain
-type block_order = Chained | Ssa_order
+type block_order = Tests_last | Chained | Ssa_order
 
 (* A place in a function's code: the start of a block, of the stub of a
    switch edge, or of the upper half of a run of a switch's search, the
@@ -965,48 +965,80 @@ let goes_on_to cx (block : Ssa_ir.block) =
   | Tail_call_value _ | Fault _ ->
       None
 
-(* The order of a function's blocks in its code, the entry block first.
-   [Chained], the compiler's choice: each block is followed by the block
-   its code goes on to while that one is not yet placed, so the code
-   falls into it with no jump, and a branch is one JNZ to its nonzero
-   case, falling into its zero case, where SSA order often puts the
-   nonzero case next and the branch is a JNZ over a JMP.  The entry block
-   starts the first chain; each later chain starts at the next block in
-   SSA order that no block goes on to, since a chain started at a block
-   another goes on to would leave that one a jump back.  A chain reaches
-   every block another goes on to with that one, so such a block is left
-   unplaced only on a cycle of them, which the first of its blocks in SSA
-   order starts last.  [Ssa_order], the off switch: SSA order.  Either way
-   each block is written once; a target outside the function is not
-   followed, and layout reports its unplaced label. *)
+(* [successor], the block each of [blocks] goes on to, but [None] for one
+   that enters a loop whose test is written last, so that only the loop's
+   own blocks go on to that test.  Such a test is a header whose code
+   leaves the loop where no branch is taken, so what stays in the loop is
+   branched to, and which another block of the loop goes on to.  The
+   function's entry is none, since every call would run the jump to it.
+
+   The test then follows a block of the loop: from a block that goes on to
+   it, the code goes on to the test and out of the loop, and nothing goes
+   on into the loop but a jump back, so no cycle holds that block, and a
+   chain that starts at a block no other goes on to reaches it. *)
+let into_tests_last blocks successor =
+  let another_goes_back { Loops.header; holds } =
+    Seq.exists
+      (fun (block, target) -> block <> header && holds.(block) && target = Some header)
+      (Array.to_seqi successor)
+  in
+  let leaves { Loops.header; holds } =
+    Option.fold ~none:false ~some:(fun target -> not holds.(target)) successor.(header)
+  in
+  let tested_last loop = loop.Loops.header <> 0 && leaves loop && another_goes_back loop in
+  let loops = List.filter tested_last (Loops.of_blocks blocks) in
+  let enters block target { Loops.header; holds } = target = header && not holds.(block) in
+  Array.mapi
+    (fun block ->
+      Option.fold ~none:None ~some:(fun target ->
+          if List.exists (enters block target) loops then None else Some target))
+    successor
+
+(* The order of a function's blocks in its code, the entry block first and
+   each block written once.
+
+   [Chained]: each block is followed by the block its code goes on to while
+   that one is not yet placed, so the code falls into it with no jump, and
+   a branch is one JNZ to its nonzero case, falling into its zero case,
+   where SSA order often puts the nonzero case next and the branch is a JNZ
+   over a JMP.  The entry block starts the first chain; each later chain
+   starts at the next block in SSA order that no block goes on to, since a
+   chain started at a block another goes on to would leave that one a jump
+   back.  A chain reaches every block another goes on to with that one, so
+   such a block is left unplaced only on a cycle of them, which the first
+   of its blocks in SSA order starts last.
+
+   [Tests_last], the compiler's choice: the same, but a loop's test follows
+   one block of the loop (into_tests_last), and the loop is entered by a
+   JMP to the test.  A pass that ends in that block ends in the branch that
+   starts the next one; a pass that ends in another block of the loop still
+   jumps to the test.
+
+   [Ssa_order]: SSA order. *)
 let block_order cx order (blocks : Ssa_ir.block array) =
   let count = Array.length blocks in
+  let chained successor =
+    let fallen_into = Array.make count false in
+    Array.iter (Option.iter (fun target -> fallen_into.(target) <- true)) successor;
+    let placed = Array.make count false in
+    let rec chain written block =
+      if placed.(block) then written
+      else (
+        placed.(block) <- true;
+        let written = block :: written in
+        match successor.(block) with
+        | Some target -> chain written target
+        | None -> written)
+    in
+    let every = List.init count Fun.id in
+    let starts = (0 :: List.filter (fun block -> not fallen_into.(block)) every) @ every in
+    if count = 0 then [] else List.rev (List.fold_left chain [] starts)
+  in
+  let successor = Array.map (goes_on_to cx) blocks in
   match order with
   | Ssa_order -> List.init count Fun.id
-  | Chained ->
-      let goes_on_to_within block =
-        match goes_on_to cx block with
-        | Some target when target >= 0 && target < count -> Some target
-        | Some _ | None -> None
-      in
-      let successor = Array.map goes_on_to_within blocks in
-      let fallen_into = Array.make count false in
-      Array.iter (Option.iter (fun target -> fallen_into.(target) <- true)) successor;
-      let placed = Array.make count false in
-      let rec chain written block =
-        if placed.(block) then written
-        else (
-          placed.(block) <- true;
-          let written = block :: written in
-          match successor.(block) with
-          | Some target -> chain written target
-          | None -> written)
-      in
-      let every = List.init count Fun.id in
-      let starts =
-        (0 :: List.filter (fun block -> not fallen_into.(block)) every) @ every
-      in
-      if count = 0 then [] else List.rev (List.fold_left chain [] starts)
+  | Chained -> chained successor
+  | Tests_last -> chained (into_tests_last blocks successor)
 
 (* Layout *)
 

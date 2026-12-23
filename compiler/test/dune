@@ -382,6 +382,11 @@
   qcheck-alcotest))
 
 (test
+ (name test_loops)
+ (modules test_loops)
+ (libraries syntax core ssa alcotest))
+
+(test
  (name test_interval)
  (modules test_interval)
  (libraries typing core ssa exact alcotest))
@@ -442,7 +447,8 @@
 (executable
  (name differential)
  (modules differential row_programs float_programs bit_programs build_programs
-  bytes_programs string_programs text_programs range_programs)
+  bytes_programs string_programs text_programs range_programs
+  loop_programs)
  (libraries
   basis
   syntax
