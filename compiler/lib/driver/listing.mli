@@ -2,6 +2,7 @@
     program with its slots, each function's instructions with their PCs,
     code units and source chains, the placement report (each allocation
     site's destination and size, each closure site's kind, by PC), the
+    message descriptors, where there are any, the
     size report, where calls may be given copies of their callees, what that
     pass did, and, where functions may be given as code, the instances that
     makes.  Text for a reader, not an interface: no tool reads it
@@ -19,10 +20,11 @@ type choices = {
   refused : string list;
 }
 
-(** [text choices checked emitted sections] is the listing of the slot
+(** [text choices checked emitted sections ~messages] is the listing of the slot
     assignment [checked], the functions emission made of it, in their order,
-    with the duplicate function bytes, the [sections] written of those
-    functions, and last [choices].  The
+    with the duplicate function bytes, [messages], what the listing says of the
+    program's message descriptors (Message_listing), the [sections] written of
+    those functions, and last [choices].  The
     same arguments give the same text.
 
     @raise Internal_error.Stop when the emitted code does not decode, or an
@@ -33,4 +35,5 @@ val text :
   Slots_check.t ->
   Emit.program ->
   Code_sections.t ->
+  messages:string ->
   string

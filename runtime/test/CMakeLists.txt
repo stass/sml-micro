@@ -1054,6 +1054,28 @@ target_link_libraries(test_trace_text PRIVATE smlm_fuzz_trace
 target_compile_definitions(test_trace_reader PRIVATE
     "SMLM_FUZZ_TRACE_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/trace\""
     "SMLM_TRACE_BASE_HEX=\"${smlm_root}/spec/bytes/trace_base.hex\"")
+# The fuzz target of the schema section's reader (fuzz_schemas.h), for
+# test_schema_text, which runs the fixture, changed bit by bit, and the
+# committed findings through it, and for fuzz_schemas_seeds, which writes its
+# seed corpus.
+add_library(smlm_fuzz_schemas STATIC fuzz_schemas.c)
+target_include_directories(smlm_fuzz_schemas PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(smlm_fuzz_schemas PUBLIC smlm_schema_text)
+target_link_libraries(test_schema_text PRIVATE smlm_fuzz_schemas)
+target_compile_definitions(test_schema_text PRIVATE
+    "SMLM_FUZZ_SCHEMAS_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/schemas\""
+    "SMLM_SCHEMAS_EVERY_HEX=\"${smlm_root}/spec/bytes/schemas_every.hex\"")
+# smlm-inspect run as a program.
+add_test(NAME smlm_inspect_tool COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/inspect_tool.rb $<TARGET_FILE:smlm-inspect>
+    ${smlm_root}/spec/bytes/schemas_every.hex)
+add_executable(fuzz_schemas_seeds fuzz_schemas_seeds.c)
+target_include_directories(fuzz_schemas_seeds PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(fuzz_schemas_seeds PRIVATE smlmicro smlm_tables)
+target_compile_definitions(fuzz_schemas_seeds PRIVATE
+    "SMLM_SCHEMAS_EVERY_HEX=\"${smlm_root}/spec/bytes/schemas_every.hex\"")
 # The fuzz target of the runner's line reader (fuzz_run_line.h), for
 # test_run_line, which runs the fixtures and the committed findings through
 # it, and for fuzz_run_line_seeds, which writes its seed corpus.
@@ -1655,6 +1677,10 @@ if(SMLM_FUZZER)
 	target_link_libraries(fuzz_run_line PRIVATE smlm_run_lines)
 	target_link_options(fuzz_run_line PRIVATE -fsanitize=fuzzer)
 
+	add_executable(fuzz_schemas fuzz_schemas.c)
+	target_link_libraries(fuzz_schemas PRIVATE smlm_schema_text)
+	target_link_options(fuzz_schemas PRIVATE -fsanitize=fuzzer)
+
 	add_custom_target(soak
 	    COMMAND ${CMAKE_COMMAND} -E env ${sanitizer_env}
 	        ${SMLM_RUBY} ${CMAKE_CURRENT_SOURCE_DIR}/soak.rb
@@ -1663,13 +1689,14 @@ if(SMLM_FUZZER)
 	        --fuzz trace:$<TARGET_FILE:fuzz_trace>:$<TARGET_FILE:fuzz_trace_seeds>
 	        --fuzz shapes:$<TARGET_FILE:fuzz_shapes>:$<TARGET_FILE:fuzz_shapes_seeds>
 	        --fuzz run_line:$<TARGET_FILE:fuzz_run_line>:$<TARGET_FILE:fuzz_run_line_seeds>
+	        --fuzz schemas:$<TARGET_FILE:fuzz_schemas>:$<TARGET_FILE:fuzz_schemas_seeds>
 	        --schedules $<TARGET_FILE:test_schedules>
 	        --dir ${CMAKE_CURRENT_BINARY_DIR}/soak
 	    USES_TERMINAL VERBATIM)
 	add_dependencies(soak fuzz_admission fuzz_admission_seeds
 	    fuzz_container fuzz_container_seeds fuzz_trace fuzz_trace_seeds
 	    fuzz_shapes fuzz_shapes_seeds fuzz_run_line fuzz_run_line_seeds
-	    test_schedules)
+	    fuzz_schemas fuzz_schemas_seeds test_schedules)
 endif()
 
 # interp.h declares smlm_interpret_by and the strategies only with

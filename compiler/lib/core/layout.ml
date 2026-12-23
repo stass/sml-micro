@@ -534,9 +534,9 @@ let object_shape t id (leaf : Core_type.leaf) =
   (* object.dl's [described] says how a kind's payload is read. *)
   let description =
     match (Image.shape_kind_info kind).described with
-    | Bitmap -> Bitmap (List.concat_map (words t) leaves)
-    | Element -> Element (element t leaves)
-    | Named_array ->
+    | Description_bitmap -> Bitmap (List.concat_map (words t) leaves)
+    | Description_element -> Element (element t leaves)
+    | Description_named_array ->
         Named_array { array = id (Object (Core_type.Array leaves)) }
   in
   { subject = Object leaf; kind; description }
@@ -605,7 +605,7 @@ let first_too_large spanned =
           None)
     spanned
 
-let shapes t checked =
+let shapes t ~messages checked =
   let program = Core_check.program checked in
   let constructors =
     List.concat_map
@@ -617,7 +617,7 @@ let shapes t checked =
   in
   let named = ref [] in
   Leaf_uses.iter program (fun leaf span -> named := (leaf, span) :: !named);
-  let objects = object_types (List.rev !named) in
+  let objects = object_types (List.rev_append !named messages) in
   (* Each closure's shape, with its code's span, where a refusal of it
      points. *)
   let closures =

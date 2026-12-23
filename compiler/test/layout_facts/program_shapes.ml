@@ -43,7 +43,7 @@ let of_file path =
     Result.map
       (fun shapes -> (layout, shapes, checked))
       (Result.map_error Layout.describe_too_large_object
-         (Layout.shapes layout checked))
+         (Layout.shapes layout ~messages:[] checked))
   in
   match result with
   | Ok laid_out -> laid_out

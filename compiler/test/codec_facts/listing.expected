@@ -1,0 +1,170 @@
+message descriptors
+descriptor 0 unit: 0 slots, 0 objects, 0 words, 0 to 0 bytes
+descriptor 1 boxes_message: 1 slot, 2 objects, 11 words, 4 to 19 bytes
+  boxed datatype boxes_message, slots r, 1 constructor
+    0 P: object, shape 5
+      flat datatype, slots sss, 2 constructors
+        0 I: in place, 1 slot unused
+          u8
+        1 J: in place, 0 slots unused
+          u8
+          u8
+      boxed datatype q, slots n, 2 constructors
+        0 Q0: null
+        1 Q1: object, shape 4
+          u16
+          u32
+          u32
+          u32
+      u8
+descriptor 2 lexeme * packet option: 3 slots, 4 objects, 27 words, 2 to 495 bytes
+  boxed datatype lexeme, slots n, 3 constructors
+    0 Eof: null
+    1 Comma: singleton, shape 8
+    2 Word: object, shape 9
+      bytes
+      u32
+  flat datatype, slots sn, 2 constructors
+    0 NONE: in place, 1 slot unused
+    1 SOME: in place, 0 slots unused
+      boxed datatype packet, slots n, 2 constructors
+        0 Empty: null
+        1 Pair: object, shape 10
+          bytes
+          u32
+descriptor 3 m * state: 2 slots, 2 objects, 22 words, 4 to 495 bytes
+  boxed datatype m, slots r, 1 constructor
+    0 M: object, shape 6
+      flat datatype, slots ssss, 2 constructors
+        0 Idle: in place, 3 slots unused
+        1 Run: in place, 0 slots unused
+          u8
+          u16
+          u32
+      flat datatype, slots s, 2 constructors
+        0 On: in place, 0 slots unused
+        1 Off: in place, 0 slots unused
+      nullable datatype, slots n, 2 constructors
+        0 NONE: null
+        1 SOME: in place, 0 slots unused
+          vector, shape 15
+            u32
+  flat datatype, slots s, 2 constructors
+    0 On: in place, 0 slots unused
+    1 Off: in place, 0 slots unused
+descriptor 4 mixed_message: 1 slot, 3 objects, 119 words, 8 to 489 bytes
+  boxed datatype mixed_message, slots r, 2 constructors
+    0 Parts: object, shape 11
+      vector, shape 17
+        flat datatype, slots ss, 2 constructors
+          0 NONE: in place, 1 slot unused
+          1 SOME: in place, 0 slots unused
+            u8
+      bytes
+    1 Fixed: object, shape 12
+      u8
+      u8
+      u8
+      u8
+      u8
+      u8
+      u8
+descriptor 5 nested_message: 1 slot, 1 object, 6 words, 4 to 5 bytes
+  boxed datatype nested_message, slots r, 1 constructor
+    0 N: object, shape 7
+      flat datatype, slots ssss, 2 constructors
+        0 A: in place, 0 slots unused
+          flat datatype, slots sss, 2 constructors
+            0 I: in place, 1 slot unused
+              u8
+            1 J: in place, 0 slots unused
+              u8
+              u8
+        1 B: in place, 1 slot unused
+          u8
+          u16
+      u8
+descriptor 6 node: 1 slot, 2 objects, 21 words, 9 to 493 bytes
+  boxed datatype node, slots r, 2 constructors
+    0 Near: object, shape 13
+      u32
+      u32
+      u32
+      u32
+    1 Far: object, shape 14
+      bytes
+      u32
+descriptor 7 {from : node, to : node}: 2 slots, 4 objects, 27 words, 18 to 490 bytes
+  boxed datatype node, slots r, 2 constructors
+    0 Near: object, shape 13
+      u32
+      u32
+      u32
+      u32
+    1 Far: object, shape 14
+      bytes
+      u32
+  boxed datatype node, slots r, 2 constructors
+    0 Near: object, shape 13
+      u32
+      u32
+      u32
+      u32
+    1 Far: object, shape 14
+      bytes
+      u32
+descriptor 8 bytes: 3 slots, 1 object, 18 words, 4 to 508 bytes
+  bytes
+descriptor 9 f32 * real: 3 slots, 0 objects, 0 words, 12 to 12 bytes
+  f32
+  real
+descriptor 10 label_message: 4 slots, 1 object, 17 words, 1 to 509 bytes
+  flat datatype, slots snss, 2 constructors
+    0 Named: in place, 0 slots unused
+      string
+    1 Unnamed: in place, 3 slots unused
+descriptor 11 pick_message: 3 slots, 0 objects, 0 words, 1 to 4 bytes
+  flat datatype, slots sss, 3 constructors
+    0 PA: in place, 1 slot unused
+      u8
+    1 PB: in place, 0 slots unused
+      u16
+      u8
+    2 PC: in place, 2 slots unused
+descriptor 12 reply_message: 1 slot, 1 object, 15 words, 1 to 513 bytes
+  nullable datatype, slots n, 2 constructors
+    0 Data: in place, 0 slots unused
+      vector, shape 15
+        u32
+    1 Missing: null
+descriptor 13 string: 3 slots, 1 object, 18 words, 4 to 508 bytes
+  string
+descriptor 14 u32: 1 slot, 0 objects, 0 words, 4 to 4 bytes
+  u32
+descriptor 15 u32 * i16: 2 slots, 0 objects, 0 words, 6 to 6 bytes
+  u32
+  i16
+descriptor 16 {a : u32, b : u32, c : u32, d : u32, e : u32, f : u32, g : u32, h : u32, i : u32}: 9 slots, 0 objects, 0 words, 36 to 36 bytes
+  u32
+  u32
+  u32
+  u32
+  u32
+  u32
+  u32
+  u32
+  u32
+descriptor 17 unit vector: 1 slot, 1 object, 2 words, 4 to 4 bytes
+  vector, shape 19
+descriptor 18 u8 option vector: 1 slot, 1 object, 121 words, 4 to 131 bytes
+  vector, shape 17
+    flat datatype, slots ss, 2 constructors
+      0 NONE: in place, 1 slot unused
+      1 SOME: in place, 0 slots unused
+        u8
+descriptor 19 u16 vector: 1 slot, 1 object, 18 words, 4 to 508 bytes
+  vector, shape 21
+    u16
+descriptor 20 w vector: 1 slot, 1 object, 61 words, 4 to 131 bytes
+  vector, shape 23
+    u8

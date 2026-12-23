@@ -61,7 +61,7 @@ let through_raising arity closed =
   let* mono, checked, accepted = through_acceptance program_names closed in
   let* shapes =
     Result.map_error Layout.describe_too_large_object
-      (Layout.shapes (Mono.layout mono) checked)
+      (Layout.shapes (Mono.layout mono) ~messages:[] checked)
   in
   let* direct =
     Result.map_error core_refused

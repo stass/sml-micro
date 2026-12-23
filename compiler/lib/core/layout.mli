@@ -174,11 +174,13 @@ val describe_too_large_object : too_large_object -> string
     and every instruction naming a shape read. *)
 type shapes
 
-(** [shapes t checked] is every shape of the program [checked], whose datatype
+(** [shapes t ~messages checked] is every shape of the program [checked],
+    whose message descriptors name the vector types [messages], each with the
+    place of its use, and whose datatype
     instances [t] lays out: the constructors of boxed datatypes in the
     order of [declarations], each other than its null constructor, then
     each ref, array and vector type the program names (every leaf
-    [Leaf_uses] visits), every object type inside one, and the array type
+    [Leaf_uses] visits), then those of [messages], every object type inside one, and the array type
     of each vector's element, each once, in the order first reached, a
     type before the types inside it; then each closure code's closure, in
     the order of the program's functions, its payload the words of the
@@ -186,7 +188,8 @@ type shapes
     built-in shapes ([Image.builtin_shapes]) in that order.  A ref cell
     or a closure that exceeds the limit of a shape with a reference bitmap
     gives the first such, ref cells first. *)
-val shapes : t -> Core_check.t -> (shapes, too_large_object) result
+val shapes :
+  t -> messages:(Core_type.leaf * Span.t) list -> Core_check.t -> (shapes, too_large_object) result
 
 (** [shape_list shapes] is the shapes in the order of their IDs, the first
     of ID [Image.builtin_shapes]. *)

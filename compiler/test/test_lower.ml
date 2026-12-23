@@ -1016,7 +1016,7 @@ let ref_cell_too_large () =
     match lower (checked_exn (with_main "f ()" (named_at ty))) with
     | Error message -> Alcotest.fail message
     | Ok (mono, program) ->
-        Layout.shapes (Mono.layout mono) (Result.get_ok (Core_check.check program))
+        Layout.shapes (Mono.layout mono) ~messages:[] (Result.get_ok (Core_check.check program))
   in
   (match shapes (ty 128) with
   | Ok _ -> ()
@@ -1055,7 +1055,7 @@ let closure_too_large () =
     match lower (checked_exn (with_main "f 1" (captured_by_fn count))) with
     | Error message -> Alcotest.fail message
     | Ok (mono, program) ->
-        Layout.shapes (Mono.layout mono)
+        Layout.shapes (Mono.layout mono) ~messages:[]
           (Result.get_ok (Core_check.check program))
   in
   (match shapes 256 with

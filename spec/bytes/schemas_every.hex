@@ -1,0 +1,73 @@
+# The image of every word that the table of a message descriptor may have:
+# a container of version 1 with no code, four shapes, one constant and two
+# descriptors. compiler/test/test_schema_section.ml writes it, test_bytes.rb
+# decodes it, and runtime/test/test_schema_text.c reads its schema section.
+
+# The header.
+53 4D 4C 4D 01 05 20 00 34 01 00 00 00 00 00 00
+20 00 00 00 07 00 02 00 00 00 01 00 9D E7 63 8C
+
+# The directory, a record a line.
+01 00 00 00 74 00 00 00 00 00 00 00
+02 00 00 00 74 00 00 00 00 00 00 00
+03 00 00 00 74 00 00 00 28 00 00 00
+04 00 00 00 9C 00 00 00 04 00 00 00
+05 00 00 00 A0 00 00 00 94 00 00 00
+06 00 00 00 34 01 00 00 00 00 00 00
+07 00 00 00 34 01 00 00 00 00 00 00
+
+# The shapes: the count, two words for each, a bitmap word.
+04 00 00 00
+00 00 00 00
+00 00 01 00
+00 00 00 00
+02 00 02 00
+13 00 00 00
+00 00 00 00
+04 00 00 00
+00 00 06 00
+02 00 00 00
+
+# The constant, a singleton: its header.
+00 00 04 00
+
+# The schema section: the count of descriptors.
+02 00 00 00
+
+# The descriptors: the table, then the figures.
+07 00 00 00 02 00 00 00 06 00 06 00
+09 00 00 00 04 02 13 00 02 00 FB 01
+
+# Table 0: an i32 and a u16.
+01 00 07 00
+01 00 04 00
+
+# Table 1: a boxed datatype of three constructors, then a flat one, a word a line.
+34 00 11 00
+03 00 00 00
+01 00 00 00
+02 00 00 00
+2C 00 00 00
+03 00 05 00
+01 00 06 00
+24 00 10 00
+02 00 00 00
+01 00 00 00
+5C 00 00 00
+02 00 0F 00
+03 00 07 00
+01 00 04 00
+C5 00 0B 00
+45 00 07 00
+85 00 00 00
+14 00 1C 00
+03 00 03 00
+00 00 00 00
+13 00 00 00
+BC 00 00 00
+CC 00 00 00
+01 00 01 00
+45 01 11 00
+01 00 04 00
+01 00 04 00
+45 00 11 00

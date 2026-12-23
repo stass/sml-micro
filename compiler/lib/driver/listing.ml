@@ -227,7 +227,7 @@ let choices_part buffer { report; instances; refused } =
        ^ text ^ "\n"))
     refused
 
-let text choices checked (emitted : Emit.program) sections =
+let text choices checked (emitted : Emit.program) sections ~messages =
   let ssa = Slots_check.program checked in
   let entries =
     Code_sections.entries
@@ -239,6 +239,7 @@ let text choices checked (emitted : Emit.program) sections =
     (Slots_print.program ssa (Slots_check.slots checked));
   code_part buffer emitted.functions entries;
   placement_part buffer emitted.functions entries;
+  Buffer.add_string buffer messages;
   size_part buffer emitted sections;
   choices_part buffer choices;
   Buffer.contents buffer

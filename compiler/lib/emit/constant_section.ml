@@ -146,6 +146,19 @@ let construction t id =
       Internal_error.unlocated
         "a reference to a constant object the program lacks"
 
+let same_constructor (a : Core_ir.constructor) (b : Core_ir.constructor) =
+  Core_type.same_datatype a.datatype b.datatype && a.index = b.index
+
+let singleton t constructor =
+  let holds { constant; _ } =
+    match constant.contents with
+    | Singleton held -> same_constructor held constructor
+    | Elements _ | Construction _ | Closure _ | Byte_string _ -> false
+  in
+  match Array.find_opt holds t with
+  | Some placed -> placed.offset
+  | None -> Internal_error.unlocated "an image singleton that the image lacks"
+
 (* Little-endian, as every word of the image. *)
 let put_word buffer word =
   for i = 0 to word_bytes - 1 do

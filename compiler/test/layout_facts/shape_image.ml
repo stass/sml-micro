@@ -29,7 +29,7 @@ let functions : Code_sections.func list =
 
 let image path entries =
   match (Code_sections.write functions, Shape_section.write entries) with
-  | Ok sections, Ok shapes -> Container.write sections shapes ~constants:"" ~classes:[]
+  | Ok sections, Ok shapes -> Container.write sections shapes ~schemas:Schema_section.empty ~constants:"" ~classes:[]
   | Error rule, _ -> Program_shapes.fail path (Image.form_rule_info rule).name
   | Ok _, Error rule -> Program_shapes.fail path (Image.shape_rule_info rule).name
 

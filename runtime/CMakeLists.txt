@@ -292,6 +292,19 @@ if(NOT CMAKE_CROSSCOMPILING)
 	target_link_libraries(smlm-verify PRIVATE smlm_section_file
 	    smlm_verdict smlmicro smlm_tables)
 
+	# smlm-inspect, which shows what an image holds.  Its reader of the
+	# schema section is a library of its own, which the reader's tests link.
+	add_library(smlm_schema_text STATIC
+	    ${smlm_root}/tools/smlm-inspect/schema_text.c)
+	target_include_directories(smlm_schema_text
+	    PUBLIC ${smlm_root}/tools/smlm-inspect PRIVATE src)
+	target_link_libraries(smlm_schema_text PRIVATE smlm_tables)
+
+	add_executable(smlm-inspect ${smlm_root}/tools/smlm-inspect/smlm-inspect.c)
+	target_include_directories(smlm-inspect PRIVATE src)
+	target_link_libraries(smlm-inspect PRIVATE smlm_schema_text
+	    smlm_section_file smlmicro smlm_tables)
+
 	# smlm, which runs images on this host over the runtime and the POSIX
 	# port (tools/smlm/smlm.c).  Its host loop is a library of its own, which
 	# the loop's tests link.

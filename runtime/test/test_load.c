@@ -700,6 +700,67 @@ test_load_reserves_processes(smlm_unit_t *unit)
 	free(image.bytes);
 }
 
+/* Adds added to the little-endian u32 at bytes. */
+static void
+add_to(uint8_t *bytes, uint32_t added)
+{
+	uint32_t value = 0;
+
+	for (int i = 0; i < 4; i++)
+		value |= (uint32_t)bytes[i] << 8 * i;
+	value += added;
+	for (int i = 0; i < 4; i++)
+		bytes[i] = (uint8_t)(value >> 8 * i);
+}
+
+/*
+ * An image that loads is refused as unsupported once its schema section has
+ * a byte, and leaves nothing reserved: no part of the runtime reads the
+ * section, so a load never runs an image that has one.
+ */
+static void
+test_load_refuses_schemas(smlm_unit_t *unit)
+{
+	image_t image = program(SMALL, true);
+	smlm_container_t c;
+	image_t with;
+	fixture_t f;
+	size_t at;
+
+	fixture_init(unit, &f, small_config());
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
+	fixture_free(&f);
+
+	/* A word is put where the empty section stands, before the later ones. */
+	(void)smlm_container_read(image.bytes, image.size, &c);
+	at = (size_t)(smlm_container_section(&c,
+	    SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS).bytes - image.bytes);
+	with.size = image.size + 4;
+	with.bytes = smlm_unit_alloc(with.size);
+	memcpy(with.bytes, image.bytes, at);
+	memset(with.bytes + at, 0, 4);
+	memcpy(with.bytes + at + 4, image.bytes + at, image.size - at);
+	add_to(with.bytes + SMLM_IMAGE_HEADER_TOTAL_BYTES_OFFSET, 4);
+	for (size_t kind = SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS;
+	    kind < SMLM_IMAGE_SECTION_KIND_COUNT; kind++) {
+		uint8_t *record = with.bytes + SMLM_IMAGE_HEADER_SIZE +
+		    (kind - 1) * SMLM_IMAGE_DIRECTORY_RECORD_SIZE;
+
+		if (kind == SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS)
+			add_to(record + SMLM_IMAGE_DIRECTORY_RECORD_BYTES_OFFSET,
+			    4);
+		else
+			add_to(record +
+			    SMLM_IMAGE_DIRECTORY_RECORD_OFFSET_OFFSET, 4);
+	}
+	recount(&with, with.bytes[SMLM_IMAGE_HEADER_PROCESS_CLASS_COUNT_OFFSET]);
+	SMLM_CHECK_EQ(unit, smlm_container_read(with.bytes, with.size, &c),
+	    SMLM_CONTAINER_ACCEPTED);
+	check_fails(unit, small_config(), 0, &with, SMLM_ERR_UNSUPPORTED);
+	free(with.bytes);
+	free(image.bytes);
+}
+
 /*
  * The checks on the host's arguments: a null image, a policy this build
  * does not offer, and an image that shares a byte with an arena or wraps
@@ -788,6 +849,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_load_failures_leave_nothing),
 	SMLM_UNIT_CASE(test_load_share_is_exact),
 	SMLM_UNIT_CASE(test_load_constants),
+	SMLM_UNIT_CASE(test_load_refuses_schemas),
 	SMLM_UNIT_CASE(test_load_refuses_arguments),
 	SMLM_UNIT_CASE(test_load_refuses_fast_overlap),
 };

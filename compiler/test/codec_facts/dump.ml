@@ -21,6 +21,15 @@
 
      # NAME DESCRIPTOR
 
+   and each app's sections, of an image whose program builds no object, in
+   hexadecimal:
+
+     # image APP shapes HEX constants HEX schemas HEX
+
+     dump.exe listing PROGRAM.sml
+
+   prints what a build's listing says of those descriptors.
+
      dump.exe generated SEED COUNT
 
    prints the descriptors of the sendable types of COUNT generated programs
@@ -120,7 +129,45 @@ let numbered messages =
     messages;
   descriptors
 
-let print_tables path =
+(* What an image holds of a program without a function, for its messages
+   alone. *)
+let laid_out types descriptors =
+  let layout = Message_types.layout types in
+  let program : Core_ir.program =
+    { datatypes = Layout.declarations layout; functions = []; entries = []; objects = [] }
+  in
+  match Core_check.check program with
+  | Error _ -> fail "a program of datatypes alone is refused"
+  | Ok checked -> (
+      match
+        Layout.shapes layout ~messages:(Schema_entries.vectors descriptors) checked
+      with
+      | Error too_large -> fail (Layout.describe_too_large_object too_large)
+      | Ok shapes -> (layout, shapes))
+
+let hex text =
+  String.concat ""
+    (List.map (fun c -> Printf.sprintf "%02x" (Char.code c)) (List.of_seq (String.to_seq text)))
+
+let print_sections app types descriptors =
+  let layout, shapes = laid_out types descriptors in
+  let constants =
+    match Constant_section.place shapes (Schema_entries.with_singletons descriptors []) with
+    | Ok constants -> constants
+    | Error refusal -> fail (Constant_section.describe refusal)
+  in
+  let function_id _ = fail "a closure of a program without a function" in
+  match Shape_section.write (Shape_entries.entries ~function_id shapes) with
+  | Error rule -> fail (Image.shape_rule_info rule).name
+  | Ok section ->
+      Printf.printf "# image %s shapes %s constants %s schemas %s\n" app
+        (hex (section :> string))
+        (hex (Emit.constant_bytes layout constants))
+        (hex
+           (Schema_section.write (Schema_entries.entries shapes constants descriptors)
+             :> string))
+
+let case_messages path =
   let types, named = program path in
   let messages =
     List.map
@@ -130,51 +177,62 @@ let print_tables path =
         | Error error -> fail (name ^ ": " ^ Sendable.describe error))
       named
   in
-  let descriptors = numbered (List.map snd messages) in
+  (types, messages, numbered (List.map snd messages))
+
+let print_listing path =
+  let types, _, descriptors = case_messages path in
+  let _, shapes = laid_out types descriptors in
+  print_string (Message_listing.text shapes descriptors)
+
+let print_tables path =
+  let types, messages, descriptors = case_messages path in
   List.iter
     (fun (name, message) ->
       Printf.printf "# %s %s\n" name
         (Table_facts.descriptor "cases"
            (Descriptors.number_of descriptors message)))
     messages;
-  print_string (Table_facts.app "cases" ~limit:table_limit descriptors)
+  print_string (Table_facts.app "cases" ~limit:table_limit descriptors);
+  print_sections "cases" types descriptors
 
 (* The sendable types of a generated program. *)
 let generated_messages text =
   match Message_types.of_text text with
   | Error message -> fail (message ^ "\n" ^ text)
   | Ok types ->
-      List.filter_map
+      ( types,
+        List.filter_map
         (fun name ->
           let ty = Option.get (Message_types.ty types name) in
           Result.to_option (Message_types.check types ty ~limit:table_limit))
-        (Message_types.names types)
+        (Message_types.names types) )
 
 let print_generated seed count =
   let state = Random.State.make [| seed |] in
   let apps =
     List.init count (fun _ ->
-        numbered (generated_messages (Type_gen.program state)))
+        let types, messages = generated_messages (Type_gen.program state) in
+        (types, numbered messages))
   in
   Printf.printf "# descriptors %d\n"
     (List.fold_left
-       (fun sum app -> sum + List.length (Descriptors.descriptors app))
+       (fun sum (_, app) -> sum + List.length (Descriptors.descriptors app))
        0 apps);
   List.iteri
-    (fun i descriptors ->
-      print_string
-        (Table_facts.app
-           (Printf.sprintf "p%d" i)
-           ~limit:table_limit descriptors))
+    (fun i (types, descriptors) ->
+      let app = Printf.sprintf "p%d" i in
+      print_string (Table_facts.app app ~limit:table_limit descriptors);
+      print_sections app types descriptors)
     apps
 
 let () =
   match Array.to_list Sys.argv with
   | [ _; "figures"; path ] -> print_figures path
   | [ _; "tables"; path ] -> print_tables path
+  | [ _; "listing"; path ] -> print_listing path
   | [ _; "generated"; seed; count ] ->
       print_generated (int_of_string seed) (int_of_string count)
   | _ ->
       fail
-        "usage: dump.exe figures PROGRAM.sml | tables PROGRAM.sml | generated \
-         SEED COUNT"
+        "usage: dump.exe figures PROGRAM.sml | tables PROGRAM.sml | listing \
+         PROGRAM.sml | generated SEED COUNT"

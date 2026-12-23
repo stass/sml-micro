@@ -1,0 +1,14 @@
+item(id: :singleton_checked_before_constants, title: "A codec table's singletons can be checked only once the constants have passed", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    spec/image's rule_part runs the schemas (rank 5) before the constants (rank 6), and
+    design 10 states that order. spec/codec's singleton_differs reads a constant: a table's
+    singleton must be the start of an object of its constructor's shape without a payload.
+    The schema section names it by its word offset in the constant section (operand of an
+    alternative_word), so the rule needs the constants' start map. Options: rank the schemas
+    after the constants, which no constant rule forbids, since no constant names a descriptor;
+    or keep the order and try this one rule in a later part. Recommendation: the first, one
+    line of rule_part and one sentence of design 10. To settle with the rules of the section's
+    admission (plan M8.5c).
+    """).
+}

@@ -170,9 +170,15 @@ let effects_held layout checked =
              at violation.annotation.span (Effect_summary.describe violation))
            violations)
 
-(* The shapes of the objects of [checked]. *)
+(* The message descriptors of a program.  No operation of the language
+   carries a message, so a program has none. *)
+let descriptors = Descriptors.number []
+
+(* The shapes of the objects of [checked] and of its messages. *)
 let shapes_of layout checked =
-  match Layout.shapes layout checked with
+  match
+    Layout.shapes layout ~messages:(Schema_entries.vectors descriptors) checked
+  with
   | Ok shapes -> shapes
   | Error too_large ->
       refuse (at too_large.span (Layout.describe_too_large_object too_large))
@@ -293,10 +299,15 @@ let shape_section (emitted : Emit.program) shapes =
         ((Image.shape_rule_info rule).name
         ^ ": the program's shapes do not fit an image")
 
-(* The constant section, placed from the SSA program's objects: the ones
-   liveness and emission look constructors up in. *)
+(* The constant section, placed from the SSA program's objects, the ones
+   liveness and emission look constructors up in, and the singletons that
+   only a message names. *)
 let placed_constants shapes assigned =
-  match Constant_section.place shapes (Slots_check.program assigned).objects with
+  match
+    Constant_section.place shapes
+      (Schema_entries.with_singletons descriptors
+         (Slots_check.program assigned).objects)
+  with
   | Ok placed -> placed
   | Error refusal -> refuse (Constant_section.describe refusal)
 
@@ -305,7 +316,9 @@ type t = {
   emitted : Emit.program;
   sections : Code_sections.t;
   shapes : Shape_section.t;
+  schemas : Schema_section.t;
   constants : string;
+  messages : string;  (* what the listing says of the descriptors *)
   classes : Container.process_class list;
   gives_code : bool;  (* it is of the program with functions as code *)
   instances : Mono.t option;  (* that program's, where it was made *)
@@ -473,6 +486,9 @@ let compiled options ~entries ~classes ~path text =
       emitted;
       sections = sections emitted.functions;
       shapes = shape_section emitted shapes;
+      schemas =
+        Schema_section.write (Schema_entries.entries shapes constants descriptors);
+      messages = Message_listing.text shapes descriptors;
       constants = Emit.constant_bytes layout constants;
       classes;
       gives_code = build.closures <> Keep_closures;
@@ -568,9 +584,9 @@ let stop t ~pc ~continuations =
   in
   found origins pc @ List.concat_map (found calls) continuations
 
-let image t = caught (fun () -> Container.write t.sections t.shapes ~constants:t.constants
+let image t = caught (fun () -> Container.write t.sections t.shapes ~schemas:t.schemas ~constants:t.constants
     ~classes:t.classes)
 
 let listing t =
   caught (fun () ->
-      Listing.text t.choices t.assigned t.emitted t.sections)
+      Listing.text t.choices t.assigned t.emitted t.sections ~messages:t.messages)

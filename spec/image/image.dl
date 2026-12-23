@@ -1233,3 +1233,173 @@ first_endpoint_refusal(image: i, rule: n, index: x) if
   image(id: i), r = min(k) { endpoint_breach_at(image: i, rule: m), endpoint_rule(name: m, rank: k) },
   endpoint_rule(name: n, rank: r),
   x = min(y) { endpoint_breach_at(image: i, rule: n, index: y) }.
+
+# ---------------------------------------------------------------------------
+# Part 10: the schema section, the codec tables of the image's message
+# descriptors with their figures. spec/codec states what a table means and
+# which tables are admitted; this part states how the section holds them, and
+# states no limit, no canonical form and no name. A descriptor is numbered by
+# its place in the list, and its number means something only in this image.
+#
+# A section of no bytes holds no descriptor. Any other is a head with the
+# count of descriptors, from one to max_descriptors, a record for each, and then their
+# tables, runs of 32-bit words, to the end of the section. The first table
+# starts where the records end and each other one where the table before it
+# ends, so a table ends where the next starts, the last at the end of the
+# section.
+#
+# A table is its root run. A run is its entries in order:
+#
+#   a leaf      one word, which names the leaf;
+#   a vector    its word, the word of the object it fills, the run of one
+#               element, which is empty for an element without wire bytes, and
+#               the end mark of that run;
+#   a datatype  its word, its size word, for a flat one its layout, a word
+#               for each alternative by constructor number, and then the runs
+#               of the alternatives that have one, in that order, each
+#               followed by its end mark.
+#
+# The root run is empty for a message without wire bytes, and an element run
+# for such an element; a constructor without an entry has no run.
+#
+# The run of a boxed constructor starts with the word of the object it fills.
+# A flat datatype's layout is a bit for each slot, bit k mod 32 of word
+# k div 32 set where slot k may hold a reference; the bits past the slots are
+# zero. A nullable or boxed datatype takes one reference, which may be null
+# exactly where an alternative is null, so it states no slots.
+#
+# A word that names a place in the table names it by its index from the
+# table's first word. In one pass from the first word to the last each such
+# index is one the pass already holds: a run starts at the word reached, an
+# end mark names the entry last opened and not yet closed, and what follows an
+# entry starts where its last run has ended. So no run is reached twice, no
+# reference closes a cycle, a table has one encoding, and a reader keeps one
+# record for each level that is open and none for a word.
+# ---------------------------------------------------------------------------
+
+layout(name: :schema_head, bytes: 4) {
+  field(name: :descriptors, offset: 0, size: 4, type: :u32, meaning: "The number of descriptors in the section.").
+}
+
+layout(name: :message_descriptor, bytes: 12) {
+  field(name: :table, offset: 0, size: 4, type: :u32, meaning: "The first word of the table, by its index in words from the start of the section.").
+  field(name: :slots, offset: 4, size: 1, type: :u8, meaning: "The slots of a message, those of the root run.").
+  field(name: :objects, offset: 5, size: 1, type: :u8, meaning: "The most objects a decode creates.").
+  field(name: :words, offset: 6, size: 2, type: :u16, meaning: "The most words of objects a decode creates, headers included, under the message limit of the app.").
+  field(name: :smallest, offset: 8, size: 2, type: :u16, meaning: "The fewest bytes a message encodes to.").
+  field(name: :largest, offset: 10, size: 2, type: :u16, meaning: "The most bytes a message encodes to.").
+}
+
+# A word of a run: an entry, the object that a run fills, or an end mark.
+word(name: :run_word, bytes: 4).
+word_field(name: :run_kind, word: :run_word, shift: 0, width: 4,
+           meaning: "What the word is: the id of a run_kind.").
+word_field(name: :representation, word: :run_word, shift: 4, width: 2,
+           meaning: "The representation of a datatype: the id of a table_representation.").
+word_field(name: :leaves, word: :run_word, shift: 6, width: 2,
+           meaning: "Where an end mark leaves the cursor: the id of a table_leaving.").
+word_field(name: :unused_slots, word: :run_word, shift: 8, width: 8,
+           meaning: "The slots of a flat datatype past the run of an end mark, which a decode fills with zero.").
+word_field(name: :names, word: :run_word, shift: 16, width: 16,
+           meaning: "The table_leaf of a leaf, the shape ID of an object, the index of the word after a vector or a datatype with its runs, or the index of the entry whose run an end mark ends.").
+
+# The second word of a datatype.
+word(name: :datatype_size, bytes: 4).
+word_field(name: :constructors, word: :datatype_size, shift: 0, width: 16,
+           meaning: "The constructors of a datatype, each with an alternative.").
+word_field(name: :flat_slots, word: :datatype_size, shift: 16, width: 16,
+           meaning: "The slots of a flat datatype, its tag the first; zero for any other.").
+
+# An alternative, the action of a decode for one constructor.
+word(name: :alternative_word, bytes: 4).
+word_field(name: :alternative_kind, word: :alternative_word, shift: 0, width: 3,
+           meaning: "What the alternative does: the id of a table_alternative.").
+word_field(name: :operand, word: :alternative_word, shift: 3, width: 29,
+           meaning: "The word offset of a singleton in the constant section, the slots an empty alternative fills with zero after the tag, or the index of the first word of a run; zero for null.").
+
+# No id is zero, so a word of zeros is no word of a table.
+relation run_kind(name: symbol, id: 1..15) lone per name, lone per id.
+run_kind(name: :leaf,     id: 1).
+run_kind(name: :vector,   id: 2).
+run_kind(name: :object,   id: 3).
+run_kind(name: :datatype, id: 4).
+run_kind(name: :end,      id: 5).
+
+relation table_representation(name: symbol, id: 1..3) lone per name, lone per id.
+table_representation(name: :flat,     id: 1).
+table_representation(name: :nullable, id: 2).
+table_representation(name: :boxed,    id: 3).
+
+relation table_leaving(name: symbol, id: 1..3) lone per name, lone per id.
+table_leaving(name: :inline,  id: 1).
+table_leaving(name: :object,  id: 2).
+table_leaving(name: :element, id: 3).
+
+# A constructor without a run is null or a singleton where the datatype is one
+# reference, and empty where it is flat.
+relation table_alternative(name: symbol, id: 1..7) lone per name, lone per id.
+table_alternative(name: :null,      id: 1).
+table_alternative(name: :singleton, id: 2).
+table_alternative(name: :empty,     id: 3).
+table_alternative(name: :run,       id: 4).
+
+# The leaves of spec/codec that are an entry of one word: all but the vector,
+# which is a run_kind, and unit, which has no entry. test_image.rb compares
+# the names.
+relation table_leaf(name: symbol, id: 1..65535) lone per name, lone per id.
+table_leaf(name: :u8,       id: 1).
+table_leaf(name: :i8,       id: 2).
+table_leaf(name: :char,     id: 3).
+table_leaf(name: :u16,      id: 4).
+table_leaf(name: :i16,      id: 5).
+table_leaf(name: :u32,      id: 6).
+table_leaf(name: :i32,      id: 7).
+table_leaf(name: :u64,      id: 8).
+table_leaf(name: :i64,      id: 9).
+table_leaf(name: :f32,      id: 10).
+table_leaf(name: :real,     id: 11).
+table_leaf(name: :pid,      id: 12).
+table_leaf(name: :service,  id: 13).
+table_leaf(name: :reply_to, id: 14).
+table_leaf(name: :bytes,    id: 15).
+table_leaf(name: :string,   id: 16).
+
+# The fields each kind of run word uses beside its kind; every other is zero.
+relation run_uses(kind: run_kind, field: word_field).
+run_uses(kind: :leaf,     field: :names).
+run_uses(kind: :vector,   field: :names).
+run_uses(kind: :object,   field: :names).
+run_uses(kind: :datatype, field: :names). run_uses(kind: :datatype, field: :representation).
+run_uses(kind: :end,      field: :names). run_uses(kind: :end,      field: :leaves).
+run_uses(kind: :end,      field: :unused_slots).
+
+# The same facts a row per kind, for a reader of the word (the generated
+# tables).
+relation run_fields(kind: run_kind, id: 1..15, representation: 0..1, leaves: 0..1, unused_slots: 0..1)
+  lone per kind, lone per id.
+run_fields(kind: k, id: v, representation: a, leaves: b, unused_slots: c) if
+  run_kind(name: k, id: v),
+  a = count { run_uses(kind: k, field: :representation) },
+  b = count { run_uses(kind: k, field: :leaves) },
+  c = count { run_uses(kind: k, field: :unused_slots) }.
+
+# Every kind of run word names something.
+forbid run_word_names_nothing if run_kind(name: k), not run_uses(kind: k, field: :names).
+
+# A field that is an id holds every id, a name every shape ID, and an operand
+# the word offset of every constant an image reference reaches.
+relation id_field(field: word_field, id: integer).
+id_field(field: :run_kind,         id: v) if run_kind(id: v).
+id_field(field: :representation,   id: v) if table_representation(id: v).
+id_field(field: :leaves,           id: v) if table_leaving(id: v).
+id_field(field: :alternative_kind, id: v) if table_alternative(id: v).
+id_field(field: :names,            id: v) if table_leaf(id: v).
+forbid id_field_too_narrow if
+  id_field(field: f, id: v), word_field(name: f, width: w), v >= shl(1, w).
+forbid names_cannot_hold_shape if
+  bound(id: :max_shapes, n: m), word_field(name: :names, width: w), shl(1, w) < m.
+forbid operand_cannot_hold_constant if
+  bound(id: :image_reference_bit, n: r), bound(id: :word_bytes, n: z),
+  word_field(name: :operand, width: w), shl(1, w) * z < shl(1, r).
+# Every number a mailbox or a route may state is a descriptor's (part 9).
+constant(name: :max_descriptors, value: shl(1, 8 * s)) if scalar(type: :u16, size: s).

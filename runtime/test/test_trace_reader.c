@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "fixture_hex.h"
 #include "fuzz_trace.h"
 #include "smlm_trace_vectors.h"
 #include "trace_reader.h"
@@ -102,31 +103,6 @@ test_end_stays(smlm_unit_t *unit)
 	}
 }
 
-/* Reads the hex fixture at path into bytes; gives the count, or 0. */
-static size_t
-read_hex(const char *path, uint8_t *bytes, size_t cap)
-{
-	FILE *file = fopen(path, "r");
-	size_t n = 0;
-	int c;
-	unsigned int byte;
-
-	if (file == NULL)
-		return (0);
-	while ((c = fgetc(file)) != EOF) {
-		if (c == '#') {
-			while ((c = fgetc(file)) != EOF && c != '\n')
-				;
-		} else if (c != ' ' && c != '\n' && ungetc(c, file) != EOF) {
-			if (n == cap || fscanf(file, "%2x", &byte) != 1)
-				break;
-			bytes[n++] = (uint8_t)byte;
-		}
-	}
-	fclose(file);
-	return (n);
-}
-
 /*
  * The base case's bytes read whole, and the fields the spec names hold the
  * case's values where its layouts put them.
@@ -146,7 +122,7 @@ test_base_fixture(smlm_unit_t *unit)
 	};
 	smlm_trace_record_t recs[20];
 	smlm_trace_reader_t r;
-	size_t size = read_hex(SMLM_TRACE_BASE_HEX, bytes, sizeof(bytes));
+	size_t size = smlm_fixture_hex(SMLM_TRACE_BASE_HEX, bytes, sizeof(bytes));
 	size_t n = 0;
 
 	CHECK_U(unit, size, 644);

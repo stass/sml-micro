@@ -18,6 +18,14 @@
  (modules test_shape_section)
  (libraries code tables alcotest))
 
+; Reads the image of every word of a message table, the writer's golden image.
+
+(test
+ (name test_schema_section)
+ (modules test_schema_section)
+ (deps %{project_root}/spec/bytes/schemas_every.hex)
+ (libraries code tables alcotest))
+
 ; Reads the empty container, the writer's golden image.
 
 (test

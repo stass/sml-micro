@@ -33,6 +33,14 @@ val reference : t -> int -> int
     payload has no word, so it has no constants to read: none. *)
 val construction : t -> int -> Core_ir.constructor * Core_ir.constant list
 
+(** Whether two constructors are one: the same number of one datatype. *)
+val same_constructor : Core_ir.constructor -> Core_ir.constructor -> bool
+
+(** [singleton t constructor] is the byte offset in the section of the image
+    singleton of [constructor]; one the image lacks stops as an internal
+    error. *)
+val singleton : t -> Core_ir.constructor -> int
+
 (** [bytes t ~words] is the section: each object's header and payload,
     with [words] giving the words a run element's leaf constant occupies,
     as in slots. *)

@@ -4,7 +4,10 @@
 ; the codec tables of those types and of the sendable types of generated
 ; programs.  check.rb compares the figures with those the specification
 ; derives and each case's table with the case's, and checks every table of
-; the compiler by every rule of the specification.
+; the compiler by every rule of the specification.  sections.rb reads the
+; schema section written of every table with the independent decoder of
+; spec/bytes and wants the table's own facts back; the dumps, sections among
+; them, are printed twice and are the same bytes.
 ; Message_types is shared with the tests of the refusals (test_sendable).
 
 (library
@@ -16,12 +19,18 @@
 (executable
  (name dump)
  (modules dump table_facts type_gen)
- (libraries lower codec_testing))
+ (libraries core lower code emit driver codec_testing))
 
 (rule
  (alias runtest)
  (deps
   check.rb
+  sections.rb
+  %{workspace_root}/spec/bytes/schema_decoder.rb
+  %{workspace_root}/spec/isa/code_unit.dl
+  %{workspace_root}/spec/layout/object.dl
+  %{workspace_root}/spec/image/entry.dl
+  %{workspace_root}/spec/image/image.dl
   (glob_files %{workspace_root}/spec/codec/*.dl)
   (glob_files %{workspace_root}/spec/codec/cases/*.dl)
   (source_tree %{workspace_root}/tools/strata/lib))
@@ -36,6 +45,22 @@
    (with-stdout-to
     generated.dl
     (run ./dump.exe generated 20 60))
+   (with-stdout-to
+    tables.again
+    (run ./dump.exe tables %{dep:cases.sml}))
+   (with-stdout-to
+    generated.again
+    (run ./dump.exe generated 20 60))
+   (cmp tables.dl tables.again)
+   (cmp generated.dl generated.again)
+   (run
+    %{env:RUBY=ruby}
+    -I
+    %{workspace_root}/tools/strata/lib
+    sections.rb
+    %{workspace_root}/spec
+    tables.dl
+    generated.dl)
    (run
     %{env:RUBY=ruby}
     -I
@@ -45,3 +70,15 @@
     figures.txt
     tables.dl
     generated.dl))))
+
+; What a build's listing says of the cases' descriptors.
+
+(rule
+ (with-stdout-to
+  listing.txt
+  (run ./dump.exe listing %{dep:cases.sml})))
+
+(rule
+ (alias runtest)
+ (action
+  (diff listing.expected listing.txt)))

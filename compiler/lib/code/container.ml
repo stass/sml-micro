@@ -25,18 +25,8 @@ let crc32_of_bytes bytes =
 
 let crc32 text = crc32_of_bytes (Bytes.of_string text)
 
-(* [value] written least significant byte first into [field] of the
-   structure that starts at [base] in [image]. *)
-let put image ~base (field : Image.field) value =
-  if value < 0 || value >= 1 lsl (8 * field.size) then
-    invalid_arg
-      (Printf.sprintf "Container.write: %d does not fit a %d-byte field" value
-         field.size);
-  for i = 0 to field.size - 1 do
-    Bytes.set_uint8 image
-      (base + field.offset + i)
-      ((value lsr (8 * i)) land 0xFF)
-  done
+let put image ~base field value =
+  Image_word.put image ~writer:"Container.write" ~base field value
 
 type process_class = {
   entry : int;
@@ -64,11 +54,10 @@ let class_table classes =
     classes;
   Bytes.to_string table
 
-(* The bytes of the section of [kind], or [None] for an optional kind,
-   which the image leaves out.  Every other required kind is an empty
-   table, no bytes: each table's count is its size divided by its
-   entry's. *)
-let contents (sections : Code_sections.t) (shapes : Shape_section.t) constants classes
+(* The bytes of the section of [kind], or [None] for the optional kind,
+   which the image leaves out. *)
+let contents (sections : Code_sections.t) (shapes : Shape_section.t) (schemas : Schema_section.t)
+    constants classes
     (kind : Image.section_kind) =
   match kind with
   | Code -> Some sections.code_section
@@ -77,9 +66,8 @@ let contents (sections : Code_sections.t) (shapes : Shape_section.t) constants c
   | Root_maps -> Some sections.root_map_table
   | Constants -> Some constants
   | Imports_quotas_and_process_classes -> Some (class_table classes)
-  | Message_schemas
-  | Debug_metadata ->
-    if (Image.section_kind_info kind).optional then None else Some ""
+  | Message_schemas -> Some (schemas :> string)
+  | Debug_metadata -> None
 
 let aligned offset =
   (offset + Image.alignment - 1) / Image.alignment * Image.alignment
@@ -118,11 +106,11 @@ let section image index (kind, start, bytes) =
   put Image.directory_record_bytes (String.length bytes);
   Bytes.blit_string bytes 0 image start (String.length bytes)
 
-let write sections shapes ~constants ~classes =
+let write sections shapes ~schemas ~constants ~classes =
   let present =
     List.filter_map
       (fun kind ->
-        Option.map (fun bytes -> (kind, bytes)) (contents sections shapes constants classes kind))
+        Option.map (fun bytes -> (kind, bytes)) (contents sections shapes schemas constants classes kind))
       Image.section_kind_list
   in
   let count = List.length present in

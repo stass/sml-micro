@@ -1188,4 +1188,25 @@ class TestImage < Minitest::Test
     assert_equal [[:class_size_misaligned, 1], %i[class_size_misaligned class_size_zero], false],
                  class_verdict([GOOD_CLASS.merge(stack_bytes: 0), GOOD_CLASS.merge(heap_space_bytes: 2)])
   end
+
+  # The field that names a place in a table holds every one: spec/codec bounds
+  # the entries and alternatives of a table, and an entry is at most its two
+  # words and the layout of the widest datatype, an alternative its word, its
+  # object's and its end mark.
+  def test_names_hold_every_place_of_a_table
+    codec = Strata.program(files: [File.join(__dir__, "..", "codec", "codec.dl")]).database(text: [], name: []).check!
+    bound = codec.rows(:bound).to_h { [_1.id, _1.n] }
+    width = PROGRAM.database(text: [], name: []).rows(:word_field).find { _1.name == :names }.width
+    widest = [2 + (bound.fetch(:table_slots) / 32), 3].max
+    assert_operator bound.fetch(:table_nodes) * widest, :<, 1 << width
+  end
+
+  # A table's leaves are spec/codec's: all but unit, which has no entry, and
+  # the vector, which is a kind of word. A leaf that only one file has would
+  # be one that no table states or that no reader knows.
+  def test_table_leaves_are_the_codecs
+    codec = Strata.program(files: [File.join(__dir__, "..", "codec", "codec.dl")]).database(text: [], name: []).check!
+    names = PROGRAM.database(text: [], name: []).rows(:table_leaf).map(&:name)
+    assert_equal (codec.rows(:leaf).map(&:id) - %i[unit vector]).sort, names.sort
+  end
 end

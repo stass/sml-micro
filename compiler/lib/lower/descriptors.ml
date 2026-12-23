@@ -5,6 +5,7 @@ type descriptor = {
   table : Codec_table.t;
   figures : Sendable_types.figures;
   types : Types.t list;
+  span : Span.t;
 }
 
 (* A table's identity.  [exact] alone tells tables apart; [content], which
@@ -47,8 +48,8 @@ let add found (message : Sendable.t) =
       | Some descriptor ->
           Some { descriptor with types = message.ty :: descriptor.types }
       | None ->
-          let { table; figures; ty; _ } : Sendable.t = message in
-          Some { table; figures; types = [ ty ] })
+          let { table; figures; ty; span; _ } : Sendable.t = message in
+          Some { table; figures; types = [ ty ]; span })
     found
 
 let number messages =

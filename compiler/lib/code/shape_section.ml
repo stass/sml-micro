@@ -30,14 +30,8 @@ type t = string
 (* spec/image's width field: the bytes of one packed element. *)
 let width_bytes = function One_byte -> 1 | Two_bytes -> 2
 
-(* [value] placed in [field] of its word, or the argument error. *)
-let placed (field : Image.word_field) value =
-  let info = Image.word_field_info field in
-  if value < 0 || value >= 1 lsl info.width then
-    invalid_arg
-      (Printf.sprintf "Shape_section.write: %s %d does not fit its field"
-         info.name value);
-  value lsl info.shift
+let writer = "Shape_section.write"
+let placed field value = Image_word.placed ~writer field value
 
 let payload_of = function
   | Constructor { payload; _ } | Closure { payload; _ } | Cell payload | Run_array payload ->
@@ -98,22 +92,10 @@ let words indices entry =
       (kind_of Shape_kind_array lor placed Width (width_bytes width), 0)
   | Vector { array } -> (kind_of Shape_kind_vector, placed Link array)
 
-(* [value] as the [bytes] least significant bytes, least first, as every
-   multibyte integer of the format is. *)
-let byte value i = (value lsr (8 * i)) land 0xFF
-
-let add_word buffer bytes value =
-  for i = 0 to bytes - 1 do
-    Buffer.add_uint8 buffer (byte value i)
-  done
-
 (* The head, its count where spec/image places it. *)
 let head count =
-  let field = Image.shape_head_shape_count in
   let bytes = Bytes.make Image.shape_head_size '\000' in
-  for i = 0 to field.size - 1 do
-    Bytes.set_uint8 bytes (field.offset + i) (byte count i)
-  done;
+  Image_word.put bytes ~writer ~base:0 Image.shape_head_shape_count count;
   bytes
 
 let write entries : (t, Image.shape_rule) result =
@@ -129,8 +111,8 @@ let write entries : (t, Image.shape_rule) result =
     List.iter
       (fun entry ->
         let form, names = words indices entry in
-        add_word section form_bytes form;
-        add_word section names_bytes names)
+        Image_word.add section ~bytes:form_bytes form;
+        Image_word.add section ~bytes:names_bytes names)
       entries;
-    List.iter (add_word section Image.word_bytes) bitmap_words;
+    List.iter (Image_word.add section ~bytes:Image.word_bytes) bitmap_words;
     Ok (Buffer.contents section)

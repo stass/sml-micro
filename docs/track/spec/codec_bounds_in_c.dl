@@ -1,0 +1,13 @@
+item(id: :codec_bounds_in_c, title: "spec/codec's bounds are generated for OCaml alone", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    The reader of smlm-inspect (tools/smlm-inspect/schema_text.c) has its own limit of 64
+    levels, twice spec/codec's table_levels, which is not generated for C; were that bound to
+    pass 64, the tool would refuse images a load admits, and no check would say so. The
+    admission of the section (plan M8.5c) needs the bounds in C: generate spec/codec's
+    constants for C with it (languages, tools/gen/tables.rb) and take the tool's limit from
+    them. The same row should run a C reader over the compiler's own sections: today
+    spec/bytes/schema_decoder.rb alone reads them (compiler/test/codec_facts/sections.rb),
+    and the C reader reads spec/bytes/schemas_every.hex.
+    """).
+}

@@ -4,13 +4,15 @@
     not. *)
 
 (** [types] are the message types of the table, one or more, in the order
-    given; the names of constructors in [table] are those of the first.
+    given; the names of constructors in [table] are those of the first, and
+    [span] is where it is a message's.
     Whether a type may leave the app is a question about the type and not
     about its descriptor. *)
 type descriptor = {
   table : Codec_table.t;
   figures : Sendable_types.figures;
   types : Types.t list;
+  span : Span.t;
 }
 
 type t

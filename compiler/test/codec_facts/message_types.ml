@@ -54,4 +54,5 @@ let of_text ?(path = "message.sml") text =
 
 let names t = List.map fst t.functions
 let ty t name = List.assoc_opt name t.functions
+let layout t = Mono.layout t.settled
 let check t ty ~limit = Sendable.check t.settled t.at t.span ty ~limit

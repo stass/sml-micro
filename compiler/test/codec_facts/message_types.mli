@@ -15,6 +15,9 @@ val names : t -> string list
     [None] if there is no such function. *)
 val ty : t -> string -> Types.t option
 
+(** The layout of the program's datatypes. *)
+val layout : t -> Layout.t
+
 (** [check t ty ~limit] is Sendable.check of [ty], whose datatypes the
     program's functions name. *)
 val check :

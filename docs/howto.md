@@ -36,10 +36,17 @@ M0 in progress (repo + skeletons). Today:
   carries only the fields spec/image `kind_uses` gives it, so unused
   fields are 0 by construction; entry x = shape ID x + builtins; equal
   bitmaps share words; no shape = no bytes; test `test_shape_section`
-  states the words independently), `Container`
+  states the words independently), `Schema_section` (one writer of the schema
+  section, spec/image part 10: tables of the message descriptors + figures;
+  `Schema_entries` (lib/emit) = `Descriptors` -> it, + `vectors` for
+  `Layout.shapes ~messages`, `with_singletons` for `Constant_section.place`:
+  shapes + singletons only a message names; `Driver.descriptors` = none until
+  an operation takes a message; listing part `Message_listing`; read back by
+  `tools/smlm-inspect` (`schema_text.h`, fuzz target `fuzz_schemas.c`)),
+  `Image_word` (packing shared by the section writers), `Container`
   (one writer of header + directory + CRC around them: version 1
   values + layouts from `Image`; kinds 1-7 in ID order, sections packed
-  4-aligned after the directory, kinds 4-7 empty, no debug section, 0
+  4-aligned after the directory, no debug section, 0
   process classes; empty image = `spec/bytes/empty_image.hex`, checked by
   `test/test_container.ml`; `Driver.image` = bytes `smlmc build` writes).
   `bin/cli.ml` = argv -> answer (`output` = `Nothing` | `File` |
@@ -2962,7 +2969,11 @@ each test's comment names its seed).
   tools/gen; `constants_every.hex` = constant section of spec/image
   sample `every_constant`, decoded by header walk vs its facts;
   `root_maps_every.hex` = root-map table of sample `every_window`, decoded
-  by key split vs `root_map_slot`); hex
+  by key split vs `root_map_slot`; `schemas_every.hex` = whole image w/ every
+  word of a codec table, written by `test_schema_section.ml`, decoded by
+  `schema_decoder.rb` (section bytes -> spec/codec facts; strict: `Refused`),
+  which `compiler/test/codec_facts/sections.rb` also runs over the cases' and
+  generated tables + planted faults); hex
   text, form in its README;
   `test_bytes.rb` runs under `make spec` / `make check C=spec/bytes`.
 * `spec/tla/`: `run.sh` runner; `Sched.tla` scheduler model + `SchedPair.tla`

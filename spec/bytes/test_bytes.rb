@@ -10,6 +10,7 @@ require "minitest/autorun"
 require "strata"
 require "zlib"
 require_relative "../image/samples"
+require_relative "schema_decoder"
 
 class TestBytes < Minitest::Test
   DIR = __dir__
@@ -160,6 +161,78 @@ class TestBytes < Minitest::Test
       at += 16 + length
     end
     assert_equal bytes.bytesize, at
+  end
+
+  # ---- schemas_every.hex --------------------------------------------------
+
+  # What the image holds, as the facts of spec/codec that its two tables are.
+  SCHEMAS_EVERY = <<~FACTS.lines(chomp: true).sort.freeze
+    descriptor(id: :m_d0, app: :m, root: :m_d0_r, slots: 2).
+    figures(descriptor: :m_d0, objects: 0, words: 0, smallest: 6, largest: 6).
+    entry(id: :m_d0_r_0, run: :m_d0_r, ord: 0, type: :i32).
+    entry(id: :m_d0_r_1, run: :m_d0_r, ord: 1, type: :u16).
+    descriptor(id: :m_d1, app: :m, root: :m_d1_r, slots: 4).
+    figures(descriptor: :m_d1, objects: 2, words: 19, smallest: 2, largest: 507).
+    entry(id: :m_d1_r_0, run: :m_d1_r, ord: 0, type: :datatype).
+    datatype_entry(entry: :m_d1_r_0, repr: :boxed, ctors: 3, layout: "n").
+    alternative(entry: :m_d1_r_0, ctor: 0, unused: 0).
+    null_alternative(entry: :m_d1_r_0, ctor: 0).
+    alternative(entry: :m_d1_r_0, ctor: 1, unused: 0).
+    shape(id: :m_h0, kind: :constructor, tag: 1, payload: "").
+    image_object(id: :m_h0_only, shape: :m_h0).
+    singleton(entry: :m_d1_r_0, ctor: 1, object: :m_h0_only).
+    alternative(entry: :m_d1_r_0, ctor: 2, unused: 0).
+    shape(id: :m_h1, kind: :constructor, tag: 2, payload: "sr").
+    box(entry: :m_d1_r_0, ctor: 2, shape: :m_h1).
+    run_of(entry: :m_d1_r_0, ctor: 2, run: :m_d1_r_0_c2).
+    end_mark(run: :m_d1_r_0_c2, leaves: :object).
+    entry(id: :m_d1_r_0_c2_0, run: :m_d1_r_0_c2, ord: 0, type: :u32).
+    entry(id: :m_d1_r_0_c2_1, run: :m_d1_r_0_c2, ord: 1, type: :datatype).
+    datatype_entry(entry: :m_d1_r_0_c2_1, repr: :nullable, ctors: 2, layout: "n").
+    alternative(entry: :m_d1_r_0_c2_1, ctor: 0, unused: 0).
+    null_alternative(entry: :m_d1_r_0_c2_1, ctor: 0).
+    alternative(entry: :m_d1_r_0_c2_1, ctor: 1, unused: 0).
+    run_of(entry: :m_d1_r_0_c2_1, ctor: 1, run: :m_d1_r_0_c2_1_c1).
+    end_mark(run: :m_d1_r_0_c2_1_c1, leaves: :inline).
+    entry(id: :m_d1_r_0_c2_1_c1_0, run: :m_d1_r_0_c2_1_c1, ord: 0, type: :vector).
+    array_shape(id: :m_h2, kind: :vector, width: 2, kinds: "").
+    vector_shape(entry: :m_d1_r_0_c2_1_c1_0, shape: :m_h2).
+    element_run(entry: :m_d1_r_0_c2_1_c1_0, run: :m_d1_r_0_c2_1_c1_0_e).
+    end_mark(run: :m_d1_r_0_c2_1_c1_0_e, leaves: :element).
+    entry(id: :m_d1_r_0_c2_1_c1_0_e_0, run: :m_d1_r_0_c2_1_c1_0_e, ord: 0, type: :u16).
+    entry(id: :m_d1_r_1, run: :m_d1_r, ord: 1, type: :datatype).
+    datatype_entry(entry: :m_d1_r_1, repr: :flat, ctors: 3, layout: "sss").
+    alternative(entry: :m_d1_r_1, ctor: 0, unused: 2).
+    alternative(entry: :m_d1_r_1, ctor: 1, unused: 1).
+    run_of(entry: :m_d1_r_1, ctor: 1, run: :m_d1_r_1_c1).
+    end_mark(run: :m_d1_r_1_c1, leaves: :inline).
+    entry(id: :m_d1_r_1_c1_0, run: :m_d1_r_1_c1, ord: 0, type: :u8).
+    alternative(entry: :m_d1_r_1, ctor: 2, unused: 0).
+    run_of(entry: :m_d1_r_1, ctor: 2, run: :m_d1_r_1_c2).
+    end_mark(run: :m_d1_r_1_c2, leaves: :inline).
+    entry(id: :m_d1_r_1_c2_0, run: :m_d1_r_1_c2, ord: 0, type: :u16).
+    entry(id: :m_d1_r_1_c2_1, run: :m_d1_r_1_c2, ord: 1, type: :u16).
+  FACTS
+
+  # The image's schema section, read by the decoder of schema_decoder.rb: the
+  # facts above, line for line, which spec/codec admits under a message limit
+  # of 64 bytes, its figures among them.
+  def test_schemas_every
+    model = image_model
+    bytes = hex_bytes(lines("schemas_every.hex").flat_map(&:split))
+    section = lambda do |name|
+      kind = model.rows(:section_kind).find { _1.name == name }.id
+      offset, size = bytes[32 + (12 * (kind - 1)) + 4, 8].pack("C*").unpack("V2")
+      bytes[offset, size].pack("C*")
+    end
+    facts = SchemaDecoder.new(model).facts(
+      "m", SchemaDecoder::Section.new(schemas: section.call("Message schemas"), shapes: section.call("Shapes"),
+                                      constants: section.call("Constants"))
+    )
+    assert_equal SCHEMAS_EVERY, facts.sort
+    codec = Strata.program(files: [File.join(DIR, "..", "codec", "codec.dl")])
+    text = "app(id: :m, limit: 64).\n#{facts.join("\n")}\n"
+    assert_empty codec.database(text: [text], name: ["schemas_every"]).check.findings.map(&:to_s)
   end
 
   # ---- constants_every.hex ------------------------------------------------

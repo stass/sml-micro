@@ -1253,7 +1253,7 @@ let constant_section_bytes () =
   in
   let program : Core_ir.program = { datatypes = []; functions = []; entries = []; objects } in
   let layout = Result.get_ok (Layout.program []) in
-  let shapes = Result.get_ok (Layout.shapes layout (Result.get_ok (Core_check.check program))) in
+  let shapes = Result.get_ok (Layout.shapes layout ~messages:[] (Result.get_ok (Core_check.check program))) in
   let placed =
     match Constant_section.place shapes objects with
     | Ok placed -> placed
@@ -1320,7 +1320,7 @@ let named_fault () =
   let emitted =
     let shapes =
       Result.get_ok
-        (Layout.shapes layout
+        (Layout.shapes layout ~messages:[]
            (Result.get_ok
               (Core_check.check { datatypes = []; functions = []; entries = []; objects = [] })))
     in
@@ -1385,7 +1385,7 @@ let bit_data () =
   in
   let shapes =
     Result.get_ok
-      (Layout.shapes layout
+      (Layout.shapes layout ~messages:[]
          (Result.get_ok
             (Core_check.check { datatypes = []; functions = []; entries = []; objects = [] })))
   in
@@ -1989,8 +1989,10 @@ let listing_needs_every_origin () =
     | Ok sections -> sections
     | Error _ -> Alcotest.fail "the loop's sections are not written"
   in
-  ignore (Listing.text no_choices checked emitted sections);
-  match Listing.text no_choices checked { emitted with functions = dropped } sections with
+  ignore (Listing.text no_choices checked emitted sections ~messages:"");
+  match Listing.text no_choices checked { emitted with functions = dropped } sections
+          ~messages:""
+  with
   | exception Internal_error.Stop { what; _ } ->
       Alcotest.(check string)
         "internal error"
