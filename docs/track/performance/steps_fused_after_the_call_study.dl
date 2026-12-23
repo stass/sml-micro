@@ -1,0 +1,16 @@
+item(id: :steps_fused_after_the_call_study, title: "Rows and a pass that the study of a call's cost proposes", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    What a call costs, and where towers, bounce and permute spend their cycles, was counted from the
+    interpreter's machine code (records:measurements/2026-12-23-cost-of-a-call.md@55452ab). Calls and
+    returns are 4.4% of the tuning programs' steps, so what helps the whole set most is elsewhere.
+    The rows wait for the byte form (plan X1), which changes what a row costs; the pass and the
+    leaner call do not. The same record bears on two other items: element rows for two words and for
+    bytes would take 2.8% off the Alif (element_forms_left), and a 32-bit constant in one step 1.1%
+    (wide_constant_steps), both inferred from counts.
+    """).
+  idea(name: :neighboring_fields_in_a_step, claim: "One step that reads two neighboring fields takes 1.3% off the Alif's tuning mean; settled by towers and richards on the byte form", verdict: :untested, evidence: "").
+  idea(name: :two_moves_in_a_step, claim: "One step for two moves takes 1.2% off the Alif's tuning mean; settled by partial-sums on the byte form", verdict: :untested, evidence: "").
+  idea(name: :first_test_at_the_call, claim: "A callee's first test made at its call saves the call where the test ends the function at once, 0.8% of the Alif's tuning mean and more in recursive programs; settled by a compiler pass with an off switch, the tuning programs and the size of their images", verdict: :untested, evidence: "").
+  idea(name: :leaner_call_and_return, claim: "Shorter CALL and RET take 0.6% off the Alif's tuning mean and 0.9% off the nRF54L15's; settled by the suites and both boards on the current tree", verdict: :untested, evidence: "").
+}
