@@ -160,6 +160,12 @@ forbid record_reached_another if holds(id: s, k:), there(id: s, k:, yes: 0).
 # The step that finds the destination gone answers Closed, whatever the value.
 forbid absent_not_closed if step(from: s, by: k, kind: v), v != :closed, there(id: s, k:, yes: 0).
 
+# The ring holds no more records than its area.
+forbid area_overflows if st(id:, n: 1, y:), y > 0.
+
+# A send that succeeds has its record in the ring.
+forbid sent_not_in_ring if step(from:, by: k, kind: :sent, to: s), k > 0, st(id: s, x:, y:), x != k, y != k.
+
 # Full means that the records in the ring leave no room.
 forbid full_with_room if step(from: s, by:, kind: :full), by > 0, room(id: s, yes: 1).
 

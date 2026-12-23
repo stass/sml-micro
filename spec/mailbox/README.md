@@ -13,8 +13,8 @@ ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb
 | `mailbox.dl` | The ring, its registration slots and reply targets, and the process slot's serial: bounds, the decisions a variant may replace, the steps the design states, the table of an ordinary send's outcomes, the accounting and seventeen constraints. |
 | `monitor.dl` | A monitor and the watched slot: the end kind a monitor's delivery carries; two constraints. Loaded with `mailbox.dl`; its relations start with `m`. |
 | `timer.dl` | The tables of a registration's time and tokens, loaded alone: the ticks of a duration, a timer served late, a receive with a deadline, the words that name a registration; thirteen constraints. |
-| `walk.dl` | Two sends and a receive of two steps each, to a process that ends and restarts, loaded alone; five constraints. |
-| `walk_variant_*.dl` | The four variants of `walk.dl`. |
+| `walk.dl` | Two sends and a receive of two steps each, to a process that ends and restarts, loaded alone; seven constraints. |
+| `walk_variant_*.dl` | The five variants of `walk.dl`. |
 | `timer_cases.dl`, `timer_variant_*.dl` | The cases and small runs of `timer.dl`, and its twelve variants. |
 | `variant_*.dl` | Thirty variants, each with one broken rule. Each is loaded after both files and replaces or adds the rules it names. |
 | `cases/bounds.dl` | The bounds. Every test loads it; alone it is the exhaustive exploration. |
@@ -84,13 +84,15 @@ The decisions a variant replaces are small relations of their own, each guarded 
 
 ## Sends and receives of several steps
 
-`mailbox.dl` makes a send and a receive one step each. The engine's take several for a long message (design section 12, "A message in steps"), and each stands in `mailbox.dl` as its last step: the send's earlier steps change nothing that another process sees, and the receive's leave its record at the head. `walk.dl` checks that this is so. Two senders pack one value each in two steps, sender 1 for the first incarnation by its address, sender 2 for whichever is live by its service; the process takes a record in two steps, ends and restarts between any two steps. A bad value is one whose second half fails a check; a value above the limit ends its walk as a bad one does and is not modeled apart.
+`mailbox.dl` makes a send and a receive one step each. The engine's take several for a long message (design section 12, "A message in steps"), and each stands in `mailbox.dl` as its last step: the send's earlier steps change nothing that another process sees, and the receive's leave its record at the head. `walk.dl` holds the facts this rests on. Two senders pack one value each in two steps, sender 1 for the first incarnation by its address, sender 2 for whichever is live by its service; the process takes a record in two steps, ends and restarts between any two steps. A bad value is one whose second half fails a check; a value above the limit ends its walk as a bad one does and is not modeled apart.
 
 | Constraint | Rule | Broken variants |
 |---|---|---|
 | `record_before_whole` | A record in the ring is of a walk that has ended and found nothing bad. | `published_first`: the record enters with the first step. |
 | `record_reached_another` | A record is in the ring only of the incarnation its sender named, while that is live. | `found_once`: the destination is looked up in the first step alone. |
 | `absent_not_closed` | A step whose destination is gone answers `Closed`, whatever the value. | `found_once` |
+| `area_overflows` | The ring never holds more records than its area. | `room_untested`: a commit does not test the room; `published_first`. |
+| `sent_not_in_ring` | A send that succeeds has its record in the ring. | `published_first`: it was taken before the send ended. |
 | `full_with_room` | `Full` means that the records in the ring leave no room. | `room_reserved`: a send under way holds room. |
 | `record_given_up` | The record that a receive unpacks stays at the head until the receive's last step. | `removed_first`: the record leaves with the first step. |
 
@@ -183,7 +185,7 @@ Each variant fires its constraint and no other on the scenarios paired with it b
 ## Verdicts on two G6 ideas
 
 - **`destructive_skip`** (tracker `g6_messaging`): confirmed. With a dead marker removed when it reaches the head, no arrival, a reply included, changes a live head (`test_no_arrival_changes_a_live_head`, over every arrival step of the exhaustive bounds); the one arrival that changes which record is the first live one is a firing that takes over a dead marker ahead of it, the bounded exception (a merge changes a live head's count, not which record it is). The test is largely structural: an arrival appends at the tail or takes over in place, so the property follows from the steps. The property does not make a head-sized reservation safe: `room_from_head` fails on `wait_then_larger`, an empty ring whose first arrival is larger. The design therefore sizes the room by the type, rests no memory safety on the head, and the specification keeps the property as a test, not a constraint.
-- **`private_decode`**: inconclusive; the specification gives no evidence either way. Section 12 decides against the mechanism: it decodes in the receive's one step ("a decoded message is the one step that creates more than twelve words, and its objects are published by one move of the frontier", Interfaces), and a codec walk's work is bounded per byte as the send's encoding of the same record is ("One codec"), so a split decode would shorten no step below the send that wrote the record. The settling test the idea names was not run.
+- **`private_decode`**: inconclusive; the specification gives no evidence either way. Section 12 decides for a decode in steps ("A message in steps"), as it does for the send, on the cycles of both boards; `walk.dl` holds that the record stays at the head until the last of them. The settling test the idea names was not run.
 
 ## Findings
 

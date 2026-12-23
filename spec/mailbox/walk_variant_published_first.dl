@@ -1,8 +1,9 @@
-# Broken variant: the record enters the ring with the first step of its walk.
+# Broken variant: the record enters the ring with the first step of its walk,
+# before the commit has tested the room.
 #
 # Loaded after walk.dl. It replaces `enters`.
 #
-# Expected: record_before_whole alone.
+# Expected: area_overflows, record_before_whole and sent_not_in_ring alone.
 
 replaced(rule: :enters).
 enters(kind: :goes_on).

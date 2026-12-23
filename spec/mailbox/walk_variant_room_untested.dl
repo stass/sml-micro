@@ -1,0 +1,9 @@
+# Broken variant: a commit does not test the room, so that the ring holds a
+# record too many.
+#
+# Loaded after walk.dl. It replaces `fits`.
+#
+# Expected: area_overflows alone.
+
+replaced(rule: :fits).
+fits(id:, k:, yes: 1) if sender(id:, k:).

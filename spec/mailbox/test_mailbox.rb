@@ -663,7 +663,8 @@ class TestWalk < Minitest::Test
   def test_each_variant_fires_its_constraints_alone
     expected = {
       found_once: %i[absent_not_closed record_reached_another], room_reserved: %i[full_with_room],
-      published_first: %i[record_before_whole], removed_first: %i[record_given_up]
+      room_untested: %i[area_overflows],
+      published_first: %i[area_overflows record_before_whole sent_not_in_ring], removed_first: %i[record_given_up]
     }
     variants = Dir[File.join(DIR, "walk_variant_*.dl")].to_h { [File.basename(_1, ".dl").delete_prefix("walk_variant_").to_sym, _1] }
     assert_equal expected.keys.sort, variants.keys.sort

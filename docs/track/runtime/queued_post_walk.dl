@@ -1,0 +1,13 @@
+item(id: :queued_post_walk, title: "Where a post from the host's queue is packed, how it is cut and who pays", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    A process packs a message in its own collector's mark stack over several steps (design 12, "A
+    message in steps"), and a direct post packs within the host's call. The engine performs the send of
+    a queued post itself (design 14, `smlm_<service>_enqueue`): it has no process, so no mark stack
+    and no pending operation, and a walk done at once keeps, inside engine work, the long step that
+    the steps remove. To decide with gate G8b, before the queue is built. Candidates: the call that
+    enqueues packs the record, so the queue holds finished records and the engine only commits
+    (no walk left to cut, and the check's refusal is the caller's); or the engine walks in steps
+    charged to the receiving app's service account, with one buffer of its own.
+  """).
+}

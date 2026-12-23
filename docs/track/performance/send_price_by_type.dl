@@ -6,4 +6,5 @@ item(id: :send_price_by_type, title: "Pricing a send at its type's largest messa
   body(text: """
     the retired G6 note (669bcae:docs/gates/g6-messaging.md) prices a send by type so its cost is known from one word before anything is walked.
     """).
+  closed(as: :superseded, note: "A send in steps pays for the steps it takes, which its value decides (design 12, \"A message in steps\"); the prices follow with message_step_above_bound.").
 }
