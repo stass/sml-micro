@@ -138,4 +138,13 @@ size_t	smlm_sample_app(const uint8_t *code, size_t code_bytes,
     const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
     size_t count, uint8_t out[SMLM_SAMPLE_MAX]);
 
+/*
+ * The same image again with the schema_words words at schemas as its schema
+ * section, or an empty one for a null schemas.
+ */
+size_t	smlm_sample_messaging_app(const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
+    size_t count, const uint32_t *schemas, size_t schema_words,
+    uint8_t out[SMLM_SAMPLE_MAX]);
+
 #endif

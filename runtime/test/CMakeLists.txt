@@ -1691,7 +1691,8 @@ endforeach()
 foreach(seed_case IN ITEMS "|"
     "SMLM_LOADER_SEED_UNBOUNDED_NORMAL|test_grown_class"
     "SMLM_LOADER_SEED_UNBOUNDED_FAST|test_grown_fast_class"
-    "SMLM_LOADER_SEED_UNBOUNDED_SLOTS|test_split_class")
+    "SMLM_LOADER_SEED_UNBOUNDED_SLOTS|test_split_class"
+    "SMLM_LOADER_SEED_UNBOUNDED_REGISTRATIONS|test_grown_registrations")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
 	list(GET seed_case 1 case)

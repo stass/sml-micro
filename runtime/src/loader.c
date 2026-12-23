@@ -63,6 +63,8 @@ typedef struct load {
 	uint32_t		 slots;
 	uint32_t		 started;
 	uint32_t		 services;
+	/* The most registration slots of a process of any class. */
+	uint32_t		 registrations;
 	smlm_app_layout_t	 end;
 } load_t;
 
@@ -229,7 +231,8 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 			return (SMLM_ERR_IMAGE);
 		/*
 		 * Seeded faults: without each of these, a class that grew leaves
-		 * the grant, and one with more slots leaves the slot table.
+		 * the grant, one with more slots leaves the slot table, and one
+		 * with more registration slots leaves the numbers of a word.
 		 */
 #ifndef SMLM_LOADER_SEED_UNBOUNDED_NORMAL
 		if (l.normal > load->end.normal)
@@ -241,6 +244,14 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 #endif
 #ifndef SMLM_LOADER_SEED_UNBOUNDED_SLOTS
 		if (started_slots(&p.class) > load->started - next)
+			return (SMLM_ERR_IMAGE);
+#endif
+		/*
+		 * One word tells the registration slots of the app apart, by
+		 * the most of them that a class had when that was judged.
+		 */
+#ifndef SMLM_LOADER_SEED_UNBOUNDED_REGISTRATIONS
+		if (p.class.registrations > load->registrations)
 			return (SMLM_ERR_IMAGE);
 #endif
 		base = (p.memory == SMLM_MEMORY_FAST ? (uint8_t *)grant->fast :
@@ -319,7 +330,16 @@ plan(load_t *load, smlm_demand_t *demand)
 		load->slots += c.slots;
 		load->started += started_slots(&c);
 		load->services += has_service(&c);
+		if (c.registrations > load->registrations)
+			load->registrations = c.registrations;
 	}
+	/*
+	 * Judged with the quotas, on bytes that may have changed since: the
+	 * bound is on the figures that the load keeps.
+	 */
+	if ((uint64_t)load->slots * load->registrations >
+	    (uint64_t)UINT32_MAX + 1)
+		return (SMLM_ERR_IMAGE);
 	if (!smlm_app_layout(load->tables, load->slots, load->services,
 	    &load->end))
 		return (SMLM_ERR_MEMORY);

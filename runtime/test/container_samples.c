@@ -323,6 +323,38 @@ smlm_sample_app(const uint8_t *code, size_t code_bytes, const uint8_t *table,
     size_t table_bytes, const smlm_class_t *classes, size_t count,
     uint8_t out[SMLM_SAMPLE_MAX])
 {
+	return (smlm_sample_messaging_app(code, code_bytes, table,
+	    table_bytes, classes, count, NULL, 0, out));
+}
+
+/*
+ * Gives the section of kind bytes bytes at contents, a multiple of four more
+ * than it had, and moves those behind it by as much: the records of the base
+ * stand in the order of their sections.
+ */
+static void
+replace_section(smlm_sample_t *s, smlm_image_section_kind_t kind,
+    const uint8_t *contents, uint32_t bytes)
+{
+	size_t at = 0;
+	uint32_t more;
+
+	while (s->records[at].kind != kind)
+		at++;
+	more = bytes - s->records[at].bytes;
+	for (size_t r = at + 1; r < s->section_count; r++)
+		s->records[r].offset += more;
+	s->records[at].contents = contents;
+	s->records[at].bytes = bytes;
+	s->total += more;
+}
+
+size_t
+smlm_sample_messaging_app(const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
+    size_t count, const uint32_t *schemas, size_t schema_words,
+    uint8_t out[SMLM_SAMPLE_MAX])
+{
 	uint8_t quotas[SMLM_IMAGE_APP_QUOTA_SIZE +
 	    SMLM_SAMPLE_CLASSES * SMLM_IMAGE_PROCESS_CLASS_SIZE];
 	smlm_sample_t s;
@@ -349,17 +381,12 @@ smlm_sample_app(const uint8_t *code, size_t code_bytes, const uint8_t *table,
 	s = smlm_sample_image(code, (uint32_t)code_bytes, table,
 	    (uint32_t)table_bytes, NULL, 0, NULL, 0);
 	s.process_classes = (uint16_t)count;
-	for (size_t r = 0; r < s.section_count; r++) {
-		if (s.records[r].kind == SMLM_IMAGE_SECTION_KIND_ROOT_MAPS)
-			s.records[r].offset += (uint32_t)at -
-			    SMLM_IMAGE_APP_QUOTA_SIZE;
-		if (s.records[r].kind !=
-		    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES)
-			continue;
-		s.records[r].bytes = (uint32_t)at;
-		s.records[r].contents = quotas;
-	}
-	s.total += (uint32_t)at - SMLM_IMAGE_APP_QUOTA_SIZE;
+	replace_section(&s,
+	    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES, quotas,
+	    (uint32_t)at);
+	if (schemas != NULL)
+		replace_section(&s, SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS,
+		    (const uint8_t *)schemas, (uint32_t)(schema_words * 4));
 	if (s.total > SMLM_SAMPLE_MAX)
 		return (0);
 	return (smlm_sample_encode(&s, out));

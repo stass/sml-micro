@@ -71,7 +71,15 @@ class_in(smlm_image_process_memory_t memory, uint32_t start,
 	    .memory = memory });
 }
 
-/* Writes the image of one instruction and two classes to out. */
+/* The schema section of one descriptor, of a u32. */
+static const uint32_t schemas[] = { 1,
+    4, 1, 4 | 4 << 16,
+    SMLM_IMAGE_RUN_KIND_LEAF | SMLM_IMAGE_TABLE_LEAF_U32 << 16 };
+
+/*
+ * Writes the image of one instruction and two classes to out, with the
+ * descriptor if the last has registration slots.
+ */
 static size_t
 image_of(const smlm_class_t *first, const smlm_class_t *last,
     uint8_t out[SMLM_SAMPLE_MAX])
@@ -81,8 +89,10 @@ image_of(const smlm_class_t *first, const smlm_class_t *last,
 	static const uint8_t table[] = { 0, 0, 0, 0 };
 	const smlm_class_t classes[] = { *first, *last };
 
-	return (smlm_sample_app(code, sizeof(code), table, sizeof(table),
-	    classes, 2, out));
+	return (smlm_sample_messaging_app(code, sizeof(code), table,
+	    sizeof(table), classes, 2,
+	    last->registrations != 0 ? schemas : NULL,
+	    sizeof(schemas) / sizeof(schemas[0]), out));
 }
 
 /* Whether the bytes from from to the end of an arena are untouched. */
@@ -230,6 +240,25 @@ test_new_mailbox(smlm_unit_t *unit)
 	    after);
 }
 
+/*
+ * A class that gains registration slots, in a ring that held the markers of so
+ * many from the start: nothing of it grows, but the slots of the app are more
+ * than were judged.
+ */
+static void
+test_grown_registrations(smlm_unit_t *unit)
+{
+	smlm_class_t before = class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 64);
+	smlm_class_t after;
+
+	before.mailbox = 1;
+	before.mailbox_bytes = 512;
+	before.registrations = 1;
+	after = before;
+	after.registrations = 100;
+	check_change(unit, before, after);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_grown_class),
 	SMLM_UNIT_CASE(test_grown_fast_class),
@@ -237,6 +266,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_changed_start),
 	SMLM_UNIT_CASE(test_new_services),
 	SMLM_UNIT_CASE(test_new_mailbox),
+	SMLM_UNIT_CASE(test_grown_registrations),
 };
 
 int

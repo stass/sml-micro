@@ -1,4 +1,5 @@
 item(id: :registrations_of_reread_class, title: "The bound on an app's registration slots is not judged again on the classes that run", severity: :medium) {
+  closed(as: :done, note: "The load keeps the most registrations of a class that it judged and refuses a class that has more where it is read again; runtime/test/changed_classes.c, test_grown_registrations, with the seed SMLM_LOADER_SEED_UNBOUNDED_REGISTRATIONS.").
   tag(name: :security).
   body(text: """
     runtime/src/loader.c reads each class again when it starts the class's processes, since a
