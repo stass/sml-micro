@@ -96,7 +96,7 @@ A program belongs to the set when it is:
 
 The set is split into a group that changes are tuned on and a group that is held out and only judges a finished change, so that the interpreter and the compiler are not fitted to the programs that measure them. The split is drawn and not chosen, and the record of a change gives both groups' means. [bench/README.md](../../bench/README.md) holds the rule and the split.
 
-The set has seven tiers, each for what the others do not measure:
+The set has eight tiers, each for what the others do not measure:
 
 1. **Are We Fast Yet**, the cross-language core. The suite fixes one program shape for every language, objects with fields, polymorphic calls, closures, fixed arrays and strings, so a result compares across implementations [P1].
 2. **Allocation and collection**: binary-trees and Splay. A long-lived structure beside short-lived churn, and a large tree changed in place, are retention patterns that load the collector and expose its longest step.
@@ -105,6 +105,7 @@ The set has seven tiers, each for what the others do not measure:
 5. **SMLMicro workloads**: the protocol table's workloads, processes and messages, and wire formats, which no outside suite measures.
 6. **Kernels**: small programs that each spend their time in one well-known computation, a digest, a cipher, a text form, a filter, a transform or an image, so that a gain or a loss can be traced to one kind of work.
 7. **Common kinds of work**: small programs for work that programs do often and the other tiers leave out, such as tables with keys, building and reading text, search, small interpreters and running filters.
+8. **Component interfaces**: programs whose view is a tree of elements that is made afresh at each change of the state, compared with the last one and applied to a document as the least changes. A small renderer from an engine's benchmark suite, and a keyed table, a list of things to do, a scrolled feed and a grid of our own, written from public descriptions. Tier 4's user interface draws pixels and compares no trees.
 
 A member waits for the language feature it needs: floating point, bit syntax, or processes. It is never replaced by a variant that avoids the feature. Every floating-point member of the set is double precision.
 

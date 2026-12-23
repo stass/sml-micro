@@ -156,6 +156,14 @@ held out. `resource-server` was added to give the kind a tuning family, so it
 is tuning and outside the draw. It is a server with several clients, since
 a pipeline of processes would be a near copy of the held-out `cml-sieve`.
 
+Families listed later and not drawn yet:
+
+- Component interfaces: feed+grid+rows+todo, minireact
+
+(`feed`, `grid`, `rows` and `todo` share one library that compares trees of
+elements; `minireact` comes from another source, which walks a tree of
+fibers.)
+
 The workloads of the protocol table in tier 5 are in neither group. They
 are measurements that vary one parameter and record fetches, copies and
 collection work, so they are for diagnosis by design and never part of a
