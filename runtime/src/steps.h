@@ -521,6 +521,11 @@ step_end(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o,
 static inline bool
 pays_first(smlm_layout_t layout, smlm_isa_opcode_t op)
 {
+#ifdef SMLM_STEPS_SEED_SEND_BY_CONTENT
+	/* The seeded fault reads the message to price it: see step_price(). */
+	if (smlm_pricing(op) == SMLM_ISA_PRICING_MESSAGE)
+		return (false);
+#endif
 	return (layout == SMLM_STEP_FUNCTIONS && smlm_price_ignores_operands(op));
 }
 
