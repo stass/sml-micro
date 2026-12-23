@@ -1,14 +1,15 @@
 item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", severity: :medium) {
   serves(criterion: "release targets hold").
   body(text: """
-    Design section 16 ("Benchmark set") and bench/README.md (the list) fix five tiers: Are We
+    Design section 16 ("Benchmark set") and bench/README.md (the list) fix six tiers: Are We
     Fast Yet; binary-trees and Splay; SML/NJ and MLton programs; Octane application workloads and
-    a ui workload of our own; SMLMicro workloads (the protocol table, processes, wire formats).
+    a ui workload of our own; SMLMicro workloads (the protocol table, processes, wire formats);
+    kernels, small programs of one computation each.
     Each member lands in bench/<name>/ as an SMLMicro program, a C version and an ORIGIN.md, once
     the milestone of its status column brings the features it needs. Each member's group,
     tuning or held-out, is already drawn there; a port keeps it. Sources were read on
-    16 December 2026; archives, hashes and reading notes are in
-    /Volumes/Optaine/smlmicro-refs/benchmarks/NOTES.md (design appendix C, P1 to P7, holds the
+    16 December 2026, those of the kernels on 23 December; archives, hashes and reading notes are in
+    /Volumes/Optaine/smlmicro-refs/benchmarks/NOTES.md (design appendix C, P1 to P10, holds the
     pins and hashes).
     Open decision, technical (consult, not the owner): the C baseline of pingpong, cml-sieve, ring
     and resource-server. WebAssembly interpreters run one thread; the recommendation is a single-threaded C
@@ -26,7 +27,9 @@ item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", se
     Tak, Towers, Queens, Permute, List, Storage, Bounce, binary-trees, Richards, fannkuch,
     Life, twenty-four, mpuz, Knuth-Bendix, Splay, psdes-random, stream-sieve, Sieve,
     Mandelbrot, DeltaBlue, Havlak, Boyer, Crypto, NavierStokes, and six of our own: charger,
-    control-loop, ethernet-udp, frame-decoder, md5, ui. Every program whose needs the compiler meets is
+    control-loop, ethernet-udp, frame-decoder, md5, ui; of the kernels, sha1 and math-cordic from
+    SunSpider, and sha256, crc32, base64, aes, dft, fft, gaussian-blur, oscillator, dot-product,
+    fir and nsieve-bits of our own. Every program whose needs the compiler meets is
     ported. resource-server, the processes' tuning family, is ours to write when processes
     exist (bench/README.md, "Tuning and held-out programs"). CBOR and
     inflate need only bit syntax, which compiles, and are ready to be written. Json waits for

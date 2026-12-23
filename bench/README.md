@@ -349,9 +349,9 @@ algorithm and shares only its subject.
 | fft | Ours, the radix-2 transform of Cooley and Tukey | BSD-2-Clause | Two arrays of doubles changed in place, tables read with a stride | ported | Written with the SMLMicro program |
 | gaussian-blur | Ours, the definition of the convolution | BSD-2-Clause | Bytes to doubles and back, a window of two dimensions | ported | Written with the SMLMicro program |
 | oscillator | Ours, a table of one wave read by a phase | BSD-2-Clause | Doubles cut to an index, a table read between its entries | ported | Written with the SMLMicro program |
-| dot-product | Ours | BSD-2-Clause | 16-bit fixed-point numbers, a sum in 64 bits | ready | Written with the SMLMicro program |
-| fir | Ours, the definition of the filter | BSD-2-Clause | 16-bit fixed-point numbers, a sum in 64 bits, a line of samples moved along | ready | Written with the SMLMicro program |
-| nsieve-bits | Ours, after the subject of SunSpider's `bitops-nsieve-bits.js` | BSD-2-Clause | Single bits of an array of words | ready | Written with the SMLMicro program |
+| dot-product | Ours | BSD-2-Clause | 16-bit fixed-point numbers, a sum in 64 bits | ported | Written with the SMLMicro program |
+| fir | Ours, the definition of the filter | BSD-2-Clause | 16-bit fixed-point numbers, a sum in 64 bits, a line of samples moved along | ported | Written with the SMLMicro program |
+| nsieve-bits | Ours, after the subject of SunSpider's `bitops-nsieve-bits.js` | BSD-2-Clause | Single bits of an array of words | ported | Written with the SMLMicro program |
 
 ## Porting rules
 
