@@ -22,8 +22,8 @@ let write path text =
 let first_line message = List.hd (String.split_on_char '\n' message)
 
 (* The rows of the facts of the core program of [text], or the diagnostic of the
-   stage that stopped it: tagged [`Refused] by the front end, or by lowering
-   for an operation not offered yet, and [`Failed] by a later stage. *)
+   stage that stopped it: tagged [`Refused] by the front end or the check of its
+   messages, and [`Failed] by a later stage. *)
 let facts ~path text =
   let ( let* ) = Result.bind in
   let* parsed =
@@ -49,18 +49,17 @@ let facts ~path text =
       (Mono.program (fst (Core_name.program_names ())) written
          [ { qualifiers = []; name = "main" } ])
   in
-  let* core =
+  let* messages =
     Result.map_error
-      (fun (error : Lower.error) ->
-        let tag =
-          match error.reason with
-          | Messages _ -> `Refused
-          | Constant_too_large | Ref_pattern | Function_constant
-          | Placement_without_object _ ->
-              `Failed
-        in
-        (tag, Lower.describe_error error))
-      (Lower.program (snd (Core_name.program_names ())) (Combinator_expansion.of_checked checked) mono)
+      (fun refusals ->
+        (`Refused, String.concat "\n" (List.map App_messages.describe refusals)))
+      (App_messages.check mono ~limit:Image.greatest_message_limit)
+  in
+  let* core =
+    later Lower.describe_error
+      (Lower.program ~processes:{ messages = Some messages; services = [] }
+         (snd (Core_name.program_names ()))
+         (Combinator_expansion.of_checked checked) mono)
   in
   match Core_check.check core with
   | Ok validated -> Ok (Locality_facts.rows (Mono.layout mono) validated)

@@ -440,7 +440,7 @@ let scalar_operands (computation : Core_ir.computation) =
       [ operand ]
   | Load_window { owner; offset; _ } -> [ owner; offset ]
   | Fault _ | Call _ | Fn _ | Call_value _ | Call_with_environment _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
+  | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
       []
 
 (* An operation, an integer operation, a conversion, a window load, a
@@ -631,6 +631,19 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
       | Seal { placement } ->
           check_placement scope span placement;
           gives Core_ir.view_leaves)
+  | Message_step step -> (
+      (match step with
+      | Receive { placement; message = _ } -> check_placement scope span placement
+      | Send _ | Own_address | Service_address _ -> ());
+      let operands, defined = Core_check.message_step_types step in
+      leaves cx scope span ~what:"the message step's operands" operands
+        (Core_ir.message_step_operands step);
+      match defined with
+      | Leaves leaves -> gives leaves
+      | Address_option ->
+          let found = List.map Core_name.var_type instruction.defined in
+          if not (Core_check.is_address_option (declaration cx span) found) then
+            fail Operand_type span "a lookup of a service defines no option of an address")
   | Call { callee; region; arguments; contract = _ } ->
       gives
         (direct_call cx scope span callee
@@ -982,7 +995,7 @@ let build_part (operation : Ssa_ir.operation) =
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
       | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
       | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _
-      | Build _ | Match _ | Decide _ | Region_block _ ->
+      | Build _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
           Elsewhere)
 
 (* [open_build state instruction]: the placement of the build open after

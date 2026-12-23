@@ -1130,9 +1130,15 @@ each test's comment names its seed).
   register. A variable a message reaches (`Message_variables`: whole-program
   spread from the operations through every use) is keyed in Mono by its
   `Closed_type` beside its leaves (`argument.sent_as`), every other by leaves
-  alone; listings show such an argument as the type. `Process.send`,
-  `receive`, `receiveIn` and `self` are refused in lowering
-  (`Primitive_lowering.Not_offered`) until M8.6. A mailbox = `Types.builtin`
+  alone; listings show such an argument as the type. Steps on
+  mailboxes = `Core_ir.message_step` (send, receive, own address, address of a
+  service; SSA, slots and emission carry it as one computation); `Lower.program
+  ~processes` = the messages + the classes with a service, by number; a build
+  with functions as code has its own (`App_messages.check` again: a descriptor names
+  the program's own datatype instances). A
+  receive defines its message, then `Core_ir.origin_leaves`. The class's mailbox
+  = `Driver.mailbox_of` (key `mailbox_bytes`: required once an operation names
+  the type, accepted and unused before that). Goldens: `test_message_steps`. A mailbox = `Types.builtin`
   `Mailbox`: no leaf (`Mono.spread_constructed`), no expression makes one,
   `Sendable` refuses it, so no region or locality rule names it. Tests:
   `test/codec_facts/` (runtest: `dump.exe` = figures of `cases.sml` at

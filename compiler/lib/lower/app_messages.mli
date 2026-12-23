@@ -23,8 +23,19 @@ val describe : refusal -> string
     A mailbox that no operation uses adds none. *)
 val descriptors : t -> Descriptors.t
 
-(** [descriptor_at t place span ty]: the number of the descriptor of a message
+(** A descriptor: its number, and the figures of its messages. *)
+type numbered = { number : int; figures : Sendable.figures }
+
+(** The mailbox of the entry at the position [entry]: none, where the entry takes
+    none; one whose message type no operation of the program names, so no
+    process sends to it or receives from it, and it has no descriptor; or one
+    with this descriptor. *)
+type mailbox = No_mailbox | Never_used | Used of numbered
+
+val mailbox : t -> entry:int -> mailbox
+
+(** [descriptor_at t place span ty]: the descriptor of a message
     of type [ty], the type of the message of the operation at [span] in
     [place], as the text of the function has it.  An operation that the
     settling did not meet stops as an internal error. *)
-val descriptor_at : t -> Mono.place -> Span.t -> Types.t -> int
+val descriptor_at : t -> Mono.place -> Span.t -> Types.t -> numbered

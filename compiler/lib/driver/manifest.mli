@@ -37,6 +37,9 @@ type process_class = {
   stack_bytes : int;
   heap_space_bytes : int;
   scratch_bytes : int;
+  mailbox_bytes : int option;
+      (** of the ring of each process, where the table states it; whether a
+          class must, and the least it may, follow from its messages *)
 }
 
 type t = {

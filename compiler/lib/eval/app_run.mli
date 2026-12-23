@@ -56,6 +56,8 @@ type sent =
 type act =
   | Sent of { destination : destination; sent : sent }
   | Received of string  (** the bytes of the message *)
+  | Looked_up of { class_name : string; found : Value.address option }
+      (** the process that a service had, if one was live *)
   | Returned
   | Faulted of Eval_types.fault
 

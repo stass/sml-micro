@@ -91,6 +91,10 @@ type start = {
     reaches it as bytes. *)
 val process : outcome -> step_bound:int -> start -> process
 
+(** The constructor of [sendError] for a refusal; the span is of an internal error
+    where there is none. *)
+val send_error_constructor : Span.t -> Eval_types.refusal -> Constructor.t
+
 (** The constructor of [sendError] that a program sees a refusal as. *)
 val refusal_name : Eval_types.refusal -> string
 

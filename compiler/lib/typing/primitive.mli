@@ -207,6 +207,9 @@ type named =
   | Service_send
       (** ['a service * 'a -> (unit, sendError) result]: [Service.send], a send
           to the process that the service names now *)
+  | Service_whereis
+      (** ['a service -> 'a pid option]: [Service.whereis], the address of
+          the process that the service names now, if one is live *)
   | Float_equal of Types.float_format
       (** [==]: IEEE 754's equality, false when either operand is a NaN,
           true for the two zeros *)
@@ -305,7 +308,7 @@ val body_only : named -> bool
 
 (** [message_type primitive ty]: where [primitive] is a message operation,
     the type of its message in a use of it at the function type [ty]: the
-    message sent, or the messages of the mailbox it is given. *)
+    message sent, or the messages of the mailbox or the service it is given. *)
 val message_type : t -> Types.t -> Types.t option
 
 (** [resolve reference ty] is [reference] at [ty], the function type of a

@@ -185,8 +185,10 @@ let manifests_refused () =
        "[[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes, in table 2 of 2");
       ("[app]\nid = \"a\"\n" ^ process_table, "[app] id: this smlmc does not take the key");
       ("[board]\n" ^ manifest, "board: this smlmc takes no table or key but [app] and [[process]]");
-      (manifest ^ "mailbox_bytes = 64\n",
-       "[[process]] mailbox_bytes: this smlmc does not take the key");
+      (manifest ^ "mailbox_bytes = 6\n",
+       "[[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+      (manifest ^ "mailbox_bytes = 4294967296\n",
+       "[[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (manifest ^ "\"\\u001b[2J\" = 1\n",
        "[[process]] \\027[2J: this smlmc does not take the key");
       (swapped ~from:"stack_bytes = 1024\n" ~into:"",

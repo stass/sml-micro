@@ -543,11 +543,19 @@ type message = {
 }
 
 module Message_set = Set.Make (struct
-  type t = Span.t * Closed_type.t
+  type t = Span.t * Closed_type.t * met
 
-  let compare (at, sent) (at', sent') =
+  let compare (at, sent, met) (at', sent', met') =
     match Span.compare at at' with
-    | 0 -> Closed_type.compare sent sent'
+    | 0 -> (
+        match Closed_type.compare sent sent' with
+        | 0 -> (
+            match (met, met') with
+            | Operation, Operation -> 0
+            | Operation, Mailbox _ -> -1
+            | Mailbox _, Operation -> 1
+            | Mailbox { entry }, Mailbox { entry = entry' } -> Int.compare entry entry')
+        | order -> order)
     | order -> order
 end)
 
@@ -1948,7 +1956,7 @@ let build_refusal span (destination : _ Build_form.destination)
 
 
 (* Notes [message] as the type of a message at [span], once for each type at one
-   place of the source. *)
+   place of the source, and for each entry. *)
 let note_message cx span message met =
   let assignment = place_assignment cx.place in
   counted (maker cx) assignment span message;
@@ -1956,7 +1964,7 @@ let note_message cx span message met =
      nothing else need have made the datatype instances that the check reads. *)
   let (_ : Core_type.leaf list) = spread (maker cx) assignment span message in
   let sent = closed (maker cx) assignment span message in
-  let key = (span, sent) in
+  let key = (span, sent, met) in
   if not (Message_set.mem key cx.state.messages_met) then begin
     cx.state.messages_met <- Message_set.add key cx.state.messages_met;
     cx.state.messages <-

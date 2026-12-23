@@ -2,7 +2,7 @@
    its messages, and the services by which one process names another.  Each
    refusal is the whole diagnostic of a build. *)
 
-let class_ ?(start = 1) ?(slots = start) name entry : Manifest.process_class =
+let class_ ?(start = 1) ?(slots = start) ?mailbox_bytes name entry : Manifest.process_class =
   {
     name;
     entry = { qualifiers = List.tl (List.rev (String.split_on_char '.' entry)) |> List.rev;
@@ -13,6 +13,7 @@ let class_ ?(start = 1) ?(slots = start) name entry : Manifest.process_class =
     stack_bytes = 1024;
     heap_space_bytes = 1024;
     scratch_bytes = 0;
+    mailbox_bytes;
   }
 
 let one = [ class_ "one" "main" ]
@@ -34,16 +35,12 @@ let diagnostics name classes text expected =
 
 let builds name classes text = diagnostics name classes text []
 
-(* An accepted program that uses messages: typing and the checks of its types
-   let it through to lowering, which refuses the first use it meets. *)
-let checked name classes text ~at ~operation =
-  diagnostics name classes text
-    [
-      Printf.sprintf
-        "p.sml:%s: messages between processes are not offered yet: this program is checked \
-         up to its use of `%s`, and no image is made of it"
-        at operation;
-    ]
+(* A program that uses the mailboxes of its classes but those named [without]. *)
+let checked ?(without = []) name classes text =
+  let with_ring (class_ : Manifest.process_class) =
+    if List.mem class_.name without then class_ else { class_ with mailbox_bytes = Some 128 }
+  in
+  builds name (List.map with_ring classes) text
 
 (* ---- The type of an entry ---- *)
 
@@ -61,8 +58,7 @@ let entries =
     builds "a class whose processes are spawned"
       [ class_ "worker" "main" ~start:0 ~slots:2 ]
       "fun main ((), _ : int Process.mailbox) = ()";
-    checked "a mailbox used" one "fun main ((), self) = ignore (Process.receive self + 1)"
-      ~at:"1:31" ~operation:"Process.receive";
+    checked "a mailbox used" one "fun main ((), self) = ignore (Process.receive self + 1)";
     diagnostics "a polymorphic entry" one "fun main ((), _) = ()"
       [ "p.sml:1:5: process class one: its entry main has the polymorphic type unit * 'a -> \
          unit; the messages of a class have one type: annotate the mailbox with it, as in \
@@ -106,8 +102,7 @@ let messages =
   [
     checked "a datatype that only a mailbox and an address name" one
       "datatype report = Report of int | Stop\n\
-       fun main ((), self : report Process.mailbox) = ignore (Process.self self)"
-      ~at:"2:56" ~operation:"Process.self";
+       fun main ((), self : report Process.mailbox) = ignore (Process.self self)";
     diagnostics "a message no process can send"
       [ class_ "a" "a"; class_ "b" "b" ]
       "fun a ((), _ : int Process.mailbox) = ()\n\
@@ -141,18 +136,14 @@ let services =
        fun sense ((), _ : bool Process.mailbox) = ignore (Service.send (Services.log, Report 1))\n\
        structure Log = struct\n\
        fun run ((), _ : report Process.mailbox) = ignore (Service.send (Services.sensor, true))\n\
-       end"
-      ~at:"2:66" ~operation:"Services.log";
-    checked "a literal takes the type of the entry before it" two
+       end";
+    checked ~without:[ "sensor" ] "a literal takes the type of the entry before it" two
       "structure Log = struct fun run ((), _ : u8 Process.mailbox) = () end\n\
-       fun sense () = Service.send (Services.log, 200)"
-      ~at:"2:30" ~operation:"Services.log";
-    checked "a service in a value" two
-      (log ^ "val all = (Services.log, 1)\nfun sense () = #1 all")
-      ~at:"3:19" ~operation:"Services.log";
-    checked "a service under another name" two
-      (log ^ "val out = Services.log\nfun sense () = Service.send (out, 1)")
-      ~at:"3:30" ~operation:"Services.log";
+       fun sense () = Service.send (Services.log, 200)";
+    checked ~without:[ "sensor" ] "a service in a value" two
+      (log ^ "val all = (Services.log, 1)\nfun sense () = #1 all");
+    checked ~without:[ "sensor" ] "a service under another name" two
+      (log ^ "val out = Services.log\nfun sense () = Service.send (out, 1)");
     builds "a service that nothing reached names" two
       (log ^ "fun unused () = Service.send (Services.log, 1)\nfun sense () = ()");
     diagnostics "a message of another type" two
@@ -173,20 +164,17 @@ let services =
     diagnostics "a use that fixes no type" two
       ("fun sense () = let val s = Services.log in () end\n" ^ log)
       [ unfixed "1:28" "log" "Log.run" ];
-    checked "a use whose annotation fixes it" two
-      ("fun sense () = let val s = Services.log : int Service.service in () end\n" ^ log)
-      ~at:"1:28" ~operation:"Services.log";
-    checked "the services sealed" two
+    checked ~without:[ "sensor" ] "a use whose annotation fixes it" two
+      ("fun sense () = let val s = Services.log : int Service.service in () end\n" ^ log);
+    checked ~without:[ "sensor" ] "the services sealed" two
       (log
       ^ "structure S :> sig type to val log : to end =\n\
          struct type to = int Service.service open Services end\n\
          structure T : sig val log : int Service.service end = Services\n\
-         fun sense () = Service.send (T.log, 1)")
-      ~at:"5:30" ~operation:"Services.log";
-    checked "sealed before the entry" two
+         fun sense () = Service.send (T.log, 1)");
+    checked ~without:[ "sensor" ] "sealed before the entry" two
       ("structure S = struct structure T :> sig val log : int Service.service end = Services end\n\
-        fun sense () = S.T.log\n" ^ log)
-      ~at:"2:16" ~operation:"Services.log";
+        fun sense () = S.T.log\n" ^ log);
     diagnostics "sealed at another type" two
       (log ^ "structure S :> sig val log : bool Service.service end = Services\nfun sense () = ()")
       [ "p.sml:2:24: the structure declares `log` with type int service, and its signature \
@@ -206,8 +194,7 @@ let services =
         fun sense () = ()\n\
         structure Log = struct\n\
         fun run ((), _ : int Process.mailbox) = ignore (Service.send (Services.sensor, true)) end\n\
-        fun sense ((), _ : bool Process.mailbox) = ()")
-      ~at:"4:63" ~operation:"Services.sensor";
+        fun sense ((), _ : bool Process.mailbox) = ()");
     diagnostics "a service as an entry"
       [ class_ "one" "S.one" ]
       "structure S = Services\nval use = S.one : int Service.service"

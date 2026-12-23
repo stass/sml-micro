@@ -388,7 +388,7 @@ let stack_of_the_manifest () =
         memory = Normal;
         stack_bytes = 128;
         heap_space_bytes = 1024;
-        scratch_bytes = 0;
+        scratch_bytes = 0; mailbox_bytes = None;
       } ] }
     in
     Driver.app { Driver.chosen with calls } ~manifest ~path:"test.sml" text

@@ -42,6 +42,7 @@ type func = {
   origins : (int * Place.t) list;
   closure_sites : (int * closure_site) list;
   allocation_sites : (int * allocation_site) list;
+  service_sites : (int * int) list;
 }
 
 exception Refused of { span : Span.t; reason : reason }
@@ -81,7 +82,7 @@ end)
 (* What an instruction is a site of: a closure site, or the allocation
    site of an allocating instruction.  A closure's creation is both, two
    sites on its one allocation. *)
-type site = Closure of closure_site | Allocation of allocation_site
+type site = Closure of closure_site | Allocation of allocation_site | Service of int
 
 type item =
   | Instruction of Instruction.t
@@ -271,6 +272,7 @@ let write_field cx ~at ~result ~scratch (field : Select.field) =
    [LI] step's number is its trailing constant, and a step that names a
    shape names its selection's [shape]. *)
 let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
+    ~(message : Select.message option)
     (step : Select.step) =
   let shape () =
     match (shape : Select.shape option) with
@@ -304,7 +306,11 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
           match window with
           | Some (_, displacement) -> displacement
           | None -> operand_not_given operand)
-      | (Delta | Function | Descriptor | Word_index) as operand -> operand_not_given operand))
+      | Descriptor as operand -> (
+          match message with
+          | Some { descriptor; taken = _ } -> descriptor
+          | None -> operand_not_given operand)
+      | (Delta | Function | Word_index) as operand -> operand_not_given operand))
 
 (* The first slot of the result's place: of the one result, or of the
    run the results of an element read take, found from its first result
@@ -347,7 +353,7 @@ let destination (operation : Ssa_ir.operation) :
       | Freeze _ | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _
       | Build_step (Copy _ | Put _ | Seal _)
-      | Match _ | Decide _ | Region_block _ )
+      | Message_step _ | Match _ | Decide _ | Region_block _ )
   | Load_field _ | Enter_region _ | Leave_region _ ->
       None
 
@@ -412,7 +418,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
     reservation;
   moves cx ~at placements;
   match (selection : Select.selection) with
-  | Selected { steps; shape; fields; _ } ->
+  | Selected { steps; shape; fields; message; _ } ->
       (* A write defines no leaf, and reads no result's place. *)
       let result () = result_slot cx instruction in
       let step_map (step : Select.step) =
@@ -426,11 +432,18 @@ let compute cx (instruction : Ssa_ir.instruction) selection
           put cx ~at
             (Site (Closure (Closure_built { captures = List.length captures })))
       | Compute
+          (Message_step
+            (Send { destination = To_service service; _ } | Service_address service)) ->
+          Option.iter
+            (fun number -> put cx ~at (Site (Service number)))
+            (Core_ir.constant_integer service)
+      | Compute
           ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
           | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
           | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
           | Freeze _ | Read_element _ | Write_element _ | Length _
-          | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _
+          | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
+          | Message_step (Send { destination = To_process _; _ } | Receive _ | Own_address) | Match _
           | Decide _ | Region_block _ )
       | Load_field _ | Enter_region _ | Leave_region _ ->
           ());
@@ -443,7 +456,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
                  (Allocation
                     (allocation_site cx ~at instruction.operation ~shape
                        step.opcode)));
-          write_step cx ~at ~result ~scratch ~shape step)
+          write_step cx ~at ~result ~scratch ~shape ~message step)
         steps;
       List.iter (write_field cx ~at ~result ~scratch) fields
   | By_convention ->
@@ -480,7 +493,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
       | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
       | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ )
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ )
   | Load_field _ | Enter_region _ | Leave_region _ ->
       Internal_error.at (Place.span instruction.place) "emission met a call slot of no call"
 
@@ -1193,6 +1206,7 @@ let code ~function_id span items =
   let allocations = ref [] in
   let pending = ref None in
   let pending_allocation = ref None in
+  let services = ref [] in
   let encode (at, item) =
     match (item, resolved ~function_id span labels ~pc:!pc item) with
     | Site (Closure site), _ ->
@@ -1203,6 +1217,7 @@ let code ~function_id span items =
         if Option.is_some !pending_allocation then
           Internal_error.at (Place.span at) "emission met two allocation sites before one instruction";
         pending_allocation := Some site
+    | Site (Service number), _ -> services := (!pc, number) :: !services
     | Root_map { slots; record }, _ ->
         maps := add_map span { pc = !pc; slots = List.sort_uniq Int.compare slots; record } !maps
     | (Place _ | Instruction _ | Call_named _ | Jump _ | Branch _), None -> ()
@@ -1240,7 +1255,8 @@ let code ~function_id span items =
           (fun ({ pc; slots; _ } : found_map) -> { Code_sections.pc; slots })
           (List.filter (fun (map : found_map) -> map.slots <> []) !maps)
       in
-      (units, List.rev !origins, root_maps, List.rev !sites, List.rev !allocations)
+      ( units, List.rev !origins, root_maps, List.rev !sites, List.rev !allocations,
+        List.rev !services )
   | None -> raise (Refused { span; reason = Code_too_large })
 
 (* Functions *)
@@ -1274,8 +1290,18 @@ let role cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) :
   match slots with
   | Call _ -> Ends
   | Compute { reservation; _ } -> (
+      let selection = Select.assigned cx.layout instruction.operation slots in
+      let takes_message =
+        match selection with
+        | Selected { message = Some { taken; descriptor = _ }; _ } -> taken > 0
+        | Selected { message = None; _ } | By_convention -> false
+      in
       let effects =
-        match Select.assigned cx.layout instruction.operation slots with
+        match selection with
+        | Selected { message = Some { taken = 0; descriptor = _ }; _ } ->
+            (* A message that no heap takes: its step finds the reservation
+               as it was. *)
+            []
         | Selected { steps; fields; _ } ->
             List.map (fun (step : Select.step) -> step.opcode) steps
             @ List.map
@@ -1289,7 +1315,8 @@ let role cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) :
       in
       let has action = List.mem action effects in
       match (reservation, has Isa_types.Takes, has Isa_types.Ends) with
-      | Some { words; _ }, true, false -> Allocates words
+      | Some { words; _ }, true, false ->
+          if takes_message then Receives words else Allocates words
       | None, false, true -> Ends
       | None, false, false -> Passes
       | Some _, _, _ | None, true, _ ->
@@ -1417,7 +1444,7 @@ let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of
 
 let encoded ~function_id form =
   let span = Core_name.func_span form.ssa.name in
-  let units, origins, root_maps, closure_sites, allocation_sites =
+  let units, origins, root_maps, closure_sites, allocation_sites, service_sites =
     code ~function_id span form.written
   in
   {
@@ -1426,6 +1453,7 @@ let encoded ~function_id form =
     origins;
     closure_sites;
     allocation_sites;
+    service_sites;
   }
 
 (* Keys *)
@@ -1513,8 +1541,9 @@ let add_item buffer ~callee (at, item) =
       List.iter (add_number buffer) (List.sort_uniq Int.compare slots);
       Buffer.add_char buffer '/';
       Option.iter (add_number buffer) record
-  | Site (Allocation _) ->
-      (* Only the item's origin goes in: the opcode decides where an
+  | Site (Allocation _ | Service _) ->
+      (* Only the item's origin goes in: an instruction holds the number of its
+         service, and the opcode decides where an
          allocation goes, and the region it names is the source's name
          for the innermost region open, which the code does not hold. *)
       ()

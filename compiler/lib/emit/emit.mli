@@ -86,6 +86,8 @@ type func = {
   origins : (int * Place.t) list;
   closure_sites : (int * closure_site) list;
   allocation_sites : (int * allocation_site) list;
+  service_sites : (int * int) list;
+      (** the instructions that name a service by a constant, with its number *)
 }
 
 (** How a switch that compares (Select.Compare) decides: by a search over

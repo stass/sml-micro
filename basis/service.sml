@@ -7,10 +7,17 @@
    makes one.
 
    `send (service, message)` is `Process.send` to the process that the service
-   names now, with the same errors. *)
+   names now, with the same errors.
+
+   `whereis service` is the address of that process, or `NONE` while no process
+   of the service is live, as between its end and its restart.  The process
+   found may end before a message sent to its address arrives there, and that
+   send is then `Err Closed`; to reach whichever process the service has, send
+   to the service. *)
 
 structure Service = struct
   open Primitive.Service
 
   val send = Primitive.serviceSend
+  val whereis = Primitive.serviceWhereis
 end

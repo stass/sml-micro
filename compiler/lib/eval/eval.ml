@@ -62,6 +62,8 @@ type _ Effect.t +=
     }
       -> Eval_types.send_outcome Effect.t
   | Receive : string Effect.t  (** the bytes of the message *)
+  | Look_up : { class_name : string } -> Value.address option Effect.t
+      (** the process a service has *)
 
 (* Ends an evaluation that waits at an effect and will not go on, so that its
    stack is freed: the host frees no stack that an effect left waiting. *)
@@ -726,7 +728,7 @@ let at_build_time : Primitive.t -> build_time = function
       Runs
   | Named (Process_send | Service_send) -> State "sending a message"
   | Named (Process_receive | Process_receive_in) -> State "receiving a message"
-  | Named Process_self -> State "asking for the address of a process"
+  | Named (Process_self | Service_whereis) -> State "asking for the address of a process"
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
   | Named
@@ -893,13 +895,13 @@ let refusal_name : Eval_types.refusal -> string = function
   | Closed -> "Closed"
   | Too_large -> "TooLarge"
 
-let send_error run span refusal =
+let send_error_constructor span refusal =
   match
     List.find_opt
       (fun (con : Constructor.t) -> String.equal con.name (refusal_name refusal))
       (Constructor.of_datatype Types.send_error_datatype)
   with
-  | Some con -> constructed run con None
+  | Some con -> con
   | None -> Internal_error.at span "Eval: a refusal that sendError has no constructor for"
 
 (* The codec and the message type of the process that runs. *)
@@ -913,7 +915,8 @@ let send run span destination message =
   ignore (process_of run span : Message_codec.t * Types.t option);
   match Effect.perform (Send { destination; message }) with
   | Ok () -> constructed run Constructor.ok (Some unit)
-  | Error refusal -> constructed run Constructor.err (Some (send_error run span refusal))
+  | Error refusal -> constructed run Constructor.err
+        (Some (constructed run (send_error_constructor span refusal) None))
 
 (* The message at the head of the mailbox, made of its bytes at [home].  The
    mailbox is that of the process that runs, the only one it has a value of.
@@ -930,6 +933,14 @@ let receive run span home mailbox =
         { construct = constructed run; stamp = (fun () -> stamp run); home }
       in
       Message_codec.decode codec builder messages (Effect.perform Receive)
+
+let whereis run span service =
+  ignore (process_of run span : Message_codec.t * Types.t option);
+  match destination_of span service with
+  | To_process _ -> not_a span "a service"
+  | To_service { class_name } ->
+      let found = Effect.perform (Look_up { class_name }) in
+      option_value run (Option.map (fun address : Value.t -> Process (Address address)) found)
 
 (* A named primitive's value.  [apply f x] applies a function value, for
    the primitives that take a function, [Vector.tabulate],
@@ -1022,6 +1033,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       let region, mailbox = operands span arg in
       receive run span (Local (region_of span region)) mailbox
   | Process_self -> Process (Address (own_address_of span arg))
+  | Service_whereis -> whereis run span arg
   | Bytes_limit -> Integer (Exact.of_int (Core_ir.string_bits_max / 8))
   | Bytes_concat -> concatenated_bytes run span Global arg
   | Bytes_concat_in ->
@@ -1743,6 +1755,13 @@ let progress body : Eval_types.process =
                 (fun rest ->
                   Eval_types.Receives
                     { resume = Effect.Deep.continue rest;
+                      abandon = (fun () -> abandoned rest) })
+          | Look_up { class_name } ->
+              Some
+                (fun rest ->
+                  Eval_types.Looks_up
+                    { class_name;
+                      resume = Effect.Deep.continue rest;
                       abandon = (fun () -> abandoned rest) })
           | _ -> None) }
 

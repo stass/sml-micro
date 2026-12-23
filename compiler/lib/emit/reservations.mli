@@ -1,5 +1,6 @@
 (** Where a block's reservations go: one [RESERVE] for each straight-line
-    group of the block's allocations of static size, before the group's
+    group of the block's allocations of static size, a receive's room among
+    them, before the group's
     first allocation, whose count is the words of every allocation of the
     group, each object's payload and header.
 
@@ -19,6 +20,11 @@ type role =
   | Allocates of int
       (** creates an object of static size, taking that many words, its
           payload and header, from the reservation *)
+  | Receives of int
+      (** takes the room of a message, of at most that many words, from a
+          reservation of its own, which later allocations join: a program that
+          drops each message before the next needs the room of one, and a
+          sum over successive receives would ask for all of them at once *)
   | Ends  (** ends the reservation: a call, a heap allocation of computed
               size, or an instruction that does not fall through *)
   | Passes  (** neither takes from the reservation nor ends it *)
@@ -29,5 +35,5 @@ type role =
     allocation of more than [limit] words alone is an internal error at
     [span]: no [RESERVE] can state it, and none arises, since an object of
     static size is bounded far below a [RESERVE]'s count by the largest
-    payload a shape describes. *)
+    payload a shape describes, and a message by the words a decode makes. *)
 val counts : span:Span.t -> limit:int -> role list -> int option list

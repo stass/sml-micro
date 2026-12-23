@@ -115,6 +115,15 @@ type build_step =
   | Put of { value : operand; width : int }
   | Seal of { placement : placement }
 
+type message = { descriptor : int; leaves : Core_type.leaf list; words : int }
+type destination = To_process of { slot : operand; generation : operand } | To_service of operand
+
+type message_step =
+  | Send of { destination : destination; message : message; value : operand list }
+  | Receive of { placement : placement; message : message }
+  | Own_address
+  | Service_address of operand
+
 type computation =
   | Operation of {
       operation : Infix.operation;
@@ -159,6 +168,7 @@ type computation =
   | Check_field of { at : Types.integer; field : Types.integer_form; operand : operand }
   | Build of build
   | Build_step of build_step
+  | Message_step of message_step
   | Match of { subjects : operand list; rules : rule list }
   | Decide of { joins : join list; tree : tree }
   | Region_block of region_block
@@ -294,6 +304,26 @@ let copy_view (_ : Core_name.authority) ~owner ~offset ~length =
 let put (_ : Core_name.authority) ~value ~width = Build_step (Put { value; width })
 
 let seal (_ : Core_name.authority) ~placement = Build_step (Seal { placement })
+
+let send (_ : Core_name.authority) ~destination ~message ~value =
+  Message_step (Send { destination; message; value })
+
+let receive (_ : Core_name.authority) ~placement ~message =
+  Message_step (Receive { placement; message })
+
+let own_address (_ : Core_name.authority) = Message_step Own_address
+let service_address (_ : Core_name.authority) ~service = Message_step (Service_address service)
+let address_leaves : Core_type.leaf list = [ Integer U32; Integer U32 ]
+
+let origin_leaves : Core_type.leaf list =
+  List.init Isa.origin_words (fun _ : Core_type.leaf -> Integer U32)
+
+let message_step_operands = function
+  | Send { destination = To_process { slot; generation }; message = _; value } ->
+      slot :: generation :: value
+  | Send { destination = To_service service; message = _; value } -> service :: value
+  | Receive { placement = _; message = _ } | Own_address -> []
+  | Service_address service -> [ service ]
 
 let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
 
@@ -460,7 +490,7 @@ let rebuild_sub_blocks ~guard:in_guard f computation =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ ->
       computation
 
 let with_bindings f { bindings; result } = { bindings = f bindings; result }
@@ -535,6 +565,19 @@ let map_operands f computation =
             Copy { owner = f owner; offset = f offset; length = f length }
         | Put { value; width } -> Put { value = f value; width }
         | Seal _ as step -> step)
+  | Message_step step ->
+      Message_step
+        (match step with
+        | Send { destination; message; value } ->
+            let destination =
+              match destination with
+              | To_process { slot; generation } ->
+                  To_process { slot = f slot; generation = f generation }
+              | To_service service -> To_service (f service)
+            in
+            Send { destination; message; value = fs value }
+        | (Receive _ | Own_address) as step -> step
+        | Service_address service -> Service_address (f service))
   | Match { subjects; rules } ->
       let subjects = fs subjects in
       let rule { patterns; guard; body } =
@@ -576,7 +619,11 @@ let rec renamed_in ~from ~into block =
     | Build_step (Reserve { placement = p; length }) ->
         Build_step (Reserve { placement = placement p; length })
     | Build_step (Seal { placement = p }) -> Build_step (Seal { placement = placement p })
-    | Build_step (Copy _ | Put _) as computation -> computation
+    | Message_step (Receive { placement = p; message }) ->
+        Message_step (Receive { placement = placement p; message })
+    | ( Build_step (Copy _ | Put _)
+      | Message_step (Send _ | Own_address | Service_address _) ) as computation ->
+        computation
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
     | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Match _ | Decide _
@@ -644,7 +691,7 @@ let copy_block names block ~free ~step =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ ->
         map_operands operand computation
   and copy_rule { patterns; guard; body } =
     let patterns = List.map copy_pattern patterns in
@@ -727,7 +774,7 @@ let body_in_place (callee : func) call =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Call_value _ | Construct _
     | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
         invalid_arg "Core_ir.body_in_place: not a direct call"
   in
   if not (Core_name.same_func called callee.name) then

@@ -10,7 +10,7 @@ let class_ ?(start = 1) name : Manifest.process_class =
     memory = Normal;
     stack_bytes = 1024;
     heap_space_bytes = 1024;
-    scratch_bytes = 0;
+    scratch_bytes = 0; mailbox_bytes = None;
   }
 
 let app ?(limit = 64) ?(step_bound = Eval.step_bound) classes text =
@@ -77,8 +77,34 @@ let pong_waits =
     "process 0.0 receives 02 00 00 00";
   ]
 
+(* [ask] looks up a service that ends once it has a message, before the end and
+   after it, and sends to the address it found first. *)
+let looked_up () =
+  app [ class_ "ask"; class_ "other" ]
+    "fun other ((), self : int Process.mailbox) = ignore (Process.receive self)\n\
+     fun ask ((), self : int Process.mailbox) =\n\
+     let fun there p = case p of SOME _ => 1 | NONE => 0\n\
+     val found = Service.whereis Services.other\n\
+     val me = Service.whereis Services.ask\n\
+     in (case (found, me) of\n\
+     (SOME pid, SOME own) => (ignore (Process.send (pid, 5));\n\
+     if own = Process.self self andalso own <> pid then ignore (Process.send (own, 6)) else ())\n\
+     | _ => ()); ignore (Process.send (Process.self self, there (Service.whereis Services.other))) end"
+
 let schedules =
   [
+    runs "a service looked up, and after its process has ended" looked_up
+      (turns [ 0; 0; 0; 0; 1; 1; 0; 0; 0 ])
+      [ "process 0.0 looks up Services.other: process 1.0";
+        "process 0.0 looks up Services.ask: process 0.0";
+        "process 0.0 sends 05 00 00 00 to process 1.0";
+        "process 0.0 sends 06 00 00 00 to process 0.0";
+        "process 1.0 receives 05 00 00 00";
+        "process 1.0 returns";
+        "process 0.0 looks up Services.other: no process";
+        "process 0.0 sends 00 00 00 00 to process 0.0";
+        "process 0.0 returns";
+        "quiet" ];
     runs "a request and its answer; a fault ends one process" ping_pong (turns [ 0; 1; 1; 0; 0 ])
       (pong_waits
       @ [ "process 0.0 ends with the fault DivideByZero"; "quiet, waiting: 1" ]);
@@ -150,7 +176,7 @@ let sent_by n ({ events; _ } : App_run.run) =
     (fun ({ process; act } : App_run.event) ->
       match act with
       | Sent { sent = Delivered bytes; _ } when process.slot = n -> Some bytes
-      | Sent { sent = Delivered _ | Refused _; _ } | Received _ | Returned | Faulted _ -> None)
+      | Sent { sent = Delivered _ | Refused _; _ } | Received _ | Looked_up _ | Returned | Faulted _ -> None)
     events
 
 let number bytes = Int32.to_int (String.get_int32_le bytes 0)
@@ -162,7 +188,7 @@ let sends_in_order ({ events; _ } : App_run.run) =
     (fun kept ({ process; act } : App_run.event) ->
       match act with
       | Sent { sent = Delivered bytes; _ } when process.slot < 2 -> (kept * 10) + number bytes
-      | Sent { sent = Delivered _ | Refused _; _ } | Received _ | Returned | Faulted _ -> kept)
+      | Sent { sent = Delivered _ | Refused _; _ } | Received _ | Looked_up _ | Returned | Faulted _ -> kept)
     0 events
 
 let interleavings () =

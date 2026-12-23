@@ -315,6 +315,20 @@ let leaf_text cx (computation : Core_ir.computation) =
   | Build_step (Put { value; width }) ->
       applied "put" [ Printf.sprintf "%s:%d" (operand_text cx value) width ]
   | Build_step (Seal { placement }) -> placed "seal" placement
+  | Message_step (Send { destination; message; value }) ->
+      let destination =
+        match destination with
+        | To_process { slot; generation } ->
+            "process " ^ operands_text cx [ slot; generation ]
+        | To_service service -> "service " ^ operand_text cx service
+      in
+      applied
+        (Printf.sprintf "send to %s by descriptor %d" destination message.descriptor)
+        (List.map (operand_text cx) value)
+  | Message_step (Receive { placement; message }) ->
+      placed (Printf.sprintf "receive by descriptor %d" message.descriptor) placement
+  | Message_step Own_address -> "own address"
+  | Message_step (Service_address service) -> "address of service " ^ operand_text cx service
   | Match _ -> "match"
   | Decide _ -> "decide"
   | Region_block { region; limit; body = _ } -> region_opening cx region limit
@@ -346,7 +360,7 @@ and binding cx depth (binding : Core_ir.binding) =
       block cx (depth + 1) body
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _
   | Call_with_environment _ | Fn _ | Call_value _ ->
       line cx depth (start ^ leaf_text cx binding.computation)
 

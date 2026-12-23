@@ -36,4 +36,5 @@ val text :
   Emit.program ->
   Code_sections.t ->
   messages:string ->
+  services:string list ->
   string

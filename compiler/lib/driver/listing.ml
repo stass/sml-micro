@@ -50,7 +50,7 @@ let units_text code ~pc ~length =
 
 (* The lines of one function's instructions, each paired with the origin
    emission gave its PC. *)
-let instruction_lines buffer ~entry ~name (func : Emit.func) =
+let instruction_lines buffer ~entry ~name ~services (func : Emit.func) =
   let code = func.code.code in
   let decoded =
     match Dis.instructions code with
@@ -60,15 +60,21 @@ let instruction_lines buffer ~entry ~name (func : Emit.func) =
           ("the listing cannot decode the code of " ^ name ^ ": "
          ^ Dis.describe refusal)
   in
+  let service_at pc =
+    match Option.map (List.nth_opt services) (List.assoc_opt pc func.service_sites) with
+    | Some (Some class_name) -> " ; service " ^ class_name
+    | Some None -> Internal_error.unlocated ("the listing met an unknown service in " ^ name)
+    | None -> ""
+  in
   let rec lines decoded origins =
     match (decoded, origins) with
     | [], [] -> ()
     | (pc, (one : Instruction.decoded)) :: decoded, (at, origin) :: origins
       when pc = at ->
         Buffer.add_string buffer
-          (Printf.sprintf "%6d  %-14s  %-24s ; %s\n" (entry + pc)
+          (Printf.sprintf "%6d  %-14s  %-24s ; %s%s\n" (entry + pc)
              (units_text code ~pc ~length:one.length)
-             (Dis.line one.instruction) (chain origin));
+             (Dis.line one.instruction) (chain origin) (service_at pc));
         lines decoded origins
     | (pc, _) :: _, (at, _) :: _ ->
         Internal_error.unlocated
@@ -87,7 +93,7 @@ let instruction_lines buffer ~entry ~name (func : Emit.func) =
   in
   lines decoded func.origins
 
-let code_part buffer functions entries =
+let code_part buffer ~services functions entries =
   Buffer.add_string buffer "code\n";
   List.iteri
     (fun id (entry, (func : Emit.func)) ->
@@ -97,7 +103,7 @@ let code_part buffer functions entries =
            id name entry
            (Code_units.count func.code.code)
            func.code.last_slot);
-      instruction_lines buffer ~entry ~name func)
+      instruction_lines buffer ~entry ~name ~services func)
     (List.combine entries functions)
 
 (* The section sizes are the lengths of the sections written, not counts
@@ -227,7 +233,7 @@ let choices_part buffer { report; instances; refused } =
        ^ text ^ "\n"))
     refused
 
-let text choices checked (emitted : Emit.program) sections ~messages =
+let text choices checked (emitted : Emit.program) sections ~messages ~services =
   let ssa = Slots_check.program checked in
   let entries =
     Code_sections.entries
@@ -237,7 +243,7 @@ let text choices checked (emitted : Emit.program) sections ~messages =
   Buffer.add_string buffer "slots\n";
   Buffer.add_string buffer
     (Slots_print.program ssa (Slots_check.slots checked));
-  code_part buffer emitted.functions entries;
+  code_part buffer ~services emitted.functions entries;
   placement_part buffer emitted.functions entries;
   Buffer.add_string buffer messages;
   size_part buffer emitted sections;

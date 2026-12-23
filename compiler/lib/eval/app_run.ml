@@ -84,6 +84,7 @@ type sent = Delivered of string | Refused of Eval_types.refusal
 type act =
   | Sent of { destination : destination; sent : sent }
   | Received of string
+  | Looked_up of { class_name : string; found : Value.address option }
   | Returned
   | Faulted of Eval_types.fault
 
@@ -127,15 +128,17 @@ let live_at (state : state) (address : Value.address) =
   | Some live when live.address = address -> Some live
   | Some _ | None -> None
 
+let live_of_service t state class_name =
+  Option.bind (List.assoc_opt class_name t.services) (live_at state)
+
 let receiver t state : destination -> live option = function
   | To_process address -> live_at state address
-  | To_service { class_name } ->
-      Option.bind (List.assoc_opt class_name t.services) (live_at state)
+  | To_service { class_name } -> live_of_service t state class_name
 
 let waits { next; mailbox; _ } =
   match (next, mailbox) with
   | Receives _, [] -> true
-  | Receives _, _ :: _ | (Sends _ | Returned | Stopped _), _ -> false
+  | Receives _, _ :: _ | (Sends _ | Looks_up _ | Returned | Stopped _), _ -> false
 
 let with_live state live = Slots.add live.address.slot live state
 
@@ -158,7 +161,7 @@ let delivery t state supplied destination message =
 (* Gives up what a process still has to evaluate. *)
 let abandon live =
   match live.next with
-  | Sends { abandon; _ } | Receives { abandon; _ } -> abandon ()
+  | Sends { abandon; _ } | Receives { abandon; _ } | Looks_up { abandon; _ } -> abandon ()
   | Returned | Stopped _ -> ()
 
 let abandon_all state = Slots.iter (fun _ live -> abandon live) state
@@ -194,6 +197,10 @@ let receive state live resume =
   | bytes :: mailbox ->
       Acted (Received bytes, with_live state { live with next = resume bytes; mailbox })
 
+let look_up t state live class_name resume =
+  let found = Option.map (fun live -> live.address) (live_of_service t state class_name) in
+  Acted (Looked_up { class_name; found }, with_live state { live with next = resume found })
+
 let stop state supplied live (stopped : Eval.stopped) =
   match stopped.stop with
   | Fault _ when supplied = Mailbox_full -> Misfits Not_a_send
@@ -215,7 +222,9 @@ let act t state { process; supplied } =
       | (Nothing | Mailbox_full), Sends { destination; message; resume; abandon = _ } ->
           send t state supplied live destination message resume
       | (Nothing | Mailbox_full), Stopped stopped -> stop state supplied live stopped
-      | Mailbox_full, (Receives _ | Returned) -> Misfits Not_a_send
+      | Mailbox_full, (Receives _ | Looks_up _ | Returned) -> Misfits Not_a_send
+      | Nothing, Looks_up { class_name; resume; abandon = _ } ->
+          look_up t state live class_name resume
       | Nothing, Receives { resume; abandon = _ } -> receive state live resume
       | Nothing, Returned -> ended state live (Returned : act))
 
@@ -270,7 +279,7 @@ let supplied_at : act -> supplied = function
   | Sent { sent = Refused Full; _ } -> Mailbox_full
   | Faulted fault when is_resource_fault fault -> Resource_fault fault
   | Sent { sent = Refused (Closed | Too_large) | Delivered _; _ }
-  | Received _ | Returned | Faulted _ ->
+  | Received _ | Looked_up _ | Returned | Faulted _ ->
       Nothing
 
 let ends_early act =
@@ -367,6 +376,10 @@ let act_text = function
       Printf.sprintf "is refused a send to %s: %s" (destination_text destination)
         (Eval.refusal_name refusal)
   | Received bytes -> "receives " ^ bytes_text bytes
+  | Looked_up { class_name; found } ->
+      Printf.sprintf "looks up %s: %s"
+        (destination_text (To_service { class_name }))
+        (match found with Some address -> address_text address | None -> "no process")
   | Returned -> "returns"
   | Faulted fault -> "ends with the fault " ^ Core_print.fault_name fault
 

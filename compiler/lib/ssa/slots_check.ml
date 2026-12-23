@@ -112,6 +112,7 @@ let operands ~parameters (operation : Ssa_ir.operation) =
   | Load_window { owner; offset; _ } -> [ owner; offset ]
   | Build build -> Core_ir.build_operands build
   | Build_step step -> Core_ir.build_step_operands step
+  | Message_step step -> Core_ir.message_step_operands step
   | Call { arguments; _ } -> arguments
   | Call_value { callee; arguments; _ } -> callee :: arguments
   | Call_with_environment { environment; arguments; _ } -> environment :: arguments

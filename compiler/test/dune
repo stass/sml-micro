@@ -563,3 +563,8 @@
  (name test_process_classes)
  (modules test_process_classes)
  (libraries syntax typing code driver alcotest))
+
+(test
+ (name test_message_steps)
+ (modules test_message_steps)
+ (libraries syntax typing code tables core ssa emit lower driver alcotest))

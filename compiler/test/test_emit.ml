@@ -2032,9 +2032,9 @@ let listing_needs_every_origin () =
     | Ok sections -> sections
     | Error _ -> Alcotest.fail "the loop's sections are not written"
   in
-  ignore (Listing.text no_choices checked emitted sections ~messages:"");
+  ignore (Listing.text no_choices checked emitted sections ~messages:"" ~services:[]);
   match Listing.text no_choices checked { emitted with functions = dropped } sections
-          ~messages:""
+          ~messages:"" ~services:[]
   with
   | exception Internal_error.Stop { what; _ } ->
       Alcotest.(check string)

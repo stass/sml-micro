@@ -147,7 +147,8 @@ let entry_refusal (closed : Infer.closed) (stated : Manifest.process_class) =
   | Error Unbound -> Some (described "names no value")
   | Error Not_function -> Some (described "is not a function that a top-level fun declares")
 
-(* A class with one started process has a service. *)
+(* A class with one started process has a service, and services are numbered
+   through these classes in the manifest's order. *)
 let service_of (stated : Manifest.process_class) : Infer.service option =
   if stated.start = 1 then Some { class_name = stated.name; entry = stated.entry } else None
 
@@ -173,12 +174,12 @@ let written checked =
   | Ok written -> written
   | Error stopped -> refuse (Eval.describe_stop stopped)
 
-(* The descriptors of the messages the program sends, checked under the
+(* The messages the program sends, with their descriptors, checked under the
    app's limit, as are those of each entry's mailbox.  [class_names] gives the
    process class of each entry, in order. *)
-let sendable mono ~message_limit ~class_names =
+let sendable ~message_limit ~class_names mono =
   match App_messages.check mono ~limit:message_limit with
-  | Ok messages -> App_messages.descriptors messages
+  | Ok messages -> messages
   | Error refusals ->
       refuse_each
         (List.map
@@ -251,8 +252,9 @@ let shapes_of layout descriptors checked =
 (* The core program the locality rules accepted, after its verdicts on the
    limits of a call, on the effect annotations and on the sizes of its
    objects, which no later stage changes. *)
-let lowered authority expansion descriptors mono =
-  match Lower.program authority expansion mono with
+let lowered authority expansion ~services messages mono =
+  let descriptors = App_messages.descriptors messages in
+  match Lower.program ~processes:{ messages = Some messages; services } authority expansion mono with
   | Error error -> refuse (at error.span (Lower.describe_error error))
   | Ok lowered -> (
       let accepted =
@@ -391,6 +393,7 @@ type t = {
   messages : string;  (* what the listing says of the descriptors *)
   message_limit : int;
   classes : Container.process_class list;
+  services : string list;  (* the classes that have one, by its number *)
   gives_code : bool;  (* it is of the program with functions as code *)
   instances : Mono.t option;  (* that program's, where it was made *)
   choices : Listing.choices;
@@ -405,22 +408,26 @@ let unless_refused run =
 
 (* A core program that match compilation and the stages after it take: [core],
    made with names from [names] over the datatypes [layout] lays out, its
-   closures held to [captures], those that the locality verdict on it read. *)
+   closures held to [captures], those that the locality verdict on it read.
+   [messages] are its own: a descriptor names the program's instances of the
+   datatypes, which two programs do not share. *)
 type source = {
   names : Core_name.supply;
   layout : Layout.t;
   captures : Ssa_check.captures;
+  messages : App_messages.t;
   core : Core_check.t;
 }
 
 (* The source of the program [mono], which lowering made [accepted] of, with
    every call kept. *)
-let source options names mono accepted =
+let source options names mono messages accepted =
   let layout = Mono.layout mono in
   {
     names;
     layout;
     captures = Ssa_check.captures accepted;
+    messages;
     core =
       Inlining.reached (raised options names layout (Locality_check.program accepted));
   }
@@ -445,12 +452,14 @@ type first = { build : options; from : source; report : Inlining.report }
 (* The first build, of the program with functions as code [coded] where a call
    of it gives any, and of [written] otherwise, with the copies of
    [options.calls]. *)
-let first_build options expansion descriptors ~written coded =
+let first_build options expansion ~services ~sendable ~written coded =
   let kept, closures =
     match coded with
     | Some (Error texts) -> refuse_each texts
     | Some (Ok (names, authority, mono)) when Mono.gives_code mono ->
-        (source options names mono (lowered authority expansion descriptors mono), options.closures)
+        let messages = sendable mono in
+        ( source options names mono messages (lowered authority expansion ~services messages mono),
+          options.closures )
     | Some (Ok _) | None -> (Lazy.force written, Keep_closures)
   in
   let core, report = Inlining.program options.calls kept.names kept.layout kept.core in
@@ -522,19 +531,24 @@ let choices_of options instances first ~refused : Listing.choices =
 
 (* The program [text], as [typed] types it, compiled from [entries], those of
    the process classes [class_names], its messages under
-   [message_limit].  [classes] gives the process
+   [message_limit], its services those of the classes
+   [services] in the order of their numbers.  [classes] gives, of the messages of the program, the process
    classes of an emitted program from the function ID of each entry, or refuses
-   it as a stage does.  The program
+   either as a stage does.  The program
    as written is lowered and put to every check first, whatever the options, so
    no choice changes a verdict on the source. *)
-let compiled options ~typed ~class_names ~entries ~message_limit ~classes ~path text =
+let compiled options ~typed ~class_names ~services ~entries ~message_limit ~classes ~path text =
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
   let mono = settled (Mono.program names (written elaborated) entries) in
-  let descriptors = sendable mono ~message_limit ~class_names in
+  let sendable = sendable ~message_limit ~class_names in
+  let messages = sendable mono in
+  (* What the manifest states of the mailboxes is judged here, on the program as
+     written; each build then takes its classes from its own messages. *)
+  let (_ : Emit.program -> int list -> Container.process_class list) = classes messages in
   let expansion = Combinator_expansion.of_checked elaborated in
-  let accepted = lowered authority expansion descriptors mono in
-  let written = lazy (source options names mono accepted) in
+  let accepted = lowered authority expansion ~services messages mono in
+  let written = lazy (source options names mono messages accepted) in
   let coded =
     match options.closures with
     | Keep_closures -> None
@@ -546,9 +560,10 @@ let compiled options ~typed ~class_names ~entries ~message_limit ~classes ~path 
     | Some (Ok (_, _, mono)) -> Some mono
     | Some (Error _) | None -> None
   in
-  let first = unless_refused (fun () -> first_build options expansion descriptors ~written coded) in
+  let first = unless_refused (fun () -> first_build options expansion ~services ~sendable ~written coded) in
   let run ~refused build from =
-    let { names; layout; captures; core } = Lazy.force from in
+    let { names; layout; captures; messages; core } = Lazy.force from in
+    let descriptors = App_messages.descriptors messages in
     (* A closure's shape goes with its code, which the passes drop where
        nothing reaches it. *)
     let shapes = shapes_of layout descriptors core in
@@ -559,7 +574,7 @@ let compiled options ~typed ~class_names ~entries ~message_limit ~classes ~path 
     let constants = placed_constants shapes descriptors assigned in
     let emitted = emitted build layout shapes constants assigned in
     let classes =
-      classes emitted (List.map emitted.function_id (Core_check.program core).entries)
+      classes messages emitted (List.map emitted.function_id (Core_check.program core).entries)
     in
     {
       assigned;
@@ -572,6 +587,7 @@ let compiled options ~typed ~class_names ~entries ~message_limit ~classes ~path 
       constants = Emit.constant_bytes layout constants;
       message_limit;
       classes;
+      services;
       gives_code = build.closures <> Keep_closures;
       instances;
       choices = choices_of options instances first ~refused;
@@ -595,12 +611,39 @@ let caught run =
       Error (Internal what)
 
 let program options ~path text =
-  caught (fun () -> compiled options ~typed:typed_program ~class_names:[] ~entries:[ entry ]
+  caught (fun () -> compiled options ~typed:typed_program ~class_names:[] ~services:[] ~entries:[ entry ]
         ~message_limit:(Manifest.message_limit None)
-        ~classes:(fun _ _ -> []) ~path text)
+        ~classes:(fun _ _ _ -> []) ~path text)
+
+(* The mailbox of the class at the position [entry]: the descriptor of its
+   messages, and the ring that the manifest states, which holds the largest
+   of them.  A mailbox that no operation of the program uses takes no
+   memory: no process sends to it. *)
+let mailbox_of messages entry (stated : Manifest.process_class) : Container.mailbox option =
+  let refuse text = refuse (Printf.sprintf "process class %s: [[process]] %s" stated.name text) in
+  match (App_messages.mailbox messages ~entry, stated.mailbox_bytes) with
+  | (No_mailbox | Never_used), None | Never_used, Some _ -> None
+  | No_mailbox, Some _ -> refuse "mailbox_bytes: the entry of the class takes no mailbox"
+  | Used { number; figures }, stated_bytes -> (
+      let word = (Image.word_info Image_types.Word_function).bytes in
+      let least =
+        Image.record_framing_bytes + (word * ((figures.largest + word - 1) / word))
+      in
+      match stated_bytes with
+      | None ->
+          refuse
+            (Printf.sprintf
+               "has no key mailbox_bytes, which a class whose mailbox the program uses states: at \
+                least %d, for its largest message"
+               least)
+      | Some bytes when bytes < least ->
+          refuse
+            (Printf.sprintf
+               "mailbox_bytes is %d, and the largest message of the mailbox needs %d" bytes least)
+      | Some bytes -> Some { descriptor = number; bytes })
 
 let app options ~(manifest : Manifest.t) ~path text =
-  let class_of (emitted : Emit.program) (stated : Manifest.process_class) entry =
+  let class_of (emitted : Emit.program) (stated : Manifest.process_class) mailbox entry =
     let frame = 4 * ((List.nth emitted.functions entry).code.last_slot + 1) in
     if stated.stack_bytes < frame then
       refuse
@@ -612,18 +655,27 @@ let app options ~(manifest : Manifest.t) ~path text =
       start = stated.start;
       slots = stated.slots;
       memory = stated.memory;
-      mailbox = None;
+      mailbox;
       stack_bytes = stated.stack_bytes;
       heap_space_bytes = stated.heap_space_bytes;
       scratch_bytes = stated.scratch_bytes;
     }
   in
   let entries = List.map (fun (stated : Manifest.process_class) -> stated.entry) manifest.classes in
-  let classes emitted ids = List.map2 (class_of emitted) manifest.classes ids in
+  let classes messages =
+    let mailboxes = List.mapi (mailbox_of messages) manifest.classes in
+    fun emitted ids ->
+      List.map2 (fun (stated, mailbox) id -> class_of emitted stated mailbox id)
+        (List.combine manifest.classes mailboxes) ids
+  in
+  let services =
+    List.map (fun (service : Infer.service) -> service.class_name)
+      (List.filter_map service_of manifest.classes)
+  in
   caught (fun () ->
       compiled options ~typed:(typed_app manifest.classes)
         ~class_names:(List.map (fun (stated : Manifest.process_class) -> stated.name) manifest.classes)
-        ~entries
+        ~services ~entries
         ~message_limit:(Manifest.message_limit (Some manifest))
         ~classes ~path text)
 
@@ -678,4 +730,4 @@ let image t = caught (fun () -> Container.write t.sections t.shapes ~schemas:t.s
 
 let listing t =
   caught (fun () ->
-      Listing.text t.choices t.assigned t.emitted t.sections ~messages:t.messages)
+      Listing.text t.choices t.assigned t.emitted t.sections ~messages:t.messages ~services:t.services)

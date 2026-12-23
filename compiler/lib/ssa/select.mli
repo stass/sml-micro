@@ -57,6 +57,12 @@ type field = { cell : Layout.subject; ref : Core_name.var; index : int; access :
     in a region (ALLOCR, which tests its own room). *)
 type shape = Allocated of Layout.subject | Named of Layout.subject
 
+(** The message of a step that sends or takes one: the number of its descriptor,
+    which the step names, and the words the step takes from the reservation
+    before it, those of the largest message for a receive into the heap and none
+    for any other. *)
+type message = { descriptor : int; taken : int }
+
 (** A leaf computation in two-address form: its [parts]
     are put at the result's place one after another from its first word,
     each copied from its operand's slots or loaded when it is a constant;
@@ -125,6 +131,7 @@ type t = {
   shape : shape option;
   fields : field list;
   exchange : Core_ir.operand option;
+  message : message option;
 }
 
 type selection =
@@ -200,8 +207,8 @@ val first : t -> Core_name.var option
 val placed : t -> int
 
 (** [reserved t] is the words to reserve before [t]'s parts are placed:
-    the payload and header words of the object [t] creates by ALLOC, if
-    any. *)
+    the payload and header words of the object [t] creates by ALLOC, or the
+    words that a receive into the heap takes, if any. *)
 val reserved : t -> int option
 
 (** Whether one of [t]'s steps is a collection point, by its opcode's

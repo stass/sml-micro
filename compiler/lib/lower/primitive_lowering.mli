@@ -109,9 +109,18 @@ type form =
   | Bytes_seal_in
       (** the seal of a build in the innermost region, the one its region
           argument names *)
-  | Not_offered of string
-      (** a primitive, by the Basis's name for it, that no image has a
-          computation for yet *)
+  | Send
+      (** one send of the message, to an address of two words or a service of
+          one, and a match on its outcome that gives the [result] *)
+  | Receive  (** one receive in the heap *)
+  | Receive_in
+      (** one receive in the innermost region, the one its region argument
+          names *)
+  | Own_address  (** the address of the process *)
+  | Service_address  (** the option of the address of a service's process *)
+  | Service_number of { class_name : string }
+      (** a service, a value and no function: the constant number of the
+          class's service *)
   | Body of string
       (** no computation: the Basis function of this name, the
           primitive's body, which Write_back puts in place of every use

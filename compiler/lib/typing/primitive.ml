@@ -75,6 +75,7 @@ type named =
   | Process_receive_in
   | Process_self
   | Service_send
+  | Service_whereis
   | Float_equal of Types.float_format
   | Float_to_bits of Types.float_format
   | Float_of_bits of Types.float_format
@@ -331,7 +332,7 @@ let all =
       Bytes_put_last 7; Bytes_put_last 8;
       Bytes_reserve; Bytes_reserve_in; Bytes_copy; Bytes_seal; Bytes_seal_in;
       Process_send; Process_receive; Process_receive_in; Process_self;
-      Service_send ]
+      Service_send; Service_whereis ]
   @ List.concat_map
       (fun (format : Types.float_format) ->
         let other : Types.float_format =
@@ -376,7 +377,7 @@ let body_only = function
   | Float_equal _ | Float_to_bits _
   | Float_of_bits _ | Float_convert _
   | Integer_to_float _ | Float_to_integer _ | Process_send
-  | Process_receive | Process_receive_in | Process_self | Service_send ->
+  | Process_receive | Process_receive_in | Process_self | Service_send | Service_whereis ->
       false
 
 let message_type primitive ty =
@@ -393,17 +394,18 @@ let message_type primitive ty =
     | Tuple [ _; second ] -> second
     | Tuple _ | Variable _ | Constructed _ | Function _ | Record _ -> unexpected ()
   in
-  let of_mailbox ty =
+  let of_named builtin ty =
     match Types.revealed_view ty with
     | Constructed { tycon; args = [ message ] }
-      when Types.same_tycon tycon (Builtin Mailbox) ->
+      when Types.same_tycon tycon (Builtin builtin) ->
         message
     | Constructed _ | Tuple _ | Variable _ | Function _ | Record _ -> unexpected ()
   in
   match primitive with
   | Named (Process_send | Service_send) -> Some (second_component (domain ()))
-  | Named (Process_receive | Process_self) -> Some (of_mailbox (domain ()))
-  | Named Process_receive_in -> Some (of_mailbox (second_component (domain ())))
+  | Named (Process_receive | Process_self) -> Some (of_named Mailbox (domain ()))
+  | Named Service_whereis -> Some (of_named Service (domain ()))
+  | Named Process_receive_in -> Some (of_named Mailbox (second_component (domain ())))
   | Overloaded _
   | Named
       ( Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
@@ -513,6 +515,7 @@ let name = function
   | Process_receive_in -> "processReceiveIn"
   | Process_self -> "processSelf"
   | Service_send -> "serviceSend"
+  | Service_whereis -> "serviceWhereis"
   | Float_equal format -> "equal" ^ float_name format
   | Float_to_bits format ->
       String.lowercase_ascii (float_name format) ^ "ToBits"

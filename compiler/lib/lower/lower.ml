@@ -30,7 +30,6 @@
 
 type reason =
   | Constant_too_large
-  | Messages of string
   | Ref_pattern
   | Function_constant
   | Placement_without_object of { constructor : string; datatype : string }
@@ -50,11 +49,6 @@ let describe_error error =
         "the top-level values used up to this one hold more than %d \
          constants, more than a program's top-level values may hold"
         max_constant_nodes
-  | Messages operation ->
-      Printf.sprintf
-        "messages between processes are not offered yet: this program is \
-         checked up to its use of `%s`, and no image is made of it"
-        operation
   | Ref_pattern -> "a ref pattern is not compiled yet"
   | Function_constant ->
       "this top-level value holds a function that 0.1 cannot write as a \
@@ -154,7 +148,12 @@ type objects = {
   mutable written : Core_ir.constant_object list;
 }
 
+type processes = { messages : App_messages.t option; services : string list }
+
+let no_processes = { messages = None; services = [] }
+
 type state = {
+  processes : processes;
   names : Core_name.supply;
   authority : Core_name.authority;
   mono : Mono.t;
@@ -571,8 +570,11 @@ let charge_constant span nodes =
   decr nodes;
   if !nodes < 0 then refuse Constant_too_large span
 
-let refuse_service span class_name =
-  refuse (Messages (Primitive.spelling (Service { class_name }))) span
+(* The service of the class [class_name]: its number among the services. *)
+let service_constant state span class_name : Core_ir.constant =
+  match List.find_index (String.equal class_name) state.processes.services with
+  | Some number -> Integer { integer = U32; value = Exact.of_int number }
+  | None -> Internal_error.at span "a service of a class that the app has none for"
 
 (* [nodes]: the constant nodes the program's uses of top-level values may
    still make, so values that make, over all their uses together, more
@@ -618,7 +620,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
   | _, (Bit_string _ | String _) ->
       (* [value_constants] gives a view its three leaves. *)
       Internal_error.at span "a view as one leaf"
-  | _, Process (Class { class_name }) -> refuse_service span class_name
+  | _, Process (Class { class_name }) -> service_constant state span class_name
   | _, Process (Address _ | Mailbox _) ->
       Internal_error.at span "a top-level value holding a process's address or mailbox"
   | _, Region _ ->
@@ -1037,7 +1039,8 @@ let rec lower_exp ?name:written cx builder (exp : Typed_tree.exp) :
                 (leaves cx exp.span range) primitive ~arg_ty:domain operand)
       | Variable _ | Tuple _ | Record _ | Constructed _ -> (
           match primitive with
-          | Service { class_name } -> refuse_service exp.span class_name
+          | Service { class_name } ->
+              [ Constant (service_constant cx.state exp.span class_name) ]
           | Overloaded _ | Named _ -> Internal_error.at exp.span "a primitive not of a function type"))
   | Fn rules -> (
       match Mono.code_at cx.state.mono cx.place exp.span with
@@ -1555,7 +1558,7 @@ and constant_closure cx span (leaf : Core_type.leaf)
             | New_ref _ | Read_ref _ | Write_ref _ | New_array _
             | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
             | Length _
-            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ),
+            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ),
             _ ) ->
             not_a_closure ())
     | [ _ ], ([] | Constant _ :: _ | Var _ :: _ :: _)
@@ -1792,7 +1795,32 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
         length
   | Freeze, [ array ] -> define cx builder name exp.span result (Freeze array)
   | Same_leaves, _ -> found
-  | Not_offered operation, _ -> refuse (Messages operation) exp.span
+  | Send, to_ ->
+      let message = message_of cx exp primitive ~arg_ty in
+      let words = List.length to_ - List.length message.leaves in
+      let address = List.filteri (fun index _ -> index < words) to_ in
+      let value = List.filteri (fun index _ -> index >= words) to_ in
+      let destination : Core_ir.destination =
+        match address with
+        | [ slot; generation ] -> To_process { slot; generation }
+        | [ service ] -> To_service service
+        | [] | _ :: _ :: _ :: _ ->
+            Internal_error.at exp.span "a send to neither an address nor a service"
+      in
+      let outcome =
+        one_leaf cx builder "outcome" exp.span (Integer U32)
+          (Core_ir.send cx.state.authority ~destination ~message ~value)
+      in
+      send_result ~name cx builder exp result outcome
+  | Receive, [] ->
+      lower_receive ~name cx builder exp result primitive ~arg_ty (Core_ir.heap cx.state.authority)
+  | Receive_in, [] ->
+      (* As for [New_array_in], the region argument has no leaves. *)
+      lower_receive ~name cx builder exp result primitive ~arg_ty
+        (Core_ir.in_region cx.state.authority (innermost cx exp.span))
+  | Own_address, [] -> compute builder (Core_ir.own_address cx.state.authority)
+  | Service_address, [ service ] ->
+      compute builder (Core_ir.service_address cx.state.authority ~service)
   | View_length view, [ _; _; length ] -> [ element_count cx builder exp.span view length ]
   | View_read { view; into }, [ owner; offset; length; index ] ->
       let width = (Types.integer_form into).bits in
@@ -1888,9 +1916,74 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Element_write | Object_length | New_zeroed_array | New_zeroed_array_in | Freeze
       | View_length _ | View_read _ | View_slice _ | Bit_read | Append_views
       | Bytes_limit | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _
-      | Bytes_seal | Bytes_seal_in ),
+      | Bytes_seal | Bytes_seal_in | Receive | Receive_in | Own_address | Service_address
+      | Service_number _ ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
+
+(* The message of [primitive], applied to an operand of type [arg_ty], as its
+   step names it. *)
+and message_of cx (exp : Typed_tree.exp) primitive ~arg_ty : Core_ir.message =
+  match Primitive.message_type primitive (Types.arrow ~domain:arg_ty ~range:exp.ty) with
+  | None -> Internal_error.at exp.span "a message step of a primitive with no message"
+  | Some ty ->
+      let messages =
+        match cx.state.processes.messages with
+        | Some messages -> messages
+        | None -> Internal_error.at exp.span "a message in a program lowered as one without"
+      in
+      let { number; figures } : App_messages.numbered =
+        App_messages.descriptor_at messages cx.place exp.span ty
+      in
+      { descriptor = number; leaves = leaves cx exp.span ty; words = figures.words }
+
+(* A receive at [placement]: its message, the leaves of [result], and then where
+   it came from, which no primitive gives. *)
+and lower_receive ~name cx builder (exp : Typed_tree.exp) result primitive ~arg_ty placement =
+  let message = message_of cx exp primitive ~arg_ty in
+  let received = List.map (fresh cx name exp.span) result in
+  let origin = List.map (fresh cx "origin" exp.span) Core_ir.origin_leaves in
+  emit builder
+    { Core_ir.defined = received @ origin;
+      computation = Core_ir.receive cx.state.authority ~placement ~message;
+      span = exp.span };
+  operands received
+
+(* The [result] of a send, of type [exp.ty], from the number of its [outcome]. *)
+and send_result ~name cx builder (exp : Typed_tree.exp) result outcome =
+  let error_ty =
+    match Types.revealed_view exp.ty with
+    | Constructed { args = [ _; error ]; _ } -> error
+    | Constructed _ | Variable _ | Tuple _ | Record _ | Function _ ->
+        Internal_error.at exp.span "a send that gives no result"
+  in
+  let give builder con payload =
+    construct ~name ~placed:(Core_ir.heap cx.state.authority) cx builder exp.span exp.ty con payload
+  in
+  let refused builder refusal =
+    let con = Eval.send_error_constructor exp.span refusal in
+    give builder Constructor.err [ Constant (nullary_constant cx exp.span error_ty con) ]
+  in
+  let given (outcome : Isa.send_outcome) builder =
+    match outcome with
+    | Sent -> give builder Constructor.ok []
+    | Full -> refused builder Full
+    | Closed -> refused builder Closed
+    | Too_large -> refused builder Too_large
+  in
+  (* The step writes one of the outcomes, so the last needs no test. *)
+  let rec rules : Isa.send_outcome list -> Core_ir.rule list = function
+    | [] -> []
+    | [ last ] -> [ { guard = None; patterns = [ Pat_wildcard ]; body = block (given last) } ]
+    | one :: rest ->
+        let value = Exact.of_int (Isa.send_outcome_info one).number in
+        { guard = None;
+          patterns = [ Pat_constant (Integer { integer = U32; value }) ];
+          body = block (given one) }
+        :: rules rest
+  in
+  define cx builder name exp.span result
+    (Match { subjects = [ outcome ]; rules = rules Isa.send_outcome_list })
 
 (* [x] at the option of [into] (SMLMicro's conversion naming rule): the
    bounds of [into] that a value of [from] can pass, tested, then [SOME]
@@ -2841,7 +2934,7 @@ let constant_closures state (program : Core_ir.program) : Core_ir.program =
             | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
             | Freeze _ | Read_element _ | Write_element _ | Length _
-            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _
+            | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
             | Decide _ | Region_block _ ),
             _ ) ->
             closures)
@@ -2923,7 +3016,7 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
     | Call_with_environment _ | Call_value _ | Fn _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
         { binding with computation = Core_ir.map_sub_blocks bindings binding.computation }
   in
   {
@@ -2934,9 +3027,10 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
         program.functions;
   }
 
-let program authority expansion mono =
+let program ?(processes = no_processes) authority expansion mono =
   let state =
     {
+      processes;
       names = Mono.supply mono;
       authority;
       mono;

@@ -12,6 +12,7 @@ type process_class = {
   stack_bytes : int;
   heap_space_bytes : int;
   scratch_bytes : int;
+  mailbox_bytes : int option;
 }
 
 type t = {
@@ -45,7 +46,8 @@ let message_limit = function
   | None -> limit_without_manifest
 
 let table_keys =
-  [ "name"; "entry"; "start"; "slots"; "memory"; "stack_bytes"; "heap_space_bytes"; "scratch_bytes" ]
+  [ "name"; "entry"; "start"; "slots"; "memory"; "stack_bytes"; "heap_space_bytes"; "scratch_bytes";
+    "mailbox_bytes" ]
 
 (* The value of [key] in a table that a refusal calls [header]. *)
 let member ?(header = "[[process]]") table key =
@@ -155,7 +157,11 @@ let process table =
     memory = memory table;
     stack_bytes = size table "stack_bytes" ~least:word_bytes;
     heap_space_bytes = size table "heap_space_bytes" ~least:word_bytes;
-    scratch_bytes = size table "scratch_bytes" ~least:0 }
+    scratch_bytes = size table "scratch_bytes" ~least:0;
+    mailbox_bytes =
+      (if List.mem_assoc "mailbox_bytes" table then
+         Some (size table "mailbox_bytes" ~least:word_bytes)
+       else None) }
 
 (* The classes of [tables]; a refusal of one of several says which. *)
 let processes tables =

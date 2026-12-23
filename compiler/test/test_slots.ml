@@ -1565,7 +1565,7 @@ let constructors (ssa : Ssa_ir.program) =
               match leaf_of instruction with
               | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
               | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-              | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ ->
+              | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ ->
                   count + 1
               | Fn _ | Call_value _ | Call_with_environment _ ->
                   invalid_arg

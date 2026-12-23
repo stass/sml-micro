@@ -30,8 +30,6 @@ type reason =
           such uses, their shared parts unfolded, number more than
           [max_constant_nodes] (tracker
           [lowering_value_constants_stopgap]) *)
-  | Messages of string
-      (** the message operation of this name, which no image offers yet *)
   | Ref_pattern
       (** a [ref] pattern, which the core program does not express yet *)
   | Function_constant
@@ -49,7 +47,12 @@ type error = { reason : reason; span : Span.t }
 (** [describe_error error] is the refusal as one line, without its span. *)
 val describe_error : error -> string
 
-(** [program authority expansion mono] is the core program of the
+(** What a program that runs as processes names: its messages with their
+    descriptors, and the classes that have a service, in the order of the
+    services' numbers. *)
+type processes = { messages : App_messages.t option; services : string list }
+
+(** [program ~processes authority expansion mono] is the core program of the
     instances [mono] settled, every region, placement and passed region in
     it made with [authority], the program's, which only lowering holds;
     the datatype instances as [Mono.datatypes] declares them, the
@@ -60,7 +63,9 @@ val describe_error : error -> string
     [Mono.values], the evaluator's values of the same program.  The
     calls of the functions [expansion] names are expanded
     (Combinator_expansion) before the known closures are found
-    (Known_closures). *)
+    (Known_closures).  Without [processes], a program with a message operation
+    or a service stops as an internal error. *)
 val program :
+  ?processes:processes ->
   Core_name.authority ->
   Combinator_expansion.t -> Mono.t -> (Core_ir.program, error) result

@@ -99,5 +99,12 @@ type process =
   | Receives of { resume : string -> process; abandon : unit -> unit }
       (** resumed with the bytes of the message at the head of its mailbox
           (Message_codec) *)
+  | Looks_up of {
+      class_name : string;
+      resume : Value.address option -> process;
+      abandon : unit -> unit;
+    }
+      (** resumed with the address of the process that a service has at that
+          moment, if one is live *)
   | Returned
   | Stopped of stopped

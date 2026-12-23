@@ -24,7 +24,7 @@
 
    Entry points: [program], [witness], [check], [describe]. *)
 
-type kind = Heap_allocation | Region_allocation
+type kind = Heap_allocation | Region_allocation | Waiting
 
 type call = { callee : Core_name.func; span : Span.t }
 
@@ -52,21 +52,28 @@ module Type_table = Hashtbl.Make (struct
   let hash = Core_type.hash
 end)
 
-(* The object an allocation builds, named only when a witness shows it. *)
+(* What an operation with an effect builds or is, named only when a witness
+   shows it. *)
 type built =
   | Closure of Core_name.func
   | Constructed of Core_ir.constructor
   | Ref_cell
   | Array_object
   | Bit_string_object
+  | Message
+  | Receive
 
 (* What a call enters: the function it names, or the node of the type of
    the function value it goes through. *)
 type target = Named of Core_name.func | Value_of of Core_type.leaf
 
-(* What one operation does, as the summary sees it: builds [built] with
-   [kind], enters [target] (a call), or neither. *)
-type step = Allocates of { kind : kind; built : built } | Enters of target | Plain
+type effect_ = { kind : kind; built : built }
+
+(* What one operation does, as the summary sees it: has effects of its own,
+   enters [target] (a call), or neither. *)
+type step = Has of effect_ list | Enters of target
+
+let plain = Has []
 
 (* An operation of a function's own with an effect, at [span]. *)
 type own = { kind : kind; built : built; span : Span.t }
@@ -101,8 +108,9 @@ type t = {
   layout : Layout.t;
   heap : source Func_map.t;
   region : source Func_map.t;
+  waiting : source Func_map.t;
   edges : int;
-  visits : int;  (** the sites both backward walks took *)
+  visits : int;  (** the sites the backward walks took *)
 }
 
 let placed (placement : Core_ir.placement) =
@@ -116,8 +124,8 @@ let array_placed (placement : Core_ir.array_placement) =
    singleton. *)
 let constructed layout (constructor : Core_ir.constructor) placement =
   match Layout.placement layout constructor.datatype constructor.index with
-  | Object_built -> Allocates { kind = placed placement; built = Constructed constructor }
-  | In_slots | Image_singleton -> Plain
+  | Object_built -> Has [ { kind = placed placement; built = Constructed constructor } ]
+  | In_slots | Image_singleton -> plain
 
 (* The type of the function value [callee] a call goes through. *)
 let value_type span (callee : Core_ir.operand) =
@@ -130,27 +138,32 @@ let value_type span (callee : Core_ir.operand) =
 let computation_step layout span (computation : Core_ir.computation) =
   match computation with
   | Fn { code; placement; captures = _ } ->
-      Allocates { kind = placed placement; built = Closure code }
+      Has [ { kind = placed placement; built = Closure code } ]
   | Construct { constructor; placement; payload = _ } -> constructed layout constructor placement
-  | New_ref { placement; contents = _ } -> Allocates { kind = placed placement; built = Ref_cell }
+  | New_ref { placement; contents = _ } -> Has [ { kind = placed placement; built = Ref_cell } ]
   | New_array { placement; length = _; initial = _ } ->
-      Allocates { kind = array_placed placement; built = Array_object }
+      Has [ { kind = array_placed placement; built = Array_object } ]
   | New_zeroed_array { placement; length = _; element = _ } ->
-      Allocates { kind = placed placement; built = Array_object }
+      Has [ { kind = placed placement; built = Array_object } ]
   | Build { placement; string = _; length = _; fields = _ } ->
-      Allocates { kind = placed placement; built = Bit_string_object }
+      Has [ { kind = placed placement; built = Bit_string_object } ]
   | Build_step (Reserve { placement; length = _ }) ->
-      Allocates { kind = placed placement; built = Bit_string_object }
-  | Build_step (Copy _ | Put _ | Seal _) -> Plain
+      Has [ { kind = placed placement; built = Bit_string_object } ]
+  | Build_step (Copy _ | Put _ | Seal _) -> plain
+  | Message_step (Receive { placement; message }) ->
+      (* A message of no object takes no room, wherever it is placed. *)
+      let made = if message.words = 0 then [] else [ { kind = placed placement; built = Message } ] in
+      Has (made @ [ { kind = Waiting; built = Receive } ])
+  | Message_step (Send _ | Own_address | Service_address _) -> plain
   | Call { callee; _ } | Call_with_environment { callee; _ } -> Enters (Named callee)
   | Call_value { callee; _ } -> Enters (Value_of (value_type span callee))
   | Operation _ | Integer_operation _ | Convert _ | Read_ref _ | Write_ref _ | Freeze _
   | Read_element _ | Write_element _ | Length _
   | Load_window _ | Reverse_bytes _ | Check_field _ | Fault _ ->
-      Plain
+      plain
   (* What runs inside these is in their nested blocks, whose bindings the
      walk visits on their own; opening a region allocates nothing. *)
-  | Match _ | Decide _ | Region_block _ -> Plain
+  | Match _ | Decide _ | Region_block _ -> plain
 
 (* The operations with an effect and the calls of [func], in the order of
    its bindings, each before the ones nested in it. *)
@@ -159,8 +172,8 @@ let walk layout (func : Core_ir.func) =
   let record (binding : Core_ir.binding) =
     let span = binding.span in
     match computation_step layout span binding.computation with
-    | Plain -> ()
-    | Allocates { kind; built } -> owns := { kind; built; span } :: !owns
+    | Has effects ->
+        List.iter (fun ({ kind; built } : effect_) -> owns := { kind; built; span } :: !owns) effects
     | Enters target -> calls := { target; span } :: !calls
   in
   List.iter record (Core_tree.bindings func.body);
@@ -218,8 +231,11 @@ let merge_in_order named through =
 
 let has kind (own : own) =
   match (kind, own.kind) with
-  | Heap_allocation, Heap_allocation | Region_allocation, Region_allocation -> true
-  | Heap_allocation, Region_allocation | Region_allocation, Heap_allocation -> false
+  | Heap_allocation, Heap_allocation
+  | Region_allocation, Region_allocation
+  | Waiting, Waiting ->
+      true
+  | (Heap_allocation | Region_allocation | Waiting), _ -> false
 
 (* The functions that have [kind], each with why: breadth first from the
    functions that run an operation with it themselves, backwards over the
@@ -272,19 +288,24 @@ let program layout checked =
   let graph = graph checked walks in
   let heap, heap_visits = reach walks graph Heap_allocation in
   let region, region_visits = reach walks graph Region_allocation in
+  let waiting, waiting_visits = reach walks graph Waiting in
   {
     layout;
     heap;
     region;
+    waiting;
     edges = graph.edges;
-    visits = heap_visits + region_visits;
+    visits = heap_visits + region_visits + waiting_visits;
   }
 
 let edges (t : t) = t.edges
 let visits (t : t) = t.visits
 
 let sources (t : t) kind =
-  match kind with Heap_allocation -> t.heap | Region_allocation -> t.region
+  match kind with
+  | Heap_allocation -> t.heap
+  | Region_allocation -> t.region
+  | Waiting -> t.waiting
 
 let constructor_name (t : t) span (constructor : Core_ir.constructor) =
   let declared (declaration : Core_ir.datatype_declaration) =
@@ -305,6 +326,8 @@ let description t span built =
   | Ref_cell -> "a ref"
   | Array_object -> "an array"
   | Bit_string_object -> "a bytes or bits value"
+  | Message -> "a received message"
+  | Receive -> "a receive"
 
 let witness t func kind =
   let sources = sources t kind in
@@ -319,13 +342,12 @@ let witness t func kind =
   in
   if Func_map.mem func sources then Some (follow [] func) else None
 
-(* The effects [annotation] forbids.  [@nosuspend] forbids waiting, and no
-   computation of the core IR waits. *)
+(* The effects [annotation] forbids. *)
 let forbidden (annotation : Annotation.t) =
   match annotation with
   | Noheap -> [ Heap_allocation ]
   | Noalloc -> [ Heap_allocation; Region_allocation ]
-  | Nosuspend -> []
+  | Nosuspend -> [ Waiting ]
 
 (* The annotations are read from the functions that carry them, so no
    instance of an annotated function goes unchecked; with none, no
@@ -351,13 +373,14 @@ let check layout checked =
     in
     List.concat_map
       (fun func ->
-        List.filter_map (violation func) [ Heap_allocation; Region_allocation ])
+        List.filter_map (violation func) [ Heap_allocation; Region_allocation; Waiting ])
       functions
 
 let kind_text kind =
   match kind with
   | Heap_allocation -> "allocates on the heap"
   | Region_allocation -> "allocates in a region"
+  | Waiting -> "waits for a message"
 
 let describe { func; annotation; kind; witness } =
   let name = Core_name.func_name func in

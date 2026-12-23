@@ -263,6 +263,35 @@ type build_step = private
 (* [body] labels both a rule's block and a region block's. *)
 [@@@warning "-duplicate-definitions"]
 
+(** A message as a step names it: the number of its descriptor in the image,
+    the leaves of a value of its type, and the most words of objects, their
+    headers included, that a decode of one creates. *)
+type message = { descriptor : int; leaves : Core_type.leaf list; words : int }
+
+(** Where a message goes: to the process at an address, or to the process that
+    the service of this number has when the step runs. *)
+type destination = To_process of { slot : operand; generation : operand } | To_service of operand
+
+(** A step on the mailboxes and the addresses of the app's processes.  Each acts
+    on state of the engine, so none is dropped, made twice or moved over
+    another. *)
+type message_step = private
+  | Send of { destination : destination; message : message; value : operand list }
+      (** puts a copy of [value], the leaves of [message], into the mailbox of
+          the destination, and defines its outcome, a [u32] that is one of
+          [Isa.send_outcome]'s numbers; it never waits *)
+  | Receive of { placement : placement; message : message }
+      (** takes the message at the head of the mailbox of the process, its
+          objects made at [placement], and defines its leaves and then
+          [origin_leaves]; it waits while the mailbox is empty, and faults
+          with RegionLimit or HeapLimit where its placement has no room for
+          [words] *)
+  | Own_address  (** defines the address of the process, [address_leaves] *)
+  | Service_address of operand
+      (** defines the option of the address of the process that the service of
+          this number has now, a datatype whose constructors are one of no
+          argument and then one of [address_leaves] *)
+
 type computation =
   | Operation of {
       operation : Infix.operation;
@@ -419,6 +448,7 @@ type computation =
           does the byte reversal of a little-endian one *)
   | Build_step of build_step
       (** one step of a build whose number of parts depends on data *)
+  | Message_step of message_step
   | Match of { subjects : operand list; rules : rule list }
       (** the first rule whose patterns match the subjects runs; it
           defines the leaves of that rule's block result.  There is at
@@ -767,6 +797,24 @@ val copy_view :
 val put : Core_name.authority -> value:operand -> width:int -> computation
 
 val seal : Core_name.authority -> placement:placement -> computation
+
+(** The steps on mailboxes and addresses ([message_step]). *)
+val send :
+  Core_name.authority -> destination:destination -> message:message -> value:operand list -> computation
+
+val receive : Core_name.authority -> placement:placement -> message:message -> computation
+val own_address : Core_name.authority -> computation
+val service_address : Core_name.authority -> service:operand -> computation
+
+(** The leaves of a process's address: its slot and the slot's generation. *)
+val address_leaves : Core_type.leaf list
+
+(** The leaves a receive defines after its message: where the message came
+    from. *)
+val origin_leaves : Core_type.leaf list
+
+(** The operands of a step on mailboxes and addresses, in order. *)
+val message_step_operands : message_step -> operand list
 
 (** The leaves of a view, a [bytes] or [bits] value: the reference to the
     object its bits lie in, its bit offset in that object and its bit

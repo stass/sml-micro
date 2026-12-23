@@ -498,7 +498,7 @@ and nested st place ~tail (c : Core_ir.computation) =
     | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ ->
         place.block
   in
   List.iter
@@ -514,7 +514,8 @@ and nested st place ~tail (c : Core_ir.computation) =
 
 and computation st place ~tail ({ defined; computation = c; span } : Core_ir.binding) =
   let place = { place with site = span } in
-  let native = native st place ~tail ~defined in
+  let native_giving defined = native st place ~tail ~defined in
+  let native ?region named operands = native_giving defined ?region named operands in
   match c with
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Load_window _
   | Reverse_bytes _ | Check_field _ | Build_step (Reserve _ | Copy _ | Put _) ->
@@ -633,6 +634,20 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
   | New_zeroed_array { placement = In region; length; element = _ } ->
       native ~region Array_zeroed_in [ [ length ] ]
   | Freeze operand -> native Freeze [ [ operand ] ]
+  | Message_step (Send { destination = To_process { slot; generation }; message = _; value }) ->
+      native Process_send [ [ slot; generation ]; value ]
+  | Message_step (Send { destination = To_service service; message = _; value }) ->
+      native Service_send [ [ service ]; value ]
+  | Message_step (Receive { placement; message }) -> (
+      (* The mailbox has no leaf, and where the message came from is no part
+         of what the primitive gives. *)
+      let count = List.length message.leaves in
+      let received = List.filteri (fun index _ -> index < count) defined in
+      match placement with
+      | Heap -> native_giving received Process_receive [ [] ]
+      | In region -> native_giving received ~region Process_receive_in [ [] ])
+  | Message_step Own_address -> native Process_self [ [] ]
+  | Message_step (Service_address service) -> native Service_whereis [ [ service ] ]
   | Read_element { indexed; index } ->
       native (on_object indexed ~array:Array_sub ~vector:Vector_sub) [ [ indexed ]; [ index ] ]
   | Write_element { array; index; value } -> native Array_update [ [ array ]; [ index ]; value ]

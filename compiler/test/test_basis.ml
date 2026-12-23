@@ -518,7 +518,8 @@ let expected_types =
       "Process.receive : 'a mailbox -> 'a";
       "Process.receiveIn : region * 'a mailbox -> local 'a";
       "Process.self : 'a mailbox -> 'a pid";
-      "Service.send : 'a service * local 'a -> (unit, sendError) result" ]
+      "Service.send : 'a service * local 'a -> (unit, sendError) result";
+      "Service.whereis : 'a service -> 'a pid option" ]
 
 let after_dot line =
   let name_end = Option.value (String.index_opt line ' ') ~default:(String.length line) in

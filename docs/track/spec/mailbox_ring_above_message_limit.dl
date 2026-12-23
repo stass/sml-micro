@@ -1,0 +1,12 @@
+item(id: :mailbox_ring_above_message_limit, title: "Admission sizes a ring by the type's largest encoding and not by the app's message limit", severity: :high) {
+  tag(name: :design).
+  body(text: """
+    spec/budget (decision 15, record_exceeds_mailbox) holds a ring against the record of the lesser of
+    the app's message limit and the type's largest encoding. The runtime's mailbox_breaks and
+    spec/image's descriptor_largest take the descriptor's `largest` alone, which no message limit
+    enters: under a limit of 64 bytes a mailbox of `bytes` must have 520 bytes, where 76 hold every
+    message that a send lets through. smlmc asks for what admission asks for, so that no image it
+    writes is refused; one figure, the lesser, belongs in spec/image, admission and
+    Driver.mailbox_of together.
+  """).
+}

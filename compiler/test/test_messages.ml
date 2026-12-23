@@ -17,16 +17,7 @@ let diagnostics name text expected =
   Alcotest.test_case name `Quick (fun () ->
       Alcotest.(check (list string)) "the diagnostics" expected (build text))
 
-(* The one diagnostic of a program whose messages are all sendable. *)
-let not_offered ?(operation = "Process.send") at =
-  [
-    Printf.sprintf
-      "m.sml:%s: messages between processes are not offered yet: this program \
-       is checked up to its use of `%s`, and no image is made of it"
-      at operation;
-  ]
-
-let accepted name text ~at = diagnostics name text (not_offered at)
+let accepted name text = diagnostics name text []
 
 (* A refusal at [at] of a message of type [ty], reached by [path]. *)
 let refusal ~at ty reason path =
@@ -61,30 +52,26 @@ let holds_function place =
 
 let direct =
   [
-    accepted "a number" "fun main () = Process.send (none (), 1)" ~at:"3:15";
+    accepted "a number" "fun main () = Process.send (none (), 1)";
     accepted "the errors, by name"
       "fun main () =\n\
        case Process.send (none (), 1) of\n\
        Ok () => 0 | Err Process.Full => 1 | Err Process.Closed => 2\n\
-       | Err Process.TooLarge => 3"
-      ~at:"4:6";
+       | Err Process.TooLarge => 3";
     accepted "an address, and the type of its own messages"
       "datatype request = Ask of request Process.pid * int | Stop\n\
-       fun main () = Process.send (none (), Ask (none (), 1))"
-      ~at:"4:15";
+       fun main () = Process.send (none (), Ask (none (), 1))";
     accepted "a sealed type"
       "signature S = sig type t val make : int -> t end\n\
        structure M :> S = struct type t = int fun make n = n end\n\
-       fun main () = Process.send (none (), M.make 1)"
-      ~at:"5:15";
+       fun main () = Process.send (none (), M.make 1)";
     accepted "a value kept in a region"
       "datatype wide = Wide of u32 * u32 * u32 * u32\n\
        fun main () = region r limit 64 in\n\
        let val w = Wide (1, 2, 3, 4) at r in\n\
-       Process.send (none (), w) end end"
-      ~at:"6:1";
+       Process.send (none (), w) end end";
     accepted "a type nothing fixes, which is unit"
-      "fun main () = Process.send (none (), some ())" ~at:"3:15";
+      "fun main () = Process.send (none (), some ())";
     diagnostics "a bits value, a ref, an array and a function, each refused"
       "fun main () = (\n\
        Process.send (none () : { a : int, b : bits } Process.pid, some ());\n\
@@ -148,8 +135,7 @@ let reach =
     diagnostics "a send no entry reaches is not checked"
       (unused ^ "fun main () = 0") [];
     accepted "nor does it stop the check of another"
-      (unused ^ "fun main () = Process.send (none (), 1)")
-      ~at:"4:15";
+      (unused ^ "fun main () = Process.send (none (), 1)");
     diagnostics "a send that an entry reaches is"
       (unused ^ "fun main () = unused (none (), some ())")
       [
@@ -217,34 +203,28 @@ let receiving name text expected =
     ("fun box () : 'a Process.mailbox = General.unreachable ()\n" ^ text)
     expected
 
-let receives name text ~operation ~at =
-  receiving name text (not_offered ~operation at)
+let receives name text = receiving name text []
 
 let mailboxes =
   [
-    receives "receive" "fun main () = Process.receive (box () : int Process.mailbox)"
-      ~operation:"Process.receive" ~at:"4:15";
+    receives "receive" "fun main () = Process.receive (box () : int Process.mailbox)";
     receives "receiveIn"
       "fun main () = region r limit 64 in\n\
-       Bytes.length (Process.receiveIn (r, box ())) end"
-      ~operation:"Process.receiveIn" ~at:"5:15";
+       Bytes.length (Process.receiveIn (r, box ())) end";
     receives "self"
-      "fun main () = let val me = Process.self (box () : bytes Process.mailbox) in () end"
-      ~operation:"Process.self" ~at:"4:28";
+      "fun main () = let val me = Process.self (box () : bytes Process.mailbox) in () end";
     receives "a mailbox passed on, captured and kept in a value"
       "fun main () =\n\
        let val m : int Process.mailbox = box ()\n\
        val kept = ref (SOME m)\n\
        fun next () = Process.receive m\n\
        fun loop (m : int Process.mailbox, n) = if n = 0 then next () else loop (m, n - 1)\n\
-       in loop (m, 3) end"
-      ~operation:"Process.receive" ~at:"7:15";
+       in loop (m, 3) end";
     receives "more mailboxes in one value than a value has slots"
       (Printf.sprintf
          "fun main () = let val m : int Process.mailbox = box () val all = (%s) in\n\
           Process.receive m end"
-         (String.concat ", " (List.init 257 (fun _ -> "m"))))
-      ~operation:"Process.receive" ~at:"5:1";
+         (String.concat ", " (List.init 257 (fun _ -> "m"))));
     receiving "the messages of a mailbox are checked at each operation"
       "fun main () = region r limit 64 in\n\
        (Process.receive (box () : int ref Process.mailbox);\n\
@@ -447,8 +427,7 @@ let hidden_arguments =
     accepted "the argument of a sealed type"
       (tagged
      ^ "fun forward (p, x) = Process.send (p, S.make x)\n\
-        fun main () = (forward (none (), 1); forward (none (), true))")
-      ~at:"6:22";
+        fun main () = (forward (none (), 1); forward (none (), true))");
     diagnostics "an argument that doubles behind a seal is counted"
       (tagged ^ "fun main () = Process.send (none (), "
       ^ repeated 20 (Printf.sprintf "S.double (%s)") "S.make 1"
@@ -482,8 +461,7 @@ let hidden_arguments =
         fun send (p, x) = Process.send (p, x)\n\
         fun main () = send (none (), "
       ^ repeated 12 (Printf.sprintf "S.make (%s)") "1"
-      ^ ")")
-      ~at:"5:19";
+      ^ ")");
     diagnostics "a use too large to read hides no send"
       (Printf.sprintf
          "datatype ('a, 'b) v = V\n\
@@ -661,7 +639,8 @@ let asked () =
   in
   Alcotest.(check (list int))
     "one number each" [ 0; 1; 2 ]
-    (List.sort Int.compare numbers)
+    (List.sort Int.compare
+       (List.map (fun ({ number; _ } : App_messages.numbered) -> number) numbers))
 
 (* The limit decides what is refused: 2 bytes hold no int. *)
 let limit () =

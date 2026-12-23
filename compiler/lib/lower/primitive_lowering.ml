@@ -46,7 +46,12 @@ type form =
   | Bytes_put of { width : int }
   | Bytes_seal
   | Bytes_seal_in
-  | Not_offered of string
+  | Send
+  | Receive
+  | Receive_in
+  | Own_address
+  | Service_address
+  | Service_number of { class_name : string }
   | Body of string
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
@@ -143,12 +148,12 @@ let form : Primitive.t -> form = function
   | Named Array_zeroed -> New_zeroed_array
   | Named Array_zeroed_in -> New_zeroed_array_in
   | Named Freeze -> Freeze
-  | Named Process_send -> Not_offered "Process.send"
-  | Named Process_receive -> Not_offered "Process.receive"
-  | Named Process_receive_in -> Not_offered "Process.receiveIn"
-  | Named Process_self -> Not_offered "Process.self"
-  | Named Service_send -> Not_offered "Service.send"
-  | Service { class_name } -> Not_offered ("Services." ^ class_name)
+  | Named (Process_send | Service_send) -> Send
+  | Named Process_receive -> Receive
+  | Named Process_receive_in -> Receive_in
+  | Named Process_self -> Own_address
+  | Named Service_whereis -> Service_address
+  | Service { class_name } -> Service_number { class_name }
   | Named Bytes_limit -> Bytes_limit
   | Named Object_too_large_fault -> Fault Object_too_large
   | Named Bytes_concat -> Body "bytesConcatHeap"

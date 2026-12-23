@@ -22,6 +22,8 @@ type field = { cell : Layout.subject; ref : Core_name.var; index : int; access :
 
 type shape = Allocated of Layout.subject | Named of Layout.subject
 
+type message = { descriptor : int; taken : int }
+
 type t = {
   parts : part list;
   scratch : Core_ir.operand list;
@@ -29,6 +31,7 @@ type t = {
   shape : shape option;
   fields : field list;
   exchange : Core_ir.operand option;
+  message : message option;
 }
 
 type selection = Selected of t | By_convention
@@ -127,7 +130,7 @@ let width_step integer =
 
 (* The selection of no step, which every selection is made from. *)
 let nothing =
-  { parts = []; scratch = []; steps = []; shape = None; fields = []; exchange = None }
+  { parts = []; scratch = []; steps = []; shape = None; fields = []; exchange = None; message = None }
 
 (* The operands loaded into the scratch words, latest first, gathered as
    the steps are made, and the words they take. *)
@@ -827,6 +830,43 @@ let build (scratch : scratch) (build : Core_ir.build) =
   let reserve = reserve_step build.placement build.string length in
   { nothing with scratch = loaded scratch; steps = (reserve :: writes) @ [ seal_step ] }
 
+(* A step on mailboxes or addresses.  A send's address and then its message are
+   placed from the result's place on, where the outcome replaces the first word
+   of the address; a message of no word is read from nowhere, and admission
+   wants the B that the send then does not use to be 0.  The other steps write
+   the run of what they define, or the one option, at the result's place. *)
+let message_step (scratch : scratch) (step : Core_ir.message_step) =
+  let at_result opcode second = { opcode; a = Result_word 0; second } in
+  let layout = scratch.layout in
+  match step with
+  | Send { destination; message; value } ->
+      let opcode, address =
+        match destination with
+        | To_process { slot; generation } -> (Isa_types.Opcode_send, [ slot; generation ])
+        | To_service service -> (Isa_types.Opcode_sends, [ service ])
+      in
+      let address = List.map (whole layout) address and value = List.map (whole layout) value in
+      let first = if placed_words value = 0 then Immediate 0 else Result_word (placed_words address) in
+      { nothing with
+        parts = address @ value;
+        steps = [ at_result opcode first ];
+        message = Some { descriptor = message.descriptor; taken = 0 };
+      }
+  | Receive { placement; message } ->
+      let opcode, taken =
+        match placement with
+        | Heap -> (Isa_types.Opcode_recv, message.words)
+        | In _ -> (Isa_types.Opcode_recvr, 0)
+      in
+      { nothing with
+        steps = [ at_result opcode (Immediate 0) ];
+        message = Some { descriptor = message.descriptor; taken };
+      }
+  | Own_address -> { nothing with steps = [ at_result Opcode_self (Immediate 0) ] }
+  | Service_address service ->
+      let service = second scratch Opcode_whereis service 0 in
+      { nothing with scratch = loaded scratch; steps = [ at_result Opcode_whereis service ] }
+
 let leaf ~exchanged layout (computation : Core_ir.computation) =
   let scratch = { layout; exchanged; loaded = []; words = 0 } in
   match computation with
@@ -1007,6 +1047,7 @@ let leaf ~exchanged layout (computation : Core_ir.computation) =
       let value = from_slot scratch value 0 in
       Selected { nothing with scratch = loaded scratch; steps = [ put_step value width ] }
   | Build_step (Seal { placement = _ }) -> Selected { nothing with steps = [ seal_step ] }
+  | Message_step step -> Selected (message_step scratch step)
   | Call _ | Call_value _ | Call_with_environment _ -> By_convention
   | Fault _ | Match _ | Decide _ | Region_block _ ->
       Internal_error.unlocated "selection met a computation that is not a leaf"
@@ -1089,7 +1130,7 @@ let infix (operation : Ssa_ir.operation) =
       | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
       | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Match _ | Decide _ | Region_block _ ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
           None)
   | Load_field _ | Enter_region _ | Leave_region _ -> None
 
@@ -1177,7 +1218,7 @@ let leaf_window (computation : Core_ir.computation) =
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
   | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Fn _ | Fault _ | Match _ | Decide _ | Region_block _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Fn _ | Fault _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let call_window (operation : Ssa_ir.operation) =
@@ -1217,9 +1258,10 @@ let first t =
 let placed t = placed_words t.parts
 
 let reserved (t : t) =
-  match t.shape with
-  | Some (Allocated _) -> Some (Image.object_header_words + placed t)
-  | Some (Named _) | None -> None
+  match (t.shape, t.message) with
+  | Some (Allocated _), _ -> Some (Image.object_header_words + placed t)
+  | (Some (Named _) | None), Some { taken; descriptor = _ } when taken > 0 -> Some taken
+  | (Some (Named _) | None), (Some _ | None) -> None
 
 let collects t =
   List.exists (fun step -> (Isa.opcode_info step.opcode).collection_point) t.steps

@@ -39,6 +39,9 @@ module LocalityFacts
   # has the call that enters it here, appended to its source; one with no
   # entry fails the run, as does an entry whose case prints nothing.
   DRIVERS = {
+    "accept_received_message_read" => "fun main () = size (General.unreachable ())",
+    "accept_send_local" => over_bytes("report (General.unreachable (), b)"),
+    "reject_received_message_leaves_region" => "fun main () = size (General.unreachable ())",
     "accept_alloc_in_region_param" => "fun main () = use ()",
     "accept_call_after_block" => "fun main () = loop (3, 0w0 : u32)",
     "accept_call_through_alias_of_val_bound_fn" => over_bytes("f b"),
@@ -96,22 +99,12 @@ module LocalityFacts
       "fun main () = (table (), save hello, ints (), keep [hello], views hello)"
   }.freeze
 
-  # The entry of a case that lowering refuses for an operation not offered
-  # yet, which it meets only in code an entry reaches. The case is DEFERRED.
-  REFUSED_DRIVERS = {
-    "accept_received_message_read" => "fun main () = size (General.unreachable ())",
-    "accept_send_local" => over_bytes("report (General.unreachable (), b)"),
-    "reject_received_message_leaves_region" => "fun main () = size (General.unreachable ())"
-  }.freeze
-
   # The source cases the compiler cannot build yet, each with what its
   # program uses that the compiler lacks and the plan item that brings it.
-  # The front end must refuse each, or lowering for an operation not offered
-  # yet (REFUSED_DRIVERS): a deferred case both accept fails the
+  # The front end must refuse each: a deferred case it accepts fails the
   # run. The reasons are read from the programs; the run does not check
   # that the refusal is for the construct named, so a case refused for
   # another stays deferred unnoticed when its item lands.
-  MESSAGES = "send or receiveIn, natives of the process interface: M8.6"
   SCOPED = "scoped calls (Tx.send, Rx.withFrame) and the writer of Buffer: M9b.2a"
   BITS = "bit syntax: M7.1"
   SPECIFIED = "a line that declares a native by its specification, which is no source"
@@ -119,12 +112,9 @@ module LocalityFacts
              "which only an import declares: M9a.2"
   DEFERRED = {
     "accept_region_closure_returns_heap_capture" => "#{SPECIFIED}; #{IMPORTED}",
-    "accept_received_message_read" => MESSAGES,
-    "accept_send_local" => MESSAGES,
     "accept_summarize" => IMPORTED,
     "accept_writer_used_in_callback" => "#{SCOPED}; #{BITS}",
     "reject_r3_loan_callback_returns_slice" => "#{SPECIFIED}; #{SCOPED}",
-    "reject_received_message_leaves_region" => MESSAGES,
     "reject_region_closure_over_param_at_plain_type" => "#{SPECIFIED}; #{IMPORTED}",
     "reject_region_closure_result_at_plain_type" => "#{SPECIFIED}; #{IMPORTED}",
     "reject_writer_escapes_callback" => SCOPED,
@@ -164,7 +154,7 @@ module LocalityFacts
     source.pop while source.last == ""
     return nil if source.empty?
 
-    [*source, "", DRIVERS.merge(REFUSED_DRIVERS).fetch(File.basename(path, ".dl"), "")].join("\n") << "\n"
+    [*source, "", DRIVERS.fetch(File.basename(path, ".dl"), "")].join("\n") << "\n"
   end
 
   # Writes the program of each case of SPEC to DIRECTORY and returns the

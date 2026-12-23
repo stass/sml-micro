@@ -52,10 +52,30 @@ let check settled ~limit =
       Ok { settled; checked; descriptors = Descriptors.number ~limit sendable }
   | _, (_ :: _ as refusals) -> Error (List.rev refusals)
 
+type numbered = { number : int; figures : Sendable.figures }
+
+let numbered t (message : Sendable.t) =
+  { number = Descriptors.number_of t.descriptors message; figures = message.figures }
+
+type mailbox = No_mailbox | Never_used | Used of numbered
+
+let mailbox t ~entry =
+  let is_entry's (message : Mono.message) =
+    match message.met with
+    | Mailbox mailbox -> mailbox.entry = entry
+    | Operation -> false
+  in
+  match List.find_opt is_entry's (Mono.messages t.settled) with
+  | None -> No_mailbox
+  | Some { sent; _ } -> (
+      match Type_map.find_opt sent t.checked with
+      | None -> Never_used
+      | Some message -> Used (numbered t message))
+
 let describe { error; path; met = _ } = Mono.with_path (Sendable.describe error) path
 let descriptors t = t.descriptors
 
 let descriptor_at t place span ty =
   match Type_map.find_opt (Mono.closed_at t.settled place span ty) t.checked with
-  | Some message -> Descriptors.number_of t.descriptors message
+  | Some message -> numbered t message
   | None -> Internal_error.at span "a message type the settling did not meet"

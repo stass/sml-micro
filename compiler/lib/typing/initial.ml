@@ -306,6 +306,9 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
              marked_tuple
                [ (service a, plain); (a, local) ]
                (result unit Types.send_error, plain)))
+  | Service_whereis ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (service a) (option (pid a))))
   | Float_equal format ->
       Types.monomorphic (arrow (pair (float format) (float format)) bool)
   | Float_to_bits format ->

@@ -39,6 +39,7 @@ let operands span ~parameters (operation : Ssa_ir.operation) =
   | Load_window { owner; offset; _ } -> [ owner; offset ]
   | Build build -> Core_ir.build_operands build
   | Build_step step -> Core_ir.build_step_operands step
+  | Message_step step -> Core_ir.message_step_operands step
   | Call _ | Call_value _ | Call_with_environment _ ->
       Select.window_operands (Option.get (Select.call_window operation))
   | Fn { captures; _ } -> captures

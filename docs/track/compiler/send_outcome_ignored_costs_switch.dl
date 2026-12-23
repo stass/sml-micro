@@ -1,0 +1,11 @@
+item(id: :send_outcome_ignored_costs_switch, title: "A send whose result is ignored still makes the result", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    `ignore (Process.send (p, m))` compiles to SEND, three tests of the outcome and the two words of
+    the result for each, which nothing reads; a `case` on the result tests the outcome and then the
+    result it made. test_message_steps holds both (ping-pong). A result that nothing reads needs no
+    match, and a match on a match of constants needs one: in the core program before match
+    compilation, or in switch folding.
+  """).
+  idea(name: :drop_unread_pure_match, claim: "Leaving out a match whose results nothing reads and whose rules only build constants removes three tests and two loads from every ignored send; the ping-pong golden shows it", verdict: :untested, evidence: "").
+}
