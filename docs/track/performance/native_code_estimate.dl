@@ -9,4 +9,6 @@ item(id: :native_code_estimate, title: "No measure of what ahead-of-time native 
     places, and resume points at loop heads and after calls.
     """).
   idea(name: :hand_compiled_functions_gain, claim: "Two functions compiled by hand, one a loop of loads and branches and one that mostly allocates and calls the library, with references kept in the frame, exact fuel and resume points, each run at least three times faster than bytecode on the Alif DevKit, at a code size the record states", verdict: :untested, evidence: "").
+  idea(name: :pasted_steps_bound, claim: "The steps of a hot loop pasted in order as C, with the same checks and the same fuel, run at least twice as fast as bytecode on both boards",
+       verdict: :inconclusive, evidence: "records:measurements/2026-12-22-interpreter-ceiling.md: the checksum loop 1.86 times faster on the Cortex-M55 and 1.76 on the Cortex-M33, a field-heavy loop of richards 1.88 and 2.03. With the slots in C variables too: 1.83, 1.73, 2.18, 2.34. Whole programs pasted, slots in memory: on the Cortex-M55 ethernet-udp 1.51 and richards 1.74, but on the Cortex-M33, whose code comes through a cache, 1.00 and 0.93.").
 }

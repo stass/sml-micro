@@ -39,6 +39,8 @@ item(id: :instruction_search, title: "New instructions are found by hand: rank s
     an earlier run of the same row (idea bound_without_self_overlap, confirmed). The report's
     head warns of the overlap until then.
     """).
+  idea(name: :search_above_the_listing, claim: "A search over the compiler's SSA graphs, before slots are assigned, finds patterns of at most three operations and one result that the search over the listing lacks and that together cover at least 2% of the tuning programs' starts; one listing pass over the SSA with the recorded run counts settles it",
+       verdict: :untested, evidence: "Worth settling: dispatch and decoding are the largest leg of a hot loop, 43 to 51% of its cycles on two boards (records:measurements/2026-12-22-interpreter-ceiling.md), and longer steps are what reduces it.").
   idea(name: :search_finds_hand_picked_rows,
        claim: "With both switches off, each of the compare-and-branch and add-constant families has a pattern among the first ten rows of the report over the tuning group; what counts as a pattern of each family is written down before the run, and S1.2's report settles it",
        verdict: :confirmed, evidence: "records:measurements/2026-12-22-instruction-search-first-report.md@881fd5a: compare and branch holds ranks 1, 4, 5, 7 and 8 of the report over 22 tuning programs, add a constant rank 10 (a copy, a constant load and a checked subtraction, 1.70% at most), by the rule written before the run. Add a constant is split over three disjoint rows, one for each opcode and operand order, so its rows rank below its size: together they start at 4.05% of all starts").
