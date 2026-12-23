@@ -72,7 +72,7 @@ item(id: :constant_operand_steps, title: "Constant operands cost a load step eac
     one moves the sum back, since the product is formed in the constant's slot: 6,060 steps, 3.5%.
 
     Counted over the 23 tuning programs with compare and branch and add a constant in the
-    compiler (records:measurements/2026-12-22-instruction-search-second-report.md): constant loads read once within four steps are
+    compiler (records:measurements/2026-12-22-instruction-search-second-report.md@243d3e3): constant loads read once within four steps are
     7.0% of the steps, 4.5 of them in a loop, where a held constant would save them with no new
     row; the readers are RET 0.87, MULO 0.79, JLT 0.67, DIV 0.56, STF 0.47 and MOD 0.42. The
     second half of a wide constant is 0.9% more in loops.

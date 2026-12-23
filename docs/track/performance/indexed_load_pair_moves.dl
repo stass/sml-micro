@@ -12,7 +12,7 @@ item(id: :indexed_load_pair_moves, title: "An indexed load whose array and index
     Over the 23 tuning programs the copies before LDE and STE are 5.5% of the steps, and 3.5 of
     them belong to an index that its loop uses with one array only, which is the most that
     keeping the pair together could save; 1.3 belong to an index used with several arrays and
-    0.7 are in no loop (records:measurements/2026-12-22-instruction-search-second-report.md).
+    0.7 are in no loop (records:measurements/2026-12-22-instruction-search-second-report.md@243d3e3).
     The other way is a row whose index lies in a slot of its own (instruction_search,
     index_slot_of_its_own): measure this first, then what the row still adds.
     """).
