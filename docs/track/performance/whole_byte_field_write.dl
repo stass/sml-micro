@@ -1,0 +1,12 @@
+item(id: :whole_byte_field_write, title: "A field of whole bytes is written to a build one byte at a time", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    smlm_bit_write_integer() in runtime/src/bit_write.c shifts a 64-bit value once for each byte and
+    keeps the unfinished byte, at every width and position. The window load has a path for whole
+    bytes; the write has a loop of its own and none. In ethernet-udp 2.6% of the steps are such
+    writes, against 11% that are window loads.
+    Source: records:measurements/2026-12-22-window-load.md@a2c79fc.
+  """).
+  idea(name: :whole_byte_write_path, claim: "A path of the write for 8, 16, 32 or 64 bits at the start of a byte takes at least 1% of the cycles off ethernet-udp on both boards",
+       verdict: :untested, evidence: "").
+}

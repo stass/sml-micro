@@ -724,26 +724,25 @@ static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
  * for any word the resolver refuses (null, a value still being built
  * beyond its frontier, an object of another shape, a word that names no
  * object of this object memory).  A string's payload holds its count word
- * whatever its count, so the count is read inside the object.
+ * whatever its count, so the count is read inside the object.  The place of the
+ * payload is decided once, for the count and the bytes after it.
  */
 [[gnu::always_inline]] static inline bool
 owner_extent(const smlm_objects_t *objects, uint32_t word, extent_t *extent)
 {
-	enum { BYTES_AT = SMLM_IMAGE_OBJECT_HEADER_WORDS +
-	    SMLM_IMAGE_COUNT_WORD + 1 };
-	smlm_access_t access = { .kind = SMLM_ACCESS_OWNER };
+	/* Static, so no copy of it is built in the frame for each load. */
+	static const smlm_access_t access = { .kind = SMLM_ACCESS_OWNER };
 	smlm_object_t o;
+	payload_t payload;
 	uint64_t count;
 
 	if (!resolve_word(objects, word, &access, &o))
 		return (false);
-	count = payload_word(objects, &o, SMLM_IMAGE_COUNT_WORD);
+	payload = payload_of(objects, &o);
+	count = payload_at(payload, SMLM_IMAGE_COUNT_WORD);
 	extent->bits = o.shape.raw == SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING ?
 	    8 * count : count;
-	extent->bytes = o.space == SMLM_SPACE_IMAGE ?
-	    smlm_code_constants(objects->code).bytes +
-	    ((size_t)o.at + BYTES_AT) * SMLM_IMAGE_WORD_BYTES :
-	    (const uint8_t *)(objects->block + o.at + BYTES_AT);
+	extent->bytes = payload.bytes + PACKED_AT;
 	return (true);
 }
 

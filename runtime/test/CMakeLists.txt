@@ -903,10 +903,14 @@ target_compile_definitions(differential_runner_seeded_start_only PRIVATE
 # test_window over a runtime that resolves the owner twice in each load,
 # which the work its matrix counts exposes, and over one that tests only
 # that a window starts inside its owner, whose overrun by one bit then
-# gives a value where its owner-end case expects Bounds.  Each passes only
-# if the case it names fails.
+# gives a value where its owner-end case expects Bounds; over one whose
+# range test lets a window end up to a byte past its owner, which the
+# whole-byte case exposes; and over one that gives the bytes of a 16-bit
+# window in the other order.  Each passes only if the case it names fails.
 foreach(seed_case IN ITEMS "resolve_twice|test_window_every_start_and_width"
-    "start_only|test_window_owner_end")
+    "start_only|test_window_owner_end"
+    "range_byte_short|test_window_whole_byte_widths"
+    "bytes_exchanged|test_window_whole_byte_widths")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
 	list(GET seed_case 1 case)
@@ -1379,10 +1383,12 @@ endforeach()
 # byte, one extends a byte's sign, and two, which only the inline access of the
 # tail-call strategy has, read a vector's own entry for its array's and take an
 # object of any shape.  In a sanitizer build one more reads past the
-# instruction word before it is paid, which AddressSanitizer reports.
+# instruction word before it is paid and one the bytes around a window, which
+# AddressSanitizer reports.
 set(sanitizer_seeds)
 if(SMLM_SANITIZE)
-	set(sanitizer_seeds "steps|reads_ahead|test_schedules|test_below_cost")
+	set(sanitizer_seeds "steps|reads_ahead|test_schedules|test_below_cost"
+	    "steps|reads_around|test_window|test_window_section_end")
 endif()
 foreach(seed_case IN ITEMS
     "fuel_window|no_poll|test_schedules|test_polls_of_a_loop"
@@ -1423,10 +1429,14 @@ foreach(seed_case IN ITEMS
 	add_test(NAME ${name} COMMAND ${name} ${case})
 	set(failure "FAIL ${case}: .*${test}\\.c:[0-9]+")
 	set(seed_env ${sanitizer_env})
-	if(seed STREQUAL "reads_ahead")
+	if(seed MATCHES "^reads_")
 		# The report is the failure, so the process exits after it: CTest
 		# takes an abort for a failed test whatever was printed.
-		set(failure "AddressSanitizer: use-after-poison")
+		if(seed STREQUAL "reads_ahead")
+			set(failure "AddressSanitizer: use-after-poison")
+		else()
+			set(failure "AddressSanitizer: heap-buffer-overflow")
+		endif()
 		list(TRANSFORM seed_env APPEND ":abort_on_error=0" REGEX "^ASAN_OPTIONS=")
 	endif()
 	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION

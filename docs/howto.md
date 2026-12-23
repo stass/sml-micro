@@ -2719,10 +2719,12 @@ each test's comment names its seed).
   memory = `runtime/test/memory.h` (`smlm_memory_lend` the start map,
   `smlm_memory_open` for code w/ constants, `smlm_memory_string` a heap
   string), used by `test_schedules.c` + `test_process.c`; `window_bits()` = one resolution
-  + one range test + gather, the window unit's fields via
+  + one range test, then one load for 8/16/32/64 bits at a byte's start
+  (`whole_bytes()`), else `gather_bits()` out of line, the window unit's fields via
   `smlm_window_width()` etc. in `load.h`; matrix over real owners +
   REV/REV64 table: `runtime/test/test_window.c`, own fixture, one program
-  per window; seeds `test_window_seed_resolve_twice`, `_start_only`)
+  per window; seeds `test_window_seed_resolve_twice`, `_start_only`, `_range_byte_short`,
+  `_bytes_exchanged`)
   + `smlm_interpret` (process + `smlm_fuel_t` quantum + `smlm_stop_reader_t`
   lent for the call (`poll(ctx, spent by the call)`; no engine:
   `smlm_unstopped`, `unstopped.h`; tests: `smlm_polls_t` in `support.h`

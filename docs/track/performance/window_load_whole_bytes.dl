@@ -1,5 +1,6 @@
 item(id: :window_load_whole_bytes, title: "A window load of whole bytes gathers them through a loop over bits", severity: :medium) {
   tag(name: :hypothesis).
+  closed(as: :done, note: "Windows of 8, 16, 32 and 64 bits at the start of a byte are one load after the range test; ethernet-udp takes 11.2% fewer cycles on the Alif and 11.5% on the nRF54L15. The owner's lookup is the larger leg: window_owner_lookup_cost.").
   body(text: """
     window_bits() in runtime/src/steps.h serves every width and every bit position with one loop,
     whose position is a 64-bit number, and resolves the owner first. With dispatch, decoding and
@@ -11,5 +12,5 @@ item(id: :window_load_whole_bytes, title: "A window load of whole bytes gathers 
     Source: records:measurements/2026-12-22-interpreter-ceiling.md@37ea0aa.
   """).
   idea(name: :whole_byte_window_path, claim: "A path of the window load for a width of 8, 16 or 32 bits at a whole byte, chosen by one test of the position after the same range test, takes at least 15% of the cycles off ethernet-udp on both boards and slows no other tuning program beyond the noise of placement",
-       verdict: :untested, evidence: "").
+       verdict: :refuted, evidence: "records:measurements/2026-12-22-window-load.md@a2c79fc: ethernet-udp takes 11.2% fewer cycles on the Alif (tail calls, two layouts) and 11.5% on the nRF54L15 (switch, six layouts), below the 15%. The loop over bits cost 26 cycles of a 365-cycle pass for 16 bits and 70 for 32. No other program changes on the Alif. On the nRF54L15 binary-trees, charger, life and twenty-four are 3.5 to 5.3% slower and ten programs faster, the mean of 19 -1.8%; the four miss the code cache more, and less the misses they are within 2.2%. The path stays, for the gain it has").
 }

@@ -208,16 +208,15 @@ typedef enum smlm_dispatch {
  * dear for the window included, and the polls.  Its work on window loads,
  * which the counting tests of binary data read: the window loads
  * started, the owner resolutions and the range tests they made and the
- * bytes of an owner they read; and of the last load, the index in its
- * owner of the first and the last byte it read and how many reads it made
- * (all three zero when it read none), so that a load which reads exactly the bytes that hold its
- * window's bits has last_reads = last_byte - first_byte + 1.  Only the host
- * test build counts it, and only smlm_interpret_by reports it, so no other
- * build carries a counter or spends a step on one.  Every step costs at
- * least 1 and a poll follows a paid step, so a call makes at most three
- * times its quantum of fuel work and one check more, and at most one load,
- * resolution and range test for each step
- * and nine reads for each load: a count wider than the fuel holds it.
+ * bytes of an owner that held the windows they read; and of the last load,
+ * the index in its owner of the first and the last byte that holds its
+ * window and how many they are (all three zero when it read none).  Only
+ * the host test build counts it, and only smlm_interpret_by reports it, so
+ * no other build carries a counter or spends a step on one.  Every step
+ * costs at least 1 and a poll follows a paid step, so a call makes at most
+ * three times its quantum of fuel work and one check more, and at most one
+ * load, resolution and range test for each step and nine reads for each
+ * load: a count wider than the fuel holds it.
  */
 struct smlm_call_work {
 	uint64_t	step_checks;

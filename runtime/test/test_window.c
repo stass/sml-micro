@@ -16,9 +16,11 @@
  * whose heap holds one byte string with the same bytes as the constant
  * OWNER.  A result is checked against the window's bits taken one by one
  * from the test's copy of the bytes, and the call's work against one
- * window load, one owner resolution, one range test, and reads of exactly
- * the bytes that hold the window's bits; a fault against Bounds with both
- * marks in place.
+ * window load, one owner resolution, one range test, and the bytes that hold
+ * the window as its place; a fault against Bounds with both
+ * marks in place.  A program may first build the same byte string in a
+ * region, and may reverse the window's bytes after the load, as a field
+ * whose first byte is its least significant does.
  */
 
 #include <stdbool.h>
@@ -63,22 +65,28 @@ static const smlm_block_layout_t LAYOUT = {
 /*
  * The constant section: the byte string OWNER of OWNER_BYTES bytes at word
  * 0, the bit string BITS of BITS_COUNT bits at word 5, whose last byte has
- * bits set beyond its length, and a byte string of four bytes at word 8, so
- * that readable bytes lie on both sides of each string.
+ * bits set beyond its length, and a byte string of twelve bytes at word 8, so
+ * that readable bytes lie on both sides of the first two.  The section ends at
+ * no multiple of eight bytes, so eight aligned bytes around its last byte pass
+ * its end.
  */
 enum {
 	OWNER_BYTES = 12,
 	BITS_COUNT = 20,
-	CONSTANT_WORDS = 11,
+	CONSTANT_WORDS = 13,
 	SLOTS = 8,
-	PROGRAM_UNITS = 24,
+	PROGRAM_UNITS = 48,
 	MARK = 0x5EED,
 };
 
 #define	OWNER		IMAGE(0)
 #define	BITS		IMAGE(5)
+/* The byte string whose bytes end the section. */
+#define	LAST		IMAGE(8)
 /* The heap's byte string, the first object of its heap. */
 #define	HEAP_OWNER	(4 * HEAP_AT)
+/* In place of an owner word: the byte string the program builds itself. */
+#define	REGION_OWNER	UINT32_MAX
 
 /* Bytes that each differ from their own bit reversal. */
 static const uint8_t owner_bytes[OWNER_BYTES] = { 0x01, 0x13, 0x26, 0x38,
@@ -101,7 +109,8 @@ struct fixture {
 	uint8_t			 table[4];
 	uint8_t			 code_bytes[PROGRAM_UNITS *
 	    SMLM_ISA_CODE_UNIT_BYTES];
-	uint8_t			 constants[CONSTANT_WORDS * 4];
+	/* Of exactly its size, so a read past its end is a report. */
+	uint8_t			*constants;
 	uint32_t		 starts[1];
 	uint32_t		 units;
 	uint32_t		 block[BLOCK_WORDS];
@@ -153,7 +162,8 @@ constant_section(uint8_t *constants)
 		word_of(owner_bytes + 8, 4),
 		header(SMLM_IMAGE_BUILTIN_SHAPE_BIT_STRING, 2), BITS_COUNT,
 		word_of(bits_bytes, 3) | UINT32_C(0x5D) << 24,
-		header(SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING, 2), 4, 0x4281F00F,
+		header(SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING, 4), 12, 0x4281F00F,
+		0x1E2D3C4B, 0x8796A5B4,
 	};
 
 	for (int i = 0; i < CONSTANT_WORDS; i++)
@@ -239,6 +249,7 @@ admit(smlm_unit_t *unit, fixture_t *f, bool heap)
 	emit_word(f, SMLM_ISA_OPCODE_HALT, 0, 0);
 	put_le(f->table, image_field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
 	    image_field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, SLOTS - 1));
+	f->constants = smlm_unit_alloc(CONSTANT_WORDS * 4);
 	constant_section(f->constants);
 	sections = (smlm_sections_t){
 		.quotas = smlm_least_quotas,
@@ -247,7 +258,7 @@ admit(smlm_unit_t *unit, fixture_t *f, bool heap)
 		.code = f->code_bytes,
 		.code_bytes = f->units * SMLM_ISA_CODE_UNIT_BYTES,
 		.constants = f->constants,
-		.constants_bytes = sizeof(f->constants),
+		.constants_bytes = CONSTANT_WORDS * 4,
 		.starts = f->starts, .start_words = 1,
 	};
 	scratch_bytes = smlm_admission_scratch_bytes(sections.code_bytes,
@@ -304,8 +315,55 @@ run(smlm_unit_t *unit, fixture_t *f, smlm_objects_t *objects,
 static void
 release(fixture_t *f)
 {
+	free(f->constants);
 	free(f->scratch);
 	free(f);
+}
+
+/* Builds the byte string of owner_bytes in a region: slot 1 its word. */
+static void
+emit_region_owner(fixture_t *f)
+{
+	emit_word32(f, 1, 8 * OWNER_BYTES);
+	emit_word(f, SMLM_ISA_OPCODE_BUILDR, 1,
+	    SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING);
+	for (uint32_t i = 0; i < OWNER_BYTES; i += 2) {
+		emit_word(f, SMLM_ISA_OPCODE_LI, 4, 0);
+		emit_unit(f, (uint32_t)owner_bytes[i] << 8 | owner_bytes[i + 1]);
+		/* The operand is the width less one. */
+		emit_word(f, SMLM_ISA_OPCODE_PUT, 4, 15);
+	}
+	emit_word(f, SMLM_ISA_OPCODE_SEAL, 1, 0);
+}
+
+/*
+ * The window load of width bits at displacement from owner and offset, its
+ * bytes then reversed by REV or REV64 when reversed is set.
+ */
+static outcome_t
+load_then(smlm_unit_t *unit, uint32_t owner, uint32_t offset,
+    uint32_t displacement, uint32_t width, bool reversed,
+    smlm_dispatch_t strategy)
+{
+	fixture_t *f = smlm_unit_alloc(sizeof(*f));
+	outcome_t out;
+
+	if (owner == REGION_OWNER)
+		emit_region_owner(f);
+	else
+		emit_word32(f, 1, owner);
+	emit_word32(f, 2, offset);
+	emit_word32(f, 3, MARK);
+	emit_word32(f, 4, MARK);
+	emit_word(f, SMLM_ISA_OPCODE_LDW, 3, 1);
+	emit_unit(f, window_unit(width, displacement));
+	if (reversed)
+		emit_word(f, width > 32 ? SMLM_ISA_OPCODE_REV64 :
+		    SMLM_ISA_OPCODE_REV, 3, width / 8);
+	admit(unit, f, true);
+	out = run(unit, f, f->objects, strategy);
+	release(f);
+	return (out);
 }
 
 /* The window load of width bits at displacement from owner and offset. */
@@ -313,19 +371,8 @@ static outcome_t
 load(smlm_unit_t *unit, uint32_t owner, uint32_t offset,
     uint32_t displacement, uint32_t width, smlm_dispatch_t strategy)
 {
-	fixture_t *f = smlm_unit_alloc(sizeof(*f));
-	outcome_t out;
-
-	emit_word32(f, 1, owner);
-	emit_word32(f, 2, offset);
-	emit_word32(f, 3, MARK);
-	emit_word32(f, 4, MARK);
-	emit_word(f, SMLM_ISA_OPCODE_LDW, 3, 1);
-	emit_unit(f, window_unit(width, displacement));
-	admit(unit, f, true);
-	out = run(unit, f, f->objects, strategy);
-	release(f);
-	return (out);
+	return (load_then(unit, owner, offset, displacement, width, false,
+	    strategy));
 }
 
 /* The width bits from bit first of bytes, the first most significant. */
@@ -341,8 +388,8 @@ expected(const uint8_t *bytes, uint64_t first, uint32_t width)
 
 /*
  * Whether out is the window of width bits from bit first of bytes, read
- * by one load, resolution and range test from exactly the bytes that hold
- * them, the pair's second slot left as it was for a window of one slot.
+ * by one load, resolution and range test, its place recorded as the bytes that
+ * hold it, the pair's second slot left as it was for a window of one slot.
  */
 static bool
 loaded(const outcome_t *out, const uint8_t *bytes, uint64_t first,
@@ -453,6 +500,85 @@ test_window_owner_end(smlm_unit_t *unit)
 	}
 }
 
+/* The bytes from first on as an integer, the first least significant. */
+static uint64_t
+expected_little(const uint8_t *first, uint32_t bytes)
+{
+	uint64_t v = 0;
+
+	for (uint32_t i = 0; i < bytes; i++)
+		v += (uint64_t)first[i] << 8 * i;
+	return (v);
+}
+
+/*
+ * A window of 8, 16, 32 and 64 bits at every bit of its owner that leaves
+ * it whole, from the first to the one that ends at the owner's last, over
+ * the constant section, the heap and a region, under every strategy: its
+ * bits, and at the start of a byte
+ * also the integer of those bytes in the other order after a reversal.  A
+ * window that ends a bit or a byte past the owner, and one that starts at
+ * its end, fault with Bounds and read nothing.
+ */
+static void
+test_window_whole_byte_widths(smlm_unit_t *unit)
+{
+	const uint32_t owners[] = { HEAP_OWNER, REGION_OWNER, OWNER };
+	const uint32_t end = 8 * OWNER_BYTES;
+	outcome_t out;
+	uint64_t little;
+
+	for (size_t s = 0; s < sizeof(strategies) / sizeof(strategies[0]); s++)
+		for (uint32_t o = 0; o < 3; o++)
+			for (uint32_t w = 8; w <= 64; w *= 2) {
+				for (uint32_t p = 0; p <= end - w; p++) {
+					out = load(unit, owners[o], p, 0, w,
+					    strategies[s]);
+					SMLM_CHECK(unit, loaded(&out,
+					    owner_bytes, p, w));
+					if (p % 8 != 0 || w == 8)
+						continue;
+					out = load_then(unit, owners[o], p, 0,
+					    w, true, strategies[s]);
+					little = expected_little(owner_bytes +
+					    p / 8, w / 8);
+					SMLM_CHECK(unit, out.slots[3] ==
+					    (uint32_t)little && out.slots[4] ==
+					    (w == 64 ? (uint32_t)(little >> 32) :
+					    MARK));
+				}
+				for (uint32_t past = 1; past <= w; past +=
+				    past == 1 ? 7 : past) {
+					out = load(unit, owners[o], end - w,
+					    past, w, strategies[s]);
+					SMLM_CHECK(unit, refused(&out, 1));
+				}
+			}
+}
+
+/*
+ * The last byte of the constant section, which nothing follows in memory: a
+ * window of every width that ends at each of its bits gives its bits.  The
+ * work counts the bytes that hold a window and not the reads themselves, so
+ * a load that read a byte more is found here, by a build that reports reads
+ * past an allocation.
+ */
+static void
+test_window_section_end(smlm_unit_t *unit)
+{
+	const uint8_t last[] = { 0x0F, 0xF0, 0x81, 0x42, 0x4B, 0x3C, 0x2D,
+	    0x1E, 0xB4, 0xA5, 0x96, 0x87 };
+	const uint32_t bits = 8 * sizeof(last);
+	outcome_t out;
+
+	for (uint32_t end = bits - 7; end <= bits; end++)
+		for (uint32_t w = 1; w <= 64 && w <= end; w++) {
+			out = load(unit, LAST, end - w, 0, w,
+			    SMLM_DISPATCH_SWITCH);
+			SMLM_CHECK(unit, loaded(&out, last, end - w, w));
+		}
+}
+
 /*
  * A base whose offset is 2^32 - 1 with a displacement of 1, which a
  * position computed in 32 bits wraps to the owner's first bit, and one
@@ -545,6 +671,8 @@ test_reversal_every_width(smlm_unit_t *unit)
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_window_every_start_and_width),
 	SMLM_UNIT_CASE(test_window_owner_end),
+	SMLM_UNIT_CASE(test_window_whole_byte_widths),
+	SMLM_UNIT_CASE(test_window_section_end),
 	SMLM_UNIT_CASE(test_window_offset_wraps),
 	SMLM_UNIT_CASE(test_window_owner_refused),
 	SMLM_UNIT_CASE(test_reversal_every_width),

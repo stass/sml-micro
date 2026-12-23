@@ -291,7 +291,8 @@ static inline smlm_step_next_t cold_step_of(smlm_isa_opcode_t op,
     smlm_hot_t *r);
 static inline smlm_step_next_t cold_meaning(smlm_isa_opcode_t op,
     smlm_hot_t *r, const smlm_operands_t *o);
-static inline void count_byte_read(smlm_hot_t *r, uint64_t index);
+static inline void count_bytes_read(smlm_hot_t *r, uint64_t from,
+    uint64_t to);
 static inline void count_check(smlm_hot_t *r);
 static inline void count_poll(smlm_hot_t *r);
 static inline void count_owner_resolution(smlm_hot_t *r);
@@ -3650,9 +3651,9 @@ count_poll(smlm_hot_t *r)
 
 /*
  * Count the window work of a load in a build that counts it: a window load
- * started, an owner resolution and a range test it made, and a read of
- * byte index of its owner, the first read of the load beginning its record
- * of the bytes it read.  Elsewhere they are nothing.
+ * started, an owner resolution and a range test it made, and the bytes of its
+ * owner from from to to, which hold the window it reads: the record of the
+ * window's place and not of the reads.  Elsewhere they are nothing.
  */
 [[gnu::always_inline]] static inline void
 count_window_load(smlm_hot_t *r)
@@ -3688,16 +3689,17 @@ count_range_test(smlm_hot_t *r)
 }
 
 [[gnu::always_inline]] static inline void
-count_byte_read(smlm_hot_t *r, uint64_t index)
+count_bytes_read(smlm_hot_t *r, uint64_t from, uint64_t to)
 {
 #ifdef SMLM_COUNT_WORK
-	if (r->work.last_reads++ == 0)
-		r->work.first_byte = (uint32_t)index;
-	r->work.last_byte = (uint32_t)index;
-	r->work.bytes_read++;
+	r->work.first_byte = (uint32_t)from;
+	r->work.last_byte = (uint32_t)to;
+	r->work.last_reads = (uint32_t)(to - from) + 1;
+	r->work.bytes_read += r->work.last_reads;
 #else
 	(void)r;
-	(void)index;
+	(void)from;
+	(void)to;
 #endif
 }
 
@@ -3892,24 +3894,69 @@ reverse_bytes(uint64_t value, uint32_t n)
 }
 
 /*
+ * The integer in count bytes, at most four, the first most significant.  It
+ * is written byte by byte, so it assumes neither an alignment nor the core's
+ * byte order.  Each caller gives count as a constant, for which the compiler
+ * makes one load and a byte reversal on a core that loads an unaligned word.
+ */
+[[gnu::always_inline]] static inline uint32_t
+whole_bytes(const uint8_t *bytes, uint32_t count)
+{
+	uint32_t value = 0;
+
+	for (uint32_t i = 0; i < count; i++)
+		value = value << 8 | bytes[i];
+	return (value);
+}
+
+/*
+ * The width bits (1 to 64) from bit lead (0 to 7) of the first of bytes on,
+ * the first most significant: the rest of the first byte, then whole bytes,
+ * then the leading bits of the last.  Only bytes that hold one of the bits
+ * are read, and nothing is shifted out of value, which holds at most width
+ * bits once it takes a second byte.  Out of line, since most windows are
+ * whole bytes (window_bits()), and so without the hot state.
+ */
+[[gnu::noinline]] static uint64_t
+gather_bits(const uint8_t *bytes, uint32_t lead, uint32_t width)
+{
+	/* The bits from the start of the byte at bytes to the window's end. */
+	uint32_t left = lead + width;
+	uint64_t value = *bytes & (0xFFu >> lead);
+
+	if (left <= 8)
+		return (value >> (8 - left));
+	for (left -= 8; left >= 8; left -= 8)
+		value = value << 8 | *++bytes;
+	if (left > 0)
+		value = value << left | (uint32_t)*++bytes >> (8 - left);
+	return (value);
+}
+
+/*
  * Whether the width bits (1 to 64) from bit first of the bytes this process
  * may read through owner lie inside its extent, which are then *bits, the
  * first most significant.  The owner is resolved once and tested once, on
  * exactly those bits: first + width is at most the extent.  The sum cannot
- * wrap, since first is below 2^33 and the extent below 2^35.  Each byte
- * holding a bit of the window gives those bits, and no other byte is read.
- * Each shift is by at most 8, and the bits gathered never pass width, so
- * none is lost.  The seeded faults SMLM_STEPS_SEED_RESOLVE_TWICE and
- * SMLM_STEPS_SEED_START_ONLY (test/CMakeLists.txt) resolve the owner a
- * second time and test only that the window starts inside the extent.
+ * wrap, since first is below 2^33 and the extent below 2^35.  Every way to
+ * the bits lies behind that test and reads only the bytes that hold them.  A
+ * window of 8, 16, 32 or 64 bits at the start of a byte is the integer in
+ * its bytes, which are all its own; any other is gathered.  The seeded
+ * faults SMLM_STEPS_SEED_RESOLVE_TWICE, SMLM_STEPS_SEED_START_ONLY,
+ * SMLM_STEPS_SEED_RANGE_BYTE_SHORT and SMLM_STEPS_SEED_BYTES_EXCHANGED
+ * (test/CMakeLists.txt) resolve the owner a second time, test only that the
+ * window starts inside the extent, let it end up to a byte past the extent,
+ * and give the bytes of a 16-bit window in the other order.  In a sanitizer
+ * build SMLM_STEPS_SEED_READS_AROUND reads the aligned eight bytes around the
+ * window's first byte too.
  */
 [[gnu::always_inline]] static inline bool
 window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first, uint32_t width,
     uint64_t *bits)
 {
 	extent_t extent;
-	uint64_t gathered, position;
-	uint32_t left, lead, take;
+	const uint8_t *bytes;
+	bool at_byte;
 
 	if (!window_owner(r, owner, &extent))
 		return (false);
@@ -3918,24 +3965,36 @@ window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first, uint32_t width,
 #endif
 	/* The one range test, counted beside it. */
 	count_range_test(r);
-#ifdef SMLM_STEPS_SEED_START_ONLY
+#if defined(SMLM_STEPS_SEED_START_ONLY)
 	if (first >= extent.bits)
+#elif defined(SMLM_STEPS_SEED_RANGE_BYTE_SHORT)
+	if (first + width > extent.bits + 8)
 #else
 	if (first + width > extent.bits)
 #endif
 		return (false);
-	gathered = 0;
-	position = first;
-	for (left = width; left > 0; left -= take) {
-		lead = (uint32_t)(position % 8);
-		take = 8 - lead < left ? 8 - lead : left;
-		count_byte_read(r, position / 8);
-		gathered = (gathered << take) |
-		    ((extent.bytes[position / 8] >> (8 - lead - take)) &
-		    ((1u << take) - 1u));
-		position += take;
+	count_bytes_read(r, first / 8, (first + width - 1) / 8);
+	bytes = extent.bytes + (size_t)(first / 8);
+	at_byte = first % 8 == 0;
+#ifdef SMLM_STEPS_SEED_READS_AROUND
+	(void)*(const volatile uint64_t *)((uintptr_t)bytes & ~(uintptr_t)7);
+#endif
+	/* Not a switch over the width, which compiles to a table jump. */
+	if (__builtin_expect(at_byte && width == 16, 1)) {
+		*bits = whole_bytes(bytes, 2);
+#ifdef SMLM_STEPS_SEED_BYTES_EXCHANGED
+		*bits = reverse_bytes(*bits, 2);
+#endif
+	} else if (__builtin_expect(at_byte && width == 32, 1)) {
+		*bits = whole_bytes(bytes, 4);
+	} else if (__builtin_expect(at_byte && width == 8, 1)) {
+		*bits = whole_bytes(bytes, 1);
+	} else if (at_byte && width == 64) {
+		*bits = (uint64_t)whole_bytes(bytes, 4) << 32;
+		*bits |= whole_bytes(bytes + 4, 4);
+	} else {
+		*bits = gather_bits(bytes, (uint32_t)(first % 8), width);
 	}
-	*bits = gathered;
 	return (true);
 }
 
