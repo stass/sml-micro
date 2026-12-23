@@ -1,0 +1,6 @@
+# Broken variant: the end of a holder resets a device only where a scope is open.
+# Expected: inherited.
+
+replaced(rule: :every_end).
+resets(span:) if span(id: span), span != :back.
+reach(st:, span: :back, holder: :gone) if reach(st:, span: :back, holder: :owes).

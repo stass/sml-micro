@@ -1,0 +1,5 @@
+# Broken variant: a reply behind a taken or discarded outcome is kept.
+# Expected: inherited, not_a_reply, second_outcome.
+
+altered(st: :leaving, on: :reply).
+step(st: :leaving, on: :reply, to: :replied).

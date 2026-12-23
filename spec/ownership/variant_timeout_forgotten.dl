@@ -1,0 +1,5 @@
+# Broken variant: the report behind a timeout drops the Timeout that is kept.
+# Expected: outcome_lost.
+
+altered(st: :timed_out, on: :fail).
+step(st: :timed_out, on: :fail, to: :idle).

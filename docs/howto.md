@@ -3252,7 +3252,8 @@ each test's comment names its seed).
   `lifecycle` (slot + app states, restart rule, halt traversal, start change;
   state exploration, one variant per constraint; scenarios = full scripts,
   test asserts the step each ends at; README Findings = design 12 gaps),
-  `ownership` (requests, transfers, loans; state exploration), `sched`
+  `ownership` (device: client of the unit, span, reset = end of a holder;
+  total step table + 20-state exploration, no bounds, no cases), `sched`
   (turn/round/period accounting), `budget` (manifests, routes, ledger),
   `trace` (replay trace: header, kind codes, payload widths, derived
   offsets/lengths; reader grammar, limits, refusals by rank, readings;
@@ -3449,8 +3450,8 @@ Run from repo root.
   `make check C=tla` or `C=tla/<filter>`. Direct commands below.
 
 * One spec: `ruby -I tools/strata/lib spec/<name>/test_<name>.rb`; one
-  test: add `-n test_name`. `ownership` ~1 min; its deep cases only w/
-  `SPEC_DEEP=1` (milestone gates).
+  test: add `-n test_name`. Deep cases only w/ `SPEC_DEEP=1`
+  (milestone gates).
 * Models: `spec/tla/run.sh [filter]` (`deep` rows only w/ `SPEC_DEEP=1`);
   cache of met expectations in `TLA_CACHE_DIR` (`make` exports
   `$(BUILD)/tla-cache`, shared w/ runtime builds' trace export; key = every

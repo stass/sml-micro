@@ -1,0 +1,4 @@
+# Broken variant: nothing says what the turn makes of a waiting client.
+# Expected: passed_over, unstated.
+
+altered(st: :waiting, on: :turn).

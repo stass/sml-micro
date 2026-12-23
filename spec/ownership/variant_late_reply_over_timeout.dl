@@ -1,0 +1,5 @@
+# Broken variant: a late reply takes the place of a Timeout that is kept.
+# Expected: not_a_reply.
+
+altered(st: :timed_out, on: :reply).
+step(st: :timed_out, on: :reply, to: :replied).

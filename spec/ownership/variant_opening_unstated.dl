@@ -1,0 +1,4 @@
+# Broken variant: nothing says what a take answers while the device's span is lent.
+# Expected: unstated.
+
+altered_opening(form: :take, st: :replied, span: :bytes).

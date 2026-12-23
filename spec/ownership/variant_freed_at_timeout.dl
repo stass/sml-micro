@@ -1,0 +1,5 @@
+# Broken variant: a timeout frees the turn while the hardware still works.
+# Expected: freed_at_work.
+
+altered(st: :running, on: :expire).
+step(st: :running, on: :expire, to: :failed).

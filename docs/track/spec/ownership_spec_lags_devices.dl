@@ -12,4 +12,5 @@ item(id: :ownership_spec_lags_devices, title: "spec/ownership models requests, t
     to another submission) become: one outcome for accepted work, no released span touched, old work
     never changes new storage or another device's operation, nothing of a holder reaches the next.
     """).
+  closed(as: :done, note: "Rewritten: one total table of what each event does to a client of the unit, the openings and closings of a span, and the end of a holder, explored for one device; what several clients do to each other stays in spec/tla/Device.tla.").
 }

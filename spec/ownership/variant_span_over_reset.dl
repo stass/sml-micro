@@ -1,0 +1,5 @@
+# Broken variant: a reset leaves the span lent.
+# Expected: lent_not_private, not_closable, span_left_lent.
+
+replaced(rule: :span).
+after_reset(span:, left: span) if span(id: span).

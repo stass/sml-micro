@@ -1,0 +1,5 @@
+# Broken variant: the take of an error leaves it there.
+# Expected: outcome_not_taken.
+
+altered(st: :failed, on: :take).
+step(st: :failed, on: :take, to: :failed).

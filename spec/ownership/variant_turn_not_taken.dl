@@ -1,0 +1,5 @@
+# Broken variant: a client that is given the turn goes on waiting.
+# Expected: turn_not_given.
+
+altered(st: :waiting, on: :turn).
+step(st: :waiting, on: :turn, to: :waiting).

@@ -1,0 +1,4 @@
+# Broken variant: a report may also leave a running operation as it was.
+# Expected: stated_twice.
+
+stays(st: :running, on: :reply, why: :not_its_turn).

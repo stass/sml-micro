@@ -1,0 +1,5 @@
+# Broken variant: a start is refused only while an outcome is not taken, quiet or not.
+# Expected: lent_not_private, not_closable.
+
+altered_opening(form: :fill, st: :leaving, span: :back).
+opens(form: :fill, st: :leaving, span: :back, answer: :lends).

@@ -1,0 +1,5 @@
+# Broken variant: a Timeout behind which the hardware still works cannot be taken.
+# Expected: passed_over.
+
+altered(st: :timed_out, on: :take).
+stays(st: :timed_out, on: :take, why: :empty).

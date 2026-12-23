@@ -1,0 +1,4 @@
+# Broken variant: the closing instruction of a take tells the unit nothing.
+# Expected: not_closable.
+
+replaced(rule: :close).

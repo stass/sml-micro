@@ -1,821 +1,311 @@
-# spec/ownership: requests, transfers, pool blocks, loans and process
-# restarts, explored together over small bounds.
+# spec/ownership: a device between its holder and its unit.
 #
-# It covers what ending a process does; loans, writers, slots and quotas; the
-# two state machines of requests and transfers, with identity and admission;
-# block states and loan expiry; and one result per request.
-#
-# A state of the world is one row of `reach`. Each rule with the head `reach`
-# is one atomic transition. The constraints at the end are the invariants.
-# README.md in this directory explains the encoding and lists the findings.
+# Three things have states: the device's operation in the transaction unit,
+# the span the driver lends to a callback, and the holder, whose one end is
+# the reset of the device. Each table states one of them; `reach` runs them
+# together for one device. README.md in this directory explains the encoding.
 
 # ---------------------------------------------------------------------------
-# Bounds. A case file (cases/*.dl) states them and nothing else.
+# Variants. A broken variant takes one entry out of a table, or one rule out
+# of the ends, and states its own in that place.
 # ---------------------------------------------------------------------------
 
-relation request_slot(id: 0..1) some.        # request slots of the one app
-relation buffer(id: 0..1) some.              # pool blocks
-relation transfer_records(n: 1..2) one.      # records of the one driver adapter
-relation proc_gen_max(n: 0..3) one.          # last process generation; the slot then retires
-relation req_gen_modulus(n: 1..4) one.       # request generations are 0..n-1 and wrap
-relation loan_quota(n: 0..1) one.            # loans the manifest grants
-relation block_quota(n: 0..2) one.           # the app's block quota
-relation rx_queue_depth(n: 0..2) one.        # receive queue depth of the driver
-
-relation position(id: 0..1).                 # the two columns reach has per kind
-position(id: 0).
-position(id: 1).
-
-relation pgen(id: 0..3).                     # process generations in use
-pgen(id: 0).
-pgen(id: h) if pgen(id: g), proc_gen_max(n: m), g < m, h = g + 1.
-
-relation rgen(id: 0..3).                     # request generations in use
-rgen(id: 0).
-rgen(id: h) if rgen(id: g), req_gen_modulus(n: m), h = g + 1, h < m.
-
-# What admission checks. A case that admission would refuse is not a
-# configuration of the design.
-forbid records_not_covered if
-  transfer_records(n:), s = count { request_slot() }, n < s.
-forbid blocks_not_covered if
-  block_quota(n: q), rx_queue_depth(n: d), k = count { buffer() }, k < q + d.
-
-# The skip rule needs a generation that no outstanding record of the slot
-# names. With 32 bits there always is one. With a small modulus there is one
-# when the modulus exceeds the number of transfer records.
-forbid generations_too_few if
-  req_gen_modulus(n: m), transfer_records(n:), m <= n.
-
-# ---------------------------------------------------------------------------
-# Variants. A rule that a broken variant replaces is guarded by
-# faithful(rule: ...). A variant file states replaced(rule: ...) and gives its
-# own rule. With no variant file loaded every design rule is faithful.
-# ---------------------------------------------------------------------------
+relation altered(st: client, on: event).
+relation altered_opening(form: form, st: client, span: span).
 
 relation design_rule(id: symbol).
-design_rule(id: :match).        # the engine's test before it publishes a completion
-design_rule(id: :advance).      # a completion that is not published still retires its transfer
-design_rule(id: :timeout).      # a timeout abandons the transfer and keeps the block
-design_rule(id: :expiry).       # loan expiry ends the borrower
-design_rule(id: :skip).         # a request generation skips values that records still name
-design_rule(id: :quarantine).   # an abandoned transfer stays in its own record
-design_rule(id: :charge).       # which blocks count against the app's block quota
-design_rule(id: :outstanding).  # a transfer's block counts until it is back in the pool
-
+design_rule(id: :every_end).   # an end resets every device of the holder
+design_rule(id: :span).        # a reset takes the span back
+design_rule(id: :close).       # what a closing instruction tells the unit
 relation replaced(rule: design_rule).
-relation faithful(rule: design_rule).
-faithful(rule: r) if design_rule(id: r), not replaced(rule: r).
 
 # ---------------------------------------------------------------------------
-# Component states.
+# A client of the transaction unit: what it has of an operation.
 # ---------------------------------------------------------------------------
 
-# Process slot. A process slot whose generation would wrap is retired
-# (`exhausted`). It stays retired because the app level that could re-admit it
-# is not modeled.
-relation pstate(id: symbol).
-pstate(id: :live).
-pstate(id: :dead).
-pstate(id: :exhausted).
+relation client(id: symbol).
+client(id: :idle).             # nothing: quiet, and nothing to take
+client(id: :waiting).          # accepted, waiting for its turn
+client(id: :running).          # it has the turn, and the hardware works for it
+client(id: :replied).          # a reply is kept, and the hardware is quiet
+client(id: :failed).           # an error is kept, and the hardware is quiet
+client(id: :timed_out).        # Timeout is kept, and the hardware is not quiet
+client(id: :leaving).          # nothing is kept, and the hardware is not quiet
 
-# Logical request, the left column of the table of requests and transfers.
-# `reserved` exists only while the writer callback of an output request runs.
-# The two submitted states record the direction, which decides where the
-# block goes on completion. `double` and `misdelivered` are error states that
-# record a broken publication; no faithful rule produces them. `absent` is a
-# slot the case does not have.
-relation rstate(id: symbol).
-rstate(id: :absent).
-rstate(id: :free).
-rstate(id: :reserved).
-rstate(id: :submitted_in).
-rstate(id: :submitted_out).
-rstate(id: :completed).
-rstate(id: :timed_out).
-rstate(id: :canceled).
-rstate(id: :observed).
-rstate(id: :double).
-rstate(id: :misdelivered).
+relation event(id: symbol).
+event(id: :accept).            # the closing instruction of a start
+event(id: :turn).              # the unit gives the client the free turn
+event(id: :reply).             # the bus driver's one report: finished
+event(id: :fail).              # the bus driver's one report: an error, or aborted
+event(id: :expire).            # the timer's handler finds the time passed
+event(id: :take).              # the program has taken what was kept
+event(id: :reset).             # the client's holder has ended
 
-relation submitted(st: rstate).
-submitted(st: :submitted_in).
-submitted(st: :submitted_out).
+# The hardware can still act for the client. It then has the turn, so at most
+# one client of a unit is in one of these states.
+relation at_hardware(st: client).
+at_hardware(st: :running).
+at_hardware(st: :timed_out).
+at_hardware(st: :leaving).
 
-# Physical transfer, the right column of the table of requests and transfers.
-# `late` is a transfer that is both abandoned and done: its request went
-# first and its interrupt came afterward. The engine cannot see the
-# difference between `done` and `late`; it sees the done flag and the stored
-# identity. The model keeps them apart so that misdelivery can be stated.
-# The table's row Retired is not a state: the step that retires a transfer
-# also frees its record ("retires the transfer and frees the record").
-relation xstate(id: symbol).
-xstate(id: :absent).
-xstate(id: :free).
-xstate(id: :reserved).
-xstate(id: :active).
-xstate(id: :done).
-xstate(id: :abandoned).
-xstate(id: :late).
+relation kept(st: client).                   # an outcome waits to be taken
+kept(st: :replied).
+kept(st: :failed).
+kept(st: :timed_out).
 
-# Pool block, as the pool records it. `held` covers Writer and Sealed (a
-# reserved transfer holds the block) and `device` covers DeviceRx and
-# DeviceTx. The design's Ready is two states here, by who holds the block:
-# `ready` is the block of a completed input request and `queued` is a block
-# the receiving driver has filled and nobody has taken. The design's Borrowed
-# is `borrowed` (a loan of a request's block) and `lent` (a loan of a block
-# from the driver's receive queue).
-relation bstate(id: symbol).
-bstate(id: :absent).
-bstate(id: :free).
-bstate(id: :held).
-bstate(id: :device).
-bstate(id: :ready).
-bstate(id: :borrowed).
-bstate(id: :owned).
-bstate(id: :queued).
-bstate(id: :lent).
+relation unanswered(st: client).             # accepted, and no outcome yet
+unanswered(st: :waiting).
+unanswered(st: :running).
 
-# A request slot's value: its state, its generation and, for a completed input
-# request, the block that stays with it until it is observed. rb is -1 when
-# the request holds no block.
-relation rval(id: string, st: rstate, g: 0..3, rb: -1..1) lone per id.
-rval(id: "absent", st: :absent, g: 0, rb: -1).
-rval(id: cat(string(st), " g", string(g)), st:, g:, rb: -1) if
-  rstate(id: st), st != :absent, rgen(id: g).
-rval(id: cat("completed g", string(g), " b", string(b)), st: :completed, g:, rb: b) if
-  rgen(id: g), buffer(id: b).
+relation entry(st: client, on: event, to: client).
+relation step(st: client, on: event, to: client).
+step(st:, on:, to:) if entry(st:, on:, to:), not altered(st:, on:).
 
-# A transfer record's value: its state and, while it is in use, the immutable
-# identity of its submission (process generation, request slot, request
-# generation; the app levels and the process slot are not modeled) and its
-# block.
-relation xval(id: string, st: xstate, pg: 0..3, rs: 0..1, rg: 0..3, b: 0..1) lone per id.
-xval(id: "absent", st: :absent, pg: 0, rs: 0, rg: 0, b: 0).
-xval(id: "free", st: :free, pg: 0, rs: 0, rg: 0, b: 0).
-xval(id: cat(string(st), " p", string(pg), " s", string(rs), " g", string(rg), " b", string(b)),
-     st:, pg:, rs:, rg:, b:) if
-  in_use(st:), pgen(id: pg), request_slot(id: rs), rgen(id: rg), buffer(id: b).
+entry(st: :idle, on: :accept, to: :waiting).
+entry(st: :waiting, on: :turn, to: :running).
+entry(st: :running, on: :reply, to: :replied).
+entry(st: :running, on: :fail, to: :failed).
 
-relation in_use(st: xstate).                 # the record holds a submission
-in_use(st: :reserved).
-in_use(st: :active).
-in_use(st: :done).
-in_use(st: :abandoned).
-in_use(st: :late).
+# The time runs from acceptance, the wait for the turn included. An operation
+# timed out while it waited never starts.
+entry(st: :waiting, on: :expire, to: :failed).
+entry(st: :running, on: :expire, to: :timed_out).
 
-# The pool's record of both blocks.
-relation bval(id: string, b0: bstate, b1: bstate) lone per id.
-bval(id: cat(string(b0), ",", string(b1)), b0:, b1:) if bstate(id: b0), bstate(id: b1).
+# The report behind an outcome only makes the client quiet: a reply that comes
+# after its timeout is dropped.
+relation report(on: event).
+report(on: :reply).
+report(on: :fail).
+entry(st: :timed_out, on:, to: :failed) if report(on:).
+entry(st: :leaving, on:, to: :idle) if report(on:).
 
-# ---------------------------------------------------------------------------
-# Lookup tables over the component values. They state no design rule; they
-# let a transition name "request slot i", "the same record in another state"
-# or "block b" without one copy of the rule per position.
-# ---------------------------------------------------------------------------
+entry(st: :replied, on: :take, to: :idle).
+entry(st: :failed, on: :take, to: :idle).
+entry(st: :timed_out, on: :take, to: :leaving).
 
-# Request slot i has the value sel and the other slot has oth.
-relation rpick(i: 0..1, r0: rval, r1: rval, sel: rval, oth: rval).
-rpick(i: 0, r0: a, r1: b, sel: a, oth: b) if request_slot(id: 0), rval(id: a), rval(id: b).
-rpick(i: 1, r0: a, r1: b, sel: b, oth: a) if request_slot(id: 1), rval(id: a), rval(id: b).
+# A reset discards the outcome and leaves of an operation at the hardware what
+# a taken timeout leaves, so no state says that a reset is at work, and a
+# second reset changes nothing.
+entry(st:, on: :reset, to: :leaving) if at_hardware(st:).
+entry(st:, on: :reset, to: :idle) if
+  client(id: st), not at_hardware(st:), not kept(st:).
+entry(st:, on: :reset, to: :idle) if
+  kept(st:), not at_hardware(st:).
 
-# The same request, generation unchanged, in another state and with no block.
-relation rmove(from: rval, was: rstate, to: rval, now: rstate).
-rmove(from:, was:, to:, now:) if
-  rval(id: from, st: was, g:), was != :absent,
-  rval(id: to, st: now, g:, rb: -1), now != :absent.
+# Every other pair, and why the client then stays as it is.
+relation reason(id: symbol).
+reason(id: :busy).             # the start was refused before it could be accepted
+reason(id: :empty).            # there is nothing to take
+reason(id: :too_late).         # an expiry that finds no operation unanswered
+reason(id: :not_its_turn).     # the turn goes to waiting clients, a report to its holder
 
-# The same transfer record, identity and block unchanged, in another state.
-relation xmove(from: xval, to: xval, now: xstate).
-xmove(from:, to:, now:) if
-  xval(id: from, st:, pg:, rs:, rg:, b:), in_use(st:),
-  in_use(st: now), xval(id: to, st: now, pg:, rs:, rg:, b:).
+relation stays(st: client, on: event, why: reason).
+stays(st:, on: :accept, why: :busy) if client(id: st), st != :idle.
+stays(st:, on: :take, why: :empty) if client(id: st), not kept(st:).
+stays(st:, on: :expire, why: :too_late) if client(id: st), not unanswered(st:).
+stays(st:, on: :turn, why: :not_its_turn) if client(id: st), st != :waiting.
+stays(st:, on:, why: :not_its_turn) if
+  client(id: st), report(on:), not at_hardware(st:).
 
-# The pool records block b as o.
-relation bown(bf: bval, b: 0..1, o: bstate).
-bown(bf:, b: 0, o:) if bval(id: bf, b0: o).
-bown(bf:, b: 1, o:) if bval(id: bf, b1: o).
+# What the unit asks of the bus driver: a start with the turn, and an abort
+# when it lets go of a running operation that has not reported.
+relation request(id: symbol).
+request(id: :start).
+request(id: :abort).
+relation asks(st: client, on: event, what: request).
+asks(st:, on: :turn, what: :start) if step(st:, on: :turn).
+asks(st: :running, on:, what: :abort) if step(st: :running, on:), not report(on:).
 
-# Block b changes from `was` to `now`; the other block keeps its state.
-relation bset(from: bval, b: 0..1, was: bstate, to: bval, now: bstate).
-bset(from:, b: 0, was:, to:, now:) if
-  buffer(id: 0), bval(id: from, b0: was, b1: k), bstate(id: now), bval(id: to, b0: now, b1: k).
-bset(from:, b: 1, was:, to:, now:) if
-  buffer(id: 1), bval(id: from, b0: k, b1: was), bstate(id: now), bval(id: to, b0: k, b1: now).
+# When the device signals: an outcome is there, or the hardware has become
+# quiet. The program's own takes and starts signal nothing, and neither does a
+# reset, since the next holder's watch owes an attempt when it is installed.
+relation signals(st: client, on: event).
+signals(st:, on:) if
+  step(st:, on:, to:), kept(st: to), not kept(st:).
+signals(st:, on:) if
+  step(st:, on:), at_hardware(st:), report(on:).
 
 # ---------------------------------------------------------------------------
-# Request generations. "A request generation advances when its slot is
-# released. It ... wraps ... When it advances it skips every value still named
-# by an outstanding transfer record of that slot".
+# The span: storage of the device's own, lent for one callback.
 # ---------------------------------------------------------------------------
 
-relation gname(id: -1..3).                   # a generation a record names, or -1 for none
-gname(id: -1).
-gname(id: g) if rgen(id: g).
+relation span(id: symbol).
+span(id: :back).               # the driver's
+span(id: :room).               # lent to a fill, whose callback builds a start
+span(id: :bytes).              # lent to a take, whose callback reads a reply
 
-# The generation that record x names for request slot i, or -1.
-relation xnamed(x: xval, i: 0..1, g: -1..3).
-xnamed(x:, i:, g: rg) if xval(id: x, st:, rs: i, rg:), in_use(st:).
-xnamed(x:, i:, g: -1) if xval(id: x, st:, rs:), in_use(st:), position(id: i), rs != i.
-xnamed(x:, i:, g: -1) if xval(id: x, st:), not in_use(st:), position(id: i).
+relation form(id: symbol).
+form(id: :fill).
+form(id: :take).
 
-relation either(c: 0..3, a: -1..3, b: -1..3).   # c is one of the two named values
-either(c: a, a:, b:) if rgen(id: a), gname(id: b).
-either(c: b, a:, b:) if gname(id: a), rgen(id: b).
+# What an opening answers. Only `lends` opens a scope; an error that is kept
+# needs no callback, so the opening takes it.
+relation answer(id: symbol).
+answer(id: :lends).
+answer(id: :error).
+answer(id: :busy).
+answer(id: :empty).
 
-# The generation after g when the two transfer records name a and b: the
-# first of g+1, g+2, g+3 (modulo the modulus) that neither names.
-relation gstep(g: 0..3, a: -1..3, b: -1..3, h: 0..3).
-gstep(g:, a:, b:, h:) if
-  faithful(rule: :skip),
-  rgen(id: g), gname(id: a), gname(id: b), req_gen_modulus(n: m),
-  h = (g + 1) mod m, h != a, h != b.
-gstep(g:, a:, b:, h:) if
-  faithful(rule: :skip),
-  rgen(id: g), req_gen_modulus(n: m),
-  either(c: c1, a:, b:), c1 = (g + 1) mod m,
-  h = (g + 2) mod m, h != a, h != b.
-gstep(g:, a:, b:, h:) if
-  faithful(rule: :skip),
-  rgen(id: g), req_gen_modulus(n: m),
-  either(c: c1, a:, b:), c1 = (g + 1) mod m,
-  either(c: c2, a:, b:), c2 = (g + 2) mod m,
-  h = (g + 3) mod m, h != a, h != b.
+relation opening(form: form, st: client, span: span, answer: answer).
+relation opens(form: form, st: client, span: span, answer: answer).
+opens(form:, st:, span:, answer:) if
+  opening(form:, st:, span:, answer:), not altered_opening(form:, st:, span:).
 
-# ---------------------------------------------------------------------------
-# The block quota. Owned blocks have a quota per app. "A block that a request
-# holds counts against the app's quota from the moment it is taken until it is
-# back in the pool: through the writer callback and the transfer for output,
-# through the transfer and the observation for input, and through the
-# abandoned state if the request goes away."
-#
-# The engine's count, which the guards of begin and take use, has two parts.
-# By pool state: a writer's block, a completed input block, a block on loan
-# from its request, an owned block. By transfer record: the block of every
-# transfer the hardware has seen and the engine has not retired, whether its
-# request still waits for it or has gone.
-# ---------------------------------------------------------------------------
+opening(form: :fill, st: :idle, span: :back, answer: :lends).
+opening(form: :fill, st:, span:, answer: :busy) if
+  client(id: st), span(id: span), st != :idle.
+opening(form: :fill, st: :idle, span:, answer: :busy) if span(id: span), span != :back.
+opening(form: :take, st: :replied, span: :back, answer: :lends).
+opening(form: :take, st:, span: :back, answer: :error) if kept(st:), st != :replied.
+opening(form: :take, st:, span: :back, answer: :empty) if client(id: st), not kept(st:).
+opening(form: :take, st:, span:, answer: :busy) if
+  client(id: st), span(id: span), span != :back.
 
-relation app_holds(o: bstate).               # pool states of a block the app holds
-app_holds(o: :held).
-app_holds(o: :ready).
-app_holds(o: :borrowed).
-app_holds(o: :owned).
+relation lent_by(form: form, span: span).
+lent_by(form: :fill, span: :room).
+lent_by(form: :take, span: :bytes).
 
-relation charged(o: bstate).                 # pool states the engine counts
-charged(o:) if faithful(rule: :charge), app_holds(o:).
-
-relation bcharge(bf: bval, n: 0..2).         # blocks the engine counts, by pool state
-bcharge(bf:, n:) if bval(id: bf), n = count { bown(bf:, o:), charged(o:) }.
-
-# A transfer's block is the device's in the pool's record from the moment the
-# transfer is submitted until the step that retires it, and it is not back in
-# the pool before that step: also not when the request has timed out, was
-# canceled or lost its process (`abandoned`), and not when the interrupt has
-# then come and the engine has yet to process it (`late`). The block of a
-# `reserved` transfer is `held` and is counted by pool state.
-relation off_pool(st: xstate).
-off_pool(st: :active).
-off_pool(st: :done).
-off_pool(st: :abandoned).
-off_pool(st: :late).
-
-relation xcharged(st: xstate).               # transfer states the engine counts
-xcharged(st:) if faithful(rule: :outstanding), off_pool(st:).
-
-# The charge is the app's and is read from the record alone. The record stores
-# the identity of its submission, and that identity names the app; with one
-# app every record in use is the app's. No request slot and no process state
-# enters, so the charge outlives the release of the slot and the end of the
-# process.
-relation xcharge(x: xval, n: 0..1).
-xcharge(x:, n: 1) if xval(id: x, st:), xcharged(st:).
-xcharge(x:, n: 0) if xval(id: x, st:), not xcharged(st:).
-
-# The ledger: what the pool's own record says the app has, with no reference
-# to a request, a transfer record or the engine's count above. A block that
-# is not in the pool was taken for the app unless it is in the driver's
-# receive queue or on loan from it. `device` is the app's here because the
-# model has no block that a receiving driver is still filling: every
-# `device` block was taken by a submission of the app. The invariant
-# over_quota uses this count, so an error in the engine's count shows.
-relation taken(o: bstate).                   # out of the pool on the app's behalf
-taken(o: :held).
-taken(o: :device).
-taken(o: :ready).
-taken(o: :borrowed).
-taken(o: :owned).
-
-relation ledger(bf: bval, n: 0..2).          # blocks taken for the app and not returned
-ledger(bf:, n:) if bval(id: bf), n = count { bown(bf:, o:), taken(o:) }.
-
-# Blocks that count against the receive queue depth: filled and not taken,
-# or taken and not yet returned.
-relation in_queue(o: bstate).
-in_queue(o: :queued).
-in_queue(o: :lent).
-
-relation rxload(bf: bval, n: 0..2).
-rxload(bf:, n:) if bval(id: bf), n = count { bown(bf:, o:), in_queue(o:) }.
+# What the closing instruction tells the unit.
+relation closes(span: span, tells: event).
+closes(span: :room, tells: :accept).
+closes(span: :bytes, tells: :take) if not replaced(rule: :close).
 
 # ---------------------------------------------------------------------------
-# The state.
-#   p, pg    process slot: state and generation
-#   r0, r1   request slots (rval)
-#   x0, x1   transfer records (xval)
-#   bf       the pool's record of the blocks (bval)
-#   lb       the block the process views through a loan, or -1 for no loan
+# The holder, and the three together.
 # ---------------------------------------------------------------------------
 
-relation reach(p: pstate, pg: 0..3, r0: rval, r1: rval, x0: xval, x1: xval, bf: bval, lb: -1..1).
+relation holder(id: symbol).
+holder(id: :runs).
+holder(id: :owes).             # ended, and the device's reset not started
+holder(id: :gone).             # ended, and the reset started and forgotten
 
-relation rinit(i: 0..1, r: rval).
-rinit(i:, r:) if request_slot(id: i), rval(id: r, st: :free, g: 0).
-rinit(i:, r:) if position(id: i), not request_slot(id: i), rval(id: r, st: :absent).
+relation reach(st: client, span: span, holder: holder).
+reach(st: :idle, span: :back, holder: :runs).
 
-relation xinit(i: 0..1, x: xval).
-xinit(i: 0, x:) if xval(id: x, st: :free).
-xinit(i: 1, x:) if transfer_records(n: 2), xval(id: x, st: :free).
-xinit(i: 1, x:) if transfer_records(n: 1), xval(id: x, st: :absent).
+# The hardware, the turn and the timer act whatever the holder does.
+relation outside(on: event).
+outside(on: :turn).
+outside(on: :expire).
+outside(on:) if report(on:).
+reach(st: to, span:, holder:) if
+  reach(st:, span:, holder:), outside(on:), step(st:, on:, to:).
 
-relation binit(b: 0..1, o: bstate).
-binit(b:, o: :free) if buffer(id: b).
-binit(b:, o: :absent) if position(id: b), not buffer(id: b).
+# A program opens, and closes what is open.
+reach(st:, span: lent, holder: :runs) if
+  reach(st:, span:, holder: :runs),
+  opens(form:, st:, span:, answer: :lends), lent_by(form:, span: lent).
+reach(st: to, span:, holder: :runs) if
+  reach(st:, span:, holder: :runs),
+  opens(form: :take, st:, span:, answer: :error), step(st:, on: :take, to:).
+reach(st: to, span: :back, holder: :runs) if
+  reach(st:, span:, holder: :runs), closes(span:, tells: on), step(st:, on:, to:).
+# A fill whose callback returned an error closes with nothing sent, and the
+# unit is told nothing.
+reach(st:, span: :back, holder: :runs) if
+  reach(st:, span: :room, holder: :runs).
 
-# Initial state: a live process of generation 0, everything free.
-reach(p: :live, pg: 0, r0:, r1:, x0: min(xi, xj), x1: max(xi, xj), bf:, lb: -1) if
-  rinit(i: 0, r: r0), rinit(i: 1, r: r1), xinit(i: 0, x: xi), xinit(i: 1, x: xj),
-  binit(b: 0, o: o0), binit(b: 1, o: o1), bval(id: bf, b0: o0, b1: o1).
+# A holder ends at any point, and no driver is told. Its device's reset is
+# then owed, scope open or not, and started by the engine, or by the host in
+# the place of an engine that it has given up.
+reach(st:, span:, holder: :owes) if reach(st:, span:, holder: :runs).
+relation resets(span: span).
+resets(span:) if span(id: span), not replaced(rule: :every_end).
+reach(st: to, span: left, holder: :gone) if
+  reach(st:, span:, holder: :owes), resets(span:),
+  step(st:, on: :reset, to:), after_reset(span:, left:).
 
-# Transfer records are interchangeable and nothing refers to one by its
-# position. A state lists the two values in order (x0 <= x1 as strings), so
-# exchanging the records gives the same state. `xsel` names either one xa,
-# "the record" of a transition or a constraint, and the other xb. A
-# transition writes the pair back in order with min and max.
-relation xsel(x0: xval, x1: xval, xa: xval, xb: xval).
-xsel(x0:, x1:, xa: x0, xb: x1) if xval(id: x0), xval(id: x1), x0 <= x1.
-xsel(x0:, x1:, xa: x1, xb: x0) if xval(id: x0), xval(id: x1), x0 < x1.
+relation after_reset(span: span, left: span).
+after_reset(span:, left: :back) if span(id: span), not replaced(rule: :span).
 
-# ---------------------------------------------------------------------------
-# Transitions of the process: submitting.
-# ---------------------------------------------------------------------------
-
-# How a submission begins. "The reserved state lasts only while the writer
-# callback of Tx.send runs: the slot, the record and the block are taken
-# before the callback ... An input request is reserved and submitted in one
-# step."
-relation begins(req: rstate, xfer: xstate, blk: bstate).
-begins(req: :reserved, xfer: :reserved, blk: :held).
-begins(req: :submitted_in, xfer: :active, blk: :device).
-
-# begin. The request slot, the transfer record and the block are taken
-# together, and the block is charged to the app's quota. When the slot, the
-# record, the quota or a free block is missing no rule applies: the submission
-# "takes nothing and returns Busy". The record stores the identity of the
-# submission. xa is free, so xb is the only record that can hold a charged
-# block.
-reach(p: :live, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf: nf, lb:) if
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  xsel(x0:, x1:, xa:, xb:),
-  xval(id: xa, st: :free),
-  rpick(i:, r0:, r1:, sel: r, oth:), rval(id: r, st: :free, g:),
-  bcharge(bf:, n: c), xcharge(x: xb, n: c1), block_quota(n: q), c + c1 < q,
-  begins(req:, xfer:, blk:),
-  bset(from: bf, b:, was: :free, to: nf, now: blk),
-  rval(id: nr, st: req, g:, rb: -1), rpick(i:, r0: n0, r1: n1, sel: nr, oth:),
-  xval(id: nx, st: xfer, pg:, rs: i, rg: g, b:).
-
-# start. The writer callback returns Ok, the block is sealed and "the transfer
-# is submitted when it returns".
-reach(p: :live, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf: nf, lb:) if
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  xsel(x0:, x1:, xa:, xb:),
-  xval(id: xa, st: :reserved, rs: i, b:), xmove(from: xa, to: nx, now: :active),
-  rpick(i:, r0:, r1:, sel: r, oth:), rmove(from: r, was: :reserved, to: nr, now: :submitted_out),
-  rpick(i:, r0: n0, r1: n1, sel: nr, oth:),
-  bset(from: bf, b:, was: :held, to: nf, now: :device).
-
-# unreserve. The writer callback returns Err, the block goes back to the pool
-# and nothing was handed to the hardware. The record is free and the slot is
-# released, so its generation advances.
-reach(p: :live, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf: nf, lb:) if
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  xsel(x0:, x1:, xa:, xb:),
-  xval(id: xa, st: :reserved, rs: i, b:), xval(id: nx, st: :free),
-  rpick(i:, r0:, r1:, sel: r, oth:), rval(id: r, st: :reserved, g:),
-  xnamed(x: xb, i:, g: other), gstep(g:, a: -1, b: other, h:),
-  rval(id: nr, st: :free, g: h, rb: -1), rpick(i:, r0: n0, r1: n1, sel: nr, oth:),
-  bset(from: bf, b:, was: :held, to: nf, now: :free).
-
-# ---------------------------------------------------------------------------
-# Transitions of the hardware and the driver.
-# ---------------------------------------------------------------------------
-
-# interrupt. The handler writes the status into the transfer record and sets
-# its done flag. It looks at no request and no process, so it can come after a
-# timeout, after the process has ended or restarted and after the request slot
-# has been reused. A reset during a transfer (the driver marks the transfer
-# done) is the same transition.
-relation interrupt(st: xstate, to: xstate).
-interrupt(st: :active, to: :done).
-interrupt(st: :abandoned, to: :late).
-
-reach(p:, pg:, r0:, r1:, x0: min(nx, xb), x1: max(nx, xb), bf:, lb:) if
-  reach(p:, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  xsel(x0:, x1:, xa:, xb:),
-  xval(id: xa, st:), interrupt(st:, to:), xmove(from: xa, to: nx, now: to).
-
-# quiet. An abandoned transfer is retired "when the driver has canceled it and
-# confirms that the hardware is quiet". The record is free and only now does
-# the block return to the pool. "That confirmation is the driver's promise
-# that no later interrupt will write to the record": no interrupt transition
-# exists for a free record.
-reach(p:, pg:, r0:, r1:, x0: min(nx, xb), x1: max(nx, xb), bf: nf, lb:) if
-  reach(p:, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  xsel(x0:, x1:, xa:, xb:),
-  xval(id: xa, st: :abandoned, b:), xval(id: nx, st: :free),
-  bset(from: bf, b:, was: :device, to: nf, now: :free).
-
-# fill. "Blocks that a receiving driver has filled and that nobody has taken
-# yet belong to the driver, up to the queue depth in the board manifest." The
-# driver needs no process for it.
-reach(p:, pg:, r0:, r1:, x0:, x1:, bf: nf, lb:) if
-  reach(p:, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  rxload(bf:, n:), rx_queue_depth(n: d), n < d,
-  bset(from: bf, was: :free, to: nf, now: :queued).
-
-# ---------------------------------------------------------------------------
-# Transitions of the engine: completions, timeouts, cancellation.
-# ---------------------------------------------------------------------------
-
-relation pending(st: xstate).                # the done flag is set, not yet processed
-pending(st: :done).
-pending(st: :late).
-
-# The engine's test. "It publishes a result only if three things hold
-# together: the identity in the record equals the current identity of the
-# request slot, the request is still submitted, and its process is alive." A
-# request slot records the process that holds it; with one process slot, the
-# holder of a submitted request is the live process in its current generation.
-relation matched(p: pstate, pg: 0..3, r: rval, x: xval).
-matched(p: :live, pg:, r:, x:) if
-  faithful(rule: :match),
-  xval(id: x, st:, pg:, rg: g), pending(st:), rval(id: r, st: rs, g:), submitted(st: rs).
-
-# What a publication does to the request it reaches, given the state the
-# request was in and whether the transfer still belonged to it, and where the
-# block goes. Only the first two rows are correct publications. The last table
-# row: "The buffer returns to the pool or, for completed input, stays with the
-# request until it is observed."
-relation outcome(req: rstate, xfer: xstate, res: rstate, blk: bstate).
-outcome(req: :submitted_out, xfer: :done, res: :completed, blk: :free).
-outcome(req: :submitted_in, xfer: :done, res: :completed, blk: :ready).
-outcome(req:, xfer: :late, res: :misdelivered, blk: :free) if submitted(st: req).
-outcome(req:, xfer:, res: :double, blk: :free) if had_result(st: req), pending(st: xfer).
-outcome(req:, xfer:, res: :misdelivered, blk: :free) if no_request(st: req), pending(st: xfer).
-
-relation has_result(st: rstate).             # one result is published and unread
-has_result(st: :completed).
-has_result(st: :timed_out).
-has_result(st: :canceled).
-
-relation had_result(st: rstate).             # a result was published
-had_result(st:) if has_result(st:).
-had_result(st: :observed).
-had_result(st: :double).
-
-relation no_request(st: rstate).             # nothing is waiting for a result
-no_request(st: :free).
-no_request(st: :reserved).
-no_request(st: :misdelivered).
-
-# The block a request holds after a publication: the transfer's block if it
-# became ready, none otherwise.
-relation keeps(blk: bstate, b: 0..1, rb: -1..1).
-keeps(blk: :ready, b:, rb: b) if buffer(id: b).
-keeps(blk: :free, b:, rb: -1) if buffer(id: b).
-
-# complete. "The engine processes a done transfer in one step." The test
-# holds, so the step publishes the result; the first transition
-# out of submitted publishes the single result. "In every case it then retires
-# the transfer and frees the record."
-reach(p:, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf: nf, lb:) if
-  reach(p:, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  xsel(x0:, x1:, xa:, xb:),
-  xval(id: xa, st: xs, rs: i, b:), pending(st: xs),
-  rpick(i:, r0:, r1:, sel: r, oth:), matched(p:, pg:, r:, x: xa),
-  rval(id: r, st: was, g:), outcome(req: was, xfer: xs, res:, blk:),
-  keeps(blk:, b:, rb:), rval(id: nr, st: res, g:, rb:),
-  rpick(i:, r0: n0, r1: n1, sel: nr, oth:),
-  xval(id: nx, st: :free),
-  bset(from: bf, b:, was: :device, to: nf, now: blk).
-
-# advance. The test fails, so nothing is published ("a completion that arrives
-# second only advances the transfer"). The step still retires the transfer and
-# frees the record, and the block returns to the pool. This is also how an
-# abandoned transfer is retired "when its completion interrupt arrives".
-reach(p:, pg:, r0:, r1:, x0: min(nx, xb), x1: max(nx, xb), bf: nf, lb:) if
-  faithful(rule: :advance),
-  reach(p:, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  xsel(x0:, x1:, xa:, xb:),
-  xval(id: xa, st:, rs: i, b:), pending(st:),
-  rpick(i:, r0:, r1:, sel: r), not matched(p:, pg:, r:, x: xa),
-  xval(id: nx, st: :free),
-  bset(from: bf, b:, was: :device, to: nf, now: :free).
-
-# The request lets go of its transfer. Table row "abandoned: the request is
-# gone and the hardware is not yet known to be quiet".
-relation unlink(st: xstate, to: xstate).
-unlink(st: :active, to: :abandoned).
-unlink(st: :done, to: :late).
-
-# timeout. It publishes the single result if the request is still submitted.
-# The transfer is not touched beyond becoming abandoned, and the block stays
-# with it.
-reach(p: :live, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf:, lb:) if
-  faithful(rule: :timeout),
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  xsel(x0:, x1:, xa:, xb:),
-  xval(id: xa, st:, rs: i), unlink(st:, to:), xmove(from: xa, to: nx, now: to),
-  rpick(i:, r0:, r1:, sel: r, oth:), rmove(from: r, was:, to: nr, now: :timed_out),
-  submitted(st: was),
-  rpick(i:, r0: n0, r1: n1, sel: nr, oth:).
-
-# cancel. As timeout, with the result `canceled`.
-reach(p: :live, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf:, lb:) if
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  xsel(x0:, x1:, xa:, xb:),
-  xval(id: xa, st:, rs: i), unlink(st:, to:), xmove(from: xa, to: nx, now: to),
-  rpick(i:, r0:, r1:, sel: r, oth:), rmove(from: r, was:, to: nr, now: :canceled),
-  submitted(st: was),
-  rpick(i:, r0: n0, r1: n1, sel: nr, oth:).
-
-# ---------------------------------------------------------------------------
-# Transitions of the process: reading results and releasing slots.
-# ---------------------------------------------------------------------------
-
-# observe a result that carries no block. Table row "Observed: the process
-# has read the status".
-reach(p: :live, pg:, r0: n0, r1: n1, x0:, x1:, bf:, lb:) if
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  rpick(i:, r0:, r1:, sel: r, oth:), rval(id: r, st:, rb: -1), has_result(st:),
-  rmove(from: r, to: nr, now: :observed),
-  rpick(i:, r0: n0, r1: n1, sel: nr, oth:).
-
-# observe a completed input request. "Observing is a scoped call that lends
-# the block and returns it to the pool afterward." It opens a loan, so it
-# needs one of the loans the manifest grants.
-reach(p: :live, pg:, r0: n0, r1: n1, x0:, x1:, bf: nf, lb: b) if
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb: -1), loan_quota(n: 1),
-  rpick(i:, r0:, r1:, sel: r, oth:), rval(id: r, st: :completed, rb: b), b >= 0,
-  rmove(from: r, to: nr, now: :observed),
-  rpick(i:, r0: n0, r1: n1, sel: nr, oth:),
-  bset(from: bf, b:, was: :ready, to: nf, now: :borrowed).
-
-# release. Table row "Slot reusable". The generation advances and skips every
-# value that an outstanding transfer record of the slot still names.
-reach(p: :live, pg:, r0: n0, r1: n1, x0:, x1:, bf:, lb:) if
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  rpick(i:, r0:, r1:, sel: r, oth:), rval(id: r, st: :observed, g:),
-  xnamed(x: x0, i:, g: a), xnamed(x: x1, i:, g: b), gstep(g:, a:, b:, h:),
-  rval(id: nr, st: :free, g: h, rb: -1), rpick(i:, r0: n0, r1: n1, sel: nr, oth:).
-
-# ---------------------------------------------------------------------------
-# Transitions of the process: owned blocks and loans.
-# ---------------------------------------------------------------------------
-
-# take a block. Owned blocks have a quota per
-# app. A sealed block can be Owned by a process.
-reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf: nf, lb:) if
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  bcharge(bf:, n: c), xcharge(x: x0, n: c0), xcharge(x: x1, n: c1),
-  block_quota(n: q), c + c0 + c1 < q,
-  bset(from: bf, was: :free, to: nf, now: :owned).
-
-# drop a block: the explicit release of a slotted resource.
-reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf: nf, lb:) if
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
-  bset(from: bf, was: :owned, to: nf, now: :free).
-
-# take a received block. 19: `Rx.take` hands the next frame of the driver's
-# receive queue to a callback as a loan.
-reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf: nf, lb: b) if
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb: -1), loan_quota(n: 1),
-  bset(from: bf, b:, was: :queued, to: nf, now: :lent).
-
-relation on_loan(o: bstate).
-on_loan(o: :borrowed).
-on_loan(o: :lent).
-
-# return. Returning through the marked frame releases the resource. Borrowed
-# -> Free. After a return a passed deadline has nothing to act on ("If the
-# callback has already returned the loan by then, nothing happens").
-reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf: nf, lb: -1) if
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:), lb >= 0,
-  bset(from: bf, b: lb, was:, to: nf, now: :free), on_loan(o: was).
-
-# ---------------------------------------------------------------------------
-# The process ends, and restarts.
-# ---------------------------------------------------------------------------
-
-# A process can end in every state in which it is live: by returning or by a
-# fault. While a loan is open the engine can also end it for a passed
-# deadline, by a tranche of the mandatory queue: a paused borrower where it
-# stands, and a running one once its run has returned at the next stop poll,
-# its own or the engine's, and the next entry has observed the clock. Until
-# then the borrower is an ordinary live process.
-relation may_end(lb: -1..1, why: symbol).
-may_end(lb: -1, why: :exit_or_fault).
-may_end(lb:, why: :exit_or_fault) if buffer(id: lb).
-may_end(lb:, why: :loan_expired) if faithful(rule: :expiry), buffer(id: lb).
-
-# The process slot afterward. The engine advances the generation. Process
-# generations do not wrap; "a process slot whose generation would wrap is
-# retired".
-relation pnext(pg: 0..3, p: pstate, to: 0..3).
-pnext(pg:, p: :dead, to: pg + 1) if pgen(id: pg), proc_gen_max(n: m), pg < m.
-pnext(pg:, p: :exhausted, to: pg) if proc_gen_max(n: pg).
-
-# Its transfers are handed to quarantine: each stays in its own record, as
-# abandoned. "A process that ends in the reserved state frees the record and
-# the block at once, because the hardware never saw them."
-relation xend(from: xval, to: xval).
-xend(from:, to:) if xval(id: from, st: :reserved), xval(id: to, st: :free).
-xend(from:, to:) if xval(id: from, st:), unlink(st:, to: us), xmove(from:, to:, now: us).
-xend(from:, to: from) if xval(id: from, st:), no_request_side(st:).
-
-relation no_request_side(st: xstate).        # states a process end leaves alone
-no_request_side(st: :absent).
-no_request_side(st: :free).
-no_request_side(st: :abandoned).
-no_request_side(st: :late).
-
-# Its requests are canceled and their slots released. The request table is the
-# app's, so a slot keeps its generation across a restart: a free slot is
-# untouched, and a slot the process held advances past every value that the
-# records still name once the process has gone.
-relation rend(from: rval, a: -1..3, b: -1..3, to: rval).
-rend(from:, a:, b:, to: from) if rval(id: from, st: :absent), gname(id: a), gname(id: b).
-rend(from:, a:, b:, to: from) if rval(id: from, st: :free), gname(id: a), gname(id: b).
-rend(from:, a:, b:, to:) if
-  rval(id: from, st:, g:), st != :absent, st != :free,
-  gstep(g:, a:, b:, h:), rval(id: to, st: :free, g: h, rb: -1).
-
-# Its blocks are returned: the block of a reserved transfer, a completed
-# input block it had not observed ("it returns to the pool if the process
-# ends first"), its loan and its owned blocks. A block the hardware owns
-# stays where it is, and so does a block in the driver's receive queue.
-relation bafter(o: bstate, to: bstate).
-bafter(o: :absent, to: :absent).
-bafter(o: :free, to: :free).
-bafter(o: :held, to: :free).
-bafter(o: :device, to: :device).
-bafter(o: :ready, to: :free).
-bafter(o: :borrowed, to: :free).
-bafter(o: :owned, to: :free).
-bafter(o: :queued, to: :queued).
-bafter(o: :lent, to: :free).
-
-relation bend(from: bval, to: bval).
-bend(from:, to:) if
-  bval(id: from, b0: a, b1: b), bafter(o: a, to: na), bafter(o: b, to: nb),
-  bval(id: to, b0: na, b1: nb).
-
-# end. All of it in one step.
-reach(p: np, pg: ng, r0: n0, r1: n1, x0: min(nx0, nx1), x1: max(nx0, nx1), bf: nf, lb: -1) if
-  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:), may_end(lb:),
-  pnext(pg:, p: np, to: ng),
-  xend(from: x0, to: nx0), xend(from: x1, to: nx1),
-  xnamed(x: nx0, i: 0, g: a0), xnamed(x: nx1, i: 0, g: b0), rend(from: r0, a: a0, b: b0, to: n0),
-  xnamed(x: nx0, i: 1, g: a1), xnamed(x: nx1, i: 1, g: b1), rend(from: r1, a: a1, b: b1, to: n1),
-  bend(from: bf, to: nf).
-
-# restart. A restarted process begins with no inherited handle. The generation
-# advanced when the process ended.
-reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:) if
-  reach(p: :dead, pg:, r0:, r1:, x0:, x1:, bf:, lb:).
+# A slot is started again once its resets are started, quiet or not.
+reach(st:, span:, holder: :runs) if reach(st:, span:, holder: :gone).
 
 # ---------------------------------------------------------------------------
 # Invariants.
 # ---------------------------------------------------------------------------
 
-# No double delivery. One result is published per request.
-forbid double_delivery if
-  reach(r0:, r1:), rpick(r0:, r1:, sel: r), rval(id: r, st: :double).
+# Every event finds one answer in every state.
+relation told(st: client, on: event).
+told(st:, on:) if step(st:, on:).
+told(st:, on:) if stays(st:, on:).
+relation answered(form: form, st: client, span: span).
+answered(form:, st:, span:) if opens(form:, st:, span:).
+forbid unstated if client(id: st), event(id: on), not told(st:, on:).
+forbid unstated if
+  form(id: form), client(id: st), span(id: span), not answered(form:, st:, span:).
+forbid stated_twice if step(st:, on:, to: a), step(st:, on:, to: b), a < b.
+forbid stated_twice if step(st:, on:), stays(st:, on:).
+forbid stated_twice if
+  opens(form:, st:, span:, answer: a), opens(form:, st:, span:, answer: b), a < b.
 
-# No misdelivery. No completion is applied to a different submission.
-forbid misdelivery if
-  reach(r0:, r1:), rpick(r0:, r1:, sel: r), rval(id: r, st: :misdelivered).
+# Old work never changes new storage or another device's operation: only the
+# hardware's report frees the turn. The hardware works only for the client
+# that was given it, or nothing would report.
+forbid freed_at_work if
+  step(st:, on:, to:), at_hardware(st:), not at_hardware(st: to), not report(on:).
+forbid at_work_unturned if
+  step(st:, on:, to:), not at_hardware(st:), at_hardware(st: to), on != :turn.
 
-# Unique identity. "An identity is therefore unique among everything in the
-# engine and the drivers that can still refer to it." A request that is
-# reserved or submitted is a new submission; its own record is reserved,
-# active or done. No record that a request has let go of stores the same
-# process generation, slot and request generation.
-relation waiting(st: rstate).
-waiting(st: :reserved).
-waiting(st:) if submitted(st:).
+relation finished(st: client, on: event).    # the hardware did what was asked
+finished(st: :running, on: :reply).
 
-forbid identity_not_unique if
-  reach(pg:, r0:, r1:, x0:, x1:), xsel(x0:, x1:, xa:),
-  xval(id: xa, st: xs, pg:, rs: i, rg: g), unlink(to: xs),
-  rpick(i:, r0:, r1:, sel: r), rval(id: r, st:, g:), waiting(st:).
+# Accepted work has exactly one outcome, unless its holder's end discards it:
+# whatever answers it leaves one to take, nothing gives a second, and a take
+# leaves none.
+forbid outcome_lost if
+  step(st:, on:, to:), unanswered(st:), report(on:), not kept(st: to).
+forbid outcome_lost if step(st:, on:, to:), finished(st:, on:), to != :replied.
+forbid outcome_lost if
+  step(st:, on:, to:), kept(st:), not kept(st: to), on != :take, on != :reset.
+forbid second_outcome if
+  step(st:, on:, to:), kept(st: to), not kept(st:), not unanswered(st:).
+forbid outcome_not_taken if step(on: :take, to:), kept(st: to).
 
-# No use after release. While the hardware may still write a block (its
-# transfer is active or abandoned) the pool records it as the device's, and
-# while the process views a block through a loan the pool records it as on
-# loan.
-relation hardware_may_write(st: xstate).
-hardware_may_write(st: :active).
-hardware_may_write(st: :abandoned).
+# Work is there exactly once it is accepted: a start makes some, a take none,
+# the turn puts it at the hardware, and the hardware's report is the last of it.
+forbid work_not_accepted if step(on: :accept, to:), not unanswered(st: to).
+forbid work_not_accepted if step(on: :take, to:), unanswered(st: to).
+forbid turn_not_given if step(on: :turn, to:), to != :running.
+forbid report_not_last if step(on:, to:), report(on:), at_hardware(st: to).
 
-forbid use_after_release if                  # the hardware
-  reach(x0:, x1:, bf:, lb:), xsel(x0:, x1:, xa:), xval(id: xa, st:, b:), hardware_may_write(st:),
-  bown(bf:, b:, o:), o != :device.
-forbid use_after_release if                  # the borrower
-  reach(x0:, x1:, bf:, lb:), lb >= 0, bown(bf:, b: lb, o:), not on_loan(o:).
+# A reply is lent to a callback, so only a running operation that finished
+# makes one: never an error, and never what a timeout has answered already.
+forbid not_a_reply if step(st:, on:, to: :replied), not finished(st:, on:).
 
-# Single owner. Every block has exactly one claimant: the pool's free list,
-# the driver's receive queue, one transfer record, one request (a completed
-# input block), the loan, or the live process (an owned block). Each table
-# gives 1 when its component claims block b.
-relation pool_claims(o: bstate).
-pool_claims(o: :free).
-pool_claims(o: :queued).
+# An event is passed over only where it finds nothing to act on: a start finds
+# an idle client, the turn a waiting one, a report the hardware at work, a take
+# an outcome, and a reset whatever a holder left.
+relation finds(st: client, on: event).
+finds(st: :idle, on: :accept).
+finds(st: :waiting, on: :turn).
+finds(st:, on:) if at_hardware(st:), report(on:).
+finds(st:, on: :take) if kept(st:).
+finds(st:, on: :reset) if client(id: st).
+relation acts(st: client, on: event).
+acts(st:, on:) if step(st:, on:).
+forbid passed_over if finds(st:, on:), not acts(st:, on:).
 
-relation bclaim(p: pstate, bf: bval, b: 0..1, n: 0..1).
-bclaim(p:, bf:, b:, n: 1) if pstate(id: p), bown(bf:, b:, o:), pool_claims(o:).
-bclaim(p: :live, bf:, b:, n: 1) if bown(bf:, b:, o: :owned).
-bclaim(p:, bf:, b:, n: 0) if pstate(id: p), p != :live, bown(bf:, b:, o: :owned).
-bclaim(p:, bf:, b:, n: 0) if
-  pstate(id: p), bown(bf:, b:, o:), not pool_claims(o:), o != :owned.
+# An unanswered operation is answered when its time has passed.
+relation answered_by_time(st: client).
+answered_by_time(st:) if step(st:, on: :expire, to:), kept(st: to).
+forbid time_ignored if unanswered(st:), not answered_by_time(st:).
 
-relation xclaim(x: xval, b: 0..1, n: 0..1).
-xclaim(x:, b:, n: 1) if xval(id: x, st:, b:), in_use(st:).
-xclaim(x:, b:, n: 0) if xval(id: x, st:, b: xb), in_use(st:), position(id: b), b != xb.
-xclaim(x:, b:, n: 0) if xval(id: x, st:), not in_use(st:), position(id: b).
+# Nothing of a holder reaches the next: once its reset is started, there is
+# nothing to take, no operation that can still have an outcome, and no span
+# lent.
+forbid inherited if reach(st:, holder: :gone), kept(st:).
+forbid inherited if reach(st:, holder: :gone), unanswered(st:).
+forbid span_left_lent if reach(span:, holder: :gone), span != :back.
 
-relation rclaim(r: rval, b: 0..1, n: 0..1).
-rclaim(r:, b:, n: 1) if rval(id: r, rb: b), b >= 0.
-rclaim(r:, b:, n: 0) if rval(id: r, rb:), position(id: b), b != rb.
+# No released span is touched: while a span is lent, nothing else uses the
+# device's storage, and bytes are lent only where a reply is.
+relation private(st: client, span: span).
+private(st:, span: :back) if client(id: st).
+private(st: :idle, span: :room).
+private(st: :replied, span: :bytes).
+forbid lent_not_private if reach(st:, span:), not private(st:, span:).
 
-relation lclaim(lb: -1..1, b: 0..1, n: 0..1).
-lclaim(lb: b, b:, n: 1) if position(id: b).
-lclaim(lb:, b:, n: 0) if position(id: lb), position(id: b), lb != b.
-lclaim(lb: -1, b:, n: 0) if position(id: b).
-
-forbid not_one_owner if
-  reach(p:, r0:, r1:, x0:, x1:, bf:, lb:), buffer(id: b),
-  bclaim(p:, bf:, b:, n: pool), xclaim(x: x0, b:, n: rec0), xclaim(x: x1, b:, n: rec1),
-  rclaim(r: r0, b:, n: req0), rclaim(r: r1, b:, n: req1), lclaim(lb:, b:, n: loan),
-  pool + rec0 + rec1 + req0 + req1 + loan != 1.
-
-# No leak at quiescence. Every buffer is "returned once the hardware is quiet
-# and the engine has processed the pending completions". Quiescent: no live
-# process, no loan, no transfer the hardware may still write and no completion
-# the engine has yet to process. Then every block is free or in the driver's
-# receive queue, and every record is reusable.
-relation no_work(st: xstate).
-no_work(st: :absent).
-no_work(st: :free).
-no_work(st: :reserved).
-
-relation quiescent(x0: xval, x1: xval, bf: bval).
-quiescent(x0:, x1:, bf:) if
-  reach(p:, x0:, x1:, bf:, lb: -1), p != :live,
-  xval(id: x0, st: s0), no_work(st: s0), xval(id: x1, st: s1), no_work(st: s1).
-
-forbid leak_at_quiescence if                 # a block
-  quiescent(x0:, x1:, bf:), buffer(id: b), bown(bf:, b:, o:), not pool_claims(o:).
-forbid leak_at_quiescence if                 # a record
-  quiescent(x0:, x1:, bf:), xsel(x0:, x1:, xa:), xval(id: xa, st: :reserved).
-
-# Reserved capacity. The capacity for an abandoned transfer was reserved at
-# submission, so ending the process never needs an allocation. In every state
-# in which a process can end, the transfers that are or would become abandoned
-# fit in the capacity that holds abandoned transfers, which is the transfer
-# records themselves.
-relation quarantine_capacity(n: 0..2).
-quarantine_capacity(n:) if faithful(rule: :quarantine), transfer_records(n:).
-
-relation needs_quarantine(st: xstate).
-needs_quarantine(st: :active).
-needs_quarantine(st: :done).
-needs_quarantine(st: :abandoned).
-needs_quarantine(st: :late).
-
-relation xload(x: xval, n: 0..1).
-xload(x:, n: 1) if xval(id: x, st:), needs_quarantine(st:).
-xload(x:, n: 0) if xval(id: x, st:), not needs_quarantine(st:).
-
-forbid capacity_not_reserved if
-  reach(p: :live, x0:, x1:), xload(x: x0, n: a), xload(x: x1, n: b),
-  quarantine_capacity(n: c), a + b > c.
-
-# Block quota. The blocks
-# taken for the app and not yet back in the pool never exceed its quota. The
-# count is the ledger, taken from the pool's record of the blocks alone. It
-# shares nothing with the count that the guards of begin and take use
-# (`bcharge` and `xcharge`), so a mistake in that count is not hidden here.
-forbid over_quota if
-  reach(x0:, x1:, bf:), ledger(bf:, n:), block_quota(n: q), n > q.
+# A scope that is open can be closed.
+relation closable(st: client, span: span).
+closable(st:, span:) if closes(span:, tells: on), step(st:, on:).
+forbid not_closable if reach(st:, span:), span != :back, not closable(st:, span:).

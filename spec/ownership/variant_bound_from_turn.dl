@@ -1,0 +1,5 @@
+# Broken variant: the time runs from the turn, so a waiting operation has none.
+# Expected: time_ignored.
+
+altered(st: :waiting, on: :expire).
+stays(st: :waiting, on: :expire, why: :too_late).

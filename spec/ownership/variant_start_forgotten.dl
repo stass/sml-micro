@@ -1,0 +1,5 @@
+# Broken variant: an accepted start leaves nothing behind.
+# Expected: work_not_accepted.
+
+altered(st: :idle, on: :accept).
+step(st: :idle, on: :accept, to: :idle).

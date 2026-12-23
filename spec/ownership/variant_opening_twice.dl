@@ -1,0 +1,4 @@
+# Broken variant: a fill may also be refused where room is lent.
+# Expected: stated_twice.
+
+opens(form: :fill, st: :idle, span: :back, answer: :busy).

@@ -1,0 +1,5 @@
+# Broken variant: a report behind an outcome leaves the hardware at work.
+# Expected: report_not_last.
+
+altered(st: :leaving, on: :fail).
+step(st: :leaving, on: :fail, to: :leaving).
