@@ -74,6 +74,7 @@ held-out is named so there.
 | Floats | cd navier-stokes raytrace math-cordic oscillator partial-sums | mandelbrot nbody spectral-norm gaussian-blur dft+fft cube |
 | Text | fasta | number-text text-build |
 | Processes | resource-server | pingpong+ring |
+| Component interfaces | feed+grid+rows+todo | minireact |
 
 A name is the program's directory, and names joined by `+` are one family:
 programs that share an algorithm or grew from one source or skeleton. A
@@ -156,13 +157,12 @@ held out. `resource-server` was added to give the kind a tuning family, so it
 is tuning and outside the draw. It is a server with several clients, since
 a pipeline of processes would be a near copy of the held-out `cml-sieve`.
 
-Families listed later and not drawn yet:
-
-- Component interfaces: feed+grid+rows+todo, minireact
-
-(`feed`, `grid`, `rows` and `todo` share one library that compares trees of
-elements; `minireact` comes from another source, which walks a tree of
-fibers.)
+The component interfaces, `minireact` and `feed+grid+rows+todo`, came the same
+way, with the seed `a20834f1557576b9d0fb5458317c9984a8c02f78`: one of the two
+families is held out. Their programs had been written and sized by their step
+counts when they were drawn. `feed`, `grid`, `rows` and `todo` are one family
+since they share the library that compares their trees of elements;
+`minireact` has another source and walks a tree of fibers.
 
 The workloads of the protocol table in tier 5 are in neither group. They
 are measurements that vary one parameter and record fetches, copies and
