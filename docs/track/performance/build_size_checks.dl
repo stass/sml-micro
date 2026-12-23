@@ -10,6 +10,6 @@ item(id: :build_size_checks, title: "A build's computed size is tested where its
   """).
   idea(name: :range_of_a_size,
     claim: "The range of a size from the types of its names and its operators removes the test of its sign for unsigned names and, with a max, the overflow test of its width; settled by the steps of the frame builds of the differential counting test and of the benchmarks that build frames",
-    verdict: :implemented, evidence: "Known_ranges drops the sign test of an unsigned size and the test of a max its type fits, shifts for the width of a bytes field whose product fits, and joins the constant widths around a dropped check; charger, which builds frames, 417,233 steps to 409,404").
+    verdict: :implemented, evidence: "Known_ranges drops the sign test of an unsigned size and the test of a max its type fits, shifts for the width of a bytes field whose product fits, and joins the constant widths around a dropped check; charger, which builds frames, 417,233 steps to 409,404; charger's cycles with Known_ranges: -1.93% on the Alif DevKit, within the noise on the nRF54L15 (-0.55%); records:measurements/2026-12-22-ranges-and-loops.md@f66a337").
   closed(as: :done, note: "the range of a size is known by one pass for builds, matches and parses").
 }

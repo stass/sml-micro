@@ -1,0 +1,12 @@
+item(id: :image_place_moves_nrf54l15_cycles, title: "On the nRF54L15 the place of an image in RRAM moves a program's cycles by several percent", severity: :low) {
+  body(text: """
+    Two copies of one byte-identical image in one firmware, run one after the other by the same
+    interpreter, differ by -3.7 to +8.5% in cycles on the nRF54L15 and by nothing on the Alif DevKit,
+    whose images lie in TCM; a small program of one hot call by about 20%. A comparison of two
+    images there is good to about 2% a program, with the order of the two exchanged between
+    layouts: records:measurements/2026-12-22-ranges-and-loops.md@f66a337.
+  """).
+  idea(name: :image_against_interpreter_in_the_cache,
+    claim: "The difference is lines of the image that push lines of the interpreter out of the cache; settled by the cache's miss counts for the two copies of queens, and by the same copies run from RAM, where the difference should go",
+    verdict: :untested, evidence: "").
+}

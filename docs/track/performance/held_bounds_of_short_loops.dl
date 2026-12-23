@@ -8,6 +8,13 @@ item(id: :held_bounds_of_short_loops, title: "A loop that holds its constant los
     test: 31,804 steps for 31,604 with two arms and 100 entries. Of the 23 tuning programs one
     loses, crypto 0.07%; without the loops headed by an entry ethernet-udp loses its whole gain
     of 6.8%.
+
+    In cycles, a function called 100,000 times whose loop makes no pass: put into its caller, 22.2%
+    more steps, +7.7% on the Alif DevKit (23 cycles a call) and +9.5% on the nRF54L15 (about 30);
+    called, 15.4% more steps, +5.2% and +4.2%. By count, 44 of the 102 functions of the tuning
+    programs that have a loop and run hold one that makes fewer than one pass a call, in 13
+    programs; 14 functions take more steps than with neither change, the most crypto's function 17,
+    +13.2% for 1,029 calls, and no program does. records:measurements/2026-12-22-ranges-and-loops.md@f66a337
   """).
   idea(name: :first_test_before_the_entry, claim: "Copying the first test into the new entry, so that the constant is loaded and the jump runs only where a pass follows, ends the loss of a loop with no pass for one compare and branch of code; settled by the step counts and image sizes of the tuning programs", verdict: :untested, evidence: "").
 }
