@@ -296,6 +296,7 @@ check-differential:
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded_nan' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded_start_only' \
 	    spec/isa/float_vectors.txt compiler/test/float_reference/math.txt \
+	    compiler/test/float_reference/shortest.txt \
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/bit_vectors.txt' \
 	    spec/bytes/telemetry.txt '$(abspath $(BUILD))/differential'
 

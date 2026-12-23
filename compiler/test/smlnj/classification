@@ -112,6 +112,7 @@ F32.abs outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-
 F32.ceil outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.compareReal outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.floor outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
+F32.fmt outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.fromBits outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.fromInt outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.fromLargeInt outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
@@ -138,6 +139,7 @@ F32.round outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stan
 F32.signBit outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.toBits outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.toLarge outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
+F32.toString outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.trunc outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F64.!= same Real.!=
 F64.== same Real.==
@@ -146,6 +148,7 @@ F64.abs same Real.abs
 F64.ceil same Real.ceil
 F64.compareReal same Real.compareReal
 F64.floor same Real.floor
+F64.fmt same Real.fmt
 F64.fromBits same Real.fromBits
 F64.fromInt same Real.fromInt
 F64.fromLargeInt same Real.fromLargeInt
@@ -171,6 +174,7 @@ F64.round same Real.round
 F64.signBit same Real.signBit
 F64.toBits same Real.toBits
 F64.toLarge same Real.toLarge
+F64.toString same Real.toString
 F64.trunc same Real.trunc
 floor pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.floor r)))
 foldl pair NJ.List.foldl
@@ -403,6 +407,7 @@ Real.abs pair NJ.Real.abs
 Real.ceil pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.ceil r)))
 Real.compareReal pair fn a => (case NJ.Real.compareReal a of NJ.IEEEReal.LESS => IEEEReal.LESS | NJ.IEEEReal.EQUAL => IEEEReal.EQUAL | NJ.IEEEReal.GREATER => IEEEReal.GREATER | NJ.IEEEReal.UNORDERED => IEEEReal.UNORDERED)
 Real.floor pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.floor r)))
+Real.fmt pair_crossed_counts Oracle.fmt (fn f => case f of StringCvt.SCI n => NJ.StringCvt.SCI n | StringCvt.FIX n => NJ.StringCvt.FIX n | StringCvt.GEN n => NJ.StringCvt.GEN n | StringCvt.EXACT => NJ.StringCvt.EXACT)
 Real.fromBits added a conversion of the bit pattern, SMLMicro's naming rule
 Real.fromInt pair NJ.Real.fromInt
 Real.fromLargeInt pair fn n => NJ.Real.fromLargeInt (NJ.Int64.toLarge n)
@@ -428,6 +433,7 @@ Real.round pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.
 Real.signBit pair_no_nan NJ.Real.signBit
 Real.toBits added a conversion of the bit pattern, SMLMicro's naming rule
 Real.toLarge pair NJ.Real.toLarge
+Real.toString pair Oracle.fmt (fn () => NJ.StringCvt.GEN NJ.Option.NONE) ()
 Real.trunc pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.trunc r)))
 Result.app added SMLMicro's result type, which SML lacks
 Result.bind added SMLMicro's result type, which SML lacks

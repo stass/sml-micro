@@ -45,6 +45,7 @@ let i32_samples cx =
       (* An int that is a count the call allocates: the maximum would
          build a list of 2^31 elements. *)
       List.map sml_int [ 0; 1; -1; 2; 3; 5; -2; 1 + Random.State.int cx.rng 12 ]
+  | Crossed_counts -> List.map sml_int [ -1; 0; 1; 2; 5; 20 ]
   | All | No_nan ->
       List.map sml_int
         [
@@ -71,7 +72,8 @@ let word_samples cx ~bits ~ty =
 (* Reals by encoding: signed zeros, the smallest and largest subnormals,
    the smallest normal, the largest finite, infinities, NaNs with their
    payloads and signs, halves that round either way, the limits of i32
-   and just past them, and two drawn patterns. *)
+   and just past them, decimals whose texts round at a 5, carry into a new
+   digit or change their notation, and two drawn patterns. *)
 let real_patterns =
   [
     "0000000000000000"; "8000000000000000"; "3ff0000000000000"; "bff0000000000000";
@@ -79,6 +81,10 @@ let real_patterns =
     "0000000000000001"; "800fffffffffffff"; "0010000000000000"; "7fefffffffffffff";
     "ffefffffffffffff"; "7ff0000000000000"; "fff0000000000000"; "41dfffffffc00000";
     "41dfffffffe00000"; "41e0000000000000"; "c1e0000000000000"; "c1e0000000100000";
+    "3fb999999999999a"; "3f53a92a30553261"; "bf8475a31a4bdba1"; "3fd8000000000000";
+    "3ff4000000000000"; "400c000000000000"; "4023000000000000"; "4058fd70a3d70a3d";
+    "3fa999999999999a"; "3e7ad7f29abcaf48"; "444b1ae4d6e2ef50"; "423cbe991a148000";
+    "3f50624dd2f1a9fd";
   ]
 
 let nan_patterns =
@@ -96,7 +102,7 @@ let real_samples cx =
     match cx.inputs with
     | Smlnj_oracle.No_nan ->
         List.filter (fun p -> not (is_nan p)) (real_patterns @ drawn)
-    | All | Small_ints -> real_patterns @ nan_patterns @ drawn
+    | All | Small_ints | Crossed_counts -> real_patterns @ nan_patterns @ drawn
   in
   List.map (fun p -> "(Oracle.bits \"" ^ p ^ "\")") patterns
 
@@ -130,12 +136,11 @@ let combine ?(cap = cap) cx columns =
 let pick cx samples = List.nth samples (Random.State.int cx.rng (List.length samples))
 
 (* The qualified names of a datatype's constructors, each by the
-   shortest path the Basis gives it; only constructors without an
-   argument have samples and printers. *)
-let constructor_names cx ty datatype =
+   shortest path the Basis gives it, and the type of the argument of one that
+   takes one. *)
+let constructors_of cx ty datatype =
   List.map
     (fun (c : Types.declared_constructor) ->
-      if c.has_argument then unsupported ty;
       let last name =
         match List.rev (String.split_on_char '.' name) with
         | last :: _ -> last
@@ -144,16 +149,23 @@ let constructor_names cx ty datatype =
       let candidates =
         List.filter_map
           (fun (name, body) ->
-            match Types.view body with
+            let argument, result =
+              match Types.view body with
+              | Function { domain; range } -> (Some domain, range)
+              | Constructed _ | Variable _ | Tuple _ | Record _ -> (None, body)
+            in
+            match Types.view result with
             | Constructed { tycon; _ }
               when Types.same_tycon tycon (Datatype datatype)
                    && last name = c.constructor_name ->
-                Some name
+                Some (name, argument)
             | Constructed _ | Variable _ | Function _ | Tuple _ | Record _ -> None)
           cx.constructors
       in
-      match List.sort (fun a b -> compare (String.length a) (String.length b)) candidates with
-      | name :: _ -> name
+      match
+        List.sort (fun (a, _) (b, _) -> compare (String.length a) (String.length b)) candidates
+      with
+      | constructor :: _ -> constructor
       | [] -> unsupported ty)
     (Types.constructors datatype)
 
@@ -177,7 +189,15 @@ let rec samples cx ty =
   | Function { domain; range } -> callbacks cx domain range
   | Constructed { tycon = Datatype datatype; args = [] }
     when not (List.is_empty (Types.constructors datatype)) ->
-      constructor_names cx ty datatype
+      List.concat_map
+        (fun (name, argument) ->
+          match argument with
+          | None -> [ name ]
+          | Some domain ->
+              List.map
+                (fun s -> name ^ " (" ^ s ^ ")")
+                (samples cx domain))
+        (constructors_of cx ty datatype)
   (* A datatype with no constructors, such as [writer], has no value to
      sample. *)
   | Constructed { tycon = Datatype _ | Abstract _; _ } -> unsupported ty
@@ -204,7 +224,8 @@ let rec samples cx ty =
           [ "[]"; "[" ^ first ^ "]"; list 1; list 3; "[" ^ String.concat ", " [ first; pick cx s; first ] ^ "]"; list 6 ]
       | Option, [ element ] ->
           let s = samples cx element in
-          [ "NONE"; "SOME " ^ List.hd s; "SOME " ^ pick cx s ]
+          let held = if cx.inputs = Crossed_counts then s else [ List.hd s; pick cx s ] in
+          "NONE" :: List.map (fun s -> "SOME " ^ s) held
       | Ref, [ contents ] ->
           List.map
             (fun s -> "Oracle.ref' (" ^ printer cx contents ^ ") (ref (" ^ s ^ "))")
@@ -253,8 +274,10 @@ and printer cx ty =
       "fn x => case x of "
       ^ String.concat " | "
           (List.map
-             (fun name -> name ^ " => \"" ^ name ^ "\"")
-             (constructor_names cx ty datatype))
+             (fun (name, argument) ->
+               if Option.is_some argument then unsupported ty;
+               name ^ " => \"" ^ name ^ "\"")
+             (constructors_of cx ty datatype))
   | Constructed { tycon = Builtin builtin; args } -> (
       match (builtin, args) with
       | Integer I32, _ -> "Oracle.int"
@@ -299,7 +322,8 @@ let binding_cases (typed : Smlnj_oracle.typed) name inputs =
       try
         let arguments, result = curried ty in
         let show = printer cx result in
-        let rows = combine cx (List.map (samples cx) arguments) in
+        let cap = if inputs = Smlnj_oracle.Crossed_counts then max_int - 1 else cap in
+        let rows = combine ~cap cx (List.map (samples cx) arguments) in
         Ok
           (List.map
              (fun arguments -> { Smlnj_oracle.binding = name; printer = show; arguments })

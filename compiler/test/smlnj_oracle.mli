@@ -40,6 +40,9 @@ type inputs =
       (** never a NaN: the binding reads the sign or the bits of a float *)
   | Small_ints
       (** ints of a few units only: an int is a count the call allocates *)
+  | Crossed_counts
+      (** chosen counts, refused ones among them, and every combination of
+          the arguments: what a count does depends on the other argument *)
 
 type verdict =
   | Pair of { expression : string; inputs : inputs }
@@ -53,7 +56,7 @@ type entry = { binding : string; verdict : verdict }
 
 (** [read_classification text] is the entries of a classification file:
     one per line, [NAME VERDICT TEXT], VERDICT one of [pair],
-    [pair_no_nan], [pair_small_ints], [same], [added], [differs], [outside], [unspecified], [smlnj_bug], and blank
+    [pair_no_nan], [pair_small_ints], [pair_crossed_counts], [same], [added], [differs], [outside], [unspecified], [smlnj_bug], and blank
     lines and lines starting with [#] ignored.  [Error] lists each line
     that does not read, by number. *)
 val read_classification : string -> (entry list, string list) result

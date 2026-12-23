@@ -3864,17 +3864,29 @@ let build_programs_hold runner ~vectors =
     (List.length spec) (List.length generated)
     (List.length Build_programs.checked_before_room)
 
-(* The programs of String_programs, Bytes_programs and Text_programs: each gives what its writer states, a
+(* The programs of String_programs, Bytes_programs, Text_programs and
+   Float_texts, whose texts test_float_text holds to their digits: each gives what its writer states, a
    value or the fault [Bounds], as the evaluator gives it, compiled every
    way. *)
-let string_programs_hold runner =
+let string_programs_hold runner ~shortest_file =
   let failed name why =
     prerr_endline (Printf.sprintf "differential: %s: %s" name why);
     exit 1
   in
+  let float_texts =
+    let shortest =
+      Float_texts.vectors (In_channel.with_open_bin shortest_file In_channel.input_all)
+      |> Float_texts.chunks 75
+      |> List.mapi (fun i vectors ->
+             (Printf.sprintf "shortest digits, part %d" i, Float_texts.exact_program vectors))
+    in
+    let program outcome (name, text) : String_programs.program = { name; text; outcome } in
+    List.map (program Value) (Float_texts.layout_programs @ shortest)
+    @ List.map (program Bounds) Float_texts.refused_counts
+  in
   let programs =
     String_programs.written_programs @ String_programs.generated_programs
-    @ Bytes_programs.written_programs @ Text_programs.written_programs
+    @ Bytes_programs.written_programs @ Text_programs.written_programs @ float_texts
   in
   let agree ({ name; text; outcome } : String_programs.program) =
     match
@@ -3892,15 +3904,16 @@ let string_programs_hold runner =
   List.iter
     (vm_faults runner ~failed Object_too_large)
     (String_programs.past_the_limit @ Bytes_programs.past_the_limit
-   @ Vector_programs.past_the_limit);
+   @ Vector_programs.past_the_limit @ Float_texts.past_the_limit);
   List.iter (vm_faults runner ~failed Overflow) Text_programs.past_their_type;
   Printf.printf
     "differential: programs over texts agree: %d written, %d generated; %d over bytes and bits, %d \
-     over texts built and numbers read\n"
+     over texts built and numbers read, %d over the texts of floats\n"
     (List.length String_programs.written_programs)
     (List.length String_programs.generated_programs)
     (List.length Bytes_programs.written_programs)
     (List.length Text_programs.written_programs + List.length Text_programs.past_their_type)
+    (List.length float_texts)
 
 let written_programs_agree runner =
   List.iter
@@ -4946,7 +4959,7 @@ let build_counts_hold runner =
    loads for each four bytes equal before them and two for them.  A
    validation loads each four bytes of ASCII once, and no byte more than
    twice.  A text or a value of bytes of a size known before its bytes is one
-   allocation, and one character's text none.  The equality of texts of two sizes loads nothing, and that with a
+   allocation, that of a float too, and one character's text none.  The equality of texts of two sizes loads nothing, and that with a
    literal is the match on it.  Joining two
    texts allocates once, whatever their sizes.  A match on literals reads each window of the text once. *)
 let string_counts_hold runner =
@@ -5021,6 +5034,9 @@ let string_counts_hold runner =
   number "the least int" "Int" "~2147483648" ~steps:299;
   number "the least i64" "I64" "(~9223372036854775808 : i64)" ~steps:525;
   number "the greatest u64" "U64" "(0wxFFFFFFFFFFFFFFFF : u64)" ~steps:382;
+  number "a real" "Real" "3.14159" ~steps:1424;
+  number "a real of the longest text" "Real" "~1.2345678901234567E~300" ~steps:1691;
+  number "an f32" "F32" "(3.14159 : f32)" ~steps:1146;
   expect "bytes copied" ~allocations:1 ~loads:0 ~steps:12
     "val b = Bytes.fromList [0w1, 0w2, 0w3]\nfun main () = Bytes.length (Bytes.copyHeap b)\n";
   let validated name bytes ~loads ~steps =
@@ -6154,26 +6170,28 @@ let () =
   in
   let ( (runner, seeded, seeded_nan, start_only),
         vectors_file,
-        math_file,
+        (math_file, shortest_file),
         (bit_vectors, telemetry),
         work_dir,
         count ) =
     match Array.to_list Sys.argv with
-    | [ _; runner; seeded; seeded_nan; start_only; vectors_file; math_file; bit_vectors;
+    | [ _; runner; seeded; seeded_nan; start_only; vectors_file; math_file; shortest_file;
+        bit_vectors;
         telemetry; work_dir ] ->
         ( (runner, seeded, seeded_nan, start_only),
           vectors_file,
-          math_file,
+          (math_file, shortest_file),
           (bit_vectors, telemetry),
           work_dir,
           default_count )
-    | [ _; runner; seeded; seeded_nan; start_only; vectors_file; math_file; bit_vectors;
+    | [ _; runner; seeded; seeded_nan; start_only; vectors_file; math_file; shortest_file;
+        bit_vectors;
         telemetry; work_dir; count ] -> (
         match int_of_string_opt count with
         | Some count when count > 0 ->
             ( (runner, seeded, seeded_nan, start_only),
               vectors_file,
-              math_file,
+              (math_file, shortest_file),
               (bit_vectors, telemetry),
               work_dir,
               count )
@@ -6188,7 +6206,7 @@ let () =
     exit 1);
   bit_programs_agree { path = runner; work_dir } ~vectors:bit_vectors ~telemetry;
   build_programs_hold { path = runner; work_dir } ~vectors:bit_vectors;
-  string_programs_hold { path = runner; work_dir };
+  string_programs_hold { path = runner; work_dir } ~shortest_file;
   written_programs_agree { path = runner; work_dir };
   if not (concat_root_seeds_caught { path = runner; work_dir }) then (
     prerr_endline "differential: a concatenation's list left out of a root map was not caught";

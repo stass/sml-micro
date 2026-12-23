@@ -12,8 +12,8 @@ item(id: :smlnj_small_ints_unnamed, title: "Level 1's Small_ints input class is 
     edge design 4:175 defines: a length above the largest vector faults with ObjectTooLarge.
     Fix: one sentence in design 18 naming the input class and the reason, limited to calls
     whose SML/NJ allocation is unbounded (List.tabulate); put the extremes back for Array and
-    Vector once eval_object_size_faults is fixed. Smaller point: the verdicts pair_no_nan and
-    pair_small_ints combine a verdict with an input class; a `pair` verdict with an
+    Vector once eval_object_size_faults is fixed. Smaller point: the verdicts pair_no_nan,
+    pair_small_ints and pair_crossed_counts combine a verdict with an input class; a `pair` verdict with an
     input-class column avoids a further verb for every new combination.
     """).
 }

@@ -6,6 +6,7 @@
 #
 #   ruby generate.rb math      writes the function vectors
 #   ruby generate.rb shortest  writes the shortest-digit vectors
+#   ruby generate.rb wide      writes more of them, for the build
 #
 # Every input is chosen here (special values, boundaries of argument
 # reduction, overflow and the subnormals, and values drawn from a fixed
@@ -624,19 +625,21 @@ module FloatReference
     low = (format.magnitude_value(bits - 1) + x) / 2
     high = (x + format.magnitude_value(bits + 1)) / 2
     inside = bits.even? ? ->(c) { low <= c && c <= high } : ->(c) { low < c && c < high }
-    e10 = 0
+    e10 = (x.numerator.bit_length - x.denominator.bit_length) * 3 / 10
     e10 += 1 while x >= Rational(10)**e10
     e10 -= 1 while x < Rational(10)**(e10 - 1)
-    (1..).each do |n|
+    # The numbers of n digits inside that lie next to the float.  Where n
+    # digits have one, n + 1 have the same with a zero after it.
+    candidates = lambda do |n|
       unit = Rational(10)**(e10 - n)
       down = (x / unit).floor
-      candidates = [down, down + 1].select { inside.(_1 * unit) }
-      next if candidates.empty?
-
-      k = candidates.min_by { [(_1 * unit - x).abs, _1.odd? ? 1 : 0] }
-      text = k.to_s
-      return [text.sub(/0+\z/, ""), e10 - n + text.length]
+      [down, down + 1].select { inside.(_1 * unit) }
     end
+    n = (1..20).bsearch { !candidates.(_1).empty? }
+    unit = Rational(10)**(e10 - n)
+    k = candidates.(n).min_by { [(_1 * unit - x).abs, _1.odd? ? 1 : 0] }
+    text = k.to_s
+    [text.sub(/0+\z/, ""), e10 - n + text.length]
   end
 
   # Ruby's own Float#to_s writes the shortest digits of a double by its own
@@ -660,10 +663,20 @@ module FloatReference
     (named + random).reject { _1.zero? || _1 > top }.uniq
   end
 
-  def shortest_lines
+  # Every power of two and of ten of the format, the floats beside each, and
+  # random floats.
+  def wide_inputs(format, rng)
+    top = format.max_finite_bits
+    twos = Array.new(format.fraction_bits) { 1 << _1 } + (1...format.field_max).map { _1 << format.fraction_bits }
+    tens = (-330..310).map { format.round(Rational(10)**_1) }
+    random = Array.new(2000) { 1 + rng.rand(top) }
+    ((twos + tens).flat_map { [_1 - 1, _1, _1 + 1] } + random).select { _1.between?(1, top) }.uniq
+  end
+
+  def shortest_lines(inputs)
     rng = Random.new(Inputs::SEED)
     [REAL, F32].flat_map do |format|
-      shortest_inputs(format, rng).map do |bits|
+      public_send(inputs, format, rng).map do |bits|
         digits, e10 = shortest(format, bits)
         if format == REAL
           float = [bits].pack("Q>").unpack1("G")
@@ -677,8 +690,9 @@ module FloatReference
   def main(argv)
     lines = case argv
             in ["math"] then MATH_HEADER + math_lines
-            in ["shortest"] then SHORTEST_HEADER + shortest_lines
-            else raise Error, "usage: ruby generate.rb math|shortest"
+            in ["shortest"] then SHORTEST_HEADER + shortest_lines(:shortest_inputs)
+            in ["wide"] then SHORTEST_HEADER + shortest_lines(:wide_inputs)
+            else raise Error, "usage: ruby generate.rb math|shortest|wide"
             end
     puts lines
   rescue Error => e

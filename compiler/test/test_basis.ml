@@ -258,8 +258,56 @@ let floats name ty bits between =
   @ List.map
       (fun rounding -> rounding ^ " : " ^ ty ^ " -> int")
       [ "floor"; "ceil"; "trunc"; "round" ]
-  @ [ "abs : " ^ ty ^ " -> " ^ ty; "~ : " ^ ty ^ " -> " ^ ty ]
+  @ [ "abs : " ^ ty ^ " -> " ^ ty;
+      "~ : " ^ ty ^ " -> " ^ ty;
+      "write : realfmt * int * " ^ ty ^ " -> string";
+      "fmt : realfmt -> " ^ ty ^ " -> string";
+      "toString : " ^ ty ^ " -> string" ]
   |> List.map (fun line -> name ^ "." ^ line)
+
+(* The functions the texts of both formats share, hidden from programs. *)
+let float_text_types =
+  [
+    "fives : u64 vector";
+    "ups : (u64 * u64) vector";
+    "downs : (u64 * u64) vector";
+    "upErrors : u32 vector";
+    "downErrors : u32 vector";
+    "low32 : u64 -> u64";
+    "right : u64 * int -> u64";
+    "left : u64 * int -> u64";
+    "product : u64 * u64 -> u64 * u64";
+    "shifted : (u64 * u64) * int -> u64";
+    "scaled : u64 * (u64 * u64) -> u64 * u64 * u64";
+    "doubled : u64 * u64 * u64 -> u64 * u64 * u64";
+    "more : (u64 * u64 * u64) * (u64 * u64) -> u64 * u64";
+    "less : (u64 * u64 * u64) * (u64 * u64) -> u64 * u64";
+    "bitsOfFive : int -> int";
+    "correction : u32 vector * int -> u64";
+    "upPower : int -> u64 * u64";
+    "downPower : int -> u64 * u64";
+    "fivesDivide : u64 * int -> bool";
+    "shorten : u64 * u64 * u64 * bool * bool * u64 * int -> u64 * int";
+    "shortest : u64 * int * bool -> u64 * int";
+    "digitsOf : u64 * int * u64 * int -> u64 * int";
+    "sizeOf : u64 * int -> int";
+    "withoutZeros : u64 * int -> u64 * int";
+    "rounded : u64 * int * int * int -> u64 * int";
+    "nothing : u64 * int * u64 * u64 * string list";
+    "textOf : int * u64 * u64 * u64 -> string";
+    "put : (u64 * int * u64 * u64 * string list) * u64 -> u64 * int *\
+     \ u64 * u64 * string list";
+    "finished : u64 * int * u64 * u64 * string list -> string";
+    "number : (u64 * int * u64 * u64 * string list) * u64 * int * int\
+     \ -> u64 * int * u64 * u64 * string list";
+    "signed : (u64 * int * u64 * u64 * string list) * bool -> u64 *\
+     \ int * u64 * u64 * string list";
+    "exponent : int -> u64 * int * u64 * u64 * string list";
+    "placesOf : int option -> int";
+    "countOfForm : realfmt -> int";
+    "textIn : realfmt * int * bool * (u64 * int) -> string";
+    "special : bool * bool -> string"
+  ]
 
 let float_types =
   floats "Real" "real" "u64" [ "toLarge : real -> real" ]
@@ -512,7 +560,7 @@ let expected_types =
       "Array.all : ('a -> bool) -> 'a array -> bool";
       "Array.collate : ('a * 'a -> order) -> 'a array * 'a array -> \
        order" ]
-  @ math_types @ float_types
+  @ math_types @ float_text_types @ float_types
   @ bits_types
   @ [ "Process.send : 'a pid * local 'a -> (unit, sendError) result";
       "Process.receive : 'a mailbox -> 'a";

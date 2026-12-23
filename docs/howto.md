@@ -265,7 +265,8 @@ each test's comment names its seed).
   via `Oracle.conversion`), printers (`Oracle.int` = `i32`: outside 32
   bits -> fault `Overflow`), `observe`; `classification`: `NAME VERDICT
   TEXT`; `pair_no_nan` = no NaN inputs (reads a float's sign/bits),
-  `pair_small_ints` = ints a few units (an int is a count allocated)).
+  `pair_small_ints` = ints a few units (an int is a count allocated); `pair_crossed_counts` = chosen
+  counts + every combination of the arguments).
   Cases: `test/smlnj_inputs.ml` generates them from each paired
   binding's type (`Types.view`; type variables at `i32`; edges + draws
   from `seed` and the binding's name; callbacks via `Oracle.callback` +
@@ -2205,6 +2206,12 @@ each test's comment names its seed).
   `Too_deep`/exception), same answer twice (seed 38, 2000 each, over
   `~floats:true`, once w/o objects + once w/), and floats drawn in a
   fixed sample.
+  Float text: `basis/real.sml`'s `local` = tables, `digitsOf` (Ryu, one conversion for both formats,
+  scalars only), `rounded`, the writer from the end (`put`, state of 8 words: a function takes at
+  most 12), `number` (one layout; every form = suffix + `number`), `textIn`; `StringCvt.realfmt` in
+  `string_cvt.sml`. Tests: `test/float_texts.ml` (programs), `test_float_text` (evaluator:
+  `shortest.txt` + `generate.rb wide`, written by dune), `check_powers.rb` (tables exact), `check-differential`, `check-smlnj`
+  (`Oracle.fmt` respells SML/NJ's `1.2E~3`).
   `basis/math.sml` = `Math` at `real` (msun by redesign): constants +
   tables first, as bit patterns, code after; `sin`/`cos` past 2^20 pi/2
   reduce in `reduceLarge` (integer columns of 2/pi digits; the one

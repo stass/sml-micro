@@ -236,6 +236,39 @@
  (modules math_vectors)
  (libraries syntax typing eval exact basis_testing))
 
+; The texts of floats against their shortest digits, those committed and a
+; wider set that the generator writes here: every power of two and ten,
+; their neighbors and random floats (Float_texts); and the powers of five
+; of the conversion, each exact.
+
+(rule
+ (targets wide_shortest.txt)
+ (deps float_reference/generate.rb)
+ (action
+  (with-stdout-to
+   %{targets}
+   (run %{env:RUBY=ruby} float_reference/generate.rb wide))))
+
+(rule
+ (alias runtest)
+ (deps float_reference/check_powers.rb %{workspace_root}/basis/real.sml)
+ (action
+  (run
+   %{env:RUBY=ruby}
+   float_reference/check_powers.rb
+   %{workspace_root}/basis/real.sml)))
+
+(library
+ (name float_text_testing)
+ (wrapped false)
+ (modules float_texts))
+
+(test
+ (name test_float_text)
+ (modules test_float_text)
+ (deps float_reference/shortest.txt wide_shortest.txt)
+ (libraries syntax typing eval basis_testing float_text_testing alcotest))
+
 ; Well-typed programs (Program_gen), for the front end's tests here and
 ; the differential tests of the evaluator and the VM.
 
@@ -477,6 +510,7 @@
   program_testing
   basis_testing
   math_testing
+  float_text_testing
   qcheck-core))
 
 ; The layout check of bit syntax against the bit-syntax specification: the

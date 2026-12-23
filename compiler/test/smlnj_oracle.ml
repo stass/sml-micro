@@ -107,7 +107,7 @@ let typed_bindings basis =
 
 type exclusion = Added | Differs | Outside | Unspecified | Smlnj_bug
 
-type inputs = All | No_nan | Small_ints
+type inputs = All | No_nan | Small_ints | Crossed_counts
 
 type verdict =
   | Pair of { expression : string; inputs : inputs }
@@ -121,6 +121,7 @@ let verdict_of word text =
   | "pair" -> Some (Pair { expression = text; inputs = All })
   | "pair_no_nan" -> Some (Pair { expression = text; inputs = No_nan })
   | "pair_small_ints" -> Some (Pair { expression = text; inputs = Small_ints })
+  | "pair_crossed_counts" -> Some (Pair { expression = text; inputs = Crossed_counts })
   | "same" -> Some (Same text)
   | "added" -> Some (Excluded (Added, text))
   | "differs" -> Some (Excluded (Differs, text))

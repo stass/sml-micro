@@ -25,6 +25,7 @@ structure NJ = struct
   structure Char = Char
   structure Real = Real
   structure IEEEReal = IEEEReal
+  structure StringCvt = StringCvt
   structure String = String
   structure Byte = Byte
   structure Word8Vector = Word8Vector

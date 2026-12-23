@@ -1,0 +1,14 @@
+item(id: :float_text_steps, title: "Real.toString takes about 1,400 steps and 6 KB of image", severity: :medium) {
+  body(text: """
+    Counted on the host (string_counts_hold in compiler/test/differential.ml holds three): the
+    text of 3.14159 takes 1,412 steps and 1,863 fuel, of ~1.2345678901234567E~300 1,679 steps
+    and 2,321 fuel, of the `f32` 3.14159 1,134 steps and 1,505 fuel; one allocation each. By
+    `fmt EXACT`, which builds a closure for its form, up to about 2,100 steps. A program that
+    writes one float is about 5,800 bytes larger, 784 of them the table's numbers. About 900
+    steps are the products and the layout; each digit taken off the end takes about 30 more.
+    The scalar row of design 22 (scalar_kernel_rows) replaces the conversion, not the layout.
+    """).
+  idea(name: :digits_off_by_eights, claim: "Taking eight digits off at once where the interval allows it, before the loop of one, takes a short decimal such as 0.1 below 1,100 steps: settled by string_counts_hold", verdict: :untested, evidence: "").
+  idea(name: :power_without_corrections, claim: "The products keep their value where a power of five is short of its 125 bits by up to 3, so the two tables of corrections and their use can go: settled by the least distance of m * 5^i from a whole number over every power and every m below 2^55, in exact arithmetic", verdict: :refuted, evidence: "Seeded on 23 December 2026: with the corrections left out, the real 44b52d02c7e14af6, 1E23, no longer gives the digit 1 (test_float_text)").
+  tag(name: :hypothesis).
+}

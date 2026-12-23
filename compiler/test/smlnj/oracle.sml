@@ -80,6 +80,24 @@ structure Oracle = struct
     in
       if ok (String.explode s) then s else raise Shim.Fault "Bounds"
     end
+  (* The text of a float in SMLMicro's form [form], which [convert] gives
+     as SML/NJ's.  The general form writes two or more digits of which the
+     first is the third decimal place without an exponent, as the Basis's
+     [gcvt] does, where SML/NJ writes 1.2E~3. *)
+  fun fmt convert form =
+    let
+      val form = convert form
+      val write = Real.fmt form
+      val general = case form of StringCvt.GEN _ => true | _ => false
+      fun plain text =
+        "0.00" ^ String.translate (fn #"." => "" | c => str c) (String.substring (text, 0, size text - 3))
+      fun respelled text =
+        if String.isPrefix "~" text then "~" ^ respelled (String.extract (text, 1, NONE))
+        else if String.isSuffix "E~3" text andalso String.isSubstring "." text then plain text
+        else text
+    in
+      fn x => if general then respelled (write x) else write x
+    end
   fun unit () = "()"
   fun list show xs = "[" ^ String.concatWith "," (List.map show xs) ^ "]"
   fun option _ NONE = "NONE"
