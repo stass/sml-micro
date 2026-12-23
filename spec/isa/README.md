@@ -183,7 +183,7 @@ Rows that `isa.dl` itself states cannot be removed by an edit, so broken variant
 
 42. **What a receive that faults early pays.** A receive is priced by the record at the head, and a step that names another descriptor than its mailbox's is refused before the ring is read, in a process that may have no ring. Closed by design change: that step pays the least price, as a wait does. A receive while a build is open follows design 6: the wait is allowed, and a descriptor whose decode can create an object is refused with Bounds in the step that would take the message.
 43. **A row had to land with its step.** Design 9 said that an instruction's row, step and rules land in one change, so the compiler and the runtime could not be built side by side against one table. Closed by design change: `without_step` marks a row without its step, and the runtime's table is generated without it, so its opcode stays undefined there.
-44. **A lookup that finds nothing.** Design 12 gave no answer of `Service.whereis` for a service whose process has ended. WHEREIS answers it as an option; the type of the operation is the owner's (tracker `whereis_without_process`).
+44. **A lookup that finds nothing.** Design 12 gave no answer of `Service.whereis` for a service whose process has ended. WHEREIS answers it as an option, and so does the operation, whose type design 12 now states.
 
 ### Open
 
