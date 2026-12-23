@@ -1,0 +1,15 @@
+item(id: :shootout_program_licenses, title: "Two benchmark programs rest on the license of the site they came from", severity: :low) {
+  body(text: """
+    bench/recursive and bench/partial-sums are ported from SunSpider's controlflow-recursive.js
+    and math-partial-sums.js, which carry no notice. Each names the Computer Language Shootout,
+    now the Benchmarks Game, and Isaac Gouy as its contributor. Settled: that site's license
+    page (site version 25.03, read 23 December 2026, design appendix C, P5) is BSD-3-Clause, held
+    by Isaac Gouy among others, for software from 2004 on, and names "The Computer Language
+    Shootout Benchmarks". Open: the page lists no program, and the site has dropped these two, so
+    nothing seen there puts them under it by name. fasta is not in question: the site
+    publishes the same program. nsieve-bits takes nothing from SunSpider's file.
+    What settles it: the site of 2004 to 2007 with these programs and its license page (an
+    archive's copy), or Isaac Gouy's word. Otherwise both programs are written again from the
+    definitions of the functions and series, with no outside source.
+    """).
+}

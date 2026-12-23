@@ -222,7 +222,7 @@ language, so a result compares across languages and implementations.
 | Richards | Octane `richards.js` [P2], [P6]; AWFY's check values | BSD-3-Clause (V8 authors) | Records with mutable fields, dispatch over task kinds | ported | Written from `richards.js` |
 | DeltaBlue | AWFY [P1] | Refers to Wolczko's terms (see below); MIT for the vector | Records, mutable fields, object identity, growable vectors | ported | Written from AWFY's ports |
 | Havlak | AWFY [P1] | MIT, Apache-2.0 | Growable vectors, sets and identity dictionaries | ported | Written from AWFY's Java port |
-| Json | AWFY [P1] | MIT | A text constant of 25,820 characters, substrings, parse errors as a result | ready | Written from AWFY's JavaScript port |
+| Json | AWFY [P1] | MIT | A text constant of 25,820 characters, substrings, parse errors as a result | ported | Written from AWFY's JavaScript port |
 | CD | AWFY [P1] | MIT for `CD.java`; `cd/*.java` carry no notice (origin CDjs, *unverified*) | Doubles, square root, sine and cosine, red-black tree, vectors | square root | Written from AWFY's ports |
 | Bounce | AWFY [P1] | MIT | Records, closures over arrays, AWFY's integer random generator | ported | Written from AWFY's ports |
 | List | AWFY [P1] | MIT | Recursive lists | ported | Written from AWFY's ports |
@@ -374,9 +374,9 @@ computation; these combine several operations of the language and its Basis.
 
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
-| recursive | SunSpider `controlflow-recursive` [P8] | BSD-3-Clause | Integer calls: Ackermann's function, Fibonacci numbers, Tak | ready | Written from the JavaScript |
-| partial-sums | SunSpider `math-partial-sums` [P8] | BSD-3-Clause | Doubles, `sin`, `cos`, `pow` | ready | Written from the JavaScript |
-| fasta | SunSpider `string-fasta` [P8] | BSD-3-Clause | Substrings, texts of characters drawn from a table of frequencies | ready | Written from the JavaScript |
+| recursive | SunSpider `controlflow-recursive` [P8] | BSD-3-Clause | Integer calls: Ackermann's function, Fibonacci numbers, Tak | ported | Written from the JavaScript |
+| partial-sums | SunSpider `math-partial-sums` [P8] | BSD-3-Clause | Doubles, `sin`, `cos`, `pow` | ported | Written from the JavaScript |
+| fasta | SunSpider `string-fasta` [P8] | BSD-3-Clause | Substrings, texts of characters drawn from a table of frequencies | ported | Written from the JavaScript |
 | cube | Ours, from the algorithms: rotation matrices and Bresenham's lines. SunSpider's `3d-cube` [P8] does this work, but states no license | BSD-2-Clause | Doubles in 4 by 4 matrices, `sin`, `cos`, lines into a grid | ready | Written with the SMLMicro program |
 | astar | Ours, from Hart, Nilsson and Raphael's algorithm (1968). Kraken's `ai-astar` [P9] does this work, but states no license | BSD-2-Clause | A grid of nodes, records with mutable fields, an open list | ready | Written with the SMLMicro program |
 | hash-table | Ours | BSD-2-Clause | A growing table with integer keys and with text keys: insert, look up, delete | ready | Written with the SMLMicro program |
