@@ -84,7 +84,9 @@ let commutative (opcode : Isa.opcode) =
   | Opcode_fits64 | Opcode_fitu64 | Opcode_fault | Opcode_tag | Opcode_ldf
   | Opcode_stf | Opcode_len | Opcode_reserve | Opcode_alloc | Opcode_allocn
   | Opcode_allocrn | Opcode_allocr | Opcode_tryallocrn
-  | Opcode_lde | Opcode_ste | Opcode_freeze | Opcode_callc | Opcode_tailcallc ->
+  | Opcode_lde | Opcode_ste | Opcode_freeze | Opcode_callc | Opcode_tailcallc
+  | Opcode_send | Opcode_sends | Opcode_recv | Opcode_recvr | Opcode_self
+  | Opcode_whereis ->
       false
 
 (* The integer types *)

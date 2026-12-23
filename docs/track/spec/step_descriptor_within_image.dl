@@ -13,11 +13,11 @@ item(id: :step_descriptor_within_image, title: "The rows of the messaging instru
     sample of a send that names the receiver's number, and the variant step_other_image;
     spec/image part 9, the descriptor of each route and of each class's mailbox, a number of the
     image's own schema section.
-    Left: (1) spec/isa has no messaging instruction. Each row that a plan row adds (M8.6 inside an
-    app, M8.7 a registration, M8.8 `spawn`, M8.3f on a route) states the comparison
-    `message_step` gives its step, and the fault BadMessage, before the row writes a word; the
-    first of them adds the fault, number 11, to `fault`, which lags section 4's table until then.
-    An omitted comparison is a `bytes` argument decoded as `string`, its text unchecked.
+    spec/isa states the comparison and the fault BadMessage, number 11, for SEND, SENDS, RECV and
+    RECVR, in their contracts, before the row writes a word.
+    Left: (1) the steps themselves (M8.6c), and the rows of a registration (M8.7), of `spawn`
+    (M8.8) and of a route (M8.3f), each with its comparison. An omitted comparison is a `bytes`
+    argument decoded as `string`, its text unchecked.
     (2) spec/image part 9 names no descriptor for the argument of a spawned class: a third
     `endpoint_list` member, with its rule and forbidden sample, before M8.8. (3) spec/mailbox has a fault among
     the outcomes of `send` and none among those of `Reply.send`, whose fault precedes TooLarge

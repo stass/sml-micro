@@ -31,5 +31,10 @@ item(id: :receive_span_includes_form_words, title: "spec/isa's receive rows must
     refused for its origin, so a span that leaves out the deadline outcome passed that sample.
     The receiveBy sample is a nine-slot message at slot 244 of a 256-slot frame: message and
     origin fit exactly and the outcome would write slot 256 (design 12, Verification).
-    """).
+
+    RECV and RECVR in spec/isa derive the span from the descriptor and the three words of the
+    origin (message_span), with the sample of a one-word message in the last slots of a frame, a
+    nine-slot message under the prefix and a message of no slot. Left for M8.7: the outcome word of
+    the forms with a deadline, with their two samples.
+  """).
 }

@@ -28,6 +28,8 @@ let crc32 text = crc32_of_bytes (Bytes.of_string text)
 let put image ~base field value =
   Image_word.put image ~writer:"Container.write" ~base field value
 
+type mailbox = { descriptor : int; bytes : int }
+
 type process_class = {
   entry : int;
   start : int;
@@ -36,6 +38,7 @@ type process_class = {
   stack_bytes : int;
   heap_space_bytes : int;
   scratch_bytes : int;
+  mailbox : mailbox option;
 }
 
 (* The quota section: the message limit, then the table of process classes, one
@@ -46,7 +49,7 @@ let quota_section ~message_limit classes =
   in
   put section ~base:0 Image.app_quota_max_message_bytes message_limit;
   List.iteri
-    (fun index { entry; start; slots; memory; stack_bytes; heap_space_bytes; scratch_bytes } ->
+    (fun index { entry; start; slots; memory; stack_bytes; heap_space_bytes; scratch_bytes; mailbox } ->
       let put = put section ~base:(Image.app_quota_size + (index * Image.process_class_size)) in
       put Image.process_class_entry entry;
       put Image.process_class_stack_bytes stack_bytes;
@@ -54,7 +57,12 @@ let quota_section ~message_limit classes =
       put Image.process_class_scratch_bytes scratch_bytes;
       put Image.process_class_start start;
       put Image.process_class_slots slots;
-      put Image.process_class_memory (Image.process_memory_info memory).id)
+      put Image.process_class_memory (Image.process_memory_info memory).id;
+      Option.iter
+        (fun { descriptor; bytes } ->
+          put Image.process_class_mailbox (descriptor + 1);
+          put Image.process_class_mailbox_bytes bytes)
+        mailbox)
     classes;
   Bytes.to_string section
 

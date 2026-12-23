@@ -137,6 +137,8 @@ static bool	class_breaks(const smlm_class_t *c,
     smlm_image_quota_rule_t rule);
 static smlm_image_constant_rule_t constant_breach(const smlm_code_t *code,
     uint32_t at, uint32_t *next);
+static bool	mailboxes_admitted(const smlm_sections_t *sections,
+    const smlm_code_t *code, smlm_refusal_t *refusal);
 static uint32_t	constant_word(const smlm_code_t *code, uint32_t at);
 static bool	constants_admitted(const smlm_sections_t *sections,
     smlm_code_t *code, smlm_refusal_t *refusal);
@@ -280,7 +282,8 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 	}
 
 	if (!root_maps_admitted(sections, &candidate, refusal) ||
-	    !classes_admitted(sections, &candidate, refusal))
+	    !classes_admitted(sections, &candidate, refusal) ||
+	    !mailboxes_admitted(sections, &candidate, refusal))
 		return (SMLM_REFUSED);
 
 	*code = store(storage, &candidate);
@@ -473,7 +476,8 @@ class_breaks(const smlm_class_t *c, smlm_image_quota_rule_t rule)
 		return (false);
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_SIZE_MISALIGNED:
 		return ((c->stack_bytes | c->heap_space_bytes |
-		    c->scratch_bytes) % SMLM_IMAGE_WORD_BYTES != 0);
+		    c->scratch_bytes | c->mailbox_bytes) %
+		    SMLM_IMAGE_WORD_BYTES != 0);
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_SIZE_ZERO:
 		return (c->stack_bytes == 0 || c->heap_space_bytes == 0);
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_SLOTS_ZERO:
@@ -483,6 +487,8 @@ class_breaks(const smlm_class_t *c, smlm_image_quota_rule_t rule)
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_MEMORY_UNKNOWN:
 		return (c->memory != SMLM_IMAGE_PROCESS_MEMORY_FAST &&
 		    c->memory != SMLM_IMAGE_PROCESS_MEMORY_NORMAL);
+	case SMLM_IMAGE_QUOTA_RULE_CLASS_MAILBOX_INCOMPLETE:
+		return ((c->mailbox == 0) != (c->mailbox_bytes == 0));
 	}
 	/* A rule this build does not know is broken. */
 	return (true);
@@ -510,7 +516,69 @@ smlm_class_at(const smlm_sections_t *sections, uint32_t index)
 	    .slots = smlm_load_le(at + SMLM_IMAGE_PROCESS_CLASS_SLOTS_OFFSET,
 	    SMLM_IMAGE_PROCESS_CLASS_SLOTS_SIZE),
 	    .memory = smlm_load_le(at + SMLM_IMAGE_PROCESS_CLASS_MEMORY_OFFSET,
+	    SMLM_IMAGE_WORD_BYTES),
+	    .mailbox = smlm_load_le(at +
+	    SMLM_IMAGE_PROCESS_CLASS_MAILBOX_OFFSET, SMLM_IMAGE_WORD_BYTES),
+	    .mailbox_bytes = smlm_load_le(at +
+	    SMLM_IMAGE_PROCESS_CLASS_MAILBOX_BYTES_OFFSET,
 	    SMLM_IMAGE_WORD_BYTES) });
+}
+
+/*
+ * Whether class c breaks rule, one of those on a mailbox, once the schemas
+ * are admitted: messages holds their descriptors.
+ */
+static bool
+mailbox_breaks(const smlm_class_t *c, const smlm_messages_t *messages,
+    smlm_image_endpoint_rule_t rule)
+{
+	const uint8_t *record;
+	uint32_t largest;
+
+	if (c->mailbox == 0 ||
+	    rule == SMLM_IMAGE_ENDPOINT_RULE_ROUTE_DESCRIPTOR_UNKNOWN)
+		return (false);
+	if (c->mailbox > messages->count)
+		return (true);
+	if (rule == SMLM_IMAGE_ENDPOINT_RULE_MAILBOX_DESCRIPTOR_UNKNOWN)
+		return (false);
+	record = messages->section + SMLM_IMAGE_SCHEMA_HEAD_SIZE +
+	    (size_t)(c->mailbox - 1) * SMLM_IMAGE_MESSAGE_DESCRIPTOR_SIZE;
+	largest = smlm_load_le(record +
+	    SMLM_IMAGE_MESSAGE_DESCRIPTOR_LARGEST_OFFSET,
+	    SMLM_IMAGE_MESSAGE_DESCRIPTOR_LARGEST_SIZE);
+	/* A u16, so the sum does not wrap. */
+	return (SMLM_IMAGE_RECORD_FRAMING_BYTES +
+	    (largest + SMLM_IMAGE_WORD_BYTES - 1) / SMLM_IMAGE_WORD_BYTES *
+	    SMLM_IMAGE_WORD_BYTES > c->mailbox_bytes);
+}
+
+/*
+ * The rules on the mailboxes of the classes, by rank, each at the least class
+ * that breaks it.
+ */
+static bool
+mailboxes_admitted(const smlm_sections_t *sections, const smlm_code_t *code,
+    smlm_refusal_t *refusal)
+{
+	const smlm_messages_t messages = smlm_code_messages(code);
+	uint32_t index, rule;
+	smlm_class_t c;
+
+	for (rule = 1; rule <= SMLM_IMAGE_ENDPOINT_RULE_COUNT; rule++) {
+		for (index = 0; index < sections->class_count; index++) {
+			c = smlm_class_at(sections, index);
+			if (!mailbox_breaks(&c, &messages,
+			    (smlm_image_endpoint_rule_t)rule))
+				continue;
+			*refusal = (smlm_refusal_t){
+			    .kind = SMLM_REFUSAL_ENDPOINT, .endpoint = {
+			    .rule = (smlm_image_endpoint_rule_t)rule,
+			    .class_index = index } };
+			return (false);
+		}
+	}
+	return (true);
 }
 
 /*
@@ -1126,6 +1194,14 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 		    at + 1);
 		decoded->field = smlm_code_unit_at(code->code, at + 2);
 		break;
+	case SMLM_ISA_TRAILING_DESCRIPTOR:
+		/*
+		 * No rule here judges a descriptor's number or the spans it
+		 * gives, so a row that names one is not run, whatever the
+		 * table says.
+		 */
+		*rule = SMLM_ISA_REASON_UNDEFINED_OPCODE;
+		return (false);
 	case SMLM_ISA_TRAILING_S:
 		trailing = smlm_code_unit_at(code->code, at + 1);
 		decoded->imm = smlm_signed_unit(trailing);

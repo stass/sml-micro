@@ -156,6 +156,7 @@ let operand_not_given operand =
        | Delta -> "delta"
        | Function -> "function"
        | Shape -> "shape ID"
+       | Descriptor -> "descriptor number"
        | Word_index -> "word index"
        | Width -> "window width"
        | Displacement -> "displacement"))
@@ -175,7 +176,7 @@ let slot_and_constant opcode slot k =
   made opcode (function
     | Slot_a -> slot
     | Constant -> k
-    | (Slot_b | Immediate | Delta | Function | Shape | Word_index | Width | Displacement) as operand ->
+    | (Slot_b | Immediate | Delta | Function | Shape | Descriptor | Word_index | Width | Displacement) as operand ->
         operand_not_given operand)
 
 (* A 32-bit word into [slot]: LI below 2^16, else LI of its low half and
@@ -190,7 +191,7 @@ let slot_pair opcode a b =
   made opcode (function
     | Slot_a -> a
     | Slot_b | Immediate -> b
-    | (Constant | Delta | Function | Shape | Word_index | Width | Displacement) as operand ->
+    | (Constant | Delta | Function | Shape | Descriptor | Word_index | Width | Displacement) as operand ->
         operand_not_given operand)
 
 (* Constants *)
@@ -264,7 +265,7 @@ let write_field cx ~at ~result ~scratch (field : Select.field) =
       | Slot_b -> first cx field.ref
       | Shape -> id
       | Word_index -> field.index
-      | (Immediate | Constant | Delta | Function | Width | Displacement) as operand -> operand_not_given operand))
+      | (Immediate | Constant | Delta | Function | Descriptor | Width | Displacement) as operand -> operand_not_given operand))
 
 (* One step of a selection (Select.step), A where its [a] points; an
    [LI] step's number is its trailing constant, and a step that names a
@@ -303,7 +304,7 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
           match window with
           | Some (_, displacement) -> displacement
           | None -> operand_not_given operand)
-      | (Delta | Function | Word_index) as operand -> operand_not_given operand))
+      | (Delta | Function | Descriptor | Word_index) as operand -> operand_not_given operand))
 
 (* The first slot of the result's place: of the one result, or of the
    run the results of an element read take, found from its first result
@@ -362,7 +363,7 @@ let destination_opcodes : Core_ir.array_placement -> Isa.opcode list = function
 let allocates (opcode : Isa.opcode) =
   match (Isa.opcode_info opcode).pricing with
   | Creation -> true
-  | Element | Table | Table_plus_count -> opcode = Opcode_build || opcode = Opcode_buildr
+  | Element | Table | Table_plus_count | Message | Record -> opcode = Opcode_build || opcode = Opcode_buildr
 
 (* The allocation site of [operation]'s step [opcode], an allocating one:
    its destination, which [opcode] must allocate in, and the bytes of the
@@ -406,7 +407,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
       add cx ~at
         (made Opcode_reserve (function
           | Constant -> words
-          | (Slot_a | Slot_b | Immediate | Delta | Function | Shape | Word_index | Width | Displacement) as operand ->
+          | (Slot_a | Slot_b | Immediate | Delta | Function | Shape | Descriptor | Word_index | Width | Displacement) as operand ->
               operand_not_given operand)))
     reservation;
   moves cx ~at placements;
@@ -461,7 +462,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
     Instruction
       (made Opcode_callc (function
         | Slot_a -> record
-        | (Slot_b | Immediate | Constant | Delta | Function | Shape | Word_index | Width | Displacement) as operand ->
+        | (Slot_b | Immediate | Constant | Delta | Function | Shape | Descriptor | Word_index | Width | Displacement) as operand ->
             operand_not_given operand))
   in
   let written ?site item =
@@ -593,7 +594,7 @@ let case_edge_of cx ~(subject : Core_ir.operand)
           | Slot_b -> first cx var
           | Shape -> id
           | Word_index -> word
-          | (Immediate | Constant | Delta | Function | Width | Displacement) as operand -> operand_not_given operand)
+          | (Immediate | Constant | Delta | Function | Descriptor | Width | Displacement) as operand -> operand_not_given operand)
       in
       { target; moves = []; loads = List.map load words }
   | ( Fields _,
@@ -905,7 +906,7 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
         (made Opcode_ret (function
           | Slot_a -> span_start ~first ~words
           | Immediate -> words
-          | (Slot_b | Constant | Delta | Function | Shape | Word_index | Width | Displacement) as
+          | (Slot_b | Constant | Delta | Function | Shape | Descriptor | Word_index | Width | Displacement) as
             operand ->
               operand_not_given operand))
   | ( (Tail_call { callee; _ } | Tail_call_with_environment { callee; _ }),
@@ -920,7 +921,7 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
       add cx ~at
         (made Opcode_fault (function
           | Immediate -> (Isa.fault_info fault).number
-          | (Slot_a | Slot_b | Constant | Delta | Function | Shape | Word_index | Width | Displacement)
+          | (Slot_a | Slot_b | Constant | Delta | Function | Shape | Descriptor | Word_index | Width | Displacement)
             as operand ->
               operand_not_given operand))
   | Tail_call_value _, Tail_call { first; words; moves = placements } ->
@@ -930,7 +931,7 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
         (made Opcode_tailcallc (function
           | Slot_a -> first
           | Immediate -> words
-          | (Slot_b | Constant | Delta | Function | Shape | Word_index | Width | Displacement) as operand ->
+          | (Slot_b | Constant | Delta | Function | Shape | Descriptor | Word_index | Width | Displacement) as operand ->
               operand_not_given operand))
   | ( ( Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
   | Tail_call_with_environment _
@@ -1051,7 +1052,7 @@ let branch_instruction ~delta opcode ~a ~b =
     | Slot_a -> a
     | Slot_b | Immediate -> b
     | Delta -> delta
-    | (Constant | Function | Shape | Word_index | Width | Displacement) as
+    | (Constant | Function | Shape | Descriptor | Word_index | Width | Displacement) as
       operand ->
         operand_not_given operand
   in
@@ -1059,7 +1060,7 @@ let branch_instruction ~delta opcode ~a ~b =
   | Ok instruction -> Some instruction
   | Error Delta -> None
   | Error
-      (Slot_a | Slot_b | Immediate | Constant | Function | Shape | Word_index | Width | Displacement)
+      (Slot_a | Slot_b | Immediate | Constant | Function | Shape | Descriptor | Word_index | Width | Displacement)
     ->
       Internal_error.unlocated "emission branched on a slot out of range"
 
@@ -1069,7 +1070,7 @@ let named_call ~function_id ~opcode ~slot ~words callee =
     | Slot_a -> slot
     | Immediate -> words
     | Function -> function_id callee
-    | (Slot_b | Constant | Delta | Shape | Word_index | Width | Displacement) as operand ->
+    | (Slot_b | Constant | Delta | Shape | Descriptor | Word_index | Width | Displacement) as operand ->
         operand_not_given operand)
 
 (* [item]'s instruction with [delta], if it is a branch. *)
@@ -1343,7 +1344,7 @@ let capture_loads cx ~at code captures =
                  | Slot_b -> 0
                  | Shape -> id
                  | Word_index -> index + word
-                 | (Immediate | Constant | Delta | Function | Width | Displacement) as operand ->
+                 | (Immediate | Constant | Delta | Function | Descriptor | Width | Displacement) as operand ->
                      operand_not_given operand))
            done
          end;

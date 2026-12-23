@@ -1720,7 +1720,7 @@ let well_formed ~functions (func : Code_sections.func) =
           | Trailing_fn when instruction.imm >= functions ->
               Some (Printf.sprintf "pc %d names no function" pc)
           | Trailing_s | Trailing_fn | Trailing_k | Trailing_shape
-          | Trailing_field | Trailing_window | Trailing_none ->
+          | Trailing_descriptor | Trailing_field | Trailing_window | Trailing_none ->
               None
       in
       let last_falls_through =

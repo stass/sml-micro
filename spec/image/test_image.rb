@@ -1074,11 +1074,11 @@ class TestImage < Minitest::Test
   # ---- part 8: the quota section ----------------------------------------------
 
   CLASS_KIND = 6
-  GOOD_CLASS = { entry: 0, stack_bytes: 64, heap_space_bytes: 4096, scratch_bytes: 0, start: 1, slots: 1, memory: 2 }.freeze
+  GOOD_CLASS = { entry: 0, stack_bytes: 64, heap_space_bytes: 4096, scratch_bytes: 0, start: 1, slots: 1, memory: 2, mailbox: 0, mailbox_bytes: 0 }.freeze
 
   # cases/base.dl with a quota section of `bytes` that holds the message
   # limit and `classes`, `count` of them counted by the header.
-  def class_text(classes, count: classes.size, bytes: 4 + (24 * classes.size), limit: 64)
+  def class_text(classes, count: classes.size, bytes: 4 + (32 * classes.size), limit: 64)
     rows = classes.each_with_index.map do |c, x|
       "class_entry(image: :classes, index: #{x}, #{c.map { |k, v| "#{k}: #{v}" }.join(", ")})."
     end
@@ -1140,17 +1140,56 @@ class TestImage < Minitest::Test
     assert_equal [[:near, :route_descriptor_unknown, 0]], refusals.map { [_1.image, _1.rule, _1.index] }
   end
 
-  # A case that states its classes states one descriptor for the mailbox of
-  # each and none past them.
-  def test_every_class_has_a_mailbox_descriptor
-    findings = lambda do |*indexes|
-      facts = indexes.map { "endpoint_descriptor(image: :classes, list: :mailbox, index: #{_1}, number: 0)." }
-      text = [class_text([GOOD_CLASS, GOOD_CLASS]), "descriptor_count(image: :classes, count: 1).", *facts].join("\n")
-      PROGRAM.database(text:, name: "class descriptors").check.findings.map { summary(_1) }
+  # A class with a mailbox of the descriptor numbered `number`, in `bytes`.
+  def mailed(number, bytes, **others) = GOOD_CLASS.merge(mailbox: number + 1, mailbox_bytes: bytes, **others)
+
+  # The first refusal of an image with descriptors whose largest messages are
+  # `largest` bytes, by the rules on mailboxes.
+  def mailbox_refusal(classes, largest)
+    facts = largest.each_with_index.map { |n, d| "descriptor_largest(image: :classes, number: #{d}, bytes: #{n})." }
+    text = [class_text(classes), "descriptor_count(image: :classes, count: #{largest.size}).", *facts].join("\n")
+    PROGRAM.database(text:, name: "mailboxes").check!.rows(:first_endpoint_refusal).map { [_1.rule, _1.index] }
+  end
+
+  # A mailbox names a descriptor of its image and holds the largest record of
+  # it, 12 bytes and the message padded to words. Refused: a number past the
+  # descriptors, in an image of none too, and a ring a word short.
+  # Seeded failure: a record without its padding admits a ring of 76 bytes for
+  # a message of 65.
+  def test_mailbox_holds_its_largest_record
+    assert_equal [], mailbox_refusal([GOOD_CLASS, mailed(1, 80), mailed(0, 12)], [0, 65])
+    assert_equal [[:record_exceeds_mailbox, 1]], mailbox_refusal([GOOD_CLASS, mailed(1, 76), mailed(0, 8)], [0, 65])
+    assert_equal [[:mailbox_descriptor_unknown, 1]], mailbox_refusal([mailed(1, 4), mailed(2, 80)], [0, 65])
+    assert_equal [[:mailbox_descriptor_unknown, 0]], mailbox_refusal([mailed(0, 80)], [])
+  end
+
+  # A ring and its descriptor are stated together, the ring in whole words.
+  def test_mailbox_is_whole
+    { { mailbox_bytes: 80 } => :class_mailbox_incomplete, { mailbox: 1 } => :class_mailbox_incomplete,
+      { mailbox: 1, mailbox_bytes: 78 } => :class_size_misaligned }.each do |fault, rule|
+      assert_equal [[rule, 1], [rule], false], class_verdict([GOOD_CLASS, GOOD_CLASS.merge(fault)]), fault
     end
-    assert_equal [], findings.(0, 1)
-    assert_equal [[:violation, :mailbox_descriptor_not_stated, { i: :classes, x: 1 }]], findings.(0)
-    assert_equal [[:violation, :mailbox_descriptor_outside_count, { i: :classes, x: 2, c: 2 }]], findings.(0, 1, 2)
+  end
+
+  def test_mailbox_without_its_largest_message_is_no_case
+    text = [class_text([mailed(0, 80)]), "descriptor_count(image: :classes, count: 1)."].join("\n")
+    assert_equal [:mailbox_largest_not_stated], PROGRAM.database(text:, name: "largest").check.findings.map(&:label)
+  end
+
+  # Slots run through the started classes and then the spawned ones, each in the
+  # table's order, and services through the classes of one started process.
+  # Seeded failure: slots in the table's order alone put class 3 at 6.
+  def test_numbers_of_slots_and_services
+    classes = [{ start: 2, slots: 2 }, {}, { start: 0, slots: 3 }, {}, { start: 0, slots: 1 }].map { GOOD_CLASS.merge(_1) }
+    m = PROGRAM.database(text: class_text(classes), name: "numbers").check!
+    assert_equal [[0, 0], [1, 2], [2, 4], [3, 3], [4, 7]], m.rows(:class_first_slot).map { [_1.index, _1.slot] }.sort
+    assert_equal [[1, 0], [3, 1]], m.rows(:class_service).map { [_1.index, _1.service] }.sort
+    assert_equal 0, m.rows(:constant, name: :first_generation).first.value
+  end
+
+  def test_record_framing_is_the_budgets
+    budget = File.read(File.join(__dir__, "..", "budget", "budget.dl"))[/:message_framing, value: (\d+)/, 1].to_i
+    assert_equal budget, db.check!.rows(:constant, name: :record_framing_bytes).first.value
   end
 
   def test_endpoint_without_descriptor_count
@@ -1162,7 +1201,7 @@ class TestImage < Minitest::Test
   def test_quota_rules
     assert_equal [[1, :quota_section_size, :section], [2, :message_limit_out_of_range, :section],
                   [3, :class_size_misaligned, :class], [4, :class_size_zero, :class],
-                  [5, :class_slots_zero, :class], [6, :class_started_and_spawned, :class], [7, :class_memory_unknown, :class]],
+                  [5, :class_slots_zero, :class], [6, :class_started_and_spawned, :class], [7, :class_memory_unknown, :class], [8, :class_mailbox_incomplete, :class]],
                  db.check!.rows(:quota_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
   end
 

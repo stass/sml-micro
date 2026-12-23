@@ -16,7 +16,9 @@ module Gen
 
     Param = Data.define(:type, :name)
 
+    # The runtime's table holds only what it runs.
     def render(tables)
+      tables = tables.with(enums: tables.enums.map { _1.with(members: _1.members.select(&:runs)) })
       prefix = Name.of("smlm") + tables.spec
       { "#{prefix.snake}.h" => header(tables, prefix) }
     end

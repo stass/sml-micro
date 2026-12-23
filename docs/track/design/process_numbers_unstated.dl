@@ -1,4 +1,5 @@
 item(id: :process_numbers_unstated, title: "The numbers of process slots, generations and services are stated nowhere", severity: :medium) {
+  closed(as: :done, note: "Stated in spec/image part 8, from the table of classes: class_first_slot, first_generation, class_service. The evaluator numbered the slots through all classes in the table's order, against design 10, which puts the started classes first, as the loader does; it follows them now. A route's service takes a number past those of the classes.").
   body(text: """
     A pid is encoded as its slot and generation and a service as its number in its app
     (spec/codec), and the bytes of a message are compared between the evaluator and a compiled

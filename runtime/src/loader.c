@@ -286,6 +286,9 @@ plan(load_t *load, smlm_demand_t *demand)
 	/* Fewer than 2^16 classes of fewer than 2^16 slots: below 2^32. */
 	for (uint32_t i = 0; i < sections->class_count; i++) {
 		c = smlm_class_at(sections, i);
+		/* No step takes a message yet, so a load offers no mailbox. */
+		if (c.mailbox != 0)
+			return (SMLM_ERR_UNSUPPORTED);
 		load->slots += c.slots;
 		load->started += started_slots(&c);
 	}

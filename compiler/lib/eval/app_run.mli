@@ -19,8 +19,8 @@
 
 (** A process class of the app, in the order of its manifest: [start]
     processes start with the app, and the class has [slots] slots.  Slots are
-    numbered from 0, through the classes in order, and [start] is at most
-    [slots].  A class with one process
+    numbered from 0, through the classes with [start] above 0 in order and then
+    through the others in order, and [start] is at most [slots].  A class with one process
     from the start has a service; services are numbered likewise. *)
 type process_class = {
   name : string;

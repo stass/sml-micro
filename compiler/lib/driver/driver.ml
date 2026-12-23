@@ -612,6 +612,7 @@ let app options ~(manifest : Manifest.t) ~path text =
       start = stated.start;
       slots = stated.slots;
       memory = stated.memory;
+      mailbox = None;
       stack_bytes = stated.stack_bytes;
       heap_space_bytes = stated.heap_space_bytes;
       scratch_bytes = stated.scratch_bytes;

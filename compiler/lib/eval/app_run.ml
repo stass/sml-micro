@@ -37,17 +37,24 @@ let messages_of { name; entry; _ } =
 (* The first process of a slot. *)
 let first_of slot : Value.address = { slot; generation = 0 }
 
-(* The first slot of each class, in order. *)
+(* Each class with its first slot: the slots of the started classes come first,
+   then those of the spawned ones, each in the order of the classes. *)
 let with_first_slots classes =
-  let next = ref 0 in
-  List.map
-    (fun process_class ->
-      if process_class.start > process_class.slots then
-        invalid_arg ("App_run.app: too few slots for class " ^ process_class.name);
-      let first = !next in
-      next := first + process_class.slots;
-      (process_class, first))
-    classes
+  let check process_class =
+    if process_class.start > process_class.slots then
+      invalid_arg ("App_run.app: too few slots for class " ^ process_class.name)
+  in
+  List.iter check classes;
+  let slots_of = List.fold_left (fun sum { slots; _ } -> sum + slots) 0 in
+  let is_started { start; _ } = start > 0 in
+  let rec place ~started ~spawned = function
+    | [] -> []
+    | process_class :: rest when is_started process_class ->
+      (process_class, started) :: place ~started:(started + process_class.slots) ~spawned rest
+    | process_class :: rest ->
+      (process_class, spawned) :: place ~started ~spawned:(spawned + process_class.slots) rest
+  in
+  place ~started:0 ~spawned:(slots_of (List.filter is_started classes)) classes
 
 let app program classes ~message_limit ~step_bound =
   let outcome = Eval.program ~step_bound program in
@@ -90,7 +97,7 @@ type misfit = No_process | Waits | Not_a_send | Not_a_resource_fault
    has without limit, or by the clock: never by what the program computes. *)
 let is_resource_fault : Eval_types.fault -> bool = function
   | Region_limit | Heap_limit | Stack_limit | Loan_expired | Quota -> true
-  | Overflow | Divide_by_zero | Bounds | Object_too_large | Unreachable -> false
+  | Overflow | Divide_by_zero | Bounds | Object_too_large | Unreachable | Bad_message -> false
 
 (* ---- The state between two acts ---- *)
 

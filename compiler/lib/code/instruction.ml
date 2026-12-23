@@ -39,6 +39,7 @@ type operand =
   | Delta
   | Function
   | Shape
+  | Descriptor
   | Word_index
   | Width
   | Displacement
@@ -92,6 +93,7 @@ let trailing_operand (trailing : Isa.trailing) =
   | Trailing_s -> [ Delta ]
   | Trailing_fn -> [ Function ]
   | Trailing_shape -> [ Shape ]
+  | Trailing_descriptor -> [ Descriptor ]
   | Trailing_field -> [ Shape; Word_index ]
   | Trailing_window -> [ Width; Displacement ]
 
@@ -115,7 +117,7 @@ let slot_range field = { low = 0; high = (1 lsl (2 * width field)) - 1 }
 let range = function
   | Slot_a -> slot_range A
   | Slot_b | Immediate -> slot_range B
-  | Constant | Function | Shape | Word_index ->
+  | Constant | Function | Shape | Descriptor | Word_index ->
     { low = 0; high = (1 lsl unit_bits) - 1 }
   | Delta ->
     let half = 1 lsl (unit_bits - 1) in
@@ -131,7 +133,7 @@ let with_operand t (operand, value) =
   match operand with
   | Slot_a -> { t with a = value }
   | Slot_b | Immediate -> { t with b = value }
-  | Constant | Delta | Function | Shape | Width -> { t with imm = value }
+  | Constant | Delta | Function | Shape | Descriptor | Width -> { t with imm = value }
   | Word_index | Displacement -> { t with index = value }
 
 (* Each operand's value is asked once, so the value checked is the value
@@ -172,7 +174,7 @@ let window_of_unit unit =
 let trailing_units t =
   match (Isa.opcode_info t.opcode).trailing with
   | Trailing_none -> []
-  | Trailing_k | Trailing_fn | Trailing_shape -> [ t.imm ]
+  | Trailing_k | Trailing_fn | Trailing_shape | Trailing_descriptor -> [ t.imm ]
   | Trailing_s -> [ t.imm land ((1 lsl unit_bits) - 1) ]
   | Trailing_field -> [ t.imm; t.index ]
   | Trailing_window -> [ window_unit ~width:t.imm ~displacement:t.index ]
@@ -205,7 +207,7 @@ let read_trailing units (trailing : Isa.trailing) ~at =
   let get offset = Code_units.get units (at + offset) in
   match trailing with
   | Trailing_none -> (0, 0)
-  | Trailing_k | Trailing_fn | Trailing_shape -> (get 0, 0)
+  | Trailing_k | Trailing_fn | Trailing_shape | Trailing_descriptor -> (get 0, 0)
   | Trailing_s -> (signed (get 0), 0)
   | Trailing_field -> (get 0, get 1)
   | Trailing_window -> window_of_unit (get 0)

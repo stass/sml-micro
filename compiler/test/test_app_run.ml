@@ -100,6 +100,11 @@ let schedules =
           "fun a ((), self : int Process.mailbox) = ignore (Process.receive self)\n\
            fun b ((), self : int Process.mailbox) = ignore (Process.receive self)")
       [] [ "quiet, waiting: 0, 1" ];
+    runs "the slots of a started class come before a spawned one's"
+      (fun () ->
+        app [ { (class_ "main") with start = 0; slots = 2 }; class_ "main" ] "fun main () = 7")
+      (turns [ 0; 0 ])
+      [ "process 0.0 returns"; "choice 1: no process" ];
     runs "a process with no mailbox, and several of one class"
       (fun () -> app [ class_ "main" ~start:2 ] "fun main () = 7")
       (turns [ 1; 0 ])

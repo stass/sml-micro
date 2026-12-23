@@ -34,6 +34,7 @@ type operand =
   | Delta
   | Function
   | Shape
+  | Descriptor
   | Word_index
   | Width
   | Displacement

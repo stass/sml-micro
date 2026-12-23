@@ -64,8 +64,9 @@ module Gen
 
   Column = Data.define(:name, :type)
   # A row of an enumerated relation: its constructor name, its key (the
-  # value of the enumeration's key column, or nil) and one cell per column.
-  Member = Data.define(:name, :key, :cells)
+  # value of the enumeration's key column, or nil), one cell per column, and
+  # whether the runtime runs it (EnumSource without_step).
+  Member = Data.define(:name, :key, :cells, :runs)
   # An enumerated relation. key is the Column whose value a member encodes
   # (an opcode's number), or nil when members are only distinct.
   Enum = Data.define(:name, :key, :columns, :members)
@@ -107,8 +108,10 @@ module Gen
   # sets: columns the members gain from other relations (SetColumn);
   # joins: columns they gain from a relation of one row per member
   # (JoinColumn).
-  EnumSource = Data.define(:relation, :name, :key, :of_layouts, :sets, :joins) do
-    def initialize(relation:, name:, key: nil, of_layouts: false, sets: [], joins: [])
+  # without_step: a relation that names the members the runtime does not run
+  # yet, which its own table leaves out.
+  EnumSource = Data.define(:relation, :name, :key, :of_layouts, :sets, :joins, :without_step) do
+    def initialize(relation:, name:, key: nil, of_layouts: false, sets: [], joins: [], without_step: nil)
       super
     end
   end
@@ -178,7 +181,9 @@ module Gen
                                                   of: :shape_kind)],
                              joins: [JoinColumn.new(relation: :balance_effect,
                                                     member: :mnemonic,
-                                                    value: :effect)]),
+                                                    value: :effect)],
+                             without_step: :without_step),
+              EnumSource.new(relation: :send_outcome, name: :name, key: :number),
               EnumSource.new(relation: :reason, name: :name, key: :rank),
               EnumSource.new(relation: :verifier_rule, name: :name),
               EnumSource.new(relation: :class_rule, name: :name, key: :rank),
@@ -206,6 +211,7 @@ module Gen
               EnumSource.new(relation: :root_map_rule, name: :name, key: :rank),
               EnumSource.new(relation: :process_memory, name: :name, key: :id),
               EnumSource.new(relation: :quota_rule, name: :name, key: :rank),
+              EnumSource.new(relation: :endpoint_rule, name: :name, key: :rank),
               EnumSource.new(relation: :run_kind, name: :name, key: :id),
               EnumSource.new(relation: :run_fields, name: :kind, key: :id),
               EnumSource.new(relation: :table_representation, name: :name, key: :id),
@@ -335,10 +341,12 @@ module Gen
           row.merge(join.relation => join_cell(join, model, row.fetch(source.name)))
         end
       end
+      stepless = source.without_step ? model.rows(source.without_step).map { _1.to_h.values.first } : []
       members = rows.map do |row|
         origin = "#{source.relation} #{row}"
         Member.new(name: Name.of(row.fetch(source.name)),
                    key: source.key && row.fetch(source.key),
+                   runs: !stepless.include?(row.fetch(source.name)),
                    cells: row.values.map { cell(_1, origin:) })
       end
       key = source.key && columns[names.index(source.key)]

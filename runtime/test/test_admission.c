@@ -175,6 +175,9 @@ refusal_is(const smlm_refusal_t *got, const smlm_refusal_t *want)
 	case SMLM_REFUSAL_CLASS:
 		return (got->class.rule == want->class.rule &&
 		    got->class.class_index == want->class.class_index);
+	case SMLM_REFUSAL_ENDPOINT:
+		return (got->endpoint.rule == want->endpoint.rule &&
+		    got->endpoint.class_index == want->endpoint.class_index);
 	case SMLM_REFUSAL_SCHEMA:
 		return (got->schema.rule == want->schema.rule &&
 		    got->schema.descriptor == want->schema.descriptor &&
@@ -848,33 +851,34 @@ test_class_rules(smlm_unit_t *unit)
 #define	SLOTS(start, slots)	((start) | UINT32_C(slots) << 16)
 #define	ONE			SLOTS(1, 1)
 	const struct {
+		/* Six words a class; the two of its mailbox are zero. */
 		uint32_t	 words[12];
 		uint32_t	 count;
 		size_t		 bytes;
 		smlm_refusal_t	 want;
 	} samples[] = {
-		{ { 0, 1024, 4, 0, ONE, 2 }, 0, 24,
+		{ { 0, 1024, 4, 0, ONE, 2 }, 0, 32,
 		    TABLE(QUOTA_SECTION_SIZE, false, 0) },
-		{ { 0, 1024, 4, 0, ONE, 2 }, 2, 24,
+		{ { 0, 1024, 4, 0, ONE, 2 }, 2, 32,
 		    TABLE(QUOTA_SECTION_SIZE, false, 0) },
-		{ { 0, 1024, 4, 0, ONE, 2 }, 1, 23,
+		{ { 0, 1024, 4, 0, ONE, 2 }, 1, 31,
 		    TABLE(QUOTA_SECTION_SIZE, false, 0) },
-		{ { 0, 0, 4, 0, ONE, 2, 0, 1024, 6, 0, ONE, 2 }, 2, 48,
+		{ { 0, 0, 4, 0, ONE, 2, 0, 1024, 6, 0, ONE, 2 }, 2, 64,
 		    TABLE(CLASS_SIZE_MISALIGNED, true, 1) },
-		{ { 0, 1024, 4, 0, 0, 2, 0, 1024, 0, 0, ONE, 2 }, 2, 48,
+		{ { 0, 1024, 4, 0, 0, 2, 0, 1024, 0, 0, ONE, 2 }, 2, 64,
 		    TABLE(CLASS_SIZE_ZERO, true, 1) },
-		{ { 0, 1024, 4, 0, SLOTS(1, 2), 2, 0, 1024, 4, 0, 0, 2 }, 2, 48,
+		{ { 0, 1024, 4, 0, SLOTS(1, 2), 2, 0, 1024, 4, 0, 0, 2 }, 2, 64,
 		    TABLE(CLASS_SLOTS_ZERO, true, 1) },
 		{ { 0, 1024, 4, 0, ONE, 3, 0, 1024, 4, 0, SLOTS(1, 2), 2 }, 2,
-		    48, TABLE(CLASS_STARTED_AND_SPAWNED, true, 1) },
+		    64, TABLE(CLASS_STARTED_AND_SPAWNED, true, 1) },
 		{ { 0, 1024, 4, 0, SLOTS(0, 65535), 1, 0, 1024, 4, 0, ONE, 3 },
-		    2, 48, TABLE(CLASS_MEMORY_UNKNOWN, true, 1) },
-		{ { 0, 1024, 4, 0, ONE, 0 }, 1, 24,
+		    2, 64, TABLE(CLASS_MEMORY_UNKNOWN, true, 1) },
+		{ { 0, 1024, 4, 0, ONE, 0 }, 1, 32,
 		    TABLE(CLASS_MEMORY_UNKNOWN, true, 0) },
 		/* The class rules hold for a spawned class too. */
 		{ { 0, 1024, 4, 0, ONE, 2, UINT32_MAX, 4, 4, 0, SLOTS(0, 1), 1 },
-		    2, 48, CLASS(ENTRY_FUNCTION_MISSING, 1) },
-		{ { 0, 4, 4, 0, ONE, 2 }, 1, 24,
+		    2, 64, CLASS(ENTRY_FUNCTION_MISSING, 1) },
+		{ { 0, 4, 4, 0, ONE, 2 }, 1, 32,
 		    CLASS(ENTRY_FRAME_EXCEEDS_STACK, 0) },
 	};
 #undef ONE
@@ -886,16 +890,19 @@ test_class_rules(smlm_unit_t *unit)
 	const smlm_code_t *code;
 	smlm_refusal_t refusal;
 	smlm_sections_t sections;
-	uint8_t quotas[SMLM_IMAGE_APP_QUOTA_SIZE + 48], bad_table[4] = { 1, 0, 0, 0 };
+	uint8_t quotas[SMLM_IMAGE_APP_QUOTA_SIZE +
+	    2 * SMLM_IMAGE_PROCESS_CLASS_SIZE], bad_table[4] = { 1, 0, 0, 0 };
 	uint8_t *scratch;
 	size_t scratch_bytes;
 
 	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
 	scratch = smlm_unit_alloc(scratch_bytes);
 	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+		memset(quotas, 0, sizeof(quotas));
 		memcpy(quotas, smlm_least_quotas, sizeof(smlm_least_quotas));
 		for (size_t b = 0; b < sizeof(samples[i].words); b++)
-			quotas[SMLM_IMAGE_APP_QUOTA_SIZE + b] =
+			quotas[SMLM_IMAGE_APP_QUOTA_SIZE + b / 24 *
+			    SMLM_IMAGE_PROCESS_CLASS_SIZE + b % 24] =
 			    (uint8_t)(samples[i].words[b / 4] >> 8 * (b % 4));
 		sections = (smlm_sections_t){ .table = v->table,
 		    .table_bytes = v->table_bytes, .code = v->code,
@@ -979,6 +986,74 @@ test_message_limit(smlm_unit_t *unit)
 	free(scratch);
 }
 
+/*
+ * A class's mailbox: whole or absent, of a descriptor that the image has, and
+ * with room for the largest record of it.  The section holds the descriptor
+ * of a u32, whose record is 16 bytes.
+ */
+static void
+test_mailboxes(smlm_unit_t *unit)
+{
+	const uint32_t good = SMLM_IMAGE_ENDPOINT_RULE_COUNT + 1;
+	const struct {
+		uint32_t mailbox, bytes;
+		smlm_refusal_kind_t kind;
+		uint32_t rule;
+	} samples[] = {
+		{ 0, 0, 0, good },
+		{ 1, 16, 0, good },
+		{ 1, 12, SMLM_REFUSAL_ENDPOINT,
+		    SMLM_IMAGE_ENDPOINT_RULE_RECORD_EXCEEDS_MAILBOX },
+		{ 2, 16, SMLM_REFUSAL_ENDPOINT,
+		    SMLM_IMAGE_ENDPOINT_RULE_MAILBOX_DESCRIPTOR_UNKNOWN },
+		{ UINT32_MAX, 16, SMLM_REFUSAL_ENDPOINT,
+		    SMLM_IMAGE_ENDPOINT_RULE_MAILBOX_DESCRIPTOR_UNKNOWN },
+		{ 1, 0, SMLM_REFUSAL_QUOTA,
+		    SMLM_IMAGE_QUOTA_RULE_CLASS_MAILBOX_INCOMPLETE },
+		{ 0, 16, SMLM_REFUSAL_QUOTA,
+		    SMLM_IMAGE_QUOTA_RULE_CLASS_MAILBOX_INCOMPLETE },
+		{ 1, 18, SMLM_REFUSAL_QUOTA,
+		    SMLM_IMAGE_QUOTA_RULE_CLASS_SIZE_MISALIGNED },
+	};
+	/* The head, the one record, and its table, the leaf u32. */
+	const uint32_t schemas[] = { 1, 4, 1, 4 | 4 << 16,
+	    SMLM_IMAGE_RUN_KIND_LEAF | SMLM_IMAGE_TABLE_LEAF_U32 << 16 };
+	const smlm_vector_t *v = smlm_vector_named("isa/golden/golden");
+	uint32_t quotas[] = { 64, 0, 1024, 4096, 0, 1 | 1 << 16,
+	    SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 0, 0 };
+	smlm_code_storage_t storage;
+	const smlm_code_t *code;
+	smlm_refusal_t refusal;
+	smlm_sections_t sections;
+	uint8_t *scratch;
+	size_t scratch_bytes;
+
+	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes,
+	    sizeof(schemas));
+	scratch = smlm_unit_alloc(scratch_bytes);
+	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+		quotas[7] = samples[i].mailbox;
+		quotas[8] = samples[i].bytes;
+		sections = (smlm_sections_t){ .table = v->table,
+		    .table_bytes = v->table_bytes, .code = v->code,
+		    .code_bytes = v->code_bytes,
+		    .schemas = (const uint8_t *)schemas,
+		    .schemas_bytes = sizeof(schemas),
+		    .quotas = (const uint8_t *)quotas,
+		    .quotas_bytes = sizeof(quotas), .class_count = 1 };
+		SMLM_CHECK_EQ(unit, smlm_admit(v->role, &sections, scratch,
+		    scratch_bytes, &storage, &code, &refusal),
+		    samples[i].rule == good ? SMLM_ADMITTED : SMLM_REFUSED);
+		if (samples[i].rule == good)
+			continue;
+		SMLM_CHECK_EQ(unit, refusal.kind, samples[i].kind);
+		SMLM_CHECK_EQ(unit, samples[i].kind == SMLM_REFUSAL_ENDPOINT ?
+		    (uint32_t)refusal.endpoint.rule :
+		    (uint32_t)refusal.quota.rule, samples[i].rule);
+	}
+	free(scratch);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_vectors),
 	SMLM_UNIT_CASE(test_shape_vectors),
@@ -987,6 +1062,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_constant_section_past_bound),
 	SMLM_UNIT_CASE(test_class_rules),
 	SMLM_UNIT_CASE(test_message_limit),
+	SMLM_UNIT_CASE(test_mailboxes),
 	SMLM_UNIT_CASE(test_sections_at_any_address),
 	SMLM_UNIT_CASE(test_scratch_too_small),
 	SMLM_UNIT_CASE(test_branch_below_zero),

@@ -141,6 +141,15 @@ quota_rule_name(smlm_image_quota_rule_t rule)
 }
 
 static const char *
+endpoint_rule_name(smlm_image_endpoint_rule_t rule)
+{
+	switch (rule) {
+	SMLM_IMAGE_ENDPOINT_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_endpoint_rule");
+}
+
+static const char *
 schema_rule_name(smlm_image_schema_rule_t rule)
 {
 	switch (rule) {
@@ -261,6 +270,7 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 		case SMLM_REFUSAL_QUOTA:
 		case SMLM_REFUSAL_CLASS:
 		case SMLM_REFUSAL_SCHEMA:
+		case SMLM_REFUSAL_ENDPOINT:
 		case SMLM_REFUSAL_INSTRUCTION:
 			break;
 		default:
@@ -351,6 +361,12 @@ image_verdict_put(FILE *stream, const image_verdict_t *v)
 		fprintf(stream, "refused: %s, process class %lu",
 		    class_rule_name(v->refusal.class.rule),
 		    (unsigned long)v->refusal.class.class_index);
+		return;
+	}
+	if (v->refusal.kind == SMLM_REFUSAL_ENDPOINT) {
+		fprintf(stream, "refused: %s, class %lu",
+		    endpoint_rule_name(v->refusal.endpoint.rule),
+		    (unsigned long)v->refusal.endpoint.class_index);
 		return;
 	}
 	if (v->refusal.kind == SMLM_REFUSAL_SCHEMA) {

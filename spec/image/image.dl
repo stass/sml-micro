@@ -34,6 +34,11 @@ constant(name: :import_abi, value: 1).     # the only one
 # encodes to: that of spec/budget's manifest key max_message_bytes.
 constant(name: :least_message_limit, value: 1).
 constant(name: :greatest_message_limit, value: 256).
+# The bytes of a mailbox record beside its message, which is padded to whole
+# words: spec/budget's message_framing.
+constant(name: :record_framing_bytes, value: 12).
+# The generation of the first process of a slot (part 8).
+constant(name: :first_generation, value: 0).
 
 # The minor version, with the SHA-256 of spec/isa's instruction table as
 # test_image.rb writes it out (INSTRUCTION_TABLE). The test fails when the
@@ -41,7 +46,7 @@ constant(name: :greatest_message_limit, value: 256).
 # new digest. A digest restated beside the old version passes, so the two
 # stand on one line, where such an edit shows.
 relation instruction_set(minor: 0..255, table: string) one.
-instruction_set(minor: 7, table: "c2fd127920d3b045bc83231c1cc1da29146dc44a7be4a5391d9b2221f9c7b8c8").
+instruction_set(minor: 8, table: "8318726a41cb387e775f9d78bd3ab8c31a59f1e001ea35c692d049ef2b73f5fc").
 
 # A fixed-size record layout: the header and the directory record.
 relation layout(name: symbol, bytes: integer) lone per name.
@@ -1112,7 +1117,7 @@ layout(name: :app_quota, bytes: 4) {
   field(name: :max_message_bytes, offset: 0, size: 4, type: :u32, meaning: "The message limit: the most bytes a message of the app encodes to. The figures of every message descriptor are derived under it.").
 }
 
-layout(name: :process_class, bytes: 24) {
+layout(name: :process_class, bytes: 32) {
   field(name: :entry, offset: 0, size: 4, type: :u32, meaning: "Function ID of the entry function.").
   field(name: :stack_bytes, offset: 4, size: 4, type: :u32, meaning: "Bytes of the frame stack.").
   field(name: :heap_space_bytes, offset: 8, size: 4, type: :u32, meaning: "Bytes of the heap, the word at offset zero that null names included.").
@@ -1120,6 +1125,8 @@ layout(name: :process_class, bytes: 24) {
   field(name: :start, offset: 16, size: 2, type: :u16, meaning: "Processes that start when the app starts: every slot of the class, or zero.").
   field(name: :slots, offset: 18, size: 2, type: :u16, meaning: "Process slots, each with a block of its own.").
   field(name: :memory, offset: 20, size: 4, type: :u32, meaning: "Memory class of the blocks: the ID of a process_memory.").
+  field(name: :mailbox, offset: 24, size: 4, type: :u32, meaning: "The mailbox: one more than the number of its message descriptor, or zero for a class without one.").
+  field(name: :mailbox_bytes, offset: 28, size: 4, type: :u32, meaning: "Bytes of the mailbox ring of each process, zero for a class without a mailbox.").
 }
 
 # The memory classes a process block may lie in: DMA is no process's.
@@ -1131,7 +1138,7 @@ process_memory(name: :normal, id: 2).
 # stated_figures): tried before anything is reserved, in the order of
 # `rank`, one on a class at the least class that breaks it. The entry function and its
 # frame are the body's (spec/isa, class_rule).
-relation quota_rule(name: symbol, rank: 1..7, place: place)
+relation quota_rule(name: symbol, rank: 1..8, place: place)
   lone per name, lone per rank.
 quota_rule(name: :quota_section_size,       rank: 1, place: :section).
 quota_rule(name: :message_limit_out_of_range, rank: 2, place: :section).
@@ -1140,6 +1147,7 @@ quota_rule(name: :class_size_zero,        rank: 4, place: :class).
 quota_rule(name: :class_slots_zero,       rank: 5, place: :class).
 quota_rule(name: :class_started_and_spawned, rank: 6, place: :class).
 quota_rule(name: :class_memory_unknown,   rank: 7, place: :class).
+quota_rule(name: :class_mailbox_incomplete, rank: 8, place: :class). # a descriptor with no ring, or a ring with no descriptor
 
 # What a case states: the header's count of classes, the message limit, and
 # the entries by index.
@@ -1151,7 +1159,8 @@ forbid message_limit_not_stated if
 relation class_entry(image: image, index: 0..65535, entry: 0..4294967295,
                      stack_bytes: 0..4294967295, heap_space_bytes: 0..4294967295,
                      scratch_bytes: 0..4294967295, start: 0..65535,
-                     slots: 0..65535, memory: 0..4294967295)
+                     slots: 0..65535, memory: 0..4294967295,
+                     mailbox: 0..4294967295, mailbox_bytes: 0..4294967295)
   lone per (image, index).
 forbid class_entry_outside_count if
   class_entry(image: i, index: x), class_count(image: i, count: c), x >= c,
@@ -1165,11 +1174,12 @@ quota_section(image: i, bytes: b) if
   record(image: i, kind: k, bytes: b),
   section_kind(id: k, name: "Imports, quotas and process classes").
 
-# The three sizes of a class; may_be_zero is 1 for the scratch alone.
+# The sizes of a class; may_be_zero is 1 for the scratch and the mailbox.
 relation class_size(image: image, index: integer, bytes: integer, may_be_zero: 0..1).
 class_size(image: i, index: x, bytes: b, may_be_zero: 0) if class_entry(image: i, index: x, stack_bytes: b).
 class_size(image: i, index: x, bytes: b, may_be_zero: 0) if class_entry(image: i, index: x, heap_space_bytes: b).
 class_size(image: i, index: x, bytes: b, may_be_zero: 1) if class_entry(image: i, index: x, scratch_bytes: b).
+class_size(image: i, index: x, bytes: b, may_be_zero: 1) if class_entry(image: i, index: x, mailbox_bytes: b).
 
 relation quota_breach(image: image, rule: quota_rule).
 relation quota_breach_at(image: image, rule: quota_rule, index: integer).
@@ -1192,6 +1202,10 @@ quota_breach_at(image: i, rule: :class_started_and_spawned, index: x) if
   class_entry(image: i, index: x, start: s, slots: n), s > 0, n != s.
 quota_breach_at(image: i, rule: :class_memory_unknown, index: x) if
   class_entry(image: i, index: x, memory: m), not process_memory(id: m).
+quota_breach_at(image: i, rule: :class_mailbox_incomplete, index: x) if
+  class_entry(image: i, index: x, mailbox: 0, mailbox_bytes: b), b != 0.
+quota_breach_at(image: i, rule: :class_mailbox_incomplete, index: x) if
+  class_entry(image: i, index: x, mailbox: d, mailbox_bytes: 0), d != 0.
 
 relation first_quota_refusal(image: image, rule: quota_rule) lone per image.
 first_quota_refusal(image: i, rule: n) if
@@ -1203,6 +1217,36 @@ first_quota_refusal_at(image: i, index: x) if
   x = min(y) { quota_breach_at(image: i, rule: n, index: y) }.
 relation classes_admitted(image: image).
 classes_admitted(image: i) if class_count(image: i), not quota_breach(image: i).
+
+# The numbers of the processes and services of an app, which an address holds
+# (spec/codec, the leaves pid and service). The table of classes gives them,
+# so the image states none, and a message that holds an address has the same
+# bytes whoever runs the app. Process slots are numbered from zero, first
+# through the classes that start with the app and then through the spawned
+# ones, each in the order of the table, a class's slots together: a search for
+# the next ready process then passes no slot that no process has started in.
+# The first process of a slot has the generation
+# first_generation, whether the app or a spawn starts it, and each end
+# advances the slot's by one. Services are numbered
+# from zero through the classes with one process from the start, in the order
+# of the table, one without a mailbox included. A service of another kind, as a
+# route's, takes a number past these, so what is added moves none of them.
+relation class_first_slot(image: image, index: 0..65535, slot: integer) lone per (image, index).
+class_first_slot(image: i, index: x, slot: n) if
+  class_entry(image: i, index: x), classes_admitted(image: i),
+  n = sum(s) { slots_before(image: i, before: y, index: x), class_entry(image: i, index: y, slots: s) }.
+relation slots_before(image: image, before: integer, index: integer).
+slots_before(image: i, before: y, index: x) if
+  class_entry(image: i, index: y, start: s), class_entry(image: i, index: x, start: t), s > 0, t > 0, y < x.
+slots_before(image: i, before: y, index: x) if
+  class_entry(image: i, index: y, start: 0), class_entry(image: i, index: x, start: 0), y < x.
+slots_before(image: i, before: y, index: x) if
+  class_entry(image: i, index: y, start: s), class_entry(image: i, index: x, start: 0), s > 0.
+relation class_service(image: image, index: 0..65535, service: integer)
+  lone per (image, index), lone per (image, service).
+class_service(image: i, index: x, service: n) if
+  class_entry(image: i, index: x, start: 1), classes_admitted(image: i),
+  n = count { class_entry(image: i, index: y, start: 1), y < x }.
 
 # ---------------------------------------------------------------------------
 # Part 9: the descriptors of an image's endpoints. The schema section numbers
@@ -1221,31 +1265,43 @@ endpoint_list(name: :route,   rule: :route_descriptor_unknown).
 
 # The rules on the lists, tried in the order of `rank` once the schemas have
 # passed, since the count of descriptors is theirs (`rule_part`,
-# derived_figures). Without them a step could be compared with a number that
-# no descriptor of the image has.
-relation endpoint_rule(name: symbol, rank: 1..2, place: place) lone per name, lone per rank.
+# derived_figures). Without the first and the last a step could be compared
+# with a number that no descriptor of the image has. Without the second a
+# message that is not too large would find no room in an empty ring, and its
+# sender would be told to retry for ever.
+relation endpoint_rule(name: symbol, rank: 1..3, place: place) lone per name, lone per rank.
 endpoint_rule(name: :mailbox_descriptor_unknown, rank: 1, place: :class).
-endpoint_rule(name: :route_descriptor_unknown,   rank: 2, place: :section).
+endpoint_rule(name: :record_exceeds_mailbox,     rank: 2, place: :class).
+endpoint_rule(name: :route_descriptor_unknown,   rank: 3, place: :section).
 
-# What a case states: the count of an image's descriptors, and the number
-# each endpoint's entry holds.
+# What a case states: the count of an image's descriptors, the most bytes a
+# message of each encodes to where a mailbox needs it, and the number each
+# route's entry holds. A mailbox's is its class's.
 relation descriptor_count(image: image, count: 0..65536) lone per image.
-relation endpoint_descriptor(image: image, list: endpoint_list, index: 0..65535, number: 0..65535)
+relation descriptor_largest(image: image, number: 0..65535, bytes: 0..65535) lone per (image, number).
+relation endpoint_descriptor(image: image, list: endpoint_list, index: 0..65535, number: 0..4294967295)
   lone per (image, list, index).
+endpoint_descriptor(image: i, list: :mailbox, index: x, number: d - 1) if
+  class_entry(image: i, index: x, mailbox: d), d > 0, classes_admitted(image: i).
 
-# Every class of a case that states its classes has a mailbox entry, and no
-# entry is past them: a mailbox without a number would leave a step nothing
-# to be compared with.
-forbid mailbox_descriptor_not_stated if
-  descriptor_count(image: i), class_entry(image: i, index: x),
-  not endpoint_descriptor(image: i, list: :mailbox, index: x).
-forbid mailbox_descriptor_outside_count if
-  endpoint_descriptor(image: i, list: :mailbox, index: x), class_count(image: i, count: c), x >= c.
+# A mailbox of a known descriptor whose largest message the case leaves out
+# would be judged by one rule less.
+forbid mailbox_largest_not_stated if
+  class_entry(image: i, index: x), endpoint_descriptor(image: i, list: :mailbox, index: x, number: d),
+  descriptor_count(image: i, count: c), d < c, not descriptor_largest(image: i, number: d).
 
 relation endpoint_breach_at(image: image, rule: endpoint_rule, index: integer).
 endpoint_breach_at(image: i, rule: r, index: x) if
   endpoint_descriptor(image: i, list: l, index: x, number: d), endpoint_list(name: l, rule: r),
   descriptor_count(image: i, count: c), d >= c.
+# The ring holds the largest record that can enter it, framed and padded. A
+# class with registrations sets aside room for their markers beside it
+# (spec/budget, mailbox_capacity); no image states any.
+endpoint_breach_at(image: i, rule: :record_exceeds_mailbox, index: x) if
+  class_entry(image: i, index: x, mailbox_bytes: b),
+  endpoint_descriptor(image: i, list: :mailbox, index: x, number: d), descriptor_largest(image: i, number: d, bytes: n),
+  constant(name: :record_framing_bytes, value: f), bound(id: :word_bytes, n: w),
+  f + w * ((n + w - 1) / w) > b.
 forbid endpoint_without_descriptor_count if
   endpoint_descriptor(image: i), not descriptor_count(image: i).
 

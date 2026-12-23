@@ -820,7 +820,7 @@ let fault_text : Isa.fault -> string = function
   | Divide_by_zero -> "divide_by_zero"
   | Bounds -> "bounds"
   | Region_limit | Heap_limit | Object_too_large | Stack_limit | Loan_expired
-  | Quota | Unreachable ->
+  | Quota | Unreachable | Bad_message ->
       "a fault no build raises"
 
 (* A build: the layout as the builder of the build function of its

@@ -26,6 +26,30 @@ module IsaSamples
     widths window yield zero_view
   ].freeze
 
+  # The program cases with rows that the interpreter has no step for
+  # (isa.dl, without_step): the runtime's admission refuses each as an
+  # undefined opcode, so no vector of it is made from them.
+  STEPLESS_CASES = %w[messages].freeze
+
+  # The refused forms of a program of the case messages, whose functions are
+  # numbered as in the case: the edits, by what each breaks.
+  MESSAGE_SAMPLES = {
+    send_message_past_frame: [[:recode, 0, 0x6025]],
+    send_nine_past_frame: [[:recode, 1, 1]],
+    send_address_past_frame: [[:recode, 0, 0x6044]],
+    send_no_slot_names_one: [[:recode, 5, 0x6001]],
+    send_descriptor_unknown: [[:recode, 1, 5]],
+    service_past_frame: [[:recode, 2, 0x6150]],
+    self_past_frame: [[:recode, 7, 0x6440]],
+    whereis_past_frame: [[:recode, 8, 0x6530]],
+    receive_origin_past_frame: [[:recode, 0, 0x6210, 1]],
+    receive_region_origin_past_frame: [[:recode, 2, 0x6310, 1]],
+    receive_b_nonzero: [[:recode, 0, 0x6201, 1]],
+    receive_descriptor_unknown: [[:recode, 1, 0xFFFF, 1]],
+    receive_nine_past_frame: [[:recode, 1, 0x6250, 2]],
+    receive_no_slot_past_frame: [[:recode, 1, 0x62E0, 2], [:recode, 2, 2, 2]]
+  }.freeze
+
   # The refused forms of a program of the case branch_operands, one program
   # for each row that branches: the row, by the rule and the operand that each form
   # breaks. In each program the row stands at 0 with its delta at 1, a JLTI
@@ -117,7 +141,7 @@ module IsaSamples
     # 1 to 10 of spec/isa's faults, and FAULT 19 under WIDE in place of the
     # FAULT 3 and the RET; FAULT with a nonzero A, which it does not use.
     faults_fault_0: ["faults", :faults, [[:recode, 2, 0x7000]]],
-    faults_fault_11: ["faults", :faults, [[:recode, 2, 0x700B]]],
+    faults_fault_12: ["faults", :faults, [[:recode, 2, 0x700C]]],
     faults_fault_wide_19: ["faults", :faults, [[:recode, 2, 0xFF01], [:recode, 3, 0x7003]]],
     faults_fault_a: ["faults", :faults, [[:recode, 0, 0x7011, 1]]],
     # The 64-bit immediates one above the top of their range, 63: SHL64 r10,64
@@ -270,6 +294,7 @@ module IsaSamples
     # B 0, and with B 0 and A nonzero, which breaks two rules and is reported
     # by unused_field_nonzero; B 14; a span past the frame; under the
     # prefix, a CALLC whose closure slot is 18.
+    **MESSAGE_SAMPLES.to_h { |name, edits| [name, ["messages", :messages, edits]] },
     closure_calls_call_past_frame: ["closure_calls", :closure_calls, [[:recode, 0, 0x2320]]],
     closure_calls_call_b_nonzero: ["closure_calls", :closure_calls, [[:recode, 0, 0x2311]]],
     closure_calls_call_last: ["closure_calls", :closure_calls, [[:cut, 1]]],

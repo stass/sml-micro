@@ -60,16 +60,26 @@ class TestGen < Minitest::Test
       m = spec.model
       constants = m.rows(spec.source.constants).map(&:to_h)
       [*constants.map { "#{s} constant #{_1[:name]} #{_1[:value]}" },
-       *spec.source.enums.flat_map { enum_lines(spec, _1) },
+       *spec.source.enums.flat_map { enum_lines(spec, _1, language) },
        *layout_names(spec).flat_map { layout_lines(spec, _1) }]
     end.sort
   end
 
-  def enum_lines(spec, enum)
+  # The C table leaves out the rows that the runtime has no step for.
+  def enum_lines(spec, enum, language)
     rows = enum_rows(spec, enum)
+    rows = running(spec, enum, rows) if language == "c"
     prefix = "#{spec.source.spec} #{enum.relation}"
     ["#{spec.source.spec} count #{enum.relation} #{rows.size}",
      *rows.map { |row| "#{prefix} #{row.map { "#{_1}=#{_2}" }.join(' ')}" }]
+  end
+
+  def running(spec, enum, rows)
+    return rows unless enum.without_step
+
+    stepless = spec.model.rows(enum.without_step).map(&:mnemonic)
+    refute_empty stepless
+    rows.reject { stepless.include?(_1.fetch(:mnemonic)) }
   end
 
   # The C header's lines beside `expected`: its list macros, which the
@@ -138,7 +148,7 @@ class TestGen < Minitest::Test
   # member's key at its own position.
   def list_lines(spec, enum)
     s = spec.source.spec
-    rows = spec.model.rows(enum.relation).map(&:to_h)
+    rows = running(spec, enum, spec.model.rows(enum.relation).map(&:to_h))
     lines = rows.each_with_index.map do |row, i|
       value = enum.key ? row.fetch(enum.key) : i + 1
       name = row.fetch(enum.name).to_s.downcase.split(/[^a-z0-9]+/)

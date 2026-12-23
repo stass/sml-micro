@@ -94,7 +94,7 @@ let states_table ?source ?(limit = 200) manifest ~count table =
   | Nothing | File _ -> Alcotest.failf "no image to write: %s" outcome.stderr
 
 let row ~entry ~stack ~start ~slots ~memory =
-  little_endian [ entry; stack; 4096; 64; start lor (slots lsl 16); memory ]
+  little_endian [ entry; stack; 4096; 64; start lor (slots lsl 16); memory; 0; 0 ]
 
 let app_states_its_class () =
   states_table manifest ~count:1 (row ~entry:0 ~stack:1024 ~start:1 ~slots:1 ~memory:2)

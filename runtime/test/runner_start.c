@@ -233,6 +233,7 @@ print_refusal(const smlm_refusal_t *refusal)
 		    (unsigned long)refusal->schema.descriptor,
 		    (unsigned long)refusal->schema.word);
 		return;
+	case SMLM_REFUSAL_ENDPOINT:
 	case SMLM_REFUSAL_CLASS:
 		/* The runners name the entry themselves and hand on no class. */
 		break;

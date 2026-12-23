@@ -171,7 +171,7 @@ let spelled_value (operand : Instruction.operand) text =
   | Slot_a | Slot_b when String.starts_with ~prefix:"r" text ->
     decimal (after_first text)
   | Slot_a | Slot_b -> Malformed
-  | Immediate | Constant | Function | Shape | Word_index | Width | Displacement ->
+  | Immediate | Constant | Function | Shape | Descriptor | Word_index | Width | Displacement ->
     decimal text
   | Delta -> signed text
 
@@ -189,14 +189,14 @@ let with_written found (operand : Instruction.operand) written =
   match operand with
   | Slot_a -> { found with a = written }
   | Slot_b | Immediate -> { found with b = written }
-  | Constant | Delta | Function | Shape | Width -> { found with imm = written }
+  | Constant | Delta | Function | Shape | Descriptor | Width -> { found with imm = written }
   | Word_index | Displacement -> { found with index = written }
 
 let written_of found (operand : Instruction.operand) =
   match operand with
   | Slot_a -> found.a
   | Slot_b | Immediate -> found.b
-  | Constant | Delta | Function | Shape | Width -> found.imm
+  | Constant | Delta | Function | Shape | Descriptor | Width -> found.imm
   | Word_index | Displacement -> found.index
 
 (* Before every operand but the first: a comma. *)
@@ -319,6 +319,7 @@ let operand_description operand =
   | Delta -> "a delta with its sign, " ^ span
   | Function -> "a function ID, " ^ span
   | Shape -> "a shape ID, " ^ span
+  | Descriptor -> "a descriptor number, " ^ span
   | Word_index -> "a word index, " ^ span
   | Width -> "a window width in bits, " ^ span
   | Displacement -> "a displacement in bits, " ^ span

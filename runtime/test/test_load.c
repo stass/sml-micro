@@ -805,6 +805,20 @@ test_load_judges_schemas(smlm_unit_t *unit)
 	free(image.bytes);
 }
 
+/* A class with a mailbox is refused, never started without one. */
+static void
+test_load_offers_no_mailbox(smlm_unit_t *unit)
+{
+	const smlm_class_t class = { .stack_bytes = 1024,
+	    .heap_space_bytes = 256, .start = 1, .slots = 1,
+	    .memory = SMLM_IMAGE_PROCESS_MEMORY_NORMAL, .mailbox = 1,
+	    .mailbox_bytes = 16 };
+	image_t image = app(&class, 1);
+
+	check_fails(unit, small_config(), 0, &image, SMLM_ERR_UNSUPPORTED);
+	free(image.bytes);
+}
+
 /*
  * The checks on the host's arguments: a null image, a policy this build
  * does not offer, and an image that shares a byte with an arena or wraps
@@ -894,6 +908,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_load_share_is_exact),
 	SMLM_UNIT_CASE(test_load_constants),
 	SMLM_UNIT_CASE(test_load_judges_schemas),
+	SMLM_UNIT_CASE(test_load_offers_no_mailbox),
 	SMLM_UNIT_CASE(test_load_refuses_arguments),
 	SMLM_UNIT_CASE(test_load_refuses_fast_overlap),
 };

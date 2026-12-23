@@ -1,0 +1,14 @@
+item(id: :whereis_without_process, title: "What Service.whereis returns when no process of the service is live", severity: :medium) {
+  tag(name: :design).
+  asks(question: "Service.whereis: 'a service -> 'a pid option (recommended), or 'a service -> 'a pid whose address may name an ended process?").
+  body(text: """
+    Between the end of a service's process and its restart, and after it has stopped, no process is
+    there. Design 12 said only that whereis gives the current pid. Options: (a) `'a pid option`,
+    NONE when none is live, as Erlang's whereis answers `undefined`; the program sees the absence
+    where it asks. (b) `'a pid`, the last address, to which every send is Closed; one match less in
+    the program, and an address that the name of the operation says is current and is not.
+    The instruction WHEREIS writes the slots of a flat option, so either type lowers from it, (b)
+    with an address of no live process in place of NONE. The choice is needed before M8.6d
+    types the operation; nothing else of M8.6 waits for it.
+  """).
+}

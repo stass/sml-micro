@@ -1,0 +1,40 @@
+# Messages: a send to a process and to a service, the receives into the heap
+# and into a region, and the two lookups of an address. The descriptors are of
+# a word, of nine slots, of no slot, of a byte string under a limit of 64
+# bytes, and of a byte string under the greatest limit. Each function ends its
+# spans in its frame's last slot. Function 0 sends a word, a byte string and a
+# message of no slot; function 1 receives a word with its three origin words;
+# function 2, under the prefix, a message of nine slots; function 3 makes the
+# reservation that its receive takes.
+program(id: :messages, role: :test) {
+  descriptor(number: 0, slots: 1, words: 0, largest: 4).
+  descriptor(number: 1, slots: 9, words: 0, largest: 36).
+  descriptor(number: 2, slots: 0, words: 0, largest: 0).
+  descriptor(number: 3, slots: 3, words: 18, largest: 64).
+  descriptor(number: 4, slots: 3, words: 66, largest: 256).
+  function(id: 0, last_slot: 4) {
+    code(at: 0, value: 0x6024). code(at: 1, value: 0).  # SEND r2,r4,d0
+    code(at: 2, value: 0x6142). code(at: 3, value: 3).  # SENDS r4,r2,d3
+    code(at: 4, value: 0x0000).                         # NOP
+    code(at: 5, value: 0x6000).                         # SEND r0,r0,d2
+    code(at: 6, value: 2).
+    code(at: 7, value: 0x6430).                         # SELF r3
+    code(at: 8, value: 0x6520).                         # WHEREIS r2,r0
+    code(at: 9, value: 0x0700).                         # HALT r0
+  }
+  function(id: 1, last_slot: 3) {
+    code(at: 0, value: 0x6200). code(at: 1, value: 0).  # RECV r0,d0
+    code(at: 2, value: 0x6300). code(at: 3, value: 0).  # RECVR r0,d0
+    code(at: 4, value: 0x0700).                         # HALT r0
+  }
+  function(id: 2, last_slot: 255) {
+    code(at: 0, value: 0xFFF0).                         # WIDE: A from 240
+    code(at: 1, value: 0x6240). code(at: 2, value: 1).  # RECV r244,d1
+    code(at: 3, value: 0x0700).                         # HALT r0
+  }
+  function(id: 3, last_slot: 5) {
+    code(at: 0, value: 0x3400). code(at: 1, value: 18). # RESERVE 18
+    code(at: 2, value: 0x6200). code(at: 3, value: 3).  # RECV r0,d3
+    code(at: 4, value: 0x0700).                         # HALT r0
+  }
+}

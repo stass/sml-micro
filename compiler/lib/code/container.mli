@@ -6,6 +6,10 @@
     (runtime/src/container.h) is the independent decoder of what this
     writes. *)
 
+(** A class's mailbox: the number of its message descriptor and the bytes of
+    its ring. *)
+type mailbox = { descriptor : int; bytes : int }
+
 (** A process class as an image states it: the function ID of its entry, and
     the processes that start with the app, its slots, the memory its blocks lie
     in, and the bytes of the stack, the heap space and the scratch of each
@@ -18,6 +22,7 @@ type process_class = {
   stack_bytes : int;
   heap_space_bytes : int;
   scratch_bytes : int;
+  mailbox : mailbox option;
 }
 
 (** [write sections shapes ~schemas ~constants ~message_limit ~classes] is the

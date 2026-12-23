@@ -273,6 +273,7 @@ let sample_values (operand : Instruction.operand) =
   | Delta -> [ -32768; -1; 0; 1; 32767 ]
   | Function -> [ 0; 1; 65535 ]
   | Shape -> [ 0; 4; 65535 ]
+  | Descriptor -> [ 0; 1; 65535 ]
   | Word_index -> [ 0; 1; 65535 ]
   | Width -> [ 1; 8; 32; 33; 64 ]
   | Displacement -> [ 0; 1; 1023 ]
@@ -353,7 +354,7 @@ let leading_units_table () =
   let add opcode a b =
     let assignment =
       [ (Instruction.Slot_a, a); (Slot_b, b); (Immediate, b); (Constant, 0);
-        (Delta, 0); (Function, 0); (Shape, 0); (Word_index, 0); (Width, 1);
+        (Delta, 0); (Function, 0); (Shape, 0); (Descriptor, 0); (Word_index, 0); (Width, 1);
         (Displacement, 0) ]
     in
     match Instruction.make opcode (fun operand -> List.assoc operand assignment) with
@@ -518,7 +519,7 @@ let bound_values (operand : Instruction.operand) =
   let { Instruction.low; high } = Instruction.range operand in
   match operand with
   | Slot_a | Slot_b | Immediate -> List.init (high - low + 1) (fun i -> low + i)
-  | Constant | Delta | Function | Shape | Word_index | Width | Displacement ->
+  | Constant | Delta | Function | Shape | Descriptor | Word_index | Width | Displacement ->
     [ low; high ]
 
 let check_line_fits ~per_unit_limit t =

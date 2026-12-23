@@ -5,7 +5,8 @@ item(id: :quota_section_rules_in_image_spec, title: "spec/image states the posit
     spec/image's rule_part relation fixes the one order of the image rules: header (container,
     stated_figures), then body (code_form, shapes, schemas, constants, functions, root_maps,
     classes, derived_figures). Of those parts spec/image states the rules on the message
-    limit and the process classes (quota_rule) and scope_duration_zero. The rules on the figures an image states (weight, cap, quotas, class sizes,
+    limit and the process classes (quota_rule), a class's mailbox (class_mailbox_incomplete, and in the
+    derived_figures part mailbox_descriptor_unknown and record_exceeds_mailbox) and scope_duration_zero. The rules on the figures an image states (weight, cap, quotas, class sizes,
     restart bounds, import and route lists, each in its range) and on figures the schemas derive
     (a mailbox holding its largest record, for a spawned class also its argument) are forbids of
     spec/budget (restart_limit_out_of_range, restart_window_too_short, record_exceeds_mailbox and

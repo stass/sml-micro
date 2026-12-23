@@ -463,7 +463,8 @@ type vm = Returned of int list | Faulted of Isa.fault | Vm_no_verdict of string
    by the share, rather than an agreement. *)
 let resource_fault : Isa.fault -> bool = function
   | Region_limit | Heap_limit | Stack_limit | Object_too_large -> true
-  | Overflow | Divide_by_zero | Bounds | Loan_expired | Quota | Unreachable ->
+  | Overflow | Divide_by_zero | Bounds | Loan_expired | Quota | Unreachable
+  | Bad_message ->
       false
 
 let fault_named name =
@@ -3540,7 +3541,7 @@ let region_room_programs : (string * string * (vm -> bool)) list =
     | Faulted Region_limit -> true
     | Faulted
         ( Overflow | Divide_by_zero | Bounds | Loan_expired | Quota
-        | Unreachable | Heap_limit | Stack_limit | Object_too_large )
+        | Unreachable | Bad_message | Heap_limit | Stack_limit | Object_too_large )
     | Returned _ | Vm_no_verdict _ ->
         false
   in
@@ -3995,7 +3996,7 @@ let float_program_failures runner ~basis (program : Float_programs.program) =
 let overflow : Isa.fault -> bool = function
   | Overflow -> true
   | Divide_by_zero | Bounds | Loan_expired | Quota | Unreachable | Region_limit
-  | Heap_limit | Stack_limit | Object_too_large ->
+  | Heap_limit | Stack_limit | Object_too_large | Bad_message ->
       false
 
 (* [faulting_failures runner vector]: a vector that overflows must fault

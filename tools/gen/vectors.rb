@@ -166,7 +166,8 @@ module Gen
     def case_model(file) = (@case_models ||= {})[file] ||= IsaSamples.database(file).check!
 
     def isa_samples
-      IsaSamples::SAMPLES.keys.map do |name|
+      run = IsaSamples::SAMPLES.reject { |_, (file, *)| IsaSamples::STEPLESS_CASES.include?(file) }
+      run.keys.map do |name|
         database, prog = IsaSamples.sample(name)
         isa_vector("isa/sample/#{name}", database.check!, prog)
       end

@@ -205,6 +205,7 @@ typedef enum smlm_refusal_kind {
 	SMLM_REFUSAL_QUOTA,
 	SMLM_REFUSAL_CLASS,
 	SMLM_REFUSAL_SCHEMA,
+	SMLM_REFUSAL_ENDPOINT,
 } smlm_refusal_kind_t;
 
 typedef struct smlm_refusal smlm_refusal_t;
@@ -253,6 +254,11 @@ struct smlm_refusal {
 			smlm_isa_class_rule_t	 rule;
 			uint32_t		 class_index;
 		} class;
+		/* kind SMLM_REFUSAL_ENDPOINT */
+		struct {
+			smlm_image_endpoint_rule_t rule;
+			uint32_t		 class_index;
+		} endpoint;
 		/* kind SMLM_REFUSAL_SCHEMA */
 		struct {
 			smlm_image_schema_rule_t rule;
@@ -282,6 +288,9 @@ struct smlm_class {
 	uint32_t	start;
 	uint32_t	slots;
 	uint32_t	memory;
+	/* One more than the descriptor's number, or zero without a mailbox. */
+	uint32_t	mailbox;
+	uint32_t	mailbox_bytes;
 };
 
 /*
@@ -623,6 +632,10 @@ smlm_price(const smlm_code_t *code, smlm_isa_opcode_t op,
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
 	switch (info.pricing) {
 	case SMLM_ISA_PRICING_TABLE:
+		break;
+	/* No row of this table is priced by a message: admission refuses it. */
+	case SMLM_ISA_PRICING_MESSAGE:
+	case SMLM_ISA_PRICING_RECORD:
 		break;
 	case SMLM_ISA_PRICING_TABLE_PLUS_COUNT:
 		return ((uint32_t)info.cost + o->b);

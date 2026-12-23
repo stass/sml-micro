@@ -21,6 +21,8 @@ constant(name: :wide_prefix, value: 0xFF).  # 9: the opcode byte of the prefix
 constant(name: :call_words, value: 13).     # 9: the words a call's move must reach
 constant(name: :creation_chunk, value: 12). # the most words a creation step writes
 constant(name: :bulk_chunk, value: 8).      # the words of bits a chunk of a bit copy or a zero fill moves
+constant(name: :message_chunk, value: 32).  # the bytes of a message that one fuel pays for
+constant(name: :origin_words, value: 3).    # the words a receive writes after its message
 constant(name: :record_pc_bits, value: n) if pc(bits: n). # 9: a frame record's PC; code_unit.dl
 
 # Exploration bounds of the run (spec/README.md rule): no run spends more
@@ -136,10 +138,26 @@ operand(name: :view_out,     reads: 0, writes: 3, immediate: 0, counted: 0).
 # The A of a copy into a build: the view whose bits it copies, all three read.
 operand(name: :view_in,      reads: 3, writes: 0, immediate: 0, counted: 0).
 
+# The slots of a message, whose count the descriptor that the row names gives
+# (the message clauses of slot_out_of_frame below). A send reads them from B,
+# and a message of no slot names none, so its B is zero. A receive writes them
+# from A and after them the origin_words words of the origin, so its A always
+# names a slot.
+operand(name: :message_in,   reads: 1, writes: 0, immediate: 0, counted: 0).
+operand(name: :message_out,  reads: 0, writes: 3, immediate: 0, counted: 0).
+# The address a send names, a process's in two slots, whose first slot takes
+# the outcome.
+operand(name: :send_address, reads: 2, writes: 1, immediate: 0, counted: 0).
+# What a lookup of a service gives: whether a process is there, then its
+# address in two slots.
+operand(name: :found_out,    reads: 0, writes: 3, immediate: 0, counted: 0).
+
 relation trailing(name: symbol, unit: 0..2) lone per name.
 trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
 trailing(name: :fn, unit: 1). trailing(name: :shape, unit: 1). trailing(name: :field, unit: 2).
 trailing(name: :window, unit: 1).
+# The number of a message descriptor of the program's own image.
+trailing(name: :descriptor, unit: 1).
 
 # The unit of the trailing kind :window: a window's width less one and its
 # displacement in bits, each `width` bits of the unit from bit `shift`. The
@@ -206,10 +224,17 @@ flow(name: :tail,  falls_through: 0, continues: 1).
 # names, header included, up to the creation chunk; for an allocation of
 # computed length, the cost plus the whole chunk, whatever the length; every
 # step of the creation pays it. :element: the cost plus the words of one
-# element of the shape the row names, at most the element bound. All four are
-# fixed: the opcode, the operands and the admitted shape table they name give
-# the price of every step. A family whose price the state of the process sets
-# adds its kind here.
+# element of the shape the row names, at most the element bound. :message:
+# the cost plus one for each message_chunk bytes, or part of them, of the
+# largest encoding that the named descriptor states, whatever the value and
+# the outcome. These five are fixed: the opcode, the operands and the admitted
+# tables they name give the price of every step. The state of the process sets
+# the last. :record: the cost plus one for each message_chunk bytes, or part of
+# them, of the message at the head of the ring, and the least price, 1, for a
+# step that waits, removes a canceled marker or names another descriptor than
+# its mailbox's, as every one is where there is no mailbox, which is decided
+# before the ring is read. So that price holds
+# only for the state it was asked in.
 # ---------------------------------------------------------------------------
 
 relation pricing(name: symbol).
@@ -217,6 +242,8 @@ pricing(name: :table).
 pricing(name: :table_plus_count).
 pricing(name: :creation).
 pricing(name: :element).
+pricing(name: :message).
+pricing(name: :record).
 
 # ---------------------------------------------------------------------------
 # Opcode table. trailing: the unit after the word. a, b: the role of each
@@ -480,11 +507,17 @@ balance_action(name: :ends). balance_action(name: :passes).
 relation region_creation(mnemonic: opcode).
 region_creation(mnemonic: "ALLOCR"). region_creation(mnemonic: "ALLOCRN").
 region_creation(mnemonic: "TRYALLOCRN"). region_creation(mnemonic: "BUILDR").
+region_creation(mnemonic: "RECVR").
 forbid region_creation_collects if
   region_creation(mnemonic: m), opcode(mnemonic: m, collection_point: 1).
 relation heap_fixed_payload(mnemonic: opcode).
 heap_fixed_payload(mnemonic: m) if fixed_payload(mnemonic: m), not region_creation(mnemonic: m).
+# A receive into the heap takes the words of its descriptor's largest message
+# from the reservation made before it, however long it waits between.
+relation heap_receive(mnemonic: opcode).
+heap_receive(mnemonic: m) if opcode(mnemonic: m, a: :message_out), not region_creation(mnemonic: m).
 relation balance_effect(mnemonic: opcode, effect: balance_action) one per mnemonic.
+balance_effect(mnemonic: m, effect: :takes) if heap_receive(mnemonic: m).
 balance_effect(mnemonic: "RESERVE", effect: :sets).
 balance_effect(mnemonic: m, effect: :takes) if
   heap_fixed_payload(mnemonic: m), opcode(mnemonic: m, collection_point: 0).
@@ -496,6 +529,7 @@ balance_effect(mnemonic: m, effect: :ends) if
   opcode(mnemonic: m, collection_point: 1), m != "RESERVE".
 balance_effect(mnemonic: m, effect: :passes) if
   opcode(mnemonic: m, flow: fl, collection_point: 0), not heap_fixed_payload(mnemonic: m),
+  not heap_receive(mnemonic: m),
   flow(name: fl, falls_through: 1), fl != :call.
 
 # LDW A,B,w,d: the window load, the one instruction that reads binary data.
@@ -573,6 +607,110 @@ opcode(number: 0x54, mnemonic: "SEAL", trailing: :none, a: :view_out, b: :none, 
 opcode(number: 0x55, mnemonic: "PUTV", trailing: :none, a: :view_in, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :table, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x56, mnemonic: "PUTZ", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :table, collection_point: 0, resumes: 1, test_only: 0).
 
+# Messages between the processes of an app. Every descriptor number is of the
+# program's own image. The engine keeps for each class with a mailbox the
+# number of its descriptor, and a step that writes or takes a message runs only
+# when the number it names is that of the mailbox it acts on: any other faults
+# with BadMessage before the step writes a word. So a value is walked, and a
+# record decoded, by no table but the mailbox's own. The runs below hold no
+# objects and no second process, so admission alone judges these rows here.
+#
+# SEND A,B,d sends the message in the slots from B to the process whose
+# address, its slot and generation, is in slots A and A + 1. SENDS A,B,d sends
+# it to the service whose number is in slot A, found in the same step, so no
+# end or restart comes between. Each decides, in this order and before it
+# writes: closed, where the address or the number names no live process of the
+# app, whatever number it is; BadMessage, for the descriptor, any one where the
+# process has no mailbox, and then for a value that fails a check of the
+# sizing walk; too large; full; sent. It then
+# writes the outcome to slot A, as a `send_outcome`, and nothing else of the
+# sender. It allocates nothing and never waits, so it is no collection point
+# and passes the reservation on.
+#
+# RECV A,d takes the item at the head of the ring of the process that executes
+# it: it writes the message to the slots from A, its objects to the heap, and
+# after the message the origin in three words: for a peer's message zero, the
+# identity of the sending app, and zero. RECVR A,d is RECV with the objects in
+# the innermost region. Both decide in this order. BadMessage, where d is not
+# the descriptor of the process's own mailbox or it has none, before the ring
+# is read. With the ring empty the step writes nothing: the process waits at
+# the same PC, and once a record is there the instruction runs again from its
+# first test. A canceled marker at the head is removed and the instruction
+# runs again. Then, for a message at the head, Bounds while a build is open and
+# the descriptor's decode can create an object, whatever this message holds:
+# its objects would go where the build is being written. Then the room: the
+# words of the descriptor's largest message, not of the one at the head, or
+# HeapLimit for RECV and RegionLimit for RECVR, also where no region is open.
+# Either leaves the record in the ring.
+# Nothing of a wait is kept in the frame and no operation is pending, so A
+# holds what it held and any instruction may have run before. RECV tests its
+# room and collects nothing: the reservation before it did, and a waiting
+# process runs no step that could spend it.
+#
+# SELF A writes the address of the process, slot and generation. WHEREIS A,B
+# writes to the three slots from A 1 and the address of the process that is
+# live in the service whose number is in slot B, or three zeros where the
+# service has none or the number names no service, so the first word is the
+# constructor of an option. Neither can fault: a word that names nothing is an
+# answer.
+#
+# A send, and a wait, act on state of the engine that no sequence of the
+# other instructions reaches, and so does each lookup of an address. The two
+# sends are two rows because a service is found and sent to in one step; the
+# two receives because the row alone tells the verifier which space pays. The
+# prices are provisional until a board measures them.
+opcode(number: 0x60, mnemonic: "SEND",  trailing: :descriptor, a: :send_address, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :message, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x61, mnemonic: "SENDS", trailing: :descriptor, a: :update, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :message, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x62, mnemonic: "RECV",  trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x63, mnemonic: "RECVR", trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x64, mnemonic: "SELF",  trailing: :none, a: :write_pair, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x65, mnemonic: "WHEREIS", trailing: :none, a: :found_out, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+
+# The outcome of a send in slot A: zero for a message sent, else one more than
+# the number of the refusal among the constructors of the language's
+# sendError. spec/mailbox states which of them is decided first.
+relation send_outcome(name: symbol, number: 0..3) lone per name, lone per number.
+send_outcome(name: :sent,      number: 0).
+send_outcome(name: :full,      number: 1).
+send_outcome(name: :closed,    number: 2).
+send_outcome(name: :too_large, number: 3).
+
+# The rows that the interpreter has no step for yet. The runtime's table is
+# generated without them, so their opcodes are undefined there and admission
+# refuses an image that holds one; the compiler's table has every row. A row
+# leaves this list in the change that brings its step and the rules it relies
+# on.
+relation without_step(mnemonic: opcode).
+without_step(mnemonic: "SEND"). without_step(mnemonic: "SENDS").
+without_step(mnemonic: "RECV"). without_step(mnemonic: "RECVR").
+without_step(mnemonic: "SELF"). without_step(mnemonic: "WHEREIS").
+
+# The most bytes a message of any app encodes to: spec/image's
+# greatest_message_limit, which the test of this file holds equal.
+relation longest_message(bytes: integer) one.
+longest_message(bytes: 256).
+
+# A row that reads or writes a message names the descriptor that says how many
+# slots it has, and pays for its bytes: a send by the type, a receive by the
+# record.
+relation message_operand(name: operand, pricing: pricing) lone per name.
+message_operand(name: :message_in,  pricing: :message).
+message_operand(name: :message_out, pricing: :record).
+relation message_row(mnemonic: opcode, pricing: pricing).
+message_row(mnemonic: m, pricing: k) if opcode(mnemonic: m, a: o), message_operand(name: o, pricing: k).
+message_row(mnemonic: m, pricing: k) if opcode(mnemonic: m, b: o), message_operand(name: o, pricing: k).
+forbid message_without_descriptor if
+  message_row(mnemonic: m), opcode(mnemonic: m, trailing: t), t != :descriptor.
+forbid message_without_its_price if
+  message_row(mnemonic: m, pricing: k), opcode(mnemonic: m, pricing: q), q != k.
+# A receive that waits stays at its PC, so the row moves its own.
+forbid receive_without_resumes if opcode(mnemonic: m, a: :message_out, resumes: 0).
+# The longest message fits one step, sent or taken.
+forbid message_above_maxstep if
+  message_row(mnemonic: m), opcode(mnemonic: m, cost: c), longest_message(bytes: n),
+  constant(name: :message_chunk, value: k), constant(name: :maxstep, value: s),
+  c + (n + k - 1) / k > s.
+
 # JEQ and JLT A,B,s jump by s if the word in A equals the word in B, and if it
 # is below it, both read signed; JEQI and JLTI A,n,s make the same tests
 # against the number n in B, 0 to every value of the field. The four write
@@ -592,7 +730,7 @@ opcode(number: 0xB4, mnemonic: "ADDOI", trailing: :k, a: :write, b: :read, low: 
 # an app, since Basis code ends a process with it. Its range is the numbers of
 # the faults (fault_range_not_the_faults), so admission's
 # immediate_out_of_range refuses an n that names no language fault.
-opcode(number: 0x70, mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate, low: 1, high: 10, flow: :end, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x70, mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate, low: 1, high: 11, flow: :end, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xC0, mnemonic: "LT",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xC1, mnemonic: "LTU",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xC2, mnemonic: "SEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
@@ -849,6 +987,8 @@ relation range(mnemonic: opcode, low: integer, high: integer)
 range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :table).
 range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :creation).
 range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :element).
+range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :message).
+range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :record).
 range(mnemonic: name, low: lo, high: m - c) if
   opcode(mnemonic: name, low: lo, cost: c, pricing: :table_plus_count),
   constant(name: :maxstep, value: m).
@@ -929,13 +1069,13 @@ forbid test_only_outside_70_7f if
 # enumeration, so each name is stated once.
 # ---------------------------------------------------------------------------
 
-# The twelve instruction rules, each with its pass and its place in the order
+# The thirteen instruction rules, each with its pass and its place in the order
 # at one PC (`rank`). A refusal is reported for the least by function, then
 # pass, then PC, then rank. The call family adds function_id_out_of_range
 # directly after slot_out_of_frame, and the object family the two rules of a
 # shape operand after it, the field's place judged only once its shape has
-# passed.
-relation reason(name: symbol, pass: 1..2, rank: 1..12) lone per name, lone per rank.
+# passed. A descriptor's number is judged beside them.
+relation reason(name: symbol, pass: 1..2, rank: 1..13) lone per name, lone per rank.
 reason(name: :undefined_opcode,          pass: 1, rank: 1).
 reason(name: :truncated_instruction,     pass: 1, rank: 2).
 reason(name: :redundant_prefix,          pass: 1, rank: 3).
@@ -945,9 +1085,10 @@ reason(name: :slot_out_of_frame,         pass: 1, rank: 6).
 reason(name: :function_id_out_of_range,  pass: 1, rank: 7).
 reason(name: :shape_not_accepted,        pass: 1, rank: 8).
 reason(name: :field_outside_shape,       pass: 1, rank: 9).
-reason(name: :test_only_in_app,          pass: 1, rank: 10).
-reason(name: :branch_target_not_start,   pass: 2, rank: 11).
-reason(name: :runs_off_end,              pass: 2, rank: 12).
+reason(name: :descriptor_out_of_range,   pass: 1, rank: 10).
+reason(name: :test_only_in_app,          pass: 1, rank: 11).
+reason(name: :branch_target_not_start,   pass: 2, rank: 12).
+reason(name: :runs_off_end,              pass: 2, rank: 13).
 
 # The three rules of a process class, tried in this order (`rank`) once its
 # code is admitted. They are a closed set of their own, apart from the
@@ -976,6 +1117,7 @@ fault(name: :stack_limit,      number: 7).
 fault(name: :loan_expired,     number: 8).
 fault(name: :quota,            number: 9).
 fault(name: :unreachable,      number: 10).
+fault(name: :bad_message,      number: 11).
 forbid fault_number_gap if fault(number: n), n > 1, m = n - 1, not fault(number: m).
 # FAULT's range is exactly the numbers of the faults: from 1 to their count,
 # which the rule above makes the highest number.
@@ -1038,6 +1180,17 @@ forbid shape_gap if
 relation packed(prog: program, shape: integer, width: 1..2) lone per (prog, shape).
 forbid packed_not_one_slot_array if
   packed(prog: p, shape: s), not shape(prog: p, id: s, kind: :array, words: 1).
+
+# The message descriptors of a program, as admission has derived them from its
+# schema section (spec/image, spec/codec): each by its number, with the slots
+# of a message, the most words of objects a decode creates, headers included,
+# and the most bytes a message encodes to under the app's message limit. They
+# are numbered from zero with no gap.
+relation descriptor(prog: program, number: 0..65535, slots: 0..255, words: 0..65535,
+                    largest: 0..65535)
+  lone per (prog, number), in program(prog).
+forbid descriptor_gap if
+  descriptor(prog: p, number: d), d > 0, e = d - 1, not descriptor(prog: p, number: e).
 
 # Functions and units are numbered from zero with no gap.
 forbid function_gap if
@@ -1120,7 +1273,7 @@ head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name,
   opcode(number: op, mnemonic: name, trailing: t), trailing(name: t, unit: n).
 
 # A decoded instruction; imm is 0 without a trailing unit, k for :k, :fn,
-# :shape and :window (its fields are `window`), the shape ID for :field, and the two's complement reading of the
+# :shape, :descriptor and :window (its fields are `window`), the shape ID for :field, and the two's complement reading of the
 # unit for :s. A field's word index is `field_index`.
 relation instr(prog: program, fn: integer, pc: integer, op: integer,
                mnemonic: opcode, a: integer, b: integer, imm: integer,
@@ -1142,6 +1295,10 @@ instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units:
 instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
   head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
        units: n, trailing: :shape),
+  q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
+instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
+  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
+       units: n, trailing: :descriptor),
   q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
 instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
   head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
@@ -1303,6 +1460,33 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
 breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
   operand_at(prog: p, fn: f, pc: pc, field: :a, value: v, operand: o), element_value(name: o),
   v != 0, accepted(prog: p, fn: f, pc: pc, words: 0).
+# A descriptor number names no descriptor of the program's image. Only one
+# that does gives a span: the slots of the message a send reads from B, none
+# of them where the message has no slot, and for a receive's A the slots of the
+# message with the words of the origin after them.
+breach(prog: p, fn: f, pc: pc, reason: :descriptor_out_of_range) if
+  instr(prog: p, fn: f, pc: pc, op: op, imm: d), opcode(number: op, trailing: :descriptor),
+  not descriptor(prog: p, number: d).
+relation message_span(prog: program, fn: integer, pc: integer, field: word_field, slots: integer).
+message_span(prog: p, fn: f, pc: pc, field: :b, slots: n) if
+  instr(prog: p, fn: f, pc: pc, mnemonic: m, imm: d), opcode(mnemonic: m, b: :message_in),
+  descriptor(prog: p, number: d, slots: n).
+message_span(prog: p, fn: f, pc: pc, field: :a, slots: n + k) if
+  instr(prog: p, fn: f, pc: pc, mnemonic: m, imm: d), opcode(mnemonic: m, a: :message_out),
+  descriptor(prog: p, number: d, slots: n), constant(name: :origin_words, value: k).
+breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
+  message_span(prog: p, fn: f, pc: pc, field: x, slots: n), n > 0,
+  operand_at(prog: p, fn: f, pc: pc, field: x, value: v),
+  function(prog: p, id: f, last_slot: l), v + n - 1 > l.
+breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
+  message_span(prog: p, fn: f, pc: pc, field: x, slots: 0),
+  operand_at(prog: p, fn: f, pc: pc, field: x, value: v), v != 0.
+# The price of every step of an instruction priced by its descriptor.
+relation send_price(prog: program, fn: integer, pc: integer, fuel: integer).
+send_price(prog: p, fn: f, pc: pc, fuel: c + (n + k - 1) / k) if
+  instr(prog: p, fn: f, pc: pc, mnemonic: m, imm: d), opcode(mnemonic: m, pricing: :message, cost: c),
+  descriptor(prog: p, number: d, largest: n), constant(name: :message_chunk, value: k).
+
 # A test-only instruction in code admitted for an app.
 breach(prog: p, fn: f, pc: pc, reason: :test_only_in_app) if
   program(id: p, role: :app), head(prog: p, fn: f, pc: pc, op: op),
@@ -1353,11 +1537,14 @@ verifier_rule(name: :allocation_exceeds_reservation).
 relation edge_target(prog: program, fn: integer, pc: integer).
 edge_target(prog: p, fn: f, pc: t) if branch(prog: p, fn: f, target: t), admitted(prog: p).
 # The words an instruction that takes from the reservation needs: its
-# shape's payload and the header.
+# shape's payload and the header, or the largest message of its descriptor.
 relation figure(prog: program, fn: integer, pc: integer, words: integer).
 figure(prog: p, fn: f, pc: pc, words: w + h) if
   head(prog: p, fn: f, pc: pc, mnemonic: m), balance_effect(mnemonic: m, effect: :takes),
   accepted(prog: p, fn: f, pc: pc, words: w), bound(id: :object_header_words, n: h).
+figure(prog: p, fn: f, pc: pc, words: w) if
+  instr(prog: p, fn: f, pc: pc, mnemonic: m, imm: d), heap_receive(mnemonic: m),
+  descriptor(prog: p, number: d, words: w).
 relation balance(prog: program, fn: integer, pc: integer, words: integer)
   lone per (prog, fn, pc).
 relation balance_after(prog: program, fn: integer, pc: integer, words: integer).

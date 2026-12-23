@@ -338,7 +338,8 @@ smlm_sample_app(const uint8_t *code, size_t code_bytes, const uint8_t *table,
 		    classes[i].stack_bytes, classes[i].heap_space_bytes,
 		    classes[i].scratch_bytes,
 		    classes[i].start | classes[i].slots << 16,
-		    classes[i].memory };
+		    classes[i].memory, classes[i].mailbox,
+		    classes[i].mailbox_bytes };
 
 		for (size_t w = 0; w < sizeof(words) / sizeof(words[0]); w++)
 			for (int shift = 0; shift < 32; shift += 8)
