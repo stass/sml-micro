@@ -7,7 +7,7 @@ All multibyte integers are little-endian regardless of any wire protocol. Fields
 | Offset | Field | Definition |
 |---:|---|---|
 | 0 | magic[4] | ASCII `SMLM`. A format identifier only. |
-| 4 | major, minor | Two u8, the values of `spec/image`. The minor version changes with the instruction set. Unsupported versions are rejected. |
+| 4 | major, minor | Two u8, the values of `spec/image`. The minor version changes with the instruction set and with a layout that a load reads. Unsupported versions are rejected. |
 | 6 | header bytes | u16, 32 in version 1 |
 | 8 | total bytes | u32, including directory and padding |
 | 12 | required features | u32 bit set. An unknown set bit rejects the image. Version 1 defines no bit. |
@@ -37,7 +37,7 @@ Three rules refuse an image whose code and functions do not have this form, befo
 
 ## Process classes
 
-The quota section states what an app asks of the engine that admits it, and its first table is the app's process classes, one entry for each class that the header counts. An entry holds the class's figures as the manifest states them: the entry function by its function ID, the bytes of the stack, of the heap and of the scratch, the processes the class starts with, its slots, and the memory class of its blocks, FAST or NORMAL, among them. **An image is the one source of a process's sizes**: the manifest states them, `smlmc` writes them, and no tool, host or runtime supplies one the manifest left out or changes one it wrote, so a program has the same stack, heap and scratch on every host and board. The table's layout and its rules are specified in `spec/image`.
+The quota section states what an app asks of the engine that admits it. It opens with the figures of the app as a whole, the message limit among them (section 12), which every image states, one without a process class included (a program compiled without a manifest is given 64 bytes, a manifest must state its own): a load has checked the limit before it reads a message schema, whose figures it derives again under that limit alone. Then comes the table of the app's process classes, one entry for each class that the header counts. An entry holds the class's figures as the manifest states them: the entry function by its function ID, the bytes of the stack, of the heap and of the scratch, the processes the class starts with, its slots, and the memory class of its blocks, FAST or NORMAL, among them. **An image is the one source of a process's sizes**: the manifest states them, `smlmc` writes them, and no tool, host or runtime supplies one the manifest left out or changes one it wrote, so a program has the same stack, heap and scratch on every host and board. The table's layout and its rules are specified in `spec/image`.
 
 What the engine reserves for a process follows from its class, the app's message limit and the configuration, which fixes the entries of the collector's mark stack among other figures; `spec/budget` states what one process's block holds. In an entry's capacity phase the load computes the block's size with checked arithmetic, refuses a block that references could not span, and only then reserves the block with everything else the app needs, so no app is admitted without the memory of its processes.
 

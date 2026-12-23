@@ -206,7 +206,7 @@ module Gen
               EnumSource.new(relation: :constant_rule, name: :name, key: :rank),
               EnumSource.new(relation: :root_map_rule, name: :name, key: :rank),
               EnumSource.new(relation: :process_memory, name: :name, key: :id),
-              EnumSource.new(relation: :class_table_rule, name: :name, key: :rank),
+              EnumSource.new(relation: :quota_rule, name: :name, key: :rank),
               EnumSource.new(relation: :run_kind, name: :name, key: :id),
               EnumSource.new(relation: :run_fields, name: :kind, key: :id),
               EnumSource.new(relation: :table_representation, name: :name, key: :id),

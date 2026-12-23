@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "container_samples.h"
+#include "least_quotas.h"
 #include "smlm_image.h"
 
 static void
@@ -180,7 +181,7 @@ smlm_sample_image(const uint8_t *code, uint32_t code_bytes,
 	const uint32_t constants_at = aligned(shapes_at + shapes_bytes);
 	const uint32_t end = aligned(constants_at + constants_bytes);
 
-	s.total = end;
+	s.total = end + SMLM_IMAGE_APP_QUOTA_SIZE;
 	s.records[0] = (smlm_sample_record_t){ .kind = 1, .offset = code_at,
 	    .bytes = code_bytes, .contents = code };
 	s.records[1] = (smlm_sample_record_t){ .kind = 2, .offset = table_at,
@@ -191,8 +192,12 @@ smlm_sample_image(const uint8_t *code, uint32_t code_bytes,
 	s.records[3] = (smlm_sample_record_t){
 	    .kind = SMLM_IMAGE_SECTION_KIND_CONSTANTS, .offset = constants_at,
 	    .bytes = constants_bytes, .contents = constants };
-	for (int k = 4; k < 7; k++)
-		s.records[k].offset = end;
+	s.records[4].offset = end;
+	s.records[5] = (smlm_sample_record_t){
+	    .kind = SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES,
+	    .offset = end, .bytes = SMLM_IMAGE_APP_QUOTA_SIZE,
+	    .contents = smlm_least_quotas };
+	s.records[6].offset = s.total;
 	return (s);
 }
 
@@ -318,14 +323,16 @@ smlm_sample_app(const uint8_t *code, size_t code_bytes, const uint8_t *table,
     size_t table_bytes, const smlm_class_t *classes, size_t count,
     uint8_t out[SMLM_SAMPLE_MAX])
 {
-	uint8_t rows[SMLM_SAMPLE_CLASSES * SMLM_IMAGE_PROCESS_CLASS_SIZE];
+	uint8_t quotas[SMLM_IMAGE_APP_QUOTA_SIZE +
+	    SMLM_SAMPLE_CLASSES * SMLM_IMAGE_PROCESS_CLASS_SIZE];
 	smlm_sample_t s;
 	size_t at;
 
 	if (code_bytes > SMLM_SAMPLE_MAX || table_bytes > SMLM_SAMPLE_MAX ||
 	    count > SMLM_SAMPLE_CLASSES)
 		return (0);
-	at = 0;
+	memcpy(quotas, smlm_least_quotas, sizeof(smlm_least_quotas));
+	at = sizeof(smlm_least_quotas);
 	for (size_t i = 0; i < count; i++) {
 		const uint32_t words[] = { classes[i].entry,
 		    classes[i].stack_bytes, classes[i].heap_space_bytes,
@@ -335,21 +342,22 @@ smlm_sample_app(const uint8_t *code, size_t code_bytes, const uint8_t *table,
 
 		for (size_t w = 0; w < sizeof(words) / sizeof(words[0]); w++)
 			for (int shift = 0; shift < 32; shift += 8)
-				rows[at++] = (uint8_t)(words[w] >> shift);
+				quotas[at++] = (uint8_t)(words[w] >> shift);
 	}
 	s = smlm_sample_image(code, (uint32_t)code_bytes, table,
 	    (uint32_t)table_bytes, NULL, 0, NULL, 0);
 	s.process_classes = (uint16_t)count;
 	for (size_t r = 0; r < s.section_count; r++) {
 		if (s.records[r].kind == SMLM_IMAGE_SECTION_KIND_ROOT_MAPS)
-			s.records[r].offset += (uint32_t)at;
+			s.records[r].offset += (uint32_t)at -
+			    SMLM_IMAGE_APP_QUOTA_SIZE;
 		if (s.records[r].kind !=
 		    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES)
 			continue;
 		s.records[r].bytes = (uint32_t)at;
-		s.records[r].contents = rows;
+		s.records[r].contents = quotas;
 	}
-	s.total += (uint32_t)at;
+	s.total += (uint32_t)at - SMLM_IMAGE_APP_QUOTA_SIZE;
 	if (s.total > SMLM_SAMPLE_MAX)
 		return (0);
 	return (smlm_sample_encode(&s, out));

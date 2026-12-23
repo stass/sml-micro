@@ -19,12 +19,16 @@
 #include "loop_program.h"
 #include "measure.h"
 #include "measure_loop.h"
+#include "smlm_image.h"
 #include "smlm_isa.h"
 #include "units.h"
 #include "unstopped.h"
 
 static_assert(SMLM_MEASURE_LOOP_BYTES == CODE_BYTES &&
     SMLM_MEASURE_LOOP_DISPATCHES == DISPATCHES, "the timed loop's sizes");
+
+/* The quota section: a message limit of 64 bytes, and no process class. */
+static const uint8_t quotas[SMLM_IMAGE_APP_QUOTA_SIZE] = { 64 };
 
 static uint8_t scratch[CODE_BYTES];
 static smlm_code_storage_t code_storage;
@@ -48,6 +52,8 @@ smlm_measure_loop_admit(const uint8_t code[])
 		.table_bytes = sizeof(table),
 		.code = code,
 		.code_bytes = CODE_BYTES,
+		.quotas = quotas,
+		.quotas_bytes = sizeof(quotas),
 	};
 	const smlm_code_t *admitted;
 	smlm_refusal_t refusal;

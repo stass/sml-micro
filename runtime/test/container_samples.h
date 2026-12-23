@@ -100,8 +100,8 @@ size_t	smlm_sample_encode_into(const smlm_sample_t *s, uint8_t *out,
  * An accepted image holding code, table, shapes and constants as its code
  * section, function table, shape section and constant section (a NULL
  * section: the encoder's nonzero pattern), laid out as the full base is,
- * with kinds 5 to 7 empty; the sample points at the four, which must
- * outlive it.
+ * with kinds 5 and 7 empty and kind 6 the message limit alone; the sample
+ * points at the four, which must outlive it.
  */
 smlm_sample_t	smlm_sample_image(const uint8_t *code, uint32_t code_bytes,
     const uint8_t *table, uint32_t table_bytes, const uint8_t *shapes,

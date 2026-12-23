@@ -30,17 +30,17 @@ let key (message : Sendable.t) =
     exact = Codec_table.text ~name:Core_type.datatype_text message.table;
   }
 
-let of_one_app (messages : Sendable.t list) =
+let of_one_app ~limit (messages : Sendable.t list) =
   match messages with
   | [] -> ()
-  | first :: rest ->
+  | first :: _ ->
       List.iter
         (fun (message : Sendable.t) ->
-          if message.program != first.program || message.limit <> first.limit
+          if message.program != first.program || message.limit <> limit
           then
             Internal_error.at message.span
-              "message types of two programs or two limits numbered together")
-        rest
+              "message types of two programs, or under another limit, numbered together")
+        messages
 
 let add found (message : Sendable.t) =
   Key_map.update (key message)
@@ -52,8 +52,8 @@ let add found (message : Sendable.t) =
           Some { table; figures; types = [ ty ]; span })
     found
 
-let number messages =
-  of_one_app messages;
+let number ~limit messages =
+  of_one_app ~limit messages;
   let found = List.fold_left add Key_map.empty messages in
   let in_order_given descriptor =
     { descriptor with types = List.rev descriptor.types }

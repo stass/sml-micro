@@ -96,6 +96,15 @@ shape_rule_name(smlm_image_shape_rule_t rule)
 }
 
 static const char *
+quota_rule_name(smlm_image_quota_rule_t rule)
+{
+	switch (rule) {
+	SMLM_IMAGE_QUOTA_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_quota_rule");
+}
+
+static const char *
 reason_name(smlm_isa_reason_t reason)
 {
 	switch (reason) {
@@ -212,7 +221,10 @@ print_refusal(const smlm_refusal_t *refusal)
 			printf("refused at admission: %s\n",
 			    root_map_rule_name(refusal->root_map.rule));
 		return;
-	case SMLM_REFUSAL_CLASS_TABLE:
+	case SMLM_REFUSAL_QUOTA:
+		printf("refused at admission: %s\n",
+		    quota_rule_name(refusal->quota.rule));
+		return;
 	case SMLM_REFUSAL_CLASS:
 		/* The runners name the entry themselves and hand on no class. */
 		break;

@@ -66,11 +66,12 @@ let descriptor shapes buffer number
     largest;
   run shapes buffer ~depth:1 table
 
-let text shapes descriptors =
-  match Descriptors.descriptors descriptors with
-  | [] -> ""
+let text ~message_limit shapes descriptors =
+  let buffer = Buffer.create 256 in
+  Printf.bprintf buffer "message limit %s\n" (plural message_limit "byte");
+  (match Descriptors.descriptors descriptors with
+  | [] -> ()
   | listed ->
-      let buffer = Buffer.create 256 in
       Buffer.add_string buffer "message descriptors\n";
-      List.iteri (descriptor shapes buffer) listed;
-      Buffer.contents buffer
+      List.iteri (descriptor shapes buffer) listed);
+  Buffer.contents buffer

@@ -1,3 +1,6 @@
+[app]
+max_message_bytes = 64
+
 # The process that runs the benchmark: main, on memory that holds it.
 [[process]]
 name = "bench"

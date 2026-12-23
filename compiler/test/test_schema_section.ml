@@ -130,7 +130,7 @@ let every_word () =
       (Result.get_ok (Code_sections.write []))
       (Result.get_ok (Shape_section.write shapes))
       ~schemas:(Schema_section.write descriptors)
-      ~constants:(Bytes.to_string singleton) ~classes:[]
+      ~constants:(Bytes.to_string singleton) ~message_limit:64 ~classes:[]
   in
   let hex text = List.map (fun c -> Printf.sprintf "%02X" (Char.code c)) (List.of_seq (String.to_seq text)) in
   let fixture =

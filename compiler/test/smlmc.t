@@ -186,7 +186,7 @@ An output that is the manifest, spelled another way or a hard link to it, or
 a manifest that is an output's partial file, is refused as well: the manifest
 stays as it was.
 
-  $ printf '[[process]]\nname = "p"\nentry = "main"\nstart = 1\nstack_bytes = 1024\nheap_space_bytes = 1024\nscratch_bytes = 0\n' > m.toml
+  $ printf '[app]\nmax_message_bytes = 64\n[[process]]\nname = "p"\nentry = "main"\nstart = 1\nstack_bytes = 1024\nheap_space_bytes = 1024\nscratch_bytes = 0\n' > m.toml
   $ cp m.toml m.orig
   $ cp end_to_end/sum_loop.sml m.sml
   $ tools/smlmc build ./m.toml m.sml m.toml

@@ -2,8 +2,11 @@
     functions the processes of the app start at, how many there are, and how
     much memory each has.  The text is untrusted.
 
-    This reader takes one part of the manifest format, the [[process]] tables,
-    at least one, each a process class.  These keys are required:
+    This reader takes one part of the manifest format, the [app] table and the
+    [[process]] tables, at least one, each a process class.  [app] states
+    [max_message_bytes], the most bytes a message of the app encodes to, from
+    [Image.least_message_limit] to [Image.greatest_message_limit].  These keys
+    of a [[process]] are required:
 
     - [name], what a refusal calls the class, no other class's: ASCII letters,
       digits, [_] and [-];
@@ -21,8 +24,8 @@
       not 0, which is its default;
     - [memory], where that memory lies: ["normal"], the default, or ["fast"].
 
-    No size has a default, and every other table and key is refused by its
-    name, so nothing a manifest asks for is dropped in silence. *)
+    Neither a size nor the message limit has a default, and every other table
+    and key is refused by its name, so nothing a manifest asks for is dropped in silence. *)
 
 type process_class = {
   name : string;
@@ -35,8 +38,15 @@ type process_class = {
   scratch_bytes : int;
 }
 
-(** The classes, in the order the manifest lists them. *)
-type t = process_class list
+type t = {
+  max_message_bytes : int;
+  classes : process_class list;  (** in the order the manifest lists them *)
+}
+
+(** The app's message limit, under which its image is made and the figures of
+    its messages are derived: the manifest's, or 64 bytes for a program
+    compiled without a manifest. *)
+val message_limit : t option -> int
 
 (** The most bytes of a manifest: a caller reads no more. *)
 val max_bytes : int

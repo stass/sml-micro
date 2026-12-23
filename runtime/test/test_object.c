@@ -23,6 +23,7 @@
 
 #include "admission.h"
 #include "interp.h"
+#include "least_quotas.h"
 #include "load.h"
 #include "object.h"
 #include "shadow.h"
@@ -232,6 +233,8 @@ fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 	memset(f->block, 0xA5, sizeof(f->block));
 	constant_section(f);
 	sections = (smlm_sections_t){
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = table, .table_bytes = table_bytes,
 		.code = code, .code_bytes = code_bytes,
 		.shapes = f->shapes, .shapes_bytes = shape_section(f->shapes),

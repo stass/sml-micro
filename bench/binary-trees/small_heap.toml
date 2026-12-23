@@ -1,3 +1,6 @@
+[app]
+max_message_bytes = 64
+
 # The benchmark on a heap that cannot hold it: the process ends by the fault
 # heap_limit, for the tests of a process that faults.
 [[process]]

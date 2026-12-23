@@ -14,7 +14,10 @@ type process_class = {
   scratch_bytes : int;
 }
 
-type t = process_class list
+type t = {
+  max_message_bytes : int;
+  classes : process_class list;
+}
 
 (* Otoml's work grows with the square of a hostile text: it compares each key
    with the ones before it and walks a dotted header for each key under it.
@@ -34,23 +37,31 @@ let size_end = 1 lsl 32
 (* A class's counts are two bytes each in an image. *)
 let max_count = 0xFFFF
 
+(* A program compiled without a manifest is no app that states a limit. *)
+let limit_without_manifest = 64
+
+let message_limit = function
+  | Some { max_message_bytes; _ } -> max_message_bytes
+  | None -> limit_without_manifest
+
 let table_keys =
   [ "name"; "entry"; "start"; "slots"; "memory"; "stack_bytes"; "heap_space_bytes"; "scratch_bytes" ]
 
-let member table key =
+(* The value of [key] in a table that a refusal calls [header]. *)
+let member ?(header = "[[process]]") table key =
   match List.assoc_opt key table with
   | Some value -> value
-  | None -> refuse "[[process]] has no key %s, which has no default" key
+  | None -> refuse "%s has no key %s, which has no default" header key
 
 let text table key =
   match Otoml.get_string (member table key) with
   | text -> text
   | exception Otoml.Type_error _ -> refuse "[[process]] %s is not a string" key
 
-let number table key =
-  match Otoml.get_integer (member table key) with
+let number ?(header = "[[process]]") table key =
+  match Otoml.get_integer (member ~header table key) with
   | number -> number
-  | exception Otoml.Type_error _ -> refuse "[[process]] %s is not an integer" key
+  | exception Otoml.Type_error _ -> refuse "%s %s is not an integer" header key
 
 let size table key ~least =
   let bytes = number table key in
@@ -110,6 +121,18 @@ let entry table =
   | name :: qualifiers -> { Ast.qualifiers = List.rev qualifiers; name }
   | [] -> refuse "[[process]] entry is empty"
 
+let max_message_bytes table =
+  let header = "[app]" and key = "max_message_bytes" in
+  List.iter
+    (fun (other, _) ->
+      if other <> key then refuse "%s %s: this smlmc does not take the key" header (shown other))
+    table;
+  let bytes = number ~header table key in
+  if bytes < Image.least_message_limit || bytes > Image.greatest_message_limit then
+    refuse "%s %s is not from %d to %d" header key Image.least_message_limit
+      Image.greatest_message_limit;
+  bytes
+
 let process table =
   List.iter
     (fun (key, _) ->
@@ -152,13 +175,23 @@ let judged toml =
   let members = Otoml.get_table toml in
   List.iter
     (fun (key, _) ->
-      if key <> "process" then
-        refuse "%s: this smlmc takes no table or key but [[process]]" (shown key))
+      if key <> "app" && key <> "process" then
+        refuse "%s: this smlmc takes no table or key but [app] and [[process]]" (shown key))
     members;
-  match List.map (fun (_, tables) -> Otoml.get_array Otoml.get_table tables) members with
-  | [ (_ :: _ as tables) ] -> processes tables
-  | [] | [ [] ] | _ :: _ :: _ -> refuse "the manifest has no [[process]] table"
-  | exception Otoml.Type_error _ -> refuse "process is not a [[process]] table"
+  let tables =
+    match Option.map (Otoml.get_array Otoml.get_table) (List.assoc_opt "process" members) with
+    | Some (_ :: _ as tables) -> tables
+    | Some [] | None -> refuse "the manifest has no [[process]] table"
+    | exception Otoml.Type_error _ -> refuse "process is not a [[process]] table"
+  in
+  let app =
+    match Option.map Otoml.get_table (List.assoc_opt "app" members) with
+    | Some app -> app
+    | None -> refuse "the manifest has no [app] table"
+    | exception Otoml.Type_error _ -> refuse "app is not an [app] table"
+  in
+  let max_message_bytes = max_message_bytes app in
+  { max_message_bytes; classes = processes tables }
 
 (* The tree of [text].  Otoml raises Failure for some malformed texts, such
    as a string of three quotes left open and a table that a dotted key has

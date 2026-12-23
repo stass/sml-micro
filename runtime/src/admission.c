@@ -130,7 +130,7 @@ struct smlm_decoded {
 static bool	classes_admitted(const smlm_sections_t *sections,
     const smlm_code_t *code, smlm_refusal_t *refusal);
 static bool	class_breaks(const smlm_class_t *c,
-    smlm_image_class_table_rule_t rule);
+    smlm_image_quota_rule_t rule);
 static smlm_image_constant_rule_t constant_breach(const smlm_code_t *code,
     uint32_t at, uint32_t *next);
 static uint32_t	constant_word(const smlm_code_t *code, uint32_t at);
@@ -216,7 +216,7 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 	smlm_code_t candidate;
 	smlm_isa_reason_t rule;
 	uint8_t *map;
-	uint32_t id, pc;
+	uint32_t id, message_limit, pc;
 	size_t map_bytes;
 
 	/* The errors of the call come before any byte of the input is read. */
@@ -228,7 +228,7 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 	    (sections->start_words > 0 && sections->starts == NULL))
 		return (SMLM_STARTS_TOO_SMALL);
 
-	if (!smlm_class_table_stated(sections, refusal) ||
+	if (!smlm_quotas_stated(sections, &message_limit, refusal) ||
 	    !form_admitted(role, sections, &candidate, refusal) ||
 	    !shapes_admitted(sections, &candidate, refusal) ||
 	    !constants_admitted(sections, &candidate, refusal))
@@ -387,54 +387,65 @@ root_maps_admitted(const smlm_sections_t *sections, smlm_code_t *code,
 }
 
 bool
-smlm_class_table_stated(const smlm_sections_t *sections,
+smlm_quotas_stated(const smlm_sections_t *sections, uint32_t *message_limit,
     smlm_refusal_t *refusal)
 {
-	uint32_t index, rule;
+	uint32_t index, limit, rule;
 	smlm_class_t c;
 
 	/* The header's count is below 2^16; a larger one is refused as unequal. */
-	if ((uint64_t)sections->classes_bytes !=
+	if ((uint64_t)sections->quotas_bytes != SMLM_IMAGE_APP_QUOTA_SIZE +
 	    (uint64_t)sections->class_count * SMLM_IMAGE_PROCESS_CLASS_SIZE) {
-		*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_CLASS_TABLE,
-		    .class_table = { .rule =
-		    SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_TABLE_SIZE } };
+		*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_QUOTA,
+		    .quota = { .rule =
+		    SMLM_IMAGE_QUOTA_RULE_QUOTA_SECTION_SIZE } };
 		return (false);
 	}
-	for (rule = SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_TABLE_SIZE + 1;
-	    rule <= SMLM_IMAGE_CLASS_TABLE_RULE_COUNT; rule++) {
+	limit = smlm_load_le(sections->quotas +
+	    SMLM_IMAGE_APP_QUOTA_MAX_MESSAGE_BYTES_OFFSET, SMLM_IMAGE_WORD_BYTES);
+	if (limit < SMLM_IMAGE_LEAST_MESSAGE_LIMIT ||
+	    limit > SMLM_IMAGE_GREATEST_MESSAGE_LIMIT) {
+		*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_QUOTA,
+		    .quota = { .rule =
+		    SMLM_IMAGE_QUOTA_RULE_MESSAGE_LIMIT_OUT_OF_RANGE } };
+		return (false);
+	}
+	for (rule = SMLM_IMAGE_QUOTA_RULE_MESSAGE_LIMIT_OUT_OF_RANGE + 1;
+	    rule <= SMLM_IMAGE_QUOTA_RULE_COUNT; rule++) {
 		for (index = 0; index < sections->class_count; index++) {
 			c = smlm_class_at(sections, index);
 			if (!class_breaks(&c,
-			    (smlm_image_class_table_rule_t)rule))
+			    (smlm_image_quota_rule_t)rule))
 				continue;
 			*refusal = (smlm_refusal_t){
-			    .kind = SMLM_REFUSAL_CLASS_TABLE, .class_table = {
-			    .rule = (smlm_image_class_table_rule_t)rule,
+			    .kind = SMLM_REFUSAL_QUOTA, .quota = {
+			    .rule = (smlm_image_quota_rule_t)rule,
 			    .names_class = true, .class_index = index } };
 			return (false);
 		}
 	}
+	*message_limit = limit;
 	return (true);
 }
 
 /* Whether class c breaks rule, one of those on a class alone. */
 static bool
-class_breaks(const smlm_class_t *c, smlm_image_class_table_rule_t rule)
+class_breaks(const smlm_class_t *c, smlm_image_quota_rule_t rule)
 {
 	switch (rule) {
-	case SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_TABLE_SIZE:
+	case SMLM_IMAGE_QUOTA_RULE_QUOTA_SECTION_SIZE:
+	case SMLM_IMAGE_QUOTA_RULE_MESSAGE_LIMIT_OUT_OF_RANGE:
 		return (false);
-	case SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_SIZE_MISALIGNED:
+	case SMLM_IMAGE_QUOTA_RULE_CLASS_SIZE_MISALIGNED:
 		return ((c->stack_bytes | c->heap_space_bytes |
 		    c->scratch_bytes) % SMLM_IMAGE_WORD_BYTES != 0);
-	case SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_SIZE_ZERO:
+	case SMLM_IMAGE_QUOTA_RULE_CLASS_SIZE_ZERO:
 		return (c->stack_bytes == 0 || c->heap_space_bytes == 0);
-	case SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_SLOTS_ZERO:
+	case SMLM_IMAGE_QUOTA_RULE_CLASS_SLOTS_ZERO:
 		return (c->slots == 0);
-	case SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_STARTED_AND_SPAWNED:
+	case SMLM_IMAGE_QUOTA_RULE_CLASS_STARTED_AND_SPAWNED:
 		return (c->start != 0 && c->start != c->slots);
-	case SMLM_IMAGE_CLASS_TABLE_RULE_CLASS_MEMORY_UNKNOWN:
+	case SMLM_IMAGE_QUOTA_RULE_CLASS_MEMORY_UNKNOWN:
 		return (c->memory != SMLM_IMAGE_PROCESS_MEMORY_FAST &&
 		    c->memory != SMLM_IMAGE_PROCESS_MEMORY_NORMAL);
 	}
@@ -445,7 +456,7 @@ class_breaks(const smlm_class_t *c, smlm_image_class_table_rule_t rule)
 smlm_class_t
 smlm_class_at(const smlm_sections_t *sections, uint32_t index)
 {
-	const uint8_t *at = sections->classes +
+	const uint8_t *at = sections->quotas + SMLM_IMAGE_APP_QUOTA_SIZE +
 	    (size_t)index * SMLM_IMAGE_PROCESS_CLASS_SIZE;
 
 	return ((smlm_class_t){

@@ -138,7 +138,8 @@ runner(const uint8_t *bytes, size_t size)
 	}
 	sections = smlm_image_sections(&container);
 	/* The one process is ENTRY's, on the runner's memory. */
-	sections.classes_bytes = 0;
+	if (sections.quotas_bytes > SMLM_IMAGE_APP_QUOTA_SIZE)
+		sections.quotas_bytes = SMLM_IMAGE_APP_QUOTA_SIZE;
 	sections.class_count = 0;
 	sections.start_words =
 	    smlm_admission_start_words(sections.constants_bytes);

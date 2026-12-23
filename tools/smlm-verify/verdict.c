@@ -132,12 +132,12 @@ root_map_rule_name(smlm_image_root_map_rule_t rule)
 }
 
 static const char *
-class_table_rule_name(smlm_image_class_table_rule_t rule)
+quota_rule_name(smlm_image_quota_rule_t rule)
 {
 	switch (rule) {
-	SMLM_IMAGE_CLASS_TABLE_RULE_LIST(NAME_CASE)
+	SMLM_IMAGE_QUOTA_RULE_LIST(NAME_CASE)
 	}
-	return ("unknown_class_table_rule");
+	return ("unknown_quota_rule");
 }
 
 static const char *
@@ -248,7 +248,7 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 		case SMLM_REFUSAL_SHAPE:
 		case SMLM_REFUSAL_CONSTANT:
 		case SMLM_REFUSAL_ROOT_MAP:
-		case SMLM_REFUSAL_CLASS_TABLE:
+		case SMLM_REFUSAL_QUOTA:
 		case SMLM_REFUSAL_CLASS:
 		case SMLM_REFUSAL_INSTRUCTION:
 			break;
@@ -328,12 +328,12 @@ image_verdict_put(FILE *stream, const image_verdict_t *v)
 			    (unsigned long)v->refusal.root_map.entry);
 		return;
 	}
-	if (v->refusal.kind == SMLM_REFUSAL_CLASS_TABLE) {
+	if (v->refusal.kind == SMLM_REFUSAL_QUOTA) {
 		fprintf(stream, "refused: %s",
-		    class_table_rule_name(v->refusal.class_table.rule));
-		if (v->refusal.class_table.names_class)
+		    quota_rule_name(v->refusal.quota.rule));
+		if (v->refusal.quota.names_class)
 			fprintf(stream, ", process class %lu", (unsigned long)
-			    v->refusal.class_table.class_index);
+			    v->refusal.quota.class_index);
 		return;
 	}
 	if (v->refusal.kind == SMLM_REFUSAL_CLASS) {

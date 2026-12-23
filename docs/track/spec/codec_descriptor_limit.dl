@@ -14,4 +14,9 @@ item(id: :codec_descriptor_limit, title: "Design 12 does not say under which lim
     (design_text_after_g6), with the formula's two bounds (w and the largest encoding, each by
     one counted part, above a value's need by at most an element's rounding) left to spec/codec.
     """).
+  closed(as: :done, note: """
+    Design 10 and 12: the image states the app's one message limit at the start of its quota
+    section, the figures are derived under it, and policy admits or refuses it and never lowers
+    it, so the granted limit is the stated one. The formula's bounds are spec/codec's.
+    """).
 }

@@ -302,14 +302,13 @@ app(const smlm_class_t *classes, size_t count)
 	return (image);
 }
 
-/* Sets the header's count of process classes, and its CRC to match. */
+/* Sets the CRC of an image that a test changed. */
 static void
-recount(image_t *image, uint8_t count)
+seal(image_t *image)
 {
 	uint8_t *crc_at = image->bytes + SMLM_IMAGE_HEADER_CRC32_OFFSET;
 	uint32_t crc = UINT32_MAX;
 
-	image->bytes[SMLM_IMAGE_HEADER_PROCESS_CLASS_COUNT_OFFSET] = count;
 	memset(crc_at, 0, 4);
 	for (size_t i = 0; i < image->size; i++) {
 		crc ^= image->bytes[i];
@@ -318,6 +317,31 @@ recount(image_t *image, uint8_t count)
 	}
 	for (int i = 0; i < 4; i++)
 		crc_at[i] = (uint8_t)(~crc >> 8 * i);
+}
+
+/* Sets the header's count of process classes. */
+static void
+recount(image_t *image, uint8_t count)
+{
+	image->bytes[SMLM_IMAGE_HEADER_PROCESS_CLASS_COUNT_OFFSET] = count;
+	seal(image);
+}
+
+/* Sets the message limit, the first word of the quota section. */
+static void
+relimit(smlm_unit_t *unit, image_t *image, uint32_t limit)
+{
+	smlm_container_t container;
+	uint8_t *at;
+
+	SMLM_CHECK_EQ(unit, smlm_container_read(image->bytes, image->size,
+	    &container), SMLM_CONTAINER_ACCEPTED);
+	at = image->bytes + (smlm_container_section(&container,
+	    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES).bytes -
+	    image->bytes);
+	for (int i = 0; i < 4; i++)
+		at[i] = (uint8_t)(limit >> 8 * i);
+	seal(image);
 }
 
 /*
@@ -332,10 +356,10 @@ test_load_failures_leave_nothing(smlm_unit_t *unit)
 	image_t open_end = program(SMALL, false);
 	smlm_config_t cfg = small_config();
 	smlm_config_t one = small_config();
-	const smlm_named_sample_t *samples;
+	smlm_container_section_t code, table;
+	smlm_container_t container;
 	smlm_sample_t s;
-	image_t shapes, crc;
-	size_t count;
+	image_t shapes, small, crc;
 
 	one.apps = 1;
 	check_fails(unit, one, 1, &large, SMLM_ERR_APPS);
@@ -353,18 +377,20 @@ test_load_failures_leave_nothing(smlm_unit_t *unit)
 	 * A shapes section is admitted with the code: one whose head counts
 	 * more shapes than it holds (the pattern of the encoder) is refused.
 	 */
-	samples = smlm_samples(&count);
-	SMLM_CHECK(unit, count > 0 && strcmp(samples[0].name, "empty") == 0);
-	s = samples[0].sample;
-	s.records[2].bytes = 4;
-	for (size_t k = 3; k < 7; k++)
-		s.records[k].offset = 120;
-	s.total = 120;
+	small = program(SMALL, true);
+	SMLM_CHECK_EQ(unit, smlm_container_read(small.bytes, small.size,
+	    &container), SMLM_CONTAINER_ACCEPTED);
+	code = smlm_container_section(&container, SMLM_IMAGE_SECTION_KIND_CODE);
+	table = smlm_container_section(&container,
+	    SMLM_IMAGE_SECTION_KIND_FUNCTIONS);
+	s = smlm_sample_image(code.bytes, (uint32_t)code.size, table.bytes,
+	    (uint32_t)table.size, NULL, 4, NULL, 0);
 	shapes.bytes = smlm_unit_alloc(SMLM_SAMPLE_MAX);
 	shapes.size = smlm_sample_encode(&s, shapes.bytes);
 	check_fails(unit, cfg, 0, &shapes, SMLM_ERR_IMAGE);
 
 	free(shapes.bytes);
+	free(small.bytes);
 	free(crc.bytes);
 	free(open_end.bytes);
 	free(large.bytes);
@@ -584,6 +610,13 @@ test_load_class_refusals(smlm_unit_t *unit)
 	recount(&image, 0);
 	check_fails(unit, cfg, 0, &image, SMLM_ERR_IMAGE);
 	recount(&image, 2);
+	check_fails(unit, cfg, 0, &image, SMLM_ERR_IMAGE);
+	free(image.bytes);
+	/* A message limit below its range, and one above. */
+	image = app(&good, 1);
+	relimit(unit, &image, 0);
+	check_fails(unit, cfg, 0, &image, SMLM_ERR_IMAGE);
+	relimit(unit, &image, 257);
 	check_fails(unit, cfg, 0, &image, SMLM_ERR_IMAGE);
 	free(image.bytes);
 }

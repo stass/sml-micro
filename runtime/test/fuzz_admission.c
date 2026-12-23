@@ -50,6 +50,7 @@
 #include "fuzz_admission.h"
 #include "instr.h"
 #include "interp.h"
+#include "least_quotas.h"
 #include "support.h"
 #include "units.h"
 #include "verifier.h"
@@ -154,6 +155,8 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 	shapes_copy = copy(shapes_at, shapes_bytes);
 	code_copy = copy(code_at, code_bytes);
 	sections = (smlm_sections_t){
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = table_copy,
 		.table_bytes = table_bytes,
 		.code = code_copy,

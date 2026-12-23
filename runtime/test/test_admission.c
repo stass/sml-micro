@@ -23,6 +23,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "least_quotas.h"
 #include "smlm_admission_vectors.h"
 #include "instr.h"
 #include "unit.h"
@@ -107,6 +108,8 @@ admit_at(smlm_isa_role_t role, const uint8_t *table, size_t table_bytes,
 	scratch = smlm_unit_alloc(scratch_bytes);
 	memset(scratch, 0xFF, scratch_bytes);
 	sections = (smlm_sections_t){
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = table_copy + offset,
 		.code = code_copy + offset,
 		.table_bytes = table_bytes,
@@ -165,12 +168,10 @@ refusal_is(const smlm_refusal_t *got, const smlm_refusal_t *want)
 		return (got->root_map.rule == want->root_map.rule &&
 		    got->root_map.names_entry == want->root_map.names_entry &&
 		    got->root_map.entry == want->root_map.entry);
-	case SMLM_REFUSAL_CLASS_TABLE:
-		return (got->class_table.rule == want->class_table.rule &&
-		    got->class_table.names_class ==
-		    want->class_table.names_class &&
-		    got->class_table.class_index ==
-		    want->class_table.class_index);
+	case SMLM_REFUSAL_QUOTA:
+		return (got->quota.rule == want->quota.rule &&
+		    got->quota.names_class == want->quota.names_class &&
+		    got->quota.class_index == want->quota.class_index);
 	case SMLM_REFUSAL_CLASS:
 		return (got->class.rule == want->class.rule &&
 		    got->class.class_index == want->class.class_index);
@@ -317,6 +318,8 @@ test_scratch_too_small(smlm_unit_t *unit)
 	need = smlm_admission_scratch_bytes(golden->code_bytes);
 	SMLM_CHECK(unit, need == 2);
 	sections = (smlm_sections_t){
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = golden->table, .table_bytes = golden->table_bytes,
 		.code = golden->code, .code_bytes = golden->code_bytes,
 	};
@@ -330,6 +333,8 @@ test_scratch_too_small(smlm_unit_t *unit)
 
 	/* 0310 alone, with no scratch: the error, not runs_off_end. */
 	sections = (smlm_sections_t){
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = alone->table, .table_bytes = alone->table_bytes,
 		.code = alone->code, .code_bytes = alone->code_bytes,
 	};
@@ -622,7 +627,10 @@ constant_verdict_holds(const smlm_vector_t *v)
 	memset(starts, PATTERN, words * sizeof(*starts));
 	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
 	scratch = smlm_unit_alloc(scratch_bytes);
-	sections = (smlm_sections_t){ .table = v->table, .code = v->code,
+	sections = (smlm_sections_t){
+	    .quotas = smlm_least_quotas,
+	    .quotas_bytes = sizeof(smlm_least_quotas),
+	    .table = v->table, .code = v->code,
 	    .shapes = v->shapes, .constants = constants,
 	    .table_bytes = v->table_bytes, .code_bytes = v->code_bytes,
 	    .shapes_bytes = v->shapes_bytes,
@@ -720,7 +728,10 @@ test_root_map_vectors(smlm_unit_t *unit)
 		starts = smlm_unit_alloc(words * sizeof(*starts));
 		scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
 		scratch = smlm_unit_alloc(scratch_bytes);
-		sections = (smlm_sections_t){ .table = v->table,
+		sections = (smlm_sections_t){
+		    .quotas = smlm_least_quotas,
+		    .quotas_bytes = sizeof(smlm_least_quotas),
+		    .table = v->table,
 		    .code = v->code, .shapes = v->shapes,
 		    .constants = v->constants, .root_maps = root_maps,
 		    .table_bytes = v->table_bytes, .code_bytes = v->code_bytes,
@@ -791,7 +802,10 @@ test_constant_section_past_bound(smlm_unit_t *unit)
 	memset(constants, 0, SMLM_IMAGE_WORD_BYTES);
 	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
 	scratch = smlm_unit_alloc(scratch_bytes);
-	sections = (smlm_sections_t){ .table = v->table, .code = v->code,
+	sections = (smlm_sections_t){
+	    .quotas = smlm_least_quotas,
+	    .quotas_bytes = sizeof(smlm_least_quotas),
+	    .table = v->table, .code = v->code,
 	    .shapes = v->shapes, .constants = constants,
 	    .table_bytes = v->table_bytes, .code_bytes = v->code_bytes,
 	    .shapes_bytes = v->shapes_bytes,
@@ -819,8 +833,8 @@ static void
 test_class_rules(smlm_unit_t *unit)
 {
 #define	TABLE(r, named, at)						\
-	{ .kind = SMLM_REFUSAL_CLASS_TABLE, .class_table = { .rule =	\
-	    SMLM_IMAGE_CLASS_TABLE_RULE_##r, .names_class = (named),	\
+	{ .kind = SMLM_REFUSAL_QUOTA, .quota = { .rule =	\
+	    SMLM_IMAGE_QUOTA_RULE_##r, .names_class = (named),	\
 	    .class_index = (at) } }
 #define	CLASS(r, at)							\
 	{ .kind = SMLM_REFUSAL_CLASS, .class = { .rule =		\
@@ -835,11 +849,11 @@ test_class_rules(smlm_unit_t *unit)
 		smlm_refusal_t	 want;
 	} samples[] = {
 		{ { 0, 1024, 4, 0, ONE, 2 }, 0, 24,
-		    TABLE(CLASS_TABLE_SIZE, false, 0) },
+		    TABLE(QUOTA_SECTION_SIZE, false, 0) },
 		{ { 0, 1024, 4, 0, ONE, 2 }, 2, 24,
-		    TABLE(CLASS_TABLE_SIZE, false, 0) },
+		    TABLE(QUOTA_SECTION_SIZE, false, 0) },
 		{ { 0, 1024, 4, 0, ONE, 2 }, 1, 23,
-		    TABLE(CLASS_TABLE_SIZE, false, 0) },
+		    TABLE(QUOTA_SECTION_SIZE, false, 0) },
 		{ { 0, 0, 4, 0, ONE, 2, 0, 1024, 6, 0, ONE, 2 }, 2, 48,
 		    TABLE(CLASS_SIZE_MISALIGNED, true, 1) },
 		{ { 0, 1024, 4, 0, 0, 2, 0, 1024, 0, 0, ONE, 2 }, 2, 48,
@@ -867,20 +881,22 @@ test_class_rules(smlm_unit_t *unit)
 	const smlm_code_t *code;
 	smlm_refusal_t refusal;
 	smlm_sections_t sections;
-	uint8_t rows[48], bad_table[4] = { 1, 0, 0, 0 };
+	uint8_t quotas[SMLM_IMAGE_APP_QUOTA_SIZE + 48], bad_table[4] = { 1, 0, 0, 0 };
 	uint8_t *scratch;
 	size_t scratch_bytes;
 
 	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
 	scratch = smlm_unit_alloc(scratch_bytes);
 	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
-		for (size_t b = 0; b < sizeof(rows); b++)
-			rows[b] = (uint8_t)(samples[i].words[b / 4] >>
-			    8 * (b % 4));
+		memcpy(quotas, smlm_least_quotas, sizeof(smlm_least_quotas));
+		for (size_t b = 0; b < sizeof(samples[i].words); b++)
+			quotas[SMLM_IMAGE_APP_QUOTA_SIZE + b] =
+			    (uint8_t)(samples[i].words[b / 4] >> 8 * (b % 4));
 		sections = (smlm_sections_t){ .table = v->table,
 		    .table_bytes = v->table_bytes, .code = v->code,
-		    .code_bytes = v->code_bytes, .classes = rows,
-		    .classes_bytes = samples[i].bytes,
+		    .code_bytes = v->code_bytes, .quotas = quotas,
+		    .quotas_bytes = SMLM_IMAGE_APP_QUOTA_SIZE +
+		    samples[i].bytes,
 		    .class_count = samples[i].count };
 		SMLM_CHECK_EQ(unit, smlm_admit(v->role, &sections, scratch,
 		    scratch_bytes, &storage, &code, &refusal),
@@ -898,6 +914,66 @@ test_class_rules(smlm_unit_t *unit)
 	free(scratch);
 }
 
+/*
+ * The message limit, at each end of its range and past it, a limit whose low
+ * half alone is in the range among them; it is refused before a class is.
+ */
+static void
+test_message_limit(smlm_unit_t *unit)
+{
+	const struct {
+		uint32_t	limit;
+		smlm_admission_outcome_t want;
+	} samples[] = {
+		{ 0, SMLM_REFUSED },
+		{ 1, SMLM_ADMITTED },
+		{ 256, SMLM_ADMITTED },
+		{ 257, SMLM_REFUSED },
+		{ 65600, SMLM_REFUSED },
+		{ UINT32_MAX, SMLM_REFUSED },
+	};
+	const smlm_vector_t *v = smlm_vector_named("isa/golden/golden");
+	/* The limit, then a class of zeros, which breaks a class's rules. */
+	uint8_t quotas[SMLM_IMAGE_APP_QUOTA_SIZE +
+	    SMLM_IMAGE_PROCESS_CLASS_SIZE] = { 0 };
+	smlm_code_storage_t storage;
+	const smlm_code_t *code;
+	smlm_refusal_t refusal;
+	smlm_sections_t sections;
+	uint32_t limit;
+	uint8_t *scratch;
+	size_t scratch_bytes;
+
+	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
+	scratch = smlm_unit_alloc(scratch_bytes);
+	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+		for (int b = 0; b < SMLM_IMAGE_APP_QUOTA_SIZE; b++)
+			quotas[b] = (uint8_t)(samples[i].limit >> 8 * b);
+		sections = (smlm_sections_t){ .table = v->table,
+		    .table_bytes = v->table_bytes, .code = v->code,
+		    .code_bytes = v->code_bytes, .quotas = quotas,
+		    .quotas_bytes = SMLM_IMAGE_APP_QUOTA_SIZE };
+		SMLM_CHECK_EQ(unit, smlm_admit(v->role, &sections, scratch,
+		    scratch_bytes, &storage, &code, &refusal),
+		    samples[i].want);
+		if (samples[i].want == SMLM_ADMITTED) {
+			SMLM_CHECK(unit, smlm_quotas_stated(&sections, &limit,
+			    &refusal) && limit == samples[i].limit);
+			continue;
+		}
+		SMLM_CHECK(unit, refusal_is(&refusal, &(smlm_refusal_t){
+		    .kind = SMLM_REFUSAL_QUOTA, .quota = { .rule =
+		    SMLM_IMAGE_QUOTA_RULE_MESSAGE_LIMIT_OUT_OF_RANGE } }));
+		sections.quotas_bytes = sizeof(quotas);
+		sections.class_count = 1;
+		SMLM_CHECK_EQ(unit, smlm_admit(v->role, &sections, scratch,
+		    scratch_bytes, &storage, &code, &refusal), SMLM_REFUSED);
+		SMLM_CHECK(unit, refusal.quota.rule ==
+		    SMLM_IMAGE_QUOTA_RULE_MESSAGE_LIMIT_OUT_OF_RANGE);
+	}
+	free(scratch);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_vectors),
 	SMLM_UNIT_CASE(test_shape_vectors),
@@ -905,6 +981,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_root_map_vectors),
 	SMLM_UNIT_CASE(test_constant_section_past_bound),
 	SMLM_UNIT_CASE(test_class_rules),
+	SMLM_UNIT_CASE(test_message_limit),
 	SMLM_UNIT_CASE(test_sections_at_any_address),
 	SMLM_UNIT_CASE(test_scratch_too_small),
 	SMLM_UNIT_CASE(test_branch_below_zero),

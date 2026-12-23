@@ -1,3 +1,6 @@
+[app]
+max_message_bytes = 64
+
 # Two processes that run the benchmark side by side in fast memory, behind the
 # reserved slot of a class that starts none.
 [[process]]

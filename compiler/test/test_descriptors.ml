@@ -21,7 +21,7 @@ let main names =
     (String.concat " " (List.map (Printf.sprintf "val _ = %s") names))
 
 let numbers messages =
-  let descriptors = Descriptors.number (List.map snd messages) in
+  let descriptors = Descriptors.number ~limit:64 (List.map snd messages) in
   List.sort
     (fun (a, _) (b, _) -> String.compare a b)
     (List.map
@@ -126,7 +126,7 @@ let source_types () =
         "fun g (_ : { a : int }) = ()"; main [ "f"; "g" ];
       ]
   in
-  let numbered = Descriptors.number (List.map snd messages) in
+  let numbered = Descriptors.number ~limit:64 (List.map snd messages) in
   match Descriptors.descriptors numbered with
   | [ { types; _ } ] ->
       Alcotest.(check (list string))
@@ -163,18 +163,20 @@ let misuses =
   [
     stops "two limits in one app" (fun () ->
         ignore
-          (Descriptors.number
+          (Descriptors.number ~limit:64
              [ one_message ~limit:64; one_message ~limit:65 ]));
+    stops "another limit than the app's" (fun () ->
+        ignore (Descriptors.number ~limit:200 [ one_message ~limit:64 ]));
     stops "two programs in one app" (fun () ->
         ignore
-          (Descriptors.number
+          (Descriptors.number ~limit:64
              [ one_message ~limit:64; another_programs ~limit:64 ]));
     stops "a limit of no bytes" (fun () -> ignore (one_message ~limit:0));
     stops "a limit past an int" (fun () ->
         ignore (one_message ~limit:(1 lsl 31)));
     stops "a message type that was not numbered" (fun () ->
         ignore
-          (Descriptors.number_of (Descriptors.number [])
+          (Descriptors.number_of (Descriptors.number ~limit:64 [])
              (one_message ~limit:64)));
   ]
 

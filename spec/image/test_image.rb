@@ -1056,14 +1056,14 @@ class TestImage < Minitest::Test
     assert_equal [:code_section_size], m.check!.rows(:first_refusal).map(&:rule)
   end
 
-  # ---- part 8: the table of process classes ----------------------------------
+  # ---- part 8: the quota section ----------------------------------------------
 
   CLASS_KIND = 6
   GOOD_CLASS = { entry: 0, stack_bytes: 64, heap_space_bytes: 4096, scratch_bytes: 0, start: 1, slots: 1, memory: 2 }.freeze
 
-  # cases/base.dl with a quota section of `bytes` that holds `classes`,
-  # `count` of them counted by the header.
-  def class_text(classes, count: classes.size, bytes: 24 * classes.size)
+  # cases/base.dl with a quota section of `bytes` that holds the message
+  # limit and `classes`, `count` of them counted by the header.
+  def class_text(classes, count: classes.size, bytes: 4 + (24 * classes.size), limit: 64)
     rows = classes.each_with_index.map do |c, x|
       "class_entry(image: :classes, index: #{x}, #{c.map { |k, v| "#{k}: #{v}" }.join(", ")})."
     end
@@ -1074,6 +1074,7 @@ class TestImage < Minitest::Test
         record(index: 6, kind: #{CLASS_KIND}, flags: 0, offset: 116, bytes: #{bytes}).
       }
       class_count(image: :classes, count: #{count}).
+      message_limit(image: :classes, bytes: #{limit}).
       #{rows.join("\n")}
     DL
   end
@@ -1082,15 +1083,16 @@ class TestImage < Minitest::Test
   #  one; every rule the table breaks; admitted].
   def class_verdict(...)
     m = PROGRAM.database(text: class_text(...), name: "classes").check!
-    [m.rows(:first_class_table_refusal).map(&:rule) + m.rows(:first_class_table_refusal_at).map(&:index),
-     m.rows(:class_table_breach).map(&:rule).sort, m.rows(:classes_admitted).any?]
+    [m.rows(:first_quota_refusal).map(&:rule) + m.rows(:first_quota_refusal_at).map(&:index),
+     m.rows(:quota_breach).map(&:rule).sort, m.rows(:classes_admitted).any?]
   end
 
   # A case that states an entry past the count, or leaves one out, is no case.
   def test_class_case_rules
     text = class_text([GOOD_CLASS])
     { class_entry_outside_count: text.sub("index: 0, entry", "index: 1, entry"),
-      class_entry_not_stated: text.sub(/^class_entry.*$/, "") }.each do |rule, broken|
+      class_entry_not_stated: text.sub(/^class_entry.*$/, ""),
+      message_limit_not_stated: text.sub(/^message_limit.*$/, "") }.each do |rule, broken|
       assert_equal [rule], PROGRAM.database(text: broken, name: "c").check.findings.map { summary(_1)[1] }, rule
     end
   end
@@ -1142,10 +1144,11 @@ class TestImage < Minitest::Test
                  derived_findings(:endpoints, ["}", "#{facts}\n}"])
   end
 
-  def test_class_table_rules
-    assert_equal [[1, :class_table_size, :section], [2, :class_size_misaligned, :class], [3, :class_size_zero, :class],
-                  [4, :class_slots_zero, :class], [5, :class_started_and_spawned, :class], [6, :class_memory_unknown, :class]],
-                 db.check!.rows(:class_table_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
+  def test_quota_rules
+    assert_equal [[1, :quota_section_size, :section], [2, :message_limit_out_of_range, :section],
+                  [3, :class_size_misaligned, :class], [4, :class_size_zero, :class],
+                  [5, :class_slots_zero, :class], [6, :class_started_and_spawned, :class], [7, :class_memory_unknown, :class]],
+                 db.check!.rows(:quota_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
   end
 
   def test_class_tables_admitted
@@ -1155,10 +1158,29 @@ class TestImage < Minitest::Test
     end
   end
 
-  def test_class_table_size
-    [{ count: 0 }, { count: 2 }, { bytes: 16 }, { bytes: 23 }, { bytes: 28 }, { bytes: 0 }].each do |fault|
-      assert_equal [[:class_table_size], [:class_table_size], false], class_verdict([GOOD_CLASS], **fault), fault
+  def test_quota_section_size
+    [{ count: 0 }, { count: 2 }, { bytes: 24 }, { bytes: 27 }, { bytes: 32 }, { bytes: 4 }, { bytes: 0 }].each do |fault|
+      assert_equal [[:quota_section_size], [:quota_section_size], false], class_verdict([GOOD_CLASS], **fault), fault
     end
+  end
+
+  # Each end of the range and what lies past it, in an app without a class
+  # too; the limit is refused before a class is.
+  def test_message_limit
+    [1, 256].each { |limit| assert_equal [[], [], true], class_verdict([], limit:), limit }
+    [0, 257, 65_600, 4_294_967_295].each do |limit|
+      assert_equal [[:message_limit_out_of_range], [:message_limit_out_of_range], false], class_verdict([], limit:), limit
+      assert_equal [[:message_limit_out_of_range], %i[class_slots_zero message_limit_out_of_range], false],
+                   class_verdict([GOOD_CLASS.merge(start: 0, slots: 0)], limit:), limit
+    end
+  end
+
+  # The range is that of the manifest's key.
+  def test_message_limit_is_the_manifests
+    budget = File.read(File.join(__dir__, "..", "budget", "budget.dl"))
+    range = budget[/^relation app\(.*?max_message_bytes: (\d+\.\.\d+)/m, 1]
+    stated = db.check!.rows(:constant).to_h { [_1.name, _1.value] }
+    assert_equal range, stated.values_at(:least_message_limit, :greatest_message_limit).join("..")
   end
 
   # Each size in turn, in the second of two classes.

@@ -47,8 +47,11 @@ M0 in progress (repo + skeletons). Today:
   (one writer of header + directory + CRC around them: version 1
   values + layouts from `Image`; kinds 1-7 in ID order, sections packed
   4-aligned after the directory, no debug section, 0
-  process classes; empty image = `spec/bytes/empty_image.hex`, checked by
-  `test/test_container.ml`; `Driver.image` = bytes `smlmc build` writes).
+  process classes; whole-image fixture = `spec/bytes/schemas_every.hex`,
+  checked by `test/test_schema_section.ml`; quota section = message limit
+  (always there), then the class table: `quota_rule` in spec/image, judge
+  `smlm_quotas_stated`, which gives the limit it judged; compiler's one source
+  `Manifest.message_limit`; C test w/ hand-made sections: `least_quotas.h`; `Driver.image` = bytes `smlmc build` writes).
   `bin/cli.ml` = argv -> answer (`output` = `Nothing` | `File` |
   `Image {source; image; listing}`, stdout, stderr, exit status; reads
   only via the `read` it is handed), its table = every `smlmc` subcommand:
@@ -2277,7 +2280,8 @@ each test's comment names its seed).
   generated tables are made from (rows, prices, constants, fields) ->
   spec/image's test fails + prints the `instruction_set` fact to state
   (next minor version + table digest) in spec/image/image.dl; then
-  `spec/bytes/empty_image.hex` (byte 5 + CRC). Step meaning changed behind
+  `spec/bytes/empty_image.hex` + `schemas_every.hex` (byte 5 + CRC). A layout
+  a load reads changed -> next minor version by hand, same digest. Step meaning changed behind
   the same columns: raise by hand.
   MAXSTEP, `poll`, `turn_size` or a price (spec/isa, spec/sched; no check for a
   price: tracker `cost_profile_number_and_prices`) changed -> also the next `cost_profile` in
@@ -4094,7 +4098,7 @@ Run from repo root.
      it names.
 * **Build an app and run it on the engine**: `smlmc build bench/X/app.toml
   bench/X/X.sml x.img` (manifest = `compiler/lib/driver/manifest.ml`, otoml:
-  one `[[process]]` a class, `start`, `slots`, `memory`; writes the class table), `smlm x.img` (exit 0, or 123 + the fault);
+  `[app] max_message_bytes`, required; one `[[process]]` a class, `start`, `slots`, `memory`; writes the class table), `smlm x.img` (exit 0, or 123 + the fault);
   `$BUILD/runtime/plain/test/engine_runner x.img FUEL OPTIONS` prints what the
   process returned (exit 4 + the reason once a run spends nothing: an image
   built w/o a manifest, as `bench/images.rb` + `bench/run.rb` build theirs,

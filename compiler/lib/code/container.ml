@@ -38,12 +38,16 @@ type process_class = {
   scratch_bytes : int;
 }
 
-(* The table of process classes, one entry after another. *)
-let class_table classes =
-  let table = Bytes.make (List.length classes * Image.process_class_size) '\000' in
+(* The quota section: the message limit, then the table of process classes, one
+   entry after another. *)
+let quota_section ~message_limit classes =
+  let section =
+    Bytes.make (Image.app_quota_size + (List.length classes * Image.process_class_size)) '\000'
+  in
+  put section ~base:0 Image.app_quota_max_message_bytes message_limit;
   List.iteri
     (fun index { entry; start; slots; memory; stack_bytes; heap_space_bytes; scratch_bytes } ->
-      let put = put table ~base:(index * Image.process_class_size) in
+      let put = put section ~base:(Image.app_quota_size + (index * Image.process_class_size)) in
       put Image.process_class_entry entry;
       put Image.process_class_stack_bytes stack_bytes;
       put Image.process_class_heap_space_bytes heap_space_bytes;
@@ -52,12 +56,12 @@ let class_table classes =
       put Image.process_class_slots slots;
       put Image.process_class_memory (Image.process_memory_info memory).id)
     classes;
-  Bytes.to_string table
+  Bytes.to_string section
 
 (* The bytes of the section of [kind], or [None] for the optional kind,
    which the image leaves out. *)
 let contents (sections : Code_sections.t) (shapes : Shape_section.t) (schemas : Schema_section.t)
-    constants classes
+    constants ~message_limit classes
     (kind : Image.section_kind) =
   match kind with
   | Code -> Some sections.code_section
@@ -65,7 +69,7 @@ let contents (sections : Code_sections.t) (shapes : Shape_section.t) (schemas : 
   | Shapes -> Some (shapes :> string)
   | Root_maps -> Some sections.root_map_table
   | Constants -> Some constants
-  | Imports_quotas_and_process_classes -> Some (class_table classes)
+  | Imports_quotas_and_process_classes -> Some (quota_section ~message_limit classes)
   | Message_schemas -> Some (schemas :> string)
   | Debug_metadata -> None
 
@@ -106,11 +110,13 @@ let section image index (kind, start, bytes) =
   put Image.directory_record_bytes (String.length bytes);
   Bytes.blit_string bytes 0 image start (String.length bytes)
 
-let write sections shapes ~schemas ~constants ~classes =
+let write sections shapes ~schemas ~constants ~message_limit ~classes =
   let present =
     List.filter_map
       (fun kind ->
-        Option.map (fun bytes -> (kind, bytes)) (contents sections shapes schemas constants classes kind))
+        Option.map
+          (fun bytes -> (kind, bytes))
+          (contents sections shapes schemas constants ~message_limit classes kind))
       Image.section_kind_list
   in
   let count = List.length present in

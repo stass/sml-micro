@@ -170,12 +170,8 @@ let effects_held layout checked =
              at violation.annotation.span (Effect_summary.describe violation))
            violations)
 
-(* The message descriptors of a program.  No operation of the language
-   carries a message, so a program has none. *)
-let descriptors = Descriptors.number []
-
 (* The shapes of the objects of [checked] and of its messages. *)
-let shapes_of layout checked =
+let shapes_of layout descriptors checked =
   match
     Layout.shapes layout ~messages:(Schema_entries.vectors descriptors) checked
   with
@@ -186,7 +182,7 @@ let shapes_of layout checked =
 (* The core program the locality rules accepted, after its verdicts on the
    limits of a call, on the effect annotations and on the sizes of its
    objects, which no later stage changes. *)
-let lowered authority expansion mono =
+let lowered authority expansion descriptors mono =
   match Lower.program authority expansion mono with
   | Error error -> refuse (at error.span (Lower.describe_error error))
   | Ok lowered -> (
@@ -198,7 +194,7 @@ let lowered authority expansion mono =
       | Error error -> refuse (at error.span (Call_limits.describe_error error))
       | Ok () -> (
           effects_held (Mono.layout mono) checked;
-          let (_ : Layout.shapes) = shapes_of (Mono.layout mono) checked in
+          let (_ : Layout.shapes) = shapes_of (Mono.layout mono) descriptors checked in
           accepted))
 
 let decided bit_tests names checked =
@@ -302,7 +298,7 @@ let shape_section (emitted : Emit.program) shapes =
 (* The constant section, placed from the SSA program's objects, the ones
    liveness and emission look constructors up in, and the singletons that
    only a message names. *)
-let placed_constants shapes assigned =
+let placed_constants shapes descriptors assigned =
   match
     Constant_section.place shapes
       (Schema_entries.with_singletons descriptors
@@ -319,6 +315,7 @@ type t = {
   schemas : Schema_section.t;
   constants : string;
   messages : string;  (* what the listing says of the descriptors *)
+  message_limit : int;
   classes : Container.process_class list;
   gives_code : bool;  (* it is of the program with functions as code *)
   instances : Mono.t option;  (* that program's, where it was made *)
@@ -374,12 +371,12 @@ type first = { build : options; from : source; report : Inlining.report }
 (* The first build, of the program with functions as code [coded] where a call
    of it gives any, and of [written] otherwise, with the copies of
    [options.calls]. *)
-let first_build options expansion ~written coded =
+let first_build options expansion descriptors ~written coded =
   let kept, closures =
     match coded with
     | Some (Error texts) -> refuse_each texts
     | Some (Ok (names, authority, mono)) when Mono.gives_code mono ->
-        (source options names mono (lowered authority expansion mono), options.closures)
+        (source options names mono (lowered authority expansion descriptors mono), options.closures)
     | Some (Ok _) | None -> (Lazy.force written, Keep_closures)
   in
   let core, report = Inlining.program options.calls kept.names kept.layout kept.core in
@@ -443,17 +440,21 @@ let choices_of options instances first ~refused : Listing.choices =
         refused;
   }
 
-(* The program [text] compiled from [entries].  [classes] gives the process
+(* The program [text] compiled from [entries], its messages under
+   [message_limit].  [classes] gives the process
    classes of an emitted program from the function ID of each entry, or refuses
    it as a stage does.  The program
    as written is lowered and put to every check first, whatever the options, so
    no choice changes a verdict on the source. *)
-let compiled options ~entries ~classes ~path text =
+let compiled options ~entries ~message_limit ~classes ~path text =
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
   let mono = settled (Mono.program names (written elaborated) entries) in
+  (* No operation of the language carries a message, so a program has no
+     descriptor. *)
+  let descriptors = Descriptors.number ~limit:message_limit [] in
   let expansion = Combinator_expansion.of_checked elaborated in
-  let accepted = lowered authority expansion mono in
+  let accepted = lowered authority expansion descriptors mono in
   let written = lazy (source options names mono accepted) in
   let coded =
     match options.closures with
@@ -466,17 +467,17 @@ let compiled options ~entries ~classes ~path text =
     | Some (Ok (_, _, mono)) -> Some mono
     | Some (Error _) | None -> None
   in
-  let first = unless_refused (fun () -> first_build options expansion ~written coded) in
+  let first = unless_refused (fun () -> first_build options expansion descriptors ~written coded) in
   let run ~refused build from =
     let { names; layout; captures; core } = Lazy.force from in
     (* A closure's shape goes with its code, which the passes drop where
        nothing reaches it. *)
-    let shapes = shapes_of layout core in
+    let shapes = shapes_of layout descriptors core in
     let assigned =
       assigned build layout
         (ssa build layout names captures (decided build.bit_tests names core))
     in
-    let constants = placed_constants shapes assigned in
+    let constants = placed_constants shapes descriptors assigned in
     let emitted = emitted build layout shapes constants assigned in
     let classes =
       classes emitted (List.map emitted.function_id (Core_check.program core).entries)
@@ -488,8 +489,9 @@ let compiled options ~entries ~classes ~path text =
       shapes = shape_section emitted shapes;
       schemas =
         Schema_section.write (Schema_entries.entries shapes constants descriptors);
-      messages = Message_listing.text shapes descriptors;
+      messages = Message_listing.text ~message_limit shapes descriptors;
       constants = Emit.constant_bytes layout constants;
+      message_limit;
       classes;
       gives_code = build.closures <> Keep_closures;
       instances;
@@ -514,7 +516,9 @@ let caught run =
       Error (Internal what)
 
 let program options ~path text =
-  caught (fun () -> compiled options ~entries:[ entry ] ~classes:(fun _ _ -> []) ~path text)
+  caught (fun () -> compiled options ~entries:[ entry ]
+        ~message_limit:(Manifest.message_limit None)
+        ~classes:(fun _ _ -> []) ~path text)
 
 let app options ~(manifest : Manifest.t) ~path text =
   let class_of (emitted : Emit.program) (stated : Manifest.process_class) entry =
@@ -534,9 +538,12 @@ let app options ~(manifest : Manifest.t) ~path text =
       scratch_bytes = stated.scratch_bytes;
     }
   in
-  let entries = List.map (fun (stated : Manifest.process_class) -> stated.entry) manifest in
-  let classes emitted ids = List.map2 (class_of emitted) manifest ids in
-  caught (fun () -> compiled options ~entries ~classes ~path text)
+  let entries = List.map (fun (stated : Manifest.process_class) -> stated.entry) manifest.classes in
+  let classes emitted ids = List.map2 (class_of emitted) manifest.classes ids in
+  caught (fun () ->
+      compiled options ~entries
+        ~message_limit:(Manifest.message_limit (Some manifest))
+        ~classes ~path text)
 
 let gives_code t = t.gives_code
 let instances t = t.instances
@@ -585,7 +592,7 @@ let stop t ~pc ~continuations =
   found origins pc @ List.concat_map (found calls) continuations
 
 let image t = caught (fun () -> Container.write t.sections t.shapes ~schemas:t.schemas ~constants:t.constants
-    ~classes:t.classes)
+    ~message_limit:t.message_limit ~classes:t.classes)
 
 let listing t =
   caught (fun () ->

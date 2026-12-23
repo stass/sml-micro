@@ -6,7 +6,7 @@
 # the shape section and the rules on it; part 5 is the constant section and
 # the rules on it; part 6 is the root-map table; part 7 is the catalog
 # entry, the rules on its storage, the one order of the image rules and the
-# figures in milliseconds; part 8 is the table of process classes. The program is spec/isa/code_unit.dl,
+# figures in milliseconds; part 8 is the quota section. The program is spec/isa/code_unit.dl,
 # spec/layout/object.dl, then this file.
 
 # ---------------------------------------------------------------------------
@@ -22,13 +22,18 @@ constant(name: :max_sections, value: 32).   # at most 32 sections
 # lowest byte up, since every multibyte integer of the format is
 # little-endian. Version 1 defines no feature bit. The two version numbers
 # identify the instruction set that an image's code relies on: a change of
-# spec/isa's table raises the minor version, so that an image built before the
-# change is refused.
+# spec/isa's table raises the minor version, and so does a change of a layout
+# that a load reads, so that an image built before the change is refused.
 constant(name: :magic, value: 0x4D4C4D53).
 constant(name: :major_version, value: 1).
 constant(name: :minor_version, value: n) if instruction_set(minor: n).
 constant(name: :cost_profile, value: 2).   # the only one; a trace holds it too
 constant(name: :import_abi, value: 1).     # the only one
+
+# The range of an app's message limit, the most bytes one of its messages
+# encodes to: that of spec/budget's manifest key max_message_bytes.
+constant(name: :least_message_limit, value: 1).
+constant(name: :greatest_message_limit, value: 256).
 
 # The minor version, with the SHA-256 of spec/isa's instruction table as
 # test_image.rb writes it out (INSTRUCTION_TABLE). The test fails when the
@@ -36,7 +41,7 @@ constant(name: :import_abi, value: 1).     # the only one
 # new digest. A digest restated beside the old version passes, so the two
 # stand on one line, where such an edit shows.
 relation instruction_set(minor: 0..255, table: string) one.
-instruction_set(minor: 5, table: "c2fd127920d3b045bc83231c1cc1da29146dc44a7be4a5391d9b2221f9c7b8c8").
+instruction_set(minor: 6, table: "c2fd127920d3b045bc83231c1cc1da29146dc44a7be4a5391d9b2221f9c7b8c8").
 
 # A fixed-size record layout: the header and the directory record.
 relation layout(name: symbol, bytes: integer) lone per name.
@@ -1020,7 +1025,7 @@ rule_phase(name: :body,   rank: 2).
 
 relation rule_part(name: symbol, phase: rule_phase, rank: 1..10) lone per name, lone per rank.
 rule_part(name: :container,       phase: :header, rank: 1).  # the header, the directory and the CRC
-rule_part(name: :stated_figures,  phase: :header, rank: 2).  # figure_rule: each figure the image states, in its range
+rule_part(name: :stated_figures,  phase: :header, rank: 2).  # quota_rule, then figure_rule: each figure the image states, in its range
 rule_part(name: :code_form,       phase: :body,   rank: 3).  # form_rule
 rule_part(name: :shapes,          phase: :body,   rank: 4).  # shape_rule
 rule_part(name: :schemas,         phase: :body,   rank: 5).  # the message schemas
@@ -1090,14 +1095,20 @@ first_figure_refusal(image: i, rule: x) if
   figure_rule(name: x, rank: r).
 
 # ---------------------------------------------------------------------------
-# Part 8: the table of process classes, the first table of the quota
-# section. An app has one entry for each class the header counts, and the
-# section holds nothing else, so its size is that of the table. A class
+# Part 8: the quota section. It opens with the figures of the app as a whole,
+# in every image, one without a process class included: whatever reads a
+# later section has the app's message limit. The table of process classes
+# follows, one entry for each class the header counts, and the section holds
+# nothing else, so its size is that of the two. A class
 # is started, with `start` processes that start when the app does and no
 # further slot, or spawned, with `start` zero and at least one slot. Every
 # figure is the manifest's (spec/budget, `process`), with the default of
 # each key that has one and was left out written in full.
 # ---------------------------------------------------------------------------
+
+layout(name: :app_quota, bytes: 4) {
+  field(name: :max_message_bytes, offset: 0, size: 4, type: :u32, meaning: "The message limit: the most bytes a message of the app encodes to. The figures of every message descriptor are derived under it.").
+}
 
 layout(name: :process_class, bytes: 24) {
   field(name: :entry, offset: 0, size: 4, type: :u32, meaning: "Function ID of the entry function.").
@@ -1114,22 +1125,27 @@ relation process_memory(name: symbol, id: 1..2) lone per name, lone per id.
 process_memory(name: :fast,   id: 1).
 process_memory(name: :normal, id: 2).
 
-# The rules on the table, a part of the header (`rule_part`,
+# The rules on the section, a part of the header (`rule_part`,
 # stated_figures): tried before anything is reserved, in the order of
-# `rank`, each at the least class that breaks it. The entry function and its
+# `rank`, one on a class at the least class that breaks it. The entry function and its
 # frame are the body's (spec/isa, class_rule).
-relation class_table_rule(name: symbol, rank: 1..6, place: place)
+relation quota_rule(name: symbol, rank: 1..7, place: place)
   lone per name, lone per rank.
-class_table_rule(name: :class_table_size,       rank: 1, place: :section).
-class_table_rule(name: :class_size_misaligned,  rank: 2, place: :class).
-class_table_rule(name: :class_size_zero,        rank: 3, place: :class).
-class_table_rule(name: :class_slots_zero,       rank: 4, place: :class).
-class_table_rule(name: :class_started_and_spawned, rank: 5, place: :class).
-class_table_rule(name: :class_memory_unknown,   rank: 6, place: :class).
+quota_rule(name: :quota_section_size,       rank: 1, place: :section).
+quota_rule(name: :message_limit_out_of_range, rank: 2, place: :section).
+quota_rule(name: :class_size_misaligned,  rank: 3, place: :class).
+quota_rule(name: :class_size_zero,        rank: 4, place: :class).
+quota_rule(name: :class_slots_zero,       rank: 5, place: :class).
+quota_rule(name: :class_started_and_spawned, rank: 6, place: :class).
+quota_rule(name: :class_memory_unknown,   rank: 7, place: :class).
 
-# What a case states: the header's count of classes, and the entries whose
-# bytes are not zero, by index.
+# What a case states: the header's count of classes, the message limit, and
+# the entries by index.
 relation class_count(image: image, count: 0..65535) lone per image.
+relation message_limit(image: image, bytes: 0..4294967295) lone per image.
+forbid message_limit_not_stated if
+  class_count(image: i), not quota_breach(image: i, rule: :quota_section_size),
+  not message_limit(image: i).
 relation class_entry(image: image, index: 0..65535, entry: 0..4294967295,
                      stack_bytes: 0..4294967295, heap_space_bytes: 0..4294967295,
                      scratch_bytes: 0..4294967295, start: 0..65535,
@@ -1137,13 +1153,13 @@ relation class_entry(image: image, index: 0..65535, entry: 0..4294967295,
   lone per (image, index).
 forbid class_entry_outside_count if
   class_entry(image: i, index: x), class_count(image: i, count: c), x >= c,
-  not class_table_breach(image: i, rule: :class_table_size).
+  not quota_breach(image: i, rule: :quota_section_size).
 forbid class_entry_not_stated if
-  class_count(image: i, count: c), not class_table_breach(image: i, rule: :class_table_size),
+  class_count(image: i, count: c), not quota_breach(image: i, rule: :quota_section_size),
   n = count { class_entry(image: i) }, n != c.
 
-relation class_section(image: image, bytes: integer).
-class_section(image: i, bytes: b) if
+relation quota_section(image: image, bytes: integer).
+quota_section(image: i, bytes: b) if
   record(image: i, kind: k, bytes: b),
   section_kind(id: k, name: "Imports, quotas and process classes").
 
@@ -1153,34 +1169,38 @@ class_size(image: i, index: x, bytes: b, may_be_zero: 0) if class_entry(image: i
 class_size(image: i, index: x, bytes: b, may_be_zero: 0) if class_entry(image: i, index: x, heap_space_bytes: b).
 class_size(image: i, index: x, bytes: b, may_be_zero: 1) if class_entry(image: i, index: x, scratch_bytes: b).
 
-relation class_table_breach(image: image, rule: class_table_rule).
-relation class_table_breach_at(image: image, rule: class_table_rule, index: integer).
-class_table_breach(image: i, rule: r) if
-  class_table_breach_at(image: i, rule: r), class_table_rule(name: r, place: :class).
-class_table_breach(image: i, rule: :class_table_size) if
-  class_count(image: i, count: c), class_section(image: i, bytes: b),
-  layout(name: :process_class, bytes: e), b != c * e.
-class_table_breach_at(image: i, rule: :class_size_misaligned, index: x) if
+relation quota_breach(image: image, rule: quota_rule).
+relation quota_breach_at(image: image, rule: quota_rule, index: integer).
+quota_breach(image: i, rule: r) if
+  quota_breach_at(image: i, rule: r), quota_rule(name: r, place: :class).
+quota_breach(image: i, rule: :quota_section_size) if
+  class_count(image: i, count: c), quota_section(image: i, bytes: b),
+  layout(name: :app_quota, bytes: h), layout(name: :process_class, bytes: e), b != h + c * e.
+quota_breach(image: i, rule: :message_limit_out_of_range) if
+  message_limit(image: i, bytes: m), constant(name: :least_message_limit, value: l), m < l.
+quota_breach(image: i, rule: :message_limit_out_of_range) if
+  message_limit(image: i, bytes: m), constant(name: :greatest_message_limit, value: g), m > g.
+quota_breach_at(image: i, rule: :class_size_misaligned, index: x) if
   class_size(image: i, index: x, bytes: b), bound(id: :bitmap_word_bits, n: d), b mod (d / 8) != 0.
-class_table_breach_at(image: i, rule: :class_size_zero, index: x) if
+quota_breach_at(image: i, rule: :class_size_zero, index: x) if
   class_size(image: i, index: x, bytes: 0, may_be_zero: 0).
-class_table_breach_at(image: i, rule: :class_slots_zero, index: x) if
+quota_breach_at(image: i, rule: :class_slots_zero, index: x) if
   class_entry(image: i, index: x, slots: 0).
-class_table_breach_at(image: i, rule: :class_started_and_spawned, index: x) if
+quota_breach_at(image: i, rule: :class_started_and_spawned, index: x) if
   class_entry(image: i, index: x, start: s, slots: n), s > 0, n != s.
-class_table_breach_at(image: i, rule: :class_memory_unknown, index: x) if
+quota_breach_at(image: i, rule: :class_memory_unknown, index: x) if
   class_entry(image: i, index: x, memory: m), not process_memory(id: m).
 
-relation first_class_table_refusal(image: image, rule: class_table_rule) lone per image.
-first_class_table_refusal(image: i, rule: n) if
-  image(id: i), r = min(k) { class_table_breach(image: i, rule: m), class_table_rule(name: m, rank: k) },
-  class_table_rule(name: n, rank: r).
-relation first_class_table_refusal_at(image: image, index: integer) lone per image.
-first_class_table_refusal_at(image: i, index: x) if
-  first_class_table_refusal(image: i, rule: n), class_table_rule(name: n, place: :class),
-  x = min(y) { class_table_breach_at(image: i, rule: n, index: y) }.
+relation first_quota_refusal(image: image, rule: quota_rule) lone per image.
+first_quota_refusal(image: i, rule: n) if
+  image(id: i), r = min(k) { quota_breach(image: i, rule: m), quota_rule(name: m, rank: k) },
+  quota_rule(name: n, rank: r).
+relation first_quota_refusal_at(image: image, index: integer) lone per image.
+first_quota_refusal_at(image: i, index: x) if
+  first_quota_refusal(image: i, rule: n), quota_rule(name: n, place: :class),
+  x = min(y) { quota_breach_at(image: i, rule: n, index: y) }.
 relation classes_admitted(image: image).
-classes_admitted(image: i) if class_count(image: i), not class_table_breach(image: i).
+classes_admitted(image: i) if class_count(image: i), not quota_breach(image: i).
 
 # ---------------------------------------------------------------------------
 # Part 9: the descriptors of an image's endpoints. The schema section numbers

@@ -29,6 +29,7 @@
 #include "defs.h"
 #include "engine.h"
 #include "interp.h"
+#include "least_quotas.h"
 #include "object.h"
 #include "process_block.h"
 #include "scheduler.h"
@@ -649,6 +650,8 @@ crew_of(const program_t *p, const member_t *members, uint32_t count)
 {
 	return ((crew_t){ .role = SMLM_ISA_ROLE_TEST, .members = members,
 	    .count = count, .sections = {
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
 		.code = p->code,
 		.code_bytes = p->units * SMLM_ISA_CODE_UNIT_BYTES,
 		.table = p->table, .table_bytes = 4 * p->functions,
@@ -800,6 +803,8 @@ test_specified_processes(smlm_unit_t *unit)
 		crews++;
 		c.role = v->program->role;
 		c.sections = (smlm_sections_t){
+			.quotas = smlm_least_quotas,
+			.quotas_bytes = sizeof(smlm_least_quotas),
 			.code = v->program->code,
 			.code_bytes = v->program->code_bytes,
 			.table = v->program->table,

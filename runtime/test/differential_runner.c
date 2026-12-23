@@ -86,6 +86,7 @@
 #include "admission.h"
 #include "frame.h"
 #include "interp.h"
+#include "least_quotas.h"
 #include "runner_start.h"
 #include "section_file.h"
 #include "shadow.h"
@@ -273,6 +274,8 @@ static bool
 admit(const program_t *program, runner_lent_t *lent)
 {
 	smlm_sections_t sections = {
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = program->table.bytes,
 		.code = program->code.bytes,
 		.shapes = program->shapes.bytes,

@@ -23,7 +23,7 @@ class TestBytes < Minitest::Test
   # (`version_values`).
   UNMODELED = {
     required_features: 0,   # "Version 1 defines no bit."
-    process_class_count: 0  # no process class in an empty quota section
+    process_class_count: 0  # no process class in this container
   }.freeze
 
   # The magic is the design text "ASCII SMLM" read as the spec states it,
@@ -215,8 +215,8 @@ class TestBytes < Minitest::Test
   FACTS
 
   # The image's schema section, read by the decoder of schema_decoder.rb: the
-  # facts above, line for line, which spec/codec admits under a message limit
-  # of 64 bytes, its figures among them.
+  # facts above, line for line, which spec/codec admits under the message
+  # limit that the image states, the figures among them.
   def test_schemas_every
     model = image_model
     bytes = hex_bytes(lines("schemas_every.hex").flat_map(&:split))
@@ -230,8 +230,11 @@ class TestBytes < Minitest::Test
                                       constants: section.call("Constants"))
     )
     assert_equal SCHEMAS_EVERY, facts.sort
+    # The quota section opens with the message limit, a u32.
+    quotas = section.call("Imports, quotas and process classes")
+    assert_equal [64], quotas.unpack("V*")
     codec = Strata.program(files: [File.join(DIR, "..", "codec", "codec.dl")])
-    text = "app(id: :m, limit: 64).\n#{facts.join("\n")}\n"
+    text = "app(id: :m, limit: #{quotas.unpack1("V")}).\n#{facts.join("\n")}\n"
     assert_empty codec.database(text: [text], name: ["schemas_every"]).check.findings.map(&:to_s)
   end
 

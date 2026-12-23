@@ -20,6 +20,7 @@
 
 #include "admission.h"
 #include "interp.h"
+#include "least_quotas.h"
 #include "object.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -259,6 +260,8 @@ admit(smlm_unit_t *unit, fixture_t *f, uint32_t noise)
 	    SLOTS - 1));
 	constant_section(f->constants);
 	sections = (smlm_sections_t){
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = f->table, .table_bytes = f->second > 0 ? 8 : 4,
 		.shapes = f->shapes, .shapes_bytes = shape_section(f->shapes),
 		.code = f->code_bytes,

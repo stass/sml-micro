@@ -15,13 +15,12 @@
  * ROLE is a role of spec/isa (app, or test for the hand-assembled code of
  * the tests, which alone may hold HALT); IMAGE is a file holding an image
  * (container version 1).  The container reader (container.h) judges its
- * header and directory; admission then judges its function table, code
- * section, shape section, constant section and root-map table; the
+ * header and directory; admission then judges its quota section, function
+ * table, code section, shape section, constant section and root-map table; the
  * verifier (verifier.h) then judges the admitted code by the rules a load
- * does not run.  The other sections (message schemas, imports, quotas and
- * process classes, debug metadata) have no reader yet, so nothing judges
- * their contents (tracker smlm_verify_reads_sections).  The judging and the verdict's words are
- * verdict.h's, which smlm shares.
+ * does not run.  The other sections (message schemas, debug metadata) have
+ * no reader yet, so nothing judges their contents.  The judging and the
+ * verdict's words are verdict.h's, which smlm shares.
  *
  * The verdict is one line on standard output, and the exit status says
  * which it is:

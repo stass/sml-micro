@@ -17,13 +17,14 @@ type descriptor = {
 
 type t
 
-(** [number messages] numbers the tables of an app's message types, from
+(** [number ~limit messages] numbers the tables of an app's message types, from
     zero.  The numbers follow from the content of the tables, so neither the
     order of [messages] nor that of the program's declarations changes them,
     but for tables alike in all but which of two datatypes of one name they
-    build, whose order the program fixes.  Messages of two programs, or
-    checked under two limits, stop as an internal error. *)
-val number : Sendable.t list -> t
+    build, whose order the program fixes.  [limit] is the app's message
+    limit: a message checked under another, or messages of two programs, stop
+    as an internal error. *)
+val number : limit:int -> Sendable.t list -> t
 
 (** The descriptors, in the order of their numbers. *)
 val descriptors : t -> descriptor list

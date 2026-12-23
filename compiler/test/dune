@@ -26,12 +26,9 @@
  (deps %{project_root}/spec/bytes/schemas_every.hex)
  (libraries code tables alcotest))
 
-; Reads the empty container, the writer's golden image.
-
 (test
  (name test_container)
  (modules test_container)
- (deps %{project_root}/spec/bytes/empty_image.hex)
  (libraries code tables alcotest))
 
 (test

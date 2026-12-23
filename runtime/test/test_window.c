@@ -28,6 +28,7 @@
 
 #include "admission.h"
 #include "interp.h"
+#include "least_quotas.h"
 #include "object.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -240,6 +241,8 @@ admit(smlm_unit_t *unit, fixture_t *f, bool heap)
 	    image_field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, SLOTS - 1));
 	constant_section(f->constants);
 	sections = (smlm_sections_t){
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = f->table, .table_bytes = sizeof(f->table),
 		.code = f->code_bytes,
 		.code_bytes = f->units * SMLM_ISA_CODE_UNIT_BYTES,

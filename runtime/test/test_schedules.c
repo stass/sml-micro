@@ -64,6 +64,7 @@
 #include "defs.h"
 #include "instr.h"
 #include "interp.h"
+#include "least_quotas.h"
 #include "memory.h"
 #include "strategies.h"
 #include "smlm_admission_vectors.h"
@@ -414,6 +415,8 @@ static smlm_sections_t
 sections_of(const program_t *p)
 {
 	return ((smlm_sections_t){
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = p->table,
 		.code = p->code,
 		.table_bytes = p->table_bytes,
@@ -532,6 +535,8 @@ static smlm_sections_t
 vector_sections(const smlm_vector_t *program)
 {
 	return ((smlm_sections_t){
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = program->table,
 		.code = program->code,
 		.constants = program->constants,

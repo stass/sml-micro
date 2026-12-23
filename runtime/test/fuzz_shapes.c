@@ -30,6 +30,7 @@
 
 #include "admission.h"
 #include "fuzz_shapes.h"
+#include "least_quotas.h"
 #include "object.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -122,7 +123,10 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	starts = malloc(start_words * sizeof(uint32_t) + 1);
 	require(starts != NULL, "out of memory");
 	map = allocate(smlm_admission_scratch_bytes(sizeof(unit)));
-	sections = (smlm_sections_t){ .table = table,
+	sections = (smlm_sections_t){
+	    .quotas = smlm_least_quotas,
+	    .quotas_bytes = sizeof(smlm_least_quotas),
+	    .table = table,
 	    .table_bytes = word.bytes, .code = unit, .code_bytes = sizeof(unit),
 	    .shapes = shapes, .shapes_bytes = shapes_bytes,
 	    .constants = constants, .constants_bytes = constants_bytes,

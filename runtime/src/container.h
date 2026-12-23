@@ -106,7 +106,7 @@ struct smlm_container_section {
  * section, kind 8, is optional; without a record it is empty and debug is
  * false.  process_classes is the header's count of process classes, as the
  * header states it: the reader of the quota section, whose table it counts,
- * checks the two against each other (admission.h, smlm_class_table_stated).
+ * checks the two against each other (admission.h, smlm_quotas_stated).
  */
 typedef struct smlm_container smlm_container_t;
 

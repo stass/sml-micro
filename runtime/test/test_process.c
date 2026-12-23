@@ -39,6 +39,7 @@
 
 #include "admission.h"
 #include "interp.h"
+#include "least_quotas.h"
 #include "memory.h"
 #include "smlm_admission_vectors.h"
 #include "smlm_process_vectors.h"
@@ -91,6 +92,8 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 	size_t scratch_bytes;
 
 	sections = (smlm_sections_t){
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = v->table,
 		.code = v->code,
 		.table_bytes = v->table_bytes,

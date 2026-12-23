@@ -113,7 +113,7 @@ and unnamed_alternative { constructor = _; action } =
    table.  The specification finds two numbers of one table and cannot find
    one number of two, of which the dump shows one. *)
 let numbered messages =
-  let descriptors = Descriptors.number messages in
+  let descriptors = Descriptors.number ~limit:table_limit messages in
   let tables =
     List.map
       (fun ({ table; _ } : Descriptors.descriptor) -> unnamed table)
@@ -182,7 +182,7 @@ let case_messages path =
 let print_listing path =
   let types, _, descriptors = case_messages path in
   let _, shapes = laid_out types descriptors in
-  print_string (Message_listing.text shapes descriptors)
+  print_string (Message_listing.text ~message_limit:table_limit shapes descriptors)
 
 let print_tables path =
   let types, messages, descriptors = case_messages path in

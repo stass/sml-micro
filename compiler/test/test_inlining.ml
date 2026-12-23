@@ -380,8 +380,8 @@ let stack_of_the_manifest () =
   in
   let app calls =
     let manifest : Manifest.t =
-      [ {
-        Manifest.name = "app";
+      { Manifest.max_message_bytes = 64; classes = [ {
+        name = "app";
         entry = Driver.entry;
         start = 1;
         slots = 1;
@@ -389,7 +389,7 @@ let stack_of_the_manifest () =
         stack_bytes = 128;
         heap_space_bytes = 1024;
         scratch_bytes = 0;
-      } ]
+      } ] }
     in
     Driver.app { Driver.chosen with calls } ~manifest ~path:"test.sml" text
   in

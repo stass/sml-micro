@@ -1,3 +1,4 @@
+message limit 64 bytes
 message descriptors
 descriptor 0 unit: 0 slots, 0 objects, 0 words, 0 to 0 bytes
 descriptor 1 boxes_message: 1 slot, 2 objects, 11 words, 4 to 19 bytes

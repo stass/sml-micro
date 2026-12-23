@@ -262,8 +262,9 @@ plan(load_t *load, smlm_demand_t *demand)
 	smlm_refusal_t refusal;
 	smlm_class_t c;
 	placed_t p;
+	uint32_t message_limit;
 
-	if (!smlm_class_table_stated(sections, &refusal))
+	if (!smlm_quotas_stated(sections, &message_limit, &refusal))
 		return (SMLM_ERR_IMAGE);
 	/*
 	 * No size can overflow: each count is at most one for each code unit,

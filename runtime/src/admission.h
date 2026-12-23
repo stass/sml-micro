@@ -58,11 +58,12 @@ struct smlm_code_storage {
 
 /*
  * The input of admission: the function table, the code section, the shape
- * section, the constant section, the root-map table and the table of process
- * classes with the header's count of them, each a run of
+ * section, the constant section, the root-map table and the quota section
+ * with the header's count of process classes, each a run of
  * little-endian bytes at any address.  A shape section of no bytes holds no
  * shape, a constant section of no bytes no constant, a root-map table of no
- * bytes no map, a class table of no bytes no class.  With them comes
+ * bytes no map; a quota section states the app's message limit always, and
+ * then the classes, if any.  With them comes
  * the storage the caller
  * lends for the constant section's start map, start_words words of it,
  * lent as the storage of admitted code is: admission writes it only once
@@ -76,13 +77,13 @@ struct smlm_sections {
 	const uint8_t	*shapes;
 	const uint8_t	*constants;
 	const uint8_t	*root_maps;
-	const uint8_t	*classes;
+	const uint8_t	*quotas;
 	size_t		 table_bytes;
 	size_t		 code_bytes;
 	size_t		 shapes_bytes;
 	size_t		 constants_bytes;
 	size_t		 root_maps_bytes;
-	size_t		 classes_bytes;
+	size_t		 quotas_bytes;
 	uint32_t	 class_count;
 	uint32_t	*starts;
 	size_t		 start_words;
@@ -107,7 +108,7 @@ smlm_image_sections(const smlm_container_t *image)
 	    smlm_container_section(image, SMLM_IMAGE_SECTION_KIND_CONSTANTS);
 	const smlm_container_section_t root_maps =
 	    smlm_container_section(image, SMLM_IMAGE_SECTION_KIND_ROOT_MAPS);
-	const smlm_container_section_t classes = smlm_container_section(image,
+	const smlm_container_section_t quotas = smlm_container_section(image,
 	    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES);
 
 	return ((smlm_sections_t){ .table = table.bytes, .code = code.bytes,
@@ -115,8 +116,8 @@ smlm_image_sections(const smlm_container_t *image)
 	    .root_maps = root_maps.bytes, .table_bytes = table.size,
 	    .code_bytes = code.size, .shapes_bytes = shapes.size,
 	    .constants_bytes = constants.size,
-	    .root_maps_bytes = root_maps.size, .classes = classes.bytes,
-	    .classes_bytes = classes.size,
+	    .root_maps_bytes = root_maps.size, .quotas = quotas.bytes,
+	    .quotas_bytes = quotas.size,
 	    .class_count = image->process_classes });
 }
 
@@ -163,8 +164,8 @@ typedef enum smlm_admission_outcome {
  * where it concerns one, by its shape ID; a constant rule names the byte
  * offset of a constant's header in the section, except the rule on the
  * section's size; a root-map rule names the index of an entry of the table,
- * except the rule on the table's size; a class-table rule names a process
- * class by its index, except the rule on the table's size, and a class rule
+ * except the rule on the table's size; a quota rule names a process
+ * class by its index where it is on a class, and a class rule
  * always names one; an instruction rule names the
  * function and the PC of the
  * instruction, which is its prefix when it has one, counted from the start
@@ -176,7 +177,7 @@ typedef enum smlm_refusal_kind {
 	SMLM_REFUSAL_SHAPE,
 	SMLM_REFUSAL_CONSTANT,
 	SMLM_REFUSAL_ROOT_MAP,
-	SMLM_REFUSAL_CLASS_TABLE,
+	SMLM_REFUSAL_QUOTA,
 	SMLM_REFUSAL_CLASS,
 } smlm_refusal_kind_t;
 
@@ -215,12 +216,12 @@ struct smlm_refusal {
 			bool			 names_entry;
 			uint32_t		 entry;
 		} root_map;
-		/* kind SMLM_REFUSAL_CLASS_TABLE */
+		/* kind SMLM_REFUSAL_QUOTA */
 		struct {
-			smlm_image_class_table_rule_t rule;
+			smlm_image_quota_rule_t rule;
 			bool			 names_class;
 			uint32_t		 class_index;
-		} class_table;
+		} quota;
 		/* kind SMLM_REFUSAL_CLASS */
 		struct {
 			smlm_isa_class_rule_t	 rule;
@@ -250,13 +251,18 @@ struct smlm_class {
 };
 
 /*
- * The rules on the class table that need nothing but the table and its
- * count, by rank, each at the least class that breaks it: a load judges them
- * before it reserves anything, and smlm_admit() before every other rule.
+ * The rules on the quota section that need nothing but the section and the
+ * count of classes, by rank, one on a class at the least class that breaks
+ * it: a load judges them before it reserves anything, and smlm_admit()
+ * before every other rule, those on the schema section among them.
+ * Returns true with *message_limit the app's message limit in bytes, the one
+ * that was judged: the figures of the image's message descriptors are
+ * derived under it, so what derives them takes it from here and does not
+ * read the image for it again.
  * Returns false with *refusal set to the first broken.
  */
-bool		smlm_class_table_stated(const smlm_sections_t *sections,
-    smlm_refusal_t *refusal);
+bool		smlm_quotas_stated(const smlm_sections_t *sections,
+    uint32_t *message_limit, smlm_refusal_t *refusal);
 
 /* The class at index, below the count of a table that passed those rules. */
 smlm_class_t	smlm_class_at(const smlm_sections_t *sections,
@@ -292,9 +298,9 @@ size_t		smlm_admission_start_words(size_t constants_bytes);
 /*
  * Admits the sections in the role.  Returns SMLM_ADMITTED with *code set
  * to the admitted code, written into *storage; SMLM_REFUSED with *refusal
- * set to the first rule the input breaks: the rules on the class table by
- * rank, each at the least class that breaks it, then the rules on form by
- * rank, then
+ * set to the first rule the input breaks: the rules on the quota section by
+ * rank, one on a class at the least class that breaks it, then the rules on
+ * form by rank, then
  * the shape rules by rank, each at the least shape ID that breaks it, then
  * the constant rules of admission by rank, each at the least offset that
  * breaks it, then the functions in table order, the first pass before the

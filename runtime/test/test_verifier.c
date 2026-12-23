@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "least_quotas.h"
 #include "smlm_admission_vectors.h"
 #include "unit.h"
 #include "units.h"
@@ -71,7 +72,10 @@ verify_vector(const smlm_vector_t *v, size_t scratch_bytes,
 		memcpy(shapes_copy, v->shapes, v->shapes_bytes);
 	if (v->constants_bytes > 0)
 		memcpy(constants_copy, v->constants, v->constants_bytes);
-	sections = (smlm_sections_t){ .table = table_copy,
+	sections = (smlm_sections_t){
+	    .quotas = smlm_least_quotas,
+	    .quotas_bytes = sizeof(smlm_least_quotas),
+	    .table = table_copy,
 	    .code = code_copy, .shapes = shapes_copy,
 	    .table_bytes = v->table_bytes, .code_bytes = v->code_bytes,
 	    .shapes_bytes = v->shapes_bytes, .constants = constants_copy,

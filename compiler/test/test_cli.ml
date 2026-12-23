@@ -60,17 +60,27 @@ let sum_loop =
 
 let build_text text = run [ ("p.sml", text) ] [ "build"; "p.sml"; "p.img" ]
 
-let manifest =
+let app_table = "[app]\nmax_message_bytes = 200\n"
+
+let process_table =
   "[[process]]\nname = \"sum\"\nentry = \"main\"\nstart = 1\nstack_bytes = 1024\n\
    heap_space_bytes = 4096\nscratch_bytes = 64\n"
+
+let manifest = app_table ^ process_table
+
+let little_endian words =
+  let bytes = Bytes.create (4 * List.length words) in
+  List.iteri (fun word value -> Bytes.set_int32_le bytes (4 * word) (Int32.of_int value)) words;
+  Bytes.to_string bytes
 
 let build_app ?(source = "fun main () = 7\n") manifest =
   run [ ("app.toml", manifest); ("p.sml", source) ] [ "build"; "app.toml"; "p.sml"; "p.img" ]
 
-(* An app's image is the image of its source with the classes the manifest
-   states: their count in the header, their figures, little-endian, in the
-   quota section. *)
-let states_table ?source manifest ~count table =
+(* An app's image is the image of its source with what the manifest states:
+   the count of classes in the header, and the quota section, little-endian,
+   the message limit and then the classes' figures. *)
+let states_table ?source ?(limit = 200) manifest ~count table =
+  let table = little_endian [ limit ] ^ table in
   let outcome = build_app ?source manifest in
   match outcome.output with
   | Image { sources; image; _ } ->
@@ -84,14 +94,38 @@ let states_table ?source manifest ~count table =
   | Nothing | File _ -> Alcotest.failf "no image to write: %s" outcome.stderr
 
 let row ~entry ~stack ~start ~slots ~memory =
-  let bytes = Bytes.create 24 in
-  List.iteri
-    (fun word value -> Bytes.set_int32_le bytes (4 * word) (Int32.of_int value))
-    [ entry; stack; 4096; 64; start lor (slots lsl 16); memory ];
-  Bytes.to_string bytes
+  little_endian [ entry; stack; 4096; 64; start lor (slots lsl 16); memory ]
 
 let app_states_its_class () =
   states_table manifest ~count:1 (row ~entry:0 ~stack:1024 ~start:1 ~slots:1 ~memory:2)
+
+(* Each end of the range, and the limit of a program with no manifest. *)
+let app_states_its_message_limit () =
+  let table = row ~entry:0 ~stack:1024 ~start:1 ~slots:1 ~memory:2 in
+  List.iter
+    (fun limit ->
+      let app = Printf.sprintf "[app]\nmax_message_bytes = %d\n" limit in
+      states_table (app ^ process_table) ~limit ~count:1 table)
+    [ 1; 256 ];
+  let holds text part =
+    let length = String.length part in
+    List.exists
+      (fun at -> String.equal part (String.sub text at length))
+      (List.init (String.length text - length + 1) Fun.id)
+  in
+  let listed what built part =
+    match Result.bind built Driver.listing with
+    | Ok text -> Alcotest.(check bool) what true (holds text part)
+    | Error _ -> Alcotest.failf "%s: not built" what
+  in
+  let source = "fun main () = 7\n" in
+  listed "the app's limit"
+    (Driver.app Driver.chosen ~path:"p.sml" source
+       ~manifest:(Result.get_ok (Manifest.read manifest)))
+    "message limit 200 bytes\n";
+  listed "no manifest"
+    (Driver.program Driver.chosen ~path:"p.sml" source)
+    "message limit 64 bytes\n"
 
 let class_table ?(rest = "") ~name ~entry ~start stack =
   Printf.sprintf
@@ -107,7 +141,7 @@ let app_states_its_classes () =
   states_table ~count:5
     ~source:
       "fun main () = 7\nstructure Log = struct fun run () = 8 fun again () = 8 end\n"
-    (class_table ~name:"a" ~entry:"main" ~start:2 1024
+    (app_table ^ class_table ~name:"a" ~entry:"main" ~start:2 1024
     ^ class_table ~name:"b" ~entry:"Log.run" ~start:0 512 ~rest:"slots = 3\nmemory = \"fast\"\n"
     ^ class_table ~name:"c" ~entry:"main" ~start:1 256 ~rest:"slots = 1\nmemory = \"normal\"\n"
     ^ class_table ~name:"d" ~entry:"Log.again" ~start:65535 256
@@ -137,10 +171,20 @@ let manifests_refused () =
         ~stderr:("smlmc build: the manifest: " ^ reason ^ "\n") outcome)
     [ ("", "the manifest has no [[process]] table");
       ("process = []\n", "the manifest has no [[process]] table");
-      (manifest ^ manifest, "[[process]] name: two classes are named sum");
+      (process_table ^ app_table ^ process_table, "[[process]] name: two classes are named sum");
+      (process_table, "the manifest has no [app] table");
+      ("app = 1\n" ^ process_table, "app is not an [app] table");
+      ("[app]\n" ^ process_table, "[app] has no key max_message_bytes, which has no default");
+      ("[app]\nmax_message_bytes = \"64\"\n" ^ process_table,
+       "[app] max_message_bytes is not an integer");
+      ("[app]\nmax_message_bytes = 0\n" ^ process_table,
+       "[app] max_message_bytes is not from 1 to 256");
+      ("[app]\nmax_message_bytes = 257\n" ^ process_table,
+       "[app] max_message_bytes is not from 1 to 256");
       (manifest ^ class_table ~name:"b" ~entry:"main" ~start:1 6,
        "[[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes, in table 2 of 2");
-      ("[app]\nid = \"a\"\n" ^ manifest, "app: this smlmc takes no table or key but [[process]]");
+      ("[app]\nid = \"a\"\n" ^ process_table, "[app] id: this smlmc does not take the key");
+      ("[board]\n" ^ manifest, "board: this smlmc takes no table or key but [app] and [[process]]");
       (manifest ^ "mailbox_bytes = 64\n",
        "[[process]] mailbox_bytes: this smlmc does not take the key");
       (manifest ^ "\"\\u001b[2J\" = 1\n",
@@ -172,10 +216,14 @@ let manifests_refused () =
        "not TOML: 99999999999999999999 is not an integer within the supported range");
       (swapped ~from:"\"main\"" ~into:"\"main ()\"",
        "[[process]] entry is not the name of a function") ];
-  let with_stack stack_bytes =
-    List.map
-      (fun (stated : Manifest.process_class) -> { stated with stack_bytes })
-      (Result.get_ok (Manifest.read manifest))
+  let with_stack stack_bytes : Manifest.t =
+    let read = Result.get_ok (Manifest.read manifest) in
+    let classes =
+      List.map
+        (fun (stated : Manifest.process_class) -> { stated with stack_bytes })
+        read.classes
+    in
+    { read with classes }
   in
   let source = "fun main () = 7\n" in
   (match Driver.app Driver.chosen ~path:"p.sml" source
@@ -265,7 +313,7 @@ let sections text =
     let sections = Driver.sections compiled in
     Alcotest.(check string)
       "the image is the sections in their container"
-      (Container.write sections (Result.get_ok (Shape_section.write [])) ~schemas:Schema_section.empty ~constants:"" ~classes:[])
+      (Container.write sections (Result.get_ok (Shape_section.write [])) ~schemas:Schema_section.empty ~constants:"" ~message_limit:64 ~classes:[])
       (image (build_text text));
     (sections.function_table, sections.code_section)
 
@@ -573,6 +621,7 @@ let sum_loop_listing =
   \    20  0600 fff8       JMP -8                   ; p.sml:1:55 in sum\n\
   \    22  2211            RET r1,1                 ; p.sml:1:32 in sum\n\
    placement\n\
+   message limit 64 bytes\n\
    size\n\
    function 0 main.0: 14 code units\n\
    function 1 sum.1: 9 code units\n\
@@ -640,7 +689,7 @@ let placement_part ~path text =
       | [] -> Alcotest.fail "the listing has no placement part"
     in
     let rec before acc = function
-      | "size" :: _ -> List.rev acc
+      | "message limit 64 bytes" :: _ -> List.rev acc
       | line :: rest -> before (line :: acc) rest
       | [] -> Alcotest.fail "the placement part has no end"
     in
@@ -811,6 +860,7 @@ let switch_stub_listing =
   \    33  0221            MOV r2,r1                ; p.sml:2:17 in f\n\
   \    34  0600 ffee       JMP -18                  ; p.sml:2:17 in f\n\
    placement\n\
+   message limit 64 bytes\n\
    size\n\
    function 0 main.0: 14 code units\n\
    function 1 f.1: 22 code units\n\
@@ -1352,6 +1402,7 @@ let () =
     [ ( "cli",
         [ Alcotest.test_case "stub names its item" `Quick stub_names_its_item;
           Alcotest.test_case "an app states its class" `Quick app_states_its_class;
+          Alcotest.test_case "an app states its message limit" `Quick app_states_its_message_limit;
           Alcotest.test_case "an app states its classes" `Quick app_states_its_classes;
           Alcotest.test_case "manifests refused" `Quick manifests_refused;
           Alcotest.test_case "any manifest is answered" `Quick any_manifest_answered;

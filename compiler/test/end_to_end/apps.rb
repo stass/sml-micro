@@ -37,6 +37,9 @@ module Apps
   FAULTED = 123
   REFUSED = 118
 
+  # The [app] table of a manifest that a test writes.
+  APP = "[app]\nmax_message_bytes = 64\n"
+
   # The places of an image this test seeds faults in.
   KIND_CLASSES = 6
   TOTAL_AT = 8
@@ -72,8 +75,9 @@ module Apps
     (0...bytes[20, 2].unpack1("v")).map { DIRECTORY_AT + _1 * RECORD_BYTES }
   end
 
+  # The table of process classes, after the message limit.
   def class_table_at(bytes)
-    u32(bytes, records(bytes).find { bytes[_1, 2].unpack1("v") == KIND_CLASSES } + 4)
+    u32(bytes, records(bytes).find { bytes[_1, 2].unpack1("v") == KIND_CLASSES } + 4) + 4
   end
 
   class Suite
@@ -177,7 +181,7 @@ module Apps
 
     def of_classes(name, *tables)
       manifest = File.join(@output, "#{name}.toml")
-      File.write(manifest, tables.join("\n"))
+      File.write(manifest, [APP, *tables].join("\n"))
       built(manifest, File.join(@bench, "list", "list.sml"), name)
     end
 
@@ -197,7 +201,7 @@ module Apps
         process("p#{at}", start: 1).sub('"main"', "\"#{entry}\"")
       end
       manifest = File.join(@output, "entries.toml")
-      File.write(manifest, [process("spare", start: 0, rest: "slots = 2"), *tables].join("\n"))
+      File.write(manifest, [APP, process("spare", start: 0, rest: "slots = 2"), *tables].join("\n"))
       image = built(manifest, source, "entries") or return
       check("several entries", Apps.run(tool("test/engine_runner"), image, "7", "0"), 0,
             [110, 10, 120, 110].map { "returned #{format("%08x", _1)}\n" }.join, "")
@@ -240,7 +244,7 @@ module Apps
         check("smlm on it", Apps.run(tool("smlm"), broken), REFUSED, "", /refused: #{rule}/)
       end
       uncounted = Apps.sealed(bytes[0...CLASS_COUNT_AT] + "\0\0".b + bytes[CLASS_COUNT_AT + 2..])
-      check("a class not counted", Apps.run(tool("smlm-verify"), "app", written("uncounted", uncounted)), 1, /refused: class_table_size$/, "")
+      check("a class not counted", Apps.run(tool("smlm-verify"), "app", written("uncounted", uncounted)), 1, /refused: quota_section_size$/, "")
     end
   end
 end
