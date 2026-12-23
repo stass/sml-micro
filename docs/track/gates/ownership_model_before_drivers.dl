@@ -2,26 +2,35 @@ item(id: :ownership_model_before_drivers, title: "G7b, first part: the ownership
   serves(criterion: "gates before M9a").
   tag(name: :gate).
   tag(name: :hypothesis).
-  idea(name: :quiet_replaces_transfer_identity, claim: "One holder and one operation at a time, with a start accepted only when the device is quiet, let the engine do without transfer records and their identities while isolation holds through failures and reuse; the TLA+ model of plan row M9a.1 with its five executions settles it",
+  idea(name: :quiet_replaces_transfer_identity, claim: "One holder and one operation at a time, with nothing started where an operation not yet quiet could touch it and a reset that discards what its holder left, let the engine do without transfer records and their identities while isolation holds through failures and reuse; the TLA+ model of plan row M9a.1 with its seven executions settles it",
        verdict: :untested, evidence: "").
   body(text: """
-    The first work of gate G7b, plan row M9a.1, and it comes before any driver, M9a's pin driver
-    included: design 13 removes requests, transfer records and their identities on the strength of
-    one claim, and nothing has tested it (design 13, Verification;
-    records:reviews/2026-12-23-devices-proposal-1-astra-max.md@e726bd3, section 8).
+    The first work of gate G7b, plan row M9a.1, and it comes before any driver, a generated fake and
+    M9a's pin driver included: design 13 removes requests, transfer records and their identities on
+    the strength of one claim, and nothing has tested it (design 13, Verification;
+    records:reviews/2026-12-23-devices-proposal-1-astra-max.md@e726bd3, section 8;
+    records:reviews/2026-12-23-devices-design-astra-max.md@390170d, section 5).
 
     The model, in spec/tla: two devices of one unit held in two apps, a native client, two
-    incarnations, a completion handler that runs by itself, a writer, a lent span, an untaken
-    outcome and a late confirmation of a cancel. Properties: old work never changes new storage;
-    accepted work has one outcome; no released span is touched; no paused callback holds a unit; a
-    recoverable device becomes usable again under the stated progress assumptions. Each has a
-    _broken_ configuration that fails it alone.
+    incarnations, a completion handler that runs by itself, a writer, a lent span and a late
+    confirmation of a cancel. Safety: old work never changes new storage or another device's
+    operation; accepted work has one outcome; no released span is touched; no paused callback holds
+    a unit; nothing of a holder reaches the next; each publication is read after the clearing of its
+    flag or leaves the flag set. Progress, under assumptions stated apart from the properties (the
+    host goes on running the engine; hardware answers or its timer fires): a recoverable device
+    becomes usable again; an accepted operation gets its turn; a program that waits after Empty or
+    Busy is told. Each property has a _broken_ configuration that fails it alone.
 
     Executions, exported as ordered traces for the engine's tests: (1) the holder stopped before,
-    during and after its callback and just after the commit; (2) a timeout, a restart, and the old
-    completion after the new start; (3) one callback kept while the other device submits; (4) merged
-    deliveries, nothing used, then input or a loss; (5) the engine given up with work outstanding.
+    during and after its callback and just after the commit; (2) a timeout, a restart, a start
+    refused as Busy, the old completion, then a start accepted, where accepting the start early is
+    the broken variant; (3) one callback kept while the other device submits; (4) merged deliveries,
+    nothing used, then input, then a loss with a frame behind it; (5) the engine given up with a
+    scope open and a reset late; (6) a timeout on one device while the unit's handler still runs and
+    the other device waits; (7) a fault with an outcome untaken, and a second end while the reset is
+    late.
 
-    If the claim is refuted, design 13's "A long operation" changes before M9a.3 starts.
+    If the claim is refuted, design 13's "A long operation" and "Ends" change before plan row M9a.2
+    starts.
     """).
 }

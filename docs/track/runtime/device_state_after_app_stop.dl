@@ -2,13 +2,16 @@ item(id: :device_state_after_app_stop, title: "What a device is left in when its
   tag(name: :residual).
   tag(name: :security).
   body(text: """
-    Design 13 (Ends) promises that when a holder ends and the host goes on granting fuel, the end
-    policy the board states for each of its devices is started, whatever fuel the app has. It does
+    Design 13 (Ends) promises that when a holder ends and the host goes on giving the engine
+    opportunities (design 11), the reset of each of its devices, which starts the end policy the
+    board states, is started, whatever fuel the app has and whether or not the holder had a scope
+    open. It does
     not promise a time by which the policy completes, anything for a program that is alive but
     stuck, anything from a host that stops calling the engine, or that the policy "hold" is safe.
 
     Stays open until a driver shows on a board that the policy is carried out: a pin driven and its
-    holder faulted, with no fuel left for the app, a reset that answers later, and a reset that
+    holder faulted with no scope open, at the instruction that spends the last of its app's fuel, a
+    reset that answers later, and a reset that
     fails and makes the device unavailable with its reason in the health report. An output that must
     be off within a physical deadline needs protection outside the engine, which the driver guide
     must say (records:reviews/2026-12-23-devices-proposal-1-astra-max.md@e726bd3, C2).

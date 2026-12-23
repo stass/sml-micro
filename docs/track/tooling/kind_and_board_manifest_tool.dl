@@ -12,7 +12,8 @@ item(id: :kind_and_board_manifest_tool, title: "Which released tool reads kind d
     writes the C and the signature (one more job for the compiler's CLI, against "one tool, one
     job"); a small tool of its own in OCaml; a declaration format that the Strata specs can also
     read, so that spec/isa's table of kinds has one source. The proposal sketched TOML; the plan's
-    toolchain table has no TOML reader. A technical question: consult before deciding. Blocks plan
-    rows M9a.2 and M9a.2a.
+    toolchain table has no TOML reader. A technical question: consult before deciding. It is work
+    after gate G7a and no part of it: the gate decides what a declaration states, this item how it
+    is written and read. Blocks plan rows M9a.2, M9a.2a and M9a.2b.
     """).
 }

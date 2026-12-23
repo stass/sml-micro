@@ -2,33 +2,39 @@ item(id: :g7a_devices_handles, title: "G7a: devices, their kinds and their bindi
   serves(criterion: "gates before M9a").
   tag(name: :gate).
   body(text: """
-    Gate G7a, before M9a. Design 13 decides most of it, after the owner's answers of 23 December
-    2026 (design 20, Decisions recorded; records:reviews/2026-12-23-devices-proposal-2.md@e726bd3).
+    Gate G7a, before M9a. The gate is the decisions below, which design 13 makes after the owner's
+    answers of 23 December 2026 (design 20, Decisions recorded;
+    records:reviews/2026-12-23-devices-proposal-2.md@e726bd3) and after its second review
+    (records:reviews/2026-12-23-devices-design-astra-max.md@390170d).
 
-    Settled in design 13. Device identity: a device is an entry of the trusted table that the board
-    build generates, bound by policy to one field of one class's entry, and a device bound twice
-    refuses the selection before any image is read; the board build refuses two devices of one unit
-    with the same identity. Handles: a device has none and nothing is opened; only files opened at
-    run time have handles, from a quota of the file interface that policy states for each process,
-    so no table of handles can be exhausted by a device. Arbitration with native clients: the unit
-    arbitrates and a start answers Busy. How policy binds: bindings of class, field and device, in
-    exact agreement with the image's needs, kind for kind. One manifest taking devices from another:
-    gone, since an image names kinds and never a manifest. The cost floor: every whole step of an
-    operation has a price that its worst case fits at its board's R. A kind that no board runs: its
-    price is the one its declaration states, the same on every host. Native resources: reserved by
-    the host when it builds the table of devices, counted by no load.
+    Decided in design 13 and the sections it names. Device identity: a device is an entry of the
+    trusted table that the board build generates, bound by policy to one field of one class's entry;
+    a device bound twice refuses the selection before any image is read; the board build refuses two
+    devices of one unit with the same identity, which is all that a device's operations and its
+    reset act on; a table of devices serves one engine. Handles: a device has none and nothing is
+    opened; only files opened at run time have handles, from a quota of the file interface, and a
+    handle carries its own long operations (design 21). Kind identity: the identification digests
+    what a program can tell of a kind, each operation's name, form, types, errors and price, and
+    nothing a board states; the verifier and admission are handed the same table of kinds and find
+    a need's kind in it by identification (design 10). Entry layout: one derivation of the entry's
+    argument words for the verifier, the loader and the start, none for the mailbox (design 9).
+    Operation results: a take says whether it consumes; a stream writer has no outcome to take; a
+    long operation is carried by a device or a file handle; a timeout exists only where the unit has
+    a timer. Sharing a unit: clients in turn, native code among them, so a start answers Busy only
+    for its own device's state. Watches: a second takes the first's slot; the driver signals
+    whenever a refused operation can answer otherwise. Ends: the reset of a device is the one end of
+    its holder, started as mandatory work for every ended holder, marks or none, and counted in the
+    mandatory bound (design 11). Prices: one for each whole step, charged before the driver
+    answers; a kind that no board runs has the price its declaration states.
 
-    Still open, and the gate's remaining work. (1) The review of the revised section 13 by the
-    reviewer the working agreement names, with its CRITICAL and HIGH findings fixed before M9a.2.
-    (2) The public part of a kind that its identification digests, so that a comment or a board
-    field does not refuse an image and a changed price or error does. (3) The form of a kind's
-    declaration and of a board manifest, and the released tool that reads them
-    (kind_and_board_manifest_tool). (4) The prices of the first kinds, pins and calendar time, from
-    a board's cycles. (5) The specs that lag: isa_spec_lags_devices, image_spec_lags_devices,
-    budget_spec_lags_devices, trace_spec_lags_devices.
+    After the gate, and no part of it: the format of a kind's declaration and of a board manifest
+    with the released tool that reads them (kind_and_board_manifest_tool, before plan row M9a.2);
+    the spec alignments (isa_spec_lags_devices, image_spec_lags_devices, budget_spec_lags_devices,
+    trace_spec_lags_devices); the prices of the first kinds, which their declarations state and
+    plan row M9a.9b qualifies on a board.
 
-    The review that the design answers is
-    records:reviews/2026-12-23-devices-proposal-1-astra-max.md@e726bd3; what it declined is in the
-    proposal's last table.
+    What closes it: the design has had its two external rounds and takes no third, so the working
+    agreement's simplicity review of the repaired sections comes next, and what that review leaves
+    goes to the owner.
     """).
 }

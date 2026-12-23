@@ -9,6 +9,8 @@ item(id: :budget_spec_lags_devices, title: "spec/budget lags design 13: board ma
     by import name, covers quotas with pool blocks and transfer records per driver, counts native
     resources per grant, and generates register accessors. Design 16's reference budget lost its
     request-metadata and pool lines and the dma arena, so the budget case is computed again on real
-    sizes (M9d.6). Align with plan row M9a.2a.
+    sizes (M9d.6). The mandatory figure of design 11 counts the reset starts of each slot's devices
+    for every end that slot can have in a period, and B counts one flag read for each device. Align
+    with plan row M9a.2a.
     """).
 }

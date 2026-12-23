@@ -6,7 +6,12 @@ item(id: :sched_spec_lags_devices, title: "spec/sched and the scheduler model la
     instead, one bounded call for each ended incarnation, and a reset that answers later is ordinary
     service work. spec/sched prices an expiry; spec/tla/Sched.tla has the set of scope deadlines,
     the properties AlarmEarliest and ExpiredHolderNeverRuns and the fault LoanExpired; the traces
-    the scheduler and ownership models share are those in which a scope expires. Align with plan row
-    M9a.7, and keep AlarmArmed.
+    the scheduler and ownership models share are those in which a scope expires. Design 11 also
+    queues a process that ends with devices and no mark, keeps unpaid reset starts across returns,
+    counts one reset start for each device of each ended incarnation in the mandatory bound, and
+    gives the devices' service source its order, from the device after the one served last; the
+    model needs a case for each: a holder with no mark whose last paid instruction ends it, and a
+    device that keeps signaling beside one that signals once. Align in plan row M9a.1a, before the
+    engine code of M9a.6 and M9a.7, and keep AlarmArmed.
     """).
 }

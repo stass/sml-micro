@@ -14,28 +14,43 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: ownership of asynchronous wor
     publish into storage that serves a successor.
 
     What design 13 settles, after the owner's answers of 23 December 2026
-    (records:reviews/2026-12-23-devices-proposal-2.md@e726bd3). There are no requests, transfer
-    records or identities in the engine: a device has one holder and one operation at a time, and
-    accepts a start only when its earlier outcome was taken and nothing of the earlier operation can
-    still touch its storage or record. So the questions of the transfer record field by field,
-    identity reuse, the release of an input request, the discard of an unobserved result, fair use
-    of shared records and sanitizing do not arise. Scope deadlines are gone: a lent span is private
-    to its device. A watch owes a delivery in three stated cases, so delivery after a callback used
-    nothing is settled (E6). Scoped calls keep their contract from G3 and G9: open, call and close
-    kept consecutive, a declined open, the close as commit point, the validity of a callback's
-    result, mark removal as the only release.
+    (records:reviews/2026-12-23-devices-proposal-2.md@e726bd3) and its second review
+    (records:reviews/2026-12-23-devices-design-astra-max.md@390170d). There are no requests,
+    transfer records or identities in the engine: a device has one holder and one operation at a
+    time, and its unit starts nothing that an operation not yet quiet could touch, the same device's
+    next operation or another device's on state the two share. So the questions of the transfer
+    record field by field, identity reuse, the release of an input request and sanitizing do not
+    arise. Two that the first revision called gone are answered instead. The discard of a result
+    nobody took: the reset of a device, the one end of its holder, discards it, so a process that
+    faults with an outcome untaken leaves neither a stuck device nor an answer for its next
+    incarnation. Fair use of what is shared: a unit serves its clients in turn, native code among
+    them, and the devices' service source has an order that starves none (design 11). Scope
+    deadlines are gone: a lent span is private to its device. A watch owes a delivery in three
+    stated cases, taking the report of a loss among them, so delivery after a callback used nothing
+    is settled (E6). Scoped calls keep their contract from G3 and G9: open, call and close kept
+    consecutive, a declined open, the close as commit point, the validity of a callback's result,
+    mark removal as the only release in a running engine.
 
-    What stays open, in order. (1) First, before any driver: the ownership model and its traces
-    (ownership_model_before_drivers, plan row M9a.1). (2) How a driver publishes its state to its
-    own functions, under C11 and from a POSIX port thread: the ready flag and what the functions
-    then read, complete before published, read once for each decision (design 14). (3) Quiet, stated
-    for each driver: after a timeout, after a cancel whose confirmation is late, after a reset. (4)
-    A stable source during a copying receive, with the DMA ring wrapping during the copy (E5). (5)
-    How a mark names its scope and the RAM for it; the costs of mark removal and of the start of a
-    reset, within MAXSTEP; T and m for the mandatory figure. (6) How a snapshot samples state a
-    driver owns. (7) spec/ownership rewritten to the states of a device, its scope, its outcome and
-    its reset (ownership_spec_lags_devices); the traces of the scheduler model in which a scope
-    expired are replaced by a process ending with a scope open (sched_spec_lags_devices).
+    What the gate still has to establish, in order. (1) First, before any driver: the ownership
+    model and its traces (ownership_model_before_drivers, plan row M9a.1), then spec/ownership and
+    spec/sched aligned with it (plan row M9a.1a; ownership_spec_lags_devices,
+    sched_spec_lags_devices). (2) Abandonment and physical retirement across the devices of a unit
+    and across incarnations: the reset as the one end of a holder, a second reset that joins one not
+    done, a unit that starts nothing on shared state before the old operation is quiet. (3) How a
+    driver publishes its state to its own functions, under C11 and from a POSIX port thread: the
+    ready flag ordered as the doorbell is, every publication read after the clearing or leaving the
+    flag set, for every context of a driver and across the host's sleep (design 14). (4) The unit's
+    turn with a native client in it, and the bound an accepted operation waits. (5) Quiet, stated
+    for each driver: after a timeout, after a cancel whose confirmation is late, after a reset. (6)
+    A stable source during a copying receive, with the DMA ring wrapping during the copy (E5), and
+    that DMA storage is reachable and coherent whenever a byte of it is lent or sent. (7) The
+    release of a lent span when an engine is given up with a scope open, and the replay of a lend
+    through nested calls and preemption. (8) The disposal of a host's descriptors and threads: an
+    open never taken, a close that is exclusive, the slot kept until the descriptor is closed
+    (design 21). (9) The costs of these guarantees: how a mark names its scope and the RAM for it;
+    mark removal, the start of a reset and an observation's flag reads, within MAXSTEP and B; T and
+    m for the mandatory figure. (10) How a snapshot samples state a driver owns. The model and the
+    driver that a test controls show them before the UART and I2C evidence of M9b.
 
     From design 21 (POSIX hosts): a port thread takes the interrupt handler's place, so the model's
     handler covers it; a read canceled while it waits has consumed nothing; an open takes its handle
@@ -47,6 +62,7 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: ownership of asynchronous wor
     engine-held request link and missing cancel transitions of a reserved writer and a timed-out
     request; with no request in the engine, what remains is that ending a watch acquires no
     authority to release, which design 13 states. H7, one price for a registering operation: a watch
-    has one price that covers its crossing and the encoding of its message.
+    is a registration of design 12, whose message is walked in the codec's steps and whose commit
+    has one price, the crossing included.
     """).
 }

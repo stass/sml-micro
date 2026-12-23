@@ -4,10 +4,12 @@ item(id: :ownership_spec_lags_devices, title: "spec/ownership models requests, t
   body(text: """
     Design 13 has no request, transfer record, pool block or scope deadline. What has states now is
     a device: its scope (lent, committed, abandoned), its one operation (accepted, outcome kept,
-    taken), quiet, and its reset (started, later, done, failed). spec/ownership is rewritten to
-    those, after the TLA+ model of M9a.1 has settled them, with plan row M9b.4. Its present
+    taken, discarded by a reset), quiet as a fact of the operation in its unit, and its reset
+    (started, joined, later, done, failed). spec/ownership is rewritten to those, after the TLA+
+    model of M9a.1 has settled them, in plan row M9a.1a, before the engine code of scopes and
+    resets. Its present
     invariants (no double delivery, no use after release, no completion applied to another
     submission) become: one outcome for accepted work, no released span touched, old work never
-    changes new storage.
+    changes new storage or another device's operation, nothing of a holder reaches the next.
     """).
 }

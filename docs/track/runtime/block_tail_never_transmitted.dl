@@ -18,8 +18,9 @@ item(id: :block_tail_never_transmitted, title: "A driver must send nothing beyon
     withdrew, are sanitized before another app reuses the block, and marked weakening that as the
     owner's. Design 13 has no pool: a device's storage has one holder from the load of its app to
     the end of the engine, a take lends only bytes received since the device's last reset, and
-    nothing is cleared between holders. The property stands, by construction; the clearing pass
-    is gone, which is the question below.
+    nothing is cleared between holders. A device's reset discards what its holder had not taken:
+    input, an outcome, the count of a loss. So disclosure is prevented by construction; erasing
+    the bytes is a separate commitment, the clearing pass is gone, and that is the question below.
     Tests: a block that an earlier holder filled with ones, sealed short of a fixed transfer
     length, sends nothing of those ones beyond its count; a block filled to 64 bytes, truncated
     to 20 and sealed sends 20 bytes and nothing of the other 44; a block reused after a

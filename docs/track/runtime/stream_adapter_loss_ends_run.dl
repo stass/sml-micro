@@ -6,7 +6,9 @@ item(id: :stream_adapter_loss_ends_run, title: "A stream adapter that drops held
     Design section 13 (Buffers and loans) states the contract: bytes a stream adapter cannot keep
     are a loss under section 7's rules (Fragmented input), so the loss ends the run, held bytes
     never continue past it, and the program is told no later than it is offered the bytes that
-    follow. G7b owes the mechanism: how the program is told when notifications coalesce, what
+    follow. Design 13 (A watch) says how the program is told when deliveries merge: the take
+    reports the loss before the bytes that follow, and taking that report owes another delivery
+    when more can be taken. G7b owes the rest of the mechanism: what
     becomes of the bytes held from the ended run, on the adapter's side and on the program's, and
     that the adapter's storage and the reassembly bound B are one bound. Without it an offer can
     start inside a frame, and a payload an attacker controls that begins with the magic byte

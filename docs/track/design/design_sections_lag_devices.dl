@@ -1,14 +1,23 @@
-item(id: :design_sections_lag_devices, title: "Design sections 6, 8, 9, 17, 18, 22 and the board sections still name mechanisms design 13 removed", severity: :medium) {
+item(id: :design_sections_lag_devices, title: "Design sections 6, 8, 9, 10, 12, 18, 20, 22 and the board sections still name mechanisms design 13 removed", severity: :medium) {
   tag(name: :design).
   body(text: """
-    The revision that rewrote design 13 changed sections 4, 5, 7, 10, 11, 12, 14, 16, 19, 20, 21 and
-    the README. These still say otherwise and are aligned in one pass, with no change of substance:
-    section 6 (the loan descriptor "in a pool block" with a block index and generation, the
-    generation check of section 13, "host I/O"); section 8 (one mention of imports); section 9 (one
-    mention near its interfaces); section 17 (the results of imports and an end by LoanExpired among
-    replay's intakes); section 18 (spec/ownership's row: requests, transfers and loans); section 22
-    (a loan that expires during a kernel run, in its failure table and tests, and the reference to
-    section 13's "Copying receive"); sections 23, 24 and 25 (the dma arena and board manifests that
-    list imports). Appendix A is a record of past drafts and stays.
+    The revisions of design 13 changed sections 4, 5, 7 to 12, 14, 16, 17, 19, 20, 21 and the
+    README where they stated a contract of devices. These still name what is gone, and are aligned
+    in one pass, with no change of substance: section 6 (the loan descriptor "in a pool block" with
+    a block index and generation, the generation check of section 13, "host I/O"); section 8 (the
+    board import manifest read as a signature, and every import of it in the allow-list of
+    primitives); section 9 (a process that calls imports, the argument or result of an import, the
+    native import in the table of instruction families); section 10 (the import ABI field of the
+    header and of the loader's checks, and a reference to section 13's "Identity"); section 12 (the
+    expiry of a scope among the ends of a process, in "Failure and supervision", in "A stop
+    overrides a restart", in the restart decision, in spec/lifecycle's scenarios and in one
+    alternative); section 18 (spec/ownership's row: requests, transfers and loans); section 20 (an
+    entry of 17 December 2026 that cites section 13's "Console, args, time, files"); section 22 (a
+    driver that lends only a pool block, section 13's "Copying receive", and a loan that expires
+    during a kernel run, in its failure table and tests); sections 23, 24 and 25 (the dma arena and
+    board manifests that list imports). Appendix A is a record of past drafts and stays.
+
+    Found by records:reviews/2026-12-23-devices-design-astra-max.md@390170d (section 2, "Removed
+    mechanisms still govern behavior"); what it named in sections 10, 16, 17 and 21 is corrected.
     """).
 }

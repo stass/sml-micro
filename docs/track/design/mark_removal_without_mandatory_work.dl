@@ -1,0 +1,19 @@
+item(id: :mark_removal_without_mandatory_work, title: "With private lent spans, the removal of an ended process's marks may need no mandatory work", severity: :low) {
+  tag(name: :design).
+  tag(name: :simplify).
+  idea(name: :reset_releases_what_marks_released, claim: "The removal of an ended process's scope marks is mandatory work only so that a lent span goes back to its driver; a device's reset already abandons a span still lent, so the marks could go with the process's own cleanup, and the mandatory queue would hold halt visits and reset starts alone. Settled by naming every consumer of a mark's removal that another party waits for (designs 5, 7, 11, 12, 22 and the scheduler model): none besides a device's span confirms it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 13 has two things tell a driver that a lent span is back when its process ends: the
+    removal of the scope's mark, as a mandatory tranche (design 11), and then the reset of the
+    device, which abandons a span still lent, as it must when an engine is given up and no tranche
+    runs. A lent span is private to its device, so no other app waits for it.
+
+    If nothing else waits for a mark's removal, the first of the two can go: mark removal leaves
+    the mandatory queue, the bound of design 11 loses its term in marks, and "One rule gives every
+    release" becomes the closing instruction or the reset. Cost of the present shape: one driver
+    call and one tranche for each open scope of an ended process, and a term of the bound that the
+    planning report must derive from the marks a cap can pay to make. Not done with the repair of
+    the second review of design 13, since it changes the scheduler's model and specs.
+    """).
+}
