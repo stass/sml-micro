@@ -525,6 +525,35 @@ uint32_t	smlm_code_element_words(const smlm_code_t *code,
 uint32_t	smlm_code_creation_inputs(const smlm_code_t *code,
     const smlm_operands_t *o);
 
+/* The cost in the row of op.  With a constant op it folds to a constant. */
+static inline uint32_t
+smlm_row_cost(smlm_isa_opcode_t op)
+{
+	smlm_isa_opcode_info_t info = { .cost = 0 };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+	return ((uint32_t)info.cost);
+}
+
+/*
+ * Whether the price of op is smlm_row_cost() whatever its operands, so that
+ * it is known before they are read.  With a constant op it folds to a
+ * constant.  The seeded fault SMLM_ADMISSION_SEED_COUNT_IGNORED says so of
+ * the kind that includes a count.
+ */
+static inline bool
+smlm_price_ignores_operands(smlm_isa_opcode_t op)
+{
+	smlm_isa_opcode_info_t info = { .pricing = SMLM_ISA_PRICING_ELEMENT };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+#ifdef SMLM_ADMISSION_SEED_COUNT_IGNORED
+	if (info.pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT)
+		return (true);
+#endif
+	return (info.pricing == SMLM_ISA_PRICING_TABLE);
+}
+
 /*
  * The price of a step of op whose operands are *o, in code: the row's cost;
  * plus B for the kind that includes a count;

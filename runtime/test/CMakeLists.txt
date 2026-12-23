@@ -1105,7 +1105,16 @@ endforeach()
 # falls where its caller's next one does; a draw that drops what the window had
 # left loses fuel, and one that pays the step pays it twice, a step of a
 # collection or a construction too; a stop answered after the payment has fuel
-# paid ahead; and a price checked twice is fuel work done twice.
+# paid ahead; and a price checked twice is fuel work done twice.  The rest are
+# faults of a step that pays before it reads its operands, so only the tail-call
+# strategy has them: one that is not paid moves the PC, one is priced by another
+# row, and one pays first though its price includes a count.  In a sanitizer
+# build one more reads past the instruction word before it is paid, which
+# AddressSanitizer reports.
+set(sanitizer_seeds)
+if(SMLM_SANITIZE)
+	set(sanitizer_seeds "steps|reads_ahead|test_schedules|test_below_cost")
+endif()
 foreach(seed_case IN ITEMS
     "fuel_window|no_poll|test_schedules|test_polls_of_a_loop"
     "fuel_window|poll_too_dear|test_schedules|test_no_poll_for_a_step_too_dear"
@@ -1113,7 +1122,11 @@ foreach(seed_case IN ITEMS
     "fuel_window|draw_pays|test_schedules|test_steps_past_a_window"
     "fuel_window|draw_pays|test_object|test_step_windows_in_operations"
     "fuel_window|stop_paid|test_schedules|test_stop_at_every_fuel"
-    "steps|checked_twice|test_schedules|test_fuel_work")
+    "steps|checked_twice|test_schedules|test_fuel_work"
+    "steps|pc_unpaid|test_schedules|test_below_cost"
+    "steps|other_row|test_schedules|test_below_cost"
+    "admission|count_ignored|test_schedules|test_below_cost"
+    ${sanitizer_seeds})
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)
 	list(GET seed_case 1 seed)
@@ -1135,12 +1148,20 @@ foreach(seed_case IN ITEMS
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
 	    smlm_vectors ${archive})
 	add_test(NAME ${name} COMMAND ${name} ${case})
+	set(failure "FAIL ${case}: .*${test}\\.c:[0-9]+")
+	set(seed_env ${sanitizer_env})
+	if(seed STREQUAL "reads_ahead")
+		# The report is the failure, so the process exits after it: CTest
+		# takes an abort for a failed test whatever was printed.
+		set(failure "AddressSanitizer: use-after-poison")
+		list(TRANSFORM seed_env APPEND ":abort_on_error=0" REGEX "^ASAN_OPTIONS=")
+	endif()
 	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
-	    "FAIL ${case}: .*${test}\\.c:[0-9]+")
+	    "${failure}")
 	if(SMLM_SANITIZE)
 		target_compile_definitions(${name} PRIVATE SMLM_SANITIZED)
 		set_tests_properties(${name} PROPERTIES
-		    ENVIRONMENT "${sanitizer_env}")
+		    ENVIRONMENT "${seed_env}")
 	endif()
 endforeach()
 

@@ -125,7 +125,8 @@ typedef enum smlm_step_next {
  * live across one: it passes the cold leg on, to a step function of its own
  * (cold_step()), and makes in place a draw that calls nothing
  * (draw_in_place()), since leaving a step and selecting it again costs
- * several times what such a draw does.
+ * several times what such a draw does.  It also pays, where it can, before it
+ * reads the operands (pays_first()).
  */
 typedef enum smlm_layout {
 	SMLM_ONE_FUNCTION = 1,
@@ -255,8 +256,11 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
 static smlm_meaning_t	cold_ldf;
 static smlm_meaning_t	cold_stf;
 
+static inline bool pays_first(smlm_layout_t layout, smlm_isa_opcode_t op);
 static inline smlm_step_next_t charge(smlm_layout_t layout,
-    smlm_home_t *home, smlm_hot_t *r, smlm_isa_opcode_t op,
+    smlm_home_t *home, smlm_hot_t *r, uint32_t need);
+static inline uint32_t row_price(const smlm_hot_t *r, smlm_isa_opcode_t op);
+static inline uint32_t step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
     const smlm_operands_t *o);
 static inline smlm_step_next_t step_end(smlm_isa_opcode_t op, smlm_hot_t *r,
     const smlm_operands_t *o, smlm_step_next_t next);
@@ -413,6 +417,22 @@ step_end(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
+ * Whether a step of op pays before it reads its operands, in a strategy of
+ * this layout: the one place that decides the order.  A step whose price
+ * depends on its operands reads them first, under every strategy.  Any other
+ * can pay first, and a step function does: no register then holds the place
+ * of the instruction word beside the PC across the payment.  In one function
+ * that holds every step, paying first costs cycles on a core whose code comes
+ * through a cache, so there the operands come first.  With a constant op it
+ * folds to a constant.
+ */
+static inline bool
+pays_first(smlm_layout_t layout, smlm_isa_opcode_t op)
+{
+	return (layout == SMLM_STEP_FUNCTIONS && smlm_price_ignores_operands(op));
+}
+
+/*
  * The step of op, the instruction at the PC, its cold leg run and its window
  * drawn as layout chooses, and where control goes after it: the one
  * definition around every instruction's meaning, which each strategy runs
@@ -427,34 +447,64 @@ step_end(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o,
  *
  * The operands are read here, after the selection, by the reader admission
  * judged them with (load.h), whether the selection came through a WIDE prefix
- * or not, so every opcode has one step for both forms.  The step first
- * charges its price and does nothing else if the window does not hold it,
- * unless it can draw in place (charge()).  Then the meaning commits, yields or
- * ends the process (step_end()).  A meaning that leaves the step, paid and
- * started, to its cold leg (SMLM_STEP_COLD) has the leg run here, as layout
- * chooses, or answers SMLM_STEP_COLD for the strategy to run it (cold_step()).
+ * or not, so every opcode has one step for both forms.  They are read before
+ * the step is charged or after it, as pays_first() decides.  In either order
+ * a step that the window does not hold does nothing else, unless it can draw
+ * in place (charge()): it leaves the PC as it found it.  Then the meaning
+ * commits, yields or ends the process (step_end()).  A meaning that leaves the
+ * step, paid and started, to its cold leg (SMLM_STEP_COLD) has the leg run
+ * here, as layout chooses, or answers SMLM_STEP_COLD for the strategy to run it
+ * (cold_step()).
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 take_step(smlm_layout_t layout, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
     smlm_home_t *home, smlm_hot_t *r)
 {
 	smlm_step_next_t next;
+	uint32_t need;
+	/*
+	 * Not initialized: a store here that no path needs changes the code
+	 * that clang makes of the switch loop.
+	 */
 	smlm_operands_t o;
 
-	smlm_operands_at(r->code, r->pc, &o);
+	if (pays_first(layout, op)) {
+		need = row_price(r, op);
+#ifdef SMLM_STEPS_SEED_OTHER_ROW
+		/* The seeded fault: the price is that of the row of NOP. */
+		need = row_price(r, SMLM_ISA_OPCODE_NOP);
+#endif
+#ifdef SMLM_STEPS_SEED_READS_AHEAD
+		/* The seeded fault: a unit past the word, before paying. */
+		(void)*(const volatile uint8_t *)&r->code[
+		    (size_t)(r->pc + 2) * SMLM_ISA_CODE_UNIT_BYTES];
+#endif
+	} else {
+		smlm_operands_at(r->code, r->pc, &o);
+		need = step_price(r, op, &o);
+	}
 #ifdef SMLM_STEPS_SEED_CHUNK_UNPAID
 	/* The seeded fault: a chunk of a copy runs, and is charged after it. */
 	if (op == SMLM_ISA_OPCODE_PUTV) {
-		smlm_step_next_t ran = meaning(r, &o, past(op, &o));
+		smlm_step_next_t ran;
 
-		next = charge(layout, home, r, op, &o);
+		smlm_operands_at(r->code, r->pc, &o);
+		ran = meaning(r, &o, past(op, &o));
+		next = charge(layout, home, r, need);
 		return (next != SMLM_STEP_GO_ON ? next :
 		    step_end(op, r, &o, ran));
 	}
 #endif
-	next = charge(layout, home, r, op, &o);
+	next = charge(layout, home, r, need);
+#ifdef SMLM_STEPS_SEED_PC_UNPAID
+	/* The seeded fault: a step that pays first moves the PC unpaid. */
+	if (pays_first(layout, op) && next != SMLM_STEP_GO_ON)
+		r->pc++;
+#endif
 	if (next != SMLM_STEP_GO_ON)
 		return (next);
+	if (pays_first(layout, op))
+		smlm_operands_at(r->code, r->pc, &o);
 	count_start(r);
 	next = meaning(r, &o, past(op, &o));
 	if (next == SMLM_STEP_COLD) {
@@ -3136,17 +3186,15 @@ collects_at(smlm_isa_opcode_t op)
 }
 
 /*
- * The price of the next step, of op at the PC with operands *o: while a
- * collection is pending, the fuel that the generated collector figures
- * give its phase, read from the phase alone, whatever the step finds;
- * otherwise smlm_price() of op, its operands and the admitted shape table.
- * Only a collection point finds a collection pending, as the PC stays at
- * the point that began one until it ends, so no other step asks.  The
- * seeded fault SMLM_STEPS_SEED_PHASE_UNPAID prices every step by op.
+ * Whether a collection is pending at the PC, the step of op, and then in
+ * *fuel what the generated collector figures give its phase: the price of
+ * the step, read from the phase alone, whatever the step finds.  Only a
+ * collection point finds a collection pending, as the PC stays at the point
+ * that began one until it ends, so no other step asks.  The seeded fault
+ * SMLM_STEPS_SEED_PHASE_UNPAID finds none, so every step is priced by op.
  */
-[[gnu::always_inline]] static inline uint32_t
-step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
-    const smlm_operands_t *o)
+[[gnu::always_inline]] static inline bool
+phase_price(const smlm_hot_t *r, smlm_isa_opcode_t op, uint32_t *fuel)
 {
 #ifndef SMLM_STEPS_SEED_PHASE_UNPAID
 	smlm_sched_collector_step_info_t figures = { .fuel = 1 };
@@ -3156,29 +3204,60 @@ step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
 	    smlm_collection_phase(r->call->objects, &phase)) {
 		/* Every phase has its row: the enumeration is the rows. */
 		(void)smlm_sched_collector_step_lookup(phase, &figures);
-		return (figures.fuel);
+		*fuel = figures.fuel;
+		return (true);
 	}
+#else
+	(void)r;
+	(void)op;
+	(void)fuel;
 #endif
+	return (false);
+}
+
+/*
+ * The price of the next step, of op at the PC with operands *o: that of the
+ * phase of a pending collection (phase_price()), otherwise smlm_price() of
+ * op, its operands and the admitted shape table.
+ */
+[[gnu::always_inline]] static inline uint32_t
+step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
+    const smlm_operands_t *o)
+{
+	uint32_t fuel;
+
+	if (phase_price(r, op, &fuel))
+		return (fuel);
 	return (smlm_price(r->call->process->code, op, o));
 }
 
 /*
- * Charges the price of the next step, of op whose operands are *o
- * (step_price()), and returns SMLM_STEP_GO_ON if the window holds it.
- * Otherwise the step draws: SMLM_STEP_DRAW, with the price in r->need and
- * nothing charged, leaves the draw to the strategy, and a step function
- * first tries to make it in place (draw_in_place()).  The seeded fault
- * SMLM_STEPS_SEED_CHECKED_TWICE checks the price a second time, which changes
- * no answer.
+ * step_price() for an op whose price ignores its operands
+ * (smlm_price_ignores_operands()), which are not read yet and so are not
+ * asked for.
+ */
+[[gnu::always_inline]] static inline uint32_t
+row_price(const smlm_hot_t *r, smlm_isa_opcode_t op)
+{
+	uint32_t fuel;
+
+	if (phase_price(r, op, &fuel))
+		return (fuel);
+	return (smlm_row_cost(op));
+}
+
+/*
+ * Charges need, the price of the next step, and returns SMLM_STEP_GO_ON if
+ * the window holds it.  Otherwise the step draws: SMLM_STEP_DRAW, with the
+ * price in r->need and nothing charged, leaves the draw to the strategy, and
+ * a step function first tries to make it in place (draw_in_place()).  The
+ * seeded fault SMLM_STEPS_SEED_CHECKED_TWICE checks the price a second time,
+ * which changes no answer.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-charge(smlm_layout_t layout, smlm_home_t *home, smlm_hot_t *r,
-    smlm_isa_opcode_t op, const smlm_operands_t *o)
+charge(smlm_layout_t layout, smlm_home_t *home, smlm_hot_t *r, uint32_t need)
 {
-	uint32_t need;
-
 	count_check(r);
-	need = step_price(r, op, o);
 #ifdef SMLM_STEPS_SEED_CHECKED_TWICE
 	{
 		smlm_fuel_window_t checked = r->window;

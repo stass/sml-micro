@@ -75,6 +75,13 @@
 #include "units.h"
 #include "vectors.h"
 
+#ifdef SMLM_SANITIZED
+#include <sanitizer/asan_interface.h>
+#else
+#define	ASAN_POISON_MEMORY_REGION(from, bytes)	((void)(from), (void)(bytes))
+#define	ASAN_UNPOISON_MEMORY_REGION(from, bytes)	((void)(from), (void)(bytes))
+#endif
+
 #define	PROCESS_COUNT \
 	(sizeof(smlm_process_vectors) / sizeof(smlm_process_vectors[0]))
 
@@ -1001,9 +1008,33 @@ test_single_step_seeded_failures(smlm_unit_t *unit)
 }
 
 /*
+ * The bytes of p's code that a step that is not paid has no business with:
+ * all that follow the instruction word at the PC, and none where the price of
+ * the step is read through its operands.
+ */
+static size_t
+unread_code(const process_t *p, const uint8_t **from)
+{
+	smlm_isa_opcode_info_t opcode;
+	smlm_operands_t o;
+	uint32_t end;
+
+	smlm_operands_at(smlm_code_bytes(p->code),
+	    smlm_process_pc(p->process).raw, &o);
+	opcode = opcode_of(o.op);
+	end = smlm_code_length(p->code).raw;
+	*from = smlm_code_bytes(p->code) +
+	    (size_t)(o.word_at + 1) * SMLM_ISA_CODE_UNIT_BYTES;
+	return (opcode.pricing != SMLM_ISA_PRICING_TABLE ? 0 :
+	    (size_t)(end - o.word_at - 1) * SMLM_ISA_CODE_UNIT_BYTES);
+}
+
+/*
  * Walks a process of spec/isa under the single-step schedule and, at every
  * point, makes a call of every quantum below the pending step's cost
- * (below_cost).  Returns NULL, or the promise broken, with the fuel spent
+ * (below_cost).  Under AddressSanitizer those calls run as if the code ended
+ * at the instruction word of the step, so one that reads further before it is
+ * paid is reported.  Returns NULL, or the promise broken, with the fuel spent
  * in *spent.
  */
 static const char *
@@ -1013,6 +1044,8 @@ below_cost_at_every_point(const smlm_process_vector_t *v,
 	interp_t in = { .run = honest };
 	process_t p;
 	stepper_t s;
+	const uint8_t *from;
+	size_t bytes;
 	uint32_t cost, q;
 	const char *broken;
 
@@ -1024,8 +1057,11 @@ below_cost_at_every_point(const smlm_process_vector_t *v,
 	while (broken == NULL && !s.ended &&
 	    s.spent < v->points[v->point_count - 1].spent) {
 		cost = pending_cost(&p, costs);
+		bytes = unread_code(&p, &from);
+		ASAN_POISON_MEMORY_REGION(from, bytes);
 		for (q = 0; broken == NULL && q < cost; q++)
 			broken = below_cost(&in, &p, q, cost);
+		ASAN_UNPOISON_MEMORY_REGION(from, bytes);
 		if (broken == NULL)
 			broken = single_step(&s);
 	}

@@ -1,0 +1,11 @@
+item(id: :pay_first_order_unchecked, title: "No check holds that a step function pays before it reads its operands", severity: :low) {
+  body(text: """
+    Under tail calls a step whose price ignores its operands is written to pay
+    before it reads them. The answers are the same in either order, so no test
+    fails if the order is lost, by an edit or by a compiler that moves the
+    reads up; only the 2.6% of cycles that it saves on the Alif DevKit-E7
+    goes. The check of the payment in the compiled code of the Arm ports
+    already finds the payment of each step function; it could also ask that no
+    load from the code comes before it, for the opcodes that pay first.
+  """).
+}

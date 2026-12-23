@@ -2605,7 +2605,12 @@ each test's comment names its seed).
   (switch case, goto label `wide`, tail `tail_wide`) that
   reselects by `prefixed_opcode_byte()` (traps on a second prefix), and
   `take_step()` (`steps.h`) = the one place a step reads its operands,
-  after selection: `switch_call` (switch from generated
+  after selection, before `charge()` or after it as `pays_first()` says
+  (tail calls + `smlm_price_ignores_operands()`, admission.h; the opcodes
+  priced through operands and one-function strategies read first);
+  `row_price()` takes no operands; seeds of that path
+  `SMLM_STEPS_SEED_{PC_UNPAID,OTHER_ROW,READS_AHEAD}` (the last in
+  sanitizer builds only), `SMLM_ADMISSION_SEED_COUNT_IGNORED`: `switch_call` (switch from generated
   `SMLM_ISA_OPCODE_LIST`),
   `goto_call` (one function, one label table `steps` from
   `SMLM_ISA_OPCODE_BY_NUMBER`, 256 entries, WIDE -> the prefix
