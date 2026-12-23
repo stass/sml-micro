@@ -51,7 +51,17 @@ M0 in progress (repo + skeletons). Today:
   built `schema_verdicts`): cases, a forbidden sample per rule
   (`schema_samples.rb`: new rule -> sample there), random tables
   (`schema_hostile.rb`; 100 tables = 3 s of Strata), writer
-  `schema_tables.rb`; fuzz target `fuzz_tables.c`, seeds `--seeds DIR`),
+  `schema_tables.rb`; fuzz target `fuzz_tables.c`, seeds `--seeds DIR`);
+  walked by `runtime/src/codec.c` (M8.5d; `smlm_message_size` checks + sizes,
+  `smlm_message_encode` writes a ring's two pieces; one `walk()` does both;
+  table + limit only via `smlm_code_messages`; words of a table read through
+  `codec_table.h`, shared w/ admission); `utf8.c` = RT's one UTF-8 judge
+  (its rule = `characters` in basis/string.sml; the same digest in
+  `test_utf8.c` + test_basis.ml `utf_8_digest`). Tested by
+  `runtime/test/message_encoding.rb VERDICTS [TYPES [SEED]]` (built
+  `message_verdicts`): spec/codec samples encoded, random types + values,
+  words of them changed, against the encoder of `message_values.rb`; fuzz
+  target `fuzz_messages.c`; seeds `SMLM_CODEC_SEED_*`, `SMLM_UTF8_SEED_*`),
   `Image_word` (packing shared by the section writers), `Container`
   (one writer of header + directory + CRC around them: version 1
   values + layouts from `Image`; kinds 1-7 in ID order, sections packed

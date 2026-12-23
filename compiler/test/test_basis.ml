@@ -1096,6 +1096,33 @@ let utf_8 =
            String.is_valid_utf_8 text ))
        sequences)
 
+(* Every string of one to four bytes at the boundaries of the UTF-8 forms, as
+   runtime/test/test_utf8.c makes them, in the same order: the number of valid
+   ones and a digest of every verdict, which that test expects of the judge a
+   send uses. *)
+let utf_8_digest =
+  ( {|val (valid, digest) =
+let
+val firsts : u8 list = [0wx7F, 0wx80, 0wxBF, 0wxC0, 0wxC1, 0wxC2, 0wxDF, 0wxE0, 0wxE1, 0wxEC,
+              0wxED, 0wxEE, 0wxEF, 0wxF0, 0wxF1, 0wxF3, 0wxF4, 0wxF5, 0wxFF]
+val seconds : u8 list = [0wx7F, 0wx80, 0wx8F, 0wx90, 0wx9F, 0wxA0, 0wxBF, 0wxC0]
+val others : u8 list = [0wx7F, 0wx80, 0wxBF, 0wxC0]
+fun judge (bytes, (valid, digest)) =
+  let val verdict = case String.fromBytes bytes of SOME _ => 1 | NONE => 0
+  in (valid + verdict, (digest * 31 + verdict) mod 65521) end
+in
+  List.foldl (fn (a, x) =>
+    List.foldl (fn (b, x) =>
+      List.foldl (fn (c, x) =>
+        List.foldl (fn (d, x) =>
+          judge (Bytes.buildHeap <<a:u8, b:u8, c:u8, d:u8>>,
+            judge (Bytes.buildHeap <<a:u8, b:u8, c:u8>>,
+              judge (Bytes.buildHeap <<a:u8, b:u8>>,
+                judge (Bytes.buildHeap <<a:u8>>, x)))))
+          x others) x others) x seconds) (0, 0) firsts
+end|},
+    [ "valid = 773"; "digest = 14049" ] )
+
 (* Texts that differ around a boundary of four bytes, by a byte on either
    side of 128 or by their lengths, against OCaml's order of bytes. *)
 let string_order =
@@ -1846,6 +1873,7 @@ let () =
       ("Char", List.map case char);
       ("String", List.map case texts);
       ("String.fromBytes against OCaml", [ case utf_8 ]);
+      ("String.fromBytes against the runtime", [ case utf_8_digest ]);
       ("String.compare against OCaml", [ case string_order ]);
       ("float constants", List.map case float_constants);
       ("float equality", List.map case float_equality);

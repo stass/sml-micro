@@ -139,6 +139,8 @@ Each constraint has a forbidden sample in the test, an accepted case with a few 
 
 ## Not yet stated
 
-Recorded in tracker item `codec_spec_form_bytes`: the node codes and bytes of a form, the bytes a name may hold and the bound on a form's bytes; a sample per branch of the multi-branch rules; the encode direction of the samples (the test decodes only).
+Recorded in tracker item `codec_spec_form_bytes`: the node codes and bytes of a form, the bytes a name may hold and the bound on a form's bytes; a sample per branch of the multi-branch rules.
+
+The test here decodes the samples only; `runtime/test/message_encoding.rb` takes them in the encode direction, against the runtime's encoder.
 
 Waiting for the owner's answers, and stated here as they were: whether a datatype with a type argument no payload shows has a form (`hidden_type_arguments_on_route`), whether a vector of elements without wire bytes stays sendable (`vectors_of_elements_without_wire_bytes`), and which mailboxes carry a form (`mailbox_open_to_routes`). A form may still name an address, which binds no route (`addresses_out_of_form_vocabulary`).

@@ -33,6 +33,11 @@
 smlm_admission_outcome_t smlm_fuzz_tables(const uint8_t *data, size_t size,
     smlm_refusal_t *refusal);
 
+/* The same, and calls then with the code of an image that is admitted. */
+smlm_admission_outcome_t smlm_fuzz_tables_then(const uint8_t *data,
+    size_t size, smlm_refusal_t *refusal,
+    void (*then)(const smlm_code_t *code, void *context), void *context);
+
 /* What a fuzzing engine calls: the same, with the verdict dropped. */
 int		LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 

@@ -135,6 +135,8 @@ class SchemaAdmission
 end
 
 require_relative "schema_samples"
+return unless $PROGRAM_NAME == __FILE__
+
 if ARGV.first == "--seeds"
   SchemaAdmission::Runs.new(nil).write_seeds(ARGV.fetch(1))
 else

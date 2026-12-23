@@ -70,6 +70,12 @@ let payload = function
   | [] -> invalid_arg (writer ^ ": a constructor's run without an entry")
   | _ :: _ as entries -> entries
 
+(* What the size word of a datatype that is one reference states of null. *)
+let null_number is_null alternatives =
+  match List.find_index is_null alternatives with
+  | None -> 0
+  | Some constructor -> constructor + 1
+
 let rec run (words : int Dynarray.t) (entries : run) : unit = List.iter (entry words) entries
 
 and entry words = function
@@ -80,12 +86,16 @@ and entry words = function
       object_run words ~entry:at Table_leaving_element ~shape element;
       Dynarray.set words at (run_word Run_kind_vector ~names:(here words))
   | Datatype (Flat { slots; layout; alternatives }) ->
-      datatype words Flat ~slots ~layout:(checked_layout ~slots layout)
+      datatype words Flat ~slots_or_null:slots ~layout:(checked_layout ~slots layout)
         in_place alternatives
   | Datatype (Nullable alternatives) ->
-      datatype words Nullable ~slots:0 ~layout:[] alternative_or_null alternatives
+      datatype words Nullable
+        ~slots_or_null:(null_number (function Null -> true | Payload _ -> false) alternatives)
+        ~layout:[] alternative_or_null alternatives
   | Datatype (Boxed alternatives) ->
-      datatype words Boxed ~slots:0 ~layout:[] boxed alternatives
+      datatype words Boxed
+        ~slots_or_null:(null_number (function Null_reference -> true | Singleton _ | Object _ -> false) alternatives)
+        ~layout:[] boxed alternatives
 
 (* [write_alternative words ~entry alternative] adds the run of an
    alternative that has one and is the alternative's word. *)
@@ -93,16 +103,16 @@ and datatype :
     'a.
     int Dynarray.t ->
     Image.table_representation ->
-    slots:int ->
+    slots_or_null:int ->
     layout:int list ->
     (int Dynarray.t -> entry:int -> 'a -> int) ->
     'a list ->
     unit =
- fun words representation ~slots ~layout write_alternative alternatives ->
+ fun words representation ~slots_or_null ~layout write_alternative alternatives ->
   let at = here words in
   add words 0;
   add words
-    (placed Constructors (List.length alternatives) lor placed Flat_slots slots);
+    (placed Constructors (List.length alternatives) lor placed Slots_or_null slots_or_null);
   List.iter (add words) layout;
   let first = here words in
   List.iter (fun _ -> add words 0) alternatives;

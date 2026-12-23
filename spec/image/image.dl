@@ -41,7 +41,7 @@ constant(name: :greatest_message_limit, value: 256).
 # new digest. A digest restated beside the old version passes, so the two
 # stand on one line, where such an edit shows.
 relation instruction_set(minor: 0..255, table: string) one.
-instruction_set(minor: 6, table: "c2fd127920d3b045bc83231c1cc1da29146dc44a7be4a5391d9b2221f9c7b8c8").
+instruction_set(minor: 7, table: "c2fd127920d3b045bc83231c1cc1da29146dc44a7be4a5391d9b2221f9c7b8c8").
 
 # A fixed-size record layout: the header and the directory record.
 relation layout(name: symbol, bytes: integer) lone per name.
@@ -1288,7 +1288,8 @@ first_endpoint_refusal(image: i, rule: n, index: x) if
 # A flat datatype's layout is a bit for each slot, bit k mod 32 of word
 # k div 32 set where slot k may hold a reference; the bits past the slots are
 # zero. A nullable or boxed datatype takes one reference, which may be null
-# exactly where an alternative is null, so it states no slots.
+# exactly where an alternative is null, so it states no slots; its size word
+# names that alternative, so a walk that meets null searches for nothing.
 #
 # A word that names a place in the table names it by its index from the
 # table's first word. In one pass from the first word to the last each such
@@ -1329,8 +1330,8 @@ word_field(name: :names, word: :run_word, shift: 16, width: 16,
 word(name: :datatype_size, bytes: 4).
 word_field(name: :constructors, word: :datatype_size, shift: 0, width: 16,
            meaning: "The constructors of a datatype, each with an alternative.").
-word_field(name: :flat_slots, word: :datatype_size, shift: 16, width: 16,
-           meaning: "The slots of a flat datatype, its tag the first; zero for any other.").
+word_field(name: :slots_or_null, word: :datatype_size, shift: 16, width: 16,
+           meaning: "The slots of a flat datatype, its tag the first; for any other one more than the number of the constructor that null stands for, or zero where null stands for none.").
 
 # An alternative, the action of a decode for one constructor.
 word(name: :alternative_word, bytes: 4).

@@ -323,6 +323,12 @@ smlm_objects_for(const smlm_objects_t *objects, const smlm_code_t *code)
 	return (objects->code == code);
 }
 
+const smlm_code_t *
+smlm_objects_code(const smlm_objects_t *objects)
+{
+	return (objects->code);
+}
+
 void
 smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
     smlm_regions_t *regions)
@@ -1050,6 +1056,57 @@ smlm_object_tag(const smlm_objects_t *objects, uint32_t word, uint32_t *tag)
 	    !smlm_shapes_describe(objects->shapes, o.shape, &d))
 		return (false);
 	*tag = d.shape.link;
+	return (true);
+}
+
+/* The bytes of an object that the resolver found from payload word index on. */
+static const uint8_t *
+payload_bytes(const smlm_objects_t *objects, const smlm_object_t *object,
+    uint32_t index)
+{
+	const size_t at = (size_t)object->at + SMLM_IMAGE_OBJECT_HEADER_WORDS +
+	    index;
+
+	if (object->space == SMLM_SPACE_IMAGE)
+		return (smlm_code_constants(objects->code).bytes +
+		    at * SMLM_IMAGE_WORD_BYTES);
+	return ((const uint8_t *)(objects->block + at));
+}
+
+bool
+smlm_constructor_read(const smlm_objects_t *objects, uint32_t word,
+    smlm_constructor_t *constructor)
+{
+	smlm_access_t access = { .kind = SMLM_ACCESS_TAG };
+	smlm_description_t d;
+	smlm_object_t o;
+
+	/* The resolver passes a constructor shape of the table only. */
+	if (!resolve_word(objects, word, &access, &o) ||
+	    !smlm_shapes_describe(objects->shapes, o.shape, &d))
+		return (false);
+	*constructor = (smlm_constructor_t){ .shape = o.shape,
+	    .number = d.shape.link, .bytes = payload_bytes(objects, &o, 0) };
+	return (true);
+}
+
+bool
+smlm_elements_read(const smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, smlm_elements_t *elements)
+{
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
+	smlm_description_t d;
+	smlm_object_t o;
+	uint32_t count;
+
+	if (!resolve_word(objects, word, &access, &o) ||
+	    !smlm_shapes_describe(objects->shapes, o.shape, &d) || !d.table ||
+	    !d.element || !element_count(objects, &o, &d, &count))
+		return (false);
+	*elements = (smlm_elements_t){ .count = count,
+	    .slots = smlm_element_slots(&d.shape), .width = d.shape.width,
+	    .bytes = payload_bytes(objects, &o,
+	    d.count_word ? SMLM_IMAGE_COUNT_WORD + 1 : 0) };
 	return (true);
 }
 

@@ -126,6 +126,8 @@ test_faults_refused(smlm_unit_t *unit)
 	static const char elsewhere[] =
 	    "a run that does not start where the one before it ends";
 	static const char unused[] = "an unused field that is not zero";
+	static const char other_null[] =
+	    "a null constructor other than the null alternative";
 	static const char table[] =
 	    "a table that does not start where the one before it ends";
 	static const struct {
@@ -144,11 +146,13 @@ test_faults_refused(smlm_unit_t *unit)
 		{ 9, UINT32_MAX - 0xffffu, 9, "an entry that ends elsewhere" },
 		{ 9, UINT32_MAX - 0x2fu, 9, "a datatype of no representation" },
 		{ 10, 1, 13, elsewhere },
-		{ 10, 1u << 16, 10, unused },
+		{ 10, 1u << 16, 11, other_null },
+		{ 10, 3u << 16, 10, "a null constructor past the last" },
 		{ 10, 1000, 10,
 		    "more constructors than the table has words" },
 		{ 11, 1u << 3, 11, unused },
-		{ 11, 2, 11,
+		{ 11, 1, 11, other_null },
+		{ 12, 1, 12,
 		    "an empty alternative in a datatype that is not flat" },
 		{ 12, 3, 12, "an alternative of no kind" },
 		{ 13, 1u << 3, 13, elsewhere },

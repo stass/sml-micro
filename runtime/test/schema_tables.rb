@@ -70,6 +70,17 @@ module SchemaTables
       @builtin + @shapes.index(shape)
     end
 
+    # The shape of an ID, nil for a built-in one.
+    def shape_of(id) = id >= @builtin ? @shapes[id - @builtin] : nil
+
+    # The word of the constant section that starts a constructor's singleton.
+    def singleton(shape)
+      words = shape.letters.length
+      header = (shape(shape) << @shift) | words
+      at = (INSIDE + 1...@constants.length).find { @constants[_1] == header }
+      at || @constants.length.tap { @constants.push(header, *[0] * words) }
+    end
+
     def table(run)
       @words = []
       run.each { entry(_1) }
@@ -139,7 +150,8 @@ module SchemaTables
 
     def datatype(entry, at)
       layout = entry.layout.to_s
-      @words << word(:datatype_size, constructors: entry.alternatives.length, flat_slots: layout.length)
+      slots_or_null = entry.repr == :flat ? layout.length : (entry.alternatives.index(:null) || -1) + 1
+      @words << word(:datatype_size, constructors: entry.alternatives.length, slots_or_null:)
       @words.concat(bits(layout))
       from = @words.length
       @words.concat([0] * entry.alternatives.length)
@@ -155,12 +167,7 @@ module SchemaTables
       when :null then [:null, 0]
       when Empty then [:empty, alternative.unused]
       when Run then [:run, @words.length]
-      when Singleton
-        words = alternative.shape.letters.length
-        header = (shape(alternative.shape) << @shift) | words
-        at = (INSIDE + 1...@constants.length).find { @constants[_1] == header }
-        at ||= @constants.length.tap { @constants.push(header, *[0] * words) }
-        [:singleton, at]
+      when Singleton then [:singleton, singleton(alternative.shape)]
       end
     end
   end

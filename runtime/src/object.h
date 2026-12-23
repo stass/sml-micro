@@ -294,6 +294,9 @@ bool		smlm_objects_init(smlm_objects_storage_t *storage,
 bool		smlm_objects_for(const smlm_objects_t *objects,
     const smlm_code_t *code);
 
+/* The admitted code whose shapes and constants the accesses of objects read. */
+const smlm_code_t *smlm_objects_code(const smlm_objects_t *objects);
+
 /*
  * Binds objects, made for some admitted code, to copy, a copy of that code
  * (smlm_code_copy) that lives as long as objects is used: the process
@@ -793,6 +796,41 @@ bool		smlm_object_element_load(const smlm_objects_t *objects,
  */
 bool		smlm_object_element_store(smlm_objects_t *objects, uint32_t word,
     smlm_shape_id_t shape, uint32_t index, const uint32_t *value);
+
+/*
+ * The whole payload of an object, for a reader of many of its words: its bytes
+ * in the order of the payload's words, each little-endian, where they lie now,
+ * in the block or in the constant section.  They stay there until the next
+ * creation, collection or exit of a region.
+ *
+ * smlm_constructor_read() resolves word for SMLM_ACCESS_TAG and gives the
+ * object's shape and the number of its constructor.  smlm_elements_read()
+ * resolves it for a load of exactly the vector shape and gives the count of
+ * its elements, the slots of each (smlm_element_slots()), the width in bytes
+ * of a packed one, or 0, and the bytes from the first element on.  Each
+ * returns false, filling nothing, when the resolver refuses the word.
+ */
+typedef struct smlm_constructor smlm_constructor_t;
+
+struct smlm_constructor {
+	const uint8_t	*bytes;
+	smlm_shape_id_t	 shape;
+	uint32_t	 number;
+};
+
+typedef struct smlm_elements smlm_elements_t;
+
+struct smlm_elements {
+	const uint8_t	*bytes;
+	uint32_t	 count;
+	uint32_t	 slots;
+	uint32_t	 width;
+};
+
+bool		smlm_constructor_read(const smlm_objects_t *objects,
+    uint32_t word, smlm_constructor_t *constructor);
+bool		smlm_elements_read(const smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, smlm_elements_t *elements);
 
 /*
  * The freeze: resolves word as the array of the vector shape vector and

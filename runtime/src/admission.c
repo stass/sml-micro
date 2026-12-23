@@ -70,6 +70,9 @@ struct smlm_code {
 	const uint8_t		*constants;
 	const uint32_t		*starts;	/* NULL: no constant */
 	const uint8_t		*root_maps;
+	const uint8_t		*schemas;
+	uint32_t		 schema_words;
+	uint32_t		 message_limit;
 	uint32_t		 constant_words;
 	uint32_t		 root_map_count;
 	uint32_t		 shape_count;
@@ -255,6 +258,10 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 	if (!smlm_schemas_admitted(&candidate, sections->schemas,
 	    sections->schemas_bytes, message_limit, scratch, refusal))
 		return (SMLM_REFUSED);
+	candidate.schemas = sections->schemas;
+	candidate.schema_words = (uint32_t)(sections->schemas_bytes /
+	    SMLM_IMAGE_WORD_BYTES);
+	candidate.message_limit = message_limit;
 
 	map = scratch;
 	map_clear(map, map_bytes);
@@ -297,6 +304,17 @@ smlm_code_constants(const smlm_code_t *code)
 {
 	return ((smlm_constants_t){ .bytes = code->constants,
 	    .starts = code->starts, .words = code->constant_words });
+}
+
+smlm_messages_t
+smlm_code_messages(const smlm_code_t *code)
+{
+	return ((smlm_messages_t){ .section = code->schemas,
+	    .words = code->schema_words,
+	    .count = code->schema_words == 0 ? 0 : smlm_load_le(code->schemas +
+	    SMLM_IMAGE_SCHEMA_HEAD_DESCRIPTORS_OFFSET,
+	    SMLM_IMAGE_SCHEMA_HEAD_DESCRIPTORS_SIZE),
+	    .limit = code->message_limit });
 }
 
 smlm_shapes_t

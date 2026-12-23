@@ -35,6 +35,7 @@ struct level {
 	uint32_t	alternative;	/* the next alternative to read */
 	uint32_t	alternatives;	/* the end of the alternatives */
 	uint32_t	number;		/* that alternative's constructor */
+	uint32_t	null;		/* 1 + the constructor null is, or 0 */
 	uint32_t	run;		/* the first word of the open run */
 	smlm_image_table_representation_t representation;
 	smlm_image_table_leaving_t leaving;	/* of the open run */
@@ -239,10 +240,15 @@ open_datatype(reader_t *r, uint32_t word)
 	if (!take(r, &size))
 		return (false);
 	constructors = field(size, SMLM_IMAGE_WORD_FIELD_CONSTRUCTORS);
-	slots = field(size, SMLM_IMAGE_WORD_FIELD_FLAT_SLOTS);
-	if (flat != (slots != 0))
-		return (refused(r, flat ? "a flat datatype without its tag" :
-		    "an unused field that is not zero"));
+	slots = field(size, SMLM_IMAGE_WORD_FIELD_SLOTS_OR_NULL);
+	if (flat && slots == 0)
+		return (refused(r, "a flat datatype without its tag"));
+	if (!flat) {
+		if (slots > constructors)
+			return (refused(r, "a null constructor past the last"));
+		level->null = slots;
+		slots = 0;
+	}
 	if (r->out != NULL) {
 		indent(r, 0);
 		fprintf(r->out, "%s datatype, constructors: %" PRIu32 "%s",
@@ -284,6 +290,11 @@ next_run(reader_t *r)
 			fprintf(r->out, "%*s%" PRIu32 ": ", (int)(4 * r->depth),
 			    "", level->number);
 		level->number++;
+		if (!flat && (level->number == level->null) != (field(word,
+		    SMLM_IMAGE_WORD_FIELD_ALTERNATIVE_KIND) ==
+		    SMLM_IMAGE_TABLE_ALTERNATIVE_NULL))
+			return (refused_at(r, at, "a null constructor other than "
+			    "the null alternative"));
 		switch (field(word, SMLM_IMAGE_WORD_FIELD_ALTERNATIVE_KIND)) {
 		case SMLM_IMAGE_TABLE_ALTERNATIVE_NULL:
 			if (flat)

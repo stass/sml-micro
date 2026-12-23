@@ -216,6 +216,7 @@ function(smlm_runtime_archive name)
 	add_library(${name} STATIC
 		${PROJECT_SOURCE_DIR}/src/admission.c
 		${PROJECT_SOURCE_DIR}/src/bit_write.c
+		${PROJECT_SOURCE_DIR}/src/codec.c
 		${PROJECT_SOURCE_DIR}/src/container.c
 		${PROJECT_SOURCE_DIR}/src/engine.c
 		${PROJECT_SOURCE_DIR}/src/interp.c
@@ -226,6 +227,7 @@ function(smlm_runtime_archive name)
 		${PROJECT_SOURCE_DIR}/src/sched.c
 		${PROJECT_SOURCE_DIR}/src/schemas.c
 		${PROJECT_SOURCE_DIR}/src/trace_writer.c
+		${PROJECT_SOURCE_DIR}/src/utf8.c
 		${PROJECT_SOURCE_DIR}/src/verifier.c
 	)
 	target_include_directories(${name} PUBLIC ${PROJECT_SOURCE_DIR}/include)

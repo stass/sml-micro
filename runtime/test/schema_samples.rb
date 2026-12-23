@@ -73,6 +73,12 @@ class SchemaAdmission
     "the array's shape for a vector" => [:vector_shape_differs, [Vector[V.(1, "").link, [:u8]]]],
     "a built-in shape for a vector" => [:vector_shape_differs, [U8_VECTOR], ->(w) { w[TABLE + 1] = 3 }],
     "a packed vector of a datatype" => [:vector_shape_differs, [Vector[V.(1, ""), [flat("s", Empty[0], Empty[0])]]]],
+    "a null constructor past the last" =>
+      [:null_constructor_differs, [option([U8_VECTOR])], ->(w) { w[TABLE + 1] += 2 << 16 }],
+    "a null constructor that has a run" =>
+      [:null_constructor_differs, [option([U8_VECTOR])], ->(w) { w[TABLE + 1] += 1 << 16 }],
+    "a null alternative no constructor is stated for" =>
+      [:null_constructor_differs, [option([U8_VECTOR])], ->(w) { w[TABLE + 1] -= 1 << 16 }],
     "a singleton inside another constant" =>
       [:singleton_differs, [boxed(:null, Singleton[C.(1, "")])], ->(w) { w[TABLE + 3] = 2 | (Writer::INSIDE << 3) }],
     "a singleton past the constants" =>
@@ -87,8 +93,6 @@ class SchemaAdmission
     "an end mark of the entry before" => [:run_misplaced, [:u8, *PAIR], ->(w) { w[-1] -= 1 << 16 }],
     "a layout with a bit past its slots" => [:schema_word_malformed, PAIR, ->(w) { w[TABLE + 2] |= 4 }],
     "null with an operand" => [:schema_word_malformed, [boxed(:null, box(1, [:u8]))], ->(w) { w[TABLE + 2] |= 8 }],
-    "slots of a datatype that is not flat" =>
-      [:schema_word_malformed, [boxed(:null, box(1, [:u8]))], ->(w) { w[TABLE + 1] |= 1 << 16 }],
     "a box wider than a table may hold" => [:table_too_wide, [boxed(:null, box(1, [:u8], "s" * 129))]],
     "a tag where the layout has a reference" => [:slot_kind_differs, [flat("n", Empty[0], Empty[0])]],
     "a scalar in a nullable reference" => [:slot_kind_differs, [option([flat("s", Empty[0], Empty[0])])]],

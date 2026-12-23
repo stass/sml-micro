@@ -4,8 +4,8 @@
 # decodes it, and runtime/test/test_schema_text.c reads its schema section.
 
 # The header.
-53 4D 4C 4D 01 06 20 00 38 01 00 00 00 00 00 00
-20 00 00 00 07 00 02 00 00 00 01 00 5C D2 3F F2
+53 4D 4C 4D 01 07 20 00 38 01 00 00 00 00 00 00
+20 00 00 00 07 00 02 00 00 00 01 00 2C 96 24 6E
 
 # The directory, a record a line.
 01 00 00 00 74 00 00 00 00 00 00 00
@@ -44,14 +44,14 @@
 
 # Table 1: a boxed datatype of three constructors, then a flat one, a word a line.
 34 00 11 00
-03 00 00 00
+03 00 01 00
 01 00 00 00
 02 00 00 00
 2C 00 00 00
 03 00 05 00
 01 00 06 00
 24 00 10 00
-02 00 00 00
+02 00 01 00
 01 00 00 00
 5C 00 00 00
 02 00 0F 00

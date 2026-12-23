@@ -6,8 +6,7 @@ item(id: :codec_spec_form_bytes, title: "spec/codec does not state a canonical f
     M8's codec and binding rather than by the G6 decisions: the node codes and bytes of a
     canonical form, which binding compares byte for byte; that every name of a node and every
     label is printable ASCII without a space, and a named bound on the bytes of a form, each
-    with a forbidden sample (design 12, "Routes between apps"); the
-    encode direction of the conformance samples (the test's decoder checks decode only); a
+    with a forbidden sample (design 12, "Routes between apps"); a
     sample per branch of the multi-branch rules (nullable_ctors_differ's constructor count,
     constructor_unknown's run branch, shape_differs' box-without-run and run-without-box
     branches, table_too_wide's run branch, with keys on table_too_wide); test names that still carry review-finding names (C1, H1).

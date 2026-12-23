@@ -32,6 +32,7 @@
 
 #include "schemas.h"
 
+#include "codec_table.h"
 #include "load.h"
 #include "smlm_codec.h"
 #include "smlm_image.h"
@@ -130,7 +131,8 @@ struct level {
 	uint32_t	tag;		/* the bytes of its tag */
 	uint32_t	layout[LAYOUT_WORDS];
 	extremes_t	choices;	/* of the alternatives judged */
-	uint32_t	flat_slots;	/* of its layout */
+	uint32_t	flat_slots;	/* of its layout, 0 unless flat */
+	uint16_t	null;		/* 1 + the constructor null is, or 0 */
 	uint8_t		representation;
 	bool		has_run;
 	bool		has_nullary;
@@ -279,15 +281,6 @@ choose(extremes_t *of, const extremes_t *c)
 	    .grown_bytes = either(of->grown_bytes, c->grown_bytes) };
 }
 
-static uint32_t
-field(uint32_t word, smlm_image_word_field_t name)
-{
-	smlm_image_word_field_info_t info = { .width = 0 };
-
-	(void)smlm_image_word_field_lookup(name, &info);
-	return (smlm_bits(word, info.shift, info.width));
-}
-
 /* Refuses the table for the word at index word of the section. */
 static bool
 refused(const pass_t *p, smlm_image_schema_rule_t rule, uint32_t word)
@@ -318,13 +311,13 @@ take_run_word(pass_t *p, uint32_t *word)
 
 	if (!take(p, word))
 		return (false);
-	if (!smlm_image_run_fields_lookup((uint8_t)field(*word,
+	if (!smlm_image_run_fields_lookup((uint8_t)smlm_table_field(*word,
 	    SMLM_IMAGE_WORD_FIELD_RUN_KIND), &uses) ||
-	    (!uses.representation && field(*word,
+	    (!uses.representation && smlm_table_field(*word,
 	    SMLM_IMAGE_WORD_FIELD_REPRESENTATION) != 0) ||
-	    (!uses.leaves && field(*word,
+	    (!uses.leaves && smlm_table_field(*word,
 	    SMLM_IMAGE_WORD_FIELD_LEAVES) != 0) ||
-	    (!uses.unused_slots && field(*word,
+	    (!uses.unused_slots && smlm_table_field(*word,
 	    SMLM_IMAGE_WORD_FIELD_UNUSED_SLOTS) != 0))
 		return (refused(p, SMLM_IMAGE_SCHEMA_RULE_SCHEMA_WORD_MALFORMED,
 		    p->at - 1));
@@ -339,11 +332,11 @@ take_object(pass_t *p, smlm_shape_id_t *shape)
 
 	if (!take_run_word(p, &word))
 		return (false);
-	if (field(word, SMLM_IMAGE_WORD_FIELD_RUN_KIND) !=
+	if (smlm_table_field(word, SMLM_IMAGE_WORD_FIELD_RUN_KIND) !=
 	    SMLM_IMAGE_RUN_KIND_OBJECT)
 		return (refused(p, SMLM_IMAGE_SCHEMA_RULE_SCHEMA_WORD_MISPLACED,
 		    p->at - 1));
-	*shape = smlm_shape_id(field(word,
+	*shape = smlm_shape_id(smlm_table_field(word,
 	    SMLM_IMAGE_WORD_FIELD_NAMES));
 	return (true);
 }
@@ -463,39 +456,6 @@ add_entry(pass_t *p, const extremes_t *entry, uint32_t leaf_bytes)
 	level->entries++;
 }
 
-/* What a leaf that a word of a table names is on the wire and in slots. */
-static bool
-leaf_of(uint32_t names, smlm_codec_leaf_info_t *info)
-{
-	static_assert(SMLM_IMAGE_TABLE_LEAF_COUNT + 2 == SMLM_CODEC_LEAF_COUNT,
-	    "a table names every leaf but unit and the vector");
-#define	LEAF(name)							\
-	case SMLM_IMAGE_TABLE_LEAF_##name:				\
-		return (smlm_codec_leaf_lookup(SMLM_CODEC_LEAF_##name, info))
-
-	switch (names) {
-	LEAF(U8);
-	LEAF(I8);
-	LEAF(CHAR);
-	LEAF(U16);
-	LEAF(I16);
-	LEAF(U32);
-	LEAF(I32);
-	LEAF(U64);
-	LEAF(I64);
-	LEAF(F32);
-	LEAF(REAL);
-	LEAF(PID);
-	LEAF(SERVICE);
-	LEAF(REPLY_TO);
-	LEAF(BYTES);
-	LEAF(STRING);
-	default:
-		return (false);
-	}
-#undef	LEAF
-}
-
 static bool
 leaf(pass_t *p, uint32_t word, uint32_t names)
 {
@@ -503,7 +463,7 @@ leaf(pass_t *p, uint32_t word, uint32_t names)
 	extremes_t e;
 	bool object = false;
 
-	if (!leaf_of(names, &info))
+	if (!smlm_table_leaf(names, &info))
 		return (refused(p, SMLM_IMAGE_SCHEMA_RULE_ENTRY_TYPE_UNKNOWN,
 		    word));
 	if (!count_nodes(p, 1, word))
@@ -622,24 +582,25 @@ take_layout(pass_t *p, level_t *level, uint32_t slots)
 static bool
 open_datatype(pass_t *p, uint32_t word, uint32_t value)
 {
-	const uint32_t representation = field(value,
+	const uint32_t representation = smlm_table_field(value,
 	    SMLM_IMAGE_WORD_FIELD_REPRESENTATION);
 	const bool flat = representation == SMLM_IMAGE_TABLE_REPRESENTATION_FLAT;
 	const bool nullable = representation ==
 	    SMLM_IMAGE_TABLE_REPRESENTATION_NULLABLE;
-	uint32_t constructors, size, slots;
+	uint32_t constructors, null, size, slots;
 	level_t *level;
 
 	if (!take(p, &size))
 		return (false);
-	constructors = field(size,
+	constructors = smlm_table_field(size,
 	    SMLM_IMAGE_WORD_FIELD_CONSTRUCTORS);
-	slots = field(size, SMLM_IMAGE_WORD_FIELD_FLAT_SLOTS);
-	if ((!flat && !nullable &&
-	    representation != SMLM_IMAGE_TABLE_REPRESENTATION_BOXED) ||
-	    (!flat && slots != 0))
+	slots = smlm_table_field(size, SMLM_IMAGE_WORD_FIELD_SLOTS_OR_NULL);
+	null = flat ? 0 : slots;
+	slots = flat ? slots : 0;
+	if (!flat && !nullable &&
+	    representation != SMLM_IMAGE_TABLE_REPRESENTATION_BOXED)
 		return (refused(p, SMLM_IMAGE_SCHEMA_RULE_SCHEMA_WORD_MALFORMED,
-		    flat ? word : p->at - 1));
+		    word));
 	if (!count_nodes(p, 1 + constructors, word))
 		return (false);
 	if (constructors == 0)
@@ -655,11 +616,12 @@ open_datatype(pass_t *p, uint32_t word, uint32_t value)
 		return (refused(p,
 		    SMLM_IMAGE_SCHEMA_RULE_NULLABLE_CTORS_DIFFER, word));
 
-	level = level_for(p, word, field(value,
+	level = level_for(p, word, smlm_table_field(value,
 	    SMLM_IMAGE_WORD_FIELD_NAMES));
 	level->representation = (uint8_t)representation;
 	level->flat_slots = slots;
-	level->tag = constructors == 1 ? 0 : constructors <= 256 ? 1 : 2;
+	level->null = (uint16_t)null;
+	level->tag = smlm_tag_bytes(constructors);
 	if (!take_layout(p, level, slots))
 		return (false);
 	if (flat && layout_marks(level, 0))
@@ -673,6 +635,9 @@ open_datatype(pass_t *p, uint32_t word, uint32_t value)
 		if (!fill(p, word, !flat || layout_marks(level, slot),
 		    flat || nullable))
 			return (false);
+	if (null > constructors)
+		return (refused(p,
+		    SMLM_IMAGE_SCHEMA_RULE_NULL_CONSTRUCTOR_DIFFERS, word));
 	if (constructors > p->stop - p->at)
 		return (refused(p, SMLM_IMAGE_SCHEMA_RULE_TABLE_CUT_SHORT,
 		    p->stop));
@@ -797,10 +762,13 @@ next_run(pass_t *p)
 		const uint32_t constructor = level->constructor++;
 		const uint32_t value = smlm_load_le(p->section +
 		    (size_t)at * WORD, WORD);
-		const uint32_t operand = field(value,
+		const uint32_t operand = smlm_table_field(value,
 		    SMLM_IMAGE_WORD_FIELD_OPERAND);
-		const uint32_t kind = field(value,
+		const uint32_t kind = smlm_table_field(value,
 		    SMLM_IMAGE_WORD_FIELD_ALTERNATIVE_KIND);
+		/* Null is the alternative that the entry names, and no other. */
+		const bool misnamed = (constructor + 1 == level->null) !=
+		    (kind == SMLM_IMAGE_TABLE_ALTERNATIVE_NULL);
 		smlm_image_schema_rule_t rule;
 		extremes_t tag;
 
@@ -808,9 +776,15 @@ next_run(pass_t *p)
 			if (operand != here(p))
 				return (refused(p,
 				    SMLM_IMAGE_SCHEMA_RULE_RUN_MISPLACED, at));
+			if (misnamed)
+				return (refused(p,
+				    SMLM_IMAGE_SCHEMA_RULE_NULL_CONSTRUCTOR_DIFFERS,
+				    at));
 			return (open_payload(p, level, at, constructor));
 		}
 		rule = nullary_breach(p, level, constructor, kind, operand);
+		if (rule == NO_BREACH && misnamed)
+			rule = SMLM_IMAGE_SCHEMA_RULE_NULL_CONSTRUCTOR_DIFFERS;
 		if (rule != NO_BREACH)
 			return (refused(p, rule, at));
 		level->has_nullary = true;
@@ -826,9 +800,9 @@ static bool
 end_run(pass_t *p, uint32_t word, uint32_t value)
 {
 	level_t *level = &p->levels[p->depth];
-	const uint32_t unused = field(value,
+	const uint32_t unused = smlm_table_field(value,
 	    SMLM_IMAGE_WORD_FIELD_UNUSED_SLOTS);
-	const uint32_t leaves = field(value,
+	const uint32_t leaves = smlm_table_field(value,
 	    SMLM_IMAGE_WORD_FIELD_LEAVES);
 	const uint32_t want = level->place == IN_ELEMENT ?
 	    SMLM_IMAGE_TABLE_LEAVING_ELEMENT : level->place == IN_BOX ?
@@ -842,7 +816,7 @@ end_run(pass_t *p, uint32_t word, uint32_t value)
 	if (unused != 0 && level->place != IN_LAYOUT)
 		return (refused(p, SMLM_IMAGE_SCHEMA_RULE_SCHEMA_WORD_MALFORMED,
 		    word));
-	if (field(value, SMLM_IMAGE_WORD_FIELD_NAMES) !=
+	if (smlm_table_field(value, SMLM_IMAGE_WORD_FIELD_NAMES) !=
 	    level->entry - p->start)
 		return (refused(p, SMLM_IMAGE_SCHEMA_RULE_RUN_MISPLACED, word));
 	if (leaves != want)
@@ -884,8 +858,8 @@ table(pass_t *p, growth_t growth)
 		if (!take_run_word(p, &word))
 			return (false);
 		at = p->at - 1;
-		names = field(word, SMLM_IMAGE_WORD_FIELD_NAMES);
-		switch (field(word, SMLM_IMAGE_WORD_FIELD_RUN_KIND)) {
+		names = smlm_table_field(word, SMLM_IMAGE_WORD_FIELD_NAMES);
+		switch (smlm_table_field(word, SMLM_IMAGE_WORD_FIELD_RUN_KIND)) {
 		case SMLM_IMAGE_RUN_KIND_LEAF:
 			passes = leaf(p, at, names);
 			break;
@@ -974,14 +948,6 @@ descriptor_admitted(pass_t *p, const uint8_t *record, uint32_t message_limit)
 	return (true);
 }
 
-/* The index that the record at record states for its table's first word. */
-static uint32_t
-table_of(const uint8_t *record)
-{
-	return (smlm_load_le(record + SMLM_IMAGE_MESSAGE_DESCRIPTOR_TABLE_OFFSET,
-	    SMLM_IMAGE_MESSAGE_DESCRIPTOR_TABLE_SIZE));
-}
-
 /* Refuses the section as a whole. */
 static bool
 refused_section(smlm_refusal_t *refusal, smlm_image_schema_rule_t rule)
@@ -1018,7 +984,7 @@ smlm_schemas_admitted(const smlm_code_t *code, const uint8_t *section,
 	p->section = section;
 	p->refusal = refusal;
 	p->stop = (uint32_t)((head + count * record) / WORD);
-	if (table_of(section + head) != p->stop) {
+	if (smlm_descriptor_table(section + head) != p->stop) {
 		p->descriptor = 0;
 		return (refused_whole(p, SMLM_IMAGE_SCHEMA_RULE_TABLE_MISPLACED));
 	}
@@ -1031,7 +997,7 @@ smlm_schemas_admitted(const smlm_code_t *code, const uint8_t *section,
 		 */
 		p->descriptor = n;
 		p->start = p->stop;
-		p->stop = n + 1 < count ? table_of(row + record) : words;
+		p->stop = n + 1 < count ? smlm_descriptor_table(row + record) : words;
 		if (p->stop < p->start || p->stop > words)
 			return (refused_whole(p,
 			    SMLM_IMAGE_SCHEMA_RULE_TABLE_MISPLACED));

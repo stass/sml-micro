@@ -142,6 +142,23 @@ struct smlm_constants {
 	uint32_t	 words;
 };
 
+/*
+ * The message descriptors of admitted code: its schema section of words
+ * words, whose head, count records and tables have passed admission
+ * (schemas.h) under limit, the message limit of the app in bytes; no bytes
+ * and no descriptor where the image has none.  Like the constants, it comes
+ * from admitted code alone, by smlm_code_messages(), and no function takes
+ * one as input.
+ */
+typedef struct smlm_messages smlm_messages_t;
+
+struct smlm_messages {
+	const uint8_t	*section;
+	uint32_t	 words;
+	uint32_t	 count;
+	uint32_t	 limit;
+};
+
 typedef enum smlm_admission_outcome {
 	/* The code is admitted; *code points to it. */
 	SMLM_ADMITTED = 1,
@@ -368,6 +385,9 @@ smlm_function_table_t smlm_code_functions(const smlm_code_t *code);
 
 /* The constant section of the code and its start map. */
 smlm_constants_t smlm_code_constants(const smlm_code_t *code);
+
+/* The message descriptors of the code, with the limit they were judged under. */
+smlm_messages_t smlm_code_messages(const smlm_code_t *code);
 
 /*
  * The root map at pc, one window of it, for a frame whose bound is bound

@@ -55,7 +55,9 @@ cut(const uint8_t *bytes, size_t *left)
 }
 
 smlm_admission_outcome_t
-smlm_fuzz_tables(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
+smlm_fuzz_tables_then(const uint8_t *data, size_t size,
+    smlm_refusal_t *refusal, void (*then)(const smlm_code_t *code,
+    void *context), void *context)
 {
 	static const uint8_t empty[SMLM_FUZZ_TABLES_HEAD];
 	uint8_t quotas[SMLM_IMAGE_APP_QUOTA_SIZE] = { 0 };
@@ -123,6 +125,8 @@ smlm_fuzz_tables(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	    "an admitted section that smlm-inspect cannot read");
 
 	free(scratch);
+	if (outcome == SMLM_ADMITTED && then != NULL)
+		then(code, context);
 	free(starts);
 	free(schemas);
 	free(constants);
@@ -130,11 +134,8 @@ smlm_fuzz_tables(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	return (outcome);
 }
 
-int
-LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+smlm_admission_outcome_t
+smlm_fuzz_tables(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 {
-	smlm_refusal_t refusal;
-
-	(void)smlm_fuzz_tables(data, size, &refusal);
-	return (0);
+	return (smlm_fuzz_tables_then(data, size, refusal, NULL, NULL));
 }

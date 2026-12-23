@@ -167,9 +167,11 @@ class SchemaDecoder
 
   def datatype(name, at, repr)
     size = split(:datatype_size, take)
-    layout = layout(repr, size.fetch(:flat_slots))
+    stated = size.fetch(:slots_or_null)
+    layout = layout(repr, stated)
     alternatives = Array.new(size.fetch(:constructors)) { split(:alternative_word, take) }
     kinds = alternatives.map { id(:table_alternative, _1.fetch(:alternative_kind)) }
+    refuse("a null constructor other than the null alternative") unless layout || stated == (kinds.index(:null) || -1) + 1
     layout ||= repr == :nullable || kinds.include?(:null) ? "n" : "r"
     fact("datatype_entry(entry: :#{name}, repr: :#{repr}, ctors: #{kinds.length}, layout: \"#{layout}\")")
     alternatives.zip(kinds).each_with_index do |(word, kind), ctor|
@@ -180,10 +182,8 @@ class SchemaDecoder
 
   # The layout a flat datatype states; none for any other.
   def layout(repr, slots)
-    if repr != :flat
-      refuse("slots of a datatype that is one reference") unless slots.zero?
-      return
-    end
+    return if repr != :flat
+
     refuse("a flat datatype without its tag") if slots.zero?
     bits = Array.new((slots + 31) / 32) { take }.each_with_index.sum { |word, i| word << (32 * i) }
     refuse("a reference past the slots") unless (bits >> slots).zero?
