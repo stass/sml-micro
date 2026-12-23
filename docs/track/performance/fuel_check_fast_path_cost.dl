@@ -45,7 +45,7 @@ item(id: :fuel_check_fast_path_cost, title: "Each interpreter step should charge
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
   idea(name: :layout_by_profile, claim: "With the runtime laid out by a profile of the tuning programs, which puts the blocks that run often together, the engine at turns of 512 takes 10% or more off its cycles on the nRF54L15, whose cost of fuel is mostly cache misses",
-       verdict: :implemented, evidence: "records:measurements/2026-12-22-runtime-from-a-profile.md: engine at turns of 512 -15.0% on the nRF54L15 (switch, by program -21.5 to -5.1) and -6.5% on the Alif DevKit's HP core (tail calls, by program -13.0 to -1.4), fuel and results equal; the prototype took 15.9% off (records:research/2026-12-22-fuel-on-the-nrf54l15.md@baa7ccf)").
+       verdict: :implemented, evidence: "records:measurements/2026-12-22-runtime-from-a-profile.md@0632d59: engine at turns of 512 -15.0% on the nRF54L15 (switch, by program -21.5 to -5.1) and -6.5% on the Alif DevKit's HP core (tail calls, by program -13.0 to -1.4), fuel and results equal; the prototype took 15.9% off (records:research/2026-12-22-fuel-on-the-nrf54l15.md@baa7ccf)").
   idea(name: :common_cases_first, claim: "With the cases of the opcodes outside the 38 most used marked unlikely, the common ones lie together and the engine takes 2% or more off its cycles on the nRF54L15",
        verdict: :confirmed, evidence: "records:research/2026-12-22-fuel-on-the-nrf54l15.md@baa7ccf: 2.5%, by program -8.7 to +3.3; not taken, since the layout by a profile gives several times that and needs no list of opcodes").
   idea(name: :draw_in_the_step_under_switch, claim: "A draw made inside the step under the switch strategy, by a function out of line that is handed values, takes 1% or more off the engine on the nRF54L15",
@@ -53,5 +53,5 @@ item(id: :fuel_check_fast_path_cost, title: "Each interpreter step should charge
   idea(name: :opcode_numbers_by_use, claim: "Opcode numbers given by use put the used entries of the dispatch table in 3 cache lines in place of some 10 and take 1% or more off the engine on the nRF54L15",
        verdict: :untested, evidence: "Under 1% inferred (records:research/2026-12-22-fuel-on-the-nrf54l15.md@baa7ccf)").
   idea(name: :ends_of_turns_listed_for_the_linker, claim: "With a profile, a list for the linker that puts the functions of the end of a turn before the loop takes 1% or more off the engine on the nRF54L15 beyond the linker's own order by weighed calls",
-       verdict: :refuted, evidence: "records:measurements/2026-12-22-runtime-from-a-profile.md: 0.8% at one layout in both orders of the images, under the bar, for a list by hand and an option of every firmware's link").
+       verdict: :refuted, evidence: "records:measurements/2026-12-22-runtime-from-a-profile.md@0632d59: 0.8% at one layout in both orders of the images, under the bar, for a list by hand and an option of every firmware's link").
 }

@@ -239,7 +239,7 @@ A core that fetches its code through a small cache pays for where the code lies:
 
 | Platform | Profile | Engine's cycles at a turn of 512, against the same without | Measured by |
 |---|---|---|---|
-| nRF54L15 (section 24) | Switch | -15.0% (by program -21.5 to -5.1, by layout -16.1 to -13.9); held-out group -12.9% | `records:measurements/2026-12-22-runtime-from-a-profile.md` |
+| nRF54L15 (section 24) | Switch | -15.0% (by program -21.5 to -5.1, by layout -16.1 to -13.9); held-out group -12.9% | `records:measurements/2026-12-22-runtime-from-a-profile.md@0632d59` |
 | Alif DevKit, HP core (section 25) | Tail calls | -6.5% (by program -13.0 to -1.4, by layout -6.5 to -6.5); held-out group -5.2% | The same record |
 | POSIX hosts | None | On the one host measured the mean falls by 1.8% under switch and rises by 4.9% under tail calls, and single programs lose up to 9% and 39% | The same record |
 | Every other | None | Not measured | |

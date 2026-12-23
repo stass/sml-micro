@@ -6,5 +6,5 @@ item(id: :unseen_steps_lose_under_a_profile, title: "A step that the tuning prog
     """).
   tag(name: :hypothesis).
   idea(name: :unseen_family_loses, claim: "A program whose family of steps the profile never ran loses what the others gain",
-       verdict: :confirmed, evidence: "records:research/2026-12-22-fuel-on-the-nrf54l15.md@baa7ccf: twenty-four +11.1% under a profile without floating point; records:measurements/2026-12-22-runtime-from-a-profile.md has the families under the profile that ships: nRF54L15 -15.3 to +13.0, the worst words; Alif DevKit -11.6 to +0.4, the worst parsed_frames").
+       verdict: :confirmed, evidence: "records:research/2026-12-22-fuel-on-the-nrf54l15.md@baa7ccf: twenty-four +11.1% under a profile without floating point; records:measurements/2026-12-22-runtime-from-a-profile.md@0632d59 has the families under the profile that ships: nRF54L15 -15.3 to +13.0, the worst words; Alif DevKit -11.6 to +0.4, the worst parsed_frames").
 }

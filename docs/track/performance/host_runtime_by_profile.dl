@@ -5,5 +5,5 @@ item(id: :host_runtime_by_profile, title: "A profile for the runtime on a host",
     """).
   tag(name: :hypothesis).
   idea(name: :host_by_profile, claim: "Laid out by a profile the host runtime takes 1% or more fewer cycles in the mean and no program loses",
-       verdict: :refuted, evidence: "records:measurements/2026-12-22-runtime-from-a-profile.md: on one x86-64 Mac -1.8% under switch with programs from -12 to +9, and +4.9% under tail calls with programs from -10 to +39").
+       verdict: :refuted, evidence: "records:measurements/2026-12-22-runtime-from-a-profile.md@0632d59: on one x86-64 Mac -1.8% under switch with programs from -12 to +9, and +4.9% under tail calls with programs from -10 to +39").
 }
