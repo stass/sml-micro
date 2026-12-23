@@ -377,13 +377,13 @@ computation; these combine several operations of the language and its Basis.
 | recursive | SunSpider `controlflow-recursive` [P8] | BSD-3-Clause | Integer calls: Ackermann's function, Fibonacci numbers, Tak | ported | Written from the JavaScript |
 | partial-sums | SunSpider `math-partial-sums` [P8] | BSD-3-Clause | Doubles, `sin`, `cos`, `pow` | ported | Written from the JavaScript |
 | fasta | SunSpider `string-fasta` [P8] | BSD-3-Clause | Substrings, texts of characters drawn from a table of frequencies | ported | Written from the JavaScript |
-| cube | Ours, from the algorithms: rotation matrices and Bresenham's lines. SunSpider's `3d-cube` [P8] does this work, but states no license | BSD-2-Clause | Doubles in 4 by 4 matrices, `sin`, `cos`, lines into a grid | ready | Written with the SMLMicro program |
-| astar | Ours, from Hart, Nilsson and Raphael's algorithm (1968). Kraken's `ai-astar` [P9] does this work, but states no license | BSD-2-Clause | A grid of nodes, records with mutable fields, an open list | ready | Written with the SMLMicro program |
-| hash-table | Ours | BSD-2-Clause | A growing table with integer keys and with text keys: insert, look up, delete | ready | Written with the SMLMicro program |
-| text-build | Ours | BSD-2-Clause | A long text built from pieces | ready | Written with the SMLMicro program |
-| number-text | Ours | BSD-2-Clause | Integers and doubles to text and back | ready | Written with the SMLMicro program |
-| sensor-filter | Ours | BSD-2-Clause | Running median and moving average over integer samples | ready | Written with the SMLMicro program |
-| bytecode | Ours | BSD-2-Clause | A loop that dispatches on the instructions of a small stack machine in an array | ready | Written with the SMLMicro program |
+| cube | Ours, from the algorithms: rotation matrices and Bresenham's lines. SunSpider's `3d-cube` [P8] does this work, but states no license | BSD-2-Clause | Doubles in 4 by 4 matrices, `sin`, `cos`, lines into a grid | ported | Written with the SMLMicro program |
+| astar | Ours, from Hart, Nilsson and Raphael's algorithm (1968). Kraken's `ai-astar` [P9] does this work, but states no license | BSD-2-Clause | A grid of nodes, records with mutable fields, an open list | ported | Written with the SMLMicro program |
+| hash-table | Ours | BSD-2-Clause | A growing table with integer keys and with text keys: insert, look up, delete | ported | Written with the SMLMicro program |
+| text-build | Ours | BSD-2-Clause | A long text built from pieces | ported | Written with the SMLMicro program |
+| number-text | Ours | BSD-2-Clause | Integers and doubles to text and back | ported | Written with the SMLMicro program |
+| sensor-filter | Ours | BSD-2-Clause | Running median and moving average over integer samples | ported | Written with the SMLMicro program |
+| bytecode | Ours | BSD-2-Clause | A loop that dispatches on the instructions of a small stack machine in an array | ported | Written with the SMLMicro program |
 
 ## Porting rules
 
@@ -438,6 +438,7 @@ None of them is a request for new language work.
   ids or write the equality out.
 - Texts: Boyer's function symbols are numbers, and Crypto's hexadecimal text
   and ui's labels are vectors and lists, written without `String`.
+- No reading of a real number from text: number-text has its own reader.
 - No square root: nbody, spectral-norm, CD and RayTrace wait for it.
 - No mutable global state: AWFY's shared constants become top-level
   constants or are passed along.

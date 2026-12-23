@@ -6,6 +6,7 @@ item(id: :float_square_root_name, title: "Square root is a float step of design 
     `atan2`, `exp`, `ln` and `pow`, where SML's MATH names `sqrt`. M4.11c binds none. Fix:
     design 4 adds `Math.sqrt` (SML's name) for `real` and `f32`, bound to a primitive with its
     own step, when `Math` is built. Then the FSQRT and FSQRT64 vectors join the float programs
-    of the differential test (compiler/test/float_programs.ml, left_out).
+    of the differential test (compiler/test/float_programs.ml, left_out). Four programs of the
+    benchmark set wait for the name: NBody, spectral-norm, CD and RayTrace (bench/README.md).
     """).
 }

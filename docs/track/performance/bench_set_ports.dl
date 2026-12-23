@@ -1,14 +1,15 @@
 item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", severity: :medium) {
   serves(criterion: "release targets hold").
   body(text: """
-    Design section 16 ("Benchmark set") and bench/README.md (the list) fix six tiers: Are We
+    Design section 16 ("Benchmark set") and bench/README.md (the list) fix seven tiers: Are We
     Fast Yet; binary-trees and Splay; SML/NJ and MLton programs; Octane application workloads and
     a ui workload of our own; SMLMicro workloads (the protocol table, processes, wire formats);
-    kernels, small programs of one computation each.
+    kernels, small programs of one computation each; common kinds of work (tables with keys,
+    text, search, small interpreters, running filters).
     Each member lands in bench/<name>/ as an SMLMicro program, a C version and an ORIGIN.md, once
     the milestone of its status column brings the features it needs. Each member's group,
     tuning or held-out, is already drawn there; a port keeps it. Sources were read on
-    16 December 2026, those of the kernels on 23 December; archives, hashes and reading notes are in
+    16 December 2026, those of the last two tiers on 23 December; archives, hashes and reading notes are in
     /Volumes/Optaine/smlmicro-refs/benchmarks/NOTES.md (design appendix C, P1 to P10, holds the
     pins and hashes).
     Open decision, technical (consult, not the owner): the C baseline of pingpong, cml-sieve, ring
@@ -29,11 +30,12 @@ item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", se
     Mandelbrot, DeltaBlue, Havlak, Boyer, Crypto, NavierStokes, and six of our own: charger,
     control-loop, ethernet-udp, frame-decoder, md5, ui; of the kernels, sha1 and math-cordic from
     SunSpider, and sha256, crc32, base64, aes, dft, fft, gaussian-blur, oscillator, dot-product,
-    fir and nsieve-bits of our own. Every program whose needs the compiler meets is
+    fir and nsieve-bits of our own; of the common kinds of work, recursive, partial-sums and
+    fasta from SunSpider, and astar, bytecode, cube, hash-table, number-text, sensor-filter and
+    text-build of our own; and Json. Every program whose needs the compiler meets is
     ported. resource-server, the processes' tuning family, is ours to write when processes
     exist (bench/README.md, "Tuning and held-out programs"). CBOR and
-    inflate need only bit syntax, which compiles, and are ready to be written. Json waits for
-    byte access in the Basis structure Bytes; NBody, spectral-norm, CD and RayTrace for a square root
+    inflate need only bit syntax, which compiles, and are ready to be written. NBody, spectral-norm, CD and RayTrace for a square root
     (float_square_root_name); pingpong, cml-sieve, ring and resource-server for processes.
     make check C=bench-programs reruns every port on the evaluator, the VM and native C (Tak
     at smaller arguments of the same value) and compares the check values. A port's smallest
