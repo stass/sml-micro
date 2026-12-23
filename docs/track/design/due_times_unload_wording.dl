@@ -8,4 +8,5 @@ item(id: :due_times_unload_wording, title: "Design 12 Due times speaks of an unl
     engine's life. Closed by rewording the sentence: the entries are reserved with the slots at
     admission and leave the order only with the engine, or by the step that removes them.
     """).
+  closed(as: :done, note: "Design 12 says that the entries are reserved with the app's slots and leave with the engine.").
 }

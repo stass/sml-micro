@@ -80,7 +80,7 @@ NoW     == -1          \* no worker
 NEVER   == -1          \* no time
 
 StepEffects == {"more", "yield", "wait", "end", "halt", "open", "close",
-                "spawn", "send"}
+                "spawn", "send", "withdraw"}
 
 Faults == {"none", "keep_fragment", "overdraw", "grant_fits", "turn_first",
            "hidden_cutoff", "halt_lazy", "alarm_at_handout", "ack_at_entry",
@@ -91,7 +91,7 @@ Faults == {"none", "keep_fragment", "overdraw", "grant_fits", "turn_first",
            "arm_due", "step_wide", "stop_ends_turn",
            "pcur_stuck", "scur_stuck", "remove_lazy", "expire_lazy",
            "zero_duration", "keep_stop", "poll_once", "credit_by_left",
-           "entry_acts"}
+           "entry_acts", "withdraw_kept"}
 
 Min(x, y) == IF x < y THEN x ELSE y
 Max(x, y) == IF x < y THEN y ELSE x
@@ -618,7 +618,7 @@ StepUnit ==
               /\ \E v \in LiveUnits(p, marks[p]) : pend' = [pend EXCEPT ![p] = v]
               /\ callSt' = IF u.e = "yield" THEN "yield" ELSE "go"
               /\ UNCHANGED <<st, marks, inset, srel, mq, halted, hvisit,
-                             arel, alive, clockPast>>
+                             arel, alive, clockPast, sadm>>
          [] u.e = "send" ->
               \* A message to a waiting process makes it ready, or to none.
               /\ \E q \in {x \in Procs : st[x] = "wait"} \cup {0} :
@@ -630,6 +630,22 @@ StepUnit ==
                        /\ st' = IF q = 0 THEN st ELSE [st EXCEPT ![q] = "live"]
               /\ callSt' = "go"
               /\ UNCHANGED <<marks, inset, srel, mq, halted, hvisit, arel,
+                             alive, clockPast, sadm>>
+         [] u.e = "withdraw" ->
+              \* A step takes a due entry out of a source, the source of
+              \* timers', or finds none: a source left with none is no longer
+              \* ready.
+              /\ \E s \in {x \in Srcs : sadm[x] > 0} \cup {0} :
+                   \E v \in LiveUnits(p, marks[p]) :
+                     /\ sadm' = [x \in Srcs |-> IF x = s THEN sadm[x] - 1
+                                               ELSE sadm[x]]
+                     /\ pend' = [w \in Workers |->
+                          IF w = p THEN v
+                          ELSE IF w \in Srcs /\ w = s /\ sadm[w] = 1
+                                  /\ Fault # "withdraw_kept" THEN NoUnit
+                          ELSE pend[w]]
+              /\ callSt' = "go"
+              /\ UNCHANGED <<st, marks, inset, srel, mq, halted, hvisit, arel,
                              alive, clockPast>>
          [] u.e = "spawn" ->
               \* A spawn into a free slot of the app, or NoSlot.  The new
@@ -646,13 +662,13 @@ StepUnit ==
                        /\ st' = IF q = 0 THEN st ELSE [st EXCEPT ![q] = "start"]
               /\ callSt' = "go"
               /\ UNCHANGED <<marks, inset, srel, mq, halted, hvisit, arel,
-                             alive, clockPast>>
+                             alive, clockPast, sadm>>
          [] u.e = "wait" ->
               /\ st'   = [st EXCEPT ![p] = "wait"]
               /\ pend' = [pend EXCEPT ![p] = NoUnit]
               /\ callSt' = "stop"
               /\ UNCHANGED <<marks, inset, srel, mq, halted, hvisit, arel,
-                             alive, clockPast>>
+                             alive, clockPast, sadm>>
          [] u.e \in {"end", "halt"} ->
               \* The process ends by its own step: detached, its slot ready
               \* with its cleanup pending, in the mandatory queue once if it
@@ -667,7 +683,7 @@ StepUnit ==
                            THEN [hvisit EXCEPT ![a] = AppProcs(a) \ {p}]
                            ELSE hvisit
               /\ callSt' = "stop"
-              /\ UNCHANGED <<marks, inset, srel, arel, alive, clockPast>>
+              /\ UNCHANGED <<marks, inset, srel, arel, alive, clockPast, sadm>>
          [] u.e = "open" ->
               \* A scope opens with a deadline of the engine's clock value
               \* plus its duration; the step arms the alarm.
@@ -678,7 +694,7 @@ StepUnit ==
               /\ inset' = [inset EXCEPT ![p] = TRUE]
               /\ \E v \in LiveUnits(p, 1) : pend' = [pend EXCEPT ![p] = v]
               /\ callSt' = "go"
-              /\ UNCHANGED <<st, mq, halted, hvisit, clockPast>>
+              /\ UNCHANGED <<st, mq, halted, hvisit, clockPast, sadm>>
          [] u.e = "close" ->
               /\ marks' = [marks EXCEPT ![p] = 0]
               /\ inset' = [inset EXCEPT ![p] = FALSE]
@@ -687,9 +703,9 @@ StepUnit ==
               /\ ArmAfter([inset EXCEPT ![p] = FALSE], [srel EXCEPT ![p] = 0])
               /\ \E v \in LiveUnits(p, 0) : pend' = [pend EXCEPT ![p] = v]
               /\ callSt' = "go"
-              /\ UNCHANGED <<st, mq, halted, hvisit>>
+              /\ UNCHANGED <<st, mq, halted, hvisit, sadm>>
     /\ UNCHANGED <<running, pc, grant, callW, def, alw, salw, rstart, scur,
-                   sadm, spub, lag, prel, rrel, stop, hostV, lastPoll, stopAt,
+                   spub, lag, prel, rrel, stop, hostV, lastPoll, stopAt,
                    oppEntry, oppPend, lastSrc>>
 
 \* A unit of the cleanup of an ended process, or of the clearing that starts a
@@ -1193,6 +1209,9 @@ CursorPastLast ==
 \* "Within one period an app can spend its cap plus the rest of one turn
 \* dispatched before it, and over all apps and sources that addition is at
 \* most Q."
+\* A source is ready exactly while it holds work, whoever took the work.
+SourceHasWork == \A s \in Srcs : Ready(s) <=> sadm[s] > 0
+
 PeriodCap ==
     /\ \A a \in Apps : Cap[a] > 0 => pspent[a] <= Cap[a]
     /\ SvcCap > 0 => pspent[0] <= SvcCap
@@ -1439,6 +1458,11 @@ SrCap   == <<0>>
 SrCosts == <<{2}>>
 SrEff   == <<{"more", "yield"}>>
 SrInit  == <<"live">>
+
+\* Sched_withdraw.cfg: the process of Sched_sources, some of whose steps
+\* take a due entry from a source, as a step that takes a message does with
+\* its deadline.
+WdEff   == <<{"more", "yield", "wait", "withdraw"}>>
 
 \* Sched_grants.cfg, with the design's constants: one app
 \* with a cap of 16 whose step costs 16, one source whose tranche costs 1,

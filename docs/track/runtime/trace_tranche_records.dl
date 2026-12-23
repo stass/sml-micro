@@ -1,13 +1,11 @@
-item(id: :trace_tranche_records, title: "The scheduler reports no tranche decision, so no tranche record is written", severity: :low) {
+item(id: :trace_tranche_records, title: "Tranche records of mandatory work and of the queues are not written, nor service identifiers bounded", severity: :low) {
   tag(name: :spec).
   body(text: """
-    smlm_sched_decision_t (runtime/src/scheduler.h) covers round, dispatch, pass, turn_end and
-    verdict. The engine makes no mandatory work and has no service source (engine.c's file
-    comment), so no tranche decision exists to record yet. When mandatory work (scopes,
-    halts, mark removal) or a service source lands, its tranche's kind, source, account, cost
-    and subject must be reported as a decision and written as spec/trace's tranche record;
-    engine.c's decided() traps on a worker that is not a process slot until then. The same
-    change settles how a service turn's owner and worker are written in dispatch and pass,
-    which spec/trace does not state (spec/trace README, Findings 16).
+    The engine writes a tranche record for each unit of its source of timers, and names a service
+    turn in dispatch and pass by the count of app slots and the source. Mandatory work (scopes,
+    halts, mark removal) and the sources of the queues do not exist yet: when each lands, its
+    tranches must be written with their kind, source, account, cost and subject. spec/trace bounds
+    no identifier of an owner, a worker, a source or a subject (spec/trace README, Findings 16).
+    The replay of a trace that holds a service turn is untested until a step arms a timer entry.
     """).
 }

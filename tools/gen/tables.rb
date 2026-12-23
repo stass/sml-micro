@@ -245,7 +245,7 @@ module Gen
       layouts: false
     ),
     Source.new(
-      spec: :sched, path: "spec/sched/sched.dl", uses: [], section: "collector",
+      spec: :sched, path: "spec/sched/sched.dl", uses: [], section: "figures",
       languages: %w[c],
       constants: :constant,
       enums: [EnumSource.new(relation: :collector_step, name: :phase)],

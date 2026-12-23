@@ -53,10 +53,10 @@ A record is a header followed by its payload, with no padding. Every field of a 
 | `period` | Output | The period entered |
 | `round` | Output | The round's first position |
 | `verdict` | Output | App; retired, asleep, or without a ready process. Written exactly when the settling of an app's books leaves the app no longer eligible; an app that stays eligible has no verdict. |
-| `dispatch` | Output | Owner; worker; credit |
+| `dispatch` | Output | Owner: the app slot, or for a service turn the number after the last app slot; worker: the process slot, or the source; credit |
 | `pass` | Output | Worker |
 | `turn_end` | Output | Cause: credit, yield or no worker; the credit returned |
-| `tranche` | Output | Kind: expiry, halt or mark removal for mandatory work, or ordinary; source; account; cost; the subject, which the kind names: the scope of an expiry, the app of a halt, the process of a mark removal, the record or timer registration of ordinary work |
+| `tranche` | Output | Kind: expiry, halt or mark removal for mandatory work, or ordinary; source; account; cost; the subject, which the kind names: the scope of an expiry, the app of a halt, the process of a mark removal, the record of a queue's ordinary work, or the position of a timer entry in its app (section 11) |
 | `left_out` | Output | App; the code, rule and place of the refusal that left an optional app out. Inside a `load`, one for each app left out, in the order of loading. |
 | A process event (below) | Output | One kind for each form of event, with a layout that the gate defining the operation states |
 | `overflow` | End | None. The last record of a trace whose storage filled. |

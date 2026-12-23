@@ -11,9 +11,9 @@
 #
 # Lines of the form "# @section name" and "# @end name" delimit the rules a
 # broken variant (variant_*.dl) replaces; a section may lie inside another.
-# See README.md, "Broken variants". The section `collector` holds every
-# fact and rule of the collector's figures and checks alone, without a
-# configuration.
+# See README.md, "Broken variants". The section `figures` holds the
+# prices of the collector's steps and of the timers' tranche, which the runtime
+# reads, without a configuration.
 
 # ---------------------------------------------------------------------------
 # The names the model uses. Each is a closed domain: a rule, a constraint or
@@ -1047,7 +1047,7 @@ forbid config_halting if halting(slots: s), s < 1.
 # These are the cost profile's figures, the same in every case.
 # ---------------------------------------------------------------------------
 
-# @section collector
+# @section figures
 # The phases of a collection, in order.
 relation collector_phase(id: symbol).
 collector_phase(id: :mark).
@@ -1078,10 +1078,18 @@ collector_step(phase: :slide, units: 8, fuel: 16).
 constant(name: :move_chunk, value: 8).
 constant(name: :payload_stretch, value: 32).
 # @end collector_figures
-# @end collector
+
+# "The tranche has one price, which spec/sched states, whatever it serves": it
+# takes the earliest due entry out of the order or puts it at its next due
+# time, and wakes the process or fires the registration it was set for.
+# @section timer_figures
+constant(name: :timer_tranche, value: 4).
+# @end timer_figures
+# @end figures
 
 # A unit costs 1 to MAXSTEP, and a collector step is a unit of its slot.
 forbid config_collector_step if collector_step(fuel: f), maxstep(fuel: m), f > m.
+forbid config_timer_tranche if constant(name: :timer_tranche, value: f), maxstep(fuel: m), f > m.
 
 # ---------------------------------------------------------------------------
 # Worked examples: the values a case expects are reached, and no others.

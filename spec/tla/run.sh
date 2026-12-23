@@ -276,6 +276,7 @@ Sched                 Sched_broken_alarm_at_handout.cfg    VIOLATION:AlarmEarlie
 Sched                 Sched_broken_zero_duration.cfg       VIOLATION:HandOutStraight                  plain  always
 Sched                 Sched_slots.cfg                      PASS                                       plain  always
 Sched                 Sched_sources.cfg                    PASS                                       plain  always
+Sched                 Sched_withdraw.cfg                   PASS                                       plain  always
 Sched                 Sched_broken_need_shortfall.cfg      VIOLATION:NeedExact                        plain  always
 Sched                 Sched_broken_wake_no_period.cfg      VIOLATION:WakeAhead                        plain  always
 Sched                 Sched_broken_mand_credit.cfg         VIOLATION:EveryUnitPaid                    plain  always
@@ -296,6 +297,7 @@ Sched                 Sched_broken_remove_lazy.cfg         LIVENESS:LiveMarksRem
 Sched                 Sched_broken_expire_lazy.cfg         LIVENESS:LiveExpiryReclaimed               plain  always
 Sched                 Sched_broken_slot_passed_over.cfg    LIVENESS:LiveAppProgress                   plain  always
 Sched                 Sched_broken_scur_stuck.cfg          LIVENESS:LiveSourceProgress                plain  always
+Sched                 Sched_broken_withdraw_kept.cfg       VIOLATION:SourceHasWork                    plain  always
 Sched                 Sched_broken_keep_stop.cfg           VIOLATION:StopAnswers                      plain  always
 Sched                 Sched_broken_poll_once.cfg           VIOLATION:StopWithinPoll                   plain  always
 Sched                 Sched_churn.cfg                      PASS                                       plain  deep

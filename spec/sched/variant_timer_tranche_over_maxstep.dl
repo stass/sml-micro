@@ -1,0 +1,4 @@
+# @replaces timer_figures
+# The timers' tranche priced at 17, more than MAXSTEP: a service turn is
+# dispatched whose credit may not hold it.
+constant(name: :timer_tranche, value: 17).

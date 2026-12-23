@@ -199,7 +199,7 @@ fair. Each liveness property is stated as `assumptions => property`.
 **Properties.** Each names the design rule it checks in a comment beside it.
 State invariants: `Conservation`, `NoOverdraw`, `WindowExact`, `HandOutStraight`,
 `StopWithinPoll`, `PollDistance`, `AlarmEarliest`, `AlarmArmed`, `CursorPastLast`,
-`PeriodCap`. Action properties, evaluated on every step by `StepOK` and
+`PeriodCap`, `SourceHasWork`. Action properties, evaluated on every step by `StepOK` and
 recorded in the ghost `bad`: `EveryUnitPaid`, `MandatoryFirst`,
 `MandatoryAnswers`, `HaltedNeverRuns`, `ExpiredHolderNeverRuns`,
 `TurnEndCause`, `PollsApart`, `FragmentBound`, `NeedExact`,
@@ -301,6 +301,7 @@ grants configurations.
 | `Sched_progress.cfg` (deep) | The liveness properties: a busy capped app beside a scope holder, one source |
 | `Sched_slots.cfg` | `AppProgress` per worker: one app whose two slots are both busy |
 | `Sched_sources.cfg` | `SourceProgress` with two sources whose producers may keep publishing, beside a busy process |
+| `Sched_withdraw.cfg` | `SourceHasWork` with a process that waits and whose steps may take a due entry out of a source, as a step that takes a message does with its deadline |
 | `Sched_churn_small.cfg` | The gate's share of the churn cases: `Sched_churn_mark`'s constants, every invariant, no liveness property |
 | `Sched_churn.cfg` (deep) | G6's churn case: a parent that spawns a child that returns at once, again and again, each life paying its clearing and cleanup in its app's turns, beside a busy app: `AppProgress` of the busy app, every invariant |
 | `Sched_churn_mark.cfg` (deep) | The same with a child that opens a scope before it returns: one mark a life, removed by mandatory work (`MandatoryAnswers`, `MarksRemoved`, `ExpiryReclaimed`) |

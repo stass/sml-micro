@@ -226,8 +226,8 @@ layout(name: :verdict) {
   field(index: 1, name: :verdict, type: :u32, meaning: "Why the app is no longer eligible.").
 }
 layout(name: :dispatch) {
-  field(index: 0, name: :owner, type: :u32, meaning: "The owner of the turn.").
-  field(index: 1, name: :worker, type: :u32, meaning: "The worker.").
+  field(index: 0, name: :owner, type: :u32, meaning: "The app slot, or for a service turn the count of app slots.").
+  field(index: 1, name: :worker, type: :u32, meaning: "The process slot, or for a service turn the source.").
   field(index: 2, name: :credit, type: :u32, meaning: "The credit.").
 }
 layout(name: :pass) {
@@ -242,7 +242,7 @@ layout(name: :tranche) {
   field(index: 1, name: :source, type: :u32, meaning: "The source.").
   field(index: 2, name: :account, type: :u32, meaning: "The account charged.").
   field(index: 3, name: :cost, type: :u32, meaning: "The cost.").
-  field(index: 4, name: :subject, type: :u32, meaning: "What the kind names: the scope, the app, the process, or the record or timer registration.").
+  field(index: 4, name: :subject, type: :u32, meaning: "What the kind names: the scope, the app, the process, the record or the timer entry.").
 }
 # 17: left_out is the refusal that left an optional app out, the value
 # result carries for a refused load: the code, the entry's number, the
