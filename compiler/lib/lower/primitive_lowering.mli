@@ -106,6 +106,9 @@ type form =
   | Bytes_seal_in
       (** the seal of a build in the innermost region, the one its region
           argument names *)
+  | Not_offered of string
+      (** a primitive, by the Basis's name for it, that no image has a
+          computation for yet *)
   | Body of string
       (** no computation: the Basis function of this name, the
           primitive's body, which Write_back puts in place of every use

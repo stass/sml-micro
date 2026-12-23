@@ -30,6 +30,7 @@
 
 type reason =
   | Constant_too_large
+  | Messages of string
   | Ref_pattern
   | Function_constant
   | Placement_without_object of { constructor : string; datatype : string }
@@ -49,6 +50,11 @@ let describe_error error =
         "the top-level values used up to this one hold more than %d \
          constants, more than a program's top-level values may hold"
         max_constant_nodes
+  | Messages operation ->
+      Printf.sprintf
+        "messages between processes are not offered yet: this program is \
+         checked up to its use of `%s`, and no image is made of it"
+        operation
   | Ref_pattern -> "a ref pattern is not compiled yet"
   | Function_constant ->
       "this top-level value holds a function that 0.1 cannot write as a \
@@ -407,7 +413,7 @@ let is_bool (con : Constructor.t) =
   | Builtin Bool -> true
   | Builtin
       ( Integer _ | Float _ | Char | String | List | Option | Result | Ref
-      | Array | Vector | Bytes | Bits )
+      | Array | Vector | Bytes | Bits | Pid )
   | Declared _ ->
       false
 
@@ -788,7 +794,7 @@ let view_type (pat : Typed_tree.pat) : Core_ir.view_type =
         tycon =
           Builtin
             ( Float _ | Bool | List | Option | Result | Ref | Array | Vector
-            | Char | Integer _ )
+            | Char | Integer _ | Pid )
           | Datatype _ | Abstract _;
         args = _;
       }
@@ -1760,6 +1766,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
         length
   | Freeze, [ array ] -> define cx builder name exp.span result (Freeze array)
   | Same_leaves, _ -> found
+  | Not_offered operation, _ -> refuse (Messages operation) exp.span
   | View_length view, [ _; _; length ] -> [ element_count cx builder exp.span view length ]
   | View_read { view; into }, [ owner; offset; length; index ] ->
       let width = (Types.integer_form into).bits in

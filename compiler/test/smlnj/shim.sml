@@ -193,6 +193,9 @@ structure Shim = struct
      value stands as `()`. *)
   fun bitsOnly _ = raise Fail "a primitive of bits values applied"
 
+  (* The operations on processes, which SML lacks, as the ones before. *)
+  fun processOnly _ = raise Fail "a primitive of processes applied"
+
   (* binary64 through its big-endian bytes. *)
   fun f64ToBits r =
     Word8Vector.foldl

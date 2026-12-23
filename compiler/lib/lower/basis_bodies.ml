@@ -87,7 +87,8 @@ let resolve basis =
       | New_zeroed_array_in
       | Freeze | Same_leaves | View_length _ | View_read _ | View_slice _ | Bit_read
       | Append_views | Bytes_limit
-      | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _ | Bytes_seal | Bytes_seal_in ->
+      | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _ | Bytes_seal | Bytes_seal_in
+      | Not_offered _ ->
           None)
     (List.map (fun named : Primitive.t -> Named named) Primitive.all
     @ Primitive.text_comparisons)

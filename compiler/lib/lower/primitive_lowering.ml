@@ -45,6 +45,7 @@ type form =
   | Bytes_put of { width : int }
   | Bytes_seal
   | Bytes_seal_in
+  | Not_offered of string
   | Body of string
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
@@ -140,6 +141,7 @@ let form : Primitive.t -> form = function
   | Named Array_zeroed -> New_zeroed_array
   | Named Array_zeroed_in -> New_zeroed_array_in
   | Named Freeze -> Freeze
+  | Named Process_send -> Not_offered "Process.send"
   | Named Bytes_limit -> Bytes_limit
   | Named Object_too_large_fault -> Fault Object_too_large
   | Named Bytes_concat -> Body "bytesConcatHeap"

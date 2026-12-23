@@ -11,6 +11,9 @@ val rule_exps :
     order. *)
 val bit_binders : Bit_pattern.field list -> (Value_var.t * Types.t) list
 
+(** The variables a pattern binds, each with its type, in pattern order. *)
+val pattern_binders : Typed_tree.pat -> (Value_var.t * Types.t) list
+
 (** The variables a bit pattern's fields pin, each with the type its field
     binds, in field order. *)
 val bit_pins : Bit_pattern.field list -> (Value_var.t * Types.t) list

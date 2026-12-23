@@ -5,7 +5,7 @@ let pick state choices =
 
 let numbers =
   [ "u8"; "i8"; "u16"; "i16"; "u32"; "int"; "u64"; "i64"; "f32"; "real";
-    "char"; "bool"; "unit" ]
+    "char"; "bool"; "unit"; "bytes Process.pid" ]
 
 (* Few types hold an object at every place, or most programs would be past
    the bound on objects. *)
@@ -14,7 +14,8 @@ let rec ty state ~earlier ~depth =
   match Random.State.int state 12 with
   | 0 -> pick state [ "bytes"; "string" ]
   | 1 -> pick state [ "u8 vector"; "char vector"; "i16 vector" ]
-  | 2 -> pick state [ "u32 vector"; "(u8 * u64) vector"; "u8 option vector" ]
+  | 2 -> pick state [ "u32 vector"; "(u8 * u64) vector"; "u8 option vector";
+        "(int Process.pid * u8) vector" ]
   | (3 | 4 | 5) when earlier <> [] -> pick state earlier
   | 6 when depth > 0 -> Printf.sprintf "%s option" (inner ())
   | 7 when depth > 0 -> Printf.sprintf "(%s * %s)" (inner ()) (inner ())

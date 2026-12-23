@@ -100,12 +100,12 @@ let runtime_value () =
   | Error message -> Alcotest.fail message
   | Ok types ->
       List.iter
-        (fun (name, ty) ->
+        (fun (part, ty) ->
           let ty = Types.record [ ("a", Types.tuple []); ("b", ty) ] in
           same_refusal
             (ty, Message_types.check types ty ~limit:64)
-            (Holds { part = Runtime_value name; place = [ Field "b" ] }))
-        [ ("region", Types.region); ("writer", Types.writer) ]
+            (Holds { part; place = [ Field "b" ] }))
+        [ (Region, Types.region); (Runtime_value "writer", Types.writer) ]
 
 let enumeration count =
   Printf.sprintf "datatype many = %s"
@@ -127,6 +127,12 @@ let accepts =
       [ 3; 0; 0; 1; 3 ];
     accepted "a sealed type, as the type it stands for" ~declarations:sealed
       "M.t" [ 2; 0; 0; 3; 3 ];
+    accepted "an address" "bits Process.pid" [ 2; 0; 0; 8; 8 ];
+    accepted "a vector of addresses" "int Process.pid vector" [ 1; 1; 16; 4; 512 ];
+    accepted "a datatype that holds its own address"
+      ~declarations:
+        "datatype request = Ask of request Process.pid * u8 | Stop"
+      "request" [ 4; 0; 0; 1; 10 ];
     accepted "a type argument no value holds"
       ~declarations:"datatype 'a tagged = Tagged of u8" "(int -> int) tagged"
       [ 1; 0; 0; 1; 1 ];
@@ -254,12 +260,34 @@ let too_wide_element () =
           words, and an element of a message takes at most 128, at the element")
         (Sendable.describe error)
 
+let region () =
+  match Message_types.of_text "fun main () = ()" with
+  | Error message -> Alcotest.fail message
+  | Ok types -> (
+      match Message_types.check types Types.region ~limit:64 with
+      | Ok _ -> Alcotest.fail "accepted"
+      | Error error ->
+          Alcotest.(check string)
+            "the diagnostic"
+            "a value of type region cannot be a message: it holds a region; \
+             send the value kept in the region, which is copied out of it"
+            (Sendable.describe error))
+
 let diagnostics =
   [
     diagnostic "the place of a function" ~declarations:deep "event"
       "a value of type event cannot be a message: it holds a function, at the \
        payload of Call, component 2, the payload of SOME, the payload of \
-       Handler, field run";
+       Handler, field run; send the data the function would be applied to or a \
+       constructor that names what to do, and let the receiver apply its own \
+       function";
+    diagnostic "a ref names what to send instead" "int ref"
+      "a value of type int ref cannot be a message: it holds a ref; send what \
+       the ref holds";
+    diagnostic "an array names what to send instead" "u8 array"
+      "a value of type u8 array cannot be a message: it holds an array; send \
+       its elements as a vector";
+    Alcotest.test_case "a region names what to send instead" `Quick region;
     diagnostic "a vector of objects names the bound" "bytes vector"
       "a value of type bytes vector cannot be a message: it holds a vector \
        whose element is an object, so its objects grow in number with its \

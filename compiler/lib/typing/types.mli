@@ -68,6 +68,7 @@ type builtin =
   | Vector
   | Bytes  (** a run of whole bytes *)
   | Bits  (** a run of bits of any length *)
+  | Pid  (** the address of a process, by the type of its messages *)
 
 (** A datatype a program declares.  Each declaration makes a new one,
     different from every other, whatever its name, and it carries its
@@ -113,6 +114,10 @@ type view =
 (** The view typing reads: an abstract type is [Constructed] with its own
     [Abstract] constructor, never its representation. *)
 val view : t -> view
+
+(** [open_seal t] is the representation of [t] where an abstract type seals it,
+    which another, declared before, may seal in turn. *)
+val open_seal : t -> t option
 
 (** [t] as the program builds it: while [t] is an abstract type, its
     representation at its arguments.  It reads a representation with
@@ -237,6 +242,14 @@ val parse_reason_name : parse_reason -> string
 val parse_failure_datatype : datatype
 
 val parse_failure : t
+
+(** [send_error_datatype]: [sendError], why a message was not sent: [Full],
+    [Closed] and [TooLarge] in that order; [send_error] is its type. *)
+val send_error_datatype : datatype
+
+val send_error : t
+
+val is_send_error : t -> bool
 
 (** [is_parse_failure t]: [t] is [parse_failure], also behind an abstract
     type. *)

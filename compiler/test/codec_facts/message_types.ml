@@ -52,6 +52,7 @@ let of_text ?(path = "message.sml") text =
         }
   | [] | _ :: _ :: _ -> failwith "a program entered at main has one entry"
 
+let settled t = t.settled
 let names t = List.map fst t.functions
 let ty t name = List.assoc_opt name t.functions
 let layout t = Mono.layout t.settled

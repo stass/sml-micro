@@ -665,6 +665,7 @@ let at_build_time : Primitive.t -> build_time = function
       | Bytes_from_list | Bytes_from_chars | Bytes_from_words
       | Bytes_copy_heap | Bytes_copy_in ) ->
       Runs
+  | Named Process_send -> State "sending a message"
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
   | Named
@@ -896,6 +897,8 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   | Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in | Bytes_copy
   | Bytes_put_u8 | Bytes_put_char | Bytes_put_last _ | Bytes_seal | Bytes_seal_in ->
       Internal_error.at span "Eval: a body-only primitive past primitive_result"
+  | Process_send ->
+      Internal_error.at span "Eval: a send to a process, which no value names"
   | Bytes_limit -> Integer (Exact.of_int (Core_ir.string_bits_max / 8))
   | Bytes_concat -> concatenated_bytes run span Global arg
   | Bytes_concat_in ->

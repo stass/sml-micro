@@ -20,7 +20,7 @@ let integer_type span ty =
       match builtin with
       | Integer integer -> integer
       | Float _ | Bool | Char | String | List | Option | Result | Ref | Array
-      | Vector | Bytes | Bits ->
+      | Vector | Bytes | Bits | Pid ->
           Internal_error.at span "an integer literal not of an integer type")
   | Constructed { tycon = Datatype _ | Abstract _; _ }
   | Variable _ | Function _ | Tuple _ | Record _ ->
@@ -32,7 +32,7 @@ let float_format span ty =
       match builtin with
       | Float format -> format
       | Integer _ | Bool | Char | String | List | Option | Result | Ref | Array
-      | Vector | Bytes | Bits ->
+      | Vector | Bytes | Bits | Pid ->
           Internal_error.at span "a float literal not of a float type")
   | Constructed { tycon = Datatype _ | Abstract _; _ }
   | Variable _ | Function _ | Tuple _ | Record _ ->

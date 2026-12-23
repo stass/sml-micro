@@ -103,6 +103,7 @@ type builtin =
   | Vector
   | Bytes
   | Bits
+  | Pid
 
 type declared_constructor = { constructor_name : string; has_argument : bool }
 
@@ -350,6 +351,7 @@ let builtin_rank = function
   | Vector -> 18
   | Bytes -> 19
   | Bits -> 20
+  | Pid -> 21
 
 (* A builtin by its rank, a datatype or an abstract type by its stamp,
    which the two draw from one numbering. *)
@@ -368,7 +370,7 @@ let same_tycon a b = compare_tycon a b = 0
 
 let arity = function
   | Builtin (Integer _ | Float _ | Bool | Char | String | Bytes | Bits) -> 0
-  | Builtin (List | Option | Ref | Array | Vector) -> 1
+  | Builtin (List | Option | Ref | Array | Vector | Pid) -> 1
   | Builtin Result -> 2
   | Datatype datatype -> datatype.datatype_arity
   | Abstract abstract -> List.length abstract.representation.quantified
@@ -398,6 +400,7 @@ let tycon_name = function
   | Builtin Vector -> "vector"
   | Builtin Bytes -> "bytes"
   | Builtin Bits -> "bits"
+  | Builtin Pid -> "pid"
   | Datatype datatype -> datatype.name
   | Abstract abstract -> Qualified_name.spelled abstract.abstract_name
 
@@ -584,20 +587,25 @@ let rec substitute replacement_of t =
 (* An abstract type is declared after its representation, so the chain
    of representations [reveal] follows ends.  A representation without
    parameters is its body itself, which no walk needs to read. *)
-let rec reveal t =
+let open_seal t =
   match resolve t with
   | Con
       { tycon = Abstract { representation = { quantified = []; body }; _ }; _ }
     ->
-      reveal body
+      Some body
   | Con { tycon = Abstract { representation; _ }; args } ->
-      reveal
+      Some
         (substitute
            (List.combine representation.quantified args)
            representation.body)
   | Var _ | Con { tycon = Builtin _ | Datatype _; _ } | Arrow _ | Product _
   | Fields _ ->
-      t
+      None
+
+let rec reveal t =
+  match open_seal t with
+  | Some representation -> reveal representation
+  | None -> t
 
 let revealed_view t = view (reveal t)
 
@@ -724,6 +732,23 @@ let parse_failure_datatype =
 let parse_failure =
   Con { tycon = Datatype parse_failure_datatype; args = [] }
 
+(* Why a message was not sent. *)
+let send_error_datatype =
+  {
+    stamp = -5;
+    name = "sendError";
+    datatype_arity = 0;
+    constructors =
+      [|
+        { constructor_name = "Full"; has_argument = false };
+        { constructor_name = "Closed"; has_argument = false };
+        { constructor_name = "TooLarge"; has_argument = false };
+      |];
+    enum = true;
+  }
+
+let send_error = Con { tycon = Datatype send_error_datatype; args = [] }
+
 (* [t] is the datatype [datatype], one the compiler makes. *)
 let is_made datatype t =
   match resolve t with
@@ -737,6 +762,8 @@ let is_region = is_made region_datatype
 let is_output t =
   let t = reveal t in
   is_made writer_datatype t || is_made build_error_datatype t
+
+let is_send_error t = is_made send_error_datatype (reveal t)
 
 let is_parse_failure t = is_made parse_failure_datatype (reveal t)
 
@@ -980,7 +1007,7 @@ let builtin_family = function
   | Bool -> Some Enumerated
   | String -> Some Textual
   | Bytes | Bits -> Some Binary
-  | List | Option | Result | Ref | Array | Vector -> None
+  | List | Option | Result | Ref | Array | Vector | Pid -> None
 
 (* The family of a type that is no variable, if any overload admits it. *)
 let family_of t =
@@ -1699,7 +1726,8 @@ let rec borrows cx depth t =
   visit cx depth;
   match resolve t with
   | Var _ | Arrow _ | Con { tycon = Abstract _; _ } -> true
-  | Con { tycon = Builtin (Integer _ | Float _ | Bool | Char); _ } -> false
+  | Con { tycon = Builtin (Integer _ | Float _ | Bool | Char | Pid); _ } ->
+      false
   | Con { tycon = Builtin (String | List | Ref | Array | Vector | Bytes | Bits); _ }
     ->
       true

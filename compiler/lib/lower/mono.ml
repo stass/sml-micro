@@ -31,6 +31,10 @@
    a function passes its parameters on to itself is not decided: it gives what
    they hold in the instance ([pass_on]), so it calls that instance.
 
+   Messages.  A variable that a message reaches (Message_variables) is part of
+   an instance's key by its type as well, so every message operation a walk
+   meets sends a type without variables ([walk_operation]).
+
    Entry: [program]; lowering then asks [leaves], [callee],
    [value_instances] and [value_used]. *)
 
@@ -88,9 +92,31 @@ let compare_arguments = List.compare (List.compare Core_type.compare)
 let leaves_text leaves =
   "[" ^ String.concat ", " (List.map Core_type.text leaves) ^ "]"
 
-(* A declaration's name with its arguments' leaves, as listings show it. *)
-let instance_text name arguments =
-  String.concat " " (name :: List.map leaves_text arguments)
+(* What a function or a value instance is made at, for one variable its
+   declaration quantifies: the variable's leaves, and its type where a message
+   reaches the variable (Message_variables), since the leaves do not say what
+   is sent. *)
+type argument = { argument_leaves : leaves; sent_as : Closed_type.t option }
+
+let compare_argument a b =
+  match List.compare Core_type.compare a.argument_leaves b.argument_leaves with
+  | 0 -> Option.compare Closed_type.compare a.sent_as b.sent_as
+  | order -> order
+
+let argument_text { argument_leaves; sent_as } =
+  match sent_as with
+  | None -> leaves_text argument_leaves
+  | Some ty -> "[" ^ Closed_type.text ty ^ "]"
+
+(* A declaration's name with its arguments, each as text, as listings show
+   it. *)
+let instance_text name arguments = String.concat " " (name :: arguments)
+
+let datatype_instance_text name arguments =
+  instance_text name (List.map leaves_text arguments)
+
+let made_text name arguments =
+  instance_text name (List.map argument_text arguments)
 
 module Var_map = Map.Make (Value_var)
 
@@ -112,14 +138,14 @@ end
 module Datatype_map = Map.Make (Datatype_key)
 
 (* A function instance's key: its function, the number of the place its
-   group is declared in, the leaves of its group's variables and, for each
+   group is declared in, the arguments for its group's variables and, for each
    of its parameters that takes code, the number of the code it is given,
    or none for a value. *)
 module Function_key = struct
   type t = {
     var : Value_var.t;
     inside : int option;
-    arguments : leaves list;
+    arguments : argument list;
     codes : int option list;
   }
 
@@ -128,7 +154,7 @@ module Function_key = struct
     | 0 -> (
         match Option.compare Int.compare a.inside b.inside with
         | 0 -> (
-            match compare_arguments a.arguments b.arguments with
+            match List.compare compare_argument a.arguments b.arguments with
             | 0 -> List.compare (Option.compare Int.compare) a.codes b.codes
             | order -> order)
         | order -> order)
@@ -138,16 +164,16 @@ end
 module Function_map = Map.Make (Function_key)
 
 (* A value instance's key: the first variable its binding binds, the
-   number of the place its [val] is declared in, and the leaves of the
+   number of the place its [val] is declared in, and the arguments for the
    variables the binding generalizes. *)
 module Value_key = struct
-  type t = { first : Value_var.t; inside : int; arguments : leaves list }
+  type t = { first : Value_var.t; inside : int; arguments : argument list }
 
   let compare a b =
     match Value_var.compare a.first b.first with
     | 0 -> (
         match Int.compare a.inside b.inside with
-        | 0 -> compare_arguments a.arguments b.arguments
+        | 0 -> List.compare compare_argument a.arguments b.arguments
         | order -> order)
     | order -> order
 end
@@ -227,8 +253,13 @@ type declared = {
    variable standing for unit has no leaf but is still a node, so the
    count is at least one.  A count of a type charges a variable [nodes],
    so a function type nested at each instance of a chain is bounded by
-   its structure, not by its one leaf. *)
-type assigned = { leaves : leaves; nodes : int }
+   its structure, not by its one leaf.  A variable that a message reaches has
+   its type in [sent_type], whose nodes count where they are more. *)
+type assigned = {
+  leaves : leaves;
+  nodes : int;
+  sent_type : Closed_type.t option;
+}
 
 type assignment = (Types.variable * assigned) list
 
@@ -245,7 +276,7 @@ and instance = {
   number : int;  (* one numbering over instances of all kinds, in order made *)
   info : function_info;
   enclosing : place option;  (* where its group is declared, none at top *)
-  arguments : leaves list;  (* one for each variable of [info.group] *)
+  arguments : argument list;  (* one for each variable of [info.group] *)
   assignment : assignment;  (* [enclosing]'s, then the group's *)
   given : given list;  (* one for each of its parameters that takes code *)
   reached_from : origin;
@@ -288,14 +319,14 @@ and held_value = {
   held_leaves : leaves;
 }
 
-(* A polymorphic local value at one leaf sequence for each variable its
+(* A polymorphic local value at one argument for each variable its
    binding generalizes, inside the place its [val] is declared in; always
    made by a use. *)
 and value_instance = {
   value_number : int;  (* the same numbering as [instance.number] *)
   value_info : value_info;
   declared_in : place;
-  value_arguments : leaves list;  (* one for each generalized variable *)
+  value_arguments : argument list;  (* one for each generalized variable *)
   value_assignment : assignment;  (* [declared_in]'s, then the value's *)
   value_reached_from : origin;
 }
@@ -379,19 +410,21 @@ type constant =
     }
   | Elements of { number : int; elements : constant list list }
 
-(* An object of the evaluator, by its stamp (Value), which is its
-   identity, at a type at a place.  Two keys are equal where their types have one structure and each type variable
-   stands for the same leaves, so a function value at either is one
-   instance of its code.  Equal leaves are not enough: ['a * 'b -> 'b * 'a]
-   lays out alike at ['a = int * int, 'b = int] and at
-   ['a = int, 'b = int * int], two instances of its code. *)
+(* An object of the evaluator, by its stamp (Value), which is its identity, at
+   a type at a place. Two keys are equal where their types have one
+   structure and each type variable stands for the same argument, so a
+   function value at either is one instance of its code. Equal leaves are
+   not enough: ['a * 'b -> 'b * 'a] lays out alike at ['a = int * int, 'b =
+   int] and at ['a = int, 'b = int * int], two instances of its code. *)
 module Constant_key = struct
   type t = { stamp : int; assignment : assignment; ty : Types.t }
 
-  let leaves_for assignment variable =
+  let argument_for assignment variable =
     List.find_map
       (fun (other, assigned) ->
-        if Types.same_variable variable other then Some assigned.leaves
+        if Types.same_variable variable other then
+          Some
+            { argument_leaves = assigned.leaves; sent_as = assigned.sent_type }
         else None)
       assignment
 
@@ -400,9 +433,9 @@ module Constant_key = struct
     match (Types.revealed_view ty, Types.revealed_view ty') with
     | Variable variable, Variable variable' ->
         Option.equal
-          (List.equal Core_type.equal)
-          (leaves_for assignment variable)
-          (leaves_for assignment' variable')
+          (fun a b -> compare_argument a b = 0)
+          (argument_for assignment variable)
+          (argument_for assignment' variable')
     | Constructed a, Constructed b ->
         Types.same_tycon a.tycon b.tycon && List.equal same a.args b.args
     | Function a, Function b -> same a.domain b.domain && same a.range b.range
@@ -434,8 +467,10 @@ module Constant_key = struct
         match Types.revealed_view ty with
         | Variable variable ->
             Hashtbl.hash
-              (Option.map (List.map Core_type.hash)
-                 (leaves_for key.assignment variable))
+              (Option.map
+                 (fun argument ->
+                   List.map Core_type.hash argument.argument_leaves)
+                 (argument_for key.assignment variable))
         | Constructed { args; _ } -> parts 1 args
         | Function { domain; range } -> parts 2 [ domain; range ]
         | Tuple tys -> parts 3 tys
@@ -492,7 +527,26 @@ type registry = {
   functions : function_info Var_map.t;
   datatypes : declared Tycon_map.t;
   values : value_info Var_map.t;
+  message_variables : Message_variables.t;
 }
+
+(* A message operation a walk met: where it stands, the type of its message,
+   closed, the place that type is of and the instance whose walk met it. *)
+type message = {
+  operation : Span.t;
+  sent : Closed_type.t;
+  sent_at : place;
+  sent_from : node;
+}
+
+module Message_set = Set.Make (struct
+  type t = Span.t * Closed_type.t
+
+  let compare (at, sent) (at', sent') =
+    match Span.compare at at' with
+    | 0 -> Closed_type.compare sent sent'
+    | order -> order
+end)
 
 (* The state of one collection; only [program] and the walks it starts
    change it. *)
@@ -525,6 +579,8 @@ type state = {
   constants : constant Constant_table.t;
   mutable constant_nodes : int;  (* of [max_constant_nodes], still to make *)
   mutable constants_numbered : int;  (* [Construction]s and [Elements] *)
+  mutable messages : message list;  (* newest first *)
+  mutable messages_met : Message_set.t;  (* of [messages] *)
 }
 
 type t = {
@@ -547,6 +603,7 @@ type t = {
   settled_parameters : Code_parameter.t list Var_map.t;
   settled_codes : given_code Code_map.t;
   calls_declined : declined list;  (* in the order decided *)
+  settled_messages : message list;  (* in the order met *)
 }
 
 (* Who answers a question about an instance: the collection, which makes
@@ -657,12 +714,13 @@ let entry_text entry_name = function
   | Entry_not_unit_argument ->
       Printf.sprintf "the entry %s does not have a type unit -> t" entry_name
 
+let with_path text = function
+  | [] -> text
+  | path -> Printf.sprintf "%s; instantiation path: %s" text (path_text path)
+
 let describe_error = function
   | Entry { entry_name; refusal } -> entry_text entry_name refusal
-  | Walk { reason; span = _; path = [] } -> reason_text reason
-  | Walk { reason; span = _; path = _ :: _ as path } ->
-      Printf.sprintf "%s; instantiation path: %s" (reason_text reason)
-        (path_text path)
+  | Walk { reason; span = _; path } -> with_path (reason_text reason) path
 
 (* Registering the declarations *)
 
@@ -681,27 +739,14 @@ let register_datatype declared_at registry
         registry.datatypes;
   }
 
-(* The variables a pattern binds, each with its type, in pattern order. *)
-let rec pattern_binders (pat : Typed_tree.pat) =
-  match pat.desc with
-  | Pat_wildcard | Pat_literal _ | Pat_con { arg = None; _ } -> []
-  | Pat_bind var -> [ (var, pat.ty) ]
-  | Pat_as { var; pat = inner } -> (var, pat.ty) :: pattern_binders inner
-  | Pat_con { arg = Some arg; _ } -> pattern_binders arg
-  | Pat_tuple parts | Pat_list parts -> List.concat_map pattern_binders parts
-  | Pat_record fields ->
-      List.concat_map
-        (fun (field : (_, _) Typed_tree.field) -> pattern_binders field.value)
-        fields
-  | Pat_bits { fields; _ } -> Typed_tree_walk.bit_binders fields
-
 (* A [val] inside a function whose type generalizes variables: each
    variable it binds names its value instances.  A top-level [val], and
    one inside the definition of a top-level [val], is a constant of the
    evaluator and has none.  Answers the registry and where the [val]'s
    definition stands: inside the [val] itself where it makes instances. *)
 let register_value within registry (binding : Typed_tree.val_binding) =
-  match (within, binding.generalized, pattern_binders binding.pattern) with
+  let binders = Typed_tree_walk.pattern_binders binding.pattern in
+  match (within, binding.generalized, binders) with
   | None, _, _ | Some _, [], _ | Some _, _ :: _, [] -> (registry, within)
   | ( Some { code = owner; around },
       (_ :: _ as generalized),
@@ -802,6 +847,7 @@ let register (program : Typed_tree.program) =
       functions = Var_map.empty;
       datatypes = Tycon_map.empty;
       values = Var_map.empty;
+      message_variables = Message_variables.of_program ~max_nodes program;
     }
   in
   List.fold_left (register_dec None) empty program
@@ -865,7 +911,7 @@ let entry written (name : Ast.long_name) =
 (* Instantiation paths and the cap *)
 
 let value_text value =
-  instance_text (Value_var.name value.value_info.first) value.value_arguments
+  made_text (Value_var.name value.value_info.first) value.value_arguments
 
 let node_text = function
   | Function_node instance -> Core_name.func_text instance.func
@@ -1057,7 +1103,7 @@ let make_datatype state ~from span key =
   let { Datatype_key.tycon; arguments } = key in
   let name = Types.tycon_name tycon in
   check_cap state
-    ~instance:(instance_text name arguments)
+    ~instance:(datatype_instance_text name arguments)
     (Use { from; at = span })
     span;
   let declared =
@@ -1170,6 +1216,8 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin Char -> [ Char ]
   | Builtin (Float format) -> [ Float format ]
   | Builtin (Bytes | Bits | String) -> Core_ir.view_leaves
+  (* The number of its slot, then the generation of the process there. *)
+  | Builtin Pid -> [ Integer U32; Integer U32 ]
   | Builtin Ref -> [ Ref (held maker assignment span args) ]
   | Builtin Array -> [ Array (held maker assignment span args) ]
   | Builtin Vector -> [ Vector (held maker assignment span args) ]
@@ -1202,19 +1250,20 @@ let constructors_of registry span (tycon : Types.tycon) =
         (Constructor.of_builtin builtin)
   | Builtin
       ( Integer _ | Float _ | Bool | Char | String | Ref | Array | Vector
-      | Bytes | Bits ) ->
+      | Bytes | Bits | Pid ) ->
       Internal_error.at span "a datatype instance of a scalar or object type"
-  (* The Basis names it, and no declaration of a program makes it. *)
-  | Datatype _
-    when Types.compare_tycon tycon (Datatype Types.parse_failure_datatype) = 0 ->
-      List.map
-        (fun con -> (con, Types.monomorphic Types.parse_failure))
-        (Constructor.of_datatype Types.parse_failure_datatype)
-  | Datatype _ -> (
+  | Datatype datatype -> (
       match Tycon_map.find_opt tycon registry.datatypes with
       | Some declared -> declared.constructors
-      | None ->
-          Internal_error.at span "a datatype the program does not declare")
+      | None -> (
+          (* The Basis names it, and no declaration of a program makes it. *)
+          let ty = Types.constructed tycon [] in
+          match Constructor.of_datatype datatype with
+          | (_ :: _) as constructors
+            when Types.is_parse_failure ty || Types.is_send_error ty ->
+              List.map (fun con -> (con, Types.monomorphic ty)) constructors
+          | _ :: _ | [] ->
+              Internal_error.at span "a datatype the program does not declare"))
   | Abstract _ -> revealed_abstract ()
 
 (* The nodes of the structure of [leaves] ([assigned]), at least one and
@@ -1237,12 +1286,15 @@ let structure_nodes leaves =
   Int.max 1 (Int.min (max_nodes + 1) (over_leaves 0 leaves))
 
 (* The one place a variable is assigned what it stands for, so every
-   assigned variable carries the count of its structure. *)
+   assigned variable carries the count of its structure, and of its type where
+   a message reaches it: a type of units has nodes and no leaf. *)
 let rec zip_assignment span variables arguments : assignment =
   match (variables, arguments) with
   | [], [] -> []
-  | variable :: variables, leaves :: arguments ->
-      (variable, { leaves; nodes = structure_nodes leaves })
+  | variable :: variables, { argument_leaves = leaves; sent_as } :: arguments ->
+      let of_type = Option.fold ~none:0 ~some:Closed_type.nodes sent_as in
+      let nodes = Int.max of_type (structure_nodes leaves) in
+      (variable, { leaves; nodes; sent_type = sent_as })
       :: zip_assignment span variables arguments
   | [], _ :: _ | _ :: _, [] ->
       Internal_error.at span "type arguments of another arity"
@@ -1250,7 +1302,10 @@ let rec zip_assignment span variables arguments : assignment =
 let payload maker instance span
     ((con : Constructor.t), (scheme : Types.scheme)) =
   let assignment =
-    zip_assignment span scheme.quantified instance.type_arguments
+    zip_assignment span scheme.quantified
+      (List.map
+         (fun leaves -> { argument_leaves = leaves; sent_as = None })
+         instance.type_arguments)
   in
   let payload_types =
     match (con.has_argument, Types.revealed_view scheme.body) with
@@ -1283,7 +1338,7 @@ let exempt span constructors =
           tycon =
             Builtin
               ( Integer _ | Float _ | Bool | Char | String | Ref | Array
-              | Vector | Bytes | Bits );
+              | Vector | Bytes | Bits | Pid );
           _;
         } ->
         true
@@ -1345,39 +1400,6 @@ let payload_type registry span tycon args (con : Constructor.t) =
   with
   | Some (_, scheme) -> scheme_payload span scheme args
   | None -> Internal_error.at span "a constructor its datatype does not have"
-
-(* [bound]: each variable of [group] that [generic] has where [at] has a
-   type, first occurrence first. *)
-let rec match_type span group bound ~generic ~at =
-  match (Types.revealed_view generic, Types.revealed_view at) with
-  | Variable variable, _ ->
-      let in_group = List.exists (Types.same_variable variable) group in
-      let known =
-        List.exists (fun (other, _) -> Types.same_variable variable other) bound
-      in
-      if in_group && not known then bound @ [ (variable, at) ] else bound
-  | Constructed { args = generic; _ }, Constructed { args = at; _ }
-  | Tuple generic, Tuple at ->
-      match_types span group bound generic at
-  | Function { domain; range },
-    Function { domain = at_domain; range = at_range } ->
-      match_types span group bound [ domain; range ] [ at_domain; at_range ]
-  | Record generic, Record at ->
-      let types = List.map (fun (field : Types.field) -> field.field_ty) in
-      match_types span group bound (types generic) (types at)
-  | (Constructed _ | Tuple _ | Function _ | Record _), _ ->
-      Internal_error.at span "a use whose type is no instance of its binder's"
-
-and match_types span group bound generic at =
-  match (generic, at) with
-  | [], [] -> bound
-  | generic_head :: generic_rest, at_head :: at_rest ->
-      let bound =
-        match_type span group bound ~generic:generic_head ~at:at_head
-      in
-      match_types span group bound generic_rest at_rest
-  | [], _ :: _ | _ :: _, [] ->
-      Internal_error.at span "types of different shapes"
 
 (* Functions as code *)
 
@@ -1691,18 +1713,61 @@ type call = {
   gives : given list;
 }
 
-(* The leaves at [place] of each variable of [group] that [generic] has
-   where the use's type [ty] has a type; a variable [ty] does not fix
-   stands for unit. *)
-let instantiation maker place span group ~generic ty =
+(* [ty] at [assignment] as a type without variables: a type that reaches a
+   message, so a message reaches each variable it has.  Its seals and their
+   arguments, which no leaf shows, are counted here. *)
+let closed maker assignment span ty =
+  let stands_for variable =
+    match (stands_for assignment span variable).sent_type with
+    | Some ty -> ty
+    | None ->
+        Internal_error.at span "a message type of a variable known by leaves"
+  in
+  match Closed_type.close ~limit:max_nodes stands_for ty with
+  | Some closed -> closed
+  | None -> refuse maker Too_many_nodes span
+
+(* The argument at [place] for each variable of [group], those that the
+   declaration of [binder] quantifies, that [generic] has where the use's type
+   [ty] has a type; a variable [ty] does not fix stands for unit.  A variable
+   that a message reaches is read with the seals kept, its leaves too, since a
+   message of its type can be sent whatever values the type itself shows. *)
+let instantiation maker place span ~binder group ~generic ty =
   let assignment = place_assignment place in
   counted maker assignment span ty;
-  let bound = match_type span group [] ~generic ~at:ty in
+  let sent =
+    Message_variables.reaches (registry_of maker).message_variables binder
+  in
+  let found bound variable =
+    List.find_map
+      (fun (other, at) ->
+        if Types.same_variable variable other then Some at else None)
+      bound
+  in
+  let bound = Type_instance.bindings span group ~generic ~at:ty in
+  let bound_sent =
+    lazy
+      (match
+         Type_instance.sealed_bindings ~limit:max_nodes span group ~generic
+           ~at:ty
+       with
+      | Some bound -> bound
+      | None -> refuse maker Too_many_nodes span)
+  in
   let argument variable =
-    let same (other, _) = Types.same_variable variable other in
-    match List.find_opt same bound with
-    | Some (_, at) -> spread maker assignment span at
-    | None -> []
+    if sent variable then
+      match found (Lazy.force bound_sent) variable with
+      | Some at ->
+          let sent_as = Some (closed maker assignment span at) in
+          { argument_leaves = spread maker assignment span at; sent_as }
+      | None -> { argument_leaves = []; sent_as = Some Closed_type.unit }
+    else
+      let leaves =
+        match found bound variable with
+        | Some at -> spread maker assignment span at
+        | None -> []
+      in
+      { argument_leaves = leaves; sent_as = None }
   in
   List.map argument group
 
@@ -1714,7 +1779,7 @@ let parameter_types (binding : Typed_tree.function_binding) =
 let call_of maker place span var ty applied =
   let info = function_info (registry_of maker) span var in
   let arguments =
-    instantiation maker place span info.group
+    instantiation maker place span ~binder:var info.group
       ~generic:info.binding.function_ty ty
   in
   let enclosing =
@@ -1763,7 +1828,7 @@ let make_function state reached_from span call =
   in
   let name = Value_var.name key.var in
   check_cap state
-    ~instance:(instance_text name key.arguments)
+    ~instance:(made_text name key.arguments)
     reached_from span;
   let inherited =
     match enclosing with Some outer -> place_assignment outer | None -> []
@@ -1815,8 +1880,8 @@ let value_info registry span var =
    [place], reads, and the place its [val] is declared in. *)
 let value_key_of maker place span info ty =
   let arguments =
-    instantiation maker place span info.generalized ~generic:info.binder_ty
-      ty
+    instantiation maker place span ~binder:info.first info.generalized
+      ~generic:info.binder_ty ty
   in
   let declared_in = declaration_place span info.value_nested_in place in
   let inside = place_number declared_in in
@@ -1825,7 +1890,7 @@ let value_key_of maker place span info ty =
 let make_value state reached_from span info ~declared_in key =
   let { Value_key.arguments; _ } = key in
   check_cap state
-    ~instance:(instance_text (Value_var.name info.first) arguments)
+    ~instance:(made_text (Value_var.name info.first) arguments)
     reached_from span;
   let value =
     {
@@ -1913,6 +1978,23 @@ let build_refusal span (destination : _ Build_form.destination)
       | Some _ | None -> None)
 
 
+(* A use of a primitive, applied or as a value: a message operation is noted
+   with the type it sends, once for each type at one place of the source. *)
+let walk_operation cx (exp : Typed_tree.exp) primitive =
+  match Primitive.message_type primitive exp.ty with
+  | None -> ()
+  | Some message ->
+      let assignment = place_assignment cx.place in
+      counted (maker cx) assignment exp.span message;
+      let sent = closed (maker cx) assignment exp.span message in
+      let key = (exp.span, sent) in
+      if not (Message_set.mem key cx.state.messages_met) then begin
+        cx.state.messages_met <- Message_set.add key cx.state.messages_met;
+        cx.state.messages <-
+          { operation = exp.span; sent; sent_at = cx.place; sent_from = cx.from }
+          :: cx.state.messages
+      end
+
 let rec walk_exp cx (exp : Typed_tree.exp) =
   let walk = List.iter (walk_exp cx) in
   (match exp.desc with
@@ -1931,8 +2013,8 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
                 (constant_atoms (constant_atom cx exp.span) exp.span exp.ty
                    value)
           | None -> ()))
+  | Operation primitive -> walk_operation cx exp primitive
   | Con _ -> ()
-  | Operation _ -> ()
   | Literal _ -> ()
   | Fn rules ->
       let inside = { cx with code = inner_code exp cx.code } in
@@ -1981,7 +2063,8 @@ and walk_head cx (head : Typed_tree.exp) applied =
       walk_head cx func (arg :: applied);
       walk_exp cx arg;
       spread_node cx head.span head.ty
-  | Operation _ | Con _ -> ()
+  | Operation primitive -> walk_operation cx head primitive
+  | Con _ -> ()
   | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _ | Let _
   | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region_block _
   | At _ | Build _ | Parse _ ->
@@ -2315,6 +2398,8 @@ let collect names written roots giving =
       constants = Constant_table.create 64;
       constant_nodes = max_constant_nodes;
       constants_numbered = 0;
+      messages = [];
+      messages_met = Message_set.empty;
     }
   in
   List.iter (make_root state) roots;
@@ -2354,6 +2439,7 @@ let collect names written roots giving =
     settled_parameters = state.code_parameters;
     settled_codes = state.codes;
     calls_declined = List.rev state.declined;
+    settled_messages = List.rev state.messages;
   }
 
 (* Every entry is checked before any walk, the first refused in order
@@ -2433,7 +2519,9 @@ let datatype_text t datatype =
       t.in_order
   with
   | Some (instance, _) ->
-      instance_text (Types.tycon_name instance.tycon) instance.type_arguments
+      datatype_instance_text
+        (Types.tycon_name instance.tycon)
+        instance.type_arguments
   | None -> Core_type.datatype_text datatype
 
 let constant t place span ty value =
@@ -2452,6 +2540,14 @@ let constant t place span ty value =
                 "a top-level value no walk met at its type"))
     span ty value
 
+let messages t = t.settled_messages
+
+let path_to_message message = path_to message.sent_from
+
+let closed_at t place span ty =
+  let assignment = place_assignment place in
+  closed (Find t) assignment span ty
+
 let callee t place span var ty applied =
   callee_in (Find t) place span var ty applied
 
@@ -2460,7 +2556,7 @@ let declined t = t.calls_declined
 let gives_code t = not (Code_map.is_empty t.settled_codes)
 
 let value_instances t place (binding : Typed_tree.val_binding) =
-  match pattern_binders binding.pattern with
+  match Typed_tree_walk.pattern_binders binding.pattern with
   | [] -> []
   | (first, _) :: _ ->
       Option.value ~default:[]
@@ -2486,7 +2582,9 @@ let datatype_line
      (declaration : Core_ir.datatype_declaration)) =
   Printf.sprintf "datatype %s = %s: %s"
     (Core_type.datatype_text instance.declared)
-    (instance_text (Types.tycon_name instance.tycon) instance.type_arguments)
+    (datatype_instance_text
+       (Types.tycon_name instance.tycon)
+       instance.type_arguments)
     (String.concat " | " (List.map constructor_text declaration.constructors))
 
 (* A value instance is named with the places it is declared in, since
@@ -2535,7 +2633,7 @@ let function_line instance =
   in
   Printf.sprintf "function %s = %s%s%s"
     (Core_name.func_text instance.func)
-    (instance_text
+    (made_text
        (Value_var.name instance.info.binding.var)
        instance.arguments)
     (given_text instance) inside

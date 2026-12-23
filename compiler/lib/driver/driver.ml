@@ -4,7 +4,8 @@
    The stages, in order: the Basis and the source are typed as one closed
    program (Parse, Basis, Infer); its matches are checked (Match_check),
    the one way to the evaluator's write-back of the top-level values
-   (Write_back); monomorphization from the entry (Mono); lowering (Lower),
+   (Write_back); monomorphization from the entry (Mono); the types of the
+   messages it sends (App_messages); lowering (Lower),
    validated (Core_check), and on the lowered program the locality rules
    (Locality_check), the limits of a call (Call_limits) and the effect
    annotations (Effect_summary), before any optimization; calls through
@@ -37,7 +38,8 @@
    A stage that refuses the program stops with [Refused] and its
    diagnostics, one line each: one for each refusal of Match_check, which
    reports every match the program gets wrong, one for each finding of the
-   locality check, and one from any other stage, which stops at the first
+   locality check, one for each message operation whose type no message has,
+   and one from any other stage, which stops at the first
    problem.  A validator that refuses a
    stage's output, or the compiler's internal-error funnel
    (Internal_error), stops with
@@ -124,6 +126,18 @@ let written checked =
   match Write_back.program checked with
   | Ok written -> written
   | Error stopped -> refuse (Eval.describe_stop stopped)
+
+(* The descriptors of the messages the program sends, checked under the
+   app's limit. *)
+let sendable mono ~message_limit =
+  match App_messages.check mono ~limit:message_limit with
+  | Ok messages -> App_messages.descriptors messages
+  | Error refusals ->
+      refuse_each
+        (List.map
+           (fun (refusal : App_messages.refusal) ->
+             at refusal.error.span (App_messages.describe refusal))
+           refusals)
 
 (* The instances of a program, or the refusal to make them. *)
 let settled : (Mono.t, Mono.error) result -> Mono.t = function
@@ -450,9 +464,7 @@ let compiled options ~entries ~message_limit ~classes ~path text =
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
   let mono = settled (Mono.program names (written elaborated) entries) in
-  (* No operation of the language carries a message, so a program has no
-     descriptor. *)
-  let descriptors = Descriptors.number ~limit:message_limit [] in
+  let descriptors = sendable mono ~message_limit in
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted = lowered authority expansion descriptors mono in
   let written = lazy (source options names mono accepted) in

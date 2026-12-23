@@ -223,7 +223,7 @@ let rec samples cx ty =
             (fun s -> "NJ.Word8Vector.fromList " ^ s)
             (samples cx (Initial.list (Types.constructed (Builtin (Integer U8)) [])))
       | ( Integer (I8 | I16 | U16) | Float F32 | List | Option | Result | Ref
-        | Array | Vector | Bits ), _ ->
+        | Array | Vector | Bits | Pid ), _ ->
           unsupported ty)
 
 (* Three callbacks from [domain] to [range]: two that answer from
@@ -272,7 +272,7 @@ and printer cx ty =
       | Array, [ element ] -> "Oracle.array (" ^ printer cx element ^ ")"
       | Vector, [ element ] -> "Oracle.vector (" ^ printer cx element ^ ")"
       | ( Integer (I8 | I16 | U16) | Float F32 | List | Option | Result | Ref
-        | Array | Vector | Bits ), _ ->
+        | Array | Vector | Bits | Pid ), _ ->
           unsupported ty)
   | Constructed { tycon = Datatype _ | Abstract _; _ } | Record _ | Function _ ->
       unsupported ty

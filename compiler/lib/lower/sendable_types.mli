@@ -13,9 +13,10 @@ type part =
   | Ref
   | Array
   | Bits
+  | Region  (** the name of a region *)
   | Runtime_value of string
       (** a value of this type, which has no constructor: only the runtime
-          makes one, such as a region or a writer *)
+          makes one, such as a writer *)
   | Recursive of string  (** this datatype, inside a value of itself *)
   | Object_in_vector
       (** an object in a vector's element: a message's objects would grow

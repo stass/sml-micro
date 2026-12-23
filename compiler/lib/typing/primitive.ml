@@ -69,6 +69,7 @@ type named =
   | Bytes_put_last of int
   | Bytes_seal
   | Bytes_seal_in
+  | Process_send
   | Float_equal of Types.float_format
   | Float_to_bits of Types.float_format
   | Float_of_bits of Types.float_format
@@ -144,7 +145,7 @@ let kind ty =
       | Char -> Char_kind
       | String -> String_kind
       | Bool -> Enumeration_kind
-      | List | Option | Result | Ref | Array | Vector | Bytes | Bits ->
+      | List | Option | Result | Ref | Array | Vector | Bytes | Bits | Pid ->
           Other_kind)
   | Constructed { tycon = Datatype datatype; _ } ->
       if Types.nullary_enum datatype then Enumeration_kind else Other_kind
@@ -310,7 +311,8 @@ let all =
       Bytes_copy_in; Bytes_put_u8; Bytes_put_char; Bytes_put_last 1;
       Bytes_put_last 2; Bytes_put_last 3; Bytes_put_last 4; Bytes_put_last 5; Bytes_put_last 6;
       Bytes_put_last 7; Bytes_put_last 8;
-      Bytes_reserve; Bytes_reserve_in; Bytes_copy; Bytes_seal; Bytes_seal_in ]
+      Bytes_reserve; Bytes_reserve_in; Bytes_copy; Bytes_seal; Bytes_seal_in;
+      Process_send ]
   @ List.concat_map
       (fun (format : Types.float_format) ->
         let other : Types.float_format =
@@ -354,8 +356,39 @@ let body_only = function
   | Bytes_from_chars | Bytes_from_words | Bytes_copy_heap | Bytes_copy_in
   | Float_equal _ | Float_to_bits _
   | Float_of_bits _ | Float_convert _
-  | Integer_to_float _ | Float_to_integer _ ->
+  | Integer_to_float _ | Float_to_integer _ | Process_send ->
       false
+
+let message_type primitive ty =
+  match primitive with
+  | Named Process_send -> (
+      match Types.revealed_view ty with
+      | Function { domain; _ } -> (
+          match Types.revealed_view domain with
+          | Tuple [ _; message ] -> Some message
+          | Tuple _ | Variable _ | Constructed _ | Function _ | Record _ ->
+              Internal_error.unlocated "a send of another domain than a pair")
+      | Variable _ | Constructed _ | Tuple _ | Record _ ->
+          Internal_error.unlocated "a send at no function type")
+  | Overloaded _
+  | Named
+      ( Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
+      | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Overflow_fault | Unreachable_fault
+      | Deref | Assign | Array_make | Array_new_in | Array_try_new_in
+      | Array_from_list | Array_tabulate | Array_sub | Array_update
+      | Array_length | Array_zeroed | Array_zeroed_in | Freeze
+      | Vector_from_list | Vector_from_list_in | Vector_tabulate
+      | Vector_tabulate_in | Vector_sub | Vector_length | String_to_bytes
+      | String_of_bytes | Strings_to_bytes | Bytes_length | Bytes_read _
+      | Bytes_slice | Bytes_to_bits | Bits_length | Bits_sub | Bits_read _
+      | Bits_slice | String_append | Bytes_limit | Object_too_large_fault
+      | Bytes_concat | Bytes_concat_in | Bytes_concat_with | Bytes_from_list
+      | Bytes_from_chars | Bytes_from_words | Bytes_copy_heap | Bytes_copy_in
+      | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put_u8
+      | Bytes_put_char | Bytes_put_last _ | Bytes_seal | Bytes_seal_in | Float_equal _
+      | Float_to_bits _ | Float_of_bits _ | Float_convert _
+      | Integer_to_float _ | Float_to_integer _ ) ->
+      None
 
 let float_name : Types.float_format -> string = function
   | F32 -> "F32"
@@ -439,6 +472,7 @@ let name = function
   | Bytes_put_last bytes -> "bytesPutLast" ^ string_of_int bytes
   | Bytes_seal -> "bytesSeal"
   | Bytes_seal_in -> "bytesSealIn"
+  | Process_send -> "processSend"
   | Float_equal format -> "equal" ^ float_name format
   | Float_to_bits format ->
       String.lowercase_ascii (float_name format) ^ "ToBits"

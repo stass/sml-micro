@@ -150,9 +150,11 @@ let rec expand cx here ty : Codec_table.t =
       | Builtin Vector, [ element ] -> vector cx here element
       | Builtin Vector, ([] | _ :: _ :: _) ->
           Internal_error.at cx.span "a vector type of another arity than one"
+      | Builtin Pid, _ -> [ Fixed Pid ]
       | Builtin Bits, _ -> refuse here Bits
       | Builtin Ref, _ -> refuse here Ref
       | Builtin Array, _ -> refuse here Array
+      | Datatype _, _ when Types.is_region ty -> refuse here Region
       | Datatype datatype, _ when Types.constructors datatype = [] ->
           refuse here (Runtime_value (Types.tycon_name tycon))
       | (Builtin (List | Option | Result) | Datatype _), _ ->
@@ -261,6 +263,7 @@ let part_text : part -> string = function
   | Ref -> "a ref"
   | Array -> "an array"
   | Bits -> "a bits value"
+  | Region -> "a region"
   | Runtime_value name ->
       Printf.sprintf "a %s, which only the process that has it can use" name
   | Recursive name ->
@@ -303,10 +306,17 @@ let place_text = function
 
 (* What to send in place of a part, where one answer serves every program. *)
 let instead_text : part -> string = function
+  | Function ->
+      "; send the data the function would be applied to or a constructor that \
+       names what to do, and let the receiver apply its own function"
+  | Ref -> "; send what the ref holds"
+  | Array -> "; send its elements as a vector"
+  | Region ->
+      "; send the value kept in the region, which is copied out of it"
   | Bits ->
       "; send its bits as a bytes value, padded to whole bytes, and their \
        number beside it"
-  | Function | Ref | Array | Runtime_value _ | Recursive _ | Object_in_vector
+  | Runtime_value _ | Recursive _ | Object_in_vector
   | Too_wide_element _ | Too_many_nodes | Too_many_levels ->
       ""
 

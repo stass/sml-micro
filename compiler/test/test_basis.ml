@@ -513,6 +513,7 @@ let expected_types =
        order" ]
   @ math_types @ float_types
   @ bits_types
+  @ [ "Process.send : 'a pid * local 'a -> (unit, sendError) result" ]
 
 let after_dot line =
   let name_end = Option.value (String.index_opt line ' ') ~default:(String.length line) in

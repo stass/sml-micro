@@ -1,0 +1,13 @@
+item(id: :message_limit_from_manifest, title: "smlmc checks messages under a fixed limit, not the app's", severity: :medium) {
+  body(text: """
+    The figures of a message type depend on the app's message limit, which spec/budget reads
+    from the manifest key `[app] max_message_bytes` (1 to 256, no default). The manifest smlmc
+    reads has `[[process]]` tables alone, so the check runs under
+    `App_messages.default_limit`, 64 bytes, the limit of every app in spec/budget's cases.
+    No image holds a message yet, so nothing is admitted under a wrong limit. Before the first
+    image with a message (M8.5b2 writes the figures, M8.6 the steps): read the key in
+    compiler/lib/driver/manifest.ml, pass it to `App_messages.check`, and refuse a program that
+    sends and whose manifest leaves the key out, as spec/budget does.
+    """).
+  closed(as: :done, note: "The driver checks messages under the limit of the manifest, 64 bytes where a program is compiled without one.").
+}

@@ -1,0 +1,11 @@
+item(id: :process_address_equality, title: "Design 12 does not say whether two pids can be compared", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    `=` on a `'a Process.pid` is refused with a diagnostic of its own ("process addresses, which
+    have no comparison"). An Erlang programmer compares pids to tell which peer a message is
+    from, or to find a client in a table. Two pids are equal when slot and generation are, so
+    admitting `=` costs two word comparisons and gives nothing away. Options: admit `=` and
+    `<>` (recommended; accepts more, breaks nothing), or keep the refusal and say in design 12
+    that a protocol names its peers in the message. Settle before M8.6 makes the first pid.
+    """).
+}

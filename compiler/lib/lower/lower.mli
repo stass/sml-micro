@@ -30,6 +30,8 @@ type reason =
           such uses, their shared parts unfolded, number more than
           [max_constant_nodes] (tracker
           [lowering_value_constants_stopgap]) *)
+  | Messages of string
+      (** the message operation of this name, which no image offers yet *)
   | Ref_pattern
       (** a [ref] pattern, which the core program does not express yet *)
   | Function_constant

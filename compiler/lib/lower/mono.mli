@@ -114,12 +114,14 @@ val describe_error : error -> string
 type t
 
 (** A function instance: one function at one leaf sequence for each type
-    variable of its group, inside one instance of the function or the
+    variable of its group, and at one type for each that a message reaches
+    (Message_variables), inside one instance of the function or the
     polymorphic local [val] it is nested in. *)
 type instance
 
 (** A value instance: a polymorphic local [val] at one leaf sequence for
-    each variable it generalizes, inside one instance of the function or
+    each variable it generalizes, and at one type for each that a message
+    reaches, inside one instance of the function or
     the polymorphic local [val] it is nested in. *)
 type value_instance
 
@@ -294,6 +296,9 @@ val classify : t -> Value_var.t -> binder
     value instances and function instances it is nested in. *)
 type place
 
+(** An instance of any kind, as what reached another. *)
+type node
+
 val function_place : instance -> place
 
 val value_place : value_instance -> place
@@ -387,6 +392,30 @@ val max_constant_nodes : int
     Raises [Internal_error.Stop] for a use no walk met. *)
 val constant :
   t -> place -> Span.t -> Types.t -> Value.t -> constant list
+
+(** A message operation in the code the entries reach: the use at [operation],
+    applied or as a value, met at [sent_at], sends a message of the type
+    [sent].  An operation has one for each type its instances send. *)
+type message = private {
+  operation : Span.t;
+  sent : Closed_type.t;
+  sent_at : place;
+  sent_from : node;
+}
+
+(** The message operations, in the order the work list met them. *)
+val messages : t -> message list
+
+(** The path from an entry to the instance that met the operation. *)
+val path_to_message : message -> step list
+
+(** [with_path text path] is the diagnostic [text] followed by [path], as the
+    refusals here name theirs. *)
+val with_path : string -> step list -> string
+
+(** [closed_at t place span ty]: [ty], a type at [place] that reaches a
+    message, as a type without variables. *)
+val closed_at : t -> place -> Span.t -> Types.t -> Closed_type.t
 
 (** [callee t place span var ty applied] is the instance that a use of the
     known function [var] at type [ty], at [span] at [place], calls, where it

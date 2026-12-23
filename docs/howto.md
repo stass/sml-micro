@@ -1068,8 +1068,19 @@ each test's comment names its seed).
   Payload types can outgrow a settled type (`Mono.leaves_within` =
   `None`), refused. Traps: new runtime-only type (token, handle) =
   datatype w/o constructors, as `Types.region`, else the check reads
-  through it; address types (`pid`, `service`, `replyTo`) not there yet ->
-  add leaf in `expand` w/ the type. Callers: none until `send`. Tests:
+  through it; an address type = `Types.builtin` (`Pid`; two `u32` leaves in
+  `Mono.spread_constructed`) + its leaf in `expand` (`service`, `replyTo` not
+  there yet). Caller = `App_messages` (lib/lower; run by Driver between Mono
+  and Lower): `check mono ~limit` = every message operation the entries reach
+  (`Mono.messages`), one refusal per operation + type w/ its path, else the
+  `descriptors` and `descriptor_at` (type of the message as the text has it,
+  at a `Mono.place`); `default_limit` until the manifest states one. New
+  message operation = its case in `Primitive.message_type`, nothing else to
+  register. A variable a message reaches (`Message_variables`: whole-program
+  spread from the operations through every use) is keyed in Mono by its
+  `Closed_type` beside its leaves (`argument.sent_as`), every other by leaves
+  alone; listings show such an argument as the type. `Process.send` is refused
+  in lowering (`Primitive_lowering.Not_offered`) until M8.6. Tests:
   `test/codec_facts/` (runtest: `dump.exe` = figures of `cases.sml` at
   several limits, tables of the same types + of `Type_gen`'s random types
   as spec/codec facts (`Table_facts`); `check.rb` states the figures in
@@ -1078,7 +1089,9 @@ each test's comment names its seed).
   name in `cases.sml`; more random types: `dump.exe generated SEED COUNT`),
   `test/test_sendable.ml` (refusals, places, diagnostics, bounds;
   `Message_types` settles a program from its functions' argument types),
-  `test/test_descriptors.ml` (sharing, numbering, misuse).
+  `test/test_descriptors.ml` (sharing, numbering, misuse),
+  `test/test_messages.ml` (whole programs: diagnostics of the build, aliases,
+  forwarders, descriptors over two builds).
   `Locality_facts` (lib/core; M6.5c) = the validated core program as
   spec/locality's facts (`print layout checked`: text, one flat row per
   line; the schema's relations, plain OCaml `Row`, no generator: only

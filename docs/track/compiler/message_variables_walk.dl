@@ -1,0 +1,13 @@
+item(id: :message_variables_walk, title: "The walk that finds the variables a message reaches repeats another, and its cost is not in design 8", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    compiler/lib/lower/message_variables.ml walks every expression form of the typed tree, as
+    `register_exp` and `walk_exp` of mono.ml do. The matches are exhaustive, so a new form fails
+    the build, but a sub-expression left out of one does not. A function of Typed_tree_walk that
+    gives the direct sub-expressions of a form would leave each walk its own cases alone.
+    Design 8, "Monomorphization", Costs, says what an instance at a message variable costs and
+    not this pass: one walk of the typed program and, where a message reaches a declaration, one
+    reading of each of its uses, dead code included, bounded by 4,096 nodes a use.
+  """).
+  idea(name: :variable_numbers, claim: "A variable is found in its scope by a linear search, here as in Mono's assignments, so a use of a function of v variables costs v squared steps; a number in Types.variable makes it v; settled by the build time of a program with 400 variables and 400 uses in reached code", verdict: :untested, evidence: "").
+}

@@ -25,6 +25,8 @@ let result ok err = Types.constructed (Builtin Result) [ ok; err ]
 
 let pair first second = Types.tuple [ first; second ]
 
+let pid message = Types.constructed (Builtin Pid) [ message ]
+
 let ref_type contents = Types.constructed (Builtin Ref) [ contents ]
 
 let array_type element = Types.constructed (Builtin Array) [ element ]
@@ -86,7 +88,9 @@ let constructor_scheme (con : Constructor.t) =
   | Builtin Ref ->
       scheme ~arity:1 ~argument:(one_variable Fun.id)
         ~result:(one_variable ref_type)
-  | Builtin (Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits)
+  | Builtin
+      ( Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits
+      | Pid )
   | Declared _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
@@ -274,6 +278,12 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Bytes_copy -> Types.monomorphic (marked (bytes, local) (unit, plain))
   | Bytes_seal -> Types.monomorphic (arrow unit bytes)
   | Bytes_seal_in -> Types.monomorphic (marked (Types.region, plain) (bytes, local))
+  | Process_send ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a ->
+             marked_tuple
+               [ (pid a, plain); (a, local) ]
+               (result unit Types.send_error, plain)))
   | Float_equal format ->
       Types.monomorphic (arrow (pair (float format) (float format)) bool)
   | Float_to_bits format ->
@@ -328,8 +338,9 @@ let environment =
    so that the Basis gives them the scope of every name: [Bytes.buildIn],
    [Bits.buildIn], [Bytes.buildHeap]
    and [Buffer.buildInto].  [Buffer] also holds the writer type and
-   [buildError] with its constructors, and [Parse] the reason of the parse
-   form, [failure], with its constructors. *)
+   [buildError] with its constructors, [Parse] the reason of the parse form,
+   [failure], with its constructors, and [Process] the type of a process's
+   address and [sendError] with its constructors. *)
 let build_structures =
   let build name destination =
     Env.Value_name { name; entry = Build destination }
@@ -356,7 +367,10 @@ let build_structures =
          Env.abbreviation "writer" (Types.monomorphic Types.writer) ]
       @ enumeration "buildError" Types.build_error_datatype Types.build_error);
     structure "Parse"
-      (enumeration "failure" Types.parse_failure_datatype Types.parse_failure) ]
+      (enumeration "failure" Types.parse_failure_datatype Types.parse_failure);
+    structure "Process"
+      (builtin_type "pid" Pid
+      :: enumeration "sendError" Types.send_error_datatype Types.send_error) ]
 
 (* The structure [Primitive]: every named primitive under its name, and
    the structures of the build functions and of the reason of `parse`. *)

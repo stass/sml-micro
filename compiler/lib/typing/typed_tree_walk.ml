@@ -16,6 +16,20 @@ let bit_binders (fields : Bit_pattern.field list) =
       | Bit_skip | Bit_literal _ | Bit_pin _ -> None)
     fields
 
+(* The variables a pattern binds, each with its type, in pattern order. *)
+let rec pattern_binders (pat : Typed_tree.pat) =
+  match pat.desc with
+  | Pat_wildcard | Pat_literal _ | Pat_con { arg = None; _ } -> []
+  | Pat_bind var -> [ (var, pat.ty) ]
+  | Pat_as { var; pat = inner } -> (var, pat.ty) :: pattern_binders inner
+  | Pat_con { arg = Some arg; _ } -> pattern_binders arg
+  | Pat_tuple parts | Pat_list parts -> List.concat_map pattern_binders parts
+  | Pat_record fields ->
+      List.concat_map
+        (fun (field : (_, _) Typed_tree.field) -> pattern_binders field.value)
+        fields
+  | Pat_bits { fields; _ } -> bit_binders fields
+
 let bit_pins (fields : Bit_pattern.field list) =
   List.filter_map
     (fun (field : Bit_pattern.field) ->

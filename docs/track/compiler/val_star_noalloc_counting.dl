@@ -4,7 +4,7 @@ item(id: :val_star_noalloc_counting, title: "The allocation-counting test of a `
     `(u32, sendError) result` is accepted and allocates nothing in the allocation-counting
     test, which fails when `val*` is read as `Result.bind` with a `fn`. Typing refuses every
     effect annotation until M6.10 checks them (tracker effect_annotations_unchecked), and
-    `sendError` comes with the mailboxes of section 12, so the test cannot be written yet.
+    `Process.sendError` has no operation that returns it at run time before M8.6.
     Fix: with M6.10, add the test over a flat result type of that shape.
     """).
 }

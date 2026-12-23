@@ -189,6 +189,9 @@ type named =
   | Bytes_seal_in
       (** [region -> bytes]: [Bytes_seal] for [Bytes_reserve_in], of the
           region passed *)
+  | Process_send
+      (** ['a pid * 'a -> (unit, sendError) result]: [Process.send], a copy
+          of the message put into the mailbox of the process *)
   | Float_equal of Types.float_format
       (** [==]: IEEE 754's equality, false when either operand is a NaN,
           true for the two zeros *)
@@ -274,6 +277,10 @@ type t = Overloaded of overload | Named of named
     The Basis build checks that no visible name reaches one except through
     a primitive with a body (Body_only_check). *)
 val body_only : named -> bool
+
+(** [message_type primitive ty]: where [primitive] is a message operation,
+    the type of its message in a use of it at the function type [ty]. *)
+val message_type : t -> Types.t -> Types.t option
 
 (** [resolve reference ty] is [reference] at [ty], the function type of a
     use whose top-level declaration has closed, so every overloaded

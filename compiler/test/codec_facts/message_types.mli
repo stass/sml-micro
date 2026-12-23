@@ -8,6 +8,9 @@ type t
     settled from [main], or the diagnostic that refuses it. *)
 val of_text : ?path:string -> string -> (t, string) result
 
+(** The program, settled. *)
+val settled : t -> Mono.t
+
 (** The functions' names, in the order the settling met them. *)
 val names : t -> string list
 
