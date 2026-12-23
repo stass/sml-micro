@@ -31,4 +31,5 @@ item(id: :time_and_timer_surface, title: "The signatures of Time, Timer and rece
     Open as well: the length of time between two instants. Ticks are never converted back (design
     14), so `Time` has no subtraction until a program needs one.
   """).
+  closed(as: :done, note: "The owner accepted the functions on 23 December 2026: Process.receiveBy, sendAfter, sendEvery and cancel, and Time.fromSeconds, fromMilliseconds, fromMicroseconds, deadline, compare and reached; no structure Timer. The types Time.duration, Time.instant and Process.token and the details are settled by consultation (records:reviews/2026-12-23-time-and-timer-surface-opus-max.md@27a52c5, records:reviews/2026-12-23-time-and-timer-surface-astra-high.md@27a52c5). Design 4, 12 and 20 state them.").
 }
