@@ -2444,7 +2444,9 @@ each test's comment names its seed).
   there too (`near_load_field`/`heap_store_field`: `holds_shape`, no size
   test: admission bounds the field by the shape; answer
   `NEAR_FAR`, or no object memory -> the LDF/STF meaning answers
-  `SMLM_STEP_COLD`); trap: a
+  `SMLM_STEP_COLD`), as are an ALLOC one step makes
+  whole (`create_whole`) + a RESERVE w/ its room there
+  (`reserved_at_once`), any other step of the three = its cold leg; trap: a
   new cold leg = one entry of `COLD_OPCODES` (steps.h), else tail calls trap
   on it; each entry folds the opcode's row (searching it at run time took
   about 300 instructions a step); `smlm_layout_t` (steps.h)
@@ -2543,7 +2545,8 @@ each test's comment names its seed).
   RESERVE/ALLOC: `smlm_heap_has_room`; ALLOC's pending construction =
   the object memory's one creation (`smlm_creation_pending`), PC stays at the
   ALLOC until the last chunk; each step priced by spec/isa kind `:creation`
-  (cost + object words w/ header, up to the chunk: `smlm_code_creation_words`); spec/isa column `resumes`: the
+  (cost + object words w/ header, up to the chunk: `smlm_shapes_creation_words`
+  in `shape_table.h`, `smlm_code_creation_words` by the code); spec/isa column `resumes`: the
   step moves its own PC (`moves_to_next()`). ALLOCN (computed length, array shapes only): same
   path (`create_in` + `create_array` in steps.h: count from slot B, element from
   B + 1, a packed element = one slot whose low bits fill it,
@@ -2654,8 +2657,9 @@ each test's comment names its seed).
   (function table: bytes + count, copied into the call's constants; every
   function word read by `smlm_function_word_at` in `load.h`, ID below the count
   = the caller's test, `function_word()` in steps.h for the call steps);
-  `smlm_price(code, op, o)` (admission.h) = the one price function (cost, + B
-  for `:table_plus_count`, + creation words for `:creation`) of a step's charge
+  `smlm_price_with(op, o, words)` (admission.h) = the one price function (cost, + B
+  for `:table_plus_count`, + the caller's words for `:creation`, `:element`;
+  `smlm_price(code, op, o)` = it w/ the words read by the code) of a step's charge
   + the need a call reports; its `switch` names every pricing kind; `load.h` = the
   one load function `smlm_load_le` (every
   code unit + function word, admission + interpreter) + unit fields from
@@ -2714,7 +2718,7 @@ each test's comment names its seed).
   `meaning_##name` from one generated list entry, so the interpreter's
   part of a new instruction = one meaning (rest: CLAUDE.md "New
   instruction family"); trap: a new pricing kind fails
-  `-Wswitch-enum` in `smlm_price()`, which must learn it; the call family (`meaning_call`, `meaning_tailcall`,
+  `-Wswitch-enum` in `smlm_price_with()`, which must learn it; the call family (`meaning_call`, `meaning_tailcall`,
   `meaning_ret`): the frame base is process state (`base`, written back
   with the PC; `smlm_process_base()`), the hot `slots` pointer is
   `stack + base`, a CALL checks `room()` (stack words from the base)

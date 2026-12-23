@@ -901,27 +901,12 @@ smlm_code_function_at(const smlm_code_t *code, smlm_code_units_t pc,
 	return (true);
 }
 
-/*
- * An array is created by an allocation of computed length, whose length is
- * a slot's value, so every step of it pays for a whole chunk.  A bitmap
- * shape's payload is at most the header's
- * size field, so the sum with the header does not wrap.  Its trailing
- * unit, the shape ID, lies in the code: decode() admitted the instruction
- * whole.
- */
+/* The trailing unit, the shape ID, lies in the code: decode() admitted it. */
 uint32_t
 smlm_code_creation_words(const smlm_code_t *code, const smlm_operands_t *o)
 {
-	smlm_shape_t shape;
-	uint32_t words;
-
-	if (!smlm_code_shape(code,
-	    smlm_shape_id(smlm_code_unit_at(code->code, o->word_at + 1)),
-	    &shape) || shape.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY)
-		return (SMLM_ISA_CREATION_CHUNK);
-	words = shape.slots + SMLM_IMAGE_OBJECT_HEADER_WORDS;
-	return (words < SMLM_ISA_CREATION_CHUNK ? words :
-	    SMLM_ISA_CREATION_CHUNK);
+	return (smlm_shapes_creation_words(smlm_code_shapes(code),
+	    smlm_shape_id(smlm_code_unit_at(code->code, o->word_at + 1))));
 }
 
 /*

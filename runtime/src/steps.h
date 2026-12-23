@@ -251,10 +251,10 @@ write_back(smlm_home_t *home, const smlm_hot_t *r, smlm_step_next_t next)
  * the PC moved; SMLM_STEP_WAITING when it waits, the PC at the instruction;
  * SMLM_STEP_ENDED when it ends the process, with the PC left at
  * the instruction.  Never SMLM_STEP_DRAW, which only charge() decides.  The
- * meaning of LDF and of STF may also answer SMLM_STEP_COLD, having done
- * nothing, for the words its inline path does not reach; its cold leg,
- * cold_ldf() or cold_stf() (cold_meaning()), is a meaning too and finishes the
- * step.
+ * meaning of an opcode that cold_meaning() names may also answer
+ * SMLM_STEP_COLD, having done nothing, for the case its inline path does not
+ * take; its cold leg, the cold_<mnemonic>() there, is a meaning too and
+ * finishes the step.
  */
 typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
     const smlm_operands_t *o, uint32_t end);
@@ -267,7 +267,9 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
  */
 #define	COLD_OPCODES(X)						\
 	X(SMLM_ISA_OPCODE_LDF, ldf)					\
-	X(SMLM_ISA_OPCODE_STF, stf)
+	X(SMLM_ISA_OPCODE_STF, stf)					\
+	X(SMLM_ISA_OPCODE_RESERVE, reserve)				\
+	X(SMLM_ISA_OPCODE_ALLOC, alloc)
 
 #define	COLD_DECLARE(opcode, name)	static smlm_meaning_t cold_##name;
 COLD_OPCODES(COLD_DECLARE)
@@ -567,8 +569,8 @@ cold_step_of(smlm_isa_opcode_t op, smlm_hot_t *r)
 
 /*
  * The cold meaning of op, whose meaning answered SMLM_STEP_COLD, run with
- * its operands *o: cold_ldf() or cold_stf().  These are the only opcodes
- * with a cold leg; any other traps, and no step reaches that.
+ * its operands *o: the cold_<mnemonic>() of op.  Any other opcode has no cold
+ * leg and traps, and no step reaches that.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_meaning(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
@@ -1137,9 +1139,24 @@ collection_point(smlm_hot_t *r, uint32_t words, smlm_isa_fault_t *refused)
  * no heap: only RESERVE 0 commits there.  The seeded fault
  * SMLM_STEPS_SEED_PC_EARLY moves the PC past the RESERVE in the step that
  * begins its collection.
+ *
+ * The step that finds its room at once is here; any other answers
+ * SMLM_STEP_COLD for cold_reserve(), which is the whole of it.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	const smlm_objects_t *objects = r->call->objects;
+
+	if (objects == NULL || !reserved_at_once(objects, trailing(r, o)))
+		return (SMLM_STEP_COLD);
+	r->pc = end;
+	return (SMLM_STEP_GO_ON);
+}
+
+/* RESERVE whole, for a step that meaning_reserve() leaves. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
 	uint32_t words = trailing(r, o);
 	smlm_isa_fault_t refused;
@@ -1316,10 +1333,24 @@ create_fixed(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 
 /*
  * ALLOC A,B,s: a new heap object of bitmap shape s, its payload the
- * shape's words from slot B, its reference in A.
+ * shape's words from slot B, its reference in A.  The object that this step
+ * makes whole is made here; any other step, a later chunk of a larger object
+ * or a fault, answers SMLM_STEP_COLD for cold_alloc(), which is the whole of
+ * it.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	if (r->call->objects == NULL || !create_whole(r->call->objects,
+	    smlm_shape_id(trailing(r, o)), &r->slots[o->b], &r->slots[o->a]))
+		return (SMLM_STEP_COLD);
+	r->pc = end;
+	return (SMLM_STEP_GO_ON);
+}
+
+/* ALLOC whole, for a step that meaning_alloc() leaves. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
 	return (create_fixed(r, o, end, SMLM_SPACE_HEAP));
 }
@@ -3390,7 +3421,7 @@ phase_price(const smlm_hot_t *r, smlm_isa_opcode_t op, uint32_t *fuel)
 	smlm_sched_collector_step_info_t figures = { .fuel = 1 };
 	smlm_sched_collector_step_t phase;
 
-	if (collects_at(op) && r->call->objects != NULL &&
+	if (collects_at(op) && collection_pending(r->call->objects) &&
 	    smlm_collection_phase(r->call->objects, &phase)) {
 		/* Every phase has its row: the enumeration is the rows. */
 		(void)smlm_sched_collector_step_lookup(phase, &figures);
@@ -3437,6 +3468,11 @@ step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
 			    smlm_message_units(sized.bytes));
 	}
 #endif
+	/* The object memory holds the code's shape table at hand. */
+	if (smlm_pricing(op) == SMLM_ISA_PRICING_CREATION &&
+	    r->call->objects != NULL)
+		return (smlm_price_with(op, o, smlm_shapes_creation_words(
+		    r->call->objects->shapes, smlm_shape_id(trailing(r, o)))));
 	return (smlm_price(r->call->process->code, op, o));
 }
 

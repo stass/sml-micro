@@ -647,23 +647,25 @@ smlm_price_ignores_operands(smlm_isa_opcode_t op)
 }
 
 /*
- * The price of a step of op whose operands are *o, in code: the row's cost;
- * plus B for the kind that includes a count; plus smlm_code_creation_words()
- * for a creation; plus smlm_code_element_words() for an element; plus
- * smlm_code_send_units() for a send.  This is the one price function, but for
- * a receive, whose price the state of the ring sets.  The opcode, the operands
- * and the admitted shape table give the price of every other kind, so it is
- * one figure per PC.  Admission keeps a count at most MAXSTEP less the cost,
+ * The price of a step of op whose operands are *o: the row's cost; plus B for
+ * the kind that includes a count; plus words, for the kinds whose caller reads
+ * a figure from the admitted tables: the words that the step of a creation
+ * writes (smlm_code_creation_words()), those that an element spans
+ * (smlm_code_element_words()), or the units of a send
+ * (smlm_code_send_units()).  This is the one price function, but for a
+ * receive, whose price the state of the ring sets.  The opcode, the operands
+ * and the admitted tables give the price of every other kind, so it is one
+ * figure per PC.  Admission keeps a count at most MAXSTEP less the cost,
  * spec/isa a creation's cost plus its chunk and an element row's cost plus the
  * element bound at most MAXSTEP, and spec/image an element at most that bound,
  * so the price is at most MAXSTEP.  Called with a constant op, it folds to the
- * cost, the cost plus B, the creation call or the element call.
+ * cost, the cost plus B or the cost plus words.
  * The seeded fault SMLM_ADMISSION_SEED_ROW_PRICE (test/CMakeLists.txt)
  * prices a creation step by the row's cost alone.
  */
 static inline uint32_t
-smlm_price(const smlm_code_t *code, smlm_isa_opcode_t op,
-    const smlm_operands_t *o)
+smlm_price_with(smlm_isa_opcode_t op, const smlm_operands_t *o,
+    uint32_t words)
 {
 	smlm_isa_opcode_info_t info = { .cost = 0 };
 
@@ -671,24 +673,46 @@ smlm_price(const smlm_code_t *code, smlm_isa_opcode_t op,
 	switch (info.pricing) {
 	case SMLM_ISA_PRICING_TABLE:
 		break;
-	case SMLM_ISA_PRICING_MESSAGE:
-		return ((uint32_t)info.cost + smlm_code_send_units(code, o));
 	/* The record sets it, and the step that takes one adds its units. */
 	case SMLM_ISA_PRICING_RECORD:
 		break;
 	case SMLM_ISA_PRICING_TABLE_PLUS_COUNT:
 		return ((uint32_t)info.cost + o->b);
 	case SMLM_ISA_PRICING_CREATION:
-#ifndef SMLM_ADMISSION_SEED_ROW_PRICE
-		return ((uint32_t)info.cost + smlm_code_creation_words(code, o));
-#else
-		(void)code;
+#ifdef SMLM_ADMISSION_SEED_ROW_PRICE
 		break;
 #endif
 	case SMLM_ISA_PRICING_ELEMENT:
-		return ((uint32_t)info.cost + smlm_code_element_words(code, o));
+	case SMLM_ISA_PRICING_MESSAGE:
+		return ((uint32_t)info.cost + words);
 	}
 	return ((uint32_t)info.cost);
+}
+
+/* How op is priced; with a constant op it folds to a constant. */
+static inline smlm_isa_pricing_t
+smlm_pricing(smlm_isa_opcode_t op)
+{
+	smlm_isa_opcode_info_t info = { .pricing = SMLM_ISA_PRICING_TABLE };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+	return (info.pricing);
+}
+
+/* smlm_price_with() the words or units that the tables of code give. */
+static inline uint32_t
+smlm_price(const smlm_code_t *code, smlm_isa_opcode_t op,
+    const smlm_operands_t *o)
+{
+	uint32_t words = 0;
+
+	if (smlm_pricing(op) == SMLM_ISA_PRICING_CREATION)
+		words = smlm_code_creation_words(code, o);
+	else if (smlm_pricing(op) == SMLM_ISA_PRICING_ELEMENT)
+		words = smlm_code_element_words(code, o);
+	else if (smlm_pricing(op) == SMLM_ISA_PRICING_MESSAGE)
+		words = smlm_code_send_units(code, o);
+	return (smlm_price_with(op, o, words));
 }
 
 #endif

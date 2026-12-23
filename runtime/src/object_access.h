@@ -312,6 +312,13 @@ heap_frontier(const smlm_objects_t *objects)
 	return (objects->heap.at + objects->near[NEAR_HEAP].used);
 }
 
+/* Moves the frontier of the heap to word end of the block. */
+[[gnu::always_inline]] static inline void
+move_heap_frontier(smlm_objects_t *objects, uint32_t end)
+{
+	objects->near[NEAR_HEAP].used = end - objects->heap.at;
+}
+
 /*
  * Whether a collection is under way in objects, an object memory or NULL:
  * its pending operation is a collection.  smlm_collection_pending() gives
@@ -854,6 +861,123 @@ heap_store_field(smlm_objects_t *objects, uint32_t word,
 	    .space = SMLM_SPACE_HEAP, .at = objects->heap.at + place.at }),
 	    SMLM_IMAGE_OBJECT_HEADER_WORDS + index, value);
 	return (NEAR_DONE);
+}
+
+/* The header of an object of shape and size, each of which fits its field. */
+[[gnu::always_inline]] static inline smlm_header_t
+header_of(smlm_shape_id_t shape, uint32_t size)
+{
+	return ((smlm_header_t){ .raw =
+	    shape.raw << SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT | size });
+}
+
+/*
+ * Writes the bits of words words, at least one and at most 32, from bit on in
+ * the start map map: the first as header says, every other clear, whatever
+ * the storage held, for it can hold the bit of a dead object.  The seeded fault
+ * SMLM_OBJECT_SEED_STARTS_KEPT leaves each bit but a header's as it was, and
+ * SMLM_OBJECT_SEED_NEXT_STARTS_KEPT those in the map's next word.
+ */
+[[gnu::always_inline]] static inline void
+map_words(uint32_t *map, uint32_t bit, uint32_t words, bool header)
+{
+	uint32_t span = UINT32_MAX >> (32 - words);
+	const uint32_t low = bit % 32;
+
+	map += bit / 32;
+#ifdef SMLM_OBJECT_SEED_STARTS_KEPT
+	span = 0;
+#endif
+	map[0] &= ~(span << low);
+#ifndef SMLM_OBJECT_SEED_NEXT_STARTS_KEPT
+	if (low + words > 32)
+		map[1] &= ~(span >> (32 - low));
+#endif
+	map[0] |= (header ? UINT32_C(1) : 0) << low;
+}
+
+/*
+ * Whether words words of the heap are free beyond its frontier for a step to
+ * take at once: no operation is pending, whose own steps alone go on, no build
+ * is open, and the words end at the heap's end or before it.  The seeded
+ * faults SMLM_OBJECT_SEED_ROOM_WHILE_PENDING and SMLM_OBJECT_SEED_NO_ROOM_TEST
+ * each leave out one test.
+ */
+[[gnu::always_inline]] static inline bool
+room_at_once(const smlm_objects_t *objects, uint32_t words)
+{
+#ifndef SMLM_OBJECT_SEED_ROOM_WHILE_PENDING
+	if (moves_refused(objects))
+		return (false);
+#endif
+#ifndef SMLM_OBJECT_SEED_NO_ROOM_TEST
+	if (words > objects->heap.words - objects->near[NEAR_HEAP].used)
+		return (false);
+#else
+	(void)words;
+#endif
+	return (true);
+}
+
+/*
+ * Whether a RESERVE of words words commits with nothing changed: they are free
+ * at once, and the object memory does not collect at every collection point,
+ * which the seeded fault SMLM_OBJECT_SEED_NEVER_ALWAYS does not ask.
+ */
+[[gnu::always_inline]] static inline bool
+reserved_at_once(const smlm_objects_t *objects, uint32_t words)
+{
+#ifndef SMLM_OBJECT_SEED_NEVER_ALWAYS
+	if (objects->collect_always)
+		return (false);
+#endif
+	return (room_at_once(objects, words));
+}
+
+/*
+ * The creation in the heap of an object of shape id, the shape operand of an
+ * admitted ALLOC, that one step makes whole, its payload the shape's slots
+ * from source on: writes the object, moves the frontier past it, writes its
+ * reference to *word, which may lie among the source, and returns true.  It
+ * is the creation that smlm_create_begin() and one smlm_create_step() make,
+ * with nothing kept between them.  Returns false, having changed nothing,
+ * for a creation that takes more than a chunk, that has no room or that is
+ * refused, which are theirs.  The seeded fault SMLM_OBJECT_SEED_WHOLE_ANY_SIZE
+ * makes an object of any size in the one step.
+ */
+[[gnu::always_inline]] static inline bool
+create_whole(smlm_objects_t *objects, smlm_shape_id_t id,
+    const uint32_t *source, uint32_t *word)
+{
+	static_assert(SMLM_ISA_CREATION_CHUNK <= 32,
+	    "map_words() writes the bits of a chunk");
+	const uint32_t used = objects->near[NEAR_HEAP].used;
+	const uint32_t at = objects->heap.at + used;
+	smlm_shape_t shape;
+	uint32_t *payload;
+	uint32_t i;
+
+	if (!smlm_shapes_find(objects->shapes, id, &shape) ||
+	    !room_at_once(objects, shape.slots +
+	    SMLM_IMAGE_OBJECT_HEADER_WORDS))
+		return (false);
+#ifndef SMLM_OBJECT_SEED_WHOLE_ANY_SIZE
+	if (shape.slots > SMLM_ISA_CREATION_CHUNK -
+	    SMLM_IMAGE_OBJECT_HEADER_WORDS)
+		return (false);
+#endif
+	objects->block[at] = header_of(id, shape.slots).raw;
+	payload = objects->block + at + SMLM_IMAGE_OBJECT_HEADER_WORDS;
+	/* A few words: unrolling them costs more than it saves. */
+#pragma clang loop unroll(disable) vectorize(disable)
+	for (i = 0; i < shape.slots; i++)
+		payload[i] = source[i];
+	map_words(objects->block + objects->heap.map_at, used,
+	    shape.slots + SMLM_IMAGE_OBJECT_HEADER_WORDS, true);
+	move_heap_frontier(objects, at + shape.slots +
+	    SMLM_IMAGE_OBJECT_HEADER_WORDS);
+	*word = at * SMLM_IMAGE_WORD_BYTES;
+	return (true);
 }
 
 #endif /* !SMLM_OBJECT_ACCESS_H */

@@ -34,6 +34,7 @@
 #include "admission.h"
 #include "load.h"
 #include "smlm_image.h"
+#include "smlm_isa.h"
 #include "units.h"
 
 /*
@@ -156,6 +157,26 @@ smlm_shapes_describe(smlm_shapes_t table, smlm_shape_id_t id,
 		d->count_word = shape.width > 0 || shape.slots == 0;
 	}
 	return (true);
+}
+
+/*
+ * The words that a step of a creation of shape id writes at most: the object
+ * of a fixed payload, its header included, up to a chunk, and a whole chunk
+ * of an array, whose length is a slot's value.  A fixed payload is at most the
+ * header's size field, so the sum with the header does not wrap.
+ */
+static inline uint32_t
+smlm_shapes_creation_words(smlm_shapes_t table, smlm_shape_id_t id)
+{
+	smlm_shape_t shape;
+	uint32_t words;
+
+	if (!smlm_shapes_find(table, id, &shape) ||
+	    shape.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY)
+		return (SMLM_ISA_CREATION_CHUNK);
+	words = shape.slots + SMLM_IMAGE_OBJECT_HEADER_WORDS;
+	return (words < SMLM_ISA_CREATION_CHUNK ? words :
+	    SMLM_ISA_CREATION_CHUNK);
 }
 
 #endif /* !SMLM_SHAPE_TABLE_H */

@@ -1475,6 +1475,40 @@ test_step_reserve_and_alloc(smlm_unit_t *unit)
 }
 
 /*
+ * An ALLOC at every place of the heap leaves the start map with the bit of its
+ * header and none of its payload, whatever the map held: across the end of a
+ * word of the map too.
+ */
+static void
+test_step_alloc_starts(smlm_unit_t *unit)
+{
+	for (int before = 24; before < 36; before++) {
+		program_t p = { .units = 0 };
+		uint32_t stack[STEP_SLOTS];
+		uint32_t word;
+		smlm_object_t o;
+		smlm_call_t call;
+		fixture_t *f;
+
+		emit_alloc(&p, 0, 1, PAIR);
+		f = step_fixture(unit, &p);
+		/* Of before words: a header, a count and the bytes. */
+		SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, BYTES,
+		    (before - 2) * 4, NULL, 0, &o) > 0);
+		word = smlm_frontier(f->objects, SMLM_SPACE_HEAP) * 4;
+		call = run_steps(unit, f, f->objects, stack);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+		    call.value == word);
+		SMLM_CHECK(unit, resolves(f, word, SMLM_ACCESS_COLLECTOR, 0,
+		    NULL));
+		SMLM_CHECK(unit, !resolves(f, word + 4, SMLM_ACCESS_COLLECTOR,
+		    0, NULL) && !resolves(f, word + 8, SMLM_ACCESS_COLLECTOR,
+		    0, NULL));
+		release(f);
+	}
+}
+
+/*
  * An ALLOC with no room faults with HeapLimit before it writes: the
  * frontier stays, and the word past it keeps its contents; it is no
  * collection point.  A RESERVE that the room cannot cover is one: it
@@ -4974,6 +5008,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_allocn_price_and_faults),
 	SMLM_UNIT_CASE(test_step_allocn_stopped_after_every_step),
 	SMLM_UNIT_CASE(test_step_reserve_and_alloc),
+	SMLM_UNIT_CASE(test_step_alloc_starts),
 	SMLM_UNIT_CASE(test_step_alloc_heap_limit),
 	SMLM_UNIT_CASE(test_step_alloc_stopped_after_every_step),
 	SMLM_UNIT_CASE(test_held_object_refused),

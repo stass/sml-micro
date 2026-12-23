@@ -219,7 +219,7 @@ smlm_header_make(smlm_shape_id_t shape, uint32_t size, smlm_header_t *header)
 	if (size >= UINT32_C(1) << SMLM_IMAGE_OBJECT_HEADER_SIZE_BITS ||
 	    shape.raw >= UINT32_C(1) << SMLM_IMAGE_OBJECT_HEADER_SHAPE_BITS)
 		return (false);
-	header->raw = shape.raw << SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT | size;
+	*header = header_of(shape, size);
 	return (true);
 }
 
@@ -1027,22 +1027,19 @@ map_object(smlm_batch_t *batch, uint32_t words)
 	const space_t *s = space_of(batch->objects, batch->space);
 	uint32_t *map = batch->objects->block + s->map_at;
 	const uint32_t header = batch->at - s->at;
-	uint32_t end = header + words;
+	uint32_t mapped = words;
 
 	/*
 	 * The seeded fault SMLM_OBJECT_SEED_BATCH_STARTS_KEPT leaves each bit
 	 * but the header's as the storage had it.
 	 */
 #ifdef SMLM_OBJECT_SEED_BATCH_STARTS_KEPT
-	end = header;
+	mapped = SMLM_IMAGE_OBJECT_HEADER_WORDS;
 #endif
-	for (uint32_t bit = header, n; bit < end; bit += n) {
-		n = 32 - bit % 32;
-		if (n > end - bit)
-			n = end - bit;
-		map[bit / 32] &= ~((UINT32_MAX >> (32 - n)) << bit % 32);
+	for (uint32_t at = 0, n; at < mapped; at += n) {
+		n = mapped - at < 32 ? mapped - at : 32;
+		map_words(map, header + at, n, at == 0);
 	}
-	map_put(map, header, true);
 	batch->at += words;
 }
 
@@ -2525,7 +2522,7 @@ static void
 publish(smlm_objects_t *objects, smlm_space_kind_t space, uint32_t end)
 {
 	if (space == SMLM_SPACE_HEAP)
-		objects->near[NEAR_HEAP].used = end - objects->heap.at;
+		move_heap_frontier(objects, end);
 	else
 		objects->regions->now.bump = (end - objects->scratch.at) *
 		    SMLM_IMAGE_WORD_BYTES;
