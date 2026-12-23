@@ -6,14 +6,15 @@
 $LOAD_PATH.unshift(File.expand_path('../strata/lib', __dir__))
 require_relative '../gen/tables'
 require_relative '../../bench/starts'
+require_relative '../../spec/isa/instruction_layout'
 require_relative 'words'
 
 module IsaSearch
   # One opcode's row of the instruction table: the operand roles of its
-  # fields A and B, its trailing kind and what a step does to control. A role
-  # is a row of the table of operands, a trailing kind one of the table of
-  # trailing units.
-  Opcode = Data.define(:a, :b, :trailing, :flow) do
+  # fields A and B, its trailing kind, what a step does to control and the
+  # layout of the set's instructions. A role is a row of the table of
+  # operands, a trailing kind one of the table of trailing units.
+  Opcode = Data.define(:a, :b, :trailing, :flow, :layout) do
     # The slots that the instruction reads or writes through A and through B.
     # Where a shape or a window's width gives an operand's span, the role
     # states its least, and only those slots are known here. The slot of an
@@ -28,15 +29,18 @@ module IsaSearch
 
     def immediate? = b.immediate == 1 || trailing.name == :k
     def branch? = trailing.name == :s
-    def units = 1 + trailing.unit
+
+    # The PC that a branch goes to.
+    def target(branch) = layout.target(branch.pc, branch.mnemonic, branch.a, branch.b, branch.imm)
   end
 
   # The opcodes by mnemonic, from the checked model of the instruction set.
   def self.opcodes
     model = Gen::SOURCES.find { _1.spec == :isa }.program(BenchRun::REPO).database.check!
     operand, trailing = %i[operand trailing].map { |relation| model.rows(relation).to_h { [_1.name, _1] } }
+    layout = InstructionLayout.new(model)
     model.rows(:opcode).to_h do |row|
-      [row.mnemonic, Opcode.new(a: operand.fetch(row.a), b: operand.fetch(row.b), trailing: trailing.fetch(row.trailing), flow: row.flow)]
+      [row.mnemonic, Opcode.new(a: operand.fetch(row.a), b: operand.fetch(row.b), trailing: trailing.fetch(row.trailing), flow: row.flow, layout:)]
     end
   end
 
@@ -86,14 +90,9 @@ module IsaSearch
              .group_by { |run| name(run, rows) }
     end
 
-    # The PCs that a branch goes to. A delta counts from the end of its
-    # instruction, which is where the next one starts. A branch that ends the
-    # code is a jump: it has no operand, so no prefix, and its row gives its
-    # length.
+    # The PCs that a branch goes to.
     def targets(instructions, rows)
-      last = instructions.last or return []
-      ends = [*instructions.drop(1).map(&:pc), last.pc + rows[last].units]
-      reached = instructions.zip(ends).filter_map { |i, after| after + i.imm if rows[i].branch? }.uniq
+      reached = instructions.filter_map { |i| rows[i].target(i) if rows[i].branch? }.uniq
       astray = reached - instructions.map(&:pc)
       raise Unreadable, "a branch to PC #{astray.first}, where no instruction starts" unless astray.empty?
 

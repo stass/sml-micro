@@ -212,8 +212,8 @@ read_at(const smlm_code_t *code, uint32_t pc, instruction_t *in)
 	(void)smlm_isa_opcode_lookup((uint8_t)in->o.op, &in->row);
 	(void)smlm_isa_trailing_lookup(in->row.trailing, &trailing);
 	in->unit = trailing.unit > 0 ?
-	    smlm_code_unit_at(bytes, in->o.word_at + 1) : 0;
-	in->end = in->o.word_at + 1 + (uint32_t)trailing.unit;
+	    smlm_trailing_unit(bytes, &in->o, 0) : 0;
+	in->end = smlm_instruction_end(&in->o, trailing.unit);
 }
 
 /*

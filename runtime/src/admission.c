@@ -1056,7 +1056,7 @@ uint32_t
 smlm_code_creation_words(const smlm_code_t *code, const smlm_operands_t *o)
 {
 	return (smlm_shapes_creation_words(smlm_code_shapes(code),
-	    smlm_shape_id(smlm_code_unit_at(code->code, o->word_at + 1))));
+	    smlm_shape_id(smlm_trailing_unit(code->code, o, 0))));
 }
 
 /* Its trailing unit, the shape ID, lies in the code: decode() admitted it. */
@@ -1064,7 +1064,7 @@ uint32_t
 smlm_code_element_words(const smlm_code_t *code, const smlm_operands_t *o)
 {
 	return (smlm_form_slots(smlm_shapes_element(smlm_code_shapes(code),
-	    smlm_shape_id(smlm_code_unit_at(code->code, o->word_at + 1)))));
+	    smlm_shape_id(smlm_trailing_unit(code->code, o, 0)))));
 }
 
 uint32_t
@@ -1333,17 +1333,17 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	case SMLM_ISA_TRAILING_SHAPE:
 	case SMLM_ISA_TRAILING_WINDOW:
 	case SMLM_ISA_TRAILING_DESCRIPTOR:
-		decoded->imm = (int32_t)smlm_code_unit_at(code->code,
-		    at + 1);
+		decoded->imm = (int32_t)smlm_trailing_unit(code->code,
+		    &o, 0);
 		break;
 	case SMLM_ISA_TRAILING_FIELD:
 	case SMLM_ISA_TRAILING_INDEXED:
-		decoded->imm = (int32_t)smlm_code_unit_at(code->code,
-		    at + 1);
-		decoded->field = smlm_code_unit_at(code->code, at + 2);
+		decoded->imm = (int32_t)smlm_trailing_unit(code->code,
+		    &o, 0);
+		decoded->field = smlm_trailing_unit(code->code, &o, 1);
 		break;
 	case SMLM_ISA_TRAILING_S:
-		trailing = smlm_code_unit_at(code->code, at + 1);
+		trailing = smlm_trailing_unit(code->code, &o, 0);
 		decoded->imm = smlm_signed_unit(trailing);
 		decoded->target = smlm_branch_target(pc +
 		    decoded->units, trailing);
@@ -1469,7 +1469,7 @@ smlm_code_creation_inputs(const smlm_code_t *code, const smlm_operands_t *o)
 	smlm_shape_t shape;
 
 	if (!smlm_code_shape(code,
-	    smlm_shape_id(smlm_code_unit_at(code->code, o->word_at + 1)), &shape))
+	    smlm_shape_id(smlm_trailing_unit(code->code, o, 0)), &shape))
 		return (0);
 	return (creation_inputs(&shape));
 }

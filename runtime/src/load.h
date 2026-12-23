@@ -210,8 +210,8 @@ typedef struct smlm_element_form {
  * opcode field of its instruction word, not yet looked up; A and B with a
  * prefix's nibbles above the word's fields; and word_at, the position of
  * the instruction word, which is the instruction's start or, after a WIDE
- * prefix, the unit after it.  The instruction ends at word_at plus the
- * units of its trailing kind, and a trailing unit is the one at word_at + 1.
+ * prefix, the unit after it.  smlm_instruction_end() and
+ * smlm_trailing_unit() find the instruction's end and its trailing units.
  * smlm_operands_in() leaves element alone: a step that runs an element access
  * inline sets it as it reads the price (step_price() in steps.h), and its
  * meaning reads the shape table no second time.  No other step reads it.
@@ -323,6 +323,38 @@ static inline uint32_t
 smlm_branch_target(uint32_t end, uint32_t unit)
 {
 	return (end + (uint32_t)smlm_signed_unit(unit));
+}
+
+/*
+ * The trailing unit i, from 0, of the instruction whose operands are *o.  The
+ * caller knows that its trailing kind has more than i units and that they lie
+ * in the code.
+ */
+static inline uint32_t
+smlm_trailing_unit(const uint8_t *code, const smlm_operands_t *o, uint32_t i)
+{
+	return (smlm_code_unit_at(code, o->word_at + 1 + i));
+}
+
+/*
+ * The PC just past the instruction whose operands are *o, its trailing kind
+ * having trailing units.
+ */
+static inline uint32_t
+smlm_instruction_end(const smlm_operands_t *o, uint32_t trailing)
+{
+	return (o->word_at + 1 + trailing);
+}
+
+/*
+ * Where the branch whose operands are *o goes: its delta is its one trailing
+ * unit.
+ */
+static inline uint32_t
+smlm_instruction_target(const uint8_t *code, const smlm_operands_t *o)
+{
+	return (smlm_branch_target(smlm_instruction_end(o, 1),
+	    smlm_trailing_unit(code, o, 0)));
 }
 
 #endif

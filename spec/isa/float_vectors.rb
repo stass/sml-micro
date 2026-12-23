@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "instruction_layout"
+
 # The vectors of float_vectors.txt, read here, and the case that runs them
 # through spec/isa, laid out here and never written to a file:
 # IsaSamples.database gives the case float_vectors this text. Each function of
@@ -114,18 +116,15 @@ module FloatVectors
   def words(pattern, n) = Array.new(n) { (pattern >> (32 * _1)) & 0xFFFF_FFFF }
 
   # The text of the case float_vectors, laid out by model, the checked
-  # model of spec/isa's rules: its opcode table numbers and prices the
-  # steps, and its constant wide_prefix makes the prefix of an operand
-  # above 15.
+  # model of spec/isa's rules.
   def case_text(model)
-    number = model.rows(:opcode).to_h { [_1.mnemonic, _1.number] }
-    prefix = model.rows(:constant).find { _1.name == :wide_prefix }.value
+    layout = InstructionLayout.new(model)
     head = <<~DL
       # The float vectors (spec/isa/float_vectors.txt), laid out by
       # spec/isa/float_vectors.rb, whose header says how.
     DL
     programs = functions(model).each_slice(PROGRAM_FUNCTIONS).each_with_index.map do |fs, k|
-      fns = fs.each_with_index.map { |f, i| function_text(f, i, number, prefix) }
+      fns = fs.each_with_index.map { |f, i| function_text(f, i, layout) }
       "program(id: :float_vectors_p#{k}, role: :test) {\n#{fns.join}}\n"
     end
     procs = functions(model).each_index.map do
@@ -139,14 +138,19 @@ module FloatVectors
     "#{head}#{programs.join}#{procs.join}#{results.uniq.join}"
   end
 
-  def function_text(f, id, number, prefix)
-    unit = ->(mnemonic, a, b, k = nil) { instr(number.fetch(mnemonic), prefix, a, b, k, mnemonic) }
+  # The text of function f: each instruction's units, the first with the
+  # instruction as its note.
+  def function_text(f, id, layout)
     units = []
+    emit = lambda do |mnemonic, a, b, *k|
+      note = k.empty? ? "#{mnemonic} r#{a},r#{b}" : format("%s r%d,0x%X", mnemonic, a, *k)
+      units.concat(layout.units(mnemonic, a, b, *k).zip([note]))
+    end
     f.operands.each do |operand|
       at = f.slot_of(operand)
       words(operand.pattern, operand.words).each_with_index do |w, i|
-        units.concat(unit.("LI", at + i, 0, w & 0xFFFF))
-        units.concat(unit.("LIH", at + i, 0, w >> 16))
+        emit.("LI", at + i, 0, w & 0xFFFF)
+        emit.("LIH", at + i, 0, w >> 16)
       end
     end
     at = f.first_result
@@ -154,29 +158,16 @@ module FloatVectors
       b = f.slot_of(Operand.new(v.b, v.b_words))
       unless v.unary?
         a = f.slot_of(Operand.new(v.a, v.a_words))
-        v.a_words.times { units.concat(unit.("MOV", at + _1, a + _1)) }
+        v.a_words.times { emit.("MOV", at + _1, a + _1) }
       end
-      units.concat(unit.(v.mnemonic, at, b))
+      emit.(v.mnemonic, at, b)
       at += v.a_words
     end
-    units.concat(unit.("HALT", 0, 0))
+    emit.("HALT", 0, 0)
     lines = units.each_with_index.map do |(value, note), i|
-      code = format("    code(at: %-3s value: 0x%04X).", "#{i},", value)
+      code = format("    code(at: %-3s value: 0x%X).", "#{i},", value)
       note ? "#{code}  # #{note}\n" : "#{code}\n"
     end
     "  function(id: #{id}, last_slot: #{at - 1}) {\n#{lines.join}  }\n"
-  end
-
-  # The units of one instruction in the instruction layout (opcode byte, then
-  # A's and B's low four bits), each [value, note]: the prefix first when an
-  # operand is above 15 (its byte, then A's and B's high four bits), and k
-  # after it when the instruction has a trailing unit (k not nil; B unused).
-  def instr(op, prefix, a, b, k, name)
-    note = k ? format("%s r%d,0x%X", name, a, k) : "#{name} r#{a},r#{b}"
-    out = []
-    out << [(prefix << 8) | ((a >> 4) << 4) | (k ? 0 : b >> 4), nil] if a > 15 || (!k && b > 15)
-    out << [(op << 8) | ((a & 0xF) << 4) | (k ? 0 : b & 0xF), note]
-    out << [k, nil] if k
-    out
   end
 end

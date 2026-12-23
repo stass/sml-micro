@@ -2799,11 +2799,12 @@ each test's comment names its seed).
   `smlm_isa.h` + the one operand reader `smlm_operands_in` (form given;
   `smlm_operands_at` finds it; WIDE prefix +
   word -> opcode field, A, B, `word_at`; admission's `decode()` and the
-  interpreter's; instruction ends at `word_at` + 1 + its trailing kind's
-  `unit`; never decode
-  A/B elsewhere; precondition: `smlm_word_at(code, pc)` < units, which
+  interpreter's; `smlm_trailing_unit(code, o, i)`,
+  `smlm_instruction_end(o, units)`, `smlm_instruction_target(code, o)` = its
+  trailing units, end, branch target; never decode
+  A/B elsewhere, never count from `word_at` in a test; precondition: `smlm_word_at(code, pc)` < units, which
   admission checks first) + the one branch-target calculation
-  `smlm_branch_target` (+ `smlm_branch_delta`; admission's `decode()`
+  `smlm_branch_target` (+ `smlm_signed_unit`; admission's `decode()`
   stores it, `branch_lands()` bounds it to the function; `JNZ`/`JMP`
   steps jump there unchecked; never sign-extend a delta elsewhere);
   `interp.{h,c}` + `steps.h` = process
@@ -3213,8 +3214,10 @@ each test's comment names its seed).
   hand vectors of `spec/isa/float_vectors.txt` (one source: test_isa.rb
   via `float_vectors.rb`, evaluator test reads the file, runtime via
   process vectors); case `float_vectors` has no file: `IsaSamples.database`
-  gives it `FloatVectors.case_text` (numbers, prices, prefix from the
-  rules; spans from the operand roles; programs of 16 functions, each a
+  gives it `FloatVectors.case_text` (prices from the rules, units from
+  `spec/isa/instruction_layout.rb` = the one Ruby writer of an instruction's
+  units, its length, its branch's target, from the model's rows; test_isa.rb
+  holds it against the decoder's rules over the program cases; spans from the operand roles; programs of 16 functions, each a
   fuzz seed under `fuzz_admission.h`'s bounds; a vector whose result is
   `overflow` = last step of a function of its own, its process faults); a float step on operands no
   fact covers has no outcome (add the vector); C steps: union pun, NaN
@@ -4495,7 +4498,8 @@ Run from repo root.
   the most starts (mean over programs; a bound; rows overlap, never add up).
   Report -> records repo, never read by a build. `patterns.rb` = what a pattern
   is (operand roles from `spec/isa`'s checked model: least span only, so words
-  of an allocation, wide element or call's arguments past the first are unseen),
+  of an allocation, wide element or call's arguments past the first are unseen;
+  branch targets from `instruction_layout.rb`),
   `words.rb` = an opcode in words, `isa_search.rb` = rows + report. The head
   names HEAD, not what $BUILD holds: rerun `image-tools` first.
   Tests: `make check C=isa-search`. Not in a report: what a set of rows saves

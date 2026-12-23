@@ -368,7 +368,6 @@ branches_land(const smlm_code_t *code, const smlm_function_t *function,
     const bool *starts)
 {
 	smlm_test_instr_t instr;
-	int64_t target;
 	uint32_t pc;
 
 	for (pc = function->entry.raw; pc < function->end.raw;
@@ -377,10 +376,9 @@ branches_land(const smlm_code_t *code, const smlm_function_t *function,
 			return (false);
 		if (instr.opcode.trailing != SMLM_ISA_TRAILING_S)
 			continue;
-		target = (int64_t)pc + instr.units + instr.imm;
-		if (target < function->entry.raw ||
-		    target >= function->end.raw ||
-		    !starts[target])
+		if (instr.target < function->entry.raw ||
+		    instr.target >= function->end.raw ||
+		    !starts[instr.target])
 			return (false);
 	}
 	return (true);

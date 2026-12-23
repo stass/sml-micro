@@ -48,6 +48,7 @@ lib/clang-runtimes/arm-none-eabi/${arg_MULTILIB}")
 		${smlm_root}/tools/gen/float_helper_vectors.rb
 		${smlm_root}/spec/isa/samples.rb
 		${smlm_root}/spec/isa/float_vectors.rb
+		${smlm_root}/spec/isa/instruction_layout.rb
 		${smlm_root}/spec/isa/float_vectors.txt
 	    COMMENT "Generating the float helpers' vectors"
 	    VERBATIM)

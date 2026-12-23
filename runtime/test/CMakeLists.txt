@@ -220,6 +220,7 @@ set(smlm_vectors_outputs ${smlm_vectors_dir}/smlm_admission_vectors.h
     ${smlm_vectors_dir}/smlm_process_vectors.h)
 file(GLOB smlm_samples CONFIGURE_DEPENDS ${smlm_root}/spec/*/samples.rb
     ${smlm_root}/spec/isa/float_vectors.rb
+    ${smlm_root}/spec/isa/instruction_layout.rb
     ${smlm_root}/spec/isa/float_vectors.txt)
 add_custom_command(
     OUTPUT ${smlm_vectors_outputs}

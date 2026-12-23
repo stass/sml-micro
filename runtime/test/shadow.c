@@ -176,8 +176,8 @@ written_kind(const smlm_shadow_run_t *run, const smlm_operands_t *o,
 	    info->number == SMLM_ISA_OPCODE_LIH)
 		return (SMLM_SHADOW_CONSTANT);
 	if (info->trailing == SMLM_ISA_TRAILING_FIELD) {
-		shape = smlm_code_unit_at(bytes, o->word_at + 1);
-		index = smlm_code_unit_at(bytes, o->word_at + 2) + j;
+		shape = smlm_trailing_unit(bytes, o, 0);
+		index = smlm_trailing_unit(bytes, o, 1) + j;
 		return ((smlm_code_shape_bitmap(run->code,
 		    smlm_shape_id(shape), index / 32) >> index % 32 & 1) != 0 ?
 		    SMLM_SHADOW_REFERENCE : SMLM_SHADOW_SCALAR);
@@ -186,7 +186,7 @@ written_kind(const smlm_shadow_run_t *run, const smlm_operands_t *o,
 		return (j == 0 ? SMLM_SHADOW_REFERENCE : SMLM_SHADOW_SCALAR);
 	if (info->a == SMLM_ISA_OPERAND_ELEMENT_OUT ||
 	    smlm_takes_word_element(info)) {
-		shape = smlm_code_unit_at(bytes, o->word_at + 1);
+		shape = smlm_trailing_unit(bytes, o, 0);
 		if (!smlm_code_describe(run->code, smlm_shape_id(shape), &d) ||
 		    d.element_bits != 0)
 			return (SMLM_SHADOW_SCALAR);
@@ -241,8 +241,8 @@ commit(const smlm_shadow_run_t *run, instruction_t at, bool committed,
 			return (false);
 	}
 	if (info.trailing == SMLM_ISA_TRAILING_INDEXED &&
-	    !read_span(run, at, smlm_code_unit_at(smlm_code_bytes(run->code),
-	    o.word_at + 2), 1, report))
+	    !read_span(run, at, smlm_trailing_unit(smlm_code_bytes(run->code),
+	    &o, 1), 1, report))
 		return (false);
 	if (!committed)
 		return (true);
@@ -256,8 +256,8 @@ commit(const smlm_shadow_run_t *run, instruction_t at, bool committed,
 	if (info.a == SMLM_ISA_OPERAND_ELEMENT_OUT)
 		count = elements;
 	else if (info.a == SMLM_ISA_OPERAND_WINDOW_OUT)
-		count = smlm_window_slots(smlm_code_unit_at(
-		    smlm_code_bytes(run->code), o.word_at + 1));
+		count = smlm_window_slots(smlm_trailing_unit(
+		    smlm_code_bytes(run->code), &o, 0));
 	for (uint32_t j = 0; j < count; j++) {
 		if (at.base + o.a + j >= run->stack_words)
 			break;

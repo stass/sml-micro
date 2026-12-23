@@ -73,7 +73,15 @@ item(id: :execution_form, title: "The execution form: code in bytes", severity: 
     (test_run.c and unread_records.c turn a HALT into a RET, which are two and three bytes;
     test_admission.c, test_process.c, test_schedules.c, bench_runner_images.c) and the measuring
     loop's 22 bytes, X1.3; the float vectors, the shadow check, the test decoder and the search
-    tool's branch targets, which rebuild the layout by hand, X1.4; the check of the step code in
+    tool's branch targets, which rebuild the layout by hand, X1.4 (they take it from load.h and
+    from spec/isa/instruction_layout.rb); the readers that its search found and left, each for
+    the row that rewrites its file: unread_code() of test_schedules.c, X1.3; decode() of
+    admission.c, whose length and target still count from the instruction word (through the
+    readers of load.h admission grew by 1,560 bytes on the Cortex-M55, the calls being inlined
+    otherwise), and the end that verifier.c hands to a branch, X1.6; the three trailing readers and the step length of
+    steps.h and the seed of bench_runner.c that takes a prefix for an instruction, X1.7; the
+    branch targets of test_emit.ml and the two seeds of differential.ml that change the last
+    unit of an instruction as the whole of its constant, X1.8; the check of the step code in
     the Arm ports, which looks for the opcode at the second byte of a unit and for two sets of
     step functions, X1.7; the assembler texts with a delta, carried over by their targets, X1.8;
     the profile, made anew for X1.9.

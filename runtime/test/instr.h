@@ -22,9 +22,8 @@
 
 /*
  * An instruction: the row of its opcode and that of its trailing kind, and the
- * rest of its
- * normal form as admission.c's smlm_decoded_t defines it (the opcode is
- * opcode.number).
+ * rest of its normal form as admission.c's smlm_decoded_t defines it (the
+ * opcode is opcode.number); target is where a branch goes, 0 for any other.
  */
 typedef struct smlm_test_instr smlm_test_instr_t;
 
@@ -36,6 +35,7 @@ struct smlm_test_instr {
 	uint32_t		a;
 	uint32_t		b;
 	uint32_t		units;
+	uint32_t		target;
 };
 
 /*

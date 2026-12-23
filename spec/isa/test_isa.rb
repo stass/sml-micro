@@ -456,6 +456,28 @@ class TestIsa < Minitest::Test
     assert_equal [:golden], m.rows(:admitted).map(&:prog)
   end
 
+  # InstructionLayout writes every instruction of every admitted program of the
+  # cases as the rules read it, and finds the target that they find.
+  def test_the_layout_agrees_with_the_decoder
+    layout = InstructionLayout.new(model("golden"))
+    (IsaSamples::PROGRAM_CASES + IsaSamples::DESCRIPTOR_CASES).each do |name|
+      m = model(name)
+      code = m.rows(:unit).group_by(&:prog).transform_values { |rows| rows.sort_by(&:pc).map(&:value) }
+      targets = m.rows(:branch).to_h { [[_1.prog, _1.pc], _1.target] }
+      kinds = m.rows(:opcode).to_h { [_1.mnemonic, _1.trailing] }
+      counts = m.rows(:trailing).to_h { [_1.name, _1.unit] }
+      admitted = m.rows(:admitted).map(&:prog)
+      m.rows(:instr).select { admitted.include?(_1.prog) }.each do |i|
+        units = code.fetch(i.prog)[i.pc, i.units]
+        where = "#{i.prog}, PC #{i.pc}: #{i.mnemonic}"
+        assert_equal units, layout.units(i.mnemonic, i.a, i.b, *units.last(counts.fetch(kinds.fetch(i.mnemonic)))), where
+        assert_equal i.units, layout.length(i.mnemonic, i.a, i.b), where
+        target = targets[[i.prog, i.pc]]
+        assert_equal target, layout.target(i.pc, i.mnemonic, i.a, i.b, i.imm), where if target
+      end
+    end
+  end
+
   def test_golden_bytes_are_little_endian
     bytes = model("golden").rows(:code_byte, prog: :golden).sort_by(&:offset).map(&:value)
     assert_equal 22, bytes.size
