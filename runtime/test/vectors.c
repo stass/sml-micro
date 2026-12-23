@@ -31,6 +31,9 @@ smlm_vector_named(const char *name)
 	for (i = 0; i < COUNT(smlm_shaped_programs); i++)
 		if (strcmp(smlm_shaped_programs[i].name, name) == 0)
 			return (&smlm_shaped_programs[i]);
+	for (i = 0; i < COUNT(smlm_message_vectors); i++)
+		if (strcmp(smlm_message_vectors[i].name, name) == 0)
+			return (&smlm_message_vectors[i]);
 	fprintf(stderr, "no vector %s\n", name);
 	exit(1);
 }

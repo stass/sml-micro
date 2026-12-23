@@ -8,7 +8,9 @@
 # in C.
 #
 #   ruby tools/gen/gen.rb c DIR       smlm_isa.h, smlm_image.h, smlm_trace.h,
-#                                     smlm_codec.h, smlm_sched.h, smlm_run.h
+#                                     smlm_codec.h, smlm_sched.h, smlm_run.h,
+#                                     and smlm_ops.h, with which a test
+#                                     writes a program by hand
 #   ruby tools/gen/gen.rb ocaml DIR   isa_types.mli, isa.mli, isa.ml and
 #                                     image_types.mli, image.mli, image.ml and
 #                                     trace_types.mli, trace.mli, trace.ml and
@@ -24,19 +26,19 @@
 $LOAD_PATH.unshift(File.expand_path("../strata/lib", __dir__))
 require "fileutils"
 require_relative "c"
+require_relative "c_ops"
 require_relative "ocaml"
 
 module Gen
-  RENDERERS = { "c" => C, "ocaml" => OCaml }.freeze
+  RENDERERS = { "c" => [C, COps], "ocaml" => [OCaml] }.freeze
   OWNED = "# Owned by tools/gen/gen.rb, which deletes any other file here.\n*\n"
 
   # Every file of language, by name, rendered from the specifications
   # under root.
   def self.files(language, root:)
-    renderer = RENDERERS.fetch(language)
-    SOURCES.select { _1.languages.include?(language) }.map do |source|
-      program = source.program(root)
-      renderer.render(Reader.read(source, program))
+    SOURCES.select { _1.languages.include?(language) }.flat_map do |source|
+      tables = Reader.read(source, source.program(root))
+      RENDERERS.fetch(language).map { _1.render(tables) }
     end.reduce({}, :merge)
   end
 

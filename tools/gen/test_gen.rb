@@ -255,7 +255,7 @@ class TestGen < Minitest::Test
       File.utime(Time.at(0), Time.at(0), header)
       File.write(File.join(dir, "stale.h"), "")
       generate("c", dir)
-      assert_equal %w[.gitignore smlm_codec.h smlm_image.h smlm_isa.h smlm_run.h smlm_sched.h smlm_trace.h],
+      assert_equal %w[.gitignore smlm_codec.h smlm_image.h smlm_isa.h smlm_ops.h smlm_run.h smlm_sched.h smlm_trace.h],
                    Dir.children(dir).sort
       assert_equal Gen::OWNED, File.read(File.join(dir, ".gitignore"))
       assert_equal Time.at(0), File.mtime(header),

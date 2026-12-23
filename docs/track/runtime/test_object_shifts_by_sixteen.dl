@@ -1,0 +1,10 @@
+item(id: :test_object_shifts_by_sixteen, title: "Test programs shift by 16 or more in several steps", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    test_object.c builds a word from halves with SHL by 15 and then 1 (test_step_create_without_objects,
+    emit_header, test_step_element_faults) and the image bit with 15, 15 and 1 (emit_image_bytes),
+    from when its encoder took no operand above 15. smlm_op_shl takes any shift, and LIH sets the
+    high half in one instruction. Not done with the move to the encoder, which kept every
+    program's bytes. Fuel that a test states for such a program changes with it.
+    """).
+}

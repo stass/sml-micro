@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "assembly.h"
 #include "interp.h"
 #include "least_quotas.h"
 #include "load.h"
@@ -85,7 +86,6 @@ enum {
 /* Word 0, word 1 a reference, then a payload stretch without one. */
 #define	SPAN_WORDS	(SMLM_SCHED_PAYLOAD_STRETCH + 2)
 #define	STEP_SLOTS	32
-#define	PROGRAM_UNITS	64
 #define	SCRATCH_AT	(HEAP_MAP_AT + 2)
 #define	SCRATCH_WORDS	32
 #define	SCRATCH_MAP_AT	(SCRATCH_AT + SCRATCH_WORDS)
@@ -834,56 +834,21 @@ test_held_object_refused(smlm_unit_t *unit)
 /* The reference word of the first object of the heap. */
 #define	FIRST_REF	(4 * HEAP_AT)
 
-typedef struct program program_t;
-
-struct program {
-	uint8_t		table[4];
-	uint8_t		code[PROGRAM_UNITS * SMLM_ISA_CODE_UNIT_BYTES];
-	uint32_t	units;
-};
-
-static uint32_t
-isa_field(smlm_isa_word_field_t f, uint32_t value)
-{
-	smlm_isa_word_field_info_t info = { .shift = 0 };
-
-	(void)smlm_isa_word_field_lookup(f, &info);
-	return (value << info.shift);
-}
-
+/* The instruction of the row op of the element rows. */
 static void
-emit_unit(program_t *p, uint32_t unit)
+emit_element(smlm_asm_t *p, smlm_isa_opcode_t op, uint32_t a, uint32_t b,
+    uint32_t shape, uint32_t slot)
 {
-	for (uint32_t b = 0; b < SMLM_ISA_CODE_UNIT_BYTES; b++)
-		p->code[p->units * SMLM_ISA_CODE_UNIT_BYTES + b] =
-		    (uint8_t)(unit >> 8 * b);
-	p->units++;
-}
-
-/* An instruction word of op with operands a and b, each below 16. */
-static void
-emit_word(program_t *p, smlm_isa_opcode_t op, uint32_t a, uint32_t b)
-{
-	emit_unit(p, isa_field(SMLM_ISA_WORD_FIELD_OP, op) |
-	    isa_field(SMLM_ISA_WORD_FIELD_A, a) |
-	    isa_field(SMLM_ISA_WORD_FIELD_B, b));
-}
-
-static void
-emit_li(program_t *p, uint32_t a, uint32_t k)
-{
-	emit_word(p, SMLM_ISA_OPCODE_LI, a, 0);
-	emit_unit(p, k);
-}
-
-/* op A,B,s,i: a field load or store of word i of shape s. */
-static void
-emit_field(program_t *p, smlm_isa_opcode_t op, uint32_t a, uint32_t b,
-    uint32_t shape, uint32_t index)
-{
-	emit_word(p, op, a, b);
-	emit_unit(p, shape);
-	emit_unit(p, index);
+	if (op == SMLM_ISA_OPCODE_LDE)
+		smlm_op_lde(p, a, b, shape, slot);
+	else if (op == SMLM_ISA_OPCODE_STE)
+		smlm_op_ste(p, a, b, shape, slot);
+	else if (op == SMLM_ISA_OPCODE_LDEW)
+		smlm_op_ldew(p, a, b, shape, slot);
+	else if (op == SMLM_ISA_OPCODE_STEW)
+		smlm_op_stew(p, a, b, shape, slot);
+	else
+		abort();
 }
 
 /*
@@ -891,18 +856,20 @@ emit_field(program_t *p, smlm_isa_opcode_t op, uint32_t a, uint32_t b,
  * function whose frame is STEP_SLOTS slots.
  */
 static fixture_t *
-step_fixture(smlm_unit_t *unit, program_t *p)
+step_fixture(smlm_unit_t *unit, smlm_asm_t *p)
 {
+	/* The code borrows it for as long as it lives, the same for each. */
+	static uint8_t table[4];
 	smlm_image_word_info_t function = { .bytes = 0 };
 
-	emit_word(p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	smlm_op_halt(p, 0);
 	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &function);
-	if (function.bytes != sizeof(p->table))
+	if (function.bytes != sizeof(table))
 		smlm_unit_fail(unit, __FILE__, __LINE__, "function word"), exit(1);
-	put_le(p->table, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
+	put_le(table, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
 	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
-	return (fixture_of(unit, SMLM_ISA_ROLE_TEST, p->table,
-	    sizeof(p->table), p->code, p->units * SMLM_ISA_CODE_UNIT_BYTES));
+	return (fixture_of(unit, SMLM_ISA_ROLE_TEST, table, sizeof(table),
+	    p->bytes, smlm_asm_finish(p)));
 }
 
 /*
@@ -944,25 +911,13 @@ faulted_bounds(smlm_call_t call)
 
 #ifdef SMLM_EVERY_DISPATCH
 /*
- * The WIDE prefix that lets the next instruction name slot A a, its low four
- * bits in the instruction: none for a below 16.
- */
-static void
-emit_wide_a(program_t *p, uint32_t a)
-{
-	if (a >= 16)
-		emit_unit(p, isa_field(SMLM_ISA_WORD_FIELD_OP,
-		    SMLM_ISA_WIDE_PREFIX) | isa_field(SMLM_ISA_WORD_FIELD_A, a / 16));
-}
-
-/*
  * Every refusal of the resolver, its near leg inline in the steps and its
  * leg out of line, faults a field load or store with Bounds under every
  * dispatch strategy and writes no slot and no object: null, an unaligned
  * word, an interior word, a word past the heap's frontier, a pair under
  * the cell shape; null and the word past the frontier go to the cold leg of
  * the step.  A load of the pair under its shape and a store to a cell under
- * its shape pass.  Each case runs unprefixed and under a WIDE prefix, whose
+ * its shape pass.  Each case runs unprefixed and under a prefix, whose
  * step the tail-call strategy's cold function finds again by the byte after
  * the prefix.  The legs for the image are
  * test_step_constants', test_step_odd_constants' and test_step_constant_writes_fault's.
@@ -1005,9 +960,9 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 			/* Slot A: 0 unprefixed, 16 under the prefix. */
 			const uint32_t a = w / 3 == 0 ? 0 : 16;
 			const size_t d = w % 3;
-			program_t p = { .units = 0 };
+			smlm_asm_t p = { .size = 0 };
 			uint32_t stack[STEP_SLOTS] = { 0 }, first, second;
-			uint64_t counts[PROGRAM_UNITS] = { 0 };
+			uint64_t counts[SMLM_ASM_BYTES] = { 0 };
 			smlm_pc_counts_t pc_counts;
 			smlm_call_work_t work = { 0 };
 			smlm_process_t *process;
@@ -1016,15 +971,14 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 			smlm_call_t call;
 			fixture_t *f;
 
-			emit_wide_a(&p, a);
-			emit_li(&p, a % 16, 77);
-			emit_li(&p, 1, cases[c].word);
-			emit_wide_a(&p, a);
+			smlm_op_li(&p, a, 77);
+			smlm_op_li(&p, 1, cases[c].word);
 			if (cases[c].op == SMLM_ISA_OPCODE_TAG)
-				emit_word(&p, cases[c].op, a % 16, 1);
+				smlm_op_tag(&p, a, 1);
+			else if (cases[c].op == SMLM_ISA_OPCODE_LDF)
+				smlm_op_ldf(&p, a, 1, cases[c].shape, 0);
 			else
-				emit_field(&p, cases[c].op, a % 16, 1,
-				    cases[c].shape, 0);
+				smlm_op_stf(&p, a, 1, cases[c].shape, 0);
 			f = step_fixture(unit, &p);
 			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair,
 			    2, &o) > 0 && smlm_object_word(&o) == FIRST_REF);
@@ -1040,7 +994,7 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 				smlm_unit_fail(unit, __FILE__, __LINE__,
 				    "not started"), exit(1);
 			pc_counts = (smlm_pc_counts_t){ .counts = counts,
-			    .units = p.units };
+			    .units = smlm_asm_next_pc(&p) };
 			call = smlm_interpret_by(dispatches[d], process,
 			    smlm_fuel(1000),
 			    &smlm_unstopped, &work, &pc_counts);
@@ -1067,15 +1021,15 @@ static void
 test_step_tag(smlm_unit_t *unit)
 {
 	const uint32_t pair[2] = { 5, 0 };
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	smlm_object_t o;
 	smlm_shape_t shape;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 1, FIRST_REF);
-	emit_word(&p, SMLM_ISA_OPCODE_TAG, 0, 1);
+	smlm_op_li(&p, 1, FIRST_REF);
+	smlm_op_tag(&p, 0, 1);
 	f = step_fixture(unit, &p);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair, 2, &o) > 0 &&
 	    smlm_object_word(&o) == FIRST_REF);
@@ -1100,11 +1054,11 @@ test_step_tag_faults(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (int kind = 0; kind < 3; kind++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 
-		emit_li(&p, 0, 77);
-		emit_li(&p, 1, FIRST_REF);
-		emit_word(&p, SMLM_ISA_OPCODE_TAG, 0, 1);
+		smlm_op_li(&p, 0, 77);
+		smlm_op_li(&p, 1, FIRST_REF);
+		smlm_op_tag(&p, 0, 1);
 		f = step_fixture(unit, &p);
 		if (kind == 0)
 			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, CLOSURE, 0,
@@ -1132,15 +1086,15 @@ test_step_tag_faults(smlm_unit_t *unit)
 static void
 test_step_field_load_other_shape(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	smlm_object_t o;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 0, 77);
-	emit_li(&p, 1, FIRST_REF);
-	emit_field(&p, SMLM_ISA_OPCODE_LDF, 0, 1, PAIR, 1);
+	smlm_op_li(&p, 0, 77);
+	smlm_op_li(&p, 1, FIRST_REF);
+	smlm_op_ldf(&p, 0, 1, PAIR, 1);
 	f = step_fixture(unit, &p);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, CELL, 0, NULL, 0, &o) > 0);
 	call = run_steps(unit, f, f->objects, stack);
@@ -1153,15 +1107,15 @@ static void
 test_step_load_each_word(smlm_unit_t *unit)
 {
 	const uint32_t pair[2] = { 5, FIRST_REF };
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	smlm_object_t o;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 1, FIRST_REF);
-	emit_field(&p, SMLM_ISA_OPCODE_LDF, 0, 1, PAIR, 0);
-	emit_field(&p, SMLM_ISA_OPCODE_LDF, 2, 1, PAIR, 1);
+	smlm_op_li(&p, 1, FIRST_REF);
+	smlm_op_ldf(&p, 0, 1, PAIR, 0);
+	smlm_op_ldf(&p, 2, 1, PAIR, 1);
 	f = step_fixture(unit, &p);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair, 2, &o) > 0);
 	call = run_steps(unit, f, f->objects, stack);
@@ -1200,16 +1154,16 @@ test_load_past_size(smlm_unit_t *unit)
 static void
 test_step_store_then_load(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	smlm_object_t o;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 3, 42);
-	emit_li(&p, 1, FIRST_REF);
-	emit_field(&p, SMLM_ISA_OPCODE_STF, 3, 1, CELL, 0);
-	emit_field(&p, SMLM_ISA_OPCODE_LDF, 0, 1, CELL, 0);
+	smlm_op_li(&p, 3, 42);
+	smlm_op_li(&p, 1, FIRST_REF);
+	smlm_op_stf(&p, 3, 1, CELL, 0);
+	smlm_op_ldf(&p, 0, 1, CELL, 0);
 	f = step_fixture(unit, &p);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, CELL, 0, NULL, 0, &o) > 0);
 	call = run_steps(unit, f, f->objects, stack);
@@ -1228,15 +1182,15 @@ test_step_store_faults(smlm_unit_t *unit)
 	const uint32_t pair[2] = { 5, 0 };
 	smlm_access_t load = { .kind = SMLM_ACCESS_LOAD,
 	    .shape = smlm_shape_id(PAIR) };
-	program_t wrong = { .units = 0 };
+	smlm_asm_t wrong = { .size = 0 };
 	uint32_t stack[STEP_SLOTS], word;
 	smlm_object_t o;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&wrong, 0, 42);
-	emit_li(&wrong, 1, FIRST_REF);
-	emit_field(&wrong, SMLM_ISA_OPCODE_STF, 0, 1, CELL, 0);
+	smlm_op_li(&wrong, 0, 42);
+	smlm_op_li(&wrong, 1, FIRST_REF);
+	smlm_op_stf(&wrong, 0, 1, CELL, 0);
 	f = step_fixture(unit, &wrong);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair, 2, &o) > 0);
 	call = run_steps(unit, f, f->objects, stack);
@@ -1253,21 +1207,18 @@ test_step_store_faults(smlm_unit_t *unit)
 static void
 test_step_length(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	smlm_object_t run, units, frozen;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 1, FIRST_REF);
-	emit_word(&p, SMLM_ISA_OPCODE_LEN, 0, 1);
-	emit_unit(&p, RUN);
-	emit_li(&p, 1, 4 * (HEAP_AT + 7));
-	emit_word(&p, SMLM_ISA_OPCODE_LEN, 2, 1);
-	emit_unit(&p, UNITS);
-	emit_li(&p, 1, 4 * (HEAP_AT + 9));
-	emit_word(&p, SMLM_ISA_OPCODE_LEN, 3, 1);
-	emit_unit(&p, FROZEN);
+	smlm_op_li(&p, 1, FIRST_REF);
+	smlm_op_len(&p, 0, 1, RUN);
+	smlm_op_li(&p, 1, 4 * (HEAP_AT + 7));
+	smlm_op_len(&p, 2, 1, UNITS);
+	smlm_op_li(&p, 1, 4 * (HEAP_AT + 9));
+	smlm_op_len(&p, 3, 1, FROZEN);
 	f = step_fixture(unit, &p);
 	/* Six words of payload, then one (the count), then four. */
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 3, NULL, 0, &run) > 0 &&
@@ -1291,16 +1242,15 @@ test_step_length(smlm_unit_t *unit)
 static void
 test_step_length_vector_of_array(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	smlm_object_t o;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 0, 77);
-	emit_li(&p, 1, FIRST_REF);
-	emit_word(&p, SMLM_ISA_OPCODE_LEN, 0, 1);
-	emit_unit(&p, FROZEN);
+	smlm_op_li(&p, 0, 77);
+	smlm_op_li(&p, 1, FIRST_REF);
+	smlm_op_len(&p, 0, 1, FROZEN);
 	f = step_fixture(unit, &p);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 2, NULL, 0, &o) > 0);
 	call = run_steps(unit, f, f->objects, stack);
@@ -1316,23 +1266,23 @@ static void
 test_step_null_faults(smlm_unit_t *unit)
 {
 	const uint32_t pair[2] = { 5, 0 };
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	smlm_object_t o;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 0, 77);
-	emit_field(&p, SMLM_ISA_OPCODE_LDF, 0, 1, PAIR, 0);
+	smlm_op_li(&p, 0, 77);
+	smlm_op_ldf(&p, 0, 1, PAIR, 0);
 	f = step_fixture(unit, &p);
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, faulted_bounds(call) && stack[0] == 77);
 	release(f);
 
-	p = (program_t){ .units = 0 };
-	emit_li(&p, 0, 77);
-	emit_li(&p, 1, FIRST_REF);
-	emit_word(&p, SMLM_ISA_OPCODE_TAG, 0, 1);
+	p = (smlm_asm_t){ .size = 0 };
+	smlm_op_li(&p, 0, 77);
+	smlm_op_li(&p, 1, FIRST_REF);
+	smlm_op_tag(&p, 0, 1);
 	f = step_fixture(unit, &p);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair, 2, &o) > 0);
 	call = run_steps(unit, f, NULL, stack);
@@ -1347,7 +1297,7 @@ test_step_null_faults(smlm_unit_t *unit)
 static void
 test_start_objects_of_other_code(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 }, q = { .units = 0 };
+	smlm_asm_t p = { .size = 0 }, q = { .size = 0 };
 	uint32_t stack[STEP_SLOTS] = { 9, 9, 9, 9 };
 	smlm_process_storage_t storage, other;
 	smlm_process_t *process = NULL;
@@ -1381,54 +1331,6 @@ test_start_objects_of_other_code(smlm_unit_t *unit)
 	release(f);
 }
 
-/* RESERVE k: a count of words in its trailing unit. */
-static void
-emit_reserve(program_t *p, uint32_t words)
-{
-	emit_word(p, SMLM_ISA_OPCODE_RESERVE, 0, 0);
-	emit_unit(p, words);
-}
-
-/* ALLOC A,B,s. */
-static void
-emit_alloc(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
-{
-	emit_word(p, SMLM_ISA_OPCODE_ALLOC, a, b);
-	emit_unit(p, shape);
-}
-
-/* ALLOCN A,B,s. */
-static void
-emit_allocn(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
-{
-	emit_word(p, SMLM_ISA_OPCODE_ALLOCN, a, b);
-	emit_unit(p, shape);
-}
-
-/* ALLOCRN A,B,s. */
-static void
-emit_allocrn(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
-{
-	emit_word(p, SMLM_ISA_OPCODE_ALLOCRN, a, b);
-	emit_unit(p, shape);
-}
-
-/* ALLOCR A,B,s. */
-static void
-emit_allocr(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
-{
-	emit_word(p, SMLM_ISA_OPCODE_ALLOCR, a, b);
-	emit_unit(p, shape);
-}
-
-/* TRYALLOCRN A,B,s. */
-static void
-emit_tryallocrn(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
-{
-	emit_word(p, SMLM_ISA_OPCODE_TRYALLOCRN, a, b);
-	emit_unit(p, shape);
-}
-
 /*
  * ENTER with a limit of limit bytes: LI LIMIT_SLOT, plus LIH LIMIT_SLOT
  * from 2^16 up, then ENTER LIMIT_SLOT.  No program that enters a region
@@ -1437,14 +1339,12 @@ emit_tryallocrn(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
 enum { LIMIT_SLOT = 15 };
 
 static void
-emit_enter(program_t *p, uint32_t limit)
+emit_enter(smlm_asm_t *p, uint32_t limit)
 {
-	emit_li(p, LIMIT_SLOT, limit & 0xFFFF);
-	if (limit > 0xFFFF) {
-		emit_word(p, SMLM_ISA_OPCODE_LIH, LIMIT_SLOT, 0);
-		emit_unit(p, limit >> 16);
-	}
-	emit_word(p, SMLM_ISA_OPCODE_ENTER, LIMIT_SLOT, 0);
+	smlm_op_li(p, LIMIT_SLOT, limit & 0xFFFF);
+	if (limit > 0xFFFF)
+		smlm_op_lih(p, LIMIT_SLOT, limit >> 16);
+	smlm_op_enter(p, LIMIT_SLOT);
 }
 
 static bool
@@ -1486,8 +1386,8 @@ creation_price(uint32_t payload_words)
 static void
 test_step_reserve_and_alloc(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
-	program_t over = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
+	smlm_asm_t over = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	uint32_t value;
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
@@ -1495,9 +1395,9 @@ test_step_reserve_and_alloc(smlm_unit_t *unit)
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 1, 7);
-	emit_reserve(&p, HEAP_WORDS);
-	emit_alloc(&p, 0, 1, PAIR);
+	smlm_op_li(&p, 1, 7);
+	smlm_op_reserve(&p, HEAP_WORDS);
+	smlm_op_alloc(&p, 0, 1, PAIR);
 	f = step_fixture(unit, &p);
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
@@ -1514,7 +1414,7 @@ test_step_reserve_and_alloc(smlm_unit_t *unit)
 	    NULL));
 	release(f);
 
-	emit_reserve(&over, HEAP_WORDS + 1);
+	smlm_op_reserve(&over, HEAP_WORDS + 1);
 	f = step_fixture(unit, &over);
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, faulted(call, SMLM_ISA_FAULT_HEAP_LIMIT));
@@ -1530,14 +1430,14 @@ static void
 test_step_alloc_starts(smlm_unit_t *unit)
 {
 	for (int before = 24; before < 36; before++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 		uint32_t stack[STEP_SLOTS];
 		uint32_t word;
 		smlm_object_t o;
 		smlm_call_t call;
 		fixture_t *f;
 
-		emit_alloc(&p, 0, 1, PAIR);
+		smlm_op_alloc(&p, 0, 1, PAIR);
 		f = step_fixture(unit, &p);
 		/* Of before words: a header, a count and the bytes. */
 		SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, BYTES,
@@ -1565,7 +1465,7 @@ static void
 test_step_alloc_heap_limit(smlm_unit_t *unit)
 {
 	for (int op = 0; op < 2; op++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 		uint32_t stack[STEP_SLOTS];
 		uint32_t frontier, past;
 		smlm_object_t o;
@@ -1573,9 +1473,9 @@ test_step_alloc_heap_limit(smlm_unit_t *unit)
 		fixture_t *f;
 
 		if (op == 0)
-			emit_alloc(&p, 0, 1, PAIR);
+			smlm_op_alloc(&p, 0, 1, PAIR);
 		else
-			emit_reserve(&p, 3);
+			smlm_op_reserve(&p, 3);
 		f = step_fixture(unit, &p);
 		/* An array of units of count 0 fills all but two words. */
 		SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, BYTES,
@@ -1610,9 +1510,10 @@ test_step_alloc_heap_limit(smlm_unit_t *unit)
 static void
 test_step_alloc_stopped_after_every_step(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
-	uint32_t value, alloc_pc;
+	uint32_t value;
+	smlm_label_t alloc, after;
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
 	    .shape = smlm_shape_id(BIG) };
 	smlm_process_t *process;
@@ -1626,11 +1527,12 @@ test_step_alloc_stopped_after_every_step(smlm_unit_t *unit)
 
 	static_assert(BIG_WORDS + 1 > 2 * SMLM_ISA_CREATION_CHUNK &&
 	    BIG_WORDS + 1 <= 3 * SMLM_ISA_CREATION_CHUNK, "three chunks");
-	emit_li(&p, 3, 0x1234);
-	emit_li(&p, 15, 0x5678);	/* payload word 14 */
-	emit_reserve(&p, BIG_WORDS + 1);
-	alloc_pc = p.units;
-	emit_alloc(&p, 0, 1, BIG);
+	smlm_op_li(&p, 3, 0x1234);
+	smlm_op_li(&p, 15, 0x5678);	/* payload word 14 */
+	smlm_op_reserve(&p, BIG_WORDS + 1);
+	alloc = smlm_asm_here(&p);
+	smlm_op_alloc(&p, 0, 1, BIG);
+	after = smlm_asm_here(&p);
 	f = step_fixture(unit, &p);
 	request.code = f->code;
 	request.objects = f->objects;
@@ -1642,7 +1544,8 @@ test_step_alloc_stopped_after_every_step(smlm_unit_t *unit)
 	for (int step = 1; step < 3; step++) {
 		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    call.needed.raw == price);
-		SMLM_CHECK(unit, smlm_process_pc(process).raw == alloc_pc);
+		SMLM_CHECK(unit, smlm_process_pc(process).raw ==
+		    smlm_asm_pc(&p, alloc));
 		SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
 		    HEAP_AT);
 		SMLM_CHECK(unit, !smlm_resolve(f->objects, FIRST_REF, &access,
@@ -1654,7 +1557,7 @@ test_step_alloc_stopped_after_every_step(smlm_unit_t *unit)
 	}
 	/* The last step published the object; HALT is still to run. */
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
-	    smlm_process_pc(process).raw == alloc_pc + 2);
+	    smlm_process_pc(process).raw == smlm_asm_pc(&p, after));
 	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
 	    HEAP_AT + BIG_WORDS + 1);
 	call = interpret(process, smlm_fuel(1));
@@ -1688,9 +1591,10 @@ test_step_alloc_price(smlm_unit_t *unit)
 
 	for (size_t i = 0; i < sizeof(objects) / sizeof(objects[0]); i++) {
 		for (uint32_t enough = 0; enough < 2; enough++) {
-			program_t p = { .units = 0 };
+			smlm_asm_t p = { .size = 0 };
 			uint32_t stack[STEP_SLOTS];
-			uint32_t alloc_pc, price = creation_price(objects[i].words);
+			uint32_t price = creation_price(objects[i].words);
+			smlm_label_t alloc;
 			smlm_process_t *process;
 			smlm_call_t call;
 			fixture_t *f;
@@ -1699,9 +1603,9 @@ test_step_alloc_price(smlm_unit_t *unit)
 			    .stack_words = smlm_words(STEP_SLOTS) };
 
 			SMLM_CHECK(unit, price == objects[i].price);
-			emit_reserve(&p, objects[i].words + 1);
-			alloc_pc = p.units;
-			emit_alloc(&p, 0, 1, objects[i].shape);
+			smlm_op_reserve(&p, objects[i].words + 1);
+			alloc = smlm_asm_here(&p);
+			smlm_op_alloc(&p, 0, 1, objects[i].shape);
 			f = step_fixture(unit, &p);
 			request.code = f->code;
 			request.objects = f->objects;
@@ -1716,7 +1620,8 @@ test_step_alloc_price(smlm_unit_t *unit)
 				    call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 				    call.needed.raw == price);
 				SMLM_CHECK(unit,
-				    smlm_process_pc(process).raw == alloc_pc &&
+				    smlm_process_pc(process).raw ==
+				    smlm_asm_pc(&p, alloc) &&
 				    f->block[HEAP_AT] == poison);
 			} else
 				SMLM_CHECK(unit, f->block[HEAP_AT] != poison);
@@ -1734,7 +1639,7 @@ test_step_alloc_price(smlm_unit_t *unit)
 static void
 test_step_allocn_run(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	uint32_t value;
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
@@ -1743,10 +1648,10 @@ test_step_allocn_run(smlm_unit_t *unit)
 	fixture_t *f;
 	bool every = true;
 
-	emit_li(&p, 1, 20);
-	emit_li(&p, 2, 0x1234);
-	emit_allocn(&p, 1, 1, RUN);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 1, 0);
+	smlm_op_li(&p, 1, 20);
+	smlm_op_li(&p, 2, 0x1234);
+	smlm_op_allocn(&p, 1, 1, RUN);
+	smlm_op_halt(&p, 1);
 	f = step_fixture(unit, &p);
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
@@ -1798,8 +1703,8 @@ test_step_array_of_each_length(smlm_unit_t *unit)
 		{ WORDS, 1, 0 }, { RUN, 2, 0 }, { FIVE, 5, 0 },
 		{ BYTES, 0, 1 }, { HALVES, 0, 2 }, { UNITS, 0, 0 },
 	};
-	static void (*const emit[])(program_t *, uint32_t, uint32_t,
-	    uint32_t) = { emit_allocn, emit_allocrn, emit_tryallocrn };
+	static void (*const emit[])(smlm_asm_t *, uint32_t, uint32_t,
+	    uint32_t) = { smlm_op_allocn, smlm_op_allocrn, smlm_op_tryallocrn };
 
 	for (uint32_t n = 0; n < 6 * 3 * 36; n++) {
 		const uint32_t count = n % 36, row = n / 36 % 3;
@@ -1812,7 +1717,7 @@ test_step_array_of_each_length(smlm_unit_t *unit)
 		const uint32_t map_at = row == 0 ? HEAP_MAP_AT : SCRATCH_MAP_AT;
 		const uint32_t space_at = row == 0 ? HEAP_AT : SCRATCH_AT;
 		const uint32_t at = space_at + (row == 0 ? 25 : 0);
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 		const uint32_t past = at - space_at + size + 1;
 		uint32_t stack[STEP_SLOTS];
 		smlm_object_t filler;
@@ -1822,9 +1727,9 @@ test_step_array_of_each_length(smlm_unit_t *unit)
 
 		if (past >= (row == 0 ? HEAP_WORDS : SCRATCH_WORDS))
 			continue;
-		emit_li(&p, 1, count);
+		smlm_op_li(&p, 1, count);
 		for (uint32_t i = 0; i < 5; i++)
-			emit_li(&p, 2 + i, LENGTH_ELEMENT[i]);
+			smlm_op_li(&p, 2 + i, LENGTH_ELEMENT[i]);
 		emit[row](&p, 0, 1, kinds[n / 108].shape);
 		f = step_fixture(unit, &p);
 		if (row == 0)
@@ -1864,24 +1769,24 @@ static void
 test_step_whole_over_its_input(smlm_unit_t *unit)
 {
 	static const struct {
-		void	(*emit)(program_t *, uint32_t, uint32_t, uint32_t);
+		void	(*emit)(smlm_asm_t *, uint32_t, uint32_t, uint32_t);
 		uint32_t at, b, shape;
 	} rows[] = {
-		{ emit_allocn, HEAP_AT, 1, RUN },
-		{ emit_allocrn, SCRATCH_AT, 1, RUN },
-		{ emit_tryallocrn, SCRATCH_AT, 1, RUN },
-		{ emit_allocr, SCRATCH_AT, 2, PAIR },
+		{ smlm_op_allocn, HEAP_AT, 1, RUN },
+		{ smlm_op_allocrn, SCRATCH_AT, 1, RUN },
+		{ smlm_op_tryallocrn, SCRATCH_AT, 1, RUN },
+		{ smlm_op_allocr, SCRATCH_AT, 2, PAIR },
 	};
 
 	for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 		uint32_t stack[STEP_SLOTS] = { 0 };
 		smlm_call_t call;
 		fixture_t *f;
 
-		emit_li(&p, 1, 3);
-		emit_li(&p, 2, 0x77);
-		emit_li(&p, 3, 0);
+		smlm_op_li(&p, 1, 3);
+		smlm_op_li(&p, 2, 0x77);
+		smlm_op_li(&p, 3, 0);
 		rows[i].emit(&p, 2, rows[i].b, rows[i].shape);
 		f = step_fixture(unit, &p);
 		call = run_steps(unit, f, f->objects, stack);
@@ -1908,7 +1813,7 @@ test_step_region_fixed_of_chunks(smlm_unit_t *unit)
 	    SMLM_ISA_CREATION_CHUNK;
 
 	for (uint32_t steps = 1; steps <= chunks; steps++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 		uint32_t stack[STEP_SLOTS] = { 0 };
 		smlm_process_t *process;
 		smlm_start_t request = { .stack = stack,
@@ -1918,7 +1823,7 @@ test_step_region_fixed_of_chunks(smlm_unit_t *unit)
 		smlm_call_t call;
 		fixture_t *f;
 
-		emit_allocr(&p, 0, 1, BIG);
+		smlm_op_allocr(&p, 0, 1, BIG);
 		f = step_fixture(unit, &p);
 		request.code = f->code;
 		request.objects = f->objects;
@@ -1944,16 +1849,16 @@ test_step_region_fixed_of_chunks(smlm_unit_t *unit)
 static void
 test_step_allocn_packed_and_empty(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
-	program_t u = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
+	smlm_asm_t u = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 1, 5);
-	emit_li(&p, 2, 0x0141);
-	emit_allocn(&p, 0, 1, BYTES);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	smlm_op_li(&p, 1, 5);
+	smlm_op_li(&p, 2, 0x0141);
+	smlm_op_allocn(&p, 0, 1, BYTES);
+	smlm_op_halt(&p, 0);
 	f = step_fixture(unit, &p);
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
@@ -1963,9 +1868,9 @@ test_step_allocn_packed_and_empty(smlm_unit_t *unit)
 	    f->block[HEAP_AT + 3] == 0x41);
 	release(f);
 
-	emit_li(&u, 15, 0xFFFF);
-	emit_allocn(&u, 0, 15, UNITS);
-	emit_word(&u, SMLM_ISA_OPCODE_HALT, 0, 0);
+	smlm_op_li(&u, 15, 0xFFFF);
+	smlm_op_allocn(&u, 0, 15, UNITS);
+	smlm_op_halt(&u, 0);
 	f = step_fixture(unit, &u);
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
@@ -1992,7 +1897,7 @@ test_step_allocn_price_and_faults(smlm_unit_t *unit)
 	    SMLM_ISA_FAULT_HEAP_LIMIT };
 
 	for (size_t c = 0; c < sizeof expect / sizeof expect[0]; c++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 		uint32_t stack[STEP_SLOTS];
 		uint32_t past;
 		smlm_start_t request = { .stack = stack,
@@ -2002,15 +1907,15 @@ test_step_allocn_price_and_faults(smlm_unit_t *unit)
 		smlm_call_t call;
 		fixture_t *f;
 
-		emit_li(&p, 1, c == 2 ? HEAP_WORDS : 1);
+		smlm_op_li(&p, 1, c == 2 ? HEAP_WORDS : 1);
 		if (c == 1) {
-			emit_li(&p, 2, 2);
-			emit_word(&p, SMLM_ISA_OPCODE_SUB, 1, 2);
+			smlm_op_li(&p, 2, 2);
+			smlm_op_sub(&p, 1, 2);
 			lead += row_cost(SMLM_ISA_OPCODE_LI) +
 			    row_cost(SMLM_ISA_OPCODE_SUB);
 		}
-		emit_allocn(&p, 0, 1, RUN);
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		smlm_op_allocn(&p, 0, 1, RUN);
+		smlm_op_halt(&p, 0);
 		f = step_fixture(unit, &p);
 		request.code = f->code;
 		request.objects = f->objects;
@@ -2048,9 +1953,10 @@ test_step_allocn_stopped_after_every_step(smlm_unit_t *unit)
 {
 	static const uint32_t element[5] = { 0x1111, 0, 0x3333, 0x4444,
 	    0x5555 };
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
-	uint32_t value, allocn_pc;
+	uint32_t value;
+	smlm_label_t allocn, after;
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
 	    .shape = smlm_shape_id(FIVE) };
 	smlm_process_t *process;
@@ -2067,17 +1973,18 @@ test_step_allocn_stopped_after_every_step(smlm_unit_t *unit)
 
 	static_assert(1 + 6 * 5 > 2 * SMLM_ISA_CREATION_CHUNK &&
 	    1 + 6 * 5 <= 3 * SMLM_ISA_CREATION_CHUNK, "three chunks");
-	emit_li(&p, 1, 6);
+	smlm_op_li(&p, 1, 6);
 	lead += row_cost(SMLM_ISA_OPCODE_LI);
 	for (uint32_t s = 0; s < 5; s++) {
 		if (element[s] == 0)
 			continue;
-		emit_li(&p, 2 + s, element[s]);
+		smlm_op_li(&p, 2 + s, element[s]);
 		lead += row_cost(SMLM_ISA_OPCODE_LI);
 	}
-	allocn_pc = p.units;
-	emit_allocn(&p, 2, 1, FIVE);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 2, 0);
+	allocn = smlm_asm_here(&p);
+	smlm_op_allocn(&p, 2, 1, FIVE);
+	after = smlm_asm_here(&p);
+	smlm_op_halt(&p, 2);
 	f = step_fixture(unit, &p);
 	request.code = f->code;
 	request.objects = f->objects;
@@ -2087,7 +1994,8 @@ test_step_allocn_stopped_after_every_step(smlm_unit_t *unit)
 	for (int step = 1; step < 3; step++) {
 		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    call.needed.raw == price);
-		SMLM_CHECK(unit, smlm_process_pc(process).raw == allocn_pc);
+		SMLM_CHECK(unit, smlm_process_pc(process).raw ==
+		    smlm_asm_pc(&p, allocn));
 		SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
 		    HEAP_AT);
 		SMLM_CHECK(unit, !smlm_resolve(f->objects, FIRST_REF, &access,
@@ -2099,7 +2007,7 @@ test_step_allocn_stopped_after_every_step(smlm_unit_t *unit)
 	}
 	/* The last step published the object; HALT is still to run. */
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
-	    smlm_process_pc(process).raw == allocn_pc + 2);
+	    smlm_process_pc(process).raw == smlm_asm_pc(&p, after));
 	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
 	    HEAP_AT + 1 + 6 * 5);
 	call = interpret(process, smlm_fuel(row_cost(SMLM_ISA_OPCODE_HALT)));
@@ -2123,9 +2031,9 @@ test_step_allocn_stopped_after_every_step(smlm_unit_t *unit)
 static void
 test_step_region_allocation(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
-	program_t q = { .units = 0 };
-	program_t r = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
+	smlm_asm_t q = { .size = 0 };
+	smlm_asm_t r = { .size = 0 };
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
 	    .shape = smlm_shape_id(RUN) };
 	uint32_t first = 4 * SCRATCH_AT;
@@ -2136,14 +2044,14 @@ test_step_region_allocation(smlm_unit_t *unit)
 	fixture_t *f;
 
 	emit_enter(&p, 64);
-	emit_li(&p, 1, 3);
-	emit_li(&p, 2, 0x77);
-	emit_allocrn(&p, 0, 1, RUN);
-	emit_word(&p, SMLM_ISA_OPCODE_LEAVE, 0, 0);
+	smlm_op_li(&p, 1, 3);
+	smlm_op_li(&p, 2, 0x77);
+	smlm_op_allocrn(&p, 0, 1, RUN);
+	smlm_op_leave(&p);
 	emit_enter(&p, 64);
-	emit_li(&p, 2, 0x99);
-	emit_allocrn(&p, 4, 1, RUN);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	smlm_op_li(&p, 2, 0x99);
+	smlm_op_allocrn(&p, 4, 1, RUN);
+	smlm_op_halt(&p, 0);
 	f = step_fixture(unit, &p);
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
@@ -2155,10 +2063,10 @@ test_step_region_allocation(smlm_unit_t *unit)
 	release(f);
 
 	emit_enter(&q, 64);
-	emit_li(&q, 1, 3);
-	emit_allocrn(&q, 0, 1, RUN);
-	emit_word(&q, SMLM_ISA_OPCODE_LEAVE, 0, 0);
-	emit_word(&q, SMLM_ISA_OPCODE_HALT, 0, 0);
+	smlm_op_li(&q, 1, 3);
+	smlm_op_allocrn(&q, 0, 1, RUN);
+	smlm_op_leave(&q);
+	smlm_op_halt(&q, 0);
 	f = step_fixture(unit, &q);
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
@@ -2169,14 +2077,12 @@ test_step_region_allocation(smlm_unit_t *unit)
 	release(f);
 
 	emit_enter(&r, 128);
-	emit_li(&r, 1, 10);
-	emit_allocrn(&r, 0, 1, RUN);
-	emit_word(&r, SMLM_ISA_OPCODE_LEN, 5, 0);
-	emit_unit(&r, RUN);
-	emit_word(&r, SMLM_ISA_OPCODE_LEAVE, 0, 0);
-	emit_word(&r, SMLM_ISA_OPCODE_LEN, 5, 0);
-	emit_unit(&r, RUN);
-	emit_word(&r, SMLM_ISA_OPCODE_HALT, 0, 0);
+	smlm_op_li(&r, 1, 10);
+	smlm_op_allocrn(&r, 0, 1, RUN);
+	smlm_op_len(&r, 5, 0, RUN);
+	smlm_op_leave(&r);
+	smlm_op_len(&r, 5, 0, RUN);
+	smlm_op_halt(&r, 0);
 	f = step_fixture(unit, &r);
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, faulted_bounds(call) && stack[5] == 10);
@@ -2218,17 +2124,17 @@ test_step_region_ceiling(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 
 		emit_enter(&p, cases[i].limit);
-		emit_li(&p, 1, cases[i].length);
+		smlm_op_li(&p, 1, cases[i].length);
 		/* The last case's length, 1 - 2. */
 		if (i + 1 == sizeof(cases) / sizeof(cases[0])) {
-			emit_li(&p, 2, 2);
-			emit_word(&p, SMLM_ISA_OPCODE_SUB, 1, 2);
+			smlm_op_li(&p, 2, 2);
+			smlm_op_sub(&p, 1, 2);
 		}
-		emit_allocrn(&p, 0, 1, RUN);
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		smlm_op_allocrn(&p, 0, 1, RUN);
+		smlm_op_halt(&p, 0);
 		f = step_fixture(unit, &p);
 		memset(f->block + SCRATCH_AT, 0xA5, SCRATCH_WORDS * 4);
 		f->block[SCRATCH_MAP_AT] = 0;
@@ -2258,19 +2164,19 @@ test_step_region_ceiling(smlm_unit_t *unit)
 static void
 test_step_region_limit_no_wrap(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	smlm_call_t call;
 	fixture_t *f;
 
 	emit_enter(&p, 64);
-	emit_li(&p, 1, 3);
-	emit_allocrn(&p, 0, 1, RUN);
+	smlm_op_li(&p, 1, 3);
+	smlm_op_allocrn(&p, 0, 1, RUN);
 	emit_enter(&p, UINT32_MAX);
 	emit_enter(&p, UINT32_MAX);
-	emit_allocrn(&p, 4, 1, RUN);
-	emit_allocrn(&p, 5, 1, RUN);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	smlm_op_allocrn(&p, 4, 1, RUN);
+	smlm_op_allocrn(&p, 5, 1, RUN);
+	smlm_op_halt(&p, 0);
 	f = step_fixture(unit, &p);
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, faulted(call, SMLM_ISA_FAULT_REGION_LIMIT) &&
@@ -2297,13 +2203,13 @@ test_step_region_fixed(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (uint32_t limit = 12; limit >= 11; limit--) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 
 		emit_enter(&p, limit);
-		emit_li(&p, 1, 0x55);
-		emit_li(&p, 2, 0);
-		emit_allocr(&p, 0, 1, PAIR);
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		smlm_op_li(&p, 1, 0x55);
+		smlm_op_li(&p, 2, 0);
+		smlm_op_allocr(&p, 0, 1, PAIR);
+		smlm_op_halt(&p, 0);
 		f = step_fixture(unit, &p);
 		memset(f->block + SCRATCH_AT, 0xA5, SCRATCH_WORDS * 4);
 		f->block[SCRATCH_MAP_AT] = 0;
@@ -2327,10 +2233,10 @@ test_step_region_fixed(smlm_unit_t *unit)
 	}
 
 	{
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 
-		emit_allocr(&p, 0, 1, PAIR);
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		smlm_op_allocr(&p, 0, 1, PAIR);
+		smlm_op_halt(&p, 0);
 		f = step_fixture(unit, &p);
 		call = run_steps(unit, f, NULL, stack);
 		SMLM_CHECK(unit, faulted(call, SMLM_ISA_FAULT_REGION_LIMIT));
@@ -2358,18 +2264,18 @@ test_step_region_checked(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 
 		emit_enter(&p, cases[i].limit);
-		emit_li(&p, 0, 0x1234);
-		emit_li(&p, 1, cases[i].length);
+		smlm_op_li(&p, 0, 0x1234);
+		smlm_op_li(&p, 1, cases[i].length);
 		/* The last case's length, 0 - 1. */
 		if (i == 2) {
-			emit_li(&p, 2, 1);
-			emit_word(&p, SMLM_ISA_OPCODE_SUB, 1, 2);
+			smlm_op_li(&p, 2, 1);
+			smlm_op_sub(&p, 1, 2);
 		}
-		emit_tryallocrn(&p, 0, 1, RUN);
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		smlm_op_tryallocrn(&p, 0, 1, RUN);
+		smlm_op_halt(&p, 0);
 		f = step_fixture(unit, &p);
 		memset(f->block + SCRATCH_AT, 0xA5, SCRATCH_WORDS * 4);
 		f->block[SCRATCH_MAP_AT] = 0;
@@ -2428,40 +2334,37 @@ test_step_create_without_objects(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 
-		emit_li(&p, 0, 0x1234);
+		smlm_op_li(&p, 0, 0x1234);
 		switch (cases[i].length) {
 		case ONE:
-			emit_li(&p, 1, 1);
+			smlm_op_li(&p, 1, 1);
 			break;
 		case MINUS_ONE:
-			emit_li(&p, 1, 1);
-			emit_li(&p, 2, 2);
-			emit_word(&p, SMLM_ISA_OPCODE_SUB, 1, 2);
+			smlm_op_li(&p, 1, 1);
+			smlm_op_li(&p, 2, 2);
+			smlm_op_sub(&p, 1, 2);
 			break;
 		case HUGE:
-			/*
-			 * 0x7FFF0000, positive: shifted by 16 in two steps,
-			 * since the B field holds at most 15.
-			 */
-			emit_li(&p, 1, 0x7FFF);
-			emit_word(&p, SMLM_ISA_OPCODE_SHL, 1, 15);
-			emit_word(&p, SMLM_ISA_OPCODE_SHL, 1, 1);
+			/* 0x7FFF0000, positive. */
+			smlm_op_li(&p, 1, 0x7FFF);
+			smlm_op_shl(&p, 1, 15);
+			smlm_op_shl(&p, 1, 1);
 			break;
 		}
 		switch (cases[i].op) {
 		case ALLOCN:
-			emit_allocn(&p, 0, 1, RUN);
+			smlm_op_allocn(&p, 0, 1, RUN);
 			break;
 		case ALLOCRN:
-			emit_allocrn(&p, 0, 1, RUN);
+			smlm_op_allocrn(&p, 0, 1, RUN);
 			break;
 		case TRYALLOCRN:
-			emit_tryallocrn(&p, 0, 1, RUN);
+			smlm_op_tryallocrn(&p, 0, 1, RUN);
 			break;
 		}
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		smlm_op_halt(&p, 0);
 		f = step_fixture(unit, &p);
 		call = run_steps(unit, f, NULL, stack);
 		if (cases[i].none)
@@ -2482,7 +2385,7 @@ test_step_create_without_objects(smlm_unit_t *unit)
 static void
 test_step_region_poisoning(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	bool poisoned = true;
 	bool kept = false;
@@ -2490,12 +2393,12 @@ test_step_region_poisoning(smlm_unit_t *unit)
 	fixture_t *f;
 
 	emit_enter(&p, 64);
-	emit_li(&p, 1, 3);
-	emit_li(&p, 2, 0x77);
-	emit_li(&p, 3, 0);
-	emit_allocrn(&p, 0, 1, RUN);
-	emit_word(&p, SMLM_ISA_OPCODE_LEAVE, 0, 0);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	smlm_op_li(&p, 1, 3);
+	smlm_op_li(&p, 2, 0x77);
+	smlm_op_li(&p, 3, 0);
+	smlm_op_allocrn(&p, 0, 1, RUN);
+	smlm_op_leave(&p);
+	smlm_op_halt(&p, 0);
 	f = step_fixture(unit, &p);
 	memset(f->block + SCRATCH_AT, 0xA5, SCRATCH_WORDS * 4);
 	call = run_steps(unit, f, f->objects, stack);
@@ -2523,7 +2426,7 @@ test_step_region_poisoning(smlm_unit_t *unit)
 static void
 test_step_region_nested(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
 	    .shape = smlm_shape_id(RUN) };
 	uint32_t stack[STEP_SLOTS];
@@ -2532,16 +2435,16 @@ test_step_region_nested(smlm_unit_t *unit)
 	fixture_t *f;
 
 	emit_enter(&p, 128);
-	emit_li(&p, 1, 3);
-	emit_li(&p, 2, 0x11);
-	emit_allocrn(&p, 0, 1, RUN);
+	smlm_op_li(&p, 1, 3);
+	smlm_op_li(&p, 2, 0x11);
+	smlm_op_allocrn(&p, 0, 1, RUN);
 	emit_enter(&p, 64);
-	emit_li(&p, 2, 0x22);
-	emit_allocrn(&p, 4, 1, RUN);
-	emit_word(&p, SMLM_ISA_OPCODE_LEAVE, 0, 0);
-	emit_li(&p, 2, 0x33);
-	emit_allocrn(&p, 5, 1, RUN);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	smlm_op_li(&p, 2, 0x22);
+	smlm_op_allocrn(&p, 4, 1, RUN);
+	smlm_op_leave(&p);
+	smlm_op_li(&p, 2, 0x33);
+	smlm_op_allocrn(&p, 5, 1, RUN);
+	smlm_op_halt(&p, 0);
 	f = step_fixture(unit, &p);
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
@@ -2558,19 +2461,20 @@ test_step_region_nested(smlm_unit_t *unit)
 
 /*
  * A creation pending at one ALLOC, reached by another.  The test begins BIG's
- * creation as the ALLOC at owner_pc, which the JMP passes over, and writes
- * its first chunk.  The ALLOC after it finds a creation that it did not
+ * creation as the ALLOC that the JMP passes over, and writes its first
+ * chunk.  The ALLOC after it finds a creation that it did not
  * begin: it writes nothing and faults with Bounds, the frontier and the
  * heap's words as the first chunk left them.
  */
 static void
 test_step_alloc_other_owner(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	uint32_t source[BIG_WORDS] = { 0 };
 	uint32_t heap[HEAP_WORDS];
 	smlm_owner_t owner = { .kind = SMLM_PENDING_CREATION };
+	smlm_label_t jump, other = smlm_asm_label(&p);
 	smlm_process_t *process;
 	smlm_object_t o;
 	smlm_call_t call;
@@ -2579,12 +2483,13 @@ test_step_alloc_other_owner(smlm_unit_t *unit)
 	    .entry = smlm_function_id(0),
 	    .stack_words = smlm_words(STEP_SLOTS) };
 
-	emit_reserve(&p, BIG_WORDS + 1);
-	emit_word(&p, SMLM_ISA_OPCODE_JMP, 0, 0);
-	emit_unit(&p, 2);			/* past the ALLOC at owner_pc */
-	owner.pc = p.units;
-	emit_alloc(&p, 0, 1, BIG);
-	emit_alloc(&p, 2, 0, PAIR);
+	smlm_op_reserve(&p, BIG_WORDS + 1);
+	jump = smlm_asm_here(&p);
+	smlm_op_jmp(&p, other);
+	owner.pc = smlm_asm_next_pc(&p);
+	smlm_op_alloc(&p, 0, 1, BIG);
+	smlm_asm_place(&p, other);
+	smlm_op_alloc(&p, 2, 0, PAIR);
 	f = step_fixture(unit, &p);
 	request.code = f->code;
 	request.objects = f->objects;
@@ -2597,7 +2502,7 @@ test_step_alloc_other_owner(smlm_unit_t *unit)
 	 */
 	call = interpret(process, smlm_fuel(row_cost(SMLM_ISA_OPCODE_RESERVE)));
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
-	    smlm_process_pc(process).raw == 2);
+	    smlm_process_pc(process).raw == smlm_asm_pc(&p, jump));
 	SMLM_CHECK(unit, smlm_create_begin(f->objects, owner, SMLM_SPACE_HEAP,
 	    smlm_shape_id(BIG), 0, BIG_WORDS) == SMLM_CREATE_STARTED);
 	SMLM_CHECK(unit, smlm_create_step(f->objects, owner, source, &o) ==
@@ -2626,7 +2531,8 @@ test_step_element_run(smlm_unit_t *unit)
 	const uint32_t shapes[4] = { FIVE, BYTES, UNITS, FROZEN };
 	const uint32_t slots[4] = { 5, 1, 0, 2 };
 	smlm_isa_opcode_info_t lde = { .cost = 0 };
-	program_t p = { .units = 0 }, priced = { .units = 0 };
+	smlm_asm_t p = { .size = 0 }, priced = { .size = 0 };
+	smlm_label_t loads[4];
 	uint32_t stack[STEP_SLOTS];
 	smlm_operands_t o;
 	smlm_object_t run;
@@ -2634,23 +2540,14 @@ test_step_element_run(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (uint32_t i = 0; i < 5; i++)
-		emit_li(&p, 10 + i, 10 + i);
-	emit_li(&p, 1, FIRST_REF);
-	emit_li(&p, 2, 1);
-	emit_word(&p, SMLM_ISA_OPCODE_STE, 10, 1);
-	emit_unit(&p, FIVE);
-	emit_unit(&p, 2);
-	emit_li(&p, 7, 2);
-	emit_li(&p, 6, FIRST_REF);
-	emit_word(&p, SMLM_ISA_OPCODE_LDE, 1, 1);
-	emit_unit(&p, FIVE);
-	emit_unit(&p, 2);
-	/* LDE r20,r6,FIVE,r7 under the prefix: A 20, B 6. */
-	emit_unit(&p, isa_field(SMLM_ISA_WORD_FIELD_OP, SMLM_ISA_WIDE_PREFIX) |
-	    isa_field(SMLM_ISA_WORD_FIELD_A, 1));
-	emit_word(&p, SMLM_ISA_OPCODE_LDE, 4, 6);
-	emit_unit(&p, FIVE);
-	emit_unit(&p, 7);
+		smlm_op_li(&p, 10 + i, 10 + i);
+	smlm_op_li(&p, 1, FIRST_REF);
+	smlm_op_li(&p, 2, 1);
+	smlm_op_ste(&p, 10, 1, FIVE, 2);
+	smlm_op_li(&p, 7, 2);
+	smlm_op_li(&p, 6, FIRST_REF);
+	smlm_op_lde(&p, 1, 1, FIVE, 2);
+	smlm_op_lde(&p, 20, 6, FIVE, 7);
 	f = step_fixture(unit, &p);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, FIVE, 3, fill, 5, &run) > 0 &&
 	    smlm_object_word(&run) == FIRST_REF);
@@ -2662,13 +2559,13 @@ test_step_element_run(smlm_unit_t *unit)
 
 	(void)smlm_isa_opcode_lookup(SMLM_ISA_OPCODE_LDE, &lde);
 	for (uint32_t i = 0; i < 4; i++) {
-		emit_word(&priced, SMLM_ISA_OPCODE_LDE, 0, 1);
-		emit_unit(&priced, shapes[i]);
-		emit_unit(&priced, 2);
+		loads[i] = smlm_asm_here(&priced);
+		smlm_op_lde(&priced, 0, 1, shapes[i], 2);
 	}
 	f = step_fixture(unit, &priced);
 	for (uint32_t i = 0; i < 4; i++) {
-		smlm_operands_at(smlm_code_bytes(f->code), 3 * i, &o);
+		smlm_operands_at(smlm_code_bytes(f->code),
+		    smlm_asm_pc(&priced, loads[i]), &o);
 		SMLM_CHECK(unit, smlm_price(f->code, SMLM_ISA_OPCODE_LDE, &o) ==
 		    (uint32_t)lde.cost + slots[i]);
 	}
@@ -2684,38 +2581,26 @@ static void
 test_step_element_packed(smlm_unit_t *unit)
 {
 	const uint32_t byte = 0x1AB, half = 0x1ABCD;
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	smlm_object_t bytes, halves;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 1, FIRST_REF);
-	emit_li(&p, 2, 2);
-	emit_li(&p, 0, 0xFF7F);
-	emit_word(&p, SMLM_ISA_OPCODE_STE, 0, 1);
-	emit_unit(&p, BYTES);
-	emit_unit(&p, 2);
-	emit_word(&p, SMLM_ISA_OPCODE_LDE, 3, 1);
-	emit_unit(&p, BYTES);
-	emit_unit(&p, 2);
-	emit_li(&p, 2, 4);
-	emit_word(&p, SMLM_ISA_OPCODE_LDE, 4, 1);
-	emit_unit(&p, BYTES);
-	emit_unit(&p, 2);
-	emit_li(&p, 6, 4 * (HEAP_AT + 4));
-	emit_li(&p, 7, 1);
-	emit_li(&p, 0, 0x1234);
-	emit_word(&p, SMLM_ISA_OPCODE_STE, 0, 6);
-	emit_unit(&p, HALVES);
-	emit_unit(&p, 7);
-	emit_word(&p, SMLM_ISA_OPCODE_LDE, 8, 6);
-	emit_unit(&p, HALVES);
-	emit_unit(&p, 7);
-	emit_li(&p, 7, 2);
-	emit_word(&p, SMLM_ISA_OPCODE_LDE, 9, 6);
-	emit_unit(&p, HALVES);
-	emit_unit(&p, 7);
+	smlm_op_li(&p, 1, FIRST_REF);
+	smlm_op_li(&p, 2, 2);
+	smlm_op_li(&p, 0, 0xFF7F);
+	smlm_op_ste(&p, 0, 1, BYTES, 2);
+	smlm_op_lde(&p, 3, 1, BYTES, 2);
+	smlm_op_li(&p, 2, 4);
+	smlm_op_lde(&p, 4, 1, BYTES, 2);
+	smlm_op_li(&p, 6, 4 * (HEAP_AT + 4));
+	smlm_op_li(&p, 7, 1);
+	smlm_op_li(&p, 0, 0x1234);
+	smlm_op_ste(&p, 0, 6, HALVES, 7);
+	smlm_op_lde(&p, 8, 6, HALVES, 7);
+	smlm_op_li(&p, 7, 2);
+	smlm_op_lde(&p, 9, 6, HALVES, 7);
 	f = step_fixture(unit, &p);
 	/* Five bytes: a count word and two payload words; three halves. */
 	SMLM_CHECK(unit,
@@ -2789,19 +2674,19 @@ check_element_access(smlm_unit_t *unit, const element_case_t *c,
 	const uint32_t shape = way == LOAD_FROM_VECTOR ? c->vector : c->array;
 	const uint32_t value_at = c->slots == 0 ? 0 : stores ? FROM : TO;
 	uint32_t stack[STEP_SLOTS] = { 0 }, read[ELEMENT_MOST], price;
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
+	smlm_label_t access;
 	smlm_object_t object;
 	smlm_operands_t o;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, REF, FIRST_REF);
-	emit_li(&p, INDEX, index);
+	smlm_op_li(&p, REF, FIRST_REF);
+	smlm_op_li(&p, INDEX, index);
 	for (uint32_t i = 0; i < ELEMENT_MOST; i++)
-		emit_li(&p, FROM + i, other[i]);
-	emit_word(&p, op, value_at, REF);
-	emit_unit(&p, shape);
-	emit_unit(&p, INDEX);
+		smlm_op_li(&p, FROM + i, other[i]);
+	access = smlm_asm_here(&p);
+	emit_element(&p, op, value_at, REF, shape, INDEX);
 	f = step_fixture(unit, &p);
 	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, c->array, ELEMENT_COUNT,
 	    first, c->slots, &object) > 0 &&
@@ -2812,8 +2697,7 @@ check_element_access(smlm_unit_t *unit, const element_case_t *c,
 	    FIRST_REF, smlm_shape_id(shape)));
 	call = interpret(start_steps(unit, f, stack),
 	    smlm_fuel(1000));
-	/* An LI is two units: the access follows them. */
-	smlm_operands_at(smlm_code_bytes(f->code), 2 * (2 + ELEMENT_MOST), &o);
+	smlm_operands_at(smlm_code_bytes(f->code), smlm_asm_pc(&p, access), &o);
 	price = (2 + ELEMENT_MOST) * row_cost(SMLM_ISA_OPCODE_LI) +
 	    smlm_price(f->code, op, &o);
 	if (index == ELEMENT_COUNT) {
@@ -2922,19 +2806,17 @@ test_step_element_faults(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 
-		emit_li(&p, 0, 77);
-		emit_li(&p, 1, cases[i].ref & 0xFFFF);
-		emit_li(&p, 2, cases[i].index & 0xFFFF);
-		emit_li(&p, 3, cases[i].index >> 16);
+		smlm_op_li(&p, 0, 77);
+		smlm_op_li(&p, 1, cases[i].ref & 0xFFFF);
+		smlm_op_li(&p, 2, cases[i].index & 0xFFFF);
+		smlm_op_li(&p, 3, cases[i].index >> 16);
 		/* Slot 2 becomes the index: its high half shifted in. */
-		emit_word(&p, SMLM_ISA_OPCODE_SHL, 3, 15);
-		emit_word(&p, SMLM_ISA_OPCODE_SHL, 3, 1);
-		emit_word(&p, SMLM_ISA_OPCODE_OR, 2, 3);
-		emit_word(&p, cases[i].op, 0, 1);
-		emit_unit(&p, cases[i].shape);
-		emit_unit(&p, 2);
+		smlm_op_shl(&p, 3, 15);
+		smlm_op_shl(&p, 3, 1);
+		smlm_op_or(&p, 2, 3);
+		emit_element(&p, cases[i].op, 0, 1, cases[i].shape, 2);
 		f = step_fixture(unit, &p);
 		SMLM_CHECK(unit, fault_objects(f));
 		/* The scalar of an element looks like the header of a RUN. */
@@ -2959,26 +2841,22 @@ test_step_freeze(smlm_unit_t *unit)
 {
 	const uint32_t fill[2] = { 3, 0 };
 	smlm_isa_opcode_info_t freeze = { .cost = 0 };
-	program_t p = { .units = 0 }, stored = { .units = 0 };
+	smlm_asm_t p = { .size = 0 }, stored = { .size = 0 };
+	smlm_label_t frozen;
 	uint32_t stack[STEP_SLOTS];
 	smlm_operands_t o;
 	smlm_object_t run;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 1, FIRST_REF);
-	emit_li(&p, 2, 1);
-	emit_li(&p, 4, 9);
-	emit_word(&p, SMLM_ISA_OPCODE_STE, 4, 1);
-	emit_unit(&p, RUN);
-	emit_unit(&p, 2);
-	emit_word(&p, SMLM_ISA_OPCODE_FREEZE, 1, 0);
-	emit_unit(&p, FROZEN);
-	emit_word(&p, SMLM_ISA_OPCODE_LEN, 3, 1);
-	emit_unit(&p, FROZEN);
-	emit_word(&p, SMLM_ISA_OPCODE_LDE, 6, 1);
-	emit_unit(&p, FROZEN);
-	emit_unit(&p, 2);
+	smlm_op_li(&p, 1, FIRST_REF);
+	smlm_op_li(&p, 2, 1);
+	smlm_op_li(&p, 4, 9);
+	smlm_op_ste(&p, 4, 1, RUN, 2);
+	frozen = smlm_asm_here(&p);
+	smlm_op_freeze(&p, 1, FROZEN);
+	smlm_op_len(&p, 3, 1, FROZEN);
+	smlm_op_lde(&p, 6, 1, FROZEN, 2);
 	f = step_fixture(unit, &p);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 2, fill, 2, &run) > 0 &&
 	    smlm_object_word(&run) == FIRST_REF);
@@ -2988,20 +2866,17 @@ test_step_freeze(smlm_unit_t *unit)
 	SMLM_CHECK(unit, f->block[HEAP_AT] == header(FROZEN, 4) &&
 	    f->block[HEAP_AT + 1] == 3 && f->block[HEAP_AT + 3] == 9 &&
 	    smlm_frontier(f->objects, SMLM_SPACE_HEAP) == HEAP_AT + 5);
-	smlm_operands_at(smlm_code_bytes(f->code), 8, &o);
+	smlm_operands_at(smlm_code_bytes(f->code), smlm_asm_pc(&p, frozen), &o);
 	(void)smlm_isa_opcode_lookup(SMLM_ISA_OPCODE_FREEZE, &freeze);
 	SMLM_CHECK(unit, smlm_price(f->code, SMLM_ISA_OPCODE_FREEZE, &o) ==
 	    (uint32_t)freeze.cost);
 	release(f);
 
-	emit_li(&stored, 1, FIRST_REF);
-	emit_li(&stored, 2, 0);
-	emit_li(&stored, 4, 9);
-	emit_word(&stored, SMLM_ISA_OPCODE_FREEZE, 1, 0);
-	emit_unit(&stored, FROZEN);
-	emit_word(&stored, SMLM_ISA_OPCODE_STE, 4, 1);
-	emit_unit(&stored, RUN);
-	emit_unit(&stored, 2);
+	smlm_op_li(&stored, 1, FIRST_REF);
+	smlm_op_li(&stored, 2, 0);
+	smlm_op_li(&stored, 4, 9);
+	smlm_op_freeze(&stored, 1, FROZEN);
+	smlm_op_ste(&stored, 4, 1, RUN, 2);
 	f = step_fixture(unit, &stored);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 2, fill, 2, &run) > 0 &&
 	    smlm_object_word(&run) == FIRST_REF);
@@ -3031,11 +2906,10 @@ test_step_freeze_faults(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (size_t i = 0; i < sizeof(refs) / sizeof(refs[0]); i++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 
-		emit_li(&p, 1, refs[i]);
-		emit_word(&p, SMLM_ISA_OPCODE_FREEZE, 1, 0);
-		emit_unit(&p, FROZEN);
+		smlm_op_li(&p, 1, refs[i]);
+		smlm_op_freeze(&p, 1, FROZEN);
 		f = step_fixture(unit, &p);
 		SMLM_CHECK(unit, fault_objects(f));
 		memcpy(before, &f->block[HEAP_AT], sizeof(before));
@@ -3048,32 +2922,32 @@ test_step_freeze_faults(smlm_unit_t *unit)
 
 /* Puts the image word of byte offset offset of the section in slot a. */
 static void
-emit_image_bytes(program_t *p, uint32_t a, uint32_t offset)
+emit_image_bytes(smlm_asm_t *p, uint32_t a, uint32_t offset)
 {
-	emit_li(p, a, 1);
-	emit_word(p, SMLM_ISA_OPCODE_SHL, a, 15);
-	emit_word(p, SMLM_ISA_OPCODE_SHL, a, 15);
-	emit_word(p, SMLM_ISA_OPCODE_SHL, a, 1);
-	emit_li(p, a + 1, offset);
-	emit_word(p, SMLM_ISA_OPCODE_OR, a, a + 1);
+	smlm_op_li(p, a, 1);
+	smlm_op_shl(p, a, 15);
+	smlm_op_shl(p, a, 15);
+	smlm_op_shl(p, a, 1);
+	smlm_op_li(p, a + 1, offset);
+	smlm_op_or(p, a, a + 1);
 }
 
 /* Puts the image reference to word of the constant section in slot a. */
 static void
-emit_image_ref(program_t *p, uint32_t a, uint32_t word)
+emit_image_ref(smlm_asm_t *p, uint32_t a, uint32_t word)
 {
 	emit_image_bytes(p, a, 4 * word);
 }
 
 /* Puts the header of an object of shape and size in slot a. */
 static void
-emit_header(program_t *p, uint32_t a, uint32_t shape, uint32_t size)
+emit_header(smlm_asm_t *p, uint32_t a, uint32_t shape, uint32_t size)
 {
-	emit_li(p, a, shape);
-	emit_word(p, SMLM_ISA_OPCODE_SHL, a, 15);
-	emit_word(p, SMLM_ISA_OPCODE_SHL, a, 1);
-	emit_li(p, a + 1, size);
-	emit_word(p, SMLM_ISA_OPCODE_OR, a, a + 1);
+	smlm_op_li(p, a, shape);
+	smlm_op_shl(p, a, 15);
+	smlm_op_shl(p, a, 1);
+	smlm_op_li(p, a + 1, size);
+	smlm_op_or(p, a, a + 1);
 }
 
 /*
@@ -3093,13 +2967,13 @@ test_step_interior_words(smlm_unit_t *unit)
 		const bool tag = c == 3 || c == 4 || c >= 9;
 		const bool store = c == 5 || c == 6;
 		const bool interior = c < 7 || c == 9;
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 		uint32_t stack[STEP_SLOTS] = { 0 };
 		smlm_object_t o;
 		smlm_call_t call;
 		fixture_t *f;
 
-		emit_li(&p, 0, 77);
+		smlm_op_li(&p, 0, 77);
 		/* The constant section, then the scratch, then the heap. */
 		if (c == 0 || c == 3 || c == 7)
 			emit_image_ref(&p, 1, interior ? 1 : 0);
@@ -3107,15 +2981,16 @@ test_step_interior_words(smlm_unit_t *unit)
 			/* The object of the scratch, its payload from slot 2. */
 			emit_header(&p, 2, store ? CELL : PAIR, store ? 1 : 2);
 			emit_enter(&p, 16);
-			emit_allocr(&p, 1, 2, store ? CELL : PAIR);
-			emit_li(&p, 1, 4 * (SCRATCH_AT + (interior ? 1 : 0)));
+			smlm_op_allocr(&p, 1, 2, store ? CELL : PAIR);
+			smlm_op_li(&p, 1, 4 * (SCRATCH_AT + (interior ? 1 : 0)));
 		} else
-			emit_li(&p, 1, FIRST_REF + 4);
+			smlm_op_li(&p, 1, FIRST_REF + 4);
 		if (tag)
-			emit_word(&p, SMLM_ISA_OPCODE_TAG, 0, 1);
+			smlm_op_tag(&p, 0, 1);
+		else if (store)
+			smlm_op_stf(&p, 0, 1, CELL, 0);
 		else
-			emit_field(&p, store ? SMLM_ISA_OPCODE_STF :
-			    SMLM_ISA_OPCODE_LDF, 0, 1, store ? CELL : PAIR, 0);
+			smlm_op_ldf(&p, 0, 1, PAIR, 0);
 		f = step_fixture(unit, &p);
 		put_le(f->constants + 4, forged[0]);
 		SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, store ? CELL : PAIR,
@@ -3136,26 +3011,21 @@ test_step_interior_words(smlm_unit_t *unit)
 static void
 test_step_constants(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	smlm_call_t call;
 	fixture_t *f;
 
 	emit_image_ref(&p, 1, 0);
-	emit_field(&p, SMLM_ISA_OPCODE_LDF, 3, 1, PAIR, 0);
+	smlm_op_ldf(&p, 3, 1, PAIR, 0);
 	emit_image_ref(&p, 1, 6);
-	emit_word(&p, SMLM_ISA_OPCODE_LEN, 4, 1);
-	emit_unit(&p, FROZEN);
-	emit_li(&p, 2, 0);
-	emit_word(&p, SMLM_ISA_OPCODE_LDE, 5, 1);
-	emit_unit(&p, FROZEN);
-	emit_unit(&p, 2);
+	smlm_op_len(&p, 4, 1, FROZEN);
+	smlm_op_li(&p, 2, 0);
+	smlm_op_lde(&p, 5, 1, FROZEN, 2);
 	emit_image_ref(&p, 7, 11);
-	emit_li(&p, 8, 2);
-	emit_word(&p, SMLM_ISA_OPCODE_LDE, 9, 7);
-	emit_unit(&p, TEXT);
-	emit_unit(&p, 8);
-	emit_li(&p, 0, 0);
+	smlm_op_li(&p, 8, 2);
+	smlm_op_lde(&p, 9, 7, TEXT, 8);
+	smlm_op_li(&p, 0, 0);
 	f = step_fixture(unit, &p);
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
@@ -3176,30 +3046,25 @@ test_step_odd_constants(smlm_unit_t *unit)
 
 	for (size_t c = 0; c < 2 * 4; c++) {
 		const size_t bad = c / 2;
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 		uint32_t stack[STEP_SLOTS] = { 0 };
 		smlm_call_t call;
 		fixture_t *f;
 
 		emit_image_ref(&p, 1, 0);
-		emit_field(&p, SMLM_ISA_OPCODE_LDF, 3, 1, PAIR, 0);
-		emit_word(&p, SMLM_ISA_OPCODE_TAG, 6, 1);
+		smlm_op_ldf(&p, 3, 1, PAIR, 0);
+		smlm_op_tag(&p, 6, 1);
 		emit_image_ref(&p, 1, 6);
-		emit_word(&p, SMLM_ISA_OPCODE_LEN, 4, 1);
-		emit_unit(&p, FROZEN);
+		smlm_op_len(&p, 4, 1, FROZEN);
 		/* Its element 0, by the index in slot 2. */
-		emit_li(&p, 2, 0);
-		emit_word(&p, SMLM_ISA_OPCODE_LDE, 7, 1);
-		emit_unit(&p, FROZEN);
-		emit_unit(&p, 2);
+		smlm_op_li(&p, 2, 0);
+		smlm_op_lde(&p, 7, 1, FROZEN, 2);
 		emit_image_ref(&p, 9, 11);
-		emit_li(&p, 10, 2);
-		emit_word(&p, SMLM_ISA_OPCODE_LDE, 11, 9);
-		emit_unit(&p, TEXT);
-		emit_unit(&p, 10);
+		smlm_op_li(&p, 10, 2);
+		smlm_op_lde(&p, 11, 9, TEXT, 10);
 		if (bad < 3) {
 			emit_image_bytes(&p, 1, refused[bad]);
-			emit_field(&p, SMLM_ISA_OPCODE_LDF, 5, 1, PAIR, 0);
+			smlm_op_ldf(&p, 5, 1, PAIR, 0);
 		}
 		constants_odd = c % 2 == 0;
 		f = step_fixture(unit, &p);
@@ -3233,21 +3098,20 @@ test_step_constant_writes_fault(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (int i = 0; i < 3; i++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 
-		emit_li(&p, 0, 42);
-		emit_li(&p, 4, 43);
+		smlm_op_li(&p, 0, 42);
+		smlm_op_li(&p, 4, 43);
 		if (i == 0) {
 			emit_image_ref(&p, 1, 0);
-			emit_field(&p, SMLM_ISA_OPCODE_STF, 0, 1, CELL, 0);
+			smlm_op_stf(&p, 0, 1, CELL, 0);
 		} else {
 			emit_image_ref(&p, 1, 6);
-			emit_li(&p, 2, 0);
-			emit_word(&p, i == 1 ? SMLM_ISA_OPCODE_STE :
-			    SMLM_ISA_OPCODE_FREEZE, i == 1 ? 4 : 1, i == 1 ? 1 : 0);
-			emit_unit(&p, i == 1 ? RUN : FROZEN);
+			smlm_op_li(&p, 2, 0);
 			if (i == 1)
-				emit_unit(&p, 2);
+				smlm_op_ste(&p, 4, 1, RUN, 2);
+			else
+				smlm_op_freeze(&p, 1, FROZEN);
 		}
 		f = step_fixture(unit, &p);
 		memcpy(constants, f->constants, sizeof(constants));
@@ -3270,36 +3134,40 @@ test_step_constant_writes_fault(smlm_unit_t *unit)
  * the slot above it: CALLC writes its record into the slot below the
  * closure, and TAILCALLC moves the closure and the argument.
  */
-#define	CALLEE_UNITS	5
 #define	CALL_CLOSURE	2
 #define	CALL_ARGUMENT	(CALL_CLOSURE + 1)
 
-/* Begins the code with the callee, function 0, of CALLEE_UNITS units. */
-static void
-begin_calls(program_t *p)
+/*
+ * Begins the code with the callee, function 0; gives the entry of the caller,
+ * whose code follows.
+ */
+static smlm_label_t
+begin_calls(smlm_asm_t *p)
 {
-	emit_field(p, SMLM_ISA_OPCODE_LDF, 2, 0, CLOSURE, 0);
-	emit_word(p, SMLM_ISA_OPCODE_ADD, 2, 1);
-	emit_word(p, SMLM_ISA_OPCODE_RET, 2, 1);
+	smlm_op_ldf(p, 2, 0, CLOSURE, 0);
+	smlm_op_add(p, 2, 1);
+	smlm_op_ret(p, 2, 1);
+	return (smlm_asm_here(p));
 }
 
 /*
  * Ends the code begin_calls began with HALT r0, fills table with the two
  * function words (the callee at entry 0 with last slot callee_last, the
- * caller at entry CALLEE_UNITS with STEP_SLOTS slots) and returns the
- * object memory of the code.
+ * caller at entry caller with STEP_SLOTS slots) and returns the object
+ * memory of the code.
  */
 static fixture_t *
-calls_fixture(smlm_unit_t *unit, program_t *p, uint8_t table[8],
-    uint32_t callee_last)
+calls_fixture(smlm_unit_t *unit, smlm_asm_t *p, smlm_label_t caller,
+    uint8_t table[8], uint32_t callee_last)
 {
-	emit_word(p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	smlm_op_halt(p, 0);
 	put_le(table, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
 	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, callee_last));
-	put_le(table + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, CALLEE_UNITS) |
+	put_le(table + 4,
+	    field(SMLM_IMAGE_WORD_FIELD_ENTRY, smlm_asm_pc(p, caller)) |
 	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
-	return (fixture_of(unit, SMLM_ISA_ROLE_TEST, table, 8, p->code,
-	    p->units * SMLM_ISA_CODE_UNIT_BYTES));
+	return (fixture_of(unit, SMLM_ISA_ROLE_TEST, table, 8, p->bytes,
+	    smlm_asm_finish(p)));
 }
 
 /*
@@ -3307,12 +3175,12 @@ calls_fixture(smlm_unit_t *unit, program_t *p, uint8_t table[8],
  * emit_image_ref, which uses slot a + 1 too.
  */
 static void
-emit_ref(program_t *p, uint32_t a, uint32_t ref)
+emit_ref(smlm_asm_t *p, uint32_t a, uint32_t ref)
 {
 	if (ref >> 31 != 0)
 		emit_image_ref(p, a, (ref & ~(UINT32_C(1) << 31)) / 4);
 	else
-		emit_li(p, a, ref);
+		smlm_op_li(p, a, ref);
 }
 
 /*
@@ -3320,12 +3188,12 @@ emit_ref(program_t *p, uint32_t a, uint32_t ref)
  * when tail is false, else TAILCALLC of the closure and the argument.
  */
 static void
-emit_closure_call(program_t *p, bool tail)
+emit_closure_call(smlm_asm_t *p, bool tail)
 {
 	if (tail)
-		emit_word(p, SMLM_ISA_OPCODE_TAILCALLC, CALL_CLOSURE, 2);
+		smlm_op_tailcallc(p, CALL_CLOSURE, 2);
 	else
-		emit_word(p, SMLM_ISA_OPCODE_CALLC, CALL_CLOSURE - 1, 0);
+		smlm_op_callc(p, CALL_CLOSURE - 1);
 }
 
 /*
@@ -3333,12 +3201,12 @@ emit_closure_call(program_t *p, bool tail)
  * call that faults leaves there, the closure word ref and the argument 2.
  */
 static void
-emit_call_setup(program_t *p, uint32_t ref)
+emit_call_setup(smlm_asm_t *p, uint32_t ref)
 {
-	emit_li(p, 0, 77);
-	emit_li(p, 1, 77);
+	smlm_op_li(p, 0, 77);
+	smlm_op_li(p, 1, 77);
 	emit_ref(p, CALL_CLOSURE, ref);
-	emit_li(p, CALL_ARGUMENT, 2);
+	smlm_op_li(p, CALL_ARGUMENT, 2);
 }
 
 /*
@@ -3360,30 +3228,32 @@ test_step_closure_calls(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (int i = 0; i < 4; i++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
+		smlm_label_t caller, at;
 		bool tail = i & 1, constant = i & 2;
-		uint32_t at, want = (constant ? 5 : 40) + 2;
+		uint32_t want = (constant ? 5 : 40) + 2;
 		smlm_isa_opcode_t op = tail ? SMLM_ISA_OPCODE_TAILCALLC :
 		    SMLM_ISA_OPCODE_CALLC;
 
-		begin_calls(&p);
+		caller = begin_calls(&p);
 		if (constant)
 			emit_image_ref(&p, CALL_CLOSURE, 9);
 		else {
-			emit_li(&p, 4, 40);
-			emit_reserve(&p, 2);
-			emit_alloc(&p, CALL_CLOSURE, 4, CLOSURE);
+			smlm_op_li(&p, 4, 40);
+			smlm_op_reserve(&p, 2);
+			smlm_op_alloc(&p, CALL_CLOSURE, 4, CLOSURE);
 		}
-		emit_li(&p, CALL_ARGUMENT, 2);
-		at = p.units;
+		smlm_op_li(&p, CALL_ARGUMENT, 2);
+		at = smlm_asm_here(&p);
 		emit_closure_call(&p, tail);
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, CALL_CLOSURE, 0);
-		f = calls_fixture(unit, &p, table, 2);
+		smlm_op_halt(&p, CALL_CLOSURE);
+		f = calls_fixture(unit, &p, caller, table, 2);
 		call = run_function(unit, f, f->objects, stack, 1);
 		SMLM_CHECK(unit, tail ?
 		    call.result == SMLM_ISA_RESULT_RETURNED && stack[0] == want :
 		    call.result == SMLM_ISA_RESULT_HALTED && call.value == want);
-		smlm_operands_at(smlm_code_bytes(f->code), at, &o);
+		smlm_operands_at(smlm_code_bytes(f->code),
+		    smlm_asm_pc(&p, at), &o);
 		SMLM_CHECK(unit, smlm_price(f->code, op, &o) ==
 		    row_cost(op) + (tail ? 2 : 0));
 		release(f);
@@ -3417,14 +3287,15 @@ test_step_closure_call_faults(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (size_t i = 0; i < 2 * sizeof(cases) / sizeof(cases[0]); i++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
+		smlm_label_t caller;
 		bool tail = i & 1;
 		uint32_t ref = cases[i / 2].ref;
 
-		begin_calls(&p);
+		caller = begin_calls(&p);
 		emit_call_setup(&p, ref);
 		emit_closure_call(&p, tail);
-		f = calls_fixture(unit, &p, table, 2);
+		f = calls_fixture(unit, &p, caller, table, 2);
 		SMLM_CHECK(unit, fault_objects(f));
 		memcpy(before, &f->block[HEAP_AT], sizeof(before));
 		call = run_function(unit, f,
@@ -3471,13 +3342,14 @@ test_step_closure_call_stack_limit(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
+		smlm_label_t caller = begin_calls(&p);
 
-		begin_calls(&p);
 		emit_call_setup(&p, cases[i].ref);
 		emit_closure_call(&p, cases[i].tail);
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, CALL_CLOSURE, 0);
-		f = calls_fixture(unit, &p, table, cases[i].callee_last);
+		smlm_op_halt(&p, CALL_CLOSURE);
+		f = calls_fixture(unit, &p, caller, table,
+		    cases[i].callee_last);
 		call = run_function(unit, f, f->objects, stack, 1);
 		if (cases[i].result == SMLM_ISA_RESULT_FAULTED)
 			SMLM_CHECK(unit, faulted(call, cases[i].fault) &&
@@ -3505,11 +3377,11 @@ struct maps {
 };
 
 /*
- * Adds the entry for window 0 at pc, which must ascend; a fifth entry
+ * Adds the entry for window 0 at the next instruction of p; a fifth entry
  * ends the test program.
  */
 static void
-map_at(maps_t *m, uint32_t pc, uint32_t bits)
+map_here(maps_t *m, const smlm_asm_t *p, uint32_t bits)
 {
 	uint8_t *at;
 
@@ -3517,27 +3389,27 @@ map_at(maps_t *m, uint32_t pc, uint32_t bits)
 		abort();
 	at = m->bytes + m->count++ * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES;
 
-	put_le(at, field(SMLM_IMAGE_WORD_FIELD_MAP_PC, pc) |
+	put_le(at, field(SMLM_IMAGE_WORD_FIELD_MAP_PC, smlm_asm_next_pc(p)) |
 	    field(SMLM_IMAGE_WORD_FIELD_MAP_WINDOW, 0));
 	put_le(at + 4, bits);
 }
 
 /*
  * The object memory of a program of two functions: function 0 of
- * STEP_SLOTS slots from unit 0, and function 1 of callee_slots slots from
- * unit callee; p ends with function 1's code.
+ * STEP_SLOTS slots from the start, and function 1 of callee_slots slots from
+ * callee; p ends with function 1's code.
  */
 static fixture_t *
-two_function_fixture(smlm_unit_t *unit, program_t *p, uint32_t callee,
+two_function_fixture(smlm_unit_t *unit, smlm_asm_t *p, smlm_label_t callee,
     uint32_t callee_slots, maps_t *m)
 {
 	put_le(m->functions, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
 	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
-	put_le(m->functions + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, callee) |
+	put_le(m->functions + 4,
+	    field(SMLM_IMAGE_WORD_FIELD_ENTRY, smlm_asm_pc(p, callee)) |
 	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, callee_slots - 1));
 	return (fixture_mapped(unit, SMLM_ISA_ROLE_TEST, m->functions,
-	    sizeof(m->functions),
-	    p->code, p->units * SMLM_ISA_CODE_UNIT_BYTES, m->bytes,
+	    sizeof(m->functions), p->bytes, smlm_asm_finish(p), m->bytes,
 	    m->count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES));
 }
 
@@ -3593,27 +3465,28 @@ holds_pair(fixture_t *f, uint32_t word, uint32_t scalar, uint32_t reference)
 static void
 test_collect_survivors(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	uint8_t constants[CONSTANT_WORDS * 4];
 	uint32_t p1;
+	smlm_label_t callee;
 	smlm_call_t call;
 	maps_t m = { .count = 0 };
 	fixture_t *f;
 
-	emit_li(&p, 3, 4 * 28);				/* 0: P2 */
-	emit_li(&p, 6, 1);				/* 2: length 1 */
-	emit_li(&p, 7, 5);				/* 4 */
-	emit_li(&p, 8, 4 * 31);				/* 6: P0 */
-	emit_allocrn(&p, 9, 6, RUN);			/* 8: (5, P0) */
-	emit_word(&p, SMLM_ISA_OPCODE_CALL, 4, 0);	/* 10: CALL 4,1 */
-	emit_unit(&p, 1);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 12: HALT r3 */
-	emit_li(&p, 0, 12345);				/* 13: function 1 */
-	emit_reserve(&p, 10);				/* 15 */
-	emit_word(&p, SMLM_ISA_OPCODE_RET, 0, 0);	/* 17 */
-	map_at(&m, 12, 1u << 3 | 1u << 5);
-	f = two_function_fixture(unit, &p, 13, 4, &m);
+	smlm_op_li(&p, 3, 4 * 28);				/* P2 */
+	smlm_op_li(&p, 6, 1);				/* length 1 */
+	smlm_op_li(&p, 7, 5);
+	smlm_op_li(&p, 8, 4 * 31);				/* P0 */
+	smlm_op_allocrn(&p, 9, 6, RUN);			/* (5, P0) */
+	smlm_op_call(&p, 4, 1);
+	map_here(&m, &p, 1u << 3 | 1u << 5);
+	smlm_op_halt(&p, 3);
+	callee = smlm_asm_here(&p);
+	smlm_op_li(&p, 0, 12345);			/* function 1 */
+	smlm_op_reserve(&p, 10);
+	smlm_op_ret(&p, 0, 0);
+	f = two_function_fixture(unit, &p, callee, 4, &m);
 	memcpy(constants, f->constants, sizeof(constants));
 
 	filler(unit, f, 12);
@@ -3651,22 +3524,24 @@ test_collect_survivors(smlm_unit_t *unit)
 static void
 test_collect_walk(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	uint32_t element[2], value;
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
 	    .shape = smlm_shape_id(RUN) };
+	smlm_label_t callee;
 	smlm_object_t o;
 	smlm_call_t call;
 	maps_t m = { .count = 0 };
 	fixture_t *f;
 
-	emit_li(&p, 3, 4 * 28);				/* 0: A */
-	emit_reserve(&p, 40);				/* 2 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 4 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 5: function 1 */
-	map_at(&m, 2, 1u << 3);
-	f = two_function_fixture(unit, &p, 5, 1, &m);
+	smlm_op_li(&p, 3, 4 * 28);				/* A */
+	map_here(&m, &p, 1u << 3);
+	smlm_op_reserve(&p, 40);
+	smlm_op_halt(&p, 3);
+	callee = smlm_asm_here(&p);
+	smlm_op_halt(&p, 0);				/* function 1 */
+	f = two_function_fixture(unit, &p, callee, 1, &m);
 
 	filler(unit, f, 4);
 	element[0] = 1;
@@ -3709,19 +3584,21 @@ test_collect_refusals(smlm_unit_t *unit)
 	for (int c = 0; c < 3; c++) {
 		static const uint32_t request[3] = { HEAP_WORDS - 2,
 		    HEAP_WORDS + 1, 10 };
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 		uint32_t stack[STEP_SLOTS];
 		uint32_t heap[HEAP_WORDS + 2];
+		smlm_label_t callee;
 		smlm_call_t call;
 		maps_t m = { .count = 0 };
 		fixture_t *f;
 
-		emit_li(&p, 3, c == 2 ? 6 : 4 * 13);	/* 0 */
-		emit_reserve(&p, request[c]);		/* 2 */
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
-		map_at(&m, 2, 1u << 3);
-		f = two_function_fixture(unit, &p, 5, 1, &m);
+		smlm_op_li(&p, 3, c == 2 ? 6 : 4 * 13);
+		map_here(&m, &p, 1u << 3);
+		smlm_op_reserve(&p, request[c]);
+		smlm_op_halt(&p, 0);
+		callee = smlm_asm_here(&p);
+		smlm_op_halt(&p, 0);			/* function 1 */
+		f = two_function_fixture(unit, &p, callee, 1, &m);
 		filler(unit, f, 12);
 		SMLM_CHECK(unit, pair(unit, f, 1, 0) == 4 * 13);
 		filler(unit, f, HEAP_WORDS - 15);
@@ -3746,24 +3623,26 @@ test_collect_refusals(smlm_unit_t *unit)
 static void
 test_collect_always(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
 	uint32_t value;
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
 	    .shape = smlm_shape_id(RUN) };
+	smlm_label_t callee;
 	smlm_call_t call;
 	maps_t m = { .count = 0 };
 	fixture_t *f;
 
-	emit_li(&p, 3, 4 * 5);				/* 0: the pair */
-	emit_reserve(&p, 1);				/* 2 */
-	emit_li(&p, 1, 1);				/* 4: length 1 */
-	emit_allocn(&p, 2, 1, RUN);			/* 6: from slots 1..3 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 2, 0);	/* 8 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 9: function 1 */
-	map_at(&m, 2, 1u << 3);
-	map_at(&m, 6, 1u << 3);
-	f = two_function_fixture(unit, &p, 9, 1, &m);
+	smlm_op_li(&p, 3, 4 * 5);				/* the pair */
+	map_here(&m, &p, 1u << 3);
+	smlm_op_reserve(&p, 1);
+	smlm_op_li(&p, 1, 1);				/* length 1 */
+	map_here(&m, &p, 1u << 3);
+	smlm_op_allocn(&p, 2, 1, RUN);			/* from slots 1..3 */
+	smlm_op_halt(&p, 2);
+	callee = smlm_asm_here(&p);
+	smlm_op_halt(&p, 0);				/* function 1 */
+	f = two_function_fixture(unit, &p, callee, 1, &m);
 	smlm_objects_collect_always(f->objects);
 	filler(unit, f, 4);
 	SMLM_CHECK(unit, pair(unit, f, 7, 0) == 4 * 5);
@@ -3796,23 +3675,23 @@ scratch_ends_at(fixture_t *f, uint32_t end)
 static void
 test_collect_region_reference(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
-	uint32_t callee;
+	smlm_label_t callee;
 	smlm_call_t call;
 	maps_t m = { .count = 0 };
 	fixture_t *f;
 
 	emit_enter(&p, 64);
-	emit_li(&p, 1, 0x55);
-	emit_li(&p, 2, 4 * 13);				/* P */
-	emit_allocr(&p, 0, 1, PAIR);			/* R */
-	emit_li(&p, 2, 0);
-	map_at(&m, p.units, 1u << 0);
-	emit_reserve(&p, 10);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
-	callee = p.units;
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* function 1 */
+	smlm_op_li(&p, 1, 0x55);
+	smlm_op_li(&p, 2, 4 * 13);				/* P */
+	smlm_op_allocr(&p, 0, 1, PAIR);			/* R */
+	smlm_op_li(&p, 2, 0);
+	map_here(&m, &p, 1u << 0);
+	smlm_op_reserve(&p, 10);
+	smlm_op_halt(&p, 0);
+	callee = smlm_asm_here(&p);
+	smlm_op_halt(&p, 0);				/* function 1 */
 	f = two_function_fixture(unit, &p, callee, 1, &m);
 
 	filler(unit, f, 12);
@@ -3849,31 +3728,32 @@ test_collect_older(smlm_unit_t *unit)
 {
 	enum { KEPT, HEAP_NAMES_SCRATCH, NAMES_YOUNGER, WRITABLE, CASES };
 	const uint32_t x = 4 * SCRATCH_AT, y = 4 * (SCRATCH_AT + 3);
-	uint32_t stack[STEP_SLOTS], callee;
+	uint32_t stack[STEP_SLOTS];
+	smlm_label_t callee;
 	smlm_call_t call;
 	fixture_t *f;
 
 	for (int c = KEPT; c < CASES; c++) {
-		program_t p = { .units = 0 };
+		smlm_asm_t p = { .size = 0 };
 		maps_t m = { .count = 0 };
 
 		emit_enter(&p, 64);
-		emit_li(&p, 1, 0x11);
-		emit_li(&p, 2, c == NAMES_YOUNGER ? y : 0);
-		emit_allocr(&p, 5, 1, PAIR);			/* X */
-		emit_li(&p, 1, 0x22);
-		emit_li(&p, 2, x);
-		emit_allocr(&p, 6, 1, PAIR);			/* Y */
-		emit_li(&p, 7, 1);				/* length 1 */
-		emit_li(&p, 8, 0x44);
-		emit_li(&p, 9, c == WRITABLE ? x : 0);
-		emit_allocrn(&p, 10, 7, RUN);			/* from slots 7..9 */
-		emit_li(&p, 4, 4 * HEAP_AT);			/* H */
-		map_at(&m, p.units, 1u << 4 | 1u << 5 | 1u << 6);
-		emit_reserve(&p, 1);
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 4, 0);
-		callee = p.units;
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* function 1 */
+		smlm_op_li(&p, 1, 0x11);
+		smlm_op_li(&p, 2, c == NAMES_YOUNGER ? y : 0);
+		smlm_op_allocr(&p, 5, 1, PAIR);			/* X */
+		smlm_op_li(&p, 1, 0x22);
+		smlm_op_li(&p, 2, x);
+		smlm_op_allocr(&p, 6, 1, PAIR);			/* Y */
+		smlm_op_li(&p, 7, 1);				/* length 1 */
+		smlm_op_li(&p, 8, 0x44);
+		smlm_op_li(&p, 9, c == WRITABLE ? x : 0);
+		smlm_op_allocrn(&p, 10, 7, RUN);		/* from slots 7..9 */
+		smlm_op_li(&p, 4, 4 * HEAP_AT);			/* H */
+		map_here(&m, &p, 1u << 4 | 1u << 5 | 1u << 6);
+		smlm_op_reserve(&p, 1);
+		smlm_op_halt(&p, 4);
+		callee = smlm_asm_here(&p);
+		smlm_op_halt(&p, 0);			/* function 1 */
 		f = two_function_fixture(unit, &p, callee, 1, &m);
 		smlm_objects_collect_always(f->objects);
 		SMLM_CHECK(unit, pair(unit, f, 0x33,
@@ -3905,29 +3785,29 @@ test_collect_older(smlm_unit_t *unit)
 static void
 test_collect_nested_regions(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
-	uint32_t callee;
+	smlm_label_t callee;
 	smlm_call_t call;
 	maps_t m = { .count = 0 };
 	fixture_t *f;
 
 	emit_enter(&p, 64);
-	emit_li(&p, 1, 0x11);
-	emit_li(&p, 2, 4 * 5);				/* A */
-	emit_allocr(&p, 4, 1, PAIR);			/* X */
+	smlm_op_li(&p, 1, 0x11);
+	smlm_op_li(&p, 2, 4 * 5);				/* A */
+	smlm_op_allocr(&p, 4, 1, PAIR);			/* X */
 	emit_enter(&p, 32);
-	emit_li(&p, 1, 0x22);
-	emit_li(&p, 2, 4 * 12);				/* B */
-	emit_allocr(&p, 5, 1, PAIR);			/* Y */
-	emit_li(&p, 2, 0);
-	emit_li(&p, 3, 0x33);
-	emit_allocr(&p, 6, 3, PAIR);			/* Z, from slots 3..4 */
-	map_at(&m, p.units, 1u << 4 | 1u << 5 | 1u << 6);
-	emit_reserve(&p, 10);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 6, 0);
-	callee = p.units;
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* function 1 */
+	smlm_op_li(&p, 1, 0x22);
+	smlm_op_li(&p, 2, 4 * 12);				/* B */
+	smlm_op_allocr(&p, 5, 1, PAIR);			/* Y */
+	smlm_op_li(&p, 2, 0);
+	smlm_op_li(&p, 3, 0x33);
+	smlm_op_allocr(&p, 6, 3, PAIR);			/* Z, from slots 3..4 */
+	map_here(&m, &p, 1u << 4 | 1u << 5 | 1u << 6);
+	smlm_op_reserve(&p, 10);
+	smlm_op_halt(&p, 6);
+	callee = smlm_asm_here(&p);
+	smlm_op_halt(&p, 0);				/* function 1 */
 	f = two_function_fixture(unit, &p, callee, 1, &m);
 
 	filler(unit, f, 4);
@@ -3964,31 +3844,31 @@ test_collect_nested_regions(smlm_unit_t *unit)
 static void
 test_collect_region_left(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
-	uint32_t callee;
+	smlm_label_t callee;
 	smlm_collections_t counts;
 	smlm_call_t call;
 	maps_t m = { .count = 0 };
 	fixture_t *f;
 
 	emit_enter(&p, 64);
-	emit_li(&p, 1, 0x11);
-	emit_li(&p, 2, 4 * 5);				/* Q */
-	emit_allocr(&p, 4, 1, PAIR);			/* X */
+	smlm_op_li(&p, 1, 0x11);
+	smlm_op_li(&p, 2, 4 * 5);				/* Q */
+	smlm_op_allocr(&p, 4, 1, PAIR);			/* X */
 	emit_enter(&p, 32);
-	emit_li(&p, 1, 0x22);
-	emit_li(&p, 2, 4 * 12);				/* R */
-	emit_allocr(&p, 5, 1, PAIR);			/* Y */
-	emit_li(&p, 2, 0);
-	map_at(&m, p.units, 1u << 4 | 1u << 5);
-	emit_reserve(&p, 1);
-	emit_word(&p, SMLM_ISA_OPCODE_LEAVE, 0, 0);
-	map_at(&m, p.units, 1u << 4);
-	emit_reserve(&p, 1);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 4, 0);
-	callee = p.units;
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* function 1 */
+	smlm_op_li(&p, 1, 0x22);
+	smlm_op_li(&p, 2, 4 * 12);				/* R */
+	smlm_op_allocr(&p, 5, 1, PAIR);			/* Y */
+	smlm_op_li(&p, 2, 0);
+	map_here(&m, &p, 1u << 4 | 1u << 5);
+	smlm_op_reserve(&p, 1);
+	smlm_op_leave(&p);
+	map_here(&m, &p, 1u << 4);
+	smlm_op_reserve(&p, 1);
+	smlm_op_halt(&p, 4);
+	callee = smlm_asm_here(&p);
+	smlm_op_halt(&p, 0);				/* function 1 */
 	f = two_function_fixture(unit, &p, callee, 1, &m);
 	smlm_objects_collect_always(f->objects);
 
@@ -4022,9 +3902,10 @@ test_collect_region_left(smlm_unit_t *unit)
 static void
 test_collect_always_regions(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS];
-	uint32_t callee, listed = 0;
+	uint32_t listed = 0;
+	smlm_label_t callee;
 	smlm_collections_t counts;
 	smlm_call_t call;
 	maps_t m = { .count = 0 };
@@ -4032,22 +3913,22 @@ test_collect_always_regions(smlm_unit_t *unit)
 
 	emit_enter(&p, 64);
 	for (uint32_t k = 1; k <= 3; k++) {
-		map_at(&m, p.units, listed);
-		emit_reserve(&p, 6);
-		emit_li(&p, 1, k);
-		emit_li(&p, 2, 0);
-		emit_alloc(&p, 3, 1, PAIR);		/* dead */
-		emit_li(&p, 1, 10 + k);
-		emit_alloc(&p, 6, 1, PAIR);		/* H_k */
-		emit_li(&p, 5, 100 + k);
-		emit_allocr(&p, 9 + k, 5, PAIR);	/* R_k = (slot 5, H_k) */
+		map_here(&m, &p, listed);
+		smlm_op_reserve(&p, 6);
+		smlm_op_li(&p, 1, k);
+		smlm_op_li(&p, 2, 0);
+		smlm_op_alloc(&p, 3, 1, PAIR);		/* dead */
+		smlm_op_li(&p, 1, 10 + k);
+		smlm_op_alloc(&p, 6, 1, PAIR);		/* H_k */
+		smlm_op_li(&p, 5, 100 + k);
+		smlm_op_allocr(&p, 9 + k, 5, PAIR); /* R_k = (slot 5, H_k) */
 		listed |= 1u << (9 + k);
 	}
-	map_at(&m, p.units, listed);
-	emit_reserve(&p, 1);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 10, 0);
-	callee = p.units;
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* function 1 */
+	map_here(&m, &p, listed);
+	smlm_op_reserve(&p, 1);
+	smlm_op_halt(&p, 10);
+	callee = smlm_asm_here(&p);
+	smlm_op_halt(&p, 0);				/* function 1 */
 	f = two_function_fixture(unit, &p, callee, 1, &m);
 	smlm_objects_collect_always(f->objects);
 
@@ -4080,12 +3961,13 @@ test_collect_always_regions(smlm_unit_t *unit)
 static void
 test_counts_resumed_once(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	maps_t m = { .count = 0 };
 	uint32_t stack[STEP_SLOTS] = { 0 };
 	smlm_shadow_word_t words[STEP_SLOTS];
-	uint64_t counts[16] = { 0 };
-	const uint32_t started[] = { 0, 2, 4, 6, 8, 10 };
+	uint64_t counts[SMLM_ASM_BYTES] = { 0 };
+	smlm_label_t started[6], callee;
+	uint32_t units, step = 0;
 	smlm_pc_counts_t pc_counts;
 	smlm_shadow_report_t report;
 	smlm_process_t *process;
@@ -4093,24 +3975,25 @@ test_counts_resumed_once(smlm_unit_t *unit)
 	uint64_t spent;
 	fixture_t *f;
 
-	emit_li(&p, 1, 20);				/* 0: length 20 */
-	emit_li(&p, 2, 0x1234);				/* 2 */
-	emit_li(&p, 3, 0);				/* 4: null */
-	emit_reserve(&p, 3);				/* 6 */
-	emit_allocn(&p, 4, 1, RUN);			/* 8: from slots 1..3 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 1, 0);	/* 10 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 11: function 1 */
-	map_at(&m, 6, 1u << 3);
-	map_at(&m, 8, 1u << 3);
-	put_le(m.functions, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
-	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
-	put_le(m.functions + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 11) |
-	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, 0));
-	f = fixture_mapped(unit, SMLM_ISA_ROLE_TEST, m.functions,
-	    sizeof(m.functions), p.code, p.units * SMLM_ISA_CODE_UNIT_BYTES,
-	    m.bytes, m.count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES);
-	SMLM_CHECK(unit, p.units <= sizeof(counts) / sizeof(counts[0]));
-	pc_counts = (smlm_pc_counts_t){ .counts = counts, .units = p.units };
+	started[0] = smlm_asm_here(&p);
+	smlm_op_li(&p, 1, 20);				/* length 20 */
+	started[1] = smlm_asm_here(&p);
+	smlm_op_li(&p, 2, 0x1234);
+	started[2] = smlm_asm_here(&p);
+	smlm_op_li(&p, 3, 0);				/* null */
+	started[3] = smlm_asm_here(&p);
+	map_here(&m, &p, 1u << 3);
+	smlm_op_reserve(&p, 3);
+	started[4] = smlm_asm_here(&p);
+	map_here(&m, &p, 1u << 3);
+	smlm_op_allocn(&p, 4, 1, RUN);			/* from slots 1..3 */
+	started[5] = smlm_asm_here(&p);
+	smlm_op_halt(&p, 1);
+	callee = smlm_asm_here(&p);
+	smlm_op_halt(&p, 0);				/* function 1 */
+	units = smlm_asm_next_pc(&p);
+	f = two_function_fixture(unit, &p, callee, 1, &m);
+	pc_counts = (smlm_pc_counts_t){ .counts = counts, .units = units };
 	memset(words, 0, sizeof(words));
 	smlm_objects_collect_always(f->objects);
 	if (!smlm_process_start(&(smlm_start_t){
@@ -4126,60 +4009,48 @@ test_counts_resumed_once(smlm_unit_t *unit)
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
 	    call.value == 20 && report.finding == SMLM_SHADOW_AGREES);
 	SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 2);
-	for (uint32_t pc = 0, i = 0; pc < p.units; pc++) {
-		bool start = i < sizeof(started) / sizeof(started[0]) &&
-		    started[i] == pc;
+	for (uint32_t pc = 0; pc < units; pc++) {
+		bool start = step < sizeof(started) / sizeof(started[0]) &&
+		    smlm_asm_pc(&p, started[step]) == pc;
 
 		SMLM_CHECK(unit, counts[pc] == (start ? 1u : 0u));
-		i += start ? 1 : 0;
+		step += start ? 1 : 0;
 	}
+	SMLM_CHECK(unit, step == sizeof(started) / sizeof(started[0]));
 	release(f);
 }
 #endif
-
-/*
- * The program p of a root-map check's case, admitted with its maps:
- * function 0 of STEP_SLOTS slots from unit 0, function 1 from unit callee,
- * whose last slot is last.
- */
-static fixture_t *
-shadow_admitted(smlm_unit_t *unit, program_t *p, maps_t *m, uint32_t callee,
-    uint32_t last)
-{
-	put_le(m->functions, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
-	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
-	put_le(m->functions + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, callee) |
-	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, last));
-	return (fixture_mapped(unit, SMLM_ISA_ROLE_TEST, m->functions,
-	    sizeof(m->functions), p->code, p->units * SMLM_ISA_CODE_UNIT_BYTES,
-	    m->bytes, m->count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES));
-}
 
 /*
  * The program of the root-map check's cases: function 0 makes slot 3 a
  * scalar, then a PAIR (7, null) of the heap, and calls function 1 with its
  * record in slot 10; function 1 reserves, which collects at every
  * reservation, and returns; function 0 then halts with slot 3.  The PAIR
- * lives across the call, so the map at the call's continuation, PC 13, lists
- * slot 3 when listed is true and omits it otherwise.
+ * lives across the call, so the map at the call's continuation, whose label
+ * goes to *continuation, lists slot 3 when listed is true and omits it
+ * otherwise.
  */
 static fixture_t *
-shadow_fixture(smlm_unit_t *unit, program_t *p, maps_t *m, bool listed)
+shadow_fixture(smlm_unit_t *unit, smlm_asm_t *p, maps_t *m, bool listed,
+    smlm_label_t *continuation)
 {
-	emit_li(p, 1, 7);				/* 0 */
-	emit_li(p, 2, 0);				/* 2: null */
-	emit_li(p, 3, 5);				/* 4 */
-	emit_word(p, SMLM_ISA_OPCODE_ADD, 3, 1);	/* 6: a scalar */
-	emit_reserve(p, 3);				/* 7 */
-	emit_alloc(p, 3, 1, PAIR);			/* 9: the PAIR */
-	emit_word(p, SMLM_ISA_OPCODE_CALL, 10, 0);	/* 11 */
-	emit_unit(p, 1);
-	emit_word(p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 13 */
-	emit_reserve(p, 3);				/* 14: function 1 */
-	emit_word(p, SMLM_ISA_OPCODE_RET, 0, 0);	/* 16 */
+	smlm_label_t callee;
+
+	smlm_op_li(p, 1, 7);
+	smlm_op_li(p, 2, 0);				/* null */
+	smlm_op_li(p, 3, 5);
+	smlm_op_add(p, 3, 1);				/* a scalar */
+	smlm_op_reserve(p, 3);
+	smlm_op_alloc(p, 3, 1, PAIR);			/* the PAIR */
+	smlm_op_call(p, 10, 1);
+	*continuation = smlm_asm_here(p);
 	if (listed)
-		map_at(m, 13, 1u << 3);
-	return (shadow_admitted(unit, p, m, 14, 0));
+		map_here(m, p, 1u << 3);
+	smlm_op_halt(p, 3);
+	callee = smlm_asm_here(p);
+	smlm_op_reserve(p, 3);				/* function 1 */
+	smlm_op_ret(p, 0, 0);
+	return (two_function_fixture(unit, p, callee, 1, m));
 }
 
 /*
@@ -4221,13 +4092,14 @@ shadow_run(smlm_unit_t *unit, fixture_t *f, smlm_call_t *call)
 static void
 test_shadow_agrees(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	maps_t m = { .count = 0 };
 	smlm_shadow_report_t report;
+	smlm_label_t continuation;
 	smlm_call_t call;
 	fixture_t *f;
 
-	f = shadow_fixture(unit, &p, &m, true);
+	f = shadow_fixture(unit, &p, &m, true, &continuation);
 	report = shadow_run(unit, f, &call);
 	SMLM_CHECK(unit, report.finding == SMLM_SHADOW_AGREES);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
@@ -4238,28 +4110,30 @@ test_shadow_agrees(smlm_unit_t *unit)
 
 /*
  * A map that drops a live reference slot is caught: the map of function 0
- * at its continuation, PC 13, omits slot 3, which HALT at PC 13 reads.
+ * at its continuation omits slot 3, which the HALT there reads.
  */
 static void
 test_shadow_omitted_live(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	maps_t m = { .count = 0 };
 	smlm_shadow_report_t report;
+	smlm_label_t continuation;
 	smlm_call_t call;
 	fixture_t *f;
 
-	f = shadow_fixture(unit, &p, &m, false);
+	f = shadow_fixture(unit, &p, &m, false, &continuation);
 	report = shadow_run(unit, f, &call);
 	SMLM_CHECK(unit, report.finding == SMLM_SHADOW_OMITTED_LIVE &&
-	    report.function == 0 && report.pc == 13 && report.slot == 3 &&
-	    report.read_pc == 13);
+	    report.function == 0 &&
+	    report.pc == smlm_asm_pc(&p, continuation) && report.slot == 3 &&
+	    report.read_pc == report.pc);
 	release(f);
 }
 
 /*
  * An element of an array of references is a reference to the check, by either
- * row that loads it: the map at the reservation after the load, PC 18, lists
+ * row that loads it: the map at the reservation after the load lists
  * slot 8, or leaves it out and the HALT that reads it is caught.
  */
 static void
@@ -4270,37 +4144,38 @@ test_shadow_element(smlm_unit_t *unit)
 
 	for (uint32_t i = 0; i < 4; i++) {
 		const bool listed = i % 2 == 0;
-		program_t p = { .units = 0 };
+		smlm_label_t collects, callee;
+		smlm_asm_t p = { .size = 0 };
 		maps_t m = { .count = 0 };
 		smlm_shadow_report_t report;
 		smlm_call_t call;
 		fixture_t *f;
 
-		emit_li(&p, 1, 7);				/* 0 */
-		emit_li(&p, 2, 0);				/* 2: null */
-		emit_reserve(&p, 3);				/* 4 */
-		emit_alloc(&p, 3, 1, PAIR);			/* 6 */
-		emit_li(&p, 4, 1);				/* 8 */
-		emit_word(&p, SMLM_ISA_OPCODE_MOV, 5, 3);	/* 10 */
-		emit_word(&p, SMLM_ISA_OPCODE_ALLOCN, 6, 4);	/* 11 */
-		emit_unit(&p, REFS);
-		emit_li(&p, 7, 0);				/* 13 */
-		emit_word(&p, ops[i / 2], 8, 6);		/* 15 */
-		emit_unit(&p, REFS);
-		emit_unit(&p, 7);
-		emit_reserve(&p, 3);				/* 18 */
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 8, 0);	/* 20 */
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 21 */
-		map_at(&m, 11, 1u << 5);
+		smlm_op_li(&p, 1, 7);
+		smlm_op_li(&p, 2, 0);				/* null */
+		smlm_op_reserve(&p, 3);
+		smlm_op_alloc(&p, 3, 1, PAIR);
+		smlm_op_li(&p, 4, 1);
+		smlm_op_mov(&p, 5, 3);
+		map_here(&m, &p, 1u << 5);
+		smlm_op_allocn(&p, 6, 4, REFS);
+		smlm_op_li(&p, 7, 0);
+		emit_element(&p, ops[i / 2], 8, 6, REFS, 7);
+		collects = smlm_asm_here(&p);
 		if (listed)
-			map_at(&m, 18, 1u << 8);
-		f = shadow_admitted(unit, &p, &m, 21, 0);
+			map_here(&m, &p, 1u << 8);
+		smlm_op_reserve(&p, 3);
+		smlm_op_halt(&p, 8);
+		callee = smlm_asm_here(&p);
+		smlm_op_halt(&p, 0);			/* function 1 */
+		f = two_function_fixture(unit, &p, callee, 1, &m);
 		report = shadow_run(unit, f, &call);
 		SMLM_CHECK(unit, listed ?
 		    report.finding == SMLM_SHADOW_AGREES &&
 		    call.result == SMLM_ISA_RESULT_HALTED :
 		    report.finding == SMLM_SHADOW_OMITTED_LIVE &&
-		    report.pc == 18 && report.slot == 8);
+		    report.pc == smlm_asm_pc(&p, collects) &&
+		    report.slot == 8);
 		release(f);
 	}
 }
@@ -4309,26 +4184,28 @@ test_shadow_element(smlm_unit_t *unit)
  * A creation reads the slots its shape gives, not its B alone.  A closure
  * of no captures reads no slot: its B, which admission keeps at zero, is no
  * read, so slot 0 may hold a PAIR that the map at the reservation before
- * it, PC 8, leaves out as dead, and the check agrees.
+ * it leaves out as dead, and the check agrees.
  */
 static void
 test_shadow_empty_payload(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	maps_t m = { .count = 0 };
 	smlm_shadow_report_t report;
+	smlm_label_t callee;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 1, 7);				/* 0 */
-	emit_li(&p, 2, 0);				/* 2: null */
-	emit_reserve(&p, 3);				/* 4 */
-	emit_alloc(&p, 0, 1, PAIR);			/* 6: dead from here */
-	emit_reserve(&p, 1);				/* 8: collects */
-	emit_alloc(&p, 3, 0, EMPTY);			/* 10: reads no slot */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 12 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 13: function 1 */
-	f = shadow_admitted(unit, &p, &m, 13, 0);
+	smlm_op_li(&p, 1, 7);
+	smlm_op_li(&p, 2, 0);				/* null */
+	smlm_op_reserve(&p, 3);
+	smlm_op_alloc(&p, 0, 1, PAIR);			/* dead from here */
+	smlm_op_reserve(&p, 1);				/* collects */
+	smlm_op_alloc(&p, 3, 0, EMPTY);			/* reads no slot */
+	smlm_op_halt(&p, 3);
+	callee = smlm_asm_here(&p);
+	smlm_op_halt(&p, 0);				/* function 1 */
+	f = two_function_fixture(unit, &p, callee, 1, &m);
 	report = shadow_run(unit, f, &call);
 	SMLM_CHECK(unit, report.finding == SMLM_SHADOW_AGREES);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED);
@@ -4338,9 +4215,9 @@ test_shadow_empty_payload(smlm_unit_t *unit)
 
 /*
  * A window load writes as many slots as its window's width takes.  The PAIR
- * in slot 5 is left out of the map at the BUILD, PC 10.  A window of 64 bits
+ * in slot 5 is left out of the map at the BUILD.  A window of 64 bits
  * over slots 4 and 5 ends it there, so the check agrees; one of 32 bits
- * leaves it, and the read of slot 5 at PC 18 is caught.
+ * leaves it, and the ADD that reads slot 5 is caught.
  */
 static void
 test_shadow_window_widths(smlm_unit_t *unit)
@@ -4350,24 +4227,27 @@ test_shadow_window_widths(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (int wide = 0; wide < 2; wide++) {
-		program_t p = { .units = 0 };
+		smlm_label_t collects, reads, callee;
+		smlm_asm_t p = { .size = 0 };
 		maps_t m = { .count = 0 };
 
-		emit_li(&p, 1, 7);			/* 0 */
-		emit_li(&p, 2, 0);			/* 2: null */
-		emit_reserve(&p, 3);			/* 4 */
-		emit_alloc(&p, 5, 1, PAIR);		/* 6 */
-		emit_li(&p, 3, 64);			/* 8 */
-		emit_word(&p, SMLM_ISA_OPCODE_BUILD, 3, 0); /* 10: collects */
-		for (int i = 0; i < 4; i++)		/* 11 to 14 */
-			emit_word(&p, SMLM_ISA_OPCODE_PUT, 1, 15);
-		emit_word(&p, SMLM_ISA_OPCODE_SEAL, 6, 0); /* 15: slots 6 to 8 */
-		emit_word(&p, SMLM_ISA_OPCODE_LDW, 4, 6); /* 16: from bit 0 */
-		emit_unit(&p, wide != 0 ? 63 : 31);	/* the width less one */
-		emit_word(&p, SMLM_ISA_OPCODE_ADD, 5, 1); /* 18: reads slot 5 */
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 5, 0); /* 19 */
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0); /* 20: function 1 */
-		f = shadow_admitted(unit, &p, &m, 20, 0);
+		smlm_op_li(&p, 1, 7);
+		smlm_op_li(&p, 2, 0);			/* null */
+		smlm_op_reserve(&p, 3);
+		smlm_op_alloc(&p, 5, 1, PAIR);
+		smlm_op_li(&p, 3, 64);
+		collects = smlm_asm_here(&p);
+		smlm_op_build(&p, 3, 0);		/* collects */
+		for (int i = 0; i < 4; i++)
+			smlm_op_put(&p, 1, 15);
+		smlm_op_seal(&p, 6);			/* slots 6 to 8 */
+		smlm_op_ldw(&p, 4, 6, wide != 0 ? 64 : 32, 0);
+		reads = smlm_asm_here(&p);
+		smlm_op_add(&p, 5, 1);			/* reads slot 5 */
+		smlm_op_halt(&p, 5);
+		callee = smlm_asm_here(&p);
+		smlm_op_halt(&p, 0);			/* function 1 */
+		f = two_function_fixture(unit, &p, callee, 1, &m);
 		report = shadow_run(unit, f, &call);
 		if (wide != 0)
 			SMLM_CHECK(unit,
@@ -4377,15 +4257,16 @@ test_shadow_window_widths(smlm_unit_t *unit)
 		else
 			SMLM_CHECK(unit,
 			    report.finding == SMLM_SHADOW_OMITTED_LIVE &&
-			    report.slot == 5 && report.pc == 10 &&
-			    report.read_pc == 18);
+			    report.slot == 5 &&
+			    report.pc == smlm_asm_pc(&p, collects) &&
+			    report.read_pc == smlm_asm_pc(&p, reads));
 		release(f);
 	}
 }
 
 /*
  * An array creation reads its length and its whole initial element: the
- * map at the ALLOCN, PC 12, that leaves out the element's reference in
+ * map at the ALLOCN that leaves out the element's reference in
  * slot 7 is caught, and the map that lists it agrees.
  */
 static void
@@ -4396,21 +4277,24 @@ test_shadow_element_input(smlm_unit_t *unit)
 	fixture_t *f;
 
 	for (int listed = 0; listed < 2; listed++) {
-		program_t p = { .units = 0 };
+		smlm_label_t collects, callee;
+		smlm_asm_t p = { .size = 0 };
 		maps_t m = { .count = 0 };
 
-		emit_li(&p, 1, 7);			/* 0 */
-		emit_li(&p, 2, 0);			/* 2: null */
-		emit_reserve(&p, 3);			/* 4 */
-		emit_alloc(&p, 7, 1, PAIR);		/* 6: the element's reference */
-		emit_li(&p, 5, 1);			/* 8: length 1 */
-		emit_li(&p, 6, 9);			/* 10: the element's scalar */
-		emit_allocn(&p, 8, 5, RUN);		/* 12: collects */
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 8, 0);	/* 14 */
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 15: function 1 */
+		smlm_op_li(&p, 1, 7);
+		smlm_op_li(&p, 2, 0);			/* null */
+		smlm_op_reserve(&p, 3);
+		smlm_op_alloc(&p, 7, 1, PAIR);		/* its reference */
+		smlm_op_li(&p, 5, 1);			/* length 1 */
+		smlm_op_li(&p, 6, 9);			/* its scalar */
+		collects = smlm_asm_here(&p);
 		if (listed)
-			map_at(&m, 12, 1u << 7);
-		f = shadow_admitted(unit, &p, &m, 15, 0);
+			map_here(&m, &p, 1u << 7);
+		smlm_op_allocn(&p, 8, 5, RUN);		/* collects */
+		smlm_op_halt(&p, 8);
+		callee = smlm_asm_here(&p);
+		smlm_op_halt(&p, 0);			/* function 1 */
+		f = two_function_fixture(unit, &p, callee, 1, &m);
 		report = shadow_run(unit, f, &call);
 		if (listed)
 			SMLM_CHECK(unit, report.finding == SMLM_SHADOW_AGREES &&
@@ -4418,49 +4302,50 @@ test_shadow_element_input(smlm_unit_t *unit)
 		else
 			SMLM_CHECK(unit,
 			    report.finding == SMLM_SHADOW_OMITTED_LIVE &&
-			    report.function == 0 && report.pc == 12 &&
-			    report.slot == 7 && report.read_pc == 12);
+			    report.function == 0 &&
+			    report.pc == smlm_asm_pc(&p, collects) &&
+			    report.slot == 7 && report.read_pc == report.pc);
 		release(f);
 	}
 }
 
 /*
  * A RET that returns to itself, in the frame below, has ended: function 1
- * calls itself twice and returns through the same RET, PC 28, each time.  Its
- * slot 0 held a reference, dead at the call, which the collections in the
+ * calls itself twice and returns through the same RET, its last, each time.
+ * Its slot 0 held a reference, dead at the call, which the collections in the
  * calls it makes leave out, and the RET writes a scalar there, which
  * function 0 reads.
  */
 static void
 test_shadow_return_to_itself(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	maps_t m = { .count = 0 };
+	smlm_label_t callee, again = smlm_asm_label(&p);
 	smlm_shadow_report_t report;
 	smlm_call_t call;
 	fixture_t *f;
 
-	emit_li(&p, 4, 2);				/* 0: the count */
-	emit_word(&p, SMLM_ISA_OPCODE_CALL, 3, 0);	/* 2 */
-	emit_unit(&p, 1);
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 4, 0);	/* 4 */
-	emit_word(&p, SMLM_ISA_OPCODE_JNZ, 0, 0);	/* 5: function 1 */
-	emit_unit(&p, 5);
-	emit_li(&p, 1, 9);				/* 7 */
-	emit_reserve(&p, 3);				/* 9 */
-	emit_word(&p, SMLM_ISA_OPCODE_RET, 1, 1);	/* 11 */
-	emit_li(&p, 5, 1);				/* 12 */
-	emit_word(&p, SMLM_ISA_OPCODE_MOV, 4, 0);	/* 14 */
-	emit_word(&p, SMLM_ISA_OPCODE_SUB, 4, 5);	/* 15: one fewer */
-	emit_li(&p, 1, 7);				/* 16 */
-	emit_li(&p, 2, 0);				/* 18: null */
-	emit_reserve(&p, 3);				/* 20 */
-	emit_alloc(&p, 0, 1, PAIR);			/* 22: dead from here */
-	emit_li(&p, 1, 9);				/* 24 */
-	emit_word(&p, SMLM_ISA_OPCODE_CALL, 3, 0);	/* 26 */
-	emit_unit(&p, 1);
-	emit_word(&p, SMLM_ISA_OPCODE_RET, 1, 1);	/* 28 */
-	f = shadow_admitted(unit, &p, &m, 5, 5);
+	smlm_op_li(&p, 4, 2);				/* the count */
+	smlm_op_call(&p, 3, 1);
+	smlm_op_halt(&p, 4);
+	callee = smlm_asm_here(&p);
+	smlm_op_jnz(&p, 0, again);			/* function 1 */
+	smlm_op_li(&p, 1, 9);
+	smlm_op_reserve(&p, 3);
+	smlm_op_ret(&p, 1, 1);
+	smlm_asm_place(&p, again);
+	smlm_op_li(&p, 5, 1);
+	smlm_op_mov(&p, 4, 0);
+	smlm_op_sub(&p, 4, 5);				/* one fewer */
+	smlm_op_li(&p, 1, 7);
+	smlm_op_li(&p, 2, 0);				/* null */
+	smlm_op_reserve(&p, 3);
+	smlm_op_alloc(&p, 0, 1, PAIR);			/* dead from here */
+	smlm_op_li(&p, 1, 9);
+	smlm_op_call(&p, 3, 1);
+	smlm_op_ret(&p, 1, 1);
+	f = two_function_fixture(unit, &p, callee, 6, &m);
 	report = shadow_run(unit, f, &call);
 	SMLM_CHECK(unit, report.finding == SMLM_SHADOW_AGREES);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
@@ -4482,25 +4367,28 @@ fixture_holds(smlm_unit_t *unit, bool holds)
  * (98, Z), a filler, arrays B and A of two RUN elements each naming Q and
  * B (so the mark stack of MARK_ENTRIES fills and Q owes a walk), pair Y =
  * (7, null), a filler, and a BIG cell naming Y, whose bits span two words
- * of the bitmap.  Slot 3 holds A and slot 4 Y, both listed at PC 2; slot 6
- * holds a scalar, unlisted; a scratch RUN element holds BIG.  The request
- * of 10 words finds 7 free, so a collection runs.  The code is p and its
- * root maps m, which the caller keeps while it uses the fixture.
+ * of the bitmap.  Slot 3 holds A and slot 4 Y, both listed at the RESERVE;
+ * slot 6 holds a scalar, unlisted; a scratch RUN element holds BIG.  The
+ * request of 10 words finds 7 free, so a collection runs.  The code is p and
+ * its root maps m, which the caller keeps while it uses the fixture.
  */
 static fixture_t *
-slicing_fixture(smlm_unit_t *unit, program_t *p, maps_t *m,
+slicing_fixture(smlm_unit_t *unit, smlm_asm_t *p, maps_t *m,
     uint32_t stack[STEP_SLOTS], smlm_frames_t *frames)
 {
 	uint32_t element[2], big[BIG_WORDS] = { 0 }, y;
+	smlm_label_t collects, callee;
 	smlm_object_t o;
 	fixture_t *f;
 
-	emit_li(p, 3, 0);				/* 0 */
-	emit_reserve(p, 10);				/* 2 */
-	emit_word(p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 4 */
-	emit_word(p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 5: function 1 */
-	map_at(m, 2, 1u << 3 | 1u << 4);
-	f = two_function_fixture(unit, p, 5, 1, m);
+	smlm_op_li(p, 3, 0);
+	collects = smlm_asm_here(p);
+	map_here(m, p, 1u << 3 | 1u << 4);
+	smlm_op_reserve(p, 10);
+	smlm_op_halt(p, 3);
+	callee = smlm_asm_here(p);
+	smlm_op_halt(p, 0);				/* function 1 */
+	f = two_function_fixture(unit, p, callee, 1, m);
 
 	filler(unit, f, 3);
 	element[0] = 1;
@@ -4529,7 +4417,7 @@ slicing_fixture(smlm_unit_t *unit, program_t *p, maps_t *m,
 	    &o) > 0);
 	fixture_holds(unit, !smlm_heap_has_room(f->objects, 10));
 	*frames = (smlm_frames_t){ .stack = stack, .words = STEP_SLOTS,
-	    .base = 0, .pc = 2 };
+	    .base = 0, .pc = smlm_asm_pc(p, collects) };
 	return (f);
 }
 
@@ -4634,7 +4522,7 @@ static void
 collect_by_phase(smlm_unit_t *unit, uint32_t units,
     uint32_t by_phase[SMLM_SCHED_COLLECTOR_STEP_COUNT + 1])
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	maps_t m = { .count = 0 };
 	uint32_t stack[STEP_SLOTS], used, limit, steps = 0;
 	smlm_room_outcome_t ended;
@@ -4703,22 +4591,25 @@ static uint32_t
 units_to_collect(smlm_unit_t *unit, uint32_t shape, uint32_t payload,
     bool moves)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint32_t stack[STEP_SLOTS] = { 0 }, source[SPAN_WORDS + 1] = { 0 };
 	uint32_t steps = 0, used;
 	smlm_room_outcome_t outcome = SMLM_ROOM_BOUNDS;
-	smlm_frames_t frames = { .stack = stack, .words = STEP_SLOTS,
-	    .base = 0, .pc = 2 };
+	smlm_frames_t frames = { .stack = stack, .words = STEP_SLOTS };
+	smlm_label_t collects, callee;
 	smlm_object_t o;
 	maps_t m = { .count = 0 };
 	fixture_t *f;
 
-	emit_li(&p, 3, 0);				/* 0 */
-	emit_reserve(&p, 1);				/* 2 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 4 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 5: function 1 */
-	map_at(&m, 2, 1u << 3);
-	f = two_function_fixture(unit, &p, 5, 1, &m);
+	smlm_op_li(&p, 3, 0);
+	collects = smlm_asm_here(&p);
+	map_here(&m, &p, 1u << 3);
+	smlm_op_reserve(&p, 1);
+	smlm_op_halt(&p, 3);
+	callee = smlm_asm_here(&p);
+	smlm_op_halt(&p, 0);				/* function 1 */
+	frames.pc = smlm_asm_pc(&p, collects);
+	f = two_function_fixture(unit, &p, callee, 1, &m);
 	smlm_objects_collect_always(f->objects);
 	if (moves)
 		filler(unit, f, 3);
@@ -4781,23 +4672,26 @@ test_collect_units_bounded(smlm_unit_t *unit)
 static void
 test_collect_no_heap(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	maps_t m = { .count = 0 };
 	uint32_t stack[STEP_SLOTS] = { 0 }, element[2] = { 5, 0 };
 	uint32_t before[3];
-	smlm_frames_t frames = { .stack = stack, .words = STEP_SLOTS,
-	    .base = 0, .pc = 2 };
+	smlm_frames_t frames = { .stack = stack, .words = STEP_SLOTS };
+	smlm_label_t collects, callee;
 	smlm_room_outcome_t ended;
 	smlm_block_layout_t layout = LAYOUT;
 	smlm_object_t o;
 	fixture_t *f;
 
-	emit_li(&p, 3, 0);				/* 0 */
-	emit_reserve(&p, 0);				/* 2 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 4 */
-	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 5: function 1 */
-	map_at(&m, 2, 1u << 3);
-	f = two_function_fixture(unit, &p, 5, 1, &m);
+	smlm_op_li(&p, 3, 0);
+	collects = smlm_asm_here(&p);
+	map_here(&m, &p, 1u << 3);
+	smlm_op_reserve(&p, 0);
+	smlm_op_halt(&p, 3);
+	callee = smlm_asm_here(&p);
+	smlm_op_halt(&p, 0);				/* function 1 */
+	frames.pc = smlm_asm_pc(&p, collects);
+	f = two_function_fixture(unit, &p, callee, 1, &m);
 	layout.heap_words = 0;
 	layout.mark_stack_entries = 0;
 	layout.mark_stack_at = SCRATCH_AT;
@@ -4824,7 +4718,7 @@ test_collect_no_heap(smlm_unit_t *unit)
 static void
 test_collection_contract(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	maps_t m = { .count = 0 };
 	uint32_t stack[STEP_SLOTS], used = 1;
 	smlm_room_outcome_t ended = SMLM_ROOM_THERE;
@@ -4901,7 +4795,7 @@ check_changes_refused(smlm_unit_t *unit, fixture_t *f, const uint32_t *stack)
 static void
 test_collection_refuses_changes(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	maps_t m = { .count = 0 };
 	uint32_t stack[STEP_SLOTS], total, original;
 	smlm_room_outcome_t ended;
@@ -4916,7 +4810,7 @@ test_collection_refuses_changes(smlm_unit_t *unit)
 	for (uint32_t i = 0; i < 2; i++) {
 		uint32_t into = i == 0 ? 1 : total - 3;
 
-		p = (program_t){ .units = 0 };
+		p = (smlm_asm_t){ .size = 0 };
 		m = (maps_t){ .count = 0 };
 		f = slicing_fixture(unit, &p, &m, stack, &frames);
 		fixture_holds(unit, smlm_region_enter(f->region_state, 16) ==
@@ -4952,7 +4846,7 @@ static const smlm_owner_t OTHER_SENDER = { .kind = SMLM_PENDING_MESSAGE,
 static void
 test_packing_room(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	maps_t m = { .count = 0 };
 	uint32_t stack[STEP_SLOTS], used, steps = 0;
 	smlm_room_outcome_t ended;
@@ -4965,7 +4859,7 @@ test_packing_room(smlm_unit_t *unit)
 	SMLM_CHECK(unit, smlm_objects_packing_room(f->objects, SENDER,
 	    &kept) == NULL);
 	release(f);
-	p = (program_t){ .units = 0 };
+	p = (smlm_asm_t){ .size = 0 };
 	m = (maps_t){ .count = 0 };
 	deep = true;
 	f = slicing_fixture(unit, &p, &m, stack, &frames);
@@ -5030,18 +4924,19 @@ check_store_mid_collection(smlm_unit_t *unit, smlm_isa_opcode_t op)
 	const uint32_t held = 5;
 	const uint32_t shape = op == SMLM_ISA_OPCODE_STF ? CELL : WORDS;
 	uint32_t stack[STEP_SLOTS] = { 0 };
-	program_t p = { .units = 0 };
+	smlm_asm_t p = { .size = 0 };
 	smlm_room_outcome_t decided;
 	smlm_process_t *process;
 	smlm_object_t object;
 	fixture_t *f;
 
-	emit_li(&p, 0, 77);
-	emit_li(&p, 1, FIRST_REF);
+	smlm_op_li(&p, 0, 77);
+	smlm_op_li(&p, 1, FIRST_REF);
 	/* Field 0, or element 0 by the index in slot 2, which stays 0. */
-	emit_word(&p, op, 0, 1);
-	emit_unit(&p, shape);
-	emit_unit(&p, op == SMLM_ISA_OPCODE_STF ? 0 : 2);
+	if (op == SMLM_ISA_OPCODE_STF)
+		smlm_op_stf(&p, 0, 1, shape, 0);
+	else
+		emit_element(&p, op, 0, 1, shape, 2);
 	f = step_fixture(unit, &p);
 	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, shape, 1, &held, 1,
 	    &object) > 0 && smlm_object_word(&object) == FIRST_REF);
@@ -5063,10 +4958,19 @@ test_step_store_mid_collection(smlm_unit_t *unit)
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STEW);
 }
 
+/* The program of turns_fixture(), its root maps and its two RESERVEs. */
+typedef struct turns turns_t;
+
+struct turns {
+	smlm_asm_t	p;
+	maps_t		m;
+	smlm_label_t	first, second;
+};
+
 /*
- * A program whose second RESERVE, at the PC turns_point() gives, finds too
- * little room: a dead array fills all of the heap but 8 words, and the
- * program reserves 3, makes a pair from slot 2 in slot 1 and reserves 6.
+ * Writes a program, *t, whose second RESERVE finds too little room: a dead
+ * array fills all of the heap but 8 words, and the program reserves 3, makes
+ * a pair from slot 2 in slot 1 and reserves 6.
  * Where called, that RESERVE is the first instruction of function 1, which
  * function 0 calls right after making the pair, its continuation listing
  * slot 1, so the collection walks two frames from a callee that has run
@@ -5075,41 +4979,41 @@ test_step_store_mid_collection(smlm_unit_t *unit)
  * function 0 halts with slot 1.
  */
 static fixture_t *
-turns_fixture(smlm_unit_t *unit, program_t *p, maps_t *m, bool called)
+turns_fixture(smlm_unit_t *unit, turns_t *t, bool called)
 {
+	smlm_asm_t *p = &t->p;
+	maps_t *m = &t->m;
+	smlm_label_t callee;
 	smlm_object_t o;
 	fixture_t *f;
 
-	emit_li(p, 2, 0x77);				/* 0 */
-	emit_reserve(p, 3);				/* 2 */
-	emit_alloc(p, 1, 2, PAIR);			/* 4 */
-	map_at(m, 2, 0);
+	*t = (turns_t){ .p = { .size = 0 } };
+	smlm_op_li(p, 2, 0x77);
+	t->first = smlm_asm_here(p);
+	map_here(m, p, 0);
+	smlm_op_reserve(p, 3);
+	smlm_op_alloc(p, 1, 2, PAIR);
 	if (called) {
-		emit_word(p, SMLM_ISA_OPCODE_CALL, 4, 0);	/* 6: CALL 4,1 */
-		emit_unit(p, 1);
-		emit_word(p, SMLM_ISA_OPCODE_HALT, 1, 0);	/* 8 */
-		emit_reserve(p, 6);			/* 9: function 1 */
-		emit_word(p, SMLM_ISA_OPCODE_RET, 0, 0);	/* 11 */
-		map_at(m, 8, 1u << 1);
-		map_at(m, 9, 0);
-		f = two_function_fixture(unit, p, 9, 1, m);
+		smlm_op_call(p, 4, 1);
+		map_here(m, p, 1u << 1);
+		smlm_op_halt(p, 1);
+		callee = smlm_asm_here(p);		/* function 1 */
+		t->second = callee;
+		map_here(m, p, 0);
+		smlm_op_reserve(p, 6);
+		smlm_op_ret(p, 0, 0);
 	} else {
-		emit_reserve(p, 6);			/* 6 */
-		emit_word(p, SMLM_ISA_OPCODE_HALT, 1, 0);	/* 8 */
-		emit_word(p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 9: function 1 */
-		map_at(m, 6, 1u << 1);
-		f = two_function_fixture(unit, p, 9, 1, m);
+		t->second = smlm_asm_here(p);
+		map_here(m, p, 1u << 1);
+		smlm_op_reserve(p, 6);
+		smlm_op_halt(p, 1);
+		callee = smlm_asm_here(p);
+		smlm_op_halt(p, 0);			/* function 1 */
 	}
+	f = two_function_fixture(unit, p, callee, 1, m);
 	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, BYTES,
 	    (HEAP_WORDS - 10) * 4, NULL, 0, &o) > 0);
 	return (f);
-}
-
-/* The PC of the RESERVE of turns_fixture()'s program that collects. */
-static uint32_t
-turns_point(bool called)
-{
-	return (called ? 9 : 6);
 }
 
 /* Starts function 0 of turns_fixture()'s program on f. */
@@ -5127,19 +5031,15 @@ turns_start(smlm_unit_t *unit, fixture_t *f, uint32_t stack[STEP_SLOTS])
 }
 
 /*
- * turns_fixture()'s program, written afresh in *p and *m, which the
+ * turns_fixture()'s program, written afresh in *t, which the
  * fixture reads until released, on a fresh fixture under the stress mode
  * that collects at every reservation where always, its process started.
  */
 static fixture_t *
-turns_ready(smlm_unit_t *unit, program_t *p, maps_t *m, bool called,
-    bool always, uint32_t stack[STEP_SLOTS], smlm_process_t **process)
+turns_ready(smlm_unit_t *unit, turns_t *t, bool called, bool always,
+    uint32_t stack[STEP_SLOTS], smlm_process_t **process)
 {
-	fixture_t *f;
-
-	*p = (program_t){ .units = 0 };
-	*m = (maps_t){ .count = 0 };
-	f = turns_fixture(unit, p, m, called);
+	fixture_t *f = turns_fixture(unit, t, called);
 
 	if (always)
 		smlm_objects_collect_always(f->objects);
@@ -5165,13 +5065,13 @@ collect_in_turns(smlm_unit_t *unit, bool called, bool always)
 {
 	uint32_t golden[STACK_AT - HEAP_AT], stack[STEP_SLOTS];
 	uint32_t golden_stack[STEP_SLOTS];
-	program_t p;
-	maps_t m;
+	turns_t t;
 	smlm_sched_collector_step_t phase;
 	smlm_process_t *process;
 	smlm_call_t call;
-	fixture_t *f = turns_ready(unit, &p, &m, called, always, stack,
-	    &process);
+	fixture_t *f = turns_ready(unit, &t, called, always, stack, &process);
+	const uint32_t first = smlm_asm_pc(&t.p, t.first);
+	const uint32_t second = smlm_asm_pc(&t.p, t.second);
 	uint64_t collections, golden_spent, spent;
 	uint32_t collecting = 0, given, pc, phases = 0;
 	bool priced = true;
@@ -5186,8 +5086,7 @@ collect_in_turns(smlm_unit_t *unit, bool called, bool always)
 	release(f);
 
 	for (uint32_t quantum = 0; quantum <= 40; quantum += 20) {
-		f = turns_ready(unit, &p, &m, called, always, stack,
-		    &process);
+		f = turns_ready(unit, &t, called, always, stack, &process);
 		spent = 0;
 		for (uint32_t i = 0; i < 10000; i++) {
 			given = quantum;
@@ -5199,8 +5098,7 @@ collect_in_turns(smlm_unit_t *unit, bool called, bool always)
 					pc = smlm_process_pc(process).raw;
 					priced = priced && call.needed.raw ==
 					    phase_figures(phase).fuel &&
-					    (pc == turns_point(called) ||
-					    (always && pc == 2));
+					    (pc == second || (always && pc == first));
 				}
 				given = call.needed.raw;
 				call = interpret(process, call.needed);
@@ -5238,32 +5136,34 @@ collect_in_turns(smlm_unit_t *unit, bool called, bool always)
  * chunks.  Both halt with a reference to what they made.
  */
 static fixture_t *
-windows_fixture(smlm_unit_t *unit, program_t *p, maps_t *m, bool collects)
+windows_fixture(smlm_unit_t *unit, smlm_asm_t *p, maps_t *m, bool collects)
 {
+	smlm_label_t callee;
 	smlm_object_t o;
 	fixture_t *f;
 
-	*p = (program_t){ .units = 0 };
+	*p = (smlm_asm_t){ .size = 0 };
 	*m = (maps_t){ .count = 0 };
 	if (!collects) {
-		emit_li(p, 1, 6);
+		smlm_op_li(p, 1, 6);
 		for (uint32_t s = 0; s < 5; s++)
-			emit_li(p, 2 + s, 0x1000 + s);
-		emit_allocn(p, 2, 1, FIVE);
-		emit_word(p, SMLM_ISA_OPCODE_HALT, 2, 0);
+			smlm_op_li(p, 2 + s, 0x1000 + s);
+		smlm_op_allocn(p, 2, 1, FIVE);
+		smlm_op_halt(p, 2);
 		return (step_fixture(unit, p));
 	}
-	emit_li(p, 2, 0x77);				/* 0 */
-	emit_reserve(p, 3);				/* 2 */
-	emit_alloc(p, 1, 2, PAIR);			/* 4 */
-	emit_reserve(p, 6);				/* 6 */
+	smlm_op_li(p, 2, 0x77);
+	map_here(m, p, 0);
+	smlm_op_reserve(p, 3);
+	smlm_op_alloc(p, 1, 2, PAIR);
+	map_here(m, p, 1u << 1);
+	smlm_op_reserve(p, 6);
 	for (uint32_t i = 0; i < SMLM_ISA_POLL; i++)
-		emit_word(p, SMLM_ISA_OPCODE_NOP, 0, 0);
-	emit_word(p, SMLM_ISA_OPCODE_HALT, 1, 0);
-	emit_word(p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* function 1 */
-	map_at(m, 2, 0);
-	map_at(m, 6, 1u << 1);
-	f = two_function_fixture(unit, p, p->units - 1, 1, m);
+		smlm_op_nop(p);
+	smlm_op_halt(p, 1);
+	callee = smlm_asm_here(p);
+	smlm_op_halt(p, 0);				/* function 1 */
+	f = two_function_fixture(unit, p, callee, 1, m);
 	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, BYTES,
 	    (HEAP_WORDS - 10) * 4, NULL, 0, &o) > 0);
 	return (f);
@@ -5351,7 +5251,7 @@ test_step_windows_in_operations(smlm_unit_t *unit)
 {
 	const uint32_t quantum = 1000;
 	uint32_t stack[STEP_SLOTS];
-	program_t p;
+	smlm_asm_t p;
 	maps_t m;
 	left_t cut, golden, whole;
 	seen_t seen;
@@ -5454,8 +5354,7 @@ static void
 test_step_collect_in_turns(smlm_unit_t *unit)
 {
 	uint32_t stack[STEP_SLOTS];
-	program_t p;
-	maps_t m;
+	turns_t t;
 	smlm_sched_collector_step_t phase;
 	smlm_process_t *process;
 	fixture_t *f;
@@ -5463,13 +5362,13 @@ test_step_collect_in_turns(smlm_unit_t *unit)
 	for (uint32_t i = 0; i < 4; i++)
 		collect_in_turns(unit, (i & 1) != 0, (i & 2) != 0);
 
-	f = turns_ready(unit, &p, &m, false, false, stack, &process);
+	f = turns_ready(unit, &t, false, false, stack, &process);
 	for (uint32_t i = 0; i < 10000 && !(smlm_collection_phase(f->objects,
 	    &phase) && phase == SMLM_SCHED_COLLECTOR_STEP_UPDATE); i++)
 		(void)interpret(process,
 		    interpret(process, smlm_fuel(0)).needed);
 	SMLM_CHECK(unit, smlm_collection_pending(f->objects) &&
-	    smlm_process_pc(process).raw == turns_point(false) &&
+	    smlm_process_pc(process).raw == smlm_asm_pc(&t.p, t.second) &&
 	    smlm_objects_collections(f->objects).count == 0);
 	release(f);
 }

@@ -167,14 +167,31 @@ foreach(seed_expect IN ITEMS "start_bytes_as_words|missing-braces"
 	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 endforeach()
 
+# In a program written by hand (assembly.h) a branch takes a label, never a
+# number, and an instruction takes every operand of its row, so neither seed
+# compiles.  test_assembly.c holds the correct calls.
+foreach(seed_expect IN ITEMS "number_as_label|incompatible type"
+    "operand_missing|too few arguments")
+	string(REPLACE "|" ";" seed_expect "${seed_expect}")
+	list(GET seed_expect 0 seed)
+	list(GET seed_expect 1 expect)
+	add_test(NAME assembly_${seed}_refused COMMAND ${CMAKE_COMMAND}
+	    "-DCOMMAND=${syntax_check}|${warning_flags}|-I${CMAKE_CURRENT_SOURCE_DIR}|-I${smlm_tables_dir}"
+	    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/${seed}.c
+	    "-DEXPECT=${expect}"
+	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
+endforeach()
+
 # What every test may use, naming no dispatch strategy: smlm_test_base, the
-# test runner and instr.h, the reader of admitted instructions; and
+# test runner, instr.h, the reader of admitted instructions, and assembly.h,
+# programs written by hand; and
 # smlm_unit, which is that and the access to the vectors.  A program that
 # reads no vector links the first, and is built without generating them.  It
 # calls the runtime but links no runtime archive, so each
 # executable links the one it runs against, after smlm_unit (GNU ld reads
 # archives in order).
-add_library(smlm_test_base_objects OBJECT unit.c instr.c memory.c)
+add_library(smlm_test_base_objects OBJECT unit.c instr.c memory.c
+    assembly.c)
 add_library(smlm_test_base STATIC $<TARGET_OBJECTS:smlm_test_base_objects>)
 add_library(smlm_unit STATIC vectors.c
     $<TARGET_OBJECTS:smlm_test_base_objects>)
