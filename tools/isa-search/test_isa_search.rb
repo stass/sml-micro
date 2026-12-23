@@ -238,8 +238,8 @@ class TestIsaSearch < Minitest::Test
       assert_match(/^Not counted: .*\brichards\b.*\bcd\b/, text)
       refute_match(/deltablue/, text)
       assert_includes text, '| 1 | `LI a, #; LT a, b; JNZ a` | load a constant into a; set a to whether a is below b; branch if a is not zero ' \
-                            '| 32.26 | 64.52 | 0.00 (tak) *one family* | 1 of 3: 1 LI | 1 | 1 | 75.00 | 8 | tak, PC 0 |'
-      assert_includes text, '| tak | tak | 4 | 31 |'
+                            '| 32.26 | 64.52 | 0.00 (tak+recursive) *one family* | 1 of 3: 1 LI | 1 | 1 | 75.00 | 8 | tak, PC 0 |'
+      assert_includes text, '| tak | tak+recursive | 4 | 31 |'
       run.call
       assert_equal text, File.read(report)
     end
