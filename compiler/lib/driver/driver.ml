@@ -16,8 +16,9 @@
    choices, and match compilation (Match_compile), validated; SSA
    construction (Ssa_build),
    validated (Ssa_check), its closures held to the captures the locality
-   check read, and switch folding (Switch_folding) and the sinking of
-   field loads (Load_sinking), each of which takes
+   check read, and switch folding (Switch_folding), the work that the
+   ranges of integers make needless left out (Known_ranges) and the sinking
+   of field loads (Load_sinking), each of which takes
    the verdict before it and validates its own output; slot assignment
    (Slots), validated (Slots_check); emission (Emit); and the
    sections (Code_sections).  A self tail call is built as a jump to the
@@ -63,6 +64,7 @@ type options = {
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
   switches : Switch_folding.switch;
+  ranges : Known_ranges.switch;
   field_loads : Load_sinking.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
@@ -80,6 +82,7 @@ let chosen =
     arity = Raise;
     value_calls = All;
     switches = Fold;
+    ranges = Use_ranges;
     field_loads = Sink;
     coalescing = Coalesce;
     bit_tests = Shared;
@@ -221,8 +224,11 @@ let ssa options layout names captures decided =
   let folded =
     validated_ssa "after switch folding: " (Switch_folding.program options.switches built)
   in
+  let ranged =
+    validated_ssa "after known ranges: " (Known_ranges.program options.ranges names folded)
+  in
   validated_ssa "after load sinking: "
-    (Load_sinking.program options.field_loads layout names folded)
+    (Load_sinking.program options.field_loads layout names ranged)
 
 let validated_slots layout checked slots =
   match Slots_check.check layout checked slots with

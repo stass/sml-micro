@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `field_loads` + `coalescing` + `bit_tests` + `closures` + `branches` + `additions` + `calls`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Keep_loads`, `Keep_moves`, `Each_rule`, `Keep_closures` (`Give_code`, the choice, compiles the program w/ functions as code, made after the program as written passed every check: `first_build`, `with_functions_as_code`; `Driver.gives_code t` = that one was compiled; the listing's last part = its instances, + the refusal where it was given up), `Compare_then_branch`, `Load_constant`, `Keep_calls`; a program refused in or after match compilation is built again down one list, `simpler_builds`: as written w/ every call kept (no code given, no copies, one step), then w/o `branches` + `additions`, then w/o shared `bit_tests`; `first_accepted` runs it (an app's `stack_bytes` is held inside: `classes`); all refused = the refusal of the first as written; combinator expansion has none: part of the core program)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `ranges` + `field_loads` + `coalescing` + `bit_tests` + `closures` + `branches` + `additions` + `calls`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Ignore_ranges`, `Keep_loads`, `Keep_moves`, `Each_rule`, `Keep_closures` (`Give_code`, the choice, compiles the program w/ functions as code, made after the program as written passed every check: `first_build`, `with_functions_as_code`; `Driver.gives_code t` = that one was compiled; the listing's last part = its instances, + the refusal where it was given up), `Compare_then_branch`, `Load_constant`, `Keep_calls`; a program refused in or after match compilation is built again down one list, `simpler_builds`: as written w/ every call kept (no code given, no copies, one step), then w/o `branches` + `additions`, then w/o shared `bit_tests`; `first_accepted` runs it (an app's `stack_bytes` is held inside: `classes`); all refused = the refusal of the first as written; combinator expansion has none: part of the core program)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -133,7 +133,7 @@ each test's comment names its seed).
   args FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY [COUNTS], section files as smlmc writes them;
   every run also counts instructions started per PC, must equal the first run's (else
   `disagree: ... instructions started at pc`); COUNTS = file of `PC COUNT` lines of the first run;
-  builds of each program beside the choice: nine off switches alone, `kept` (as
+  builds of each program beside the choice: ten off switches alone, `kept` (as
   written, every call kept), `many_copies` (copies at the `generous` figures, code
   within `Program_gen.figures`) and one of seven of
   `others_of` (among them `sequences`: neither family), by the text's
@@ -1263,7 +1263,18 @@ each test's comment names its seed).
   float; off switch `Keep_switches` = `Driver.options.switches`; this is
   what removes a contified `not`; `test_emit` "what switch folding leaves
   alone", differential pinned "switch folding through an entry and a loop
-  header"), `Load_sinking` (after folding, same verdict-in/verdict-out;
+  header"), `Known_ranges` (after folding, same verdict-in/verdict-out;
+  `Ignore_ranges` = `Driver.options.ranges`; the one place that knows what an
+  integer can be: `Interval` = interval of an operation's exact results,
+  comparisons decided + operands refined on a branch's edge; `Known_ranges` =
+  one walk in reverse postorder (`instruction`), i64 -> int where every reader
+  can (`Narrowing`), unread harmless code dropped (`live`). So
+  `Bit_fields`, `Bit_parse`, `Build_plan` write every test + extension and ask no
+  bound; new bound = a case of `Interval`, never of a caller. Its conversions
+  that every value survives = misfit `Always_fits` (listing `fit@`), no step.
+  Trap: a test program whose arguments are constants is folded once inlined:
+  take them from a loop or a `ref`. Tests: `test_interval` (every small
+  interval), differential `Range_programs`), `Load_sinking` (after ranges, same verdict-in/verdict-out;
   `Keep_loads` = `Driver.options.field_loads`; each payload leaf a
   constructor case's edge loads from an object -> `Ssa_ir.Load_field` at its
   first use per path; the only maker of `Load_field`, which `Ssa_check`

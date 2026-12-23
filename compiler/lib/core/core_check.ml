@@ -492,7 +492,8 @@ let check_total cx span ~subject cases default =
         "the switch has no default and its cases do not name every value"
 
 (* [conversion_defined ~from ~into misfit]: SMLMicro converts between two
-   different integer types, faulting or keeping the low bits, and between
+   different integer types, faulting, keeping the low bits or holding every
+   value, and between
    [char] and [u8], where every value fits; a float's [toBits] and
    [fromBits] keep every bit, between the float and the unsigned integer
    of its width; and the VM's float family converts between the two
@@ -503,7 +504,7 @@ let conversion_defined ~(from : Core_type.leaf) ~(into : Core_type.leaf)
     (misfit : Core_ir.misfit) =
   let integer_misfit =
     match misfit with
-    | Fault_overflow | Keep_low_bits -> true
+    | Fault_overflow | Keep_low_bits | Always_fits -> true
     | Same_bits | Nearest_float | Rounded _ -> false
   in
   match (from, into) with
@@ -516,7 +517,7 @@ let conversion_defined ~(from : Core_type.leaf) ~(into : Core_type.leaf)
   | Float _, Integer (I32 | I64) -> (
       match misfit with
       | Rounded _ -> true
-      | Fault_overflow | Keep_low_bits | Same_bits | Nearest_float -> false)
+      | Fault_overflow | Keep_low_bits | Always_fits | Same_bits | Nearest_float -> false)
   | Char, Integer U8 | Integer U8, Char -> misfit = Fault_overflow
   | Char, Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64)
   | Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64), Char
@@ -640,6 +641,7 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
                 (match misfit with
                 | Fault_overflow -> ""
                 | Keep_low_bits -> " that keeps the low bits"
+                | Always_fits -> " that holds every value"
                 | Same_bits -> " that keeps every bit"
                 | Nearest_float -> " to the nearest float"
                 | Rounded rounding ->
@@ -898,6 +900,10 @@ and check_computation cx scope span ~result_types
       check_scalar cx scope span ~result_types computation [ left; right ]
   | Integer_operation { left; right; operation = _; at = _ } ->
       check_scalar cx scope span ~result_types computation [ left; right ]
+  | Convert { misfit; from = _; into = _; operand = _ }
+    when misfit = Always_fits ->
+      fail Operation_type span
+        "a core program converts with no check of what the target holds"
   | Convert { operand; from = _; into = _; misfit = _ }
   | Reverse_bytes { operand; at = _; count = _ }
   | Check_field { operand; at = _; field = _ } ->

@@ -52,6 +52,7 @@ type fault = Isa.fault
 type misfit =
   | Fault_overflow
   | Keep_low_bits
+  | Always_fits
   | Same_bits
   | Nearest_float
   | Rounded of Float_rounding.rounding

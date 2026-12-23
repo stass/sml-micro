@@ -46,11 +46,13 @@ type view = {
 
 (* What the fields taken so far gave: [bound], the value of each variable
    that the rule's bit patterns bind; [values], those of this pattern's
-   integer fields by the source's binder, as its sizes read them; and
+   integer fields by the source's binder, as its sizes read them; [sizes],
+   the values of the sizes computed so far that are operations; and
    [views], the views to make, the last first. *)
 type walk = {
   bound : Core_ir.operand Core_map.t;
   values : Core_ir.operand Source_map.t;
+  sizes : (Bit_pattern.size * Core_ir.operand) list;
   views : view list;
 }
 
@@ -69,10 +71,20 @@ let binder_integer subject var =
       Bit_layout_check.field_integer ~signed ~width
   | None -> Internal_error.at span "a size names no field"
 
-(* [k value builder] with [size]'s value, an [i64] in [int]'s range,
+let rec same_size (a : Bit_pattern.size) (b : Bit_pattern.size) =
+  match (a, b) with
+  | Literal a, Literal b -> Exact.equal a b
+  | Name a, Name b -> Value_var.equal a b
+  | Operation a, Operation b ->
+      a.operator = b.operator && same_size a.left b.left && same_size a.right b.right
+  | (Literal _ | Name _ | Operation _), (Literal _ | Name _ | Operation _) -> false
+
+(* [k walk value builder] with [size]'s value, an [i64] in [int]'s range,
    where it has one: each name's value in [int], each operation's result
    in [int] and each divisor not zero, every other outcome the failure of
-   the size's check. *)
+   the size's check.  An operation already in [walk.sizes] is not computed
+   again, and the [walk] given has every one computed here: what follows
+   runs only where their checks have passed. *)
 let rec size_value cx subject walk (size : Bit_pattern.size) k builder =
   let span = subject.pattern.span in
   let least, greatest = (Exact.negate (Bit_code.power_of_two 31), Bit_code.low_ones 31) in
@@ -87,13 +99,13 @@ let rec size_value cx subject walk (size : Bit_pattern.size) k builder =
           (k value))
   in
   match size with
-  | Literal value -> k (Bit_code.integer_constant I64 value) builder
+  | Literal value -> k walk (Bit_code.integer_constant I64 value) builder
   | Name var -> (
       match Source_map.find_opt var walk.values with
       | Some value -> (
           let integer = binder_integer subject var in
           let widened builder =
-            k (Bit_code.low_bits cx builder span ~from:integer ~into:I64 value) builder
+            k walk (Bit_code.low_bits cx builder span ~from:integer ~into:I64 value) builder
           in
           match integer with
           | I8 | I16 | I32 | U8 | U16 -> widened builder
@@ -102,7 +114,7 @@ let rec size_value cx subject walk (size : Bit_pattern.size) k builder =
                 (Bit_code.ordering cx builder span integer Less_or_equal value
                    (Bit_code.integer_constant integer greatest))
                 widened
-          | I64 -> within value k builder)
+          | I64 -> within value (k walk) builder)
       | None -> (
           (* A constant: its value, or no value in [int]. *)
           match
@@ -111,31 +123,36 @@ let rec size_value cx subject walk (size : Bit_pattern.size) k builder =
           | None -> Internal_error.at span "a size's name with no value"
           | Some (_, value) ->
               if Exact.compare value least >= 0 && Exact.compare value greatest <= 0 then
-                k (Bit_code.integer_constant I64 value) builder
+                k walk (Bit_code.integer_constant I64 value) builder
               else
                 Bit_code.check cx builder span
                   (Constant (Bool false))
-                  (k (Bit_code.integer_constant I64 Exact.zero))))
-  | Operation { operator; left; right } ->
-      size_value cx subject walk left
-        (fun left ->
-          size_value cx subject walk right (fun right builder ->
-              let result operation builder =
-                within (Bit_code.arithmetic cx builder span I64 operation left right) k builder
-              in
-              let divided operation =
-                Bit_code.check cx builder span
-                  (Bit_code.equality cx builder span I64 Not_equal_to right
-                     (Bit_code.int_constant I64 0))
-                  (result operation)
-              in
-              match operator with
-              | Size_add -> result Add builder
-              | Size_sub -> result Subtract builder
-              | Size_mul -> result Multiply builder
-              | Size_div -> divided Floor_divide
-              | Size_mod -> divided Floor_modulo))
-        builder
+                  (k walk (Bit_code.integer_constant I64 Exact.zero))))
+  | Operation { operator; left; right } -> (
+      match List.find_opt (fun (computed, _) -> same_size computed size) walk.sizes with
+      | Some (_, value) -> k walk value builder
+      | None ->
+          size_value cx subject walk left
+            (fun walk left ->
+              size_value cx subject walk right (fun walk right builder ->
+                  let given value = k { walk with sizes = (size, value) :: walk.sizes } value in
+                  let result operation builder =
+                    within (Bit_code.arithmetic cx builder span I64 operation left right) given
+                      builder
+                  in
+                  let divided operation =
+                    Bit_code.check cx builder span
+                      (Bit_code.equality cx builder span I64 Not_equal_to right
+                         (Bit_code.int_constant I64 0))
+                      (result operation)
+                  in
+                  match operator with
+                  | Size_add -> result Add builder
+                  | Size_sub -> result Subtract builder
+                  | Size_mul -> result Multiply builder
+                  | Size_div -> divided Floor_divide
+                  | Size_mod -> divided Floor_modulo))
+            builder)
 
 (* [k width builder] with the width in bits of a [run] of the size
    [size], where [size] is not negative and at most [max]. *)
@@ -163,7 +180,9 @@ let sized cx subject (run : Ast.run) max k size builder =
 let computed_width cx subject walk j k builder =
   match subject.fields.(j).written.format with
   | Bit_run { size = Some size; max; run } ->
-      size_value cx subject walk size (sized cx subject run max k) builder
+      size_value cx subject walk size
+        (fun walk -> sized cx subject run max (k walk))
+        builder
   | Bit_run { size = None; _ } | Bit_integer _ ->
       Internal_error.at subject.pattern.span "a width computed of a field with no size"
 

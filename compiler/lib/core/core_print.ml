@@ -231,6 +231,7 @@ let leaf_text cx (computation : Core_ir.computation) =
         match misfit with
         | Fault_overflow | Nearest_float -> "convert"
         | Keep_low_bits -> "truncate"
+        | Always_fits -> "fit"
         | Same_bits -> "bits"
         | Rounded rounding -> Float_rounding.name rounding
       in

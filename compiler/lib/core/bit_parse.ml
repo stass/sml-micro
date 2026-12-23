@@ -36,15 +36,14 @@ type cx = {
    of each, and of [placed] itself, which is the known extent.  [widths]
    holds the widths computed at run time.  Those before [present] are known
    to be present.  [end_owed] is the start of the field at which the known
-   extent grew, where nothing yet shows that the extent fits [int];
-   [longest] is a bound of the extent known before the program runs. *)
+   extent grew by a width computed at run time, where nothing yet shows that
+   the extent fits [int]. *)
 type state = {
   walk : walk;
   starts : Bit_code.place Int_map.t;
   widths : Core_ir.operand Int_map.t;
   placed : int;
   present : int;
-  longest : int option;
   end_owed : Bit_code.place option;
   loaded : (Bit_windows.t * Bit_code.loaded) option;  (* the last window *)
 }
@@ -134,44 +133,6 @@ let width_of cx state j =
   | None, Some width -> Computed_width width
   | None, None -> Internal_error.at (span cx) "a field's width read before its size"
 
-let greatest_int = (1 lsl 31) - 1
-
-(* [n], where it is an [int]. *)
-let int_bound n = if n <= greatest_int then Some n else None
-
-(* The greatest value of [size] that passes the size check, where the
-   types of the binders it reads bound it in [int]: known for sums and
-   products of values that are never negative. *)
-let rec greatest_size cx (size : Bit_pattern.size) =
-  match size with
-  | Literal n when Exact.compare n Exact.zero >= 0 ->
-      Option.bind (Exact.to_small_int n) int_bound
-  | Literal _ -> None
-  | Name var -> (
-      let binds (field : Bit_code.field) =
-        match (field.written.term, field.written.format) with
-        | Bit_bind { var = bound; ty = _ }, Bit_integer { signed = false; width; endian = _ }
-          when Value_var.equal bound var && width < 32 ->
-            Some ((1 lsl width) - 1)
-        | (Bit_bind _ | Bit_skip | Bit_literal _ | Bit_pin _), (Bit_integer _ | Bit_run _) -> None
-      in
-      List.find_map binds (Array.to_list cx.subject.fields))
-  | Operation { operator = (Size_add | Size_mul) as operator; left; right } -> (
-      match (greatest_size cx left, greatest_size cx right) with
-      | Some left, Some right ->
-          int_bound (if operator = Size_add then left + right else left * right)
-      | (Some _ | None), (Some _ | None) -> None)
-  | Operation { operator = Size_sub | Size_div | Size_mod; _ } -> None
-
-(* The greatest width in bits of field [j]. *)
-let greatest_width cx j =
-  match (Bit_layout_check.static_width (schedule cx) j, cx.subject.fields.(j).written.format) with
-  | Some width, _ -> Some width
-  | None, Bit_run { run; size = Some size; max } ->
-      let count = match max with Some _ -> max | None -> greatest_size cx size in
-      Option.map (( * ) (match run with Bytes_run -> 8 | Bits_run | Pad_run -> 1)) count
-  | None, (Bit_run { size = None; _ } | Bit_integer _) -> None
-
 (* A place as many bits into a byte as field [j]'s start: the widths of
    the fields before it but [bytes] fields, which hold whole bytes and
    whose sizes may not be known yet. *)
@@ -203,7 +164,7 @@ let due cx state d k builder =
     | [] -> k state builder
     | (j, Size) :: rest ->
         computed_width (failing cx (bad cx Length at)) cx.subject state.walk j
-          (fun width -> make { state with widths = Int_map.add j width state.widths } rest)
+          (fun walk width -> make { state with walk; widths = Int_map.add j width state.widths } rest)
           builder
     | (j, Start) :: rest ->
         fitting cx state
@@ -216,17 +177,11 @@ let due cx state d k builder =
         let end_ =
           after (plain cx) builder cx.subject (extent cx state) (width_of cx state j)
         in
-        let longest =
-          match (state.longest, greatest_width cx j) with
-          | Some before, Some width -> int_bound (before + width)
-          | (Some _ | None), (Some _ | None) -> None
-        in
         make
           { state with
             placed = j + 1;
             starts = Int_map.add (j + 1) end_ state.starts;
-            longest;
-            end_owed = (if Option.is_none longest then Some at else None) }
+            end_owed = Some at }
           rest builder
     | (_, (Presence | Content)) :: _ ->
         Internal_error.at (span cx) "a field's own check out of turn"
@@ -451,7 +406,7 @@ let placed_statically cx state =
           Int_map.add (j + 1) { start with delta = start.delta + width } state.starts
         in
         place
-          { state with placed = j + 1; starts; longest = Some (start.delta + width) }
+          { state with placed = j + 1; starts }
           (j + 1)
   in
   place state 0
@@ -464,12 +419,11 @@ let tree names p arms =
       let cx = { names; subject; arms } in
       let start =
         {
-          walk = { bound = Core_map.empty; values = subject.known; views = [] };
+          walk = { bound = Core_map.empty; values = subject.known; sizes = []; views = [] };
           starts = Int_map.singleton 0 { Bit_code.anchor = None; delta = 0 };
           widths = Int_map.empty;
           placed = 0;
           present = 0;
-          longest = Some 0;
           end_owed = None;
           loaded = None;
         }

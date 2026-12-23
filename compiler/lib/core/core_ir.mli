@@ -128,7 +128,10 @@ type fault = Isa.fault
     Between two integer types (SMLMicro's naming rule): [fromInt] faults with
     [Overflow], and [truncate] keeps the low bits of its two's-complement
     pattern, read with the target's signedness.  A float's [toBits] and
-    [fromBits] keep every bit ([Same_bits]).  A conversion into a float gives
+    [fromBits] keep every bit ([Same_bits]).  [Always_fits] is a pass's word
+    that the target holds every value the operand can have, so the
+    conversion takes no step: Known_ranges makes them of an SSA program, and
+    Core_check refuses one in a core program.  A conversion into a float gives
     the nearest float of the target format, ties to even ([Nearest_float]);
     one from a float to an integer gives the integer its rounding names, and
     faults with [Overflow] for a NaN, an infinity or a rounded value the
@@ -136,6 +139,7 @@ type fault = Isa.fault
 type misfit =
   | Fault_overflow
   | Keep_low_bits
+  | Always_fits
   | Same_bits
   | Nearest_float
   | Rounded of Float_rounding.rounding
@@ -291,7 +295,8 @@ type computation =
           gives: between two different integer types, faulting or keeping
           the low bits ([Keep_low_bits] is defined for any such pair,
           though lowering makes it only from [i64] or [u64], or between
-          the signed and the unsigned type of one width); between [char]
+          the signed and the unsigned type of one width), or, in the SSA
+          form alone, [Always_fits]; between [char]
           and [u8], where every value fits and [misfit] is
           [Fault_overflow]; between a float and the unsigned integer of
           its width, [Same_bits]; between the two float formats, or from

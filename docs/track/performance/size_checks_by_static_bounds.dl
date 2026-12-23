@@ -10,5 +10,6 @@ item(id: :size_checks_by_static_bounds, title: "A size read from an unsigned fie
     """).
   idea(name: :size_interval,
        claim: "an interval of each size from the types of its binders, in Bit_fields, drops the comparison with zero for unsigned binders and the one with max where the type fits it: the telemetry parse counts four comparisons (parse_counts_hold) and the bit matches of the differential test keep their values",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "Interval, used by Known_ranges for matches, parses and builds, drops both comparisons; the differential's programs keep their values").
+  closed(as: :done, note: "the comparison with zero and the one with max are dropped where the range decides them").
 }

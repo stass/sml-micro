@@ -763,6 +763,25 @@ let refusals =
       ( Operation_type,
         4,
         "no conversion from u8 to char that keeps the low bits" );
+    (* Only a pass over the SSA form knows what a value can be. *)
+    refused "a conversion that says every value fits"
+      (with_twice_bindings
+         [
+           d_binding;
+           bind [ big ]
+             (Convert
+                {
+                  from = Integer I32;
+                  into = Integer U32;
+                  misfit = Always_fits;
+                  operand =
+                    Constant (Integer { integer = I32; value = Exact.of_int 99 });
+                })
+             4;
+         ])
+      ( Operation_type,
+        4,
+        "a core program converts with no check of what the target holds" );
     (* A shift's count is a word whatever type it shifts. *)
     refused "a shift by a count of another type"
       (with_twice_bindings

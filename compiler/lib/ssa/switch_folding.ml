@@ -316,10 +316,13 @@ let ended (func : Ssa_ir.func) =
   in
   reachable_only { func with blocks = List.map block func.blocks }
 
+let tidied func =
+  let reached = reachable_only func in
+  ended { reached with blocks = Trivial_parameters.removed reached.blocks }
+
 let func (func : Ssa_ir.func) =
   let counts = reads func in
-  let folded = reachable_only (known_cases counts (plain_comparisons counts func)) in
-  ended { folded with blocks = Trivial_parameters.removed folded.blocks }
+  tidied (known_cases counts (plain_comparisons counts func))
 
 let program switch checked =
   match switch with

@@ -13,6 +13,10 @@
     The program it gives is checked again: a result something still read
     would be a use with no definition. *)
 
+(** [target_of value cases default]: the block that a switch on a [bool] with
+    these cases and this default goes to for [value]. *)
+val target_of : bool -> Ssa_ir.case list -> Ssa_ir.label option -> Ssa_ir.label option
+
 (** [program branches layout checked]: under [Compare_and_branch], the
     program [checked] holds with its tests and branches fused as above,
     checked again, or the first invariant it breaks (a compiler error);

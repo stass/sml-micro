@@ -91,7 +91,7 @@ let take_fields cx subject bound k builder =
               present place (finish (viewed subject j place Rest walk)) builder
           | None, Bit_run { size = Some _; _ } ->
               computed_width cx subject walk j
-                (fun width -> taken j place (Computed_width width) walk)
+                (fun walk width -> taken j place (Computed_width width) walk)
                 builder
           | None, Bit_integer _ ->
               Internal_error.at span "an integer field of no static width")
@@ -109,7 +109,7 @@ let take_fields cx subject bound k builder =
   in
   take subject.first
     { anchor = None; delta = subject.start }
-    { bound; values = subject.known; views = [] }
+    { bound; values = subject.known; sizes = []; views = [] }
     builder
 
 (* [k bound builder] once the fields of each of [patterns], in turn, are

@@ -44,6 +44,8 @@ type t
     constant a jump already knows, or on a negated comparison, is
     folded ([Fold], see Switch_folding, or
     its off switch [Keep_switches]),
+    [ranges] whether the work that the ranges of integers make needless is
+    left out (Known_ranges),
     [field_loads] whether a field a match binds is loaded at its first use
     on each path ([Sink], see Load_sinking, or its off switch
     [Keep_loads]),
@@ -75,6 +77,7 @@ type options = {
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
   switches : Switch_folding.switch;
+  ranges : Known_ranges.switch;
   field_loads : Load_sinking.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;

@@ -41,6 +41,19 @@
     a parameter nothing reads included. *)
 val read_once : Ssa_ir.func -> Core_name.var -> bool
 
+(** The blocks a terminator goes to, in its order, one named twice twice. *)
+val successors : Ssa_ir.terminator -> Ssa_ir.label list
+
+(** [func] without the blocks its entry does not reach, the others
+    renumbered in their order. *)
+val reachable_only : Ssa_ir.func -> Ssa_ir.func
+
+(** What a pass that removes edges leaves to do: [reachable_only], the
+    trivial parameters of its joins removed, and each jump to a block that
+    runs nothing and that nothing else enters replaced by that block's
+    terminator. *)
+val tidied : Ssa_ir.func -> Ssa_ir.func
+
 type switch = Fold | Keep_switches
 
 (** [program switch checked]: under [Fold], the program [checked] holds

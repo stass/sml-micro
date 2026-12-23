@@ -21,8 +21,8 @@ val fits : Types.integer -> Exact.t -> bool
     value of [target]. *)
 val form_holds : source:Types.integer_form -> target:Types.integer_form -> bool
 
-(** [form_fits form n] says whether [n] is a value of [form]. *)
-val form_fits : Types.integer_form -> Exact.t -> bool
+(** The least and the greatest value of a form. *)
+val form_bounds : Types.integer_form -> Exact.t * Exact.t
 
 (** [literal integer ~negative magnitude] is the integer literal with
     [magnitude] (unsigned, as Ast writes it) at [integer], or [None] when

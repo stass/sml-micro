@@ -11,5 +11,6 @@ item(id: :whole_window_field_truncation, title: "A field that fills its window i
     """).
   idea(name: :no_cut_of_a_whole_window,
     claim: "Leaving out the truncation of an unsigned field that is its whole window takes 6% off the steps of ethernet-udp and lengthens no program of the tuning group; settled by step counts before and after",
-    verdict: :untested, evidence: "").
+    verdict: :implemented, evidence: "ethernet-udp starts 13,218 ZEXT before and 1,654 after, 6.7% of its steps; no program of the tuning group takes more steps").
+  closed(as: :done, note: "Known_ranges makes the truncation a conversion of no step").
 }

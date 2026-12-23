@@ -36,11 +36,14 @@ type view
 
 (** What the fields taken so far gave: [bound], the value of each variable
     the core program's patterns bind; [values], those of this pattern's
-    integer fields by the source's binder, as its sizes read them; and the
-    views to make, the last first. *)
+    integer fields by the source's binder, as its sizes read them; [sizes],
+    the value of each operation that a size computed so far is or holds, so
+    that two sizes of one pattern compute it once; and the views to make,
+    the last first. *)
 type walk = {
   bound : Core_ir.operand Core_map.t;
   values : Core_ir.operand Source_map.t;
+  sizes : (Bit_pattern.size * Core_ir.operand) list;
   views : view list;
 }
 
@@ -54,14 +57,14 @@ val size_names : Bit_pattern.field -> Value_var.t list
 val read_by_size : Bit_pattern.t -> Value_var.t -> bool
 
 (** [computed_width cx subject walk j k builder]: the size check of field
-    [j], whose size is not static, then [k] with the field's width in
-    bits. *)
+    [j], whose size is not static, then [k] with the walk that holds what
+    it computed and the field's width in bits. *)
 val computed_width :
   'r Bit_code.cx ->
   subject ->
   walk ->
   int ->
-  (Core_ir.operand -> Bit_code.builder -> 'r) ->
+  (walk -> Core_ir.operand -> Bit_code.builder -> 'r) ->
   Bit_code.builder ->
   'r
 

@@ -1,0 +1,11 @@
+item(id: :loop_counter_ranges, title: "The range of a loop's parameter is its type's", severity: :low) {
+  body(text: """
+    Known_ranges visits each block once, so a parameter that an edge from later in the walk passes
+    has the range of its type: a counter from 0 is not known to be 0 or more, and what is computed
+    from it keeps its tests and its 64 bits. A fixed point needs a widening rule: a bound that grew
+    on the second visit goes to the end of the type.
+  """).
+  idea(name: :widened_loop_ranges,
+    claim: "A second visit with widening settles at least one more test, extension or 64-bit operation in five programs of the tuning group and takes 0.5% off the steps of one; settled by the count of rewrites and by step counts",
+    verdict: :untested, evidence: "").
+}

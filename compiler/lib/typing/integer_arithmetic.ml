@@ -35,12 +35,13 @@ let form_holds ~(source : Types.integer_form) ~(target : Types.integer_form) =
   if source.signed = target.signed then target.bits >= source.bits
   else (not source.signed) && target.bits > source.bits
 
-let form_fits (form : Types.integer_form) n =
-  let below bits = Exact.shift_left (Exact.of_int 1) bits in
+let form_bounds (form : Types.integer_form) =
+  let power bits = Exact.shift_left (Exact.of_int 1) bits in
+  let below n = Exact.subtract n (Exact.of_int 1) in
   if form.signed then
-    let limit = below (form.bits - 1) in
-    Exact.compare (Exact.negate limit) n <= 0 && Exact.compare n limit < 0
-  else Exact.compare Exact.zero n <= 0 && Exact.compare n (below form.bits) < 0
+    let limit = power (form.bits - 1) in
+    (Exact.negate limit, below limit)
+  else (Exact.zero, below (power form.bits))
 
 let literal integer ~negative magnitude =
   let unsigned = Exact.of_unsigned_int64 magnitude in

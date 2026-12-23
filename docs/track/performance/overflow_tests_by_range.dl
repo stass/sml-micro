@@ -1,0 +1,12 @@
+item(id: :overflow_tests_by_range, title: "A checked addition, subtraction or product that cannot overflow still tests for overflow", severity: :low) {
+  body(text: """
+    Known_ranges knows of 250 of the 689 checked additions, subtractions and products in the
+    images of the tuning group that they cannot overflow (navier-stokes 81 of 120, crypto 67 of 180,
+    ethernet-udp 29 of 75, life none of 19). They stay ADDO, SUBO and MULO: ADD, SUB and MUL take as
+    many steps and as many bytes, so only the test in the handler would go. The ADDOI form has no
+    unchecked twin. A loop's counter counts as unknown (loop_counter_ranges).
+  """).
+  idea(name: :unchecked_where_in_range,
+    claim: "Selecting ADD, SUB and MUL where the range shows no overflow takes at least 1% off the host instructions and device cycles of navier-stokes and crypto; settled by both before and after",
+    verdict: :untested, evidence: "").
+}

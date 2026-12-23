@@ -1093,13 +1093,13 @@ let build_lines ~call text =
   List.filter_map line_of (String.split_on_char '\n' (listing ~basis:true ~call text))
 
 (* A build's checks stand in source order, its reversals after all of
-   them, and the build, one computation, last.  A field that holds every
-   value of its operand's type, or its constant, has no check. *)
+   them, and the build, one computation, last. *)
 let build_order () =
   Alcotest.(check (list string))
     "checks, reversals, build"
     [
-      "check@u16 u12 b.6"; "check@i64 i40 d.7"; "reverse@u64 5 bits.8";
+      "check@u8 u8 a.5"; "check@u16 u12 b.6"; "check@u8 u4 5:u8"; "check@i64 i40 d.7";
+      "reverse@u64 5 bits.8";
       "build bytes of 64:int (a.5:8, b.6:12, 5:u8:4, bits.9:40)";
     ]
     (build_lines ~call:"f (0w1, 0w2, 3)"

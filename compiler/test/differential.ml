@@ -703,6 +703,9 @@ let uncoalesced_runs = ref 0
 (* The programs run again with every field loaded at its match. *)
 let unsunk_runs = ref 0
 
+(* The programs run again with the work kept that ranges show needless. *)
+let unranged_runs = ref 0
+
 (* The programs run again under a build of [others_of]. *)
 let other_runs = ref 0
 
@@ -890,6 +893,7 @@ let every_off_switch =
       arity = Keep_arity;
       value_calls = Known_names;
       switches = Keep_switches;
+      ranges = Ignore_ranges;
       field_loads = Keep_loads;
       coalescing = Keep_moves;
       bit_tests = Each_rule;
@@ -1128,8 +1132,8 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
          with every switch on a known constant or a negated comparison
          kept unfolded, with every value moved to where it is used,
          with each rule of a match making its own loads and content
-         checks of bit patterns, and with every field loaded at its
-         match.
+         checks of bit patterns, with every field loaded at its match, and
+         with no range of an integer used.
          An off switch does more work at run time, so its build can stop
          at a limit the chosen build did not reach; a program the chosen
          build gives a verdict on then gives none, counted under the off
@@ -1191,6 +1195,12 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
           ~text ~what:"with every field loaded at its match"
           ~runs:unsunk_runs
       in
+      let _, unranged_stop =
+        again runner ty answer first
+          { Driver.chosen with ranges = Ignore_ranges }
+          ~text ~what:"with no range of an integer used"
+          ~runs:unranged_runs
+      in
       let others = match others with Some others -> others | None -> others_of text in
       let other_stops =
         List.map
@@ -1201,7 +1211,8 @@ let check ?(refusal = Refusal_no_verdict) ?others runner ~basis ty text =
       (* The first other build that gave no verdict names the program's. *)
       let reasons =
         [ chain_stop; ssa_order_stop; unmerged_stop; unraised_stop; indirect_stop;
-          unfolded_stop; uncoalesced_stop; unshared_stop; unsunk_stop ]
+          unfolded_stop; uncoalesced_stop; unshared_stop; unsunk_stop;
+          unranged_stop ]
         @ other_stops
       in
       (match (verdict, List.filter_map Fun.id reasons) with
@@ -1238,7 +1249,7 @@ let region_program_reruns = ref 0
 let reruns () =
   !chain_runs + !ssa_order_runs + !unmerged_runs + !unraised_runs
   + !indirect_runs + !unfolded_runs + !uncoalesced_runs
-  + !unshared_runs + !unsunk_runs + !other_runs
+  + !unshared_runs + !unsunk_runs + !unranged_runs + !other_runs
 
 (* Whether a generated program uses a region: [region] is a reserved word,
    and no name the generator writes holds it, so it is in the text exactly
@@ -3804,7 +3815,9 @@ let build_programs_hold runner ~vectors =
   let faults = vm_faults runner ~failed in
   let spec = Build_programs.spec_programs (In_channel.with_open_bin vectors In_channel.input_all) in
   if spec = [] then failed "the builds of the bit-syntax specification" "none is read";
-  let written = Build_programs.written_programs @ Build_programs.run_programs in
+  let written =
+    Build_programs.written_programs @ Build_programs.run_programs @ Range_programs.programs
+  in
   let generated = Build_programs.generated_programs @ Build_programs.generated_run_programs in
   List.iter agree (written @ Build_programs.concatenations @ spec @ generated);
   List.iter (fun (fault, program) -> faults fault program) Build_programs.refused_concatenations;
@@ -4921,8 +4934,8 @@ let string_counts_hold runner =
    of ten more turns of a loop.  A turn makes one reserve, one seal and no
    other allocation; four writes of integers, one copy of the payload, a
    chunk for its 5 bytes, and one step for the zeros.  Its 31 steps are
-   those 8; 3 tests of the sizes and the load of a max; a load of 8 and the
-   multiplication by it; the constant widths before the payload, one
+   those 8; 3 tests of the sizes and the load of a max; the size times 8,
+   which its max keeps in [int], a copy and a shift in place; the constant widths before the payload, one
    addition, and the test of the payload's length; the sum of the two
    computed widths; the constant width before the checksum, one addition,
    and the 3 steps of the test that it starts on a byte; one more addition
@@ -4956,7 +4969,7 @@ let run_build_counts_hold runner =
     ]
   in
   let turns = List.map2 (fun more fewer -> more - fewer) (run 20) (run 10) in
-  let expected = List.map (fun count -> 10 * count) [ 1; 4; 1; 1; 1; 1; 1; 0; 31 ] in
+  let expected = List.map (fun count -> 10 * count) [ 1; 4; 1; 1; 1; 0; 1; 0; 31 ] in
   if turns <> expected then (
     let shown counts = String.concat "; " (List.map string_of_int counts) in
     Printf.eprintf "differential: ten turns of a loop that builds runs count [%s]; expected [%s]\n"
@@ -5328,6 +5341,48 @@ let comparisons =
     [ Opcode_eq; Opcode_eq64; Opcode_lt; Opcode_ltu; Opcode_lt64; Opcode_ltu64; Opcode_jeq;
       Opcode_jeqi; Opcode_jlt; Opcode_jlti ]
 
+(* The counting test of sizes: what ten more turns of a match start.  The
+   two sizes of a header read one nibble, so each lies in [int] whatever it
+   holds.  Neither they nor the places after them take a 64-bit step, the
+   product they share is one shift, and a turn compares the loop's count,
+   the length of the static fields, the size that can be negative and the
+   length left for each field. *)
+let size_counts_hold runner =
+  let run turns =
+    let text =
+      Printf.sprintf
+        "fun f (b : bytes) = case b of\n\
+        \  <<_:u4, w:u4, _:bytes(w * 4 - 20), _:bytes(w * 4), x:u8, _:bytes>> => U8.toInt x\n\
+        \  | _ => 0\n\
+         fun go (n : int, h : int, b : bytes) = if n = 0 then h else go (n - 1, h + f b, b)\n\
+         fun main () = go (%d, 0, Bytes.buildHeap <<0x46:u8, _:pad(224), 9:u8, 7:u16>>)\n"
+        turns
+    in
+    let compiled, started, _, returned =
+      counted_run runner Driver.chosen ~what:"size" text
+    in
+    if returned <> [ 9 * turns ] then fail "a counted size program gives another value";
+    let wide =
+      started_of
+        [ Opcode_addo64; Opcode_subo64; Opcode_mulo64; Opcode_shl64; Opcode_lt64;
+          Opcode_ltu64; Opcode_eq64 ]
+        compiled started
+    in
+    [
+      wide;
+      started_of [ Opcode_mulo; Opcode_mul ] compiled started;
+      started_of [ Opcode_shl ] compiled started;
+      comparisons compiled started;
+    ]
+  in
+  let turns = List.map2 (fun more fewer -> more - fewer) (run 20) (run 10) in
+  let expected = List.map (fun count -> 10 * count) [ 0; 0; 3; 5 ] in
+  if turns <> expected then (
+    let shown counts = String.concat "; " (List.map string_of_int counts) in
+    Printf.eprintf "differential: ten turns of a size's match count [%s]; expected [%s]\n"
+      (shown turns) (shown expected);
+    exit 1)
+
 (* The counting tests of window loads.  Each program matches one subject
    once, and its run's window loads, owner resolutions and range tests,
    which the interpreter counts, and its comparisons are at most the
@@ -5414,18 +5469,20 @@ fun main () = f frame
     ~comparisons:2 ~loads:1 ~value:7
 
 (* The counting tests of parses, each of one input: exactly the loads, and
-   the comparisons of the whole run.
+   the comparisons of the whole run.  A ref hides the input's length, which
+   the ranges would know of a constant.
 
-   A complete telemetry frame makes one load and five comparisons: the
+   A complete telemetry frame makes one load and four comparisons: the
    length with the end of the header, the run of literals, the size with
-   zero and with its [max], and the length with the end of the body; the
-   arm's own match makes the sixth.  A frame cut inside the body makes the
-   same five.  One cut inside the length field makes two loads and six
+   its [max], and the length with the end of the body; the arm's own match
+   makes the fifth.  The size is read from an unsigned field, so none
+   compares it with zero.  A frame cut inside the body makes the same
+   four.  One cut inside the length field makes two loads and six
    comparisons: the length with the end of the header, with the end of each
    literal and with that of the length field, and the value of each
    literal.  Three lengths before what they size share one comparison of
-   the input's length, beside the one with the end of the lengths and each
-   size's with zero. *)
+   the input's length, beside the one with the end of the lengths; the
+   arm's own match makes the third. *)
 let parse_counts_hold runner =
   let expect name text ~value ~loads ~compared =
     let compiled, started, work, returned = counted_run runner Driver.chosen ~what:name text in
@@ -5446,14 +5503,14 @@ fun f (b : bytes) =
       + (case body of <<_:bytes(2)>> => 1 | _ => 0)
   | Need k => 1000 + k
   | Bad (_, offset) => 2000 + offset
-fun main () = f frame
+fun main () = let val r = ref frame in f (!r) end
 |}
       (String.concat ", " (List.map (Printf.sprintf "%d:u8") frame))
   in
   expect "a parse of a telemetry frame" (telemetry [ 0xA7; 0x25; 0; 2; 0x34; 0x12; 0xAA; 0xBB ])
-    ~value:(64 + 5 + 2 + 0x1234 + 1) ~loads:1 ~compared:6;
+    ~value:(64 + 5 + 2 + 0x1234 + 1) ~loads:1 ~compared:5;
   expect "a parse of a frame cut in its body" (telemetry [ 0xA7; 0x25; 0; 2; 0x34; 0x12; 0xAA ])
-    ~value:1008 ~loads:1 ~compared:5;
+    ~value:1008 ~loads:1 ~compared:4;
   expect "a parse of a frame cut in its length field" (telemetry [ 0xA7; 0x25; 0 ]) ~value:1024
     ~loads:2 ~compared:6;
   expect "a parse of three lengths and what they size"
@@ -5463,14 +5520,14 @@ fun f (b : bytes) =
     Done used => used + (case r of <<_:bytes(2)>> => 1 | _ => 0)
   | Need k => 1000 + k
   | Bad (_, offset) => 2000 + offset
-fun main () = f frame
+fun main () = let val r = ref frame in f (!r) end
 |}
-    ~value:49 ~loads:1 ~compared:6
+    ~value:49 ~loads:1 ~compared:3
 
 (* The counting tests of matches over one view, with the loads and content
    checks of its rows shared and with each rule making its own: exactly the
    figures, which are what each match needs, the comparisons those of the
-   whole run.  The loop over [n] bytes compares the length [n + 1] times and
+   whole run, whose subject a ref hides the length of.  The loop over [n] bytes compares the length [n + 1] times and
    loads [n] bytes either way.  Two clauses that differ in one literal load
    their prefix once and compare its length once where they share, and load
    it twice where they do not.  A clause that needs more input than the
@@ -5521,7 +5578,7 @@ fun f (b : bytes) =
     <<t:u8, 0:u8, _:bytes>> => U8.toInt t
   | <<t:u8, 1:u8, _:bytes>> => 100 + U8.toInt t
   | _ => 0
-fun main () = f frame
+fun main () = let val r = ref frame in f (!r) end
 |}
     ~value:107
     (both (1, 3) (2, 3));
@@ -5529,7 +5586,7 @@ fun main () = f frame
     {|val frame = Bytes.buildHeap <<5:u8>>
 fun f (b : bytes) =
   case b of <<0:u8, _:bytes>> => 1 | <<a:u8, b:u8>> => U8.toInt a + U8.toInt b | _ => 3
-fun main () = f frame
+fun main () = let val r = ref frame in f (!r) end
 |}
     ~value:3
     (both (1, 3) (1, 3));
@@ -5540,7 +5597,7 @@ fun f (b : bytes) =
     <<0xA7:u8, 1:u3, flags:u5, n:u16, t:i16le, _:bytes>> if U16.toInt n = 2 =>
       U8.toInt flags + U16.toInt n + I16.toInt t
   | _ => 0
-fun main () = f frame
+fun main () = let val r = ref frame in f (!r) end
 |}
     ~value:4667
     (both (1, 3) (1, 3));
@@ -5551,7 +5608,7 @@ fun f (b : bytes) =
     <<x:u16, 2:u8, _:bytes>> if U16.toInt x > 600 => U16.toInt x
   | <<x:u16le, 2:u8, _:bytes>> => U16.toInt x
   | _ => 0
-fun main () = f frame
+fun main () = let val r = ref frame in f (!r) end
 |}
     ~value:513
     (both (2, 4) (2, 4));
@@ -5562,7 +5619,7 @@ fun f (b : bytes) =
     <<_:u16, 3:u8, _:bytes>> => 1
   | <<x:u8, 3:u8, _:bytes>> => U8.toInt x
   | _ => 0
-fun main () = f frame
+fun main () = let val r = ref frame in f (!r) end
 |}
     ~value:5
     (both (2, 3) (2, 3));
@@ -5570,7 +5627,7 @@ fun main () = f frame
     {|val frame = Bytes.buildHeap <<1:u8, 2:u8>>
 fun f (b : bytes, p : u8) =
   case b of <<^p:u8, _:bytes>> => 1 | <<1:u8, 2:u8, _:bytes>> => 2 | _ => 3
-fun main () = f (frame, 0)
+fun main () = let val r = ref frame val p : u8 ref = ref 0 in f (!r, !p) end
 |}
     ~value:2
     (both (2, 5) (2, 4));
@@ -5584,7 +5641,7 @@ fun main () = f (frame, 0)
     (Printf.sprintf
        "val frame = Bytes.buildHeap <<%s>>\n\
         fun f (b : bytes) = case b of %s | _ => 99\n\
-        fun main () = f frame\n"
+        fun main () = let val r = ref frame in f (!r) end\n"
        (String.concat ", " subject)
        (String.concat " | " (List.init rules clause)))
     ~value:(rules - 1)
@@ -5595,7 +5652,7 @@ fun main () = f (frame, 0)
    LI, the one LI of the program that loads that number alone.  The forged
    run writes that LI's constant again, so the compiled matcher runs over a
    view that claims [claim] bits of its owner, as no compiled program can
-   make, and must end as [ends] states: the window load tests the bits it
+   make (no range is used, since the ranges would settle the length's tests), and must end as [ends] states: the window load tests the bits it
    reads against the owner, never the view.  The runner runs each in every
    mode and schedule and once more one step at a time, collecting at every
    reservation, all ending alike.  The program as compiled, its view well
@@ -5747,7 +5804,9 @@ let forged_input compiled ~program ~view_length ~claim =
       | found -> fail "%s: %d LIs load %d, not one" program (List.length found) view_length)
 
 let compiled_forged_view { program; text; _ } =
-  match Driver.program Driver.chosen ~path:"forged.sml" text with
+  match
+     Driver.program { Driver.chosen with ranges = Ignore_ranges } ~path:"forged.sml" text
+   with
   | Ok compiled -> compiled
   | Error _ -> fail "%s does not compile" program
 
@@ -6036,6 +6095,7 @@ let () =
   row_counts_hold { path = runner; work_dir };
   string_counts_hold { path = runner; work_dir };
   build_counts_hold { path = runner; work_dir };
+  size_counts_hold { path = runner; work_dir };
   run_build_counts_hold { path = runner; work_dir };
   concat_counts_hold { path = runner; work_dir };
   row_programs_hold { path = runner; work_dir };
@@ -6076,6 +6136,7 @@ let () =
       Printf.printf "%d run again with every move of slot assignment kept\n" !uncoalesced_runs;
       Printf.printf "%d run again with no bit test shared\n" !unshared_runs;
       Printf.printf "%d run again with every field loaded at its match\n" !unsunk_runs;
+      Printf.printf "%d run again with no range of an integer used\n" !unranged_runs;
       Printf.printf "%d run again under several choices at once, or with most functions copied\n"
         !other_runs;
       Printf.printf "%d builds with functions as code\n" !builds_giving_code;

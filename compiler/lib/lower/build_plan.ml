@@ -105,15 +105,6 @@ let on_a_byte cx span state =
 
 (* Integers *)
 
-(* Whether a value of type [at] is a value of [field] whatever the program
-   computes: a constant the field holds, or any value of a type whose
-   values it all holds. *)
-let always_fits (value : Core_ir.operand) at field =
-  match value with
-  | Constant (Integer { value; integer = _ }) -> Integer_arithmetic.form_fits field value
-  | Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) | Var _ ->
-      Integer_arithmetic.form_holds ~source:(Types.integer_form at) ~target:field
-
 (* [state] after an integer field, its start and its value checked. *)
 let checked_integer cx state ~term_span ~format_span value at (field : Types.integer_form) endian =
   let state =
@@ -121,9 +112,8 @@ let checked_integer cx state ~term_span ~format_span value at (field : Types.int
     | Little_endian -> on_a_byte cx format_span state
     | Big_endian -> state
   in
-  if not (always_fits value at field) then
-    Bit_code.append cx.builder
-      [ { defined = []; computation = Check_field { at; field; operand = value }; span = term_span } ];
+  Bit_code.append cx.builder
+    [ { defined = []; computation = Check_field { at; field; operand = value }; span = term_span } ];
   let width = Constant_width field.bits in
   { start = after cx format_span state.start width; phase = phase_after state.phase width }
 

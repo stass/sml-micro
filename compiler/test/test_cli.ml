@@ -623,7 +623,7 @@ let placements =
   \          end\n\
   \        end + (case c of Cons (x, _) => x | Nil => 0)\n\
   \      end\n\
-  \    end + apply (if n = 3 then fn x => x + !h else fn x => x, 1)\n\
+  \    end + apply (if !h = 3 then fn x => x + !h else fn x => x, 1)\n\
   \  end\n\
    fun main () = f 3\n"
 
@@ -663,8 +663,8 @@ let placement_report () =
      ; p.sml:8:23 in f\n\
     \    28  the region of the block at 7:9: named by the program, checked, length computed \
      ; p.sml:9:18 in f\n\
-    \    52  closure call ; p.sml:2:39 in apply\n\
-    \    69  the heap: no region named, 8 bytes, closure of 1 capture ; p.sml:15:32 in f"
+    \    53  closure call ; p.sml:2:39 in apply\n\
+    \    70  the heap: no region named, 8 bytes, closure of 1 capture ; p.sml:15:33 in f"
     part;
   Alcotest.(check string) "the same twice" part
     (placement_part ~path:"p.sml" placements)
@@ -723,8 +723,8 @@ let placement_report_names_no_invented_region () =
     \    57  the heap: no region named, 8 bytes ; p.sml:12:19 in f\n\
     \    61  the region of the block at 10:5: named by the program, 8 bytes, closure of 1 capture \
      ; p.sml:13:20 in f\n\
-    \   107  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
-    \   150  the region passed to the function at 2:5: named by the program, 12 bytes \
+    \   102  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
+    \   141  the region passed to the function at 2:5: named by the program, 12 bytes \
      ; p.sml:2:37 in build"
     (placement_part ~path:"p.sml" more_placements)
 

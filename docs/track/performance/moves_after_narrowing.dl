@@ -1,0 +1,12 @@
+item(id: :moves_after_narrowing, title: "A program whose 64-bit values become ints can take more moves", severity: :low) {
+  body(text: """
+    Each i64 operation that Narrowing makes an int one is one operation as before, but the slots of
+    the program are assigned anew, and a value read both as an int and as an i64 has both forms.
+    Random programs of i64 chains and loops, compared with the build that uses no range, mostly take
+    fewer steps; a few take 0.5% to 6% more (the worst seen 6,412 to 6,796), all of it moves where
+    the listing was read. No program of the tuning group takes more.
+  """).
+  idea(name: :share_the_int_form,
+    claim: "Coalescing the int form of a widened value with the value it is the number of removes the extra moves of the random programs that got longer; settled by the steps of both builds over 1,000 generated programs",
+    verdict: :untested, evidence: "").
+}

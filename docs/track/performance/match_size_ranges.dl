@@ -13,5 +13,6 @@ item(id: :match_size_ranges, title: "A pattern's computed sizes are worked out i
   """).
   idea(name: :narrow_sizes_by_range,
     claim: "Computing a size in one slot, without the test of int's bounds, wherever the ranges of its names' fields show that no operation leaves int, and once for equal sizes of one pattern, removes at least 7% of the steps of ethernet-udp; settled by its step count before and after",
-    verdict: :untested, evidence: "").
+    verdict: :implemented, evidence: "173,506 steps to 146,195, -15.7%, with whole_window_field_truncation; image 5,376 to 4,068 bytes; no LT64, MULO64 or SUBO64 of a size is left in it").
+  closed(as: :done, note: "Known_ranges computes them as ints and drops the tests; a pattern computes an equal operation once").
 }

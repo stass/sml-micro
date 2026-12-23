@@ -1,0 +1,46 @@
+(** Known_ranges: the work on integers that their ranges show to change
+    nothing, left out.
+
+    The range of each integer value is known from the types of what it is
+    computed from, the constants and the operations (Interval), and from
+    the comparisons that hold where it is read.  No stage before this one
+    asks what a value can be: each writes every test, extension and wide
+    computation that its rule asks for, and here
+
+    - a comparison with one possible outcome is that outcome, so a switch
+      on it is a jump;
+    - a check of a value for a build's field that every value passes is
+      dropped, and a conversion that every value survives becomes one that
+      takes no step ([Always_fits]);
+    - an [i64] whose range fits [int], computed from such values and read
+      only where an [int] serves, is computed as an [int] (Narrowing);
+    - a multiplication by a power of two that cannot overflow is a shift,
+      and two additions of constants are one, where the first cannot
+      overflow and nothing else reads it: the one overflows where the
+      second did.
+
+    What the rewrites leave unread is dropped where it cannot fault.  A
+    computation that can fault for some value of its operands' ranges keeps
+    its fault: none is dropped, and none moves past another effect.
+
+    A range is a fact of a value at a place: that of a block's parameter
+    joins those of its arguments, or is its type's where an edge comes from
+    later in the walk, a loop's, so one pass over the function in reverse
+    postorder is enough.
+
+    The input is a checker verdict and the output is checked again.  The
+    checker does not know ranges: that an [Always_fits] conversion or a
+    dropped test is right rests on Interval, which the differential test
+    holds to the evaluator and an exhaustive test to every value of small
+    types.  A wrong one could give a wrong number, never an invalid image:
+    the runtime checks every image and every access by itself.  The off
+    switch [Ignore_ranges] returns the verdict it is given. *)
+
+type switch = Use_ranges | Ignore_ranges
+
+(** [program switch names checked]: the program [checked] holds with its
+    functions rewritten as above, checked again, or the first invariant
+    the result breaks (a compiler error).  [names] numbers the program's
+    values. *)
+val program :
+  switch -> Core_name.supply -> Ssa_check.t -> (Ssa_check.t, Ssa_check.failure) result

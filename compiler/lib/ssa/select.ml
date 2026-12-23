@@ -519,6 +519,8 @@ let conversion ~from ~into (misfit : Core_ir.misfit) operand =
           in
           ( min (words_of source) (words_of target),
             extension @ widening ~negative:(signed source) )
+      | Always_fits ->
+          (min (words_of source) (words_of target), widening ~negative:(signed source))
       | Same_bits | Nearest_float | Rounded _ ->
           Internal_error.unlocated "selection met a float conversion between integers"
   in
@@ -577,7 +579,7 @@ let float_conversion_opcode ~(from : Core_type.leaf) ~(into : Core_type.leaf)
   match (misfit, from, into) with
   | Nearest_float, _, Float target -> into_float from target
   | Rounded rounding, Float source, Integer target -> into_integer source target rounding
-  | (Nearest_float | Rounded _ | Fault_overflow | Keep_low_bits | Same_bits),
+  | (Nearest_float | Rounded _ | Fault_overflow | Keep_low_bits | Always_fits | Same_bits),
     (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _),
     (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _)
     ->
@@ -849,7 +851,7 @@ let leaf ~exchanged layout (computation : Core_ir.computation) =
               scratch = loaded scratch;
               steps = [ step ];
             }
-      | Fault_overflow | Keep_low_bits -> Selected (conversion ~from ~into misfit operand))
+      | Fault_overflow | Keep_low_bits | Always_fits -> Selected (conversion ~from ~into misfit operand))
   | Construct { constructor; placement; payload } ->
       at_placement placement (construction layout constructor payload)
   | New_ref { placement; contents } ->
