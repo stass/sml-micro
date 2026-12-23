@@ -1,0 +1,11 @@
+item(id: :layout_pad_behind_profiled_code, title: "The pad that moves the interpreter between layouts lands behind it in a profiled build", severity: :medium) {
+  body(text: """
+    The board measurements repeat a run over several link layouts, made by a pad of a few bytes
+    before the interpreter. With a recorded profile the linker places the profiled code first, so the
+    pad falls behind it and moves nothing: on the Alif every address stayed the same, on the nRF54L15
+    only the images moved (records:measurements/2026-12-23-whole-set.md@7d92dad). The spread over
+    layouts in earlier nRF54L15 records made with a profile is understated; their means stand.
+    Wanted: one script for layouts, whose pad comes before the profiled code and which refuses to
+    measure when the interpreter's address did not move.
+    """).
+}
