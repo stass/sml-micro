@@ -31,7 +31,7 @@ Decisions every reader needs:
 **A row** of the report is one pattern, with:
 
 - its *share*: how often it starts, over the program's instruction starts, as a mean over the tuning programs. A program without the pattern counts as zero. Every program weighs the same, since a share is a mean of shares and never a sum of counts;
-- what it could remove at most: its length less one for each time it starts. That is a bound: a word written inside the pattern may be read afterwards, and then its instruction stays;
+- what it could remove at most: its length less one for each time it starts, where a start that overlaps an earlier one that counts does not count, since one instruction cannot stand in place of both. That is a bound: a word written inside the pattern may be read afterwards, and then its instruction stays;
 - the share of the code's instructions that it holds;
 - the number of program families that hold it, and its share with the family that contributes most left out. A row that falls out of the report without that family is marked as resting on one family;
 - how many of its instructions are moves and constant loads. Slot assignment and constant placement in the compiler may remove those with no opcode, and the reader weighs that first;

@@ -97,7 +97,7 @@ class TestIsaSearch < Minitest::Test
       assert_equal ranked.(1), ranked.(100)
     end
     check.call
-    assert_bites(IsaSearch, :share, ->(pattern, programs) { programs.sum { _1.starts_of(pattern) } }, &check)
+    assert_bites(IsaSearch, :removable, ->(pattern, programs) { programs.sum { _1.starts_of(pattern) * pattern.removable } }, &check)
   end
 
   # The copy is in one family alone; the addition is in two.
@@ -129,6 +129,21 @@ class TestIsaSearch < Minitest::Test
                                                                        "7 LDF 1 0 3 0 3\n10 LDF 2 0 3 1 3\n13 RET 0 0 0 0 1\n")]).fetch('LDF a, b; LDF c, b')
     assert_equal [(3/4r + 4/6r) / 2, (2/10r + 4/10r) / 2], [row.code_share, row.share]
     assert_equal IsaSearch::Place.new(program: 'often', pc: 7), row.place
+  end
+
+  # Five loads in a row from one object hold four overlapping pairs, of which
+  # two could be replaced, and three overlapping triples, of which one could.
+  # The pair after them overlaps none of these.
+  def test_what_a_pattern_that_overlaps_itself_could_remove
+    loads = "0 LDF 1 0 3 0 1\n3 LDF 2 0 3 1 1\n6 LDF 3 0 3 2 1\n9 LDF 4 0 3 3 1\n12 LDF 5 0 3 4 1\n15 YIELD 0 0 0 0 1\n" \
+            "16 LDF 1 0 3 0 2\n19 LDF 2 0 3 1 2\n22 RET 0 0 0 0 1\n"
+    check = lambda do
+      pair, triple = rows([program('p', loads)]).values_at('LDF a, b; LDF c, b', 'LDF a, b; LDF c, b; LDF d, b')
+      assert_equal [6/11r, 4/11r, 3/11r, 2/11r], [pair.share, pair.removable, triple.share, triple.removable]
+    end
+    check.call
+    overlapping = ->(pattern, programs) { IsaSearch.share(pattern, programs) * pattern.removable }
+    assert_bites(IsaSearch, :removable, overlapping, &check)
   end
 
   # The pattern of the families one and two together is first with both and

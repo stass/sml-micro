@@ -35,9 +35,6 @@ item(id: :instruction_search, title: "New instructions are found by hand: rank s
     disjoint cores (EQ and LT; the family has no unsigned row) is the figure to set beside it as well (first report: compare and branch
     5.93% of starts by its comparison and branch pairs and 3.88% by the constant loads they
     read, add a constant 4.05%).
-    Open too: whether design 26 and the tool count a row's bound without the runs that overlap
-    an earlier run of the same row (idea bound_without_self_overlap, confirmed). The report's
-    head warns of the overlap until then.
     """).
   idea(name: :search_above_the_listing, claim: "A search over the compiler's SSA graphs, before slots are assigned, finds patterns of at most three operations and one result that the search over the listing lacks and that together cover at least 2% of the tuning programs' starts; one listing pass over the SSA with the recorded run counts settles it",
        verdict: :untested, evidence: "Worth settling: dispatch and decoding are the largest leg of a hot loop, 43 to 51% of its cycles on two boards (records:measurements/2026-12-22-interpreter-ceiling.md@37ea0aa), and longer steps are what reduces it.").
@@ -64,7 +61,7 @@ item(id: :instruction_search, title: "New instructions are found by hand: rank s
        verdict: :untested, evidence: "").
   idea(name: :bound_without_self_overlap,
        claim: "Counting, for what a row could remove, only runs of its pattern that do not overlap an earlier run of the same pattern gives a tighter bound and another order of the first ten rows; the listings of the first report settle it",
-       verdict: :confirmed, evidence: "records:measurements/2026-12-22-instruction-search-first-report.md@881fd5a: of the first twenty rows three change. The two rows of field loads from one object fall from 4.15% to 2.89% and from 3.95% to 1.97%, rank 2 to 3 and 3 to 8, and a copy chain from 0.91% to 0.79%; each family keeps a row among the first ten").
+       verdict: :implemented, evidence: "The tool and design 26 count so. records:measurements/2026-12-22-instruction-search-first-report.md@881fd5a: of the first twenty rows three change. The two rows of field loads from one object fall from 4.15% to 2.89% and from 3.95% to 1.97%, rank 2 to 3 and 3 to 8, and a copy chain from 0.91% to 0.79%; each family keeps a row among the first ten").
   idea(name: :table_comparison_needs_layouts,
        claim: "On a board, images that use no row of a new family run within the spread between repeats under the table with the rows and under the table without; settled by the before and after of M7.8a repeated on a board, and if refuted a board comparison of two tables is taken over several layouts of the interpreter's code",
        verdict: :untested, evidence: "").

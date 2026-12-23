@@ -27,20 +27,31 @@ module IsaSearch
     def runs_of(pattern) = runs.fetch(pattern, [])
     def starts_of(pattern) = runs_of(pattern).sum { _1.first.starts }
 
-    # The pattern's starts, and the instructions it holds, as parts of all.
+    # The runs of the pattern that one instruction each could replace: every
+    # run but one that overlaps an earlier run kept. The runs of a pattern are
+    # in the order of the PC.
+    def disjoint_runs_of(pattern)
+      runs_of(pattern).each_with_object([]) do |run, kept|
+        kept << run if kept.empty? || kept.last.last.pc < run.first.pc
+      end
+    end
+
+    # The pattern's starts, the starts that it could remove at most, and the
+    # instructions it holds, as parts of all.
     def share(pattern) = Rational(starts_of(pattern), starts)
+    def removable(pattern) = Rational(disjoint_runs_of(pattern).sum { _1.first.starts } * pattern.removable, starts)
     def code_share(pattern) = Rational(runs_of(pattern).flatten.uniq.size, instructions.size)
   end
 
   # A pattern's place: the run that starts most.
   Place = Data.define(:program, :pc)
 
-  # One row of the report. The shares are means over the programs, without is
-  # the share with the programs of the family strongest left out, and resting
-  # says that the row is not among the report's without them. constants are the
-  # least and the greatest number that the pattern loads, nil when it loads none.
-  Row = Data.define(:pattern, :share, :code_share, :programs, :families, :strongest, :without, :resting, :constants, :place) do
-    def removable = share * pattern.removable
+  # One row of the report. The shares and removable are means over the
+  # programs, without is the share with the programs of the family strongest
+  # left out, and resting says that the row is not among the report's without
+  # them. constants are the least and the greatest number that the pattern
+  # loads, nil when it loads none.
+  Row = Data.define(:pattern, :share, :removable, :code_share, :programs, :families, :strongest, :without, :resting, :constants, :place) do
     def placing = pattern.members.map(&:mnemonic).tally.slice(*PLACING)
   end
 
@@ -55,20 +66,21 @@ module IsaSearch
   # The mean share of the pattern: each program weighs the same, and one
   # without the pattern counts as zero.
   def share(pattern, programs) = mean(programs) { _1.share(pattern) }
+  def removable(pattern, programs) = mean(programs) { _1.removable(pattern) }
 
   def mean(programs, &) = programs.empty? ? 0r : programs.sum(&) / programs.size
 
   # The patterns of the programs, first the one that could remove the most.
   def ranked(programs)
-    programs.flat_map { _1.runs.keys }.uniq.sort_by { [-share(_1, programs) * _1.removable, _1.to_s] }
+    programs.flat_map { _1.runs.keys }.uniq.sort_by { [-removable(_1, programs), _1.to_s] }
   end
 
   # The programs without those of family.
   def without(family, programs) = programs.reject { _1.family == family }
 
-  # The family whose programs hold the largest part of the pattern's share.
+  # The family in whose programs the pattern could remove the most.
   def strongest(pattern, programs)
-    programs.group_by(&:family).min_by { |family, members| [-members.sum { _1.share(pattern) }, family] }.first
+    programs.group_by(&:family).min_by { |family, members| [-members.sum { _1.removable(pattern) }, family] }.first
   end
 
   # The first limit rows of the programs.
@@ -83,7 +95,8 @@ module IsaSearch
   def row(pattern, programs, strongest:, resting:)
     holding = programs.reject { _1.runs_of(pattern).empty? }
     loaded = holding.flat_map { _1.runs_of(pattern) }.flat_map { constants(_1) }
-    Row.new(pattern:, share: share(pattern, programs), code_share: mean(programs) { _1.code_share(pattern) },
+    Row.new(pattern:, share: share(pattern, programs), removable: removable(pattern, programs),
+            code_share: mean(programs) { _1.code_share(pattern) },
             programs: holding.size, families: holding.map(&:family).uniq.size,
             strongest:, without: share(pattern, without(strongest, programs)), resting:,
             constants: loaded.empty? ? nil : loaded.minmax, place: place(pattern, holding))
@@ -127,9 +140,9 @@ module IsaSearch
 
         - **Each row stands alone.** Rows overlap, so they are never added up.
         - **What a row could remove is a bound**, one instruction in place of the pattern
-          at every start. A word written inside the pattern may be read later, and then its
-          instruction stays; and where a pattern overlaps itself, as in a run of loads
-          from one object, no instruction can be in place of both.
+          at every start but one that overlaps an earlier start that counts, as in a run of
+          loads from one object. A word written inside the pattern may be read
+          later, and then its instruction stays.
         - **A count is not a speed**, and it accepts no instruction.
         - Moves and constant loads are weighed first: the compiler may remove them with no
           new instruction.
