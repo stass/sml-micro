@@ -68,6 +68,11 @@
  * smlm_sched_init() checks fits; an allowance never passes its cap; a
  * credit and what it returns never pass the offer it was lent.
  *
+ * The end of a turn is the path whose cycles count.  Four branches on it are
+ * marked unlikely, because clang otherwise lays their code between the steps
+ * that every end takes: the two reports to an environment that asked for
+ * them, mandatory work, and a later period.
+ *
  * Seeded faults, compiled only into test builds, show that the tests catch a
  * scheduler that breaks a rule: SMLM_SCHED_SEED_FIRST_IN_LINE puts the cursor
  * at a worker that was chosen and did not run, SMLM_SCHED_SEED_PASS_UNFIT
@@ -119,14 +124,21 @@
  */
 typedef struct {
 	smlm_sched_step_t	last;
-	smlm_sched_cause_t	cause;		/* for END */
 	uint32_t		credit;		/* what last.worker may spend,
 						   the grant aside: its turn's
 						   or what a dispatch lends */
+	smlm_sched_cause_t	cause;		/* for END */
 	bool			pass;
 	bool			poll;
 	bool			dispatch;
 } plan_t;
+
+/*
+ * Each decision clears a plan, twice at the end of a turn.  At -O2 clang does
+ * so with stores up to eight words, and calls the library for more.
+ */
+static_assert(sizeof(plan_t) <= 8 * sizeof(uint32_t),
+    "a plan is small enough to be cleared with stores");
 
 /* A run in progress. */
 typedef struct {
@@ -138,8 +150,6 @@ typedef struct {
 static uint32_t		 after(uint32_t i, uint32_t count);
 static uint32_t		 allowance_of(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
-static uint32_t		 at_ring(const smlm_sched_t *s, uint32_t from,
-    uint32_t i);
 static void		 clear(smlm_sched_rotation_t *r);
 static bool		 first_ready(const smlm_sched_rotation_t *r,
     uint32_t *at);
@@ -201,7 +211,7 @@ static void		 tell(const smlm_sched_t *s,
  * told; else they are not evaluated and no decision is built.
  */
 #define REPORT(env, ...) do {						\
-	if ((env)->decided != NULL)					\
+	if ((env)->decided != NULL) [[clang::unlikely]]			\
 		(env)->decided((env)->ctx,				\
 		    &(smlm_sched_decision_t){ __VA_ARGS__ });		\
 } while (0)
@@ -261,16 +271,15 @@ clear(smlm_sched_rotation_t *r)
 static bool
 first_ready(const smlm_sched_rotation_t *r, uint32_t *at)
 {
-	for (uint32_t i = 0; i < r->count; i++) {
-		uint32_t w = r->cursor + i;
+	uint32_t w = r->cursor;
 
+	for (uint32_t i = 0; i < r->count; i++) {
 		COUNT(probes);
-		if (w >= r->count)
-			w -= r->count;
 		if (is_ready(r, w)) {
 			*at = w;
 			return (true);
 		}
+		w = after(w, r->count);
 	}
 	return (false);
 }
@@ -373,20 +382,7 @@ refilled(const smlm_sched_t *s, const smlm_sched_app_t *a)
 #endif
 }
 
-/* The ith app of the ring from the app from. */
-static uint32_t
-at_ring(const smlm_sched_t *s, uint32_t from, uint32_t i)
-{
-#ifdef SMLM_SCHED_SEED_RING_FROM_ZERO
-	(void)s;
-	(void)from;
-	return (i);
-#else
-	return (from + i < s->app_count ? from + i : from + i - s->app_count);
-#endif
-}
-
-/* The i for which at_ring(s, from, i) is app. */
+/* How many places along the ring app lies after the app from. */
 static uint32_t
 ring_distance(const smlm_sched_t *s, uint32_t from, uint32_t app)
 {
@@ -414,12 +410,15 @@ select_app(const smlm_sched_t *s, plan_t *p)
 {
 	uint32_t start = after(s->round_first, s->app_count);
 	uint32_t chosen = s->app_count, nearest = s->app_count;
-	uint32_t app, distance, deficit;
+	uint32_t app = s->ring, distance, deficit;
 	const smlm_sched_app_t *a;
 	bool round = true;
 
-	for (uint32_t i = 0; i < s->app_count && round; i++) {
-		app = at_ring(s, s->ring, i);
+#ifdef SMLM_SCHED_SEED_RING_FROM_ZERO
+	app = 0;
+#endif
+	for (uint32_t i = 0; i < s->app_count && round;
+	    i++, app = after(app, s->app_count)) {
 		a = &s->apps[app];
 		COUNT(visits);
 		if (!joins_round(s, a))
@@ -436,8 +435,9 @@ select_app(const smlm_sched_t *s, plan_t *p)
 	a = &s->apps[chosen];
 	deficit = round ? refilled(s, a) : a->deficit;
 	p->credit = min3(s->config.quantum, deficit, allowance_of(s, a));
-	p->last = (smlm_sched_step_t){ .round = round,
-	    .worker = { .kind = SMLM_SCHED_SLOT, .app = chosen } };
+	p->last.round = round;
+	p->last.worker.kind = SMLM_SCHED_SLOT;
+	p->last.worker.app = chosen;
 	return (first_ready(&a->slots, &p->last.worker.index));
 }
 
@@ -636,7 +636,7 @@ decide(const smlm_sched_t *s, uint32_t left, bool polled, bool mandatory)
 	if (s->phase == SMLM_SCHED_OVER)
 		return ((plan_t){ .last = { .kind = SMLM_SCHED_END },
 		    .cause = SMLM_SCHED_CAUSE_YIELD });
-	if (mandatory) {
+	if (mandatory) [[clang::unlikely]] {
 		p.last.worker = mandatory_queue;
 		p.credit = left;
 	} else if (s->phase == SMLM_SCHED_RUNNING) {
@@ -935,7 +935,7 @@ observe(smlm_sched_t *s, const smlm_sched_env_t *env)
 #ifdef SMLM_SCHED_SEED_NO_PERIOD
 	later = false;
 #endif
-	if (later)
+	if (later) [[clang::unlikely]]
 		apply_period(s);
 	s->unobserved = false;
 }
@@ -948,7 +948,7 @@ tell(const smlm_sched_t *s, const smlm_sched_env_t *env,
 #ifdef SMLM_SCHED_SEED_DECIDE_EACH_STEP
 	(void)decide(s, UINT32_MAX, true, env->mandatory(env->ctx));
 #endif
-	if (env->step != NULL)
+	if (env->step != NULL) [[clang::unlikely]]
 		env->step(env->ctx, s, step);
 }
 

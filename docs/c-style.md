@@ -54,6 +54,9 @@ Imported code keeps upstream style. No formatter.
   `[[clang::likely]]`: only on a branch every step runs, where the
   disassembly shows clang otherwise turns it into a select or lays the
   rare side in the hot path (`load.h` `smlm_operands_at()`).
+  `[[clang::unlikely]]`: on the rare side of such a branch, or of one every
+  end of a turn runs (`sched.c`), where a board's cycles w/ + w/o it show
+  that it pays; a mark that changes no cycles goes.
 * C23 avoided: `<stdbit.h>` (a C library header; no library checked ships
   it, RT sees compiler headers only); `_BitInt` (GCC 14 lacks it on Arm32,
   Xtensa, RISC-V, so never in host-compiled code; no RT consumer);

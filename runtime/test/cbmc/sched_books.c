@@ -41,8 +41,8 @@
  * Two apps of up to two slots each and up to two sources, none among
  * them: no book depends on the counts, and the cursors' wrap is exercised
  * at two.  Counts past 32, which need more than one word of ready bits,
- * and past 2^31, where a cursor's sum would wrap and which no memory
- * holds, are left out.
+ * and past 2^31, where a distance along the ring would wrap and which no
+ * memory holds, are left out.
  */
 
 #include <stdbool.h>

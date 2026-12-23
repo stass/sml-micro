@@ -84,7 +84,8 @@ struct smlm_sched_config {
  */
 struct smlm_sched_rotation {
 	uint32_t	 count;		/* workers */
-	uint32_t	 cursor;	/* next worker at or after */
+	uint32_t	 cursor;	/* next worker at or after; below
+					   count unless that is 0 */
 	uint32_t	 ready_count;	/* workers with a pending unit */
 	uint32_t	*ready;		/* a bit per worker */
 };
@@ -221,7 +222,7 @@ struct smlm_sched_answer {
  * is compared with the credit come before the poll, and an ASK whose cost is
  * compared with what is left of the grant after it.
  */
-typedef enum smlm_sched_step_kind {
+typedef enum smlm_sched_step_kind : uint8_t {
 	SMLM_SCHED_DISPATCH = 1,	/* lend an offer to a turn of worker */
 	SMLM_SCHED_ROUND,		/* start a round */
 	SMLM_SCHED_IDLE,		/* return: nothing is runnable */
@@ -234,14 +235,14 @@ typedef enum smlm_sched_step_kind {
 } smlm_sched_step_kind_t;
 
 struct smlm_sched_step {
-	smlm_sched_step_kind_t	kind;
 	smlm_sched_worker_t	worker;	/* whose unit or turn it is, where it
 					   has one; for an END, the worker
 					   whose unit does not fit, if any */
+	uint32_t		fuel;	/* the quantum; GRANT: needed */
+	smlm_sched_step_kind_t	kind;
 	bool			round;	/* ASK, HAND_OUT, GRANT: the unit is
 					   the first of a round its dispatch
 					   starts */
-	uint32_t		fuel;	/* the quantum; GRANT: needed */
 };
 
 /*
@@ -269,7 +270,7 @@ typedef enum smlm_sched_decision_kind {
 } smlm_sched_decision_kind_t;
 
 /* Why a turn ended. */
-typedef enum smlm_sched_cause {
+typedef enum smlm_sched_cause : uint8_t {
 	SMLM_SCHED_CAUSE_CREDIT = 1,	/* the next unit costs more than the credit */
 	SMLM_SCHED_CAUSE_YIELD,		/* its worker yielded */
 	SMLM_SCHED_CAUSE_NO_WORKER,	/* its owner has no ready worker left */

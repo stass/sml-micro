@@ -2195,6 +2195,9 @@ each test's comment names its seed).
   `SMLM_ERR_UNSUPPORTED` or stay undefined; `scheduler.h`, `sched.c` (header not `sched.h`:
   `src/` is on hosts' include paths, where glibc's `<spawn.h>` would read it for
   the system's) = M2.2a/M2.3
+  trap: cycles of a scheduler change on the nRF54L15: bytes put before all
+  code keep scheduler + interpreter at one distance, + that distance alone
+  moves a turn's end by 400 cycles; also move `sched.c`'s code alone;
   scheduler: static pure `decide(s, left, polled, mandatory)` -> `plan_t` =
   everything up to the next answer or observation or the end of a turn (END,
   alone; else [PASS] [POLL] then ASK, IDLE, GRANT or [ROUND] [DISPATCH]
