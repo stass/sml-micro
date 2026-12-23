@@ -129,8 +129,9 @@ module BenchRun
       Program.new(name: name, stem: name, constant: 'innerIterations', awfy: name.capitalize, bg: nil,
                   c_result: C_VALUE)
     end,
-    *%w[tak base64 boyer charger control-loop crc32 crypto deltablue ethernet-udp fannkuch frame-decoder havlak knuth-bendix
-        life mandelbrot md5 mpuz navier-stokes psdes-random sha1 sha256 sieve splay stream-sieve twenty-four ui].map do |name|
+    *%w[tak aes base64 boyer charger control-loop crc32 crypto deltablue dft ethernet-udp fannkuch fft frame-decoder
+        gaussian-blur havlak knuth-bendix life mandelbrot math-cordic md5 mpuz navier-stokes oscillator psdes-random
+        sha1 sha256 sieve splay stream-sieve twenty-four ui].map do |name|
       Program.new(name: name, stem: name.tr('-', '_'), constant: 'iterations', awfy: nil, bg: nil, c_result: C_VALUE)
     end,
     Program.new(name: 'binary-trees', stem: 'binary_trees', constant: 'n', awfy: nil, bg: 'binarytrees',

@@ -343,12 +343,12 @@ algorithm and shares only its subject.
 | sha256 | Ours, from FIPS 180-4 [P10] | BSD-2-Clause | 32-bit word operations, a record of 8 words made anew at each step | ported | Written with the SMLMicro program |
 | crc32 | Ours, IEEE 802.3's polynomial by a table | BSD-2-Clause | Bytes, a table of words; tier 5's CRC-32 measures forms and sizes, this is a member of the set | ported | Written with the SMLMicro program |
 | base64 | Ours, from RFC 4648 [P10] | BSD-2-Clause | A bit pattern over bytes, small tables, a refusal as `option` | ported | Written with the SMLMicro program |
-| aes | Ours, from FIPS 197 [P10] | BSD-2-Clause | 32-bit word operations over tables of words, a key expanded for each direction | ready | Written with the SMLMicro program |
-| math-cordic | SunSpider `math-cordic.js` [P8] (Rich Moore) | BSD-2-Clause | Doubles cut to integers, shifted and widened again | ready | Written from `math-cordic.js` |
-| dft | Ours, the definition of the transform | BSD-2-Clause | Doubles in arrays, tables of the sine and cosine | ready | Written with the SMLMicro program |
-| fft | Ours, the radix-2 transform of Cooley and Tukey | BSD-2-Clause | Two arrays of doubles changed in place, tables read with a stride | ready | Written with the SMLMicro program |
-| gaussian-blur | Ours, the definition of the convolution | BSD-2-Clause | Bytes to doubles and back, a window of two dimensions | ready | Written with the SMLMicro program |
-| oscillator | Ours, a table of one wave read by a phase | BSD-2-Clause | Doubles cut to an index, a table read between its entries | ready | Written with the SMLMicro program |
+| aes | Ours, from FIPS 197 [P10] | BSD-2-Clause | 32-bit word operations over tables of words, a key expanded for each direction | ported | Written with the SMLMicro program |
+| math-cordic | SunSpider `math-cordic.js` [P8] (Rich Moore) | BSD-2-Clause | Doubles cut to integers, shifted and widened again | ported | Written from `math-cordic.js` |
+| dft | Ours, the definition of the transform | BSD-2-Clause | Doubles in arrays, tables of the sine and cosine | ported | Written with the SMLMicro program |
+| fft | Ours, the radix-2 transform of Cooley and Tukey | BSD-2-Clause | Two arrays of doubles changed in place, tables read with a stride | ported | Written with the SMLMicro program |
+| gaussian-blur | Ours, the definition of the convolution | BSD-2-Clause | Bytes to doubles and back, a window of two dimensions | ported | Written with the SMLMicro program |
+| oscillator | Ours, a table of one wave read by a phase | BSD-2-Clause | Doubles cut to an index, a table read between its entries | ported | Written with the SMLMicro program |
 | dot-product | Ours | BSD-2-Clause | 16-bit fixed-point numbers, a sum in 64 bits | ready | Written with the SMLMicro program |
 | fir | Ours, the definition of the filter | BSD-2-Clause | 16-bit fixed-point numbers, a sum in 64 bits, a line of samples moved along | ready | Written with the SMLMicro program |
 | nsieve-bits | Ours, after the subject of SunSpider's `bitops-nsieve-bits.js` | BSD-2-Clause | Single bits of an array of words | ready | Written with the SMLMicro program |
