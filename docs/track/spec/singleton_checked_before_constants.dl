@@ -11,4 +11,5 @@ item(id: :singleton_checked_before_constants, title: "A codec table's singletons
     line of rule_part and one sentence of design 10. To settle with the rules of the section's
     admission (plan M8.5c).
     """).
+  closed(as: :done, note: "rule_part and design 10 rank the schemas after the constants.").
 }

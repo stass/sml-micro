@@ -1002,9 +1002,24 @@ class TestImage < Minitest::Test
   def test_parts
     m = db.check!
     assert_equal [%i[container header], %i[stated_figures header], %i[code_form body], %i[shapes body],
-                  %i[schemas body], %i[constants body], %i[functions body], %i[root_maps body],
+                  %i[constants body], %i[schemas body], %i[functions body], %i[root_maps body],
                   %i[classes body], %i[derived_figures body]],
                  m.rows(:rule_part).sort_by(&:rank).map { [_1.name, _1.phase] }
+  end
+
+  # Every constraint of spec/codec on a table is a schema rule or one that the
+  # layout keeps by itself, and no rule from end_action_differs on is another's.
+  # An app-local image has no canonical form, so schema_wire_differs stands with
+  # the form's own section.
+  def test_schema_rules_are_the_codecs
+    text = File.read(File.join(__dir__, "..", "codec", "codec.dl"))
+    parts = text.split(/^# -{16,} (.*)$/).drop(1).each_slice(2).to_h
+    tables = ["table rules", "slot rules", "null rules", "ownership rules", "figures"]
+    stated = parts.fetch_values(*tables).join.scan(/^forbid (\w+)/).flatten.uniq.map(&:to_sym)
+    m = db.check!
+    rules = m.rows(:schema_rule).sort_by(&:rank).map(&:name)
+    held = m.rows(:layout_holds).map(&:rule)
+    assert_equal stated.sort, (rules.drop(rules.index(:end_action_differs)) + held).sort
   end
 
   # A header part after a body part.
@@ -1018,12 +1033,12 @@ class TestImage < Minitest::Test
   # The quota rules on derived figures tried before the schemas derive them.
   def test_derived_figure_read_before_derived
     patch = lambda { |t|
-      t.sub("phase: :body,   rank: 5)", "phase: :body,   rank: 11)")
-       .sub("phase: :body,   rank: 10)", "phase: :body,   rank: 5)")
+      t.sub("phase: :body,   rank: 6)", "phase: :body,   rank: 11)")
+       .sub("phase: :body,   rank: 10)", "phase: :body,   rank: 6)")
        .sub("phase: :body,   rank: 11)", "phase: :body,   rank: 10)")
     }
     assert_findings [[:violation, :derived_figure_read_before_derived,
-                      { p: :derived_figures, r: 5, q: :schemas, s: 10 }]], patch: patch
+                      { p: :derived_figures, r: 6, q: :schemas, s: 10 }]], patch: patch
   end
 
   # 42 bits of milliseconds stay below 2^62 ticks at 10^9 ticks a second; 43

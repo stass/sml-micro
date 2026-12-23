@@ -253,7 +253,7 @@ constant(name: :max_frame_slots, value: shl(1, n)) if
 # of a process class (part 8). The relation
 # and the places of the entry rules are in entry.dl.
 place(name: :section). place(name: :function). place(name: :shape). place(name: :constant).
-place(name: :map). place(name: :class).
+place(name: :map). place(name: :class). place(name: :descriptor). place(name: :table_word).
 
 # 10: the three rules on the form of the code section and the function
 # table, tried in the order of `rank` before any function is admitted
@@ -1018,7 +1018,9 @@ entry_accepted(entry: e) if catalog_entry(id: e), not entry_breach(entry: e).
 # every figure the image states, each in its range; then the body. A load
 # runs policy and capacity between the two (spec/budget). `rule_part` is that
 # order; each part's rules are tried by their own rank, in the relation
-# named in the comment.
+# named in the comment. The schemas come after the shapes and the constants,
+# since a table names both and neither names a descriptor, and before the
+# functions, whose message steps name descriptors.
 relation rule_phase(name: symbol, rank: 1..2) lone per name, lone per rank.
 rule_phase(name: :header, rank: 1).
 rule_phase(name: :body,   rank: 2).
@@ -1028,8 +1030,8 @@ rule_part(name: :container,       phase: :header, rank: 1).  # the header, the d
 rule_part(name: :stated_figures,  phase: :header, rank: 2).  # quota_rule, then figure_rule: each figure the image states, in its range
 rule_part(name: :code_form,       phase: :body,   rank: 3).  # form_rule
 rule_part(name: :shapes,          phase: :body,   rank: 4).  # shape_rule
-rule_part(name: :schemas,         phase: :body,   rank: 5).  # the message schemas
-rule_part(name: :constants,       phase: :body,   rank: 6).  # constant_rule, those admission runs
+rule_part(name: :constants,       phase: :body,   rank: 5).  # constant_rule, those admission runs
+rule_part(name: :schemas,         phase: :body,   rank: 6).  # schema_rule
 rule_part(name: :functions,       phase: :body,   rank: 7).  # spec/isa's reasons, function by function
 rule_part(name: :root_maps,       phase: :body,   rank: 8).  # root_map_rule
 rule_part(name: :classes,         phase: :body,   rank: 9).  # spec/isa's class_rule, class by class
@@ -1423,3 +1425,54 @@ forbid operand_cannot_hold_constant if
   word_field(name: :operand, width: w), shl(1, w) * z < shl(1, r).
 # Every number a mailbox or a route may state is a descriptor's (part 9).
 constant(name: :max_descriptors, value: shl(1, 8 * s)) if scalar(type: :u16, size: s).
+
+# The rules on the section. A reader makes one forward pass, over the records
+# in order and the words of each table in order, and refuses with the first
+# rule it finds broken; where one word breaks several, it names any of them. An
+# alternative is judged where its run is or would be, after the runs before it,
+# and a descriptor's figures once its last word has passed.
+#
+# The rules from end_action_differs on are the constraints of spec/codec of the
+# same names, judged on the descriptor's table under the app's message limit;
+# the ones before them are the layout's own.
+relation schema_rule(name: symbol, rank: 1..30, place: place) lone per name, lone per rank.
+schema_rule(name: :schema_section_size,       rank: 1,  place: :section).    # part of a word, or of the head
+schema_rule(name: :descriptor_count_differs,  rank: 2,  place: :section).    # no descriptor, more than max_descriptors, or records past the section
+schema_rule(name: :table_misplaced,           rank: 3,  place: :descriptor). # a table that starts elsewhere than where the one before it ends, or past the section
+schema_rule(name: :table_cut_short,           rank: 4,  place: :table_word). # a table that ends inside an entry
+schema_rule(name: :schema_word_malformed,     rank: 5,  place: :table_word). # an id of no kind, or a bit that is not zero and that the word does not use
+schema_rule(name: :schema_word_misplaced,     rank: 6,  place: :table_word). # an object no entry opens, another word in its place, an end mark in the root run
+schema_rule(name: :run_misplaced,             rank: 7,  place: :table_word). # an index other than the one the pass has reached
+schema_rule(name: :end_action_differs,        rank: 8,  place: :table_word).
+schema_rule(name: :entry_type_unknown,        rank: 9,  place: :table_word).
+schema_rule(name: :table_too_large,           rank: 10, place: :table_word).
+schema_rule(name: :table_too_deep,            rank: 11, place: :table_word).
+schema_rule(name: :datatype_without_constructor, rank: 12, place: :table_word).
+schema_rule(name: :entry_reads_nothing,       rank: 13, place: :table_word).
+schema_rule(name: :empty_run,                 rank: 14, place: :table_word).
+schema_rule(name: :table_too_wide,            rank: 15, place: :table_word).
+schema_rule(name: :alternative_unwritten,     rank: 16, place: :table_word).
+schema_rule(name: :nullable_ctors_differ,     rank: 17, place: :table_word).
+schema_rule(name: :null_constructor_differs,  rank: 18, place: :table_word).
+schema_rule(name: :singleton_differs,         rank: 19, place: :table_word).
+schema_rule(name: :nullable_payload_nullable, rank: 20, place: :table_word).
+schema_rule(name: :vector_shape_differs,      rank: 21, place: :table_word).
+schema_rule(name: :element_holds_object,      rank: 22, place: :table_word).
+schema_rule(name: :shape_differs,             rank: 23, place: :table_word).
+schema_rule(name: :slot_kind_differs,         rank: 24, place: :table_word).
+schema_rule(name: :alternative_slots_differ,  rank: 25, place: :table_word).
+schema_rule(name: :too_many_slots,            rank: 26, place: :table_word).
+schema_rule(name: :too_many_objects,          rank: 27, place: :descriptor).
+schema_rule(name: :too_many_words,            rank: 28, place: :descriptor).
+schema_rule(name: :no_value_within_limit,     rank: 29, place: :descriptor).
+schema_rule(name: :figure_differs,            rank: 30, place: :descriptor).
+
+# The other constraints of spec/codec on a table, which no section can break: a
+# table has its runs, their order and their ends from its layout, so what each
+# forbids has no words. test_image.rb holds the two lists to spec/codec.
+relation layout_holds(rule: symbol).
+layout_holds(rule: :datatype_entry_differs). layout_holds(rule: :run_unreached).
+layout_holds(rule: :entry_gap).              layout_holds(rule: :alternative_out_of_range).
+layout_holds(rule: :alternative_missing).    layout_holds(rule: :constructor_unknown).
+layout_holds(rule: :end_mark_differs).       layout_holds(rule: :root_run_reused).
+layout_holds(rule: :vector_element_differs).
