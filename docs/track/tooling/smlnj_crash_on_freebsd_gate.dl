@@ -1,0 +1,11 @@
+item(id: :smlnj_crash_on_freebsd_gate, title: "SML/NJ crashes in its collector on the FreeBSD gate host, so check-smlnj fails there", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    On the FreeBSD gate host, check-smlnj at commit 4b48974f ends with "SML/NJ was ended by signal
+    -10" (SIGSEGV): once in the gate and in all six reruns, after 401 to 425 s each. The core's
+    stack is GC, PushString, BuildLiterals, RunML in SML/NJ's own runtime (the locally patched
+    2026.3), with a core of 3.3 GB. The gate at commit 03eb8f24 passed there with 6,009 cases of
+    227 bindings. Until this is settled no Basis case is compared with SML/NJ on FreeBSD.
+    """).
+  idea(name: :input_in_parts, claim: "The crash depends on the size of one compilation unit's literals: the same cases given to SML/NJ in several smaller files pass on the FreeBSD gate host; settled by halving the input until it passes", verdict: :untested, evidence: "").
+}
