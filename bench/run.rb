@@ -118,9 +118,13 @@ module BenchRun
   # and .sml files, the SMLMicro constant that holds the count, AWFY's name
   # for it where AWFY has a Lua and a JavaScript port (nil where it has
   # none), the Benchmarks Game's name for it where BG_PAGES has its pages
-  # (nil where it has none; also the Erlang program's module), and the last
-  # line the C version prints, with the value in its one group.
-  Program = Data.define(:name, :stem, :constant, :awfy, :bg, :c_result)
+  # (nil where it has none; also the Erlang program's module), the last
+  # line the C version prints, with the value in its one group, and the
+  # directory under bench/ of the library whose .sml file stands ahead of the
+  # program's (nil where it has none; the C version includes its header).
+  Program = Data.define(:name, :stem, :constant, :awfy, :bg, :c_result, :library) do
+    def initialize(library: nil, **rest) = super
+  end
 
   C_VALUE = /\A(-?\d+)\z/
 
@@ -131,9 +135,12 @@ module BenchRun
     end,
     *%w[tak aes astar base64 boyer bytecode charger control-loop crc32 crypto cube deltablue dft dot-product
         ethernet-udp fannkuch fasta fft fir frame-decoder gaussian-blur hash-table havlak json knuth-bendix life
-        mandelbrot math-cordic md5 mpuz navier-stokes nsieve-bits number-text oscillator partial-sums
+        mandelbrot math-cordic md5 minireact mpuz navier-stokes nsieve-bits number-text oscillator partial-sums
         psdes-random recursive sensor-filter sha1 sha256 sieve splay stream-sieve text-build twenty-four ui].map do |name|
       Program.new(name: name, stem: name.tr('-', '_'), constant: 'iterations', awfy: nil, bg: nil, c_result: C_VALUE)
+    end,
+    *%w[feed grid rows todo].map do |name|
+      Program.new(name: name, stem: name, constant: 'iterations', awfy: nil, bg: nil, c_result: C_VALUE, library: 'components')
     end,
     Program.new(name: 'binary-trees', stem: 'binary_trees', constant: 'n', awfy: nil, bg: 'binarytrees',
                 c_result: /\Asum of checks: (-?\d+)\z/)
@@ -639,15 +646,17 @@ module BenchRun
   # The directory of the benchmark's sources.
   def source_dir(bench) = File.join(REPO, 'bench', bench.name)
 
-  # A copy of the SMLMicro program in source_dir with count in place of the
-  # count constant; raises unless that constant is defined exactly once.
+  # The SMLMicro program in source_dir, after its library if it has one, with
+  # count in place of the count constant; raises unless that constant is
+  # defined exactly once.
   def counted_source(bench, count, source_dir = source_dir(bench))
     source = File.read(File.join(source_dir, "#{bench.stem}.sml"))
     definition = /^val #{bench.constant} = \d+$/
     matches = source.scan(definition).size
     raise Error, "#{bench.name}: #{matches} definitions of #{bench.constant}, expected one" unless matches == 1
 
-    source.sub(definition, "val #{bench.constant} = #{count}")
+    library = bench.library ? File.read(File.join(REPO, 'bench', bench.library, "#{bench.library}.sml")) : ''
+    library + source.sub(definition, "val #{bench.constant} = #{count}")
   end
 
   # Builds one benchmark's artifacts in dir from the sources in source_dir

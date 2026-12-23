@@ -12,9 +12,16 @@ repository, never here.
 One directory per benchmark, named as in the tables below in lower case. It
 holds the SMLMicro program, the C version and an `ORIGIN.md` that names the
 source program, its pinned revision, the SHA-256 of what was read, its
-license and what the port changed. A port keeps the copyright notice of the
-program it is derived from. The protocol workloads of tier 5 that have no
-outside source have no `ORIGIN.md`.
+license and what the port changed. `components/` holds no benchmark but the
+library of the component interfaces (tier 8): each of those programs is one
+source file, ahead of which the harness puts `components.sml`, and its C
+version includes `components.h`. To build one by hand, put the two files
+together:
+
+    cat bench/components/components.sml bench/rows/rows.sml > rows.sml
+
+A port keeps the copyright notice of the program it is derived from. The
+protocol workloads of tier 5 that have no outside source have no `ORIGIN.md`.
 
 The section "Sizes and check value" of a ported benchmark's `ORIGIN.md`
 opens with the one line the host timing harness `bench/run.rb` reads for
@@ -124,24 +131,26 @@ among themselves and move no program already in the table: one commit adds
 their names, families and kinds, and the next draws them with that commit's
 hash as the seed.
 
-Two sets of new families came this way, those of tier 6 and those of tier
-7. Each family was drawn once, with its own set's seed:
+Three sets of new families came this way, those of tiers 6, 7 and 8. Each
+family was drawn once, with its own set's seed:
 
 | Set | Seed | Held-out | Tuning |
 |---|---|---|---|
 | Tier 6 | `d45497ce5c9f8bb7bf0775277543b9233357ad97` | dot-product+fir base64 dft+fft gaussian-blur | aes math-cordic oscillator |
 | Tier 7 | `72272ec9b703392d605cda5f5f4ed565b8e66572` | hash-table bytecode number-text text-build cube | astar sensor-filter fasta partial-sums |
+| Tier 8 | `a20834f1557576b9d0fb5458317c9984a8c02f78` | minireact | feed+grid+rows+todo |
 
 A seed is the hash that the commit naming the set's families had when they
 were drawn: "Bench: new families of kernels listed, before their draw" for tier
-6, and "Benchmark set: families of common kinds of work, named before their
-draw" for tier 7. A rebase gives a commit another hash and leaves its seed as
-it is here. Within a kind, the families of one set are drawn among themselves,
-and the first half, rounded up, is held out.
+6, "Benchmark set: families of common kinds of work, named before their draw"
+for tier 7, and "Bench: two families of component interfaces listed, before
+their draw" for tier 8. A rebase gives a commit another hash and leaves its
+seed as it is here. Within a kind, the families of one set are drawn among
+themselves, and the first half, rounded up, is held out.
 
-Both draws were first read by a count of a third of the kind in place of the
-half, which in tier 7's the naming commit had also written into this rule.
-That put `base64`, `gaussian-blur`, `dft+fft`, `cube` and `number-text` among
+The draws of tiers 6 and 7 were first read by a count of a third of the kind in
+place of the half, which in tier 7's the naming commit had also written into this
+rule. That put `base64`, `gaussian-blur`, `dft+fft`, `cube` and `number-text` among
 the tuning programs until it was put right. By then only step counts and
 other totals of their whole runs, times among them, had been read, never where
 the steps go or the emitted code.
@@ -157,12 +166,10 @@ held out. `resource-server` was added to give the kind a tuning family, so it
 is tuning and outside the draw. It is a server with several clients, since
 a pipeline of processes would be a near copy of the held-out `cml-sieve`.
 
-The component interfaces, `minireact` and `feed+grid+rows+todo`, came the same
-way, with the seed `a20834f1557576b9d0fb5458317c9984a8c02f78`: one of the two
-families is held out. Their programs had been written and sized by their step
-counts when they were drawn. `feed`, `grid`, `rows` and `todo` are one family
-since they share the library that compares their trees of elements;
-`minireact` has another source and walks a tree of fibers.
+The programs of tier 8 had been written and sized by their step counts when
+they were drawn. `feed`, `grid`, `rows` and `todo` are one family since they
+share the library that compares their trees of elements; `minireact` has
+another source and walks a tree of fibers.
 
 The workloads of the protocol table in tier 5 are in neither group. They
 are measurements that vary one parameter and record fetches, copies and
@@ -193,6 +200,11 @@ the value of a program ported in between.
 | zlib `puff` [P7] | `madler/zlib` tag v1.3.1, `contrib/puff` version 2.3 | zlib |
 | SunSpider 1.0.2 [P8] | `WebKit/WebKit` commit `d55388c0286407afebf578ba9f6e320e1056fba0`, `PerformanceTests/SunSpider/tests/sunspider-1.0.2` | Per file: BSD-3-Clause for `crypto-sha1.js`, BSD-2-Clause for `math-cordic.js`, none stated for `bitops-nsieve-bits.js`. BSD-3-Clause, the Benchmarks Game's [P5], for `string-fasta.js`, which its site publishes; the same, as that site's license names the Computer Language Shootout, for `controlflow-recursive.js` and `math-partial-sums.js`, which the site no longer lists (tracker `shootout_program_licenses`) |
 | Kraken 1.1 [P9] | `mozilla/krakenbenchmark.mozilla.org` commit `0112a237e0f3f87a465fd2d04ac9674c27595d76`, `tests/kraken-1.1` | None stated for its audio, blur, AES and `ai-astar` files, LGPL-3.0 or later for its beat detector, so nothing is ported from them |
+| Hermes benchmarks [P11] | `facebook/hermes` commit `d660d29e6a5cf6b861ccdae196684a9a4dea98af` (branch `static_h`), `benchmarks/MiniReact` | MIT |
+| js-framework-benchmark [P13] | `krausest/js-framework-benchmark` commit `b1b9f732a174c03f5bc9ecc8b1aeec89ff04b144` | Apache-2.0 |
+
+Two more are read as descriptions and no code is taken from them: React's
+reconciler [P12] and TodoMVC's specification [P14].
 
 The bracketed names are the references of design appendix C, which records
 the SHA-256 of what was read. Every fact in this file was read at those
@@ -393,6 +405,27 @@ computation; these combine several operations of the language and its Basis.
 | sensor-filter | Ours | BSD-2-Clause | Running median and moving average over integer samples | ported | Written with the SMLMicro program |
 | bytecode | Ours | BSD-2-Clause | A loop that dispatches on the instructions of a small stack machine in an array | ported | Written with the SMLMicro program |
 
+## Tier 8: component interfaces
+
+A view is a tree of elements that a program makes afresh at each change of its
+state. The tree is compared with the last one, and what differs is changed in
+what is shown, a document for all but `minireact`. No other tier compares trees
+or finds children by key.
+
+| Benchmark | Source | License | Needs | Status | C version |
+|---|---|---|---|---|---|
+| minireact | Hermes `MiniReact.js` and its form `App.js` [P11] | MIT | Datatypes for elements, components and hosts; mutable fibers linked three ways; hooks whose setters are closures; keyed children; text built from many parts | ported | Written from the JavaScript, with fibers changed in place |
+| rows | Written after the operations and the page of js-framework-benchmark [P13], with React's algorithm for keyed children [P12] | Apache-2.0 for the page, BSD-2-Clause | Keyed rows created, moved and removed; a hash table of children; parts that are skipped by comparing their properties | ported | Written with the SMLMicro program |
+| todo | Ours, after TodoMVC's specification [P14] | BSD-2-Clause | A state of nested records and lists rebuilt at each event, handlers that hold closures, text trimmed and compared | ported | Written with the SMLMicro program |
+| feed | Ours | BSD-2-Clause | A datatype of posts that holds posts, components in components, a window that moves over a vector | ported | Written with the SMLMicro program |
+| grid | Ours | BSD-2-Clause | Many comparisons for each change: 140 cells, of which one to three change | ported | Written with the SMLMicro program |
+
+The four that share the library count the elements they compare, the nodes they
+insert, move and remove and the texts they change. `minireact` has no document
+and writes its tree as text; it counts the components it renders, the fibers it
+makes and keeps, the texts it changes and the updates it runs. The counts are
+part of the check values.
+
 ## Porting rules
 
 Design section 16 gives the rules; these are the mappings that recur:
@@ -448,5 +481,10 @@ None of them is a request for new language work.
   and ui's labels are vectors and lists, written without `String`.
 - No reading of a real number from text: number-text has its own reader.
 - No square root: nbody, spectral-norm, CD and RayTrace wait for it.
+- No identity of values: a component that skips an unchanged part compares its
+  properties by value, or by a number that counts the changes, where React
+  compares references.
+- No update of one field of a record: the component interfaces write every
+  field again for each event.
 - No mutable global state: AWFY's shared constants become top-level
   constants or are passed along.

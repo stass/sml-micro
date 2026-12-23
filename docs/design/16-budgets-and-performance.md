@@ -105,7 +105,7 @@ The set has eight tiers, each for what the others do not measure:
 5. **SMLMicro workloads**: the protocol table's workloads, processes and messages, and wire formats, which no outside suite measures.
 6. **Kernels**: small programs that each spend their time in one well-known computation, a digest, a cipher, a text form, a filter, a transform or an image, so that a gain or a loss can be traced to one kind of work.
 7. **Common kinds of work**: small programs for work that programs do often and the other tiers leave out, such as tables with keys, building and reading text, search, small interpreters and running filters.
-8. **Component interfaces**: programs whose view is a tree of elements that is made afresh at each change of the state, compared with the last one and applied to a document as the least changes. A small renderer from an engine's benchmark suite, and a keyed table, a list of things to do, a scrolled feed and a grid of our own, written from public descriptions. Tier 4's user interface draws pixels and compares no trees.
+8. **Component interfaces**: programs whose view is a tree of elements that is made afresh at each change of the state, and compared with the last one, so that only what differs is changed in what is shown. A small renderer from an engine's benchmark suite, a keyed table after a suite for browser frameworks, a list of things to do after a public specification, and a scrolled feed and a grid of our own. Tier 4's user interface draws pixels and compares no trees.
 
 A member waits for the language feature it needs: floating point, bit syntax, or processes. It is never replaced by a variant that avoids the feature. Every floating-point member of the set is double precision.
 

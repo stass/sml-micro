@@ -1,0 +1,13 @@
+item(id: :skip_by_identity, title: "A component that skips an unchanged part compares its whole value", severity: :low) {
+  body(text: """
+    A renderer of components skips a part whose properties did not change. React compares
+    references. SMLMicro has no comparison of references, by design, so a program compares
+    values: bench/grid compares each row's 14 levels for each step, bench/rows each row's
+    label, and bench/feed keeps a number of changes in each post, which every function that
+    changes a post must raise by hand; one that forgets leaves an old view on the screen
+    with no diagnostic.
+    """).
+  idea(name: :identity_test_that_may_miss,
+       claim: "A function that is true only for one and the same object, and may be false for equal ones, lets a skip be decided in one step without promising identity. It must give the same answer on the evaluator and the runtime, whatever the optimizer shares or copies, or it breaks the comparison between them. Settled by finding a rule that both can keep, and by the steps of bench/grid and bench/rows with it.",
+       verdict: :untested, evidence: "").
+}

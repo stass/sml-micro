@@ -1,0 +1,10 @@
+item(id: :basis_bool_to_string, title: "Bool.toString and Bool.fromString are left out of the Basis", severity: :low) {
+  body(text: """
+    SML's Bool structure has `toString` and `fromString`. basis/bool.sml leaves both out and
+    gives as the reason that the Basis has no `String`, which it has now. Found while
+    writing the benchmark minireact, which writes a checked property as text: `Bool.toString
+    true` is refused as a name that is not bound, and the program writes `if checked then
+    "true" else "false"`. Fix: both functions in basis/bool.sml, its comment corrected,
+    with a Basis types test, a value test and SML/NJ as the oracle.
+    """).
+}

@@ -1,0 +1,13 @@
+item(id: :record_update_expression, title: "No expression makes a record from another with a few fields changed", severity: :low) {
+  body(text: """
+    SML '97 has no such expression, so each change of a state writes every field again. The
+    component interfaces of the benchmark set keep a state in a record and change one or two
+    of its fields for each event: bench/todo/todo.sml writes its state of four fields in four
+    places and a todo of three fields in three, and bench/feed/feed.sml a post of seven
+    fields twice, each time to change one or two. A field added to such a record is an edit
+    at each of these places, though a forgotten one is refused. OCaml writes `{state with
+    filter = f}`; Successor ML has a form with `...`. It is new surface, so whether to add
+    it, and in which form, is the owner's decision; `with` is a reserved word that no
+    expression uses but `parse`.
+    """).
+}

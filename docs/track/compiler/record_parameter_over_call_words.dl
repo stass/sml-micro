@@ -1,0 +1,23 @@
+item(id: :record_parameter_over_call_words, title: "A record of many fields beside other parameters is over the words of a call", severity: :low) {
+  body(text: """
+    A record parameter is passed as its fields, so a function that takes a record of eight
+    fields and five more words is refused, however few of the fields it reads, and so is
+    every function that hands the record on. Adding a field to a record can refuse a
+    function far from it. The diagnostic says what to do (`pass some of them in a
+    datatype`). Found while writing the library of the component interfaces
+    (bench/components): its counts were a record of eight refs, the natural form, and are an
+    array of numbers now, with constants as names. A reproduction, refused with `add takes
+    13 argument words, more than the 12 a call passes`:
+      type counts = {a : int ref, b : int ref, c : int ref, d : int ref,
+                     e : int ref, f : int ref, g : int ref, h : int ref}
+      fun add (counts : counts, w, x, y, z, limit) =
+        if w > limit then 0
+        else (#a counts := w + x + y + z; 1 + add (counts, w + 1, x, y, z, limit))
+      fun main () =
+        add ({a = ref 0, b = ref 0, c = ref 0, d = ref 0, e = ref 0, f = ref 0,
+              g = ref 0, h = ref 0}, 0, 1, 2, 3, 4)
+    """).
+  idea(name: :widest_record_as_object,
+       claim: "A function whose words are over the limit takes its widest record parameter as one heap object, after the fields that no call reads are dropped; the refusal remains only where even that is over. Settled by bench/components with its counts as a record of refs, and by @noheap still naming the object.",
+       verdict: :untested, evidence: "").
+}

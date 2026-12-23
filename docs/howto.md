@@ -3150,7 +3150,7 @@ each test's comment names its seed).
   point-in-time; cite `records:PATH@COMMIT`.
 * `bench/README.md` = the one list of the benchmark set (tiers, sources,
   pins, licenses, status, C versions); criteria + porting rules in design
-  16 "Benchmark set"; suite pins + hashes = appendix C P1-P7. Tuning vs
+  16 "Benchmark set"; suite pins + hashes = appendix C P1-P14. Tuning vs
   held-out group per program (table read by `run.rb`): never profile, trace
   or disassemble a held-out one; no speed figure of one alone.
 * `docs/track/` tracker facts; areas `gates`, `spec`, `boards`,
@@ -4497,7 +4497,11 @@ Run from repo root.
   section's rule. Size: smallest count < 2 s in the evaluator; larger
   source -> smaller port, checked once at the source's own size
   (`ORIGIN.md`), or, size kept, smaller arguments for the check only
-  (`SMALLER`, `bench/check.rb`: Tak).
+  (`SMALLER`, `bench/check.rb`: Tak). A source shared by programs = a library
+  dir (`library:` in `PROGRAMS`: `bench/components`, its `.sml` put ahead of the
+  program's by `BenchRun.counted_source`, its `.h` included by the C version):
+  a diagnostic's line counts from the library's first; by hand
+  `cat bench/components/components.sml bench/rows/rows.sml > x.sml`.
 * **Time the benchmark set on a host** (`bench/run.rb`; tuning group unless
   `--group tuning,held-out`; held-out = whole group, any
   `--metric`, means only): after the steps above plus `cmake --build $BUILD/runtime/plain --target
