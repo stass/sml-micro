@@ -9,6 +9,9 @@ type unsupported =
   | Regions
       (** a region block, which build-time evaluation does not run: a
           region exists only while the program runs *)
+  | Clock_outside_app
+      (** a reading of the clock in a program evaluated by itself, where no
+          schedule gives the clock a value *)
   | Writer_builds
       (** a build into a writer: the evaluator runs no scoped operation,
           the only maker of a writer *)
@@ -96,9 +99,26 @@ type process =
       resume : send_outcome -> process;
       abandon : unit -> unit;
     }
-  | Receives of { resume : string -> process; abandon : unit -> unit }
+  | Receives of {
+      deadline : Logical_time.ticks option;
+      resume : string option -> process;
+      abandon : unit -> unit;
+    }
       (** resumed with the bytes of the message at the head of its mailbox
-          (Message_codec) *)
+          (Message_codec), or with none where it gives up at its deadline *)
+  | Makes_instant of {
+      microseconds : Exact.t;
+      resume : Logical_time.ticks -> process;
+      abandon : unit -> unit;
+    }  (** resumed with the instant so many microseconds after the clock *)
+  | Registers of {
+      microseconds : Exact.t;
+      repeats : bool;
+      message : Value.t;
+      resume : Mailbox.token -> process;
+      abandon : unit -> unit;
+    }  (** a timer into its own mailbox *)
+  | Cancels of { token : Mailbox.token; resume : unit -> process; abandon : unit -> unit }
   | Looks_up of {
       class_name : string;
       resume : Value.address option -> process;

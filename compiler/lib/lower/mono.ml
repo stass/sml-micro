@@ -40,6 +40,7 @@
 
 type unsupported =
   | Writers
+  | Time_operation of string
   | Captured_polymorphic_value
 
 (* Mono reads every type through Types.revealed_view, which views an
@@ -655,6 +656,8 @@ let arity (binding : Typed_tree.function_binding) =
 
 let unsupported_text = function
   | Writers -> "a writer or a `Buffer.buildError` is not compiled yet"
+  | Time_operation operation ->
+      operation ^ " is not compiled yet"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
        does not stand in is not compiled yet"
@@ -1147,6 +1150,8 @@ let rec spread_counted maker assignment span ty : leaves =
   | Tuple components -> parts components
   | Record fields -> parts (field_types fields)
   | Constructed _ when Types.is_region ty -> []
+  (* Its slot and that slot's generation, in one word. *)
+  | Constructed _ when Types.is_token ty -> [ Integer U32 ]
   | Constructed _ when Types.is_output ty ->
       refuse maker (Unsupported Writers) span
   | Function { domain; range } ->
@@ -1972,9 +1977,29 @@ let note_message cx span message met =
       :: cx.state.messages
   end
 
+(* What a program calls the primitives over the clock and over registrations,
+   which nothing lowers yet. *)
+let time_operations =
+  [
+    (Primitive.Time_due, "reading the clock (`Time.deadline`, `Time.reached`)");
+    (Process_receive_by, "`Process.receiveBy`");
+    (Process_send_after, "`Process.sendAfter`");
+    (Process_send_every, "`Process.sendEvery`");
+    (Process_cancel, "`Process.cancel`");
+  ]
+
+let time_operation : Primitive.t -> string option = function
+  | Named named as primitive when Primitive_lowering.form primitive = Not_compiled ->
+      Some
+        (Option.value ~default:(Primitive.name named) (List.assoc_opt named time_operations))
+  | Named _ | Overloaded _ | Service _ -> None
+
 (* A use of a primitive, applied or as a value: a message operation is noted
    with the type it sends. *)
 let walk_operation cx (exp : Typed_tree.exp) primitive =
+  Option.iter
+    (fun operation -> refuse (maker cx) (Unsupported (Time_operation operation)) exp.span)
+    (time_operation primitive);
   Option.iter
     (fun message -> note_message cx exp.span message Operation)
     (Primitive.message_type primitive exp.ty)

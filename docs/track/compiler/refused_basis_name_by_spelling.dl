@@ -26,5 +26,11 @@ item(id: :refused_basis_name_by_spelling, title: "The refused Basis names (`from
     Vector.maxLen is a fourth: `open Vector; maxLen`, `structure V = Vector; V.maxLen` and
     `Array.maxLen` get the generic unbound-name diagnostic, and a program's own structure
     named Vector without maxLen gets the Basis's message.
+
+    `Time.now` is a fifth (Infer), and SML's operators on times (`Time.+`, `Time.<`) a sixth, keyed
+    on the qualifier `Time` where the lexer refuses every qualified operator (Parse.time_replacement):
+    a program's own structure Time gets their advice too. The same gap the other way: `=` on two
+    instants or durations gets the advice for an abstract type of the program's own ("specify it
+    with `eqtype`"), where `Time.compare` is what to write.
     """).
 }

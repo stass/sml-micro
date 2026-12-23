@@ -249,7 +249,7 @@ let fail (problem : problem) : outcome = Problem problem
    the tree is built here, so none ends in an operator. *)
 let qualified ~identifier path name =
   match Infix.of_spelling name with
-  | Some operator -> fail (Qualified_operator operator)
+  | Some operator -> fail (Qualified_operator { qualifiers = qualifiers_of path; operator })
   | None -> emit (identifier (long_name path name))
 
 (* [give_back lexbuf ~kept token] ends the lexeme a rule matched after

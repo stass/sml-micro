@@ -12,6 +12,7 @@ type refused =
   | On_bit_string
   | On_mailbox
   | On_service
+  | On_token
   | On_function
   | On_tuple
   | On_record
@@ -37,6 +38,7 @@ let builtin_refusal : Types.builtin -> refused = function
 let refusal operand =
   match Types.view operand with
   | Constructed { tycon = Builtin builtin; _ } -> builtin_refusal builtin
+  | Constructed _ when Types.is_token operand -> On_token
   | Constructed { tycon = Datatype datatype; _ } ->
       if Types.nullary_enum datatype then admitted_here () else On_datatype
   | Constructed { tycon = Abstract _; _ } ->

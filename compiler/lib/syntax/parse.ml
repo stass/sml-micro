@@ -345,6 +345,26 @@ let qualified_operator_replacement operator =
         name
         written
 
+(* What replaces an operator of SML's [Time], whose one type is a duration and
+   an instant alike.  The plain operator would be wrong advice: neither
+   [Time.duration] nor [Time.instant] has arithmetic or an order of its own. *)
+let time_replacement qualifiers (operator : Infix.t) =
+  match operator with
+  | _ when not (List.equal String.equal qualifiers [ "Time" ]) -> None
+  | Plus ->
+      Some
+        "`Time` adds no times; write `Time.deadline (Time.fromSeconds 5)` for the instant five \
+         seconds from now"
+  | Minus ->
+      Some
+        "`Time` does not give the time between two instants; `Time.compare` orders them, and \
+         `Process.sendEvery` does something at every period"
+  | Less | Greater | Less_equal | Greater_equal | Equal | Not_equal ->
+      Some
+        "write `Time.compare (a, b)`, which orders two instants, or `Time.reached t`, which \
+         asks whether the instant `t` has come"
+  | Times | Divide | Div | Mod | Concat | Cons | Append | Assign | Compose | Before -> None
+
 let lexical_text : Lexer.problem -> string = function
   | Unexpected_character -> "a character that starts no token"
   | Unterminated_comment -> "a comment that is not closed"
@@ -368,9 +388,11 @@ let lexical_text : Lexer.problem -> string = function
         (Annotation.spelling annotation)
   | Integer_too_large ->
       "an integer literal above 2^64 - 1, the largest of any integer type"
-  | Qualified_operator operator ->
+  | Qualified_operator { qualifiers; operator } ->
       "SMLMicro 0.1 has no qualified operator names: "
-      ^ qualified_operator_replacement operator
+      ^ Option.value
+          ~default:(qualified_operator_replacement operator)
+          (time_replacement qualifiers operator)
   | Refused construct -> refused_text construct
   | Unsupported construct -> unsupported_text construct
 

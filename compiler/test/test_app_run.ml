@@ -1,7 +1,7 @@
 (* The processes of an app as the evaluator runs them (App_run): what each act
    carries, what a schedule decides, and how a recorded run compares. *)
 
-let class_ ?(start = 1) name : Manifest.process_class =
+let class_ ?(start = 1) ?(registrations = 0) name : Manifest.process_class =
   {
     name;
     entry = { qualifiers = []; name };
@@ -10,14 +10,14 @@ let class_ ?(start = 1) name : Manifest.process_class =
     memory = Normal;
     stack_bytes = 1024;
     heap_space_bytes = 1024;
-    scratch_bytes = 0; mailbox_bytes = None; registrations = 0; restart = None;
+    scratch_bytes = 0; mailbox_bytes = None; registrations; restart = None;
   }
 
 let app ?(limit = 64) ?(step_bound = Eval.step_bound) classes text =
   App_fixture.app ~step_bound { max_message_bytes = limit; classes } text
 
 let slot slot : Value.address = { slot; generation = 0 }
-let turn ?(supplied = App_run.Nothing) n : App_run.choice = { process = slot n; supplied }
+let turn ?(supplied = App_run.Nothing) n : App_run.choice = Turn { process = slot n; supplied }
 let turns = List.map (fun n -> turn n)
 
 let slots_text addresses =
@@ -26,14 +26,21 @@ let slots_text addresses =
 let ending_text : App_run.ending -> string = function
   | Quiet { waiting = [] } -> "quiet"
   | Quiet { waiting } -> "quiet, waiting: " ^ slots_text waiting
-  | Schedule_ended { ready } -> "ready: " ^ slots_text ready
+  | Sleeps { waiting; wake } -> Printf.sprintf "until %d, waiting: %s" wake (slots_text waiting)
+  | Schedule_ended { ready; due = [] } -> "ready: " ^ slots_text ready
+  | Schedule_ended { ready; due } ->
+      Printf.sprintf "ready: %s; due: %s" (slots_text ready)
+        (String.concat ", "
+           (List.map (fun ({ token; _ } : App_run.timer) -> string_of_int token) due))
   | Misfit { choice; misfit } ->
       Printf.sprintf "choice %d: %s" choice
         (match misfit with
         | No_process -> "no process"
         | Waits -> "waits"
         | Not_a_send -> "not a send"
-        | Not_a_resource_fault -> "not a resource fault")
+        | Not_a_resource_fault -> "not a resource fault"
+        | Not_due -> "not due"
+        | Not_a_reading -> "not a reading")
   | Evaluation_stopped { process; stopped } ->
       Printf.sprintf "%s: %s" (slots_text [ process ]) (Eval.describe_stop stopped)
 
@@ -50,10 +57,11 @@ let every_run app =
   let rec extend reversed =
     let run = App_run.run app (turns (List.rev reversed)) in
     match run.ending with
-    | Schedule_ended { ready } ->
+    | Schedule_ended { ready; due = [] } ->
         List.concat_map (fun ({ slot; _ } : Value.address) -> extend (slot :: reversed)) ready
     | Quiet _ -> [ run ]
-    | Misfit _ | Evaluation_stopped _ -> Alcotest.fail (ending_text run.ending)
+    | Schedule_ended _ | Sleeps _ | Misfit _ | Evaluation_stopped _ ->
+        Alcotest.fail (ending_text run.ending)
   in
   extend []
 
@@ -171,12 +179,35 @@ let two_senders () =
      fun collect ((), self : int Process.mailbox) =\n\
      ignore (Process.send (Process.self self, take (self, 4, 0)))"
 
+(* What an event is to a mailbox: the clock read, bytes that arrive in it and
+   the process that sent them, bytes taken from it, or a receive that gives up. *)
+type seen =
+  | Clock of int
+  | Arrives of { from : int option; bytes : string }
+  | Takes of { from_timer : bool; bytes : string }
+  | Gives_up
+  | Other
+
+let seen : App_run.event -> seen = function
+  | Observed clock -> Clock clock
+  | Fired { count; _ } -> Arrives { from = None; bytes = String.make count '\001' }
+  | Acted { process; act } -> (
+      match act with
+      | Sent { sent = Delivered bytes; _ } -> Arrives { from = Some process.slot; bytes }
+      | Received bytes -> Takes { from_timer = false; bytes }
+      | Received_from_timer { bytes; _ } -> Takes { from_timer = true; bytes }
+      | Gave_up -> Gives_up
+      | Sent { sent = Refused _; _ }
+      | Removed_marker | Made_instant _ | Registered _ | Canceled _ | Looked_up _ | Returned
+      | Faulted _ ->
+          Other)
+
 let sent_by n ({ events; _ } : App_run.run) =
   List.filter_map
-    (fun ({ process; act } : App_run.event) ->
-      match act with
-      | Sent { sent = Delivered bytes; _ } when process.slot = n -> Some bytes
-      | Sent { sent = Delivered _ | Refused _; _ } | Received _ | Looked_up _ | Returned | Faulted _ -> None)
+    (fun event ->
+      match seen event with
+      | Arrives { from; bytes } when from = Some n -> Some bytes
+      | Arrives _ | Clock _ | Takes _ | Gives_up | Other -> None)
     events
 
 let number bytes = Int32.to_int (String.get_int32_le bytes 0)
@@ -185,10 +216,10 @@ let number bytes = Int32.to_int (String.get_int32_le bytes 0)
    order. *)
 let sends_in_order ({ events; _ } : App_run.run) =
   List.fold_left
-    (fun kept ({ process; act } : App_run.event) ->
-      match act with
-      | Sent { sent = Delivered bytes; _ } when process.slot < 2 -> (kept * 10) + number bytes
-      | Sent { sent = Delivered _ | Refused _; _ } | Received _ | Looked_up _ | Returned | Faulted _ -> kept)
+    (fun kept event ->
+      match seen event with
+      | Arrives { from = Some (0 | 1); bytes } -> (kept * 10) + number bytes
+      | Arrives _ | Clock _ | Takes _ | Gives_up | Other -> kept)
     0 events
 
 let interleavings () =
@@ -429,7 +460,10 @@ let same events = events
 
 let replaced number act events =
   List.mapi
-    (fun i (event : App_run.event) -> if i = number then { event with act } else event)
+    (fun i (event : App_run.event) : App_run.event ->
+      match event with
+      | Acted { process; act = _ } when i = number -> Acted { process; act }
+      | Acted _ | Observed _ | Fired _ -> event)
     events
 
 let endless = "fun loop () : unit = loop ()\nfun first () = loop ()\nfun second () = ()"
@@ -441,7 +475,7 @@ let not_quiet name classes =
     ~app:(fun () -> app ~step_bound:200_000 (List.map (fun name -> class_ name) classes) endless)
     (fun () -> { events = []; whole = true })
     (Printf.sprintf
-       "differs at event 0: recorded: every process waits or has ended; evaluated: process %d.0 \
+       "differs at event 0: recorded: nothing happens again; evaluated: process %d.0 \
         returns"
        (if classes = [ "first"; "second" ] then 1 else 0))
 
@@ -462,7 +496,7 @@ let comparisons =
       "agrees as far as the record goes";
     compares "a run said to be quiet too early"
       (fun () -> recorded (turns [ 0; 1; 1; 0 ]) same true)
-      "differs at event 4: recorded: every process waits or has ended; evaluated: process 0.0 \
+      "differs at event 4: recorded: nothing happens again; evaluated: process 0.0 \
        ends with the fault DivideByZero";
     compares "other bytes"
       (fun () -> recorded to_the_end (replaced 1 (Received "\002")) true)
@@ -502,7 +536,7 @@ let comparisons =
       ~app:(fun () ->
         app ~step_bound:200_000 [ class_ "main" ]
           "fun loop () : unit = loop ()\nfun main () = loop ()")
-      (fun () -> { events = [ { process = slot 0; act = Returned } ]; whole = true })
+      (fun () -> { events = [ Acted { process = slot 0; act = Returned } ]; whole = true })
       "undecided at event 0 of process 0.0: more than 200000 steps, the build-time step bound of \
        all top-level values together (do less work at build time, or compute the value in the \
        process) at p.sml:1:10, in the declaration at p.sml:2:5";
@@ -540,6 +574,427 @@ let stacks_freed () =
   if after - before > 60_000 then
     Alcotest.failf "resident memory grew from %d to %d KiB" before after
 
+(* ---- Time ---- *)
+
+(* A clock of 1,000 ticks a second, so a tick is a millisecond. *)
+
+let observe clock = App_run.Observe clock
+let fire ?(owner = 0) token = App_run.Fire { process = slot owner; token }
+
+let timed ?(registrations = 2) ?limit text () =
+  app ?limit [ class_ "main" ~registrations ] text
+
+let main body =
+  "fun ms n = Time.fromMilliseconds n\n\
+   fun main ((), self : u8 Process.mailbox) : unit =\n" ^ body
+
+(* A timer that fired is canceled and another takes its slot; the receive that
+   follows can run before or after a peer's message arrives. *)
+let replaced_timer () =
+  app
+    [ class_ "main" ~registrations:1; class_ "peer" ]
+    (main
+       "let val t = Process.sendAfter (self, ms 1, 0w1)\n\
+        val _ = Time.deadline (ms 0)\n\
+        in Process.cancel t; ignore (Process.sendAfter (self, ms 1, 0w2));\n\
+        ignore (Process.receive self); ignore (Process.receive self) end\n\
+        fun peer () = ignore (Service.send (Services.main, 0w5))")
+
+let replaced_timer_fires = [ turn 0; observe 1; fire 1; turn 0; turn 0; turn 0 ]
+
+let replaced_timer_fired =
+  [ "process 0.0 registers timer 1, due at 1";
+    "the clock is read: 1";
+    "timer 1 of process 0.0 fires 1 times";
+    "process 0.0 makes the instant 1";
+    "process 0.0 cancels timer 1";
+    "process 0.0 registers timer 2, due at 2" ]
+
+let times =
+  [
+    runs "a deadline that comes, and one that has passed"
+      (timed
+         (main
+            "let val limit = Time.deadline (ms 3) in\n\
+             (ignore (Process.receiveBy (self, limit)); ignore (Process.receiveBy (self, limit))) \
+             end"))
+      [ turn 0; observe 3; turn 0; turn 0; turn 0 ]
+      [ "process 0.0 makes the instant 3";
+        "the clock is read: 3";
+        "process 0.0 receives nothing by its deadline";
+        "process 0.0 receives nothing by its deadline";
+        "process 0.0 returns";
+        "quiet" ];
+    runs "a process that waits for a deadline sleeps until then"
+      (timed (main "ignore (Process.receiveBy (self, Time.deadline (ms 3)))"))
+      [ turn 0; observe 2 ]
+      [ "process 0.0 makes the instant 3"; "the clock is read: 2"; "until 3, waiting: 0" ];
+    runs "a process that waits does not act before its deadline"
+      (timed (main "ignore (Process.receiveBy (self, Time.deadline (ms 3)))"))
+      [ turn 0; observe 2; turn 0 ]
+      [ "process 0.0 makes the instant 3"; "the clock is read: 2"; "choice 2: waits" ];
+    runs "a message that waits is taken after the deadline"
+      (timed
+         (main
+            "let val limit = Time.deadline (ms 1) in\n\
+             (ignore (Process.send (Process.self self, 0w7));\n\
+             case Process.receiveBy (self, limit) of\n\
+             SOME n => ignore (Process.send (Process.self self, n)) | NONE => ()) end"))
+      [ turn 0; turn 0; observe 9; turn 0; turn 0 ]
+      [ "process 0.0 makes the instant 1";
+        "process 0.0 sends 07 to process 0.0";
+        "the clock is read: 9";
+        "process 0.0 receives 07";
+        "process 0.0 sends 07 to process 0.0";
+        "ready: 0" ];
+    runs "a part of a tick counts as one, and an instant that has come"
+      (timed
+         "fun main () =\n\
+          let val t = Time.deadline (Time.fromMicroseconds 1001) in\n\
+          if Time.reached t then ignore (1 div 0) else\n\
+          case Time.compare (Time.deadline (Time.fromSeconds 1), t) of\n\
+          GREATER => if Time.reached t then () else ignore (1 div 0) | _ => ignore (1 div 0) end")
+      [ turn 0; turn 0; turn 0; observe 2; turn 0; turn 0 ]
+      [ "process 0.0 makes the instant 2";
+        "process 0.0 makes the instant 0";
+        "process 0.0 makes the instant 1000";
+        "the clock is read: 2";
+        "process 0.0 makes the instant 2";
+        "process 0.0 returns";
+        "quiet" ];
+    runs "a deadline past the end of time never comes"
+      (timed (main "ignore (Process.receiveBy (self, Time.deadline (ms 5)))"))
+      [ observe (Logical_time.time_end - 1); turn 0 ]
+      [ "the clock is read: 4611686018427387902";
+        "process 0.0 makes the instant 4611686018427387903";
+        "quiet, waiting: 0" ];
+    runs "a clock that goes back" (timed (main "()")) [ observe 5; observe 4 ]
+      [ "the clock is read: 5"; "choice 1: not a reading" ];
+    runs "a clock at its end" (timed (main "()")) [ observe Logical_time.time_end ]
+      [ "choice 0: not a reading" ];
+    runs "a negative count of seconds"
+      (timed "fun back (n : int) = Time.fromSeconds (n - 1)\n\
+              fun main () = ignore (Time.deadline (back 0))")
+      [ turn 0 ]
+      [ "process 0.0 ends with the fault Overflow"; "quiet" ];
+    runs "a timer that fires once, and its slot used again"
+      (timed ~registrations:1
+         (main
+            "(ignore (Process.sendAfter (self, ms 2, 0w1)); ignore (Process.receive self);\n\
+             ignore (Process.sendAfter (self, ms 0, 0w2)))"))
+      [ turn 0; observe 2; fire 1; turn 0; turn 0; fire 2 ]
+      [ "process 0.0 registers timer 1, due at 2";
+        "the clock is read: 2";
+        "timer 1 of process 0.0 fires 1 times";
+        "process 0.0 receives 01 from timer 1, 0 missed";
+        "process 0.0 registers timer 2, due at 3";
+        "choice 5: not due" ];
+    runs "ticks served late, and ticks that merge in the mailbox"
+      (timed (main "(ignore (Process.sendEvery (self, ms 2, 0w1)); ignore (Process.receive self);\n\
+                    ignore (Process.receive self))"))
+      [ turn 0; observe 5; fire 2; observe 6; fire 2; turn 0; observe 9; fire 2; turn 0 ]
+      [ "process 0.0 registers timer 2, due at 2";
+        "the clock is read: 5";
+        "timer 2 of process 0.0 fires 2 times";
+        "the clock is read: 6";
+        "timer 2 of process 0.0 fires 1 times";
+        "process 0.0 receives 01 from timer 2, 2 missed";
+        "the clock is read: 9";
+        "timer 2 of process 0.0 fires 1 times";
+        "process 0.0 receives 01 from timer 2, 0 missed";
+        "ready: 0" ];
+    runs "a timer canceled before it fires"
+      (timed
+         (main
+            "let val t = Process.sendAfter (self, ms 2, 0w1)\n\
+             in Process.cancel t; Process.cancel t; ignore (Process.receive self) end"))
+      [ turn 0; turn 0; turn 0; observe 2 ]
+      [ "process 0.0 registers timer 2, due at 2";
+        "process 0.0 cancels timer 2";
+        "process 0.0 cancels timer 2";
+        "the clock is read: 2";
+        "quiet, waiting: 0" ];
+    runs "a timer canceled after it fired delivers nothing"
+      (timed
+         (main
+            "let val t = Process.sendEvery (self, ms 2, 0w1)\n\
+             in ignore (Time.reached (Time.deadline (ms 0))); Process.cancel t;\n\
+             ignore (Process.receive self) end"))
+      [ turn 0; observe 2; fire 2; turn 0; turn 0; turn 0; turn 0 ]
+      [ "process 0.0 registers timer 2, due at 2";
+        "the clock is read: 2";
+        "timer 2 of process 0.0 fires 1 times";
+        "process 0.0 makes the instant 2";
+        "process 0.0 makes the instant 2";
+        "process 0.0 cancels timer 2";
+        "process 0.0 removes the place of a canceled timer";
+        "quiet, waiting: 0" ];
+    runs "a new timer in a canceled one's slot fires in its place"
+      (timed ~registrations:1
+         (main
+            "let val t = Process.sendAfter (self, ms 1, 0w1)\n\
+             in ignore (Process.send (Process.self self, 0w5)); Process.cancel t;\n\
+             ignore (Process.sendAfter (self, ms 1, 0w2)); ignore (Process.receive self);\n\
+             ignore (Process.receive self) end"))
+      [ turn 0; observe 1; fire 1; turn 0; turn 0; turn 0; observe 2; fire 2; turn 0; turn 0 ]
+      [ "process 0.0 registers timer 1, due at 1";
+        "the clock is read: 1";
+        "timer 1 of process 0.0 fires 1 times";
+        "process 0.0 sends 05 to process 0.0";
+        "process 0.0 cancels timer 1";
+        "process 0.0 registers timer 2, due at 2";
+        "the clock is read: 2";
+        "timer 2 of process 0.0 fires 1 times";
+        "process 0.0 receives 02 from timer 2, 0 missed";
+        "process 0.0 receives 05";
+        "ready: 0" ];
+    runs "a receive that gives up leaves no place to a later timer"
+      (timed ~registrations:1
+         (main
+            "let val t = Process.sendAfter (self, ms 1, 0w1)\n\
+             val now = Time.deadline (ms 0)\n\
+             in Process.cancel t; ignore (Process.receiveBy (self, now));\n\
+             ignore (Process.send (Process.self self, 0w5));\n\
+             ignore (Process.sendAfter (self, ms 1, 0w2)); ignore (Process.receive self) end"))
+      [ turn 0; observe 1; fire 1; turn 0; turn 0; turn 0; turn 0; turn 0; turn 0; observe 2; fire 2;
+        turn 0 ]
+      [ "process 0.0 registers timer 1, due at 1";
+        "the clock is read: 1";
+        "timer 1 of process 0.0 fires 1 times";
+        "process 0.0 makes the instant 1";
+        "process 0.0 cancels timer 1";
+        "process 0.0 removes the place of a canceled timer";
+        "process 0.0 receives nothing by its deadline";
+        "process 0.0 sends 05 to process 0.0";
+        "process 0.0 registers timer 2, due at 2";
+        "the clock is read: 2";
+        "timer 2 of process 0.0 fires 1 times";
+        "process 0.0 receives 05";
+        "ready: 0" ];
+    runs "a canceled timer's place kept until the receive runs" replaced_timer
+      (replaced_timer_fires @ [ Turn { process = slot 1; supplied = Nothing }; observe 2; fire 2; turn 0 ])
+      (replaced_timer_fired
+      @ [ "process 1.0 sends 05 to Services.main";
+          "the clock is read: 2";
+          "timer 2 of process 0.0 fires 1 times";
+          "process 0.0 receives 02 from timer 2, 0 missed";
+          "ready: 0, 1" ]);
+    runs "a canceled timer's place gone once the receive has run" replaced_timer
+      (replaced_timer_fires
+      @ [ turn 0; Turn { process = slot 1; supplied = Nothing }; observe 2; fire 2; turn 0 ])
+      (replaced_timer_fired
+      @ [ "process 0.0 removes the place of a canceled timer";
+          "process 1.0 sends 05 to Services.main";
+          "the clock is read: 2";
+          "timer 2 of process 0.0 fires 1 times";
+          "process 0.0 receives 05";
+          "ready: 0, 1" ]);
+    runs "a token kept past its timer cancels no later one"
+      (timed ~registrations:1
+         (main
+            "let val old = Process.sendAfter (self, ms 1, 0w1)\n\
+             in ignore (Process.receive self); ignore (Process.sendAfter (self, ms 1, 0w2));\n\
+             Process.cancel old; ignore (Process.receive self) end"))
+      [ turn 0; observe 1; fire 1; turn 0; turn 0; turn 0; observe 2; fire 2; turn 0 ]
+      [ "process 0.0 registers timer 1, due at 1";
+        "the clock is read: 1";
+        "timer 1 of process 0.0 fires 1 times";
+        "process 0.0 receives 01 from timer 1, 0 missed";
+        "process 0.0 registers timer 2, due at 2";
+        "process 0.0 cancels timer 1";
+        "the clock is read: 2";
+        "timer 2 of process 0.0 fires 1 times";
+        "process 0.0 receives 02 from timer 2, 0 missed";
+        "ready: 0" ];
+    runs "no slot free" (timed ~registrations:1 (main
+         "(ignore (Process.sendEvery (self, ms 2, 0w1)); ignore (Process.sendAfter (self, ms 2, 0w1)))"))
+      [ turn 0; turn 0 ]
+      [ "process 0.0 registers timer 1, due at 2"; "process 0.0 ends with the fault Quota"; "quiet" ];
+    runs "a timer's message above the limit"
+      (timed ~limit:4
+         "fun main ((), self : string Process.mailbox) =\n\
+          ignore (Process.sendAfter (self, Time.fromSeconds 1, \"a long text\"))")
+      [ turn 0 ]
+      [ "process 0.0 ends with the fault Quota"; "quiet" ];
+    runs "a timer of a process that has ended" (timed (main "ignore (Process.sendAfter (self, ms 1, 0w1))"))
+      [ turn 0; turn 0; observe 1; fire 2 ]
+      [ "process 0.0 registers timer 2, due at 1"; "process 0.0 returns"; "the clock is read: 1";
+        "choice 3: no process" ];
+    runs "a program that keeps a deadline over the messages of its timer"
+      (timed ~registrations:1
+         "datatype message = Sample | Stop\n\
+          val period = Time.fromMilliseconds 10\n\
+          type sampler = {timer : Process.token, limit : Time.instant}\n\
+          fun loop (self, state : sampler, n) =\n\
+          case Process.receiveBy (self, #limit state) of\n\
+          SOME Sample => loop (self, state, n + 1)\n\
+          | SOME Stop => Process.cancel (#timer state)\n\
+          | NONE => (Process.cancel (#timer state); if n = 2 then () else ignore (1 div 0))\n\
+          fun main ((), self : message Process.mailbox) : unit =\n\
+          loop (self, {timer = Process.sendEvery (self, period, Sample),\n\
+          limit = Time.deadline (Time.fromMilliseconds 25)}, 0)")
+      [ turn 0; turn 0; observe 10; fire 1; turn 0; observe 20; fire 1; turn 0; observe 25; turn 0;
+        turn 0; turn 0 ]
+      [ "process 0.0 registers timer 1, due at 10";
+        "process 0.0 makes the instant 25";
+        "the clock is read: 10";
+        "timer 1 of process 0.0 fires 1 times";
+        "process 0.0 receives 00 from timer 1, 0 missed";
+        "the clock is read: 20";
+        "timer 1 of process 0.0 fires 1 times";
+        "process 0.0 receives 00 from timer 1, 0 missed";
+        "the clock is read: 25";
+        "process 0.0 receives nothing by its deadline";
+        "process 0.0 cancels timer 1";
+        "process 0.0 returns";
+        "quiet" ];
+  ]
+
+(* ---- Every interleaving of a send, a timer and a deadline ---- *)
+
+(* The receiver's timer is due at 1 and its deadline at 2; it takes what comes
+   until it gives up. *)
+let raced () =
+  app
+    [ class_ "receiver" ~registrations:1; class_ "sender" ]
+    "fun take (self, limit) : unit =\n\
+     case Process.receiveBy (self, limit) of SOME _ => take (self, limit) | NONE => ()\n\
+     fun receiver ((), self : u8 Process.mailbox) =\n\
+     (ignore (Process.sendAfter (self, Time.fromMilliseconds 1, 0w1));\n\
+     take (self, Time.deadline (Time.fromMilliseconds 2)))\n\
+     fun sender () = ignore (Service.send (Services.receiver, 0w2))"
+
+let every_order app ~last_clock =
+  let rec extend clock reversed =
+    let run = App_run.run app (List.rev reversed) in
+    let later =
+      if clock < last_clock then extend (clock + 1) (observe (clock + 1) :: reversed) else []
+    in
+    match run.ending with
+    | Quiet _ -> [ run ]
+    | Sleeps _ -> later
+    | Schedule_ended { ready; due } ->
+        List.concat_map (fun process -> extend clock (App_run.Turn { process; supplied = Nothing } :: reversed)) ready
+        @ List.concat_map
+            (fun ({ owner; token } : App_run.timer) ->
+              extend clock (App_run.Fire { process = owner; token } :: reversed))
+            due
+        @ later
+    | Misfit _ | Evaluation_stopped _ -> Alcotest.fail (ending_text run.ending)
+  in
+  extend 0 []
+
+(* What the receiver must see of one run, told from its events alone: the
+   arrivals in their order, and nothing only with none left at the deadline. *)
+let check_order (run : App_run.run) =
+  let fail () = Alcotest.fail (String.concat "\n" (text_of run)) in
+  let follow (clock, arrived) event =
+    match (seen event, arrived) with
+    | Clock clock, _ -> (clock, arrived)
+    | Arrives { bytes; _ }, _ -> (clock, arrived @ [ bytes ])
+    | Takes { from_timer; bytes }, first :: rest
+      when bytes = first && bytes = if from_timer then "\001" else "\002" ->
+        (clock, rest)
+    | Gives_up, [] when clock >= 2 -> (clock, arrived)
+    | (Takes _ | Gives_up), _ -> fail ()
+    | Other, _ -> (clock, arrived)
+  in
+  ignore (List.fold_left follow (0, []) run.events)
+
+let has text (run : App_run.run) =
+  List.exists (fun event -> App_run.describe_event event = text) run.events
+
+let three_ways () =
+  let every = every_order (raced ()) ~last_clock:3 in
+  List.iter check_order every;
+  let some name holds =
+    Alcotest.(check bool) name true (List.exists holds every)
+  in
+  let received = has "process 0.0 receives 02" in
+  let ticked = has "process 0.0 receives 01 from timer 1, 0 missed" in
+  some "both arrive" (fun run -> received run && ticked run);
+  some "the send alone arrives" (fun run -> received run && not (ticked run));
+  some "the timer alone arrives" (fun run -> ticked run && not (received run));
+  some "nothing arrives" (fun run -> not (received run || ticked run));
+  some "a message taken after the deadline" (fun (run : App_run.run) ->
+      let late (clock, found) event =
+        match seen event with
+        | Clock clock -> (clock, found)
+        | Takes _ -> (clock, found || clock >= 2)
+        | Arrives _ | Gives_up | Other -> (clock, found)
+      in
+      snd (List.fold_left late (0, false) run.events))
+
+(* ---- A recorded run of time ---- *)
+
+let ticking =
+  timed ~registrations:1
+    (main "(ignore (Process.sendEvery (self, ms 2, 0w1)); ignore (Process.receive self))")
+
+let ticked_late = [ turn 0; observe 5; fire 1; turn 0; turn 0 ]
+
+let compares_time name ?(app = ticking) ?(choices = ticked_late) ?(edit = Fun.id) expected =
+  compares name ~app
+    (fun () -> { events = edit (App_run.run (app ()) choices).events; whole = true })
+    expected
+
+let with_event number event = List.mapi (fun i old -> if i = number then event else old)
+let up_to number = List.filteri (fun i _ -> i < number)
+
+(* Of [replaced_timer], to its end: the receive runs, the peer sends and ends,
+   and the later timer fires. *)
+let whole_removal =
+  replaced_timer_fires
+  @ [ turn 0; turn 1; turn 1; observe 2; fire 2; turn 0; turn 0; turn 0 ]
+
+let recorded_times =
+  [
+    compares_time "the same" "agrees";
+    compares_time "a tick lost where two merged"
+      ~edit:(with_event 2 (App_run.Fired { process = slot 0; token = 1; count = 1 }))
+      "differs at event 2: recorded: timer 1 of process 0.0 fires 1 times; evaluated: timer 1 of \
+       process 0.0 fires 2 times";
+    compares_time "a missed count that is not told"
+      ~edit:
+        (with_event 3
+           (App_run.Acted
+              { process = slot 0; act = Received_from_timer { token = 1; missed = 0; bytes = "\001" } }))
+      "differs at event 3: recorded: process 0.0 receives 01 from timer 1, 0 missed; evaluated: \
+       process 0.0 receives 01 from timer 1, 1 missed";
+    compares_time "a canceled timer's place that a receive removed" ~app:replaced_timer
+      ~choices:whole_removal "agrees";
+    compares_time "a canceled timer's place whose removal is not told" ~app:replaced_timer
+      ~choices:whole_removal
+      ~edit:(List.filteri (fun i _ -> i <> List.length replaced_timer_fires))
+      "differs at event 10: recorded: process 0.0 receives 05; evaluated: process 0.0 receives \
+       02 from timer 2, 0 missed";
+    compares_time "a timer that fires early" ~edit:(with_event 1 (App_run.Observed 1))
+      "differs at event 2: recorded: timer 1 of process 0.0 fires 2 times; evaluated: the process \
+       has no such timer that is due";
+    compares_time "quiet with a timer that is due" ~edit:(up_to 2)
+      "differs at event 2: recorded: nothing happens again; evaluated: timer 1 of process 0.0 is due";
+    compares_time "quiet with a timer to come" ~edit:(up_to 1)
+      "differs at event 1: recorded: nothing happens again; evaluated: something happens at 2";
+    compares_time "a timeout ahead of the deadline"
+      ~app:(timed (main "ignore (Process.receiveBy (self, Time.deadline (ms 3)))"))
+      ~choices:[ turn 0; observe 3; turn 0; turn 0 ]
+      ~edit:(with_event 1 (App_run.Observed 2))
+      "differs at event 2: recorded: process 0.0 receives nothing by its deadline; evaluated: the \
+       process waits for a message";
+    compares_time "the fault of a registration with no slot, which the evaluator sees"
+      ~app:(timed ~registrations:0 (main "ignore (Process.sendAfter (self, ms 3, 0w1))"))
+      ~choices:[ turn 0 ] "agrees";
+    compares_time "a fault Quota that the evaluator does not see"
+      ~edit:(fun events ->
+        up_to 1 events @ [ App_run.Acted { process = slot 0; act = Faulted Quota } ])
+      "agrees as far as the record goes";
+    compares_time "a fault Quota of a registration that has a slot"
+      ~edit:(fun _ -> [ App_run.Acted { process = slot 0; act = Faulted Quota } ])
+      "differs at event 0: recorded: process 0.0 ends with the fault Quota; evaluated: the process \
+       has no such fault from outside";
+  ]
+
+
 let () =
   Alcotest.run "app_run"
     [
@@ -550,5 +1005,9 @@ let () =
       ("messages", messages @ [ Alcotest.test_case "a ref is not shared" `Quick shared_ref ]);
       ("regions and addresses", places);
       ("a recorded run", comparisons);
+      ("time", times);
+      ( "a send, a timer and a deadline",
+        [ Alcotest.test_case "every interleaving" `Quick three_ways ] );
+      ("a recorded run of time", recorded_times);
       ("memory", [ Alcotest.test_case "the stacks of waiting processes" `Quick stacks_freed ]);
     ]

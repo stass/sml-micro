@@ -396,10 +396,14 @@ Option.valOf pair NJ.Option.valOf
 Option.withDefault added SML's Option has no withDefault
 ord pair NJ.Char.ord
 real pair NJ.Real.fromInt
+Process.cancel added SMLMicro's processes, which SML lacks
 Process.receive added SMLMicro's processes, which SML lacks
+Process.receiveBy added SMLMicro's processes, which SML lacks
 Process.receiveIn added SMLMicro's processes, which SML lacks
 Process.self added SMLMicro's processes, which SML lacks
 Process.send added SMLMicro's processes, which SML lacks
+Process.sendAfter added SMLMicro's processes, which SML lacks
+Process.sendEvery added SMLMicro's processes, which SML lacks
 Real.!= pair NJ.Real.!=
 Real.== pair NJ.Real.==
 Real.~ pair NJ.Real.~
@@ -471,6 +475,12 @@ String.substring pair NJ.String.substring
 String.toBytes added a conversion between text and SMLMicro's bytes
 String.tokens pair NJ.String.tokens
 String.translate pair NJ.String.translate
+Time.compare differs SMLMicro's durations and instants are two types, not SML's Time.time
+Time.deadline added SMLMicro's durations and instants are two types, not SML's Time.time
+Time.fromMicroseconds differs SMLMicro's durations and instants are two types, not SML's Time.time
+Time.fromMilliseconds differs SMLMicro's durations and instants are two types, not SML's Time.time
+Time.fromSeconds differs SMLMicro's durations and instants are two types, not SML's Time.time
+Time.reached added SMLMicro's durations and instants are two types, not SML's Time.time
 substring pair NJ.String.substring
 tl pair NJ.List.tl
 trunc pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.trunc r)))

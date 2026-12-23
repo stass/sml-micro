@@ -691,6 +691,19 @@ let writer_datatype =
 
 let writer = Con { tycon = Datatype writer_datatype; args = [] }
 
+(* A token names a registration of the process that has it.  An abstract type
+   over a number would do for a program, but a message could hold one. *)
+let token_datatype =
+  {
+    stamp = -6;
+    name = "token";
+    datatype_arity = 0;
+    constructors = [||];
+    enum = false;
+  }
+
+let token = Con { tycon = Datatype token_datatype; args = [] }
+
 (* The two failures of an append to a writer: the value never fits the
    block, or it does not fit the room left. *)
 let build_error_datatype =
@@ -764,6 +777,7 @@ let is_made datatype t =
       false
 
 let is_region = is_made region_datatype
+let is_token t = is_made token_datatype (reveal t)
 
 let is_output t =
   let t = reveal t in

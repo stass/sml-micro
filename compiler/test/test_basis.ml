@@ -562,10 +562,24 @@ let expected_types =
        order" ]
   @ math_types @ float_text_types @ float_types
   @ bits_types
-  @ [ "Process.send : 'a pid * local 'a -> (unit, sendError) result";
+  @ [ "Time.duration : u64 -> u64";
+      "Time.microseconds : u64 -> u64";
+      "Time.ticks : u64 -> u64";
+      "Time.deadline : u64 -> u64";
+      "Process.send : 'a pid * local 'a -> (unit, sendError) result";
       "Process.receive : 'a mailbox -> 'a";
       "Process.receiveIn : region * 'a mailbox -> local 'a";
       "Process.self : 'a mailbox -> 'a pid";
+      "Process.receiveBy : 'a mailbox * Time.instant -> 'a option";
+      "Process.sendAfter : 'a mailbox * Time.duration * local 'a -> token";
+      "Process.sendEvery : 'a mailbox * Time.duration * local 'a -> token";
+      "Process.cancel : token -> unit";
+      "Time.fromMicroseconds : int -> Time.duration";
+      "Time.fromMilliseconds : int -> Time.duration";
+      "Time.fromSeconds : int -> Time.duration";
+      "Time.deadline : Time.duration -> Time.instant";
+      "Time.compare : Time.instant * Time.instant -> order";
+      "Time.reached : Time.instant -> bool";
       "Service.send : 'a service * local 'a -> (unit, sendError) result";
       "Service.whereis : 'a service -> 'a pid option" ]
 

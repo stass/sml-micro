@@ -494,7 +494,8 @@ let primitive_value (named : Primitive.named) =
   | Bytes_limit -> Printf.sprintf "fn () => %d" Image.element_payload_bytes
   | Object_too_large_fault -> "Shim.objectTooLargeFault"
   | Process_send | Process_receive | Process_receive_in | Process_self | Service_send
-  | Service_whereis ->
+  | Service_whereis | Time_due | Process_receive_by | Process_send_after | Process_send_every
+  | Process_cancel ->
       "Shim.processOnly"
   | Bytes_concat -> "NJ.Word8Vector.concat"
   | Bytes_concat_in -> "Shim.regionOnly"

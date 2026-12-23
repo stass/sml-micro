@@ -48,6 +48,85 @@ let holds_function place =
      function"
     place
 
+(* ---- Time and timers ---- *)
+
+let box = "fun box () : int Process.mailbox = General.unreachable ()\nfun main () = "
+
+let timers =
+  let refused name text expected = diagnostics name (box ^ text) [ expected ] in
+  [
+    accepted "durations, which need no clock"
+      "val limit = Time.fromSeconds 5\nfun main () = (limit, Time.fromMilliseconds 1)";
+    refused "a deadline" "Time.deadline (Time.fromSeconds 1)"
+      "basis/process.sml:75:29: reading the clock (`Time.deadline`, `Time.reached`) is \
+       not compiled yet; instantiation path: main.0 -> deadline.1 (used at m.sml:4:15)";
+    refused "an instant that has come" "fn t => Time.reached t"
+      "basis/process.sml:75:29: reading the clock (`Time.deadline`, `Time.reached`) is \
+       not compiled yet; instantiation path: main.0 -> reached.1 (used at m.sml:4:23) \
+       -> deadline.3 (used at basis/process.sml:108:19)";
+    refused "a receive with a deadline" "fn t => Process.receiveBy (box (), t)"
+      "basis/process.sml:87:7: `Process.receiveBy` is not compiled yet; instantiation \
+       path: main.0 -> receiveBy.1 (used at m.sml:4:23)";
+    refused "a timer" "Process.sendAfter (box (), Time.fromSeconds 1, 1)"
+      "basis/process.sml:89:7: `Process.sendAfter` is not compiled yet; instantiation \
+       path: main.0 -> sendAfter.1 (used at m.sml:4:15)";
+    refused "a timer that repeats" "Process.sendEvery (box (), Time.fromSeconds 1, 1)"
+      "basis/process.sml:91:7: `Process.sendEvery` is not compiled yet; instantiation \
+       path: main.0 -> sendEvery.1 (used at m.sml:4:15)";
+    refused "a cancellation" "fn t => Process.cancel t"
+      "m.sml:4:23: `Process.cancel` is not compiled yet; instantiation path: main.0";
+    refused "a token sent" "fn (p : Process.token Process.pid, t) => Process.send (p, t)"
+      "m.sml:4:56: a value of type token cannot be a message: it holds a token, which \
+       only the process that has it can use; instantiation path: main.0";
+    refused "a duration as a deadline" "Process.receiveBy (box (), Time.fromSeconds 1)"
+      "m.sml:4:33: type mismatch in the argument of an application: expected int \
+       mailbox * Time.instant, found int mailbox * Time.duration";
+    refused "a number as a duration" "Process.sendAfter (box (), 50, 1)"
+      "m.sml:4:33: type mismatch in the argument of an application: expected int \
+       mailbox * Time.duration * int, found int mailbox * int * int";
+    refused "a timer's message of another type" "Process.sendAfter (box (), Time.fromSeconds 1, true)"
+      "m.sml:4:33: type mismatch in the argument of an application: expected int \
+       mailbox * Time.duration * int, found int mailbox * Time.duration * bool";
+    refused "tokens compared" "fn (a : Process.token, b) => a = b"
+      "m.sml:4:44: `=` does not apply to tokens, which have no comparison: give each \
+       timer a message of its own";
+    refused "instants compared" "fn (a : Time.instant, b) => a = b"
+      "m.sml:4:43: `=` does not apply to an abstract type its signature specifies with \
+       `type`; specify it with `eqtype` if its representation admits `=`, or export a \
+       comparison";
+    refused "durations added" "Time.fromSeconds 1 + Time.fromSeconds 1"
+      "m.sml:4:15: `+` does not apply to Time.duration";
+    refused "instants ordered" "fn (a : Time.instant, b) => a < b"
+      "m.sml:4:43: `<` does not apply to Time.instant";
+    refused "a deadline made at build time" "1\nval limit = Time.deadline (Time.fromSeconds 1)"
+      "unsupported: reading the clock, which build-time evaluation may not run (create \
+       the state in the process that uses it; for a table, a vector built by \
+       Vector.tabulate or Vector.fromList) at basis/process.sml:75:29, in the \
+       declaration at m.sml:5:1";
+    refused "a negative duration made at build time" "1\nval back = Time.fromSeconds ~5"
+      "fault Overflow at basis/process.sml:103:40, in the declaration at m.sml:5:1";
+    refused "the time of day" "Time.now ()"
+      "m.sml:4:15: this name is not bound; `Time.now` is not offered, since SML's \
+       reads the calendar and `Time` counts on the engine's clock: write \
+       `Time.deadline (Time.fromSeconds 5)` for the instant five seconds from now, and \
+       `Time.reached` to ask whether an instant has come; calendar time comes only \
+       from an import of the app";
+    refused "times added" "Time.+ (1, 2)"
+      "m.sml:4:15: SMLMicro 0.1 has no qualified operator names: `Time` adds no times; \
+       write `Time.deadline (Time.fromSeconds 5)` for the instant five seconds from \
+       now";
+    refused "times subtracted" "Time.- (1, 2)"
+      "m.sml:4:15: SMLMicro 0.1 has no qualified operator names: `Time` does not give \
+       the time between two instants; `Time.compare` orders them, and \
+       `Process.sendEvery` does something at every period";
+    refused "times ordered" "Time.<= (1, 2)"
+      "m.sml:4:15: SMLMicro 0.1 has no qualified operator names: write `Time.compare \
+       (a, b)`, which orders two instants, or `Time.reached t`, which asks whether the \
+       instant `t` has come";
+    refused "a stopwatch" "Timer.startRealTimer ()"
+      "m.sml:4:15: this structure name is not bound";
+  ]
+
 (* ---- Which operations are checked ---- *)
 
 let direct =
@@ -708,6 +787,7 @@ let comparisons =
 let () =
   Alcotest.run "messages"
     [
+      ("time and timers", timers);
       ("direct", direct);
       ("reach", reach);
       ("other names", aliases);

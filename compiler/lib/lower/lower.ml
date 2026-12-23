@@ -1917,7 +1917,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | View_length _ | View_read _ | View_slice _ | Bit_read | Append_views
       | Bytes_limit | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _
       | Bytes_seal | Bytes_seal_in | Receive | Receive_in | Own_address | Service_address
-      | Service_number _ ),
+      | Service_number _ | Not_compiled ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 

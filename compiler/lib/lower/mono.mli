@@ -40,6 +40,8 @@ type entry_error = { entry_name : string; refusal : entry_refusal }
 (** What the core IR cannot hold yet; each joins with its feature. *)
 type unsupported =
   | Writers  (** a writer, an append to one or a [Buffer.buildError] *)
+  | Time_operation of string
+      (** an operation on the clock or on registrations, as a program calls it *)
   | Captured_polymorphic_value
       (** a use of a polymorphic local value inside a nested function, the
           body of a [fn] or a [while] loop its [val] does not stand in *)

@@ -1,0 +1,66 @@
+(** Mailbox: the ring and the registration slots of one process, as values.
+
+    The ring holds its records in arrival order: a peer's message, or the marker
+    of a registration slot whose timer fired.  A slot has one marker at most, and
+    the marker of a registration that ended stays, dead, until a receive meets it
+    or a later registration of the slot fires in its place.  A mailbox has no
+    limit of its own: that a peer's message finds no room is the caller's to
+    say, and a marker always has room. *)
+
+type t
+
+(** An empty mailbox and [registrations] free slots, from 0 to 65,535. *)
+val empty : registrations:int -> t
+
+(** A word that names one registration of this process.  A slot's next token is
+    another word, until 32 bits come round. *)
+type token = int
+
+val send : t -> string -> t
+
+(** [register mailbox ~due ~period bytes] takes the lowest free slot for a timer
+    first due at [due] that delivers [bytes], and again after each [period], if
+    it has one.  [None] where no slot is free. *)
+val register :
+  t -> due:Logical_time.ticks -> period:Logical_time.ticks option -> string -> (token * t) option
+
+val has_free_slot : t -> bool
+
+(** Ends the registration that [token] names, with the firings that no delivery
+    has taken.  A token of none changes nothing. *)
+val cancel : t -> token -> t
+
+(** [serve mailbox ~clock token] serves the timer of [token] at [clock]: how many
+    times it fires, once for each due time that the clock has reached.  [None]
+    where the token names no timer that is due. *)
+val serve : t -> clock:Logical_time.ticks -> token -> (int * t) option
+
+(** The earliest time at which a timer is due, if one ever is. *)
+val first_due : t -> Logical_time.ticks option
+
+(** The timers due at [clock], by slot. *)
+val due : t -> clock:Logical_time.ticks -> token list
+
+type item =
+  | Message of string
+  | Firing of { token : token; missed : int; bytes : string }
+      (** [missed] is the firings it stands for beyond the first *)
+
+(** What a receive meets at the head of the ring, and the mailbox without it.
+    Taking the firing of a timer that fires once ends its registration.  A dead
+    marker is a step of its own, since until it is removed a later firing of its
+    slot takes its place. *)
+type head =
+  | Empty
+  | Dead_marker of t
+  | Item of item * t
+
+val head : t -> head
+
+(** [describe mailbox] is the ring's records in order, [M] and the slot for a
+    marker, and then each slot: [free], [waits], or the firings it holds. *)
+val describe : t -> string
+
+(** The token that the slot [slot] gives after [token], or first after [slot]
+    itself, in a class of [registrations] slots and a word of [bits] bits. *)
+val next_token : registrations:int -> bits:int -> token -> token

@@ -8,6 +8,11 @@
     function of the app and its schedule: the same schedule gives the same run.
     Nothing here reads a clock or draws a random number.
 
+    Time is logical.  The clock is what the schedule last had it read, 0 at
+    first, and a timer that is due fires when the schedule serves it, so every
+    order of a send, a firing and a deadline is a schedule.  A process that waits
+    with a deadline can act again once the clock is there.
+
     Every process that the app starts with exists from the first act on, so
     its start is no act.  An ended process stays ended.
 
@@ -15,33 +20,38 @@
     that a mailbox was full, or that a process ended for want of memory, is an
     answer the schedule supplies.  [Closed] follows from the acts before the
     send, and [Too_large] from the bytes of the message and the app's limit.  A
-    language fault follows from the program. *)
+    language fault follows from the program, and so does [Quota] where a timer
+    finds no slot free. *)
 
 (** A process class of the app, in the order of its manifest: [start]
     processes start with the app, and the class has [slots] slots.  Slots are
     numbered from 0, through the classes with [start] above 0 in order and then
     through the others in order, and [start] is at most [slots].  A class with one process
-    from the start has a service; services are numbered likewise. *)
+    from the start has a service; services are numbered likewise.  Each process
+    can have [registrations] timers at a time. *)
 type process_class = {
   name : string;
   entry : Process_entry.t;
   start : int;
   slots : int;
+  registrations : int;
 }
 
 type t
 
-(** [app typed classes ~message_limit ~step_bound] is the app of the program
+(** [app typed classes ~message_limit ~tick_hz ~step_bound] is the app of the program
     [typed], or why the evaluation of its top level stopped.  [typed] has
     passed the checks of a build, that of its messages included; a message is
     at most [message_limit] bytes; the top level, and each process until its
-    end, takes at most [step_bound] steps.  [Invalid_argument] where an entry
+    end, takes at most [step_bound] steps; the clock counts [tick_hz] ticks a
+    second, from 1,000 to 1,000,000,000.  [Invalid_argument] where an entry
     is not a function that a process can start at, or a class starts more
     processes than it has slots. *)
 val app :
   Typed_tree.program ->
   process_class list ->
   message_limit:int ->
+  tick_hz:int ->
   step_bound:int ->
   (t, Eval.stopped) result
 
@@ -55,13 +65,27 @@ type sent =
 
 type act =
   | Sent of { destination : destination; sent : sent }
-  | Received of string  (** the bytes of the message *)
+  | Received of string  (** the bytes of a process's message *)
+  | Received_from_timer of { token : Mailbox.token; missed : int; bytes : string }
+      (** the message of a timer, which stands for [missed] firings beyond the
+          first *)
+  | Gave_up  (** a receive whose deadline had come, with nothing to take *)
+  | Removed_marker
+      (** a receive found the place of a canceled timer at the head of the mailbox
+          and removed it; the receive itself is still to come *)
+  | Made_instant of Logical_time.ticks
+  | Registered of { token : Mailbox.token; due : Logical_time.ticks }
+  | Canceled of Mailbox.token
   | Looked_up of { class_name : string; found : Value.address option }
       (** the process that a service had, if one was live *)
   | Returned
   | Faulted of Eval_types.fault
 
-type event = { process : Value.address; act : act }
+type event =
+  | Acted of { process : Value.address; act : act }
+  | Observed of Logical_time.ticks  (** the clock was read, with this value *)
+  | Fired of { process : Value.address; token : Mailbox.token; count : int }
+      (** a timer of the process was served, for [count] of its due times *)
 
 (** [describe_event event] is one line of printable ASCII, whatever a
     recorded event holds. *)
@@ -78,55 +102,71 @@ type supplied =
           one. *)
   | Resource_fault of Eval_types.fault
       (** the process ends here, before its next act, with a fault that is not
-          the program's *)
+          the program's.  [Quota] is the program's at a registration *)
 
-(** The process that acts next. *)
-type choice = { process : Value.address; supplied : supplied }
+(** What happens next. *)
+type choice =
+  | Turn of { process : Value.address; supplied : supplied }  (** the process acts *)
+  | Observe of Logical_time.ticks  (** the clock is read *)
+  | Fire of { process : Value.address; token : Mailbox.token }
+      (** a timer that is due is served.  An engine serves the due timers in one
+          order; a schedule may take any. *)
 
-(** Why the process of a choice cannot act so. *)
+(** Why a choice cannot be. *)
 type misfit =
   | No_process  (** none has this address, or it has ended *)
-  | Waits  (** it receives, and its mailbox is empty *)
+  | Waits  (** it receives, its mailbox is empty, and its deadline has not come *)
   | Not_a_send  (** [Mailbox_full] for another act *)
   | Not_a_resource_fault  (** a fault that only the program can cause *)
+  | Not_due  (** the process has no timer of this token that is due *)
+  | Not_a_reading
+      (** the clock would go back, or be at its end, where nothing runs *)
+
+type timer = { owner : Value.address; token : Mailbox.token }
 
 type ending =
   | Quiet of { waiting : Value.address list }
       (** every process waits for a message or has ended, so none acts again:
           no fault, and the end of any app whose processes serve others *)
-  | Schedule_ended of { ready : Value.address list }
-      (** these processes, at least one, neither wait nor have ended; a choice
-          of one gives its next act, or [Evaluation_stopped] *)
+  | Sleeps of { waiting : Value.address list; wake : Logical_time.ticks }
+      (** every process waits or has ended, no timer is due, and at [wake], later
+          than the clock, a deadline comes or a timer is due *)
+  | Schedule_ended of { ready : Value.address list; due : timer list }
+      (** these processes neither wait nor have ended, and these timers are due,
+          one or more of the two together; a choice of a process gives its next
+          act, or [Evaluation_stopped] *)
   | Misfit of { choice : int; misfit : misfit }
       (** the schedule is refused at its choice of this number, from 0 *)
   | Evaluation_stopped of { process : Value.address; stopped : Eval.stopped }
       (** the evaluator gives no act of the process, chosen next: its bound or
           its depth is reached, say *)
 
-(** The acts in their order, up to the ending. *)
+(** The events in their order, up to the ending. *)
 type run = { events : event list; ending : ending }
 
 val run : t -> choice list -> run
 
 (** ---- A recorded run compared ---- *)
 
-(** The acts that a compiled program's run recorded, in their order.  [whole]
+(** The events that a compiled program's run recorded, in their order.  [whole]
     says that the app was quiet at the end; a record that was cut, or a run
     whose fuel ended, is not whole. *)
 type recording = { events : event list; whole : bool }
 
 (** What the evaluator has where the record has something else. *)
 type evaluated =
-  | Acts of event
+  | Has of event
   | Cannot_act of misfit
   | Stops of Eval.stopped
       (** a value that outlives its region, which a build refuses *)
+  | Timer_due of timer
+  | Wakes_at of Logical_time.ticks
 
 type verdict =
   | Agrees  (** every act of every process, to the end *)
   | Agrees_as_prefix
-      (** every recorded act, where the record is not whole or a process ended
-          with a resource fault: nothing is said of what would have come after *)
+      (** every recorded event, where the record is not whole or a process ended
+          with a resource fault that the evaluator cannot see: nothing is said of what would have come after *)
   | Differs of { event : int; recorded : event option; evaluated : evaluated }
       (** at the act of this number, from 0; no recorded one where the record
           says that the app was quiet *)
@@ -135,9 +175,9 @@ type verdict =
           its own or at what it does not evaluate: neither agreement nor a
           difference *)
 
-(** [compare t recording] evaluates the recorded acts in their order, supplying
+(** [compare t recording] evaluates the recorded events in their order, supplying
     what the outside answered, [Full] and the resource faults alone, and
-    compares each act whole.  Whether the outside answered rightly is not
+    compares each event whole.  Whether the outside answered rightly is not
     judged here. *)
 val compare : t -> recording -> verdict
 

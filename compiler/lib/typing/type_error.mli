@@ -101,6 +101,7 @@ type problem =
           variable contains itself *)
   | Beyond_bound of Types.bound
   | Unbound_name
+  | Unbound_time_now  (** an unbound [Time.now], SML's reading of the calendar *)
   | Unbound_from_large
       (** an unbound [fromLarge]: the unsigned structures have none,
           because SML's keeps the low bits, which only [truncate] does *)

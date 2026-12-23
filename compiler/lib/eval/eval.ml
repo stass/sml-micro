@@ -23,8 +23,8 @@
    of one construct that evaluates them (components, fields) is a loop
    with an accumulator, never a recursion that keeps a frame per part.
 
-   Processes.  A send and a receive are the two operations whose result
-   another process has a part in.  Each performs an effect, which suspends
+   Processes.  Sends, receives, look-ups of a service, readings of the clock,
+   and timers and their cancellation reach outside the process.  Each performs an effect, which suspends
    the evaluation wherever it stands and hands [process]'s caller what the
    process does and the function that goes on with the answer.  So the walk
    is one direct recursion for a program with processes and for one without,
@@ -61,7 +61,16 @@ type _ Effect.t +=
       message : Value.t;
     }
       -> Eval_types.send_outcome Effect.t
-  | Receive : string Effect.t  (** the bytes of the message *)
+  | Receive : { deadline : Logical_time.ticks option } -> string option Effect.t
+      (** the bytes of the message, or none once the deadline has come *)
+  | Make_instant : { microseconds : Exact.t } -> Logical_time.ticks Effect.t
+  | Register : {
+      microseconds : Exact.t;
+      repeats : bool;
+      message : Value.t;
+    }
+      -> Mailbox.token Effect.t
+  | Cancel : Mailbox.token -> unit Effect.t
   | Look_up : { class_name : string } -> Value.address option Effect.t
       (** the process a service has *)
 
@@ -727,7 +736,10 @@ let at_build_time : Primitive.t -> build_time = function
       | Bytes_copy_heap | Bytes_copy_in ) ->
       Runs
   | Named (Process_send | Service_send) -> State "sending a message"
-  | Named (Process_receive | Process_receive_in) -> State "receiving a message"
+  | Named (Process_receive | Process_receive_in | Process_receive_by) -> State "receiving a message"
+  | Named Time_due -> State "reading the clock"
+  | Named (Process_send_after | Process_send_every) -> State "registering a timer"
+  | Named Process_cancel -> State "canceling a timer"
   | Named (Process_self | Service_whereis) -> State "asking for the address of a process"
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
@@ -924,7 +936,7 @@ let send run span destination message =
    through them alone: whether a datatype has an object of its own is the
    compiler's choice of layout, and a value without one may outlive the
    region. *)
-let receive run span home mailbox =
+let receive_by run span home ~deadline mailbox =
   ignore (own_address_of span mailbox : Value.address);
   match process_of run span with
   | _, None -> Internal_error.at span "Eval: a receive in a process without a mailbox"
@@ -932,7 +944,34 @@ let receive run span home mailbox =
       let builder : Message_codec.builder =
         { construct = constructed run; stamp = (fun () -> stamp run); home }
       in
-      Message_codec.decode codec builder messages (Effect.perform Receive)
+      Option.map (Message_codec.decode codec builder messages) (Effect.perform (Receive { deadline }))
+
+let receive run span home mailbox =
+  match receive_by run span home ~deadline:None mailbox with
+  | Some message -> message
+  | None -> Internal_error.at span "Eval: a receive without a deadline that gave up"
+
+let number n : Value.t = Integer (Exact.of_int n)
+
+let instant_after run span microseconds =
+  match run.running with
+  | App_process _ -> number (Effect.perform (Make_instant { microseconds }))
+  | Build_time | Program_entry -> stop_at span (Unsupported Clock_outside_app)
+
+let register run span ~repeats arg : Value.t =
+  ignore (process_of run span : Message_codec.t * Types.t option);
+  match Iarray.to_list (record_fields span arg) with
+  | [ mailbox; microseconds; message ] ->
+      ignore (own_address_of span mailbox : Value.address);
+      let microseconds = integer_of span microseconds in
+      number (Effect.perform (Register { microseconds; repeats; message }))
+  | _ -> not_a span "a triple"
+
+let cancel run span token =
+  ignore (process_of run span : Message_codec.t * Types.t option);
+  match Exact.to_small_int (integer_of span token) with
+  | Some token -> Effect.perform (Cancel token)
+  | None -> not_a span "a token"
 
 let whereis run span service =
   ignore (process_of run span : Message_codec.t * Types.t option);
@@ -1032,6 +1071,16 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   | Process_receive_in ->
       let region, mailbox = operands span arg in
       receive run span (Local (region_of span region)) mailbox
+  | Process_receive_by ->
+      let mailbox, instant = operands span arg in
+      let deadline = Some (Logical_time.of_word (integer_of span instant)) in
+      option_value run (receive_by run span Global ~deadline mailbox)
+  | Time_due -> instant_after run span (integer_of span arg)
+  | Process_send_after -> register run span ~repeats:false arg
+  | Process_send_every -> register run span ~repeats:true arg
+  | Process_cancel ->
+      cancel run span arg;
+      unit
   | Process_self -> Process (Address (own_address_of span arg))
   | Service_whereis -> whereis run span arg
   | Bytes_limit -> Integer (Exact.of_int (Core_ir.string_bits_max / 8))
@@ -1750,11 +1799,35 @@ let progress body : Eval_types.process =
                       message;
                       resume = Effect.Deep.continue rest;
                       abandon = (fun () -> abandoned rest) })
-          | Receive ->
+          | Receive { deadline } ->
               Some
                 (fun rest ->
                   Eval_types.Receives
-                    { resume = Effect.Deep.continue rest;
+                    { deadline;
+                      resume = Effect.Deep.continue rest;
+                      abandon = (fun () -> abandoned rest) })
+          | Make_instant { microseconds } ->
+              Some
+                (fun rest ->
+                  Eval_types.Makes_instant
+                    { microseconds;
+                      resume = Effect.Deep.continue rest;
+                      abandon = (fun () -> abandoned rest) })
+          | Register { microseconds; repeats; message } ->
+              Some
+                (fun rest ->
+                  Eval_types.Registers
+                    { microseconds;
+                      repeats;
+                      message;
+                      resume = Effect.Deep.continue rest;
+                      abandon = (fun () -> abandoned rest) })
+          | Cancel token ->
+              Some
+                (fun rest ->
+                  Eval_types.Cancels
+                    { token;
+                      resume = Effect.Deep.continue rest;
                       abandon = (fun () -> abandoned rest) })
           | Look_up { class_name } ->
               Some
@@ -1814,6 +1887,8 @@ let describe_unsupported (unsupported : unsupported) =
   | Regions ->
       "a region block, which build-time evaluation may not run (open the \
        region in the process that uses it)"
+  | Clock_outside_app ->
+      "a reading of the clock outside the processes of an app, where the clock has no value"
   | Writer_builds ->
       "a build into a writer, which only a scoped operation of a running \
        program provides"

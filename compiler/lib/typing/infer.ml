@@ -1900,8 +1900,8 @@ and infer_name ?(opened = true) cx env span long_name =
       exp_node (Operation primitive) (open_spine ty ~arguments:1) span
   | Some (Build destination) ->
       fail span (Build_function_misused { name = spelled long_name; destination })
-  (* The unsigned [fromLarge], [Vector.maxLen], and [compare], [sign]
-     and [fromLarge] on floats are refused by leaving them unbound, with a
+  (* The unsigned [fromLarge], [Vector.maxLen], [Time.now], and [compare],
+     [sign] and [fromLarge] on floats are refused by leaving them unbound, with a
      diagnostic that names the replacement (tracker
      refused_basis_name_by_spelling). *)
   | None -> (
@@ -1916,6 +1916,10 @@ and infer_name ?(opened = true) cx env span long_name =
             String.equal long_name.name "maxLen"
             && List.equal String.equal long_name.qualifiers [ "Vector" ]
           then fail span Unbound_vector_max_len
+          else if
+            String.equal long_name.name "now"
+            && List.equal String.equal long_name.qualifiers [ "Time" ]
+          then fail span Unbound_time_now
           else fail span Unbound_name)
 
 and infer_list cx env span exps =

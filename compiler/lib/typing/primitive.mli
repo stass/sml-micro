@@ -204,6 +204,20 @@ type named =
   | Process_self
       (** ['a mailbox -> 'a pid]: [Process.self], the address of the process
           the mailbox belongs to *)
+  | Time_due
+      (** [u64 -> u64]: the instant, in ticks of the engine's clock, that lies
+          so many microseconds after the clock's value *)
+  | Process_receive_by
+      (** ['a mailbox * u64 -> 'a option]: [Process.receiveBy], a receive that
+          gives up where the mailbox is empty at the instant or after it *)
+  | Process_send_after
+      (** ['a mailbox * u64 * 'a -> token]: [Process.sendAfter], a copy of the
+          message delivered to the process itself after so many microseconds *)
+  | Process_send_every
+      (** ['a mailbox * u64 * 'a -> token]: [Process.sendEvery], the same after
+          each further period *)
+  | Process_cancel
+      (** [token -> unit]: [Process.cancel], the end of the registration *)
   | Service_send
       (** ['a service * 'a -> (unit, sendError) result]: [Service.send], a send
           to the process that the service names now *)

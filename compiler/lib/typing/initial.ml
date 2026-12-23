@@ -300,6 +300,18 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Process_self ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (mailbox a) (pid a)))
+  | Time_due -> Types.monomorphic (arrow (integer U64) (integer U64))
+  | Process_receive_by ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a ->
+             arrow (pair (mailbox a) (integer U64)) (Types.constructed (Builtin Option) [ a ])))
+  | Process_send_after | Process_send_every ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a ->
+             marked_tuple
+               [ (mailbox a, plain); (integer U64, plain); (a, local) ]
+               (Types.token, plain)))
+  | Process_cancel -> Types.monomorphic (arrow Types.token unit)
   | Service_send ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a ->
@@ -365,7 +377,7 @@ let environment =
    and [Buffer.buildInto].  [Buffer] also holds the writer type and
    [buildError] with its constructors, [Parse] the reason of the parse form,
    [failure], with its constructors, and [Process] the types of a process's
-   address and of its mailbox, and [sendError] with its constructors, and
+   address, of its mailbox and of a registration's token, and [sendError] with its constructors, and
    [Service] the type of a service. *)
 let build_structures =
   let build name destination =
@@ -396,6 +408,7 @@ let build_structures =
       (enumeration "failure" Types.parse_failure_datatype Types.parse_failure);
     structure "Process"
       (builtin_type "pid" Pid :: builtin_type "mailbox" Mailbox
+      :: Env.abbreviation "token" (Types.monomorphic Types.token)
       :: enumeration "sendError" Types.send_error_datatype Types.send_error);
     structure "Service" [ builtin_type "service" Service ] ]
 

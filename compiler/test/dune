@@ -223,6 +223,32 @@
  (modules app_fixture)
  (libraries syntax typing basis eval driver))
 
+; The tables of time and tokens and the steps of a mailbox that the
+; specification of a mailbox gives; test_mailbox replays them.
+
+(rule
+ (targets mailbox_facts.txt)
+ (deps
+  mailbox_facts/render.rb
+  (glob_files %{workspace_root}/spec/mailbox/*.dl)
+  (glob_files %{workspace_root}/spec/mailbox/cases/*.dl)
+  (source_tree %{workspace_root}/tools/strata/lib))
+ (action
+  (with-stdout-to
+   mailbox_facts.txt
+   (run
+    %{env:RUBY=ruby}
+    -I
+    %{workspace_root}/tools/strata/lib
+    mailbox_facts/render.rb
+    %{workspace_root}/spec/mailbox))))
+
+(test
+ (name test_mailbox)
+ (modules test_mailbox)
+ (deps mailbox_facts.txt)
+ (libraries exact eval alcotest))
+
 (test
  (name test_app_run)
  (modules test_app_run)

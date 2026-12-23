@@ -32,7 +32,7 @@ type problem =
   | Annotation_name of Annotation.t
       (** the reserved word of an annotation used as an identifier *)
   | Integer_too_large  (** a magnitude above [2^64 - 1] *)
-  | Qualified_operator of Infix.t
+  | Qualified_operator of { qualifiers : string list; operator : Infix.t }
       (** a qualified identifier whose last part is an infix identifier,
           such as [Int.+]: refused in 0.1 *)
   | Refused of refused

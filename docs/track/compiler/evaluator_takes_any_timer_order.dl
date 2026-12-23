@@ -1,0 +1,10 @@
+item(id: :evaluator_takes_any_timer_order, title: "The evaluator lets a schedule serve due timers in any order", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    The engine serves due entries in one order: due time, app slot, process slot, position. App_run
+    serves whichever due timer the schedule or the record names, so a recorded run whose engine
+    served two of them the wrong way round still agrees. Once app_record.c records firings (M8.7f),
+    either App_run.compare holds a record to the order, over the entries that the clock value had
+    made due, or the runtime's own tests of its source are enough; decide there.
+  """).
+}

@@ -65,6 +65,7 @@ type problem =
   | Cyclic of { role : role; expected : Types.t; found : Types.t }
   | Beyond_bound of Types.bound
   | Unbound_name
+  | Unbound_time_now
   | Unbound_from_large
   | Unbound_vector_max_len
   | Unbound_float_name of { structure : string; name : float_name }
@@ -328,6 +329,7 @@ let refused_text : Equality.refused -> string = function
   | On_mailbox ->
       "mailboxes, which have no comparison; compare the addresses that \
        Process.self gives"
+  | On_token -> "tokens, which have no comparison: give each timer a message of its own"
   | On_service -> "services, which have no comparison; a program knows each by its name"
   | On_function -> "functions, which have no comparison"
   | On_tuple -> "tuples; compare their components"
@@ -569,6 +571,12 @@ let problem_text ~here = function
          or array fill at most %d words, and a longer one faults with \
          `ObjectTooLarge` when it is built"
         Image.element_payload_words
+  | Unbound_time_now ->
+      "this name is not bound; `Time.now` is not offered, since SML's reads the \
+       calendar and `Time` counts on the engine's clock: write `Time.deadline \
+       (Time.fromSeconds 5)` for the instant five seconds from now, and \
+       `Time.reached` to ask whether an instant has come; calendar time comes \
+       only from an import of the app"
   | Unbound_float_name { structure; name = Float_sign } ->
       Printf.sprintf
         "this name is not bound; `%s.sign` is not offered, since it fails \

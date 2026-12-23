@@ -121,6 +121,9 @@ type form =
   | Service_number of { class_name : string }
       (** a service, a value and no function: the constant number of the
           class's service *)
+  | Not_compiled
+      (** an operation on the clock or on registrations: Mono refuses a program
+          that reaches one, so none is lowered *)
   | Body of string
       (** no computation: the Basis function of this name, the
           primitive's body, which Write_back puts in place of every use

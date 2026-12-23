@@ -52,6 +52,7 @@ type form =
   | Own_address
   | Service_address
   | Service_number of { class_name : string }
+  | Not_compiled
   | Body of string
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
@@ -153,6 +154,9 @@ let form : Primitive.t -> form = function
   | Named Process_receive_in -> Receive_in
   | Named Process_self -> Own_address
   | Named Service_whereis -> Service_address
+  | Named (Time_due | Process_receive_by | Process_send_after | Process_send_every | Process_cancel)
+    ->
+      Not_compiled
   | Service { class_name } -> Service_number { class_name }
   | Named Bytes_limit -> Bytes_limit
   | Named Object_too_large_fault -> Fault Object_too_large

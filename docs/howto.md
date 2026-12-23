@@ -902,7 +902,8 @@ each test's comment names its seed).
   `refused_basis_name_by_spelling`): `U8.fromLarge` ->
   `Unbound_from_large` naming `truncate`; `Real`/`F64`/`F32` `.compare`,
   `.sign` -> `Unbound_float_name` naming `compareReal`, `.fromLarge` ->
-  naming `F32.fromReal`.
+  naming `F32.fromReal`; `Time.now` -> `Unbound_time_now`; an operator after
+  `Time.` is the lexer's (`Parse.time_replacement`).
   `lib/basis/` (lib `basis`) embeds it: `Embed` (build exe) writes
   `Basis_text` from the files the dune rule lists, in that order (= the
   elaboration order; new file -> list it there); `Basis.declarations ()`
@@ -1214,6 +1215,18 @@ each test's comment names its seed).
   `app_testing`). Tests: `test/test_app_run.ml` (`every_run` = all
   interleavings). Trap: the message check is `Driver`'s; `App_run` stops
   with an internal error on an unsendable value.
+  Time (M8.4b): logical; a schedule = `Turn` (a process acts), `Observe clock`,
+  `Fire {process; token}` (a due timer served); `Sleeps {wake}` = nothing before
+  that clock value; ticks at `app ~tick_hz` (tests: 1,000 Hz). `Logical_time` =
+  the arithmetic, `Mailbox` = ring + registration slots + tokens, both pure and
+  held to `spec/mailbox` by `test/test_mailbox.ml` over `mailbox_facts.txt`
+  (`mailbox_facts/render.rb`: 70 s, once per change of the spec). All orders of
+  a send, a timer, a deadline: `every_order` in `test_app_run.ml`.
+  `basis/process.sml` holds `Time` + `Process` (one hidden structure knows what
+  a duration + an instant are). The primitives (`timeDue`, `processReceiveBy`,
+  `processSendAfter`, `processSendEvery`, `processCancel`) type + evaluate;
+  `Mono.time_operations` refuses each until lowered (test_messages "time and
+  timers").
 * **Compiled apps vs the evaluator** (M8.6e; `make check-differential`):
   `test/app_differential.ml` builds each app (`Driver.app`), runs its image on
   `runtime/test/app_runner_{switch,goto,tail,collects}` (`runs`: grants, single

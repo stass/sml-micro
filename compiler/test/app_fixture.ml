@@ -33,9 +33,10 @@ let app ~step_bound (manifest : Manifest.t) text =
       entry = entry_of closed stated;
       start = stated.start;
       slots = stated.slots;
+      registrations = stated.registrations;
     }
   in
   or_fail Eval.describe_stop
     (App_run.app closed.typed
        (List.map class_of manifest.classes)
-       ~message_limit:manifest.max_message_bytes ~step_bound)
+       ~message_limit:manifest.max_message_bytes ~tick_hz:1000 ~step_bound)

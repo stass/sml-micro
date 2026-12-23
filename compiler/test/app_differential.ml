@@ -86,7 +86,7 @@ let act_of_line classes line =
             | None -> bad ())
         | _ -> bad ()
       in
-      { event = { process = address slot generation; act }; found_no_room = no_room words }
+      { event = Acted { process = address slot generation; act }; found_no_room = no_room words }
   | _ -> bad ()
 
 type record = { lines : line list; whole : bool }
@@ -171,7 +171,7 @@ let mailboxes_hold ({ classes; _ } : App_programs.t) lines =
         from 0 classes
   in
   let used slot = Queue.fold (fun sum bytes -> sum + bytes) 0 queues.(slot) in
-  let step index { event = { process; act }; found_no_room } =
+  let step index (process : Value.address) (act : App_run.act) found_no_room =
     match act with
     | Sent { destination; sent = Delivered message } ->
         let slot = slot_of destination in
@@ -183,13 +183,24 @@ let mailboxes_hold ({ classes; _ } : App_programs.t) lines =
         if used slot + bytes <= rings.(slot) then
           fail "event %d is refused a mailbox with room" index
     | Received _ -> ignore (Queue.pop queues.(process.slot))
+    | Received_from_timer _ | Gave_up | Removed_marker | Made_instant _ | Registered _ | Canceled _ ->
+        fail "event %d is of time, which no compiled program has" index
     | Returned | Faulted _ -> Queue.clear queues.(process.slot)
     | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ -> ()
   in
-  List.iteri step lines
+  List.iteri
+    (fun index { event; found_no_room } ->
+      match event with
+      | Acted { process; act } -> step index process act found_no_room
+      | Observed _ | Fired _ -> fail "event %d is of time, which no compiled program has" index)
+    lines
 
 let acts_of slot (events : App_run.event list) =
-  List.filter (fun ({ process; _ } : App_run.event) -> process.slot = slot) events
+  List.filter
+    (function
+      | App_run.Acted { process; _ } | Fired { process; _ } -> process.slot = slot
+      | Observed _ -> false)
+    events
 
 (* ---- One program ---- *)
 

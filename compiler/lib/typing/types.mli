@@ -218,6 +218,14 @@ val is_region : t -> bool
     constructors, one that [declare_datatype] never makes. *)
 val writer : t
 
+(** [token]: the type of the name of a registration, which only the process that
+    registered can use: a datatype with no constructors, one that
+    [declare_datatype] never makes, so no message holds one. *)
+val token : t
+
+(** [is_token t]: [t] is [token]. *)
+val is_token : t -> bool
+
 (** [build_error_datatype]: [buildError], the failures of an append to a
     writer, [TooLarge] and [Full] in that order; [build_error] is its
     type. *)
