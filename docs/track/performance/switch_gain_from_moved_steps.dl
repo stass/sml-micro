@@ -7,7 +7,7 @@ item(id: :switch_gain_from_moved_steps, title: "A change to the step definitions
     programs at turns of 512 fuel and 4.4% fewer at 64. The same change cost builds without a
     profile much more: 39% more cycles under switch on an x86-64 Mac, and fewer payments of fuel
     in a register than the check of the step code asks for.
-    Records: records:measurements/2026-12-23-steps-without-a-frame.md
+    Records: records:measurements/2026-12-23-steps-without-a-frame.md@803ed17
   """).
   idea(name: :one_part_alone, claim: "One of the three parts alone keeps the gain and passes the check of the step code; settled by each part by itself on the board and on the host", verdict: :untested, evidence: "").
 }
