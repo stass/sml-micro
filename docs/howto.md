@@ -3260,9 +3260,13 @@ each test's comment names its seed).
   `test_bytes.rb` runs under `make spec` / `make check C=spec/bytes`.
 * `spec/tla/`: `run.sh` runner; `Sched.tla` scheduler model + `SchedPair.tla`
   pair module + `Window.tla` one call's windows, polls + stops (README
-  "The scheduler model"); `export_trace.rb` writes
-  exported traces (build outputs, `$(BUILD)/tla-traces/<config>.trace`,
-  format in README "Exported traces"; M2 engine tests read them).
+  "The scheduler model"); `Device.tla` ownership of devices (unit, scopes,
+  resets, engine given up) + `Watch.tla` signals; `DeviceRuns.tla`,
+  `WatchRuns.tla` scripted executions over `Execution.tla` (README "The
+  device model"; new execution = script + `.cfg` + `run.sh` row);
+  `export_trace.rb` writes exported traces (build outputs,
+  `$(BUILD)/tla-traces/<config>.trace`, format in README "Exported traces";
+  the engine's tests read them).
 * `tools/strata/`, `tools/strata-track/`: imported, `ORIGIN.md` each;
   `tools/track` = tracker command.
 * `spec/layout/object.dl`: object header, limits, shape kinds, built-in

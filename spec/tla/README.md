@@ -5,8 +5,10 @@ runner that checks them with TLC. The runner was adapted from the owner's
 OpenBDB project (its `specs/tla/run.sh`): the parallel checks, the cache and
 the timing report are that runner's design. `Sched.tla` is the scheduler model, `SchedPair.tla` its
 pair module and `Window.tla` the window module (see "The scheduler model" below); `export_trace.rb` writes the
-model's exported traces. The ring model and the driver-ownership model will
-be added here.
+exported traces. `Device.tla` is the ownership model of devices and `Watch.tla`
+its companion for signals; `DeviceRuns.tla` and `WatchRuns.tla` hold their
+executions and `Execution.tla` the vocabulary they share (see "The device
+model"). The ring model will be added here.
 
 ## Running
 
@@ -471,3 +473,161 @@ adds no case.
 
 `Window_witness_stopped.cfg` shows that a call is stopped at its second draw.
 
+## The device model
+
+`Device.tla` checks what design section 13 promises of the ends of a device's
+holder and of its long operations; `Watch.tla` checks its rule of a watch. No
+report of the hardware and no expiry of the timer carries an identity the unit
+could read: the identities in the model belong to the environment, and the
+properties compare them with what the unit made of the event. This tests the
+claim that quiet replaces transfer identities.
+
+**Shape of `Device.tla`.** Two process slots of two apps each hold a device of
+one transaction unit; native code is its third client. In some configurations
+slot 1 holds a stream too, so that its callbacks nest. The unit is a pure state
+with functions (`Accept`, `Reported`, `Expired`, `Cleared`); every action is one
+crossing, one tranche or one context of the driver.
+
+| Actions | Who |
+|---|---|
+| `OpenFill`, `CloseFill`, `OpenTake`, `CloseTake`, `Receive` | A program, in any order, its scopes closed innermost first |
+| `End`, `Restart`, `Reset`, `GiveUp`, `Reuse` | Ends: a process at any point, the start of one reset by the engine or by the host in its place, the engine given up and its storage used again |
+| `NativeStart` | Native code on the same unit |
+| `Report`, `Sent`, `SendFails` | The hardware, whenever it likes; a report covers a finish, an error and the confirmation of an abort |
+| `Expire`, `TimerRuns` | The time of an operation passes; the timer's handler runs, perhaps long after |
+| `SetFlag` | The last act of a driver's context that has published |
+
+**The reset needs no state.** What a reset leaves of an operation at the
+hardware is the state behind a timeout whose answer was taken: aborted, no
+outcome, `Busy`. So the unit has no state for a reset at work, a second reset
+finds nothing to do, and the engine has nothing to forget.
+
+**Shape of `Watch.tla`.** One stream, reader or writer, in the finest steps that
+matter: a driver's context publishes, sets the flag and rings the doorbell; the
+host clears the doorbell, runs and sleeps; an observation clears a set flag and
+owes the message; the program receives it and attempts.
+
+### Properties
+
+| Property | What it says | Broken by |
+|---|---|---|
+| `OnlyTheTurnActs` | Whatever can still act for the unit is the operation that has the turn, so old work finds no later storage, record or hardware | `unit_freed_at_timeout` |
+| `OutcomeIsOwn` | An outcome was caused by the operation it is given as | `reports_twice`: a bus driver reports a finish and then the abort too; `expiry_trusted`: the timer's handler does not look whether the time of the operation it finds has passed |
+| `OneOutcome` | At most one outcome for each accepted operation | `late_reply_kept` |
+| `NothingInherited` | A running program finds no outcome and no failure of an earlier holder | `outcome_over_reset`; `reset_with_scope_only`; `reset_dropped`: a reset is not taken while that of another device of the unit is at work; `drain_failure_kept`: a failure while a reset drains stays |
+| `LentIsOpen` | A span is lent exactly while a scope of a running process is open on it or its reset is owed | `span_over_reset` |
+| `LentIsPrivate` | Nothing else reaches bytes while they are lent | `lends_unit_storage` |
+| `LentIsThere` | A lent reply exists: no message is taken for an answer | `hint_is_answer` |
+| `TurnIsAccepted` | The bus is held by an accepted operation, never by a callback | `turn_at_opening` |
+| `OneTurnEach` | A waiting client waits for at most one operation of each other client | `fixed_order` |
+| `ReuseAfterQuiet` | Storage is used again only when nothing can touch it | `reuse_at_once`, `reuse_native`, `reuse_signal`, `reuse_expiry` |
+| `Told` (`Device`) | A program that was refused and waits has a signal on its way once it would be answered | `quiet_unsignaled`, `own_change_awaited` |
+| `Recovers` | A device whose reset is owed accepts work again | `abort_forgotten` |
+| `Retires` | The storage of an engine given up is used again | none: a witness that `CanReuse` is not too strong |
+| `Answered` | An accepted operation is answered, by the timer alone | `bound_from_turn` |
+| `Served` | An accepted operation gets its turn, whatever callbacks stay open | `fixed_order_served` |
+| `Told` (`Watch`) | When a waiting program's operation would be answered, a signal is on its way | `flag_before_publication`, `cleared_after_look`, `flag_counts`: a count that wraps, `install_owes_nothing`, `told_after_busy_only`, `more_untold`, `loss_not_input` |
+| `Awake` | The host does not sleep through a signal | `bell_cleared_after_run` |
+| `Attempts` | The program attempts again | none: it follows from `Told` and the assumptions |
+| `ComesToRest` | An incomplete frame wakes nobody | `owes_what_remains` |
+
+A broken configuration names one property, the one its fault is about, and its
+row fails if TLC reports another. Several faults have consequences that break
+others too: a transfer beside a later operation (`unit_freed_at_timeout`,
+`reports_twice`, `reuse_native`, `reuse_at_once`) also fails `OutcomeIsOwn` and
+`LentIsPrivate`, `late_reply_kept` also `NothingInherited`, `reset_dropped` also
+`LentIsOpen`, `span_over_reset` also `LentIsThere`, and `hint_is_answer` also
+`LentIsPrivate`.
+
+**Assumptions of progress**, one specification for each question:
+
+- `SpecProgress` of `Device.tla` (`Recovers`, `Retires`): the host goes on
+  running the engine, or on giving it up; time passes; a driver's context
+  finishes; an aborted transfer reports in the end; a stream's hardware sends or
+  fails; a host that gives the engine up starts no more native work on the
+  unit, without which `Retires` fails. Nothing is assumed of a transfer that
+  was not aborted, or of a program.
+- `SpecTimer` (`Answered`): time passes and its handler runs. Nothing is assumed
+  of the hardware.
+- `SpecTurns` (`Served`): a bus with no timer on which every transfer reports.
+  Nothing is assumed of a program.
+- `SpecProgress` of `Watch.tla`: a driver's context that has published finishes;
+  the host goes round its loop; a program that can step again and again does
+  (strong fairness: a run may return for want of fuel before any step of it, but
+  not always).
+
+### Configurations
+
+| Config | Contains | Distinct states |
+|---|---|---|
+| `Device.cfg` | Both slots, native code, the timer, the engine given up: all safety properties but the three below | 851,538 |
+| `Device_nested.cfg` | Slot 1 with the stream, native code: the same properties with nested callbacks | 164,314 |
+| `Device_told.cfg` | Slot 1 with the stream, native code: `Told` for both devices | 890,542 |
+| `Device_turns.cfg`, `Device_served.cfg` | Both slots and native code, no timer | 17,113 and 4,697 |
+| `Device_recovers.cfg`, `Device_retires.cfg`, `Device_answered.cfg` | Slot 1 and native code, the first with the stream | 164,314, 6,656 and 4,309 |
+| `Device_deep.cfg`, `Device_recovers_deep.cfg` | `spec-deep`: everything at once; `Recovers` with both slots | 20,840,454 and 851,538 |
+| `Watch.cfg`, `Watch_send.cfg`, `Watch_attempts.cfg`, `Watch_rests.cfg` | A reader and a writer; a reader's progress | below 3,000 each |
+
+Operations are not counted, so a configuration covers runs of any length. An
+identity is one bit, taken so that nothing old carries it: `IdentitiesSuffice`
+says that one is always free. It rests on a client having one timer, whose new
+expiry takes the place of an older one not yet handled.
+
+### Executions
+
+A row of `DeviceRuns` or `WatchRuns` gives the model a script of steps with
+their answers. The model accepts it whole exactly when `Unfinished` fails, and
+the counterexample is exported as a trace in the format of "Exported traces",
+its first line the setup, then each step with its parameters.
+
+| Trace | Execution |
+|---|---|
+| `DeviceRuns_ends_in_a_call` | A holder ended in a fill's callback, just behind the commit, and in a take's callback, with a restart each time |
+| `DeviceRuns_ends_in_nested` | An end while a frame is built inside the callback of a reply: the frame is not sent, an earlier one drains |
+| `DeviceRuns_old_work_first` | A timeout, a restart, a start refused as `Busy`, the old completion, a start accepted |
+| `DeviceRuns_broken_accepted_early` | The same with the start accepted early: the old report becomes the new operation's reply |
+| `DeviceRuns_callback_kept` | A callback kept while the other device and native code use the bus |
+| `DeviceRuns_late_report` | A timeout at the hardware while the other device waits, and an expiry left behind that answers nothing |
+| `DeviceRuns_ends_twice` | An outcome not taken at an end; a restart and a second end while the reset is at work |
+| `DeviceRuns_given_up` | The engine given up with a scope open, a device not quiet and a native operation behind it |
+| `WatchRuns_merged_then_loss` | Merged changes, an attempt that takes nothing, a loss with a frame behind it |
+| `WatchRuns_room_grows` | A frame that finds too little room, and room that grows |
+
+### What it leaves out
+
+Memory ordering between contexts, which the port's discipline gives: each
+context acts whole and in one order. The contents of bytes: the properties
+speak of who may reach a storage. Fuel and the order of apps, which `Sched.tla`
+has; a reset goes before every step of a program, as mandatory work does, in any
+order among resets. An unavailable device has no state of its own: one whose
+abort is never confirmed stays `Busy`, safety holds, and `Recovers` assumes it
+away; a stream that failed answers `Busy` where the design has an error. Input
+that arrives across a reset: `Watch.tla` clears it in one step and has no
+property for it, so it is left to a stream's conformance cases. A stream that drops
+instead of draining is covered, since `SendFails` during a drain is the same
+step as the end of its abort.
+
+### Findings
+
+The two claims hold: quiet replaces the identity of a transfer, and a reset can
+be started and forgotten. They need what design sections 13 and 14 do not say
+yet, each shown by the broken configuration named; tracker
+`device_design_after_model` has the proposals.
+
+- **Quiet of every device is not quiet of the storage.** A host that keeps the
+  storage "until every device reports quiet" can use it again under native
+  code's transfer (`reuse_native`). It must also wait for the context that
+  published quiet to set its flag (`reuse_signal`) and for an expiry not yet
+  handled (`reuse_expiry`), which a handler cannot publish of itself.
+- **A change that the program makes itself** (`own_change_awaited`). A start
+  refused inside a callback on the same device, or because an outcome is not
+  taken, is useful once the program closes or takes. The rule of a watch says
+  that such a change owes an attempt; its list of changes does not have it. The
+  passing configurations take the program to know what it did.
+- **A failure behind a reset** (`drain_failure_kept`) falls between two rules:
+  the reset that would discard it has passed, and "unavailable" would hold the
+  next holder to bytes that were not its own.
+- **One report for each start** (`reports_twice`) and **a look at the deadline by
+  the timer's handler** (`expiry_trusted`) are obligations of a bus driver and
+  of the unit that the design does not state. Without them, quiet does not
+  replace identities.

@@ -1,15 +1,16 @@
 # frozen_string_literal: true
 
-# Turns the counterexample in a TLC log of the scheduler model into a trace
-# file the engine's tests replay.  run.sh calls
+# Turns the counterexample in a TLC log of a model that names its steps into
+# a trace file the engine's tests replay.  run.sh calls
 # it for every row whose kind is a trace kind, once the row has met its
 # expectation:
 #
 #   ruby export_trace.rb LOG KIND OUT
 #
-# The log comes from a check of Sched's SpecTrace, in which every state
-# carries `act`, the name of the action that made it, and `arg`, a record of
-# that action's parameters whose values are integers or strings.  The trace
+# The log comes from a check in which every state carries `act`, the name of
+# the action that made it, and `arg`, a record of that action's parameters
+# whose values are integers or strings: Sched's SpecTrace, or a script of
+# Execution.  The trace
 # file is plain text, one line each:
 #
 #   kind KIND                   scenario, fault, loop or owes

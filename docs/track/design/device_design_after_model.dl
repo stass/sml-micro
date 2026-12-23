@@ -1,0 +1,54 @@
+item(id: :device_design_after_model, title: "Design 13 and 14: what the ownership model found of a unit's storage, a watch's rule, a failure behind a reset and a driver's duties", severity: :high) {
+  serves(criterion: "gates before M9a").
+  tag(name: :spec).
+  body(text: """
+    spec/tla/Device.tla shows that the promises of design 13 hold with the additions below. In each,
+    the broken configuration named shows what happens without it.
+
+    1. "until every device reports quiet" (design 13, Ends; design 14, "Quiet arenas are not quiet
+    drivers") is too early for the unit's storage. reuse_native contradicts the text: the engine is
+    given up, its device reset and quiet, native code starts an operation on the unit, the host uses
+    the storage again, and the transfer writes into it. Two more cases the definition of quiet
+    covers ("no handler in progress") and leaves to the reader, since no handler can itself publish
+    that it has finished. reuse_signal: an aborted operation reports, the driver's context publishes
+    quiet, the host reads it and uses the storage again, and the context then sets the ready flag
+    there. reuse_expiry: an operation's time passes, it finishes before the timer's handler runs,
+    all is quiet, and the handler then runs on storage used again. Repair: the host waits for every
+    unit, not every device; a unit is quiet when no client's operation is left, native code's
+    included, no expiry is set or unhandled, and the context that published it has left the storage.
+    The host starts no more native work on the unit once it gives the engine up, or the wait need
+    not end.
+
+    2. "a change that can make an unsuccessful attempt useful owes one" (design 13, A watch) and the
+    list behind it disagree about a change the program makes itself, which the list has only for
+    input. own_change_awaited, a driver that signals what is listed: a start is refused because the
+    device's own callback is open, or because its outcome is not taken; the program closes the
+    callback or takes the outcome; the start would now be accepted and nothing tells it. A choice:
+    narrow the promise ("a change that the program did not make itself and that can make ...", the
+    remaining input staying the one exception), or signal at each such close and take, a message
+    that a program which knows what it did has no use for. Recommended: narrow it.
+
+    3. A failure of accepted bytes while a reset drains them (design 13, Ends, the first two rows)
+    falls between two rules: a failure is discarded by the reset behind the holder's end, which has
+    passed, and a device that cannot carry out its policy is unavailable until the host recovers. By
+    the second, the next holder finds the device unavailable for bytes that were not its own
+    (drain_failure_kept), and one failed write takes a stream away that a failure a moment earlier
+    would not have. Repair: such a failure ends the drain and the device is quiet; only a device
+    that cannot become quiet is unavailable. The failure is still reported, to the health report, as
+    design 14 asks of a host that gives the engine up.
+
+    4. Two duties are not stated (design 13, The driver's side). A bus driver reports once for each
+    start, whether the transfer finished, failed or was aborted (reports_twice: the second report is
+    taken for the next operation's). The unit compares the time with the deadline of the operation
+    it finds when the timer's handler runs, since an expiry can be left from an earlier one
+    (expiry_trusted: a new operation is answered Timeout at once), so the port's timer hands it the
+    time or the deadline that passed.
+
+    A simplification the model shows: what a reset leaves of an operation at the hardware is the
+    state behind a timeout that was taken, so the transaction unit needs no state for a reset at
+    work, and a reset of a device at work already is no case of its own.
+
+    Beside these, design 12 ("Failure and supervision") still lists "the expiry of a scope it holds"
+    among the ways a process ends, and design 13 gives a scope no deadline.
+    """).
+}

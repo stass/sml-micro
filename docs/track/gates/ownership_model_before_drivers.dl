@@ -3,9 +3,10 @@ item(id: :ownership_model_before_drivers, title: "G7b, first part: the ownership
   tag(name: :gate).
   tag(name: :hypothesis).
   idea(name: :quiet_replaces_transfer_identity, claim: "One holder and one operation at a time, with nothing started where an operation not yet quiet could touch it and a reset that discards what its holder left, let the engine do without transfer records and their identities while isolation holds through failures and reuse; the TLA+ model of plan row M9a.1 with its executions settles it",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "spec/tla/Device.tla: OnlyTheTurnActs, OutcomeIsOwn, OneOutcome and NothingInherited hold with no identity in a report or an expiry, over runs of any length, if a bus driver reports once for each start and the unit looks at the deadline when an expiry comes; without either they fail (reports_twice, expiry_trusted)").
   idea(name: :reset_started_and_forgotten, claim: "The reset of each device, started by the engine and then forgotten, is all the end of a holder needs: no walk over an ended process's marks and no account of a late reset; the model's executions of a holder ended inside nested callbacks and inside a build, of an engine given up with a scope open and of a restart and a second end while a reset is at work settle it",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "spec/tla/Device.tla: LentIsOpen, NothingInherited and Recovers hold with ends inside nested callbacks and builds, a restart and a second end while a reset is at work, and the engine given up; the unit needs no state for a reset at work. What the design has to add is in device_design_after_model").
+  closed(as: :done, note: "The model is spec/tla/Device.tla and Watch.tla, its executions DeviceRuns.tla and WatchRuns.tla, and spec/tla/README.md says what holds under which assumptions. Both claims hold; what design 13 and 14 have to add is device_design_after_model").
   body(text: """
     The first work of gate G7b, plan row M9a.1, and it comes before any driver, a generated fake and
     the pin driver of plan row M9a.1d included: design 13 removes requests, transfer records and
