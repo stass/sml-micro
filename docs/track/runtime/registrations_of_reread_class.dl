@@ -1,0 +1,15 @@
+item(id: :registrations_of_reread_class, title: "The bound on an app's registration slots is not judged again on the classes that run", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    runtime/src/loader.c reads each class again when it starts the class's processes, since a
+    host may change the image's bytes inside the load. It judges the mailbox of that copy
+    (smlm_mailbox_fits), but slot_identities_exceed_word spans the classes and is judged only
+    before the reservation. So a class whose registrations grow after admission, in a ring that
+    holds their markers, loads with more registration slots than one word tells apart. Nothing
+    packs a process slot and a registration slot into a word yet; with reply addresses (plan
+    row M8.7) one address could name two slots. Keep the most registrations of a class in
+    load_t where plan() judged them and refuse a larger one where the class is read again,
+    with a case in runtime/test/changed_classes.c, whose sample image needs a schema section
+    for a class with a mailbox, and a seeded fault beside SMLM_LOADER_SEED_UNBOUNDED_SLOTS.
+    """).
+}

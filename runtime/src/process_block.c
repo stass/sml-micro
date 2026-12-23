@@ -131,7 +131,8 @@ smlm_process_block_start(const smlm_process_block_t *block, void *base,
 		s->inbox = (void *)(at + block->inbox_at);
 		s->inbox->descriptor = c->mailbox - 1;
 		smlm_mailbox_init(&s->inbox->mailbox,
-		    (void *)(at + block->ring_at), block->ring_words, 0);
+		    (void *)(at + block->ring_at), block->ring_words,
+		    c->registrations);
 	}
 	return (outcome);
 }

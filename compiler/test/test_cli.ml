@@ -99,6 +99,14 @@ let row ~entry ~stack ~start ~slots ~memory =
 let app_states_its_class () =
   states_table manifest ~count:1 (row ~entry:0 ~stack:1024 ~start:1 ~slots:1 ~memory:2)
 
+(* The registrations of a class beside its memory class, and its ring with a
+   marker for each. *)
+let app_states_its_registrations () =
+  states_table
+    ~source:"fun main ((), self : int Process.mailbox) = ignore (Process.receive self)\n"
+    (manifest ^ "mailbox_bytes = 28\nregistrations = 3\n") ~count:1
+    (little_endian [ 0; 1024; 4096; 64; 1 lor (1 lsl 16); 2 lor (3 lsl 16); 1; 28 ])
+
 (* Each end of the range, and the limit of a program with no manifest. *)
 let app_states_its_message_limit () =
   let table = row ~entry:0 ~stack:1024 ~start:1 ~slots:1 ~memory:2 in
@@ -162,6 +170,18 @@ let swapped ~from ~into =
   ^ String.sub manifest (at + String.length from)
       (String.length manifest - at - String.length from)
 
+(* The most registration slots that one word tells apart, 131,072 process slots
+   of 32,768, are taken, and one process slot more is refused. *)
+let registrations_told_apart () =
+  let app last =
+    app_table ^ class_table ~name:"a" ~entry:"main" ~start:65535 512
+    ^ class_table ~name:"b" ~entry:"main" ~start:65535 512
+    ^ class_table ~name:"c" ~entry:"main" ~start:last 512 ~rest:"registrations = 32768\n"
+  in
+  Alcotest.(check bool) "2^32" true (Result.is_ok (Manifest.read (app 2)));
+  Alcotest.(check bool) "more" true (Result.is_error (Manifest.read (app 3)))
+
+(* Each refusal names the line of its key, or of the table that lacks one. *)
 let manifests_refused () =
   List.iter
     (fun (text, reason) ->
@@ -171,61 +191,82 @@ let manifests_refused () =
         ~stderr:("smlmc build: the manifest: " ^ reason ^ "\n") outcome)
     [ ("", "the manifest has no [[process]] table");
       ("process = []\n", "the manifest has no [[process]] table");
-      (process_table ^ app_table ^ process_table, "[[process]] name: two classes are named sum");
+      (process_table ^ app_table ^ process_table, "line 11: [[process]] name: two classes are named sum");
       (process_table, "the manifest has no [app] table");
       ("app = 1\n" ^ process_table, "app is not an [app] table");
-      ("[app]\n" ^ process_table, "[app] has no key max_message_bytes, which has no default");
+      ("[app]\n" ^ process_table, "line 1: [app] has no key max_message_bytes, which has no default");
       ("[app]\nmax_message_bytes = \"64\"\n" ^ process_table,
-       "[app] max_message_bytes is not an integer");
+       "line 2: [app] max_message_bytes is not an integer");
       ("[app]\nmax_message_bytes = 0\n" ^ process_table,
-       "[app] max_message_bytes is not from 1 to 256");
+       "line 2: [app] max_message_bytes is not from 1 to 256");
       ("[app]\nmax_message_bytes = 257\n" ^ process_table,
-       "[app] max_message_bytes is not from 1 to 256");
+       "line 2: [app] max_message_bytes is not from 1 to 256");
       (manifest ^ class_table ~name:"b" ~entry:"main" ~start:1 6,
-       "[[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes, in table 2 of 2");
-      ("[app]\nid = \"a\"\n" ^ process_table, "[app] id: this smlmc does not take the key");
-      ("[board]\n" ^ manifest, "board: this smlmc takes no table or key but [app] and [[process]]");
+       "line 14: [[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+      ("[app]\nid = \"a\"\n" ^ process_table, "line 2: [app] id: nothing in this smlmc acts on the key, so it is refused");
+      ("[board]\n" ^ manifest, "line 1: board: a manifest has no table or key but [app] and [[process]]");
       (manifest ^ "mailbox_bytes = 6\n",
-       "[[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+       "line 10: [[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (manifest ^ "mailbox_bytes = 4294967296\n",
-       "[[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+       "line 10: [[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (manifest ^ "\"\\u001b[2J\" = 1\n",
-       "[[process]] \\027[2J: this smlmc does not take the key");
+       "line 10: [[process]] \\027[2J: a manifest has no such key");
       (swapped ~from:"stack_bytes = 1024\n" ~into:"",
-       "[[process]] has no key stack_bytes, which has no default");
+       "line 3: [[process]] has no key stack_bytes, which has no default");
       (swapped ~from:"start = 1\n" ~into:"",
-       "[[process]] has no key start, which has no default");
+       "line 3: [[process]] has no key start, which has no default");
       (swapped ~from:"start = 1" ~into:"start = 65536",
-       "[[process]] start is not from 0 to 65535");
+       "line 6: [[process]] start is not from 0 to 65535");
       (swapped ~from:"start = 1" ~into:"start = -1",
-       "[[process]] start is not from 0 to 65535");
+       "line 6: [[process]] start is not from 0 to 65535");
       (swapped ~from:"start = 1" ~into:"start = 0",
-       "[[process]] has no key slots, which a class with start = 0 states");
+       "line 3: [[process]] has no key slots, which a class with start = 0 states");
       (swapped ~from:"start = 1" ~into:"start = 0\nslots = 0",
-       "[[process]] slots is not from 1 to 65535");
+       "line 7: [[process]] slots is not from 1 to 65535");
       (swapped ~from:"start = 1" ~into:"start = 1\nslots = 2",
-       "[[process]] slots is 2 and start is 1: a class starts a process in every slot, or with start = 0 in none");
+       "line 7: [[process]] slots is 2 and start is 1: a class starts a process in every slot, or with start = 0 in none");
       (swapped ~from:"\"sum\"" ~into:"\"case\"",
-       "[[process]] name: case is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
+       "line 4: [[process]] name: case is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
       (swapped ~from:"\"sum\"" ~into:"\"a-b\"",
-       "[[process]] name: a-b is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
+       "line 4: [[process]] name: a-b is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
       (swapped ~from:"\"sum\"" ~into:"\"true\"",
-       "[[process]] name: true is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
+       "line 4: [[process]] name: true is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
       (swapped ~from:"\"sum\"" ~into:"\"div\"",
-       "[[process]] name: div is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
-      (manifest ^ "memory = \"dma\"\n", "[[process]] memory is not \"normal\" or \"fast\"");
-      (manifest ^ "memory = 1\n", "[[process]] memory is not a string");
+       "line 4: [[process]] name: div is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
+      (manifest ^ "memory = \"dma\"\n", "line 10: [[process]] memory is not \"normal\" or \"fast\"");
+      (manifest ^ "memory = 1\n", "line 10: [[process]] memory is not a string");
       (swapped ~from:"1024" ~into:"0",
-       "[[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+       "line 7: [[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (swapped ~from:"4096" ~into:"4294967296",
-       "[[process]] heap_space_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+       "line 8: [[process]] heap_space_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (swapped ~from:"= 64" ~into:"= 63",
-       "[[process]] scratch_bytes is not a whole number of 4-byte words from 0 to 4294967292 bytes");
-      (swapped ~from:"1024" ~into:"\"1024\"", "[[process]] stack_bytes is not an integer");
+       "line 9: [[process]] scratch_bytes is not a whole number of 4-byte words from 0 to 4294967292 bytes");
+      (swapped ~from:"1024" ~into:"\"1024\"", "line 7: [[process]] stack_bytes is not an integer");
       (swapped ~from:"1024" ~into:"99999999999999999999",
        "not TOML: 99999999999999999999 is not an integer within the supported range");
       (swapped ~from:"\"main\"" ~into:"\"main ()\"",
-       "[[process]] entry is not the name of a function") ];
+       "line 5: [[process]] entry is not the name of a function");
+      (manifest ^ "registrations = -1\n", "line 10: [[process]] registrations is not from 0 to 65535");
+      (manifest ^ "registrations = 65536\n", "line 10: [[process]] registrations is not from 0 to 65535");
+      (* 65,538 slots of 65,535 numbers each pass 2^32 by 65,534 *)
+      (manifest ^ "mailbox_bytes = 1048576\nregistrations = 65535\n"
+       ^ class_table ~name:"b" ~entry:"main" ~start:65535 512 ^ class_table ~name:"c" ~entry:"main" ~start:2 512,
+       "line 11: [[process]] registrations is 65535, and the app has 65538 process slots: the two may multiply to at most 4294967296");
+      (* a comment of 4,000 lines, whose place a search by halves finds *)
+      (manifest ^ String.concat "" (List.init 4000 (fun _ -> "#\n")) ^ "a = 1\n",
+       "line 4010: [[process]] a: a manifest has no such key");
+      (* a value of more lines than the search passes: the refusal has no line *)
+      (manifest ^ "a = [" ^ String.make 100 '\n' ^ "]\nmemory = 1\n",
+       "[[process]] a: a manifest has no such key");
+      (manifest ^ "on_exit = \"stop\"\n",
+       "line 10: [[process]] on_exit: nothing in this smlmc acts on the key, so it is refused");
+      (manifest ^ "[[route]]\nname = \"a\"\n",
+       "line 10: [[route]]: nothing in this smlmc acts on the table, so it is refused");
+      (manifest ^ "\n# start\nregistration = 1\n",
+       "line 12: [[process]] registration: a manifest has no such key");
+      (* lines that a string holds are no keys *)
+      ("[app]\nmax_message_bytes = 64\n[[process]]\nentry = \"\"\"\nstart = 1\n\"\"\"\nstart = -1\n",
+       "line 7: [[process]] start is not from 0 to 65535") ];
   let with_stack stack_bytes : Manifest.t =
     let read = Result.get_ok (Manifest.read manifest) in
     let classes =
@@ -1414,6 +1455,8 @@ let () =
           Alcotest.test_case "an app states its class" `Quick app_states_its_class;
           Alcotest.test_case "an app states its message limit" `Quick app_states_its_message_limit;
           Alcotest.test_case "an app states its classes" `Quick app_states_its_classes;
+          Alcotest.test_case "an app states its registrations" `Quick app_states_its_registrations;
+          Alcotest.test_case "registrations told apart" `Quick registrations_told_apart;
           Alcotest.test_case "manifests refused" `Quick manifests_refused;
           Alcotest.test_case "any manifest is answered" `Quick any_manifest_answered;
           Alcotest.test_case "region limits" `Quick region_limits;

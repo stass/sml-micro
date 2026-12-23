@@ -23,10 +23,16 @@
     - [slots], the processes of the class that can exist at once, each with
       memory reserved for it: at least 1, and equal to [start] where that is
       not 0, which is its default;
-    - [memory], where that memory lies: ["normal"], the default, or ["fast"].
+    - [memory], where that memory lies: ["normal"], the default, or ["fast"];
+    - [registrations], the registration slots of each process, 0 by default,
+      each with room for one marker in the ring of the mailbox, and like
+      the ring in no image where the program uses no mailbox of the class: over
+      the app, its most in a class times the process slots are at most 2^32.
 
     Neither a size nor the message limit has a default, and every other table
-    and key is refused by its name, so nothing a manifest asks for is dropped in silence. *)
+    and key is refused by its name, so nothing a manifest asks for is dropped
+    in silence: the refusal tells a key of the format that nothing here acts on
+    from one that no manifest has. *)
 
 type process_class = {
   name : string;
@@ -40,6 +46,7 @@ type process_class = {
   mailbox_bytes : int option;
       (** of the ring of each process, where the table states it; whether a
           class must, and the least it may, follow from its messages *)
+  registrations : int;
 }
 
 type t = {
@@ -56,5 +63,7 @@ val message_limit : t option -> int
 val max_bytes : int
 
 (** [read text] is the manifest [text] spells, or why it is refused, one line
-    of printable ASCII, which numbers the table at fault where there are several. *)
+    of printable ASCII, which opens with the line of the table at fault,
+    or the one where the value of the key at fault ends, unless the manifest
+    has neither or its text is too tangled to find it soon. *)
 val read : string -> (t, string) result

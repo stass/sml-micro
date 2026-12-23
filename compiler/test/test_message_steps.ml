@@ -2,7 +2,7 @@
    listings show it, the mailbox of each class in the image, and what a build
    refuses.  What the programs mean is the evaluator's to say (test_app_run). *)
 
-let class_ ?(start = 1) ?mailbox_bytes name entry : Manifest.process_class =
+let class_ ?(start = 1) ?mailbox_bytes ?(registrations = 0) name entry : Manifest.process_class =
   {
     name;
     entry = { qualifiers = []; name = entry };
@@ -13,6 +13,7 @@ let class_ ?(start = 1) ?mailbox_bytes name entry : Manifest.process_class =
     heap_space_bytes = 1024;
     scratch_bytes = 0;
     mailbox_bytes;
+    registrations;
   }
 
 let build ?(options = Driver.chosen) classes text =
@@ -406,20 +407,35 @@ let refusals =
   let receives = "fun main ((), self : int Process.mailbox) = ignore (Process.receive self)" in
   let receives_bytes =
     "fun main ((), self : bytes Process.mailbox) = ignore (Process.receive self)" in
-  let main ?mailbox_bytes () = [ class_ "one" "main" ?mailbox_bytes ] in
+  let main ?mailbox_bytes ?registrations () =
+    [ class_ "one" "main" ?mailbox_bytes ?registrations ]
+  in
   [
     refused "no ring for a mailbox in use" (main ()) receives
       [ "process class one: [[process]] has no key mailbox_bytes, which a class whose mailbox \
          the program uses states: at least 16, for its largest message" ];
     refused "a ring below the largest record" (main ~mailbox_bytes:12 ()) receives
-      [ "process class one: [[process]] mailbox_bytes is 12, and the largest message of the \
-         mailbox needs 16" ];
+      [ "process class one: [[process]] mailbox_bytes is 12, and the mailbox needs 16, for \
+         its largest message" ];
     refused "a ring of the largest record" (main ~mailbox_bytes:16 ()) receives [];
     refused "a ring of the message limit, below the type's largest"
       (main ~mailbox_bytes:76 ()) receives_bytes [];
     refused "a ring below the message limit" (main ~mailbox_bytes:72 ()) receives_bytes
-      [ "process class one: [[process]] mailbox_bytes is 72, and the largest message of the \
-         mailbox needs 76" ];
+      [ "process class one: [[process]] mailbox_bytes is 72, and the mailbox needs 76, for \
+         its largest message" ];
+    refused "no ring for registrations" (main ~registrations:2 ()) receives
+      [ "process class one: [[process]] has no key mailbox_bytes, which a class whose mailbox \
+         the program uses states: at least 24, for its largest message and the markers of 2 \
+         registrations" ];
+    refused "a ring a marker short" (main ~mailbox_bytes:20 ~registrations:2 ()) receives
+      [ "process class one: [[process]] mailbox_bytes is 20, and the mailbox needs 24, for \
+         its largest message and the markers of 2 registrations" ];
+    refused "a ring with its markers" (main ~mailbox_bytes:24 ~registrations:2 ()) receives [];
+    refused "registrations for a mailbox never used" (main ~registrations:2 ())
+      "fun main ((), _ : int Process.mailbox) = ()" [];
+    refused "registrations of a unit entry" (main ~registrations:1 ()) "fun main () = ()"
+      [ "process class one: [[process]] registrations: the entry of the class takes no mailbox, \
+         which a registration delivers to" ];
     refused "a ring for a unit entry" (main ~mailbox_bytes:16 ()) "fun main () = ()"
       [ "process class one: [[process]] mailbox_bytes: the entry of the class takes no mailbox" ];
     refused "a ring for a mailbox never used" (main ~mailbox_bytes:16 ())

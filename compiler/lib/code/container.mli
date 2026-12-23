@@ -6,9 +6,10 @@
     (runtime/src/container.h) is the independent decoder of what this
     writes. *)
 
-(** A class's mailbox: the number of its message descriptor and the bytes of
-    its ring. *)
-type mailbox = { descriptor : int; bytes : int }
+(** A class's mailbox: the number of its message descriptor, the bytes of its
+    ring, and the registration slots of each process, whose markers the ring
+    has room for beside its messages. *)
+type mailbox = { descriptor : int; bytes : int; registrations : int }
 
 (** A process class as an image states it: the function ID of its entry, and
     the processes that start with the app, its slots, the memory its blocks lie

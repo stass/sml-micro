@@ -1383,7 +1383,7 @@ let refused_by_the_stack () =
       memory = Normal;
       stack_bytes = 128;
       heap_space_bytes = 1024;
-      scratch_bytes = 0; mailbox_bytes = None;
+      scratch_bytes = 0; mailbox_bytes = None; registrations = 0;
     } ] }
   in
   falls_back

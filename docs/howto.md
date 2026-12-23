@@ -1138,7 +1138,8 @@ each test's comment names its seed).
   the program's own datatype instances). A
   receive defines its message, then `Core_ir.origin_leaves`. The class's mailbox
   = `Driver.mailbox_of` (key `mailbox_bytes`: required once an operation names
-  the type, accepted and unused before that). Goldens: `test_message_steps`. A mailbox = `Types.builtin`
+  the type, accepted and unused before that; key `registrations` = a marker
+  each beside the largest record, in `Driver.mailbox_of` + C `smlm_mailbox_fits`). Goldens: `test_message_steps`. A mailbox = `Types.builtin`
   `Mailbox`: no leaf (`Mono.spread_constructed`), no expression makes one,
   `Sendable` refuses it, so no region or locality rule names it. Tests:
   `test/codec_facts/` (runtest: `dump.exe` = figures of `cases.sml` at
@@ -4247,7 +4248,8 @@ Run from repo root.
      it names.
 * **Build an app and run it on the engine**: `smlmc build bench/X/app.toml
   bench/X/X.sml x.img` (manifest = `compiler/lib/driver/manifest.ml`, otoml:
-  `[app] max_message_bytes`, required; one `[[process]]` a class, `start`, `slots`, `memory`; writes the class table), `smlm x.img` (exit 0, or 123 + the fault);
+  `[app] max_message_bytes`, required; one `[[process]]` a class, `start`, `slots`, `memory`, `registrations`; writes the class table;
+  a new key = `app_keys`/`process_keys` there, leaving `idle_*_keys`, refusals via `refuse_key`, which finds the line), `smlm x.img` (exit 0, or 123 + the fault);
   `$BUILD/runtime/plain/test/engine_runner x.img FUEL OPTIONS` prints what the
   process returned (exit 4 + the reason once a run spends nothing: an image
   built w/o a manifest, as `bench/images.rb` + `bench/run.rb` build theirs,

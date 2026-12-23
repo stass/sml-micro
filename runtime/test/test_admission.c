@@ -988,36 +988,48 @@ test_message_limit(smlm_unit_t *unit)
 
 /*
  * A class's mailbox: whole or absent, of a descriptor that the image has, and
- * with room for the largest record that a send lets through.  The section
- * holds the descriptor of a u32, whose record is 16 bytes, and that of a byte
- * string, of up to 508 bytes, of which the message limit lets 64 through.
+ * with room for the largest record that a send lets through beside a marker
+ * for each of the class's registrations, which no class without a mailbox has.
+ * The section holds the descriptor of a u32, whose record is 16 bytes, and that
+ * of a byte string, of up to 508 bytes, of which the message limit lets 64
+ * through.
  */
 static void
 test_mailboxes(smlm_unit_t *unit)
 {
 	const uint32_t good = SMLM_IMAGE_ENDPOINT_RULE_COUNT + 1;
 	const struct {
-		uint32_t mailbox, bytes;
+		uint32_t mailbox, bytes, registrations;
 		smlm_refusal_kind_t kind;
 		uint32_t rule;
 	} samples[] = {
-		{ 0, 0, 0, good },
-		{ 1, 16, 0, good },
-		{ 1, 12, SMLM_REFUSAL_ENDPOINT,
+		{ 0, 0, 0, 0, good },
+		{ 1, 16, 0, 0, good },
+		{ 1, 20, 1, 0, good },
+		{ 1, 262156, 65535, 0, good },
+		{ 1, 12, 0, SMLM_REFUSAL_ENDPOINT,
 		    SMLM_IMAGE_ENDPOINT_RULE_RECORD_EXCEEDS_MAILBOX },
-		{ 2, 76, 0, good },
-		{ 2, 72, SMLM_REFUSAL_ENDPOINT,
+		{ 2, 76, 0, 0, good },
+		{ 2, 72, 0, SMLM_REFUSAL_ENDPOINT,
 		    SMLM_IMAGE_ENDPOINT_RULE_RECORD_EXCEEDS_MAILBOX },
-		{ 3, 16, SMLM_REFUSAL_ENDPOINT,
+		{ 1, 16, 1, SMLM_REFUSAL_ENDPOINT,
+		    SMLM_IMAGE_ENDPOINT_RULE_RECORD_EXCEEDS_MAILBOX },
+		{ 1, 20, 2, SMLM_REFUSAL_ENDPOINT,
+		    SMLM_IMAGE_ENDPOINT_RULE_RECORD_EXCEEDS_MAILBOX },
+		{ 1, 262152, 65535, SMLM_REFUSAL_ENDPOINT,
+		    SMLM_IMAGE_ENDPOINT_RULE_RECORD_EXCEEDS_MAILBOX },
+		{ 3, 16, 0, SMLM_REFUSAL_ENDPOINT,
 		    SMLM_IMAGE_ENDPOINT_RULE_MAILBOX_DESCRIPTOR_UNKNOWN },
-		{ UINT32_MAX, 16, SMLM_REFUSAL_ENDPOINT,
+		{ UINT32_MAX, 16, 0, SMLM_REFUSAL_ENDPOINT,
 		    SMLM_IMAGE_ENDPOINT_RULE_MAILBOX_DESCRIPTOR_UNKNOWN },
-		{ 1, 0, SMLM_REFUSAL_QUOTA,
+		{ 1, 0, 0, SMLM_REFUSAL_QUOTA,
 		    SMLM_IMAGE_QUOTA_RULE_CLASS_MAILBOX_INCOMPLETE },
-		{ 0, 16, SMLM_REFUSAL_QUOTA,
+		{ 0, 16, 0, SMLM_REFUSAL_QUOTA,
 		    SMLM_IMAGE_QUOTA_RULE_CLASS_MAILBOX_INCOMPLETE },
-		{ 1, 18, SMLM_REFUSAL_QUOTA,
+		{ 1, 18, 0, SMLM_REFUSAL_QUOTA,
 		    SMLM_IMAGE_QUOTA_RULE_CLASS_SIZE_MISALIGNED },
+		{ 0, 0, 1, SMLM_REFUSAL_QUOTA,
+		    SMLM_IMAGE_QUOTA_RULE_CLASS_REGISTRATIONS_WITHOUT_MAILBOX },
 	};
 	/* The head, the two records, and their tables of one leaf each. */
 	const uint32_t schemas[] = { 2, 7, 1, 4 | 4 << 16,
@@ -1040,6 +1052,8 @@ test_mailboxes(smlm_unit_t *unit)
 	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
 		quotas[7] = samples[i].mailbox;
 		quotas[8] = samples[i].bytes;
+		quotas[6] = SMLM_IMAGE_PROCESS_MEMORY_NORMAL |
+		    samples[i].registrations << 16;
 		sections = (smlm_sections_t){ .table = v->table,
 		    .table_bytes = v->table_bytes, .code = v->code,
 		    .code_bytes = v->code_bytes,
@@ -1058,6 +1072,55 @@ test_mailboxes(smlm_unit_t *unit)
 		    (uint32_t)refusal.quota.rule, samples[i].rule);
 	}
 	free(scratch);
+}
+
+/*
+ * One word tells the registration slots of an app's processes apart, each
+ * process with as many numbers as the class of the most registrations has,
+ * wherever that class stands.  131,072 slots of 32,768 are 2^32, the most, and
+ * one registration or one slot more is refused for the section.
+ */
+static void
+test_slot_identities(smlm_unit_t *unit)
+{
+	const struct {
+		uint32_t slots;
+		uint32_t registrations[3];
+		bool stated;
+	} samples[] = {
+		{ 2, { 32768, 0, 0 }, true },
+		{ 2, { 0, 0, 32768 }, true },
+		{ 2, { 32769, 0, 0 }, false },
+		{ 2, { 1, 32769, 1 }, false },
+		{ 2, { 0, 0, 32769 }, false },
+		{ 3, { 0, 32768, 0 }, false },
+		{ 65535, { 65535, 65535, 65535 }, false },
+	};
+
+	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+		const uint32_t *registrations = samples[i].registrations;
+#define	SPAWNED(slots, registrations)					\
+	0, 64, 64, 0, (uint32_t)(slots) << 16,				\
+	SMLM_IMAGE_PROCESS_MEMORY_NORMAL | (registrations) << 16, 1, 1 << 20
+		const uint32_t quotas[] = { 64,
+		    SPAWNED(65535, registrations[0]),
+		    SPAWNED(samples[i].slots, registrations[1]),
+		    SPAWNED(65535, registrations[2]) };
+#undef	SPAWNED
+		const smlm_sections_t sections = {
+		    .quotas = (const uint8_t *)quotas,
+		    .quotas_bytes = sizeof(quotas), .class_count = 3 };
+		smlm_refusal_t refusal;
+		uint32_t limit;
+
+		SMLM_CHECK_EQ(unit, smlm_quotas_stated(&sections, &limit,
+		    &refusal), samples[i].stated);
+		if (samples[i].stated)
+			continue;
+		SMLM_CHECK(unit, refusal.kind == SMLM_REFUSAL_QUOTA &&
+		    !refusal.quota.names_class && refusal.quota.rule ==
+		    SMLM_IMAGE_QUOTA_RULE_SLOT_IDENTITIES_EXCEED_WORD);
+	}
 }
 
 /*
@@ -1121,6 +1184,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_class_rules),
 	SMLM_UNIT_CASE(test_message_limit),
 	SMLM_UNIT_CASE(test_mailboxes),
+	SMLM_UNIT_CASE(test_slot_identities),
 	SMLM_UNIT_CASE(test_sections_at_any_address),
 	SMLM_UNIT_CASE(test_scratch_too_small),
 	SMLM_UNIT_CASE(test_branch_below_zero),

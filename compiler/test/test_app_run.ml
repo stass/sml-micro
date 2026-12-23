@@ -10,7 +10,7 @@ let class_ ?(start = 1) name : Manifest.process_class =
     memory = Normal;
     stack_bytes = 1024;
     heap_space_bytes = 1024;
-    scratch_bytes = 0; mailbox_bytes = None;
+    scratch_bytes = 0; mailbox_bytes = None; registrations = 0;
   }
 
 let app ?(limit = 64) ?(step_bound = Eval.step_bound) classes text =

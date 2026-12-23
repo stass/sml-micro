@@ -291,6 +291,8 @@ struct smlm_class {
 	/* One more than the descriptor's number, or zero without a mailbox. */
 	uint32_t	mailbox;
 	uint32_t	mailbox_bytes;
+	/* Registration slots of a process, a marker of the ring for each. */
+	uint32_t	registrations;
 };
 
 /*

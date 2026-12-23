@@ -1074,7 +1074,7 @@ class TestImage < Minitest::Test
   # ---- part 8: the quota section ----------------------------------------------
 
   CLASS_KIND = 6
-  GOOD_CLASS = { entry: 0, stack_bytes: 64, heap_space_bytes: 4096, scratch_bytes: 0, start: 1, slots: 1, memory: 2, mailbox: 0, mailbox_bytes: 0 }.freeze
+  GOOD_CLASS = { entry: 0, stack_bytes: 64, heap_space_bytes: 4096, scratch_bytes: 0, start: 1, slots: 1, memory: 2, registrations: 0, mailbox: 0, mailbox_bytes: 0 }.freeze
 
   # cases/base.dl with a quota section of `bytes` that holds the message
   # limit and `classes`, `count` of them counted by the header.
@@ -1171,6 +1171,41 @@ class TestImage < Minitest::Test
     assert_equal [], mailbox_refusal([mailed(0, 76)], [64], limit: 65)
   end
 
+  # Beside the largest record, a ring holds a marker of one word for each
+  # registration slot of its class.
+  # Seeded failure: a rule without the markers admits a ring of 80 bytes with
+  # one slot, and one that counts a marker too few a ring of 84 with two.
+  def test_mailbox_holds_the_markers_of_its_registrations
+    assert_equal [], mailbox_refusal([mailed(1, 84, registrations: 1), mailed(1, 80 + (4 * 65_535), registrations: 65_535)], [0, 65])
+    [[80, 1], [84, 2], [76 + (4 * 65_535), 65_535]].each do |bytes, registrations|
+      assert_equal [[:record_exceeds_mailbox, 1]],
+                   mailbox_refusal([mailed(1, 80), mailed(1, bytes, registrations:)], [0, 65]), [bytes, registrations]
+    end
+  end
+
+  # A registration delivers into a mailbox, so a class without one has none.
+  def test_registrations_need_a_mailbox
+    assert_equal [[:class_registrations_without_mailbox, 1], [:class_registrations_without_mailbox], false],
+                 class_verdict([GOOD_CLASS, GOOD_CLASS.merge(registrations: 1)])
+  end
+
+  # One word tells the registration slots of an app's processes apart, each
+  # class numbering its own as widely as the widest does: 65,537 slots of a
+  # process and 65,535 registrations pass, one slot more does not.
+  def test_slot_identities_fit_a_word
+    wide = mailed(0, 80, registrations: 65_535)
+    many = GOOD_CLASS.merge(start: 0, slots: 65_535)
+    refusal = lambda do |*classes|
+      text = [class_text(classes), "descriptor_count(image: :classes, count: 1).", "descriptor_largest(image: :classes, number: 0, bytes: 0)."].join("\n")
+      PROGRAM.database(text:, name: "identities").check!.rows(:first_quota_refusal).map(&:rule)
+    end
+    assert_equal [], refusal.call(many, many, many)
+    assert_equal [], refusal.call(many, wide.merge(start: 0, slots: 2))
+    assert_equal [], refusal.call(many, mailed(0, 131_088, registrations: 32_768, start: 0, slots: 2), many)
+    assert_equal [:slot_identities_exceed_word], refusal.call(many, wide.merge(start: 0, slots: 3))
+    assert_equal [:slot_identities_exceed_word], refusal.call(many, wide, many)
+  end
+
   # A ring and its descriptor are stated together, the ring in whole words.
   def test_mailbox_is_whole
     { { mailbox_bytes: 80 } => :class_mailbox_incomplete, { mailbox: 1 } => :class_mailbox_incomplete,
@@ -1195,9 +1230,11 @@ class TestImage < Minitest::Test
     assert_equal 0, m.rows(:constant, name: :first_generation).first.value
   end
 
-  def test_record_framing_is_the_budgets
-    budget = File.read(File.join(__dir__, "..", "budget", "budget.dl"))[/:message_framing, value: (\d+)/, 1].to_i
-    assert_equal budget, db.check!.rows(:constant, name: :record_framing_bytes).first.value
+  def test_record_framing_and_markers_are_the_budgets
+    budget = File.read(File.join(__dir__, "..", "budget", "budget.dl"))
+    { message_framing: :record_framing_bytes, marker_bytes: :marker_bytes }.each do |theirs, ours|
+      assert_equal budget[/:#{theirs}, value: (\d+)/, 1].to_i, db.check!.rows(:constant, name: ours).first.value, ours
+    end
   end
 
   def test_endpoint_without_descriptor_count
@@ -1209,7 +1246,8 @@ class TestImage < Minitest::Test
   def test_quota_rules
     assert_equal [[1, :quota_section_size, :section], [2, :message_limit_out_of_range, :section],
                   [3, :class_size_misaligned, :class], [4, :class_size_zero, :class],
-                  [5, :class_slots_zero, :class], [6, :class_started_and_spawned, :class], [7, :class_memory_unknown, :class], [8, :class_mailbox_incomplete, :class]],
+                  [5, :class_slots_zero, :class], [6, :class_started_and_spawned, :class], [7, :class_memory_unknown, :class], [8, :class_mailbox_incomplete, :class],
+                  [9, :class_registrations_without_mailbox, :class], [10, :slot_identities_exceed_word, :section]],
                  db.check!.rows(:quota_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
   end
 

@@ -622,25 +622,35 @@ let program options ~path text =
 let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
     Container.mailbox option =
   let refuse text = refuse (Printf.sprintf "process class %s: [[process]] %s" stated.name text) in
+  let registrations = stated.registrations in
   match (App_messages.mailbox messages ~entry, stated.mailbox_bytes) with
+  | No_mailbox, None when registrations > 0 ->
+      refuse "registrations: the entry of the class takes no mailbox, which a registration delivers to"
   | (No_mailbox | Never_used), None | Never_used, Some _ -> None
   | No_mailbox, Some _ -> refuse "mailbox_bytes: the entry of the class takes no mailbox"
   | Used { number; figures }, stated_bytes -> (
       let word = (Image.word_info Image_types.Word_function).bytes in
       let largest = min figures.largest message_limit in
-      let least = Image.record_framing_bytes + (word * ((largest + word - 1) / word)) in
+      let least =
+        Image.record_framing_bytes + (word * ((largest + word - 1) / word))
+        + (Image.marker_bytes * registrations)
+      in
+      let holds =
+        if registrations = 0 then "its largest message"
+        else Printf.sprintf "its largest message and the markers of %d registrations" registrations
+      in
       match stated_bytes with
       | None ->
           refuse
             (Printf.sprintf
                "has no key mailbox_bytes, which a class whose mailbox the program uses states: at \
-                least %d, for its largest message"
-               least)
+                least %d, for %s"
+               least holds)
       | Some bytes when bytes < least ->
           refuse
             (Printf.sprintf
-               "mailbox_bytes is %d, and the largest message of the mailbox needs %d" bytes least)
-      | Some bytes -> Some { descriptor = number; bytes })
+               "mailbox_bytes is %d, and the mailbox needs %d, for %s" bytes least holds)
+      | Some bytes -> Some { descriptor = number; bytes; registrations })
 
 let app options ~(manifest : Manifest.t) ~path text =
   let class_of (emitted : Emit.program) (stated : Manifest.process_class) mailbox entry =

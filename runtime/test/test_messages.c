@@ -85,7 +85,8 @@ image_of(const program_t *p, uint32_t limit, uint8_t out[IMAGE_MAX])
 		const smlm_class_t *c = &p->classes[i];
 		const uint32_t words[8] = { c->entry, c->stack_bytes,
 		    c->heap_space_bytes, c->scratch_bytes,
-		    c->start | c->slots << 16, c->memory, c->mailbox,
+		    c->start | c->slots << 16,
+		    c->memory | c->registrations << 16, c->mailbox,
 		    c->mailbox_bytes };
 
 		memcpy(&quotas[1 + 8 * i], words, sizeof(words));
@@ -282,10 +283,11 @@ static const uint32_t schemas[] = { 2,
 #define	RING(n)		((n) * 16)
 
 /* A class of n processes entered at function f, with a mailbox. */
-#define	CLASS(f, n, descriptor, ring) {					\
+#define	CLASS(f, n, descriptor, ring, ...) {				\
 	.entry = (f), .stack_bytes = 64, .heap_space_bytes = 512,	\
 	.scratch_bytes = 128, SMLM_STARTS(n),				\
-	.mailbox = (descriptor) + 1, .mailbox_bytes = (ring) }
+	.mailbox = (descriptor) + 1, .mailbox_bytes = (ring),		\
+	__VA_ARGS__ }
 #define	WITHOUT_MAILBOX(f, n) {						\
 	.entry = (f), .stack_bytes = 64, .heap_space_bytes = 512,	\
 	.scratch_bytes = 128, SMLM_STARTS(n) }
@@ -434,6 +436,7 @@ test_two_senders(smlm_unit_t *unit)
 /*
  * A ring of one message: the second send is refused as full and leaves the
  * first as it was, and once the receiver has taken that, a send has room.
+ * So too in a ring of two, one of which is the room of four markers.
  */
 static void
 test_full_then_room(smlm_unit_t *unit)
@@ -449,26 +452,31 @@ test_full_then_room(smlm_unit_t *unit)
 	};
 	static const uint32_t functions[] = { FUNCTION(0, 4),
 	    FUNCTION(20, 8) };
-	static const smlm_class_t classes[] = { WITHOUT_MAILBOX(0, 2),
+	static const smlm_class_t alone[] = { WITHOUT_MAILBOX(0, 2),
 	    CLASS(1, 1, WORD, RING(1)) };
+	static const smlm_class_t marked[] = { WITHOUT_MAILBOX(0, 2),
+	    CLASS(1, 1, WORD, RING(2), .registrations = 4) };
 	/*
 	 * The class of two has no service, and its second process, which runs
 	 * right after the first each time, finds the ring full.
 	 */
-	static const program_t p = PROGRAM(code, functions, classes);
+	static const program_t programs[] = {
+	    PROGRAM(code, functions, alone), PROGRAM(code, functions, marked) };
 	host_t h;
 
-	host_open(unit, &h, &p, LIMIT, 0);
-	(void)run_out(unit, &h, GRANT);
-	SMLM_CHECK(unit, returned(&h, 0, (const uint32_t[]){ 9,
-	    SMLM_ISA_SEND_OUTCOME_SENT, SMLM_ISA_SEND_OUTCOME_FULL,
-	    SMLM_ISA_SEND_OUTCOME_SENT }, 4));
-	SMLM_CHECK(unit, returned(&h, 1, (const uint32_t[]){ 9,
-	    SMLM_ISA_SEND_OUTCOME_FULL, SMLM_ISA_SEND_OUTCOME_FULL,
-	    SMLM_ISA_SEND_OUTCOME_FULL }, 4));
-	SMLM_CHECK(unit, returned(&h, 2, (const uint32_t[]){ 7, 0, 0, 0,
-	    9, 0, 0, 0 }, 8));
-	host_close(&h);
+	for (size_t i = 0; i < COUNT(programs); i++) {
+		host_open(unit, &h, &programs[i], LIMIT, 0);
+		(void)run_out(unit, &h, GRANT);
+		SMLM_CHECK(unit, returned(&h, 0, (const uint32_t[]){ 9,
+		    SMLM_ISA_SEND_OUTCOME_SENT, SMLM_ISA_SEND_OUTCOME_FULL,
+		    SMLM_ISA_SEND_OUTCOME_SENT }, 4));
+		SMLM_CHECK(unit, returned(&h, 1, (const uint32_t[]){ 9,
+		    SMLM_ISA_SEND_OUTCOME_FULL, SMLM_ISA_SEND_OUTCOME_FULL,
+		    SMLM_ISA_SEND_OUTCOME_FULL }, 4));
+		SMLM_CHECK(unit, returned(&h, 2, (const uint32_t[]){ 7, 0, 0, 0,
+		    9, 0, 0, 0 }, 8));
+		host_close(&h);
+	}
 }
 
 /*

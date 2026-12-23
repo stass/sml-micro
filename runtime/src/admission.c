@@ -138,6 +138,8 @@ static bool	class_breaks(const smlm_class_t *c,
     smlm_image_quota_rule_t rule);
 static smlm_image_constant_rule_t constant_breach(const smlm_code_t *code,
     uint32_t at, uint32_t *next);
+static bool	section_breaks(const smlm_sections_t *sections, uint32_t limit,
+    smlm_image_quota_rule_t rule);
 static bool	mailboxes_admitted(const smlm_sections_t *sections,
     const smlm_code_t *code, smlm_refusal_t *refusal);
 static uint32_t	constant_word(const smlm_code_t *code, uint32_t at);
@@ -459,7 +461,8 @@ bool
 smlm_quotas_stated(const smlm_sections_t *sections, uint32_t *message_limit,
     smlm_refusal_t *refusal)
 {
-	uint32_t index, limit, rule;
+	uint32_t index, limit;
+	smlm_image_quota_rule_t rule;
 	smlm_class_t c;
 
 	/* The header's count is below 2^16; a larger one is refused as unequal. */
@@ -472,24 +475,22 @@ smlm_quotas_stated(const smlm_sections_t *sections, uint32_t *message_limit,
 	}
 	limit = smlm_load_le(sections->quotas +
 	    SMLM_IMAGE_APP_QUOTA_MAX_MESSAGE_BYTES_OFFSET, SMLM_IMAGE_WORD_BYTES);
-	if (limit < SMLM_IMAGE_LEAST_MESSAGE_LIMIT ||
-	    limit > SMLM_IMAGE_GREATEST_MESSAGE_LIMIT) {
-		*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_QUOTA,
-		    .quota = { .rule =
-		    SMLM_IMAGE_QUOTA_RULE_MESSAGE_LIMIT_OUT_OF_RANGE } };
-		return (false);
-	}
-	for (rule = SMLM_IMAGE_QUOTA_RULE_MESSAGE_LIMIT_OUT_OF_RANGE + 1;
+	for (rule = SMLM_IMAGE_QUOTA_RULE_MESSAGE_LIMIT_OUT_OF_RANGE;
 	    rule <= SMLM_IMAGE_QUOTA_RULE_COUNT; rule++) {
+		if (section_breaks(sections, limit, rule)) {
+			*refusal = (smlm_refusal_t){
+			    .kind = SMLM_REFUSAL_QUOTA,
+			    .quota = { .rule = rule } };
+			return (false);
+		}
 		for (index = 0; index < sections->class_count; index++) {
 			c = smlm_class_at(sections, index);
-			if (!class_breaks(&c,
-			    (smlm_image_quota_rule_t)rule))
+			if (!class_breaks(&c, rule))
 				continue;
 			*refusal = (smlm_refusal_t){
 			    .kind = SMLM_REFUSAL_QUOTA, .quota = {
-			    .rule = (smlm_image_quota_rule_t)rule,
-			    .names_class = true, .class_index = index } };
+			    .rule = rule, .names_class = true,
+			    .class_index = index } };
 			return (false);
 		}
 	}
@@ -497,13 +498,52 @@ smlm_quotas_stated(const smlm_sections_t *sections, uint32_t *message_limit,
 	return (true);
 }
 
-/* Whether class c breaks rule, one of those on a class alone. */
+/*
+ * How many registration slots the words of an app's reply addresses tell
+ * apart: its process slots times the most registrations of a class.  Both
+ * counts of a class and the count of classes are below 2^16, so nothing here
+ * nears the end of 64 bits.
+ */
+static uint64_t
+slot_identities(const smlm_sections_t *sections)
+{
+	uint32_t index, registrations = 0;
+	uint64_t slots = 0;
+	smlm_class_t c;
+
+	for (index = 0; index < sections->class_count; index++) {
+		c = smlm_class_at(sections, index);
+		slots += c.slots;
+		if (c.registrations > registrations)
+			registrations = c.registrations;
+	}
+	return (slots * registrations);
+}
+
+/*
+ * Whether the section breaks rule as a whole, limit its message limit; false
+ * for a rule on one entry of it.
+ */
+static bool
+section_breaks(const smlm_sections_t *sections, uint32_t limit,
+    smlm_image_quota_rule_t rule)
+{
+	if (rule == SMLM_IMAGE_QUOTA_RULE_MESSAGE_LIMIT_OUT_OF_RANGE)
+		return (limit < SMLM_IMAGE_LEAST_MESSAGE_LIMIT ||
+		    limit > SMLM_IMAGE_GREATEST_MESSAGE_LIMIT);
+	if (rule == SMLM_IMAGE_QUOTA_RULE_SLOT_IDENTITIES_EXCEED_WORD)
+		return (slot_identities(sections) > (uint64_t)UINT32_MAX + 1);
+	return (false);
+}
+
+/* Whether class c breaks rule; false for a rule that is not on a class. */
 static bool
 class_breaks(const smlm_class_t *c, smlm_image_quota_rule_t rule)
 {
 	switch (rule) {
 	case SMLM_IMAGE_QUOTA_RULE_QUOTA_SECTION_SIZE:
 	case SMLM_IMAGE_QUOTA_RULE_MESSAGE_LIMIT_OUT_OF_RANGE:
+	case SMLM_IMAGE_QUOTA_RULE_SLOT_IDENTITIES_EXCEED_WORD:
 		return (false);
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_SIZE_MISALIGNED:
 		return ((c->stack_bytes | c->heap_space_bytes |
@@ -520,6 +560,8 @@ class_breaks(const smlm_class_t *c, smlm_image_quota_rule_t rule)
 		    c->memory != SMLM_IMAGE_PROCESS_MEMORY_NORMAL);
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_MAILBOX_INCOMPLETE:
 		return ((c->mailbox == 0) != (c->mailbox_bytes == 0));
+	case SMLM_IMAGE_QUOTA_RULE_CLASS_REGISTRATIONS_WITHOUT_MAILBOX:
+		return (c->mailbox == 0 && c->registrations != 0);
 	}
 	/* A rule this build does not know is broken. */
 	return (true);
@@ -547,7 +589,10 @@ smlm_class_at(const smlm_sections_t *sections, uint32_t index)
 	    .slots = smlm_load_le(at + SMLM_IMAGE_PROCESS_CLASS_SLOTS_OFFSET,
 	    SMLM_IMAGE_PROCESS_CLASS_SLOTS_SIZE),
 	    .memory = smlm_load_le(at + SMLM_IMAGE_PROCESS_CLASS_MEMORY_OFFSET,
-	    SMLM_IMAGE_WORD_BYTES),
+	    SMLM_IMAGE_PROCESS_CLASS_MEMORY_SIZE),
+	    .registrations = smlm_load_le(at +
+	    SMLM_IMAGE_PROCESS_CLASS_REGISTRATIONS_OFFSET,
+	    SMLM_IMAGE_PROCESS_CLASS_REGISTRATIONS_SIZE),
 	    .mailbox = smlm_load_le(at +
 	    SMLM_IMAGE_PROCESS_CLASS_MAILBOX_OFFSET, SMLM_IMAGE_WORD_BYTES),
 	    .mailbox_bytes = smlm_load_le(at +
@@ -561,12 +606,16 @@ smlm_mailbox_fits(const smlm_class_t *c, const smlm_code_t *code)
 	smlm_message_figures_t message;
 
 	if (c->mailbox == 0)
-		return (c->mailbox_bytes == 0);
-	/* The largest message is a u16, so the sum does not wrap. */
+		return (c->mailbox_bytes == 0 && c->registrations == 0);
+	/*
+	 * The largest message and the registrations are u16, so the sum does
+	 * not wrap.
+	 */
 	return (smlm_code_message(code, c->mailbox - 1, &message) &&
 	    SMLM_IMAGE_RECORD_FRAMING_BYTES +
 	    (message.largest + SMLM_IMAGE_WORD_BYTES - 1) /
-	    SMLM_IMAGE_WORD_BYTES * SMLM_IMAGE_WORD_BYTES <= c->mailbox_bytes);
+	    SMLM_IMAGE_WORD_BYTES * SMLM_IMAGE_WORD_BYTES +
+	    c->registrations * SMLM_IMAGE_MARKER_BYTES <= c->mailbox_bytes);
 }
 
 /*
