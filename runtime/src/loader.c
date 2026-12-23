@@ -66,6 +66,7 @@ typedef struct load {
 	uint32_t		 timers;
 	/* The most registration slots of a process of any class. */
 	uint32_t		 registrations;
+	uint32_t		 message_limit;
 	smlm_app_layout_t	 end;
 } load_t;
 
@@ -82,7 +83,7 @@ typedef struct placed {
 
 static smlm_err	admit_into(void *ctx, const smlm_grant_t *grant,
     smlm_admitted_t *out);
-static bool	place(const smlm_sections_t *sections, uint32_t index,
+static bool	place(const load_t *load, uint32_t index,
     smlm_app_layout_t *l, placed_t *out);
 static uint32_t	started_slots(const smlm_class_t *c);
 static bool	has_service(const smlm_class_t *c);
@@ -172,15 +173,14 @@ has_service(const smlm_class_t *c)
 }
 
 /*
- * Lays out the blocks of class index of sections after those l holds, in the
+ * Lays out the blocks of class index of the load after those l holds, in the
  * memory class it names.  False when a block, or the layout with them, is too
  * large for any arena.
  */
 static bool
-place(const smlm_sections_t *sections, uint32_t index, smlm_app_layout_t *l,
-    placed_t *out)
+place(const load_t *load, uint32_t index, smlm_app_layout_t *l, placed_t *out)
 {
-	out->class = smlm_class_at(sections, index);
+	out->class = smlm_class_at(&load->sections, index);
 #ifndef SMLM_LOADER_SEED_MEMORY_IGNORED
 	out->memory = out->class.memory == SMLM_IMAGE_PROCESS_MEMORY_FAST ?
 	    SMLM_MEMORY_FAST : SMLM_MEMORY_NORMAL;
@@ -188,7 +188,8 @@ place(const smlm_sections_t *sections, uint32_t index, smlm_app_layout_t *l,
 	/* Seeded fault: every block is in NORMAL. */
 	out->memory = SMLM_MEMORY_NORMAL;
 #endif
-	if (!smlm_process_block(&out->class, &out->block))
+	if (!smlm_process_block(&out->class, load->message_limit,
+	    &out->block))
 		return (false);
 	return (smlm_app_layout_class(l, out->memory, out->block.bytes,
 	    out->class.slots, &out->run));
@@ -230,7 +231,7 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 	out->count = load->slots;
 #endif
 	for (uint32_t i = 0; i < sections->class_count; i++) {
-		if (!place(sections, i, &l, &p))
+		if (!place(load, i, &l, &p))
 			return (SMLM_ERR_IMAGE);
 		/*
 		 * Seeded faults: without each of these, a class that grew leaves
@@ -335,6 +336,7 @@ plan(load_t *load, smlm_demand_t *demand)
 	};
 	if (sections->class_count == 0)
 		return (SMLM_OK);
+	load->message_limit = app.message_limit;
 	load->tables = demand->normal;
 	/* Fewer than 2^16 classes of fewer than 2^16 slots: below 2^32. */
 	for (uint32_t i = 0; i < sections->class_count; i++) {
@@ -361,7 +363,7 @@ plan(load_t *load, smlm_demand_t *demand)
 	    load->timers, &load->end))
 		return (SMLM_ERR_MEMORY);
 	for (uint32_t i = 0; i < sections->class_count; i++)
-		if (!place(sections, i, &load->end, &p))
+		if (!place(load, i, &load->end, &p))
 			return (SMLM_ERR_MEMORY);
 	demand->normal = load->end.normal;
 	demand->fast = load->end.fast;

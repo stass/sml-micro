@@ -479,7 +479,7 @@ test_process_block_parts(smlm_unit_t *unit)
 	smlm_process_block_t b;
 
 	for (size_t i = 0; i < 2; i++) {
-		SMLM_CHECK(unit, smlm_process_block(&sizes[i], &b));
+		SMLM_CHECK(unit, smlm_process_block(&sizes[i], 0, &b));
 		SMLM_CHECK(unit, b.objects_at ==
 		    sizeof(smlm_process_storage_t));
 		SMLM_CHECK(unit, b.stack_at - b.objects_at ==
@@ -521,13 +521,13 @@ test_process_block_limit(smlm_unit_t *unit)
 	smlm_process_block_t b;
 
 	for (size_t i = 0; i < sizeof(past) / sizeof(past[0]); i++)
-		SMLM_CHECK(unit, !smlm_process_block(&past[i], &b));
-	SMLM_CHECK(unit, smlm_process_block(&c, &b));
+		SMLM_CHECK(unit, !smlm_process_block(&past[i], 0, &b));
+	SMLM_CHECK(unit, smlm_process_block(&c, 0, &b));
 	c.stack_bytes += (uint32_t)((UINT64_C(1) << 31) - b.bytes) - 4;
-	SMLM_CHECK(unit, smlm_process_block(&c, &b));
+	SMLM_CHECK(unit, smlm_process_block(&c, 0, &b));
 	SMLM_CHECK(unit, b.bytes == (UINT64_C(1) << 31) - 4);
 	c.stack_bytes += 4;
-	SMLM_CHECK(unit, !smlm_process_block(&c, &b));
+	SMLM_CHECK(unit, !smlm_process_block(&c, 0, &b));
 }
 
 /*
@@ -638,9 +638,9 @@ test_slots_times_block(smlm_unit_t *unit)
 	image_t image;
 	smlm_err err;
 
-	SMLM_CHECK(unit, smlm_process_block(&c, &b));
+	SMLM_CHECK(unit, smlm_process_block(&c, 0, &b));
 	c.stack_bytes += (uint32_t)(bytes - b.bytes);
-	SMLM_CHECK(unit, smlm_process_block(&c, &b) && b.bytes == bytes);
+	SMLM_CHECK(unit, smlm_process_block(&c, 0, &b) && b.bytes == bytes);
 	image = app(&c, 1);
 	SMLM_CHECK_EQ(unit, smlm_container_read(image.bytes, image.size,
 	    &container), SMLM_CONTAINER_ACCEPTED);
@@ -670,7 +670,7 @@ test_fast_share(smlm_unit_t *unit)
 	smlm_process_block_t b;
 	fixture_t f;
 
-	SMLM_CHECK(unit, smlm_process_block(&classes[0], &b));
+	SMLM_CHECK(unit, smlm_process_block(&classes[0], 0, &b));
 	cfg.normal_bytes += 8192;
 	cfg.fast_bytes = (uint32_t)(3 * round_up(b.bytes));
 	fixture_init(unit, &f, cfg);
@@ -711,7 +711,7 @@ test_load_reserves_processes(smlm_unit_t *unit)
 
 	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 6, 1, 0, &l));
 	for (size_t i = 0; i < 3; i++)
-		SMLM_CHECK(unit, smlm_process_block(&classes[i], &b) &&
+		SMLM_CHECK(unit, smlm_process_block(&classes[i], 0, &b) &&
 		    smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL, b.bytes,
 		    classes[i].slots, &run));
 	kept = round_up(l.normal);
@@ -829,17 +829,21 @@ test_load_judges_schemas(smlm_unit_t *unit)
 /*
  * The mailboxes of a class's processes are reserved with the rest: each block
  * holds the record of one, after the object memory's, and its ring at the end;
- * the share that holds them all loads, and one that lacks an alignment unit of
- * the last ring refuses the load and leaves nothing.
+ * behind that, aligned, each registration slot takes 32 bytes and the message
+ * limit in whole words.  The share that holds them all loads, and one that
+ * lacks an alignment unit of the last block refuses the load and leaves
+ * nothing.
  */
 static void
 test_load_reserves_mailboxes(smlm_unit_t *unit)
 {
-	const uint32_t ring = 4096;
+	const uint32_t ring = 4096, slots = 3;
+	/* The limit that the images here state. */
+	const uint32_t limit = 64;
 	smlm_class_t class = { .stack_bytes = 1024, .heap_space_bytes = 256,
 	    SMLM_STARTS(2) };
 	smlm_config_t cfg = small_config();
-	smlm_process_block_t with, without;
+	smlm_process_block_t with, without, fires;
 	smlm_app_layout_t l;
 	smlm_block_run_t run;
 	smlm_sections_t sections;
@@ -849,10 +853,20 @@ test_load_reserves_mailboxes(smlm_unit_t *unit)
 	fixture_t f;
 	size_t at;
 
-	SMLM_CHECK(unit, smlm_process_block(&class, &without));
+	SMLM_CHECK(unit, smlm_process_block(&class, 0, &without));
 	class.mailbox = 1;
 	class.mailbox_bytes = ring;
-	SMLM_CHECK(unit, smlm_process_block(&class, &with));
+	SMLM_CHECK(unit, smlm_process_block(&class, 0, &with));
+	class.registrations = slots;
+	for (uint32_t most = 61; most <= 65; most++) {
+		SMLM_CHECK(unit, smlm_process_block(&class, most, &fires));
+		SMLM_CHECK(unit, fires.ring_at == with.ring_at &&
+		    fires.registrations_at % 8 == 0 &&
+		    fires.registrations_at - with.bytes < 8 &&
+		    fires.bytes == fires.registrations_at +
+		    (size_t)slots * (32 + (most + 3) / 4 * 4));
+	}
+	SMLM_CHECK(unit, smlm_process_block(&class, limit, &fires));
 	SMLM_CHECK(unit, with.inbox_at == without.stack_at &&
 	    with.stack_at - with.inbox_at == sizeof(smlm_inbox_t) &&
 	    with.ring_at - with.memory_at ==
@@ -868,7 +882,7 @@ test_load_reserves_mailboxes(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, smlm_load_demand(&sections, &demand), SMLM_OK);
 	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 2, 0,
 	    2 * smlm_class_timers(&class), &l) &&
-	    smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL, with.bytes, 2,
+	    smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL, fires.bytes, 2,
 	    &run) && demand.normal == l.normal);
 	cfg.normal_bytes = (uint32_t)(round_up(demand.normal) +
 	    round_up(demand.scratch));

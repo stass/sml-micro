@@ -24,8 +24,8 @@
  * SMLM_PEERS_SEED_ANY_DESCRIPTOR, SMLM_PEERS_SEED_NO_WAKE,
  * SMLM_PEERS_SEED_PUBLISHED_EARLY, SMLM_PEERS_SEED_OUTCOMES_EXCHANGED,
  * SMLM_PEERS_SEED_ORIGIN_OVER_MESSAGE, SMLM_PEERS_SEED_TAKEN_STAYS_ARMED,
- * SMLM_PEERS_SEED_ARMED_WHEN_PAST and SMLM_PEERS_SEED_OUTCOME_UNWRITTEN plant a
- * fault that the tests must catch.
+ * SMLM_PEERS_SEED_ARMED_WHEN_PAST, SMLM_PEERS_SEED_OUTCOME_UNWRITTEN and
+ * SMLM_PEERS_SEED_REGISTRATIONS_STAY plant a fault that the tests must catch.
  */
 
 #ifndef SMLM_PEERS_H
@@ -38,18 +38,21 @@
 #include "interp.h"
 #include "mailbox.h"
 #include "object.h"
+#include "registrations.h"
 #include "scheduler.h"
 #include "timers.h"
 
 /*
- * The mailbox of a process whose class has one: its ring, and the number of
- * the message descriptor that every record in the ring follows.
+ * The mailbox of a process whose class has one: its ring, its registration
+ * slots, whose markers the ring holds, and the number of the message descriptor
+ * that every record in the ring and every message in a slot follows.
  */
 typedef struct smlm_inbox smlm_inbox_t;
 
 struct smlm_inbox {
-	smlm_mailbox_t	 mailbox;
-	uint32_t	 descriptor;
+	smlm_mailbox_t		 mailbox;
+	smlm_registrations_t	 registrations;
+	uint32_t		 descriptor;
 };
 
 /*
@@ -127,7 +130,8 @@ smlm_peer_of_service(const smlm_peers_t *peers, uint32_t service)
 
 /*
  * Ends the process of the slot by the call end, which it keeps: no address
- * names the process from here on, and what its ring still held is gone.
+ * names the process from here on, and what its ring still held is gone, as are
+ * its registrations.
  */
 static inline void
 smlm_process_slot_end(smlm_process_slot_t *s, smlm_call_t end)
@@ -138,8 +142,13 @@ smlm_process_slot_end(smlm_process_slot_t *s, smlm_call_t end)
 	/* Seeded fault: without this, an address reaches the next process. */
 	s->generation++;
 #endif
-	if (s->inbox != NULL)
+	if (s->inbox != NULL) {
 		smlm_mailbox_clear(&s->inbox->mailbox);
+#ifndef SMLM_PEERS_SEED_REGISTRATIONS_STAY
+		/* Seeded fault: without this, a registration outlives it. */
+		smlm_registrations_forget(&s->inbox->registrations);
+#endif
+	}
 }
 
 /*
@@ -189,8 +198,9 @@ typedef enum smlm_sending {
 
 /*
  * Whether a receive of the process in slot slot that names the descriptor would
- * find a message at the head of its ring, and then its bytes.  False for a
- * process that is alone, whose peers are NULL.
+ * find a message at the head of its ring, or the marker of a registration that
+ * has one to deliver, and then its bytes.  False for a process that is alone,
+ * whose peers are NULL.
  */
 bool		smlm_peers_pending(const smlm_peers_t *peers, uint32_t slot,
     uint32_t descriptor, uint32_t *bytes);

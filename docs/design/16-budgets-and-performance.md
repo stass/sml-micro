@@ -10,7 +10,7 @@
 | Frame stack | 1,536 | Including frame records |
 | Scratch | 1,024 | Including a sentinel, 1,020 usable |
 | Mailbox ring | 512 | Encoded messages, each padded to four bytes and with 12 bytes of framing. 16 bytes are set aside for the markers of the four registrations. |
-| Registrations | 384 | Four × 96: 32 bytes of state, which hold the time of the firing and a timer's deadline and period, plus an encoded message of at most 64 bytes |
+| Registrations | 384 | Four × 96: 32 bytes of state, which hold the token, the count and the time of the firing and a timer's period, plus an encoded message of at most 64 bytes, the app's limit in whole words. A timer's due time is not here but in the order of the timers, 12 bytes for each registration and each mailbox (section 11) |
 | Process control | 448 | Sixteen region marks, the pending operation, turn and wait state, high-water marks |
 | **Process total** | **8,512** | |
 

@@ -251,8 +251,8 @@ test_new_mailbox(smlm_unit_t *unit)
 
 /*
  * A class that gains registration slots, in a ring that held the markers of so
- * many from the start: nothing of it grows, but the slots of the app are more
- * than were judged.
+ * many from the start, and loses more of its stack than they take: its bytes
+ * fit, but the slots of the app are more than were judged.
  */
 static void
 test_grown_registrations(smlm_unit_t *unit)
@@ -270,12 +270,14 @@ test_grown_registrations(smlm_unit_t *unit)
 	first.registrations = 0;
 	after = before;
 	after.registrations = 40;
+	before.stack_bytes += 8192;
 	check_change_behind(unit, first, before, after);
 }
 
 /*
  * More registration slots than the class was judged with, but no more than
- * another class has: the due times of the app would pass their table.
+ * another class has, in bytes that a smaller stack leaves: the due times of the
+ * app would pass their table.
  */
 static void
 test_grown_timers(smlm_unit_t *unit)
@@ -290,6 +292,7 @@ test_grown_timers(smlm_unit_t *unit)
 	before.registrations = 1;
 	after = before;
 	after.registrations = 50;
+	before.stack_bytes += 8192;
 	check_change_behind(unit, first, before, after);
 }
 

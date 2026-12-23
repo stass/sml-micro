@@ -174,16 +174,33 @@ test_addresses(smlm_unit_t *unit)
 	host_close(&h);
 }
 
+/* A registration that delivers the word value; its token, 0 for none. */
+static uint32_t
+enroll(smlm_inbox_t *inbox, uint32_t value, uint64_t period)
+{
+	smlm_registrations_t *r = &inbox->registrations;
+	uint8_t *to = smlm_registrations_offer(r, sizeof(value));
+
+	if (to == NULL)
+		return (0);
+	for (uint32_t i = 0; i < sizeof(value); i++)
+		to[i] = (uint8_t)(value >> 8 * i);
+	return (r->slots[smlm_registrations_open(r, sizeof(value),
+	    period)].token);
+}
+
 /*
  * The end of a process, seen from its slot: its address names nothing, and
  * still nothing once the slot has another process, whose own address does; no
- * service finds the slot empty; and its ring holds nothing.
+ * service finds the slot empty; its ring holds nothing; and its registrations
+ * have ended, so that no token names one and none fires.
  */
 static void
 test_end_of_a_slot(smlm_unit_t *unit)
 {
 	smlm_process_storage_t first, second;
 	uint32_t ring[8], services[] = { 1 };
+	alignas(uint64_t) uint8_t registrations[2 * (32 + 4)];
 	smlm_inbox_t inbox;
 	smlm_process_slot_t slots[2] = {
 		[1] = { .process = (void *)&first, .inbox = &inbox },
@@ -192,8 +209,13 @@ test_end_of_a_slot(smlm_unit_t *unit)
 	    .slot_count = 2, .service_count = 1 };
 	const uint8_t record[4] = { 0 };
 	smlm_mailbox_head_t head;
+	uint32_t token;
 
-	smlm_mailbox_init(&inbox.mailbox, ring, COUNT(ring), 0);
+	smlm_mailbox_init(&inbox.mailbox, ring, COUNT(ring), 2);
+	smlm_registrations_init(&inbox.registrations, registrations, 2, 4);
+	token = enroll(&inbox, 1, 1);
+	SMLM_CHECK(unit, smlm_registrations_fire(&inbox.registrations,
+	    &inbox.mailbox, 0, 1, 0));
 	SMLM_CHECK(unit, smlm_mailbox_append(&inbox.mailbox, record,
 	    sizeof(record), 0, 0));
 	SMLM_CHECK(unit, smlm_peer_at(&peers, 1, 0) == &slots[1]);
@@ -212,6 +234,12 @@ test_end_of_a_slot(smlm_unit_t *unit)
 	SMLM_CHECK(unit, smlm_peer_of_service(&peers, 0) == NULL);
 	SMLM_CHECK(unit, smlm_mailbox_head(&inbox.mailbox, &head) ==
 	    SMLM_MAILBOX_EMPTY);
+	SMLM_CHECK(unit, !smlm_registrations_fire(&inbox.registrations,
+	    &inbox.mailbox, 0, 1, 0));
+	SMLM_CHECK_EQ(unit, smlm_registrations_cancel(&inbox.registrations,
+	    token), SMLM_REGISTRATION_NONE);
+	SMLM_CHECK(unit, smlm_registrations_offer(&inbox.registrations, 0) ==
+	    NULL);
 	SMLM_CHECK_EQ(unit, slots[1].end.result, SMLM_ISA_RESULT_RETURNED);
 
 	slots[1].process = (void *)&second;
@@ -443,6 +471,65 @@ test_full_then_room(smlm_unit_t *unit)
 		    SMLM_ISA_SEND_OUTCOME_FULL }, 4));
 		SMLM_CHECK(unit, returned(&h, 2, (const uint32_t[]){ 7, 0, 0, 0,
 		    9, 0, 0, 0 }, 8));
+		host_close(&h);
+	}
+}
+
+/*
+ * What fired is received in the order in which the registrations became
+ * pending, each with the origin of a timer, its token and the firings beyond
+ * the first, at the price of its message.  A receive under another descriptor
+ * is refused as it is with a message at the head.
+ */
+static void
+test_registrations_delivered(smlm_unit_t *unit)
+{
+	static const uint16_t code[] = {
+		OP(RECV, 0, 0), WORD, OP(RECV, 4, 0), WORD, OP(RET, 0, 1),
+		/* 5: a receive under another descriptor. */
+		OP(RECV, 0, 0), BYTES, OP(RET, 0, 1),
+	};
+	static const uint32_t functions[] = { FUNCTION(0, 8), FUNCTION(5, 8) };
+	static const smlm_class_t takes[] = {
+	    CLASS(0, 1, WORD, RING(2), .registrations = 2) };
+	static const smlm_class_t refused[] = {
+	    CLASS(1, 1, WORD, RING(2), .registrations = 2) };
+	static const program_t programs[] = {
+	    PROGRAM(code, functions, takes),
+	    PROGRAM(code, functions, refused) };
+	smlm_registrations_t *set;
+	smlm_inbox_t *inbox;
+	uint32_t once, again;
+	host_t h;
+
+	for (size_t i = 0; i < COUNT(programs); i++) {
+		host_open(unit, &h, &programs[i], LIMIT, 0);
+		inbox = smlm_engine_peers(h.e, 0)->slots[0].inbox;
+		set = &inbox->registrations;
+		SMLM_CHECK_EQ(unit, set->count, 2);
+		once = enroll(inbox, 0x01020304, 0);
+		again = enroll(inbox, 0x05060708, 1);
+		SMLM_CHECK(unit, once != 0 && again != 0);
+		SMLM_CHECK(unit, smlm_registrations_fire(set, &inbox->mailbox,
+		    1, 1, 0));
+		SMLM_CHECK(unit, smlm_registrations_fire(set, &inbox->mailbox,
+		    0, 1, 0));
+		SMLM_CHECK(unit, smlm_registrations_fire(set, &inbox->mailbox,
+		    1, 1000, 0));
+		if (i == 1) {
+			SMLM_CHECK_EQ(unit, run_out(unit, &h, GRANT),
+			    WAIT_PRICE);
+			SMLM_CHECK(unit, faulted(&h, 0,
+			    SMLM_ISA_FAULT_BAD_MESSAGE));
+			host_close(&h);
+			continue;
+		}
+		/* The two receives, and the RET of one word. */
+		SMLM_CHECK_EQ(unit, run_out(unit, &h, GRANT),
+		    2 * TAKE_PRICE(4) + 3 + 1);
+		SMLM_CHECK(unit, returned(&h, 0, (const uint32_t[]){
+		    0x05060708, SMLM_ISA_ORIGIN_KIND_TIMER, again, 1000,
+		    0x01020304, SMLM_ISA_ORIGIN_KIND_TIMER, once, 0 }, 8));
 		host_close(&h);
 	}
 }
@@ -729,6 +816,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_ping_pong),
 	SMLM_UNIT_CASE(test_two_senders),
 	SMLM_UNIT_CASE(test_full_then_room),
+	SMLM_UNIT_CASE(test_registrations_delivered),
 	SMLM_UNIT_CASE(test_closed),
 	SMLM_UNIT_CASE(test_faults),
 	SMLM_UNIT_CASE(test_order_of_outcomes),

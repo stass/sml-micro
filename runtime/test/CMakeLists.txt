@@ -581,6 +581,52 @@ add_test(NAME mailbox_replay COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/mailbox_replay.rb
     $<TARGET_FILE:mailbox_steps>)
 
+# The seeded faults of the registration slots (src/registrations.h):
+# test_registrations built over slots compiled with one fault, which passes only
+# if the named case fails on a check of test_registrations.c: a slot that issues
+# one token for every registration, a firing of a pending registration that is
+# not counted, a slot that fired once and stays taken, a dead marker that stays
+# in the ring.  Then the same test over slots that count the matches they play.
+foreach(row IN ITEMS
+    "seed_token_kept|test_reused_slot"
+    "seed_firing_lost|test_merged_firings"
+    "seed_once_stays|test_fires_once"
+    "seed_dead_stays|test_dead_marker"
+    "counted|")
+	string(REPLACE "|" ";" row "${row}")
+	list(GET row 0 variant)
+	list(GET row 1 case)
+	string(TOUPPER "${variant}" macro)
+	set(name test_registrations_${variant})
+	add_executable(${name} test_registrations.c
+	    ${PROJECT_SOURCE_DIR}/src/registrations.c
+	    ${PROJECT_SOURCE_DIR}/src/mailbox.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables)
+	target_compile_definitions(${name} PRIVATE SMLM_REGISTRATIONS_${macro})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	if(case)
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL ${case}: .*test_registrations\\.c:[0-9]+")
+	endif()
+	if(SMLM_SANITIZE)
+		target_compile_definitions(${name} PRIVATE SMLM_SANITIZED)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
+# The steps that spec/mailbox takes on registrations, and its tables of tokens
+# and of counted firings, taken by registration_steps on the slots of the archive.
+add_executable(registration_steps registration_steps.c)
+target_include_directories(registration_steps PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(registration_steps PRIVATE smlmicro smlm_tables)
+add_test(NAME registration_replay COMMAND ${SMLM_RUBY}
+    -I ${smlm_root}/tools/strata/lib
+    ${CMAKE_CURRENT_SOURCE_DIR}/registration_replay.rb
+    $<TARGET_FILE:registration_steps>)
+
 # The seeded faults of the shape operands and the field load:
 # a test built over a runtime compiled with one rule dropped, which passes
 # only if the named case fails on the program or check that the rule
@@ -1801,16 +1847,18 @@ endif()
 # dispatch strategy, and over an archive whose processes collect at every
 # collection point; then the seeded faults, each a runtime archive compiled with
 # one, which passes only if its case fails on a check of the test: a service
-# found at its class's place; a generation that an end keeps, and one that no
-# lookup compares; a value walked by the table of another mailbox; a receiver
-# that no send wakes; a record published without its last byte; a send priced
-# by its message; and a receive whose origin may lie past the frame.
+# found at its class's place; a generation that an end keeps, registrations that
+# it leaves, and a generation that no lookup compares; a value walked by the
+# table of another mailbox; a receiver that no send wakes; a record published
+# without its last byte; a send priced by its message; and a receive whose
+# origin may lie past the frame.
 set(message_variants "switch|SMLM_DISPATCH_IS_SWITCH"
     "goto|SMLM_DISPATCH_IS_GOTO"
     "tail|SMLM_DISPATCH_IS_TAIL"
     "collects|SMLM_STRESS_COLLECT")
 set(message_seeds "LOADER_SEED_SERVICE_BY_CLASS|test_addresses"
     "PEERS_SEED_GENERATION_KEPT|test_end_of_a_slot"
+    "PEERS_SEED_REGISTRATIONS_STAY|test_end_of_a_slot"
     "PEERS_SEED_ANY_GENERATION|test_closed"
     "PEERS_SEED_ANY_DESCRIPTOR|test_faults"
     "PEERS_SEED_NO_WAKE|test_ping_pong"

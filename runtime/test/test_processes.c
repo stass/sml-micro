@@ -169,7 +169,7 @@ lay_out(const crew_t *c, smlm_process_block_t blocks[], size_t at[])
 	if (c->count > CREW_MAX || !smlm_app_layout(tables, c->count, 0, crew_timers(c), &l))
 		abort();
 	for (uint32_t i = 0; i < c->count; i++) {
-		if (!smlm_process_block(&c->members[i].class, &blocks[i]) ||
+		if (!smlm_process_block(&c->members[i].class, 0, &blocks[i]) ||
 		    !smlm_app_layout_class(&l, c->members[i].memory,
 		    blocks[i].bytes, 1, &run))
 			abort();

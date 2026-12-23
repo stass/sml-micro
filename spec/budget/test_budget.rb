@@ -892,6 +892,15 @@ class BudgetTest < Minitest::Test
     )
   end
 
+  # A message's bytes lie in whole words behind each registration's state.
+  def test_registration_holds_the_limit_in_whole_words
+    { 61 => 384, 65 => 400 }.each do |limit, bytes|
+      model = edited([[:set, :app, { id: :sensor }, { max_message_bytes: limit }]], "limit_#{limit}",
+                     database("single_process")).check!
+      assert_equal bytes, model.fetch(:process_line, process: :sensor_main, line: :registrations).bytes
+    end
+  end
+
   # --- The RAM illustration, Sensitivity -----------------------------------
 
   def test_single_process_variant

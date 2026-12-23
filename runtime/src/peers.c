@@ -19,6 +19,7 @@
 #include "object.h"
 #include "peers.h"
 #include "period.h"
+#include "registrations.h"
 #include "scheduler.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -191,12 +192,24 @@ smlm_peers_pending(const smlm_peers_t *peers, uint32_t slot,
 	const smlm_inbox_t *inbox = peers == NULL ? NULL :
 	    inbox_of(&peers->slots[slot], descriptor);
 	smlm_mailbox_head_t head;
+	smlm_firing_t firing;
 
-	if (inbox == NULL || smlm_mailbox_head(&inbox->mailbox, &head) !=
-	    SMLM_MAILBOX_MESSAGE)
+	if (inbox == NULL)
 		return (false);
-	*bytes = head.record.bytes;
-	return (true);
+	switch (smlm_mailbox_head(&inbox->mailbox, &head)) {
+	case SMLM_MAILBOX_EMPTY:
+		break;
+	case SMLM_MAILBOX_MESSAGE:
+		*bytes = head.record.bytes;
+		return (true);
+	case SMLM_MAILBOX_MARKER:
+		if (!smlm_registrations_firing(&inbox->registrations,
+		    head.slot, &firing))
+			break;
+		*bytes = firing.record.bytes;
+		return (true);
+	}
+	return (false);
 }
 
 smlm_receipt_t
@@ -208,6 +221,8 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 	    inbox_of(&peers->slots[slot], descriptor);
 	smlm_message_figures_t figures;
 	smlm_mailbox_head_t head;
+	smlm_firing_t firing;
+	bool fired = false;
 
 	if (inbox == NULL || !smlm_code_message(smlm_objects_code(objects),
 	    descriptor, &figures))
@@ -218,8 +233,13 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 	case SMLM_MAILBOX_MESSAGE:
 		break;
 	case SMLM_MAILBOX_MARKER:
-		/* Not reached: no mailbox has room for a marker. */
-		__builtin_trap();
+		/* Not reached: no step cancels, so every marker is live. */
+		if (!smlm_registrations_firing(&inbox->registrations,
+		    head.slot, &firing))
+			__builtin_trap();
+		head.record = firing.record;
+		fired = true;
+		break;
 	}
 	if (figures.words > 0 && smlm_build_open(objects))
 		return (SMLM_RECEIPT_BUILD_OPEN);
@@ -237,7 +257,7 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 		return (SMLM_RECEIPT_NO_ROOM);
 	case SMLM_DECODING_BAD_RECORD:
 		/*
-		 * Not reached: no send writes such a record.  The fault ends
+		 * Not reached: the walk of a send sized each.  The fault ends
 		 * the process, whose slots nothing may read any more.
 		 */
 		return (SMLM_RECEIPT_BAD_MESSAGE);
@@ -246,8 +266,16 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 	/* Seeded fault: the origin starts at the message's last slot. */
 	figures.slots--;
 #endif
+	if (fired) {
+		to[figures.slots] = SMLM_ISA_ORIGIN_KIND_TIMER;
+		to[figures.slots + 1] = firing.token;
+		to[figures.slots + 2] = firing.missed;
+		smlm_registrations_take(&inbox->registrations, &inbox->mailbox,
+		    head.slot);
+		return (SMLM_RECEIPT_TAKEN);
+	}
 	/* The origin of a message of the app's own: the app, and no route. */
-	to[figures.slots] = 0;
+	to[figures.slots] = SMLM_ISA_ORIGIN_KIND_PEER;
 	to[figures.slots + 1] = head.sender;
 	to[figures.slots + 2] = 0;
 	smlm_mailbox_remove(&inbox->mailbox);

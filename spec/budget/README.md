@@ -49,7 +49,7 @@ A facts file states the relations below and nothing else. The rows of one app ar
 | Name | Meaning |
 |---|---|
 | `region_mark`, `process_control_base` | Process control is the base plus `engine_config region_marks` marks. Stand-ins: 256 + 16 x 12 = 448. |
-| `registration_header` | A registration is the header plus the app's `max_message_bytes`. |
+| `registration_header` | A registration is the header plus the app's `max_message_bytes` in whole words. |
 | `heap_reserve`, `object_header`, `max_object` | The offset-zero reservation of the heap (4), the header of an object (4) and the largest object without its header (1,024: 256 words). |
 | `app_control_base`, `handle`, `process_entry` | App control is the base plus one handle per granted import and per route, plus one process-table entry per slot. Stand-ins: 1,280 + 4 x 32 + 2 x 64 = 1,536, which needs every demo app to hold four handles. |
 | `mark_stack_entry` | One entry of the collector's mark stack. Stand-in: 8, so 32 entries take 256 bytes as in section 16. |
@@ -111,7 +111,7 @@ An entry is written inside the block of its app; the policy's rows name the app 
 
 | Relation | Rule |
 |---|---|
-| `process_line` | `heap` = `heap_space_bytes`; `mark_bitmap` = one bit per heap word, in whole words with a partial last word counted whole; `block_table` = one word per block, a block being the heap words of one bitmap word, so the same bytes as `mark_bitmap`; `mark_stack` = `mark_stack_entries` x `mark_stack_entry`; `start_maps` = one bit per word of the heap and of the scratch, each map in whole words; `stack`, `scratch`, `mailbox` are their keys; `registrations` = `registrations` x (`registration_header` + `max_message_bytes` of the app); `control` = `process_control_base` + `region_marks` x `region_mark`. |
+| `process_line` | `heap` = `heap_space_bytes`; `mark_bitmap` = one bit per heap word, in whole words with a partial last word counted whole; `block_table` = one word per block, a block being the heap words of one bitmap word, so the same bytes as `mark_bitmap`; `mark_stack` = `mark_stack_entries` x `mark_stack_entry`; `start_maps` = one bit per word of the heap and of the scratch, each map in whole words; `stack`, `scratch`, `mailbox` are their keys; `registrations` = `registrations` x (`registration_header` + `max_message_bytes` of the app in whole words); `control` = `process_control_base` + `region_marks` x `region_mark`. |
 | `process_block` | `block_bytes` = the sum of its ten lines; `reserved_bytes` = `block_bytes` x `slots`, in the class's `memory`. |
 | `app_line` | `processes` = the sum of the app's reservations in one memory class; `app_control` = `app_control_base` + `handle` x (grants + routes) + `process_entry` x slots; `request_metadata` = `pending_io` x `request_record`; `guard` = `engine_config guard_reserve`; `restart_history` = the times of the app's `restart_history` rows x `restart_time`. |
 | `app_memory`, `app_total` | The app's lines summed per memory class, and in all. |

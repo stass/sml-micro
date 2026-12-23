@@ -15,12 +15,15 @@
 
 #include "defs.h"
 #include "process_block.h"
+#include "registrations.h"
 #include "scheduler.h"
 #include "smlm_image.h"
 #include "smlmicro.h"
 
 /* The bound below which every offset of a block is a reference. */
 #define	BLOCK_LIMIT	(UINT64_C(1) << SMLM_IMAGE_IMAGE_REFERENCE_BIT)
+
+#define	SLOT_ALIGN	alignof(smlm_registration_t)
 
 static_assert(alignof(smlm_process_storage_t) <= SMLM_ARENA_ALIGN &&
     alignof(smlm_objects_storage_t) <= SMLM_ARENA_ALIGN,
@@ -31,6 +34,8 @@ static_assert(sizeof(smlm_process_storage_t) %
     alignof(smlm_inbox_t) == 0 &&
     alignof(smlm_inbox_t) % alignof(uint32_t) == 0,
     "each part of a block follows the one before it aligned");
+static_assert(SMLM_ARENA_ALIGN % alignof(smlm_registration_t) == 0,
+    "a registration slot is aligned where its offset in a block is");
 static_assert(BLOCK_LIMIT <= SIZE_MAX, "a size_t holds every block's size");
 static_assert(alignof(smlm_peers_t) <= SMLM_ARENA_ALIGN &&
     sizeof(smlm_peers_t) % alignof(smlm_process_slot_t) == 0 &&
@@ -40,7 +45,8 @@ static_assert(alignof(smlm_peers_t) <= SMLM_ARENA_ALIGN &&
 static bool	append(size_t *end, size_t bytes, size_t *at);
 
 bool
-smlm_process_block(const smlm_class_t *c, smlm_process_block_t *out)
+smlm_process_block(const smlm_class_t *c, uint32_t message_limit,
+    smlm_process_block_t *out)
 {
 	const uint32_t stack = c->stack_bytes / SMLM_IMAGE_WORD_BYTES;
 	const uint32_t space = c->heap_space_bytes / SMLM_IMAGE_WORD_BYTES;
@@ -56,13 +62,20 @@ smlm_process_block(const smlm_class_t *c, smlm_process_block_t *out)
 	    (c->mailbox != 0 ? sizeof(smlm_inbox_t) : 0);
 	const uint32_t ring = c->mailbox != 0 ?
 	    c->mailbox_bytes / SMLM_IMAGE_WORD_BYTES : 0;
-	uint64_t memory, bytes;
+	uint64_t memory, ring_at, registrations_at, bytes;
 
-	/* No term passes 2^32, so no sum here nears the end of 64 bits. */
+	/* No term passes 2^34, so no sum here nears the end of 64 bits. */
 	memory = (uint64_t)1 + heap + scratch + (uint64_t)3 * heap_map +
 	    scratch_map + 2 * SMLM_MARK_STACK_ENTRIES;
-	bytes = stack_at + ((uint64_t)stack + memory + ring) *
-	    SMLM_IMAGE_WORD_BYTES;
+	ring_at = stack_at + ((uint64_t)stack + memory) * SMLM_IMAGE_WORD_BYTES;
+	bytes = registrations_at = ring_at +
+	    (uint64_t)ring * SMLM_IMAGE_WORD_BYTES;
+	if (c->registrations != 0) {
+		registrations_at = (bytes + SLOT_ALIGN - 1) / SLOT_ALIGN *
+		    SLOT_ALIGN;
+		bytes = registrations_at +
+		    smlm_registrations_bytes(c->registrations, message_limit);
+	}
 	if (bytes >= BLOCK_LIMIT)
 		return (false);
 
@@ -72,11 +85,13 @@ smlm_process_block(const smlm_class_t *c, smlm_process_block_t *out)
 		.inbox_at = inbox_at,
 		.stack_at = stack_at,
 		.memory_at = stack_at + (size_t)stack * SMLM_IMAGE_WORD_BYTES,
-		.ring_at = (size_t)bytes - (size_t)ring * SMLM_IMAGE_WORD_BYTES,
+		.ring_at = (size_t)ring_at,
+		.registrations_at = (size_t)registrations_at,
 		.stack_words = smlm_words(stack),
 		.memory_words = (uint32_t)memory,
 		.scratch_bytes = scratch * SMLM_IMAGE_WORD_BYTES,
 		.ring_words = ring,
+		.message_limit = message_limit,
 		.memory = {
 			.heap_at = 1,
 			.heap_words = heap,
@@ -133,6 +148,11 @@ smlm_process_block_start(const smlm_process_block_t *block, void *base,
 		smlm_mailbox_init(&s->inbox->mailbox,
 		    (void *)(at + block->ring_at), block->ring_words,
 		    c->registrations);
+		s->inbox->registrations = (smlm_registrations_t){ 0 };
+		if (c->registrations != 0)
+			smlm_registrations_init(&s->inbox->registrations,
+			    at + block->registrations_at, c->registrations,
+			    block->message_limit);
 	}
 	return (outcome);
 }

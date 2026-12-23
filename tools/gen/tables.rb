@@ -188,6 +188,7 @@ module Gen
                              without_step: :without_step),
               EnumSource.new(relation: :send_outcome, name: :name, key: :number),
               EnumSource.new(relation: :append_outcome, name: :name, key: :number),
+              EnumSource.new(relation: :origin_kind, name: :name, key: :number),
               EnumSource.new(relation: :reason, name: :name, key: :rank),
               EnumSource.new(relation: :verifier_rule, name: :name),
               EnumSource.new(relation: :class_rule, name: :name, key: :rank),
@@ -325,7 +326,7 @@ module Gen
       names = declared.map(&:name)
       columns = declared.map do |column|
         Column.new(name: Name.of(column.name),
-                   type: type(column, enum_relations))
+                   type: type(column, enum_relations, key: column.name == source.key))
       end
       rows = model.rows(source.relation).map(&:to_h)
       rows = rows.sort_by { _1.fetch(source.key) } if source.key
@@ -403,9 +404,10 @@ module Gen
       end
     end
 
-    def type(column, enum_relations)
+    # A key numbers the members, so one of only two numbers is no flag.
+    def type(column, enum_relations, key: false)
       case column.type
-      in Strata::Interval[low: 0, high: 1] then Flag.new
+      in Strata::Interval[low: 0, high: 1] unless key then Flag.new
       in Strata::Interval[low:, high:, base:]
         Int.new(low:, high:, hex: base == :hex && low >= 0)
       in :integer then Int.new(low: nil, high: nil, hex: false)

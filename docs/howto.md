@@ -3093,7 +3093,13 @@ each test's comment names its seed).
   served by engine.c `serve_timers` (source number = `config.queues`), armed
   by a step through `smlm_peers_arm_deadline`/`_remove_deadline` alone (they
   settle whether the source is ready); entries of a slot =
-  `smlm_class_timers`: its registrations', then its receive's; tests
+  `smlm_class_timers`: its registrations', then its receive's; registration
+  slots = `runtime/src/registrations.{h,c}` (token, firing, merge, dead marker,
+  lowest free slot; no clock, no wake), at the end of the process's block, 32
+  bytes + the app's message limit in whole words each, reached as
+  `slot->inbox->registrations`; replay of spec/mailbox =
+  `registration_replay.rb` + `registration_steps.c`, `test_registrations.c` +
+  seeds; tests
   `test_timers.c` + seeds, `test_timers_timers_counted` counts matches;
   `port.poll(ctx, spent)` before each stop-flag read; `env.step` = tests'
   per-step view, not the trace; tests `test_run.c` `test_trace_*`,

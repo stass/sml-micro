@@ -41,8 +41,10 @@ static_assert(SMLM_MARK_STACK_ENTRIES * 2 * SMLM_IMAGE_WORD_BYTES >=
  * The parts of a block of bytes bytes, by their offsets from its start,
  * which is aligned to SMLM_ARENA_ALIGN: the process's storage at 0, the
  * storage of its object memory, the record of its mailbox, its stack, the
- * block of its object memory, laid out as memory says, and the ring of its
- * mailbox.  A class without a mailbox has neither its record nor its ring.
+ * block of its object memory, laid out as memory says, the ring of its
+ * mailbox, and its registration slots, each with room for a message of
+ * message_limit bytes.  A class without a mailbox has neither its record nor
+ * its ring, and one without registrations ends with the ring.
  */
 typedef struct smlm_process_block smlm_process_block_t;
 
@@ -53,21 +55,24 @@ struct smlm_process_block {
 	size_t			stack_at;
 	size_t			memory_at;
 	size_t			ring_at;
+	size_t			registrations_at;
 	smlm_words_t		stack_words;
 	uint32_t		memory_words;
 	uint32_t		scratch_bytes;
 	uint32_t		ring_words;	/* 0 without a mailbox */
+	uint32_t		message_limit;
 	smlm_block_layout_t	memory;
 };
 
 /*
- * Lays out the block of a process of class c, whose sizes may be any: a
- * part of a word at the end of one is left out.  Returns false, with *out
+ * Lays out the block of a process of class c, whose sizes may be any, in an app
+ * of the message limit, at most SMLM_IMAGE_GREATEST_MESSAGE_LIMIT: a part of a
+ * word at the end of one is left out.  Returns false, with *out
  * unchanged, when the block would hold 2^31 bytes or more, past which an
  * offset in it is no reference.
  */
 bool		smlm_process_block(const smlm_class_t *c,
-    smlm_process_block_t *out);
+    uint32_t message_limit, smlm_process_block_t *out);
 
 /*
  * Starts the process of class c in slot slot of peers, which holds none, in the

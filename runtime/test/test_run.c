@@ -373,7 +373,7 @@ test_classes_of_slots(smlm_unit_t *unit)
 	classes[1].start = classes[1].slots = 2;
 	classes[2].start = classes[2].slots = 3;
 	classes[2].memory = SMLM_IMAGE_PROCESS_MEMORY_FAST;
-	SMLM_CHECK(unit, smlm_process_block(&classes[0], &b));
+	SMLM_CHECK(unit, smlm_process_block(&classes[0], 0, &b));
 	stride = (b.bytes + SMLM_ARENA_ALIGN - 1) / SMLM_ARENA_ALIGN *
 	    SMLM_ARENA_ALIGN;
 

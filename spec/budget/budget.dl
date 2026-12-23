@@ -510,11 +510,12 @@ process_line(process: p, line: :scratch, bytes: n) if
 process_line(process: p, line: :mailbox, bytes: n) if
   process(id: p, mailbox_bytes: n).
 # Each registration: its state, plus an encoded message of at most the
-# app's limit.
-process_line(process: p, line: :registrations, bytes: r * (h + m)) if
+# app's limit, in whole words.
+process_line(process: p, line: :registrations, bytes: r * (h + w * ((m + w - 1) / w))) if
   process(id: p, app: a, registrations: r),
   app(id: a, max_message_bytes: m),
-  size(name: :registration_header, bytes: h).
+  size(name: :registration_header, bytes: h),
+  design_constant(name: :word_bytes, value: w).
 # Region marks, the pending operation, turn and wait state, high-water
 # marks. The pending operation is one of four, a collection carrying its
 # request among them, and has a fixed size, so it is part of the control

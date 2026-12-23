@@ -1,0 +1,10 @@
+item(id: :budget_due_times_uncounted, title: "The budget counts no bytes of the order of the timers", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    A load reserves 12 bytes of the NORMAL arena for the due time of each registration slot of its
+    app and for each mailbox (SMLM_DUE_TIME_BYTES, runtime/src/timers.h), and the engine as many for
+    each app slot. Design 16 states the 12 bytes; no line of spec/budget holds them, so an app with
+    many registrations takes more than its ledger says. Add a line of the app, with a case whose
+    arena is short by it.
+    """).
+}

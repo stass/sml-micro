@@ -559,7 +559,8 @@ class TestGen < Minitest::Test
     s = spec.source.spec
     rel = enum.relation
     fields = enum_columns(spec, enum).map do
-      ocaml_field(spec, _1, "i.#{_1.name}", m)
+      # A key is a number, also where it is one of only two.
+      _1.name == enum.key ? ["#{_1.name}=%d", "i.#{_1.name}"] : ocaml_field(spec, _1, "i.#{_1.name}", m)
     end
     inverse = ""
     range = ""
