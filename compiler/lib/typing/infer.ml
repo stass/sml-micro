@@ -962,7 +962,7 @@ let layout_type ty : Bit_layout_check.name_type =
       | Bytes -> Byte_string
       | Bits -> Bit_string
       | Float _ | Bool | Char | String | List | Option | Result | Ref | Array
-      | Vector | Pid ->
+      | Vector | Pid | Mailbox ->
           Other)
   | Constructed { tycon = Datatype _ | Abstract _; _ }
   | Variable _ | Function _ | Tuple _ | Record _ ->
@@ -1322,8 +1322,9 @@ let builds_value (con : Constructor.t) =
   match con.owner with
   | Builtin (Bool | List | Option | Result) | Declared _ -> true
   | Builtin Ref -> false
-  | Builtin (Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits | Pid)
-    ->
+  | Builtin
+      ( Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits | Pid
+      | Mailbox ) ->
       Internal_error.unlocated "a constructor of a type that has none"
 
 let is_value_constructor (exp : pending_exp) =

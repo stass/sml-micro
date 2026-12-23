@@ -28,6 +28,7 @@ class TestLocality < Minitest::Test
     "accept_inner_points_at_outer" => [],
     "accept_first_returns_outer" => [],
     "accept_send_local" => [],
+    "accept_received_message_read" => [],
     "accept_region_closure_to_local_param" => [],
     "accept_alloc_in_region_param" => [],
     "accept_identity_at_plain_type" => [],
@@ -74,6 +75,9 @@ class TestLocality < Minitest::Test
     ],
     "reject_block_returns_own_slice" => [
       v(:block_result_borrows_block, b: :r, v: :piece)
+    ],
+    "reject_received_message_leaves_region" => [
+      v(:block_result_borrows_block, b: :r, v: :message)
     ],
     "reject_r1_closure_returns_capture" => [
       v(:block_result_borrows_block, b: :r, v: :chosen)

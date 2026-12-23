@@ -666,6 +666,8 @@ let at_build_time : Primitive.t -> build_time = function
       | Bytes_copy_heap | Bytes_copy_in ) ->
       Runs
   | Named Process_send -> State "sending a message"
+  | Named (Process_receive | Process_receive_in) -> State "receiving a message"
+  | Named Process_self -> State "asking for the address of a process"
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
   | Named
@@ -899,6 +901,8 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       Internal_error.at span "Eval: a body-only primitive past primitive_result"
   | Process_send ->
       Internal_error.at span "Eval: a send to a process, which no value names"
+  | Process_receive | Process_receive_in | Process_self ->
+      Internal_error.at span "Eval: an operation on a mailbox, which no value is"
   | Bytes_limit -> Integer (Exact.of_int (Core_ir.string_bits_max / 8))
   | Bytes_concat -> concatenated_bytes run span Global arg
   | Bytes_concat_in ->

@@ -413,7 +413,7 @@ let is_bool (con : Constructor.t) =
   | Builtin Bool -> true
   | Builtin
       ( Integer _ | Float _ | Char | String | List | Option | Result | Ref
-      | Array | Vector | Bytes | Bits | Pid )
+      | Array | Vector | Bytes | Bits | Pid | Mailbox )
   | Declared _ ->
       false
 
@@ -794,7 +794,7 @@ let view_type (pat : Typed_tree.pat) : Core_ir.view_type =
         tycon =
           Builtin
             ( Float _ | Bool | List | Option | Result | Ref | Array | Vector
-            | Char | Integer _ | Pid )
+            | Char | Integer _ | Pid | Mailbox )
           | Datatype _ | Abstract _;
         args = _;
       }

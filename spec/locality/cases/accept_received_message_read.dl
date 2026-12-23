@@ -1,0 +1,34 @@
+# Rule 8: a message received into a region is read inside the region's block.
+#
+#   fun size (mailbox : bytes Process.mailbox) =
+#     region r limit 128 in Bytes.length (Process.receiveIn (r, mailbox)) end
+
+# Process.receiveIn : region * bytes mailbox -> local bytes
+# A mailbox is of a data type, so it is no parameter that the rules read.
+fntype(id: :receiveIn_t) {
+  type_region().
+  type_result(index: 1, mark: :local).
+}
+fn(id: :receiveIn) { native(type: :receiveIn_t). }
+
+# Bytes.length : local bytes -> int
+fntype(id: :length_t) {
+  type_param(index: 1, mark: :local).
+}
+fn(id: :length) { native(type: :length_t). }
+
+fn(id: :size) {
+  block(id: :r) { tail(). }
+  call(id: :c_receive) {
+    direct(callee: :receiveIn).
+    call_region(region: :r).
+    call_result(index: 1, value: :message).
+    within(block: :r).
+  }
+  value(id: :message).
+  call(id: :c_length) {
+    direct(callee: :length).
+    call_arg(index: 1, value: :message).
+    within(block: :r).
+  }
+}

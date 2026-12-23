@@ -22,8 +22,8 @@ let write path text =
 let first_line message = List.hd (String.split_on_char '\n' message)
 
 (* The rows of the facts of the core program of [text], or the diagnostic of the
-   stage that stopped it, tagged [`Refused] by the front end and [`Failed]
-   by a later stage. *)
+   stage that stopped it: tagged [`Refused] by the front end, or by lowering
+   for an operation not offered yet, and [`Failed] by a later stage. *)
 let facts ~path text =
   let ( let* ) = Result.bind in
   let* parsed =
@@ -50,7 +50,16 @@ let facts ~path text =
          [ { qualifiers = []; name = "main" } ])
   in
   let* core =
-    later Lower.describe_error
+    Result.map_error
+      (fun (error : Lower.error) ->
+        let tag =
+          match error.reason with
+          | Messages _ -> `Refused
+          | Constant_too_large | Ref_pattern | Function_constant
+          | Placement_without_object _ ->
+              `Failed
+        in
+        (tag, Lower.describe_error error))
       (Lower.program (snd (Core_name.program_names ())) (Combinator_expansion.of_checked checked) mono)
   in
   match Core_check.check core with

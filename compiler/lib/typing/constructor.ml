@@ -20,7 +20,8 @@ let builtin_constructors : Types.builtin -> (string * bool) list = function
   | Option -> [ ("NONE", false); ("SOME", true) ]
   | Result -> [ ("Ok", true); ("Err", true) ]
   | Ref -> [ ("ref", true) ]
-  | Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits | Pid ->
+  | Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits | Pid
+  | Mailbox ->
       []
 
 let of_builtin builtin =
@@ -83,7 +84,7 @@ let redeclarable constructor =
   | Declared _ | Builtin (Option | Result) -> true
   | Builtin
       ( Bool | List | Ref | Integer _ | Float _ | Char | String | Array
-      | Vector | Bytes | Bits | Pid ) ->
+      | Vector | Bytes | Bits | Pid | Mailbox ) ->
       false
 
 let tycon = function

@@ -13,6 +13,7 @@ type part =
   | Ref
   | Array
   | Bits
+  | Mailbox  (** the mailbox of the process that has it *)
   | Region  (** the name of a region *)
   | Runtime_value of string
       (** a value of this type, which has no constructor: only the runtime

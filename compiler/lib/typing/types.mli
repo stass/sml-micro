@@ -69,6 +69,7 @@ type builtin =
   | Bytes  (** a run of whole bytes *)
   | Bits  (** a run of bits of any length *)
   | Pid  (** the address of a process, by the type of its messages *)
+  | Mailbox  (** the mailbox of the process itself, by the type of its messages *)
 
 (** A datatype a program declares.  Each declaration makes a new one,
     different from every other, whatever its name, and it carries its

@@ -1,15 +1,16 @@
 # Rule 7 and the matrix: "A local value is sent in a message. Allowed. The
 # message is a copy."
 #
-#   fun report (peer : bytes mailbox, input : local bytes) =
+#   fun report (peer : bytes Process.pid, input : local bytes) =
 #     region r limit 128 in
 #       let val tmp = Bytes.copyIn (r, input) in
-#         send (peer, tmp); send (peer, input)
+#         Process.send (peer, tmp); Process.send (peer, input)
 #       end
 #     end
 #
-# `send : 'a mailbox * local 'a -> unit` is a native function whose message
-# parameter is marked, so a local message is not retained.
+# `Process.send : 'a pid * local 'a -> (unit, sendError) result` is a native
+# function whose message parameter is marked, so a local message is not
+# retained.
 
 fntype(id: :copyIn_t) {
   type_region().
@@ -18,7 +19,7 @@ fntype(id: :copyIn_t) {
 }
 fn(id: :copyIn) { native(type: :copyIn_t). }
 
-# send : bytes mailbox * local bytes -> unit
+# send : bytes pid * local bytes -> (unit, sendError) result
 fntype(id: :send_t) {
   type_param(index: 1, mark: :plain).
   type_param(index: 2, mark: :local).

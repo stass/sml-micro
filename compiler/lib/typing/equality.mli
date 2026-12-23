@@ -14,6 +14,7 @@ type refused =
   | On_vector  (** a vector: [Vector.collate] *)
   | On_bit_string  (** [bytes] or [bits] *)
   | On_pid  (** a process's address: no comparison exists *)
+  | On_mailbox  (** a mailbox: no comparison exists *)
   | On_function  (** no comparison exists *)
   | On_tuple  (** compare the components *)
   | On_record  (** compare the fields *)

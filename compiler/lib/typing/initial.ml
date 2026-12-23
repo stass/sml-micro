@@ -27,6 +27,8 @@ let pair first second = Types.tuple [ first; second ]
 
 let pid message = Types.constructed (Builtin Pid) [ message ]
 
+let mailbox message = Types.constructed (Builtin Mailbox) [ message ]
+
 let ref_type contents = Types.constructed (Builtin Ref) [ contents ]
 
 let array_type element = Types.constructed (Builtin Array) [ element ]
@@ -90,7 +92,7 @@ let constructor_scheme (con : Constructor.t) =
         ~result:(one_variable ref_type)
   | Builtin
       ( Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits
-      | Pid )
+      | Pid | Mailbox )
   | Declared _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
@@ -284,6 +286,15 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
              marked_tuple
                [ (pid a, plain); (a, local) ]
                (result unit Types.send_error, plain)))
+  | Process_receive ->
+      Types.generic_scheme ~arity:1 (one_variable (fun a -> arrow (mailbox a) a))
+  | Process_receive_in ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a ->
+             marked (pair Types.region (mailbox a), plain) (a, local)))
+  | Process_self ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (mailbox a) (pid a)))
   | Float_equal format ->
       Types.monomorphic (arrow (pair (float format) (float format)) bool)
   | Float_to_bits format ->
@@ -339,8 +350,8 @@ let environment =
    [Bits.buildIn], [Bytes.buildHeap]
    and [Buffer.buildInto].  [Buffer] also holds the writer type and
    [buildError] with its constructors, [Parse] the reason of the parse form,
-   [failure], with its constructors, and [Process] the type of a process's
-   address and [sendError] with its constructors. *)
+   [failure], with its constructors, and [Process] the types of a process's
+   address and of its mailbox, and [sendError] with its constructors. *)
 let build_structures =
   let build name destination =
     Env.Value_name { name; entry = Build destination }
@@ -369,7 +380,7 @@ let build_structures =
     structure "Parse"
       (enumeration "failure" Types.parse_failure_datatype Types.parse_failure);
     structure "Process"
-      (builtin_type "pid" Pid
+      (builtin_type "pid" Pid :: builtin_type "mailbox" Mailbox
       :: enumeration "sendError" Types.send_error_datatype Types.send_error) ]
 
 (* The structure [Primitive]: every named primitive under its name, and

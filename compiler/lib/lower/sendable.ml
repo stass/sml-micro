@@ -152,6 +152,7 @@ let rec expand cx here ty : Codec_table.t =
           Internal_error.at cx.span "a vector type of another arity than one"
       | Builtin Pid, _ -> [ Fixed Pid ]
       | Builtin Bits, _ -> refuse here Bits
+      | Builtin Mailbox, _ -> refuse here Mailbox
       | Builtin Ref, _ -> refuse here Ref
       | Builtin Array, _ -> refuse here Array
       | Datatype _, _ when Types.is_region ty -> refuse here Region
@@ -263,6 +264,7 @@ let part_text : part -> string = function
   | Ref -> "a ref"
   | Array -> "an array"
   | Bits -> "a bits value"
+  | Mailbox -> "a mailbox, which only its own process receives from"
   | Region -> "a region"
   | Runtime_value name ->
       Printf.sprintf "a %s, which only the process that has it can use" name
@@ -310,6 +312,7 @@ let instead_text : part -> string = function
       "; send the data the function would be applied to or a constructor that \
        names what to do, and let the receiver apply its own function"
   | Ref -> "; send what the ref holds"
+  | Mailbox -> "; send its address, which Process.self gives"
   | Array -> "; send its elements as a vector"
   | Region ->
       "; send the value kept in the region, which is copied out of it"

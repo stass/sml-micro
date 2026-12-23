@@ -1079,8 +1079,11 @@ each test's comment names its seed).
   register. A variable a message reaches (`Message_variables`: whole-program
   spread from the operations through every use) is keyed in Mono by its
   `Closed_type` beside its leaves (`argument.sent_as`), every other by leaves
-  alone; listings show such an argument as the type. `Process.send` is refused
-  in lowering (`Primitive_lowering.Not_offered`) until M8.6. Tests:
+  alone; listings show such an argument as the type. `Process.send`,
+  `receive`, `receiveIn` and `self` are refused in lowering
+  (`Primitive_lowering.Not_offered`) until M8.6. A mailbox = `Types.builtin`
+  `Mailbox`: no leaf (`Mono.spread_constructed`), no expression makes one,
+  `Sendable` refuses it, so no region or locality rule names it. Tests:
   `test/codec_facts/` (runtest: `dump.exe` = figures of `cases.sml` at
   several limits, tables of the same types + of `Type_gen`'s random types
   as spec/codec facts (`Table_facts`); `check.rb` states the figures in
@@ -1128,7 +1131,8 @@ each test's comment names its seed).
   binding: compiler ids differ) to the spec's
   on the case's own facts; or refused by the front end w/ the diagnostic
   of its one rule (`FRONT_END`: region_not_innermost); or in `DEFERRED`
-  w/ the item bringing what it uses. `VIEW_ORIGIN` = cases whose facts give
+  w/ the item bringing what it uses (one that lowering refuses as not
+  offered has its `main` in `REFUSED_DRIVERS`). `VIEW_ORIGIN` = cases whose facts give
   `Bytes.copyIn` a second origin, the view (tracker
   `locality_cases_copy_origin`). A deferred
   case the front end accepts fails the run: its item landed, so add a

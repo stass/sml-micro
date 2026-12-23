@@ -1036,7 +1036,8 @@ let field_types fields =
 
 (* The count: each node of [ty]'s structure is a node, a type variable
    the nodes of the structure it stands for.  [count_leaves] answers the
-   leaves of [ty] as a value; a function type and a datatype are one
+   leaves of [ty] as a value, a byte string and an address counted as one
+   where each spreads into more; a function type and a datatype are one
    leaf, and their parts types of their own ([count_type]), whose leaves
    are bounded separately.  Once a count is over, every call answers 0
    and the walk unwinds. *)
@@ -1060,9 +1061,9 @@ and count_view assignment span tally ty =
       List.iter (count_type assignment span tally) [ domain; range ];
       1
   | Constructed _ when Types.is_region ty -> 0
-  | Constructed { args; _ } ->
+  | Constructed { tycon; args } ->
       List.iter (count_type assignment span tally) args;
-      1
+      if Types.same_tycon tycon (Builtin Mailbox) then 0 else 1
 
 (* A variable is the nodes of the structure it stands for, the parts of
    its objects and function types included, so no type spread or
@@ -1218,6 +1219,8 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin (Bytes | Bits | String) -> Core_ir.view_leaves
   (* The number of its slot, then the generation of the process there. *)
   | Builtin Pid -> [ Integer U32; Integer U32 ]
+  (* A process has one mailbox, so an operation on it needs no value. *)
+  | Builtin Mailbox -> []
   | Builtin Ref -> [ Ref (held maker assignment span args) ]
   | Builtin Array -> [ Array (held maker assignment span args) ]
   | Builtin Vector -> [ Vector (held maker assignment span args) ]
@@ -1250,7 +1253,7 @@ let constructors_of registry span (tycon : Types.tycon) =
         (Constructor.of_builtin builtin)
   | Builtin
       ( Integer _ | Float _ | Bool | Char | String | Ref | Array | Vector
-      | Bytes | Bits | Pid ) ->
+      | Bytes | Bits | Pid | Mailbox ) ->
       Internal_error.at span "a datatype instance of a scalar or object type"
   | Datatype datatype -> (
       match Tycon_map.find_opt tycon registry.datatypes with
@@ -1338,7 +1341,7 @@ let exempt span constructors =
           tycon =
             Builtin
               ( Integer _ | Float _ | Bool | Char | String | Ref | Array
-              | Vector | Bytes | Bits | Pid );
+              | Vector | Bytes | Bits | Pid | Mailbox );
           _;
         } ->
         true

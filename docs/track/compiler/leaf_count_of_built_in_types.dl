@@ -1,0 +1,9 @@
+item(id: :leaf_count_of_built_in_types, title: "The bound on a type's leaves counts a byte string and an address as one leaf", severity: :low) {
+  body(text: """
+    `Mono.count_view` answers one leaf for `bytes`, `bits`, `string` and `pid`, which
+    `spread_constructed` spreads into three, three, three and two, so a type is held to 256
+    leaves by a count that can be a third of them. Count each as it spreads, from one function
+    both read, and see which programs near the bound are then refused here in place of a later
+    limit; or say in the diagnostic what is counted.
+    """).
+}

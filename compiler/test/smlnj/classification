@@ -392,6 +392,9 @@ Option.valOf pair NJ.Option.valOf
 Option.withDefault added SML's Option has no withDefault
 ord pair NJ.Char.ord
 real pair NJ.Real.fromInt
+Process.receive added SMLMicro's processes, which SML lacks
+Process.receiveIn added SMLMicro's processes, which SML lacks
+Process.self added SMLMicro's processes, which SML lacks
 Process.send added SMLMicro's processes, which SML lacks
 Real.!= pair NJ.Real.!=
 Real.== pair NJ.Real.==

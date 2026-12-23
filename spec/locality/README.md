@@ -141,6 +141,7 @@ The matrix:
 | Region closure returns a captured region value | `reject_r1_closure_returns_capture`, `reject_r1_higher_order` |
 | Loan callback returns a slice of the loaned frame | `reject_r3_loan_callback_returns_slice` |
 | Local value sent in a message | `accept_send_local` |
+| Message received into a region: read there, returned from its block | `accept_received_message_read`, `reject_received_message_leaves_region` |
 | Results and joins by position (`keep` with `swap`, a join of two pairs); the pair as a datatype is one value | `accept_results_by_position`, `reject_keep_pair_datatype` |
 | A known function of two arguments used with one, at a type that marks it (`lengthLater`), and called with both | `reject_length_later_as_local_value` |
 | A writer inside its callback, stored, captured, returned in an error | `accept_writer_used_in_callback`, `reject_writer_escapes_callback`, `reject_writer_returned_in_err` |

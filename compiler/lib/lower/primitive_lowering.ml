@@ -142,6 +142,9 @@ let form : Primitive.t -> form = function
   | Named Array_zeroed_in -> New_zeroed_array_in
   | Named Freeze -> Freeze
   | Named Process_send -> Not_offered "Process.send"
+  | Named Process_receive -> Not_offered "Process.receive"
+  | Named Process_receive_in -> Not_offered "Process.receiveIn"
+  | Named Process_self -> Not_offered "Process.self"
   | Named Bytes_limit -> Bytes_limit
   | Named Object_too_large_fault -> Fault Object_too_large
   | Named Bytes_concat -> Body "bytesConcatHeap"

@@ -104,6 +104,7 @@ type builtin =
   | Bytes
   | Bits
   | Pid
+  | Mailbox
 
 type declared_constructor = { constructor_name : string; has_argument : bool }
 
@@ -352,6 +353,7 @@ let builtin_rank = function
   | Bytes -> 19
   | Bits -> 20
   | Pid -> 21
+  | Mailbox -> 22
 
 (* A builtin by its rank, a datatype or an abstract type by its stamp,
    which the two draw from one numbering. *)
@@ -370,7 +372,7 @@ let same_tycon a b = compare_tycon a b = 0
 
 let arity = function
   | Builtin (Integer _ | Float _ | Bool | Char | String | Bytes | Bits) -> 0
-  | Builtin (List | Option | Ref | Array | Vector | Pid) -> 1
+  | Builtin (List | Option | Ref | Array | Vector | Pid | Mailbox) -> 1
   | Builtin Result -> 2
   | Datatype datatype -> datatype.datatype_arity
   | Abstract abstract -> List.length abstract.representation.quantified
@@ -401,6 +403,7 @@ let tycon_name = function
   | Builtin Bytes -> "bytes"
   | Builtin Bits -> "bits"
   | Builtin Pid -> "pid"
+  | Builtin Mailbox -> "mailbox"
   | Datatype datatype -> datatype.name
   | Abstract abstract -> Qualified_name.spelled abstract.abstract_name
 
@@ -1007,7 +1010,7 @@ let builtin_family = function
   | Bool -> Some Enumerated
   | String -> Some Textual
   | Bytes | Bits -> Some Binary
-  | List | Option | Result | Ref | Array | Vector | Pid -> None
+  | List | Option | Result | Ref | Array | Vector | Pid | Mailbox -> None
 
 (* The family of a type that is no variable, if any overload admits it. *)
 let family_of t =
@@ -1726,7 +1729,7 @@ let rec borrows cx depth t =
   visit cx depth;
   match resolve t with
   | Var _ | Arrow _ | Con { tycon = Abstract _; _ } -> true
-  | Con { tycon = Builtin (Integer _ | Float _ | Bool | Char | Pid); _ } ->
+  | Con { tycon = Builtin (Integer _ | Float _ | Bool | Char | Pid | Mailbox); _ } ->
       false
   | Con { tycon = Builtin (String | List | Ref | Array | Vector | Bytes | Bits); _ }
     ->

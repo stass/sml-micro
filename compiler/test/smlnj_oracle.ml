@@ -492,7 +492,7 @@ let primitive_value (named : Primitive.named) =
       "Shim.bodyOnly"
   | Bytes_limit -> Printf.sprintf "fn () => %d" Image.element_payload_bytes
   | Object_too_large_fault -> "Shim.objectTooLargeFault"
-  | Process_send -> "Shim.processOnly"
+  | Process_send | Process_receive | Process_receive_in | Process_self -> "Shim.processOnly"
   | Bytes_concat -> "NJ.Word8Vector.concat"
   | Bytes_concat_in -> "Shim.regionOnly"
   | Vector_from_list -> "NJ.Vector.fromList"
@@ -587,8 +587,11 @@ let rec structure_text path env =
                 Printf.sprintf "%sdatatype %s = %s\n" indent name
                   (String.concat " | "
                      (List.map constructor_name constructors)))
-        | Constructed { tycon; _ } when Types.same_tycon tycon (Builtin Pid) ->
-            (* An address, which no program the oracle runs names. *)
+        | Constructed { tycon; _ }
+          when Types.same_tycon tycon (Builtin Pid)
+               || Types.same_tycon tycon (Builtin Mailbox) ->
+            (* An address or a mailbox, which no program the oracle runs
+               names. *)
             Printf.sprintf "%stype 'a %s = unit\n" indent name
         | Constructed { tycon = Datatype _ | Builtin _ | Abstract _; _ }
         | Variable _ | Function _ | Tuple _ | Record _ ->

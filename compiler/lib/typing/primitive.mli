@@ -192,6 +192,15 @@ type named =
   | Process_send
       (** ['a pid * 'a -> (unit, sendError) result]: [Process.send], a copy
           of the message put into the mailbox of the process *)
+  | Process_receive
+      (** ['a mailbox -> 'a]: [Process.receive], the message at the head of
+          the mailbox, made in the heap; waits while the mailbox is empty *)
+  | Process_receive_in
+      (** [region * 'a mailbox -> 'a]: [Process.receiveIn], the message made
+          in the region passed *)
+  | Process_self
+      (** ['a mailbox -> 'a pid]: [Process.self], the address of the process
+          the mailbox belongs to *)
   | Float_equal of Types.float_format
       (** [==]: IEEE 754's equality, false when either operand is a NaN,
           true for the two zeros *)
@@ -279,7 +288,8 @@ type t = Overloaded of overload | Named of named
 val body_only : named -> bool
 
 (** [message_type primitive ty]: where [primitive] is a message operation,
-    the type of its message in a use of it at the function type [ty]. *)
+    the type of its message in a use of it at the function type [ty]: the
+    message sent, or the messages of the mailbox it is given. *)
 val message_type : t -> Types.t -> Types.t option
 
 (** [resolve reference ty] is [reference] at [ty], the function type of a

@@ -18,12 +18,12 @@ let diagnostics name text expected =
       Alcotest.(check (list string)) "the diagnostics" expected (build text))
 
 (* The one diagnostic of a program whose messages are all sendable. *)
-let not_offered at =
+let not_offered ?(operation = "Process.send") at =
   [
     Printf.sprintf
       "m.sml:%s: messages between processes are not offered yet: this program \
-       is checked up to its use of `Process.send`, and no image is made of it"
-      at;
+       is checked up to its use of `%s`, and no image is made of it"
+      at operation;
   ]
 
 let accepted name text ~at = diagnostics name text (not_offered at)
@@ -43,6 +43,12 @@ let holds_bits place =
 
 let holds_ref = "it holds a ref; send what the ref holds"
 let holds_array = "it holds an array; send its elements as a vector"
+
+let holds_mailbox place =
+  Printf.sprintf
+    "it holds a mailbox, which only its own process receives from%s; send its \
+     address, which Process.self gives"
+    place
 
 let holds_function place =
   Printf.sprintf
@@ -204,6 +210,129 @@ let aliases =
       [
         refusal ~at:"3:43" "int ref" holds_ref
           "main.0 -> tell [int ref] (used at m.sml:4:20)";
+      ];
+  ]
+
+(* ---- Receiving, and the mailbox of a process ---- *)
+
+(* No entry is handed a mailbox yet, so a program takes one from [box], which
+   never returns one. *)
+let receiving name text expected =
+  diagnostics name
+    ("fun box () : 'a Process.mailbox = General.unreachable ()\n" ^ text)
+    expected
+
+let receives name text ~operation ~at =
+  receiving name text (not_offered ~operation at)
+
+let mailboxes =
+  [
+    receives "receive" "fun main () = Process.receive (box () : int Process.mailbox)"
+      ~operation:"Process.receive" ~at:"4:15";
+    receives "receiveIn"
+      "fun main () = region r limit 64 in\n\
+       Bytes.length (Process.receiveIn (r, box ())) end"
+      ~operation:"Process.receiveIn" ~at:"5:15";
+    receives "self"
+      "fun main () = let val me = Process.self (box () : bytes Process.mailbox) in () end"
+      ~operation:"Process.self" ~at:"4:28";
+    receives "a mailbox passed on, captured and kept in a value"
+      "fun main () =\n\
+       let val m : int Process.mailbox = box ()\n\
+       val kept = ref (SOME m)\n\
+       fun next () = Process.receive m\n\
+       fun loop (m : int Process.mailbox, n) = if n = 0 then next () else loop (m, n - 1)\n\
+       in loop (m, 3) end"
+      ~operation:"Process.receive" ~at:"7:15";
+    receives "more mailboxes in one value than a value has slots"
+      (Printf.sprintf
+         "fun main () = let val m : int Process.mailbox = box () val all = (%s) in\n\
+          Process.receive m end"
+         (String.concat ", " (List.init 257 (fun _ -> "m"))))
+      ~operation:"Process.receive" ~at:"5:1";
+    receiving "the messages of a mailbox are checked at each operation"
+      "fun main () = region r limit 64 in\n\
+       (Process.receive (box () : int ref Process.mailbox);\n\
+       Process.receiveIn (r, box () : (int * bits) Process.mailbox);\n\
+       Process.self (box () : u8 array Process.mailbox); ()) end"
+      [
+        refusal ~at:"5:2" "int ref" holds_ref "main.0";
+        refusal ~at:"6:1" "int * bits" (holds_bits ", at component 2") "main.0";
+        refusal ~at:"7:1" "u8 array" holds_array "main.0";
+      ];
+    receiving "through a function, at its types"
+      "fun next m = Process.receive m\n\
+       fun main () = (next (box () : int Process.mailbox);\n\
+       next (box () : int ref Process.mailbox); ())"
+      [
+        refusal ~at:"4:14" "int ref" holds_ref
+          "main.0 -> next.3 (used at m.sml:6:1)";
+      ];
+    receiving "a top-level name, a value passed on and an opened name"
+      "val take = Process.receive\n\
+       fun apply f x = f x\n\
+       open Process\n\
+       fun main () = (take (box () : int ref mailbox);\n\
+       apply Process.self (box () : int ref mailbox);\n\
+       receive (box () : int ref mailbox); ())"
+      [
+        refusal ~at:"7:16" "int ref" holds_ref "main.0";
+        refusal ~at:"8:7" "int ref" holds_ref "main.0";
+        refusal ~at:"9:1" "int ref" holds_ref "main.0";
+      ];
+    receiving "a mailbox sent, alone, inside a value and under a seal"
+      "structure Own :> sig type t val make : unit -> t end =\n\
+       struct type t = int Process.mailbox fun make () = box () end\n\
+       fun main () = (Process.send (none (), box () : int Process.mailbox);\n\
+       Process.send (none (), SOME (1, box () : int Process.mailbox));\n\
+       Process.send (none (), Own.make ()); ())"
+      [
+        refusal ~at:"6:16" "int mailbox" (holds_mailbox "") "main.0";
+        refusal ~at:"7:1" "(int * int mailbox) option"
+          (holds_mailbox ", at the payload of SOME, component 2") "main.0";
+        refusal ~at:"8:1" "Own.t" (holds_mailbox "") "main.0";
+      ];
+    receiving "a closure over a mailbox sent"
+      "fun main () = let val m : int Process.mailbox = box () in\n\
+       Process.send (none (), fn () => Process.receive m) end"
+      [ refusal ~at:"5:1" "unit -> int" (holds_function "") "main.0" ];
+    receiving "a mailbox of mailboxes"
+      "fun main () = Process.receive (box () : int Process.mailbox Process.mailbox)"
+      [ refusal ~at:"4:15" "int mailbox" (holds_mailbox "") "main.0" ];
+    receiving "a cell for a mailbox at the top level"
+      "val kept : int Process.mailbox option ref = ref NONE\n\
+       fun main () = kept := SOME (box ())"
+      [
+        "unsupported: creating a ref, which build-time evaluation may not run \
+         (create the state in the process that uses it; for a table, a vector \
+         built by Vector.tabulate or Vector.fromList) at m.sml:4:45, in the \
+         declaration at m.sml:4:1";
+      ];
+    receiving "the address of another message type"
+      "fun main () = let val m : int Process.mailbox = box () in\n\
+       Process.send (Process.self m, \"one\") end"
+      [
+        "m.sml:5:14: type mismatch in the argument of an application: expected \
+         int pid * int, found int pid * string";
+      ];
+    receiving "a receive from an address"
+      "fun main () = Process.receive (none () : int Process.pid)"
+      [
+        "m.sml:4:32: type mismatch in the argument of an application: expected \
+         'a mailbox, found int pid";
+      ];
+    receiving "a message of a region taken for one of the heap"
+      "val take : region * bytes Process.mailbox -> bytes = Process.receiveIn\n\
+       fun main () = ()"
+      [
+        "m.sml:4:5: two function types differ in a `local` mark: one has bytes \
+         where the other has local bytes, and marks must be equal wherever a \
+         type can hold a reference: write the same marks on both";
+      ];
+    receiving "two mailboxes compared"
+      "fun main () = (box () : int Process.mailbox) = box ()"
+      [
+        "m.sml:4:15: `=` does not apply to mailboxes, which have no comparison";
       ];
   ]
 
@@ -570,6 +699,7 @@ let () =
       ("direct", direct);
       ("reach", reach);
       ("other names", aliases);
+      ("mailboxes", mailboxes);
       ("settled", settled);
       ("hidden arguments", hidden_arguments);
       ( "cost",
