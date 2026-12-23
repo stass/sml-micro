@@ -104,10 +104,10 @@ let timers =
       (box ^ "ignore (Process.receiveBy (box (), Time.deadline (Time.fromSeconds 1)))\n");
     accepted "a receive with a deadline, not applied" (box ^ "fn t => Process.receiveBy (box (), t)\n");
     refused "a timer" "Process.sendAfter (box (), Time.fromSeconds 1, 1)"
-      "basis/process.sml:89:7: `Process.sendAfter` is not compiled yet; instantiation \
+      "basis/process.sml:110:7: `Process.sendAfter` is not compiled yet; instantiation \
        path: main.0 -> sendAfter.1 (used at m.sml:4:15)";
     refused "a timer that repeats" "Process.sendEvery (box (), Time.fromSeconds 1, 1)"
-      "basis/process.sml:91:7: `Process.sendEvery` is not compiled yet; instantiation \
+      "basis/process.sml:112:7: `Process.sendEvery` is not compiled yet; instantiation \
        path: main.0 -> sendEvery.1 (used at m.sml:4:15)";
     refused "a cancellation" "fn t => Process.cancel t"
       "m.sml:4:23: `Process.cancel` is not compiled yet; instantiation path: main.0";
@@ -137,10 +137,10 @@ let timers =
     refused "a deadline made at build time" "1\nval limit = Time.deadline (Time.fromSeconds 1)"
       "unsupported: reading the clock, which build-time evaluation may not run (create \
        the state in the process that uses it; for a table, a vector built by \
-       Vector.tabulate or Vector.fromList) at basis/process.sml:75:29, in the \
+       Vector.tabulate or Vector.fromList) at basis/process.sml:83:29, in the \
        declaration at m.sml:5:1";
     refused "a negative duration made at build time" "1\nval back = Time.fromSeconds ~5"
-      "fault Overflow at basis/process.sml:103:40, in the declaration at m.sml:5:1";
+      "fault Overflow at basis/process.sml:124:40, in the declaration at m.sml:5:1";
     refused "the time of day" "Time.now ()"
       "m.sml:4:15: this name is not bound; `Time.now` is not offered, since SML's \
        reads the calendar and `Time` counts on the engine's clock: write \

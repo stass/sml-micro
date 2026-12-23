@@ -452,6 +452,39 @@ let refusals =
       [ "p.sml:2:9: the result of this region block, the value at 2:31, borrows from the block's own region; copy that value to the heap, or to a region that encloses the block, before the block ends" ];
   ]
 
+(* A wait by receiveUntil costs what the same loop costs written in the program:
+   the code is the same, the function given is code in the loop, and the wait
+   allocates nothing. *)
+let wait_until () =
+  let program ~loop ~wait =
+    code
+      (built one
+         (Printf.sprintf
+            "datatype message = Said of int | Stop\n\
+             fun main ((), self : message Process.mailbox) =\n\
+             let val instant = Time.deadline (Time.fromSeconds 1)\n\
+             fun take Stop = SOME false | take (Said n) = if n = 7 then SOME true else NONE\n\
+             %s\n\
+             in case %s of SOME true => () | _ => ignore (1 div 0) end"
+            loop wait))
+  in
+  let given = program ~loop:"" ~wait:"Process.receiveUntil (self, instant, take)" in
+  let by_hand =
+    program ~wait:"wait ()"
+      ~loop:
+        "fun wait () = case Process.receiveBy (self, instant) of\n\
+         NONE => NONE\n\
+         | SOME message => (case take message of\n\
+         NONE => if Time.reached instant then NONE else wait ()\n\
+         | result => result)"
+  in
+  Alcotest.(check (list string)) "the code" by_hand given;
+  let steps prefix =
+    List.length (List.filter (String.starts_with ~prefix:("  " ^ prefix)) given)
+  in
+  Alcotest.(check (list int)) "receives, allocations, calls" [ 1; 0; 0; 0; 0 ]
+    (List.map steps [ "RECVBY"; "ALLOC"; "TRYALLOC"; "CALL"; "TAILCALL" ])
+
 let () =
   Alcotest.run "message steps"
     [ ("code", goldens);
@@ -463,5 +496,6 @@ let () =
           Alcotest.test_case "functions as code" `Quick as_code;
           Alcotest.test_case "the datatypes of functions as code" `Quick own_datatypes;
           Alcotest.test_case "successive receives" `Quick successive;
+          Alcotest.test_case "a wait and its loop by hand" `Quick wait_until;
           Alcotest.test_case "each form of an operation" `Quick forms ] );
       ("refusals", refusals) ]

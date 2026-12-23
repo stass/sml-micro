@@ -43,6 +43,13 @@
    Make the instant before the loop; one made inside it starts the time again at
    every message.
 
+   `receiveUntil (mailbox, t, take)` gives `take` each message in the order
+   they arrived, until `take` answers `SOME r`, which is the result, or until
+   the instant `t` has come, which is `NONE`: of the messages that wait at `t`
+   it takes at most the first, so a mailbox that is never empty does not hold it
+   past `t`.  It is not for a reply target, whose timeout must close the target
+   in the same step.
+
    `sendAfter (mailbox, d, message)` has a copy of the message arrive in the
    process's own mailbox once the duration `d` has passed, and `sendEvery` again
    after each further `d`, counted from when the last one was due and not from
@@ -66,6 +73,7 @@ local
     val microseconds : duration -> u64
     val ticks : instant -> u64
     val deadline : duration -> instant
+    val reached : instant -> bool
   end = struct
     type duration = u64
     type instant = u64
@@ -73,6 +81,7 @@ local
     fun microseconds (n : u64) = n
     fun ticks (n : u64) = n
     fun deadline duration = Primitive.timeDue duration
+    fun reached (instant : u64) = deadline 0w0 >= instant
   end
 in
   structure Process = struct
@@ -85,6 +94,18 @@ in
 
     fun receiveBy (mailbox, instant) =
       Primitive.processReceiveBy (mailbox, Time.ticks instant)
+    fun receiveUntil (mailbox, instant, take) =
+      let
+        fun wait () =
+          case receiveBy (mailbox, instant) of
+            NONE => NONE
+          | SOME message =>
+              case take message of
+                NONE => if Time.reached instant then NONE else wait ()
+              | result => result
+      in
+        wait ()
+      end
     fun sendAfter (mailbox, delay, message) =
       Primitive.processSendAfter (mailbox, Time.microseconds delay, message)
     fun sendEvery (mailbox, period, message) =
@@ -104,7 +125,6 @@ in
 
     val deadline = Time.deadline
     fun compare (a, b) = U64.compare (Time.ticks a, Time.ticks b)
-    fun reached instant =
-      Time.ticks (Time.deadline (Time.duration 0w0)) >= Time.ticks instant
+    val reached = Time.reached
   end
 end

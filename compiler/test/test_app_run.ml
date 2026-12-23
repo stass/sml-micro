@@ -610,6 +610,15 @@ let replaced_timer_fired =
     "process 0.0 cancels timer 1";
     "process 0.0 registers timer 2, due at 2" ]
 
+(* Two messages wait before the wait begins; it sends on what it ends with. *)
+let wait_until take =
+  main
+    ("let val limit = Time.deadline (ms 1) in\n\
+      (ignore (Process.send (Process.self self, 0w7));\n\
+      ignore (Process.send (Process.self self, 0w8));\n\
+      case Process.receiveUntil (self, limit, fn n => " ^ take ^ ") of\n\
+      SOME n => ignore (Process.send (Process.self self, n)) | NONE => ()) end")
+
 let times =
   [
     runs "a deadline that comes, and one that has passed"
@@ -647,6 +656,46 @@ let times =
         "process 0.0 receives 07";
         "process 0.0 sends 07 to process 0.0";
         "ready: 0" ];
+    runs "a wait ends with the first message that gives a result, past its instant too"
+      (timed (wait_until "SOME n"))
+      [ turn 0; turn 0; turn 0; observe 9; turn 0; turn 0 ]
+      [ "process 0.0 makes the instant 1";
+        "process 0.0 sends 07 to process 0.0";
+        "process 0.0 sends 08 to process 0.0";
+        "the clock is read: 9";
+        "process 0.0 receives 07";
+        "process 0.0 sends 07 to process 0.0";
+        "ready: 0" ];
+    runs "a wait takes one message past its instant, and leaves the next"
+      (timed (wait_until "if n = 0w8 then SOME n else NONE"))
+      [ turn 0; turn 0; turn 0; observe 9; turn 0; turn 0; turn 0 ]
+      [ "process 0.0 makes the instant 1";
+        "process 0.0 sends 07 to process 0.0";
+        "process 0.0 sends 08 to process 0.0";
+        "the clock is read: 9";
+        "process 0.0 receives 07";
+        "process 0.0 makes the instant 9";
+        "process 0.0 returns";
+        "quiet" ];
+    runs "a wait goes on to the next message before its instant"
+      (timed (wait_until "if n = 0w8 then SOME n else NONE"))
+      [ turn 0; turn 0; turn 0; turn 0; turn 0; turn 0; turn 0 ]
+      [ "process 0.0 makes the instant 1";
+        "process 0.0 sends 07 to process 0.0";
+        "process 0.0 sends 08 to process 0.0";
+        "process 0.0 receives 07";
+        "process 0.0 makes the instant 0";
+        "process 0.0 receives 08";
+        "process 0.0 sends 08 to process 0.0";
+        "ready: 0" ];
+    runs "a wait in an empty mailbox ends at its instant"
+      (timed (main "ignore (Process.receiveUntil (self, Time.deadline (ms 3), fn n => SOME n))"))
+      [ turn 0; observe 3; turn 0; turn 0 ]
+      [ "process 0.0 makes the instant 3";
+        "the clock is read: 3";
+        "process 0.0 receives nothing by its deadline";
+        "process 0.0 returns";
+        "quiet" ];
     runs "a part of a tick counts as one, and an instant that has come"
       (timed
          "fun main () =\n\

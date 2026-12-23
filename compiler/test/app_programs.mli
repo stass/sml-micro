@@ -39,3 +39,9 @@ val timed : t list
 
 (** The messages of each kind of type. *)
 val kinds : t list
+
+(** [of_note note]: the whole programs that a note for programmers shows, [note]
+    its Markdown text.  The [sml] blocks under one heading are one program, in
+    order.  [Failure] where the headings with programs are not the ones known
+    here, each with its process classes and the acts it shows. *)
+val of_note : string -> t list

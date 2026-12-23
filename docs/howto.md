@@ -1230,7 +1230,10 @@ each test's comment names its seed).
   (`mailbox_facts/render.rb`: 70 s, once per change of the spec). All orders of
   a send, a timer, a deadline: `every_order` in `test_app_run.ml`.
   `basis/process.sml` holds `Time` + `Process` (one hidden structure knows what
-  a duration + an instant are). The primitives (`timeDue`, `processReceiveBy`,
+  a duration + an instant are); `receiveUntil` = a loop nested in the function, not
+  the function calling itself w/ `take`, so that `take` becomes code (test_message_steps
+  "a wait and its loop by hand"). SML/NJ's shim gives the primitives looser types, so a
+  comparison here needs its operand annotated (`instant : u64`). The primitives (`timeDue`, `processReceiveBy`,
   `processSendAfter`, `processSendEvery`, `processCancel`) type + evaluate;
   `Mono.time_operations` refuses each until lowered (test_messages "time and
   timers"): the three over registrations.
@@ -1255,6 +1258,9 @@ each test's comment names its seed).
   and to the next wake when nothing runs (`engine_run_on`, also `engine_runner`);
   lines `clock N`, `S G instant N`, `S G gave_up`; a program w/ "Time." in its text
   runs `paced_runs` too, and `orders` names the order of answer, deadline and turn.
+  The programs of `docs/language/waiting.md` run too: `App_programs.of_note` joins
+  the `sml` blocks under each `##` heading; `noted` holds the classes + `shows` of
+  each heading, so a new program there needs a row (else the check fails).
   Add a program = `App_programs.written`; a message type =
   `kinds`; random messages over the echo shape = `App_gen` (seed + count at the
   end of `app_differential.ml`). By hand: `app_runner_switch x.img FUEL OPTIONS`

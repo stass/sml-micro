@@ -369,9 +369,63 @@ let taken_by_deadline ?(declarations = "") ~ty ~value name =
         in ignore (rounds (4, 1)) end"
        declarations ty value ty ty)
 
+(* Waits that pass messages over, until the one they want or their instant.  An
+   answer that comes after its wait has ended meets the next wait, which passes it
+   over.  The process of slot 2 is told how each wait ended: 01 with its answer,
+   02 with its answer after others, 03 with no message, 04 with others alone. *)
+let every_end_of_a_wait =
+  let told outcome = "process 0.0 sends " ^ outcome ^ " to Services.log" in
+  program "a wait for one message among others"
+    [ class_ "client" "client" ~ring:64; class_ "server" "server" ~ring:64;
+      class_ "log" "log" ~ring:64 ]
+    ~shows:(List.map told [ "01"; "02"; "03"; "04" ])
+    "datatype question = Question of int * int Process.pid | Stop\n\
+     fun log ((), self : u8 Process.mailbox) =\n\
+     if Process.receive self = 0w0 then () else log ((), self)\n\
+     fun work 0 = () | work n = work (n - 1)\n\
+     fun server ((), self) = case Process.receive self of\n\
+     Question (n, from) => (work (n mod 5 * 24);\n\
+     ignore (Process.send (from, n)); server ((), self))\n\
+     | Stop => ()\n\
+     fun client ((), self : int Process.mailbox) =\n\
+     let val me = Process.self self\n\
+     val passed = ref false\n\
+     fun tell n = ignore (Service.send (Services.log, n))\n\
+     fun ask n = if n > 24 then (ignore (Service.send (Services.server, Stop)); tell 0w0) else\n\
+     let val limit = Time.deadline (Time.fromMilliseconds 4) in\n\
+     ignore (Service.send (Services.server, Question (n, me)));\n\
+     passed := false;\n\
+     case Process.receiveUntil (self, limit,\n\
+     fn m => if m = n then SOME (m + 1) else (passed := true; NONE)) of\n\
+     SOME m => if m = n + 1 then tell (if !passed then 0w2 else 0w1) else tell 0w9\n\
+     | NONE => if Time.reached limit then tell (if !passed then 0w4 else 0w3) else tell 0w9;\n\
+     ask (n + 1) end\n\
+     in ask 1 end"
+
+(* Each message that the wait passes over sends another, so the mailbox is never
+   empty.  Where the clock moves, the wait ends at its instant, with messages of
+   the 500 unsent; the process of slot 1 is told 01 then and 02 where all came. *)
+let flood =
+  program "a wait whose mailbox is never empty"
+    [ class_ "main" "main" ~ring:64; class_ "log" "log" ~ring:64 ]
+    ~shows:[ "process 0.0 sends 01 to Services.log" ]
+    "fun log ((), self : u8 Process.mailbox) = ignore (Process.receive self)\n\
+     fun main ((), self : int Process.mailbox) =\n\
+     let val me = Process.self self\n\
+     val left = ref 500\n\
+     fun refill () = if !left = 0 then () else\n\
+     (left := !left - 1; ignore (Process.send (me, !left)))\n\
+     val limit = Time.deadline (Time.fromMilliseconds 5)\n\
+     in refill (); refill ();\n\
+     case Process.receiveUntil (self, limit, fn _ => (refill (); NONE)) of\n\
+     SOME () => () | NONE =>\n\
+     ignore (Service.send (Services.log, if !left > 0 then 0w1 else 0w2)) end"
+
 let timed =
   [
     every_order_of_an_answer;
+    every_end_of_a_wait;
+    flood;
     taken_by_deadline "the unit" ~ty:"unit" ~value:"ignore (n + 0)";
     taken_by_deadline "a bool" ~ty:"bool" ~value:"n mod 2 = 0";
     taken_by_deadline "an int" ~ty:"int" ~value:"n * 1000";
@@ -442,3 +496,72 @@ let kinds =
     kind "bytes * u16 vector"
       [ "(Bytes.slice (Bytes.fromList [1, 2, 3, 4], 1, 2), Vector.fromList [1, 2, 515])" ];
   ]
+
+(* ---- The programs of the notes for programmers ---- *)
+
+(* The classes and the acts of the program under each heading. *)
+let noted =
+  [
+    program "One step"
+      [ class_ "main" "main"; class_ "sensor" "sensor";
+        class_ "person" "person" ~mailbox:false; class_ "screen" "screen" ]
+      ~shows:[ "process 0.0 sends 15 00 00 00 to Services.screen"; "process 0.0 returns" ]
+      "";
+    program "A sequence"
+      [ class_ "main" "main"; class_ "sensor" "sensor"; class_ "screen" "screen" ]
+      ~shows:
+        [ "process 0.0 receives nothing by its deadline";
+          "process 0.0 sends 15 00 00 00 to Services.screen"; "process 0.0 returns" ]
+      "";
+    program "Modes"
+      [ class_ "main" "main"; class_ "heater" "heater"; class_ "events" "events" ~mailbox:false ]
+      ~settled:[ 0 ]
+      ~shows:
+        [ "process 0.0 sends 01 to Services.heater";
+          "process 0.0 sends 00 to Services.heater" ]
+      "";
+    program "A shared device"
+      [ class_ "chip" "chip"; class_ "room" "room"; class_ "oven" "oven";
+        class_ "screen" "screen" ]
+      ~shows:
+        [ "process 1.0 sends 01 15 00 00 00 to Services.screen";
+          "process 2.0 sends 01 16 00 00 00 to Services.screen" ]
+      "";
+  ]
+
+type note_line = Heading of string | Code_begins | Fence | Text
+
+let note_line line =
+  if String.starts_with ~prefix:"## " line then
+    Heading (String.sub line 3 (String.length line - 3))
+  else if line = "```sml" then Code_begins
+  else if String.starts_with ~prefix:"```" line then Fence
+  else Text
+
+(* The code under each heading that has any, its blocks joined in order. *)
+let code_by_heading note =
+  let rec outside heading code = function
+    | [] -> finished heading code []
+    | line :: rest -> (
+        match note_line line with
+        | Heading next -> finished heading code (outside next [] rest)
+        | Code_begins -> inside heading code rest
+        | Fence -> failwith ("a block of another kind under " ^ heading)
+        | Text -> outside heading code rest)
+  and inside heading code = function
+    | [] -> failwith ("a block without an end under " ^ heading)
+    | line :: rest -> (
+        match note_line line with
+        | Fence -> outside heading code rest
+        | Heading _ | Code_begins | Text -> inside heading (line :: code) rest)
+  and finished heading code others =
+    if code = [] then others else (heading, String.concat "\n" (List.rev code)) :: others
+  in
+  outside "no heading" [] (String.split_on_char '\n' note)
+
+let of_note note =
+  let codes = code_by_heading note in
+  let headings = List.map fst codes and names = List.map (fun program -> program.name) noted in
+  if headings <> names then
+    failwith ("the note has programs under: " ^ String.concat ", " headings);
+  List.map2 (fun program (_, text) -> { program with text }) noted codes

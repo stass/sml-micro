@@ -400,6 +400,7 @@ Process.cancel added SMLMicro's processes, which SML lacks
 Process.receive added SMLMicro's processes, which SML lacks
 Process.receiveBy added SMLMicro's processes, which SML lacks
 Process.receiveIn added SMLMicro's processes, which SML lacks
+Process.receiveUntil added SMLMicro's processes, which SML lacks
 Process.self added SMLMicro's processes, which SML lacks
 Process.send added SMLMicro's processes, which SML lacks
 Process.sendAfter added SMLMicro's processes, which SML lacks

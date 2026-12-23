@@ -4,15 +4,16 @@
    every act of every process: the bytes of each message, the outcome of each
    send, what each look-up found, and each process's return or fault.
 
-     app_differential RUNNERS_DIR APPS_DIR WORK_DIR
+     app_differential RUNNERS_DIR APPS_DIR NOTE WORK_DIR
 
    The apps of APPS_DIR (runtime/test/apps/), each a source and its manifest, are
-   among them.  A program runs under each dispatch strategy, with a collection at every
-   collection point, in large and small grants and in single steps, and built
-   with choices of the compiler off.  The schedules differ, so what does not
-   depend on one is compared between the runs as well.  Then each runner with
-   a seeded fault must be caught.  Prints one line per failure and exits 1 if
-   there was any. *)
+   among them, and so are the programs that NOTE, a note for programmers, shows
+   (App_programs.of_note).  A program runs under each dispatch strategy, with
+   a collection at every collection point, in large and small grants and in
+   single steps, and built with choices of the compiler off.  The schedules
+   differ, so what does not depend on one is compared between the runs as
+   well.  Then each runner with a seeded fault must be caught.  Prints one line
+   per failure and exits 1 if there was any. *)
 
 exception Failed of string
 
@@ -382,9 +383,11 @@ let caught ~runners ~work_dir seed programs =
 
 (* ---- All ---- *)
 
+let read_file path = In_channel.with_open_bin path In_channel.input_all
+
 (* The apps of runtime/test/apps/, each a source and its manifest. *)
 let of_directory directory =
-  let read name = In_channel.with_open_bin (Filename.concat directory name) In_channel.input_all in
+  let read name = read_file (Filename.concat directory name) in
   let program source =
     let name = Filename.chop_suffix source ".sml" in
     match Manifest.read (read (name ^ ".toml")) with
@@ -411,7 +414,8 @@ let past_bound text = List.exists (fun part -> contains ~part text)
 let least_exchanging = generated_programs * 6 / 10
 
 let () =
-  let runners = Sys.argv.(1) and directory = Sys.argv.(2) and work_dir = Sys.argv.(3) in
+  let runners = Sys.argv.(1) and directory = Sys.argv.(2) in
+  let note = Sys.argv.(3) and work_dir = Sys.argv.(4) in
   let failures = ref 0 in
   let failed name text =
     incr failures;
@@ -419,7 +423,8 @@ let () =
   in
   let total = { runs = 0; events = 0; said = [] } in
   let written =
-    App_programs.written @ App_programs.timed @ App_programs.kinds @ of_directory directory
+    App_programs.written @ App_programs.timed @ App_programs.kinds
+    @ App_programs.of_note (read_file note) @ of_directory directory
   in
   List.iter
     (fun (program : App_programs.t) ->

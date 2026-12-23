@@ -566,11 +566,13 @@ let expected_types =
       "Time.microseconds : u64 -> u64";
       "Time.ticks : u64 -> u64";
       "Time.deadline : u64 -> u64";
+      "Time.reached : u64 -> bool";
       "Process.send : 'a pid * local 'a -> (unit, sendError) result";
       "Process.receive : 'a mailbox -> 'a";
       "Process.receiveIn : region * 'a mailbox -> local 'a";
       "Process.self : 'a mailbox -> 'a pid";
       "Process.receiveBy : 'a mailbox * Time.instant -> 'a option";
+      "Process.receiveUntil : 'a mailbox * Time.instant * ('a -> 'b option) -> 'b option";
       "Process.sendAfter : 'a mailbox * Time.duration * 'a -> token";
       "Process.sendEvery : 'a mailbox * Time.duration * 'a -> token";
       "Process.cancel : token -> unit";

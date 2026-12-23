@@ -277,7 +277,8 @@ check-end-to-end: stage-smlmc
 # runner whose window load tests only where a window starts, which they
 # must catch too.  Then the apps of several processes that send each other
 # messages (compiler/test/app_differential.ml), compared under the schedule
-# that the app runners (runtime/test/app_runner.c) took.
+# that the app runners (runtime/test/app_runner.c) took; the programs of
+# docs/language/waiting.md are among them.
 # The comparison runs in jobs, one worker process each, as many at a time as
 # DIFFERENTIAL_WORKERS says: unset, a quarter of the host's cores and at most
 # eight, since a gate runs other checks beside it.
@@ -293,7 +294,8 @@ check-differential:
 	    differential_runner_seeded_nan differential_runner_seeded_start_only \
 	    app_runners
 	'$(abspath $(BUILD))/compiler/default/compiler/test/app_differential.exe' \
-	    '$(abspath $(BUILD))/runtime/plain/test' runtime/test/apps '$(abspath $(BUILD))/differential'
+	    '$(abspath $(BUILD))/runtime/plain/test' runtime/test/apps docs/language/waiting.md \
+	    '$(abspath $(BUILD))/differential'
 	'$(abspath $(BUILD))/compiler/default/compiler/test/differential.exe' \
 	    $(if $(DIFFERENTIAL_WORKERS),--workers '$(DIFFERENTIAL_WORKERS)') \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner' \

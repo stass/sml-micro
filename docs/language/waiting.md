@@ -1,0 +1,329 @@
+# Waiting for messages
+
+How to write a process that has work of several steps and still answers what
+it is sent meanwhile. There are four patterns; each is shown by a whole program,
+which the tests build and run. The programs have no devices: a process
+of each stands for the far end, a sensor or a kettle. What each
+operation promises is said in [`basis/process.sml`](../../basis/process.sml) and
+in [design section 12](../design/12-applications-and-processes.md).
+
+| What the process does | Pattern |
+|---|---|
+| Asks, and shows whatever answer comes | [One step](#one-step) |
+| Carries out several steps in a fixed order | [A sequence](#a-sequence) |
+| Behaves differently from one time to the next | [Modes](#modes) |
+| Serves a device or a service that others share | [A shared device](#a-shared-device) |
+
+## Reading the programs
+
+A process receives messages from its own mailbox, one at a time, in the order in
+which they arrived. All its waiting is receiving.
+
+- `datatype message = Show | Celsius of int` lists the messages a process takes:
+  `Show`, which says nothing more, and `Celsius`, which carries a number.
+- `case e of A => x | B n => y` looks at what `e` is and does what stands behind
+  the first line that fits. `n` names what the message carries.
+- `(a; b; c)` does one thing after another. Its value is that of the last.
+- `fun f x = ...` is a function, and `fn x => ...` one without a name. A loop is a
+  function that ends by calling itself, which uses up no memory.
+- `fun f A = ... | f (B n) = ...` says what `f` does for each kind of value it is
+  given, as `case` would. `fun f ... and g ...` lets each of the two use the
+  other.
+- `let ... in e end` makes the names between `let` and `in`, one after another, and
+  then does `e`, whose value is that of the whole.
+- `_` stands for something that the program does not look at. `ignore e` does `e`
+  and drops its value. `(* ... *)` is a comment.
+- `SOME x` is a value that is there and `NONE` one that is not. `Ok x` is
+  a success and `Err e` a failure. `()` is the value that says nothing.
+- `0w1` is an unsigned number. One of the type `u32` starts again at 0 after its
+  largest, where a plain number that grows too large ends the process.
+- `ref 0` is a cell that holds 0, `!cell` reads it, and `cell := 1` changes it.
+- `Service.send (Services.screen, 21)` sends to the process named `screen`,
+  and `Process.self self` is the address at which others reach this one.
+  A send does not wait: it answers `Ok ()`, or an `Err` such as the one for a
+  full mailbox.
+
+## One step
+
+The process asks, and goes back to its one `receive`. The answer is a message like
+any other. Between the question and the answer the process takes
+whatever comes, and needs nothing special for it.
+
+```sml
+datatype message = Show | Celsius of int | Stop
+
+fun run (self : message Process.mailbox) =
+  case Process.receive self of
+    Show =>
+      ( Service.send (Services.sensor, Process.self self)
+      ; run self )
+  | Celsius degrees =>
+      ( Service.send (Services.screen, degrees)
+      ; run self )
+  | Stop => ()
+
+fun main ((), self) = run self
+```
+
+The rest of the program stands for the sensor, a person who presses a button
+twice, and a screen that switches everything off after two readings:
+
+```sml
+fun sensor ((), self : message Process.pid Process.mailbox) : unit =
+  let val client = Process.receive self
+  in Process.send (client, Celsius 21); sensor ((), self) end
+
+fun person () =
+  ( Service.send (Services.main, Show)
+  ; Service.send (Services.main, Show)
+  ; () )
+
+fun screen ((), self : int Process.mailbox) =
+  ( Process.receive self
+  ; Process.receive self
+  ; Service.send (Services.main, Stop)
+  ; () )
+```
+
+Nothing here notices a sensor that never answers: this wait has no time limit. The
+next pattern has one.
+
+This is enough as long as what to do next can be read from the message alone. When it
+depends on which step came before, use one of the next two patterns.
+
+## A sequence
+
+A sensor has to be set up: reset it, wait until it is ready, ask who it is, start
+it, then read it. Each step waits, and at each wait a `Stop` may come instead.
+
+The steps are written straight down, in `reading` below. **`val* x = step` goes
+on with `x` where `step` gives `Ok x`, and where it gives an `Err`, that `Err` is
+at once the result of the whole `let`.** So no step has to say what happens when
+an earlier one fails.
+
+```sml
+datatype command = Reset | ReadId | Start | Read
+datatype message = Answer of u32 * int | Stop
+datatype failure = Stopped | Failed
+
+fun after milliseconds = Time.deadline (Time.fromMilliseconds milliseconds)
+
+fun main ((), self : message Process.mailbox) =
+  let
+    val asked = ref (0w0 : u32)
+
+    (* What every wait does with a message that it does not wait for. *)
+    @nosuspend fun other Stop = SOME (Err Stopped)
+      | other (Answer _) = NONE
+
+    (* Lets the time pass. *)
+    fun delay milliseconds =
+      case Process.receiveUntil (self, after milliseconds, other) of
+        NONE => Ok ()
+      | SOME stopped => stopped
+
+    (* Sends a command, and waits for its answer for at most 50 ms. *)
+    fun ask command =
+      let
+        val number = !asked + 0w1
+        fun take (Answer (n, value)) = if n = number then SOME (Ok value) else NONE
+          | take message = other message
+      in
+        asked := number;
+        Service.send (Services.sensor, (command, number, Process.self self));
+        case Process.receiveUntil (self, after 50, take) of
+          SOME result => result
+        | NONE => Err Failed
+      end
+
+    fun reading () =
+      let
+        val* _ = ask Reset
+        val* () = delay 20                  (* the sensor needs 10 *)
+        val* id = ask ReadId
+        val* () = if id = 66 then Ok () else Err Failed
+        val* _ = ask Start
+      in
+        ask Read
+      end
+
+    (* Shows a reading, or gives up where a step has failed, and waits a second
+       before the next. *)
+    fun run () =
+      case reading () of
+        Ok degrees => (Service.send (Services.screen, degrees); again ())
+      | Err Failed => again ()
+      | Err Stopped => ()
+    and again () =
+      case delay 1000 of
+        Ok () => run ()
+      | Err _ => ()
+  in
+    run ()
+  end
+```
+
+The rest stands for a sensor that leaves its third command
+without an answer, and for a screen that switches off after two readings:
+
+```sml
+fun sensor ((), self) = serve (1, self)
+and serve (count, self : (command * u32 * message Process.pid) Process.mailbox) : unit =
+  let
+    val (command, number, client) = Process.receive self
+    val value = case command of ReadId => 66 | Read => 21 | _ => 0
+  in
+    if count = 3 then () else ignore (Process.send (client, Answer (number, value)));
+    serve (count + 1, self)
+  end
+
+fun screen ((), self : int Process.mailbox) =
+  ( Process.receive self
+  ; Process.receive self
+  ; Service.send (Services.main, Stop)
+  ; () )
+```
+
+`Process.receiveUntil (self, time, take)` is the wait. It gives each message to
+`take`, in order. `take` answers `SOME result` to end the wait with that
+result, or `NONE` for a message that it has dealt with, and the wait goes on.
+When the time has come the wait gives `NONE`, even if messages keep
+coming. Of those that wait at that moment it takes at most the first; the others
+stay in the mailbox for the next wait.
+
+A wait can end early, by as long as one turn of a process takes. That is why the
+program asks for 20 ms where the sensor needs 10; the margin has to be longer than
+a turn on your board.
+
+Five rules keep such a program right:
+
+- **One function for the other messages.** Each wait names the message it wants and
+  passes the rest to `other`, so a new kind of message is dealt with in one
+  place. Work that goes on beside the sequence, such as a lamp that blinks, is a
+  line of `other`; what that work has to remember is in a `ref`.
+- **`other` does not wait.** Otherwise a second sequence would start in the
+  middle of the first. `@nosuspend` has the compiler check it.
+- **Number the questions.** An answer can come after its wait has given up. The
+  number tells it from the answer to the next question.
+- **Give the mailbox room.** A send to a full mailbox answers `Err Process.Full`,
+  and the message is lost. So the mailbox needs room for all that can come before
+  the process takes the next one, and a sender whose message must arrive, such as
+  a `Stop`, looks at the answer and sends again a little later. An answer that
+  stands behind other messages when the time has come is late too.
+- **Say what happens to a request that comes at a bad time.** A process carries out one
+  sequence at a time. While one runs, `other` refuses the request, or keeps it in a
+  `ref` of an `option`, which has room for one, and the program looks there
+  when the sequence ends. While none runs, the process waits with another function
+  than `other`, one that ends the wait with the request.
+
+## Modes
+
+A kettle is off, heats, or keeps its water warm, and the same message means something
+else in each. The mode is a value that the loop carries, and one `case` looks
+at the mode and the message together. The compiler reports a pair that is
+missing. `next` only decides; `run` tells the heater, after every message and
+not only when the mode changes, so a command that is lost is made good by the next
+message. This loop has no time limit: a real kettle also switches off when the
+thermometer falls silent, which `Process.receiveBy` tells it.
+
+```sml
+datatype message = Boil of int | Celsius of int | Lifted
+datatype mode = Off | Heating of int | Warm of int
+
+(* The mode after a message. *)
+fun next (mode, message) =
+  case (mode, message) of
+    (_, Lifted) => Off
+  | (_, Boil target) => Heating target
+  | (Off, Celsius _) => Off
+  | (Heating target, Celsius degrees) =>
+      if degrees < target then mode else Warm target
+  | (Warm target, Celsius degrees) =>
+      if degrees > target - 5 then mode else Heating target
+
+fun heats (Heating _) = true
+  | heats _ = false
+
+fun run (self : message Process.mailbox, last) : unit =
+  let
+    val mode = next (last, Process.receive self)
+  in
+    Service.send (Services.heater, heats mode);
+    run (self, mode)
+  end
+
+fun main ((), self) = run (self, Off)
+```
+
+The rest stands for the heater, and for a person and a thermometer:
+
+```sml
+fun heater ((), self : bool Process.mailbox) : unit =
+  (Process.receive self; heater ((), self))
+
+fun events () =
+  List.app (fn message => ignore (Service.send (Services.main, message)))
+    [Celsius 20, Boil 90, Celsius 60, Celsius 91, Celsius 88, Celsius 84, Lifted]
+```
+
+Give a mode what it alone needs, as `Heating` has its target
+here: then no other mode can hold a stale one. Use modes when messages decide
+where the process goes next, and a sequence when the program does.
+
+## A shared device
+
+Two processes read registers of one chip, and a read takes two steps:
+choose the register, then read. If both spoke to the chip, one could choose
+between the two steps of the other. So one process owns the chip, and the others send it
+requests. It finishes one request before it receives the next. The
+others wait in its mailbox, in order; that mailbox is the queue, and has the size
+that the manifest gives it.
+
+```sml
+type answer = u32 * int             (* the request's number, and the reading *)
+datatype request = Read of u32 * int * answer Process.pid
+
+fun chip ((), self : request Process.mailbox) : unit =
+  let
+    val chosen = ref 0                       (* stands for the chip *)
+    fun choose register = chosen := register
+    fun read () = 20 + !chosen
+
+    fun serve () =
+      case Process.receive self of
+        Read (number, register, client) =>
+          ( choose register
+          ; Process.send (client, (number, read ()))
+          ; serve () )
+  in
+    serve ()
+  end
+```
+
+The two clients, each of which numbers its requests and waits for each answer
+for at most a second:
+
+```sml
+fun ask (number, register, self : answer Process.mailbox) =
+  let
+    val limit = Time.deadline (Time.fromSeconds 1)
+  in
+    Service.send (Services.chip, Read (number, register, Process.self self));
+    Process.receiveUntil (self, limit,
+      fn (n, value) => if n = number then SOME value else NONE)
+  end
+
+fun show (value : int option) = (Service.send (Services.screen, value); ())
+
+fun room ((), self) = (show (ask (0w1, 1, self)); show (ask (0w2, 1, self)))
+fun oven ((), self) = show (ask (0w1, 2, self))
+
+fun screen ((), self : int option Process.mailbox) : unit =
+  (Process.receive self; screen ((), self))
+```
+
+If a request takes several steps with waits, the owner carries out each as
+[a sequence](#a-sequence). Its waits then take the next requests out of the
+mailbox, which is no longer the queue: `other` has to refuse them or keep them.
+To give a process of its own to each kind of work is often the simplest way to do two
+things at once.
