@@ -27,8 +27,9 @@ class MessageEncoding
                                                       .values_at(:visits_per_byte, :visits_per_object)
 
   # Types that few made at random reach: a tag of two bytes and of one at the
-  # most constructors it has room for, a layout past the slots of one word, and
-  # null as a constructor that is neither the first nor the last.
+  # most constructors it has room for, a layout past the slots of one word,
+  # null as a constructor that is neither the first nor the last, and vectors of
+  # elements of numbers and tags alone, whose narrow numbers have signs.
   WIDE = "s" * 40
   CHOSEN = [
     [SchemaAdmission.flat("s", *[Empty[0]] * 300), :u8],
@@ -36,7 +37,10 @@ class MessageEncoding
     [SchemaAdmission.boxed(SchemaAdmission.box(0, [SchemaAdmission.flat(WIDE, SchemaAdmission.inline([:u8], 38),
                                                                         SchemaAdmission.inline([:u16] * 39))]))],
     [SchemaAdmission.boxed(SchemaAdmission.box(0, [:bytes]), :null, SchemaAdmission.box(2, [:u8]),
-                           Singleton[SchemaTables.constructor(3, "")]), :string]
+                           Singleton[SchemaTables.constructor(3, "")]), :string],
+    [Vector[SchemaTables.vector(0, "ssss"), [:i8, SchemaAdmission.flat("s", *[Empty[0]] * 3), :i16, :char]], :u8],
+    [Vector[SchemaTables.vector(0, "sss"), [:i64, SchemaAdmission.flat("s", *[Empty[0]] * 300)]]],
+    [Vector[SchemaTables.vector(0, "s"), [SchemaAdmission.flat("s", *[Empty[0]] * 2)]], :i16]
   ].freeze
 
   # Values that a random one hardly ever is, each a type and its slots: null as

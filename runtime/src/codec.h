@@ -91,7 +91,9 @@ smlm_sizing_t	smlm_message_size(const smlm_objects_t *objects,
  * Returns true with exactly sized->bytes bytes written.  It never writes
  * more.  False says that the value changed since it was sized, which no
  * process can do within a step but a host that posts its own memory can: fewer
- * bytes may be written then, and the caller must not publish the record.
+ * bytes may be written then, and the caller must not publish the record.  It
+ * judges no text again, nor the tags of a vector's plain elements, so such a
+ * host has to keep its memory as it was sized until the record is published.
  */
 [[nodiscard]] bool	smlm_message_encode(const smlm_sized_t *sized,
     uint8_t *first, uint32_t first_bytes, uint8_t *second);

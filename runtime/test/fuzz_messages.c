@@ -29,6 +29,13 @@ counted_load(const uint8_t *bytes, uint32_t count)
 	return (smlm_load_le(bytes, count));
 }
 
+static uint32_t
+counted_word(const uint8_t *bytes)
+{
+	loads++;
+	return (smlm_load_word(bytes));
+}
+
 static bool
 counted_utf8_valid(const uint8_t *bytes, uint32_t count)
 {
@@ -44,11 +51,13 @@ bool		counted_message_encode(const smlm_sized_t *sized,
 
 /* Only the reads of a table and of the message's slots go through load.h. */
 #define	smlm_load_le		counted_load
+#define	smlm_load_word		counted_word
 #define	smlm_utf8_valid		counted_utf8_valid
 #define	smlm_message_size	counted_message_size
 #define	smlm_message_encode	counted_message_encode
 #include "../src/codec.c"
 #undef	smlm_load_le
+#undef	smlm_load_word
 #undef	smlm_utf8_valid
 #undef	smlm_message_size
 #undef	smlm_message_encode

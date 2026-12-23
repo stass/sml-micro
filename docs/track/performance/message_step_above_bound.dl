@@ -1,21 +1,37 @@
-item(id: :message_step_above_bound, title: "A message of many fields takes far more cycles than its price stands for", severity: :medium) {
+item(id: :message_step_above_bound, title: "A message of many constructors takes far more cycles than its price stands for", severity: :medium) {
   tag(name: :design).
   body(text: """
-    The four rows cost 8 and one more for each 32 bytes (spec/isa). That holds the cycles a unit
-    under what the other rows reach for a message of up to three numbers, of bytes, of ASCII text
-    and of a vector of numbers, at every length. It cannot for others: the walks do their work by
-    the entries of the table that they visit, some 135 cycles a field of a send and 75 of a receive on the Alif DevKit and
-    not by the bytes. A send of 63 pairs of u16 takes 23203 cycles and one of 124 bools 37743,
-    where MAXSTEP times the other rows' worst is 2341. So the longest message step sets each board's
-    R and with it the stop bound, which holds POLL times R: that step takes 94 microseconds on the Alif DevKit, 338 on the nRF54L15. Until then
-    fuel does not isolate as it should: an app that sends such messages takes some 20 times the
-    cycles that its fuel stands for on the Alif DevKit and 10 times on the nRF54L15. No price up to MAXSTEP covers it. Figures: records:measurements/2026-12-23-message-cycles.md.
-    Design 12 names the remedies: a cheaper visit, a charge that counts visits, a lower limit, walks in steps.
-    Order to try: the two ideas that make a visit cheaper, then a price by the visits that a
-    type's largest message needs, with either a limit on them, which refuses more types, or a walk
-    in resumable steps, which needs the state of a walk kept between steps.
+    The sends and receives cost 8 and one more for each 32 bytes (spec/isa). The longest step is to
+    keep MAXSTEP times the most cycles a unit of the other rows: 2080 cycles on the Alif DevKit, some
+    5200 on the nRF54L15. A message of up to nine numbers, of bytes and of ASCII text to 250 bytes
+    keeps it on both; a vector of numbers of 256 bytes takes 1443 and 6089 to send. A vector whose
+    elements are numbers and tags alone is walked a column at a time and passes it by at most 1.7
+    times (124 bools: 3377 and 7314 cycles to send; 63 pairs of u16: 2830 and 6661). The rest passes
+    it by more: 62 flat constructors of a u8 30986 and 37791, eight nested boxes of seven fields
+    11371 and 16515, 84 characters of three bytes 5556 and 9700. A visit costs such a send some 160
+    cycles on the Alif DevKit. Figures: records:measurements/2026-12-23-message-visits.md.
+    So fuel does not isolate as it should where such messages are sent, and that step sets R.
+
+    A price of visits needs a figure of the type beside its largest encoding: the most entries that a
+    walk visits one at a time, and the most elements it takes by columns, for a message within the
+    limits. spec/codec derives both, the descriptor states them and admission derives them again.
+    The price of a receive is the lesser of the type's and what the record's bytes can hold. No such
+    price up to MAXSTEP covers the longest messages, so one of two must go with it:
+
+    Refuse, when the app is built, a type whose largest message costs more than MAXSTEP. By straight
+    lines through the cycles above, and the tighter of the two boards, that allows a vector of some
+    37 bools, 24 pairs of u16 or 1 constructor with a payload, 2 nested boxes, or 15 characters of
+    text, since any text may be of characters of four bytes.
+
+    Or let a send and a receive go on over several turns, each step paying for the entries it walks:
+    every type of today stays. The encoder writes into the free part of the ring, which it must own
+    until it publishes; the walk's place and open objects are kept by the process between steps, some
+    150 bytes; an end of the receiver in between answers Closed. Recommended.
   """).
-  idea(name: :size_fixed_runs_once, claim: "The sizing walk visits each element of a vector although an element of numbers alone always encodes to the same bytes and has nothing to check: multiplying the bytes of one by the count leaves a send of 63 pairs of u16 at 0.6 of its cycles; settled by the same program on both boards", verdict: :untested, evidence: "").
-  idea(name: :leaf_figures_at_hand, claim: "Reading a leaf's bytes and kind from one constant table, in place of a switch that fills a record of its row, takes a third off each visit; settled by the cycles of a send of eight ints on both boards", verdict: :untested, evidence: "").
+  asks(question: "A message of many constructors takes up to 15 times the cycles one step may on the Alif DevKit. Let its send and receive go on over several turns, so that every message type of today stays allowed (recommended; some 150 bytes a process and a design change), or refuse such types when the app is built (simpler; allows a vector of some 37 bools, 24 pairs of u16 or 1 constructor with a payload, and texts of 15 characters)?").
+  idea(name: :size_fixed_runs_once, claim: "The sizing walk visits each element of a vector although an element of numbers alone always encodes to the same bytes and has nothing to check: multiplying the bytes of one by the count leaves a send of 63 pairs of u16 at 0.6 of its cycles; settled by the same program on both boards", verdict: :implemented, evidence: "records:measurements/2026-12-23-message-visits.md: the sizing of 63 pairs takes 666 cycles for 9396 on the Alif DevKit, and with the encoder by columns the send 2830 for 22943.").
+  idea(name: :leaf_figures_at_hand, claim: "Reading a leaf's bytes and kind from one constant table, in place of a switch that fills a record of its row, takes a third off each visit; settled by the cycles of a send of eight ints on both boards", verdict: :inconclusive, evidence: "records:measurements/2026-12-23-message-visits.md: with each word of a table read by one load as well, the sizing walk's visit of an int is about a quarter shorter on the Alif DevKit and the whole send of eight ints 12%; on the nRF54L15 that send is 3% longer; clang still makes a jump of the switch, so the constant table alone is not measured.").
   idea(name: :walk_in_steps, claim: "A send and a receive that walk at most as many entries a step as MAXSTEP pays for keep the longest message step under what the other rows reach, at a cost below a tenth for messages that fit one step; settled by a prototype on both boards", verdict: :untested, evidence: "").
+  idea(name: :short_messages_slower_on_nrf54l15, claim: "On the nRF54L15 the greatest, cold cycles of a send of an int went from 2660 to 3205 and of a unit from 2322 to 2965 with the walk by columns, though neither has a vector, since more code is fetched from RRAM; keeping columns() and elements_left() out of the walk's own function gives them back; settled by the same program with both out of line", verdict: :untested, evidence: "").
+  idea(name: :send_in_one_walk, claim: "A send that checks and encodes in one walk into the free part of the ring, and publishes only when the value is whole and fits, takes the sizing walk's cycles, some 45%, off every send of constructors; settled by the send of 62 flat constructors on both boards", verdict: :untested, evidence: "").
 }

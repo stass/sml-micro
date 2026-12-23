@@ -73,6 +73,8 @@ M0 in progress (repo + skeletons). Today:
   `schema_tables.rb`; fuzz target `fuzz_tables.c`, seeds `--seeds DIR`);
   walked by `runtime/src/codec.c` (M8.5d; `smlm_message_size` checks + sizes,
   `smlm_message_encode` writes a ring's two pieces; one `walk()` does both;
+  elements of numbers + tags alone (`smlm_plain_bytes`) by `columns()`, a loop a
+  field, here + in the decoder; an element across the ring's end = the walk;
   table + limit only via `smlm_code_messages`; words of a table read through
   `codec_table.h`, shared w/ admission); `utf8.c` = RT's one UTF-8 judge
   (its rule = `characters` in basis/string.sml; the same digest in

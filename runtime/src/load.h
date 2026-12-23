@@ -43,6 +43,19 @@ smlm_load_le(const uint8_t *bytes, uint32_t count)
 }
 
 /*
+ * The word whose bytes are in the order of the core, at any address.  A copy of
+ * a constant size is one load on a core that loads an unaligned word.
+ */
+static inline uint32_t
+smlm_load_word(const uint8_t *bytes)
+{
+	uint32_t word;
+
+	__builtin_memcpy(&word, bytes, sizeof(word));
+	return (word);
+}
+
+/*
  * The width bits of value from bit shift up; a field may be as wide as the
  * word, where a mask of (1 << width) - 1 would shift by 32.
  */

@@ -12,6 +12,13 @@
  * next slot of the value.  An end mark says how a run is left: a run in place
  * goes on in the slots it was in, so only an open object needs a record of
  * where its reference was.
+ *
+ * The elements of a vector that are numbers and tags alone are taken a column
+ * at a time: all that lie whole within the room, and within one piece where
+ * they are written, by one loop an entry.  An element that does not is walked
+ * as any other value, so the outcome is that of a walk by elements.
+ *
+ * The seeded fault SMLM_CODEC_SEED_COLUMNS_SHORT leaves out the last of them.
  */
 
 #include "codec.h"
@@ -37,13 +44,16 @@ static_assert((uint64_t)INT32_MAX * SLOT * SMLM_IMAGE_ELEMENT_WORDS <
 
 /*
  * An open object: the slot after its reference, and for a vector the elements
- * left, the one being walked among them.
+ * left, the one being walked among them, with the bytes of one in memory and
+ * those of a plain one on the wire, 0 for any other.
  */
 typedef struct level level_t;
 
 struct level {
 	const uint8_t	*after;
 	uint32_t	 left;
+	uint32_t	 stride;
+	uint32_t	 plain;
 };
 
 typedef struct walk walk_t;
@@ -66,7 +76,7 @@ struct walk {
 static uint32_t
 slot_at(const walk_t *w, uint32_t index)
 {
-	return (smlm_load_le(w->from + (size_t)index * SLOT, SLOT));
+	return (smlm_load_word(w->from + (size_t)index * SLOT));
 }
 
 /* Takes bytes of the room, before the part they encode is read. */
@@ -102,14 +112,35 @@ put_bytes(walk_t *w, const uint8_t *from, uint32_t bytes)
 	w->piece = UINT32_MAX;
 }
 
-/* Writes the low bytes of value. */
+/* Writes the low bytes of value: none, 1, 2 or a slot of them. */
 static void
 put_number(walk_t *w, uint32_t value, uint32_t bytes)
 {
 	const uint8_t wire[] = { (uint8_t)value, (uint8_t)(value >> 8),
 	    (uint8_t)(value >> 16), (uint8_t)(value >> 24) };
 
-	put_bytes(w, wire, bytes);
+	if (!w->writes)
+		return;
+	if (bytes > w->piece) {
+		put_bytes(w, wire, bytes);
+		return;
+	}
+	/* A copy of a constant size is a store. */
+	switch (bytes) {
+	case 0:
+		break;
+	case 1:
+		*w->to = (uint8_t)value;
+		break;
+	case 2:
+		__builtin_memcpy(w->to, wire, 2);
+		break;
+	default:
+		__builtin_memcpy(w->to, wire, SLOT);
+		break;
+	}
+	w->to += bytes;
+	w->piece -= bytes;
 }
 
 /*
@@ -149,31 +180,146 @@ view(walk_t *w, bool text)
 static smlm_sizing_t
 leaf(walk_t *w, uint32_t names)
 {
-	smlm_codec_leaf_info_t info = { .bytes = 0, .slots = "" };
-	uint32_t bytes;
+	const smlm_wire_leaf_t info = smlm_wire_leaf(names);
+	const uint32_t bytes = info.bytes;
 
-	(void)smlm_table_leaf(names, &info);
-	bytes = (uint32_t)info.bytes;
 	if (!fits(w, bytes))
 		return (SMLM_SIZING_TOO_LARGE);
-	/* The leaf that takes a reference is a string of bytes. */
-	if (info.slots[0] == 'r')
+	if (info.string)
 #ifndef SMLM_CODEC_SEED_TEXT_AS_BYTES
 		return (view(w, names == SMLM_IMAGE_TABLE_LEAF_STRING));
 #else
 		return (view(w, false));
 #endif
 	/* A number narrower than a slot is its low bytes, any other whole slots. */
+	if (bytes <= SLOT) {
+		if (w->writes)
+			put_number(w, slot_at(w, 0), bytes);
+		w->from += SLOT;
+		return (SMLM_SIZED);
+	}
 	put_bytes(w, w->from, bytes);
-	w->from += (size_t)(bytes + SLOT - 1) / SLOT * SLOT;
+	w->from += bytes;
 	return (SMLM_SIZED);
+}
+
+/* Whether the slot at from of each of count elements numbers a constructor. */
+static bool
+tags_named(const uint8_t *from, uint32_t stride, uint32_t count,
+    uint32_t constructors)
+{
+	uint32_t past = 0;
+
+	for (uint32_t i = 0; i < count; i++)
+		past |= smlm_load_word(from + (size_t)i * stride) >=
+		    constructors;
+	return (past == 0);
+}
+
+/*
+ * Writes the first bytes, 1, 2 or a slot, at from of each of count elements,
+ * stride apart, to places apart from each other by step.
+ */
+static void
+put_column(uint8_t *to, uint32_t step, const uint8_t *from, uint32_t stride,
+    uint32_t count, uint32_t bytes)
+{
+	switch (bytes) {
+	case 1:
+		for (size_t i = 0; i < count; i++)
+			to[i * step] = from[i * stride];
+		break;
+	case 2:
+		for (size_t i = 0; i < count; i++)
+			__builtin_memcpy(to + i * step, from + i * stride, 2);
+		break;
+	default:
+		for (size_t i = 0; i < count; i++)
+			__builtin_memcpy(to + i * step, from + i * stride, SLOT);
+		break;
+	}
+}
+
+/*
+ * The next count elements of level, a vector of plain ones whose run is at run:
+ * there is room for them, in one piece where they are written.
+ */
+static smlm_sizing_t
+columns(walk_t *w, uint32_t run, const level_t *level, uint32_t count)
+{
+	const uint32_t plain = level->plain, stride = level->stride;
+	const uint8_t *from = w->from;
+	uint32_t at = run, wire = 0;
+	smlm_column_t c;
+
+	while (smlm_column_next(w->table, &at, &c)) {
+		/* The encoder writes tags that the sizing walk has judged. */
+		if (!w->writes) {
+			if (c.constructors > 0 && !tags_named(from, stride,
+			    count, c.constructors))
+				return (SMLM_SIZING_BAD_MESSAGE);
+			from += (size_t)c.slots * SLOT;
+			continue;
+		}
+		for (uint32_t s = 0; s < c.slots; s++, from += SLOT) {
+			put_column(w->to + wire, plain, from, stride, count,
+			    c.bytes < SLOT ? c.bytes : SLOT);
+			wire += c.bytes < SLOT ? c.bytes : SLOT;
+		}
+	}
+	w->from += (size_t)stride * count;
+	w->room -= plain * count;
+	if (w->writes) {
+		w->to += plain * count;
+		w->piece -= plain * count;
+	}
+	return (SMLM_SIZED);
+}
+
+/* The innermost object ends: the walk goes on after its reference. */
+static void
+close_object(walk_t *w, uint32_t entry)
+{
+	w->from = w->levels[--w->depth].after;
+	w->at = smlm_table_names(w->table, entry);
+}
+
+/*
+ * The elements left of the innermost object, the vector whose word is at
+ * entry: the plain ones that lie whole within the room and one piece in one
+ * go, and the end of the vector after its last.
+ */
+static smlm_sizing_t
+elements_left(walk_t *w, uint32_t entry)
+{
+	level_t *level = &w->levels[w->depth - 1];
+	uint32_t count, within;
+	smlm_sizing_t outcome;
+
+	w->at = entry + 2;
+	if (level->plain == 0)
+		return (SMLM_SIZED);
+	within = w->writes && w->piece < w->room ? w->piece : w->room;
+	count = within / level->plain;
+	if (count >= level->left)
+		count = level->left;
+	if (count == 0)
+		return (SMLM_SIZED);
+#ifdef SMLM_CODEC_SEED_COLUMNS_SHORT
+	outcome = columns(w, entry + 2, level, count - 1);
+#else
+	outcome = columns(w, entry + 2, level, count);
+#endif
+	level->left -= count;
+	if (level->left == 0)
+		close_object(w, entry);
+	return (outcome);
 }
 
 /* The vector whose word is at entry, and the word of its shape after it. */
 static smlm_sizing_t
 vector(walk_t *w, uint32_t entry, uint32_t next)
 {
-	const uint32_t run = entry + 2;
 	smlm_elements_t elements;
 	uint32_t bytes;
 
@@ -187,7 +333,7 @@ vector(walk_t *w, uint32_t entry, uint32_t next)
 	w->at = next;
 	if (elements.count == 0 || elements.slots == 0)
 		return (SMLM_SIZED);
-	bytes = smlm_verbatim_bytes(w->table, run, elements.slots,
+	bytes = smlm_verbatim_bytes(w->table, entry + 2, elements.slots,
 	    elements.width);
 	if (bytes > 0) {
 		if (!fits(w, (uint64_t)elements.count * bytes))
@@ -196,10 +342,12 @@ vector(walk_t *w, uint32_t entry, uint32_t next)
 		return (SMLM_SIZED);
 	}
 	w->levels[w->depth++] = (level_t){ .after = w->from,
-	    .left = elements.count };
+	    .left = elements.count,
+	    .stride = elements.slots * SLOT,
+	    .plain = smlm_plain_bytes(w->table, entry + 2, elements.slots,
+	    w->room) };
 	w->from = elements.bytes;
-	w->at = run;
-	return (SMLM_SIZED);
+	return (elements_left(w, entry));
 }
 
 /* Whether the constant at word of the constant section is under the shape. */
@@ -309,28 +457,25 @@ datatype(walk_t *w, uint32_t entry, uint32_t word)
 }
 
 /* The end mark word: where the run it ends goes on. */
-static void
+static smlm_sizing_t
 end_run(walk_t *w, uint32_t word)
 {
 	const uint32_t entry = smlm_table_field(word,
 	    SMLM_IMAGE_WORD_FIELD_NAMES);
-	level_t *level;
 
 	if (smlm_table_field(word, SMLM_IMAGE_WORD_FIELD_LEAVES) ==
 	    SMLM_IMAGE_TABLE_LEAVING_INLINE) {
 		w->from += (size_t)smlm_table_field(word,
 		    SMLM_IMAGE_WORD_FIELD_UNUSED_SLOTS) * SLOT;
-	} else {
-		level = &w->levels[w->depth - 1];
-		if (level->left > 1) {
-			level->left--;
-			w->at = entry + 2;
-			return;
-		}
-		w->from = level->after;
-		w->depth--;
+		w->at = smlm_table_names(w->table, entry);
+		return (SMLM_SIZED);
 	}
-	w->at = smlm_table_names(w->table, entry);
+	if (w->levels[w->depth - 1].left > 1) {
+		w->levels[w->depth - 1].left--;
+		return (elements_left(w, entry));
+	}
+	close_object(w, entry);
+	return (SMLM_SIZED);
 }
 
 /* Walks the value in slots from the table's first word to its last. */
@@ -370,7 +515,7 @@ walk(walk_t *w)
 			outcome = datatype(w, at, word);
 			break;
 		default:
-			end_run(w, word);
+			outcome = end_run(w, word);
 			break;
 		}
 	}

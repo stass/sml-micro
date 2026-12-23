@@ -29,6 +29,13 @@ counted_load(const uint8_t *bytes, uint32_t count)
 	return (smlm_load_le(bytes, count));
 }
 
+static uint32_t
+counted_word(const uint8_t *bytes)
+{
+	loads++;
+	return (smlm_load_word(bytes));
+}
+
 static void
 counted_copy(void *to, const void *from, size_t bytes)
 {
@@ -53,6 +60,7 @@ uint32_t	counted_message_words(const smlm_code_t *code,
 
 /* Only the reads of a table go through load.h. */
 #define	smlm_load_le		counted_load
+#define	smlm_load_word		counted_word
 #define	__builtin_memcpy	counted_copy
 #define	smlm_batch_close	counted_close
 #define	smlm_message_decode	counted_message_decode
@@ -60,6 +68,7 @@ uint32_t	counted_message_words(const smlm_code_t *code,
 #define	smlm_message_words	counted_message_words
 #include "../src/message_decode.c"
 #undef	smlm_load_le
+#undef	smlm_load_word
 #undef	__builtin_memcpy
 #undef	smlm_batch_close
 #undef	smlm_message_decode
@@ -285,12 +294,15 @@ receive_tight(receiver_t *r, const smlm_code_t *code, const frame_t *f,
 	value = received(r, slots, r->frontier);
 	if (split == 0) {
 		verdict->outcome = outcome;
-		verdict->table_words = loads;
+		verdict->table_words = 0;
 		verdict->copied = copied;
 		verdict->closed = closed;
 		verdict->value = value;
 	}
-	require(outcome == verdict->outcome && loads == verdict->table_words &&
+	/* Where the ring ends, the entries of an element are read again. */
+	if (loads > verdict->table_words)
+		verdict->table_words = loads;
+	require(outcome == verdict->outcome &&
 	    (outcome != SMLM_DECODED ||
 	    memcmp(&value, &verdict->value, sizeof(value)) == 0),
 	    "a decode that depends on where the ring ends");

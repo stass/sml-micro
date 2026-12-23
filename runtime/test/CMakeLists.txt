@@ -1277,6 +1277,7 @@ add_test(NAME message_encoding
     COMMAND ${message_encoding} $<TARGET_FILE:message_verdicts>)
 foreach(seed_case IN ITEMS
     "codec_seed_split_short|an encoding that depends on where the ring ends"
+    "codec_seed_columns_short|a sized value that does not encode"
     "codec_seed_text_as_bytes|sample note_cut: sized"
     "codec_seed_check_past_limit|sample note_cut cut: bad_message"
     "codec_seed_any_singleton|a foreign object for a singleton: sized"
@@ -1320,6 +1321,7 @@ add_test(NAME message_decoding
     COMMAND ${message_decoding} $<TARGET_FILE:record_verdicts>)
 foreach(seed_case IN ITEMS
     "decode_seed_one_piece|a decode that depends on where the ring ends"
+    "decode_seed_sign_lost|a decode that depends on where the ring ends"
     "decode_seed_closed_early|a value that is not the record's"
     "decode_seed_view_of_ring|a value that is not the record's"
     "decode_seed_any_constructor|a value that is not the record's"

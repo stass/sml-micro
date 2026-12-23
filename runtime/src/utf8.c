@@ -18,9 +18,10 @@ enum { LEAST = 0x80, MOST = 0xBF };
  * The bytes that follow lead in its sequence, or 0 for a byte above ASCII
  * that leads none, with the least and the most value of the first of them:
  * narrower than any other continuation's where the rest would be an overlong
- * form, a surrogate or a code point above the last.
+ * form, a surrogate or a code point above the last.  Part of the loop below,
+ * which calls it for each character above ASCII.
  */
-static uint32_t
+[[gnu::always_inline]] static inline uint32_t
 followers(uint8_t lead, uint8_t *least, uint8_t *most)
 {
 	*least = LEAST;
@@ -53,21 +54,19 @@ followers(uint8_t lead, uint8_t *least, uint8_t *most)
 bool
 smlm_utf8_valid(const uint8_t *bytes, uint32_t count)
 {
-	uint32_t follow, i, word;
+	uint32_t follow, i = 0, word;
 	uint8_t least, most;
 
-	for (i = 0; i < count; i += 1 + follow) {
-		/* Most text is ASCII, four characters at a time. */
-		for (; count - i >= sizeof(word); i += sizeof(word)) {
-			__builtin_memcpy(&word, bytes + i, sizeof(word));
-			if ((word & ABOVE_ASCII) != 0)
-				break;
-		}
-		if (i == count)
-			break;
-		follow = 0;
-		if (bytes[i] < LEAST)
+	while (i < count) {
+		if (bytes[i] < LEAST) {
+			/* Most text is ASCII, four characters at a time. */
+			for (i++; count - i >= sizeof(word); i += sizeof(word)) {
+				__builtin_memcpy(&word, bytes + i, sizeof(word));
+				if ((word & ABOVE_ASCII) != 0)
+					break;
+			}
 			continue;
+		}
 		follow = followers(bytes[i], &least, &most);
 		if (follow == 0 || follow >= count - i || bytes[i + 1] < least ||
 		    bytes[i + 1] > most)
@@ -75,6 +74,7 @@ smlm_utf8_valid(const uint8_t *bytes, uint32_t count)
 		for (uint32_t k = 2; k <= follow; k++)
 			if (bytes[i + k] < LEAST || bytes[i + k] > MOST)
 				return (false);
+		i += 1 + follow;
 	}
 	return (true);
 }

@@ -144,6 +144,9 @@ class MessageDecoding < MessageEncoding
     "bytes" => [[:bytes], 41, [37].pack("V") + ("\xA5" * 37)],
     "elements" => [[Vector[SchemaTables.vector(0, "ssss"), PAIR]], 52, [3].pack("V") + ("\x5A" * 48)],
     "narrow elements in slots" => [[Vector[SchemaTables.vector(0, "s"), [:u8]]], 64, [60].pack("V") + ("\x80" * 60)],
+    "signed numbers beside a tag" =>
+      [[Vector[SchemaTables.vector(0, "sss"), [:i8, SchemaAdmission.flat("s", *[Empty[0]] * 2), :i16]]], 24,
+       [5].pack("V") + ([-2, 1, -3].pack("cCs<") * 5)],
     "boxes" => [[DEEP], 54, [0, 33].pack("CV") + ("t" * 33) + [0, 7, 6].pack("CCV") + "string" + [-2, -3, -4].pack("s<cc")]
   }.freeze
 
