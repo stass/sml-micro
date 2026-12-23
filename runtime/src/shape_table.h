@@ -6,7 +6,7 @@
 
 /*
  * The shape table of admitted code as a by-value view, and its inline
- * decoder, for the object memory's element accesses, which describe a shape
+ * decoder, for the element steps and the object memory, which read a shape
  * without a call into admission.  The decoder trusts the view's count to
  * bound its section, so a view is made by admission alone, from admitted
  * code (smlm_code_shapes).  Only admission (admission.c), the object memory
@@ -91,8 +91,8 @@ smlm_shapes_find(smlm_shapes_t table, smlm_shape_id_t id,
 	const uint8_t *entry;
 	uint32_t form, form_bytes, names;
 
-	if (id.raw < SMLM_IMAGE_BUILTIN_SHAPES ||
-	    id.raw - SMLM_IMAGE_BUILTIN_SHAPES >= table.count)
+	/* One compare: the difference of a built-in ID wraps past every count. */
+	if (id.raw - SMLM_IMAGE_BUILTIN_SHAPES >= table.count)
 		return (false);
 	form_bytes = smlm_shape_word_bytes(SMLM_IMAGE_WORD_SHAPE_FORM);
 	entry = table.section + SMLM_IMAGE_SHAPE_HEAD_SIZE +
@@ -114,10 +114,49 @@ smlm_shapes_find(smlm_shapes_t table, smlm_shape_id_t id,
 }
 
 /*
+ * Fills *form with the form of the elements of shape id, an array of the table
+ * or a vector of it, whose array the vector names; false, giving nothing, for
+ * every other ID.
+ */
+static inline bool
+smlm_shapes_find_element(smlm_shapes_t table, smlm_shape_id_t id,
+    smlm_element_form_t *form)
+{
+	smlm_shape_t shape;
+
+	if (!smlm_shapes_find(table, id, &shape))
+		return (false);
+	/* Admission: a vector names an array shape of the table. */
+	if (shape.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR &&
+	    !smlm_shapes_find(table, smlm_shape_id(shape.link), &shape))
+		return (false);
+	if (shape.kind != SMLM_IMAGE_SHAPE_KIND_ARRAY)
+		return (false);
+	*form = smlm_element_form(&shape);
+	return (true);
+}
+
+/*
+ * The form that smlm_shapes_find_element() finds for the shape operand of an
+ * element instruction.  An ID that names no array or vector, which admission
+ * refuses, gives the largest run, so a price never falls short of the words a
+ * step moves.
+ */
+static inline smlm_element_form_t
+smlm_shapes_element(smlm_shapes_t table, smlm_shape_id_t id)
+{
+	smlm_element_form_t form;
+
+	if (!smlm_shapes_find_element(table, id, &form))
+		return ((smlm_element_form_t){
+		    .slots = SMLM_IMAGE_ELEMENT_WORDS });
+	return (form);
+}
+
+/*
  * Fills *d with the description of shape id: a built-in byte or bit string,
  * or a shape of the table; false for the records of a scope and an ID past
- * the table.  Inline, as the object memory describes a shape on every
- * element access, from the table it took once from its code.
+ * the table.
  */
 static inline bool
 smlm_shapes_describe(smlm_shapes_t table, smlm_shape_id_t id,

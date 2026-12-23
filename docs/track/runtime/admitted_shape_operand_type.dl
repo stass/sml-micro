@@ -13,7 +13,9 @@ item(id: :admitted_shape_operand_type, title: "Field and element accesses trust 
     interpreter's path; only interp.c and object.c can reach store_resolved_field (object_access_chokepoint). The element
     accesses (smlm_object_length, smlm_object_element_load, smlm_object_element_store in
     object.c) keep a test on the description they read anyway (table, and writable for the
-    store), so they do not rely on it. Make the reliance unwritable instead of stated: a
+    store), so they do not rely on it. The element access inline in the tail-call steps does for
+    the store alone: heap_store_element takes every shape that its operand names for a writable
+    array, while the form of its elements comes from a lookup that bounds the ID. Make the reliance unwritable instead of stated: a
     non-converting operand-shape type (a single-member struct) that only admission or the
     step decode produces, taken by these functions, with a negative compile seed passing a raw
     smlm_shape_id_t. Then the element accesses' table and writable tests can go too. The host

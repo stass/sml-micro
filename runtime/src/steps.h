@@ -268,6 +268,8 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
 #define	COLD_OPCODES(X)						\
 	X(SMLM_ISA_OPCODE_LDF, ldf)					\
 	X(SMLM_ISA_OPCODE_STF, stf)					\
+	X(SMLM_ISA_OPCODE_LDE, lde)					\
+	X(SMLM_ISA_OPCODE_STE, ste)					\
 	X(SMLM_ISA_OPCODE_TAG, tag)					\
 	X(SMLM_ISA_OPCODE_RESERVE, reserve)				\
 	X(SMLM_ISA_OPCODE_ALLOC, alloc)
@@ -280,8 +282,9 @@ static inline bool pays_first(smlm_layout_t layout, smlm_isa_opcode_t op);
 static inline smlm_step_next_t charge(smlm_layout_t layout,
     smlm_home_t *home, smlm_hot_t *r, uint32_t need);
 static inline uint32_t row_price(const smlm_hot_t *r, smlm_isa_opcode_t op);
-static inline uint32_t step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
-    const smlm_operands_t *o);
+static inline uint32_t step_price(smlm_layout_t layout, const smlm_hot_t *r,
+    smlm_isa_opcode_t op, smlm_operands_t *o);
+static inline bool runs_apart(smlm_layout_t layout, smlm_isa_opcode_t op);
 static inline smlm_step_next_t step_end(smlm_isa_opcode_t op, smlm_hot_t *r,
     const smlm_operands_t *o, smlm_step_next_t next);
 static inline smlm_step_next_t cold_step_of(smlm_isa_opcode_t op,
@@ -455,6 +458,20 @@ pays_first(smlm_layout_t layout, smlm_isa_opcode_t op)
 }
 
 /*
+ * Whether a strategy of this layout runs the whole of op's meaning in the leg
+ * out of line, cold_meaning(), and prices it out of line: the element load and
+ * store in one function that holds every step.  Their inline legs and the read
+ * of the shape table would take registers from the hot state there, and every
+ * other step would pay for it.  With a constant op it folds to a constant.
+ */
+static inline bool
+runs_apart(smlm_layout_t layout, smlm_isa_opcode_t op)
+{
+	return (layout == SMLM_ONE_FUNCTION &&
+	    (op == SMLM_ISA_OPCODE_LDE || op == SMLM_ISA_OPCODE_STE));
+}
+
+/*
  * The step of op, the instruction at the PC, its cold leg run and its window
  * drawn as layout chooses, and where control goes after it: the one
  * definition around every instruction's meaning, which each strategy runs
@@ -476,7 +493,7 @@ pays_first(smlm_layout_t layout, smlm_isa_opcode_t op)
  * commits, yields or ends the process (step_end()).  A meaning that leaves the
  * step, paid and started, to its cold leg (SMLM_STEP_COLD) has the leg run
  * here, as layout chooses, or answers SMLM_STEP_COLD for the strategy to run it
- * (cold_step()).
+ * (cold_step()); a step that runs apart (runs_apart()) goes to its leg at once.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 take_step(smlm_layout_t layout, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
@@ -503,7 +520,7 @@ take_step(smlm_layout_t layout, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
 #endif
 	} else {
 		smlm_operands_at(r->code, r->pc, &o);
-		need = step_price(r, op, &o);
+		need = step_price(layout, r, op, &o);
 	}
 #ifdef SMLM_STEPS_SEED_CHUNK_UNPAID
 	/* The seeded fault: a chunk of a copy runs, and is charged after it. */
@@ -528,7 +545,8 @@ take_step(smlm_layout_t layout, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
 	if (pays_first(layout, op))
 		smlm_operands_at(r->code, r->pc, &o);
 	count_start(r);
-	next = meaning(r, &o, past(op, &o));
+	next = runs_apart(layout, op) ? SMLM_STEP_COLD :
+	    meaning(r, &o, past(op, &o));
 	if (next == SMLM_STEP_COLD) {
 		if (layout == SMLM_STEP_FUNCTIONS)
 			return (next);
@@ -569,9 +587,9 @@ cold_step_of(smlm_isa_opcode_t op, smlm_hot_t *r)
 }
 
 /*
- * The cold meaning of op, whose meaning answered SMLM_STEP_COLD, run with
- * its operands *o: the cold_<mnemonic>() of op.  Any other opcode has no cold
- * leg and traps, and no step reaches that.
+ * The cold meaning of op, whose meaning answered SMLM_STEP_COLD or which runs
+ * wholly apart (runs_apart()), run with its operands *o: the cold_<mnemonic>()
+ * of op.  Any other opcode has no cold leg and traps, and no step reaches that.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_meaning(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
@@ -1034,10 +1052,34 @@ meaning_len(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * element zero-extended
  * into A, nothing for an element of no slot.  The reference and the index
  * are read before A is written, so A may overlap them; admission keeps the
- * element's slots from A, which the object memory writes, in the frame.
+ * element's slots from A, which the object memory writes, in the frame.  The
+ * element's form is the one step_price() read with the price.  A word outside
+ * the near spaces, and a process with no object memory, answer SMLM_STEP_COLD
+ * for cold_lde(), which some strategies run for every word (runs_apart()).
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_lde(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	const smlm_objects_t *objects = r->call->objects;
+
+	if (objects == NULL)
+		return (SMLM_STEP_COLD);
+	switch (near_load_element(objects, r->slots[o->b],
+	    smlm_shape_id(trailing(r, o)), o->element, r->slots[o->b + 1],
+	    &r->slots[o->a])) {
+	case NEAR_DONE:
+		return (SMLM_STEP_GO_ON);
+	case NEAR_REFUSED:
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	case NEAR_FAR:
+		break;
+	}
+	return (SMLM_STEP_COLD);
+}
+
+/* The cold leg of LDE, as cold_ldf() is of LDF, for any word. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_lde(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	const smlm_objects_t *objects = r->call->objects;
 
@@ -1051,10 +1093,32 @@ meaning_lde(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 /*
  * STE A,B,s: the element at the index in slot B + 1 of the array of exactly
  * shape s that slot B names becomes the element in the slots from A, of a
- * packed element only its low bits.
+ * packed element only its low bits.  A word outside the heap, and a process
+ * with no object memory, answer SMLM_STEP_COLD for cold_ste().
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	smlm_objects_t *objects = r->call->objects;
+
+	if (objects == NULL)
+		return (SMLM_STEP_COLD);
+	switch (heap_store_element(objects, r->slots[o->b],
+	    smlm_shape_id(trailing(r, o)), o->element, r->slots[o->b + 1],
+	    &r->slots[o->a])) {
+	case NEAR_DONE:
+		return (SMLM_STEP_GO_ON);
+	case NEAR_REFUSED:
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	case NEAR_FAR:
+		break;
+	}
+	return (SMLM_STEP_COLD);
+}
+
+/* The cold leg of STE, as cold_lde() is of LDE. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	smlm_objects_t *objects = r->call->objects;
 
@@ -3465,11 +3529,14 @@ phase_price(const smlm_hot_t *r, smlm_isa_opcode_t op, uint32_t *fuel)
  * phase of a pending collection (phase_price()), that of the record a receive
  * takes (record_price()), otherwise smlm_price() of op, its operands and the
  * admitted tables.  The seeded fault SMLM_STEPS_SEED_SEND_BY_CONTENT prices a
- * send by the message in its slots.
+ * send by the message in its slots.  An element row whose meaning runs in the
+ * step is priced from the form read into o->element, which the meaning then
+ * takes; the seeded fault SMLM_STEPS_SEED_VECTOR_OWN_FORM reads a vector's own
+ * entry, which states no element, for its array's.
  */
 [[gnu::always_inline]] static inline uint32_t
-step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
-    const smlm_operands_t *o)
+step_price(smlm_layout_t layout, const smlm_hot_t *r, smlm_isa_opcode_t op,
+    smlm_operands_t *o)
 {
 	uint32_t fuel;
 
@@ -3497,6 +3564,20 @@ step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
 	    r->call->objects != NULL)
 		return (smlm_price_with(op, o, smlm_shapes_creation_words(
 		    r->call->objects->shapes, smlm_shape_id(trailing(r, o)))));
+	if (smlm_pricing(op) == SMLM_ISA_PRICING_ELEMENT &&
+	    !runs_apart(layout, op) && r->call->objects != NULL) {
+#ifdef SMLM_STEPS_SEED_VECTOR_OWN_FORM
+		smlm_shape_t own = { .width = 0 };
+
+		(void)smlm_shapes_find(r->call->objects->shapes,
+		    smlm_shape_id(trailing(r, o)), &own);
+		o->element = smlm_element_form(&own);
+#else
+		o->element = smlm_shapes_element(r->call->objects->shapes,
+		    smlm_shape_id(trailing(r, o)));
+#endif
+		return (smlm_price_with(op, o, smlm_form_slots(o->element)));
+	}
 	return (smlm_price(r->call->process->code, op, o));
 }
 

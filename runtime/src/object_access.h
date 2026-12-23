@@ -285,11 +285,13 @@ struct smlm_objects {
  * An object a write may change: one the resolver found below the frontier
  * of the heap or the scratch, for a writing access, as the words of the
  * block from its header on, and the report of it.  Only writable_of() and
- * heap_store_field(), by writable_found(), and, for the update of a
+ * the heap stores, heap_store_field() and heap_store_element(), by
+ * writable_found(), and, for the update of a
  * collection, collected() make one, and only from the block's spaces; an
  * object of the constant section, which is the code's read-only bytes and
  * not words of the block, has no writable_t.  Every write to a published
- * object, its header included, passes through put_word() with one.
+ * object, its header included, passes through put_word() or, for a packed
+ * element, put_packed() with one.
  */
 typedef struct writable writable_t;
 
@@ -334,7 +336,7 @@ collection_pending(const smlm_objects_t *objects)
 
 /*
  * Whether objects refuses every change but the collector's: true while a
- * collection is under way.  writable_of() and heap_store_field() ask it for
+ * collection is under way.  writable_of() and the heap stores ask it for
  * every write to an object (only collected() makes a writable_t without it,
  * for the collector); what moves a frontier or a mark asks moves_refused(),
  * which refuses then too.  The seeded fault
@@ -402,10 +404,9 @@ bool	smlm_accepts_described(const smlm_objects_t *objects,
  * accepts writable and every kind a field row accepts without a count
  * word.  So an object of that shape is of the table, writable for a store
  * and outside the constant section, which holds no writable shape, and a
- * field store never reaches a count word.  An element access describes the
- * shape after this compare (smlm_object_length() and the element load and
- * store), inline from the shape table the object memory holds, and its
- * count word is not an element: the index is bounded by the count.  The
+ * field store never reaches a count word.  An element access reads its
+ * shape's element from the shape table and never the count word: the index is
+ * bounded by the count (holds_element()).  The
  * owner lookup and the collector read no description either; every other
  * access does.
  */
@@ -638,20 +639,59 @@ put_word(writable_t object, uint32_t at, uint32_t value)
 }
 
 /*
- * Payload word index of an object the resolver found, below its size: the
- * resolver kept a payload of the block below its space's frontier, and
- * admission found each object of the section whole in it.
+ * The payload of an object: its bytes, its size in words and whether the bytes
+ * lie at a word's address, as they do in the block and in the near spaces.
  */
+typedef struct payload payload_t;
+
+struct payload {
+	const uint8_t	*bytes;
+	uint32_t	 size;
+	bool		 aligned;
+};
+
+/*
+ * The payload of an object the resolver found: the resolver kept a payload of
+ * the block below its space's frontier, and admission found each object of the
+ * section whole in it.
+ */
+[[gnu::always_inline]] static inline payload_t
+payload_of(const smlm_objects_t *objects, const smlm_object_t *object)
+{
+	const size_t at = (size_t)object->at + SMLM_IMAGE_OBJECT_HEADER_WORDS;
+
+	if (object->space == SMLM_SPACE_IMAGE)
+		return ((payload_t){ .size = object->size,
+		    .bytes = smlm_code_constants(objects->code).bytes +
+		    at * SMLM_IMAGE_WORD_BYTES });
+	return ((payload_t){ .size = object->size, .aligned = true,
+	    .bytes = (const uint8_t *)(objects->block + at) });
+}
+
+/* Word index of the payload, below its size. */
+[[gnu::always_inline]] static inline uint32_t
+payload_at(payload_t payload, uint32_t index)
+{
+	const uint8_t *at = payload.bytes +
+	    (size_t)index * SMLM_IMAGE_WORD_BYTES;
+
+	return (payload.aligned ? *(const uint32_t *)(const void *)at :
+	    smlm_load_le(at, SMLM_IMAGE_WORD_BYTES));
+}
+
+/* Payload word index of an object the resolver found, below its size. */
 [[gnu::always_inline]] static inline uint32_t
 payload_word(const smlm_objects_t *objects, const smlm_object_t *object,
     uint32_t index)
 {
-	if (object->space == SMLM_SPACE_IMAGE)
-		return (smlm_load_le(smlm_code_constants(objects->code).bytes +
-		    ((size_t)object->at + 1 + index) * SMLM_IMAGE_WORD_BYTES,
-		    SMLM_IMAGE_WORD_BYTES));
-	return (objects->block[object->at + 1 + index]);
+	return (payload_at(payload_of(objects, object), index));
 }
+
+/*
+ * The byte of a payload where what its count word counts starts: a string's
+ * bytes or bits, or packed elements.
+ */
+enum { PACKED_AT = (SMLM_IMAGE_COUNT_WORD + 1) * SMLM_IMAGE_WORD_BYTES };
 
 /*
  * The bytes of a byte or bit string as a window load reads them: bytes, its
@@ -743,10 +783,10 @@ load_resolved_field(const smlm_objects_t *objects, uint32_t word,
 }
 
 /*
- * What the inline leg of a field load or store answers: done; refused, with
- * nothing read or written; or, for a word outside the spaces of the leg, far,
- * with nothing done, the access being smlm_load_field_far()'s or
- * smlm_store_field_far()'s.
+ * What the inline leg of an access answers: done; refused, with nothing read
+ * or written; or, for a word outside the spaces of the leg, far, with nothing
+ * done, the access being that of the function out of line, such as
+ * smlm_load_field_far().
  */
 typedef enum near_field : unsigned char {
 	NEAR_DONE,
@@ -756,8 +796,8 @@ typedef enum near_field : unsigned char {
 
 /*
  * Whether the object at the place is one of exactly shape, the shape operand
- * of an admitted field load or store: the one test that such an access makes
- * of an object.  Its field lies in the payload then, with no test of the
+ * of an admitted field or element access: the one test that a field access
+ * makes of an object.  Its field lies in the payload then, with no test of the
  * object's size: a field row accepts only kinds of a fixed payload, admission
  * refuses a field that is not below the shape's slots (the rule
  * field_outside_shape), and every object of such a shape has a payload of
@@ -861,6 +901,190 @@ heap_store_field(smlm_objects_t *objects, uint32_t word,
 	    .space = SMLM_SPACE_HEAP, .at = objects->heap.at + place.at }),
 	    SMLM_IMAGE_OBJECT_HEADER_WORDS + index, value);
 	return (NEAR_DONE);
+}
+
+/*
+ * A packed element lies inside one payload word, since its width divides a
+ * word's bytes, and element 0 is at the low end of the first word: at the byte
+ * its index times its width gives, on a little-endian core.
+ */
+static_assert(SMLM_IMAGE_MAX_PACKED_WIDTH <= 2,
+    "a packed width of 3 bytes would cross a payload word");
+
+/*
+ * Whether index, read unsigned, is below the count of the elements of form
+ * that the payload holds: the word of the count, which an array or vector of
+ * packed elements, or of elements of no slot, has whatever its count; else the
+ * size over the slots of an element.  There the index is compared with the size
+ * first, so its product, of a size below 2^16 and at most
+ * SMLM_IMAGE_ELEMENT_WORDS slots, does not wrap.  Below the count the element
+ * lies inside the payload, since every object's size is the one its count
+ * gives: a creation derives the size from the count, admission refuses a
+ * constant whose size is another, no store writes a count word and the freeze
+ * keeps the size.  The seeded fault SMLM_OBJECT_SEED_NO_ELEMENT_BOUND
+ * (test/CMakeLists.txt) drops the test.
+ */
+[[gnu::always_inline]] static inline bool
+holds_element(payload_t payload, smlm_element_form_t form, uint32_t index)
+{
+#ifdef SMLM_OBJECT_SEED_NO_ELEMENT_BOUND
+	(void)payload;
+	(void)form;
+	(void)index;
+	return (true);
+#else
+	if (form.width > 0 || form.slots == 0)
+		return (index < payload_at(payload, SMLM_IMAGE_COUNT_WORD));
+	return (index < payload.size && (form.slots == 1 ||
+	    index * form.slots + form.slots <= payload.size));
+#endif
+}
+
+/*
+ * Reads element index of the payload of an object whose shape's element form
+ * is, into value: the words of its run, or a packed element's bytes
+ * zero-extended into one, or nothing for an element of no slot.  False, reading
+ * nothing, when the payload holds no such element.  The seeded faults
+ * SMLM_OBJECT_SEED_NARROW_ELEMENT and SMLM_OBJECT_SEED_SIGNED_ELEMENT treat a
+ * two-byte element as one byte and extend a byte's sign.
+ */
+[[gnu::always_inline]] static inline bool
+load_element(payload_t payload, smlm_element_form_t form, uint32_t index,
+    uint32_t *value)
+{
+	const uint8_t *packed = payload.bytes + PACKED_AT;
+
+#ifdef SMLM_OBJECT_SEED_NARROW_ELEMENT
+	form.width = form.width > 0 ? 1 : 0;
+#endif
+	if (!holds_element(payload, form, index))
+		return (false);
+	if (form.width > 0) {
+#ifdef SMLM_OBJECT_SEED_SIGNED_ELEMENT
+		if (form.width == 1) {
+			*value = (uint32_t)(int32_t)(int8_t)packed[index];
+			return (true);
+		}
+#endif
+		*value = form.width == 1 ? packed[index] :
+		    smlm_load_le(packed + (size_t)index * 2, 2);
+		return (true);
+	}
+	/* Most runs are of one word, which needs no loop. */
+	if (form.slots == 1) {
+		*value = payload_at(payload, index);
+		return (true);
+	}
+#pragma clang loop vectorize(disable) unroll(disable)
+	for (uint32_t i = 0; i < form.slots; i++)
+		value[i] = payload_at(payload, index * form.slots + i);
+	return (true);
+}
+
+/*
+ * Writes the low width bytes of value to packed element index of the object,
+ * whose payload holds that element.
+ */
+[[gnu::always_inline]] static inline void
+put_packed(writable_t object, uint32_t width, uint32_t index, uint32_t value)
+{
+	uint8_t *packed = (uint8_t *)(object.words +
+	    SMLM_IMAGE_OBJECT_HEADER_WORDS) + PACKED_AT;
+	const uint16_t half = (uint16_t)value;
+
+	if (width == 1)
+		packed[index] = (uint8_t)value;
+	else
+		__builtin_memcpy(packed + (size_t)index * 2, &half,
+		    sizeof(half));
+}
+
+/*
+ * The store that load_element() is the load of: value's words, or of a packed
+ * element the low bytes of its one word, become element index of an object of
+ * a writable shape.
+ */
+[[gnu::always_inline]] static inline bool
+store_element(writable_t object, smlm_element_form_t form, uint32_t index,
+    const uint32_t *value)
+{
+	const payload_t payload = { .size = object.object.size, .aligned = true,
+	    .bytes = (const uint8_t *)(object.words +
+	    SMLM_IMAGE_OBJECT_HEADER_WORDS) };
+
+#ifdef SMLM_OBJECT_SEED_NARROW_ELEMENT
+	form.width = form.width > 0 ? 1 : 0;
+#endif
+	if (!holds_element(payload, form, index))
+		return (false);
+	if (form.width > 0) {
+		put_packed(object, form.width, index, *value);
+		return (true);
+	}
+	if (form.slots == 1) {
+		put_word(object, SMLM_IMAGE_OBJECT_HEADER_WORDS + index, *value);
+		return (true);
+	}
+#pragma clang loop vectorize(disable) unroll(disable)
+	for (uint32_t i = 0; i < form.slots; i++)
+		put_word(object, SMLM_IMAGE_OBJECT_HEADER_WORDS +
+		    index * form.slots + i, value[i]);
+	return (true);
+}
+
+/*
+ * The element load of an admitted LDE by the resolver's near leg alone, all
+ * inline, with no call, form being the element of the shape.  The place holds
+ * an object of exactly the shape, whose size its header gives (starts()).
+ * value may hold the slots that word and index came from.  The seeded fault
+ * SMLM_OBJECT_SEED_ELEMENT_ANY_SHAPE takes an object of any shape.
+ */
+[[gnu::always_inline]] static inline near_field_t
+near_load_element(const smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, smlm_element_form_t form, uint32_t index,
+    uint32_t *value)
+{
+	place_t place;
+
+	if (!placed_near(objects, word, &place))
+		return (NEAR_FAR);
+#ifdef SMLM_OBJECT_SEED_ELEMENT_ANY_SHAPE
+	shape = smlm_header_shape(header_at(place));
+#endif
+	if (!holds_shape(place, shape))
+		return (NEAR_REFUSED);
+	return (load_element((payload_t){ .aligned = true,
+	    .size = smlm_header_size(header_at(place)),
+	    .bytes = (const uint8_t *)(place.in->words + place.at +
+	    SMLM_IMAGE_OBJECT_HEADER_WORDS) }, form, index, value) ?
+	    NEAR_DONE : NEAR_REFUSED);
+}
+
+/*
+ * The element store of an admitted STE by the heap's leg alone, likewise.  Its
+ * shape is an array's, the one kind the row accepts, so it is writable; like
+ * every store it is refused while a collection is under way, which the seeded
+ * fault SMLM_OBJECT_SEED_STORE_MID_COLLECTION drops here too.
+ */
+[[gnu::always_inline]] static inline near_field_t
+heap_store_element(smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, smlm_element_form_t form, uint32_t index,
+    const uint32_t *value)
+{
+	place_t place;
+
+	if (!placed_in(&objects->near[NEAR_HEAP], word, &place))
+		return (NEAR_FAR);
+#ifndef SMLM_OBJECT_SEED_STORE_MID_COLLECTION
+	if (changes_refused(objects))
+		return (NEAR_REFUSED);
+#endif
+	if (!holds_shape(place, shape))
+		return (NEAR_REFUSED);
+	return (store_element(writable_found(objects, (smlm_object_t){
+	    .space = SMLM_SPACE_HEAP, .at = objects->heap.at + place.at,
+	    .shape = shape, .size = smlm_header_size(header_at(place)) }),
+	    form, index, value) ? NEAR_DONE : NEAR_REFUSED);
 }
 
 /*

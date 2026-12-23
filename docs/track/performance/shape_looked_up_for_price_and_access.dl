@@ -6,7 +6,10 @@ item(id: :shape_looked_up_for_price_and_access, title: "An element or creation s
     out-of-line lookup, and the access or the creation then finds the same shape again
     (runtime/src/object.c). Every such step does both, since every step prices itself.
     interp_shape_lookup_held_table covers the creation's own lookup, not the price's.
+    An element step under tail calls looks it up once: the price leaves the form in the
+    operands and the access reads it. The switch and goto strategies price and run it out of
+    line in two calls, and a creation still looks its shape up for each.
     Found by records:reviews/2026-12-22-charging-mode-opus-max.md, finding 2.
     """).
-  idea(name: :one_lookup_for_price_and_access, claim: "Looking the shape up once for each element and creation step, the price and the access reading the one result, saves about 55 cycles a step on the Alif DevKit's HP core and 93 on the nRF54L15; cycles per run of the tuning programs on both boards, before and after, settle it", verdict: :untested, evidence: "The figures are a reviewer's fit over eight programs, not a measurement; on a Mac host reading the price in line gained about 0.5 to 1 point.").
+  idea(name: :one_lookup_for_price_and_access, claim: "Looking the shape up once for each element and creation step, the price and the access reading the one result, saves about 55 cycles a step on the Alif DevKit's HP core and 93 on the nRF54L15; cycles per run of the tuning programs on both boards, before and after, settle it", verdict: :inconclusive, evidence: "Done for the element steps under tail calls together with their inline access (element_kind_and_operands, inline_step), so its own share is not measured; open for the creations and the other strategies. The figures are a reviewer's fit over eight programs, not a measurement; on a Mac host reading the price in line gained about 0.5 to 1 point.").
 }

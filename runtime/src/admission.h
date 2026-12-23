@@ -497,18 +497,32 @@ struct smlm_shape {
 bool		smlm_code_shape(const smlm_code_t *code, smlm_shape_id_t id,
     smlm_shape_t *shape);
 
+/* The form of the elements of the array shape *array. */
+static inline smlm_element_form_t
+smlm_element_form(const smlm_shape_t *array)
+{
+	return ((smlm_element_form_t){ .width = array->width,
+	    .slots = array->slots });
+}
+
 /*
- * The slots of one element of the array shape *array: one for a packed
- * element, else its run, 0 for an
- * element of no slot.  The one rule that the spans admission derives, the
- * element price and the words an element step moves all read, so none of
+ * The slots of one element of form: one for a packed element, else its run, 0
+ * for an element of no slot.  The one rule that the spans admission derives,
+ * the element price and the words an element step moves all read, so none of
  * them can disagree on an element's width.  spec/image keeps a run at most
  * SMLM_IMAGE_ELEMENT_WORDS.
  */
 static inline uint32_t
+smlm_form_slots(smlm_element_form_t form)
+{
+	return (form.width > 0 ? 1 : form.slots);
+}
+
+/* smlm_form_slots() of an element of the array shape *array. */
+static inline uint32_t
 smlm_element_slots(const smlm_shape_t *array)
 {
-	return (array->width > 0 ? 1 : array->slots);
+	return (smlm_form_slots(smlm_element_form(array)));
 }
 
 /*

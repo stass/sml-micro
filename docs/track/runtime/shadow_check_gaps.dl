@@ -1,4 +1,4 @@
-item(id: :shadow_check_gaps, title: "Smaller gaps of the root-map check: self-targeted commits, listed dangling or unwritten slots, hand-decoded trailing units, an unpinned seed", severity: :low) {
+item(id: :shadow_check_gaps, title: "Smaller gaps of the root-map check: self-targeted commits, listed dangling or unwritten slots, hand-decoded trailing units, an unpinned seed, one strategy", severity: :low) {
   tag(name: :tooling).
   body(text: """
     Review of M5.5d (deep reviewer, L4-L7), runtime/test/shadow.c and runtime/test/CMakeLists.txt.
@@ -18,5 +18,8 @@ item(id: :shadow_check_gaps, title: "Smaller gaps of the root-map check: self-ta
     is counted by its row: too few reads hide an omitted root, too few writes report a false
     one, as wide window loads did. Fix: the operand row of spec/isa states that its span is
     derived, and commit() fails on such a role it does not handle.
+    (6) smlm_shadow_check() steps the process under the switch or the build's own strategy, so the
+    cases of test_object that use it print ok under goto and tail calls without running them.
+    Fix: the run names its strategy.
     """).
 }

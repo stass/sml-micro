@@ -183,20 +183,33 @@ smlm_function_word_at(smlm_function_table_t table, smlm_function_id_t id)
 }
 
 /*
+ * How an array's element lies in the payload: packed, in width bytes, or, for
+ * a width of 0, as a run of slots words, which may be none.
+ */
+typedef struct smlm_element_form {
+	uint32_t	width;
+	uint32_t	slots;
+} smlm_element_form_t;
+
+/*
  * The operands of an instruction as smlm_operands_at() reads them: the
  * opcode field of its instruction word, not yet looked up; A and B with a
  * prefix's nibbles above the word's fields; and word_at, the position of
  * the instruction word, which is the instruction's start or, after a WIDE
  * prefix, the unit after it.  The instruction ends at word_at plus the
  * units of its trailing kind, and a trailing unit is the one at word_at + 1.
+ * smlm_operands_at() leaves element alone: a step that runs an element access
+ * inline sets it as it reads the price (step_price() in steps.h), and its
+ * meaning reads the shape table no second time.  No other step reads it.
  */
 typedef struct smlm_operands smlm_operands_t;
 
 struct smlm_operands {
-	uint32_t	op;
-	uint32_t	a;
-	uint32_t	b;
-	uint32_t	word_at;
+	uint32_t		op;
+	uint32_t		a;
+	uint32_t		b;
+	uint32_t		word_at;
+	smlm_element_form_t	element;
 };
 
 /* Whether unit, the first of an instruction, is a WIDE prefix. */

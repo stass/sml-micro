@@ -1,0 +1,17 @@
+item(id: :instruction_vectors_generation_time, title: "Three quarters of make runtime-profile in a fresh build is the derivation of the instruction set's test vectors", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    A fresh make runtime-profile took 252 s on a loaded Mac: 211 s were tools/gen/vectors.rb, one
+    Ruby process, and 8 s a strategy the programs themselves. Of its CPU time 146 s of 156 derive the
+    verdict of every sample of spec/isa and spec/image, each a database of its own; the 258
+    processes that the profile runs take 9 s. The runner of the steps (profile_steps.c) needs the
+    processes and their programs alone, but one command writes both headers and a process names its
+    program by its index among all vectors. make check C=runtime needs every vector, so within one
+    build directory the time is spent once.
+    Source: records:measurements/2026-12-23-fast-paths-together.md.
+  """).
+  idea(name: :vectors_in_parallel, claim: "Deriving the samples in as many Ruby processes as the host has cores to spare takes the generator under 40 s, with the same bytes",
+       verdict: :untested, evidence: "").
+  idea(name: :case_vectors_apart, claim: "A header of the case programs and their processes alone, by a command of its own, takes a fresh make runtime-profile under 60 s",
+       verdict: :untested, evidence: "").
+}

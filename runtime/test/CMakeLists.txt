@@ -1374,9 +1374,12 @@ endforeach()
 # paid ahead; and a price checked twice is fuel work done twice.  The rest are
 # faults of a step that pays before it reads its operands, so only the tail-call
 # strategy has them: one that is not paid moves the PC, one is priced by another
-# row, and one pays first though its price includes a count.  In a sanitizer
-# build one more reads past the instruction word before it is paid, which
-# AddressSanitizer reports.
+# row, and one pays first though its price includes a count.  The faults of an
+# element access give another element: one treats a two-byte element as one
+# byte, one extends a byte's sign, and two, which only the inline access of the
+# tail-call strategy has, read a vector's own entry for its array's and take an
+# object of any shape.  In a sanitizer build one more reads past the
+# instruction word before it is paid, which AddressSanitizer reports.
 set(sanitizer_seeds)
 if(SMLM_SANITIZE)
 	set(sanitizer_seeds "steps|reads_ahead|test_schedules|test_below_cost")
@@ -1392,6 +1395,10 @@ foreach(seed_case IN ITEMS
     "steps|pc_unpaid|test_schedules|test_below_cost"
     "steps|other_row|test_schedules|test_below_cost"
     "admission|count_ignored|test_schedules|test_below_cost"
+    "object|narrow_element|test_object|test_step_element_forms"
+    "object|signed_element|test_object|test_step_element_forms"
+    "object|element_any_shape|test_object|test_step_element_faults"
+    "steps|vector_own_form|test_object|test_step_element_forms"
     ${sanitizer_seeds})
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)

@@ -2467,20 +2467,28 @@ each test's comment names its seed).
   `NEAR_FAR`, or no object memory -> the LDF/STF meaning answers
   `SMLM_STEP_COLD`), as are TAG (`near_load_tag`), an ALLOC one step makes
   whole (`create_whole`) + a RESERVE w/ its room there
-  (`reserved_at_once`), any other step of the three = its cold leg; trap: a
+  (`reserved_at_once`), any other step of the three = its cold leg; element
+  load/store under tail calls the same way (`near_load_element`/
+  `heap_store_element` over `load_element`/`store_element`, which the exported
+  `smlm_object_element_load`/`_store` = LDE/STE's cold leg share; the bound =
+  `holds_element`; a payload's bytes + words = `payload_of`/`payload_at`;
+  width + slots = `smlm_element_form_t`, read once a step w/ the price by
+  `smlm_shapes_element`, kept in `o->element`); switch + goto run LDE/STE
+  wholly in the cold leg (`runs_apart`: inline, they take registers from the
+  hot state and slow every other step); trap: a
   new cold leg = one entry of `COLD_OPCODES` (steps.h), else tail calls trap
   on it; each entry folds the opcode's row (searching it at run time took
   about 300 instructions a step); `smlm_layout_t` (steps.h)
   says where the cold leg `cold_meaning` runs: switch + goto in place in
   `take_step`, tail-call in its own step function `tail_cold`
-  (`cold_step`), so the hot tail LDF/STF functions
+  (`cold_step`), so the hot tail LDF/STF/LDE/STE functions
   make no call; the cold leg calls `smlm_{load,store}_field_far`
   in object.c, which answer as `load_resolved_field`/`store_resolved_field`; exported out of line
   as `smlm_object_load`/`_store`; steps read the object memory as
   `r->call->objects`, a copy of `process->objects` among the call's constants (read in place); the inline store trusts its caller's
   admitted shape operand (tracker `admitted_shape_operand_type`), the
-  exported one judges the shape; element accesses + LEN still
-  test `table`/`writable` on their description); `smlm_object_load`/`_store`/`_tag`/`_length`,
+  exported ones judge the shape; LEN still
+  tests `table`/`element` on its description); `smlm_object_load`/`_store`/`_tag`/`_length`,
   `smlm_freeze` each take
   the reference word + resolve it in the same call (`smlm_object_t` =
   report only; nothing reads/writes through one: seed

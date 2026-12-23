@@ -156,8 +156,6 @@ static void	refuse_constant(smlm_refusal_t *refusal,
 static bool	branch_lands(const smlm_function_t *function,
     const uint8_t *map, const smlm_decoded_t *decoded);
 static void	breach(smlm_isa_reason_t *least, smlm_isa_reason_t rule);
-static bool	code_element_shape(const smlm_code_t *code, smlm_shape_id_t id,
-    smlm_shape_t *array);
 static bool	decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
     smlm_decoded_t *decoded, smlm_isa_reason_t *rule);
 static bool	entry_tiles(uint32_t id, uint32_t entry, uint32_t previous,
@@ -1061,34 +1059,12 @@ smlm_code_creation_words(const smlm_code_t *code, const smlm_operands_t *o)
 	    smlm_shape_id(smlm_code_unit_at(code->code, o->word_at + 1))));
 }
 
-/*
- * Fills *array with the array shape that describes the elements of the
- * shape of ID id, the shape itself for an array and the array it names for
- * a vector, and returns true; false for every other ID.
- */
-static bool
-code_element_shape(const smlm_code_t *code, smlm_shape_id_t id,
-    smlm_shape_t *array)
-{
-	if (!smlm_code_shape(code, id, array))
-		return (false);
-	/* Admission: a vector names an array shape of the table. */
-	if (array->kind == SMLM_IMAGE_SHAPE_KIND_VECTOR &&
-	    !smlm_code_shape(code, smlm_shape_id(array->link), array))
-		return (false);
-	return (array->kind == SMLM_IMAGE_SHAPE_KIND_ARRAY);
-}
-
 /* Its trailing unit, the shape ID, lies in the code: decode() admitted it. */
 uint32_t
 smlm_code_element_words(const smlm_code_t *code, const smlm_operands_t *o)
 {
-	smlm_shape_t array;
-
-	if (!code_element_shape(code,
-	    smlm_shape_id(smlm_code_unit_at(code->code, o->word_at + 1)), &array))
-		return (SMLM_IMAGE_ELEMENT_WORDS);
-	return (smlm_element_slots(&array));
+	return (smlm_form_slots(smlm_shapes_element(smlm_code_shapes(code),
+	    smlm_shape_id(smlm_code_unit_at(code->code, o->word_at + 1)))));
 }
 
 uint32_t
@@ -1500,7 +1476,8 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
     const smlm_decoded_t *decoded, uint32_t last_slot)
 {
 	smlm_isa_operand_info_t value = { .reads = 0 };
-	smlm_shape_t shape, array;
+	smlm_shape_t shape;
+	smlm_element_form_t form;
 	uint32_t inputs, element;
 	bool accepted;
 
@@ -1526,9 +1503,9 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 #endif
 	if ((decoded->opcode.a == SMLM_ISA_OPERAND_ELEMENT_IN ||
 	    decoded->opcode.a == SMLM_ISA_OPERAND_ELEMENT_OUT) &&
-	    code_element_shape(code,
-	    smlm_shape_id((uint32_t)decoded->imm), &array)) {
-		element = smlm_element_slots(&array);
+	    smlm_shapes_find_element(smlm_code_shapes(code),
+	    smlm_shape_id((uint32_t)decoded->imm), &form)) {
+		element = smlm_form_slots(form);
 		if (element == 0 && decoded->a != 0)
 			breach(least, SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
 #ifndef SMLM_ADMISSION_SEED_NO_ELEMENT_RULE

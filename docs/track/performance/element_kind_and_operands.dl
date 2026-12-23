@@ -1,0 +1,23 @@
+item(id: :element_kind_and_operands, title: "Element loads and stores by the element's kind, with the array, index and value in any slots", severity: :medium) {
+  body(text: """
+    LDE and STE read the element's width and slots from the shape table at every step, test
+    which kind it is, and take the array and the index from neighboring slots, so most accesses
+    copy one or both first (element_scratch_copies, indexed_load_pair_moves). Of the steps of the
+    23 tuning programs 5.75% are accesses: 3.4 of a one-word element, 1.1 of a packed one, 0.8 of
+    two words and 0.5 of three or four, none with a sign to extend.
+    Prototypes over the inline step, each checked by the tuning programs' results alone. A real
+    version needs the rows' facts in spec/isa with a forbidden sample for a wrong kind, a wrong
+    index slot and a unit's unused bits, prices from measured worst cycles, the tests of the
+    disassembler and of the fuzz corpus, and a differential test.
+    An element row takes an instruction of three units: a step that ends by another row's
+    length runs its last unit as an instruction, which one prototype did.
+    What each still promises over the inline step of today is an estimate: the prototypes' rows
+    of the Alif over the inline step of their time, as a share of today's cycles (records:measurements/2026-12-23-fast-paths-together.md).
+    The nRF54L15 needs a run of its own.
+    """).
+  idea(name: :inline_step, claim: "Running the element access of an object of the near spaces inline under tail calls, and in one call out of line in the other strategies, with the element read from the shape table once, takes a tenth of the cycles of the tuning programs; both boards settle it", verdict: :implemented, evidence: "Engine, Q 512, the runtime by its profile, over the tree before it: Alif (tail calls, inline) -7.3% over 21 programs, none slower than +0.33%; nRF54L15 (switch, one call out of line) -4.1% over 19, navier-stokes +2.6% and md5 +1.2% by cache misses (records:measurements/2026-12-23-fast-paths-together.md). Less than the tenth claimed: the profile and the inline resolver leg below it had already taken a part.").
+  idea(name: :stored_value_in_place, claim: "STE reading its value from the slot it is in, not from a copy, removes a step from most stores; the compiler alone changes", verdict: :confirmed, evidence: "Steps -1.53%, image -0.41%, Alif Q 512 -0.8 points beyond the inline step (records:measurements/2026-12-22-element-access.md@a2c79fc); over today's step about -0.9%. Not measured on the nRF54L15.").
+  idea(name: :kind_by_opcode, claim: "A row for each kind of element (8 rows) saves the read of the shape table and the kind test", verdict: :confirmed, evidence: "Alif Q 512 -4.8% over the inline step, steps equal; host switch 2 points worse than it (records:measurements/2026-12-22-element-access.md@a2c79fc). Over today's step about -5%. nRF54L15: measured only in an earlier form of the interpreter.").
+  idea(name: :separate_slots, claim: "Rows with the index in a slot of its own remove the copies before an access", verdict: :confirmed, evidence: "Steps -7.08%, fuel -4.37%; Alif Q 512 over the inline step -4.1% with the element from the shape table and -6.1% with width and slots stated in the index unit (2 rows each) (records:measurements/2026-12-22-element-access.md@a2c79fc). Over today's step about -4% and -6%: with the size stated, 2 rows give two thirds of what 8 give.").
+  idea(name: :separate_slots_and_kind, claim: "Separate slots and a row for each kind (8 rows) give the most of both", verdict: :inconclusive, evidence: "Alif Q 512 -9.35% over the inline step, over today's about -9.5%. On the nRF54L15 -10.37% against the step of the time before (inline step -6.06%) with every such row out of line, where towers takes 40% more and bounce 14% more; -15.84% with the rows inline in the switch loop. A form that slows no program there is not found (records:measurements/2026-12-22-element-access.md@a2c79fc).").
+}
