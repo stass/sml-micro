@@ -8,5 +8,13 @@ item(id: :registration_selection_cost, title: "Lowest-free-slot registration is 
     registrations per class. Derive the selection bound and its price from the admitted limit;
     keep deterministic lowest-slot selection unless the measurement shows it cannot fit, and add no
     second allocation structure without that evidence.
+
+    The free slots are played off in pairs, at most 16 matches at 65,535 slots, counted by
+    test_registrations.c. The last step of TIMER plays them, then the logarithms of its app's due
+    times and of the app slots over the timers' order (runtime/src/timers.c), and pays 12 with the
+    copy; CANCEL plays as many and pays 3; a tranche plays the second part alone. The commit of a walk
+    (walk_commit, spec/isa) counts two units for all of it, as a send's.
     """).
+  idea(name: :timer_steps_at_the_bounds, claim: "On a board, the last step of TIMER and CANCEL at 65,535 registration slots, and at 4, take no more cycles for a unit of fuel than the other rows' longest; else their price takes the logarithm",
+       verdict: :untested, evidence: "").
 }

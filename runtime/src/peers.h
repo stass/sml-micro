@@ -24,8 +24,10 @@
  * SMLM_PEERS_SEED_ANY_DESCRIPTOR, SMLM_PEERS_SEED_NO_WAKE,
  * SMLM_PEERS_SEED_PUBLISHED_EARLY, SMLM_PEERS_SEED_OUTCOMES_EXCHANGED,
  * SMLM_PEERS_SEED_ORIGIN_OVER_MESSAGE, SMLM_PEERS_SEED_TAKEN_STAYS_ARMED,
- * SMLM_PEERS_SEED_ARMED_WHEN_PAST, SMLM_PEERS_SEED_OUTCOME_UNWRITTEN and
- * SMLM_PEERS_SEED_REGISTRATIONS_STAY plant a fault that the tests must catch.
+ * SMLM_PEERS_SEED_ARMED_WHEN_PAST, SMLM_PEERS_SEED_OUTCOME_UNWRITTEN,
+ * SMLM_PEERS_SEED_REGISTRATIONS_STAY, SMLM_PEERS_SEED_CANCELED_STAYS_ARMED,
+ * SMLM_PEERS_SEED_FIRING_WAKES_NOBODY, SMLM_PEERS_SEED_ENDED_REPEATS and
+ * SMLM_PEERS_SEED_DEAD_WAITS plant a fault that the tests must catch.
  */
 
 #ifndef SMLM_PEERS_H
@@ -219,6 +221,8 @@ typedef enum smlm_receipt {
 	SMLM_RECEIPT_BAD_MESSAGE = 1,
 	/* The ring is empty. */
 	SMLM_RECEIPT_WAITING,
+	/* A canceled marker stood at the head and is gone; nothing else is done. */
+	SMLM_RECEIPT_REMOVED,
 	/* A build is open where the objects of a message would go. */
 	SMLM_RECEIPT_BUILD_OPEN,
 	/* The words of the largest message are not free, or no region is open. */
@@ -231,10 +235,11 @@ typedef enum smlm_receipt {
 
 /*
  * Takes the message at the head of the ring of the process in slot slot into
- * the slots at to, and after it the words of its origin.  Whatever else it
- * answers, it has written no slot and left the record in the ring, but for a
- * record that no send wrote, which is BAD_MESSAGE after some slots are written
- * and must end the process.
+ * the slots at to, and after it the words of its origin.  A canceled marker at
+ * the head it removes, no more than one, for the receive to run again.
+ * Whatever else it answers, it has written no slot and left the record in the
+ * ring, but for a record that no send wrote, which is BAD_MESSAGE after some
+ * slots are written and must end the process.
  */
 [[nodiscard]] smlm_receipt_t	smlm_peers_receive(const smlm_peers_t *peers,
     uint32_t slot, smlm_objects_t *objects, smlm_receive_space_t space,
@@ -250,6 +255,51 @@ typedef enum smlm_receipt {
  */
 [[nodiscard]] smlm_receipt_t	smlm_peers_receive_by(const smlm_peers_t *peers,
     uint32_t slot, smlm_objects_t *objects, uint32_t descriptor, uint32_t *at);
+
+/* What a step of a timer's registration did; its tests come in this order. */
+typedef enum smlm_enrollment {
+	/* The mailbox is not of the descriptor, or a check of the walk failed. */
+	SMLM_ENROLLING_BAD_MESSAGE = 1,
+	/* The walk of the message has steps left, and its place is kept. */
+	SMLM_ENROLLING_GOES_ON,
+	/* The message is above the app's limit, or every slot is taken. */
+	SMLM_ENROLLING_QUOTA,
+	SMLM_ENROLLED,
+} smlm_enrollment_t;
+
+/*
+ * A step of the registration by the instruction at pc of a timer of the process
+ * in slot slot: the message in the slots at message is delivered to the process
+ * itself once a duration has passed, the microseconds in the two words at at,
+ * and again after each further one where the word after them is not zero.  The
+ * duration is at least a tick, and starts at the engine's clock value at the
+ * last step.  The message is walked over as many steps as a send's, and the
+ * last one alone takes a slot, arms the due time and writes the token to *at,
+ * which may be a slot of the message.  Whatever else a step answers, it has
+ * changed nothing but the place of the walk.
+ */
+[[nodiscard]] smlm_enrollment_t	smlm_peers_timer(const smlm_peers_t *peers,
+    uint32_t slot, smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *at);
+
+/*
+ * Ends the registration of the process in slot slot that token names: what has
+ * fired and is not delivered never is, and its due time is taken out.  Changes
+ * nothing for any other word.
+ */
+void	smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot,
+    uint32_t token);
+
+/*
+ * Serves timer entry number of the app, which is due and belongs to the process
+ * slot slot, in constant work and one arming.  A deadline is taken out.  A
+ * timer fires once with the count of its due times that the clock has reached,
+ * and its entry goes to the first later one, or out where it fires once.
+ * Either wakes the process; where that has ended, the entry is taken out and
+ * nothing else happens.
+ */
+void	smlm_peers_serve_timer(const smlm_peers_t *peers, uint32_t slot,
+    uint32_t number);
 
 /*
  * The instant that lies us microseconds after the engine's clock, at most the

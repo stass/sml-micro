@@ -1022,9 +1022,8 @@ count_spent(run_t *run, uint32_t spent)
 
 /*
  * A tranche of the source of timers, whose first entry is due: charged to the
- * app of the entry, it removes the entry, and wakes the process whose receive
- * it is the deadline of.  A process that ends by a step takes its deadline with
- * it; for one that another worker's unit ended, the tranche does nothing more.
+ * app of the entry, it serves it.  That leaves the entry later than the clock
+ * or takes it out, so no entry is served twice between two observations.
  */
 static void
 timer_tranche(run_t *run)
@@ -1034,7 +1033,6 @@ timer_tranche(run_t *run)
 	smlm_app_slot_t *app = &e->apps[entry.app];
 	const uint32_t slot = smlm_peers_timer_slot(app->peers,
 	    smlm_engine_processes(e, entry.app), entry.number);
-	const smlm_process_slot_t *s = &app->peers->slots[slot];
 
 	count_spent(run, SMLM_SCHED_TIMER_TRANCHE);
 #ifdef SMLM_ENGINE_SEED_OTHER_ACCOUNT
@@ -1048,14 +1046,7 @@ timer_tranche(run_t *run)
 	    .kind = SMLM_TRACE_TRANCHE_KIND_ORDINARY,
 	    .source = timer_source(e), .account = entry.app,
 	    .cost = SMLM_SCHED_TIMER_TRANCHE, .subject = entry.number });
-	smlm_peers_set_timer(e->apps[entry.app].peers, entry.number,
-	    SMLM_DUE_NEVER);
-	if (s->process == NULL)
-		return;
-	/* No step of this build arms the entry of a registration. */
-	if (entry.number + 1 != s->timers_end)
-		__builtin_trap();
-	(void)smlm_sched_wake(&e->sched, entry.app, slot);
+	smlm_peers_serve_timer(e->apps[entry.app].peers, slot, entry.number);
 }
 
 /*
@@ -1095,13 +1086,14 @@ serve_timers(run_t *run, smlm_fuel_t quantum)
  * Its answer is checked against what the scheduler trusts and does not check
  * (scheduler.h), so that a break of that contract stops the engine instead of
  * overdrawing the books.  The only other workers ever ready are the process
- * slots that smlm_start(), a send or a deadline woke, and a slot stops being
+ * slots that smlm_start(), a send or a due time woke, and a slot stops being
  * ready when its process waits or ends.
  *
  * An end answers WAITING: with no cleanup, the step that ends the process is
  * its slot's last unit, the slot keeps the call that ended it, and the deadline
- * of a receive is removed.  A call that its own poll stopped is recorded as the
- * engine's poll records a stop, and the flag is not read again.
+ * of a receive is removed; the due times of its registrations each go by the
+ * tranche that finds the process ended.  A call that its own poll stopped is
+ * recorded as the engine's poll records a stop, and the flag is not read again.
  */
 static smlm_sched_answer_t
 call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)

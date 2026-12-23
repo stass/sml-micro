@@ -1251,6 +1251,8 @@ target_link_libraries(test_messages PRIVATE smlm_container_samples)
 target_link_libraries(test_long_sends PRIVATE smlm_container_samples)
 target_link_libraries(test_deadlines PRIVATE smlm_timer_vectors
     smlm_container_samples)
+target_link_libraries(test_own_timers PRIVATE smlm_timer_vectors
+    smlm_container_samples)
 target_link_libraries(test_turn PRIVATE smlm_container_samples)
 target_compile_definitions(test_container PRIVATE
     "SMLM_FUZZ_CONTAINER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/container\""
@@ -1954,6 +1956,12 @@ endforeach()
 # wait; a wait at an instant that has come; a duration rounded down; a timeout
 # that leaves the outcome's slot; and a receive whose last word may lie past the
 # frame.
+#
+# The timers of a process (test_own_timers.c) run over the same archives, with
+# faults of their own: a canceled timer whose entry stays; a period that starts
+# where the last one was served; a firing that wakes nobody; the entry of an
+# ended process that comes due again; and a receive that waits at a canceled
+# marker, or that leaves it in the ring.
 set(deadline_variants "switch|smlmicro_messages_switch|SMLM_DISPATCH_IS_SWITCH"
     "goto|smlmicro_messages_goto|SMLM_DISPATCH_IS_GOTO"
     "tail|smlmicro_messages_tail|SMLM_DISPATCH_IS_TAIL"
@@ -1965,18 +1973,26 @@ set(deadline_seeds
     "TICKS_SEED_ROUNDED_DOWN|test_instants"
     "PEERS_SEED_OUTCOME_UNWRITTEN|test_receive_table"
     "ADMISSION_SEED_NO_OUTCOME|test_outcome_in_frame")
-function(smlm_deadline_test name archive definition)
-	add_executable(${name} test_deadlines.c)
+set(own_timer_seeds
+    "PEERS_SEED_CANCELED_STAYS_ARMED|test_random"
+    "TICKS_SEED_FROM_SERVICE|test_late|test_random"
+    "PEERS_SEED_FIRING_WAKES_NOBODY|test_once|test_accounts"
+    "PEERS_SEED_ENDED_REPEATS|test_ended"
+    "PEERS_SEED_DEAD_WAITS|test_canceled_marker|test_random"
+    "REGISTRATIONS_SEED_CANCELED_LIVE|test_canceled_marker|test_random"
+    "REGISTRATIONS_SEED_DEAD_STAYS|test_random")
+function(smlm_deadline_test name source archive definition)
+	add_executable(${name} ${source}.c)
 	target_compile_definitions(${name} PRIVATE ${definition})
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
 	    smlm_timer_vectors smlm_container_samples ${archive})
 endfunction()
-function(smlm_deadline_case name program case)
+function(smlm_deadline_case name source program case)
 	add_test(NAME ${name} COMMAND ${program} ${case})
 	if(case)
 		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
-		    "FAIL ${case}: .*test_deadlines\\.c:[0-9]+")
+		    "FAIL ${case}: .*(${source}\\.c|timed_programs\\.h):[0-9]+")
 	endif()
 	if(SMLM_SANITIZE)
 		set_tests_properties(${name} PROPERTIES
@@ -1986,22 +2002,30 @@ endfunction()
 foreach(row IN LISTS deadline_variants)
 	string(REPLACE "|" ";" row "${row}")
 	list(POP_FRONT row suffix archive definition)
-	smlm_deadline_test(test_deadlines_${suffix} ${archive} ${definition})
-	smlm_deadline_case(test_deadlines_${suffix} test_deadlines_${suffix} "")
-endforeach()
-foreach(row IN LISTS deadline_seeds)
-	string(REPLACE "|" ";" row "${row}")
-	list(POP_FRONT row seed_macro)
-	string(TOLOWER "${seed_macro}" seed)
-	smlm_runtime_archive(smlmicro_${seed} ${SMLM_DISPATCH_DEFINITION}
-	    SMLM_${seed_macro})
-	smlm_deadline_test(test_deadlines_${seed} smlmicro_${seed}
-	    SMLM_${seed_macro})
-	foreach(case IN LISTS row)
-		smlm_deadline_case(test_deadlines_${seed}_${case}
-		    test_deadlines_${seed} ${case})
+	foreach(source IN ITEMS test_deadlines test_own_timers)
+		smlm_deadline_test(${source}_${suffix} ${source} ${archive}
+		    ${definition})
+		smlm_deadline_case(${source}_${suffix} ${source}
+		    ${source}_${suffix} "")
 	endforeach()
 endforeach()
+function(smlm_deadline_seeds source)
+	foreach(row IN LISTS ARGN)
+		string(REPLACE "|" ";" row "${row}")
+		list(POP_FRONT row seed_macro)
+		string(TOLOWER "${seed_macro}" seed)
+		smlm_runtime_archive(smlmicro_${source}_${seed}
+		    ${SMLM_DISPATCH_DEFINITION} SMLM_${seed_macro})
+		smlm_deadline_test(${source}_${seed} ${source}
+		    smlmicro_${source}_${seed} SMLM_${seed_macro})
+		foreach(case IN LISTS row)
+			smlm_deadline_case(${source}_${seed}_${case} ${source}
+			    ${source}_${seed} ${case})
+		endforeach()
+	endforeach()
+endfunction()
+smlm_deadline_seeds(test_deadlines ${deadline_seeds})
+smlm_deadline_seeds(test_own_timers ${own_timer_seeds})
 
 # The source of timers: test_timers over a runtime that counts the matches of the
 # due times; and the seeded faults, each a runtime archive compiled with one,

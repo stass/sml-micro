@@ -1,0 +1,15 @@
+item(id: :ended_process_timer_wakes_host, title: "A timer that outlives its process keeps smlm from ending until it is due", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    The end of a process forgets its registrations in constant work and leaves their due times in the
+    timers' order; the tranche of each takes it out when it comes (design 12). So smlm_run() returns a
+    wake time for a timer that nobody waits for, and `smlm`, which ends once there is none
+    (tools/smlm/host_loop.c), stays until the longest due time of a program whose processes have all
+    ended: a main that returns with an hour's timer armed ends an hour later, and one with a timer
+    past the end of the engine's time never does. The cleanup of an ended process, which works in
+    tranches, can take them out one by one. It must have done so before the slot starts a process
+    again: the stale entry of a slot would find a registration of the new process, and fire it early,
+    or none, where smlm_peers_serve_timer() traps. Test: a program that registers a long timer and
+    returns ends at once; a restarted process whose predecessor left a timer hears nothing of it.
+    """).
+}

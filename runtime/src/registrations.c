@@ -244,7 +244,10 @@ play(smlm_registrations_t *r, uint32_t slot)
 static void
 end(smlm_registrations_t *r, uint32_t slot)
 {
+#ifndef SMLM_REGISTRATIONS_SEED_CANCELED_LIVE
+	/* Seeded fault: without this, a canceled firing is delivered. */
 	r->slots[slot].firings = 0;
+#endif
 	r->slots[slot].open = false;
 	play(r, slot);
 }

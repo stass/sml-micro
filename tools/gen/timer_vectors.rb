@@ -34,7 +34,7 @@ module Gen
     end
 
     def late(model)
-      model.rows(:late).map { "{ #{word(_1.clock)}, #{word(_1.due)}, #{word(_1.next)} }" }.sort
+      model.rows(:late).map { "{ #{word(_1.clock)}, #{word(_1.due)}, #{word(_1.period)}, #{word(_1.count)}, #{word(_1.next)} }" }.sort
     end
 
     def instants(model)
@@ -86,9 +86,9 @@ module Gen
 
         #include <stdint.h>
 
-        /* A timer due at due, served at clock, is due next at next. */
+        /* A repeating timer due at due, served at clock: its firings, and the next. */
         typedef struct {
-        \tuint64_t\tclock, due, next;
+        \tuint64_t\tclock, due, period, count, next;
         } smlm_timer_late_t;
 
         static const smlm_timer_late_t smlm_timer_late[] = {

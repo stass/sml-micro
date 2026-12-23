@@ -86,6 +86,13 @@ struct smlm_timers_work {
 extern smlm_timers_work_t smlm_timers_work;
 #endif
 
+/* The due time of entry number of app, SMLM_DUE_NEVER where it has none. */
+static inline uint64_t
+smlm_timers_due(const smlm_timers_t *t, uint32_t app, uint32_t number)
+{
+	return (t->entries[app].due[number]);
+}
+
 /* An entry, by its app slot and its number there. */
 struct smlm_timer_entry {
 	uint32_t	app;

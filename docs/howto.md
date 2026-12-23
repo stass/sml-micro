@@ -41,6 +41,20 @@ M0 in progress (repo + skeletons). Today:
   (vectors, `differential_runner`). Test: `test_messages.c` (hand-built images,
   each dispatch strategy, seeds `test_messages_*_seed_*`); a send paused after
   each step, w/ what others do in between: `test_long_sends.c`.
+* Timers of a process (TIMER, CANCEL) = `smlm_peers_timer` (a step of the
+  message's walk, `pack_step` shared w/ the send; the last one takes the slot,
+  arms, writes the token), `smlm_peers_cancel`, `smlm_peers_serve_timer` (all a
+  tranche does; engine.c only charges it), peers.c; late arithmetic =
+  `smlm_late` (ticks.h). A canceled marker at the head = receipt REMOVED: the
+  receive's PC stays, price 1. What a receipt means to the step = `received()`,
+  inside the noinline `receive_to`/`receive_by`: a switch over receipts in the
+  step itself costs the nRF54L15's switch loop its straight dispatch
+  (`step_code_switch`), though no receive is in that loop, and a branch on it
+  there costs the goto form payments (`step_code_goto`). Test: `test_own_timers.c` (tables, grants, dead
+  markers, two apps, 20,000 random operations against a list); images + clock
+  shared w/ `test_deadlines.c` = `timed_programs.h` (`host_t.step` moves the
+  clock at each reading; `hosts_load` = several apps); both built by
+  `smlm_deadline_test` + seeds in runtime/test/CMakeLists.txt.
 * A receive w/ a deadline (RECVBY) = `smlm_peers_receive_by` (peers.c: the
   receive, then the deadline only where the ring is empty; arms + removes its
   timer entry); DUE = `smlm_peers_instant`; a duration -> ticks only by

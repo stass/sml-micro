@@ -5,7 +5,7 @@
  */
 
 /*
- * A message from one process of an app to another: peers.h.
+ * Messages between the processes of an app, and the timers of each: peers.h.
  */
 
 #include <stdbool.h>
@@ -33,6 +33,12 @@ enum { RESERVED = 4 };	/* words */
 
 static smlm_inbox_t	*inbox_of(const smlm_process_slot_t *s,
     uint32_t descriptor);
+static smlm_enrollment_t	enroll(const smlm_peers_t *peers,
+    const smlm_process_slot_t *s, const uint8_t *record, uint32_t bytes,
+    uint32_t *at);
+static uint32_t	first_timer(const smlm_process_slot_t *s);
+static uint64_t	fire_timer(const smlm_peers_t *peers, smlm_inbox_t *inbox,
+    uint32_t registration, uint64_t due);
 
 void
 smlm_peers_self(const smlm_peers_t *peers, uint32_t slot, uint32_t *to)
@@ -97,6 +103,32 @@ commit_units(uint32_t bytes)
 }
 
 /*
+ * A step of the walk that packs the message at message into record, pending at
+ * place or, where that is NULL, not begun, with its place in walk after it.
+ * SMLM_PACKED with the record's bytes in *bytes once the step can also pay for
+ * the commit; until then a finished record goes on as an unfinished one does.
+ */
+static smlm_packing_t
+pack_step(const smlm_objects_t *objects, uint32_t descriptor,
+    const uint32_t *message, uint8_t *record, const smlm_message_place_t *place,
+    smlm_message_walk_t *walk, uint32_t *bytes)
+{
+	smlm_packing_t packing;
+
+	walk->units = SMLM_ISA_WALK_UNITS;
+	/* What is sent stays in the app, so the one limit is the app's. */
+	packing = place != NULL ?
+	    smlm_message_pack_next(walk, objects, descriptor, place) :
+	    smlm_message_pack_first(walk, objects, descriptor, message,
+	    SMLM_IMAGE_GREATEST_MESSAGE_LIMIT, record);
+	if (packing != SMLM_PACKED)
+		return (packing);
+	*bytes = (uint32_t)(walk->place.to - record);
+	return (walk->units < commit_units(*bytes) ? SMLM_PACKING_GOES_ON :
+	    SMLM_PACKED);
+}
+
+/*
  * The seeded faults of a send of several steps, each in its first:
  * SMLM_PEERS_SEED_FOUND_ONCE keeps the receiver found there for the others,
  * SMLM_PEERS_SEED_ROOM_RESERVED takes room of its ring that the commit gives
@@ -113,7 +145,6 @@ smlm_peers_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
 	const smlm_message_place_t *place;
 	uint8_t *record;
 	smlm_message_walk_t walk;
-	smlm_packing_t packing;
 	uint32_t bytes;
 
 #ifdef SMLM_PEERS_SEED_FOUND_ONCE
@@ -141,17 +172,9 @@ smlm_peers_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
 		__builtin_trap();
 	if (inbox_of(to, descriptor) == NULL)
 		return (send_ends(objects, place, SMLM_SENDING_BAD_MESSAGE));
-	walk.units = SMLM_ISA_WALK_UNITS;
-	/* Both processes are of one app, so the one limit is the app's. */
-	packing = place != NULL ?
-	    smlm_message_pack_next(&walk, objects, descriptor, place) :
-	    smlm_message_pack_first(&walk, objects, descriptor, message,
-	    SMLM_IMAGE_GREATEST_MESSAGE_LIMIT, record);
-	switch (packing) {
+	switch (pack_step(objects, descriptor, message, record, place, &walk,
+	    &bytes)) {
 	case SMLM_PACKED:
-		bytes = (uint32_t)(walk.place.to - record);
-		if (walk.units < commit_units(bytes))
-			break;
 #ifdef SMLM_PEERS_SEED_ROOM_RESERVED
 		if (place != NULL)
 			to->inbox->mailbox.area += RESERVED;
@@ -233,10 +256,16 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 	case SMLM_MAILBOX_MESSAGE:
 		break;
 	case SMLM_MAILBOX_MARKER:
-		/* Not reached: no step cancels, so every marker is live. */
 		if (!smlm_registrations_firing(&inbox->registrations,
-		    head.slot, &firing))
-			__builtin_trap();
+		    head.slot, &firing)) {
+#ifdef SMLM_PEERS_SEED_DEAD_WAITS
+			/* Seeded fault: what stands behind it is not looked at. */
+			return (SMLM_RECEIPT_WAITING);
+#endif
+			smlm_registrations_take(&inbox->registrations,
+			    &inbox->mailbox, head.slot);
+			return (SMLM_RECEIPT_REMOVED);
+		}
 		head.record = firing.record;
 		fired = true;
 		break;
@@ -323,6 +352,149 @@ smlm_peers_receive_by(const smlm_peers_t *peers, uint32_t slot,
 #endif
 	smlm_peers_remove_deadline(peers, slot);
 	return (SMLM_RECEIPT_TIMED_OUT);
+}
+
+smlm_enrollment_t
+smlm_peers_timer(const smlm_peers_t *peers, uint32_t slot,
+    smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *at)
+{
+	const smlm_owner_t owner = { .kind = SMLM_PENDING_MESSAGE, .pc = pc };
+	const smlm_process_slot_t *s = peers == NULL ? NULL :
+	    &peers->slots[slot];
+	const smlm_message_place_t *place;
+	smlm_enrollment_t how = SMLM_ENROLLING_BAD_MESSAGE;
+	smlm_message_walk_t walk;
+	uint8_t *record;
+	uint32_t bytes;
+
+	/* The descriptor of a walk that is under way has passed. */
+	if (s == NULL || inbox_of(s, descriptor) == NULL)
+		return (how);
+	record = smlm_objects_packing_room(objects, owner, &place);
+	/* Not reached: no registration begins while an operation is pending. */
+	if (record == NULL)
+		__builtin_trap();
+	switch (pack_step(objects, descriptor, message, record, place, &walk,
+	    &bytes)) {
+	case SMLM_PACKED:
+		how = enroll(peers, s, record, bytes, at);
+		break;
+	case SMLM_PACKING_GOES_ON:
+		smlm_message_walk_keep(objects, owner, &walk.place);
+		return (SMLM_ENROLLING_GOES_ON);
+	case SMLM_PACKING_BAD_MESSAGE:
+		break;
+	case SMLM_PACKING_TOO_LARGE:
+		how = SMLM_ENROLLING_QUOTA;
+		break;
+	}
+	if (place != NULL)
+		smlm_message_walk_end(objects);
+	return (how);
+}
+
+/*
+ * Registers a timer of the process in s with the finished record, whose
+ * duration and repetition are at at, where its token goes; or finds no slot.
+ */
+static smlm_enrollment_t
+enroll(const smlm_peers_t *peers, const smlm_process_slot_t *s,
+    const uint8_t *record, uint32_t bytes, uint32_t *at)
+{
+	smlm_registrations_t *r = &s->inbox->registrations;
+	uint8_t *to = smlm_registrations_offer(r, bytes);
+	uint64_t ticks;
+	uint32_t registration;
+
+	if (to == NULL)
+		return (SMLM_ENROLLING_QUOTA);
+	__builtin_memcpy(to, record, bytes);
+	ticks = smlm_ticks(at[0] | (uint64_t)at[1] << 32, peers->tick_hz);
+	/* A due time is later than the clock, so only an observation meets it. */
+	if (ticks == 0)
+		ticks = 1;
+	registration = smlm_registrations_open(r, bytes, at[2] != 0 ? ticks : 0);
+	smlm_peers_set_timer(peers, first_timer(s) + registration,
+	    smlm_instant(*peers->clock, ticks));
+	at[0] = smlm_registrations_token(r, registration);
+	return (SMLM_ENROLLED);
+}
+
+void
+smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot, uint32_t token)
+{
+	smlm_process_slot_t *s = peers == NULL ? NULL : &peers->slots[slot];
+	uint32_t registration;
+
+	if (s == NULL || s->inbox == NULL)
+		return;
+	registration = smlm_registrations_cancel(&s->inbox->registrations, token);
+	if (registration == SMLM_REGISTRATION_NONE)
+		return;
+#ifndef SMLM_PEERS_SEED_CANCELED_STAYS_ARMED
+	/* Seeded fault: without this, the slot's next registration fires early. */
+	smlm_peers_set_timer(peers, first_timer(s) + registration,
+	    SMLM_DUE_NEVER);
+#endif
+}
+
+void
+smlm_peers_serve_timer(const smlm_peers_t *peers, uint32_t slot,
+    uint32_t number)
+{
+	const smlm_process_slot_t *s = &peers->slots[slot];
+	const uint64_t due = smlm_timers_due(peers->timers, peers->app, number);
+	uint64_t next = SMLM_DUE_NEVER;
+
+	if (s->process == NULL) {
+#ifdef SMLM_PEERS_SEED_ENDED_REPEATS
+		/* Seeded fault: the entry of an ended process comes due for ever. */
+		next = *peers->clock + 1;
+#endif
+		smlm_peers_set_timer(peers, number, next);
+		return;
+	}
+	if (number + 1 != s->timers_end)
+		next = fire_timer(peers, s->inbox, number - first_timer(s), due);
+	smlm_peers_set_timer(peers, number, next);
+#ifdef SMLM_PEERS_SEED_FIRING_WAKES_NOBODY
+	/* Seeded fault: a process that waits sleeps through its timer. */
+	if (number + 1 != s->timers_end)
+		return;
+#endif
+	(void)smlm_sched_wake(peers->sched, peers->app, slot);
+}
+
+/*
+ * Fires the timer in slot registration of the inbox, which was due at due, and
+ * returns its next due time.
+ */
+static uint64_t
+fire_timer(const smlm_peers_t *peers, smlm_inbox_t *inbox,
+    uint32_t registration, uint64_t due)
+{
+	const uint64_t period = smlm_registrations_period(&inbox->registrations,
+	    registration);
+	smlm_late_t late = { .count = 1, .next = SMLM_DUE_NEVER };
+
+	if (period != 0)
+		late = smlm_late(*peers->clock, due, period);
+	/* Not reached: the end of a registration takes its entry out. */
+	if (!smlm_registrations_fire(&inbox->registrations, &inbox->mailbox,
+	    registration, late.count, *peers->clock))
+		__builtin_trap();
+	return (late.next);
+}
+
+/*
+ * The number of the first timer entry of the process in s, which has a mailbox:
+ * that of its first registration slot, and with none that of its deadline.
+ */
+static uint32_t
+first_timer(const smlm_process_slot_t *s)
+{
+	return (s->timers_end - 1 - s->inbox->registrations.count);
 }
 
 uint64_t

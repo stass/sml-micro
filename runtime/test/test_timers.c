@@ -33,6 +33,7 @@
 #include "smlm_timer_vectors.h"
 #include "smlm_trace.h"
 #include "smlmicro.h"
+#include "ticks.h"
 #include "timers.h"
 #include "trace_reader.h"
 #include "unit.h"
@@ -211,6 +212,7 @@ static void
 test_tables(smlm_unit_t *unit)
 {
 	static const uint32_t counts[] = { 3 };
+	smlm_late_t late;
 	table_t t;
 
 	table_open(&t, 1, counts);
@@ -222,6 +224,9 @@ test_tables(smlm_unit_t *unit)
 		table_set(&t, 0, 1, row->next);
 		SMLM_CHECK(unit, smlm_timers_earliest(&t.timers) == row->next);
 		SMLM_CHECK(unit, row->next > row->clock);
+		late = smlm_late(row->clock, row->due, row->period);
+		SMLM_CHECK(unit, late.count == row->count &&
+		    late.next == row->next);
 	}
 	for (size_t i = 0; i < COUNT(smlm_timer_receive); i++) {
 		const smlm_timer_receive_t *row = &smlm_timer_receive[i];

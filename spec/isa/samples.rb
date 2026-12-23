@@ -28,11 +28,11 @@ module IsaSamples
 
   # The cases whose programs name message descriptors: the runtime judges them
   # with a schema section, so their vectors are a list of their own.
-  DESCRIPTOR_CASES = %w[messages deadlines].freeze
+  DESCRIPTOR_CASES = %w[messages deadlines timers].freeze
 
   # The cases of rows that the runtime has no step for: their opcodes are
   # undefined in its table, so no vector is made of them.
-  STEPLESS_CASES = %w[timers].freeze
+  STEPLESS_CASES = [].freeze
 
   # The refused forms of a program of the case messages, whose functions are
   # numbered as in the case: the edits, by what each breaks.

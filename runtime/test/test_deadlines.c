@@ -17,7 +17,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "container_samples.h"
 #include "defs.h"
 #include "engine.h"
 #include "exchange_samples.h"
@@ -29,6 +28,7 @@
 #include "smlm_sched.h"
 #include "smlm_timer_vectors.h"
 #include "smlmicro.h"
+#include "timed_programs.h"
 #include "timers.h"
 #include "unit.h"
 
@@ -37,18 +37,6 @@ smlm_timers_work_t smlm_timers_work;
 #endif
 
 #define	COUNT(a)	((uint32_t)(sizeof(a) / sizeof((a)[0])))
-#define	IMAGE_MAX	4096
-#define	GRANT		100000u
-#define	UNITS_MAX	96
-/* A tick is a microsecond, but where a test says otherwise. */
-#define	TICK_HZ		1000000u
-
-#define	OP		SMLM_EXCHANGE_OP
-#define	FUNCTION	SMLM_EXCHANGE_FUNCTION
-#define	WORD		SMLM_EXCHANGE_WORD
-#define	BYTES		SMLM_EXCHANGE_BYTES
-#define	BYTES_WORDS	SMLM_EXCHANGE_BYTES_WORDS
-
 /* The prices of a step that waits or times out, and of one that takes a word. */
 #define	EMPTY_PRICE	1u
 #define	TAKE_PRICE	3u
@@ -57,226 +45,6 @@ smlm_timers_work_t smlm_timers_work;
 /* A token, which names no target: any word does. */
 #define	TOKEN		0xDEADBEEFu
 #define	CANARY		0x5A5Au
-
-/* ------------------------------------------------------------- images */
-
-/* The code of an image as it is laid out, and where its functions start. */
-typedef struct {
-	uint16_t	code[UNITS_MAX];
-	uint32_t	units;
-	uint32_t	functions[4];
-	uint32_t	function_count;
-	smlm_class_t	classes[4];
-	uint32_t	class_count;
-} program_t;
-
-static void
-unit_of(program_t *p, uint16_t unit)
-{
-	if (p->units == UNITS_MAX)
-		abort();
-	p->code[p->units++] = unit;
-}
-
-#define	EMIT(p, name, a, b)	unit_of((p), OP(name, a, b))
-
-/* Slot a becomes value, in two instructions. */
-static void
-word_in(program_t *p, uint32_t a, uint32_t value)
-{
-	EMIT(p, LI, a, 0);
-	unit_of(p, (uint16_t)value);
-	EMIT(p, LIH, a, 0);
-	unit_of(p, (uint16_t)(value >> 16));
-}
-
-static void
-pair_in(program_t *p, uint32_t a, uint64_t value)
-{
-	word_in(p, a, (uint32_t)value);
-	word_in(p, a + 1, (uint32_t)(value >> 32));
-}
-
-/* An instruction that names descriptor. */
-static void
-message_op(program_t *p, uint16_t unit, uint32_t descriptor)
-{
-	unit_of(p, unit);
-	unit_of(p, (uint16_t)descriptor);
-}
-
-/* A send of the word value to service, in slots 5 and 6. */
-static void
-send_word(program_t *p, uint32_t service, uint32_t value)
-{
-	word_in(p, 5, value);
-	word_in(p, 6, service);
-	message_op(p, OP(SENDS, 6, 5), WORD);
-}
-
-/* Starts a function of slots slots, and a class of one process that enters it. */
-static void
-function(program_t *p, uint32_t slots, uint32_t descriptor, uint32_t ring)
-{
-	p->functions[p->function_count] = FUNCTION(p->units, slots);
-	p->classes[p->class_count++] = (smlm_class_t){
-	    .entry = p->function_count++, .stack_bytes = 64,
-	    .heap_space_bytes = 512, .scratch_bytes = 128, SMLM_STARTS(1),
-	    .mailbox = descriptor + 1, .mailbox_bytes = ring };
-}
-
-/* ------------------------------------------------------------ engines */
-
-/* The engine and the clock its port reads. */
-typedef struct {
-	smlm_engine_t	*e;
-	uint8_t		*normal, *image;
-	uint64_t	 clock;
-} host_t;
-
-static uint64_t
-now(void *ctx)
-{
-	return (((host_t *)ctx)->clock);
-}
-
-static void
-alarm(void *ctx SMLM_UNUSED, uint64_t at SMLM_UNUSED)
-{
-}
-
-static size_t
-image_of(const program_t *p, uint8_t *out)
-{
-	const smlm_exchange_t x = { p->code, p->units, p->functions,
-	    p->function_count, smlm_exchange_schemas,
-	    SMLM_EXCHANGE_SCHEMA_WORDS, p->classes, p->class_count, NULL, 0 };
-
-	return (smlm_exchange_image(&x, SMLM_EXCHANGE_LIMIT, out, IMAGE_MAX));
-}
-
-/* An engine at hz ticks a second; *loaded says whether it took the app of p. */
-static void
-host_load(smlm_unit_t *unit, host_t *h, const program_t *p, uint32_t hz,
-    uint32_t options, bool *loaded)
-{
-	const smlm_config_t cfg = { .apps = 1, .normal_bytes = 1 << 17,
-	    .options = options };
-	const smlm_port_t port = { .ctx = h, .now = now, .alarm = alarm,
-	    .tick_hz = hz };
-	smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
-	smlm_image_t image;
-
-	*h = (host_t){ .image = smlm_unit_alloc(IMAGE_MAX) };
-	SMLM_CHECK_EQ(unit, smlm_size_arenas(&arena, 1, &cfg), SMLM_OK);
-	h->normal = smlm_unit_alloc(arena.bytes);
-	arena.base = h->normal;
-	SMLM_CHECK_EQ(unit, smlm_init(&h->e, &arena, 1, &cfg, &port), SMLM_OK);
-	image = (smlm_image_t){ .bytes = h->image,
-	    .size = image_of(p, h->image) };
-	*loaded = smlm_load(h->e, &image, NULL, NULL) == SMLM_OK;
-}
-
-static void
-host_open(smlm_unit_t *unit, host_t *h, const program_t *p, uint32_t hz,
-    uint32_t options)
-{
-	bool loaded = false;
-
-	host_load(unit, h, p, hz, options, &loaded);
-	SMLM_CHECK(unit, loaded);
-	SMLM_CHECK_EQ(unit, smlm_start(h->e), SMLM_OK);
-}
-
-static void
-host_close(host_t *h)
-{
-	free(h->normal);
-	free(h->image);
-}
-
-/*
- * Runs h at the clock value at, on grants of grant or of the next step's cost
- * where that is more, until nothing is ready.  Adds the fuel to *spent and
- * returns the wake time.
- */
-static uint64_t
-run_out(smlm_unit_t *unit, host_t *h, uint64_t at, uint32_t grant,
-    uint32_t *spent)
-{
-	uint32_t next = grant, here = 0;
-	smlm_result_t r;
-
-	h->clock = at;
-	do {
-		r = smlm_run(h->e, next, SMLM_NEVER);
-		here += r.spent;
-		next = r.needed > grant ? r.needed : grant;
-	} while (r.reason == SMLM_RUN_GRANT && here < GRANT);
-	if (r.reason != SMLM_RUN_IDLE)
-		smlm_unit_fail(unit, __FILE__, __LINE__, "the run is not idle");
-	*spent += here;
-	return (r.wake);
-}
-
-/*
- * Runs h from the clock value at to each wake time, late ticks past it, until
- * nothing is to come, and returns the fuel spent.  One tick before a wake time
- * a run does nothing.
- */
-static uint32_t
-run_through(smlm_unit_t *unit, host_t *h, uint64_t at, uint64_t late,
-    uint32_t grant)
-{
-	uint32_t spent = 0, before, runs = 0;
-	uint64_t wake;
-
-	while ((wake = run_out(unit, h, at, grant, &spent)) != SMLM_NEVER) {
-		if (++runs > 16 || wake <= at) {
-			smlm_unit_fail(unit, __FILE__, __LINE__, "wake time");
-			break;
-		}
-		before = spent;
-		if (wake - 1 > at && (run_out(unit, h, wake - 1, grant,
-		    &spent) != wake || spent != before))
-			smlm_unit_fail(unit, __FILE__, __LINE__, "a wait's cost");
-		at = wake + late;
-	}
-	return (spent);
-}
-
-/* The frame of process p, whether it waits or has ended. */
-static const uint32_t *
-frame_of(const host_t *h, uint32_t p)
-{
-	return (smlm_engine_peers(h->e, 0)->slots[p].stack);
-}
-
-static bool
-holds(const host_t *h, uint32_t p, const uint32_t *want, uint32_t words)
-{
-	return (memcmp(frame_of(h, p), want, words * sizeof(want[0])) == 0);
-}
-
-static bool
-returned(const host_t *h, uint32_t p)
-{
-	const uint32_t *stack;
-	smlm_call_t end;
-
-	return (smlm_engine_ended(h->e, 0, p, &end, &stack) &&
-	    end.result == SMLM_ISA_RESULT_RETURNED);
-}
-
-static bool
-faulted(const host_t *h, uint32_t p, smlm_isa_fault_t f)
-{
-	const uint32_t *stack;
-	smlm_call_t end;
-
-	return (smlm_engine_ended(h->e, 0, p, &end, &stack) &&
-	    end.result == SMLM_ISA_RESULT_FAULTED && end.fault == f);
-}
 
 /* ------------------------------------------------- the specified tables */
 

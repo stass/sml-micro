@@ -3634,27 +3634,42 @@ meaning_sends(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 }
 
 /*
+ * What the step of a receive did, beside its answer to the dispatch: the fault,
+ * with SMLM_STEP_ENDED, and the PC of the next step, at first the receive's own;
+ * and end, where it is once the receive is over.
+ */
+typedef struct {
+	smlm_isa_fault_t	refused;
+	uint32_t		pc;
+	uint32_t		end;
+} receive_end_t;
+
+/*
  * What the step of a receive does by its receipt: SMLM_STEP_GO_ON when it took
- * a message or timed out, SMLM_STEP_WAITING when it waits, or SMLM_STEP_ENDED
- * with the fault in *refused, where region says which space had no room.
+ * a message, timed out or removed a canceled marker, SMLM_STEP_WAITING when it
+ * waits, or SMLM_STEP_ENDED with the fault, where region says which space had
+ * no room.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-received(smlm_receipt_t receipt, bool region, smlm_isa_fault_t *refused)
+received(smlm_receipt_t receipt, bool region, receive_end_t *how)
 {
 	switch (receipt) {
+	case SMLM_RECEIPT_REMOVED:
+		return (SMLM_STEP_GO_ON);
 	case SMLM_RECEIPT_TAKEN:
 	case SMLM_RECEIPT_TIMED_OUT:
+		how->pc = how->end;
 		return (SMLM_STEP_GO_ON);
 	case SMLM_RECEIPT_WAITING:
 		return (SMLM_STEP_WAITING);
 	case SMLM_RECEIPT_BAD_MESSAGE:
-		*refused = SMLM_ISA_FAULT_BAD_MESSAGE;
+		how->refused = SMLM_ISA_FAULT_BAD_MESSAGE;
 		break;
 	case SMLM_RECEIPT_BUILD_OPEN:
-		*refused = SMLM_ISA_FAULT_BOUNDS;
+		how->refused = SMLM_ISA_FAULT_BOUNDS;
 		break;
 	case SMLM_RECEIPT_NO_ROOM:
-		*refused = region ? SMLM_ISA_FAULT_REGION_LIMIT :
+		how->refused = region ? SMLM_ISA_FAULT_REGION_LIMIT :
 		    SMLM_ISA_FAULT_HEAP_LIMIT;
 		break;
 	}
@@ -3667,7 +3682,7 @@ received(smlm_receipt_t receipt, bool region, smlm_isa_fault_t *refused)
  */
 [[gnu::noinline]] static smlm_step_next_t
 receive_to(const smlm_process_t *process, bool region, uint32_t descriptor,
-    uint32_t *to, smlm_isa_fault_t *refused)
+    uint32_t *to, receive_end_t *how)
 {
 	smlm_receive_space_t space = SMLM_RECEIVE_HEAP;
 
@@ -3675,22 +3690,21 @@ receive_to(const smlm_process_t *process, bool region, uint32_t descriptor,
 		space = smlm_region_depth(process->regions) > 0 ?
 		    SMLM_RECEIVE_REGION : SMLM_RECEIVE_NO_REGION;
 	return (received(smlm_peers_receive(process->peers, process->slot,
-	    process->objects, space, descriptor, to), region, refused));
+	    process->objects, space, descriptor, to), region, how));
 }
 
 /*
- * The end of a receive's step, which next and refused answer (received()).  One
+ * The end of a receive's step, which next and *how answer (received()).  One
  * that waits leaves the PC at the instruction, which runs again from its first
- * test once a send, or its deadline, has made the process ready.
+ * test once a send, a firing or its deadline has made the process ready; so does
+ * one that removed a canceled marker, and that goes on at once.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-end_receive(smlm_hot_t *r, uint32_t end, smlm_step_next_t next,
-    smlm_isa_fault_t refused)
+end_receive(smlm_hot_t *r, smlm_step_next_t next, const receive_end_t *how)
 {
 	if (next == SMLM_STEP_ENDED)
-		return (fault(r, refused));
-	if (next == SMLM_STEP_GO_ON)
-		r->pc = end;
+		return (fault(r, how->refused));
+	r->pc = how->pc;
 	return (next);
 }
 
@@ -3698,12 +3712,13 @@ end_receive(smlm_hot_t *r, uint32_t end, smlm_step_next_t next,
 [[gnu::always_inline]] static inline smlm_step_next_t
 receive_step(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end, bool region)
 {
-	smlm_isa_fault_t refused = SMLM_ISA_FAULT_BAD_MESSAGE;
+	receive_end_t how = { .refused = SMLM_ISA_FAULT_BAD_MESSAGE,
+	    .pc = r->pc, .end = end };
 	smlm_step_next_t next;
 
 	next = receive_to(r->call->process, region, trailing(r, o),
-	    &r->slots[o->a], &refused);
-	return (end_receive(r, end, next, refused));
+	    &r->slots[o->a], &how);
+	return (end_receive(r, next, &how));
 }
 
 /* RECV A,d: the slots from A become the next message and its origin. */
@@ -3726,10 +3741,10 @@ meaning_recvr(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
  */
 [[gnu::noinline]] static smlm_step_next_t
 receive_by(const smlm_process_t *process, uint32_t descriptor, uint32_t *at,
-    smlm_isa_fault_t *refused)
+    receive_end_t *how)
 {
 	return (received(smlm_peers_receive_by(process->peers, process->slot,
-	    process->objects, descriptor, at), false, refused));
+	    process->objects, descriptor, at), false, how));
 }
 
 /*
@@ -3739,12 +3754,13 @@ receive_by(const smlm_process_t *process, uint32_t descriptor, uint32_t *at,
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_recvby(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
-	smlm_isa_fault_t refused = SMLM_ISA_FAULT_BAD_MESSAGE;
+	receive_end_t how = { .refused = SMLM_ISA_FAULT_BAD_MESSAGE,
+	    .pc = r->pc, .end = end };
 	smlm_step_next_t next;
 
 	next = receive_by(r->call->process, trailing(r, o), &r->slots[o->a],
-	    &refused);
-	return (end_receive(r, end, next, refused));
+	    &how);
+	return (end_receive(r, next, &how));
 }
 
 /* DUE A,B: the pair A becomes the instant the duration in the pair B from now. */
@@ -3753,6 +3769,53 @@ meaning_due(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	set_pair(r->slots, o->a, smlm_peers_instant(r->call->process->peers,
 	    pair_at(r->slots, o->b)));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * A step of the registration by the instruction at pc of a timer with the
+ * message at message and the request at at.
+ */
+[[gnu::noinline]] static smlm_enrollment_t
+enroll_timer(const smlm_process_t *process, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *at)
+{
+	return (smlm_peers_timer(process->peers, process->slot,
+	    process->objects, pc, descriptor, message, at));
+}
+
+/*
+ * TIMER A,B,d: A becomes the token of a timer that delivers the message in the
+ * slots from B to the process itself, once the duration in the pair A has
+ * passed, and again after each further one where slot A + 2 is not zero.  A walk
+ * that goes on leaves the PC at the instruction, as a send's does.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_timer(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	switch (enroll_timer(r->call->process, r->pc, trailing(r, o),
+	    &r->slots[o->b], &r->slots[o->a])) {
+	case SMLM_ENROLLED:
+		r->pc = end;
+		return (SMLM_STEP_GO_ON);
+	case SMLM_ENROLLING_GOES_ON:
+		return (SMLM_STEP_GO_ON);
+	case SMLM_ENROLLING_BAD_MESSAGE:
+		break;
+	case SMLM_ENROLLING_QUOTA:
+		return (fault(r, SMLM_ISA_FAULT_QUOTA));
+	}
+	return (fault(r, SMLM_ISA_FAULT_BAD_MESSAGE));
+}
+
+/* CANCEL A: the registration that the token in A names, if any, is ended. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_cancel(smlm_hot_t *r, const smlm_operands_t *o,
+    uint32_t end SMLM_UNUSED)
+{
+	const smlm_process_t *process = r->call->process;
+
+	smlm_peers_cancel(process->peers, process->slot, r->slots[o->a]);
 	return (SMLM_STEP_GO_ON);
 }
 

@@ -32,8 +32,9 @@
  * due.
  *
  * SMLM_REGISTRATIONS_SEED_TOKEN_KEPT, SMLM_REGISTRATIONS_SEED_FIRING_LOST,
- * SMLM_REGISTRATIONS_SEED_ONCE_STAYS and SMLM_REGISTRATIONS_SEED_DEAD_STAYS
- * plant a fault that the tests must catch.
+ * SMLM_REGISTRATIONS_SEED_ONCE_STAYS, SMLM_REGISTRATIONS_SEED_DEAD_STAYS and
+ * SMLM_REGISTRATIONS_SEED_CANCELED_LIVE plant a fault that the tests must
+ * catch.
  */
 
 #ifndef SMLM_REGISTRATIONS_H
@@ -155,6 +156,20 @@ struct smlm_firing {
  */
 void		smlm_registrations_take(smlm_registrations_t *r,
     smlm_mailbox_t *m, uint32_t slot);
+
+/* The token of the registration in slot. */
+static inline uint32_t
+smlm_registrations_token(const smlm_registrations_t *r, uint32_t slot)
+{
+	return (r->slots[slot].token);
+}
+
+/* The ticks after which the registration in slot fires again, 0 for never. */
+static inline uint64_t
+smlm_registrations_period(const smlm_registrations_t *r, uint32_t slot)
+{
+	return (r->slots[slot].period);
+}
 
 /*
  * Forgets the slots of a process that has ended: from here on no token names a
