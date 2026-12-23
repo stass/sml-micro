@@ -3007,7 +3007,9 @@ each test's comment names its seed).
   state = reference's at the fuel spent, fuel work + polls = what
   `smlm_work_model_t` (`support.h`) derives from the reference's steps,
   exact; `run_with_stops()` stops call i at its first poll past
-  `stops[i]`), a failure = `breach_t` (promise + strategy named); random
+  `stops[i]`; four seeds of eight collect at every collection point),
+  `pending_cost()` = the one price of a pending step (a collection's phase
+  first), a failure = `breach_t` (promise + strategy named); random
   programs, expected-call cases, hostile owner =
   lineups, run once; one-process tests run under each strategy; seeded
   failures = edited programs or adapters (`interp_t`) around

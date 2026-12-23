@@ -16,18 +16,21 @@
  *
  * The oracle of the random programs is the single-step run of the same
  * program in a second process: each call is given exactly the fuel needed, and
- * the need is checked against the cost that the generated opcode table gives
- * for the instruction at the saved PC.  Its steps, each with the fuel that the
- * call under test has spent before it, also give the polls that call must
- * make: one before each step that a window of SMLM_ISA_POLL no longer holds
- * and the call can pay.  The fuel of each of its points is
- * therefore a sum of the table's costs, not a figure of the interpreter's own,
- * and its calls cross a call boundary after every step, each with no fuel left
- * that a step could misspend, where the run under test crosses one at arbitrary
- * places with fuel to spare.  What the instructions compute is not this file's
- * question: test_process.c checks it against the model of spec/isa, and a
- * second model of the instructions here would be a second copy of their meaning
- * to keep in step with the first.
+ * the need is checked against the cost that the generated tables give the step
+ * pending at the saved PC: an instruction's, from the opcode table, or, while a
+ * collection is under way, its phase's, from the collector figures.  Its steps,
+ * each with the fuel that the call under test has spent before it, also give
+ * the polls that call must make: one before each step that a window of
+ * SMLM_ISA_POLL no longer holds and the call can pay.  The fuel of each of its
+ * points is therefore a sum of the tables' costs, not a figure of the
+ * interpreter's own, and its calls cross a call boundary after every step, each
+ * with no fuel left that a step could misspend, where the run under test
+ * crosses one at arbitrary places with fuel to spare.  Which phase a collection
+ * is in is the runtime's own word here: that a step stays in the phase it paid
+ * for is test_object.c's question.  What the instructions compute is not this
+ * file's question: test_process.c checks it against the model of spec/isa, and
+ * a second model of the instructions here would be a second copy of their
+ * meaning to keep in step with the first.
  *
  * The reference runs under one fixed strategy, the switch (support.h),
  * whatever is under test.  Every test that compares calls with the reference
@@ -66,10 +69,12 @@
 #include "interp.h"
 #include "least_quotas.h"
 #include "memory.h"
+#include "object.h"
 #include "strategies.h"
 #include "smlm_admission_vectors.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
+#include "smlm_sched.h"
 #include "smlm_process_vectors.h"
 #include "support.h"
 #include "unit.h"
@@ -97,6 +102,7 @@
 #define	MAX_QUANTUM	(4 * SMLM_ISA_POLL)
 #define	MAX_CALLS	256
 #define	MAX_FUEL	4096
+#define	FUNDED_CALLS	(MAX_UNITS + MAX_FUEL / SMLM_ISA_MAXSTEP)
 #define	SEEDS		2000
 
 /*
@@ -694,14 +700,36 @@ table_costs(void)
 }
 
 /*
- * The price of the instruction at the saved PC, or 0 if none starts there:
+ * The fuel that the generated collector figures give the phase of the
+ * collection under way in p, or 0 when none is.
+ */
+static uint32_t
+phase_fuel(const process_t *p)
+{
+	smlm_sched_collector_step_info_t figures = { .fuel = 0 };
+	smlm_sched_collector_step_t phase;
+
+	if (!smlm_collection_phase(p->memory->objects, &phase))
+		return (0);
+	(void)smlm_sched_collector_step_lookup(phase, &figures);
+	return ((uint32_t)figures.fuel);
+}
+
+/*
+ * The price of the step pending at the saved PC, or 0 if no instruction
+ * starts there.  A collection runs in steps of its own at the PC of the
+ * instruction that began it, each at its phase's fuel; any other step costs
  * its opcode's cost, plus its B for the pricing kind that counts it.
  */
 static uint32_t
 pending_cost(const process_t *p, const costs_t *costs)
 {
 	smlm_test_instr_t instr;
+	uint32_t phase;
 
+	phase = phase_fuel(p);
+	if (phase != 0)
+		return (phase);
 	if (!smlm_test_instr_at(p->code, smlm_process_pc(p->process).raw,
 	    &instr))
 		return (0);
@@ -1514,8 +1542,7 @@ struct breach {
  * What a run against the reference found: the count of calls that kept
  * every promise; the promise the next one broke, if one did; the results
  * the calls returned, a bit for each; the window loads that read their
- * window; and
- * whether the process ended.
+ * window; the collections that finished; and whether the process ended.
  */
 typedef struct verdict verdict_t;
 
@@ -1524,6 +1551,7 @@ struct verdict {
 	uint32_t	 calls;
 	uint32_t	 results;
 	uint32_t	 reads;
+	uint64_t	 collections;
 	bool		 ended;
 };
 
@@ -1823,17 +1851,31 @@ lineup_call(lineup_t *l, uint32_t quantum, smlm_call_t *got)
 }
 
 /*
+ * What a run is given besides its program: count quanta, one a call; stops,
+ * unless NULL, by which the first poll of call i at stops[i] or more fuel
+ * finds the stop flag set; and collect_always, by which every collection
+ * point collects, whatever room it has, and not only where room is short.
+ */
+typedef struct schedule schedule_t;
+
+struct schedule {
+	const uint32_t	*quanta;
+	const uint32_t	*stops;
+	uint32_t	 count;
+	bool		 collect_always;
+};
+
+/*
  * Runs function 0 of a program in a lineup, admitted in the test role and
- * started with the scratch size given, under count quanta
- * through in, the calls named what with the seed for the watchdog.  Unless
- * stops is NULL, the first poll of call i at stops[i] or more fuel finds the
- * stop flag set.  The run ends at the first promise broken, when the quanta
- * run out, or when the fuel reaches MAX_FUEL.
+ * started with the scratch size given, under the schedule through in, the
+ * calls named what with the seed for the watchdog.  The run ends at the
+ * first promise broken, when the quanta run out, or when the fuel reaches
+ * MAX_FUEL.
  */
 static verdict_t
 run_with_stops(interp_t *in, const char *what, uint64_t seed,
     const smlm_sections_t *sections, uint32_t scratch,
-    const uint32_t *quanta, const uint32_t *stops, uint32_t count)
+    const schedule_t *schedule)
 {
 	lineup_t l;
 	smlm_call_t got;
@@ -1845,18 +1887,29 @@ run_with_stops(interp_t *in, const char *what, uint64_t seed,
 		    "the program was not admitted and started");
 		return (v);
 	}
-	while (v.breach.promise == NULL && v.calls < count &&
+	if (schedule->collect_always) {
+		smlm_objects_collect_always(l.reference.memory->objects);
+		for (i = 0; i < SMLM_STRATEGIES; i++)
+			smlm_objects_collect_always(
+			    l.under_test[i].memory->objects);
+	}
+	while (v.breach.promise == NULL && v.calls < schedule->count &&
 	    l.spent < MAX_FUEL) {
-		for (i = 0; stops != NULL && i < SMLM_STRATEGIES; i++) {
+		for (i = 0; schedule->stops != NULL && i < SMLM_STRATEGIES;
+		    i++) {
 			l.under_test[i].polls.stops = true;
-			l.under_test[i].polls.stop_from = stops[v.calls];
+			l.under_test[i].polls.stop_from =
+			    schedule->stops[v.calls];
 		}
-		v.breach = lineup_call(&l, quanta[v.calls], &got);
+		v.breach = lineup_call(&l, schedule->quanta[v.calls], &got);
 		v.results |= 1u << got.result;
 		if (v.breach.promise == NULL)
 			v.calls++;
 	}
 	v.reads = l.reference_steps.reads;
+	if (l.reference.memory->objects != NULL)
+		v.collections = smlm_objects_collections(
+		    l.reference.memory->objects).count;
 	v.ended = l.ended;
 	close_lineup(&l);
 	return (v);
@@ -1864,15 +1917,16 @@ run_with_stops(interp_t *in, const char *what, uint64_t seed,
 
 /*
  * run_with_stops() with no stop of an observed call: only the calls whose polls
- * nothing observes are stopped, every fourth at its first poll.
+ * nothing observes are stopped, every fourth at its first poll.  A collection
+ * point collects only where room is short.
  */
 static verdict_t
 run_against_reference(interp_t *in, const char *what, uint64_t seed,
     const smlm_sections_t *sections, uint32_t scratch,
     const uint32_t *quanta, uint32_t count)
 {
-	return (run_with_stops(in, what, seed, sections, scratch, quanta, NULL,
-	    count));
+	return (run_with_stops(in, what, seed, sections, scratch,
+	    &(schedule_t){ .quanta = quanta, .count = count }));
 }
 
 /*
@@ -1881,13 +1935,18 @@ run_against_reference(interp_t *in, const char *what, uint64_t seed,
  * reference after every call by the answer, the fuel spent and the saved
  * state, never by waiting for an end.  Even seeds draw a straight-line
  * program and odd ones a loop program, and in every other pair of seeds each
- * call is stopped by its first poll at or past a random fuel.  A
- * straight-line program has at most MAX_UNITS steps and each call that can
- * pay for one runs one, so after its random quanta it must end within
- * MAX_UNITS more quanta of MAXSTEP (progress under a schedule that funds the
- * pending step).  Over the seeds the calls return every result and some
- * window loads read, so the programs reach the boundaries of YIELD and of
- * faults as well as those of the quanta.
+ * call is stopped by its first poll at or past a random fuel.  Four seeds of
+ * every eight run with a collection at every collection point: without it a
+ * collection waits for a loop that fills the heap, which hardly any seed
+ * draws.  A straight-line program has at most MAX_UNITS instructions and each
+ * call that can pay for a step runs one, so after its random quanta it must
+ * end within FUNDED_CALLS more quanta of MAXSTEP (progress under a schedule
+ * that funds the pending step): one for each instruction, and as many for
+ * the steps of its collections as MAX_FUEL pays for at MAXSTEP, the price of
+ * every phase.  Over the seeds the calls return every result, some window
+ * loads read and some collections finish, so the programs reach the
+ * boundaries of YIELD, of faults and of a collection's steps as well as those
+ * of the quanta.
  */
 static void
 test_equal_prefixes(smlm_unit_t *unit)
@@ -1897,11 +1956,12 @@ test_equal_prefixes(smlm_unit_t *unit)
 	program_t program;
 	rng_t r;
 	verdict_t v;
-	uint64_t first, last, seed;
-	uint32_t count, i, quanta[MAX_CALLS + MAX_UNITS], reads, results;
-	uint32_t stops[MAX_CALLS + MAX_UNITS];
+	uint64_t collections, first, last, seed;
+	uint32_t count, i, quanta[MAX_CALLS + FUNDED_CALLS], reads, results;
+	uint32_t stops[MAX_CALLS + FUNDED_CALLS];
 	bool fixed, loops;
 
+	collections = 0;
 	reads = 0;
 	results = 0;
 	fixed = seed_range(&first, &last);
@@ -1910,13 +1970,18 @@ test_equal_prefixes(smlm_unit_t *unit)
 		loops = seed % 2 == 1;
 		random_program(&r, loops, &program);
 		count = random_schedule(&r, quanta);
-		for (i = 0; !loops && i < MAX_UNITS; i++)
+		for (i = 0; !loops && i < FUNDED_CALLS; i++)
 			quanta[count++] = SMLM_ISA_MAXSTEP;
 		for (i = 0; i < count; i++)
 			stops[i] = draw(&r, MAX_QUANTUM);
 		sections = sections_of(&program);
 		v = run_with_stops(&in, "equal prefixes", seed, &sections,
-		    SCRATCH, quanta, seed / 2 % 2 == 1 ? stops : NULL, count);
+		    SCRATCH, &(schedule_t){
+			.quanta = quanta,
+			.stops = seed / 2 % 2 == 1 ? stops : NULL,
+			.count = count,
+			.collect_always = seed / 4 % 2 == 1,
+		    });
 		if (v.breach.promise == NULL && !loops && !v.ended)
 			v.breach = breach(NULL, NULL, "a straight-line "
 			    "program did not end under quanta of MAXSTEP");
@@ -1929,14 +1994,18 @@ test_equal_prefixes(smlm_unit_t *unit)
 			    (unsigned long long)seed);
 			SMLM_CHECK(unit, false);
 		}
+		collections += v.collections;
 		reads += v.reads;
 		results |= v.results;
 	}
-	SMLM_CHECK(unit, !fixed || (reads > 0 && results == (1u <<
-	    SMLM_ISA_RESULT_OUT_OF_FUEL | 1u << SMLM_ISA_RESULT_YIELDED |
+	if (!fixed)
+		return;
+	SMLM_CHECK(unit, reads > 0);
+	SMLM_CHECK(unit, collections > 0);
+	SMLM_CHECK_EQ(unit, results,
+	    1u << SMLM_ISA_RESULT_OUT_OF_FUEL | 1u << SMLM_ISA_RESULT_YIELDED |
 	    1u << SMLM_ISA_RESULT_HALTED | 1u << SMLM_ISA_RESULT_FAULTED |
-	    1u << SMLM_ISA_RESULT_RETURNED |
-	    1u << SMLM_ISA_RESULT_STOPPED)));
+	    1u << SMLM_ISA_RESULT_RETURNED | 1u << SMLM_ISA_RESULT_STOPPED);
 }
 
 /*
@@ -2879,6 +2948,58 @@ test_prefixed_steps(smlm_unit_t *unit)
 }
 
 /*
+ * Collections between the steps of a program: a loop that eight times builds a
+ * string of 16 words in a heap of 64 and keeps the last one alone, so that a
+ * BUILD finds no room and collects, more than once.  Each step of a collection
+ * is pending at the BUILD and costs its phase's fuel, not the BUILD's.  Every
+ * other call is given the cost of the dearest instruction of the loop, which
+ * pays for each of them and for no step of a collection.  The run must end:
+ * every collection hands over to its BUILD.
+ */
+static void
+test_collection_steps(smlm_unit_t *unit)
+{
+	interp_t in = { .run = honest };
+	smlm_sections_t sections;
+	program_t program;
+	verdict_t v;
+	smlm_sched_collector_step_info_t figures;
+	uint32_t dearest, i, phase, q, quanta[MAX_CALLS];
+
+	dearest = (uint32_t)opcode_of(SMLM_ISA_OPCODE_PUTZ).cost;
+	for (phase = 1; phase <= SMLM_SCHED_COLLECTOR_STEP_COUNT; phase++) {
+		figures = (smlm_sched_collector_step_info_t){ .fuel = 0 };
+		(void)smlm_sched_collector_step_lookup(
+		    (smlm_sched_collector_step_t)phase, &figures);
+		SMLM_CHECK(unit, (uint32_t)figures.fuel > dearest);
+	}
+	begin(&program, 5);
+	emit(&program, SMLM_ISA_OPCODE_LI, 0, 0, 512);
+	emit(&program, SMLM_ISA_OPCODE_LI, 4, 0, 8);
+	emit(&program, SMLM_ISA_OPCODE_LI, 5, 0, 1);
+	/* The BUILD is at PC 6, and the JNZ of two units ends at PC 12. */
+	emit(&program, SMLM_ISA_OPCODE_BUILD, 0, 0, 0);
+	emit(&program, SMLM_ISA_OPCODE_PUTZ, 0, 0, 0);
+	emit(&program, SMLM_ISA_OPCODE_SEAL, 1, 0, 0);
+	emit(&program, SMLM_ISA_OPCODE_SUB, 4, 5, 0);
+	emit(&program, SMLM_ISA_OPCODE_JNZ, 4, 0, (uint32_t)(6 - 12));
+	emit(&program, SMLM_ISA_OPCODE_HALT, 4, 0, 0);
+	sections = sections_of(&program);
+	for (q = SMLM_ISA_MAXSTEP; q <= 4 * SMLM_ISA_MAXSTEP; q++) {
+		for (i = 0; i < COUNT(quanta); i++)
+			quanta[i] = i % 2 == 0 ? dearest : q;
+		v = run_against_reference(&in, "collection steps", 0,
+		    &sections, 0, quanta, COUNT(quanta));
+		if (v.breach.promise != NULL)
+			fprintf(stderr, "test_schedules: collection steps, "
+			    "quantum %u, call %u, %s: %s\n", q, v.calls,
+			    v.breach.culprit, v.breach.promise);
+		SMLM_CHECK(unit, v.breach.promise == NULL && v.ended &&
+		    v.collections >= 2);
+	}
+}
+
+/*
  * The polls of a loop, under every strategy at once: a round of 20, which
  * does not divide a window, so that windows end at different steps of it.
  * Each strategy must poll where the reference's steps put the polls, under
@@ -3160,6 +3281,7 @@ static const smlm_unit_case_t once[] = {
 	SMLM_UNIT_CASE(test_hostile_owner),
 	SMLM_UNIT_CASE(test_fault_at_each_step),
 	SMLM_UNIT_CASE(test_prefixed_steps),
+	SMLM_UNIT_CASE(test_collection_steps),
 	SMLM_UNIT_CASE(test_polls_of_a_loop),
 };
 

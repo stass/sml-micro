@@ -1452,6 +1452,7 @@ foreach(seed_case IN ITEMS
     "steps|checked_twice|test_schedules|test_fuel_work"
     "steps|pc_unpaid|test_schedules|test_below_cost"
     "steps|other_row|test_schedules|test_below_cost"
+    "steps|phase_unpaid|test_schedules|test_collection_steps"
     "admission|count_ignored|test_schedules|test_below_cost"
     "object|narrow_element|test_object|test_step_element_forms"
     "object|signed_element|test_object|test_step_element_forms"
