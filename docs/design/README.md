@@ -59,7 +59,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 
 ### Conventions
 
-**Must** states a conformance requirement. **Target** and **hypothesis** mark quantities to measure. **0.1** is the first usable release. **Later** marks work that is designed for but deferred; section 2 lists it. Sizes use binary KiB and MiB. A VM word or slot is 32 bits. A code unit is 16 bits. Listings are SMLMicro unless marked C, TOML or text.
+**Must** states a conformance requirement. **Target** and **hypothesis** mark quantities to measure. **0.1** is the first usable release. **Later** marks work that is designed for but deferred; section 2 lists it. Sizes use binary KiB and MiB. A VM word or slot is 32 bits. A code unit is one byte. Listings are SMLMicro unless marked C, TOML or text.
 
 | Sections | Topic |
 |---|---|

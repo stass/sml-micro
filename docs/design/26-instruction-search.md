@@ -89,7 +89,7 @@ Tests 1 to 6 use small hand-made inputs. Each test has a seeded failure it must 
 | 4 | A pattern that one program family alone holds | The row is marked as resting on one family | The column taken over all families |
 | 5 | A held-out program's name; a name in no group | The tool stops before it builds anything | The group not read |
 | 6 | A malformed line; a run whose check value is wrong | The tool stops and names the program | Lines taken as they come |
-| 7 | A counting program of section 9 through the counting runner and the tool | The rows hold its known sequences with their known starts | A reader that takes a prefix for an instruction |
+| 7 | A counting program of section 9 through the counting runner and the tool | The rows hold its known sequences with their known starts | A reader that takes a trailing unit for an instruction |
 
 **The method's test** is run on rows that exist, with the compare-and-branch and add-constant switches. What counts as yes is fixed before the run.
 
