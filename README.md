@@ -103,47 +103,61 @@ yet, so the program does not compile today.
 
 A process receives its devices when it starts, as a record. No device
 operation makes the program wait: it starts the work, and a message says when
-there is something to look at. This program reads a temperature sensor every
-second over I2C and sends each reading over a serial line:
+the answer is there. This program reads a temperature sensor every second over
+I2C and sends each reading over a serial line:
 
 ```sml
-datatype message = Tick | Answered
+datatype message = Answered
 
 (* We ask for register 0; the sensor answers with a 16-bit number. *)
 fun question out = Buffer.buildInto (out, <<0:u8>>)
 fun temperature (answer : bytes) =
   case answer of <<t:i16be>> => SOME t | _ => NONE
 
-(* One report: a start byte, a status (0 is good) and the reading. *)
-fun report (line, status, t) =
-  ignore (Stream.send (line, fn out =>
-    Buffer.buildInto (out, <<0xA5:u8, status:u8, t:i16be>>)))
-
-fun run (sensor, line, inbox) : unit =
-  (case Process.receive inbox of
-     Tick =>
-       (case I2c.exchange (sensor, 2, question) of
-          Ok () => ()                              (* the answer comes later *)
-        | Err I2c.Busy => ()                       (* still asking: skip one *)
-        | Err _ => report (line, 3, 0))
-   | Answered =>
-       (case I2c.answer (sensor, temperature) of
-          Ok (SOME t) => report (line, 0, t)
-        | Err I2c.Empty => ()                      (* nothing there yet *)
-        | Err I2c.Timeout => report (line, 1, 0)
-        | Err I2c.NoAnswer => report (line, 2, 0)
-        | _ => report (line, 3, 0));
-   run (sensor, line, inbox))
-
 fun main ({sensor : I2c.device, line : Stream.writer}, inbox) =
-  (Process.sendEvery (inbox, Time.fromSeconds 1, Tick);
-   I2c.watch (sensor, inbox, Answered);
-   run (sensor, line, inbox))
+  let
+    (* Waits until the sensor has answered. *)
+    fun answer () =
+      (Process.receive inbox;
+       case I2c.answer (sensor, temperature) of
+         Err I2c.Empty => answer ()            (* not yet: wait again *)
+       | result => result)
+
+    fun reading () =
+      let
+        val* () = I2c.exchange (sensor, 2, question)
+      in
+        answer ()
+      end
+
+    (* One report: a start byte, a status (0 is good) and the reading. *)
+    fun report (status, t) =
+      ignore (Stream.send (line, fn out =>
+        Buffer.buildInto (out, <<0xA5:u8, status:u8, t:i16be>>)))
+
+    fun pause () =
+      Process.receiveUntil (inbox, Time.deadline (Time.fromSeconds 1),
+                            fn Answered => NONE)
+
+    fun run () : unit =
+      (case reading () of
+         Ok (SOME t) => report (0, t)
+       | Err I2c.Timeout => report (1, 0)
+       | _ => report (2, 0);
+       pause ();
+       run ())
+  in
+    I2c.watch (sensor, inbox, Answered);
+    run ()
+  end
 ```
 
+- **Steps that can fail** follow `val*`: where the exchange cannot start, its
+  error is at once the result of `reading`.
 - **Bytes have a layout.** `<<t:i16be>>` reads a signed 16-bit number, high
   byte first, and matches only an answer of exactly two bytes.
-- **A sensor that stops answering** ends in `Timeout`; the program goes on.
+- **A sensor that stops answering** ends in `Timeout`, which is an answer too,
+  so `answer` never waits forever, and the program goes on.
 - **The program names no board.** The board's description says which pins and
   which bus stand behind `sensor` and `line`.
 
