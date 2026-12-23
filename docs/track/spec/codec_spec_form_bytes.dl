@@ -1,4 +1,4 @@
-item(id: :codec_spec_form_bytes, title: "spec/codec does not state a canonical form's node codes and bytes, the bytes of a name or the endpoint a form belongs to", severity: :medium) {
+item(id: :codec_spec_form_bytes, title: "spec/codec does not state a canonical form's node codes and bytes, the bytes of a name or the endpoint a form belongs to", severity: :high) {
   tag(name: :spec).
   tag(name: :security).
   body(text: """
@@ -28,5 +28,13 @@ item(id: :codec_spec_form_bytes, title: "spec/codec does not state a canonical f
     with a route of `int` and another of `{a : int}`, one descriptor and two forms; two
     descriptors of one form; a private abstract type that shares the table of an exported type
     and has no endpoint, which no route binds.
+    High for this consequence, run against the rules (H3 of
+    records:reviews/2026-12-22-message-design-round2-opus-max.md@4d38e32): a mailbox of
+    `D = A of bytes | B` whose image states the form of `A of string` and has no `describes` row
+    for it binds to a route of `A of string` with no finding, and in the other direction a sender
+    with that `bytes` table delivers unchecked text to a `string` mailbox. With the row present
+    schema_wire_differs refuses it. A route must name two endpoints, so that a form paired with no
+    descriptor cannot be written; about eight tables join cases/forms.dl, whose forms have none.
+    Plan row M8.5g does it first, before any form reaches an image.
     """).
 }
