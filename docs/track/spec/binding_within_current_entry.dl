@@ -12,4 +12,8 @@ item(id: :binding_within_current_entry, title: "spec/budget's load order decides
     there as a binding to any such mailbox is. Broken variant: bindings decided only against
     apps admitted earlier, under which the second case is admitted. Plan row M8.3f.
     """).
+  closed(as: :done, note: """
+    spec/budget/binding.dl: `decided_at` and `binding_refusal`, both cases, and the variant
+    binding_earlier_only.
+    """).
 }

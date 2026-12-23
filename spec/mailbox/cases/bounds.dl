@@ -7,10 +7,15 @@
 area(n: 2).
 
 # The message type has encodings of one and two units; the larger is the
-# message limit, and a reply of three units is above it.
+# message limit, and a value of three units is above it.
 encoding(name: :small, units: 1).
 encoding(name: :large, units: 2).
 oversize(n: 3).
+
+# Two apps that send on a route: one with a message limit below the
+# receiver's two units, one with a limit above it.
+sender(name: :route_below, limit: 1).
+sender(name: :route_above, limit: 3).
 
 # Slot 1 holds a registration that fires again while pending (a repeating
 # timer) with the small message; slot 2 one that fires once (a request's

@@ -26,9 +26,15 @@ relation area(n: 1..4) one.
 # type, whatever arrives") and the app's message limit.
 relation encoding(name: symbol, units: 1..2) lone per name, lone per units.
 
-# A value whose encoding is above the message limit: a reply of this size
-# is TooLarge.
+# A value whose encoding is above the receiver's message limit: a send or a
+# reply of this size is TooLarge.
 relation oversize(n: 3..3) one.
+
+# The apps that send to the mailbox, each with its message limit. A sender
+# inside the receiver's app has the receiver's limit (below); one on a route
+# has its own app's, which may be smaller or larger.
+relation sender(name: symbol, limit: 1..3) lone per name.
+sender(name: :inside, limit: w) if largest(n: w).
 
 # The configured registration slots. repeats is 1 for a registration that
 # can fire again while it is pending (a repeating timer, a device's notify)
@@ -107,8 +113,10 @@ event(name: :large_reply, from: :replier, slot: i, size: z) if
 relation kind(name: symbol, fired: 0..1, ends: 0..1, delivered: 0..1, refused: 0..1)
   lone per name.
 kind(name: :send_ok,         fired: 0, ends: 0, delivered: 0, refused: 0).
-kind(name: :send_full,       fired: 0, ends: 0, delivered: 0, refused: 1).
 kind(name: :send_closed,     fired: 0, ends: 0, delivered: 0, refused: 1).
+kind(name: :send_fault,      fired: 0, ends: 0, delivered: 0, refused: 1).
+kind(name: :send_too_large,  fired: 0, ends: 0, delivered: 0, refused: 1).
+kind(name: :send_full,       fired: 0, ends: 0, delivered: 0, refused: 1).
 kind(name: :fire_append,     fired: 1, ends: 0, delivered: 0, refused: 0).
 kind(name: :fire_reuse,      fired: 1, ends: 0, delivered: 0, refused: 0).
 kind(name: :merge,           fired: 1, ends: 0, delivered: 0, refused: 0).
@@ -216,7 +224,9 @@ relation st(id: string,
 # accepts, takes in, merges into, delivers or discards; count is the firing
 # count it delivers or discards. A delivery also states the record's place
 # (entry: the stamp of the record in the ring), the units it decodes (size)
-# and the room it tests them against (room); a send or reply states its size.
+# and the room it tests them against (room). A send that is accepted or Full
+# and a reply state their size; the other refusals of a send stand for every
+# size and state 0.
 relation next(from: string, kind: kind, src: 0..2, addr: 0..3, stamp: 0..9, count: 0..9,
               entry: 0..9, size: 0..3, room: 0..2,
               e: 0..2, n: 0..9, ring: string, rsv: 0..2, by: 0..3,
@@ -291,6 +301,89 @@ units(id: s, u: k + 2 * j) if
   st(id: s, ring: r),
   k = (length(r) - length(replace(r, "P1", ""))) / 2,
   j = (length(r) - length(replace(r, "P2", ""))) / 2.
+
+# ---------------------------------------------------------------------------
+# The decision of an ordinary send: a table over what a send can meet, which
+# reads no state of the ring.
+# ---------------------------------------------------------------------------
+
+# What a send is given: a value whose encoding takes `size` units, and the
+# place of the first check that fails. The sizing walk goes through the
+# encoding unit by unit and makes a unit's checks as it reads it. Place 0 is
+# the step's descriptor, compared before the walk begins; the place after
+# the last unit is that of a sound value, of which no check fails.
+relation attempt(size: 1..3, check: 0..4).
+attempt(size: z, check: 0) if size(n: z).
+attempt(size: z, check: 0) if oversize(n: z).
+attempt(size: z, check: c + 1) if attempt(size: z, check: c), c <= z.
+
+# The limit a send is held to: "the smaller of the sender's and the
+# receiver's limits", which inside an app are one.
+relation held_to(sender: sender, limit: 1..3) lone per sender.
+held_to(sender: a, limit: min(x, w)) if
+  sender(name: a, limit: x), largest(n: w), not replaced(rule: :held_to).
+
+# How far the walk of a value reads: it "stops at the first byte beyond the
+# limit, so nothing past the limit is read or checked".
+relation walked(sender: sender, size: 1..3, units: 1..3) lone per (sender, size).
+walked(sender: a, size: z, units: min(z, l)) if
+  held_to(sender: a, limit: l), attempt(size: z), not replaced(rule: :walked).
+
+# Everything a send can meet. live is 0 for a destination that takes no
+# message whatever its ring holds: it has no live incarnation, its route is
+# revoked, or its app was not admitted. fits is 1 when its message area has
+# room.
+relation flag(b: 0..1).
+flag(b: 0).
+flag(b: 1).
+relation offered(live: 0..1, sender: sender, size: 1..3, check: 0..4, fits: 0..1).
+offered(live: y, sender: a, size: z, check: c, fits: f) if
+  flag(b: y), sender(name: a), attempt(size: z, check: c), flag(b: f).
+
+# When each outcome holds, whatever else does.
+relation holds(kind: kind, live: 0..1, sender: sender, size: 1..3, check: 0..4, fits: 0..1).
+holds(kind: :send_closed, live: 0, sender:, size:, check:, fits:) if
+  offered(live: 0, sender:, size:, check:, fits:).
+holds(kind: :send_fault, live:, sender: a, size: z, check: c, fits:) if
+  offered(live:, sender: a, size: z, check: c, fits:), walked(sender: a, size: z, units: n), c <= n.
+holds(kind: :send_too_large, live:, sender: a, size: z, check:, fits:) if
+  offered(live:, sender: a, size: z, check:, fits:), held_to(sender: a, limit: l), z > l.
+holds(kind: :send_full, live:, sender:, size:, check:, fits: 0) if
+  offered(live:, sender:, size:, check:, fits: 0).
+holds(kind: :send_ok, live:, sender:, size:, check:, fits:) if
+  offered(live:, sender:, size:, check:, fits:).
+
+# "Its outcomes come in one order. The first of these that holds decides."
+relation send_order(kind: kind, rank: 1..5) lone per kind, lone per rank.
+send_order(kind: :send_closed,    rank: 1) if not replaced(rule: :send_order).
+send_order(kind: :send_fault,     rank: 2) if not replaced(rule: :send_order).
+send_order(kind: :send_too_large, rank: 3) if not replaced(rule: :send_order).
+send_order(kind: :send_full,      rank: 4) if not replaced(rule: :send_order).
+send_order(kind: :send_ok,        rank: 5) if not replaced(rule: :send_order).
+
+relation outcome(live: 0..1, sender: sender, size: 1..3, check: 0..4, fits: 0..1, kind: kind)
+  lone per (live, sender, size, check, fits).
+outcome(live: y, sender: a, size: z, check: c, fits: f, kind: v) if
+  offered(live: y, sender: a, size: z, check: c, fits: f),
+  r = min(k) { holds(kind: u, live: y, sender: a, size: z, check: c, fits: f), send_order(kind: u, rank: k) },
+  send_order(kind: v, rank: r).
+
+# "Every attempted send pays the price of its type, whatever its outcome":
+# the price is that of the type's largest encoding, a figure of the step's
+# own descriptor, and so of the sender's image under its app's limit. The
+# type here has an encoding of every size up to that limit.
+relation charged(kind: kind, sender: sender, units: 1..3) lone per (kind, sender).
+charged(kind: v, sender: a, units: l) if
+  send_order(kind: v), sender(name: a, limit: l), not replaced(rule: :charged).
+
+# What some sender meets with a value of a size: the ring's steps are the
+# same for every sender and for every place of a failed check.
+relation send_meets(live: 0..1, size: 1..3, fits: 0..1, kind: kind).
+send_meets(live:, size:, fits:, kind:) if outcome(live:, size:, fits:, kind:).
+
+# The refusals that depend on nothing in the ring.
+relation turned_away(live: 0..1, kind: kind).
+turned_away(live: y, kind: v) if send_meets(live: y, kind: v), kind(name: v, refused: 1), v != :send_full.
 
 # ---------------------------------------------------------------------------
 # The decisions a variant may replace.
@@ -419,7 +512,8 @@ next(from: s, kind: :send_ok, src: 0, addr: 0, stamp: m, count: 1, entry: 0, siz
      v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:, ns:, ret:, disc:) if
   st(id: s, e: 0, n:, ring: r, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
      ns:, ret:, disc:),
-  arrival(n:, at: m, event: v), event(name: v, from: :peer, size: z), fits(id: s, z:, ok: 1).
+  arrival(n:, at: m, event: v), event(name: v, from: :peer, size: z), fits(id: s, z:, ok: f),
+  send_meets(live: 1, size: z, fits: f, kind: :send_ok).
 
 # "Send never waits": Full when the ring lacks space, and it has then
 # written nothing. A refused send is not an arrival.
@@ -428,15 +522,23 @@ next(from: s, kind: :send_full, src: 0, addr: 0, stamp: 0, count: 0, entry: 0, s
      ns:, ret:, disc:) if
   st(id: s, e: 0, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
      ns:, ret:, disc:),
-  fits(id: s, z:, ok: 0), not replaced(rule: :send_full).
+  fits(id: s, z:, ok: f), send_meets(live: 1, size: z, fits: f, kind: :send_full),
+  not replaced(rule: :send_full).
 
-# Closed when the destination has no live incarnation: from the detachment
-# no send reaches it.
-next(from: s, kind: :send_closed, src: 0, addr: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
+# The other refusals, which read nothing of the ring: Closed when the
+# destination has no live incarnation, from the detachment on; a fault of
+# the sender, or TooLarge, when it has one.
+next(from: s, kind: v, src: 0, addr: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
      e:, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
      ns:, ret:, disc:) if
   st(id: s, e:, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
-     ns:, ret:, disc:), e > 0.
+     ns:, ret:, disc:),
+  receiver(e:, live: y), turned_away(live: y, kind: v).
+
+relation receiver(e: 0..2, live: 0..1) lone per e.
+receiver(e: 0, live: 1).
+receiver(e: 1, live: 0).
+receiver(e: 2, live: 0).
 
 # --- the steps of one registration slot -------------------------------------
 # Each changes slot i, and may change the reservation and the serial; it
@@ -725,6 +827,19 @@ order_fault(taken: d, waiting: w) if
   step(from: s, kind: :receive, entry: d), live(id: s, entry: w), w < d.
 forbid out_of_place if order_fault(taken:, waiting:).
 
+# "Only its head is decoded or removed", and a firing "reuses the marker its
+# slot still has in the ring": no arrival takes a record out of the ring, so
+# a registration that takes over a canceled one's marker is delivered at that
+# marker's place, a monitor's ahead of a reply accepted before it fired.
+relation removed_by_arrival(kind: kind, entry: 0..15, from: string).
+removed_by_arrival(kind: v, entry: g, from: s) if
+  step(from: s, kind: v, to: t), arrives(kind: v),
+  rec(id: s, kind: x, attr: i, entry: g), not rec(id: t, kind: x, attr: i, entry: g).
+relation arrives(kind: kind).
+arrives(kind: :send_ok).
+arrives(kind: v) if kind(name: v, fired: 1).
+forbid record_removed_by_arrival if removed_by_arrival(kind:, entry:, from:).
+
 # The one departure "delays a record already in the ring by at most one
 # delivery for each registration slot whose marker is ahead of it", so a
 # Stop message is reached in its turn.
@@ -759,8 +874,9 @@ overflow(ring: r, units: u, markers: k) if
   area(n: b), q = count { reg_slot() }, u + k > b + q.
 forbid ring_overflow if overflow(ring:, units:, markers:).
 
-# "A refused step changes nothing": Full and Closed, TooLarge too, have
-# "then written nothing".
+# "A refused step changes nothing": every refusal of a send, a fault of the
+# sender included, and of Reply.send "has written nothing and left the
+# destination as it was".
 relation refusal_fault(kind: kind, from: string, to: string).
 refusal_fault(kind: v, from: f, to: t) if
   step(from: f, kind: v, to: t), kind(name: v, refused: 1), f != t.
@@ -771,6 +887,41 @@ forbid refusal_changed_state if refusal_fault(kind:, from:, to:).
 relation empty_refusal(size: 1..2, from: string).
 empty_refusal(size: z, from: s) if step(from: s, kind: :send_full, size: z), units(id: s, u: 0).
 forbid empty_area_refuses if empty_refusal(size:, from:).
+
+# "Its outcomes come in one order": judged on each outcome alone, whatever
+# order gave it. An absent receiver answers Closed and a live one never
+# does. A live one's sender faults exactly when a check fails in the part of
+# the value that both limits let the walk read. A value above either limit is
+# TooLarge, never Full and never sent, and one within both never TooLarge;
+# Full means that the area lacks room.
+relation send_wrong(kind: kind, live: 0..1, sender: sender, size: 1..3, check: 0..4).
+relation judged(kind: kind, sender: sender, size: 1..3, check: 0..4, fits: 0..1, limit: 1..3).
+judged(kind: v, sender: a, size: z, check: c, fits: f, limit: min(x, w)) if
+  outcome(live: 1, sender: a, size: z, check: c, fits: f, kind: v),
+  sender(name: a, limit: x), largest(n: w).
+send_wrong(kind: v, live: 0, sender: a, size: z, check: c) if
+  outcome(live: 0, sender: a, size: z, check: c, kind: v), v != :send_closed.
+send_wrong(kind: :send_closed, live: 1, sender: a, size: z, check: c) if
+  judged(kind: :send_closed, sender: a, size: z, check: c).
+send_wrong(kind: :send_fault, live: 1, sender: a, size: z, check: c) if
+  judged(kind: :send_fault, sender: a, size: z, check: c, limit: l), c > min(z, l).
+send_wrong(kind: v, live: 1, sender: a, size: z, check: c) if
+  judged(kind: v, sender: a, size: z, check: c, limit: l), c <= min(z, l), v != :send_fault.
+send_wrong(kind: :send_too_large, live: 1, sender: a, size: z, check: c) if
+  judged(kind: :send_too_large, sender: a, size: z, check: c, limit: l), z <= l.
+send_wrong(kind: v, live: 1, sender: a, size: z, check: c) if
+  judged(kind: v, sender: a, size: z, check: c, limit: l), z > l,
+  v != :send_too_large, v != :send_fault.
+send_wrong(kind: :send_full, live: 1, sender: a, size: z, check: c) if
+  judged(kind: :send_full, sender: a, size: z, check: c, fits: 1).
+send_wrong(kind: :send_ok, live: 1, sender: a, size: z, check: c) if
+  judged(kind: :send_ok, sender: a, size: z, check: c, fits: 0).
+forbid send_decided_wrongly if send_wrong(kind:, live:, sender:, size:, check:).
+
+# An outcome that costs less than the type's price would let a program have
+# the walk's work done for nothing.
+forbid send_unpriced if
+  outcome(kind: v, sender: a), sender(name: a, limit: l), not charged(kind: v, sender: a, units: l).
 
 # "The message is in the receiver's mailbox, once": every accepted message
 # not yet delivered or discarded is in the ring exactly once, and the ring

@@ -13,4 +13,9 @@ item(id: :monitor_can_overtake_reply, title: "spec/mailbox has no scenario of a 
     its marker, under which the reply comes first. Plan row M8.8 replays the trace with a
     client that reads the origins `Monitor` and `Reply`.
     """).
+  closed(as: :done, note: """
+    Scenario monitor_overtakes_reply of spec/mailbox. A firing that always appends beside the
+    old marker (always_append) revives that marker, so the reply does not come first under it;
+    the variant is firing_moves_marker, held by the constraint record_removed_by_arrival.
+    """).
 }

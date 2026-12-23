@@ -12,10 +12,12 @@ ruby -I tools/strata/lib spec/budget/test_budget.rb
 |---|---|
 | `policy.dl` | The members of a policy: the figures a ceiling bounds (`ceiling_figure`), the lists with their bounds (`policy_list_name`), the kinds of a binding's target (`binding_kind`), each with a code. `spec/trace` loads it too, so a load's records name the same members; the program loads it before `budget.dl`. |
 | `budget.dl` | The specification: vocabulary, fact declarations, ledger rules and constraints. |
+| `binding.dl` | The entry of a load at which each binding is decided and what it refuses there; the numbers an image gives its descriptors, and what a message step's number is compared with. Loaded after `budget.dl`, by its own tests alone: the ledger reads none of it. |
+| `variant_*.dl` | Two variants of `binding.dl`, each with one broken rule. |
 | `cases/demo_four_apps.dl` | The illustration of section 16 "RAM": four apps of two processes in 128 KiB. |
 | `cases/single_process.dl` | The one-process app with an 8 KiB heap of section 16, "Sensitivity". |
 | `cases/manifest_example.dl` | The reference manifest example, with its defaults applied, and a second app that receives its route. |
-| `test_budget.rb` | The table `BROKEN`: 59 broken configurations, each `manifest_example.dl` with one edit (more than one step where one alone would bring an unrelated finding or cannot make the point). The edit and the expected findings of a case stand side by side there and nowhere else. The file asserts the complete findings of all 62 cases; the ledger rows of the three clean ones, of a heap whose last block is partial, of a record sized at the limit and padded to words of a type that encodes in no bytes and of a route whose two sides state one form and two largest encodings, and of the halt figures with a window shorter than the period; the load order; that every constraint has a case named after its label that holds it and a case in which its finding is the only one; and that every constraint the load runs has its phase in `load_rule`. |
+| `test_budget.rb` | The table `BROKEN`: 59 broken configurations, each `manifest_example.dl` with one edit (more than one step where one alone would bring an unrelated finding or cannot make the point). The edit and the expected findings of a case stand side by side there and nowhere else. The file asserts the complete findings of all 62 cases; the ledger rows of the three clean ones, of a heap whose last block is partial, of a record sized at the limit and padded to words of a type that encodes in no bytes and of a route whose two sides state one form and two largest encodings, and of the halt figures with a window shorter than the period; the load order; that every constraint has a case named after its label that holds it and a case in which its finding is the only one; and that every constraint the load runs has its phase in `load_rule`. For `binding.dl` it asserts when each binding is decided, each refusal, a route of an app to its own service with and without a form, two images that number one type differently, each step's comparison, and the findings of both variants. |
 
 ## Fact schema
 
@@ -133,10 +135,21 @@ An entry is written inside the block of its app; the policy's rows name the app 
 | `planning_uncapped`, `planning_test` | The admitted apps without a cap; and, when there is none, the planning test's terms: the caps of the admitted apps, Q (`turn_size`, 512), a fragment of MAXSTEP - 1 for each grant of the host, and the host's fuel per period. |
 | `restart_allowance` | Per started class with a restart bound, the restarts one slot can ask for in one period: `limit` x (`period_ms` / `window_ms` + 1), integer division (Open 17). |
 | `app_restart_halts`, `halt_ledger` | Per class whose `on_fault` is `restart_app`, its slots times its allowance; per app, H, the halt traversals that can do work in one period, for an app with a cap (section 11: "For an app with a cap"): those restart halts, one escalation if a class of the app restarts, and one traversal carried from an earlier period; H x the app's slots in tranches, one slot a tranche; and the tranches of each host stop, the app's slots (section 11 "Service work"). |
-| `service`, `route_link`, `route_ledger` | The services of the build; each bound route with the type it sends and the type its receiver takes; and the type's largest encoding with the sender's and the receiver's limits, the line of the build report. |
+| `service`, `bindable`, `route_link`, `one_form`, `route_ledger` | The services of the build, and those whose mailbox type states a canonical form; the bound routes whose two types state one form; each bound route with the type it sends and the type its receiver takes; and the type's largest encoding with the sender's and the receiver's limits, the line of the build report. |
 | `restart_history` | Per class that restarts and has a restart bound, its slots times its `restart_limit`: the times its history keeps. The app line `restart_history` is the sum over the app's classes times `restart_time`, in `normal` (section 16 "RAM": "charged to the app's reservation"), so it is reserved only for an app that fits (decision 26). |
 | `heap_object_ledger` | Per process class, the largest object its heap space can hold: the space less `heap_reserve`, at most `object_header` + `max_object` (1,028). The planning report prints it. |
 | `offered` | The native imports and the imports generated for each register. |
+
+In `binding.dl`:
+
+| Relation | Rule |
+|---|---|
+| `binding_entries`, `decided_at`, `closed` | Per route bound to an app the load admits, the ranks of its two entries; and the entry at which the load decides the binding, the later of the two: the app's own for a route to a service of its own, and the sender's for a host endpoint and for a target no app has. A binding to an app that is not admitted is `closed` and decided by nothing. `admitted` is decided by capacity alone, so an optional app refused for a binding keeps its rank here. |
+| `binding_refusal` | A binding refused there, by the load rule of its outcome: `binding_target_unknown` for a target that is no service, an endpoint the manifest lacks or a mailbox without a canonical form, whoever owns the route, and `forms_differ`. `address_on_route` is `spec/codec`'s, since a form is a text here. |
+| `descriptor` | Facts: the number an app's image gives the descriptor of a type. Types with one table share one, so a number may stand for several types; that types with different tables never do is `spec/codec`'s. |
+| `message_step` | The steps that name a descriptor, with the endpoint each acts on: a send inside an app and `Reply.send` the mailbox of their destination, a send on a route the route, a receive its own mailbox. |
+| `image_endpoint`, `compared_with` | The endpoints of each image with the type its schema section states for them, and the number a step is compared with: the one the step's own image gives the endpoint. |
+| `step_runs`, `step_faults` | A step whose number is that one runs; any other faults the process that executes it. |
 
 The `placement` facts in `budget.dl` give the memory class of every line that is not a process block.
 
@@ -192,6 +205,17 @@ By constraints. Each label has a case named after it that holds it, and a case i
 | `required_route_may_close` | A required app's route is bound to an optional app, or (binding `s`) to an app a declared recovery selection that holds the sender leaves out. A report: the binding is valid and closed while its receiver is not admitted. | 10 "The catalog and the selection" |
 
 Strata has one kind of constraint and no severities. `optional_app_left_out`, `required_route_may_close` and `caps_exceed_host_fuel` are the labels that are reports; the tool that runs the specification treats every other finding as an error. `check!` raises on a report as on any finding, so the ledger of a build without the app is read from a build that does not list it.
+
+### Bindings and steps (`binding.dl`)
+
+| Constraint | Rule | Design | Broken variant |
+|---|---|---|---|
+| `load_refuses_binding` | A binding the load refuses, with the entry that is refused for it. | 10 "Catalog, load and activation", step 2 | Facts: a mailbox without a form, forms that differ, an endpoint the manifest lacks. |
+| `binding_undecided` | Every binding of an admitted app is decided at some entry or closed. | 10, the invariant on bindings | `binding_earlier_only`: an entry's bindings are decided only against the apps admitted before it, so a route of an app to its own service is decided by nothing, and one to a mailbox without a form is bound. |
+| `step_walks_another_type` | A step that runs names the descriptor of its endpoint's type in its own image. | 12 "One codec: descriptors" | `step_other_image`: a send on a route is compared with the receiving mailbox's number in the receiver's image, so a send by a `bytes` table is admitted to a `string` mailbox, with its text unchecked. |
+| `step_refused_wrongly` | A step that names it is not refused. | 12 "One codec: descriptors" | `step_other_image`: the legitimate `string` send is refused. |
+| `step_on_no_endpoint` | A step acts on an endpoint of its kind in the app that executes it. | 12 "One codec: descriptors" | Facts: a route step on a mailbox, and a step on another app's mailbox. |
+| `endpoint_unnumbered` | An endpoint a step acts on has a descriptor number in its image. | None: a check of the case | Facts. |
 
 ### The order of a load
 
@@ -324,3 +348,8 @@ The rest of F08 (loans column, host routes, canonical schema, device identity) w
 35. **The planning finding for a binding** (10 "The catalog and the selection"). A required app bound to an optional app, or to one a declared recovery selection leaves out, is valid and reported: `required_route_may_close`, beside `optional_app_left_out`. The full catalog's clean cases therefore make every app a route of a required app reaches required.
 36. **The order inside a phase** (10 "Decisions every reader needs": "Each rule has one position"). The design names the phases and leaves the order within one to this specification. Decision: `load_rule.rank`, a total order, in the order section 10's funnel reads the selection (the count, the lists, then the rules on the whole selection) and, for bindings, `address_on_route` before `forms_differ`. Still open: the order of the several bindings one entry completes (tracker `budget_load_order_rest`).
 37. **Q in the planning test** (11 "The planning test"). Q is `spec/isa`'s `turn_size`; `spec/sched` takes a quantum as a case fact. Choice: `turn_size` 512 as a design constant, copied as `MAXSTEP` is, until the specs share one source (tracker `budget_load_order_rest`).
+
+### Bindings and the descriptor of a step
+
+38. **When a binding is decided** (10 "Catalog, load and activation", step 2). Decided by the design: with the entry that completes it, a route of an app to a service of its own at that app's entry. `binding.dl` states it as a rank.
+39. **Whose number a step is compared with** (12 "One codec: descriptors"). Decided by the design: its own image's. The four steps are those the design names. It does not name the other two that encode: a registration, whose message is compared with the process's own mailbox by "Failure handling" ("the mailbox, the route or the target it acts on"), and `spawn`, whose argument is no message of any of the three. The natural reading is the descriptor of the class's argument type in the same image. `message_step` lists neither until the design does (tracker `spawn_argument_descriptor`).

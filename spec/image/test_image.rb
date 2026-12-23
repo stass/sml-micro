@@ -1095,6 +1095,53 @@ class TestImage < Minitest::Test
     end
   end
 
+  # The descriptors of an image's endpoints: what a case states, and the
+  # first refusal of it.
+  def endpoint_refusal(count, *endpoints)
+    facts = endpoints.map { |list, index, number| "  endpoint_descriptor(list: :#{list}, index: #{index}, number: #{number})." }
+    stated = ["  descriptor_count(count: #{count}).", *facts, "}"].join("\n")
+    derived(:endpoints, ["}", stated]).check!.rows(:first_endpoint_refusal).map { [_1.rule, _1.index] }
+  end
+
+  def test_endpoints_name_descriptors_of_their_image
+    assert_equal [], endpoint_refusal(0)
+    assert_equal [], endpoint_refusal(1, [:mailbox, 0, 0], [:route, 0, 0])
+    assert_equal [], endpoint_refusal(65_536, [:mailbox, 0, 65_535], [:route, 65_535, 1])
+    assert_equal [[:mailbox_descriptor_unknown, 1]], endpoint_refusal(2, [:mailbox, 0, 1], [:mailbox, 1, 2], [:mailbox, 2, 3])
+    assert_equal [[:route_descriptor_unknown, 3]], endpoint_refusal(2, [:mailbox, 0, 1], [:route, 3, 2])
+    assert_equal [[:mailbox_descriptor_unknown, 0]], endpoint_refusal(0, [:route, 0, 0], [:mailbox, 0, 0])
+  end
+
+  # Each image is held to its own count: a number that the image on the other
+  # side of a route has is unknown here.
+  def test_endpoints_of_two_images_are_apart
+    names = [:near, :far]
+    text = names.map { File.read(case_file("base")).gsub(":base", ":#{_1}") }
+    text[0] = text[0].sub("}", "  descriptor_count(count: 1).\n  endpoint_descriptor(list: :route, index: 0, number: 1).\n}")
+    text[1] = text[1].sub("}", "  descriptor_count(count: 2).\n  endpoint_descriptor(list: :mailbox, index: 0, number: 1).\n}")
+    refusals = PROGRAM.database(text: text.join("\n"), name: "two images").check!.rows(:first_endpoint_refusal)
+    assert_equal [[:near, :route_descriptor_unknown, 0]], refusals.map { [_1.image, _1.rule, _1.index] }
+  end
+
+  # A case that states its classes states one descriptor for the mailbox of
+  # each and none past them.
+  def test_every_class_has_a_mailbox_descriptor
+    findings = lambda do |*indexes|
+      facts = indexes.map { "endpoint_descriptor(image: :classes, list: :mailbox, index: #{_1}, number: 0)." }
+      text = [class_text([GOOD_CLASS, GOOD_CLASS]), "descriptor_count(image: :classes, count: 1).", *facts].join("\n")
+      PROGRAM.database(text:, name: "class descriptors").check.findings.map { summary(_1) }
+    end
+    assert_equal [], findings.(0, 1)
+    assert_equal [[:violation, :mailbox_descriptor_not_stated, { i: :classes, x: 1 }]], findings.(0)
+    assert_equal [[:violation, :mailbox_descriptor_outside_count, { i: :classes, x: 2, c: 2 }]], findings.(0, 1, 2)
+  end
+
+  def test_endpoint_without_descriptor_count
+    facts = "  endpoint_descriptor(list: :route, index: 0, number: 0)."
+    assert_equal [[:violation, :endpoint_without_descriptor_count, { i: :endpoints }]],
+                 derived_findings(:endpoints, ["}", "#{facts}\n}"])
+  end
+
   def test_class_table_rules
     assert_equal [[1, :class_table_size, :section], [2, :class_size_misaligned, :class], [3, :class_size_zero, :class],
                   [4, :class_slots_zero, :class], [5, :class_started_and_spawned, :class], [6, :class_memory_unknown, :class]],

@@ -1,0 +1,13 @@
+# Broken variant: a load decides an entry's bindings only against the apps
+# admitted before it, in either direction.
+#
+# Loaded after binding.dl. It replaces `decided_at` ("those whose two
+# endpoints have now both passed admission").
+#
+# Expected: binding_undecided alone, for a route of an app to a service of
+# its own; a mailbox without a form is then bound unrefused.
+
+replaced(rule: :decided_at).
+
+decided_at(route: r, rank: n) if binding_entries(route: r, sender: n, receiver: m), m < n.
+decided_at(route: r, rank: m) if binding_entries(route: r, sender: n, receiver: m), n < m.

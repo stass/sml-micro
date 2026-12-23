@@ -1,0 +1,19 @@
+item(id: :spawn_argument_descriptor, title: "Section 12 leaves open what a spawn's descriptor is compared with, and which fault a wrong one raises", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Found while stating what a step's descriptor is compared with (spec/budget/binding.dl,
+    `message_step`; spec/budget README, finding 39; spec/mailbox README, finding 5).
+    (1) Section 12 ("One codec: descriptors") says every step that encodes or decodes names one
+    descriptor and lists four comparisons: send inside an app, send on a route, receive and
+    `Reply.send`. `spawn` encodes an argument, and a registration encodes its message; neither is
+    listed. Proposed: a registration is compared with the process's own mailbox, a spawn with the
+    descriptor of the class's argument type in the same image, which the class's entry then names.
+    (2) "Failure handling" makes a wrong descriptor and a failed check of the sizing walk an
+    engine fault of the process, and names no row of section 4's fault table for it. `spec/isa`
+    numbers only the rows of that table, so the messaging rows have no fault to state.
+    (3) "Send never waits, and its outcomes come in one order" gives the fault's place to a check
+    of the walk alone. spec/mailbox places a wrong descriptor with it: after `Closed`, before any
+    size. The text should say so.
+    Before plan row M8.6.
+    """).
+}

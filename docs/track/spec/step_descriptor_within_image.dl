@@ -1,18 +1,22 @@
-item(id: :step_descriptor_within_image, title: "No specification states what a messaging step's descriptor is compared with", severity: :high) {
+item(id: :step_descriptor_within_image, title: "The rows of the messaging instructions compare a step's descriptor with its own image's", severity: :high) {
+  needs(on: :spawn_argument_descriptor).
   tag(name: :spec).
   tag(name: :security).
   body(text: """
-    Design 12 ("One codec: descriptors"): a descriptor's number means something only in its own image, and
-    a step is compared only with a descriptor of the same image: a send inside an app with the
-    destination mailbox's, a send on a route with the route's, a receive with its own mailbox's,
-    `Reply.send` with the target owner's mailbox's. The text before said "the other side's",
-    which across a route compares numbers of two images: a legitimate `string` send is refused,
-    and a send that names a `bytes` table with the receiver's number is admitted with its text
-    unchecked (records:reviews/2026-12-22-message-design-astra-max.md@73e421f, C2). To state:
-    spec/image, the descriptor of each route and of each class's mailbox in the quota section;
-    spec/isa, the comparison in each messaging row and its fault; spec/budget or spec/codec, a
-    case of two images with one form and two numberings that bind, and the forbidden sample of
-    a send on that route naming the receiver's number. Before plan rows M8.6 (inside an app)
-    and M8.3f (a route).
-    """).
+    Design 12 ("One codec: descriptors"): a descriptor's number means something only in its own
+    image, and a step is compared only with a descriptor of the same image. A number of the
+    other side of a route would refuse a legitimate `string` send and admit one that names a
+    `bytes` table, with its text unchecked
+    (records:reviews/2026-12-22-message-design-astra-max.md@73e421f, C2).
+    Stated: spec/budget/binding.dl, `message_step` (what each of the four steps is compared
+    with), `compared_with`, two images with one form and two numberings that bind, the forbidden
+    sample of a send that names the receiver's number, and the variant step_other_image;
+    spec/image part 9, the descriptor of each route and of each class's mailbox, a number of the
+    image's own schema section.
+    Left: (1) spec/isa has no messaging instruction. Each row that plan row M8.6 adds (inside an
+    app; M8.3f on a route) states the comparison `message_step` gives its step, and its fault,
+    before the row writes a word. (2) The two numbers' fields in the quota section, with the rest
+    of its layout (quota_section_rules_in_image_spec), and with the list of routes the rule that
+    each route has one number: spec/image checks that for the mailboxes, whose classes it counts.
+  """).
 }

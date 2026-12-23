@@ -1,0 +1,8 @@
+# A monitor delivered ahead of an accepted reply. Slot 1 stands for the
+# monitor's: its first registration fires (1) and is canceled, which leaves
+# its marker at the head. The client opens a reply target and registers
+# slot 1 again, the monitor of its server. The server replies (2) and ends,
+# and the monitor's firing (3) takes over the marker ahead of the reply's.
+script(at: 1, event: :fire1).
+script(at: 2, event: :small_reply).
+script(at: 3, event: :fire1).

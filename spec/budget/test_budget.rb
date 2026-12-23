@@ -18,6 +18,7 @@ class BudgetTest < Minitest::Test
   RULES = File.join(DIR, "budget.dl")
   POLICY = File.join(DIR, "policy.dl")
   PROGRAM = Strata.program(files: [POLICY, RULES])
+  BINDING = File.join(DIR, "binding.dl")
 
   KIB = 1024
 
@@ -441,8 +442,8 @@ class BudgetTest < Minitest::Test
   # The manifest example with the edit of one broken case.
   def broken(name) = edited(BROKEN.fetch(name).fetch(:edit), "broken_#{name}")
 
-  def edited(steps, name)
-    steps.reduce(database("manifest_example")) do |db, step|
+  def edited(steps, name, base = database("manifest_example"))
+    steps.reduce(base) do |db, step|
       case step
       in [:set, relation, key, changes]
         row = db.fetch(relation, **key)
@@ -556,6 +557,171 @@ class BudgetTest < Minitest::Test
     model = db.replace(sensor, sensor.with(required: :false)).check!
     assert_equal({ logger: 1, sensor: 2 }, model.rows(:load_order).to_h { [_1.app, _1.rank] })
     assert_equal %i[logger sensor], model.rows(:admitted).map(&:app).sort
+  end
+
+  # --- The bindings of a load, and the descriptor of a step -----------------
+
+  # A program with binding.dl, and a variant's file if one is named.
+  BINDING_PROGRAMS = Hash.new do |programs, variant|
+    files = [POLICY, RULES, BINDING, *(File.join(DIR, "variant_#{variant}.dl") unless variant == :design)]
+    programs[variant] = Strata.program(files: files)
+  end
+
+  # The manifest example with an edit, under binding.dl and a variant.
+  def bound(steps, variant: :design)
+    edited(steps, "bound", BINDING_PROGRAMS[variant].database(files: [File.join(DIR, "cases", "manifest_example.dl")]))
+  end
+
+  def bound_findings(...) = bound(...).check.findings.map { summary(_1) }
+
+  # Sensor's route bound to a service of its own, its parser.
+  OWN_SERVICE = [[:set, :binding, { route: :sensor_samples }, { target: :sensor_parser }],
+                 [:set, :route_message, { route: :sensor_samples }, { type: :parser_event }]].freeze
+  EVENT_FORM = 'canonical_form(type: :parser_event, form: "Parser.event").'
+
+  # The same service with its type as the example has it, which states no
+  # form; the route's own type states one.
+  OWN_SERVICE_WITHOUT_FORM = [[:set, :binding, { route: :sensor_samples }, { target: :sensor_parser }]].freeze
+
+  # The binding is decided when the later of the two entries is admitted.
+  def test_binding_is_decided_at_the_later_entry
+    assert_equal [[:sensor_samples, 2]], decided(bound([]))
+    receiver_first = bound([[:set, :entry, { app: :sensor }, { position: 3 }]])
+    assert_equal [[:sensor_samples, 2]], decided(receiver_first)
+    endpoint = bound([[:add, "endpoint(id: :host_log, number: 9)."],
+                      [:set, :binding, { route: :sensor_samples }, { kind: :endpoint, target: :host_log }]])
+    assert_equal [[:sensor_samples, 1]], decided(endpoint)
+  end
+
+  def decided(database) = database.check!.rows(:decided_at).map { [_1.route, _1.rank] }
+
+  # A binding to an app the load leaves out is closed, not undecided.
+  def test_binding_to_an_app_left_out_is_closed
+    steps = [*BROKEN.fetch("optional_app_left_out").fetch(:edit)]
+    assert_empty bound_findings(steps).select { |label,| %i[binding_undecided load_refuses_binding].include?(label) }
+  end
+
+  # A route of an app to its own service is decided at its own entry.
+  def test_binding_to_an_own_service_is_decided_at_its_own_entry
+    steps = [*OWN_SERVICE, [:add, EVENT_FORM]]
+    assert_equal [[:sensor_samples, 1]], decided(bound(steps))
+    assert_equal [[:binding_undecided, { r: :sensor_samples, a: :sensor }]], bound_findings(steps, variant: :binding_earlier_only)
+  end
+
+  # The same with a mailbox that states no form is refused at that entry as
+  # a binding to any such mailbox is. The build's own check stands beside
+  # the load's.
+  def test_binding_to_an_own_service_without_a_form_is_refused
+    build = [:binding_target_unknown, { r: :sensor_samples, p: :sensor_parser, t: :parser_event }]
+    assert_equal [build, [:load_refuses_binding, { r: :sensor_samples, n: 1, x: :binding_target_unknown, a: :sensor }]],
+                 bound_findings(OWN_SERVICE_WITHOUT_FORM)
+    assert_equal [build, [:binding_undecided, { r: :sensor_samples, a: :sensor }]],
+                 bound_findings(OWN_SERVICE_WITHOUT_FORM, variant: :binding_earlier_only)
+  end
+
+  # The load refuses a binding whose forms differ, and one to an endpoint
+  # the manifest lacks, by the rule of each, at the entry that decides it.
+  def test_load_refuses_a_binding_by_its_rule
+    { "route_forms_differ" => [2, :forms_differ, :logger], "binding_target_without_form" => [2, :binding_target_unknown, :logger],
+      "binding_target_unknown_endpoint" => [1, :binding_target_unknown, :sensor],
+      "binding_target_unknown" => [1, :binding_target_unknown, :sensor] }.each do |name, (rank, rule, app)|
+      broken = BROKEN.fetch(name)
+      assert_equal [*broken.fetch(:findings), [:load_refuses_binding, { r: :sensor_samples, n: rank, x: rule, a: app }]],
+                   bound_findings(broken.fetch(:edit)), name
+    end
+  end
+
+  # Two images with one form and two numberings. The route carries a string,
+  # which sensor's image numbers 1 beside a bytes numbered 0, and logger's
+  # numbers 0, so the receiver's number names another type in the sender's
+  # image, whose walk checks no text.
+  def two_numberings(steps)
+    [[:add, <<~FACTS],
+      message_type(id: :text, largest_encoding: 60).
+      canonical_form(type: :text, form: "string").
+      message_type(id: :octets, largest_encoding: 60).
+      canonical_form(type: :octets, form: "bytes").
+      descriptor(app: :sensor, type: :octets, number: 0).
+      descriptor(app: :sensor, type: :text, number: 1).
+      descriptor(app: :sensor, type: :parser_event, number: 2).
+      descriptor(app: :logger, type: :text, number: 0).
+      descriptor(app: :logger, type: :octets, number: 1).
+      #{steps}
+    FACTS
+     [:set, :route_message, { route: :sensor_samples }, { type: :text }],
+     [:set, :mailbox_message, { process: :logger_main }, { type: :text }]]
+  end
+
+  OWN_NUMBER = "step(id: :own_number, app: :sensor, kind: :send_route, on: :sensor_samples, number: 1)."
+  RECEIVERS_NUMBER = "step(id: :receivers_number, app: :sensor, kind: :send_route, on: :sensor_samples, number: 0)."
+
+  # The binding holds by the form, and each step by the number of its own
+  # image: the route's for the send, the mailbox's for the receive.
+  def test_images_that_number_one_type_differently_bind
+    model = bound(two_numberings(<<~FACTS)).check!
+      #{OWN_NUMBER}
+      step(id: :receive, app: :logger, kind: :receive, on: :logger_main, number: 0).
+      step(id: :inside, app: :sensor, kind: :send, on: :sensor_parser, number: 2).
+      step(id: :reply, app: :sensor, kind: :reply_send, on: :sensor_parser, number: 2).
+    FACTS
+    assert_equal [[:sensor_samples, 2]], model.rows(:decided_at).map { [_1.route, _1.rank] }
+    assert_equal %i[inside own_number receive reply], model.rows(:step_runs).map(&:step).sort
+    assert_empty model.rows(:step_faults).to_a
+  end
+
+  # The forbidden sample: a send on that route that names the receiver's
+  # number, equal by accident to the number of another type of its own
+  # image, faults. So does each other step that names a number its own
+  # image gives another type, or none.
+  def test_step_naming_another_descriptor_faults
+    model = bound(two_numberings(<<~FACTS)).check!
+      #{RECEIVERS_NUMBER}
+      step(id: :receive, app: :logger, kind: :receive, on: :logger_main, number: 1).
+      step(id: :inside, app: :sensor, kind: :send, on: :sensor_parser, number: 1).
+      step(id: :reply, app: :sensor, kind: :reply_send, on: :sensor_parser, number: 9).
+    FACTS
+    assert_empty model.rows(:step_runs).to_a
+    assert_equal %i[inside receive receivers_number reply], model.rows(:step_faults).map(&:step).sort
+  end
+
+  # Compared with the receiver's number, the forbidden send runs and the
+  # legitimate one is refused.
+  def test_step_compared_with_the_other_image
+    assert_equal [[:step_walks_another_type, { x: :receivers_number }]],
+                 bound_findings(two_numberings(RECEIVERS_NUMBER), variant: :step_other_image)
+    assert_equal [[:step_refused_wrongly, { x: :own_number }]],
+                 bound_findings(two_numberings(OWN_NUMBER), variant: :step_other_image)
+  end
+
+  # Two types with one table share a number, and a step may name it for
+  # either.
+  def test_types_with_one_table_share_a_descriptor
+    shared = <<~FACTS
+      message_type(id: :label, largest_encoding: 60).
+      descriptor(app: :sensor, type: :label, number: 1).
+      #{OWN_NUMBER}
+    FACTS
+    assert_equal [:own_number], bound(two_numberings(shared)).check!.rows(:step_runs).map(&:step)
+  end
+
+  def test_step_on_no_endpoint
+    step = "step(id: :lost, app: :logger, kind: :send_route, on: :logger_main, number: 0)."
+    assert_equal [[:step_on_no_endpoint, { x: :lost, e: :logger_main }]], bound_findings(two_numberings(step))
+    foreign = "step(id: :foreign, app: :sensor, kind: :send, on: :logger_main, number: 0)."
+    assert_equal [[:step_on_no_endpoint, { x: :foreign, e: :logger_main }]], bound_findings(two_numberings(foreign))
+  end
+
+  # The worker's mailbox takes a type that sensor's descriptors leave out.
+  def test_endpoint_unnumbered
+    step = "step(id: :unnumbered, app: :sensor, kind: :receive, on: :sensor_worker, number: 0)."
+    assert_equal [[:endpoint_unnumbered, { e: :sensor_worker, k: :mailbox, a: :sensor, t: :worker_job }]],
+                 bound_findings(two_numberings(step))
+  end
+
+  # Every constraint of binding.dl is held by one of the tests above.
+  def test_every_binding_constraint_has_a_case
+    assert_equal %i[binding_undecided endpoint_unnumbered load_refuses_binding step_on_no_endpoint step_refused_wrongly step_walks_another_type],
+                 File.read(BINDING).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).sort
   end
 
   # --- The RAM illustration -------------------------------------------------

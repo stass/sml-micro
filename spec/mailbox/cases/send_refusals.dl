@@ -1,0 +1,4 @@
+# The outcomes of a send: one large message (1) fills the message area. The
+# receiver is live with an empty and with a full area, then ends with the
+# full ring left behind, is cleaned up and restarts.
+script(at: 1, event: :large).

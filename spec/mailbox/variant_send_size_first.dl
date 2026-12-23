@@ -1,0 +1,15 @@
+# Broken variant: a send sizes the value before it looks at the
+# destination, so an absent receiver's limit decides its outcome.
+#
+# Loaded after mailbox.dl. It replaces `send_order` ("Closed: the
+# destination has no live incarnation ...; nothing of the value is read").
+#
+# Expected: send_decided_wrongly alone.
+
+replaced(rule: :send_order).
+
+send_order(kind: :send_fault,     rank: 1).
+send_order(kind: :send_too_large, rank: 2).
+send_order(kind: :send_closed,    rank: 3).
+send_order(kind: :send_full,      rank: 4).
+send_order(kind: :send_ok,        rank: 5).

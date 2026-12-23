@@ -53,7 +53,7 @@ class TestMailbox < Minitest::Test
 
   # The size of the exhaustive exploration: the ring's and the monitor's.
   STATES = 5946
-  STEPS = 39_754
+  STEPS = 48_022
   MSTATES = 34
   MSTEPS = 63
 
@@ -87,6 +87,18 @@ class TestMailbox < Minitest::Test
   def replies(model, state, q)
     model.rows(:step, from: state).select { _1.addr == q && _1.kind.to_s.start_with?("reply_") }
          .to_h { [_1.size, _1.kind == :reply_ok ? :accepted : _1.kind] }
+  end
+
+  # What a send of a value with sound checks returns from a state, by sender
+  # and size: the step kind of the decision for that state's receiver and
+  # room.
+  def sends(model, state, sender, check: nil)
+    live = model.fetch(:receiver, e: model.fetch(:st, id: state).e).live
+    fits = model.rows(:fits, id: state).to_h { [_1.z, _1.ok] }
+    (1..3).to_h do |size|
+      place = check || (size + 1)
+      [size, model.fetch(:outcome, live:, sender:, size:, check: place, fits: fits.fetch(size, 0)).kind]
+    end
   end
 
   # ---- The design ----------------------------------------------------------
@@ -240,6 +252,87 @@ class TestMailbox < Minitest::Test
     assert(model.rows(:step, kind: :send_ok, size: 2).any? { model.fetch(:st, id: _1.from).ring == "M11" })
   end
 
+  # The outcomes of a send, in their order, for a live receiver with an
+  # empty and with a full message area, and for an absent one that left a
+  # full ring behind. Every refusal is a step that changes nothing.
+  def test_send_outcomes_come_in_one_order
+    model = model("send_refusals")
+    full = walk(model, [:send_ok, 0]).last.to
+    ended = walk(model, [:send_ok, 0], [:detach, 0]).last.to
+    cleaned = walk(model, [:send_ok, 0], [:detach, 0], [:cleanup, 0]).last.to
+    assert_equal "P21", model.fetch(:st, id: ended).ring
+    accepted = { 1 => :send_ok, 2 => :send_ok, 3 => :send_too_large }
+    assert_equal accepted, sends(model, START, :inside)
+    # Above the limit to a full ring is TooLarge; within it, Full.
+    assert_equal({ 1 => :send_full, 2 => :send_full, 3 => :send_too_large }, sends(model, full, :inside))
+    closed = { 1 => :send_closed, 2 => :send_closed, 3 => :send_closed }
+    [ended, cleaned].each do |state|
+      assert_equal [closed] * 3, %i[inside route_below route_above].map { sends(model, state, _1) }
+      assert_equal closed, sends(model, state, :inside, check: 0)
+    end
+    refusals = model.rows(:step).select { model.fetch(:kind, name: _1.kind).refused == 1 && _1.kind.to_s.start_with?("send_") }
+    assert_equal %i[send_closed send_fault send_full send_too_large], refusals.map(&:kind).uniq.sort
+    assert(refusals.all? { _1.from == _1.to })
+  end
+
+  # A send on a route is held to the smaller of the two limits: the
+  # sender's own below the receiver's, the receiver's below the sender's.
+  def test_send_is_held_to_the_smaller_limit
+    model = model("send_refusals")
+    assert_equal({ 1 => :send_ok, 2 => :send_too_large, 3 => :send_too_large }, sends(model, START, :route_below))
+    assert_equal({ 1 => :send_ok, 2 => :send_ok, 3 => :send_too_large }, sends(model, START, :route_above))
+  end
+
+  # The place of a fault: the step's descriptor (0) ahead of any size, a
+  # failed check within the limit ahead of TooLarge, and one beyond the
+  # limit never read.
+  def test_send_faults_only_for_what_the_walk_reads
+    model = model("send_refusals")
+    assert_equal [:send_fault] * 3, sends(model, START, :inside, check: 0).values
+    oversized = ->(sender) { (0..4).map { model.fetch(:outcome, live: 1, sender:, size: 3, check: _1, fits: 0).kind } }
+    assert_equal %i[send_fault send_fault send_fault send_too_large send_too_large], oversized.(:inside)
+    assert_equal %i[send_fault send_fault send_too_large send_too_large send_too_large], oversized.(:route_below)
+  end
+
+  # Every attempt has one outcome, whatever the sender, the value, its
+  # checks, the receiver and the room, and all outcomes cost a sender the
+  # same: the largest encoding of the type under its own app's limit.
+  def test_every_send_is_decided_and_priced
+    model = model("send_refusals")
+    assert_equal model.rows(:offered).count, model.rows(:outcome).count
+    assert_equal model.rows(:sender).count * (3 + 4 + 5) * 4, model.rows(:outcome).count
+    charges = model.rows(:charged).group_by(&:sender).transform_values { |rows| rows.to_h { [_1.kind, _1.units] } }
+    kinds = model.rows(:outcome).map(&:kind).uniq
+    assert_equal({ inside: 2, route_above: 3, route_below: 1 }.transform_values { |units| kinds.to_h { [_1, units] } }, charges)
+  end
+
+  # A monitor's firing takes over a canceled registration's marker ahead of
+  # the reply its server sent before it ended. The client keeps its target
+  # and receives with a deadline already due: the reply is delivered, and no
+  # step reports a timeout while the reply is accepted.
+  OVERTAKEN = [[:register, 1], [:fire_append, 1], [:cancel, 1], [:expect, 2], [:register, 1],
+               [:reply_ok, 2], [:fire_reuse, 1], [:reserve, 0], [:receive, 1]].freeze
+
+  def test_monitor_can_overtake_an_accepted_reply
+    model = model("monitor_overtakes_reply")
+    taken = walk(model, *OVERTAKEN, [:reserve_by, 0], [:receive, 2])
+    assert_equal "M11M22", model.fetch(:st, id: taken[6].to).ring
+    assert_equal [[1, 3, 1], [2, 2, 2]],
+                 taken.select { _1.kind == :receive }.map { [_1.src, _1.stamp, _1.entry] }
+    named = taken[9].to
+    assert_empty model.rows(:step, from: named, kind: :timeout).to_a
+    accepted = model.rows(:st).select { _1.v2 == 2 && _1.k2 == 1 }.map(&:id).to_set
+    refute_empty accepted
+    assert_empty model.rows(:step, kind: :timeout).select { accepted.include?(_1.from) }
+    # With no reply accepted the same receive returns NONE and closes the
+    # target.
+    unanswered = walk(model, [:expect, 2], [:reserve_by, 0], [:timeout, 2])
+    assert_equal 0, model.fetch(:st, id: unanswered.last.to).v2
+    # Canceling the target at the monitor discards the accepted reply.
+    canceled = walk(model, *OVERTAKEN, [:cancel, 2]).last
+    assert_equal 1, canceled.count
+  end
+
   # A reply is delivered once and releases its slot; a second reply, while
   # the first is pending and after its delivery, is refused with Closed.
   def test_reply_is_delivered_once
@@ -376,6 +469,8 @@ class TestMailbox < Minitest::Test
       events_first: { "message_then_event" => [[:out_of_place, { taken: 2, waiting: 1 }]] },
       always_append: { "ring_exactly_full" => [[:ring_overflow, { ring: "M11P22M13M24", units: 2, markers: 3 }]],
                        "second_target" => [[:ring_overflow, { ring: "P11M22P13M14M25", units: 2, markers: 3 }]] },
+      # The canceled registration's marker, the ring's first record.
+      firing_moves_marker: { "monitor_overtakes_reply" => [:record_removed_by_arrival, 9, ->(b) { b[:entry] == 1 }] },
       # Full sweeps slot 2's dead marker from the head, in every owner state.
       full_sweeps: { "full_refused" => [:refusal_changed_state, 26, ->(b) { b[:from].start_with?("02-[M21P22]-") && b[:to] == b[:from].sub("[M21P22]", "[P22]") }] },
       # Every live state that holds a dead marker it can never remove.
@@ -385,6 +480,21 @@ class TestMailbox < Minitest::Test
       # Slot 2 holds an event registration, which has no serial.
       any_kind_accepts: { "reply_refusals" => [:reply_not_waiting, 22, ->(b) { b[:from].include?("-102000-") }] },
       target_checked_first: { "reply_refusals" => [1, 2].map { [:reply_refused_wrongly, { kind: :reply_closed, addr: _1, size: 3 }] } },
+      # A value above the limit is Full, to a live receiver without room.
+      send_space_first: { "send_refusals" => [:send_decided_wrongly, 9, ->(b) { b[:kind] == :send_full && b[:live] == 1 }] },
+      # An absent receiver's sender faults or gets TooLarge.
+      send_size_first: { "send_refusals" => [:send_decided_wrongly, 31, ->(b) { b[:live].zero? }] },
+      send_receiver_limit: {
+        "send_refusals" => [[:send_fault, 2, 2], [:send_fault, 3, 2], [:send_full, 2, 3], [:send_ok, 2, 3]].map do |kind, size, check|
+          [:send_decided_wrongly, { kind:, live: 1, sender: :route_below, size:, check: }]
+        end
+      },
+      send_walks_whole: {
+        "send_refusals" => [[:inside, 3, 3], [:route_above, 3, 3], [:route_below, 2, 2], [:route_below, 3, 2], [:route_below, 3, 3]].map do |sender, size, check|
+          [:send_decided_wrongly, { kind: :send_fault, live: 1, sender:, size:, check: }]
+        end
+      },
+      refusals_free: { "send_refusals" => %i[send_closed send_fault send_full send_too_large].product([[:inside, 2], [:route_above, 3], [:route_below, 1]]).map { |v, (a, l)| [:send_unpriced, { v:, a:, l: }] } },
       reply_charged_to_area: { "reply_into_full_ring" => [1, 2].map { [:reply_refused_wrongly, { kind: :reply_full, addr: 1, size: _1 }] } },
       serial_wraps: { "kept_address" => [:reply_not_waiting, 16, waiting] },
       serial_per_incarnation: { "kept_address" => [:reply_not_waiting, 14, waiting] },
@@ -418,7 +528,7 @@ class TestMailbox < Minitest::Test
   # A constraint that has never fired proves nothing.
   def test_every_constraint_fires_on_some_variant
     labels = [SPEC, MONITOR].flat_map { File.read(_1).scan(/^forbid (\w+)/).flatten }.map(&:to_sym)
-    assert_equal 16, labels.size
+    assert_equal 19, labels.size
     fired = expected_findings.values.flat_map(&:values).flat_map { _1.first.is_a?(Symbol) ? [_1.first] : _1.map(&:first) }
     assert_equal labels.sort, fired.uniq.sort
   end

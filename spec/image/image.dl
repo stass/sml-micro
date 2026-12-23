@@ -1028,7 +1028,7 @@ rule_part(name: :constants,       phase: :body,   rank: 6).  # constant_rule, th
 rule_part(name: :functions,       phase: :body,   rank: 7).  # spec/isa's reasons, function by function
 rule_part(name: :root_maps,       phase: :body,   rank: 8).  # root_map_rule
 rule_part(name: :classes,         phase: :body,   rank: 9).  # spec/isa's class_rule, class by class
-rule_part(name: :derived_figures, phase: :body,   rank: 10). # the quota rules on figures the schemas derive
+rule_part(name: :derived_figures, phase: :body,   rank: 10). # endpoint_rule, then the quota rules on figures the schemas derive
 
 # The schemas derive figures, such as the size of a message type's largest
 # record, that the quota rules of a later part read. A rule never reads a
@@ -1181,3 +1181,55 @@ first_class_table_refusal_at(image: i, index: x) if
   x = min(y) { class_table_breach_at(image: i, rule: n, index: y) }.
 relation classes_admitted(image: image).
 classes_admitted(image: i) if class_count(image: i), not class_table_breach(image: i).
+
+# ---------------------------------------------------------------------------
+# Part 9: the descriptors of an image's endpoints. The schema section numbers
+# the image's message descriptors from zero. The quota section names one for
+# each route the image sends on, by the route's index, and one for the
+# mailbox of each process class, by the class's. A number means something
+# only in its own image: these are the numbers the engine compares with the
+# one a message step names (spec/budget, `compared_with`), and no field
+# states a number of the image on the other side of a route.
+# ---------------------------------------------------------------------------
+
+# The two lists, each with the rule that holds its numbers.
+relation endpoint_list(name: symbol, rule: endpoint_rule) lone per name, lone per rule.
+endpoint_list(name: :mailbox, rule: :mailbox_descriptor_unknown).
+endpoint_list(name: :route,   rule: :route_descriptor_unknown).
+
+# The rules on the lists, tried in the order of `rank` once the schemas have
+# passed, since the count of descriptors is theirs (`rule_part`,
+# derived_figures). Without them a step could be compared with a number that
+# no descriptor of the image has.
+relation endpoint_rule(name: symbol, rank: 1..2, place: place) lone per name, lone per rank.
+endpoint_rule(name: :mailbox_descriptor_unknown, rank: 1, place: :class).
+endpoint_rule(name: :route_descriptor_unknown,   rank: 2, place: :section).
+
+# What a case states: the count of an image's descriptors, and the number
+# each endpoint's entry holds.
+relation descriptor_count(image: image, count: 0..65536) lone per image.
+relation endpoint_descriptor(image: image, list: endpoint_list, index: 0..65535, number: 0..65535)
+  lone per (image, list, index).
+
+# Every class of a case that states its classes has a mailbox entry, and no
+# entry is past them: a mailbox without a number would leave a step nothing
+# to be compared with.
+forbid mailbox_descriptor_not_stated if
+  descriptor_count(image: i), class_entry(image: i, index: x),
+  not endpoint_descriptor(image: i, list: :mailbox, index: x).
+forbid mailbox_descriptor_outside_count if
+  endpoint_descriptor(image: i, list: :mailbox, index: x), class_count(image: i, count: c), x >= c.
+
+relation endpoint_breach_at(image: image, rule: endpoint_rule, index: integer).
+endpoint_breach_at(image: i, rule: r, index: x) if
+  endpoint_descriptor(image: i, list: l, index: x, number: d), endpoint_list(name: l, rule: r),
+  descriptor_count(image: i, count: c), d >= c.
+forbid endpoint_without_descriptor_count if
+  endpoint_descriptor(image: i), not descriptor_count(image: i).
+
+# The first refusal, at the least index that breaks the rule.
+relation first_endpoint_refusal(image: image, rule: endpoint_rule, index: integer) lone per image.
+first_endpoint_refusal(image: i, rule: n, index: x) if
+  image(id: i), r = min(k) { endpoint_breach_at(image: i, rule: m), endpoint_rule(name: m, rank: k) },
+  endpoint_rule(name: n, rank: r),
+  x = min(y) { endpoint_breach_at(image: i, rule: n, index: y) }.

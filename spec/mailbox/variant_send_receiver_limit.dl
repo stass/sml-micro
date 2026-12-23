@@ -1,0 +1,11 @@
+# Broken variant: a send is held to the receiver's limit alone, so on a
+# route a value above the sender's own limit is sent.
+#
+# Loaded after mailbox.dl. It replaces `held_to` ("the smaller of the
+# sender's and the receiver's limits").
+#
+# Expected: send_decided_wrongly alone.
+
+replaced(rule: :held_to).
+
+held_to(sender: a, limit: w) if sender(name: a), largest(n: w).

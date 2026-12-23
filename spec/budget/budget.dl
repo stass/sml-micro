@@ -1072,20 +1072,29 @@ route_ledger(route: r, sender_largest: n, receiver_largest: k,
 # catalog built for another board, not an absent app, so it is refused, not
 # closed. A mailbox without a form was not made for another app's messages,
 # and nothing could tell whether the sender's records are its own type's.
+relation bindable(process: process).
+bindable(process: p) if
+  service(process: p), mailbox_message(process: p, type: t), canonical_form(type: t).
+
 forbid binding_target_unknown if
   binding(route: r, kind: :app, target: p), not service(process: p).
 forbid binding_target_unknown if
   binding(route: r, kind: :app, target: p), service(process: p),
-  mailbox_message(process: p, type: t), not canonical_form(type: t).
+  mailbox_message(process: p, type: t), not bindable(process: p).
 forbid binding_target_unknown if
   binding(route: r, kind: :endpoint, target: e), not endpoint(id: e).
 
 # Binding succeeds only when both sides' canonical forms are equal. The two
 # types' figures are not compared. Checked at build for every binding to an
 # app, admitted or not.
+relation one_form(route: route).
+one_form(route: r) if
+  route_link(route: r, sent: s, accepted: t),
+  canonical_form(type: s, form: f), canonical_form(type: t, form: f).
+
 forbid route_forms_differ if
   route_link(route: r, sent: s, accepted: t),
-  canonical_form(type: s, form: f), canonical_form(type: t, form: g), f != g.
+  canonical_form(type: s, form: f), canonical_form(type: t, form: g), not one_form(route: r).
 
 # A report: a required app's route to an app the load may not admit, an
 # optional app, or one that a declared recovery selection leaves out. The

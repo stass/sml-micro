@@ -21,4 +21,10 @@ item(id: :ordinary_send_refusal_order, title: "spec/mailbox has no table of an o
     (5) that every attempted send pays the price of its type, whatever its outcome.
     The README's rule table names the design passage.
     """).
+  closed(as: :done, note: """
+    spec/mailbox states the outcome of an ordinary send as one table, `outcome`, with the order
+    in `send_order`, over the receiver, the sender's limit, the size, the first failed check and
+    the room. The four cases are in the scenario send_refusals; variants send_space_first,
+    send_size_first, send_receiver_limit, send_walks_whole and refusals_free.
+    """).
 }

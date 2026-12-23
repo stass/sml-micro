@@ -1,0 +1,17 @@
+# Broken variant: a firing always appends its marker, taking the one a
+# canceled registration of its slot left out of the ring.
+#
+# Loaded after mailbox.dl. It replaces `placed` ("reuses the marker its slot
+# still has in the ring").
+#
+# Expected: record_removed_by_arrival alone. A monitor's firing is then
+# delivered after a reply that its server sent before it ended.
+
+replaced(rule: :placed).
+
+placed(id: s, slot: i, at: m, kind: :fire_append,
+       ring: cat(replace(r, cat("M", hex(i, 1), hex(g, 1)), ""), "M", hex(i, 1), hex(m, 1))) if
+  st(id: s, n: k, ring: r), m = k + 1, num(i: m), rec(id: s, kind: "M", attr: i, entry: g), num(i: g),
+  reg_slot(id: i).
+placed(id: s, slot: i, at: m, kind: :fire_append, ring: cat(r, "M", hex(i, 1), hex(m, 1))) if
+  st(id: s, n: k, ring: r), m = k + 1, num(i: m), marker(id: s, slot: i, present: 0).

@@ -1,0 +1,17 @@
+# Broken variant: a send on a route is compared with the number that the
+# receiver's image gives the receiving mailbox.
+#
+# Loaded after binding.dl. It replaces `compared_with` ("the engine compares
+# it only with one of the same image").
+#
+# Expected: step_walks_another_type for a step that names the receiver's
+# number, and step_refused_wrongly for one that names its own.
+
+replaced(rule: :compared_with).
+
+compared_with(step: x, number: d) if
+  step_endpoint(step: x, on: e, kind: :mailbox), image_endpoint(id: e, kind: :mailbox, app: a, type: t),
+  descriptor(app: a, type: t, number: d).
+compared_with(step: x, number: d) if
+  step_endpoint(step: x, on: r, kind: :route),
+  route_link(route: r, receiver: b, accepted: t), descriptor(app: b, type: t, number: d).

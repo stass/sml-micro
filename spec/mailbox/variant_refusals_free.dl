@@ -1,0 +1,10 @@
+# Broken variant: only a send that succeeds is charged.
+#
+# Loaded after mailbox.dl. It replaces `charged` ("every attempted send pays
+# the price of its type, whatever its outcome").
+#
+# Expected: send_unpriced alone.
+
+replaced(rule: :charged).
+
+charged(kind: :send_ok, sender: a, units: l) if sender(name: a, limit: l).

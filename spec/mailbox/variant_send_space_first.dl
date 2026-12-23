@@ -1,0 +1,16 @@
+# Broken variant: a send tests the ring's space before the size of the
+# value, so a message that can never fit is reported as Full.
+#
+# Loaded after mailbox.dl. It replaces `send_order` ("TooLarge ... Full: the
+# receiver's ring lacks space at that moment, the one refusal worth
+# retrying").
+#
+# Expected: send_decided_wrongly alone.
+
+replaced(rule: :send_order).
+
+send_order(kind: :send_closed,    rank: 1).
+send_order(kind: :send_fault,     rank: 2).
+send_order(kind: :send_full,      rank: 3).
+send_order(kind: :send_too_large, rank: 4).
+send_order(kind: :send_ok,        rank: 5).

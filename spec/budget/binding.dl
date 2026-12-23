@@ -1,0 +1,142 @@
+# SMLMicro budget: the bindings a load decides, entry by entry, and what the
+# descriptor that a message step names is compared with. Loaded after
+# budget.dl, over the same facts.
+#
+# A binding compares two images once, by canonical form. After it a step
+# compares numbers, and only numbers of its own image: an image numbers its
+# descriptors for itself, so one number means two types in two images, and
+# one type has two numbers.
+
+# Empty in the specification. A variant_*.dl file names here each rule that
+# it replaces, so that its broken rule stands in place of this file's.
+relation replaced(rule: symbol).
+
+# ---------------------------------------------------------------------------
+# When a binding is decided.
+# ---------------------------------------------------------------------------
+
+# A route's binding between two entries that the load admits, by their
+# ranks in the load order. `admitted` is budget.dl's, decided by capacity: an
+# optional app refused for a binding keeps its rank here, and
+# load_refuses_binding reports it.
+relation binding_entries(route: route, sender: integer, receiver: integer) lone per route.
+binding_entries(route: r, sender: n, receiver: m) if
+  binding(route: r, kind: :app, target: p), route(id: r, app: a), process(id: p, app: b),
+  admitted(app: a, rank: n), admitted(app: b, rank: m).
+
+# The entry at which the load decides a binding: the one with which both
+# endpoints have passed admission. It is the later of the two, the app's own
+# for a route to a service of its own, and the sender's for a host endpoint
+# and for a target that no app of the selection has.
+relation decided_at(route: route, rank: integer) lone per route.
+decided_at(route: r, rank: max(n, m)) if
+  binding_entries(route: r, sender: n, receiver: m), not replaced(rule: :decided_at).
+decided_at(route: r, rank: n) if
+  binding(route: r, kind: :endpoint), route(id: r, app: a), admitted(app: a, rank: n).
+decided_at(route: r, rank: n) if
+  binding(route: r, kind: :app, target: p), not process(id: p), route(id: r, app: a), admitted(app: a, rank: n).
+
+# A binding to an app that is not admitted is closed: every send on it is
+# Closed, and nothing decides it.
+relation closed(route: route).
+closed(route: r) if
+  binding(route: r, kind: :app, target: p), process(id: p, app: b), not admitted(app: b).
+
+# A binding the load refuses there, with the rule: the entry being loaded is
+# the one refused. A mailbox without a canonical form is no target, whoever
+# owns the route.
+relation binding_refusal(route: route, rank: integer, rule: load_rule) lone per route.
+binding_refusal(route: r, rank: n, rule: :binding_target_unknown) if
+  decided_at(route: r, rank: n), binding(route: r, kind: :app, target: p), not bindable(process: p).
+binding_refusal(route: r, rank: n, rule: :binding_target_unknown) if
+  decided_at(route: r, rank: n), binding(route: r, kind: :endpoint, target: e), not endpoint(id: e).
+binding_refusal(route: r, rank: n, rule: :forms_differ) if
+  decided_at(route: r, rank: n), binding(route: r, kind: :app, target: p), bindable(process: p),
+  not one_form(route: r).
+
+forbid load_refuses_binding if
+  binding_refusal(route: r, rank: n, rule: x), load_order(app: a, rank: n).
+
+# Every binding of an admitted app is decided at some entry or closed: any
+# other would be used with nothing having compared its forms.
+forbid binding_undecided if
+  route(id: r, app: a), admitted(app: a), not decided_at(route: r), not closed(route: r).
+
+# ---------------------------------------------------------------------------
+# What a step's descriptor is compared with.
+# ---------------------------------------------------------------------------
+
+# The number an image gives the descriptor of one of its types. Types whose
+# tables are equal share a number, so a number may stand for several.
+relation descriptor(app: app, type: message_type, number: 0..65535) lone per (app, type).
+
+# The steps that name a descriptor and act on an endpoint, with the endpoint
+# whose descriptor the engine compares the step's with: the destination's
+# mailbox for a send inside an app, the route for a send on one, the
+# process's own mailbox for a receive, and the mailbox of the target's owner
+# for Reply.send.
+relation endpoint_kind(name: symbol).
+endpoint_kind(name: :mailbox).
+endpoint_kind(name: :route).
+relation message_step(name: symbol, endpoint: endpoint_kind) lone per name.
+message_step(name: :send,       endpoint: :mailbox).
+message_step(name: :send_route, endpoint: :route).
+message_step(name: :receive,    endpoint: :mailbox).
+message_step(name: :reply_send, endpoint: :mailbox).
+
+# The endpoints of an image, with the type its own schema section states for
+# each. A mailbox and a route are each their app's, and only a route is
+# acted on from outside the receiver's app, so a step's image is always the
+# endpoint's.
+relation image_endpoint(id: symbol, kind: endpoint_kind, app: app, type: message_type) lone per (id, kind).
+image_endpoint(id: p, kind: :mailbox, app: a, type: t) if
+  process(id: p, app: a), mailbox_message(process: p, type: t).
+image_endpoint(id: r, kind: :route, app: a, type: t) if
+  route(id: r, app: a), route_message(route: r, type: t).
+
+# Steps, as test material: the app whose code executes a step, the endpoint
+# it acts on, and the number of the descriptor it names.
+relation step(id: symbol, app: app, kind: message_step, on: symbol, number: 0..65535) lone per id.
+relation step_endpoint(step: step, on: symbol, kind: endpoint_kind, app: app, number: integer) lone per step.
+step_endpoint(step: x, on: e, kind: k, app: a, number: d) if
+  step(id: x, app: a, kind: s, on: e, number: d), message_step(name: s, endpoint: k),
+  image_endpoint(id: e, kind: k, app: a).
+# No step acts on an endpoint of another app: a pid or a reply address means
+# something only in its own app, and a route is its sender's.
+forbid step_on_no_endpoint if step(id: x, on: e), not step_endpoint(step: x).
+
+# The number a step is compared with: the one its own image gives the
+# endpoint. The other image's number is no part of it.
+relation compared_with(step: step, number: integer) lone per step.
+compared_with(step: x, number: d) if
+  step_endpoint(step: x, on: e, kind: k), image_endpoint(id: e, kind: k, app: a, type: t),
+  descriptor(app: a, type: t, number: d), not replaced(rule: :compared_with).
+
+# An endpoint whose type its image gives no number would fault every step.
+forbid endpoint_unnumbered if
+  step_endpoint(on: e, kind: k, app: a), image_endpoint(id: e, kind: k, type: t), not descriptor(app: a, type: t).
+
+# A step runs when the two numbers are equal; any other is a fault of the
+# process that executes it, before it writes a word.
+relation step_runs(step: step).
+step_runs(step: x) if step_endpoint(step: x, number: d), compared_with(step: x, number: d).
+relation step_faults(step: step).
+step_faults(step: x) if step_endpoint(step: x), not step_runs(step: x).
+
+# The types a step's number stands for in its own image, by which it walks
+# the value.
+relation walks(step: step, type: message_type).
+walks(step: x, type: t) if
+  step_endpoint(step: x, app: a, number: d), descriptor(app: a, type: t, number: d).
+
+# A step that runs walks the value by the type of its endpoint. Under any
+# other a send writes a record whose bytes another type's checks passed,
+# such as a text that no check read.
+relation walks_own_type(step: step).
+walks_own_type(step: x) if
+  walks(step: x, type: t), step_endpoint(step: x, on: e, kind: k), image_endpoint(id: e, kind: k, type: t).
+forbid step_walks_another_type if step_runs(step: x), not walks_own_type(step: x).
+
+# A step that names its endpoint's type is never refused, whatever number the
+# image on the other side gives that type.
+forbid step_refused_wrongly if step_faults(step: x), walks_own_type(step: x).
