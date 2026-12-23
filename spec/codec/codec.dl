@@ -239,12 +239,14 @@ named(kind: :constructor).
 relation node(id: symbol, kind: node_kind, name: string) lone per id.
 
 # A child, with the label of a record field that is a name ("" for a
-# numeric label and for a child of anything else).
-relation child(parent: node, ord: integer, node: node, label: string)
+# numeric label and for a child of anything else). No position is negative:
+# two forms are compared position by position from the first, and a child
+# before it would be compared with nothing.
+relation child(parent: node, ord: 0..4095, node: node, label: string)
   lone per (parent, ord), lone per node.
 
 # The numeric label of a record field, such as `2` in `{1 = x, 2 = y}`.
-relation number_label(parent: node, ord: integer, value: integer) lone per (parent, ord).
+relation number_label(parent: node, ord: 0..4095, value: integer) lone per (parent, ord).
 
 # A form: the version of the wire encoding and the root of its tree. It has
 # no name beside the tree's: a protocol that wants one wraps its message in

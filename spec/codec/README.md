@@ -28,7 +28,7 @@ Form rules (design 12, "Sendable types" and "One codec"; retired G6 note, "The s
 |---|---|---|
 | `form_too_large` | Design 12, "Sendable types": at most 4,096 nodes and 32 levels | A verifier stack that grows with the image |
 | `children_count_differs` | The form's grammar: a tuple has at least two components, a record and a datatype at least one child, a constructor at most one payload, a vector one element, a leaf none | A reader that expects a child that is not there |
-| `child_gap` | Children numbered from zero | A reader that stops at the gap |
+| `child_gap`, the range of `ord` | Children numbered from zero, none below it | A reader that stops at the gap; a child that the comparison of two forms pairs with nothing |
 | `leaf_type_unknown` | A leaf names a leaf type of the wire table | A leaf no codec can size |
 | `vector_as_leaf` | A vector is a node with its element | A `u8 vector` and a `u16 vector` with one form |
 | `constructor_misplaced` | A datatype holds constructors only, and a constructor sits only in a datatype | A constructor read as a type, a type as a constructor |

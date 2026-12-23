@@ -169,6 +169,18 @@ class TestCodec < Minitest::Test
     assert_findings [%i[child_gap fo]], derived("forms", ["child(parent: :fo, ord: 1,", "child(parent: :fo, ord: 2,"])
   end
 
+  # The comparison of two forms pairs children by position, so an element or
+  # a payload before the first would be compared with nothing, and a route of
+  # another type would bind. A numeric label is refused there as its field is.
+  def test_position_before_the_first
+    ["child(parent: :ra_vec, ord: 0, node: :ra_u16", "child(parent: :rc_data, ord: 0, node: :rc_bytes",
+     "number_label(parent: :na, ord: 0"].each do |row|
+      findings = derived("forms", [row, row.sub("ord: 0", "ord: -1")]).check.findings.map(&:to_s)
+      assert_equal 1, findings.length, row
+      assert_match(/ord: -1.*ord does not fit its type\z/, findings.first)
+    end
+  end
+
   def test_leaf_type_unknown
     assert_findings [%i[leaf_type_unknown tu]], derived("forms", ['name: "u32"', 'name: "u24"'])
     assert_findings [%i[leaf_type_unknown tu]], derived("forms", ['name: "u32"', 'name: "u 32"'])

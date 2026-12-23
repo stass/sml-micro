@@ -1,5 +1,4 @@
 item(id: :step_descriptor_within_image, title: "The rows of the messaging instructions compare a step's descriptor with its own image's", severity: :high) {
-  needs(on: :spawn_argument_descriptor).
   tag(name: :spec).
   tag(name: :security).
   body(text: """
@@ -8,14 +7,21 @@ item(id: :step_descriptor_within_image, title: "The rows of the messaging instru
     other side of a route would refuse a legitimate `string` send and admit one that names a
     `bytes` table, with its text unchecked
     (records:reviews/2026-12-22-message-design-astra-max.md@73e421f, C2).
-    Stated: spec/budget/binding.dl, `message_step` (what each of the four steps is compared
-    with), `compared_with`, two images with one form and two numberings that bind, the forbidden
+    Stated: spec/budget/binding.dl, `message_step` (what each step that encodes or
+    decodes is compared with, by what it addresses: `spawn` the argument of its class, a
+    registration its own mailbox), `compared_with`, two images with one form and two numberings that bind, the forbidden
     sample of a send that names the receiver's number, and the variant step_other_image;
     spec/image part 9, the descriptor of each route and of each class's mailbox, a number of the
     image's own schema section.
-    Left: (1) spec/isa has no messaging instruction. Each row that plan row M8.6 adds (inside an
-    app; M8.3f on a route) states the comparison `message_step` gives its step, and its fault,
-    before the row writes a word. (2) The two numbers' fields in the quota section, with the rest
+    Left: (1) spec/isa has no messaging instruction. Each row that a plan row adds (M8.6 inside an
+    app, M8.7 a registration, M8.8 `spawn`, M8.3f on a route) states the comparison
+    `message_step` gives its step, and the fault BadMessage, before the row writes a word; the
+    first of them adds the fault, number 11, to `fault`, which lags section 4's table until then.
+    An omitted comparison is a `bytes` argument decoded as `string`, its text unchecked.
+    (2) spec/image part 9 names no descriptor for the argument of a spawned class: a third
+    `endpoint_list` member, with its rule and forbidden sample, before M8.8. (3) spec/mailbox has a fault among
+    the outcomes of `send` and none among those of `Reply.send`, whose fault precedes TooLarge
+    and Closed: before M8.7. (4) The numbers' fields in the quota section, with the rest
     of its layout (quota_section_rules_in_image_spec), and with the list of routes the rule that
     each route has one number: spec/image checks that for the mailboxes, whose classes it counts.
   """).

@@ -105,6 +105,7 @@ Everything else is a **fault**. A fault cannot be caught by SMLMicro code. It st
 | `LoanExpired` | A loaned buffer was held past its host deadline |
 | `Quota` | A fixed table (timers, pending requests), or the count of a process's scope openings (section 6), is exhausted by an operation with no error result |
 | `Unreachable` | The program applied `General.unreachable`: it reached a branch that its author holds impossible (below). The compiler also gives it to a call that can never run, through a function value over the limits of a call (section 8) |
+| `BadMessage` | Only in an image that no compiler produced: a step that encodes or decodes names another descriptor than that of what it addresses, or a value to encode fails a check, such as a `string` that is not UTF-8 (section 12) |
 
 The `fault` relation of `spec/isa` numbers the faults of this table, in its order, with the number that names each in an image; the runtime and the compiler read the faults from the tables generated from that relation, and a fault added here is added there.
 

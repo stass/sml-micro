@@ -16,4 +16,12 @@ item(id: :spawn_argument_descriptor, title: "Section 12 leaves open what a spawn
     size. The text should say so.
     Before plan row M8.6.
     """).
+  closed(as: :done, note: """
+    Section 12 states one rule, by what a step addresses: a spawn is held to the argument of its
+    class, a registration to its own process's mailbox (N1 of
+    records:reviews/2026-12-22-message-design-round2-opus-max.md@4d38e32). The fault is
+    BadMessage, a row of section 4; for `send` it stands after Closed and before TooLarge, for
+    `spawn` and `Reply.send` before every refusal, a wrong descriptor ahead of the walk's checks. spec/budget's message_step holds both steps. The rows of spec/isa
+    are step_descriptor_within_image's.
+    """).
 }

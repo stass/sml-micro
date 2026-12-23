@@ -70,29 +70,34 @@ forbid binding_undecided if
 # tables are equal share a number, so a number may stand for several.
 relation descriptor(app: app, type: message_type, number: 0..65535) lone per (app, type).
 
-# The steps that name a descriptor and act on an endpoint, with the endpoint
-# whose descriptor the engine compares the step's with: the destination's
-# mailbox for a send inside an app, the route for a send on one, the
-# process's own mailbox for a receive, and the mailbox of the target's owner
-# for Reply.send.
+# What a step that names a descriptor addresses, and whose descriptor the
+# engine compares the step's with: a mailbox, a route, or the argument of a
+# class. The mailbox is the destination's for a send, the target owner's for
+# Reply.send and the process's own for a receive and for a registration. A
+# spawned process's first decode and a host's post name no descriptor: the
+# engine takes the endpoint's.
 relation endpoint_kind(name: symbol).
 endpoint_kind(name: :mailbox).
 endpoint_kind(name: :route).
+endpoint_kind(name: :argument).
 relation message_step(name: symbol, endpoint: endpoint_kind) lone per name.
 message_step(name: :send,       endpoint: :mailbox).
 message_step(name: :send_route, endpoint: :route).
 message_step(name: :receive,    endpoint: :mailbox).
 message_step(name: :reply_send, endpoint: :mailbox).
+message_step(name: :register,   endpoint: :mailbox).
+message_step(name: :spawn,      endpoint: :argument).
 
 # The endpoints of an image, with the type its own schema section states for
-# each. A mailbox and a route are each their app's, and only a route is
-# acted on from outside the receiver's app, so a step's image is always the
-# endpoint's.
+# each. Each is its app's, and only a route is acted on from outside the
+# receiver's app, so a step's image is always the endpoint's.
 relation image_endpoint(id: symbol, kind: endpoint_kind, app: app, type: message_type) lone per (id, kind).
 image_endpoint(id: p, kind: :mailbox, app: a, type: t) if
   process(id: p, app: a), mailbox_message(process: p, type: t).
 image_endpoint(id: r, kind: :route, app: a, type: t) if
   route(id: r, app: a), route_message(route: r, type: t).
+image_endpoint(id: p, kind: :argument, app: a, type: t) if
+  process(id: p, app: a), spawn_argument(process: p, type: t).
 
 # Steps, as test material: the app whose code executes a step, the endpoint
 # it acts on, and the number of the descriptor it names.

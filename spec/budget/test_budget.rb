@@ -684,6 +684,22 @@ class BudgetTest < Minitest::Test
     assert_equal %i[inside receive receivers_number reply], model.rows(:step_faults).map(&:step).sort
   end
 
+  # The worker's image numbers its mailbox's type 3 and its argument's 4. A
+  # spawn is held to the argument and a registration to the mailbox: each
+  # runs under its own number and faults under the other's.
+  def test_spawn_and_registration_are_held_to_what_they_address
+    model = bound(two_numberings(<<~FACTS)).check!
+      descriptor(app: :sensor, type: :worker_job, number: 3).
+      descriptor(app: :sensor, type: :worker_order, number: 4).
+      step(id: :spawn, app: :sensor, kind: :spawn, on: :sensor_worker, number: 4).
+      step(id: :register, app: :sensor, kind: :register, on: :sensor_worker, number: 3).
+      step(id: :spawn_wrong, app: :sensor, kind: :spawn, on: :sensor_worker, number: 3).
+      step(id: :register_wrong, app: :sensor, kind: :register, on: :sensor_worker, number: 4).
+    FACTS
+    assert_equal %i[register spawn], model.rows(:step_runs).map(&:step).sort
+    assert_equal %i[register_wrong spawn_wrong], model.rows(:step_faults).map(&:step).sort
+  end
+
   # Compared with the receiver's number, the forbidden send runs and the
   # legitimate one is refused.
   def test_step_compared_with_the_other_image

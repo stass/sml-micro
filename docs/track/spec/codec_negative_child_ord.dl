@@ -10,4 +10,10 @@ item(id: :codec_negative_child_ord, title: "spec/codec admits a record child at 
     that breaks only it. Found by the review of the codec design findings and the label order
     (42f05ef0, fdb0f6f1).
     """).
+  closed(as: :done, note: """
+    `ord` of a child and of a number_label is the closed range 0..4095. Before it a route of
+    `u16 vector` bound to a mailbox of `u32 vector`, and `A of bytes` to `A of string`, with one
+    child at -1 (N2 of records:reviews/2026-12-22-message-design-round2-opus-max.md@4d38e32).
+    Samples: test_position_before_the_first.
+    """).
 }
