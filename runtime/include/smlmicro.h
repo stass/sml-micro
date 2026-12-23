@@ -294,7 +294,7 @@ smlm_err	smlm_verify(const void *image, size_t bytes, void *scratch,
  * and its object memory in the sizes the class states, and what does not fit
  * the NORMAL share is SMLM_ERR_MEMORY.  This build takes one image and no
  * policy: policy is null, and an image that needs a part this build does not
- * load, such as message schemas, is SMLM_ERR_UNSUPPORTED, as is a load after
+ * load is SMLM_ERR_UNSUPPORTED, as is a load after
  * smlm_start(); it gives an app no identity, so *out is not written.
  */
 smlm_err	smlm_load(smlm_engine_t *e, const smlm_image_t *image,

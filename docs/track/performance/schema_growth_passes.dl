@@ -1,0 +1,11 @@
+item(id: :schema_growth_passes, title: "Admission passes over a codec table once for each growth of its counted objects", severity: :low) {
+  body(text: """
+    runtime/src/schemas.c derives a table's figures in one pass and one more for each distinct
+    growth: the words, least and most bytes of a vector's element. A table that a program writes
+    has a few; one made for it, 4,089 nodes in 28.6 kB with a vector of another growth under each
+    constructor, took 18.6 ms on the Mac (clang 23, -O2), about 500 passes of 37 us. The work is
+    bounded for one table, and repeats for each descriptor, so a section of such tables takes
+    18.6 ms for each 28.6 kB of it; a load does it before any process of the image runs.
+    """).
+  idea(name: :several_growths_a_pass, claim: "A pass that weighs four growths at once cuts the hostile table's time by more than half on a device; the settling test is the cycles of that table's admission on the nRF54L15 with one and with four.", verdict: :untested, evidence: "").
+}

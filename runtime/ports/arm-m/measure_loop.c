@@ -59,7 +59,7 @@ smlm_measure_loop_admit(const uint8_t code[])
 	smlm_refusal_t refusal;
 
 	smlm_measure_stack_paint();
-	if (smlm_admission_scratch_bytes(CODE_BYTES) > sizeof(scratch) ||
+	if (smlm_admission_scratch_bytes(CODE_BYTES, 0) > sizeof(scratch) ||
 	    smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
 	    sizeof(scratch), &code_storage, &admitted, &refusal) !=
 	    SMLM_ADMITTED)

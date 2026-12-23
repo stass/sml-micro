@@ -15,6 +15,7 @@
  * then the shape section by the shape rules of spec/image (`shape_rule`,
  * ranked; shapes_admitted), then the constant section by the constant rules
  * that admission runs (`constant_rule`, ranked; constants_admitted), then
+ * the schema section (schemas.c), whose tables name shapes and constants, then
  * admits the functions in the order of the
  * table, each with its own code and its own frame, in two passes. The first
  * walks the function's units in order, ignoring control flow, decodes one
@@ -27,9 +28,8 @@
  * of lowest rank. At one PC every rule is judged and the one of least rank
  * is kept, so the order at a PC is the generated one.
  *
- * Once every function has been admitted, and only then, admission derives
- * the constant section's start map (derive_starts), so refused code leaves
- * none behind.
+ * Once the constants have passed, admission derives their start map
+ * (derive_starts), by which a schema's singleton is told from other words.
  *
  * Every field position, width, opcode, operand role, flow and bound comes
  * from the generated tables; a code unit and a function word are read
@@ -45,6 +45,7 @@
 
 #include "admission.h"
 #include "load.h"
+#include "schemas.h"
 #include "shape_table.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -191,8 +192,9 @@ static bool	second_pass(const smlm_code_t *code,
 static const smlm_code_t *store(smlm_code_storage_t *storage,
     const smlm_code_t *code);
 
-size_t
-smlm_admission_scratch_bytes(size_t code_bytes)
+/* The bytes of the instruction-start map of a code section. */
+static size_t
+map_bytes_of(size_t code_bytes)
 {
 	size_t units;
 
@@ -205,6 +207,16 @@ smlm_admission_scratch_bytes(size_t code_bytes)
 	if (units > SMLM_IMAGE_MAX_CODE_UNITS)
 		return (0);
 	return ((units + 7) / 8);
+}
+
+size_t
+smlm_admission_scratch_bytes(size_t code_bytes, size_t schemas_bytes)
+{
+	const size_t map = map_bytes_of(code_bytes);
+
+	if (schemas_bytes > 0 && map < SMLM_SCHEMAS_SCRATCH_BYTES)
+		return (SMLM_SCHEMAS_SCRATCH_BYTES);
+	return (map);
 }
 
 smlm_admission_outcome_t
@@ -220,8 +232,10 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 	size_t map_bytes;
 
 	/* The errors of the call come before any byte of the input is read. */
-	map_bytes = smlm_admission_scratch_bytes(sections->code_bytes);
-	if (scratch_bytes < map_bytes)
+	map_bytes = map_bytes_of(sections->code_bytes);
+	if (scratch_bytes < smlm_admission_scratch_bytes(sections->code_bytes,
+	    sections->schemas_bytes) || (sections->schemas_bytes > 0 &&
+	    (uintptr_t)scratch % alignof(void *) != 0))
 		return (SMLM_SCRATCH_TOO_SMALL);
 	if (sections->start_words <
 	    smlm_admission_start_words(sections->constants_bytes) ||
@@ -232,6 +246,14 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 	    !form_admitted(role, sections, &candidate, refusal) ||
 	    !shapes_admitted(sections, &candidate, refusal) ||
 	    !constants_admitted(sections, &candidate, refusal))
+		return (SMLM_REFUSED);
+	if (candidate.constant_words > 0) {
+		derive_starts(&candidate, sections->starts);
+		candidate.starts = sections->starts;
+	}
+	/* The pass is done with the scratch before the functions use it. */
+	if (!smlm_schemas_admitted(&candidate, sections->schemas,
+	    sections->schemas_bytes, message_limit, scratch, refusal))
 		return (SMLM_REFUSED);
 
 	map = scratch;
@@ -254,11 +276,6 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 	    !classes_admitted(sections, &candidate, refusal))
 		return (SMLM_REFUSED);
 
-	/* Every table is admitted: from here on nothing refuses. */
-	if (candidate.constant_words > 0) {
-		derive_starts(&candidate, sections->starts);
-		candidate.starts = sections->starts;
-	}
 	*code = store(storage, &candidate);
 	return (SMLM_ADMITTED);
 }

@@ -108,6 +108,7 @@ smlm_loads_section(smlm_image_section_kind_t kind)
 	    kind == SMLM_IMAGE_SECTION_KIND_SHAPES ||
 	    kind == SMLM_IMAGE_SECTION_KIND_CONSTANTS ||
 	    kind == SMLM_IMAGE_SECTION_KIND_ROOT_MAPS ||
+	    kind == SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS ||
 	    kind == SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES ||
 	    kind == SMLM_IMAGE_SECTION_KIND_DEBUG_METADATA);
 }
@@ -131,7 +132,8 @@ admit_into(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 	sections.start_words =
 	    smlm_admission_start_words(sections.constants_bytes);
 	switch (smlm_admit(SMLM_ISA_ROLE_APP, &sections, grant->scratch,
-	    smlm_admission_scratch_bytes(sections.code_bytes), grant->normal,
+	    smlm_admission_scratch_bytes(sections.code_bytes,
+	    sections.schemas_bytes), grant->normal,
 	    &out->code, &refusal)) {
 	case SMLM_ADMITTED:
 		return (start_processes(load, grant, out));
@@ -275,7 +277,8 @@ plan(load_t *load, smlm_demand_t *demand)
 		.normal = round_up(sizeof(smlm_code_storage_t)) +
 		    smlm_admission_start_words(sections->constants_bytes) *
 		    sizeof(uint32_t),
-		.scratch = smlm_admission_scratch_bytes(sections->code_bytes),
+		.scratch = smlm_admission_scratch_bytes(sections->code_bytes,
+	    sections->schemas_bytes),
 	};
 	if (sections->class_count == 0)
 		return (SMLM_OK);

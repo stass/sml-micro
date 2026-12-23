@@ -27,6 +27,7 @@
 #include "fuzz_schemas.h"
 #include "load.h"
 #include "schema_text.h"
+#include "smlm_codec.h"
 #include "unit.h"
 
 /* The fixture's schema section in section; gives its size, or 0. */
@@ -212,7 +213,7 @@ test_descriptor_bound(smlm_unit_t *unit)
 static void
 test_level_bound(smlm_unit_t *unit)
 {
-	enum { LEVELS = 64, HEAD = 4 };
+	enum { LEVELS = SMLM_CODEC_TABLE_LEVELS, HEAD = 4 };
 	static uint8_t section[4 * (HEAD + 3 * (LEVELS + 1))];
 	schema_fault_t fault = { .what = "" };
 
@@ -231,7 +232,7 @@ test_level_bound(smlm_unit_t *unit)
 		    &fault) == (n == LEVELS));
 	}
 	SMLM_CHECK(unit,
-	    strcmp(fault.what, "more levels than this tool reads") == 0);
+	    strcmp(fault.what, "more levels than a table may have") == 0);
 }
 
 /* Any answer will do, given twice alike and without a fault of memory. */

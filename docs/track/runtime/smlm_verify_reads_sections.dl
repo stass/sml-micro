@@ -7,8 +7,8 @@ item(id: :smlm_verify_reads_sections, title: "smlm-verify judges only an image's
     image once (tools/smlm-verify/section_file.c, under image_cap()), and judges it by
     smlm_container_read (runtime/src/container.h) and then smlm_admit (runtime/src/admission.h)
     on the code section and function table: the container rules, the rules on form of
-    spec/image and the instruction rules of spec/isa. Not judged until a reader takes them:
-    the message schemas and debug sections (only the container reader's rules on every section
+    spec/image and the instruction rules of spec/isa. Not judged until a reader takes it:
+    the debug section (only the container reader's rules on every section
     apply). Each such section's bound joins image_cap()
     when it gets a reader (today a fixed 64 KiB of room covers the header, directory, padding
     and those sections).

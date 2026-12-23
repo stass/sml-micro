@@ -141,6 +141,15 @@ quota_rule_name(smlm_image_quota_rule_t rule)
 }
 
 static const char *
+schema_rule_name(smlm_image_schema_rule_t rule)
+{
+	switch (rule) {
+	SMLM_IMAGE_SCHEMA_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_schema_rule");
+}
+
+static const char *
 class_rule_name(smlm_isa_class_rule_t rule)
 {
 	switch (rule) {
@@ -222,7 +231,8 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 	sections = smlm_image_sections(&image);
 	sections.start_words =
 	    smlm_admission_start_words(sections.constants_bytes);
-	scratch_bytes = smlm_admission_scratch_bytes(sections.code_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(sections.code_bytes,
+	    sections.schemas_bytes);
 	/* malloc(0) may return NULL; one byte more costs nothing. */
 	scratch = malloc(scratch_bytes + 1);
 	starts = calloc(sections.start_words + 1, sizeof(*starts));
@@ -250,6 +260,7 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 		case SMLM_REFUSAL_ROOT_MAP:
 		case SMLM_REFUSAL_QUOTA:
 		case SMLM_REFUSAL_CLASS:
+		case SMLM_REFUSAL_SCHEMA:
 		case SMLM_REFUSAL_INSTRUCTION:
 			break;
 		default:
@@ -340,6 +351,17 @@ image_verdict_put(FILE *stream, const image_verdict_t *v)
 		fprintf(stream, "refused: %s, process class %lu",
 		    class_rule_name(v->refusal.class.rule),
 		    (unsigned long)v->refusal.class.class_index);
+		return;
+	}
+	if (v->refusal.kind == SMLM_REFUSAL_SCHEMA) {
+		fprintf(stream, "refused: %s",
+		    schema_rule_name(v->refusal.schema.rule));
+		if (v->refusal.schema.names_descriptor)
+			fprintf(stream, ", descriptor %lu",
+			    (unsigned long)v->refusal.schema.descriptor);
+		if (v->refusal.schema.names_word)
+			fprintf(stream, ", word %lu",
+			    (unsigned long)v->refusal.schema.word);
 		return;
 	}
 	if (v->refusal.kind == SMLM_REFUSAL_SHAPE) {

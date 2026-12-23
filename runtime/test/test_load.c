@@ -95,7 +95,7 @@ static size_t
 scratch(size_t units)
 {
 	return (round_up(smlm_admission_scratch_bytes(units *
-	    SMLM_ISA_CODE_UNIT_BYTES)));
+	    SMLM_ISA_CODE_UNIT_BYTES, 0)));
 }
 
 /* A configuration with room for exactly one load of SMALL units. */
@@ -747,33 +747,35 @@ add_to(uint8_t *bytes, uint32_t added)
 }
 
 /*
- * An image that loads is refused as unsupported once its schema section has
- * a byte, and leaves nothing reserved: no part of the runtime reads the
- * section, so a load never runs an image that has one.
+ * An image whose schema section holds a message descriptor loads, in the
+ * working memory that the passes over a table need, and one whose section
+ * breaks a rule is refused with nothing left reserved.
  */
 static void
-test_load_refuses_schemas(smlm_unit_t *unit)
+test_load_judges_schemas(smlm_unit_t *unit)
 {
+	/* One descriptor, of a u8: the count, its record and its table. */
+	static const uint32_t words[] = { 1, 4, 0x00000001, 0x00010001,
+	    SMLM_IMAGE_TABLE_LEAF_U8 << 16 | SMLM_IMAGE_RUN_KIND_LEAF };
+	const uint32_t bytes = sizeof(words);
 	image_t image = program(SMALL, true);
+	smlm_config_t cfg = small_config();
 	smlm_container_t c;
 	image_t with;
 	fixture_t f;
 	size_t at;
 
-	fixture_init(unit, &f, small_config());
-	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
-	fixture_free(&f);
-
-	/* A word is put where the empty section stands, before the later ones. */
+	/* The words are put where the empty section stands. */
 	(void)smlm_container_read(image.bytes, image.size, &c);
 	at = (size_t)(smlm_container_section(&c,
 	    SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS).bytes - image.bytes);
-	with.size = image.size + 4;
+	with.size = image.size + bytes;
 	with.bytes = smlm_unit_alloc(with.size);
 	memcpy(with.bytes, image.bytes, at);
-	memset(with.bytes + at, 0, 4);
-	memcpy(with.bytes + at + 4, image.bytes + at, image.size - at);
-	add_to(with.bytes + SMLM_IMAGE_HEADER_TOTAL_BYTES_OFFSET, 4);
+	for (size_t i = 0; i < bytes; i++)
+		with.bytes[at + i] = (uint8_t)(words[i / 4] >> 8 * (i % 4));
+	memcpy(with.bytes + at + bytes, image.bytes + at, image.size - at);
+	add_to(with.bytes + SMLM_IMAGE_HEADER_TOTAL_BYTES_OFFSET, bytes);
 	for (size_t kind = SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS;
 	    kind < SMLM_IMAGE_SECTION_KIND_COUNT; kind++) {
 		uint8_t *record = with.bytes + SMLM_IMAGE_HEADER_SIZE +
@@ -781,15 +783,24 @@ test_load_refuses_schemas(smlm_unit_t *unit)
 
 		if (kind == SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS)
 			add_to(record + SMLM_IMAGE_DIRECTORY_RECORD_BYTES_OFFSET,
-			    4);
+			    bytes);
 		else
 			add_to(record +
-			    SMLM_IMAGE_DIRECTORY_RECORD_OFFSET_OFFSET, 4);
+			    SMLM_IMAGE_DIRECTORY_RECORD_OFFSET_OFFSET, bytes);
 	}
 	recount(&with, with.bytes[SMLM_IMAGE_HEADER_PROCESS_CLASS_COUNT_OFFSET]);
-	SMLM_CHECK_EQ(unit, smlm_container_read(with.bytes, with.size, &c),
-	    SMLM_CONTAINER_ACCEPTED);
-	check_fails(unit, small_config(), 0, &with, SMLM_ERR_UNSUPPORTED);
+
+	/* The engine that holds the image without the section is too small. */
+	check_fails(unit, cfg, 0, &with, SMLM_ERR_MEMORY);
+	cfg.normal_bytes += 8192;
+	fixture_init(unit, &f, cfg);
+	SMLM_CHECK_EQ(unit, load(&f, &with), SMLM_OK);
+	fixture_free(&f);
+
+	/* A figure that the table does not give. */
+	with.bytes[at + 8]++;
+	recount(&with, with.bytes[SMLM_IMAGE_HEADER_PROCESS_CLASS_COUNT_OFFSET]);
+	check_fails(unit, cfg, 0, &with, SMLM_ERR_IMAGE);
 	free(with.bytes);
 	free(image.bytes);
 }
@@ -882,7 +893,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_load_failures_leave_nothing),
 	SMLM_UNIT_CASE(test_load_share_is_exact),
 	SMLM_UNIT_CASE(test_load_constants),
-	SMLM_UNIT_CASE(test_load_refuses_schemas),
+	SMLM_UNIT_CASE(test_load_judges_schemas),
 	SMLM_UNIT_CASE(test_load_refuses_arguments),
 	SMLM_UNIT_CASE(test_load_refuses_fast_overlap),
 };

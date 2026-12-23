@@ -487,7 +487,8 @@ open_process(smlm_dispatch_t strategy, smlm_isa_role_t role,
 	p->polls = (smlm_polls_t){ .count = 0 };
 	p->unobserved = false;
 	p->watch = (smlm_watch_t){ .strategy = strategy, .polls = &p->polls };
-	map_bytes = smlm_admission_scratch_bytes(sections->code_bytes);
+	map_bytes = smlm_admission_scratch_bytes(sections->code_bytes,
+	    sections->schemas_bytes);
 	map = smlm_unit_alloc(map_bytes);
 	/* Every bit set: admission must clear the map it is lent. */
 	memset(map, 0xFF, map_bytes);

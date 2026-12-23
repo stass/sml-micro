@@ -173,7 +173,8 @@ smlm_check_c23()
 include(cmake/dispatch.cmake)
 
 # The instruction, image, trace, collector and run-format tables
-# (smlm_isa.h, smlm_image.h, smlm_trace.h, smlm_sched.h, smlm_run.h),
+# (smlm_isa.h, smlm_image.h, smlm_trace.h, smlm_codec.h, smlm_sched.h,
+# smlm_run.h),
 # generated from spec/isa, spec/image, spec/trace, spec/sched and spec/run
 # by tools/gen/gen.rb into a directory it owns in the build tree.  The command reruns when any specification, the generator or the
 # Strata library changes; the generator rewrites only headers whose text
@@ -196,7 +197,7 @@ file(GLOB_RECURSE smlm_tables_inputs CONFIGURE_DEPENDS
 add_custom_command(
     OUTPUT ${smlm_tables_dir}/smlm_isa.h ${smlm_tables_dir}/smlm_image.h
         ${smlm_tables_dir}/smlm_trace.h ${smlm_tables_dir}/smlm_sched.h
-        ${smlm_tables_dir}/smlm_run.h
+        ${smlm_tables_dir}/smlm_run.h ${smlm_tables_dir}/smlm_codec.h
     COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/gen.rb c ${smlm_tables_dir}
     DEPENDS ${smlm_tables_inputs}
     COMMENT "Generating the C tables of spec/isa, spec/image, spec/trace, spec/sched and spec/run"
@@ -204,7 +205,7 @@ add_custom_command(
 add_library(smlm_tables INTERFACE
     ${smlm_tables_dir}/smlm_isa.h ${smlm_tables_dir}/smlm_image.h
     ${smlm_tables_dir}/smlm_trace.h ${smlm_tables_dir}/smlm_sched.h
-    ${smlm_tables_dir}/smlm_run.h)
+    ${smlm_tables_dir}/smlm_run.h ${smlm_tables_dir}/smlm_codec.h)
 target_include_directories(smlm_tables INTERFACE ${smlm_tables_dir})
 
 # One archive of the runtime, its sources compiled with the given
@@ -223,6 +224,7 @@ function(smlm_runtime_archive name)
 		${PROJECT_SOURCE_DIR}/src/process_block.c
 		${PROJECT_SOURCE_DIR}/src/ring.c
 		${PROJECT_SOURCE_DIR}/src/sched.c
+		${PROJECT_SOURCE_DIR}/src/schemas.c
 		${PROJECT_SOURCE_DIR}/src/trace_writer.c
 		${PROJECT_SOURCE_DIR}/src/verifier.c
 	)

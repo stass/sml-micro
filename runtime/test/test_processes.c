@@ -175,7 +175,8 @@ demand_of(const crew_t *c)
 	smlm_app_layout_t l = lay_out(c, blocks, at);
 
 	return ((smlm_demand_t){ .fast = l.fast, .normal = l.normal,
-	    .scratch = smlm_admission_scratch_bytes(c->sections.code_bytes) });
+	    .scratch = smlm_admission_scratch_bytes(c->sections.code_bytes,
+	    c->sections.schemas_bytes) });
 }
 
 /* Admits the crew's code and starts each member in its block. */
@@ -195,7 +196,8 @@ fill(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 	sections.start_words =
 	    smlm_admission_start_words(sections.constants_bytes);
 	if (smlm_admit(c->role, &sections, grant->scratch,
-	    smlm_admission_scratch_bytes(sections.code_bytes), grant->normal,
+	    smlm_admission_scratch_bytes(sections.code_bytes,
+	    sections.schemas_bytes), grant->normal,
 	    &out->code, &refusal) != SMLM_ADMITTED)
 		return (SMLM_ERR_IMAGE);
 	out->slots = (void *)(normal + l.slots_at);

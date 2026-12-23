@@ -19,13 +19,11 @@
 #include <inttypes.h>
 
 #include "load.h"
+#include "smlm_codec.h"
 #include "smlm_image.h"
 
-/*
- * The levels this tool reads, its own limit: a type that a message can have
- * is at most half as deep.
- */
-#define	LEVELS_MAX	64
+/* An entry of a table is inside at most this many others. */
+#define	LEVELS_MAX	SMLM_CODEC_TABLE_LEVELS
 
 enum { WORD = SMLM_IMAGE_WORD_BYTES };
 
@@ -175,7 +173,7 @@ static bool
 open_level(reader_t *r, uint32_t word, level_t **level)
 {
 	if (r->depth == LEVELS_MAX)
-		return (refused(r, "more levels than this tool reads"));
+		return (refused(r, "more levels than a table may have"));
 	*level = &r->levels[r->depth];
 	**level = (level_t){ .entry = here(r) - 1,
 	    .next = field(word, SMLM_IMAGE_WORD_FIELD_NAMES) };

@@ -1,13 +1,11 @@
-item(id: :codec_bounds_in_c, title: "spec/codec's bounds are generated for OCaml alone", severity: :low) {
+item(id: :codec_bounds_in_c, title: "No committed check runs the C reader and the admission over the compiler's own schema sections", severity: :low) {
   tag(name: :spec).
   body(text: """
-    The reader of smlm-inspect (tools/smlm-inspect/schema_text.c) has its own limit of 64
-    levels, twice spec/codec's table_levels, which is not generated for C; were that bound to
-    pass 64, the tool would refuse images a load admits, and no check would say so. The
-    admission of the section (plan M8.5c) needs the bounds in C: generate spec/codec's
-    constants for C with it (languages, tools/gen/tables.rb) and take the tool's limit from
-    them. The same row should run a C reader over the compiler's own sections: today
-    spec/bytes/schema_decoder.rb alone reads them (compiler/test/codec_facts/sections.rb),
-    and the C reader reads spec/bytes/schemas_every.hex.
+    The bounds of spec/codec are generated for C, and smlm-inspect's reader and the runtime's
+    admission take them from there. Still wanted: the sections that the compiler writes for
+    spec/codec's cases (the dump of compiler/test/codec_facts, which spec/bytes/schema_decoder.rb
+    reads in sections.rb) put through schema_verdicts (runtime/test), each admitted. The compiler's
+    tests build no C, so the place is check-end-to-end; an end-to-end program that sends a message
+    gives the same evidence once one compiles.
     """).
 }

@@ -130,8 +130,7 @@ module Gen
   # "# @end name") that holds every table, read alone because the rest of
   # the file is checked only with a configuration (spec/sched's cases), or
   # nil for the whole file. languages: the renderers whose output has a
-  # consumer; spec/sched has none in OCaml, so it renders no OCaml module,
-  # and spec/codec none in C.
+  # consumer; spec/sched has none in OCaml, so it renders no OCaml module.
   Source = Data.define(:spec, :path, :uses, :constants, :enums, :layouts, :section,
                        :languages) do
     def initialize(spec:, path:, uses:, constants:, enums:, layouts:, section: nil,
@@ -212,7 +211,8 @@ module Gen
               EnumSource.new(relation: :table_representation, name: :name, key: :id),
               EnumSource.new(relation: :table_leaving, name: :name, key: :id),
               EnumSource.new(relation: :table_alternative, name: :name, key: :id),
-              EnumSource.new(relation: :table_leaf, name: :name, key: :id)],
+              EnumSource.new(relation: :table_leaf, name: :name, key: :id),
+              EnumSource.new(relation: :schema_rule, name: :name, key: :rank)],
       layouts: :sized
     ),
     Source.new(
@@ -227,9 +227,10 @@ module Gen
               EnumSource.new(relation: :text_mark, name: :name, key: :code)],
       layouts: :indexed
     ),
-    # The codec's leaves and bounds: the compiler's sendable check reads them.
+    # The codec's leaves and bounds: the compiler's sendable check and the
+    # admission of a schema section read them.
     Source.new(
-      spec: :codec, path: "spec/codec/codec.dl", uses: [], languages: %w[ocaml],
+      spec: :codec, path: "spec/codec/codec.dl", uses: [],
       constants: :constant,
       enums: [EnumSource.new(relation: :leaf, name: :id)],
       layouts: false

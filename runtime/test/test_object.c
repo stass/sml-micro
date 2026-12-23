@@ -243,9 +243,9 @@ fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 		.root_maps = maps, .root_maps_bytes = maps_bytes,
 	};
 	f->scratch = smlm_unit_alloc(smlm_admission_scratch_bytes(
-	    code_bytes) + 1);
+	    code_bytes, 0) + 1);
 	if (smlm_admit(role, &sections, f->scratch,
-	    smlm_admission_scratch_bytes(code_bytes),
+	    smlm_admission_scratch_bytes(code_bytes, 0),
 	    &f->code_storage, &f->code, &f->refusal) != SMLM_ADMITTED)
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture not admitted"), exit(1);
 	if (!smlm_objects_init(&f->storage, f->block, BLOCK_WORDS, &LAYOUT,

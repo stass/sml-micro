@@ -164,7 +164,7 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 		.shapes = shapes_copy,
 		.shapes_bytes = shapes_bytes,
 	};
-	scratch_bytes = smlm_admission_scratch_bytes(code_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(code_bytes, 0);
 	/* Every bit set: admission must clear its map. */
 	scratch = allocate(scratch_bytes);
 	memset(scratch, 0xFF, scratch_bytes);

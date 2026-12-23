@@ -1076,6 +1076,39 @@ target_include_directories(fuzz_schemas_seeds PRIVATE
 target_link_libraries(fuzz_schemas_seeds PRIVATE smlmicro smlm_tables)
 target_compile_definitions(fuzz_schemas_seeds PRIVATE
     "SMLM_SCHEMAS_EVERY_HEX=\"${smlm_root}/spec/bytes/schemas_every.hex\"")
+# The fuzz target of the admission of a schema section (fuzz_tables.h), for
+# test_schemas, which replays its committed findings, and for schema_verdicts,
+# by which schema_admission.rb holds admission to spec/codec: each case of the
+# specification, a forbidden sample of each rule and tables made at random.
+# fuzz_tables_seeds writes the first two out as the corpus of a fuzzing engine.
+# The specification takes most of the time, so the tables made at random are
+# few outside the sanitizers' build.
+add_library(smlm_fuzz_tables STATIC fuzz_tables.c)
+target_include_directories(smlm_fuzz_tables PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(smlm_fuzz_tables PRIVATE smlm_schema_text smlmicro
+    smlm_tables)
+target_link_libraries(test_schemas PRIVATE smlm_fuzz_tables)
+target_compile_definitions(test_schemas PRIVATE
+    "SMLM_FUZZ_TABLES_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/tables\"")
+add_executable(schema_verdicts schema_verdicts.c)
+target_include_directories(schema_verdicts PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(schema_verdicts PRIVATE smlm_fuzz_tables smlmicro
+    smlm_tables)
+set(schema_admission ${SMLM_RUBY} -I ${smlm_root}/tools/strata/lib
+    ${CMAKE_CURRENT_SOURCE_DIR}/schema_admission.rb)
+if(SMLM_SANITIZE)
+	set(schema_tables_at_random 1000)
+else()
+	set(schema_tables_at_random 100)
+endif()
+add_test(NAME schema_admission COMMAND ${schema_admission}
+    $<TARGET_FILE:schema_verdicts> ${schema_tables_at_random})
+string(JOIN " " schema_admission_line ${schema_admission})
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fuzz_tables_seeds
+    "#!/bin/sh\nexec ${schema_admission_line} --seeds \"$1\"\n")
+file(CHMOD ${CMAKE_CURRENT_BINARY_DIR}/fuzz_tables_seeds
+    PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 # The fuzz target of the runner's line reader (fuzz_run_line.h), for
 # test_run_line, which runs the fixtures and the committed findings through
 # it, and for fuzz_run_line_seeds, which writes its seed corpus.
@@ -1681,6 +1714,13 @@ if(SMLM_FUZZER)
 	target_link_libraries(fuzz_schemas PRIVATE smlm_schema_text)
 	target_link_options(fuzz_schemas PRIVATE -fsanitize=fuzzer)
 
+	add_executable(fuzz_tables fuzz_tables.c)
+	target_include_directories(fuzz_tables PRIVATE
+	    ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(fuzz_tables PRIVATE smlm_schema_text smlmicro
+	    smlm_tables)
+	target_link_options(fuzz_tables PRIVATE -fsanitize=fuzzer)
+
 	add_custom_target(soak
 	    COMMAND ${CMAKE_COMMAND} -E env ${sanitizer_env}
 	        ${SMLM_RUBY} ${CMAKE_CURRENT_SOURCE_DIR}/soak.rb
@@ -1690,13 +1730,14 @@ if(SMLM_FUZZER)
 	        --fuzz shapes:$<TARGET_FILE:fuzz_shapes>:$<TARGET_FILE:fuzz_shapes_seeds>
 	        --fuzz run_line:$<TARGET_FILE:fuzz_run_line>:$<TARGET_FILE:fuzz_run_line_seeds>
 	        --fuzz schemas:$<TARGET_FILE:fuzz_schemas>:$<TARGET_FILE:fuzz_schemas_seeds>
+	        --fuzz tables:$<TARGET_FILE:fuzz_tables>:${CMAKE_CURRENT_BINARY_DIR}/fuzz_tables_seeds
 	        --schedules $<TARGET_FILE:test_schedules>
 	        --dir ${CMAKE_CURRENT_BINARY_DIR}/soak
 	    USES_TERMINAL VERBATIM)
 	add_dependencies(soak fuzz_admission fuzz_admission_seeds
 	    fuzz_container fuzz_container_seeds fuzz_trace fuzz_trace_seeds
 	    fuzz_shapes fuzz_shapes_seeds fuzz_run_line fuzz_run_line_seeds
-	    fuzz_schemas fuzz_schemas_seeds test_schedules)
+	    fuzz_schemas fuzz_schemas_seeds fuzz_tables test_schedules)
 endif()
 
 # interp.h declares smlm_interpret_by and the strategies only with

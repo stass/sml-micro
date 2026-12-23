@@ -42,7 +42,16 @@ M0 in progress (repo + skeletons). Today:
   `Layout.shapes ~messages`, `with_singletons` for `Constant_section.place`:
   shapes + singletons only a message names; `Driver.descriptors` = none until
   an operation takes a message; listing part `Message_listing`; read back by
-  `tools/smlm-inspect` (`schema_text.h`, fuzz target `fuzz_schemas.c`)),
+  `tools/smlm-inspect` (`schema_text.h`, fuzz target `fuzz_schemas.c`);
+  admitted by `runtime/src/schemas.c` (one forward pass per growth of a
+  counted object; its pass record = `SMLM_SCHEMAS_SCRATCH_BYTES` of the
+  working memory of a load whose image has the section); rules =
+  spec/image `schema_rule`; held to spec/codec by
+  `runtime/test/schema_admission.rb VERDICTS [COUNT [SEED]]` (VERDICTS =
+  built `schema_verdicts`): cases, a forbidden sample per rule
+  (`schema_samples.rb`: new rule -> sample there), random tables
+  (`schema_hostile.rb`; 100 tables = 3 s of Strata), writer
+  `schema_tables.rb`; fuzz target `fuzz_tables.c`, seeds `--seeds DIR`),
   `Image_word` (packing shared by the section writers), `Container`
   (one writer of header + directory + CRC around them: version 1
   values + layouts from `Image`; kinds 1-7 in ID order, sections packed

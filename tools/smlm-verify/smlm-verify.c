@@ -16,10 +16,11 @@
  * the tests, which alone may hold HALT); IMAGE is a file holding an image
  * (container version 1).  The container reader (container.h) judges its
  * header and directory; admission then judges its quota section, function
- * table, code section, shape section, constant section and root-map table; the
+ * table, code section, shape section, constant section, schema section and
+ * root-map table; the
  * verifier (verifier.h) then judges the admitted code by the rules a load
- * does not run.  The other sections (message schemas, debug metadata) have
- * no reader yet, so nothing judges their contents.  The judging and the
+ * does not run.  The debug metadata has no reader yet, so nothing judges its
+ * contents.  The judging and the
  * verdict's words are verdict.h's, which smlm shares.
  *
  * The verdict is one line on standard output, and the exit status says

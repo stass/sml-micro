@@ -139,7 +139,8 @@ runner_admit(const char *tool, const smlm_sections_t *sections,
 	void *scratch;
 
 	*lent = (runner_lent_t){ .code = NULL };
-	scratch_bytes = smlm_admission_scratch_bytes(sections->code_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(sections->code_bytes,
+	    sections->schemas_bytes);
 	/* malloc(0) may return NULL; one more costs nothing. */
 	scratch = malloc(scratch_bytes + 1);
 	lent->stack = calloc(RUNNER_STACK_WORDS, sizeof(*lent->stack));
@@ -224,6 +225,13 @@ print_refusal(const smlm_refusal_t *refusal)
 	case SMLM_REFUSAL_QUOTA:
 		printf("refused at admission: %s\n",
 		    quota_rule_name(refusal->quota.rule));
+		return;
+	case SMLM_REFUSAL_SCHEMA:
+		/* A program under test may send messages. */
+		printf("refused at admission: schema rule %d, descriptor %lu, "
+		    "word %lu\n", (int)refusal->schema.rule,
+		    (unsigned long)refusal->schema.descriptor,
+		    (unsigned long)refusal->schema.word);
 		return;
 	case SMLM_REFUSAL_CLASS:
 		/* The runners name the entry themselves and hand on no class. */

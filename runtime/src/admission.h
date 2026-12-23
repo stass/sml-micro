@@ -58,16 +58,16 @@ struct smlm_code_storage {
 
 /*
  * The input of admission: the function table, the code section, the shape
- * section, the constant section, the root-map table and the quota section
- * with the header's count of process classes, each a run of
+ * section, the constant section, the root-map table, the quota section with
+ * the header's count of process classes, and the schema section, each a run of
  * little-endian bytes at any address.  A shape section of no bytes holds no
  * shape, a constant section of no bytes no constant, a root-map table of no
- * bytes no map; a quota section states the app's message limit always, and
- * then the classes, if any.  With them comes
- * the storage the caller
- * lends for the constant section's start map, start_words words of it,
- * lent as the storage of admitted code is: admission writes it only once
- * the image is admitted, and admitted code reads it from then on.
+ * bytes no map, a schema section of no bytes no message descriptor; a quota
+ * section states the app's message limit always, and then the classes, if any.
+ * With them comes the storage the caller lends for the constant section's
+ * start map, start_words words of it, lent as the storage of admitted code is:
+ * admission writes it once the constants have passed, and admitted code reads
+ * it from then on.
  */
 typedef struct smlm_sections smlm_sections_t;
 
@@ -78,12 +78,14 @@ struct smlm_sections {
 	const uint8_t	*constants;
 	const uint8_t	*root_maps;
 	const uint8_t	*quotas;
+	const uint8_t	*schemas;
 	size_t		 table_bytes;
 	size_t		 code_bytes;
 	size_t		 shapes_bytes;
 	size_t		 constants_bytes;
 	size_t		 root_maps_bytes;
 	size_t		 quotas_bytes;
+	size_t		 schemas_bytes;
 	uint32_t	 class_count;
 	uint32_t	*starts;
 	size_t		 start_words;
@@ -91,7 +93,7 @@ struct smlm_sections {
 
 /*
  * The sections admission reads, taken from an accepted image: every
- * reader of an image hands admission the same six, with the header's count
+ * reader of an image hands admission the same seven, with the header's count
  * of process classes.  The start map is
  * the caller's to lend: starts is NULL and start_words zero.
  */
@@ -110,6 +112,8 @@ smlm_image_sections(const smlm_container_t *image)
 	    smlm_container_section(image, SMLM_IMAGE_SECTION_KIND_ROOT_MAPS);
 	const smlm_container_section_t quotas = smlm_container_section(image,
 	    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES);
+	const smlm_container_section_t schemas = smlm_container_section(image,
+	    SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS);
 
 	return ((smlm_sections_t){ .table = table.bytes, .code = code.bytes,
 	    .shapes = shapes.bytes, .constants = constants.bytes,
@@ -117,7 +121,8 @@ smlm_image_sections(const smlm_container_t *image)
 	    .code_bytes = code.size, .shapes_bytes = shapes.size,
 	    .constants_bytes = constants.size,
 	    .root_maps_bytes = root_maps.size, .quotas = quotas.bytes,
-	    .quotas_bytes = quotas.size,
+	    .quotas_bytes = quotas.size, .schemas = schemas.bytes,
+	    .schemas_bytes = schemas.size,
 	    .class_count = image->process_classes });
 }
 
@@ -143,10 +148,11 @@ typedef enum smlm_admission_outcome {
 	/* The code is refused; *refusal names the rule and its place. */
 	SMLM_REFUSED,
 	/*
-	 * The scratch memory is smaller than smlm_admission_scratch_bytes
-	 * asks for.  This is an error of the call, not a verdict on the code:
-	 * no byte of the sections was read.  The need is bounded: a code
-	 * section too large for any map is refused by its size alone.
+	 * The scratch memory is smaller than smlm_admission_scratch_bytes asks
+	 * for, or not aligned as it says.  This is an error of the call, not a
+	 * verdict on the code: no byte of the sections was read.  The need is
+	 * bounded: a code section too large for any map is refused by its size
+	 * alone.
 	 */
 	SMLM_SCRATCH_TOO_SMALL,
 	/*
@@ -165,7 +171,9 @@ typedef enum smlm_admission_outcome {
  * offset of a constant's header in the section, except the rule on the
  * section's size; a root-map rule names the index of an entry of the table,
  * except the rule on the table's size; a quota rule names a process
- * class by its index where it is on a class, and a class rule
+ * class by its index where it is on a class; a schema rule names a message
+ * descriptor by its number and a word by its index in the section, each only
+ * where it concerns one; and a class rule
  * always names one; an instruction rule names the
  * function and the PC of the
  * instruction, which is its prefix when it has one, counted from the start
@@ -179,6 +187,7 @@ typedef enum smlm_refusal_kind {
 	SMLM_REFUSAL_ROOT_MAP,
 	SMLM_REFUSAL_QUOTA,
 	SMLM_REFUSAL_CLASS,
+	SMLM_REFUSAL_SCHEMA,
 } smlm_refusal_kind_t;
 
 typedef struct smlm_refusal smlm_refusal_t;
@@ -227,6 +236,14 @@ struct smlm_refusal {
 			smlm_isa_class_rule_t	 rule;
 			uint32_t		 class_index;
 		} class;
+		/* kind SMLM_REFUSAL_SCHEMA */
+		struct {
+			smlm_image_schema_rule_t rule;
+			bool			 names_descriptor;
+			bool			 names_word;
+			uint32_t		 descriptor;
+			uint32_t		 word;
+		} schema;
 	};
 };
 
@@ -282,11 +299,13 @@ struct smlm_function {
 };
 
 /*
- * The bytes of scratch memory that admission of a code section of
- * code_bytes bytes needs: one bit for each whole code unit, and none for a
- * section of more units than any code section may hold.
+ * The bytes of scratch memory that admission needs, by the sizes of the code
+ * section and the schema section alone: one bit for each whole code unit, and
+ * none for a code section of more units than any may hold; and at least a
+ * fixed amount, aligned for a pointer, where the schema section has bytes.
  */
-size_t		smlm_admission_scratch_bytes(size_t code_bytes);
+size_t		smlm_admission_scratch_bytes(size_t code_bytes,
+    size_t schemas_bytes);
 
 /*
  * The words of the start map that admission of a constant section of
@@ -296,21 +315,21 @@ size_t		smlm_admission_scratch_bytes(size_t code_bytes);
 size_t		smlm_admission_start_words(size_t constants_bytes);
 
 /*
- * Admits the sections in the role.  Returns SMLM_ADMITTED with *code set
- * to the admitted code, written into *storage; SMLM_REFUSED with *refusal
- * set to the first rule the input breaks: the rules on the quota section by
- * rank, one on a class at the least class that breaks it, then the rules on
- * form by rank, then
- * the shape rules by rank, each at the least shape ID that breaks it, then
- * the constant rules of admission by rank, each at the least offset that
- * breaks it, then the functions in table order, the first pass before the
- * second, the lowest PC and the instruction rule of lowest rank, then the
- * root-map rules by rank, then the classes in table order, each by the class
- * rule of lowest rank; or
- * SMLM_SCRATCH_TOO_SMALL or SMLM_STARTS_TOO_SMALL, in that order.  Admission
- * writes the start map of the constant section into the sections' starts.
- * Nothing else is written, and a refusal leaves nothing behind: neither
- * *storage nor the start map.
+ * Admits the sections in the role.  Returns SMLM_ADMITTED with *code set to
+ * the admitted code, written into *storage; SMLM_REFUSED with *refusal set to
+ * the first rule the input breaks: the rules on the quota section by rank, one
+ * on a class at the least class that breaks it, then the rules on form by
+ * rank, then the shape rules by rank, each at the least shape ID that breaks
+ * it, then the constant rules of admission by rank, each at the least offset
+ * that breaks it, then the first schema rule that a forward pass over the
+ * schema section finds broken, then the functions in table order, the first
+ * pass before the second, the lowest PC and the instruction rule of lowest
+ * rank, then the root-map rules by rank, then the classes in table order, each
+ * by the class rule of lowest rank; or SMLM_SCRATCH_TOO_SMALL or
+ * SMLM_STARTS_TOO_SMALL, in that order.  Admission writes the start map of the
+ * constant section into the sections' starts. Nothing else is written, and a
+ * refusal leaves *storage alone and the start map as it was or filled, for no
+ * one to read.
  */
 smlm_admission_outcome_t smlm_admit(smlm_isa_role_t role,
     const smlm_sections_t *sections, void *scratch, size_t scratch_bytes,

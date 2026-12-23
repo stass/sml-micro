@@ -102,7 +102,7 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 		.constants_bytes = v->constants_bytes,
 	};
 	out->memory = smlm_unit_alloc(sizeof(*out->memory));
-	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
 	scratch = smlm_unit_alloc(scratch_bytes);
 	/* Every bit set: admission must clear the map it is lent. */
 	memset(scratch, 0xFF, scratch_bytes);

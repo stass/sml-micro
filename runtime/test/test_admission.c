@@ -99,7 +99,7 @@ admit_at(smlm_isa_role_t role, const uint8_t *table, size_t table_bytes,
 	table_copy = copy_at(table, table_bytes, offset);
 	code_copy = copy_at(code, code_bytes, offset);
 	shapes_copy = copy_at(shapes, shapes_bytes, offset);
-	scratch_bytes = smlm_admission_scratch_bytes(code_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(code_bytes, 0);
 	/*
 	 * An exact allocation: an access past the map is a sanitizer report.
 	 * Every bit set before the admission marks every unit a start, so a
@@ -175,6 +175,10 @@ refusal_is(const smlm_refusal_t *got, const smlm_refusal_t *want)
 	case SMLM_REFUSAL_CLASS:
 		return (got->class.rule == want->class.rule &&
 		    got->class.class_index == want->class.class_index);
+	case SMLM_REFUSAL_SCHEMA:
+		return (got->schema.rule == want->schema.rule &&
+		    got->schema.descriptor == want->schema.descriptor &&
+		    got->schema.word == want->schema.word);
 	case SMLM_REFUSAL_SHAPE:
 		return (got->shape.rule == want->shape.rule &&
 		    got->shape.names_shape == want->shape.names_shape &&
@@ -315,7 +319,7 @@ test_scratch_too_small(smlm_unit_t *unit)
 	uint8_t scratch[2] = { 0xFF, 0xFF };
 	size_t need;
 
-	need = smlm_admission_scratch_bytes(golden->code_bytes);
+	need = smlm_admission_scratch_bytes(golden->code_bytes, 0);
 	SMLM_CHECK(unit, need == 2);
 	sections = (smlm_sections_t){
 		.quotas = smlm_least_quotas,
@@ -433,7 +437,8 @@ test_bounds(smlm_unit_t *unit)
 
 	/* Refused by its size alone, it needs no scratch for its map. */
 	SMLM_CHECK(unit, smlm_admission_scratch_bytes(
-	    (SMLM_IMAGE_MAX_CODE_UNITS + 1) * SMLM_ISA_CODE_UNIT_BYTES) == 0);
+	    (SMLM_IMAGE_MAX_CODE_UNITS + 1) * SMLM_ISA_CODE_UNIT_BYTES,
+	    0) == 0);
 	admit_entries(1, 0, SMLM_IMAGE_MAX_CODE_UNITS + 1, &a);
 	SMLM_CHECK_EQ(unit, a.outcome, SMLM_REFUSED);
 	SMLM_CHECK_EQ(unit, a.refusal.kind, SMLM_REFUSAL_FORM);
@@ -625,7 +630,7 @@ constant_verdict_holds(const smlm_vector_t *v)
 	words = smlm_admission_start_words(v->constants_bytes);
 	starts = smlm_unit_alloc(words * sizeof(*starts));
 	memset(starts, PATTERN, words * sizeof(*starts));
-	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
 	scratch = smlm_unit_alloc(scratch_bytes);
 	sections = (smlm_sections_t){
 	    .quotas = smlm_least_quotas,
@@ -726,7 +731,7 @@ test_root_map_vectors(smlm_unit_t *unit)
 			memcpy(root_maps, v->root_maps, v->root_maps_bytes);
 		words = smlm_admission_start_words(v->constants_bytes);
 		starts = smlm_unit_alloc(words * sizeof(*starts));
-		scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
+		scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
 		scratch = smlm_unit_alloc(scratch_bytes);
 		sections = (smlm_sections_t){
 		    .quotas = smlm_least_quotas,
@@ -800,7 +805,7 @@ test_constant_section_past_bound(smlm_unit_t *unit)
 		return;
 	constants = smlm_unit_alloc(SMLM_IMAGE_WORD_BYTES);
 	memset(constants, 0, SMLM_IMAGE_WORD_BYTES);
-	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
 	scratch = smlm_unit_alloc(scratch_bytes);
 	sections = (smlm_sections_t){
 	    .quotas = smlm_least_quotas,
@@ -885,7 +890,7 @@ test_class_rules(smlm_unit_t *unit)
 	uint8_t *scratch;
 	size_t scratch_bytes;
 
-	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
 	scratch = smlm_unit_alloc(scratch_bytes);
 	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
 		memcpy(quotas, smlm_least_quotas, sizeof(smlm_least_quotas));
@@ -944,7 +949,7 @@ test_message_limit(smlm_unit_t *unit)
 	uint8_t *scratch;
 	size_t scratch_bytes;
 
-	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
 	scratch = smlm_unit_alloc(scratch_bytes);
 	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
 		for (int b = 0; b < SMLM_IMAGE_APP_QUOTA_SIZE; b++)
