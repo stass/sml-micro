@@ -245,7 +245,8 @@ test_end_of_a_slot(smlm_unit_t *unit)
 	    classes, COUNT(classes), NULL, 0 }
 
 /* The prices of a send and of a receive of bytes bytes, and of a wait. */
-#define	SEND_PRICE(bytes)	(8 + ((bytes) + 31) / 32)
+#define	SEND_PRICE		12
+#define	TAKE_PRICE(bytes)	(8 + ((bytes) + 31) / 32)
 #define	WAIT_PRICE		1
 
 /*
@@ -496,7 +497,7 @@ test_faults(smlm_unit_t *unit)
 	    OP(PUT, 3, 7), OP(SEAL, 0, 0)
 	/* The fuel of STRING, and of an LI and the send of a byte string. */
 #define	STRING_FUEL	(1 + 3 + 1 + 2 + 3)
-#define	SENT_FUEL	(1 + SEND_PRICE(LIMIT))
+#define	SENT_FUEL	(1 + SEND_PRICE)
 	/* What the other process pays, for its YIELD and its RET. */
 #define	OTHER_FUEL	4
 	static const struct {
@@ -511,10 +512,10 @@ test_faults(smlm_unit_t *unit)
 		    SMLM_ISA_FAULT_BAD_MESSAGE, WAIT_PRICE, 512 },
 		/* A send under another descriptor. */
 		{ { OP(LI, 1, 0), 0, OP(SENDS, 1, 0), WORD, OP(RET, 0, 0) }, 5,
-		    SMLM_ISA_FAULT_BAD_MESSAGE, 1 + SEND_PRICE(4), 512 },
+		    SMLM_ISA_FAULT_BAD_MESSAGE, 1 + SEND_PRICE, 512 },
 		/* A send to a process without a mailbox. */
 		{ { OP(LI, 1, 0), 1, OP(SENDS, 1, 0), WORD, OP(RET, 0, 0) }, 5,
-		    SMLM_ISA_FAULT_BAD_MESSAGE, 1 + SEND_PRICE(4), 512 },
+		    SMLM_ISA_FAULT_BAD_MESSAGE, 1 + SEND_PRICE, 512 },
 		/* A send of words that name no byte string. */
 		{ { OP(LI, 4, 0), 0, OP(SENDS, 4, 0), BYTES, OP(RET, 0, 0) }, 5,
 		    SMLM_ISA_FAULT_BAD_MESSAGE, SENT_FUEL, 512 },
@@ -522,17 +523,17 @@ test_faults(smlm_unit_t *unit)
 		{ { STRING, OP(LI, 4, 0), 0, OP(SENDS, 4, 0), BYTES,
 		    OP(RECVR, 4, 0), BYTES, OP(RET, 0, 0) }, 14,
 		    SMLM_ISA_FAULT_REGION_LIMIT,
-		    STRING_FUEL + SENT_FUEL + SEND_PRICE(5), 512 },
+		    STRING_FUEL + SENT_FUEL + TAKE_PRICE(5), 512 },
 		/* A receive while a build is open. */
 		{ { STRING, OP(LI, 4, 0), 0, OP(SENDS, 4, 0), BYTES,
 		    OP(LI, 5, 0), 8, OP(BUILD, 5, 0), OP(RECV, 4, 0), BYTES,
 		    OP(RET, 0, 0) }, 17, SMLM_ISA_FAULT_BOUNDS,
-		    STRING_FUEL + SENT_FUEL + 4 + SEND_PRICE(5), 512 },
+		    STRING_FUEL + SENT_FUEL + 4 + TAKE_PRICE(5), 512 },
 		/* A heap below the largest message, whatever this one takes. */
 		{ { STRING, OP(LI, 4, 0), 0, OP(SENDS, 4, 0), BYTES,
 		    OP(RECV, 4, 0), BYTES, OP(RET, 0, 0) }, 14,
 		    SMLM_ISA_FAULT_HEAP_LIMIT,
-		    STRING_FUEL + SENT_FUEL + SEND_PRICE(5), 64 },
+		    STRING_FUEL + SENT_FUEL + TAKE_PRICE(5), 64 },
 	};
 
 	for (uint32_t i = 0; i < COUNT(rows); i++) {

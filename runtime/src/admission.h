@@ -663,14 +663,6 @@ uint32_t	smlm_code_element_words(const smlm_code_t *code,
 uint32_t	smlm_code_creation_inputs(const smlm_code_t *code,
     const smlm_operands_t *o);
 
-/*
- * The fuel of a send past its row's cost: the units of the largest message of
- * the descriptor that its trailing unit names, whatever the value holds, so
- * that it is known before the value is read.
- */
-uint32_t	smlm_code_send_units(const smlm_code_t *code,
-    const smlm_operands_t *o);
-
 /* The fuel of bytes bytes of a message. */
 static inline uint32_t
 smlm_message_units(uint32_t bytes)
@@ -704,16 +696,16 @@ smlm_price_ignores_operands(smlm_isa_opcode_t op)
 	if (info.pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT)
 		return (true);
 #endif
-	return (info.pricing == SMLM_ISA_PRICING_TABLE);
+	return (info.pricing == SMLM_ISA_PRICING_TABLE ||
+	    info.pricing == SMLM_ISA_PRICING_MESSAGE);
 }
 
 /*
  * The price of a step of op whose operands are *o: the row's cost; plus B for
  * the kind that includes a count; plus words, for the kinds whose caller reads
  * a figure from the admitted tables: the words that the step of a creation
- * writes (smlm_code_creation_words()), those that an element spans
- * (smlm_code_element_words()), or the units of a send
- * (smlm_code_send_units()).  This is the one price function, but for a
+ * writes (smlm_code_creation_words()), or those that an element spans
+ * (smlm_code_element_words()).  This is the one price function, but for a
  * receive, whose price the state of the ring sets.  The opcode, the operands
  * and the admitted tables give the price of every other kind, so it is one
  * figure per PC.  Admission keeps a count at most MAXSTEP less the cost,
@@ -735,6 +727,8 @@ smlm_price_with(smlm_isa_opcode_t op, const smlm_operands_t *o,
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
 	switch (info.pricing) {
 	case SMLM_ISA_PRICING_TABLE:
+	/* A step of a walk pays for the most units that it may do. */
+	case SMLM_ISA_PRICING_MESSAGE:
 		break;
 	/* The record sets it, and the step that takes one adds its units. */
 	case SMLM_ISA_PRICING_RECORD:
@@ -746,7 +740,6 @@ smlm_price_with(smlm_isa_opcode_t op, const smlm_operands_t *o,
 		break;
 #endif
 	case SMLM_ISA_PRICING_ELEMENT:
-	case SMLM_ISA_PRICING_MESSAGE:
 		return ((uint32_t)info.cost + words);
 	}
 	return ((uint32_t)info.cost);
@@ -773,8 +766,6 @@ smlm_price(const smlm_code_t *code, smlm_isa_opcode_t op,
 		words = smlm_code_creation_words(code, o);
 	else if (smlm_pricing(op) == SMLM_ISA_PRICING_ELEMENT)
 		words = smlm_code_element_words(code, o);
-	else if (smlm_pricing(op) == SMLM_ISA_PRICING_MESSAGE)
-		words = smlm_code_send_units(code, o);
 	return (smlm_price_with(op, o, words));
 }
 

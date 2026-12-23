@@ -126,17 +126,17 @@ class TestIsa < Minitest::Test
     m = model
     assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3E, 0x40, *0x50..0x56, *0x60..0x69, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 512, code_unit_bytes: 2, slot_bits: 32,
-                   region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, bulk_chunk: 8, message_chunk: 32, origin_words: 3, record_pc_bits: 24,
+                   region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, bulk_chunk: 8, message_chunk: 32, walk_units: 16, walk_object: 2, walk_elements: 4, walk_text: 4, walk_bytes: 64, walk_commit: 2, origin_words: 3, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
                    canonical_nan_real_high: 0x7FF80000, window_bits_max: 64, window_displacement_max: 1023 },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal %w[ALLOCN BUILD RESERVE], m.rows(:opcode, collection_point: 1).map(&:mnemonic).sort
-    assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD PUTV PUTZ RECV RECVBY RECVR RESERVE TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
+    assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD PUTV PUTZ RECV RECVBY RECVR RESERVE SEND SENDS TIMER TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, 0x65, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xB3, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x67, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
-    assert_equal [0x56, *0x60..0x63, 0x66], m.rows(:opcode).select { _1.cost == 8 }.map(&:number).sort
+    assert_equal [0x56, 0x62, 0x63, 0x66], m.rows(:opcode).select { _1.cost == 8 }.map(&:number).sort
     assert_equal 10, m.rows(:family).count
     assert_equal [*0..10, *12..15], m.rows(:family_of, family: :bringup).map(&:number).sort
     assert_equal [*0x10..0x1F, *0xC0..0xDF], m.rows(:family_of, family: :integers).map(&:number).sort
@@ -1184,7 +1184,6 @@ class TestIsa < Minitest::Test
     m = model("messages")
     assert_equal [], refusals(m, :messages)
     assert_equal [], verifier_breaches(m, :messages)
-    assert_equal [[0, 9], [2, 10], [5, 8]], m.rows(:send_price, prog: :messages).map { [_1.pc, _1.fuel] }.sort
     assert_equal({ "SEND" => :passes, "SENDS" => :passes, "RECV" => :takes, "RECVR" => :passes, "SELF" => :passes, "WHEREIS" => :passes },
                  %w[SEND SENDS RECV RECVR SELF WHEREIS].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
     {
@@ -1251,7 +1250,6 @@ class TestIsa < Minitest::Test
     m = model("timers")
     assert_equal [], refusals(m, :timers)
     assert_equal [], verifier_breaches(m, :timers)
-    assert_equal [[0, 7], [4, 6]], m.rows(:send_price, prog: :timers).map { [_1.pc, _1.fuel] }.sort
     assert_equal({ "TIMER" => :passes, "CANCEL" => :passes },
                  %w[TIMER CANCEL].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
     assert_equal({ peer: 0, timer: 1 }, m.rows(:origin_kind).to_h { [_1.name, _1.number] })
@@ -1262,15 +1260,31 @@ class TestIsa < Minitest::Test
     }.each { |name, (fn, pc, rule)| assert_refused(sample(name), :timers, [[fn, 1, pc, rule]], [fn, pc, rule]) }
   end
 
+  def assert_violates(label, edits)
+    found = findings(patched(edits).database)
+    assert_equal [label], found.select { _1.first == :violation }.map { _1[1] }.uniq, label
+    assert_equal [:violation], found.map(&:first).uniq, label
+  end
+
   def test_message_row_constraints
     recv = 'mnemonic: "RECV",  trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :record, collection_point: 0, resumes: 1'
     { message_without_descriptor: ["trailing: :descriptor", "trailing: :k"],
       message_without_its_price: ["pricing: :record", "pricing: :message"],
-      receive_without_resumes: ["resumes: 1", "resumes: 0"],
+      message_without_resumes: ["resumes: 1", "resumes: 0"],
       message_above_maxstep: ["cost: 8", "cost: 9"] }.each do |label, (from, to)|
-      found = findings(patched(recv => recv.sub(from, to)).database)
-      assert_equal [label], found.select { _1.first == :violation }.map { _1[1] }.uniq, label
-      assert_equal [:violation], found.map(&:first).uniq, label
+      assert_violates label, recv => recv.sub(from, to)
+    end
+    send = 'mnemonic: "SEND",  trailing: :descriptor, a: :send_address, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1'
+    assert_violates :message_without_resumes, send => send.sub("resumes: 1", "resumes: 0")
+  end
+
+  # A step of a walk pays for the largest visit, for the longest commit and for a
+  # character, each at its bound and one past it.
+  def test_walk_constraints
+    constant = ->(name, value) { "constant(name: :#{name}, value: #{value})" }
+    assert_empty findings(patched(constant.(:walk_object, 2) => constant.(:walk_object, 11), constant.(:walk_commit, 2) => constant.(:walk_commit, 12)).database)
+    { walk_piece_above_step: [:walk_object, 2, 12], walk_commit_above_step: [:walk_commit, 2, 13], walk_text_below_character: [:walk_text, 4, 3] }.each do |label, (name, is, past)|
+      assert_violates label, constant.(name, is) => constant.(name, past)
     end
   end
 

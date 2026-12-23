@@ -3488,39 +3488,53 @@ meaning_whereis(smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
- * A send of the message at message to the service that *a names, or to the
- * process whose address the two words at a hold, with its outcome in *a.
- * False is the fault BadMessage.
+ * A step of the send by the instruction at pc of the message at message, to the
+ * service that *a names, or to the process whose address the two words at a
+ * hold, with its outcome in *a.  Whichever it is, each step finds it anew.
  */
-[[gnu::noinline]] static bool
-send_from(const smlm_process_t *process, bool service, uint32_t descriptor,
-    const uint32_t *message, uint32_t *a)
+[[gnu::noinline]] static smlm_sending_t
+send_from(const smlm_process_t *process, bool service, uint32_t pc,
+    uint32_t descriptor, const uint32_t *message, uint32_t *a)
 {
 	const smlm_peers_t *peers = process->peers;
 
 	return (smlm_peers_send(peers, service ?
 	    smlm_peer_of_service(peers, a[0]) : smlm_peer_at(peers, a[0], a[1]),
-	    process->objects, descriptor, message, a));
+	    process->objects, pc, descriptor, message, a));
+}
+
+/*
+ * SEND and SENDS.  A send whose walk goes on leaves the PC at the instruction,
+ * whose next step goes on with it.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+send_step(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end, bool service)
+{
+	switch (send_from(r->call->process, service, r->pc, trailing(r, o),
+	    &r->slots[o->b], &r->slots[o->a])) {
+	case SMLM_SENDING_DONE:
+		r->pc = end;
+		return (SMLM_STEP_GO_ON);
+	case SMLM_SENDING_GOES_ON:
+		return (SMLM_STEP_GO_ON);
+	case SMLM_SENDING_BAD_MESSAGE:
+		break;
+	}
+	return (fault(r, SMLM_ISA_FAULT_BAD_MESSAGE));
 }
 
 /* SEND A,B,d: A becomes the outcome of a send to the address in A and A + 1. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_send(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_send(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
-	if (!send_from(r->call->process, false, trailing(r, o),
-	    &r->slots[o->b], &r->slots[o->a]))
-		return (fault(r, SMLM_ISA_FAULT_BAD_MESSAGE));
-	return (SMLM_STEP_GO_ON);
+	return (send_step(r, o, end, false));
 }
 
 /* SENDS A,B,d: A becomes the outcome of a send to the service that A names. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_sends(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_sends(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
-	if (!send_from(r->call->process, true, trailing(r, o),
-	    &r->slots[o->b], &r->slots[o->a]))
-		return (fault(r, SMLM_ISA_FAULT_BAD_MESSAGE));
-	return (SMLM_STEP_GO_ON);
+	return (send_step(r, o, end, true));
 }
 
 /*
@@ -3735,18 +3749,17 @@ step_price(smlm_layout_t layout, const smlm_hot_t *r, smlm_isa_opcode_t op,
 		return (record_price(r->call->process, smlm_row_cost(op),
 		    trailing(r, o)));
 #ifdef SMLM_STEPS_SEED_SEND_BY_CONTENT
-	{
-		smlm_isa_opcode_info_t info = { .cost = 0 };
+	if (smlm_pricing(op) == SMLM_ISA_PRICING_MESSAGE &&
+	    r->call->objects != NULL) {
+		smlm_message_walk_t w;
 		uint8_t record[SMLM_IMAGE_GREATEST_MESSAGE_LIMIT];
-		uint32_t bytes;
 
-		(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-		if (info.pricing == SMLM_ISA_PRICING_MESSAGE &&
-		    r->call->objects != NULL &&
-		    smlm_message_pack(r->call->objects, trailing(r, o),
-		    &r->slots[o->b], UINT32_MAX, record, &bytes) == SMLM_PACKED)
-			return ((uint32_t)info.cost +
-			    smlm_message_units(bytes));
+		w.units = SMLM_ISA_WALK_UNITS;
+		if (smlm_message_pack_first(&w, r->call->objects, trailing(r, o),
+		    &r->slots[o->b], SMLM_IMAGE_GREATEST_MESSAGE_LIMIT,
+		    record) == SMLM_PACKED)
+			return (1 + smlm_message_units(
+			    (uint32_t)(w.place.to - record)));
 	}
 #endif
 	/* The object memory holds the code's shape table at hand. */

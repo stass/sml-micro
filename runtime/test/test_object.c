@@ -4763,10 +4763,17 @@ test_collection_refuses_changes(smlm_unit_t *unit)
 	}
 }
 
+/* An instruction that sends, and one at another place. */
+static const smlm_owner_t SENDER = { .kind = SMLM_PENDING_MESSAGE, .pc = 9 };
+static const smlm_owner_t OTHER_SENDER = { .kind = SMLM_PENDING_MESSAGE,
+    .pc = 8 };
+
 /*
  * A process packs a message in its mark stack between collections and at no
  * time during one, whatever unit it stopped after; and a collection leaves the
- * same whatever a message left there.
+ * same whatever a message left there.  A walk that goes on keeps the room for the
+ * instruction that began it, and no collection, creation, build or region begins
+ * until it ends.
  */
 static void
 test_packing_room(smlm_unit_t *unit)
@@ -4777,34 +4784,63 @@ test_packing_room(smlm_unit_t *unit)
 	smlm_room_outcome_t ended;
 	smlm_frames_t frames;
 	fixture_t *f = slicing_fixture(unit, &p, &m, stack, &frames);
+	const smlm_message_place_t place = { .at = 3, .depth = 1 }, *kept;
 	uint8_t *room;
 
 	/* Its mark stack holds less than a message. */
-	SMLM_CHECK(unit, smlm_objects_packing_room(f->objects) == NULL);
+	SMLM_CHECK(unit, smlm_objects_packing_room(f->objects, SENDER,
+	    &kept) == NULL);
 	release(f);
 	p = (program_t){ .units = 0 };
 	m = (maps_t){ .count = 0 };
 	deep = true;
 	f = slicing_fixture(unit, &p, &m, stack, &frames);
 	deep = false;
-	room = smlm_objects_packing_room(f->objects);
+	room = smlm_objects_packing_room(f->objects, SENDER,
+	    &kept);
 	SMLM_CHECK(unit, room == (uint8_t *)&f->block[MARK_STACK_AT]);
 	memset(room, 0x5a, SMLM_IMAGE_GREATEST_MESSAGE_LIMIT);
 	fixture_holds(unit, begin_collection(f, &frames));
 	do {
-		SMLM_CHECK(unit, smlm_objects_packing_room(f->objects) == NULL);
+		SMLM_CHECK(unit, smlm_objects_packing_room(f->objects, SENDER,
+	    &kept) == NULL);
 		steps++;
 	} while (!smlm_collection_step(f->objects, TEST_COLLECTOR, 1, &used,
 	    &ended) && steps < 10000);
 	SMLM_CHECK(unit, ended == SMLM_ROOM_THERE &&
-	    smlm_objects_packing_room(f->objects) == room);
+	    smlm_objects_packing_room(f->objects, SENDER,
+	    &kept) == room);
 	SMLM_CHECK(unit, memcmp(f->block + HEAP_AT, COLLECTED,
 	    sizeof(COLLECTED)) == 0 && memcmp(stack, COLLECTED_SLOTS,
 	    sizeof(COLLECTED_SLOTS)) == 0);
+	/* The walk of a message that goes on. */
+	SMLM_CHECK(unit, kept == NULL);
+	smlm_message_walk_keep(f->objects, SENDER, &place);
+	SMLM_CHECK(unit, smlm_objects_packing_room(f->objects, SENDER,
+	    &kept) == room &&
+	    smlm_objects_packing_room(f->objects, OTHER_SENDER,
+	    &kept) == NULL);
+	(void)smlm_objects_packing_room(f->objects, SENDER, &kept);
+	SMLM_CHECK(unit, kept != NULL && kept->at == 3);
+	SMLM_CHECK(unit, !begin_collection(f, &frames) &&
+	    !smlm_collection_pending(f->objects));
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER,
+	    SMLM_SPACE_HEAP, smlm_shape_id(PAIR), 0, 0) != SMLM_CREATE_STARTED);
+	SMLM_CHECK(unit, smlm_region_enter(f->region_state, 16) !=
+	    SMLM_REGION_DONE);
+	smlm_message_walk_end(f->objects);
+	SMLM_CHECK(unit, smlm_objects_packing_room(f->objects, SENDER,
+	    &kept) == room && kept == NULL);
+	/* Nor does a walk outlive its process. */
+	smlm_message_walk_keep(f->objects, SENDER, &place);
+	smlm_objects_bind(f->objects, f->code, f->region_state);
+	SMLM_CHECK(unit, smlm_objects_packing_room(f->objects, SENDER,
+	    &kept) == room && kept == NULL);
 	/* No other pending operation gives it either. */
 	fixture_holds(unit, smlm_create_begin(f->objects, TEST_OWNER,
 	    SMLM_SPACE_HEAP, smlm_shape_id(PAIR), 0, 0) == SMLM_CREATE_STARTED);
-	SMLM_CHECK(unit, smlm_objects_packing_room(f->objects) == NULL);
+	SMLM_CHECK(unit, smlm_objects_packing_room(f->objects, SENDER,
+	    &kept) == NULL);
 	release(f);
 }
 

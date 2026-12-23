@@ -1582,17 +1582,6 @@ message_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 	}
 }
 
-/* Its trailing unit, the descriptor, lies in the code: decode() admitted it. */
-uint32_t
-smlm_code_send_units(const smlm_code_t *code, const smlm_operands_t *o)
-{
-	smlm_message_figures_t message = { .largest = 0 };
-
-	(void)smlm_code_message(code,
-	    smlm_code_unit_at(code->code, o->word_at + 1), &message);
-	return (smlm_message_units(message.largest));
-}
-
 /* The slots an operand of this role spans: the more it reads or writes. */
 static uint32_t
 operand_span(const smlm_isa_operand_info_t *info)

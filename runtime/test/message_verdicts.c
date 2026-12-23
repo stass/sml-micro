@@ -27,6 +27,8 @@ outcome_name(smlm_packing_t outcome)
 	switch (outcome) {
 	case SMLM_PACKED:
 		return ("sized");
+	case SMLM_PACKING_GOES_ON:
+		break;
 	case SMLM_PACKING_BAD_MESSAGE:
 		return ("bad_message");
 	case SMLM_PACKING_TOO_LARGE:

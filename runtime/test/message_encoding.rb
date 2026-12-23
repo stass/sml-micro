@@ -43,16 +43,29 @@ class MessageEncoding
     [Vector[SchemaTables.vector(0, "s"), [SchemaAdmission.flat("s", *[Empty[0]] * 2)]], :i16]
   ].freeze
 
-  # Values that a random one hardly ever is, each a type and its slots: null as
-  # the last of many constructors, which must cost no search, and an object of
-  # another datatype's constructor where the type has a singleton.
+  # Values that a random one hardly ever is, each a type, its slots and
+  # the limit of its app, 64 where none is given: null as the last of many
+  # constructors, which must cost no search, and an object of
+  # another datatype's constructor where the type has a singleton; and values
+  # whose walk takes several steps.
   FIXED = {
     "null as the last of 300" =>
       [[SchemaAdmission.boxed(*Array.new(299) { SchemaAdmission.box(_1, [:u8]) }, :null)], ->(_) { [0] }],
     "a foreign object for a singleton" =>
       [[SchemaAdmission.boxed(:null, Singleton[SchemaTables.constructor(1, "")], SchemaAdmission.box(2, [:u8])),
         SchemaAdmission.boxed(:null, SchemaAdmission.box(1, [:u8]))],
-       ->(memory) { [memory.shaped(SchemaTables.constructor(1, "s"), 0, [7]), 0] }]
+       ->(memory) { [memory.shaped(SchemaTables.constructor(1, "s"), 0, [7]), 0] }],
+    "124 elements of a tag" =>
+      [[Vector[SchemaTables.vector(0, "s"), [SchemaAdmission.flat("s", *[Empty[0]] * 2)]]],
+       ->(memory) { [memory.shaped(SchemaTables.vector(0, "s"), 124, Array.new(124) { _1 % 2 })] }, 128],
+    # Characters of each length, a few bytes from where any step ends.
+    **["\u00e9", "\u20ac", "\u{1f600}"].product((0..3).to_a).to_h do |character, before|
+      text = "a" * before + character * ((250 - before) / character.bytesize)
+      ["#{text.length} characters of up to #{character.bytesize} bytes, #{before} before",
+       [[:string], ->(memory) { [memory.string(text.b), 0, 8 * text.bytesize] }, 256]]
+    end,
+    "a long text with a bad end" =>
+      [[:string], ->(memory) { [memory.string(("\u20ac" * 80).b + "\x80".b * 5), 0, 8 * 245] }, 256]
   }.freeze
 
   # A type with its figures, and a value of it with what must become of it.
@@ -129,7 +142,7 @@ class MessageEncoding
   end
 
   def fixed
-    types(FIXED.values.map(&:first), FIXED.map { 64 }).zip(FIXED).map do |type, (name, (_, slots))|
+    types(FIXED.values.map(&:first), FIXED.values.map { _1[2] || 64 }).zip(FIXED).map do |type, (name, (_, slots))|
       memory = memory(type)
       wanted(name, type, memory, slots.(memory), 256)
     end

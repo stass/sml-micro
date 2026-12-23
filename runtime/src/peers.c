@@ -26,6 +26,10 @@
 
 static_assert(SMLM_ISA_ORIGIN_WORDS == 3, "the origin is three words");
 
+#ifdef SMLM_PEERS_SEED_ROOM_RESERVED
+enum { RESERVED = 4 };	/* words */
+#endif
+
 static smlm_inbox_t	*inbox_of(const smlm_process_slot_t *s,
     uint32_t descriptor);
 
@@ -46,62 +50,138 @@ smlm_peers_whereis(const smlm_peers_t *peers, uint32_t service, uint32_t *to)
 	to[2] = s != NULL ? s->generation : 0;
 }
 
-bool
-smlm_peers_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
-    smlm_objects_t *objects, uint32_t descriptor, const uint32_t *message,
-    uint32_t *outcome)
+/* The end of a send whose walk was pending at place, or NULL. */
+static smlm_sending_t
+send_ends(smlm_objects_t *objects, const smlm_message_place_t *place,
+    smlm_sending_t how)
 {
-	smlm_inbox_t *inbox;
+	if (place != NULL)
+		smlm_message_walk_end(objects);
+	return (how);
+}
+
+/*
+ * Copies the finished record into the ring of the process in to and wakes it,
+ * or finds no room: the outcome of the send.
+ */
+static smlm_isa_send_outcome_t
+commit(const smlm_peers_t *peers, const smlm_process_slot_t *to,
+    const uint8_t *record, uint32_t bytes)
+{
+#ifdef SMLM_PEERS_SEED_PUBLISHED_EARLY
+	/* Seeded fault: the record is published without its last byte. */
+	bytes = bytes > 0 ? bytes - 1 : 0;
+#endif
+	if (!smlm_mailbox_append(&to->inbox->mailbox, record, bytes,
+	    (uint16_t)peers->app, *peers->clock))
+#ifndef SMLM_PEERS_SEED_OUTCOMES_EXCHANGED
+		return (SMLM_ISA_SEND_OUTCOME_FULL);
+#else
+		/* Seeded fault: a full ring and no process change places. */
+		return (SMLM_ISA_SEND_OUTCOME_CLOSED);
+#endif
+#ifndef SMLM_PEERS_SEED_NO_WAKE
+	/* Seeded fault: without this, a process that waits never runs again. */
+	(void)smlm_sched_wake(peers->sched, peers->app,
+	    (uint32_t)(to - peers->slots));
+#endif
+	return (SMLM_ISA_SEND_OUTCOME_SENT);
+}
+
+/* The units of the commit of a record of bytes bytes. */
+static uint32_t
+commit_units(uint32_t bytes)
+{
+	return (SMLM_ISA_WALK_COMMIT + smlm_walk_copy_units(bytes));
+}
+
+/*
+ * The seeded faults of a send of several steps, each in its first:
+ * SMLM_PEERS_SEED_FOUND_ONCE keeps the receiver found there for the others,
+ * SMLM_PEERS_SEED_ROOM_RESERVED takes room of its ring that the commit gives
+ * back, SMLM_PEERS_SEED_FULL_FIRST answers full where the ring has no room for
+ * another record of what is packed, and SMLM_PEERS_SEED_PUBLISHED_FIRST puts
+ * that into the ring.
+ */
+smlm_sending_t
+smlm_peers_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
+    smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *outcome)
+{
+	const smlm_owner_t owner = { .kind = SMLM_PENDING_MESSAGE, .pc = pc };
+	const smlm_message_place_t *place;
 	uint8_t *record;
+	smlm_message_walk_t walk;
+	smlm_packing_t packing;
 	uint32_t bytes;
 
+#ifdef SMLM_PEERS_SEED_FOUND_ONCE
+	static const smlm_process_slot_t *found;
+
+	(void)smlm_objects_packing_room(objects, owner, &place);
+	if (place == NULL)
+		found = to;
+	to = found;
+#endif
 	if (to == NULL) {
 #ifndef SMLM_PEERS_SEED_OUTCOMES_EXCHANGED
 		*outcome = SMLM_ISA_SEND_OUTCOME_CLOSED;
 #else
 		*outcome = SMLM_ISA_SEND_OUTCOME_FULL;
 #endif
-		return (true);
+		/* A process that is alone may have no object memory. */
+		if (objects != NULL)
+			smlm_message_walk_end(objects);
+		return (SMLM_SENDING_DONE);
 	}
-	inbox = inbox_of(to, descriptor);
-	if (inbox == NULL)
-		return (false);
-	record = smlm_objects_packing_room(objects);
+	record = smlm_objects_packing_room(objects, owner, &place);
 	/* Not reached: no send begins while an operation is pending. */
 	if (record == NULL)
 		__builtin_trap();
+	if (inbox_of(to, descriptor) == NULL)
+		return (send_ends(objects, place, SMLM_SENDING_BAD_MESSAGE));
+	walk.units = SMLM_ISA_WALK_UNITS;
 	/* Both processes are of one app, so the one limit is the app's. */
-	switch (smlm_message_pack(objects, descriptor, message,
-	    SMLM_IMAGE_GREATEST_MESSAGE_LIMIT, record, &bytes)) {
+	packing = place != NULL ?
+	    smlm_message_pack_next(&walk, objects, descriptor, place) :
+	    smlm_message_pack_first(&walk, objects, descriptor, message,
+	    SMLM_IMAGE_GREATEST_MESSAGE_LIMIT, record);
+	switch (packing) {
 	case SMLM_PACKED:
+		bytes = (uint32_t)(walk.place.to - record);
+		if (walk.units < commit_units(bytes))
+			break;
+#ifdef SMLM_PEERS_SEED_ROOM_RESERVED
+		if (place != NULL)
+			to->inbox->mailbox.area += RESERVED;
+#endif
+		*outcome = commit(peers, to, record, bytes);
+		return (send_ends(objects, place, SMLM_SENDING_DONE));
+	case SMLM_PACKING_GOES_ON:
 		break;
 	case SMLM_PACKING_BAD_MESSAGE:
-		return (false);
+		return (send_ends(objects, place, SMLM_SENDING_BAD_MESSAGE));
 	case SMLM_PACKING_TOO_LARGE:
 		*outcome = SMLM_ISA_SEND_OUTCOME_TOO_LARGE;
-		return (true);
+		return (send_ends(objects, place, SMLM_SENDING_DONE));
 	}
-#ifdef SMLM_PEERS_SEED_PUBLISHED_EARLY
-	/* Seeded fault: the record is published without its last byte. */
-	bytes = bytes > 0 ? bytes - 1 : 0;
+#ifdef SMLM_PEERS_SEED_ROOM_RESERVED
+	if (place == NULL)
+		to->inbox->mailbox.area -= RESERVED;
 #endif
-	if (!smlm_mailbox_append(&inbox->mailbox, record, bytes,
-	    (uint16_t)peers->app, *peers->clock)) {
-#ifndef SMLM_PEERS_SEED_OUTCOMES_EXCHANGED
+#ifdef SMLM_PEERS_SEED_FULL_FIRST
+	if (place == NULL && to->inbox->mailbox.messages > 0) {
 		*outcome = SMLM_ISA_SEND_OUTCOME_FULL;
-#else
-		/* Seeded fault: a full ring and no process change places. */
-		*outcome = SMLM_ISA_SEND_OUTCOME_CLOSED;
-#endif
-		return (true);
+		return (SMLM_SENDING_DONE);
 	}
-#ifndef SMLM_PEERS_SEED_NO_WAKE
-	/* Seeded fault: without this, a process that waits never runs again. */
-	(void)smlm_sched_wake(peers->sched, peers->app,
-	    (uint32_t)(to - peers->slots));
 #endif
-	*outcome = SMLM_ISA_SEND_OUTCOME_SENT;
-	return (true);
+#ifdef SMLM_PEERS_SEED_PUBLISHED_FIRST
+	if (place == NULL)
+		(void)commit(peers, to, record,
+		    (uint32_t)(walk.place.to - record));
+#endif
+	smlm_message_walk_keep(objects, owner, &walk.place);
+	return (SMLM_SENDING_GOES_ON);
 }
 
 bool

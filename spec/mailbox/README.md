@@ -108,7 +108,7 @@ The decisions a variant replaces are small relations of their own, each guarded 
 | 4 | `send_full` | The message area lacks room. |
 | 5 | `send_ok` | Always. |
 
-A check that fails beyond the limit is never made, so such a value is `TooLarge`. `charged` gives every outcome of a sender one price, that of the type's largest encoding, a figure of the sender's own image under its app's limit. `Reply.send` has its own order (`reply_refusal`), `TooLarge` before `Closed`, so that a target's state is learned only by answering it.
+A check that fails beyond the limit is never made, so such a value is `TooLarge`. `reached` states how far the walk goes before the outcome is decided, and `charged` gives a send as many steps, a step here going through one unit, and one where it reached none. `Reply.send` has its own order (`reply_refusal`), `TooLarge` before `Closed`, so that a target's state is learned only by answering it.
 
 ## What is abstracted away
 
@@ -136,7 +136,7 @@ Each constraint states a rule of section 12, quoted in its comment. The accounti
 | `ring_overflow` | The ring never holds more than the message area plus one marker per configured slot. | Arrival order | `always_append`: a firing or reply never reuses a dead marker; `space_at_registration` (A2): senders may use the marker space of a slot with no registration. |
 | `refusal_changed_state` | `Full`, `Closed`, `TooLarge` and a fault of the sender change nothing. | Invariants; Messages; Replies | `full_sweeps`: a send that returns `Full` removes a dead marker at the head. |
 | `send_decided_wrongly` | An absent receiver answers `Closed` and a live one never does; the sender faults exactly when a check fails in the part of the value within both limits; a value above either limit is `TooLarge`, never `Full` and never sent; `Full` means that the area lacks room. | Messages, "Send never waits, and its outcomes come in one order" | `send_space_first`: the ring's space is tested before the size; `send_size_first`: the value is sized before the destination is looked at; `send_receiver_limit`: the sender's own limit is not read; `send_walks_whole`: the walk reads past the limit. |
-| `send_unpriced` | Every outcome of a send costs the price of its type. | The same | `refusals_free`: only a send that succeeds is charged. |
+| `send_unpriced` | Every outcome of a send pays for the steps its walk took. | The same | `refusals_free`: only a send that succeeds is charged. |
 | `record_removed_by_arrival` | No arrival takes a record out of the ring, so a firing that takes over a marker is delivered at its place. | Arrival order; How a watched process ended | `firing_moves_marker`: a firing moves its slot's marker to the tail. |
 | `empty_area_refuses` | A send to a ring that holds no message is never `Full`. | Routes between apps | `fits_counts_markers`: markers are charged to senders. |
 | `message_unaccounted` | Every accepted message not yet delivered or discarded is in the ring exactly once, and the ring holds no other. | Messages, "What a successful send means" | `wrong_record_removed`: a receive removes the message behind the one it delivers. |

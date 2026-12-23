@@ -144,6 +144,38 @@ let written =
        self, sum))\n\
        else go (n - 1, sum + Process.receive self * work (300, 0))\n\
        in go (12, 0) end";
+    program "long messages of two senders" ~limit:128
+      [ class_ "taker" "take" ~ring:280 ~heap:8192; class_ "hues" "hues" ~heap:8192;
+        class_ "texts" "texts" ~heap:8192 ]
+      "datatype hue = Red of u8 | Blue of u16\n\
+       datatype note = Hues of hue vector | Text of string * string | Deep of \
+       {a : int, rest : note2}\n\
+       and note2 = End of (u16 * bool) vector * string\n\
+       fun give (n, m : note) = if n = 0 then () else\n\
+       case Service.send (Services.taker, m) of\n\
+       Ok () => give (n - 1, m) | Err Process.Full => give (n, m) | Err _ => \
+       ()\n\
+       fun hues ((), _ : int Process.mailbox) =\n\
+       (give (3, Hues (Vector.tabulate (40, fn i => if i mod 3 = 0 then Red 7 \
+       else Blue 300)));\n\
+       give (2, Deep {a = 5, rest = End (Vector.tabulate (30, fn i => (9, i \
+       mod 2 = 0)), \"tail\")}))\n\
+       fun rep (0, _, s) = s | rep (n, x, s) = rep (n - 1, x, s ^ x)\n\
+       fun texts ((), _ : int Process.mailbox) =\n\
+       (give (3, Text (rep (12, \"a\\226\\130\\172\", \"\"), rep (14, \
+       \"\\240\\159\\152\\128\", \"\")));\n\
+       give (1, Text (\"\", rep (55, \"\\194\\169\", \"\"))))\n\
+       fun weigh (Hues v) = Vector.foldl (fn (Red r, n) => n + U8.toInt r | \
+       (Blue b, n) => n + U16.toInt b) 0 v\n\
+       | weigh (Text (a, b)) = String.size a * 1000 + String.size b\n\
+       | weigh (Deep {a, rest = End (v, s)}) =\n\
+       Vector.foldl (fn ((w, b), n) => n + U16.toInt w + (if b then 1 else \
+       0)) a v + String.size s\n\
+       fun take ((), self : note Process.mailbox) =\n\
+       let fun go (0, sum) = sum | go (n, sum) = go (n - 1, sum + weigh \
+       (Process.receive self))\n\
+       in if go (9, 0) = 0 then ignore (Process.send (Process.self self, Text \
+       (\"\", \"\"))) else () end";
     program "closed after a return"
       [ class_ "watcher" "watch"; class_ "quitter" "quit"; class_ "log" "keep" ]
       ~shows:[ "Closed"; "no process" ]

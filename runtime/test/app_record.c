@@ -12,12 +12,12 @@
 #include <stdlib.h>
 
 #include "app_record.h"
-#include "codec.h"
 #include "mailbox.h"
 #include "peers.h"
 #include "runner_start.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
+#include "whole_walk.h"
 
 /*
  * What a send names: the word of a service, noted when the step looks the
@@ -114,9 +114,9 @@ recorded_whereis(const smlm_peers_t *peers, uint32_t service, uint32_t *to)
 		    to[2]);
 }
 
-bool
+smlm_sending_t
 recorded_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
-    smlm_objects_t *objects, uint32_t descriptor,
+    smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
     const uint32_t *message, uint32_t *outcome)
 {
 	const uint32_t named[] = { outcome[0], outcome[1] };
@@ -126,15 +126,19 @@ recorded_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
 	uint8_t record[SMLM_IMAGE_GREATEST_MESSAGE_LIMIT];
 	uint32_t bytes = 0;
 	message_copy_t copy;
+	smlm_sending_t sending;
 
 	by_service = false;
 	/* Before the send, whose outcome may take a slot of the message. */
-	(void)smlm_message_pack(objects, descriptor, message,
-	    SMLM_IMAGE_GREATEST_MESSAGE_LIMIT, record, &bytes);
+	(void)whole_walk(objects, descriptor, message,
+	    SMLM_IMAGE_GREATEST_MESSAGE_LIMIT, SMLM_ISA_WALK_UNITS, record,
+	    &bytes);
 	if (to != NULL && to->inbox != NULL)
 		entered = to->inbox->mailbox;
-	if (!smlm_peers_send(peers, to, objects, descriptor, message, outcome))
-		return (false);
+	sending = smlm_peers_send(peers, to, objects, pc, descriptor, message,
+	    outcome);
+	if (sending != SMLM_SENDING_DONE)
+		return (sending);
 	print_actor(peers, slot);
 	if (service)
 		printf("send service %" PRIu32 " ", service_named);
@@ -171,8 +175,7 @@ recorded_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
 		printf("outcome_%" PRIu32 "\n", *outcome);
 		break;
 	}
-	return (true);
-}
+	return (sending);}
 
 /* The message that a receive of the process in slot would take, if any. */
 static message_copy_t

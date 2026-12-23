@@ -295,15 +295,17 @@ class TestMailbox < Minitest::Test
   end
 
   # Every attempt has one outcome, whatever the sender, the value, its
-  # checks, the receiver and the room, and all outcomes cost a sender the
-  # same: the largest encoding of the type under its own app's limit.
+  # checks, the receiver and the room, and pays for each unit that its walk
+  # reached, and for its first step where it reached none.
   def test_every_send_is_decided_and_priced
     model = model("send_refusals")
     assert_equal model.rows(:offered).count, model.rows(:outcome).count
     assert_equal model.rows(:sender).count * (3 + 4 + 5) * 4, model.rows(:outcome).count
-    charges = model.rows(:charged).group_by(&:sender).transform_values { |rows| rows.to_h { [_1.kind, _1.units] } }
-    kinds = model.rows(:outcome).map(&:kind).uniq
-    assert_equal({ inside: 2, route_above: 3, route_below: 1 }.transform_values { |units| kinds.to_h { [_1, units] } }, charges)
+    # Those the sender and the receiver have, the smaller of the two.
+    limits = { inside: 2, route_above: 2, route_below: 1 }
+    wrong = model.rows(:charged).reject { _1.steps == (_1.live.zero? ? 1 : [1, [_1.size, limits.fetch(_1.sender), _1.check].min].max) }
+    assert_equal model.rows(:offered).count, model.rows(:charged).count
+    assert_equal [], wrong
   end
 
   # A monitor's firing takes over a canceled registration's marker ahead of
@@ -494,7 +496,7 @@ class TestMailbox < Minitest::Test
           [:send_decided_wrongly, { kind: :send_fault, live: 1, sender:, size:, check: }]
         end
       },
-      refusals_free: { "send_refusals" => %i[send_closed send_fault send_full send_too_large].product([[:inside, 2], [:route_above, 3], [:route_below, 1]]).map { |v, (a, l)| [:send_unpriced, { v:, a:, l: }] } },
+      refusals_free: { "send_refusals" => model("send_refusals").rows(:outcome).reject { _1.kind == :send_ok }.map { [:send_unpriced, { y: _1.live, a: _1.sender, z: _1.size, c: _1.check, f: _1.fits, v: _1.kind }] } },
       reply_charged_to_area: { "reply_into_full_ring" => [1, 2].map { [:reply_refused_wrongly, { kind: :reply_full, addr: 1, size: _1 }] } },
       serial_wraps: { "kept_address" => [:reply_not_waiting, 16, waiting] },
       serial_per_incarnation: { "kept_address" => [:reply_not_waiting, 14, waiting] },

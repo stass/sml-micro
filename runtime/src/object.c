@@ -346,12 +346,14 @@ smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
 	if (regions->now.ceiling > scratch_bytes)
 		regions->now.ceiling = scratch_bytes;
 	/*
-	 * The process's pending operation is the one under way, so no
-	 * construction or collection begun before its start may be taken for
-	 * it; a collection so dropped counts nothing.  Nor is a build open
-	 * that the process did not begin.
+	 * The process's pending operation is the one under way, so none begun
+	 * before its start may be taken for it; a collection so dropped counts
+	 * nothing.  Nor is a build open that the process did not begin.
 	 */
+#ifndef SMLM_OBJECT_SEED_PENDING_OUTLIVES
+	/* Seeded fault: without this, a start goes on with another's walk. */
 	objects->pending.owner.kind = PENDING_NONE;
+#endif
 	objects->build.open = false;
 }
 
@@ -1490,16 +1492,38 @@ smlm_collection_pending(const smlm_objects_t *objects)
 }
 
 uint8_t *
-smlm_objects_packing_room(smlm_objects_t *objects)
+smlm_objects_packing_room(smlm_objects_t *objects, smlm_owner_t owner,
+    const smlm_message_place_t **place)
 {
+	const pending_t *p = &objects->pending;
+
+	*place = NULL;
+	if (p->owner.kind == SMLM_PENDING_MESSAGE && p->owner.kind == owner.kind &&
+	    p->owner.pc == owner.pc)
+		*place = &p->message;
 #ifndef SMLM_OBJECT_SEED_PACK_MID_COLLECTION
-	if (objects->pending.owner.kind != PENDING_NONE)
+	else if (p->owner.kind != PENDING_NONE)
 		return (NULL);
 #endif
 	if (objects->mark_stack_entries < SMLM_IMAGE_GREATEST_MESSAGE_LIMIT /
 	    (2 * SMLM_IMAGE_WORD_BYTES))
 		return (NULL);
 	return ((uint8_t *)(objects->block + objects->mark_stack_at));
+}
+
+void
+smlm_message_walk_keep(smlm_objects_t *objects, smlm_owner_t owner,
+    const smlm_message_place_t *place)
+{
+	objects->pending.owner = owner;
+	objects->pending.message = *place;
+}
+
+void
+smlm_message_walk_end(smlm_objects_t *objects)
+{
+	if (objects->pending.owner.kind == SMLM_PENDING_MESSAGE)
+		objects->pending.owner.kind = PENDING_NONE;
 }
 
 bool

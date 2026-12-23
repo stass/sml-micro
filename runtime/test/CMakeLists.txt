@@ -664,6 +664,7 @@ foreach(seed_case IN ITEMS
     "steps|pc_early|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"
     "object|change_mid_collection|test_object|test_collection_refuses_changes|test_object\.c:[0-9]+"
     "object|pack_mid_collection|test_object|test_packing_room|test_object\.c:[0-9]+"
+    "object|pending_outlives|test_object|test_packing_room|test_object\.c:[0-9]+"
     "object|store_mid_collection|test_object|test_step_store_mid_collection|test_object\.c:[0-9]+"
     "object|create_under_build|test_build|test_build_refuses_moves|test_build\.c:[0-9]+"
     "object|build_starts_kept|test_build|test_build_every_length|test_build\.c:[0-9]+"
@@ -1185,7 +1186,8 @@ target_link_libraries(fuzz_shapes_seeds PRIVATE smlm_fuzz_shapes smlmicro
 # (fuzz_container.h), for test_container, which runs every sample, the
 # corpus and the committed findings, for fuzz_container_seeds, which
 # writes the samples out as the corpus of a fuzzing engine, and for
-# test_load, test_run and test_messages, which load images built by them.
+# test_load, test_run, test_messages and test_long_sends, which load images built
+# by them.
 add_library(smlm_container_samples STATIC container_samples.c
     exchange_samples.c fuzz_container.c)
 target_include_directories(smlm_container_samples PRIVATE
@@ -1195,6 +1197,7 @@ target_link_libraries(test_container PRIVATE smlm_container_samples)
 target_link_libraries(test_load PRIVATE smlm_container_samples)
 target_link_libraries(test_run PRIVATE smlm_container_samples)
 target_link_libraries(test_messages PRIVATE smlm_container_samples)
+target_link_libraries(test_long_sends PRIVATE smlm_container_samples)
 target_link_libraries(test_deadlines PRIVATE smlm_timer_vectors
     smlm_container_samples)
 target_link_libraries(test_turn PRIVATE smlm_container_samples)
@@ -1289,10 +1292,12 @@ target_link_libraries(message_verdicts PRIVATE smlm_fuzz_tables smlmicro
 add_test(NAME message_encoding
     COMMAND ${message_encoding} $<TARGET_FILE:message_verdicts>)
 foreach(seed_case IN ITEMS
-    "codec_seed_columns_short|sample wraps_two: sized 11"
+    "codec_seed_columns_short|a cut walk packs otherwise"
+    "codec_seed_columns_free|more loads than a step pays for"
+    "codec_seed_text_cut_anywhere|a cut walk ends otherwise"
     "codec_seed_tags_unchecked|type 4 value 15 of seed 1: sized 23"
     "codec_seed_text_as_bytes|sample note_cut: sized"
-    "codec_seed_check_past_limit|sample note_cut cut: bad_message"
+    "codec_seed_check_past_limit|a text judged past the limit"
     "codec_seed_any_singleton|a foreign object for a singleton: sized"
     "codec_seed_unused_sent|sample pick_c: sized 5"
     "utf8_seed_surrogate|sample note_surrogate_first: sized"
@@ -1832,6 +1837,53 @@ foreach(row IN LISTS message_variants message_seeds)
 	if(case)
 		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
 		    "FAIL ${case}: .*test_messages\\.c:[0-9]+")
+	endif()
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
+# Sends of several steps (test_long_sends.c): over the archives of test_messages,
+# one for each dispatch strategy and one whose processes collect at every
+# collection point; and the seeded faults, each a runtime archive compiled with
+# one, which passes only if its case fails on a check of the test: a receiver
+# found in the first step for all; room of the ring taken before the commit; a
+# full ring that decides in the first step; and a record published before its
+# walk has ended.
+set(long_send_variants
+    "switch|smlmicro_messages_switch|SMLM_DISPATCH_IS_SWITCH"
+    "goto|smlmicro_messages_goto|SMLM_DISPATCH_IS_GOTO"
+    "tail|smlmicro_messages_tail|SMLM_DISPATCH_IS_TAIL"
+    "collects|smlmicro_collects|SMLM_STRESS_COLLECT"
+    "PEERS_SEED_FOUND_ONCE|test_receiver_ends"
+    "PEERS_SEED_ROOM_RESERVED|test_second_sender"
+    "PEERS_SEED_FULL_FIRST|test_ring_changes"
+    "PEERS_SEED_PUBLISHED_FIRST|test_nothing_before_the_end")
+foreach(row IN LISTS long_send_variants)
+	string(REPLACE "|" ";" row "${row}")
+	list(GET row 0 suffix)
+	set(case)
+	if(suffix MATCHES "_SEED_")
+		set(definitions ${SMLM_DISPATCH_DEFINITION} SMLM_${suffix})
+		list(GET row 1 case)
+		string(TOLOWER "${suffix}" suffix)
+		set(archive smlmicro_long_sends_${suffix})
+		smlm_runtime_archive(${archive} ${definitions})
+	else()
+		list(GET row 1 archive)
+		list(GET row 2 definitions)
+	endif()
+	set(name test_long_sends_${suffix})
+	add_executable(${name} test_long_sends.c)
+	target_compile_definitions(${name} PRIVATE ${definitions})
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_container_samples ${archive})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	if(case)
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL ${case}: .*test_long_sends\\.c:[0-9]+")
 	endif()
 	if(SMLM_SANITIZE)
 		set_tests_properties(${name} PROPERTIES

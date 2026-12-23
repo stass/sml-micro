@@ -38,6 +38,7 @@
 #include "admission.h"
 #include "bit_write.h"
 #include "frame.h"
+#include "message_place.h"
 #include "smlm_image.h"
 #include "units.h"
 
@@ -58,13 +59,15 @@ static_assert(SMLM_ISA_CREATION_CHUNK > 0, "a creation step writes a word");
  * instruction that began an operation continues it, so a step never
  * finishes another instruction's object or another collection point's
  * collection.  The object memory holds one pending operation, none, a
- * construction (a creation under way), a collection or a bulk write of the
- * open build with a chunk left, so no two are ever under way at once.
+ * construction (a creation under way), a collection, a bulk write of the open
+ * build with a chunk left or the walk of a message with a step left, so no two
+ * are ever under way at once.
  */
 typedef enum smlm_pending_kind {
 	SMLM_PENDING_CREATION = 1,
 	SMLM_PENDING_COLLECTION,
 	SMLM_PENDING_BULK_WRITE,
+	SMLM_PENDING_MESSAGE,
 } smlm_pending_kind_t;
 
 typedef struct smlm_owner smlm_owner_t;
@@ -737,12 +740,25 @@ bool		smlm_collection_phase(const smlm_objects_t *objects,
  * Where the process packs a message that it sends:
  * SMLM_IMAGE_GREATEST_MESSAGE_LIMIT bytes of the mark stack, whose entries a
  * collection writes before it reads them, so that it finds nothing of what a
- * send left there.  NULL while any operation is pending, since a collection
- * under way keeps its place in them, and where the mark stack is smaller, which
- * no process's is.  The room is the caller's until its step ends.  The seeded
- * fault SMLM_OBJECT_SEED_PACK_MID_COLLECTION gives it during a collection too.
+ * send left there.  NULL while any operation is pending but a walk that owner
+ * began, since a collection under way keeps its place in them, and where the
+ * mark stack is smaller, which no process's is.  The room is the owner's until
+ * its walk ends: no collection begins while the walk is pending.  *place is that
+ * of the pending walk, or NULL.  The seeded fault
+ * SMLM_OBJECT_SEED_PACK_MID_COLLECTION gives the room during a collection too.
  */
-uint8_t		*smlm_objects_packing_room(smlm_objects_t *objects);
+uint8_t		*smlm_objects_packing_room(smlm_objects_t *objects,
+    smlm_owner_t owner, const smlm_message_place_t **place);
+
+/*
+ * The walk of a message that takes another step.  smlm_message_walk_keep()
+ * makes the walk of owner, a pending operation of the kind
+ * SMLM_PENDING_MESSAGE, the one of objects, which has no other pending, with
+ * its place.  smlm_message_walk_end() leaves none pending, where one is.
+ */
+void		smlm_message_walk_keep(smlm_objects_t *objects,
+    smlm_owner_t owner, const smlm_message_place_t *place);
+void		smlm_message_walk_end(smlm_objects_t *objects);
 
 /*
  * Makes every later collection point of objects collect, whether or not

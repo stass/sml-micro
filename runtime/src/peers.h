@@ -156,18 +156,35 @@ void	smlm_peers_self(const smlm_peers_t *peers, uint32_t slot,
 void	smlm_peers_whereis(const smlm_peers_t *peers,
     uint32_t service, uint32_t *to);
 
+/* What a step of a send came to. */
+typedef enum smlm_sending {
+	/* The send has its outcome. */
+	SMLM_SENDING_DONE = 1,
+	/* The walk of the message is pending: the instruction runs again. */
+	SMLM_SENDING_GOES_ON,
+	/* The sender's fault. */
+	SMLM_SENDING_BAD_MESSAGE,
+} smlm_sending_t;
+
 /*
- * Sends the message in the slots at message to the process of slot to, or to
- * none where it is NULL, and wakes that process.  The first of these decides:
+ * A step of the send of the message in the slots at message to the process of
+ * slot to, or to none where it is NULL, by the instruction at pc of the process
+ * whose object memory is objects, NULL only for one that is alone and so finds
+ * no receiver.  Its first step begins the walk of the message, and each later
+ * one, for which the caller finds the receiver anew, goes on with it; the slots
+ * and the objects of the message are as they were. The first of these decides:
  * to is NULL (closed); the process has no mailbox of the descriptor, or the
- * value fails a check of the walk; the encoding passes the message limit (too
- * large); the ring has no room (full); sent.  Returns false for the second, the
- * fault BadMessage, and otherwise true with the smlm_isa_send_outcome_t in
- * *outcome, which may be a slot of the message.  Anything but sent changes
- * nothing of the receiver.
+ * value fails a check of the walk, a bad message; the encoding passes the
+ * message limit (too large); the units of the step do not pay for the rest of
+ * the walk and the commit, and the send goes on; the ring has no room (full);
+ * sent, which wakes the receiver.
+ *
+ * Done, the smlm_isa_send_outcome_t is in *outcome, which may be a slot of the
+ * message; else nothing is written there.  Until a step has answered sent,
+ * nothing of the receiver has changed.
  */
-[[nodiscard]] bool	smlm_peers_send(const smlm_peers_t *peers,
-    const smlm_process_slot_t *to, smlm_objects_t *objects,
+[[nodiscard]] smlm_sending_t	smlm_peers_send(const smlm_peers_t *peers,
+    const smlm_process_slot_t *to, smlm_objects_t *objects, uint32_t pc,
     uint32_t descriptor, const uint32_t *message, uint32_t *outcome);
 
 /*

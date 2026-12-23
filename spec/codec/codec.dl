@@ -122,7 +122,7 @@ forbid reply_target_differs if
 # as every count is, then the elements. Slots: a view is a reference and
 # two scalars, a vector one reference. A string has the wire form, the
 # slots and the object of a byte string and is another leaf: a form tells
-# the two apart, and the sizing walk checks the text of a string alone.
+# the two apart, and the walk of a send checks the text of a string alone.
 relation counted(id: symbol, count: number, slots: string) lone per id.
 
 counted(id: :bytes, count: :i32, slots: "rss").
@@ -1468,7 +1468,7 @@ character(code: c) if complete(code: c), code_points(low: p, high: q), c >= p, c
 forbid text_differs if text(sample: s, at: a, verdict: v), not judged(sample: s, at: a, verdict: v).
 forbid text_differs if text(sample: s, at: a, bytes: n), sample(id: s, wire: w), 2 * (a + n) > length(w).
 
-# What the sizing walk makes of the value a record decodes to: every other
+# What the walk of a send makes of the value a record decodes to: every other
 # check of a value holds for a decoded one.
 relation sizing_outcome(id: symbol).
 

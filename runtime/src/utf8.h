@@ -24,4 +24,11 @@
  */
 bool		smlm_utf8_valid(const uint8_t *bytes, uint32_t count);
 
+/* Whether byte is one that continues a character and begins none. */
+static inline bool
+smlm_utf8_continues(uint8_t byte)
+{
+	return ((byte & 0xC0) == 0x80);
+}
+
 #endif /* !SMLM_UTF8_H */

@@ -1,4 +1,4 @@
-# Broken variant: the sizing walk reads the whole value whatever the limit,
+# Broken variant: the walk reads the whole value whatever the limit,
 # so a check that fails beyond the limit is a fault and not TooLarge.
 #
 # Loaded after mailbox.dl. It replaces `walked` ("nothing past the limit is

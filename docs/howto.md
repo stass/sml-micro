@@ -34,11 +34,13 @@ M0 in progress (repo + skeletons). Today:
 * An app's processes as a step reaches them = `runtime/src/peers.h`
   (`smlm_peers_t`: slots w/ generation + `smlm_inbox_t`, slot of each service;
   `smlm_peer_at`, `smlm_peer_of_service` = the only way from a word to a
-  process; `smlm_process_slot_end` = the only end; `peers.c` = a send and a
-  receive whole, `smlm_peers_pending` = what prices a receive). The loader fills it,
+  process; `smlm_process_slot_end` = the only end; `peers.c` = a step of
+  a send (`smlm_peers_send`: receiver found anew, walk, commit) and a receive
+  whole, `smlm_peers_pending` = what prices a receive). The loader fills it,
   `smlm_process_block_start` a slot of it; a process started without = alone
   (vectors, `differential_runner`). Test: `test_messages.c` (hand-built images,
-  each dispatch strategy, seeds `test_messages_*_seed_*`).
+  each dispatch strategy, seeds `test_messages_*_seed_*`); a send paused after
+  each step, w/ what others do in between: `test_long_sends.c`.
 * A receive w/ a deadline (RECVBY) = `smlm_peers_receive_by` (peers.c: the
   receive, then the deadline only where the ring is empty; arms + removes its
   timer entry); DUE = `smlm_peers_instant`; a duration -> ticks only by
@@ -82,9 +84,14 @@ M0 in progress (repo + skeletons). Today:
   (`schema_samples.rb`: new rule -> sample there), random tables
   (`schema_hostile.rb`; 100 tables = 3 s of Strata), writer
   `schema_tables.rb`; fuzz target `fuzz_tables.c`, seeds `--seeds DIR`);
-  walked by `runtime/src/codec.c` (`smlm_message_pack`: one walk
-  checks + encodes into 256 bytes of the caller; a send gives it the mark stack,
+  walked by `runtime/src/codec.c` (`smlm_message_pack_first/next`: a step
+  of the walk that checks + encodes into 256 bytes of the caller, at most
+  `w->units` units (`spec/isa` constants `walk_*`; counted in codec.c where the
+  work is, checked by `pack_in_steps` of fuzz_messages.c); the place between two
+  steps = `message_place.h`, kept in the bytes of a pending collection
+  (`smlm_message_walk_keep/end`); a send gives it the mark stack,
   `smlm_objects_packing_room`, then `smlm_mailbox_append` copies + publishes;
+  a test that wants the whole walk: `runtime/test/whole_walk.h`;
   elements of numbers + tags alone (`smlm_plain_bytes`) by `columns()`, a loop a
   field, here + in the decoder;
   table + limit only via `smlm_code_messages`; words of a table read through

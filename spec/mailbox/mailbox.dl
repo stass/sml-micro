@@ -308,7 +308,7 @@ units(id: s, u: k + 2 * j) if
 # ---------------------------------------------------------------------------
 
 # What a send is given: a value whose encoding takes `size` units, and the
-# place of the first check that fails. The sizing walk goes through the
+# place of the first check that fails. The walk goes through the
 # encoding unit by unit and makes a unit's checks as it reads it. Place 0 is
 # the step's descriptor, compared before the walk begins; the place after
 # the last unit is that of a sound value, of which no check fails.
@@ -368,13 +368,22 @@ outcome(live: y, sender: a, size: z, check: c, fits: f, kind: v) if
   r = min(k) { holds(kind: u, live: y, sender: a, size: z, check: c, fits: f), send_order(kind: u, rank: k) },
   send_order(kind: v, rank: r).
 
-# "Every attempted send pays the price of its type, whatever its outcome":
-# the price is that of the type's largest encoding, a figure of the step's
-# own descriptor, and so of the sender's image under its app's limit. The
-# type here has an encoding of every size up to that limit.
-relation charged(kind: kind, sender: sender, units: 1..3) lone per (kind, sender).
-charged(kind: v, sender: a, units: l) if
-  send_order(kind: v), sender(name: a, limit: l), not replaced(rule: :charged).
+# How far the walk goes before the outcome is decided: nowhere without a
+# receiver or for a wrong descriptor, else to the check that fails or to the
+# limit, or through the value.
+relation reached(live: 0..1, sender: sender, size: 1..3, check: 0..4, fits: 0..1, units: 0..3)
+  lone per (live, sender, size, check, fits).
+reached(live: 0, sender:, size:, check:, fits:, units: 0) if
+  offered(live: 0, sender:, size:, check:, fits:).
+reached(live: 1, sender: a, size: z, check: c, fits:, units: min(n, c)) if
+  offered(live: 1, sender: a, size: z, check: c, fits:), walked(sender: a, size: z, units: n).
+
+# "An attempted send pays for the steps it takes, a refused one included": a
+# step here goes through one unit, and the first is taken whatever it finds.
+relation charged(live: 0..1, sender: sender, size: 1..3, check: 0..4, fits: 0..1, steps: 1..3)
+  lone per (live, sender, size, check, fits).
+charged(live:, sender:, size:, check:, fits:, steps: max(1, n)) if
+  reached(live:, sender:, size:, check:, fits:, units: n), not replaced(rule: :charged).
 
 # What some sender meets with a value of a size: the ring's steps are the
 # same for every sender and for every place of a failed check.
@@ -918,10 +927,13 @@ send_wrong(kind: :send_ok, live: 1, sender: a, size: z, check: c) if
   judged(kind: :send_ok, sender: a, size: z, check: c, fits: 0).
 forbid send_decided_wrongly if send_wrong(kind:, live:, sender:, size:, check:).
 
-# An outcome that costs less than the type's price would let a program have
-# the walk's work done for nothing.
+# An outcome that costs less than the walk went would let a program have the
+# walk's work done for nothing.
+relation paid(live: 0..1, sender: sender, size: 1..3, check: 0..4, fits: 0..1).
+paid(live:, sender:, size:, check:, fits:) if
+  charged(live:, sender:, size:, check:, fits:, steps: k), reached(live:, sender:, size:, check:, fits:, units: n), k >= n.
 forbid send_unpriced if
-  outcome(kind: v, sender: a), sender(name: a, limit: l), not charged(kind: v, sender: a, units: l).
+  outcome(live: y, sender: a, size: z, check: c, fits: f, kind: v), not paid(live: y, sender: a, size: z, check: c, fits: f).
 
 # "The message is in the receiver's mailbox, once": every accepted message
 # not yet delivered or discarded is in the ring exactly once, and the ring

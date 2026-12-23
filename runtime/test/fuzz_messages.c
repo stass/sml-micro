@@ -43,26 +43,35 @@ counted_utf8_valid(const uint8_t *bytes, uint32_t count)
 	return (smlm_utf8_valid(bytes, count));
 }
 
-smlm_packing_t	counted_message_pack(const smlm_objects_t *objects,
-    uint32_t descriptor, const uint32_t *slots, uint32_t limit,
-    uint8_t *record, uint32_t *bytes);
+smlm_packing_t	counted_pack_first(smlm_message_walk_t *w,
+    const smlm_objects_t *objects, uint32_t descriptor, const uint32_t *slots,
+    uint32_t limit, uint8_t *record);
+smlm_packing_t	counted_pack_next(smlm_message_walk_t *w,
+    const smlm_objects_t *objects, uint32_t descriptor,
+    const smlm_message_place_t *place);
 
 /* Only the reads of a table and of the message's slots go through load.h. */
 #define	smlm_load_le		counted_load
 #define	smlm_load_word		counted_word
 #define	smlm_utf8_valid		counted_utf8_valid
-#define	smlm_message_pack	counted_message_pack
+#define	smlm_message_pack_first	counted_pack_first
+#define	smlm_message_pack_next	counted_pack_next
 #include "../src/codec.c"
 #undef	smlm_load_le
 #undef	smlm_load_word
 #undef	smlm_utf8_valid
-#undef	smlm_message_pack
+
+#include "whole_walk.h"
 
 enum {
 	HEAP = 1024,
 	SCRATCH = 32,
 	GUARD = 0xA5,
 	MOST = SMLM_IMAGE_GREATEST_MESSAGE_LIMIT,
+	/* More units than a walk of any message takes. */
+	NO_CUT = 1 << 20,
+	/* The most loads through load.h that a unit of a step stands for. */
+	LOADS_PER_UNIT = 8,
 };
 
 static void
@@ -135,7 +144,7 @@ pack(const smlm_objects_t *objects, const uint32_t *slots, uint32_t limit,
 	require(record != NULL, "out of memory");
 	memset(record, GUARD, MOST);
 	loads = judged = 0;
-	verdict->outcome = counted_message_pack(objects, 0, slots, limit, record,
+	verdict->outcome = whole_walk(objects, 0, slots, limit, NO_CUT, record,
 	    &bytes);
 	verdict->table_words = loads;
 	verdict->judged = judged;
@@ -148,6 +157,49 @@ pack(const smlm_objects_t *objects, const uint32_t *slots, uint32_t limit,
 	for (uint32_t i = verdict->outcome == SMLM_PACKED ? bytes : limit;
 	    i < MOST; i++)
 		require(record[i] == GUARD, "a byte past the record");
+	free(record);
+}
+
+/*
+ * Packs the value in steps of units units and requires of each that it does no
+ * more than they pay for and goes on by something, and of all that they come to
+ * what the walk without a cut did.
+ */
+static void
+pack_in_steps(const smlm_objects_t *objects, const uint32_t *slots,
+    uint32_t limit, uint32_t units, const message_verdict_t *verdict)
+{
+	uint8_t *record = malloc(MOST);
+	smlm_message_place_t before;
+	smlm_message_walk_t w;
+	smlm_packing_t answer;
+
+	require(record != NULL, "out of memory");
+	w.units = units;
+	loads = judged = 0;
+	answer = smlm_message_pack_first(&w, objects, 0, slots, limit, record);
+	for (;;) {
+		require(w.units <= units, "a step above its units");
+		require(judged <= units * SMLM_ISA_WALK_TEXT,
+		    "more text judged than a step pays for");
+		require(loads <= units * LOADS_PER_UNIT,
+		    "more loads than a step pays for");
+		if (answer != SMLM_PACKING_GOES_ON)
+			break;
+		before = w.place;
+		w.units = units;
+		loads = judged = 0;
+		answer = smlm_message_pack_next(&w, objects, 0, &before);
+		require(answer != SMLM_PACKING_GOES_ON ||
+		    before.at != w.place.at || before.to != w.place.to ||
+		    before.from != w.place.from ||
+		    before.unjudged != w.place.unjudged,
+		    "a step that does nothing");
+	}
+	require(answer == verdict->outcome, "a cut walk ends otherwise");
+	require(answer != SMLM_PACKED || (w.place.to == record +
+	    verdict->bytes && memcmp(record, verdict->wire,
+	    verdict->bytes) == 0), "a cut walk packs otherwise");
 	free(record);
 }
 
@@ -183,6 +235,9 @@ send_value(const smlm_code_t *code, void *context)
 	fill_heap(objects, block, from, left);
 
 	pack(objects, slots, value->limit, verdict);
+	for (uint32_t extra = 0; extra < 4; extra++)
+		pack_in_steps(objects, slots, value->limit,
+		    SMLM_ISA_WALK_UNITS + extra, verdict);
 }
 
 bool

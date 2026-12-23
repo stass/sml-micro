@@ -20,6 +20,7 @@
 
 #include "admission.h"
 #include "load.h"
+#include "message_place.h"
 #include "smlm_codec.h"
 #include "smlm_image.h"
 
@@ -110,14 +111,6 @@ smlm_tag_bytes(uint32_t constructors)
 {
 	return (constructors <= 1 ? 0 : constructors <= 256 ? 1 : 2);
 }
-
-/* The table of an admitted descriptor: its first word and their count. */
-typedef struct smlm_codec_table smlm_codec_table_t;
-
-struct smlm_codec_table {
-	const uint8_t	*words;
-	uint32_t	 end;
-};
 
 /* The record of a descriptor, which messages holds. */
 static inline const uint8_t *

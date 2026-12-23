@@ -22,12 +22,13 @@ item(id: :message_step_above_bound, title: "A message of many constructors takes
     collector's mark stack, which is empty between collections, and copied into the ring in the
     last step. Rejected: refusing such types when the app is built.
 
-    Left: plan M8.6g2 (a send in steps), M8.6g3 (a receive in steps) and M8.6g4 (units and prices from
-    both boards' cycles). Until then spec/isa prices a send by its type and a receive by its record,
-    and spec/mailbox charges a send the price of its type (`charged`), which the design no longer
-    says. M8.6g2 also takes "sizing walk" out of the comments of spec/isa, spec/mailbox and spec/codec:
-    a send checks and encodes in one walk. No check yet holds that a firmware links the port's
-    copy by words and not the library's (runtime/ports/arm-m/memory.c).
+    A send goes on in steps of at most 16 units (spec/isa `walk_units`), at one price of 12; the
+    longest step of a send is 1874 cycles on the Alif DevKit and 3774 on the nRF54L15
+    (records:measurements/2026-12-23-send-in-steps.md@309fbe0).
+
+    Left: plan M8.6g3 (a receive in steps) and M8.6g4 (units and prices from both boards' cycles):
+    until then spec/isa prices a receive by its record. No check yet holds that a firmware links the
+    port's copy by words and not the library's (runtime/ports/arm-m/memory.c).
   """).
   idea(name: :size_fixed_runs_once, claim: "The sizing walk visits each element of a vector although an element of numbers alone always encodes to the same bytes and has nothing to check: multiplying the bytes of one by the count leaves a send of 63 pairs of u16 at 0.6 of its cycles; settled by the same program on both boards", verdict: :implemented, evidence: "records:measurements/2026-12-23-message-visits.md@bbb026b: the sizing of 63 pairs takes 666 cycles for 9396 on the Alif DevKit, and with the encoder by columns the send 2830 for 22943.").
   idea(name: :leaf_figures_at_hand, claim: "Reading a leaf's bytes and kind from one constant table, in place of a switch that fills a record of its row, takes a third off each visit; settled by the cycles of a send of eight ints on both boards", verdict: :inconclusive, evidence: "records:measurements/2026-12-23-message-visits.md@bbb026b: with each word of a table read by one load as well, the sizing walk's visit of an int is about a quarter shorter on the Alif DevKit and the whole send of eight ints 12%; on the nRF54L15 that send is 3% longer; clang still makes a jump of the switch, so the constant table alone is not measured.").
