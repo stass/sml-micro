@@ -1,0 +1,11 @@
+item(id: :i2c_board_and_parts, title: "Which board carries the I2C bus of 0.1's evidence, and which two parts", severity: :medium) {
+  tag(name: :question).
+  body(text: """
+    Plan row M9b.8c shows design 13's sharing claim on a board: two I2C parts on one bus, each a
+    device of its own, held in two apps, with one callback kept while the other device submits.
+    It needs a bus with two parts of different addresses wired to one of the boards on hand (the
+    KB2040, the nRF54L15-PDK, the Alif DevKit). Nothing else waits for the answer: M9b.8b, the
+    kind with its fake and conformance cases, runs on hosts.
+    """).
+  asks(question: "M9b.8c needs two I2C parts with different addresses on one bus of a board on hand. Which board, and which two parts can you attach? Recommended: the board whose bus needs the least wiring, with any two common sensors, such as two temperature sensors at different addresses.").
+}

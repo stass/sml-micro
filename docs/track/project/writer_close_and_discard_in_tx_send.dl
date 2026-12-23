@@ -1,4 +1,4 @@
-item(id: :writer_close_and_discard_in_tx_send, title: "The row of Tx.send and a discarded writer's transition", severity: :medium) {
+item(id: :writer_close_and_discard_in_tx_send, title: "The row of a fill and an abandoned fill's transition", severity: :medium) {
   needs(on: :g7b_asynchronous_ownership).
   tag(name: :design).
   body(text: """
@@ -10,5 +10,9 @@ item(id: :writer_close_and_discard_in_tx_send, title: "The row of Tx.send and a 
     record and block on an error, and the output states include Writer -> Free for a discard or a
     process ended before the close. spec/ownership already has the unreserve on Err. What remains
     for G7b: the row of Tx.send and the one-request-quota test.
+    After design 13's revision there is no request, slot or record to release: a fill's close on a
+    nonzero disposition abandons the fill and tells the driver, and nothing is sent. What remains
+    for G7b: the row of a fill in the table of kinds (one result word read, the disposition) and
+    a test that a callback returning an error any number of times leaves the next fill accepted.
     """).
 }

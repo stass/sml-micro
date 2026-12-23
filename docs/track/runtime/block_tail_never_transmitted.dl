@@ -11,20 +11,20 @@ item(id: :block_tail_never_transmitted, title: "A driver must send nothing beyon
     unsent is not an alternative (records:reviews/2026-12-17-gpt-6.3-astra-g9-revision-and-m51c-design.md@312ccda, MEDIUM): a block filled
     to 64 bytes, truncated to 20 and sealed, or a block that served an earlier transfer and is
     reused for a shorter one, is never returned unsent, yet a fixed-length driver that sends
-    from the block discloses its tail. Kept beside it as a separate security commitment
-    (weakening it is the owner's): a block left unpublished, by a discard or by the end of its
-    process, and the bytes a truncation withdrew from a sealed block, are sanitized before
-    another app reuses the block (design sections 7 and 13); G7b states where that work runs,
-    bounded and charged.
+    from the block discloses its tail. Design 13 keeps the
+    obligation: a fill's room is never read and is sent only up to the writer's count, and a driver
+    that must pad a frame pads from storage of its own.
+    The earlier text also promised that a block left unpublished, and the bytes a truncation
+    withdrew, are sanitized before another app reuses the block, and marked weakening that as the
+    owner's. Design 13 has no pool: a device's storage has one holder from the load of its app to
+    the end of the engine, a take lends only bytes received since the device's last reset, and
+    nothing is cleared between holders. The property stands, by construction; the clearing pass
+    is gone, which is the question below.
     Tests: a block that an earlier holder filled with ones, sealed short of a fixed transfer
     length, sends nothing of those ones beyond its count; a block filled to 64 bytes, truncated
     to 20 and sealed sends 20 bytes and nothing of the other 44; a block reused after a
     successful transfer for a shorter one sends nothing of the earlier bytes. Seeded fault: a
     driver that pads from the block itself fails the truncated case.
-    Review of the G9 fix-up (17 December 2026), two lows for G7b: the sanitizing of an unpublished
-    block and of the bytes a truncation withdrew is new work on a release path with no stated cost
-    or counting test ("No wasted work"): G7b states who sanitizes, its bound and its charge, with a
-    counting test; and the commitment is stated four times (7:125 Atomic visibility, 7:197, 7:283,
-    13:66): the others become pointers to Atomic visibility.
     """).
+  asks(question: "Design 13 runs no clearing pass over a driver's buffer: a device has one holder for the engine's life, a take lends only bytes received since the device's last reset, and a fill's room is never read or sent beyond its count, so no byte of an earlier holder is disclosed. The earlier design promised sanitizing before another app reuses a block and marked weakening it as yours. Accept the commitment in this form (recommended: it holds by construction and costs nothing), or keep a clearing of a device's storage at its reset?").
 }

@@ -1,0 +1,12 @@
+item(id: :image_spec_lags_devices, title: "spec/image lags design 13: needs replace imports, and the quota section loses pools and requests", severity: :medium) {
+  tag(name: :spec).
+  needs(on: :g7a_devices_handles).
+  body(text: """
+    Design 10 and 13: an image states one need for each device field of a started class (the class,
+    the field's name, the identification of its kind) and no import, grant, pool or request quota;
+    the entry's argument words are derived from a class's needs in label order and held to the entry
+    frame; a class with needs starts exactly one process. spec/image still has the import list and
+    the pool and request figures of the quota section (plan row M8.3d3 refuses them as unsupported).
+    Align with plan rows M9a.2 and M9a.4.
+    """).
+}

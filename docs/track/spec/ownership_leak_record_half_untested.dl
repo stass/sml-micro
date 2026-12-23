@@ -7,4 +7,5 @@ item(id: :ownership_leak_record_half_untested, title: "No test shows the transfe
     comparison (st != :absent in rval, p != :live in bclaim), which Strata's closed-domain check
     does not cover, and may_end.why is never read.
     """).
+  closed(as: :superseded, note: "Design 13 has no transfer record and no pool block; spec/ownership is rewritten to the states of a device under ownership_spec_lags_devices.").
 }

@@ -5,7 +5,7 @@ item(id: :host_os_facts_unverified, title: "Operating-system facts the POSIX por
     Design section 21 states obligations of the POSIX port and leaves to each platform how it
     meets them. Each fact below is to be read from the operating system's own documentation or
     source, pinned and cited, on macOS, Linux and FreeBSD, before the port code that relies on it
-    (M2.5a for the clock and alarm, M9b.7 for streams, H1.1 for files, M9c.6 for the store):
+    (M2.5a for the clock and alarm, M9b.7a for streams, H1.1 for files, M9c.6 for the store):
     - a monotonic clock that keeps counting through a system suspend, and its resolution;
     - how the alarm thread waits so that it fires promptly after a resume when its time passed
       during the suspend (a wait on a clock that stops in suspend would fire late);

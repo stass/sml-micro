@@ -1,78 +1,52 @@
-item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with the TLA+ ownership model", severity: :critical) {
+item(id: :g7b_asynchronous_ownership, title: "G7b: ownership of asynchronous work", severity: :critical) {
   serves(criterion: "gates before M9b").
   needs(on: :g7a_devices_handles).
+  needs(on: :ownership_model_before_drivers).
   tag(name: :gate).
   idea(name: :rights_on_record, claim: "A pending confirmation and a handler in flight each hold a right to act on a transfer record, and the record and its identity are not reused until every right has expired; the ownership model with the delayed confirmation as a state of its own settles it",
-       verdict: :untested, evidence: "").
+       verdict: :inconclusive, evidence: "Not tested: design 13 has no transfer record in the engine. Its rule that a device accepts a start only when quiet covers the same hazard, and ownership_model_before_drivers tests that rule").
   idea(name: :nonreusable_action_identity, claim: "Cancellation confirmations carry an identity that is never reused, so a late one cannot match a successor; the same model settles whether this is enough without holding the record",
-       verdict: :untested, evidence: "").
+       verdict: :inconclusive, evidence: "Not tested: design 13 gives a confirmation no identity. A late one arrives at a device that has accepted nothing since, because a start waits until the device is quiet").
   body(text: """
     Gate G7b, before M9b. Two findings of the third review are Critical here
-    (records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 E1 and E2): a delayed cancellation confirmation
-    for an old transfer can match a reused slot, generation and record and retire a block the
-    hardware still owns; and an interrupt handler in flight can publish into a record that was
-    reinitialized for a successor. Settles the transfer record field by field under C11,
-    cancellation racing completion, identity reuse, release of an input request tied to its
-    observation scope (spec/ownership reaches a free slot with a borrowed block today, E3), a stable
-    source during a copying receive (E5), notification after a callback consumed nothing (E6),
-    discard of an unobserved result (E8), scope deadlines, fair use of shared records, sanitizing,
-    and how a snapshot samples state an interrupt owns. Delivers the TLA+ ownership model with two
-    processes, two app generations and the interrupt handoff, and aligns spec/ownership.
-    From the G3 note: scoped calls open and close with their own instructions and keep their
-    cleanup on the region mark; G7b says how a mark names its scope and the RAM for that field.
-    From the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md): review case three (one alarm shared by a host cutoff and a later scope
-    expiry) and the expiry traces cannot be replayed against the engine before scopes exist; the
-    expiry vocabulary (Expire, End, Reclaim) is shared with the scheduler model.
-    From the revised G3: import rows fit the scoped-call contract; admission keeps open, call and
-    close consecutive; a declined open; close as commit point and section 13's 'when the callback
-    returns' sentences; mark removal as the only release; the model at both boundaries; the loan
-    owner looked up by present scope state.
-    From the revised G6: three cross-model traces for a registration ending as delivered or
-    canceled against a request in flight; marks are removed before cleanup.
-    From the revised G2: intakes for interrupt-written words and device bytes, with the rule; the
-    order a deadline set is armed; arm inside the steps that open or close a scope; the quiet
-    contract confirmed per driver; the expiry traces.
-    From G1's second revision: a view of a loaned or driver-filled buffer reads no more than the
-    extent lent; G1 claims nothing for bytes that change under a running process.
-    From G3's round-2 fixes: each scoped import's row gives v, c, R, further operands, outcome layout
-    and costs within MAXSTEP, from one generated import-ABI table; open order is local then host once;
-    the lent state and what a second open, cancel, release or transfer end returns; two model traces,
-    each with the process ended at both added boundaries; validity of callback results and the fault
-    per import, tested at zero, exact limit, over limit and malformed; the mark-removal bound counts
-    process lifetimes.
-    From G9's third revision: a contiguous scoped input view with no write or refill while lent, the
-    consumed count at the closing commit, the bounded reassembly copy and its charge, which side
-    compares ceil(k/8) <= B - L; section 20's G7b row lists the new obligations.
-    From G2's third revision: a scope lasts at least one tick (the opening step); a deadline set with
-    its first element in constant time; T and m for the mandatory figure; conformance cases for
-    device intakes.
-    From G6's third revision: six requirements and eight traces for releasing a request by identity
-    while hardware may own its block; whether a result can be observed before delivery (G6
-    recommends); the bound on shared transfer records; the cost of a scope mark.
-    From design section 21 (POSIX hosts): a port thread takes the interrupt handler's place, so the
-    model's handler covers it; the discard of an unobserved result decides whether a console write
-    can be submitted without a completion message; a read canceled while it waits has consumed
-    nothing, and the model should let the next read of the stream take those bytes; a file handle
-    whose process ended keeps its slot until no transfer on its descriptor is outstanding. An open
-    acquires a native resource, not only a block: it takes its handle slot at submission, and the
-    descriptor belongs to that slot from success, so an open that completes after its requester
-    ended is closed at retirement; a failed or abandoned close still closes the descriptor. The
-    model should carry a successful acquisition awaiting delivery as owned state.
-    From G2's fourth revision (round-3 H2, H12): request deadlines meet section 11's rule for a gate
-    that adds a due time; each device record kind has a bounded, total validation and pricing, and
-    a record the source cannot use is released by a charged tranche that reports it, with the
-    treatment of what its transfer still owns.
+    (records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 E1 and E2): a delayed confirmation
+    of a cancel for old work must not act on new work, and an interrupt handler in flight must not
+    publish into storage that serves a successor.
 
-    From the G6 simplicity review (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be, remaining findings table; records:reviews/2026-12-18-opus-g6-simplicity.md@223e7be, M-E), three
-    high findings of G6 round 3 (records:reviews/2026-12-16-gpt-6.3-astra-g6-round3.md@20ae2ec) are
-    G7b's and block the first asynchronous import, not M8 messaging. H2: an engine-held request link
-    outlives the request's generation; observation that releases a request should sever its
-    notification's link, so a pending notification holds only message data. H3: a reserved writer
-    and a timed-out request have no cancel transitions; the scope keeps a reserved writer until close
-    or abandonment, the driver keeps physical ownership until retirement, and ending notification
-    interest acquires neither release authority. H7: a registering native import has two prices
-    (section 12 prices registering by the message type, section 11 an import by its crossing plus a
-    declared step) and no combined one; one generated price for each atomic operation, its largest
-    path checked against MAXSTEP at admission, or a unit's cost can pass MAXSTEP.
+    What design 13 settles, after the owner's answers of 23 December 2026
+    (records:reviews/2026-12-23-devices-proposal-2.md@e726bd3). There are no requests, transfer
+    records or identities in the engine: a device has one holder and one operation at a time, and
+    accepts a start only when its earlier outcome was taken and nothing of the earlier operation can
+    still touch its storage or record. So the questions of the transfer record field by field,
+    identity reuse, the release of an input request, the discard of an unobserved result, fair use
+    of shared records and sanitizing do not arise. Scope deadlines are gone: a lent span is private
+    to its device. A watch owes a delivery in three stated cases, so delivery after a callback used
+    nothing is settled (E6). Scoped calls keep their contract from G3 and G9: open, call and close
+    kept consecutive, a declined open, the close as commit point, the validity of a callback's
+    result, mark removal as the only release.
+
+    What stays open, in order. (1) First, before any driver: the ownership model and its traces
+    (ownership_model_before_drivers, plan row M9a.1). (2) How a driver publishes its state to its
+    own functions, under C11 and from a POSIX port thread: the ready flag and what the functions
+    then read, complete before published, read once for each decision (design 14). (3) Quiet, stated
+    for each driver: after a timeout, after a cancel whose confirmation is late, after a reset. (4)
+    A stable source during a copying receive, with the DMA ring wrapping during the copy (E5). (5)
+    How a mark names its scope and the RAM for it; the costs of mark removal and of the start of a
+    reset, within MAXSTEP; T and m for the mandatory figure. (6) How a snapshot samples state a
+    driver owns. (7) spec/ownership rewritten to the states of a device, its scope, its outcome and
+    its reset (ownership_spec_lags_devices); the traces of the scheduler model in which a scope
+    expired are replaced by a process ending with a scope open (sched_spec_lags_devices).
+
+    From design 21 (POSIX hosts): a port thread takes the interrupt handler's place, so the model's
+    handler covers it; a read canceled while it waits has consumed nothing; an open takes its handle
+    slot at acceptance and owns the descriptor from success, so an open that completes after its
+    process ended is closed, and a close is never submitted twice.
+
+    From the G6 simplicity review
+    (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be): H2 and H3 named an
+    engine-held request link and missing cancel transitions of a reserved writer and a timed-out
+    request; with no request in the engine, what remains is that ending a watch acquires no
+    authority to release, which design 13 states. H7, one price for a registering operation: a watch
+    has one price that covers its crossing and the encoding of its message.
     """).
 }

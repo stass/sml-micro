@@ -1,0 +1,27 @@
+item(id: :ownership_model_before_drivers, title: "G7b, first part: the ownership model with the late completion, before any driver", severity: :critical) {
+  serves(criterion: "gates before M9a").
+  tag(name: :gate).
+  tag(name: :hypothesis).
+  idea(name: :quiet_replaces_transfer_identity, claim: "One holder and one operation at a time, with a start accepted only when the device is quiet, let the engine do without transfer records and their identities while isolation holds through failures and reuse; the TLA+ model of plan row M9a.1 with its five executions settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    The first work of gate G7b, plan row M9a.1, and it comes before any driver, M9a's pin driver
+    included: design 13 removes requests, transfer records and their identities on the strength of
+    one claim, and nothing has tested it (design 13, Verification;
+    records:reviews/2026-12-23-devices-proposal-1-astra-max.md@e726bd3, section 8).
+
+    The model, in spec/tla: two devices of one unit held in two apps, a native client, two
+    incarnations, a completion handler that runs by itself, a writer, a lent span, an untaken
+    outcome and a late confirmation of a cancel. Properties: old work never changes new storage;
+    accepted work has one outcome; no released span is touched; no paused callback holds a unit; a
+    recoverable device becomes usable again under the stated progress assumptions. Each has a
+    _broken_ configuration that fails it alone.
+
+    Executions, exported as ordered traces for the engine's tests: (1) the holder stopped before,
+    during and after its callback and just after the commit; (2) a timeout, a restart, and the old
+    completion after the new start; (3) one callback kept while the other device submits; (4) merged
+    deliveries, nothing used, then input or a loss; (5) the engine given up with work outstanding.
+
+    If the claim is refuted, design 13's "A long operation" changes before M9a.3 starts.
+    """).
+}

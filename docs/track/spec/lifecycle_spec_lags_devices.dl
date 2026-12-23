@@ -1,0 +1,10 @@
+item(id: :lifecycle_spec_lags_devices, title: "spec/lifecycle and spec/mailbox name LoanExpired and request completions", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Design 4 has no fault LoanExpired, and design 12 has no registration for the completion of a
+    request and no origin Request. spec/lifecycle lists LoanExpired among the ends of a process
+    (lifecycle.dl and its README), and a comment of spec/mailbox/mailbox.dl names a request's
+    completion among the registrations that fire once. Remove both with the next change to either
+    spec.
+    """).
+}

@@ -1,0 +1,16 @@
+item(id: :steps_with_waits_between, title: "How a program writes several steps with waits between them", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Open in design 20 (Open questions). A program that starts a long operation and wants its
+    outcome, or asks a server and wants the reply, writes the steps as arms of its receive loop. Two
+    receive forms were put to the owner: a receive that takes the delivery of one registration and
+    leaves the other messages queued, and a private completion that fires once and is waited on
+    directly. The owner, 23 December 2026: "I kinda like none of these options. How does erlang
+    handle this situation? Perhaps we can have some state machine module/framework to handle this?"
+
+    Direction: a library module over the ordinary receive loop, worked out in a proposal of its own.
+    Design 13 depends on no answer: its operations return at once, and a watch sends a message of
+    the program's choice. The mailbox objections to the first form are in
+    records:reviews/2026-12-23-devices-proposal-1-astra-max.md@e726bd3, section 3.
+    """).
+}

@@ -1,23 +1,34 @@
-item(id: :g7a_devices_handles, title: "G7a: device identity, handles and arbitration", severity: :high) {
+item(id: :g7a_devices_handles, title: "G7a: devices, their kinds and their binding", severity: :high) {
   serves(criterion: "gates before M9a").
   tag(name: :gate).
   body(text: """
-    Gate G7a, before M9a. Settles device identity (spec/budget checks exclusivity by import name, so
-    two operations on one device evade it), exhaustion of handles, and arbitration with native
-    clients of a device.
-    From the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md): the cost floor (every cost at least worst cycles divided by R) applies to
-    imports too.
-    Revised G2: the cost floor applies to imports.
-    From design section 21 (POSIX hosts): a directory or file grant is a device instance that host
-    policy binds at admission; settle how policy binds an instance, how the generated grant value
-    names it, and how an embedding program's manifest takes devices from the host manifest.
-    Standard input is granted to one app at most, standard output and error are shared devices.
-    A host-only synchronous import (arguments, calendar time) runs on no board, so the cost floor's
-    board measurement does not exist for it: settle how a manifest prices such an import with a
-    fixed fuel cost that keeps replay deterministic. Each host import states the native resources
-    one grant of it can hold at once; the host program prepares them before smlm_load and
-    cleans them up, and admission only counts them against the configuration's limits (G8a,
-    design 10 "Load"), so G7a settles the kinds of native resource and the import declarations,
-    not a port call inside the load.
+    Gate G7a, before M9a. Design 13 decides most of it, after the owner's answers of 23 December
+    2026 (design 20, Decisions recorded; records:reviews/2026-12-23-devices-proposal-2.md@e726bd3).
+
+    Settled in design 13. Device identity: a device is an entry of the trusted table that the board
+    build generates, bound by policy to one field of one class's entry, and a device bound twice
+    refuses the selection before any image is read; the board build refuses two devices of one unit
+    with the same identity. Handles: a device has none and nothing is opened; only files opened at
+    run time have handles, from a quota of the file interface that policy states for each process,
+    so no table of handles can be exhausted by a device. Arbitration with native clients: the unit
+    arbitrates and a start answers Busy. How policy binds: bindings of class, field and device, in
+    exact agreement with the image's needs, kind for kind. One manifest taking devices from another:
+    gone, since an image names kinds and never a manifest. The cost floor: every whole step of an
+    operation has a price that its worst case fits at its board's R. A kind that no board runs: its
+    price is the one its declaration states, the same on every host. Native resources: reserved by
+    the host when it builds the table of devices, counted by no load.
+
+    Still open, and the gate's remaining work. (1) The review of the revised section 13 by the
+    reviewer the working agreement names, with its CRITICAL and HIGH findings fixed before M9a.2.
+    (2) The public part of a kind that its identification digests, so that a comment or a board
+    field does not refuse an image and a changed price or error does. (3) The form of a kind's
+    declaration and of a board manifest, and the released tool that reads them
+    (kind_and_board_manifest_tool). (4) The prices of the first kinds, pins and calendar time, from
+    a board's cycles. (5) The specs that lag: isa_spec_lags_devices, image_spec_lags_devices,
+    budget_spec_lags_devices, trace_spec_lags_devices.
+
+    The review that the design answers is
+    records:reviews/2026-12-23-devices-proposal-1-astra-max.md@e726bd3; what it declined is in the
+    proposal's last table.
     """).
 }

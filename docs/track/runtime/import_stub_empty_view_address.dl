@@ -3,5 +3,7 @@ item(id: :import_stub_empty_view_address, title: "What an import stub gives nati
   body(text: """
     From the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md): an empty view handed whole to a native import passes the range test; the stub
     must give native code a defined address (or none) for it.
+    Under design 13 no operation of a device takes the address of a view; the question remains
+    for a bulk kernel's operands (design 22).
     """).
 }

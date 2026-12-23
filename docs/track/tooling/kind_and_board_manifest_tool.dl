@@ -1,0 +1,18 @@
+item(id: :kind_and_board_manifest_tool, title: "Which released tool reads kind declarations and board manifests, and in what format", severity: :medium) {
+  needs(on: :g7a_devices_handles).
+  tag(name: :design).
+  tag(name: :tooling).
+  body(text: """
+    Design 13: a kind is one declaration, from which the build makes the compiler's signature, the C
+    table a driver fills and a fake driver; a board manifest names units and devices. Product
+    authors write both, and a firmware user with a release distribution has no Ruby, so neither can
+    be read by a Ruby generator alone: the reader ships with a release.
+
+    Options to weigh, with their cost in lines and in second sources of truth: smlmc reads both and
+    writes the C and the signature (one more job for the compiler's CLI, against "one tool, one
+    job"); a small tool of its own in OCaml; a declaration format that the Strata specs can also
+    read, so that spec/isa's table of kinds has one source. The proposal sketched TOML; the plan's
+    toolchain table has no TOML reader. A technical question: consult before deciding. Blocks plan
+    rows M9a.2 and M9a.2a.
+    """).
+}

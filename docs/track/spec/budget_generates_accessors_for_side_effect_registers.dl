@@ -6,4 +6,5 @@ item(id: :budget_generates_accessors_for_side_effect_registers, title: "spec/bud
     masks for a write-one-to-clear register, and its manifest test expects irq.read and irq.write.
     records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 section 4.
     """).
+  closed(as: :superseded, note: "The build generates no register accessors (the owner's answer of 23 December 2026, design 20); a register is reached through an operation of a kind. What spec/budget still generates is removed under budget_spec_lags_devices.").
 }

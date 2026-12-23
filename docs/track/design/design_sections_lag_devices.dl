@@ -1,0 +1,14 @@
+item(id: :design_sections_lag_devices, title: "Design sections 6, 8, 9, 17, 18, 22 and the board sections still name mechanisms design 13 removed", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    The revision that rewrote design 13 changed sections 4, 5, 7, 10, 11, 12, 14, 16, 19, 20, 21 and
+    the README. These still say otherwise and are aligned in one pass, with no change of substance:
+    section 6 (the loan descriptor "in a pool block" with a block index and generation, the
+    generation check of section 13, "host I/O"); section 8 (one mention of imports); section 9 (one
+    mention near its interfaces); section 17 (the results of imports and an end by LoanExpired among
+    replay's intakes); section 18 (spec/ownership's row: requests, transfers and loans); section 22
+    (a loan that expires during a kernel run, in its failure table and tests, and the reference to
+    section 13's "Copying receive"); sections 23, 24 and 25 (the dma arena and board manifests that
+    list imports). Appendix A is a record of past drafts and stays.
+    """).
+}

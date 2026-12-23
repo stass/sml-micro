@@ -1,0 +1,9 @@
+item(id: :device_call_cost, title: "The cycles of a device call are not measured", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :device_call_near_closure_call, claim: "A device call costs little more than a closure call: one read of the device among its process's devices, one compare of the kind and one indirect call; a loop of Pin.set on each measured board, against a closure call in the same loop, settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 13 (Costs) states the work of a call and no figure. Plan row M9a.9 measures it on each
+    board, under design 16's protocol, and the kind's price follows from the cycles.
+    """).
+}

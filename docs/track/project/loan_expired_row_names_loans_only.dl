@@ -5,4 +5,5 @@ item(id: :loan_expired_row_names_loans_only, title: "Section 4's LoanExpired row
     A writer used after its scope faults LoanExpired (sections 7 and 13), but section 4's row names
     loans only. G7b rewords it.
     """).
+  closed(as: :superseded, note: "Design 4 has no fault LoanExpired: no scope has a deadline, since a lent span is private to its device (design 13; the owner's answers of 23 December 2026 in design 20).").
 }

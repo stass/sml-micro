@@ -6,4 +6,5 @@ item(id: :ownership_keeps_removed_block_operations, title: "spec/ownership keeps
     keep them for G7b to decide; state counts in the tests change.
     records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 section 4.
     """).
+  closed(as: :superseded, note: "Design 13 has no pool block; spec/ownership is rewritten to the states of a device under ownership_spec_lags_devices.").
 }

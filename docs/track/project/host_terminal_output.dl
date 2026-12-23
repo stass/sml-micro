@@ -14,7 +14,7 @@ item(id: :host_terminal_output, title: "Scope the working agreement's untrusted-
     Left open: the working agreement (CLAUDE.md) reads broadly enough to cover a program's
     output, and editing it is the owner's. Astra notes that unchanged output is a real risk for
     a careless program (CWE-150) and that the owner should approve the distinction explicitly.
-    Blocks the console's output path in M9b.7.
+    Blocks the console's output path in M9b.7a.
     """).
   closed(as: :done, note: "Owner, 17 December 2026: yes. CLAUDE.md's untrusted-text rule is scoped to text our tools display or relay; a hosted program's own bytes on its granted console stream reach its terminal unchanged; smlm's own diagnostics stay escaped (design 21).").
 }
