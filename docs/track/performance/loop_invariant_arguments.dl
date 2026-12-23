@@ -1,5 +1,6 @@
 item(id: :loop_invariant_arguments, title: "Recursive calls pass unchanged arguments again on every iteration", severity: :medium) {
   tag(name: :hypothesis).
+  closed(as: :dropped, note: "Nothing to drop in loops; the rest is the calls' cost, not the compiler's.").
   body(text: """
     After slot assignment, parameters that a recursive call passes on unchanged still cost
     3.3 percent of the executed steps of the eight bench programs and 11.4 percent in
@@ -13,5 +14,5 @@ item(id: :loop_invariant_arguments, title: "Recursive calls pass unchanged argum
     fn_as_code_rule would give a copy of a recursive function the captures of its `fn` and pass
     them again at every recursive call that is not a tail call, which adds to this cost.
     """).
-  idea(name: :drop_invariant_arguments, claim: "Dropping arguments that a contified loop passes to itself unchanged removes a measurable share of executed steps on the bench/ programs; step counts with the pass off and on, the same on every platform, settle it", verdict: :untested, evidence: "").
+  idea(name: :drop_invariant_arguments, claim: "Dropping arguments that a contified loop passes to itself unchanged removes a measurable share of executed steps on the bench/ programs; step counts with the pass off and on, the same on every platform, settle it", verdict: :refuted, evidence: "records:measurements/2026-12-23-surplus-steps.md: SSA construction leaves none in a contified loop, so what a pass could drop is nothing. A call of a function to itself that is no loop passes an argument unchanged in 1.84% of the executed steps (permute 11.1, storage 9.9, tak 8.7, queens 5.3, towers 3.2, list 3.1), and its callee has a frame of its own, so the move stays unless calls change. An argument that the callee never reads is 0.13% (richards 2.1, queens 0.9), too little for a pass over every call.").
 }

@@ -1,0 +1,12 @@
+item(id: :case_leaves_and_jump_into_one_block, title: "Slot assignment has no rule for a block that a case and a jump both give leaves", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    A block that a constructor case enters with payload leaves and a jump enters with arguments
+    can have a parameter put in a slot of the case's subject, which Slots_check refuses as an
+    operand overlap: an internal error, never wrong code. Ssa_check accepts such a block.
+    Construction, Switch_folding and Value_numbering make none: the last two keep a switch
+    rather than send a jump there (boyer was refused when Switch_folding did). Either
+    Ssa_check refuses the shape, so that a pass that makes one is told so by name, or slot
+    assignment keeps such a parameter off the subject.
+    """).
+}

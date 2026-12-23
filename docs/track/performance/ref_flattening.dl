@@ -9,6 +9,7 @@ item(id: :ref_flattening, title: "Store a record's ref field inline in the recor
     already treats a mutable field like a ref's contents (design 05).
     """).
   idea(name: :flatten_record_refs, claim: "The compiler can store a ref created with its record and never escaping it alone as a mutable field of the record, so a Bounce ball allocates no ref objects instead of four; settled by a counting test on Bounce's allocations", verdict: :untested, evidence: "").
+  idea(name: :steps_of_loads_of_refs, claim: "Loads of a ref from the object that holds it, the steps that flattening removes, are at least 1% of the executed steps on the mean of the tuning programs", verdict: :refuted, evidence: "records:measurements/2026-12-23-surplus-steps.md: 0.45% on the mean of 23, of which richards has 8.6%, boyer 0.9, mpuz 0.7, splay 0.2 and the others none: one program gains.").
   idea(name: :flattening_effect_on_bounce,
        claim: "Flattening changes Bounce by under 2% on the host: bounce() receives the four refs unpacked, each !x is one LDF either way, and only the 400 ref allocations per iteration go; settled by Bounce instructions and cycles per iteration before and after",
        verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").

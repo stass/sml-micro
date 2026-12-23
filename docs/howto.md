@@ -1440,8 +1440,8 @@ each test's comment names its seed).
   `Trivial_parameters.removed` on its result), `Switch_folding` (takes
   `Ssa_check.t`, returns `Ssa_check.check` of its output: driver +
   `Ssa_pipeline` check construction, fold, check again; `Keep_switches`
-  returns the first verdict; a jump of an int/bool/char
-  constant into a block that only switches on its one parameter, read
+  returns the first verdict; a jump of an int/bool/char/datatype
+  constant (a case that takes no leaf) into a block that only switches on its one parameter, read
   once, goes to the case (each such block's cases indexed once in a map),
   unreachable blocks dropped + renumbered, then trivial parameters
   removed, and a jump to a block that runs nothing, entered by it alone, replaced by

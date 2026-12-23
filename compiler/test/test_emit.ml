@@ -376,10 +376,10 @@ let negated_branch_counts () =
 
 (* What switch folding must leave alone.  A [>=] whose bool is also the
    result is read twice: it keeps its LT and exclusive or.  A datatype
-   constant the image holds as an object (A 1, boxed) passed to a switch on
-   its constructor is not decided at build time, and neither is a constant
-   passed to a block whose parameter something besides its switch reads:
-   f's code is the same with the pass on and off. *)
+   constant passed to a switch whose case for it takes a payload leaf keeps
+   that switch, and so does a constant passed to a block whose parameter
+   something besides its switch reads: f's code is the same with the pass on
+   and off. *)
 let folding_left_alone () =
   let read_twice =
     "fun f (a : int, b : int) = let val c = a >= b in if c then c else false end\n\
@@ -390,11 +390,12 @@ let folding_left_alone () =
     (List.exists (String.starts_with ~prefix:"XOR") (String.split_on_char '\n' text));
   let boxed =
     "datatype t = A of int | B of int | C\n\
-     fun f (c : bool) = case (if c then A 1 else C) of A n => n | _ => 0\n\
+     val a = A 1 val b = B 2\n\
+     fun f (c : bool) = case (if c then a else b) of A n => n | B n => n + 5 | C => 0\n\
      fun main () = f true + f false\n"
   in
   let code text switches = text_of (function_named (emitted_exn ~switches text) "f") in
-  Alcotest.(check string) "a boxed constant's switch" (code boxed Keep_switches) (code boxed Fold);
+  Alcotest.(check string) "a switch whose cases take leaves" (code boxed Keep_switches) (code boxed Fold);
   (* f's self tail call passes false to its entry, which switches on b, but
      the return of the else arm reads b too: sent straight to that arm it
      would return the b f was entered with, true for f true. *)
@@ -404,6 +405,29 @@ let folding_left_alone () =
   in
   Alcotest.(check string) "an entry whose parameter is read twice"
     (code entry_read_twice Keep_switches) (code entry_read_twice Fold)
+
+(* A datatype constant passed to a switch on its constructor is decided where
+   it is passed, held in slots or as an object of the image: the code is that
+   of the arms alone. *)
+let constructors_known () =
+  let code body =
+    text_of
+      (function_named
+         (emitted_exn
+            ("datatype t = A of int | B of int | C\n\
+              datatype tree = Leaf of int | Node of tree * tree\n\
+              val a = A 1 val b = B 2 val leaf = Leaf 3 val node = Node (leaf, leaf)\n\
+              datatype color = Red | Green | Blue\n\
+              fun f (c : bool) = " ^ body ^ "\nfun main () = f true + f false\n"))
+         "f")
+  in
+  let arms = code "if c then 5 else 7" in
+  let same name body = Alcotest.(check string) name arms (code body) in
+  same "constants held in slots" "case (if c then a else b) of A _ => 5 | B _ => 7 | C => 9";
+  same "constants held as objects" "case (if c then node else leaf) of Leaf _ => 7 | Node _ => 5";
+  same "a constant that no case names" "case (if c then a else C) of A _ => 5 | _ => 7";
+  same "constants of an enumeration"
+    "case (if c then Blue else Green) of Red => 9 | Green => 7 | Blue => 5"
 
 (* With the self tail call kept a TAILCALL, block 2 computes n - 1 and
    acc + n in place and moves both words to slot 0 itself: no jump back. *)
@@ -2494,6 +2518,7 @@ let () =
             inner_loop_with_its_test_above;
           Alcotest.test_case "a branch on not" `Quick negated_branch_listing;
           Alcotest.test_case "a branch on >=" `Quick greater_or_equal_listing;
+          Alcotest.test_case "constructors a jump knows" `Quick constructors_known;
           Alcotest.test_case "negations under the off switch" `Quick negations_unfolded;
           Alcotest.test_case "a test and its branch in one step" `Quick one_step_branches;
           Alcotest.test_case "the place of an added constant" `Quick added_constant_origin;

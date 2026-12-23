@@ -1,4 +1,4 @@
-(* Switch_folding: a switch on a scalar constant that a jump already knows,
+(* Switch_folding: a switch on a constant that a jump already knows,
    or on a negated comparison, folded away (see the interface).
 
    Per function: count each variable's reads; put each comparison that only
@@ -164,24 +164,38 @@ module Scalar_map = Map.Make (struct
         Internal_error.unlocated "switch folding compared constants of two kinds"
 end)
 
-(* Where a switch sends each integer, [bool] or character constant: the
-   case naming it, or else the default. *)
-type known = { named : int Scalar_map.t; default : int option }
+module Index_map = Map.Make (Int)
+
+(* Where a switch sends a constant: the case naming it, or else the default.
+   A constructor's case also says which payload leaves it passes. *)
+type known =
+  | Scalars of { named : int Scalar_map.t; default : int option }
+  | Constructors of { named : (int list * int) Index_map.t; default : int option }
+      (* by the index of the constructor *)
 
 (* The index of a switch with [cases] and [default], where every case is a
-   value case naming an integer, a [bool] or a character.  A switch with a
-   constructor case is left alone: a datatype constant can be an object of
-   the image, whose constructor only the object says.  A value case naming
-   any other constant is one the checker refuses. *)
+   value case naming an integer, a [bool] or a character, or every case is a
+   constructor's.  A value case naming any other constant is one the checker
+   refuses. *)
 let known_of cases default =
-  let add named (case : Ssa_ir.case) =
-    match case with
-    | Value_case { value = (Integer _ | Bool _ | Char _) as value; target } ->
-        Option.map (Scalar_map.add value target) named
-    | Value_case { value = Float _ | Constructed _ | Object _; target = _ } | Constructor_case _ ->
+  let add known (case : Ssa_ir.case) =
+    match (case, known) with
+    | ( Value_case { value = (Integer _ | Bool _ | Char _) as value; target },
+        Some (Scalars { named; default }) ) ->
+        Some (Scalars { named = Scalar_map.add value target named; default })
+    | Constructor_case { constructor; fields; target }, Some (Constructors { named; default }) ->
+        Some (Constructors { named = Index_map.add constructor.index (fields, target) named; default })
+    | ( ( Value_case { value = Integer _ | Bool _ | Char _ | Float _ | Constructed _ | Object _; _ }
+        | Constructor_case _ ),
+        (Some (Scalars _ | Constructors _) | None) ) ->
         None
   in
-  Option.map (fun named -> { named; default }) (List.fold_left add (Some Scalar_map.empty) cases)
+  let none =
+    match (cases : Ssa_ir.case list) with
+    | Constructor_case _ :: _ -> Constructors { named = Index_map.empty; default }
+    | Value_case _ :: _ | [] -> Scalars { named = Scalar_map.empty; default }
+  in
+  List.fold_left add (Some none) cases
 
 (* [skippable counts func]: for each block of [func], the index of its
    switch where the block runs nothing and only switches on its one
@@ -200,30 +214,42 @@ let skippable counts (func : Ssa_ir.func) =
          | _ -> None)
        func.blocks)
 
-(* The block [known] sends [constant] to, where [constant] is an integer, a
-   [bool] or a character. *)
-let known_target known (constant : Core_ir.constant) =
-  match constant with
-  | Integer _ | Bool _ | Char _ -> (
-      match Scalar_map.find_opt constant known.named with
+(* The block [known] sends [constant] to, where [constant] is one that [known]
+   tells apart and the case passes nothing. *)
+let known_target ~constructor_of known (constant : Core_ir.constant) =
+  let of_constructor named default (constructor : Core_ir.constructor) =
+    match Index_map.find_opt constructor.index named with
+    | Some ([], target) -> Some target
+    | Some (_ :: _, _) -> None
+    | None -> default
+  in
+  match (known, constant) with
+  | Scalars { named; default }, (Integer _ | Bool _ | Char _) -> (
+      match Scalar_map.find_opt constant named with
       | Some target -> Some target
-      | None -> known.default)
-  | Float _ | Constructed _ | Object _ -> None
+      | None -> default)
+  | Constructors { named; default }, Constructed { constructor; payload = _ } ->
+      of_constructor named default constructor
+  | Constructors { named; default }, Object { object_id; object_type = _ } ->
+      of_constructor named default (constructor_of object_id)
+  | Scalars _, (Float _ | Constructed _ | Object _)
+  | Constructors _, (Integer _ | Float _ | Bool _ | Char _) ->
+      None
 
 (* [func] with each jump of a constant into a skippable block sent to the
    case that block's switch takes for it. *)
-let known_cases counts (func : Ssa_ir.func) =
+let known_cases ~constructor_of counts (func : Ssa_ir.func) =
   let skippable = skippable counts func in
   let block (block : Ssa_ir.block) =
     let sent target (arguments : Core_ir.operand list) =
       match (skippable.(target), arguments) with
-      | Some known, [ Constant constant ] -> known_target known constant
+      | Some known, [ Constant constant ] -> known_target ~constructor_of known constant
       | Some _, ([ Var _ ] | [] | _ :: _ :: _) | None, _ -> None
     in
     match block.terminator with
     | Jump { target; arguments } -> (
         match sent target arguments with
-        | Some known -> { block with terminator = Jump { target = known; arguments = [] } }
+        | Some target -> { block with terminator = Jump { target; arguments = [] } }
         | None -> block)
     | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
     | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
@@ -320,14 +346,15 @@ let tidied func =
   let reached = reachable_only func in
   ended { reached with blocks = Trivial_parameters.removed reached.blocks }
 
-let func (func : Ssa_ir.func) =
+let func ~constructor_of (func : Ssa_ir.func) =
   let counts = reads func in
-  tidied (known_cases counts (plain_comparisons counts func))
+  tidied (known_cases ~constructor_of counts (plain_comparisons counts func))
 
 let program switch checked =
   match switch with
   | Keep_switches -> Ok checked
   | Fold ->
       let program = Ssa_check.program checked in
+      let constructor_of = Select.object_constructor program.objects in
       Ssa_check.check (Ssa_check.captures_held checked)
-        { program with functions = List.map func program.functions }
+        { program with functions = List.map (func ~constructor_of) program.functions }

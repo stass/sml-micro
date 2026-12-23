@@ -1,19 +1,21 @@
 (** Switch_folding: the switches of a checked SSA program on an integer,
-    [bool] or character constant that a jump already knows, or on a negated
+    [bool], character or datatype constant that a jump already knows, or on a negated
     comparison, folded away, so a negation before a branch costs no
     instruction where the program has one of the two shapes below.
 
     Two rewrites, each on a variable that one switch reads and nothing
     else does:
 
-    - Known case through a join: a jump passing an integer, [bool] or
-      character constant to a block that
+    - Known case through a join: a jump passing an integer, [bool],
+      character or datatype constant to a block that
       runs no instruction and switches on its one parameter goes straight
       to the block that switch sends the constant to.  A contified [not]
       builds its [bool] so, one block passing [true] and one [false] to
       the block that tests it.  The skipped block defines nothing else, so
       every value the new target reads is defined above it, on every path
-      into the jump too.  Blocks no edge reaches any more are dropped and
+      into the jump too.  The constructor of a datatype constant that is an
+      object of the image is the object's.  A case that takes payload leaves
+      keeps its switch.  Blocks no edge reaches any more are dropped and
       the rest renumbered in order, the entry staying block 0.
     - A comparison in its plain form: a switch on a [<=], [>=] or [<>]
       switches on the [>], [<] or [=] of the same operands, each [bool]
