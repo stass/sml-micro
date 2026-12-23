@@ -174,14 +174,15 @@ test_grown_fast_class(smlm_unit_t *unit)
 
 /*
  * One large block that becomes many small ones: they fit the bytes reserved
- * for it, and their slots pass the table of slots.
+ * for it, and their slots pass the table of slots by more than the rest of the
+ * NORMAL reservation, also where a pointer takes four bytes.
  */
 static void
 test_split_class(smlm_unit_t *unit)
 {
 	smlm_class_t many = class_in(SMLM_IMAGE_PROCESS_MEMORY_FAST, 1, 64);
 
-	many.start = many.slots = 40;
+	many.start = many.slots = 80;
 	check_change(unit, class_in(SMLM_IMAGE_PROCESS_MEMORY_FAST, 1,
 	    100000), many);
 }
