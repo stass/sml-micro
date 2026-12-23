@@ -1,0 +1,33 @@
+# Calls on devices, under a table of three kinds: a pin of one argument, a bus
+# whose operations have three arguments and two results, more results than
+# arguments, and neither, and a kind of one operation at the dearest price. The
+# image has three needs, two of them of one kind. Function 0 ends each span in
+# its frame's last slot, and its device's word too; function 1 does so under
+# the prefix, on each of its operands.
+device_operation(kind: :pin, number: 0, arguments: 1, results: 0, units: 1).
+device_operation(kind: :bus, number: 0, arguments: 3, results: 2, units: 5).
+device_operation(kind: :bus, number: 1, arguments: 0, results: 2, units: 0).
+device_operation(kind: :bus, number: 2, arguments: 0, results: 0, units: 2).
+device_operation(kind: :slow, number: 0, arguments: 1, results: 1, units: 13).
+program(id: :devices, role: :test) {
+  need(number: 0, kind: :pin).
+  need(number: 1, kind: :bus).
+  need(number: 2, kind: :pin).
+  function(id: 0, last_slot: 5) {
+    code(at: 0, value: 0x6A50).                         # DEVICE r5,r0,n0,0
+    code(at: 1, value: 0). code(at: 2, value: 0).
+    code(at: 3, value: 0x6A35).                         # DEVICE r3,r5,n1,0
+    code(at: 4, value: 1). code(at: 5, value: 0).
+    code(at: 6, value: 0x6A41).                         # DEVICE r4,r1,n1,1
+    code(at: 7, value: 1). code(at: 8, value: 1).
+    code(at: 9, value: 0x6A01).                         # DEVICE r0,r1,n1,2
+    code(at: 10, value: 1). code(at: 11, value: 2).
+    code(at: 12, value: 0x0700).                        # HALT r0
+  }
+  function(id: 1, last_slot: 255) {
+    code(at: 0, value: 0xFFFF).                         # WIDE: A and B from 240
+    code(at: 1, value: 0x6AFF).                         # DEVICE r255,r255,n2,0
+    code(at: 2, value: 2). code(at: 3, value: 0).
+    code(at: 4, value: 0x0700).                         # HALT r0
+  }
+}

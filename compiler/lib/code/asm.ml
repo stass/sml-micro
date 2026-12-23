@@ -171,7 +171,7 @@ let spelled_value (operand : Instruction.operand) text =
   | Slot_a | Slot_b | Index_slot when String.starts_with ~prefix:"r" text ->
     decimal (after_first text)
   | Slot_a | Slot_b | Index_slot -> Malformed
-  | Immediate | Constant | Function | Shape | Descriptor | Word_index | Width | Displacement ->
+  | Immediate | Constant | Function | Shape | Descriptor | Need | Word_index | Operation | Width | Displacement ->
     decimal text
   | Delta -> signed text
 
@@ -189,15 +189,15 @@ let with_written found (operand : Instruction.operand) written =
   match operand with
   | Slot_a -> { found with a = written }
   | Slot_b | Immediate -> { found with b = written }
-  | Constant | Delta | Function | Shape | Descriptor | Width -> { found with imm = written }
-  | Word_index | Index_slot | Displacement -> { found with index = written }
+  | Constant | Delta | Function | Shape | Descriptor | Need | Width -> { found with imm = written }
+  | Word_index | Index_slot | Operation | Displacement -> { found with index = written }
 
 let written_of found (operand : Instruction.operand) =
   match operand with
   | Slot_a -> found.a
   | Slot_b | Immediate -> found.b
-  | Constant | Delta | Function | Shape | Descriptor | Width -> found.imm
-  | Word_index | Index_slot | Displacement -> found.index
+  | Constant | Delta | Function | Shape | Descriptor | Need | Width -> found.imm
+  | Word_index | Index_slot | Operation | Displacement -> found.index
 
 (* Before every operand but the first: a comma. *)
 let after_separator operand tokens ~end_of_line =
@@ -320,6 +320,8 @@ let operand_description operand =
   | Function -> "a function ID, " ^ span
   | Shape -> "a shape ID, " ^ span
   | Descriptor -> "a descriptor number, " ^ span
+  | Need -> "the number of a need, " ^ span
+  | Operation -> "the number of an operation, " ^ span
   | Word_index -> "a word index, " ^ span
   | Width -> "a window width in bits, " ^ span
   | Displacement -> "a displacement in bits, " ^ span

@@ -115,7 +115,7 @@ module Gen
          * a and b in the fields of its row, 0 for one unused; k its constant, its
          * function, or the width of its window, whose displacement is the next;
          * and the target of a branch. It reads those that the opcode has. An
-         * opcode that names a shape or a descriptor stops the program.
+         * opcode that names a shape, a descriptor or a need stops the program.
          */
         static inline void
         smlm_op_any(smlm_asm_t *p, smlm_isa_opcode_t opcode, uint32_t a, uint32_t b,
@@ -145,7 +145,8 @@ module Gen
         \tcase SMLM_ISA_TRAILING_FIELD:
         \tcase SMLM_ISA_TRAILING_INDEXED:
         \tcase SMLM_ISA_TRAILING_DESCRIPTOR:
-        \t\tsmlm_asm_stop("an opcode that names a shape or a descriptor");
+        \tcase SMLM_ISA_TRAILING_OPERATION:
+        \t\tsmlm_asm_stop("an opcode that names a shape, a descriptor or a need");
         \t}
         }
       C
@@ -214,6 +215,7 @@ module Gen
       when "k", "shape", "descriptor" then units(name, kind)
       when "fn" then units(name, "function")
       when "field" then units(name, "shape", "index")
+      when "operation" then units(name, "need", "operation")
       when "indexed"
         # The index's operand is a slot, as A and B are.
         slot = units(name, "shape", "slot")

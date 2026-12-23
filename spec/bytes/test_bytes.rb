@@ -10,6 +10,7 @@ require "minitest/autorun"
 require "strata"
 require "zlib"
 require_relative "../image/samples"
+require_relative "../isa/samples"
 require_relative "schema_decoder"
 
 class TestBytes < Minitest::Test
@@ -231,11 +232,60 @@ class TestBytes < Minitest::Test
     )
     assert_equal SCHEMAS_EVERY, facts.sort
     # The quota section opens with the message limit, a u32.
-    quotas = section.call("Imports, quotas and process classes")
+    quotas = section.call("Needs, quotas and process classes")
     assert_equal [64], quotas.unpack("V*")
     codec = Strata.program(files: [File.join(DIR, "..", "codec", "codec.dl")])
     text = "app(id: :m, limit: #{quotas.unpack1("V")}).\n#{facts.join("\n")}\n"
     assert_empty codec.database(text: [text], name: ["schemas_every"]).check.findings.map(&:to_s)
+  end
+
+  # ---- devices_every.hex --------------------------------------------------
+
+  # The needs of an image and the calls that name them, read by a decoder that
+  # knows the layouts alone: the entries of each class follow the restarts, a
+  # name ends where its entry says, and the section ends with the last name.
+  # The calls are judged by spec/isa under a table of the two kinds.
+  def test_devices_every
+    model = image_model
+    bytes = hex_bytes(lines("devices_every.hex").flat_map(&:split))
+    header = decode(model, :header, bytes, 0)
+    assert_equal bytes.size, header.fetch(:total_bytes)
+    assert_equal version_values(model).slice(:major, :minor), header.slice(:major, :minor)
+    crc = model.rows(:field, layout: :header).find { _1.name.to_s.include?("crc") }
+    zeroed = bytes.dup.fill(0, crc.offset, crc.size)
+    assert_equal Zlib.crc32(zeroed.pack("C*")), little_endian(bytes[crc.offset, crc.size])
+    section = lambda do |name|
+      kind = model.rows(:section_kind).find { _1.name == name }.id
+      bytes[*bytes[32 + (12 * (kind - 1)) + 4, 8].pack("C*").unpack("V2")]
+    end
+    quotas = section.call("Needs, quotas and process classes")
+    size = model.rows(:layout).to_h { [_1.name, _1.bytes] }
+    counts = [0, 1].map { decode(model, :process_class, quotas, size[:app_quota] + (_1 * size[:process_class])).fetch(:needs) }
+    assert_equal [2, 1], counts
+    at = size[:app_quota] + (2 * size[:process_class])
+    needs = Array.new(3) { decode(model, :process_need, quotas, at + (_1 * size[:process_need])) }
+    names = quotas[(at + (3 * size[:process_need]))..]
+    assert_equal names.size, needs.last.fetch(:name_end)
+    pin, bus = ["0011223344556677", "8899aabbccddeeff"].map { [_1].pack("H*") }
+    assert_equal [pin, bus, pin], needs.map { _1.fetch(:kind) }
+    starts = [0, *needs.map { _1.fetch(:name_end) }]
+    assert_equal %w[led line led], starts.each_cons(2).map { |from, to| names[from...to].pack("C*") }
+    check_device_calls(section.call("Code").each_slice(2).map { little_endian(_1) })
+  end
+
+  def check_device_calls(units)
+    m = IsaSamples.program.database(text: [<<~DL], name: "devices_every").check!
+      device_operation(kind: :pin, number: 0, arguments: 1, results: 0, units: 1).
+      device_operation(kind: :bus, number: 0, arguments: 3, results: 1, units: 4).
+      device_operation(kind: :bus, number: 1, arguments: 0, results: 2, units: 2).
+      program(id: :p, role: :app) {
+        need(number: 0, kind: :pin). need(number: 1, kind: :bus). need(number: 2, kind: :pin).
+        function(id: 0, last_slot: 3) { #{units[0, 7].each_with_index.map { |u, i| "code(at: #{i}, value: #{u})." }.join(" ")} }
+        function(id: 1, last_slot: 0) { code(at: 0, value: #{units[7]}). }
+      }
+    DL
+    assert_equal [:p], m.rows(:admitted).map(&:prog)
+    assert_equal [[0, 0, :pin, 0], [0, 3, :bus, 1]], m.rows(:device_call).map { [_1.fn, _1.pc, _1.kind, _1.number] }.sort
   end
 
   # ---- constants_every.hex ------------------------------------------------

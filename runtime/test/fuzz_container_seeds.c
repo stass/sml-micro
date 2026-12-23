@@ -17,6 +17,7 @@
 
 #include "container_samples.h"
 #include "exchange_samples.h"
+#include "fixture_hex.h"
 #include "smlm_admission_vectors.h"
 
 /* Writes the size bytes at image to the new file name under dir. */
@@ -93,5 +94,8 @@ main(int argc, char *argv[])
 		if (!write_seed(argv[1], smlm_exchanges[i].name, image, size))
 			return (1);
 	}
+	size = smlm_fixture_hex(SMLM_DEVICES_EVERY_HEX, image, sizeof(image));
+	if (size == 0 || !write_seed(argv[1], "devices_every", image, size))
+		return (1);
 	return (0);
 }

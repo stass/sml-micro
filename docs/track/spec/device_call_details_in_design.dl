@@ -1,0 +1,16 @@
+item(id: :device_call_details_in_design, title: "Design 13 leaves four facts of a device call to the specs", severity: :low) {
+  tag(name: :spec).
+  needs(on: :g7a_devices_handles).
+  body(text: """
+    The specs decided what design 13 does not say; the design states each or changes it.
+    (1) The fault of a device word past the process's devices, or of another kind: Bounds. Design 4's
+    row of Bounds names no device, and BadMessage, the fault of images that no compiler made, speaks of
+    messages alone.
+    (2) The length of a kind's identification in a need: the first eight bytes of the digest. It
+    confers nothing, since operations are judged by the admitting side's table.
+    (3) The price of a call: the crossing's price, in the instruction table, plus the units that the
+    kind's declaration states for the operation. Design 13 has one price for a whole step.
+    (4) The scalars of a call: at most three slots of arguments and two of results, which cross in
+    registers by value. Design 13 bounds neither.
+    """).
+}

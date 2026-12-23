@@ -194,7 +194,7 @@ smlm_sample_image(const uint8_t *code, uint32_t code_bytes,
 	    .bytes = constants_bytes, .contents = constants };
 	s.records[4].offset = end;
 	s.records[5] = (smlm_sample_record_t){
-	    .kind = SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES,
+	    .kind = SMLM_IMAGE_SECTION_KIND_NEEDS_QUOTAS_AND_PROCESS_CLASSES,
 	    .offset = end, .bytes = SMLM_IMAGE_APP_QUOTA_SIZE,
 	    .contents = smlm_least_quotas };
 	s.records[6].offset = s.total;
@@ -382,7 +382,7 @@ smlm_sample_messaging_app(const uint8_t *code, size_t code_bytes,
 	    (uint32_t)table_bytes, NULL, 0, NULL, 0);
 	s.process_classes = (uint16_t)count;
 	replace_section(&s,
-	    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES, quotas,
+	    SMLM_IMAGE_SECTION_KIND_NEEDS_QUOTAS_AND_PROCESS_CLASSES, quotas,
 	    (uint32_t)at);
 	if (schemas != NULL)
 		replace_section(&s, SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS,

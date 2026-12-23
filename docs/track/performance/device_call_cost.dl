@@ -4,7 +4,8 @@ item(id: :device_call_cost, title: "The cycles of a device call are not measured
        verdict: :untested, evidence: "").
   body(text: """
     Design 13 (Costs) states the work of a call and no figure. Plan row M9a.1d measures it on each
-    board, under design 16's protocol, and qualifies the price the kind's declaration states. An
+    board, under design 16's protocol, and qualifies the price the kind's declaration states and the 3 units of the crossing, which
+    DEVICE's row in spec/isa states without a measurement. An
     observation reads one ready flag for each device, counted in B; the same row measures it.
     """).
 }

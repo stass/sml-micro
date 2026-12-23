@@ -166,6 +166,12 @@ operand(name: :message_by,   reads: 3, writes: 4, immediate: 0, counted: 0).
 # The A of a timer's registration: a duration in two slots and whether the
 # timer repeats, of which the first slot takes the token.
 operand(name: :timer_request, reads: 3, writes: 1, immediate: 0, counted: 0).
+# The A of a call on a device: the slots of the operation's arguments, which
+# the step reads, and from the same slot its results, which it writes. Its span
+# is the longer of the two, which the operation's row in the table of kinds
+# gives (`device_span`); an operation of neither names no slot, so its A is
+# zero.
+operand(name: :device_values, reads: 1, writes: 1, immediate: 0, counted: 0).
 
 relation trailing(name: symbol, unit: 0..2) lone per name.
 trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
@@ -173,6 +179,9 @@ trailing(name: :fn, unit: 1). trailing(name: :shape, unit: 1). trailing(name: :f
 trailing(name: :window, unit: 1). trailing(name: :indexed, unit: 2).
 # The number of a message descriptor of the program's own image.
 trailing(name: :descriptor, unit: 1).
+# An operation on a device: the number of a need of the program's own image,
+# then the number of the operation among those of the need's kind.
+trailing(name: :operation, unit: 2).
 
 # The unit of the trailing kind :window: a window's width less one and its
 # displacement in bits, each `width` bits of the unit from bit `shift`. The
@@ -244,7 +253,9 @@ flow(name: :tail,  falls_through: 0, continues: 1).
 # element of the shape the row names, at most the element bound. :message:
 # the cost, the one price of every step of a message's walk, whatever the value
 # and the outcome: it pays for the walk_units units that a step does at most.
-# These five are fixed: the opcode, the operands and the admitted tables they
+# :operation: the cost, which is the crossing's, plus the units that the kind's
+# declaration states for the operation, whatever the driver answers.
+# These six are fixed: the opcode, the operands and the admitted tables they
 # name give the price of every step. The state of the process sets
 # the last. :record: the cost plus one for each message_chunk bytes, or part of
 # them, of the message at the head of the ring, or of the registration whose
@@ -262,6 +273,7 @@ pricing(name: :creation).
 pricing(name: :element).
 pricing(name: :message).
 pricing(name: :record).
+pricing(name: :operation).
 
 # ---------------------------------------------------------------------------
 # Opcode table. trailing: the unit after the word. a, b: the role of each
@@ -793,6 +805,49 @@ opcode(number: 0x67, mnemonic: "DUE", trailing: :none, a: :write_pair, b: :read_
 opcode(number: 0x68, mnemonic: "TIMER", trailing: :descriptor, a: :timer_request, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x69, mnemonic: "CANCEL", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 
+# DEVICE A,B,n,k calls operation k of the kind that need n of the image states,
+# on the device whose word is in slot B, which stays there. The word is the
+# device's place among those of the process that runs the step, so an image
+# names no other process's device and no device of the host's table. The step
+# faults with Bounds, before it calls the driver, where the process holds no
+# device in that place or one of another kind than the need's; only an image
+# that no compiler made holds such a word. Otherwise it calls the driver once,
+# with the operation's arguments from the slots at A, each a word by value, and
+# writes the words the driver returns to the slots from A. No address crosses,
+# and the step copies and allocates nothing. Its price is charged before the
+# driver is asked, like that of any step.
+#
+# It is one row for every kind because the kind's own table says how many slots
+# an operation has and what it costs, and the driver's function does the rest: a
+# row for each operation would make the instruction set grow with the boards.
+opcode(number: 0x6A, mnemonic: "DEVICE", trailing: :operation, a: :device_values, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :operation, collection_point: 0, resumes: 0, test_only: 0).
+
+# The table of kinds that an image is judged against, which the image does not
+# hold: the operations of a kind of device, each with the slots of its
+# arguments and of its results and the fuel units that its driver's part takes.
+# An operation is numbered by its place in the kind's declaration, from zero.
+# Arguments and results cross in registers, which bounds them.
+constant(name: :device_argument_slots, value: 3).
+constant(name: :device_result_slots,   value: 2).
+relation device_operation(kind: symbol, number: 0..65535, arguments: integer, results: integer,
+                          units: integer) lone per (kind, number).
+# The most units that an operation may state: its step costs at most maxstep.
+constant(name: :device_units_max, value: s - c) if
+  constant(name: :maxstep, value: s), opcode(mnemonic: "DEVICE", cost: c).
+forbid operation_past_registers if
+  device_operation(arguments: n), constant(name: :device_argument_slots, value: m), n > m.
+forbid operation_past_registers if
+  device_operation(results: n), constant(name: :device_result_slots, value: m), n > m.
+forbid operation_above_maxstep if
+  device_operation(units: u), constant(name: :device_units_max, value: m), u > m.
+forbid operation_gap if
+  device_operation(kind: k, number: n), n > 0, e = n - 1, not device_operation(kind: k, number: e).
+# Only a call on a device names an operation, and it is priced by it.
+forbid operation_without_its_price if
+  opcode(mnemonic: m, trailing: :operation, pricing: k), k != :operation.
+forbid price_without_its_operation if
+  opcode(mnemonic: m, pricing: :operation, trailing: t), t != :operation.
+
 # The outcome of a send in slot A: zero for a message sent, else one more than
 # the number of the refusal among the constructors of the language's
 # sendError. spec/mailbox states which of them is decided first.
@@ -813,6 +868,7 @@ origin_kind(name: :timer, number: 1).
 # leaves this list in the change that brings its step and the rules it relies
 # on.
 relation without_step(mnemonic: opcode).
+without_step(mnemonic: "DEVICE").
 
 # A dispatch strategy that runs a call in one loop holds in it the steps that
 # `loop_step` names. Any other step stands outside: the loop hands it to a
@@ -1204,6 +1260,7 @@ range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high
 range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :element).
 range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :message).
 range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :record).
+range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :operation).
 range(mnemonic: name, low: lo, high: m - c) if
   opcode(mnemonic: name, low: lo, cost: c, pricing: :table_plus_count),
   constant(name: :maxstep, value: m).
@@ -1246,7 +1303,7 @@ family(name: :calls, behavior: "Direct call, closure call, tail call, return. Ca
 family(name: :memory, behavior: "Reserve, allocate in heap or region, load tag or field, store, index, length. Enforce bounds and mutability.").
 family(name: :binary_data, behavior: "Binary data: the window load. A match keeps no state in the VM: its presence tests, comparisons, views of fields and choice among clauses are integer instructions and ordinary branches on slots.").
 family(name: :builders, behavior: "Builds of bytes and bits: the reserves of a region, the heap and a writer, the integer write, the bulk copy, the zero fill and the seal. The value being built is the open build of the process, which the allocation interface holds. A write or a seal with no build open faults, and so does a step that would move a frontier while one is. No rule of admission or of the verifier keeps the steps of a build together.").
-family(name: :processes, behavior: "Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication.").
+family(name: :processes, behavior: "Spawn, send, receive, monitor, timer, a call on a device, scoped call.").
 family(name: :floats, behavior: "Floating point on f32 in one slot and real in two: arithmetic, square root, rounding to an integral value, comparison, conversions, each operation in each format an opcode of its own. A result depends on the operand patterns alone.").
 family(name: :compare_branch, behavior: "Compare and branch on words, against a slot and against a constant, and the checked addition of a constant. A branch writes nothing and does not fault; the addition faults before it writes.").
 family(name: :poll_profile, behavior: "Explicit poll, profiling and slow-path operations, among them the named language fault. Production images reject test-only instructions.").
@@ -1284,13 +1341,14 @@ forbid test_only_outside_70_7f if
 # enumeration, so each name is stated once.
 # ---------------------------------------------------------------------------
 
-# The thirteen instruction rules, each with its pass and its place in the order
+# The fifteen instruction rules, each with its pass and its place in the order
 # at one PC (`rank`). A refusal is reported for the least by function, then
 # pass, then PC, then rank. The call family adds function_id_out_of_range
 # directly after slot_out_of_frame, and the object family the two rules of a
 # shape operand after it, the field's place judged only once its shape has
-# passed. A descriptor's number is judged beside them.
-relation reason(name: symbol, pass: 1..2, rank: 1..13) lone per name, lone per rank.
+# passed. A descriptor's number is judged beside them, and so are a need's and,
+# once that has passed, an operation's.
+relation reason(name: symbol, pass: 1..2, rank: 1..15) lone per name, lone per rank.
 reason(name: :undefined_opcode,          pass: 1, rank: 1).
 reason(name: :truncated_instruction,     pass: 1, rank: 2).
 reason(name: :redundant_prefix,          pass: 1, rank: 3).
@@ -1301,9 +1359,11 @@ reason(name: :function_id_out_of_range,  pass: 1, rank: 7).
 reason(name: :shape_not_accepted,        pass: 1, rank: 8).
 reason(name: :field_outside_shape,       pass: 1, rank: 9).
 reason(name: :descriptor_out_of_range,   pass: 1, rank: 10).
-reason(name: :test_only_in_app,          pass: 1, rank: 11).
-reason(name: :branch_target_not_start,   pass: 2, rank: 12).
-reason(name: :runs_off_end,              pass: 2, rank: 13).
+reason(name: :need_out_of_range,         pass: 1, rank: 11).
+reason(name: :operation_out_of_range,    pass: 1, rank: 12).
+reason(name: :test_only_in_app,          pass: 1, rank: 13).
+reason(name: :branch_target_not_start,   pass: 2, rank: 14).
+reason(name: :runs_off_end,              pass: 2, rank: 15).
 
 # The three rules of a process class, tried in this order (`rank`) once its
 # code is admitted. They are a closed set of their own, apart from the
@@ -1406,6 +1466,14 @@ forbid packed_not_one_slot_array if
 relation descriptor(prog: program, number: 0..65535, slots: 0..255, words: 0..65535,
                     largest: 0..65535)
   lone per (prog, number), in program(prog).
+# The needs of a program's image, numbered from zero in the order of the
+# image's table, each with the kind of device it states. A
+# kind that the table of kinds lacks refuses the image before any function is
+# judged, so every kind here has its operations.
+relation need(prog: program, number: 0..65535, kind: symbol) lone per (prog, number).
+forbid need_gap if
+  need(prog: p, number: n), n > 0, e = n - 1, not need(prog: p, number: e).
+forbid need_of_no_kind if need(kind: k), not device_operation(kind: k).
 forbid descriptor_gap if
   descriptor(prog: p, number: d), d > 0, e = d - 1, not descriptor(prog: p, number: e).
 
@@ -1490,8 +1558,10 @@ head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name,
   opcode(number: op, mnemonic: name, trailing: t), trailing(name: t, unit: n).
 
 # A decoded instruction; imm is 0 without a trailing unit, k for :k, :fn,
-# :shape, :descriptor and :window (its fields are `window`), the shape ID for :field and :indexed, and the two's complement reading of the
-# unit for :s. A field's word index is `field_index`.
+# :shape, :descriptor and :window (its fields are `window`), the shape ID for
+# :field and :indexed, the need for :operation, and the two's complement
+# reading of the unit for :s. A field's word index is `field_index`, and an
+# operation's number `operation_number`.
 relation instr(prog: program, fn: integer, pc: integer, op: integer,
                mnemonic: opcode, a: integer, b: integer, imm: integer,
                units: integer).
@@ -1541,6 +1611,15 @@ instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units:
   head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
        units: n, trailing: :indexed),
   q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, r = at + 1, unit(prog: p, pc: r, value: k).
+
+instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
+  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
+       units: n, trailing: :operation),
+  q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, r = at + 1, unit(prog: p, pc: r, value: k).
+relation operation_number(prog: program, fn: integer, pc: integer, number: integer).
+operation_number(prog: p, fn: f, pc: pc, number: k) if
+  head(prog: p, fn: f, pc: pc, at: at, trailing: :operation),
+  q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
 
 # The slot of the index that an element row reads.
 relation index_slot(prog: program, fn: integer, pc: integer, slot: integer).
@@ -1720,6 +1799,34 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
 breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
   message_span(prog: p, fn: f, pc: pc, field: x, slots: 0),
   operand_at(prog: p, fn: f, pc: pc, field: x, value: v), v != 0.
+# The need an instruction names is one of the program's image, and the
+# operation one of that need's kind. Only one that is gives a span: the slots
+# from A of the operation's arguments or of its results, whichever are more.
+breach(prog: p, fn: f, pc: pc, reason: :need_out_of_range) if
+  instr(prog: p, fn: f, pc: pc, op: op, imm: n), opcode(number: op, trailing: :operation),
+  not need(prog: p, number: n).
+relation device_call(prog: program, fn: integer, pc: integer, kind: symbol, number: integer).
+device_call(prog: p, fn: f, pc: pc, kind: k, number: o) if
+  instr(prog: p, fn: f, pc: pc, imm: n), operation_number(prog: p, fn: f, pc: pc, number: o),
+  need(prog: p, number: n, kind: k).
+breach(prog: p, fn: f, pc: pc, reason: :operation_out_of_range) if
+  device_call(prog: p, fn: f, pc: pc, kind: k, number: o), not device_operation(kind: k, number: o).
+relation device_span(prog: program, fn: integer, pc: integer, slots: integer).
+device_span(prog: p, fn: f, pc: pc, slots: max(n, r)) if
+  device_call(prog: p, fn: f, pc: pc, kind: k, number: o),
+  device_operation(kind: k, number: o, arguments: n, results: r).
+breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
+  device_span(prog: p, fn: f, pc: pc, slots: n), n > 0,
+  operand_at(prog: p, fn: f, pc: pc, value: v, operand: :device_values),
+  function(prog: p, id: f, last_slot: l), v + n - 1 > l.
+breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
+  device_span(prog: p, fn: f, pc: pc, slots: 0),
+  operand_at(prog: p, fn: f, pc: pc, value: v, operand: :device_values), v != 0.
+# The price of each call on a device that admission passes.
+relation device_price(prog: program, fn: integer, pc: integer, fuel: integer).
+device_price(prog: p, fn: f, pc: pc, fuel: c + u) if
+  device_call(prog: p, fn: f, pc: pc, kind: k, number: o), device_operation(kind: k, number: o, units: u),
+  instr(prog: p, fn: f, pc: pc, mnemonic: m), opcode(mnemonic: m, cost: c).
 # A test-only instruction in code admitted for an app.
 breach(prog: p, fn: f, pc: pc, reason: :test_only_in_app) if
   program(id: p, role: :app), head(prog: p, fn: f, pc: pc, op: op),
@@ -1830,7 +1937,9 @@ stack_words(proc: x, words: l + 1) if
 
 # The argument words of the class, by index from 0, which the start writes
 # from slot 0 of the entry frame upward. A case states them; in a class of
-# an image their count is derived from the schema of its argument.
+# an image their count is derived: from the schema of a spawned class's
+# argument, and from the needs of a class that starts with the app, whose words
+# are 0 upward, each a device's place among the process's.
 relation argument(proc: process, index: 0..65535, value: 0..4294967295)
   lone per (proc, index).
 forbid argument_gap if

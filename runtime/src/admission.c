@@ -142,6 +142,10 @@ static bool	section_breaks(const smlm_sections_t *sections, uint32_t limit,
     smlm_image_quota_rule_t rule);
 static bool	restart_breaks(const smlm_sections_t *sections, uint32_t index,
     const smlm_restart_t *r, smlm_image_quota_rule_t rule);
+static bool	size_stated(const smlm_sections_t *sections,
+    smlm_app_figures_t *app);
+static uint32_t	name_end(const smlm_sections_t *sections,
+    const smlm_app_figures_t *app, uint32_t index);
 static bool	mailboxes_admitted(const smlm_sections_t *sections,
     const smlm_code_t *code, smlm_refusal_t *refusal);
 static uint32_t	constant_word(const smlm_code_t *code, uint32_t at);
@@ -468,23 +472,7 @@ smlm_quotas_stated(const smlm_sections_t *sections, smlm_app_figures_t *app,
 	smlm_restart_t r;
 	smlm_class_t c;
 
-	/*
-	 * The first word is read only from a section that holds it, and once:
-	 * the bytes may change, and the size is judged by this count.
-	 */
-	if (sections->quotas_bytes >= SMLM_IMAGE_APP_QUOTA_SIZE)
-		stated = (smlm_app_figures_t){
-		    .message_limit = smlm_load_le(sections->quotas +
-		    SMLM_IMAGE_APP_QUOTA_MAX_MESSAGE_BYTES_OFFSET,
-		    SMLM_IMAGE_APP_QUOTA_MAX_MESSAGE_BYTES_SIZE),
-		    .restart_count = smlm_load_le(sections->quotas +
-		    SMLM_IMAGE_APP_QUOTA_RESTART_COUNT_OFFSET,
-		    SMLM_IMAGE_APP_QUOTA_RESTART_COUNT_SIZE) };
-	/* Both counts are below 2^16, so the sum does not wrap. */
-	if ((uint64_t)sections->quotas_bytes != SMLM_IMAGE_APP_QUOTA_SIZE +
-	    (uint64_t)sections->class_count * SMLM_IMAGE_PROCESS_CLASS_SIZE +
-	    (uint64_t)stated.restart_count *
-	    SMLM_IMAGE_CLASS_RESTART_SIZE) {
+	if (!size_stated(sections, &stated)) {
 		*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_QUOTA,
 		    .quota = { .rule =
 		    SMLM_IMAGE_QUOTA_RULE_QUOTA_SECTION_SIZE } };
@@ -519,8 +507,47 @@ smlm_quotas_stated(const smlm_sections_t *sections, smlm_app_figures_t *app,
 			return (false);
 		}
 	}
+	if (!smlm_needs_stated(sections, &stated, refusal))
+		return (false);
 	*app = stated;
 	return (true);
+}
+
+/*
+ * Whether the section holds its five parts and nothing else, with *app what
+ * says so.  Each count is read once, from a part that the section holds: the
+ * bytes may change, and every later reader goes by these.
+ */
+static bool
+size_stated(const smlm_sections_t *sections, smlm_app_figures_t *app)
+{
+	uint64_t left = sections->quotas_bytes, size;
+	uint32_t index;
+
+	if (left < SMLM_IMAGE_APP_QUOTA_SIZE)
+		return (false);
+	left -= SMLM_IMAGE_APP_QUOTA_SIZE;
+	app->message_limit = smlm_load_le(sections->quotas +
+	    SMLM_IMAGE_APP_QUOTA_MAX_MESSAGE_BYTES_OFFSET,
+	    SMLM_IMAGE_APP_QUOTA_MAX_MESSAGE_BYTES_SIZE);
+	app->restart_count = smlm_load_le(sections->quotas +
+	    SMLM_IMAGE_APP_QUOTA_RESTART_COUNT_OFFSET,
+	    SMLM_IMAGE_APP_QUOTA_RESTART_COUNT_SIZE);
+	/* Both counts are below 2^16, so the sum does not wrap. */
+	size = (uint64_t)sections->class_count * SMLM_IMAGE_PROCESS_CLASS_SIZE +
+	    (uint64_t)app->restart_count * SMLM_IMAGE_CLASS_RESTART_SIZE;
+	if (left < size)
+		return (false);
+	left -= size;
+	/* At most 2^8 for each of 2^16 classes. */
+	for (index = 0; index < sections->class_count; index++)
+		app->need_count += smlm_class_at(sections, index).needs;
+	size = (uint64_t)app->need_count * SMLM_IMAGE_PROCESS_NEED_SIZE;
+	if (left < size || left - size > UINT32_MAX)
+		return (false);
+	app->names_bytes = (uint32_t)(left - size);
+	return (app->names_bytes == (app->need_count == 0 ? 0 :
+	    name_end(sections, app, app->need_count - 1)));
 }
 
 /*
@@ -576,6 +603,9 @@ class_breaks(const smlm_class_t *c, smlm_image_quota_rule_t rule)
 	case SMLM_IMAGE_QUOTA_RULE_SPAWNED_CLASS_RESTARTS:
 	case SMLM_IMAGE_QUOTA_RULE_RESTART_LIMIT_OUT_OF_RANGE:
 	case SMLM_IMAGE_QUOTA_RULE_RESTART_WINDOW_ZERO:
+	case SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY:
+	case SMLM_IMAGE_QUOTA_RULE_NEED_NAME_REPEATED:
+	case SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN:
 		return (false);
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_SIZE_MISALIGNED:
 		return ((c->stack_bytes | c->heap_space_bytes |
@@ -594,6 +624,10 @@ class_breaks(const smlm_class_t *c, smlm_image_quota_rule_t rule)
 		return ((c->mailbox == 0) != (c->mailbox_bytes == 0));
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_REGISTRATIONS_WITHOUT_MAILBOX:
 		return (c->mailbox == 0 && c->registrations != 0);
+	case SMLM_IMAGE_QUOTA_RULE_CLASS_NEEDS_TOO_MANY:
+		return (c->needs > SMLM_IMAGE_GREATEST_NEEDS);
+	case SMLM_IMAGE_QUOTA_RULE_CLASS_NEEDS_WITHOUT_ONE_PROCESS:
+		return (c->needs > 0 && c->start != 1);
 	}
 	/* A rule this build does not know is broken. */
 	return (true);
@@ -619,6 +653,11 @@ restart_breaks(const smlm_sections_t *sections, uint32_t index,
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_MAILBOX_INCOMPLETE:
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_REGISTRATIONS_WITHOUT_MAILBOX:
 	case SMLM_IMAGE_QUOTA_RULE_SLOT_IDENTITIES_EXCEED_WORD:
+	case SMLM_IMAGE_QUOTA_RULE_CLASS_NEEDS_TOO_MANY:
+	case SMLM_IMAGE_QUOTA_RULE_CLASS_NEEDS_WITHOUT_ONE_PROCESS:
+	case SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY:
+	case SMLM_IMAGE_QUOTA_RULE_NEED_NAME_REPEATED:
+	case SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN:
 		return (false);
 	case SMLM_IMAGE_QUOTA_RULE_RESTART_CLASS_UNKNOWN:
 		return (r->class_index >= sections->class_count);
@@ -644,6 +683,125 @@ restart_breaks(const smlm_sections_t *sections, uint32_t index,
 	}
 	/* A rule this build does not know is broken. */
 	return (true);
+}
+
+/*
+ * Whether need at of the class whose needs begin at first has the name of an
+ * earlier one of them.
+ */
+static bool
+name_repeated(const smlm_sections_t *sections, const smlm_app_figures_t *app,
+    uint32_t first, uint32_t at)
+{
+	const smlm_need_t need = smlm_need_at(sections, app, at);
+	smlm_need_t other;
+	uint32_t index;
+
+	for (index = first; index < at; index++) {
+		other = smlm_need_at(sections, app, index);
+		if (other.name_bytes == need.name_bytes &&
+		    __builtin_memcmp(other.name, need.name, need.name_bytes) == 0)
+			return (true);
+	}
+	return (false);
+}
+
+/*
+ * The least need that has the name of an earlier one of its class, or
+ * app->need_count where none has.  The needs of a class stand together, so the
+ * classes are walked beside them.  Classes that count fewer needs by now than
+ * the size was judged by leave needs that belong to none: the first of those is
+ * the answer, so no need goes unjudged.
+ */
+static uint32_t
+repeated_name(const smlm_sections_t *sections, const smlm_app_figures_t *app)
+{
+	uint32_t at = 0, class_index, first, needs;
+
+	for (class_index = 0; class_index < sections->class_count;
+	    class_index++) {
+		first = at;
+		needs = smlm_class_at(sections, class_index).needs;
+		for (; at - first < needs && at < app->need_count; at++) {
+			if (name_repeated(sections, app, first, at))
+				return (at);
+		}
+	}
+	return (at);
+}
+
+/* The least need without a name, or app->need_count where each has one. */
+static uint32_t
+empty_name(const smlm_sections_t *sections, const smlm_app_figures_t *app)
+{
+	uint32_t at;
+
+	for (at = 0; at < app->need_count; at++) {
+		if (smlm_need_at(sections, app, at).name_bytes == 0)
+			break;
+	}
+	return (at);
+}
+
+bool
+smlm_needs_stated(const smlm_sections_t *sections,
+    const smlm_app_figures_t *app, smlm_refusal_t *refusal)
+{
+	smlm_image_quota_rule_t rule = SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY;
+	uint32_t index;
+
+	if (app->need_count == 0)
+		return (true);
+	index = empty_name(sections, app);
+	if (index == app->need_count) {
+		rule = SMLM_IMAGE_QUOTA_RULE_NEED_NAME_REPEATED;
+		index = repeated_name(sections, app);
+	}
+	if (index == app->need_count) {
+		/* It knows no kind, so the first need states an unknown one. */
+		rule = SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN;
+		index = 0;
+	}
+	*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_QUOTA, .quota = {
+	    .rule = rule, .names_need = true, .need_index = index } };
+	return (false);
+}
+
+/* The entry of the need at index, below the count that app states. */
+static const uint8_t *
+need_entry(const smlm_sections_t *sections, const smlm_app_figures_t *app,
+    uint32_t index)
+{
+	return (sections->quotas + SMLM_IMAGE_APP_QUOTA_SIZE +
+	    (size_t)sections->class_count * SMLM_IMAGE_PROCESS_CLASS_SIZE +
+	    (size_t)app->restart_count * SMLM_IMAGE_CLASS_RESTART_SIZE +
+	    (size_t)index * SMLM_IMAGE_PROCESS_NEED_SIZE);
+}
+
+/* Where the name of the need at index ends, as its entry states it. */
+static uint32_t
+name_end(const smlm_sections_t *sections, const smlm_app_figures_t *app,
+    uint32_t index)
+{
+	return (smlm_load_le(need_entry(sections, app, index) +
+	    SMLM_IMAGE_PROCESS_NEED_NAME_END_OFFSET, SMLM_IMAGE_WORD_BYTES));
+}
+
+smlm_need_t
+smlm_need_at(const smlm_sections_t *sections, const smlm_app_figures_t *app,
+    uint32_t index)
+{
+	uint32_t end = name_end(sections, app, index);
+	uint32_t start = index == 0 ? 0 : name_end(sections, app, index - 1);
+
+	/* A name that ends before it starts, or past the names, has no byte. */
+	if (end > app->names_bytes || start > end)
+		start = end = 0;
+	return ((smlm_need_t){
+	    .kind = need_entry(sections, app, index) +
+	    SMLM_IMAGE_PROCESS_NEED_KIND_OFFSET,
+	    .name = need_entry(sections, app, app->need_count) + start,
+	    .name_bytes = end - start });
 }
 
 smlm_restart_t
@@ -694,6 +852,8 @@ smlm_class_at(const smlm_sections_t *sections, uint32_t index)
 	    .registrations = smlm_load_le(at +
 	    SMLM_IMAGE_PROCESS_CLASS_REGISTRATIONS_OFFSET,
 	    SMLM_IMAGE_PROCESS_CLASS_REGISTRATIONS_SIZE),
+	    .needs = smlm_load_le(at + SMLM_IMAGE_PROCESS_CLASS_NEEDS_OFFSET,
+	    SMLM_IMAGE_PROCESS_CLASS_NEEDS_SIZE),
 	    .mailbox = smlm_load_le(at +
 	    SMLM_IMAGE_PROCESS_CLASS_MAILBOX_OFFSET, SMLM_IMAGE_WORD_BYTES),
 	    .mailbox_bytes = smlm_load_le(at +
@@ -1338,6 +1498,7 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 		break;
 	case SMLM_ISA_TRAILING_FIELD:
 	case SMLM_ISA_TRAILING_INDEXED:
+	case SMLM_ISA_TRAILING_OPERATION:
 		decoded->imm = (int32_t)smlm_trailing_unit(code->code,
 		    &o, 0);
 		decoded->field = smlm_trailing_unit(code->code, &o, 1);

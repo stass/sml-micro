@@ -136,7 +136,8 @@ M0 in progress (repo + skeletons). Today:
   4-aligned after the directory, no debug section, 0
   process classes; whole-image fixture = `spec/bytes/schemas_every.hex`,
   checked by `test/test_schema_section.ml`; quota section = message limit
-  (always there), then the class table: `quota_rule` in spec/image, judge
+  (always there), then the class table, the restarts, the needs of devices and their
+  names (`smlm_need_at`; fixture `spec/bytes/devices_every.hex`): `quota_rule` in spec/image, judge
   `smlm_quotas_stated`, which gives the limit it judged; compiler's one source
   `Manifest.message_limit`; C test w/ hand-made sections: `least_quotas.h`; `Driver.image` = bytes `smlmc build` writes).
   `bin/cli.ml` = argv -> answer (`output` = `Nothing` | `File` |
@@ -2521,7 +2522,7 @@ each test's comment names its seed).
   generated tables are made from (rows, prices, constants, fields) ->
   spec/image's test fails + prints the `instruction_set` fact to state
   (next minor version + table digest) in spec/image/image.dl; then
-  `spec/bytes/empty_image.hex` + `schemas_every.hex` (byte 5 + CRC). A layout
+  `spec/bytes/empty_image.hex`, `schemas_every.hex`, `devices_every.hex` (byte 5 + CRC). A layout
   a load reads changed -> next minor version by hand, same digest. Step meaning changed behind
   the same columns: raise by hand.
   MAXSTEP, `poll`, `turn_size` or a price (spec/isa, spec/sched; no check for a

@@ -93,10 +93,15 @@ test_corpus_is_the_vectors(smlm_unit_t *unit)
 	}
 	for (i = 1; i <= SMLM_IMAGE_FORM_RULE_COUNT; i++)
 		SMLM_CHECK(unit, form[i]);
-	/* No image of the target has a descriptor, nor a row that names one. */
+	/*
+	 * No image of the target has a descriptor, nor a row that names one,
+	 * and the runtime's table has no row that names a need.
+	 */
 	for (i = 1; i <= SMLM_ISA_REASON_COUNT; i++)
 		SMLM_CHECK(unit, instruction[i] !=
-		    (i == SMLM_ISA_REASON_DESCRIPTOR_OUT_OF_RANGE));
+		    (i == SMLM_ISA_REASON_DESCRIPTOR_OUT_OF_RANGE ||
+		    i == SMLM_ISA_REASON_NEED_OUT_OF_RANGE ||
+		    i == SMLM_ISA_REASON_OPERATION_OUT_OF_RANGE));
 	for (i = 1; i <= SMLM_ISA_RESULT_COUNT; i++)
 		SMLM_CHECK(unit, result[i] !=
 		    (i == SMLM_ISA_RESULT_WAITING));

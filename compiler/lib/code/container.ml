@@ -106,7 +106,7 @@ let contents (sections : Code_sections.t) (shapes : Shape_section.t) (schemas : 
   | Shapes -> Some (shapes :> string)
   | Root_maps -> Some sections.root_map_table
   | Constants -> Some constants
-  | Imports_quotas_and_process_classes -> Some (quota_section ~message_limit classes)
+  | Needs_quotas_and_process_classes -> Some (quota_section ~message_limit classes)
   | Message_schemas -> Some (schemas :> string)
   | Debug_metadata -> None
 

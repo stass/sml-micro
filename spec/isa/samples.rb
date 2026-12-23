@@ -32,7 +32,7 @@ module IsaSamples
 
   # The cases of rows that the runtime has no step for: their opcodes are
   # undefined in its table, so no vector is made of them.
-  STEPLESS_CASES = [].freeze
+  STEPLESS_CASES = %w[devices].freeze
 
   # The refused forms of a program of the case messages, whose functions are
   # numbered as in the case: the edits, by what each breaks.
@@ -74,6 +74,20 @@ module IsaSamples
     timer_descriptor_unknown: [[:recode, 1, 9]],
     cancel_past_frame: [[:recode, 2, 0x6960]],
     cancel_b_nonzero: [[:recode, 2, 0x6951]]
+  }.freeze
+
+  # The refused forms of a program of the case devices, as those above.
+  DEVICE_SAMPLES = {
+    device_argument_past_frame: [[:recode, 0, 0x6A60]],
+    device_arguments_past_frame: [[:recode, 3, 0x6A45]],
+    device_results_past_frame: [[:recode, 6, 0x6A51]],
+    device_word_past_frame: [[:recode, 3, 0x6A36]],
+    device_no_slot_names_one: [[:recode, 9, 0x6A11]],
+    device_need_unknown: [[:recode, 4, 3]],
+    device_operation_unknown: [[:recode, 5, 3]],
+    device_operation_of_another_kind: [[:recode, 4, 0], [:recode, 5, 1]],
+    device_cut: [[:cut, 11, 12]],
+    device_last: [[:cut, 12]]
   }.freeze
 
   # The refused forms of a program of the case branch_operands, one program
@@ -343,6 +357,7 @@ module IsaSamples
     **MESSAGE_SAMPLES.to_h { |name, edits| [name, ["messages", :messages, edits]] },
     **DEADLINE_SAMPLES.to_h { |name, edits| [name, ["deadlines", :deadlines, edits]] },
     **TIMER_SAMPLES.to_h { |name, edits| [name, ["timers", :timers, edits]] },
+    **DEVICE_SAMPLES.to_h { |name, edits| [name, ["devices", :devices, edits]] },
     closure_calls_call_past_frame: ["closure_calls", :closure_calls, [[:recode, 0, 0x2320]]],
     closure_calls_call_b_nonzero: ["closure_calls", :closure_calls, [[:recode, 0, 0x2311]]],
     closure_calls_call_last: ["closure_calls", :closure_calls, [[:cut, 1]]],

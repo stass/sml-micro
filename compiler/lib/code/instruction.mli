@@ -35,8 +35,10 @@ type operand =
   | Function
   | Shape
   | Descriptor
+  | Need  (** the number of a need of the image, whose kind has the operation *)
   | Word_index
   | Index_slot  (** the slot of an element's index *)
+  | Operation
   | Width
   | Displacement
 

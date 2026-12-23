@@ -1,0 +1,48 @@
+# Every form of the needs of an image: two classes, one handed a pin and a bus
+# and one a pin of the same field name, and the code that calls them. The image
+# is complete. Little-endian; the bytes alone state the values.
+
+# The header.
+53 4D 4C 4D 01 12 20 00 00 01 00 00 00 00 00 00
+20 00 00 00 07 00 03 00 02 00 01 00 F4 58 10 EA
+
+# The directory, a record a line.
+01 00 00 00 74 00 00 00 10 00 00 00
+02 00 00 00 84 00 00 00 08 00 00 00
+03 00 00 00 8C 00 00 00 00 00 00 00
+04 00 00 00 8C 00 00 00 00 00 00 00
+05 00 00 00 8C 00 00 00 00 00 00 00
+06 00 00 00 8C 00 00 00 72 00 00 00
+07 00 00 00 00 01 00 00 00 00 00 00
+
+# The code: DEVICE r2,r0,n0,0; DEVICE r2,r1,n1,1; RET; and the other
+# function's RET.
+20 6A 00 00 00 00
+21 6A 01 00 01 00
+00 22
+00 22
+
+# The function table.
+00 00 00 03
+07 00 00 00
+
+# The figures of the app: the message limit, and no restart.
+40 00 00 00
+
+# The classes, each with the count of its needs in byte 21.
+00 00 00 00 00 04 00 00 00 01 00 00 00 00 00 00
+01 00 01 00 02 02 00 00 00 00 00 00 00 00 00 00
+
+01 00 00 00 00 04 00 00 00 01 00 00 00 00 00 00
+01 00 01 00 02 01 00 00 00 00 00 00 00 00 00 00
+
+# The needs, each the identification of its kind and where its name ends.
+00 11 22 33 44 55 66 77 03 00 00 00
+88 99 AA BB CC DD EE FF 07 00 00 00
+00 11 22 33 44 55 66 77 0A 00 00 00
+
+# The names: led, line, led.
+6C 65 64
+6C 69 6E 65
+6C 65 64
+00 00                    # to a multiple of four bytes

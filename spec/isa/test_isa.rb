@@ -124,9 +124,10 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3E, 0x40, *0x50..0x58, *0x60..0x69, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3E, 0x40, *0x50..0x58, *0x60..0x6A, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 512, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, bulk_chunk: 8, message_chunk: 32, walk_units: 16, walk_object: 2, walk_elements: 4, walk_text: 4, walk_bytes: 64, walk_commit: 2, origin_words: 3, record_pc_bits: 24,
+                   device_argument_slots: 3, device_result_slots: 2, device_units_max: 13,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
                    canonical_nan_real_high: 0x7FF80000, window_bits_max: 64, window_displacement_max: 1023 },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
@@ -161,9 +162,9 @@ class TestIsa < Minitest::Test
                    element_out: [0, 1, 0, 0], record_closure: [2, 1, 0, 0],
                    base: [2, 0, 0, 0], window_out: [0, 1, 0, 0], view_out: [0, 3, 0, 0], view_in: [3, 0, 0, 0],
                    message_in: [1, 0, 0, 0], message_out: [0, 3, 0, 0], send_address: [2, 1, 0, 0], found_out: [0, 3, 0, 0],
-                   message_by: [3, 4, 0, 0], timer_request: [3, 1, 0, 0] },
+                   message_by: [3, 4, 0, 0], timer_request: [3, 1, 0, 0], device_values: [1, 1, 0, 0] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
-    assert_equal({ none: 0, k: 1, s: 1, fn: 1, shape: 1, field: 2, window: 1, indexed: 2, descriptor: 1 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
+    assert_equal({ none: 0, k: 1, s: 1, fn: 1, shape: 1, field: 2, window: 1, indexed: 2, descriptor: 1, operation: 2 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
     ldw = m.fetch(:opcode, mnemonic: "LDW")
     assert_equal [0x40, :window, :window_out, :base, :table], [ldw.number, ldw.trailing, ldw.a, ldw.b, ldw.pricing]
     # The window unit: the width less one in 6 bits, so 1 to 64, and the
@@ -171,7 +172,7 @@ class TestIsa < Minitest::Test
     assert_equal [64, 1023], %i[window_bits_max window_displacement_max].map { m.fetch(:constant, name: _1).value }
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
-    assert_equal %w[ADDO ADDO64 ADDOI ALLOC ALLOCN ALLOCR ALLOCRN BUILD BUILDR BUILDW CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
+    assert_equal %w[ADDO ADDO64 ADDOI ALLOC ALLOCN ALLOCR ALLOCRN BUILD BUILDR BUILDW CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DEVICE DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
                     F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE LDE LDEW LDF LDW LEAVE LEN MOD MOD64 MULO
                     MULO64 PUT PUT64 PUTV PUTZ QUOT QUOT64 RECV RECVBY RECVR REM REM64 REMU REMU64 RESERVE SEAL SEND SENDS STE STEW STF SUBO SUBO64 TAG TAILCALL TAILCALLC TIMER TRUNCW TRYALLOCRN],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
@@ -235,7 +236,8 @@ class TestIsa < Minitest::Test
     m = model
     assert_equal [[:undefined_opcode, 1], [:truncated_instruction, 1], [:redundant_prefix, 1],
                   [:unused_field_nonzero, 1], [:immediate_out_of_range, 1], [:slot_out_of_frame, 1],
-                  [:function_id_out_of_range, 1], [:shape_not_accepted, 1], [:field_outside_shape, 1], [:descriptor_out_of_range, 1], [:test_only_in_app, 1], [:branch_target_not_start, 2],
+                  [:function_id_out_of_range, 1], [:shape_not_accepted, 1], [:field_outside_shape, 1], [:descriptor_out_of_range, 1],
+                  [:need_out_of_range, 1], [:operation_out_of_range, 1], [:test_only_in_app, 1], [:branch_target_not_start, 2],
                   [:runs_off_end, 2]],
                  m.rows(:reason).sort_by(&:rank).map { [_1.name, _1.pass] }
     assert_equal %i[entry_function_missing entry_frame_exceeds_stack entry_arguments_exceed_frame],
@@ -1301,6 +1303,50 @@ class TestIsa < Minitest::Test
     found = findings(patched(edits).database)
     assert_equal [label], found.select { _1.first == :violation }.map { _1[1] }.uniq, label
     assert_equal [:violation], found.map(&:first).uniq, label
+  end
+
+  # A call on a device: its spans follow from the operation's row in the table of
+  # kinds, and so does its price. Each sample breaks one rule.
+  # Seeded failure: a span of the shorter of the two admits the results past the
+  # frame, and a price without the operation's units is the row's cost.
+  def test_devices
+    m = model("devices")
+    assert_equal [], refusals(m, :devices)
+    assert_equal [], verifier_breaches(m, :devices)
+    assert_equal :passes, m.fetch(:balance_effect, mnemonic: "DEVICE").effect
+    assert_equal [[0, 0, 4], [0, 3, 8], [0, 6, 3], [0, 9, 5], [1, 13, 4]],
+                 m.rows(:device_price, prog: :devices).map { [_1.fn, _1.pc, _1.fuel] }.sort
+    {
+      device_argument_past_frame: [0, 0, :slot_out_of_frame], device_arguments_past_frame: [0, 3, :slot_out_of_frame],
+      device_results_past_frame: [0, 6, :slot_out_of_frame], device_word_past_frame: [0, 3, :slot_out_of_frame],
+      device_no_slot_names_one: [0, 9, :unused_field_nonzero], device_need_unknown: [0, 3, :need_out_of_range],
+      device_operation_unknown: [0, 3, :operation_out_of_range],
+      device_operation_of_another_kind: [0, 3, :operation_out_of_range]
+    }.each { |name, (fn, pc, rule)| assert_refused(sample(name), :devices, [[fn, 1, pc, rule]], [fn, pc, rule]) }
+    assert_refused(sample(:device_cut), :devices, [[0, 1, 9, :truncated_instruction], [0, 2, 9, :runs_off_end]],
+                   [0, 9, :truncated_instruction])
+    assert_refused(sample(:device_last), :devices, [[0, 2, 9, :runs_off_end]], [0, 9, :runs_off_end])
+    narrow = patched("device_span(prog: p, fn: f, pc: pc, slots: max(n, r))" => "device_span(prog: p, fn: f, pc: pc, slots: min(n, r))")
+    model = IsaSamples.sample(:device_results_past_frame, rules: narrow).first.check!
+    refute_includes refusals(model, :devices).flatten, :slot_out_of_frame
+  end
+
+  # The table of kinds and the needs of an image, each constraint broken by one
+  # added fact, and the row's two by a patched row.
+  def test_device_constraints
+    file = File.join(__dir__, "cases", "devices.dl")
+    { operation_past_registers: "device_operation(kind: :more, number: 0, arguments: 4, results: 0, units: 1).",
+      operation_above_maxstep: "device_operation(kind: :more, number: 0, arguments: 0, results: 0, units: 14).",
+      operation_gap: "device_operation(kind: :more, number: 1, arguments: 0, results: 0, units: 1).",
+      need_gap: "need(prog: :devices, number: 4, kind: :pin).",
+      need_of_no_kind: "need(prog: :devices, number: 3, kind: :none)." }.each do |label, fact|
+      database = IsaSamples.program.database(files: [file], text: [fact], name: label.to_s)
+      assert_equal [label], findings(database).map { _1[1] }, label
+    end
+    row = 'mnemonic: "DEVICE", trailing: :operation, a: :device_values, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :operation'
+    assert_violates :operation_without_its_price, row => row.sub("pricing: :operation", "pricing: :table")
+    cancel = 'mnemonic: "CANCEL", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 3, pricing: :table'
+    assert_violates :price_without_its_operation, cancel => cancel.sub("pricing: :table", "pricing: :operation")
   end
 
   def test_message_row_constraints

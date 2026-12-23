@@ -46,7 +46,7 @@ smlm_exchange_image(const smlm_exchange_t *p, uint32_t limit, uint8_t *out,
 		smlm_sample_record_t *record = &s.records[r];
 
 		if (record->kind ==
-		    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES) {
+		    SMLM_IMAGE_SECTION_KIND_NEEDS_QUOTAS_AND_PROCESS_CLASSES) {
 			record->contents = (const uint8_t *)quotas;
 			record->bytes = (1 + 8 * p->class_count) * 4;
 		} else if (record->kind ==

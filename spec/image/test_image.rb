@@ -1079,14 +1079,27 @@ class TestImage < Minitest::Test
 
   # cases/base.dl with a quota section of `bytes` that holds the message
   # limit and `classes`, `count` of them counted by the header.
-  def class_text(classes, restarts = [], count: classes.size, restart_count: restarts.size,
-                 bytes: 4 + (32 * classes.size) + (12 * restarts.size), limit: 64)
+  # `needs` lists the [kind, name] pairs of each class, by its index, and
+  # `ends` the ends of the names where they are not where the names end. The
+  # table of kinds holds KINDS.
+  KINDS = %w[0011223344556677 8899aabbccddeeff].freeze
+
+  def class_text(classes, restarts = [], needs: {}, ends: {}, count: classes.size, restart_count: restarts.size,
+                 bytes: nil, limit: 64)
+    entries = needs.sort.flat_map(&:last)
+    name_ends = entries.each_index.map { |x| ends.fetch(x, entries[..x].sum { |_, name| name.bytesize }) }
+    bytes ||= 4 + (32 * classes.size) + (12 * restarts.size) + (12 * entries.size) + (name_ends.last || 0)
     rows = classes.each_with_index.map do |c, x|
       "class_entry(image: :classes, index: #{x}, #{c.map { |k, v| "#{k}: #{v}" }.join(", ")})."
     end
     rows += restarts.each_with_index.map do |r, x|
       "restart_entry(image: :classes, index: #{x}, #{r.map { |k, v| "#{k}: #{v}" }.join(", ")})."
     end
+    rows += needs.map { |x, list| "class_needs(image: :classes, index: #{x}, needs: #{list.size})." }
+    rows += entries.each_with_index.map do |(kind, name), x|
+      "need_entry(image: :classes, index: #{x}, kind: #{kind.inspect}, name_end: #{name_ends[x]}, name: #{name.inspect})."
+    end
+    rows += KINDS.map { "known_kind(identification: #{_1.inspect})." }
     <<~DL
       image(id: :classes) {
         image_header(header_bytes: 32, total_bytes: #{116 + (bytes + 3) / 4 * 4}, directory_offset: 32, section_count: 7).
@@ -1100,8 +1113,8 @@ class TestImage < Minitest::Test
     DL
   end
 
-  # [the first refusal of the section: its rule, then the class or the restart
-  #  if it names one; every rule the table breaks; admitted].
+  # [the first refusal of the section: its rule, then the class, the restart
+  #  or the need if it names one; every rule the table breaks; admitted].
   def class_verdict(...)
     m = PROGRAM.database(text: class_text(...), name: "classes").check!
     [m.rows(:first_quota_refusal).map(&:rule) + m.rows(:first_quota_refusal_at).map(&:index),
@@ -1111,10 +1124,14 @@ class TestImage < Minitest::Test
   # A case that states an entry past the count, or leaves one out, is no case.
   def test_class_case_rules
     text = class_text([GOOD_CLASS])
+    needy = class_text([GOOD_CLASS], needs: { 0 => [[KINDS[0], "x"]] }, bytes: 48)
     { class_entry_outside_count: text.sub("index: 0, entry", "index: 1, entry"),
       class_entry_not_stated: text.sub(/^class_entry.*$/, ""),
       message_limit_not_stated: text.sub(/^message_limit.*$/, ""),
-      restart_count_not_stated: text.sub(/^restart_count.*$/, "") }.each do |rule, broken|
+      restart_count_not_stated: text.sub(/^restart_count.*$/, ""),
+      class_needs_outside_count: "#{text}class_needs(image: :classes, index: 1, needs: 0).\n",
+      need_entry_outside_count: needy.sub("need_entry(image: :classes, index: 0", "need_entry(image: :classes, index: 1"),
+      need_entry_not_stated: needy.sub(/^need_entry.*$/, "") }.each do |rule, broken|
       assert_equal [rule], PROGRAM.database(text: broken, name: "c").check.findings.map { summary(_1)[1] }, rule
     end
   end
@@ -1258,7 +1275,9 @@ class TestImage < Minitest::Test
                   [11, :restart_class_unknown, :restart], [12, :restart_classes_not_ascending, :restart],
                   [13, :restart_policy_unknown, :restart], [14, :restart_never, :restart],
                   [15, :spawned_class_restarts, :restart], [16, :restart_limit_out_of_range, :restart],
-                  [17, :restart_window_zero, :restart]],
+                  [17, :restart_window_zero, :restart], [18, :class_needs_too_many, :class],
+                  [19, :class_needs_without_one_process, :class], [20, :need_name_empty, :need],
+                  [21, :need_name_repeated, :need], [22, :need_kind_unknown, :need]],
                  db.check!.rows(:quota_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
   end
 
@@ -1270,6 +1289,10 @@ class TestImage < Minitest::Test
   end
 
   def test_quota_section_size
+    [3, 12, 14, 16].each do |short|
+      assert_equal [[:quota_section_size], [:quota_section_size], false],
+                   class_verdict([GOOD_CLASS], needs: { 0 => [[KINDS[0], "led"]] }, bytes: 36 + short), short
+    end
     [{ count: 0 }, { count: 2 }, { bytes: 24 }, { bytes: 27 }, { bytes: 32 }, { bytes: 4 }, { bytes: 0 },
      { restart_count: 1 }, { bytes: 48 }].each do |fault|
       assert_equal [[:quota_section_size], [:quota_section_size], false], class_verdict([GOOD_CLASS], **fault), fault
@@ -1316,6 +1339,38 @@ class TestImage < Minitest::Test
      [GOOD_RESTART.merge(class_index: 2, on_exit: 2, restart_limit: 16, restart_window_ms: 4_294_967_295)]].each do |restarts|
       assert_equal [[], [], true], class_verdict(classes, restarts)
     end
+  end
+
+  # The needs of an image: one class and two, each a class that starts one
+  # process, beside restarts, up to the most a class takes, with one name in
+  # two classes and one kind for two needs.
+  def test_needs_admitted
+    pair = [[KINDS[0], "led"], [KINDS[1], "line"]]
+    [{ 0 => pair }, { 0 => pair, 2 => [[KINDS[0], "led"]] },
+     { 2 => Array.new(12) { [KINDS[0], "f#{_1}"] } }].each do |needs|
+      classes = [GOOD_CLASS, GOOD_CLASS.merge(start: 0, slots: 2), GOOD_CLASS]
+      assert_equal [[], [], true], class_verdict(classes, [GOOD_RESTART], needs:)
+    end
+    m = PROGRAM.database(text: class_text([GOOD_CLASS, GOOD_CLASS], needs: { 0 => pair, 1 => pair }), name: "n").check!
+    assert_equal [[0, 0, 0], [1, 0, 1], [2, 1, 0], [3, 1, 1]], m.rows(:need_of).map { [_1.need, _1.class_index, _1.word] }.sort
+    assert_equal [[0, 2], [1, 2]], m.rows(:class_device_words).map { [_1.index, _1.words] }.sort
+  end
+
+  # Each rule on needs, broken alone by the second class or its second need.
+  def test_need_rules
+    led, line = [KINDS[0], "led"], [KINDS[1], "line"]
+    two = GOOD_CLASS.merge(start: 2, slots: 2)
+    spawned = GOOD_CLASS.merge(start: 0)
+    [[GOOD_CLASS, Array.new(13) { [KINDS[0], "f#{_1}"] }, {}, :class_needs_too_many, 1],
+     [two, [led], {}, :class_needs_without_one_process, 1], [spawned, [led], {}, :class_needs_without_one_process, 1],
+     [GOOD_CLASS, [led, line], { 2 => 6 }, :need_name_empty, 2], [GOOD_CLASS, [led, line], { 2 => 5 }, :need_name_empty, 1],
+     [GOOD_CLASS, [led, line, [KINDS[0], "pin"]], { 1 => 255 }, :need_name_empty, 1],
+     [GOOD_CLASS, [led, line, led], {}, :need_name_repeated, 3],
+     [GOOD_CLASS, [led, ["ffffffffffffffff", "line"]], {}, :need_kind_unknown, 2]].each do |c, list, ends, rule, at|
+      assert_equal [[rule, at], [rule], false], class_verdict([GOOD_CLASS, c], needs: { 0 => [led], 1 => list }, ends:), rule
+    end
+    assert_equal [[:need_name_empty, 0], [:need_name_empty], false],
+                 class_verdict([GOOD_CLASS], needs: { 0 => [[KINDS[0], ""]] })
   end
 
   # Each rule on a restart, broken alone by the second of two, after a

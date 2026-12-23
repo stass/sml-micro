@@ -7,6 +7,7 @@ item(id: :image_spec_lags_devices, title: "spec/image lags design 13: needs repl
     the entry's argument words are derived from a class's needs in label order and held to the entry
     frame; a class with needs starts exactly one process. At most twelve needs for a class, and none
     for its mailbox. spec/image still has the import list and the pool and request figures of the
-    quota section. Align with plan row M9a.1b, which first writes a need, and M9a.3.
+    quota section. Align with plan row M9a.1b1, which first writes a need, and M9a.3.
     """).
+  closed(as: :done, note: "Part 8 of spec/image states the needs of a class, which counts its own, their names and the rules on them; the image has no import, pool or request figure. class_device_words gives the argument words that spec/isa holds to the entry frame. The binding of a need by policy is spec/budget's (plan row M9a.3).").
 }

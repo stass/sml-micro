@@ -47,6 +47,6 @@ item(id: :g7a_devices_handles, title: "G7a: devices, their kinds and their bindi
     state from each of its contexts, quiet in the transaction unit and in a stream's driver, a
     stable source during a copying receive, the release of a lent span when an engine is given up,
     the disposal of a host's descriptors and threads, and the costs of these. A claim the model
-    refutes changes design 13 before plan row M9a.1b starts.
+    refutes changes design 13 before plan row M9a.1b1 starts.
     """).
 }

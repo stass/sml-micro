@@ -340,7 +340,7 @@ relimit(smlm_unit_t *unit, image_t *image, uint32_t limit)
 	SMLM_CHECK_EQ(unit, smlm_container_read(image->bytes, image->size,
 	    &container), SMLM_CONTAINER_ACCEPTED);
 	at = image->bytes + (smlm_container_section(&container,
-	    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES).bytes -
+	    SMLM_IMAGE_SECTION_KIND_NEEDS_QUOTAS_AND_PROCESS_CLASSES).bytes -
 	    image->bytes);
 	for (int i = 0; i < 4; i++)
 		at[i] = (uint8_t)(limit >> 8 * i);
@@ -921,7 +921,7 @@ test_load_refuses_restarts(smlm_unit_t *unit)
 		if (broken)
 			restart[1] = 17;
 		image = with_words(&plain,
-		    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES,
+		    SMLM_IMAGE_SECTION_KIND_NEEDS_QUOTAS_AND_PROCESS_CLASSES,
 		    restart, words, &at);
 		image.bytes[at - SMLM_IMAGE_PROCESS_CLASS_SIZE -
 		    SMLM_IMAGE_APP_QUOTA_SIZE +

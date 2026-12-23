@@ -173,7 +173,9 @@ refusal_is(const smlm_refusal_t *got, const smlm_refusal_t *want)
 		    got->quota.names_class == want->quota.names_class &&
 		    got->quota.class_index == want->quota.class_index &&
 		    got->quota.names_restart == want->quota.names_restart &&
-		    got->quota.restart_index == want->quota.restart_index);
+		    got->quota.restart_index == want->quota.restart_index &&
+		    got->quota.names_need == want->quota.names_need &&
+		    got->quota.need_index == want->quota.need_index);
 	case SMLM_REFUSAL_CLASS:
 		return (got->class.rule == want->class.rule &&
 		    got->class.class_index == want->class.class_index);
@@ -1232,6 +1234,145 @@ test_restarts(smlm_unit_t *unit)
 }
 
 /*
+ * The table of needs, after the classes and the restarts, and the names behind
+ * it: a class of one need and a class of two, then one rule broken at a time.
+ * This runtime knows no kind of device, so the rule on that is always the last
+ * one broken, by the first need.
+ */
+static void
+test_needs(smlm_unit_t *unit)
+{
+	enum { TWO = 57, NEEDS = 80, NAMES = 116, SIZE = 126 };
+#define	CLASS(needs)							\
+	0, 0, 0, 0, 64, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0,	\
+	SMLM_IMAGE_PROCESS_MEMORY_NORMAL, (needs), 0, 0,		\
+	0, 0, 0, 0, 0, 0, 0, 0
+#define	NEED(end)	1, 2, 3, 4, 5, 6, 7, 8, (end), 0, 0, 0
+	static const uint8_t good[SIZE] = { 64, 0, 1, 0, CLASS(1), CLASS(2),
+	    0, 0, 2, 2, 1, 0, 0, 0, 1, 0, 0, 0, NEED(3), NEED(6), NEED(10),
+	    'l', 'e', 'd', 'l', 'e', 'd', 'l', 'i', 'n', 'e' };
+#undef	NEED
+#undef	CLASS
+	const struct {
+		size_t at;
+		uint8_t value;
+		uint32_t rule, need;
+	} samples[] = {
+		{ 0, 64, SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN, 0 },
+		{ NEEDS + 8, 0, SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY, 0 },
+		{ NEEDS + 8, 6, SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY, 1 },
+		{ NEEDS + 8, 7, SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY, 1 },
+		{ NEEDS + 20, 255, SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY, 1 },
+	};
+	uint8_t quotas[SIZE];
+	smlm_sections_t sections = { .quotas = quotas,
+	    .quotas_bytes = SIZE, .class_count = 2 };
+	smlm_app_figures_t app;
+	smlm_refusal_t refusal;
+	smlm_need_t need;
+
+	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+		memcpy(quotas, good, SIZE);
+		quotas[samples[i].at] = samples[i].value;
+		SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app,
+		    &refusal) && refusal.quota.rule == samples[i].rule &&
+		    refusal.quota.names_need &&
+		    refusal.quota.need_index == samples[i].need);
+	}
+	/* One name in two classes is no repetition; one in a class is. */
+	memcpy(quotas, good, SIZE);
+	quotas[NEEDS + 32] = 9;
+	memcpy(quotas + NAMES + 6, "led", 3);
+	sections.quotas_bytes = SIZE - 1;
+	SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app, &refusal) &&
+	    refusal.quota.rule == SMLM_IMAGE_QUOTA_RULE_NEED_NAME_REPEATED &&
+	    refusal.quota.need_index == 2);
+
+	/* The rules on a class: two processes, none, and too many needs. */
+	sections.quotas_bytes = SIZE;
+	for (uint8_t start = 0; start <= 2; start += 2) {
+		memcpy(quotas, good, SIZE);
+		quotas[4 + 32 + 16] = start;
+		quotas[4 + 32 + 18] = 2;
+		/* The restart goes to class 0, which starts one process. */
+		SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app,
+		    &refusal) && refusal.quota.names_class &&
+		    refusal.quota.class_index == 1 && refusal.quota.rule ==
+		    SMLM_IMAGE_QUOTA_RULE_CLASS_NEEDS_WITHOUT_ONE_PROCESS);
+	}
+
+	/* Every shorter section, each count of needs, and a longer section. */
+	memcpy(quotas, good, SIZE);
+	for (size_t bytes = 0; bytes < SIZE; bytes++) {
+		sections.quotas_bytes = bytes;
+		SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app,
+		    &refusal) && refusal.quota.rule ==
+		    SMLM_IMAGE_QUOTA_RULE_QUOTA_SECTION_SIZE);
+	}
+	sections.quotas_bytes = SIZE;
+	for (uint32_t needs = 0; needs <= UINT8_MAX; needs++) {
+		quotas[TWO] = (uint8_t)needs;
+		SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app,
+		    &refusal) && (refusal.quota.rule ==
+		    SMLM_IMAGE_QUOTA_RULE_QUOTA_SECTION_SIZE) == (needs != 2));
+	}
+
+	/* A need read by figures judged before the bytes changed. */
+	memcpy(quotas, good, SIZE);
+	app = (smlm_app_figures_t){ .restart_count = 1, .need_count = 3,
+	    .names_bytes = SIZE - NAMES };
+	need = smlm_need_at(&sections, &app, 2);
+	SMLM_CHECK(unit, need.name_bytes == 4 &&
+	    memcmp(need.name, "line", 4) == 0 && need.kind[7] == 8);
+	quotas[NEEDS + 32] = 11;
+	SMLM_CHECK_EQ(unit, smlm_need_at(&sections, &app, 2).name_bytes, 0);
+
+	/*
+	 * Classes that count fewer needs than were judged: the needs left over
+	 * are refused, none goes unjudged.
+	 */
+	for (uint8_t left = 0; left <= 1; left++) {
+		memcpy(quotas, good, SIZE);
+		quotas[4 + 21] = left;
+		quotas[TWO] = 0;
+		SMLM_CHECK(unit, !smlm_needs_stated(&sections, &app,
+		    &refusal) && refusal.quota.rule ==
+		    SMLM_IMAGE_QUOTA_RULE_NEED_NAME_REPEATED &&
+		    refusal.quota.need_index == left);
+	}
+}
+
+/*
+ * The most needs a class states, and one more.
+ */
+static void
+test_most_needs(smlm_unit_t *unit)
+{
+	enum { MOST = SMLM_IMAGE_GREATEST_NEEDS, HEAD = 36 };
+	uint8_t quotas[HEAD + (MOST + 1) * 13] = { 64, 0, 0, 0,
+	    [4 + 4] = 64, [4 + 8] = 64, [4 + 16] = 1, [4 + 18] = 1,
+	    [4 + 20] = SMLM_IMAGE_PROCESS_MEMORY_NORMAL };
+	smlm_app_figures_t app;
+	smlm_refusal_t refusal;
+
+	for (uint8_t needs = MOST; needs <= MOST + 1; needs++) {
+		smlm_sections_t sections = { .quotas = quotas,
+		    .quotas_bytes = HEAD + needs * 13u, .class_count = 1 };
+
+		memset(quotas + HEAD, 0, sizeof(quotas) - HEAD);
+		quotas[4 + 21] = needs;
+		for (uint8_t i = 0; i < needs; i++) {
+			quotas[HEAD + i * 12 + 8] = (uint8_t)(i + 1);
+			quotas[HEAD + needs * 12 + i] = (uint8_t)('a' + i);
+		}
+		SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app,
+		    &refusal) && refusal.quota.rule == (needs == MOST ?
+		    SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN :
+		    SMLM_IMAGE_QUOTA_RULE_CLASS_NEEDS_TOO_MANY));
+	}
+}
+
+/*
  * Every program that names message descriptors, under the schema section that
  * states them: admission answers as the specification, and the rules of a
  * descriptor operand are each reached.
@@ -1294,6 +1435,8 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_mailboxes),
 	SMLM_UNIT_CASE(test_slot_identities),
 	SMLM_UNIT_CASE(test_restarts),
+	SMLM_UNIT_CASE(test_needs),
+	SMLM_UNIT_CASE(test_most_needs),
 	SMLM_UNIT_CASE(test_sections_at_any_address),
 	SMLM_UNIT_CASE(test_scratch_too_small),
 	SMLM_UNIT_CASE(test_branch_below_zero),

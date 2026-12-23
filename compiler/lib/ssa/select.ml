@@ -90,7 +90,7 @@ let commutative (opcode : Isa.opcode) =
   | Opcode_allocrn | Opcode_allocr | Opcode_tryallocrn
   | Opcode_lde | Opcode_ste | Opcode_ldew | Opcode_stew | Opcode_freeze | Opcode_callc | Opcode_tailcallc
   | Opcode_send | Opcode_sends | Opcode_recv | Opcode_recvr | Opcode_self
-  | Opcode_whereis | Opcode_recvby | Opcode_due | Opcode_timer | Opcode_cancel
+  | Opcode_whereis | Opcode_recvby | Opcode_due | Opcode_timer | Opcode_cancel | Opcode_device
   | Opcode_buildw | Opcode_truncw ->
       false
 

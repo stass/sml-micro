@@ -38,6 +38,7 @@ constant(name: :greatest_message_limit, value: 256).
 # restart_limit.
 constant(name: :least_restart_limit, value: 1).
 constant(name: :greatest_restart_limit, value: 16).
+constant(name: :greatest_needs, value: 12).          # the devices of one process
 # The bytes of a mailbox record beside its message, which is padded to whole
 # words: spec/budget's message_framing.
 constant(name: :record_framing_bytes, value: 12).
@@ -53,7 +54,7 @@ constant(name: :first_generation, value: 0).
 # new digest. A digest restated beside the old version passes, so the two
 # stand on one line, where such an edit shows.
 relation instruction_set(minor: 0..255, table: string) one.
-instruction_set(minor: 17, table: "73f632dc0a2993458c4c1663acb4659cf1b1da8e161c7d1f05abee5cb6030373").
+instruction_set(minor: 18, table: "b5d2f9d8fd3fcf344f01fcfe5037fe19abcccbe209b755734b5984aeca7656a2").
 
 # A fixed-size record layout: the header and the directory record.
 relation layout(name: symbol, bytes: integer) lone per name.
@@ -115,7 +116,7 @@ section_kind(id: 2, name: "Functions", optional: 0).
 section_kind(id: 3, name: "Shapes", optional: 0).
 section_kind(id: 4, name: "Constants", optional: 0).
 section_kind(id: 5, name: "Message schemas", optional: 0).
-section_kind(id: 6, name: "Imports, quotas and process classes", optional: 0).
+section_kind(id: 6, name: "Needs, quotas and process classes", optional: 0).
 section_kind(id: 7, name: "Root maps", optional: 0).
 section_kind(id: 8, name: "Debug metadata", optional: 1).
 
@@ -265,7 +266,7 @@ constant(name: :max_frame_slots, value: shl(1, n)) if
 # of a process class (part 8). The relation
 # and the places of the entry rules are in entry.dl.
 place(name: :section). place(name: :function). place(name: :shape). place(name: :constant).
-place(name: :map). place(name: :class). place(name: :restart). place(name: :descriptor). place(name: :table_word).
+place(name: :map). place(name: :class). place(name: :restart). place(name: :need). place(name: :descriptor). place(name: :table_word).
 
 # 10: the three rules on the form of the code section and the function
 # table, tried in the order of `rank` before any function is admitted
@@ -1116,7 +1117,10 @@ first_figure_refusal(image: i, rule: x) if
 # later section has the app's message limit. The table of process classes
 # follows, one entry for each class the header counts, and then the table of
 # restarts, one entry for each class that restarts, counted at the start. The
-# section holds nothing else, so its size is that of the three. A class
+# table of needs comes next, one entry for each device that a class's process
+# is handed, the needs of a class together and the classes in their order, each
+# class counting its own; and last the names of the needs, one after another.
+# The section holds nothing else, so its size is that of the five. A class
 # is started, with `start` processes that start when the app does and no
 # further slot, or spawned, with `start` zero and at least one slot. Every
 # figure is the manifest's (spec/budget, `process`), with the default of
@@ -1135,7 +1139,8 @@ layout(name: :process_class, bytes: 32) {
   field(name: :scratch_bytes, offset: 12, size: 4, type: :u32, meaning: "Bytes of the scratch, zero for a class that has none.").
   field(name: :start, offset: 16, size: 2, type: :u16, meaning: "Processes that start when the app starts: every slot of the class, or zero.").
   field(name: :slots, offset: 18, size: 2, type: :u16, meaning: "Process slots, each with a block of its own.").
-  field(name: :memory, offset: 20, size: 2, type: :u16, meaning: "Memory class of the blocks: the ID of a process_memory.").
+  field(name: :memory, offset: 20, size: 1, type: :u8, meaning: "Memory class of the blocks: the ID of a process_memory.").
+  field(name: :needs, offset: 21, size: 1, type: :u8, meaning: "Devices its process is handed: its entries of the table of needs, in the order of its argument words.").
   field(name: :registrations, offset: 22, size: 2, type: :u16, meaning: "Registration slots of each process, each with room for its marker set aside in the ring; zero for a class without a mailbox.").
   field(name: :mailbox, offset: 24, size: 4, type: :u32, meaning: "The mailbox: one more than the number of its message descriptor, or zero for a class without one.").
   field(name: :mailbox_bytes, offset: 28, size: 4, type: :u32, meaning: "Bytes of the mailbox ring of each process, zero for a class without a mailbox.").
@@ -1158,6 +1163,23 @@ relation exit_policy(name: symbol, id: 1..2) lone per name, lone per id.
 exit_policy(name: :stop,    id: 1).
 exit_policy(name: :restart, id: 2).
 
+# A device that the process of a class is handed: the kind of the device, by
+# its identification, and the name of the field that holds it, by which policy
+# binds a device to it. A need is numbered by its place in the table, through
+# the classes; a class's needs stand in the label order of its record, which is
+# the order of its argument words. Each name starts where the one before it
+# ends, so the entries state ends alone.
+#
+# The identification is the first bytes of a digest of what a program can tell
+# of the kind. It confers nothing: whatever a need states, its operations are
+# judged by the table of kinds of whoever admits the image, so two kinds of one
+# identification could only confuse their own programs, which eight bytes make
+# unlikely enough.
+layout(name: :process_need, bytes: 12) {
+  field(name: :kind, offset: 0, size: 8, type: :bytes, meaning: "Identification of the kind of the device.").
+  field(name: :name_end, offset: 8, size: 4, type: :u32, meaning: "Where the name ends, in bytes from the name of the first need.").
+}
+
 # The memory classes a process block may lie in: DMA is no process's.
 relation process_memory(name: symbol, id: 1..2) lone per name, lone per id.
 process_memory(name: :fast,   id: 1).
@@ -1165,9 +1187,9 @@ process_memory(name: :normal, id: 2).
 
 # The rules on the section, a part of the header (`rule_part`,
 # stated_figures): tried before anything is reserved, in the order of
-# `rank`, one on a class or a restart at the least entry that breaks it. The entry function and its
+# `rank`, one on a class, a restart or a need at the least entry that breaks it. The entry function and its
 # frame are the body's (spec/isa, class_rule).
-relation quota_rule(name: symbol, rank: 1..17, place: place)
+relation quota_rule(name: symbol, rank: 1..22, place: place)
   lone per name, lone per rank.
 quota_rule(name: :quota_section_size,       rank: 1, place: :section).
 quota_rule(name: :message_limit_out_of_range, rank: 2, place: :section).
@@ -1186,6 +1208,11 @@ quota_rule(name: :restart_never,            rank: 14, place: :restart). # an ent
 quota_rule(name: :spawned_class_restarts,   rank: 15, place: :restart).
 quota_rule(name: :restart_limit_out_of_range, rank: 16, place: :restart).
 quota_rule(name: :restart_window_zero,      rank: 17, place: :restart).
+quota_rule(name: :class_needs_too_many,     rank: 18, place: :class).
+quota_rule(name: :class_needs_without_one_process, rank: 19, place: :class). # a device has one holder, which starts with the app
+quota_rule(name: :need_name_empty,          rank: 20, place: :need). # a name that ends where it starts, before that, or past the names
+quota_rule(name: :need_name_repeated,       rank: 21, place: :need).
+quota_rule(name: :need_kind_unknown,        rank: 22, place: :need). # the table of kinds has none of the identification
 
 # What a case states: the header's count of classes, the message limit, the
 # count of restarts, and the entries of both tables by index.
@@ -1208,7 +1235,7 @@ forbid restart_entry_not_stated if
 relation class_entry(image: image, index: 0..65535, entry: 0..4294967295,
                      stack_bytes: 0..4294967295, heap_space_bytes: 0..4294967295,
                      scratch_bytes: 0..4294967295, start: 0..65535,
-                     slots: 0..65535, memory: 0..65535, registrations: 0..65535,
+                     slots: 0..65535, memory: 0..255, registrations: 0..65535,
                      mailbox: 0..4294967295, mailbox_bytes: 0..4294967295)
   lone per (image, index).
 forbid class_entry_outside_count if
@@ -1218,10 +1245,41 @@ forbid class_entry_not_stated if
   class_count(image: i, count: c), not quota_breach(image: i, rule: :quota_section_size),
   n = count { class_entry(image: i) }, n != c.
 
+# The needs of each class, none where a case states none, and the entries of
+# their table with the bytes of each name.
+relation class_needs(image: image, index: 0..65535, needs: 0..255) lone per (image, index).
+forbid class_needs_outside_count if class_needs(image: i, index: x), not class_entry(image: i, index: x).
+relation need_entry(image: image, index: 0..65535, kind: string, name_end: 0..4294967295, name: string)
+  lone per (image, index).
+relation need_count(image: image, count: integer) lone per image.
+need_count(image: i, count: n) if class_count(image: i), n = sum(k) { class_needs(image: i, needs: k) }.
+forbid need_entry_outside_count if
+  need_entry(image: i, index: x), need_count(image: i, count: c), x >= c.
+forbid need_entry_not_stated if
+  need_count(image: i, count: c), not quota_breach(image: i, rule: :quota_section_size),
+  n = count { need_entry(image: i) }, n != c.
+# The class whose need each entry is, and the entry's place among the argument
+# words of its process.
+relation class_first_need(image: image, index: 0..65535, need: integer) lone per (image, index).
+class_first_need(image: i, index: x, need: n) if
+  class_entry(image: i, index: x), n = sum(k) { class_needs(image: i, index: y, needs: k), y < x }.
+relation need_of(image: image, need: integer, class_index: integer, word: integer) lone per (image, need).
+need_of(image: i, need: n, class_index: x, word: n - f) if
+  need_entry(image: i, index: n), class_first_need(image: i, index: x, need: f),
+  class_needs(image: i, index: x, needs: k), n >= f, n < f + k.
+# The argument words of a class with needs, one for each: spec/isa's
+# argument_words of its processes, held to the frame of its entry function.
+relation class_device_words(image: image, index: 0..65535, words: 0..255) lone per (image, index).
+class_device_words(image: i, index: x, words: n) if class_needs(image: i, index: x, needs: n), n > 0.
+# The table of kinds that the image is judged against, which it does not hold:
+# the identification of each kind, whose operations are spec/isa's
+# device_operation.
+relation known_kind(identification: string).
+
 relation quota_section(image: image, bytes: integer).
 quota_section(image: i, bytes: b) if
   record(image: i, kind: k, bytes: b),
-  section_kind(id: k, name: "Imports, quotas and process classes").
+  section_kind(id: k, name: "Needs, quotas and process classes").
 
 # The sizes of a class; may_be_zero is 1 for the scratch and the mailbox.
 relation class_size(image: image, index: integer, bytes: integer, may_be_zero: 0..1).
@@ -1238,7 +1296,13 @@ quota_breach(image: i, rule: :quota_section_size) if
   class_count(image: i, count: c), quota_section(image: i, bytes: b),
   restart_count(image: i, count: r),
   layout(name: :app_quota, bytes: h), layout(name: :process_class, bytes: e),
-  layout(name: :class_restart, bytes: f), b != h + c * e + r * f.
+  layout(name: :class_restart, bytes: f), layout(name: :process_need, bytes: g),
+  need_count(image: i, count: n), names_end(image: i, bytes: m), b != h + c * e + r * f + n * g + m.
+# The names end where the last need's does.
+relation names_end(image: image, bytes: integer) lone per image.
+names_end(image: i, bytes: 0) if class_count(image: i), not need_entry(image: i).
+names_end(image: i, bytes: m) if
+  class_count(image: i), x = max(y) { need_entry(image: i, index: y) }, need_entry(image: i, index: x, name_end: m).
 quota_breach(image: i, rule: :message_limit_out_of_range) if
   message_limit(image: i, bytes: m), constant(name: :least_message_limit, value: l), m < l.
 quota_breach(image: i, rule: :message_limit_out_of_range) if
@@ -1295,6 +1359,25 @@ quota_breach_at(image: i, rule: :restart_limit_out_of_range, index: x) if
 # A window of no time would let a slot restart without bound.
 quota_breach_at(image: i, rule: :restart_window_zero, index: x) if
   restart_entry(image: i, index: x, restart_window_ms: 0).
+
+# Each process of a class is handed the class's devices, and a device has one
+# holder, so a class with a need has one process and starts it.
+quota_breach_at(image: i, rule: :class_needs_too_many, index: x) if
+  class_needs(image: i, index: x, needs: n), constant(name: :greatest_needs, value: m), n > m.
+quota_breach_at(image: i, rule: :class_needs_without_one_process, index: x) if
+  class_needs(image: i, index: x, needs: n), n > 0, class_entry(image: i, index: x, start: s), s != 1.
+quota_breach_at(image: i, rule: :need_name_empty, index: 0) if
+  need_entry(image: i, index: 0, name_end: 0).
+quota_breach_at(image: i, rule: :need_name_empty, index: x) if
+  need_entry(image: i, index: x, name_end: e), need_entry(image: i, index: y, name_end: d), x = y + 1, e <= d.
+quota_breach_at(image: i, rule: :need_name_empty, index: x) if
+  need_entry(image: i, index: x, name_end: e), names_end(image: i, bytes: m), e > m.
+# Policy binds a device to a field by its name, so a class has each name once.
+quota_breach_at(image: i, rule: :need_name_repeated, index: x) if
+  need_of(image: i, need: x, class_index: c), need_of(image: i, need: y, class_index: c), y < x,
+  need_entry(image: i, index: x, name: s), need_entry(image: i, index: y, name: s).
+quota_breach_at(image: i, rule: :need_kind_unknown, index: x) if
+  need_entry(image: i, index: x, kind: k), not known_kind(identification: k).
 
 relation first_quota_refusal(image: image, rule: quota_rule) lone per image.
 first_quota_refusal(image: i, rule: n) if

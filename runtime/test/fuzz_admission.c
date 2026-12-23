@@ -578,6 +578,9 @@ step_price(const smlm_code_t *code, const smlm_test_instr_t *instr)
 	case SMLM_ISA_PRICING_RECORD:
 		require(false, "a row priced by a record has no step");
 		break;
+	case SMLM_ISA_PRICING_OPERATION:
+		require(false, "a row priced by an operation has no step");
+		break;
 	case SMLM_ISA_PRICING_TABLE_PLUS_COUNT:
 		return ((uint32_t)instr->opcode.cost + instr->b);
 	case SMLM_ISA_PRICING_CREATION:

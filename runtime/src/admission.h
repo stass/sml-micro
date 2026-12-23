@@ -111,7 +111,7 @@ smlm_image_sections(const smlm_container_t *image)
 	const smlm_container_section_t root_maps =
 	    smlm_container_section(image, SMLM_IMAGE_SECTION_KIND_ROOT_MAPS);
 	const smlm_container_section_t quotas = smlm_container_section(image,
-	    SMLM_IMAGE_SECTION_KIND_IMPORTS_QUOTAS_AND_PROCESS_CLASSES);
+	    SMLM_IMAGE_SECTION_KIND_NEEDS_QUOTAS_AND_PROCESS_CLASSES);
 	const smlm_container_section_t schemas = smlm_container_section(image,
 	    SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS);
 
@@ -188,8 +188,8 @@ typedef enum smlm_admission_outcome {
  * offset of a constant's header in the section, except the rule on the
  * section's size; a root-map rule names the index of an entry of the table,
  * except the rule on the table's size; a quota rule names a process
- * class, or an entry of the table of restarts, by its index where it is on
- * one; a schema rule names a message
+ * class, or an entry of the table of restarts or of needs, by its index
+ * where it is on one; a schema rule names a message
  * descriptor by its number and a word by its index in the section, each only
  * where it concerns one; and a class rule
  * always names one; an instruction rule names the
@@ -251,6 +251,8 @@ struct smlm_refusal {
 			uint32_t		 class_index;
 			bool			 names_restart;
 			uint32_t		 restart_index;
+			bool			 names_need;
+			uint32_t		 need_index;
 		} quota;
 		/* kind SMLM_REFUSAL_CLASS */
 		struct {
@@ -278,8 +280,8 @@ struct smlm_refusal {
  * its processes start at; the bytes of the stack, the heap space and the
  * scratch of each; start, the processes that start with the app, and slots, the
  * blocks reserved, equal for a started class, and start 0 for a spawned one;
- * and memory, an smlm_image_process_memory_t once the table's rules have
- * passed.
+ * memory, an smlm_image_process_memory_t once the table's rules have passed;
+ * and needs, the devices its process is handed, which are its argument words.
  */
 typedef struct smlm_class smlm_class_t;
 
@@ -296,6 +298,7 @@ struct smlm_class {
 	uint32_t	mailbox_bytes;
 	/* Registration slots of a process, a marker of the ring for each. */
 	uint32_t	registrations;
+	uint32_t	needs;
 };
 
 /*
@@ -315,27 +318,55 @@ struct smlm_restart {
 	uint32_t	window_ms;
 };
 
-/* The message limit of an app in bytes, and the entries of its restarts. */
+/*
+ * A device that a class's process is handed, as its entry of the table of needs
+ * states it: the identification of the device's kind, and the name of the field
+ * that holds it, name_bytes bytes at name.  Both lie in the section.  The name is
+ * an image's bytes: no text until a sink escapes it.
+ */
+typedef struct smlm_need smlm_need_t;
+
+struct smlm_need {
+	const uint8_t	*kind;
+	const uint8_t	*name;
+	uint32_t	 name_bytes;
+};
+
+/*
+ * The message limit of an app in bytes, the entries of its restarts and of its
+ * needs, and the bytes of the names of these.
+ */
 typedef struct smlm_app_figures smlm_app_figures_t;
 
 struct smlm_app_figures {
 	uint32_t	message_limit;
 	uint32_t	restart_count;
+	uint32_t	need_count;
+	uint32_t	names_bytes;
 };
 
 /*
  * The rules on the quota section that need nothing but the section and the
- * count of classes, by rank, one on a class or a restart at the least that
- * breaks it: a load judges them before it reserves anything, and smlm_admit()
+ * count of classes, by rank, one on a class, a restart or a need at the least
+ * that breaks it: a load judges them before it reserves anything, and smlm_admit()
  * before every other rule, those on the schema section among them.
  * Returns true with *app the figures of the app as a whole, the ones that were
  * judged: what derives the figures of a message descriptor from the limit, or
- * reads the table of restarts by its count, takes them from here and does not
- * read the image for them again, whose bytes a host may have changed.
+ * reads the tables of restarts and needs by their counts, takes them from here
+ * and does not read the image for them again, whose bytes a host may have
+ * changed.  This runtime is handed no table of kinds, so it knows no kind and
+ * refuses every image with a need.
  * Returns false with *refusal set to the first broken.
  */
 bool		smlm_quotas_stated(const smlm_sections_t *sections,
     smlm_app_figures_t *app, smlm_refusal_t *refusal);
+
+/*
+ * The rules of those on the needs, which come last, by the counts of *app: a
+ * need that these count is judged whatever the bytes of its class say by now.
+ */
+bool		smlm_needs_stated(const smlm_sections_t *sections,
+    const smlm_app_figures_t *app, smlm_refusal_t *refusal);
 
 /* The class at index, below the count of a table that passed those rules. */
 smlm_class_t	smlm_class_at(const smlm_sections_t *sections,
@@ -344,6 +375,13 @@ smlm_class_t	smlm_class_at(const smlm_sections_t *sections,
 /* The restart at index, below the count that those rules passed. */
 smlm_restart_t	smlm_restart_at(const smlm_sections_t *sections,
     uint32_t index);
+
+/*
+ * The need at index, below app->need_count, where app is what those rules
+ * judged.  The name lies in the section whatever its entry says by now.
+ */
+smlm_need_t	smlm_need_at(const smlm_sections_t *sections,
+    const smlm_app_figures_t *app, uint32_t index);
 
 /*
  * A function of admitted code, from its word in the function table: the PC
@@ -740,6 +778,8 @@ smlm_price_with(smlm_isa_opcode_t op, const smlm_operands_t *o,
 		break;
 #endif
 	case SMLM_ISA_PRICING_ELEMENT:
+	/* words is then the units that the kind states for the operation. */
+	case SMLM_ISA_PRICING_OPERATION:
 		return ((uint32_t)info.cost + words);
 	}
 	return ((uint32_t)info.cost);

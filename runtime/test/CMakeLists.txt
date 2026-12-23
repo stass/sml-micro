@@ -2112,6 +2112,8 @@ add_executable(fuzz_trace_seeds fuzz_trace_seeds.c)
 target_link_libraries(fuzz_trace_seeds PRIVATE smlm_trace_vectors smlm_tables)
 
 add_executable(fuzz_container_seeds fuzz_container_seeds.c)
+target_compile_definitions(fuzz_container_seeds PRIVATE
+    "SMLM_DEVICES_EVERY_HEX=\"${smlm_root}/spec/bytes/devices_every.hex\"")
 target_include_directories(fuzz_container_seeds PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(fuzz_container_seeds PRIVATE smlm_container_samples
