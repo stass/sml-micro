@@ -8,7 +8,7 @@ item(id: :window_load_whole_bytes, title: "A window load of whole bytes gathers 
     one of the five that does more than an addition or a comparison. 98% of that program's window
     loads have a width of 8, 16, 32 or 64 bits at a displacement of whole bytes; whether the
     position is at a whole byte is known only when the step runs.
-    Source: records:measurements/2026-12-22-interpreter-ceiling.md.
+    Source: records:measurements/2026-12-22-interpreter-ceiling.md@37ea0aa.
   """).
   idea(name: :whole_byte_window_path, claim: "A path of the window load for a width of 8, 16 or 32 bits at a whole byte, chosen by one test of the position after the same range test, takes at least 15% of the cycles off ethernet-udp on both boards and slows no other tuning program beyond the noise of placement",
        verdict: :untested, evidence: "").
