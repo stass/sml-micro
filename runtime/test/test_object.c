@@ -1761,6 +1761,180 @@ test_step_allocn_run(smlm_unit_t *unit)
 }
 
 /*
+ * What the slots of an element of shape hold at each creation of
+ * test_step_array_of_each_length(), its second slot null, and the word i of
+ * the payload of count such elements.
+ */
+static const uint32_t LENGTH_ELEMENT[5] = { 0x9C41, 0, 0x3333, 0x4444, 0x5555 };
+
+static uint32_t
+array_word(uint32_t slots, uint32_t width, uint32_t count, uint32_t i)
+{
+	uint32_t word = 0;
+
+	if (width == 0 && slots > 0)
+		return (LENGTH_ELEMENT[i % slots]);
+	if (i == 0)
+		return (count);
+	for (uint32_t b = 0; b < 4 && (i - 1) * 4 + b < count * width; b++)
+		word |= (LENGTH_ELEMENT[0] >> 8 * (b % width) & 0xFF) << 8 * b;
+	return (word);
+}
+
+/*
+ * An array of each length up to three chunks that its space holds (in the
+ * scratch, up to 30 payload words) and of each kind of element, by
+ * ALLOCN in the heap behind an object that puts it across a word of the start
+ * map, by ALLOCRN and by TRYALLOCRN: its header, its payload, its start bits
+ * and nothing past it are written, and it takes the fuel of its chunks,
+ * whether one step makes it or several.
+ */
+static void
+test_step_array_of_each_length(smlm_unit_t *unit)
+{
+	static const struct {
+		uint32_t	shape, slots, width;
+	} kinds[] = {
+		{ WORDS, 1, 0 }, { RUN, 2, 0 }, { FIVE, 5, 0 },
+		{ BYTES, 0, 1 }, { HALVES, 0, 2 }, { UNITS, 0, 0 },
+	};
+	static void (*const emit[])(program_t *, uint32_t, uint32_t,
+	    uint32_t) = { emit_allocn, emit_allocrn, emit_tryallocrn };
+
+	for (uint32_t n = 0; n < 6 * 3 * 36; n++) {
+		const uint32_t count = n % 36, row = n / 36 % 3;
+		const uint32_t slots = kinds[n / 108].slots;
+		const uint32_t width = kinds[n / 108].width;
+		const uint32_t size = slots > 0 ? count * slots :
+		    1 + (count * width + 3) / 4;
+		const uint32_t chunks = (size + SMLM_ISA_CREATION_CHUNK) /
+		    SMLM_ISA_CREATION_CHUNK;
+		const uint32_t map_at = row == 0 ? HEAP_MAP_AT : SCRATCH_MAP_AT;
+		const uint32_t space_at = row == 0 ? HEAP_AT : SCRATCH_AT;
+		const uint32_t at = space_at + (row == 0 ? 25 : 0);
+		program_t p = { .units = 0 };
+		const uint32_t past = at - space_at + size + 1;
+		uint32_t stack[STEP_SLOTS];
+		smlm_object_t filler;
+		smlm_call_t call;
+		fixture_t *f;
+		bool every = true;
+
+		if (past >= (row == 0 ? HEAP_WORDS : SCRATCH_WORDS))
+			continue;
+		emit_li(&p, 1, count);
+		for (uint32_t i = 0; i < 5; i++)
+			emit_li(&p, 2 + i, LENGTH_ELEMENT[i]);
+		emit[row](&p, 0, 1, kinds[n / 108].shape);
+		f = step_fixture(unit, &p);
+		if (row == 0)
+			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, BYTES,
+			    23 * 4, NULL, 0, &filler) > 0);
+		call = run_steps(unit, f, f->objects, stack);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+		    call.value == at * 4 && 1000 - call.left.raw ==
+		    6 * row_cost(SMLM_ISA_OPCODE_LI) + chunks *
+		    (row_cost(SMLM_ISA_OPCODE_ALLOCN) +
+		    SMLM_ISA_CREATION_CHUNK) + row_cost(SMLM_ISA_OPCODE_HALT));
+		SMLM_CHECK(unit, smlm_frontier(f->objects, row == 0 ?
+		    SMLM_SPACE_HEAP : SMLM_SPACE_SCRATCH) == at + size + 1);
+		SMLM_CHECK(unit, f->block[at] == (kinds[n / 108].shape <<
+		    SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT | size));
+		for (uint32_t i = 0; i < size; i++)
+			every = every && f->block[at + 1 + i] ==
+			    array_word(slots, width, count, i);
+		for (uint32_t i = at - space_at; i < past; i++)
+			every = every && (f->block[map_at + i / 32] >> i % 32 &
+			    1) == (i == at - space_at);
+		SMLM_CHECK(unit, every);
+		/* The noise that the fixture began with, past the object. */
+		SMLM_CHECK(unit, f->block[at + size + 1] == 0xA5A5A5A5 &&
+		    (past % 32 == 0 || f->block[map_at + past / 32] >>
+		    past % 32 == UINT32_C(0xA5A5A5A5) >> past % 32));
+		release(f);
+	}
+}
+
+/*
+ * An object that one step makes whole takes its payload from its inputs as they
+ * were, A among them: ALLOCN, ALLOCRN and TRYALLOCRN with A the first slot of
+ * the element, and ALLOCR with A the first slot of the payload.
+ */
+static void
+test_step_whole_over_its_input(smlm_unit_t *unit)
+{
+	static const struct {
+		void	(*emit)(program_t *, uint32_t, uint32_t, uint32_t);
+		uint32_t at, b, shape;
+	} rows[] = {
+		{ emit_allocn, HEAP_AT, 1, RUN },
+		{ emit_allocrn, SCRATCH_AT, 1, RUN },
+		{ emit_tryallocrn, SCRATCH_AT, 1, RUN },
+		{ emit_allocr, SCRATCH_AT, 2, PAIR },
+	};
+
+	for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+		program_t p = { .units = 0 };
+		uint32_t stack[STEP_SLOTS] = { 0 };
+		smlm_call_t call;
+		fixture_t *f;
+
+		emit_li(&p, 1, 3);
+		emit_li(&p, 2, 0x77);
+		emit_li(&p, 3, 0);
+		rows[i].emit(&p, 2, rows[i].b, rows[i].shape);
+		f = step_fixture(unit, &p);
+		call = run_steps(unit, f, f->objects, stack);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+		    stack[2] == rows[i].at * 4);
+		SMLM_CHECK(unit, f->block[rows[i].at + 1] == 0x77 &&
+		    f->block[rows[i].at + 2] == 0);
+		if (rows[i].shape == RUN)
+			SMLM_CHECK(unit, f->block[rows[i].at + 5] == 0x77);
+		release(f);
+	}
+}
+
+/*
+ * ALLOCR of an object of more than a chunk takes a step for each chunk, each
+ * at the price of a whole one, and is not there before the last.
+ */
+static void
+test_step_region_fixed_of_chunks(smlm_unit_t *unit)
+{
+	const uint32_t chunks = (BIG_WORDS + SMLM_ISA_CREATION_CHUNK) /
+	    SMLM_ISA_CREATION_CHUNK;
+	const uint32_t price = row_cost(SMLM_ISA_OPCODE_ALLOCR) +
+	    SMLM_ISA_CREATION_CHUNK;
+
+	for (uint32_t steps = 1; steps <= chunks; steps++) {
+		program_t p = { .units = 0 };
+		uint32_t stack[STEP_SLOTS] = { 0 };
+		smlm_process_t *process;
+		smlm_start_t request = { .stack = stack,
+		    .entry = smlm_function_id(0),
+		    .stack_words = smlm_words(STEP_SLOTS),
+		    .scratch_bytes = UINT32_MAX };
+		smlm_call_t call;
+		fixture_t *f;
+
+		emit_allocr(&p, 0, 1, BIG);
+		f = step_fixture(unit, &p);
+		request.code = f->code;
+		request.objects = f->objects;
+		SMLM_CHECK(unit, smlm_process_start(&request, &f->process,
+		    &process).started);
+		call = interpret(process, smlm_fuel(steps * price));
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+		    call.left.raw == 0);
+		SMLM_CHECK(unit, smlm_frontier(f->objects,
+		    SMLM_SPACE_SCRATCH) == SCRATCH_AT +
+		    (steps == chunks ? BIG_WORDS + 1 : 0));
+		release(f);
+	}
+}
+
+/*
  * A packed initial value with high bits set: every byte element of a
  * BYTES array of 5 is the slot's low byte, and the tail of the last word
  * is zero.  An array of elements of no
@@ -5348,6 +5522,9 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_alloc_price),
 	SMLM_UNIT_CASE(test_step_alloc_other_owner),
 	SMLM_UNIT_CASE(test_step_allocn_run),
+	SMLM_UNIT_CASE(test_step_array_of_each_length),
+	SMLM_UNIT_CASE(test_step_whole_over_its_input),
+	SMLM_UNIT_CASE(test_step_region_fixed_of_chunks),
 	SMLM_UNIT_CASE(test_step_allocn_packed_and_empty),
 	SMLM_UNIT_CASE(test_step_allocn_price_and_faults),
 	SMLM_UNIT_CASE(test_step_allocn_stopped_after_every_step),

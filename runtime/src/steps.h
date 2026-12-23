@@ -311,7 +311,8 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
 	X(SMLM_ISA_OPCODE_STEW, stew)					\
 	X(SMLM_ISA_OPCODE_TAG, tag)					\
 	X(SMLM_ISA_OPCODE_RESERVE, reserve)				\
-	X(SMLM_ISA_OPCODE_ALLOC, alloc)
+	X(SMLM_ISA_OPCODE_ALLOC, alloc)					\
+	X(SMLM_ISA_OPCODE_ALLOCN, allocn)
 
 #define	COLD_DECLARE(opcode, name)	static smlm_meaning_t cold_##name;
 COLD_OPCODES(COLD_DECLARE)
@@ -1583,6 +1584,21 @@ cold_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 }
 
 /*
+ * Whether the creation of a region row, of count elements for an array, its
+ * source at source, was made whole by this step, which is then complete.
+ */
+[[gnu::always_inline]] static inline bool
+made_in_region(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
+    uint32_t count, const uint32_t *source)
+{
+	if (r->call->objects == NULL || !smlm_create_in_region(r->call->objects,
+	    smlm_shape_id(trailing(r, o)), count, source, &r->slots[o->a]))
+		return (false);
+	r->pc = end;
+	return (true);
+}
+
+/*
  * ALLOCR A,B,s: ALLOC's object in the innermost region instead of the
  * heap: the same inputs, steps and price, but RegionLimit where its room
  * passes the region's ceiling, before it writes.  It takes nothing from
@@ -1592,6 +1608,8 @@ cold_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_allocr(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
+	if (made_in_region(r, o, end, 0, &r->slots[o->b]))
+		return (SMLM_STEP_GO_ON);
 	return (create_fixed(r, o, end, SMLM_SPACE_SCRATCH));
 }
 
@@ -1626,10 +1644,24 @@ create_array(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
  * packed element is one slot, of which the allocation interface writes
  * only the element's low bits; an element of no slot is read from no
  * slot.  Admission has checked that s is an array shape of the table and
- * that the inputs lie in the frame.
+ * that the inputs lie in the frame.  The array that this step makes whole is
+ * made here, as ALLOC's object is; any other step answers SMLM_STEP_COLD for
+ * cold_allocn(), which is the whole of it.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	if (r->call->objects == NULL || !create_array_whole(r->call->objects,
+	    smlm_shape_id(trailing(r, o)), r->slots[o->b],
+	    &r->slots[o->b + 1], &r->slots[o->a]))
+		return (SMLM_STEP_COLD);
+	r->pc = end;
+	return (SMLM_STEP_GO_ON);
+}
+
+/* ALLOCN whole, for a step that meaning_allocn() leaves. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
 	return (create_array(r, o, end, SMLM_SPACE_HEAP, false));
 }
@@ -1646,6 +1678,8 @@ meaning_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_allocrn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
+	if (made_in_region(r, o, end, r->slots[o->b], &r->slots[o->b + 1]))
+		return (SMLM_STEP_GO_ON);
 	return (create_array(r, o, end, SMLM_SPACE_SCRATCH, false));
 }
 
@@ -1658,6 +1692,8 @@ meaning_allocrn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_tryallocrn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
+	if (made_in_region(r, o, end, r->slots[o->b], &r->slots[o->b + 1]))
+		return (SMLM_STEP_GO_ON);
 	return (create_array(r, o, end, SMLM_SPACE_SCRATCH, true));
 }
 
@@ -3733,6 +3769,22 @@ phase_price(const smlm_hot_t *r, smlm_isa_opcode_t op, uint32_t *fuel)
 }
 
 /*
+ * Whether op is a creation whose shape is an array, which admission holds it
+ * to: every step of it is priced at a whole chunk, whatever the shape and the
+ * length (smlm_code_creation_words()).  With a constant op it folds to a
+ * constant.
+ */
+static inline bool
+creates_array(smlm_isa_opcode_t op)
+{
+	smlm_isa_opcode_info_t info = { .accepts = 0 };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+	return (info.pricing == SMLM_ISA_PRICING_CREATION &&
+	    info.accepts == 1u << SMLM_IMAGE_SHAPE_KIND_ARRAY);
+}
+
+/*
  * The price of the next step, of op at the PC with operands *o: that of the
  * phase of a pending collection (phase_price()), that of the record a receive
  * takes (record_price()), otherwise smlm_price() of op, its operands and the
@@ -3767,6 +3819,9 @@ step_price(smlm_layout_t layout, const smlm_hot_t *r, smlm_isa_opcode_t op,
 			    (uint32_t)(w.place.to - record)));
 	}
 #endif
+	/* The shape of such a row need not be read for its price. */
+	if (creates_array(op))
+		return (smlm_price_with(op, o, SMLM_ISA_CREATION_CHUNK));
 	/* The object memory holds the code's shape table at hand. */
 	if (smlm_pricing(op) == SMLM_ISA_PRICING_CREATION &&
 	    r->call->objects != NULL)

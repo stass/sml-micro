@@ -115,6 +115,8 @@ struct collector {
 #define	CHUNK	SMLM_SCHED_MOVE_CHUNK
 #endif
 static_assert(STRETCH >= 1 && CHUNK >= 1, "every unit advances its cursor");
+static_assert(SMLM_ISA_CREATION_CHUNK >= SMLM_IMAGE_OBJECT_HEADER_WORDS + 1,
+    "the first chunk of a creation holds the header and the count");
 
 /*
  * What one unit of a collection left: more to do, or the collection's end,
@@ -150,8 +152,6 @@ static bool	disjoint(uint32_t a, uint32_t a_words, uint32_t b,
 static bool	element_count(const smlm_objects_t *objects,
     const smlm_object_t *object, const smlm_description_t *d, uint32_t *count);
 static bool	inside(uint32_t at, uint32_t words, uint32_t block_words);
-static uint32_t	packed_tail_mask(uint32_t count, uint32_t element_bits);
-static uint32_t	packed_fill(uint32_t value, uint32_t element_bits);
 static void	map_put(uint32_t *map, uint32_t bit, bool set);
 static void	map_object(smlm_batch_t *batch, uint32_t words);
 static bool	batch_measure(const smlm_batch_t *batch, smlm_shape_id_t shape,
@@ -643,7 +643,8 @@ smlm_create_step(smlm_objects_t *objects, smlm_owner_t owner,
 {
 	creation_t *c;
 	space_t *s;
-	uint32_t n, p, total, value, w;
+	uint32_t *word;
+	uint32_t n, slot, total;
 
 	c = &objects->pending.creation;
 	if (objects->pending.owner.kind != SMLM_PENDING_CREATION)
@@ -664,34 +665,74 @@ smlm_create_step(smlm_objects_t *objects, smlm_owner_t owner,
 	n = total - c->written;
 	if (n > SMLM_ISA_CREATION_CHUNK)
 		n = SMLM_ISA_CREATION_CHUNK;
-	for (w = c->written; w < c->written + n; w++) {
-		if (w == 0)
-			value = c->header.raw;
-		else if (w == 1 && c->count_word)
-			value = c->count;
-		else {
-			p = w - SMLM_IMAGE_OBJECT_HEADER_WORDS -
-			    (c->count_word ? 1 : 0);
-			value = source == NULL || c->source_words == 0 ? 0 :
-			    c->element_bits > 0 ?
-			    packed_fill(source[0], c->element_bits) :
-			    source[p % c->source_words];
-			/* Padding is zero, whatever the source holds there. */
-			if (w + 1 == total)
-				value &= c->tail_mask;
-		}
-		objects->block[c->at + w] = value;
-		map_put(objects->block + s->map_at, c->at + w - s->at, w == 0);
-	}
+	map_words(objects->block + s->map_at, c->at + c->written - s->at, n,
+	    c->written == 0);
+	word = objects->block + c->at + c->written;
 	c->written += n;
+	/* The header and the count lie in the first chunk. */
+	if (c->written == n) {
+		*word++ = c->header.raw;
+		n -= SMLM_IMAGE_OBJECT_HEADER_WORDS;
+		if (c->count_word) {
+			*word++ = c->count;
+			n--;
+		}
+		slot = 0;
+	} else
+		slot = c->written - n - SMLM_IMAGE_OBJECT_HEADER_WORDS -
+		    (c->count_word ? 1 : 0);
+	if (source == NULL || c->source_words == 0)
+		put_run(word, n, &(uint32_t){ 0 }, 1, 0);
+	else if (c->element_bits > 0)
+		put_run(word, n, &(uint32_t){ packed_fill(source[0],
+		    c->element_bits) }, 1, 0);
+	else
+		put_run(word, n, source, c->source_words,
+		    slot % c->source_words);
 	if (c->written < total)
 		return (SMLM_CREATE_MORE);
 
+	/* Padding is zero, whatever the source holds there. */
+	objects->block[c->at + total - 1] &= c->tail_mask;
 	publish(objects, c->space, c->at + total);
 	*object = (smlm_object_t){ .space = c->space, .at = c->at,
 	    .shape = c->shape, .size = c->size };
 	objects->pending.owner.kind = PENDING_NONE;
 	return (SMLM_CREATE_DONE);
+}
+
+bool
+smlm_create_in_region(smlm_objects_t *objects, smlm_shape_id_t id,
+    uint32_t count, const uint32_t *source, uint32_t *word)
+{
+	const uint32_t at = frontier(objects, SMLM_SPACE_SCRATCH);
+	smlm_shape_t shape;
+	uint32_t size;
+
+	if (moves_refused(objects) ||
+	    !smlm_shapes_find(objects->shapes, id, &shape))
+		return (false);
+	size = shape.slots;
+	if (shape.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY ?
+	    !whole_array(&shape, count, &size) : size > WHOLE_PAYLOAD)
+		return (false);
+	if (size + SMLM_IMAGE_OBJECT_HEADER_WORDS >
+	    room_end(objects, SMLM_SPACE_SCRATCH) - at)
+		return (false);
+	if (shape.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY)
+		put_array(objects->block + at + SMLM_IMAGE_OBJECT_HEADER_WORDS,
+		    &shape, count, size, source);
+	else
+		put_run(objects->block + at + SMLM_IMAGE_OBJECT_HEADER_WORDS,
+		    size, source, size, 0);
+	objects->block[at] = header_of(id, size).raw;
+	map_words(objects->block + objects->scratch.map_at,
+	    at - objects->scratch.at, size + SMLM_IMAGE_OBJECT_HEADER_WORDS,
+	    true);
+	publish(objects, SMLM_SPACE_SCRATCH,
+	    at + size + SMLM_IMAGE_OBJECT_HEADER_WORDS);
+	*word = at * SMLM_IMAGE_WORD_BYTES;
+	return (true);
 }
 
 void
@@ -2355,46 +2396,6 @@ element_count(const smlm_objects_t *objects, const smlm_object_t *object,
 	else
 		return (false);
 	return (true);
-}
-
-/*
- * A payload word of packed elements each equal to the low element_bits
- * bits of value: the high bits of a
- * hand-built slot reach no element.  element_bits divides 32.
- */
-static uint32_t
-packed_fill(uint32_t value, uint32_t element_bits)
-{
-	uint32_t fill, bits;
-
-	fill = element_bits >= 32 ? value :
-	    value & ((UINT32_C(1) << element_bits) - 1);
-	for (bits = element_bits; bits < 32; bits *= 2)
-		fill |= fill << bits;
-	return (fill);
-}
-
-/*
- * The bits of a packed object's last payload word that hold its count
- * elements of element_bits bits: every bit when they fill whole words; else
- * the bytes they
- * reach from the word's low end, and of a bit string's last byte only the
- * bits of its length, from bit 7 down.
- * Elements of 8 or 16 bits end on a byte, so only a bit string has a
- * partial byte.
- */
-static uint32_t
-packed_tail_mask(uint32_t count, uint32_t element_bits)
-{
-	uint32_t bits, whole;
-
-	bits = (uint32_t)((uint64_t)count * element_bits % 32);
-	if (bits == 0)
-		return (UINT32_MAX);
-	/* The bits of the whole bytes, then the high bits of the next byte. */
-	whole = bits / 8 * 8;
-	return (((UINT32_C(1) << whole) - 1) |
-	    ((UINT32_C(0xFF) << (8 - bits % 8)) & 0xFF) << whole);
 }
 
 /*

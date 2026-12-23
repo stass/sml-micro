@@ -39,7 +39,7 @@ Imported code keeps upstream style. No formatter.
   mode is a constant; object memory `object_access.h`: the resolver's near
   leg `resolve_word()` + `placed_in()`, `starts()`, `accepts()`, `writable_of()`,
   `payload_word()`, `near_load_field()`, `near_load_tag()`, `heap_store_field()`,
-  `create_whole()`, `reserved_at_once()` + their helpers, so the common case
+  `create_whole()`, `create_array_whole()`, `reserved_at_once()` + their helpers, so the common case
   of an object step makes no call + LOAD/STORE fold to one shape compare; codec:
   message_decode.c `take_narrow()`, so a column's loop tests neither width nor
   sign, utf8.c `followers()`, so a character above ASCII makes no call; object.c

@@ -1127,6 +1127,9 @@ header_of(smlm_shape_id_t shape, uint32_t size)
 	    shape.raw << SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT | size });
 }
 
+static_assert(SMLM_ISA_CREATION_CHUNK <= 32,
+    "map_words() writes the bits of a chunk");
+
 /*
  * Writes the bits of words words, at least one and at most 32, from bit on in
  * the start map map: the first as header says, every other clear, whatever
@@ -1191,6 +1194,113 @@ reserved_at_once(const smlm_objects_t *objects, uint32_t words)
 }
 
 /*
+ * Writes words words of a payload at to: the run of slots words at source over
+ * and over, its word slot first.
+ */
+[[gnu::always_inline]] static inline void
+put_run(uint32_t *to, uint32_t words, const uint32_t *source, uint32_t slots,
+    uint32_t slot)
+{
+	uint32_t i;
+
+	/* A few words: unrolling them costs more than it saves. */
+#pragma clang loop unroll(disable) vectorize(disable)
+	for (i = 0; i < words; i++) {
+		to[i] = source[slot];
+		slot = slot + 1 < slots ? slot + 1 : 0;
+	}
+}
+
+/*
+ * A payload word of packed elements each equal to the low element_bits bits of
+ * value: the high bits of a hand-built slot reach no element.  element_bits
+ * divides 32.
+ */
+[[gnu::always_inline]] static inline uint32_t
+packed_fill(uint32_t value, uint32_t element_bits)
+{
+	uint32_t fill, bits;
+
+	fill = element_bits >= 32 ? value :
+	    value & ((UINT32_C(1) << element_bits) - 1);
+	for (bits = element_bits; bits < 32; bits *= 2)
+		fill |= fill << bits;
+	return (fill);
+}
+
+/*
+ * The bits of a packed object's last payload word that hold its count elements
+ * of element_bits bits: every bit when they fill whole words; else the bytes
+ * they reach from the word's low end, and of a bit string's last byte only the
+ * bits of its length, from bit 7 down.  Elements of 8 or 16 bits end on a byte,
+ * so only a bit string has a partial byte.
+ */
+[[gnu::always_inline]] static inline uint32_t
+packed_tail_mask(uint32_t count, uint32_t element_bits)
+{
+	uint32_t bits, whole;
+
+	bits = (uint32_t)((uint64_t)count * element_bits % 32);
+	if (bits == 0)
+		return (UINT32_MAX);
+	/* The bits of the whole bytes, then the high bits of the next byte. */
+	whole = bits / 8 * 8;
+	return (((UINT32_C(1) << whole) - 1) |
+	    ((UINT32_C(0xFF) << (8 - bits % 8)) & 0xFF) << whole);
+}
+
+/* The payload words of the largest object that one step makes whole. */
+enum { WHOLE_PAYLOAD = SMLM_ISA_CREATION_CHUNK - SMLM_IMAGE_OBJECT_HEADER_WORDS };
+
+/*
+ * Whether one step makes whole an array of the shape *array of count elements:
+ * *size, the words of its payload, is then at most WHOLE_PAYLOAD.  A negative
+ * count reads as one past every chunk.  The seeded fault
+ * SMLM_OBJECT_SEED_WHOLE_ANY_COUNT bounds the count alone and not the words.
+ */
+[[gnu::always_inline]] static inline bool
+whole_array(const smlm_shape_t *array, uint32_t count, uint32_t *size)
+{
+	/* No chunk holds more elements than bytes, but those of no slot. */
+	if (count > WHOLE_PAYLOAD * SMLM_IMAGE_WORD_BYTES)
+		return (false);
+	/* At most 44 elements of fewer than 2^16 slots or bytes: no wrap. */
+	if (array->width > 0)
+		*size = 1 + (count * array->width + SMLM_IMAGE_WORD_BYTES - 1) /
+		    SMLM_IMAGE_WORD_BYTES;
+	else
+		*size = array->slots > 0 ? count * array->slots : 1;
+#ifdef SMLM_OBJECT_SEED_WHOLE_ANY_COUNT
+	return (true);
+#else
+	return (*size <= WHOLE_PAYLOAD);
+#endif
+}
+
+/*
+ * Writes at payload the size words of such an array, each element what source
+ * holds: runs of slots, or the count and then the packed elements.
+ */
+[[gnu::always_inline]] static inline void
+put_array(uint32_t *payload, const smlm_shape_t *array, uint32_t count,
+    uint32_t size, const uint32_t *source)
+{
+	uint32_t fill;
+
+	if (array->width == 0 && array->slots > 0) {
+		put_run(payload, size, source, array->slots, 0);
+		return;
+	}
+	payload[SMLM_IMAGE_COUNT_WORD] = count;
+	if (array->width == 0)
+		return;
+	fill = packed_fill(source[0], 8 * array->width);
+	put_run(payload + 1, size - 1, &fill, 1, 0);
+	if (size > 1)
+		payload[size - 1] &= packed_tail_mask(count, 8 * array->width);
+}
+
+/*
  * The creation in the heap of an object of shape id, the shape operand of an
  * admitted ALLOC, that one step makes whole, its payload the shape's slots
  * from source on: writes the object, moves the frontier past it, writes its
@@ -1200,13 +1310,14 @@ reserved_at_once(const smlm_objects_t *objects, uint32_t words)
  * for a creation that takes more than a chunk, that has no room or that is
  * refused, which are theirs.  The seeded fault SMLM_OBJECT_SEED_WHOLE_ANY_SIZE
  * makes an object of any size in the one step.
+ *
+ * It copies by a loop of its own: put_run(), which begins its source again,
+ * costs this step, the most frequent creation, a test a word.
  */
 [[gnu::always_inline]] static inline bool
 create_whole(smlm_objects_t *objects, smlm_shape_id_t id,
     const uint32_t *source, uint32_t *word)
 {
-	static_assert(SMLM_ISA_CREATION_CHUNK <= 32,
-	    "map_words() writes the bits of a chunk");
 	const uint32_t used = objects->near[NEAR_HEAP].used;
 	const uint32_t at = objects->heap.at + used;
 	smlm_shape_t shape;
@@ -1218,8 +1329,7 @@ create_whole(smlm_objects_t *objects, smlm_shape_id_t id,
 	    SMLM_IMAGE_OBJECT_HEADER_WORDS))
 		return (false);
 #ifndef SMLM_OBJECT_SEED_WHOLE_ANY_SIZE
-	if (shape.slots > SMLM_ISA_CREATION_CHUNK -
-	    SMLM_IMAGE_OBJECT_HEADER_WORDS)
+	if (shape.slots > WHOLE_PAYLOAD)
 		return (false);
 #endif
 	objects->block[at] = header_of(id, shape.slots).raw;
@@ -1232,6 +1342,36 @@ create_whole(smlm_objects_t *objects, smlm_shape_id_t id,
 	    shape.slots + SMLM_IMAGE_OBJECT_HEADER_WORDS, true);
 	move_heap_frontier(objects, at + shape.slots +
 	    SMLM_IMAGE_OBJECT_HEADER_WORDS);
+	*word = at * SMLM_IMAGE_WORD_BYTES;
+	return (true);
+}
+
+/*
+ * The creation in the heap of an array of shape id, the shape operand of an
+ * admitted ALLOCN, that one step makes whole: count elements, each the run of
+ * slots at source.  As create_whole(), but at a collection point, so false too
+ * where the object memory collects at every one; and false where
+ * whole_array() is.
+ */
+[[gnu::always_inline]] static inline bool
+create_array_whole(smlm_objects_t *objects, smlm_shape_id_t id, uint32_t count,
+    const uint32_t *source, uint32_t *word)
+{
+	const uint32_t used = objects->near[NEAR_HEAP].used;
+	const uint32_t at = objects->heap.at + used;
+	smlm_shape_t shape;
+	uint32_t size;
+
+	if (!smlm_shapes_find(objects->shapes, id, &shape) ||
+	    !whole_array(&shape, count, &size) || !reserved_at_once(objects,
+	    size + SMLM_IMAGE_OBJECT_HEADER_WORDS))
+		return (false);
+	objects->block[at] = header_of(id, size).raw;
+	put_array(objects->block + at + SMLM_IMAGE_OBJECT_HEADER_WORDS, &shape,
+	    count, size, source);
+	map_words(objects->block + objects->heap.map_at, used,
+	    size + SMLM_IMAGE_OBJECT_HEADER_WORDS, true);
+	move_heap_frontier(objects, at + size + SMLM_IMAGE_OBJECT_HEADER_WORDS);
 	*word = at * SMLM_IMAGE_WORD_BYTES;
 	return (true);
 }

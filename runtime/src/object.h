@@ -454,6 +454,20 @@ smlm_step_outcome_t smlm_create_step(smlm_objects_t *objects,
     smlm_owner_t owner, const uint32_t *source, smlm_object_t *object);
 
 /*
+ * The creation in the scratch, of shape id, that one step makes whole: that of
+ * smlm_create_begin() and one smlm_create_step(), with nothing kept between
+ * them.  source is an array's first element, repeated count times, or the
+ * payload of any other shape, whose count is ignored.  Writes the object, moves
+ * the frontier past it, writes its reference to *word, which may lie among the
+ * source, and returns true.  Returns false, having changed nothing, for an
+ * object of more than a chunk, a lack of room and a creation that
+ * smlm_create_begin() refuses.
+ */
+bool		smlm_create_in_region(smlm_objects_t *objects,
+    smlm_shape_id_t id, uint32_t count, const uint32_t *source,
+    uint32_t *word);
+
+/*
  * Ends the creation under way, if any, without its object: the frontier
  * has not moved, so nothing reads the words it wrote.
  */

@@ -2533,9 +2533,14 @@ each test's comment names its seed).
   there too (`near_load_field`/`heap_store_field`: `holds_shape`, no size
   test: admission bounds the field by the shape; answer
   `NEAR_FAR`, or no object memory -> the LDF/STF meaning answers
-  `SMLM_STEP_COLD`), as are TAG (`near_load_tag`), an ALLOC one step makes
-  whole (`create_whole`) + a RESERVE w/ its room there
-  (`reserved_at_once`), any other step of the three = its cold leg; element
+  `SMLM_STEP_COLD`), as are TAG (`near_load_tag`), an ALLOC or ALLOCN one step
+  makes whole (`create_whole`, `create_array_whole`: header + payload fit a
+  chunk, room there, nothing pending, no stress) + a RESERVE w/ its room there
+  (`reserved_at_once`), any other step of the four = its cold leg; the region
+  rows make such an object by `smlm_create_in_region` (object.c: only it
+  changes the region state), else the common path; every way writes elements by
+  `put_run` + heads the object by `map_words`; an array row's price = a whole
+  chunk w/o reading its shape (`creates_array`); element
   load/store under tail calls the same way (`near_load_element`/
   `heap_store_element` over `load_element`/`store_element`, which the exported
   `smlm_object_element_load`/`_store` = LDE/STE's cold leg share; the bound =

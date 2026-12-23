@@ -637,6 +637,7 @@ foreach(seed_case IN ITEMS
     "object|no_room_test|test_object|test_step_alloc_heap_limit|test_object\\.c:[0-9]+"
     "object|room_while_pending|test_object|test_step_alloc_other_owner|test_object\\.c:[0-9]+"
     "object|whole_any_size|test_object|test_step_alloc_stopped_after_every_step|test_object\\.c:[0-9]+"
+    "object|whole_any_count|test_object|test_step_array_of_each_length|test_object\\.c:[0-9]+"
     "object|any_shape|test_object|test_step_field_load_other_shape|test_object\\.c:[0-9]+"
     "object|range_one_past|test_object|test_resolver_refusals|test_object\\.c:[0-9]+"
     "object|never_always|test_object|test_collect_always_regions|test_object\\.c:[0-9]+"
