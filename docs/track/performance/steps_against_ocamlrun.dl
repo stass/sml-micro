@@ -1,0 +1,19 @@
+item(id: :steps_against_ocamlrun, title: "Where a step costs more than the steps of OCaml's bytecode interpreter", severity: :medium) {
+  body(text: """
+    On an x86-64 server, over ten tuning programs at 344c1c63, SMLMicro under tail calls takes 0.91
+    of the cycles of `ocamlrun` built by the same clang 23, and 1.41 of its instructions: half the
+    steps, each with 39.5 instructions against 14.5. The installed `ocamlrun` took 1.45 times the
+    cycles of that build, since its compiler merged the 123 dispatch jumps into one, so an earlier
+    comparison with it flattered SMLMicro. binary-trees (1.54) and md5 (1.30) are behind.
+    Record: records:measurements/2026-12-23-against-ocaml.md@b0db083. The dropped prefix test and
+    the one-word element rows came after it.
+    """).
+  idea(name: :small_option_in_a_ref, claim: "A ref whose content is a small option copies three words at each access; holding it as one slot removes at least a tenth of the instructions of towers; a build of towers with it settles it.",
+       verdict: :untested, evidence: "").
+  idea(name: :constant_operands_of_and_div_mod, claim: "Constant operands for AND, DIV and MOD remove at least 1% of the steps of the tuning programs, on the mean; counting over their traces settles it.",
+       verdict: :untested, evidence: "LI is 8.6% of the steps of the ten programs").
+  idea(name: :element_kind_at_admission, claim: "An access to a packed element that learns the element's kind at admission, not in each run, saves at least 5% of the instructions of md5; a build with it settles it.",
+       verdict: :untested, evidence: "Some 40 of the 115 instructions of LDE find the kind; LDEW, for one-word elements, needs no table").
+  idea(name: :mispredictions_of_list_and_richards, claim: "The mispredicted jumps of list and richards on the server, 15 for 100 steps against ocamlrun's 0.5, come from the window of fuel; a build with a longer window settles it.",
+       verdict: :untested, evidence: "").
+}
