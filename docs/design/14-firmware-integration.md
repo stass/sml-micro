@@ -132,8 +132,8 @@ Existing firmware talks to an app the way another app would: through a service a
 
 | Generated function | May be called from | Use |
 |---|---|---|
-| `smlm_<service>_post (engine, &message)` | The engine thread, between calls of `smlm_run` | Makes an observation (section 11), then performs the send and returns its outcome, as `send` does. A message that fails a check of the sizing walk, a text that is not UTF-8 among them, is refused with an outcome of its own and nothing written, where `send` faults its process (section 12). |
-| `smlm_<service>_enqueue (queue, &message)` | Any task | Copies the message into a bounded inbound queue and returns whether the queue took it. The engine performs the send when it next runs. A send that then fails is counted per service. |
+| `smlm_<service>_post (engine, &message)` | The engine thread, between calls of `smlm_run` | Makes an observation (section 11), then performs the send and returns its outcome, as `send` does. The host keeps the message, and every range the message references, readable and unchanged from the call to its return, since the send checks those bytes and then encodes them. A message that fails a check of the sizing walk, a text that is not UTF-8 among them, is refused with an outcome of its own and nothing written, where `send` faults its process (section 12). |
+| `smlm_<service>_enqueue (queue, &message)` | Any task | Copies the message, its variable-length fields included, into a bounded inbound queue and returns whether the queue took it; the caller's memory is read during that call alone. The engine performs the send when it next runs, checking and encoding the queue's own copy. A send that then fails is counted per service. |
 | An event kind for `smlm_post_isr` | An interrupt handler | Posts a fixed-size record. |
 | `smlm_<route>_take (engine, &message)` | The engine thread | Takes the next message that an app sent on a route bound to the host. |
 
