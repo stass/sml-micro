@@ -482,6 +482,9 @@ test_tables_whole(smlm_unit_t *unit)
 static void
 test_tables_apart(smlm_unit_t *unit)
 {
+	/* Room at the arena's end for the largest table that is put there. */
+	enum { LAST_BYTES = 256 };
+
 	for (uint32_t i = 0; i < 12; i++) {
 		smlm_config_t cfg = config();
 		smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
@@ -499,7 +502,7 @@ test_tables_apart(smlm_unit_t *unit)
 		device.kind = &kind;
 		SMLM_CHECK_EQ(unit, smlm_size_arenas(&arena, 1, &cfg), SMLM_OK);
 		arena.base = smlm_unit_alloc(arena.bytes);
-		last = (uint8_t *)arena.base + arena.bytes - 64;
+		last = (uint8_t *)arena.base + arena.bytes - LAST_BYTES;
 		if (i == 1) {
 			cfg.kinds = memcpy(last, &kind, sizeof(kind));
 			device.kind = cfg.kinds;
