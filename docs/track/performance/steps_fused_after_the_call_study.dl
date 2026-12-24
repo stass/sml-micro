@@ -4,8 +4,8 @@ item(id: :steps_fused_after_the_call_study, title: "Rows and a pass that the stu
     What a call costs, and where towers, bounce and permute spend their cycles, was counted from the
     interpreter's machine code (records:measurements/2026-12-23-cost-of-a-call.md@55452ab). Calls and
     returns are 4.4% of the tuning programs' steps, so what helps the whole set most is elsewhere.
-    The rows wait for the byte form (plan X1), which changes what a row costs; the pass and the
-    leaner call do not. The same record bears on two other items: element rows for two words and for
+    The rows wait for the byte form (plan X1), which changes what a row costs; the pass does
+    not. The same record bears on two other items: element rows for two words and for
     bytes would take 2.8% off the Alif (element_forms_left), and a 32-bit constant in one step 1.1%
     (wide_constant_steps), both inferred from counts.
     """).
@@ -13,5 +13,7 @@ item(id: :steps_fused_after_the_call_study, title: "Rows and a pass that the stu
   idea(name: :two_moves_in_a_step, claim: "One step for two moves takes 1.2% off the Alif's tuning mean; settled by partial-sums on the byte form", verdict: :untested, evidence: "").
   idea(name: :first_test_at_the_call, claim: "A callee's first test made at its call saves the call where the test ends the function at once, 0.8% of the Alif's tuning mean and more in recursive programs; settled by a compiler pass with an off switch, the tuning programs and the size of their images", verdict: :implemented, evidence: "records:measurements/2026-12-23-first-test-at-the-call.md@99427b4: 1.82% fewer steps on the mean of 33 tuning programs and 1.70% fewer cycles on the Alif (recursive 25.7%, permute 10.0%, binary-trees 9.6%), no program slower there; images 3.1% larger on the mean, 26 of 33 unchanged. It changes none of the seven held-out programs").
   idea(name: :first_test_wider_rule, claim: "Counting arms that only call functions made in place as computing lets the first test be made at more calls and gains on richards without a loss elsewhere; settled by the tuning programs on the Alif, where a first wider rule gave richards 4.5% and cost partial-sums 0.4%", verdict: :untested, evidence: "").
-  idea(name: :leaner_call_and_return, claim: "Shorter CALL and RET take 0.6% off the Alif's tuning mean and 0.9% off the nRF54L15's; settled by the suites and both boards on the current tree", verdict: :untested, evidence: "").
+  idea(name: :leaner_call_and_return, claim: "Shorter CALL and RET take 0.6% off the Alif's tuning mean and 0.9% off the nRF54L15's; settled by the suites and both boards on the current tree", verdict: :refuted, evidence: "records:measurements/2026-12-23-leaner-call.md@005c0f5: three forms, not adopted. CALL falls from 42 to 33 instructions on the Alif and 31 to 22 on the nRF54L15; the means fall 0.50 to 0.58% and 2.60 to 3.65%, but each form makes a program slower on a board beyond its spread, and two fail step_code_goto on the M55. No host tests were run on them").
+  idea(name: :shape_words_loaded_whole, claim: "A shape word read as one load and not byte by byte takes 1 to 2% off the Alif's cycles in splay, binary-trees and astar; settled by loading it so everywhere but in the generic element steps, which lost up to 0.6%, on both boards", verdict: :untested, evidence: "records:measurements/2026-12-23-leaner-call.md@005c0f5: seen as the difference of two forms, not measured alone").
+  idea(name: :goto_payments_by_word_load, claim: "The goto strategy keeps three payments fewer in registers on the M55 when a function word alone is loaded whole, and all of them when every word is; settled by its listing", verdict: :untested, evidence: "").
 }
