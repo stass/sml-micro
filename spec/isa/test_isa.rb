@@ -142,7 +142,7 @@ class TestIsa < Minitest::Test
     assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD PUTV PUTZ RECV RECVBY RECVR RESERVE SEND SENDS TIMER TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, 0x65, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xB3, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
-    assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x57, 0x67, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
+    assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x57, 0x67, 0x8B, 0x8C, *0xCD..0xD2, 0xE0, 0xE1], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal [0x56], m.rows(:opcode).select { _1.cost == 8 }.map(&:number).sort
     assert_equal [0x62, 0x63, 0x66], m.rows(:opcode, pricing: :record).select { _1.cost == 9 }.map(&:number).sort
     assert_equal 10, m.rows(:family).count
@@ -164,7 +164,7 @@ class TestIsa < Minitest::Test
       [[row.a, row.b].count { _1 != :none }, kinds.fetch(row.trailing), m.fetch(:length, mnemonic: row.mnemonic).bytes]
     end
     assert_equal({ [0, 0, 1] => 3, [1, 0, 2] => 9, [2, 0, 3] => 112, [0, 2, 3] => 2, [1, 2, 4] => 8, [2, 2, 5] => 17,
-                   [2, 3, 6] => 7 }, forms.tally)
+                   [2, 3, 6] => 11 }, forms.tally)
   end
 
   # The roles of an operand field, the bytes each trailing kind adds, and the
@@ -189,8 +189,8 @@ class TestIsa < Minitest::Test
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
     assert_equal %w[ADDO ADDO64 ADDOI ALLOC ALLOCN ALLOCR ALLOCRN BUILD BUILDR BUILDW CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DEVICE DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
-                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE LDE LDEW LDF LDW LEAVE LEN MOD MOD64 MULO
-                    MULO64 PUT PUT64 PUTV PUTZ QUOT QUOT64 RECV RECVBY RECVR REM REM64 REMU REMU64 RESERVE SEAL SEND SENDS STE STEW STF SUBO SUBO64 TAG TAILCALL TAILCALLC TIMER TRUNCW TRYALLOCRN],
+                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE LDE LDEB LDED LDEW LDF LDW LEAVE LEN MOD MOD64 MULO
+                    MULO64 PUT PUT64 PUTV PUTZ QUOT QUOT64 RECV RECVBY RECVR REM REM64 REMU REMU64 RESERVE SEAL SEND SENDS STE STEB STED STEW STF SUBO SUBO64 TAG TAILCALL TAILCALLC TIMER TRUNCW TRYALLOCRN],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
