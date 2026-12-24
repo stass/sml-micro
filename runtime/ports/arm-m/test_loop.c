@@ -40,7 +40,9 @@ smlm_port_test_device_irq(void)
 {
 	if (!smlm_port_test_device_fired())
 		return;
-	atomic_fetch_add_explicit(&events, 1, memory_order_relaxed);
+	/* No other context writes it. */
+	atomic_store_explicit(&events, atomic_load_explicit(&events,
+	    memory_order_relaxed) + 1, memory_order_relaxed);
 	smlm_port_test_doorbell_ring();
 }
 

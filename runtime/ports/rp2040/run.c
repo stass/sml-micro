@@ -118,6 +118,14 @@ smlm_rp2040_run_out(const char *message)
 }
 
 void
+smlm_rp2040_run_trace(const uint8_t *record, size_t count)
+{
+	smlm_run_text_t text;
+
+	send_in_block(smlm_run_make_trace(&text, record, count), &text);
+}
+
+void
 smlm_rp2040_run_end(smlm_run_result_t result, uint32_t status)
 {
 	smlm_run_text_t text;

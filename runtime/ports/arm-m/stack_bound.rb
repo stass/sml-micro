@@ -32,8 +32,9 @@
 #                        name more than one linked function has;
 #   missing_stack_record a function of ours with no frame size;
 #   unknown_stack_write  a run-time library function, whose frame is read
-#                        from its code, writing the stack pointer otherwise
-#                        than by a fixed decrement or a release;
+#                        from its code, or on Armv6-M any function, writing
+#                        the stack pointer otherwise than by a constant or a
+#                        release;
 #   undecoded_code       an instruction the disassembler could not decode;
 #   branch_into_function a branch to the middle of another function;
 #   stack_below_bound    a stack configured smaller than its bound.
@@ -71,10 +72,15 @@ require "optparse"
 require_relative "stack_elf"
 
 module StackBound
-  # The largest frame an Armv8-M core stacks on exception entry without a
-  # change of security state: 8 basic words, 18 floating-point words, 16
-  # more when FPCCR.TS is set, and the 4-byte alignment pad.
-  EXCEPTION_FRAME_BYTES = (8 + 18 + 16) * 4 + 4
+  # The largest frame a core stacks on exception entry: 8 basic words and the
+  # 4-byte alignment pad on Armv6-M; on Armv8-M without a change of security
+  # state also 18 floating-point words and 16 more when FPCCR.TS is set.
+  ARMV6M_FRAME_BYTES = 8 * 4 + 4
+  ARMV8M_FRAME_BYTES = (8 + 18 + 16) * 4 + 4
+  ARMV6M_CORES = %w[cortex-m0 cortex-m0plus].freeze
+
+  def self.armv6m?(mcpu) = ARMV6M_CORES.include?(mcpu)
+  def self.exception_frame_bytes(mcpu) = armv6m?(mcpu) ? ARMV6M_FRAME_BYTES : ARMV8M_FRAME_BYTES
 
   MAX_DISASSEMBLY_LINES = 4_000_000
 
@@ -94,6 +100,10 @@ module StackBound
   REGISTER_CALL = /\Ablx#{CONDITION}\z/
   REGISTER_JUMP = /\Abx#{CONDITION}\z/
   TARGET = /0x(\h+)/
+  # The linker's thunk for a branch out of range: it pushes two registers,
+  # writes its last word, a function's address, over one, and pops it into the
+  # program counter.
+  THUNK = /\A__Thumbv6MABSLongThunk_/
 
   # The instructions of llvm-objdump's text: address, mnemonic, operands.
   def self.instructions(text)
@@ -241,33 +251,39 @@ module StackBound
   # ways it goes through a register (:call, :jump out of the function, and
   # :goto inside it), and, for a function whose frame is read from its code,
   # that frame.  A table branch over the table behind it (tbb, tbh from pc) is
-  # a switch, whose targets the compiler placed in the function.
+  # a switch, whose targets the compiler placed in the function; on Armv6-M,
+  # which has neither, the switch adds twice an entry of the table to pc.
   Flow = Data.define(:calls, :jumps, :shares, :register, :derived_frame, :findings)
 
+  # Armv6-M has no branch longer than 2 KB but bl, so a bl to a place inside
+  # its own function, not its start, is a jump there.  Its compiled code moves
+  # sp by constants alone, so any other write of sp is refused.
+  #
   # A function of ours enters another only at its start.  The run-time
   # library's assembly shares code by branching into the middle of other
-  # functions; for such a function, a branch to another counts as sharing
+  # functions, by bl too; for such a function, a branch to another counts as sharing
   # its code, and the functions that share code are one region (see
   # regions), whatever part of it runs.
-  def self.flow(function, instructions, locate, derive:)
+  def self.flow(function, instructions, locate, derive:, armv6m:)
     calls = []
     jumps = []
     shares = []
     register = []
     frame = 0
     findings = []
-    instructions.each do |insn|
+    instructions.each_with_index do |insn, at|
       case insn.mnemonic
       when "<unknown>"
         findings << Finding.new(rule: :undecoded_code, detail: "#{function.name} at 0x#{insn.address.to_s(16)}")
       when CALL, BRANCH
         to = target(insn)
-        next if insn.mnemonic.match?(BRANCH) && to >= function.start && to < function.finish
+        own = to >= function.start && to < function.finish
+        next if own && (insn.mnemonic.match?(BRANCH) || (armv6m && to != function.start))
 
         callee = locate.call(to)
         if callee.nil? || (callee.start != to && !derive)
           findings << Finding.new(rule: :branch_into_function, detail: "#{function.name} at 0x#{insn.address.to_s(16)} enters 0x#{to.to_s(16)}")
-        elsif derive && insn.mnemonic.match?(BRANCH)
+        elsif derive && (insn.mnemonic.match?(BRANCH) || callee.start != to)
           shares << callee.start
         elsif insn.mnemonic.match?(CALL)
           calls << callee.start
@@ -277,17 +293,51 @@ module StackBound
       when REGISTER_CALL
         register << :call
       when REGISTER_JUMP
-        register << :jump unless insn.operands == "lr"
+        register << :jump unless insn.operands == "lr" || (derive && within?(instructions, at))
       when /\Amov/
         register << :goto if insn.operands.match?(/\Apc,(?! lr\z)/)
       when /\A(?:ldr|add)/
-        register << :jump if insn.operands.start_with?("pc,") && !insn.operands.match?(/\Apc, \[sp\], #(?:0x)?4\z/)
+        register << :jump if insn.operands.start_with?("pc,") && !insn.operands.match?(/\Apc, \[sp\], #(?:0x)?4\z/) &&
+                             !(armv6m && switch?(instructions, at))
       when /\Atb[bh]/
         register << :jump unless insn.operands.start_with?("[pc,")
       end
       frame += stack_decrement(function, insn, findings) if derive
+      findings << stack_write(function, insn) if armv6m && !derive && insn.mnemonic.match?(/\A(?:mov|add|msr)/) && writes_sp?(insn)
     end
     Flow.new(calls: calls.uniq, jumps: jumps.uniq, shares: shares.uniq, register: register.uniq, derived_frame: frame, findings:)
+  end
+
+  # Whether the addition to pc at an index is a switch's: the register added
+  # was last given twice itself, an entry of the table.
+  def self.switch?(instructions, index)
+    register = instructions[index].operands[/\Apc, (r\d+)\z/, 1]
+    from = instructions.first(index).reverse.find { |insn| insn.operands.start_with?("#{register},") }
+    !register.nil? && from&.mnemonic == "lsls" && from.operands.match?(/\A#{register}, #{register}, #0x1\z/)
+  end
+
+  # Whether the jump at an index of a run-time library function returns or
+  # stays in it: its register was popped, as a core without a pop of lr
+  # returns; or it came, through moves and added or subtracted constants, from
+  # the address of a place there (adr), as the unrolled division is entered.
+  def self.within?(instructions, index)
+    register = instructions[index].operands
+    instructions.first(index).reverse_each do |insn|
+      return true if insn.mnemonic == "pop" && insn.operands.match?(/\b#{register}\b/)
+
+      return false if insn.mnemonic.match?(CALL) || insn.mnemonic.match?(REGISTER_CALL) || insn.mnemonic.start_with?("ldm")
+
+      to, from, = insn.operands.split(", ")
+      next if to != register || insn.mnemonic.match?(/\A(?:cmp|cmn|tst|str)/)
+      return true if insn.mnemonic == "adr"
+
+      case insn.mnemonic
+      when "mov", "movs" then register = from
+      when "adds", "subs" then return false unless insn.operands.match?(/\A(\w+), (?:\1, )?#0x\h+\z/)
+      else return false
+      end
+    end
+    false
   end
 
   def self.target(insn)
@@ -310,11 +360,13 @@ module StackBound
             end
     return taken if taken
 
-    if writes_sp?(insn)
-      findings << Finding.new(rule: :unknown_stack_write,
-                              detail: "#{function.name} at 0x#{insn.address.to_s(16)}: #{insn.mnemonic} #{ops}")
-    end
+    findings << stack_write(function, insn) if writes_sp?(insn)
     0
+  end
+
+  def self.stack_write(function, insn)
+    Finding.new(rule: :unknown_stack_write,
+                detail: "#{function.name} at 0x#{insn.address.to_s(16)}: #{insn.mnemonic} #{insn.operands}")
   end
 
   def self.writes_sp?(insn)
@@ -604,7 +656,7 @@ module StackBound
   # exception frame; a handler that switches stacks leaves only its frame
   # on the stack it interrupted, and its whole path on the stack it switches
   # to.
-  def self.bounds(elf:, program:, vectors:, main:, switch:)
+  def self.bounds(elf:, program:, vectors:, main:, switch:, exception_frame:)
     words = vector_words(elf, vectors)
     handlers = words.drop(1).reject(&:zero?).map do |word|
       start = word & ~1
@@ -620,10 +672,10 @@ module StackBound
     stacks["main"][:roots] << [reset, program.depth(reset)]
     (handlers.drop(1).uniq - [reset]).each do |start|
       if start == switch_start
-        stacks["main"][:roots] << [start, EXCEPTION_FRAME_BYTES + program.frame(start)]
+        stacks["main"][:roots] << [start, exception_frame + program.frame(start)]
         stacks[switched][:roots] << [start, program.depth(start)]
       else
-        stacks["main"][:roots] << [start, EXCEPTION_FRAME_BYTES + program.depth(start)]
+        stacks["main"][:roots] << [start, exception_frame + program.depth(start)]
       end
     end
     raise Error, "the stack switch #{switch[:handler]} is not a handler of #{vectors}" if switch && stacks[switched][:roots].empty?
@@ -672,12 +724,13 @@ module StackBound
     by_function = instructions_by_function(all, functions)
     frames = elf.frames
     findings = []
-    library, ours = functions.reject { |f| frames.key?(f.start) }.partition { |f| archived.include?(f.name) }
+    library, ours = functions.reject { |f| frames.key?(f.start) }.partition { |f| archived.include?(f.name) || f.name.match?(THUNK) }
     findings.concat(ours.map { |f| Finding.new(rule: :missing_stack_record, detail: "#{f.name} has no frame size in .stack_sizes") })
     ours.each { |f| frames[f.start] = 0 }
     derived = library.to_set(&:start)
-    flows = functions.to_h { |f| [f.start, flow(f, by_function.fetch(f.start, []), locate, derive: derived.include?(f.start))] }
-    flows = regions(flows, derived, frames)
+    armv6m = armv6m?(options.fetch(:mcpu))
+    flows = functions.to_h { |f| [f.start, flow(f, by_function.fetch(f.start, []), locate, derive: derived.include?(f.start), armv6m:)] }
+    flows = regions(thunked(elf, flows, functions), derived, frames)
     ir = merged(ir_paths) { |text| ir_calls(text) }
     declared = merged(options[:targets]) { |text| targets(text) }
     indirect = IndirectCalls.new(elf:, functions:, ir:, declared:)
@@ -691,7 +744,8 @@ module StackBound
     stack = ->(pair) { Stack.new(limit: elf.fetch_symbol(pair[0]).value, top: elf.fetch_symbol(pair[1]).value) }
     main = stack.call(options.fetch(:stack))
     switch = options[:switch] && { handler: options[:switch][0], stack: stack.call(options[:switch][1, 2]) }
-    initial, stacks = bounds(elf:, program:, vectors: options.fetch(:vectors), main:, switch:)
+    initial, stacks = bounds(elf:, program:, vectors: options.fetch(:vectors), main:, switch:,
+                                         exception_frame: exception_frame_bytes(options.fetch(:mcpu)))
     raise Error, "the vector table's stack pointer 0x#{initial.to_s(16)} is not the main stack's top" unless initial == main.top
 
     report = report(stacks, by_start)
@@ -702,6 +756,19 @@ module StackBound
       findings << Finding.new(rule: :stack_below_bound, detail: "the #{name} stack holds #{entry[:stack].bytes} bytes, below its bound of #{bound}")
     end
     [findings, report]
+  end
+
+  # The flows with each thunk's jump to the function whose address it pops: a
+  # jump, since it has let go of its frame.
+  def self.thunked(elf, flows, functions)
+    starts = functions.to_set(&:start)
+    flows.merge(functions.select { |f| f.name.match?(THUNK) }.to_h do |thunk|
+      to = elf.word_at(thunk.finish - 4) & ~1
+      raise Error, "#{thunk.name} goes to 0x#{to.to_s(16)}, which is no function's start" unless starts.include?(to)
+
+      flow = flows.fetch(thunk.start)
+      [thunk.start, flow.with(jumps: flow.jumps + [to])]
+    end)
   end
 
   def self.report(stacks, by_start)

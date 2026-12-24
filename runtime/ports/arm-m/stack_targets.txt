@@ -60,3 +60,20 @@ first_life: restart
 # function.  A driver that joins a firmware is named on this line, or the bound
 # refuses the address it takes.
 call_device:
+# The RP2040's console: TinyUSB calls a class driver through a table of two,
+# the port's (console.c), which it asks first and which opens every
+# interface, and its own for the console; the completion of a control
+# transfer; and the function that masks its interrupt around its event queue.
+# Its initialization also takes the addresses of three functions nothing
+# calls: the port's table of drivers, to test that there is one, the interrupt
+# handler it would install, and its console driver's end.
+dcd_event_handler: nothing_to_init nothing_to_reset class_open class_request cdcd_init cdcd_reset cdcd_open cdcd_control_xfer_cb cdcd_xfer_cb tud_vendor_control_xfer_cb usbd_int_set
+tud_rhport_init: nothing_to_init cdcd_init usbd_int_set usbd_app_driver_get_cb dcd_rp2040_irq cdcd_deinit
+tud_task_ext: nothing_to_init nothing_to_reset class_open class_request cdcd_init cdcd_reset cdcd_open cdcd_control_xfer_cb cdcd_xfer_cb tud_vendor_control_xfer_cb usbd_int_set
+configuration_reset: nothing_to_reset cdcd_reset
+process_set_config: class_open cdcd_open
+usbd_control_xfer_cb: class_request cdcd_control_xfer_cb tud_vendor_control_xfer_cb
+
+# The boot ROM's reboot into BOOTSEL, called by the reset path at the top of an
+# empty stack; it never returns, and its code is not the image's.
+enter_bootsel: boot_rom

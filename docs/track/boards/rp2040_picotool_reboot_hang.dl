@@ -1,0 +1,9 @@
+item(id: :rp2040_picotool_reboot_hang, title: "picotool's reboot of the KB2040 hung once", severity: :low) {
+  body(text: """
+    Once in this board's runs of the engine's firmware, `picotool reboot -f -u` did not return and
+    was ended at its 60 s deadline; the board was in BOOTSEL when it was next looked at. The
+    firmware had failed a test and was feeding the watchdog in its last loop. The runner's deadline
+    for each step covers it: a command that times out is a failed operation, and the board's state
+    is what the runner then counts. Look for a cause when it comes again.
+    """).
+}

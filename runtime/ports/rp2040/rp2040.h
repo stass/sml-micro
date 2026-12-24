@@ -24,6 +24,7 @@
 #include <stdint.h>
 
 #include "smlm_run.h"
+#include "smlmicro.h"
 
 /*
  * The run deadline in microseconds of the timer, which counts from zero at
@@ -84,6 +85,13 @@ void	smlm_rp2040_pendsv(void);
  */
 void	smlm_rp2040_usb(void);
 
+/*
+ * The handlers of the timer's alarms that a firmware may have: the engine's
+ * (clock.c) and a test device's; a stray interrupt in one that has none.
+ */
+void	smlm_rp2040_alarm_irq(void);
+void	smlm_rp2040_device_irq(void);
+
 /* The timer's microseconds since reset, read race-free from its raw halves. */
 uint64_t	smlm_rp2040_now_us(void);
 
@@ -92,6 +100,46 @@ void	smlm_rp2040_feed(void);
 
 /* Records a progress mark in the witness, with the timer's reading. */
 void	smlm_rp2040_progress(uint32_t mark);
+
+/*
+ * The engine on the board (clock.c).  Its clock is the timer's count and its
+ * alarm the timer's first; its one arena is all the SRAM the firmware's
+ * stack, code and data leave.  init makes an engine of this configuration on
+ * a quiet machine and refuses with SMLM_ERR_PORT when an alarm or a line
+ * other than the console's is on, or an engine has not been given up;
+ * init_scripted does so in the caller's arenas and on its port, with the board's alarm off.
+ * quiesce turns every alarm and every line but the console's off and gives
+ * the engine up; quiet tells whether the machine is so.  post is for
+ * handlers and the thread, and false with no engine or a full queue.  alarm
+ * is the engine's: at has the alarm request the stop at that time, at once
+ * for one that has passed.
+ */
+#define SMLM_RP2040_TICK_HZ	1000000u
+smlm_err	smlm_rp2040_init(smlm_engine_t **out, const smlm_config_t *cfg);
+smlm_err	smlm_rp2040_init_scripted(smlm_engine_t **out,
+	    const smlm_arena_t arenas[], size_t count, const smlm_config_t *cfg,
+	    const smlm_port_t *port);
+void	smlm_rp2040_quiesce(void);
+bool	smlm_rp2040_quiet(void);
+smlm_arena_t	smlm_rp2040_arena(void);
+bool	smlm_rp2040_post(uint32_t queue, const smlm_event_t *event);
+void	smlm_rp2040_alarm(uint64_t at);
+
+/*
+ * For a test of the shared words' exchange alone, whose build calls it between
+ * the exchange's load and its store.
+ */
+void	smlm_rp2040_in_exchange(void);
+
+/*
+ * The host loop's doorbell and idle (idle.c).  The loop clears the doorbell
+ * before each run of the engine; whoever gives it work rings.  The idle feeds
+ * the watchdog and returns at wake, at any interrupt, at once when the
+ * doorbell is rung, and in any case in time for the next feed.
+ */
+void	smlm_rp2040_doorbell_ring(void);
+void	smlm_rp2040_doorbell_clear(void);
+void	smlm_rp2040_idle_until(uint64_t wake);
 
 /*
  * The console (console.c), called from thread mode alone.  init brings the
@@ -114,12 +162,13 @@ bool	smlm_rp2040_console_read(
  * each time the host opens the console, until the runner's start line has
  * arrived, and opens the result block; a line that is no start line is
  * refused and the firmware does no work: it waits, answering picotool, until
- * the run deadline.  out writes one line of the block, and end the block's last
- * line, with its checksum.  A line the run format cannot carry is a fault of
+ * the run deadline.  out writes one line of the block, trace one record of a
+ * trace as such a line, and end the block's last line, with its checksum.  A line the run format cannot carry is a fault of
  * the firmware: the board is reset into BOOTSEL and the run has no result.
  */
 void	smlm_rp2040_run_begin(uint32_t build);
 void	smlm_rp2040_run_out(const char *message);
+void	smlm_rp2040_run_trace(const uint8_t *record, size_t count);
 void	smlm_rp2040_run_end(smlm_run_result_t result, uint32_t status);
 
 #endif

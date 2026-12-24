@@ -4102,11 +4102,33 @@ Run from repo root.
   `clocks.c` + `pll.c` compiled from the fetched tree. Seed startups =
   port-library variants `smlm_rp2040_<seed>` (`SMLM_RP2040_SEED_<SEED>`:
   `early_hang`, `guard_off`, `boot_call`). Link check `firmware_check.rb`
-  per ELF (`no_flash_routine`, `stack_bound`, `boot_calls`; `--report`
-  prints every frame); refused firmware + expected finding listed in
-  CMakeLists.txt (`smlm_rp2040_link_seeds`); `rp2040_overrun`,
+  per ELF (`no_flash_routine`, `boot_calls`) + the shared stack bound
+  (`smlm_rp2040_bound`, over arm-m/stack_bound.cmake; `<firmware>.stack`;
+  w/ a second argument = a test that wants that refusal); refused firmware
+  + expected finding listed in CMakeLists.txt; `rp2040_overrun`,
   `rp2040_overrun_above`, `rp2040_flash_probe` are refused yet run on the
-  board.
+  board. Armv6-M in the bound: 36-byte exception frame, `add pc, rN` = a
+  switch, `bl` into its own function = a long jump, thunks followed by the
+  address they pop.
+* RP2040 engine (`runtime/ports/rp2040/`): `clock.c` (raw 64-bit timer; the
+  engine's alarm; `init`/`init_scripted`/`quiesce`/`quiet`/`post`),
+  `idle.c` (doorbell, idle; feeds the watchdog, sleeps <= 1 s), `timer.h`
+  (alarm 0 engine, 1 wake, 2 test device; arm/off/reached = the one way to
+  an alarm: arming pends the IRQ itself for a passed time, the handler
+  compares the whole count), `shared_words.c` (`__atomic_{load,store,
+  exchange}_4`; a test needing another atomic: write it as load + store).
+  Library `smlm_rp2040_engine`, seeds `passed_unseen`, `lap_unseen`,
+  `sleep_unbounded` (ends in BOOTSEL w/o a result), `exchange_unmasked`. Link: images +
+  schedules (`.images`, app_images.c) and the code of admission.c,
+  container.c, loader.c, verifier.c stay in flash; arena = SRAM left after
+  `.bss`, floor `SMLM_ARENA_BYTES` (128 KiB; scripted 32: the mode holds 64
+  KB of records). Trap: the boot ROM leaves IRQs 6, 15, 16 pending, so
+  "quiet" reads enabled lines + the alarms', never all of ISPR. Firmware:
+  `rp2040_{loop,post,app}` (arm-m tests over `port_test_rp2040.c`),
+  `rp2040_clock` (+ a 20 s idle), `rp2040_script_*`, seeds
+  `rp2040_seed_*`, `rp2040_app_seed_*`. The watchdog is fed by the idle, by
+  console writes and `smlm_rp2040_feed()`, not by `smlm_run`: a run of > 8 s
+  in one grant resets.
 * RP2040 USB console (`runtime/ports/rp2040/console.c`; frame of a run
   `run.c`; firmware `rp2040_console` from `test_console.c`): TinyUSB from
   `make fetch` (`SMLM_TINYUSB`), config `sdk/tusb_config.h`; all interfaces
@@ -4118,9 +4140,7 @@ Run from repo root.
   work runs in the USB handler; thread mode enters TinyUSB only w/ that IRQ
   masked (`irq_set_enabled`), so add calls only in `console.c`. BOOTSEL
   request = forced watchdog reset (the mark rule does the rest). Calls
-  through a pointer: `indirect_calls.txt` (callers + every target) or
-  `firmware_check` refuses them; a new callback -> add it there by hand,
-  nothing finds a missing target. Linker script takes no orphan section. On
+  through a pointer: `arm-m/stack_targets.txt`. Linker script takes no orphan section. On
   the host: `ioreg -r -c IOUSBHostDevice -n "SMLMicro test firmware" -l`
   -> `IOCalloutDevice`; ready line comes when the console is opened; leave
   w/ `picotool reboot -f -u`.

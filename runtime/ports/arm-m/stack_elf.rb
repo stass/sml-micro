@@ -91,14 +91,17 @@ module StackBound
     end
 
     # The word a relocation resolved, as the linked image holds it.
-    def resolved_word(relocation)
-      section = @sections.find do |s|
-        loaded?(s) && s.type != NOBITS && relocation.place >= s.addr &&
-          relocation.place + 4 <= s.addr + s.size
-      end
-      raise Error, "relocation at 0x#{relocation.place.to_s(16)} lies in no loaded contents" if section.nil?
+    def resolved_word(relocation) = word_at(relocation.place)
 
-      slice(section.offset + relocation.place - section.addr, 4).unpack1("V")
+    # The word of the loaded image at an address.
+    def word_at(address)
+      section = @sections.find do |s|
+        loaded?(s) && s.type != NOBITS && address >= s.addr &&
+          address + 4 <= s.addr + s.size
+      end
+      raise Error, "the word at 0x#{address.to_s(16)} lies in no loaded contents" if section.nil?
+
+      slice(section.offset + address - section.addr, 4).unpack1("V")
     end
 
     # The frame of each function start, from .stack_sizes: an address word

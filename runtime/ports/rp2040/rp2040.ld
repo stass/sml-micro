@@ -8,11 +8,14 @@
  * The RP2040 firmware's memory.  The image is stored in flash: the stage 2
  * in its first 256 bytes, then the vector table, where the stage 2 points
  * VTOR, then the startup code that runs from flash (startup.c, phases 1 and
- * 2), then a copy of everything else, which phase 2 copies to SRAM.
+ * 2), then the images and schedules and the runtime's code that loads an
+ * image, used where they are through the flash's cache, then a copy of
+ * everything else, which phase 2 copies to SRAM.
  *
  * SRAM, from its start: the main stack, growing down toward 0x20000000,
  * below which the MPU makes 16 MB inaccessible; the code, read-only and
- * initialized data copied from flash; the zero-initialized data.  The last
+ * initialized data copied from flash; the zero-initialized data; and the
+ * engine's arena, which takes the rest.  The last
  * two 4 KB banks are not the firmware's: the boot ROM's USB loader keeps
  * its stack at the top of the last one, and the one below holds the
  * witness (rp2040.h), which no start clears.
@@ -22,7 +25,7 @@ ENTRY(smlm_rp2040_reset)
 
 /*
  * The stack's size, SMLM_RP2040_STACK_BYTES, is the link's argument
- * (--defsym); the firmware's link check holds its static bound to it.
+ * (--defsym); the stack bound (arm-m/stack_bound.rb) holds it to the deepest path.
  */
 
 MEMORY {
@@ -45,22 +48,57 @@ SECTIONS {
 		*(.boot .boot.*)
 	} >FLASH
 
+	.images : ALIGN(8) {
+		*(.images)
+		*app_images.c.*(.rodata .rodata.*)
+		. = ALIGN(4);
+	} >FLASH
+
+	/* What the runtime runs once an image, to check and load it. */
+	.load : ALIGN(4) {
+		*admission.c.*(.text .text.*)
+		*container.c.*(.text .text.*)
+		*loader.c.*(.text .text.*)
+		*verifier.c.*(.text .text.*)
+		. = ALIGN(4);
+	} >FLASH
+	.load_rodata : ALIGN(8) {
+		*admission.c.*(.rodata .rodata.*)
+		*container.c.*(.rodata .rodata.*)
+		*loader.c.*(.rodata .rodata.*)
+		*verifier.c.*(.rodata .rodata.*)
+		. = ALIGN(8);
+	} >FLASH
+
 	.stack (NOLOAD) : ALIGN(8) {
+		smlm_rp2040_stack_limit = .;
 		. += SMLM_RP2040_STACK_BYTES;
 		smlm_rp2040_stack_top = .;
+		smlm_rp2040_sram_start = .;
 	} >SRAM
 	ASSERT(ADDR(.stack) == ORIGIN(SRAM),
 	    "the stack must take the lowest addresses of SRAM")
 
-	.sram : ALIGN(4) {
-		smlm_rp2040_sram_start = .;
+	/*
+	 * What phase 2 copies, in one piece: code, then constants, then
+	 * initialized data, each as far from the first in flash as in SRAM.
+	 */
+	.text : ALIGN(8) {
 		*(.text .text.* .time_critical .time_critical.*)
+	} >SRAM AT>FLASH
+	.rodata : AT(LOADADDR(.text) + ADDR(.rodata) - ADDR(.text)) ALIGN(8) {
 		*(.rodata .rodata.*)
+	} >SRAM
+	.data : AT(LOADADDR(.text) + ADDR(.data) - ADDR(.text)) ALIGN(8) {
 		*(.data .data.*)
 		. = ALIGN(4);
 		smlm_rp2040_sram_end = .;
-	} >SRAM AT>FLASH
-	smlm_rp2040_sram_load = LOADADDR(.sram);
+	} >SRAM
+	smlm_rp2040_sram_load = LOADADDR(.text);
+	ASSERT(ADDR(.text) == smlm_rp2040_sram_start,
+	    "the code must start where the stack ends")
+	ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(FLASH) + LENGTH(FLASH),
+	    "the image ends past the flash")
 
 	.bss (NOLOAD) : ALIGN(4) {
 		smlm_rp2040_bss_start = .;
@@ -68,6 +106,16 @@ SECTIONS {
 		. = ALIGN(4);
 		smlm_rp2040_bss_end = .;
 	} >SRAM
+
+	/*
+	 * The engine's arena: what is left of the banks, at least the link's
+	 * argument SMLM_RP2040_ARENA_BYTES.
+	 */
+	smlm_rp2040_arena_start = ALIGN(ADDR(.bss) + SIZEOF(.bss), 8);
+	smlm_rp2040_arena_end = ORIGIN(SRAM) + LENGTH(SRAM);
+	ASSERT(smlm_rp2040_arena_start + SMLM_RP2040_ARENA_BYTES <=
+	    smlm_rp2040_arena_end,
+	    "the stack, code and data leave the arena less than its floor")
 
 	.witness (NOLOAD) : {
 		KEEP(*(.witness))
@@ -93,6 +141,7 @@ SECTIONS {
 	.debug_rnglists 0 : { *(.debug_rnglists) }
 	.debug_str 0 : { *(.debug_str) }
 	.debug_str_offsets 0 : { *(.debug_str_offsets) }
+	.stack_sizes 0 : { *(.stack_sizes) }
 	.symtab 0 : { *(.symtab) }
 	.shstrtab 0 : { *(.shstrtab) }
 	.strtab 0 : { *(.strtab) }

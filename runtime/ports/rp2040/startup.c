@@ -25,8 +25,8 @@
  *    SRAM and its zero-initialized data cleared.
  * 3. From SRAM, the first phase that calls pico-sdk or reads static
  *    storage: the PLLs and clock switches to 125 MHz, the watchdog's tick
- *    moved to 1 us from the crystal, the timer reset, and the MPU's guard
- *    below the stack.
+ *    moved to 1 us from the crystal, the timer reset, the priorities of its
+ *    alarms, and the MPU's guard below the stack.
  *
  * The main stack takes the lowest addresses of SRAM and grows down toward
  * its start; the MPU makes the 16 MB below SRAM inaccessible to every
@@ -45,12 +45,14 @@
 #include "hardware/regs/intctrl.h"
 #include "hardware/resets.h"
 #include "hardware/structs/mpu.h"
+#include "hardware/structs/nvic.h"
 #include "hardware/structs/psm.h"
 #include "hardware/structs/timer.h"
 #include "hardware/structs/watchdog.h"
 #include "hardware/structs/xosc.h"
 
 #include "rp2040.h"
+#include "timer.h"
 
 /*
  * The mark in scratch register 4.  No reboot path writes it: they write
@@ -110,8 +112,10 @@ typedef void (*vector_t)(void);
  * The vector table, at the image's start in flash, where the stage 2 points
  * VTOR: the initial stack pointer, reset, and HardFault for every fault and
  * every exception or interrupt nothing enabled.  PendSV is the firmware's,
- * for tests that run code in a handler, and the USB controller's interrupt
- * the console's (both weak below).
+ * for tests that run code in a handler; the timer's first and third alarms are
+ * the engine's and a test device's, and the USB controller's interrupt the
+ * console's (all weak below).  The second alarm ends the idle's sleep, where
+ * its handler never runs.
  */
 #define FAULT	smlm_rp2040_force_reset
 [[gnu::section(".vectors"), gnu::used]]
@@ -121,14 +125,17 @@ static const vector_t smlm_rp2040_vectors[16 + 32] = {
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,		/* 2 to 7 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,		/* 8 to 13 */
 	smlm_rp2040_pendsv, FAULT,				/* 14, 15 */
-	FAULT, FAULT, FAULT, FAULT, FAULT, smlm_rp2040_usb,	/* IRQ 0 to 5 */
+	smlm_rp2040_alarm_irq, FAULT, smlm_rp2040_device_irq,	/* IRQ 0 to 2 */
+	FAULT, FAULT, smlm_rp2040_usb,				/* 3 to 5 */
 	FAULT, FAULT,						/* 6, 7 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 8 to 15 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 16 to 23 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 24 to 31 */
 };
 #undef FAULT
-static_assert(USBCTRL_IRQ == 5, "the USB controller's place in the table");
+static_assert(TIMER_IRQ_0 + SMLM_RP2040_ALARM_ENGINE == 0 &&
+    TIMER_IRQ_0 + SMLM_RP2040_ALARM_DEVICE == 2 && USBCTRL_IRQ == 5,
+    "the handlers' places in the table");
 
 /*
  * Phase 1's call into the boot ROM's reboot into BOOTSEL: both of its
@@ -253,12 +260,27 @@ smlm_rp2040_usb(void)
 	smlm_rp2040_force_reset();
 }
 
+/* The engine's alarm in a firmware with no engine. */
+[[gnu::weak]] void
+smlm_rp2040_alarm_irq(void)
+{
+	smlm_rp2040_force_reset();
+}
+
+/* The third alarm in a firmware with no test device. */
+[[gnu::weak]] void
+smlm_rp2040_device_irq(void)
+{
+	smlm_rp2040_force_reset();
+}
+
 /*
  * The clocks of pico-sdk's default: clk_ref from the 12 MHz crystal, the
  * system PLL at 1500 MHz divided by six and two for clk_sys at 125 MHz,
  * the USB PLL at 48 MHz for clk_usb and clk_adc, clk_rtc divided down from
  * it, and clk_peri from clk_sys.  The glitchless clocks go back to their
- * reset sources first, since the PLLs they may run from are reset next.
+ * reset sources first, since the PLLs they may run from are reset next.  Every
+ * clock goes on while the cores sleep: the timer and the watchdog end a sleep.
  */
 static void
 start_clocks(void)
@@ -290,6 +312,8 @@ start_clocks(void)
 	    USB_CLK_HZ / RTC_HZ);
 	clock_configure_undivided(clk_peri, 0,
 	    CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLK_SYS, SYS_CLK_HZ);
+	clocks_hw->sleep_en0 = CLOCKS_SLEEP_EN0_BITS;
+	clocks_hw->sleep_en1 = CLOCKS_SLEEP_EN1_BITS;
 }
 
 /*
@@ -347,6 +371,7 @@ phase_three(uint32_t reason)
 	watchdog_hw->load = WATCHDOG_LONGEST;
 	reset_block(RESETS_RESET_TIMER_BITS);
 	unreset_block_wait(RESETS_RESET_TIMER_BITS);
+	nvic_hw->ipr[TIMER_IRQ_0 / 4u] = SMLM_RP2040_ALARM_PRIORITIES;
 	start_guard();
 	witness_start(reason, early_left);
 

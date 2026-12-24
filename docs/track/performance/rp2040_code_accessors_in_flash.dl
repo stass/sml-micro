@@ -1,0 +1,12 @@
+item(id: :rp2040_code_accessors_in_flash, title: "On the RP2040 the accessors of admitted code run from flash", severity: :medium) {
+  idea(name: :accessors_apart, claim: "Splitting the accessors of admitted code (smlm_code_function_at, smlm_code_root_bits, smlm_code_shape_bitmap, smlm_code_constants, smlm_code_element_words, smlm_code_creation_words and the rest) from runtime/src/admission.c into a file of their own, so that rp2040.ld copies them to SRAM and leaves the checks in flash, shortens the collector's steps, receives and object steps on the KB2040; the board's cycles before and after settle it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    rp2040.ld places admission.c, container.c, loader.c and verifier.c in flash by file, since the
+    runtime's archive has no section for each function to choose by. The collector, a message's
+    receive and some object and constant steps call accessors in admission.c, each through the
+    linker's thunk, so their time depends on the XIP cache. Settle it before the board's figures
+    are taken: all of admission.c in SRAM leaves the arena about 2 KB short of its 128 KiB floor
+    in the firmware of the compiled programs.
+    """).
+}

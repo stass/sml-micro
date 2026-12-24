@@ -2,9 +2,9 @@
 #
 # The RP2040's build: the runtime archive as toolchain.cmake builds it for
 # the Cortex-M0+, with the link check on it and the refusal of the shared
-# words' assertion; the stage 2 the boot ROM runs from flash; and the one
-# firmware, which qualifies the floating-point helpers the archive links, on
-# QEMU.  Configured by the top-level Makefile's check-rp2040 with
+# words' assertion; the stage 2 the boot ROM runs from flash; the firmware
+# that qualifies the floating-point helpers the archive links, on QEMU; and
+# the board's firmware, each checked by its stack bound and its link check.  Configured by the top-level Makefile's check-rp2040 with
 # toolchain.cmake, SMLM_PORT=rp2040 and the pico-sdk that make fetch
 # verified.
 
@@ -167,7 +167,7 @@ foreach(variant IN LISTS smlm_rp2040_variants)
 	target_include_directories(smlm_rp2040_${variant} SYSTEM PUBLIC
 	    ${smlm_rp2040_includes})
 	target_include_directories(smlm_rp2040_${variant} PUBLIC
-	    ${CMAKE_CURRENT_SOURCE_DIR})
+	    ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/include)
 	if(NOT variant STREQUAL "plain")
 		string(TOUPPER ${variant} seed)
 		target_compile_definitions(smlm_rp2040_${variant} PRIVATE
@@ -202,13 +202,35 @@ target_link_libraries(smlm_rp2040_console PUBLIC smlm_rp2040_plain)
 target_link_options(smlm_rp2040_console INTERFACE
     -Wl,--wrap=dcd_event_handler)
 
+# The engine on the board: the runtime with the port's clock, alarm, idle
+# and shared words, over the console.  The seeds: a passed time that is
+# armed with no test of the clock after, a match taken for the time itself,
+# whatever its lap, and a sleep that nothing bounds before the next feed.  The
+# last two have a test device interrupt inside the stop's exchange,
+# and the second of them has the exchange leave interrupts on.
+foreach(variant IN ITEMS engine passed_unseen lap_unseen sleep_unbounded
+    exchange_probed exchange_unmasked)
+	add_library(smlm_rp2040_${variant} STATIC clock.c idle.c shared_words.c)
+	target_compile_options(smlm_rp2040_${variant} PRIVATE
+	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
+	target_link_libraries(smlm_rp2040_${variant} PUBLIC
+	    smlm_rp2040_console smlmicro)
+	if(NOT variant STREQUAL "engine")
+		string(TOUPPER ${variant} seed)
+		target_compile_definitions(smlm_rp2040_${variant} PRIVATE
+		    SMLM_RP2040_SEED_${seed})
+	endif()
+endforeach()
+
 # A firmware: source over a port library, with the stage 2 at its start,
 # linked with nothing implicit (the builtins give the run-time ABI helpers,
 # the C library the memory functions alone), and any further arguments its
 # definitions.  Its build identifier is the first word of the SHA-256 of its
 # name, as the other boards' firmware's, written beside the ELF as ELF.build
 # for the runner.  Its stack is 4 KB unless its SMLM_STACK_BYTES property
-# says otherwise.  Its link check runs as a test.
+# says otherwise.  Its link leaves the engine's arena at least 128 KiB, or
+# what its SMLM_ARENA_BYTES property says.  Its link check runs as a test;
+# its stack bound is smlm_rp2040_bound's.
 function(smlm_rp2040_link name source port deadline_us)
 	string(SHA256 build ${name})
 	string(SUBSTRING ${build} 0 8 build)
@@ -225,14 +247,32 @@ function(smlm_rp2040_link name source port deadline_us)
 	    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld -Wl,--gc-sections
 	    -Wl,--orphan-handling=error
 	    -Wl,-Map,$<TARGET_FILE:${name}>.map
-	    -Wl,--defsym=SMLM_RP2040_STACK_BYTES=$<IF:$<BOOL:$<TARGET_PROPERTY:${name},SMLM_STACK_BYTES>>,$<TARGET_PROPERTY:${name},SMLM_STACK_BYTES>,4096>)
+	    -Wl,--defsym=SMLM_RP2040_STACK_BYTES=$<IF:$<BOOL:$<TARGET_PROPERTY:${name},SMLM_STACK_BYTES>>,$<TARGET_PROPERTY:${name},SMLM_STACK_BYTES>,4096>
+	    -Wl,--defsym=SMLM_RP2040_ARENA_BYTES=$<IF:$<BOOL:$<TARGET_PROPERTY:${name},SMLM_ARENA_BYTES>>,$<TARGET_PROPERTY:${name},SMLM_ARENA_BYTES>,131072>)
 	set_target_properties(${name} PROPERTIES SUFFIX .elf
 	    LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld)
 	file(GENERATE OUTPUT $<TARGET_FILE:${name}>.build CONTENT "${build}\n")
 	add_test(NAME firmware_check_${name} COMMAND ${SMLM_RUBY}
-	    ${CMAKE_CURRENT_SOURCE_DIR}/firmware_check.rb --report
-	    --indirect ${CMAKE_CURRENT_SOURCE_DIR}/indirect_calls.txt
+	    ${CMAKE_CURRENT_SOURCE_DIR}/firmware_check.rb
 	    ${SMLM_LLVM_OBJDUMP} ${SMLM_LLVM_NM} $<TARGET_FILE:${name}>)
+endfunction()
+
+# The stack bound of a firmware (arm-m/stack_bound.rb), a build step.  With
+# a finding, the bound must refuse the firmware for it: a test builds the
+# bound and wants its text.
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/stack_bound.cmake)
+function(smlm_rp2040_bound name)
+	set(bound MCPU cortex-m0plus VECTORS smlm_rp2040_vectors
+	    STACK smlm_rp2040_stack_limit,smlm_rp2040_stack_top)
+	if(ARGC EQUAL 1)
+		smlm_stack_bound(${name} ${bound})
+		return()
+	endif()
+	smlm_stack_bound(${name} ${bound} SEED)
+	add_test(NAME ${name}_stack COMMAND ${CMAKE_COMMAND}
+	    --build ${CMAKE_BINARY_DIR} --target ${name}_stack)
+	set_tests_properties(${name}_stack PROPERTIES
+	    PASS_REGULAR_EXPRESSION "stack bound: ${ARGV1}")
 endfunction()
 
 # test_seeds.c built for one case.  The run deadline is three seconds, so a
@@ -244,16 +284,97 @@ endfunction()
 
 foreach(case IN ITEMS healthy hang handler_hang fault guard below_sram clocks)
 	smlm_rp2040_firmware(rp2040_${case} ${case} plain)
+	smlm_rp2040_bound(rp2040_${case})
 endforeach()
 smlm_rp2040_firmware(rp2040_fault_aligned fault plain SMLM_RP2040_ALIGNED)
 smlm_rp2040_firmware(rp2040_early_hang healthy early_hang)
 smlm_rp2040_firmware(rp2040_seed_guard_off guard guard_off)
+foreach(name IN ITEMS fault_aligned early_hang seed_guard_off)
+	smlm_rp2040_bound(rp2040_${name})
+endforeach()
 
 # The console's firmware: its deadline leaves the runner half a minute from
 # the load to the end line.
 smlm_rp2040_link(rp2040_console test_console.c console 30000000)
+smlm_rp2040_bound(rp2040_console)
 
-# Firmware the link check refuses, each with the finding its test expects.
+# A firmware of a test to the contract of the ports' shared tests
+# (arm-m/port_test.h), over port_test_rp2040.c.  Its deadline leaves the
+# long idle and the runner their time.
+function(smlm_rp2040_port_test name test port)
+	smlm_rp2040_link(rp2040_${name} port_test_rp2040.c ${port} 60000000
+	    ${ARGN})
+	target_sources(rp2040_${name} PRIVATE ${test}
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c)
+	target_include_directories(rp2040_${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(rp2040_${name} PRIVATE smlm_tables)
+	smlm_rp2040_bound(rp2040_${name})
+endfunction()
+foreach(test IN ITEMS loop post)
+	smlm_rp2040_port_test(${test}
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/test_${test}.c engine)
+endforeach()
+# The port's time and its long idle, with their seeds, for the board.
+smlm_rp2040_port_test(clock test_clock.c engine)
+smlm_rp2040_port_test(exchange test_clock.c exchange_probed
+    SMLM_RP2040_EXCHANGE)
+smlm_rp2040_port_test(seed_exchange_unmasked test_clock.c exchange_unmasked
+    SMLM_RP2040_EXCHANGE)
+foreach(seed IN ITEMS passed_unseen lap_unseen sleep_unbounded)
+	smlm_rp2040_port_test(seed_${seed} test_clock.c ${seed})
+endforeach()
+
+# The compiled programs of the ports' shared app test, when a build is given
+# them, as the Makefile's check-rp2040 does, with the test's seeds.
+set(SMLM_APP_IMAGES "" CACHE FILEPATH
+    "The app test's programs, app_images.c as app_images.rb wrote it")
+if(SMLM_APP_IMAGES)
+	set(app ${PROJECT_SOURCE_DIR}/ports/arm-m/test_app.c ${SMLM_APP_IMAGES})
+	smlm_rp2040_port_test(app "${app}" engine)
+	foreach(seed IN ITEMS wrong_word no_start room_enough)
+		string(TOUPPER ${seed} definition)
+		smlm_rp2040_port_test(app_seed_${seed} "${app}" engine
+		    SMLM_APP_SEED_${definition})
+	endforeach()
+endif()
+
+# The scripted mode (ports/scripted): a firmware for each schedule and one of
+# the changed schedule, whose traces are compared with smlm's.  The mode keeps
+# 64 KB of its own for a schedule's records, which the arena gives up.
+include(${PROJECT_SOURCE_DIR}/ports/scripted/schedules.cmake)
+add_library(smlm_rp2040_scripted STATIC ${smlm_scripted}/scripted.c)
+target_compile_options(smlm_rp2040_scripted PRIVATE ${SMLM_FREESTANDING}
+    -ffunction-sections -fdata-sections)
+target_include_directories(smlm_rp2040_scripted PRIVATE
+    ${PROJECT_SOURCE_DIR}/src PUBLIC ${smlm_scripted})
+target_link_libraries(smlm_rp2040_scripted PUBLIC smlm_rp2040_engine
+    smlm_trace_readers PRIVATE smlm_tables)
+function(smlm_rp2040_script name schedule)
+	smlm_rp2040_link(rp2040_script_${name} test_script.c scripted 30000000
+	    SMLM_RP2040_SCHEDULE="${schedule}")
+	set_target_properties(rp2040_script_${name} PROPERTIES
+	    SMLM_ARENA_BYTES 32768)
+	smlm_rp2040_bound(rp2040_script_${name})
+endfunction()
+foreach(name IN LISTS smlm_schedules)
+	smlm_rp2040_script(${name} ${smlm_scripted}/schedules/${name}.sched)
+endforeach()
+smlm_rp2040_script(seed_changed ${smlm_changed_schedule})
+
+# The arena's floor: a firmware whose stack leaves the arena less is refused
+# by its link, which its test runs.
+smlm_rp2040_link(rp2040_seed_small_arena test_console.c console 30000000)
+set_target_properties(rp2040_seed_small_arena PROPERTIES
+    SMLM_STACK_BYTES 140000 EXCLUDE_FROM_ALL ON)
+set_tests_properties(firmware_check_rp2040_seed_small_arena PROPERTIES
+    DISABLED ON)
+add_test(NAME rp2040_seed_small_arena COMMAND ${CMAKE_COMMAND}
+    --build ${CMAKE_BINARY_DIR} --target rp2040_seed_small_arena)
+set_tests_properties(rp2040_seed_small_arena PROPERTIES
+    PASS_REGULAR_EXPRESSION "leave the arena less than its floor")
+
+# Firmware the stack bound or the link check refuses, each with the finding its test expects.
 # The overrun firmware, its seed on a stack above check words and the flash
 # probe also run on the board; the others are seeds of the check alone.
 function(smlm_rp2040_refused name finding)
@@ -262,18 +383,20 @@ function(smlm_rp2040_refused name finding)
 endfunction()
 
 smlm_rp2040_firmware(rp2040_overrun overrun plain)
-smlm_rp2040_refused(rp2040_overrun "stack_bound: recursion")
+smlm_rp2040_bound(rp2040_overrun "recursion")
 smlm_rp2040_firmware(rp2040_overrun_above overrun_above plain)
-smlm_rp2040_refused(rp2040_overrun_above
-    "stack_bound: call_on_stack: a write to sp")
+smlm_rp2040_bound(rp2040_overrun_above "unknown_stack_write: call_on_stack")
 # Its calls into the boot ROM's flash routines are what refuse it.
 smlm_rp2040_firmware(rp2040_flash_probe flash_probe plain)
+smlm_rp2040_bound(rp2040_flash_probe "undeclared_indirect: flash_probe")
 smlm_rp2040_refused(rp2040_flash_probe
-    "stack_bound: flash_probe: an indirect call")
+    "no_flash_routine: the firmware links flash_probe")
+# Enough for the handlers, and for reset's path only when the linker's thunk
+# into the third phase is not followed: its size lies between the two bounds,
+# 220 and 300 bytes.
 smlm_rp2040_firmware(rp2040_seed_small_stack healthy plain)
-set_target_properties(rp2040_seed_small_stack PROPERTIES SMLM_STACK_BYTES 64)
-smlm_rp2040_refused(rp2040_seed_small_stack
-    "stack_bound: the deepest path takes")
+set_target_properties(rp2040_seed_small_stack PROPERTIES SMLM_STACK_BYTES 256)
+smlm_rp2040_bound(rp2040_seed_small_stack "stack_below_bound: the main stack")
 smlm_rp2040_firmware(rp2040_seed_flash_routine healthy plain)
 target_sources(rp2040_seed_flash_routine PRIVATE seed_flash_routine.c)
 smlm_rp2040_refused(rp2040_seed_flash_routine

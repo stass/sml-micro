@@ -1,0 +1,9 @@
+item(id: :rp2040_memory_by_words, title: "The RP2040 copies memory byte by byte", severity: :low) {
+  idea(name: :aligned_word_copy, claim: "memcpy, memmove and memset that go by words when both ends are aligned alike shorten the collector's copies and message copies on the Cortex-M0+; bench/ on the KB2040, before and after, settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    The RP2040's firmware links the size-built C library of its multilib, whose memory functions
+    are byte loops. arm-m/memory.c copies by words through unaligned accesses, which this core
+    lacks: compiled for it, each word is assembled from bytes, so linking it gains nothing.
+    """).
+}
