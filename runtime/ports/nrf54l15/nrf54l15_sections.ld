@@ -43,7 +43,7 @@ SMLM_NRF54L15_STACK_BYTES = 3K;
 SMLM_NRF54L15_FAULT_STACK_BYTES = 1K;
 
 /* The most RAM that the interpreter's loop and its table may take. */
-SMLM_NRF54L15_LOOP_BYTES = 10K;
+SMLM_NRF54L15_LOOP_BYTES = 10752;
 
 /* A firmware without a device of its own takes its interrupt as a fault. */
 PROVIDE(smlm_nrf54l15_device_irq = smlm_hard_fault);
