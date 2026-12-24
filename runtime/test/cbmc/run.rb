@@ -9,8 +9,10 @@
 #
 # CBMC is cbmc in PATH or $CBMC.  A release older than MIN_VERSION is
 # refused.  The checks run at once, each one CBMC process with its output
-# in DIR/<name>.log; a run past its deadline is killed and fails, and an
-# interrupted runner kills every run it started.  Exits 1 when any check
+# in DIR/<name>.log.  A run's limit is in seconds of processor time, so a
+# loaded host fails no check; one that STALLED times as long on the clock has
+# not ended is killed.  Either fails, and an interrupted runner kills every run
+# it started.  Exits 1 when any check
 # failed, 2 when none could run.
 require "fileutils"
 
@@ -35,19 +37,21 @@ module CbmcChecks
   # unwind fail the check instead of cutting it short.
   FLAGS = %w[--c23 --unsigned-overflow-check --unwinding-assertions].freeze
 
-  # A harness, its loop bound, and its deadline in seconds; a seeded fault
+  # A harness, its loop bound, and its limit in seconds; a seeded fault
   # adds the -D that plants it and the property CBMC must find broken, as
   # CBMC names it in its FAILURE line.
-  Check = Data.define(:name, :source, :unwind, :deadline, :seed, :breaks)
+  Check = Data.define(:name, :source, :unwind, :limit, :seed, :breaks)
+  # Limits of a run that has not ended on the clock.
+  STALLED = 6
 
   def self.harness(name)
-    Check.new(name: name, source: "#{name}.c", unwind: 4, deadline: 600,
+    Check.new(name: name, source: "#{name}.c", unwind: 4, limit: 600,
               seed: nil, breaks: nil)
   end
 
   def self.seed(harness, name, macro, breaks)
     Check.new(name: "#{harness}.#{name}", source: "#{harness}.c", unwind: 4,
-              deadline: 600, seed: macro, breaks: breaks)
+              limit: 600, seed: macro, breaks: breaks)
   end
 
   CHECKS = [
@@ -106,11 +110,11 @@ module CbmcChecks
             "-I", INCLUDE, File.join(HERE, check.source)]
     argv += ["-D", check.seed] if check.seed
     pid = Process.spawn(*argv, in: File::NULL, out: log, err: [:child, :out],
-                               pgroup: true)
+                               pgroup: true, rlimit_cpu: check.limit)
     Run.new(check, pid, log, now, nil, nil)
   end
 
-  # Waits for every run, killing one at its deadline (status nil).
+  # Waits for every run, killing one that has stalled (status nil).
   def wait_all(runs)
     pending = runs.dup
     until pending.empty?
@@ -119,7 +123,7 @@ module CbmcChecks
         if status
           run.status = status.exitstatus
           run.signal = status.termsig
-        elsif now - run.started > run.check.deadline
+        elsif now - run.started > run.check.limit * STALLED
           kill(run)
         else
           next false
@@ -142,8 +146,11 @@ module CbmcChecks
   # the property the seed breaks.
   def verdict(run)
     check = run.check
+    if run.signal == Signal.list["XCPU"]
+      return "past its limit of #{check.limit} s of processor time"
+    end
     return "ended by signal #{run.signal}" if run.signal
-    return "killed at its #{check.deadline} s deadline" if run.status.nil?
+    return "not ended after #{check.limit * STALLED} s" if run.status.nil?
 
     text = File.read(run.log)
     if check.seed.nil?
