@@ -319,7 +319,7 @@ vector(decoder_t *d, uint32_t entry, uint32_t next)
 		return (false);
 	*d->to++ = elements.reference;
 	d->at = next;
-	if (count == 0 || elements.slots == 0)
+	if (count == 0)
 		return (true);
 	bytes = smlm_verbatim_bytes(d->table, entry + 2, elements.slots,
 	    elements.width);

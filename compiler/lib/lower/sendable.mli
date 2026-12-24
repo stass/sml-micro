@@ -36,5 +36,10 @@ val check :
 
 (** [describe error] is the refusal as one line, without its span: the type,
     the reason with its bound, the place inside the type or the constructors
-    that reach the figure, and what to send instead of a [bits] value. *)
+    that reach the figure, and what to send instead, where one answer serves
+    every program. *)
 val describe : error -> string
+
+(** [place_text place] is [", at "] and the steps of [place], or nothing for
+    the type itself. *)
+val place_text : step list -> string

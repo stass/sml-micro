@@ -79,6 +79,9 @@ let parts =
     holds "datatypes that hold each other" ~declarations:mutual "u8 * even"
       (Recursive "even")
       [ Component 2; Payload "Even"; Payload "Odd"; Component 2 ];
+    holds "a unit vector" "u8 * unit vector" Empty_element [ Component 2 ];
+    holds "a vector of a datatype that says nothing"
+      ~declarations:empty_element "(mark * unit) vector" Empty_element [];
     holds "a vector of byte strings" "bytes vector" Object_in_vector
       [ Element ];
     holds "a vector of texts" "string option vector" Object_in_vector
@@ -121,8 +124,6 @@ let accepts =
     accepted "characters, packed in a vector" "char * char vector"
       [ 2; 1; 17; 5; 509 ];
     accepted "a bool and an order" "bool * order" [ 2; 0; 0; 2; 2 ];
-    accepted "a vector of elements without a slot" ~declarations:empty_element
-      "mark vector" [ 1; 1; 2; 4; 4 ];
     accepted "one datatype inside another use of itself" "u8 option option"
       [ 3; 0; 0; 1; 3 ];
     accepted "a sealed type, as the type it stands for" ~declarations:sealed
@@ -296,6 +297,9 @@ let diagnostics =
       "a value of type u8 * bits cannot be a message: it holds a bits value, \
        at component 2; send its bits as a bytes value, padded to whole bytes, \
        and their number beside it";
+    diagnostic "a vector of nothing says to send its length" "unit vector"
+      "a value of type unit vector cannot be a message: it holds a vector \
+       whose elements hold nothing; send its length as an int";
     Alcotest.test_case "an element past the words of a table" `Quick
       too_wide_element;
     diagnostic "ten slots name the wrap" (wide 10)

@@ -35,7 +35,6 @@ datatype pick_message = PA of u8 | PB of u16 * u8 | PC
 fun pick (_ : pick_message) = ()
 fun blob (_ : bytes) = ()
 fun shorts (_ : u16 vector) = ()
-fun units (_ : unit vector) = ()
 fun opts (_ : u8 option vector) = ()
 
 datatype mixed_message =
@@ -57,7 +56,7 @@ fun label (_ : label_message) = ()
 fun main () =
   let
     val first = (boxes, mode, nested, nine, reply, lexes, one, none)
-    val second = (pair, floats, pick, blob, shorts, units, opts, mixed, wraps)
+    val second = (pair, floats, pick, blob, shorts, opts, mixed, wraps)
     val third = (twice, node, note, label)
   in
     ()

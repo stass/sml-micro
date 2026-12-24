@@ -235,7 +235,7 @@ class MessageEncoding
       count = number(4)
       width = entry.shape.link.width
       @at += count * width
-      unless entry.run.empty? || width.positive?
+      unless width.positive?
         return @memory.shaped(entry.shape, count, words.each_slice(words.length / [count, 1].max).flat_map { slots(entry.run, _1) })
       end
 

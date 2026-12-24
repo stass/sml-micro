@@ -22,6 +22,9 @@ type part =
   | Object_in_vector
       (** an object in a vector's element: a message's objects would grow
           in number with the vector's length *)
+  | Empty_element
+      (** a vector's element that takes no byte in a message, such as [()], so
+          that the vector says nothing but its length *)
   | Too_wide_element of int
       (** a vector's element of this many words, more than
           [Codec.table_slots] *)

@@ -2493,6 +2493,9 @@ let constructors t span tycon args =
         else None ))
     (constructors_of t.settled_registry span tycon)
 
+let constructor_schemes t span tycon =
+  List.map snd (constructors_of t.settled_registry span tycon)
+
 let signature t place span ty ~arguments =
   let maker = Find t and assignment = place_assignment place in
   counted maker assignment span ty;

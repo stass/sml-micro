@@ -152,7 +152,7 @@ class MessageEncoder
     width = entry.shape.link.width
     if width.positive?
       part(width * thing.count) { thing.words.drop(1).pack("V*").byteslice(0, width * thing.count) }
-    elsif !entry.run.empty?
+    else
       thing.count.times.reduce(0) { |i, _| run(entry.run, thing.words, i) }
     end
   end
@@ -266,7 +266,6 @@ class MessageValues
     array = entry.shape.link
     words = if array.width.positive?
               [count, *@random.bytes(((count * array.width) + 3) / 4 * 4).unpack("V*")]
-            elsif entry.run.empty? then [count]
             else Array.new(count) { slots(entry.run) }.flatten
             end
     @memory.shaped(entry.shape, count, words)

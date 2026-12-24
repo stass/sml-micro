@@ -155,17 +155,15 @@ descriptor 16 {a : u32, b : u32, c : u32, d : u32, e : u32, f : u32, g : u32, h 
   u32
   u32
   u32
-descriptor 17 unit vector: 1 slot, 1 object, 2 words, 4 to 4 bytes
-  vector, shape 19
-descriptor 18 u8 option vector: 1 slot, 1 object, 121 words, 4 to 131 bytes
+descriptor 17 u8 option vector: 1 slot, 1 object, 121 words, 4 to 131 bytes
   vector, shape 17
     flat datatype, slots ss, 2 constructors
       0 NONE: in place, 1 slot unused
       1 SOME: in place, 0 slots unused
         u8
-descriptor 19 u16 vector: 1 slot, 1 object, 18 words, 4 to 508 bytes
-  vector, shape 21
+descriptor 18 u16 vector: 1 slot, 1 object, 18 words, 4 to 508 bytes
+  vector, shape 19
     u16
-descriptor 20 w vector: 1 slot, 1 object, 61 words, 4 to 131 bytes
-  vector, shape 23
+descriptor 19 w vector: 1 slot, 1 object, 61 words, 4 to 131 bytes
+  vector, shape 21
     u8

@@ -617,6 +617,16 @@ class TestCodec < Minitest::Test
                                             "child(parent: :rp_missing, ord: 0, node: :rp_m_u32, label: \"\").")
   end
 
+  # A unit vector: the element of a u16 vector left without its entry, and
+  # the vector's object with a count word alone.
+  def test_empty_element_run
+    assert_findings [%i[empty_run shorts_element], %i[figure_differs shorts]],
+                    derived("vectors", ["entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :u16).\n", ""],
+                            ['array_shape(id: :shorts_shape, kind: :vector, width: 2, kinds: "")',
+                             'array_shape(id: :shorts_shape, kind: :vector, width: 0, kinds: "")'],
+                            ['node(id: :sh_u16, kind: :leaf, name: "u16")', 'node(id: :sh_u16, kind: :leaf, name: "unit")'])
+  end
+
   # datatype reply = Data of unit | Missing, all nullary in its
   # representation: Data given an empty run, which a nullable entry would
   # decode as the zero word, null, like Missing.
@@ -948,8 +958,8 @@ def test_vector_shape_differs
                   derived("vectors", ['array_shape(id: :opts_shape, kind: :vector, width: 0, kinds: "ss")', 'array_shape(id: :opts_shape, kind: :vector, width: 0, kinds: "sr")'])
   assert_findings [%i[vector_shape_differs shorts_vector]],
                   derived("vectors", ['array_shape(id: :shorts_shape, kind: :vector, width: 2, kinds: "")', 'array_shape(id: :shorts_shape, kind: :vector, width: 1, kinds: "")'])
-  assert_findings [%i[vector_shape_differs units_vector]],
-                  derived("vectors", ["vector_shape(entry: :units_vector, shape: :units_shape).\n", ""])
+  assert_findings [%i[vector_shape_differs opts_vector]],
+                  derived("vectors", ["vector_shape(entry: :opts_vector, shape: :opts_shape).\n", ""])
 end
 
   # ------------------------------------------------------------ reply addresses
@@ -981,7 +991,7 @@ end
   # stated figures per byte and per object.
   def test_samples_decode
     cases = %w[vectors nested nulls wraps twice texts]
-    assert_equal 47, cases.sum { |name| decode_samples(database(name).check!) }
+    assert_equal 45, cases.sum { |name| decode_samples(database(name).check!) }
   end
 
   # The bytes of a decoded view, read by byte operations: its slots are the

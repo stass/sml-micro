@@ -66,6 +66,7 @@ class SchemaAdmission
 
   # More of what must be refused, each by the rule before it.
   AGAIN = {
+    "a unit vector" => [:empty_run, [Vector[V.(0, ""), []]]],
     "a closure's shape for a box" =>
       [:shape_differs, [boxed(Run[Shape.new(kind: :closure, link: 0, width: 0, letters: "s"), [:u8], 0], :null)]],
     "a box of another constructor's shape" => [:shape_differs, [boxed(:null, Run[C.(2, "s"), [:u8], 0])]],
@@ -106,7 +107,6 @@ class SchemaAdmission
     "as deep as a table may be" => [nested(7, deep(24)), 256],
     "as large as a table may be" => [[flat("s", *[Empty[0]] * 4095)]],
     "a figure of the rarer alternative" => [[flat("srss", Empty[3], inline([:bytes]))]],
-    "a unit vector" => [[Vector[V.(0, ""), []]]],
     "the most constructors of a tag of one byte" => [[flat("s", *[Empty[0]] * 256)]],
     "the fewest of a tag of two" => [[flat("s", *[Empty[0]] * 257)]],
     # Two growths that differ in their most bytes alone.

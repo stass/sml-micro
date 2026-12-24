@@ -1,0 +1,14 @@
+item(id: :sealed_datatype_on_route, title: "A datatype whose constructors an opaque signature shows does not cross a route", severity: :medium) {
+  body(text: """
+    `structure M :> sig datatype t = A | B of u8 end = struct ... end`: clients build and match the
+    values of M.t, so its module vouches for nothing and design 12 ("What crosses a route") has it
+    cross. Crossing (compiler/lib/lower) refuses it (Sealed_datatype), with a diagnostic that says
+    to seal with `:` or to declare the datatype outside. To accept it the check must read each
+    payload as the signature gives it: a payload whose type the signature leaves abstract stays in
+    the app, and a parameter that no payload of the signature mentions is hidden. Typing keeps the
+    representation's constructors alone (Types.constructed_datatype), not the signature's types of
+    them, and through the seal an abstract payload would read as plain data. Settle it before a
+    route compiles, with plan row M8.5g, where a protocol's datatype in a structure is the likely
+    message type. From the review of the check.
+    """).
+}

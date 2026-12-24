@@ -392,7 +392,7 @@ vector(walk_t *w, uint32_t entry, uint32_t next)
 	put_number(w, elements.count, SLOT);
 	w->place.from += SLOT;
 	w->place.at = next;
-	if (elements.count == 0 || elements.slots == 0)
+	if (elements.count == 0)
 		return (SMLM_PACKED);
 	bytes = smlm_verbatim_bytes(w->table, entry + 2, elements.slots,
 	    elements.width);

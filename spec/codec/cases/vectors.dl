@@ -1,7 +1,6 @@
 # Conformance samples: a record's bytes and what a decode makes of them,
 # for one descriptor of each leaf family, a flat datatype, a byte string,
-# vectors packed, of slot elements and of elements with no wire bytes,
-# and a reply address. The app's message limit is 64 bytes; opts is of an
+# vectors packed and of slot elements, and a reply address. The app's message limit is 64 bytes; opts is of an
 # app whose limit is 67.
 #
 #   pair   = u32 * i16                          an i16 extended by its sign
@@ -9,7 +8,6 @@
 #   pick   = A of u8 | B of u16 * u8 | C        flat, three slots
 #   blob   = bytes                              a view: reference, offset and length in bits
 #   shorts = u16 vector                         packed after a count word
-#   units  = unit vector                        a count word alone, whatever the count
 #   opts   = u8 option vector                   two slots an element
 #   back   = replyTo                            three words
 
@@ -131,26 +129,6 @@ child(parent: :sh, ord: 0, node: :sh_u16, label: "").
 sample(id: :shorts_three, descriptor: :shorts, wire: "03000000010002000300", outcome: :decodes).
 decoded(sample: :shorts_three, slots: "@0000000").
 decoded_object(sample: :shorts_three, ord: 0, words: "00000003 00020001 00000003").
-
-# ---------------------------------------------------------------- units
-
-descriptor(id: :units, app: :vectors_app, root: :units_root, slots: 1).
-figures(descriptor: :units, objects: 1, words: 2, smallest: 4, largest: 4).
-entry(id: :units_vector, run: :units_root, ord: 0, type: :vector).
-vector_shape(entry: :units_vector, shape: :units_shape).
-array_shape(id: :units_shape, kind: :vector, width: 0, kinds: "").
-element_run(entry: :units_vector, run: :units_element).
-end_mark(run: :units_element, leaves: :element).
-describes(descriptor: :units, form: :units_form).
-form(id: :units_form, version: 1, root: :un).
-node(id: :un, kind: :vector, name: "").
-node(id: :un_unit, kind: :leaf, name: "unit").
-child(parent: :un, ord: 0, node: :un_unit, label: "").
-
-sample(id: :units_most, descriptor: :units, wire: "ffffff7f", outcome: :decodes).
-decoded(sample: :units_most, slots: "@0000000").
-decoded_object(sample: :units_most, ord: 0, words: "7fffffff").
-sample(id: :units_negative, descriptor: :units, wire: "00000080", outcome: :count_negative).
 
 # ---------------------------------------------------------------- opts
 

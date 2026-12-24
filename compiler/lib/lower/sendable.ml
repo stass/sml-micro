@@ -184,6 +184,7 @@ and vector cx here element =
   if here.in_vector then refuse here Object_in_vector;
   let inside = { (below here Element) with in_vector = true } in
   let element_run = expand cx inside element in
+  if element_run = [] then refuse here Empty_element;
   let elements = leaves cx here element in
   let description = Layout.element (Mono.layout cx.settled) elements in
   (match description with
@@ -276,6 +277,7 @@ let part_text : part -> string = function
         "a vector whose element is an object, so its objects grow in number \
          with its length and a message has at most %d"
         Codec.decoded_objects
+  | Empty_element -> "a vector whose elements hold nothing"
   | Too_wide_element words ->
       Printf.sprintf
         "a vector whose element takes %d words, and an element of a message \
@@ -320,6 +322,7 @@ let instead_text : part -> string = function
   | Bits ->
       "; send its bits as a bytes value, padded to whole bytes, and their \
        number beside it"
+  | Empty_element -> "; send its length as an int"
   | Runtime_value _ | Recursive _ | Object_in_vector
   | Too_wide_element _ | Too_many_nodes | Too_many_levels ->
       ""

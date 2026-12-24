@@ -23,6 +23,16 @@ let leaves =
          ("u32", "0", "4294967295"); ("int", "~2147483648", "2147483647");
          ("u64", "0", "18446744073709551615"); ("i64", "~9223372036854775808", "9223372036854775807") ]
 
+(* Whether a value of the type takes no byte in a message, so that no vector of
+   them is one. *)
+let rec says_nothing = function
+  | Leaf Unit -> true
+  | Leaf (Integer _ | Bool | Char | String | Bytes | Real) | Option _ | Vector _ -> false
+  | Tuple parts -> List.for_all says_nothing parts
+  | Record fields -> List.for_all (fun (_, ty) -> says_nothing ty) fields
+  | Data { constructors = [ (_, payload) ]; _ } -> Option.fold ~none:true ~some:says_nothing payload
+  | Data _ -> false
+
 (* The datatypes declared so far, last first, so that one holds only those
    before it. *)
 let rec ty_of state declared depth =
@@ -36,7 +46,9 @@ let rec ty_of state declared depth =
         let labels = pick state [ [ "b"; "a" ]; [ "a"; "c"; "b" ] ] in
         Record (List.map (fun label -> (label, part ())) labels)
     | 5 -> Option (part ())
-    | 6 -> Vector (part ())
+    | 6 ->
+        let element = part () in
+        if says_nothing element then element else Vector element
     | _ ->
         (* The payloads first: they declare the datatypes they hold. *)
         let payloads =

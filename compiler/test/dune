@@ -189,6 +189,11 @@
  (libraries syntax typing lower codec_testing alcotest))
 
 (test
+ (name test_crossing)
+ (modules test_crossing)
+ (libraries syntax typing lower codec_testing alcotest))
+
+(test
  (name test_descriptors)
  (modules test_descriptors)
  (libraries syntax typing lower codec_testing alcotest))

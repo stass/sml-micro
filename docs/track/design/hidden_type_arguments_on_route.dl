@@ -26,4 +26,5 @@ item(id: :hidden_type_arguments_on_route, title: "Whether a datatype with a type
     with these four?" of a list whose first line was "Refuse a message between apps if its type
     has a hidden parameter that the message itself doesn't show"; the answer was "yeah".
     """).
+  closed(as: :done, note: "Crossing (compiler/lib/lower) refuses such a datatype at any depth, with addresses and abstract types, and says to declare one datatype for each meaning; test_crossing.ml. Plan row M8.5g asks it of each route and open mailbox.").
 }

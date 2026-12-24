@@ -87,7 +87,6 @@ class RecordReader
     width = entry.shape.link.width
     make(entry.shape) do
       if width.positive? then counted(length, take(width * length))
-      elsif entry.run.empty? then [length]
       else
         # An element takes a byte at least, so more elements than bytes end
         # with the record.
@@ -125,8 +124,7 @@ class MessageDecoding < MessageEncoding
   CHANGES = [0x01, 0x40, 0x80, 0xFF].freeze
 
   # Types that few made at random reach: a count whose words wrap a slot's
-  # range, an object that is opened in one that is open, three deep, and a
-  # vector of elements with no byte.
+  # range, and an object that is opened in one that is open, three deep.
   PAIR = %i[pid pid].freeze
   DEEP = SchemaAdmission.boxed(SchemaAdmission.box(0, [
     :bytes, SchemaAdmission.boxed(SchemaAdmission.box(0, [:u8, SchemaAdmission.boxed(SchemaAdmission.box(0, %i[bytes i16])), :i8]), :null), :i8
@@ -134,8 +132,7 @@ class MessageDecoding < MessageEncoding
   CHOSEN = [
     *MessageEncoding::CHOSEN,
     [Vector[SchemaTables.vector(0, "ssss"), PAIR]],
-    [DEEP, :i8],
-    [Vector[SchemaTables.vector(0, ""), []], :u8]
+    [DEEP, :i8]
   ].freeze
 
   # Types whose largest message fills their figures, each with its limit and

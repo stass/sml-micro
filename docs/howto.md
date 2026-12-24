@@ -1162,7 +1162,15 @@ each test's comment names its seed).
   from the type; else a figure past its `Codec.*` bound w/ the
   constructors reaching it); `describe` = diagnostic w/o the span. One
   walk (`expand`) checks and builds the table. Reads the type, not leaves:
-  `string` / `bits` / `bytes` share leaves (`bits` refused).
+  `string` / `bits` / `bytes` share leaves (`bits` refused). A vector whose
+  element has no entry (`unit vector`) = `Empty_element`; admission's rule
+  for the same table = `empty_run`.
+  `Crossing.check : Sendable.t -> (unit, error) result` (lib/lower) = whether
+  that type may go to another app: refuses addresses, abstract types
+  (`Types.view`, seals kept), datatypes w/ a type parameter no payload
+  mentions (`Mono.constructor_schemes`), datatypes behind `:>` (tracker
+  `sealed_datatype_on_route`). No caller until routes compile (a
+  manifest's `route` is refused). Tests `test/test_crossing.ml`.
   `Codec_table` = runs of entries (`Fixed`, `Byte_string`, `Vector`,
   `Datatype`); no entry for a type w/o wire bytes or a flat datatype of one
   constructor; layouts all from `Layout` (`placement`, `null_constructor`,

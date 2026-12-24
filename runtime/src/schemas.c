@@ -44,7 +44,7 @@ enum {
 	BITMAP_BITS = SMLM_IMAGE_BITMAP_WORD_BITS,
 	TAG_SLOTS = 1,	/* of a flat datatype */
 	LAYOUT_WORDS = (SMLM_CODEC_TABLE_SLOTS + BITMAP_BITS - 1) / BITMAP_BITS,
-	/* The object of a byte string, a packed vector or elements of no slot. */
+	/* The object of a byte string or a packed vector. */
 	COUNTED_WORDS = SMLM_CODEC_OBJECT_HEADER_WORDS + SMLM_CODEC_COUNT_WORDS,
 };
 
@@ -530,17 +530,16 @@ close_vector(pass_t *p, uint32_t word)
 
 	(void)smlm_codec_leaf_lookup(SMLM_CODEC_LEAF_VECTOR, &vector);
 	bytes = (uint32_t)vector.bytes;
+	if (level->entries == 0)
+		return (refused(p, SMLM_IMAGE_SCHEMA_RULE_EMPTY_RUN, word));
 	if (level->filled != slots || (level->width > 0 &&
 	    (level->entries != 1 || level->leaf_bytes != level->width)))
 		return (refused(p, SMLM_IMAGE_SCHEMA_RULE_VECTOR_SHAPE_DIFFERS,
 		    word));
 	if (level->width > 0)
 		e = packed_object(p, bytes);
-	else if (slots == 0)
-		e = weighed(p, (amounts_t){ .words = COUNTED_WORDS,
-		    .objects = 1, .bytes = bytes }, (growth_t){ .words = 0 });
 	else
-		/* An entry with a slot reads a byte, so least is not zero. */
+		/* Every entry reads a byte, so least is not zero. */
 		e = weighed(p, (amounts_t){
 		    .words = SMLM_CODEC_OBJECT_HEADER_WORDS, .objects = 1,
 		    .bytes = bytes }, (growth_t){ .words = slots,

@@ -35,7 +35,7 @@ bound(id: :form_levels, n: 32).             # the levels of a canonical form
 bound(id: :table_slots, n: 128).            # the words a decode creates; no layout, shape payload or run holds more
 bound(id: :decoded_objects, n: 8).          # the objects a decode creates
 bound(id: :object_header_words, n: 1).      # an object's header
-bound(id: :count_words, n: 1).              # the count word of a packed or slotless element object
+bound(id: :count_words, n: 1).              # the count word of an object of packed elements
 # A sendable type written out keeps within the nodes and levels of a form,
 # whether or not it has one, so its table keeps within these: a run, the
 # root run the first, is a level of the type, and a constructor a node
@@ -508,8 +508,7 @@ relation singleton(entry: datatype_entry, ctor: integer, object: image_object) l
 relation image_object(id: symbol, shape: shape) lone per id.
 
 # The element run of a vector entry: one element's entries, which a walk
-# repeats as many times as the count on the wire says, never for an
-# element without wire bytes.
+# repeats as many times as the count on the wire says.
 relation element_run(entry: entry, run: symbol) lone per entry, lone per run.
 
 # The runs of a descriptor: its root and every alternative's and element's
@@ -755,11 +754,14 @@ forbid end_mark_differs if run_of(run: r), not end_mark(run: r).
 forbid end_mark_differs if element_run(run: r), not end_mark(run: r).
 forbid end_mark_differs if end_mark(run: r), not run_of(run: r), not element_run(run: r).
 
-# An alternative's run holds an entry: a payload without wire bytes, as
-# of unit, makes its constructor nullary, with no run. Prevents a
-# constructor that a nullable entry decodes as the zero word, null, like
-# its null constructor.
+# An alternative's or an element's run holds an entry: a payload without
+# wire bytes, as of unit, makes its constructor nullary, with no run, and a
+# vector of such elements is no message, since its count says all it does.
+# Prevents a constructor that a nullable entry decodes as the zero word,
+# null, like its null constructor, and a count of 2^31 - 1 elements that no
+# byte of the record pays for.
 forbid empty_run if run_of(run: r), run_length(run: r, n: 0).
+forbid empty_run if element_run(run: r), run_length(run: r, n: 0).
 
 # The root run is no alternative's run. Prevents a walk that opens objects
 # forever and reads no byte.
@@ -1080,8 +1082,7 @@ forbid end_action_differs if
 # smallest over the choices. A byte string or a packed vector takes a word
 # for each four bytes; a vector of slot elements takes an element's slots
 # for each element, at least the element's smallest encoding on the wire,
-# so 64 `u8 option` elements, a byte each, are 128 words; a vector whose
-# element has no wire bytes takes its count word alone.
+# so 64 `u8 option` elements, a byte each, are 128 words.
 
 relation figures(descriptor: descriptor, objects: integer, words: integer,
   smallest: integer, largest: integer) lone per descriptor.
@@ -1152,15 +1153,8 @@ entry_part(entry: e, words: h + c, objects: 1, bytes: g, round: 1, dense_words: 
 # under each choice of the element.
 entry_part(entry: e, words: h, objects: 1, bytes: g, round: 0, dense_words: s, dense_bytes: f, long_bytes: f, long_words: s) if
   entry(id: e, run: r, type: :vector), tree_run(run: r), not packed(entry: e), leaf(id: :vector, bytes: g),
-  element_run(entry: e, run: x), run_slots(run: x, slots: z), s = length(z), s > 0,
+  element_run(entry: e, run: x), run_slots(run: x, slots: z), s = length(z),
   run_choice(run: x, bytes: f), f > 0, bound(id: :object_header_words, n: h).
-# A vector whose element has no slots, or no wire bytes: its header and
-# count word; refused by entry_reads_nothing if its element has slots but
-# no bytes.
-entry_part(entry: e, words: h + c, objects: 1, bytes: g, round: 0, dense_words: 0, dense_bytes: 1, long_bytes: 0, long_words: 1) if
-  entry(id: e, run: r, type: :vector), tree_run(run: r), not packed(entry: e), leaf(id: :vector, bytes: g),
-  element_run(entry: e, run: x), run_slots(run: x, slots: ""),
-  bound(id: :object_header_words, n: h), bound(id: :count_words, n: c).
 # A datatype: its tag, then a nullary constructor's nothing, a run in
 # place, or an object of the run's payload words and header.
 entry_part(entry: e, words: 0, objects: 0, bytes: t, round: 0, dense_words: 0, dense_bytes: 1, long_bytes: 0, long_words: 1) if

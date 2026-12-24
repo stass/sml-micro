@@ -334,6 +334,12 @@ val leaves_within :
 val constructors :
   t -> Span.t -> Types.tycon -> Types.t list -> (string * Types.t option) list
 
+(** [constructor_schemes t span tycon] is the type of each constructor of the
+    datatype [tycon], as [constructors] orders them, with the parameters of
+    [tycon] quantified in the order it takes its arguments: a function from
+    the payload where the constructor takes one. *)
+val constructor_schemes : t -> Span.t -> Types.tycon -> Types.scheme list
+
 (** [signature t place span ty ~arguments]: the positions of a function
     of [arguments] arguments, one or more, whose type is [ty] at [place]:
     the leaves of each argument in turn with the marks its arrow gives its

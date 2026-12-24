@@ -23,4 +23,5 @@ item(id: :vectors_of_elements_without_wire_bytes, title: "Whether a vector whose
     with these four?" of a list whose second line was "Refuse lists of 'nothing' values in
     messages, and suggest sending the count instead"; the answer was "yeah".
     """).
+  closed(as: :done, note: "Refused by the sendable check (Empty_element: send its length as an int) and at admission (empty_run, extended to an element's run); the case is gone from both walks, the figures of admission, compiler and spec/codec, and the corpus.").
 }

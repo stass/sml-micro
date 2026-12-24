@@ -75,7 +75,7 @@ let packed_object count =
       bytes = bytes count;
       part_filled = 1;
     },
-    Some { words = 1; least = Codec.slot_bytes; most = Codec.slot_bytes } )
+    { words = 1; least = Codec.slot_bytes; most = Codec.slot_bytes } )
 
 (* The heaviest choices of [run], [weigh] giving the weight of a choice's
    amounts.  [weigh] is linear, so the heaviest choice of a run is the
@@ -96,39 +96,29 @@ and heaviest_entry weigh ~grown (entry : Codec_table.entry) =
       | [] -> without_object 0
       | first :: rest -> List.fold_left either first rest)
 
-(* One object with every count zero, and what its elements add, if they add
-   anything. *)
+(* One object with every count zero, and what its elements add. *)
 and counted weigh ~grown (amounts, growth) =
   let one = { weight = weigh amounts; holds = true; by = [] } in
-  let grows = Option.is_some grown && growth = grown in
+  let grows = grown = Some growth in
   { any = one; growing = (if grows then Some one else None) }
 
 and vector_object { elements = _; description; element_run } =
   match description with
   | Packed _ -> packed_object Vector
-  | Run [] ->
-      ( {
-          words = Codec.object_header_words + Codec.count_words;
-          objects = 1;
-          bytes = bytes Vector;
-          part_filled = 0;
-        },
-        None )
   (* An element with a slot has a byte on the wire: its slots are those of
      its leaves and tags. *)
-  | Run (_ :: _ as words) ->
+  | Run words ->
       ( {
           words = Codec.object_header_words;
           objects = 1;
           bytes = bytes Vector;
           part_filled = 0;
         },
-        Some
-          {
-            words = List.length words;
-            least = smallest element_run;
-            most = largest_fixed element_run;
-          } )
+        {
+          words = List.length words;
+          least = smallest element_run;
+          most = largest_fixed element_run;
+        } )
 
 (* The heaviest choices that take this alternative. *)
 and heaviest_of weigh ~grown ~tag_bytes { constructor; action } =
@@ -159,9 +149,7 @@ and largest_fixed run = (most (fun amounts -> amounts.bytes) run).weight
 (* The growths of the counted objects of [run], each once. *)
 let growths run =
   let add found (_, growth) =
-    match growth with
-    | Some growth when not (List.mem growth found) -> growth :: found
-    | Some _ | None -> found
+    if List.mem growth found then found else growth :: found
   in
   let rec collect found (entry : Codec_table.entry) =
     match entry with
