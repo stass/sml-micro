@@ -360,12 +360,12 @@ static inline smlm_step_next_t cold_step_of(smlm_isa_opcode_t op,
     smlm_hot_t *r);
 static inline smlm_step_next_t cold_meaning(smlm_isa_opcode_t op,
     smlm_hot_t *r, const smlm_operands_t *o);
-static inline void count_bytes_read(smlm_hot_t *r, uint64_t from,
+static inline void count_bytes_read(smlm_call_work_t *work, uint64_t from,
     uint64_t to);
 static inline void count_check(smlm_hot_t *r);
 static inline void count_poll(smlm_hot_t *r);
-static inline void count_owner_resolution(smlm_hot_t *r);
-static inline void count_range_test(smlm_hot_t *r);
+static inline void count_owner_resolution(smlm_call_work_t *work);
+static inline void count_range_test(smlm_call_work_t *work);
 static inline void count_window_load(smlm_hot_t *r);
 static inline void count_start(const smlm_hot_t *r);
 static inline void count_resumption(const smlm_hot_t *r,
@@ -382,13 +382,15 @@ static inline void move_down(uint32_t *slots, uint32_t a, uint32_t b);
 static inline uint64_t pair_at(const uint32_t *slots, uint32_t i);
 static inline const uint8_t *past(smlm_isa_opcode_t op, const smlm_hot_t *r);
 static inline uint32_t pc_of(const smlm_hot_t *r, const uint8_t *place);
-static inline bool window_owner(smlm_hot_t *r, uint32_t owner,
-    extent_t *extent);
+static inline bool window_owner(smlm_call_work_t *work,
+    const smlm_objects_t *objects, uint32_t owner, extent_t *extent);
 static inline uint32_t room(const smlm_hot_t *r);
 static inline uint64_t reverse_bytes(uint64_t value, uint32_t n);
 static inline void set_pair(uint32_t *slots, uint32_t i, uint64_t v);
-static inline bool window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first,
+static bool window_bits(smlm_call_work_t *work,
+    const smlm_objects_t *objects, uint32_t owner, uint64_t first,
     uint32_t width, uint64_t *bits);
+static inline smlm_call_work_t *work_of(smlm_hot_t *r);
 
 /*
  * The end of a window: the step at the PC costs r->need, which the window
@@ -1025,9 +1027,9 @@ meaning_ldw(smlm_hot_t *r, const smlm_operands_t *o,
 	    &value))
 		return (SMLM_STEP_COLD);
 	count_window_load(r);
-	count_owner_resolution(r);
-	count_range_test(r);
-	count_bytes_read(r, first, first + width / 8 - 1);
+	count_owner_resolution(work_of(r));
+	count_range_test(work_of(r));
+	count_bytes_read(work_of(r), first, first + width / 8 - 1);
 	r->slots[o->a] = value;
 	return (SMLM_STEP_GO_ON);
 }
@@ -1043,7 +1045,8 @@ cold_ldw(smlm_hot_t *r, const smlm_operands_t *o,
 
 	count_window_load(r);
 	first = (uint64_t)r->slots[o->b + 1] + smlm_window_displacement(unit);
-	if (!window_bits(r, r->slots[o->b], first, width, &bits))
+	if (!window_bits(work_of(r), r->call->objects, r->slots[o->b], first,
+	    width, &bits))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	if (width <= SMLM_ISA_SLOT_BITS)
 		r->slots[o->a] = (uint32_t)bits;
@@ -2095,7 +2098,7 @@ bulk_owner(const smlm_hot_t *r)
 [[gnu::always_inline]] static inline smlm_bit_source_t
 copy_source(smlm_hot_t *r, uint32_t owner)
 {
-	count_owner_resolution(r);
+	count_owner_resolution(work_of(r));
 	return (smlm_string_bits(r->call->objects, owner));
 }
 
@@ -4617,6 +4620,18 @@ count_poll(smlm_hot_t *r)
 #endif
 }
 
+/* The counts of the call's work, or NULL in a build that counts nothing. */
+[[gnu::always_inline]] static inline smlm_call_work_t *
+work_of(smlm_hot_t *r)
+{
+#ifdef SMLM_COUNT_WORK
+	return (&r->work);
+#else
+	(void)r;
+	return (NULL);
+#endif
+}
+
 /*
  * Count the window work of a load in a build that counts it: a window load
  * started, an owner resolution and a range test it made, and the bytes of its
@@ -4637,35 +4652,35 @@ count_window_load(smlm_hot_t *r)
 }
 
 [[gnu::always_inline]] static inline void
-count_owner_resolution(smlm_hot_t *r)
+count_owner_resolution(smlm_call_work_t *work)
 {
 #ifdef SMLM_COUNT_WORK
-	r->work.owner_resolutions++;
+	work->owner_resolutions++;
 #else
-	(void)r;
+	(void)work;
 #endif
 }
 
 [[gnu::always_inline]] static inline void
-count_range_test(smlm_hot_t *r)
+count_range_test(smlm_call_work_t *work)
 {
 #ifdef SMLM_COUNT_WORK
-	r->work.range_tests++;
+	work->range_tests++;
 #else
-	(void)r;
+	(void)work;
 #endif
 }
 
 [[gnu::always_inline]] static inline void
-count_bytes_read(smlm_hot_t *r, uint64_t from, uint64_t to)
+count_bytes_read(smlm_call_work_t *work, uint64_t from, uint64_t to)
 {
 #ifdef SMLM_COUNT_WORK
-	r->work.first_byte = (uint32_t)from;
-	r->work.last_byte = (uint32_t)to;
-	r->work.last_reads = (uint32_t)(to - from) + 1;
-	r->work.bytes_read += r->work.last_reads;
+	work->first_byte = (uint32_t)from;
+	work->last_byte = (uint32_t)to;
+	work->last_reads = (uint32_t)(to - from) + 1;
+	work->bytes_read += work->last_reads;
 #else
-	(void)r;
+	(void)work;
 	(void)from;
 	(void)to;
 #endif
@@ -4905,23 +4920,25 @@ gather_bits(const uint8_t *bytes, uint32_t lead, uint32_t width)
  * window starts inside the extent, let it end up to a byte past the extent,
  * and give the bytes of a 16-bit window in the other order.  In a sanitizer
  * build SMLM_STEPS_SEED_READS_AROUND reads the aligned eight bytes around the
- * window's first byte too.
+ * window's first byte too.  Out of line, and handed what it needs by value,
+ * since it is seldom run: in a loop that holds every step its code would take
+ * room, and the address of the hot state its registers.
  */
-[[gnu::always_inline]] static inline bool
-window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first, uint32_t width,
-    uint64_t *bits)
+[[gnu::noinline]] static bool
+window_bits(smlm_call_work_t *work, const smlm_objects_t *objects,
+    uint32_t owner, uint64_t first, uint32_t width, uint64_t *bits)
 {
 	extent_t extent;
 	const uint8_t *bytes;
 	bool at_byte;
 
-	if (!window_owner(r, owner, &extent))
+	if (!window_owner(work, objects, owner, &extent))
 		return (false);
 #ifdef SMLM_STEPS_SEED_RESOLVE_TWICE
-	(void)window_owner(r, owner, &extent);
+	(void)window_owner(work, objects, owner, &extent);
 #endif
 	/* The one range test, counted beside it. */
-	count_range_test(r);
+	count_range_test(work);
 #if defined(SMLM_STEPS_SEED_START_ONLY)
 	if (first >= extent.bits)
 #elif defined(SMLM_STEPS_SEED_RANGE_BYTE_SHORT)
@@ -4930,7 +4947,7 @@ window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first, uint32_t width,
 	if (first + width > extent.bits)
 #endif
 		return (false);
-	count_bytes_read(r, first / 8, (first + width - 1) / 8);
+	count_bytes_read(work, first / 8, (first + width - 1) / 8);
 	bytes = extent.bytes + (size_t)(first / 8);
 	at_byte = first % 8 == 0;
 #ifdef SMLM_STEPS_SEED_READS_AROUND
@@ -4966,11 +4983,11 @@ window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first, uint32_t width,
  * window work.
  */
 [[gnu::always_inline]] static inline bool
-window_owner(smlm_hot_t *r, uint32_t owner, extent_t *extent)
+window_owner(smlm_call_work_t *work, const smlm_objects_t *objects,
+    uint32_t owner, extent_t *extent)
 {
-	count_owner_resolution(r);
-	return (r->call->objects != NULL &&
-	    owner_extent(r->call->objects, owner, extent));
+	count_owner_resolution(work);
+	return (objects != NULL && owner_extent(objects, owner, extent));
 }
 
 #endif /* !SMLM_STEPS_H */
