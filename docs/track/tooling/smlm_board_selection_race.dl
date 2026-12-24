@@ -1,10 +1,12 @@
-item(id: :smlm_board_selection_race, title: "smlm ties one loader command to the next only by counting boards", severity: :low) {
+item(id: :smlm_board_selection_race, title: "smlm ties one loader command to the next only by counting boards", severity: :medium) {
   tag(name: :tooling).
   body(text: """
-    Design 28 (Security): the firmware names no USB serial number, so between reading the
-    identity line in the loader and the erase, smlm knows only that one candidate is attached.
-    A board exchanged by hand for another RP2040 in its loader inside that window loses the
-    slot's range of its flash. A stated limit; closing it needs picotool's selection by the
-    flash's unique identifier, or by bus and address, on each host.
+    Design 28 (Security): the firmware names no USB serial number, and picotool's own tracking
+    runs code on every candidate, so smlm keeps the runner's contract of design 23: the host's
+    one lock, and a count of every device the tool could select before each command that
+    changes a board. A board exchanged by hand for another RP2040 in its loader between a count
+    and the command after it is not noticed and loses the slot's range of its flash. A security
+    residual: it holds up the release until it is closed or the owner accepts it.
     """).
+  idea(name: :selection_by_attachment, claim: "picotool's filter by bus and address touches no other device and fails once the device was attached anew, on macOS, Linux and FreeBSD, so the identity read and every write of one command reach one attachment of one board (settled by plan row F1.6a on the three hosts)", verdict: :untested, evidence: "none yet; picotool's source is not read for it").
 }

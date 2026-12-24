@@ -9,8 +9,9 @@ item(id: :app_store_on_device, title: "A place on the device that keeps an app's
     Settled by design 28: one app slot, a header with the image's length and digest and the
     image after it, written by the chip's own loader header last, handed to the loader as a
     selection of one required entry at every start. It differs from this item's first text in
-    one point: an interrupted write leaves no program, not the earlier one, since the computer
-    that writes holds the program. The pin choices are in the image, as design 13 has them.
+    one point: an interrupted write leaves the earlier program, the new one or none, never a
+    part of either; the earlier one is not promised, since the computer that writes holds the
+    program. The pin choices are in the image, as design 13 has them.
     """).
   closed(as: :done, note: "Design 28 (the app slot and the ready-made firmware), with designs 10 and 14 aligned; built by plan rows F1.3 to F1.5.").
 }
