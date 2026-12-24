@@ -4412,8 +4412,9 @@ Run from repo root.
 
 * Fuel payment + dispatch as compiled (Thumb-2 ports: an547, alif-hp,
   nrf54l15): `runtime/ports/arm-m/step_code.rb` (`step_code.cmake`; tests
-  `step_code_<strategy>`, optimized builds only): >= 1 `subs` + `blo` w/ the
-  window in a register per opcode, no price compared and then subtracted, no
+  `step_code_<strategy>`, optimized builds only): >= 1 `subs` + `blo` (or IT
+  blocks on `hs` up to the jump to the next step: NOP) w/ the window in a register
+  per opcode, no price compared and then subtracted, no
   call for an opcode's row or price, on each strategy's archive; nrf54l15 (switch default): next opcode's load falls
   through to `tbh`. Fails for switch/goto -> usually the hot state's address
   went to a function compiled out of line, which puts slots, PC and window in

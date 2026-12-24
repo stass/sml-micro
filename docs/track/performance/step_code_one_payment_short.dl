@@ -12,12 +12,25 @@ item(id: :step_code_one_payment_short, title: "The nRF54L15's step-code check fa
     What the check has to spare, by building interp.c with r9 kept from the compiler
     (-ffixed-r9) and then the frame pointer too: switch passes on both cores with r9 kept; with
     both kept, the steps outside the loop pay from the stack on the M33 and pass on the M55. The tail
-    form passes on both cores with both kept. Goto has nothing to spare: 158 payments for 157
-    opcodes on each core, 157 on the M33 and 155 on the M55 with r9 kept. No target defaults to goto.
+    form passes on both cores with both kept. Goto has nothing to spare: of 157 opcodes, counted
+    without the blocks below, 158 payments on each core, 157 on the M33 and 155 on the M55 with r9
+    kept. No target defaults to goto.
     So the next step of many live values that is inlined fails step_code_goto first.
     The check counts payments over switch_call and switch_outside together, so a loss in the one
     function that few steps run reads as a loss in the loop; it does not see the slot base, which
     clang can put on the stack in the loop while every payment keeps its form.
+
+    One step short need not be a payment lost. clang may put a whole short step in IT blocks on
+    the borrow of its subtraction in place of a branch: NOP under goto on the M55 and the M33
+    (`subs r5, #1`, `itttt hs`, ..., `movhs pc`). That is a payment in two instructions with the
+    window in a register, and the check counts it where the blocks end in the jump to the next
+    step; a block that only selects a value is none. Without it the M55 had 161 for 162 opcodes,
+    with it 162, one for each opcode, none shared and none beside them, so there NOP or MOV with
+    the window read back from the stack gives 161 and fails. Where the total has payments beside
+    the steps' own (draws: 165 on the M33 under goto) as many losses pass unseen. Whether the 148
+    of 149 of the switch strategy under a profile is the same form is not known: count that archive
+    again before moving any step.
   """).
   idea(name: :operand_registers_of_the_loop, claim: "Which registers clang gives the operands and the PC in the switch loop moves the nRF54L15 by some percent while every form that step_code checks holds; a loop whose operands stay in low registers wins back the 1 to 2% of queens that moving the creations out of line cost; settled by cycles of the tuning programs on that board over three link layouts, with the wide instructions of switch_call counted", verdict: :untested, evidence: "").
+  idea(name: :payment_of_each_entry, claim: "A walk from the entry of each opcode to its jump that requires a payment on the way names the step that lost it and leaves no room for the draws to hide one, which the total does; settled by the check doing so for goto and switch on the three Thumb-2 ports, with NOP and MOV paying from the stack refused on the M33 too", verdict: :untested, evidence: "").
 }

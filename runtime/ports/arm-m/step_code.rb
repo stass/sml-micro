@@ -7,10 +7,11 @@
 # them, and a build that has lost one gives the same answers, only slower:
 #
 #   payment   a step pays in two instructions, a subtraction from the window
-#             that sets the flags and a branch on its borrow, with the window
-#             in a register and not loaded from the stack for it.  There is
-#             at least one payment for each opcode and, under the tail-call
-#             strategy, one in each step function.
+#             that sets the flags and a branch on its borrow, or an IT block that
+#             holds the rest of the step, with the window in a register and not
+#             loaded from the stack for it.  There is at least one payment for
+#             each opcode and, under the tail-call strategy, one in each step
+#             function.
 #   compared  steps do not compare the window with a price and subtract the
 #             same price after it.  A few places compare and subtract another
 #             value in the same way, so as many as one for ten opcodes pass.
@@ -144,9 +145,17 @@ module StepCode
 
   def self.payment?(code, at)
     return false unless code[at].name.match?(/\Asubs(?:\.w)?\z/)
-    branch = code[at + 1, NEAR].find { _1.name.match?(FLAGS) }
-    return false unless branch&.name&.match?(/\Ab(?:lo|hs)(?:\.w)?\z/)
+    reader = (at + 1..at + NEAR).find { code[_1]&.name&.match?(FLAGS) }
+    return false unless reader && (code[reader].name.match?(/\Ab(?:lo|hs)(?:\.w)?\z/) || rest_of_step?(code[reader..]))
     !from_stack?(code, at, minuend(code[at]))
+  end
+
+  # Whether code starts with IT blocks on no borrow that hold the rest of a
+  # short step, up to its jump to the next.  A block that only selects a value,
+  # as that of a subtraction that stops at zero, goes on below it.
+  def self.rest_of_step?(code)
+    block = code.take_while { _1.name.match?(/hs(?:\.[nw])?\z/) || (_1.name.start_with?("it") && _1.operands == "hs") }
+    block.any? && block.first.name.start_with?("it") && block.any? { written(_1).match?(TO_NEXT) }
   end
 
   # The register that a subtraction subtracts from.
@@ -254,7 +263,7 @@ class TestStepCode < Minitest::Test
   def test_every_step_pays_in_two_instructions
     found = code.values.sum { StepCode.payments(_1) }
     assert_operator found, :>=, opcodes,
-      "the #{STRATEGY} strategy has #{found} payments of a subtraction and a branch on its borrow, with the window " \
+      "the #{STRATEGY} strategy has #{found} payments of a subtraction and a branch or a block on its borrow, with the window " \
       "in a register, for #{opcodes} opcodes: see smlm_fuel_window_pay() and what may hold the hot state's address"
     return unless STRATEGY == "tail"
     assert_empty code.select { |_, step| StepCode.payments(step).zero? }.keys, "step functions with no such payment"
@@ -292,12 +301,20 @@ class TestStepCode < Minitest::Test
     "a window on the stack" => "ldr\tr5, [sp, #0x14]\ncmp\tr4, #0xff\nldrb.w\tr4, [r1, r3, lsl #1]\nbeq\t0x40\n" \
                                "lsr.w\tr12, r4, #0x4\nmov\tlr, r3\nand\tr4, r4, #0xf\nsubs\tr5, #0x1\nblo\t0x10",
     "a window loaded with another word" => "ldrd\tr5, r6, [sp, #20]\nsubs\tr6, #0x1\nblo\t0x10",
-    "a borrow of another subtraction" => "subs\tr6, #0x1\ncmp\tr1, r2\nblo\t0x10"
+    "a borrow of another subtraction" => "subs\tr6, #0x1\ncmp\tr1, r2\nblo\t0x10",
+    "a block that does not read the borrow" => "subs\tr6, #0x1\nitt\teq\naddeq\tr1, #0x1\nbxeq\tr0",
+    "a block after a window on the stack" => "ldr\tr0, [sp, #0x20]\nsubs\tr5, r0, #0x1\nitt\ths\naddhs\tr6, #0x1\nbxhs\tr0",
+    "a subtraction that stops at zero" => "subs\tr5, #0x1\nit\tlo\nmovlo\tr5, #0x0\nmov\tpc, r0",
+    "a value kept unless it borrows" => "subs\tr0, r1, r2\nit\ths\nmovhs\tr3, r0\nmov\tpc, r0",
+    "one of two values" => "subs\tr0, r1, r2\nite\ths\nmovhs\tr3, r0\nmovlo\tr3, #0x0\nmov\tpc, r0"
   }.freeze
 
   def test_a_lost_form_is_no_payment
     LOST.each { |name, body| assert_equal 0, payments_in(body), name }
     assert_equal 1, payments_in("subs.w\tr0, r6, #0x2\nldr\tr1, [sp, #0x4]\nblo.w\t0x10")
+    assert_equal 1, payments_in("subs.w\tr11, r11, #0x1\nitt\ths\naddhs\tr6, #0x1\nbxhs\tr0")
+    assert_equal 1, payments_in("subs\tr5, #0x1\nitttt\ths\naddhs\tr7, r6, #0x1\nmovhs\tr6, r7\nldrbhs\tr0, [r7]\n" \
+                                "ldrhs.w\tr0, [r11, r0, lsl #2]\nit\ths\nmovhs\tpc, r0")
   end
 
   def test_a_price_compared_and_then_subtracted_is_found
