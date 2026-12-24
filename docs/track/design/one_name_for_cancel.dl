@@ -4,7 +4,7 @@ item(id: :one_name_for_cancel, title: "Reply.cancel would be a second name of th
     `Process.cancel` ends a registration of any kind by its token, as CANCEL does; the owner accepted
     that name on 23 December 2026. What is open is `Reply.cancel` alone. Design 12 also
     names `Reply.cancel`, which serves a reply target by the same row. Decide with reply targets
-    (M8.7h) whether `Reply.cancel` stays, and whether a target's token has a type of its own, so that
+    (M8.7h2) whether `Reply.cancel` stays, and whether a target's token has a type of its own, so that
     a timer's token cannot be named as a target. Names are the owner's
     (records:reviews/2026-12-23-time-and-timer-surface-opus-max.md@27a52c5, sections 4.4 and 8).
   """).

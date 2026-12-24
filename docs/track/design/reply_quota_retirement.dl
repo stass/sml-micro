@@ -9,4 +9,5 @@ item(id: :reply_quota_retirement, title: "Reply.expect with no free slot and an 
     the serial unique; the design should say so in one sentence. spec/mailbox fires the exhaustion
     only with a free slot and does not choose (its README, Findings 3).
     """).
+  closed(as: :done, note: "Design 12, Replies: the serial at its end is the record of the retirement, so either order comes to the same.").
 }
