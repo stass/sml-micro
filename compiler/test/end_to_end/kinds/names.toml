@@ -1,0 +1,13 @@
+# With names_apart.toml, two kinds whose names read alike once joined, and names
+# that are words of C, of its headers and of the engine.
+
+structure = "A_b"
+
+[kind.c]
+ends = ["while", "set"]
+default_end = "set"
+parameters = { int = { words = ["return", "NULL"] }, INT64_C = { type = "bool" } }
+
+[kind.c.operations]
+set = { form = "call", price = 0 }
+main = { form = "call", price = 0, errors = { NULL = [], int = [] } }

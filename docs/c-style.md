@@ -94,6 +94,8 @@ Imported code keeps upstream style. No formatter.
   identifiers reserved to the implementation.
 * External identifiers: `smlm_` (functions, types, objects), `SMLM_`
   (macros, enum values); link check rejects other RT globals (CLAUDE.md).
+  Names that `smlmc kinds` composes keep a declared name's case after the
+  prefix (`SMLM_KINDS_END_Pin_output_low`).
 * **Every SM struct has a matching `_t` typedef, used in declarations,
   fields, parameters, return types:** `typedef struct smlm_ring
   smlm_ring_t;`. Struct tag only for the definition + interfaces needing a

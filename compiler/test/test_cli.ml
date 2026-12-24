@@ -39,7 +39,7 @@ let check_outcome ~status ~stdout ~stderr (outcome : Cli.outcome) =
 let check_no_write (outcome : Cli.outcome) =
   match outcome.output with
   | Nothing -> ()
-  | File _ | Image _ -> Alcotest.fail "a file to write"
+  | File _ | Image _ | Files _ -> Alcotest.fail "a file to write"
 
 let stub_names_its_item () =
   let outcome = run [] [ "plan"; "firmware.toml" ] in
@@ -91,7 +91,7 @@ let states_table ?source ?(limit = 200) manifest ~count table =
       (List.exists
          (fun start -> String.equal table (String.sub image.contents start bytes))
          (List.init (((String.length image.contents - bytes) / 4) + 1) (fun word -> 4 * word)))
-  | Nothing | File _ -> Alcotest.failf "no image to write: %s" outcome.stderr
+  | Nothing | File _ | Files _ -> Alcotest.failf "no image to write: %s" outcome.stderr
 
 let row ~entry ~stack ~start ~slots ~memory =
   little_endian [ entry; stack; 4096; 64; start lor (slots lsl 16); memory; 0; 0 ]
@@ -127,7 +127,7 @@ let app_states_its_restarts () =
         (List.exists
            (fun at -> String.equal table (String.sub text at length))
            (List.init (String.length text - length + 1) Fun.id))
-    | Nothing | File _ -> Alcotest.fail "no image"
+    | Nothing | File _ | Files _ -> Alcotest.fail "no image"
   in
   build_restarts
     [ class_ "a" "stop" "";
@@ -381,7 +381,7 @@ let kinds_judged () =
   let contents (outcome : Cli.outcome) =
     match outcome.output with
     | Image { sources; image; _ } -> (sources, image.contents)
-    | Nothing | File _ -> Alcotest.fail outcome.stderr
+    | Nothing | File _ | Files _ -> Alcotest.fail outcome.stderr
   in
   Alcotest.(check (pair (list string) string))
     "the image" ([ "lock.toml"; "p.sml" ], snd (contents (build []))) (contents (build [ "lock.toml" ]));
@@ -403,6 +403,45 @@ let kinds_judged () =
   Alcotest.(check int) "16 files" 0 (build ~files:(source :: files) (List.map fst files)).status;
   refused ~status:2 "more than 16 files of kinds" (List.init 17 string_of_int);
   Alcotest.(check int) "one file twice" 2 (build [ "lock.toml"; "lock.toml" ]).status
+
+(* smlmc kinds writes the files of the release's kinds and of a product's, whose
+   names are its own, into the directory, and nothing where a declaration is
+   refused. *)
+let kinds_written () =
+  let names ?(files = [ ("lock.toml", lock_kinds) ]) arguments =
+    match (run files ("kinds" :: arguments)).output with
+    | Files { sources; files } ->
+      List.iter
+        (fun (file : Cli.file) ->
+          Alcotest.(check string) "its role" (Filename.basename file.path) (Cli.role_word file.role))
+        files;
+      (sources, List.map (fun (file : Cli.file) -> file.path) files)
+    | Nothing | File _ | Image _ -> Alcotest.fail "no files"
+  in
+  let shared = [ "out/smlm_kinds.h"; "out/smlm_kinds.c"; "out/smlm_kinds_fake.h"; "out/smlm_kinds_fake.c" ] in
+  let paths = Alcotest.(pair (list string) (list string)) in
+  Alcotest.check paths "the release's" ([], "out/smlm_kind_Pin_output.h" :: shared) (names [ "out" ]);
+  Alcotest.check paths "with a product's"
+    ([ "lock.toml" ], "out/smlm_kind_Lock_door.h" :: "out/smlm_kind_Pin_output.h" :: shared)
+    (names [ "--kinds"; "lock.toml"; "out" ]);
+  let refused ?(files = [ ("lock.toml", lock_kinds) ]) ~status ~stderr arguments =
+    let outcome = run files ("kinds" :: arguments) in
+    check_outcome ~status ~stdout:"" ~stderr:(stderr ^ "\n") outcome;
+    check_no_write outcome
+  in
+  List.iter
+    (fun arguments ->
+      refused ~status:2 ~stderr:"usage: smlmc kinds [--kinds KINDS]... DIRECTORY" arguments)
+    [ []; [ "a"; "b" ]; [ "--kinds"; "lock.toml" ]; [ "--listing"; "l"; "out" ]; [ "--fake"; "out" ] ];
+  refused ~status:2 ~stderr:"smlmc kinds: more than 16 files of kinds"
+    (List.concat (List.init 17 (fun i -> [ "--kinds"; string_of_int i ])) @ [ "out" ]);
+  refused ~status:1 ~stderr:"smlmc kinds: cannot read a.toml: No such file or directory"
+    [ "--kinds"; "a.toml"; "out" ];
+  refused ~status:1
+    ~files:[ ("lock.toml", lock_kinds); ("b.toml", "structure = \"B;\"\n") ]
+    ~stderr:
+      "smlmc kinds: b.toml: line 1: structure: B; is no name: at most 32 letters, digits and _ from a letter on"
+    [ "--kinds"; "lock.toml"; "--kinds"; "b.toml"; "out" ]
 
 (* No text stops the reader: texts that made the TOML library raise what it
    does not document, nesting as deep as the bound allows, and texts of TOML's
@@ -447,7 +486,7 @@ let image (outcome : Cli.outcome) =
     Alcotest.(check string) "role" "IMAGE" (Cli.role_word image.role);
     Alcotest.(check bool) "no listing" true (Option.is_none listing);
     image.contents
-  | Nothing | File _ -> Alcotest.fail "no image to write"
+  | Nothing | File _ | Files _ -> Alcotest.fail "no image to write"
 
 (* The function table and the code section of the image smlmc build
    writes of [text]: the driver's, which that image holds in their
@@ -802,7 +841,7 @@ let build_writes_a_listing () =
         Alcotest.(check string) "image" plain image.contents;
         Alcotest.(check string) "listing path" "p.lst" listing.path;
         Alcotest.(check string) "listing" two_sums_listing listing.contents
-      | Image { listing = None; _ } | Nothing | File _ ->
+      | Image { listing = None; _ } | Nothing | File _ | Files _ ->
         Alcotest.fail "no listing to write")
     [ [ "--listing"; "p.lst"; "p.sml"; "p.img" ];
       [ "p.sml"; "p.img"; "--listing"; "p.lst" ] ]
@@ -847,7 +886,7 @@ let placement_part ~path text =
       | [] -> Alcotest.fail "the placement part has no end"
     in
     String.concat "\n" (before [] (after lines)))
-  | Image { listing = None; _ } | Nothing | File _ ->
+  | Image { listing = None; _ } | Nothing | File _ | Files _ ->
     Alcotest.fail "no listing to write"
 
 (* Each allocation site and closure site of [placements] by its PC, checked
@@ -1073,7 +1112,7 @@ let unreachable_faults_at_the_use () =
       [ "FAULT 10 ; p.sml:5:14 in pick"; "FAULT 10 ; p.sml:4:10 in pick" ]
       (List.filter_map fault_words
          (String.split_on_char '\n' listing.contents))
-  | Image { listing = None; _ } | Nothing | File _ ->
+  | Image { listing = None; _ } | Nothing | File _ | Files _ ->
     Alcotest.fail "no listing to write"
 
 let verifier_answers () =
@@ -1099,7 +1138,7 @@ let asm_writes_the_code () =
     (Some Asm.max_source_bytes)
     !last_limit;
   match outcome.output with
-  | Nothing | Image _ -> Alcotest.fail "no file to write"
+  | Nothing | Image _ | Files _ -> Alcotest.fail "no file to write"
   | File file ->
     Alcotest.(check string) "path" "p.bin" file.path;
     Alcotest.(check string) "code" small_code file.contents
@@ -1641,6 +1680,7 @@ let () =
           Alcotest.test_case "manifests refused" `Quick manifests_refused;
           Alcotest.test_case "any manifest is answered" `Quick any_manifest_answered;
           Alcotest.test_case "the kinds of a product" `Quick kinds_judged;
+          Alcotest.test_case "the C of kinds" `Quick kinds_written;
           Alcotest.test_case "region limits" `Quick region_limits;
           Alcotest.test_case "region programs pass lowering" `Quick
             region_programs_pass_lowering;

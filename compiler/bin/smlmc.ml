@@ -11,17 +11,20 @@
 
    If smlmc fails, a file is written whole or not at all: its bytes go to
    PATH.partial, created only if no such file exists, which is renamed to
-   PATH once written and closed, and removed on any failure. An image, and
-   its listing when asked for, are both written so, and smlm-verify, found
-   beside this executable, a link to it resolved (Verifier.beside), judges
-   the image's partial file before either file is renamed: a refusal or no verdict removes every partial and
-   replaces the answer (Cli.verifier_refused, Cli.no_verdict), so an image
-   smlmc leaves is one the verifier admitted, and a listing is left only
-   beside its image. Two of an image's files that are one file (its source,
+   PATH once written and closed, and removed on any failure. Several files
+   of one command are renamed only once all are written and none would replace
+   a directory; a rename that fails after that removes the ones before it, and
+   an older file of a later name stays. An image, and its listing when asked
+   for, are both written so, and smlm-verify, found beside this executable, a
+   link to it resolved (Verifier.beside), judges the image's partial file
+   before either file is renamed: a refusal or no verdict removes every
+   partial and replaces the answer (Cli.verifier_refused, Cli.no_verdict), so
+   an image smlmc leaves is one the verifier admitted, and a listing is left
+   only beside its image. Two files of a command that are one file (an input,
    an output, an output's partial) are found by the files' identities, not
-   their spellings, and refused before the verifier runs
-   (Cli.outputs_overlap); one that is the source is refused before anything
-   is written, so the source is never written over.  Nothing is synced, so
+   their spellings, and refused (Cli.outputs_overlap, Cli.generated_overlap),
+   before the verifier runs; an output that is an input is refused before
+   anything is written, so no input is written over.  Nothing is synced, so
    a crash of the host can still leave PATH short. The errors of this
    module name the system's reason and the output's role, never a path.
    Everything else lives in Cli. *)
@@ -168,15 +171,19 @@ let identity stat path =
   | exception Unix.Unix_error _ -> None
   | (stats : Unix.stats) -> Some (stats.st_dev, stats.st_ino)
 
-(* Whether two of the files an image's build names are one file now,
-   however spelled or linked: the source, the manifest and the declarations of
-   kinds as read, and each output and each output's partial as renamed.
-   No two may be one file: an output that is an input would be renamed over
-   it, one that is another output or its partial would leave a set the
-   verifier never judged. *)
+(* The file that a read of [path] reaches, and the entry that names it: one
+   file unless the entry is a symbolic link, which a rename would replace. *)
+let input_identities path =
+  List.sort_uniq compare [ identity Unix.stat path; identity Unix.lstat path ]
+
+(* Whether two of the files a command names are one file now, however spelled
+   or linked: each input, and each output and each output's partial as
+   renamed.  No two may be one file: an output that is an input would be
+   renamed over it, one that is another output or its partial would leave a set
+   that is not the one written, and of an image not the one judged. *)
 let named_twice ~sources files =
   let identities =
-    List.map (identity Unix.stat) sources
+    List.concat_map input_identities sources
     @ List.concat_map
          (fun (file : Cli.file) ->
            [ identity Unix.lstat file.path;
@@ -213,7 +220,14 @@ let write_partials ~sources files =
   in
   write [] files
 
-(* Renames each partial once the verifier admitted the image.  A failure
+(* Raises where a rename of [file]'s partial would fail on a directory. *)
+let refuse_directory (file : Cli.file) =
+  match (Unix.lstat file.path).st_kind with
+  | S_DIR -> raise (Unix.Unix_error (EISDIR, "rename", ""))
+  | S_REG | S_CHR | S_BLK | S_LNK | S_FIFO | S_SOCK
+  | (exception Unix.Unix_error _) -> ()
+
+(* Renames each partial, an image's once the verifier admitted it.  A failure
    leaves none of the outputs: those renamed before it are removed, and
    the partials after it. *)
 let publish pending =
@@ -227,7 +241,11 @@ let publish pending =
         raise failure
       | () -> rename (file.path :: renamed) rest)
   in
-  rename [] pending
+  match List.iter (fun { file; _ } -> refuse_directory file) pending with
+  | exception (Unix.Unix_error _ as failure) ->
+    remove_pending pending;
+    raise failure
+  | () -> rename [] pending
 
 (* smlm-verify beside the file this executable is, a symbolic link to it
    resolved, so a link to smlmc elsewhere finds the verifier of its own
@@ -261,16 +279,26 @@ let verdict_applied ~(image : Cli.file) pending =
    link made to the source by another program after the last comparison,
    while the verifier runs, is not found: the outputs' directories are
    trusted not to change under smlmc. *)
-let verified_image ~sources ~image ~listing =
-  let files = image :: Option.to_list listing in
-  if named_twice ~sources files then Replaced Cli.outputs_overlap
+let with_partials ~sources ~overlap files apply =
+  if named_twice ~sources files then Replaced overlap
   else
     match write_partials ~sources files with
-    | None -> Replaced Cli.outputs_overlap
+    | None -> Replaced overlap
     | Some pending when named_twice ~sources files ->
       remove_pending pending;
-      Replaced Cli.outputs_overlap
-    | Some pending -> verdict_applied ~image pending
+      Replaced overlap
+    | Some pending -> apply pending
+
+let verified_image ~sources ~image ~listing =
+  with_partials ~sources ~overlap:Cli.outputs_overlap
+    (image :: Option.to_list listing)
+    (verdict_applied ~image)
+
+(* Files that no verifier judges: all appear, or none. *)
+let all_files ~sources files =
+  with_partials ~sources ~overlap:Cli.generated_overlap files (fun pending ->
+      publish pending;
+      Written)
 
 let write_output (output : Cli.output) =
   match output with
@@ -279,6 +307,7 @@ let write_output (output : Cli.output) =
     write_file file;
     Written
   | Image { sources; image; listing } -> verified_image ~sources ~image ~listing
+  | Files { sources; files } -> all_files ~sources files
 
 (* A partial file that exists already is named by its output's role, and
    the message says what to remove without naming the path. *)

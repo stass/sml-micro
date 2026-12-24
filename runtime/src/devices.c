@@ -28,6 +28,7 @@ static_assert(SMLM_ISA_DEVICE_ARGUMENT_SLOTS == 3 &&
 static bool	device_whole(const smlm_config_t *cfg,
     const smlm_device_t *device);
 static bool	kind_whole(const smlm_kind_t *kind);
+static bool	parameters_whole(const smlm_kind_t *kind);
 
 const smlm_kind_t *
 smlm_kind_identified(const smlm_kind_t kinds[], uint32_t count,
@@ -57,6 +58,20 @@ kind_whole(const smlm_kind_t *kind)
 		    operation->units > SMLM_OPERATION_UNITS_MAX)
 			return (false);
 	}
+	return (parameters_whole(kind) && kind->end_count > 0 &&
+	    kind->end_count <= SMLM_ISA_OPERAND_VALUES);
+}
+
+/* No kind has more names in one list than operations. */
+static bool
+parameters_whole(const smlm_kind_t *kind)
+{
+	if (kind->parameter_count > SMLM_ISA_OPERAND_VALUES ||
+	    (kind->parameters == NULL && kind->parameter_count != 0))
+		return (false);
+	for (uint32_t i = 0; i < kind->parameter_count; i++)
+		if (kind->parameters[i].least > kind->parameters[i].greatest)
+			return (false);
 	return (true);
 }
 

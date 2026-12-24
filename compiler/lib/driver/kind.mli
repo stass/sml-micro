@@ -51,6 +51,11 @@ end
 
 val max_name_bytes : int
 
+(** How a declaration spells a type and a form. *)
+val scalar_name : scalar -> string
+
+val form_name : form -> string
+
 (** [alike key items] is the first two of [items], in their order, to which
     [key] gives one text, if there are such. *)
 val alike : ('a -> string) -> 'a list -> ('a * 'a) option

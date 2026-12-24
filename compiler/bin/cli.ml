@@ -8,7 +8,7 @@
    file.
 
    [commands] lists every subcommand the compiler is to have.  build,
-   asm and dis are implemented; each other command names the plan item that
+   kinds, asm and dis are implemented; each other command names the plan item that
    provides it and answers "not implemented yet" with a nonzero status, so
    no caller mistakes a stub for success.  An unknown or missing command,
    or the wrong count of arguments, gets the usage text.  No argument and
@@ -26,12 +26,13 @@ type input =
   | Too_large
   | Unreadable of string
 
-type role = Image | Code | Listing
+type role = Image | Code | Listing | Generated of string
 
 let role_word = function
   | Image -> "IMAGE"
   | Code -> "CODE"
   | Listing -> "LISTING"
+  | Generated name -> name
 
 type file = { role : role; path : string; contents : string }
 
@@ -43,6 +44,7 @@ type output =
       image : file;
       listing : file option;
     }
+  | Files of { sources : string list; files : file list }
 
 type outcome = {
   status : int;
@@ -53,6 +55,7 @@ type outcome = {
 
 type action =
   | Build
+  | Kinds
   | Assemble
   | Disassemble
   | Provided_by of string
@@ -63,6 +66,9 @@ let commands =
   [ { name = "build";
       summary = "compile a program into an image";
       action = Build };
+    { name = "kinds";
+      summary = "write the C of a firmware's kinds of device";
+      action = Kinds };
     { name = "asm";
       summary = "assemble instruction text into a code section";
       action = Assemble };
@@ -192,15 +198,15 @@ let compiled ~sources ~image ~listing program =
   | Ok compiled -> listed ~sources ~image ~listing compiled
   | Error refusal -> driver_refused refusal
 
-(* The bytes of one input of a build, as [word] calls it, and what [next]
+(* The bytes of one input of [command], as [word] calls it, and what [next]
    makes of them. *)
-let build_input ~read ~word ~path ~limit next =
+let input command ~read ~word ~path ~limit next =
   match read ~path ~limit with
   | Contents text -> next text
   | Too_large ->
-    input_refused "build" (Printf.sprintf "%s is larger than %d bytes" word limit)
+    input_refused command (Printf.sprintf "%s is larger than %d bytes" word limit)
   | Unreadable reason ->
-    input_refused "build" (Printf.sprintf "cannot read %s: %s" word reason)
+    input_refused command (Printf.sprintf "cannot read %s: %s" word reason)
 
 (* What a build reads besides its source: the paths of the declarations of a
    product's kinds, and of the manifest, if any. *)
@@ -214,16 +220,16 @@ type build = {
 
 let inputs { kinds; manifest; source; _ } = kinds @ Option.to_list manifest @ [ source ]
 
-(* The structures of the kinds, those of a product among them, judged before the
-   program. *)
-let with_kinds_judged ~read { kinds; _ } next =
+(* The structures of the release's kinds and of those that a product's files
+   [kinds] declare, all judged before anything is made of one. *)
+let with_kinds_judged command ~read kinds next =
   let rec texts read_so_far = function
     | [] -> (
       match Kinds.with_product (List.rev read_so_far) with
       | Ok kinds -> next kinds
-      | Error reason -> input_refused "build" reason)
+      | Error reason -> input_refused command reason)
     | path :: paths ->
-      build_input ~read
+      input command ~read
         ~word:(Source_text.escaped_path (Source_text.path path))
         ~path ~limit:Toml_table.max_bytes
         (fun text -> texts ((path, text) :: read_so_far) paths)
@@ -234,7 +240,7 @@ let with_manifest ~read { manifest; _ } next =
   match manifest with
   | None -> next None
   | Some path ->
-    build_input ~read ~word:"the manifest" ~path
+    input "build" ~read ~word:"the manifest" ~path
       ~limit:Toml_table.max_bytes (fun text ->
         match Manifest.read text with
         | Error reason -> input_refused "build" ("the manifest: " ^ reason)
@@ -252,9 +258,9 @@ let with_devices_refused answer =
       else Ok built)
 
 let build_files ~read ({ source; image; listing; _ } as build) =
-  with_kinds_judged ~read build (fun kinds ->
+  with_kinds_judged "build" ~read build.kinds (fun kinds ->
       with_manifest ~read build (fun manifest ->
-          build_input ~read ~word:"the source" ~path:source
+          input "build" ~read ~word:"the source" ~path:source
             ~limit:Parse.max_source_bytes (fun text ->
               compiled ~sources:(inputs build) ~image ~listing
                 (match manifest with
@@ -262,6 +268,11 @@ let build_files ~read ({ source; image; listing; _ } as build) =
                 | Some manifest ->
                   with_devices_refused
                     (Driver.app Driver.chosen ~kinds ~manifest ~path:source text)))))
+
+let too_many_kinds command =
+  refuse
+    (Printf.sprintf "smlmc %s: more than %d files of kinds\n" command
+       Kinds.max_files)
 
 let outputs_overlap =
   refuse
@@ -302,13 +313,33 @@ let build ~read arguments =
     refuse
       "usage: smlmc build [--kinds KINDS]... [--listing LISTING] [MANIFEST] SOURCE IMAGE\n"
   | Some { kinds; _ } when List.length kinds > Kinds.max_files ->
-    refuse
-      (Printf.sprintf "smlmc build: more than %d files of kinds\n"
-         Kinds.max_files)
+    too_many_kinds "build"
   | Some build ->
     let outputs = build.image :: Option.to_list build.listing in
     if spelled_twice (inputs build @ outputs) then outputs_overlap
     else build_files ~read build
+
+let generated_overlap =
+  refuse
+    "smlmc kinds: a file to write in DIRECTORY, or its .partial file, is one of \
+     KINDS\n"
+
+let kinds_files ~read ~kinds ~directory =
+  with_kinds_judged "kinds" ~read kinds (fun structures ->
+      let file { Kinds_c.name; contents } =
+        { role = Generated name; path = Filename.concat directory name; contents }
+      in
+      { (answer ~status:0 ~stdout:"" ~stderr:"") with
+        output =
+          Files { sources = kinds; files = List.map file (Kinds_c.files structures) }
+      })
+
+let kinds ~read arguments =
+  match build_words ~listing:None ~kinds:[] [] arguments with
+  | Some (None, kinds, [ _ ]) when List.length kinds > Kinds.max_files ->
+    too_many_kinds "kinds"
+  | Some (None, kinds, [ directory ]) -> kinds_files ~read ~kinds ~directory
+  | Some _ | None -> refuse "usage: smlmc kinds [--kinds KINDS]... DIRECTORY\n"
 
 let verifier_refused refusal =
   internal "build" ("the verifier refused the image: " ^ refusal)
@@ -324,6 +355,7 @@ let answer_command ~read word arguments =
   | Some ({ action = Provided_by item; _ } as command) ->
     not_implemented command item
   | Some { action = Build; _ } -> build ~read arguments
+  | Some { action = Kinds; _ } -> kinds ~read arguments
   | Some { action = Assemble; _ } -> assemble ~read arguments
   | Some { action = Disassemble; _ } -> disassemble ~read arguments
 

@@ -1,163 +1,79 @@
-(* Fuzz targets of Kind.read, the reader of a declaration of kinds of device.
+(* Fuzz targets of Kind.read, the reader of a declaration of kinds of device,
+   and of Kinds_c.files, the writer of their C.
 
    One takes texts that are near a declaration: a printed one with pieces of
    TOML's and the format's words put into it, over it, or in place of it.  The
    reader answers each without raising, a refusal in one line of printable
    ASCII, and what it reads of one is within the bounds of the instruction
-   set.  The other prints a random structure in a random order of its tables,
-   keys and names, with comments, and expects the structure back, its
-   identification that of any other order.  The random states have fixed
-   seeds. *)
+   set.  The other prints a random structure (Kind_gen) and expects the
+   structure back, its identification that of any other order.  Of each that is
+   read, the C written is the generator's own words, its own marks and composed
+   names, whatever the declaration holds.  The random states have fixed seeds. *)
 
+open Kind_gen
 module Gen = QCheck2.Gen
 
-(* {1 A random structure, and its text in a random order} *)
+(* {1 The C} *)
 
-let scalar_names = [ "bool"; "i8"; "i16"; "i32"; "i64"; "u8"; "u16"; "u32"; "u64" ]
+(* Every word of the C that no name is composed of. *)
+let fixed_words =
+  [ "ifndef"; "define"; "endif"; "include"; "h"; "enum"; "typedef"; "const"; "static"; "extern"; "return";
+    "void"; "state"; "first"; "second"; "third"; "uint32_t"; "uint64_t"; "INT64_C"; "smlmicro"; "smlm_fake";
+    "smlm_fake_call"; "smlm_kinds"; "smlm_kinds_fake"; "smlm_kinds_table"; "smlm_kind_t"; "smlm_operation_t";
+    "smlm_parameter_t"; "smlm_device_call_t"; "SMLM_KINDS_H"; "SMLM_KINDS_FAKE_H"; "SMLM_KINDS_COUNT";
+    "SMLM_FORM_CALL"; "SMLM_FORM_TAKE"; "SMLM_FORM_TAKE_PREFIX"; "SMLM_FORM_FILL"; "operations"; "arguments";
+    "results"; "form"; "units"; "operation_count"; "parameters"; "parameter_count"; "end_count"; "least";
+    "greatest"; "identity"; "identification" ]
 
-let scalars : (string * Kind.scalar) list =
-  List.combine scalar_names
-    [ Kind.Bool; Integer I8; Integer I16; Integer I32; Integer I64; Integer U8; Integer U16; Integer U32;
-      Integer U64 ]
+let is_word_byte = function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> true | _ -> false
+let is_mark c = String.contains " \t\n#\"'\\./*!{}[]()=,;:->" c
 
-let form_names : (Kind.form * string) list = [ (Call, "call"); (Take, "take"); (Take_prefix, "take_prefix"); (Fill, "fill") ]
+(* Every word of the comments, which hold no name of a declaration. *)
+let comment_words =
+  String.split_on_char ' '
+    "0 64 The What Where Written a an and answered answers are arguments at bits by call can carries \
+     declarations driver each edited either end error errors fake fail fill fills first follows for \
+     form from function functions h half i16 i32 i64 i8 bool in is it its kind kinds low number numbers \
+     not of operation operations or order parameter parameters place policies range results s smlm_fake \
+     smlmc success table take take_prefix takes taking that the their those two types u16 u32 u64 u8 value \
+     what whose with word words"
 
-let scalars_gen most = Gen.list_size (Gen.int_range 0 most) (Gen.oneof_list (List.map snd scalars))
+let words_of text =
+  List.filter (( <> ) "")
+    (String.split_on_char ' '
+       (String.map (fun c -> if is_word_byte c then c else ' ') text))
 
-(* At least [least] of [names], in their order. *)
-let some_of ~least names =
-  Gen.(
-    int_range least (List.length names) >>= fun count ->
-    map
-      (fun shuffled -> List.sort compare (List.filteri (fun i _ -> i < count) shuffled))
-      (shuffle_list names))
+(* The C with its comments apart; a guard's name stands in one too. *)
+let code_and_comments contents =
+  List.partition_map
+    (function
+      | Str.Text code -> Either.Left code
+      | Str.Delim comment -> Either.Right comment)
+    (Str.full_split (Str.regexp "/\\*\\([^*]\\|\\*[^/]\\)*\\*/") contents)
 
-let all gens = Gen.flatten_list gens
+(* A composed name: one of the prefixes, and after it parts that begin with a
+   letter, each [_] in one doubled. *)
+let composed = Str.regexp "\\(SMLM_KINDS_[A-Z]+\\|smlm_kinds_[a-z]+\\|smlm_kind\\)\\(_[A-Za-z]\\([A-Za-z0-9]\\|__\\)*\\)+$"
 
-let operation_gen operation : Kind.operation Gen.t =
-  Gen.(
-    oneof_list (List.map fst form_names) >>= fun form ->
-    some_of ~least:(if form = Kind.Call then 0 else 1) [ "Busy"; "Empty"; "Lost"; "a_1" ] >>= fun cases ->
-    all (List.map (fun case -> map (fun carries -> { Kind.case; carries }) (scalars_gen 1)) cases)
-    >>= fun errors ->
-    scalars_gen 3 >>= fun arguments ->
-    (if form = Kind.Call then scalars_gen 2 else pure []) >>= fun results ->
-    int_range 0 13 >|= fun price -> { Kind.operation; form; arguments; results; errors; price })
+let is_ours word =
+  List.mem word fixed_words
+  || String.for_all (function '0' .. '9' -> true | _ -> false) word
+  || String.starts_with ~prefix:"0x" word
+  || Str.string_match composed word 0
 
-let fits operation = Kind.argument_words operation <= 3 && Kind.answer_words operation <= 2
-
-let limits integer =
-  let { Types.bits; signed } = Types.integer_form integer in
-  let least = if signed then -(1 lsl (bits - 1)) else 0 in
-  (least, least + (1 lsl bits) - 1)
-
-let integers_gen integer =
-  let least, greatest = limits integer in
-  Gen.(
-    int_range least greatest >>= fun least ->
-    map (fun greatest -> Kind.Integers { integer; least; greatest }) (int_range least greatest))
-
-let default_gen (values : Kind.values) =
-  Gen.option
-    (match values with
-     | Flag -> Gen.int_range 0 1
-     | Integers { least; greatest; _ } -> Gen.int_range least greatest
-     | Words words -> Gen.int_range 0 (List.length words - 1))
-
-let parameter_gen parameter : Kind.parameter Gen.t =
-  Gen.(
-    oneof
-      [ pure Kind.Flag; map (fun words -> Kind.Words words) (some_of ~least:1 [ "Up"; "down"; "int" ]);
-        oneof_list [ Types.I8; I16; I32; U8; U16; U32 ] >>= integers_gen ]
-    >>= fun values ->
-    map (fun default -> { Kind.parameter; values; default }) (default_gen values))
-
-let kind_gen name operations : Kind.t Gen.t =
-  Gen.(
-    all (List.map operation_gen operations) >>= fun operations ->
-    some_of ~least:1 [ "drain"; "drop"; "off" ] >>= fun ends ->
-    oneof_list ends >>= fun default_end ->
-    some_of ~least:0 [ "line"; "pace"; "pin" ] >>= fun names ->
-    all (List.map parameter_gen names) >>= fun parameters ->
-    (if names = [] then pure [] else some_of ~least:0 names) >|= fun identity ->
-    { Kind.name = "Fuzz." ^ name; identification = ""; operations; ends; default_end; parameters;
-      identity })
-
-let structure_gen : Kind.structure Gen.t =
-  Gen.(
-    pair (some_of ~least:1 [ "clear"; "set"; "toggle" ]) (some_of ~least:0 [ "read"; "send" ])
-    >>= fun (first, second) ->
-    all (kind_gen "line" first :: (if second = [] then [] else [ kind_gen "wire" second ]))
-    >|= fun kinds -> { Kind.structure = "Fuzz"; kinds })
-
-let quoted name = "\"" ^ name ^ "\""
-let array names = "[" ^ String.concat ", " names ^ "]"
-
-let quoted_type scalar =
-  quoted (fst (List.find (fun (_, other) -> other = scalar) scalars))
-
-let types listed = array (List.map quoted_type listed)
-
-let shuffled join pieces = Gen.map (String.concat join) (Gen.shuffle_list pieces)
-let inline members = Gen.map (fun text -> "{ " ^ text ^ " }") (shuffled ", " members)
-let quoted_array names = Gen.map (fun names -> array (List.map quoted names)) (Gen.shuffle_list names)
-
-(* The whole operation on one line, or as a table of its own. *)
-let operation_text kind { Kind.operation; form; arguments; results; errors; price } =
-  let error { Kind.case; carries } = case ^ " = " ^ types carries in
-  Gen.(
-    inline (List.map error errors) >>= fun errors_text ->
-    let members =
-      [ "form = " ^ quoted (List.assoc form form_names); Printf.sprintf "price = %d" price ]
-      @ (if arguments = [] then [] else [ "arguments = " ^ types arguments ])
-      @ (if results = [] then [] else [ "results = " ^ types results ])
-      @ if errors = [] then [] else [ "errors = " ^ errors_text ]
-    in
-    let header = Printf.sprintf "[kind.%s.operations.%s] # an operation\n" kind operation in
-    map (fun text -> header ^ text ^ "\n") (shuffled "\n" members))
-
-(* The range is left out where it is the whole of the type. *)
-let parameter_text { Kind.parameter; values; default } =
-  let key name value = name ^ " = " ^ value in
-  let stated, spelled =
-    match values with
-    | Flag -> (Gen.pure [ key "type" (quoted "bool") ], fun number -> string_of_bool (number = 1))
-    | Integers { integer; least; greatest } ->
-      let first, last = limits integer in
-      let unless whole name number = if number = whole then [] else [ key name (string_of_int number) ] in
-      ( Gen.pure
-          ((key "type" (quoted_type (Integer integer)) :: unless first "least" least)
-           @ unless last "greatest" greatest),
-        string_of_int )
-    | Words words ->
-      ( Gen.map (fun words -> [ key "words" words ]) (quoted_array words),
-        fun number -> quoted (List.nth words number) )
+let written_c_is_ours structure =
+  let judged allowed word =
+    List.mem word allowed || is_ours word
+    || QCheck2.Test.fail_reportf "in the C: %S" word
   in
-  let default = List.map (fun number -> key "default" (spelled number)) (Option.to_list default) in
-  Gen.(stated >>= fun stated -> map (key parameter) (inline (stated @ default)))
-
-let kind_text { Kind.name; operations; ends; default_end; parameters; identity; _ } =
-  let kind = String.sub name 5 (String.length name - 5) in
-  Gen.(
-    quoted_array ends >>= fun ends ->
-    quoted_array identity >>= fun identity ->
-    all (List.map parameter_text parameters) >>= fun parameters ->
-    inline parameters >>= fun parameters ->
-    shuffled "\n"
-      [ "ends = " ^ ends; "default_end = " ^ quoted default_end; "identity = " ^ identity;
-        "parameters = " ^ parameters; "# a kind" ]
-    >>= fun keys ->
-    all (List.map (operation_text kind) operations) >|= fun operations ->
-    Printf.sprintf "[kind.%s]\n%s\n" kind keys :: operations)
-
-let structure_text ({ kinds; _ } : Kind.structure) =
-  Gen.(
-    all (List.map kind_text kinds) >>= fun tables ->
-    map (fun tables -> "structure = \"Fuzz\"\n" ^ tables) (shuffled "" (List.concat tables)))
-
-let declared_gen =
-  Gen.(structure_gen >>= fun structure ->
-       map2 (fun a b -> (structure, a, b)) (structure_text structure) (structure_text structure))
+  List.for_all
+    (fun { Kinds_c.name; contents } ->
+      let code, comments = code_and_comments contents in
+      let all allowed = List.for_all (fun text -> List.for_all (judged allowed) (words_of text)) in
+      is_ours (Filename.chop_extension name)
+      && String.for_all (fun c -> is_word_byte c || is_mark c) contents
+      && all [] code && all comment_words comments)
+    (Kinds_c.files [ structure ])
 
 let unidentified (structure : Kind.structure) =
   { structure with
@@ -166,7 +82,8 @@ let unidentified (structure : Kind.structure) =
 let read_back (structure, text, reordered) =
   let within = List.for_all (fun (kind : Kind.t) -> List.for_all fits kind.operations) structure.Kind.kinds in
   match (Kind.read text, Kind.read reordered) with
-  | Ok read, Ok again -> within && unidentified read = structure && read = again
+  | Ok read, Ok again ->
+    within && unidentified read = structure && read = again && written_c_is_ours read
   | Error _, Error _ -> not within
   | Ok _, Error _ | Error _, Ok _ -> false
 
@@ -192,13 +109,14 @@ let is_ascii_line text = String.for_all (fun c -> c >= ' ' && c <= '~') text
 let answered text =
   match Kind.read text with
   | Error reason -> is_ascii_line reason
-  | Ok { kinds; _ } ->
+  | Ok ({ kinds; _ } as read) ->
     kinds <> []
     && List.for_all
          (fun ({ operations; ends; identification; _ } : Kind.t) ->
            operations <> [] && List.length operations <= 256 && ends <> []
            && String.length identification = 8 && List.for_all fits operations)
          kinds
+    && written_c_is_ours read
 
 (* The texts of the bound's length on which a parser nests or compares the
    most. *)
@@ -213,6 +131,26 @@ let deep_texts () =
       "structure = \"A\"\n[kind.a.parameters]\n"
       ^ String.concat "" (List.init ((bound - 40) / 20) (Printf.sprintf "a%d={type=\"u8\"}\n")) ]
 
+(* The C grows with the text alone: the longest names in the most operations that
+   one text declares. *)
+let longest_c () =
+  let name prefix i = Printf.sprintf "%s%s%03d" prefix (String.make 28 '_') i in
+  let rec declared count =
+    let operation i = Printf.sprintf "%s={form=\"call\",price=1}\n" (name "a" i) in
+    let text =
+      Printf.sprintf "structure=\"%s\"\n[kind.%s]\nends=[\"a\"]\ndefault_end=\"a\"\n[kind.%s.operations]\n"
+        (name "S" 0) (name "k" 0) (name "k" 0)
+      ^ String.concat "" (List.init count operation)
+    in
+    if String.length text > Toml_table.max_bytes then declared (count - 1) else text
+  in
+  match Kind.read (declared 256) with
+  | Error reason -> Alcotest.fail reason
+  | Ok structure ->
+    let written = List.fold_left (fun sum { Kinds_c.contents; _ } -> sum + String.length contents) 0 in
+    Alcotest.(check bool) "below 64 times the text" true
+      (written (Kinds_c.files [ structure ]) < 64 * Toml_table.max_bytes)
+
 let target ~name ~count ~seed ~print gen property =
   QCheck_alcotest.to_alcotest
     ~rand:(Random.State.make [| seed |])
@@ -225,4 +163,5 @@ let () =
           target ~name:"a declaration is read back from any order" ~count:5_000 ~seed:137
             ~print:(fun (_, a, b) -> a ^ "\n---\n" ^ b)
             declared_gen read_back;
-          Alcotest.test_case "the texts of most work" `Quick deep_texts ] ) ]
+          Alcotest.test_case "the texts of most work" `Quick deep_texts;
+          Alcotest.test_case "the most C" `Quick longest_c ] ) ]

@@ -1,5 +1,21 @@
 (* Toml_table: see toml_table.mli.  Otoml parses the text. *)
 
+(* OCaml reads the digits of another base as a pattern of bits, so a great
+   number would be a negative one: an integer without a sign has none. *)
+module Number = struct
+  include Otoml.Base.OCamlNumber
+
+  let int_of_string text =
+    let number = int_of_string text in
+    if number < 0 && not (String.starts_with ~prefix:"-" text) then
+      failwith "an integer is too great";
+    number
+end
+
+module Otoml = struct
+  include Otoml.Base.Make (Number) (Otoml.Base.StringDate)
+end
+
 (* Otoml's work grows with the square of a hostile text: it compares each key
    with the ones before it and walks a dotted header for each key under it.
    The bound keeps one parse below a second, at many times the size of a

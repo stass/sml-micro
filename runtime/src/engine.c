@@ -505,7 +505,9 @@ check_tables_apart(const smlm_arena_t *by_class[CLASSES],
 		kind = &cfg->kinds[i];
 		if (in_an_arena(by_class, kind, sizeof(*kind)) ||
 		    in_an_arena(by_class, kind->operations,
-		    kind->operation_count * sizeof(kind->operations[0])))
+		    kind->operation_count * sizeof(kind->operations[0])) ||
+		    in_an_arena(by_class, kind->parameters,
+		    kind->parameter_count * sizeof(kind->parameters[0])))
 			return (SMLM_ERR_ARENA_OVERLAP);
 	}
 	for (uint32_t i = 0; i < cfg->device_count; i++) {

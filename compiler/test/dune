@@ -8,10 +8,21 @@
  (modules test_kind)
  (libraries driver str alcotest))
 
+(library
+ (name kind_gen)
+ (wrapped false)
+ (modules kind_gen)
+ (libraries driver qcheck-core))
+
 (test
  (name fuzz_kind)
  (modules fuzz_kind)
- (libraries driver alcotest qcheck-core qcheck-alcotest))
+ (libraries kind_gen driver str alcotest qcheck-core qcheck-alcotest))
+
+(executable
+ (name kind_samples)
+ (modules kind_samples)
+ (libraries kind_gen driver qcheck-core))
 
 (test
  (name test_code)

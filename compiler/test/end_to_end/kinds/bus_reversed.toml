@@ -1,0 +1,20 @@
+structure = "Bus"
+
+[kind.device.operations]
+fill = { errors = { Busy = [] }, price = 13, arguments = ["u8", "u64"], form = "fill" }
+some = { form = "take_prefix", price = 1, errors = { Empty = [] } }
+drain = { form = "take", price = 1, errors = { Empty = [] } }
+low = { form = "call", price = 0 }
+read = { errors = { Busy = ["u8"], Late = [] }, form = "call", arguments = ["u8"], results = ["u16"], price = 3 }
+
+[kind.device]
+default_end = "low"
+identity = ["address"]
+ends = ["drain", "low"]
+
+[kind.device.parameters]
+pull = { words = ["down", "none", "up"], default = "none" }
+on_edge = { type = "bool", default = false }
+wide = { type = "u32", least = 1 }
+address = { type = "u8", least = 0x08, greatest = 0x77 }
+offset = { type = "i32", default = -7 }

@@ -1,0 +1,17 @@
+item(id: :kind_tables_by_hand, title: "Tables of kinds written by hand beside those that smlmc kinds writes", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    smlmc kinds writes the table of kinds, the numbers and the type of a driver's table from a
+    declaration. Two tables of the same kinds are still written by hand: the boards' Pin.output
+    (runtime/ports/arm-m/pin_output.{h,c}, whose identification is no digest and whose end
+    policies are off, on and hold) and the runners' (runtime/test/runner_devices.c, whose two
+    identifications are copied bytes that a changed declaration must bring along).
+    compiler/test/end_to_end/kinds/firmware.c compares the pin's operations with the generated
+    ones, so they cannot part unseen; the end policies and the identification differ today.
+
+    To do: the boards' builds and the runners compile the generated files, and pin_output.{h,c}
+    goes. The runtime's CMake then needs smlmc's output: a directory handed in by the Makefile,
+    or by a release, which carries the files. Plan row M9a.2a writes each board's table and the
+    policy release; the runners' driver may become the fake with M9a.5.
+    """).
+}

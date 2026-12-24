@@ -122,6 +122,7 @@ typedef struct smlm_config smlm_config_t;
 typedef struct smlm_port smlm_port_t;
 typedef struct smlm_result smlm_result_t;
 typedef struct smlm_operation smlm_operation_t;
+typedef struct smlm_parameter smlm_parameter_t;
 typedef struct smlm_kind smlm_kind_t;
 typedef struct smlm_device smlm_device_t;
 
@@ -168,12 +169,29 @@ struct smlm_operation {
 };
 
 /*
- * A kind of device: its operations, which an image names by their place here,
- * and the identification by which an image states the kind.
+ * A parameter of a kind: the numbers from least to greatest are its values, a
+ * word of a closed list being its place there and a bool 0 or 1; and whether
+ * it is of the kind's identity, so that no two devices of one unit agree on
+ * every parameter that is.
+ */
+struct smlm_parameter {
+	int64_t		least;
+	int64_t		greatest;	/* at least least */
+	uint32_t	identity;	/* 0 or 1 */
+	uint32_t	unused;		/* 0; no padding depends on the target */
+};
+
+/*
+ * A kind of device: its operations, its parameters and its end policies, each
+ * named by its place in the kind, and the identification by which an image
+ * states the kind.  An end policy is its number alone here.
  */
 struct smlm_kind {
 	const smlm_operation_t	*operations;
+	const smlm_parameter_t	*parameters;		/* null without one */
 	uint32_t		 operation_count;	/* 1 to 256 */
+	uint32_t		 parameter_count;	/* at most 256 */
+	uint32_t		 end_count;		/* 1 to 256 */
 	uint8_t			 identification[SMLM_KIND_IDENTIFICATION];
 };
 
@@ -337,10 +355,13 @@ SMLM_LAYOUT_CHECK(config_kinds, offsetof(smlm_config_t, kinds) == 40);
 SMLM_LAYOUT_CHECK(config_size, sizeof(smlm_config_t) == 48 + 2 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(operation_units, offsetof(smlm_operation_t, units) == 3);
 SMLM_LAYOUT_CHECK(operation_size, sizeof(smlm_operation_t) == 4);
+SMLM_LAYOUT_CHECK(parameter_identity,
+    offsetof(smlm_parameter_t, identity) == 16);
+SMLM_LAYOUT_CHECK(parameter_size, sizeof(smlm_parameter_t) == 24);
 SMLM_LAYOUT_CHECK(kind_identification,
-    offsetof(smlm_kind_t, identification) == SMLM_PTR + 4);
+    offsetof(smlm_kind_t, identification) == 2 * SMLM_PTR + 12);
 SMLM_LAYOUT_CHECK(kind_size, sizeof(smlm_kind_t) ==
-    (SMLM_PTR + 12 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
+    (2 * SMLM_PTR + 20 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
 SMLM_LAYOUT_CHECK(device_state,
     offsetof(smlm_device_t, state) == 3 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(device_size, sizeof(smlm_device_t) == 4 * SMLM_PTR);

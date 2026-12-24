@@ -213,6 +213,7 @@ let refusals =
     (swapped "least = 8" "least = -1", "line 7: [kind.device.parameters.address] least is not from 0 to 255");
     (swapped "0x77" "0x100", "line 7: [kind.device.parameters.address] greatest is not from 8 to 255");
     (swapped "0x77" "7", "line 7: [kind.device.parameters.address] greatest is not from 8 to 255");
+    (swapped "\"u8\", least = 8" "\"i8\", least = 0x7FFFFFFFFFFFFF80", "not TOML: ");
     (swapped "0x77" "0x77, default = 120",
      "line 7: [kind.device.parameters.address] default is not from 8 to 119");
     (swapped "\"u8\", least = 8, greatest = 0x77" "\"bool\", greatest = 1",

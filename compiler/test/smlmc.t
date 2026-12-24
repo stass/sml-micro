@@ -9,6 +9,7 @@ and the files asm and build write.
   usage: smlmc COMMAND [ARGUMENT...]
   commands:
     build  compile a program into an image
+    kinds  write the C of a firmware's kinds of device
     asm    assemble instruction text into a code section
     dis    print a code section as instruction text
     plan   print the planning report of a firmware build
@@ -19,6 +20,7 @@ and the files asm and build write.
   usage: smlmc COMMAND [ARGUMENT...]
   commands:
     build  compile a program into an image
+    kinds  write the C of a firmware's kinds of device
     asm    assemble instruction text into a code section
     dis    print a code section as instruction text
     plan   print the planning report of a firmware build

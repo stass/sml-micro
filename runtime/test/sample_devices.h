@@ -36,12 +36,18 @@ static const smlm_operation_t bus_operations[] = {
 static const smlm_operation_t slow_operations[] = {
 	{ .arguments = 1, .results = 1, .units = SMLM_ISA_DEVICE_UNITS_MAX } };
 
+static const smlm_parameter_t bus_parameters[] = {
+	{ .least = 8, .greatest = 119, .identity = 1 },
+	{ .least = -1, .greatest = -1 } };
+
 static const smlm_kind_t sample_kinds[SAMPLE_KINDS] = {
 	[PIN] = { .operations = pin_operations, .operation_count = 1,
-	    .identification = PIN_BYTES },
+	    .end_count = 4, .identification = PIN_BYTES },
 	[BUS] = { .operations = bus_operations,
-	    .operation_count = BUS_OPERATIONS, .identification = BUS_BYTES },
+	    .operation_count = BUS_OPERATIONS, .parameters = bus_parameters,
+	    .parameter_count = 2, .end_count = 1,
+	    .identification = BUS_BYTES },
 	[SLOW] = { .operations = slow_operations, .operation_count = 1,
-	    .identification = SLOW_BYTES } };
+	    .end_count = 1, .identification = SLOW_BYTES } };
 
 #endif /* !SMLM_SAMPLE_DEVICES_H */

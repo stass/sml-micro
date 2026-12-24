@@ -205,7 +205,14 @@ M0 in progress (repo + skeletons). Today:
   what is not in it changes no identification); `Kinds` = the release's +
   a product's (`smlmc build --kinds FILE`, judged; the program is not told of
   them). Tests `test/test_kind.ml` (one change / one fault at a time),
-  `test/fuzz_kind.ml`.
+  `test/fuzz_kind.ml`, random declarations `test/kind_gen.ml`.
+  C of the kinds: `smlmc kinds [--kinds FILE]... DIRECTORY` (`Kinds_c.files`,
+  pure; `Cli.kinds`; written all or none by `Smlmc.all_files`): a header per
+  kind, `smlm_kinds.{h,c}` (the table), `smlm_kinds_fake.{h,c}` (adapters of
+  the fake driver, `runtime/fake/`). A name = `constant` / `lower` ROLE parts,
+  never written by hand; a new role or fixed word -> `fixed_words` in
+  `fuzz_kind.ml`. Compiled + run: `test/end_to_end/kinds.rb` (fixtures +
+  `firmware.c` in `kinds/`; random ones from `test/kind_samples.ml`).
 Field runs: `Field_runs.together` (`lib/emit/`), called by `Emit` over each stretch of written instructions: LDF/STF side by side on one base slot + shape, neighboring
   words in neighboring slots -> LDF2/LDF3/STF2/STF3 (one judgment of the object); off = `Emit.Fields_apart` (`Driver` `fields`).
   Runtime: one funnel for every count (`row_run`, `near_load_fields`, `heap_store_fields`; count = span of the row's A).

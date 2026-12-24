@@ -199,7 +199,8 @@ module Gen
         "static const smlm_operation_t smlm_vector_#{name}_operations[] = {\n#{list.join}};\n"
       end
       table = kinds.each_with_index.map do |(name, rows), i|
-        "\t{ smlm_vector_#{name}_operations, #{rows.size}, { #{i + 1} } },\n"
+        "\t{ .operations = smlm_vector_#{name}_operations, .operation_count = #{rows.size}, .end_count = 1,\n" \
+          "\t    .identification = { #{i + 1} } },\n"
       end
       needs = model.rows(:need).sort_by(&:number).map { kinds.keys.index(_1.kind) }
       <<~C

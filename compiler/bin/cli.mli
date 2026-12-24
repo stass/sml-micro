@@ -9,10 +9,10 @@ type input =
 
 (** Which output a file is, named by [role_word] in a message in place of
     its path. *)
-type role = Image | Code | Listing
+type role = Image | Code | Listing | Generated of string
 
-(** [role_word role] is the usage's word for [role]: IMAGE, CODE or
-    LISTING. *)
+(** [role_word role] is the usage's word for [role], IMAGE, CODE or LISTING, or
+    the name that smlmc gave a file it generated, no part of its path. *)
 val role_word : role -> string
 
 (** A file to write: which output it is, its path, as given, and its
@@ -23,7 +23,8 @@ type file = { role : role; path : string; contents : string }
     written, then the image is judged by the verifier (Verifier), and both
     are kept only if it admits it.  An image carries
     the path of the [source] it was compiled from, so that no output is
-    written over it. *)
+    written over it.  The files of smlmc kinds, with the declarations they were
+    made from, are kept only if all are written. *)
 type output =
   | Nothing
   | File of file
@@ -32,6 +33,7 @@ type output =
       image : file;
       listing : file option;
     }
+  | Files of { sources : string list; files : file list }
 
 (** The answer: what to write; text for standard output and standard
     error; the exit status.  Smlmc writes first; if that fails, or the
@@ -58,6 +60,10 @@ val verifier_refused : string -> outcome
 (** The answer when two of SOURCE, FUNCTIONS, CODE and LISTING are one
     file, or one is another's partial file, however they are spelled. *)
 val outputs_overlap : outcome
+
+(** The answer when a file that smlmc kinds writes, or its partial file, is one
+    that it read. *)
+val generated_overlap : outcome
 
 (** [no_verdict reason] is the answer when the verifier gives no verdict
     on an image smlmc wrote, for [reason]: smlmc cannot carry out the

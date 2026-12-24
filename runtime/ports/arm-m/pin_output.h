@@ -28,6 +28,7 @@ typedef enum smlm_pin_end {
 	SMLM_PIN_END_OFF,
 	SMLM_PIN_END_ON,
 	SMLM_PIN_END_HOLD,
+	SMLM_PIN_ENDS
 } smlm_pin_end;
 
 /*

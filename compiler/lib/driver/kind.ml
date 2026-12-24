@@ -28,16 +28,19 @@ let forms =
 let spelling_in values value =
   fst (List.find (fun (_, other) -> other = value) values)
 
+let scalar_name = spelling_in scalars
+let form_name = spelling_in forms
+
 (* {1 The identification} *)
 
 (* What an image can tell of a kind, a line for each fact.  No name holds a
    blank or a line's end, so two kinds of one text are one kind. *)
 let told ~name ~operations ~parameters ~ends =
   let line word values = String.concat " " (word :: values) ^ "\n" in
-  let types = List.map (spelling_in scalars) in
+  let types = List.map scalar_name in
   let error { case; carries } = line "error" (case :: types carries) in
   let operation { operation; form; arguments; results; errors; price } =
-    line "operation" [ operation; spelling_in forms form; string_of_int price ]
+    line "operation" [ operation; form_name form; string_of_int price ]
     ^ line "arguments" (types arguments)
     ^ line "results" (types results)
     ^ String.concat "" (List.map error errors)

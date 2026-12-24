@@ -321,11 +321,12 @@ test_tables_whole(smlm_unit_t *unit)
 {
 	static smlm_device_call_t *const one_missing[] = { operation_0, NULL,
 	    operation_2, operation_2 };
-	enum { SAMPLES = 17 };
+	enum { SAMPLES = 22 };
 	/* One operation more than an instruction can name, which the last
 	 * sample leaves out. */
 	static const smlm_operation_t many[SMLM_ISA_OPERAND_VALUES + 1];
 	static smlm_device_call_t *many_calls[SMLM_ISA_OPERAND_VALUES + 1];
+	static const smlm_parameter_t many_parameters[SMLM_ISA_OPERAND_VALUES + 1];
 
 	for (uint32_t i = 0; i <= SMLM_ISA_OPERAND_VALUES; i++)
 		many_calls[i] = operation_0;
@@ -334,6 +335,7 @@ test_tables_whole(smlm_unit_t *unit)
 		smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
 		smlm_kind_t kinds[SAMPLE_KINDS];
 		smlm_operation_t operation = bus_operations[0];
+		smlm_parameter_t parameter = bus_parameters[0];
 		smlm_device_t table[DEVICES];
 
 		memcpy(kinds, sample_kinds, sizeof(kinds));
@@ -344,6 +346,8 @@ test_tables_whole(smlm_unit_t *unit)
 		cfg.kinds = kinds;
 		cfg.devices = table;
 		kinds[PIN].operations = &operation;
+		kinds[PIN].parameters = &parameter;
+		kinds[PIN].parameter_count = 1;
 		switch (i) {
 		case 0: cfg.kinds = NULL; break;
 		case 1: cfg.devices = NULL; break;
@@ -366,6 +370,14 @@ test_tables_whole(smlm_unit_t *unit)
 			table[HEATER].calls = many_calls;
 			break;
 		case 16: operation.form = SMLM_FORM_COUNT; break;
+		case 17: kinds[BUS].parameters = NULL; break;
+		case 18:
+			kinds[BUS].parameters = many_parameters;
+			kinds[BUS].parameter_count = SMLM_ISA_OPERAND_VALUES + 1;
+			break;
+		case 19: parameter.greatest = parameter.least - 1; break;
+		case 20: kinds[BUS].end_count = 0; break;
+		case 21: kinds[BUS].end_count = SMLM_ISA_OPERAND_VALUES + 1; break;
 		default:
 			kinds[SLOW].operations = many;
 			kinds[SLOW].operation_count = SMLM_ISA_OPERAND_VALUES;
@@ -381,7 +393,7 @@ test_tables_whole(smlm_unit_t *unit)
 static void
 test_tables_apart(smlm_unit_t *unit)
 {
-	for (uint32_t i = 0; i < 6; i++) {
+	for (uint32_t i = 0; i < 7; i++) {
 		smlm_config_t cfg = config();
 		smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
 		smlm_kind_t kind = sample_kinds[PIN];
@@ -408,6 +420,10 @@ test_tables_apart(smlm_unit_t *unit)
 			device.calls = memcpy(last, calls, sizeof(calls));
 		} else if (i == 5) {
 			device.state = last;
+		} else if (i == 6) {
+			kind.parameters = memcpy(last, bus_parameters,
+			    sizeof(bus_parameters));
+			kind.parameter_count = 2;
 		}
 		SMLM_CHECK_EQ(unit, smlm_init(&e, &arena, 1, &cfg, &port),
 		    i == 0 ? SMLM_OK : SMLM_ERR_ARENA_OVERLAP);

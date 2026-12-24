@@ -1,0 +1,9 @@
+structure = "A"
+
+[kind.b_c]
+ends = ["set"]
+default_end = "set"
+
+[kind.b_c.operations]
+set = { form = "call", price = 0 }
+table = { form = "call", price = 0 }

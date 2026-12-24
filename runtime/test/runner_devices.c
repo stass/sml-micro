@@ -34,9 +34,9 @@ static const smlm_operation_t probe_operations[] = {
 
 static const smlm_kind_t runner_kinds[RUNNER_KINDS] = {
 	[PIN_OUTPUT] = { .operations = pin_operations, .operation_count = 1,
-	    .identification = PIN_OUTPUT_ID },
+	    .end_count = 4, .identification = PIN_OUTPUT_ID },
 	[PROBE] = { .operations = probe_operations, .operation_count = 8,
-	    .identification = PROBE_ID } };
+	    .end_count = 1, .identification = PROBE_ID } };
 
 static uint64_t
 words(uint32_t first, uint32_t second)

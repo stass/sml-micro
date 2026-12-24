@@ -275,15 +275,17 @@ stage-smlmc:
 # compiler/test/layout_facts/ with its shape section, which smlm-verify
 # admits, and with a fault seeded in it, which it refuses
 # (compiler/test/layout_facts/admitted.rb).
+# Then the C that smlmc kinds writes, compiled and linked with the runtime
+# (compiler/test/end_to_end/kinds.rb).
 # Then the programs of compiler/test/end_to_end/apps.rb, built with their
 # manifests and run through smlm_load, compared with the private runner.
 check-end-to-end: stage-smlmc
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' \
 	  compiler/test/end_to_end/root_map_fault.exe \
-	  compiler/test/layout_facts/shape_image.exe
+	  compiler/test/kind_samples.exe compiler/test/layout_facts/shape_image.exe
 	$(CMAKE) --build '$(BUILD)/runtime/plain' --target \
-	    smlm engine_runner engine_runner_collects app_runner_switch \
+	    smlmicro smlm engine_runner engine_runner_collects app_runner_switch \
 	    bench_runner_switch
 	$(RUBY) compiler/test/end_to_end/run.rb '$(abspath $(BUILD))/bin/smlmc' \
 	    '$(abspath $(BUILD))/bin/smlm-verify' \
@@ -293,6 +295,10 @@ check-end-to-end: stage-smlmc
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/layout_facts/shape_image.exe' \
 	    '$(abspath $(BUILD))/bin/smlm-verify' compiler/test/layout_facts \
 	    '$(abspath $(BUILD))/shape-images'
+	$(RUBY) compiler/test/end_to_end/kinds.rb '$(abspath $(BUILD))/bin/smlmc' \
+	    '$(BUILD)/runtime/plain' \
+	    '$(abspath $(BUILD))/compiler/default/compiler/test/kind_samples.exe' \
+	    '$(abspath $(BUILD))/kinds' 40 1
 	$(RUBY) compiler/test/end_to_end/apps.rb '$(abspath $(BUILD))/bin/smlmc' \
 	    '$(BUILD)/runtime/plain' bench '$(abspath $(BUILD))/apps'
 
@@ -541,12 +547,22 @@ fetch:
 # The long runs, in the runtime's fuzzing build (SMLM_FUZZER, which needs CC
 # set to a clang with libFuzzer): each fuzz target under libFuzzer
 # for SOAK_TIME seconds, then test_schedules over SOAK_SEEDS seeds, both from
-# SOAK_SEED, or a random seed when it is empty (runtime/test/soak.rb).
+# SOAK_SEED, or a random seed when it is empty (runtime/test/soak.rb).  First
+# the C of SOAK_KINDS random declarations of kinds, from SOAK_SEED or from 1,
+# written and compiled.
 SOAK_TIME ?= 600
 SOAK_SEEDS ?= 100000
 SOAK_SEED ?=
+SOAK_KINDS ?= 5000
 
-soak:
+soak: stage-smlmc
+	RUBY='$(RUBY)' $(DUNE) build --root . \
+	  --build-dir '$(abspath $(BUILD))/compiler' compiler/test/kind_samples.exe
+	$(CMAKE) --build '$(BUILD)/runtime/plain' --target smlmicro
+	$(RUBY) compiler/test/end_to_end/kinds.rb '$(abspath $(BUILD))/bin/smlmc' \
+	    '$(BUILD)/runtime/plain' \
+	    '$(abspath $(BUILD))/compiler/default/compiler/test/kind_samples.exe' \
+	    '$(abspath $(BUILD))/soak/kinds' '$(SOAK_KINDS)' '$(or $(SOAK_SEED),1)'
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/soak' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_HOST_TESTS=ON \
 	    -DSMLM_SANITIZE=ON -DSMLM_FUZZER=ON '-DSMLM_RUBY:STRING=$(RUBY)'
