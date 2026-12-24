@@ -34,7 +34,7 @@ class BudgetTest < Minitest::Test
   #
   # A step that selects no row, or changes nothing, raises, so a case cannot
   # pass by missing its row. `findings` is the complete list the check
-  # reports, in its order. Seven cases take more than one step, where one
+  # reports, in its order. Some cases take more than one step, where one
   # alone would bring an unrelated finding or cannot make the point.
   BROKEN = {
     # --- Declaration checks: `one per`, `some per`, intervals, references ---
@@ -74,36 +74,27 @@ class BudgetTest < Minitest::Test
       edit: [[:set, :process, { id: :logger_main }, { memory: :dma }]],
       findings: [[:dangling, :process, :memory, :logger_main, :dma]]
     },
-    # App logger requests a masked update of the register irq. The register
-    # is write-one-to-clear, so the build generates no update import for it.
-    # The grant of led.write, now without its request, is not reported: the
-    # check skips `grant` while `app_import` has a finding.
-    "import_not_offered" => {
-      edit: [[:set, :app_import, { app: :logger, import: "led.write" }, { import: "irq.update" }]],
-      findings: [[:dangling, :app_import, :import, :logger, "irq.update"]]
+    # Logger's image needs a kind of device that the firmware's table of
+    # kinds lacks.
+    "need_kind_unknown" => {
+      edit: [[:set, :need, { id: :logger_led }, { kind: "Pwm.output" }]],
+      findings: [[:dangling, :need, :kind, :logger_led, "Pwm.output"]]
     },
-    # The board has no pool class medium.
-    "pool_quota_unknown_class" => {
-      edit: [[:set, :app_pool_quota, { app: :logger, pool_class: :small }, { pool_class: :medium }]],
-      findings: [[:dangling, :app_pool_quota, :pool_class, :logger, :medium]]
+    # The table lists an output D7 twice.
+    "board_entry_twice" => {
+      edit: [[:add, 'board_entry(id: :d7_again, name: "D7", kind: "Pin.output", unit: :d8_in, places: 1).']],
+      findings: [[:duplicate, :board_entry, { name: "D7", kind: "Pin.output" }]]
     },
-    # Host policy does not grant sensor.rx to app sensor, whose manifest
-    # lists it, so the app is not admitted.
-    "import_not_granted" => {
-      edit: [[:drop, :grant, { app: :sensor, import: "sensor.rx" }]],
-      findings: [[:missing, :grant, { app: :sensor, import: "sensor.rx" }]]
+    # Host policy binds a need that sensor's image does not have.
+    "device_binding_without_need" => {
+      edit: [[:add, "device_binding(need: :sensor_buzzer, entry: :led_out, identity: 0, item: 2)."]],
+      findings: [[:dangling, :device_binding, :need, :sensor_buzzer, :sensor_buzzer]]
     },
-    # Host policy grants led.read to app logger, whose manifest does not
-    # list it.
-    "grant_not_requested" => {
-      edit: [[:add, 'grant(app: :logger, import: "led.read", item: 3).']],
-      findings: [[:dangling, :grant, :app_import, { app: :logger, import: "led.read" }]]
-    },
-    # Host policy grants sensor.rx to app sensor twice, as two members of
-    # its list: an import with more than one grant.
-    "grant_twice" => {
-      edit: [[:add, 'grant(app: :sensor, import: "sensor.rx", item: 3).']],
-      findings: [[:duplicate, :grant, { app: :sensor, import: "sensor.rx" }]]
+    # Host policy binds sensor's thermometer twice, as two members of its
+    # list.
+    "device_binding_twice" => {
+      edit: [[:add, "device_binding(need: :sensor_thermo, entry: :i2c0, identity: 0x49, item: 2)."]],
+      findings: [[:duplicate, :device_binding, { need: :sensor_thermo }]]
     },
     # Host policy binds the route samples to nothing, so app sensor is not
     # admitted.
@@ -153,7 +144,7 @@ class BudgetTest < Minitest::Test
       edit: [[:set, :arena, { memory: :normal }, { bytes: 20_480 }],
              [:set, :entry, { app: :sensor }, { required: :false }],
              [:set, :entry, { app: :logger }, { required: :false }]],
-      findings: [[:optional_app_left_out, { a: :logger, k: :arena, i: :normal, u: 15_216, s: 12_768 }]]
+      findings: [[:optional_app_left_out, { a: :logger, m: :normal, u: 15_216, s: 12_768 }]]
     },
     # An error: the parser block of the required
     # app sensor is 8,608 bytes: a heap of 4,096 with a bitmap and a table of
@@ -161,14 +152,14 @@ class BudgetTest < Minitest::Test
     # stack, scratch, mailbox, registrations and control of 3,840.
     "required_app_does_not_fit" => {
       edit: [[:set, :arena, { memory: :fast }, { bytes: 8192 }]],
-      findings: [[:required_app_does_not_fit, { a: :sensor, n: 1, k: :arena, i: :fast, u: 8608, s: 8192 }]]
+      findings: [[:required_app_does_not_fit, { a: :sensor, n: 1, m: :fast, u: 8608, s: 8192 }]]
     },
     # Both required apps exceed what the normal arena leaves, 100 bytes.
     # The first refusal refuses the call and the load reaches no later
     # entry, so only sensor is reported.
     "required_app_does_not_fit_first" => {
       edit: [[:set, :arena, { memory: :normal }, { bytes: 7812 }]],
-      findings: [[:required_app_does_not_fit, { a: :sensor, n: 1, k: :arena, i: :normal, u: 8088, s: 100 }]]
+      findings: [[:required_app_does_not_fit, { a: :sensor, n: 1, m: :normal, u: 8088, s: 100 }]]
     },
     # A required app bound to an optional app that does not fit. Logger is optional, and beside the
     # engine-wide lines and the required app sensor it does not fit. It is
@@ -177,7 +168,7 @@ class BudgetTest < Minitest::Test
     "optional_app_left_out" => {
       edit: [[:set, :entry, { app: :logger }, { required: :false }],
              [:set, :arena, { memory: :normal }, { bytes: 20_480 }]],
-      findings: [[:optional_app_left_out, { a: :logger, k: :arena, i: :normal, u: 15_216, s: 12_768 }],
+      findings: [[:optional_app_left_out, { a: :logger, m: :normal, u: 15_216, s: 12_768 }],
                  [:required_route_may_close, { r: :sensor_samples, a: :sensor, b: :logger }]]
     },
     # A left-out app's restart history is not reserved. logger_main keeps
@@ -188,7 +179,7 @@ class BudgetTest < Minitest::Test
       edit: [[:set, :entry, { app: :logger }, { required: :false }],
              [:set, :restart_bound, { process: :logger_main }, { limit: 16 }],
              [:set, :arena, { memory: :normal }, { bytes: 15_800 }]],
-      findings: [[:optional_app_left_out, { a: :logger, k: :arena, i: :normal, u: 15_304, s: 8088 }],
+      findings: [[:optional_app_left_out, { a: :logger, m: :normal, u: 15_304, s: 8088 }],
                  [:required_route_may_close, { r: :sensor_samples, a: :sensor, b: :logger }]]
     },
     # A parser heap of 1,966,080,000 bytes takes 35/32 of that with its
@@ -200,44 +191,134 @@ class BudgetTest < Minitest::Test
              [:set, :arena, { memory: :fast }, { bytes: 4_294_967_295 }]],
       findings: [[:process_block_too_large, { p: :sensor_parser, b: 2_150_404_128, l: 2**31 }]]
     },
-    # App sensor, which is granted the driver's import sensor.rx, has two
-    # request slots and the driver one transfer record: the required app
-    # does not fit the driver.
-    "driver_records_exceeded" => {
-      edit: [[:set, :driver, { id: :sensor_bus }, { transfer_records: 1 }]],
-      findings: [[:required_app_does_not_fit, { a: :sensor, n: 1, k: :driver, i: :sensor_bus, u: 2, s: 1 }]]
+    # --- Policy's bindings of devices, judged before any image is read ------
+
+    # Policy gives logger the console's UART, which the firmware has.
+    "firmware_unit_bound" => {
+      edit: [[:set, :need, { id: :logger_led }, { kind: "Stream.writer" }],
+             [:add, "device_binding(need: :logger_led, entry: :uart0_writer, identity: 0, item: 1)."]],
+      findings: [[:firmware_unit_bound, { d: :logger_led, e: :uart0_writer, u: :uart0 }]]
     },
-    # A receive queue of six leaves two of the eight blocks of the class
-    # small. Sensor's quota takes both, and logger's does not fit.
-    "pool_quota_exceeded" => {
-      edit: [[:set, :driver, { id: :sensor_bus }, { receive_queue: 6 }]],
-      findings: [[:required_app_does_not_fit, { a: :logger, n: 2, k: :pool, i: :small, u: 3, s: 2 }]]
+    # Policy gives logger the output D2, which is a line of the bus that it
+    # gives sensor's thermometer.
+    "pin_bound_twice" => {
+      edit: [[:add, "device_binding(need: :logger_led, entry: :d2_out, identity: 0, item: 1)."],
+             [:drop, :request, { need: :logger_clock }],
+             [:add, "device_binding(need: :logger_clock, entry: :i2c0, identity: 0x68, item: 2)."]],
+      findings: [[:pin_bound_twice, { u: :d2_out, v: :i2c0, x: :d2 }]]
     },
-    # A receive queue of nine exceeds the eight blocks of the class small by
-    # itself. No app has a quota of the class.
-    "pool_blocks_short" => {
-      edit: [[:drop, :app_pool_quota, { app: :sensor, pool_class: :small }],
-             [:drop, :app_pool_quota, { app: :logger, pool_class: :small }],
-             [:set, :driver, { id: :sensor_bus }, { receive_queue: 9 }]],
-      findings: [[:pool_blocks_short, { k: :small, q: 0, r: 9, b: 8 }]]
+    # The output D0 occupies a pin of the firmware's console.
+    "pin_bound_twice_firmware" => {
+      edit: [[:add, "device_binding(need: :logger_led, entry: :d0_out, identity: 0, item: 1)."]],
+      findings: [[:pin_bound_twice, { u: :d0_out, v: :uart0, x: :d0 }]]
     },
-    # The host allows one thread, and each grant of clock.monotonic holds
-    # one. Sensor takes it, and the required logger does not fit.
-    "native_resources_exceeded" => {
-      edit: [[:add, <<~FACTS]],
-        native_limit(kind: :threads, count: 1).
-        import_native(import: "clock.monotonic", kind: :threads, count: 1).
-      FACTS
-      findings: [[:required_app_does_not_fit, { a: :logger, n: 2, k: :native, i: :threads, u: 2, s: 1 }]]
+    # The bus has two places, and policy gives it to three parts whose
+    # addresses differ.
+    "places_exceeded" => {
+      edit: [[:set, :need, { id: :logger_led }, { kind: "I2c.device" }],
+             [:add, <<~FACTS]],
+               device_binding(need: :logger_clock, entry: :i2c0, identity: 0x68, item: 1).
+               device_binding(need: :logger_led, entry: :i2c0, identity: 0x20, item: 2).
+             FACTS
+      findings: [[:places_exceeded, { e: :i2c0, p: 2, n: 3 }]]
     },
-    # Apps sensor and logger are both granted sensor.rx, which the board
-    # does not share between apps. The request comes with the grant.
-    "exclusive_import_shared" => {
-      edit: [[:add, <<~FACTS]],
-        app_import(app: :logger, import: "sensor.rx").
-        grant(app: :logger, import: "sensor.rx", item: 3).
-      FACTS
-      findings: [[:exclusive_import_shared, { i: "sensor.rx", a: :logger, b: :sensor }]]
+    # Policy gives two apps the address 0x48 of one bus.
+    "identity_bound_twice" => {
+      edit: [[:add, "device_binding(need: :logger_clock, entry: :i2c0, identity: 0x48, item: 1)."]],
+      findings: [[:identity_bound_twice, { c: :logger_clock, d: :sensor_thermo, u: :i2c0, v: 0x48 }]]
+    },
+    # Two entries of one unit, of two kinds that both name an identity, are
+    # one device where the values agree.
+    "identity_bound_twice_two_kinds" => {
+      edit: [[:add, <<~FACTS],
+               device_kind(id: "I2c.watched", identity: :true).
+               board_entry(id: :i2c0_watched, name: "I2C0", kind: "I2c.watched", unit: :i2c0, places: 1).
+               device_binding(need: :logger_clock, entry: :i2c0_watched, identity: 0x48, item: 1).
+             FACTS
+             [:set, :need, { id: :logger_clock }, { kind: "I2c.watched" }]],
+      findings: [[:identity_bound_twice, { c: :logger_clock, d: :sensor_thermo, u: :i2c0, v: 0x48 }]]
+    },
+    # Policy gives an input to a need of an output.
+    "binding_of_another_kind" => {
+      edit: [[:add, "device_binding(need: :logger_led, entry: :d8_in, identity: 0, item: 1)."]],
+      findings: [[:binding_of_another_kind, { d: :logger_led, e: :d8_in, k: "Pin.output", j: "Pin.input" }]]
+    },
+
+    # --- Requests, decided in load order. An error for a required app -------
+
+    # Neither policy nor the image says what logger's LED is.
+    "need_unbound" => {
+      edit: [[:drop, :request, { need: :logger_led }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :need_unbound }]]
+    },
+    # The board prints no D77.
+    "request_finds_no_entry" => {
+      edit: [[:set, :request, { need: :logger_led }, { name: "D77" }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :request_finds_no_entry }]]
+    },
+    # The board has D8 as an input alone.
+    "request_finds_no_entry_of_its_kind" => {
+      edit: [[:set, :request, { need: :logger_led }, { name: "D8" }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :request_finds_no_entry }]]
+    },
+    # The board has the LED, and policy does not let logger name it.
+    "required_app_device_refused" => {
+      edit: [[:drop, :device_choice, { app: :logger, entry: :led_out }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :request_finds_no_entry }]]
+    },
+    # Logger asks for the console's UART, which policy lets it name.
+    "firmware_unit_requested" => {
+      edit: [[:set, :need, { id: :logger_led }, { kind: "Stream.writer" }],
+             [:set, :request, { need: :logger_led }, { name: "UART0" }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :firmware_unit_requested }]]
+    },
+    # Logger asks for D2, a line of the bus that policy gives sensor.
+    "requested_pin_in_use" => {
+      edit: [[:set, :request, { need: :logger_led }, { name: "D2" }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :requested_pin_in_use }]]
+    },
+    # Logger asks for a pin of the firmware's console.
+    "requested_pin_in_use_firmware" => {
+      edit: [[:set, :request, { need: :logger_led }, { name: "D0" }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :requested_pin_in_use }]]
+    },
+    # Logger asks for D7 as an input; sensor, loaded first, asked for it as
+    # an output.
+    "requested_pin_in_use_by_request" => {
+      edit: [[:set, :need, { id: :logger_led }, { kind: "Pin.input" }],
+             [:set, :request, { need: :logger_led }, { name: "D7" }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :requested_pin_in_use }]]
+    },
+    # The bus has one place, which policy gave to sensor. The addresses
+    # differ.
+    "requested_places_taken" => {
+      edit: [[:set, :board_entry, { id: :i2c0 }, { places: 1 }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_clock, x: :requested_places_taken }]]
+    },
+    # Both apps ask for the output D7.
+    "requested_places_taken_by_request" => {
+      edit: [[:set, :request, { need: :logger_led }, { name: "D7" }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :requested_places_taken }]]
+    },
+    # Logger asks for the address that policy gave sensor. The bus has a
+    # place left.
+    "requested_identity_in_use" => {
+      edit: [[:set, :request, { need: :logger_clock }, { identity: 0x48 }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_clock, x: :requested_identity_in_use }]]
+    },
+    # Two needs of logger ask for one address.
+    "requested_identity_in_use_by_request" => {
+      edit: [[:set, :board_entry, { id: :i2c0 }, { places: 3 }],
+             [:set, :need, { id: :logger_led }, { kind: "I2c.device" }],
+             [:set, :request, { need: :logger_led }, { name: "I2C0", identity: 0x68 }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :requested_identity_in_use }]]
+    },
+    # A report. Both apps are optional, and logger asks for D77.
+    "optional_app_device_refused" => {
+      edit: [[:set, :entry, { app: :sensor }, { required: :false }],
+             [:set, :entry, { app: :logger }, { required: :false }],
+             [:set, :request, { need: :logger_led }, { name: "D77" }]],
+      findings: [[:optional_app_device_refused, { a: :logger, d: :logger_led, x: :request_finds_no_entry }]]
     },
     # The engine has one app slot and the selection two entries.
     "selection_exceeds_app_slots" => {
@@ -249,13 +330,14 @@ class BudgetTest < Minitest::Test
       edit: [[:add, "endpoint(id: :host_exit, number: 2)."]],
       findings: [[:number_names_endpoint, { a: :logger, n: 2, e: :host_exit }]]
     },
-    # Logger's policy lists 256 grants, one past the bound, each of an
-    # import its manifest requests.
+    # Logger's policy lists 256 bindings of devices, one past the bound, each
+    # of a need of its image.
     "policy_list_past_bound" => {
-      edit: [[:add, (1..254).map { |n| <<~FACTS }.join]],
-        board_import(id: "spare.#{n}", shared: :true).
-        app_import(app: :logger, import: "spare.#{n}").
-        grant(app: :logger, import: "spare.#{n}", item: #{n + 2}).
+      edit: [[:add, (1..256).map { |n| <<~FACTS }.join]],
+        board_unit(id: :spare_#{n}, firmware: :false).
+        board_entry(id: :spare_#{n}, name: "SPARE#{n}", kind: "Pin.output", unit: :spare_#{n}, places: 1).
+        need(id: :logger_spare_#{n}, app: :logger, name: :spare_#{n}, index: #{n + 1}, kind: "Pin.output").
+        device_binding(need: :logger_spare_#{n}, entry: :spare_#{n}, identity: 0, item: #{n}).
       FACTS
       findings: [[:policy_list_past_bound, { a: :logger, l: :grants, n: 256, m: 255 }]]
     },
@@ -507,7 +589,7 @@ class BudgetTest < Minitest::Test
   # cases, told apart by the variables bound, as it has constraints.
   def test_every_constraint_fires_alone
     constraints = File.read(RULES).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).tally
-    assert_equal 24, constraints.size
+    assert_equal 29, constraints.size
     assert_equal(
       {
         binding_target_unknown: 3, figure_above_ceiling: 2, required_route_may_close: 2,
@@ -527,25 +609,146 @@ class BudgetTest < Minitest::Test
   # The constraints a load does not run as this specification's rules: the
   # image's rules, which the build checks here on the manifests and the
   # image checks at load in its header and body; the reports of the
-  # planning tool; and the arena and pool checks of the configuration
-  # alone, which no entry decides.
+  # planning tool; and the arena check of the configuration alone, which no
+  # entry decides.
   BUILD_ONLY = %i[
     class_started_and_spawned spawned_class_restarts restart_bound_missing
     restart_limit_out_of_range restart_window_too_short heap_space_misaligned
     process_block_too_large slot_identities_exceed_word record_exceeds_mailbox
     fuel_cap_below_maxstep route_forms_differ
     optional_app_left_out required_route_may_close caps_exceed_host_fuel
-    arena_overcommitted pool_blocks_short
+    arena_overcommitted
   ].freeze
 
   # Every other constraint is a rule of the load and has its place in the
-  # one order. required_app_does_not_fit is the outcome of
-  # capacity_exceeded for a required entry.
+  # one order, or is the outcome of rules that have: of capacity_exceeded,
+  # and of the rules on a need that policy leaves open.
+  OUTCOMES = %i[required_app_does_not_fit required_app_device_refused optional_app_device_refused].freeze
+  NEED_RULES = %i[
+    need_unbound request_finds_no_entry firmware_unit_requested requested_pin_in_use
+    requested_places_taken requested_identity_in_use
+  ].freeze
+
   def test_every_load_rule_has_its_phase
     labels = File.read(RULES).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).uniq
     rules = database("manifest_example").check!.rows(:load_rule).map(&:rule)
-    assert_equal [], labels - BUILD_ONLY - rules - [:required_app_does_not_fit]
+    assert_equal [], labels - BUILD_ONLY - rules - OUTCOMES
     assert_includes rules, :capacity_exceeded
+    assert_equal [], NEED_RULES - rules
+  end
+
+  # Each rule on a need has a case named after it in which it is the one rule
+  # broken, and no refusal of a need states another rule.
+  def test_every_rule_on_a_need_fires_alone
+    stated = File.read(RULES).scan(/^(?:request_barred|request_clash|device_refusal)\(.*rule: :(\w+)\) if/).flatten
+    assert_equal NEED_RULES.sort, stated.map(&:to_sym).uniq.sort
+    NEED_RULES.each do |rule|
+      assert_equal([rule], BROKEN.fetch(rule.to_s).fetch(:findings).map { |_, bindings| bindings[:x] })
+    end
+  end
+
+  # --- The record of what is bound ------------------------------------------
+
+  BOTH_OPTIONAL = [[:set, :entry, { app: :sensor }, { required: :false }],
+                   [:set, :entry, { app: :logger }, { required: :false }]].freeze
+  LOGGER_ASKS_D7 = [:set, :request, { need: :logger_led }, { name: "D7" }].freeze
+  SENSOR_ASKS_D77 = [:add, <<~FACTS].freeze
+    need(id: :sensor_fan, app: :sensor, name: :fan, index: 2, kind: "Pin.output").
+    request(need: :sensor_fan, name: "D77", identity: 0).
+  FACTS
+
+  # The specification with each admitted app as a finding too, since the rows
+  # of a configuration with findings cannot be read otherwise: an app that is
+  # neither admitted nor refused would show in nothing.
+  ADMISSIONS = Strata.program(files: [POLICY, RULES], text: "forbid admits if admitted(app: a).")
+
+  def edited_findings(*steps)
+    findings(edited(steps, "record", ADMISSIONS.database(files: [File.join(DIR, "cases", "manifest_example.dl")])))
+  end
+
+  def admits(*apps) = apps.map { [:admits, { a: _1 }] }
+
+  # What the clean example binds: policy's thermometer beside logger's clock
+  # on one bus, and the two outputs.
+  def test_requests_are_bound_in_load_order
+    model = database("manifest_example").check!
+    assert_equal({ 1 => :sensor_power, 2 => :logger_clock, 3 => :logger_led },
+                 model.rows(:request_step).to_h { [_1.step, _1.need] })
+    assert_equal [1, 2, 3], model.rows(:request_bound).map(&:step).sort
+  end
+
+  # An optional app refused for its last need gives back the pin that an
+  # earlier request of it took, and takes no memory: beside it logger would
+  # not fit this arena (optional_apps_fit_in_order).
+  def test_refused_app_gives_back_its_requests
+    assert_equal [[:optional_app_device_refused, { a: :sensor, d: :sensor_fan, x: :request_finds_no_entry }],
+                  *admits(:logger)],
+                 edited_findings(*BOTH_OPTIONAL, LOGGER_ASKS_D7, SENSOR_ASKS_D77,
+                                 [:set, :arena, { memory: :normal }, { bytes: 20_480 }])
+  end
+
+  # So does one that is left out for its memory.
+  def test_app_that_does_not_fit_gives_back_its_requests
+    left_out = [:optional_app_left_out, { a: :sensor, m: :fast, u: 8608, s: 8192 }]
+    small = [:set, :arena, { memory: :fast }, { bytes: 8192 }]
+    assert_equal [left_out, *admits(:logger)], edited_findings(*BOTH_OPTIONAL, LOGGER_ASKS_D7, small)
+    # Policy's binding stands though its app is left out.
+    assert_equal [left_out, [:optional_app_device_refused, { a: :logger, d: :logger_clock, x: :requested_identity_in_use }]],
+                 edited_findings(*BOTH_OPTIONAL, [:set, :request, { need: :logger_clock }, { identity: 0x48 }], small)
+  end
+
+  # The app admitted first keeps the pin: a required app before an optional
+  # one, wherever the host lists them.
+  def test_required_app_takes_first
+    assert_equal [[:optional_app_device_refused, { a: :sensor, d: :sensor_power, x: :requested_places_taken }],
+                  *admits(:logger)],
+                 edited_findings([:set, :entry, { app: :sensor }, { required: :false }], LOGGER_ASKS_D7)
+  end
+
+  # No request takes what policy bound, though its app is loaded first.
+  def test_policy_takes_before_any_request
+    assert_equal [[:required_app_device_refused, { a: :sensor, n: 1, d: :sensor_power, x: :requested_places_taken }],
+                  *admits(:logger)],
+                 edited_findings([:add, "device_binding(need: :logger_led, entry: :d7_out, identity: 0, item: 1)."])
+  end
+
+  # An app refused for a need is not held against the arenas: its demand
+  # would exceed the fast one.
+  def test_refused_app_is_not_held_to_capacity
+    assert_equal [[:optional_app_device_refused, { a: :sensor, d: :sensor_fan, x: :request_finds_no_entry }],
+                  *admits(:logger)],
+                 edited_findings(*BOTH_OPTIONAL, SENSOR_ASKS_D77, [:set, :arena, { memory: :fast }, { bytes: 8192 }])
+  end
+
+  # The first refusal of a required app refuses the call, and no refusal of a
+  # later entry is reported.
+  def test_no_refusal_of_a_need_after_the_call_is_refused
+    refused = [[:required_app_device_refused, { a: :sensor, n: 1, d: :sensor_fan, x: :request_finds_no_entry }]]
+    logger_asks_d77 = [:set, :request, { need: :logger_led }, { name: "D77" }]
+    assert_equal refused, edited_findings(SENSOR_ASKS_D77, logger_asks_d77)
+    assert_equal [*refused, [:required_route_may_close, { r: :sensor_samples, a: :sensor, b: :logger }]],
+                 edited_findings(SENSOR_ASKS_D77, logger_asks_d77, [:set, :entry, { app: :logger }, { required: :false }])
+  end
+
+  # Where policy binds a need, its request enters no decision.
+  def test_request_of_a_bound_need_is_not_read
+    assert_equal admits(:logger, :sensor),
+                 edited_findings([:set, :request, { need: :logger_led }, { name: "D77" }],
+                                 [:add, "device_binding(need: :logger_led, entry: :led_out, identity: 0, item: 1)."])
+  end
+
+  # A request that breaks two rules: the refusal is that of the lower rank,
+  # so a bus without a place left says so, whatever the address.
+  def test_places_are_refused_before_identities
+    refused = { a: :logger, n: 2, d: :logger_clock }
+    assert_equal [[:required_app_device_refused, { **refused, x: :requested_identity_in_use }],
+                  [:required_app_device_refused, { **refused, x: :requested_places_taken }],
+                  *admits(:sensor)],
+                 edited_findings([:set, :board_entry, { id: :i2c0 }, { places: 1 }],
+                                 [:set, :request, { need: :logger_clock }, { identity: 0x48 }])
+    ranks = database("manifest_example").check!.rows(:load_rule).to_h { [_1.rule, _1.rank] }
+    assert_operator ranks.fetch(:requested_places_taken), :<, ranks.fetch(:requested_identity_in_use)
+    assert_operator ranks.fetch(:places_exceeded), :<, ranks.fetch(:identity_bound_twice)
   end
 
   # The load order: the required entries in the host's order, then the
@@ -833,7 +1036,7 @@ class BudgetTest < Minitest::Test
     )
     assert_equal(
       { fast: 34_688, normal: 71_808, dma: 0 },
-      model.rows(:resource, kind: :arena).to_h { [_1.id, _1.supply] }
+      model.rows(:arena_supply).to_h { [_1.memory, _1.supply] }
     )
     # Per app and memory class, as the planning report prints it.
     assert_equal(
@@ -846,21 +1049,12 @@ class BudgetTest < Minitest::Test
     )
   end
 
-  def test_demo_drivers_and_routes
+  def test_demo_objects_and_routes
     model = database("demo_four_apps").check!
     # A 4,096-byte heap holds the largest object, 1,024 bytes of
     # payload and its 4-byte header.
     assert_equal [1028], model.rows(:heap_object_ledger).map(&:largest_object_bytes).uniq
     assert_equal 8, model.rows(:heap_object_ledger).size
-    assert_equal(
-      { radio: [2, 4], sensor_bus: [2, 4], uart: [2, 4] },
-      model.rows(:driver_ledger).to_h { [_1.driver, [_1.requests, _1.transfer_records]] }
-    )
-    # Quotas of the apps, receive queues of the drivers, blocks.
-    assert_equal(
-      { large: [2, 2, 4], small: [8, 8, 16] },
-      model.rows(:pool_ledger).to_h { [_1.pool_class, [_1.quotas, _1.receive_queues, _1.blocks]] }
-    )
     # Both sides' largest encodings and limits of every route.
     assert_equal(
       {
@@ -966,18 +1160,8 @@ class BudgetTest < Minitest::Test
     assert_equal %i[logger_main sensor_parser], model.rows(:restart_bound).map(&:process)
     assert_equal %i[sensor_parser], model.rows(:heartbeat).map(&:process)
     assert_equal %i[logger_main sensor_parser], model.rows(:restarts).map(&:process)
-    # pool_blocks = { small = 2 }, and the logger's quota of one.
-    assert_equal(
-      { small: [3, 4, 8] },
-      model.rows(:pool_ledger).to_h { [_1.pool_class, [_1.quotas, _1.receive_queues, _1.blocks]] }
-    )
     # A spawned class has no service.
     assert_equal %i[logger_main sensor_parser], model.rows(:service).map(&:process)
-    # Register imports: no masked update of a write-one-to-clear register.
-    assert_equal(
-      %w[clock.monotonic irq.read irq.write led.read led.update led.write sensor.rx],
-      model.rows(:offered).map(&:import)
-    )
   end
 
   # The largest record of each kind against each ring: message bytes,

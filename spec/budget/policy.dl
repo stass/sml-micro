@@ -22,8 +22,8 @@ ceiling_figure(id: :mailbox_bytes, code: 9).
 ceiling_figure(id: :registrations, code: 10).
 
 # The lists of a policy, in the order a load reads them, each with the most
-# members one entry's list may hold: the imports it grants, and the binding
-# of each route. A load refuses a list past its bound before it reads it.
+# members one entry's list may hold: the devices it binds to needs
+# (`grants`), and the binding of each route. A load refuses a list past its bound before it reads it.
 relation policy_list_name(id: symbol, code: 0..255, most: 1..65535)
   lone per id, lone per code.
 policy_list_name(id: :grants, code: 0, most: 255).

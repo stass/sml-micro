@@ -40,17 +40,6 @@ relation exit_policy(id: symbol).
 exit_policy(id: :stop).
 exit_policy(id: :restart).
 
-# Registers: access width and side effects.
-relation register_width(bits: 8..32).
-register_width(bits: 8).
-register_width(bits: 16).
-register_width(bits: 32).
-
-relation register_effect(id: symbol).
-register_effect(id: :none).
-register_effect(id: :write_one_to_clear).
-register_effect(id: :clear_on_read).
-
 # The structure sizes the ledger needs: every line is derived from the
 # structure sizes reported by the C build.
 relation size_name(id: symbol).
@@ -62,7 +51,7 @@ size_name(id: :object_header).          # header of one heap object
 size_name(id: :max_object).             # largest heap object without its header
 size_name(id: :mark_stack_entry).       # one entry of the collector's mark stack
 size_name(id: :app_control_base).       # app control without handles and process table
-size_name(id: :handle).                 # one import or route handle of an app
+size_name(id: :handle).                 # one device or route handle of an app
 size_name(id: :process_entry).          # one slot of an app's process table
 size_name(id: :request_record).         # metadata of one request slot
 size_name(id: :transfer_record).        # one transfer record of a driver
@@ -84,14 +73,6 @@ engine_config_name(id: :app_slots).      # the apps one engine can hold
 # policy_list_name, binding_kind) are in policy.dl, which spec/trace loads
 # too.
 
-# What an entry's demand is held against at load: an arena, a pool class, a
-# driver's transfer records, a kind of native resource.
-relation resource_kind(id: symbol).
-resource_kind(id: :arena).
-resource_kind(id: :pool).
-resource_kind(id: :driver).
-resource_kind(id: :native).
-
 # The one order of a load. The call and the selection are decided once, in
 # the pass that reads the selection; then each entry in load order, in the
 # phases from storage to bindings. The rules of `header`, `body` and
@@ -111,12 +92,15 @@ load_phase(id: :bindings, rank: 8).
 # of the lowest rank. The binding decision tests both forms for an address
 # before it compares them. A rule
 # named after a constraint is that constraint; the others are declarations
-# (`entry`, `grant`, `binding`) or a fact of the call that no build fact
-# holds (`call_state`, `selection_null`). `capacity_exceeded` is the rule
+# (`entry`, `device_binding`, `binding`) or a fact of the call that no build
+# fact holds (`call_state`, `selection_null`). `capacity_exceeded` is the rule
 # whose outcomes are `required_app_does_not_fit` and `optional_app_left_out`;
+# the rules from `need_unbound` to `requested_identity_in_use` are those that
+# decide a need which policy leaves open, and their outcomes are
+# `required_app_device_refused` and `optional_app_device_refused`;
 # `forms_differ` and `address_on_route` are the outcomes of the binding
 # decision, which `route_forms_differ` checks at build for the first.
-relation load_rule(rule: symbol, phase: load_phase, rank: 1..19)
+relation load_rule(rule: symbol, phase: load_phase, rank: 1..28)
   lone per rule, lone per rank.
 load_rule(rule: :call_state, phase: :call, rank: 1).
 load_rule(rule: :selection_exceeds_app_slots, phase: :selection, rank: 2).
@@ -125,18 +109,27 @@ load_rule(rule: :policy_list_past_bound, phase: :selection, rank: 4).
 load_rule(rule: :number_out_of_range, phase: :selection, rank: 5).
 load_rule(rule: :number_repeated, phase: :selection, rank: 6).
 load_rule(rule: :number_names_endpoint, phase: :selection, rank: 7).
-load_rule(rule: :exclusive_import_shared, phase: :selection, rank: 8).
-load_rule(rule: :import_without_one_grant, phase: :policy, rank: 9).
-load_rule(rule: :grant_without_request, phase: :policy, rank: 10).
-load_rule(rule: :route_without_one_binding, phase: :policy, rank: 11).
-load_rule(rule: :binding_without_route, phase: :policy, rank: 12).
-load_rule(rule: :figure_above_ceiling, phase: :policy, rank: 13).
-load_rule(rule: :cap_without_period, phase: :policy, rank: 14).
-load_rule(rule: :process_block_too_large, phase: :capacity, rank: 15).
-load_rule(rule: :capacity_exceeded, phase: :capacity, rank: 16).
-load_rule(rule: :binding_target_unknown, phase: :bindings, rank: 17).
-load_rule(rule: :address_on_route, phase: :bindings, rank: 18).
-load_rule(rule: :forms_differ, phase: :bindings, rank: 19).
+load_rule(rule: :firmware_unit_bound, phase: :selection, rank: 8).
+load_rule(rule: :pin_bound_twice, phase: :selection, rank: 9).
+load_rule(rule: :places_exceeded, phase: :selection, rank: 10).
+load_rule(rule: :identity_bound_twice, phase: :selection, rank: 11).
+load_rule(rule: :device_binding_without_need, phase: :policy, rank: 12).
+load_rule(rule: :binding_of_another_kind, phase: :policy, rank: 13).
+load_rule(rule: :route_without_one_binding, phase: :policy, rank: 14).
+load_rule(rule: :binding_without_route, phase: :policy, rank: 15).
+load_rule(rule: :figure_above_ceiling, phase: :policy, rank: 16).
+load_rule(rule: :cap_without_period, phase: :policy, rank: 17).
+load_rule(rule: :need_unbound, phase: :policy, rank: 18).
+load_rule(rule: :request_finds_no_entry, phase: :policy, rank: 19).
+load_rule(rule: :firmware_unit_requested, phase: :policy, rank: 20).
+load_rule(rule: :requested_pin_in_use, phase: :policy, rank: 21).
+load_rule(rule: :requested_places_taken, phase: :policy, rank: 22).
+load_rule(rule: :requested_identity_in_use, phase: :policy, rank: 23).
+load_rule(rule: :process_block_too_large, phase: :capacity, rank: 24).
+load_rule(rule: :capacity_exceeded, phase: :capacity, rank: 25).
+load_rule(rule: :binding_target_unknown, phase: :bindings, rank: 26).
+load_rule(rule: :address_on_route, phase: :bindings, rank: 27).
+load_rule(rule: :forms_differ, phase: :bindings, rank: 28).
 
 # The engine-wide reservations the board states in bytes.
 relation reservation_kind(id: symbol).
@@ -216,55 +209,42 @@ relation size(name: size_name, bytes: 0..65535) one per name.
 relation pool_class(id: symbol, block_bytes: 1..65535, blocks: 1..65535)
   lone per id.
 
-# "The board manifest names the driver of each asynchronous import and, for
-# each driver, its transfer records, its receive queue depth and the pool
-# class it draws from." The capacity of the driver's event ring is a choice
-# of this specification.
+# One driver, for the lines of the ledger that count its transfer records and
+# the capacity of its event ring.
 relation driver(id: symbol, transfer_records: 1..65535,
-                receive_queue: 0..65535, doorbell_slots: 1..65535,
-                pool_class: pool_class) lone per id.
+                doorbell_slots: 1..65535) lone per id.
 
-# A native operation of the board manifest, and whether its device is
-# shared between apps.
-relation board_import(id: string, shared: boolean) lone per id.
+# A kind of the firmware's table of kinds, and whether it names an identity:
+# a parameter, or several taken as one value, in which the devices of one
+# unit differ.
+relation device_kind(id: string, identity: boolean) lone per id.
 
-# The driver of an asynchronous import. An import without a row is not
-# asynchronous.
-relation driver_import(import: board_import, driver: driver) lone per import.
+# A unit of the board: what occupies pins, as a bus with all its parts or one
+# pin in one direction. A unit that the firmware uses itself is in use before
+# any app is read and admits no binding.
+relation board_unit(id: symbol, firmware: boolean) lone per id.
 
-# A register of the board.
-relation board_register(id: string, resource: symbol, offset: 0..0xffffffff,
-                        width: register_width, readable: 0..0xffffffff,
-                        writable: 0..0xffffffff, effect: register_effect)
-  lone per id.
+# The pins a unit occupies. A pin is anything of the board that one unit at a
+# time can have: a pad, a DMA channel, a timer.
+relation unit_pin(unit: board_unit, pin: symbol).
 
-# Every import the board offers: its native operations and the typed
-# imports the build generates for each register. A masked update reads and
-# writes, and is not generated for a register with side effects.
-relation offered(import: string, source: symbol) lone per import.
+# An entry of the board's table: the name printed beside a thing, its kind,
+# its unit and how many devices can be had under it at once, 1 where the
+# table states none. A name and a kind find one entry. Listing an entry uses
+# nothing.
+relation board_entry(id: symbol, name: string, kind: device_kind,
+                     unit: board_unit, places: 1..4294967295)
+  lone per id, lone per (name, kind).
 
-offered(import: i, source: :native) if board_import(id: i).
-offered(import: cat(r, ".read"), source: :register) if
-  board_register(id: r, readable: m), m != 0.
-offered(import: cat(r, ".write"), source: :register) if
-  board_register(id: r, writable: m), m != 0.
-offered(import: cat(r, ".update"), source: :register) if
-  board_register(id: r, readable: m, writable: w, effect: :none),
-  m != 0, w != 0.
+# Two units that occupy one pin. The table may list any number of them.
+relation pin_shared(unit: board_unit, other: board_unit, pin: symbol).
+pin_shared(unit: u, other: v, pin: x) if
+  unit_pin(unit: u, pin: x), unit_pin(unit: v, pin: x), u != v.
 
 # An endpoint of the board or host manifest and its number. Apps and
 # endpoints share one number space, so that a sender identity names one
 # sender.
 relation endpoint(id: symbol, number: 1..65535) lone per id, lone per number.
-
-# The host's limit on a kind of native resource, from the engine
-# configuration.
-relation native_limit(kind: symbol, count: 0..4294967295) lone per kind.
-
-# The native resources one grant of an import holds, per kind, from the
-# manifest. The host program prepares them; a load only counts them.
-relation import_native(import: board_import, kind: native_limit,
-                       count: 1..65535) lone per (import, kind).
 
 # The host's window, for the planning test: the fuel the host gives in one
 # period, and the number of grants it gives it in.
@@ -299,14 +279,18 @@ relation entry(app: app, number: 1..65535, position: 1..65535,
                required: boolean)
   one per app, lone per number, lone per position, in app(app).
 
-# [app] imports: one row per entry. An import the board does not offer is
-# a dangling reference.
-relation app_import(app: app, import: offered).
+# A need of the app's image: a device that a class's process is handed, by
+# the name of the field that holds it, its place in the image's order and its
+# kind. A kind the firmware lacks is a dangling reference.
+relation need(id: symbol, app: app, name: symbol, index: 0..65535,
+              kind: device_kind)
+  lone per id, lone per (app, name), lone per (app, index), in app(app).
 
-# [app] pool_blocks: owned blocks, per pool class of the board. One row
-# per entry of the table. A class the board lacks is a dangling reference.
-relation app_pool_quota(app: app, pool_class: pool_class, blocks: 0..65535)
-  lone per (app, pool_class).
+# What the image asks for a need: the name the board prints and the identity.
+# Here and in a binding of policy, the identity is 0 where the kind names
+# none, and is then compared with nothing. A need may have no request.
+relation request(need: need, name: string, identity: 0..4294967295)
+  lone per need.
 
 # [[process]]. Sizes have no defaults. `memory` defaults to `normal`,
 # `registrations` to 0, `slots` to `start` and `on_exit` to `stop`;
@@ -341,13 +325,17 @@ relation route(id: symbol, app: app, name: symbol)
 # Host policy: a request is not a grant.
 # ---------------------------------------------------------------------------
 
-# Policy agrees with the image exactly. Each requested import has exactly
-# one grant: a request without one is a missing row, and two grants of it,
-# two members of the list, are a duplicate. Each grant names a request: a
-# grant without one is a dangling reference. `item` is the member's place
-# in the policy's list of grants.
-relation grant(app: symbol, import: string, item: 1..65535)
-  one per (app, import), lone per (app, item), in app_import(app, import).
+# Policy's binding of a need to an entry of the board's table. Each names a
+# need, and a need has at most one: a binding without a need is a dangling
+# reference, and two of one need, two members of the list, are a duplicate.
+# `item` is the member's place in the policy's list. A need that policy binds
+# takes nothing from its request.
+relation device_binding(need: need, entry: board_entry,
+                        identity: 0..4294967295, item: 1..65535)
+  lone per need.
+
+# The entries that the requests of an app may name.
+relation device_choice(app: app, entry: board_entry).
 
 # A class with exactly one process started at admission has a service.
 relation service(process: process, app: app) lone per process.
@@ -371,7 +359,8 @@ relation host_reachable(service: service).
 relation ceiling(app: app, figure: ceiling_figure, value: 0..4294967295)
   lone per (app, figure).
 
-# The figures of an app that ceilings bound, as its image states them.
+# The figures of an app that ceilings bound, as its image states them. An
+# image states no figure for `pool_blocks`, so a ceiling on it holds nothing.
 relation stated_figure(app: app, figure: ceiling_figure, value: integer)
   lone per (app, figure).
 stated_figure(app: a, figure: :weight, value: n) if app(id: a, weight: n).
@@ -381,8 +370,6 @@ stated_figure(app: a, figure: :max_message_bytes, value: n) if
   app(id: a, max_message_bytes: n).
 stated_figure(app: a, figure: :pending_io, value: n) if
   app(id: a, pending_io: n).
-stated_figure(app: a, figure: :pool_blocks, value: n) if
-  app_pool_quota(app: a), n = max(b) { app_pool_quota(app: a, blocks: b) }.
 stated_figure(app: a, figure: :slots, value: n) if
   process(app: a), n = max(s) { process(app: a, slots: s) }.
 stated_figure(app: a, figure: :heap_space_bytes, value: n) if
@@ -413,11 +400,12 @@ forbid selection_exceeds_app_slots if
   engine_config(name: :app_slots, value: s),
   n = count { entry(app: a) }, n > s.
 
-# A list of a policy past its bound is refused before it is read.
+# A list of a policy past its bound is refused before it is read. `grants` is
+# the list of the devices that policy binds.
 relation policy_list(app: app, list: policy_list_name, listed: integer)
   lone per (app, list).
 policy_list(app: a, list: :grants, listed: n) if
-  app(id: a), n = count { grant(app: a) }.
+  app(id: a), n = count { need(id: d, app: a), device_binding(need: d) }.
 policy_list(app: a, list: :bindings, listed: n) if
   app(id: a), n = count { route(id: r, app: a), binding(route: r) }.
 
@@ -428,6 +416,43 @@ forbid policy_list_past_bound if
 # An app's number is never one the manifest gives an endpoint.
 forbid number_names_endpoint if
   entry(app: a, number: n), endpoint(id: e, number: n).
+
+# The record of what is bound begins with the firmware's own units and every
+# binding of the selection's policies, whether or not the load admits the
+# app. They are judged against each other before any image is read, and a
+# conflict among them refuses the selection.
+relation unit_in_use(unit: board_unit).
+unit_in_use(unit: u) if board_unit(id: u, firmware: :true).
+unit_in_use(unit: u) if device_binding(entry: e), board_entry(id: e, unit: u).
+
+relation bound_identity(need: need, unit: board_unit, value: integer)
+  lone per need.
+bound_identity(need: d, unit: u, value: v) if
+  device_binding(need: d, entry: e, identity: v),
+  board_entry(id: e, kind: k, unit: u), device_kind(id: k, identity: :true).
+
+forbid firmware_unit_bound if
+  device_binding(need: d, entry: e), board_entry(id: e, unit: u),
+  board_unit(id: u, firmware: :true).
+
+# A pin has one unit.
+forbid pin_bound_twice if
+  unit_in_use(unit: u), unit_in_use(unit: v), u < v,
+  pin_shared(unit: u, other: v, pin: x).
+
+# A device has one holder: an entry is bound at most as often as it has
+# places, and within a unit no two bindings of kinds that name an identity
+# have one value, whatever their entries and kinds.
+forbid places_exceeded if
+  board_entry(id: e, places: p), n = count { device_binding(entry: e) }, n > p.
+forbid identity_bound_twice if
+  bound_identity(need: c, unit: u, value: v),
+  bound_identity(need: d, unit: u, value: v), c < d.
+
+# A binding of policy is of its need's kind.
+forbid binding_of_another_kind if
+  device_binding(need: d, entry: e), need(id: d, kind: k),
+  board_entry(id: e, kind: j), j != k.
 
 # ---------------------------------------------------------------------------
 # The order of a load: the required entries, then the optional ones, each
@@ -442,6 +467,75 @@ load_order(app: a, rank: r + n) if
   entry(app: a, position: p, required: :false),
   r = count { entry(required: :true) },
   n = count { entry(position: q, required: :false), q <= p }.
+
+# ---------------------------------------------------------------------------
+# Requests: the needs that policy leaves open, each decided whole in the
+# order of the load and, within an app, of its image. This part is what the
+# facts settle; which earlier requests still stand is decided with the load.
+# ---------------------------------------------------------------------------
+
+relation open_need(need: need, rank: integer, index: integer) lone per need.
+open_need(need: d, rank: n, index: x) if
+  need(id: d, app: a, index: x), load_order(app: a, rank: n),
+  not device_binding(need: d).
+
+# The one sequence of the open needs of all apps. `place` counts those of one
+# app, from 1.
+relation request_step(step: integer, need: need, rank: integer, place: integer)
+  lone per step, lone per need, lone per (rank, place).
+request_step(step: b + m, need: d, rank: n, place: m) if
+  open_need(need: d, rank: n, index: x),
+  b = count { open_need(rank: q), q < n },
+  m = count { open_need(rank: n, index: y), y <= x }.
+
+# The entry a request finds: the one of its name and its need's kind, among
+# those that policy lets the app name.
+relation requested(step: integer, entry: board_entry, unit: board_unit)
+  lone per step.
+requested(step: k, entry: e, unit: u) if
+  request_step(step: k, need: d), need(id: d, app: a, kind: t),
+  request(need: d, name: s), board_entry(id: e, name: s, kind: t, unit: u),
+  device_choice(app: a, entry: e).
+
+relation requested_identity(step: integer, unit: board_unit, value: integer)
+  lone per step.
+requested_identity(step: k, unit: u, value: v) if
+  requested(step: k, entry: e, unit: u), request_step(step: k, need: d),
+  request(need: d, identity: v), board_entry(id: e, kind: t),
+  device_kind(id: t, identity: :true).
+
+# The rules a need breaks whatever earlier requests took: it has no request,
+# its request finds no entry, or what it asks is the firmware's or conflicts
+# with a unit or an identity that the record holds from its beginning.
+relation request_barred(step: integer, rule: load_rule).
+request_barred(step: k, rule: :need_unbound) if
+  request_step(step: k, need: d), not request(need: d).
+request_barred(step: k, rule: :request_finds_no_entry) if
+  request_step(step: k, need: d), request(need: d), not requested(step: k).
+request_barred(step: k, rule: :firmware_unit_requested) if
+  requested(step: k, unit: u), board_unit(id: u, firmware: :true).
+request_barred(step: k, rule: :requested_pin_in_use) if
+  requested(step: k, unit: u), pin_shared(unit: u, other: v), unit_in_use(unit: v).
+request_barred(step: k, rule: :requested_identity_in_use) if
+  requested_identity(step: k, unit: u, value: v), bound_identity(unit: u, value: v).
+
+# The rules a request breaks beside an earlier one that still stands.
+relation request_clash(step: integer, earlier: integer, rule: load_rule).
+request_clash(step: k, earlier: j, rule: :requested_pin_in_use) if
+  requested(step: k, unit: u), requested(step: j, unit: v), j < k,
+  pin_shared(unit: u, other: v).
+request_clash(step: k, earlier: j, rule: :requested_identity_in_use) if
+  requested_identity(step: k, unit: u, value: v),
+  requested_identity(step: j, unit: u, value: v), j < k.
+
+# What an earlier request that stands adds to a later one's count: the place
+# it took of the same entry, 1 or 0, and the rules the two break together.
+relation request_pair(step: integer, earlier: integer, places: integer,
+                      clashes: integer) lone per (step, earlier).
+request_pair(step: k, earlier: j, places: p, clashes: c) if
+  requested(step: k, entry: e), requested(step: j), j < k,
+  p = count { requested(step: j, entry: e) },
+  c = count { request_clash(step: k, earlier: j) }.
 
 # ---------------------------------------------------------------------------
 # Message types, as the images carry them: message types come from the
@@ -547,10 +641,10 @@ forbid process_block_too_large if
 # Ledger: one app.
 # ---------------------------------------------------------------------------
 
-# Each import and route is an opaque, typed, generation-checked handle.
+# App control keeps one entry for each device and each route of the app.
 relation app_handles(app: app, handles: integer) lone per app.
 app_handles(app: a, handles: g + r) if
-  app(id: a), g = count { grant(app: a) }, r = count { route(app: a) }.
+  app(id: a), g = count { need(app: a) }, r = count { route(app: a) }.
 
 relation app_slots(app: app, slots: integer) lone per app.
 app_slots(app: a, slots: n) if
@@ -656,111 +750,152 @@ engine_part(part: g, bytes: n) if
 # arenas.
 # ---------------------------------------------------------------------------
 
-# The capacity an entry's demand is held against, per resource: what is
-# left of an arena once the engine-wide lines are reserved; the blocks of a
-# pool class less the receive queues of the drivers that draw from it; a
-# driver's transfer records; the host's limit on a kind of native resource.
-relation resource(kind: resource_kind, id: symbol, supply: integer)
-  lone per (kind, id).
-resource(kind: :arena, id: m, supply: c - y) if
+# The capacity an entry's demand is held against: what is left of an arena
+# once the engine-wide lines are reserved.
+relation arena_supply(memory: memory_class, supply: integer) lone per memory.
+arena_supply(memory: m, supply: c - y) if
   arena(memory: m, bytes: c),
   y = sum(b) { engine_line(memory: m, bytes: b) }.
-resource(kind: :pool, id: k, supply: b - r) if
-  pool_class(id: k, blocks: b),
-  r = sum(n) { driver(pool_class: k, receive_queue: n) }.
-resource(kind: :driver, id: d, supply: t) if
-  driver(id: d, transfer_records: t).
-resource(kind: :native, id: k, supply: n) if
-  native_limit(kind: k, count: n).
 
-# An app can submit to a driver when it holds a grant for one of the
-# driver's imports.
-relation driver_app(driver: driver, app: app).
-driver_app(driver: d, app: a) if
-  grant(app: a, import: i), driver_import(import: i, driver: d).
-
-# An entry's demand on every resource, 0 where it has none: its lines in an
-# arena; its quota of a pool class; the whole of its `pending_io` against
-# each driver it can submit to, a worst case, because `pending_io` is not
-# divided between drivers; and the native resources its grants hold.
-relation demand(app: app, kind: resource_kind, id: symbol, amount: integer)
-  lone per (app, kind, id).
-demand(app: a, kind: :arena, id: m, amount: n) if
+# An entry's demand on every arena, 0 where it has none.
+relation demand(app: app, memory: memory_class, amount: integer)
+  lone per (app, memory).
+demand(app: a, memory: m, amount: n) if
   app(id: a), arena(memory: m),
   n = sum(b) { app_line(app: a, memory: m, bytes: b) }.
-demand(app: a, kind: :pool, id: k, amount: n) if
-  app(id: a), pool_class(id: k),
-  n = sum(b) { app_pool_quota(app: a, pool_class: k, blocks: b) }.
-demand(app: a, kind: :driver, id: d, amount: n) if
-  app(id: a), driver(id: d),
-  n = sum(q) { driver_app(driver: d, app: a), app(id: a, pending_io: q) }.
-demand(app: a, kind: :native, id: k, amount: n) if
-  app(id: a), native_limit(kind: k),
-  n = sum(c) { grant(app: a, import: i), import_native(import: i, kind: k, count: c) }.
 
-# The resources in a fixed order, so that an entry is checked against each
-# in turn.
-relation resource_index(kind: resource_kind, id: symbol, index: integer)
-  lone per (kind, id).
-resource_index(kind: k, id: i, index: x + y) if
-  resource(kind: k, id: i),
-  x = count { resource(kind: j), j < k },
-  y = count { resource(kind: k, id: g), g <= i }.
+# The arenas in a fixed order, so that an entry is checked against each in
+# turn.
+relation arena_index(memory: memory_class, index: integer) lone per memory.
+arena_index(memory: m, index: x) if
+  arena(memory: m), x = count { arena(memory: g), g <= m }.
 
-# The load, entry by entry. `used` is what the entries admitted up to a
-# rank hold of a resource. An entry fits when every resource on which it
-# has a demand holds it beside what is used, and is then admitted; it is
-# refused on each resource that does not, and holds nothing. Its
-# reservation is the last taken, so giving it back is always possible.
-relation used(rank: integer, kind: resource_kind, id: symbol, amount: integer)
-  lone per (rank, kind, id).
-used(rank: 0, kind: k, id: i, amount: 0) if resource(kind: k, id: i).
+# The load, entry by entry: first the needs that policy leaves open, then the
+# capacity. An entry that passes both is admitted. One that is left out holds
+# nothing: neither memory nor what its requests took. Its reservation and its
+# requests are the last taken, so giving them back is always possible.
+
+# An earlier request that stands where a later one is decided: of the same
+# app, or of an app that was admitted. One of an app left out was given back.
+relation request_stands(step: integer, earlier: integer).
+request_stands(step: k, earlier: j) if
+  request_step(step: k, rank: n), request_step(step: j, rank: n), j < k,
+  request_bound(step: j).
+request_stands(step: k, earlier: j) if
+  request_step(step: k, rank: n), request_step(step: j, rank: q), q < n,
+  admitted(rank: q).
+
+relation request_given_back(step: integer, earlier: integer).
+request_given_back(step: k, earlier: j) if
+  request_step(step: k, rank: n), request_step(step: j, rank: q), q < n,
+  left_out(rank: q).
+
+# The load decides an app's open needs until the first that is refused.
+relation request_reached(step: integer).
+request_reached(step: k) if request_step(step: k, place: 1).
+request_reached(step: k) if
+  request_bound(step: j), k = j + 1,
+  request_step(step: j, rank: n), request_step(step: k, rank: n).
+
+# A request held against the earlier ones, in their order: `taken` is the
+# places of its entry that policy's bindings and the earlier requests up to
+# `through` hold, and `clashes` the rules it breaks beside those requests.
+relation request_compared(step: integer, through: integer, taken: integer,
+                          clashes: integer) lone per (step, through).
+request_compared(step: k, through: 0, taken: n, clashes: 0) if
+  request_reached(step: k), requested(step: k, entry: e),
+  n = count { device_binding(entry: e) }.
+request_compared(step: k, through: j, taken: n + p, clashes: c + x) if
+  request_compared(step: k, through: i, taken: n, clashes: c), j = i + 1,
+  request_stands(step: k, earlier: j),
+  request_pair(step: k, earlier: j, places: p, clashes: x).
+request_compared(step: k, through: j, taken: n, clashes: c) if
+  request_compared(step: k, through: i, taken: n, clashes: c), j = i + 1,
+  request_given_back(step: k, earlier: j).
+
+relation request_bound(step: integer).
+request_bound(step: k) if
+  request_compared(step: k, through: j, taken: n, clashes: 0), j = k - 1,
+  requested(step: k, entry: e), board_entry(id: e, places: p), n < p,
+  not request_barred(step: k).
+
+# The refusal of an app for a need, one row for each rule the need breaks.
+relation device_refusal(app: app, rank: integer, need: need, rule: load_rule)
+  lone per (need, rule).
+device_refusal(app: a, rank: n, need: d, rule: x) if
+  request_reached(step: k), request_barred(step: k, rule: x),
+  request_step(step: k, need: d, rank: n), load_order(app: a, rank: n).
+device_refusal(app: a, rank: n, need: d, rule: x) if
+  request_reached(step: k), request_stands(step: k, earlier: j),
+  request_clash(step: k, earlier: j, rule: x),
+  request_step(step: k, need: d, rank: n), load_order(app: a, rank: n).
+device_refusal(app: a, rank: n, need: d, rule: :requested_places_taken) if
+  request_compared(step: k, through: j, taken: t), j = k - 1,
+  requested(step: k, entry: e), board_entry(id: e, places: p), t >= p,
+  request_step(step: k, need: d, rank: n), load_order(app: a, rank: n).
+
+relation devices_bound(rank: integer).
+devices_bound(rank: n) if load_order(rank: n), not open_need(rank: n).
+devices_bound(rank: n) if
+  request_bound(step: k), request_step(step: k, rank: n, place: m),
+  m = count { open_need(rank: n) }.
+
+# `used` is what the entries admitted up to a rank hold of an arena. An entry
+# fits when every arena on which it has a demand holds it beside what is
+# used.
+relation used(rank: integer, memory: memory_class, amount: integer)
+  lone per (rank, memory).
+used(rank: 0, memory: m, amount: 0) if arena(memory: m).
 
 relation fits_through(rank: integer, index: integer).
-fits_through(rank: n, index: 0) if load_order(rank: n).
+fits_through(rank: n, index: 0) if devices_bound(rank: n).
 fits_through(rank: n, index: x) if
   fits_through(rank: n, index: y), x = y + 1,
-  load_order(app: a, rank: n), resource_index(kind: k, id: i, index: x),
-  demand(app: a, kind: k, id: i, amount: d), d < 1.
+  load_order(app: a, rank: n), arena_index(memory: m, index: x),
+  demand(app: a, memory: m, amount: d), d < 1.
 fits_through(rank: n, index: x) if
   fits_through(rank: n, index: y), x = y + 1,
-  load_order(app: a, rank: n), m = n - 1, resource_index(kind: k, id: i, index: x),
-  demand(app: a, kind: k, id: i, amount: d),
-  used(rank: m, kind: k, id: i, amount: u),
-  resource(kind: k, id: i, supply: s), u + d <= s.
+  load_order(app: a, rank: n), l = n - 1, arena_index(memory: m, index: x),
+  demand(app: a, memory: m, amount: d),
+  used(rank: l, memory: m, amount: u),
+  arena_supply(memory: m, supply: s), u + d <= s.
 
 relation admitted(app: app, rank: integer) lone per app.
 admitted(app: a, rank: n) if
   load_order(app: a, rank: n), fits_through(rank: n, index: x),
-  x = count { resource() }.
+  x = count { arena() }.
 
-# An entry's capacity refusal on one resource: its demand beside what is
-# used exceeds what the resource holds.
-relation refusal(app: app, rank: integer, kind: resource_kind, id: symbol,
-                 need: integer, supply: integer) lone per (app, kind, id).
-refusal(app: a, rank: n, kind: k, id: i, need: u + d, supply: s) if
-  load_order(app: a, rank: n), m = n - 1,
-  demand(app: a, kind: k, id: i, amount: d), d > 0,
-  used(rank: m, kind: k, id: i, amount: u),
-  resource(kind: k, id: i, supply: s), u + d > s.
+# An entry's capacity refusal on one arena: its demand beside what is used
+# exceeds what the arena holds.
+relation refusal(app: app, rank: integer, memory: memory_class,
+                 need: integer, supply: integer) lone per (app, memory).
+refusal(app: a, rank: n, memory: m, need: u + d, supply: s) if
+  devices_bound(rank: n), load_order(app: a, rank: n), l = n - 1,
+  demand(app: a, memory: m, amount: d), d > 0,
+  used(rank: l, memory: m, amount: u),
+  arena_supply(memory: m, supply: s), u + d > s.
 
-used(rank: n, kind: k, id: i, amount: u + d) if
-  admitted(app: a, rank: n), m = n - 1,
-  used(rank: m, kind: k, id: i, amount: u),
-  demand(app: a, kind: k, id: i, amount: d).
-used(rank: n, kind: k, id: i, amount: u) if
-  refusal(rank: n), m = n - 1, used(rank: m, kind: k, id: i, amount: u).
+relation left_out(rank: integer).
+left_out(rank: n) if refusal(rank: n).
+left_out(rank: n) if device_refusal(rank: n).
+
+used(rank: n, memory: m, amount: u + d) if
+  admitted(app: a, rank: n), l = n - 1,
+  used(rank: l, memory: m, amount: u),
+  demand(app: a, memory: m, amount: d).
+used(rank: n, memory: m, amount: u) if
+  left_out(rank: n), l = n - 1, used(rank: l, memory: m, amount: u).
 
 # A refusal of a required entry refuses the call, and the load reaches no
 # later entry.
 relation call_refused(rank: integer).
 call_refused(rank: n) if
-  refusal(app: a, rank: n), entry(app: a, required: :true).
+  left_out(rank: n), load_order(app: a, rank: n), entry(app: a, required: :true).
 
 # "A required app that does not fit is an error." The first refusal of a
-# required entry, on each resource it exceeds.
+# required entry, on each arena it exceeds.
 forbid required_app_does_not_fit if
-  refusal(app: a, rank: n, kind: k, id: i, need: u, supply: s),
+  refusal(app: a, rank: n, memory: m, need: u, supply: s),
   entry(app: a, required: :true),
   not call_refused_before(rank: n).
 
@@ -772,8 +907,18 @@ call_refused_before(rank: n) if
 # and left out", and the load goes on. It assumes each entry's storage
 # holds its image.
 forbid optional_app_left_out if
-  refusal(app: a, kind: k, id: i, need: u, supply: s),
+  refusal(app: a, memory: m, need: u, supply: s),
   entry(app: a, required: :false),
+  not call_refused().
+
+# The same two outcomes for a need that is not bound: an error for a required
+# app, a report for an optional one.
+forbid required_app_device_refused if
+  device_refusal(app: a, rank: n, need: d, rule: x),
+  entry(app: a, required: :true),
+  not call_refused_before(rank: n).
+forbid optional_app_device_refused if
+  device_refusal(app: a, need: d, rule: x), entry(app: a, required: :false),
   not call_refused().
 
 relation arena_ledger(memory: memory_class, capacity: integer, apps: integer,
@@ -792,40 +937,6 @@ ledger_total(capacity: c, reserved: n) if
 # when the engine-wide lines exceed it by themselves.
 forbid arena_overcommitted if
   arena_ledger(memory: m, capacity: c, reserved: n), n > c.
-
-# Per driver: the request slots of the admitted apps that can submit to
-# it, and its transfer records.
-relation driver_ledger(driver: driver, requests: integer,
-                       transfer_records: integer) lone per driver.
-driver_ledger(driver: d, requests: n, transfer_records: t) if
-  driver(id: d, transfer_records: t),
-  n = sum(q) { admitted(app: a), demand(app: a, kind: :driver, id: d, amount: q) }.
-
-# Per pool class: the quotas of the admitted apps, the receive queues of
-# the drivers that draw from the class, and its blocks. The quotas fit by
-# construction, so the blocks are short only when the receive queues exceed
-# them by themselves.
-relation pool_ledger(pool_class: pool_class, quotas: integer,
-                     receive_queues: integer, blocks: integer)
-  lone per pool_class.
-pool_ledger(pool_class: k, quotas: q, receive_queues: r, blocks: b) if
-  pool_class(id: k, blocks: b),
-  q = sum(n) { admitted(app: a), app_pool_quota(app: a, pool_class: k, blocks: n) },
-  r = sum(n) { driver(pool_class: k, receive_queue: n) }.
-
-forbid pool_blocks_short if
-  pool_ledger(pool_class: k, quotas: q, receive_queues: r, blocks: b),
-  q + r > b.
-
-# ---------------------------------------------------------------------------
-# Imports.
-# ---------------------------------------------------------------------------
-
-# A selection rule: it counts the grants of every entry of the selection,
-# admitted or not.
-forbid exclusive_import_shared if
-  board_import(id: i, shared: :false),
-  grant(app: a, import: i), grant(app: b, import: i), a < b.
 
 # ---------------------------------------------------------------------------
 # Scheduling caps and the planning test.

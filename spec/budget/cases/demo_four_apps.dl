@@ -40,30 +40,41 @@ engine_config(name: :mark_stack_entries, value: 32).
 
 host_window(fuel_per_period: 1000000, grants_per_period: 1).
 
-# "16 x 256 bytes plus 4 x 768 bytes plus 1,024 bytes of metadata". The
-# quotas and receive queues below take every block: small 8 + 8, large 2 + 2.
+# "16 x 256 bytes plus 4 x 768 bytes plus 1,024 bytes of metadata".
 pool_class(id: :small, block_bytes: 256, blocks: 16).
 pool_class(id: :large, block_bytes: 768, blocks: 4).
 
-driver(id: :sensor_bus, transfer_records: 4, receive_queue: 4, doorbell_slots: 8, pool_class: :small).
-driver(id: :uart, transfer_records: 4, receive_queue: 4, doorbell_slots: 8, pool_class: :small).
-driver(id: :radio, transfer_records: 4, receive_queue: 2, doorbell_slots: 8, pool_class: :large).
+driver(id: :sensor_bus, transfer_records: 4, doorbell_slots: 8).
+driver(id: :uart, transfer_records: 4, doorbell_slots: 8).
+driver(id: :radio, transfer_records: 4, doorbell_slots: 8).
 
-board_import(id: "clock.monotonic", shared: :true).
-board_import(id: "sensor.rx", shared: :false).
-board_import(id: "actuator.set", shared: :false).
-board_import(id: "radio.tx", shared: :false).
-board_import(id: "radio.rx", shared: :false).
-board_import(id: "uart.tx", shared: :false).
-board_import(id: "uart.rx", shared: :false).
-driver_import(import: "sensor.rx", driver: :sensor_bus).
-driver_import(import: "radio.tx", driver: :radio).
-driver_import(import: "radio.rx", driver: :radio).
-driver_import(import: "uart.tx", driver: :uart).
-driver_import(import: "uart.rx", driver: :uart).
+# The table of the board: what the apps are given.
+device_kind(id: "I2c.device", identity: :true).
+device_kind(id: "Pin.output", identity: :false).
+device_kind(id: "Pin.input", identity: :false).
+device_kind(id: "Stream.reader", identity: :false).
+device_kind(id: "Stream.writer", identity: :false).
 
-board_register(id: "led", resource: :gpio_a, offset: 0x14, width: 32,
-               readable: 0xff, writable: 0xff, effect: :none).
+board_unit(id: :i2c0, firmware: :false) { unit_pin(pin: :d2). unit_pin(pin: :d3). }
+board_entry(id: :i2c0, name: "I2C0", kind: "I2c.device", unit: :i2c0, places: 2).
+board_unit(id: :uart0, firmware: :false) { unit_pin(pin: :d0). unit_pin(pin: :d1). }
+board_entry(id: :uart0_reader, name: "UART0", kind: "Stream.reader", unit: :uart0, places: 1).
+board_entry(id: :uart0_writer, name: "UART0", kind: "Stream.writer", unit: :uart0, places: 1).
+board_unit(id: :uart1, firmware: :false) { unit_pin(pin: :d8). unit_pin(pin: :d9). }
+board_entry(id: :uart1_reader, name: "UART1", kind: "Stream.reader", unit: :uart1, places: 1).
+board_entry(id: :uart1_writer, name: "UART1", kind: "Stream.writer", unit: :uart1, places: 1).
+board_unit(id: :d4_in, firmware: :false) { unit_pin(pin: :d4). }
+board_entry(id: :d4_in, name: "D4", kind: "Pin.input", unit: :d4_in, places: 1).
+board_unit(id: :d5_in, firmware: :false) { unit_pin(pin: :d5). }
+board_entry(id: :d5_in, name: "D5", kind: "Pin.input", unit: :d5_in, places: 1).
+board_unit(id: :d6_out, firmware: :false) { unit_pin(pin: :d6). }
+board_entry(id: :d6_out, name: "D6", kind: "Pin.output", unit: :d6_out, places: 1).
+board_unit(id: :d7_out, firmware: :false) { unit_pin(pin: :d7). }
+board_entry(id: :d7_out, name: "D7", kind: "Pin.output", unit: :d7_out, places: 1).
+board_unit(id: :d10_out, firmware: :false) { unit_pin(pin: :d10). }
+board_entry(id: :d10_out, name: "D10", kind: "Pin.output", unit: :d10_out, places: 1).
+board_unit(id: :led_out, firmware: :false) { unit_pin(pin: :led). }
+board_entry(id: :led_out, name: "LED", kind: "Pin.output", unit: :led_out, places: 1).
 
 # --- Structure sizes -------------------------------------------------------
 
@@ -90,10 +101,9 @@ app(id: :sensor, abi: 1, weight: 2, max_message_bytes: 64,
     pending_io: 2) {
   app_cap(fuel_per_period: 4096).
   entry(number: 1, position: 1, required: :true).
-  app_pool_quota(pool_class: :small, blocks: 2).
-  app_import(import: "sensor.rx").
-  app_import(import: "clock.monotonic").
-  app_import(import: "led.write").
+  need(id: :sensor_thermo, name: :thermo, index: 0, kind: "I2c.device").
+  need(id: :sensor_door, name: :door, index: 1, kind: "Pin.input").
+  need(id: :sensor_led, name: :led, index: 2, kind: "Pin.output").
   process(id: :sensor_acquire, name: :acquire, entry: "Acquire.main",
           start: 1, slots: 1, memory: :fast, heap_space_bytes: 4096,
           stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
@@ -117,9 +127,8 @@ app(id: :control, abi: 1, weight: 4, max_message_bytes: 64,
     pending_io: 2) {
   app_cap(fuel_per_period: 8192).
   entry(number: 2, position: 2, required: :true).
-  app_pool_quota(pool_class: :small, blocks: 2).
-  app_import(import: "actuator.set").
-  app_import(import: "clock.monotonic").
+  need(id: :control_motor, name: :motor, index: 0, kind: "Pin.output").
+  need(id: :control_limit, name: :limit, index: 1, kind: "Pin.input").
   process(id: :control_loop, name: :loop, entry: "Loop.main",
           start: 1, slots: 1, memory: :fast, heap_space_bytes: 4096,
           stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
@@ -144,11 +153,9 @@ app(id: :telemetry, abi: 1, weight: 1, max_message_bytes: 64,
     pending_io: 2) {
   app_cap(fuel_per_period: 2048).
   entry(number: 3, position: 3, required: :true).
-  app_pool_quota(pool_class: :small, blocks: 2).
-  app_pool_quota(pool_class: :large, blocks: 2).
-  app_import(import: "radio.tx").
-  app_import(import: "radio.rx").
-  app_import(import: "clock.monotonic").
+  need(id: :telemetry_from_radio, name: :from_radio, index: 0, kind: "Stream.reader").
+  need(id: :telemetry_to_radio, name: :to_radio, index: 1, kind: "Stream.writer").
+  need(id: :telemetry_link, name: :link, index: 2, kind: "Pin.output").
   process(id: :telemetry_uplink, name: :uplink, entry: "Uplink.main",
           start: 1, slots: 1, memory: :normal, heap_space_bytes: 4096,
           stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
@@ -172,10 +179,9 @@ app(id: :console, abi: 1, weight: 1, max_message_bytes: 64,
     pending_io: 2) {
   app_cap(fuel_per_period: 1024).
   entry(number: 4, position: 4, required: :true).
-  app_pool_quota(pool_class: :small, blocks: 2).
-  app_import(import: "uart.tx").
-  app_import(import: "uart.rx").
-  app_import(import: "clock.monotonic").
+  need(id: :console_keys, name: :keys, index: 0, kind: "Stream.reader").
+  need(id: :console_screen, name: :screen, index: 1, kind: "Stream.writer").
+  need(id: :console_bell, name: :bell, index: 2, kind: "Pin.output").
   process(id: :console_shell, name: :shell, entry: "Shell.main",
           start: 1, slots: 1, memory: :normal, heap_space_bytes: 4096,
           stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
@@ -193,17 +199,18 @@ app(id: :console, abi: 1, weight: 1, max_message_bytes: 64,
 
 # --- Host policy -----------------------------------------------------------
 
-grant(app: :sensor, import: "sensor.rx", item: 1).
-grant(app: :sensor, import: "clock.monotonic", item: 2).
-grant(app: :sensor, import: "led.write", item: 3).
-grant(app: :control, import: "actuator.set", item: 1).
-grant(app: :control, import: "clock.monotonic", item: 2).
-grant(app: :telemetry, import: "radio.tx", item: 1).
-grant(app: :telemetry, import: "radio.rx", item: 2).
-grant(app: :telemetry, import: "clock.monotonic", item: 3).
-grant(app: :console, import: "uart.tx", item: 1).
-grant(app: :console, import: "uart.rx", item: 2).
-grant(app: :console, import: "clock.monotonic", item: 3).
+# A product: policy binds every need, and no request may name an entry.
+device_binding(need: :sensor_thermo, entry: :i2c0, identity: 0x48, item: 1).
+device_binding(need: :sensor_door, entry: :d4_in, identity: 0, item: 2).
+device_binding(need: :sensor_led, entry: :led_out, identity: 0, item: 3).
+device_binding(need: :control_motor, entry: :d6_out, identity: 0, item: 1).
+device_binding(need: :control_limit, entry: :d5_in, identity: 0, item: 2).
+device_binding(need: :telemetry_from_radio, entry: :uart1_reader, identity: 0, item: 1).
+device_binding(need: :telemetry_to_radio, entry: :uart1_writer, identity: 0, item: 2).
+device_binding(need: :telemetry_link, entry: :d7_out, identity: 0, item: 3).
+device_binding(need: :console_keys, entry: :uart0_reader, identity: 0, item: 1).
+device_binding(need: :console_screen, entry: :uart0_writer, identity: 0, item: 2).
+device_binding(need: :console_bell, entry: :d10_out, identity: 0, item: 3).
 
 binding(route: :sensor_samples, kind: :app, target: :control_loop, item: 1).
 binding(route: :control_status, kind: :app, target: :telemetry_uplink, item: 1).

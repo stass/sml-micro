@@ -2,7 +2,8 @@
 # a single process with an 8 KiB heap uses 15,232 bytes of the same
 # envelope, 14.9 KiB, a little less than the sum of the lines because app
 # control loses one process entry." Board and structure sizes are those of
-# the four-app illustration; the app holds four handles, as each demo app does.
+# the four-app illustration; the app has four devices, so as many
+# handles as each demo app.
 #
 # The lines of the process table come to 12,864 bytes: a heap of 8,192 and
 # its bitmap, table and mark stack of 256 each, and the other lines as in
@@ -35,18 +36,25 @@ host_window(fuel_per_period: 1000000, grants_per_period: 1).
 pool_class(id: :small, block_bytes: 256, blocks: 16).
 pool_class(id: :large, block_bytes: 768, blocks: 4).
 
-driver(id: :sensor_bus, transfer_records: 4, receive_queue: 4, doorbell_slots: 8, pool_class: :small).
-driver(id: :uart, transfer_records: 4, receive_queue: 4, doorbell_slots: 8, pool_class: :small).
-driver(id: :radio, transfer_records: 4, receive_queue: 2, doorbell_slots: 8, pool_class: :large).
+driver(id: :sensor_bus, transfer_records: 4, doorbell_slots: 8).
+driver(id: :uart, transfer_records: 4, doorbell_slots: 8).
+driver(id: :radio, transfer_records: 4, doorbell_slots: 8).
 
-board_import(id: "clock.monotonic", shared: :true).
-board_import(id: "sensor.rx", shared: :false).
-board_import(id: "uart.tx", shared: :false).
-driver_import(import: "sensor.rx", driver: :sensor_bus).
-driver_import(import: "uart.tx", driver: :uart).
+device_kind(id: "I2c.device", identity: :true).
+device_kind(id: "Pin.output", identity: :false).
+device_kind(id: "Pin.input", identity: :false).
+device_kind(id: "Stream.reader", identity: :false).
+device_kind(id: "Stream.writer", identity: :false).
 
-board_register(id: "led", resource: :gpio_a, offset: 0x14, width: 32,
-               readable: 0xff, writable: 0xff, effect: :none).
+board_unit(id: :i2c0, firmware: :false) { unit_pin(pin: :d2). unit_pin(pin: :d3). }
+board_entry(id: :i2c0, name: "I2C0", kind: "I2c.device", unit: :i2c0, places: 2).
+board_unit(id: :uart0, firmware: :false) { unit_pin(pin: :d0). unit_pin(pin: :d1). }
+board_entry(id: :uart0_reader, name: "UART0", kind: "Stream.reader", unit: :uart0, places: 1).
+board_entry(id: :uart0_writer, name: "UART0", kind: "Stream.writer", unit: :uart0, places: 1).
+board_unit(id: :d4_in, firmware: :false) { unit_pin(pin: :d4). }
+board_entry(id: :d4_in, name: "D4", kind: "Pin.input", unit: :d4_in, places: 1).
+board_unit(id: :led_out, firmware: :false) { unit_pin(pin: :led). }
+board_entry(id: :led_out, name: "LED", kind: "Pin.output", unit: :led_out, places: 1).
 
 # --- Structure sizes -------------------------------------------------------
 
@@ -73,11 +81,10 @@ app(id: :sensor, abi: 1, weight: 2, max_message_bytes: 64,
     pending_io: 2) {
   app_cap(fuel_per_period: 4096).
   entry(number: 1, position: 1, required: :true).
-  app_pool_quota(pool_class: :small, blocks: 2).
-  app_import(import: "sensor.rx").
-  app_import(import: "uart.tx").
-  app_import(import: "clock.monotonic").
-  app_import(import: "led.write").
+  need(id: :sensor_thermo, name: :thermo, index: 0, kind: "I2c.device").
+  need(id: :sensor_out, name: :out, index: 1, kind: "Stream.writer").
+  need(id: :sensor_door, name: :door, index: 2, kind: "Pin.input").
+  need(id: :sensor_led, name: :led, index: 3, kind: "Pin.output").
   process(id: :sensor_main, name: :main, entry: "Sensor.main",
           start: 1, slots: 1, memory: :normal, heap_space_bytes: 8192,
           stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
@@ -89,10 +96,10 @@ app(id: :sensor, abi: 1, weight: 2, max_message_bytes: 64,
 
 # --- Host policy -----------------------------------------------------------
 
-grant(app: :sensor, import: "sensor.rx", item: 1).
-grant(app: :sensor, import: "uart.tx", item: 2).
-grant(app: :sensor, import: "clock.monotonic", item: 3).
-grant(app: :sensor, import: "led.write", item: 4).
+device_binding(need: :sensor_thermo, entry: :i2c0, identity: 0x48, item: 1).
+device_binding(need: :sensor_out, entry: :uart0_writer, identity: 0, item: 2).
+device_binding(need: :sensor_door, entry: :d4_in, identity: 0, item: 3).
+device_binding(need: :sensor_led, entry: :led_out, identity: 0, item: 4).
 
 host_reachable(service: :sensor_main).
 

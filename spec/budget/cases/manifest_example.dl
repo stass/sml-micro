@@ -32,16 +32,33 @@ host_window(fuel_per_period: 1000000, grants_per_period: 1).
 
 pool_class(id: :small, block_bytes: 256, blocks: 8).
 
-driver(id: :sensor_bus, transfer_records: 4, receive_queue: 4, doorbell_slots: 8, pool_class: :small).
+driver(id: :sensor_bus, transfer_records: 4, doorbell_slots: 8).
 
-board_import(id: "sensor.rx", shared: :false).
-board_import(id: "clock.monotonic", shared: :true).
-driver_import(import: "sensor.rx", driver: :sensor_bus).
+# The board's table. The firmware has UART0 for its console, whose pins are
+# also listed as outputs. D2 is a line of I2C0, a bus for two parts, and D7 is
+# listed as an output and as an input. Nothing of this conflicts until two of
+# them are bound.
+device_kind(id: "I2c.device", identity: :true).
+device_kind(id: "Pin.output", identity: :false).
+device_kind(id: "Pin.input", identity: :false).
+device_kind(id: "Stream.writer", identity: :false).
 
-board_register(id: "led", resource: :gpio_a, offset: 0x14, width: 32,
-               readable: 0xff, writable: 0xff, effect: :none).
-board_register(id: "irq", resource: :gpio_a, offset: 0x1c, width: 32,
-               readable: 0xffff, writable: 0xffff, effect: :write_one_to_clear).
+board_unit(id: :i2c0, firmware: :false) { unit_pin(pin: :d2). unit_pin(pin: :d3). }
+board_entry(id: :i2c0, name: "I2C0", kind: "I2c.device", unit: :i2c0, places: 2).
+board_unit(id: :uart0, firmware: :true) { unit_pin(pin: :d0). unit_pin(pin: :d1). }
+board_entry(id: :uart0_writer, name: "UART0", kind: "Stream.writer", unit: :uart0, places: 1).
+board_unit(id: :d0_out, firmware: :false) { unit_pin(pin: :d0). }
+board_entry(id: :d0_out, name: "D0", kind: "Pin.output", unit: :d0_out, places: 1).
+board_unit(id: :d2_out, firmware: :false) { unit_pin(pin: :d2). }
+board_entry(id: :d2_out, name: "D2", kind: "Pin.output", unit: :d2_out, places: 1).
+board_unit(id: :d7_out, firmware: :false) { unit_pin(pin: :d7). }
+board_entry(id: :d7_out, name: "D7", kind: "Pin.output", unit: :d7_out, places: 1).
+board_unit(id: :d7_in, firmware: :false) { unit_pin(pin: :d7). }
+board_entry(id: :d7_in, name: "D7", kind: "Pin.input", unit: :d7_in, places: 1).
+board_unit(id: :d8_in, firmware: :false) { unit_pin(pin: :d8). }
+board_entry(id: :d8_in, name: "D8", kind: "Pin.input", unit: :d8_in, places: 1).
+board_unit(id: :led_out, firmware: :false) { unit_pin(pin: :led). }
+board_entry(id: :led_out, name: "LED", kind: "Pin.output", unit: :led_out, places: 1).
 
 # --- Structure sizes -------------------------------------------------------
 
@@ -68,9 +85,10 @@ app(id: :sensor, abi: 1, weight: 2, max_message_bytes: 64,
     pending_io: 2) {
   app_cap(fuel_per_period: 4096).
   entry(number: 1, position: 1, required: :true).
-  app_import(import: "sensor.rx").
-  app_import(import: "clock.monotonic").
-  app_pool_quota(pool_class: :small, blocks: 2).
+  need(id: :sensor_thermo, name: :thermo, index: 0, kind: "I2c.device").
+  need(id: :sensor_power, name: :power, index: 1, kind: "Pin.output") {
+    request(name: "D7", identity: 0).
+  }
   process(id: :sensor_parser, name: :parser, entry: "Parser.main",
           start: 1, slots: 1, memory: :fast, heap_space_bytes: 4096,
           stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
@@ -91,9 +109,12 @@ app(id: :logger, abi: 1, weight: 1, max_message_bytes: 64,
     pending_io: 1) {
   app_cap(fuel_per_period: 1024).
   entry(number: 2, position: 2, required: :true).
-  app_import(import: "clock.monotonic").
-  app_import(import: "led.write").
-  app_pool_quota(pool_class: :small, blocks: 1).
+  need(id: :logger_clock, name: :clock, index: 0, kind: "I2c.device") {
+    request(name: "I2C0", identity: 0x68).
+  }
+  need(id: :logger_led, name: :led, index: 1, kind: "Pin.output") {
+    request(name: "LED", identity: 0).
+  }
   process(id: :logger_main, name: :main, entry: "Logger.main",
           start: 1, slots: 1, memory: :normal, heap_space_bytes: 2048,
           stack_bytes: 1024, scratch_bytes: 512, mailbox_bytes: 256,
@@ -104,10 +125,18 @@ app(id: :logger, abi: 1, weight: 1, max_message_bytes: 64,
 
 # --- Host policy -----------------------------------------------------------
 
-grant(app: :sensor, import: "sensor.rx", item: 1).
-grant(app: :sensor, import: "clock.monotonic", item: 2).
-grant(app: :logger, import: "clock.monotonic", item: 1).
-grant(app: :logger, import: "led.write", item: 2).
+# Policy binds sensor's thermometer and leaves the other needs to requests:
+# sensor's may name D7, and logger's any entry.
+device_binding(need: :sensor_thermo, entry: :i2c0, identity: 0x48, item: 1).
+device_choice(app: :sensor, entry: :d7_out).
+device_choice(app: :logger, entry: :i2c0).
+device_choice(app: :logger, entry: :uart0_writer).
+device_choice(app: :logger, entry: :d0_out).
+device_choice(app: :logger, entry: :d2_out).
+device_choice(app: :logger, entry: :d7_out).
+device_choice(app: :logger, entry: :d7_in).
+device_choice(app: :logger, entry: :d8_in).
+device_choice(app: :logger, entry: :led_out).
 
 binding(route: :sensor_samples, kind: :app, target: :logger_main, item: 1).
 

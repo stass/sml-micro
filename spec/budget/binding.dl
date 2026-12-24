@@ -16,9 +16,9 @@ relation replaced(rule: symbol).
 # ---------------------------------------------------------------------------
 
 # A route's binding between two entries that the load admits, by their
-# ranks in the load order. `admitted` is budget.dl's, decided by capacity: an
-# optional app refused for a binding keeps its rank here, and
-# load_refuses_binding reports it.
+# ranks in the load order. `admitted` is budget.dl's, decided by the needs
+# that policy leaves open and by capacity: an optional app refused for a
+# binding keeps its rank here, and load_refuses_binding reports it.
 relation binding_entries(route: route, sender: integer, receiver: integer) lone per route.
 binding_entries(route: r, sender: n, receiver: m) if
   binding(route: r, kind: :app, target: p), route(id: r, app: a), process(id: p, app: b),
