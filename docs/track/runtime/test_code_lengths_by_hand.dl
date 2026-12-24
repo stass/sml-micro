@@ -2,9 +2,7 @@ item(id: :test_code_lengths_by_hand, title: "Some runtime tests assume the lengt
   tag(name: :simplify).
   body(text: """
     In runtime/test, outside the encoder, the shadow check and the test decoder:
-    test_schedules.c unread_code takes the instruction word as one unit; the seeded fault
-    of bench_runner.c takes a length of one unit and the trailing ones, without the prefix;
-    test_admission.c and test_load.c pad code with NOPs of one unit each. Each moves to the
-    generated tables when code becomes bytes.
+    test_admission.c and test_load.c pad code with NOPs of one byte each. Each takes the length
+    from the generated tables, or says in one place that a NOP is a byte.
     """).
 }

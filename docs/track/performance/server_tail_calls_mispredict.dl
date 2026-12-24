@@ -8,4 +8,5 @@ item(id: :server_tail_calls_mispredict, title: "Two step functions an opcode rai
     Record: records:measurements/2026-12-23-dispatch.md@9fdcdde.
   """).
   idea(name: :prefix_jump_per_step, claim: "The prefix entry's one indirect jump, which every prefixed step goes through, is what mispredicts; a step that finds a prefix next and jumps through the second table itself lowers control-loop's and md5's mispredictions below the base's", verdict: :untested, evidence: "").
+  closed(as: :superseded, note: "The prefix, whose indirect jump the item suspects, and the second set of step functions are gone.").
 }

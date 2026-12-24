@@ -1,0 +1,11 @@
+item(id: :switch_checked_addition_jumps, title: "A checked addition of a constant takes three more jumps than a copy under switch", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :end_of_a_faulting_step_apart, claim: "Under the switch strategy a step that can fault and writes one slot reaches the next step without the block that tells how a step ended, by keeping the answer of a fault out of that block; ADDOI then takes at most 15 machine instructions on the Cortex-M55 for 20, and the arithmetic programs of bench/ take fewer cycles on the nRF54L15, whose default is switch; the counts that the Arm ports' step check prints and one run of those programs settle it", verdict: :untested, evidence: "").
+  body(text: """
+    The Cortex-M55 build for QEMU has 20 machine instructions for ADDOI under switch, and 14 under
+    goto and tail calls. After the overflow test clang jumps to a block that writes the
+    slot, then to one that all steps with more than one end share, which compares the step's answer
+    twice at most and jumps back to the dispatch. A copy, a taken branch and a field load go
+    straight to the dispatch.
+  """).
+}

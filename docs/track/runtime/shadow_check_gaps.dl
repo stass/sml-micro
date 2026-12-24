@@ -8,12 +8,10 @@ item(id: :shadow_check_gaps, title: "Smaller gaps of the root-map check: self-ta
     a commit as fuel spent with no collection or creation pending, through one named predicate.
     (2) A listed slot is reported only when its last write was a scalar: a listed slot left
     unwritten, or holding a reference a dead callee frame left, is not; the result comparison
-    stands behind both. (3) written_kind reads a field load's shape and field index from the
-    trailing units by hand, a second copy of steps.h's trailing() and field_index(); move those
-    to load.h and use them from both. (4) The seeded build test_object_seed_shadow_forgets passes
+    stands behind both. (3) The seeded build test_object_seed_shadow_forgets passes
     on any failing check of test_shadow_agrees; pin it to the LISTED_SCALAR finding at PC 13,
     slot 3.
-    (5) Which operand roles span more slots than their row says (an element, a creation's
+    (4) Which operand roles span more slots than their row says (an element, a creation's
     inputs, a window's value, a moved run) is a list in commit(), so a new role of that kind
     is counted by its row: too few reads hide an omitted root, too few writes report a false
     one, as wide window loads did. Fix: the operand row of spec/isa states that its span is

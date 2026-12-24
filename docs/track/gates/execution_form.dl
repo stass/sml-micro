@@ -86,6 +86,31 @@ item(id: :execution_form, title: "The execution form: code in bytes", severity: 
     step functions, X1.7; the assembler texts with a delta, carried over by their targets, X1.8;
     the profile, made anew for X1.9.
 
+    The specifications in bytes (X1.5): every row of the table fits seven forms, zero, one or
+    two operand bytes with or without a trailing unit, and two operands with a unit and a byte
+    after it. FAULT's number is in A, so a row that names B names A and each operand has one
+    place in every row (b_without_a, immediate_not_last). Dropped with the units:
+    redundant_prefix, wide_prefix_is_opcode, the two rules on the fields of a word, and the
+    refusal of an odd code section. The code of the tuning programs in this form, counted by
+    a script from images of the present compiler (38 programs, not yet in a record; X1.9 records
+    it): 93,642 bytes for 94,250, and 4.5% more in the mean of the programs' ratios. spec/image names the new
+    instruction table by a minor version of its own.
+
+    A call on a device in bytes (X1.10a): its need is the trailing unit and its operation the byte
+    after it, six bytes with A and B, the form of a field and of an indexed access. A kind of
+    device has at most 256 operations, and a host's table of more is refused.
+
+    The interpreter over bytes (X1.7): the hot state holds the address of the pending
+    instruction in place of the code base and the PC, so on 32-bit Arm three arguments leave two
+    registers that a step may use without saving them. Machine instructions of a step, before and
+    after: in the profiled tail-call build of the Alif, MOV 17 and 11, ADD 19 and 15 (three
+    registers, so it still pushes a pair), JNZ 26 and 14, LDF 48 and 41. A first look at four
+    tuning programs (permute, queens, towers, list), one run in one placement, no record, which
+    X1.9 replaces: each tree under its fastest strategy 1.24 times as fast on the Alif (tail calls
+    in both) and 1.22 times on the nRF54L15 (computed goto before, tail calls after; the profiled
+    switch 1.21), with permute and towers at 1.20 on the Alif, so the bar is near. Tail calls now
+    lead on the nRF54L15 without a profile, against its default of switch.
+
     Items this form absorbs: per_step_instruction_budget, hot_step_no_call_check,
     operand_reader_code_size. Items whose subject goes with the prefix: wide_prefix_share,
     prefixed_steps_unseen_by_the_profile, server_tail_calls_mispredict,
@@ -106,7 +131,7 @@ item(id: :execution_form, title: "The execution form: code in bytes", severity: 
   idea(name: :whole_halfwords, claim: "Instructions of whole halfwords with aligned trailing units run faster than instructions of bytes on a board; E1's even builds settle it",
        verdict: :refuted, evidence: "records:measurements/2026-12-23-lean-steps.md@fe8ab38: no change on the Alif, 2% on the nRF54L15 within what layouts move, for 14% more code over six programs").
   idea(name: :byte_form_holds_the_gain, claim: "Code in bytes built from spec/isa and the compiler, with step functions that return and every object test kept, runs the tuning programs at least 1.2 times as fast as the frozen baseline on the Alif and on the nRF54L15, each tree under its fastest strategy, with no tuning program slower beyond its placements and the held-out group not slower; the board runs of plan item X1.9 settle it",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "cfae274b over 8de578dc, each tree under its fastest strategy with the profile it recorded itself, four placements, turns of 512: 1.280 times on the Alif (tail calls, 36 tuning programs, splay 1.150 to sha256 1.870) and 1.297 on the nRF54L15 (computed goto, 34 programs, grid 1.158 to sha256 1.895); no tuning program slower in any placement; the held-out group's mean 1.283 and 1.247; hosts in cycles 1.189 (Mac) and 1.170 (FreeBSD) (records:measurements/2026-12-23-byte-form-against-the-baseline.md@d40a292)").
   idea(name: :built_form_holds_the_gain, claim: "The form as it ships, bytes with each board's default strategy and whatever optimization the board takes, every object test kept, runs the tuning programs at least 1.3 times as fast as the frozen baseline on the Alif and on the nRF54L15, with the held-out group not slower; the board runs of plan items X1.9 and X1.11 settle it",
        verdict: :untested, evidence: "").
 }

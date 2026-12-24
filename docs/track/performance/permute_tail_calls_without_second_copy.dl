@@ -8,4 +8,5 @@ item(id: :permute_tail_calls_without_second_copy, title: "Permute is 9 to 11% sl
     board's default, so no shipped figure depends on it.
   """).
   idea(name: :permute_flash_cache_placement, claim: "The steps that permute runs most fall on RRAM cache lines that evict each other once the second copy no longer spreads them; cache misses per run of permute from the core's counters or its code in RAM, both builds, settle it", verdict: :untested, evidence: "").
+  closed(as: :superseded, note: "No second copy of a step exists to compare with. On the nRF54L15 the byte form is faster than code units on every tuning program: records:measurements/2026-12-23-byte-form-against-the-baseline.md@d40a292.").
 }

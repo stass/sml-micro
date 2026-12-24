@@ -1,0 +1,10 @@
+item(id: :names_of_units_for_bytes, title: "Names that say code units hold counts of bytes", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    A code unit is one byte, so smlm_code_units_t and smlm_code_units() of runtime/src/units.h,
+    the units member of smlm_pc_counts_t (interp.h), starts_by_unit and units_of() of
+    runtime/test/bench_runner.c and the units of smlm_test_instr_t (runtime/test/instr.h) name
+    by a second word what they count. Rename them to bytes, or to a PC where they hold one. Found
+    by the review of the interpreter over bytes.
+    """).
+}

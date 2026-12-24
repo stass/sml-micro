@@ -14,4 +14,5 @@ item(id: :word_fields_stated_twice, title: "spec/isa and spec/image each state b
     test_bytes.rb, and the generated banners name only the spec's own file, not its uses. From
     the review of the spec/image function-table change.
     """).
+  closed(as: :done, note: "spec/isa has no instruction word: an operand is a byte at the place operand_field states, and the only unit split into fields there is a window load's, held whole by window_fields_leave_a_bit. The files of a program stay stated in each reader.").
 }

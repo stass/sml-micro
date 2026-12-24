@@ -13,8 +13,7 @@ item(id: :emit_review_residuals, title: "Emission: findings of its code review l
     (2) A constructor case moves every parameter of its target, a jump only the live ones
     (Slots_ir.Jump); a dead payload parameter costs a MOV on that edge. Skip dead parameters
     once (1) puts the moves in Slots_ir, where liveness is known.
-    (3) Two refusals have no test: Code_too_large (a function of 2^24 units) and
-    Too_many_functions (65,537 functions). A fault terminator is emitted as FAULT; only SSA
+    (3) One refusal has no test: Too_many_functions (65,537 functions). A fault terminator is emitted as FAULT; only SSA
     built by hand reaches it (test_emit.ml), as every fault is in Basis list code, which Slots
     refuses first. The generator test checks decoding,
     branch targets and the end of each function, not slot spans or immediates against the

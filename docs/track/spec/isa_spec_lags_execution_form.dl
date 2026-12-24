@@ -10,4 +10,5 @@ item(id: :isa_spec_lags_execution_form, title: "spec/isa and spec/image state 16
     count of bytes. Plan item X1.5 aligns both on the branch of the byte form, which holds that
     encoding and no other and lands with X1.10.
     """).
+  closed(as: :done, note: "spec/isa and spec/image state the encoding in bytes and no other: each operand field with a role a byte, a branch counted from its first byte, no prefix.").
 }

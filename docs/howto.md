@@ -54,8 +54,8 @@ M0 in progress (repo + skeletons). Today:
   `smlm_process_block_start` writes the words 0 upward each time. Kinds of
   the needs = array in the app's tables, lent to `smlm_admit`
   (`sections.needs`), read by `smlm_code_need_kind`. Step + price =
-  `call_device`, `operation_price` (steps.h), noinline, two units passed as
-  one word. Tests: `test_devices.c` (each dispatch, seeds), tables +
+  `call_device`, `operation_price` (steps.h), noinline, need (unit) + operation (byte after
+  it) passed as one word. Tests: `test_devices.c` (each dispatch, seeds), tables +
   needs for others `sample_devices.h`, image writer
   `smlm_sample_devices_app`, needs changed inside a load
   `changed_classes.c`. A driver linked into a firmware -> its functions on
@@ -87,13 +87,14 @@ M0 in progress (repo + skeletons). Today:
 * `compiler/`: all OCaml. `lib/tables/` = generated `Isa`, `Image`, `Trace`, `Codec` (+
   `*_types.mli`), lib `tables`, unwrapped: rule runs `gen.rb ocaml` into
   sandbox scratch dir, copies modules out. `lib/code/` (lib `code`,
-  unwrapped, pure) = `Instruction` (normal form, private record; only
-  `make` + `decode` build one; `encode`; decode checks the 4 encoding
-  rules in rank order; `imm` = first trailing unit, `index` = a field's
-  word index; length = 1 + kind's unit count (+ prefix); new
+  unwrapped, pure) = `Instruction` (opcode + the value of each operand of
+  `operands opcode`, in the order written = order of the bytes; private,
+  only `make` + `decode` build one; `value t operand`; `length` = the
+  opcode's column; `layout` = each operand's place, read by `encode` and
+  `decode`; decode checks the 3 encoding rules in rank order; new
   `Instruction.operand` -> exhaustive matches in `Asm`, `Dis`, `Emit`'s
-  `made` callbacks, `test_code` value lists), `Code_units` (code section
-  bytes, little-endian, bound `Image.max_code_units`), `Asm` (text -> code; syntax in design 8
+  `made` callbacks, `test_code` value lists; code = plain `string`, bound
+  `Image.max_code_bytes` checked by Dis, Asm, Code_sections), `Asm` (text -> code; syntax in design 8
   "Development loop"), `Dis` (code -> text; spelling in its header),
   `Code_sections` (one writer of code section + function table + root-map
   table, the bytes `smlm_admit` takes: functions (code + last slot + root
@@ -200,7 +201,7 @@ called once is inlined, so merging tests call each instance twice and check
 two instances exist. Tests: `test_emit.ml` "merging" (each key part + figure,
 each test's comment names its seed).
   `Listing.text` = design 17 listing: `slots` (Slots_print), `code` (each
-  function's units decoded by `Dis.instructions`, `Dis.line` text, after
+  function's bytes decoded by `Dis.instructions`, `Dis.line` text, after
   `;` the source chain `Place.chain`, each place `LOC in FUNCTION`, copies' calls after `inlined at`), `placement` (= placement
   report of design 5: one line per code-section PC holding an
   `Emit.func.allocation_sites` and/or `closure_sites` entry: the heap / a
@@ -208,8 +209,8 @@ each test's comment names its seed).
   function passed it, while; never the listing name `r.N`, which may be
   invented) named by the program / checked, object bytes incl. header
   (`Layout.object_bytes`) or "length computed", closure kind, source
-  chain), `size` (units per function,
-  section units/words/bytes). Allocation sites recorded by emission
+  chain), `size` (bytes per function,
+  section words/entries/bytes, admission's working memory). Allocation sites recorded by emission
   (`Emit.allocation_site`) right before the step whose opcode the ISA
   prices `Creation`, checked there against the operation's placement
   (heap ALLOC/ALLOCN, region ALLOCR/ALLOCRN, checked TRYALLOCRN); not in
@@ -1837,7 +1838,7 @@ each test's comment names its seed).
   ALLOCN, its parts placed from the result's slot (length at B, initial
   leaves from B + 1, reference written at A = B); `Length` = LEN. `Read_element` / `Write_element` read
   array + index in own slots (`Select.Element_at`: ref at B, index in the slot
-  that the second trailing unit names; a constant = scratch word; off switch
+  that the byte after the trailing unit names; a constant = scratch word; off switch
   `elements = Copy_operands`, form `Element_copied`); one word, not packed -> LDEW/STEW (no table read;
   `smlm_takes_word_element`); STE's element of one leaf is read from its value's own slots, the leaves of
   any other copied after the index; `Select.step` operands are
@@ -1912,8 +1913,9 @@ each test's comment names its seed).
   list` (function ID = place in the SSA program; a `Fault` terminator =
   `FAULT n`, n = `(Isa.fault_info f).number`) or a refusal
   (`Branch_out_of_reach`: delta past
-  16 bits, no long form; `Code_too_large`; `Too_many_functions`, checked
-  before any ID is encoded). Review residuals: tracker `emit_review_residuals`. Block order `Emit.block_order` (`Tests_last` = the choice: `Chained` + `into_tests_last`: a loop header that leaves its loop by falling (`goes_on_to` outside `Loops.holds`) is gone on to only from inside the loop, so it lands after the loop, entered by a JMP; never block 0; counting test `loop_test_counts_hold`, programs `Loop_programs`; `Chained`: from the entry, each block followed by the one its code goes on to (`goes_on_to`: jump target, known case, branch zero case, compare default; none for a compare w/o default) while unplaced, so a bool branch = one JNZ falling into its zero case; off switch `Ssa_order`; counting test `block_order_counts_hold`); jump to
+  16 bits, no long form; `Too_many_functions`, checked
+  before any ID is encoded; code past a section = `Code_sections.write` +
+  `describe`). Review residuals: tracker `emit_review_residuals`. Block order `Emit.block_order` (`Tests_last` = the choice: `Chained` + `into_tests_last`: a loop header that leaves its loop by falling (`goes_on_to` outside `Loops.holds`) is gone on to only from inside the loop, so it lands after the loop, entered by a JMP; never block 0; counting test `loop_test_counts_hold`, programs `Loop_programs`; `Chained`: from the entry, each block followed by the one its code goes on to (`goes_on_to`: jump target, known case, branch zero case, compare default; none for a compare w/o default) while unplaced, so a bool branch = one JNZ falling into its zero case; off switch `Ssa_order`; counting test `block_order_counts_hold`); jump to
   the block written next elided; a branched constructor case that moves payload words
   goes through a stub after the blocks; a compare switch w/o default
   doesn't compare its last case; jumps through a jump-only block (a match
@@ -2770,7 +2772,7 @@ each test's comment names its seed).
   (test fixtures bind one; seed `scratch_end`).
   Element width = ONE function, `smlm_element_slots` (admission.h: a
   packed element 1, else the run); every span, price + step reads it.
-  LDE/STE (A = element, B = ref, second trailing unit = index's slot): `smlm_object_element_load`
+  LDE/STE (A = element, B = ref, byte after the trailing unit = index's slot): `smlm_object_element_load`
   / `_store` in object.c (resolve exact shape, store via `writable_of`,
   then `element_at`: index < count from `element_count`, which LEN
   shares; seed `no_element_bound`; every size = its count's, so no size
@@ -2854,20 +2856,25 @@ each test's comment names its seed).
   `smlm_price(code, op, o)` = it w/ the words read by the code) of a step's charge
   + the need a call reports; its `switch` names every pricing kind;
   all always inlined: called in a loop of every step they looked the opcode's
-  row up at run time, 4x the instructions a step; `load.h` = the
-  one load function `smlm_load_le` (every
-  code unit + function word, admission + interpreter) + unit fields from
-  `smlm_isa.h` + the one operand reader `smlm_operands_in` (form given;
-  `smlm_operands_at` finds it; WIDE prefix +
-  word -> opcode field, A, B, `word_at`; admission's `decode()` and the
-  interpreter's; `smlm_trailing_unit(code, o, i)`,
-  `smlm_instruction_end(o, units)`, `smlm_instruction_target(code, o)` = its
-  trailing units, end, branch target; never decode
-  A/B elsewhere, never count from `word_at` in a test; precondition: `smlm_word_at(code, pc)` < units, which
-  admission checks first) + the one branch-target calculation
-  `smlm_branch_target` (+ `smlm_signed_unit`; admission's `decode()`
-  stores it, `branch_lands()` bounds it to the function; `JNZ`/`JMP`
-  steps jump there unchecked; never sign-extend a delta elsewhere);
+  row up at run time, 4x the instructions a step; `load.h` = how the
+  runtime reads admitted code: `smlm_load_le` (function + image words), and
+  one reader of an instruction, admission's `decode()` + the interpreter's:
+  `smlm_opcode_at(code, pc)`, `smlm_operands_at(at, row, o)` (operand
+  bytes at the places of `smlm_isa.h`; a field w/o a role = 0;
+  precondition: `row->length` bytes lie in the code; `o->trailing` = where
+  the trailing kind begins), `smlm_trailing_unit(o)` (one halfword
+  load where the core loads it unaligned), `smlm_trailing_byte(o)`
+  (the byte after it), the end = PC + `row->length`, and the one
+  branch-target calculation `smlm_branch_target(pc, unit)`, from the
+  branch's first byte (`branch_lands()` bounds it to the function;
+  `JNZ`/`JMP` steps jump there unchecked; never sign-extend a delta or
+  count an operand's place elsewhere; tests w/o a row:
+  `smlm_test_operands_at`, `test/instr.h`). A copy of a whole opcode row
+  (`smlm_isa_opcode_info_t`) = code for each opcode (5 KiB in `decode()`):
+  keep a struct of the columns read, as `smlm_row_t` in admission.c.
+  Admission's scratch =
+  `smlm_admission_scratch_bytes(&sections)`: the map of the longest function,
+  from the function table;
   `interp.{h,c}` + `steps.h` = process
   (`smlm_process_t`, complete only in `steps.h` + `interp.c`, in
   caller's `smlm_process_storage_t` + a
@@ -2946,7 +2953,7 @@ each test's comment names its seed).
   only: the draw inside the step function where it calls nothing, then the
   step pays + runs; else `tail_draw`. No table pointer in RAM: the stack
   bound follows constant tables only); seeds `SMLM_FUEL_WINDOW_SEED_{DRAW_PAYS,
-  DROP_REST, NO_POLL, POLL_TOO_DEAR, STOP_PAID, WIDE}` + `SMLM_STEPS_SEED_POLL_AGAIN` =
+  DROP_REST, FAILED_PAID, NO_POLL, POLL_TOO_DEAR, STOP_PAID, WIDE}` + `SMLM_STEPS_SEED_POLL_AGAIN` =
   `test_schedules_seed_*`, `test_object_seed_*`; `stop_poll.h` = one poll:
   the flag's only load, after its observer (engine: `tell_port`, only w/ a
   port `poll()`) is told; an unobserved call takes another path through a
@@ -2960,33 +2967,34 @@ each test's comment names its seed).
   list only with a board measurement (whole tuning set, code moved by
   several distances, cycles AND misses); clang's load PRE is off for
   an archive of switch alone (`SMLM_SWITCH_OPTIONS`, dispatch.cmake); each
-  selects by the opcode byte, and WIDE has its own entry per table, so no
-  step tests for a prefix: switch + goto read the operands as they select
-  (`select_plain()`; the prefix entry `select_prefixed()`, which traps on a
-  second prefix, then selects again) and pass them to `take_step()` as
-  `SMLM_OPERANDS_SELECTED`, which copies them (w/o the copy one rare call that
-  takes their address puts the selection's in memory at every step: 4 stores
-  a step on the M33); tail calls have two functions per opcode, `tail_step_*`
-  and `tail_wide_*`, each reading its own form (`SMLM_OPERANDS_PLAIN`,
-  `_PREFIXED`) after selection, before `charge()` or after it as `pays_first()` says
+  selects by the opcode byte alone and reads no other byte before the opcode is
+  known (the last instruction may be one byte); `take_step()` reads the
+  operands of the constant `op` itself (`read_operands()` -> load.h
+  `smlm_operands_at()`: one byte load each at a constant distance from
+  `r->at`; `o->trailing` = the address of the trailing bytes, never an offset,
+  so no reader can count it from another base),
+  before `charge()` or after it as `pays_first()` says
   (tail calls + `smlm_price_ignores_operands()`, admission.h; the opcodes
-  priced through operands and one-function strategies read first);
+  priced through operands and one-function strategies read first); the PC in
+  the hot state = `r->at`, the address of the instruction's first byte;
+  `pc_of(r, place)` for the few that store a PC (CALL's record, pending
+  owners); the code base, stack + stack end = call constants in the home;
   `row_price()` takes no operands; seeds of that path
-  `SMLM_STEPS_SEED_{PC_UNPAID,OTHER_ROW,READS_AHEAD}` (the last in
+  `SMLM_STEPS_SEED_{PC_UNPAID,OTHER_ROW,COLD_PAYS,READS_AHEAD}` (the last in
   sanitizer builds only), `SMLM_ADMISSION_SEED_COUNT_IGNORED`: `switch_call` (switch from generated
   `SMLM_ISA_OPCODE_LIST`; a case for all 256 bytes drops clang's range check
   before the jump, but was slower on the nRF54L15),
   `goto_call` (one function, one label table `steps` from
-  `SMLM_ISA_OPCODE_BY_NUMBER`, 256 entries, WIDE -> the prefix
-  label `wide`, other non-opcodes trap; one copy of each step: w/ a second
-  copy in the function clang merges the indirect jumps), `tail_call` (step
-  functions `tail_step_<mnemonic>` + `tail_wide_<mnemonic>`
-  ending in `[[clang::musttail]]` through `tail_plain_table`, only `tail_wide`
-  through `tail_wide_table`; slots, PC, fuel, code in arguments, the table too
+  `SMLM_ISA_OPCODE_BY_NUMBER`, 256 entries, non-opcodes trap), `tail_call`
+  (one step function `tail_step_<mnemonic>` per opcode
+  ending in `[[clang::musttail]]` through `tail_steps`; slots, place of the PC,
+  fuel in arguments (r0-r2 on 32-bit Arm: r3 + r12 stay free, so a step of two
+  scratch registers saves none, one of three, as ADD, pushes `{r7, lr}`; a
+  fourth argument costs every step a push), the table too
   w/ `preserve_none`; `[[clang::preserve_none]]` where `dispatch.cmake`'s second
   compile of `dispatch_tail_probe.c` finds it (x86-64, arm64; build definition
   `SMLM_TAIL_PRESERVE_NONE`, a compile of `interp.c` by hand must pass it);
-  32-bit Arm passes 4 arguments in registers -> `[[clang::swiftcall]]`, home
+  32-bit Arm: `[[clang::swiftcall]]`, home
   in r10 (third compile of the probe; `SMLM_TAIL_SWIFT`, by hand too; clang
   makes that musttail only when optimizing, so the probes build as
   `CMAKE_BUILD_TYPE` does; a Debug device build = the window on the stack);
@@ -3064,7 +3072,7 @@ each test's comment names its seed).
   defines `SMLM_SANITIZED` for cases left to the plain build; `test_isa.c`
   = a failed lookup of `smlm_isa.h` leaves its output; `test_admission.c`
   = every vector of generated `smlm_admission_vectors.h` + bounds
-  (2^24 units plain build only), scratch, odd address;
+  (2^24 bytes plain build only), scratch, odd address;
   `test_process.c` = start of every process of generated
   `smlm_process_vectors.h`, its calls + saved state under every schedule
   of `spec/isa`, every `smlm_start_vectors` start (refusal = spec's
@@ -3275,10 +3283,12 @@ each test's comment names its seed).
   hand vectors of `spec/isa/float_vectors.txt` (one source: test_isa.rb
   via `float_vectors.rb`, evaluator test reads the file, runtime via
   process vectors); case `float_vectors` has no file: `IsaSamples.database`
-  gives it `FloatVectors.case_text` (prices from the rules, units from
+  gives it `FloatVectors.case_text` (prices from the rules, bytes from
   `spec/isa/instruction_layout.rb` = the one Ruby writer of an instruction's
-  units, its length, its branch's target, from the model's rows; test_isa.rb
-  holds it against the decoder's rules over the program cases; spans from the operand roles; programs of 16 functions, each a
+  bytes, its length, its branch's target, from the model's rows; test_isa.rb
+  holds it against the decoder's rules over the program cases; a case states
+  each instruction as one `code` fact, its bytes in listing order; `IsaSamples`
+  edits one by its byte: `[:recode, at, "05 00 FA FF"]`, `[:cut, at]`; spans from the operand roles; programs of 16 functions, each a
   fuzz seed under `fuzz_admission.h`'s bounds; a vector whose result is
   `overflow` = last step of a function of its own, its process faults); a float step on operands no
   fact covers has no outcome (add the vector); C steps: union pun, NaN
@@ -3359,7 +3369,7 @@ each test's comment names its seed).
   shapes + string elements, image reference bit, count word place
   (shared by `layout` + `image` programs, loaded before each; the
   generator reaches them through `spec/image`).
-* `spec/isa/code_unit.dl`: code-unit size + PC width (the facts both
+* `spec/isa/code_unit.dl`: trailing-unit size + PC width (the facts both
   specs share; a cross-spec fact goes here), loaded first by both `isa`
   and `image` programs (tests, `tools/gen` `Source#uses`); load it too
   when building either program by hand.
@@ -4391,6 +4401,13 @@ Run from repo root.
   #..]` in each step; look for the `bl` handed that frame offset): pass the
   function what it needs, or always inline it. For tail -> the swiftcall
   probe failed (`smlm_tail_swift_builds` in `CMakeCache.txt`).
+  Step size: machine instructions of MOV, ADDOI, JNZ (taken), LDF, entry to
+  the jump to the next step, +-1 of `SMLM_STEP_SIZES_<strategy>` in
+  `runtime/ports/an547/CMakeLists.txt`; seeds `step_size_seed_<strategy>`. A
+  step grew or shrank on purpose -> state the count the test prints, same
+  commit. Shortest way that writes a slot / reads the delta, no call; a run
+  agrees (QEMU `-accel tcg,one-insn-per-tb=on -d exec,nochain -dfilter
+  <switch_call range>`: one line per instruction).
 * Stack bound (M-profile firmwares): `runtime/ports/arm-m/stack_bound.rb`
   (ELF reader `stack_elf.rb`),
   wired by `stack_bound.cmake` (`smlm_stack_bound(<fw> MCPU VECTORS STACK
@@ -4457,7 +4474,7 @@ Run from repo root.
   `smlm_asm_pc(&p, label)` = the PC to expect or a function's entry,
   `smlm_asm_next_pc(&p)` = that of the next instruction (a root map's). A
   label holds its program's address: do not copy a program that has labels.
-  Slots 0-255 (prefix written as needed); LDW takes the width
+  Slots 0-255; LDW takes the width
   itself. Declarations come before statements (a warning is an error): a
   label and what is made from it (function table, root maps, sections) are
   declared first, assigned after the calls. Malformed on purpose: `smlm_asm_malformed_place(&p,
@@ -4603,8 +4620,8 @@ Run from repo root.
   only, a held-out name is refused): `make image-tools BUILD=...`, then
   `ruby bench/starts.rb $BUILD OUT [NAME...]` (all: under a minute on the
   Mac, most of it Tak) -> `OUT/NAME.starts`, a line `PC MNEMONIC A B IMM
-  FIELD STARTS` per instruction of the image (prefix folded in, absent operand
-  0, 0 starts listed too), written only when the check value is right and the
+  FIELD STARTS` per instruction of the image (absent operand 0, 0 starts
+  listed too), written only when the check value is right and the
   starts add up to the run's steps. For a tool: `BenchStarts.count`.
   By hand: `$BUILD/runtime/plain/test/bench_counter --starts IMG`, also for a
   program that faults (never a held-out one). Each program runs at

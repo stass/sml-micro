@@ -6,4 +6,5 @@ item(id: :prefixed_steps_unseen_by_the_profile, title: "The profile never runs t
     another family of unseen steps the loss was 11% (unseen_steps_lose_under_a_profile).
   """).
   idea(name: :prefixed_vectors, claim: "Processes that run every opcode with a prefix, in the profile, take cycles off a program whose sends and allocations carry one and off no tuning program add any; settled on the Alif", verdict: :untested, evidence: "").
+  closed(as: :superseded, note: "A step has one function for each opcode and no prefixed form.").
 }

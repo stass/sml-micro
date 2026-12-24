@@ -7,11 +7,12 @@ item(id: :image_bytes_changing_under_admission, title: "No test changes an image
     and restart_breaks bounds a class index in the rule that uses it. No test fails when either
     is undone. A fuzz target that alters each read of the quota section (one accessor in place of
     smlm_load_le), on buffers of their exact size under ASan, found the bound's removal at once.
-    The code section is not safe: decode checks a prefix through smlm_word_at and
-    smlm_operands_at reads the unit again (runtime/src/admission.c, load.h), so a last code unit
-    that becomes a prefix in between reads 2 bytes past the code, under ASan. Code runs in place
-    from the same bytes, so either state that the promise is assumed for code, or read the unit
-    once.
+    The function table is read twice, once to measure the working memory and once for each
+    function: a function that the measure did not cover ends the call
+    (test_table_changed_inside of test_admission.c).
+    The code section: decode reads the opcode once, and an instruction's length follows from it,
+    so no read leaves the code; an operand read again may differ from the one judged. Code runs
+    in place from the same bytes, so state that the promise is assumed for code.
     The needs of devices are judged by their count, read once with the size, and a need that no class
     counts any more is refused. The loader hands a process its devices from one read of its class's
     count and gives no device twice, so a split or a name that changed is refused

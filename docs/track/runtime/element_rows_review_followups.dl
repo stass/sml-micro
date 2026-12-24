@@ -17,4 +17,6 @@ item(id: :element_rows_review_followups, title: "Findings on the element loads a
     (tools/gen/vectors.rb's array_of compares a width a vector never has), so no generated vector
     runs LDE through one.
     """).
+  idea(name: :element_step_without_spills, claim: "Of the 88 instructions of an LDE of a word element on the M55, 19 find the element's width in the shape table and 15 save registers and spill; an element step that gets the width without the table, or a path for one-word elements that keeps its operands in registers, lowers the mean of the tuning programs on the Alif by more than their placements spread; settled by the tuning programs on both boards",
+       verdict: :untested, evidence: "Counted from the listing (records:measurements/2026-12-23-byte-form-against-the-baseline.md@d40a292); LDF takes 41, of which 19 are object tests").
 }

@@ -1,0 +1,8 @@
+item(id: :size_report_admission_scratch, title: "The size report's figure of admission's working memory leaves out the scratch of a schema section", severity: :low) {
+  body(text: """
+    The report prints the start map alone, (largest function in code bytes + 7) / 8 bytes, which is
+    exactly what admission takes for it. An image with a schema section needs at least 4,480 bytes
+    in all (SMLM_SCHEMAS_SCRATCH_BYTES of the runtime's schemas.h), so a reader who sizes a host's
+    buffer by the report gives too little. The report states both, or names what it counts.
+    """).
+}

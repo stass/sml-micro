@@ -13,4 +13,5 @@ item(id: :wide_prefix_share, title: "Share of WIDE-prefixed instructions in comp
     (records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62); the cost of the WIDE test on
     every step is decode_after_dispatch.
     """).
+  closed(as: :superseded, note: "No instruction has a prefix: an operand is a byte and names every slot of a frame.").
 }
