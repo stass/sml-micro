@@ -588,7 +588,7 @@ let question () =
       class_ "server" "server" ~mailbox_bytes:32 ]
   in
   Alcotest.(check (list string)) "the steps"
-    [ "EXPECT r2"; "SENDS r6,r7,0  service server"; "RECVBY r0,1"; "RECV r0,0"; "REPLY r3,r6,1" ]
+    [ "EXPECT r4"; "SENDS r8,r9,0  service server"; "RECVBY r2,1"; "RECV r0,0"; "REPLY r3,r6,1" ]
     (List.filter is_counted (List.map String.trim (code (built classes text))))
 
 (* A receive that tells the origin is the step of one that does not, and to take
