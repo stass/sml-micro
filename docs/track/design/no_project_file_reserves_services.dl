@@ -2,8 +2,8 @@ item(id: :no_project_file_reserves_services, title: "A program built with no pro
   tag(name: :question).
   tag(name: :design).
   body(text: """
-    Design 12 (Manifest): a build with no project file is a build with an empty one, so the
-    program is an app of one started class, main, and smlm on a computer runs it; while such a
+    Design 12 (Manifest, open questions): were a build with no project file a build with an empty
+    one, the program would be an app of one started class, main, and smlm on a computer would run it; while such a
     build makes no class, smlm loads the image and runs nothing. A program with a class has the
     generated structure Services and is refused if it declares one of that name; a program
     without a class may declare it. So the rule refuses a program that is accepted while a build
