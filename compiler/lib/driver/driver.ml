@@ -586,6 +586,7 @@ let plainest build =
     branches = Compare_then_branch;
     additions = Load_constant;
     elements = build.elements;
+    field_sums = build.field_sums;
     calls = build.calls;
     first_tests = build.first_tests;
   }
