@@ -1,0 +1,13 @@
+item(id: :image_spec_lags_requests, title: "spec/image lags design 13: a need's request, the grammar and the bound of a name", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design 13 (Choosing a device): a need may carry a request, the board's name for the device and
+    the value of each parameter and the end policy as numbers; design 10 has the requests end the
+    section of needs. spec/image has the need with its kind and its field's name alone. To state:
+    the layout of a request; the grammar of a name (printable ASCII with no space; the consult
+    proposed at most 31 bytes) and its bound, which smlm_init also holds a board's table to; the
+    rules, each with its forbidden sample (a name that is empty, too long or outside the grammar,
+    values that run past the section). spec/budget gets the rules on bindings, requests and use
+    with their order and refusals (budget_spec_lags_devices). Align with plan row M9a.3.
+    """).
+}

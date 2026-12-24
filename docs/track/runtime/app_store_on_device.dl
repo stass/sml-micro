@@ -1,0 +1,15 @@
+item(id: :app_store_on_device, title: "A place on the device that keeps an app's image apart from the firmware", severity: :high) {
+  tag(name: :design).
+  body(text: """
+    Design 13 says that another pin is another load of the app, with no new firmware. Design 14
+    (Boot and update) and design 10 have the catalog generated when the firmware is built, with
+    each image's length and digest, and one successful smlm_load for an engine's life. So today an
+    app changes only with its firmware. Needed first, before load_over_serial and
+    ready_made_firmware: a region of flash that holds images apart from the firmware; an image
+    written whole and checked against its digest before it is listed, so that an interrupted write
+    leaves the earlier one; a selection that the firmware builds from that region at each start;
+    and a fresh engine after a change, which is enough (no replacement of an app while others
+    run). It is a design question for sections 10 and 14 (what authorizes an image that no build
+    listed, what a product leaves out), to be settled by the design's own gate before code.
+    """).
+}

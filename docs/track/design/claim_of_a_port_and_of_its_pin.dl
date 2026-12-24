@@ -16,4 +16,5 @@ item(id: :claim_of_a_port_and_of_its_pin, title: "The claim of a port and of its
     has GPIO devices: claims that a device makes from its unit's wiring and its own identity; the
     chip description.
     """).
+  closed(as: :superseded, note: "The owner decided on 24 December 2026 that a board is a C table and that no driver is declared in text (design 20), so no claim is compared when a firmware is built. Design 13, The board's side: a unit states the pins it occupies, and at load a pin has one unit among what is bound; a port is no unit of a pin unless its driver makes it one.").
 }

@@ -1,0 +1,15 @@
+item(id: :board_description_after_board_table, title: "Facts of a firmware that designs still place in a board manifest or a board description", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    The owner decided on 24 December 2026 that a board has no text file (design 20), and design 13
+    has its devices in a C table. Other facts are still said to stand in a board manifest: the
+    writing app of a record (design 14, Store), a product's USB identity and its test features
+    (design 23, Interfaces), what a product firmware takes of a test configuration (design 24),
+    the imports that build-time evaluation refuses (design 8). And smlmc plan reads a board
+    description with the window, the fuel of a period and the recovery selections (designs 10 and
+    16, spec/budget), which now holds no device, while the planning report still shows the
+    storage of devices and the trace's init record carries the board's table. Decide, by consult,
+    where each of these facts is stated and how the planning tool reads the board's table (a
+    canonical form that the C build reports is one option), and align the wording.
+    """).
+}

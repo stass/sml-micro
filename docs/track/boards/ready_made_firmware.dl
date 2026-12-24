@@ -1,0 +1,19 @@
+item(id: :ready_made_firmware, title: "A firmware of each supported board that nobody has to build", severity: :high) {
+  tag(name: :question).
+  needs(on: :load_over_serial).
+  needs(on: :rp2040_release_scope).
+  body(text: """
+    The case that judges design 13's choice of a pin: someone picks up a board, connects an LED to
+    any pin and turns it on and off without writing C. Design 13 lets the project file name the
+    pin; nothing yet puts an engine on the board without a build of firmware. Needed, third in
+    order after app_store_on_device and load_over_serial: a release carries, for each supported
+    board, one firmware with the engine, the board's table (plan M9a.2a), the pin, stream and I2C
+    drivers, the console, the loader, and a policy under which any app may name any entry.
+    How it gets onto the board with no debug probe: the RP2040's boot ROM takes a UF2 file on the
+    drive it shows when the board starts with its button held (design 23); the nRF54L15-PDK has a
+    debug probe on the board; the Alif DevKit needs the vendor's own tool, which a user runs
+    (design 25). The plan has no row for it: a release target needs the port functional and
+    vetted (rp2040_release_scope), and 0.1's scope is the owner's.
+    """).
+  asks(question: "Is a ready-made firmware, with loading of an app through the board's own USB connector, part of 0.1, and for which board first? Recommended: yes, for the RP2040 (KB2040) first, whose boot ROM takes a firmware with no probe and whose console is already USB; the nRF54L15 and the Alif board after it.").
+}

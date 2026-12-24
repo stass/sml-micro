@@ -1,0 +1,15 @@
+item(id: :devices_table_key_names, title: "The key for the board's name in a device's line of the project file: on or name", severity: :low) {
+  tag(name: :question).
+  tag(name: :design).
+  body(text: """
+    Design 13 (Choosing a device): led = "D7" for a device without a parameter, and an inline table
+    for one with: thermo = { on = "I2C0", address = 0x48 }. One fixed key holds the board's name in
+    every kind, so no kind declares a key of its own (bus, pin). The owner was shown
+    thermo = { bus = "I2C0", address = 0x48 } as an idea. The consult chose name
+    (records:reviews/2026-12-24-pin-choice-consult-astra-high.md@a7e62f0, Q5); the designer chose on, since a project file already uses name for a
+    process class and "thermo on I2C0" reads as it is wired. Two classes with a field of one name
+    are refused, so that such fields get different names: a class before the field (keeper.led)
+    would read in TOML as the parameter led of a device keeper.
+    """).
+  asks(question: "Which key holds the board's name where a device also states a parameter: thermo = { on = \"I2C0\", address = 0x48 }, or name, or bus and pin by kind? Recommended: on.").
+}

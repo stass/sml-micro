@@ -1,0 +1,12 @@
+item(id: :unit_wide_parameters, title: "A request cannot state what a whole unit must agree on, as a UART's speed", severity: :low) {
+  tag(name: :design).
+  tag(name: :residual).
+  body(text: """
+    Design 13: a parameter belongs to one device. A UART's speed is shared by its reader and its
+    writer, and a bus's clock by all its parts, so the board's table fixes them for each name and
+    a project file cannot ask for 9600 baud. Someone with a part at another speed needs another
+    entry of the table, which is C. Options when a case on hand needs it: several entries for one
+    unit, each with a speed (UART0 and UART0_9600); a parameter of the unit that every binding
+    within it must state alike, with a refusal that names both.
+    """).
+}

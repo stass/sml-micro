@@ -1,0 +1,16 @@
+item(id: :pin_end_policy_chosen_by_app, title: "Who states what a pin does when its app ends: the app's project file, or the board's table alone", severity: :medium) {
+  tag(name: :question).
+  tag(name: :design).
+  body(text: """
+    Design 13 (Ends, Choosing a device): a request may state the end policy of its device, as it
+    states a parameter (button = { on = "D5", end = "release" }), among those the board's entry
+    admits; without it the build writes the kind's default, which for a pin is release, the pad
+    not driven, as the board's own reset leaves it. The consult preferred that the board's table
+    alone choose, with release as the default (records:reviews/2026-12-24-pin-choice-consult-astra-high.md@a7e62f0, Q7): it is less mechanism, and a board
+    cannot know the polarity of what is wired. The designer kept the request: whoever wired the
+    part is the one who knows what it needs, the table of a board on a shelf cannot, and a table
+    that admits one policy for an entry gives the consult's behavior exactly. Under either, a
+    product's maker fixes it by policy's binding.
+    """).
+  asks(question: "May an app's project file state what its pin does when the app ends (release, low, high or hold, as far as the board's table admits), or does the board's table alone decide, always release on a ready-made firmware? Recommended: the project file may, with release as the default.").
+}

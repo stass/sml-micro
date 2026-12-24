@@ -1,0 +1,16 @@
+item(id: :load_over_serial, title: "Loading an app through the board's console, with no debug probe", severity: :high) {
+  tag(name: :design).
+  tag(name: :tooling).
+  needs(on: :app_store_on_device).
+  body(text: """
+    Second in order for design 13's case, after app_store_on_device. The boards' consoles exist
+    (USB CDC on the RP2040, design 23; a UART behind a bridge on the others) and today carry a
+    test's start line and its result. Needed: frames on the console that carry an image to the
+    device's store, each bounded and checked, the bytes from the host being untrusted input with a
+    fuzz target of their own; a restart of the engine on the new selection; the load's outcome
+    back to the host as the refusal's value, from which the host's tool composes the line with
+    the board's names (design 13, Choosing a device), so the tool also needs the table's names
+    from the device. The host's tool is a job of its own (smlm runs an image on a POSIX host);
+    design 19 calls it smlm-load until it is named. A product's firmware leaves the loader out.
+    """).
+}

@@ -2,10 +2,9 @@ item(id: :budget_spec_lags_devices, title: "spec/budget lags design 13: board ma
   tag(name: :spec).
   needs(on: :g7a_devices_handles).
   body(text: """
-    Design 13: a board manifest names units and devices with their end policies, and the build
-    refuses a hardware resource in two units, one identity twice in a unit, a field the kind lacks
-    and a device without an end policy; policy binds a device to one field, and a device bound twice
-    refuses the selection; the load counts no native resources. spec/budget still checks exclusivity
+    Design 13: a board is a C table of entries and units, with no manifest; policy binds a need to
+    an entry or lists the entries an app's requests may name, and at load a pin has one unit and a
+    device one holder among what is bound, policy's bindings and the firmware's units first; the load counts no native resources. spec/budget still checks exclusivity
     by import name, covers quotas with pool blocks and transfer records per driver, counts native
     resources per grant, and generates register accessors. Design 16's reference budget lost its
     request-metadata and pool lines and the dma arena, so the budget case is computed again on real

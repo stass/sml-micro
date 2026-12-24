@@ -52,3 +52,29 @@ fun main ({rx : Stream.reader}, self) =
 The types carry the protocol. The process is handed its reader in the record its entry takes (section 13). The callback parameter of `Stream.take` is `local`, so the closure may live in a region, and the bytes it receives are `local`, so they cannot be kept. `msg` is an enum, `report` is a flat sum, and `send` and `take` return flat sums, so none of them allocates. The outer limit of 192 bytes covers the closure and the nested 128-byte region of `consume`, because a nested region is bounded by its parent's ceiling. `Stream.take` is a scoped call (section 13): the VM runs the callback itself, inside the region that the scope opens. `Need` is held to the transport's bound, which `Stream.room` gives (section 7, "Fragmented input"): a frame that is incomplete and still fits uses nothing and is lent again with the bytes that follow. One message handles one frame in one operation, because the count the callback returns is the take's commit, and the watch owes another attempt whenever a take took input and more remains (section 13).
 
 **Resource trace.** The process waits in `receive` with no region open and no scope. A frame arrives. The driver publishes its bytes, sets its ready flag and wakes the host loop; at its next observation the engine clears the flag and owes the delivery, and a service tranche, in a service turn within the service allowance (section 11), makes `Arrived` pending. The process becomes ready and receives the message into a slot. It opens a region and places the closure in it. `Stream.take` opens the scope's own region above that, with the descriptor in it, and calls the closure. The callback parses the frame in place, opens a third region, reserves 68 bytes for the histogram and increments 16 bins. If the process is paused, the loop index and region marks stay with it and other processes run. On resume it encodes the 7-byte summary into the reporter's mailbox in one step and leaves the histogram region. The closing instruction hands the driver the count used and leaves the scope's region. Then the outer region is left. A full mailbox counts a drop, and the frame is used all the same, so the driver's room is not held for it. `loop` calls itself outside any region, so the call is a proper tail call and the frame stack does not grow. In steady state this path allocates zero collected bytes per frame. `@noheap` makes that a build-time fact, and the high-water marks confirm it at run time.
+
+## A light on any pin
+
+Someone connects an LED to the pin marked D7 of a board that runs its ready-made firmware. The program names a kind, and the app's project file names the pin (section 13, "Choosing a device"):
+
+```sml
+datatype msg = Tick
+fun blink (self, led, lit) =
+  case Process.receive self of
+    Tick => ( Pin.set (led, lit) ; blink (self, led, not lit) )
+fun main ({led : Pin.output}, self) =
+  ( Process.sendEvery (self, Time.fromSeconds 1, Tick) ; blink (self, led, true) )
+```
+
+```toml
+[devices]
+led = "D7"
+```
+
+```
+smlmc build blink.toml blink.sml blink.img
+smlm-load blink.img
+fan: power = "D7": D7 is in use by the app blink (led)
+```
+
+The two commands build the app and load it through the board's USB connector; moving the LED to D9 is one edited line and the same two commands. The last line is what a second app that asks for D7 gets when it is loaded, and blink keeps the pin. The loading tool, named `smlm-load` here, and the firmware it talks to are planned and not designed (section 13, "Risks and open questions").
