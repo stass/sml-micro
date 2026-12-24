@@ -1,0 +1,9 @@
+item(id: :region_limit_names_its_ceiling, title: "Whether a RegionLimit fault tells the scratch running out from a region's own limit", severity: :low) {
+  body(text: """
+    Design 12 (Manifest, When a size does not suffice): smlm names scratch_bytes and a figure to
+    try for a RegionLimit, but a larger scratch cures only one of its causes: not a limit the
+    program gave its region, nor region marks running out. Unverified whether the fault's record
+    tells them apart. If it does not, the line names the key as one possible cause; the least
+    addition to the record that tells them apart is weighed with plan row F1.7c.
+    """).
+}

@@ -1,0 +1,16 @@
+item(id: :default_sizes_unmeasured, title: "The sizes a build writes by default rest on the envelope, not on measured needs", severity: :medium) {
+  tag(name: :hypothesis).
+  tag(name: :design).
+  body(text: """
+    Design 16 (The default class): a class whose project file leaves its sizes out gets a heap
+    of 8192 bytes, 1024 of scratch, a ring of 512, four registrations, a message limit of 64 and,
+    where the build cannot bound its depth, a stack of 4096. The evidence is the envelope of
+    design 16, the sizes the tree's 23 class tables state (tests pass under them) and the three
+    recursive benchmark programs. No high-water mark of an example was at hand. The consultation
+    (records:reviews/2026-12-24-smallest-project-file-consult-astra-high.md@0e3f2a4) advised the
+    smaller lines of the envelope's ordinary process: heap 4096, stack 1536, ring 128, one
+    registration. Plan row F1.7c measures; a default that an example fills past half is raised
+    in design 16 first, and one that every example leaves three quarters empty may be lowered.
+    """).
+  idea(name: :defaults_hold_the_examples, claim: "Every example and every program of the first hour runs under the defaults with each high-water mark at most half its size; settled by running each on a host with the marks reported and recording them", verdict: :untested, evidence: "").
+}

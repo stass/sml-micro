@@ -1,0 +1,25 @@
+item(id: :no_project_file_reserves_services, title: "A program built with no project file gets a process class, and may then no longer declare a structure Services", severity: :medium) {
+  tag(name: :question).
+  tag(name: :design).
+  body(text: """
+    Design 12 (Manifest): a build with no project file is a build with an empty one, so the
+    program is an app of one started class, main, and smlm on a computer runs it; while such a
+    build makes no class, smlm loads the image and runs nothing. A program with a class has the
+    generated structure Services and is refused if it declares one of that name; a program
+    without a class may declare it. So the rule refuses a program that is accepted while a build
+    without a file makes no class: one that declares structure Services and is built with no
+    project file. That widens a refusal, which is the owner's.
+    Options: (1) one rule: every build has a class, Services is the build's name everywhere, and
+    the diagnostic names the structure to rename. (2) The implied class has no service, so the
+    name stays the program's until a class is written with a name; then the key name decides
+    whether a service exists, which changes what that key means. (3) A build with no project
+    file keeps making no class, and a hosted program needs a project file, which may be empty.
+    The consultation preferred (2)
+    (records:reviews/2026-12-24-smallest-project-file-consult-astra-high.md@0e3f2a4). The
+    designer prefers (1): the smallest hosted program and the smallest board program then run by
+    one rule, no key gains a second meaning, and the programs affected are those of the test
+    runners. Until the answer a build with no project file stays without a class; plan row F1.7a
+    builds everything else.
+    """).
+  asks(question: "May a program that is built with no project file be given its one process class main, so that smlm runs it on a computer as on a board, at the price that such a program can no longer declare a structure named Services of its own? Recommended: yes; the alternative is that the smallest program on a computer still needs a project file.").
+}

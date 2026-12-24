@@ -19,6 +19,8 @@ item(id: :stack_growth_unreported, title: "An optimization can lengthen a deeper
     is no error, so nothing more is refused. The same figures are the planning report's.
     A chain with recursion or a closure's call stays without a bound.
     Which refusal is shown where none fits is retry_reports_first_refusal's question too.
+    The bound is the one design 12 (Manifest) has the build write where stack_bytes is left
+    out, which plan row F1.7b computes; what stays here is the check of a stated figure.
     Counting test: an app whose helper's frame passes the stack only with arrays told apart
     builds with the shorter frame.
     """).

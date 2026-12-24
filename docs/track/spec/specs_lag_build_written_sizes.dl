@@ -1,0 +1,12 @@
+item(id: :specs_lag_build_written_sizes, title: "spec/budget and spec/image state that a manifest states every size and the message limit", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design 12 (Manifest) has the build write each figure a project file leaves out, and design 16
+    (The default class) states the defaults. spec/budget's manifest format (keys, defaults,
+    ranges, example) still has max_message_bytes without a default and the sizes of a class as
+    mandatory keys, and spec/image's text on the quota section speaks of figures as the manifest
+    states them. Align both once, with plan row F1.7a: the defaults as named facts, a case of the
+    empty file, and the rule that every figure of an image is present unchanged. Keys the reader
+    does not act on yet (manifest_reader_partial) gain no meaning by this.
+    """).
+}

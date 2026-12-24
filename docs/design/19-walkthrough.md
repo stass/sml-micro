@@ -73,7 +73,7 @@ led = "D7"
 
 ```
 $ smlm new blink
-blink/blink.toml   what the program needs, and which pin is which
+blink/blink.toml   which pin is which
 blink/blink.sml    the program
 $ cd blink                           # and set led = "D7" in blink.toml
 $ smlm run
@@ -86,8 +86,15 @@ blink.toml:2: led = "D77": this board has no output pin D77. It has: D0 D1 D2 D3
 The board runs no program until this is put right.
 $ smlm run                           # with a division by zero in line 6
 Running. led is D7.
-blink.sml:6: the process blink stopped: it divided by zero (Div).
-blink stopped after 4 restarts. D7 is off. The board is ready: fix the program and run it again.
+blink.sml:6: the process main stopped: it divided by zero (Div).
+D7 is off. The board is ready: fix the program and run it again.
+$ smlm run                           # with a list that grows at every tick
+Running. led is D7.
+blink.sml:5: the process main stopped: it ran out of heap (HeapLimit).
+Its heap is 8192 bytes, the default. To try more, add to blink.toml:
+    [[process]]
+    heap_space_bytes = 16384
+D7 is off. The board is ready.
 $ smlm stop
 Stopped. The board has no program and starts none at power on.
 ```
@@ -108,4 +115,4 @@ The board went back to its loader instead of starting. If no button was held, SM
 picotool is missing. Get it with: brew install picotool
 ```
 
-`smlm run` builds the app, writes it into the board's app slot through the board's USB connector and restarts the board, which then starts the program at every power on; moving the LED to D9 is one edited line and the same command. The firmware judges the pin's name at each start and reports the refusal in numbers, and `smlm` words it from the project file and the names the board gave. A fault is reported the same way, as a code offset that `smlm` turns into a file and a line from the image it built. The lines are examples; the slot, the firmware and what each command does are section 28's.
+`smlm run` builds the app, writes it into the board's app slot through the board's USB connector and restarts the board, which then starts the program at every power on; moving the LED to D9 is one edited line and the same command. The firmware judges the pin's name at each start and reports the refusal in numbers, and `smlm` words it from the project file and the names the board gave. A fault is reported the same way, as a code offset that `smlm` turns into a file and a line from the image it built. The project file is those two lines: every size of the app is written by the build, and a size that runs out is reported with the key that states it (section 12, "Manifest"). The lines are examples; the slot, the firmware and what each command does are section 28's.
