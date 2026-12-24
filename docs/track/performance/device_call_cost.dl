@@ -10,5 +10,15 @@ item(id: :device_call_cost, title: "The cycles of a device call are not measured
     DEVICE's row in spec/isa states without a measurement. An
     observation reads one ready flag for each device, counted in B; the same row measures it. The
     start of a reset has a hypothesis for a price too, one for every device (spec/sched, reset_tranche).
+
+    Measured with the output pin's driver (records:measurements/2026-12-23-pin-set-and-reset-cycles.md@c6dd4f6), greatest cycles over two
+    strategies. Pin.set, 4 units: 602 on the nRF54L15 with its cache emptied, 436 on the Alif (213
+    in its default build). A reset's start, 4 units: 438 and 424. At R0 of 293 and 98 both prices
+    fit on the nRF54L15 and neither on the Alif, except the call in its default build, so by the
+    rule of design 16 both hold, and those two paths raise the Alif's R above its R0. The least
+    prices by these figures are 3 for the call and 2 for the reset. Neither is lowered: the figures
+    leave out the worst alignment, goto and a draw charged by block, and a pin's reset is the
+    shortest of any driver's. Still owed: those paths, a closure call in the same loop, the flag
+    read of an observation, and the reset of a driver with a bus.
     """).
 }

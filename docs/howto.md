@@ -3655,6 +3655,18 @@ Run from repo root.
   change there -> `make check C=qemu`, both boards' builds, and both board
   suites. HP device = SysTick (own table via
   `SMLM_ALIF_HP_NOT_SYSTICK_VECTORS`).
+* Devices on the boards: kind `Pin.output` = `arm-m/pin_output.{h,c}` (table of
+  kinds `smlm_board_kinds`, end policies); driver + the board's table of
+  devices = `<port>/pin.{h,c}` (LED: nRF54L15 P2.09, Alif P6_2). Blink test
+  `arm-m/test_blink.c` over `<port>/test_pin.c` (pin read back) -> firmware
+  `{nrf54l15,alif_hp}_blink`; its images, by hand, = host program
+  `runtime/test/blink_images.c`, written by `make app-images` beside
+  `app_images.c`; the same test on the host = `test_blink_plain`
+  (`port_test_host.c`: pin + clock in memory; seconds, run it first). A new
+  driver's functions -> `stack_targets.txt`; seed
+  `*_seed_stack_driver_unnamed`. Traps: the state of a device is `void *`, so
+  not const (-Wcast-qual); a direct `device->reset` in a firmware is one more
+  indirect call for the bound: call the driver's reset by name.
 * **Runtime laid out by a profile** (`runtime/cmake/profile.cmake`): toolchain
   file names strategies in `SMLM_PROFILED` (nRF54L15 switch, Alif HP tail);
   their archives get `-fprofile-instr-use=<SMLM_PROFILE>/<strategy>.profdata`,

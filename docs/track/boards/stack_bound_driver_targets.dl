@@ -1,4 +1,5 @@
 item(id: :stack_bound_driver_targets, title: "A seed shows the stack bound refuse a driver that no entry names", severity: :low) {
+  closed(as: :done, note: "A firmware of the blink test with a driver whose function no entry names is refused by that name in the build of each board that has a driver: nrf54l15_seed_stack_driver_unnamed and alif_hp_seed_stack_driver_unnamed").
   body(text: """
     The step of a call on a device reaches the driver through a table, and the target files of the
     stack bound name that caller with no target while no firmware has a driver. The bound refuses a

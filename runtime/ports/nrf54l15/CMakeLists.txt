@@ -85,10 +85,11 @@ foreach(variant IN ITEMS plain seed_frame_range seed_frame_own_stack
 		set(runtime smlmicro_${variant})
 	endif()
 	add_library(smlm_nrf54l15_${variant} STATIC startup.c console.c run.c
-	    clock.c counter.c idle.c
+	    clock.c counter.c idle.c pin.c
 	    ${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/fault.c
-	    ${PROJECT_SOURCE_DIR}/ports/arm-m/memory.c)
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/memory.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/pin_output.c)
 	target_compile_options(smlm_nrf54l15_${variant} PRIVATE
 	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
 	target_compile_definitions(smlm_nrf54l15_${variant} PRIVATE
@@ -234,6 +235,31 @@ if(SMLM_APP_IMAGES)
 		    SMLM_APP_SEED_${definition})
 		target_sources(nrf54l15_app_seed_${seed} PRIVATE ${SMLM_APP_IMAGES})
 	endforeach()
+	# The blinking pin (arm-m/test_blink.c), whose images lie beside the app
+	# test's.  Its seeds: for the board, an end policy that leaves the pin as
+	# it is; and, built only by its test, which expects the stack bound's
+	# refusal, a driver whose function no target of the bound names.
+	get_filename_component(images ${SMLM_APP_IMAGES} DIRECTORY)
+	foreach(name IN ITEMS blink blink_seed_held seed_stack_driver_unnamed)
+		smlm_nrf54l15_port_test(${name} blink)
+		target_sources(nrf54l15_${name} PRIVATE test_pin.c
+		    ${images}/blink_images.c)
+		target_compile_definitions(nrf54l15_${name} PRIVATE
+		    NRF54L15_XXAA NRF_APPLICATION NRF_CONFIG_CPU_FREQ_MHZ=128)
+		target_include_directories(nrf54l15_${name} SYSTEM PRIVATE
+		    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
+		    ${SMLM_CMSIS}/CMSIS/Core/Include)
+	endforeach()
+	target_compile_definitions(nrf54l15_blink_seed_held PRIVATE
+	    SMLM_BLINK_SEED_HELD)
+	set(seed nrf54l15_seed_stack_driver_unnamed)
+	target_compile_definitions(${seed} PRIVATE SMLM_BLINK_SEED_UNNAMED)
+	set_target_properties(${seed} ${seed}_stack PROPERTIES
+	    EXCLUDE_FROM_ALL ON)
+	add_test(NAME ${seed} COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
+	    --target ${seed}_stack)
+	set_tests_properties(${seed} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "stack bound: undeclared_target: the address of unnamed_call")
 endif()
 foreach(seed IN ITEMS high_first cut_time)
 	smlm_nrf54l15_firmware(nrf54l15_seed_${seed} test_port.c clock

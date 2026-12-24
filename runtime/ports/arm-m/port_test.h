@@ -8,7 +8,8 @@
  * The tests every M-profile port runs over its own clock, doorbell, idle
  * and posting: the host loop's (test_loop.c) and posting's (test_post.c),
  * each a firmware of the port over an engine with nothing loaded; and the
- * compiled programs' (test_app.c), loaded and run by the engine.  The port
+ * compiled programs' (test_app.c), loaded and run by the engine, and the
+ * blinking pin's (test_blink.c), on a port with a driver of one.  The port
  * gives what is declared first, and a firmware that calls run after its
  * start and ends with its result.
  */
@@ -73,10 +74,24 @@ bool		smlm_port_test_quiet(void);
 /*
  * A pass of a test's loop that works for long and writes nothing meanwhile,
  * called before each piece of the work: a port whose watchdog runs feeds it
- * here.  An engine that does not return
- * makes no pass.
+ * here.  An engine that does not return makes no pass.
  */
 void		smlm_port_test_pass(void);
+
+/*
+ * The pin of the blink test alone (test_blink.c), which its firmware has beside
+ * the rest: led is the entry of the pin in the port's own table of devices, whose
+ * end policy is off, and pins the same pin by its end policy.  pin_start resets
+ * one of these, as a host does before it hands it to an engine, and pin_high
+ * reads the level of the pin itself, not what was written for it.  pin_spoil
+ * writes a level for the pin and then leaves it as none of the driver's
+ * functions does: an input, its control another part's.
+ */
+extern const smlm_device_t *const smlm_port_test_led;
+extern const smlm_device_t smlm_port_test_pins[];
+void		smlm_port_test_pin_start(const smlm_device_t *pin);
+void		smlm_port_test_pin_spoil(bool high);
+bool		smlm_port_test_pin_high(void);
 
 /* Writes a line of the test's own text. */
 void		smlm_port_test_say(const char *line);

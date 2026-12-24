@@ -204,7 +204,7 @@ An image is untrusted input to the loader (section 10). It can make a device of 
 | A signal | One flag read for each device at an observation, counted in B (section 16); one tranche; one receive | One read while no flag is set |
 | The end of a holder | One tranche and one driver call for each of its devices | The same |
 
-The cycles of a device call and of an observation's flag reads are not measured (tracker `device_call_cost`). Storage that each driver owns exceeds a shared pool's when many devices are idle: a few hundred bytes for each stream, shown in the planning report (section 16).
+The cycles of `Pin.set` and of a pin's reset are measured on two boards (`records:measurements/2026-12-23-pin-set-and-reset-cycles.md@c6dd4f6`); a closure call beside it and an observation's flag reads are not (tracker `device_call_cost`). Storage that each driver owns exceeds a shared pool's when many devices are idle: a few hundred bytes for each stream, shown in the planning report (section 16).
 
 ## Alternatives considered
 

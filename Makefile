@@ -355,7 +355,8 @@ check-cbmc:
 	CBMC='$(CBMC)' $(RUBY) runtime/test/cbmc/run.rb '$(BUILD)/cbmc'
 
 # The programs of the ports' shared app test (runtime/ports/arm-m/test_app.c),
-# each built from its source and manifest and run on this host.
+# each built from its source and manifest and run on this host; and beside them
+# the images of the blink test (test_blink.c), written by hand.
 APP_IMAGES = $(abspath $(BUILD))/app-images/app_images.c
 
 app-images: image-tools
@@ -363,6 +364,7 @@ app-images: image-tools
 	    --smlmc '$(abspath $(BUILD))/bin/smlmc' \
 	    --runner '$(abspath $(BUILD))/runtime/plain/test/engine_runner' \
 	    --out '$(dir $(APP_IMAGES))'
+	'$(BUILD)/runtime/plain/test/blink_images' > '$(dir $(APP_IMAGES))blink_images.c'
 
 # The AN547 port (runtime/ports/an547): the runtime and the port built for the
 # Cortex-M55 by CC, linked by lld with the run-time library of Arm Toolchain
@@ -597,10 +599,11 @@ ROUNDS ?= 5
 
 # This host's runners of smlmc's images, beside smlmc itself: the bench
 # counter, which gives a program's result and steps, and the engine runner,
-# which loads an image as firmware does.
+# which loads an image as firmware does; and the writer of the blink test's
+# images.
 image-tools: stage-smlmc
 	$(CMAKE) --build '$(BUILD)/runtime/plain' \
-	    --target bench_counter engine_runner
+	    --target bench_counter engine_runner blink_images
 
 # The profiles that a target's build lays the runtime out by
 # (runtime/cmake/profile.cmake), one for each strategy that a target takes:

@@ -15,5 +15,8 @@ item(id: :kind_and_board_manifest_tool, title: "Which released tool reads kind d
     toolchain table has no TOML reader. A technical question: consult before deciding. It is work
     after gate G7a and no part of it: the gate decides what a declaration states, this item how it
     is written and read. Blocks plan rows M9a.2, M9a.2a and M9a.2b.
+    A driver that reads and writes a register of several pins, as the Alif port's output pin does
+    its GPIO port's data register, has the whole port for its unit: the manifest must refuse a
+    second user of the port, which today a comment alone keeps out.
     """).
 }

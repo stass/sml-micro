@@ -1276,6 +1276,36 @@ target_include_directories(smlm_container_samples PRIVATE
 target_link_libraries(smlm_container_samples PRIVATE smlm_test_base smlmicro
     smlm_tables)
 target_link_libraries(test_container PRIVATE smlm_container_samples)
+
+# The images of the ports' blink test, which the firmware builds take from the
+# Makefile's app-images as they do the compiled programs, and the test itself
+# over a pin and a clock in memory (port_test_host.c).  Its seed is the one that
+# the boards' suites run too.
+add_executable(blink_images blink_images.c)
+target_include_directories(blink_images PRIVATE ${PROJECT_SOURCE_DIR}/src
+    ${PROJECT_SOURCE_DIR}/ports/arm-m)
+target_link_libraries(blink_images PRIVATE smlm_container_samples
+    smlm_test_base smlmicro smlm_tables)
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/blink_images_source.c
+    COMMAND blink_images > ${CMAKE_CURRENT_BINARY_DIR}/blink_images_source.c
+    VERBATIM)
+foreach(variant IN ITEMS plain SEED_HELD)
+	set(name test_blink_${variant})
+	add_executable(${name} port_test_host.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/test_blink.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/pin_output.c
+	    ${CMAKE_CURRENT_BINARY_DIR}/blink_images_source.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m)
+	target_link_libraries(${name} PRIVATE smlmicro smlm_tables)
+	add_test(NAME ${name} COMMAND ${name})
+	if(NOT variant STREQUAL plain)
+		target_compile_definitions(${name} PRIVATE SMLM_BLINK_${variant})
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "board_led: changes, not 00000006")
+	endif()
+endforeach()
 target_link_libraries(test_load PRIVATE smlm_container_samples)
 target_link_libraries(test_run PRIVATE smlm_container_samples)
 target_link_libraries(test_messages PRIVATE smlm_container_samples)

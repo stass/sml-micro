@@ -103,7 +103,9 @@ foreach(variant IN ITEMS plain seed_no_bound seed_line_unchecked
 		set(runtime smlmicro_${variant})
 	endif()
 	add_library(${library} STATIC startup.c vectors.c utimer.c timer.c clock.c
-	    console.c receive.c run.c ${PROJECT_SOURCE_DIR}/ports/arm-m/fault.c)
+	    console.c receive.c run.c pin.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/pin_output.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/fault.c)
 	target_compile_options(${library} PRIVATE ${SMLM_FREESTANDING}
 	    -ffunction-sections -fdata-sections)
 	target_compile_definitions(${library} PUBLIC
@@ -316,6 +318,25 @@ if(SMLM_APP_IMAGES)
 		    SMLM_APP_SEED_${definition})
 	endforeach()
 	get_filename_component(smlm_app_images_dir ${SMLM_APP_IMAGES} DIRECTORY)
+	# The blinking pin (arm-m/test_blink.c), whose images lie beside the app
+	# test's.  Its seeds: for the board, an end policy that leaves the pin as
+	# it is; and, built only by its test, which expects the stack bound's
+	# refusal, a driver whose function no target of the bound names.
+	foreach(name IN ITEMS blink blink_seed_held seed_stack_driver_unnamed)
+		smlm_alif_hp_port_test(${name} blink plain)
+		target_sources(alif_hp_${name} PRIVATE test_pin.c
+		    ${smlm_app_images_dir}/blink_images.c)
+	endforeach()
+	target_compile_definitions(alif_hp_blink_seed_held PRIVATE
+	    SMLM_BLINK_SEED_HELD)
+	set(seed alif_hp_seed_stack_driver_unnamed)
+	target_compile_definitions(${seed} PRIVATE SMLM_BLINK_SEED_UNNAMED)
+	set_target_properties(${seed} ${seed}_stack PROPERTIES
+	    EXCLUDE_FROM_ALL ON)
+	add_test(NAME ${seed} COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
+	    --target ${seed}_stack)
+	set_tests_properties(${seed} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "stack bound: undeclared_target: the address of unnamed_call")
 endif()
 
 # The scripted mode (ports/scripted, shared with the other bare-metal

@@ -8,5 +8,10 @@ item(id: :pin_level_before_first_holder, title: "Design 13 does not say what lev
     holder and at every reset (records:reviews/2026-12-23-devices-simplicity-opus.md@1d8e368,
     section E). Decide with the kind Pin.output, plan row M9a.9, and state it in design 13; the
     blink of plan row M9a.1d may meet it first.
+    The blink of the two boards met it: the drivers' reset makes the pin an output at its policy's
+    level whatever the registers held, and the test resets the device before it makes the engine,
+    so the end policy serves as the rest level with no field added. For `hold` that leaves the
+    level that the pin's register had, low after a power-on. A design that says so would have the
+    host reset every device before it hands the table to an engine.
     """).
 }
