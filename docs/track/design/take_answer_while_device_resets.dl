@@ -3,7 +3,10 @@ item(id: :take_answer_while_device_resets, title: "What a take answers while its
   body(text: """
     Two gaps of design 13 that the kinds Stream and I2c must close where they are declared
     (plan row M9b.5 and the I2C row), found by the consultation on the structure of a kind
-    (records:reviews/2026-12-24-kind-structure-consult-astra-high.md).
+    (records:reviews/2026-12-24-kind-structure-consult-astra-high.md@bb22180).
+    Every take and fill declares at least one case, so a declined opening has an answer; which
+    case it is should be one rule of design 13 for every kind, a product's included, and not
+    each declaration's choice.
     (1) An opening is declined while the device's span is lent, and a device that is being reset
     answers Busy until it is quiet. The cases the design gives a take (nothing to take, a loss,
     timeout, no answer, unavailable) hold no Busy, and the walkthrough of design 19 calls

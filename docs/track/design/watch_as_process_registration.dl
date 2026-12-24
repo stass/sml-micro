@@ -8,10 +8,14 @@ item(id: :watch_as_process_registration, title: "Whether a device's watch is one
     and Process.cancel, a watch being a registration of design 12: no made structure then has a
     name that its declaration lacks, and no argument's type needs resolving; it changes the
     examples of designs 13 and 19, so it is the owner's; (b) as it is. The consultant
-    (records:reviews/2026-12-24-kind-structure-consult-astra-high.md) and the writer of the
+    (records:reviews/2026-12-24-kind-structure-consult-astra-high.md@bb22180) and the writer of the
     design both recommend (a). The consultant would type it by one abstract type of devices with
     a parameter for the kind, which is to be weighed against a condition on the argument's type
-    when the answer is yes. Until the answer, a watch is built as design 13 states it.
+    when the answer is yes. Until the answer, a watch is built as design 13 states it. If the answer is to leave it,
+    design 4 is to name watch among the compiler's overloads and the walkthrough of design 19
+    is to mark its signature of Stream.watch as one instance, with tests of a reader, a writer,
+    a kind of another structure, a use that nothing decides and a use through a structure's
+    alias.
     """).
   asks(question: "Shall a device's watch be Process.watch (thermo, self, Answered) for every kind, instead of I2c.watch and Stream.watch? It changes the examples of designs 13 and 19. Recommended: yes.").
 }

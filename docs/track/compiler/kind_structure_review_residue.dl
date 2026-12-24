@@ -1,0 +1,23 @@
+item(id: :kind_structure_review_residue, title: "What the review of the structure of a kind found and the design revision did not fix", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    From records:reviews/2026-12-24-kind-structure-review-astra-high.md@bb22180; its three high
+    findings are answered in design 13 (a take and a fill declare a case; an operation's row
+    states its form and admission compares it; compiled code builds the typed result). Left:
+    (1) spec/isa states no form of an operation and no refusal of a call that names a scoped
+    operation; the rows of M9a.2b need both before M9a.3 admits against the generated tables
+    (see isa_spec_lags_devices, which schedules the alignment at M9b.2).
+    (2) Design 4's table of faults does not list a take_prefix count outside the lent bytes
+    under Bounds, and the test of both faults of a close together (RegionLimit first) is not
+    named.
+    (3) Design 5 near line 150 and the plan near line 145 still speak of three forms.
+    (4) compiler/test/test_kind.ml has a kind whose two operations both declare Busy and
+    Unavailable: with the rule of one binding it becomes the refused case, and the admitted one
+    needs cases of different names.
+    (5) Seeds the design does not name: the upper bound of a prefix count removed; the error
+    types, watch or Callback left out of the list of bindings; Callback given a number after the
+    driver's cases; storage_bytes admitted in a claim, and its bound and a count of zero; a
+    driver's name written with its _ undoubled; a field written as a bare word of C; one
+    spelling as an operation and as an end policy.
+    """).
+}
