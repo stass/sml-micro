@@ -1,17 +1,20 @@
-# spec/isa/code_unit.dl: the size of a code unit and the width of a PC, the
-# facts that both spec/isa and spec/image rest on. A code unit is 16 bits
-# wide. Each of the two programs loads this file before its own, so neither
-# states either fact again: spec/isa decodes units of this size, and
-# spec/image measures the code section and the range of a function ID in them.
+# spec/isa/code_unit.dl: the widths of code, the facts that both spec/isa and
+# spec/image rest on. A code unit is one byte. Each of the two programs loads
+# this file before its own, so neither states either fact again: spec/isa
+# decodes trailing units of this size, and spec/image bounds the functions by
+# them and the code section by the width of a PC.
 # The ASCII-only rule of spec/README.md applies to this file.
 
-relation code_unit(bytes: 1..4).
-code_unit(bytes: 2).
+# The number that an instruction carries after its operand bytes, its trailing
+# unit, has `bytes` bytes, the low byte first, at any address. A function ID is
+# one, so a program has at most 2^16 functions.
+relation trailing_unit(bytes: 1..4).
+trailing_unit(bytes: 2).
 
-# A PC numbers a code unit of one program in `bits` bits: the continuation PC
-# is bits 23...0 of the frame record, and a program has at most 2^24 code
-# units. spec/image bounds the code units by it and requires the entry of a
-# function word to hold it; spec/isa gives the frame record's PC field this
-# width and requires the record slot A to fit above it.
+# A PC numbers a byte of one program's code section in `bits` bits: the
+# continuation PC is bits 23...0 of the frame record, and a code section has at
+# most 2^24 bytes. spec/image bounds the section by it and requires the entry
+# of a function word to hold it; spec/isa gives the frame record's PC field
+# this width and requires the record slot A to fit above it.
 relation pc(bits: 1..32).
 pc(bits: 24).

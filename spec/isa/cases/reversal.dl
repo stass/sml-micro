@@ -2,25 +2,21 @@
 # 9ABC5678ABCD1234 by 8 and 5 bytes.
 program(id: :reversal, role: :test) {
   function(id: 0, last_slot: 6) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x1234
-    code(at: 1,  value: 0x1234).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xABCD
-    code(at: 3,  value: 0xABCD).
-    code(at: 4,  value: 0x0140).  # LI r4,0x5678
-    code(at: 5,  value: 0x5678).
-    code(at: 6,  value: 0xC640).  # LIH r4,0x9ABC
-    code(at: 7,  value: 0x9ABC).
-    code(at: 8,  value: 0x0210).  # MOV r1,r0
-    code(at: 9,  value: 0x0220).  # MOV r2,r0
-    code(at: 10, value: 0x0230).  # MOV r3,r0
-    code(at: 11, value: 0x0253).  # MOV r5,r3
-    code(at: 12, value: 0x0264).  # MOV r6,r4
-    code(at: 13, value: 0xDE02).  # REV r0,2
-    code(at: 14, value: 0xDE13).  # REV r1,3
-    code(at: 15, value: 0xDE24).  # REV r2,4
-    code(at: 16, value: 0xDF38).  # REV64 r3,8
-    code(at: 17, value: 0xDF55).  # REV64 r5,5
-    code(at: 18, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x01003412).  # LI r0,0x1234
+    code(at: 4,  size: 4, value: 0xC600CDAB).  # LIH r0,0xABCD
+    code(at: 8,  size: 4, value: 0x01047856).  # LI r4,0x5678
+    code(at: 12, size: 4, value: 0xC604BC9A).  # LIH r4,0x9ABC
+    code(at: 16, size: 3, value: 0x020100).    # MOV r1,r0
+    code(at: 19, size: 3, value: 0x020200).    # MOV r2,r0
+    code(at: 22, size: 3, value: 0x020300).    # MOV r3,r0
+    code(at: 25, size: 3, value: 0x020503).    # MOV r5,r3
+    code(at: 28, size: 3, value: 0x020604).    # MOV r6,r4
+    code(at: 31, size: 3, value: 0xDE0002).    # REV r0,2
+    code(at: 34, size: 3, value: 0xDE0103).    # REV r1,3
+    code(at: 37, size: 3, value: 0xDE0204).    # REV r2,4
+    code(at: 40, size: 3, value: 0xDF0308).    # REV64 r3,8
+    code(at: 43, size: 3, value: 0xDF0505).    # REV64 r5,5
+    code(at: 46, size: 2, value: 0x0700).      # HALT r0
   }
 }
 process(id: :reversal, prog: :reversal, entry: 0, scratch: 0).

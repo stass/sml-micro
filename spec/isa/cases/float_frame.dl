@@ -8,28 +8,17 @@
 # integral value is +0.0.
 program(id: :float_frame, role: :test) {
   function(id: 0, last_slot: 255) {
-    code(at: 0, value: 0xFFFF).  # FADD64 r254,r252
-    code(at: 1, value: 0x88EC).
-    code(at: 2, value: 0xFFFF).  # FLT64 r252,r254
-    code(at: 3, value: 0x8ECE).
-    code(at: 4, value: 0xFFFF).  # FSQRT64 r254,r252
-    code(at: 5, value: 0x8CEC).
-    code(at: 6, value: 0xFFFF).  # FADD r255,r252
-    code(at: 7, value: 0x80FC).
-    code(at: 8, value: 0xFFFF).  # I2D r252,r255
-    code(at: 9, value: 0x93CF).
-    code(at: 10, value: 0xFFFF). # L2F r255,r252
-    code(at: 11, value: 0x94FC).
-    code(at: 12, value: 0xFFFF). # F2LN r252,r255
-    code(at: 13, value: 0xA3CF).
-    code(at: 14, value: 0xFFFF). # D2IZ r255,r252
-    code(at: 15, value: 0x9EFC).
-    code(at: 16, value: 0xFFFF). # FRIN64 r254,r252
-    code(at: 17, value: 0xAFEC).
-    code(at: 18, value: 0xFFFF). # FRIM r255,r255
-    code(at: 19, value: 0xA8FF).
-    code(at: 20, value: 0xFFF0). # HALT r255
-    code(at: 21, value: 0x07F0).
+    code(at: 0,  size: 3, value: 0x88FEFC).  # FADD64 r254,r252
+    code(at: 3,  size: 3, value: 0x8EFCFE).  # FLT64 r252,r254
+    code(at: 6,  size: 3, value: 0x8CFEFC).  # FSQRT64 r254,r252
+    code(at: 9,  size: 3, value: 0x80FFFC).  # FADD r255,r252
+    code(at: 12, size: 3, value: 0x93FCFF).  # I2D r252,r255
+    code(at: 15, size: 3, value: 0x94FFFC).  # L2F r255,r252
+    code(at: 18, size: 3, value: 0xA3FCFF).  # F2LN r252,r255
+    code(at: 21, size: 3, value: 0x9EFFFC).  # D2IZ r255,r252
+    code(at: 24, size: 3, value: 0xAFFEFC).  # FRIN64 r254,r252
+    code(at: 27, size: 3, value: 0xA8FFFF).  # FRIM r255,r255
+    code(at: 30, size: 2, value: 0x07FF).    # HALT r255
   }
 }
 process(id: :float_frame, prog: :float_frame, entry: 0, scratch: 0).

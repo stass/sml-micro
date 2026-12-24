@@ -3,24 +3,24 @@
 # each region has a limit of 0 bytes.
 program(id: :full, role: :test) {
   function(id: 0, last_slot: 0) {
-    code(at: 0,  value: 0x0900).  # ENTER r0
-    code(at: 1,  value: 0x0900).
-    code(at: 2,  value: 0x0900).
-    code(at: 3,  value: 0x0900).
-    code(at: 4,  value: 0x0900).
-    code(at: 5,  value: 0x0900).
-    code(at: 6,  value: 0x0900).
-    code(at: 7,  value: 0x0900).
-    code(at: 8,  value: 0x0900).
-    code(at: 9,  value: 0x0900).
-    code(at: 10, value: 0x0900).
-    code(at: 11, value: 0x0900).
-    code(at: 12, value: 0x0900).
-    code(at: 13, value: 0x0900).
-    code(at: 14, value: 0x0900).
-    code(at: 15, value: 0x0900).  # sixteenth
-    code(at: 16, value: 0x0900).  # seventeenth
-    code(at: 17, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 2, value: 0x0900).  # ENTER r0
+    code(at: 2,  size: 2, value: 0x0900).
+    code(at: 4,  size: 2, value: 0x0900).
+    code(at: 6,  size: 2, value: 0x0900).
+    code(at: 8,  size: 2, value: 0x0900).
+    code(at: 10, size: 2, value: 0x0900).
+    code(at: 12, size: 2, value: 0x0900).
+    code(at: 14, size: 2, value: 0x0900).
+    code(at: 16, size: 2, value: 0x0900).
+    code(at: 18, size: 2, value: 0x0900).
+    code(at: 20, size: 2, value: 0x0900).
+    code(at: 22, size: 2, value: 0x0900).
+    code(at: 24, size: 2, value: 0x0900).
+    code(at: 26, size: 2, value: 0x0900).
+    code(at: 28, size: 2, value: 0x0900).
+    code(at: 30, size: 2, value: 0x0900).  # sixteenth
+    code(at: 32, size: 2, value: 0x0900).  # seventeenth
+    code(at: 34, size: 2, value: 0x0700).  # HALT r0
   }
 }
 process(id: :full, prog: :full, entry: 0, scratch: 0).

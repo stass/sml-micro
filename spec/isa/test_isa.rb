@@ -26,18 +26,24 @@ class TestIsa < Minitest::Test
   # refusal belongs to that edit alone.
   def sample(name) = IsaSamples.sample(name).first
 
-  def recode(database, prog, at, value) = IsaSamples.recode(database, prog, at, value)
-  def cut(database, prog, *ats) = IsaSamples.cut(database, prog, *ats)
+  def recode(database, prog, at, bytes) = IsaSamples.recode(database, prog, at, bytes)
+  def cut(database, prog, at) = IsaSamples.cut(database, prog, at)
 
-  # A program of one function and a process :x of it, as text.
-  def one(name, last_slot, units)
-    code = units.each_with_index.map { |u, i| "code(at: #{i}, value: #{u})." }.join(" ")
-    "program(id: :#{name}, role: :test) { function(id: 0, last_slot: #{last_slot}) { #{code} } }\n" \
+  # A program of one function and a process :x of it, as text; each
+  # instruction is its bytes in hex.
+  def one(name, last_slot, instructions)
+    at = 0
+    code = instructions.map do |hex|
+      size = hex.split.size
+      at += size
+      "code(at: #{at - size}, size: #{size}, value: 0x#{hex.delete(' ')})."
+    end
+    "program(id: :#{name}, role: :test) { function(id: 0, last_slot: #{last_slot}) { #{code.join(' ')} } }\n" \
       "process(id: :x, prog: :#{name}, entry: 0, scratch: 0).\n"
   end
 
-  ENTER_FIRST = %w[0x0900 0x0A00 0x0700].freeze
-  LEAVE_UNOPENED = %w[0x0A00 0x0700].freeze
+  ENTER_FIRST = ["09 00", "0A", "07 00"].freeze
+  LEAVE_UNOPENED = ["0A", "07 00"].freeze
 
   # isa.dl with pieces of its own text changed. A rules source's rows cannot
   # be removed by an edit (Strata R57), so a broken table or rule is a patch.
@@ -125,10 +131,10 @@ class TestIsa < Minitest::Test
   def test_table_shape
     m = model
     assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3E, 0x40, *0x50..0x58, *0x60..0x6A, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
-    assert_equal({ maxstep: 16, poll: 32, turn_size: 512, code_unit_bytes: 2, slot_bits: 32,
-                   region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, bulk_chunk: 8, walk_units: 16, walk_object: 2, walk_elements: 4, walk_text: 4, walk_bytes: 64, walk_commit: 2, origin_words: 3, record_pc_bits: 24,
+    assert_equal({ maxstep: 16, poll: 32, turn_size: 512, trailing_unit_bytes: 2, slot_bits: 32,
+                   region_marks: 16, operand_values: 256, call_words: 13, creation_chunk: 12, bulk_chunk: 8, walk_units: 16, walk_object: 2, walk_elements: 4, walk_text: 4, walk_bytes: 64, walk_commit: 2, origin_words: 3, record_pc_bits: 24,
                    device_argument_slots: 3, device_result_slots: 2, device_units_max: 13,
-                   a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
+                   canonical_nan_f32: 0x7FC00000,
                    canonical_nan_real_high: 0x7FF80000, window_bits_max: 64, window_displacement_max: 1023 },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
@@ -147,12 +153,21 @@ class TestIsa < Minitest::Test
     assert_equal [*0xB0..0xB4], m.rows(:family_of, family: :compare_branch).map(&:number).sort
   end
 
-  def test_word_fields
-    assert_equal({ op: [8, 8], a: [4, 4], b: [0, 4] },
-                 model.rows(:word_field).to_h { [_1.name, [_1.shift, _1.width]] })
+  # The places of the operand bytes, and the bytes of an instruction: seven
+  # forms, by the operands and the trailing kind of the row, and the length
+  # that each gives.
+  def test_instruction_bytes
+    m = model
+    assert_equal({ a: 1, b: 2 }, m.rows(:operand_field).to_h { [_1.name, _1.at] })
+    kinds = m.rows(:trailing).to_h { [_1.name, _1.bytes] }
+    forms = m.rows(:opcode).map do |row|
+      [[row.a, row.b].count { _1 != :none }, kinds.fetch(row.trailing), m.fetch(:length, mnemonic: row.mnemonic).bytes]
+    end
+    assert_equal({ [0, 0, 1] => 3, [1, 0, 2] => 9, [2, 0, 3] => 112, [0, 2, 3] => 2, [1, 2, 4] => 8, [2, 2, 5] => 17,
+                   [2, 3, 6] => 7 }, forms.tally)
   end
 
-  # The roles of an operand field, the units each trailing kind adds, and the
+  # The roles of an operand field, the bytes each trailing kind adds, and the
   # roles and range of two rows.
   def test_operands
     m = model
@@ -165,7 +180,7 @@ class TestIsa < Minitest::Test
                    message_in: [1, 0, 0, 0], message_out: [0, 3, 0, 0], send_address: [2, 1, 0, 0], found_out: [0, 3, 0, 0],
                    message_by: [3, 4, 0, 0], timer_request: [3, 1, 0, 0], device_values: [1, 1, 0, 0] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
-    assert_equal({ none: 0, k: 1, s: 1, fn: 1, shape: 1, field: 2, window: 1, indexed: 2, descriptor: 1, operation: 2 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
+    assert_equal({ none: 0, k: 2, s: 2, fn: 2, shape: 2, field: 3, window: 2, indexed: 3, descriptor: 2, operation: 3 }, m.rows(:trailing).to_h { [_1.name, _1.bytes] })
     ldw = m.fetch(:opcode, mnemonic: "LDW")
     assert_equal [0x40, :window, :window_out, :base, :table], [ldw.number, ldw.trailing, ldw.a, ldw.b, ldw.pricing]
     # The window unit: the width less one in 6 bits, so 1 to 64, and the
@@ -180,9 +195,9 @@ class TestIsa < Minitest::Test
     # Every immediate and its range: shift counts below the width of A,
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
     # RET's count up to MAXSTEP less its cost of 3, derived, and FAULT's
-    # fault numbers 1 to 10; a build's string, bytes or bits, and an integer
+    # fault numbers 1 to 11; a build's string, bytes or bits, and an integer
     # write's width less one. A compared constant takes every value of its field.
-    immediates = m.rows(:opcode, b: :immediate).map(&:mnemonic)
+    immediates = (m.rows(:opcode, a: :immediate) + m.rows(:opcode, b: :immediate)).map(&:mnemonic)
     assert_equal({ "SHR" => [0, 31], "SHL" => [0, 31], "SAR" => [0, 31], "SEXT" => [1, 31],
                    "ZEXT" => [1, 31], "FITS" => [0, 31], "FITU" => [0, 31], "FAULT" => [1, 11], "SHL64" => [0, 63],
                    "SHR64" => [0, 63], "SAR64" => [0, 63], "FITS64" => [0, 63], "FITU64" => [0, 63],
@@ -235,7 +250,7 @@ class TestIsa < Minitest::Test
 
   def test_closed_sets
     m = model
-    assert_equal [[:undefined_opcode, 1], [:truncated_instruction, 1], [:redundant_prefix, 1],
+    assert_equal [[:undefined_opcode, 1], [:truncated_instruction, 1],
                   [:unused_field_nonzero, 1], [:immediate_out_of_range, 1], [:slot_out_of_frame, 1],
                   [:function_id_out_of_range, 1], [:shape_not_accepted, 1], [:field_outside_shape, 1], [:descriptor_out_of_range, 1],
                   [:need_out_of_range, 1], [:operation_out_of_range, 1], [:test_only_in_app, 1], [:branch_target_not_start, 2],
@@ -258,8 +273,8 @@ class TestIsa < Minitest::Test
   def test_misspelt_names_do_not_build
     { 'mnemonic: "LI", a: a, imm: imm)' => 'mnemonic: "LII", a: a, imm: imm)',
       "opcode(mnemonic: name, flow: :jump)" => "opcode(mnemonic: name, flow: :jmp)",
-      "opcode(number: op, trailing: :s)." => "opcode(number: op, trailing: :sign).",
-      "operand(name: r, reads: 0, writes: 0, immediate: 0, counted: 0)." => "operand(name: :unusd, reads: 0, writes: 0, immediate: 0, counted: 0).",
+      "opcode(mnemonic: m, trailing: :s)." => "opcode(mnemonic: m, trailing: :sign).",
+      "field: :b, value: v, operand: :payload), v != 0," => "field: :b, value: v, operand: :payloads), v != 0,",
       "program(id: p, role: :app)" => "program(id: p, role: :application)",
       "family: :poll_profile)" => "family: :poll)",
       "reason: :runs_off_end) if" => "reason: :runs_of_end) if",
@@ -267,7 +282,7 @@ class TestIsa < Minitest::Test
       "fault: :bounds) if\n  window_load(proc: x, spent: sp, owner: ow, first: q, width: w)," =>
         "fault: :bound) if\n  window_load(proc: x, spent: sp, owner: ow, first: q, width: w),",
       "status: :halted) if" => "status: :ended) if",
-      "pc: at, field: :op, value: op),\n  not opcode" => "pc: at, field: :opcode, value: op),\n  not opcode" }.each do |old, new|
+      "message_span(prog: p, fn: f, pc: pc, field: :b, slots: n) if" => "message_span(prog: p, fn: f, pc: pc, field: :c, slots: n) if" }.each do |old, new|
       assert_raises(Strata::ProgramError, new) { patched(old => new) }
     end
   end
@@ -288,10 +303,18 @@ class TestIsa < Minitest::Test
     assert_equal [[:violation, :opcode_outside_ranges, { n: 0xE0 }]], findings(db("opcode_out_of_range"))
   end
 
-  def test_wide_prefix_is_not_an_opcode
-    assert_equal [[:violation, :opcode_outside_ranges, { n: 0xFF }],
-                  [:violation, :wide_prefix_is_opcode, { n: 0xFF }]].sort_by(&:to_s),
-                 findings(db("opcode_wide")).sort_by(&:to_s)
+  # A kind of one byte, whose unit would reach into the next instruction.
+  def test_trailing_kinds
+    rules = patched("trailing(name: :k, bytes: 2)." => "trailing(name: :k, bytes: 1).")
+    assert_equal [[:violation, :trailing_not_a_unit, { t: :k, k: 1, u: 2 }]], findings(db(rules:))
+  end
+
+  # A row that names B and no A: its B byte would stand where A's does in every
+  # other row.
+  def test_b_without_a
+    rules = patched('mnemonic: "FAULT", trailing: :none, a: :immediate, b: :none' =>
+                    'mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate')
+    assert_equal [[:violation, :b_without_a, { n: 0x70, r: :immediate }]], findings(db(rules:))
   end
 
   # A fit to 32 bits would always pass, but its row would let C shift a
@@ -421,14 +444,22 @@ class TestIsa < Minitest::Test
 
   # ---- programs: what a case can state ----------------------------------------
 
-  def test_unit_gap
-    assert_equal [[:violation, :unit_gap, { p: :golden, f: 0, a: 12, q: 11 }]],
-                 findings(db("golden").with(text: "code(prog: :golden, fn: 0, at: 12, value: 0x0000)."))
+  # A code fact starts where another ends: one past the end of the code, one
+  # inside another, and one whose value has more bytes than it states.
+  def test_code_facts
+    { "at: 25, size: 1, value: 0x00" => [:code_gap, { p: :golden, f: 0, a: 25 }],
+      "at: 1, size: 3, value: 0x000300" => [:code_gap, { p: :golden, f: 0, a: 1 }],
+      "at: 24, size: 1, value: 0x100" => [:code_value_outside_its_bytes, { p: :golden, f: 0, a: 24, n: 1, v: 0x100 }] }
+      .each do |fact, (rule, bindings)|
+      found = findings(db("golden").with(text: "code(prog: :golden, fn: 0, #{fact})."))
+      assert_includes found, [:violation, rule, bindings], fact
+      assert_equal [rule], found.filter_map { _1[1] if _1[0] == :violation }, fact
+    end
   end
 
   def test_function_gap
     assert_equal [[:violation, :function_gap, { p: :golden, f: 2, g: 1 }]],
-                 findings(db("golden").with(text: "function(prog: :golden, id: 2, last_slot: 0) { code(at: 0, value: 0x0700). }"))
+                 findings(db("golden").with(text: "function(prog: :golden, id: 2, last_slot: 0) { code(at: 0, size: 2, value: 0x0700). }"))
   end
 
   def test_function_without_code
@@ -436,9 +467,9 @@ class TestIsa < Minitest::Test
                  findings(db("golden").with(text: "function(prog: :golden, id: 1, last_slot: 0)."))
   end
 
-  def test_unit_before_zero
-    assert_equal [[:misfit, { prog: :golden, fn: 0, at: -1, value: 0 }, :at]],
-                 findings(db("golden").with(text: "code(prog: :golden, fn: 0, at: -1, value: 0x0000)."))
+  def test_code_before_zero
+    assert_equal [[:misfit, { prog: :golden, fn: 0, at: -1, size: 1, value: 0 }, :at]],
+                 findings(db("golden").with(text: "code(prog: :golden, fn: 0, at: -1, size: 1, value: 0x00)."))
   end
 
   # A role other than :test or :app names no row of `role`.
@@ -450,12 +481,12 @@ class TestIsa < Minitest::Test
 
   def test_golden_decoding
     m = model("golden")
-    assert_equal [[0, 0, 11]], m.rows(:span, prog: :golden).map { [_1.fn, _1.lo, _1.hi] }
-    assert_equal [0, 2, 4, 6, 7, 8, 10], m.rows(:start, prog: :golden).map(&:pc).sort
-    assert_equal [[0, "LI", 0, 0, 3, 2], [2, "LI", 1, 0, 0, 2], [4, "LI", 2, 0, 1, 2], [6, "ADD", 1, 0, 0, 1],
-                  [7, "SUB", 0, 2, 0, 1], [8, "JNZ", 0, 0, -4, 2], [10, "HALT", 1, 0, 0, 1]],
-                 m.rows(:instr, prog: :golden).sort_by(&:pc).map { [_1.pc, _1.mnemonic, _1.a, _1.b, _1.imm, _1.units] }
-    assert_equal [[8, 6]], m.rows(:branch, prog: :golden).map { [_1.pc, _1.target] }
+    assert_equal [[0, 0, 24]], m.rows(:span, prog: :golden).map { [_1.fn, _1.lo, _1.hi] }
+    assert_equal [0, 4, 8, 12, 15, 18, 22], m.rows(:start, prog: :golden).map(&:pc).sort
+    assert_equal [[0, "LI", 0, 0, 3, 4], [4, "LI", 1, 0, 0, 4], [8, "LI", 2, 0, 1, 4], [12, "ADD", 1, 0, 0, 3],
+                  [15, "SUB", 0, 2, 0, 3], [18, "JNZ", 0, 0, -6, 4], [22, "HALT", 1, 0, 0, 2]],
+                 m.rows(:instr, prog: :golden).sort_by(&:pc).map { [_1.pc, _1.mnemonic, _1.a, _1.b, _1.imm, _1.bytes] }
+    assert_equal [[18, 12]], m.rows(:branch, prog: :golden).map { [_1.pc, _1.target] }
     assert_equal [:golden], m.rows(:admitted).map(&:prog)
   end
 
@@ -465,124 +496,125 @@ class TestIsa < Minitest::Test
     layout = InstructionLayout.new(model("golden"))
     (IsaSamples::PROGRAM_CASES + IsaSamples::DESCRIPTOR_CASES).each do |name|
       m = model(name)
-      code = m.rows(:unit).group_by(&:prog).transform_values { |rows| rows.sort_by(&:pc).map(&:value) }
+      code = m.rows(:code_byte).group_by(&:prog).transform_values { |rows| rows.sort_by(&:pc).map(&:value) }
       targets = m.rows(:branch).to_h { [[_1.prog, _1.pc], _1.target] }
       kinds = m.rows(:opcode).to_h { [_1.mnemonic, _1.trailing] }
-      counts = m.rows(:trailing).to_h { [_1.name, _1.unit] }
+      thirds = (m.rows(:index_slot) + m.rows(:field_index)).to_h { [[_1.prog, _1.pc], _1.to_h.values.last] }
       admitted = m.rows(:admitted).map(&:prog)
       m.rows(:instr).select { admitted.include?(_1.prog) }.each do |i|
-        units = code.fetch(i.prog)[i.pc, i.units]
+        trailing = kinds.fetch(i.mnemonic) == :none ? [] : [i.imm & 0xFFFF, *thirds[[i.prog, i.pc]]]
         where = "#{i.prog}, PC #{i.pc}: #{i.mnemonic}"
-        assert_equal units, layout.units(i.mnemonic, i.a, i.b, *units.last(counts.fetch(kinds.fetch(i.mnemonic)))), where
-        assert_equal i.units, layout.length(i.mnemonic, i.a, i.b), where
+        assert_equal code.fetch(i.prog)[i.pc, i.bytes], layout.bytes(i.mnemonic, i.a, i.b, *trailing), where
+        assert_equal i.bytes, layout.length(i.mnemonic), where
         target = targets[[i.prog, i.pc]]
-        assert_equal target, layout.target(i.pc, i.mnemonic, i.a, i.b, i.imm), where if target
+        assert_equal target, layout.target(i.pc, i.imm), where if target
       end
     end
   end
 
-  def test_golden_bytes_are_little_endian
-    bytes = model("golden").rows(:code_byte, prog: :golden).sort_by(&:offset).map(&:value)
-    assert_equal 22, bytes.size
-    assert_equal [0x00, 0x01, 0x03, 0x00, 0x10, 0x01], bytes.first(6)
-    assert_equal [0x00, 0x05, 0xFC, 0xFF, 0x10, 0x07], bytes.last(6)
+  # The golden program in its 24 bytes, a trailing unit with its low byte first.
+  def test_golden_bytes
+    assert_equal %w[01 00 03 00  01 01 00 00  01 02 01 00  03 01 00  04 00 02  05 00 FA FF  07 01],
+                 model("golden").rows(:code_byte, prog: :golden).sort_by(&:pc).map { format("%02X", _1.value) }
   end
 
   # Byte fixture of the integers: LI r0,1; LIH r0,0x8000; MOV r1,r0;
-  # SHL r1,0; MOV r2,r0; SHL r2,31 with its prefix, as the first bytes of
+  # SHL r1,0; MOV r2,r0; SHL r2,31, as the first bytes of
   # the shifts program, and the decoder's reading of them.
   def test_integer_bytes
     m = model("shifts")
-    assert_equal [0x00, 0x01, 0x01, 0x00, 0x00, 0xC6, 0x00, 0x80, 0x10, 0x02, 0x10, 0x1B,
-                  0x20, 0x02, 0x01, 0xFF, 0x2F, 0x1B],
-                 m.rows(:code_byte, prog: :shifts).sort_by(&:offset).map(&:value).first(18)
-    assert_equal [[0, "LI", 0, 0, 1, 2], [2, "LIH", 0, 0, 0x8000, 2], [4, "MOV", 1, 0, 0, 1],
-                  [5, "SHL", 1, 0, 0, 1], [6, "MOV", 2, 0, 0, 1], [7, "SHL", 2, 31, 0, 2]],
-                 m.rows(:instr, prog: :shifts).select { _1.pc < 9 }.sort_by(&:pc)
-                  .map { [_1.pc, _1.mnemonic, _1.a, _1.b, _1.imm, _1.units] }
+    assert_equal %w[01 00 01 00  C6 00 00 80  02 01 00  1B 01 00  02 02 00  1B 02 1F],
+                 m.rows(:code_byte, prog: :shifts).sort_by(&:pc).first(20).map { format("%02X", _1.value) }
+    assert_equal [[0, "LI", 0, 0, 1, 4], [4, "LIH", 0, 0, 0x8000, 4], [8, "MOV", 1, 0, 0, 3],
+                  [11, "SHL", 1, 0, 0, 3], [14, "MOV", 2, 0, 0, 3], [17, "SHL", 2, 31, 0, 3]],
+                 m.rows(:instr, prog: :shifts).select { _1.fn.zero? }.sort_by(&:pc).first(6)
+                  .map { [_1.pc, _1.mnemonic, _1.a, _1.b, _1.imm, _1.bytes] }
   end
 
-  # A prefix and its word are one instruction that starts at the prefix.
-  def test_wide_prefix_accepted
-    m = model("wide_ok")
-    assert_equal [0, 2, 4, 5, 7], m.rows(:start, prog: :wide).map(&:pc).sort
-    assert_equal [[5, 19, 36, 2]], m.rows(:instr, prog: :wide, mnemonic: "ADD").map { [_1.pc, _1.a, _1.b, _1.units] }
-    assert_equal [[2, 5]], m.rows(:branch, prog: :wide).map { [_1.pc, _1.target] }
+  # A jump whose delta is its own length lands from its first byte, so the ADD
+  # after it runs. Seeded failure: a delta counted from the end of its
+  # instruction jumps over the ADD, and no rule of admission refuses it.
+  def test_a_delta_counts_from_the_first_byte
+    m = model("jump_own_length")
+    assert_equal [[8, 11]], m.rows(:branch, prog: :jump_own_length).map { [_1.pc, _1.target] }
+    assert_equal 3, m.fetch(:halt_value, proc: :jump_own_length).value
+    rules = patched("target: pc + imm) if\n  instr(prog: p, fn: f, pc: pc, mnemonic: m, imm: imm)," =>
+                    "target: pc + n + imm) if\n  instr(prog: p, fn: f, pc: pc, mnemonic: m, imm: imm, bytes: n),",
+                    "ex_next(proc: x, spent: sp, pc: pc + imm) if\n  ex(proc: x, spent: sp, pc: pc, mnemonic: name, imm: imm)," =>
+                    "ex_next(proc: x, spent: sp, pc: pc + n + imm) if\n  ex(proc: x, spent: sp, pc: pc, mnemonic: name, imm: imm, bytes: n),")
+    seeded = db("jump_own_length", rules:).check!
+    assert_equal [], refusals(seeded, :jump_own_length)
+    assert_equal 1, seeded.fetch(:halt_value, proc: :jump_own_length).value
+  end
+
+  # The ends of a delta's range. Seeded failure: a unit read without its sign.
+  def test_delta_range
+    m = model("refusals")
+    assert_equal [[32_767]], m.rows(:branch, prog: :jmp_far_ahead).map { [_1.target - _1.pc] }
+    assert_equal [[-32_768]], m.rows(:branch, prog: :jmp_far_back).map { [_1.target - _1.pc] }
+    rules = patched("value: k - shl(shr(k, w - 1), w)) if" => "value: k + 0 * w) if")
+    assert_equal [[32_768]], db("refusals", rules:).check!.rows(:branch, prog: :jmp_far_back).map { [_1.target - _1.pc] }
   end
 
   def test_wide_frame_decoding
     m = model("wide_frame")
-    assert_equal [0, 3, 5, 7, 10, 11], m.rows(:start, prog: :wide_frame).map(&:pc).sort
-    assert_equal [[0, "LI", 255, 0], [3, "MOV", 200, 255], [5, "ADD", 16, 200], [7, "JNZ", 16, 0],
-                  [10, "NOP", 0, 0], [11, "HALT", 16, 0]],
+    assert_equal [0, 4, 7, 10, 14, 15], m.rows(:start, prog: :wide_frame).map(&:pc).sort
+    assert_equal [[0, "LI", 255, 0], [4, "MOV", 200, 255], [7, "ADD", 16, 200], [10, "JNZ", 16, 0],
+                  [14, "NOP", 0, 0], [15, "HALT", 16, 0]],
                  m.rows(:instr, prog: :wide_frame).sort_by(&:pc).map { [_1.pc, _1.mnemonic, _1.a, _1.b] }
   end
 
-  # Function 1 is the units 3 to 5 of the code section; a PC counts from
+  # Function 1 is the bytes 6 to 11 of the code section; a PC counts from
   # the start of the section.
   def test_two_functions_decode
     m = model("two")
-    assert_equal [[0, 0, 3], [1, 3, 6]], m.rows(:span, prog: :two).sort_by(&:fn).map { [_1.fn, _1.lo, _1.hi] }
-    assert_equal [[0, 0], [0, 2], [1, 3], [1, 4]], m.rows(:start, prog: :two).map { [_1.fn, _1.pc] }.sort
-    assert_equal [[1, 4, 3]], m.rows(:branch, prog: :two).map { [_1.fn, _1.pc, _1.target] }
+    assert_equal [[0, 0, 6], [1, 6, 12]], m.rows(:span, prog: :two).sort_by(&:fn).map { [_1.fn, _1.lo, _1.hi] }
+    assert_equal [[0, 0], [0, 4], [1, 6], [1, 9]], m.rows(:start, prog: :two).map { [_1.fn, _1.pc] }.sort
+    assert_equal [[1, 9, 6]], m.rows(:branch, prog: :two).map { [_1.fn, _1.pc, _1.target] }
   end
 
   # ---- admission: refusals are rows -------------------------------------------
 
-  # End to end: the golden program cut after unit 8 is a
+  # End to end: the golden program cut after byte 20 is a
   # database with no finding, whose model gives the refusal rows and no run.
-  def test_golden_cut_after_unit_8
-    m = assert_refused(sample(:golden_cut_8), :golden,
-                       [[0, 1, 8, :truncated_instruction], [0, 2, 8, :runs_off_end]], [0, 8, :truncated_instruction])
+  def test_golden_cut_after_byte_20
+    m = assert_refused(sample(:golden_cut_20), :golden,
+                       [[0, 1, 18, :truncated_instruction], [0, 2, 18, :runs_off_end]], [0, 18, :truncated_instruction])
     assert_equal [], m.rows(:point, proc: :golden).to_a
     assert_equal [], m.rows(:call, proc: :golden).to_a
   end
 
   # Without its HALT the golden program falls through after JNZ.
   def test_runs_off_end
-    assert_refused(sample(:golden_cut_9), :golden, [[0, 2, 8, :runs_off_end]], [0, 8, :runs_off_end])
+    assert_refused(sample(:golden_cut_22), :golden, [[0, 2, 18, :runs_off_end]], [0, 18, :runs_off_end])
   end
 
-  # JNZ at 8 ends at 10; delta -5 lands on 5, inside LI r2,1.
-  def test_branch_into_two_unit_instruction
+  # JNZ at 18: delta -9 lands on 9, inside LI r2,1.
+  def test_branch_into_an_instruction
     assert_refused(sample(:golden_into_li), :golden,
-                   [[0, 2, 8, :branch_target_not_start]], [0, 8, :branch_target_not_start])
+                   [[0, 2, 18, :branch_target_not_start]], [0, 18, :branch_target_not_start])
   end
 
-  # Delta +1 gives 11, just past the last instruction, which is no start.
+  # Delta +6 gives 24, just past the last instruction, which is no start.
   def test_branch_just_past_last_instruction
     assert_refused(sample(:golden_past_end), :golden,
-                   [[0, 2, 8, :branch_target_not_start]], [0, 8, :branch_target_not_start])
+                   [[0, 2, 18, :branch_target_not_start]], [0, 18, :branch_target_not_start])
   end
 
   def test_halt_in_app
     assert_refused(sample(:golden_app), :golden,
-                   [[0, 1, 10, :test_only_in_app]], [0, 10, :test_only_in_app])
+                   [[0, 1, 22, :test_only_in_app]], [0, 22, :test_only_in_app])
   end
 
   # LI r2 and SUB r0,r2 name slot 2 in a frame whose last slot is 1.
   def test_golden_with_last_slot_1
     assert_refused(sample(:golden_last_slot_1), :golden,
-                   [[0, 1, 4, :slot_out_of_frame], [0, 1, 7, :slot_out_of_frame]], [0, 4, :slot_out_of_frame])
+                   [[0, 1, 8, :slot_out_of_frame], [0, 1, 15, :slot_out_of_frame]], [0, 8, :slot_out_of_frame])
   end
 
-  # Unit 0 with its two bytes swapped is a NOP whose B is 1, and so is unit 1.
-  def test_golden_unit_0_swapped
-    assert_refused(sample(:golden_unit_0_swapped), :golden,
-                   [[0, 1, 0, :unused_field_nonzero], [0, 1, 1, :unused_field_nonzero]], [0, 0, :unused_field_nonzero])
-  end
-
-  # 0x10 is in the arithmetic range but not in the table (in place of NOP).
+  # 0x2F is in the range of the calls but not in the table (in place of NOP).
   def test_undefined_opcode
-    assert_refused(sample(:alu_undefined), :alu, [[0, 1, 11, :undefined_opcode]], [0, 11, :undefined_opcode])
-  end
-
-  # NOP uses neither field: B = 1, then A = 1.
-  def test_unused_field_nonzero
-    assert_refused(sample(:alu_nop_b), :alu,
-                   [[0, 1, 11, :unused_field_nonzero]], [0, 11, :unused_field_nonzero])
-    assert_refused(sample(:alu_nop_a), :alu,
-                   [[0, 1, 11, :unused_field_nonzero]], [0, 11, :unused_field_nonzero])
+    assert_refused(sample(:alu_undefined), :alu, [[0, 1, 27, :undefined_opcode]], [0, 27, :undefined_opcode])
   end
 
   # SHR r1,32 in place of SHR r1,31 is above the top of its range. With A also
@@ -590,17 +622,17 @@ class TestIsa < Minitest::Test
   # first, so a count is judged before a span is derived.
   def test_immediate_out_of_range
     assert_refused(sample(:immediates_shr_32), :immediates,
-                   [[0, 1, 4, :immediate_out_of_range]], [0, 4, :immediate_out_of_range])
+                   [[0, 1, 10, :immediate_out_of_range]], [0, 10, :immediate_out_of_range])
     assert_refused(sample(:immediates_shr_32_slot_2), :immediates,
-                   [[0, 1, 4, :immediate_out_of_range], [0, 1, 4, :slot_out_of_frame]],
-                   [0, 4, :immediate_out_of_range])
+                   [[0, 1, 10, :immediate_out_of_range], [0, 1, 10, :slot_out_of_frame]],
+                   [0, 10, :immediate_out_of_range])
   end
 
-  # The top of SHR's range, with and without WIDE, is admitted and shifts.
+  # The top of SHR's range is admitted and shifts.
   def test_immediates
     m = model("immediates")
     assert_equal [[1, 0x8000], [1, 0]], [3, 4].map { slots(m, :immediates, _1) }
-    assert_equal [5, 6, :halted], ending(m, :immediates)
+    assert_equal [5, 13, :halted], ending(m, :immediates)
     assert_equal 1, m.fetch(:halt_value, proc: :immediates).value
   end
 
@@ -609,15 +641,15 @@ class TestIsa < Minitest::Test
   # Each RET moves its words to slot 0 upward, reading every source first,
   # and ends the process with the count returned; its price is 3 plus B,
   # also for a word already in place. Functions 0 to 3 of ret start at PCs
-  # 0, 7, 8 and 11.
+  # 0, 15, 18 and 25.
   def test_ret
     m = model("ret")
     assert_equal [5, 6, 7, 7], last_slots(m, :ret_three)[0, 4]
-    assert_equal [9, 6, :returned], ending(m, :ret_three)
-    assert_equal [3, 7, :returned], ending(m, :ret_none)
-    assert_equal [5, 10, :returned], ending(m, :ret_in_place)
+    assert_equal [9, 12, :returned], ending(m, :ret_three)
+    assert_equal [3, 15, :returned], ending(m, :ret_none)
+    assert_equal [5, 22, :returned], ending(m, :ret_in_place)
     assert_equal [4] + [0] * 15, last_slots(m, :ret_in_place)
-    assert_equal [17, 14, :returned], ending(m, :ret_thirteen)
+    assert_equal [17, 29, :returned], ending(m, :ret_thirteen)
     assert_equal [1] + [0] * 15 + [1] + [0] * 15, last_slots(m, :ret_thirteen)
     assert_equal({ ret_three: 3, ret_none: 0, ret_in_place: 1, ret_thirteen: 13 },
                  m.rows(:returned_count).to_h { [_1.proc, _1.count] })
@@ -629,17 +661,17 @@ class TestIsa < Minitest::Test
   end
 
   # The counts and spans of RET: a count above its top is refused before a
-  # span is derived from it, under WIDE too; a span past the frame; an A that
+  # span is derived from it; a span past the frame; an A that
   # names no slot.
   def test_ret_refusals
-    assert_refused(sample(:ret_count_14), :ret, [[2, 1, 10, :immediate_out_of_range]],
-                   [2, 10, :immediate_out_of_range])
-    assert_refused(sample(:ret_count_16_wide), :ret, [[3, 1, 14, :immediate_out_of_range]],
-                   [3, 14, :immediate_out_of_range])
-    assert_refused(sample(:ret_span_past_frame), :ret, [[2, 1, 10, :slot_out_of_frame]],
-                   [2, 10, :slot_out_of_frame])
-    assert_refused(sample(:ret_a_without_count), :ret, [[1, 1, 7, :unused_field_nonzero]],
-                   [1, 7, :unused_field_nonzero])
+    assert_refused(sample(:ret_count_14), :ret, [[2, 1, 22, :immediate_out_of_range]],
+                   [2, 22, :immediate_out_of_range])
+    assert_refused(sample(:ret_count_16), :ret, [[3, 1, 29, :immediate_out_of_range]],
+                   [3, 29, :immediate_out_of_range])
+    assert_refused(sample(:ret_span_past_frame), :ret, [[2, 1, 22, :slot_out_of_frame]],
+                   [2, 22, :slot_out_of_frame])
+    assert_refused(sample(:ret_a_without_count), :ret, [[1, 1, 15, :unused_field_nonzero]],
+                   [1, 15, :unused_field_nonzero])
   end
 
 # The rules on a counted operand, each fired by a RET row broken in one
@@ -673,7 +705,7 @@ class TestIsa < Minitest::Test
     assert_equal [[:returned, 0, 0, 4]], calls(db("ret", rules:).check!, :ret_thirteen, "u4")[0, 1]
     rules = patched("  head(prog: p, fn: f, pc: pc, mnemonic: name), range(mnemonic: name, low: lo, high: hi),\n  n >= lo, n <= hi,\n  n > 0," => "  n > 0,")
     m = IsaSamples.sample(:ret_count_14, rules:).first.check!
-    assert_equal [[2, 1, 10, :immediate_out_of_range], [2, 1, 10, :slot_out_of_frame]], refusals(m, :ret)
+    assert_equal [[2, 1, 22, :immediate_out_of_range], [2, 1, 22, :slot_out_of_frame]], refusals(m, :ret)
   end
 
   # ---- call and return below the entry frame ---------------------
@@ -682,19 +714,19 @@ class TestIsa < Minitest::Test
   def base_at(m, proc, spent) = m.fetch(:base, proc: proc, spent: spent).base
   def bases(m, proc) = points(m, proc).map { base_at(m, proc, _1[0]) }
 
-  # CALL r2,1 writes its record, record slot 2 above the continuation PC 6,
+  # CALL r2,1 writes its record, record slot 2 above the continuation PC 12,
   # and moves the base to 3, where function 1 finds its arguments 5 and 6;
   # its RET below the entry frame restores the base and the PC from the
   # record, and the caller finds the sum in slot 3. The functions of calls
-  # start at PCs 0, 7, 9, 12, 18, 24 and 25.
+  # start at PCs 0, 15, 21, 28, 41, 54 and 57.
   def test_call_and_return
     m = model("calls")
-    assert_equal [[0, 0, :ready], [1, 2, :ready], [2, 4, :ready], [5, 7, :ready], [6, 8, :ready],
-                  [10, 6, :ready], [14, 6, :returned]], points(m, :call_sum)
+    assert_equal [[0, 0, :ready], [1, 4, :ready], [2, 8, :ready], [5, 15, :ready], [6, 18, :ready],
+                  [10, 12, :ready], [14, 12, :returned]], points(m, :call_sum)
     assert_equal [0, 0, 0, 3, 3, 0, 0], bases(m, :call_sum)
-    assert_equal [0, 0, 0x0200_0006, 5, 6, 0, 0, 0], stack_at(m, :call_sum, 5)
+    assert_equal [0, 0, 0x0200_000C, 5, 6, 0, 0, 0], stack_at(m, :call_sum, 5)
     assert_equal [5, 6], slots(m, :call_sum, 5)
-    assert_equal [11, 0, 0x0200_0006, 11, 6, 0, 0, 0], stack_at(m, :call_sum, 14)
+    assert_equal [11, 0, 0x0200_000C, 11, 6, 0, 0, 0], stack_at(m, :call_sum, 14)
     assert_equal [[:returned, 82, 0, 14]], calls(m, :call_sum, "whole")
     # The CALL costs 3, and it ends the call of the interpreter only when
     # the next step does not fit.
@@ -707,10 +739,10 @@ class TestIsa < Minitest::Test
   # fourth CALL, whose frame would end at word 10, faults.
   def test_call_stack_limit
     m = model("calls")
-    assert_equal [[0, 9, :ready], [3, 9, :ready], [6, 9, :ready], [9, 9, :ready], [12, 9, :faulted]],
+    assert_equal [[0, 21, :ready], [3, 21, :ready], [6, 21, :ready], [9, 21, :ready], [12, 21, :faulted]],
                  points(m, :call_deep)
     assert_equal [0, 2, 4, 6, 6], bases(m, :call_deep)
-    record = 0x0100_000B
+    record = 0x0100_0019
     assert_equal [0, record, 0, record, 0, record, 0, 0], stack_at(m, :call_deep, 12)
     assert_equal stack_at(m, :call_deep, 9), stack_at(m, :call_deep, 12)
     assert_equal :stack_limit, m.fetch(:fault_name, proc: :call_deep).fault
@@ -723,14 +755,14 @@ class TestIsa < Minitest::Test
   # frame alone, so function 1 returns to function 6.
   def test_tail_call
     m = model("calls")
-    assert_equal [[0, 12, :ready], [1, 14, :ready], [2, 16, :ready], [7, 7, :ready], [8, 8, :ready],
-                  [12, 8, :returned]], points(m, :tail_sum)
+    assert_equal [[0, 28, :ready], [1, 32, :ready], [2, 36, :ready], [7, 15, :ready], [8, 18, :ready],
+                  [12, 18, :returned]], points(m, :tail_sum)
     assert_equal [0] * 6, bases(m, :tail_sum)
     assert_equal [15, 8, 7, 8], stack_at(m, :tail_sum, 12)
-    assert_equal [[0, 25], [1, 27], [2, 29], [5, 12], [6, 14], [7, 16], [12, 7], [13, 8], [17, 31], [21, 31]],
+    assert_equal [[0, 57], [1, 61], [2, 65], [5, 28], [6, 32], [7, 36], [12, 15], [13, 18], [17, 69], [21, 69]],
                  points(m, :nested_tail).map { _1[0, 2] }
     assert_equal [0, 0, 0, 3, 3, 3, 3, 3, 0, 0], bases(m, :nested_tail)
-    assert_equal [15, 0, 0x0200_001F, 15, 8, 7, 8, 0], stack_at(m, :nested_tail, 21)
+    assert_equal [15, 0, 0x0200_0045, 15, 8, 7, 8, 0], stack_at(m, :nested_tail, 21)
     assert_equal({ tail_sum: 1, nested_tail: 1, call_sum: 1, two_levels: 1 },
                  m.rows(:returned_count).to_h { [_1.proc, _1.count] })
   end
@@ -740,11 +772,11 @@ class TestIsa < Minitest::Test
   # slot 0, where function 7 finds it in slot 4.
   def test_return_to_a_called_frame
     m = model("calls")
-    assert_equal [[0, 32], [3, 0], [4, 2], [5, 4], [8, 7], [9, 8], [13, 6], [17, 34], [18, 35], [19, 37],
-                  [22, 40], [23, 41], [27, 39], [31, 39]], points(m, :two_levels).map { _1[0, 2] }
+    assert_equal [[0, 72], [3, 0], [4, 4], [5, 8], [8, 15], [9, 18], [13, 12], [17, 76], [18, 79], [19, 83],
+                  [22, 90], [23, 93], [27, 87], [31, 87]], points(m, :two_levels).map { _1[0, 2] }
     assert_equal [0, 2, 2, 2, 5, 5, 2, 0, 0, 0, 4, 4, 0, 0], bases(m, :two_levels)
-    assert_equal [0, 0x0100_0022, 0, 0, 0x0200_0006, 11, 6, 0, 0, 0], stack_at(m, :two_levels, 13)
-    assert_equal [15, 0x0100_0022, 11, 0x0300_0027, 15, 15, 6, 0, 0, 0], stack_at(m, :two_levels, 31)
+    assert_equal [0, 0x0100_004C, 0, 0, 0x0200_000C, 11, 6, 0, 0, 0], stack_at(m, :two_levels, 13)
+    assert_equal [15, 0x0100_004C, 11, 0x0300_0057, 15, 15, 6, 0, 0, 0], stack_at(m, :two_levels, 31)
     assert_equal [[:returned, 65, 0, 31]], calls(m, :two_levels, "whole")
   end
 
@@ -757,7 +789,7 @@ class TestIsa < Minitest::Test
     m = model("calls")
     assert_equal [[:out_of_fuel, 15, 16, 2]], calls(m, :tail_limit, "seventeen")
     assert_equal [[:faulted, 0, 0, 18]], calls(m, :tail_limit, "eighteen")
-    assert_equal [18, 22, :faulted], ending(m, :tail_limit)
+    assert_equal [18, 49, :faulted], ending(m, :tail_limit)
     assert_equal :stack_limit, m.fetch(:fault_name, proc: :tail_limit).fault
     assert_equal [0, 0, 9] + [0] * 11 + [10, 0], stack_at(m, :tail_limit, 18)
     assert_equal stack_at(m, :tail_limit, 2), stack_at(m, :tail_limit, 18)
@@ -768,17 +800,17 @@ class TestIsa < Minitest::Test
   # the functions (slot_out_of_frame ranks first); a CALL that ends its
   # function; a TAILCALL's count above 13 and its A with no count.
   def test_call_refusals
-    assert_refused(sample(:calls_call_id_9), :calls, [[0, 1, 4, :function_id_out_of_range]],
-                   [0, 4, :function_id_out_of_range])
-    assert_refused(sample(:calls_tail_id_ffff), :calls, [[3, 1, 16, :function_id_out_of_range]],
-                   [3, 16, :function_id_out_of_range])
+    assert_refused(sample(:calls_call_id_9), :calls, [[0, 1, 8, :function_id_out_of_range]],
+                   [0, 8, :function_id_out_of_range])
+    assert_refused(sample(:calls_tail_id_ffff), :calls, [[3, 1, 36, :function_id_out_of_range]],
+                   [3, 36, :function_id_out_of_range])
     assert_refused(sample(:calls_slot_and_id), :calls,
-                   [[0, 1, 4, :slot_out_of_frame], [0, 1, 4, :function_id_out_of_range]], [0, 4, :slot_out_of_frame])
-    assert_refused(sample(:calls_call_last), :calls, [[0, 2, 4, :runs_off_end]], [0, 4, :runs_off_end])
-    assert_refused(sample(:calls_tail_count_14), :calls, [[3, 1, 16, :immediate_out_of_range]],
-                   [3, 16, :immediate_out_of_range])
-    assert_refused(sample(:calls_tail_a_without_count), :calls, [[3, 1, 16, :unused_field_nonzero]],
-                   [3, 16, :unused_field_nonzero])
+                   [[0, 1, 8, :slot_out_of_frame], [0, 1, 8, :function_id_out_of_range]], [0, 8, :slot_out_of_frame])
+    assert_refused(sample(:calls_call_last), :calls, [[0, 2, 8, :runs_off_end]], [0, 8, :runs_off_end])
+    assert_refused(sample(:calls_tail_count_14), :calls, [[3, 1, 36, :immediate_out_of_range]],
+                   [3, 36, :immediate_out_of_range])
+    assert_refused(sample(:calls_tail_a_without_count), :calls, [[3, 1, 36, :unused_field_nonzero]],
+                   [3, 36, :unused_field_nonzero])
   end
 
   # Seeded failures. A CALL that commits without its StackLimit check, and
@@ -812,7 +844,7 @@ class TestIsa < Minitest::Test
   # ---- a named language fault -------------------------------------
 
   # FAULT n ends the process with the fault numbered n, paid: after LI r0,7
-  # the FAULT 3 of function 0 faults with Bounds at PC 2 and writes nothing,
+  # the FAULT 3 of function 0 faults with Bounds at PC 4 and writes nothing,
   # and the RET after it never runs. FAULT 1 and FAULT 10, the ends of the
   # range, fault with Overflow and Unreachable. The FAULT is paid before it
   # faults: a quantum of 0 runs nothing and leaves it pending, needing 1; a
@@ -820,10 +852,10 @@ class TestIsa < Minitest::Test
   def test_named_faults
     m = model("faults")
     assert_equal [:faults], m.rows(:admitted).map(&:prog)
-    assert_equal [[0, 0, :ready], [1, 2, :ready], [2, 2, :faulted]], points(m, :fault_bounds)
+    assert_equal [[0, 0, :ready], [1, 4, :ready], [2, 4, :faulted]], points(m, :fault_bounds)
     assert_equal [7], slots(m, :fault_bounds, 2)
-    assert_equal [[0, 4, :ready], [1, 4, :faulted]], points(m, :fault_overflow)
-    assert_equal [[0, 5, :ready], [1, 5, :faulted]], points(m, :fault_unreachable)
+    assert_equal [[0, 9, :ready], [1, 9, :faulted]], points(m, :fault_overflow)
+    assert_equal [[0, 11, :ready], [1, 11, :faulted]], points(m, :fault_unreachable)
     assert_equal({ fault_bounds: :bounds, fault_overflow: :overflow, fault_unreachable: :unreachable },
                  m.rows(:fault_name).to_h { [_1.proc, _1.fault] })
     assert_equal [[:out_of_fuel, 0, 1, 1]], calls(m, :fault_bounds, "one")
@@ -834,24 +866,23 @@ class TestIsa < Minitest::Test
     assert_equal [[:faulted, 0, 0, 1]], calls(m, :fault_unreachable, "one")
   end
 
-  # Admission: FAULT 0, FAULT 12 and FAULT 19 under WIDE name no fault,
-  # refused as immediates out of their range; FAULT with a nonzero A, which it does not use.
+  # Admission: FAULT 0, FAULT 12 and FAULT 19 name no fault,
+  # refused as immediates out of their range.
   def test_fault_refusals
-    %i[faults_fault_0 faults_fault_12 faults_fault_wide_19].each do |name|
-      assert_refused(sample(name), :faults, [[0, 1, 2, :immediate_out_of_range]], [0, 2, :immediate_out_of_range])
+    %i[faults_fault_0 faults_fault_12 faults_fault_19].each do |name|
+      assert_refused(sample(name), :faults, [[0, 1, 4, :immediate_out_of_range]], [0, 4, :immediate_out_of_range])
     end
-    assert_refused(sample(:faults_fault_a), :faults, [[1, 1, 4, :unused_field_nonzero]], [1, 4, :unused_field_nonzero])
   end
 
-  # Byte fixture of the faults program, little-endian, and the decoder's
-  # reading of it: FAULT's number is its B, and A is 0.
+  # Byte fixture of the faults program and the decoder's reading of it:
+  # FAULT's number is its one operand, in A.
   def test_fault_bytes
     m = model("faults")
-    assert_equal [0x00, 0x01, 0x07, 0x00, 0x03, 0x70, 0x01, 0x22, 0x01, 0x70, 0x0A, 0x70],
-                 m.rows(:code_byte, prog: :faults).sort_by(&:offset).map(&:value)
-    assert_equal [[0, "LI", 0, 0, 7, 2], [2, "FAULT", 0, 3, 0, 1], [3, "RET", 0, 1, 0, 1],
-                  [4, "FAULT", 0, 1, 0, 1], [5, "FAULT", 0, 10, 0, 1]],
-                 m.rows(:instr, prog: :faults).sort_by(&:pc).map { [_1.pc, _1.mnemonic, _1.a, _1.b, _1.imm, _1.units] }
+    assert_equal %w[01 00 07 00  70 03  22 00 01  70 01  70 0A],
+                 m.rows(:code_byte, prog: :faults).sort_by(&:pc).map { format("%02X", _1.value) }
+    assert_equal [[0, "LI", 0, 0, 7, 4], [4, "FAULT", 3, 0, 0, 2], [6, "RET", 0, 1, 0, 3],
+                  [9, "FAULT", 1, 0, 0, 2], [11, "FAULT", 10, 0, 0, 2]],
+                 m.rows(:instr, prog: :faults).sort_by(&:pc).map { [_1.pc, _1.mnemonic, _1.a, _1.b, _1.imm, _1.bytes] }
   end
 
   # ---- the object family's first rows ---------------------------
@@ -860,36 +891,35 @@ class TestIsa < Minitest::Test
     m = model("fields")
     assert_equal [], refusals(m, :fields)
     assert_equal [[:fields]], m.rows(:admitted).map { [_1.prog] }
-    assert_equal [[1, 1], [4, 0], [11, 0], [14, 1]],
+    assert_equal [[3, 1], [9, 0], [25, 0], [31, 1]],
                  m.rows(:field_index, prog: :fields).map { [_1.pc, _1.index] }.sort
-    assert_equal [1, 3, 3, 2, 2, 3], m.rows(:head, prog: :fields).sort_by(&:pc).first(6).map(&:units)
+    assert_equal [3, 6, 6, 5, 5, 6], m.rows(:head, prog: :fields).sort_by(&:pc).first(6).map(&:bytes)
   end
 
   # Each sample breaks one rule at one instruction: a shape of a kind the row
   # does not accept, a built-in shape (the loan descriptor, the byte string),
-  # an ID past the table, a field past its shape's payload (with WIDE, at a
-  # word index whose sum with the width passes 16 bits, a store at word 1 of
+  # an ID past the table, a field past its shape's payload (into a slot above
+  # 15, at a word index whose sum with the width passes 8 bits, a store at word 1 of
   # a cell of one word and at word 0 of a cell of none), and the code ending
-  # inside the two units of a field.
+  # before the word index of a field.
   def test_fields_refused
     {
-      fields_store_constructor: [4, :shape_not_accepted],
-      fields_load_loan_descriptor: [1, :shape_not_accepted],
-      fields_store_loan_descriptor: [4, :shape_not_accepted],
-      fields_load_array: [1, :shape_not_accepted],
-      fields_length_byte_string: [7, :shape_not_accepted],
-      fields_length_past_table: [7, :shape_not_accepted],
-      fields_load_past_payload: [1, :field_outside_shape],
-      fields_wide_load_past_payload: [14, :field_outside_shape],
-      fields_load_index_ffff: [1, :field_outside_shape],
-      fields_store_index_1: [4, :field_outside_shape],
-      fields_store_empty_cell: [4, :field_outside_shape]
+      fields_store_constructor: [9, :shape_not_accepted],
+      fields_load_loan_descriptor: [3, :shape_not_accepted],
+      fields_store_loan_descriptor: [9, :shape_not_accepted],
+      fields_load_array: [3, :shape_not_accepted],
+      fields_length_byte_string: [15, :shape_not_accepted],
+      fields_length_past_table: [15, :shape_not_accepted],
+      fields_load_past_payload: [3, :field_outside_shape],
+      fields_load_index_255: [3, :field_outside_shape],
+      fields_store_index_1: [9, :field_outside_shape],
+      fields_store_empty_cell: [9, :field_outside_shape]
     }.each do |name, (pc, reason)|
       assert_refused(sample(name), :fields, [[0, 1, pc, reason]], [0, pc, reason])
     end
     assert_refused(sample(:fields_cut_in_field), :fields,
-                   [[0, 1, 1, :truncated_instruction], [0, 2, 1, :runs_off_end]],
-                   [0, 1, :truncated_instruction])
+                   [[0, 1, 3, :truncated_instruction], [0, 2, 3, :runs_off_end]],
+                   [0, 3, :truncated_instruction])
   end
 
   # ---- static allocation and the reservation balance ---------------------
@@ -904,8 +934,8 @@ class TestIsa < Minitest::Test
   def test_allocation_admitted_and_verified
     m = model("allocation")
     assert_equal [], refusals(m, :allocation)
-    assert_equal [[0, 0], [2, 6], [4, 3], [6, 1], [8, 0]], balances(m, :allocation)
-    assert_equal [[2, 3], [4, 2], [6, 1]], m.rows(:figure, prog: :allocation).map { [_1.pc, _1.words] }.sort
+    assert_equal [[0, 0], [3, 6], [8, 3], [13, 1], [18, 0]], balances(m, :allocation)
+    assert_equal [[3, 3], [8, 2], [13, 1]], m.rows(:figure, prog: :allocation).map { [_1.pc, _1.words] }.sort
     assert_equal [], verifier_breaches(m, :allocation)
     assert_equal %i[allocation], m.rows(:verified).map(&:prog).select { _1 == :allocation }
   end
@@ -918,11 +948,11 @@ class TestIsa < Minitest::Test
   # pass carries zero, so after RESERVE 0 every allocation is refused.
   def test_allocation_exceeds_reservation
     m = model("allocation")
-    assert_equal [[0, 2, :allocation_exceeds_reservation]], verifier_breaches(m, :reservation_loop)
-    assert_equal [[0, 0], [2, 0], [4, 0], [6, 0]], balances(m, :reservation_loop)
-    assert_equal [[0, 6, :allocation_exceeds_reservation]], verifier_breaches(m, :reservation_branch)
-    assert_equal [[0, 0], [2, 4], [4, 4], [6, 0], [8, 0]], balances(m, :reservation_branch)
-    { allocation_short_reserve: [6], allocation_unreserved: [2, 4, 6] }.each do |name, pcs|
+    assert_equal [[0, 3, :allocation_exceeds_reservation]], verifier_breaches(m, :reservation_loop)
+    assert_equal [[0, 0], [3, 0], [8, 0], [12, 0]], balances(m, :reservation_loop)
+    assert_equal [[0, 12, :allocation_exceeds_reservation]], verifier_breaches(m, :reservation_branch)
+    assert_equal [[0, 0], [3, 4], [7, 4], [12, 0], [17, 0]], balances(m, :reservation_branch)
+    { allocation_short_reserve: [13], allocation_unreserved: [3, 8, 13] }.each do |name, pcs|
       s = sample(name).check!
       assert_equal [], refusals(s, :allocation), name
       assert_equal(pcs.map { [0, _1, :allocation_exceeds_reservation] }, verifier_breaches(s, :allocation), name)
@@ -934,12 +964,12 @@ class TestIsa < Minitest::Test
   # whose second word lies past the frame (its first slot in it), and a
   # nonzero B for a shape of no payload words, which names no slot.
   def test_allocation_refused
-    assert_refused(sample(:allocation_array), :allocation, [[0, 1, 2, :shape_not_accepted]], [0, 2, :shape_not_accepted])
+    assert_refused(sample(:allocation_array), :allocation, [[0, 1, 3, :shape_not_accepted]], [0, 3, :shape_not_accepted])
     assert_refused(sample(:allocation_payload_past_frame), :allocation,
-                   [[0, 1, 2, :slot_out_of_frame]], [0, 2, :slot_out_of_frame])
+                   [[0, 1, 3, :slot_out_of_frame]], [0, 3, :slot_out_of_frame])
     assert_equal [], verifier_breaches(sample(:allocation_array).check!, :allocation)
     assert_refused(sample(:allocation_zero_payload_b), :allocation,
-                   [[0, 1, 6, :unused_field_nonzero]], [0, 6, :unused_field_nonzero])
+                   [[0, 1, 13, :unused_field_nonzero]], [0, 13, :unused_field_nonzero])
   end
 
   # The choice falls on the side that costs the other programs nothing: a row
@@ -951,26 +981,23 @@ class TestIsa < Minitest::Test
   end
 
   # The heap allocation of computed length: admitted with its inputs' span
-  # ending in the frame's last slot, with and without the prefix, and with an
+  # ending in the frame's last slot, and with an
   # element of no slot; it ends a reservation and takes none. Refused: naming
-  # a bitmap shape, and a span one slot past the frame, with and without the
-  # prefix. Seeded failures of the row's rules: ALLOCN also accepting a cell
+  # a bitmap shape, and a span one slot past the frame. Seeded failures of the row's rules: ALLOCN also accepting a cell
   # (both forms), or a vector (no inputs of that kind).
   def test_computed_allocation
     m = model("allocation")
     assert_equal [], refusals(m, :computed_allocation)
     assert_equal [], verifier_breaches(m, :computed_allocation)
     assert_equal :ends, m.fetch(:balance_effect, mnemonic: "ALLOCN").effect
-    assert_equal [[0, 0, 4], [0, 2, 1], [0, 4, 2], [1, 7, 4]],
+    assert_equal [[0, 0, 4], [0, 5, 1], [0, 10, 2], [1, 17, 4]],
                  m.rows(:inputs, prog: :computed_allocation).map { [_1.fn, _1.pc, _1.span] }.sort
     assert_refused(sample(:computed_allocation_bitmap), :computed_allocation,
                    [[0, 1, 0, :shape_not_accepted]], [0, 0, :shape_not_accepted])
     assert_refused(sample(:computed_allocation_past_frame), :computed_allocation,
                    [[0, 1, 0, :slot_out_of_frame]], [0, 0, :slot_out_of_frame])
-    assert_refused(sample(:computed_allocation_wide_past_frame), :computed_allocation,
-                   [[1, 1, 7, :slot_out_of_frame]], [1, 7, :slot_out_of_frame])
     assert_refused(sample(:computed_allocation_packed_past_frame), :computed_allocation,
-                   [[0, 1, 4, :slot_out_of_frame]], [0, 4, :slot_out_of_frame])
+                   [[0, 1, 10, :slot_out_of_frame]], [0, 10, :slot_out_of_frame])
     both = 'accepts(mnemonic: "ALLOCN", kind: :array).'
     assert_equal [%i[violation creation_of_both_forms]],
                  kinds(db(rules: patched(both => "#{both} accepts(mnemonic: \"ALLOCN\", kind: :cell).")))
@@ -992,22 +1019,19 @@ class TestIsa < Minitest::Test
     assert_equal [3, 3, 2, 3, 3, 12, 8, 4, 3], %w[BUILD BUILDR PUT PUT64 SEAL PUTV PUTZ BUILDW TRUNCW].map { m.fetch(:opcode, mnemonic: _1).cost }
     assert_equal %w[PUTV PUTZ], m.rows(:bulk_write).map(&:mnemonic).sort
     assert_equal({ committed: 0, too_large: 1, full: 2 }, m.rows(:append_outcome).to_h { [_1.name, _1.number] })
-    { build_no_string: [0, 2, :immediate_out_of_range],
-      build_count_past_frame: [1, 13, :slot_out_of_frame],
-      build_put_33_bits: [1, 13, :immediate_out_of_range],
-      build_put_65_bits: [1, 13, :immediate_out_of_range],
-      build_pair_past_frame: [1, 13, :slot_out_of_frame],
-      build_view_past_frame: [1, 16, :slot_out_of_frame],
-      build_seal_with_b: [2, 19, :unused_field_nonzero],
-      build_writer_past_frame: [4, 24, :slot_out_of_frame],
-      build_truncate_past_frame: [4, 29, :slot_out_of_frame],
-      build_append_past_frame: [4, 24, :slot_out_of_frame],
-      build_refusal_inside: [4, 24, :branch_target_not_start],
-      build_refusal_outside: [4, 24, :branch_target_not_start],
-      build_copy_past_frame: [3, 21, :slot_out_of_frame],
-      build_zeros_past_frame: [3, 22, :slot_out_of_frame],
-      build_copy_with_b: [3, 21, :unused_field_nonzero],
-      build_zeros_with_b: [3, 22, :unused_field_nonzero] }.each do |name, (fn, pc, reason)|
+    { build_no_string: [0, 4, :immediate_out_of_range],
+      build_count_past_frame: [1, 27, :slot_out_of_frame],
+      build_put_33_bits: [1, 27, :immediate_out_of_range],
+      build_put_65_bits: [1, 27, :immediate_out_of_range],
+      build_pair_past_frame: [1, 27, :slot_out_of_frame],
+      build_view_past_frame: [1, 33, :slot_out_of_frame],
+      build_writer_past_frame: [4, 51, :slot_out_of_frame],
+      build_truncate_past_frame: [4, 63, :slot_out_of_frame],
+      build_append_past_frame: [4, 51, :slot_out_of_frame],
+      build_refusal_inside: [4, 51, :branch_target_not_start],
+      build_refusal_outside: [4, 51, :branch_target_not_start],
+      build_copy_past_frame: [3, 45, :slot_out_of_frame],
+      build_zeros_past_frame: [3, 47, :slot_out_of_frame] }.each do |name, (fn, pc, reason)|
       pass = reason == :branch_target_not_start ? 2 : 1
       assert_refused(sample(name), :build, [[fn, pass, pc, reason]], [fn, pc, reason])
     end
@@ -1046,26 +1070,23 @@ class TestIsa < Minitest::Test
   end
 
   # The region allocation of computed length: ALLOCN's inputs, admitted with
-  # the span ending in the frame's last slot, with and without the prefix, and
+  # the span ending in the frame's last slot, and
   # with an element of no slot. It is no collection point and passes the
   # reservation on, so the ALLOC after it takes from the RESERVE before it.
-  # Refused: naming a bitmap shape, and a span one slot past the frame, with
-  # and without the prefix. Seeded failure: the passing clause excluding every
+  # Refused: naming a bitmap shape, and a span one slot past the frame. Seeded failure: the passing clause excluding every
   # creation leaves the row no balance_effect.
   def test_region_allocation
     m = model("allocation")
     assert_equal [], refusals(m, :region_allocation)
     assert_equal [], verifier_breaches(m, :region_allocation)
     assert_equal :passes, m.fetch(:balance_effect, mnemonic: "ALLOCRN").effect
-    assert_equal [[0, 2, 4], [0, 4, 1], [0, 6, 1], [1, 9, 4]],
+    assert_equal [[0, 3, 4], [0, 8, 1], [0, 13, 1], [1, 20, 4]],
                  m.rows(:inputs, prog: :region_allocation).map { [_1.fn, _1.pc, _1.span] }.sort
-    assert_equal [[0, 0], [2, 2], [4, 2], [6, 0], [8, 0], [9, 0], [12, 0]], balances(m, :region_allocation)
+    assert_equal [[0, 0], [3, 2], [8, 2], [13, 0], [18, 0], [20, 0], [25, 0]], balances(m, :region_allocation)
     assert_refused(sample(:region_allocation_bitmap), :region_allocation,
-                   [[0, 1, 2, :shape_not_accepted]], [0, 2, :shape_not_accepted])
+                   [[0, 1, 3, :shape_not_accepted]], [0, 3, :shape_not_accepted])
     assert_refused(sample(:region_allocation_past_frame), :region_allocation,
-                   [[0, 1, 2, :slot_out_of_frame]], [0, 2, :slot_out_of_frame])
-    assert_refused(sample(:region_allocation_wide_past_frame), :region_allocation,
-                   [[1, 1, 9, :slot_out_of_frame]], [1, 9, :slot_out_of_frame])
+                   [[0, 1, 3, :slot_out_of_frame]], [0, 3, :slot_out_of_frame])
     clause = "collection_point: 0), not heap_fixed_payload(mnemonic: m),"
     assert_equal [%i[missing balance_effect]],
                  kinds(db(rules: patched(clause => "collection_point: 0), not opcode(mnemonic: m, b: :payload),")))
@@ -1087,15 +1108,15 @@ class TestIsa < Minitest::Test
     assert_equal %w[ALLOCR ALLOCRN BUILDR RECVR TRYALLOCRN], m.rows(:region_creation).map(&:mnemonic).sort
     assert_equal :passes, m.fetch(:balance_effect, mnemonic: "ALLOCR").effect
     assert_equal :passes, m.fetch(:balance_effect, mnemonic: "TRYALLOCRN").effect
-    assert_equal [[0, 2, 1], [0, 4, 4], [0, 6, 1]],
+    assert_equal [[0, 3, 1], [0, 8, 4], [0, 13, 1]],
                  m.rows(:inputs, prog: :region_creation).map { [_1.fn, _1.pc, _1.span] }.sort
-    assert_equal [[0, 0], [2, 2], [4, 2], [6, 2], [8, 0]], balances(m, :region_creation)
+    assert_equal [[0, 0], [3, 2], [8, 2], [13, 2], [18, 0]], balances(m, :region_creation)
     assert_refused(sample(:region_creation_array), :region_creation,
-                   [[0, 1, 2, :shape_not_accepted]], [0, 2, :shape_not_accepted])
+                   [[0, 1, 3, :shape_not_accepted]], [0, 3, :shape_not_accepted])
     assert_refused(sample(:region_creation_past_frame), :region_creation,
-                   [[0, 1, 2, :slot_out_of_frame]], [0, 2, :slot_out_of_frame])
+                   [[0, 1, 3, :slot_out_of_frame]], [0, 3, :slot_out_of_frame])
     assert_refused(sample(:region_creation_checked_bitmap), :region_creation,
-                   [[0, 1, 4, :shape_not_accepted]], [0, 4, :shape_not_accepted])
+                   [[0, 1, 8, :shape_not_accepted]], [0, 8, :shape_not_accepted])
     seeded = db("allocation", rules: patched('region_creation(mnemonic: "ALLOCR"). ' => "")).check!
     assert_equal :takes, seeded.fetch(:balance_effect, mnemonic: "ALLOCR").effect
     refute_empty verifier_breaches(seeded, :region_creation)
@@ -1106,10 +1127,10 @@ class TestIsa < Minitest::Test
 
   # Element loads and stores: admitted with the value ending in the frame's
   # last slot and overlapping the reference and index, through a vector, a
-  # packed element and one of no slot, with and without the prefix; they take
+  # packed element and one of no slot; they take
   # no reservation. Refused: the bit string shape and a cell named, a store
-  # naming the vector, the value or the index one slot past the frame (with
-  # and without the prefix), and a nonzero A for an element of no slot.
+  # naming the vector, the value or the index one slot past the
+  # frame, and a nonzero A for an element of no slot.
   def test_elements
     m = model("elements")
     assert_equal [], refusals(m, :elements)
@@ -1118,15 +1139,17 @@ class TestIsa < Minitest::Test
     {
       elements_bit_string: [0, 0, :shape_not_accepted],
       elements_cell: [0, 0, :shape_not_accepted],
-      elements_store_vector: [0, 3, :shape_not_accepted],
+      elements_store_vector: [0, 6, :shape_not_accepted],
       elements_value_past_frame: [0, 0, :slot_out_of_frame],
       elements_reference_past_frame: [0, 0, :slot_out_of_frame],
       elements_index_past_frame: [0, 0, :slot_out_of_frame],
-      elements_zero_slot_a: [0, 15, :unused_field_nonzero],
-      elements_wide_past_frame: [1, 22, :slot_out_of_frame]
+      elements_zero_slot_a: [0, 30, :unused_field_nonzero]
     }.each do |name, (fn, pc, reason)|
       assert_refused(sample(name), :elements, [[fn, 1, pc, reason]], [fn, pc, reason])
     end
+    # Both rules are judged at one PC, and the refusal is the one of lower rank.
+    assert_refused(sample(:elements_cell_index_past_frame), :elements,
+                   [[0, 1, 0, :shape_not_accepted], [0, 1, 0, :slot_out_of_frame]], [0, 0, :slot_out_of_frame])
   end
 
   # The rows of one-word elements: a packed element, one of two words, another
@@ -1138,15 +1161,15 @@ class TestIsa < Minitest::Test
     assert_equal [], verifier_breaches(m, :word_elements)
     { word_elements_packed: [0, :shape_not_accepted], word_elements_packed_vector: [0, :shape_not_accepted],
       word_elements_pair: [0, :shape_not_accepted], word_elements_cell: [0, :shape_not_accepted],
-      word_elements_store_vector: [6, :shape_not_accepted],
-      word_elements_store_packed: [6, :shape_not_accepted],
+      word_elements_store_vector: [12, :shape_not_accepted],
+      word_elements_store_packed: [12, :shape_not_accepted],
       word_elements_index_past_frame: [0, :slot_out_of_frame],
-      word_elements_store_index_past_frame: [6, :slot_out_of_frame],
+      word_elements_store_index_past_frame: [12, :slot_out_of_frame],
       word_elements_value_past_frame: [0, :slot_out_of_frame] }.each do |name, (pc, reason)|
       assert_refused(sample(name), :word_elements, [[0, 1, pc, reason]], [0, pc, reason])
     end
     assert_refused(sample(:word_elements_cut_before_index), :word_elements,
-                   [[0, 1, 6, :truncated_instruction], [0, 2, 6, :runs_off_end]], [0, 6, :truncated_instruction])
+                   [[0, 1, 12, :truncated_instruction], [0, 2, 12, :runs_off_end]], [0, 12, :truncated_instruction])
     row = 'mnemonic: "LDEW", trailing: :indexed, a: :write,'
     assert_equal [%i[violation word_element_of_other_span]],
                  kinds(db(rules: patched(row => row.sub("a: :write", "a: :write_pair"))))
@@ -1184,11 +1207,11 @@ class TestIsa < Minitest::Test
                  kinds(db("elements").with(text: "packed(prog: :elements, shape: 4, width: 2)."))
   end
 
-  # The freeze: FREEZE names the vector shape and reads its reference from A,
-  # with and without the prefix; it is priced by the table, takes no
+  # The freeze: FREEZE names the vector shape and reads its reference from A;
+  # it is priced by the table, takes no
   # reservation, is no collection point and faults. Refused: a closure, the
   # array itself and the bit string shape named; the reference one slot past
-  # the frame, with and without the prefix; a nonzero B. Seeded failure: the
+  # the frame. Seeded failure: the
   # freeze accepting the array, a kind that names no array.
   def test_freeze
     m = model("freeze")
@@ -1201,9 +1224,7 @@ class TestIsa < Minitest::Test
       freeze_closure: [0, 0, :shape_not_accepted],
       freeze_array: [0, 0, :shape_not_accepted],
       freeze_bit_string: [0, 0, :shape_not_accepted],
-      freeze_past_frame: [0, 0, :slot_out_of_frame],
-      freeze_wide_past_frame: [1, 3, :slot_out_of_frame],
-      freeze_b_nonzero: [0, 0, :unused_field_nonzero]
+      freeze_past_frame: [0, 0, :slot_out_of_frame]
     }.each do |name, (fn, pc, reason)|
       assert_refused(sample(name), :freeze, [[fn, 1, pc, reason]], [fn, pc, reason])
     end
@@ -1228,12 +1249,11 @@ class TestIsa < Minitest::Test
                  %w[SEND SENDS RECV RECVR SELF WHEREIS].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
     {
       send_message_past_frame: [0, 0], send_nine_past_frame: [0, 0], send_address_past_frame: [0, 0],
-      service_past_frame: [0, 2], self_past_frame: [0, 7], whereis_past_frame: [0, 8],
-      receive_origin_past_frame: [1, 10], receive_region_origin_past_frame: [1, 12],
-      receive_nine_past_frame: [2, 15], receive_no_slot_past_frame: [2, 15]
+      service_past_frame: [0, 5], self_past_frame: [0, 16], whereis_past_frame: [0, 18],
+      receive_origin_past_frame: [1, 23], receive_region_origin_past_frame: [1, 27],
+      receive_nine_past_frame: [2, 33], receive_no_slot_past_frame: [2, 33]
     }.each { |name, (fn, pc)| assert_refused(sample(name), :messages, [[fn, 1, pc, :slot_out_of_frame]], [fn, pc, :slot_out_of_frame]) }
-    { send_no_slot_names_one: [0, 5, :unused_field_nonzero], receive_b_nonzero: [1, 10, :unused_field_nonzero],
-      send_descriptor_unknown: [0, 0, :descriptor_out_of_range], receive_descriptor_unknown: [1, 10, :descriptor_out_of_range]
+    { send_no_slot_names_one: [0, 11, :unused_field_nonzero], send_descriptor_unknown: [0, 0, :descriptor_out_of_range], receive_descriptor_unknown: [1, 23, :descriptor_out_of_range]
     }.each { |name, (fn, pc, rule)| assert_refused(sample(name), :messages, [[fn, 1, pc, rule]], [fn, pc, rule]) }
   end
 
@@ -1242,7 +1262,7 @@ class TestIsa < Minitest::Test
   def test_receive_takes_its_reservation
     short = sample(:receive_reservation_short).check!
     assert_equal [], refusals(short, :messages)
-    assert_equal [[3, 21, :allocation_exceeds_reservation]], verifier_breaches(short, :messages)
+    assert_equal [[3, 42, :allocation_exceeds_reservation]], verifier_breaches(short, :messages)
   end
 
   # What the rows share with other specifications: the longest message is
@@ -1272,13 +1292,13 @@ class TestIsa < Minitest::Test
     assert_equal({ message_out: 3, message_by: 4 }, m.rows(:destination).to_h { [_1.name, _1.beside] })
     {
       due_instant_past_frame: [0, 0, :slot_out_of_frame], due_duration_past_frame: [0, 0, :slot_out_of_frame],
-      receive_by_outcome_past_frame: [0, 1, :slot_out_of_frame], receive_by_nine_past_frame: [1, 4, :slot_out_of_frame],
-      receive_by_no_slot_past_frame: [1, 7, :slot_out_of_frame], receive_by_b_nonzero: [0, 1, :unused_field_nonzero],
-      receive_by_descriptor_unknown: [0, 1, :descriptor_out_of_range]
+      receive_by_outcome_past_frame: [0, 3, :slot_out_of_frame], receive_by_nine_past_frame: [1, 9, :slot_out_of_frame],
+      receive_by_no_slot_past_frame: [1, 13, :slot_out_of_frame],
+      receive_by_descriptor_unknown: [0, 3, :descriptor_out_of_range]
     }.each { |name, (fn, pc, rule)| assert_refused(sample(name), :deadlines, [[fn, 1, pc, rule]], [fn, pc, rule]) }
     short = sample(:receive_by_reservation_short).check!
     assert_equal [], refusals(short, :deadlines)
-    assert_equal [[2, 13, :allocation_exceeds_reservation]], verifier_breaches(short, :deadlines)
+    assert_equal [[2, 22, :allocation_exceeds_reservation]], verifier_breaches(short, :deadlines)
     narrow = patched("destination(name: :message_by, beside: k + 1)" => "destination(name: :message_by, beside: k)")
     %i[receive_by_outcome_past_frame receive_by_nine_past_frame].each do |name|
       assert_equal [], refusals(IsaSamples.sample(name, rules: narrow).first.check!, :deadlines), name
@@ -1294,9 +1314,9 @@ class TestIsa < Minitest::Test
                  %w[TIMER CANCEL].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
     assert_equal({ peer: 0, timer: 1 }, m.rows(:origin_kind).to_h { [_1.name, _1.number] })
     {
-      timer_request_past_frame: [1, 4, :slot_out_of_frame], timer_message_past_frame: [0, 0, :slot_out_of_frame],
-      timer_no_slot_names_one: [1, 4, :unused_field_nonzero], timer_descriptor_unknown: [0, 0, :descriptor_out_of_range],
-      cancel_past_frame: [0, 2, :slot_out_of_frame], cancel_b_nonzero: [0, 2, :unused_field_nonzero]
+      timer_request_past_frame: [1, 9, :slot_out_of_frame], timer_message_past_frame: [0, 0, :slot_out_of_frame],
+      timer_no_slot_names_one: [1, 9, :unused_field_nonzero], timer_descriptor_unknown: [0, 0, :descriptor_out_of_range],
+      cancel_past_frame: [0, 5, :slot_out_of_frame]
     }.each { |name, (fn, pc, rule)| assert_refused(sample(name), :timers, [[fn, 1, pc, rule]], [fn, pc, rule]) }
   end
 
@@ -1315,18 +1335,19 @@ class TestIsa < Minitest::Test
     assert_equal [], refusals(m, :devices)
     assert_equal [], verifier_breaches(m, :devices)
     assert_equal :passes, m.fetch(:balance_effect, mnemonic: "DEVICE").effect
-    assert_equal [[0, 0, 4], [0, 3, 8], [0, 6, 3], [0, 9, 5], [1, 13, 4]],
+    assert_equal [[0, 0, 4], [0, 6, 8], [0, 12, 3], [0, 18, 5], [1, 26, 4]],
                  m.rows(:device_price, prog: :devices).map { [_1.fn, _1.pc, _1.fuel] }.sort
     {
-      device_argument_past_frame: [0, 0, :slot_out_of_frame], device_arguments_past_frame: [0, 3, :slot_out_of_frame],
-      device_results_past_frame: [0, 6, :slot_out_of_frame], device_word_past_frame: [0, 3, :slot_out_of_frame],
-      device_no_slot_names_one: [0, 9, :unused_field_nonzero], device_need_unknown: [0, 3, :need_out_of_range],
-      device_operation_unknown: [0, 3, :operation_out_of_range],
-      device_operation_of_another_kind: [0, 3, :operation_out_of_range]
+      device_argument_past_frame: [0, 0, :slot_out_of_frame], device_arguments_past_frame: [0, 6, :slot_out_of_frame],
+      device_results_past_frame: [0, 12, :slot_out_of_frame], device_word_past_frame: [0, 6, :slot_out_of_frame],
+      device_no_slot_names_one: [0, 18, :unused_field_nonzero], device_need_unknown: [0, 6, :need_out_of_range],
+      device_need_unknown_by_high_byte: [0, 6, :need_out_of_range],
+      device_operation_unknown: [0, 6, :operation_out_of_range],
+      device_operation_of_another_kind: [0, 6, :operation_out_of_range]
     }.each { |name, (fn, pc, rule)| assert_refused(sample(name), :devices, [[fn, 1, pc, rule]], [fn, pc, rule]) }
-    assert_refused(sample(:device_cut), :devices, [[0, 1, 9, :truncated_instruction], [0, 2, 9, :runs_off_end]],
-                   [0, 9, :truncated_instruction])
-    assert_refused(sample(:device_last), :devices, [[0, 2, 9, :runs_off_end]], [0, 9, :runs_off_end])
+    assert_refused(sample(:device_cut), :devices, [[0, 1, 18, :truncated_instruction], [0, 2, 18, :runs_off_end]],
+                   [0, 18, :truncated_instruction])
+    assert_refused(sample(:device_last), :devices, [[0, 2, 18, :runs_off_end]], [0, 18, :runs_off_end])
     narrow = patched("device_span(prog: p, fn: f, pc: pc, slots: max(n, r))" => "device_span(prog: p, fn: f, pc: pc, slots: min(n, r))")
     model = IsaSamples.sample(:device_results_past_frame, rules: narrow).first.check!
     refute_includes refusals(model, :devices).flatten, :slot_out_of_frame
@@ -1372,10 +1393,8 @@ class TestIsa < Minitest::Test
   end
 
   # The closure calls: CALLC names the record slot and the closure above
-  # it, TAILCALLC moves 1 to 13 words, the closure first, with and without
-  # the prefix; neither has a trailing unit, both fault, and each ends the
-  # reservation. Refused: a closure slot past the frame, with and without
-  # the prefix; a nonzero B; a CALLC that ends its function; a TAILCALLC
+  # it, TAILCALLC moves 1 to 13 words, the closure first; neither has a trailing unit, both fault, and each ends the
+  # reservation. Refused: a closure slot past the frame; a CALLC that ends its function; a TAILCALLC
   # count of 0, of 14, a span past the frame, and a count of 0 with A
   # nonzero, which unused_field_nonzero reports first.
   # Seeded failure: TAILCALLC's range from 0 admits a closure call that
@@ -1392,18 +1411,16 @@ class TestIsa < Minitest::Test
     assert_equal %i[ends ends], %w[CALLC TAILCALLC].map { m.fetch(:balance_effect, mnemonic: _1).effect }
     {
       closure_calls_call_past_frame: [0, 1, 0, :slot_out_of_frame],
-      closure_calls_call_b_nonzero: [0, 1, 0, :unused_field_nonzero],
       closure_calls_call_last: [0, 2, 0, :runs_off_end],
-      closure_calls_tail_count_0: [1, 1, 2, :immediate_out_of_range],
-      closure_calls_tail_count_14: [1, 1, 2, :immediate_out_of_range],
-      closure_calls_tail_past_frame: [1, 1, 2, :slot_out_of_frame],
-      closure_calls_wide_call_past_frame: [2, 1, 3, :slot_out_of_frame]
+      closure_calls_tail_count_0: [1, 1, 4, :immediate_out_of_range],
+      closure_calls_tail_count_14: [1, 1, 4, :immediate_out_of_range],
+      closure_calls_tail_past_frame: [1, 1, 4, :slot_out_of_frame]
     }.each do |name, (fn, pass, pc, reason)|
       assert_refused(sample(name), :closure_calls, [[fn, pass, pc, reason]], [fn, pc, reason])
     end
     assert_refused(sample(:closure_calls_tail_count_0_a), :closure_calls,
-                   [[1, 1, 2, :unused_field_nonzero], [1, 1, 2, :immediate_out_of_range]],
-                   [1, 2, :unused_field_nonzero])
+                   [[1, 1, 4, :unused_field_nonzero], [1, 1, 4, :immediate_out_of_range]],
+                   [1, 4, :unused_field_nonzero])
     row = 'mnemonic: "TAILCALLC", trailing: :none, a: :moved, b: :immediate, low: 1'
     seeded = IsaSamples.sample(:closure_calls_tail_count_0, rules: patched(row => row.sub("low: 1", "low: 0"))).first
     assert_equal [], refusals(seeded.check!, :closure_calls)
@@ -1477,7 +1494,7 @@ class TestIsa < Minitest::Test
   # no fault, so its step has no outcome. FAULT with no fault of its own:
   # no outcome either.
   def test_fault_variants
-    row = 'mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate, low: 1, high: 11,'
+    row = 'mnemonic: "FAULT", trailing: :none, a: :immediate, b: :none, low: 1, high: 11,'
     rules = patched(row => row.sub("high: 11", "high: 12"))
     assert_equal [%i[violation fault_range_not_the_faults]], kinds(db("faults", rules:))
     rules = patched(row => row.sub("low: 1", "low: 0"))
@@ -1506,7 +1523,7 @@ class TestIsa < Minitest::Test
     assert_equal %i[entry_arguments_exceed_frame entry_frame_exceeds_stack], class_breaches(m, :frame_first)
     assert_equal %i[entry_function_missing], class_breaches(m, :entry_first)
     assert_equal %i[two_arguments], m.rows(:started).map(&:proc)
-    assert_equal [[0, 1, :ready], [5, 1, :returned]], points(m, :two_arguments)
+    assert_equal [[0, 3, :ready], [5, 3, :returned]], points(m, :two_arguments)
     assert_equal [7, 9], slots(m, :two_arguments, 0)
     assert_equal [7, 9], stack_at(m, :two_arguments, 5)
     assert_equal 2, m.fetch(:returned_count, proc: :two_arguments).count
@@ -1650,11 +1667,11 @@ class TestIsa < Minitest::Test
   # The top of every immediate's range is admitted (the cases above), and one
   # step above it, or SEXT and ZEXT from 0 bits, is refused by
   # immediate_out_of_range alone. A PC counts from the start of the code
-  # section, and function 0 of widths is 45 units.
+  # section, and function 0 of widths is 93 bytes.
   def test_immediates_of_the_integers
-    { shifts_shl_32: [:shifts, 0, 7], shifts_sar_32: [:shifts, 0, 13], widths_sext_32: [:widths, 0, 10],
-      widths_zext_32: [:widths, 0, 33], widths_fits_32: [:widths, 1, 45 + 17], widths_fitu_32: [:widths, 1, 45 + 29],
-      widths_sext_0: [:widths, 0, 2], widths_zext_0: [:widths, 0, 28] }.each do |name, (prog, fn, pc)|
+    { shifts_shl_32: [:shifts, 0, 17], shifts_sar_32: [:shifts, 0, 29], widths_sext_32: [:widths, 0, 22],
+      widths_zext_32: [:widths, 0, 69], widths_fits_32: [:widths, 1, 93 + 39], widths_fitu_32: [:widths, 1, 93 + 61],
+      widths_sext_0: [:widths, 0, 4], widths_zext_0: [:widths, 0, 58] }.each do |name, (prog, fn, pc)|
       assert_refused(sample(name), prog, [[fn, 1, pc, :immediate_out_of_range]], [fn, pc, :immediate_out_of_range])
     end
   end
@@ -1770,10 +1787,10 @@ class TestIsa < Minitest::Test
   def test_float_frame
     m = model("float_frame")
     assert_equal 0, m.fetch(:halt_value, proc: :float_frame).value
-    { float_frame_add_255: 0, float_frame_b_255: 0, float_frame_compare_255: 2,
-      float_frame_sqrt_255: 4, float_frame_widen_255: 8, float_frame_narrow_255: 10,
-      float_frame_to_pair_255: 12, float_frame_from_pair_255: 14, float_frame_integral_255: 16,
-      float_frame_integral_b_255: 16 }.each do |name, pc|
+    { float_frame_add_255: 0, float_frame_b_255: 0, float_frame_compare_255: 3,
+      float_frame_sqrt_255: 6, float_frame_widen_255: 12, float_frame_narrow_255: 15,
+      float_frame_to_pair_255: 18, float_frame_from_pair_255: 21, float_frame_integral_255: 24,
+      float_frame_integral_b_255: 24 }.each do |name, pc|
       assert_refused(sample(name), :float_frame, [[0, 1, pc, :slot_out_of_frame]], [0, pc, :slot_out_of_frame])
     end
   end
@@ -1810,7 +1827,7 @@ class TestIsa < Minitest::Test
     m = model("compare_branch")
     { ends_jeq: [2, 1], ends_jlt: [2, 2], ends_jeqi: [2, 1], ends_jlti: [2, 2] }.each do |proc, (count, limit)|
       spent, pc, status = ending(m, proc)
-      assert_equal [11, 10, :halted], [spent, pc - points(m, proc)[0][1], status], proc
+      assert_equal [11, 23, :halted], [spent, pc - points(m, proc)[0][1], status], proc
       assert_equal [count, limit, 0, 0, 0], last_slots(m, proc), proc
     end
     %i[self_jeq self_jlt self_jeqi self_jlti].each do |proc|
@@ -1822,7 +1839,7 @@ class TestIsa < Minitest::Test
     end
   end
 
-  # The prefix on A alone, on B alone and on both, and the largest constant in
+  # Slots 254 and 255 in A alone, in B alone and in both, and the largest constant in
   # a frame of one slot, which a slot of that number would lie outside.
   def test_branch_operands
     m = model("compare_branch")
@@ -1852,7 +1869,7 @@ class TestIsa < Minitest::Test
     end
   end
 
-  # Each operand past its bound, each delta to a unit that starts no
+  # Each operand past its bound, each delta to a byte that starts no
   # instruction and each function that ends too early is refused by the rule
   # of any instruction and by no other, except that code cut inside an
   # instruction that falls through also runs off its end, which ranks later;
@@ -1862,14 +1879,14 @@ class TestIsa < Minitest::Test
     %i[admit_jeq admit_jlt admit_jeqi admit_jlti].each { assert_equal [], refusals(m, _1) }
     forms = { cut_in_branch: %i[truncated_instruction runs_off_end], branch_last: [:runs_off_end],
               a_past_frame: [:slot_out_of_frame], b_past_frame: [:slot_out_of_frame],
-              after_prefix: [:branch_target_not_start], into_instruction: [:branch_target_not_start] }
+              into_operands: [:branch_target_not_start], into_unit: [:branch_target_not_start] }
     IsaSamples::BRANCH_SAMPLES.each_key do |name|
       _, row, form = *name.to_s.match(/\A([a-z]+)_(.*)\z/)
       assert_breaches(name, :"admit_#{row}", 0, forms.fetch(form.to_sym))
     end
-    { addoi_a_past_frame: [5, :slot_out_of_frame], addoi_b_past_frame: [5, :slot_out_of_frame],
-      addoi_cut: [5, :truncated_instruction, :runs_off_end], addoi_last: [5, :runs_off_end],
-      jlti_zero_prefix: [2, :redundant_prefix], compare_branch_undefined: [7, :undefined_opcode] }.each do |name, (pc, *reasons)|
+    { addoi_a_past_frame: [10, :slot_out_of_frame], addoi_b_past_frame: [10, :slot_out_of_frame],
+      addoi_cut: [10, :truncated_instruction, :runs_off_end], addoi_last: [10, :runs_off_end],
+      compare_branch_undefined: [15, :undefined_opcode] }.each do |name, (pc, *reasons)|
       assert_breaches(name, :admit_jeq, pc, reasons)
     end
   end
@@ -1888,7 +1905,7 @@ class TestIsa < Minitest::Test
     m = rules.database(files: [File.join(IsaSamples::DIR, "cases", "add_constant.dl")]).check!
     refute_equal IntegerVectors.sum_slots, last_slots(m, :add_constant)
     rules = without_rule("branch_taken(proc: x, spent: sp, taken: 0) if\n  jump_test(proc: x, spent: sp, jumps_if: :equals")
-    assert_includes findings(rules.database(text: one(:p, 0, %w[0xB201 0x0000 0x0700]))),
+    assert_includes findings(rules.database(text: one(:p, 0, ["B2 00 01 05 00", "07 00"]))),
                     [:missing, :branch_taken, { proc: :x, spent: 0 }]
   end
 
@@ -1991,13 +2008,13 @@ class TestIsa < Minitest::Test
     m = model("pair_frame")
     assert_equal [1, 0, 0, 2], last_slots(m, :pair_frame)[252, 4]
     assert_equal 2, m.fetch(:halt_value, proc: :pair_frame).value
-    { pair_frame_add_255: 9, pair_frame_compare_255: 11, pair_frame_b_255: 11, pair_frame_fit_255: 13 }.each do |name, pc|
+    { pair_frame_add_255: 12, pair_frame_compare_255: 15, pair_frame_b_255: 15, pair_frame_fit_255: 18 }.each do |name, pc|
       assert_refused(sample(name), :pair_frame, [[0, 1, pc, :slot_out_of_frame]], [0, pc, :slot_out_of_frame])
     end
     start = ->(fn) { model("pairs").fetch(:span, prog: :pairs, fn: fn).lo }
-    { pairs_b_in_last_slot: [8, 10, :slot_out_of_frame], pairs_fit_in_last_slot: [28, 2, :slot_out_of_frame],
-      pairs_shl64_64: [2, 21, :immediate_out_of_range],
-      pairs_fitu64_64: [6, 40, :immediate_out_of_range] }.each do |name, (fn, at, reason)|
+    { pairs_b_in_last_slot: [8, 20, :slot_out_of_frame], pairs_fit_in_last_slot: [28, 4, :slot_out_of_frame],
+      pairs_shl64_64: [2, 53, :immediate_out_of_range],
+      pairs_fitu64_64: [6, 77, :immediate_out_of_range] }.each do |name, (fn, at, reason)|
       pc = start.(fn) + at
       assert_refused(sample(name), :pairs, [[fn, 1, pc, reason]], [fn, pc, reason])
     end
@@ -2021,76 +2038,34 @@ class TestIsa < Minitest::Test
     assert_equal [:halted, [1, 0]], [ending(m, :mulo64_max)[2], last_slots(m, :mulo64_max)[0, 2]]
   end
 
-  # The prefixed ADD names slot 36 and the frame ends at 35.
-  def test_wide_slot_out_of_frame
-    assert_refused(sample(:wide_last_slot_35), :wide, [[0, 1, 5, :slot_out_of_frame]], [0, 5, :slot_out_of_frame])
-  end
-
-  # JNZ at 2 ends at 4; delta +2 lands on 6, the word after the prefix.
-  def test_branch_to_the_word_after_a_prefix
-    assert_refused(sample(:wide_after_prefix), :wide,
-                   [[0, 2, 2, :branch_target_not_start]], [0, 2, :branch_target_not_start])
-  end
-
-  # JNZ at 2 ends at 4; delta +4 lands on 8, the end of the function and of
-  # the code section.
-  def test_branch_to_the_end_of_the_code
-    assert_refused(sample(:wide_past_code), :wide,
-                   [[0, 2, 2, :branch_target_not_start]], [0, 2, :branch_target_not_start])
-  end
-
-  # A second prefix in place of the prefixed ADD: the byte FF is no opcode,
-  # reported at the PC of the first prefix.
-  def test_prefix_after_prefix
-    assert_refused(sample(:wide_prefix_prefix), :wide, [[0, 1, 5, :undefined_opcode]], [0, 5, :undefined_opcode])
-  end
-
-  def test_redundant_prefix
-    assert_refused(sample(:wide_zero_prefix), :wide, [[0, 1, 5, :redundant_prefix]], [0, 5, :redundant_prefix])
-  end
-
-  # The code ends at the prefix.
-  def test_code_ends_after_a_prefix
-    assert_refused(sample(:wide_cut_at_prefix), :wide,
-                   [[0, 1, 5, :truncated_instruction]], [0, 5, :truncated_instruction])
-  end
-
-  def test_wide_in_app
-    assert_refused(sample(:wide_app), :wide, [[0, 1, 7, :test_only_in_app]], [0, 7, :test_only_in_app])
-  end
-
   # Starts are one sequential pass, not cut at terminators: a forward jump
   # after JMP is admitted, and an unreachable HALT after it is decoded, so in
   # an app it is refused.
   def test_unreachable_halt_after_jmp_decoded
     assert_equal [], refusals(sample(:jmps_app).check!, :jmps)
     assert_refused(sample(:jmps_app_halt), :jmps,
-                   [[0, 1, 4, :test_only_in_app]], [0, 4, :test_only_in_app])
+                   [[0, 1, 6, :test_only_in_app]], [0, 6, :test_only_in_app])
   end
 
-  # Function 1's JMP lands on PC 2, a start of function 0 only.
+  # Function 1's JMP lands on PC 4, a start of function 0 only.
   def test_branch_into_another_function
     assert_refused(sample(:two_into_function_0), :two,
-                   [[1, 2, 4, :branch_target_not_start]], [1, 4, :branch_target_not_start])
+                   [[1, 2, 9, :branch_target_not_start]], [1, 9, :branch_target_not_start])
   end
 
   # The second pass of function 0 comes before the first pass
   # of function 1. With function 0 ending in HALT, function 1 is first.
   def test_refusal_order_over_functions
     assert_refused(db("refusals"), :g3, [[0, 2, 0, :runs_off_end], [1, 1, 1, :undefined_opcode]], [0, 0, :runs_off_end])
-    assert_refused(sample(:g3_halt), :g3, [[1, 1, 2, :undefined_opcode]], [1, 2, :undefined_opcode])
+    assert_refused(sample(:g3_halt), :g3, [[1, 1, 3, :undefined_opcode]], [1, 3, :undefined_opcode])
   end
 
   # Two rules broken at one instruction: the lower rank is the refusal.
   def test_refusal_order_at_one_pc
-    assert_refused(sample(:add_halt_r5_b1), :add_halt,
-                   [[0, 1, 1, :unused_field_nonzero], [0, 1, 1, :slot_out_of_frame]], [0, 1, :unused_field_nonzero])
-    assert_refused(sample(:add_halt_b1_app), :add_halt,
-                   [[0, 1, 1, :unused_field_nonzero], [0, 1, 1, :test_only_in_app]], [0, 1, :unused_field_nonzero])
     assert_refused(sample(:halt_r16_15_app), :halt_r16_15,
                    [[0, 1, 0, :slot_out_of_frame], [0, 1, 0, :test_only_in_app]], [0, 0, :slot_out_of_frame])
-    assert_refused(sample(:golden_cut_9_into_li), :golden,
-                   [[0, 2, 8, :branch_target_not_start], [0, 2, 8, :runs_off_end]], [0, 8, :branch_target_not_start])
+    assert_refused(sample(:golden_cut_22_into_li), :golden,
+                   [[0, 2, 18, :branch_target_not_start], [0, 2, 18, :runs_off_end]], [0, 18, :branch_target_not_start])
   end
 
   # Inputs that break several rules: every rule broken at every
@@ -2098,12 +2073,12 @@ class TestIsa < Minitest::Test
   OVERLAPS = {
     add_halt: [[], nil],
     add_alone: [[[0, 2, 0, :runs_off_end]], :runs_off_end],
-    zero_prefix: [[[0, 1, 0, :redundant_prefix]], :redundant_prefix],
-    zero_prefix_off_end: [[[0, 1, 0, :redundant_prefix], [0, 2, 0, :runs_off_end]], :redundant_prefix],
-    prefix_prefix: [[[0, 1, 0, :undefined_opcode], [0, 1, 0, :redundant_prefix]], :undefined_opcode],
-    zero_prefix_truncated: [[[0, 1, 0, :truncated_instruction], [0, 1, 0, :redundant_prefix],
-                             [0, 2, 0, :runs_off_end]], :truncated_instruction],
-    prefix_alone: [[[0, 1, 0, :truncated_instruction]], :truncated_instruction],
+    undefined: [[[0, 1, 0, :undefined_opcode]], :undefined_opcode],
+    cut_before_operand: [[[0, 1, 0, :truncated_instruction]], :truncated_instruction],
+    cut_in_unit: [[[0, 1, 0, :truncated_instruction], [0, 2, 0, :runs_off_end]], :truncated_instruction],
+    cut_before_third_byte: [[[0, 1, 0, :truncated_instruction], [0, 2, 0, :runs_off_end]], :truncated_instruction],
+    jmp_far_ahead: [[[0, 2, 0, :branch_target_not_start]], :branch_target_not_start],
+    jmp_far_back: [[[0, 2, 0, :branch_target_not_start]], :branch_target_not_start],
     jmp_to_end: [[[0, 2, 0, :branch_target_not_start]], :branch_target_not_start],
     halt_r16_15: [[[0, 1, 0, :slot_out_of_frame]], :slot_out_of_frame],
     halt_r16: [[], nil],
@@ -2126,41 +2101,54 @@ class TestIsa < Minitest::Test
     assert_equal 0, m.fetch(:halt_value, proc: :halt_r16).value
   end
 
+  # Seeded failures of the decoder. An end judged a byte late: the LDF without
+  # its word index is not found cut. A trailing unit read with its high byte
+  # first: LI r0,3 loads 0x300. B read from A's place: the ADD adds r1 to
+  # itself.
+  def test_decoder_variants
+    late = patched("span(prog: p, fn: f, hi: hi), pc + n > hi." => "span(prog: p, fn: f, hi: hi), pc + n > hi + 1.")
+    assert_equal [[0, 2, 0, :runs_off_end]], refusals(db("refusals", rules: late).check!, :cut_before_third_byte)
+    swapped = patched("value: low + shl(high, 8)) if" => "value: high + shl(low, 8)) if")
+    assert_equal 0x300, db("golden", rules: swapped).check!.fetch(:instr, prog: :golden, pc: 0).imm
+    place = patched("operand_field(name: :b, at: i)" => "operand_field(name: :b, at: j), i = j - 1")
+    assert_equal [1, 1], db("golden", rules: place).check!.fetch(:instr, prog: :golden, pc: 12).to_h.values_at(:a, :b)
+  end
+
   # A process of a refused program has no run, and no finding.
   def test_refused_program_has_no_run
-    m = assert_refused(sample(:wide_zero_prefix), :wide, [[0, 1, 5, :redundant_prefix]], [0, 5, :redundant_prefix])
+    m = assert_refused(sample(:golden_app), :golden, [[0, 1, 22, :test_only_in_app]], [0, 22, :test_only_in_app])
     assert_equal [], m.rows(:started).to_a
-    assert_equal [], m.rows(:point, proc: :wide).to_a
-    assert_equal [], m.rows(:call, proc: :wide).to_a
+    assert_equal [], m.rows(:point, proc: :golden).to_a
+    assert_equal [], m.rows(:call, proc: :golden).to_a
   end
 
   # ---- the run ----------------------------------------------------------------
 
   GOLDEN_TRACE = [
     # n, pc, mnemonic, r0, r1, r2, fuel spent before the step
-    [0, 0, "LI", 0, 0, 0, 0], [1, 2, "LI", 3, 0, 0, 1], [2, 4, "LI", 3, 0, 0, 2],
-    [3, 6, "ADD", 3, 0, 1, 3], [4, 7, "SUB", 3, 3, 1, 4], [5, 8, "JNZ", 2, 3, 1, 5],
-    [6, 6, "ADD", 2, 3, 1, 6], [7, 7, "SUB", 2, 5, 1, 7], [8, 8, "JNZ", 1, 5, 1, 8],
-    [9, 6, "ADD", 1, 5, 1, 9], [10, 7, "SUB", 1, 6, 1, 10], [11, 8, "JNZ", 0, 6, 1, 11],
-    [12, 10, "HALT", 0, 6, 1, 12]
+    [0, 0, "LI", 0, 0, 0, 0], [1, 4, "LI", 3, 0, 0, 1], [2, 8, "LI", 3, 0, 0, 2],
+    [3, 12, "ADD", 3, 0, 1, 3], [4, 15, "SUB", 3, 3, 1, 4], [5, 18, "JNZ", 2, 3, 1, 5],
+    [6, 12, "ADD", 2, 3, 1, 6], [7, 15, "SUB", 2, 5, 1, 7], [8, 18, "JNZ", 1, 5, 1, 8],
+    [9, 12, "ADD", 1, 5, 1, 9], [10, 15, "SUB", 1, 6, 1, 10], [11, 18, "JNZ", 0, 6, 1, 11],
+    [12, 22, "HALT", 0, 6, 1, 12]
   ].freeze
 
   def test_golden_trace
     m = model("golden")
     rows = m.rows(:trace, proc: :golden).sort_by(&:n).map { [_1.n, _1.pc, _1.mnemonic, *slots(m, :golden, _1.fuel), _1.fuel] }
     assert_equal GOLDEN_TRACE, rows
-    assert_equal [13, 10, :halted], ending(m, :golden)
+    assert_equal [13, 22, :halted], ending(m, :golden)
     assert_equal [0, 6, 1], slots(m, :golden, 13)
     assert_equal 6, m.fetch(:halt_value, proc: :golden).value
   end
 
-  # Quanta of four stop with the next PC at 7, 8 and 10, each out of fuel with
+  # Quanta of four stop with the next PC at 15, 18 and 22, each out of fuel with
   # one needed, and a last quantum of one completes it.
   def test_golden_quanta_of_four
     m = model("golden")
     assert_equal [[:out_of_fuel, 0, 1, 4], [:out_of_fuel, 0, 1, 8], [:out_of_fuel, 0, 1, 12], [:halted, 0, 0, 13]],
                  calls(m, :golden, "four_then_one")
-    assert_equal [7, 8, 10], [4, 8, 12].map { m.fetch(:point, proc: :golden, spent: _1).pc }
+    assert_equal [15, 18, 22], [4, 8, 12].map { m.fetch(:point, proc: :golden, spent: _1).pc }
   end
 
   # Every quantum size from 1 to 16 halts with 6 after 13, and every call
@@ -2181,7 +2169,7 @@ class TestIsa < Minitest::Test
     state = ->(spent) { slots(m, :alu, spent) }
     assert_equal [[12, 10, 0], [12, 10, 12], [12, 10, 8], [14, 10, 8], [14, 10, 0], [14, 1, 0], [7, 1, 0], [7, 1, 0]],
                  (2..9).map { state.(_1) }
-    assert_equal [11, 12, :halted], ending(m, :alu)
+    assert_equal [11, 28, :halted], ending(m, :alu)
     assert_equal 7, m.fetch(:halt_value, proc: :alu).value
   end
 
@@ -2192,7 +2180,7 @@ class TestIsa < Minitest::Test
     assert_equal [[:out_of_fuel, 0, 2, 2], [:out_of_fuel, 0, 1, 4], [:halted, 1, 0, 5]], calls(m, :enter_first, "twos")
     assert_equal [[:out_of_fuel, 0, 2, 0], [:out_of_fuel, 0, 2, 2], [:out_of_fuel, 0, 1, 4], [:halted, 0, 0, 5]],
                  calls(m, :enter_first, "zero_twos_one")
-    assert_equal [[0, 0, :ready], [2, 1, :ready], [4, 2, :ready], [5, 2, :halted]], points(m, :enter_first)
+    assert_equal [[0, 0, :ready], [2, 2, :ready], [4, 3, :ready], [5, 3, :halted]], points(m, :enter_first)
     assert_equal 0, m.fetch(:halt_value, proc: :enter_first).value
   end
 
@@ -2207,14 +2195,14 @@ class TestIsa < Minitest::Test
     assert_equal [[:yielded, 14, 0, 2], [:out_of_fuel, 0, 1, 2]], calls(m, :yield, "sixteen_zero")
     assert_equal [[:yielded, 14, 0, 2], [:halted, 15, 0, 3]], calls(m, :yield, "sixteens")
     assert_equal [[:yielded, 94, 0, 2]], calls(m, :yield, "whole")
-    assert_equal [[0, 0, :ready], [1, 2, :ready], [2, 3, :ready], [3, 3, :halted]], points(m, :yield)
+    assert_equal [[0, 0, :ready], [1, 4, :ready], [2, 5, :ready], [3, 5, :halted]], points(m, :yield)
   end
 
   # Each reversal gives its low n bytes in reverse order and zeros above
   # them: REV by 2, 3 and 4 of ABCD1234, REV64 by 8 and 5 of 9ABC5678ABCD1234.
   def test_reversal
     m = model("reversal")
-    assert_equal [15, 18, :halted], ending(m, :reversal)
+    assert_equal [15, 46, :halted], ending(m, :reversal)
     assert_equal [0x3412, 0x3412CD, 0x3412CDAB, 0x7856BC9A, 0x3412CDAB, 0x12CDAB78, 0x34],
                  (0..6).map { m.fetch(:slot, proc: :reversal, spent: 14, slot: _1).value }
   end
@@ -2246,19 +2234,19 @@ class TestIsa < Minitest::Test
     assert_equal [[1, 262_144], [2, 70_000], [3, 16]], marks.(10)
     assert_equal [[1, 262_144]], marks.(14)
     assert_equal [], marks.(16)
-    assert_equal [17, 14, :halted], ending(m, :regions)
+    assert_equal [17, 25, :halted], ending(m, :regions)
     assert_equal 128, m.fetch(:halt_value, proc: :regions).value
   end
 
   # The seventeenth ENTER finds every mark in use; with sixteen it halts.
   def test_region_marks_full
     m = model("region_marks_full")
-    assert_equal [34, 16, :faulted], ending(m, :full)
+    assert_equal [34, 32, :faulted], ending(m, :full)
     assert_equal :region_limit, m.fetch(:fault_name, proc: :full).fault
     assert_equal [[16, 0]], [32, 34].flat_map { |sp| m.rows(:region, proc: :full, spent: sp).map { [_1.depth, _1.ceiling] } }.uniq
     assert_equal [16, 16], [32, 34].map { m.rows(:mark, proc: :full, spent: _1).count }
-    sixteen = recode(cut(db("region_marks_full"), :full, 17), :full, 16, 0x0700).check!
-    assert_equal [33, 16, :halted], ending(sixteen, :full)
+    sixteen = recode(cut(db("region_marks_full"), :full, 34), :full, 32, "07 00").check!
+    assert_equal [33, 32, :halted], ending(sixteen, :full)
     assert_equal 0, sixteen.fetch(:halt_value, proc: :full).value
   end
 
@@ -2274,23 +2262,23 @@ class TestIsa < Minitest::Test
   def test_window_owner_names_a_constant
     m = model("window")
     assert_equal [[0, 5], [5, 3]], m.rows(:string_words).map { [_1.at, _1.words] }.sort
-    assert_equal [11, 13, :halted], ending(m, :window)
+    assert_equal [11, 30, :halted], ending(m, :window)
     assert_equal 0x55, m.fetch(:halt_value, proc: :window).value
     assert_equal [0x56677889, 0x12233445], [4, 5].map { m.fetch(:slot, proc: :window, spent: 11, slot: _1).value }
-    assert_equal [9, 24, :faulted], ending(m, :window_other)
+    assert_equal [9, 54, :faulted], ending(m, :window_other)
     assert_equal [0x01, 0x04], [0, 3].map { m.fetch(:slot, proc: :window_other, spent: 9, slot: _1).value }
     assert_equal [0, 0], [4, 5].map { m.fetch(:slot, proc: :window_other, spent: 9, slot: _1).value }
-    assert_equal [5, 34, :faulted], ending(m, :window_none)
+    assert_equal [5, 76, :faulted], ending(m, :window_none)
     %i[window_other window_none].each { assert_equal :bounds, m.fetch(:fault_name, proc: _1).fault }
   end
 
   # Edits of window, each asserting its end: the halt value is slot 0 plus
   # slot 3, or the step that faults with Bounds and its spent fuel.
   def test_window_edits
-    edit = ->(*pairs) { pairs.each_slice(2).reduce(db("window")) { |d, (at, v)| recode(d, :window, at, v) }.check! }
+    edit = ->(*pairs) { pairs.each_slice(2).reduce(db("window")) { |d, (at, bytes)| recode(d, :window, at, bytes) }.check! }
     halts = lambda do |value, *pairs|
       e = edit.(*pairs)
-      assert_equal [[11, 13, :halted], value], [ending(e, :window), e.fetch(:halt_value, proc: :window).value], pairs.inspect
+      assert_equal [[11, 30, :halted], value], [ending(e, :window), e.fetch(:halt_value, proc: :window).value], pairs.inspect
       e
     end
     faults = lambda do |spent, pc, *pairs|
@@ -2298,48 +2286,47 @@ class TestIsa < Minitest::Test
       assert_equal [[spent, pc, :faulted], :bounds], [ending(e, :window), e.fetch(:fault_name, proc: :window).fault], pairs.inspect
       e
     end
-    halts.(0x45, 7, 0x00C0)                # one bit, bit 3 of 11
-    halts.(0x11223388, 7, 0x001F)          # 32 bits from bit 0
-    halts.(0xAA, 5, 1)                     # offset 1: 22 and 88
-    whole = halts.(0x55, 11, 0x023F)       # 64 bits from bit 8: ends at the last bit
+    halts.(0x45, 12, "40 00 01 C0 00")               # one bit, bit 3 of 11
+    halts.(0x11223388, 12, "40 00 01 1F 00")         # 32 bits from bit 0
+    halts.(0xAA, 8, "01 02 01 00")                   # offset 1: 22 and 88
+    whole = halts.(0x55, 22, "40 04 01 3F 02")       # 64 bits from bit 8: ends at the last bit
     assert_equal [0x66778899, 0x22334455], [4, 5].map { whole.fetch(:slot, proc: :window, spent: 11, slot: _1).value }
-    over = faults.(9, 10, 11, 0x027F)      # 64 bits from bit 9: one bit past the end
+    over = faults.(9, 22, 22, "40 04 01 7F 02")      # 64 bits from bit 9: one bit past the end
     assert_equal [0, 0], [4, 5].map { over.fetch(:slot, proc: :window, spent: 9, slot: _1).value }
-    faults.(5, 6, 1, 8)                    # word 2, a payload word, names nothing
-    faults.(5, 6, 3, 0x0000)               # the null owner word
-    faults.(5, 6, 3, 0x0000, 1, 4)         # the word 4, outside the image, names nothing
-    faults.(5, 6, 4, 0xC620, 5, 0xFFFF)    # offset FFFF0000, negative as an int
-    halts.(0x12233456, 10, 0x4021)         # LDW r2,r1,64,4: A is B + 1
+    faults.(5, 12, 0, "01 01 08 00")                 # word 2, a payload word, names nothing
+    faults.(5, 12, 4, "C6 01 00 00")                 # the null owner word
+    faults.(5, 12, 4, "C6 01 00 00", 0, "01 01 04 00")  # the word 4, outside the image, names nothing
+    faults.(5, 12, 8, "C6 02 FF FF")                 # offset FFFF0000, negative as an int
+    halts.(0x12233456, 22, "40 02 01 3F 01")         # LDW r2,r1,64,4: A is B + 1
   end
 
   def test_wide_frame_run
     m = model("wide_frame")
-    assert_equal [5, 11, :halted], ending(m, :wide_frame)
+    assert_equal [5, 15, :halted], ending(m, :wide_frame)
     assert_equal 5, m.fetch(:halt_value, proc: :wide_frame).value
     assert_equal 256, m.rows(:slot, proc: :wide_frame, spent: 5).count
     assert_equal [5, 5, 5], [16, 200, 255].map { m.fetch(:slot, proc: :wide_frame, spent: 5, slot: _1).value }
-    assert_equal [4, 7, :halted], ending(model("wide_ok"), :wide)
   end
 
   # One process from each function. The one from function 1 never ends.
   def test_two_processes
     m = model("two")
-    assert_equal [2, 2, :halted], ending(m, :two)
+    assert_equal [2, 4, :halted], ending(m, :two)
     assert_equal 9, m.fetch(:halt_value, proc: :two).value
     loop_points = points(m, :two_1)
     assert_equal (0..96).to_a, loop_points.map(&:first)
-    assert_equal (0..96).map { [_1.even? ? 3 : 4, :ready] }, loop_points.map { _1.drop(1) }
+    assert_equal (0..96).map { [_1.even? ? 6 : 9, :ready] }, loop_points.map { _1.drop(1) }
     assert_equal [[0, 0]], (0..96).map { slots(m, :two_1, _1) }.uniq
     assert_equal [[:out_of_fuel, 0, 1, 96]], calls(m, :two_1, "whole")
     assert_equal [], m.rows(:halts, proc: :two_1).to_a
   end
 
-  # JMP +0, JMP -2: every call runs one JMP and is out of fuel, and from 1
-  # fuel on every point is ready at PC 2 with the same slots.
+  # JMP +3, JMP +0: every call runs one JMP and is out of fuel, and from 1
+  # fuel on every point is ready at PC 3 with the same slots.
   def test_jump_to_itself
     m = model("jump_forward_after_jmp")
     assert_equal (1..64).map { [:out_of_fuel, 0, 1, _1] }, calls(m, :jmps, "u1")
-    assert_equal [[2, :ready]], points(m, :jmps).drop(1).map { _1.drop(1) }.uniq
+    assert_equal [[3, :ready]], points(m, :jmps).drop(1).map { _1.drop(1) }.uniq
     assert_equal [[0]], (0..64).map { slots(m, :jmps, _1) }.uniq
     assert_equal [[:out_of_fuel, 0, 1, 0]], calls(m, :jmps, "zero")
     assert_equal [[:out_of_fuel, 0, 1, 96]], calls(m, :jmps, "whole")
@@ -2352,7 +2339,7 @@ class TestIsa < Minitest::Test
     rules = without_rule("ex_write(proc: x, spent: sp, slot: a, value: v) if\n  ex(proc: x, spent: sp, mnemonic: \"MOV\"")
     assert_equal [[:missing, :stack_word, { proc: :x, spent: 2, index: 0 }], [:missing, :stack_word, { proc: :x, spent: 3, index: 0 }],
                   [:missing, :slot, { proc: :x, spent: 2, slot: 0 }], [:missing, :slot, { proc: :x, spent: 3, slot: 0 }]],
-                 findings(rules.database(text: one(:mov, 1, %w[0x0110 0x0007 0x0201 0x0710])))
+                 findings(rules.database(text: one(:mov, 1, ["01 01 07 00", "02 00 01", "07 01"])))
   end
 
   def test_variant_fuel_kept_between_calls
@@ -2376,14 +2363,14 @@ class TestIsa < Minitest::Test
   def test_variant_call_resumes_too_far
     rules = patched("  call(proc: x, sched: s, index: c, spent: sp), d = c + 1,\n  quantum(sched: s, index: d, size: z)." =>
                     "  call(proc: x, sched: s, index: c, spent: r), sp = r + 1, d = c + 1,\n  quantum(sched: s, index: d, size: z).")
-    assert_equal [%i[missing call]], kinds(rules.database(text: one(:p, 0, %w[0x0000 0x0000 0x0000 0x0700])))
+    assert_equal [%i[missing call]], kinds(rules.database(text: one(:p, 0, ["00", "00", "00", "07 00"])))
   end
 
   # Only a call whose quantum is zero loses its result.
   def test_variant_zero_quantum_without_result
     rules = patched("  step(proc: x, spent: sp, cost: k), k > l." =>
                     "  step(proc: x, spent: sp, cost: k), k > l, quantum(sched: s, index: c, size: z), z > 0.")
-    missing = findings(rules.database(text: one(:p, 0, %w[0x0100 0x0007 0x0800 0x0700])))
+    missing = findings(rules.database(text: one(:p, 0, ["01 00 07 00", "08", "07 00"])))
     assert_equal [:missing], missing.map(&:first).uniq
     assert_equal %w[sixteen_zero zero zero_twos_one], missing.map { _1[2][:sched] }.uniq.sort
   end
@@ -2392,14 +2379,7 @@ class TestIsa < Minitest::Test
   def test_variant_result_contradicts_status
     rules = patched("result(name: :yielded,     ready: 1)." => "result(name: :yielded,     ready: 0).")
     assert_equal [%i[violation result_contradicts_status]],
-                 kinds(rules.database(text: one(:p, 0, %w[0x0100 0x0007 0x0800 0x0700])))
-  end
-
-  def test_word_field_shape
-    rules = patched("word_field(name: :op, shift: 8, width: 8)." => "word_field(name: :op, shift: 8, width: 9).")
-    assert_equal [[:violation, :word_field_outside_unit, { f: :op, s: 8, w: 9, n: 2 }]], findings(db(rules: rules))
-    rules = patched("word_field(name: :a,  shift: 4, width: 4)." => "word_field(name: :a,  shift: 3, width: 4).")
-    assert_equal [[:violation, :word_fields_overlap, { f: :a, s1: 3, w1: 4, g: :b, s2: 0, w2: 4 }]], findings(db(rules: rules))
+                 kinds(rules.database(text: one(:p, 0, ["01 00 07 00", "08", "07 00"])))
   end
 
   # A step runs when it costs one more than what is left: a negative `left`
@@ -2412,12 +2392,12 @@ class TestIsa < Minitest::Test
     assert_equal [[:left, -1]], misfits.map { [_1.column, _1.row.left] }.uniq
   end
 
-  # An immediate in A, and a B that writes, are refused by the table's
-  # constraints.
-  def test_immediate_in_a_and_b_written
+  # An immediate before another operand, and a B that writes, are refused by the
+  # table's constraints.
+  def test_immediate_not_last_and_b_written
     rules = patched('mnemonic: "SHR",   trailing: :none, a: :update, b: :immediate' =>
                     'mnemonic: "SHR",   trailing: :none, a: :immediate, b: :immediate')
-    assert_equal [[:violation, :immediate_in_a, { n: 14, r: :immediate }]], findings(rules.database)
+    assert_equal [[:violation, :immediate_not_last, { n: 14, r: :immediate, rb: :immediate }]], findings(rules.database)
     rules = patched('mnemonic: "MOV",   trailing: :none, a: :write, b: :read' =>
                     'mnemonic: "MOV",   trailing: :none, a: :write, b: :update')
     assert_equal [[:violation, :b_written, { n: 2, r: :update, w: 1 }]], findings(rules.database)
@@ -2442,15 +2422,15 @@ class TestIsa < Minitest::Test
     rules = patched("jumps_if: :differs, a_signed: s, b_signed: t), s != t." =>
                     "jumps_if: :differs, a_signed: s, b_signed: t), s >= t.")
     assert_equal [%i[duplicate branch_taken], %i[duplicate ex], %i[duplicate point], %i[duplicate step]],
-                 kinds(rules.database(text: one(:p, 0, %w[0x0500 0x0001 0x0000 0x0700])))
+                 kinds(rules.database(text: one(:p, 0, ["05 00 05 00", "00", "07 00"])))
   end
 
-  # A taken JNZ lands one unit too far, inside LI r0,7.
+  # A taken JNZ lands one byte too far, inside LI r0,7.
   def test_variant_branch_lands_too_far
-    rules = patched("ex_next(proc: x, spent: sp, pc: pc + n + imm) if\n  ex(proc: x, spent: sp, pc: pc, imm: imm, units: n), branch_taken" =>
-                    "ex_next(proc: x, spent: sp, pc: pc + n + imm + 1) if\n  ex(proc: x, spent: sp, pc: pc, imm: imm, units: n), branch_taken")
+    rules = patched("ex_next(proc: x, spent: sp, pc: pc + imm) if\n  ex(proc: x, spent: sp, pc: pc, imm: imm), branch_taken" =>
+                    "ex_next(proc: x, spent: sp, pc: pc + imm + 1) if\n  ex(proc: x, spent: sp, pc: pc, imm: imm), branch_taken")
     assert_equal [[:missing, :step, { proc: :x, spent: 2 }]],
-                 findings(rules.database(text: one(:p, 0, %w[0x0100 0x0001 0x0500 0x0000 0x0100 0x0007 0x0700])))
+                 findings(rules.database(text: one(:p, 0, ["01 00 01 00", "05 00 04 00", "01 00 07 00", "07 00"])))
   end
 
   def test_variant_region_after_leave_lost
@@ -2464,7 +2444,7 @@ class TestIsa < Minitest::Test
     rules = patched("  q = sp + k, live(proc: x, spent: q, level: lv)." => "  q = sp + k, live(proc: x, spent: q, level: lv), lv > 1.")
     assert_equal [[:missing, :region, { proc: :x, spent: 5 }], [:missing, :region, { proc: :x, spent: 6 }],
                   [:missing, :mark, { proc: :x, spent: 3, level: 1 }]],
-                 findings(rules.database(text: one(:p, 0, %w[0x0900 0x0000 0x0A00 0x0700])))
+                 findings(rules.database(text: one(:p, 0, ["09 00", "00", "0A", "07 00"])))
   end
 
   def test_variant_halt_value_lost

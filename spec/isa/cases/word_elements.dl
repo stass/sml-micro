@@ -1,8 +1,8 @@
 # Element loads and stores of one word: B the reference, A the value and the
-# second trailing unit the index, each in a slot of its own. Function 0 loads
+# byte after it the index, each in a slot of its own. Function 0 loads
 # through the array and its vector and stores, the index in the frame's last
-# slot; function 1 loads under the prefix. The packed array, its vector and the
-# array of two words are what the refused samples name.
+# slot; function 1 loads from slots past 15. The packed array, its
+# vector and the array of two words are what the refused samples name.
 program(id: :word_elements, role: :test) {
   shape(id: 4, kind: :array, words: 1).
   shape(id: 5, kind: :vector, words: 1).
@@ -13,22 +13,13 @@ program(id: :word_elements, role: :test) {
   packed(shape: 6, width: 1).
   packed(shape: 7, width: 1).
   function(id: 0, last_slot: 5) {
-    code(at: 0, value: 0x3D30).  # LDEW r3,r0,4,r5
-    code(at: 1, value: 0x0004).
-    code(at: 2, value: 0x0005).
-    code(at: 3, value: 0x3D51).  # LDEW r5,r1,5,r2
-    code(at: 4, value: 0x0005).
-    code(at: 5, value: 0x0002).
-    code(at: 6, value: 0x3E30).  # STEW r3,r0,4,r5
-    code(at: 7, value: 0x0004).
-    code(at: 8, value: 0x0005).
-    code(at: 9, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 6, value: 0x3D0300040005).  # LDEW r3,r0,4,r5
+    code(at: 6,  size: 6, value: 0x3D0501050002).  # LDEW r5,r1,5,r2
+    code(at: 12, size: 6, value: 0x3E0300040005).  # STEW r3,r0,4,r5
+    code(at: 18, size: 2, value: 0x0700).          # HALT r0
   }
   function(id: 1, last_slot: 19) {
-    code(at: 0, value: 0xFF11).  # WIDE: A and B from 16
-    code(at: 1, value: 0x3D32).  # LDEW r19,r18,4,r17
-    code(at: 2, value: 0x0004).
-    code(at: 3, value: 0x0011).
-    code(at: 4, value: 0x0700).  # HALT r0
+    code(at: 0, size: 6, value: 0x3D1312040011).  # LDEW r19,r18,4,r17
+    code(at: 6, size: 2, value: 0x0700).          # HALT r0
   }
 }

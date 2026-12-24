@@ -3,142 +3,106 @@
 # in r4 to r7 (test_isa.rb states them).
 program(id: :division, role: :test) {
   function(id: 0, last_slot: 7) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x7       r0 = 7
-    code(at: 1,  value: 0x0007).
-    code(at: 2,  value: 0x0110).  # LI r1,0xFFF9
-    code(at: 3,  value: 0xFFF9).
-    code(at: 4,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -7
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0x0120).  # LI r2,0x2       r2 = 2
-    code(at: 7,  value: 0x0002).
-    code(at: 8,  value: 0x0130).  # LI r3,0xFFFE
-    code(at: 9,  value: 0xFFFE).
-    code(at: 10, value: 0xC630).  # LIH r3,0xFFFF   r3 = -2
-    code(at: 11, value: 0xFFFF).
-    code(at: 12, value: 0x0240).  # MOV r4,r0
-    code(at: 13, value: 0x1442).  # QUOT r4,r2
-    code(at: 14, value: 0x0251).  # MOV r5,r1
-    code(at: 15, value: 0x1452).  # QUOT r5,r2
-    code(at: 16, value: 0x0260).  # MOV r6,r0
-    code(at: 17, value: 0x1463).  # QUOT r6,r3
-    code(at: 18, value: 0x0271).  # MOV r7,r1
-    code(at: 19, value: 0x1473).  # QUOT r7,r3
-    code(at: 20, value: 0x0740).  # HALT r4
+    code(at: 0,  size: 4, value: 0x01000700).  # LI r0,0x7       r0 = 7
+    code(at: 4,  size: 4, value: 0x0101F9FF).  # LI r1,0xFFF9
+    code(at: 8,  size: 4, value: 0xC601FFFF).  # LIH r1,0xFFFF   r1 = -7
+    code(at: 12, size: 4, value: 0x01020200).  # LI r2,0x2       r2 = 2
+    code(at: 16, size: 4, value: 0x0103FEFF).  # LI r3,0xFFFE
+    code(at: 20, size: 4, value: 0xC603FFFF).  # LIH r3,0xFFFF   r3 = -2
+    code(at: 24, size: 3, value: 0x020400).    # MOV r4,r0
+    code(at: 27, size: 3, value: 0x140402).    # QUOT r4,r2
+    code(at: 30, size: 3, value: 0x020501).    # MOV r5,r1
+    code(at: 33, size: 3, value: 0x140502).    # QUOT r5,r2
+    code(at: 36, size: 3, value: 0x020600).    # MOV r6,r0
+    code(at: 39, size: 3, value: 0x140603).    # QUOT r6,r3
+    code(at: 42, size: 3, value: 0x020701).    # MOV r7,r1
+    code(at: 45, size: 3, value: 0x140703).    # QUOT r7,r3
+    code(at: 48, size: 2, value: 0x0704).      # HALT r4
   }
   function(id: 1, last_slot: 7) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x7       r0 = 7
-    code(at: 1,  value: 0x0007).
-    code(at: 2,  value: 0x0110).  # LI r1,0xFFF9
-    code(at: 3,  value: 0xFFF9).
-    code(at: 4,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -7
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0x0120).  # LI r2,0x2       r2 = 2
-    code(at: 7,  value: 0x0002).
-    code(at: 8,  value: 0x0130).  # LI r3,0xFFFE
-    code(at: 9,  value: 0xFFFE).
-    code(at: 10, value: 0xC630).  # LIH r3,0xFFFF   r3 = -2
-    code(at: 11, value: 0xFFFF).
-    code(at: 12, value: 0x0240).  # MOV r4,r0
-    code(at: 13, value: 0x1542).  # REM r4,r2
-    code(at: 14, value: 0x0251).  # MOV r5,r1
-    code(at: 15, value: 0x1552).  # REM r5,r2
-    code(at: 16, value: 0x0260).  # MOV r6,r0
-    code(at: 17, value: 0x1563).  # REM r6,r3
-    code(at: 18, value: 0x0271).  # MOV r7,r1
-    code(at: 19, value: 0x1573).  # REM r7,r3
-    code(at: 20, value: 0x0740).  # HALT r4
+    code(at: 0,  size: 4, value: 0x01000700).  # LI r0,0x7       r0 = 7
+    code(at: 4,  size: 4, value: 0x0101F9FF).  # LI r1,0xFFF9
+    code(at: 8,  size: 4, value: 0xC601FFFF).  # LIH r1,0xFFFF   r1 = -7
+    code(at: 12, size: 4, value: 0x01020200).  # LI r2,0x2       r2 = 2
+    code(at: 16, size: 4, value: 0x0103FEFF).  # LI r3,0xFFFE
+    code(at: 20, size: 4, value: 0xC603FFFF).  # LIH r3,0xFFFF   r3 = -2
+    code(at: 24, size: 3, value: 0x020400).    # MOV r4,r0
+    code(at: 27, size: 3, value: 0x150402).    # REM r4,r2
+    code(at: 30, size: 3, value: 0x020501).    # MOV r5,r1
+    code(at: 33, size: 3, value: 0x150502).    # REM r5,r2
+    code(at: 36, size: 3, value: 0x020600).    # MOV r6,r0
+    code(at: 39, size: 3, value: 0x150603).    # REM r6,r3
+    code(at: 42, size: 3, value: 0x020701).    # MOV r7,r1
+    code(at: 45, size: 3, value: 0x150703).    # REM r7,r3
+    code(at: 48, size: 2, value: 0x0704).      # HALT r4
   }
   function(id: 2, last_slot: 7) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x7       r0 = 7
-    code(at: 1,  value: 0x0007).
-    code(at: 2,  value: 0x0110).  # LI r1,0xFFF9
-    code(at: 3,  value: 0xFFF9).
-    code(at: 4,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -7
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0x0120).  # LI r2,0x2       r2 = 2
-    code(at: 7,  value: 0x0002).
-    code(at: 8,  value: 0x0130).  # LI r3,0xFFFE
-    code(at: 9,  value: 0xFFFE).
-    code(at: 10, value: 0xC630).  # LIH r3,0xFFFF   r3 = -2
-    code(at: 11, value: 0xFFFF).
-    code(at: 12, value: 0x0240).  # MOV r4,r0
-    code(at: 13, value: 0x1642).  # DIV r4,r2
-    code(at: 14, value: 0x0251).  # MOV r5,r1
-    code(at: 15, value: 0x1652).  # DIV r5,r2
-    code(at: 16, value: 0x0260).  # MOV r6,r0
-    code(at: 17, value: 0x1663).  # DIV r6,r3
-    code(at: 18, value: 0x0271).  # MOV r7,r1
-    code(at: 19, value: 0x1673).  # DIV r7,r3
-    code(at: 20, value: 0x0740).  # HALT r4
+    code(at: 0,  size: 4, value: 0x01000700).  # LI r0,0x7       r0 = 7
+    code(at: 4,  size: 4, value: 0x0101F9FF).  # LI r1,0xFFF9
+    code(at: 8,  size: 4, value: 0xC601FFFF).  # LIH r1,0xFFFF   r1 = -7
+    code(at: 12, size: 4, value: 0x01020200).  # LI r2,0x2       r2 = 2
+    code(at: 16, size: 4, value: 0x0103FEFF).  # LI r3,0xFFFE
+    code(at: 20, size: 4, value: 0xC603FFFF).  # LIH r3,0xFFFF   r3 = -2
+    code(at: 24, size: 3, value: 0x020400).    # MOV r4,r0
+    code(at: 27, size: 3, value: 0x160402).    # DIV r4,r2
+    code(at: 30, size: 3, value: 0x020501).    # MOV r5,r1
+    code(at: 33, size: 3, value: 0x160502).    # DIV r5,r2
+    code(at: 36, size: 3, value: 0x020600).    # MOV r6,r0
+    code(at: 39, size: 3, value: 0x160603).    # DIV r6,r3
+    code(at: 42, size: 3, value: 0x020701).    # MOV r7,r1
+    code(at: 45, size: 3, value: 0x160703).    # DIV r7,r3
+    code(at: 48, size: 2, value: 0x0704).      # HALT r4
   }
   function(id: 3, last_slot: 7) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x7       r0 = 7
-    code(at: 1,  value: 0x0007).
-    code(at: 2,  value: 0x0110).  # LI r1,0xFFF9
-    code(at: 3,  value: 0xFFF9).
-    code(at: 4,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -7
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0x0120).  # LI r2,0x2       r2 = 2
-    code(at: 7,  value: 0x0002).
-    code(at: 8,  value: 0x0130).  # LI r3,0xFFFE
-    code(at: 9,  value: 0xFFFE).
-    code(at: 10, value: 0xC630).  # LIH r3,0xFFFF   r3 = -2
-    code(at: 11, value: 0xFFFF).
-    code(at: 12, value: 0x0240).  # MOV r4,r0
-    code(at: 13, value: 0x1742).  # MOD r4,r2
-    code(at: 14, value: 0x0251).  # MOV r5,r1
-    code(at: 15, value: 0x1752).  # MOD r5,r2
-    code(at: 16, value: 0x0260).  # MOV r6,r0
-    code(at: 17, value: 0x1763).  # MOD r6,r3
-    code(at: 18, value: 0x0271).  # MOV r7,r1
-    code(at: 19, value: 0x1773).  # MOD r7,r3
-    code(at: 20, value: 0x0740).  # HALT r4
+    code(at: 0,  size: 4, value: 0x01000700).  # LI r0,0x7       r0 = 7
+    code(at: 4,  size: 4, value: 0x0101F9FF).  # LI r1,0xFFF9
+    code(at: 8,  size: 4, value: 0xC601FFFF).  # LIH r1,0xFFFF   r1 = -7
+    code(at: 12, size: 4, value: 0x01020200).  # LI r2,0x2       r2 = 2
+    code(at: 16, size: 4, value: 0x0103FEFF).  # LI r3,0xFFFE
+    code(at: 20, size: 4, value: 0xC603FFFF).  # LIH r3,0xFFFF   r3 = -2
+    code(at: 24, size: 3, value: 0x020400).    # MOV r4,r0
+    code(at: 27, size: 3, value: 0x170402).    # MOD r4,r2
+    code(at: 30, size: 3, value: 0x020501).    # MOV r5,r1
+    code(at: 33, size: 3, value: 0x170502).    # MOD r5,r2
+    code(at: 36, size: 3, value: 0x020600).    # MOV r6,r0
+    code(at: 39, size: 3, value: 0x170603).    # MOD r6,r3
+    code(at: 42, size: 3, value: 0x020701).    # MOV r7,r1
+    code(at: 45, size: 3, value: 0x170703).    # MOD r7,r3
+    code(at: 48, size: 2, value: 0x0704).      # HALT r4
   }
   function(id: 4, last_slot: 7) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x7       r0 = 7
-    code(at: 1,  value: 0x0007).
-    code(at: 2,  value: 0x0110).  # LI r1,0xFFF9
-    code(at: 3,  value: 0xFFF9).
-    code(at: 4,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -7
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0x0120).  # LI r2,0x2       r2 = 2
-    code(at: 7,  value: 0x0002).
-    code(at: 8,  value: 0x0130).  # LI r3,0xFFFE
-    code(at: 9,  value: 0xFFFE).
-    code(at: 10, value: 0xC630).  # LIH r3,0xFFFF   r3 = -2
-    code(at: 11, value: 0xFFFF).
-    code(at: 12, value: 0x0240).  # MOV r4,r0
-    code(at: 13, value: 0x1842).  # DIVU r4,r2
-    code(at: 14, value: 0x0251).  # MOV r5,r1
-    code(at: 15, value: 0x1852).  # DIVU r5,r2
-    code(at: 16, value: 0x0260).  # MOV r6,r0
-    code(at: 17, value: 0x1863).  # DIVU r6,r3
-    code(at: 18, value: 0x0271).  # MOV r7,r1
-    code(at: 19, value: 0x1873).  # DIVU r7,r3
-    code(at: 20, value: 0x0740).  # HALT r4
+    code(at: 0,  size: 4, value: 0x01000700).  # LI r0,0x7       r0 = 7
+    code(at: 4,  size: 4, value: 0x0101F9FF).  # LI r1,0xFFF9
+    code(at: 8,  size: 4, value: 0xC601FFFF).  # LIH r1,0xFFFF   r1 = -7
+    code(at: 12, size: 4, value: 0x01020200).  # LI r2,0x2       r2 = 2
+    code(at: 16, size: 4, value: 0x0103FEFF).  # LI r3,0xFFFE
+    code(at: 20, size: 4, value: 0xC603FFFF).  # LIH r3,0xFFFF   r3 = -2
+    code(at: 24, size: 3, value: 0x020400).    # MOV r4,r0
+    code(at: 27, size: 3, value: 0x180402).    # DIVU r4,r2
+    code(at: 30, size: 3, value: 0x020501).    # MOV r5,r1
+    code(at: 33, size: 3, value: 0x180502).    # DIVU r5,r2
+    code(at: 36, size: 3, value: 0x020600).    # MOV r6,r0
+    code(at: 39, size: 3, value: 0x180603).    # DIVU r6,r3
+    code(at: 42, size: 3, value: 0x020701).    # MOV r7,r1
+    code(at: 45, size: 3, value: 0x180703).    # DIVU r7,r3
+    code(at: 48, size: 2, value: 0x0704).      # HALT r4
   }
   function(id: 5, last_slot: 7) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x7       r0 = 7
-    code(at: 1,  value: 0x0007).
-    code(at: 2,  value: 0x0110).  # LI r1,0xFFF9
-    code(at: 3,  value: 0xFFF9).
-    code(at: 4,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -7
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0x0120).  # LI r2,0x2       r2 = 2
-    code(at: 7,  value: 0x0002).
-    code(at: 8,  value: 0x0130).  # LI r3,0xFFFE
-    code(at: 9,  value: 0xFFFE).
-    code(at: 10, value: 0xC630).  # LIH r3,0xFFFF   r3 = -2
-    code(at: 11, value: 0xFFFF).
-    code(at: 12, value: 0x0240).  # MOV r4,r0
-    code(at: 13, value: 0x1942).  # REMU r4,r2
-    code(at: 14, value: 0x0251).  # MOV r5,r1
-    code(at: 15, value: 0x1952).  # REMU r5,r2
-    code(at: 16, value: 0x0260).  # MOV r6,r0
-    code(at: 17, value: 0x1963).  # REMU r6,r3
-    code(at: 18, value: 0x0271).  # MOV r7,r1
-    code(at: 19, value: 0x1973).  # REMU r7,r3
-    code(at: 20, value: 0x0740).  # HALT r4
+    code(at: 0,  size: 4, value: 0x01000700).  # LI r0,0x7       r0 = 7
+    code(at: 4,  size: 4, value: 0x0101F9FF).  # LI r1,0xFFF9
+    code(at: 8,  size: 4, value: 0xC601FFFF).  # LIH r1,0xFFFF   r1 = -7
+    code(at: 12, size: 4, value: 0x01020200).  # LI r2,0x2       r2 = 2
+    code(at: 16, size: 4, value: 0x0103FEFF).  # LI r3,0xFFFE
+    code(at: 20, size: 4, value: 0xC603FFFF).  # LIH r3,0xFFFF   r3 = -2
+    code(at: 24, size: 3, value: 0x020400).    # MOV r4,r0
+    code(at: 27, size: 3, value: 0x190402).    # REMU r4,r2
+    code(at: 30, size: 3, value: 0x020501).    # MOV r5,r1
+    code(at: 33, size: 3, value: 0x190502).    # REMU r5,r2
+    code(at: 36, size: 3, value: 0x020600).    # MOV r6,r0
+    code(at: 39, size: 3, value: 0x190603).    # REMU r6,r3
+    code(at: 42, size: 3, value: 0x020701).    # MOV r7,r1
+    code(at: 45, size: 3, value: 0x190703).    # REMU r7,r3
+    code(at: 48, size: 2, value: 0x0704).      # HALT r4
   }
 }
 process(id: :quot, prog: :division, entry: 0, scratch: 0).

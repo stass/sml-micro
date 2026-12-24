@@ -5,570 +5,384 @@
 # slots with the results of the language's definitions.
 program(id: :edges, role: :test) {
   function(id: 0, last_slot: 29) {
-    code(at: 0,  value: 0x0110).  # LI r1,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,  value: 0x8000).
-    code(at: 8,  value: 0x0140).  # LI r4,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11, value: 0x7FFF).
-    code(at: 12, value: 0x0250).  # MOV r5,r0
-    code(at: 13, value: 0x0351).  # ADD r5,r1
-    code(at: 14, value: 0x0261).  # MOV r6,r1
-    code(at: 15, value: 0x0362).  # ADD r6,r2
-    code(at: 16, value: 0x0272).  # MOV r7,r2
-    code(at: 17, value: 0x0373).  # ADD r7,r3
-    code(at: 18, value: 0x0283).  # MOV r8,r3
-    code(at: 19, value: 0x0384).  # ADD r8,r4
-    code(at: 20, value: 0x0294).  # MOV r9,r4
-    code(at: 21, value: 0x0390).  # ADD r9,r0
-    code(at: 22, value: 0x02A0).  # MOV r10,r0
-    code(at: 23, value: 0x04A1).  # SUB r10,r1
-    code(at: 24, value: 0x02B1).  # MOV r11,r1
-    code(at: 25, value: 0x04B2).  # SUB r11,r2
-    code(at: 26, value: 0x02C2).  # MOV r12,r2
-    code(at: 27, value: 0x04C3).  # SUB r12,r3
-    code(at: 28, value: 0x02D3).  # MOV r13,r3
-    code(at: 29, value: 0x04D4).  # SUB r13,r4
-    code(at: 30, value: 0x02E4).  # MOV r14,r4
-    code(at: 31, value: 0x04E0).  # SUB r14,r0
-    code(at: 32, value: 0x02F0).  # MOV r15,r0
-    code(at: 33, value: 0x10F1).  # MUL r15,r1
-    code(at: 34, value: 0xFF10).  # MOV r16,r1
-    code(at: 35, value: 0x0201).
-    code(at: 36, value: 0xFF10).  # MUL r16,r2
-    code(at: 37, value: 0x1002).
-    code(at: 38, value: 0xFF10).  # MOV r17,r2
-    code(at: 39, value: 0x0212).
-    code(at: 40, value: 0xFF10).  # MUL r17,r3
-    code(at: 41, value: 0x1013).
-    code(at: 42, value: 0xFF10).  # MOV r18,r3
-    code(at: 43, value: 0x0223).
-    code(at: 44, value: 0xFF10).  # MUL r18,r4
-    code(at: 45, value: 0x1024).
-    code(at: 46, value: 0xFF10).  # MOV r19,r4
-    code(at: 47, value: 0x0234).
-    code(at: 48, value: 0xFF10).  # MUL r19,r0
-    code(at: 49, value: 0x1030).
-    code(at: 50, value: 0xFF10).  # MOV r20,r0
-    code(at: 51, value: 0x0240).
-    code(at: 52, value: 0xFF10).  # AND r20,r1
-    code(at: 53, value: 0x0D41).
-    code(at: 54, value: 0xFF10).  # MOV r21,r1
-    code(at: 55, value: 0x0251).
-    code(at: 56, value: 0xFF10).  # AND r21,r2
-    code(at: 57, value: 0x0D52).
-    code(at: 58, value: 0xFF10).  # MOV r22,r2
-    code(at: 59, value: 0x0262).
-    code(at: 60, value: 0xFF10).  # AND r22,r3
-    code(at: 61, value: 0x0D63).
-    code(at: 62, value: 0xFF10).  # MOV r23,r3
-    code(at: 63, value: 0x0273).
-    code(at: 64, value: 0xFF10).  # AND r23,r4
-    code(at: 65, value: 0x0D74).
-    code(at: 66, value: 0xFF10).  # MOV r24,r4
-    code(at: 67, value: 0x0284).
-    code(at: 68, value: 0xFF10).  # AND r24,r0
-    code(at: 69, value: 0x0D80).
-    code(at: 70, value: 0xFF10).  # MOV r25,r0
-    code(at: 71, value: 0x0290).
-    code(at: 72, value: 0xFF10).  # OR r25,r1
-    code(at: 73, value: 0x0F91).
-    code(at: 74, value: 0xFF10).  # MOV r26,r1
-    code(at: 75, value: 0x02A1).
-    code(at: 76, value: 0xFF10).  # OR r26,r2
-    code(at: 77, value: 0x0FA2).
-    code(at: 78, value: 0xFF10).  # MOV r27,r2
-    code(at: 79, value: 0x02B2).
-    code(at: 80, value: 0xFF10).  # OR r27,r3
-    code(at: 81, value: 0x0FB3).
-    code(at: 82, value: 0xFF10).  # MOV r28,r3
-    code(at: 83, value: 0x02C3).
-    code(at: 84, value: 0xFF10).  # OR r28,r4
-    code(at: 85, value: 0x0FC4).
-    code(at: 86, value: 0xFF10).  # MOV r29,r4
-    code(at: 87, value: 0x02D4).
-    code(at: 88, value: 0xFF10).  # OR r29,r0
-    code(at: 89, value: 0x0FD0).
-    code(at: 90, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).  # LI r1,0x1
+    code(at: 4,   size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,   size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).  # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).  # LI r4,0xFFFF
+    code(at: 20,  size: 4, value: 0xC604FF7F).  # LIH r4,0x7FFF
+    code(at: 24,  size: 3, value: 0x020500).    # MOV r5,r0
+    code(at: 27,  size: 3, value: 0x030501).    # ADD r5,r1
+    code(at: 30,  size: 3, value: 0x020601).    # MOV r6,r1
+    code(at: 33,  size: 3, value: 0x030602).    # ADD r6,r2
+    code(at: 36,  size: 3, value: 0x020702).    # MOV r7,r2
+    code(at: 39,  size: 3, value: 0x030703).    # ADD r7,r3
+    code(at: 42,  size: 3, value: 0x020803).    # MOV r8,r3
+    code(at: 45,  size: 3, value: 0x030804).    # ADD r8,r4
+    code(at: 48,  size: 3, value: 0x020904).    # MOV r9,r4
+    code(at: 51,  size: 3, value: 0x030900).    # ADD r9,r0
+    code(at: 54,  size: 3, value: 0x020A00).    # MOV r10,r0
+    code(at: 57,  size: 3, value: 0x040A01).    # SUB r10,r1
+    code(at: 60,  size: 3, value: 0x020B01).    # MOV r11,r1
+    code(at: 63,  size: 3, value: 0x040B02).    # SUB r11,r2
+    code(at: 66,  size: 3, value: 0x020C02).    # MOV r12,r2
+    code(at: 69,  size: 3, value: 0x040C03).    # SUB r12,r3
+    code(at: 72,  size: 3, value: 0x020D03).    # MOV r13,r3
+    code(at: 75,  size: 3, value: 0x040D04).    # SUB r13,r4
+    code(at: 78,  size: 3, value: 0x020E04).    # MOV r14,r4
+    code(at: 81,  size: 3, value: 0x040E00).    # SUB r14,r0
+    code(at: 84,  size: 3, value: 0x020F00).    # MOV r15,r0
+    code(at: 87,  size: 3, value: 0x100F01).    # MUL r15,r1
+    code(at: 90,  size: 3, value: 0x021001).    # MOV r16,r1
+    code(at: 93,  size: 3, value: 0x101002).    # MUL r16,r2
+    code(at: 96,  size: 3, value: 0x021102).    # MOV r17,r2
+    code(at: 99,  size: 3, value: 0x101103).    # MUL r17,r3
+    code(at: 102, size: 3, value: 0x021203).    # MOV r18,r3
+    code(at: 105, size: 3, value: 0x101204).    # MUL r18,r4
+    code(at: 108, size: 3, value: 0x021304).    # MOV r19,r4
+    code(at: 111, size: 3, value: 0x101300).    # MUL r19,r0
+    code(at: 114, size: 3, value: 0x021400).    # MOV r20,r0
+    code(at: 117, size: 3, value: 0x0D1401).    # AND r20,r1
+    code(at: 120, size: 3, value: 0x021501).    # MOV r21,r1
+    code(at: 123, size: 3, value: 0x0D1502).    # AND r21,r2
+    code(at: 126, size: 3, value: 0x021602).    # MOV r22,r2
+    code(at: 129, size: 3, value: 0x0D1603).    # AND r22,r3
+    code(at: 132, size: 3, value: 0x021703).    # MOV r23,r3
+    code(at: 135, size: 3, value: 0x0D1704).    # AND r23,r4
+    code(at: 138, size: 3, value: 0x021804).    # MOV r24,r4
+    code(at: 141, size: 3, value: 0x0D1800).    # AND r24,r0
+    code(at: 144, size: 3, value: 0x021900).    # MOV r25,r0
+    code(at: 147, size: 3, value: 0x0F1901).    # OR r25,r1
+    code(at: 150, size: 3, value: 0x021A01).    # MOV r26,r1
+    code(at: 153, size: 3, value: 0x0F1A02).    # OR r26,r2
+    code(at: 156, size: 3, value: 0x021B02).    # MOV r27,r2
+    code(at: 159, size: 3, value: 0x0F1B03).    # OR r27,r3
+    code(at: 162, size: 3, value: 0x021C03).    # MOV r28,r3
+    code(at: 165, size: 3, value: 0x0F1C04).    # OR r28,r4
+    code(at: 168, size: 3, value: 0x021D04).    # MOV r29,r4
+    code(at: 171, size: 3, value: 0x0F1D00).    # OR r29,r0
+    code(at: 174, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 1, last_slot: 28) {
-    code(at: 0,  value: 0x0110).  # LI r1,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,  value: 0x8000).
-    code(at: 8,  value: 0x0140).  # LI r4,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11, value: 0x7FFF).
-    code(at: 12, value: 0x0250).  # MOV r5,r0
-    code(at: 13, value: 0x1A51).  # XOR r5,r1
-    code(at: 14, value: 0x0261).  # MOV r6,r1
-    code(at: 15, value: 0x1A62).  # XOR r6,r2
-    code(at: 16, value: 0x0272).  # MOV r7,r2
-    code(at: 17, value: 0x1A73).  # XOR r7,r3
-    code(at: 18, value: 0x0283).  # MOV r8,r3
-    code(at: 19, value: 0x1A84).  # XOR r8,r4
-    code(at: 20, value: 0x0294).  # MOV r9,r4
-    code(at: 21, value: 0x1A90).  # XOR r9,r0
-    code(at: 22, value: 0x02A4).  # MOV r10,r4
-    code(at: 23, value: 0x1AA4).  # XOR r10,r4
-    code(at: 24, value: 0x02B0).  # MOV r11,r0
-    code(at: 25, value: 0x0CB1).  # EQ r11,r1
-    code(at: 26, value: 0x02C1).  # MOV r12,r1
-    code(at: 27, value: 0x0CC2).  # EQ r12,r2
-    code(at: 28, value: 0x02D2).  # MOV r13,r2
-    code(at: 29, value: 0x0CD3).  # EQ r13,r3
-    code(at: 30, value: 0x02E3).  # MOV r14,r3
-    code(at: 31, value: 0x0CE4).  # EQ r14,r4
-    code(at: 32, value: 0x02F4).  # MOV r15,r4
-    code(at: 33, value: 0x0CF0).  # EQ r15,r0
-    code(at: 34, value: 0xFF10).  # MOV r16,r4
-    code(at: 35, value: 0x0204).
-    code(at: 36, value: 0xFF10).  # EQ r16,r4
-    code(at: 37, value: 0x0C04).
-    code(at: 38, value: 0xFF10).  # MOV r17,r0
-    code(at: 39, value: 0x0210).
-    code(at: 40, value: 0xFF10).  # LT r17,r1
-    code(at: 41, value: 0xC011).
-    code(at: 42, value: 0xFF10).  # MOV r18,r1
-    code(at: 43, value: 0x0221).
-    code(at: 44, value: 0xFF10).  # LT r18,r2
-    code(at: 45, value: 0xC022).
-    code(at: 46, value: 0xFF10).  # MOV r19,r2
-    code(at: 47, value: 0x0232).
-    code(at: 48, value: 0xFF10).  # LT r19,r3
-    code(at: 49, value: 0xC033).
-    code(at: 50, value: 0xFF10).  # MOV r20,r3
-    code(at: 51, value: 0x0243).
-    code(at: 52, value: 0xFF10).  # LT r20,r4
-    code(at: 53, value: 0xC044).
-    code(at: 54, value: 0xFF10).  # MOV r21,r4
-    code(at: 55, value: 0x0254).
-    code(at: 56, value: 0xFF10).  # LT r21,r0
-    code(at: 57, value: 0xC050).
-    code(at: 58, value: 0xFF10).  # MOV r22,r4
-    code(at: 59, value: 0x0264).
-    code(at: 60, value: 0xFF10).  # LT r22,r4
-    code(at: 61, value: 0xC064).
-    code(at: 62, value: 0xFF10).  # MOV r23,r0
-    code(at: 63, value: 0x0270).
-    code(at: 64, value: 0xFF10).  # LTU r23,r1
-    code(at: 65, value: 0xC171).
-    code(at: 66, value: 0xFF10).  # MOV r24,r1
-    code(at: 67, value: 0x0281).
-    code(at: 68, value: 0xFF10).  # LTU r24,r2
-    code(at: 69, value: 0xC182).
-    code(at: 70, value: 0xFF10).  # MOV r25,r2
-    code(at: 71, value: 0x0292).
-    code(at: 72, value: 0xFF10).  # LTU r25,r3
-    code(at: 73, value: 0xC193).
-    code(at: 74, value: 0xFF10).  # MOV r26,r3
-    code(at: 75, value: 0x02A3).
-    code(at: 76, value: 0xFF10).  # LTU r26,r4
-    code(at: 77, value: 0xC1A4).
-    code(at: 78, value: 0xFF10).  # MOV r27,r4
-    code(at: 79, value: 0x02B4).
-    code(at: 80, value: 0xFF10).  # LTU r27,r0
-    code(at: 81, value: 0xC1B0).
-    code(at: 82, value: 0xFF10).  # MOV r28,r4
-    code(at: 83, value: 0x02C4).
-    code(at: 84, value: 0xFF10).  # LTU r28,r4
-    code(at: 85, value: 0xC1C4).
-    code(at: 86, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).  # LI r1,0x1
+    code(at: 4,   size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,   size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).  # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).  # LI r4,0xFFFF
+    code(at: 20,  size: 4, value: 0xC604FF7F).  # LIH r4,0x7FFF
+    code(at: 24,  size: 3, value: 0x020500).    # MOV r5,r0
+    code(at: 27,  size: 3, value: 0x1A0501).    # XOR r5,r1
+    code(at: 30,  size: 3, value: 0x020601).    # MOV r6,r1
+    code(at: 33,  size: 3, value: 0x1A0602).    # XOR r6,r2
+    code(at: 36,  size: 3, value: 0x020702).    # MOV r7,r2
+    code(at: 39,  size: 3, value: 0x1A0703).    # XOR r7,r3
+    code(at: 42,  size: 3, value: 0x020803).    # MOV r8,r3
+    code(at: 45,  size: 3, value: 0x1A0804).    # XOR r8,r4
+    code(at: 48,  size: 3, value: 0x020904).    # MOV r9,r4
+    code(at: 51,  size: 3, value: 0x1A0900).    # XOR r9,r0
+    code(at: 54,  size: 3, value: 0x020A04).    # MOV r10,r4
+    code(at: 57,  size: 3, value: 0x1A0A04).    # XOR r10,r4
+    code(at: 60,  size: 3, value: 0x020B00).    # MOV r11,r0
+    code(at: 63,  size: 3, value: 0x0C0B01).    # EQ r11,r1
+    code(at: 66,  size: 3, value: 0x020C01).    # MOV r12,r1
+    code(at: 69,  size: 3, value: 0x0C0C02).    # EQ r12,r2
+    code(at: 72,  size: 3, value: 0x020D02).    # MOV r13,r2
+    code(at: 75,  size: 3, value: 0x0C0D03).    # EQ r13,r3
+    code(at: 78,  size: 3, value: 0x020E03).    # MOV r14,r3
+    code(at: 81,  size: 3, value: 0x0C0E04).    # EQ r14,r4
+    code(at: 84,  size: 3, value: 0x020F04).    # MOV r15,r4
+    code(at: 87,  size: 3, value: 0x0C0F00).    # EQ r15,r0
+    code(at: 90,  size: 3, value: 0x021004).    # MOV r16,r4
+    code(at: 93,  size: 3, value: 0x0C1004).    # EQ r16,r4
+    code(at: 96,  size: 3, value: 0x021100).    # MOV r17,r0
+    code(at: 99,  size: 3, value: 0xC01101).    # LT r17,r1
+    code(at: 102, size: 3, value: 0x021201).    # MOV r18,r1
+    code(at: 105, size: 3, value: 0xC01202).    # LT r18,r2
+    code(at: 108, size: 3, value: 0x021302).    # MOV r19,r2
+    code(at: 111, size: 3, value: 0xC01303).    # LT r19,r3
+    code(at: 114, size: 3, value: 0x021403).    # MOV r20,r3
+    code(at: 117, size: 3, value: 0xC01404).    # LT r20,r4
+    code(at: 120, size: 3, value: 0x021504).    # MOV r21,r4
+    code(at: 123, size: 3, value: 0xC01500).    # LT r21,r0
+    code(at: 126, size: 3, value: 0x021604).    # MOV r22,r4
+    code(at: 129, size: 3, value: 0xC01604).    # LT r22,r4
+    code(at: 132, size: 3, value: 0x021700).    # MOV r23,r0
+    code(at: 135, size: 3, value: 0xC11701).    # LTU r23,r1
+    code(at: 138, size: 3, value: 0x021801).    # MOV r24,r1
+    code(at: 141, size: 3, value: 0xC11802).    # LTU r24,r2
+    code(at: 144, size: 3, value: 0x021902).    # MOV r25,r2
+    code(at: 147, size: 3, value: 0xC11903).    # LTU r25,r3
+    code(at: 150, size: 3, value: 0x021A03).    # MOV r26,r3
+    code(at: 153, size: 3, value: 0xC11A04).    # LTU r26,r4
+    code(at: 156, size: 3, value: 0x021B04).    # MOV r27,r4
+    code(at: 159, size: 3, value: 0xC11B00).    # LTU r27,r0
+    code(at: 162, size: 3, value: 0x021C04).    # MOV r28,r4
+    code(at: 165, size: 3, value: 0xC11C04).    # LTU r28,r4
+    code(at: 168, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 2, last_slot: 24) {
-    code(at: 0,  value: 0x0110).  # LI r1,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,  value: 0x8000).
-    code(at: 8,  value: 0x0140).  # LI r4,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11, value: 0x7FFF).
-    code(at: 12, value: 0x0250).  # MOV r5,r0
-    code(at: 13, value: 0x1151).  # ADDO r5,r1
-    code(at: 14, value: 0x0261).  # MOV r6,r1
-    code(at: 15, value: 0x1162).  # ADDO r6,r2
-    code(at: 16, value: 0x0272).  # MOV r7,r2
-    code(at: 17, value: 0x1174).  # ADDO r7,r4
-    code(at: 18, value: 0x0283).  # MOV r8,r3
-    code(at: 19, value: 0x1184).  # ADDO r8,r4
-    code(at: 20, value: 0x0294).  # MOV r9,r4
-    code(at: 21, value: 0x1190).  # ADDO r9,r0
-    code(at: 22, value: 0x02A0).  # MOV r10,r0
-    code(at: 23, value: 0x11A3).  # ADDO r10,r3
-    code(at: 24, value: 0x02B0).  # MOV r11,r0
-    code(at: 25, value: 0x12B1).  # SUBO r11,r1
-    code(at: 26, value: 0x02C1).  # MOV r12,r1
-    code(at: 27, value: 0x12C2).  # SUBO r12,r2
-    code(at: 28, value: 0x02D2).  # MOV r13,r2
-    code(at: 29, value: 0x12D3).  # SUBO r13,r3
-    code(at: 30, value: 0x02E3).  # MOV r14,r3
-    code(at: 31, value: 0x12E0).  # SUBO r14,r0
-    code(at: 32, value: 0x02F4).  # MOV r15,r4
-    code(at: 33, value: 0x12F0).  # SUBO r15,r0
-    code(at: 34, value: 0xFF10).  # MOV r16,r0
-    code(at: 35, value: 0x0200).
-    code(at: 36, value: 0xFF10).  # SUBO r16,r4
-    code(at: 37, value: 0x1204).
-    code(at: 38, value: 0xFF10).  # MOV r17,r3
-    code(at: 39, value: 0x0213).
-    code(at: 40, value: 0xFF10).  # SUBO r17,r2
-    code(at: 41, value: 0x1212).
-    code(at: 42, value: 0xFF10).  # MOV r18,r0
-    code(at: 43, value: 0x0220).
-    code(at: 44, value: 0xFF10).  # MULO r18,r1
-    code(at: 45, value: 0x1321).
-    code(at: 46, value: 0xFF10).  # MOV r19,r1
-    code(at: 47, value: 0x0231).
-    code(at: 48, value: 0xFF10).  # MULO r19,r2
-    code(at: 49, value: 0x1332).
-    code(at: 50, value: 0xFF10).  # MOV r20,r2
-    code(at: 51, value: 0x0242).
-    code(at: 52, value: 0xFF10).  # MULO r20,r4
-    code(at: 53, value: 0x1344).
-    code(at: 54, value: 0xFF10).  # MOV r21,r3
-    code(at: 55, value: 0x0253).
-    code(at: 56, value: 0xFF10).  # MULO r21,r1
-    code(at: 57, value: 0x1351).
-    code(at: 58, value: 0xFF10).  # MOV r22,r4
-    code(at: 59, value: 0x0264).
-    code(at: 60, value: 0xFF10).  # MULO r22,r0
-    code(at: 61, value: 0x1360).
-    code(at: 62, value: 0xFF10).  # MOV r23,r0
-    code(at: 63, value: 0x0270).
-    code(at: 64, value: 0xFF10).  # MULO r23,r3
-    code(at: 65, value: 0x1373).
-    code(at: 66, value: 0xFF10).  # MOV r24,r4
-    code(at: 67, value: 0x0284).
-    code(at: 68, value: 0xFF10).  # MULO r24,r2
-    code(at: 69, value: 0x1382).
-    code(at: 70, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).  # LI r1,0x1
+    code(at: 4,   size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,   size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).  # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).  # LI r4,0xFFFF
+    code(at: 20,  size: 4, value: 0xC604FF7F).  # LIH r4,0x7FFF
+    code(at: 24,  size: 3, value: 0x020500).    # MOV r5,r0
+    code(at: 27,  size: 3, value: 0x110501).    # ADDO r5,r1
+    code(at: 30,  size: 3, value: 0x020601).    # MOV r6,r1
+    code(at: 33,  size: 3, value: 0x110602).    # ADDO r6,r2
+    code(at: 36,  size: 3, value: 0x020702).    # MOV r7,r2
+    code(at: 39,  size: 3, value: 0x110704).    # ADDO r7,r4
+    code(at: 42,  size: 3, value: 0x020803).    # MOV r8,r3
+    code(at: 45,  size: 3, value: 0x110804).    # ADDO r8,r4
+    code(at: 48,  size: 3, value: 0x020904).    # MOV r9,r4
+    code(at: 51,  size: 3, value: 0x110900).    # ADDO r9,r0
+    code(at: 54,  size: 3, value: 0x020A00).    # MOV r10,r0
+    code(at: 57,  size: 3, value: 0x110A03).    # ADDO r10,r3
+    code(at: 60,  size: 3, value: 0x020B00).    # MOV r11,r0
+    code(at: 63,  size: 3, value: 0x120B01).    # SUBO r11,r1
+    code(at: 66,  size: 3, value: 0x020C01).    # MOV r12,r1
+    code(at: 69,  size: 3, value: 0x120C02).    # SUBO r12,r2
+    code(at: 72,  size: 3, value: 0x020D02).    # MOV r13,r2
+    code(at: 75,  size: 3, value: 0x120D03).    # SUBO r13,r3
+    code(at: 78,  size: 3, value: 0x020E03).    # MOV r14,r3
+    code(at: 81,  size: 3, value: 0x120E00).    # SUBO r14,r0
+    code(at: 84,  size: 3, value: 0x020F04).    # MOV r15,r4
+    code(at: 87,  size: 3, value: 0x120F00).    # SUBO r15,r0
+    code(at: 90,  size: 3, value: 0x021000).    # MOV r16,r0
+    code(at: 93,  size: 3, value: 0x121004).    # SUBO r16,r4
+    code(at: 96,  size: 3, value: 0x021103).    # MOV r17,r3
+    code(at: 99,  size: 3, value: 0x121102).    # SUBO r17,r2
+    code(at: 102, size: 3, value: 0x021200).    # MOV r18,r0
+    code(at: 105, size: 3, value: 0x131201).    # MULO r18,r1
+    code(at: 108, size: 3, value: 0x021301).    # MOV r19,r1
+    code(at: 111, size: 3, value: 0x131302).    # MULO r19,r2
+    code(at: 114, size: 3, value: 0x021402).    # MOV r20,r2
+    code(at: 117, size: 3, value: 0x131404).    # MULO r20,r4
+    code(at: 120, size: 3, value: 0x021503).    # MOV r21,r3
+    code(at: 123, size: 3, value: 0x131501).    # MULO r21,r1
+    code(at: 126, size: 3, value: 0x021604).    # MOV r22,r4
+    code(at: 129, size: 3, value: 0x131600).    # MULO r22,r0
+    code(at: 132, size: 3, value: 0x021700).    # MOV r23,r0
+    code(at: 135, size: 3, value: 0x131703).    # MULO r23,r3
+    code(at: 138, size: 3, value: 0x021804).    # MOV r24,r4
+    code(at: 141, size: 3, value: 0x131802).    # MULO r24,r2
+    code(at: 144, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 3, last_slot: 18) {
-    code(at: 0,  value: 0x0110).  # LI r1,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,  value: 0x8000).
-    code(at: 8,  value: 0x0140).  # LI r4,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11, value: 0x7FFF).
-    code(at: 12, value: 0x0250).  # MOV r5,r0
-    code(at: 13, value: 0x1451).  # QUOT r5,r1
-    code(at: 14, value: 0x0261).  # MOV r6,r1
-    code(at: 15, value: 0x1464).  # QUOT r6,r4
-    code(at: 16, value: 0x0272).  # MOV r7,r2
-    code(at: 17, value: 0x1473).  # QUOT r7,r3
-    code(at: 18, value: 0x0283).  # MOV r8,r3
-    code(at: 19, value: 0x1484).  # QUOT r8,r4
-    code(at: 20, value: 0x0294).  # MOV r9,r4
-    code(at: 21, value: 0x1492).  # QUOT r9,r2
-    code(at: 22, value: 0x02A3).  # MOV r10,r3
-    code(at: 23, value: 0x14A1).  # QUOT r10,r1
-    code(at: 24, value: 0x02B4).  # MOV r11,r4
-    code(at: 25, value: 0x14B1).  # QUOT r11,r1
-    code(at: 26, value: 0x02C0).  # MOV r12,r0
-    code(at: 27, value: 0x15C1).  # REM r12,r1
-    code(at: 28, value: 0x02D1).  # MOV r13,r1
-    code(at: 29, value: 0x15D4).  # REM r13,r4
-    code(at: 30, value: 0x02E2).  # MOV r14,r2
-    code(at: 31, value: 0x15E3).  # REM r14,r3
-    code(at: 32, value: 0x02F3).  # MOV r15,r3
-    code(at: 33, value: 0x15F4).  # REM r15,r4
-    code(at: 34, value: 0xFF10).  # MOV r16,r4
-    code(at: 35, value: 0x0204).
-    code(at: 36, value: 0xFF10).  # REM r16,r2
-    code(at: 37, value: 0x1502).
-    code(at: 38, value: 0xFF10).  # MOV r17,r3
-    code(at: 39, value: 0x0213).
-    code(at: 40, value: 0xFF10).  # REM r17,r1
-    code(at: 41, value: 0x1511).
-    code(at: 42, value: 0xFF10).  # MOV r18,r4
-    code(at: 43, value: 0x0224).
-    code(at: 44, value: 0xFF10).  # REM r18,r1
-    code(at: 45, value: 0x1521).
-    code(at: 46, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).  # LI r1,0x1
+    code(at: 4,   size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,   size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).  # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).  # LI r4,0xFFFF
+    code(at: 20,  size: 4, value: 0xC604FF7F).  # LIH r4,0x7FFF
+    code(at: 24,  size: 3, value: 0x020500).    # MOV r5,r0
+    code(at: 27,  size: 3, value: 0x140501).    # QUOT r5,r1
+    code(at: 30,  size: 3, value: 0x020601).    # MOV r6,r1
+    code(at: 33,  size: 3, value: 0x140604).    # QUOT r6,r4
+    code(at: 36,  size: 3, value: 0x020702).    # MOV r7,r2
+    code(at: 39,  size: 3, value: 0x140703).    # QUOT r7,r3
+    code(at: 42,  size: 3, value: 0x020803).    # MOV r8,r3
+    code(at: 45,  size: 3, value: 0x140804).    # QUOT r8,r4
+    code(at: 48,  size: 3, value: 0x020904).    # MOV r9,r4
+    code(at: 51,  size: 3, value: 0x140902).    # QUOT r9,r2
+    code(at: 54,  size: 3, value: 0x020A03).    # MOV r10,r3
+    code(at: 57,  size: 3, value: 0x140A01).    # QUOT r10,r1
+    code(at: 60,  size: 3, value: 0x020B04).    # MOV r11,r4
+    code(at: 63,  size: 3, value: 0x140B01).    # QUOT r11,r1
+    code(at: 66,  size: 3, value: 0x020C00).    # MOV r12,r0
+    code(at: 69,  size: 3, value: 0x150C01).    # REM r12,r1
+    code(at: 72,  size: 3, value: 0x020D01).    # MOV r13,r1
+    code(at: 75,  size: 3, value: 0x150D04).    # REM r13,r4
+    code(at: 78,  size: 3, value: 0x020E02).    # MOV r14,r2
+    code(at: 81,  size: 3, value: 0x150E03).    # REM r14,r3
+    code(at: 84,  size: 3, value: 0x020F03).    # MOV r15,r3
+    code(at: 87,  size: 3, value: 0x150F04).    # REM r15,r4
+    code(at: 90,  size: 3, value: 0x021004).    # MOV r16,r4
+    code(at: 93,  size: 3, value: 0x151002).    # REM r16,r2
+    code(at: 96,  size: 3, value: 0x021103).    # MOV r17,r3
+    code(at: 99,  size: 3, value: 0x151101).    # REM r17,r1
+    code(at: 102, size: 3, value: 0x021204).    # MOV r18,r4
+    code(at: 105, size: 3, value: 0x151201).    # REM r18,r1
+    code(at: 108, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 4, last_slot: 18) {
-    code(at: 0,  value: 0x0110).  # LI r1,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,  value: 0x8000).
-    code(at: 8,  value: 0x0140).  # LI r4,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11, value: 0x7FFF).
-    code(at: 12, value: 0x0250).  # MOV r5,r0
-    code(at: 13, value: 0x1651).  # DIV r5,r1
-    code(at: 14, value: 0x0261).  # MOV r6,r1
-    code(at: 15, value: 0x1664).  # DIV r6,r4
-    code(at: 16, value: 0x0272).  # MOV r7,r2
-    code(at: 17, value: 0x1673).  # DIV r7,r3
-    code(at: 18, value: 0x0283).  # MOV r8,r3
-    code(at: 19, value: 0x1684).  # DIV r8,r4
-    code(at: 20, value: 0x0294).  # MOV r9,r4
-    code(at: 21, value: 0x1692).  # DIV r9,r2
-    code(at: 22, value: 0x02A3).  # MOV r10,r3
-    code(at: 23, value: 0x16A1).  # DIV r10,r1
-    code(at: 24, value: 0x02B4).  # MOV r11,r4
-    code(at: 25, value: 0x16B1).  # DIV r11,r1
-    code(at: 26, value: 0x02C0).  # MOV r12,r0
-    code(at: 27, value: 0x17C1).  # MOD r12,r1
-    code(at: 28, value: 0x02D1).  # MOV r13,r1
-    code(at: 29, value: 0x17D4).  # MOD r13,r4
-    code(at: 30, value: 0x02E2).  # MOV r14,r2
-    code(at: 31, value: 0x17E3).  # MOD r14,r3
-    code(at: 32, value: 0x02F3).  # MOV r15,r3
-    code(at: 33, value: 0x17F4).  # MOD r15,r4
-    code(at: 34, value: 0xFF10).  # MOV r16,r4
-    code(at: 35, value: 0x0204).
-    code(at: 36, value: 0xFF10).  # MOD r16,r2
-    code(at: 37, value: 0x1702).
-    code(at: 38, value: 0xFF10).  # MOV r17,r3
-    code(at: 39, value: 0x0213).
-    code(at: 40, value: 0xFF10).  # MOD r17,r1
-    code(at: 41, value: 0x1711).
-    code(at: 42, value: 0xFF10).  # MOV r18,r4
-    code(at: 43, value: 0x0224).
-    code(at: 44, value: 0xFF10).  # MOD r18,r1
-    code(at: 45, value: 0x1721).
-    code(at: 46, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).  # LI r1,0x1
+    code(at: 4,   size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,   size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).  # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).  # LI r4,0xFFFF
+    code(at: 20,  size: 4, value: 0xC604FF7F).  # LIH r4,0x7FFF
+    code(at: 24,  size: 3, value: 0x020500).    # MOV r5,r0
+    code(at: 27,  size: 3, value: 0x160501).    # DIV r5,r1
+    code(at: 30,  size: 3, value: 0x020601).    # MOV r6,r1
+    code(at: 33,  size: 3, value: 0x160604).    # DIV r6,r4
+    code(at: 36,  size: 3, value: 0x020702).    # MOV r7,r2
+    code(at: 39,  size: 3, value: 0x160703).    # DIV r7,r3
+    code(at: 42,  size: 3, value: 0x020803).    # MOV r8,r3
+    code(at: 45,  size: 3, value: 0x160804).    # DIV r8,r4
+    code(at: 48,  size: 3, value: 0x020904).    # MOV r9,r4
+    code(at: 51,  size: 3, value: 0x160902).    # DIV r9,r2
+    code(at: 54,  size: 3, value: 0x020A03).    # MOV r10,r3
+    code(at: 57,  size: 3, value: 0x160A01).    # DIV r10,r1
+    code(at: 60,  size: 3, value: 0x020B04).    # MOV r11,r4
+    code(at: 63,  size: 3, value: 0x160B01).    # DIV r11,r1
+    code(at: 66,  size: 3, value: 0x020C00).    # MOV r12,r0
+    code(at: 69,  size: 3, value: 0x170C01).    # MOD r12,r1
+    code(at: 72,  size: 3, value: 0x020D01).    # MOV r13,r1
+    code(at: 75,  size: 3, value: 0x170D04).    # MOD r13,r4
+    code(at: 78,  size: 3, value: 0x020E02).    # MOV r14,r2
+    code(at: 81,  size: 3, value: 0x170E03).    # MOD r14,r3
+    code(at: 84,  size: 3, value: 0x020F03).    # MOV r15,r3
+    code(at: 87,  size: 3, value: 0x170F04).    # MOD r15,r4
+    code(at: 90,  size: 3, value: 0x021004).    # MOV r16,r4
+    code(at: 93,  size: 3, value: 0x171002).    # MOD r16,r2
+    code(at: 96,  size: 3, value: 0x021103).    # MOV r17,r3
+    code(at: 99,  size: 3, value: 0x171101).    # MOD r17,r1
+    code(at: 102, size: 3, value: 0x021204).    # MOV r18,r4
+    code(at: 105, size: 3, value: 0x171201).    # MOD r18,r1
+    code(at: 108, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 5, last_slot: 18) {
-    code(at: 0,  value: 0x0110).  # LI r1,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,  value: 0x8000).
-    code(at: 8,  value: 0x0140).  # LI r4,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11, value: 0x7FFF).
-    code(at: 12, value: 0x0250).  # MOV r5,r0
-    code(at: 13, value: 0x1851).  # DIVU r5,r1
-    code(at: 14, value: 0x0261).  # MOV r6,r1
-    code(at: 15, value: 0x1864).  # DIVU r6,r4
-    code(at: 16, value: 0x0272).  # MOV r7,r2
-    code(at: 17, value: 0x1873).  # DIVU r7,r3
-    code(at: 18, value: 0x0283).  # MOV r8,r3
-    code(at: 19, value: 0x1884).  # DIVU r8,r4
-    code(at: 20, value: 0x0294).  # MOV r9,r4
-    code(at: 21, value: 0x1892).  # DIVU r9,r2
-    code(at: 22, value: 0x02A3).  # MOV r10,r3
-    code(at: 23, value: 0x18A1).  # DIVU r10,r1
-    code(at: 24, value: 0x02B4).  # MOV r11,r4
-    code(at: 25, value: 0x18B1).  # DIVU r11,r1
-    code(at: 26, value: 0x02C0).  # MOV r12,r0
-    code(at: 27, value: 0x19C1).  # REMU r12,r1
-    code(at: 28, value: 0x02D1).  # MOV r13,r1
-    code(at: 29, value: 0x19D4).  # REMU r13,r4
-    code(at: 30, value: 0x02E2).  # MOV r14,r2
-    code(at: 31, value: 0x19E3).  # REMU r14,r3
-    code(at: 32, value: 0x02F3).  # MOV r15,r3
-    code(at: 33, value: 0x19F4).  # REMU r15,r4
-    code(at: 34, value: 0xFF10).  # MOV r16,r4
-    code(at: 35, value: 0x0204).
-    code(at: 36, value: 0xFF10).  # REMU r16,r2
-    code(at: 37, value: 0x1902).
-    code(at: 38, value: 0xFF10).  # MOV r17,r3
-    code(at: 39, value: 0x0213).
-    code(at: 40, value: 0xFF10).  # REMU r17,r1
-    code(at: 41, value: 0x1911).
-    code(at: 42, value: 0xFF10).  # MOV r18,r4
-    code(at: 43, value: 0x0224).
-    code(at: 44, value: 0xFF10).  # REMU r18,r1
-    code(at: 45, value: 0x1921).
-    code(at: 46, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).  # LI r1,0x1
+    code(at: 4,   size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,   size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).  # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).  # LI r4,0xFFFF
+    code(at: 20,  size: 4, value: 0xC604FF7F).  # LIH r4,0x7FFF
+    code(at: 24,  size: 3, value: 0x020500).    # MOV r5,r0
+    code(at: 27,  size: 3, value: 0x180501).    # DIVU r5,r1
+    code(at: 30,  size: 3, value: 0x020601).    # MOV r6,r1
+    code(at: 33,  size: 3, value: 0x180604).    # DIVU r6,r4
+    code(at: 36,  size: 3, value: 0x020702).    # MOV r7,r2
+    code(at: 39,  size: 3, value: 0x180703).    # DIVU r7,r3
+    code(at: 42,  size: 3, value: 0x020803).    # MOV r8,r3
+    code(at: 45,  size: 3, value: 0x180804).    # DIVU r8,r4
+    code(at: 48,  size: 3, value: 0x020904).    # MOV r9,r4
+    code(at: 51,  size: 3, value: 0x180902).    # DIVU r9,r2
+    code(at: 54,  size: 3, value: 0x020A03).    # MOV r10,r3
+    code(at: 57,  size: 3, value: 0x180A01).    # DIVU r10,r1
+    code(at: 60,  size: 3, value: 0x020B04).    # MOV r11,r4
+    code(at: 63,  size: 3, value: 0x180B01).    # DIVU r11,r1
+    code(at: 66,  size: 3, value: 0x020C00).    # MOV r12,r0
+    code(at: 69,  size: 3, value: 0x190C01).    # REMU r12,r1
+    code(at: 72,  size: 3, value: 0x020D01).    # MOV r13,r1
+    code(at: 75,  size: 3, value: 0x190D04).    # REMU r13,r4
+    code(at: 78,  size: 3, value: 0x020E02).    # MOV r14,r2
+    code(at: 81,  size: 3, value: 0x190E03).    # REMU r14,r3
+    code(at: 84,  size: 3, value: 0x020F03).    # MOV r15,r3
+    code(at: 87,  size: 3, value: 0x190F04).    # REMU r15,r4
+    code(at: 90,  size: 3, value: 0x021004).    # MOV r16,r4
+    code(at: 93,  size: 3, value: 0x191002).    # REMU r16,r2
+    code(at: 96,  size: 3, value: 0x021103).    # MOV r17,r3
+    code(at: 99,  size: 3, value: 0x191101).    # REMU r17,r1
+    code(at: 102, size: 3, value: 0x021204).    # MOV r18,r4
+    code(at: 105, size: 3, value: 0x191201).    # REMU r18,r1
+    code(at: 108, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 6, last_slot: 32) {
-    code(at: 0,  value: 0x0110).  # LI r1,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,  value: 0x8000).
-    code(at: 8,  value: 0x0140).  # LI r4,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11, value: 0x7FFF).
-    code(at: 12, value: 0x0250).  # MOV r5,r0
-    code(at: 13, value: 0xFF01).  # SHL r5,31
-    code(at: 14, value: 0x1B5F).
-    code(at: 15, value: 0x0261).  # MOV r6,r1
-    code(at: 16, value: 0xFF01).  # SHL r6,30
-    code(at: 17, value: 0x1B6E).
-    code(at: 18, value: 0x0272).  # MOV r7,r2
-    code(at: 19, value: 0x1B71).  # SHL r7,1
-    code(at: 20, value: 0x0283).  # MOV r8,r3
-    code(at: 21, value: 0x1B80).  # SHL r8,0
-    code(at: 22, value: 0x0294).  # MOV r9,r4
-    code(at: 23, value: 0xFF01).  # SHL r9,31
-    code(at: 24, value: 0x1B9F).
-    code(at: 25, value: 0x02A3).  # MOV r10,r3
-    code(at: 26, value: 0x1BA1).  # SHL r10,1
-    code(at: 27, value: 0x02B0).  # MOV r11,r0
-    code(at: 28, value: 0xFF01).  # SHR r11,31
-    code(at: 29, value: 0x0EBF).
-    code(at: 30, value: 0x02C1).  # MOV r12,r1
-    code(at: 31, value: 0xFF01).  # SHR r12,30
-    code(at: 32, value: 0x0ECE).
-    code(at: 33, value: 0x02D2).  # MOV r13,r2
-    code(at: 34, value: 0x0ED1).  # SHR r13,1
-    code(at: 35, value: 0x02E3).  # MOV r14,r3
-    code(at: 36, value: 0x0EE0).  # SHR r14,0
-    code(at: 37, value: 0x02F4).  # MOV r15,r4
-    code(at: 38, value: 0xFF01).  # SHR r15,31
-    code(at: 39, value: 0x0EFF).
-    code(at: 40, value: 0xFF10).  # MOV r16,r3
-    code(at: 41, value: 0x0203).
-    code(at: 42, value: 0xFF10).  # SHR r16,1
-    code(at: 43, value: 0x0E01).
-    code(at: 44, value: 0xFF10).  # MOV r17,r0
-    code(at: 45, value: 0x0210).
-    code(at: 46, value: 0xFF11).  # SAR r17,31
-    code(at: 47, value: 0x1C1F).
-    code(at: 48, value: 0xFF10).  # MOV r18,r1
-    code(at: 49, value: 0x0221).
-    code(at: 50, value: 0xFF11).  # SAR r18,30
-    code(at: 51, value: 0x1C2E).
-    code(at: 52, value: 0xFF10).  # MOV r19,r2
-    code(at: 53, value: 0x0232).
-    code(at: 54, value: 0xFF10).  # SAR r19,1
-    code(at: 55, value: 0x1C31).
-    code(at: 56, value: 0xFF10).  # MOV r20,r3
-    code(at: 57, value: 0x0243).
-    code(at: 58, value: 0xFF10).  # SAR r20,0
-    code(at: 59, value: 0x1C40).
-    code(at: 60, value: 0xFF10).  # MOV r21,r4
-    code(at: 61, value: 0x0254).
-    code(at: 62, value: 0xFF11).  # SAR r21,31
-    code(at: 63, value: 0x1C5F).
-    code(at: 64, value: 0xFF10).  # MOV r22,r3
-    code(at: 65, value: 0x0263).
-    code(at: 66, value: 0xFF10).  # SAR r22,1
-    code(at: 67, value: 0x1C61).
-    code(at: 68, value: 0xFF10).  # MOV r23,r0
-    code(at: 69, value: 0x0270).
-    code(at: 70, value: 0xFF11).  # SEXT r23,16
-    code(at: 71, value: 0xC270).
-    code(at: 72, value: 0xFF10).  # MOV r24,r1
-    code(at: 73, value: 0x0281).
-    code(at: 74, value: 0xFF10).  # SEXT r24,1
-    code(at: 75, value: 0xC281).
-    code(at: 76, value: 0xFF10).  # MOV r25,r2
-    code(at: 77, value: 0x0292).
-    code(at: 78, value: 0xFF11).  # SEXT r25,31
-    code(at: 79, value: 0xC29F).
-    code(at: 80, value: 0xFF10).  # MOV r26,r3
-    code(at: 81, value: 0x02A3).
-    code(at: 82, value: 0xFF11).  # SEXT r26,31
-    code(at: 83, value: 0xC2AF).
-    code(at: 84, value: 0xFF10).  # MOV r27,r4
-    code(at: 85, value: 0x02B4).
-    code(at: 86, value: 0xFF11).  # SEXT r27,16
-    code(at: 87, value: 0xC2B0).
-    code(at: 88, value: 0xFF10).  # MOV r28,r0
-    code(at: 89, value: 0x02C0).
-    code(at: 90, value: 0xFF11).  # ZEXT r28,16
-    code(at: 91, value: 0xC3C0).
-    code(at: 92, value: 0xFF10).  # MOV r29,r1
-    code(at: 93, value: 0x02D1).
-    code(at: 94, value: 0xFF10).  # ZEXT r29,1
-    code(at: 95, value: 0xC3D1).
-    code(at: 96, value: 0xFF10).  # MOV r30,r2
-    code(at: 97, value: 0x02E2).
-    code(at: 98, value: 0xFF11).  # ZEXT r30,31
-    code(at: 99, value: 0xC3EF).
-    code(at: 100, value: 0xFF10).  # MOV r31,r3
-    code(at: 101, value: 0x02F3).
-    code(at: 102, value: 0xFF11).  # ZEXT r31,31
-    code(at: 103, value: 0xC3FF).
-    code(at: 104, value: 0xFF20).  # MOV r32,r4
-    code(at: 105, value: 0x0204).
-    code(at: 106, value: 0xFF21).  # ZEXT r32,16
-    code(at: 107, value: 0xC300).
-    code(at: 108, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).  # LI r1,0x1
+    code(at: 4,   size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,   size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).  # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).  # LI r4,0xFFFF
+    code(at: 20,  size: 4, value: 0xC604FF7F).  # LIH r4,0x7FFF
+    code(at: 24,  size: 3, value: 0x020500).    # MOV r5,r0
+    code(at: 27,  size: 3, value: 0x1B051F).    # SHL r5,31
+    code(at: 30,  size: 3, value: 0x020601).    # MOV r6,r1
+    code(at: 33,  size: 3, value: 0x1B061E).    # SHL r6,30
+    code(at: 36,  size: 3, value: 0x020702).    # MOV r7,r2
+    code(at: 39,  size: 3, value: 0x1B0701).    # SHL r7,1
+    code(at: 42,  size: 3, value: 0x020803).    # MOV r8,r3
+    code(at: 45,  size: 3, value: 0x1B0800).    # SHL r8,0
+    code(at: 48,  size: 3, value: 0x020904).    # MOV r9,r4
+    code(at: 51,  size: 3, value: 0x1B091F).    # SHL r9,31
+    code(at: 54,  size: 3, value: 0x020A03).    # MOV r10,r3
+    code(at: 57,  size: 3, value: 0x1B0A01).    # SHL r10,1
+    code(at: 60,  size: 3, value: 0x020B00).    # MOV r11,r0
+    code(at: 63,  size: 3, value: 0x0E0B1F).    # SHR r11,31
+    code(at: 66,  size: 3, value: 0x020C01).    # MOV r12,r1
+    code(at: 69,  size: 3, value: 0x0E0C1E).    # SHR r12,30
+    code(at: 72,  size: 3, value: 0x020D02).    # MOV r13,r2
+    code(at: 75,  size: 3, value: 0x0E0D01).    # SHR r13,1
+    code(at: 78,  size: 3, value: 0x020E03).    # MOV r14,r3
+    code(at: 81,  size: 3, value: 0x0E0E00).    # SHR r14,0
+    code(at: 84,  size: 3, value: 0x020F04).    # MOV r15,r4
+    code(at: 87,  size: 3, value: 0x0E0F1F).    # SHR r15,31
+    code(at: 90,  size: 3, value: 0x021003).    # MOV r16,r3
+    code(at: 93,  size: 3, value: 0x0E1001).    # SHR r16,1
+    code(at: 96,  size: 3, value: 0x021100).    # MOV r17,r0
+    code(at: 99,  size: 3, value: 0x1C111F).    # SAR r17,31
+    code(at: 102, size: 3, value: 0x021201).    # MOV r18,r1
+    code(at: 105, size: 3, value: 0x1C121E).    # SAR r18,30
+    code(at: 108, size: 3, value: 0x021302).    # MOV r19,r2
+    code(at: 111, size: 3, value: 0x1C1301).    # SAR r19,1
+    code(at: 114, size: 3, value: 0x021403).    # MOV r20,r3
+    code(at: 117, size: 3, value: 0x1C1400).    # SAR r20,0
+    code(at: 120, size: 3, value: 0x021504).    # MOV r21,r4
+    code(at: 123, size: 3, value: 0x1C151F).    # SAR r21,31
+    code(at: 126, size: 3, value: 0x021603).    # MOV r22,r3
+    code(at: 129, size: 3, value: 0x1C1601).    # SAR r22,1
+    code(at: 132, size: 3, value: 0x021700).    # MOV r23,r0
+    code(at: 135, size: 3, value: 0xC21710).    # SEXT r23,16
+    code(at: 138, size: 3, value: 0x021801).    # MOV r24,r1
+    code(at: 141, size: 3, value: 0xC21801).    # SEXT r24,1
+    code(at: 144, size: 3, value: 0x021902).    # MOV r25,r2
+    code(at: 147, size: 3, value: 0xC2191F).    # SEXT r25,31
+    code(at: 150, size: 3, value: 0x021A03).    # MOV r26,r3
+    code(at: 153, size: 3, value: 0xC21A1F).    # SEXT r26,31
+    code(at: 156, size: 3, value: 0x021B04).    # MOV r27,r4
+    code(at: 159, size: 3, value: 0xC21B10).    # SEXT r27,16
+    code(at: 162, size: 3, value: 0x021C00).    # MOV r28,r0
+    code(at: 165, size: 3, value: 0xC31C10).    # ZEXT r28,16
+    code(at: 168, size: 3, value: 0x021D01).    # MOV r29,r1
+    code(at: 171, size: 3, value: 0xC31D01).    # ZEXT r29,1
+    code(at: 174, size: 3, value: 0x021E02).    # MOV r30,r2
+    code(at: 177, size: 3, value: 0xC31E1F).    # ZEXT r30,31
+    code(at: 180, size: 3, value: 0x021F03).    # MOV r31,r3
+    code(at: 183, size: 3, value: 0xC31F1F).    # ZEXT r31,31
+    code(at: 186, size: 3, value: 0x022004).    # MOV r32,r4
+    code(at: 189, size: 3, value: 0xC32010).    # ZEXT r32,16
+    code(at: 192, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 7, last_slot: 19) {
-    code(at: 0,  value: 0x0110).  # LI r1,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,  value: 0x8000).
-    code(at: 8,  value: 0x0140).  # LI r4,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11, value: 0x7FFF).
-    code(at: 12, value: 0x0250).  # MOV r5,r0
-    code(at: 13, value: 0x1D51).  # SHLV r5,r1
-    code(at: 14, value: 0x0261).  # MOV r6,r1
-    code(at: 15, value: 0x1D62).  # SHLV r6,r2
-    code(at: 16, value: 0x0272).  # MOV r7,r2
-    code(at: 17, value: 0x1D73).  # SHLV r7,r3
-    code(at: 18, value: 0x0283).  # MOV r8,r3
-    code(at: 19, value: 0x1D84).  # SHLV r8,r4
-    code(at: 20, value: 0x0294).  # MOV r9,r4
-    code(at: 21, value: 0x1D90).  # SHLV r9,r0
-    code(at: 22, value: 0x02A0).  # MOV r10,r0
-    code(at: 23, value: 0x1EA1).  # SHRV r10,r1
-    code(at: 24, value: 0x02B1).  # MOV r11,r1
-    code(at: 25, value: 0x1EB2).  # SHRV r11,r2
-    code(at: 26, value: 0x02C2).  # MOV r12,r2
-    code(at: 27, value: 0x1EC3).  # SHRV r12,r3
-    code(at: 28, value: 0x02D3).  # MOV r13,r3
-    code(at: 29, value: 0x1ED4).  # SHRV r13,r4
-    code(at: 30, value: 0x02E4).  # MOV r14,r4
-    code(at: 31, value: 0x1EE0).  # SHRV r14,r0
-    code(at: 32, value: 0x02F0).  # MOV r15,r0
-    code(at: 33, value: 0x1FF1).  # SARV r15,r1
-    code(at: 34, value: 0xFF10).  # MOV r16,r1
-    code(at: 35, value: 0x0201).
-    code(at: 36, value: 0xFF10).  # SARV r16,r2
-    code(at: 37, value: 0x1F02).
-    code(at: 38, value: 0xFF10).  # MOV r17,r2
-    code(at: 39, value: 0x0212).
-    code(at: 40, value: 0xFF10).  # SARV r17,r3
-    code(at: 41, value: 0x1F13).
-    code(at: 42, value: 0xFF10).  # MOV r18,r3
-    code(at: 43, value: 0x0223).
-    code(at: 44, value: 0xFF10).  # SARV r18,r4
-    code(at: 45, value: 0x1F24).
-    code(at: 46, value: 0xFF10).  # MOV r19,r4
-    code(at: 47, value: 0x0234).
-    code(at: 48, value: 0xFF10).  # SARV r19,r0
-    code(at: 49, value: 0x1F30).
-    code(at: 50, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).  # LI r1,0x1
+    code(at: 4,   size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,   size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).  # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).  # LI r4,0xFFFF
+    code(at: 20,  size: 4, value: 0xC604FF7F).  # LIH r4,0x7FFF
+    code(at: 24,  size: 3, value: 0x020500).    # MOV r5,r0
+    code(at: 27,  size: 3, value: 0x1D0501).    # SHLV r5,r1
+    code(at: 30,  size: 3, value: 0x020601).    # MOV r6,r1
+    code(at: 33,  size: 3, value: 0x1D0602).    # SHLV r6,r2
+    code(at: 36,  size: 3, value: 0x020702).    # MOV r7,r2
+    code(at: 39,  size: 3, value: 0x1D0703).    # SHLV r7,r3
+    code(at: 42,  size: 3, value: 0x020803).    # MOV r8,r3
+    code(at: 45,  size: 3, value: 0x1D0804).    # SHLV r8,r4
+    code(at: 48,  size: 3, value: 0x020904).    # MOV r9,r4
+    code(at: 51,  size: 3, value: 0x1D0900).    # SHLV r9,r0
+    code(at: 54,  size: 3, value: 0x020A00).    # MOV r10,r0
+    code(at: 57,  size: 3, value: 0x1E0A01).    # SHRV r10,r1
+    code(at: 60,  size: 3, value: 0x020B01).    # MOV r11,r1
+    code(at: 63,  size: 3, value: 0x1E0B02).    # SHRV r11,r2
+    code(at: 66,  size: 3, value: 0x020C02).    # MOV r12,r2
+    code(at: 69,  size: 3, value: 0x1E0C03).    # SHRV r12,r3
+    code(at: 72,  size: 3, value: 0x020D03).    # MOV r13,r3
+    code(at: 75,  size: 3, value: 0x1E0D04).    # SHRV r13,r4
+    code(at: 78,  size: 3, value: 0x020E04).    # MOV r14,r4
+    code(at: 81,  size: 3, value: 0x1E0E00).    # SHRV r14,r0
+    code(at: 84,  size: 3, value: 0x020F00).    # MOV r15,r0
+    code(at: 87,  size: 3, value: 0x1F0F01).    # SARV r15,r1
+    code(at: 90,  size: 3, value: 0x021001).    # MOV r16,r1
+    code(at: 93,  size: 3, value: 0x1F1002).    # SARV r16,r2
+    code(at: 96,  size: 3, value: 0x021102).    # MOV r17,r2
+    code(at: 99,  size: 3, value: 0x1F1103).    # SARV r17,r3
+    code(at: 102, size: 3, value: 0x021203).    # MOV r18,r3
+    code(at: 105, size: 3, value: 0x1F1204).    # SARV r18,r4
+    code(at: 108, size: 3, value: 0x021304).    # MOV r19,r4
+    code(at: 111, size: 3, value: 0x1F1300).    # SARV r19,r0
+    code(at: 114, size: 2, value: 0x0700).      # HALT r0
   }
 }
 process(id: :edges_add, prog: :edges, entry: 0, scratch: 0).

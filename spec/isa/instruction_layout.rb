@@ -2,50 +2,49 @@
 # frozen_string_literal: true
 
 # How an instruction lies in code, for the Ruby that writes code or follows
-# its branches: the units that hold it and where its branch goes. Every
-# position, width and count is a row of model, the checked model of spec/isa's
-# rules; the order of an instruction's parts and the PC that a delta counts
+# its branches: the bytes that hold it and where its branch goes. Every
+# place and count is a row of model, the checked model of spec/isa's rules;
+# the order of the bytes of a trailing unit and the PC that a delta counts
 # from are stated here alone, and test_isa.rb holds them against what the
 # rules decode.
 class InstructionLayout
   def initialize(model)
-    @fields = model.rows(:word_field).to_h { [_1.name, _1] }
-    @wide_prefix = model.rows(:constant).find { _1.name == :wide_prefix }.value
     @opcodes = model.rows(:opcode).to_h { [_1.mnemonic, _1] }
-    @trailing_units = model.rows(:trailing).to_h { [_1.name, _1.unit] }
+    @lengths = model.rows(:length).to_h { [_1.mnemonic, _1.bytes] }
+    @places = model.rows(:operand_field).to_h { [_1.name, _1.at] }
+    @trailing_bytes = model.rows(:trailing).to_h { [_1.name, _1.bytes] }
+    @unit_bytes = model.fetch(:constant, name: :trailing_unit_bytes).value
   end
 
-  # The units of an instruction: a prefix with the high part of A and B when
-  # either is wider than its field, the instruction word, then trailing, the
-  # value of each unit of the opcode's trailing kind.
-  def units(mnemonic, a, b, *trailing)
-    unless trailing.size == trailing_units(mnemonic)
-      raise ArgumentError, "#{mnemonic} has #{trailing_units(mnemonic)} trailing units, not #{trailing.size}"
+  # The bytes of an instruction: a and b are given for every row, and a field
+  # without a role has no byte; trailing is the value of the row's trailing
+  # unit and then, for the kinds that have one, of the byte after it.
+  def bytes(mnemonic, a, b, *trailing)
+    row = @opcodes.fetch(mnemonic)
+    operands = { a:, b: }.reject { |field, _| row.public_send(field) == :none }
+    tail = trailing.each_with_index.flat_map { |value, i| i.zero? ? unit(value) : [value] }
+    unless tail.size == @trailing_bytes.fetch(row.trailing)
+      raise ArgumentError, "#{mnemonic} does not take the trailing operands #{trailing.inspect}"
     end
 
-    [*(word(@wide_prefix, high(:a, a), high(:b, b)) if wide?(a, b)),
-     word(@opcodes.fetch(mnemonic).number, low(:a, a), low(:b, b)), *trailing]
+    out = [row.number]
+    operands.each { |field, value| out[@places.fetch(field)] = value }
+    (out + tail).each { |byte| raise ArgumentError, "#{mnemonic}: no byte holds #{byte.inspect}" unless byte in 0..255 }
   end
 
-  # How many units an instruction takes.
-  def length(mnemonic, a, b) = (wide?(a, b) ? 1 : 0) + 1 + trailing_units(mnemonic)
+  # How many bytes an instruction takes: its opcode alone gives it.
+  def length(mnemonic) = @lengths.fetch(mnemonic)
 
-  # The PC that the branch at pc goes to: delta counts from its end.
-  def target(pc, mnemonic, a, b, delta) = pc + length(mnemonic, a, b) + delta
+  # The PC that the branch at pc goes to: delta counts from its first byte,
+  # whatever the instruction is.
+  def target(pc, delta) = pc + delta
 
   private
 
-  def trailing_units(mnemonic) = @trailing_units.fetch(@opcodes.fetch(mnemonic).trailing)
-  def wide?(a, b) = high(:a, a).positive? || high(:b, b).positive?
+  # A trailing unit, the low byte first.
+  def unit(value)
+    raise ArgumentError, "no trailing unit holds #{value}" unless (0...(1 << (8 * @unit_bytes))).cover?(value)
 
-  # What the prefix holds of an operand: as many bits as the field itself.
-  def high(field, value)
-    width = @fields.fetch(field).width
-    raise ArgumentError, "operand #{field} cannot hold #{value}" unless (0...(1 << (2 * width))).cover?(value)
-
-    value >> width
+    Array.new(@unit_bytes) { (value >> (8 * _1)) & 0xFF }
   end
-
-  def low(field, value) = value & ((1 << @fields.fetch(field).width) - 1)
-  def word(op, a, b) = { op:, a:, b: }.sum { |field, value| value << @fields.fetch(field).shift }
 end

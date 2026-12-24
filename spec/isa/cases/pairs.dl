@@ -7,732 +7,484 @@
 # where it does not fault (36). test_isa.rb states every result.
 program(id: :pairs, role: :test) {
   function(id: 0, last_slot: 21) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0x0120).  # LI r2,0x1
-    code(at: 5,  value: 0x0001).
-    code(at: 6,  value: 0x0150).  # LI r5,0x1
-    code(at: 7,  value: 0x0001).
-    code(at: 8,  value: 0x0160).  # LI r6,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0xC660).  # LIH r6,0xFFFF
-    code(at: 11, value: 0xFFFF).
-    code(at: 12, value: 0x0276).  # MOV r7,r6
-    code(at: 13, value: 0xC680).  # LIH r8,0x8000
-    code(at: 14, value: 0x8000).
-    code(at: 15, value: 0x0190).  # LI r9,0xFFFF
-    code(at: 16, value: 0xFFFF).
-    code(at: 17, value: 0xC690).  # LIH r9,0xFFFF
-    code(at: 18, value: 0xFFFF).
-    code(at: 19, value: 0x02A0).  # MOV r10,r0
-    code(at: 20, value: 0x02B1).  # MOV r11,r1
-    code(at: 21, value: 0xC7A2).  # ADD64 r10,r2
-    code(at: 22, value: 0x02C4).  # MOV r12,r4
-    code(at: 23, value: 0x02D5).  # MOV r13,r5
-    code(at: 24, value: 0xC8C2).  # SUB64 r12,r2
-    code(at: 25, value: 0x02E0).  # MOV r14,r0
-    code(at: 26, value: 0x02F1).  # MOV r15,r1
-    code(at: 27, value: 0xCAE2).  # ADDO64 r14,r2
-    code(at: 28, value: 0xFF10).  # MOV r16,r4
-    code(at: 29, value: 0x0204).
-    code(at: 30, value: 0xFF10).  # MOV r17,r5
-    code(at: 31, value: 0x0215).
-    code(at: 32, value: 0xFF10).  # SUBO64 r16,r2
-    code(at: 33, value: 0xCB02).
-    code(at: 34, value: 0xFF10).  # MOV r18,r0
-    code(at: 35, value: 0x0220).
-    code(at: 36, value: 0xFF10).  # MOV r19,r1
-    code(at: 37, value: 0x0231).
-    code(at: 38, value: 0xFF10).  # MUL64 r18,r0
-    code(at: 39, value: 0xC920).
-    code(at: 40, value: 0xFF10).  # MOV r20,r4
-    code(at: 41, value: 0x0244).
-    code(at: 42, value: 0xFF10).  # MOV r21,r5
-    code(at: 43, value: 0x0255).
-    code(at: 44, value: 0xFF10).  # MULO64 r20,r8
-    code(at: 45, value: 0xCC48).
-    code(at: 46, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF
+    code(at: 8,  size: 4, value: 0x01020100).  # LI r2,0x1
+    code(at: 12, size: 4, value: 0x01050100).  # LI r5,0x1
+    code(at: 16, size: 4, value: 0x0106FFFF).  # LI r6,0xFFFF
+    code(at: 20, size: 4, value: 0xC606FFFF).  # LIH r6,0xFFFF
+    code(at: 24, size: 3, value: 0x020706).    # MOV r7,r6
+    code(at: 27, size: 4, value: 0xC6080080).  # LIH r8,0x8000
+    code(at: 31, size: 4, value: 0x0109FFFF).  # LI r9,0xFFFF
+    code(at: 35, size: 4, value: 0xC609FFFF).  # LIH r9,0xFFFF
+    code(at: 39, size: 3, value: 0x020A00).    # MOV r10,r0
+    code(at: 42, size: 3, value: 0x020B01).    # MOV r11,r1
+    code(at: 45, size: 3, value: 0xC70A02).    # ADD64 r10,r2
+    code(at: 48, size: 3, value: 0x020C04).    # MOV r12,r4
+    code(at: 51, size: 3, value: 0x020D05).    # MOV r13,r5
+    code(at: 54, size: 3, value: 0xC80C02).    # SUB64 r12,r2
+    code(at: 57, size: 3, value: 0x020E00).    # MOV r14,r0
+    code(at: 60, size: 3, value: 0x020F01).    # MOV r15,r1
+    code(at: 63, size: 3, value: 0xCA0E02).    # ADDO64 r14,r2
+    code(at: 66, size: 3, value: 0x021004).    # MOV r16,r4
+    code(at: 69, size: 3, value: 0x021105).    # MOV r17,r5
+    code(at: 72, size: 3, value: 0xCB1002).    # SUBO64 r16,r2
+    code(at: 75, size: 3, value: 0x021200).    # MOV r18,r0
+    code(at: 78, size: 3, value: 0x021301).    # MOV r19,r1
+    code(at: 81, size: 3, value: 0xC91200).    # MUL64 r18,r0
+    code(at: 84, size: 3, value: 0x021404).    # MOV r20,r4
+    code(at: 87, size: 3, value: 0x021505).    # MOV r21,r5
+    code(at: 90, size: 3, value: 0xCC1408).    # MULO64 r20,r8
+    code(at: 93, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 1, last_slot: 25) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0x0120).  # LI r2,0x1
-    code(at: 5,  value: 0x0001).
-    code(at: 6,  value: 0x0150).  # LI r5,0x1
-    code(at: 7,  value: 0x0001).
-    code(at: 8,  value: 0x0160).  # LI r6,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0xC660).  # LIH r6,0xFFFF
-    code(at: 11, value: 0xFFFF).
-    code(at: 12, value: 0x0276).  # MOV r7,r6
-    code(at: 13, value: 0xC680).  # LIH r8,0x8000
-    code(at: 14, value: 0x8000).
-    code(at: 15, value: 0x0190).  # LI r9,0xFFFF
-    code(at: 16, value: 0xFFFF).
-    code(at: 17, value: 0xC690).  # LIH r9,0xFFFF
-    code(at: 18, value: 0xFFFF).
-    code(at: 19, value: 0x02A6).  # MOV r10,r6
-    code(at: 20, value: 0x02B7).  # MOV r11,r7
-    code(at: 21, value: 0xD1A4).  # DIVU64 r10,r4
-    code(at: 22, value: 0x02C6).  # MOV r12,r6
-    code(at: 23, value: 0x02D7).  # MOV r13,r7
-    code(at: 24, value: 0xD2C4).  # REMU64 r12,r4
-    code(at: 25, value: 0x02E4).  # MOV r14,r4
-    code(at: 26, value: 0x02F5).  # MOV r15,r5
-    code(at: 27, value: 0xCDE4).  # QUOT64 r14,r4
-    code(at: 28, value: 0xFF10).  # MOV r16,r8
-    code(at: 29, value: 0x0208).
-    code(at: 30, value: 0xFF10).  # MOV r17,r9
-    code(at: 31, value: 0x0219).
-    code(at: 32, value: 0xFF10).  # DIV64 r16,r4
-    code(at: 33, value: 0xCF04).
-    code(at: 34, value: 0xFF10).  # MOV r18,r0
-    code(at: 35, value: 0x0220).
-    code(at: 36, value: 0xFF10).  # MOV r19,r1
-    code(at: 37, value: 0x0231).
-    code(at: 38, value: 0xFF10).  # EQ64 r18,r6
-    code(at: 39, value: 0xD926).
-    code(at: 40, value: 0xFF10).  # MOV r20,r4
-    code(at: 41, value: 0x0244).
-    code(at: 42, value: 0xFF10).  # MOV r21,r5
-    code(at: 43, value: 0x0255).
-    code(at: 44, value: 0xFF10).  # LTU64 r20,r0
-    code(at: 45, value: 0xDB40).
-    code(at: 46, value: 0xFF10).  # MOV r22,r0
-    code(at: 47, value: 0x0260).
-    code(at: 48, value: 0xFF10).  # MOV r23,r1
-    code(at: 49, value: 0x0271).
-    code(at: 50, value: 0xFF10).  # LT64 r22,r4
-    code(at: 51, value: 0xDA64).
-    code(at: 52, value: 0xFF10).  # MOV r24,r4
-    code(at: 53, value: 0x0284).
-    code(at: 54, value: 0xFF10).  # MOV r25,r5
-    code(at: 55, value: 0x0295).
-    code(at: 56, value: 0xFF10).  # LT64 r24,r6
-    code(at: 57, value: 0xDA86).
-    code(at: 58, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,   size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF
+    code(at: 8,   size: 4, value: 0x01020100).  # LI r2,0x1
+    code(at: 12,  size: 4, value: 0x01050100).  # LI r5,0x1
+    code(at: 16,  size: 4, value: 0x0106FFFF).  # LI r6,0xFFFF
+    code(at: 20,  size: 4, value: 0xC606FFFF).  # LIH r6,0xFFFF
+    code(at: 24,  size: 3, value: 0x020706).    # MOV r7,r6
+    code(at: 27,  size: 4, value: 0xC6080080).  # LIH r8,0x8000
+    code(at: 31,  size: 4, value: 0x0109FFFF).  # LI r9,0xFFFF
+    code(at: 35,  size: 4, value: 0xC609FFFF).  # LIH r9,0xFFFF
+    code(at: 39,  size: 3, value: 0x020A06).    # MOV r10,r6
+    code(at: 42,  size: 3, value: 0x020B07).    # MOV r11,r7
+    code(at: 45,  size: 3, value: 0xD10A04).    # DIVU64 r10,r4
+    code(at: 48,  size: 3, value: 0x020C06).    # MOV r12,r6
+    code(at: 51,  size: 3, value: 0x020D07).    # MOV r13,r7
+    code(at: 54,  size: 3, value: 0xD20C04).    # REMU64 r12,r4
+    code(at: 57,  size: 3, value: 0x020E04).    # MOV r14,r4
+    code(at: 60,  size: 3, value: 0x020F05).    # MOV r15,r5
+    code(at: 63,  size: 3, value: 0xCD0E04).    # QUOT64 r14,r4
+    code(at: 66,  size: 3, value: 0x021008).    # MOV r16,r8
+    code(at: 69,  size: 3, value: 0x021109).    # MOV r17,r9
+    code(at: 72,  size: 3, value: 0xCF1004).    # DIV64 r16,r4
+    code(at: 75,  size: 3, value: 0x021200).    # MOV r18,r0
+    code(at: 78,  size: 3, value: 0x021301).    # MOV r19,r1
+    code(at: 81,  size: 3, value: 0xD91206).    # EQ64 r18,r6
+    code(at: 84,  size: 3, value: 0x021404).    # MOV r20,r4
+    code(at: 87,  size: 3, value: 0x021505).    # MOV r21,r5
+    code(at: 90,  size: 3, value: 0xDB1400).    # LTU64 r20,r0
+    code(at: 93,  size: 3, value: 0x021600).    # MOV r22,r0
+    code(at: 96,  size: 3, value: 0x021701).    # MOV r23,r1
+    code(at: 99,  size: 3, value: 0xDA1604).    # LT64 r22,r4
+    code(at: 102, size: 3, value: 0x021804).    # MOV r24,r4
+    code(at: 105, size: 3, value: 0x021905).    # MOV r25,r5
+    code(at: 108, size: 3, value: 0xDA1806).    # LT64 r24,r6
+    code(at: 111, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 2, last_slot: 31) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0xC600).  # LIH r0,0x8000
-    code(at: 3,  value: 0x8000).
-    code(at: 4,  value: 0x0210).  # MOV r1,r0
-    code(at: 5,  value: 0x0220).  # MOV r2,r0
-    code(at: 6,  value: 0x0231).  # MOV r3,r1
-    code(at: 7,  value: 0xD320).  # SHL64 r2,0
-    code(at: 8,  value: 0x0240).  # MOV r4,r0
-    code(at: 9,  value: 0x0251).  # MOV r5,r1
-    code(at: 10, value: 0xD341).  # SHL64 r4,1
-    code(at: 11, value: 0x0260).  # MOV r6,r0
-    code(at: 12, value: 0x0271).  # MOV r7,r1
-    code(at: 13, value: 0xFF01).  # SHL64 r6,31
-    code(at: 14, value: 0xD36F).
-    code(at: 15, value: 0x0280).  # MOV r8,r0
-    code(at: 16, value: 0x0291).  # MOV r9,r1
-    code(at: 17, value: 0xFF02).  # SHL64 r8,32
-    code(at: 18, value: 0xD380).
-    code(at: 19, value: 0x02A0).  # MOV r10,r0
-    code(at: 20, value: 0x02B1).  # MOV r11,r1
-    code(at: 21, value: 0xFF03).  # SHL64 r10,63
-    code(at: 22, value: 0xD3AF).
-    code(at: 23, value: 0x02C0).  # MOV r12,r0
-    code(at: 24, value: 0x02D1).  # MOV r13,r1
-    code(at: 25, value: 0xD4C0).  # SHR64 r12,0
-    code(at: 26, value: 0x02E0).  # MOV r14,r0
-    code(at: 27, value: 0x02F1).  # MOV r15,r1
-    code(at: 28, value: 0xD4E1).  # SHR64 r14,1
-    code(at: 29, value: 0xFF10).  # MOV r16,r0
-    code(at: 30, value: 0x0200).
-    code(at: 31, value: 0xFF10).  # MOV r17,r1
-    code(at: 32, value: 0x0211).
-    code(at: 33, value: 0xFF11).  # SHR64 r16,31
-    code(at: 34, value: 0xD40F).
-    code(at: 35, value: 0xFF10).  # MOV r18,r0
-    code(at: 36, value: 0x0220).
-    code(at: 37, value: 0xFF10).  # MOV r19,r1
-    code(at: 38, value: 0x0231).
-    code(at: 39, value: 0xFF12).  # SHR64 r18,32
-    code(at: 40, value: 0xD420).
-    code(at: 41, value: 0xFF10).  # MOV r20,r0
-    code(at: 42, value: 0x0240).
-    code(at: 43, value: 0xFF10).  # MOV r21,r1
-    code(at: 44, value: 0x0251).
-    code(at: 45, value: 0xFF13).  # SHR64 r20,63
-    code(at: 46, value: 0xD44F).
-    code(at: 47, value: 0xFF10).  # MOV r22,r0
-    code(at: 48, value: 0x0260).
-    code(at: 49, value: 0xFF10).  # MOV r23,r1
-    code(at: 50, value: 0x0271).
-    code(at: 51, value: 0xFF10).  # SAR64 r22,0
-    code(at: 52, value: 0xD560).
-    code(at: 53, value: 0xFF10).  # MOV r24,r0
-    code(at: 54, value: 0x0280).
-    code(at: 55, value: 0xFF10).  # MOV r25,r1
-    code(at: 56, value: 0x0291).
-    code(at: 57, value: 0xFF10).  # SAR64 r24,1
-    code(at: 58, value: 0xD581).
-    code(at: 59, value: 0xFF10).  # MOV r26,r0
-    code(at: 60, value: 0x02A0).
-    code(at: 61, value: 0xFF10).  # MOV r27,r1
-    code(at: 62, value: 0x02B1).
-    code(at: 63, value: 0xFF11).  # SAR64 r26,31
-    code(at: 64, value: 0xD5AF).
-    code(at: 65, value: 0xFF10).  # MOV r28,r0
-    code(at: 66, value: 0x02C0).
-    code(at: 67, value: 0xFF10).  # MOV r29,r1
-    code(at: 68, value: 0x02D1).
-    code(at: 69, value: 0xFF12).  # SAR64 r28,32
-    code(at: 70, value: 0xD5C0).
-    code(at: 71, value: 0xFF10).  # MOV r30,r0
-    code(at: 72, value: 0x02E0).
-    code(at: 73, value: 0xFF10).  # MOV r31,r1
-    code(at: 74, value: 0x02F1).
-    code(at: 75, value: 0xFF13).  # SAR64 r30,63
-    code(at: 76, value: 0xD5EF).
-    code(at: 77, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01000100).  # LI r0,0x1
+    code(at: 4,   size: 4, value: 0xC6000080).  # LIH r0,0x8000
+    code(at: 8,   size: 3, value: 0x020100).    # MOV r1,r0
+    code(at: 11,  size: 3, value: 0x020200).    # MOV r2,r0
+    code(at: 14,  size: 3, value: 0x020301).    # MOV r3,r1
+    code(at: 17,  size: 3, value: 0xD30200).    # SHL64 r2,0
+    code(at: 20,  size: 3, value: 0x020400).    # MOV r4,r0
+    code(at: 23,  size: 3, value: 0x020501).    # MOV r5,r1
+    code(at: 26,  size: 3, value: 0xD30401).    # SHL64 r4,1
+    code(at: 29,  size: 3, value: 0x020600).    # MOV r6,r0
+    code(at: 32,  size: 3, value: 0x020701).    # MOV r7,r1
+    code(at: 35,  size: 3, value: 0xD3061F).    # SHL64 r6,31
+    code(at: 38,  size: 3, value: 0x020800).    # MOV r8,r0
+    code(at: 41,  size: 3, value: 0x020901).    # MOV r9,r1
+    code(at: 44,  size: 3, value: 0xD30820).    # SHL64 r8,32
+    code(at: 47,  size: 3, value: 0x020A00).    # MOV r10,r0
+    code(at: 50,  size: 3, value: 0x020B01).    # MOV r11,r1
+    code(at: 53,  size: 3, value: 0xD30A3F).    # SHL64 r10,63
+    code(at: 56,  size: 3, value: 0x020C00).    # MOV r12,r0
+    code(at: 59,  size: 3, value: 0x020D01).    # MOV r13,r1
+    code(at: 62,  size: 3, value: 0xD40C00).    # SHR64 r12,0
+    code(at: 65,  size: 3, value: 0x020E00).    # MOV r14,r0
+    code(at: 68,  size: 3, value: 0x020F01).    # MOV r15,r1
+    code(at: 71,  size: 3, value: 0xD40E01).    # SHR64 r14,1
+    code(at: 74,  size: 3, value: 0x021000).    # MOV r16,r0
+    code(at: 77,  size: 3, value: 0x021101).    # MOV r17,r1
+    code(at: 80,  size: 3, value: 0xD4101F).    # SHR64 r16,31
+    code(at: 83,  size: 3, value: 0x021200).    # MOV r18,r0
+    code(at: 86,  size: 3, value: 0x021301).    # MOV r19,r1
+    code(at: 89,  size: 3, value: 0xD41220).    # SHR64 r18,32
+    code(at: 92,  size: 3, value: 0x021400).    # MOV r20,r0
+    code(at: 95,  size: 3, value: 0x021501).    # MOV r21,r1
+    code(at: 98,  size: 3, value: 0xD4143F).    # SHR64 r20,63
+    code(at: 101, size: 3, value: 0x021600).    # MOV r22,r0
+    code(at: 104, size: 3, value: 0x021701).    # MOV r23,r1
+    code(at: 107, size: 3, value: 0xD51600).    # SAR64 r22,0
+    code(at: 110, size: 3, value: 0x021800).    # MOV r24,r0
+    code(at: 113, size: 3, value: 0x021901).    # MOV r25,r1
+    code(at: 116, size: 3, value: 0xD51801).    # SAR64 r24,1
+    code(at: 119, size: 3, value: 0x021A00).    # MOV r26,r0
+    code(at: 122, size: 3, value: 0x021B01).    # MOV r27,r1
+    code(at: 125, size: 3, value: 0xD51A1F).    # SAR64 r26,31
+    code(at: 128, size: 3, value: 0x021C00).    # MOV r28,r0
+    code(at: 131, size: 3, value: 0x021D01).    # MOV r29,r1
+    code(at: 134, size: 3, value: 0xD51C20).    # SAR64 r28,32
+    code(at: 137, size: 3, value: 0x021E00).    # MOV r30,r0
+    code(at: 140, size: 3, value: 0x021F01).    # MOV r31,r1
+    code(at: 143, size: 3, value: 0xD51E3F).    # SAR64 r30,63
+    code(at: 146, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 3, last_slot: 22) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0xC600).  # LIH r0,0x8000
-    code(at: 3,  value: 0x8000).
-    code(at: 4,  value: 0x0210).  # MOV r1,r0
-    code(at: 5,  value: 0x0120).  # LI r2,0x1
-    code(at: 6,  value: 0x0001).
-    code(at: 7,  value: 0x0130).  # LI r3,0x1F
-    code(at: 8,  value: 0x001F).
-    code(at: 9,  value: 0x0140).  # LI r4,0x20
-    code(at: 10, value: 0x0020).
-    code(at: 11, value: 0x0150).  # LI r5,0x3F
-    code(at: 12, value: 0x003F).
-    code(at: 13, value: 0x0160).  # LI r6,0x40
-    code(at: 14, value: 0x0040).
-    code(at: 15, value: 0x0170).  # LI r7,0xFFFF
-    code(at: 16, value: 0xFFFF).
-    code(at: 17, value: 0xC670).  # LIH r7,0xFFFF
-    code(at: 18, value: 0xFFFF).
-    code(at: 19, value: 0x0290).  # MOV r9,r0
-    code(at: 20, value: 0x02A1).  # MOV r10,r1
-    code(at: 21, value: 0xD698).  # SHLV64 r9,r8
-    code(at: 22, value: 0x02B0).  # MOV r11,r0
-    code(at: 23, value: 0x02C1).  # MOV r12,r1
-    code(at: 24, value: 0xD6B2).  # SHLV64 r11,r2
-    code(at: 25, value: 0x02D0).  # MOV r13,r0
-    code(at: 26, value: 0x02E1).  # MOV r14,r1
-    code(at: 27, value: 0xD6D3).  # SHLV64 r13,r3
-    code(at: 28, value: 0x02F0).  # MOV r15,r0
-    code(at: 29, value: 0xFF10).  # MOV r16,r1
-    code(at: 30, value: 0x0201).
-    code(at: 31, value: 0xD6F4).  # SHLV64 r15,r4
-    code(at: 32, value: 0xFF10).  # MOV r17,r0
-    code(at: 33, value: 0x0210).
-    code(at: 34, value: 0xFF10).  # MOV r18,r1
-    code(at: 35, value: 0x0221).
-    code(at: 36, value: 0xFF10).  # SHLV64 r17,r5
-    code(at: 37, value: 0xD615).
-    code(at: 38, value: 0xFF10).  # MOV r19,r0
-    code(at: 39, value: 0x0230).
-    code(at: 40, value: 0xFF10).  # MOV r20,r1
-    code(at: 41, value: 0x0241).
-    code(at: 42, value: 0xFF10).  # SHLV64 r19,r6
-    code(at: 43, value: 0xD636).
-    code(at: 44, value: 0xFF10).  # MOV r21,r0
-    code(at: 45, value: 0x0250).
-    code(at: 46, value: 0xFF10).  # MOV r22,r1
-    code(at: 47, value: 0x0261).
-    code(at: 48, value: 0xFF10).  # SHLV64 r21,r7
-    code(at: 49, value: 0xD657).
-    code(at: 50, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01000100).  # LI r0,0x1
+    code(at: 4,   size: 4, value: 0xC6000080).  # LIH r0,0x8000
+    code(at: 8,   size: 3, value: 0x020100).    # MOV r1,r0
+    code(at: 11,  size: 4, value: 0x01020100).  # LI r2,0x1
+    code(at: 15,  size: 4, value: 0x01031F00).  # LI r3,0x1F
+    code(at: 19,  size: 4, value: 0x01042000).  # LI r4,0x20
+    code(at: 23,  size: 4, value: 0x01053F00).  # LI r5,0x3F
+    code(at: 27,  size: 4, value: 0x01064000).  # LI r6,0x40
+    code(at: 31,  size: 4, value: 0x0107FFFF).  # LI r7,0xFFFF
+    code(at: 35,  size: 4, value: 0xC607FFFF).  # LIH r7,0xFFFF
+    code(at: 39,  size: 3, value: 0x020900).    # MOV r9,r0
+    code(at: 42,  size: 3, value: 0x020A01).    # MOV r10,r1
+    code(at: 45,  size: 3, value: 0xD60908).    # SHLV64 r9,r8
+    code(at: 48,  size: 3, value: 0x020B00).    # MOV r11,r0
+    code(at: 51,  size: 3, value: 0x020C01).    # MOV r12,r1
+    code(at: 54,  size: 3, value: 0xD60B02).    # SHLV64 r11,r2
+    code(at: 57,  size: 3, value: 0x020D00).    # MOV r13,r0
+    code(at: 60,  size: 3, value: 0x020E01).    # MOV r14,r1
+    code(at: 63,  size: 3, value: 0xD60D03).    # SHLV64 r13,r3
+    code(at: 66,  size: 3, value: 0x020F00).    # MOV r15,r0
+    code(at: 69,  size: 3, value: 0x021001).    # MOV r16,r1
+    code(at: 72,  size: 3, value: 0xD60F04).    # SHLV64 r15,r4
+    code(at: 75,  size: 3, value: 0x021100).    # MOV r17,r0
+    code(at: 78,  size: 3, value: 0x021201).    # MOV r18,r1
+    code(at: 81,  size: 3, value: 0xD61105).    # SHLV64 r17,r5
+    code(at: 84,  size: 3, value: 0x021300).    # MOV r19,r0
+    code(at: 87,  size: 3, value: 0x021401).    # MOV r20,r1
+    code(at: 90,  size: 3, value: 0xD61306).    # SHLV64 r19,r6
+    code(at: 93,  size: 3, value: 0x021500).    # MOV r21,r0
+    code(at: 96,  size: 3, value: 0x021601).    # MOV r22,r1
+    code(at: 99,  size: 3, value: 0xD61507).    # SHLV64 r21,r7
+    code(at: 102, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 4, last_slot: 22) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0xC600).  # LIH r0,0x8000
-    code(at: 3,  value: 0x8000).
-    code(at: 4,  value: 0x0210).  # MOV r1,r0
-    code(at: 5,  value: 0x0120).  # LI r2,0x1
-    code(at: 6,  value: 0x0001).
-    code(at: 7,  value: 0x0130).  # LI r3,0x1F
-    code(at: 8,  value: 0x001F).
-    code(at: 9,  value: 0x0140).  # LI r4,0x20
-    code(at: 10, value: 0x0020).
-    code(at: 11, value: 0x0150).  # LI r5,0x3F
-    code(at: 12, value: 0x003F).
-    code(at: 13, value: 0x0160).  # LI r6,0x40
-    code(at: 14, value: 0x0040).
-    code(at: 15, value: 0x0170).  # LI r7,0xFFFF
-    code(at: 16, value: 0xFFFF).
-    code(at: 17, value: 0xC670).  # LIH r7,0xFFFF
-    code(at: 18, value: 0xFFFF).
-    code(at: 19, value: 0x0290).  # MOV r9,r0
-    code(at: 20, value: 0x02A1).  # MOV r10,r1
-    code(at: 21, value: 0xD798).  # SHRV64 r9,r8
-    code(at: 22, value: 0x02B0).  # MOV r11,r0
-    code(at: 23, value: 0x02C1).  # MOV r12,r1
-    code(at: 24, value: 0xD7B2).  # SHRV64 r11,r2
-    code(at: 25, value: 0x02D0).  # MOV r13,r0
-    code(at: 26, value: 0x02E1).  # MOV r14,r1
-    code(at: 27, value: 0xD7D3).  # SHRV64 r13,r3
-    code(at: 28, value: 0x02F0).  # MOV r15,r0
-    code(at: 29, value: 0xFF10).  # MOV r16,r1
-    code(at: 30, value: 0x0201).
-    code(at: 31, value: 0xD7F4).  # SHRV64 r15,r4
-    code(at: 32, value: 0xFF10).  # MOV r17,r0
-    code(at: 33, value: 0x0210).
-    code(at: 34, value: 0xFF10).  # MOV r18,r1
-    code(at: 35, value: 0x0221).
-    code(at: 36, value: 0xFF10).  # SHRV64 r17,r5
-    code(at: 37, value: 0xD715).
-    code(at: 38, value: 0xFF10).  # MOV r19,r0
-    code(at: 39, value: 0x0230).
-    code(at: 40, value: 0xFF10).  # MOV r20,r1
-    code(at: 41, value: 0x0241).
-    code(at: 42, value: 0xFF10).  # SHRV64 r19,r6
-    code(at: 43, value: 0xD736).
-    code(at: 44, value: 0xFF10).  # MOV r21,r0
-    code(at: 45, value: 0x0250).
-    code(at: 46, value: 0xFF10).  # MOV r22,r1
-    code(at: 47, value: 0x0261).
-    code(at: 48, value: 0xFF10).  # SHRV64 r21,r7
-    code(at: 49, value: 0xD757).
-    code(at: 50, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01000100).  # LI r0,0x1
+    code(at: 4,   size: 4, value: 0xC6000080).  # LIH r0,0x8000
+    code(at: 8,   size: 3, value: 0x020100).    # MOV r1,r0
+    code(at: 11,  size: 4, value: 0x01020100).  # LI r2,0x1
+    code(at: 15,  size: 4, value: 0x01031F00).  # LI r3,0x1F
+    code(at: 19,  size: 4, value: 0x01042000).  # LI r4,0x20
+    code(at: 23,  size: 4, value: 0x01053F00).  # LI r5,0x3F
+    code(at: 27,  size: 4, value: 0x01064000).  # LI r6,0x40
+    code(at: 31,  size: 4, value: 0x0107FFFF).  # LI r7,0xFFFF
+    code(at: 35,  size: 4, value: 0xC607FFFF).  # LIH r7,0xFFFF
+    code(at: 39,  size: 3, value: 0x020900).    # MOV r9,r0
+    code(at: 42,  size: 3, value: 0x020A01).    # MOV r10,r1
+    code(at: 45,  size: 3, value: 0xD70908).    # SHRV64 r9,r8
+    code(at: 48,  size: 3, value: 0x020B00).    # MOV r11,r0
+    code(at: 51,  size: 3, value: 0x020C01).    # MOV r12,r1
+    code(at: 54,  size: 3, value: 0xD70B02).    # SHRV64 r11,r2
+    code(at: 57,  size: 3, value: 0x020D00).    # MOV r13,r0
+    code(at: 60,  size: 3, value: 0x020E01).    # MOV r14,r1
+    code(at: 63,  size: 3, value: 0xD70D03).    # SHRV64 r13,r3
+    code(at: 66,  size: 3, value: 0x020F00).    # MOV r15,r0
+    code(at: 69,  size: 3, value: 0x021001).    # MOV r16,r1
+    code(at: 72,  size: 3, value: 0xD70F04).    # SHRV64 r15,r4
+    code(at: 75,  size: 3, value: 0x021100).    # MOV r17,r0
+    code(at: 78,  size: 3, value: 0x021201).    # MOV r18,r1
+    code(at: 81,  size: 3, value: 0xD71105).    # SHRV64 r17,r5
+    code(at: 84,  size: 3, value: 0x021300).    # MOV r19,r0
+    code(at: 87,  size: 3, value: 0x021401).    # MOV r20,r1
+    code(at: 90,  size: 3, value: 0xD71306).    # SHRV64 r19,r6
+    code(at: 93,  size: 3, value: 0x021500).    # MOV r21,r0
+    code(at: 96,  size: 3, value: 0x021601).    # MOV r22,r1
+    code(at: 99,  size: 3, value: 0xD71507).    # SHRV64 r21,r7
+    code(at: 102, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 5, last_slot: 22) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0xC600).  # LIH r0,0x8000
-    code(at: 3,  value: 0x8000).
-    code(at: 4,  value: 0x0210).  # MOV r1,r0
-    code(at: 5,  value: 0x0120).  # LI r2,0x1
-    code(at: 6,  value: 0x0001).
-    code(at: 7,  value: 0x0130).  # LI r3,0x1F
-    code(at: 8,  value: 0x001F).
-    code(at: 9,  value: 0x0140).  # LI r4,0x20
-    code(at: 10, value: 0x0020).
-    code(at: 11, value: 0x0150).  # LI r5,0x3F
-    code(at: 12, value: 0x003F).
-    code(at: 13, value: 0x0160).  # LI r6,0x40
-    code(at: 14, value: 0x0040).
-    code(at: 15, value: 0x0170).  # LI r7,0xFFFF
-    code(at: 16, value: 0xFFFF).
-    code(at: 17, value: 0xC670).  # LIH r7,0xFFFF
-    code(at: 18, value: 0xFFFF).
-    code(at: 19, value: 0x0290).  # MOV r9,r0
-    code(at: 20, value: 0x02A1).  # MOV r10,r1
-    code(at: 21, value: 0xD898).  # SARV64 r9,r8
-    code(at: 22, value: 0x02B0).  # MOV r11,r0
-    code(at: 23, value: 0x02C1).  # MOV r12,r1
-    code(at: 24, value: 0xD8B2).  # SARV64 r11,r2
-    code(at: 25, value: 0x02D0).  # MOV r13,r0
-    code(at: 26, value: 0x02E1).  # MOV r14,r1
-    code(at: 27, value: 0xD8D3).  # SARV64 r13,r3
-    code(at: 28, value: 0x02F0).  # MOV r15,r0
-    code(at: 29, value: 0xFF10).  # MOV r16,r1
-    code(at: 30, value: 0x0201).
-    code(at: 31, value: 0xD8F4).  # SARV64 r15,r4
-    code(at: 32, value: 0xFF10).  # MOV r17,r0
-    code(at: 33, value: 0x0210).
-    code(at: 34, value: 0xFF10).  # MOV r18,r1
-    code(at: 35, value: 0x0221).
-    code(at: 36, value: 0xFF10).  # SARV64 r17,r5
-    code(at: 37, value: 0xD815).
-    code(at: 38, value: 0xFF10).  # MOV r19,r0
-    code(at: 39, value: 0x0230).
-    code(at: 40, value: 0xFF10).  # MOV r20,r1
-    code(at: 41, value: 0x0241).
-    code(at: 42, value: 0xFF10).  # SARV64 r19,r6
-    code(at: 43, value: 0xD836).
-    code(at: 44, value: 0xFF10).  # MOV r21,r0
-    code(at: 45, value: 0x0250).
-    code(at: 46, value: 0xFF10).  # MOV r22,r1
-    code(at: 47, value: 0x0261).
-    code(at: 48, value: 0xFF10).  # SARV64 r21,r7
-    code(at: 49, value: 0xD857).
-    code(at: 50, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01000100).  # LI r0,0x1
+    code(at: 4,   size: 4, value: 0xC6000080).  # LIH r0,0x8000
+    code(at: 8,   size: 3, value: 0x020100).    # MOV r1,r0
+    code(at: 11,  size: 4, value: 0x01020100).  # LI r2,0x1
+    code(at: 15,  size: 4, value: 0x01031F00).  # LI r3,0x1F
+    code(at: 19,  size: 4, value: 0x01042000).  # LI r4,0x20
+    code(at: 23,  size: 4, value: 0x01053F00).  # LI r5,0x3F
+    code(at: 27,  size: 4, value: 0x01064000).  # LI r6,0x40
+    code(at: 31,  size: 4, value: 0x0107FFFF).  # LI r7,0xFFFF
+    code(at: 35,  size: 4, value: 0xC607FFFF).  # LIH r7,0xFFFF
+    code(at: 39,  size: 3, value: 0x020900).    # MOV r9,r0
+    code(at: 42,  size: 3, value: 0x020A01).    # MOV r10,r1
+    code(at: 45,  size: 3, value: 0xD80908).    # SARV64 r9,r8
+    code(at: 48,  size: 3, value: 0x020B00).    # MOV r11,r0
+    code(at: 51,  size: 3, value: 0x020C01).    # MOV r12,r1
+    code(at: 54,  size: 3, value: 0xD80B02).    # SARV64 r11,r2
+    code(at: 57,  size: 3, value: 0x020D00).    # MOV r13,r0
+    code(at: 60,  size: 3, value: 0x020E01).    # MOV r14,r1
+    code(at: 63,  size: 3, value: 0xD80D03).    # SARV64 r13,r3
+    code(at: 66,  size: 3, value: 0x020F00).    # MOV r15,r0
+    code(at: 69,  size: 3, value: 0x021001).    # MOV r16,r1
+    code(at: 72,  size: 3, value: 0xD80F04).    # SARV64 r15,r4
+    code(at: 75,  size: 3, value: 0x021100).    # MOV r17,r0
+    code(at: 78,  size: 3, value: 0x021201).    # MOV r18,r1
+    code(at: 81,  size: 3, value: 0xD81105).    # SARV64 r17,r5
+    code(at: 84,  size: 3, value: 0x021300).    # MOV r19,r0
+    code(at: 87,  size: 3, value: 0x021401).    # MOV r20,r1
+    code(at: 90,  size: 3, value: 0xD81306).    # SARV64 r19,r6
+    code(at: 93,  size: 3, value: 0x021500).    # MOV r21,r0
+    code(at: 96,  size: 3, value: 0x021601).    # MOV r22,r1
+    code(at: 99,  size: 3, value: 0xD81507).    # SARV64 r21,r7
+    code(at: 102, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 6, last_slot: 13) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0x7FFF
-    code(at: 3,  value: 0x7FFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0x8000
-    code(at: 5,  value: 0x8000).
-    code(at: 6,  value: 0x0130).  # LI r3,0xFFFF
-    code(at: 7,  value: 0xFFFF).
-    code(at: 8,  value: 0xC630).  # LIH r3,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0x0140).  # LI r4,0xFFFF
-    code(at: 11, value: 0xFFFF).
-    code(at: 12, value: 0xC640).  # LIH r4,0xFFFF
-    code(at: 13, value: 0xFFFF).
-    code(at: 14, value: 0x0150).  # LI r5,0xFFFF
-    code(at: 15, value: 0xFFFF).
-    code(at: 16, value: 0xC650).  # LIH r5,0x3FFF
-    code(at: 17, value: 0x3FFF).
-    code(at: 18, value: 0xC670).  # LIH r7,0xC000
-    code(at: 19, value: 0xC000).
-    code(at: 20, value: 0x01A0).  # LI r10,0xFFFF
-    code(at: 21, value: 0xFFFF).
-    code(at: 22, value: 0xC6A0).  # LIH r10,0xFFFF
-    code(at: 23, value: 0xFFFF).
-    code(at: 24, value: 0x02C4).  # MOV r12,r4
-    code(at: 25, value: 0x01D0).  # LI r13,0xFFFF
-    code(at: 26, value: 0xFFFF).
-    code(at: 27, value: 0xC6D0).  # LIH r13,0x7FFF
-    code(at: 28, value: 0x7FFF).
-    code(at: 29, value: 0xFF02).  # FITS64 r0,32
-    code(at: 30, value: 0xDC00).
-    code(at: 31, value: 0xFF02).  # FITS64 r2,32
-    code(at: 32, value: 0xDC20).
-    code(at: 33, value: 0xFF03).  # FITS64 r4,63
-    code(at: 34, value: 0xDC4F).
-    code(at: 35, value: 0xFF03).  # FITS64 r6,63
-    code(at: 36, value: 0xDC6F).
-    code(at: 37, value: 0xDC80).  # FITS64 r8,0
-    code(at: 38, value: 0xFF02).  # FITU64 r10,32
-    code(at: 39, value: 0xDDA0).
-    code(at: 40, value: 0xFF03).  # FITU64 r12,63
-    code(at: 41, value: 0xDDCF).
-    code(at: 42, value: 0xDD80).  # FITU64 r8,0
-    code(at: 43, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FF7F).  # LIH r0,0x7FFF
+    code(at: 8,  size: 4, value: 0xC6020080).  # LIH r2,0x8000
+    code(at: 12, size: 4, value: 0x0103FFFF).  # LI r3,0xFFFF
+    code(at: 16, size: 4, value: 0xC603FFFF).  # LIH r3,0xFFFF
+    code(at: 20, size: 4, value: 0x0104FFFF).  # LI r4,0xFFFF
+    code(at: 24, size: 4, value: 0xC604FFFF).  # LIH r4,0xFFFF
+    code(at: 28, size: 4, value: 0x0105FFFF).  # LI r5,0xFFFF
+    code(at: 32, size: 4, value: 0xC605FF3F).  # LIH r5,0x3FFF
+    code(at: 36, size: 4, value: 0xC60700C0).  # LIH r7,0xC000
+    code(at: 40, size: 4, value: 0x010AFFFF).  # LI r10,0xFFFF
+    code(at: 44, size: 4, value: 0xC60AFFFF).  # LIH r10,0xFFFF
+    code(at: 48, size: 3, value: 0x020C04).    # MOV r12,r4
+    code(at: 51, size: 4, value: 0x010DFFFF).  # LI r13,0xFFFF
+    code(at: 55, size: 4, value: 0xC60DFF7F).  # LIH r13,0x7FFF
+    code(at: 59, size: 3, value: 0xDC0020).    # FITS64 r0,32
+    code(at: 62, size: 3, value: 0xDC0220).    # FITS64 r2,32
+    code(at: 65, size: 3, value: 0xDC043F).    # FITS64 r4,63
+    code(at: 68, size: 3, value: 0xDC063F).    # FITS64 r6,63
+    code(at: 71, size: 3, value: 0xDC0800).    # FITS64 r8,0
+    code(at: 74, size: 3, value: 0xDD0A20).    # FITU64 r10,32
+    code(at: 77, size: 3, value: 0xDD0C3F).    # FITU64 r12,63
+    code(at: 80, size: 3, value: 0xDD0800).    # FITU64 r8,0
+    code(at: 83, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 7, last_slot: 22) {
-    code(at: 0,  value: 0xC600).  # LIH r0,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0x0110).  # LI r1,0x1
-    code(at: 3,  value: 0x0001).
-    code(at: 4,  value: 0xC620).  # LIH r2,0x8000
-    code(at: 5,  value: 0x8000).
-    code(at: 6,  value: 0x0130).  # LI r3,0x1
-    code(at: 7,  value: 0x0001).
-    code(at: 8,  value: 0x0140).  # LI r4,0x2
-    code(at: 9,  value: 0x0002).
-    code(at: 10, value: 0x0150).  # LI r5,0x1
-    code(at: 11, value: 0x0001).
-    code(at: 12, value: 0xC660).  # LIH r6,0x8000
-    code(at: 13, value: 0x8000).
-    code(at: 14, value: 0x0170).  # LI r7,0x2
-    code(at: 15, value: 0x0002).
-    code(at: 16, value: 0x0180).  # LI r8,0x5
-    code(at: 17, value: 0x0005).
-    code(at: 18, value: 0x01D0).  # LI r13,0x1
-    code(at: 19, value: 0x0001).
-    code(at: 20, value: 0xFF10).  # LI r16,0x4
-    code(at: 21, value: 0x0100).
-    code(at: 22, value: 0x0004).
-    code(at: 23, value: 0xFF10).  # LI r18,0x1
-    code(at: 24, value: 0x0120).
-    code(at: 25, value: 0x0001).
-    code(at: 26, value: 0xFF10).  # LI r19,0x21
-    code(at: 27, value: 0x0130).
-    code(at: 28, value: 0x0021).
-    code(at: 29, value: 0xFF10).  # LI r20,0x1
-    code(at: 30, value: 0x0140).
-    code(at: 31, value: 0x0001).
-    code(at: 32, value: 0xFF10).  # LIH r21,0x8000
-    code(at: 33, value: 0xC650).
-    code(at: 34, value: 0x8000).
-    code(at: 35, value: 0xC700).  # ADD64 r0,r0
-    code(at: 36, value: 0xC723).  # ADD64 r2,r3
-    code(at: 37, value: 0xC765).  # ADD64 r6,r5
-    code(at: 38, value: 0xDA98).  # LT64 r9,r8
-    code(at: 39, value: 0xDABC).  # LT64 r11,r12
-    code(at: 40, value: 0xD9EE).  # EQ64 r14,r14
-    code(at: 41, value: 0xFF11).  # SHLV64 r16,r16
-    code(at: 42, value: 0xD600).
-    code(at: 43, value: 0xFF11).  # SHLV64 r18,r19
-    code(at: 44, value: 0xD623).
-    code(at: 45, value: 0xFF11).  # SHLV64 r21,r20
-    code(at: 46, value: 0xD654).
-    code(at: 47, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0xC6000080).  # LIH r0,0x8000
+    code(at: 4,  size: 4, value: 0x01010100).  # LI r1,0x1
+    code(at: 8,  size: 4, value: 0xC6020080).  # LIH r2,0x8000
+    code(at: 12, size: 4, value: 0x01030100).  # LI r3,0x1
+    code(at: 16, size: 4, value: 0x01040200).  # LI r4,0x2
+    code(at: 20, size: 4, value: 0x01050100).  # LI r5,0x1
+    code(at: 24, size: 4, value: 0xC6060080).  # LIH r6,0x8000
+    code(at: 28, size: 4, value: 0x01070200).  # LI r7,0x2
+    code(at: 32, size: 4, value: 0x01080500).  # LI r8,0x5
+    code(at: 36, size: 4, value: 0x010D0100).  # LI r13,0x1
+    code(at: 40, size: 4, value: 0x01100400).  # LI r16,0x4
+    code(at: 44, size: 4, value: 0x01120100).  # LI r18,0x1
+    code(at: 48, size: 4, value: 0x01132100).  # LI r19,0x21
+    code(at: 52, size: 4, value: 0x01140100).  # LI r20,0x1
+    code(at: 56, size: 4, value: 0xC6150080).  # LIH r21,0x8000
+    code(at: 60, size: 3, value: 0xC70000).    # ADD64 r0,r0
+    code(at: 63, size: 3, value: 0xC70203).    # ADD64 r2,r3
+    code(at: 66, size: 3, value: 0xC70605).    # ADD64 r6,r5
+    code(at: 69, size: 3, value: 0xDA0908).    # LT64 r9,r8
+    code(at: 72, size: 3, value: 0xDA0B0C).    # LT64 r11,r12
+    code(at: 75, size: 3, value: 0xD90E0E).    # EQ64 r14,r14
+    code(at: 78, size: 3, value: 0xD61010).    # SHLV64 r16,r16
+    code(at: 81, size: 3, value: 0xD61213).    # SHLV64 r18,r19
+    code(at: 84, size: 3, value: 0xD61514).    # SHLV64 r21,r20
+    code(at: 87, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 8, last_slot: 3) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0x0110).  # LI r1,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC610).  # LIH r1,0x7FFF
-    code(at: 7,  value: 0x7FFF).
-    code(at: 8,  value: 0x0120).  # LI r2,0x1
-    code(at: 9,  value: 0x0001).
-    code(at: 10, value: 0xCA02).  # ADDO64 r0,r2
-    code(at: 11, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF
+    code(at: 8,  size: 4, value: 0x0101FFFF).  # LI r1,0xFFFF
+    code(at: 12, size: 4, value: 0xC601FF7F).  # LIH r1,0x7FFF
+    code(at: 16, size: 4, value: 0x01020100).  # LI r2,0x1
+    code(at: 20, size: 3, value: 0xCA0002).    # ADDO64 r0,r2
+    code(at: 23, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 9, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0x0232).  # MOV r3,r2
-    code(at: 7,  value: 0xCA02).  # ADDO64 r0,r2
-    code(at: 8,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4,  size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,  size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12, size: 3, value: 0x020302).    # MOV r3,r2
+    code(at: 15, size: 3, value: 0xCA0002).    # ADDO64 r0,r2
+    code(at: 18, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 10, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0xC630).  # LIH r3,0x8000
-    code(at: 3,  value: 0x8000).
-    code(at: 4,  value: 0xCA02).  # ADDO64 r0,r2
-    code(at: 5,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4,  size: 4, value: 0xC6030080).  # LIH r3,0x8000
+    code(at: 8,  size: 3, value: 0xCA0002).    # ADDO64 r0,r2
+    code(at: 11, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 11, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0x0120).  # LI r2,0x1
-    code(at: 3,  value: 0x0001).
-    code(at: 4,  value: 0xCB02).  # SUBO64 r0,r2
-    code(at: 5,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4,  size: 4, value: 0x01020100).  # LI r2,0x1
+    code(at: 8,  size: 3, value: 0xCB0002).    # SUBO64 r0,r2
+    code(at: 11, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 12, last_slot: 3) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0x0110).  # LI r1,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC610).  # LIH r1,0x7FFF
-    code(at: 7,  value: 0x7FFF).
-    code(at: 8,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 11, value: 0xFFFF).
-    code(at: 12, value: 0x0232).  # MOV r3,r2
-    code(at: 13, value: 0xCB02).  # SUBO64 r0,r2
-    code(at: 14, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF
+    code(at: 8,  size: 4, value: 0x0101FFFF).  # LI r1,0xFFFF
+    code(at: 12, size: 4, value: 0xC601FF7F).  # LIH r1,0x7FFF
+    code(at: 16, size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 20, size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 24, size: 3, value: 0x020302).    # MOV r3,r2
+    code(at: 27, size: 3, value: 0xCB0002).    # SUBO64 r0,r2
+    code(at: 30, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 13, last_slot: 3) {
-    code(at: 0,  value: 0xC630).  # LIH r3,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0xCB02).  # SUBO64 r0,r2
-    code(at: 3,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0xC6030080).  # LIH r3,0x8000
+    code(at: 4, size: 3, value: 0xCB0002).    # SUBO64 r0,r2
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 14, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0x0232).  # MOV r3,r2
-    code(at: 7,  value: 0xCC02).  # MULO64 r0,r2
-    code(at: 8,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4,  size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,  size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12, size: 3, value: 0x020302).    # MOV r3,r2
+    code(at: 15, size: 3, value: 0xCC0002).    # MULO64 r0,r2
+    code(at: 18, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 15, last_slot: 3) {
-    code(at: 0,  value: 0x0110).  # LI r1,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0xC620).  # LIH r2,0x8000
-    code(at: 3,  value: 0x8000).
-    code(at: 4,  value: 0xCC02).  # MULO64 r0,r2
-    code(at: 5,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x01010100).  # LI r1,0x1
+    code(at: 4,  size: 4, value: 0xC6020080).  # LIH r2,0x8000
+    code(at: 8,  size: 3, value: 0xCC0002).    # MULO64 r0,r2
+    code(at: 11, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 16, last_slot: 3) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 7,  value: 0xFFFF).
-    code(at: 8,  value: 0xCC02).  # MULO64 r0,r2
-    code(at: 9,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF
+    code(at: 8,  size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 12, size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 16, size: 3, value: 0xCC0002).    # MULO64 r0,r2
+    code(at: 19, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 17, last_slot: 3) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0x0110).  # LI r1,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC610).  # LIH r1,0x7FFF
-    code(at: 7,  value: 0x7FFF).
-    code(at: 8,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 9,  value: 0xFFFF).
-    code(at: 10, value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 11, value: 0xFFFF).
-    code(at: 12, value: 0x0130).  # LI r3,0xFFFF
-    code(at: 13, value: 0xFFFF).
-    code(at: 14, value: 0xC630).  # LIH r3,0x7FFF
-    code(at: 15, value: 0x7FFF).
-    code(at: 16, value: 0xCC02).  # MULO64 r0,r2
-    code(at: 17, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF
+    code(at: 8,  size: 4, value: 0x0101FFFF).  # LI r1,0xFFFF
+    code(at: 12, size: 4, value: 0xC601FF7F).  # LIH r1,0x7FFF
+    code(at: 16, size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 20, size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 24, size: 4, value: 0x0103FFFF).  # LI r3,0xFFFF
+    code(at: 28, size: 4, value: 0xC603FF7F).  # LIH r3,0x7FFF
+    code(at: 32, size: 3, value: 0xCC0002).    # MULO64 r0,r2
+    code(at: 35, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 18, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0x0120).  # LI r2,0x2
-    code(at: 3,  value: 0x0002).
-    code(at: 4,  value: 0xCC02).  # MULO64 r0,r2
-    code(at: 5,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4,  size: 4, value: 0x01020200).  # LI r2,0x2
+    code(at: 8,  size: 3, value: 0xCC0002).    # MULO64 r0,r2
+    code(at: 11, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 19, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0xC630).  # LIH r3,0x8000
-    code(at: 3,  value: 0x8000).
-    code(at: 4,  value: 0xCC02).  # MULO64 r0,r2
-    code(at: 5,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4,  size: 4, value: 0xC6030080).  # LIH r3,0x8000
+    code(at: 8,  size: 3, value: 0xCC0002).    # MULO64 r0,r2
+    code(at: 11, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 20, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0x0232).  # MOV r3,r2
-    code(at: 7,  value: 0xCD02).  # QUOT64 r0,r2
-    code(at: 8,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4,  size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,  size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12, size: 3, value: 0x020302).    # MOV r3,r2
+    code(at: 15, size: 3, value: 0xCD0002).    # QUOT64 r0,r2
+    code(at: 18, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 21, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0x0232).  # MOV r3,r2
-    code(at: 7,  value: 0xCF02).  # DIV64 r0,r2
-    code(at: 8,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4,  size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,  size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12, size: 3, value: 0x020302).    # MOV r3,r2
+    code(at: 15, size: 3, value: 0xCF0002).    # DIV64 r0,r2
+    code(at: 18, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 22, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0xCD02).  # QUOT64 r0,r2
-    code(at: 3,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4, size: 3, value: 0xCD0002).    # QUOT64 r0,r2
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 23, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0xCE02).  # REM64 r0,r2
-    code(at: 3,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4, size: 3, value: 0xCE0002).    # REM64 r0,r2
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 24, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0xCF02).  # DIV64 r0,r2
-    code(at: 3,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4, size: 3, value: 0xCF0002).    # DIV64 r0,r2
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 25, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0xD002).  # MOD64 r0,r2
-    code(at: 3,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4, size: 3, value: 0xD00002).    # MOD64 r0,r2
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 26, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0xD102).  # DIVU64 r0,r2
-    code(at: 3,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4, size: 3, value: 0xD10002).    # DIVU64 r0,r2
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 27, last_slot: 3) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0xD202).  # REMU64 r0,r2
-    code(at: 3,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4, size: 3, value: 0xD20002).    # REMU64 r0,r2
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 28, last_slot: 1) {
-    code(at: 0,  value: 0xC600).  # LIH r0,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0xFF02).  # FITS64 r0,32
-    code(at: 3,  value: 0xDC00).
-    code(at: 4,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0xC6000080).  # LIH r0,0x8000
+    code(at: 4, size: 3, value: 0xDC0020).    # FITS64 r0,32
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 29, last_slot: 1) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0x7FFF
-    code(at: 3,  value: 0x7FFF).
-    code(at: 4,  value: 0x0110).  # LI r1,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC610).  # LIH r1,0xFFFF
-    code(at: 7,  value: 0xFFFF).
-    code(at: 8,  value: 0xFF02).  # FITS64 r0,32
-    code(at: 9,  value: 0xDC00).
-    code(at: 10, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FF7F).  # LIH r0,0x7FFF
+    code(at: 8,  size: 4, value: 0x0101FFFF).  # LI r1,0xFFFF
+    code(at: 12, size: 4, value: 0xC601FFFF).  # LIH r1,0xFFFF
+    code(at: 16, size: 3, value: 0xDC0020).    # FITS64 r0,32
+    code(at: 19, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 30, last_slot: 1) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0x0110).  # LI r1,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0xC610).  # LIH r1,0x7FFF
-    code(at: 7,  value: 0x7FFF).
-    code(at: 8,  value: 0xFF03).  # FITS64 r0,63
-    code(at: 9,  value: 0xDC0F).
-    code(at: 10, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF
+    code(at: 8,  size: 4, value: 0x0101FFFF).  # LI r1,0xFFFF
+    code(at: 12, size: 4, value: 0xC601FF7F).  # LIH r1,0x7FFF
+    code(at: 16, size: 3, value: 0xDC003F).    # FITS64 r0,63
+    code(at: 19, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 31, last_slot: 1) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0x0210).  # MOV r1,r0
-    code(at: 5,  value: 0xDC00).  # FITS64 r0,0
-    code(at: 6,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF
+    code(at: 8,  size: 3, value: 0x020100).    # MOV r1,r0
+    code(at: 11, size: 3, value: 0xDC0000).    # FITS64 r0,0
+    code(at: 14, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 32, last_slot: 1) {
-    code(at: 0,  value: 0x0110).  # LI r1,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0xFF02).  # FITU64 r0,32
-    code(at: 3,  value: 0xDD00).
-    code(at: 4,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0x01010100).  # LI r1,0x1
+    code(at: 4, size: 3, value: 0xDD0020).    # FITU64 r0,32
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 33, last_slot: 1) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0x0210).  # MOV r1,r0
-    code(at: 5,  value: 0xFF03).  # FITU64 r0,63
-    code(at: 6,  value: 0xDD0F).
-    code(at: 7,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF
+    code(at: 8,  size: 3, value: 0x020100).    # MOV r1,r0
+    code(at: 11, size: 3, value: 0xDD003F).    # FITU64 r0,63
+    code(at: 14, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 34, last_slot: 1) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0xFF03).  # FITU64 r0,63
-    code(at: 3,  value: 0xDD0F).
-    code(at: 4,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4, size: 3, value: 0xDD003F).    # FITU64 r0,63
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 35, last_slot: 1) {
-    code(at: 0,  value: 0x0110).  # LI r1,0x1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0xDD00).  # FITU64 r0,0
-    code(at: 3,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0x01010100).  # LI r1,0x1
+    code(at: 4, size: 3, value: 0xDD0000).    # FITU64 r0,0
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 36, last_slot: 11) {
-    code(at: 0,  value: 0xC610).  # LIH r1,0x8000
-    code(at: 1,  value: 0x8000).
-    code(at: 2,  value: 0x0120).  # LI r2,0xFFFF
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,  value: 0xFFFF).
-    code(at: 6,  value: 0x0232).  # MOV r3,r2
-    code(at: 7,  value: 0x0240).  # MOV r4,r0
-    code(at: 8,  value: 0x0251).  # MOV r5,r1
-    code(at: 9,  value: 0xCE42).  # REM64 r4,r2
-    code(at: 10, value: 0x0260).  # MOV r6,r0
-    code(at: 11, value: 0x0271).  # MOV r7,r1
-    code(at: 12, value: 0xD062).  # MOD64 r6,r2
-    code(at: 13, value: 0x0280).  # MOV r8,r0
-    code(at: 14, value: 0x0291).  # MOV r9,r1
-    code(at: 15, value: 0xD182).  # DIVU64 r8,r2
-    code(at: 16, value: 0x02A0).  # MOV r10,r0
-    code(at: 17, value: 0x02B1).  # MOV r11,r1
-    code(at: 18, value: 0xD2A2).  # REMU64 r10,r2
-    code(at: 19, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0xC6010080).  # LIH r1,0x8000
+    code(at: 4,  size: 4, value: 0x0102FFFF).  # LI r2,0xFFFF
+    code(at: 8,  size: 4, value: 0xC602FFFF).  # LIH r2,0xFFFF
+    code(at: 12, size: 3, value: 0x020302).    # MOV r3,r2
+    code(at: 15, size: 3, value: 0x020400).    # MOV r4,r0
+    code(at: 18, size: 3, value: 0x020501).    # MOV r5,r1
+    code(at: 21, size: 3, value: 0xCE0402).    # REM64 r4,r2
+    code(at: 24, size: 3, value: 0x020600).    # MOV r6,r0
+    code(at: 27, size: 3, value: 0x020701).    # MOV r7,r1
+    code(at: 30, size: 3, value: 0xD00602).    # MOD64 r6,r2
+    code(at: 33, size: 3, value: 0x020800).    # MOV r8,r0
+    code(at: 36, size: 3, value: 0x020901).    # MOV r9,r1
+    code(at: 39, size: 3, value: 0xD10802).    # DIVU64 r8,r2
+    code(at: 42, size: 3, value: 0x020A00).    # MOV r10,r0
+    code(at: 45, size: 3, value: 0x020B01).    # MOV r11,r1
+    code(at: 48, size: 3, value: 0xD20A02).    # REMU64 r10,r2
+    code(at: 51, size: 2, value: 0x0700).      # HALT r0
   }
 }
 process(id: :pair_carry, prog: :pairs, entry: 0, scratch: 0).

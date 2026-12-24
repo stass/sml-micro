@@ -6,150 +6,101 @@
 # unsigned fit to 31 bits.
 program(id: :widths, role: :test) {
   function(id: 0, last_slot: 9) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x7F      r0 = 127
-    code(at: 1,  value: 0x007F).
-    code(at: 2,  value: 0xC208).  # SEXT r0,8
-    code(at: 3,  value: 0x0110).  # LI r1,0x80      r1 = 128
-    code(at: 4,  value: 0x0080).
-    code(at: 5,  value: 0xC218).  # SEXT r1,8
-    code(at: 6,  value: 0x0120).  # LI r2,0x0
-    code(at: 7,  value: 0x0000).
-    code(at: 8,  value: 0xC620).  # LIH r2,0x4000   r2 = 0x40000000
-    code(at: 9,  value: 0x4000).
-    code(at: 10, value: 0xFF01).  # SEXT r2,31
-    code(at: 11, value: 0xC22F).
-    code(at: 12, value: 0x0130).  # LI r3,0xFFFF
-    code(at: 13, value: 0xFFFF).
-    code(at: 14, value: 0xC630).  # LIH r3,0x3FFF   r3 = 0x3FFFFFFF
-    code(at: 15, value: 0x3FFF).
-    code(at: 16, value: 0xFF01).  # SEXT r3,31
-    code(at: 17, value: 0xC23F).
-    code(at: 18, value: 0x0140).  # LI r4,0x1       r4 = 1
-    code(at: 19, value: 0x0001).
-    code(at: 20, value: 0xC241).  # SEXT r4,1
-    code(at: 21, value: 0x0150).  # LI r5,0x2       r5 = 2
-    code(at: 22, value: 0x0002).
-    code(at: 23, value: 0xC251).  # SEXT r5,1
-    code(at: 24, value: 0x0160).  # LI r6,0xFFFF
-    code(at: 25, value: 0xFFFF).
-    code(at: 26, value: 0xC660).  # LIH r6,0xFFFF   r6 = -1
-    code(at: 27, value: 0xFFFF).
-    code(at: 28, value: 0xC368).  # ZEXT r6,8
-    code(at: 29, value: 0x0170).  # LI r7,0xFFFF
-    code(at: 30, value: 0xFFFF).
-    code(at: 31, value: 0xC670).  # LIH r7,0xFFFF   r7 = -1
-    code(at: 32, value: 0xFFFF).
-    code(at: 33, value: 0xFF01).  # ZEXT r7,31
-    code(at: 34, value: 0xC37F).
-    code(at: 35, value: 0x0180).  # LI r8,0xFFFF
-    code(at: 36, value: 0xFFFF).
-    code(at: 37, value: 0xC680).  # LIH r8,0xFFFF   r8 = -1
-    code(at: 38, value: 0xFFFF).
-    code(at: 39, value: 0xC381).  # ZEXT r8,1
-    code(at: 40, value: 0x0190).  # LI r9,0x42
-    code(at: 41, value: 0x0042).
-    code(at: 42, value: 0xC690).  # LIH r9,0x7FC0   r9 = 0x7FC00042
-    code(at: 43, value: 0x7FC0).
-    code(at: 44, value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0x01007F00).  # LI r0,0x7F      r0 = 127
+    code(at: 4,  size: 3, value: 0xC20008).    # SEXT r0,8
+    code(at: 7,  size: 4, value: 0x01018000).  # LI r1,0x80      r1 = 128
+    code(at: 11, size: 3, value: 0xC20108).    # SEXT r1,8
+    code(at: 14, size: 4, value: 0x01020000).  # LI r2,0x0
+    code(at: 18, size: 4, value: 0xC6020040).  # LIH r2,0x4000   r2 = 0x40000000
+    code(at: 22, size: 3, value: 0xC2021F).    # SEXT r2,31
+    code(at: 25, size: 4, value: 0x0103FFFF).  # LI r3,0xFFFF
+    code(at: 29, size: 4, value: 0xC603FF3F).  # LIH r3,0x3FFF   r3 = 0x3FFFFFFF
+    code(at: 33, size: 3, value: 0xC2031F).    # SEXT r3,31
+    code(at: 36, size: 4, value: 0x01040100).  # LI r4,0x1       r4 = 1
+    code(at: 40, size: 3, value: 0xC20401).    # SEXT r4,1
+    code(at: 43, size: 4, value: 0x01050200).  # LI r5,0x2       r5 = 2
+    code(at: 47, size: 3, value: 0xC20501).    # SEXT r5,1
+    code(at: 50, size: 4, value: 0x0106FFFF).  # LI r6,0xFFFF
+    code(at: 54, size: 4, value: 0xC606FFFF).  # LIH r6,0xFFFF   r6 = -1
+    code(at: 58, size: 3, value: 0xC30608).    # ZEXT r6,8
+    code(at: 61, size: 4, value: 0x0107FFFF).  # LI r7,0xFFFF
+    code(at: 65, size: 4, value: 0xC607FFFF).  # LIH r7,0xFFFF   r7 = -1
+    code(at: 69, size: 3, value: 0xC3071F).    # ZEXT r7,31
+    code(at: 72, size: 4, value: 0x0108FFFF).  # LI r8,0xFFFF
+    code(at: 76, size: 4, value: 0xC608FFFF).  # LIH r8,0xFFFF   r8 = -1
+    code(at: 80, size: 3, value: 0xC30801).    # ZEXT r8,1
+    code(at: 83, size: 4, value: 0x01094200).  # LI r9,0x42
+    code(at: 87, size: 4, value: 0xC609C07F).  # LIH r9,0x7FC0   r9 = 0x7FC00042
+    code(at: 91, size: 2, value: 0x0701).      # HALT r1
   }
   function(id: 1, last_slot: 7) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x7F      r0 = 127
-    code(at: 1,  value: 0x007F).
-    code(at: 2,  value: 0xC408).  # FITS r0,8
-    code(at: 3,  value: 0x0110).  # LI r1,0xFF80
-    code(at: 4,  value: 0xFF80).
-    code(at: 5,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -128
-    code(at: 6,  value: 0xFFFF).
-    code(at: 7,  value: 0xC418).  # FITS r1,8
-    code(at: 8,  value: 0xC420).  # FITS r2,0
-    code(at: 9,  value: 0xC520).  # FITU r2,0
-    code(at: 10, value: 0x0130).  # LI r3,0xFF      r3 = 255
-    code(at: 11, value: 0x00FF).
-    code(at: 12, value: 0xC538).  # FITU r3,8
-    code(at: 13, value: 0x0140).  # LI r4,0xFFFF
-    code(at: 14, value: 0xFFFF).
-    code(at: 15, value: 0xC640).  # LIH r4,0x3FFF   r4 = 0x3FFFFFFF
-    code(at: 16, value: 0x3FFF).
-    code(at: 17, value: 0xFF01).  # FITS r4,31
-    code(at: 18, value: 0xC44F).
-    code(at: 19, value: 0x0150).  # LI r5,0x0
-    code(at: 20, value: 0x0000).
-    code(at: 21, value: 0xC650).  # LIH r5,0xC000   r5 = 0xC0000000
-    code(at: 22, value: 0xC000).
-    code(at: 23, value: 0xFF01).  # FITS r5,31
-    code(at: 24, value: 0xC45F).
-    code(at: 25, value: 0x0160).  # LI r6,0xFFFF
-    code(at: 26, value: 0xFFFF).
-    code(at: 27, value: 0xC660).  # LIH r6,0x7FFF   r6 = 0x7FFFFFFF
-    code(at: 28, value: 0x7FFF).
-    code(at: 29, value: 0xFF01).  # FITU r6,31
-    code(at: 30, value: 0xC56F).
-    code(at: 31, value: 0x0170).  # LI r7,0xFFFF
-    code(at: 32, value: 0xFFFF).
-    code(at: 33, value: 0xC670).  # LIH r7,0xFFFF   r7 = -1
-    code(at: 34, value: 0xFFFF).
-    code(at: 35, value: 0xC478).  # FITS r7,8
-    code(at: 36, value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0x01007F00).  # LI r0,0x7F      r0 = 127
+    code(at: 4,  size: 3, value: 0xC40008).    # FITS r0,8
+    code(at: 7,  size: 4, value: 0x010180FF).  # LI r1,0xFF80
+    code(at: 11, size: 4, value: 0xC601FFFF).  # LIH r1,0xFFFF   r1 = -128
+    code(at: 15, size: 3, value: 0xC40108).    # FITS r1,8
+    code(at: 18, size: 3, value: 0xC40200).    # FITS r2,0
+    code(at: 21, size: 3, value: 0xC50200).    # FITU r2,0
+    code(at: 24, size: 4, value: 0x0103FF00).  # LI r3,0xFF      r3 = 255
+    code(at: 28, size: 3, value: 0xC50308).    # FITU r3,8
+    code(at: 31, size: 4, value: 0x0104FFFF).  # LI r4,0xFFFF
+    code(at: 35, size: 4, value: 0xC604FF3F).  # LIH r4,0x3FFF   r4 = 0x3FFFFFFF
+    code(at: 39, size: 3, value: 0xC4041F).    # FITS r4,31
+    code(at: 42, size: 4, value: 0x01050000).  # LI r5,0x0
+    code(at: 46, size: 4, value: 0xC60500C0).  # LIH r5,0xC000   r5 = 0xC0000000
+    code(at: 50, size: 3, value: 0xC4051F).    # FITS r5,31
+    code(at: 53, size: 4, value: 0x0106FFFF).  # LI r6,0xFFFF
+    code(at: 57, size: 4, value: 0xC606FF7F).  # LIH r6,0x7FFF   r6 = 0x7FFFFFFF
+    code(at: 61, size: 3, value: 0xC5061F).    # FITU r6,31
+    code(at: 64, size: 4, value: 0x0107FFFF).  # LI r7,0xFFFF
+    code(at: 68, size: 4, value: 0xC607FFFF).  # LIH r7,0xFFFF   r7 = -1
+    code(at: 72, size: 3, value: 0xC40708).    # FITS r7,8
+    code(at: 75, size: 2, value: 0x0701).      # HALT r1
   }
   function(id: 2, last_slot: 0) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x80      r0 = 128
-    code(at: 1,  value: 0x0080).
-    code(at: 2,  value: 0xC408).  # FITS r0,8       Overflow
-    code(at: 3,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0x01008000).  # LI r0,0x80      r0 = 128
+    code(at: 4, size: 3, value: 0xC40008).    # FITS r0,8       Overflow
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 3, last_slot: 0) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFF7F
-    code(at: 1,  value: 0xFF7F).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF   r0 = -129
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC408).  # FITS r0,8       Overflow
-    code(at: 5,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x01007FFF).  # LI r0,0xFF7F
+    code(at: 4,  size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF   r0 = -129
+    code(at: 8,  size: 3, value: 0xC40008).    # FITS r0,8       Overflow
+    code(at: 11, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 4, last_slot: 0) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF   r0 = -1
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC400).  # FITS r0,0       Overflow
-    code(at: 5,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF   r0 = -1
+    code(at: 8,  size: 3, value: 0xC40000).    # FITS r0,0       Overflow
+    code(at: 11, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 5, last_slot: 0) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x0
-    code(at: 1,  value: 0x0000).
-    code(at: 2,  value: 0xC600).  # LIH r0,0x4000   r0 = 0x40000000
-    code(at: 3,  value: 0x4000).
-    code(at: 4,  value: 0xFF01).  # FITS r0,31      Overflow
-    code(at: 5,  value: 0xC40F).
-    code(at: 6,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x01000000).  # LI r0,0x0
+    code(at: 4,  size: 4, value: 0xC6000040).  # LIH r0,0x4000   r0 = 0x40000000
+    code(at: 8,  size: 3, value: 0xC4001F).    # FITS r0,31      Overflow
+    code(at: 11, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 6, last_slot: 0) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x100     r0 = 256
-    code(at: 1,  value: 0x0100).
-    code(at: 2,  value: 0xC508).  # FITU r0,8       Overflow
-    code(at: 3,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0x01000001).  # LI r0,0x100     r0 = 256
+    code(at: 4, size: 3, value: 0xC50008).    # FITU r0,8       Overflow
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 7, last_slot: 0) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x1       r0 = 1
-    code(at: 1,  value: 0x0001).
-    code(at: 2,  value: 0xC500).  # FITU r0,0       Overflow
-    code(at: 3,  value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0x01000100).  # LI r0,0x1       r0 = 1
+    code(at: 4, size: 3, value: 0xC50000).    # FITU r0,0       Overflow
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 8, last_slot: 0) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF   r0 = -1
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xC507).  # FITU r0,7       Overflow
-    code(at: 5,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF   r0 = -1
+    code(at: 8,  size: 3, value: 0xC50007).    # FITU r0,7       Overflow
+    code(at: 11, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 9, last_slot: 0) {
-    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
-    code(at: 1,  value: 0xFFFF).
-    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF   r0 = -1
-    code(at: 3,  value: 0xFFFF).
-    code(at: 4,  value: 0xFF01).  # FITU r0,31      Overflow
-    code(at: 5,  value: 0xC50F).
-    code(at: 6,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x0100FFFF).  # LI r0,0xFFFF
+    code(at: 4,  size: 4, value: 0xC600FFFF).  # LIH r0,0xFFFF   r0 = -1
+    code(at: 8,  size: 3, value: 0xC5001F).    # FITU r0,31      Overflow
+    code(at: 11, size: 2, value: 0x0700).      # HALT r0
   }
 }
 process(id: :extend, prog: :widths, entry: 0, scratch: 0).

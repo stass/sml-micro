@@ -138,13 +138,16 @@ module FloatVectors
     "#{head}#{programs.join}#{procs.join}#{results.uniq.join}"
   end
 
-  # The text of function f: each instruction's units, the first with the
-  # instruction as its note.
+  # The text of function f, a code fact for each instruction.
   def function_text(f, id, layout)
-    units = []
+    lines = []
+    pc = 0
     emit = lambda do |mnemonic, a, b, *k|
       note = k.empty? ? "#{mnemonic} r#{a},r#{b}" : format("%s r%d,0x%X", mnemonic, a, *k)
-      units.concat(layout.units(mnemonic, a, b, *k).zip([note]))
+      bytes = layout.bytes(mnemonic, a, b, *k)
+      lines << format("    code(at: %-4s size: %d, value: 0x%s).  # %s\n", "#{pc},", bytes.size,
+                      bytes.map { format("%02X", _1) }.join, note)
+      pc += bytes.size
     end
     f.operands.each do |operand|
       at = f.slot_of(operand)
@@ -164,10 +167,6 @@ module FloatVectors
       at += v.a_words
     end
     emit.("HALT", 0, 0)
-    lines = units.each_with_index.map do |(value, note), i|
-      code = format("    code(at: %-3s value: 0x%X).", "#{i},", value)
-      note ? "#{code}  # #{note}\n" : "#{code}\n"
-    end
     "  function(id: #{id}, last_slot: #{at - 1}) {\n#{lines.join}  }\n"
   end
 end

@@ -3,21 +3,17 @@
 # ceiling), then restored in reverse order.
 program(id: :regions, role: :test) {
   function(id: 0, last_slot: 0) {
-    code(at: 0,  value: 0x0100).  # LI r0,0x1170
-    code(at: 1,  value: 0x1170).
-    code(at: 2,  value: 0xC600).  # LIH r0,1      r0 = 70000
-    code(at: 3,  value: 0x0001).
-    code(at: 4,  value: 0x0900).  # ENTER r0
-    code(at: 5,  value: 0x0100).  # LI r0,16
-    code(at: 6,  value: 0x0010).
-    code(at: 7,  value: 0x0900).  # ENTER r0
-    code(at: 8,  value: 0x0100).  # LI r0,128
-    code(at: 9,  value: 0x0080).
-    code(at: 10, value: 0x0900).  # ENTER r0
-    code(at: 11, value: 0x0A00).  # LEAVE
-    code(at: 12, value: 0x0A00).  # LEAVE
-    code(at: 13, value: 0x0A00).  # LEAVE
-    code(at: 14, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x01007011).  # LI r0,0x1170
+    code(at: 4,  size: 4, value: 0xC6000100).  # LIH r0,1      r0 = 70000
+    code(at: 8,  size: 2, value: 0x0900).      # ENTER r0
+    code(at: 10, size: 4, value: 0x01001000).  # LI r0,16
+    code(at: 14, size: 2, value: 0x0900).      # ENTER r0
+    code(at: 16, size: 4, value: 0x01008000).  # LI r0,128
+    code(at: 20, size: 2, value: 0x0900).      # ENTER r0
+    code(at: 22, size: 1, value: 0x0A).        # LEAVE
+    code(at: 23, size: 1, value: 0x0A).        # LEAVE
+    code(at: 24, size: 1, value: 0x0A).        # LEAVE
+    code(at: 25, size: 2, value: 0x0700).      # HALT r0
   }
 }
 process(id: :regions, prog: :regions, entry: 0, scratch: 262144).

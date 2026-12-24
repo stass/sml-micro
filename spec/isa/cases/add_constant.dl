@@ -8,201 +8,118 @@
 # addition and keeps both slots.
 program(id: :add_constant, role: :test) {
   function(id: 0, last_slot: 23) {
-    code(at: 0,   value: 0x0110).  # LI r1,1
-    code(at: 1,   value: 0x0001).
-    code(at: 2,   value: 0x0120).  # LI r2,65535
-    code(at: 3,   value: 0xFFFF).
-    code(at: 4,   value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,   value: 0xFFFF).
-    code(at: 6,   value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,   value: 0x8000).
-    code(at: 8,   value: 0x0140).  # LI r4,65535
-    code(at: 9,   value: 0xFFFF).
-    code(at: 10,  value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11,  value: 0x7FFF).
-    code(at: 12,  value: 0x0150).  # LI r5,32768
-    code(at: 13,  value: 0x8000).
-    code(at: 14,  value: 0xC650).  # LIH r5,0x7FFF
-    code(at: 15,  value: 0x7FFF).
-    code(at: 16,  value: 0x0160).  # LI r6,32768
-    code(at: 17,  value: 0x8000).
-    code(at: 18,  value: 0xC660).  # LIH r6,0x8000
-    code(at: 19,  value: 0x8000).
-    code(at: 20,  value: 0xB470).  # ADDOI r7,r0,0
-    code(at: 21,  value: 0x0000).
-    code(at: 22,  value: 0xB480).  # ADDOI r8,r0,32767
-    code(at: 23,  value: 0x7FFF).
-    code(at: 24,  value: 0xB490).  # ADDOI r9,r0,-32768
-    code(at: 25,  value: 0x8000).
-    code(at: 26,  value: 0xB4A1).  # ADDOI r10,r1,-1
-    code(at: 27,  value: 0xFFFF).
-    code(at: 28,  value: 0xB4B2).  # ADDOI r11,r2,1
-    code(at: 29,  value: 0x0001).
-    code(at: 30,  value: 0xB4C4).  # ADDOI r12,r4,0
-    code(at: 31,  value: 0x0000).
-    code(at: 32,  value: 0xB4D4).  # ADDOI r13,r4,-1
-    code(at: 33,  value: 0xFFFF).
-    code(at: 34,  value: 0xB4E4).  # ADDOI r14,r4,-32768
-    code(at: 35,  value: 0x8000).
-    code(at: 36,  value: 0xB4F3).  # ADDOI r15,r3,0
-    code(at: 37,  value: 0x0000).
-    code(at: 38,  value: 0xFF10).  # ADDOI r16,r3,1
-    code(at: 39,  value: 0xB403).
-    code(at: 40,  value: 0x0001).
-    code(at: 41,  value: 0xFF10).  # ADDOI r17,r3,32767
-    code(at: 42,  value: 0xB413).
-    code(at: 43,  value: 0x7FFF).
-    code(at: 44,  value: 0xFF10).  # ADDOI r18,r5,32767
-    code(at: 45,  value: 0xB425).
-    code(at: 46,  value: 0x7FFF).
-    code(at: 47,  value: 0xFF10).  # ADDOI r19,r6,-32768
-    code(at: 48,  value: 0xB436).
-    code(at: 49,  value: 0x8000).
-    code(at: 50,  value: 0xFF10).  # MOV r20,r1
-    code(at: 51,  value: 0x0241).
-    code(at: 52,  value: 0xFF11).  # ADDOI r20,r20,-1
-    code(at: 53,  value: 0xB444).
-    code(at: 54,  value: 0xFFFF).
-    code(at: 55,  value: 0xFF10).  # MOV r21,r2
-    code(at: 56,  value: 0x0252).
-    code(at: 57,  value: 0xFF11).  # ADDOI r21,r21,1
-    code(at: 58,  value: 0xB455).
-    code(at: 59,  value: 0x0001).
-    code(at: 60,  value: 0xFF10).  # MOV r22,r5
-    code(at: 61,  value: 0x0265).
-    code(at: 62,  value: 0xFF11).  # ADDOI r22,r22,32767
-    code(at: 63,  value: 0xB466).
-    code(at: 64,  value: 0x7FFF).
-    code(at: 65,  value: 0xFF10).  # MOV r23,r6
-    code(at: 66,  value: 0x0276).
-    code(at: 67,  value: 0xFF11).  # ADDOI r23,r23,-32768
-    code(at: 68,  value: 0xB477).
-    code(at: 69,  value: 0x8000).
-    code(at: 70,  value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).    # LI r1,1
+    code(at: 4,   size: 4, value: 0x0102FFFF).    # LI r2,65535
+    code(at: 8,   size: 4, value: 0xC602FFFF).    # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).    # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).    # LI r4,65535
+    code(at: 20,  size: 4, value: 0xC604FF7F).    # LIH r4,0x7FFF
+    code(at: 24,  size: 4, value: 0x01050080).    # LI r5,32768
+    code(at: 28,  size: 4, value: 0xC605FF7F).    # LIH r5,0x7FFF
+    code(at: 32,  size: 4, value: 0x01060080).    # LI r6,32768
+    code(at: 36,  size: 4, value: 0xC6060080).    # LIH r6,0x8000
+    code(at: 40,  size: 5, value: 0xB407000000).  # ADDOI r7,r0,0
+    code(at: 45,  size: 5, value: 0xB40800FF7F).  # ADDOI r8,r0,32767
+    code(at: 50,  size: 5, value: 0xB409000080).  # ADDOI r9,r0,-32768
+    code(at: 55,  size: 5, value: 0xB40A01FFFF).  # ADDOI r10,r1,-1
+    code(at: 60,  size: 5, value: 0xB40B020100).  # ADDOI r11,r2,1
+    code(at: 65,  size: 5, value: 0xB40C040000).  # ADDOI r12,r4,0
+    code(at: 70,  size: 5, value: 0xB40D04FFFF).  # ADDOI r13,r4,-1
+    code(at: 75,  size: 5, value: 0xB40E040080).  # ADDOI r14,r4,-32768
+    code(at: 80,  size: 5, value: 0xB40F030000).  # ADDOI r15,r3,0
+    code(at: 85,  size: 5, value: 0xB410030100).  # ADDOI r16,r3,1
+    code(at: 90,  size: 5, value: 0xB41103FF7F).  # ADDOI r17,r3,32767
+    code(at: 95,  size: 5, value: 0xB41205FF7F).  # ADDOI r18,r5,32767
+    code(at: 100, size: 5, value: 0xB413060080).  # ADDOI r19,r6,-32768
+    code(at: 105, size: 3, value: 0x021401).      # MOV r20,r1
+    code(at: 108, size: 5, value: 0xB41414FFFF).  # ADDOI r20,r20,-1
+    code(at: 113, size: 3, value: 0x021502).      # MOV r21,r2
+    code(at: 116, size: 5, value: 0xB415150100).  # ADDOI r21,r21,1
+    code(at: 121, size: 3, value: 0x021605).      # MOV r22,r5
+    code(at: 124, size: 5, value: 0xB41616FF7F).  # ADDOI r22,r22,32767
+    code(at: 129, size: 3, value: 0x021706).      # MOV r23,r6
+    code(at: 132, size: 5, value: 0xB417170080).  # ADDOI r23,r23,-32768
+    code(at: 137, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 1, last_slot: 1) {
-    code(at: 0,   value: 0x0100).  # LI r0,65535
-    code(at: 1,   value: 0xFFFF).
-    code(at: 2,   value: 0xC600).  # LIH r0,0x7FFF
-    code(at: 3,   value: 0x7FFF).
-    code(at: 4,   value: 0x0110).  # LI r1,7
-    code(at: 5,   value: 0x0007).
-    code(at: 6,   value: 0xB410).  # ADDOI r1,r0,1
-    code(at: 7,   value: 0x0001).
-    code(at: 8,   value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0x0100FFFF).    # LI r0,65535
+    code(at: 4,  size: 4, value: 0xC600FF7F).    # LIH r0,0x7FFF
+    code(at: 8,  size: 4, value: 0x01010700).    # LI r1,7
+    code(at: 12, size: 5, value: 0xB401000100).  # ADDOI r1,r0,1
+    code(at: 17, size: 2, value: 0x0701).        # HALT r1
   }
   function(id: 2, last_slot: 1) {
-    code(at: 0,   value: 0x0100).  # LI r0,65535
-    code(at: 1,   value: 0xFFFF).
-    code(at: 2,   value: 0xC600).  # LIH r0,0x7FFF
-    code(at: 3,   value: 0x7FFF).
-    code(at: 4,   value: 0x0110).  # LI r1,7
-    code(at: 5,   value: 0x0007).
-    code(at: 6,   value: 0xB400).  # ADDOI r0,r0,1
-    code(at: 7,   value: 0x0001).
-    code(at: 8,   value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0x0100FFFF).    # LI r0,65535
+    code(at: 4,  size: 4, value: 0xC600FF7F).    # LIH r0,0x7FFF
+    code(at: 8,  size: 4, value: 0x01010700).    # LI r1,7
+    code(at: 12, size: 5, value: 0xB400000100).  # ADDOI r0,r0,1
+    code(at: 17, size: 2, value: 0x0701).        # HALT r1
   }
   function(id: 3, last_slot: 1) {
-    code(at: 0,   value: 0xC600).  # LIH r0,0x8000
-    code(at: 1,   value: 0x8000).
-    code(at: 2,   value: 0x0110).  # LI r1,7
-    code(at: 3,   value: 0x0007).
-    code(at: 4,   value: 0xB410).  # ADDOI r1,r0,-1
-    code(at: 5,   value: 0xFFFF).
-    code(at: 6,   value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0xC6000080).    # LIH r0,0x8000
+    code(at: 4,  size: 4, value: 0x01010700).    # LI r1,7
+    code(at: 8,  size: 5, value: 0xB40100FFFF).  # ADDOI r1,r0,-1
+    code(at: 13, size: 2, value: 0x0701).        # HALT r1
   }
   function(id: 4, last_slot: 1) {
-    code(at: 0,   value: 0xC600).  # LIH r0,0x8000
-    code(at: 1,   value: 0x8000).
-    code(at: 2,   value: 0x0110).  # LI r1,7
-    code(at: 3,   value: 0x0007).
-    code(at: 4,   value: 0xB400).  # ADDOI r0,r0,-1
-    code(at: 5,   value: 0xFFFF).
-    code(at: 6,   value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0xC6000080).    # LIH r0,0x8000
+    code(at: 4,  size: 4, value: 0x01010700).    # LI r1,7
+    code(at: 8,  size: 5, value: 0xB40000FFFF).  # ADDOI r0,r0,-1
+    code(at: 13, size: 2, value: 0x0701).        # HALT r1
   }
   function(id: 5, last_slot: 1) {
-    code(at: 0,   value: 0x0100).  # LI r0,65535
-    code(at: 1,   value: 0xFFFF).
-    code(at: 2,   value: 0xC600).  # LIH r0,0x7FFF
-    code(at: 3,   value: 0x7FFF).
-    code(at: 4,   value: 0x0110).  # LI r1,7
-    code(at: 5,   value: 0x0007).
-    code(at: 6,   value: 0xB410).  # ADDOI r1,r0,32767
-    code(at: 7,   value: 0x7FFF).
-    code(at: 8,   value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0x0100FFFF).    # LI r0,65535
+    code(at: 4,  size: 4, value: 0xC600FF7F).    # LIH r0,0x7FFF
+    code(at: 8,  size: 4, value: 0x01010700).    # LI r1,7
+    code(at: 12, size: 5, value: 0xB40100FF7F).  # ADDOI r1,r0,32767
+    code(at: 17, size: 2, value: 0x0701).        # HALT r1
   }
   function(id: 6, last_slot: 1) {
-    code(at: 0,   value: 0x0100).  # LI r0,32769
-    code(at: 1,   value: 0x8001).
-    code(at: 2,   value: 0xC600).  # LIH r0,0x7FFF
-    code(at: 3,   value: 0x7FFF).
-    code(at: 4,   value: 0x0110).  # LI r1,7
-    code(at: 5,   value: 0x0007).
-    code(at: 6,   value: 0xB410).  # ADDOI r1,r0,32767
-    code(at: 7,   value: 0x7FFF).
-    code(at: 8,   value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0x01000180).    # LI r0,32769
+    code(at: 4,  size: 4, value: 0xC600FF7F).    # LIH r0,0x7FFF
+    code(at: 8,  size: 4, value: 0x01010700).    # LI r1,7
+    code(at: 12, size: 5, value: 0xB40100FF7F).  # ADDOI r1,r0,32767
+    code(at: 17, size: 2, value: 0x0701).        # HALT r1
   }
   function(id: 7, last_slot: 1) {
-    code(at: 0,   value: 0x0100).  # LI r0,65535
-    code(at: 1,   value: 0xFFFF).
-    code(at: 2,   value: 0xC600).  # LIH r0,0x7FFF
-    code(at: 3,   value: 0x7FFF).
-    code(at: 4,   value: 0x0110).  # LI r1,7
-    code(at: 5,   value: 0x0007).
-    code(at: 6,   value: 0xB400).  # ADDOI r0,r0,32767
-    code(at: 7,   value: 0x7FFF).
-    code(at: 8,   value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0x0100FFFF).    # LI r0,65535
+    code(at: 4,  size: 4, value: 0xC600FF7F).    # LIH r0,0x7FFF
+    code(at: 8,  size: 4, value: 0x01010700).    # LI r1,7
+    code(at: 12, size: 5, value: 0xB40000FF7F).  # ADDOI r0,r0,32767
+    code(at: 17, size: 2, value: 0x0701).        # HALT r1
   }
   function(id: 8, last_slot: 1) {
-    code(at: 0,   value: 0x0100).  # LI r0,32769
-    code(at: 1,   value: 0x8001).
-    code(at: 2,   value: 0xC600).  # LIH r0,0x7FFF
-    code(at: 3,   value: 0x7FFF).
-    code(at: 4,   value: 0x0110).  # LI r1,7
-    code(at: 5,   value: 0x0007).
-    code(at: 6,   value: 0xB400).  # ADDOI r0,r0,32767
-    code(at: 7,   value: 0x7FFF).
-    code(at: 8,   value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0x01000180).    # LI r0,32769
+    code(at: 4,  size: 4, value: 0xC600FF7F).    # LIH r0,0x7FFF
+    code(at: 8,  size: 4, value: 0x01010700).    # LI r1,7
+    code(at: 12, size: 5, value: 0xB40000FF7F).  # ADDOI r0,r0,32767
+    code(at: 17, size: 2, value: 0x0701).        # HALT r1
   }
   function(id: 9, last_slot: 1) {
-    code(at: 0,   value: 0xC600).  # LIH r0,0x8000
-    code(at: 1,   value: 0x8000).
-    code(at: 2,   value: 0x0110).  # LI r1,7
-    code(at: 3,   value: 0x0007).
-    code(at: 4,   value: 0xB410).  # ADDOI r1,r0,-32768
-    code(at: 5,   value: 0x8000).
-    code(at: 6,   value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0xC6000080).    # LIH r0,0x8000
+    code(at: 4,  size: 4, value: 0x01010700).    # LI r1,7
+    code(at: 8,  size: 5, value: 0xB401000080).  # ADDOI r1,r0,-32768
+    code(at: 13, size: 2, value: 0x0701).        # HALT r1
   }
   function(id: 10, last_slot: 1) {
-    code(at: 0,   value: 0x0100).  # LI r0,32767
-    code(at: 1,   value: 0x7FFF).
-    code(at: 2,   value: 0xC600).  # LIH r0,0x8000
-    code(at: 3,   value: 0x8000).
-    code(at: 4,   value: 0x0110).  # LI r1,7
-    code(at: 5,   value: 0x0007).
-    code(at: 6,   value: 0xB410).  # ADDOI r1,r0,-32768
-    code(at: 7,   value: 0x8000).
-    code(at: 8,   value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0x0100FF7F).    # LI r0,32767
+    code(at: 4,  size: 4, value: 0xC6000080).    # LIH r0,0x8000
+    code(at: 8,  size: 4, value: 0x01010700).    # LI r1,7
+    code(at: 12, size: 5, value: 0xB401000080).  # ADDOI r1,r0,-32768
+    code(at: 17, size: 2, value: 0x0701).        # HALT r1
   }
   function(id: 11, last_slot: 1) {
-    code(at: 0,   value: 0xC600).  # LIH r0,0x8000
-    code(at: 1,   value: 0x8000).
-    code(at: 2,   value: 0x0110).  # LI r1,7
-    code(at: 3,   value: 0x0007).
-    code(at: 4,   value: 0xB400).  # ADDOI r0,r0,-32768
-    code(at: 5,   value: 0x8000).
-    code(at: 6,   value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0xC6000080).    # LIH r0,0x8000
+    code(at: 4,  size: 4, value: 0x01010700).    # LI r1,7
+    code(at: 8,  size: 5, value: 0xB400000080).  # ADDOI r0,r0,-32768
+    code(at: 13, size: 2, value: 0x0701).        # HALT r1
   }
   function(id: 12, last_slot: 1) {
-    code(at: 0,   value: 0x0100).  # LI r0,32767
-    code(at: 1,   value: 0x7FFF).
-    code(at: 2,   value: 0xC600).  # LIH r0,0x8000
-    code(at: 3,   value: 0x8000).
-    code(at: 4,   value: 0x0110).  # LI r1,7
-    code(at: 5,   value: 0x0007).
-    code(at: 6,   value: 0xB400).  # ADDOI r0,r0,-32768
-    code(at: 7,   value: 0x8000).
-    code(at: 8,   value: 0x0710).  # HALT r1
+    code(at: 0,  size: 4, value: 0x0100FF7F).    # LI r0,32767
+    code(at: 4,  size: 4, value: 0xC6000080).    # LIH r0,0x8000
+    code(at: 8,  size: 4, value: 0x01010700).    # LI r1,7
+    code(at: 12, size: 5, value: 0xB400000080).  # ADDOI r0,r0,-32768
+    code(at: 17, size: 2, value: 0x0701).        # HALT r1
   }
 }
 process(id: :add_constant, prog: :add_constant, entry: 0, scratch: 0).

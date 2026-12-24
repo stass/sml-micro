@@ -2,9 +2,9 @@
 # zero, so the region has a limit of 0 bytes.
 program(id: :enter_first, role: :test) {
   function(id: 0, last_slot: 0) {
-    code(at: 0, value: 0x0900).  # ENTER r0
-    code(at: 1, value: 0x0A00).  # LEAVE
-    code(at: 2, value: 0x0700).  # HALT r0
+    code(at: 0, size: 2, value: 0x0900).  # ENTER r0
+    code(at: 2, size: 1, value: 0x0A).    # LEAVE
+    code(at: 3, size: 2, value: 0x0700).  # HALT r0
   }
 }
 process(id: :enter_first, prog: :enter_first, entry: 0, scratch: 0).

@@ -1,51 +1,35 @@
 # One admitted program for each row that branches, with an addition of a
-# constant and a prefixed branch behind it: the programs that the refused
+# constant and a branch on the constant 255 behind it: the programs that the refused
 # forms of spec/isa/samples.rb come from (BRANCH_SAMPLES).
 program(id: :admit_jeq, role: :test) {
   function(id: 0, last_slot: 1) {
-    code(at: 0,   value: 0xB001).  # JEQ r0,r1,+3
-    code(at: 1,   value: 0x0003).
-    code(at: 2,   value: 0xFF0F).  # JLTI r0,255,+0
-    code(at: 3,   value: 0xB30F).
-    code(at: 4,   value: 0x0000).
-    code(at: 5,   value: 0xB410).  # ADDOI r1,r0,-1
-    code(at: 6,   value: 0xFFFF).
-    code(at: 7,   value: 0x0700).  # HALT r0
+    code(at: 0,  size: 5, value: 0xB000010A00).  # JEQ r0,r1,+10
+    code(at: 5,  size: 5, value: 0xB300FF0500).  # JLTI r0,255,+5
+    code(at: 10, size: 5, value: 0xB40100FFFF).  # ADDOI r1,r0,-1
+    code(at: 15, size: 2, value: 0x0700).        # HALT r0
   }
 }
 program(id: :admit_jlt, role: :test) {
   function(id: 0, last_slot: 1) {
-    code(at: 0,   value: 0xB101).  # JLT r0,r1,+3
-    code(at: 1,   value: 0x0003).
-    code(at: 2,   value: 0xFF0F).  # JLTI r0,255,+0
-    code(at: 3,   value: 0xB30F).
-    code(at: 4,   value: 0x0000).
-    code(at: 5,   value: 0xB410).  # ADDOI r1,r0,-1
-    code(at: 6,   value: 0xFFFF).
-    code(at: 7,   value: 0x0700).  # HALT r0
+    code(at: 0,  size: 5, value: 0xB100010A00).  # JLT r0,r1,+10
+    code(at: 5,  size: 5, value: 0xB300FF0500).  # JLTI r0,255,+5
+    code(at: 10, size: 5, value: 0xB40100FFFF).  # ADDOI r1,r0,-1
+    code(at: 15, size: 2, value: 0x0700).        # HALT r0
   }
 }
 program(id: :admit_jeqi, role: :test) {
   function(id: 0, last_slot: 1) {
-    code(at: 0,   value: 0xB20F).  # JEQI r0,15,+3
-    code(at: 1,   value: 0x0003).
-    code(at: 2,   value: 0xFF0F).  # JLTI r0,255,+0
-    code(at: 3,   value: 0xB30F).
-    code(at: 4,   value: 0x0000).
-    code(at: 5,   value: 0xB410).  # ADDOI r1,r0,-1
-    code(at: 6,   value: 0xFFFF).
-    code(at: 7,   value: 0x0700).  # HALT r0
+    code(at: 0,  size: 5, value: 0xB2000F0A00).  # JEQI r0,15,+10
+    code(at: 5,  size: 5, value: 0xB300FF0500).  # JLTI r0,255,+5
+    code(at: 10, size: 5, value: 0xB40100FFFF).  # ADDOI r1,r0,-1
+    code(at: 15, size: 2, value: 0x0700).        # HALT r0
   }
 }
 program(id: :admit_jlti, role: :test) {
   function(id: 0, last_slot: 1) {
-    code(at: 0,   value: 0xB30F).  # JLTI r0,15,+3
-    code(at: 1,   value: 0x0003).
-    code(at: 2,   value: 0xFF0F).  # JLTI r0,255,+0
-    code(at: 3,   value: 0xB30F).
-    code(at: 4,   value: 0x0000).
-    code(at: 5,   value: 0xB410).  # ADDOI r1,r0,-1
-    code(at: 6,   value: 0xFFFF).
-    code(at: 7,   value: 0x0700).  # HALT r0
+    code(at: 0,  size: 5, value: 0xB3000F0A00).  # JLTI r0,15,+10
+    code(at: 5,  size: 5, value: 0xB300FF0500).  # JLTI r0,255,+5
+    code(at: 10, size: 5, value: 0xB40100FFFF).  # ADDOI r1,r0,-1
+    code(at: 15, size: 2, value: 0x0700).        # HALT r0
   }
 }

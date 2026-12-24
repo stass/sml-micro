@@ -9,10 +9,10 @@
 # 5).
 program(id: :classes, role: :test) {
   function(id: 0, last_slot: 0) {
-    code(at: 0, value: 0x2200).                               # RET 0,0
+    code(at: 0, size: 3, value: 0x220000).  # RET 0,0
   }
   function(id: 1, last_slot: 1) {
-    code(at: 0, value: 0x2202).                               # RET 0,2
+    code(at: 0, size: 3, value: 0x220002).  # RET 0,2
   }
 }
 process(id: :arguments_exceed, prog: :classes, entry: 0, scratch: 0).

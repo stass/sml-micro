@@ -1,5 +1,5 @@
 # spec/isa: the SMLMicro bytecode instruction table (bring-up slice), the
-# instruction word, admission of a program function by function, and the
+# bytes of an instruction, admission of a program function by function, and the
 # execution contract: the run of a process, derived once, and the calls of
 # the interpreter under a schedule of quanta.
 # The program is code_unit.dl, then this file.
@@ -14,10 +14,10 @@ relation constant(name: symbol, value: integer) lone per name.
 constant(name: :maxstep, value: 16).        # 11: a step costs 1..MAXSTEP
 constant(name: :poll, value: 32).           # 11: POLL, fuel between stop polls
 constant(name: :turn_size, value: 512).     # 11: base quantum Q of a turn
-constant(name: :code_unit_bytes, value: n) if code_unit(bytes: n). # 9: code_unit.dl
+constant(name: :trailing_unit_bytes, value: n) if trailing_unit(bytes: n). # code_unit.dl
 constant(name: :slot_bits, value: 32).      # 9: a slot is a 32-bit word
 constant(name: :region_marks, value: 16).   # 9: the region marks of a process
-constant(name: :wide_prefix, value: 0xFF).  # 9: the opcode byte of the prefix
+constant(name: :operand_values, value: 256). # the values of an operand byte
 constant(name: :call_words, value: 13).     # 9: the words a call's move must reach
 constant(name: :creation_chunk, value: 12). # the most words a creation step writes
 constant(name: :bulk_chunk, value: 8).      # the words of bits a chunk of a bit copy or a zero fill moves
@@ -48,58 +48,49 @@ forbid turn_below_maxstep if
   constant(name: :turn_size, value: t), constant(name: :maxstep, value: m), t < m.
 
 # ---------------------------------------------------------------------------
-# The instruction word (the first word is (op << 8) | (A << 4) | B; the prefix
-# is the unit FF AB). A field is `width` bits of a code unit starting at bit
-# `shift`. The decoder below and the generators read these rows, so no tool
-# restates a position or a width. An operand with a prefix is its prefix
-# nibble shifted left by the field's width, plus the field: 16a + A.
+# The bytes of an instruction: its opcode, then one byte for each of the
+# operand fields A and B to which its row gives a role, then the bytes of its
+# trailing kind. A row that names B names A too (b_without_a), so A is always
+# the byte after the opcode and B the one after A, at the place stated here.
+# The decoder below and the generators read the places, so no tool restates
+# one.
 # ---------------------------------------------------------------------------
 
-relation word_field(name: symbol, shift: 0..15, width: 1..16) lone per name.
-word_field(name: :op, shift: 8, width: 8).
-word_field(name: :a,  shift: 4, width: 4).
-word_field(name: :b,  shift: 0, width: 4).
-
-# A field lies inside one code unit, and no two fields share a bit.
-forbid word_field_outside_unit if
-  word_field(name: f, shift: s, width: w), constant(name: :code_unit_bytes, value: n),
-  s + w > 8 * n.
-forbid word_fields_overlap if
-  word_field(name: f, shift: s1, width: w1), word_field(name: g, shift: s2, width: w2),
-  f < g, s1 < s2 + w2, s2 < s1 + w1.
-
-# The values an operand field takes, its prefix nibble included: a prefix
-# nibble has the field's width, so an operand has twice its bits. C bounds
-# every sum of operands and every packing of one by these.
-constant(name: :a_values, value: shl(1, 2 * n)) if word_field(name: :a, width: n).
-constant(name: :b_values, value: shl(1, 2 * n)) if word_field(name: :b, width: n).
+relation operand_field(name: symbol, at: 1..2) lone per name, lone per at.
+operand_field(name: :a, at: 1).
+operand_field(name: :b, at: 2).
 
 # A frame record is one slot holding the continuation PC in its low
 # record_pc_bits bits and the record slot A above them, so every A must fit in
 # the bits left. Otherwise a return reads back a smaller A, restores a base
 # above its caller's, and the caller's frame runs past the stack.
 forbid record_slot_does_not_fit if
-  constant(name: :a_values, value: v), constant(name: :slot_bits, value: s),
+  constant(name: :operand_values, value: v), constant(name: :slot_bits, value: s),
   constant(name: :record_pc_bits, value: r), v > shl(1, s - r).
 
 # ---------------------------------------------------------------------------
-# Operands. An instruction word has the operand fields A and B; the opcode's
-# row gives each one an operand role. A slot operand names the first slot of a
+# Operands. The opcode's row gives each of the operand fields A and B an
+# operand role. A slot operand names the first slot of a
 # value: the step reads `reads` consecutive slots from there and writes
 # `writes`, so its span is the longer of the two. An immediate is the number
-# in the field itself, judged against the range the opcode's row states. A
+# in the byte itself, judged against the range the opcode's row states. A
 # counted operand names the first of the B slots, B being the count in its
 # row's B field, that a return or a tail call moves to slot 0; with a count of
-# 0 it names none, and its field is unused. A field whose role reads, writes,
-# counts and carries nothing is unused and must be zero. The trailing kind is
-# :none, :k (zero-extended u16, which ADDOI reads signed in its sum), :s (the
-# same unit read signed, a branch delta in code units from the end of the
-# instruction), :fn (a function ID,
-# zero-extended, which must name a function of the program), :shape (a shape
-# ID, zero-extended) or :field (a shape ID, then the word index of the field's
-# first word in that shape's payload, both zero-extended) or :indexed (a shape
-# ID, then the slot of an element's index); `unit` is the count
-# of units after the instruction word, the kind's and never an operand's.
+# 0 it names none, and must be zero. A field whose role reads, writes,
+# counts and carries nothing has no byte.
+#
+# A trailing kind other than :none holds one trailing unit, a number of two
+# bytes, the low byte first, at any address: :k (zero-extended u16, which ADDOI
+# reads signed in its sum), :s (read signed, a branch delta in bytes from the
+# first byte of its own instruction), :fn (a function ID, which must name a
+# function of the program), :shape (a shape ID), :window (window_field below)
+# or :descriptor (the number of a message descriptor of the program's own
+# image). Three kinds hold an operand in one byte more: :field a shape ID, then
+# the word index of the field's first word in that shape's payload; :indexed a
+# shape ID, then the slot of an element's index; and :operation the number of a
+# need of the program's own image, then the number of an operation among those
+# of the need's kind. `bytes` is the count of all of them, the kind's and never
+# an operand's.
 # `operand` and `trailing` are stated here only, so both are closed domains: a
 # rule naming another does not build.
 # ---------------------------------------------------------------------------
@@ -175,15 +166,17 @@ operand(name: :timer_request, reads: 3, writes: 1, immediate: 0, counted: 0).
 # zero.
 operand(name: :device_values, reads: 1, writes: 1, immediate: 0, counted: 0).
 
-relation trailing(name: symbol, unit: 0..2) lone per name.
-trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
-trailing(name: :fn, unit: 1). trailing(name: :shape, unit: 1). trailing(name: :field, unit: 2).
-trailing(name: :window, unit: 1). trailing(name: :indexed, unit: 2).
-# The number of a message descriptor of the program's own image.
-trailing(name: :descriptor, unit: 1).
-# An operation on a device: the number of a need of the program's own image,
-# then the number of the operation among those of the need's kind.
-trailing(name: :operation, unit: 2).
+relation trailing(name: symbol, bytes: 0..3) lone per name.
+trailing(name: :none, bytes: 0). trailing(name: :k, bytes: 2). trailing(name: :s, bytes: 2).
+trailing(name: :fn, bytes: 2). trailing(name: :shape, bytes: 2). trailing(name: :field, bytes: 3).
+trailing(name: :window, bytes: 2). trailing(name: :indexed, bytes: 3).
+trailing(name: :descriptor, bytes: 2). trailing(name: :operation, bytes: 3).
+# A kind holds nothing, a trailing unit, or a unit and one byte. The decoder
+# reads a whole unit of every kind that holds a byte, so of a shorter one it
+# would read on into the next instruction.
+forbid trailing_not_a_unit if
+  trailing(name: t, bytes: k), constant(name: :trailing_unit_bytes, value: u),
+  k != 0, k != u, k != u + 1.
 
 # The unit of the trailing kind :window: a window's width less one and its
 # displacement in bits, each `width` bits of the unit from bit `shift`. The
@@ -200,14 +193,14 @@ constant(name: :window_displacement_max, value: shl(1, w) - 1) if
   window_field(name: :displacement, width: w).
 
 forbid window_field_outside_unit if
-  window_field(name: f, shift: s, width: w), constant(name: :code_unit_bytes, value: n),
+  window_field(name: f, shift: s, width: w), constant(name: :trailing_unit_bytes, value: n),
   s + w > 8 * n.
 forbid window_fields_overlap if
   window_field(name: f, shift: s1, width: w1), window_field(name: g, shift: s2, width: w2),
   f < g, s1 < s2 + w2, s2 < s1 + w1.
 # A bit of the unit outside both fields would be a value that names no window.
 forbid window_fields_leave_a_bit if
-  constant(name: :code_unit_bytes, value: n),
+  constant(name: :trailing_unit_bytes, value: n),
   window_field(name: :width, width: w1), window_field(name: :displacement, width: w2),
   w1 + w2 != 8 * n.
 # A window gives its bits in one slot or two, so it holds at most two slots'
@@ -278,7 +271,7 @@ pricing(name: :record).
 pricing(name: :operation).
 
 # ---------------------------------------------------------------------------
-# Opcode table. trailing: the unit after the word. a, b: the role of each
+# Opcode table. trailing: the trailing kind. a, b: the role of each
 # operand field. low, high: the range of an immediate, 0 and 0 for an opcode
 # without one. flow: what a step does to control. faults: 1 if a step can
 # fault, in which case the run below states the condition under which it
@@ -623,8 +616,7 @@ opcode(number: 0x40, mnemonic: "LDW",   trailing: :window, a: :window_out, b: :b
 # PUT A,n writes the low n + 1 bits of slot A, the most significant first, and
 # PUT64 A,n those of the pair from A. n is the width less one, as a window's
 # field is, so every value of its range names a width, 1 to the bits of A
-# (put_range_not_bits_of_a), and a field of 16 bits needs no prefix. Bits past
-# the build's size fault with Bounds and write nothing.
+# (put_range_not_bits_of_a). Bits past the build's size fault with Bounds and write nothing.
 #
 # SEAL A publishes the value, closes the build and writes its view to the
 # three slots from A; it faults with Bounds, publishing nothing, where bits
@@ -669,7 +661,7 @@ opcode(number: 0x56, mnemonic: "PUTZ", trailing: :none, a: :read, b: :none, low:
 #
 # BUILDW A,B,s opens a build of whole bytes behind the count of the writer in
 # the pair B, of the bits that slot A counts, or refuses it: with its number
-# in `append_outcome` in A it goes on s past the instruction, having opened
+# in `append_outcome` in A it goes on s from its own first byte, having opened
 # nothing, where the block can never hold the value, or has no room for it
 # now. Bounds on a negative count, one of no whole bytes and a build that is
 # open. The writes and the seal are those of any build: SEAL sets the count to
@@ -827,11 +819,12 @@ opcode(number: 0x6A, mnemonic: "DEVICE", trailing: :operation, a: :device_values
 # The table of kinds that an image is judged against, which the image does not
 # hold: the operations of a kind of device, each with the slots of its
 # arguments and of its results and the fuel units that its driver's part takes.
-# An operation is numbered by its place in the kind's declaration, from zero.
+# An operation is numbered by its place in the kind's declaration, from zero,
+# and an instruction has a byte for the number, so a kind has at most 256.
 # Arguments and results cross in registers, which bounds them.
 constant(name: :device_argument_slots, value: 3).
 constant(name: :device_result_slots,   value: 2).
-relation device_operation(kind: symbol, number: 0..65535, arguments: integer, results: integer,
+relation device_operation(kind: symbol, number: 0..255, arguments: integer, results: integer,
                           units: integer) lone per (kind, number).
 # The most units that an operation may state: its step costs at most maxstep.
 constant(name: :device_units_max, value: s - c) if
@@ -986,7 +979,7 @@ forbid walk_text_below_character if constant(name: :walk_text, value: k), k < 4.
 # is below it, both read signed; JEQI and JLTI A,n,s make the same tests
 # against the number n in B, 0 to every value of the field. The four write
 # nothing and never fault. ADDOI A,B,k writes to A the sum of B read signed
-# and k read as a signed code unit, and faults with Overflow, before it
+# and k read as a signed trailing unit, and faults with Overflow, before it
 # writes, when the sum lies outside the signed range. The prices are those the
 # boards' cycles give: a test and its branch in one step takes more on each
 # measured board than JNZ does, and the branch rows cost 2.
@@ -1001,7 +994,7 @@ opcode(number: 0xB4, mnemonic: "ADDOI", trailing: :k, a: :write, b: :read, low: 
 # an app, since Basis code ends a process with it. Its range is the numbers of
 # the faults (fault_range_not_the_faults), so admission's
 # immediate_out_of_range refuses an n that names no language fault.
-opcode(number: 0x70, mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate, low: 1, high: 11, flow: :end, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x70, mnemonic: "FAULT", trailing: :none, a: :immediate, b: :none, low: 1, high: 11, flow: :end, faults: 1, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xC0, mnemonic: "LT",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xC1, mnemonic: "LTU",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xC2, mnemonic: "SEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
@@ -1110,10 +1103,11 @@ opcode(number: 0xAD, mnemonic: "FRIP64",  trailing: :none, a: :write_pair, b: :r
 opcode(number: 0xAE, mnemonic: "FRIZ64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xAF, mnemonic: "FRIN64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 
-# An immediate is a number written in B, and the destinations of the table are
-# A's slots (the run below keeps every slot outside them; asm and disasm place
-# an immediate in B).
-forbid immediate_in_a if opcode(number: n, a: r), operand(name: r, immediate: 1).
+# A row states one range, so it has one immediate, and that is its last
+# operand: in B, or in A where the row names no B. The destinations of the
+# table are A's slots (the run below keeps every slot outside them).
+forbid immediate_not_last if
+  opcode(number: n, a: r, b: rb), operand(name: r, immediate: 1), rb != :none.
 forbid b_written if opcode(number: n, b: r), operand(name: r, writes: w), w > 0.
 
 # What a conditional branch tests: the word in A, read signed, against what
@@ -1156,7 +1150,7 @@ forbid compared_range_not_the_field if
   compares_constant(mnemonic: m), opcode(mnemonic: m, low: lo), lo != 0.
 forbid compared_range_not_the_field if
   compares_constant(mnemonic: m), opcode(mnemonic: m, high: hi),
-  constant(name: :b_values, value: v), hi != v - 1.
+  constant(name: :operand_values, value: v), hi != v - 1.
 forbid immediate_reaches_width if
   opcode(number: n, mnemonic: m, a: ra, b: r, high: hi), operand(name: r, immediate: 1),
   operand(name: ra, reads: x, writes: y), not compares_constant(mnemonic: m),
@@ -1284,9 +1278,22 @@ forbid halt_not_test_only if opcode(number: n, mnemonic: "HALT", test_only: 0).
 forbid collection_point_not_resumable if
   opcode(number: n, collection_point: 1, resumes: 0).
 
-# 9: the byte of the WIDE prefix is a prefix, not an opcode.
-forbid wide_prefix_is_opcode if
-  opcode(number: n), constant(name: :wide_prefix, value: n).
+# A row that names B names A too. Otherwise B's byte would stand at A's
+# place in that row alone, and a reader of B at its own place would read the
+# byte after it.
+forbid b_without_a if opcode(number: n, a: :none, b: r), r != :none.
+
+# The bytes of each row's instruction: the opcode, a byte for each operand
+# field with a role, and the trailing kind's, which are the last. So the
+# opcode alone gives the length, and the trailing unit begins the kind's bytes
+# before the end.
+relation length(mnemonic: opcode, bytes: 1..6) one per mnemonic, in opcode(mnemonic).
+length(mnemonic: m, bytes: 1 + n) if
+  opcode(mnemonic: m, trailing: t, a: :none), trailing(name: t, bytes: n).
+length(mnemonic: m, bytes: 2 + n) if
+  opcode(mnemonic: m, trailing: t, a: a, b: :none), a != :none, trailing(name: t, bytes: n).
+length(mnemonic: m, bytes: 3 + n) if
+  opcode(mnemonic: m, trailing: t, a: a, b: b), a != :none, b != :none, trailing(name: t, bytes: n).
 
 # ---------------------------------------------------------------------------
 # Instruction families (the bring-up range 00-0F is the slice above). A family
@@ -1341,29 +1348,28 @@ forbid test_only_outside_70_7f if
 # enumeration, so each name is stated once.
 # ---------------------------------------------------------------------------
 
-# The fifteen instruction rules, each with its pass and its place in the order
+# The fourteen instruction rules, each with its pass and its place in the order
 # at one PC (`rank`). A refusal is reported for the least by function, then
 # pass, then PC, then rank. The call family adds function_id_out_of_range
 # directly after slot_out_of_frame, and the object family the two rules of a
 # shape operand after it, the field's place judged only once its shape has
 # passed. A descriptor's number is judged beside them, and so are a need's and,
 # once that has passed, an operation's.
-relation reason(name: symbol, pass: 1..2, rank: 1..15) lone per name, lone per rank.
+relation reason(name: symbol, pass: 1..2, rank: 1..14) lone per name, lone per rank.
 reason(name: :undefined_opcode,          pass: 1, rank: 1).
 reason(name: :truncated_instruction,     pass: 1, rank: 2).
-reason(name: :redundant_prefix,          pass: 1, rank: 3).
-reason(name: :unused_field_nonzero,      pass: 1, rank: 4).
-reason(name: :immediate_out_of_range,    pass: 1, rank: 5).
-reason(name: :slot_out_of_frame,         pass: 1, rank: 6).
-reason(name: :function_id_out_of_range,  pass: 1, rank: 7).
-reason(name: :shape_not_accepted,        pass: 1, rank: 8).
-reason(name: :field_outside_shape,       pass: 1, rank: 9).
-reason(name: :descriptor_out_of_range,   pass: 1, rank: 10).
-reason(name: :need_out_of_range,         pass: 1, rank: 11).
-reason(name: :operation_out_of_range,    pass: 1, rank: 12).
-reason(name: :test_only_in_app,          pass: 1, rank: 13).
-reason(name: :branch_target_not_start,   pass: 2, rank: 14).
-reason(name: :runs_off_end,              pass: 2, rank: 15).
+reason(name: :unused_field_nonzero,      pass: 1, rank: 3).
+reason(name: :immediate_out_of_range,    pass: 1, rank: 4).
+reason(name: :slot_out_of_frame,         pass: 1, rank: 5).
+reason(name: :function_id_out_of_range,  pass: 1, rank: 6).
+reason(name: :shape_not_accepted,        pass: 1, rank: 7).
+reason(name: :field_outside_shape,       pass: 1, rank: 8).
+reason(name: :descriptor_out_of_range,   pass: 1, rank: 9).
+reason(name: :need_out_of_range,         pass: 1, rank: 10).
+reason(name: :operation_out_of_range,    pass: 1, rank: 11).
+reason(name: :test_only_in_app,          pass: 1, rank: 12).
+reason(name: :branch_target_not_start,   pass: 2, rank: 13).
+reason(name: :runs_off_end,              pass: 2, rank: 14).
 
 # The three rules of a process class, tried in this order (`rank`) once its
 # code is admitted. They are a closed set of their own, apart from the
@@ -1378,10 +1384,8 @@ class_rule(name: :entry_arguments_exceed_frame, rank: 3).
 # The language faults, in the order of the language's table of faults, each
 # with the number that names it in FAULT's immediate and in the generated
 # enumerations of the runtime and the compiler. Every step that faults faults
-# with one of them. The numbers run from 1 with no gap, so a zero field names
-# none, and stay below 16, so FAULT names each in its B field with no WIDE
-# prefix.
-relation fault(name: symbol, number: 1..15) lone per name, lone per number.
+# with one of them. The numbers run from 1 with no gap, so a zero names none.
+relation fault(name: symbol, number: 1..255) lone per name, lone per number.
 fault(name: :overflow,         number: 1).
 fault(name: :divide_by_zero,   number: 2).
 fault(name: :bounds,           number: 3).
@@ -1423,9 +1427,11 @@ status(name: :returned, ready: 0).
 
 # ---------------------------------------------------------------------------
 # Programs. A program is its functions, each with its last slot and its own
-# code units numbered from zero, so no case can state a function table that
-# does not tile, and a function with no unit is a Missing finding. The code
-# section is the functions' units in order; a PC counts from its start. role
+# bytes of code numbered from zero, so no case can state a function table that
+# does not tile, and a function with no byte is a Missing finding. The code
+# section is the functions' bytes in order; a PC counts from its start. A
+# `code` fact states `size` bytes from byte `at` of its function, as a listing
+# writes them: the first of them is the most significant of `value`. role
 # :test may hold test-only instructions, role :app may not.
 # ---------------------------------------------------------------------------
 
@@ -1435,7 +1441,7 @@ role(name: :test). role(name: :app).
 relation program(id: symbol, role: role) lone per id.
 relation function(prog: program, id: 0..65535, last_slot: 0..255)
   lone per (prog, id), in program(prog).
-relation code(prog: program, fn: integer, at: 0..16777215, value: 0..65535)
+relation code(prog: program, fn: integer, at: 0..16777215, size: 1..6, value: integer)
   lone per (prog, fn, at), some per (prog, fn), in function(prog, fn).
 
 # The shape table of a program, as admission reads it from the shape
@@ -1477,160 +1483,132 @@ forbid need_of_no_kind if need(kind: k), not device_operation(kind: k).
 forbid descriptor_gap if
   descriptor(prog: p, number: d), d > 0, e = d - 1, not descriptor(prog: p, number: e).
 
-# Functions and units are numbered from zero with no gap.
+# Functions are numbered from zero with no gap. The code facts of a function
+# follow one another from byte zero, each from where another ends, so none
+# leaves a gap or states a byte twice. A value fits the bytes of its fact.
 forbid function_gap if
   function(prog: p, id: f), f > 0, g = f - 1, not function(prog: p, id: g).
-forbid unit_gap if
-  code(prog: p, fn: f, at: a), a > 0, q = a - 1, not code(prog: p, fn: f, at: q).
+relation code_end(prog: program, fn: integer, at: integer).
+code_end(prog: p, fn: f, at: a + n) if code(prog: p, fn: f, at: a, size: n).
+forbid code_gap if
+  code(prog: p, fn: f, at: a), a > 0, not code_end(prog: p, fn: f, at: a).
+forbid code_value_outside_its_bytes if
+  code(prog: p, fn: f, at: a, size: n, value: v), v >= shl(1, 8 * n).
 
-relation function_size(prog: program, fn: integer, units: integer).
-function_size(prog: p, fn: f, units: n) if
-  function(prog: p, id: f), n = count { code(prog: p, fn: f) }.
+relation function_size(prog: program, fn: integer, bytes: integer).
+function_size(prog: p, fn: f, bytes: n) if
+  function(prog: p, id: f), n = max(e) { code_end(prog: p, fn: f, at: e) }.
 
-# The code of function f is the units lo .. hi - 1 of the code section.
+# The code of function f is the bytes lo .. hi - 1 of the code section.
 relation span(prog: program, fn: integer, lo: integer, hi: integer).
 span(prog: p, fn: f, lo: lo, hi: lo + n) if
-  function_size(prog: p, fn: f, units: n),
-  lo = sum(m) { function_size(prog: p, fn: g, units: m), g < f }.
+  function_size(prog: p, fn: f, bytes: n),
+  lo = sum(m) { function_size(prog: p, fn: g, bytes: m), g < f }.
 
-relation unit(prog: program, pc: integer, value: 0..65535).
-unit(prog: p, pc: lo + a, value: v) if
-  code(prog: p, fn: f, at: a, value: v), span(prog: p, fn: f, lo: lo).
-
-# Little-endian bytes of the code units.
-relation code_byte(prog: program, offset: integer, value: 0..255).
-code_byte(prog: p, offset: pc * n, value: band(u, 255)) if
-  unit(prog: p, pc: pc, value: u), constant(name: :code_unit_bytes, value: n).
-code_byte(prog: p, offset: pc * n + 1, value: shr(u, 8)) if
-  unit(prog: p, pc: pc, value: u), constant(name: :code_unit_bytes, value: n).
+# Each byte of the code section, from its facts: byte i of a fact of n bytes
+# stands above the n - 1 - i after it.
+relation code_place(index: 0..5).
+code_place(index: 0). code_place(index: 1). code_place(index: 2).
+code_place(index: 3). code_place(index: 4). code_place(index: 5).
+relation code_byte(prog: program, pc: integer, value: 0..255) lone per (prog, pc).
+code_byte(prog: p, pc: lo + a + i, value: band(shr(v, 8 * (n - 1 - i)), 255)) if
+  code(prog: p, fn: f, at: a, size: n, value: v), code_place(index: i), i < n,
+  span(prog: p, fn: f, lo: lo).
 
 # ---------------------------------------------------------------------------
 # The decoder, function by function. Starts come from one pass over a
-# function's units: the next start is the current start plus its length, for
-# every instruction, regardless of control flow. The instruction at a start is
-# keyed by that PC, which is its prefix when it has one. The end of the code
-# is the end of the function.
+# function's bytes: the next start is the current start plus the length that
+# the opcode there gives, for every instruction, regardless of control flow.
+# The end of the code is the end of the function.
 # ---------------------------------------------------------------------------
 
-# Every field of every code unit, with the field's width. The rules below
-# name a field in the `field` column, which is typed by `word_field`, so a
-# misspelt field does not build.
-relation unit_field(prog: program, pc: integer, field: word_field, value: integer,
-                    width: integer).
-unit_field(prog: p, pc: pc, field: f, value: band(shr(u, s), shl(1, w) - 1), width: w) if
-  unit(prog: p, pc: pc, value: u), word_field(name: f, shift: s, width: w).
-
 relation start(prog: program, fn: integer, pc: integer).
-relation prefix(prog: program, fn: integer, pc: integer, pa: integer, pb: integer).
-# The instruction word of the instruction that starts at pc: its position
-# `at`, the prefix nibbles wa and wb (0 without a prefix), and pre, 1 when
-# the instruction has a prefix.
-relation word(prog: program, fn: integer, pc: integer, at: integer,
-              wa: integer, wb: integer, pre: integer).
-relation head(prog: program, fn: integer, pc: integer, at: integer, op: integer,
-              mnemonic: opcode, a: integer, b: integer, units: integer,
-              trailing: trailing).
+# The instruction whose opcode stands at the start pc, and its length. Its last
+# byte may lie past the end of the function.
+relation head(prog: program, fn: integer, pc: integer, mnemonic: opcode, bytes: integer).
 
 start(prog: p, fn: f, pc: lo) if span(prog: p, fn: f, lo: lo).
 start(prog: p, fn: f, pc: pc + n) if
-  head(prog: p, fn: f, pc: pc, units: n), span(prog: p, fn: f, hi: hi), pc + n < hi.
+  head(prog: p, fn: f, pc: pc, bytes: n), span(prog: p, fn: f, hi: hi), pc + n < hi.
+head(prog: p, fn: f, pc: pc, mnemonic: m, bytes: n) if
+  start(prog: p, fn: f, pc: pc), code_byte(prog: p, pc: pc, value: op),
+  opcode(number: op, mnemonic: m), length(mnemonic: m, bytes: n).
 
-prefix(prog: p, fn: f, pc: pc, pa: pa, pb: pb) if
-  start(prog: p, fn: f, pc: pc), unit_field(prog: p, pc: pc, field: :op, value: w),
-  constant(name: :wide_prefix, value: w),
-  unit_field(prog: p, pc: pc, field: :a, value: pa),
-  unit_field(prog: p, pc: pc, field: :b, value: pb).
-word(prog: p, fn: f, pc: pc, at: pc, wa: 0, wb: 0, pre: 0) if
-  start(prog: p, fn: f, pc: pc), unit_field(prog: p, pc: pc, field: :op, value: op),
-  constant(name: :wide_prefix, value: w), op != w.
-word(prog: p, fn: f, pc: pc, at: pc + 1, wa: pa, wb: pb, pre: 1) if
-  prefix(prog: p, fn: f, pc: pc, pa: pa, pb: pb),
-  span(prog: p, fn: f, hi: hi), pc + 1 < hi.
+# An instruction that ends inside its function. Only such a one has operands.
+relation whole(prog: program, fn: integer, pc: integer, mnemonic: opcode, bytes: integer).
+whole(prog: p, fn: f, pc: pc, mnemonic: m, bytes: n) if
+  head(prog: p, fn: f, pc: pc, mnemonic: m, bytes: n), span(prog: p, fn: f, hi: hi), pc + n <= hi.
 
-# units counts the prefix unit too. An operand is its prefix nibble shifted
-# left by the field's width, plus the field.
-head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name,
-     a: shl(wa, na) + a, b: shl(wb, nb) + b, units: 1 + n + pre, trailing: t) if
-  word(prog: p, fn: f, pc: pc, at: at, wa: wa, wb: wb, pre: pre),
-  unit_field(prog: p, pc: at, field: :op, value: op),
-  unit_field(prog: p, pc: at, field: :a, value: a, width: na),
-  unit_field(prog: p, pc: at, field: :b, value: b, width: nb),
-  opcode(number: op, mnemonic: name, trailing: t), trailing(name: t, unit: n).
+# Each operand byte of an instruction with its value and the role its row gives
+# it: none for a field without a role.
+relation operand_at(prog: program, fn: integer, pc: integer, field: operand_field,
+                    value: integer, operand: operand).
+operand_at(prog: p, fn: f, pc: pc, field: :a, value: v, operand: r) if
+  whole(prog: p, fn: f, pc: pc, mnemonic: m), opcode(mnemonic: m, a: r), r != :none,
+  operand_field(name: :a, at: i), q = pc + i, code_byte(prog: p, pc: q, value: v).
+operand_at(prog: p, fn: f, pc: pc, field: :b, value: v, operand: r) if
+  whole(prog: p, fn: f, pc: pc, mnemonic: m), opcode(mnemonic: m, b: r), r != :none,
+  operand_field(name: :b, at: i), q = pc + i, code_byte(prog: p, pc: q, value: v).
 
-# A decoded instruction; imm is 0 without a trailing unit, k for :k, :fn,
-# :shape, :descriptor and :window (its fields are `window`), the shape ID for
-# :field and :indexed, the need for :operation, and the two's complement
-# reading of the unit for :s. A field's word index is `field_index`, and an
-# operation's number `operation_number`.
-relation instr(prog: program, fn: integer, pc: integer, op: integer,
-               mnemonic: opcode, a: integer, b: integer, imm: integer,
-               units: integer).
+# Where the trailing bytes of an instruction begin and how many there are: they
+# are its last.
+relation trailing_at(prog: program, fn: integer, pc: integer, kind: trailing, at: integer, bytes: integer).
+trailing_at(prog: p, fn: f, pc: pc, kind: t, at: pc + n - k, bytes: k) if
+  whole(prog: p, fn: f, pc: pc, mnemonic: m, bytes: n), opcode(mnemonic: m, trailing: t),
+  trailing(name: t, bytes: k), k > 0.
+# The trailing unit, the low byte first, and the byte after it, the operand
+# that the kinds of three bytes add.
+relation trailing_value(prog: program, fn: integer, pc: integer, kind: trailing, value: integer).
+trailing_value(prog: p, fn: f, pc: pc, kind: t, value: low + shl(high, 8)) if
+  trailing_at(prog: p, fn: f, pc: pc, kind: t, at: q), code_byte(prog: p, pc: q, value: low),
+  r = q + 1, code_byte(prog: p, pc: r, value: high).
+relation byte_after_unit(prog: program, fn: integer, pc: integer, kind: trailing, value: integer).
+byte_after_unit(prog: p, fn: f, pc: pc, kind: t, value: v) if
+  trailing_at(prog: p, fn: f, pc: pc, kind: t, at: q, bytes: k),
+  constant(name: :trailing_unit_bytes, value: u), k > u,
+  r = q + u, code_byte(prog: p, pc: r, value: v).
+
+# A decoded instruction. a and b are 0 for a field without a role. imm is 0
+# without a trailing unit, the two's complement reading of the unit for :s and
+# the unit for every other kind, which of an :operation is the need; the byte
+# after a unit is `index_slot`, `field_index` or `operation_number`, and the
+# fields of a :window are `window`.
+relation instr(prog: program, fn: integer, pc: integer, mnemonic: opcode,
+               a: integer, b: integer, imm: integer, bytes: integer)
+  lone per (prog, pc).
+relation field_value(prog: program, fn: integer, pc: integer, field: operand_field, value: integer).
+field_value(prog: p, fn: f, pc: pc, field: x, value: v) if
+  operand_at(prog: p, fn: f, pc: pc, field: x, value: v).
+field_value(prog: p, fn: f, pc: pc, field: :a, value: 0) if
+  whole(prog: p, fn: f, pc: pc, mnemonic: m), opcode(mnemonic: m, a: :none).
+field_value(prog: p, fn: f, pc: pc, field: :b, value: 0) if
+  whole(prog: p, fn: f, pc: pc, mnemonic: m), opcode(mnemonic: m, b: :none).
 relation unit_bits(bits: integer).
-unit_bits(bits: 8 * n) if constant(name: :code_unit_bytes, value: n).
+unit_bits(bits: 8 * n) if constant(name: :trailing_unit_bytes, value: n).
+relation unit_value(prog: program, fn: integer, pc: integer, value: integer).
+unit_value(prog: p, fn: f, pc: pc, value: k) if
+  trailing_value(prog: p, fn: f, pc: pc, kind: t, value: k), t != :s.
+unit_value(prog: p, fn: f, pc: pc, value: k - shl(shr(k, w - 1), w)) if
+  trailing_value(prog: p, fn: f, pc: pc, kind: :s, value: k), unit_bits(bits: w).
+unit_value(prog: p, fn: f, pc: pc, value: 0) if
+  whole(prog: p, fn: f, pc: pc, mnemonic: m), opcode(mnemonic: m, trailing: :none).
+instr(prog: p, fn: f, pc: pc, mnemonic: m, a: a, b: b, imm: k, bytes: n) if
+  whole(prog: p, fn: f, pc: pc, mnemonic: m, bytes: n),
+  field_value(prog: p, fn: f, pc: pc, field: :a, value: a),
+  field_value(prog: p, fn: f, pc: pc, field: :b, value: b),
+  unit_value(prog: p, fn: f, pc: pc, value: k).
 
-instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: 0, units: n) if
-  head(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, units: n,
-       trailing: :none).
-instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
-  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
-       units: n, trailing: :k),
-  q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
-instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
-  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
-       units: n, trailing: :fn),
-  q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
-instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
-  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
-       units: n, trailing: :shape),
-  q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
-instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
-  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
-       units: n, trailing: :descriptor),
-  q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
-instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
-  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
-       units: n, trailing: :window),
-  q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
-instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
-  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
-       units: n, trailing: :field),
-  q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, r = at + 1, unit(prog: p, pc: r, value: k).
-instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
-  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
-       units: n, trailing: :s),
-  q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k),
-  unit_bits(bits: w), k < shl(1, w - 1).
-instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k - shl(1, w),
-      units: n) if
-  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
-       units: n, trailing: :s),
-  q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k),
-  unit_bits(bits: w), k >= shl(1, w - 1).
-
-instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
-  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
-       units: n, trailing: :indexed),
-  q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, r = at + 1, unit(prog: p, pc: r, value: k).
-
-instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
-  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
-       units: n, trailing: :operation),
-  q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, r = at + 1, unit(prog: p, pc: r, value: k).
-relation operation_number(prog: program, fn: integer, pc: integer, number: integer).
-operation_number(prog: p, fn: f, pc: pc, number: k) if
-  head(prog: p, fn: f, pc: pc, at: at, trailing: :operation),
-  q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
-
-# The slot of the index that an element row reads.
+# The slot of the index that an element row reads, the word index of a field
+# and the number of an operation.
 relation index_slot(prog: program, fn: integer, pc: integer, slot: integer).
 index_slot(prog: p, fn: f, pc: pc, slot: c) if
-  head(prog: p, fn: f, pc: pc, at: at, trailing: :indexed),
-  q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: c).
-
+  byte_after_unit(prog: p, fn: f, pc: pc, kind: :indexed, value: c).
 relation field_index(prog: program, fn: integer, pc: integer, index: integer).
 field_index(prog: p, fn: f, pc: pc, index: i) if
-  head(prog: p, fn: f, pc: pc, at: at, trailing: :field),
-  q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: i).
+  byte_after_unit(prog: p, fn: f, pc: pc, kind: :field, value: i).
+relation operation_number(prog: program, fn: integer, pc: integer, number: integer).
+operation_number(prog: p, fn: f, pc: pc, number: k) if
+  byte_after_unit(prog: p, fn: f, pc: pc, kind: :operation, value: k).
 
 # The window an instruction of the kind :window names: its unit's width field
 # plus one, and its displacement field.
@@ -1638,15 +1616,14 @@ relation window(prog: program, fn: integer, pc: integer, width: integer,
                 displacement: integer).
 window(prog: p, fn: f, pc: pc, width: band(shr(k, s1), shl(1, w1) - 1) + 1,
        displacement: band(shr(k, s2), shl(1, w2) - 1)) if
-  instr(prog: p, fn: f, pc: pc, op: op, imm: k), opcode(number: op, trailing: :window),
+  trailing_value(prog: p, fn: f, pc: pc, kind: :window, value: k),
   window_field(name: :width, shift: s1, width: w1),
   window_field(name: :displacement, shift: s2, width: w2).
 
-# A branch delta counts from the end of the instruction.
+# A branch delta counts from the first byte of the instruction.
 relation branch(prog: program, fn: integer, pc: integer, target: integer).
-branch(prog: p, fn: f, pc: pc, target: pc + n + imm) if
-  instr(prog: p, fn: f, pc: pc, op: op, units: n, imm: imm),
-  opcode(number: op, trailing: :s).
+branch(prog: p, fn: f, pc: pc, target: pc + imm) if
+  instr(prog: p, fn: f, pc: pc, mnemonic: m, imm: imm), opcode(mnemonic: m, trailing: :s).
 
 # ---------------------------------------------------------------------------
 # Admission. A breach is one rule broken at one instruction. Breaches are
@@ -1656,35 +1633,17 @@ branch(prog: p, fn: f, pc: pc, target: pc + n + imm) if
 
 relation breach(prog: program, fn: integer, pc: integer, reason: reason).
 
-# The opcode of an instruction word is not in the table. The word after a
-# prefix is an instruction word, so a prefix after a prefix is this rule.
+# The byte at a start is no opcode of the table.
 breach(prog: p, fn: f, pc: pc, reason: :undefined_opcode) if
-  word(prog: p, fn: f, pc: pc, at: at), unit_field(prog: p, pc: at, field: :op, value: op),
+  start(prog: p, fn: f, pc: pc), code_byte(prog: p, pc: pc, value: op),
   not opcode(number: op).
-# The code of the function ends inside an instruction: after its prefix, or
-# before the last of its trailing units, whose count is its kind's.
+# The code of the function ends inside an instruction, before the last of the
+# bytes that its opcode gives it.
 breach(prog: p, fn: f, pc: pc, reason: :truncated_instruction) if
-  prefix(prog: p, fn: f, pc: pc), span(prog: p, fn: f, hi: hi), pc + 1 >= hi.
-breach(prog: p, fn: f, pc: pc, reason: :truncated_instruction) if
-  head(prog: p, fn: f, pc: pc, at: at, trailing: t), trailing(name: t, unit: u), u > 0,
-  span(prog: p, fn: f, hi: hi), at + u >= hi.
-# Both nibbles of a prefix are zero: the instruction would have two encodings.
-breach(prog: p, fn: f, pc: pc, reason: :redundant_prefix) if
-  prefix(prog: p, fn: f, pc: pc, pa: 0, pb: 0).
-# Each operand field of a decoded instruction with its value, the prefix
-# nibble included, and the role its opcode gives it.
-relation operand_at(prog: program, fn: integer, pc: integer, field: word_field,
-                    value: integer, operand: operand).
-operand_at(prog: p, fn: f, pc: pc, field: :a, value: a, operand: r) if
-  head(prog: p, fn: f, pc: pc, op: op, a: a), opcode(number: op, a: r).
-operand_at(prog: p, fn: f, pc: pc, field: :b, value: b, operand: r) if
-  head(prog: p, fn: f, pc: pc, op: op, b: b), opcode(number: op, b: r).
-# An operand field the opcode does not use is not zero, its prefix nibble
-# included.
-breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
-  operand_at(prog: p, fn: f, pc: pc, value: v, operand: r), v != 0,
-  operand(name: r, reads: 0, writes: 0, immediate: 0, counted: 0).
-# A counted A whose count is 0 names no slot, so it is not used either.
+  head(prog: p, fn: f, pc: pc, bytes: n), span(prog: p, fn: f, hi: hi), pc + n > hi.
+# An operand that names no slot is zero, so an instruction has one encoding: a
+# counted A whose count is 0, and below inputs, an element, a message and a
+# call on a device of no slot.
 breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
   operand_at(prog: p, fn: f, pc: pc, field: :a, value: v, operand: r), v != 0,
   operand(name: r, counted: 1), operand_at(prog: p, fn: f, pc: pc, field: :b, value: 0).
@@ -1717,8 +1676,7 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
   n = (w + b - 1) / b, function(prog: p, id: f, last_slot: l), v + n - 1 > l.
 # A function ID names no function of the program.
 breach(prog: p, fn: f, pc: pc, reason: :function_id_out_of_range) if
-  instr(prog: p, fn: f, pc: pc, op: op, imm: k), opcode(number: op, trailing: :fn),
-  not function(prog: p, id: k).
+  trailing_value(prog: p, fn: f, pc: pc, kind: :fn, value: k), not function(prog: p, id: k).
 # The shape an instruction names is a shape of the table of a kind its row
 # accepts; a built-in shape and an ID past the table are of none. Then the
 # words a field row moves, from the field's word index, lie inside that
@@ -1726,8 +1684,8 @@ breach(prog: p, fn: f, pc: pc, reason: :function_id_out_of_range) if
 relation shape_operand(prog: program, fn: integer, pc: integer, mnemonic: opcode,
                        shape: integer).
 shape_operand(prog: p, fn: f, pc: pc, mnemonic: m, shape: k) if
-  instr(prog: p, fn: f, pc: pc, op: op, mnemonic: m, imm: k),
-  opcode(number: op, trailing: t), names_shape(trailing: t).
+  trailing_value(prog: p, fn: f, pc: pc, kind: t, value: k), names_shape(trailing: t),
+  head(prog: p, fn: f, pc: pc, mnemonic: m).
 relation accepted(prog: program, fn: integer, pc: integer, words: integer).
 accepted(prog: p, fn: f, pc: pc, words: w) if
   shape_operand(prog: p, fn: f, pc: pc, mnemonic: m, shape: k),
@@ -1783,9 +1741,9 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
 # of them where the message has no slot, and for a receive's A the slots of the
 # message with the words its destination holds beside them.
 breach(prog: p, fn: f, pc: pc, reason: :descriptor_out_of_range) if
-  instr(prog: p, fn: f, pc: pc, op: op, imm: d), opcode(number: op, trailing: :descriptor),
+  trailing_value(prog: p, fn: f, pc: pc, kind: :descriptor, value: d),
   not descriptor(prog: p, number: d).
-relation message_span(prog: program, fn: integer, pc: integer, field: word_field, slots: integer).
+relation message_span(prog: program, fn: integer, pc: integer, field: operand_field, slots: integer).
 message_span(prog: p, fn: f, pc: pc, field: :b, slots: n) if
   instr(prog: p, fn: f, pc: pc, mnemonic: m, imm: d), opcode(mnemonic: m, b: :message_in),
   descriptor(prog: p, number: d, slots: n).
@@ -1803,7 +1761,7 @@ breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
 # operation one of that need's kind. Only one that is gives a span: the slots
 # from A of the operation's arguments or of its results, whichever are more.
 breach(prog: p, fn: f, pc: pc, reason: :need_out_of_range) if
-  instr(prog: p, fn: f, pc: pc, op: op, imm: n), opcode(number: op, trailing: :operation),
+  trailing_value(prog: p, fn: f, pc: pc, kind: :operation, value: n),
   not need(prog: p, number: n).
 relation device_call(prog: program, fn: integer, pc: integer, kind: symbol, number: integer).
 device_call(prog: p, fn: f, pc: pc, kind: k, number: o) if
@@ -1829,14 +1787,14 @@ device_price(prog: p, fn: f, pc: pc, fuel: c + u) if
   instr(prog: p, fn: f, pc: pc, mnemonic: m), opcode(mnemonic: m, cost: c).
 # A test-only instruction in code admitted for an app.
 breach(prog: p, fn: f, pc: pc, reason: :test_only_in_app) if
-  program(id: p, role: :app), head(prog: p, fn: f, pc: pc, op: op),
-  opcode(number: op, test_only: 1).
+  program(id: p, role: :app), whole(prog: p, fn: f, pc: pc, mnemonic: m),
+  opcode(mnemonic: m, test_only: 1).
 # A branch lands anywhere but on an instruction start of its function.
 breach(prog: p, fn: f, pc: pc, reason: :branch_target_not_start) if
   branch(prog: p, fn: f, pc: pc, target: t), not start(prog: p, fn: f, pc: t).
 # The last instruction of the function can fall through.
 breach(prog: p, fn: f, pc: pc, reason: :runs_off_end) if
-  head(prog: p, fn: f, pc: pc, mnemonic: name, units: n),
+  head(prog: p, fn: f, pc: pc, mnemonic: name, bytes: n),
   opcode(mnemonic: name, flow: fl), flow(name: fl, falls_through: 1),
   span(prog: p, fn: f, hi: hi), pc + n >= hi.
 
@@ -1891,7 +1849,7 @@ relation balance_after(prog: program, fn: integer, pc: integer, words: integer).
 balance(prog: p, fn: f, pc: lo, words: 0) if span(prog: p, fn: f, lo: lo), admitted(prog: p).
 balance(prog: p, fn: f, pc: t, words: 0) if edge_target(prog: p, fn: f, pc: t).
 balance(prog: p, fn: f, pc: q, words: w) if
-  balance_after(prog: p, fn: f, pc: pc, words: w), head(prog: p, fn: f, pc: pc, units: n),
+  balance_after(prog: p, fn: f, pc: pc, words: w), head(prog: p, fn: f, pc: pc, bytes: n),
   q = pc + n, start(prog: p, fn: f, pc: q), not edge_target(prog: p, fn: f, pc: q).
 balance_after(prog: p, fn: f, pc: pc, words: k) if
   balance(prog: p, fn: f, pc: pc), instr(prog: p, fn: f, pc: pc, mnemonic: m, imm: k),
@@ -2072,11 +2030,11 @@ pending(proc: x, spent: sp) if point(proc: x, spent: sp, status: :ready).
 
 # The pending step of a ready point: the instruction at its PC and its cost.
 relation step(proc: process, spent: integer, pc: integer, mnemonic: opcode,
-              a: integer, b: integer, imm: integer, units: integer, cost: integer)
+              a: integer, b: integer, imm: integer, bytes: integer, cost: integer)
   one per (proc, spent), in pending(proc, spent).
 # A paid step: a pending step the fuel bound lets the run pay for.
 relation ex(proc: process, spent: integer, pc: integer, mnemonic: opcode,
-            a: integer, b: integer, imm: integer, units: integer, cost: integer)
+            a: integer, b: integer, imm: integer, bytes: integer, cost: integer)
   lone per (proc, spent).
 # A paid step commits or faults. The two are derived by separate rules (a
 # recursion has no negation), and the declaration says exactly one applies.
@@ -2131,16 +2089,16 @@ running(proc: x, spent: sp, fn: f) if
 
 # The price of a step is its row's cost, plus the count in B for the pricing
 # kind that includes it.
-step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, cost: k) if
+step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, bytes: n, cost: k) if
   point(proc: x, spent: sp, pc: pc, status: :ready), process(id: x, prog: p),
-  instr(prog: p, pc: pc, op: op, a: a, b: b, imm: imm, units: n),
-  opcode(number: op, mnemonic: name, cost: k, pricing: :table).
-step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, cost: c + b) if
+  instr(prog: p, pc: pc, mnemonic: name, a: a, b: b, imm: imm, bytes: n),
+  opcode(mnemonic: name, cost: k, pricing: :table).
+step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, bytes: n, cost: c + b) if
   point(proc: x, spent: sp, pc: pc, status: :ready), process(id: x, prog: p),
-  instr(prog: p, pc: pc, op: op, a: a, b: b, imm: imm, units: n),
-  opcode(number: op, mnemonic: name, cost: c, pricing: :table_plus_count).
-ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, cost: k) if
-  step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, cost: k),
+  instr(prog: p, pc: pc, mnemonic: name, a: a, b: b, imm: imm, bytes: n),
+  opcode(mnemonic: name, cost: c, pricing: :table_plus_count).
+ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, bytes: n, cost: k) if
+  step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, bytes: n, cost: k),
   explore(name: :fuel, value: m), sp + k <= m.
 
 # ENTER with every mark in use, and LEAVE with none, fault with RegionLimit.
@@ -2192,7 +2150,7 @@ window_value(proc: x, spent: sp, value: v) if
 # FAULT n faults with the fault numbered n, which admission's range
 # guarantees, and never commits.
 fault_of(proc: x, spent: sp, fault: f) if
-  ex(proc: x, spent: sp, mnemonic: "FAULT", b: n), fault(name: f, number: n).
+  ex(proc: x, spent: sp, mnemonic: "FAULT", a: n), fault(name: f, number: n).
 
 outcome(proc: x, spent: sp, effect: :fault) if
   fault_of(proc: x, spent: sp).
@@ -2216,19 +2174,19 @@ outcome(proc: x, spent: sp, effect: :commit) if
 
 # The next PC of a committed step that leaves the process ready.
 ex_next(proc: x, spent: sp, pc: pc + n) if
-  ex(proc: x, spent: sp, pc: pc, mnemonic: name, units: n),
+  ex(proc: x, spent: sp, pc: pc, mnemonic: name, bytes: n),
   opcode(mnemonic: name, flow: :seq).
 ex_next(proc: x, spent: sp, pc: pc + n) if
-  ex(proc: x, spent: sp, pc: pc, mnemonic: name, units: n),
+  ex(proc: x, spent: sp, pc: pc, mnemonic: name, bytes: n),
   opcode(mnemonic: name, flow: :pause).
-ex_next(proc: x, spent: sp, pc: pc + n + imm) if
-  ex(proc: x, spent: sp, pc: pc, mnemonic: name, imm: imm, units: n),
+ex_next(proc: x, spent: sp, pc: pc + imm) if
+  ex(proc: x, spent: sp, pc: pc, mnemonic: name, imm: imm),
   opcode(mnemonic: name, flow: :jump).
 # A conditional branch jumps if its test holds and otherwise advances.
-ex_next(proc: x, spent: sp, pc: pc + n + imm) if
-  ex(proc: x, spent: sp, pc: pc, imm: imm, units: n), branch_taken(proc: x, spent: sp, taken: 1).
+ex_next(proc: x, spent: sp, pc: pc + imm) if
+  ex(proc: x, spent: sp, pc: pc, imm: imm), branch_taken(proc: x, spent: sp, taken: 1).
 ex_next(proc: x, spent: sp, pc: pc + n) if
-  ex(proc: x, spent: sp, pc: pc, units: n), branch_taken(proc: x, spent: sp, taken: 0).
+  ex(proc: x, spent: sp, pc: pc, bytes: n), branch_taken(proc: x, spent: sp, taken: 0).
 # A call and a tail call continue at the entry of function k, the one their
 # trailing unit names (a closure call names none and is not run here); a
 # RET below the entry frame resumes at the continuation PC of the record
@@ -2416,7 +2374,7 @@ callee_frame(proc: x, spent: sp, lo: b, hi: b + l + 1) if
 fault_of(proc: x, spent: sp, fault: :stack_limit) if
   callee_frame(proc: x, spent: sp, hi: hi), stack_words(proc: x, words: w), hi > w.
 ex_write(proc: x, spent: sp, slot: a, value: shl(a, r) + pc + n) if
-  ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, units: n),
+  ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, bytes: n),
   opcode(mnemonic: name, flow: :call), constant(name: :record_pc_bits, value: r),
   callee_frame(proc: x, spent: sp, hi: hi), stack_words(proc: x, words: w), hi <= w.
 outcome(proc: x, spent: sp, effect: :commit) if
@@ -2497,7 +2455,7 @@ wraps(proc: x, spent: sp, a: a, value: u mod y) if
   word_operands(proc: x, spent: sp, mnemonic: "REMU", a: a, a_word: u, b_word: y), y != 0.
 
 # A step whose operands are the word in B, read signed, and its trailing
-# constant, read as a signed code unit in this arithmetic alone: the unit is
+# constant, read as a signed trailing unit in this arithmetic alone: the unit is
 # a constant to admission and to every reader of the code.
 relation constant_operand(proc: process, spent: integer, mnemonic: opcode,
                           b_signed: integer, unit_signed: integer).
@@ -3442,7 +3400,7 @@ base(proc: x, spent: sp + k, base: b) if
 # record packed or read in other ways, or holding another PC, breaks it.
 relation call_site(prog: program, end: integer, a: integer).
 call_site(prog: p, end: pc + n, a: a) if
-  instr(prog: p, pc: pc, op: op, a: a, units: n), opcode(number: op, flow: :call).
+  instr(prog: p, pc: pc, mnemonic: name, a: a, bytes: n), opcode(mnemonic: name, flow: :call).
 forbid return_not_to_its_call if
   ex(proc: x, spent: sp, mnemonic: name, cost: k), opcode(mnemonic: name, flow: :return),
   outcome(proc: x, spent: sp, effect: :commit), base(proc: x, spent: sp, base: b), b > 0,

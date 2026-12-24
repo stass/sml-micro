@@ -19,7 +19,7 @@ module Gen
 
     # Each instruction as COps.instruction takes it. The body ends in the JNZ
     # of slot 0 back to its start, which COps.loop appends.
-    BEFORE = [["li", 0, 0, ROUNDS], ["li", 1, 0, 0], ["li", 2, 0, 1]].freeze
+    BEFORE = [["li", 0, ROUNDS], ["li", 1, 0], ["li", 2, 1]].freeze
     BODY = [["add", 1, 0], ["sub", 0, 2]].freeze
     AFTER = [["halt", 1]].freeze
     DISPATCHES = BEFORE.size + ROUNDS * (BODY.size + 1) + AFTER.size

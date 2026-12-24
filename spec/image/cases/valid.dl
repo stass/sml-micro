@@ -10,7 +10,7 @@ image(id: :valid) {
   record(index: 5, kind: 6, flags: 0, offset: 188, bytes: 20).
   record(index: 6, kind: 7, flags: 0, offset: 208, bytes: 12).
   record(index: 7, kind: 8, flags: 0, offset: 220, bytes: 3).
-  # Four functions over eleven code units: entries 0, 3, 7, 10; last slots 0 to 3.
+  # Four functions over the bytes of its code: entries 0, 3, 7, 10; last slots 0 to 3.
   function_word(fn: 0, value: 0x00000000).
   function_word(fn: 1, value: 0x01000003).
   function_word(fn: 2, value: 0x02000007).

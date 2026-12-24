@@ -54,7 +54,7 @@ constant(name: :first_generation, value: 0).
 # new digest. A digest restated beside the old version passes, so the two
 # stand on one line, where such an edit shows.
 relation instruction_set(minor: 0..255, table: string) one.
-instruction_set(minor: 19, table: "250e21defd47e41930c55bb1bdb6ce8f1a9ecdd830c1a37003e7f3b92d9fd238").
+instruction_set(minor: 20, table: "6af545f4496012364faad78142471b43343400aa759d84624c65c5f2d68b952d").
 
 # A fixed-size record layout: the header and the directory record.
 relation layout(name: symbol, bytes: integer) lone per name.
@@ -228,7 +228,7 @@ relation word_field(name: symbol, word: word, shift: 0..31, width: 1..32,
 # 10: the function table is one 32-bit word for each function.
 word(name: :function, bytes: 4).
 word_field(name: :entry, word: :function, shift: 0, width: 24,
-           meaning: "The PC of the first code unit of the function.").
+           meaning: "The PC of the first byte of the function.").
 word_field(name: :last_slot, word: :function, shift: 24, width: 8,
            meaning: "The number of the last slot of the function. Its frame has that many slots plus one.").
 
@@ -245,14 +245,14 @@ forbid word_fields_overlap if
 forbid word_bits_not_covered if
   word(name: w, bytes: b), t = sum(n) { word_field(word: w, width: n) }, t != 8 * b.
 
-# 10: at most 2^24 code units, as many as a PC numbers (code_unit.dl), and
+# 10: at most 2^24 bytes of code, as many as a PC numbers (code_unit.dl), and
 # the entry of a function word holds every PC; at most 65,536 functions, so
-# that a function ID fits in one code unit. The count of functions is one
+# that a function ID fits in one trailing unit. The count of functions is one
 # more than the greatest ID, so it is held in a type wider than an ID.
-constant(name: :max_code_units, value: shl(1, n)) if pc(bits: n).
+constant(name: :max_code_bytes, value: shl(1, n)) if pc(bits: n).
 forbid entry_cannot_hold_pc if
   word_field(word: :function, name: :entry, width: w), pc(bits: n), w < n.
-constant(name: :max_functions, value: shl(1, 8 * u)) if code_unit(bytes: u).
+constant(name: :max_functions, value: shl(1, 8 * u)) if trailing_unit(bytes: u).
 # A frame has at most as many slots as the last_slot field numbers, so slot
 # assignment refuses any frame the function word cannot hold.
 constant(name: :max_frame_slots, value: shl(1, n)) if
@@ -289,10 +289,7 @@ relation function_table(image: image, bytes: integer).
 function_table(image: i, bytes: b) if
   record(image: i, kind: k, bytes: b), section_kind(id: k, name: "Functions").
 
-# Whole entries only: a partial entry is refused by the size rules below.
-relation code_units(image: image, count: integer).
-code_units(image: i, count: b / u) if
-  code_section(image: i, bytes: b), code_unit(bytes: u).
+# Whole entries only: a partial entry is refused by the size rule below.
 relation function_count(image: image, count: integer).
 function_count(image: i, count: b / z) if
   function_table(image: i, bytes: b), word(name: :function, bytes: z).
@@ -329,11 +326,9 @@ relation breach_at(image: image, rule: form_rule, fn: integer).
 breach(image: i, rule: r) if
   breach_at(image: i, rule: r), form_rule(name: r, place: :function).
 
-# Half a code unit, or a PC that a function word cannot hold.
+# A PC that a function word cannot hold.
 breach(image: i, rule: :code_section_size) if
-  code_section(image: i, bytes: b), code_unit(bytes: u), b mod u != 0.
-breach(image: i, rule: :code_section_size) if
-  code_units(image: i, count: n), constant(name: :max_code_units, value: m), n > m.
+  code_section(image: i, bytes: b), constant(name: :max_code_bytes, value: m), b > m.
 # Part of a function word, or a function that no ID can name.
 breach(image: i, rule: :function_table_size) if
   function_table(image: i, bytes: b), word(name: :function, bytes: z), b mod z != 0.
@@ -341,8 +336,8 @@ breach(image: i, rule: :function_table_size) if
   function_count(image: i, count: n), constant(name: :max_functions, value: m), n > m.
 # Code that belongs to no function or to two, and a function with no code.
 # Each entry is tested in table order: entry 0 against zero, every later
-# entry against the one before it, and each against the count of code
-# units (README, finding 1).
+# entry against the one before it, and each against the bytes of
+# code (README, finding 1).
 breach_at(image: i, rule: :functions_do_not_tile, fn: 0) if
   function_field(image: i, fn: 0, field: :entry, value: e), e != 0.
 breach_at(image: i, rule: :functions_do_not_tile, fn: f) if
@@ -350,10 +345,10 @@ breach_at(image: i, rule: :functions_do_not_tile, fn: f) if
   entry_before(image: i, fn: f, entry: d), e <= d.
 breach_at(image: i, rule: :functions_do_not_tile, fn: f) if
   function_field(image: i, fn: f, field: :entry, value: e),
-  code_units(image: i, count: n), e >= n.
+  code_section(image: i, bytes: b), e >= b.
 # Code and no function: this refusal names no function.
 breach(image: i, rule: :functions_do_not_tile) if
-  code_units(image: i, count: n), n > 0, function_count(image: i, count: 0).
+  code_section(image: i, bytes: b), b > 0, function_count(image: i, count: 0).
 
 relation refusal(image: image, rank: integer, rule: form_rule).
 refusal(image: i, rank: r, rule: n) if
@@ -843,8 +838,8 @@ constants_verified(image: i) if
 
 # ---------------------------------------------------------------------------
 # Part 6: the root-map table. A map is the set of frame slots that hold
-# references live on entry to the instruction at its PC, a PC counting code
-# units from the start of the code section. The table lays a map out as up
+# references live on entry to the instruction at its PC, a PC counting bytes
+# from the start of the code section. The table lays a map out as up
 # to one entry for each window of slots: a key word, naming the PC and the
 # window, and a bitmap word, whose bit j marks slot window * bitmap_word_bits
 # + j. The entries are in ascending order of key, so a reader finds the

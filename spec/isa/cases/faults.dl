@@ -7,16 +7,15 @@
 # of 1 pays for it and faults.
 program(id: :faults, role: :app) {
   function(id: 0, last_slot: 0) {
-    code(at: 0, value: 0x0100).  # LI r0,7
-    code(at: 1, value: 0x0007).
-    code(at: 2, value: 0x7003).  # FAULT 3      Bounds
-    code(at: 3, value: 0x2201).  # RET r0,1     never reached
+    code(at: 0, size: 4, value: 0x01000700).  # LI r0,7
+    code(at: 4, size: 2, value: 0x7003).      # FAULT 3      Bounds
+    code(at: 6, size: 3, value: 0x220001).    # RET r0,1     never reached
   }
   function(id: 1, last_slot: 0) {
-    code(at: 0, value: 0x7001).  # FAULT 1      Overflow
+    code(at: 0, size: 2, value: 0x7001).  # FAULT 1      Overflow
   }
   function(id: 2, last_slot: 0) {
-    code(at: 0, value: 0x700A).  # FAULT 10     Unreachable
+    code(at: 0, size: 2, value: 0x700A).  # FAULT 10     Unreachable
   }
 }
 process(id: :fault_bounds, prog: :faults, entry: 0, scratch: 0).

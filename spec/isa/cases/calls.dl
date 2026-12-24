@@ -17,48 +17,48 @@
 # (fuel 31, a stack of 10 words).
 program(id: :calls, role: :test) {
   function(id: 0, last_slot: 7) {
-    code(at: 0, value: 0x0130). code(at: 1, value: 5).        # LI r3,5
-    code(at: 2, value: 0x0140). code(at: 3, value: 6).        # LI r4,6
-    code(at: 4, value: 0x2020). code(at: 5, value: 1).        # CALL r2,1
-    code(at: 6, value: 0x2231).                               # RET r3,1
+    code(at: 0,  size: 4, value: 0x01030500).  # LI r3,5
+    code(at: 4,  size: 4, value: 0x01040600).  # LI r4,6
+    code(at: 8,  size: 4, value: 0x20020100).  # CALL r2,1
+    code(at: 12, size: 3, value: 0x220301).    # RET r3,1
   }
   function(id: 1, last_slot: 1) {
-    code(at: 0, value: 0x0301).                               # ADD r0,r1
-    code(at: 1, value: 0x2201).                               # RET r0,1
+    code(at: 0, size: 3, value: 0x030001).  # ADD r0,r1
+    code(at: 3, size: 3, value: 0x220001).  # RET r0,1
   }
   function(id: 2, last_slot: 1) {
-    code(at: 0, value: 0x2010). code(at: 1, value: 2).        # CALL r1,2
-    code(at: 2, value: 0x2200).                               # RET 0,0
+    code(at: 0, size: 4, value: 0x20010200).  # CALL r1,2
+    code(at: 4, size: 3, value: 0x220000).    # RET 0,0
   }
   function(id: 3, last_slot: 3) {
-    code(at: 0, value: 0x0120). code(at: 1, value: 7).        # LI r2,7
-    code(at: 2, value: 0x0130). code(at: 3, value: 8).        # LI r3,8
-    code(at: 4, value: 0x2122). code(at: 5, value: 1).        # TAILCALL r2,2,1
+    code(at: 0, size: 4, value: 0x01020700).    # LI r2,7
+    code(at: 4, size: 4, value: 0x01030800).    # LI r3,8
+    code(at: 8, size: 5, value: 0x2102020100).  # TAILCALL r2,2,1
   }
   function(id: 4, last_slot: 15) {
-    code(at: 0, value: 0x0120). code(at: 1, value: 9).        # LI r2,9
-    code(at: 2, value: 0x01E0). code(at: 3, value: 10).       # LI r14,10
-    code(at: 4, value: 0x212D). code(at: 5, value: 5).        # TAILCALL r2,13,5
+    code(at: 0, size: 4, value: 0x01020900).    # LI r2,9
+    code(at: 4, size: 4, value: 0x010E0A00).    # LI r14,10
+    code(at: 8, size: 5, value: 0x21020D0500).  # TAILCALL r2,13,5
   }
   function(id: 5, last_slot: 31) {
-    code(at: 0, value: 0x2200).                               # RET 0,0
+    code(at: 0, size: 3, value: 0x220000).  # RET 0,0
   }
   function(id: 6, last_slot: 7) {
-    code(at: 0, value: 0x0130). code(at: 1, value: 3).        # LI r3,3
-    code(at: 2, value: 0x0140). code(at: 3, value: 4).        # LI r4,4
-    code(at: 4, value: 0x2020). code(at: 5, value: 3).        # CALL r2,3
-    code(at: 6, value: 0x2231).                               # RET r3,1
+    code(at: 0,  size: 4, value: 0x01030300).  # LI r3,3
+    code(at: 4,  size: 4, value: 0x01040400).  # LI r4,4
+    code(at: 8,  size: 4, value: 0x20020300).  # CALL r2,3
+    code(at: 12, size: 3, value: 0x220301).    # RET r3,1
   }
   function(id: 7, last_slot: 7) {
-    code(at: 0, value: 0x2010). code(at: 1, value: 0).        # CALL r1,0
-    code(at: 2, value: 0x0242).                               # MOV r4,r2
-    code(at: 3, value: 0x0150). code(at: 4, value: 4).        # LI r5,4
-    code(at: 5, value: 0x2030). code(at: 6, value: 8).        # CALL r3,8
-    code(at: 7, value: 0x2241).                               # RET r4,1
+    code(at: 0,  size: 4, value: 0x20010000).  # CALL r1,0
+    code(at: 4,  size: 3, value: 0x020402).    # MOV r4,r2
+    code(at: 7,  size: 4, value: 0x01050400).  # LI r5,4
+    code(at: 11, size: 4, value: 0x20030800).  # CALL r3,8
+    code(at: 15, size: 3, value: 0x220401).    # RET r4,1
   }
   function(id: 8, last_slot: 1) {
-    code(at: 0, value: 0x0310).                               # ADD r1,r0
-    code(at: 1, value: 0x2211).                               # RET r1,1
+    code(at: 0, size: 3, value: 0x030100).  # ADD r1,r0
+    code(at: 3, size: 3, value: 0x220101).  # RET r1,1
   }
 }
 process(id: :call_sum, prog: :calls, entry: 0, scratch: 0).

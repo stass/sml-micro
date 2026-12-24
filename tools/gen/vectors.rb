@@ -20,6 +20,7 @@
 $LOAD_PATH.unshift(File.expand_path("../strata/lib", __dir__))
 require_relative "gen"
 require_relative "../../spec/isa/samples"
+require_relative "../../spec/isa/instruction_layout"
 require_relative "../../spec/image/samples"
 
 module Gen
@@ -245,7 +246,7 @@ module Gen
         entry = model.fetch(:span, prog:, fn: function.id).lo
         le(ImageSamples.function_word(entry, function.last_slot), function_word_bytes)
       end
-      code = model.rows(:code_byte, prog:).sort_by(&:offset).map(&:value)
+      code = model.rows(:code_byte, prog:).sort_by(&:pc).map(&:value)
       verdict = isa_verdict(model, prog)
       constants, starts = isa_constants(model, prog)
       Vector.new(name:, role: model.fetch(:program, id: prog).role, table:, code:,
@@ -324,7 +325,7 @@ module Gen
                            pc: braced(first.pc))]
       else
         instrs = model.rows(:instr, prog:).sort_by(&:pc).map do
-          [_1.pc, c_name("smlm_isa_opcode", _1.mnemonic), _1.a, _1.b, _1.imm, _1.units]
+          [_1.pc, c_name("smlm_isa_opcode", _1.mnemonic), _1.a, _1.b, _1.imm, _1.bytes]
         end
         [:admitted, instrs]
       end
@@ -425,9 +426,7 @@ module Gen
     end
 
     def halt_code
-      isa = IsaSamples.database.check!
-      op = isa.fetch(:word_field, name: :op).shift
-      le(isa.rows(:opcode).find { _1.mnemonic == "HALT" }.number << op, 2)
+      InstructionLayout.new(IsaSamples.database.check!).bytes("HALT", 0, 0)
     end
 
     def constant_bytes(model, bytes)
@@ -576,7 +575,7 @@ module Gen
         \tint32_t\t\t\timm;
         \tuint32_t\t\ta;
         \tuint32_t\t\tb;
-        \tuint32_t\t\tunits;
+        \tuint32_t\t\tbytes;
         };
 
         /* What a reader finds at a PC: the bits of one window of its map. */
@@ -871,8 +870,8 @@ module Gen
         out << "static const uint32_t smlm_vector_#{index}_starts[] = {\n#{lines.join}};\n"
       end
       if vector.verdict.first == :admitted && !vector.verdict.last.empty?
-        lines = vector.verdict.last.map do |pc, op, a, b, imm, units|
-          "\t{ .pc = #{pc}, .op = #{op}, .imm = #{imm}, .a = #{a}, .b = #{b}, .units = #{units} },\n"
+        lines = vector.verdict.last.map do |pc, op, a, b, imm, bytes|
+          "\t{ .pc = #{pc}, .op = #{op}, .imm = #{imm}, .a = #{a}, .b = #{b}, .bytes = #{bytes} },\n"
         end
         out << "static const smlm_vector_instr_t smlm_vector_#{index}_instrs[] = {\n#{lines.join}};\n"
       end

@@ -270,22 +270,23 @@ class TestBytes < Minitest::Test
     assert_equal [pin, bus, pin], needs.map { _1.fetch(:kind) }
     starts = [0, *needs.map { _1.fetch(:name_end) }]
     assert_equal %w[led line led], starts.each_cons(2).map { |from, to| names[from...to].pack("C*") }
-    check_device_calls(section.call("Code").each_slice(2).map { little_endian(_1) })
+    check_device_calls(section.call("Code"))
   end
 
-  def check_device_calls(units)
+  def check_device_calls(bytes)
+    code = ->(range) { bytes[range].each_with_index.map { |byte, i| "code(at: #{i}, size: 1, value: #{byte})." }.join(" ") }
     m = IsaSamples.program.database(text: [<<~DL], name: "devices_every").check!
       device_operation(kind: :pin, number: 0, arguments: 1, results: 0, units: 1).
       device_operation(kind: :bus, number: 0, arguments: 3, results: 1, units: 4).
       device_operation(kind: :bus, number: 1, arguments: 0, results: 2, units: 2).
       program(id: :p, role: :app) {
         need(number: 0, kind: :pin). need(number: 1, kind: :bus). need(number: 2, kind: :pin).
-        function(id: 0, last_slot: 3) { #{units[0, 7].each_with_index.map { |u, i| "code(at: #{i}, value: #{u})." }.join(" ")} }
-        function(id: 1, last_slot: 0) { code(at: 0, value: #{units[7]}). }
+        function(id: 0, last_slot: 3) { #{code.(0...15)} }
+        function(id: 1, last_slot: 0) { #{code.(15..)} }
       }
     DL
     assert_equal [:p], m.rows(:admitted).map(&:prog)
-    assert_equal [[0, 0, :pin, 0], [0, 3, :bus, 1]], m.rows(:device_call).map { [_1.fn, _1.pc, _1.kind, _1.number] }.sort
+    assert_equal [[0, 0, :pin, 0], [0, 6, :bus, 1]], m.rows(:device_call).map { [_1.fn, _1.pc, _1.kind, _1.number] }.sort
   end
 
   # ---- constants_every.hex ------------------------------------------------

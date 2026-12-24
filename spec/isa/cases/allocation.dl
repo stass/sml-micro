@@ -11,49 +11,38 @@ program(id: :allocation, role: :test) {
   shape(id: 7, kind: :array, words: 0).
   shape(id: 8, kind: :closure, words: 1).
   function(id: 0, last_slot: 3) {
-    code(at: 0, value: 0x3400).  # RESERVE 6
-    code(at: 1, value: 0x0006).
-    code(at: 2, value: 0x3501).  # ALLOC r0,r1,4
-    code(at: 3, value: 0x0004).
-    code(at: 4, value: 0x3523).  # ALLOC r2,r3,5
-    code(at: 5, value: 0x0005).
-    code(at: 6, value: 0x3500).  # ALLOC r0,r0,6
-    code(at: 7, value: 0x0006).
-    code(at: 8, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 3, value: 0x340600).      # RESERVE 6
+    code(at: 3,  size: 5, value: 0x3500010400).  # ALLOC r0,r1,4
+    code(at: 8,  size: 5, value: 0x3502030500).  # ALLOC r2,r3,5
+    code(at: 13, size: 5, value: 0x3500000600).  # ALLOC r0,r0,6
+    code(at: 18, size: 2, value: 0x0700).        # HALT r0
   }
 }
 
 # The loop of the balance rule: RESERVE 8 before a loop that allocates 4 words
 # on each pass. The back edge reaches the allocation, so its balance is zero:
-# admitted, and refused by the verifier at PC 2.
+# admitted, and refused by the verifier at PC 3.
 program(id: :reservation_loop, role: :test) {
   shape(id: 4, kind: :constructor, words: 3).
   function(id: 0, last_slot: 3) {
-    code(at: 0, value: 0x3400).  # RESERVE 8
-    code(at: 1, value: 0x0008).
-    code(at: 2, value: 0x3501).  # ALLOC r0,r1,4
-    code(at: 3, value: 0x0004).
-    code(at: 4, value: 0x0500).  # JNZ r0,-4 (to PC 2)
-    code(at: 5, value: 0xFFFC).
-    code(at: 6, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 3, value: 0x340800).      # RESERVE 8
+    code(at: 3,  size: 5, value: 0x3500010400).  # ALLOC r0,r1,4
+    code(at: 8,  size: 4, value: 0x0500FBFF).    # JNZ r0,-5 (to PC 3)
+    code(at: 12, size: 2, value: 0x0700).        # HALT r0
   }
 }
 
 # A conditional branch after a RESERVE: the allocation on its fall-through
 # takes from the reservation; the one at its target has a balance of zero,
-# so the verifier refuses it at PC 6 alone.
+# so the verifier refuses it at PC 12 alone.
 program(id: :reservation_branch, role: :test) {
   shape(id: 4, kind: :cell, words: 1).
   function(id: 0, last_slot: 1) {
-    code(at: 0, value: 0x3400).  # RESERVE 4
-    code(at: 1, value: 0x0004).
-    code(at: 2, value: 0x0500).  # JNZ r0,+2 (to PC 6)
-    code(at: 3, value: 0x0002).
-    code(at: 4, value: 0x3501).  # ALLOC r0,r1,4
-    code(at: 5, value: 0x0004).
-    code(at: 6, value: 0x3501).  # ALLOC r0,r1,4
-    code(at: 7, value: 0x0004).
-    code(at: 8, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 3, value: 0x340400).      # RESERVE 4
+    code(at: 3,  size: 4, value: 0x05000900).    # JNZ r0,+9 (to PC 12)
+    code(at: 7,  size: 5, value: 0x3500010400).  # ALLOC r0,r1,4
+    code(at: 12, size: 5, value: 0x3500010400).  # ALLOC r0,r1,4
+    code(at: 17, size: 2, value: 0x0700).        # HALT r0
   }
 }
 
@@ -62,8 +51,7 @@ program(id: :reservation_branch, role: :test) {
 # slots. Function 0 names an array of a three-slot element whose span, slots 0
 # to 3, ends in its last slot, an array of an element of no slot, whose span
 # is its length slot alone, and a packed array, whose element is one slot, a
-# span of slots 2 and 3; function 1, under the prefix, a span of slots 17 to
-# 20, its last. ALLOCN takes no reservation, so the verifier finds nothing to
+# span of slots 2 and 3; function 1 a span of slots 17 to 20, its last. ALLOCN takes no reservation, so the verifier finds nothing to
 # refuse.
 program(id: :computed_allocation, role: :test) {
   shape(id: 4, kind: :array, words: 3).
@@ -72,26 +60,21 @@ program(id: :computed_allocation, role: :test) {
   shape(id: 7, kind: :array, words: 1).
   packed(shape: 7, width: 1).
   function(id: 0, last_slot: 3) {
-    code(at: 0, value: 0x3600).  # ALLOCN r0,r0,4
-    code(at: 1, value: 0x0004).
-    code(at: 2, value: 0x3633).  # ALLOCN r3,r3,6
-    code(at: 3, value: 0x0006).
-    code(at: 4, value: 0x3622).  # ALLOCN r2,r2,7
-    code(at: 5, value: 0x0007).
-    code(at: 6, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 5, value: 0x3600000400).  # ALLOCN r0,r0,4
+    code(at: 5,  size: 5, value: 0x3603030600).  # ALLOCN r3,r3,6
+    code(at: 10, size: 5, value: 0x3602020700).  # ALLOCN r2,r2,7
+    code(at: 15, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 1, last_slot: 20) {
-    code(at: 0, value: 0xFF11).  # WIDE: A and B from 16
-    code(at: 1, value: 0x3601).  # ALLOCN r16,r17,4
-    code(at: 2, value: 0x0004).
-    code(at: 3, value: 0x0700).  # HALT r0
+    code(at: 0, size: 5, value: 0x3610110400).  # ALLOCN r16,r17,4
+    code(at: 5, size: 2, value: 0x0700).        # HALT r0
   }
 }
 
 # The region allocation of computed length: ALLOCRN's inputs are ALLOCN's.
 # Function 0 names an array of a three-slot element whose span, slots 0 to 3,
-# ends in its last slot, and an array of an element of no slot; function 1,
-# under the prefix, a span of slots 17 to 20, its last. ALLOCRN passes the
+# ends in its last slot, and an array of an element of no slot; function 1 a
+# span of slots 17 to 20, its last. ALLOCRN passes the
 # reservation on: the ALLOC after it takes the two words of its cell from the
 # RESERVE before it, so the verifier finds nothing to refuse.
 program(id: :region_allocation, role: :test) {
@@ -99,21 +82,15 @@ program(id: :region_allocation, role: :test) {
   shape(id: 5, kind: :cell, words: 1).
   shape(id: 6, kind: :array, words: 0).
   function(id: 0, last_slot: 3) {
-    code(at: 0, value: 0x3400).  # RESERVE 2
-    code(at: 1, value: 0x0002).
-    code(at: 2, value: 0x3700).  # ALLOCRN r0,r0,4
-    code(at: 3, value: 0x0004).
-    code(at: 4, value: 0x3533).  # ALLOC r3,r3,5
-    code(at: 5, value: 0x0005).
-    code(at: 6, value: 0x3711).  # ALLOCRN r1,r1,6
-    code(at: 7, value: 0x0006).
-    code(at: 8, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 3, value: 0x340200).      # RESERVE 2
+    code(at: 3,  size: 5, value: 0x3700000400).  # ALLOCRN r0,r0,4
+    code(at: 8,  size: 5, value: 0x3503030500).  # ALLOC r3,r3,5
+    code(at: 13, size: 5, value: 0x3701010600).  # ALLOCRN r1,r1,6
+    code(at: 18, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 1, last_slot: 20) {
-    code(at: 0, value: 0xFF11).  # WIDE: A and B from 16
-    code(at: 1, value: 0x3701).  # ALLOCRN r16,r17,4
-    code(at: 2, value: 0x0004).
-    code(at: 3, value: 0x0700).  # HALT r0
+    code(at: 0, size: 5, value: 0x3710110400).  # ALLOCRN r16,r17,4
+    code(at: 5, size: 2, value: 0x0700).        # HALT r0
   }
 }
 
@@ -127,14 +104,10 @@ program(id: :region_creation, role: :test) {
   shape(id: 4, kind: :array, words: 3).
   shape(id: 5, kind: :cell, words: 1).
   function(id: 0, last_slot: 3) {
-    code(at: 0, value: 0x3400).  # RESERVE 2
-    code(at: 1, value: 0x0002).
-    code(at: 2, value: 0x3B23).  # ALLOCR r2,r3,5
-    code(at: 3, value: 0x0005).
-    code(at: 4, value: 0x3C00).  # TRYALLOCRN r0,r0,4
-    code(at: 5, value: 0x0004).
-    code(at: 6, value: 0x3533).  # ALLOC r3,r3,5
-    code(at: 7, value: 0x0005).
-    code(at: 8, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 3, value: 0x340200).      # RESERVE 2
+    code(at: 3,  size: 5, value: 0x3B02030500).  # ALLOCR r2,r3,5
+    code(at: 8,  size: 5, value: 0x3C00000400).  # TRYALLOCRN r0,r0,4
+    code(at: 13, size: 5, value: 0x3503030500).  # ALLOC r3,r3,5
+    code(at: 18, size: 2, value: 0x0700).        # HALT r0
   }
 }

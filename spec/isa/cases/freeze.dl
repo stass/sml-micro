@@ -1,6 +1,6 @@
 # The freeze: A the reference to the array, the trailing unit the vector shape
 # that names it, B unused. Function 0 freezes the array in its last slot;
-# function 1, under the prefix, freezes the one in slot 17, its last. A
+# function 1 freezes the one in slot 17, its last. A
 # closure shape completes the table for the refusals. None takes a
 # reservation.
 program(id: :freeze, role: :test) {
@@ -8,14 +8,11 @@ program(id: :freeze, role: :test) {
   shape(id: 5, kind: :vector, words: 1).
   shape(id: 6, kind: :closure, words: 1).
   function(id: 0, last_slot: 2) {
-    code(at: 0, value: 0x3A20).  # FREEZE r2,5
-    code(at: 1, value: 0x0005).
-    code(at: 2, value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0x3A020500).  # FREEZE r2,5
+    code(at: 4, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 1, last_slot: 17) {
-    code(at: 0, value: 0xFF10).  # WIDE: A from 16
-    code(at: 1, value: 0x3A10).  # FREEZE r17,5
-    code(at: 2, value: 0x0005).
-    code(at: 3, value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0x3A110500).  # FREEZE r17,5
+    code(at: 4, size: 2, value: 0x0700).      # HALT r0
   }
 }

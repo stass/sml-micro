@@ -15,7 +15,7 @@ Each specification has its own directory.
 | `spec/<name>/test_<name>.rb` | A Minitest file. For every case it asserts the complete list of findings, so an unexpected finding fails the test. |
 | `spec/<name>/README.md` | What is modeled, what is abstracted away, how the relations map to design sections, and what the specification found. |
 
-A fact that two specifications both rest on is stated once, in a file of its own that both programs load before their `<name>.dl`, and each README names it: for example [`isa/code_unit.dl`](isa/code_unit.dl), the size of a code unit, which `spec/isa` and `spec/image` load.
+A fact that two specifications both rest on is stated once, in a file of its own that both programs load before their `<name>.dl`, and each README names it: for example [`isa/code_unit.dl`](isa/code_unit.dl), the widths of code, which `spec/isa` and `spec/image` load.
 
 [`bytes/`](bytes/README.md) is not a specification: it holds byte-level fixtures for decoders, and its test runs with the specifications.
 

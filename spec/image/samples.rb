@@ -17,27 +17,26 @@ module ImageSamples
 
   # By name: the byte count of the code section, the function words as
   # [entry, last slot] pairs, and the byte count of the table when it is not
-  # a whole word each. The bounds of 2^24 units and 65,536 words are not
+  # a whole word each. The bounds of 2^24 bytes and 65,536 words are not
   # here: test_image.rb and the runtime's test state them directly.
   FORMS = {
     one_function: { code_bytes: 2, words: [[0, 0]] },
     last_slot_255: { code_bytes: 2, words: [[0, 255]] },
     no_function_no_code: { code_bytes: 0 },
-    code_section_odd: { code_bytes: 3, words: [[0, 0]] },
     # A function table of five bytes.
     table_partial_word: { code_bytes: 2, words: [[0, 0]], table_bytes: 5 },
     first_entry_not_zero: { code_bytes: 4, words: [[1, 0]] },
     # Two equal entries name function 1.
     equal_entries: { code_bytes: 4, words: [[0, 0], [0, 0]] },
-    # Entries 0, 5 and 3 over four units name function 1, whose entry
+    # Entries 0, 5 and 3 over four bytes name function 1, whose entry
     # is not below the count; function 2 is not above the one before it.
-    entries_in_table_order: { code_bytes: 8, words: [[0, 0], [5, 0], [3, 0]] },
-    # One word over no code names function 0, which has no code unit.
+    entries_in_table_order: { code_bytes: 4, words: [[0, 0], [5, 0], [3, 0]] },
+    # One word over no code names function 0, which has no code.
     function_over_no_code: { code_bytes: 0, words: [[0, 0]] },
     # Code and no function: the refusal names no function.
     code_without_function: { code_bytes: 2 },
-    # The rules are tried in rank order: each image breaks two of them.
-    odd_code_partial_table: { code_bytes: 3, words: [[0, 0]], table_bytes: 5 },
+    # The rules are tried in rank order: this image breaks two of them,
+    # and test_image.rb states one of the first two rules.
     partial_table_bad_entry: { code_bytes: 2, words: [[1, 0]], table_bytes: 5 }
   }.freeze
 
@@ -151,7 +150,7 @@ module ImageSamples
   end
 
   # The images of the shape rules, by name: an image of one function and
-  # one code unit, and its shape section. The valid table holds a shape of
+  # two bytes of code, and its shape section. The valid table holds a shape of
   # every kind; each other sample breaks one rule.
   def shapes(**section) = { code_bytes: 2, words: [[0, 0]], shapes: section }
 

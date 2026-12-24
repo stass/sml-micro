@@ -5,87 +5,83 @@
 
 # ADD r1,r0; HALT r0. Admitted.
 program(id: :add_halt, role: :test) {
-  function(id: 0, last_slot: 1) { code(at: 0, value: 0x0310). code(at: 1, value: 0x0700). }
+  function(id: 0, last_slot: 1) { code(at: 0, size: 3, value: 0x030100). code(at: 3, size: 2, value: 0x0700). }
 }
 # ADD r1,r0 alone falls through: runs_off_end.
 program(id: :add_alone, role: :test) {
-  function(id: 0, last_slot: 1) { code(at: 0, value: 0x0310). }
+  function(id: 0, last_slot: 1) { code(at: 0, size: 3, value: 0x030100). }
 }
-# A prefix with both nibbles zero: redundant_prefix.
-program(id: :zero_prefix, role: :test) {
-  function(id: 0, last_slot: 1) {
-    code(at: 0, value: 0xFF00). code(at: 1, value: 0x0310). code(at: 2, value: 0x0700).
-  }
+# The byte FF is no opcode.
+program(id: :undefined, role: :test) {
+  function(id: 0, last_slot: 0) { code(at: 0, size: 1, value: 0xFF). }
 }
-# The same, and the instruction falls through.
-program(id: :zero_prefix_off_end, role: :test) {
-  function(id: 0, last_slot: 1) { code(at: 0, value: 0xFF00). code(at: 1, value: 0x0310). }
+# The code ends after an opcode, before its operand byte; before the last byte
+# of a trailing unit; and before the byte after one. An instruction that is cut
+# breaks no other rule on its operands, though each names slot 9.
+program(id: :cut_before_operand, role: :test) {
+  function(id: 0, last_slot: 0) { code(at: 0, size: 1, value: 0x07). }
 }
-# A prefix after a prefix: the word FF12 has no opcode.
-program(id: :prefix_prefix, role: :test) {
-  function(id: 0, last_slot: 1) { code(at: 0, value: 0xFF00). code(at: 1, value: 0xFF12). }
+program(id: :cut_in_unit, role: :test) {
+  function(id: 0, last_slot: 0) { code(at: 0, size: 3, value: 0x010901). }
 }
-# A zero prefix before an LI whose trailing unit is missing.
-program(id: :zero_prefix_truncated, role: :test) {
-  function(id: 0, last_slot: 1) { code(at: 0, value: 0xFF00). code(at: 1, value: 0x0100). }
+program(id: :cut_before_third_byte, role: :test) {
+  function(id: 0, last_slot: 0) { code(at: 0, size: 5, value: 0x3109090400). }
 }
-# The code ends after a prefix.
-program(id: :prefix_alone, role: :test) {
-  function(id: 0, last_slot: 0) { code(at: 0, value: 0xFF12). }
+# A jump at each end of a delta's range, which lands outside the function.
+program(id: :jmp_far_ahead, role: :test) {
+  function(id: 0, last_slot: 0) { code(at: 0, size: 3, value: 0x06FF7F). }
 }
-# JMP +0 targets the end of the code, which is no start.
+program(id: :jmp_far_back, role: :test) {
+  function(id: 0, last_slot: 0) { code(at: 0, size: 3, value: 0x060080). }
+}
+# JMP +3 targets the end of the code, which is no start.
 program(id: :jmp_to_end, role: :test) {
-  function(id: 0, last_slot: 0) { code(at: 0, value: 0x0600). code(at: 1, value: 0x0000). }
+  function(id: 0, last_slot: 0) { code(at: 0, size: 3, value: 0x060300). }
 }
 # HALT r16 with last slot 15, then 16.
 program(id: :halt_r16_15, role: :test) {
-  function(id: 0, last_slot: 15) { code(at: 0, value: 0xFF10). code(at: 1, value: 0x0700). }
+  function(id: 0, last_slot: 15) { code(at: 0, size: 2, value: 0x0710). }
 }
 program(id: :halt_r16, role: :test) {
-  function(id: 0, last_slot: 16) { code(at: 0, value: 0xFF10). code(at: 1, value: 0x0700). }
+  function(id: 0, last_slot: 16) { code(at: 0, size: 2, value: 0x0710). }
 }
 process(id: :halt_r16, prog: :halt_r16, entry: 0, scratch: 0).
 # LDW r0,r254,8,0 with last slot 255: the base is slots 254 and 255.
 program(id: :ldw_r254, role: :test) {
   function(id: 0, last_slot: 255) {
-    code(at: 0, value: 0xFF0F). code(at: 1, value: 0x400E).
-    code(at: 2, value: 0x0007). code(at: 3, value: 0x0700).
+    code(at: 0, size: 5, value: 0x4000FE0700). code(at: 5, size: 2, value: 0x0700).
   }
 }
 # LDW r0,r255,8,0: the base would end at slot 256.
 program(id: :ldw_r255, role: :test) {
   function(id: 0, last_slot: 255) {
-    code(at: 0, value: 0xFF0F). code(at: 1, value: 0x400F).
-    code(at: 2, value: 0x0007). code(at: 3, value: 0x0700).
+    code(at: 0, size: 5, value: 0x4000FF0700). code(at: 5, size: 2, value: 0x0700).
   }
 }
 # LDW r16,r0 with last slot 16: a window of 32 bits fills slot 16 alone; one
 # of 33 bits would end at slot 17.
 program(id: :ldw_a16_32, role: :test) {
   function(id: 0, last_slot: 16) {
-    code(at: 0, value: 0xFF10). code(at: 1, value: 0x4000).
-    code(at: 2, value: 0x001F). code(at: 3, value: 0x0700).
+    code(at: 0, size: 5, value: 0x4010001F00). code(at: 5, size: 2, value: 0x0700).
   }
 }
 program(id: :ldw_a16_33, role: :test) {
   function(id: 0, last_slot: 16) {
-    code(at: 0, value: 0xFF10). code(at: 1, value: 0x4000).
-    code(at: 2, value: 0x0020). code(at: 3, value: 0x0700).
+    code(at: 0, size: 5, value: 0x4010002000). code(at: 5, size: 2, value: 0x0700).
   }
 }
 # LDW r0,r16,8,0 with last slot 16: the base would end at slot 17.
 program(id: :ldw_b16, role: :test) {
   function(id: 0, last_slot: 16) {
-    code(at: 0, value: 0xFF01). code(at: 1, value: 0x4000).
-    code(at: 2, value: 0x0007). code(at: 3, value: 0x0700).
+    code(at: 0, size: 5, value: 0x4000100700). code(at: 5, size: 2, value: 0x0700).
   }
 }
 # YIELD falls through, so it cannot end a function.
 program(id: :yield_alone, role: :test) {
-  function(id: 0, last_slot: 0) { code(at: 0, value: 0x0800). }
+  function(id: 0, last_slot: 0) { code(at: 0, size: 1, value: 0x08). }
 }
-# G3's vector: function 0 is a NOP alone, function 1 the word FE00.
+# G3's vector: function 0 is a NOP alone, function 1 the byte FE.
 program(id: :g3, role: :test) {
-  function(id: 0, last_slot: 0) { code(at: 0, value: 0x0000). }
-  function(id: 1, last_slot: 0) { code(at: 0, value: 0xFE00). }
+  function(id: 0, last_slot: 0) { code(at: 0, size: 1, value: 0x00). }
+  function(id: 1, last_slot: 0) { code(at: 0, size: 1, value: 0xFE). }
 }

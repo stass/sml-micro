@@ -8,9 +8,8 @@ module Gen
   # function that appends one instruction to a program that a test writes by
   # hand; runtime/test/assembly.h declares the program and includes the header.
   # A function takes one argument for each operand of
-  # the opcode's row, so a call with another count does not compile. A program
-  # that a build needs as constant data takes its bytes from loop. This is the
-  # one place that knows how hand-written code is laid out.
+  # the opcode's row, so a call with another count does not compile. This is
+  # the one place that knows how hand-written code is laid out.
   module COps
     module_function
 
@@ -29,7 +28,7 @@ module Gen
       functions = opcode.members.select(&:runs).map do |member|
         function(tables, member.name, columns.zip(member.cells).to_h)
       end
-      { HEADER => [C.banner(tables), head, word(tables), window(tables), any, *functions,
+      { HEADER => [C.banner(tables), head, bytes, window(tables), any, *functions,
                    "#endif /* !SMLM_OPS_H */\n"].join("\n") }
     end
 
@@ -48,7 +47,7 @@ module Gen
       C
     end
 
-    # The fields of a unit by name: [shift, width].
+    # The fields of a trailing unit by name: [shift, width].
     def fields(tables, relation)
       tables.enums.find { _1.name.snake == relation }.members.to_h do |member|
         name, shift, width = member.cells
@@ -56,37 +55,23 @@ module Gen
       end
     end
 
-    # The opcode and its two operand fields in one unit, behind the unit of
-    # the prefix when an operand is wider than its field.
-    def word(tables)
-      op, a, b = fields(tables, "word_field").values_at("op", "a", "b")
-      unit = lambda do |opcode, high_a, high_b|
-        "(uint32_t)#{opcode} << #{op[0]} | #{high_a} << #{a[0]} | #{high_b} << #{b[0]}"
-      end
+    # One operand byte, and a trailing unit.
+    def bytes
       <<~C
-        /* The opcode and the operands A and B of an instruction, 0 for one unused. */
+        /* The byte that holds the operand what: a slot, a number or an index. */
         static inline void
-        smlm_op_word(smlm_asm_t *p, const char *name, smlm_isa_opcode_t opcode,
-            uint32_t a, uint32_t b)
+        smlm_op_byte(smlm_asm_t *p, const char *name, const char *what, uint32_t value)
         {
-        \tconst uint32_t high_a = a >> #{a[1]}, low_a = a & #{mask(a[1])};
-        \tconst uint32_t high_b = b >> #{b[1]}, low_b = b & #{mask(b[1])};
-
-        \tsmlm_asm_fits(name, "A", a, SMLM_ISA_A_VALUES - 1);
-        \tsmlm_asm_fits(name, "B", b, SMLM_ISA_B_VALUES - 1);
-        \tif ((high_a | high_b) != 0)
-        \t\tsmlm_asm_put(p, #{unit.call('SMLM_ISA_WIDE_PREFIX', 'high_a', 'high_b')},
-        \t\t    SMLM_ISA_CODE_UNIT_BYTES);
-        \tsmlm_asm_put(p, #{unit.call('opcode', 'low_a', 'low_b')},
-        \t    SMLM_ISA_CODE_UNIT_BYTES);
+        \tsmlm_asm_fits(name, what, value, SMLM_ISA_OPERAND_VALUES - 1);
+        \tsmlm_asm_put(p, value, 1);
         }
 
-        /* A trailing unit that holds the operand what. */
+        /* A trailing unit that holds the operand what, its low byte first. */
         static inline void
         smlm_op_unit(smlm_asm_t *p, const char *name, const char *what, uint32_t value)
         {
         \tsmlm_asm_fits(name, what, value, UINT16_MAX);
-        \tsmlm_asm_put(p, value, SMLM_ISA_CODE_UNIT_BYTES);
+        \tsmlm_asm_put(p, value, SMLM_ISA_TRAILING_UNIT_BYTES);
         }
       C
     end
@@ -102,17 +87,19 @@ module Gen
         \tsmlm_asm_fits(name, "the width less one", width - 1, #{mask(width[1])});
         \tsmlm_asm_fits(name, "the displacement", displacement, #{mask(displacement[1])});
         \tsmlm_asm_put(p, (width - 1) << #{width[0]} | displacement << #{displacement[0]},
-        \t    SMLM_ISA_CODE_UNIT_BYTES);
+        \t    SMLM_ISA_TRAILING_UNIT_BYTES);
         }
       C
     end
+
+    def mask(width) = format("0x%X", (1 << width) - 1)
 
     # The instruction of an opcode that a test draws or keeps in a table.
     def any
       <<~C
         /*
          * An instruction of opcode, for a test that holds the opcode as a value:
-         * a and b in the fields of its row, 0 for one unused; k its constant, its
+         * a and b its operand bytes, 0 for one that it has not; k its constant, its
          * function, or the width of its window, whose displacement is the next;
          * and the target of a branch. It reads those that the opcode has. An
          * opcode that names a shape, a descriptor or a need stops the program.
@@ -123,10 +110,16 @@ module Gen
         {
         \tconst char *name = "an instruction by its opcode";
         \tsmlm_isa_opcode_info_t info = { .cost = 0 };
+        \tuint32_t start;
 
         \tif (!smlm_isa_opcode_lookup((uint8_t)opcode, &info))
         \t\tsmlm_asm_stop("no such opcode");
-        \tsmlm_op_word(p, name, opcode, a, b);
+        \tstart = p->size;
+        \tsmlm_asm_put(p, opcode, 1);
+        \tif (info.a != SMLM_ISA_OPERAND_NONE)
+        \t\tsmlm_op_byte(p, name, "a", a);
+        \tif (info.b != SMLM_ISA_OPERAND_NONE)
+        \t\tsmlm_op_byte(p, name, "b", b);
         \tswitch (info.trailing) {
         \tcase SMLM_ISA_TRAILING_NONE:
         \t\tbreak;
@@ -138,8 +131,7 @@ module Gen
         \t\tsmlm_op_window(p, name, k, displacement);
         \t\tbreak;
         \tcase SMLM_ISA_TRAILING_S:
-        \t\tsmlm_asm_put_delta(p, target,
-        \t\t    p->size + SMLM_ISA_CODE_UNIT_BYTES, SMLM_ISA_CODE_UNIT_BYTES);
+        \t\tsmlm_asm_put_delta(p, target, start, SMLM_ISA_TRAILING_UNIT_BYTES);
         \t\tbreak;
         \tcase SMLM_ISA_TRAILING_SHAPE:
         \tcase SMLM_ISA_TRAILING_FIELD:
@@ -158,29 +150,24 @@ module Gen
       before, body, after = [before, body, after].map do |instructions|
         instructions.flat_map { instruction(tables, *_1) }
       end
-      size = body.size + instruction(tables, "jnz", slot, 0, 0).size
-      # The delta counts code units from the end of the JNZ.
-      before + body + instruction(tables, "jnz", slot, 0, -size / unit_bytes(tables)) + after
+      # The delta counts from the first byte of the JNZ, which ends the body.
+      before + body + instruction(tables, "jnz", slot, -body.size) + after
     end
 
-    # One instruction as bytes: the operands of its two fields and the value
-    # of each trailing unit.
-    def instruction(tables, mnemonic, a, b = 0, *trailing)
-      opcode = tables.enums.find { _1.name.snake == "opcode" }.members.find { _1.name.snake == mnemonic }
-      op, *operands = fields(tables, "word_field").values_at("op", "a", "b")
-      unit = [a, b].zip(operands).sum(opcode.key << op[0]) do |value, (shift, width)|
-        raise Error, "#{mnemonic}: #{value} needs a prefix" unless value < 1 << width
+    # One instruction as bytes: its operands, then the value of its trailing
+    # unit where it has one.
+    def instruction(tables, mnemonic, *values)
+      opcode = tables.enums.find { _1.name.snake == "opcode" }
+      member = opcode.members.find { _1.name.snake == mnemonic }
+      row = opcode.columns.map { _1.name.snake }.zip(member.cells).to_h
+      operands = values.shift(%w[a b].count { operand(tables, _1, row[_1]) })
+      wanted = row["trailing"] == "none" ? 0 : 1
+      raise Error, "#{mnemonic}: #{values.size} trailing values, not #{wanted}" unless values.size == wanted
+      raise Error, "#{mnemonic}: an operand is no byte" unless operands.all? { (0..0xFF).cover?(_1) }
+      raise Error, "#{mnemonic}: a unit is too narrow" unless values.all? { (-0x8000..0xFFFF).cover?(_1) }
 
-        value << shift
-      end
-      raise Error, "#{mnemonic}: a unit is too narrow" unless trailing.all? { (-0x8000..0xFFFF).cover?(_1) }
-
-      [unit, *trailing].flat_map { |value| Array.new(unit_bytes(tables)) { value >> 8 * _1 & 0xFF } }
+      [member.key, *operands, *values.flat_map { [_1 & 0xFF, _1 >> 8 & 0xFF] }]
     end
-
-    def unit_bytes(tables) = tables.constants.find { _1.name.snake == "code_unit_bytes" }.value
-
-    def mask(width) = format("0x%X", (1 << width) - 1)
 
     # The parameter for the operand field letter of the role: n for a number,
     # the field's letter for a slot, nil for a field that carries nothing.
@@ -193,48 +180,51 @@ module Gen
       letter if does.except("name").values.any?(&:positive?)
     end
 
+    # An instruction in the order of its bytes: the opcode, a byte for each
+    # operand field with a role, A before B, then what its trailing kind holds.
+    # A delta counts from the first of them.
     def function(tables, mnemonic, row)
       name = %("#{mnemonic.upper}")
-      a, b = %w[a b].map { operand(tables, _1, row[_1]) }
+      operands = %w[a b].filter_map { operand(tables, _1, row[_1]) }
       trailing = trailing(row["trailing"], name)
-      params = ["smlm_asm_t *p", *[a, b].compact.map { "uint32_t #{_1}" }, *trailing.params]
+      params = ["smlm_asm_t *p", *operands.map { "uint32_t #{_1}" }, *trailing.params]
+      body = ["smlm_asm_put(p, SMLM_ISA_OPCODE_#{mnemonic.upper}, 1);",
+              *operands.map { %(smlm_op_byte(p, #{name}, "#{_1}", #{_1});) }, *trailing.body]
+      body.unshift("const uint32_t start = p->size;", "") if row["trailing"] == "s"
       <<~C
         static inline void
         #{C.signature("smlm_op_#{mnemonic.snake}", params)}
         {
-        \tsmlm_op_word(p, #{name}, SMLM_ISA_OPCODE_#{mnemonic.upper}, #{a || 0}, #{b || 0});
-        #{trailing.body.map { "\t#{_1}\n" }.join}}
+        #{body.map { _1.empty? ? "\n" : "\t#{_1}\n" }.join}}
       C
     end
 
-    # What follows the first unit, by the trailing kind. A kind without a
+    # What follows the operand bytes, by the trailing kind. A kind without a
     # case stops the generator.
     def trailing(kind, name)
       case kind
       when "none" then Trailing.new(params: [], body: [])
-      when "k", "shape", "descriptor" then units(name, kind)
-      when "fn" then units(name, "function")
-      when "field" then units(name, "shape", "index")
-      when "operation" then units(name, "need", "operation")
-      when "indexed"
-        # The index's operand is a slot, as A and B are.
-        slot = units(name, "shape", "slot")
-        slot.with(body: [%(smlm_asm_fits(#{name}, "slot", slot, SMLM_ISA_B_VALUES - 1);), *slot.body])
+      when "k", "shape", "descriptor" then unit(name, kind)
+      when "fn" then unit(name, "function")
+      when "field" then unit(name, "shape", "index")
+      when "indexed" then unit(name, "shape", "slot")
+      when "operation" then unit(name, "need", "operation")
       when "window"
         Trailing.new(params: ["uint32_t width", "uint32_t displacement"],
                      body: ["smlm_op_window(p, #{name}, width, displacement);"])
       when "s"
-        # A delta counts from the end of its instruction, which it ends.
         Trailing.new(params: ["smlm_label_t target"],
-                     body: ["smlm_asm_put_delta(p, target, p->size + SMLM_ISA_CODE_UNIT_BYTES,",
-                            "    SMLM_ISA_CODE_UNIT_BYTES);"])
+                     body: ["smlm_asm_put_delta(p, target, start, SMLM_ISA_TRAILING_UNIT_BYTES);"])
       else raise Error, "no encoder for the trailing kind #{kind}"
       end
     end
 
-    def units(name, *operands)
-      Trailing.new(params: operands.map { "uint32_t #{_1}" },
-                   body: operands.map { %(smlm_op_unit(p, #{name}, "#{_1}", #{_1});) })
+    # A trailing unit that holds the operand what, and the byte after it for
+    # the kinds that name a third operand.
+    def unit(name, what, third = nil)
+      Trailing.new(params: [what, *third].map { "uint32_t #{_1}" },
+                   body: [%(smlm_op_unit(p, #{name}, "#{what}", #{what});),
+                          *(%(smlm_op_byte(p, #{name}, "#{third}", #{third});) if third)])
     end
   end
 end

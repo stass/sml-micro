@@ -1,0 +1,13 @@
+# A jump whose delta is its own length, before an instruction of that length:
+# it lands on an instruction start from whichever end the delta counts. From
+# its first byte, as it does, the ADD runs and the program halts with 3.
+program(id: :jump_own_length, role: :test) {
+  function(id: 0, last_slot: 1) {
+    code(at: 0,  size: 4, value: 0x01000100).  # LI r0,1
+    code(at: 4,  size: 4, value: 0x01010200).  # LI r1,2
+    code(at: 8,  size: 3, value: 0x060300).    # JMP +3
+    code(at: 11, size: 3, value: 0x030001).    # ADD r0,r1
+    code(at: 14, size: 2, value: 0x0700).      # HALT r0
+  }
+}
+process(id: :jump_own_length, prog: :jump_own_length, entry: 0, scratch: 0).

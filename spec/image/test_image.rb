@@ -80,7 +80,7 @@ class TestImage < Minitest::Test
     assert_equal 12, rec.sum { _1[1] }
   end
 
-  # The relations that say what the units of an image's code mean: all that the
+  # The relations that say what the bytes of an image's code mean: all that the
   # generated tables of the runtime and the compiler are made from, with the
   # tests that the branch rows make and the bounds of the object layout that
   # prices count words by. What a step does beyond them is not here: a change
@@ -367,13 +367,13 @@ class TestImage < Minitest::Test
                  m.rows(:word_field, word: :function).sort_by(&:shift).map { [_1.name, _1.shift, _1.width] }
   end
 
-  # The bounds are derived: 2^24 code units from the width of a PC, and
-  # 65,536 functions from the size of a code unit (spec/isa/code_unit.dl).
+  # The bounds are derived: 2^24 bytes of code from the width of a PC, and
+  # 65,536 functions from the size of a trailing unit (spec/isa/code_unit.dl).
   def test_bounds
     m = db.check!
-    assert_equal({ max_code_units: 16_777_216, max_functions: 65_536, max_frame_slots: 256 },
+    assert_equal({ max_code_bytes: 16_777_216, max_functions: 65_536, max_frame_slots: 256 },
                  m.rows(:constant).to_h { [_1.name, _1.value] }
-                  .slice(:max_code_units, :max_functions, :max_frame_slots))
+                  .slice(:max_code_bytes, :max_functions, :max_frame_slots))
   end
 
   def test_form_rules
@@ -474,21 +474,17 @@ class TestImage < Minitest::Test
   end
 
   def test_entry_field_is_24_bits
-    m = form_db(code_bytes: 2 * 0x1000000, words: [[0, 1], [0xFFFFFF, 2]]).check!
+    m = form_db(code_bytes: 0x1000000, words: [[0, 1], [0xFFFFFF, 2]]).check!
     assert_equal [[0, :entry, 0], [0, :last_slot, 1], [1, :entry, 0xFFFFFF], [1, :last_slot, 2]],
                  m.rows(:function_field).map { [_1.fn, _1.field, _1.value] }.sort_by(&:to_s)
     assert_equal [], m.rows(:breach).to_a
   end
 
-  def test_code_section_odd
-    assert_equal [[:code_section_size], [:code_section_size], []], form(**sample(:code_section_odd))
-  end
-
-  # 2^24 units are admitted; one more is refused.
+  # 2^24 bytes are admitted; one more is refused.
   def test_code_section_bound
-    assert_well_formed(code_bytes: 2 * 0x1000000, words: [[0, 0]])
+    assert_well_formed(code_bytes: 0x1000000, words: [[0, 0]])
     assert_equal [[:code_section_size], [:code_section_size], []],
-                 form(code_bytes: 2 * 0x1000000 + 2, words: [[0, 0]])
+                 form(code_bytes: 0x1000001, words: [[0, 0]])
   end
 
   # A function table of five bytes.
@@ -501,9 +497,9 @@ class TestImage < Minitest::Test
   # states no word: the rule judges its size before any word is read.
   def test_function_table_bound
     words = (0...65_536).map { [_1, 0] }
-    assert_well_formed(code_bytes: 2 * 65_536, words: words)
+    assert_well_formed(code_bytes: 65_536, words: words)
     assert_equal [[:function_table_size], [:function_table_size], []],
-                 form(code_bytes: 2 * 65_537, table_bytes: 4 * 65_537)
+                 form(code_bytes: 65_537, table_bytes: 4 * 65_537)
   end
 
   def test_first_entry_not_zero
@@ -517,7 +513,7 @@ class TestImage < Minitest::Test
                  form(**sample(:equal_entries))
   end
 
-  # Entries 0, 5 and 3 over four units name function 1, whose entry is
+  # Entries 0, 5 and 3 over four bytes name function 1, whose entry is
   # not below the count; function 2 is not above the one before it.
   def test_entries_tested_in_table_order
     assert_equal [[:functions_do_not_tile, 1], [:functions_do_not_tile],
@@ -525,7 +521,7 @@ class TestImage < Minitest::Test
                  form(**sample(:entries_in_table_order))
   end
 
-  # One word over no code names function 0, which has no code unit.
+  # One word over no code names function 0, which has no code.
   def test_function_over_no_code
     assert_equal [[:functions_do_not_tile, 0], [:functions_do_not_tile], [[:functions_do_not_tile, 0]]],
                  form(**sample(:function_over_no_code))
@@ -539,7 +535,7 @@ class TestImage < Minitest::Test
   # The rules are tried in rank order: each image breaks two of them.
   def test_order_of_form_rules
     assert_equal [[:code_section_size], %i[code_section_size function_table_size], []],
-                 form(**sample(:odd_code_partial_table))
+                 form(code_bytes: 0x1000001, words: [[0, 0]], table_bytes: 5)
     assert_equal [[:function_table_size], %i[function_table_size functions_do_not_tile],
                   [[:functions_do_not_tile, 0]]],
                  form(**sample(:partial_table_bad_entry))
@@ -680,7 +676,7 @@ class TestImage < Minitest::Test
 
   # A refusal of the form rules leaves no shape refusal to report.
   def test_shape_rules_after_form_rules
-    m = form_db(code_bytes: 3, words: [[0, 0]], shapes: { entries: [ImageSamples.entry(5)] }).check!
+    m = form_db(code_bytes: 0x1000001, words: [[0, 0]], shapes: { entries: [ImageSamples.entry(5)] }).check!
     assert_equal [[:code_section_size], []],
                  [m.rows(:first_refusal).map(&:rule), m.rows(:first_shape_refusal).map(&:rule)]
   end
@@ -1061,15 +1057,15 @@ class TestImage < Minitest::Test
   end
 
   # A header refusal stops the body: an image with a zero scope and a
-  # code section of an odd count of bytes gets the figure's refusal alone.
+  # first function that starts at byte 1 gets the figure's refusal alone.
   def test_header_refusal_stops_body
-    m = derived(:both_phases, ["offset: 116, bytes: 10", "offset: 116, bytes: 11"],
+    m = derived(:both_phases, ["fn: 0, value: 0x02000000", "fn: 0, value: 0x02000001"],
                 ["}", "  scope_duration(scope: 0, ms: 0).\n}"])
     assert_equal [[:scope_duration_zero], [], []],
                  [(r = m.check!).rows(:first_figure_refusal).map(&:rule), r.rows(:first_refusal).to_a,
                   r.rows(:well_formed).to_a]
-    m = derived(:body_only, ["offset: 116, bytes: 10", "offset: 116, bytes: 11"])
-    assert_equal [:code_section_size], m.check!.rows(:first_refusal).map(&:rule)
+    m = derived(:body_only, ["fn: 0, value: 0x02000000", "fn: 0, value: 0x02000001"])
+    assert_equal [:functions_do_not_tile], m.check!.rows(:first_refusal).map(&:rule)
   end
 
   # ---- part 8: the quota section ----------------------------------------------

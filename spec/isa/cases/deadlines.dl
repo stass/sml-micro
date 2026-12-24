@@ -1,6 +1,6 @@
 # An instant made from a duration, and the receive with a deadline. The
 # descriptors are those of the case messages. Each function ends its spans in
-# its frame's last slot: function 0 with a word, function 1, under the prefix,
+# its frame's last slot: function 0 with a word, function 1
 # with nine slots and with none, and function 2 makes the reservation that its
 # receive takes.
 program(id: :deadlines, role: :test) {
@@ -9,20 +9,18 @@ program(id: :deadlines, role: :test) {
   descriptor(number: 2, slots: 0, words: 0, largest: 0).
   descriptor(number: 3, slots: 3, words: 18, largest: 64).
   function(id: 0, last_slot: 5) {
-    code(at: 0, value: 0x6744).                         # DUE r4,r4
-    code(at: 1, value: 0x6610). code(at: 2, value: 0).  # RECVBY r1,d0
-    code(at: 3, value: 0x0700).                         # HALT r0
+    code(at: 0, size: 3, value: 0x670404).    # DUE r4,r4
+    code(at: 3, size: 4, value: 0x66010000).  # RECVBY r1,d0
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 1, last_slot: 255) {
-    code(at: 0, value: 0xFFF0).                         # WIDE: A from 240
-    code(at: 1, value: 0x6630). code(at: 2, value: 1).  # RECVBY r243,d1
-    code(at: 3, value: 0xFFF0).                         # WIDE: A from 240
-    code(at: 4, value: 0x66C0). code(at: 5, value: 2).  # RECVBY r252,d2
-    code(at: 6, value: 0x0700).                         # HALT r0
+    code(at: 0, size: 4, value: 0x66F30100).  # RECVBY r243,d1
+    code(at: 4, size: 4, value: 0x66FC0200).  # RECVBY r252,d2
+    code(at: 8, size: 2, value: 0x0700).      # HALT r0
   }
   function(id: 2, last_slot: 6) {
-    code(at: 0, value: 0x3400). code(at: 1, value: 18). # RESERVE 18
-    code(at: 2, value: 0x6600). code(at: 3, value: 3).  # RECVBY r0,d3
-    code(at: 4, value: 0x0700).                         # HALT r0
+    code(at: 0, size: 3, value: 0x341200).    # RESERVE 18
+    code(at: 3, size: 4, value: 0x66000300).  # RECVBY r0,d3
+    code(at: 7, size: 2, value: 0x0700).      # HALT r0
   }
 }

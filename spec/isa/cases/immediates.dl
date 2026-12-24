@@ -1,15 +1,12 @@
-# An immediate at the top of its range is admitted, with and without WIDE
-# where the value allows. SHR's range is 0 to 31: 15 fits its field, 31 takes
-# a prefix. Halts with 1 after 5.
+# An immediate at the top of its range is admitted. SHR's range is 0 to 31.
+# Halts with 1 after 5.
 program(id: :immediates, role: :test) {
   function(id: 0, last_slot: 1) {
-    code(at: 0, value: 0x0100).  # LI r0,0x8000
-    code(at: 1, value: 0x8000).
-    code(at: 2, value: 0x0210).  # MOV r1,r0
-    code(at: 3, value: 0x0E0F).  # SHR r0,15     r0 = 1
-    code(at: 4, value: 0xFF01).  # SHR r1,31     r1 = 0
-    code(at: 5, value: 0x0E1F).
-    code(at: 6, value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x01000080).  # LI r0,0x8000
+    code(at: 4,  size: 3, value: 0x020100).    # MOV r1,r0
+    code(at: 7,  size: 3, value: 0x0E000F).    # SHR r0,15     r0 = 1
+    code(at: 10, size: 3, value: 0x0E011F).    # SHR r1,31     r1 = 0
+    code(at: 13, size: 2, value: 0x0700).      # HALT r0
   }
 }
 process(id: :immediates, prog: :immediates, entry: 0, scratch: 0).

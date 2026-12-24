@@ -1,1006 +1,476 @@
 # The compare-and-branch rows. Functions 0 to 8 are the tests of
 # spec/isa/integer_vectors.rb, whose BRANCHES name one function each, in order:
 # the words in slots 0 upward, then each test's branch, which, taken, skips the
-# LI that writes 1 to the test's slot. A word of an instruction with a slot or
-# a constant above 15 has the prefix. Then, for each row, a function whose
+# LI that writes 1 to the test's slot. Then, for each row, a function whose
 # branch goes back to its first instruction and another on to its last one,
 # and a function that ends up at a branch to itself, which never ends. Then
-# words in slots 254 and 255, where the prefix serves A alone, B alone and
-# both; and a frame of one slot with the constants that lie past it as slots
+# words in slots 254 and 255, named by A alone, by B alone and by both; and a frame of one slot with the constants that lie past it as slots
 # would.
 program(id: :compare_branch, role: :test) {
   function(id: 0, last_slot: 29) {
-    code(at: 0,   value: 0x0110).  # LI r1,1
-    code(at: 1,   value: 0x0001).
-    code(at: 2,   value: 0x0120).  # LI r2,65535
-    code(at: 3,   value: 0xFFFF).
-    code(at: 4,   value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,   value: 0xFFFF).
-    code(at: 6,   value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,   value: 0x8000).
-    code(at: 8,   value: 0x0140).  # LI r4,65535
-    code(at: 9,   value: 0xFFFF).
-    code(at: 10,  value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11,  value: 0x7FFF).
-    code(at: 12,  value: 0xB000).  # JEQ r0,r0,+2
-    code(at: 13,  value: 0x0002).
-    code(at: 14,  value: 0x0150).  # LI r5,1
-    code(at: 15,  value: 0x0001).
-    code(at: 16,  value: 0xB001).  # JEQ r0,r1,+2
-    code(at: 17,  value: 0x0002).
-    code(at: 18,  value: 0x0160).  # LI r6,1
-    code(at: 19,  value: 0x0001).
-    code(at: 20,  value: 0xB002).  # JEQ r0,r2,+2
-    code(at: 21,  value: 0x0002).
-    code(at: 22,  value: 0x0170).  # LI r7,1
-    code(at: 23,  value: 0x0001).
-    code(at: 24,  value: 0xB003).  # JEQ r0,r3,+2
-    code(at: 25,  value: 0x0002).
-    code(at: 26,  value: 0x0180).  # LI r8,1
-    code(at: 27,  value: 0x0001).
-    code(at: 28,  value: 0xB004).  # JEQ r0,r4,+2
-    code(at: 29,  value: 0x0002).
-    code(at: 30,  value: 0x0190).  # LI r9,1
-    code(at: 31,  value: 0x0001).
-    code(at: 32,  value: 0xB010).  # JEQ r1,r0,+2
-    code(at: 33,  value: 0x0002).
-    code(at: 34,  value: 0x01A0).  # LI r10,1
-    code(at: 35,  value: 0x0001).
-    code(at: 36,  value: 0xB011).  # JEQ r1,r1,+2
-    code(at: 37,  value: 0x0002).
-    code(at: 38,  value: 0x01B0).  # LI r11,1
-    code(at: 39,  value: 0x0001).
-    code(at: 40,  value: 0xB012).  # JEQ r1,r2,+2
-    code(at: 41,  value: 0x0002).
-    code(at: 42,  value: 0x01C0).  # LI r12,1
-    code(at: 43,  value: 0x0001).
-    code(at: 44,  value: 0xB013).  # JEQ r1,r3,+2
-    code(at: 45,  value: 0x0002).
-    code(at: 46,  value: 0x01D0).  # LI r13,1
-    code(at: 47,  value: 0x0001).
-    code(at: 48,  value: 0xB014).  # JEQ r1,r4,+2
-    code(at: 49,  value: 0x0002).
-    code(at: 50,  value: 0x01E0).  # LI r14,1
-    code(at: 51,  value: 0x0001).
-    code(at: 52,  value: 0xB020).  # JEQ r2,r0,+2
-    code(at: 53,  value: 0x0002).
-    code(at: 54,  value: 0x01F0).  # LI r15,1
-    code(at: 55,  value: 0x0001).
-    code(at: 56,  value: 0xB021).  # JEQ r2,r1,+3
-    code(at: 57,  value: 0x0003).
-    code(at: 58,  value: 0xFF10).  # LI r16,1
-    code(at: 59,  value: 0x0100).
-    code(at: 60,  value: 0x0001).
-    code(at: 61,  value: 0xB022).  # JEQ r2,r2,+3
-    code(at: 62,  value: 0x0003).
-    code(at: 63,  value: 0xFF10).  # LI r17,1
-    code(at: 64,  value: 0x0110).
-    code(at: 65,  value: 0x0001).
-    code(at: 66,  value: 0xB023).  # JEQ r2,r3,+3
-    code(at: 67,  value: 0x0003).
-    code(at: 68,  value: 0xFF10).  # LI r18,1
-    code(at: 69,  value: 0x0120).
-    code(at: 70,  value: 0x0001).
-    code(at: 71,  value: 0xB024).  # JEQ r2,r4,+3
-    code(at: 72,  value: 0x0003).
-    code(at: 73,  value: 0xFF10).  # LI r19,1
-    code(at: 74,  value: 0x0130).
-    code(at: 75,  value: 0x0001).
-    code(at: 76,  value: 0xB030).  # JEQ r3,r0,+3
-    code(at: 77,  value: 0x0003).
-    code(at: 78,  value: 0xFF10).  # LI r20,1
-    code(at: 79,  value: 0x0140).
-    code(at: 80,  value: 0x0001).
-    code(at: 81,  value: 0xB031).  # JEQ r3,r1,+3
-    code(at: 82,  value: 0x0003).
-    code(at: 83,  value: 0xFF10).  # LI r21,1
-    code(at: 84,  value: 0x0150).
-    code(at: 85,  value: 0x0001).
-    code(at: 86,  value: 0xB032).  # JEQ r3,r2,+3
-    code(at: 87,  value: 0x0003).
-    code(at: 88,  value: 0xFF10).  # LI r22,1
-    code(at: 89,  value: 0x0160).
-    code(at: 90,  value: 0x0001).
-    code(at: 91,  value: 0xB033).  # JEQ r3,r3,+3
-    code(at: 92,  value: 0x0003).
-    code(at: 93,  value: 0xFF10).  # LI r23,1
-    code(at: 94,  value: 0x0170).
-    code(at: 95,  value: 0x0001).
-    code(at: 96,  value: 0xB034).  # JEQ r3,r4,+3
-    code(at: 97,  value: 0x0003).
-    code(at: 98,  value: 0xFF10).  # LI r24,1
-    code(at: 99,  value: 0x0180).
-    code(at: 100, value: 0x0001).
-    code(at: 101, value: 0xB040).  # JEQ r4,r0,+3
-    code(at: 102, value: 0x0003).
-    code(at: 103, value: 0xFF10).  # LI r25,1
-    code(at: 104, value: 0x0190).
-    code(at: 105, value: 0x0001).
-    code(at: 106, value: 0xB041).  # JEQ r4,r1,+3
-    code(at: 107, value: 0x0003).
-    code(at: 108, value: 0xFF10).  # LI r26,1
-    code(at: 109, value: 0x01A0).
-    code(at: 110, value: 0x0001).
-    code(at: 111, value: 0xB042).  # JEQ r4,r2,+3
-    code(at: 112, value: 0x0003).
-    code(at: 113, value: 0xFF10).  # LI r27,1
-    code(at: 114, value: 0x01B0).
-    code(at: 115, value: 0x0001).
-    code(at: 116, value: 0xB043).  # JEQ r4,r3,+3
-    code(at: 117, value: 0x0003).
-    code(at: 118, value: 0xFF10).  # LI r28,1
-    code(at: 119, value: 0x01C0).
-    code(at: 120, value: 0x0001).
-    code(at: 121, value: 0xB044).  # JEQ r4,r4,+3
-    code(at: 122, value: 0x0003).
-    code(at: 123, value: 0xFF10).  # LI r29,1
-    code(at: 124, value: 0x01D0).
-    code(at: 125, value: 0x0001).
-    code(at: 126, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).    # LI r1,1
+    code(at: 4,   size: 4, value: 0x0102FFFF).    # LI r2,65535
+    code(at: 8,   size: 4, value: 0xC602FFFF).    # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).    # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).    # LI r4,65535
+    code(at: 20,  size: 4, value: 0xC604FF7F).    # LIH r4,0x7FFF
+    code(at: 24,  size: 5, value: 0xB000000900).  # JEQ r0,r0,+9
+    code(at: 29,  size: 4, value: 0x01050100).    # LI r5,1
+    code(at: 33,  size: 5, value: 0xB000010900).  # JEQ r0,r1,+9
+    code(at: 38,  size: 4, value: 0x01060100).    # LI r6,1
+    code(at: 42,  size: 5, value: 0xB000020900).  # JEQ r0,r2,+9
+    code(at: 47,  size: 4, value: 0x01070100).    # LI r7,1
+    code(at: 51,  size: 5, value: 0xB000030900).  # JEQ r0,r3,+9
+    code(at: 56,  size: 4, value: 0x01080100).    # LI r8,1
+    code(at: 60,  size: 5, value: 0xB000040900).  # JEQ r0,r4,+9
+    code(at: 65,  size: 4, value: 0x01090100).    # LI r9,1
+    code(at: 69,  size: 5, value: 0xB001000900).  # JEQ r1,r0,+9
+    code(at: 74,  size: 4, value: 0x010A0100).    # LI r10,1
+    code(at: 78,  size: 5, value: 0xB001010900).  # JEQ r1,r1,+9
+    code(at: 83,  size: 4, value: 0x010B0100).    # LI r11,1
+    code(at: 87,  size: 5, value: 0xB001020900).  # JEQ r1,r2,+9
+    code(at: 92,  size: 4, value: 0x010C0100).    # LI r12,1
+    code(at: 96,  size: 5, value: 0xB001030900).  # JEQ r1,r3,+9
+    code(at: 101, size: 4, value: 0x010D0100).    # LI r13,1
+    code(at: 105, size: 5, value: 0xB001040900).  # JEQ r1,r4,+9
+    code(at: 110, size: 4, value: 0x010E0100).    # LI r14,1
+    code(at: 114, size: 5, value: 0xB002000900).  # JEQ r2,r0,+9
+    code(at: 119, size: 4, value: 0x010F0100).    # LI r15,1
+    code(at: 123, size: 5, value: 0xB002010900).  # JEQ r2,r1,+9
+    code(at: 128, size: 4, value: 0x01100100).    # LI r16,1
+    code(at: 132, size: 5, value: 0xB002020900).  # JEQ r2,r2,+9
+    code(at: 137, size: 4, value: 0x01110100).    # LI r17,1
+    code(at: 141, size: 5, value: 0xB002030900).  # JEQ r2,r3,+9
+    code(at: 146, size: 4, value: 0x01120100).    # LI r18,1
+    code(at: 150, size: 5, value: 0xB002040900).  # JEQ r2,r4,+9
+    code(at: 155, size: 4, value: 0x01130100).    # LI r19,1
+    code(at: 159, size: 5, value: 0xB003000900).  # JEQ r3,r0,+9
+    code(at: 164, size: 4, value: 0x01140100).    # LI r20,1
+    code(at: 168, size: 5, value: 0xB003010900).  # JEQ r3,r1,+9
+    code(at: 173, size: 4, value: 0x01150100).    # LI r21,1
+    code(at: 177, size: 5, value: 0xB003020900).  # JEQ r3,r2,+9
+    code(at: 182, size: 4, value: 0x01160100).    # LI r22,1
+    code(at: 186, size: 5, value: 0xB003030900).  # JEQ r3,r3,+9
+    code(at: 191, size: 4, value: 0x01170100).    # LI r23,1
+    code(at: 195, size: 5, value: 0xB003040900).  # JEQ r3,r4,+9
+    code(at: 200, size: 4, value: 0x01180100).    # LI r24,1
+    code(at: 204, size: 5, value: 0xB004000900).  # JEQ r4,r0,+9
+    code(at: 209, size: 4, value: 0x01190100).    # LI r25,1
+    code(at: 213, size: 5, value: 0xB004010900).  # JEQ r4,r1,+9
+    code(at: 218, size: 4, value: 0x011A0100).    # LI r26,1
+    code(at: 222, size: 5, value: 0xB004020900).  # JEQ r4,r2,+9
+    code(at: 227, size: 4, value: 0x011B0100).    # LI r27,1
+    code(at: 231, size: 5, value: 0xB004030900).  # JEQ r4,r3,+9
+    code(at: 236, size: 4, value: 0x011C0100).    # LI r28,1
+    code(at: 240, size: 5, value: 0xB004040900).  # JEQ r4,r4,+9
+    code(at: 245, size: 4, value: 0x011D0100).    # LI r29,1
+    code(at: 249, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 1, last_slot: 29) {
-    code(at: 0,   value: 0x0110).  # LI r1,1
-    code(at: 1,   value: 0x0001).
-    code(at: 2,   value: 0x0120).  # LI r2,65535
-    code(at: 3,   value: 0xFFFF).
-    code(at: 4,   value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,   value: 0xFFFF).
-    code(at: 6,   value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,   value: 0x8000).
-    code(at: 8,   value: 0x0140).  # LI r4,65535
-    code(at: 9,   value: 0xFFFF).
-    code(at: 10,  value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11,  value: 0x7FFF).
-    code(at: 12,  value: 0xB100).  # JLT r0,r0,+2
-    code(at: 13,  value: 0x0002).
-    code(at: 14,  value: 0x0150).  # LI r5,1
-    code(at: 15,  value: 0x0001).
-    code(at: 16,  value: 0xB101).  # JLT r0,r1,+2
-    code(at: 17,  value: 0x0002).
-    code(at: 18,  value: 0x0160).  # LI r6,1
-    code(at: 19,  value: 0x0001).
-    code(at: 20,  value: 0xB102).  # JLT r0,r2,+2
-    code(at: 21,  value: 0x0002).
-    code(at: 22,  value: 0x0170).  # LI r7,1
-    code(at: 23,  value: 0x0001).
-    code(at: 24,  value: 0xB103).  # JLT r0,r3,+2
-    code(at: 25,  value: 0x0002).
-    code(at: 26,  value: 0x0180).  # LI r8,1
-    code(at: 27,  value: 0x0001).
-    code(at: 28,  value: 0xB104).  # JLT r0,r4,+2
-    code(at: 29,  value: 0x0002).
-    code(at: 30,  value: 0x0190).  # LI r9,1
-    code(at: 31,  value: 0x0001).
-    code(at: 32,  value: 0xB110).  # JLT r1,r0,+2
-    code(at: 33,  value: 0x0002).
-    code(at: 34,  value: 0x01A0).  # LI r10,1
-    code(at: 35,  value: 0x0001).
-    code(at: 36,  value: 0xB111).  # JLT r1,r1,+2
-    code(at: 37,  value: 0x0002).
-    code(at: 38,  value: 0x01B0).  # LI r11,1
-    code(at: 39,  value: 0x0001).
-    code(at: 40,  value: 0xB112).  # JLT r1,r2,+2
-    code(at: 41,  value: 0x0002).
-    code(at: 42,  value: 0x01C0).  # LI r12,1
-    code(at: 43,  value: 0x0001).
-    code(at: 44,  value: 0xB113).  # JLT r1,r3,+2
-    code(at: 45,  value: 0x0002).
-    code(at: 46,  value: 0x01D0).  # LI r13,1
-    code(at: 47,  value: 0x0001).
-    code(at: 48,  value: 0xB114).  # JLT r1,r4,+2
-    code(at: 49,  value: 0x0002).
-    code(at: 50,  value: 0x01E0).  # LI r14,1
-    code(at: 51,  value: 0x0001).
-    code(at: 52,  value: 0xB120).  # JLT r2,r0,+2
-    code(at: 53,  value: 0x0002).
-    code(at: 54,  value: 0x01F0).  # LI r15,1
-    code(at: 55,  value: 0x0001).
-    code(at: 56,  value: 0xB121).  # JLT r2,r1,+3
-    code(at: 57,  value: 0x0003).
-    code(at: 58,  value: 0xFF10).  # LI r16,1
-    code(at: 59,  value: 0x0100).
-    code(at: 60,  value: 0x0001).
-    code(at: 61,  value: 0xB122).  # JLT r2,r2,+3
-    code(at: 62,  value: 0x0003).
-    code(at: 63,  value: 0xFF10).  # LI r17,1
-    code(at: 64,  value: 0x0110).
-    code(at: 65,  value: 0x0001).
-    code(at: 66,  value: 0xB123).  # JLT r2,r3,+3
-    code(at: 67,  value: 0x0003).
-    code(at: 68,  value: 0xFF10).  # LI r18,1
-    code(at: 69,  value: 0x0120).
-    code(at: 70,  value: 0x0001).
-    code(at: 71,  value: 0xB124).  # JLT r2,r4,+3
-    code(at: 72,  value: 0x0003).
-    code(at: 73,  value: 0xFF10).  # LI r19,1
-    code(at: 74,  value: 0x0130).
-    code(at: 75,  value: 0x0001).
-    code(at: 76,  value: 0xB130).  # JLT r3,r0,+3
-    code(at: 77,  value: 0x0003).
-    code(at: 78,  value: 0xFF10).  # LI r20,1
-    code(at: 79,  value: 0x0140).
-    code(at: 80,  value: 0x0001).
-    code(at: 81,  value: 0xB131).  # JLT r3,r1,+3
-    code(at: 82,  value: 0x0003).
-    code(at: 83,  value: 0xFF10).  # LI r21,1
-    code(at: 84,  value: 0x0150).
-    code(at: 85,  value: 0x0001).
-    code(at: 86,  value: 0xB132).  # JLT r3,r2,+3
-    code(at: 87,  value: 0x0003).
-    code(at: 88,  value: 0xFF10).  # LI r22,1
-    code(at: 89,  value: 0x0160).
-    code(at: 90,  value: 0x0001).
-    code(at: 91,  value: 0xB133).  # JLT r3,r3,+3
-    code(at: 92,  value: 0x0003).
-    code(at: 93,  value: 0xFF10).  # LI r23,1
-    code(at: 94,  value: 0x0170).
-    code(at: 95,  value: 0x0001).
-    code(at: 96,  value: 0xB134).  # JLT r3,r4,+3
-    code(at: 97,  value: 0x0003).
-    code(at: 98,  value: 0xFF10).  # LI r24,1
-    code(at: 99,  value: 0x0180).
-    code(at: 100, value: 0x0001).
-    code(at: 101, value: 0xB140).  # JLT r4,r0,+3
-    code(at: 102, value: 0x0003).
-    code(at: 103, value: 0xFF10).  # LI r25,1
-    code(at: 104, value: 0x0190).
-    code(at: 105, value: 0x0001).
-    code(at: 106, value: 0xB141).  # JLT r4,r1,+3
-    code(at: 107, value: 0x0003).
-    code(at: 108, value: 0xFF10).  # LI r26,1
-    code(at: 109, value: 0x01A0).
-    code(at: 110, value: 0x0001).
-    code(at: 111, value: 0xB142).  # JLT r4,r2,+3
-    code(at: 112, value: 0x0003).
-    code(at: 113, value: 0xFF10).  # LI r27,1
-    code(at: 114, value: 0x01B0).
-    code(at: 115, value: 0x0001).
-    code(at: 116, value: 0xB143).  # JLT r4,r3,+3
-    code(at: 117, value: 0x0003).
-    code(at: 118, value: 0xFF10).  # LI r28,1
-    code(at: 119, value: 0x01C0).
-    code(at: 120, value: 0x0001).
-    code(at: 121, value: 0xB144).  # JLT r4,r4,+3
-    code(at: 122, value: 0x0003).
-    code(at: 123, value: 0xFF10).  # LI r29,1
-    code(at: 124, value: 0x01D0).
-    code(at: 125, value: 0x0001).
-    code(at: 126, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).    # LI r1,1
+    code(at: 4,   size: 4, value: 0x0102FFFF).    # LI r2,65535
+    code(at: 8,   size: 4, value: 0xC602FFFF).    # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).    # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).    # LI r4,65535
+    code(at: 20,  size: 4, value: 0xC604FF7F).    # LIH r4,0x7FFF
+    code(at: 24,  size: 5, value: 0xB100000900).  # JLT r0,r0,+9
+    code(at: 29,  size: 4, value: 0x01050100).    # LI r5,1
+    code(at: 33,  size: 5, value: 0xB100010900).  # JLT r0,r1,+9
+    code(at: 38,  size: 4, value: 0x01060100).    # LI r6,1
+    code(at: 42,  size: 5, value: 0xB100020900).  # JLT r0,r2,+9
+    code(at: 47,  size: 4, value: 0x01070100).    # LI r7,1
+    code(at: 51,  size: 5, value: 0xB100030900).  # JLT r0,r3,+9
+    code(at: 56,  size: 4, value: 0x01080100).    # LI r8,1
+    code(at: 60,  size: 5, value: 0xB100040900).  # JLT r0,r4,+9
+    code(at: 65,  size: 4, value: 0x01090100).    # LI r9,1
+    code(at: 69,  size: 5, value: 0xB101000900).  # JLT r1,r0,+9
+    code(at: 74,  size: 4, value: 0x010A0100).    # LI r10,1
+    code(at: 78,  size: 5, value: 0xB101010900).  # JLT r1,r1,+9
+    code(at: 83,  size: 4, value: 0x010B0100).    # LI r11,1
+    code(at: 87,  size: 5, value: 0xB101020900).  # JLT r1,r2,+9
+    code(at: 92,  size: 4, value: 0x010C0100).    # LI r12,1
+    code(at: 96,  size: 5, value: 0xB101030900).  # JLT r1,r3,+9
+    code(at: 101, size: 4, value: 0x010D0100).    # LI r13,1
+    code(at: 105, size: 5, value: 0xB101040900).  # JLT r1,r4,+9
+    code(at: 110, size: 4, value: 0x010E0100).    # LI r14,1
+    code(at: 114, size: 5, value: 0xB102000900).  # JLT r2,r0,+9
+    code(at: 119, size: 4, value: 0x010F0100).    # LI r15,1
+    code(at: 123, size: 5, value: 0xB102010900).  # JLT r2,r1,+9
+    code(at: 128, size: 4, value: 0x01100100).    # LI r16,1
+    code(at: 132, size: 5, value: 0xB102020900).  # JLT r2,r2,+9
+    code(at: 137, size: 4, value: 0x01110100).    # LI r17,1
+    code(at: 141, size: 5, value: 0xB102030900).  # JLT r2,r3,+9
+    code(at: 146, size: 4, value: 0x01120100).    # LI r18,1
+    code(at: 150, size: 5, value: 0xB102040900).  # JLT r2,r4,+9
+    code(at: 155, size: 4, value: 0x01130100).    # LI r19,1
+    code(at: 159, size: 5, value: 0xB103000900).  # JLT r3,r0,+9
+    code(at: 164, size: 4, value: 0x01140100).    # LI r20,1
+    code(at: 168, size: 5, value: 0xB103010900).  # JLT r3,r1,+9
+    code(at: 173, size: 4, value: 0x01150100).    # LI r21,1
+    code(at: 177, size: 5, value: 0xB103020900).  # JLT r3,r2,+9
+    code(at: 182, size: 4, value: 0x01160100).    # LI r22,1
+    code(at: 186, size: 5, value: 0xB103030900).  # JLT r3,r3,+9
+    code(at: 191, size: 4, value: 0x01170100).    # LI r23,1
+    code(at: 195, size: 5, value: 0xB103040900).  # JLT r3,r4,+9
+    code(at: 200, size: 4, value: 0x01180100).    # LI r24,1
+    code(at: 204, size: 5, value: 0xB104000900).  # JLT r4,r0,+9
+    code(at: 209, size: 4, value: 0x01190100).    # LI r25,1
+    code(at: 213, size: 5, value: 0xB104010900).  # JLT r4,r1,+9
+    code(at: 218, size: 4, value: 0x011A0100).    # LI r26,1
+    code(at: 222, size: 5, value: 0xB104020900).  # JLT r4,r2,+9
+    code(at: 227, size: 4, value: 0x011B0100).    # LI r27,1
+    code(at: 231, size: 5, value: 0xB104030900).  # JLT r4,r3,+9
+    code(at: 236, size: 4, value: 0x011C0100).    # LI r28,1
+    code(at: 240, size: 5, value: 0xB104040900).  # JLT r4,r4,+9
+    code(at: 245, size: 4, value: 0x011D0100).    # LI r29,1
+    code(at: 249, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 2, last_slot: 29) {
-    code(at: 0,   value: 0x0110).  # LI r1,1
-    code(at: 1,   value: 0x0001).
-    code(at: 2,   value: 0x0120).  # LI r2,65535
-    code(at: 3,   value: 0xFFFF).
-    code(at: 4,   value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,   value: 0xFFFF).
-    code(at: 6,   value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,   value: 0x8000).
-    code(at: 8,   value: 0x0140).  # LI r4,65535
-    code(at: 9,   value: 0xFFFF).
-    code(at: 10,  value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11,  value: 0x7FFF).
-    code(at: 12,  value: 0xB200).  # JEQI r0,0,+2
-    code(at: 13,  value: 0x0002).
-    code(at: 14,  value: 0x0150).  # LI r5,1
-    code(at: 15,  value: 0x0001).
-    code(at: 16,  value: 0xB201).  # JEQI r0,1,+2
-    code(at: 17,  value: 0x0002).
-    code(at: 18,  value: 0x0160).  # LI r6,1
-    code(at: 19,  value: 0x0001).
-    code(at: 20,  value: 0xB20F).  # JEQI r0,15,+2
-    code(at: 21,  value: 0x0002).
-    code(at: 22,  value: 0x0170).  # LI r7,1
-    code(at: 23,  value: 0x0001).
-    code(at: 24,  value: 0xFF01).  # JEQI r0,16,+2
-    code(at: 25,  value: 0xB200).
-    code(at: 26,  value: 0x0002).
-    code(at: 27,  value: 0x0180).  # LI r8,1
-    code(at: 28,  value: 0x0001).
-    code(at: 29,  value: 0xFF0F).  # JEQI r0,255,+2
-    code(at: 30,  value: 0xB20F).
-    code(at: 31,  value: 0x0002).
-    code(at: 32,  value: 0x0190).  # LI r9,1
-    code(at: 33,  value: 0x0001).
-    code(at: 34,  value: 0xB210).  # JEQI r1,0,+2
-    code(at: 35,  value: 0x0002).
-    code(at: 36,  value: 0x01A0).  # LI r10,1
-    code(at: 37,  value: 0x0001).
-    code(at: 38,  value: 0xB211).  # JEQI r1,1,+2
-    code(at: 39,  value: 0x0002).
-    code(at: 40,  value: 0x01B0).  # LI r11,1
-    code(at: 41,  value: 0x0001).
-    code(at: 42,  value: 0xB21F).  # JEQI r1,15,+2
-    code(at: 43,  value: 0x0002).
-    code(at: 44,  value: 0x01C0).  # LI r12,1
-    code(at: 45,  value: 0x0001).
-    code(at: 46,  value: 0xFF01).  # JEQI r1,16,+2
-    code(at: 47,  value: 0xB210).
-    code(at: 48,  value: 0x0002).
-    code(at: 49,  value: 0x01D0).  # LI r13,1
-    code(at: 50,  value: 0x0001).
-    code(at: 51,  value: 0xFF0F).  # JEQI r1,255,+2
-    code(at: 52,  value: 0xB21F).
-    code(at: 53,  value: 0x0002).
-    code(at: 54,  value: 0x01E0).  # LI r14,1
-    code(at: 55,  value: 0x0001).
-    code(at: 56,  value: 0xB220).  # JEQI r2,0,+2
-    code(at: 57,  value: 0x0002).
-    code(at: 58,  value: 0x01F0).  # LI r15,1
-    code(at: 59,  value: 0x0001).
-    code(at: 60,  value: 0xB221).  # JEQI r2,1,+3
-    code(at: 61,  value: 0x0003).
-    code(at: 62,  value: 0xFF10).  # LI r16,1
-    code(at: 63,  value: 0x0100).
-    code(at: 64,  value: 0x0001).
-    code(at: 65,  value: 0xB22F).  # JEQI r2,15,+3
-    code(at: 66,  value: 0x0003).
-    code(at: 67,  value: 0xFF10).  # LI r17,1
-    code(at: 68,  value: 0x0110).
-    code(at: 69,  value: 0x0001).
-    code(at: 70,  value: 0xFF01).  # JEQI r2,16,+3
-    code(at: 71,  value: 0xB220).
-    code(at: 72,  value: 0x0003).
-    code(at: 73,  value: 0xFF10).  # LI r18,1
-    code(at: 74,  value: 0x0120).
-    code(at: 75,  value: 0x0001).
-    code(at: 76,  value: 0xFF0F).  # JEQI r2,255,+3
-    code(at: 77,  value: 0xB22F).
-    code(at: 78,  value: 0x0003).
-    code(at: 79,  value: 0xFF10).  # LI r19,1
-    code(at: 80,  value: 0x0130).
-    code(at: 81,  value: 0x0001).
-    code(at: 82,  value: 0xB230).  # JEQI r3,0,+3
-    code(at: 83,  value: 0x0003).
-    code(at: 84,  value: 0xFF10).  # LI r20,1
-    code(at: 85,  value: 0x0140).
-    code(at: 86,  value: 0x0001).
-    code(at: 87,  value: 0xB231).  # JEQI r3,1,+3
-    code(at: 88,  value: 0x0003).
-    code(at: 89,  value: 0xFF10).  # LI r21,1
-    code(at: 90,  value: 0x0150).
-    code(at: 91,  value: 0x0001).
-    code(at: 92,  value: 0xB23F).  # JEQI r3,15,+3
-    code(at: 93,  value: 0x0003).
-    code(at: 94,  value: 0xFF10).  # LI r22,1
-    code(at: 95,  value: 0x0160).
-    code(at: 96,  value: 0x0001).
-    code(at: 97,  value: 0xFF01).  # JEQI r3,16,+3
-    code(at: 98,  value: 0xB230).
-    code(at: 99,  value: 0x0003).
-    code(at: 100, value: 0xFF10).  # LI r23,1
-    code(at: 101, value: 0x0170).
-    code(at: 102, value: 0x0001).
-    code(at: 103, value: 0xFF0F).  # JEQI r3,255,+3
-    code(at: 104, value: 0xB23F).
-    code(at: 105, value: 0x0003).
-    code(at: 106, value: 0xFF10).  # LI r24,1
-    code(at: 107, value: 0x0180).
-    code(at: 108, value: 0x0001).
-    code(at: 109, value: 0xB240).  # JEQI r4,0,+3
-    code(at: 110, value: 0x0003).
-    code(at: 111, value: 0xFF10).  # LI r25,1
-    code(at: 112, value: 0x0190).
-    code(at: 113, value: 0x0001).
-    code(at: 114, value: 0xB241).  # JEQI r4,1,+3
-    code(at: 115, value: 0x0003).
-    code(at: 116, value: 0xFF10).  # LI r26,1
-    code(at: 117, value: 0x01A0).
-    code(at: 118, value: 0x0001).
-    code(at: 119, value: 0xB24F).  # JEQI r4,15,+3
-    code(at: 120, value: 0x0003).
-    code(at: 121, value: 0xFF10).  # LI r27,1
-    code(at: 122, value: 0x01B0).
-    code(at: 123, value: 0x0001).
-    code(at: 124, value: 0xFF01).  # JEQI r4,16,+3
-    code(at: 125, value: 0xB240).
-    code(at: 126, value: 0x0003).
-    code(at: 127, value: 0xFF10).  # LI r28,1
-    code(at: 128, value: 0x01C0).
-    code(at: 129, value: 0x0001).
-    code(at: 130, value: 0xFF0F).  # JEQI r4,255,+3
-    code(at: 131, value: 0xB24F).
-    code(at: 132, value: 0x0003).
-    code(at: 133, value: 0xFF10).  # LI r29,1
-    code(at: 134, value: 0x01D0).
-    code(at: 135, value: 0x0001).
-    code(at: 136, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).    # LI r1,1
+    code(at: 4,   size: 4, value: 0x0102FFFF).    # LI r2,65535
+    code(at: 8,   size: 4, value: 0xC602FFFF).    # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).    # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).    # LI r4,65535
+    code(at: 20,  size: 4, value: 0xC604FF7F).    # LIH r4,0x7FFF
+    code(at: 24,  size: 5, value: 0xB200000900).  # JEQI r0,0,+9
+    code(at: 29,  size: 4, value: 0x01050100).    # LI r5,1
+    code(at: 33,  size: 5, value: 0xB200010900).  # JEQI r0,1,+9
+    code(at: 38,  size: 4, value: 0x01060100).    # LI r6,1
+    code(at: 42,  size: 5, value: 0xB2000F0900).  # JEQI r0,15,+9
+    code(at: 47,  size: 4, value: 0x01070100).    # LI r7,1
+    code(at: 51,  size: 5, value: 0xB200100900).  # JEQI r0,16,+9
+    code(at: 56,  size: 4, value: 0x01080100).    # LI r8,1
+    code(at: 60,  size: 5, value: 0xB200FF0900).  # JEQI r0,255,+9
+    code(at: 65,  size: 4, value: 0x01090100).    # LI r9,1
+    code(at: 69,  size: 5, value: 0xB201000900).  # JEQI r1,0,+9
+    code(at: 74,  size: 4, value: 0x010A0100).    # LI r10,1
+    code(at: 78,  size: 5, value: 0xB201010900).  # JEQI r1,1,+9
+    code(at: 83,  size: 4, value: 0x010B0100).    # LI r11,1
+    code(at: 87,  size: 5, value: 0xB2010F0900).  # JEQI r1,15,+9
+    code(at: 92,  size: 4, value: 0x010C0100).    # LI r12,1
+    code(at: 96,  size: 5, value: 0xB201100900).  # JEQI r1,16,+9
+    code(at: 101, size: 4, value: 0x010D0100).    # LI r13,1
+    code(at: 105, size: 5, value: 0xB201FF0900).  # JEQI r1,255,+9
+    code(at: 110, size: 4, value: 0x010E0100).    # LI r14,1
+    code(at: 114, size: 5, value: 0xB202000900).  # JEQI r2,0,+9
+    code(at: 119, size: 4, value: 0x010F0100).    # LI r15,1
+    code(at: 123, size: 5, value: 0xB202010900).  # JEQI r2,1,+9
+    code(at: 128, size: 4, value: 0x01100100).    # LI r16,1
+    code(at: 132, size: 5, value: 0xB2020F0900).  # JEQI r2,15,+9
+    code(at: 137, size: 4, value: 0x01110100).    # LI r17,1
+    code(at: 141, size: 5, value: 0xB202100900).  # JEQI r2,16,+9
+    code(at: 146, size: 4, value: 0x01120100).    # LI r18,1
+    code(at: 150, size: 5, value: 0xB202FF0900).  # JEQI r2,255,+9
+    code(at: 155, size: 4, value: 0x01130100).    # LI r19,1
+    code(at: 159, size: 5, value: 0xB203000900).  # JEQI r3,0,+9
+    code(at: 164, size: 4, value: 0x01140100).    # LI r20,1
+    code(at: 168, size: 5, value: 0xB203010900).  # JEQI r3,1,+9
+    code(at: 173, size: 4, value: 0x01150100).    # LI r21,1
+    code(at: 177, size: 5, value: 0xB2030F0900).  # JEQI r3,15,+9
+    code(at: 182, size: 4, value: 0x01160100).    # LI r22,1
+    code(at: 186, size: 5, value: 0xB203100900).  # JEQI r3,16,+9
+    code(at: 191, size: 4, value: 0x01170100).    # LI r23,1
+    code(at: 195, size: 5, value: 0xB203FF0900).  # JEQI r3,255,+9
+    code(at: 200, size: 4, value: 0x01180100).    # LI r24,1
+    code(at: 204, size: 5, value: 0xB204000900).  # JEQI r4,0,+9
+    code(at: 209, size: 4, value: 0x01190100).    # LI r25,1
+    code(at: 213, size: 5, value: 0xB204010900).  # JEQI r4,1,+9
+    code(at: 218, size: 4, value: 0x011A0100).    # LI r26,1
+    code(at: 222, size: 5, value: 0xB2040F0900).  # JEQI r4,15,+9
+    code(at: 227, size: 4, value: 0x011B0100).    # LI r27,1
+    code(at: 231, size: 5, value: 0xB204100900).  # JEQI r4,16,+9
+    code(at: 236, size: 4, value: 0x011C0100).    # LI r28,1
+    code(at: 240, size: 5, value: 0xB204FF0900).  # JEQI r4,255,+9
+    code(at: 245, size: 4, value: 0x011D0100).    # LI r29,1
+    code(at: 249, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 3, last_slot: 29) {
-    code(at: 0,   value: 0x0110).  # LI r1,1
-    code(at: 1,   value: 0x0001).
-    code(at: 2,   value: 0x0120).  # LI r2,65535
-    code(at: 3,   value: 0xFFFF).
-    code(at: 4,   value: 0xC620).  # LIH r2,0xFFFF
-    code(at: 5,   value: 0xFFFF).
-    code(at: 6,   value: 0xC630).  # LIH r3,0x8000
-    code(at: 7,   value: 0x8000).
-    code(at: 8,   value: 0x0140).  # LI r4,65535
-    code(at: 9,   value: 0xFFFF).
-    code(at: 10,  value: 0xC640).  # LIH r4,0x7FFF
-    code(at: 11,  value: 0x7FFF).
-    code(at: 12,  value: 0xB300).  # JLTI r0,0,+2
-    code(at: 13,  value: 0x0002).
-    code(at: 14,  value: 0x0150).  # LI r5,1
-    code(at: 15,  value: 0x0001).
-    code(at: 16,  value: 0xB301).  # JLTI r0,1,+2
-    code(at: 17,  value: 0x0002).
-    code(at: 18,  value: 0x0160).  # LI r6,1
-    code(at: 19,  value: 0x0001).
-    code(at: 20,  value: 0xB30F).  # JLTI r0,15,+2
-    code(at: 21,  value: 0x0002).
-    code(at: 22,  value: 0x0170).  # LI r7,1
-    code(at: 23,  value: 0x0001).
-    code(at: 24,  value: 0xFF01).  # JLTI r0,16,+2
-    code(at: 25,  value: 0xB300).
-    code(at: 26,  value: 0x0002).
-    code(at: 27,  value: 0x0180).  # LI r8,1
-    code(at: 28,  value: 0x0001).
-    code(at: 29,  value: 0xFF0F).  # JLTI r0,255,+2
-    code(at: 30,  value: 0xB30F).
-    code(at: 31,  value: 0x0002).
-    code(at: 32,  value: 0x0190).  # LI r9,1
-    code(at: 33,  value: 0x0001).
-    code(at: 34,  value: 0xB310).  # JLTI r1,0,+2
-    code(at: 35,  value: 0x0002).
-    code(at: 36,  value: 0x01A0).  # LI r10,1
-    code(at: 37,  value: 0x0001).
-    code(at: 38,  value: 0xB311).  # JLTI r1,1,+2
-    code(at: 39,  value: 0x0002).
-    code(at: 40,  value: 0x01B0).  # LI r11,1
-    code(at: 41,  value: 0x0001).
-    code(at: 42,  value: 0xB31F).  # JLTI r1,15,+2
-    code(at: 43,  value: 0x0002).
-    code(at: 44,  value: 0x01C0).  # LI r12,1
-    code(at: 45,  value: 0x0001).
-    code(at: 46,  value: 0xFF01).  # JLTI r1,16,+2
-    code(at: 47,  value: 0xB310).
-    code(at: 48,  value: 0x0002).
-    code(at: 49,  value: 0x01D0).  # LI r13,1
-    code(at: 50,  value: 0x0001).
-    code(at: 51,  value: 0xFF0F).  # JLTI r1,255,+2
-    code(at: 52,  value: 0xB31F).
-    code(at: 53,  value: 0x0002).
-    code(at: 54,  value: 0x01E0).  # LI r14,1
-    code(at: 55,  value: 0x0001).
-    code(at: 56,  value: 0xB320).  # JLTI r2,0,+2
-    code(at: 57,  value: 0x0002).
-    code(at: 58,  value: 0x01F0).  # LI r15,1
-    code(at: 59,  value: 0x0001).
-    code(at: 60,  value: 0xB321).  # JLTI r2,1,+3
-    code(at: 61,  value: 0x0003).
-    code(at: 62,  value: 0xFF10).  # LI r16,1
-    code(at: 63,  value: 0x0100).
-    code(at: 64,  value: 0x0001).
-    code(at: 65,  value: 0xB32F).  # JLTI r2,15,+3
-    code(at: 66,  value: 0x0003).
-    code(at: 67,  value: 0xFF10).  # LI r17,1
-    code(at: 68,  value: 0x0110).
-    code(at: 69,  value: 0x0001).
-    code(at: 70,  value: 0xFF01).  # JLTI r2,16,+3
-    code(at: 71,  value: 0xB320).
-    code(at: 72,  value: 0x0003).
-    code(at: 73,  value: 0xFF10).  # LI r18,1
-    code(at: 74,  value: 0x0120).
-    code(at: 75,  value: 0x0001).
-    code(at: 76,  value: 0xFF0F).  # JLTI r2,255,+3
-    code(at: 77,  value: 0xB32F).
-    code(at: 78,  value: 0x0003).
-    code(at: 79,  value: 0xFF10).  # LI r19,1
-    code(at: 80,  value: 0x0130).
-    code(at: 81,  value: 0x0001).
-    code(at: 82,  value: 0xB330).  # JLTI r3,0,+3
-    code(at: 83,  value: 0x0003).
-    code(at: 84,  value: 0xFF10).  # LI r20,1
-    code(at: 85,  value: 0x0140).
-    code(at: 86,  value: 0x0001).
-    code(at: 87,  value: 0xB331).  # JLTI r3,1,+3
-    code(at: 88,  value: 0x0003).
-    code(at: 89,  value: 0xFF10).  # LI r21,1
-    code(at: 90,  value: 0x0150).
-    code(at: 91,  value: 0x0001).
-    code(at: 92,  value: 0xB33F).  # JLTI r3,15,+3
-    code(at: 93,  value: 0x0003).
-    code(at: 94,  value: 0xFF10).  # LI r22,1
-    code(at: 95,  value: 0x0160).
-    code(at: 96,  value: 0x0001).
-    code(at: 97,  value: 0xFF01).  # JLTI r3,16,+3
-    code(at: 98,  value: 0xB330).
-    code(at: 99,  value: 0x0003).
-    code(at: 100, value: 0xFF10).  # LI r23,1
-    code(at: 101, value: 0x0170).
-    code(at: 102, value: 0x0001).
-    code(at: 103, value: 0xFF0F).  # JLTI r3,255,+3
-    code(at: 104, value: 0xB33F).
-    code(at: 105, value: 0x0003).
-    code(at: 106, value: 0xFF10).  # LI r24,1
-    code(at: 107, value: 0x0180).
-    code(at: 108, value: 0x0001).
-    code(at: 109, value: 0xB340).  # JLTI r4,0,+3
-    code(at: 110, value: 0x0003).
-    code(at: 111, value: 0xFF10).  # LI r25,1
-    code(at: 112, value: 0x0190).
-    code(at: 113, value: 0x0001).
-    code(at: 114, value: 0xB341).  # JLTI r4,1,+3
-    code(at: 115, value: 0x0003).
-    code(at: 116, value: 0xFF10).  # LI r26,1
-    code(at: 117, value: 0x01A0).
-    code(at: 118, value: 0x0001).
-    code(at: 119, value: 0xB34F).  # JLTI r4,15,+3
-    code(at: 120, value: 0x0003).
-    code(at: 121, value: 0xFF10).  # LI r27,1
-    code(at: 122, value: 0x01B0).
-    code(at: 123, value: 0x0001).
-    code(at: 124, value: 0xFF01).  # JLTI r4,16,+3
-    code(at: 125, value: 0xB340).
-    code(at: 126, value: 0x0003).
-    code(at: 127, value: 0xFF10).  # LI r28,1
-    code(at: 128, value: 0x01C0).
-    code(at: 129, value: 0x0001).
-    code(at: 130, value: 0xFF0F).  # JLTI r4,255,+3
-    code(at: 131, value: 0xB34F).
-    code(at: 132, value: 0x0003).
-    code(at: 133, value: 0xFF10).  # LI r29,1
-    code(at: 134, value: 0x01D0).
-    code(at: 135, value: 0x0001).
-    code(at: 136, value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01010100).    # LI r1,1
+    code(at: 4,   size: 4, value: 0x0102FFFF).    # LI r2,65535
+    code(at: 8,   size: 4, value: 0xC602FFFF).    # LIH r2,0xFFFF
+    code(at: 12,  size: 4, value: 0xC6030080).    # LIH r3,0x8000
+    code(at: 16,  size: 4, value: 0x0104FFFF).    # LI r4,65535
+    code(at: 20,  size: 4, value: 0xC604FF7F).    # LIH r4,0x7FFF
+    code(at: 24,  size: 5, value: 0xB300000900).  # JLTI r0,0,+9
+    code(at: 29,  size: 4, value: 0x01050100).    # LI r5,1
+    code(at: 33,  size: 5, value: 0xB300010900).  # JLTI r0,1,+9
+    code(at: 38,  size: 4, value: 0x01060100).    # LI r6,1
+    code(at: 42,  size: 5, value: 0xB3000F0900).  # JLTI r0,15,+9
+    code(at: 47,  size: 4, value: 0x01070100).    # LI r7,1
+    code(at: 51,  size: 5, value: 0xB300100900).  # JLTI r0,16,+9
+    code(at: 56,  size: 4, value: 0x01080100).    # LI r8,1
+    code(at: 60,  size: 5, value: 0xB300FF0900).  # JLTI r0,255,+9
+    code(at: 65,  size: 4, value: 0x01090100).    # LI r9,1
+    code(at: 69,  size: 5, value: 0xB301000900).  # JLTI r1,0,+9
+    code(at: 74,  size: 4, value: 0x010A0100).    # LI r10,1
+    code(at: 78,  size: 5, value: 0xB301010900).  # JLTI r1,1,+9
+    code(at: 83,  size: 4, value: 0x010B0100).    # LI r11,1
+    code(at: 87,  size: 5, value: 0xB3010F0900).  # JLTI r1,15,+9
+    code(at: 92,  size: 4, value: 0x010C0100).    # LI r12,1
+    code(at: 96,  size: 5, value: 0xB301100900).  # JLTI r1,16,+9
+    code(at: 101, size: 4, value: 0x010D0100).    # LI r13,1
+    code(at: 105, size: 5, value: 0xB301FF0900).  # JLTI r1,255,+9
+    code(at: 110, size: 4, value: 0x010E0100).    # LI r14,1
+    code(at: 114, size: 5, value: 0xB302000900).  # JLTI r2,0,+9
+    code(at: 119, size: 4, value: 0x010F0100).    # LI r15,1
+    code(at: 123, size: 5, value: 0xB302010900).  # JLTI r2,1,+9
+    code(at: 128, size: 4, value: 0x01100100).    # LI r16,1
+    code(at: 132, size: 5, value: 0xB3020F0900).  # JLTI r2,15,+9
+    code(at: 137, size: 4, value: 0x01110100).    # LI r17,1
+    code(at: 141, size: 5, value: 0xB302100900).  # JLTI r2,16,+9
+    code(at: 146, size: 4, value: 0x01120100).    # LI r18,1
+    code(at: 150, size: 5, value: 0xB302FF0900).  # JLTI r2,255,+9
+    code(at: 155, size: 4, value: 0x01130100).    # LI r19,1
+    code(at: 159, size: 5, value: 0xB303000900).  # JLTI r3,0,+9
+    code(at: 164, size: 4, value: 0x01140100).    # LI r20,1
+    code(at: 168, size: 5, value: 0xB303010900).  # JLTI r3,1,+9
+    code(at: 173, size: 4, value: 0x01150100).    # LI r21,1
+    code(at: 177, size: 5, value: 0xB3030F0900).  # JLTI r3,15,+9
+    code(at: 182, size: 4, value: 0x01160100).    # LI r22,1
+    code(at: 186, size: 5, value: 0xB303100900).  # JLTI r3,16,+9
+    code(at: 191, size: 4, value: 0x01170100).    # LI r23,1
+    code(at: 195, size: 5, value: 0xB303FF0900).  # JLTI r3,255,+9
+    code(at: 200, size: 4, value: 0x01180100).    # LI r24,1
+    code(at: 204, size: 5, value: 0xB304000900).  # JLTI r4,0,+9
+    code(at: 209, size: 4, value: 0x01190100).    # LI r25,1
+    code(at: 213, size: 5, value: 0xB304010900).  # JLTI r4,1,+9
+    code(at: 218, size: 4, value: 0x011A0100).    # LI r26,1
+    code(at: 222, size: 5, value: 0xB3040F0900).  # JLTI r4,15,+9
+    code(at: 227, size: 4, value: 0x011B0100).    # LI r27,1
+    code(at: 231, size: 5, value: 0xB304100900).  # JLTI r4,16,+9
+    code(at: 236, size: 4, value: 0x011C0100).    # LI r28,1
+    code(at: 240, size: 5, value: 0xB304FF0900).  # JLTI r4,255,+9
+    code(at: 245, size: 4, value: 0x011D0100).    # LI r29,1
+    code(at: 249, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 4, last_slot: 19) {
-    code(at: 0,   value: 0x0100).  # LI r0,14
-    code(at: 1,   value: 0x000E).
-    code(at: 2,   value: 0x0110).  # LI r1,15
-    code(at: 3,   value: 0x000F).
-    code(at: 4,   value: 0x0120).  # LI r2,16
-    code(at: 5,   value: 0x0010).
-    code(at: 6,   value: 0x0130).  # LI r3,17
-    code(at: 7,   value: 0x0011).
-    code(at: 8,   value: 0x0140).  # LI r4,253
-    code(at: 9,   value: 0x00FD).
-    code(at: 10,  value: 0x0150).  # LI r5,254
-    code(at: 11,  value: 0x00FE).
-    code(at: 12,  value: 0x0160).  # LI r6,255
-    code(at: 13,  value: 0x00FF).
-    code(at: 14,  value: 0x0170).  # LI r7,256
-    code(at: 15,  value: 0x0100).
-    code(at: 16,  value: 0xB20F).  # JEQI r0,15,+2
-    code(at: 17,  value: 0x0002).
-    code(at: 18,  value: 0x0180).  # LI r8,1
-    code(at: 19,  value: 0x0001).
-    code(at: 20,  value: 0xB21F).  # JEQI r1,15,+2
-    code(at: 21,  value: 0x0002).
-    code(at: 22,  value: 0x0190).  # LI r9,1
-    code(at: 23,  value: 0x0001).
-    code(at: 24,  value: 0xB22F).  # JEQI r2,15,+2
-    code(at: 25,  value: 0x0002).
-    code(at: 26,  value: 0x01A0).  # LI r10,1
-    code(at: 27,  value: 0x0001).
-    code(at: 28,  value: 0xFF01).  # JEQI r1,16,+2
-    code(at: 29,  value: 0xB210).
-    code(at: 30,  value: 0x0002).
-    code(at: 31,  value: 0x01B0).  # LI r11,1
-    code(at: 32,  value: 0x0001).
-    code(at: 33,  value: 0xFF01).  # JEQI r2,16,+2
-    code(at: 34,  value: 0xB220).
-    code(at: 35,  value: 0x0002).
-    code(at: 36,  value: 0x01C0).  # LI r12,1
-    code(at: 37,  value: 0x0001).
-    code(at: 38,  value: 0xFF01).  # JEQI r3,16,+2
-    code(at: 39,  value: 0xB230).
-    code(at: 40,  value: 0x0002).
-    code(at: 41,  value: 0x01D0).  # LI r13,1
-    code(at: 42,  value: 0x0001).
-    code(at: 43,  value: 0xFF0F).  # JEQI r4,254,+2
-    code(at: 44,  value: 0xB24E).
-    code(at: 45,  value: 0x0002).
-    code(at: 46,  value: 0x01E0).  # LI r14,1
-    code(at: 47,  value: 0x0001).
-    code(at: 48,  value: 0xFF0F).  # JEQI r5,254,+2
-    code(at: 49,  value: 0xB25E).
-    code(at: 50,  value: 0x0002).
-    code(at: 51,  value: 0x01F0).  # LI r15,1
-    code(at: 52,  value: 0x0001).
-    code(at: 53,  value: 0xFF0F).  # JEQI r6,254,+3
-    code(at: 54,  value: 0xB26E).
-    code(at: 55,  value: 0x0003).
-    code(at: 56,  value: 0xFF10).  # LI r16,1
-    code(at: 57,  value: 0x0100).
-    code(at: 58,  value: 0x0001).
-    code(at: 59,  value: 0xFF0F).  # JEQI r5,255,+3
-    code(at: 60,  value: 0xB25F).
-    code(at: 61,  value: 0x0003).
-    code(at: 62,  value: 0xFF10).  # LI r17,1
-    code(at: 63,  value: 0x0110).
-    code(at: 64,  value: 0x0001).
-    code(at: 65,  value: 0xFF0F).  # JEQI r6,255,+3
-    code(at: 66,  value: 0xB26F).
-    code(at: 67,  value: 0x0003).
-    code(at: 68,  value: 0xFF10).  # LI r18,1
-    code(at: 69,  value: 0x0120).
-    code(at: 70,  value: 0x0001).
-    code(at: 71,  value: 0xFF0F).  # JEQI r7,255,+3
-    code(at: 72,  value: 0xB27F).
-    code(at: 73,  value: 0x0003).
-    code(at: 74,  value: 0xFF10).  # LI r19,1
-    code(at: 75,  value: 0x0130).
-    code(at: 76,  value: 0x0001).
-    code(at: 77,  value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01000E00).    # LI r0,14
+    code(at: 4,   size: 4, value: 0x01010F00).    # LI r1,15
+    code(at: 8,   size: 4, value: 0x01021000).    # LI r2,16
+    code(at: 12,  size: 4, value: 0x01031100).    # LI r3,17
+    code(at: 16,  size: 4, value: 0x0104FD00).    # LI r4,253
+    code(at: 20,  size: 4, value: 0x0105FE00).    # LI r5,254
+    code(at: 24,  size: 4, value: 0x0106FF00).    # LI r6,255
+    code(at: 28,  size: 4, value: 0x01070001).    # LI r7,256
+    code(at: 32,  size: 5, value: 0xB2000F0900).  # JEQI r0,15,+9
+    code(at: 37,  size: 4, value: 0x01080100).    # LI r8,1
+    code(at: 41,  size: 5, value: 0xB2010F0900).  # JEQI r1,15,+9
+    code(at: 46,  size: 4, value: 0x01090100).    # LI r9,1
+    code(at: 50,  size: 5, value: 0xB2020F0900).  # JEQI r2,15,+9
+    code(at: 55,  size: 4, value: 0x010A0100).    # LI r10,1
+    code(at: 59,  size: 5, value: 0xB201100900).  # JEQI r1,16,+9
+    code(at: 64,  size: 4, value: 0x010B0100).    # LI r11,1
+    code(at: 68,  size: 5, value: 0xB202100900).  # JEQI r2,16,+9
+    code(at: 73,  size: 4, value: 0x010C0100).    # LI r12,1
+    code(at: 77,  size: 5, value: 0xB203100900).  # JEQI r3,16,+9
+    code(at: 82,  size: 4, value: 0x010D0100).    # LI r13,1
+    code(at: 86,  size: 5, value: 0xB204FE0900).  # JEQI r4,254,+9
+    code(at: 91,  size: 4, value: 0x010E0100).    # LI r14,1
+    code(at: 95,  size: 5, value: 0xB205FE0900).  # JEQI r5,254,+9
+    code(at: 100, size: 4, value: 0x010F0100).    # LI r15,1
+    code(at: 104, size: 5, value: 0xB206FE0900).  # JEQI r6,254,+9
+    code(at: 109, size: 4, value: 0x01100100).    # LI r16,1
+    code(at: 113, size: 5, value: 0xB205FF0900).  # JEQI r5,255,+9
+    code(at: 118, size: 4, value: 0x01110100).    # LI r17,1
+    code(at: 122, size: 5, value: 0xB206FF0900).  # JEQI r6,255,+9
+    code(at: 127, size: 4, value: 0x01120100).    # LI r18,1
+    code(at: 131, size: 5, value: 0xB207FF0900).  # JEQI r7,255,+9
+    code(at: 136, size: 4, value: 0x01130100).    # LI r19,1
+    code(at: 140, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 5, last_slot: 19) {
-    code(at: 0,   value: 0x0100).  # LI r0,14
-    code(at: 1,   value: 0x000E).
-    code(at: 2,   value: 0x0110).  # LI r1,15
-    code(at: 3,   value: 0x000F).
-    code(at: 4,   value: 0x0120).  # LI r2,16
-    code(at: 5,   value: 0x0010).
-    code(at: 6,   value: 0x0130).  # LI r3,17
-    code(at: 7,   value: 0x0011).
-    code(at: 8,   value: 0x0140).  # LI r4,253
-    code(at: 9,   value: 0x00FD).
-    code(at: 10,  value: 0x0150).  # LI r5,254
-    code(at: 11,  value: 0x00FE).
-    code(at: 12,  value: 0x0160).  # LI r6,255
-    code(at: 13,  value: 0x00FF).
-    code(at: 14,  value: 0x0170).  # LI r7,256
-    code(at: 15,  value: 0x0100).
-    code(at: 16,  value: 0xB30F).  # JLTI r0,15,+2
-    code(at: 17,  value: 0x0002).
-    code(at: 18,  value: 0x0180).  # LI r8,1
-    code(at: 19,  value: 0x0001).
-    code(at: 20,  value: 0xB31F).  # JLTI r1,15,+2
-    code(at: 21,  value: 0x0002).
-    code(at: 22,  value: 0x0190).  # LI r9,1
-    code(at: 23,  value: 0x0001).
-    code(at: 24,  value: 0xB32F).  # JLTI r2,15,+2
-    code(at: 25,  value: 0x0002).
-    code(at: 26,  value: 0x01A0).  # LI r10,1
-    code(at: 27,  value: 0x0001).
-    code(at: 28,  value: 0xFF01).  # JLTI r1,16,+2
-    code(at: 29,  value: 0xB310).
-    code(at: 30,  value: 0x0002).
-    code(at: 31,  value: 0x01B0).  # LI r11,1
-    code(at: 32,  value: 0x0001).
-    code(at: 33,  value: 0xFF01).  # JLTI r2,16,+2
-    code(at: 34,  value: 0xB320).
-    code(at: 35,  value: 0x0002).
-    code(at: 36,  value: 0x01C0).  # LI r12,1
-    code(at: 37,  value: 0x0001).
-    code(at: 38,  value: 0xFF01).  # JLTI r3,16,+2
-    code(at: 39,  value: 0xB330).
-    code(at: 40,  value: 0x0002).
-    code(at: 41,  value: 0x01D0).  # LI r13,1
-    code(at: 42,  value: 0x0001).
-    code(at: 43,  value: 0xFF0F).  # JLTI r4,254,+2
-    code(at: 44,  value: 0xB34E).
-    code(at: 45,  value: 0x0002).
-    code(at: 46,  value: 0x01E0).  # LI r14,1
-    code(at: 47,  value: 0x0001).
-    code(at: 48,  value: 0xFF0F).  # JLTI r5,254,+2
-    code(at: 49,  value: 0xB35E).
-    code(at: 50,  value: 0x0002).
-    code(at: 51,  value: 0x01F0).  # LI r15,1
-    code(at: 52,  value: 0x0001).
-    code(at: 53,  value: 0xFF0F).  # JLTI r6,254,+3
-    code(at: 54,  value: 0xB36E).
-    code(at: 55,  value: 0x0003).
-    code(at: 56,  value: 0xFF10).  # LI r16,1
-    code(at: 57,  value: 0x0100).
-    code(at: 58,  value: 0x0001).
-    code(at: 59,  value: 0xFF0F).  # JLTI r5,255,+3
-    code(at: 60,  value: 0xB35F).
-    code(at: 61,  value: 0x0003).
-    code(at: 62,  value: 0xFF10).  # LI r17,1
-    code(at: 63,  value: 0x0110).
-    code(at: 64,  value: 0x0001).
-    code(at: 65,  value: 0xFF0F).  # JLTI r6,255,+3
-    code(at: 66,  value: 0xB36F).
-    code(at: 67,  value: 0x0003).
-    code(at: 68,  value: 0xFF10).  # LI r18,1
-    code(at: 69,  value: 0x0120).
-    code(at: 70,  value: 0x0001).
-    code(at: 71,  value: 0xFF0F).  # JLTI r7,255,+3
-    code(at: 72,  value: 0xB37F).
-    code(at: 73,  value: 0x0003).
-    code(at: 74,  value: 0xFF10).  # LI r19,1
-    code(at: 75,  value: 0x0130).
-    code(at: 76,  value: 0x0001).
-    code(at: 77,  value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01000E00).    # LI r0,14
+    code(at: 4,   size: 4, value: 0x01010F00).    # LI r1,15
+    code(at: 8,   size: 4, value: 0x01021000).    # LI r2,16
+    code(at: 12,  size: 4, value: 0x01031100).    # LI r3,17
+    code(at: 16,  size: 4, value: 0x0104FD00).    # LI r4,253
+    code(at: 20,  size: 4, value: 0x0105FE00).    # LI r5,254
+    code(at: 24,  size: 4, value: 0x0106FF00).    # LI r6,255
+    code(at: 28,  size: 4, value: 0x01070001).    # LI r7,256
+    code(at: 32,  size: 5, value: 0xB3000F0900).  # JLTI r0,15,+9
+    code(at: 37,  size: 4, value: 0x01080100).    # LI r8,1
+    code(at: 41,  size: 5, value: 0xB3010F0900).  # JLTI r1,15,+9
+    code(at: 46,  size: 4, value: 0x01090100).    # LI r9,1
+    code(at: 50,  size: 5, value: 0xB3020F0900).  # JLTI r2,15,+9
+    code(at: 55,  size: 4, value: 0x010A0100).    # LI r10,1
+    code(at: 59,  size: 5, value: 0xB301100900).  # JLTI r1,16,+9
+    code(at: 64,  size: 4, value: 0x010B0100).    # LI r11,1
+    code(at: 68,  size: 5, value: 0xB302100900).  # JLTI r2,16,+9
+    code(at: 73,  size: 4, value: 0x010C0100).    # LI r12,1
+    code(at: 77,  size: 5, value: 0xB303100900).  # JLTI r3,16,+9
+    code(at: 82,  size: 4, value: 0x010D0100).    # LI r13,1
+    code(at: 86,  size: 5, value: 0xB304FE0900).  # JLTI r4,254,+9
+    code(at: 91,  size: 4, value: 0x010E0100).    # LI r14,1
+    code(at: 95,  size: 5, value: 0xB305FE0900).  # JLTI r5,254,+9
+    code(at: 100, size: 4, value: 0x010F0100).    # LI r15,1
+    code(at: 104, size: 5, value: 0xB306FE0900).  # JLTI r6,254,+9
+    code(at: 109, size: 4, value: 0x01100100).    # LI r16,1
+    code(at: 113, size: 5, value: 0xB305FF0900).  # JLTI r5,255,+9
+    code(at: 118, size: 4, value: 0x01110100).    # LI r17,1
+    code(at: 122, size: 5, value: 0xB306FF0900).  # JLTI r6,255,+9
+    code(at: 127, size: 4, value: 0x01120100).    # LI r18,1
+    code(at: 131, size: 5, value: 0xB307FF0900).  # JLTI r7,255,+9
+    code(at: 136, size: 4, value: 0x01130100).    # LI r19,1
+    code(at: 140, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 6, last_slot: 15) {
-    code(at: 0,   value: 0x0100).  # LI r0,22136
-    code(at: 1,   value: 0x5678).
-    code(at: 2,   value: 0xC600).  # LIH r0,0x1234
-    code(at: 3,   value: 0x1234).
-    code(at: 4,   value: 0x0110).  # LI r1,22137
-    code(at: 5,   value: 0x5679).
-    code(at: 6,   value: 0xC610).  # LIH r1,0x1234
-    code(at: 7,   value: 0x1234).
-    code(at: 8,   value: 0x0120).  # LI r2,54904
-    code(at: 9,   value: 0xD678).
-    code(at: 10,  value: 0xC620).  # LIH r2,0x1234
-    code(at: 11,  value: 0x1234).
-    code(at: 12,  value: 0x0130).  # LI r3,22136
-    code(at: 13,  value: 0x5678).
-    code(at: 14,  value: 0xC630).  # LIH r3,0x1235
-    code(at: 15,  value: 0x1235).
-    code(at: 16,  value: 0x0140).  # LI r4,22136
-    code(at: 17,  value: 0x5678).
-    code(at: 18,  value: 0xC640).  # LIH r4,0x9234
-    code(at: 19,  value: 0x9234).
-    code(at: 20,  value: 0xB000).  # JEQ r0,r0,+2
-    code(at: 21,  value: 0x0002).
-    code(at: 22,  value: 0x0150).  # LI r5,1
-    code(at: 23,  value: 0x0001).
-    code(at: 24,  value: 0xB000).  # JEQ r0,r0,+2
-    code(at: 25,  value: 0x0002).
-    code(at: 26,  value: 0x0160).  # LI r6,1
-    code(at: 27,  value: 0x0001).
-    code(at: 28,  value: 0xB001).  # JEQ r0,r1,+2
-    code(at: 29,  value: 0x0002).
-    code(at: 30,  value: 0x0170).  # LI r7,1
-    code(at: 31,  value: 0x0001).
-    code(at: 32,  value: 0xB010).  # JEQ r1,r0,+2
-    code(at: 33,  value: 0x0002).
-    code(at: 34,  value: 0x0180).  # LI r8,1
-    code(at: 35,  value: 0x0001).
-    code(at: 36,  value: 0xB002).  # JEQ r0,r2,+2
-    code(at: 37,  value: 0x0002).
-    code(at: 38,  value: 0x0190).  # LI r9,1
-    code(at: 39,  value: 0x0001).
-    code(at: 40,  value: 0xB020).  # JEQ r2,r0,+2
-    code(at: 41,  value: 0x0002).
-    code(at: 42,  value: 0x01A0).  # LI r10,1
-    code(at: 43,  value: 0x0001).
-    code(at: 44,  value: 0xB003).  # JEQ r0,r3,+2
-    code(at: 45,  value: 0x0002).
-    code(at: 46,  value: 0x01B0).  # LI r11,1
-    code(at: 47,  value: 0x0001).
-    code(at: 48,  value: 0xB030).  # JEQ r3,r0,+2
-    code(at: 49,  value: 0x0002).
-    code(at: 50,  value: 0x01C0).  # LI r12,1
-    code(at: 51,  value: 0x0001).
-    code(at: 52,  value: 0xB004).  # JEQ r0,r4,+2
-    code(at: 53,  value: 0x0002).
-    code(at: 54,  value: 0x01D0).  # LI r13,1
-    code(at: 55,  value: 0x0001).
-    code(at: 56,  value: 0xB040).  # JEQ r4,r0,+2
-    code(at: 57,  value: 0x0002).
-    code(at: 58,  value: 0x01E0).  # LI r14,1
-    code(at: 59,  value: 0x0001).
-    code(at: 60,  value: 0xB044).  # JEQ r4,r4,+2
-    code(at: 61,  value: 0x0002).
-    code(at: 62,  value: 0x01F0).  # LI r15,1
-    code(at: 63,  value: 0x0001).
-    code(at: 64,  value: 0x0700).  # HALT r0
+    code(at: 0,   size: 4, value: 0x01007856).    # LI r0,22136
+    code(at: 4,   size: 4, value: 0xC6003412).    # LIH r0,0x1234
+    code(at: 8,   size: 4, value: 0x01017956).    # LI r1,22137
+    code(at: 12,  size: 4, value: 0xC6013412).    # LIH r1,0x1234
+    code(at: 16,  size: 4, value: 0x010278D6).    # LI r2,54904
+    code(at: 20,  size: 4, value: 0xC6023412).    # LIH r2,0x1234
+    code(at: 24,  size: 4, value: 0x01037856).    # LI r3,22136
+    code(at: 28,  size: 4, value: 0xC6033512).    # LIH r3,0x1235
+    code(at: 32,  size: 4, value: 0x01047856).    # LI r4,22136
+    code(at: 36,  size: 4, value: 0xC6043492).    # LIH r4,0x9234
+    code(at: 40,  size: 5, value: 0xB000000900).  # JEQ r0,r0,+9
+    code(at: 45,  size: 4, value: 0x01050100).    # LI r5,1
+    code(at: 49,  size: 5, value: 0xB000000900).  # JEQ r0,r0,+9
+    code(at: 54,  size: 4, value: 0x01060100).    # LI r6,1
+    code(at: 58,  size: 5, value: 0xB000010900).  # JEQ r0,r1,+9
+    code(at: 63,  size: 4, value: 0x01070100).    # LI r7,1
+    code(at: 67,  size: 5, value: 0xB001000900).  # JEQ r1,r0,+9
+    code(at: 72,  size: 4, value: 0x01080100).    # LI r8,1
+    code(at: 76,  size: 5, value: 0xB000020900).  # JEQ r0,r2,+9
+    code(at: 81,  size: 4, value: 0x01090100).    # LI r9,1
+    code(at: 85,  size: 5, value: 0xB002000900).  # JEQ r2,r0,+9
+    code(at: 90,  size: 4, value: 0x010A0100).    # LI r10,1
+    code(at: 94,  size: 5, value: 0xB000030900).  # JEQ r0,r3,+9
+    code(at: 99,  size: 4, value: 0x010B0100).    # LI r11,1
+    code(at: 103, size: 5, value: 0xB003000900).  # JEQ r3,r0,+9
+    code(at: 108, size: 4, value: 0x010C0100).    # LI r12,1
+    code(at: 112, size: 5, value: 0xB000040900).  # JEQ r0,r4,+9
+    code(at: 117, size: 4, value: 0x010D0100).    # LI r13,1
+    code(at: 121, size: 5, value: 0xB004000900).  # JEQ r4,r0,+9
+    code(at: 126, size: 4, value: 0x010E0100).    # LI r14,1
+    code(at: 130, size: 5, value: 0xB004040900).  # JEQ r4,r4,+9
+    code(at: 135, size: 4, value: 0x010F0100).    # LI r15,1
+    code(at: 139, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 7, last_slot: 10) {
-    code(at: 0,   value: 0x0100).  # LI r0,256
-    code(at: 1,   value: 0x0100).
-    code(at: 2,   value: 0xC610).  # LIH r1,0x8000
-    code(at: 3,   value: 0x8000).
-    code(at: 4,   value: 0x0120).  # LI r2,15
-    code(at: 5,   value: 0x000F).
-    code(at: 6,   value: 0xC620).  # LIH r2,0x1
-    code(at: 7,   value: 0x0001).
-    code(at: 8,   value: 0x0130).  # LI r3,511
-    code(at: 9,   value: 0x01FF).
-    code(at: 10,  value: 0x0140).  # LI r4,65535
-    code(at: 11,  value: 0xFFFF).
-    code(at: 12,  value: 0xC640).  # LIH r4,0xFFFF
-    code(at: 13,  value: 0xFFFF).
-    code(at: 14,  value: 0xB200).  # JEQI r0,0,+2
-    code(at: 15,  value: 0x0002).
-    code(at: 16,  value: 0x0150).  # LI r5,1
-    code(at: 17,  value: 0x0001).
-    code(at: 18,  value: 0xB210).  # JEQI r1,0,+2
-    code(at: 19,  value: 0x0002).
-    code(at: 20,  value: 0x0160).  # LI r6,1
-    code(at: 21,  value: 0x0001).
-    code(at: 22,  value: 0xB22F).  # JEQI r2,15,+2
-    code(at: 23,  value: 0x0002).
-    code(at: 24,  value: 0x0170).  # LI r7,1
-    code(at: 25,  value: 0x0001).
-    code(at: 26,  value: 0xFF0F).  # JEQI r3,255,+2
-    code(at: 27,  value: 0xB23F).
-    code(at: 28,  value: 0x0002).
-    code(at: 29,  value: 0x0180).  # LI r8,1
-    code(at: 30,  value: 0x0001).
-    code(at: 31,  value: 0xFF0F).  # JEQI r4,255,+2
-    code(at: 32,  value: 0xB24F).
-    code(at: 33,  value: 0x0002).
-    code(at: 34,  value: 0x0190).  # LI r9,1
-    code(at: 35,  value: 0x0001).
-    code(at: 36,  value: 0xB24F).  # JEQI r4,15,+2
-    code(at: 37,  value: 0x0002).
-    code(at: 38,  value: 0x01A0).  # LI r10,1
-    code(at: 39,  value: 0x0001).
-    code(at: 40,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x01000001).    # LI r0,256
+    code(at: 4,  size: 4, value: 0xC6010080).    # LIH r1,0x8000
+    code(at: 8,  size: 4, value: 0x01020F00).    # LI r2,15
+    code(at: 12, size: 4, value: 0xC6020100).    # LIH r2,0x1
+    code(at: 16, size: 4, value: 0x0103FF01).    # LI r3,511
+    code(at: 20, size: 4, value: 0x0104FFFF).    # LI r4,65535
+    code(at: 24, size: 4, value: 0xC604FFFF).    # LIH r4,0xFFFF
+    code(at: 28, size: 5, value: 0xB200000900).  # JEQI r0,0,+9
+    code(at: 33, size: 4, value: 0x01050100).    # LI r5,1
+    code(at: 37, size: 5, value: 0xB201000900).  # JEQI r1,0,+9
+    code(at: 42, size: 4, value: 0x01060100).    # LI r6,1
+    code(at: 46, size: 5, value: 0xB2020F0900).  # JEQI r2,15,+9
+    code(at: 51, size: 4, value: 0x01070100).    # LI r7,1
+    code(at: 55, size: 5, value: 0xB203FF0900).  # JEQI r3,255,+9
+    code(at: 60, size: 4, value: 0x01080100).    # LI r8,1
+    code(at: 64, size: 5, value: 0xB204FF0900).  # JEQI r4,255,+9
+    code(at: 69, size: 4, value: 0x01090100).    # LI r9,1
+    code(at: 73, size: 5, value: 0xB2040F0900).  # JEQI r4,15,+9
+    code(at: 78, size: 4, value: 0x010A0100).    # LI r10,1
+    code(at: 82, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 8, last_slot: 10) {
-    code(at: 0,   value: 0x0100).  # LI r0,256
-    code(at: 1,   value: 0x0100).
-    code(at: 2,   value: 0xC610).  # LIH r1,0x8000
-    code(at: 3,   value: 0x8000).
-    code(at: 4,   value: 0x0120).  # LI r2,15
-    code(at: 5,   value: 0x000F).
-    code(at: 6,   value: 0xC620).  # LIH r2,0x1
-    code(at: 7,   value: 0x0001).
-    code(at: 8,   value: 0x0130).  # LI r3,511
-    code(at: 9,   value: 0x01FF).
-    code(at: 10,  value: 0x0140).  # LI r4,65535
-    code(at: 11,  value: 0xFFFF).
-    code(at: 12,  value: 0xC640).  # LIH r4,0xFFFF
-    code(at: 13,  value: 0xFFFF).
-    code(at: 14,  value: 0xB300).  # JLTI r0,0,+2
-    code(at: 15,  value: 0x0002).
-    code(at: 16,  value: 0x0150).  # LI r5,1
-    code(at: 17,  value: 0x0001).
-    code(at: 18,  value: 0xB310).  # JLTI r1,0,+2
-    code(at: 19,  value: 0x0002).
-    code(at: 20,  value: 0x0160).  # LI r6,1
-    code(at: 21,  value: 0x0001).
-    code(at: 22,  value: 0xB32F).  # JLTI r2,15,+2
-    code(at: 23,  value: 0x0002).
-    code(at: 24,  value: 0x0170).  # LI r7,1
-    code(at: 25,  value: 0x0001).
-    code(at: 26,  value: 0xFF0F).  # JLTI r3,255,+2
-    code(at: 27,  value: 0xB33F).
-    code(at: 28,  value: 0x0002).
-    code(at: 29,  value: 0x0180).  # LI r8,1
-    code(at: 30,  value: 0x0001).
-    code(at: 31,  value: 0xFF0F).  # JLTI r4,255,+2
-    code(at: 32,  value: 0xB34F).
-    code(at: 33,  value: 0x0002).
-    code(at: 34,  value: 0x0190).  # LI r9,1
-    code(at: 35,  value: 0x0001).
-    code(at: 36,  value: 0xB34F).  # JLTI r4,15,+2
-    code(at: 37,  value: 0x0002).
-    code(at: 38,  value: 0x01A0).  # LI r10,1
-    code(at: 39,  value: 0x0001).
-    code(at: 40,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x01000001).    # LI r0,256
+    code(at: 4,  size: 4, value: 0xC6010080).    # LIH r1,0x8000
+    code(at: 8,  size: 4, value: 0x01020F00).    # LI r2,15
+    code(at: 12, size: 4, value: 0xC6020100).    # LIH r2,0x1
+    code(at: 16, size: 4, value: 0x0103FF01).    # LI r3,511
+    code(at: 20, size: 4, value: 0x0104FFFF).    # LI r4,65535
+    code(at: 24, size: 4, value: 0xC604FFFF).    # LIH r4,0xFFFF
+    code(at: 28, size: 5, value: 0xB300000900).  # JLTI r0,0,+9
+    code(at: 33, size: 4, value: 0x01050100).    # LI r5,1
+    code(at: 37, size: 5, value: 0xB301000900).  # JLTI r1,0,+9
+    code(at: 42, size: 4, value: 0x01060100).    # LI r6,1
+    code(at: 46, size: 5, value: 0xB3020F0900).  # JLTI r2,15,+9
+    code(at: 51, size: 4, value: 0x01070100).    # LI r7,1
+    code(at: 55, size: 5, value: 0xB303FF0900).  # JLTI r3,255,+9
+    code(at: 60, size: 4, value: 0x01080100).    # LI r8,1
+    code(at: 64, size: 5, value: 0xB304FF0900).  # JLTI r4,255,+9
+    code(at: 69, size: 4, value: 0x01090100).    # LI r9,1
+    code(at: 73, size: 5, value: 0xB3040F0900).  # JLTI r4,15,+9
+    code(at: 78, size: 4, value: 0x010A0100).    # LI r10,1
+    code(at: 82, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 9, last_slot: 4) {
-    code(at: 0,   value: 0x0110).  # LI r1,1
-    code(at: 1,   value: 0x0001).
-    code(at: 2,   value: 0xB400).  # ADDOI r0,r0,1
-    code(at: 3,   value: 0x0001).
-    code(at: 4,   value: 0xB001).  # JEQ r0,r1,-6
-    code(at: 5,   value: 0xFFFA).
-    code(at: 6,   value: 0xB023).  # JEQ r2,r3,+2
-    code(at: 7,   value: 0x0002).
-    code(at: 8,   value: 0x0140).  # LI r4,1
-    code(at: 9,   value: 0x0001).
-    code(at: 10,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x01010100).    # LI r1,1
+    code(at: 4,  size: 5, value: 0xB400000100).  # ADDOI r0,r0,1
+    code(at: 9,  size: 5, value: 0xB00001F7FF).  # JEQ r0,r1,-9
+    code(at: 14, size: 5, value: 0xB002030900).  # JEQ r2,r3,+9
+    code(at: 19, size: 4, value: 0x01040100).    # LI r4,1
+    code(at: 23, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 10, last_slot: 4) {
-    code(at: 0,   value: 0x0110).  # LI r1,2
-    code(at: 1,   value: 0x0002).
-    code(at: 2,   value: 0xB400).  # ADDOI r0,r0,1
-    code(at: 3,   value: 0x0001).
-    code(at: 4,   value: 0xB101).  # JLT r0,r1,-6
-    code(at: 5,   value: 0xFFFA).
-    code(at: 6,   value: 0xB120).  # JLT r2,r0,+2
-    code(at: 7,   value: 0x0002).
-    code(at: 8,   value: 0x0140).  # LI r4,1
-    code(at: 9,   value: 0x0001).
-    code(at: 10,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x01010200).    # LI r1,2
+    code(at: 4,  size: 5, value: 0xB400000100).  # ADDOI r0,r0,1
+    code(at: 9,  size: 5, value: 0xB10001F7FF).  # JLT r0,r1,-9
+    code(at: 14, size: 5, value: 0xB102000900).  # JLT r2,r0,+9
+    code(at: 19, size: 4, value: 0x01040100).    # LI r4,1
+    code(at: 23, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 11, last_slot: 4) {
-    code(at: 0,   value: 0x0110).  # LI r1,1
-    code(at: 1,   value: 0x0001).
-    code(at: 2,   value: 0xB400).  # ADDOI r0,r0,1
-    code(at: 3,   value: 0x0001).
-    code(at: 4,   value: 0xB201).  # JEQI r0,1,-6
-    code(at: 5,   value: 0xFFFA).
-    code(at: 6,   value: 0xB220).  # JEQI r2,0,+2
-    code(at: 7,   value: 0x0002).
-    code(at: 8,   value: 0x0140).  # LI r4,1
-    code(at: 9,   value: 0x0001).
-    code(at: 10,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x01010100).    # LI r1,1
+    code(at: 4,  size: 5, value: 0xB400000100).  # ADDOI r0,r0,1
+    code(at: 9,  size: 5, value: 0xB20001F7FF).  # JEQI r0,1,-9
+    code(at: 14, size: 5, value: 0xB202000900).  # JEQI r2,0,+9
+    code(at: 19, size: 4, value: 0x01040100).    # LI r4,1
+    code(at: 23, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 12, last_slot: 4) {
-    code(at: 0,   value: 0x0110).  # LI r1,2
-    code(at: 1,   value: 0x0002).
-    code(at: 2,   value: 0xB400).  # ADDOI r0,r0,1
-    code(at: 3,   value: 0x0001).
-    code(at: 4,   value: 0xB302).  # JLTI r0,2,-6
-    code(at: 5,   value: 0xFFFA).
-    code(at: 6,   value: 0xB321).  # JLTI r2,1,+2
-    code(at: 7,   value: 0x0002).
-    code(at: 8,   value: 0x0140).  # LI r4,1
-    code(at: 9,   value: 0x0001).
-    code(at: 10,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 4, value: 0x01010200).    # LI r1,2
+    code(at: 4,  size: 5, value: 0xB400000100).  # ADDOI r0,r0,1
+    code(at: 9,  size: 5, value: 0xB30002F7FF).  # JLTI r0,2,-9
+    code(at: 14, size: 5, value: 0xB302010900).  # JLTI r2,1,+9
+    code(at: 19, size: 4, value: 0x01040100).    # LI r4,1
+    code(at: 23, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 13, last_slot: 1) {
-    code(at: 0,   value: 0xB000).  # JEQ r0,r0,-2
-    code(at: 1,   value: 0xFFFE).
-    code(at: 2,   value: 0x0700).  # HALT r0
+    code(at: 0, size: 5, value: 0xB000000000).  # JEQ r0,r0,+0
+    code(at: 5, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 14, last_slot: 1) {
-    code(at: 0,   value: 0x0110).  # LI r1,1
-    code(at: 1,   value: 0x0001).
-    code(at: 2,   value: 0xB101).  # JLT r0,r1,-2
-    code(at: 3,   value: 0xFFFE).
-    code(at: 4,   value: 0x0700).  # HALT r0
+    code(at: 0, size: 4, value: 0x01010100).    # LI r1,1
+    code(at: 4, size: 5, value: 0xB100010000).  # JLT r0,r1,+0
+    code(at: 9, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 15, last_slot: 1) {
-    code(at: 0,   value: 0xB200).  # JEQI r0,0,-2
-    code(at: 1,   value: 0xFFFE).
-    code(at: 2,   value: 0x0700).  # HALT r0
+    code(at: 0, size: 5, value: 0xB200000000).  # JEQI r0,0,+0
+    code(at: 5, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 16, last_slot: 1) {
-    code(at: 0,   value: 0xFF0F).  # JLTI r0,255,-3
-    code(at: 1,   value: 0xB30F).
-    code(at: 2,   value: 0xFFFD).
-    code(at: 3,   value: 0x0700).  # HALT r0
+    code(at: 0, size: 5, value: 0xB300FF0000).  # JLTI r0,255,+0
+    code(at: 5, size: 2, value: 0x0700).        # HALT r0
   }
   function(id: 17, last_slot: 255) {
-    code(at: 0,   value: 0x0100).  # LI r0,5
-    code(at: 1,   value: 0x0005).
-    code(at: 2,   value: 0x0110).  # LI r1,9
-    code(at: 3,   value: 0x0009).
-    code(at: 4,   value: 0xFFF0).  # MOV r254,r0
-    code(at: 5,   value: 0x02E0).
-    code(at: 6,   value: 0xFFF0).  # MOV r255,r1
-    code(at: 7,   value: 0x02F1).
-    code(at: 8,   value: 0xFFF0).  # JLT r254,r1,+2
-    code(at: 9,   value: 0xB1E1).
-    code(at: 10,  value: 0x0002).
-    code(at: 11,  value: 0x0120).  # LI r2,1
-    code(at: 12,  value: 0x0001).
-    code(at: 13,  value: 0xFF0F).  # JLT r0,r254,+2
-    code(at: 14,  value: 0xB10E).
-    code(at: 15,  value: 0x0002).
-    code(at: 16,  value: 0x0130).  # LI r3,1
-    code(at: 17,  value: 0x0001).
-    code(at: 18,  value: 0xFFF0).  # JEQ r254,r0,+2
-    code(at: 19,  value: 0xB0E0).
-    code(at: 20,  value: 0x0002).
-    code(at: 21,  value: 0x0140).  # LI r4,1
-    code(at: 22,  value: 0x0001).
-    code(at: 23,  value: 0xFFFF).  # JEQ r255,r254,+2
-    code(at: 24,  value: 0xB0FE).
-    code(at: 25,  value: 0x0002).
-    code(at: 26,  value: 0x0150).  # LI r5,1
-    code(at: 27,  value: 0x0001).
-    code(at: 28,  value: 0xFFF0).  # JLTI r254,6,+2
-    code(at: 29,  value: 0xB3E6).
-    code(at: 30,  value: 0x0002).
-    code(at: 31,  value: 0x0160).  # LI r6,1
-    code(at: 32,  value: 0x0001).
-    code(at: 33,  value: 0xFFF0).  # JEQI r255,9,+2
-    code(at: 34,  value: 0xB2F9).
-    code(at: 35,  value: 0x0002).
-    code(at: 36,  value: 0x0170).  # LI r7,1
-    code(at: 37,  value: 0x0001).
-    code(at: 38,  value: 0xFF0F).  # JEQI r0,255,+2
-    code(at: 39,  value: 0xB20F).
-    code(at: 40,  value: 0x0002).
-    code(at: 41,  value: 0x0180).  # LI r8,1
-    code(at: 42,  value: 0x0001).
-    code(at: 43,  value: 0xFFF0).  # ADDOI r255,r0,-1
-    code(at: 44,  value: 0xB4F0).
-    code(at: 45,  value: 0xFFFF).
-    code(at: 46,  value: 0xFF0F).  # ADDOI r9,r254,1
-    code(at: 47,  value: 0xB49E).
-    code(at: 48,  value: 0x0001).
-    code(at: 49,  value: 0xFFFF).  # ADDOI r254,r255,2
-    code(at: 50,  value: 0xB4EF).
-    code(at: 51,  value: 0x0002).
-    code(at: 52,  value: 0xFFF0).  # HALT r254
-    code(at: 53,  value: 0x07E0).
+    code(at: 0,  size: 4, value: 0x01000500).    # LI r0,5
+    code(at: 4,  size: 4, value: 0x01010900).    # LI r1,9
+    code(at: 8,  size: 3, value: 0x02FE00).      # MOV r254,r0
+    code(at: 11, size: 3, value: 0x02FF01).      # MOV r255,r1
+    code(at: 14, size: 5, value: 0xB1FE010900).  # JLT r254,r1,+9
+    code(at: 19, size: 4, value: 0x01020100).    # LI r2,1
+    code(at: 23, size: 5, value: 0xB100FE0900).  # JLT r0,r254,+9
+    code(at: 28, size: 4, value: 0x01030100).    # LI r3,1
+    code(at: 32, size: 5, value: 0xB0FE000900).  # JEQ r254,r0,+9
+    code(at: 37, size: 4, value: 0x01040100).    # LI r4,1
+    code(at: 41, size: 5, value: 0xB0FFFE0900).  # JEQ r255,r254,+9
+    code(at: 46, size: 4, value: 0x01050100).    # LI r5,1
+    code(at: 50, size: 5, value: 0xB3FE060900).  # JLTI r254,6,+9
+    code(at: 55, size: 4, value: 0x01060100).    # LI r6,1
+    code(at: 59, size: 5, value: 0xB2FF090900).  # JEQI r255,9,+9
+    code(at: 64, size: 4, value: 0x01070100).    # LI r7,1
+    code(at: 68, size: 5, value: 0xB200FF0900).  # JEQI r0,255,+9
+    code(at: 73, size: 4, value: 0x01080100).    # LI r8,1
+    code(at: 77, size: 5, value: 0xB4FF00FFFF).  # ADDOI r255,r0,-1
+    code(at: 82, size: 5, value: 0xB409FE0100).  # ADDOI r9,r254,1
+    code(at: 87, size: 5, value: 0xB4FEFF0200).  # ADDOI r254,r255,2
+    code(at: 92, size: 2, value: 0x07FE).        # HALT r254
   }
   function(id: 18, last_slot: 0) {
-    code(at: 0,   value: 0xFF0F).  # JLTI r0,255,+0
-    code(at: 1,   value: 0xB30F).
-    code(at: 2,   value: 0x0000).
-    code(at: 3,   value: 0xFF0F).  # JEQI r0,255,+0
-    code(at: 4,   value: 0xB20F).
-    code(at: 5,   value: 0x0000).
-    code(at: 6,   value: 0xB201).  # JEQI r0,1,+0
-    code(at: 7,   value: 0x0000).
-    code(at: 8,   value: 0xB301).  # JLTI r0,1,+0
-    code(at: 9,   value: 0x0000).
-    code(at: 10,  value: 0x0700).  # HALT r0
+    code(at: 0,  size: 5, value: 0xB300FF0500).  # JLTI r0,255,+5
+    code(at: 5,  size: 5, value: 0xB200FF0500).  # JEQI r0,255,+5
+    code(at: 10, size: 5, value: 0xB200010500).  # JEQI r0,1,+5
+    code(at: 15, size: 5, value: 0xB300010500).  # JLTI r0,1,+5
+    code(at: 20, size: 2, value: 0x0700).        # HALT r0
   }
 }
 process(id: :branch_equal, prog: :compare_branch, entry: 0, scratch: 0).
