@@ -110,7 +110,7 @@ The report holds no text from an image. A process is named by its slot and its c
 
 `smlm` never writes on the word of a running board alone. Every write passes through the loader, where `smlm` reads the identity line from flash before the first erase; with the serial writer the identity line on the console takes that place.
 
-The firmware keeps pico-sdk's development USB identity, as the owner decided for the port (section 23, "Interfaces"), so a running SMLMicro board and a board running another program built with that SDK look alike on the bus. `smlm` therefore takes a running candidate into its loader and decides there. A board that turns out not to hold SMLMicro, or to hold one whose slot has another format, is restarted if it was running and otherwise left in its loader, and `smlm` says which file to drag onto it.
+The firmware keeps pico-sdk's development USB identity, as the owner decided for the port (section 23, "Interfaces"), so a running SMLMicro board and a board running another program built with that SDK look alike on the bus. `smlm` therefore takes a running candidate into its loader and decides there. A board that turns out not to hold SMLMicro, or to hold one whose slot has another format, is restarted if it was running and otherwise left in its loader, and `smlm` says which file to drag onto it. A command that ends for another reason before its first erase restarts such a board as well, so that its program runs on; where it cannot, as when it is interrupted, it says that the board may be in its loader.
 
 ### The commands
 
