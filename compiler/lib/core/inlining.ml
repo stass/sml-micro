@@ -28,7 +28,7 @@ type callee = {
   copied : bool;
 }
 
-type report = { callees : callee list; copies : int }
+type report = { callees : callee list; copies : int; in_guards : int }
 
 let stop what = Internal_error.unlocated ("Inlining: " ^ what)
 
@@ -107,9 +107,9 @@ let live_only (p : Core_ir.program) =
 
 (* Sites *)
 
-(* The callees of the plain calls of [block] that pass no region and stand
-   outside every guard, one for each call. *)
-let rec called_outside_guards (block : Core_ir.block) =
+(* The callees of the plain calls of [block] that pass no region, one for
+   each call; those in the guards of its matches only where [in_guards]. *)
+let rec called ~in_guards (block : Core_ir.block) =
   List.concat_map
     (fun (binding : Core_ir.binding) ->
       match binding.computation with
@@ -121,9 +121,14 @@ let rec called_outside_guards (block : Core_ir.block) =
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
           List.concat_map
             (fun ((role : Core_tree.role), nested) ->
-              match role with Guard -> [] | Body | Region_body -> called_outside_guards nested)
+              match role with
+              | Guard when not in_guards -> []
+              | Guard | Tree_block | Body | Region_body -> called ~in_guards nested)
             (Core_tree.sub_blocks binding.computation))
     block.bindings
+
+(* The callees of the sites in [func]. *)
+let sites_in (func : Core_ir.func) = called ~in_guards:false func.body
 
 (* Size *)
 
@@ -135,24 +140,45 @@ let rec pattern_nodes (pattern : Core_ir.pattern) =
   | Pat_bind { var = _; pattern } -> 1 + pattern_nodes pattern
   | Pat_bits bits -> 1 + List.length bits.fields
 
-let computation_pattern_nodes (computation : Core_ir.computation) =
+(* The nodes of a tree: one for each place in it, for each case of a switch
+   and for each field a case binds, which are the pattern nodes it was made
+   of.  The blocks it holds are counted by themselves. *)
+let rec tree_nodes (tree : Core_ir.tree) =
+  match tree with
+  | Jump _ -> 1
+  | Switch { subject = _; cases; default } ->
+      let case_nodes nodes (case : Core_ir.case) =
+        match case with
+        | Value_case { value = _; tree } -> nodes + 1 + tree_nodes tree
+        | Constructor_case { constructor = _; fields; tree } ->
+            nodes + 1 + List.length fields + tree_nodes tree
+      in
+      List.fold_left case_nodes (1 + Option.fold ~none:0 ~some:tree_nodes default) cases
+  | Guard { guard = _; pass; fail } | Test { test = _; pass; fail } ->
+      1 + tree_nodes pass + tree_nodes fail
+  | Step { step = _; gives = _; next } -> 1 + tree_nodes next
+
+(* The nodes of the patterns [computation] matches by, or of the tree they
+   became. *)
+let matching_nodes (computation : Core_ir.computation) =
   match computation with
   | Match { subjects = _; rules } ->
       List.fold_left
         (fun nodes ({ patterns; guard = _; body = _ } : Core_ir.rule) ->
           List.fold_left (fun nodes pattern -> nodes + pattern_nodes pattern) nodes patterns)
         0 rules
+  | Decide { joins; tree } -> List.length joins + tree_nodes tree
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Load_window _
-  | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Decide _ | Region_block _ ->
+  | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Region_block _ ->
       0
 
 (* The nodes of [func] alone, without its group. *)
 let own_nodes (func : Core_ir.func) =
   List.fold_left
     (fun nodes (binding : Core_ir.binding) ->
-      nodes + 1 + computation_pattern_nodes binding.computation)
+      nodes + 1 + matching_nodes binding.computation)
     (1 + List.length (Core_tree.uses func.body))
     (Core_tree.bindings func.body)
 
@@ -194,8 +220,8 @@ let size state name =
 (* [bindings] with each plain call that passes no region, of a callee
    [other_callee] gives another function for, naming that function.
    [in_blocks] says which nested blocks are rewritten too:
-   Core_ir.map_sub_blocks every one, Core_ir.map_bodies those outside
-   guards. *)
+   Core_ir.map_sub_blocks every one, Core_ir.map_bodies those outside the
+   guards of matches. *)
 let rec with_callees ~in_blocks other_callee bindings =
   List.map
     (fun (binding : Core_ir.binding) ->
@@ -340,12 +366,14 @@ let graph functions (objects : Core_ir.constant_object list) =
 let with_copies figures names layout checked =
   let p = Core_check.program checked in
   let functions = p.functions in
+  let sites = List.concat_map sites_in functions in
+  let calls =
+    List.concat_map (fun (func : Core_ir.func) -> called ~in_guards:true func.body) functions
+  in
+  let in_guards = List.length calls - List.length sites in
   let continuations = One_continuation.derive checked in
   let inside = built_inside continuations functions in
-  let sites =
-    counted_by_callee
-      (List.concat_map (fun (func : Core_ir.func) -> called_outside_guards func.body) functions)
-  in
+  let sites = counted_by_callee sites in
   let nodes = Array.of_list functions in
   let successors = graph nodes p.objects in
   let state =
@@ -378,7 +406,7 @@ let with_copies figures names layout checked =
           | Own, None | (In_place | Unreached), _ -> ())
       | _ -> ())
     (Components.of_successors successors);
-  let report = { callees = List.rev state.judged; copies = List.length state.made } in
+  let report = { callees = List.rev state.judged; copies = List.length state.made; in_guards } in
   if state.made = [] then (checked, report)
   else
     let as_finished name = (find state.finished name).func in
@@ -396,7 +424,7 @@ let reached checked =
 let program switch names layout checked =
   let checked = reached checked in
   match switch with
-  | Keep_calls -> (checked, { callees = []; copies = 0 })
+  | Keep_calls -> (checked, { callees = []; copies = 0; in_guards = 0 })
   | Copy_calls figures -> with_copies figures names layout checked
 
 (* Heads *)
@@ -488,7 +516,7 @@ let tree_recursive (p : Core_ir.program) =
     match List.filter (fun node -> node < Array.length nodes) component with
     | [ node ] ->
         let func = nodes.(node) in
-        let itself = List.filter (Core_name.same_func func.name) (called_outside_guards func.body) in
+        let itself = List.filter (Core_name.same_func func.name) (sites_in func) in
         if List.compare_length_with itself 2 >= 0 then [ func.name ] else []
     | members -> List.map (fun node -> nodes.(node).name) members
   in
@@ -499,7 +527,7 @@ let tree_recursive (p : Core_ir.program) =
 let heads_within figures names layout continuations (p : Core_ir.program) =
   let counted names_in = counted_by_callee (List.concat_map names_in p.functions) in
   let named = counted names_in in
-  let sites = counted (fun (func : Core_ir.func) -> called_outside_guards func.body) in
+  let sites = counted sites_in in
   let tree_recursive = tree_recursive p in
   let entered_elsewhere =
     Func_set.of_list (p.entries @ List.filter_map closure_code p.objects)

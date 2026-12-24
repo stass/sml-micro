@@ -475,7 +475,7 @@ let first_build options expansion ~services ~sendable ~written coded =
     | Some (Ok _) | None -> (Lazy.force written, Keep_closures)
   in
   let core, report = Inlining.program options.calls kept.names kept.layout kept.core in
-  let calls = if report.copies > 0 then options.calls else Keep_calls in
+  let calls = if report.copies > 0 || report.in_guards > 0 then options.calls else Keep_calls in
   let core, first_tests =
     match Inlining.with_first_tests options.first_tests kept.names kept.layout core with
     | Some core -> (core, options.first_tests)
@@ -554,12 +554,13 @@ let rec first_accepted run ~refused = function
 (* What the listing says of the choices that the program as written has no
    part in: what was made for the first build, and why it was given up where
    it is among [refused]. *)
-let choices_of options instances first ~refused : Listing.choices =
+let choices_of options instances first ~in_guards ~refused : Listing.choices =
   {
     report =
       (match (options.calls, first) with
       | Copy_calls _, Ok { report; _ } -> Some report
       | Keep_calls, _ | _, Error _ -> None);
+    in_guards;
     instances = Option.map Mono.describe instances;
     refused =
       List.concat_map
@@ -622,13 +623,13 @@ let built options
   let run ~refused build from =
     let { names; layout; captures; messages; core } = Lazy.force from in
     let descriptors = App_messages.descriptors messages in
+    let decided, in_guards =
+      Inlining.program build.calls names layout (decided build.bit_tests names core)
+    in
     (* A closure's shape goes with its code, which the passes drop where
        nothing reaches it. *)
-    let shapes = shapes_of layout descriptors core in
-    let assigned =
-      assigned build names layout
-        (ssa build layout names captures (decided build.bit_tests names core))
-    in
+    let shapes = shapes_of layout descriptors decided in
+    let assigned = assigned build names layout (ssa build layout names captures decided) in
     let constants = placed_constants shapes descriptors assigned in
     let emitted = emitted build layout shapes constants assigned in
     let classes =
@@ -649,7 +650,7 @@ let built options
       gives_code = build.closures <> Keep_closures;
       tests_at_calls = build.first_tests <> Test_in_callee;
       instances;
-      choices = choices_of options instances first ~refused;
+      choices = choices_of options instances first ~in_guards ~refused;
     }
   in
   let simpler = List.map (fun build -> (build, written)) (simpler_builds options) in

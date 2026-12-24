@@ -5,7 +5,7 @@
    holding a block or an operand does not compile until it is listed
    here. *)
 
-type role = Guard | Body | Region_body
+type role = Guard | Tree_block | Body | Region_body
 
 let rec tree_guards (tree : Core_ir.tree) =
   match tree with
@@ -44,7 +44,7 @@ let sub_blocks (c : Core_ir.computation) =
           @ [ (Body, body) ])
         rules
   | Decide { joins; tree } ->
-      List.map (fun guard -> (Guard, guard)) (tree_guards tree)
+      List.map (fun block -> (Tree_block, block)) (tree_guards tree)
       @ List.map
           (fun ({ join_parameters = _; join_body } : Core_ir.join) -> (Body, join_body))
           joins

@@ -11,15 +11,22 @@
     calls were given.  Each call inside the group that names a member names
     that member's copy.
 
-    A {i site} of a callee is a plain call of it outside every guard, in a
-    function some entry reaches, where the callee is a function of its own,
-    does not reach itself through the functions it names, and has no
-    function that takes a region in its group.  With [k] sites and a group
+    A {i site} of a callee is a plain call of it outside the guards of
+    matches, in a function some entry reaches, where the callee is a
+    function of its own, does not reach itself through the functions it
+    names, and has no function that takes a region in its group.  With [k] sites and a group
     of [s] nodes, the callee is chosen when
     [k * max (s - small) 0 <= spread], and then every site gets a copy.
     The functions are taken callee first, each once: when a callee is
     judged, the calls in its group already have their copies, so its size
     is what a copy of it makes.
+
+    Match compilation copies a guard onto each path that reaches its rule,
+    so before it no one knows how many calls a call in a guard will be.  In
+    the program it makes, every copy of a guard stands where it runs and a
+    call in it is a site.  So the pass runs on both: before, for the calls in
+    bodies, whose matches are then compiled once in each copy, and after, for
+    those in guards.
 
     A copy's constructs keep their places in the callee's source, and
     construction records the call the copy was entered by (Place), so a stop
@@ -50,8 +57,9 @@ type callee = {
 }
 
 (** What the pass did: the callees it judged, callee first, and the copies
-    it made, those inside copies included and each member of a group one. *)
-type report = { callees : callee list; copies : int }
+    it made, those inside copies included and each member of a group one;
+    and the plain calls in the guards of matches, which it left. *)
+type report = { callees : callee list; copies : int; in_guards : int }
 
 (** [reached p]: [p] with the functions alone that an entry or a constant
     closure reaches, in their order, validated: the program with every call

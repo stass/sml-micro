@@ -509,11 +509,11 @@ let rec map_tree_operands f tree =
   | Step { step; gives; next } -> Step { step; gives; next = map_tree_operands f next }
 
 (* [rebuild_sub_blocks ~guard f computation]: [computation] with each
-   block one level down replaced, its result included: a guard's block, or
-   any other block of a decision's tree, by [guard] of it, any other by
-   [f] of it.  Kept to this file: a pass outside it rewrites bindings only
-   (map_sub_blocks, map_bodies), and lowering, which writes results, holds
-   the authority (rewrite_sub_blocks). *)
+   block one level down replaced, its result included: the guard of a
+   match's rule by [guard] of it, any other by [f] of it.  Kept to this
+   file: a pass outside it rewrites bindings only (map_sub_blocks,
+   map_bodies), and lowering, which writes results, holds the authority
+   (rewrite_sub_blocks). *)
 let rebuild_sub_blocks ~guard:in_guard f computation =
   match computation with
   | Match { subjects; rules } ->
@@ -524,7 +524,7 @@ let rebuild_sub_blocks ~guard:in_guard f computation =
       in
       Match { subjects; rules = List.map rule rules }
   | Decide { joins; tree } ->
-      let tree = map_tree_guards in_guard tree in
+      let tree = map_tree_guards f tree in
       let join { join_parameters; join_body } = { join_parameters; join_body = f join_body } in
       Decide { joins = List.map join joins; tree }
   | Region_block { region; limit; body } -> Region_block { region; limit; body = f body }

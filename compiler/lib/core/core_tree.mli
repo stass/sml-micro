@@ -11,18 +11,20 @@
     binds, a scope, an order of its own) still matches the computations it
     treats itself and says why. *)
 
-(** How a nested block's result is used.  A guard gives one [bool] leaf,
-    which decides whether its rule, or the [pass] path of its tree, is
-    taken, and then the leaves it computed for that path; a tree's step
-    is a guard too, whose leaves its subtree reads, so neither is ever in
-    tail position.  A body gives the leaves of the computation that holds it.  A
+(** How a nested block's result is used.  A match's guard gives one [bool]
+    leaf, which decides whether its rule is taken, and then the leaves it
+    computed for that rule.  Match compilation puts a copy of it wherever
+    the tree tries its rule, so what it holds can come to stand in several
+    places; a block of a decision's tree, such a copy or a step, stands in
+    the one place it runs in.  The tree reads the leaves of either, so
+    neither is ever in tail position.  A body gives the leaves of the computation that holds it.  A
     region body gives them too, but only once the region it runs in is
     left, so nothing at its end is in tail position. *)
-type role = Guard | Body | Region_body
+type role = Guard | Tree_block | Body | Region_body
 
 (** The blocks [c] holds one level down, each with its role: for a match,
     the guard, if any, then the body of each rule in turn; for a decision,
-    the guards of its tree in tree order, then the body of each join; for
+    the blocks of its tree in tree order, then the body of each join; for
     a region block, its body.  A guard is its test; a step is its block.  Every other computation holds none. *)
 val sub_blocks : Core_ir.computation -> (role * Core_ir.block) list
 

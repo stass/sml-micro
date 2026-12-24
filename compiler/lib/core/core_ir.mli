@@ -1022,9 +1022,9 @@ val map_operands : (operand -> operand) -> computation -> computation
     in this order. *)
 val map_sub_blocks : (binding list -> binding list) -> computation -> computation
 
-(** [map_bodies f c] is [map_sub_blocks f c] with every guard, and every
-    other block a decision's tree holds, left as it is: what a pass
-    rewrites that must leave guards alone. *)
+(** [map_bodies f c] is [map_sub_blocks f c] with the guards of a match left
+    as they are: what a pass rewrites that must leave alone what match
+    compilation copies. *)
 val map_bodies : (binding list -> binding list) -> computation -> computation
 
 (** {2 What lowering alone rewrites} *)

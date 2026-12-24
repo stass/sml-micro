@@ -2203,7 +2203,9 @@ each test's comment names its seed).
   live functions (`live_only`; roots = entries + closures of constant objects, objects never
   dropped: numbers = places), `One_continuation.derive`, its `parent` -> groups,
   `Components.of_successors` (Tarjan, callee first), one walk: `finish` gives a function's
-  sites their copies (`Core_ir.map_bodies` skips guards), then `judge` sizes its group.
+  sites their copies (`Core_ir.map_bodies` skips a match's guards), then `judge` sizes its group.
+  Runs twice: before `Match_compile`, and on its output, where each copy of a guard is a
+  `Core_tree.Tree_block` and its calls are sites (`report.in_guards` = what the first run left).
   Size = `own_nodes` summed over `group`. Output cut again, `Core_check` +
   `Call_limits.over_limits` = []; a failure = Internal_error. Shapes: recomputed for the build
   w/ copies (a cut closure code has no function ID).

@@ -5349,7 +5349,8 @@ let stops_hold runner =
 (* The counting test of copies for calls: a callee of one operation called
    three times runs three calls with every call kept, and none with its
    copies.  Each call then costs nothing but its operation: the CALL, the
-   RET and the moves beside them are gone. *)
+   RET and the moves beside them are gone.  So for a call in a guard, which
+   the tree of its match tries on several paths. *)
 let copied_calls_hold runner =
   let text =
     "fun step (x : int, y : int) = x * y\n\
@@ -5367,6 +5368,25 @@ let copied_calls_hold runner =
     Printf.eprintf
       "differential: a small callee's calls ran %d CALLs kept and %d copied; expected 3 and none\n"
       kept copied;
+    exit 1);
+  let guarded =
+    "fun small (x : int) = x < 9\n\
+     fun pick (m : int, n : int) = case (m, n) of (1, 1) => 1 | (m, _) if small m => 2 | (_, 2) => 3 | _ => 4\n\
+     fun main () = let val r = ref 1 in pick (!r, 1) + 10 * pick (!r, 2) + 100 * pick (!r + 10, 2)\n\
+    \  + 1000 * pick (!r + 10, 5) end\n"
+  in
+  let calls calls =
+    let compiled, started, _, returned =
+      counted_run runner { Driver.chosen with calls } ~what:"calls in a guard" guarded
+    in
+    (started_of [ Opcode_call ] compiled started, returned)
+  in
+  let kept, answer = calls Keep_calls in
+  let copied, same = calls (Copy_calls Inlining.chosen_figures) in
+  if kept <> 7 || copied <> 0 || answer <> same || answer <> [ 4321 ] then (
+    Printf.eprintf
+      "differential: a guard's calls ran %d CALLs kept and %d copied, for %s; expected 7, none and 4321\n"
+      kept copied (words_text answer);
     exit 1)
 
 (* The counting test of first tests made at the calls: of the 15 calls of a

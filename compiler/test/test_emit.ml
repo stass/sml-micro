@@ -13,7 +13,13 @@
    running off its end. *)
 
 
-let no_choices : Listing.choices = { report = None; instances = None; refused = [] }
+let no_choices : Listing.choices =
+  {
+    report = None;
+    in_guards = { callees = []; copies = 0; in_guards = 0 };
+    instances = None;
+    refused = [];
+  }
 
 let parse_exn text =
   match Parse.program ~path:"test.sml" text with

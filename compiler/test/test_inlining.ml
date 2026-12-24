@@ -158,6 +158,37 @@ fun main () = pick 3 + pick 20 + pick 7
   check_callees t "the call in the guard is no site" [ ("small", (1, true)); ("pick", (3, false)) ];
   check_own t "the original stays for the guard" [ "main"; "pick"; "small" ]
 
+(* [t] with its matches compiled and the pass run again. *)
+let in_guards ?(figures = Inlining.chosen_figures) text =
+  let names, layout, input = raised text in
+  let copied = fst (Inlining.program (Copy_calls figures) names layout input) in
+  match Match_compile.program names Heuristic Shared ~limit:Match_compile.max_work copied with
+  | Error error -> Alcotest.fail (Match_compile.describe_error error)
+  | Ok decided -> (
+      match Core_check.check decided with
+      | Error failure -> Alcotest.fail failure.what
+      | Ok decided ->
+          let output, report = Inlining.program (Copy_calls figures) names layout decided in
+          { input = decided |> Core_check.program; output; report })
+
+(* A guard stands once on each path that tries its rule, and each such call
+   is a site: [small] is copied for all of them or for none. *)
+let guards_in_place () =
+  let once = "fun f (m : int) = case m of 0 => 1 | m if small m => 2 | _ => 3\n" in
+  let thrice =
+    "fun f (m : int) = case (m, m * 7) of (1, 1) => 1 | (m, _) if small m => 2 | (_, 2) => 3 | _ => 4\n"
+  in
+  let small = "fun small (x : int) = x < 9\n" and main = "fun main () = f 3\n" in
+  let t = in_guards (small ^ once ^ main) in
+  check_callees t "a guard on one path" [ ("small", (1, true)) ];
+  check_own t "it is built in the guard" [ "main" ];
+  let t = in_guards (small ^ thrice ^ main) in
+  check_callees t "a guard on three paths" [ ("small", (3, true)) ];
+  check_own t "each path has its copy" [ "main" ];
+  let t = in_guards ~figures:{ small = 0; spread = 0 } (small ^ thrice ^ main) in
+  check_callees t "past the figures" [ ("small", (3, false)) ];
+  check_own t "the paths share the function" [ "main"; "small" ]
+
 let regions () =
   let t =
     copied ~figures:everything
@@ -316,6 +347,21 @@ let refused_only_with_copies () =
   Alcotest.(check bool) "the off switch lists nothing" false
     (mentions "\ninlining\n" (accepted (Driver.listing off)))
 
+(* A guard's callee too large for the frame of the function that matches is
+   called there, as the program without copies calls it. *)
+let large_in_a_guard () =
+  let text =
+    Printf.sprintf
+      {|fun f (x : int) = let %s in x * (%s) > 0 end
+fun host (k : int) = let %s in (case k of 0 => 1 | m if f (m * 7) => 2 | _ => 3) + %s end
+fun main () = let val r = ref 1 in host (!r) end
+|}
+      (bound "b" "x" 120) (sum "b" 120) (bound "a" "k" 200) (sum "a" 200)
+  in
+  let on = accepted (compiled (Copy_calls everything) text) in
+  let off = accepted (compiled Keep_calls text) in
+  Alcotest.(check bool) "the image of the off switch" true (image on = image off)
+
 (* What the listing gives for each division: its place in the source, which
    a stop at it names. *)
 let divisions listing =
@@ -410,7 +456,7 @@ let tested_at_calls ?(switch = everywhere) ?basis text =
   let names, layout, input = raised ?basis text in
   Option.map
     (fun output ->
-      { input = Core_check.program input; output; report = { callees = []; copies = 0 } })
+      { input = Core_check.program input; output; report = { callees = []; copies = 0; in_guards = 0 } })
     (Inlining.with_first_tests switch names layout input)
 
 let split ?switch text =
@@ -525,7 +571,8 @@ let () =
           case "a copy holds its own copies" copies_inside_copies;
           case "the growth of a doubling chain is bounded" growth_is_bounded;
           case "a function that reaches itself is not copied" recursion_is_not_copied;
-          case "a call in a guard is no site" guards_are_left_alone;
+          case "a call in a match's guard is no site" guards_are_left_alone;
+          case "a call in a guard where the tree tries it is one" guards_in_place;
           case "regions" regions;
           case "functions that never run" functions_that_never_run;
           case "a copy is passed what its callee was" arguments_stay;
@@ -535,6 +582,7 @@ let () =
       ( "builds",
         [
           case "a frame too large only with copies" refused_only_with_copies;
+          case "a frame too large only with a guard's copies" large_in_a_guard;
           case "the place of a fault in a copy" places_in_copies;
           case "the regions of copies" regions_of_copies;
           case "refused either way" refused_either_way;

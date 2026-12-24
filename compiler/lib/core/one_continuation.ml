@@ -55,13 +55,14 @@ let node nodes callee =
 
 (* [calls_in graph nodes ~holder ~tail ~guarded block] adds the edges of
    the calls in [block], a block of the function at node [holder], in
-   tail position when [tail].  [guarded] when [block] lies in a guard,
-   of a match or, after match compilation, of a decision: match
-   compilation copies a guard onto each path that reaches its rule, so a
-   call there may be made from several places, and its callee is entered
-   from the root, as a function of its own, before match compilation and
-   after it.  So match compilation changes no verdict, and the verdict on
-   the limits of a call, taken before it, holds for every copy. *)
+   tail position when [tail].  [guarded] when [block] lies in a guard, of a
+   match or, after match compilation, of a decision: match compilation
+   copies a guard onto each path that reaches its rule, so a call there may
+   be made from several places, and its callee is entered from the root, as
+   a function of its own, before match compilation and after it.  So match
+   compilation changes no verdict, and the verdict on the limits of a call,
+   taken before it, holds for every copy.  A copy given to one call
+   (Inlining) is called from there alone, in a guard too. *)
 let rec calls_in graph nodes ~holder ~tail ~guarded (block : Core_ir.block) =
   let rec walk = function
     | [] -> ()
@@ -70,7 +71,7 @@ let rec calls_in graph nodes ~holder ~tail ~guarded (block : Core_ir.block) =
         (match binding.computation with
         | Call { callee; region = _; arguments = _; contract = _ }
         | Call_with_environment { callee; region = _; environment = _; arguments = _ } ->
-            if guarded then add_edge graph root (node nodes callee)
+            if guarded && not (Core_name.given_to_call callee) then add_edge graph root (node nodes callee)
             else if passes then add_edge graph holder (node nodes callee)
             else begin
               let site = graph.next in
@@ -88,7 +89,7 @@ let rec calls_in graph nodes ~holder ~tail ~guarded (block : Core_ir.block) =
         List.iter
           (fun ((role : Core_tree.role), nested) ->
             match role with
-            | Guard -> calls_in graph nodes ~holder ~tail:false ~guarded:true nested
+            | Guard | Tree_block -> calls_in graph nodes ~holder ~tail:false ~guarded:true nested
             | Body -> calls_in graph nodes ~holder ~tail:passes ~guarded nested
             | Region_body -> calls_in graph nodes ~holder ~tail:false ~guarded nested)
           (Core_tree.sub_blocks binding.computation);

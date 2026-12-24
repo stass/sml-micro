@@ -507,7 +507,7 @@ and nested st place ~tail (c : Core_ir.computation) =
     (fun ((role : Core_tree.role), sub) ->
       let place =
         match role with
-        | Guard -> { place with tail = false }
+        | Guard | Tree_block -> { place with tail = false }
         | Body -> { place with tail }
         | Region_body -> { place with block = inside; tail = true }
       in

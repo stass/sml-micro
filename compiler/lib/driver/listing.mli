@@ -11,11 +11,13 @@
 (** The choices that the program as written has no part in: what the pass that
     copies functions for calls did, where it ran; and the instances of the
     program with functions as code, as Mono.describe writes them, where one
-    was made.  [refused] is the diagnostics of the build these describe, where
-    it was refused and the one listed is of the program as written with every
-    call kept; else none. *)
+    was made.  [in_guards] is what it did once match compilation had put the
+    guards in place, in the build listed.  [refused] is the diagnostics of the
+    build these describe, where it was refused and the one listed is of the
+    program as written with every call kept; else none. *)
 type choices = {
   report : Inlining.report option;
+  in_guards : Inlining.report;
   instances : string option;
   refused : string list;
 }

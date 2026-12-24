@@ -214,6 +214,7 @@ let placement_part buffer functions entries =
 
 type choices = {
   report : Inlining.report option;
+  in_guards : Inlining.report;
   instances : string option;
   refused : string list;
 }
@@ -226,13 +227,24 @@ let callee_text ({ name; size; sites; copied } : Inlining.callee) =
     (count sites "site")
     (if copied then "copied" else "kept")
 
+let in_guards_part buffer ({ callees; copies; in_guards = _ } : Inlining.report) =
+  if copies > 0 then begin
+    Buffer.add_string buffer
+      (Printf.sprintf "functions made as copies once guards stood in place: %d\n" copies);
+    List.iter
+      (fun (callee : Inlining.callee) ->
+        if callee.copied then Buffer.add_string buffer (callee_text callee))
+      callees
+  end
+
 let inlining_part buffer (report : Inlining.report) =
   Buffer.add_string buffer "inlining\n";
   Buffer.add_string buffer (Printf.sprintf "functions made as copies: %d\n" report.copies);
   List.iter (fun callee -> Buffer.add_string buffer (callee_text callee)) report.callees
 
-let choices_part buffer { report; instances; refused } =
+let choices_part buffer { report; in_guards; instances; refused } =
   Option.iter (inlining_part buffer) report;
+  in_guards_part buffer in_guards;
   Option.iter
     (fun instances ->
       Buffer.add_string buffer "functions as code\n";
