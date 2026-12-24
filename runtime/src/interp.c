@@ -44,7 +44,9 @@
  *   it writes the hot state back, has switch_outside() take that one step, and
  *   reads the state again.
  * - goto_call(): each step ends by jumping through a table of label
- *   addresses indexed by the next opcode byte.
+ *   addresses indexed by the next opcode byte.  Where the loop runs from RAM
+ *   (SMLM_LOOP_IN_RAM), it holds the steps that the switch loop holds, and
+ *   takes any other as that one does.
  * - tail_call(): each step is a function that ends with a call marked
  *   musttail to the function of the next opcode, from a table indexed by
  *   its byte; the call is a jump, so the native stack holds one step's
@@ -162,9 +164,9 @@ static_assert(sizeof((const char[]){
 #undef ONE_ENTRY
 #undef ONE_NONE
 
-/* ---- The switch strategy ---------------------------------------------- */
+/* ---- The steps outside a loop ----------------------------------------- */
 
-#ifdef SMLM_BUILD_SWITCH
+#if defined(SMLM_BUILD_SWITCH) || defined(SMLM_BUILD_GOTO)
 
 /*
  * Where a function that selects by a switch leaves the step at the PC: in the
@@ -232,6 +234,12 @@ switch_outside(smlm_home_t *home)
 	return (next);
 }
 
+#endif /* SMLM_BUILD_SWITCH || SMLM_BUILD_GOTO */
+
+/* ---- The switch strategy ---------------------------------------------- */
+
+#ifdef SMLM_BUILD_SWITCH
+
 /*
  * The test for a step that goes on stands first and alone, so that clang
  * sends each case straight back to the selection: a loop condition that a
@@ -287,9 +295,33 @@ switch_call(smlm_home_t *home)
 /* Jumps to the label of the opcode byte at the PC. */
 #define	GOTO_NEXT	goto *steps[*h.at]
 
+/*
+ * Whether goto_call() and its table lie apart from the other code and
+ * constants, in sections that a port's memory script puts in RAM: for a core
+ * that fetches everything else through a small cache, where they would push
+ * out each other, the bytecode and the functions that they call.  The loop
+ * then holds only the steps that the opcodes' rows name for a loop, so the
+ * RAM it takes is about half.  A constant of the build either way, never a
+ * preprocessor branch around a step: the profile that a host counts fits both.
+ */
+#ifdef SMLM_LOOP_IN_RAM
+#define	GOTO_HOLDS(opcode)		in_loop(opcode)
+#else
+#define	GOTO_HOLDS(opcode)		true
+#endif
+#if defined(SMLM_LOOP_IN_RAM) && defined(__ELF__)
+#define	GOTO_CODE			[[gnu::section(".smlm_loop")]]
+#define	GOTO_TABLE			[[gnu::section(".smlm_loop_table")]]
+#else
+#define	GOTO_CODE
+#define	GOTO_TABLE
+#endif
+
 /* The block of opcode: its step, then where that sends control. */
 #define	GOTO_STEP(opcode, name)						\
 step_##name:								\
+	if (!GOTO_HOLDS(opcode))					\
+		goto outside;						\
 	next = take_step(SMLM_ONE_FUNCTION, opcode, meaning_##name,	\
 	    home, &h);							\
 	if (next == SMLM_STEP_GO_ON)					\
@@ -301,10 +333,10 @@ step_##name:								\
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wgnu-label-as-value"
 
-static smlm_step_next_t
+GOTO_CODE static smlm_step_next_t
 goto_call(smlm_home_t *home)
 {
-	static const void *const steps[] = {
+	GOTO_TABLE static const void *const steps[] = {
 		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_LABEL, GOTO_NONE)
 	};
 	smlm_hot_t h = hot_of(home);
@@ -319,6 +351,14 @@ at_draw:
 
 	SMLM_ISA_OPCODE_LIST(GOTO_STEP)
 
+outside:
+	write_back(home, &h, SMLM_STEP_OUTSIDE);
+	next = switch_outside(home);
+	if (next != SMLM_STEP_GO_ON)
+		return (next);
+	read_back(home, &h);
+	GOTO_NEXT;
+
 no_opcode:
 	/* Not reached but by a broken loan (see the top of the file). */
 	__builtin_trap();
@@ -329,6 +369,9 @@ out:
 
 #pragma clang diagnostic pop
 
+#undef GOTO_HOLDS
+#undef GOTO_CODE
+#undef GOTO_TABLE
 #undef GOTO_LABEL
 #undef GOTO_NONE
 #undef GOTO_NEXT

@@ -27,6 +27,10 @@ set(SMLM_FLOAT_HELPERS ${CMAKE_CURRENT_SOURCE_DIR}/float_helpers.txt)
 set(SMLM_SANITIZE OFF)
 include(${PROJECT_SOURCE_DIR}/test/link_check.cmake)
 set(SMLM_STRAIGHT_DISPATCH 1)
+if(SMLM_LOOP_IN_RAM)
+	set(SMLM_STEP_SIZES_goto LI=12 MOV=13 ADD=15 SUB=15 AND=15 SHR=14 ADDOI=16
+	    JNZ=15 JMP=10 JEQ=19 JLT=19 JEQI=18 JLTI=18 LDF=37)
+endif()
 include(${PROJECT_SOURCE_DIR}/ports/arm-m/step_code.cmake)
 
 # The qualification of those helpers, by the firmware the M-profile ports
@@ -61,7 +65,8 @@ smlm_need_kinds("the board's table and its tests")
 # seeded fault: the plain one; the frame check without its range test; the
 # fault handler reading the frame from its own stack; the run frame
 # acting on a runner's line whose checksum is wrong; the reset path
-# leaving the receive running; and the core at 64 MHz.  Each links the
+# leaving the receive running; the core at 64 MHz; and RAM's access left
+# as the core's default map has it.  Each links the
 # runtime of the build's dispatch strategy; one more plain library for each
 # other strategy, named after it, links that strategy's, for the
 # measurement firmware.  SMLM_RUNTIME names the archive each links.
@@ -77,7 +82,7 @@ set(smlm_other_strategies ${SMLM_DISPATCH_STRATEGIES})
 list(REMOVE_ITEM smlm_other_strategies ${SMLM_DISPATCH})
 foreach(variant IN ITEMS plain seed_frame_range seed_frame_own_stack
     seed_line_unchecked seed_high_first seed_cut_time seed_keep_receive
-    seed_half_speed ${smlm_other_strategies})
+    seed_half_speed seed_ram_unprotected ${smlm_other_strategies})
 	set(core_mhz 128)
 	if(variant STREQUAL seed_half_speed)
 		set(core_mhz 64)
@@ -120,6 +125,8 @@ target_compile_definitions(smlm_nrf54l15_seed_cut_time PRIVATE
     SMLM_NRF54L15_SEED_CUT_TIME)
 target_compile_definitions(smlm_nrf54l15_seed_keep_receive PRIVATE
     SMLM_NRF54L15_SEED_KEEP_RECEIVE)
+target_compile_definitions(smlm_nrf54l15_seed_ram_unprotected PRIVATE
+    SMLM_NRF54L15_SEED_RAM_UNPROTECTED)
 
 # The whole-program stack bound of every firmware: the main stack holds the
 # reset path and the handlers that preempt it, and the HardFault handler's
@@ -127,6 +134,8 @@ target_compile_definitions(smlm_nrf54l15_seed_keep_receive PRIVATE
 # path.
 include(${PROJECT_SOURCE_DIR}/ports/arm-m/stack_bound.cmake)
 set(smlm_nrf54l15_stack_bound MCPU cortex-m33 VECTORS smlm_nrf54l15_vectors
+    CODE .text,.loop
+    BOUNDARIES smlm_nrf54l15_loop_start
     STACK smlm_nrf54l15_stack_limit,smlm_nrf54l15_stack_top
     SWITCH smlm_hard_fault,smlm_nrf54l15_fault_stack_limit,smlm_nrf54l15_fault_stack_top)
 
@@ -173,7 +182,8 @@ endforeach()
 # read without the range test, which gives a return address where the frame is
 # to be missing; a handler that reads its own stack for the frame, so the
 # record names no address of the undefined instruction; and an overrun with
-# no limit set, which writes over the guard below the stack.
+# no limit set, which writes over the guard below the stack; and RAM's access
+# not set, where a store into code and a call of data both pass.
 function(smlm_nrf54l15_fault name case port)
 	smlm_nrf54l15_firmware(nrf54l15_${name} test_boot.c fault ${port}
 	    ${smlm_nrf54l15_memory} SMLM_FAULT_CASE_${case} ${ARGN}
@@ -187,6 +197,10 @@ endfunction()
 smlm_nrf54l15_fault(fault undefined plain)
 smlm_nrf54l15_fault(fault_outside outside plain)
 smlm_nrf54l15_fault(stack_limit stack_limit plain)
+foreach(case IN ITEMS loop_store data_run)
+	smlm_nrf54l15_fault(${case} ${case} plain)
+	smlm_nrf54l15_fault(seed_${case} ${case} seed_ram_unprotected)
+endforeach()
 smlm_nrf54l15_fault(seed_frame_range outside seed_frame_range)
 smlm_nrf54l15_fault(seed_frame_own_stack undefined seed_frame_own_stack)
 smlm_nrf54l15_fault(seed_no_stack_limit stack_limit plain
@@ -399,8 +413,11 @@ target_compile_options(smlm_nrf54l15_seed_unrecorded PRIVATE
     ${SMLM_FREESTANDING} -fno-stack-size-section)
 set_target_properties(smlm_nrf54l15_seed_unrecorded PROPERTIES
     EXCLUDE_FROM_ALL ON)
-foreach(rule IN ITEMS recursion missing_stack_record undeclared_indirect
-    undeclared_target stack_below_bound)
+foreach(row IN ITEMS recursion missing_stack_record undeclared_indirect
+    undeclared_target stack_below_bound thunk|recursion
+    code_in_data|unnamed_code data_in_code)
+	string(REGEX REPLACE "^.*\\|" "" refused ${row})
+	string(REGEX REPLACE "\\|.*$" "" rule ${row})
 	set(seed nrf54l15_seed_stack_${rule})
 	smlm_nrf54l15_firmware(${seed} seed_stack.c pass plain
 	    ${smlm_nrf54l15_memory} SMLM_NRF54L15_SEED_STACK_${rule})
@@ -410,7 +427,7 @@ foreach(rule IN ITEMS recursion missing_stack_record undeclared_indirect
 	add_test(NAME ${seed} COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
 	    --target ${seed}_stack)
 	set_tests_properties(${seed} PROPERTIES
-	    PASS_REGULAR_EXPRESSION "stack bound: ${rule}: ")
+	    PASS_REGULAR_EXPRESSION "stack bound: ${refused}: ")
 endforeach()
 
 # The stack bound's seeds of dispatch (seed_steps.c): the unplanted firmware

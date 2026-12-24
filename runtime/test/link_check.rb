@@ -62,11 +62,13 @@ module LinkCheck
   Finding = Data.define(:rule, :symbol, :section)
 
   # Sections that are not written after loading, by object format. ELF:
-  # .text, .rodata, and .data.rel.ro for tables of addresses in
-  # position-independent code. Mach-O: the __TEXT segment and the __const
+  # .text, .rodata, .data.rel.ro for tables of addresses in
+  # position-independent code, and the interpreter's loop and its table, which
+  # a port runs from RAM. Mach-O: the __TEXT segment and the __const
   # sections of __DATA.
   READ_ONLY = {
-    elf: [/\A\.text(\.|\z)/, /\A\.rodata(\.|\z)/, /\A\.data\.rel\.ro(\.|\z)/],
+    elf: [/\A\.text(\.|\z)/, /\A\.rodata(\.|\z)/, /\A\.data\.rel\.ro(\.|\z)/,
+          /\A\.smlm_loop(?:_table)?\z/],
     mach_o: [/\A__TEXT,/, /\A__DATA(_CONST)?,__const\z/]
   }.freeze
 

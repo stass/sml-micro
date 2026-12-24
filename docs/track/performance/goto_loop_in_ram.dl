@@ -1,0 +1,10 @@
+item(id: :goto_loop_in_ram, title: "The nRF54L15's goto loop runs from RAM", severity: :medium) {
+  body(text: """
+    With SMLM_LOOP_IN_RAM the goto loop holds the steps of loop_step alone and runs with its table
+    from RAM, which the memory protection unit keeps: 9.80% fewer cycles on the mean of 31 tuning
+    programs over five placements (best -15.8%, worst -2.8%), a program's mean spread between
+    placements 0.7% for 7.3%, 9.8 KB of RAM (records:measurements/2026-12-24-goto-loop-in-ram-landed.md@1d0ec5a). The prototype on an earlier base gave
+    10.39% (records:measurements/2026-12-24-goto-loop-in-ram.md@e4cf934).
+    """).
+  closed(as: :done, note: "On by default on the nRF54L15; the stack bound names its sections of code and follows the linker's jumps").
+}

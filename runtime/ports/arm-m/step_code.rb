@@ -36,11 +36,18 @@
 #             fault and a cold leg do neither or take longer.  A smaller count
 #             fails too: the port states the new one, or the step could grow
 #             back unseen.
+#   own end   under the goto strategy, where the port asks for it with
+#             SMLM_OWN_ENDS, the way of each step whose size it states, a
+#             branch's when it is taken, runs to a jump to the next step that no
+#             other step's way ends in, with no jump always taken on it: the shorter code of a loop that holds the common
+#             steps alone, which clang gives up when it joins the ends of steps.
+#             One more jump is within what a size allows, so the size does not
+#             show it.
 #
 # CTest runs this file with OBJDUMP, SMLM_RUNTIME, the archive, SMLM_STRATEGY,
 # its dispatch strategy, SMLM_ISA_HEADER, the generated opcodes,
 # SMLM_STRAIGHT_DISPATCH, 1 or 0, and SMLM_STEP_SIZES, the steps whose size the
-# port states, as "MOV=11 JNZ=14", or nothing.
+# port states, as "MOV=11 JNZ=14", or nothing, and SMLM_OWN_ENDS, 1 or 0.
 require "minitest/autorun"
 require "open3"
 
@@ -86,20 +93,28 @@ module StepCode
     body.lines(chomp: true).filter_map { _1.match(LINE)&.captures }.map { |at, name, operands| Instruction.new(at.hex, name, operands) }
   end
 
-  # How many instructions the shortest way from the one at entry takes to the
-  # jump to the next step, that jump included, through an instruction that
-  # purpose matches, or nil when each such way calls a function, returns or
-  # leaves the code.
-  def self.size(code, entry, purpose)
+  # The shortest way from the instruction at entry to the jump to the next step,
+  # that jump included, through an instruction that purpose matches, or nil when
+  # each such way calls a function, returns or leaves the code.
+  def self.way(code, entry, purpose)
     index = code.each_with_index.to_h { |instruction, i| [instruction.at, i] }
-    ways = [[index.fetch(entry), false]]
-    seen = ways.to_set
-    (1..).each do |count|
-      return if ways.empty?
-      ways = ways.map { |i, served| [i, served || written(code[i]).match?(purpose)] }
-      return count if ways.any? { |i, served| served && written(code[i]).match?(TO_NEXT) }
-      ways = ways.flat_map { |i, served| after(code, index, i).map { [_1, served] } }.select { seen.add?(_1) }
+    ways = [[[index.fetch(entry)], false]]
+    seen = Set[[index.fetch(entry), false]]
+    until ways.empty?
+      ways = ways.map { |way, served| [way, served || written(code[way.last]).match?(purpose)] }
+      done = ways.find { |way, served| served && written(code[way.last]).match?(TO_NEXT) }
+      return done.first.map { code[_1] } if done
+      ways = ways.flat_map { |way, served| after(code, index, way.last).map { [way + [_1], served] } }
+                 .select { |way, served| seen.add?([way.last, served]) }
     end
+  end
+
+  # The names among ways, by step, that end where another ends or jump on their
+  # way.
+  def self.joined(ways, names = ways.keys)
+    ends = ways.transform_values { _1.last.at }
+    shared = ends.values.tally
+    names.select { |name| shared[ends[name]] > 1 || ways[name].any? { |i| written(i).start_with?("b ") } }
   end
 
   # Whether control always leaves the run of code at instruction: a computed
@@ -222,10 +237,11 @@ class TestStepCode < Minitest::Test
   STRATEGY = ENV.fetch("SMLM_STRATEGY")
   # The strategy's functions: the loop and the steps outside it, or a function
   # for each step.
-  NAMES = { "switch" => /\Aswitch_(?:call|outside)\z/, "goto" => /\Agoto_call\z/, "tail" => /\Atail_step_/ }.freeze
+  NAMES = { "switch" => /\Aswitch_(?:call|outside)\z/, "goto" => /\A(?:goto_call|switch_outside)\z/, "tail" => /\Atail_step_/ }.freeze
 
   # The machine instructions of a step that the port states.
   SIZES = ENV.fetch("SMLM_STEP_SIZES").split.to_h { |size| size.split("=").then { |name, count| [name, Integer(count)] } }
+  OWN_ENDS = ENV.fetch("SMLM_OWN_ENDS") == "1"
   # How far a count may be from the one stated.
   ALLOWANCE = 1
 
@@ -254,10 +270,16 @@ class TestStepCode < Minitest::Test
   def test_a_common_step_has_the_size_that_the_port_states
     skip "the port states none" if SIZES.empty?
     wrong = SIZES.filter_map do |name, stated|
-      size = StepCode.size(*step(name), name.start_with?("J") ? StepCode::READS_DELTA : StepCode::WRITES_SLOT)
+      size = way(name)&.size
       "#{name} takes #{size || 'no way that calls nothing and does its work'}, stated #{stated}" unless size && (size - stated).abs <= ALLOWANCE
     end
     assert_empty wrong, "machine instructions of a step under the #{STRATEGY} strategy"
+  end
+
+  def test_a_common_step_ends_in_a_jump_of_its_own
+    skip "the port does not ask for it" unless STRATEGY == "goto" && OWN_ENDS
+    assert_empty StepCode.joined(numbers.keys.to_h { [_1, way(_1)] }.compact, SIZES.keys),
+      "steps of the goto loop that share their end or jump to it: see SMLM_LOOP_IN_RAM and which steps the loop holds"
   end
 
   def test_every_step_pays_in_two_instructions
@@ -361,11 +383,24 @@ class TestStepCode < Minitest::Test
     assert_nil size_of("#{write}b\t0x0 <f>\nbx\tr3")
   end
 
+  def test_a_shared_end_is_found
+    own = "str.w\tr1, [r0, r4, lsl #2]\nbx\tr3\n"
+    ways = ->(body, *entries) { entries.to_h { |at| [at, StepCode.way(sample(body, apart: 1), at, StepCode::WRITES_SLOT)] } }
+    assert_empty StepCode.joined(ways[own + own, 0, 2])
+    assert_equal [0, 2], StepCode.joined(ways["str.w\tr1, [r0, r4, lsl #2]\nbvc\t0x3 <f>\n#{own}", 0, 2])
+    assert_equal [0], StepCode.joined(ways["str.w\tr1, [r0, r4, lsl #2]\nbvc\t0x3 <f>\n#{own}", 0, 2], [0])
+    assert_equal [0], StepCode.joined(ways["str.w\tr1, [r0, r4, lsl #2]\nb.w\t0x3 <f>\nudf\t#0\nbx\tr3", 0])
+  end
+
   private
+
+  # The shortest way through the step of a name that does its work.
+  def way(name) = StepCode.way(*step(name), name.start_with?("J") ? StepCode::READS_DELTA : StepCode::WRITES_SLOT)
+
 
   # The instructions of a body, each apart addresses after the one before.
   def sample(body, apart: 2) = StepCode.instructions(body.lines.each_with_index.map { |line, i| " #{(apart * i).to_s(16)}: \t#{line}" }.join)
-  def size_of(body) = StepCode.size(sample(body, apart: 1), 0, StepCode::WRITES_SLOT)
+  def size_of(body) = StepCode.way(sample(body, apart: 1), 0, StepCode::WRITES_SLOT)&.size
   def calls_for_row?(code) = code.any? { _1.name.start_with?("bl") && _1.operands.match?(ROW) }
   def payments_in(body) = StepCode.payments(sample(body))
 end

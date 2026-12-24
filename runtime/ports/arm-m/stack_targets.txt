@@ -86,3 +86,6 @@ enter_bootsel: boot_rom
 
 # The seed of a step that a declared pointer calls too.
 seed_place: step_declared
+
+# The test of what RAM may run.
+smlm_fault_run: smlm_fault_in_loop

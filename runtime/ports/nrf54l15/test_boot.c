@@ -69,6 +69,7 @@ enum { SMLM_NRF54L15_WATCHDOG_TICKS = 5 * 32768 };
 
 #if defined(SMLM_NRF54L15_CASE_dma)
 extern uint8_t smlm_nrf54l15_ram_end[];
+extern uint8_t smlm_nrf54l15_ram_start[];
 
 enum {
 	SMLM_NRF54L15_DMA_BYTES = 16,
@@ -131,6 +132,12 @@ dma_case(void)
 	if (!dma_refuses((uintptr_t)smlm_nrf54l15_ram_end -
 	    SMLM_NRF54L15_DMA_BYTES / 2)) {
 		(void)smlm_nrf54l15_write_out("dma past ram armed");
+		smlm_nrf54l15_run_end(SMLM_RUN_RESULT_FAILED, 3);
+	}
+	/* Below the RAM for transfers lies the interpreter's loop, if any. */
+	if (!dma_refuses((uintptr_t)smlm_nrf54l15_ram_start -
+	    SMLM_NRF54L15_DMA_BYTES / 2)) {
+		(void)smlm_nrf54l15_write_out("dma below ram armed");
 		smlm_nrf54l15_run_end(SMLM_RUN_RESULT_FAILED, 3);
 	}
 	(void)smlm_nrf54l15_write_out("dma refused");

@@ -848,11 +848,14 @@ target_link_libraries(test_soft_sqrt PRIVATE m)
 # The runtime as a core with no FPU builds it (SMLM_NO_FPU), its square
 # roots its own: the process vectors, the float vectors among them, run
 # against it on this host under every strategy, as test_process runs them
-# against the archive with the host's square root.  test_soft_sqrt compares
+# against the archive with the host's square root.  Its computed-goto loop
+# holds the common steps alone (SMLM_LOOP_IN_RAM), as a core that runs the
+# loop from RAM builds it: the host shows that the steps outside it answer
+# alike, and nothing of where the code lies.  test_soft_sqrt compares
 # the runtime's own square root with this host's correctly rounded one.
 if(NOT SMLM_NO_FPU)
 	smlm_runtime_archive(smlmicro_no_fpu ${SMLM_DISPATCH_DEFINITION}
-	    SMLM_EVERY_DISPATCH SMLM_NO_FPU)
+	    SMLM_EVERY_DISPATCH SMLM_NO_FPU SMLM_LOOP_IN_RAM)
 	add_executable(test_process_no_fpu test_process.c support.c
 	    strategies.c)
 	target_include_directories(test_process_no_fpu PRIVATE
@@ -1163,7 +1166,7 @@ if(NOT SMLM_SANITIZE)
 		string(TOUPPER "${strategy}" upper)
 		set(archive smlmicro_profiling_${strategy})
 		smlm_runtime_archive(${archive} SMLM_DISPATCH_IS_${upper}
-		    SMLM_NO_FPU)
+		    SMLM_NO_FPU SMLM_LOOP_IN_RAM)
 		target_compile_options(${archive} PRIVATE
 		    -fprofile-instr-generate)
 		add_executable(profile_images_${strategy} engine_runner.c
@@ -2053,6 +2056,7 @@ endif()
 # origin may lie past the frame.
 set(message_variants "switch|SMLM_DISPATCH_IS_SWITCH"
     "goto|SMLM_DISPATCH_IS_GOTO"
+    "goto_in_ram|SMLM_DISPATCH_IS_GOTO|SMLM_LOOP_IN_RAM"
     "tail|SMLM_DISPATCH_IS_TAIL"
     "collects|SMLM_STRESS_COLLECT")
 set(message_seeds "LOADER_SEED_SERVICE_BY_CLASS|test_addresses"

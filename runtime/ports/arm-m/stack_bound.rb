@@ -37,7 +37,22 @@
 #                        release;
 #   undecoded_code       an instruction the disassembler could not decode;
 #   branch_into_function a branch to the middle of another function;
+#   unnamed_code         a section that holds instructions, or a function,
+#                        that is none of the sections the port names as code;
+#   unread_code          a section named as code that the image does not mark
+#                        as instructions, so the disassembly skips it;
+#   writable_code        a section named as code that is writable, so data;
+#   data_in_code         an object in a section named as code, whose bytes
+#                        would be read as instructions;
 #   stack_below_bound    a stack configured smaller than its bound.
+#
+# The port says which sections of its link hold code (--code), in RRAM, flash
+# or RAM alike, and the image must agree: the disassembly reads those sections
+# and no other, so what they hold is code and what lies elsewhere is not.
+#
+# Where a branch does not reach, the linker sends it through a jump of its own
+# (a thunk), whose target is read from its code: one more function of the
+# graph, so the call behind it is counted like any other.
 #
 # An address is taken only where the linker resolved a relocation that
 # materializes it, so a constant that happens to equal a function's address
@@ -76,7 +91,7 @@
 # checked, and every input is bounded in size.
 #
 # Usage: stack_bound.rb --objdump PATH --mcpu CPU --nm PATH --vectors SYM
-#   --stack LIMIT,TOP [--switch HANDLER,LIMIT,TOP] [--targets FILE]...
+#   --code SECTION,... [--boundaries SYMBOL,...] --stack LIMIT,TOP [--switch HANDLER,LIMIT,TOP] [--targets FILE]...
 #   [--archive FILE]... [--report FILE] ELF [IR...]
 
 require "open3"
@@ -112,10 +127,13 @@ module StackBound
   REGISTER_CALL = /\Ablx#{CONDITION}\z/
   REGISTER_JUMP = /\Abx#{CONDITION}\z/
   TARGET = /0x(\h+)/
-  # The linker's thunk for a branch out of range: it pushes two registers,
-  # writes its last word, a function's address, over one, and pops it into the
-  # program counter.
-  THUNK = /\A__Thumbv6MABSLongThunk_/
+  # The linker's thunk for a branch out of range.  Armv6-M's pushes two
+  # registers, writes its last word, a function's address, over one, and pops
+  # it into the program counter.  Armv7-M's and Armv8-M's puts the address
+  # into a register by movw and movt and jumps there, or is one branch where
+  # that reaches.
+  THUNK = /\A__(?:Thumb|ARM)\w*Thunk_/
+  WORD_THUNK = /\A__Thumbv6MABSLongThunk_/
 
   # The instructions of llvm-objdump's text: address, mnemonic, operands.
   def self.instructions(text)
@@ -157,7 +175,10 @@ module StackBound
 
   # What the relocations of an address kind name.  A relocation of a kind
   # that is neither an address nor a branch is refused.
-  def self.address_taken(elf, by_start, locate)
+  # So is one that names a place in the code by a symbol of anything else, but
+  # for the boundaries, symbols of the port that lie where code starts: where it
+  # is copied to, or the end of what lies below.
+  def self.address_taken(elf, by_start, locate, boundaries)
     taken = Taken.new(functions: Hash.new { |h, k| h[k] = [] },
                       labels: Set.new)
     elf.relocations.each do |relocation|
@@ -173,6 +194,9 @@ module StackBound
         taken.functions[start] << relocation.place
       elsif elf.code?(relocation.symbol)
         taken.labels << label_owner(elf, relocation, locate)
+      elsif elf.in_code?(relocation.symbol.value) && !boundaries.include?(relocation.symbol.name)
+        raise Error, "relocation at #{place(relocation)} names a place in the code by #{relocation.symbol.name}, " \
+                     "which the port names as no boundary"
       end
     end
     taken
@@ -947,7 +971,10 @@ module StackBound
   end
 
   def self.check(options, elf_path, ir_paths)
-    elf = Elf.new(read(elf_path))
+    elf = Elf.new(read(elf_path), code: options.fetch(:code))
+    findings = elf.misplaced_code.map { |rule, detail| Finding.new(rule:, detail:) }
+    return [findings, nil] unless findings.empty?
+
     functions = elf.functions
     by_start = functions.to_h { |f| [f.start, f] }
     locate = locator(functions)
@@ -956,18 +983,17 @@ module StackBound
     all = instructions(text)
     by_function = instructions_by_function(all, functions)
     frames = elf.frames
-    findings = []
     library, ours = functions.reject { |f| frames.key?(f.start) }.partition { |f| archived.include?(f.name) || f.name.match?(THUNK) }
     findings.concat(ours.map { |f| Finding.new(rule: :missing_stack_record, detail: "#{f.name} has no frame size in .stack_sizes") })
     ours.each { |f| frames[f.start] = 0 }
     derived = library.to_set(&:start)
     armv6m = armv6m?(options.fetch(:mcpu))
     flows = functions.to_h { |f| [f.start, flow(f, by_function.fetch(f.start, []), locate, derive: derived.include?(f.start), armv6m:)] }
-    flows = regions(thunked(elf, flows, functions), derived, frames)
+    flows = regions(thunked(elf, flows, functions, by_function), derived, frames)
     ir = merged(ir_paths) { |text| ir_functions(text) }
     declared = merged(options[:targets]) { |text| targets(text) }
     indirect = IndirectCalls.new(elf:, functions:, flows:, ir:, declared:)
-    taken = address_taken(elf, by_start, locate)
+    taken = address_taken(elf, by_start, locate, options[:boundaries])
     program = Program.new(functions:, frames:, flows:, indirect:, labels: taken.labels)
     findings += undeclared_targets(elf, functions, taken.functions, indirect,
                                    declared, options.fetch(:vectors))
@@ -991,17 +1017,31 @@ module StackBound
     [findings, report]
   end
 
-  # The flows with each thunk's jump to the function whose address it pops: a
-  # jump, since it has let go of its frame.
-  def self.thunked(elf, flows, functions)
+  # The flows with each thunk's jump to its function: a jump, since it has let
+  # go of its frame.
+  def self.thunked(elf, flows, functions, by_function)
     starts = functions.to_set(&:start)
     flows.merge(functions.select { |f| f.name.match?(THUNK) }.to_h do |thunk|
-      to = elf.word_at(thunk.finish - 4) & ~1
+      flow = flows.fetch(thunk.start)
+      code = by_function.fetch(thunk.start, [])
+      next [thunk.start, flow] if code.size == 1 && code.first.mnemonic == "b.w"
+
+      to = (thunk.name.match?(WORD_THUNK) ? elf.word_at(thunk.finish - 4) : built_target(thunk, code)) & ~1
       raise Error, "#{thunk.name} goes to 0x#{to.to_s(16)}, which is no function's start" unless starts.include?(to)
 
-      flow = flows.fetch(thunk.start)
-      [thunk.start, flow.with(jumps: flow.jumps + [to])]
+      [thunk.start, flow.with(jumps: flow.jumps + [to], register: [])]
     end)
+  end
+
+  # The address that a thunk's movw and movt put into the register it jumps to.
+  def self.built_target(thunk, code)
+    names = code.map(&:mnemonic)
+    halves = code.first(2).map { |insn| insn.operands.match(/\A(\w+), #0x(\h{1,4})\z/)&.captures }
+    registers = [*halves.map { |half| half&.first }, code.last&.operands]
+    raise Error, "#{thunk.name} is no jump that the stack bound reads" unless names == %w[movw movt bx] && registers.uniq.size == 1
+
+    low, high = halves.map { |_, half| half.to_i(16) }
+    (high << 16) | low
   end
 
   def self.report(stacks, by_start)
@@ -1078,12 +1118,14 @@ module StackBound
   end
 
   def self.main(argv)
-    options = { targets: [], archives: [] }
+    options = { targets: [], archives: [], boundaries: [] }
     pair = ->(text, count) { text.split(",").tap { |p| raise OptionParser::InvalidArgument, text unless p.size == count } }
     parser = OptionParser.new do |o|
       o.on("--objdump PATH") { |v| options[:objdump] = v }
       o.on("--nm PATH") { |v| options[:nm] = v }
       o.on("--mcpu CPU") { |v| options[:mcpu] = v }
+      o.on("--code SECTIONS", Array) { |v| options[:code] = v }
+      o.on("--boundaries SYMBOLS", Array) { |v| options[:boundaries] = v }
       o.on("--vectors SYMBOL") { |v| options[:vectors] = v }
       o.on("--stack LIMIT,TOP") { |v| options[:stack] = pair.call(v, 2) }
       o.on("--switch HANDLER,LIMIT,TOP") { |v| options[:switch] = pair.call(v, 3) }

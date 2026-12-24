@@ -39,15 +39,19 @@ function(smlm_stack_ir target)
 	smlm_follow_profiles(${target}_stack_ir)
 endfunction()
 
-# smlm_stack_bound(<firmware> MCPU <cpu> VECTORS <symbol>
+# smlm_stack_bound(<firmware> MCPU <cpu> VECTORS <symbol> CODE <section>,...
+#     [BOUNDARIES <symbol>,...]
 #     STACK <limit>,<top> [SWITCH <handler>,<limit>,<top>]
 #     [IR <target>...] [SEED])
+# CODE names the sections of the port's memory script that hold code,
+# and BOUNDARIES the symbols that lie where code starts and are no code: where
+# it is copied to, or the end of what lies below.
 # The stacks are named by their limit and top symbols; SWITCH names the
 # handler that moves to a stack of its own; IR names the targets whose IR is
 # evidence, smlmicro unless given.  A SEED's check is built only
 # by its test.
 function(smlm_stack_bound firmware)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "SEED" "MCPU;VECTORS;STACK;SWITCH"
+	cmake_parse_arguments(PARSE_ARGV 1 arg "SEED" "MCPU;VECTORS;CODE;BOUNDARIES;STACK;SWITCH"
 	    "IR")
 	if(NOT arg_IR)
 		set(arg_IR smlmicro)
@@ -66,10 +70,15 @@ function(smlm_stack_bound firmware)
 	if(arg_SWITCH)
 		set(switch --switch ${arg_SWITCH})
 	endif()
+	set(boundaries)
+	if(arg_BOUNDARIES)
+		set(boundaries --boundaries ${arg_BOUNDARIES})
+	endif()
 	add_custom_command(OUTPUT ${report}
 	    COMMAND ${SMLM_RUBY} ${smlm_stack_bound_dir}/stack_bound.rb
 	        --objdump ${SMLM_OBJDUMP} --nm ${SMLM_NM} --mcpu ${arg_MCPU}
-	        --vectors ${arg_VECTORS} --stack ${arg_STACK} ${switch}
+	        --vectors ${arg_VECTORS} --code ${arg_CODE} ${boundaries}
+	        --stack ${arg_STACK} ${switch}
 	        --targets ${smlm_stack_bound_dir}/stack_targets.txt
 	        --archive ${SMLM_ARM_RUNTIMES}/lib/libc.a
 	        --archive ${SMLM_ARM_RUNTIMES}/lib/libclang_rt.builtins.a

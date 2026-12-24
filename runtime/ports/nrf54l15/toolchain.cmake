@@ -37,3 +37,5 @@ set(CMAKE_ASM_FLAGS_INIT "${CMAKE_C_FLAGS_INIT}")
 # A device has no program loader for CMake's probes to link against.
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 set(SMLM_NO_FPU_DP ON CACHE BOOL "")
+# RAM is fetched without the cache, so the interpreter's loop runs there.
+set(SMLM_LOOP_IN_RAM ON CACHE BOOL "")

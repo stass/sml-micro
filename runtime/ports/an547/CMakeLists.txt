@@ -28,15 +28,22 @@ endforeach()
 # port may hold static state (an interrupt handler has no argument to carry
 # a pointer), so the runtime's link rules do not apply to it.
 include(${PROJECT_SOURCE_DIR}/ports/scripted/schedules.cmake)
-add_library(smlm_an547 STATIC startup.c uart.c clock.c idle.c scripted_port.c
-    ${smlm_scripted}/scripted.c)
-target_compile_options(smlm_an547 PRIVATE ${SMLM_FREESTANDING})
-# The scripted mode (ports/scripted, shared with the other bare-metal ports)
-# reads schedules with the runtime's readers.
-target_include_directories(smlm_an547 PRIVATE ${PROJECT_SOURCE_DIR}/src
-    PUBLIC ${smlm_scripted})
-target_link_libraries(smlm_an547 PUBLIC smlmicro smlm_trace_readers
-    PRIVATE smlm_tables)
+# One port library over the build's runtime, and one over a runtime whose
+# computed-goto loop lies in sections of its own, which an547.ld puts in data
+# memory.  The scripted mode (ports/scripted, shared with the other bare-metal
+# ports) reads schedules with the runtime's readers.
+smlm_runtime_archive(smlmicro_loop_in_ram SMLM_DISPATCH_IS_GOTO
+    SMLM_LOOP_IN_RAM)
+foreach(runtime IN ITEMS smlmicro smlmicro_loop_in_ram)
+	string(REPLACE smlmicro smlm_an547 port ${runtime})
+	add_library(${port} STATIC startup.c uart.c clock.c idle.c
+	    scripted_port.c ${smlm_scripted}/scripted.c)
+	target_compile_options(${port} PRIVATE ${SMLM_FREESTANDING})
+	target_include_directories(${port} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    PUBLIC ${smlm_scripted})
+	target_link_libraries(${port} PUBLIC ${runtime} smlm_trace_readers
+	    PRIVATE smlm_tables)
+endforeach()
 
 # The whole-program stack bound of every firmware, on its one stack.
 include(${PROJECT_SOURCE_DIR}/ports/arm-m/stack_bound.cmake)
@@ -46,10 +53,17 @@ include(${PROJECT_SOURCE_DIR}/ports/arm-m/stack_bound.cmake)
 # asserts the runtime's writable sections empty, the builtins give the
 # run-time ABI helpers, and the C library gives the memory functions alone
 # (the runtime and the port call no other).
+# A firmware of its sources over the build's runtime, or over the one with
+# its loop in data memory when LOOP_IN_RAM is among them.
 function(smlm_an547_firmware name)
-	add_executable(${name} ${ARGN})
+	cmake_parse_arguments(PARSE_ARGV 1 arg "LOOP_IN_RAM" "" "")
+	set(suffix)
+	if(arg_LOOP_IN_RAM)
+		set(suffix _loop_in_ram)
+	endif()
+	add_executable(${name} ${arg_UNPARSED_ARGUMENTS})
 	target_compile_options(${name} PRIVATE ${SMLM_FREESTANDING})
-	target_link_libraries(${name} PRIVATE smlm_an547
+	target_link_libraries(${name} PRIVATE smlm_an547${suffix}
 	    ${SMLM_ARM_RUNTIMES}/lib/libc.a
 	    ${SMLM_ARM_RUNTIMES}/lib/libclang_rt.builtins.a)
 	target_link_options(${name} PRIVATE -nostdlib --ld-path=${SMLM_LLD}
@@ -58,7 +72,10 @@ function(smlm_an547_firmware name)
 	set_target_properties(${name} PROPERTIES SUFFIX .elf
 	    LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/an547.ld)
 	smlm_stack_bound(${name} MCPU cortex-m55 VECTORS smlm_an547_vectors
-	    STACK smlm_an547_stack_limit,smlm_an547_stack_top)
+	    CODE .text,.loop
+	    BOUNDARIES smlm_an547_data_start
+	    STACK smlm_an547_stack_limit,smlm_an547_stack_top
+	    IR smlmicro${suffix})
 endfunction()
 
 # Each firmware's test: its run under QEMU must end with the status given.
@@ -72,6 +89,8 @@ endfunction()
 
 smlm_an547_firmware(an547_engine test_engine.c)
 smlm_an547_test(an547_engine 0)
+smlm_an547_firmware(an547_engine_loop_in_ram LOOP_IN_RAM test_engine.c)
+smlm_an547_test(an547_engine_loop_in_ram 0)
 smlm_an547_firmware(an547_fault test_fault.c)
 smlm_an547_test(an547_fault 3)
 smlm_an547_firmware(an547_clock test_clock.c)
@@ -101,10 +120,15 @@ if(NOT EXISTS "${SMLM_APP_IMAGES}")
 	    "SMLM_APP_IMAGES to their source (make check C=qemu writes it)")
 endif()
 function(smlm_an547_app name)
-	smlm_an547_firmware(${name} port_test_an547.c
+	cmake_parse_arguments(PARSE_ARGV 1 arg "LOOP_IN_RAM" "" "")
+	set(loop)
+	if(arg_LOOP_IN_RAM)
+		set(loop LOOP_IN_RAM)
+	endif()
+	smlm_an547_firmware(${name} ${loop} port_test_an547.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/test_app.c ${SMLM_APP_IMAGES})
-	target_compile_definitions(${name} PRIVATE ${ARGN})
+	target_compile_definitions(${name} PRIVATE ${arg_UNPARSED_ARGUMENTS})
 	target_include_directories(${name} PRIVATE
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${name} PRIVATE smlm_run_lines smlm_tables)
@@ -118,6 +142,8 @@ function(smlm_an547_app_seed seed line)
 endfunction()
 smlm_an547_app(an547_app)
 smlm_an547_test(an547_app 0)
+smlm_an547_app(an547_app_loop_in_ram LOOP_IN_RAM)
+smlm_an547_test(an547_app_loop_in_ram 0)
 smlm_an547_app_seed(wrong_word "list: returned")
 smlm_an547_app_seed(no_start "list: not ended")
 smlm_an547_app_seed(room_enough "heap_limit_beside_return: ended by")

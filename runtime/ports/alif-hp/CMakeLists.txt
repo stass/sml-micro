@@ -185,6 +185,7 @@ function(smlm_alif_hp_stack_bound firmware port top)
 		set(runtime smlmicro_${port})
 	endif()
 	smlm_stack_bound(${firmware} MCPU cortex-m55 VECTORS smlm_alif_hp_vectors
+	    CODE .text
 	    STACK smlm_alif_hp_stack_limit,${top}
 	    SWITCH smlm_hard_fault,smlm_alif_hp_fault_stack_limit,smlm_alif_hp_fault_stack_top
 	    IR ${runtime})

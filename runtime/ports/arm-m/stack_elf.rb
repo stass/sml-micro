@@ -37,25 +37,42 @@ module StackBound
     OBJECT = 1
     FUNC = 2
     SECTION = 3
+    UNDEFINED = 0
 
-    def initialize(bytes)
+    # code is the names of the sections that the port's link gives its code.
+    def initialize(bytes, code:)
       raise Error, "ELF larger than #{MAX_INPUT_BYTES} bytes" if bytes.bytesize > MAX_INPUT_BYTES
 
       @bytes = bytes
       check_header
       @sections = read_sections
+      @code = @sections.select { |s| code.include?(s.name) }
       @symtab = @sections.index { |s| s.type == SYMTAB }
       @symbols = read_symbols
     end
 
-    # The functions by start.  The run-time library's assembly gives some
-    # entry points no size; such a function runs to the next one's start.
+    # Where the image and the port's sections of code disagree, as pairs of a
+    # rule and a detail.
+    def misplaced_code
+      holding = @sections.select { |s| loaded?(s) && s.size.positive? && (s.flags & EXECINSTR).positive? }
+      outside = @symbols.select { |s| s.type == FUNC && s.section != UNDEFINED && !code?(s) }
+      objects = @symbols.select { |s| s.type == OBJECT && code?(s) }
+      (holding - @code).map { |s| [:unnamed_code, "section #{s.name} holds instructions, and the port names it as no code"] } +
+        outside.map { |s| [:unnamed_code, "function #{s.name} lies in no section that the port names as code"] } +
+        (@code.select { |s| s.size.positive? } - holding).map { |s| [:unread_code, "section #{s.name} is not marked as instructions, so nothing reads its calls"] } +
+        @code.select { |s| (s.flags & WRITE).positive? }.map { |s| [:writable_code, "section #{s.name} is writable"] } +
+        objects.map { |s| [:data_in_code, "object #{s.name} lies in a section of code"] }
+    end
+
+    # The functions by start.  The run-time library's assembly and the linker
+    # give some entry points no size; such a function runs to the next one's
+    # start or its section's end.
     def functions
       starts = @symbols.select { |s| s.type == FUNC }
                        .group_by { |s| s.value & ~1 }
                        .map { |start, all| [start, all.max_by(&:size)] }.sort_by(&:first)
       starts.each_with_index.filter_map do |(start, symbol), i|
-        size = symbol.size.positive? ? symbol.size : (starts[i + 1]&.first || start) - start
+        size = symbol.size.positive? ? symbol.size : [starts[i + 1]&.first, section_end(symbol)].compact.min - start
         Function.new(name: symbol.name, start:, size:) if size.positive?
       end
     end
@@ -140,13 +157,17 @@ module StackBound
 
     # Whether a symbol lies in a section of code.
     def code?(symbol)
-      section = @sections[symbol.section] if symbol.section < @sections.size
-      !section.nil? && (section.flags & EXECINSTR).positive?
+      symbol.section < @sections.size && @code.include?(@sections[symbol.section])
     end
+
+    # Whether an address lies in a section of code.
+    def in_code?(address) = @code.any? { |s| address >= s.addr && address < s.addr + s.size }
 
     def section_symbol?(symbol) = symbol.type == SECTION
 
     private
+
+    def section_end(symbol) = @sections[symbol.section]&.then { |s| s.addr + s.size }
 
     def read_all_relocations
       tables = @sections.select { |s| s.type == REL || s.type == RELA }

@@ -2722,7 +2722,10 @@ each test's comment names its seed).
   `smlm_create_in_region` (object.c: only it
   changes the region state), else `create_in`; trap: such work inline, or
   `collection_point` inline, puts the fuel window on the stack in
-  `switch_outside` on the M33 (`step_code_switch`), + so does an address of the
+  `switch_outside` on the M33 (`step_code_switch`; goto uses the same function
+  where `SMLM_LOOP_IN_RAM` puts its loop in RAM: nRF54L15, sections
+  `.smlm_loop` + `.smlm_loop_table`; trap: a firmware's own code sections must be named to the
+  stack bound (`smlm_stack_bound CODE`), + a linker symbol that lies where code starts (`BOUNDARIES`)), + so does an address of the
   hot state or a fifth argument; registers left: tracker
   `step_code_one_payment_short`; a step size off (`LDF takes 37, stated 35`)
   after a new opcode may be any step's fault: replace each step's body by a

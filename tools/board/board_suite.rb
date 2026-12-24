@@ -89,6 +89,8 @@ module BoardSuite
   # The fault status bits the fault cases look for.
   HARD_FAULT = 3            # IPSR: the HardFault exception
   UNDEFINSTR = 0x0001_0000  # CFSR: an undefined instruction
+  IACCVIOL = 0x0000_0001    # CFSR: an instruction fetched where none may be
+  DACCVIOL = 0x0000_0002    # CFSR: a store or a load that a region refuses
   STKOF = 0x0010_0000       # CFSR: a stack-limit violation
   FORCED = 0x4000_0000      # HFSR: a fault escalated to HardFault
 
@@ -116,6 +118,36 @@ module BoardSuite
     outcome(:faulted).call(report) ||
       (word(report, "fault cfsr") == UNDEFINSTR ? nil : "cfsr shows no undefined instruction alone") ||
       (outs(report).include?("fault frame missing") && word(report, "fault pc").nil? ? nil : "the frame was not reported missing")
+  end
+
+  # A store into the interpreter's code in RAM refused, at the address of the
+  # word.
+  def loop_store(report, context)
+    refused_access(report, context, DACCVIOL, "smlm_fault_in_loop", "fault mmfar", "store")
+  end
+
+  # Code copied into data refused where it was called.
+  def data_run(report, context)
+    refused_access(report, context, IACCVIOL, "smlm_fault_copied", "fault pc", "fetch")
+  end
+
+  # A fault with the bit of CFSR given, whose word of the record is the
+  # address of the symbol given.
+  def refused_access(report, context, bit, symbol, reported, access)
+    wrong = outcome(:faulted).call(report)
+    return wrong if wrong
+    return "cfsr shows no refused #{access}" if (word(report, "fault cfsr") || 0) & bit == 0
+
+    at = BoardRun.elf(context.elf).address(symbol) & ~1
+    seen = word(report, reported) or return "the record has no #{reported}"
+    seen == at ? nil : format("%s %08x, not %s's %08x", reported, seen, symbol, at)
+  rescue BoardRun::Refusal, ElfImage::Malformed => e
+    e.message
+  end
+
+  # RAM's access as the core's default map has it: the access passed.
+  def passed_access(line)
+    ->(report, _context = nil) { outcome(:failed).call(report) || (outs(report).include?(line) ? nil : "the run does not say: #{line}") }
   end
 
   # The overrun stopped by the limit: a stack-limit fault, the guard below

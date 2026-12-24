@@ -157,6 +157,14 @@ if(SMLM_PORT_SHARED_WORDS)
 	list(APPEND SMLM_FREESTANDING -DSMLM_PORT_SHARED_WORDS
 	    -Wno-atomic-alignment)
 endif()
+# A port whose core fetches its code through a small cache, and RAM without
+# one, runs the loop of computed goto from RAM (interp.c): its memory script
+# places the sections .smlm_loop and .smlm_loop_table there.
+option(SMLM_LOOP_IN_RAM
+    "The computed-goto loop and its table lie in sections of their own" OFF)
+if(SMLM_LOOP_IN_RAM)
+	list(APPEND SMLM_FREESTANDING -DSMLM_LOOP_IN_RAM)
+endif()
 
 # The compiler must accept the C23 the runtime uses, with the runtime's own
 # flags.  This, not the version number, is the check that holds for every

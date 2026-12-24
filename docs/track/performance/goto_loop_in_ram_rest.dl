@@ -1,0 +1,12 @@
+item(id: :goto_loop_in_ram_rest, title: "What the goto loop in RAM leaves open on the nRF54L15", severity: :low) {
+  body(text: """
+    The held-out group was not run on the board for it. The protection unit does not see DMA: only
+    the range check of the port's own transfers and the loop's place below the dma arena keep a
+    transfer out. link_check.rb takes .smlm_loop_table for read-only by its name, not by the
+    section's flags. step_code.rb follows the taken way of a branch: in the measured build the ways
+    not taken of JNZ, JEQ, JLT, JEQI and JLTI share one end.
+    """).
+  idea(name: :branches_not_taken_with_ends_of_their_own,
+       claim: "An end of its own for the way not taken of each compare and branch takes a jump off it; settled by five placements on the nRF54L15",
+       verdict: :untested, evidence: "").
+}

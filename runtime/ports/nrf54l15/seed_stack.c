@@ -14,6 +14,11 @@
  *                        builds, never called, that the target file does
  *                        not name;
  *   stack_below_bound    a frame larger than the configured main stack.
+ *   thunk                a cycle between code in RAM and code in RRAM, whose
+ *                        calls go through the linker's jumps both ways;
+ *   code_in_data         a function among initialized data, where nothing
+ *                        would read its calls;
+ *   data_in_code         a constant among the code that runs from RAM.
  */
 
 #include <stdint.h>
@@ -81,6 +86,34 @@ seed_depth(uint32_t n)
 
 	frame[n % sizeof(frame)] = (uint8_t)n;
 	return (frame[(n + 1) % sizeof(frame)]);
+}
+#elif defined(SMLM_NRF54L15_SEED_STACK_thunk)
+[[gnu::section(".smlm_loop"), gnu::noinline]] static uint32_t	seed_in_ram(uint32_t);
+
+[[gnu::noinline]] static uint32_t
+seed_depth(uint32_t n)
+{
+	return (n == 0 ? 0 : seed_in_ram(n - 1) + n);
+}
+
+static uint32_t
+seed_in_ram(uint32_t n)
+{
+	return (seed_depth(n) + 1);
+}
+#elif defined(SMLM_NRF54L15_SEED_STACK_code_in_data)
+[[gnu::section(".data.seed"), gnu::noinline]] static uint32_t
+seed_depth(uint32_t n)
+{
+	return (smlm_nrf54l15_seed_unrecorded(n) + 1);
+}
+#elif defined(SMLM_NRF54L15_SEED_STACK_data_in_code)
+[[gnu::section(".smlm_loop")]] static const volatile uint32_t seed_words[] = { 1, 2 };
+
+[[gnu::noinline]] static uint32_t
+seed_depth(uint32_t n)
+{
+	return (seed_words[n % 2]);
 }
 #elif defined(SMLM_NRF54L15_SEED_STACK_missing_stack_record)
 [[gnu::noinline]] static uint32_t

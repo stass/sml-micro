@@ -144,6 +144,8 @@ smlm_an547_reset(void)
 	for (uint32_t *from = smlm_an547_data_load, *to = smlm_an547_data_start;
 	    to < smlm_an547_data_end; )
 		*to++ = *from++;
+	/* Code may be among what was copied. */
+	__asm__ volatile ("dsb\n\tisb" : : : "memory");
 	for (uint32_t *to = smlm_an547_bss_start; to < smlm_an547_bss_end; )
 		*to++ = 0;
 

@@ -18,7 +18,11 @@
  *                the limit faults first and the record says the guard is
  *                intact.  Built with SMLM_FAULT_SEED_NO_STACK_LIMIT, the
  *                limit register is cleared instead, and the overrun writes
- *                over the guard and returns.
+ *                over the guard and returns;
+ *   loop_store   a word stored into the code that runs from RAM, once a
+ *                function there has run; the record names its address;
+ *   data_run     that function's code copied into data and called there.
+ *                Both return where RAM's access is not set.
  */
 
 #ifndef SMLM_FAULT_CASES_H

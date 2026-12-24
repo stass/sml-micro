@@ -270,6 +270,8 @@ endfunction()
 include(${PROJECT_SOURCE_DIR}/ports/arm-m/stack_bound.cmake)
 function(smlm_rp2040_bound name)
 	set(bound MCPU cortex-m0plus VECTORS smlm_rp2040_vectors
+	    CODE .boot,.load,.text
+	    BOUNDARIES smlm_rp2040_sram_start,smlm_rp2040_stack_top
 	    STACK smlm_rp2040_stack_limit,smlm_rp2040_stack_top)
 	if(ARGC EQUAL 1)
 		smlm_stack_bound(${name} ${bound})

@@ -48,18 +48,36 @@ SECTIONS
 	 * also covers data without a symbol.
 	 */
 	.smlm_runtime_writable (NOLOAD) : {
-		*libsmlmicro.a:*(.data .data.* .bss .bss.* COMMON .tdata .tdata.* .tbss .tbss.* .noinit .noinit.*)
+		*libsmlmicro*.a:*(.data .data.* .bss .bss.* COMMON .tdata .tdata.* .tbss .tbss.* .noinit .noinit.*)
 	} > ITCM
 	ASSERT(SIZEOF(.smlm_runtime_writable) == 0,
 	    "the runtime archive holds writable static data")
 
+	/*
+	 * The interpreter's loop and its table, of a runtime that has them in
+	 * sections of their own, in data memory, so that they run from where
+	 * startup copied them.
+	 */
+	.loop : ALIGN(4) {
+		*(.smlm_loop)
+		. = ALIGN(4);
+	} > DTCM AT > ITCM
+	.loop_table : ALIGN(4) {
+		*(.smlm_loop_table)
+		. = ALIGN(4);
+	} > DTCM AT > ITCM
 	.data : ALIGN(4) {
-		smlm_an547_data_start = .;
 		*(.data .data.*)
 		. = ALIGN(4);
 		smlm_an547_data_end = .;
 	} > DTCM AT > ITCM
-	smlm_an547_data_load = LOADADDR(.data);
+	/* A place to copy to, not code whose address is taken. */
+	smlm_an547_data_start = ABSOLUTE(ADDR(.loop));
+	smlm_an547_data_load = LOADADDR(.loop);
+	ASSERT(LOADADDR(.data) - LOADADDR(.loop) == ADDR(.data) - ADDR(.loop) &&
+	    LOADADDR(.loop_table) - LOADADDR(.loop) ==
+	    ADDR(.loop_table) - ADDR(.loop),
+	    "what startup copies lies apart in the load image")
 
 	.bss (NOLOAD) : ALIGN(4) {
 		smlm_an547_bss_start = .;

@@ -30,8 +30,8 @@
  *      read and cleared, the open block an earlier life left closed unless
  *      that life marked it for a re-entry and no reset came since, the
  *      watchdogs' state read;
- *   6. initialized data copied and zeroed data cleared, the console
- *      started, interrupts unmasked, and the firmware run.
+ *   6. the interpreter's loop and initialized data copied, RAM's access
+ *      set, zeroed data cleared, the console started, interrupts unmasked, and the firmware run.
  *
  * Every fault escalates to HardFault, whose handler moves to a stack of
  * its own and writes a fault record; every other system exception takes
@@ -52,6 +52,9 @@
 /* The linker script's symbols (nrf54l15_sections.ld). */
 extern uint32_t smlm_nrf54l15_stack_limit[];
 extern uint32_t smlm_nrf54l15_stack_top[];
+extern uint32_t smlm_nrf54l15_loop_load[];
+extern uint32_t smlm_nrf54l15_loop_start[];
+extern uint32_t smlm_nrf54l15_loop_end[];
 extern uint32_t smlm_nrf54l15_data_load[];
 extern uint32_t smlm_nrf54l15_data_start[];
 extern uint32_t smlm_nrf54l15_data_end[];
@@ -86,6 +89,10 @@ enum {
 	SMLM_NRF54L15_HFXO_WAIT = 128000000 / 100,
 	SMLM_NRF54L15_LFXO_WAIT = 128000000,
 };
+
+/* All of the chip's RAM, whatever part of it the link uses. */
+#define	SMLM_NRF54L15_RAM_BASE	0x20000000u
+#define	SMLM_NRF54L15_RAM_LAST	0x2003ffffu
 
 /*
  * The mode fields of FPSCR and FPDSCR, at the same bits in both:
@@ -215,6 +222,54 @@ crystals(smlm_nrf54l15_boot_t *boot)
 	    SMLM_NRF54L15_LFXO_WAIT);
 }
 
+/* Copies initialized contents from RRAM to [start, end) in RAM. */
+static void
+load(const uint32_t *from, uint32_t *start, const uint32_t *end)
+{
+	for (uint32_t *to = start; to < end; )
+		*to++ = *from++;
+}
+
+/*
+ * A region of the memory protection unit over [start, end), whole units of
+ * 32 bytes, with the access that RBAR's fields give and the attributes at
+ * index 0; none for an empty range.
+ */
+static void
+set_region(uint32_t number, uintptr_t start, uintptr_t end, uint32_t access)
+{
+	MPU->RNR = number;
+	MPU->RBAR = start | access;
+	MPU->RLAR = start == end ? 0 :
+	    ((end - 1) & MPU_RLAR_LIMIT_Msk) | MPU_RLAR_EN_Msk;
+}
+
+/*
+ * What the core may do with RAM once the interpreter's loop lies there: run
+ * and read the loop and not write it; read and write the rest and not run
+ * it, in every handler too.  All other addresses keep the default map, and
+ * so do RAM's memory attributes, which a region must state again: normal
+ * memory, written back, allocated on a read and a write.
+ */
+static void
+protect_ram(void)
+{
+	uintptr_t loop = (uintptr_t)smlm_nrf54l15_loop_start;
+	uintptr_t loop_end = (uintptr_t)smlm_nrf54l15_loop_end;
+
+	MPU->MAIR0 = 0xffu << MPU_MAIR0_Attr0_Pos;
+	set_region(0, SMLM_NRF54L15_RAM_BASE, loop, MPU_RBAR_XN_Msk);
+	set_region(1, loop, loop_end, 2u << MPU_RBAR_AP_Pos);
+	set_region(2, loop_end, SMLM_NRF54L15_RAM_LAST + 1, MPU_RBAR_XN_Msk);
+	__DMB();
+#ifndef SMLM_NRF54L15_SEED_RAM_UNPROTECTED
+	MPU->CTRL = MPU_CTRL_PRIVDEFENA_Msk | MPU_CTRL_HFNMIENA_Msk |
+	    MPU_CTRL_ENABLE_Msk;
+#endif
+	__DSB();
+	__ISB();
+}
+
 void
 smlm_nrf54l15_reset(void)
 {
@@ -226,6 +281,10 @@ smlm_nrf54l15_reset(void)
 	 */
 	__asm__ volatile ("msr msplim, %0" : : "r"(smlm_nrf54l15_stack_limit));
 	__asm__ volatile ("cpsid i" : : : "memory");
+	/* On when the path is entered again, and the loop is written below. */
+	MPU->CTRL = 0;
+	__DSB();
+	__ISB();
 
 	SystemInit();
 	if (nrf54l_errata_38())
@@ -248,9 +307,11 @@ smlm_nrf54l15_reset(void)
 	    (NRF_WDT30_S->RUNSTATUS & WDT_RUNSTATUS_RUNSTATUSWDT_Msk) != 0 ||
 	    (NRF_WDT31_S->RUNSTATUS & WDT_RUNSTATUS_RUNSTATUSWDT_Msk) != 0;
 
-	for (uint32_t *from = smlm_nrf54l15_data_load,
-	    *to = smlm_nrf54l15_data_start; to < smlm_nrf54l15_data_end; )
-		*to++ = *from++;
+	load(smlm_nrf54l15_loop_load, smlm_nrf54l15_loop_start,
+	    smlm_nrf54l15_loop_end);
+	load(smlm_nrf54l15_data_load, smlm_nrf54l15_data_start,
+	    smlm_nrf54l15_data_end);
+	protect_ram();
 	for (uint32_t *to = smlm_nrf54l15_bss_start;
 	    to < smlm_nrf54l15_bss_end; )
 		*to++ = 0;

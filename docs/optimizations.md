@@ -254,6 +254,8 @@ loop, later gave -2.40% steps (`tree ce65ac1f`).
   (`2026-12-22-ranges-and-loops.md@f66a337`). A single program's small difference there means nothing.
 * **Check that the placement trick still moves the code.** With a profile-guided layout the padding used for placements stopped moving the interpreter
   (`2026-12-23-whole-set.md@7d92dad`).
+* **Tell placement from a gain by the misses.** On the nRF54L15 put one pad before the interpreter and one after it, check that its address moved, and take five placements. Read the cache's own miss count
+  beside the cycles: a change that is still there in the cycles less 7 for each miss is in the code, one that goes away is placement (`2026-12-24-goto-loop-in-ram.md@e4cf934`).
 * **Never carry a figure from one platform to another.** One change lost 3.22% on the nRF54L15 and gained 2.65% on the Alif
   (`2026-12-22-object-fast-paths.md@16766b8`).
 * **Model against measurement.** State how far a cycle model is from the boards (see a).
@@ -276,6 +278,7 @@ Sorted by the larger of the Alif and nRF54L15 means.
 | Code stored as bytes, not 16-bit units | instruction, compiler | 21.9% (1.280x) | 22.9% (1.297x) | 1.33x with `switch`, 1.24x with goto | sha256, A 1.87x, N 1.90x | splay A 1.15x; grid N 1.158x | c | `byte-form-against-the-baseline@d40a292`; `programs-on-the-rp2040@05b8f3b`; tree e2efbf55. Percentages converted from the ratios |
 | Small functions copied into callers; functions passed as values turned into direct code | compiler | 20.5% | 22.0% | not measured | life, A -63.1%, N -65.6% | tak A 0.0%; richards N +1.6% (+1.2% in its per-program table) | counts | `inlining-and-code-on-boards@a7a4c60`; tree 209aac6d |
 | Interpreter's code laid out by a profile of real runs | interpreter build | 6.5% | 15.0% | not applied there | permute N -21.5%; A -13.0% | A -1.4%; N -5.1% | c | `runtime-from-a-profile@a6bf4b6`; tree 87c56b41 |
+| The computed-goto loop, holding the common steps alone, and its table run from RAM, away from the code cache | interpreter build | not applied there | 9.80% | not applied there | control-loop N -15.8% | astar N -2.8% | c | `goto-loop-in-ram-landed@1d0ec5a`; 9.8 KB of RAM, no more flash; a program's spread between placements 0.7% for 7.3% |
 | Element reads and writes take the index from any slot; instructions for one-word elements | instruction, compiler | 7.45% | 13.75% | not measured | fannkuch, A -36.3%, N -50.9% | control-loop A +0.2%; charger N +1.5% | b | `operand-forms@c4349ee`; tree fdf55713 |
 | No step tests for the long-operand prefix any more | interpreter | 11.2% (tail) | 6.0% (switch) | not measured | md5, A -17.8%, N -14.0% | splay A -6.1%; fannkuch N -2.8% | c | `dispatch@9fdcdde`; tree 9e767e3a |
 | Compare-and-branch and add-a-constant as single instructions | instruction, compiler | 10.5% (branch 7.8, add 2.6) | 11.1% (branch 8.2, add 2.6) | not measured | tak, A -30.9%, N -30.3% | list, A -0.6%, N -0.9% | counts | `compare-branch-on-boards@bf4e36f`; tree d5208349, bab92c84, 3b87e396 |
@@ -409,6 +412,8 @@ Figures are in different units, so the order is rough.
 * Testing fuel only at jumps: overhead 17.8 to 13.8% (Alif), 22.3 to 9.7% (nRF54L15). Needs a bound on straight code; stops take longer. `fuel-tested-at-jumps@38ac03c`
 * Code decoded into RAM: 6% (Alif), 11 to 14% (nRF54L15). Takes 2.0 to 2.6 times the code, in RAM. `lean-steps@fe8ab38`
 * Step functions that never return: 3.52% (Alif), 7.38% (nRF54L15 tail). Needs a compiler warning silenced, against project rules. `steps-without-a-frame@803ed17`
+* The length of an array read in the step, without a call: Alif 0.20% (mpuz 3.75%, storage 2.74%), nRF54L15 0.01% for 224 bytes more RAM. A patch without tests; worth another look for the Alif alone. `goto-loop-in-ram-landed@1d0ec5a`
+* The goto loop's steps laid by how often they run: nRF54L15 1.47%, and no less spread between placements. `goto-loop-in-ram@e4cf934`
 * A constant added to a field in one step (ADDOF, on the local branch tworows-addof): steps -0.79%, Alif 0.93% fewer cycles (permute 8.7%), nRF54L15 5.10% more over three pads, where the new interpreter's layout misses the cache twice as often; with its blocks aligned to 8 and 16 bytes 2.86% and 1.09% fewer. To judge again when that board's layouts are compared fairly. `branch-on-zero-and-added-field@375fb18`
 * A branch on zero of its own: not built. It removes at most 0.17% of steps; the test against 0 is one step already (1.94% of steps). `branch-on-zero-and-added-field@375fb18`
 * Whole interpreter in RAM on nRF54L15 (tail calls): 8.3% fewer cycles, 72 KB of RAM. `nrf54l15-interpreter-in-ram@580a75c`
