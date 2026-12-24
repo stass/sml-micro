@@ -276,7 +276,10 @@ test_every_grant(smlm_unit_t *unit)
 	}
 }
 
-/* Ticks that come while one waits in the ring merge into its one marker. */
+/*
+ * Ticks that come while one waits in the ring merge into its one marker, whose
+ * age counts from the first of them.
+ */
 static void
 test_merged(smlm_unit_t *unit)
 {
@@ -287,6 +290,7 @@ test_merged(smlm_unit_t *unit)
 	program_t p = { .code.size = 0 };
 	smlm_inbox_t *inbox;
 	smlm_firing_t firing;
+	uint64_t age;
 	host_t h;
 
 	registering(&p, 4, 1);
@@ -297,6 +301,7 @@ test_merged(smlm_unit_t *unit)
 	inbox = inbox_at(&h, 0);
 	SMLM_CHECK(unit, !smlm_registrations_firing(&inbox->registrations, 0,
 	    &firing));
+	SMLM_CHECK(unit, !smlm_engine_oldest_item(h.e, 0, 0, &age));
 	for (uint32_t i = 0; i < COUNT(rows); i++) {
 		h.clock = rows[i].clock;
 		(void)smlm_run(h.e, 500, SMLM_NEVER);
@@ -304,8 +309,11 @@ test_merged(smlm_unit_t *unit)
 		    &inbox->registrations, 0, &firing) &&
 		    firing.missed == rows[i].missed);
 		SMLM_CHECK_EQ(unit, inbox->mailbox.markers, 1);
-		SMLM_CHECK(unit, inbox->registrations.slots[0].arrival == 10);
+		SMLM_CHECK(unit, smlm_engine_oldest_item(h.e, 0, 0, &age) &&
+		    age == rows[i].clock - 10);
 	}
+	SMLM_CHECK(unit, !smlm_engine_oldest_item(h.e, 0, 1, &age));
+	SMLM_CHECK(unit, !smlm_engine_oldest_item(h.e, 1, 0, &age));
 	/* 19 found nothing due. */
 	SMLM_CHECK(unit, smlm_engine_served(h.e, 0) == 4 * TRANCHE);
 	host_close(&h);
@@ -777,13 +785,15 @@ test_refusals(smlm_unit_t *unit)
 
 /*
  * The due times of a process that has ended: each costs its app one tranche,
- * whenever it comes, wakes nothing and does not come again.
+ * whenever it comes, wakes nothing and does not come again, and none leaves an
+ * item in the mailbox.
  */
 static void
 test_ended(smlm_unit_t *unit)
 {
 	program_t p = { .code.size = 0 };
 	uint32_t spent = 0;
+	uint64_t age;
 	host_t h;
 
 	registering(&p, 4, 3);
@@ -796,6 +806,7 @@ test_ended(smlm_unit_t *unit)
 	SMLM_CHECK(unit, returned(&h, 0));
 	spent = 0;
 	SMLM_CHECK(unit, run_out(unit, &h, 5, GRANT, &spent) == 9);
+	SMLM_CHECK(unit, !smlm_engine_oldest_item(h.e, 0, 0, &age));
 	SMLM_CHECK_EQ(unit, spent, 2 * TRANCHE);
 	SMLM_CHECK(unit, run_out(unit, &h, 1000, GRANT, &spent) == SMLM_NEVER);
 	SMLM_CHECK_EQ(unit, spent, 3 * TRANCHE);

@@ -212,6 +212,14 @@ bool		smlm_engine_ended(const smlm_engine_t *e, uint32_t slot,
     uint32_t process, smlm_call_t *end, const uint32_t **stack);
 
 /*
+ * Whether an item, a message or a pending registration, waits in the mailbox of
+ * the process numbered process of the app in slot, which has not ended, and if
+ * so how long the oldest has waited, in ticks, at the engine's clock value.
+ */
+bool		smlm_engine_oldest_item(const smlm_engine_t *e, uint32_t slot,
+    uint32_t process, uint64_t *age);
+
+/*
  * The fuel of the ordinary service work done for the app in slot, its account
  * of that work, saturating, for the tests; 0 for a slot past the
  * configuration's.

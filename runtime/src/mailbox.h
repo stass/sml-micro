@@ -101,6 +101,14 @@ struct smlm_mailbox_head {
 smlm_mailbox_item_t	smlm_mailbox_head(const smlm_mailbox_t *m,
     smlm_mailbox_head_t *head);
 
+/*
+ * Whether the ring holds a message, and if so the arrival time of the first, the
+ * oldest, in *arrival.  It passes the markers ahead of that message and reads
+ * nothing behind it.
+ */
+[[nodiscard]] bool	smlm_mailbox_oldest_message(const smlm_mailbox_t *m,
+    uint64_t *arrival);
+
 /* Removes the record at the head, if there is one. */
 void		smlm_mailbox_remove(smlm_mailbox_t *m);
 

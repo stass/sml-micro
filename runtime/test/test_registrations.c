@@ -7,9 +7,9 @@
 /*
  * The registration slots of a process (src/registrations.h): what one costs,
  * the refusals, the reuse of a slot, firings that merge, the end of a slot that
- * fires once, dead markers, and a long run of every operation, any word for a
- * token among them, against slots kept in a plain table.  In a counting build
- * also the matches that taking and freeing a slot play.
+ * fires once, dead markers, the oldest item, and a long run of every operation,
+ * any word for a token among them, against slots kept in a plain table.  In a
+ * counting build also the matches that taking and freeing a slot play.
  */
 
 #include <stdbool.h>
@@ -231,6 +231,69 @@ test_dead_marker(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, b.mailbox.markers, 1);
 }
 
+/*
+ * The oldest item, whatever its place in the ring: a firing that takes over a
+ * dead marker ahead of a message is younger than that message, a merged firing
+ * leaves the age of its first, and a dead marker and a target that still waits
+ * are no items.  The ring's records reach its end and go on at its start.
+ */
+static void
+test_oldest_item(smlm_unit_t *unit)
+{
+	const uint64_t late = UINT64_C(1) << 40;
+	const uint8_t record[4] = { 0 };
+	/* Two messages of four words and the markers. */
+	uint32_t words[8 + SLOTS], dead, target;
+	uint64_t at = 1;
+	box_t b;
+
+	box_init(&b);
+	smlm_mailbox_init(&b.mailbox, words, 8 + SLOTS, SLOTS);
+	SMLM_CHECK(unit, !smlm_registrations_oldest_item(&b.set, &b.mailbox,
+	    &at) && at == 1);
+	for (uint32_t round = 0; round < 8 + SLOTS; round++) {
+		dead = enroll(&b, 4, 1, 0);
+		SMLM_CHECK_EQ(unit, dead, 0);
+		SMLM_CHECK(unit, smlm_registrations_fire(&b.set, &b.mailbox,
+		    dead, 1, late));
+		SMLM_CHECK(unit, smlm_registrations_oldest_item(&b.set,
+		    &b.mailbox, &at) && at == late);
+		SMLM_CHECK_EQ(unit, smlm_registrations_cancel(&b.set,
+		    smlm_registrations_token(&b.set, dead)), 0);
+		SMLM_CHECK(unit, !smlm_registrations_oldest_item(&b.set,
+		    &b.mailbox, &at));
+		/* A message behind the dead marker, and a younger one. */
+		SMLM_CHECK(unit, smlm_mailbox_append(&b.mailbox, record, 4, 0,
+		    late + 5) && smlm_mailbox_append(&b.mailbox, record, 4, 0,
+		    late + 7));
+		SMLM_CHECK(unit, smlm_registrations_oldest_item(&b.set,
+		    &b.mailbox, &at) && at == late + 5);
+		/* The marker is live again, by a firing after the message. */
+		SMLM_CHECK_EQ(unit, enroll(&b, 4, 1, 1), 0);
+		SMLM_CHECK(unit, smlm_registrations_fire(&b.set, &b.mailbox, 0,
+		    1, late + 6) && smlm_registrations_fire(&b.set, &b.mailbox,
+		    0, 1, late + 9));
+		target = smlm_registrations_expect(&b.set, 3);
+		SMLM_CHECK_EQ(unit, target, 1);
+		SMLM_CHECK(unit, smlm_registrations_oldest_item(&b.set,
+		    &b.mailbox, &at) && at == late + 5);
+		/* Of the two items left the marker's is behind the message's. */
+		smlm_registrations_take(&b.set, &b.mailbox, 0);
+		smlm_mailbox_remove(&b.mailbox);
+		SMLM_CHECK(unit, smlm_registrations_answer(&b.set, &b.mailbox,
+		    target, 3, record, 4, late + 1));
+		SMLM_CHECK(unit, smlm_registrations_oldest_item(&b.set,
+		    &b.mailbox, &at) && at == late + 1);
+		smlm_mailbox_remove(&b.mailbox);
+		smlm_registrations_take(&b.set, &b.mailbox, target);
+		SMLM_CHECK_EQ(unit, smlm_registrations_cancel(&b.set,
+		    smlm_registrations_token(&b.set, 0)), 0);
+		SMLM_CHECK(unit, !smlm_registrations_oldest_item(&b.set,
+		    &b.mailbox, &at));
+	}
+	SMLM_CHECK(unit, box_intact(&b));
+}
+
 /* What the run below expects of a slot. */
 typedef struct {
 	uint32_t	token;
@@ -421,6 +484,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_merged_firings),
 	SMLM_UNIT_CASE(test_fires_once),
 	SMLM_UNIT_CASE(test_dead_marker),
+	SMLM_UNIT_CASE(test_oldest_item),
 	SMLM_UNIT_CASE(test_against_a_table),
 #ifdef SMLM_REGISTRATIONS_COUNTED
 	SMLM_UNIT_CASE(test_matches),

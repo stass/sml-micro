@@ -604,12 +604,14 @@ add_test(NAME mailbox_replay COMMAND ${SMLM_RUBY}
 # if the named case fails on a check of test_registrations.c: a slot that issues
 # one token for every registration, a firing of a pending registration that is
 # not counted, a slot that fired once and stays taken, a dead marker that stays
-# in the ring.  Then the same test over slots that count the matches they play.
+# in the ring, an age that leaves the registrations out.  Then the same test over
+# slots that count the matches they play.
 foreach(row IN ITEMS
     "seed_token_kept|test_reused_slot"
     "seed_firing_lost|test_merged_firings"
     "seed_once_stays|test_fires_once"
     "seed_dead_stays|test_dead_marker"
+    "seed_age_of_messages|test_oldest_item"
     "counted|")
 	string(REPLACE "|" ";" row "${row}")
 	list(GET row 0 variant)

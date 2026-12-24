@@ -341,3 +341,33 @@ end(smlm_registrations_t *r, uint32_t slot)
 	r->slots[slot].open = false;
 	play(r, slot);
 }
+
+bool
+smlm_registrations_oldest_item(const smlm_registrations_t *r,
+    const smlm_mailbox_t *m, uint64_t *arrival)
+{
+	uint64_t oldest = UINT64_MAX, message;
+	bool waits = false;
+
+	for (uint32_t i = 0; i < r->count; i++) {
+		const smlm_registration_t *s = &r->slots[i];
+
+		if (s->firings == 0)
+			continue;
+#ifdef SMLM_REGISTRATIONS_SEED_AGE_OF_MESSAGES
+		/* Seeded fault: only messages have an age. */
+		continue;
+#endif
+		waits = true;
+		if (s->arrival < oldest)
+			oldest = s->arrival;
+	}
+	if (smlm_mailbox_oldest_message(m, &message)) {
+		waits = true;
+		if (message < oldest)
+			oldest = message;
+	}
+	if (waits)
+		*arrival = oldest;
+	return (waits);
+}

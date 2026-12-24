@@ -95,6 +95,14 @@ smlm_mailbox_mark(smlm_mailbox_t *m, uint32_t slot)
 	return (true);
 }
 
+/* The arrival time of the message whose record starts offset words on. */
+static uint64_t
+arrival_at(const smlm_mailbox_t *m, uint32_t offset)
+{
+	return (m->ring[word_at(m, offset + ARRIVAL_AT)] |
+	    (uint64_t)m->ring[word_at(m, offset + ARRIVAL_AT + 1)] << 32);
+}
+
 smlm_mailbox_item_t
 smlm_mailbox_head(const smlm_mailbox_t *m, smlm_mailbox_head_t *head)
 {
@@ -114,10 +122,23 @@ smlm_mailbox_head(const smlm_mailbox_t *m, smlm_mailbox_head_t *head)
 	    .first_bytes = (m->words - at) * SMLM_IMAGE_WORD_BYTES,
 	    .bytes = first >> LENGTH_SHIFT,
 	};
-	head->arrival = m->ring[word_at(m, ARRIVAL_AT)] |
-	    (uint64_t)m->ring[word_at(m, ARRIVAL_AT + 1)] << 32;
+	head->arrival = arrival_at(m, 0);
 	head->sender = (uint16_t)first;
 	return (SMLM_MAILBOX_MESSAGE);
+}
+
+bool
+smlm_mailbox_oldest_message(const smlm_mailbox_t *m, uint64_t *arrival)
+{
+	uint32_t offset = 0;
+
+	if (m->messages == 0)
+		return (false);
+	/* A message stands behind the markers, each of which is one word. */
+	while ((m->ring[word_at(m, offset)] & MARKER_BIT) != 0)
+		offset++;
+	*arrival = arrival_at(m, offset);
+	return (true);
 }
 
 void

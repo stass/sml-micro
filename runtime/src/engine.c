@@ -913,6 +913,24 @@ smlm_engine_ended(const smlm_engine_t *e, uint32_t slot, uint32_t process,
 	return (true);
 }
 
+bool
+smlm_engine_oldest_item(const smlm_engine_t *e, uint32_t slot, uint32_t process,
+    uint64_t *age)
+{
+	const smlm_process_slot_t *s;
+	uint64_t arrival;
+
+	if (process >= smlm_engine_processes(e, slot))
+		return (false);
+	s = &e->apps[slot].peers->slots[process];
+	if (s->process == NULL || s->inbox == NULL ||
+	    !smlm_registrations_oldest_item(&s->inbox->registrations,
+	    &s->inbox->mailbox, &arrival))
+		return (false);
+	*age = e->clock - arrival;
+	return (true);
+}
+
 uint64_t
 smlm_engine_served(const smlm_engine_t *e, uint32_t slot)
 {

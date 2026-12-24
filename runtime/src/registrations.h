@@ -38,8 +38,9 @@
  * SMLM_REGISTRATIONS_SEED_TOKEN_KEPT, SMLM_REGISTRATIONS_SEED_FIRING_LOST,
  * SMLM_REGISTRATIONS_SEED_ONCE_STAYS, SMLM_REGISTRATIONS_SEED_DEAD_STAYS,
  * SMLM_REGISTRATIONS_SEED_CANCELED_LIVE, SMLM_REGISTRATIONS_SEED_ANY_SERIAL,
- * SMLM_REGISTRATIONS_SEED_ANY_KIND, SMLM_REGISTRATIONS_SEED_ANSWERED_WAITS and
- * SMLM_REGISTRATIONS_SEED_CLOSES_ANY plant a fault that the tests must catch.
+ * SMLM_REGISTRATIONS_SEED_ANY_KIND, SMLM_REGISTRATIONS_SEED_ANSWERED_WAITS,
+ * SMLM_REGISTRATIONS_SEED_CLOSES_ANY and SMLM_REGISTRATIONS_SEED_AGE_OF_MESSAGES
+ * plant a fault that the tests must catch.
  */
 
 #ifndef SMLM_REGISTRATIONS_H
@@ -193,6 +194,16 @@ struct smlm_firing {
  */
 void		smlm_registrations_take(smlm_registrations_t *r,
     smlm_mailbox_t *m, uint32_t slot);
+
+/*
+ * Whether an item waits in the ring m of the process, a message or a pending
+ * registration, and if so in *arrival the time of the oldest: its arrival, or
+ * the firing that made the registration pending, wherever its marker lies.  The
+ * marker of an ended registration is no item.  It reads each slot once, and the
+ * ring up to its first message.
+ */
+[[nodiscard]] bool	smlm_registrations_oldest_item(
+    const smlm_registrations_t *r, const smlm_mailbox_t *m, uint64_t *arrival);
 
 /* The token of the registration in slot. */
 static inline uint32_t

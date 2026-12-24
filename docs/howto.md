@@ -1334,7 +1334,8 @@ each test's comment names its seed).
   `test/app_differential.ml` builds each app (`Driver.app`), runs its image on
   `runtime/test/app_runner_{switch,goto,tail,collects}` (`runs`: grants, single
   steps), reads the acts back as `App_run.event`s + wants `App_run.compare` =
-  `Agrees`; the apps of `runtime/test/apps/` (`NAME.sml` + `.toml`; also the
+  `Agrees`; the apps of `runtime/test/apps/` (`NAME.sml` + `.toml`; run on a still
+  clock too, so none may look at the clock until a time comes; also the
   ports' app test, QEMU + boards, through `arm-m/app_images.rb`, and the runtime's
   profile) are among them: each process returns the unit, `wrong` faults, so a new
   one needs no list; `settled` = slots whose acts must be equal in every run; `shows` =
@@ -3239,7 +3240,9 @@ each test's comment names its seed).
   slots = `runtime/src/registrations.{h,c}` (token, firing, merge, dead marker,
   lowest free slot; no clock, no wake), at the end of the process's block, 32
   bytes + the app's message limit in whole words each, reached as
-  `slot->inbox->registrations`; replay of spec/mailbox =
+  `slot->inbox->registrations`; age of the oldest live item of a mailbox, for
+  the health interface = `smlm_engine_oldest_item` (slots, then the first
+  message behind the markers); replay of spec/mailbox =
   `registration_replay.rb` + `registration_steps.c`, `test_registrations.c` +
   seeds; tests
   `test_timers.c` + seeds, `test_timers_timers_counted` counts matches;
