@@ -1285,9 +1285,10 @@ draw_opcode(rng_t *r, bool loops, bool last)
 		if (n == SMLM_ISA_WIDE_PREFIX ||
 		    !smlm_isa_opcode_lookup((uint8_t)n, &info))
 			continue;
-		/* A random program has no table of shapes or messages to name. */
+		/* A random program has no shapes, messages or needs to name. */
 		if (info.accepts != 0 ||
 		    info.trailing == SMLM_ISA_TRAILING_DESCRIPTOR ||
+		    info.trailing == SMLM_ISA_TRAILING_OPERATION ||
 		    (!loops && (branches(n) || calls(n))) ||
 		    (last && falls_through(n)) ||
 		    (mostly_ends(n) && draw(r, 4) != 0))
