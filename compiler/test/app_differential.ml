@@ -290,6 +290,7 @@ let builds =
     ("kept", { Driver.chosen with closures = Keep_closures; calls = Keep_calls; first_tests = Test_in_callee });
     ( "moves",
       { Driver.chosen with coalescing = Keep_moves; branches = Compare_then_branch;
+        constructions = Build_each;
         field_loads = Keep_loads } );
   ]
 

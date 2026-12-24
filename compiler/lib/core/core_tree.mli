@@ -47,6 +47,12 @@ val bindings : Core_ir.block -> Core_ir.binding list
     [Region_block]. *)
 val opens_region : Core_ir.block -> bool
 
+(** A total order of constructors, by datatype and number, and one of
+    constants, whose equality is [same_constant]. *)
+val compare_constructor : Core_ir.constructor -> Core_ir.constructor -> int
+
+val compare_constant : Core_ir.constant -> Core_ir.constant -> int
+
 (** [same_constant a b]: [a] and [b] are the same value: equal scalars
     of one type, or the constructor of one datatype at one index applied
     to the same constants, or the same constant object.  A constructor's

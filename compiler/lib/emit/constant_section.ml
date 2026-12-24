@@ -30,7 +30,7 @@ let describe refusal =
   match refusal with
   | Too_large { span; bytes } ->
       Printf.sprintf
-        "%s: the value of this top-level binding takes %d bytes of constants, \
+        "%s: the constants up to this one take %d bytes, \
          more than an image holds or one object's header states"
         (Span.describe span) bytes
 

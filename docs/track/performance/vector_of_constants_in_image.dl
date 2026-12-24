@@ -1,0 +1,10 @@
+item(id: :vector_of_constants_in_image, title: "A vector made of a list of constants is filled at run time from a list in the image", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    `vector [1, 2, 3]` in a function allocates the vector and copies the list, which the image
+    holds whole (Constant_objects). A top-level value of the same expression is a constant
+    vector.
+    """).
+  idea(name: :vector_elements_held, claim: "A call of Vector.fromList on a list of constants made a constant vector of the image removes its allocation and its loop; how often tuning programs run one, counted from their starts, settles whether it is worth a pass", verdict: :untested,
+       evidence: "").
+}

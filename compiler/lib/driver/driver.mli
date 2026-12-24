@@ -56,6 +56,9 @@ type t
     [field_loads] whether a field a match binds is loaded at its first use
     on each path ([Sink], see Load_sinking, or its off switch
     [Keep_loads]),
+    [constructions] whether an object built of constants alone is one of the
+    image ([Hold_in_image], see Constant_objects, or its off switch
+    [Build_each]),
     [coalescing] whether slot assignment puts a value where its one move
     would take it ([Coalesce], see Slots, or its off switch
     [Keep_moves]), and
@@ -94,6 +97,7 @@ type options = {
   ranges : Known_ranges.switch;
   repeats : Value_numbering.switch;
   field_loads : Load_sinking.switch;
+  constructions : Constant_objects.switch;
   loop_tests : Held_bounds.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;

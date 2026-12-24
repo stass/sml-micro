@@ -140,22 +140,42 @@ let opens_region block =
           false)
     (bindings block)
 
-let rec same_constant (a : Core_ir.constant) (b : Core_ir.constant) =
+let compare_constructor (a : Core_ir.constructor) (b : Core_ir.constructor) =
+  match Core_type.compare_datatype a.datatype b.datatype with
+  | 0 -> Int.compare a.index b.index
+  | order -> order
+
+(* A constant's place among the kinds of constant. *)
+let kind_number (constant : Core_ir.constant) =
+  match constant with
+  | Integer _ -> 0
+  | Float _ -> 1
+  | Bool _ -> 2
+  | Char _ -> 3
+  | Constructed _ -> 4
+  | Object _ -> 5
+
+let rec compare_constant (a : Core_ir.constant) (b : Core_ir.constant) =
   match (a, b) with
-  | Integer a, Integer b ->
-      Core_type.equal (Core_type.Integer a.integer) (Core_type.Integer b.integer)
-      && Exact.equal a.value b.value
-  | Float a, Float b ->
-      Float_pattern.format a = Float_pattern.format b
-      && Int64.equal (Float_pattern.bits a) (Float_pattern.bits b)
-  | Bool a, Bool b -> Bool.equal a b
-  | Char a, Char b -> Source_text.compare_character a b = 0
-  | Constructed a, Constructed b ->
-      Core_type.same_datatype a.constructor.datatype b.constructor.datatype
-      && Int.equal a.constructor.index b.constructor.index
-      && List.equal same_constant a.payload b.payload
-  | Object a, Object b -> Int.equal a.object_id b.object_id
-  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _), _ -> false
+  | Integer a, Integer b -> (
+      match Core_type.compare (Integer a.integer) (Integer b.integer) with
+      | 0 -> Exact.compare a.value b.value
+      | order -> order)
+  | Float a, Float b -> (
+      match Core_type.compare (Float (Float_pattern.format a)) (Float (Float_pattern.format b)) with
+      | 0 -> Int64.compare (Float_pattern.bits a) (Float_pattern.bits b)
+      | order -> order)
+  | Bool a, Bool b -> Bool.compare a b
+  | Char a, Char b -> Source_text.compare_character a b
+  | Constructed a, Constructed b -> (
+      match compare_constructor a.constructor b.constructor with
+      | 0 -> List.compare compare_constant a.payload b.payload
+      | order -> order)
+  | Object a, Object b -> Int.compare a.object_id b.object_id
+  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _), _ ->
+      Int.compare (kind_number a) (kind_number b)
+
+let same_constant a b = compare_constant a b = 0
 
 let same_operand (a : Core_ir.operand) (b : Core_ir.operand) =
   match (a, b) with

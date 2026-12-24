@@ -95,6 +95,21 @@ let programs =
        fun pick (n : int, t : s) = let val u = if n > 2 then Busy 8 else if n > 1 then t else Done in case u of Busy k => k + n | Done => 2 | _ => 70 end\n\
        fun main () = sum (23, 1) + 3 * loop (Idle, 0, 1) + 5 * loop (Busy 2, 4, 6) + 11 * spin (Idle, 17) + 13 * spin (Done, 8)\n\
        \  + pick (3, Idle) + pick (2, Busy 6) * 17 + pick (2, Pair (1, Idle)) * 19 + pick (0, Idle)";
+    value "objects of constants alone, some alike"
+      "datatype t = E | T of t * int * t | R of real * string * (int * i64) option | F of (int -> int) * t\n\
+       fun twice (n : int) = n * 2\n\
+       val top = T (E, 1, E)\n\
+       fun size (t : t) = case t of E => 1 | T (a, n, b) => size a * 3 + n + size b * 5\n\
+      \  | R (x, s, SOME (a, b)) => (if x < 0.0 then 1 else 2) + String.size s + a + I64.toInt b\n\
+      \  | R (x, s, NONE) => (if 1.0 / x < 0.0 then 100 else 200) + String.size s | F (g, u) => g (size u)\n\
+       fun sum (l : int list, a : int) = case l of [] => a | n :: l => sum (l, a * 3 + n)\n\
+       fun f (n : int) = case n mod 7 of 0 => T (E, 1, E) | 1 => T (T (E, 1, E), 2, T (E, 2, E))\n\
+      \  | 2 => R (0.0, \"ab\", NONE) | 3 => R (~0.0, \"ab\", NONE) | 4 => R (1.5, \"abc\", SOME (n - n, 7))\n\
+      \  | 5 => F (twice, T (top, 2, R (~2.5, \"\", SOME (5, ~3)))) | _ => T (E, n, T (E, 1, E))\n\
+       fun go (i : int, h : int) = if i > 30 then h\n\
+      \  else go (i + 1, (h * 31 + size (f i) + sum ([1, 2, 3], i) + sum ([3, 2, 3], 1)\n\
+      \    + (case (f i, top) of (T (_, a, _), T (_, b, _)) => a - b | _ => 7)) mod 65521)\n\
+       fun main () = go (0, 7)";
     value "an object matched where it was built"
       "datatype t = E | T of int * real * t | N of string * int\n\
        fun size (t : t) = case t of E => 0 | T (n, _, u) => n + size u | N (s, n) => String.size s + n\n\

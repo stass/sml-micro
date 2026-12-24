@@ -1561,7 +1561,12 @@ each test's comment names its seed).
   written by its function -> values + block parameters; `Keep_refs` = `Driver.options.refs`; stays an object: any
   other use, placed in a region, written in a region opened after it, read for an exit; its parameters
   come first in a block, else slot assignment moves them each pass; tests `test_local_refs`,
-  differential `Ref_programs`), `Value_numbering` (after ranges, same
+  differential `Ref_programs`), `Constant_objects` (after value
+  numbering, before load sinking: a heap construction of constants alone -> a constant object of the
+  image, equal ones shared; `Build_each` = `Driver.options.constructions`; trap: a test that counts
+  allocations or loads of objects written with literals must turn it off; `test_constant_objects`),
+  `Dead_values` (unread parameters, ref reads, heap constructions; run by it + load sinking),
+  `Value_numbering` (after ranges, same
   verdict-in/verdict-out; `Compute_again` = `Driver.options.repeats`; facts carried down the
   dominator tree, renames as it goes; what a call or a path between may write =
   `Written_places` (by ref / array TYPE, not by reference); trap: `tidied`

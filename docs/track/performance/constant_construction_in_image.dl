@@ -1,0 +1,10 @@
+item(id: :constant_construction_in_image, title: "An object built of constants alone in a function is allocated each time it runs", severity: :low) {
+  body(text: """
+    `Node (Empty, Empty)` in a function took a reservation, a load for each word and an
+    allocation, though the image holds such an object for a top-level value. Found by a study
+    of other optimizers, records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06ef57a86846a6a2b224d685c385bc8bb87e:68.
+    """).
+  idea(name: :held_in_image, claim: "A pass that makes each heap construction of constants alone a constant object of the image takes fewer steps and bytes on the tuning programs", verdict: :implemented,
+       evidence: "Constant_objects: over the 41 tuning programs -0.41% of steps and -0.27% of image bytes on the mean; binary-trees -10.9%, rows -2.0%, todo -1.4% of steps, ethernet-udp -2.9% of bytes, twenty-four +0.2% of bytes, no program slower. The figure of binary-trees is of changed work: half of its allocations are gone").
+  closed(as: :done, note: "Constant_objects holds them in the image").
+}

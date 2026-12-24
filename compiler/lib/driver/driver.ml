@@ -20,7 +20,8 @@
    check read, and switch folding (Switch_folding), the refs that never
    leave their function made values (Local_refs), the work that the
    ranges of integers make needless left out (Known_ranges), the values the
-   program has already used again (Value_numbering) and the sinking
+   program has already used again (Value_numbering), the objects built of
+   constants alone held in the image (Constant_objects) and the sinking
    of field loads (Load_sinking), each of which takes
    the verdict before it and validates its own output; slot assignment
    (Slots), validated (Slots_check); emission (Emit); and the
@@ -72,6 +73,7 @@ type options = {
   ranges : Known_ranges.switch;
   repeats : Value_numbering.switch;
   field_loads : Load_sinking.switch;
+  constructions : Constant_objects.switch;
   loop_tests : Held_bounds.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
@@ -95,6 +97,7 @@ let chosen =
     ranges = Use_ranges;
     repeats = Reuse_values;
     field_loads = Sink;
+    constructions = Hold_in_image;
     loop_tests = Hold_bounds;
     coalescing = Coalesce;
     bit_tests = Shared;
@@ -316,8 +319,12 @@ let ssa options layout names captures decided =
   let numbered =
     validated_ssa "after value numbering: " (Value_numbering.program options.repeats ranged)
   in
+  let held =
+    validated_ssa "after constant objects: "
+      (Constant_objects.program options.constructions layout numbered)
+  in
   validated_ssa "after load sinking: "
-    (Load_sinking.program options.field_loads layout names numbered)
+    (Load_sinking.program options.field_loads layout names held)
 
 let validated_slots layout checked slots =
   match Slots_check.check layout checked slots with

@@ -892,6 +892,7 @@ let off_switches : (string * Driver.options) list =
     ("with every move of slot assignment kept", { Driver.chosen with coalescing = Keep_moves });
     ("with no bit test shared", { Driver.chosen with bit_tests = Each_rule });
     ("with every field loaded at its match", { Driver.chosen with field_loads = Keep_loads });
+    ("with every object of constants built", { Driver.chosen with constructions = Build_each });
     ("with every value computed where it is used", { Driver.chosen with repeats = Compute_again });
     ("with every ref an object", { Driver.chosen with refs = Keep_refs });
     ("with no loop turned", { Driver.chosen with loop_tests = Keep_tests });
@@ -961,6 +962,7 @@ let addition_rows =
      every element access from copies, every move kept and every field loaded at its match",
     { without_rows with
       additions = Add_constant; elements = Copy_operands; coalescing = Keep_moves;
+      constructions = Build_each;
       field_loads = Keep_loads } )
 
 let every_off_switch =
@@ -976,6 +978,7 @@ let every_off_switch =
       ranges = Ignore_ranges;
       repeats = Compute_again;
       loop_tests = Keep_tests;
+      constructions = Build_each;
       field_loads = Keep_loads;
       coalescing = Keep_moves;
       bit_tests = Each_rule;
@@ -4295,8 +4298,9 @@ let math_programs_hold runner ~math_file =
    value that differs, both words scalars, so admission takes the seeded
    code and only the comparison can catch it.  The load: [P (a, b, _)]
    read as [P (b, b, _)].  The store: [(7, 3)] assigned as [3] over the
-   second word alone, leaving [(1, 3)]; the ref is an object and its values
-   are read again, not used again, or no load would meet the wrong word. *)
+   second word alone, leaving [(1, 3)]; the ref is an object, its values
+   are read again, not used again, and every object is built at run time, or
+   no load would meet the wrong word. *)
 let seeded_field_text =
   {|datatype p = Z | P of int * int * p
 fun mk (a : int, b : int) = P (a, b, Z)
@@ -4321,7 +4325,8 @@ let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
   let compiled =
     match
       Driver.program
-        { Driver.chosen with repeats = Compute_again; refs = Keep_refs }
+        { Driver.chosen with
+          repeats = Compute_again; refs = Keep_refs; constructions = Build_each }
         ~path:"seeded.sml"
         seeded_field_text
     with
@@ -5610,7 +5615,8 @@ let chain_start_counts_hold runner =
   let executed field_loads =
     let _, started, _, _ =
       counted_run runner
-        { Driver.chosen with field_loads; first_tests = Test_in_callee }
+        { Driver.chosen with
+          field_loads; constructions = Build_each; first_tests = Test_in_callee }
         ~what:"chain start" text
     in
     List.fold_left (fun total (_, n) -> total + n) 0 started
