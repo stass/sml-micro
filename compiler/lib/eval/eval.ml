@@ -61,8 +61,8 @@ type _ Effect.t +=
       message : Value.t;
     }
       -> Eval_types.send_outcome Effect.t
-  | Receive : { deadline : Logical_time.ticks option } -> string option Effect.t
-      (** the bytes of the message, or none once the deadline has come *)
+  | Receive : { deadline : Logical_time.ticks option } -> Mailbox.item option Effect.t
+      (** the item at the head of the mailbox, or none once the deadline has come *)
   | Make_instant : { microseconds : Exact.t } -> Logical_time.ticks Effect.t
   | Register : {
       microseconds : Exact.t;
@@ -116,7 +116,7 @@ end)
 type running =
   | Build_time
   | Program_entry
-  | App_process of { codec : Message_codec.t; messages : Types.t option }
+  | App_process of { app : int; codec : Message_codec.t; messages : Types.t option }
 
 (* One evaluation's state: its bound, the steps it may still take, and what it
    evaluates.  [open_regions] counts the region blocks entered and not yet
@@ -736,7 +736,7 @@ let at_build_time : Primitive.t -> build_time = function
       | Bytes_copy_heap | Bytes_copy_in ) ->
       Runs
   | Named (Process_send | Service_send) -> State "sending a message"
-  | Named (Process_receive | Process_receive_in | Process_receive_by) -> State "receiving a message"
+  | Named (Process_receive _) -> State "receiving a message"
   | Named Time_due -> State "reading the clock"
   | Named (Process_send_after | Process_send_every) -> State "registering a timer"
   | Named Process_cancel -> State "canceling a timer"
@@ -936,7 +936,7 @@ let build_error_constructor span (refusal : Writer.refusal) =
 (* The codec and the message type of the process that runs. *)
 let process_of run span =
   match run.running with
-  | App_process { codec; messages } -> (codec, messages)
+  | App_process { app = _; codec; messages } -> (codec, messages)
   | Build_time | Program_entry ->
       Internal_error.at span "Eval: an operation on processes outside a process"
 
@@ -947,28 +947,44 @@ let send run span destination message =
   | Error refusal -> constructed run Constructor.err
         (Some (constructed run (send_error_constructor span refusal) None))
 
+let number n : Value.t = Integer (Exact.of_int n)
+
+(* Where [item] came from.  The app is the only one that a run has, so it sent
+   every message that no timer did.  The parts stand in label order. *)
+let origin_of run ~app (item : Mailbox.item) =
+  let of_kind (kind : Isa.origin_kind) parts =
+    constructed run (Constructor.of_origin_kind kind) (Some (tuple (List.map number parts)))
+  in
+  match item with
+  | Message _ -> of_kind Origin_kind_peer [ app ]
+  | Firing { token; missed; bytes = _ } -> of_kind Origin_kind_timer [ missed; token ]
+
 (* The message at the head of the mailbox, made of its bytes at [home].  The
    mailbox is that of the process that runs, the only one it has a value of.
    Its byte strings and vectors reach [home].  A constructed value reaches it
    through them alone: whether a datatype has an object of its own is the
    compiler's choice of layout, and a value without one may outlive the
    region. *)
-let receive_by run span home ~deadline mailbox =
+let receive_by run span home ~origin ~deadline mailbox =
   ignore (own_address_of span mailbox : Value.address);
-  match process_of run span with
-  | _, None -> Internal_error.at span "Eval: a receive in a process without a mailbox"
-  | codec, Some messages ->
+  match run.running with
+  | Build_time | Program_entry | App_process { messages = None; _ } ->
+      Internal_error.at span "Eval: a receive in a process without a mailbox"
+  | App_process { app; codec; messages = Some messages } ->
       let builder : Message_codec.builder =
         { construct = constructed run; stamp = (fun () -> stamp run); home }
       in
-      Option.map (Message_codec.decode codec builder messages) (Effect.perform (Receive { deadline }))
+      let received (item : Mailbox.item) : Value.t =
+        let bytes = match item with Message bytes | Firing { bytes; _ } -> bytes in
+        let message = Message_codec.decode codec builder messages bytes in
+        if origin then tuple [ message; origin_of run ~app item ] else message
+      in
+      Option.map received (Effect.perform (Receive { deadline }))
 
-let receive run span home mailbox =
-  match receive_by run span home ~deadline:None mailbox with
+let receive run span home ~origin mailbox =
+  match receive_by run span home ~origin ~deadline:None mailbox with
   | Some message -> message
   | None -> Internal_error.at span "Eval: a receive without a deadline that gave up"
-
-let number n : Value.t = Integer (Exact.of_int n)
 
 let instant_after run span microseconds =
   match run.running with
@@ -1084,14 +1100,14 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   | Process_send | Service_send ->
       let destination, message = operands span arg in
       send run span (destination_of span destination) message
-  | Process_receive -> receive run span Global arg
-  | Process_receive_in ->
+  | Process_receive { form = Waiting; origin } -> receive run span Global ~origin arg
+  | Process_receive { form = Into_region; origin } ->
       let region, mailbox = operands span arg in
-      receive run span (Local (region_of span region)) mailbox
-  | Process_receive_by ->
+      receive run span (Local (region_of span region)) ~origin mailbox
+  | Process_receive { form = Until_instant; origin } ->
       let mailbox, instant = operands span arg in
       let deadline = Some (Logical_time.of_word (integer_of span instant)) in
-      option_value run (receive_by run span Global ~deadline mailbox)
+      option_value run (receive_by run span Global ~origin ~deadline mailbox)
   | Time_due -> instant_after run span (integer_of span arg)
   | Process_send_after -> register run span ~repeats:false arg
   | Process_send_every -> register run span ~repeats:true arg
@@ -1879,16 +1895,17 @@ let progress body : Eval_types.process =
           | _ -> None) }
 
 type start = {
+  app : int;
   codec : Message_codec.t;
   entry : Value_var.t;
   address : Value.address;
   messages : Types.t option;
 }
 
-let process (outcome : outcome) ~step_bound { codec; entry; address; messages } =
+let process (outcome : outcome) ~step_bound { app; codec; entry; address; messages } =
   let span = Value_var.span entry in
   let run =
-    start (App_process { codec; messages }) { next_stamp = outcome.stamps_drawn } step_bound
+    start (App_process { app; codec; messages }) { next_stamp = outcome.stamps_drawn } step_bound
   in
   let arg =
     match messages with

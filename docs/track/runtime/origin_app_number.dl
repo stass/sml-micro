@@ -1,0 +1,11 @@
+item(id: :origin_app_number, title: "Peer {app} gives the app's slot in the engine, not its catalog number", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    Design 10 names an app by its catalog number, 1 to 65,535, as the sender identity of a message.
+    `smlm_engine` numbers the peers of an app by its slot, from 0, and `Process.receiveFrom` shows that
+    number to a program. No message crosses apps yet, so every `Peer` holds the receiver's own slot
+    and nothing is told of another app; a program that compares the number with its catalog is wrong.
+    The first routed message must carry the catalog number, which comes with the catalog at the load.
+    `App_run.app ~number` then takes the same number, and `test_sender` expects it.
+  """).
+}

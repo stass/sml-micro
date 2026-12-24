@@ -146,7 +146,7 @@ test_once(smlm_unit_t *unit)
 	for (uint32_t i = 0; i < COUNT(durations); i++) {
 		const uint64_t due = durations[i] == 0 ? 1 : durations[i];
 		const uint32_t token = first_token(2, 0);
-		const uint32_t want[] = { 7, TIMER_KIND, token, 0 };
+		const uint32_t want[] = { 7, TIMER_KIND, 0, token };
 		program_t p = { .code.size = 0 };
 		uint32_t spent = 0;
 		host_t h;
@@ -210,7 +210,7 @@ test_late(smlm_unit_t *unit)
 		SMLM_CHECK_EQ(unit, spent, TRANCHE + TAKE_PRICE + LEAST_PRICE);
 		SMLM_CHECK(unit, smlm_engine_served(h.e, 0) == TRANCHE);
 		SMLM_CHECK(unit, frame_of(&h, 0)[5] == TIMER_KIND &&
-		    frame_of(&h, 0)[7] == (row->count > INT32_MAX ? INT32_MAX :
+		    frame_of(&h, 0)[6] == (row->count > INT32_MAX ? INT32_MAX :
 		    row->count - 1));
 		host_close(&h);
 	}
@@ -243,9 +243,9 @@ test_every_grant(smlm_unit_t *unit)
 		timer(&p, 0, 3, 10, true, 7);
 		/* The first with a deadline that its tick comes before. */
 		receive_until(&p, 4, 1000);
-		smlm_op_mov(&p.code, 1, 8);
+		smlm_op_mov(&p.code, 1, 7);
 		receive(&p, 4);
-		smlm_op_mov(&p.code, 2, 7);
+		smlm_op_mov(&p.code, 2, 6);
 		receive(&p, 4);
 		smlm_op_cancel(&p.code, 0);
 		receive_until(&p, 8, 2000);
@@ -266,7 +266,7 @@ test_every_grant(smlm_unit_t *unit)
 			frame = frame_of(&h, 0);
 			SMLM_CHECK(unit, frame[1] == rows[i].missed[0] &&
 			    frame[2] == rows[i].missed[1] &&
-			    frame[7] == rows[i].missed[2]);
+			    frame[6] == rows[i].missed[2]);
 			SMLM_CHECK(unit, frame[4] == 7 && frame[8] == 0);
 			/* Three ticks and the last deadline. */
 			SMLM_CHECK(unit, smlm_engine_served(h.e, 0) ==
@@ -497,7 +497,7 @@ test_tick_rate(smlm_unit_t *unit)
 static void
 test_into_region(smlm_unit_t *unit)
 {
-	const uint32_t want[] = { 7, TIMER_KIND, first_token(1, 0), 0 };
+	const uint32_t want[] = { 7, TIMER_KIND, 0, first_token(1, 0) };
 	program_t p = { .code.size = 0 };
 	uint32_t spent = 0;
 	host_t h;
@@ -702,7 +702,7 @@ test_slot_again(smlm_unit_t *unit)
 	receive(&p, 9);
 	smlm_op_mov(&p.code, 1, 9);
 	smlm_op_mov(&p.code, 2, 10);
-	smlm_op_mov(&p.code, 3, 11);
+	smlm_op_mov(&p.code, 3, 12);
 	receive(&p, 9);
 	smlm_op_mov(&p.code, 4, 9);
 	smlm_op_mov(&p.code, 5, 10);
@@ -874,12 +874,40 @@ test_accounts(smlm_unit_t *unit)
 		SMLM_CHECK_EQ(unit, victim->inbox->mailbox.markers, 0);
 		if (t >= 100)
 			SMLM_CHECK(unit, victim->stack[4] == 7 &&
-			    victim->stack[7] == 0);
+			    victim->stack[6] == 0);
 		SMLM_CHECK(unit, smlm_engine_served(h.e, 0) ==
 		    (uint64_t)3 * t * TRANCHE);
 		SMLM_CHECK(unit, smlm_engine_served(h.e, 1) ==
 		    (uint64_t)(t / 100) * TRANCHE);
 	}
+	host_close(&h);
+}
+
+/* A message of a process names the app that sent it, here the second. */
+static void
+test_sender(smlm_unit_t *unit)
+{
+	const uint32_t want[] = { 9, SMLM_ISA_ORIGIN_KIND_PEER, 1, 0 };
+	program_t p[2] = { { .code.size = 0 }, { .code.size = 0 } };
+	bool loaded = false;
+	host_t h;
+
+	registering(&p[0], 1, 0);
+	smlm_op_ret(&p[0].code, 0, 0);
+	registering(&p[1], 8, 0);
+	word_in(&p[1], 0, 9);
+	word_in(&p[1], 1, 0);
+	smlm_op_sends(&p[1].code, 1, 0, WORD);
+	receive(&p[1], 4);
+	/* Waits, so that the frame stays. */
+	receive(&p[1], 0);
+	smlm_op_ret(&p[1].code, 0, 1);
+	hosts_load(unit, &h, p, 2, TICK_HZ, (smlm_config_t){ 0 }, &loaded);
+	SMLM_CHECK(unit, loaded);
+	SMLM_CHECK_EQ(unit, smlm_start(h.e), SMLM_OK);
+	(void)smlm_run(h.e, 1000, SMLM_NEVER);
+	SMLM_CHECK(unit, memcmp(&smlm_engine_peers(h.e, 1)->slots[0].stack[4],
+	    want, sizeof(want)) == 0);
 	host_close(&h);
 }
 
@@ -1001,8 +1029,8 @@ model_receive(model_t *m, uint32_t to[4])
 		return (SMLM_RECEIPT_REMOVED);
 	to[0] = s->value;
 	to[1] = TIMER_KIND;
-	to[2] = s->token;
-	to[3] = s->fired - 1;
+	to[2] = s->fired - 1;
+	to[3] = s->token;
 	s->fired = 0;
 	if (s->period == 0)
 		s->open = false;
@@ -1164,6 +1192,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_alone),
 	SMLM_UNIT_CASE(test_end_of_time),
 	SMLM_UNIT_CASE(test_accounts),
+	SMLM_UNIT_CASE(test_sender),
 #ifdef SMLM_TIMERS_COUNTED
 	SMLM_UNIT_CASE(test_costs),
 #endif

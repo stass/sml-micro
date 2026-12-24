@@ -1274,7 +1274,8 @@ each test's comment names its seed).
   a duration + an instant are); `receiveUntil` = a loop nested in the function, not
   the function calling itself w/ `take`, so that `take` becomes code (test_message_steps
   "a wait and its loop by hand"). SML/NJ's shim gives the primitives looser types, so a
-  comparison here needs its operand annotated (`instant : u64`). The primitives (`timeDue`, `processReceiveBy`,
+  comparison here needs its operand annotated (`instant : u64`). The primitives (`timeDue`,
+  `processReceive{,From}{,In,By}` = one `Primitive.Process_receive {form; origin}`,
   `processSendAfter`, `processSendEvery`, `processCancel`) type + evaluate + compile.
   Compiled (M8.7d): `timeDue` = `Core_ir.Instant_after` = DUE; `processReceiveBy`
   = `Receive_by` = RECVBY, `Lower.lower_receive_by`: an option w/ its number in
@@ -1282,7 +1283,12 @@ each test's comment names its seed).
   one that is a reference (Nullable, Boxed) is made on the fall-through after
   one test (`Beside_message`), its object in the RESERVE before the wait
   (`Reservations.counts ~before ~after`, only for RECVBY). Token = 0 until reply
-  targets. `processSendAfter`/`Every` = `Core_ir.Timer` = TIMER: duration, a word
+  targets. `receiveFrom*` = the same rows: the origin's three words are the value of
+  the datatype `Types.origin` as they stand (constructor order = `Isa.origin_kind`'s
+  numbers, words after the tag = its record in label order: `peers.c` writes them so),
+  one leaf that `Lower.origin_of_message` adds to the message's; w/o it, three unread
+  `u32`. A new kind: `spec/isa`, `Types.origin_argument`, `Core_ir.origin_payloads`,
+  `Eval.origin_of`, `peers.c`. `processSendAfter`/`Every` = `Core_ir.Timer` = TIMER: duration, a word
   that says whether it repeats, message = one run from the token's slot
   (`Select.message_step`, shared w/ the sends); `processCancel` = `Cancel` = CANCEL.
   Key `registrations` asked for (`Driver.mailbox_of`) where a class has none stated +

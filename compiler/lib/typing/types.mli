@@ -263,6 +263,24 @@ val send_error : t
 
 val is_send_error : t -> bool
 
+(** [origin_datatype]: [origin], where a message came from.  It has one
+    constructor for each [Isa.origin_kind], at the position that is the kind's
+    number, so the words that a receive writes are a value of it as they
+    stand; [origin] is its type. *)
+val origin_datatype : datatype
+
+val origin : t
+
+(** Every kind of origin, in the order of the constructors. *)
+val origin_kinds : Isa.origin_kind list
+
+(** The argument of the constructor that stands for a kind of origin.  Its
+    parts, in label order, are the words that a receive writes after the
+    kind's number. *)
+val origin_argument : Isa.origin_kind -> t
+
+val is_origin : t -> bool
+
 (** [is_parse_failure t]: [t] is [parse_failure], also behind an abstract
     type. *)
 val is_parse_failure : t -> bool

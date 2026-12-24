@@ -50,6 +50,10 @@ val of_datatype : Types.datatype -> t list
     that stands for [reason]. *)
 val of_parse_reason : Types.parse_reason -> t
 
+(** [of_origin_kind kind] is the constructor of [Types.origin] that stands for
+    [kind]. *)
+val of_origin_kind : Isa.origin_kind -> t
+
 (** [sibling constructor index] is the constructor at [index] of the type
     [constructor] belongs to, if it has one, without listing the others. *)
 val sibling : t -> int -> t option

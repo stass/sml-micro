@@ -725,8 +725,8 @@ forbid refusal_outside_the_builders if
 # it: it writes the message to the slots from A, its objects to the heap, and
 # after the message the origin in three words, the first an `origin_kind`: for a
 # peer's message the identity of the sending app and zero follow it, and for a
-# timer's the timer's token and the count of firings that the delivery stands
-# for beyond the first, at most the greatest int. RECVR A,d is RECV with the
+# timer's the count of firings that the delivery stands for beyond the first, at
+# most the greatest int, and the timer's token. RECVR A,d is RECV with the
 # objects in the innermost region. Both decide in this order. BadMessage, where
 # d is not the descriptor of the process's own mailbox or it has none, before
 # the ring is read. With the ring empty the step writes nothing: the process waits at
@@ -858,6 +858,10 @@ send_outcome(name: :closed,    number: 2).
 send_outcome(name: :too_large, number: 3).
 
 # Where a delivered message came from, the first of the origin's three words.
+# The language's `origin` is a datatype whose constructors have these numbers, so
+# the three words are a value of it as they stand; hence a kind's further words
+# follow in the label order of its constructor's record, and those it does not
+# have are zero.
 relation origin_kind(name: symbol, number: 0..1) lone per name, lone per number.
 origin_kind(name: :peer,  number: 0).
 origin_kind(name: :timer, number: 1).

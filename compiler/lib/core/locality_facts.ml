@@ -643,21 +643,29 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
       native Process_send [ [ slot; generation ]; value ]
   | Message_step (Send { destination = To_service service; message = _; value }) ->
       native Service_send [ [ service ]; value ]
-  | Message_step (Receive { placement; message }) -> (
-      (* The mailbox has no leaf, and where the message came from is no part
-         of what the primitive gives. *)
-      let count = List.length message.leaves in
+  | Message_step (Receive { placement; message; origin }) -> (
+      (* The mailbox has no leaf, and where the message came from is part of
+         what the primitive gives where the program reads it. *)
+      let count = List.length message.leaves + Option.fold ~none:0 ~some:(fun _ -> 1) origin in
       let received = List.filteri (fun index _ -> index < count) defined in
+      let receive form : Primitive.named =
+        Process_receive { form; origin = Option.is_some origin }
+      in
       match placement with
-      | Heap -> native_giving received Process_receive [ [] ]
-      | In region -> native_giving received ~region Process_receive_in [ [] ])
-  | Message_step (Receive_by { deadline; message; given }) ->
+      | Heap -> native_giving received (receive Waiting) [ [] ]
+      | In region -> native_giving received ~region (receive Into_region) [ [] ])
+  | Message_step (Receive_by { deadline; message; origin; given }) ->
       (* As for a receive; what says that a message came borrows nothing. *)
       let count =
-        match given with Whole_option -> 1 | Beside_message -> 1 + List.length message.leaves
+        match given with
+        | Whole_option -> 1
+        | Beside_message ->
+            1 + List.length message.leaves + Option.fold ~none:0 ~some:(fun _ -> 1) origin
       in
       let received = List.filteri (fun index _ -> index < count) defined in
-      native_giving received Process_receive_by [ []; [ deadline ] ]
+      native_giving received
+        (Process_receive { form = Until_instant; origin = Option.is_some origin })
+        [ []; [ deadline ] ]
   | Message_step (Instant_after duration) -> native Time_due [ [ duration ] ]
   | Message_step (Timer { duration; repeats; message = _; value }) ->
       native

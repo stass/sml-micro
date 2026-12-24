@@ -279,16 +279,16 @@ type message = { descriptor : int; leaves : Core_type.leaf list; words : int }
     the service of this number has when the step runs. *)
 type destination = To_process of { slot : operand; generation : operand } | To_service of operand
 
-(** What a receive with a deadline defines before the origin. *)
+(** What a receive with a deadline defines.  What it may give are the leaves of
+    the message, and with an origin that the program reads, the origin's too. *)
 type given =
   | Whole_option
-      (** the option of the message, a datatype whose constructors are one of no
-          argument and then one of the message's leaves, and whose number lies
-          in a word before them *)
+      (** the option of what it may give, a datatype whose constructors are one
+          of no argument and then one of those leaves, and whose number lies in
+          a word before them *)
   | Beside_message
       (** a [u32] that is 1 where a message came and 0 where none did, and then
-          the message's leaves, which hold no value of their types in the
-          second case *)
+          those leaves, which hold no value of their types in the second case *)
 
 (** A step on the mailboxes and the addresses of the app's processes.  Each acts
     on state of the engine, so none is dropped, made twice or moved over
@@ -298,16 +298,24 @@ type message_step = private
       (** puts a copy of [value], the leaves of [message], into the mailbox of
           the destination, and defines its outcome, a [u32] that is one of
           [Isa.send_outcome]'s numbers; it never waits *)
-  | Receive of { placement : placement; message : message }
+  | Receive of { placement : placement; message : message; origin : Core_type.leaf option }
       (** takes the message at the head of the mailbox of the process, its
           objects made at [placement], and defines its leaves and then
-          [origin_leaves]; it waits while the mailbox is empty, and faults
+          where it came from: a value of [origin], which is the datatype of
+          origins, or without one the [origin_words] that nothing reads; it
+          waits while the mailbox is empty, and faults
           with RegionLimit or HeapLimit where its placement has no room for
           [words] *)
-  | Receive_by of { deadline : operand; message : message; given : given }
+  | Receive_by of {
+      deadline : operand;
+      message : message;
+      origin : Core_type.leaf option;
+      given : given;
+    }
       (** [Receive] into the heap that gives up where the mailbox is empty once
           the instant [deadline], a [u64], has come; it defines what [given]
-          says and then [origin_leaves] *)
+          says of the message and of an [origin], and then the [origin_words]
+          where there is none *)
   | Instant_after of operand
       (** reads the clock and defines the instant, a [u64], this many
           microseconds, a [u64], later *)
@@ -838,9 +846,13 @@ val seal : Core_name.authority -> placement:placement -> computation
 val send :
   Core_name.authority -> destination:destination -> message:message -> value:operand list -> computation
 
-val receive : Core_name.authority -> placement:placement -> message:message -> computation
+val receive :
+  Core_name.authority ->
+  placement:placement -> message:message -> origin:Core_type.leaf option -> computation
 val receive_by :
-  Core_name.authority -> deadline:operand -> message:message -> given:given -> computation
+  Core_name.authority ->
+  deadline:operand ->
+  message:message -> origin:Core_type.leaf option -> given:given -> computation
 
 val instant_after : Core_name.authority -> duration:operand -> computation
 
@@ -856,9 +868,13 @@ val service_address : Core_name.authority -> service:operand -> computation
 (** The leaves of a process's address: its slot and the slot's generation. *)
 val address_leaves : Core_type.leaf list
 
-(** The leaves a receive defines after its message: where the message came
-    from. *)
-val origin_leaves : Core_type.leaf list
+(** What a receive defines after its message where the program does not read
+    where the message came from. *)
+val origin_words : Core_type.leaf list
+
+(** The payload of each constructor of the datatype of origins, in the order of
+    the constructors: the words that a receive writes after the kind's number. *)
+val origin_payloads : Core_type.leaf list list
 
 (** The operands of a step on mailboxes and addresses, in order. *)
 val message_step_operands : message_step -> operand list

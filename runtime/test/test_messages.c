@@ -583,8 +583,8 @@ test_registrations_delivered(smlm_unit_t *unit)
 		SMLM_CHECK_EQ(unit, run_out(unit, &h, GRANT),
 		    2 * TAKE_PRICE(4) + 3 + 1);
 		SMLM_CHECK(unit, returned(&h, 0, (const uint32_t[]){
-		    0x05060708, SMLM_ISA_ORIGIN_KIND_TIMER, again, 1000,
-		    0x01020304, SMLM_ISA_ORIGIN_KIND_TIMER, once, 0 }, 8));
+		    0x05060708, SMLM_ISA_ORIGIN_KIND_TIMER, 1000, again,
+		    0x01020304, SMLM_ISA_ORIGIN_KIND_TIMER, 0, once }, 8));
 		host_close(&h);
 	}
 }

@@ -902,7 +902,7 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
       { nothing with
         scratch = loaded scratch;
         steps = [ { opcode = Opcode_cancel; a = token; second = Immediate 0 } ] }
-  | Receive { placement; message } ->
+  | Receive { placement; message; origin = _ } ->
       let opcode, taken =
         match placement with
         | Heap -> (Isa_types.Opcode_recv, message.words)
@@ -912,7 +912,7 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
         steps = [ at_result opcode (Immediate 0) ];
         message = Some { descriptor = message.descriptor; taken };
       }
-  | Receive_by { deadline; message; given = _ } ->
+  | Receive_by { deadline; message; origin = _; given = _ } ->
       (* The deadline and the token stand where the step writes what it gives.
          No reply target closes with the wait, which the token 0 says. *)
       { nothing with
@@ -928,12 +928,17 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
       let service = second scratch Opcode_whereis service 0 in
       { nothing with scratch = loaded scratch; steps = [ at_result Opcode_whereis service ] }
 
-(* The message of a receive with a deadline. *)
-let awaited : Ssa_ir.operation -> Core_ir.message option = function
-  | Compute (Message_step (Receive_by { message; deadline = _; given = _ })) -> Some message
+(* The message of a receive, and whether it gives up at a deadline. *)
+type awaited = { message : Core_ir.message; by_deadline : bool }
+
+let awaited : Ssa_ir.operation -> awaited option = function
+  | Compute (Message_step (Receive_by { message; deadline = _; origin = _; given = _ })) ->
+      Some { message; by_deadline = true }
+  | Compute (Message_step (Receive { message; placement = _; origin = _ })) ->
+      Some { message; by_deadline = false }
   | Compute
       ( Message_step
-          ( Send _ | Receive _ | Instant_after _ | Timer _ | Cancel _ | Own_address
+          ( Send _ | Instant_after _ | Timer _ | Cancel _ | Own_address
           | Service_address _ )
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
@@ -943,13 +948,16 @@ let awaited : Ssa_ir.operation -> Core_ir.message option = function
   | Load_field _ | Enter_region _ | Leave_region _ ->
       None
 
-let gives_up operation = Option.is_some (awaited operation)
+let gives_up operation =
+  match awaited operation with
+  | Some { by_deadline; message = _ } -> by_deadline
+  | None -> false
 
 let results_fill_span layout (instruction : Ssa_ir.instruction) =
   match awaited instruction.operation with
   | None -> true
-  | Some { leaves; descriptor = _; words = _ } ->
-      let arrival = 1 in
+  | Some { message = { leaves; descriptor = _; words = _ }; by_deadline } ->
+      let arrival = Bool.to_int by_deadline in
       Layout.count layout (List.map Core_name.var_type instruction.defined)
       = arrival + Layout.count layout leaves + Isa.origin_words
 

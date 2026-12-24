@@ -69,6 +69,9 @@ let of_parse_reason (reason : Types.parse_reason) =
   of_declared Types.parse_failure_datatype index
     { constructor_name = Types.parse_reason_name reason; has_argument = false }
 
+let of_origin_kind kind =
+  List.nth (of_datatype Types.origin_datatype) (Isa.origin_kind_info kind).number
+
 let sibling constructor index =
   match constructor.owner with
   | Builtin builtin -> List.nth_opt (of_builtin builtin) index

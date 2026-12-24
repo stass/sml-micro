@@ -82,6 +82,7 @@ val program :
     mailbox of messages of the type [messages], or with none where its entry
     takes a unit alone. *)
 type start = {
+  app : int;  (** the number of its app, 0 to 65,535 *)
   codec : Message_codec.t;
   entry : Value_var.t;
   address : Value.address;

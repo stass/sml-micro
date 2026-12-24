@@ -1,0 +1,16 @@
+item(id: :token_comparison, title: "A timer's origin gives its token, and a program cannot compare two tokens", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    `Process.receiveFrom` gives `Timer {token, missed}`, and all that a program can do with the token
+    is to cancel it. `=` on tokens is refused with the advice to give each timer a message of its own,
+    which was the only way to tell two timers apart before a message had an origin. A program with two
+    timers of one message type and one value still has no other way. An Erlang program compares the
+    reference that `erlang:start_timer/3` gave with the one in the timeout message.
+    A comparison would be of one word, `Equal_integer` at `u32`. What it must say: a token's word comes
+    round again after very many registrations, so equal tokens name the same timer only while the
+    program lets go of a token once its last message has come, as the Basis asks already. A reply's
+    origin will hold a token too, where a client that waits for one of two answers needs the same.
+  """).
+  idea(name: :equality_on_tokens, claim: "`=` and `<>` on tokens, as on addresses, let a program tell two timers of one message apart; settled by the first program that needs it, a client with two requests open",
+       verdict: :untested, evidence: "").
+}

@@ -1827,8 +1827,8 @@ let receive_span () =
     let message : Core_ir.message = { descriptor = 0; leaves; words = 0 } in
     let deadline = Core_ir.Var (var (Core_type.Integer U64)) in
     Select.results_fill_span layout
-      { defined = List.map var (defined @ Core_ir.origin_leaves);
-        operation = Compute (Core_ir.receive_by authority ~deadline ~message ~given);
+      { defined = List.map var (defined @ Core_ir.origin_words);
+        operation = Compute (Core_ir.receive_by authority ~deadline ~message ~origin:None ~given);
         place }
   in
   let in_slots, references =

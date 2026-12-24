@@ -125,8 +125,13 @@ type given = Whole_option | Beside_message
 
 type message_step =
   | Send of { destination : destination; message : message; value : operand list }
-  | Receive of { placement : placement; message : message }
-  | Receive_by of { deadline : operand; message : message; given : given }
+  | Receive of { placement : placement; message : message; origin : Core_type.leaf option }
+  | Receive_by of {
+      deadline : operand;
+      message : message;
+      origin : Core_type.leaf option;
+      given : given;
+    }
   | Instant_after of operand
   | Timer of { duration : operand; repeats : bool; message : message; value : operand list }
   | Cancel of operand
@@ -316,11 +321,11 @@ let seal (_ : Core_name.authority) ~placement = Build_step (Seal { placement })
 let send (_ : Core_name.authority) ~destination ~message ~value =
   Message_step (Send { destination; message; value })
 
-let receive (_ : Core_name.authority) ~placement ~message =
-  Message_step (Receive { placement; message })
+let receive (_ : Core_name.authority) ~placement ~message ~origin =
+  Message_step (Receive { placement; message; origin })
 
-let receive_by (_ : Core_name.authority) ~deadline ~message ~given =
-  Message_step (Receive_by { deadline; message; given })
+let receive_by (_ : Core_name.authority) ~deadline ~message ~origin ~given =
+  Message_step (Receive_by { deadline; message; origin; given })
 
 let instant_after (_ : Core_name.authority) ~duration = Message_step (Instant_after duration)
 
@@ -333,16 +338,23 @@ let own_address (_ : Core_name.authority) = Message_step Own_address
 let service_address (_ : Core_name.authority) ~service = Message_step (Service_address service)
 let address_leaves : Core_type.leaf list = [ Integer U32; Integer U32 ]
 
-let origin_leaves : Core_type.leaf list =
+let origin_words : Core_type.leaf list =
   List.init Isa.origin_words (fun _ : Core_type.leaf -> Integer U32)
+
+let origin_payloads : Core_type.leaf list list =
+  let payload : Isa.origin_kind -> Core_type.leaf list = function
+    | Origin_kind_peer -> [ Integer U16 ]
+    | Origin_kind_timer -> [ Integer I32; Integer U32 ]
+  in
+  List.map payload Types.origin_kinds
 
 let message_step_operands = function
   | Send { destination = To_process { slot; generation }; message = _; value } ->
       slot :: generation :: value
   | Send { destination = To_service service; message = _; value } -> service :: value
-  | Receive { placement = _; message = _ } | Own_address -> []
+  | Receive _ | Own_address -> []
   | Service_address service -> [ service ]
-  | Receive_by { deadline; message = _; given = _ } -> [ deadline ]
+  | Receive_by { deadline; message = _; origin = _; given = _ } -> [ deadline ]
   | Instant_after duration -> [ duration ]
   | Timer { duration; repeats = _; message = _; value } -> duration :: value
   | Cancel token -> [ token ]
@@ -610,8 +622,8 @@ let map_operands f computation =
             Send { destination; message; value = fs value }
         | (Receive _ | Own_address) as step -> step
         | Service_address service -> Service_address (f service)
-        | Receive_by { deadline; message; given } ->
-            Receive_by { deadline = f deadline; message; given }
+        | Receive_by { deadline; message; origin; given } ->
+            Receive_by { deadline = f deadline; message; origin; given }
         | Instant_after duration -> Instant_after (f duration)
         | Timer { duration; repeats; message; value } ->
             Timer { duration = f duration; repeats; message; value = fs value }
@@ -658,8 +670,8 @@ let rec renamed_in ~from ~into block =
     | Build_step (Reserve { placement = p; length }) ->
         Build_step (Reserve { placement = placement p; length })
     | Build_step (Seal { placement = p }) -> Build_step (Seal { placement = placement p })
-    | Message_step (Receive { placement = p; message }) ->
-        Message_step (Receive { placement = placement p; message })
+    | Message_step (Receive { placement = p; message; origin }) ->
+        Message_step (Receive { placement = placement p; message; origin })
     | ( Build { place = Appended_to _; _ }
       | Build_step (Copy _ | Put _)
       | Message_step

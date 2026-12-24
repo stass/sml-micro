@@ -1235,13 +1235,9 @@ let constructors_of registry span (tycon : Types.tycon) =
       | Some declared -> declared.constructors
       | None -> (
           (* The Basis names it, and no declaration of a program makes it. *)
-          let ty = Types.constructed tycon [] in
-          match Constructor.of_datatype datatype with
-          | (_ :: _) as constructors
-            when Types.is_parse_failure ty || Types.is_send_error ty || Types.is_build_error ty ->
-              List.map (fun con -> (con, Types.monomorphic ty)) constructors
-          | _ :: _ | [] ->
-              Internal_error.at span "a datatype the program does not declare"))
+          match Initial.made_constructors datatype with
+          | _ :: _ as constructors -> constructors
+          | [] -> Internal_error.at span "a datatype the program does not declare"))
   | Abstract _ -> revealed_abstract ()
 
 (* The nodes of the structure of [leaves] ([assigned]), at least one and

@@ -39,4 +39,4 @@ let app ~step_bound (manifest : Manifest.t) text =
   or_fail Eval.describe_stop
     (App_run.app closed.typed
        (List.map class_of manifest.classes)
-       ~message_limit:manifest.max_message_bytes ~tick_hz:1000 ~step_bound)
+       ~number:0 ~message_limit:manifest.max_message_bytes ~tick_hz:1000 ~step_bound)

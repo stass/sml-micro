@@ -375,6 +375,7 @@ let says tally part = List.exists (contains ~part) tally.said
 
 let seeds =
   [ "outcomes_exchanged"; "fields_exchanged"; "no_wake"; "origin_over_message";
+    "origin_parts_exchanged";
     "exact_refused"; "outcome_unwritten"; "token_kept"; "firing_lost"; "canceled_live" ]
 
 (* The first program whose comparison finds the runner's fault, and what it
@@ -444,7 +445,8 @@ let () =
   in
   let total = { runs = 0; events = 0; said = [] } in
   let written =
-    App_programs.written @ App_programs.timed @ App_programs.timers @ App_programs.kinds
+    App_programs.written @ App_programs.timed @ App_programs.timers
+    @ App_programs.origins @ App_programs.kinds
     @ App_programs.of_note (read_file note) @ of_directory directory
   in
   List.iter

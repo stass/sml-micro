@@ -533,12 +533,57 @@ let wait_until () =
   Alcotest.(check (list int)) "receives, allocations, calls" [ 1; 0; 0; 0; 0 ]
     (List.map steps [ "RECVBY"; "ALLOC"; "TRYALLOC"; "CALL"; "TAILCALL" ])
 
+(* What a program pays that keeps the option of a receive with a deadline: of the
+   origin, the words of the result in an object of its own, where that of a
+   message alone lies in slots.  The object of a message with objects lies in the
+   room reserved before the wait, and that of another reserves for itself. *)
+let kept_option () =
+  let steps ty receive =
+    let text =
+      Printf.sprintf
+        "fun main ((), self : %s Process.mailbox) =\n\
+         let val kept = Array.array (1, NONE) val limit = Time.deadline (Time.fromSeconds 1)\n\
+         in Array.update (kept, 0, Process.%s (self, limit)); ignore (Array.length kept) end"
+        ty receive
+    in
+    let is_counted line =
+      List.exists (fun prefix -> String.starts_with ~prefix line) [ "RESERVE"; "RECVBY"; "ALLOC " ]
+    in
+    List.filter is_counted (List.map String.trim (code (built one text)))
+  in
+  let check ty receive expected =
+    Alcotest.(check (list string)) (receive ^ " of " ^ ty) expected (steps ty receive)
+  in
+  check "u32" "receiveBy" [ "RECVBY r1,0" ];
+  check "u32" "receiveFromBy" [ "RECVBY r1,0"; "RESERVE 5"; "ALLOC r6,r6,4" ];
+  check "string" "receiveBy" [ "RESERVE 18"; "RECVBY r1,0" ];
+  check "string" "receiveFromBy" [ "RESERVE 25"; "RECVBY r1,0"; "ALLOC r8,r8,4" ];
+  check "unit" "receiveFromBy" [ "RECVBY r1,0" ]
+
+(* A receive that tells the origin is the step of one that does not, and to take
+   its message alone costs nothing more. *)
+let same_step () =
+  let text origin =
+    let from = if origin then "From" else "" in
+    let of_origin = if origin then "#message " else "" in
+    Printf.sprintf
+      "fun main ((), self : int Process.mailbox) =\n\
+       let val a = %s(Process.receive%s self)\n\
+       val b = region r limit 64 in %s(Process.receive%sIn (r, self)) + 1 end\n\
+       in ignore (a div b) end"
+      of_origin from of_origin from
+  in
+  Alcotest.(check (list string)) "the code" (code (built one (text false)))
+    (code (built one (text true)))
+
 let () =
   Alcotest.run "message steps"
     [ ("code", goldens);
       ( "programs",
         [ Alcotest.test_case "the roots across a wait" `Quick roots;
           Alcotest.test_case "the words of the origin" `Quick origin;
+          Alcotest.test_case "what a kept option costs" `Quick kept_option;
+          Alcotest.test_case "one step for both forms" `Quick same_step;
           Alcotest.test_case "the mailboxes in the image" `Quick mailboxes;
           Alcotest.test_case "with choices off, and twice" `Quick both_ways;
           Alcotest.test_case "functions as code" `Quick as_code;

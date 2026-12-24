@@ -1,7 +1,7 @@
 # Waiting for messages
 
 How to write a process that has work of several steps and still answers what
-it is sent meanwhile. There are four patterns; each is shown by a whole program,
+it is sent meanwhile. There are five patterns; each is shown by a whole program,
 which the tests build and run. The programs have no devices: a process
 of each stands for the far end, a sensor or a kettle. What each
 operation promises is said in [`basis/process.sml`](../../basis/process.sml) and
@@ -11,6 +11,7 @@ in [design section 12](../design/12-applications-and-processes.md).
 |---|---|
 | Asks, and shows whatever answer comes | [One step](#one-step) |
 | Carries out several steps in a fixed order | [A sequence](#a-sequence) |
+| Gets the same message from a timer and from others | [A timer or another process](#a-timer-or-another-process) |
 | Behaves differently from one time to the next | [Modes](#modes) |
 | Serves a device or a service that others share | [A shared device](#a-shared-device) |
 
@@ -92,7 +93,7 @@ Nothing here notices a sensor that never answers: this wait has no time limit. T
 next pattern has one.
 
 This is enough as long as what to do next can be read from the message alone. When it
-depends on which step came before, use one of the next two patterns.
+depends on which step came before, use [a sequence](#a-sequence) or [modes](#modes).
 
 ## A sequence
 
@@ -218,6 +219,62 @@ Five rules keep such a program right:
   `ref` of an `option`, which has room for one, and the program looks there
   when the sequence ends. While none runs, the process waits with another function
   than `other`, one that ends the wait with the request.
+
+## A timer or another process
+
+A mailbox does not say who put a message there. Where that matters, use
+`Process.receiveFrom`: its result is `{message, origin}`, and the origin is `Peer`
+for a message that a process sent, and `Timer` for one that a timer of `sendEvery`
+or `sendAfter` delivered. This clock moves on with each tick of its timer; when someone
+presses its button, which sends the same message, it shows the time.
+
+```sml
+datatype press = Press
+
+fun clock ((), self : press Process.mailbox) =
+  let
+    fun run (_, 0) = ()
+      | run (seconds, presses) =
+          case Process.receiveFrom self of
+            {message = Press, origin = Process.Timer {missed, ...}} =>
+              run (seconds + 1 + missed, presses)
+          | {message = Press, origin = Process.Peer _} =>
+              ( Service.send (Services.screen, seconds)
+              ; run (seconds, presses - 1) )
+  in
+    Process.sendEvery (self, Time.fromSeconds 1, Press);
+    run (0, 3)
+  end
+```
+
+`missed` counts the further ticks that this one message stands for, because they came
+while it was still waiting; so the clock stays right however long the process was busy.
+
+`Timer` also holds the `token` that `sendEvery` gave, which `Process.cancel` takes.
+`Peer {app}` holds the number of the app that the message came from. It does not say which
+process of that app: one that wants an answer puts its address in the message, as the
+question to the sensor does above.
+
+`receiveFromBy` and `receiveFromIn` do the same for `receiveBy` and for `receiveIn`. If each message has a constructor of its own, as `Show` above,
+the message says enough and `receive` will do.
+
+The rest of the program presses the button three times and stands for the screen:
+
+```sml
+fun button ((), self : unit Process.mailbox) =
+  let
+    fun press 0 = ()
+      | press n =
+          ( Process.receiveBy (self, Time.deadline (Time.fromSeconds 2))
+          ; Service.send (Services.clock, Press)
+          ; press (n - 1) )
+  in
+    press 3
+  end
+
+fun screen ((), self : int Process.mailbox) : unit =
+  (Process.receive self; screen ((), self))
+```
 
 ## Modes
 

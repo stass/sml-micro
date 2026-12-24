@@ -158,9 +158,9 @@ let computation_step layout span (computation : Core_ir.computation) =
   | Build { place = Appended_to _; length = _; fields = _ }
   | Build_step (Copy _ | Put _ | Seal _) ->
       plain
-  | Message_step (Receive { placement; message }) ->
+  | Message_step (Receive { placement; message; origin = _ }) ->
       received (placed placement) message
-  | Message_step (Receive_by { deadline = _; message; given = _ }) ->
+  | Message_step (Receive_by { deadline = _; message; origin = _; given = _ }) ->
       received Heap_allocation message
   | Message_step
       (Send _ | Instant_after _ | Timer _ | Cancel _ | Own_address | Service_address _) ->

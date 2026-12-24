@@ -214,6 +214,8 @@ let region_opening cx region limit =
   Printf.sprintf "region %s limit %s" (Core_name.region_text region)
     (limit_text cx limit)
 
+let with_origin origin = if Option.is_some origin then " with its origin" else ""
+
 (* [leaf_text cx computation] is a computation as text: the operation and
    its type, then its operands; a match, a decision or a region block by
    its first line alone. *)
@@ -329,11 +331,13 @@ let leaf_text cx (computation : Core_ir.computation) =
       applied
         (Printf.sprintf "send to %s by descriptor %d" destination message.descriptor)
         (List.map (operand_text cx) value)
-  | Message_step (Receive { placement; message }) ->
-      placed (Printf.sprintf "receive by descriptor %d" message.descriptor) placement
-  | Message_step (Receive_by { deadline; message; given }) ->
+  | Message_step (Receive { placement; message; origin }) ->
+      placed
+        (Printf.sprintf "receive%s by descriptor %d" (with_origin origin) message.descriptor)
+        placement
+  | Message_step (Receive_by { deadline; message; origin; given }) ->
       applied
-        (Printf.sprintf "receive %sby descriptor %d until"
+        (Printf.sprintf "receive%s %sby descriptor %d until" (with_origin origin)
            (match given with Whole_option -> "" | Beside_message -> "beside its arrival ")
            message.descriptor)
         [ operand_text cx deadline ]

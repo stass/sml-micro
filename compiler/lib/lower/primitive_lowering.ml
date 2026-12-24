@@ -47,9 +47,7 @@ type form =
   | Bytes_seal
   | Bytes_seal_in
   | Send
-  | Receive
-  | Receive_in
-  | Receive_by
+  | Receive of { form : Primitive.receive_form; origin : bool }
   | Instant_after
   | Timer of { repeats : bool }
   | Cancel
@@ -153,11 +151,9 @@ let form : Primitive.t -> form = function
   | Named Array_zeroed_in -> New_zeroed_array_in
   | Named Freeze -> Freeze
   | Named (Process_send | Service_send) -> Send
-  | Named Process_receive -> Receive
-  | Named Process_receive_in -> Receive_in
+  | Named (Process_receive { form; origin }) -> Receive { form; origin }
   | Named Process_self -> Own_address
   | Named Service_whereis -> Service_address
-  | Named Process_receive_by -> Receive_by
   | Named Time_due -> Instant_after
   | Named Process_send_after -> Timer { repeats = false }
   | Named Process_send_every -> Timer { repeats = true }

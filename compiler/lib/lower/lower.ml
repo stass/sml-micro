@@ -1853,14 +1853,15 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
         (List.map
            (fun gave -> ((Isa.send_outcome_info gave).number, refusal gave))
            Isa.send_outcome_list)
-  | Receive, [] ->
-      lower_receive ~name cx builder exp result primitive ~arg_ty (Core_ir.heap cx.state.authority)
-  | Receive_in, [] ->
+  | Receive { form = Waiting; origin }, [] ->
+      lower_receive ~name cx builder exp result primitive ~arg_ty ~origin
+        (Core_ir.heap cx.state.authority)
+  | Receive { form = Into_region; origin }, [] ->
       (* As for [New_array_in], the region argument has no leaves. *)
-      lower_receive ~name cx builder exp result primitive ~arg_ty
+      lower_receive ~name cx builder exp result primitive ~arg_ty ~origin
         (Core_ir.in_region cx.state.authority (innermost cx exp.span))
-  | Receive_by, [ deadline ] ->
-      lower_receive_by ~name cx builder exp result primitive ~arg_ty deadline
+  | Receive { form = Until_instant; origin }, [ deadline ] ->
+      lower_receive_by ~name cx builder exp result primitive ~arg_ty ~origin deadline
   | Instant_after, [ duration ] ->
       compute builder (Core_ir.instant_after cx.state.authority ~duration)
   | Timer { repeats }, duration :: value ->
@@ -1969,7 +1970,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Element_write | Object_length | New_zeroed_array | New_zeroed_array_in | Freeze
       | View_length _ | View_read _ | View_slice _ | Bit_read | Append_views
       | Bytes_limit | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _
-      | Bytes_seal | Bytes_seal_in | Receive | Receive_in | Receive_by
+      | Bytes_seal | Bytes_seal_in
+      | Receive { form = Waiting | Into_region | Until_instant; origin = _ }
       | Instant_after | Timer _ | Cancel | Own_address | Service_address
       | Service_number _ ),
       _ ) ->
@@ -1991,33 +1993,45 @@ and message_of cx (exp : Typed_tree.exp) primitive ~arg_ty : Core_ir.message =
       in
       { descriptor = number; leaves = leaves cx exp.span ty; words = figures.words }
 
-(* A receive at [placement]: its message, the leaves of [result], and then where
-   it came from, which no primitive gives. *)
-and lower_receive ~name cx builder (exp : Typed_tree.exp) result primitive ~arg_ty placement =
+(* Where a message came from, for a receive whose primitive gives it if
+   [origin]: the leaf that the program reads, or else the words that nothing
+   does. *)
+and origin_of_message cx span ~origin : Core_type.leaf option * Core_type.leaf list =
+  if not origin then (None, Core_ir.origin_words)
+  else
+    match leaves cx span Types.origin with
+    | [ leaf ] -> (Some leaf, [])
+    | [] | _ :: _ :: _ -> Internal_error.at span "an origin that is not one datatype"
+
+(* A receive at [placement]: the leaves of [result], which are the message's and
+   those of an [origin] that the program reads. *)
+and lower_receive ~name cx builder (exp : Typed_tree.exp) result primitive ~arg_ty ~origin
+    placement =
   let message = message_of cx exp primitive ~arg_ty in
+  let origin, unread = origin_of_message cx exp.span ~origin in
   let received = List.map (fresh cx name exp.span) result in
-  let origin = List.map (fresh cx "origin" exp.span) Core_ir.origin_leaves in
   emit builder
-    { Core_ir.defined = received @ origin;
-      computation = Core_ir.receive cx.state.authority ~placement ~message;
+    { Core_ir.defined = received @ List.map (fresh cx "origin" exp.span) unread;
+      computation = Core_ir.receive cx.state.authority ~placement ~message ~origin;
       span = exp.span };
   operands received
 
-(* A receive that gives up at [deadline]: the option of its message, whose leaves
-   are [result].  Its step writes the constructor's number and then the message,
-   which is the option itself where that lies in slots with its number.  An
-   option that is one reference is made from the message, on the arm that the
-   code goes on to, where its object can lie in the room reserved before the
-   receive. *)
-and lower_receive_by ~name cx builder (exp : Typed_tree.exp) result primitive ~arg_ty deadline =
+(* A receive that gives up at [deadline]: the option of its message, or of its
+   message and origin, whose leaves are [result].  Its step writes the
+   constructor's number and then the message, which is the option itself where
+   that lies in slots with its number.  An option that is one reference is made
+   from the message, on the arm that the code goes on to, where its object can
+   lie in the room reserved before the receive. *)
+and lower_receive_by ~name cx builder (exp : Typed_tree.exp) result primitive ~arg_ty ~origin
+    deadline =
   let span = exp.span in
   let message = message_of cx exp primitive ~arg_ty in
+  let origin, unread = origin_of_message cx span ~origin in
   let received given leaves =
     let defined = List.map (fresh cx name span) leaves in
-    let origin = List.map (fresh cx "origin" span) Core_ir.origin_leaves in
     emit builder
-      { Core_ir.defined = defined @ origin;
-        computation = Core_ir.receive_by cx.state.authority ~deadline ~message ~given;
+      { Core_ir.defined = defined @ List.map (fresh cx "origin" span) unread;
+        computation = Core_ir.receive_by cx.state.authority ~deadline ~message ~origin ~given;
         span };
     operands defined
   in
@@ -2026,7 +2040,9 @@ and lower_receive_by ~name cx builder (exp : Typed_tree.exp) result primitive ~a
   match numbered_in_slots cx.state some.datatype with
   | true -> received Whole_option result
   | false -> (
-      match received Beside_message (Core_type.Integer U32 :: message.leaves) with
+      match received Beside_message
+          ((Core_type.Integer U32 :: message.leaves) @ Option.to_list origin)
+      with
       | [] -> Internal_error.at span "a receive that says nothing of an arrival"
       | arrived :: payload ->
           let nothing_came =

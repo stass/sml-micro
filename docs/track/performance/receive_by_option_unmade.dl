@@ -6,6 +6,9 @@ item(id: :receive_by_option_unmade, title: "A receive with a deadline makes an o
     of one reference that is a move, a constant and a second test; for one of more than three slots it
     is also an object of the message's words and a header, and loads that read it back. An option that
     lies in slots with its number costs none of this.
+    `receiveFromBy` meets it for nearly every message: the origin's three words make the option of any
+    message of one slot or more an object. For a `u32`, a match on the result that reads the message
+    alone costs RESERVE 5, four moves, ALLOC, a test of the reference and a load more than `receiveBy`.
   """).
   idea(name: :match_of_match, claim: "Joining the match on the option to the arms that make it removes the object and the second test; counted in steps and allocated words of runtime/test/apps/deadlines.sml",
        verdict: :untested, evidence: "").

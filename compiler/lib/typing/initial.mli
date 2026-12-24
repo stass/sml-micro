@@ -39,6 +39,11 @@ val environment : Env.t
 (** [constructor_scheme con] is the scheme of an initial constructor. *)
 val constructor_scheme : Constructor.t -> Types.scheme
 
+(** [made_constructors datatype] is every constructor of a datatype that the
+    compiler makes, with its type, in declaration order; none for a datatype
+    that a program declares. *)
+val made_constructors : Types.datatype -> (Constructor.t * Types.scheme) list
+
 (** [primitive_scheme named] is the type of a named primitive: [quotI32]
     is [i32 * i32 -> i32], [i32ToU8Option] is [i32 -> u8 option], a shift
     takes a [word] count, and [boundsFault] and [unreachableFault] are

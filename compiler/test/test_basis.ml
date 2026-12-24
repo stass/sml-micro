@@ -570,8 +570,12 @@ let expected_types =
       "Process.send : 'a pid * local 'a -> (unit, sendError) result";
       "Process.receive : 'a mailbox -> 'a";
       "Process.receiveIn : region * 'a mailbox -> local 'a";
+      "Process.receiveFrom : 'a mailbox -> {message : 'a, origin : origin}";
+      "Process.receiveFromIn : region * 'a mailbox -> local {message : 'a, origin : origin}";
       "Process.self : 'a mailbox -> 'a pid";
       "Process.receiveBy : 'a mailbox * Time.instant -> 'a option";
+      "Process.receiveFromBy : 'a mailbox * Time.instant -> \
+       {message : 'a, origin : origin} option";
       "Process.receiveUntil : 'a mailbox * Time.instant * ('a -> 'b option) -> 'b option";
       "Process.sendAfter : 'a mailbox * Time.duration * 'a -> token";
       "Process.sendEvery : 'a mailbox * Time.duration * 'a -> token";

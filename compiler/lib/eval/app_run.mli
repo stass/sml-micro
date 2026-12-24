@@ -39,8 +39,9 @@ type process_class = {
 
 type t
 
-(** [app typed classes ~message_limit ~tick_hz ~step_bound] is the app of the program
-    [typed], or why the evaluation of its top level stopped.  [typed] has
+(** [app typed classes ~number ~message_limit ~tick_hz ~step_bound] is the app of the program
+    [typed], which its messages name by [number], from 0 to 65,535, as the
+    engine's name its app, or why the evaluation of its top level stopped.  [typed] has
     passed the checks of a build, that of its messages included; a message is
     at most [message_limit] bytes; the top level, and each process until its
     end, takes at most [step_bound] steps; the clock counts [tick_hz] ticks a
@@ -50,6 +51,7 @@ type t
 val app :
   Typed_tree.program ->
   process_class list ->
+  number:int ->
   message_limit:int ->
   tick_hz:int ->
   step_bound:int ->

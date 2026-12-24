@@ -98,11 +98,11 @@ type process =
     }
   | Receives of {
       deadline : Logical_time.ticks option;
-      resume : string option -> process;
+      resume : Mailbox.item option -> process;
       abandon : unit -> unit;
     }
-      (** resumed with the bytes of the message at the head of its mailbox
-          (Message_codec), or with none where it gives up at its deadline *)
+      (** resumed with the item at the head of its mailbox, or with none where
+          it gives up at its deadline *)
   | Makes_instant of {
       microseconds : Exact.t;
       resume : Logical_time.ticks -> process;

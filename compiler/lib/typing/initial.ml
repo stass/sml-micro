@@ -98,6 +98,18 @@ let constructor_scheme (con : Constructor.t) =
   | Declared _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
+let made_constructors datatype =
+  let ty = Types.constructed (Datatype datatype) [] in
+  let constructors = Constructor.of_datatype datatype in
+  if Types.is_origin ty then
+    List.map2
+      (fun con kind ->
+        (con, Types.monomorphic (arrow (Types.origin_argument kind) Types.origin)))
+      constructors Types.origin_kinds
+  else if Types.is_parse_failure ty || Types.is_send_error ty || Types.is_build_error ty then
+    List.map (fun con -> (con, Types.monomorphic ty)) constructors
+  else []
+
 (* The constructors of [builtin] that a name binds: not [::], which the
    operator always means. *)
 let named_constructors builtin =
@@ -291,20 +303,20 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
              marked_tuple
                [ (pid a, plain); (a, local) ]
                (result unit Types.send_error, plain)))
-  | Process_receive ->
-      Types.generic_scheme ~arity:1 (one_variable (fun a -> arrow (mailbox a) a))
-  | Process_receive_in ->
+  | Process_receive { form; origin } ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a ->
-             marked (pair Types.region (mailbox a), plain) (a, local)))
+             let given =
+               if origin then Types.record [ ("message", a); ("origin", Types.origin) ] else a
+             in
+             match form with
+             | Waiting -> arrow (mailbox a) given
+             | Into_region -> marked (pair Types.region (mailbox a), plain) (given, local)
+             | Until_instant -> arrow (pair (mailbox a) (integer U64)) (option given)))
   | Process_self ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (mailbox a) (pid a)))
   | Time_due -> Types.monomorphic (arrow (integer U64) (integer U64))
-  | Process_receive_by ->
-      Types.generic_scheme ~arity:1
-        (one_variable (fun a ->
-             arrow (pair (mailbox a) (integer U64)) (Types.constructed (Builtin Option) [ a ])))
   | Process_send_after | Process_send_every ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a ->
@@ -377,20 +389,16 @@ let environment =
    and [Buffer.buildInto].  [Buffer] also holds the writer type and
    [buildError] with its constructors, [Parse] the reason of the parse form,
    [failure], with its constructors, and [Process] the types of a process's
-   address, of its mailbox and of a registration's token, and [sendError] with its constructors, and
+   address, of its mailbox and of a registration's token, and [sendError] and
+   [origin] with their constructors, and
    [Service] the type of a service. *)
 let build_structures =
   let build name destination =
     Env.Value_name { name; entry = Build destination }
   in
-  let enumeration name datatype ty =
+  let datatype name made ty =
     let definition = Types.monomorphic ty in
-    let constructors =
-      Env.constructor_scope
-        (List.map
-           (fun con -> (con, definition))
-           (Constructor.of_datatype datatype))
-    in
+    let constructors = Env.constructor_scope (made_constructors made) in
     [ Env.Type_name { name; meaning = { definition; constructors } };
       Env.Opened constructors ]
   in
@@ -403,13 +411,14 @@ let build_structures =
     structure "Buffer"
       ([ build "buildInto" (Writer ());
          Env.abbreviation "writer" (Types.monomorphic Types.writer) ]
-      @ enumeration "buildError" Types.build_error_datatype Types.build_error);
+      @ datatype "buildError" Types.build_error_datatype Types.build_error);
     structure "Parse"
-      (enumeration "failure" Types.parse_failure_datatype Types.parse_failure);
+      (datatype "failure" Types.parse_failure_datatype Types.parse_failure);
     structure "Process"
       (builtin_type "pid" Pid :: builtin_type "mailbox" Mailbox
       :: Env.abbreviation "token" (Types.monomorphic Types.token)
-      :: enumeration "sendError" Types.send_error_datatype Types.send_error);
+      :: datatype "sendError" Types.send_error_datatype Types.send_error
+      @ datatype "origin" Types.origin_datatype Types.origin);
     structure "Service" [ builtin_type "service" Service ] ]
 
 (* The structure [Primitive]: every named primitive under its name, and

@@ -42,6 +42,11 @@ val timed : t list
     registration free, and a message of each layout by a timer. *)
 val timers : t list
 
+(** The programs that ask where a message came from: which timer, how many ticks
+    one stands for, a tick beside a process's message of the same value, and a
+    message of each layout by each form. *)
+val origins : t list
+
 (** The messages of each kind of type. *)
 val kinds : t list
 

@@ -1,0 +1,13 @@
+item(id: :origin_parts_from_one_table, title: "The parts of each kind of origin are stated in four places", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    `spec/isa` gives the kinds of origin their numbers; the names and types of a kind's parts stand in
+    `Types.origin_argument`, `Core_ir.origin_payloads` and `Eval.origin_of`, and their order in the
+    step (`smlm_peers_receive`). Core_check compares the first two by type, and the comparison of
+    compiled apps with the evaluator catches the step (seed origin_parts_exchanged); two parts of one
+    type exchanged in the first two would be found by that comparison alone. The replies and the
+    monitors add three kinds.
+  """).
+  idea(name: :origin_part_relation, claim: "A relation of a kind's parts in spec/isa, each with its position, name and scalar type, from which the four are generated or derived, takes fewer lines than the four once Reply and Monitor are there; settled by writing it with the row of reply targets",
+       verdict: :untested, evidence: "").
+}

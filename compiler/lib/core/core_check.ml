@@ -342,6 +342,28 @@ let defines declaration defined (found : Core_type.leaf list) =
         :: _ ) ) ->
       false
 
+(* What a receive defines of where its message came from: what the program reads
+   and what it does not. *)
+let origin_defined = function
+  | Some origin -> ([ origin ], [])
+  | None -> ([], Core_ir.origin_words)
+
+(* Whether what the program reads of an origin is the datatype whose values the
+   words of a receive are. *)
+let reads_origins declaration : Core_type.leaf option -> bool = function
+  | None -> true
+  | Some (Datatype datatype) ->
+      List.equal
+        (List.equal Core_type.equal)
+        (List.map
+           (fun (constructor : Core_ir.constructor_declaration) -> constructor.payload_types)
+           (declaration datatype).Core_ir.constructors)
+        Core_ir.origin_payloads
+  | Some
+      ( Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner | Writer
+      | Function _ ) ->
+      false
+
 let message_step_types (step : Core_ir.message_step) : Core_type.leaf list * defined =
   let words = Core_ir.address_leaves in
   let service : Core_type.leaf = Integer U32 in
@@ -350,16 +372,19 @@ let message_step_types (step : Core_ir.message_step) : Core_type.leaf list * def
       (words @ message.leaves, Leaves [ Integer U32 ])
   | Send { destination = To_service _; message; value = _ } ->
       (service :: message.leaves, Leaves [ Integer U32 ])
-  | Receive { placement = _; message } -> ([], Leaves (message.leaves @ Core_ir.origin_leaves))
+  | Receive { placement = _; message; origin } ->
+      let read, unread = origin_defined origin in
+      ([], Leaves (message.leaves @ read @ unread))
   | Own_address -> ([], Leaves words)
   | Service_address _ ->
       ([ service ], Option_then { payload = Core_ir.address_leaves; after = [] })
-  | Receive_by { deadline = _; message; given } ->
+  | Receive_by { deadline = _; message; origin; given } ->
+      let read, unread = origin_defined origin in
+      let payload = message.leaves @ read in
       ( [ Integer U64 ],
         (match given with
-        | Whole_option -> Option_then { payload = message.leaves; after = Core_ir.origin_leaves }
-        | Beside_message ->
-            Leaves ((Core_type.Integer U32 :: message.leaves) @ Core_ir.origin_leaves)) )
+        | Whole_option -> Option_then { payload; after = unread }
+        | Beside_message -> Leaves ((Core_type.Integer U32 :: payload) @ unread)) )
   | Instant_after _ -> ([ Integer U64 ], Leaves [ Integer U64 ])
   | Timer { duration = _; repeats = _; message; value = _ } ->
       (Integer U64 :: message.leaves, Leaves [ Integer U32 ])
@@ -993,10 +1018,16 @@ and check_computation cx scope span ~result_types
           check_placement scope span ~what:"the seal" placement;
           check_gives span ~result_types Core_ir.view_leaves)
   | Message_step step -> (
+      let check_origin origin =
+        if not (reads_origins (declaration cx span) origin) then
+          fail Operand_type span "the message step gives its origin as another type"
+      in
       (match step with
-      | Receive { placement; message = _ } ->
-          check_placement scope span ~what:"the received message" placement
-      | Send _ | Receive_by _ | Instant_after _ | Timer _ | Cancel _ | Own_address
+      | Receive { placement; message = _; origin } ->
+          check_placement scope span ~what:"the received message" placement;
+          check_origin origin
+      | Receive_by { origin; deadline = _; message = _; given = _ } -> check_origin origin
+      | Send _ | Instant_after _ | Timer _ | Cancel _ | Own_address
       | Service_address _ ->
           ());
       let operands, defined = message_step_types step in

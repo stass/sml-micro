@@ -8,6 +8,8 @@ type shift = Left | Right_logical | Right_arithmetic
 
 type misfit = Fault_overflow | None_option | Keep_low_bits
 
+type receive_form = Waiting | Into_region | Until_instant
+
 type named =
   | Quotient of Types.integer
   | Remainder of Types.integer
@@ -71,11 +73,9 @@ type named =
   | Bytes_seal
   | Bytes_seal_in
   | Process_send
-  | Process_receive
-  | Process_receive_in
+  | Process_receive of { form : receive_form; origin : bool }
   | Process_self
   | Time_due
-  | Process_receive_by
   | Process_send_after
   | Process_send_every
   | Process_cancel
@@ -307,6 +307,14 @@ let conversions =
         integers)
     integers
 
+let receives =
+  List.concat_map
+    (fun origin ->
+      List.map
+        (fun form -> Process_receive { form; origin })
+        [ Waiting; Into_region; Until_instant ])
+    [ false; true ]
+
 let all =
   List.concat_map
     (fun at ->
@@ -336,9 +344,9 @@ let all =
       Bytes_put_last 2; Bytes_put_last 3; Bytes_put_last 4; Bytes_put_last 5; Bytes_put_last 6;
       Bytes_put_last 7; Bytes_put_last 8;
       Bytes_reserve; Bytes_reserve_in; Bytes_copy; Bytes_seal; Bytes_seal_in;
-      Process_send; Process_receive; Process_receive_in; Process_self;
-      Time_due; Process_receive_by; Process_send_after; Process_send_every; Process_cancel;
+      Process_send; Process_self; Time_due; Process_send_after; Process_send_every; Process_cancel;
       Service_send; Service_whereis ]
+  @ receives
   @ List.concat_map
       (fun (format : Types.float_format) ->
         let other : Types.float_format =
@@ -383,8 +391,8 @@ let body_only = function
   | Float_equal _ | Float_to_bits _
   | Float_of_bits _ | Float_convert _
   | Integer_to_float _ | Float_to_integer _ | Process_send
-  | Process_receive | Process_receive_in | Process_self | Service_send | Service_whereis
-  | Time_due | Process_receive_by | Process_send_after | Process_send_every | Process_cancel ->
+  | Process_receive _ | Process_self | Service_send | Service_whereis
+  | Time_due | Process_send_after | Process_send_every | Process_cancel ->
       false
 
 let registers = function
@@ -403,9 +411,8 @@ let registers = function
       | Object_too_large_fault | Bytes_concat | Bytes_concat_in | Bytes_concat_with
       | Bytes_from_list | Bytes_from_chars | Bytes_from_words | Bytes_copy_heap
       | Bytes_copy_in | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
-      | Integer_to_float _ | Float_to_integer _ | Process_send | Process_receive
-      | Process_receive_in | Process_self | Service_send | Service_whereis | Time_due
-      | Process_receive_by | Process_cancel )
+      | Integer_to_float _ | Float_to_integer _ | Process_send | Process_receive _
+      | Process_self | Service_send | Service_whereis | Time_due | Process_cancel )
   | Overloaded _ | Service _ ->
       false
 
@@ -437,11 +444,15 @@ let message_type primitive ty =
   in
   match primitive with
   | Named (Process_send | Service_send) -> Some (second_component (domain ()))
-  | Named (Process_receive | Process_self) -> Some (of_named Mailbox (domain ()))
+  | Named (Process_receive { form = Waiting; origin = _ } | Process_self) ->
+      Some (of_named Mailbox (domain ()))
   | Named Service_whereis -> Some (of_named Service (domain ()))
-  | Named (Process_receive_by | Process_send_after | Process_send_every) ->
+  | Named
+      ( Process_receive { form = Until_instant; origin = _ }
+      | Process_send_after | Process_send_every ) ->
       Some (of_named Mailbox (first_component (domain ())))
-  | Named Process_receive_in -> Some (of_named Mailbox (second_component (domain ())))
+  | Named (Process_receive { form = Into_region; origin = _ }) ->
+      Some (of_named Mailbox (second_component (domain ())))
   | Overloaded _
   | Named
       ( Time_due | Process_cancel
@@ -548,11 +559,11 @@ let name = function
   | Bytes_seal -> "bytesSeal"
   | Bytes_seal_in -> "bytesSealIn"
   | Process_send -> "processSend"
-  | Process_receive -> "processReceive"
-  | Process_receive_in -> "processReceiveIn"
+  | Process_receive { form; origin } ->
+      "processReceive" ^ (if origin then "From" else "")
+      ^ (match form with Waiting -> "" | Into_region -> "In" | Until_instant -> "By")
   | Process_self -> "processSelf"
   | Time_due -> "timeDue"
-  | Process_receive_by -> "processReceiveBy"
   | Process_send_after -> "processSendAfter"
   | Process_send_every -> "processSendEvery"
   | Process_cancel -> "processCancel"

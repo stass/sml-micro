@@ -43,6 +43,18 @@
    Make the instant before the loop; one made inside it starts the time again at
    every message.
 
+   `receiveFrom`, `receiveFromIn` and `receiveFromBy` are `receive`, `receiveIn`
+   and `receiveBy` that also say where the message came from: their result is
+   `{message, origin}`, or the option of it.  The origin is `Peer {app}` for a
+   message that a process sent, with the number of the app that sent it, which
+   does not say which of its processes did; a process that wants an answer puts
+   its own address in the message.  It is `Timer {token, missed}` for one that a
+   timer of `sendAfter` or `sendEvery` delivered, with the token that they gave.
+   `missed` counts the further times that the timer came due while its message
+   waited, all of which this one message stands for.  An origin that
+   `receiveFromIn` gives stays in the region; what it holds, taken out by a
+   pattern, may leave.
+
    `receiveUntil (mailbox, t, take)` gives `take` each message in the order
    they arrived, until `take` answers `SOME r`, which is the result, or until
    the instant `t` has come, which is `NONE`: of the messages that wait at `t`
@@ -90,10 +102,14 @@ in
     val send = Primitive.processSend
     val receive = Primitive.processReceive
     val receiveIn = Primitive.processReceiveIn
+    val receiveFrom = Primitive.processReceiveFrom
+    val receiveFromIn = Primitive.processReceiveFromIn
     val self = Primitive.processSelf
 
     fun receiveBy (mailbox, instant) =
       Primitive.processReceiveBy (mailbox, Time.ticks instant)
+    fun receiveFromBy (mailbox, instant) =
+      Primitive.processReceiveFromBy (mailbox, Time.ticks instant)
     fun receiveUntil (mailbox, instant, take) =
       let
         fun wait () =

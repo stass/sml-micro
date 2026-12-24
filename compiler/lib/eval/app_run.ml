@@ -59,7 +59,7 @@ let with_first_slots classes =
   in
   place ~started:0 ~spawned:(slots_of (List.filter is_started classes)) classes
 
-let app program classes ~message_limit ~tick_hz ~step_bound =
+let app program classes ~number ~message_limit ~tick_hz ~step_bound =
   let outcome = Eval.program ~step_bound program in
   let placed = with_first_slots classes in
   let services =
@@ -72,7 +72,11 @@ let app program classes ~message_limit ~tick_hz ~step_bound =
   let starts_of (process_class, first) =
     let messages = messages_of process_class in
     List.init process_class.start (fun i : Eval.start ->
-        { codec; entry = process_class.entry.var; address = first_of (first + i); messages })
+        { app = number;
+          codec;
+          entry = process_class.entry.var;
+          address = first_of (first + i);
+          messages })
   in
   let starts = List.concat_map starts_of placed in
   let registrations =
@@ -252,7 +256,7 @@ let send t state supplied live destination message resume =
    the process can act again.  Whether that comes before or after an arrival
    decides where a later timer of that slot stands. *)
 let receive state live deadline resume =
-  let took mailbox bytes act = acted state { live with mailbox; next = resume (Some bytes) } act in
+  let took mailbox item act = acted state { live with mailbox; next = resume (Some item) } act in
   let head = Mailbox.head live.mailbox in
   match head with
   | Dead_marker mailbox -> acted state { live with mailbox } Removed_marker
@@ -262,9 +266,9 @@ let receive state live deadline resume =
         Logical_time.receive_by ~has_record ~clock:state.clock ~deadline:(deadline_of deadline)
       in
       match (does, head) with
-      | Takes, Item (Message bytes, mailbox) -> took mailbox bytes (Received bytes)
-      | Takes, Item (Firing { token; missed; bytes }, mailbox) ->
-          took mailbox bytes (Received_from_timer { token; missed; bytes })
+      | Takes, Item ((Message bytes as item), mailbox) -> took mailbox item (Received bytes)
+      | Takes, Item ((Firing { token; missed; bytes } as item), mailbox) ->
+          took mailbox item (Received_from_timer { token; missed; bytes })
       | Waits, _ -> Misfits Waits
       | Times_out, _ -> acted state { live with next = resume None } Gave_up
       | Takes, (Empty | Dead_marker _) ->

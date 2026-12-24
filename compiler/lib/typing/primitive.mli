@@ -26,6 +26,13 @@ type shift = Left | Right_logical | Right_arithmetic
     signedness. *)
 type misfit = Fault_overflow | None_option | Keep_low_bits
 
+(** How a receive waits, and where the message's objects go: ['a mailbox] for as
+    long as it takes; [region * 'a mailbox] likewise, into the region passed;
+    and ['a mailbox * u64], which gives the option of its result and [NONE]
+    where the mailbox is empty at the instant or after it.  The others go to
+    the heap. *)
+type receive_form = Waiting | Into_region | Until_instant
+
 type named =
   | Quotient of Types.integer
       (** [quot]: truncates toward zero; faults [DivideByZero], and
@@ -195,21 +202,16 @@ type named =
   | Process_send
       (** ['a pid * 'a -> (unit, sendError) result]: [Process.send], a copy
           of the message put into the mailbox of the process *)
-  | Process_receive
-      (** ['a mailbox -> 'a]: [Process.receive], the message at the head of
-          the mailbox, made in the heap; waits while the mailbox is empty *)
-  | Process_receive_in
-      (** [region * 'a mailbox -> 'a]: [Process.receiveIn], the message made
-          in the region passed *)
+  | Process_receive of { form : receive_form; origin : bool }
+      (** the message at the head of the mailbox, ['a], or with [origin] that
+          message and where it came from, [{message : 'a, origin : origin}]:
+          [Process.receive] and its forms, and [Process.receiveFrom] and its *)
   | Process_self
       (** ['a mailbox -> 'a pid]: [Process.self], the address of the process
           the mailbox belongs to *)
   | Time_due
       (** [u64 -> u64]: the instant, in ticks of the engine's clock, that lies
           so many microseconds after the clock's value *)
-  | Process_receive_by
-      (** ['a mailbox * u64 -> 'a option]: [Process.receiveBy], a receive that
-          gives up where the mailbox is empty at the instant or after it *)
   | Process_send_after
       (** ['a mailbox * u64 * 'a -> token]: [Process.sendAfter], a copy of the
           message delivered to the process itself after so many microseconds *)

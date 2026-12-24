@@ -112,11 +112,10 @@ type form =
   | Send
       (** one send of the message, to an address of two words or a service of
           one, and a match on its outcome that gives the [result] *)
-  | Receive  (** one receive in the heap *)
-  | Receive_in
-      (** one receive in the innermost region, the one its region argument
-          names *)
-  | Receive_by  (** one receive in the heap that gives up at an instant *)
+  | Receive of { form : Primitive.receive_form; origin : bool }
+      (** one receive, in the heap or in the innermost region, the one its
+          region argument names; without [origin], the words that say where the
+          message came from are not read *)
   | Instant_after  (** the instant a count of microseconds after the clock *)
   | Timer of { repeats : bool }
       (** one registration of a timer that delivers the message to the process

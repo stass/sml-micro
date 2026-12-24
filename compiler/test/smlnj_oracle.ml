@@ -493,8 +493,8 @@ let primitive_value (named : Primitive.named) =
       "Shim.bodyOnly"
   | Bytes_limit -> Printf.sprintf "fn () => %d" Image.element_payload_bytes
   | Object_too_large_fault -> "Shim.objectTooLargeFault"
-  | Process_send | Process_receive | Process_receive_in | Process_self | Service_send
-  | Service_whereis | Time_due | Process_receive_by | Process_send_after | Process_send_every
+  | Process_send | Process_receive _ | Process_self | Service_send
+  | Service_whereis | Time_due | Process_send_after | Process_send_every
   | Process_cancel ->
       "Shim.processOnly"
   | Bytes_concat -> "NJ.Word8Vector.concat"
@@ -566,8 +566,11 @@ let rec structure_text path env =
       (Printf.sprintf "the SML/NJ oracle cannot write %s, %s"
          (qualified name) what)
   in
-  let constructor_name (c : Types.declared_constructor) = c.constructor_name in
-  let has_argument (c : Types.declared_constructor) = c.has_argument in
+  let constructor_text ((con : Constructor.t), (scheme : Types.scheme)) =
+    match Types.view scheme.body with
+    | Function { domain; _ } -> con.name ^ " of " ^ String.concat "" (Types.describe [ domain ])
+    | Variable _ | Constructed _ | Tuple _ | Record _ -> con.name
+  in
   let binding (b : Env.binding) =
     match b with
     | Value_name { name; entry = Primitive (Named_reference named) } ->
@@ -585,15 +588,11 @@ let rec structure_text path env =
         match Types.view definition.body with
         | Constructed { tycon = Datatype datatype; args = [] }
           when List.is_empty definition.quantified -> (
-            match Types.constructors datatype with
+            match Initial.made_constructors datatype with
             | [] -> Printf.sprintf "%stype %s = unit\n" indent name
-            | constructors when List.exists has_argument constructors ->
-                cannot name
-                  "a datatype with a constructor that takes an argument"
             | constructors ->
                 Printf.sprintf "%sdatatype %s = %s\n" indent name
-                  (String.concat " | "
-                     (List.map constructor_name constructors)))
+                  (String.concat " | " (List.map constructor_text constructors)))
         | Constructed { tycon; _ }
           when List.exists
                  (fun builtin -> Types.same_tycon tycon (Builtin builtin))
@@ -614,7 +613,18 @@ let rec structure_text path env =
              "the SML/NJ oracle cannot write %s, which opens a structure"
              (String.concat "." (List.rev path)))
   in
-  String.concat "" (List.map binding (Env.bindings env))
+  (* A constructor's argument can name a type that no program can build. *)
+  let declares_constructors : Env.binding -> bool = function
+    | Type_name { meaning = { definition; constructors = _ }; name = _ } -> (
+        match Types.view definition.body with
+        | Constructed { tycon = Datatype datatype; _ } -> Types.constructors datatype <> []
+        | Constructed { tycon = Builtin _ | Abstract _; _ }
+        | Variable _ | Function _ | Tuple _ | Record _ ->
+            false)
+    | Value_name _ | Structure_name _ | Opened _ -> false
+  in
+  let datatypes, others = List.partition declares_constructors (Env.bindings env) in
+  String.concat "" (List.map binding (others @ datatypes))
 
 let primitive_structure () =
   match Env.find_structure Initial.basis_environment [ "Primitive" ] with

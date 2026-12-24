@@ -628,6 +628,93 @@ let timers =
       ~value:"Vector.tabulate (60, fn i => i * n)";
   ]
 
+(* ---- Where a message came from ---- *)
+
+(* A message of each layout, taken by each form that tells its origin: from a
+   timer, which its token then cancels, from the process itself, and not at all
+   by a deadline.  The one that is kept over an allocation is looked at last.
+   What the program learns goes to a log, whose bytes are compared. *)
+let taken_with_origin ?(declarations = "") ?(limit = 64) ?(ring = 192) ~ty ~value name =
+  program ("with its origin: " ^ name) ~limit
+    [ class_ "main" "main" ~ring ~registrations:1 ~heap:8192; class_ "log" "log" ~registrations:0 ]
+    ~shows:[ "from timer"; "cancels timer"; "receives nothing by its deadline" ]
+    (Printf.sprintf
+       "%s\n\
+        fun log ((), self : int Process.mailbox) : unit = (ignore (Process.receive self); log ((), self))\n\
+        fun tell n = ignore (Service.send (Services.log, n))\n\
+        fun value n : %s = %s\n\
+        fun main ((), self : (%s) Process.mailbox) =\n\
+        let val me = Process.self self\n\
+        fun ms n = Time.deadline (Time.fromMilliseconds n)\n\
+        fun said (Process.Peer {app}) = tell (~1 - U16.toInt app)\n\
+        | said (Process.Timer {missed, token}) = (tell missed; Process.cancel token)\n\
+        fun again message = ignore (Process.send (me, message))\n\
+        val _ = Process.sendEvery (self, Time.fromMilliseconds 2, value 1)\n\
+        val {message, origin} = Process.receiveFrom self\n\
+        val () = (again message; said origin)\n\
+        val kept = Process.receiveFromBy (self, ms 1000)\n\
+        val () = again (value 2)\n\
+        val () = region r limit 1024 in\n\
+        let val {message, origin} = Process.receiveFromIn (r, self)\n\
+        in again message; said origin end end\n\
+        val size = String.size (Int.toString (Array.length (Array.array (30, 7))))\n\
+        val more = Process.receiveFromBy (self, ms size)\n\
+        fun shown NONE = tell 100\n\
+        | shown (SOME {message, origin}) = (again message; said origin)\n\
+        in shown (Process.receiveFromBy (self, ms 3)); shown kept; shown more end"
+       declarations ty value ty)
+
+let origins =
+  [
+    program "which of two timers"
+      [ class_ "main" "main" ~registrations:2; class_ "log" "log" ~registrations:0 ]
+      ~shows:[ "2 missed"; "process 0.0 returns" ]
+      (ticks
+     ^ "fun log ((), self : int Process.mailbox) : unit = (ignore (Process.receive self); log ((), self))\n\
+        fun tell n = ignore (Service.send (Services.log, n))\n\
+        fun main ((), self : int Process.mailbox) =\n\
+        let val _ = (Process.sendEvery (self, ms 3, 1); Process.sendEvery (self, ms 5, 2))\n\
+        fun take (counted, 0) = tell counted\n\
+        | take (counted, left) = (work (counted * 30);\n\
+        case Process.receiveFrom self of\n\
+        {message, origin = Process.Peer _} => take (counted, left)\n\
+        | {message, origin = Process.Timer {token, missed}} =>\n\
+        (tell (10 * message + missed);\n\
+        if message = 1 andalso counted > 7 then (Process.cancel token; take (counted + missed, left - 1))\n\
+        else if left = 1 then (Process.cancel token; take (counted, 0))\n\
+        else take (counted + missed + 1, left)))\n\
+        in take (0, 2) end");
+    program "a tick beside the same value from a process"
+      [ class_ "main" "main" ~registrations:1; class_ "peer" "peer" ~registrations:1;
+        class_ "log" "log" ~registrations:0 ]
+      ~shows:[ "from timer"; "sends ff ff ff ff to Services.log" ]
+      (ticks
+     ^ "fun log ((), self : int Process.mailbox) : unit = (ignore (Process.receive self); log ((), self))\n\
+        fun tell n = ignore (Service.send (Services.log, n))\n\
+        fun peer ((), self : unit Process.mailbox) =\n\
+        let val beat = Process.sendEvery (self, ms 3, ())\n\
+        fun go 0 = Process.cancel beat\n\
+        | go n = (Process.receive self; ignore (Service.send (Services.main, 7)); go (n - 1))\n\
+        in go 5 end\n\
+        fun main ((), self : int Process.mailbox) =\n\
+        let val tick = Process.sendEvery (self, ms 2, 7)\n\
+        fun take 0 = Process.cancel tick\n\
+        | take n = case Process.receiveFrom self of\n\
+        {message = 7, origin = Process.Timer {missed, ...}} => (tell missed; take n)\n\
+        | {message, origin = Process.Peer _} => (tell (6 - message); take (n - 1))\n\
+        | _ => ignore (1 div 0)\n\
+        in take 5 end");
+    taken_with_origin "the unit" ~ty:"unit" ~value:"ignore (n + 0)";
+    taken_with_origin "an int" ~ty:"int" ~value:"n * 1000";
+    taken_with_origin "a u64" ~ty:"u64" ~value:"U64.fromInt n * 0w6000000000";
+    taken_with_origin "a string" ~ty:"string" ~value:"\"n = \" ^ Int.toString n";
+    taken_with_origin "nine slots" ~ty:"int * u64 * (int * int) * string * int"
+      ~value:"(n, 0w7, (n + 1, 3), Int.toString n, ~n)";
+    taken_with_origin "a boxed datatype"
+      ~declarations:"datatype word = Said of string * int | Counted of int * int * int * int"
+      ~ty:"word" ~value:"if n = 2 then Said (\"two\", n) else Counted (n, 2, 3, n)";
+  ]
+
 let shades = "datatype shade = Red | Green of u8 | Blue of {b : bool, a : int option}\n\
               datatype 'a only = Only of 'a"
 
@@ -666,6 +753,12 @@ let noted =
       ~shows:
         [ "process 0.0 receives nothing by its deadline";
           "process 0.0 sends 15 00 00 00 to Services.screen"; "process 0.0 returns" ]
+      "";
+    program "A timer or another process"
+      [ class_ "clock" "clock" ~registrations:1; class_ "button" "button";
+        class_ "screen" "screen" ]
+      ~shows:
+        [ "from timer"; "process 1.0 sends"; "process 0.0 sends"; "process 0.0 returns" ]
       "";
     program "Modes"
       [ class_ "main" "main"; class_ "heater" "heater"; class_ "events" "events" ~mailbox:false ]

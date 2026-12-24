@@ -297,8 +297,13 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 #endif
 	if (fired) {
 		to[figures.slots] = SMLM_ISA_ORIGIN_KIND_TIMER;
+#ifndef SMLM_PEERS_SEED_ORIGIN_PARTS_EXCHANGED
+		to[figures.slots + 1] = firing.missed;
+		to[figures.slots + 2] = firing.token;
+#else
 		to[figures.slots + 1] = firing.token;
 		to[figures.slots + 2] = firing.missed;
+#endif
 		smlm_registrations_take(&inbox->registrations, &inbox->mailbox,
 		    head.slot);
 		return (SMLM_RECEIPT_TAKEN);
@@ -306,6 +311,10 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 	/* The origin of a message of the app's own: the app, and no route. */
 	to[figures.slots] = SMLM_ISA_ORIGIN_KIND_PEER;
 	to[figures.slots + 1] = head.sender;
+#ifdef SMLM_PEERS_SEED_NO_SENDER
+	/* Seeded fault: every message says that the first app sent it. */
+	to[figures.slots + 1] = 0;
+#endif
 	to[figures.slots + 2] = 0;
 	smlm_mailbox_remove(&inbox->mailbox);
 	return (SMLM_RECEIPT_TAKEN);
