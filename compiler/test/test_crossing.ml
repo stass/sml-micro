@@ -90,6 +90,8 @@ let refused =
       [ Component 2; Payload "Outer"; Field "inside" ];
     stays "in an element" ~declarations:tag "u8 tag vector" (hidden "tag" "u8")
       [ Element ];
+    stays "a reply address" "u8 * int Reply.replyTo option" (Address "int replyTo")
+      [ Component 2; Payload "SOME" ];
     stays "an address" "u8 * int Process.pid option" (Address "int pid")
       [ Component 2; Payload "SOME" ];
     stays "an abstract type of a number"

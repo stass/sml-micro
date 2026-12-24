@@ -700,9 +700,9 @@ let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
   | No_mailbox, Some _ -> refuse "mailbox_bytes: the entry of the class takes no mailbox"
   | Used { registers = true; _ }, _ when Option.is_none stated.registrations ->
       refuse
-        "has no key registrations, which a class states where the program registers a timer whose \
-         message its mailbox takes: the most that a process of it holds at once, or 0 where it \
-         registers none"
+        "has no key registrations, which a class states where the program registers a timer or \
+         opens a reply target whose message its mailbox takes: the most of both that a process of it \
+         holds at once, or 0 where it has none"
   | Used { message = { number; figures }; registers = _ }, stated_bytes -> (
       let word = (Image.word_info Image_types.Word_function).bytes in
       let largest = min figures.largest message_limit in

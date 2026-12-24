@@ -121,15 +121,22 @@ and func =
 
 (** What names a process to a program: a class, whose one process
     [Service.send] looks up at each send; the address of one process; or, in
-    the process at that address alone, its mailbox. *)
+    the process at that address alone, its mailbox; or the address of a
+    process's reply target. *)
 and process_name =
   | Class of { class_name : string }
   | Address of address
   | Mailbox of address
+  | Reply_target of reply_address
 
 (** One process of an app: its slot among the app's process slots, from 0,
     and how many processes the slot held before it. *)
 and address = { slot : int; generation : int }
+
+(** One reply target of an app: the word that names the process slot and the
+    registration slot it is in, and which of the targets of that process slot it
+    is, from 1. *)
+and reply_address = { target : int; serial : int }
 
 (** The values bound in a scope, by binder. *)
 and env = t Binder_map.t

@@ -98,11 +98,13 @@ type process =
     }
   | Receives of {
       deadline : Logical_time.ticks option;
+      closes : Mailbox.token option;
       resume : Mailbox.item option -> process;
       abandon : unit -> unit;
     }
       (** resumed with the item at the head of its mailbox, or with none where
-          it gives up at its deadline *)
+          it gives up at its deadline, which closes the reply target of
+          [closes] *)
   | Makes_instant of {
       microseconds : Exact.t;
       resume : Logical_time.ticks -> process;
@@ -115,6 +117,16 @@ type process =
       resume : Mailbox.token -> process;
       abandon : unit -> unit;
     }  (** a timer into its own mailbox *)
+  | Expects of {
+      resume : Mailbox.token * Value.reply_address -> process;
+      abandon : unit -> unit;
+    }  (** a reply target in its own mailbox *)
+  | Replies of {
+      target : Value.reply_address;
+      message : Value.t;
+      resume : send_outcome -> process;
+      abandon : unit -> unit;
+    }  (** never refused as [Full] *)
   | Cancels of { token : Mailbox.token; resume : unit -> process; abandon : unit -> unit }
   | Looks_up of {
       class_name : string;

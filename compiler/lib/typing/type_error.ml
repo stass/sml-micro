@@ -329,7 +329,9 @@ let refused_text : Equality.refused -> string = function
   | On_mailbox ->
       "mailboxes, which have no comparison; compare the addresses that \
        Process.self gives"
-  | On_token -> "tokens, which have no comparison: give each timer a message of its own"
+  | On_reply_address ->
+      "reply addresses, which have no comparison: compare the tokens that `Reply.expect` gave \
+       beside them"
   | On_service -> "services, which have no comparison; a program knows each by its name"
   | On_function -> "functions, which have no comparison"
   | On_tuple -> "tuples; compare their components"
@@ -423,7 +425,7 @@ let builtin_number : Types.builtin -> number = function
   | Integer _ -> Integer_number
   | Float _ -> Float_number
   | Bool | Char | String | List | Option | Result | Ref | Array | Vector
-  | Bytes | Bits | Pid | Mailbox | Service ->
+  | Bytes | Bits | Pid | Mailbox | Service | Reply_to ->
       Not_a_number
 
 let number_of ty =

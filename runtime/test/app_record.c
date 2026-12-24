@@ -28,14 +28,16 @@ static uint32_t		service_named;
 
 /*
  * The bytes of a message, which its ring or its registration may overwrite once
- * it is taken.  Where a timer fired it, token is the timer's and missed counts
- * the firings that the message stands for beyond the first.
+ * it is taken.  Where a registration delivers it, token is that one's, missed
+ * counts the firings that the message stands for beyond the first, and answers
+ * says that it answers a reply target.
  */
 typedef struct message_copy message_copy_t;
 struct message_copy {
 	uint8_t		bytes[SMLM_IMAGE_GREATEST_MESSAGE_LIMIT];
 	uint32_t	count;
 	bool		fired;
+	bool		answers;
 	uint32_t	token;
 	uint32_t	missed;
 };
@@ -203,6 +205,7 @@ waiting_message(const smlm_peers_t *peers, uint32_t slot)
 	    &firing)) {
 		copy_record(&firing.record, &copy);
 		copy.fired = true;
+		copy.answers = firing.reply;
 		copy.token = firing.token;
 		copy.missed = firing.missed;
 	}
@@ -220,7 +223,9 @@ print_receipt(const smlm_peers_t *peers, uint32_t slot,
 	switch (receipt) {
 	case SMLM_RECEIPT_TAKEN:
 		print_actor(peers, slot);
-		if (message->fired)
+		if (message->answers)
+			printf("answer %" PRIu32 " ", message->token);
+		else if (message->fired)
 			printf("tick %" PRIu32 " %" PRIu32 " ", message->token,
 			    message->missed);
 		else
@@ -321,6 +326,71 @@ recorded_timer(const smlm_peers_t *peers, uint32_t slot,
 		    due_of(peers, &peers->slots[slot], *at));
 	}
 	return (how);
+}
+
+bool
+recorded_expect(const smlm_peers_t *peers, uint32_t slot, uint32_t *to)
+{
+	const bool opened = smlm_peers_expect(peers, slot, to);
+
+	if (opened) {
+		print_actor(peers, slot);
+		printf("expected %" PRIu32 " %" PRIu64 " %" PRIu32 "\n", to[0],
+		    to[1] | (uint64_t)to[2] << 32, to[3]);
+	}
+	return (opened);
+}
+
+/*
+ * The firing that the registration slot of a target's word holds: the answer,
+ * just after the reply that was accepted.
+ */
+static message_copy_t
+answer_of(const smlm_peers_t *peers, uint32_t word)
+{
+	const smlm_inbox_t *inbox =
+	    peers->slots[word / peers->registrations].inbox;
+	message_copy_t copy = { .count = 0 };
+	smlm_firing_t firing;
+
+	if (!smlm_registrations_firing(&inbox->registrations,
+	    word % peers->registrations, &firing))
+		abort();
+	copy_record(&firing.record, &copy);
+	return (copy);
+}
+
+smlm_sending_t
+recorded_reply(const smlm_peers_t *peers, smlm_objects_t *objects, uint32_t pc,
+    uint32_t descriptor, const uint32_t *message, uint32_t *at)
+{
+	const uint32_t slot = slot_of_word(peers, at);
+	const uint32_t word = at[0];
+	const uint64_t serial = at[1] | (uint64_t)at[2] << 32;
+	const smlm_sending_t sending = smlm_peers_reply(peers, objects, pc,
+	    descriptor, message, at);
+	message_copy_t copy;
+
+	if (sending != SMLM_SENDING_DONE)
+		return (sending);
+	print_actor(peers, slot);
+	printf("reply %" PRIu32 " %" PRIu64 " ", word, serial);
+	switch (*at) {
+	case SMLM_ISA_SEND_OUTCOME_SENT:
+		copy = answer_of(peers, word);
+		print_message(&copy);
+		break;
+	case SMLM_ISA_SEND_OUTCOME_CLOSED:
+		puts("closed");
+		break;
+	case SMLM_ISA_SEND_OUTCOME_TOO_LARGE:
+		puts("too_large");
+		break;
+	default:
+		printf("outcome_%" PRIu32 "\n", *at);
+		break;
+	}
+	return (sending);
 }
 
 void

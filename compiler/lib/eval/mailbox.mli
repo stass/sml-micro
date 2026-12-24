@@ -1,11 +1,11 @@
 (** Mailbox: the ring and the registration slots of one process, as values.
 
     The ring holds its records in arrival order: a peer's message, or the marker
-    of a registration slot whose timer fired.  A slot has one marker at most, and
-    the marker of a registration that ended stays, dead, until a receive meets it
-    or a later registration of the slot fires in its place.  A mailbox has no
-    limit of its own: that a peer's message finds no room is the caller's to
-    say, and a marker always has room. *)
+    of a registration slot whose timer fired or whose reply target was answered.
+    A slot has one marker at most, and the marker of a registration that ended
+    stays, dead, until a receive meets it or a later registration of the slot
+    fires in its place.  A mailbox has no limit of its own: that a peer's message
+    finds no room is the caller's to say, and a marker always has room. *)
 
 type t
 
@@ -26,8 +26,23 @@ val register :
 
 val has_free_slot : t -> bool
 
-(** Ends the registration that [token] names, with the firings that no delivery
-    has taken.  A token of none changes nothing. *)
+(** A reply target of this process: its registration slot, and which of the
+    targets that the process opened it is, from 1. *)
+type target = { slot : int; serial : int }
+
+(** Opens a reply target in the lowest free slot.  [None] where no slot is free. *)
+val expect : t -> (target * token * t) option
+
+(** [answer mailbox target bytes] gives [target] its one answer.  [None] where it
+    no longer waits: it was answered, canceled or closed. *)
+val answer : t -> target -> string -> t option
+
+(** Ends the reply target that [token] names, if it still waits.  A token of
+    another registration, or of none, changes nothing. *)
+val close : t -> token -> t
+
+(** Ends the registration that [token] names, with the firings or the answer that
+    no delivery has taken.  A token of none changes nothing. *)
 val cancel : t -> token -> t
 
 (** [serve mailbox ~clock token] serves the timer of [token] at [clock]: how many
@@ -45,9 +60,11 @@ type item =
   | Message of string
   | Firing of { token : token; missed : int; bytes : string }
       (** [missed] is the firings it stands for beyond the first *)
+  | Answer of { token : token; bytes : string }  (** that of a reply target *)
 
 (** What a receive meets at the head of the ring, and the mailbox without it.
-    Taking the firing of a timer that fires once ends its registration.  A dead
+    Taking an answer or the firing of a timer that fires once ends its
+    registration.  A dead
     marker is a step of its own, since until it is removed a later firing of its
     slot takes its place. *)
 type head =
@@ -58,7 +75,8 @@ type head =
 val head : t -> head
 
 (** [describe mailbox] is the ring's records in order, [M] and the slot for a
-    marker, and then each slot: [free], [waits], or the firings it holds. *)
+    marker, and then each slot: [free], [waits], or the firings it holds, of
+    which an answer is one. *)
 val describe : t -> string
 
 (** The token that the slot [slot] gives after [token], or first after [slot]

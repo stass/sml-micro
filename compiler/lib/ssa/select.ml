@@ -902,6 +902,9 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
   | Timer { duration; repeats; message; value } ->
       let repeats = u32 (Exact.of_int (Bool.to_int repeats)) in
       with_message Isa_types.Opcode_timer [ duration; repeats ] message value
+  | Expect -> { nothing with steps = [ at_result Opcode_expect (Immediate 0) ] }
+  | Reply { target; serial; message; value } ->
+      with_message Isa_types.Opcode_reply [ target; serial ] message value
   | Cancel token ->
       let token = from_slot scratch token 0 in
       { nothing with
@@ -917,11 +920,12 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
         steps = [ at_result opcode (Immediate 0) ];
         message = Some { descriptor = message.descriptor; taken };
       }
-  | Receive_by { deadline; message; origin = _; given = _ } ->
+  | Receive_by { deadline; closes; message; origin = _; given = _ } ->
       (* The deadline and the token stand where the step writes what it gives.
-         No reply target closes with the wait, which the token 0 says. *)
+         Where no reply target closes with the wait, the token 0 says so. *)
+      let token = Option.value closes ~default:(u32 Exact.zero) in
       { nothing with
-        parts = [ whole layout deadline; whole layout (u32 Exact.zero) ];
+        parts = [ whole layout deadline; whole layout token ];
         steps = [ at_result Isa_types.Opcode_recvby (Immediate 0) ];
         message = Some { descriptor = message.descriptor; taken = message.words };
       }
@@ -937,13 +941,14 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
 type awaited = { message : Core_ir.message; by_deadline : bool }
 
 let awaited : Ssa_ir.operation -> awaited option = function
-  | Compute (Message_step (Receive_by { message; deadline = _; origin = _; given = _ })) ->
+  | Compute
+      (Message_step (Receive_by { message; deadline = _; closes = _; origin = _; given = _ })) ->
       Some { message; by_deadline = true }
   | Compute (Message_step (Receive { message; placement = _; origin = _ })) ->
       Some { message; by_deadline = false }
   | Compute
       ( Message_step
-          ( Send _ | Instant_after _ | Timer _ | Cancel _ | Own_address
+          ( Send _ | Instant_after _ | Timer _ | Cancel _ | Expect | Reply _ | Own_address
           | Service_address _ )
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _ | Read_ref _

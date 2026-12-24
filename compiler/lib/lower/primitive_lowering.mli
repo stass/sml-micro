@@ -124,6 +124,10 @@ type form =
       (** one registration of a timer that delivers the message to the process
           itself, which gives its token *)
   | Cancel  (** the end of the registration that a token names *)
+  | Expect  (** the opening of a reply target, which gives its address and its token *)
+  | Reply
+      (** one reply to the target of an address of two leaves, and a match on its
+          outcome that gives the [result] *)
   | Own_address  (** the address of the process *)
   | Service_address  (** the option of the address of a service's process *)
   | Service_number of { class_name : string }

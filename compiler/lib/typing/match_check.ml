@@ -211,7 +211,7 @@ let literal_type cx ty =
         tycon =
           Builtin
             ( Float _ | Bool | List | Option | Result | Ref | Array | Vector
-            | Bytes | Bits | Pid | Mailbox | Service )
+            | Bytes | Bits | Pid | Mailbox | Service | Reply_to )
         | Datatype _ | Abstract _;
         _;
       }
@@ -254,7 +254,7 @@ let unit_bits cx ty =
         tycon =
           Builtin
             ( Float _ | Bool | List | Option | Result | Ref | Array | Vector
-            | Char | Integer _ | String | Pid | Mailbox | Service )
+            | Char | Integer _ | String | Pid | Mailbox | Service | Reply_to )
         | Datatype _ | Abstract _;
         _;
       }

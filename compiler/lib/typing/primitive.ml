@@ -8,7 +8,7 @@ type shift = Left | Right_logical | Right_arithmetic
 
 type misfit = Fault_overflow | None_option | Keep_low_bits
 
-type receive_form = Waiting | Into_region | Until_instant
+type receive_form = Waiting | Into_region | Until_instant | Closing_target
 
 type named =
   | Quotient of Types.integer
@@ -80,6 +80,9 @@ type named =
   | Process_send_after
   | Process_send_every
   | Process_cancel
+  | Reply_expect
+  | Reply_send
+  | Reply_cancel
   | Service_send
   | Service_whereis
   | Float_equal of Types.float_format
@@ -150,6 +153,7 @@ type kind =
   | Unit_kind
   | Enumeration_kind  (* [bool], a nullary enum *)
   | Address_kind  (* [pid] *)
+  | Token_kind  (* the name of a registration, a [u32] *)
   | Other_kind
 
 (* The operation is chosen on the type the program builds, so an abstract
@@ -166,10 +170,13 @@ let kind ty =
       | String -> String_kind
       | Bool -> Enumeration_kind
       | Pid -> Address_kind
-      | List | Option | Result | Ref | Array | Vector | Bytes | Bits | Mailbox | Service ->
+      | List | Option | Result | Ref | Array | Vector | Bytes | Bits | Mailbox | Service
+      | Reply_to ->
           Other_kind)
   | Constructed { tycon = Datatype datatype; _ } ->
-      if Types.nullary_enum datatype then Enumeration_kind else Other_kind
+      if Types.nullary_enum datatype then Enumeration_kind
+      else if Types.names_registration datatype then Token_kind
+      else Other_kind
   | Constructed { tycon = Abstract _; _ } ->
       Internal_error.unlocated "an abstract type left in a revealed view"
   | Tuple [] -> Unit_kind
@@ -179,7 +186,7 @@ let number ty =
   match kind ty with
   | Integer_kind integer -> Integer_number integer
   | Float_kind format -> Float_number format
-  | Char_kind | String_kind | Unit_kind | Enumeration_kind | Address_kind
+  | Char_kind | String_kind | Unit_kind | Enumeration_kind | Address_kind | Token_kind
   | Other_kind ->
       refused ty
 
@@ -187,14 +194,14 @@ let integer ty =
   match kind ty with
   | Integer_kind integer -> integer
   | Float_kind _ | Char_kind | String_kind | Unit_kind | Enumeration_kind
-  | Address_kind | Other_kind ->
+  | Address_kind | Token_kind | Other_kind ->
       refused ty
 
 let float_format ty =
   match kind ty with
   | Float_kind format -> format
   | Integer_kind _ | Char_kind | String_kind | Unit_kind | Enumeration_kind
-  | Address_kind | Other_kind ->
+  | Address_kind | Token_kind | Other_kind ->
       refused ty
 
 let ordered ty =
@@ -202,7 +209,7 @@ let ordered ty =
   | Char_kind -> Ordered_char
   | String_kind -> Ordered_string
   | Integer_kind _ | Float_kind _ | Unit_kind | Enumeration_kind
-  | Address_kind | Other_kind ->
+  | Address_kind | Token_kind | Other_kind ->
       Ordered_number (number ty)
 
 let equality_type ty =
@@ -213,6 +220,7 @@ let equality_type ty =
   | Unit_kind -> Equal_unit
   | Enumeration_kind -> Equal_constructor
   | Address_kind -> Equal_address
+  | Token_kind -> Equal_integer U32
   | Float_kind _ | Other_kind -> refused ty
 
 
@@ -313,7 +321,7 @@ let receives =
     (fun origin ->
       List.map
         (fun form -> Process_receive { form; origin })
-        [ Waiting; Into_region; Until_instant ])
+        [ Waiting; Into_region; Until_instant; Closing_target ])
     [ false; true ]
 
 let all =
@@ -346,6 +354,7 @@ let all =
       Bytes_put_last 7; Bytes_put_last 8;
       Bytes_reserve; Bytes_reserve_in; Bytes_copy; Bytes_seal; Bytes_seal_in;
       Process_send; Process_self; Time_due; Process_send_after; Process_send_every; Process_cancel;
+      Reply_expect; Reply_send; Reply_cancel;
       Service_send; Service_whereis ]
   @ receives
   @ List.concat_map
@@ -393,11 +402,12 @@ let body_only = function
   | Float_of_bits _ | Float_convert _
   | Integer_to_float _ | Float_to_integer _ | Process_send
   | Process_receive _ | Process_self | Service_send | Service_whereis
-  | Time_due | Process_send_after | Process_send_every | Process_cancel ->
+  | Time_due | Process_send_after | Process_send_every | Process_cancel
+  | Reply_expect | Reply_send | Reply_cancel ->
       false
 
 let registers = function
-  | Named (Process_send_after | Process_send_every) -> true
+  | Named (Process_send_after | Process_send_every | Reply_expect) -> true
   | Named
       ( Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in
       | Bytes_copy | Bytes_put_u8 | Bytes_put_char | Bytes_put_last _ | Bytes_seal
@@ -413,7 +423,8 @@ let registers = function
       | Bytes_from_list | Bytes_from_chars | Bytes_from_words | Bytes_copy_heap
       | Bytes_copy_in | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
       | Integer_to_float _ | Float_to_integer _ | Process_send | Process_receive _
-      | Process_self | Service_send | Service_whereis | Time_due | Process_cancel )
+      | Process_self | Service_send | Service_whereis | Time_due | Process_cancel
+      | Reply_send | Reply_cancel )
   | Overloaded _ | Service _ ->
       false
 
@@ -444,19 +455,19 @@ let message_type primitive ty =
     | Constructed _ | Tuple _ | Variable _ | Function _ | Record _ -> unexpected ()
   in
   match primitive with
-  | Named (Process_send | Service_send) -> Some (second_component (domain ()))
-  | Named (Process_receive { form = Waiting; origin = _ } | Process_self) ->
+  | Named (Process_send | Service_send | Reply_send) -> Some (second_component (domain ()))
+  | Named (Process_receive { form = Waiting; origin = _ } | Process_self | Reply_expect) ->
       Some (of_named Mailbox (domain ()))
   | Named Service_whereis -> Some (of_named Service (domain ()))
   | Named
-      ( Process_receive { form = Until_instant; origin = _ }
+      ( Process_receive { form = Until_instant | Closing_target; origin = _ }
       | Process_send_after | Process_send_every ) ->
       Some (of_named Mailbox (first_component (domain ())))
   | Named (Process_receive { form = Into_region; origin = _ }) ->
       Some (of_named Mailbox (second_component (domain ())))
   | Overloaded _
   | Named
-      ( Time_due | Process_cancel
+      ( Time_due | Process_cancel | Reply_cancel
       | Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
       | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Overflow_fault | Unreachable_fault
       | Deref | Assign | Array_make | Array_new_in | Array_try_new_in
@@ -562,13 +573,22 @@ let name = function
   | Bytes_seal_in -> "bytesSealIn"
   | Process_send -> "processSend"
   | Process_receive { form; origin } ->
-      "processReceive" ^ (if origin then "From" else "")
-      ^ (match form with Waiting -> "" | Into_region -> "In" | Until_instant -> "By")
+      let structure, ending =
+        match form with
+        | Waiting -> ("process", "")
+        | Into_region -> ("process", "In")
+        | Until_instant -> ("process", "By")
+        | Closing_target -> ("reply", "By")
+      in
+      structure ^ "Receive" ^ (if origin then "From" else "") ^ ending
   | Process_self -> "processSelf"
   | Time_due -> "timeDue"
   | Process_send_after -> "processSendAfter"
   | Process_send_every -> "processSendEvery"
   | Process_cancel -> "processCancel"
+  | Reply_expect -> "replyExpect"
+  | Reply_send -> "replySend"
+  | Reply_cancel -> "replyCancel"
   | Service_send -> "serviceSend"
   | Service_whereis -> "serviceWhereis"
   | Float_equal format -> "equal" ^ float_name format

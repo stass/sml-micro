@@ -71,9 +71,16 @@ type act =
   | Received_from_timer of { token : Mailbox.token; missed : int; bytes : string }
       (** the message of a timer, which stands for [missed] firings beyond the
           first *)
-  | Gave_up  (** a receive whose deadline had come, with nothing to take *)
+  | Expected of { target : Value.reply_address; token : Mailbox.token }
+      (** a reply target was opened *)
+  | Replied of { target : Value.reply_address; sent : sent }
+  | Received_answer of { token : Mailbox.token; bytes : string }
+      (** the message that answered a reply target *)
+  | Gave_up
+      (** a receive whose deadline had come, with nothing to take, and which
+          closed the reply target it named *)
   | Removed_marker
-      (** a receive found the place of a canceled timer at the head of the mailbox
+      (** a receive found the place of a canceled registration at the head of the mailbox
           and removed it; the receive itself is still to come *)
   | Made_instant of Logical_time.ticks
   | Registered of { token : Mailbox.token; due : Logical_time.ticks }
@@ -104,7 +111,8 @@ type supplied =
           one. *)
   | Resource_fault of Eval_types.fault
       (** the process ends here, before its next act, with a fault that is not
-          the program's.  [Quota] is the program's at a registration *)
+          the program's.  [Quota] is the program's at a registration, a reply
+          target's among them *)
 
 (** What happens next. *)
 type choice =

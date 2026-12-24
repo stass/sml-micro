@@ -1,7 +1,7 @@
 # Waiting for messages
 
 How to write a process that has work of several steps and still answers what
-it is sent meanwhile. There are five patterns; each is shown by a whole program,
+it is sent meanwhile. There are six patterns; each is shown by a whole program,
 which the tests build and run. The programs have no devices: a process
 of each stands for the far end, a sensor or a kettle. What each
 operation promises is said in [`basis/process.sml`](../../basis/process.sml) and
@@ -10,6 +10,7 @@ in [design section 12](../design/12-applications-and-processes.md).
 | What the process does | Pattern |
 |---|---|
 | Asks, and shows whatever answer comes | [One step](#one-step) |
+| Asks, and wants the answer to this question or none | [A question and its answer](#a-question-and-its-answer) |
 | Carries out several steps in a fixed order | [A sequence](#a-sequence) |
 | Gets the same message from a timer and from others | [A timer or another process](#a-timer-or-another-process) |
 | Behaves differently from one time to the next | [Modes](#modes) |
@@ -32,6 +33,8 @@ which they arrived. All its waiting is receiving.
   other.
 - `let ... in e end` makes the names between `let` and `in`, one after another, and
   then does `e`, whose value is that of the whole.
+- `{replyTo = ..., token = ...}` is a value of two parts, each with its name, and
+  `val {replyTo, token} = e` gives the two parts of `e` these names.
 - `_` stands for something that the program does not look at. `ignore e` does `e`
   and drops its value. `(* ... *)` is a comment.
 - `SOME x` is a value that is there and `NONE` one that is not. `Ok x` is
@@ -94,6 +97,75 @@ next pattern has one.
 
 This is enough as long as what to do next can be read from the message alone. When it
 depends on which step came before, use [a sequence](#a-sequence) or [modes](#modes).
+
+## A question and its answer
+
+The process asks the sensor, and takes its answer or, after 100 ms, goes on without one.
+What it waits for is the answer to this question: one that comes too late never
+reaches it, and cannot pass for the answer to the next question.
+
+```sml
+datatype message = Degrees of int
+
+fun ask (self : message Process.mailbox) =
+  let
+    val {replyTo, token} = Reply.expect self
+    val limit = Time.deadline (Time.fromMilliseconds 100)
+  in
+    Service.send (Services.sensor, replyTo);
+    case Reply.receiveBy (self, token, limit) of
+      SOME (Degrees n) => SOME n
+    | NONE => NONE
+  end
+
+fun show (reading : int option) = (Service.send (Services.screen, reading); ())
+
+fun main ((), self) = (show (ask self); show (ask self))
+```
+
+`Reply.expect self` opens a place for one answer. `replyTo` is the address of that place,
+which the question carries to the sensor. `token` is its name for this process,
+which waits with it. The manifest says `registrations = 1` for `main`: the place counts
+as a timer does, until the answer is taken or the wait has ended without one.
+
+The rest of the program stands for a screen, and for a sensor that answers the first
+question at once and the second after a second, too late:
+
+```sml
+fun sensor ((), self : message Reply.replyTo Process.mailbox) =
+  let
+    val first = Process.receive self
+    val second = (Reply.send (first, Degrees 21); Process.receive self)
+  in
+    Process.receiveBy (self, Time.deadline (Time.fromSeconds 1));
+    Reply.send (second, Degrees 22);
+    ()
+  end
+
+fun screen ((), self : int option Process.mailbox) : unit =
+  (Process.receive self; screen ((), self))
+```
+
+The screen gets `SOME 21` and then `NONE`. What becomes of the other answers:
+
+- **A late answer** goes nowhere. When `Reply.receiveBy` gives `NONE` it has closed the
+  place in the same moment. The sensor's `Reply.send` then gives `Err Reply.Closed`, and
+  the mailbox of `main` never sees the 22.
+- **A second answer** to the same question goes nowhere either, with the same
+  `Err Reply.Closed`. Only the first counts, whoever sent it: the sensor may pass
+  `replyTo` on to another process, which then answers in its place.
+- **An answer after the process that asked has ended** gives `Err Reply.Closed` too.
+  A process that is started again in its place does not get it.
+
+An answer that is accepted is never lost for want of room: its place holds it, even when
+the mailbox is full. It still stands in line behind the messages that came before it. So
+in a process that gets other messages too, `Reply.receiveBy` can give one of those first:
+deal with it and wait again with the same `token` and the same `limit`. Do not wait for the
+answer with `Process.receiveUntil`, which the next pattern uses: it closes no place, so a late
+answer would come after all. To stop waiting for
+another reason than the time, call `Reply.cancel token`; without it the place
+stays taken and the answer still comes. That goes for a second question asked at the same
+time too: a wait closes only the place whose token it was given.
 
 ## A sequence
 
@@ -238,7 +310,7 @@ fun clock ((), self : press Process.mailbox) =
           case Process.receiveFrom self of
             {message = Press, origin = Process.Timer {missed, ...}} =>
               run (seconds + 1 + missed, presses)
-          | {message = Press, origin = Process.Peer _} =>
+          | {message = Press, ...} =>
               ( Service.send (Services.screen, seconds)
               ; run (seconds, presses - 1) )
   in
@@ -253,7 +325,8 @@ while it was still waiting; so the clock stays right however long the process wa
 `Timer` also holds the `token` that `sendEvery` gave, which `Process.cancel` takes.
 `Peer {app}` holds the number of the app that the message came from. It does not say which
 process of that app: one that wants an answer puts its address in the message, as the
-question to the sensor does above.
+question to the sensor does above. A third origin, `Reply {token}`, is that of an
+answer to a question that [`Reply.expect`](#a-question-and-its-answer) opened.
 
 `receiveFromBy` and `receiveFromIn` do the same for `receiveBy` and for `receiveIn`. If each message has a constructor of its own, as `Show` above,
 the message says enough and `receive` will do.

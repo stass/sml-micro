@@ -24,9 +24,12 @@
  *	S G send service N ANSWER
  *	S G receive BYTES
  *	S G tick TOKEN MISSED BYTES
+ *	S G answer TOKEN BYTES
  *	S G removed
  *	S G gave_up
  *	S G registered TOKEN TICKS
+ *	S G expected WORD SERIAL TOKEN
+ *	S G reply WORD SERIAL ANSWER
  *	S G canceled TOKEN
  *	S G instant TICKS
  *	S G whereis N none
@@ -34,11 +37,12 @@
  *	S G returned
  *	S G faulted NAME
  *
- * ANSWER is the bytes of the message as the receiver's ring has them; "full"
+ * WORD and SERIAL are the address of a reply target.  ANSWER is the bytes of the
+ * message as the receiver's ring or the target has them; "full"
  * and the count of the bytes that found no room; closed; or too_large.  BYTES are
  * hexadecimal digits, a hyphen for none; a tick is a receive of a timer's message,
  * which stands for MISSED firings beyond the first; removed is a receive that
- * found a canceled timer's place.  TICKS are the instant made, or when a timer that
+ * found a canceled registration's place.  TICKS are the instant made, or when a timer that
  * was registered is due.  W is the word a look-up writes before the
  * address, 1 when a process was found.
  * The last line is "quiet" when no process can act again, or "cut" when the

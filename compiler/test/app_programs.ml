@@ -495,7 +495,7 @@ let timed =
 let delivered_by_timer ?(declarations = "") ?(limit = 64) ?(ring = 192) ~ty ~value name =
   program ("by a timer: " ^ name) ~limit
     [ class_ "one" "main" ~ring ~registrations:2 ~heap:8192 ]
-    ~shows:[ "registers timer"; "from timer"; "cancels timer" ]
+    ~shows:[ "registers timer"; "from timer"; "cancels registration" ]
     (Printf.sprintf
        "%s\n\
         fun value n : %s = %s\n\
@@ -535,7 +535,7 @@ let timers =
     program "cancellations before and after the firing"
       [ class_ "one" "main" ~registrations:3 ]
       ~shows:
-        [ "removes the place of a canceled timer"; "receives nothing by its deadline";
+        [ "removes the place of a canceled registration"; "receives nothing by its deadline";
           "process 0.0 returns" ]
       (ticks
      ^ "fun main ((), self : int Process.mailbox) =\n\
@@ -553,7 +553,7 @@ let timers =
     program "a slot used again"
       [ class_ "main" "main" ~registrations:1; class_ "peer" "peer" ~mailbox:false ]
       ~shows:
-        [ "process 0.0 cancels timer 1"; "from timer 2"; "from timer 3"; "process 0.0 returns" ]
+        [ "process 0.0 cancels registration 1"; "from timer 2"; "from timer 3"; "process 0.0 returns" ]
       (ticks
      ^ "fun peer () = (ignore (Service.send (Services.main, 50));\n\
         ignore (Service.send (Services.main, 51)))\n\
@@ -614,7 +614,7 @@ let timers =
         in go 10 end");
     program "timers as values, and ends that leave them armed"
       [ class_ "one" "one" ~registrations:4; class_ "two" "two" ~registrations:1 ]
-      ~shows:[ "cancels timer"; "process 0.0 returns"; "process 1.0 returns" ]
+      ~shows:[ "cancels registration"; "process 0.0 returns"; "process 1.0 returns" ]
       (ticks
      ^ "fun each (register, self, messages) =\n\
         List.map (fn m => register (self, Time.fromSeconds 2147483647, m)) messages\n\
@@ -651,7 +651,7 @@ let timers =
 let taken_with_origin ?(declarations = "") ?(limit = 64) ?(ring = 192) ~ty ~value name =
   program ("with its origin: " ^ name) ~limit
     [ class_ "main" "main" ~ring ~registrations:1 ~heap:8192; class_ "log" "log" ~registrations:0 ]
-    ~shows:[ "from timer"; "cancels timer"; "receives nothing by its deadline" ]
+    ~shows:[ "from timer"; "cancels registration"; "receives nothing by its deadline" ]
     (Printf.sprintf
        "%s\n\
         fun log ((), self : int Process.mailbox) : unit = (ignore (Process.receive self); log ((), self))\n\
@@ -662,6 +662,7 @@ let taken_with_origin ?(declarations = "") ?(limit = 64) ?(ring = 192) ~ty ~valu
         fun ms n = Time.deadline (Time.fromMilliseconds n)\n\
         fun said (Process.Peer {app}) = tell (~1 - U16.toInt app)\n\
         | said (Process.Timer {missed, token}) = (tell missed; Process.cancel token)\n\
+        | said (Process.Reply {token}) = Reply.cancel token\n\
         fun again message = ignore (Process.send (me, message))\n\
         val _ = Process.sendEvery (self, Time.fromMilliseconds 2, value 1)\n\
         val {message, origin} = Process.receiveFrom self\n\
@@ -692,6 +693,7 @@ let origins =
         | take (counted, left) = (work (counted * 30);\n\
         case Process.receiveFrom self of\n\
         {message, origin = Process.Peer _} => take (counted, left)\n\
+        | {message, origin = Process.Reply _} => take (counted, left)\n\
         | {message, origin = Process.Timer {token, missed}} =>\n\
         (tell (10 * message + missed);\n\
         if message = 1 andalso counted > 7 then (Process.cancel token; take (counted + missed, left - 1))\n\
@@ -729,6 +731,234 @@ let origins =
       ~ty:"word" ~value:"if n = 2 then Said (\"two\", n) else Counted (n, 2, 3, n)";
   ]
 
+(* ---- Replies ---- *)
+
+(* What a program learns of its replies goes to a log, whose bytes are compared. *)
+let logs =
+  "fun log ((), self : int Process.mailbox) : unit = (ignore (Process.receive self); log ((), self))\n\
+   fun tell n = ignore (Service.send (Services.log, n))\n\
+   fun code (Ok ()) = 0 | code (Err Reply.Closed) = 1 | code (Err Reply.TooLarge) = 2\n"
+
+let log = class_ "log" "log" ~registrations:0 ~ring:512
+
+(* An answer of each layout, taken in the heap and in a region, and kept with its
+   origin over an allocation; the last one is canceled when it has come. *)
+let answered_with ?(declarations = "") ?(limit = 64) ?(ring = 192) ~ty ~value name =
+  program ("in an answer: " ^ name) ~limit
+    [ class_ "main" "main" ~ring ~registrations:2 ~heap:8192;
+      class_ "server" "server" ~ring:64 ~registrations:0 ~heap:8192 ]
+    ~shows:[ "as the answer of token 2"; "cancels registration"; "process 0.0 returns" ]
+    (Printf.sprintf
+       "%s\n\
+        fun value n : %s = %s\n\
+        fun server ((), self : (int * (%s) Reply.replyTo) Process.mailbox) : unit =\n\
+        let val (n, replyTo) = Process.receive self\n\
+        in ignore (Reply.send (replyTo, value n)); server ((), self) end\n\
+        fun main ((), self : (%s) Process.mailbox) =\n\
+        let val me = Process.self self\n\
+        val far = Time.deadline (Time.fromSeconds 1000)\n\
+        fun again message = ignore (Process.send (me, message))\n\
+        fun ask n =\n\
+        let val {replyTo, token} = Reply.expect self\n\
+        in ignore (Service.send (Services.server, (n, replyTo))); token end\n\
+        val first = ask 1\n\
+        val kept = Reply.receiveFromBy (self, first, far)\n\
+        val second = ask 2\n\
+        val () = region r limit 1024 in\n\
+        case Process.receiveFromIn (r, self) of\n\
+        {message, origin = Process.Reply {token}} => if token = second then again message else ignore (1 div 0)\n\
+        | _ => ignore (1 div 0) end\n\
+        val size = String.size (Int.toString (Array.length (Array.array (30, 7))))\n\
+        val () = case kept of\n\
+        SOME {message, origin = Process.Reply {token}} =>\n\
+        if token = first andalso token <> second then again message else ignore (1 div 0)\n\
+        | _ => ignore (1 div 0)\n\
+        val third = ask (size + 1)\n\
+        in ignore (Process.receive self); ignore (Process.receive self);\n\
+        ignore (Reply.receiveBy (self, third, far)); Reply.cancel third end"
+       declarations ty value ty ty)
+
+let answers_of_two =
+  program "one answer of two processes, and one that the asker gives itself"
+    [ class_ "main" "main" ~registrations:2; class_ "server" "server" ~registrations:0;
+      class_ "other" "server" ~registrations:0; log ]
+    ~shows:[ "answers reply target 0.1 with"; "is refused an answer to reply target 0.1: Closed";
+             "process 0.0 answers reply target 1.2"; "is refused an answer to reply target 1.2: Closed" ]
+    (logs
+   ^ "datatype question = Ask of int Reply.replyTo | Pass of int Reply.replyTo\n\
+      fun server ((), self : question Process.mailbox) : unit =\n\
+      ( case Process.receive self of\n\
+      Ask replyTo => (ignore (Service.send (Services.other, Pass replyTo));\n\
+      tell (code (Reply.send (replyTo, 1))))\n\
+      | Pass replyTo => tell (code (Reply.send (replyTo, 2)))\n\
+      ; server ((), self) )\n\
+      fun main ((), self : int Process.mailbox) =\n\
+      let val {replyTo, token} = Reply.expect self\n\
+      val own = Reply.expect self\n\
+      in ignore (Service.send (Services.server, Ask replyTo));\n\
+      tell (Process.receive self);\n\
+      tell (code (Reply.send (#replyTo own, 9)));\n\
+      tell (code (Reply.send (#replyTo own, 10)));\n\
+      tell (Process.receive self); Reply.cancel token end")
+
+let replies =
+  [
+    program "a question asked again while the last answer is on its way"
+      [ class_ "main" "main" ~registrations:1; class_ "server" "server" ~registrations:0; log ]
+      ~shows:
+        [ "as the answer of token"; "receives nothing by its deadline"; "is refused an answer to";
+          "process 0.0 returns" ]
+      (ticks ^ logs
+     ^ "fun server ((), self : (int * int Reply.replyTo) Process.mailbox) : unit =\n\
+        let val (n, replyTo) = Process.receive self\n\
+        in work (n * 7); tell (code (Reply.send (replyTo, n))); server ((), self) end\n\
+        fun main ((), self : int Process.mailbox) =\n\
+        let fun ask n =\n\
+        let val {replyTo, token} = Reply.expect self\n\
+        val limit = Time.deadline (ms (n mod 4))\n\
+        in ignore (Service.send (Services.server, (n, replyTo)));\n\
+        case Reply.receiveBy (self, token, limit) of\n\
+        SOME m => if m = n then tell (100 + n) else ignore (1 div 0)\n\
+        | NONE => tell (200 + n)\n\
+        end\n\
+        fun from 12 = () | from n = (ask n; from (n + 1))\n\
+        in from 0 end");
+    answers_of_two;
+    program "two questions open at once, answered in the other order"
+      [ class_ "main" "main" ~registrations:2; class_ "server" "server" ~registrations:0; log ]
+      ~settled:[ 0; 1 ]
+      ~shows:
+        [ "answers reply target 1.2 with"; "sends 16 00 00 00 to Services.log";
+          "sends 0b 00 00 00 to Services.log"; "process 0.0 returns" ]
+      (logs
+     ^ "fun server ((), self : (int * int Reply.replyTo) Process.mailbox) =\n\
+        let val (m, first) = Process.receive self\n\
+        val (n, second) = Process.receive self\n\
+        in ignore (Reply.send (second, n)); ignore (Reply.send (first, m)) end\n\
+        fun main ((), self : int Process.mailbox) =\n\
+        let fun ask n = let val {replyTo, token} = Reply.expect self\n\
+        in ignore (Service.send (Services.server, (n, replyTo))); token end\n\
+        val a = ask 10\n\
+        val b = ask 20\n\
+        fun take 0 = ()\n\
+        | take n = case Process.receiveFrom self of\n\
+        {message, origin = Process.Reply {token}} =>\n\
+        (tell (if token = a then message + 1 else if token = b then message + 2 else 0); take (n - 1))\n\
+        | _ => ignore (1 div 0)\n\
+        in take 2 end");
+    program "a target canceled before its answer, and after"
+      [ class_ "main" "main" ~registrations:1; log ]
+      ~shows:
+        [ "is refused an answer to reply target 0.1: Closed"; "answers reply target 0.2 with";
+          "removes the place of a canceled registration"; "receives nothing by its deadline";
+          "is refused an answer to reply target 0.2: Closed"; "as the answer of token 3";
+          "process 0.0 returns" ]
+      (ticks ^ logs
+     ^ "fun main ((), self : int Process.mailbox) =\n\
+        let fun quiet token = case Reply.receiveBy (self, token, Time.deadline (ms 2)) of\n\
+        NONE => () | SOME _ => ignore (1 div 0)\n\
+        val one = Reply.expect self\n\
+        val () = (Reply.cancel (#token one); Reply.cancel (#token one))\n\
+        val () = tell (code (Reply.send (#replyTo one, 1)))\n\
+        val two = Reply.expect self\n\
+        val () = tell (code (Reply.send (#replyTo two, 2)))\n\
+        val () = Reply.cancel (#token two)\n\
+        val () = quiet (#token two)\n\
+        val three = Reply.expect self\n\
+        in Reply.cancel (#token one); quiet (#token two);\n\
+        tell (code (Reply.send (#replyTo two, 4)));\n\
+        tell (code (Reply.send (#replyTo three, 3))); tell (Process.receive self) end");
+    program "a timeout closes the target it names and no other"
+      [ class_ "main" "main" ~registrations:3; log ]
+      ~shows:
+        [ "is refused an answer to reply target 0.1: Closed"; "answers reply target 1.2 with";
+          "from timer"; "process 0.0 returns" ]
+      (ticks ^ logs
+     ^ "fun main ((), self : int Process.mailbox) =\n\
+        let val closed = Reply.expect self and kept = Reply.expect self\n\
+        val () = case Reply.receiveBy (self, #token closed, Time.deadline (ms 0)) of\n\
+        NONE => () | SOME _ => ignore (1 div 0)\n\
+        val _ = Process.sendAfter (self, ms 2, 50)\n\
+        val () = case Reply.receiveBy (self, #token closed, Time.deadline (ms 1)) of\n\
+        NONE => () | SOME n => tell n\n\
+        in tell (code (Reply.send (#replyTo closed, 1))); tell (code (Reply.send (#replyTo kept, 2)));\n\
+        tell (Process.receive self + Process.receive self) end");
+    program "an answer finds a full mailbox" ~limit:16
+      [ class_ "main" "main" ~registrations:1 ~ring:32; log ]
+      ~shows:[ "is refused a send to process 0.0: Full"; "answers reply target 0.1"; "process 0.0 returns" ]
+      (logs
+     ^ "fun main ((), self : int Process.mailbox) =\n\
+        let val me = Process.self self\n\
+        val {replyTo, token} = Reply.expect self\n\
+        fun fill n = case Process.send (me, n) of Ok () => fill (n + 1) | Err _ => n\n\
+        val sent = fill 0\n\
+        val () = tell (code (Reply.send (replyTo, 99)))\n\
+        fun empty n = case Process.receiveFrom self of\n\
+        {message, origin = Process.Reply {token = t}} => tell (if t = token then message + n else 0)\n\
+        | _ => empty (n + 1)\n\
+        in empty 0 end");
+    program "an asker that has ended" ~limit:16
+      [ class_ "main" "main" ~registrations:1; class_ "server" "server" ~registrations:0; log ]
+      ~shows:
+        [ "process 0.0 returns"; "is refused an answer to reply target 0.1: TooLarge";
+          "is refused an answer to reply target 0.1: Closed" ]
+      (ticks ^ logs
+     ^ "fun server ((), self : string Reply.replyTo Process.mailbox) =\n\
+        let val replyTo = Process.receive self\n\
+        in ignore (Process.receiveBy (self, Time.deadline (ms 20)));\n\
+        tell (code (Reply.send (replyTo, \"thirteen long\")));\n\
+        tell (code (Reply.send (replyTo, \"short\"))) end\n\
+        fun main ((), self : string Process.mailbox) =\n\
+        ignore (Service.send (Services.server, #replyTo (Reply.expect self)))");
+    program "askers of several slots and counts of registrations"
+      [ log; class_ "one" "asker" ~registrations:1; class_ "three" "asker_of_two" ~registrations:3;
+        class_ "server" "server" ~registrations:0 ]
+      ~shows:
+        [ "answers reply target 3.1 with"; "answers reply target 6.1 with";
+          "answers reply target 7.2 with"; "process 1.0 returns"; "process 2.0 returns" ]
+      (logs
+     ^ "fun server ((), self : (int * int Reply.replyTo) Process.mailbox) : unit =\n\
+        let val (n, replyTo) = Process.receive self\n\
+        in tell (code (Reply.send (replyTo, n))); server ((), self) end\n\
+        fun ask (self, n) = let val {replyTo, token} = Reply.expect self\n\
+        in ignore (Service.send (Services.server, (n, replyTo))) end\n\
+        fun asker ((), self : int Process.mailbox) = (ask (self, 1); tell (10 + Process.receive self))\n\
+        fun asker_of_two ((), self : int Process.mailbox) =\n\
+        (ask (self, 2); ask (self, 3);\n\
+        tell (10 + Process.receive self); tell (10 + Process.receive self))");
+    program "an answer as long as the limit and one longer" ~limit:16
+      [ class_ "main" "main" ~registrations:1; log ]
+      ~shows:
+        [ "is refused an answer to reply target 0.1: TooLarge"; "as the answer of token 1";
+          "process 0.0 returns" ]
+      (logs
+     ^ "fun main ((), self : string Process.mailbox) =\n\
+        let val {replyTo, token} = Reply.expect self\n\
+        fun grow (text, 0) = text | grow (text, n) = grow (text ^ \"x\", n - 1)\n\
+        fun answer n = tell (code (Reply.send (replyTo, grow (\"\", n))))\n\
+        in answer 13; answer 12; answer 13; answer 0; tell (String.size (Process.receive self));\n\
+        Reply.cancel token end");
+    program "no registration is free for a target"
+      [ class_ "one" "one" ~registrations:1; class_ "two" "two" ~registrations:0 ]
+      ~shows:
+        [ "process 0.0 opens reply target 0.1 with token 1"; "process 0.0 ends with the fault Quota";
+          "process 1.0 ends with the fault Quota" ]
+      "fun one ((), self : int Process.mailbox) =\n\
+       (ignore (Reply.expect self); ignore (Reply.expect self))\n\
+       fun two ((), self : int Process.mailbox) = ignore (Reply.expect self)";
+    answered_with "the unit" ~ty:"unit" ~value:"ignore (n + 0)";
+    answered_with "an int" ~ty:"int" ~value:"n * 1000";
+    answered_with "a u64" ~ty:"u64" ~value:"U64.fromInt n * 0w6000000000";
+    answered_with "a string" ~ty:"string" ~value:"\"n = \" ^ Int.toString n";
+    answered_with "nine slots" ~ty:"int * u64 * (int * int) * string * int"
+      ~value:"(n, 0w7, (n + 1, 3), Int.toString n, ~n)";
+    answered_with "a boxed datatype"
+      ~declarations:"datatype word = Said of string * int | Counted of int * int * int * int"
+      ~ty:"word" ~value:"if n = 2 then Said (\"two\", n) else Counted (n, 2, 3, n)";
+    answered_with "a walk of several steps" ~limit:256 ~ring:1536 ~ty:"int vector"
+      ~value:"Vector.tabulate (60, fn i => i * n)";
+  ]
+
 let shades = "datatype shade = Red | Green of u8 | Blue of {b : bool, a : int option}\n\
               datatype 'a only = Only of 'a"
 
@@ -761,6 +991,13 @@ let noted =
     program "One step"
       [ class_ "main" "main" ~registrations:1; class_ "sensor" "sensor"; class_ "screen" "screen" ]
       ~shows:[ "process 0.0 sends 15 00 00 00 to Services.screen"; "process 0.0 returns" ]
+      "";
+    program "A question and its answer"
+      [ class_ "main" "main" ~registrations:1; class_ "sensor" "sensor"; class_ "screen" "screen" ]
+      ~shows:
+        [ "process 0.0 sends 01 15 00 00 00 to Services.screen";
+          "process 0.0 sends 00 to Services.screen";
+          "process 1.0 is refused an answer to reply target 0.2: Closed" ]
       "";
     program "A sequence"
       [ class_ "main" "main"; class_ "sensor" "sensor"; class_ "screen" "screen" ]

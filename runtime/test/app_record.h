@@ -6,9 +6,10 @@
 
 /*
  * What the processes of an app do that another process can tell: each send,
- * receive, wait given up, instant, timer registered or canceled, look-up of a
- * service and end, and each firing of a timer, in the order the engine took
- * them, one line each on the standard output (app_runner.c states the lines).
+ * reply, receive, wait given up, instant, timer registered, reply target opened,
+ * either canceled, look-up of a service and end, and each firing of a timer, in
+ * the order the engine took them, one line each on the standard output
+ * (app_runner.c states the lines).
  *
  * The functions stand between the steps and the processes' peers: each does
  * what the function of peers.h that it is named after does, by calling it,
@@ -48,6 +49,13 @@ uint64_t	recorded_instant(const smlm_peers_t *peers, uint32_t slot,
 
 [[nodiscard]] smlm_enrollment_t	recorded_timer(const smlm_peers_t *peers,
     uint32_t slot, smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *at);
+
+[[nodiscard]] bool	recorded_expect(const smlm_peers_t *peers, uint32_t slot,
+    uint32_t *to);
+
+[[nodiscard]] smlm_sending_t	recorded_reply(const smlm_peers_t *peers,
+    smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
     const uint32_t *message, uint32_t *at);
 
 void		recorded_cancel(const smlm_peers_t *peers, uint32_t slot,

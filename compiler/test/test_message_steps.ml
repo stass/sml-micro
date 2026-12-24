@@ -474,8 +474,13 @@ let refusals =
        fun two ((), self : bool Process.mailbox) = ignore (Process.receive self)\n\
        fun three ((), self : int Process.mailbox) = ignore (Process.receive self)"
       [ "process class one: [[process]] has no key registrations, which a class states where the \
-         program registers a timer whose message its mailbox takes: the most that a process of it \
-         holds at once, or 0 where it registers none" ];
+         program registers a timer or opens a reply target whose message its mailbox takes: the \
+         most of both that a process of it holds at once, or 0 where it has none" ];
+    refused "registrations not stated where the program opens a target" (main ~mailbox_bytes:16 ())
+      "fun main ((), self : int Process.mailbox) = ignore (Reply.expect self)"
+      [ "process class one: [[process]] has no key registrations, which a class states where the \
+         program registers a timer or opens a reply target whose message its mailbox takes: the \
+         most of both that a process of it holds at once, or 0 where it has none" ];
     refused "a cancellation alone" (main ~mailbox_bytes:16 ())
       "fun main ((), self : int Process.mailbox) =\n\
        let fun stop NONE = () | stop (SOME t) = Process.cancel t in\n\
@@ -560,6 +565,32 @@ let kept_option () =
   check "string" "receiveFromBy" [ "RESERVE 25"; "RECVBY r3,0"; "ALLOC r10,r10,4" ];
   check "unit" "receiveFromBy" [ "RECVBY r3,0" ]
 
+(* A question, its wait and its answer are one step each, beside the send of the
+   question, and none of them allocates: the address and the token lie in slots,
+   and so does the option of a small message. *)
+let question () =
+  let text =
+    "fun server ((), self : u32 Reply.replyTo Process.mailbox) =\n\
+     ignore (Reply.send (Process.receive self, 0w7))\n\
+     fun main ((), self : u32 Process.mailbox) =\n\
+     let val limit = Time.deadline (Time.fromSeconds 1)\n\
+     val {replyTo, token} = Reply.expect self\n\
+     in ignore (Service.send (Services.server, replyTo));\n\
+     case Reply.receiveBy (self, token, limit) of SOME 0w7 => () | _ => ignore (1 div 0) end"
+  in
+  let is_counted line =
+    List.exists
+      (fun prefix -> String.starts_with ~prefix line)
+      [ "EXPECT"; "SEND"; "RECV"; "REPLY"; "RESERVE"; "ALLOC"; "CALL" ]
+  in
+  let classes =
+    [ class_ "main" "main" ~mailbox_bytes:20 ~registrations:1;
+      class_ "server" "server" ~mailbox_bytes:32 ]
+  in
+  Alcotest.(check (list string)) "the steps"
+    [ "EXPECT r2"; "SENDS r6,r7,0  service server"; "RECVBY r0,1"; "RECV r0,0"; "REPLY r3,r6,1" ]
+    (List.filter is_counted (List.map String.trim (code (built classes text))))
+
 (* A receive that tells the origin is the step of one that does not, and to take
    its message alone costs nothing more. *)
 let same_step () =
@@ -583,6 +614,7 @@ let () =
         [ Alcotest.test_case "the roots across a wait" `Quick roots;
           Alcotest.test_case "the words of the origin" `Quick origin;
           Alcotest.test_case "what a kept option costs" `Quick kept_option;
+          Alcotest.test_case "a question and its answer" `Quick question;
           Alcotest.test_case "one step for both forms" `Quick same_step;
           Alcotest.test_case "the mailboxes in the image" `Quick mailboxes;
           Alcotest.test_case "with choices off, and twice" `Quick both_ways;

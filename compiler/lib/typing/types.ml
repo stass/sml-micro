@@ -106,6 +106,7 @@ type builtin =
   | Pid
   | Mailbox
   | Service
+  | Reply_to
 
 type declared_constructor = { constructor_name : string; has_argument : bool }
 
@@ -356,6 +357,7 @@ let builtin_rank = function
   | Pid -> 21
   | Mailbox -> 22
   | Service -> 23
+  | Reply_to -> 24
 
 (* A builtin by its rank, a datatype or an abstract type by its stamp,
    which the two draw from one numbering. *)
@@ -374,7 +376,7 @@ let same_tycon a b = compare_tycon a b = 0
 
 let arity = function
   | Builtin (Integer _ | Float _ | Bool | Char | String | Bytes | Bits) -> 0
-  | Builtin (List | Option | Ref | Array | Vector | Pid | Mailbox | Service) -> 1
+  | Builtin (List | Option | Ref | Array | Vector | Pid | Mailbox | Service | Reply_to) -> 1
   | Builtin Result -> 2
   | Datatype datatype -> datatype.datatype_arity
   | Abstract abstract -> List.length abstract.representation.quantified
@@ -407,6 +409,7 @@ let tycon_name = function
   | Builtin Pid -> "pid"
   | Builtin Mailbox -> "mailbox"
   | Builtin Service -> "service"
+  | Builtin Reply_to -> "replyTo"
   | Datatype datatype -> datatype.name
   | Abstract abstract -> Qualified_name.spelled abstract.abstract_name
 
@@ -704,6 +707,23 @@ let token_datatype =
 
 let token = Con { tycon = Datatype token_datatype; args = [] }
 
+(* The token of a reply target has a type of its own, so no timer is named where
+   a wait closes a target.  Its name has the structure's, since a diagnostic can
+   show the two types side by side. *)
+let reply_token_datatype =
+  {
+    stamp = -8;
+    name = "Reply.token";
+    datatype_arity = 0;
+    constructors = [||];
+    enum = false;
+  }
+
+let reply_token = Con { tycon = Datatype reply_token_datatype; args = [] }
+
+let names_registration { stamp; _ } =
+  stamp = token_datatype.stamp || stamp = reply_token_datatype.stamp
+
 (* The two failures of an append to a writer: the value never fits the
    block, or it does not fit the room left. *)
 let build_error_datatype =
@@ -768,22 +788,29 @@ let send_error_datatype =
 
 let send_error = Con { tycon = Datatype send_error_datatype; args = [] }
 
-(* The constructor of a kind of origin.  No operation of the language opens a
-   reply target, so no program is asked to match an answer to one. *)
-let origin_constructor : Isa.origin_kind -> string option = function
-  | Origin_kind_peer -> Some "Peer"
-  | Origin_kind_timer -> Some "Timer"
-  | Origin_kind_reply -> None
+(* Why a request was not answered.  The answer has its room, so it is never
+   refused as [Full]. *)
+let reply_error_datatype =
+  {
+    stamp = -9;
+    name = "replyError";
+    datatype_arity = 0;
+    constructors =
+      [|
+        { constructor_name = "Closed"; has_argument = false };
+        { constructor_name = "TooLarge"; has_argument = false };
+      |];
+    enum = true;
+  }
 
-(* The kinds of origin that the language has, by their numbers, which leave no
-   gap: a kind without a constructor has a number above all of theirs. *)
-let named_origin_kinds =
-  List.init Isa.origin_kind_count Isa.origin_kind_of_number
-  |> List.filter_map (fun kind ->
-         Option.bind kind (fun kind ->
-             Option.map (fun name -> (kind, name)) (origin_constructor kind)))
+let reply_error = Con { tycon = Datatype reply_error_datatype; args = [] }
 
-let origin_kinds = List.map fst named_origin_kinds
+(* The kinds of origin by their numbers, which leave no gap. *)
+let origin_kinds =
+  List.init Isa.origin_kind_count (fun number ->
+      match Isa.origin_kind_of_number number with
+      | Some kind -> kind
+      | None -> Internal_error.unlocated "a number below their count that no kind of origin has")
 
 (* Where a message came from.  A message that another process sent names the app
    and not the process, which is all that the engine vouches for. *)
@@ -795,8 +822,15 @@ let origin_datatype =
     constructors =
       Array.of_list
         (List.map
-           (fun (_, constructor_name) -> { constructor_name; has_argument = true })
-           named_origin_kinds);
+           (fun (kind : Isa.origin_kind) ->
+             let constructor_name =
+               match kind with
+               | Origin_kind_peer -> "Peer"
+               | Origin_kind_timer -> "Timer"
+               | Origin_kind_reply -> "Reply"
+             in
+             { constructor_name; has_argument = true })
+           origin_kinds);
     enum = false;
   }
 
@@ -807,7 +841,7 @@ let origin_argument : Isa.origin_kind -> t =
   function
   | Origin_kind_peer -> record [ ("app", integer U16) ]
   | Origin_kind_timer -> record [ ("missed", integer I32); ("token", token) ]
-  | Origin_kind_reply -> record [ ("token", token) ]
+  | Origin_kind_reply -> record [ ("token", reply_token) ]
 
 (* [t] is the datatype [datatype], one the compiler makes. *)
 let is_made datatype t =
@@ -818,13 +852,17 @@ let is_made datatype t =
       false
 
 let is_region = is_made region_datatype
-let is_token t = is_made token_datatype (reveal t)
+let is_token t =
+  let t = reveal t in
+  is_made token_datatype t || is_made reply_token_datatype t
 
 let is_writer t = is_made writer_datatype (reveal t)
 
 let is_build_error t = is_made build_error_datatype (reveal t)
 
 let is_send_error t = is_made send_error_datatype (reveal t)
+
+let is_reply_error t = is_made reply_error_datatype (reveal t)
 
 let is_origin t = is_made origin_datatype (reveal t)
 
@@ -1072,14 +1110,14 @@ let builtin_family = function
   | Bool | Pid -> Some Equality_only
   | String -> Some Textual
   | Bytes | Bits -> Some Binary
-  | List | Option | Result | Ref | Array | Vector | Mailbox | Service -> None
+  | List | Option | Result | Ref | Array | Vector | Mailbox | Service | Reply_to -> None
 
 (* The family of a type that is no variable, if any overload admits it. *)
 let family_of t =
   match t with
   | Con { tycon = Builtin builtin; _ } -> builtin_family builtin
   | Con { tycon = Datatype datatype; _ } ->
-      if datatype.enum then Some Equality_only else None
+      if datatype.enum || names_registration datatype then Some Equality_only else None
   | Con { tycon = Abstract abstract; _ } ->
       if abstract.admits_equality then Some Equality_only else None
   | Product [] -> Some Equality_only
@@ -1791,7 +1829,10 @@ let rec borrows cx depth t =
   visit cx depth;
   match resolve t with
   | Var _ | Arrow _ | Con { tycon = Abstract _; _ } -> true
-  | Con { tycon = Builtin (Integer _ | Float _ | Bool | Char | Pid | Mailbox | Service); _ } ->
+  | Con
+      { tycon =
+          Builtin (Integer _ | Float _ | Bool | Char | Pid | Mailbox | Service | Reply_to);
+        _ } ->
       false
   | Con { tycon = Builtin (String | List | Ref | Array | Vector | Bytes | Bits); _ }
     ->

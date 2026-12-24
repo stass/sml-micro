@@ -47,6 +47,13 @@ val timers : t list
     message of each layout by each form. *)
 val origins : t list
 
+(** A question that two processes answer, and one that its process answers
+    itself. *)
+val answers_of_two : t
+
+(** Programs that open reply targets and answer them. *)
+val replies : t list
+
 (** The messages of each kind of type. *)
 val kinds : t list
 

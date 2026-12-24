@@ -335,11 +335,14 @@ let leaf_text cx (computation : Core_ir.computation) =
       placed
         (Printf.sprintf "receive%s by descriptor %d" (with_origin origin) message.descriptor)
         placement
-  | Message_step (Receive_by { deadline; message; origin; given }) ->
+  | Message_step (Receive_by { deadline; closes; message; origin; given }) ->
       applied
-        (Printf.sprintf "receive%s %sby descriptor %d until" (with_origin origin)
+        (Printf.sprintf "receive%s %sby descriptor %d%s until" (with_origin origin)
            (match given with Whole_option -> "" | Beside_message -> "beside its arrival ")
-           message.descriptor)
+           message.descriptor
+           (match closes with
+           | None -> ""
+           | Some token -> " closing the target " ^ operand_text cx token))
         [ operand_text cx deadline ]
   | Message_step (Instant_after duration) ->
       applied "instant after" [ operand_text cx duration ]
@@ -350,6 +353,12 @@ let leaf_text cx (computation : Core_ir.computation) =
            (operand_text cx duration) message.descriptor)
         (List.map (operand_text cx) value)
   | Message_step (Cancel token) -> applied "cancel" [ operand_text cx token ]
+  | Message_step Expect -> "open a reply target"
+  | Message_step (Reply { target; serial; message; value }) ->
+      applied
+        (Printf.sprintf "reply to target %s of serial %s by descriptor %d"
+           (operand_text cx target) (operand_text cx serial) message.descriptor)
+        (List.map (operand_text cx) value)
   | Message_step Own_address -> "own address"
   | Message_step (Service_address service) -> "address of service " ^ operand_text cx service
   | Match _ -> "match"

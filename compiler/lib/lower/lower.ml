@@ -413,7 +413,7 @@ let is_bool (con : Constructor.t) =
   | Builtin Bool -> true
   | Builtin
       ( Integer _ | Float _ | Char | String | List | Option | Result | Ref
-      | Array | Vector | Bytes | Bits | Pid | Mailbox | Service )
+      | Array | Vector | Bytes | Bits | Pid | Mailbox | Service | Reply_to )
   | Declared _ ->
       false
 
@@ -631,8 +631,8 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
       (* [value_constants] gives a view its three leaves. *)
       Internal_error.at span "a view as one leaf"
   | _, Process (Class { class_name }) -> service_constant state span class_name
-  | _, Process (Address _ | Mailbox _) ->
-      Internal_error.at span "a top-level value holding a process's address or mailbox"
+  | _, Process (Address _ | Mailbox _ | Reply_target _) ->
+      Internal_error.at span "a top-level value holding what only a process has"
   | _, Region _ ->
       (* Build-time evaluation stops at a region block. *)
       Internal_error.at span "a top-level value holding a region"
@@ -815,7 +815,7 @@ let view_type (pat : Typed_tree.pat) : Core_ir.view_type =
         tycon =
           Builtin
             ( Float _ | Bool | List | Option | Result | Ref | Array | Vector
-            | Char | Integer _ | Pid | Mailbox | Service )
+            | Char | Integer _ | Pid | Mailbox | Service | Reply_to )
           | Datatype _ | Abstract _;
         args = _;
       }
@@ -1853,6 +1853,28 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
         (List.map
            (fun gave -> ((Isa.send_outcome_info gave).number, refusal gave))
            Isa.send_outcome_list)
+  | Expect, [] -> compute builder (Core_ir.expect cx.state.authority)
+  | Reply, target :: serial :: value ->
+      let message = message_of cx exp primitive ~arg_ty in
+      let outcome =
+        one_leaf cx builder "outcome" exp.span (Integer U32)
+          (Core_ir.reply cx.state.authority ~target ~serial ~message ~value)
+      in
+      let refused refusal = Some (Some (Eval.reply_error_constructor exp.span refusal)) in
+      (* The target holds the room of its answer, so no reply finds it full. *)
+      let outcome_of : Isa.send_outcome -> Constructor.t option option = function
+        | Send_outcome_sent -> Some None
+        | Send_outcome_full -> None
+        | Send_outcome_closed -> refused Closed
+        | Send_outcome_too_large -> refused Too_large
+      in
+      outcome_result ~name cx builder exp result outcome
+        (List.filter_map
+           (fun gave ->
+             Option.map
+               (fun refusal -> ((Isa.send_outcome_info gave).number, refusal))
+               (outcome_of gave))
+           Isa.send_outcome_list)
   | Receive { form = Waiting; origin }, [] ->
       lower_receive ~name cx builder exp result primitive ~arg_ty ~origin
         (Core_ir.heap cx.state.authority)
@@ -1861,7 +1883,10 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       lower_receive ~name cx builder exp result primitive ~arg_ty ~origin
         (Core_ir.in_region cx.state.authority (innermost cx exp.span))
   | Receive { form = Until_instant; origin }, [ deadline ] ->
-      lower_receive_by ~name cx builder exp result primitive ~arg_ty ~origin deadline
+      lower_receive_by ~name cx builder exp result primitive ~arg_ty ~origin ~closes:None deadline
+  | Receive { form = Closing_target; origin }, [ token; deadline ] ->
+      lower_receive_by ~name cx builder exp result primitive ~arg_ty ~origin ~closes:(Some token)
+        deadline
   | Instant_after, [ duration ] ->
       compute builder (Core_ir.instant_after cx.state.authority ~duration)
   | Timer { repeats }, duration :: value ->
@@ -1987,7 +2012,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Same_place | View_length _ | View_read _ | View_slice _ | Bit_read | Append_views
       | Bytes_limit | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _
       | Bytes_seal | Bytes_seal_in
-      | Receive { form = Waiting | Into_region | Until_instant; origin = _ }
+      | Expect | Reply
+      | Receive { form = Waiting | Into_region | Until_instant | Closing_target; origin = _ }
       | Instant_after | Timer _ | Cancel | Own_address | Service_address
       | Service_number _ ),
       _ ) ->
@@ -2039,7 +2065,7 @@ and lower_receive ~name cx builder (exp : Typed_tree.exp) result primitive ~arg_
    from the message, on the arm that the code goes on to, where its object can
    lie in the room reserved before the receive. *)
 and lower_receive_by ~name cx builder (exp : Typed_tree.exp) result primitive ~arg_ty ~origin
-    deadline =
+    ~closes deadline =
   let span = exp.span in
   let message = message_of cx exp primitive ~arg_ty in
   let origin, unread = origin_of_message cx span ~origin in
@@ -2047,7 +2073,7 @@ and lower_receive_by ~name cx builder (exp : Typed_tree.exp) result primitive ~a
     let defined = List.map (fresh cx name span) leaves in
     emit builder
       { Core_ir.defined = defined @ List.map (fresh cx "origin" span) unread;
-        computation = Core_ir.receive_by cx.state.authority ~deadline ~message ~origin ~given;
+        computation = Core_ir.receive_by cx.state.authority ~deadline ~closes ~message ~origin ~given;
         span };
     operands defined
   in

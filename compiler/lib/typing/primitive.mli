@@ -29,9 +29,10 @@ type misfit = Fault_overflow | None_option | Keep_low_bits
 (** How a receive waits, and where the message's objects go: ['a mailbox] for as
     long as it takes; [region * 'a mailbox] likewise, into the region passed;
     and ['a mailbox * u64], which gives the option of its result and [NONE]
-    where the mailbox is empty at the instant or after it.  The others go to
-    the heap. *)
-type receive_form = Waiting | Into_region | Until_instant
+    where the mailbox is empty at the instant or after it; and
+    ['a mailbox * reply_token * u64], likewise, where the [NONE] also closes the
+    reply target of the token.  All but the second go to the heap. *)
+type receive_form = Waiting | Into_region | Until_instant | Closing_target
 
 type named =
   | Quotient of Types.integer
@@ -211,7 +212,8 @@ type named =
   | Process_receive of { form : receive_form; origin : bool }
       (** the message at the head of the mailbox, ['a], or with [origin] that
           message and where it came from, [{message : 'a, origin : origin}]:
-          [Process.receive] and its forms, and [Process.receiveFrom] and its *)
+          [Process.receive] and its forms, and [Process.receiveFrom] and its;
+          those that close a target are [Reply]'s *)
   | Process_self
       (** ['a mailbox -> 'a pid]: [Process.self], the address of the process
           the mailbox belongs to *)
@@ -226,6 +228,14 @@ type named =
           each further period *)
   | Process_cancel
       (** [token -> unit]: [Process.cancel], the end of the registration *)
+  | Reply_expect
+      (** ['a mailbox -> {replyTo : 'a replyTo, token : reply_token}]:
+          [Reply.expect], a reply target of the process, opened *)
+  | Reply_send
+      (** ['a replyTo * 'a -> (unit, replyError) result]: [Reply.send], a copy
+          of the message given to the target, if it still waits *)
+  | Reply_cancel
+      (** [reply_token -> unit]: [Reply.cancel], the end of the target *)
   | Service_send
       (** ['a service * 'a -> (unit, sendError) result]: [Service.send], a send
           to the process that the service names now *)

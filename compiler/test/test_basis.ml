@@ -580,6 +580,12 @@ let expected_types =
       "Process.sendAfter : 'a mailbox * Time.duration * 'a -> token";
       "Process.sendEvery : 'a mailbox * Time.duration * 'a -> token";
       "Process.cancel : token -> unit";
+      "Reply.expect : 'a mailbox -> {replyTo : 'a replyTo, token : Reply.token}";
+      "Reply.send : 'a replyTo * local 'a -> (unit, replyError) result";
+      "Reply.cancel : Reply.token -> unit";
+      "Reply.receiveBy : 'a mailbox * Reply.token * Time.instant -> 'a option";
+      "Reply.receiveFromBy : 'a mailbox * Reply.token * Time.instant -> \
+       {message : 'a, origin : origin} option";
       "Time.fromMicroseconds : int -> Time.duration";
       "Time.fromMilliseconds : int -> Time.duration";
       "Time.fromSeconds : int -> Time.duration";

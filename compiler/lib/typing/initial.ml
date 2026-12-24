@@ -29,6 +29,8 @@ let pid message = Types.constructed (Builtin Pid) [ message ]
 
 let mailbox message = Types.constructed (Builtin Mailbox) [ message ]
 
+let reply_to message = Types.constructed (Builtin Reply_to) [ message ]
+
 let service message = Types.constructed (Builtin Service) [ message ]
 
 let ref_type contents = Types.constructed (Builtin Ref) [ contents ]
@@ -94,7 +96,7 @@ let constructor_scheme (con : Constructor.t) =
         ~result:(one_variable ref_type)
   | Builtin
       ( Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits
-      | Pid | Mailbox | Service )
+      | Pid | Mailbox | Service | Reply_to )
   | Declared _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
@@ -106,7 +108,10 @@ let made_constructors datatype =
       (fun con kind ->
         (con, Types.monomorphic (arrow (Types.origin_argument kind) Types.origin)))
       constructors Types.origin_kinds
-  else if Types.is_parse_failure ty || Types.is_send_error ty || Types.is_build_error ty then
+  else if
+    Types.is_parse_failure ty || Types.is_send_error ty || Types.is_reply_error ty
+    || Types.is_build_error ty
+  then
     List.map (fun con -> (con, Types.monomorphic ty)) constructors
   else []
 
@@ -314,7 +319,11 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
              match form with
              | Waiting -> arrow (mailbox a) given
              | Into_region -> marked (pair Types.region (mailbox a), plain) (given, local)
-             | Until_instant -> arrow (pair (mailbox a) (integer U64)) (option given)))
+             | Until_instant -> arrow (pair (mailbox a) (integer U64)) (option given)
+             | Closing_target ->
+                 arrow
+                   (Types.tuple [ mailbox a; Types.reply_token; integer U64 ])
+                   (option given)))
   | Process_self ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (mailbox a) (pid a)))
@@ -326,6 +335,18 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
                [ (mailbox a, plain); (integer U64, plain); (a, local) ]
                (Types.token, plain)))
   | Process_cancel -> Types.monomorphic (arrow Types.token unit)
+  | Reply_expect ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a ->
+             arrow (mailbox a)
+               (Types.record [ ("replyTo", reply_to a); ("token", Types.reply_token) ])))
+  | Reply_send ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a ->
+             marked_tuple
+               [ (reply_to a, plain); (a, local) ]
+               (result unit Types.reply_error, plain)))
+  | Reply_cancel -> Types.monomorphic (arrow Types.reply_token unit)
   | Service_send ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a ->
@@ -392,7 +413,8 @@ let environment =
    [buildError] with its constructors, [Parse] the reason of the parse form,
    [failure], with its constructors, and [Process] the types of a process's
    address, of its mailbox and of a registration's token, and [sendError] and
-   [origin] with their constructors, and
+   [origin] with their constructors, [Reply] the types of a reply target's
+   address and token, and [replyError] with its constructors, and
    [Service] the type of a service. *)
 let build_structures =
   let build name destination =
@@ -421,6 +443,10 @@ let build_structures =
       :: Env.abbreviation "token" (Types.monomorphic Types.token)
       :: datatype "sendError" Types.send_error_datatype Types.send_error
       @ datatype "origin" Types.origin_datatype Types.origin);
+    structure "Reply"
+      (builtin_type "replyTo" Reply_to
+      :: Env.abbreviation "token" (Types.monomorphic Types.reply_token)
+      :: datatype "replyError" Types.reply_error_datatype Types.reply_error);
     structure "Service" [ builtin_type "service" Service ] ]
 
 (* The structure [Primitive]: every named primitive under its name, and

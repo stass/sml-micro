@@ -71,6 +71,8 @@ type builtin =
   | Pid  (** the address of a process, by the type of its messages *)
   | Mailbox  (** the mailbox of the process itself, by the type of its messages *)
   | Service  (** the name of a process class's one process, by the type of its messages *)
+  | Reply_to
+      (** the address of a reply target, by the type of its owner's messages *)
 
 (** A datatype a program declares.  Each declaration makes a new one,
     different from every other, whatever its name, and it carries its
@@ -223,8 +225,16 @@ val writer : t
     [declare_datatype] never makes, so no message holds one. *)
 val token : t
 
-(** [is_token t]: [t] is [token]. *)
+(** [reply_token]: the type of the name of a reply target, which is to its owner
+    what [token] is. *)
+val reply_token : t
+
+(** [is_token t]: [t] is [token] or [reply_token]. *)
 val is_token : t -> bool
+
+(** [names_registration datatype]: [datatype] is that of one of the two, asked
+    without the representation of a type that holds it. *)
+val names_registration : datatype -> bool
 
 (** [build_error_datatype]: [buildError], the failures of an append to a
     writer, [TooLarge] and [Full] in that order; [build_error] is its
@@ -263,6 +273,14 @@ val send_error : t
 
 val is_send_error : t -> bool
 
+(** [reply_error_datatype]: [replyError], why a request was not answered,
+    [Closed] and [TooLarge] in that order; [reply_error] is its type. *)
+val reply_error_datatype : datatype
+
+val reply_error : t
+
+val is_reply_error : t -> bool
+
 (** [origin_datatype]: [origin], where a message came from.  It has one
     constructor for each [Isa.origin_kind], at the position that is the kind's
     number, so the words that a receive writes are a value of it as they
@@ -271,7 +289,7 @@ val origin_datatype : datatype
 
 val origin : t
 
-(** The kinds of origin that have a constructor, in the order of these. *)
+(** Every kind of origin, in the order of the constructors. *)
 val origin_kinds : Isa.origin_kind list
 
 (** The argument of the constructor that stands for a kind of origin.  Its

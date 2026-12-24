@@ -129,6 +129,8 @@ let accepts =
     accepted "a sealed type, as the type it stands for" ~declarations:sealed
       "M.t" [ 2; 0; 0; 3; 3 ];
     accepted "an address" "bits Process.pid" [ 2; 0; 0; 8; 8 ];
+    accepted "a reply address" "string Reply.replyTo" [ 3; 0; 0; 12; 12 ];
+    accepted "a vector of reply addresses" "int Reply.replyTo vector" [ 1; 1; 16; 4; 512 ];
     accepted "a vector of addresses" "int Process.pid vector" [ 1; 1; 16; 4; 512 ];
     accepted "a datatype that holds its own address"
       ~declarations:

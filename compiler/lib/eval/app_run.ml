@@ -26,6 +26,9 @@ type t = {
   starts : Eval.start list;  (** the processes the app starts with, by slot *)
   services : (string * Value.address) list;  (** the process of each service *)
   registrations : (int * int) list;  (** of the class of each process, by slot *)
+  stride : int;
+      (** the numbers that one process slot has in the word of a reply address:
+          the registration slots of the class with the most, or 1 *)
   message_limit : int;
   tick_hz : int;
   step_bound : int;
@@ -85,9 +88,17 @@ let app program classes ~number ~message_limit ~tick_hz ~step_bound =
         List.init start (fun i -> (first + i, registrations)))
       placed
   in
+  let stride =
+    List.fold_left
+      (fun most ({ registrations; _ } : process_class) -> max most registrations)
+      1 classes
+  in
   match outcome.stopped with
   | Some stopped -> Error stopped
-  | None -> Ok { outcome; codec; starts; services; registrations; message_limit; tick_hz; step_bound }
+  | None ->
+      Ok
+        { outcome; codec; starts; services; registrations; stride; message_limit; tick_hz;
+          step_bound }
 
 (* ---- Acts ---- *)
 
@@ -98,6 +109,9 @@ type act =
   | Sent of { destination : destination; sent : sent }
   | Received of string
   | Received_from_timer of { token : Mailbox.token; missed : int; bytes : string }
+  | Expected of { target : Value.reply_address; token : Mailbox.token }
+  | Replied of { target : Value.reply_address; sent : sent }
+  | Received_answer of { token : Mailbox.token; bytes : string }
   | Gave_up
   | Removed_marker
   | Made_instant of Logical_time.ticks
@@ -180,7 +194,8 @@ let waits { clock; _ } { next; mailbox; _ } =
       match Mailbox.head mailbox with
       | Dead_marker _ | Item _ -> false
       | Empty -> clock < deadline_of deadline)
-  | Sends _ | Looks_up _ | Makes_instant _ | Registers _ | Cancels _ | Returned | Stopped _ ->
+  | Sends _ | Looks_up _ | Makes_instant _ | Registers _ | Expects _ | Replies _ | Cancels _
+  | Returned | Stopped _ ->
       false
 
 let with_live state live =
@@ -220,6 +235,8 @@ let abandon live =
   | Looks_up { abandon; _ }
   | Makes_instant { abandon; _ }
   | Registers { abandon; _ }
+  | Expects { abandon; _ }
+  | Replies { abandon; _ }
   | Cancels { abandon; _ } ->
       abandon ()
   | Returned | Stopped _ -> ()
@@ -255,7 +272,7 @@ let send t state supplied live destination message resume =
 (* A receive that meets a dead marker removes it and is still to be done, so
    the process can act again.  Whether that comes before or after an arrival
    decides where a later timer of that slot stands. *)
-let receive state live deadline resume =
+let receive state live deadline closes resume =
   let took mailbox item act = acted state { live with mailbox; next = resume (Some item) } act in
   let head = Mailbox.head live.mailbox in
   match head with
@@ -269,8 +286,12 @@ let receive state live deadline resume =
       | Takes, Item ((Message bytes as item), mailbox) -> took mailbox item (Received bytes)
       | Takes, Item ((Firing { token; missed; bytes } as item), mailbox) ->
           took mailbox item (Received_from_timer { token; missed; bytes })
+      | Takes, Item ((Answer { token; bytes } as item), mailbox) ->
+          took mailbox item (Received_answer { token; bytes })
       | Waits, _ -> Misfits Waits
-      | Times_out, _ -> acted state { live with next = resume None } Gave_up
+      | Times_out, _ ->
+          let mailbox = Option.fold ~none:live.mailbox ~some:(Mailbox.close live.mailbox) closes in
+          acted state { live with mailbox; next = resume None } Gave_up
       | Takes, (Empty | Dead_marker _) ->
           Internal_error.unlocated "App_run: a receive that takes no item")
 
@@ -305,6 +326,51 @@ let register t state live ~microseconds ~repeats message resume =
       acted state { live with mailbox; next = resume token } (Registered { token; due })
   | None -> cut_short state live Quota
 
+let expect t state live resume =
+  match Mailbox.expect live.mailbox with
+  | Some ({ slot; serial }, token, mailbox) ->
+      let target : Value.reply_address =
+        { target = (live.address.slot * t.stride) + slot; serial }
+      in
+      acted state { live with mailbox; next = resume (token, target) } (Expected { target; token })
+  | None -> cut_short state live Quota
+
+(* [TooLarge] is decided before [Closed], so the type of the message comes from
+   the class of the owner, which may have ended. *)
+let reply t state live (address : Value.reply_address) message resume =
+  let refused refusal =
+    acted state
+      { live with next = resume (Error refusal) }
+      (Replied { target = address; sent = Refused refusal })
+  in
+  let slot = address.target / t.stride in
+  let messages =
+    match List.find_opt (fun ({ address; _ } : Eval.start) -> address.slot = slot) t.starts with
+    | Some { messages = Some messages; _ } -> messages
+    | Some { messages = None; _ } | None ->
+        Internal_error.unlocated "App_run: a reply address that no process made"
+  in
+  let bytes = Message_codec.encode t.codec messages message in
+  if String.length bytes > t.message_limit then refused Too_large
+  else
+    let target : Mailbox.target =
+      { slot = address.target mod t.stride; serial = address.serial }
+    in
+    let answered owner =
+      Option.map
+        (fun mailbox -> { owner with mailbox })
+        (Mailbox.answer owner.mailbox target bytes)
+    in
+    match Option.bind (Slots.find_opt slot state.processes) answered with
+    | None -> refused Closed
+    | Some owner ->
+        let state = with_live state owner in
+        (* The process may answer itself, whose mailbox has just changed. *)
+        let replier = Option.value ~default:live (live_at state live.address) in
+        acted state
+          { replier with next = resume (Ok ()) }
+          (Replied { target = address; sent = Delivered bytes })
+
 let cancel state live token resume =
   let mailbox = Mailbox.cancel live.mailbox token in
   acted state { live with mailbox; next = resume () } (Canceled token)
@@ -315,8 +381,11 @@ let end_from_outside t state live (fault : Eval_types.fault) =
   match live.next with
   | Registers { message; _ } when fault = Quota && Option.is_some (accepted t live message) ->
       Misfits Not_a_resource_fault
-  | Registers _ | Sends _ | Receives _ | Looks_up _ | Makes_instant _ | Cancels _ | Returned
-  | Stopped _ ->
+  | Expects _ when fault = Quota && Mailbox.has_free_slot live.mailbox ->
+      Misfits Not_a_resource_fault
+  | Replies _ when fault = Quota -> Misfits Not_a_resource_fault
+  | Registers _ | Expects _ | Replies _ | Sends _ | Receives _ | Looks_up _ | Makes_instant _
+  | Cancels _ | Returned | Stopped _ ->
       cut_short state live fault
 
 let act t state process supplied =
@@ -331,16 +400,21 @@ let act t state process supplied =
           send t state supplied live destination message resume
       | (Nothing | Mailbox_full), Stopped stopped -> stop state supplied live stopped
       | ( Mailbox_full,
-          ( Receives _ | Looks_up _ | Makes_instant _ | Registers _ | Cancels _ | Returned ) ) ->
+          ( Receives _ | Looks_up _ | Makes_instant _ | Registers _ | Expects _ | Replies _
+          | Cancels _ | Returned ) ) ->
           Misfits Not_a_send
       | Nothing, Makes_instant { microseconds; resume; abandon = _ } ->
           make_instant t state live microseconds resume
       | Nothing, Registers { microseconds; repeats; message; resume; abandon = _ } ->
           register t state live ~microseconds ~repeats message resume
+      | Nothing, Expects { resume; abandon = _ } -> expect t state live resume
+      | Nothing, Replies { target; message; resume; abandon = _ } ->
+          reply t state live target message resume
       | Nothing, Cancels { token; resume; abandon = _ } -> cancel state live token resume
       | Nothing, Looks_up { class_name; resume; abandon = _ } ->
           look_up t state live class_name resume
-      | Nothing, Receives { deadline; resume; abandon = _ } -> receive state live deadline resume
+      | Nothing, Receives { deadline; closes; resume; abandon = _ } ->
+          receive state live deadline closes resume
       | Nothing, Returned -> ended state live (Returned : act))
 
 (* A clock never goes back, and nothing runs once it is at its end. *)
@@ -390,8 +464,8 @@ let wakes live =
     match live.next with
     | Receives { deadline = Some deadline; _ } when deadline < Logical_time.time_end ->
         Some deadline
-    | Receives _ | Sends _ | Looks_up _ | Makes_instant _ | Registers _ | Cancels _ | Returned
-    | Stopped _ ->
+    | Receives _ | Sends _ | Looks_up _ | Makes_instant _ | Registers _ | Expects _ | Replies _
+    | Cancels _ | Returned | Stopped _ ->
         None
   in
   List.filter_map Fun.id [ deadline; Mailbox.first_due live.mailbox ]
@@ -461,6 +535,7 @@ let supplied_at : act -> supplied = function
   | Sent { sent = Refused Full; _ } -> Mailbox_full
   | Faulted fault when is_resource_fault fault -> Resource_fault fault
   | Sent { sent = Refused (Closed | Too_large) | Delivered _; _ }
+  | Expected _ | Replied _ | Received_answer _
   | Received _ | Received_from_timer _ | Gave_up | Removed_marker | Made_instant _ | Registered _ | Canceled _
   | Looked_up _ | Returned | Faulted _ ->
       Nothing
@@ -473,8 +548,10 @@ let choice_of = function
 
 let registers live =
   match live.next with
-  | Registers _ -> true
-  | Sends _ | Receives _ | Looks_up _ | Makes_instant _ | Cancels _ | Returned | Stopped _ -> false
+  | Registers _ | Expects _ -> true
+  | Sends _ | Receives _ | Replies _ | Looks_up _ | Makes_instant _ | Cancels _ | Returned
+  | Stopped _ ->
+      false
 
 (* Whether the recorded event ends a process for a reason that the evaluator
    cannot see.  It sees whether a registration is allowed. *)
@@ -587,6 +664,8 @@ let bytes_text bytes =
          (fun byte -> Printf.sprintf "%02x" (Char.code byte))
          (List.of_seq (String.to_seq bytes)))
 
+let target_text address = Value_text.describe (Process (Reply_target address))
+
 let act_text = function
   | Sent { destination; sent = Delivered bytes } ->
       Printf.sprintf "sends %s to %s" (bytes_text bytes) (destination_text destination)
@@ -596,11 +675,20 @@ let act_text = function
   | Received bytes -> "receives " ^ bytes_text bytes
   | Received_from_timer { token; missed; bytes } ->
       Printf.sprintf "receives %s from timer %d, %d missed" (bytes_text bytes) token missed
+  | Expected { target; token } ->
+      Printf.sprintf "opens %s with token %d" (target_text target) token
+  | Replied { target; sent = Delivered bytes } ->
+      Printf.sprintf "answers %s with %s" (target_text target) (bytes_text bytes)
+  | Replied { target; sent = Refused refusal } ->
+      Printf.sprintf "is refused an answer to %s: %s" (target_text target)
+        (Eval.refusal_name refusal)
+  | Received_answer { token; bytes } ->
+      Printf.sprintf "receives %s as the answer of token %d" (bytes_text bytes) token
   | Gave_up -> "receives nothing by its deadline"
-  | Removed_marker -> "removes the place of a canceled timer"
+  | Removed_marker -> "removes the place of a canceled registration"
   | Made_instant instant -> Printf.sprintf "makes the instant %d" instant
   | Registered { token; due } -> Printf.sprintf "registers timer %d, due at %d" token due
-  | Canceled token -> Printf.sprintf "cancels timer %d" token
+  | Canceled token -> Printf.sprintf "cancels registration %d" token
   | Looked_up { class_name; found } ->
       Printf.sprintf "looks up %s: %s"
         (destination_text (To_service { class_name }))

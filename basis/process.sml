@@ -1,5 +1,6 @@
-(* Time, and Process: messages between the processes of an app, and the time
-   that a process waits for one or asks to be sent one.
+(* Time; Process: messages between the processes of an app, and the time that a
+   process waits for one or asks to be sent one; and Reply: the answer to one
+   question.
 
    A `Time.duration` is a length of time and a `Time.instant` a point on the
    engine's clock, which starts with the engine, never goes back, and knows no
@@ -49,7 +50,9 @@
    message that a process sent, with the number of the app that sent it, which
    does not say which of its processes did; a process that wants an answer puts
    its own address in the message.  It is `Timer {token, missed}` for one that a
-   timer of `sendAfter` or `sendEvery` delivered, with the token that they gave.
+   timer of `sendAfter` or `sendEvery` delivered, with the token that they gave,
+   and `Reply {token}` for an answer, with the token that `Reply.expect` gave.
+   `=` compares two tokens.
    `missed` counts the further times that the timer came due while its message
    waited, all of which this one message stands for.  An origin that
    `receiveFromIn` gives stays in the region; what it holds, taken out by a
@@ -59,8 +62,8 @@
    they arrived, until `take` answers `SOME r`, which is the result, or until
    the instant `t` has come, which is `NONE`: of the messages that wait at `t`
    it takes at most the first, so a mailbox that is never empty does not hold it
-   past `t`.  It is not for a reply target, whose timeout must close the target
-   in the same step.
+   past `t`.  Its `NONE` leaves a reply target open, whose answer still comes:
+   wait for one with `Reply.receiveBy`.
 
    `sendAfter (mailbox, d, message)` has a copy of the message arrive in the
    process's own mailbox once the duration `d` has passed, and `sendEvery` again
@@ -73,7 +76,27 @@
    `cancel token` ends the one that gave the token, and no message of it arrives
    afterwards, not even one that waits already; where it is over, nothing
    happens.  Let go of a token once its last message has come: after very many
-   registrations another can have the same. *)
+   registrations another can have the same.
+
+   `Reply.expect mailbox` opens a reply target, the place of one answer to this
+   process: `replyTo`, which goes to another process of the app in the question,
+   and `token`, by which this process knows it.  Whoever has `replyTo` answers
+   with `Reply.send (replyTo, message)`, where the message has the type of the
+   asking process's own messages.  Only the first answer is taken.  It arrives in
+   the mailbox behind the messages that wait there, and it has its room, so it
+   finds no mailbox full: `Err Closed` where nobody waits for it any more, since
+   the target was answered, canceled or given up or its process has ended, and
+   `Err TooLarge` where the message can never fit.  An answer that is refused
+   reaches nobody.
+
+   `Reply.receiveBy (mailbox, token, t)` is `Process.receiveBy (mailbox, t)`,
+   but where it gives `NONE` it has also closed the target, so no answer comes
+   later; `Reply.receiveFromBy` likewise.  Like every receive it takes the
+   message that arrived first, which need not be the answer.  `Reply.cancel
+   token` closes the target too, and drops an answer that waits.  A target holds
+   one of the process's `registrations` from `expect` until its answer is taken
+   or it is closed; `expect` ends the process with the fault `Quota` where none
+   is free. *)
 
 local
   (* The two types stand for unsigned 64-bit counts, of microseconds and of
@@ -129,7 +152,20 @@ in
     val cancel = Primitive.processCancel
   end
 
-  (* Last, since it hides the structure above. *)
+  structure Reply = struct
+    open Primitive.Reply
+
+    val expect = Primitive.replyExpect
+    val send = Primitive.replySend
+    val cancel = Primitive.replyCancel
+
+    fun receiveBy (mailbox, token, instant) =
+      Primitive.replyReceiveBy (mailbox, token, Time.ticks instant)
+    fun receiveFromBy (mailbox, token, instant) =
+      Primitive.replyReceiveFromBy (mailbox, token, Time.ticks instant)
+  end
+
+  (* Last, since it hides the structure that the ones above use. *)
   structure Time = struct
     type duration = Time.duration
     type instant = Time.instant

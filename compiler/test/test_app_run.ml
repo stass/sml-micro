@@ -198,8 +198,8 @@ let seen : App_run.event -> seen = function
       | Received_from_timer { bytes; _ } -> Takes { from_timer = true; bytes }
       | Gave_up -> Gives_up
       | Sent { sent = Refused _; _ }
-      | Removed_marker | Made_instant _ | Registered _ | Canceled _ | Looked_up _ | Returned
-      | Faulted _ ->
+      | Expected _ | Replied _ | Received_answer _ | Removed_marker | Made_instant _
+      | Registered _ | Canceled _ | Looked_up _ | Returned | Faulted _ ->
           Other)
 
 let sent_by n ({ events; _ } : App_run.run) =
@@ -607,7 +607,7 @@ let replaced_timer_fired =
     "the clock is read: 1";
     "timer 1 of process 0.0 fires 1 times";
     "process 0.0 makes the instant 1";
-    "process 0.0 cancels timer 1";
+    "process 0.0 cancels registration 1";
     "process 0.0 registers timer 2, due at 2" ]
 
 (* Two messages wait before the wait begins; it sends on what it ends with. *)
@@ -759,8 +759,8 @@ let times =
              in Process.cancel t; Process.cancel t; ignore (Process.receive self) end"))
       [ turn 0; turn 0; turn 0; observe 2 ]
       [ "process 0.0 registers timer 2, due at 2";
-        "process 0.0 cancels timer 2";
-        "process 0.0 cancels timer 2";
+        "process 0.0 cancels registration 2";
+        "process 0.0 cancels registration 2";
         "the clock is read: 2";
         "quiet, waiting: 0" ];
     runs "a timer canceled after it fired delivers nothing"
@@ -775,8 +775,8 @@ let times =
         "timer 2 of process 0.0 fires 1 times";
         "process 0.0 makes the instant 2";
         "process 0.0 makes the instant 2";
-        "process 0.0 cancels timer 2";
-        "process 0.0 removes the place of a canceled timer";
+        "process 0.0 cancels registration 2";
+        "process 0.0 removes the place of a canceled registration";
         "quiet, waiting: 0" ];
     runs "a new timer in a canceled one's slot fires in its place"
       (timed ~registrations:1
@@ -790,7 +790,7 @@ let times =
         "the clock is read: 1";
         "timer 1 of process 0.0 fires 1 times";
         "process 0.0 sends 05 to process 0.0";
-        "process 0.0 cancels timer 1";
+        "process 0.0 cancels registration 1";
         "process 0.0 registers timer 2, due at 2";
         "the clock is read: 2";
         "timer 2 of process 0.0 fires 1 times";
@@ -811,8 +811,8 @@ let times =
         "the clock is read: 1";
         "timer 1 of process 0.0 fires 1 times";
         "process 0.0 makes the instant 1";
-        "process 0.0 cancels timer 1";
-        "process 0.0 removes the place of a canceled timer";
+        "process 0.0 cancels registration 1";
+        "process 0.0 removes the place of a canceled registration";
         "process 0.0 receives nothing by its deadline";
         "process 0.0 sends 05 to process 0.0";
         "process 0.0 registers timer 2, due at 2";
@@ -832,7 +832,7 @@ let times =
       (replaced_timer_fires
       @ [ turn 0; Turn { process = slot 1; supplied = Nothing }; observe 2; fire 2; turn 0 ])
       (replaced_timer_fired
-      @ [ "process 0.0 removes the place of a canceled timer";
+      @ [ "process 0.0 removes the place of a canceled registration";
           "process 1.0 sends 05 to Services.main";
           "the clock is read: 2";
           "timer 2 of process 0.0 fires 1 times";
@@ -850,7 +850,7 @@ let times =
         "timer 1 of process 0.0 fires 1 times";
         "process 0.0 receives 01 from timer 1, 0 missed";
         "process 0.0 registers timer 2, due at 2";
-        "process 0.0 cancels timer 1";
+        "process 0.0 cancels registration 1";
         "the clock is read: 2";
         "timer 2 of process 0.0 fires 1 times";
         "process 0.0 receives 02 from timer 2, 0 missed";
@@ -904,7 +904,7 @@ let times =
         "process 0.0 receives 00 from timer 1, 0 missed";
         "the clock is read: 25";
         "process 0.0 receives nothing by its deadline";
-        "process 0.0 cancels timer 1";
+        "process 0.0 cancels registration 1";
         "process 0.0 returns";
         "quiet" ];
   ]

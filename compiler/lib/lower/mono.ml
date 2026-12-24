@@ -1192,6 +1192,8 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin (Bytes | Bits | String) -> Core_ir.view_leaves
   (* The number of its slot, then the generation of the process there. *)
   | Builtin Pid -> [ Integer U32; Integer U32 ]
+  (* The word that names the target's slots, then its serial. *)
+  | Builtin Reply_to -> Core_ir.reply_address_leaves
   (* A process has one mailbox, so an operation on it needs no value. *)
   | Builtin Mailbox -> []
   (* Its number in the app. *)
@@ -1228,7 +1230,7 @@ let constructors_of registry span (tycon : Types.tycon) =
         (Constructor.of_builtin builtin)
   | Builtin
       ( Integer _ | Float _ | Bool | Char | String | Ref | Array | Vector
-      | Bytes | Bits | Pid | Mailbox | Service ) ->
+      | Bytes | Bits | Pid | Mailbox | Service | Reply_to ) ->
       Internal_error.at span "a datatype instance of a scalar or object type"
   | Datatype datatype -> (
       match Tycon_map.find_opt tycon registry.datatypes with
@@ -1312,7 +1314,7 @@ let exempt span constructors =
           tycon =
             Builtin
               ( Integer _ | Float _ | Bool | Char | String | Ref | Array
-              | Vector | Bytes | Bits | Pid | Mailbox | Service );
+              | Vector | Bytes | Bits | Pid | Mailbox | Service | Reply_to );
           _;
         } ->
         true

@@ -49,18 +49,14 @@ let act_of_line classes line =
     | Some (stated : Manifest.process_class) -> stated.name
     | None -> bad ()
   in
-  let sent destination answer =
-    let sent : App_run.sent =
-      match answer with
-      | [ "full"; _ ] -> Refused Full
-      | [ "closed" ] -> Refused Closed
-      | [ "too_large" ] -> Refused Too_large
-      | [ hex ] -> (
-          match bytes_of_hex hex with Some bytes -> Delivered bytes | None -> bad ())
-      | _ -> bad ()
-    in
-    App_run.Sent { destination; sent }
+  let sent : _ -> App_run.sent = function
+    | [ "full"; _ ] -> Refused Full
+    | [ "closed" ] -> Refused Closed
+    | [ "too_large" ] -> Refused Too_large
+    | [ hex ] -> (match bytes_of_hex hex with Some bytes -> Delivered bytes | None -> bad ())
+    | _ -> bad ()
   in
+  let sent_to destination answer = App_run.Sent { destination; sent = sent answer } in
   let no_room = function
     | "send" :: act -> (
         match List.rev act with bytes :: "full" :: _ -> Some (number bytes) | _ -> None)
@@ -77,15 +73,25 @@ let act_of_line classes line =
       let act =
         match words with
         | "send" :: "process" :: slot :: generation :: answer ->
-            sent (To_process (address slot generation)) answer
+            sent_to (To_process (address slot generation)) answer
         | "send" :: "service" :: named :: answer ->
-            sent (To_service { class_name = service named }) answer
+            sent_to (To_service { class_name = service named }) answer
         | [ "receive"; hex ] -> (
             match bytes_of_hex hex with Some bytes -> App_run.Received bytes | None -> bad ())
         | [ "tick"; token; missed; hex ] -> (
             match bytes_of_hex hex with
             | Some bytes ->
                 Received_from_timer { token = number token; missed = number missed; bytes }
+            | None -> bad ())
+        | [ "expected"; target; serial; token ] ->
+            Expected
+              { target = { target = number target; serial = number serial }; token = number token }
+        | "reply" :: target :: serial :: answer ->
+            Replied
+              { target = { target = number target; serial = number serial }; sent = sent answer }
+        | [ "answer"; token; hex ] -> (
+            match bytes_of_hex hex with
+            | Some bytes -> Received_answer { token = number token; bytes }
             | None -> bad ())
         | [ "removed" ] -> Removed_marker
         | [ "registered"; token; due ] ->
@@ -155,8 +161,8 @@ let paced_runs =
       { runner = "app_runner_collects"; fuel = 97; options = 0; pace = 3 };
     ]
 
-(* The grants of which some end before each step of ping-pong: from the cost of
-   its dearest step on. *)
+(* The grants of which some end before each step of a short program: from the
+   cost of its dearest step on. *)
 let every_grant =
   List.init 64 (fun more ->
       { runner = "app_runner_switch"; fuel = 12 + more; options = 0; pace = 0 })
@@ -223,7 +229,8 @@ let mailboxes_hold ({ classes; _ } : App_programs.t) lines =
     | Received _ -> ignore (Queue.pop queues.(process.slot))
     | Returned | Faulted _ -> Queue.clear queues.(process.slot)
     | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ | Gave_up | Made_instant _
-    | Received_from_timer _ | Removed_marker | Registered _ | Canceled _ ->
+    | Received_from_timer _ | Received_answer _ | Expected _ | Replied _ | Removed_marker
+    | Registered _ | Canceled _ ->
         ()
   in
   List.iteri
@@ -260,8 +267,8 @@ let orders (events : App_run.event list) =
         (clock, limit, None, Option.to_list (Option.map order arrived) @ said)
     | Made_instant _ | Gave_up | Received _
     | Sent { destination = To_process _ | To_service _; sent = Delivered _ | Refused _ }
-    | Received_from_timer _ | Removed_marker | Registered _ | Canceled _ | Looked_up _ | Returned
-    | Faulted _ ->
+    | Received_from_timer _ | Received_answer _ | Expected _ | Replied _ | Removed_marker
+    | Registered _ | Canceled _ | Looked_up _ | Returned | Faulted _ ->
         (clock, limit, arrived, said)
   in
   let step ((_, limit, arrived, said) as state) (event : App_run.event) =
@@ -376,7 +383,8 @@ let says tally part = List.exists (contains ~part) tally.said
 let seeds =
   [ "outcomes_exchanged"; "fields_exchanged"; "no_wake"; "origin_over_message";
     "origin_parts_exchanged";
-    "exact_refused"; "outcome_unwritten"; "token_kept"; "firing_lost"; "canceled_live" ]
+    "exact_refused"; "outcome_unwritten"; "token_kept"; "firing_lost"; "canceled_live";
+    "timeout_leaves_target"; "any_serial" ]
 
 (* The first program whose comparison finds the runner's fault, and what it
    finds.  One that the fault keeps from its end says nothing. *)
@@ -446,7 +454,7 @@ let () =
   let total = { runs = 0; events = 0; said = [] } in
   let written =
     App_programs.written @ App_programs.timed @ App_programs.timers
-    @ App_programs.origins @ App_programs.kinds
+    @ App_programs.origins @ App_programs.replies @ App_programs.kinds
     @ App_programs.of_note (read_file note) @ of_directory directory
   in
   List.iter
@@ -463,11 +471,13 @@ let () =
         total.events <- total.events + tally.events
       with Failed text -> failed program.name text)
     written;
-  (try
-     let tally = { runs = 0; events = 0; said = [] } in
-     run_program ~runs:every_grant ~runners ~work_dir ~builds:[ List.hd builds ]
-       tally App_programs.ping_pong
-   with Failed text -> failed "ping-pong under every grant" text);
+  List.iter
+    (fun (program : App_programs.t) ->
+      try
+        let tally = { runs = 0; events = 0; said = [] } in
+        run_program ~runs:every_grant ~runners ~work_dir ~builds:[ List.hd builds ] tally program
+      with Failed text -> failed (program.name ^ " under every grant") text)
+    [ App_programs.ping_pong; App_programs.answers_of_two ];
   let state = Random.State.make [| seed |] in
   let built = ref 0 and refused = ref 0 and exchanging = ref 0 in
   for number = 1 to generated_programs do

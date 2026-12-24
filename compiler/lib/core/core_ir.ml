@@ -128,6 +128,7 @@ type message_step =
   | Receive of { placement : placement; message : message; origin : Core_type.leaf option }
   | Receive_by of {
       deadline : operand;
+      closes : operand option;
       message : message;
       origin : Core_type.leaf option;
       given : given;
@@ -135,6 +136,8 @@ type message_step =
   | Instant_after of operand
   | Timer of { duration : operand; repeats : bool; message : message; value : operand list }
   | Cancel of operand
+  | Expect
+  | Reply of { target : operand; serial : operand; message : message; value : operand list }
   | Own_address
   | Service_address of operand
 
@@ -324,8 +327,8 @@ let send (_ : Core_name.authority) ~destination ~message ~value =
 let receive (_ : Core_name.authority) ~placement ~message ~origin =
   Message_step (Receive { placement; message; origin })
 
-let receive_by (_ : Core_name.authority) ~deadline ~message ~origin ~given =
-  Message_step (Receive_by { deadline; message; origin; given })
+let receive_by (_ : Core_name.authority) ~deadline ~closes ~message ~origin ~given =
+  Message_step (Receive_by { deadline; closes; message; origin; given })
 
 let instant_after (_ : Core_name.authority) ~duration = Message_step (Instant_after duration)
 
@@ -333,10 +336,15 @@ let timer (_ : Core_name.authority) ~duration ~repeats ~message ~value =
   Message_step (Timer { duration; repeats; message; value })
 
 let cancel (_ : Core_name.authority) ~token = Message_step (Cancel token)
+let expect (_ : Core_name.authority) = Message_step Expect
+
+let reply (_ : Core_name.authority) ~target ~serial ~message ~value =
+  Message_step (Reply { target; serial; message; value })
 
 let own_address (_ : Core_name.authority) = Message_step Own_address
 let service_address (_ : Core_name.authority) ~service = Message_step (Service_address service)
 let address_leaves : Core_type.leaf list = [ Integer U32; Integer U32 ]
+let reply_address_leaves : Core_type.leaf list = [ Integer U32; Integer U64 ]
 
 let origin_words : Core_type.leaf list =
   List.init Isa.origin_words (fun _ : Core_type.leaf -> Integer U32)
@@ -353,12 +361,14 @@ let message_step_operands = function
   | Send { destination = To_process { slot; generation }; message = _; value } ->
       slot :: generation :: value
   | Send { destination = To_service service; message = _; value } -> service :: value
-  | Receive _ | Own_address -> []
+  | Receive _ | Own_address | Expect -> []
   | Service_address service -> [ service ]
-  | Receive_by { deadline; message = _; origin = _; given = _ } -> [ deadline ]
+  | Receive_by { deadline; closes; message = _; origin = _; given = _ } ->
+      deadline :: Option.to_list closes
   | Instant_after duration -> [ duration ]
   | Timer { duration; repeats = _; message = _; value } -> duration :: value
   | Cancel token -> [ token ]
+  | Reply { target; serial; message = _; value } -> target :: serial :: value
 
 let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
 
@@ -621,13 +631,16 @@ let map_operands f computation =
               | To_service service -> To_service (f service)
             in
             Send { destination; message; value = fs value }
-        | (Receive _ | Own_address) as step -> step
+        | (Receive _ | Own_address | Expect) as step -> step
         | Service_address service -> Service_address (f service)
-        | Receive_by { deadline; message; origin; given } ->
-            Receive_by { deadline = f deadline; message; origin; given }
+        | Receive_by { deadline; closes; message; origin; given } ->
+            Receive_by
+              { deadline = f deadline; closes = Option.map f closes; message; origin; given }
         | Instant_after duration -> Instant_after (f duration)
         | Timer { duration; repeats; message; value } ->
             Timer { duration = f duration; repeats; message; value = fs value }
+        | Reply { target; serial; message; value } ->
+            Reply { target = f target; serial = f serial; message; value = fs value }
         | Cancel token -> Cancel (f token))
   | Match { subjects; rules } ->
       let subjects = fs subjects in
@@ -676,8 +689,8 @@ let rec renamed_in ~from ~into block =
     | ( Build { place = Appended_to _; _ }
       | Build_step (Copy _ | Put _)
       | Message_step
-          ( Send _ | Receive_by _ | Instant_after _ | Timer _ | Cancel _ | Own_address
-          | Service_address _ ) ) as computation ->
+          ( Send _ | Receive_by _ | Instant_after _ | Timer _ | Cancel _ | Expect
+          | Reply _ | Own_address | Service_address _ ) ) as computation ->
         computation
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
     | Freeze _ | Read_element _ | Write_element _ | Length _

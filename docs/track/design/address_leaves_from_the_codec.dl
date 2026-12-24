@@ -1,0 +1,9 @@
+item(id: :address_leaves_from_the_codec, title: "The parts of an address are stated in the codec's specification and in the compiler", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    `spec/codec` gives a pid two parts of 32 bits and a reply address one of 32 and one of 64
+    (`part`), and `Core_ir.address_leaves` and `Core_ir.reply_address_leaves` say the same by hand, as
+    the steps of the runtime do by their slots. The comparison of compiled apps with the evaluator
+    catches a difference; a generator that gave the compiler the parts would leave none.
+  """).
+}

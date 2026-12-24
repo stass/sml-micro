@@ -52,6 +52,8 @@ type form =
   | Instant_after
   | Timer of { repeats : bool }
   | Cancel
+  | Expect
+  | Reply
   | Own_address
   | Service_address
   | Service_number of { class_name : string }
@@ -158,7 +160,9 @@ let form : Primitive.t -> form = function
   | Named Time_due -> Instant_after
   | Named Process_send_after -> Timer { repeats = false }
   | Named Process_send_every -> Timer { repeats = true }
-  | Named Process_cancel -> Cancel
+  | Named (Process_cancel | Reply_cancel) -> Cancel
+  | Named Reply_expect -> Expect
+  | Named Reply_send -> Reply
   | Service { class_name } -> Service_number { class_name }
   | Named Bytes_limit -> Bytes_limit
   | Named Object_too_large_fault -> Fault Object_too_large

@@ -654,7 +654,7 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
       match placement with
       | Heap -> native_giving received (receive Waiting) [ [] ]
       | In region -> native_giving received ~region (receive Into_region) [ [] ])
-  | Message_step (Receive_by { deadline; message; origin; given }) ->
+  | Message_step (Receive_by { deadline; closes; message; origin; given }) ->
       (* As for a receive; what says that a message came borrows nothing. *)
       let count =
         match given with
@@ -663,15 +663,23 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
             1 + List.length message.leaves + Option.fold ~none:0 ~some:(fun _ -> 1) origin
       in
       let received = List.filteri (fun index _ -> index < count) defined in
+      let (form : Primitive.receive_form), named =
+        match closes with
+        | None -> (Until_instant, [])
+        | Some token -> (Closing_target, [ [ token ] ])
+      in
       native_giving received
-        (Process_receive { form = Until_instant; origin = Option.is_some origin })
-        [ []; [ deadline ] ]
+        (Process_receive { form; origin = Option.is_some origin })
+        (([] :: named) @ [ [ deadline ] ])
   | Message_step (Instant_after duration) -> native Time_due [ [ duration ] ]
   | Message_step (Timer { duration; repeats; message = _; value }) ->
       native
         (if repeats then Process_send_every else Process_send_after)
         [ []; [ duration ]; value ]
   | Message_step (Cancel token) -> native Process_cancel [ [ token ] ]
+  | Message_step Expect -> native Reply_expect [ [] ]
+  | Message_step (Reply { target; serial; message = _; value }) ->
+      native Reply_send [ [ target; serial ]; value ]
   | Message_step Own_address -> native Process_self [ [] ]
   | Message_step (Service_address service) -> native Service_whereis [ [ service ] ]
   | Read_element { indexed; index } ->

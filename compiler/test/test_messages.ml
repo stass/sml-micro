@@ -108,7 +108,7 @@ let timers =
     accepted "a cancellation" (box ^ "fn t => Process.cancel t\n");
     refused "a function in a timer's message"
       "fn (b : (int -> int) Process.mailbox) => Process.sendAfter (b, Time.fromSeconds 1, fn n => n)"
-      "basis/process.sml:126:7: a value of type int -> int cannot be a message: it holds a function; send the data the function would be applied to or a constructor that \
+      "basis/process.sml:149:7: a value of type int -> int cannot be a message: it holds a function; send the data the function would be applied to or a constructor that \
        names what to do, and let the receiver apply its own function; \
        instantiation path: main.0 -> sendAfter.1 (used at m.sml:4:56)";
     refused "a token sent" "fn (p : Process.token Process.pid, t) => Process.send (p, t)"
@@ -129,6 +129,7 @@ let timers =
         in case Process.receiveFromBy (box (), t) of\n\
         SOME {origin = Process.Timer {token, missed}, message} => (Process.cancel token; missed)\n\
         | SOME {origin = Process.Peer {app}, message} => U16.toInt app + message\n\
+        | SOME {origin = Process.Reply {token}, message} => (Reply.cancel token; message)\n\
         | NONE => 0 end\n");
     refused "a duration as a deadline" "Process.receiveBy (box (), Time.fromSeconds 1)"
       "m.sml:4:33: type mismatch in the argument of an application: expected int \
@@ -139,9 +140,50 @@ let timers =
     refused "a timer's message of another type" "Process.sendAfter (box (), Time.fromSeconds 1, true)"
       "m.sml:4:33: type mismatch in the argument of an application: expected int \
        mailbox * Time.duration * int, found int mailbox * Time.duration * bool";
-    refused "tokens compared" "fn (a : Process.token, b) => a = b"
-      "m.sml:4:44: `=` does not apply to tokens, which have no comparison: give each \
-       timer a message of its own";
+    accepted "tokens compared"
+      (box ^ "fn (a : Process.token, b, c : Reply.token, d) => a = b andalso c <> d\n");
+    refused "a timer's token compared with a target's"
+      "fn (a : Process.token, b : Reply.token) => a = b"
+      "m.sml:4:58: type mismatch in the argument of an application: expected token * \
+       token, found token * Reply.token";
+    refused "tokens ordered" "fn (a : Process.token, b) => a < b"
+      "m.sml:4:44: `<` does not apply to token";
+    accepted "a question with a deadline"
+      (box
+     ^ "fn limit =>\n\
+        let val {replyTo, token} = Reply.expect (box ())\n\
+        in case Reply.receiveFromBy (box (), token, limit) of\n\
+        SOME {message, origin = Process.Reply {token = t}} => if t = token then message else 0\n\
+        | _ => (Reply.cancel token; 1) end\n");
+    accepted "a reply address passed on"
+      (box
+     ^ "fn (p : {n : int, to : int Reply.replyTo} Process.pid, {n, to}) =>\n\
+        case Process.send (p, {n = n + 1, to = to}) of\n\
+        Ok () => Ok () | Err _ => Reply.send (to, n)\n");
+    refused "an answer of another type" "fn (to : int Reply.replyTo) => Reply.send (to, true)"
+      "m.sml:4:57: type mismatch in the argument of an application: expected int \
+       replyTo * int, found int replyTo * bool";
+    refused "a timer's token where a wait closes a target"
+      "fn (token : Process.token, t) => Reply.receiveBy (box (), token, t)"
+      "m.sml:4:64: type mismatch in the argument of an application: expected int \
+       mailbox * Reply.token * Time.instant, found int mailbox * token * 'a";
+    refused "a target's token canceled as a timer" "fn (token : Reply.token) => Process.cancel token"
+      "m.sml:4:58: type mismatch in the argument of an application: expected token, \
+       found Reply.token";
+    refused "a target's token sent" "fn (p : Reply.token Process.pid, t) => Process.send (p, t)"
+      "m.sml:4:54: a value of type Reply.token cannot be a message: it holds a \
+       Reply.token, which only the process that has it can use; instantiation path: main.0";
+    refused "reply addresses compared" "fn (a : int Reply.replyTo, b) => a = b"
+      "m.sml:4:48: `=` does not apply to reply addresses, which have no comparison: \
+       compare the tokens that `Reply.expect` gave beside them";
+    refused "a function in an answer" "fn (to : (int -> int) Reply.replyTo) => Reply.send (to, fn n => n)"
+      "m.sml:4:55: a value of type int -> int cannot be a message: it holds a function; \
+       send the data the function would be applied to or a constructor that names what \
+       to do, and let the receiver apply its own function; instantiation path: main.0";
+    refused "an answer matched as a full mailbox"
+      "fn (to : int Reply.replyTo) => case Reply.send (to, 1) of Err Process.Full => 1 | _ => 0"
+      "m.sml:4:73: type mismatch in the patterns of a match: expected (unit, \
+       replyError) result, found (unit, sendError) result";
     refused "instants compared" "fn (a : Time.instant, b) => a = b"
       "m.sml:4:43: `=` does not apply to an abstract type its signature specifies with \
        `type`; specify it with `eqtype` if its representation admits `=`, or export a \
@@ -153,10 +195,10 @@ let timers =
     refused "a deadline made at build time" "1\nval limit = Time.deadline (Time.fromSeconds 1)"
       "unsupported: reading the clock, which build-time evaluation may not run (create \
        the state in the process that uses it; for a table, a vector built by \
-       Vector.tabulate or Vector.fromList) at basis/process.sml:95:29, in the \
+       Vector.tabulate or Vector.fromList) at basis/process.sml:118:29, in the \
        declaration at m.sml:5:1";
     refused "a negative duration made at build time" "1\nval back = Time.fromSeconds ~5"
-      "fault Overflow at basis/process.sml:140:40, in the declaration at m.sml:5:1";
+      "fault Overflow at basis/process.sml:176:40, in the declaration at m.sml:5:1";
     refused "the time of day" "Time.now ()"
       "m.sml:4:15: this name is not bound; `Time.now` is not offered, since SML's \
        reads the calendar and `Time` counts on the engine's clock: write \

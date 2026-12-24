@@ -308,6 +308,7 @@ type message_step = private
           [words] *)
   | Receive_by of {
       deadline : operand;
+      closes : operand option;
       message : message;
       origin : Core_type.leaf option;
       given : given;
@@ -315,7 +316,8 @@ type message_step = private
       (** [Receive] into the heap that gives up where the mailbox is empty once
           the instant [deadline], a [u64], has come; it defines what [given]
           says of the message and of an [origin], and then the [origin_words]
-          where there is none *)
+          where there is none.  Where it gives up, it also closes the reply
+          target whose token [closes] is, a [u32], if there is one *)
   | Instant_after of operand
       (** reads the clock and defines the instant, a [u64], this many
           microseconds, a [u64], later *)
@@ -329,6 +331,14 @@ type message_step = private
   | Cancel of operand
       (** ends the registration whose token this [u32] is, if it is one, and
           defines nothing *)
+  | Expect
+      (** opens a reply target of the process and defines its address,
+          [reply_address_leaves], and its token, a [u32]; it faults with Quota
+          where the process has no free registration *)
+  | Reply of { target : operand; serial : operand; message : message; value : operand list }
+      (** gives a copy of [value], the leaves of [message], to the reply target
+          of the address [target] and [serial], and defines its outcome as a
+          send does, which is never that of a full mailbox *)
   | Own_address  (** defines the address of the process, [address_leaves] *)
   | Service_address of operand
       (** defines the option of the address of the process that the service of
@@ -852,6 +862,7 @@ val receive :
 val receive_by :
   Core_name.authority ->
   deadline:operand ->
+  closes:operand option ->
   message:message -> origin:Core_type.leaf option -> given:given -> computation
 
 val instant_after : Core_name.authority -> duration:operand -> computation
@@ -861,12 +872,21 @@ val timer :
   duration:operand -> repeats:bool -> message:message -> value:operand list -> computation
 
 val cancel : Core_name.authority -> token:operand -> computation
+val expect : Core_name.authority -> computation
+
+val reply :
+  Core_name.authority ->
+  target:operand -> serial:operand -> message:message -> value:operand list -> computation
 
 val own_address : Core_name.authority -> computation
 val service_address : Core_name.authority -> service:operand -> computation
 
 (** The leaves of a process's address: its slot and the slot's generation. *)
 val address_leaves : Core_type.leaf list
+
+(** The leaves of a reply target's address: the word that names its process slot
+    and registration slot, and its serial. *)
+val reply_address_leaves : Core_type.leaf list
 
 (** What a receive defines after its message where the program does not read
     where the message came from. *)

@@ -429,7 +429,7 @@ let uses_of typed (bindings : Eval.binding list) =
       | Function { func = Closure _ | Recursive _; _ }
       | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
       | Ref _ | Array _ | Vector _ | Region _ | Writer _ | Bit_string _
-      | Process (Address _ | Mailbox _) ->
+      | Process (Address _ | Mailbox _ | Reply_target _) ->
           found)
     Binder_map.empty bindings
 

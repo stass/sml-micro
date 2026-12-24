@@ -378,10 +378,10 @@ let message_step_types (step : Core_ir.message_step) : Core_type.leaf list * def
   | Own_address -> ([], Leaves words)
   | Service_address _ ->
       ([ service ], Option_then { payload = Core_ir.address_leaves; after = [] })
-  | Receive_by { deadline = _; message; origin; given } ->
+  | Receive_by { deadline = _; closes; message; origin; given } ->
       let read, unread = origin_defined origin in
       let payload = message.leaves @ read in
-      ( [ Integer U64 ],
+      ( Integer U64 :: List.map (fun _ : Core_type.leaf -> Integer U32) (Option.to_list closes),
         (match given with
         | Whole_option -> Option_then { payload; after = unread }
         | Beside_message -> Leaves ((Core_type.Integer U32 :: payload) @ unread)) )
@@ -389,6 +389,9 @@ let message_step_types (step : Core_ir.message_step) : Core_type.leaf list * def
   | Timer { duration = _; repeats = _; message; value = _ } ->
       (Integer U64 :: message.leaves, Leaves [ Integer U32 ])
   | Cancel _ -> ([ Integer U32 ], Leaves [])
+  | Expect -> ([], Leaves (Core_ir.reply_address_leaves @ [ Integer U32 ]))
+  | Reply { target = _; serial = _; message; value = _ } ->
+      (Core_ir.reply_address_leaves @ message.leaves, Leaves [ Integer U32 ])
 
 (* [check_passed_region scope span ~callee ~takes region]: a call passes
    a region exactly when [callee], which [takes] one or not, does, and
@@ -1027,8 +1030,9 @@ and check_computation cx scope span ~result_types
       | Receive { placement; message = _; origin } ->
           check_placement scope span ~what:"the received message" placement;
           check_origin origin
-      | Receive_by { origin; deadline = _; message = _; given = _ } -> check_origin origin
-      | Send _ | Instant_after _ | Timer _ | Cancel _ | Own_address
+      | Receive_by { origin; deadline = _; closes = _; message = _; given = _ } ->
+          check_origin origin
+      | Send _ | Instant_after _ | Timer _ | Cancel _ | Expect | Reply _ | Own_address
       | Service_address _ ->
           ());
       let operands, defined = message_step_types step in

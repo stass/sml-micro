@@ -495,7 +495,7 @@ let primitive_value (named : Primitive.named) =
   | Object_too_large_fault -> "Shim.objectTooLargeFault"
   | Process_send | Process_receive _ | Process_self | Service_send
   | Service_whereis | Time_due | Process_send_after | Process_send_every
-  | Process_cancel ->
+  | Process_cancel | Reply_expect | Reply_send | Reply_cancel ->
       "Shim.processOnly"
   | Bytes_concat -> "NJ.Word8Vector.concat"
   | Bytes_concat_in -> "Shim.regionOnly"
@@ -597,8 +597,8 @@ let rec structure_text path env =
         | Constructed { tycon; _ }
           when List.exists
                  (fun builtin -> Types.same_tycon tycon (Builtin builtin))
-                 [ Pid; Mailbox; Service ] ->
-            (* An address, a mailbox or a service, which no program the oracle runs
+                 [ Pid; Mailbox; Service; Reply_to ] ->
+            (* An address of either kind, a mailbox or a service, which no program the oracle runs
                names. *)
             Printf.sprintf "%stype 'a %s = unit\n" indent name
         | Constructed { tycon = Datatype _ | Builtin _ | Abstract _; _ }
@@ -614,18 +614,23 @@ let rec structure_text path env =
              "the SML/NJ oracle cannot write %s, which opens a structure"
              (String.concat "." (List.rev path)))
   in
-  (* A constructor's argument can name a type that no program can build. *)
-  let declares_constructors : Env.binding -> bool = function
+  (* A constructor's argument can name a type that no program can build, also one
+     of another structure. *)
+  let rec names_types : Env.binding -> bool = function
     | Type_name { meaning = { definition; constructors = _ }; name = _ } -> (
         match Types.view definition.body with
-        | Constructed { tycon = Datatype datatype; _ } -> Types.constructors datatype <> []
+        | Constructed { tycon = Datatype datatype; _ } ->
+            List.exists
+              (fun (con : Types.declared_constructor) -> con.has_argument)
+              (Types.constructors datatype)
         | Constructed { tycon = Builtin _ | Abstract _; _ }
         | Variable _ | Function _ | Tuple _ | Record _ ->
             false)
-    | Value_name _ | Structure_name _ | Opened _ -> false
+    | Structure_name { structure; name = _ } -> List.exists names_types (Env.bindings structure)
+    | Value_name _ | Opened _ -> false
   in
-  let datatypes, others = List.partition declares_constructors (Env.bindings env) in
-  String.concat "" (List.map binding (others @ datatypes))
+  let last, first = List.partition names_types (Env.bindings env) in
+  String.concat "" (List.map binding (first @ last))
 
 let primitive_structure () =
   match Env.find_structure Initial.basis_environment [ "Primitive" ] with

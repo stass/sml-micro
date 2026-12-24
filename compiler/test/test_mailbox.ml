@@ -63,8 +63,14 @@ let table name =
 (* ---- Steps ---- *)
 
 (* A mailbox of the two slots of the scenarios: the first timer repeats at every
-   tick, the second fires once.  [tokens] and [dues] are those of each slot. *)
-type mailbox = { is : Mailbox.t; tokens : int list; dues : int list }
+   tick, the second fires once.  [tokens] and [dues] are those of each slot, and
+   [targets] the token of each reply target by its serial. *)
+type mailbox = {
+  is : Mailbox.t;
+  tokens : int list;
+  dues : int list;
+  targets : (int * int) list;
+}
 
 let nth = List.nth
 let set list index value = List.mapi (fun i old -> if i = index then value else old) list
@@ -75,7 +81,7 @@ let register mailbox slot =
     Option.get (Mailbox.register is ~due:1 ~period (if slot = 0 then "1" else "2"))
   in
   let registered (token, is) =
-    { is; tokens = set mailbox.tokens slot token; dues = set mailbox.dues slot 1 }
+    { mailbox with is; tokens = set mailbox.tokens slot token; dues = set mailbox.dues slot 1 }
   in
   match words (Mailbox.describe mailbox.is) with
   (* A timer takes the lowest free slot, so the first is held meanwhile. *)
@@ -84,6 +90,23 @@ let register mailbox slot =
       let token, is = one is 1 in
       registered (token, Mailbox.cancel is held)
   | _ -> registered (one mailbox.is slot)
+
+(* A target takes the lowest free slot, and the scenarios have it in the second:
+   the first is held meanwhile. *)
+let expect mailbox ~serial =
+  let first_held, is =
+    match words (Mailbox.describe mailbox.is) with
+    | [ _; "free"; _ ] ->
+        let token, is = Option.get (Mailbox.register mailbox.is ~due:1 ~period:None "1") in
+        (Some token, is)
+    | _ -> (None, mailbox.is)
+  in
+  let target, token, is = Option.get (Mailbox.expect is) in
+  Alcotest.(check bool) "the slot and the serial" true (target = { slot = 1; serial });
+  { mailbox with
+    is = Option.fold ~none:is ~some:(Mailbox.cancel is) first_held;
+    tokens = set mailbox.tokens 1 token;
+    targets = (serial, token) :: mailbox.targets }
 
 let fire mailbox slot =
   let due = nth mailbox.dues slot in
@@ -105,9 +128,10 @@ let head mailbox =
   | Item (Message bytes, rest) -> ("message " ^ bytes, rest)
   | Item (Firing { missed; _ }, rest) ->
       ("firing " ^ string_of_int (counted (missed + 1)), rest)
+  | Item (Answer _, rest) -> ("firing 1", rest)
 
 (* The mailbox after a step of the kind [kind] on the slot [src], none for 0. *)
-let after mailbox ~kind ~src ~size ~count =
+let after mailbox ~kind ~src ~serial ~size ~count =
   let slot = src - 1 in
   let taken expected =
     let found, is = head mailbox.is in
@@ -122,10 +146,28 @@ let after mailbox ~kind ~src ~size ~count =
   | "drop_dead" -> taken "dead"
   | "receive" when src = 0 -> taken ("message " ^ size)
   | "receive" -> taken ("firing " ^ count)
-  | "reserve" -> mailbox
+  | "reserve" | "reserve_by" -> mailbox
+  | "expect" -> expect mailbox ~serial
+  | "reply_ok" -> { mailbox with is = Option.get (Mailbox.answer mailbox.is { slot; serial } size) }
+  | "reply_closed" ->
+      Alcotest.(check bool)
+        "nobody waits" true
+        (Mailbox.answer mailbox.is { slot; serial } size = None);
+      mailbox
+  | "timeout" ->
+      let token = if serial = 0 then 0 else List.assoc serial mailbox.targets in
+      { mailbox with is = Mailbox.close mailbox.is token }
   | _ -> Alcotest.failf "a step of the kind %s" kind
 
-type step = { from : string; kind : string; src : int; size : string; count : string; goal : string }
+type step = {
+  from : string;
+  kind : string;
+  src : int;
+  serial : int;
+  size : string;
+  count : string;
+  goal : string;
+}
 
 let replay kinds steps shown start =
   let by_from = Hashtbl.create 100 in
@@ -134,9 +176,9 @@ let replay kinds steps shown start =
   let rec visit = function
     | [] -> ()
     | (state, mailbox) :: rest ->
-        let take_step found { kind; src; size; count; goal; _ } =
+        let take_step found { kind; src; serial; size; count; goal; _ } =
           Hashtbl.replace kinds kind ();
-          let next = after mailbox ~kind ~src ~size ~count in
+          let next = after mailbox ~kind ~src ~serial ~size ~count in
           Alcotest.(check string)
             (String.concat " " [ state; kind; string_of_int src; goal ])
             (Hashtbl.find shown goal) (described next.is);
@@ -149,7 +191,8 @@ let replay kinds steps shown start =
         visit (List.fold_left take_step rest (Hashtbl.find_all by_from state))
   in
   Hashtbl.add reached start ();
-  visit [ (start, { is = Mailbox.empty ~registrations:2; tokens = [ 0; 1 ]; dues = [ 0; 0 ] }) ];
+  let empty = Mailbox.empty ~registrations:2 in
+  visit [ (start, { is = empty; tokens = [ 0; 1 ]; dues = [ 0; 0 ]; targets = [] }) ];
   List.iter
     (fun { from; _ } -> if not (Hashtbl.mem reached from) then Alcotest.failf "never at %s" from)
     steps
@@ -176,8 +219,8 @@ let scenario (name, kept) =
             | "state" :: id :: rest ->
                 Hashtbl.add shown id (String.concat " " rest);
                 None
-            | [ "step"; from; kind; src; size; count; goal ] ->
-                Some { from; kind; src = int src; size; count; goal }
+            | [ "step"; from; kind; src; serial; size; count; goal ] ->
+                Some { from; kind; src = int src; serial = int serial; size; count; goal }
             | line -> Alcotest.failf "a line %s" (String.concat " " line))
           kept
       in
@@ -189,15 +232,17 @@ let every_scenario () =
     "the scenarios replayed"
     [ "a1_takeover_larger"; "a2_filled_before_register"; "a4_dead_markers_ahead";
       "end_discards"; "full_refused"; "largest_into_empty_area"; "merged_counts";
-      "message_then_event"; "messages_in_order"; "once_twice"; "ring_exactly_full";
+      "message_then_event"; "messages_in_order"; "once_twice";
+      "reply_into_full_ring"; "reply_once"; "reply_or_timeout"; "reply_refusals";
+      "ring_exactly_full"; "second_target";
       "send_refusals"; "stop_after_takeover"; "wait_then_larger" ]
     (List.map fst scenarios)
 
 let every_kind () =
   Alcotest.(check (list string))
     "the kinds of step replayed"
-    [ "cancel"; "drop_dead"; "fire_append"; "fire_reuse"; "merge"; "receive"; "register";
-      "reserve"; "send_ok" ]
+    [ "cancel"; "drop_dead"; "expect"; "fire_append"; "fire_reuse"; "merge"; "receive"; "register";
+      "reply_closed"; "reply_ok"; "reserve"; "reserve_by"; "send_ok"; "timeout" ]
     (List.sort String.compare (Hashtbl.fold (fun kind () kinds -> kind :: kinds) kinds []))
 
 let () =

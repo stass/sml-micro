@@ -1,0 +1,10 @@
+item(id: :message_moved_beside_address, title: "A send moves a message that lies in slots already", severity: :low) {
+  body(text: """
+    SEND, SENDS, TIMER and REPLY name their message by an operand of its own (B), and selection still
+    places it in the run behind the address (`with_message` of compiler/lib/ssa/select.ml). A question
+    that sends the address `Reply.expect` has just written pays three moves for it, and one more brings
+    the token to the slots of the wait, beside one EXPECT, one SENDS and one RECVBY.
+  """).
+  idea(name: :message_read_where_it_lies, claim: "A message whose words lie in order in adjacent slots is named there, which saves a move for each word; settled by counting the moves before the sends of the programs of compiler/test/app_programs.ml and of the notes",
+       verdict: :untested, evidence: "").
+}

@@ -86,8 +86,7 @@ M0 in progress (repo + skeletons). Today:
   `smlm_registrations_expect`/`_answer`/`_close`; a waiting target's serial lies
   where a pending one's arrival does. Self-reply is legal -> most cases of
   `test_replies.c` are one process; built + seeded beside `test_own_timers.c`.
-  Traces: `registration_replay.rb` (steps X A N O B). The compiler has no
-  constructor for the origin `Reply` (`Types.origin_constructor`).
+  Traces: `registration_replay.rb` (steps X A N O B).
 * A receive w/ a deadline (RECVBY) = `smlm_peers_receive_by` (peers.c: the
   receive, then the deadline only where the ring is empty; arms + removes its
   timer entry); DUE = `smlm_peers_instant`; a duration -> ticks only by
@@ -1315,6 +1314,13 @@ each test's comment names its seed).
   `App_messages.Used {registers}`); by type, so a class that only shares it states 0.
   A step that places operands at a run of results = `Slots.place_run
   ~shared`.
+* Reply targets in the compiler (`Reply` in `basis/process.sml`): types
+  `Types.Reply_to` (leaves u32 word, u64 serial) + `reply_token` (own type, one u32
+  leaf; `=` on both token types = `Equal_integer U32` via `Primitive.kind`);
+  core steps `Expect`, `Reply`; `Receive_by {closes}` = the token RECVBY closes
+  with; `Reply.receiveBy` = receive form `Closing_target`. Evaluator:
+  `Mailbox.expect`/`answer`/`close`, held to spec/mailbox by `test_mailbox.ml`;
+  acts `Expected`, `Replied`, `Received_answer`. Apps: `App_programs.replies`.
 * **Compiled apps vs the evaluator** (M8.6e; `make check-differential`):
   `test/app_differential.ml` builds each app (`Driver.app`), runs its image on
   `runtime/test/app_runner_{switch,goto,tail,collects}` (`runs`: grants, single
@@ -1327,7 +1333,8 @@ each test's comment names its seed).
   takes as given. Time: the runner's clock moves by PACE a reading (4th argument)
   and to the next wake when nothing runs (`engine_run_on`, also `engine_runner`);
   lines `clock N`, `S G instant N`, `S G gave_up`; of timers `S G registered TOKEN DUE`,
-  `S G canceled TOKEN`, `fired S G TOKEN COUNT` (`smlm_peers_serve_timer`), `S G tick
+  `S G canceled TOKEN`, of replies `S G expected WORD SERIAL TOKEN`, `S G reply WORD SERIAL
+  ANSWER`, `S G answer TOKEN BYTES`, `fired S G TOKEN COUNT` (`smlm_peers_serve_timer`), `S G tick
   TOKEN MISSED BYTES`, `S G removed`; a program that leaves a repeating timer to a
   process that never ends is `cut`, which fails: cancel it or return; a program w/ "Time." in its text
   runs `paced_runs` too, and `orders` names the order of answer, deadline and turn.

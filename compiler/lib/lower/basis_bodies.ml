@@ -91,7 +91,7 @@ let resolve basis =
       | Append_views | Bytes_limit
       | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _ | Bytes_seal | Bytes_seal_in
       | Send | Receive _ | Instant_after | Timer _
-      | Cancel | Own_address | Service_address | Service_number _ ->
+      | Cancel | Expect | Reply | Own_address | Service_address | Service_number _ ->
           None)
     (List.map (fun named : Primitive.t -> Named named) Primitive.all
     @ Primitive.text_comparisons)

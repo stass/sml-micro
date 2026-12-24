@@ -15,7 +15,7 @@ type refused =
   | On_bit_string  (** [bytes] or [bits] *)
   | On_mailbox  (** a mailbox: no comparison exists *)
   | On_service  (** a service: no comparison exists *)
-  | On_token  (** the name of a registration: no comparison exists *)
+  | On_reply_address  (** the address of a reply target: no comparison exists *)
   | On_function  (** no comparison exists *)
   | On_tuple  (** compare the components *)
   | On_record  (** compare the fields *)

@@ -14,16 +14,17 @@
 #   receive_by HEAD CLOCK DEADLINE DOES
 #   next_token SLOTS BITS TOKEN NEXT
 #
-# Then each scenario that opens no reply target, as the steps between its
-# states. A state is an id and what a mailbox shows of it: the records of the
+# Then each scenario of one process that ends once and watches no other, as the
+# steps between its states. A state is an id and what a mailbox shows of it: the records of the
 # ring, each a message's units or M and its slot, and each slot, `free`, `waits`
 # or the firings it holds. The first state named is where the scenario starts.
 # Left out are the steps of a process that ends or has ended, and those that
-# change nothing.
+# change nothing, but for a reply that finds nobody waiting. ADDR is the serial of
+# the target that a step names, 0 for none.
 #
 #   scenario NAME
 #   state ID [RECORDS] SLOT SLOT
-#   step FROM KIND SRC SIZE COUNT TO
+#   step FROM KIND SRC ADDR SIZE COUNT TO
 
 require "strata"
 
@@ -51,10 +52,9 @@ class MailboxFacts
     end
   end
 
-  # The scenarios whose script opens no reply target and exhausts no serial.
   def scenarios
     Dir[path("cases/*.dl")].sort.map { File.basename(_1, ".dl") }.reject do |name|
-      %w[bounds monitor_only].include?(name) || File.read(path("cases/#{name}.dl")).match?(/repl|serial/)
+      %w[bounds monitor_only monitor_overtakes_reply kept_address].include?(name)
     end
   end
 
@@ -63,14 +63,15 @@ class MailboxFacts
     database = @program.database(files: [path("cases/bounds.dl"), path("cases/#{name}.dl")]).check!
     states = database.rows(:st).to_h { [_1.id, _1] }
     start = database.rows(:start).first.id
-    taken = database.rows(:step).select { _1.from != _1.to && plain?(states[_1.from]) && plain?(states[_1.to]) }
+    taken = database.rows(:step).select do |step|
+      (step.from != step.to || step.kind == :reply_closed) && live?(states[step.from]) && live?(states[step.to])
+    end
     ids = [start] | taken.flat_map { [_1.from, _1.to] }
     ["scenario #{name}"] + ids.map { "state #{_1} #{shown(states[_1])}" } +
-      taken.map { "step #{_1.from} #{_1.kind} #{_1.src} #{_1.size} #{_1.count} #{_1.to}" }
+      taken.map { "step #{_1.from} #{_1.kind} #{_1.src} #{_1.addr} #{_1.size} #{_1.count} #{_1.to}" }
   end
 
-  # A live process that has opened no reply target.
-  def plain?(state) = state.e.zero? && state.k2.zero? && state.ns.zero?
+  def live?(state) = state.e.zero?
 
   def shown(state)
     records = state.ring.scan(/([PM])(\d)./).map { |kind, n| kind == "P" ? n : "M#{n.to_i - 1}" }

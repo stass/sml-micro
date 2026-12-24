@@ -46,6 +46,7 @@ type shape =
   | Bytes
   | Vector of Types.t
   | Address
+  | Reply_address
   | Service
   | Fields of Types.t list
   | Constructors of {
@@ -84,6 +85,7 @@ let shape t ty =
       | Builtin String, _ -> Text
       | Builtin Bytes, _ -> Bytes
       | Builtin Pid, _ -> Address
+      | Builtin Reply_to, _ -> Reply_address
       | Builtin Service, _ -> Service
       | Builtin Vector, [ element ] -> Vector element
       | Builtin Vector, ([] | _ :: _ :: _) ->
@@ -124,6 +126,10 @@ let float_leaf : Types.float_format -> Codec.leaf = function F32 -> F32 | F64 ->
 (* An address is two numbers of one width. *)
 let address_part_bytes = leaf_bytes Pid / 2
 
+(* A reply address is a word and then its serial. *)
+let reply_word_bytes = leaf_bytes U32
+let reply_serial_bytes = leaf_bytes Reply_to - reply_word_bytes
+
 (* The bytes that number one of [constructors]: none for a single one. *)
 let tag_bytes constructors =
   let greatest = List.length constructors - 1 in
@@ -160,6 +166,9 @@ let rec put t out ty (value : Value.t) =
   | Address, Process (Address { slot; generation }) ->
       put_int out ~bytes:address_part_bytes slot;
       put_int out ~bytes:address_part_bytes generation
+  | Reply_address, Process (Reply_target { target; serial }) ->
+      put_int out ~bytes:reply_word_bytes target;
+      put_int out ~bytes:reply_serial_bytes serial
   | Service, Process (Class { class_name }) ->
       put_int out ~bytes:(leaf_bytes Service) (service_number t class_name)
   | Fields types, Record fields when List.length types = Iarray.length fields ->
@@ -167,11 +176,11 @@ let rec put t out ty (value : Value.t) =
   | Constructors { constructors; payload }, Constructed { con; arg; _ } ->
       put_int out ~bytes:(tag_bytes constructors) con.index;
       Option.iter (fun arg -> put t out (payload con) arg) arg
-  | ( ( Integer _ | Float _ | Char | Text | Bytes | Vector _ | Address | Service | Fields _
-      | Constructors _ ),
+  | ( ( Integer _ | Float _ | Char | Text | Bytes | Vector _ | Address | Reply_address | Service
+      | Fields _ | Constructors _ ),
       ( Integer _ | Float _ | Char _ | String _ | Bit_string _ | Vector _ | Record _
       | Constructed _ | Ref _ | Array _ | Function _ | Region _ | Writer _
-      | Process (Class _ | Address _ | Mailbox _) ) ) ->
+      | Process (Class _ | Address _ | Mailbox _ | Reply_target _) ) ) ->
       Internal_error.unlocated "Eval: a message with a value that its type does not have"
 
 and put_byte_string out count_bytes bits =
@@ -251,6 +260,9 @@ let rec value reader ty : Value.t =
   | Address ->
       let slot = take_int reader ~bytes:address_part_bytes in
       Process (Address { slot; generation = take_int reader ~bytes:address_part_bytes })
+  | Reply_address ->
+      let target = take_int reader ~bytes:reply_word_bytes in
+      Process (Reply_target { target; serial = take_int reader ~bytes:reply_serial_bytes })
   | Service -> (
       match List.nth_opt reader.t.services (take_int reader ~bytes:(leaf_bytes Service)) with
       | Some class_name -> Process (Class { class_name })

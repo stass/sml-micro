@@ -68,7 +68,7 @@ let rec walk (message : Sendable.t) steps ty =
   | Constructed { tycon; args } -> (
       match (tycon, args) with
       | Builtin (Integer _ | Float _ | Bool | Char | String | Bytes), _ -> ()
-      | Builtin (Pid | Service), _ -> refuse (Address (type_text ty))
+      | Builtin (Pid | Service | Reply_to), _ -> refuse (Address (type_text ty))
       | Builtin Vector, _ -> List.iter (within Element) args
       | Builtin (Ref | Array | Bits | Mailbox), _ ->
           Internal_error.at message.span "a part that the sendable check refuses"

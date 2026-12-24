@@ -638,7 +638,8 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
   | Message_step step -> (
       (match step with
       | Receive { placement; message = _; origin = _ } -> check_placement scope span placement
-      | Send _ | Receive_by _ | Instant_after _ | Timer _ | Cancel _ | Own_address
+      | Send _ | Receive_by _ | Instant_after _ | Timer _ | Cancel _ | Expect | Reply _
+      | Own_address
       | Service_address _ ->
           ());
       let operands, defined = Core_check.message_step_types step in

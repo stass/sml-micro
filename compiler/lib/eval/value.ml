@@ -46,8 +46,11 @@ and process_name =
   | Class of { class_name : string }
   | Address of address
   | Mailbox of address
+  | Reply_target of reply_address
 
 and address = { slot : int; generation : int }
+
+and reply_address = { target : int; serial : int }
 
 and env = t Binder_map.t
 

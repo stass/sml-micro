@@ -52,4 +52,5 @@ item(id: :late_reply_after_timeout, title: "A reply that arrives after its reque
     say that a client with two outstanding targets and one deadline names one token, and closes the
     other in a second step, with the window the one-step close avoids for the first.
     """).
+  closed(as: :done, note: "Programs open targets, answer them and wait for the answer or a deadline (`Reply` in basis/process.sml), as the design decided. The late answer, the second, the one after a cancellation, after a restart of the asker (hand-built images) and into a full mailbox are compared with the evaluator, whose mailbox replays the scenarios of spec/mailbox; a runner whose timeout leaves the target open is caught. docs/language/waiting.md says what a wait does with a second open target.").
 }

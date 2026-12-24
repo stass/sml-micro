@@ -12,7 +12,7 @@ type refused =
   | On_bit_string
   | On_mailbox
   | On_service
-  | On_token
+  | On_reply_address
   | On_function
   | On_tuple
   | On_record
@@ -33,14 +33,15 @@ let builtin_refusal : Types.builtin -> refused = function
   | Bytes | Bits -> On_bit_string
   | Mailbox -> On_mailbox
   | Service -> On_service
+  | Reply_to -> On_reply_address
   | Integer _ | Bool | Char | String | Pid -> admitted_here ()
 
 let refusal operand =
   match Types.view operand with
   | Constructed { tycon = Builtin builtin; _ } -> builtin_refusal builtin
-  | Constructed _ when Types.is_token operand -> On_token
   | Constructed { tycon = Datatype datatype; _ } ->
-      if Types.nullary_enum datatype then admitted_here () else On_datatype
+      if Types.nullary_enum datatype || Types.names_registration datatype then admitted_here ()
+      else On_datatype
   | Constructed { tycon = Abstract _; _ } ->
       if Types.admits_equality operand then admitted_here () else On_abstract
   | Function _ -> On_function

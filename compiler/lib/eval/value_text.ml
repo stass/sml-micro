@@ -32,6 +32,7 @@ let process_text : Value.process_name -> string = function
   | Address { slot; generation } -> Printf.sprintf "process %d.%d" slot generation
   | Mailbox { slot; generation } ->
       Printf.sprintf "mailbox of process %d.%d" slot generation
+  | Reply_target { target; serial } -> Printf.sprintf "reply target %d.%d" target serial
 
 (* A bytes or bits value as the builder that makes it: each byte a [u8]
    field in hexadecimal, and the bits after the last whole byte one field

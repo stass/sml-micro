@@ -12,5 +12,6 @@ item(id: :token_comparison, title: "A timer's origin gives its token, and a prog
     origin will hold a token too, where a client that waits for one of two answers needs the same.
   """).
   idea(name: :equality_on_tokens, claim: "`=` and `<>` on tokens, as on addresses, let a program tell two timers of one message apart; settled by the first program that needs it, a client with two requests open",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "the program `two questions open at once` of compiler/test/app_programs.ml tells its answers apart by them; one comparison of a word").
+  closed(as: :done, note: "`=` and `<>` compare two tokens of one type.").
 }

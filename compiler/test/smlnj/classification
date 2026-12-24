@@ -397,6 +397,11 @@ Option.withDefault added SML's Option has no withDefault
 ord pair NJ.Char.ord
 real pair NJ.Real.fromInt
 Process.cancel added SMLMicro's processes, which SML lacks
+Reply.expect added SMLMicro's processes, which SML lacks
+Reply.send added SMLMicro's processes, which SML lacks
+Reply.receiveBy added SMLMicro's processes, which SML lacks
+Reply.receiveFromBy added SMLMicro's processes, which SML lacks
+Reply.cancel added SMLMicro's processes, which SML lacks
 Process.receive added SMLMicro's processes, which SML lacks
 Process.receiveBy added SMLMicro's processes, which SML lacks
 Process.receiveFrom added SMLMicro's processes, which SML lacks

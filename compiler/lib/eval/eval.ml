@@ -61,8 +61,15 @@ type _ Effect.t +=
       message : Value.t;
     }
       -> Eval_types.send_outcome Effect.t
-  | Receive : { deadline : Logical_time.ticks option } -> Mailbox.item option Effect.t
-      (** the item at the head of the mailbox, or none once the deadline has come *)
+  | Receive : {
+      deadline : Logical_time.ticks option;
+      closes : Mailbox.token option;
+    }
+      -> Mailbox.item option Effect.t
+      (** the item at the head of the mailbox, or none once the deadline has
+          come, which closes a reply target *)
+  | Expect : (Mailbox.token * Value.reply_address) Effect.t
+  | Reply : { target : Value.reply_address; message : Value.t } -> Eval_types.send_outcome Effect.t
   | Make_instant : { microseconds : Exact.t } -> Logical_time.ticks Effect.t
   | Register : {
       microseconds : Exact.t;
@@ -582,18 +589,18 @@ let process_name_of span (value : Value.t) =
 let address_of span value =
   match process_name_of span value with
   | Address address -> address
-  | Class _ | Mailbox _ -> not_a span "a process address"
+  | Class _ | Mailbox _ | Reply_target _ -> not_a span "a process address"
 
 let own_address_of span value =
   match process_name_of span value with
   | Mailbox address -> address
-  | Class _ | Address _ -> not_a span "a mailbox"
+  | Class _ | Address _ | Reply_target _ -> not_a span "a mailbox"
 
 let destination_of span value : Eval_types.destination =
   match process_name_of span value with
   | Address address -> To_process address
   | Class { class_name } -> To_service { class_name }
-  | Mailbox _ -> not_a span "a process address or a service"
+  | Mailbox _ | Reply_target _ -> not_a span "a process address or a service"
 
 (* The constructor of a value of [bool] or of a nullary enum. *)
 let nullary_of span (value : Value.t) =
@@ -740,6 +747,9 @@ let at_build_time : Primitive.t -> build_time = function
   | Named Time_due -> State "reading the clock"
   | Named (Process_send_after | Process_send_every) -> State "registering a timer"
   | Named Process_cancel -> State "canceling a timer"
+  | Named Reply_expect -> State "opening a reply target"
+  | Named Reply_send -> State "sending a reply"
+  | Named Reply_cancel -> State "canceling a reply target"
   | Named (Process_self | Service_whereis) -> State "asking for the address of a process"
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
@@ -929,6 +939,9 @@ let constructor_named span datatype name =
 let send_error_constructor span refusal =
   constructor_named span Types.send_error_datatype (refusal_name refusal)
 
+let reply_error_constructor span refusal =
+  constructor_named span Types.reply_error_datatype (refusal_name refusal)
+
 let build_error_constructor span (refusal : Writer.refusal) =
   constructor_named span Types.build_error_datatype
     (match refusal with Too_large -> "TooLarge" | Full -> "Full")
@@ -940,17 +953,20 @@ let process_of run span =
   | Build_time | Program_entry ->
       Internal_error.at span "Eval: an operation on processes outside a process"
 
+(* The result of a send, whose error [error] gives of a refusal. *)
+let outcome_value run error : Eval_types.send_outcome -> Value.t = function
+  | Ok () -> constructed run Constructor.ok (Some unit)
+  | Error refusal ->
+      constructed run Constructor.err (Some (constructed run (error refusal) None))
+
 let send run span destination message =
   ignore (process_of run span : Message_codec.t * Types.t option);
-  match Effect.perform (Send { destination; message }) with
-  | Ok () -> constructed run Constructor.ok (Some unit)
-  | Error refusal -> constructed run Constructor.err
-        (Some (constructed run (send_error_constructor span refusal) None))
+  outcome_value run (send_error_constructor span) (Effect.perform (Send { destination; message }))
 
 let number n : Value.t = Integer (Exact.of_int n)
 
 (* Where [item] came from.  The app is the only one that a run has, so it sent
-   every message that no timer did.  The parts stand in label order. *)
+   every message that is no firing.  The parts stand in label order. *)
 let origin_of run ~app (item : Mailbox.item) =
   let of_kind (kind : Isa.origin_kind) parts =
     constructed run (Constructor.of_origin_kind kind) (Some (tuple (List.map number parts)))
@@ -958,6 +974,7 @@ let origin_of run ~app (item : Mailbox.item) =
   match item with
   | Message _ -> of_kind Origin_kind_peer [ app ]
   | Firing { token; missed; bytes = _ } -> of_kind Origin_kind_timer [ missed; token ]
+  | Answer { token; bytes = _ } -> of_kind Origin_kind_reply [ token ]
 
 (* The message at the head of the mailbox, made of its bytes at [home].  The
    mailbox is that of the process that runs, the only one it has a value of.
@@ -965,7 +982,7 @@ let origin_of run ~app (item : Mailbox.item) =
    through them alone: whether a datatype has an object of its own is the
    compiler's choice of layout, and a value without one may outlive the
    region. *)
-let receive_by run span home ~origin ~deadline mailbox =
+let receive_by run span home ~origin ~deadline ~closes mailbox =
   ignore (own_address_of span mailbox : Value.address);
   match run.running with
   | Build_time | Program_entry | App_process { messages = None; _ } ->
@@ -975,14 +992,16 @@ let receive_by run span home ~origin ~deadline mailbox =
         { construct = constructed run; stamp = (fun () -> stamp run); home }
       in
       let received (item : Mailbox.item) : Value.t =
-        let bytes = match item with Message bytes | Firing { bytes; _ } -> bytes in
+        let bytes =
+          match item with Message bytes | Firing { bytes; _ } | Answer { bytes; _ } -> bytes
+        in
         let message = Message_codec.decode codec builder messages bytes in
         if origin then tuple [ message; origin_of run ~app item ] else message
       in
-      Option.map received (Effect.perform (Receive { deadline }))
+      Option.map received (Effect.perform (Receive { deadline; closes }))
 
 let receive run span home ~origin mailbox =
-  match receive_by run span home ~origin ~deadline:None mailbox with
+  match receive_by run span home ~origin ~deadline:None ~closes:None mailbox with
   | Some message -> message
   | None -> Internal_error.at span "Eval: a receive without a deadline that gave up"
 
@@ -1000,11 +1019,29 @@ let register run span ~repeats arg : Value.t =
       number (Effect.perform (Register { microseconds; repeats; message }))
   | _ -> not_a span "a triple"
 
+let token_of span value =
+  match Exact.to_small_int (integer_of span value) with
+  | Some token -> token
+  | None -> not_a span "a token"
+
 let cancel run span token =
   ignore (process_of run span : Message_codec.t * Types.t option);
-  match Exact.to_small_int (integer_of span token) with
-  | Some token -> Effect.perform (Cancel token)
-  | None -> not_a span "a token"
+  Effect.perform (Cancel (token_of span token))
+
+(* The parts of the record stand in label order. *)
+let expect run span mailbox =
+  ignore (process_of run span : Message_codec.t * Types.t option);
+  ignore (own_address_of span mailbox : Value.address);
+  let token, address = Effect.perform Expect in
+  tuple [ Process (Reply_target address); number token ]
+
+let reply run span arg =
+  ignore (process_of run span : Message_codec.t * Types.t option);
+  let target, message = operands span arg in
+  match process_name_of span target with
+  | Reply_target target ->
+      outcome_value run (reply_error_constructor span) (Effect.perform (Reply { target; message }))
+  | Class _ | Address _ | Mailbox _ -> not_a span "a reply address"
 
 let whereis run span service =
   ignore (process_of run span : Message_codec.t * Types.t option);
@@ -1107,13 +1144,22 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   | Process_receive { form = Until_instant; origin } ->
       let mailbox, instant = operands span arg in
       let deadline = Some (Logical_time.of_word (integer_of span instant)) in
-      option_value run (receive_by run span Global ~origin ~deadline mailbox)
+      option_value run (receive_by run span Global ~origin ~deadline ~closes:None mailbox)
+  | Process_receive { form = Closing_target; origin } -> (
+      match Iarray.to_list (record_fields span arg) with
+      | [ mailbox; token; instant ] ->
+          let deadline = Some (Logical_time.of_word (integer_of span instant)) in
+          let closes = Some (token_of span token) in
+          option_value run (receive_by run span Global ~origin ~deadline ~closes mailbox)
+      | _ -> not_a span "a triple")
   | Time_due -> instant_after run span (integer_of span arg)
   | Process_send_after -> register run span ~repeats:false arg
   | Process_send_every -> register run span ~repeats:true arg
-  | Process_cancel ->
+  | Process_cancel | Reply_cancel ->
       cancel run span arg;
       unit
+  | Reply_expect -> expect run span arg
+  | Reply_send -> reply run span arg
   | Process_self -> Process (Address (own_address_of span arg))
   | Service_whereis -> whereis run span arg
   | Bytes_limit -> Integer (Exact.of_int (Core_ir.string_bits_max / 8))
@@ -1856,11 +1902,12 @@ let progress body : Eval_types.process =
                       message;
                       resume = Effect.Deep.continue rest;
                       abandon = (fun () -> abandoned rest) })
-          | Receive { deadline } ->
+          | Receive { deadline; closes } ->
               Some
                 (fun rest ->
                   Eval_types.Receives
                     { deadline;
+                      closes;
                       resume = Effect.Deep.continue rest;
                       abandon = (fun () -> abandoned rest) })
           | Make_instant { microseconds } ->
@@ -1876,6 +1923,20 @@ let progress body : Eval_types.process =
                   Eval_types.Registers
                     { microseconds;
                       repeats;
+                      message;
+                      resume = Effect.Deep.continue rest;
+                      abandon = (fun () -> abandoned rest) })
+          | Expect ->
+              Some
+                (fun rest ->
+                  Eval_types.Expects
+                    { resume = Effect.Deep.continue rest;
+                      abandon = (fun () -> abandoned rest) })
+          | Reply { target; message } ->
+              Some
+                (fun rest ->
+                  Eval_types.Replies
+                    { target;
                       message;
                       resume = Effect.Deep.continue rest;
                       abandon = (fun () -> abandoned rest) })
