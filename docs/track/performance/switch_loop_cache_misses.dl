@@ -15,7 +15,7 @@ item(id: :switch_loop_cache_misses, title: "A few tuning programs run slower on 
     more misses at the first placement: recursive 3.6% (219,000 to 288,000 misses), twenty-four 2.2%
     (1,383,000 to 1,585,000), todo 2.1% (2,278,000 to 2,754,000), ethernet-udp 1.9% (208,000 to
     219,000) and permute 1.2% (76,000 to 151,000). That the misses are the cause is inferred.
-    Rows: records:measurements/2026-12-23-cheaper-object-tests.md@RECORD.
+    Rows: records:measurements/2026-12-23-cheaper-object-tests.md@250f118.
     """).
   idea(name: :layout_of_the_general_element_rows, claim: "The misses come from where the profile puts the general LDE and STE and the loop's steps once pairs and bytes have left them; the same steps built with the base's order of blocks give towers and control-loop their old misses", verdict: :untested, evidence: "").
   idea(name: :hot_steps_from_ram, claim: "The losses under goto are the layout's and not the work's: with goto_call in SRAM, which the code cache does not serve, in both trees, none of the five programs is slower than its base; if one still is, its steps do more work", verdict: :untested, evidence: "").
