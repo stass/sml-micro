@@ -133,10 +133,11 @@ module BenchRun
       Program.new(name: name, stem: name, constant: 'innerIterations', awfy: name.capitalize, bg: nil,
                   c_result: C_VALUE)
     end,
-    *%w[tak aes astar base64 boyer bytecode charger control-loop crc32 crypto cube deltablue dft dot-product
+    *%w[tak aes astar base64 boyer bytecode charger control-loop crc32 crypto cube debounce deltablue dft dot-product
         ethernet-udp fannkuch fasta fft fir frame-decoder gaussian-blur hash-table havlak json knuth-bendix life
         mandelbrot math-cordic md5 minireact mpuz navier-stokes nsieve-bits number-text oscillator partial-sums
-        psdes-random recursive sensor-filter sha1 sha256 sieve splay stream-sieve text-build twenty-four ui].map do |name|
+        psdes-random recursive sensor-filter sha1 sha256 sieve splay stepper stream-sieve text-build
+        thermostat twenty-four ui].map do |name|
       Program.new(name: name, stem: name.tr('-', '_'), constant: 'iterations', awfy: nil, bg: nil, c_result: C_VALUE)
     end,
     *%w[feed grid rows todo].map do |name|

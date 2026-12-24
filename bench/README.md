@@ -75,7 +75,7 @@ held-out is named so there.
 
 | Kind | Tuning | Held-out |
 |---|---|---|
-| Calls and integers | tak+recursive towers charger+control-loop | psdes-random |
+| Calls and integers | tak+recursive towers charger+control-loop debounce+stepper+thermostat | psdes-random |
 | Objects and allocation | richards bounce list binary-trees+splay+storage boyer+knuth-bendix life twenty-four astar | deltablue havlak ui hash-table |
 | Arrays | fannkuch+permute mpuz+queens crypto aes sensor-filter | cml-sieve+nsieve-bits+sieve+stream-sieve dot-product+fir bytecode |
 | Bytes and parsing | crc32+ethernet-udp+frame-decoder md5+sha1+sha256 | cbor+json inflate base64 |
@@ -101,6 +101,8 @@ taken; `cbor` and `json` decode nested values by recursive descent;
 rounds of word operations over padded blocks of 64 bytes; `dft` and `fft` are
 one transform by two algorithms, and an output of `fir` is a dot product; `charger` and
 `control-loop` run a controller against a simulated plant from one skeleton;
+`debounce`, `stepper` and `thermostat` are `while` loops over counters and
+flags in refs, written alike;
 `ring` is `pingpong` with more processes; `recursive` holds Tak beside two
 other recursive functions.
 
@@ -166,6 +168,10 @@ The draw left the processes without a tuning family, their only one being
 held out. `resource-server` was added to give the kind a tuning family, so it
 is tuning and outside the draw. It is a server with several clients, since
 a pipeline of processes would be a near copy of the held-out `cml-sieve`.
+
+`debounce`, `stepper` and `thermostat` were added to show loops written with
+`while` over refs, as firmware has them. They were written to show what a
+change that removes such refs gives, so they are tuning and outside the draw.
 
 The programs of tier 8 had been written and sized by their step counts when
 they were drawn. `feed`, `grid`, `rows` and `todo` are one family since they
@@ -351,6 +357,9 @@ and wire formats.
 | CBOR | Ours, from RFC 8949 | BSD-2-Clause | Bit syntax, recursive decode and encode | ready | Written |
 | CRC-32 | Protocol table | BSD-2-Clause | Bytes, table and bitwise forms | M5 | Written |
 | control-loop | Ours | BSD-2-Clause | Fixed-point arithmetic, records, calls: a motor's speed and current controllers over a simulated motor | ported | Written with the SMLMicro program |
+| debounce | Ours | BSD-2-Clause | `while` over counters and flags in refs: the presses of a button whose contact bounces | ported | Written with the SMLMicro program |
+| stepper | Ours | BSD-2-Clause | `while` over counters in refs: the moves of a stepper motor with a ramp of its speed | ported | Written with the SMLMicro program |
+| thermostat | Ours | BSD-2-Clause | Nested `while` loops over refs: a heater switched by the readings of a simulated room | ported | Written with the SMLMicro program |
 | charger | Ours | BSD-2-Clause | A battery charger's state machine: a datatype of states, debounced inputs, timers | ported | Written with the SMLMicro program |
 | frame-decoder | Ours, after RFC 1662 framing | BSD-2-Clause | Byte arrays, byte stuffing, CRC-16, a decoder fed one byte at a time | ported | Written with the SMLMicro program |
 | md5 | Ours, from RFC 1321's description of the algorithm; not from its reference code, nor from MLton's `md5.sml`, whose header states no license | BSD-2-Clause | 32-bit word operations over bytes, tables of constants | ported | Written with the SMLMicro program |
