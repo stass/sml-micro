@@ -301,6 +301,7 @@ Sorted by the larger of the Alif and nRF54L15 means.
 | A small array or region object is made in one step | interpreter | 1.69% | 0.81% (noise) | not measured | storage A -26.8% | control-loop A +0.33%; mpuz N +1.5% | c | `small-allocations@fda815a`; tree 0b662b16 |
 | A loop's test is written after the loop | compiler | 1.56% | 1.55% | not measured | A -8.07%; N -7.40% | A 0.00%; N +0.66% | i | `ranges-and-loops@f66a337`; tree ce65ac1f, 20533883 |
 | The address of the table of steps is handed from step to step in a register | interpreter | 1.37% (tail) | not its default: 2.43% slower under tail calls, goto not touched | not available (no tail calls) | recursive A -3.8% | control-loop A +1.1%; charger N (tail) +8.2% | g | `step-table-in-a-register@325567d`; the stack bound follows the table through the arguments |
+| A `ref` that only the object holding it is used through is stored in that object, not as an object of its own (step counts: -0.54% over 40 programs, held-out -0.95%; 33 of the 40 keep their image and count as 0) | compiler | 1.03% | 1.35% | not measured | rows, A -11.8%; astar, N -18.0% | none slower | g | `flat-refs@44c4994d`; tree 02d9419b |
 | Range checks and conversions that ranges prove needless are left out | compiler | 1.02% | 0.90% | not measured | ethernet-udp, A -12.5%, N -11.8% | A +0.01%; N +2.20% (within N's noise) | counts | `ranges-and-loops@f66a337`; tree 940a0359 |
 
 ## B. Executed steps only: share of steps removed

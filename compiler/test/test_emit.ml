@@ -1555,7 +1555,7 @@ let named_fault () =
     }
   in
   let program : Ssa_ir.program =
-    { datatypes = []; functions = [ faulting "f" 1 Bounds; faulting "g" 2 Quota ]; objects = [] }
+    { datatypes = []; functions = [ faulting "f" 1 Bounds; faulting "g" 2 Quota ]; objects = []; flat_refs = [] }
   in
   let layout = Result.get_ok (Layout.program []) in
   let checked =
@@ -1618,7 +1618,7 @@ let bit_data () =
     }
   in
   let program : Ssa_ir.program =
-    { datatypes = []; objects = [];
+    { datatypes = []; objects = []; flat_refs = [];
       functions =
         [ loading "narrow" ~width:16 ~displacement:8 ~count:2;
           loading "wide" ~width:64 ~displacement:1 ~count:8 ] }

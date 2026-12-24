@@ -27,7 +27,10 @@ let var_set operands = Var_set.of_list (vars operands)
    leave gives. *)
 let operands span ~parameters (operation : Ssa_ir.operation) =
   match operation with
-  | Load_field { subject; constructor = _; field = _ } -> [ Core_ir.Var subject ]
+  | Load_field { subject; constructor = _; field = _ }
+  | Read_flat { subject; constructor = _; field = _ } ->
+      [ Core_ir.Var subject ]
+  | Write_flat { subject; constructor = _; field = _; value } -> [ Core_ir.Var subject; value ]
   | Enter_region { region = _; limit } -> Core_tree.limit_operands limit
   | Leave_region { region = _ } -> List.map (fun var -> Core_ir.Var var) parameters
   | Compute computation -> (

@@ -69,7 +69,7 @@ let may_collect layout collecting (operation : Ssa_ir.operation) =
       | Freeze _ | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _
       | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _
       | Region_block _ )
-  | Load_field _ | Enter_region _ | Leave_region _ -> (
+  | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> (
       match Select.computation layout operation with
       | By_convention -> true
       | Selected selection ->
@@ -119,7 +119,7 @@ let barrier layout collecting moved ~in_steps (operation : Ssa_ir.operation) ~ke
       | Write_element _ | Build _
       | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Message_step _ | Match _
       | Decide _ | Region_block _ )
-  | Load_field _ ->
+  | Load_field _ | Read_flat _ | Write_flat _ ->
       if may_collect layout collecting operation then Collects { kept } else No_barrier
 
 (* The loads of a match *)
@@ -332,7 +332,7 @@ type work = { result : Core_name.var; operands : Var_set.t; loads_field : bool }
 let harmless layout collecting (instruction : Ssa_ir.instruction) =
   match instruction.operation with
   | Load_field _ -> true
-  | Enter_region _ | Leave_region _ -> false
+  | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> false
   | Compute computation -> (
       match computation with
       | Length _ -> true
@@ -363,7 +363,7 @@ let work layout collecting ~parameters (instruction : Ssa_ir.instruction) =
       let loads_field =
         match instruction.operation with
         | Load_field _ -> true
-        | Compute _ | Enter_region _ | Leave_region _ -> false
+        | Compute _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> false
       in
       Some { result; operands = Liveness.var_set operands; loads_field }
   | [] | [ _ ] | _ :: _ :: _ -> None
@@ -505,7 +505,7 @@ let route_apart cx ~home work =
   let leaves_first label =
     match cx.blocks.(label).steps with
     | { instruction = { operation = Leave_region _; _ }; _ } :: _ -> true
-    | { instruction = { operation = Compute _ | Load_field _ | Enter_region _; _ }; _ } :: _ | [] ->
+    | { instruction = { operation = Compute _ | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _; _ }; _ } :: _ | [] ->
         false
   in
   let here label at =
@@ -755,7 +755,7 @@ let loads_field_away away other step =
       Core_name.same_var subject from
       && Core_tree.compare_constructor constructor built_by = 0
       && at = field + away
-  | (Load_field _ | Compute _ | Enter_region _ | Leave_region _), _ -> false
+  | (Load_field _ | Read_flat _ | Write_flat _ | Compute _ | Enter_region _ | Leave_region _), _ -> false
 
 (* [step], which stays in its block and loads [words] words, among those of
    [leaving] that load the fields right before and after its own, up to
@@ -857,7 +857,7 @@ let read_in_build_steps (blocks : Ssa_ir.block array) =
         | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
         | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
         | Message_step _ | Match _ | Decide _ | Region_block _ )
-    | Load_field _ | Enter_region _ | Leave_region _ ->
+    | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
         read
   in
   Array.fold_left

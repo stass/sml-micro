@@ -17,7 +17,7 @@
 let leaf_of (instruction : Ssa_ir.instruction) =
   match instruction.operation with
   | Compute computation -> computation
-  | Load_field _ | Enter_region _ | Leave_region _ ->
+  | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
       Alcotest.fail "an instruction that is no leaf computation of the core program"
 
 let at line =
@@ -152,6 +152,7 @@ let base ?(f_blocks = f_blocks) ?(g_blocks = g_blocks)
     ?(objects = [ table_object; rows_object (reference 0 u32_table) ]) () : Ssa_ir.program =
   {
     objects;
+    flat_refs = [];
     datatypes =
       [
         {
@@ -2195,7 +2196,7 @@ let instructions (program : Ssa_ir.program) =
 let the_allocation program =
   match List.filter_map (fun i -> allocation_of (leaf_of i)) (List.filter
     (fun (i : Ssa_ir.instruction) ->
-      match i.operation with Compute _ -> true | Load_field _ | Enter_region _ | Leave_region _ -> false)
+      match i.operation with Compute _ -> true | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> false)
     (instructions program)) with
   | [ allocation ] -> allocation
   | _ -> Alcotest.fail "not one closure allocation"
@@ -2218,7 +2219,7 @@ let recaptured (program : Ssa_ir.program) ~code ~captures ~entry ~allocated =
                 ~code ~placement:(Core_ir.heap authority) ~captures:allocated);
             }
         | Some _ | None -> i)
-    | Load_field _ | Enter_region _ | Leave_region _ -> i
+    | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> i
   in
   let recaptured (func : Ssa_ir.func) =
     let blocks =
@@ -2248,7 +2249,7 @@ let refused_at_allocation captures program =
       (fun (i : Ssa_ir.instruction) ->
         match i.operation with
         | Compute computation -> Option.map (fun _ -> Place.span i.place) (allocation_of computation)
-        | Load_field _ | Enter_region _ | Leave_region _ -> None)
+        | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> None)
       (instructions program)
   in
   match Ssa_check.check captures program with
@@ -2281,7 +2282,7 @@ let region_value_captured () =
           match (i.defined, i.operation) with
           | [ defined ], Compute computation when Core_name.same_var defined held ->
               read_of computation
-          | _, (Compute _ | Load_field _ | Enter_region _ | Leave_region _) -> None)
+          | _, (Compute _ | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _) -> None)
         (instructions ssa)
     with
     | Some cell -> cell
@@ -2369,7 +2370,7 @@ let capture_added () =
         if Core_name.same_func func.name main.name then
           { func with blocks = List.map allocated func.blocks }
         else func)
-      { ssa with objects = [] }
+      { ssa with objects = []; flat_refs = [] }
   in
   let captured = Core_name.var names "x" (Core_name.var_type x) (Core_name.var_span x) in
   refused_at_allocation captures
@@ -2425,7 +2426,7 @@ let direct_code_closed () =
                 i;
               ]
           | Some _ | None -> [ i ])
-      | Load_field _ | Enter_region _ | Leave_region _ -> [ i ]
+      | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> [ i ]
     in
     { block with instructions = List.concat_map before block.instructions }
   in

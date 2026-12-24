@@ -23,6 +23,19 @@ let instruction operand (instruction : Ssa_ir.instruction) =
           { instruction with operation = Load_field { subject; constructor; field } }
       | Constant _ ->
           Internal_error.at (Place.span instruction.place) "a constant replaced the object of a field load")
+  | Read_flat { subject; constructor; field } -> (
+      match operand (Var subject) with
+      | Var subject ->
+          { instruction with operation = Read_flat { subject; constructor; field } }
+      | Constant _ ->
+          Internal_error.at (Place.span instruction.place) "a constant replaced the object of a read of a flat ref")
+  | Write_flat { subject; constructor; field; value } -> (
+      match operand (Var subject) with
+      | Var subject ->
+          { instruction with
+            operation = Write_flat { subject; constructor; field; value = operand value } }
+      | Constant _ ->
+          Internal_error.at (Place.span instruction.place) "a constant replaced the object of a write to a flat ref")
   | Leave_region _ -> instruction
   | Enter_region enter ->
       { instruction with operation = Enter_region (Ssa_region.map_enter operand enter) }

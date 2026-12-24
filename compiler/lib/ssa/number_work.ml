@@ -77,7 +77,7 @@ let work (instruction : Ssa_ir.instruction) =
         | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
         | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Build _
         | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ )
-      | Load_field _ | Enter_region _ | Leave_region _ ),
+      | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ),
       _ ->
       Other
 
@@ -129,6 +129,9 @@ let operands (operation : Ssa_ir.operation) =
       in
       ignore (Core_ir.map_operands note computation : Core_ir.computation);
       !read
-  | Load_field { subject; constructor = _; field = _ } -> [ Var subject ]
+  | Load_field { subject; constructor = _; field = _ }
+  | Read_flat { subject; constructor = _; field = _ } ->
+      [ Var subject ]
+  | Write_flat { subject; constructor = _; field = _; value } -> [ Var subject; value ]
   | Enter_region { region = _; limit } -> Core_tree.limit_operands limit
   | Leave_region _ -> []

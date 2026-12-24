@@ -897,7 +897,8 @@ let off_switches : (string * Driver.options) list =
     ("with all work where the program does it", { Driver.chosen with sinking = Keep_places });
     ("with no work moved but loads", { Driver.chosen with sinking = Sink_loads });
     ("with every value computed where it is used", { Driver.chosen with repeats = Compute_again });
-    ("with every ref an object", { Driver.chosen with refs = Keep_refs });
+    ("with every ref an object", { Driver.chosen with refs = Keep_refs; flat_refs = Keep_objects });
+    ("with no flat ref", { Driver.chosen with flat_refs = Keep_objects });
     ("with no loop turned", { Driver.chosen with loop_tests = Keep_tests });
     ("with every constant loaded where it is read", { Driver.chosen with loop_constants = Load_at_uses });
     ("with no range of an integer used", { Driver.chosen with ranges = Ignore_ranges });
@@ -981,6 +982,7 @@ let every_off_switch =
       arity = Keep_arity;
       value_calls = Known_names;
       refs = Keep_refs;
+      flat_refs = Keep_objects;
       switches = Keep_switches;
       ranges = Ignore_ranges;
       repeats = Compute_again;
@@ -3850,6 +3852,7 @@ let build_programs_hold runner ~vectors =
     @ Held_constant_programs.programs
     @ Ref_programs.programs
     @ Ref_programs.linked
+    @ Ref_programs.held
     @ Loop_programs.programs
   in
   let generated = Build_programs.generated_programs @ Build_programs.generated_run_programs in
@@ -4347,7 +4350,8 @@ let field_seed_caught ?(fields = Emit.Fields_apart) runner ~(opcode : Isa.opcode
     match
       Driver.program
         { Driver.chosen with
-          repeats = Compute_again; refs = Keep_refs; constructions = Build_each; fields }
+          repeats = Compute_again; refs = Keep_refs; flat_refs = Keep_objects;
+          constructions = Build_each; fields }
         ~path:"seeded.sml"
         seeded_field_text
     with

@@ -534,4 +534,5 @@ let program self names checked : Ssa_ir.program =
         (func self names (Core_check.role checked) in_place)
         (List.filter own program.functions);
     objects = program.objects;
+    flat_refs = [];
   }

@@ -57,6 +57,8 @@ type t = {
   constructors : Core_ir.constructor_declaration array Datatype_map.t;
       (* each instance's constructors by number, read in constant time *)
   declarations : Core_ir.datatype_declaration list;
+  stored_into : int list Datatype_map.t;
+      (* the constructors of each instance that have a flat ref *)
 }
 
 type too_large = {
@@ -401,12 +403,15 @@ let packed_bytes = function One_byte -> 1 | Two_bytes -> 2
    constructor without payload words has a shape of no payload: an image
    singleton, a header alone. *)
 let constructor_shape t datatype number =
+  let stored_into =
+    List.mem number (Option.value (Datatype_map.find_opt datatype t.stored_into) ~default:[])
+  in
   match representation t datatype with
   | Boxed { null; _ } when null <> Some number ->
       Some
         {
           subject = Constructor (datatype, number);
-          kind = Shape_kind_constructor;
+          kind = (if stored_into then Shape_kind_cell else Shape_kind_constructor);
           description = Bitmap (expansion t datatype number);
         }
   | Boxed _ | Enumeration | Nullable _ | Flat _ -> None
@@ -483,12 +488,44 @@ let program declarations =
         Array.of_list declaration.constructors)
       declared
   in
-  let t = { representations = !laid_out; constructors; declarations } in
+  let t =
+    { representations = !laid_out; constructors; declarations; stored_into = Datatype_map.empty }
+  in
   match List.find_map (oversized t) declarations with
   | Some too_large -> Error too_large
   | None -> Ok t
 
 let declarations t = t.declarations
+
+let with_flat_ref t ({ datatype; index } : Core_ir.constructor) field =
+  let contents number (leaf : Core_type.leaf) =
+    match leaf with
+    | _ when number <> field -> leaf
+    | Ref [ contents ] -> contents
+    | Ref ([] | _ :: _ :: _) | Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Owner | Writer
+      | Function _ ->
+        Internal_error.at (Core_type.datatype_span datatype)
+          ("a flat ref of type " ^ Core_type.text leaf)
+  in
+  let flattened number (constructor : Core_ir.constructor_declaration) =
+    if number <> index then constructor
+    else { constructor with payload_types = List.mapi contents constructor.payload_types }
+  in
+  let declaration (declaration : Core_ir.datatype_declaration) =
+    if Core_type.same_datatype declaration.declared datatype then
+      { declaration with constructors = List.mapi flattened declaration.constructors }
+    else declaration
+  in
+  let flat =
+    { t with
+      constructors = Datatype_map.update datatype (Option.map (Array.mapi flattened)) t.constructors;
+      declarations = List.map declaration t.declarations;
+      stored_into =
+        Datatype_map.update datatype
+          (fun found -> Some (index :: Option.value found ~default:[]))
+          t.stored_into }
+  in
+  if List.length (expansion flat datatype index) > max_object_payload_words then None else Some flat
 
 let null_constructor t datatype =
   match representation t datatype with

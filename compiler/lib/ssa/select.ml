@@ -956,7 +956,7 @@ let awaited : Ssa_ir.operation -> awaited option = function
       | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
       | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
       | Build_step _ | Fn _ | Match _ | Decide _ | Region_block _ )
-  | Load_field _ | Enter_region _ | Leave_region _ ->
+  | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
       None
 
 let gives_up operation =
@@ -1213,15 +1213,15 @@ let payload_words_before layout (constructor : Core_ir.constructor) field =
       | Some declared ->
           Layout.count layout (List.filteri (fun index _ -> index < field) declared.payload_types))
 
-(* The words of a payload leaf that is in its object, each loaded from it
-   to the result's place. *)
-let payload_fields layout subject constructor field =
+(* The words of a payload leaf that is in its object, each with the [access]
+   that it has. *)
+let payload_fields layout subject constructor field access =
   match payload_source layout constructor with
   | Fields cell ->
       let before = payload_words_before layout constructor in
       let start = before field in
       List.init (before (field + 1) - start) (fun word ->
-          { cell; ref = subject; index = start + word; access = Load { word } })
+          { cell; ref = subject; index = start + word; access = access word })
   | Subject_words ->
       Internal_error.unlocated "selection met a field load from a value that is no object"
 
@@ -1240,7 +1240,7 @@ let infix (operation : Ssa_ir.operation) =
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
           None)
-  | Load_field _ | Enter_region _ | Leave_region _ -> None
+  | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> None
 
 (* The type of the checked 32-bit arithmetic at [at], if it is that. *)
 let checked_word (at : Core_type.leaf) =
@@ -1308,8 +1308,15 @@ let computation ?(form = Slots_ir.Chosen) layout (operation : Ssa_ir.operation) 
   | Constant_added, _ -> adding_constant operation
   | (Chosen | Exchanged | Element_copied), Compute computation ->
       leaf ~exchanged:(form = Exchanged) ~copied:(form = Element_copied) layout computation
-  | (Chosen | Exchanged | Element_copied), Load_field { subject; constructor; field } ->
-      Selected { nothing with fields = payload_fields layout subject constructor field }
+  | (Chosen | Exchanged | Element_copied), (Load_field { subject; constructor; field } | Read_flat { subject; constructor; field }) ->
+      let load word = Load { word } in
+      Selected { nothing with fields = payload_fields layout subject constructor field load }
+  | (Chosen | Exchanged | Element_copied), Write_flat { subject; constructor; field; value } ->
+      let scratch = { layout; exchanged = false; loaded = []; words = 0 } in
+      let from = from_slot scratch value in
+      let store word = Store { from = from word } in
+      let fields = payload_fields layout subject constructor field store in
+      Selected { nothing with scratch = loaded scratch; fields }
   | (Chosen | Exchanged | Element_copied), Enter_region { region = _; limit } -> entered limit
   | (Chosen | Exchanged | Element_copied), Leave_region _ -> left
 
@@ -1336,7 +1343,7 @@ let leaf_window (computation : Core_ir.computation) =
 let call_window (operation : Ssa_ir.operation) =
   match operation with
   | Compute computation -> leaf_window computation
-  | Load_field _ | Enter_region _ | Leave_region _ -> None
+  | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> None
 
 let tail_call_window (terminator : Ssa_ir.terminator) =
   match terminator with

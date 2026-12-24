@@ -622,14 +622,15 @@ let place_results cx label (instruction : Ssa_ir.instruction) selection ~scratch
   let written = written_width cx.layout (Selected selection) ~defined:instruction.defined in
   let preferred result =
     match (instruction.operation, shared_slot, selection.Select.parts) with
-    | Load_field _, _ :: _, _ ->
+    | (Load_field _ | Read_flat _), _ :: _, _ ->
         preferred_by_uses cx result @ lowest_windows cx result @ shared_slot
-    | (Compute _ | Enter_region _ | Leave_region _), _ :: _, []
+    | (Compute _ | Write_flat _ | Enter_region _ | Leave_region _), _ :: _, []
       when Var_set.mem result (Lazy.force cx.crossing) ->
         [ lowest (fits ~avoid ~shared ~width:(written result)) (written result) ]
-    | Load_field _, [], _ | (Compute _ | Enter_region _ | Leave_region _), _, [] ->
+    | (Load_field _ | Read_flat _), [], _
+    | (Compute _ | Write_flat _ | Enter_region _ | Leave_region _), _, [] ->
         preferred_by_uses cx result
-    | (Compute _ | Enter_region _ | Leave_region _), _, _ :: _ ->
+    | (Compute _ | Write_flat _ | Enter_region _ | Leave_region _), _, _ :: _ ->
         shared_slot @ preferred_by_uses cx result
   in
   match instruction.defined with
@@ -977,7 +978,7 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
       | Freeze _ | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Fault _
       | Match _ | Decide _ | Region_block _ )
-  | Load_field _ | Enter_region _ -> (
+  | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ -> (
       (* A run of operands is placed before the results where no part is
          placed at a result: an operand can keep its slot in the run, and
          a result is as well anywhere else. *)
@@ -1025,7 +1026,7 @@ let keep_words cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instructi
     ( cx.coalescing, instruction.operation, slots,
       Select.assigned cx.layout instruction.operation slots )
   with
-  | ( Coalesce, (Compute _ | Load_field _),
+  | ( Coalesce, (Compute _ | Load_field _ | Read_flat _ | Write_flat _),
       Compute { reservation = None; step_roots = None; moves; scratch; form = _ },
       Selected selection ) ->
       forget
@@ -1037,7 +1038,7 @@ let keep_words cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instructi
                  cx.kept <- Int_map.add (first + offset) word cx.kept)
       | Some _ | None -> forget (scratch_slots scratch));
       forget (result_words cx instruction selection)
-  | ( (Coalesce | Keep_moves), (Compute _ | Load_field _ | Enter_region _ | Leave_region _),
+  | ( (Coalesce | Keep_moves), (Compute _ | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _),
       (Compute _ | Call _), (Selected _ | By_convention) ) ->
       cx.kept <- Int_map.empty
 
@@ -1259,7 +1260,7 @@ let use_sites coalescing layout blocks order live_after =
         | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
         | Length _
         | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Fault _ | Match _ | Decide _ | Region_block _ )
-    | Load_field _ | Enter_region _ | Leave_region _ ->
+    | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
         add_run instruction
   in
   let add_terminator (terminator : Ssa_ir.terminator) =

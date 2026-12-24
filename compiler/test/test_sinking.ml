@@ -37,7 +37,7 @@ let step (instruction : Ssa_ir.instruction) =
   | Load_field { field; _ } -> Some ("load " ^ Int.to_string field)
   | Compute (Call _) -> Some "call"
   | Compute (Read_ref _) -> Some "read"
-  | Compute (Write_ref _) -> Some "write"
+  | Compute (Write_ref _) | Read_flat _ | Write_flat _ -> Some "write"
   | Compute (New_ref _) -> Some "allocate"
   | Enter_region _ -> Some "enter"
   | Leave_region _ -> Some "leave"
@@ -244,7 +244,7 @@ let computes name expected text =
         | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
         | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
         | Message_step _ | Match _ | Decide _ | Region_block _ )
-    | Load_field _ | Enter_region _ | Leave_region _ ->
+    | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
         None
   in
   Alcotest.test_case name `Quick (fun () ->
@@ -304,7 +304,7 @@ let refused change =
 let is_load (instruction : Ssa_ir.instruction) =
   match instruction.operation with
   | Load_field _ -> true
-  | Compute _ | Enter_region _ | Leave_region _ -> false
+  | Compute _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> false
 
 let loads_of (blocks : Ssa_ir.block list) =
   List.concat_map (fun (block : Ssa_ir.block) -> List.filter is_load block.instructions) blocks
@@ -331,7 +331,7 @@ let of_another_constructor () =
     | Load_field { subject; constructor; field } ->
         let constructor = { constructor with index = 0 } in
         { instruction with operation = Load_field { subject; constructor; field } }
-    | Compute _ | Enter_region _ | Leave_region _ -> instruction
+    | Compute _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> instruction
   in
   Alcotest.(check string)
     "a load as the constructor the case did not test" "built"
@@ -558,7 +558,7 @@ let objects_built name built text =
               | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
               | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
               | Message_step _ | Match _ | Decide _ | Region_block _ )
-          | Load_field _ | Enter_region _ | Leave_region _ ->
+          | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
               false
         in
         let func = function_named (Ssa_check.program (compiled_exn sinking text)) "f" in

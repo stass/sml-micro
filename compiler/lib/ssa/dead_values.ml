@@ -18,7 +18,7 @@ let given_parameters (blocks : Ssa_ir.block array) =
 
 let built_in_heap (instruction : Ssa_ir.instruction) =
   match instruction.operation with
-  | Load_field _ | Enter_region _ | Leave_region _ -> None
+  | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> None
   | Compute computation -> (
       match (computation, instruction.defined) with
       | Construct { constructor; payload; placement = Heap }, [ made ] ->
@@ -34,7 +34,9 @@ let built_in_heap (instruction : Ssa_ir.instruction) =
 
 let read_of_ref (instruction : Ssa_ir.instruction) =
   match instruction.operation with
-  | Load_field _ | Enter_region _ | Leave_region _ -> None
+  | Read_flat { subject; constructor = _; field = _ } ->
+      Option.map (fun value -> (value, Core_ir.Var subject)) (List.nth_opt instruction.defined 0)
+  | Load_field _ | Write_flat _ | Enter_region _ | Leave_region _ -> None
   | Compute computation -> (
       match (computation, instruction.defined) with
       | Read_ref { ref; leaf = _ }, [ value ] -> Some (value, ref)

@@ -21,8 +21,9 @@
    leave their function made values (Local_refs), the work that the
    ranges of integers make needless left out (Known_ranges), the values the
    program has already used again (Value_numbering), the objects built of
-   constants alone held in the image (Constant_objects) and the moving
-   of work to the paths that need it (Sinking), each of which takes
+   constants alone held in the image (Constant_objects), the refs that live only in
+   their object stored flat in it (Flat_refs) and the moving of work to the
+   paths that need it (Sinking), each of which takes
    the verdict before it and validates its own output; slot assignment
    (Slots), validated (Slots_check); emission (Emit); and the
    sections (Code_sections).  A self tail call is built as a jump to the
@@ -76,6 +77,7 @@ type options = {
   repeats : Value_numbering.switch;
   constructions : Constant_objects.switch;
   sinking : Sinking.switch;
+  flat_refs : Flat_refs.switch;
   loop_tests : Held_bounds.switch;
   loop_constants : Loop_constants.switch;
   coalescing : Slots.coalescing;
@@ -103,6 +105,7 @@ let chosen =
     repeats = Reuse_values;
     constructions = Hold_in_image;
     sinking = Sink;
+    flat_refs = Store_flat;
     loop_tests = Hold_bounds;
     loop_constants = Load_before_loops;
     coalescing = Coalesce;
@@ -307,7 +310,7 @@ let validated_ssa stage (verdict : (Ssa_check.t, Ssa_check.failure) result) =
 
 (* The SSA form of [decided], whose values [names] numbered, its closures
    held to [captures], those of the core program the locality verdict
-   read. *)
+   read, and the layout of its objects. *)
 let ssa options layout names captures decided =
   let built =
     validated_ssa ""
@@ -329,7 +332,13 @@ let ssa options layout names captures decided =
     validated_ssa "after constant objects: "
       (Constant_objects.program options.constructions layout numbered)
   in
-  validated_ssa "after sinking: " (Sinking.program options.sinking layout names held)
+  let flat, layout =
+    match Flat_refs.program options.flat_refs layout held with
+    | Ok flat -> flat
+    | Error failure -> (validated_ssa "after flat refs: " (Error failure), layout)
+  in
+  ( validated_ssa "after sinking: " (Sinking.program options.sinking layout names flat),
+    layout )
 
 let validated_slots layout checked slots =
   match Slots_check.check layout checked slots with
@@ -509,9 +518,10 @@ let as_written build =
   && build.first_tests = Inlining.Test_in_callee
 
 (* [build] with every ref an object: what a ref holds takes a slot for each word
-   while it is read later, where the object takes one, so wide refs can fill a
+   while it is read later, or while its holder is built, where the object takes one, so wide refs can fill a
    frame by themselves. *)
-let with_objects build = { build with refs = Local_refs.Keep_refs }
+let with_objects build =
+  { build with refs = Local_refs.Keep_refs; flat_refs = Flat_refs.Keep_objects }
 
 (* [build] with no work moved but the loads of matches, and each branch as
    written: work done later holds what it reads for longer, two operands
@@ -657,8 +667,9 @@ let built options
     in
     (* A closure's shape goes with its code, which the passes drop where
        nothing reaches it. *)
+    let built, layout = ssa build layout names captures decided in
     let shapes = shapes_of layout descriptors decided in
-    let assigned = assigned build names layout (ssa build layout names captures decided) in
+    let assigned = assigned build names layout built in
     let constants = placed_constants shapes descriptors assigned in
     let emitted = emitted build layout shapes constants assigned in
     let classes =

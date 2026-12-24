@@ -1606,6 +1606,13 @@ each test's comment names its seed).
   puts a load inside a region or past a call; tests `test_sinking`,
   differential `Sinking_programs`;
   `Ssa_pipeline.compiled` defaults to `Keep_places`, the driver to `Sink`),
+  `Flat_refs` (before `Sinking`; whole program; `Keep_objects` =
+  `Driver.options.flat_refs`): a ref only ever read + written through its
+  object -> its contents in the payload; gives a new `Layout.t` too
+  (`Layout.with_flat_ref`: same representation, payload + shape kind
+  `cell` change), so shapes and everything after it take THAT layout; makes
+  `Read_flat` / `Write_flat`, never `Load_field`, whose leaf no program
+  changes; trap: after `Sinking` a ref can pass a join and stays an object; tests `test_flat_refs`, differential `Ref_programs.held`),
   `Loops` (natural loops from `Dominators`: header + `holds` + `each_pass`, a loop inside another in both; test `test_loops`),
   `Held_bounds` (after `Branch_fusion`, before `Slots`: a loop that goes on while
   `x >= c` / `x > c` holds `c - 1` / `c` in a last header parameter (listing name `bound`), test

@@ -1,0 +1,11 @@
+item(id: :shared_refs_in_generated_programs, title: "No generated program puts one ref into several objects and compares the result with the evaluator", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    The pass that stores refs flat in their object took one ref for several objects in two ways that
+    its tests missed and its review found: a ref made outside a loop whose one construction runs
+    many times, and one ref in two fields. Fixed programs cover both now. The generator
+    (compiler/test/program_gen.ml) makes no such shape, and the property over it in
+    compiler/test/test_flat_refs.ml asks only that the checker accepts what the pass gives.
+    """).
+  idea(name: :generated_sharing, claim: "A generator of datatypes with ref fields, refs made in and outside loops and given to random fields, objects read and written by position, run compiled and by the evaluator, finds each of the seeds 'a ref made outside the loop allowed' and 'a second field does not count as a use' within 1,000 programs", verdict: :untested, evidence: "").
+}

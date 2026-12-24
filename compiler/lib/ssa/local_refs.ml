@@ -37,7 +37,7 @@ type access =
 
 let access (instruction : Ssa_ir.instruction) =
   match instruction.operation with
-  | Load_field _ | Enter_region _ | Leave_region _ -> Other
+  | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> Other
   | Compute computation -> (
       match (computation, instruction.defined) with
       | New_ref { contents; placement = Heap }, [ ref ] -> Makes { ref; contents }
@@ -68,7 +68,7 @@ let innermost_regions (func : Ssa_ir.func) (blocks : Ssa_ir.block array) order =
         | Enter_region { region; limit = _ }, _ -> (region :: open_, open_)
         | Leave_region _, _ :: outer -> (outer, open_)
         | Leave_region _, [] -> Internal_error.unlocated "a region is left where none is open"
-        | (Compute _ | Load_field _), _ -> (open_, open_)
+        | (Compute _ | Load_field _ | Read_flat _ | Write_flat _), _ -> (open_, open_)
       in
       let out, before = List.fold_left_map step entry.(label) block.instructions in
       regions.(label) <- List.map (fun open_ -> List.nth_opt open_ 0) before;

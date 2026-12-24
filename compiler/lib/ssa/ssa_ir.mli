@@ -52,8 +52,22 @@ type operation =
           [constructor], a constructor whose payload is in its object,
           built: the leaf a constructor case's edge would pass, read here
           instead.  It stands only where [constructor] is known to have
-          built [subject] (Ssa_check), so it cannot fault, and no program
-          can change what it reads.  Only Sinking makes one. *)
+          built [subject] (Ssa_check), so it cannot fault, and the leaf is
+          no flat ref, so no program can change what it reads.  Only
+          Sinking makes one. *)
+  | Read_flat of { subject : Core_name.var; constructor : Core_ir.constructor; field : int }
+      (** the contents of the flat ref ([flat_refs]) at payload leaf [field]
+          of the object [subject], which [constructor] is known to have built,
+          as for a load: what the last write there gave it.  It cannot fault.
+          Only Flat_refs makes one. *)
+  | Write_flat of {
+      subject : Core_name.var;
+      constructor : Core_ir.constructor;
+      field : int;
+      value : Core_ir.operand;
+    }
+      (** writes [value] to that flat ref.  It cannot fault.  Only Flat_refs
+          makes one. *)
   | Enter_region of Ssa_region.enter
   | Leave_region of Ssa_region.leave
 
@@ -167,9 +181,18 @@ type func = {
   blocks : block list;
 }
 
-(** [objects] are the core program's constant objects, as it orders them. *)
+(** The payload leaf [field] (from 0) of [constructor], declared a ref, whose
+    contents stand in its place in every object of the constructor: a flat
+    ref.  The leaf has the type of the contents wherever the program names it,
+    and only [Read_flat] and [Write_flat] name it: no edge passes it, since a
+    write can change it. *)
+type flat_ref = { constructor : Core_ir.constructor; field : int }
+
+(** [objects] are the core program's constant objects, as it orders them.
+    There are flat refs only after Flat_refs. *)
 type program = {
   datatypes : Core_ir.datatype_declaration list;
   functions : func list;
   objects : Core_ir.constant_object list;
+  flat_refs : flat_ref list;
 }

@@ -54,7 +54,7 @@ let takes_values (operation : Ssa_ir.operation) =
       | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Fn _
       | Call _ | Call_value _ | Call_with_environment _ | Fault _ | Match _ | Decide _
       | Region_block _ )
-  | Load_field _ | Enter_region _ | Leave_region _ ->
+  | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
       true
 
 let replace constant by (operand : Core_ir.operand) =

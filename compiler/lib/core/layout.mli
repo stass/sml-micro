@@ -67,8 +67,17 @@ type too_large = {
     declaration stops as an internal error. *)
 val program : Core_ir.datatype_declaration list -> (t, too_large) result
 
-(** The declarations [program] was given, in the order given. *)
+(** The declarations [program] was given, in the order given, with the flat
+    refs of [t] as their contents. *)
 val declarations : t -> Core_ir.datatype_declaration list
+
+(** [with_flat_ref t constructor field] is [t] with the contents of the ref at
+    payload leaf [field] of [constructor], which has an object, in the place
+    of the ref: the leaf has the type of the contents, and the shape of the
+    constructor is one a program can store into, so it states no tag.  Every
+    datatype keeps its representation.  None where the object would exceed
+    the limit of a shape with a reference bitmap. *)
+val with_flat_ref : t -> Core_ir.constructor -> int -> t option
 
 (** [representation t datatype]: an instance not among the program's
     declarations stops as an internal error. *)

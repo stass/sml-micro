@@ -45,7 +45,12 @@ let reads (func : Ssa_ir.func) =
                      operand)
                    computation
                   : Core_ir.computation)
-          | Load_field { subject; constructor = _; field = _ } -> read (Var subject)
+          | Load_field { subject; constructor = _; field = _ }
+          | Read_flat { subject; constructor = _; field = _ } ->
+              read (Var subject)
+          | Write_flat { subject; constructor = _; field = _; value } ->
+              read (Var subject);
+              read value
           | Leave_region { region = _ } ->
               List.iter (fun parameter -> read (Var parameter)) block.parameters
           | Enter_region { region = _; limit } ->
@@ -120,7 +125,7 @@ let plain_comparisons counts (func : Ssa_ir.func) =
                 match plain computation with
                 | Some computation -> Var_map.add var computation forms
                 | None -> forms)
-            | _, (Compute _ | Load_field _ | Enter_region _ | Leave_region _) -> forms)
+            | _, (Compute _ | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _) -> forms)
           forms block.instructions)
       Var_map.empty func.blocks
   in

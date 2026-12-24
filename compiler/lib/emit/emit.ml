@@ -368,7 +368,7 @@ let destination (operation : Ssa_ir.operation) :
       | Build { place = Appended_to _; _ }
       | Build_step (Copy _ | Put _ | Seal _)
       | Message_step _ | Match _ | Decide _ | Region_block _ )
-  | Load_field _ | Enter_region _ | Leave_region _ ->
+  | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
       None
 
 (* The opcodes that allocate in [destination]. *)
@@ -471,7 +471,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
               | Timer _ | Cancel _ | Expect | Reply _ | Own_address )
           | Match _
           | Decide _ | Region_block _ )
-      | Load_field _ | Enter_region _ | Leave_region _ ->
+      | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
           ());
       let past = lazy (new_past cx) in
       List.iter
@@ -533,7 +533,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
       | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ )
-  | Load_field _ | Enter_region _ | Leave_region _ ->
+  | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
       Internal_error.at (Place.span instruction.place) "emission met a call slot of no call"
 
 let write_instruction cx (instruction : Ssa_ir.instruction)

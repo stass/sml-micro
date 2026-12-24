@@ -120,6 +120,7 @@ type cx = {
   datatypes : Core_ir.datatype_declaration Datatype_map.t;
   functions : Ssa_ir.func Func_map.t;
   verdict : captures;
+  flat_refs : Ssa_ir.flat_ref list;
   mutable objects : Core_ir.constant_object Int_map.t;
   mutable defined : Var_set.t;
 }
@@ -129,7 +130,7 @@ type cx = {
    and with the regions open at its definition; the regions open at the
    point, innermost first, the function's region parameter at the bottom
    where it takes one; and the constructors that dominating
-   cases tested each value for, all of which built it: of two that differ,
+   constructions made each value with or cases tested it for, all of which built it: of two that differ,
    one case is never taken, and nothing it dominates runs. *)
 type scope = {
   values : (Core_name.var * Core_name.region list) Var_map.t;
@@ -173,12 +174,34 @@ let rec check_leaf cx span (leaf : Core_type.leaf) =
       List.iter (check_leaf cx span) results
   | Ref held | Array held | Vector held -> List.iter (check_leaf cx span) held
 
-let constructor_payload cx span ({ datatype; index } : Core_ir.constructor) =
+(* Whether the payload leaf [field] of [constructor] is a flat ref. *)
+let is_flat cx (constructor : Core_ir.constructor) field =
+  List.exists
+    (fun (flat : Ssa_ir.flat_ref) ->
+      flat.field = field
+      && flat.constructor.index = constructor.index
+      && Core_type.same_datatype flat.constructor.datatype constructor.datatype)
+    cx.flat_refs
+
+let constructor_payload cx span ({ datatype; index } as named : Core_ir.constructor) =
   let constructors = (declaration cx span datatype).constructors in
   let found = if index < 0 then None else List.nth_opt constructors index in
   match found with
-  | Some (constructor : Core_ir.constructor_declaration) ->
+  | Some (constructor : Core_ir.constructor_declaration) when cx.flat_refs = [] ->
       constructor.payload_types
+  | Some constructor ->
+      List.mapi
+        (fun field (leaf : Core_type.leaf) ->
+          match leaf with
+          | _ when not (is_flat cx named field) -> leaf
+          | Ref [ contents ] -> contents
+          | Ref ([] | _ :: _ :: _)
+          | Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Owner
+          | Writer | Function _ ->
+              fail Declared span
+                (Printf.sprintf "a flat ref of type %s in datatype %s" (Core_type.text leaf)
+                   (Core_type.datatype_text datatype)))
+        constructor.payload_types
   | None ->
       fail Declared span
         (Printf.sprintf "constructor %d of datatype %s is not declared" index
@@ -301,7 +324,7 @@ let tail_passes scope ~takes =
    the function entered, not its region parameter [base]. *)
 let region_step ~base regions (instruction : Ssa_ir.instruction) =
   match instruction.operation with
-  | Compute _ | Load_field _ -> regions
+  | Compute _ | Load_field _ | Read_flat _ | Write_flat _ -> regions
   | Enter_region { region; limit = _ } -> region :: regions
   | Leave_region { region } -> (
       let named = Core_name.region_text region in
@@ -579,6 +602,37 @@ let expect_built cx scope span subject (constructor : Core_ir.constructor) =
       (Printf.sprintf "a field load from %s where constructor %d is not known to have built it"
          (Core_name.var_text subject) constructor.index)
 
+(* [subject], whose payload is read or written, is an object that
+   [constructor] built. *)
+let check_holder cx scope span subject (constructor : Core_ir.constructor) =
+  check_operands ~count:Exact_leaves ~types:Operand_type cx scope span
+    ~what:"the object of a payload leaf"
+    [ Datatype constructor.datatype ]
+    [ Var subject ];
+  expect_built cx scope span subject constructor
+
+(* The type of what the flat ref at payload leaf [field] of [constructor]
+   holds. *)
+let flat_contents cx span constructor field =
+  if not (is_flat cx constructor field) then
+    fail Exact_edges span "a read or a write of a payload leaf that is no flat ref";
+  List.nth (constructor_payload cx span constructor) field
+
+(* The constructor that [operation] builds a value with, if it is a
+   construction. *)
+let constructed (operation : Ssa_ir.operation) =
+  match operation with
+  | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> None
+  | Compute computation -> (
+      match computation with
+      | Construct { constructor; _ } -> Some constructor
+      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+      | Call_with_environment _ | Fn _ | Call_value _ | New_ref _ | Read_ref _ | Write_ref _
+      | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+      | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
+      | Message_step _ | Match _ | Decide _ | Region_block _ ->
+          None)
+
 (* [check_instruction cx ~base ~parameters scope instruction]:
    [instruction] is checked where [scope] is seen, and the scope after it
    is returned; [base] is the function's region parameter and
@@ -596,12 +650,18 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
       gives []
   | Leave_region { region = _ } -> gives (List.map Core_name.var_type parameters)
   | Load_field { subject; constructor; field } ->
-      leaves cx scope span ~what:"a field load's subject"
-        [ Datatype constructor.datatype ]
-        [ Var subject ];
-      let payload_types = constructor_payload cx span constructor in
-      expect_built cx scope span subject constructor;
-      gives (read_fields span payload_types [ field ])
+      check_holder cx scope span subject constructor;
+      if is_flat cx constructor field then fail Exact_edges span "a field load of a flat ref";
+      gives (read_fields span (constructor_payload cx span constructor) [ field ])
+  | Read_flat { subject; constructor; field } ->
+      check_holder cx scope span subject constructor;
+      gives [ flat_contents cx span constructor field ]
+  | Write_flat { subject; constructor; field; value } ->
+      check_holder cx scope span subject constructor;
+      leaves cx scope span ~what:"what is written to a flat ref"
+        [ flat_contents cx span constructor field ]
+        [ value ];
+      gives []
   | Compute computation -> (
   match computation with
   | Operation { at; _ } ->
@@ -808,6 +868,8 @@ let check_case cx span blocks ~subject (case : Ssa_ir.case) =
       let payload_types = constructor_payload cx span constructor in
       expect_type Operand_type span ~what:"the case" ~expected:subject
         (Datatype constructor.datatype);
+      if List.exists (is_flat cx constructor) fields then
+        fail Exact_edges span "an edge passes a flat ref";
       check_edge span ~what:"a constructor case"
         (read_fields span payload_types fields)
         (target_block span blocks target)
@@ -923,7 +985,7 @@ let entered_once (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
                 entered"
                (Core_name.region_text region))
         else region :: entered
-    | Compute _ | Load_field _ | Leave_region _ -> entered
+    | Compute _ | Load_field _ | Read_flat _ | Write_flat _ | Leave_region _ -> entered
   in
   ignore
     (Array.fold_left
@@ -993,7 +1055,7 @@ type build_part =
 let build_part (operation : Ssa_ir.operation) =
   match operation with
   | Load_field _ -> Field_load
-  | Enter_region _ | Leave_region _ -> Elsewhere
+  | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> Elsewhere
   | Compute computation -> (
       match computation with
       | Build_step (Reserve { placement; length = _ }) -> Opens placement
@@ -1054,7 +1116,7 @@ let check_open_builds (blocks : Ssa_ir.block array) =
 let leaves_region (block : Ssa_ir.block) =
   match block.instructions with
   | { operation = Leave_region _; _ } :: _ -> true
-  | { operation = Compute _ | Load_field _ | Enter_region _; _ } :: _ | [] -> false
+  | { operation = Compute _ | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _; _ } :: _ | [] -> false
 
 (* [check_exits blocks] ([Exits]): a leave heads its block, which only
    exits enter, and an exit enters only such a block.  So what a leave
@@ -1073,7 +1135,7 @@ let check_exits (blocks : Ssa_ir.block array) =
                 (Printf.sprintf
                    "a leave of %s that is instruction %d of block %d, not its first"
                    (Core_name.region_text region) index label)
-          | Leave_region _ | Compute _ | Load_field _ | Enter_region _ -> ())
+          | Leave_region _ | Compute _ | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ -> ())
         block.instructions;
       let by_exit =
         match block.terminator with
@@ -1161,7 +1223,12 @@ let check_function cx (func : Ssa_ir.func) =
     in
     let scope =
       List.fold_left
-        (check_instruction cx ~base ~parameters:block.parameters)
+        (fun scope (instruction : Ssa_ir.instruction) ->
+          let scope = check_instruction cx ~base ~parameters:block.parameters scope instruction in
+          match (constructed instruction.operation, instruction.defined) with
+          | Some constructor, [ made ] ->
+              { scope with built = Var_map.add_to_list made constructor scope.built }
+          | Some _, ([] | _ :: _ :: _) | None, _ -> scope)
         scope block.instructions
     in
     check_terminator cx scope blocks func block;
@@ -1275,6 +1342,7 @@ let check_program verdict (program : Ssa_ir.program) =
       datatypes;
       functions;
       verdict;
+      flat_refs = program.flat_refs;
       objects = Int_map.empty;
       defined = Var_set.empty;
     }

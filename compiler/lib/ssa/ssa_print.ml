@@ -18,6 +18,13 @@ let operation names (operation : Ssa_ir.operation) =
   | Load_field { subject; constructor; field } ->
       Printf.sprintf "load field %d of %s as %s" field (Core_name.var_text subject)
         (Core_print.constructor names constructor)
+  | Read_flat { subject; constructor; field } ->
+      Printf.sprintf "read flat ref %d of %s as %s" field (Core_name.var_text subject)
+        (Core_print.constructor names constructor)
+  | Write_flat { subject; constructor; field; value } ->
+      Printf.sprintf "write %s to flat ref %d of %s as %s" (Core_print.operand names value) field
+        (Core_name.var_text subject)
+        (Core_print.constructor names constructor)
   | Enter_region { region; limit } ->
       Printf.sprintf "enter region %s limit %s"
         (Core_name.region_text region)

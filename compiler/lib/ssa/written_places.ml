@@ -79,6 +79,7 @@ let of_func functions callee =
 let written called (operation : Ssa_ir.operation) =
   match operation with
   | Load_field _ | Enter_region _ | Leave_region _ -> none
+  | Read_flat _ | Write_flat _ -> Everything
   | Compute computation -> (
       match computation with
       | Write_ref { ref; leaf; value = _ } -> Places (Place_set.singleton (place ref leaf))

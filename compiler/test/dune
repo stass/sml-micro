@@ -524,6 +524,24 @@
   qcheck-alcotest))
 
 (test
+ (name test_flat_refs)
+ (modules test_flat_refs)
+ (libraries
+  syntax
+  syntax_testing
+  typing
+  scalar
+  core
+  eval
+  lower
+  ssa
+  ssa_testing
+  program_testing
+  alcotest
+  qcheck-core
+  qcheck-alcotest))
+
+(test
  (name test_constant_objects)
  (modules test_constant_objects)
  (libraries

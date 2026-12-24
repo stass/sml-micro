@@ -66,6 +66,9 @@ type t
     [sinking] whether a load of a match and other work that cannot fault is
     done where a path first needs it ([Sink], see Sinking, or its off switch
     [Keep_places]; [Sink_loads] moves the loads alone),
+    [flat_refs] whether a ref that lives only in the object that holds it is
+    a field of that object ([Store_flat], see Flat_refs, or its off switch
+    [Keep_objects]),
     [coalescing] whether slot assignment puts a value where its one move
     would take it ([Coalesce], see Slots, or its off switch
     [Keep_moves]), and
@@ -107,6 +110,7 @@ type options = {
   repeats : Value_numbering.switch;
   constructions : Constant_objects.switch;
   sinking : Sinking.switch;
+  flat_refs : Flat_refs.switch;
   loop_tests : Held_bounds.switch;
   loop_constants : Loop_constants.switch;
   coalescing : Slots.coalescing;
@@ -122,7 +126,7 @@ type options = {
 (** The compiler's choice of each option: [Search_tree], [Tests_last],
     [Jump_past_jumps], [Merge_equal], [Fields_together], [Raise], [All],
     [Hold_values], [Fold], [Use_ranges], [Reuse_values], [Hold_in_image],
-    [Sink], [Hold_bounds], [Load_before_loops], [Coalesce], [Shared],
+    [Sink], [Store_flat], [Hold_bounds], [Load_before_loops], [Coalesce], [Shared],
     [Give_code] at [Mono.chosen_figures], [Compare_and_branch],
     [Add_constant], and [Copy_calls] and [Test_at_call] at [Inlining.chosen_figures]. *)
 val chosen : options

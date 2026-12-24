@@ -331,6 +331,102 @@ let programs =
        fun main () = f 6";
   ]
 
+(* Objects with refs in their payload: those whose refs live only there, and
+   those that a use of the ref as a value of its own keeps as objects. *)
+let held =
+  [
+    value "a field written between two reads of it"
+      "datatype cell = Cell of {count : int ref, name : int, id : int, more : int}\n\
+       fun twice (Cell {count, name, ...}) = let val old = !count in count := old + name; old * 100 + !count end\n\
+       fun main () = let val c = Cell {count = ref 3, name = 4, id = 5, more = 1} in twice c * 1000 + twice c end";
+    value "a field written through another name of its object"
+      "datatype cell = Cell of {count : int ref, name : int, id : int, more : int}\n\
+       fun f (Cell {count = a, ...}, Cell {count = b, ...}) = let val old = !a in b := old + 1; !a * 10 + old end\n\
+       fun main () = let val c = Cell {count = ref 3, name = 4, id = 5, more = 1} val d = Cell {count = ref 7, name = 1, id = 2, more = 1} in f (c, c) * 100 + f (c, d) end";
+    value "one ref in two objects"
+      "datatype node = End | Node of u32 * node ref * u32 ref\n\
+       fun bump (Node (_, _, n)) = n := !n + 0w1 | bump End = ()\n\
+       fun read (Node (k, _, n)) = k * 0w100 + !n | read End = 0w0\n\
+       fun main () = let val n = ref 0w5 val a = Node (0w1, ref End, n) val b = Node (0w2, ref a, n) in bump a; bump b; U32.toInt (read a * 0w1000 + read b) end";
+    value "one ref in the objects that a loop makes"
+      "datatype node = End | Node of {value : u32 ref, a : u32, b : u32, next : node}\n\
+       fun bump End = () | bump (Node {value, a, next, ...}) = (value := !value + a; bump next)\n\
+       fun read (Node {value, ...}) = !value | read End = 0w0\n\
+       fun build (count, 0w0, acc) = acc | build (count, n, acc) = build (count, n - 0w1, Node {value = count, a = n, b = 0w0, next = acc})\n\
+       fun main () = let val l = build (ref 0w0, 0w3, End) in bump l; U32.toInt (read l) end";
+    value "one ref in the objects of a loop, by way of a second name"
+      "datatype node = End | Node of {count : u32 ref, id : u32, next : node}\n\
+       fun build (total, 0w0, acc) = acc | build (total, n, acc) = build (total, n - 0w1, Node {count = total, id = n, next = acc})\n\
+       fun bump End = () | bump (Node {count, id, next}) = (count := !count + id; bump next)\n\
+       fun read End = 0w0 | read (Node {count, ...}) = !count\n\
+       fun main () = let val l = build (ref 0w0, 0w4, End) in bump l; U32.toInt (read l) end";
+    value "one ref in two fields of an object"
+      "datatype pair = End | Pair of {x : int ref, y : int ref, a : int, next : pair}\n\
+       fun set (End, k) = () | set (Pair {x, next, a, ...}, k) = if k = 0 then x := 5 else set (next, k - 1)\n\
+       fun get (End, k) = 0 | get (Pair {y, next, a, ...}, k) = if k = 0 then !y + a else get (next, k - 1)\n\
+       fun make (n, acc) = if n = 0 then acc else let val r = ref n in make (n - 1, Pair {x = r, y = r, a = n * 100, next = acc}) end\n\
+       fun main () = let val p = make (3, End) in set (p, 1); get (p, 1) end";
+    value "one ref in fields of two datatypes"
+      "datatype one = E1 | One of {x : int ref, a : int, b : int, next : one}\n\
+       datatype two = E2 | Two of {y : int ref, a : int, b : int, next : two}\n\
+       fun set (E1, k) = () | set (One {x, next, ...}, k) = if k = 0 then x := 5 else set (next, k - 1)\n\
+       fun get (E2, k) = 0 | get (Two {y, next, ...}, k) = if k = 0 then !y else get (next, k - 1)\n\
+       fun make (n, p, q) = if n = 0 then (set (p, 1); get (q, 1)) else let val r = ref n in make (n - 1, One {x = r, a = n, b = 0, next = p}, Two {y = r, a = n, b = 0, next = q}) end\n\
+       fun main () = make (3, E1, E2)";
+    value "a ref of an object passed on"
+      "datatype node = End | Node of u32 * node ref * u32 ref\n\
+       fun down (r : u32 ref, n) = if n = 0 then !r else (r := !r + 0w3; down (r, n - 1) + down (r, 0))\n\
+       fun main () = case Node (0w1, ref End, ref 0w5) of End => 0 | Node (k, _, r) => (r := 0w2; U32.toInt (down (r, 4) * 0w10 + !r + k))";
+    value "a ref of an object captured"
+      "datatype node = End | Node of u32 * node ref * u32 ref\n\
+       fun apply (f : unit -> u32, n) = if n = 0 then f () else (f (); apply (f, n - 1))\n\
+       fun main () = case Node (0w1, ref End, ref 0w5) of End => 0 | Node (_, _, r) => U32.toInt (apply (fn () => (r := !r + 0w1; !r), 3) * 0w10 + !r)";
+    value "a ref of an object kept in an array"
+      "datatype cell = Cell of {count : int ref, name : int, id : int, more : int}\n\
+       fun main () = let val Cell {count, name, ...} = Cell {count = ref 3, name = 4, id = 5, more = 1} val kept = Array.array (2, count)\n\
+       in Array.sub (kept, 1) := name + 5; !count end";
+    value "one of two refs of an object"
+      "datatype pair = Pair of {left : int ref, right : int ref, id : int, more : int}\n\
+       fun put (Pair {left, right, ...}, first) = let val r = if first then left else right in r := !r * 2; !left * 10 + !right end\n\
+       fun main () = let val p = Pair {left = ref 1, right = ref 3, id = 0, more = 1} in put (p, true) * 100 + put (p, false) end";
+    value "a ref written before and after its object is made"
+      "datatype cell = Cell of {count : int ref, name : int, id : int, more : int}\n\
+       fun total (this as Cell {count, name, id, ...}, n) = if n = 0 then !count + name + id else (count := !count + n; total (this, n - 1))\n\
+       fun f n = let val count = ref n val () = count := !count + 1 val c = Cell {count = count, name = 10, id = 20, more = 1} in count := !count * 2; total (c, 3) * 100 + !count end\n\
+       fun main () = f 4";
+    value "a ref written after its object is made"
+      "datatype cell = Cell of {count : int ref, name : int, id : int, more : int}\n\
+       fun read (Cell {count, name, id, ...}) = !count * 100 + name + id\n\
+       fun f n = let val count = ref n val c = Cell {count = count, name = 10, id = 20, more = 1} in if n > 3 then count := !count * 2 else (); read c + !count end\n\
+       fun main () = f 4 * 10000 + f 2";
+    value "a ref in an object that is made in a region block"
+      "datatype cell = Cell of {count : int ref, name : int, id : int, more : int}\n\
+       fun read (Cell {count, name, id, ...}) = (count := !count + 1; !count * 100 + name + id)\n\
+       fun f n = let val count = ref n val x = region r limit 64 in let val c = Cell {count = count, name = 10, id = 20, more = 1} in read c + !(ref n at r) end end in !count * 1000 + x end\n\
+       fun main () = f 4";
+    value "an object and its ref in a region"
+      "datatype cell = Cell of {count : int ref, name : int, id : int, more : int}\n\
+       fun f n = region r limit 128 in let val c = Cell {count = ref n at r, name = 10, id = 20, more = 1} at r in case c of Cell {count, name, id, ...} => (count := !count + name; !count * 100 + id) end end\n\
+       fun main () = f 4";
+    value "fields of several words"
+      "datatype wide = Wide of {big : u64 ref, pair : (u32 * u32) option ref, small : u8 ref, text : string ref}\n\
+       fun step (Wide {big, pair, small, text}) = (big := !big + 0wx100000001; pair := (case !pair of NONE => SOME (0w1, 0w2) | SOME (a, b) => SOME (b, a + b)); small := !small + 0w200; text := !text ^ \"x\")\n\
+       fun sum (Wide {big, pair, small, text}) = U64.toInt (U64.shiftRight (!big, 0w32)) * 1000 + U64.toInt (U64.andb (!big, 0wxff)) * 100 + (case !pair of NONE => 0 | SOME (a, b) => U32.toInt (a * 0w10 + b)) + U8.toInt (!small) + String.size (!text)\n\
+       fun main () = let val w = Wide {big = ref 0w7, pair = ref NONE, small = ref 0w100, text = ref \"ab\"} in step w; step w; step w; sum w end";
+    value "a ref in one of two constructors with an object"
+      "datatype tree = Node of {left : tree, count : u32 ref} | Leaf of u32 * u32 * u32 * u32\n\
+       fun f (Leaf (a, b, c, d)) = a + b * c + d | f (Node {left, count}) = (count := !count + 0w1; !count * 0w100 + f left)\n\
+       fun build (t, n) = if n = 0w0 then t else build (Node {left = t, count = ref n}, n - 0w1)\n\
+       fun main () = let val t = build (Leaf (0w1, 0w2, 0w3, 0w4), 0w3) in U32.toInt (f t + f t) end";
+    value "a queue changed at both ends while it is built"
+      "datatype node = End | Node of u32 * node ref * u32 ref\n\
+       fun last (this as Node (_, next, _)) = (case !next of End => this | more => last more) | last End = End\n\
+       fun push (End, n) = Node (n, ref End, ref (n * 0w2)) | push (front, n) = (case last front of End => () | Node (_, next, count) => (next := Node (n, ref End, ref 0w1); count := !count + n); front)\n\
+       fun build (front, n) = if n = 0w0 then front else build (push (front, n), n - 0w1)\n\
+       fun sum (End, s : u32) = s | sum (Node (n, next, count), s) = sum (!next, s * 0w3 + n + !count)\n\
+       fun main () = U32.toInt (sum (build (End, 0w9), 0w0) mod 0w100000)";
+  ]
+
 let fills_its_region =
   ( "a ref whose place in a region leaves an array no room",
     "fun f (n : int) =\n\

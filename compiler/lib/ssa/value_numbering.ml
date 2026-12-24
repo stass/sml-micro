@@ -166,7 +166,7 @@ let wanted (func : Ssa_ir.func) =
            (fun wanted (instruction : Ssa_ir.instruction) ->
              match instruction.operation with
              | Compute computation -> of_computation wanted computation
-             | Load_field _ | Enter_region _ | Leave_region _ -> wanted)
+             | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> wanted)
            wanted block.instructions)
         block.terminator)
     Var_map.empty func.blocks
@@ -258,6 +258,7 @@ let step cx facts (instruction : Ssa_ir.instruction) =
   match instruction.operation with
   | Load_field _ | Enter_region _ -> (facts, Some instruction)
   | Leave_region _ -> (nothing, Some instruction)
+  | Read_flat _ | Write_flat _ -> ({ facts with held = written () }, Some instruction)
   | Compute computation -> (
       match computation with
       | Operation { left; right; operation = _; at = _ }
