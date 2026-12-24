@@ -124,6 +124,7 @@ kind(name: :register,        fired: 0, ends: 0, delivered: 0, refused: 0).
 kind(name: :expect,          fired: 0, ends: 0, delivered: 0, refused: 0).
 kind(name: :expect_quota,    fired: 0, ends: 0, delivered: 0, refused: 0).
 kind(name: :reply_ok,        fired: 1, ends: 0, delivered: 0, refused: 0).
+kind(name: :reply_fault,     fired: 0, ends: 0, delivered: 0, refused: 1).
 kind(name: :reply_too_large, fired: 0, ends: 0, delivered: 0, refused: 1).
 kind(name: :reply_closed,    fired: 0, ends: 0, delivered: 0, refused: 1).
 kind(name: :cancel,          fired: 0, ends: 1, delivered: 0, refused: 0).
@@ -498,6 +499,32 @@ reply_refusal(id: s, slot: i, q:, z:, kind: :reply_too_large) if
 reply_refusal(id: s, slot: i, q:, z:, kind: :reply_closed) if
   issued(id: s, q:), reply_slot(id: i), size(n: z), not_waiting(id: s, slot: i, q:),
   not replaced(rule: :reply_refusal).
+
+# When each outcome of a reply holds, whatever else does, for a value and the
+# place of its first check that fails, as a send is given them. The replier is
+# in the owner's app, so the app's limit is the one. waits is 1 for a target
+# that is waiting.
+relation reply_holds(kind: kind, waits: 0..1, size: 1..3, check: 0..4).
+reply_holds(kind: :reply_fault, waits: y, size: z, check: c) if
+  flag(b: y), attempt(size: z, check: c), walked(sender: :inside, size: z, units: n), c <= n.
+reply_holds(kind: :reply_too_large, waits: y, size: z, check: c) if
+  flag(b: y), attempt(size: z, check: c), held_to(sender: :inside, limit: l), z > l.
+reply_holds(kind: :reply_closed, waits: 0, size: z, check: c) if attempt(size: z, check: c).
+reply_holds(kind: :reply_ok, waits: y, size: z, check: c) if flag(b: y), attempt(size: z, check: c).
+
+# The first of these that holds decides. A refusal of a sound value is then the
+# one that reply_refusal gives.
+relation reply_order(kind: kind, rank: 1..4) lone per kind, lone per rank.
+reply_order(kind: :reply_fault,     rank: 1).
+reply_order(kind: :reply_too_large, rank: 2).
+reply_order(kind: :reply_closed,    rank: 3).
+reply_order(kind: :reply_ok,        rank: 4).
+
+relation reply_outcome(waits: 0..1, size: 1..3, check: 0..4, kind: kind) lone per (waits, size, check).
+reply_outcome(waits: y, size: z, check: c, kind: v) if
+  flag(b: y), attempt(size: z, check: c),
+  r = min(k) { reply_holds(kind: u, waits: y, size: z, check: c), reply_order(kind: u, rank: k) },
+  reply_order(kind: v, rank: r).
 
 # "The step that finds the ring empty at or after the deadline closes the
 # named target and returns NONE, as one transition."

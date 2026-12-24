@@ -18,7 +18,8 @@
  * its step must leave: RING/SLOT/SLOT, the ring's records, head first, P or M
  * with a digit for the units of a message or the slot of a marker, and each
  * slot's state (0 free, 1 waiting, 2 pending), its firings, the units of its
- * message and the number of the arrival that made it pending.  A STEP is
+ * message, the number of the arrival that made it pending and whether it is a
+ * reply target.  A STEP is
  *
  *	S<units><n>		a message arrives, as arrival n
  *	R<slot><units>		the slot is registered; slot 1 repeats
@@ -28,6 +29,11 @@
  *	T<slot><n><count><units>  the item at the head is delivered: a message
  *				(slot 0) or a registration's; n is its arrival
  *	E			the process ends
+ *	B			the slot starts another, whose serials go on
+ *	X<slot><serial>		a reply target is opened in the slot
+ *	A<slot><serial><units><n>  the target takes a reply, as arrival n
+ *	N<slot><serial><units>	a reply is refused
+ *	O<serial>		a receive that names the target times out
  *
  * HEAD is the word of the ring where the head of the path's start is.  A count
  * of 3 is where the specification's saturates, so the third firing of a
@@ -56,6 +62,10 @@
 #define	LIMIT		(2 * UNIT_WORDS * 4 - SMLM_IMAGE_RECORD_FRAMING_BYTES)
 #define	SATURATED	3
 #define	STATE_BYTES	64
+#define	SERIALS		3
+
+/* The serial that the runtime has for one of a path: they pass 32 bits. */
+#define	SERIAL(q)	(UINT32_MAX - UINT64_C(1) + (q))
 
 typedef struct {
 	uint32_t		words[RING_WORDS];
@@ -64,6 +74,8 @@ typedef struct {
 	/* The token of each slot's last registration, and of the one before. */
 	uint32_t		token[SLOTS];
 	uint32_t		stale[SLOTS];
+	/* The token of the target of each serial. */
+	uint32_t		answered[SERIALS + 1];
 } process_t;
 
 static uint32_t
@@ -116,19 +128,19 @@ open_lowest(smlm_registrations_t *r, uint32_t units, uint64_t period)
 }
 
 /*
- * Registers slot at, which is free.  Where a lower one is free too it is taken
- * meanwhile, since a registration takes the lowest.
+ * Registers slot at, which is free, or opens a reply target in it where serial
+ * is not zero.  Where a lower one is free too it is taken meanwhile, since a
+ * registration takes the lowest.
  */
 static bool
-enroll(process_t *p, uint32_t at, uint32_t units)
+enroll(process_t *p, uint32_t at, uint32_t units, uint64_t serial)
 {
 	uint32_t below = SMLM_REGISTRATION_NONE, slot;
 
-	slot = open_lowest(&p->set, units, at == 0);
-	if (slot < at) {
-		below = slot;
-		slot = open_lowest(&p->set, units, at == 0);
-	}
+	if (at > 0 && !p->set.slots[0].open)
+		below = open_lowest(&p->set, 0, 0);
+	slot = serial != 0 ? smlm_registrations_expect(&p->set, serial) :
+	    open_lowest(&p->set, units, at == 0);
 	if (slot != at)
 		return (false);
 	p->stale[at] = p->token[at];
@@ -136,6 +148,27 @@ enroll(process_t *p, uint32_t at, uint32_t units)
 	return (p->stale[at] != p->token[at] && (below ==
 	    SMLM_REGISTRATION_NONE || smlm_registrations_cancel(&p->set,
 	    p->set.slots[below].token) == below));
+}
+
+static bool
+expect(process_t *p, uint32_t slot, uint32_t serial)
+{
+	if (!enroll(p, slot, 0, SERIAL(serial)))
+		return (false);
+	p->answered[serial] = p->token[slot];
+	return (true);
+}
+
+/* Whether the target of serial in slot takes a reply full of its units. */
+static bool
+answer(process_t *p, uint32_t slot, uint32_t serial, uint32_t units,
+    uint32_t arrival)
+{
+	uint8_t record[SMLM_IMAGE_GREATEST_MESSAGE_LIMIT];
+
+	memset(record, (int)units, bytes_of(units));
+	return (smlm_registrations_answer(&p->set, &p->mailbox, slot,
+	    SERIAL(serial), record, bytes_of(units), arrival));
 }
 
 static bool
@@ -211,6 +244,7 @@ deliver(process_t *p, const char *step)
 	    p->set.slots[head.slot].arrival != arrival ||
 	    firing.token != p->token[head.slot] ||
 	    count_of(firing.missed + 1) != digit(step, 3) ||
+	    firing.reply != p->set.slots[head.slot].target ||
 	    !is_filled(&firing.record, units, units))
 		return (false);
 	smlm_registrations_take(&p->set, &p->mailbox, head.slot);
@@ -228,7 +262,17 @@ finish(process_t *p)
 		    SMLM_REGISTRATION_NONE ||
 		    smlm_registrations_fire(&p->set, &p->mailbox, slot, 1, 0))
 			return (false);
-	return (smlm_registrations_offer(&p->set, 0) == NULL);
+	return (smlm_registrations_offer(&p->set, 0) == NULL &&
+	    smlm_registrations_expect(&p->set, 1) == SMLM_REGISTRATION_NONE);
+}
+
+/* The next incarnation: free slots, whose tokens begin again. */
+static bool
+restart(process_t *p)
+{
+	smlm_registrations_init(&p->set, p->set.slots, SLOTS, LIMIT);
+	memset(p->token, 0, sizeof(p->token));
+	return (true);
 }
 
 static bool
@@ -238,7 +282,7 @@ take_step(process_t *p, const char *step)
 	case 'S':
 		return (send(p, digit(step, 1), digit(step, 2)));
 	case 'R':
-		return (enroll(p, digit(step, 1) - 1, digit(step, 2)));
+		return (enroll(p, digit(step, 1) - 1, digit(step, 2), 0));
 	case 'F':
 		return (fire(p, digit(step, 1) - 1, digit(step, 2)));
 	case 'C':
@@ -249,6 +293,19 @@ take_step(process_t *p, const char *step)
 		return (deliver(p, step));
 	case 'E':
 		return (finish(p));
+	case 'B':
+		return (restart(p));
+	case 'X':
+		return (expect(p, digit(step, 1) - 1, digit(step, 2)));
+	case 'A':
+		return (answer(p, digit(step, 1) - 1, digit(step, 2),
+		    digit(step, 3), digit(step, 4)));
+	case 'N':
+		return (!answer(p, digit(step, 1) - 1, digit(step, 2),
+		    digit(step, 3), 0));
+	case 'O':
+		smlm_registrations_close(&p->set, p->answered[digit(step, 1)]);
+		return (true);
 	default:
 		return (false);
 	}
@@ -289,12 +346,13 @@ write_state(const process_t *p, char *to, const char *end)
 		const smlm_registration_t *s = &p->set.slots[slot];
 
 		if (p->set.count == 0 || !s->open)
-			to = add_text(to, end, "/0000");
+			to = add_text(to, end, "/00000");
 		else
-			to = add_text(to, end, "/%d%" PRIu32 "%d%d",
+			to = add_text(to, end, "/%d%" PRIu32 "%d%d%d",
 			    s->firings != 0 ? 2 : 1, count_of(s->firings),
 			    (s->bytes + SMLM_IMAGE_RECORD_FRAMING_BYTES) / 4 /
-			    UNIT_WORDS, s->firings != 0 ? (int)s->arrival : 0);
+			    UNIT_WORDS, s->firings != 0 ? (int)s->arrival : 0,
+			    s->target);
 	}
 }
 

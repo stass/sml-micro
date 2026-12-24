@@ -2,10 +2,10 @@
 
 # Holds the registration slots of a process (registrations.c) and the markers of
 # its ring to spec/mailbox: every state that the scenarios below reach by sends,
-# registrations, firings, cancellations, receives and the end of the process is
-# reached by the built registration_steps on a shortest path, and every such step
-# from it is taken there; and so is every row of the tables of tokens and of
-# counted firings.
+# registrations, firings, replies, cancellations, timeouts, receives, the end of
+# the process and the start of its next incarnation is reached by the built
+# registration_steps on a shortest path, and every such step from it is taken
+# there; and so is every row of the tables of tokens and of counted firings.
 #
 #   ruby -I tools/strata/lib runtime/test/registration_replay.rb STEPS
 
@@ -14,17 +14,21 @@ require "strata"
 
 class RegistrationReplay
   SPEC = File.expand_path("../../spec/mailbox", __dir__)
-  SCENARIOS = %w[a1_takeover_larger a4_dead_markers_ahead merged_counts].freeze
+  SCENARIOS = %w[a1_takeover_larger a4_dead_markers_ahead merged_counts kept_address reply_into_full_ring].freeze
   # The kinds of step that this build takes, as registration_steps reads them.
   KINDS = {
     send_ok: ->(s, _) { "S#{s.size}#{s.stamp}" }, register: ->(s, to) { "R#{s.src}#{to.dig(s.src, 2)}" },
     fire_append: ->(s, _) { "F#{s.src}#{s.stamp}" }, fire_reuse: ->(s, _) { "F#{s.src}#{s.stamp}" },
     merge: ->(s, _) { "F#{s.src}#{s.stamp}" }, cancel: ->(s, _) { "C#{s.src}" }, drop_dead: ->(_, _) { "D" },
-    receive: ->(s, _) { "T#{s.src}#{s.stamp}#{s.count}#{s.size}" }, cleanup: ->(_, _) { "E" }
+    receive: ->(s, _) { "T#{s.src}#{s.stamp}#{s.count}#{s.size}" }, cleanup: ->(_, _) { "E" },
+    restart: ->(_, _) { "B" }, expect: ->(s, _) { "X#{s.src}#{s.addr}" },
+    reply_ok: ->(s, _) { "A#{s.src}#{s.addr}#{s.size}#{s.stamp}" },
+    reply_closed: ->(s, _) { "N#{s.src}#{s.addr}#{s.size}" }, timeout: ->(s, _) { "O#{s.addr}" }
   }.freeze
   # Steps with nothing to do here: the room that a receive reserves is the
-  # heap's, and the detachment and the cleanup are one step.
-  SILENT = %i[reserve detach].freeze
+  # heap's, and the detachment and the cleanup are one step. The size of a reply
+  # and the end of the serials are decided before the slots are asked.
+  SILENT = %i[reserve reserve_by detach].freeze
   RING_WORDS = 10
   WORD_BITS = 32
   LIMITS = Strata::Limits.new(rows: 400_000, steps: 40_000_000)
@@ -51,7 +55,10 @@ class RegistrationReplay
     cases = ["bounds", scenario].map { File.join(SPEC, "cases", "#{_1}.dl") }
     database = @program.database(files: cases).check!(limits: LIMITS)
     states = database.rows(:st).to_h { [_1.id, view(_1)] }
-    steps = database.rows(:step).select { KINDS.key?(_1.kind) || SILENT.include?(_1.kind) }.group_by(&:from)
+    # Between the detachment and the cleanup the model still has the slots.
+    ending = database.rows(:st).select { _1.e == 1 }.to_set(&:id)
+    steps = database.rows(:step).select { KINDS.key?(_1.kind) || SILENT.include?(_1.kind) }
+                    .reject { _1.kind == :reply_closed && ending.include?(_1.from) }.group_by(&:from)
     start = database.rows(:start).first.id
     walk(start, steps, states).each_with_index.map { |path, i| "path #{i % RING_WORDS} #{path.join(' ')}" }
   end
@@ -83,9 +90,10 @@ class RegistrationReplay
   end
 
   # The ring without its arrival numbers, and each slot: its state, its count,
-  # the units of its message and its arrival.
+  # the units of its message, its arrival and whether it is a reply target.
   def view(row)
-    [row.ring.scan(/([PM]\d)./).join, [row.v1, row.c1, row.z1, row.a1], [row.v2, row.c2, row.z2, row.a2]]
+    [row.ring.scan(/([PM]\d)./).join, [row.v1, row.c1, row.z1, row.a1, 0],
+     [row.v2, row.c2, row.z2, row.a2, row.k2]]
   end
 
   def tables

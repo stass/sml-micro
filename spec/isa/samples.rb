@@ -28,7 +28,7 @@ module IsaSamples
 
   # The cases whose programs name message descriptors: the runtime judges them
   # with a schema section, so their vectors are a list of their own.
-  DESCRIPTOR_CASES = %w[messages deadlines timers].freeze
+  DESCRIPTOR_CASES = %w[messages deadlines timers replies].freeze
 
   # The cases whose programs have needs: the runtime judges them against the
   # kinds of the case, so their vectors are a list of their own too.
@@ -71,6 +71,15 @@ module IsaSamples
     timer_no_slot_names_one: [[:recode, 0, "68 FD 01 02 00", 1]],
     timer_descriptor_unknown: [[:recode, 0, "68 03 05 09 00"]],
     cancel_past_frame: [[:recode, 5, "69 06"]],
+  }.freeze
+
+  # The refused forms of a program of the case replies, as those above.
+  REPLY_SAMPLES = {
+    expect_past_frame: [[:recode, 0, "6B 03"]],
+    reply_address_past_frame: [[:recode, 0, "6C FE 00 02 00", 1]],
+    reply_message_past_frame: [[:recode, 2, "6C 02 05 03 00"]],
+    reply_no_slot_names_one: [[:recode, 0, "6C FD 01 02 00", 1]],
+    reply_descriptor_unknown: [[:recode, 2, "6C 02 05 09 00"]]
   }.freeze
 
   # The refused forms of a program of the case devices, as those above.
@@ -337,6 +346,7 @@ module IsaSamples
     **MESSAGE_SAMPLES.to_h { |name, edits| [name, ["messages", :messages, edits]] },
     **DEADLINE_SAMPLES.to_h { |name, edits| [name, ["deadlines", :deadlines, edits]] },
     **TIMER_SAMPLES.to_h { |name, edits| [name, ["timers", :timers, edits]] },
+    **REPLY_SAMPLES.to_h { |name, edits| [name, ["replies", :replies, edits]] },
     **DEVICE_SAMPLES.to_h { |name, edits| [name, ["devices", :devices, edits]] },
     closure_calls_call_past_frame: ["closure_calls", :closure_calls, [[:recode, 0, "23 02"]]],
     closure_calls_call_last: ["closure_calls", :closure_calls, [[:cut, 2]]],

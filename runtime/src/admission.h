@@ -503,6 +503,9 @@ struct smlm_message_figures {
 bool		smlm_code_message(const smlm_code_t *code, uint32_t descriptor,
     smlm_message_figures_t *out);
 
+/* The message limit that admission read, to which every walk is held. */
+uint32_t	smlm_code_message_limit(const smlm_code_t *code);
+
 /*
  * The kind of need number need of the image, and the fuel units of operation
  * number operation of it, for the two numbers that an instruction of code

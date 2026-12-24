@@ -1244,9 +1244,9 @@ calls(uint32_t op)
  * Whether op ends most random runs that reach it: it ends the process, or
  * it faults in most states a random program is in, LDW on a base of
  * random words, LEAVE with no region open, a write or a seal with no build
- * open, a reserve of a build of a random count and TAG, which reaches a
- * constructor object only if a random word names one.  Such an opcode is
- * drawn a quarter as often as the others, so that runs last.
+ * open, a reserve of a build of a random count, EXPECT with no mailbox and
+ * TAG, which reaches a constructor object only if a random word names one.
+ * Such an opcode is drawn a quarter as often as the others, so that runs last.
  */
 static bool
 mostly_ends(uint32_t op)
@@ -1260,7 +1260,8 @@ mostly_ends(uint32_t op)
 	    op == SMLM_ISA_OPCODE_BUILD || op == SMLM_ISA_OPCODE_BUILDR ||
 	    op == SMLM_ISA_OPCODE_PUT || op == SMLM_ISA_OPCODE_PUT64 ||
 	    op == SMLM_ISA_OPCODE_PUTV || op == SMLM_ISA_OPCODE_PUTZ ||
-	    op == SMLM_ISA_OPCODE_SEAL || op == SMLM_ISA_OPCODE_TAG);
+	    op == SMLM_ISA_OPCODE_SEAL || op == SMLM_ISA_OPCODE_TAG ||
+	    op == SMLM_ISA_OPCODE_EXPECT);
 }
 
 /*
@@ -1395,7 +1396,7 @@ longest_bytes(void)
  * straight-line program has no branch and no call, and ends with an
  * instruction that does not fall through and is no branch: HALT.  A loop
  * program has branches to any instruction, forward or back, and ends with any
- * instruction that does not fall through.  Its frame is 3 to 32 slots, or
+ * instruction that does not fall through.  Its frame is 4 to 32 slots, or
  * sometimes 256, so that an operand can name any slot of a byte.  Half the
  * window loads that fit are led by LI and LIH, which put the reference word
  * OWNER in the first base slot, and LI of a bit offset of 0 to 31, and name a
@@ -1410,7 +1411,8 @@ random_program(rng_t *r, bool loops, program_t *out)
 	const uint32_t longest = longest_bytes();
 	uint32_t base[3], budget, count, i, last_slot, used;
 
-	last_slot = draw(r, 8) == 0 ? MAX_FRAME - 1 : 2 + draw(r, 30);
+	/* The longest span of a field that is drawn is four slots. */
+	last_slot = draw(r, 8) == 0 ? MAX_FRAME - 1 : 3 + draw(r, 29);
 	budget = longest + draw(r, MAX_BYTES - longest + 1);
 	count = 0;
 	used = 0;

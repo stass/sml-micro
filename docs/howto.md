@@ -79,6 +79,15 @@ M0 in progress (repo + skeletons). Today:
   shared w/ `test_deadlines.c` = `timed_programs.h` (`host_t.step` moves the
   clock at each reading; `hosts_load` = several apps); both built by
   `smlm_deadline_test` + seeds in runtime/test/CMakeLists.txt.
+* Reply targets (EXPECT, REPLY) = `smlm_peers_expect` (serial from
+  `smlm_process_slot_t.serial`, which nothing sets back; address word = slot *
+  `smlm_peers_t.registrations` + registration slot), `smlm_peers_reply` (walk as a
+  timer's; target looked up in the last step alone), over
+  `smlm_registrations_expect`/`_answer`/`_close`; a waiting target's serial lies
+  where a pending one's arrival does. Self-reply is legal -> most cases of
+  `test_replies.c` are one process; built + seeded beside `test_own_timers.c`.
+  Traces: `registration_replay.rb` (steps X A N O B). The compiler has no
+  constructor for the origin `Reply` (`Types.origin_constructor`).
 * A receive w/ a deadline (RECVBY) = `smlm_peers_receive_by` (peers.c: the
   receive, then the deadline only where the ring is empty; arms + removes its
   timer entry); DUE = `smlm_peers_instant`; a duration -> ticks only by
@@ -2640,7 +2649,9 @@ each test's comment names its seed).
   `collection_point` inline, puts the fuel window on the stack in
   `switch_outside` on the M33 (`step_code_switch`), + so does an address of the
   hot state or a fifth argument; registers left: tracker
-  `step_code_one_payment_short`; every way writes elements by
+  `step_code_one_payment_short`; a step size off (`LDF takes 37, stated 35`)
+  after a new opcode may be any step's fault: replace each step's body by a
+  `fault` in a copy + compile interp.c alone w/ that archive's command to find it; every way writes elements by
   `put_run` + heads the object by `map_words`; an array row's price = a whole
   chunk w/o reading its shape (`creates_array`); element
   load/store under tail calls the same way (`near_load_element`/

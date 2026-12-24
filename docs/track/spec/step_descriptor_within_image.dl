@@ -17,15 +17,14 @@ item(id: :step_descriptor_within_image, title: "The rows of the messaging instru
     RECVR, in their contracts, before the row writes a word.
     The steps compare (runtime/src/peers.c, `inbox_of`), and a seed that does not is caught.
     TIMER states the same comparison, with its own process's mailbox.
-    Left: (1) the step of TIMER (M8.7e2) and the rows of `Reply.send` (M8.7h), of `spawn`
+    REPLY states and makes it with the mailbox of the process slot that its address names.
+    Left: (1) the rows of `spawn`
     (M8.8) and of a route (M8.3f), each with its comparison. An omitted comparison is a `bytes`
     argument decoded as `string`, its text unchecked.
     The load judges the mailbox of a class again only where it
     starts its processes, so M8.8 judges a spawned class's in the copy that it keeps.
     (2) spec/image part 9 names no descriptor for the argument of a spawned class: a third
-    `endpoint_list` member, with its rule and forbidden sample, before M8.8. (3) spec/mailbox has a fault among
-    the outcomes of `send` and none among those of `Reply.send`, whose fault precedes TooLarge
-    and Closed: before M8.7. (4) The numbers' fields in the quota section, with the rest
+    `endpoint_list` member, with its rule and forbidden sample, before M8.8. (3) The numbers' fields in the quota section, with the rest
     of its layout (quota_section_rules_in_image_spec), and with the list of routes the rule that
     each route has one number: spec/image checks that for the mailboxes, whose classes it counts.
   """).

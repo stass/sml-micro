@@ -172,6 +172,15 @@ admit_into(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 	switch (smlm_admit(SMLM_ISA_ROLE_APP, &sections, grant->scratch,
 	    load->scratch, grant->normal, &out->code, &refusal)) {
 	case SMLM_ADMITTED:
+#ifndef SMLM_LOADER_SEED_LIMIT_CHANGES
+		/*
+		 * The registration slots are sized by the limit that the load
+		 * keeps, and a walk is held to the one that admission read.
+		 */
+		if (smlm_code_message_limit(out->code) !=
+		    load->app.message_limit)
+			return (SMLM_ERR_IMAGE);
+#endif
 		return (start_processes(load, grant, out));
 	case SMLM_REFUSED:
 		return (SMLM_ERR_IMAGE);
@@ -256,6 +265,8 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 	    load->timers, &l))
 		return (SMLM_ERR_MEMORY);
 	peers = smlm_app_peers(&l, normal, load->slots);
+	if (load->registrations > 0)
+		peers->registrations = load->registrations;
 	services = (void *)(normal + l.services_at);
 	out->peers = peers;
 	out->ready = (void *)(normal + l.ready_at);

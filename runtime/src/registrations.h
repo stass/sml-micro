@@ -22,6 +22,10 @@
  * it over when it fires, and otherwise it goes when it reaches the head.  So a
  * slot has one marker at most, and the word set aside for it always holds it.
  *
+ * A reply target is a registration without a message, which waits for one: the
+ * first reply that names its serial brings the message and fires it, and no
+ * other does.  The serials are the caller's, who never gives one twice.
+ *
  * The free slots are played off in pairs, as in a tournament whose winner is
  * the lowest of them, so taking a slot and freeing one cost at most the
  * logarithm to base two, rounded up, of the slots of the class.  A firing, a
@@ -32,9 +36,10 @@
  * due.
  *
  * SMLM_REGISTRATIONS_SEED_TOKEN_KEPT, SMLM_REGISTRATIONS_SEED_FIRING_LOST,
- * SMLM_REGISTRATIONS_SEED_ONCE_STAYS, SMLM_REGISTRATIONS_SEED_DEAD_STAYS and
- * SMLM_REGISTRATIONS_SEED_CANCELED_LIVE plant a fault that the tests must
- * catch.
+ * SMLM_REGISTRATIONS_SEED_ONCE_STAYS, SMLM_REGISTRATIONS_SEED_DEAD_STAYS,
+ * SMLM_REGISTRATIONS_SEED_CANCELED_LIVE, SMLM_REGISTRATIONS_SEED_ANY_SERIAL,
+ * SMLM_REGISTRATIONS_SEED_ANY_KIND, SMLM_REGISTRATIONS_SEED_ANSWERED_WAITS and
+ * SMLM_REGISTRATIONS_SEED_CLOSES_ANY plant a fault that the tests must catch.
  */
 
 #ifndef SMLM_REGISTRATIONS_H
@@ -63,7 +68,10 @@ typedef struct smlm_registrations smlm_registrations_t;
  * pending while it is not zero, and arrival is then the time of the first.
  */
 struct smlm_registration {
-	uint64_t	arrival;
+	union {
+		uint64_t	arrival;
+		uint64_t	serial;		/* of a target that waits */
+	};
 	uint64_t	period;		/* 0 where it fires once */
 	uint32_t	token;
 	uint32_t	firings;
@@ -71,6 +79,7 @@ struct smlm_registration {
 	uint16_t	lowest;		/* the winner of its match */
 	bool		open;		/* it holds a registration */
 	bool		marked;		/* its marker is in the ring */
+	bool		target;		/* it is a reply target */
 };
 
 /*
@@ -115,6 +124,32 @@ uint32_t	smlm_registrations_open(smlm_registrations_t *r, uint32_t bytes,
     uint64_t period);
 
 /*
+ * Opens a reply target in the lowest free slot, which waits for the reply that
+ * names serial.  Returns its slot, whose token is then the target's, or
+ * SMLM_REGISTRATION_NONE, changing nothing, where every slot is taken.
+ */
+[[nodiscard]] uint32_t	smlm_registrations_expect(smlm_registrations_t *r,
+    uint64_t serial);
+
+/*
+ * Answers the reply target of serial that waits in slot, any word, with the
+ * bytes bytes at record, at most what a slot holds: they are its message, and it
+ * fires as smlm_registrations_fire() does, once.  Returns false, changing
+ * nothing, where no such target waits there.
+ */
+[[nodiscard]] bool	smlm_registrations_answer(smlm_registrations_t *r,
+    smlm_mailbox_t *m, uint32_t slot, uint64_t serial, const uint8_t *record,
+    uint32_t bytes, uint64_t arrival);
+
+/*
+ * Ends the reply target that token names, whose slot can be taken again at once.
+ * Changes nothing for any other word, the token of another registration among
+ * them.
+ */
+void		smlm_registrations_close(smlm_registrations_t *r,
+    uint32_t token);
+
+/*
  * Adds firings, at least one, to the registration in slot, any word, and puts
  * its marker in the ring m where none stands for the slot.  Returns true, or
  * false, changing nothing, where no registration is in the slot.  arrival is
@@ -133,13 +168,15 @@ uint32_t	smlm_registrations_cancel(smlm_registrations_t *r,
 
 /*
  * What a pending registration delivers: its message, whose bytes are the
- * slot's own, good until the slot is taken again, its token, and how many
- * firings the delivery stands for beyond the first, at most the greatest int.
+ * slot's own, good until the slot is taken again, its token, how many firings
+ * the delivery stands for beyond the first, at most the greatest int, and
+ * whether it is the answer to a reply target.
  */
 struct smlm_firing {
 	smlm_record_t	record;
 	uint32_t	token;
 	uint32_t	missed;
+	bool		reply;
 };
 
 /*

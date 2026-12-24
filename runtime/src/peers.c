@@ -5,7 +5,8 @@
  */
 
 /*
- * Messages between the processes of an app, and the timers of each: peers.h.
+ * Messages between the processes of an app, and the timers and reply targets of
+ * each: peers.h.
  */
 
 #include <stdbool.h>
@@ -37,6 +38,11 @@ static smlm_inbox_t	*inbox_of(const smlm_process_slot_t *s,
 static smlm_enrollment_t	enroll(const smlm_peers_t *peers,
     const smlm_process_slot_t *s, const uint8_t *record, uint32_t bytes,
     uint32_t *at);
+static uint32_t	owner_of(const smlm_peers_t *peers, uint32_t word,
+    uint32_t *registration);
+static bool	answer(const smlm_peers_t *peers, const uint32_t *at,
+    const uint8_t *record, uint32_t bytes);
+static void	write_origin(const smlm_firing_t *firing, uint32_t *to);
 static uint32_t	first_timer(const smlm_process_slot_t *s);
 static uint64_t	fire_timer(const smlm_peers_t *peers, smlm_inbox_t *inbox,
     uint32_t registration, uint64_t due);
@@ -343,14 +349,7 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 		firing.missed = 0;
 #endif
 	if (fired) {
-		to[figures.slots] = SMLM_ISA_ORIGIN_KIND_TIMER;
-#ifndef SMLM_PEERS_SEED_ORIGIN_PARTS_EXCHANGED
-		to[figures.slots + 1] = firing.missed;
-		to[figures.slots + 2] = firing.token;
-#else
-		to[figures.slots + 1] = firing.token;
-		to[figures.slots + 2] = firing.missed;
-#endif
+		write_origin(&firing, &to[figures.slots]);
 		smlm_registrations_take(&inbox->registrations, &inbox->mailbox,
 		    head.slot);
 		return (SMLM_RECEIPT_TAKEN);
@@ -367,6 +366,26 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 	return (SMLM_RECEIPT_TAKEN);
 }
 
+/* Writes the origin of what a registration delivers to the three words at to. */
+static void
+write_origin(const smlm_firing_t *firing, uint32_t *to)
+{
+	if (firing->reply) {
+		to[0] = SMLM_ISA_ORIGIN_KIND_REPLY;
+		to[1] = firing->token;
+		to[2] = 0;
+		return;
+	}
+	to[0] = SMLM_ISA_ORIGIN_KIND_TIMER;
+#ifndef SMLM_PEERS_SEED_ORIGIN_PARTS_EXCHANGED
+	to[1] = firing->missed;
+	to[2] = firing->token;
+#else
+	to[1] = firing->token;
+	to[2] = firing->missed;
+#endif
+}
+
 smlm_receipt_t
 smlm_peers_receive_by(const smlm_peers_t *peers, uint32_t slot,
     smlm_objects_t *objects, uint32_t pc, uint32_t descriptor, uint32_t *at)
@@ -374,6 +393,7 @@ smlm_peers_receive_by(const smlm_peers_t *peers, uint32_t slot,
 	smlm_message_figures_t figures;
 	smlm_receipt_t receipt;
 	uint64_t deadline;
+	uint32_t token;
 
 	receipt = smlm_peers_receive(peers, slot, objects, pc,
 	    SMLM_RECEIVE_HEAP, descriptor, &at[1]);
@@ -400,6 +420,7 @@ smlm_peers_receive_by(const smlm_peers_t *peers, uint32_t slot,
 		smlm_peers_arm_deadline(peers, slot, deadline);
 		return (receipt);
 	}
+	token = at[2];
 	/* Not reached: the receive found the descriptor. */
 	if (!smlm_code_message(smlm_objects_code(objects), descriptor,
 	    &figures))
@@ -411,6 +432,13 @@ smlm_peers_receive_by(const smlm_peers_t *peers, uint32_t slot,
 	at[0] = (uint32_t)deadline;
 #endif
 	smlm_peers_remove_deadline(peers, slot);
+#ifndef SMLM_PEERS_SEED_TIMEOUT_LEAVES_TARGET
+	/* Seeded fault: without this, a reply after the timeout is accepted. */
+	smlm_registrations_close(&peers->slots[slot].inbox->registrations,
+	    token);
+#else
+	(void)token;
+#endif
 	return (SMLM_RECEIPT_TIMED_OUT);
 }
 
@@ -497,6 +525,119 @@ smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot, uint32_t token)
 	smlm_peers_set_timer(peers, first_timer(s) + registration,
 	    SMLM_DUE_NEVER);
 #endif
+}
+
+bool
+smlm_peers_expect(const smlm_peers_t *peers, uint32_t slot, uint32_t *to)
+{
+	smlm_process_slot_t *s = peers == NULL ? NULL : &peers->slots[slot];
+	smlm_registrations_t *r;
+	uint32_t registration;
+
+	if (s == NULL || s->inbox == NULL)
+		return (false);
+#ifndef SMLM_PEERS_SEED_SERIAL_WRAPS
+	/* Seeded fault: without this, a kept address names a later target. */
+	if (s->serial == SMLM_LAST_SERIAL)
+		return (false);
+#endif
+	r = &s->inbox->registrations;
+	registration = smlm_registrations_expect(r, s->serial + 1);
+	if (registration == SMLM_REGISTRATION_NONE)
+		return (false);
+	s->serial++;
+	/* Admission holds the numbers of all pairs to a word. */
+	to[0] = slot * peers->registrations + registration;
+	to[1] = (uint32_t)s->serial;
+	to[2] = (uint32_t)(s->serial >> 32);
+	to[3] = smlm_registrations_token(r, registration);
+	return (true);
+}
+
+smlm_sending_t
+smlm_peers_reply(const smlm_peers_t *peers, smlm_objects_t *objects,
+    uint32_t pc, uint32_t descriptor, const uint32_t *message, uint32_t *at)
+{
+	const smlm_owner_t owner = { .kind = SMLM_PENDING_MESSAGE, .pc = pc };
+	const smlm_message_place_t *place;
+	smlm_sending_t how = SMLM_SENDING_BAD_MESSAGE;
+	smlm_message_walk_t walk;
+	uint8_t *record;
+	uint32_t bytes, slot, registration;
+
+	if (peers == NULL)
+		return (how);
+	slot = owner_of(peers, at[0], &registration);
+	/* Of a walk that is under way both have passed, and neither changes. */
+	if (slot >= peers->slot_count ||
+	    inbox_of(&peers->slots[slot], descriptor) == NULL)
+		return (how);
+#ifdef SMLM_PEERS_SEED_CLOSED_FIRST
+	/* Seeded fault: the target decides before the walk. */
+	if (peers->slots[slot].process == NULL) {
+		*at = SMLM_ISA_SEND_OUTCOME_CLOSED;
+		return (SMLM_SENDING_DONE);
+	}
+#endif
+	record = smlm_objects_packing_room(objects, owner, &place);
+	/* Not reached: no reply begins while an operation is pending. */
+	if (record == NULL)
+		__builtin_trap();
+	switch (pack_step(objects, descriptor, message, record, place, &walk,
+	    &bytes)) {
+	case SMLM_PACKED:
+		*at = answer(peers, at, record, bytes) ?
+		    SMLM_ISA_SEND_OUTCOME_SENT : SMLM_ISA_SEND_OUTCOME_CLOSED;
+		how = SMLM_SENDING_DONE;
+		break;
+	case SMLM_PACKING_GOES_ON:
+		smlm_message_walk_keep(objects, owner, &walk.place);
+		return (SMLM_SENDING_GOES_ON);
+	case SMLM_PACKING_BAD_MESSAGE:
+		break;
+	case SMLM_PACKING_TOO_LARGE:
+		*at = SMLM_ISA_SEND_OUTCOME_TOO_LARGE;
+		how = SMLM_SENDING_DONE;
+		break;
+	}
+	return (send_ends(objects, place, how));
+}
+
+/*
+ * The process slot that the word of an address names, any word, with the number
+ * of its registration slot in *registration.
+ */
+static uint32_t
+owner_of(const smlm_peers_t *peers, uint32_t word, uint32_t *registration)
+{
+	const uint32_t slot = word / peers->registrations;
+
+	*registration = word - slot * peers->registrations;
+	return (slot);
+}
+
+/*
+ * Answers the target whose address is at at, of a process slot of the app, with
+ * the finished record and wakes its owner; or finds that it does not wait.
+ */
+static bool
+answer(const smlm_peers_t *peers, const uint32_t *at, const uint8_t *record,
+    uint32_t bytes)
+{
+	uint32_t registration;
+	const uint32_t slot = owner_of(peers, at[0], &registration);
+	const smlm_process_slot_t *s = &peers->slots[slot];
+
+	/* The end of a process leaves no registration that could answer. */
+	if (!smlm_registrations_answer(&s->inbox->registrations,
+	    &s->inbox->mailbox, registration, at[1] | (uint64_t)at[2] << 32,
+	    record, bytes, *peers->clock))
+		return (false);
+#ifndef SMLM_PEERS_SEED_REPLY_WAKES_NOBODY
+	/* Seeded fault: without this, a client sleeps through its answer. */
+	(void)smlm_sched_wake(peers->sched, peers->app, slot);
+#endif
+	return (true);
 }
 
 void

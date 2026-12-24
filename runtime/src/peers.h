@@ -28,8 +28,10 @@
  * SMLM_PEERS_SEED_ARMED_WHEN_PAST, SMLM_PEERS_SEED_OUTCOME_UNWRITTEN,
  * SMLM_PEERS_SEED_REGISTRATIONS_STAY, SMLM_PEERS_SEED_CANCELED_STAYS_ARMED,
  * SMLM_PEERS_SEED_FIRING_WAKES_NOBODY, SMLM_PEERS_SEED_ENDED_REPEATS,
- * SMLM_PEERS_SEED_DEAD_WAITS and SMLM_PEERS_SEED_ANY_DEVICE plant a fault that
- * the tests must catch.
+ * SMLM_PEERS_SEED_DEAD_WAITS, SMLM_PEERS_SEED_ANY_DEVICE,
+ * SMLM_PEERS_SEED_TIMEOUT_LEAVES_TARGET, SMLM_PEERS_SEED_REPLY_WAKES_NOBODY,
+ * SMLM_PEERS_SEED_SERIAL_WRAPS and SMLM_PEERS_SEED_CLOSED_FIRST plant a fault
+ * that the tests must catch.
  */
 
 #ifndef SMLM_PEERS_H
@@ -65,7 +67,10 @@ struct smlm_inbox {
  * has steps to run, NULL once it has ended, by the call end; its stack, whose
  * words stay as the end left them; its mailbox, in its block, or NULL; and the
  * generation, which counts the ends of the slot's processes, so that no
- * address of an ended one names what the slot holds later.  timers_end is one
+ * address of an ended one names what the slot holds later.  serial is the last
+ * that a reply target of the slot was given, by whichever of its processes, and
+ * nothing sets it back: so no two targets of a slot share one, and once the
+ * serials are spent the slot opens no further target.  timers_end is one
  * past the number of its last timer entry in the app, which with a mailbox is
  * the deadline of its receive; those of its registrations come before it.
  * holding is the devices of whichever process the slot has, or NULL.
@@ -77,26 +82,33 @@ struct smlm_process_slot {
 	const uint32_t	*stack;
 	smlm_inbox_t	*inbox;
 	const smlm_holding_t	*holding;
+	uint64_t	 serial;
 	uint32_t	 generation;
 	uint32_t	 timers_end;
 	smlm_call_t	 end;
 };
+
+/* The serials of a slot are those from 1 to this. */
+#define	SMLM_LAST_SERIAL	UINT64_MAX
 
 static_assert(SMLM_IMAGE_FIRST_GENERATION == 0,
     "a cleared slot has the generation of its first process");
 
 /*
  * The slots of an app, those without a process included, and the slot of each
- * of its services; and what the engine sets once the app is loaded: the app's
+ * of its services; registrations, the most registration slots of a class of the
+ * app, at least one; and what the engine sets once the app is loaded: the app's
  * number, the scheduler that wakes a receiver, the engine's clock, its ticks a
  * second, and its due times, whose source is the scheduler's source
  * timer_source.
  */
 struct smlm_peers {
+	alignas(smlm_process_slot_t)
 	smlm_process_slot_t	*slots;
 	const uint32_t		*services;
 	uint32_t		 slot_count;
 	uint32_t		 service_count;
+	uint32_t		 registrations;
 	uint32_t		 app;
 	smlm_sched_t		*sched;
 	const uint64_t		*clock;
@@ -281,12 +293,13 @@ typedef enum smlm_receipt {
 
 /*
  * smlm_peers_receive() into the heap with a deadline, the instant in the two
- * words at at; the word after them, a token, names no target that waits.  It
- * writes 1 to *at and the message with its origin after it (TAKEN).  Only an
- * empty ring makes it look at the deadline: at or after it, it writes zero to
- * all of those words (TIMED_OUT); before it, it writes nothing and arms the
- * deadline (WAITING).  The step that finds a record, though the message takes
- * more of them, or times out takes the deadline out.
+ * words at at, and after them any word, which may be the token of a reply
+ * target.  It writes 1 to *at and the message with its origin after it (TAKEN).
+ * Only an empty ring makes it look at the deadline: at or after it, it closes
+ * the target and writes zero to all of those words (TIMED_OUT); before it, it
+ * writes nothing and arms the deadline (WAITING).  The step that finds a
+ * record, though the message takes more of them, or times out takes the deadline
+ * out.
  */
 [[nodiscard]] smlm_receipt_t	smlm_peers_receive_by(const smlm_peers_t *peers,
     uint32_t slot, smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
@@ -325,6 +338,30 @@ typedef enum smlm_enrollment {
  */
 void	smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot,
     uint32_t token);
+
+/*
+ * Opens a reply target of the process in slot slot: writes its address to the
+ * three words at to and its token to the word after them.  False, writing
+ * nothing, where no registration slot is free, a process without a mailbox and
+ * one that is alone among those, or the slot's serials are spent.
+ */
+[[nodiscard]] bool	smlm_peers_expect(const smlm_peers_t *peers,
+    uint32_t slot, uint32_t *to);
+
+/*
+ * A step of the reply by the instruction at pc of the process whose object
+ * memory is objects, with the message in the slots at message, to the target
+ * whose address is in the three words at at, any words.  It walks the message as
+ * smlm_peers_send() does, and answers as that does, by the first of these: the
+ * address names no process slot whose mailbox is of the descriptor, or the value
+ * fails a check of the walk, a bad message; the encoding passes the message
+ * limit (too large); the reply goes on; the target does not wait (closed); sent,
+ * which wakes the owner.  Done, the smlm_isa_send_outcome_t is in *at.  Until a
+ * step has answered sent, nothing of the owner has changed.
+ */
+[[nodiscard]] smlm_sending_t	smlm_peers_reply(const smlm_peers_t *peers,
+    smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *at);
 
 /*
  * Serves timer entry number of the app, which is due and belongs to the process

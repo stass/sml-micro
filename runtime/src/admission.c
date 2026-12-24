@@ -380,6 +380,12 @@ smlm_code_messages(const smlm_code_t *code)
 	    .limit = code->message_limit });
 }
 
+uint32_t
+smlm_code_message_limit(const smlm_code_t *code)
+{
+	return (code->message_limit);
+}
+
 bool
 smlm_code_message(const smlm_code_t *code, uint32_t descriptor,
     smlm_message_figures_t *out)

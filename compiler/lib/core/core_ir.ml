@@ -345,6 +345,7 @@ let origin_payloads : Core_type.leaf list list =
   let payload : Isa.origin_kind -> Core_type.leaf list = function
     | Origin_kind_peer -> [ Integer U16 ]
     | Origin_kind_timer -> [ Integer I32; Integer U32 ]
+    | Origin_kind_reply -> [ Integer U32 ]
   in
   List.map payload Types.origin_kinds
 

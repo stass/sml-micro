@@ -1317,6 +1317,7 @@ target_link_libraries(test_own_timers PRIVATE smlm_timer_vectors
     smlm_container_samples)
 target_link_libraries(test_devices PRIVATE smlm_vectors smlm_timer_vectors
     smlm_container_samples)
+target_link_libraries(test_replies PRIVATE smlm_container_samples)
 target_link_libraries(test_turn PRIVATE smlm_container_samples)
 target_compile_definitions(test_container PRIVATE
     "SMLM_FUZZ_CONTAINER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/container\""
@@ -1885,6 +1886,7 @@ foreach(seed_case IN ITEMS "|"
     "SMLM_LOADER_SEED_UNBOUNDED_FAST|test_grown_fast_class"
     "SMLM_LOADER_SEED_UNBOUNDED_SLOTS|test_split_class"
     "SMLM_LOADER_SEED_UNBOUNDED_REGISTRATIONS|test_grown_registrations"
+    "SMLM_LOADER_SEED_LIMIT_CHANGES|test_grown_limit"
     "SMLM_LOADER_SEED_UNBOUNDED_TIMERS|test_grown_timers"
     "SMLM_LOADER_SEED_BINDING_SERVES_TWO|test_changed_needs"
     "SMLM_LOADER_SEED_UNBOUNDED_NEEDS|test_changed_needs"
@@ -2050,6 +2052,12 @@ endforeach()
 # where the last one was served; a firing that wakes nobody; the entry of an
 # ended process that comes due again; and a receive that waits at a canceled
 # marker, or that leaves it in the ring.
+#
+# So do reply targets (test_replies.c), with these: a serial that comes round,
+# or that a restart begins again; a target that a timeout leaves open, and a
+# timer that it ends; an answer whose owner sleeps on; an owner's end that
+# decides before the walk; and an address that answers a later target, a timer in
+# its target's place, or a target again.
 set(deadline_variants "switch|smlmicro_messages_switch|SMLM_DISPATCH_IS_SWITCH"
     "goto|smlmicro_messages_goto|SMLM_DISPATCH_IS_GOTO"
     "tail|smlmicro_messages_tail|SMLM_DISPATCH_IS_TAIL"
@@ -2070,6 +2078,16 @@ set(own_timer_seeds
     "PEERS_SEED_DEAD_WAITS|test_canceled_marker|test_random"
     "REGISTRATIONS_SEED_CANCELED_LIVE|test_canceled_marker|test_random"
     "REGISTRATIONS_SEED_DEAD_STAYS|test_random")
+set(reply_seeds
+    "PEERS_SEED_SERIAL_WRAPS|test_quota"
+    "PROCESS_BLOCK_SEED_SERIAL_AFRESH|test_restart"
+    "PEERS_SEED_TIMEOUT_LEAVES_TARGET|test_late|test_request"
+    "PEERS_SEED_REPLY_WAKES_NOBODY|test_wakes"
+    "PEERS_SEED_CLOSED_FIRST|test_owner_ended"
+    "REGISTRATIONS_SEED_CLOSES_ANY|test_timeout_names"
+    "REGISTRATIONS_SEED_ANY_SERIAL|test_late|test_forged"
+    "REGISTRATIONS_SEED_ANY_KIND|test_late"
+    "REGISTRATIONS_SEED_ANSWERED_WAITS|test_once")
 function(smlm_deadline_test name source archive definition)
 	add_executable(${name} ${source}.c)
 	target_compile_definitions(${name} PRIVATE ${definition})
@@ -2092,7 +2110,7 @@ endfunction()
 foreach(row IN LISTS deadline_variants)
 	string(REPLACE "|" ";" row "${row}")
 	list(POP_FRONT row suffix archive definition)
-	foreach(source IN ITEMS test_deadlines test_own_timers)
+	foreach(source IN ITEMS test_deadlines test_own_timers test_replies)
 		smlm_deadline_test(${source}_${suffix} ${source} ${archive}
 		    ${definition})
 		smlm_deadline_case(${source}_${suffix} ${source}
@@ -2116,6 +2134,7 @@ function(smlm_deadline_seeds source)
 endfunction()
 smlm_deadline_seeds(test_deadlines ${deadline_seeds})
 smlm_deadline_seeds(test_own_timers ${own_timer_seeds})
+smlm_deadline_seeds(test_replies ${reply_seeds})
 
 # Calls on devices (test_devices.c): over the archives of test_messages, one for
 # each dispatch strategy; and the seeded faults, each a runtime archive compiled

@@ -40,14 +40,25 @@ smlm_admission_outcome_t meddling_admit(smlm_isa_role_t role,
 static uint8_t loaded[SMLM_SAMPLE_MAX];
 static uint8_t changed[SMLM_SAMPLE_MAX];
 
+/* Whether the next admission reads the greatest message limit in the image. */
+static bool raise_limit;
+
 smlm_admission_outcome_t
 meddling_admit(smlm_isa_role_t role, const smlm_sections_t *sections,
     void *scratch, size_t scratch_bytes, smlm_code_storage_t *storage,
     const smlm_code_t **code, smlm_refusal_t *refusal)
 {
-	smlm_admission_outcome_t outcome = smlm_admit(role, sections, scratch,
-	    scratch_bytes, storage, code, refusal);
+	smlm_admission_outcome_t outcome;
+	uint8_t *limit = &loaded[sections->quotas - loaded +
+	    SMLM_IMAGE_APP_QUOTA_MAX_MESSAGE_BYTES_OFFSET];
 
+	if (raise_limit) {
+		limit[0] = SMLM_IMAGE_GREATEST_MESSAGE_LIMIT & UINT8_MAX;
+		limit[1] = SMLM_IMAGE_GREATEST_MESSAGE_LIMIT >> 8;
+	}
+	raise_limit = false;
+	outcome = smlm_admit(role, sections, scratch, scratch_bytes, storage,
+	    code, refusal);
 	memcpy(loaded, changed, sizeof(loaded));
 	return (outcome);
 }
@@ -277,6 +288,23 @@ test_grown_registrations(smlm_unit_t *unit)
 }
 
 /*
+ * A message limit that grows between the plan, which sizes the registration
+ * slots by it, and the admission, which holds every walk to it.
+ */
+static void
+test_grown_limit(smlm_unit_t *unit)
+{
+	smlm_class_t c = class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 64);
+
+	c.mailbox = 1;
+	c.mailbox_bytes = 512;
+	c.registrations = 1;
+	raise_limit = true;
+	check_change(unit, c, c);
+	SMLM_CHECK(unit, !raise_limit);
+}
+
+/*
  * More registration slots than the class was judged with, but no more than
  * another class has, in bytes that a smaller stack leaves: the due times of the
  * app would pass their table.
@@ -475,6 +503,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_new_services),
 	SMLM_UNIT_CASE(test_new_mailbox),
 	SMLM_UNIT_CASE(test_grown_registrations),
+	SMLM_UNIT_CASE(test_grown_limit),
 	SMLM_UNIT_CASE(test_grown_timers),
 	SMLM_UNIT_CASE(test_changed_needs),
 	SMLM_UNIT_CASE(test_changed_holders),

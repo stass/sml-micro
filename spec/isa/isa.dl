@@ -159,6 +159,12 @@ operand(name: :message_by,   reads: 3, writes: 4, immediate: 0, counted: 0).
 # The A of a timer's registration: a duration in two slots and whether the
 # timer repeats, of which the first slot takes the token.
 operand(name: :timer_request, reads: 3, writes: 1, immediate: 0, counted: 0).
+# What the opening of a reply target gives: the target's address in three
+# slots, then its token.
+operand(name: :target_out,    reads: 0, writes: 4, immediate: 0, counted: 0).
+# The address a reply names, a reply target's in three slots, whose first slot
+# takes the outcome.
+operand(name: :reply_address, reads: 3, writes: 1, immediate: 0, counted: 0).
 # The A of a call on a device: the slots of the operation's arguments, which
 # the step reads, and from the same slot its results, which it writes. Its span
 # is the longer of the two, which the operation's row in the table of kinds
@@ -804,6 +810,25 @@ forbid refusal_outside_the_builders if
 # them, changes nothing. spec/mailbox states the token, the ticks of a duration
 # and the due times of a timer served late.
 #
+# EXPECT A opens a reply target in the lowest free registration slot of the
+# process that runs it, encoding nothing: a registration that fires once, by the
+# first reply that names it. It writes to the three slots from A the target's
+# address, its word (spec/codec) and its serial, the low half first, and to
+# A + 3 its token. So the four are the record of the two in label order. It
+# faults with Quota, taking nothing, where no slot is free, a process without a
+# mailbox among those, and where the process slot has issued its last serial.
+#
+# REPLY A,B,d sends the message in the slots from B to the target whose address
+# is in the three slots from A and writes the outcome to A. It decides in this
+# order, before it writes: BadMessage for the descriptor, which is that of the
+# mailbox of the process slot that the address's word names in the sender's own
+# app, a word that names none among them, then for a value that fails a check of
+# the walk; too_large above the app's limit, whatever the target's state; closed
+# where no target of that serial waits in the registration slot of a live
+# process. A step that goes on finds the target anew, as a send's finds its
+# receiver. It is never full: the target holds the message. The delivery's
+# origin is the target's token.
+#
 # SELF A writes the address of the process, slot and generation. WHEREIS A,B
 # writes to the three slots from A 1 and the address of the process that is
 # live in the service whose number is in slot B, or three zeros where the
@@ -821,11 +846,13 @@ forbid refusal_outside_the_builders if
 # that repeats are one row, since only the entry left behind differs. A
 # price by bytes does not count what a value of many constructors or records
 # costs, so a send and a receive pay one price for each step of the walk,
-# whose units count that, and a registration walks its message the same way.
+# whose units count that, and a registration and a reply walk theirs the same
+# way. A reply is no form of SEND, whose address has two slots and names a
+# process: its refusals come in another order.
 # The longest message takes several steps, and until the last the objects of a
 # received one do not exist, its slots hold what nothing may read and its
-# record stays at the head of the ring. The prices of a walk's step, DUE, TIMER
-# and CANCEL are provisional.
+# record stays at the head of the ring. The prices of a walk's step, DUE, TIMER,
+# CANCEL and EXPECT are provisional.
 opcode(number: 0x60, mnemonic: "SEND",  trailing: :descriptor, a: :send_address, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x61, mnemonic: "SENDS", trailing: :descriptor, a: :update, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x62, mnemonic: "RECV",  trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 9, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
@@ -836,6 +863,8 @@ opcode(number: 0x66, mnemonic: "RECVBY", trailing: :descriptor, a: :message_by, 
 opcode(number: 0x67, mnemonic: "DUE", trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x68, mnemonic: "TIMER", trailing: :descriptor, a: :timer_request, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x69, mnemonic: "CANCEL", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x6B, mnemonic: "EXPECT", trailing: :none, a: :target_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x6C, mnemonic: "REPLY", trailing: :descriptor, a: :reply_address, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1, test_only: 0).
 
 # DEVICE A,B,n,k calls operation k of the kind that need n of the image states,
 # on the device whose word is in slot B, which stays there. The word is the
@@ -881,8 +910,8 @@ forbid operation_without_its_price if
 forbid price_without_its_operation if
   opcode(mnemonic: m, pricing: :operation, trailing: t), t != :operation.
 
-# The outcome of a send in slot A: zero for a message sent, else one more than
-# the number of the refusal among the constructors of the language's
+# The outcome of a send or a reply in slot A: zero for a message sent, else one
+# more than the number of the refusal among the constructors of the language's
 # sendError. spec/mailbox states which of them is decided first.
 relation send_outcome(name: symbol, number: 0..3) lone per name, lone per number.
 send_outcome(name: :sent,      number: 0).
@@ -895,9 +924,10 @@ send_outcome(name: :too_large, number: 3).
 # the three words are a value of it as they stand; hence a kind's further words
 # follow in the label order of its constructor's record, and those it does not
 # have are zero.
-relation origin_kind(name: symbol, number: 0..1) lone per name, lone per number.
+relation origin_kind(name: symbol, number: 0..2) lone per name, lone per number.
 origin_kind(name: :peer,  number: 0).
 origin_kind(name: :timer, number: 1).
+origin_kind(name: :reply, number: 2).
 
 # The rows that the interpreter has no step for yet. The runtime's table is
 # generated without them, so their opcodes are undefined there and admission

@@ -122,7 +122,8 @@ class TestMailbox < Minitest::Test
     steps = model.rows(:step)
 
     assert_equal [STATES, STEPS, MSTATES, MSTEPS], [states.count, steps.count, model.rows(:mst).count, model.rows(:mstep).count]
-    assert_equal model.rows(:kind).map(&:name).sort, steps.map(&:kind).uniq.sort
+    # A replier's fault is in the table of outcomes alone: it touches no state of the owner.
+    assert_equal model.rows(:kind).map(&:name).sort - [:reply_fault], steps.map(&:kind).uniq.sort
     assert_equal model.rows(:m_kind).map(&:name).sort, model.rows(:mstep).map(&:kind).uniq.sort
     assert_equal model.fetch(:arrivals).n, states.map(&:n).max
     # Every arrival a firing of slot 1, merged up to the saturation.
@@ -351,6 +352,23 @@ class TestMailbox < Minitest::Test
   def test_reply_into_full_ring_succeeds
     taken = walk(model("reply_into_full_ring"), [:send_ok, 0], [:expect, 2], [:reply_ok, 2])
     assert_equal "P21M22", model("reply_into_full_ring").fetch(:st, id: taken.last.to).ring
+  end
+
+  # What decides a reply: a wrong descriptor (place 0) or a check that fails
+  # within the limit of two units, then the size, then the target.
+  def test_reply_outcomes
+    table = model("reply_refusals").rows(:reply_outcome).to_h { [[_1.waits, _1.size, _1.check], _1.kind] }
+    sizes = { 1 => 2, 2 => 3, 3 => 4 }
+    expected = [0, 1].product(sizes.keys).flat_map do |waits, size|
+      (0..sizes.fetch(size)).map do |check|
+        kind = if check <= [size, 2].min then :reply_fault
+               elsif size > 2 then :reply_too_large
+               else waits == 1 ? :reply_ok : :reply_closed
+               end
+        [[waits, size, check], kind]
+      end
+    end
+    assert_equal expected.to_h, table
   end
 
   # The refusals of Reply.send, in their order: TooLarge for an oversized

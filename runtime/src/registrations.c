@@ -24,6 +24,8 @@ static_assert(SMLM_IMAGE_GREATEST_MESSAGE_LIMIT <=
 static uint32_t	room_of(uint32_t limit);
 static uint32_t	stride_of(const smlm_registrations_t *r);
 static uint32_t	next_token(const smlm_registrations_t *r, uint32_t token);
+static uint32_t	named(const smlm_registrations_t *r, uint32_t token);
+static void	issue(smlm_registrations_t *r, uint32_t slot);
 static uint8_t	*message_of(const smlm_registrations_t *r, uint32_t slot);
 static uint32_t	winner(const smlm_registrations_t *r, uint32_t node);
 static uint32_t	lowest_free(const smlm_registrations_t *r);
@@ -77,12 +79,65 @@ smlm_registrations_open(smlm_registrations_t *r, uint32_t bytes,
 	if (slot == SMLM_REGISTRATION_NONE || bytes > r->room)
 		__builtin_trap();
 	s = &r->slots[slot];
-	s->token = next_token(r, s->token);
 	s->period = period;
 	s->bytes = (uint16_t)bytes;
-	s->open = true;
-	play(r, slot);
+	s->target = false;
+	issue(r, slot);
 	return (slot);
+}
+
+uint32_t
+smlm_registrations_expect(smlm_registrations_t *r, uint64_t serial)
+{
+	const uint32_t slot = lowest_free(r);
+	smlm_registration_t *s;
+
+	if (slot == SMLM_REGISTRATION_NONE)
+		return (slot);
+	s = &r->slots[slot];
+	s->period = 0;
+	s->bytes = 0;
+	s->target = true;
+	s->serial = serial;
+	issue(r, slot);
+	return (slot);
+}
+
+bool
+smlm_registrations_answer(smlm_registrations_t *r, smlm_mailbox_t *m,
+    uint32_t slot, uint64_t serial, const uint8_t *record, uint32_t bytes,
+    uint64_t arrival)
+{
+	smlm_registration_t *s;
+
+	if (slot >= r->count)
+		return (false);
+	s = &r->slots[slot];
+	if (!s->open)
+		return (false);
+#ifndef SMLM_REGISTRATIONS_SEED_ANY_KIND
+	/* Seeded fault: without this, a late reply fires a timer. */
+	if (!s->target)
+		return (false);
+#endif
+#ifndef SMLM_REGISTRATIONS_SEED_ANSWERED_WAITS
+	/* Seeded fault: without this, an arrival passes for a serial. */
+	if (s->firings != 0)
+		return (false);
+#endif
+#ifndef SMLM_REGISTRATIONS_SEED_ANY_SERIAL
+	/* Seeded fault: without this, a late reply answers a later target. */
+	if (s->serial != serial)
+		return (false);
+#else
+	(void)serial;
+#endif
+	/* Not reached: the walk of the reply holds to the app's limit. */
+	if (bytes > r->room)
+		__builtin_trap();
+	__builtin_memcpy(message_of(r, slot), record, bytes);
+	s->bytes = (uint16_t)bytes;
+	return (smlm_registrations_fire(r, m, slot, 1, arrival));
 }
 
 bool
@@ -115,13 +170,26 @@ smlm_registrations_fire(smlm_registrations_t *r, smlm_mailbox_t *m,
 uint32_t
 smlm_registrations_cancel(smlm_registrations_t *r, uint32_t token)
 {
-	const uint32_t slot = token & (stride_of(r) - 1);
+	const uint32_t slot = named(r, token);
 
-	if (slot >= r->count || !r->slots[slot].open ||
-	    r->slots[slot].token != token)
-		return (SMLM_REGISTRATION_NONE);
-	end(r, slot);
+	if (slot != SMLM_REGISTRATION_NONE)
+		end(r, slot);
 	return (slot);
+}
+
+void
+smlm_registrations_close(smlm_registrations_t *r, uint32_t token)
+{
+	const uint32_t slot = named(r, token);
+
+	if (slot == SMLM_REGISTRATION_NONE)
+		return;
+#ifndef SMLM_REGISTRATIONS_SEED_CLOSES_ANY
+	/* Seeded fault: without this, a timeout ends a timer. */
+	if (!r->slots[slot].target)
+		return;
+#endif
+	end(r, slot);
 }
 
 bool
@@ -141,6 +209,7 @@ smlm_registrations_firing(const smlm_registrations_t *r, uint32_t slot,
 	    },
 	    .token = s->token,
 	    .missed = s->firings - 1,
+	    .reply = s->target,
 	};
 	return (true);
 }
@@ -199,6 +268,27 @@ next_token(const smlm_registrations_t *r, uint32_t token)
 #endif
 	/* Below the stride it has generation zero, which names nothing. */
 	return (next >= stride ? next : next + stride);
+}
+
+/* The slot of the registration that token names, or SMLM_REGISTRATION_NONE. */
+static uint32_t
+named(const smlm_registrations_t *r, uint32_t token)
+{
+	const uint32_t slot = token & (stride_of(r) - 1);
+
+	return (slot < r->count && r->slots[slot].open &&
+	    r->slots[slot].token == token ? slot : SMLM_REGISTRATION_NONE);
+}
+
+/* Takes slot, which is free, and gives it its next token. */
+static void
+issue(smlm_registrations_t *r, uint32_t slot)
+{
+	smlm_registration_t *s = &r->slots[slot];
+
+	s->token = next_token(r, s->token);
+	s->open = true;
+	play(r, slot);
 }
 
 /* The bytes of the message of slot. */

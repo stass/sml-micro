@@ -110,6 +110,8 @@ The decisions a variant replaces are small relations of their own, each guarded 
 
 A check that fails beyond the limit is never made, so such a value is `TooLarge`. `reached` states how far the walk goes before the outcome is decided, and `charged` gives a send as many steps, a step here going through one unit, and one where it reached none. `Reply.send` has its own order (`reply_refusal`), `TooLarge` before `Closed`, so that a target's state is learned only by answering it.
 
+`reply_outcome` does the same for a reply from three facts, whether its target is waiting, the size of the value and the place of its first failed check: a fault, then `TooLarge`, then `Closed`, so the target decides last. The states take from it only what a sound value meets (`reply_refusal`).
+
 ## What is abstracted away
 
 - **Units, not bytes.** The ring is a queue of records sized in units: a message takes one or two, a marker one, and the message area is the ring's size less one marker for every configured slot. Record framing, padding and the message limit are `spec/budget`'s. Ring positions are not modeled: a send fits when the units it adds fit, wherever the head stands, which section 12 ("Arrival order") guarantees by continuing a record that reaches the ring's end at its start, so positions add nothing to check here (Findings 4). The codec is `spec/codec`'s and the figures `spec/layout`'s.

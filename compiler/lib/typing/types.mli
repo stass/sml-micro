@@ -271,7 +271,7 @@ val origin_datatype : datatype
 
 val origin : t
 
-(** Every kind of origin, in the order of the constructors. *)
+(** The kinds of origin that have a constructor, in the order of these. *)
 val origin_kinds : Isa.origin_kind list
 
 (** The argument of the constructor that stands for a kind of origin.  Its

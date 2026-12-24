@@ -768,12 +768,22 @@ let send_error_datatype =
 
 let send_error = Con { tycon = Datatype send_error_datatype; args = [] }
 
-(* The kinds of origin by their numbers, which leave no gap. *)
-let origin_kinds =
-  List.init Isa.origin_kind_count (fun number ->
-      match Isa.origin_kind_of_number number with
-      | Some kind -> kind
-      | None -> Internal_error.unlocated "a number below their count that no kind of origin has")
+(* The constructor of a kind of origin.  No operation of the language opens a
+   reply target, so no program is asked to match an answer to one. *)
+let origin_constructor : Isa.origin_kind -> string option = function
+  | Origin_kind_peer -> Some "Peer"
+  | Origin_kind_timer -> Some "Timer"
+  | Origin_kind_reply -> None
+
+(* The kinds of origin that the language has, by their numbers, which leave no
+   gap: a kind without a constructor has a number above all of theirs. *)
+let named_origin_kinds =
+  List.init Isa.origin_kind_count Isa.origin_kind_of_number
+  |> List.filter_map (fun kind ->
+         Option.bind kind (fun kind ->
+             Option.map (fun name -> (kind, name)) (origin_constructor kind)))
+
+let origin_kinds = List.map fst named_origin_kinds
 
 (* Where a message came from.  A message that another process sent names the app
    and not the process, which is all that the engine vouches for. *)
@@ -785,12 +795,8 @@ let origin_datatype =
     constructors =
       Array.of_list
         (List.map
-           (fun (kind : Isa.origin_kind) ->
-             let constructor_name =
-               match kind with Origin_kind_peer -> "Peer" | Origin_kind_timer -> "Timer"
-             in
-             { constructor_name; has_argument = true })
-           origin_kinds);
+           (fun (_, constructor_name) -> { constructor_name; has_argument = true })
+           named_origin_kinds);
     enum = false;
   }
 
@@ -801,6 +807,7 @@ let origin_argument : Isa.origin_kind -> t =
   function
   | Origin_kind_peer -> record [ ("app", integer U16) ]
   | Origin_kind_timer -> record [ ("missed", integer I32); ("token", token) ]
+  | Origin_kind_reply -> record [ ("token", token) ]
 
 (* [t] is the datatype [datatype], one the compiler makes. *)
 let is_made datatype t =

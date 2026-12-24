@@ -146,6 +146,10 @@ smlm_process_block_start(const smlm_process_block_t *block, void *base,
 		return (outcome);
 	s->process = process;
 	s->stack = start.stack;
+#ifdef SMLM_PROCESS_BLOCK_SEED_SERIAL_AFRESH
+	/* Seeded fault: a kept address names a target of the next process. */
+	s->serial = 0;
+#endif
 	s->inbox = NULL;
 	if (c->mailbox != 0) {
 		s->inbox = (void *)(at + block->inbox_at);
@@ -222,6 +226,7 @@ smlm_app_peers(const smlm_app_layout_t *l, void *normal, uint32_t slots)
 		.slots = (void *)(at + l->slots_at),
 		.services = (void *)(at + l->services_at),
 		.slot_count = slots,
+		.registrations = 1,
 	};
 	return (peers);
 }

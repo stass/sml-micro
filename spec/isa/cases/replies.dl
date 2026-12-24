@@ -1,0 +1,18 @@
+# The opening of a reply target and a reply. The descriptors are those of the
+# case messages. Each function ends its spans in its frame's last slot:
+# function 0 with a word, and function 1 with no slot.
+program(id: :replies, role: :test) {
+  descriptor(number: 0, slots: 1, words: 0, largest: 4).
+  descriptor(number: 1, slots: 9, words: 0, largest: 36).
+  descriptor(number: 2, slots: 0, words: 0, largest: 0).
+  descriptor(number: 3, slots: 3, words: 18, largest: 64).
+  function(id: 0, last_slot: 5) {
+    code(at: 0, size: 2, value: 0x6B02).        # EXPECT r2
+    code(at: 2, size: 5, value: 0x6C02050000).  # REPLY r2,r5,d0
+    code(at: 7, size: 2, value: 0x0700).        # HALT r0
+  }
+  function(id: 1, last_slot: 255) {
+    code(at: 0, size: 5, value: 0x6CFD000200).  # REPLY r253,r0,d2
+    code(at: 5, size: 2, value: 0x0700).        # HALT r0
+  }
+}

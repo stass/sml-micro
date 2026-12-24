@@ -2613,6 +2613,19 @@ meaning_mulo64(smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
+ * What the floor of s / t leaves of s, which has the sign of t, not 0.  Out of
+ * line: a core without a division of pairs calls a routine for it, and with t
+ * kept across that call in the loop the hot steps lose a register.
+ */
+[[gnu::noinline]] static int64_t
+floored_rest(int64_t s, int64_t t)
+{
+	const int64_t m = t == -1 ? 0 : s % t;
+
+	return (m != 0 && (m < 0) != (t < 0) ? m + t : m);
+}
+
+/*
  * QUOT64, REM64, DIV64, MOD64 A,B: as QUOT, REM, DIV and MOD on words, on
  * A and B read signed.  DivideByZero when B is 0; QUOT64 and DIV64 of the
  * minimum by -1 are Overflow, REM64 and MOD64 of it 0, which C leaves
@@ -2671,16 +2684,13 @@ meaning_div64(smlm_hot_t *r, const smlm_operands_t *o,
 meaning_mod64(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	int64_t s, t, m;
+	int64_t s, t;
 
 	s = signed_pair(pair_at(r->slots, o->a));
 	t = signed_pair(pair_at(r->slots, o->b));
 	if (t == 0)
 		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
-	m = (t == -1) ? 0 : s % t;
-	if (m != 0 && (m < 0) != (t < 0))
-		m += t;
-	set_pair(r->slots, o->a, (uint64_t)m);
+	set_pair(r->slots, o->a, (uint64_t)floored_rest(s, t));
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -3822,15 +3832,13 @@ send_from(const smlm_process_t *process, bool service, uint32_t pc,
 }
 
 /*
- * SEND and SENDS.  A send whose walk goes on leaves the PC at the instruction,
- * whose next step goes on with it.
+ * What a step of a send or a reply does by what that came to.  One whose walk
+ * goes on leaves the PC at the instruction, whose next step goes on with it.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-send_step(smlm_hot_t *r, const smlm_operands_t *o, const uint8_t *end,
-    bool service)
+end_sending(smlm_hot_t *r, smlm_sending_t how, const uint8_t *end)
 {
-	switch (send_from(r->call->process, service, pc_of(r, r->at),
-	    smlm_trailing_unit(o), &r->slots[o->b], &r->slots[o->a])) {
+	switch (how) {
 	case SMLM_SENDING_DONE:
 		r->at = end;
 		return (SMLM_STEP_GO_ON);
@@ -3840,6 +3848,16 @@ send_step(smlm_hot_t *r, const smlm_operands_t *o, const uint8_t *end,
 		break;
 	}
 	return (fault(r, SMLM_ISA_FAULT_BAD_MESSAGE));
+}
+
+/* SEND and SENDS. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+send_step(smlm_hot_t *r, const smlm_operands_t *o, const uint8_t *end,
+    bool service)
+{
+	return (end_sending(r, send_from(r->call->process, service,
+	    pc_of(r, r->at), smlm_trailing_unit(o), &r->slots[o->b],
+	    &r->slots[o->a]), end));
 }
 
 /* SEND A,B,d: A becomes the outcome of a send to the address in A and A + 1. */
@@ -4052,6 +4070,49 @@ meaning_cancel(smlm_hot_t *r, const smlm_operands_t *o,
 
 	smlm_peers_cancel(process->peers, process->slot, r->slots[o->a]);
 	return (SMLM_STEP_GO_ON);
+}
+
+/* EXPECT, for the process, with what it gives in the four words at to. */
+[[gnu::noinline]] static bool
+expect_reply(const smlm_process_t *process, uint32_t *to)
+{
+	return (smlm_peers_expect(process->peers, process->slot, to));
+}
+
+/*
+ * EXPECT A: the three slots from A become the address of a new reply target of
+ * the process, and the one after them its token.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_expect(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	if (!expect_reply(r->call->process, &r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_QUOTA));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * A step of the reply by the instruction at pc of the message at message to the
+ * target whose address is at at.
+ */
+[[gnu::noinline]] static smlm_sending_t
+reply_to(const smlm_process_t *process, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *at)
+{
+	return (smlm_peers_reply(process->peers, process->objects, pc,
+	    descriptor, message, at));
+}
+
+/*
+ * REPLY A,B,d: A becomes the outcome of the reply with the message in the slots
+ * from B to the target whose address is in the three slots from A.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_reply(smlm_hot_t *r, const smlm_operands_t *o, const uint8_t *end)
+{
+	return (end_sending(r, reply_to(r->call->process, pc_of(r, r->at),
+	    smlm_trailing_unit(o), &r->slots[o->b], &r->slots[o->a]), end));
 }
 
 /*
