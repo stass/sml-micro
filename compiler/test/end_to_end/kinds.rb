@@ -16,6 +16,7 @@
 # Run by `make check-end-to-end`, and by `make soak` over more declarations.
 # Prints a line for each failure and exits 1 if there was any.
 
+require "etc"
 require "fileutils"
 require "open3"
 
@@ -23,6 +24,7 @@ class KindsCheck
   ROOT = File.expand_path("../../..", __dir__)
   FIXTURES = File.join(__dir__, "kinds")
   INCLUDES = %w[runtime/include runtime/fake].map { |path| "-I#{File.join(ROOT, path)}" }
+  WORKERS = [Etc.nprocessors / 2, 1].max
   WARNINGS = %w[-Wall -Wextra -Wpedantic -Wconversion -Wmissing-prototypes -Wundef -Werror].freeze
   FIRMWARE = [File.join(FIXTURES, "firmware.c"), File.join(ROOT, "runtime/fake/smlm_fake.c")].freeze
 
@@ -83,12 +85,16 @@ class KindsCheck
     message, ok = run(@samples, from, count.to_s, seed.to_s)
     return fail_with("the samples of seed #{seed}", message) unless ok
 
-    count.times do |number|
-      into = directory("sample")
-      name = "sample #{number} of seed #{seed}"
-      message, ok = kinds(into, [File.join(from, "#{number}.toml")])
-      ok ? compile_as_one(name, into) : fail_with(name, message)
-    end
+    # Each worker takes every WORKERS-th sample, in a directory of its own.
+    refusals = Array.new(WORKERS) do |worker|
+      Thread.new do
+        worker.step(count - 1, WORKERS).filter_map do |number|
+          message = sample_refused(directory("sample-#{worker}"), File.join(from, "#{number}.toml"))
+          [number, message] if message
+        end
+      end
+    end.flat_map(&:value)
+    refusals.sort.each { |number, message| fail_with("sample #{number} of seed #{seed}", message) }
   end
 
   private
@@ -148,18 +154,26 @@ class KindsCheck
     end
   end
 
-  # Both sources, which include every header, as one: a start of the compiler for
+  # What smlmc kinds or clang says against DECLARATION, or nil.  Both sources,
+  # which include every header, are compiled as one: a start of the compiler for
   # each declaration, and no name of one file met by another's.
-  def compile_as_one(what, from)
-    one = File.join(from, "one.c")
+  def sample_refused(into, declaration)
+    message, ok = kinds(into, [declaration])
+    return message unless ok
+
+    one = File.join(into, "one.c")
     File.write(one, "#include \"smlm_kinds.c\"\n#include \"smlm_kinds_fake.c\"\n")
-    syntax(what, @clang, "c99", from, [one])
+    message, ok = parse(@clang, "c99", into, [one])
+    message unless ok
   end
 
   def syntax(what, compiler, standard, from, sources)
-    message, ok = run(compiler, "-std=#{standard}", *WARNINGS, "-fsyntax-only", *INCLUDES, "-I#{from}", "-x", "c",
-                      *sources)
+    message, ok = parse(compiler, standard, from, sources)
     fail_with(what, message) unless ok
+  end
+
+  def parse(compiler, standard, from, sources)
+    run(compiler, "-std=#{standard}", *WARNINGS, "-fsyntax-only", *INCLUDES, "-I#{from}", "-x", "c", *sources)
   end
 
   def firmware(from)
