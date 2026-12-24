@@ -291,12 +291,13 @@ let bound first of_ count =
     (List.init count (fun i -> Printf.sprintf "val %s%d = %s + %d" first i of_ (i + 1)))
 
 (* [host] holds [held] values over two calls of [f], which holds sixty of
-   its own: with copies of [f], both in one frame. *)
+   its own: with copies of [f], both in one frame.  The number both start
+   from is read, so the build does not know it. *)
 let two_frames held =
   Printf.sprintf
     {|fun f (x : int) = let %s in x * (%s) end
 fun host (k : int) = let %s in f k + f (k + 1) + %s end
-fun main () = host 1 + host 2
+fun main () = let val r = ref 1 in host (!r) + host (!r + 1) end
 |}
     (bound "b" "x" 60) (sum "b" 60) (bound "a" "k" held) (sum "a" held)
 
@@ -327,14 +328,14 @@ let divisions listing =
 
 let places_in_copies () =
   let text =
-    "fun part (x : int, y : int) =\n  x div y\nfun main () = part (6, 2) + part (3, 0)\n"
+    "fun part (x : int, y : int) =\n  x div y\nfun main () = let val r = ref 6 in part (!r, 2) + part (!r, 0) end\n"
   in
   let listed calls = divisions (accepted (Driver.listing (accepted (compiled calls text)))) in
   match (listed Keep_calls, listed (Copy_calls Inlining.chosen_figures)) with
   | [ place ], places ->
       Alcotest.(check bool) "in the callee" true (mentions "test.sml:2:" place);
       Alcotest.(check (list string)) "each copy's division is entered at its own call"
-        [ place ^ " inlined at test.sml:3:15 in main"; place ^ " inlined at test.sml:3:29 in main" ]
+        [ place ^ " inlined at test.sml:3:36 in main"; place ^ " inlined at test.sml:3:51 in main" ]
         places
   | places, _ -> Alcotest.failf "%d divisions with the call kept" (List.length places)
 
@@ -375,7 +376,8 @@ let refused_either_way () =
 (* The manifest's stack holds the entry's frame only with its calls kept. *)
 let stack_of_the_manifest () =
   let text =
-    Printf.sprintf "fun f (x : int) = let %s in x * (%s) end\nfun main () = f 1 + f 2\n"
+    Printf.sprintf "fun f (x : int) = let %s in x * (%s) end\n\
+       fun main () = let val r = ref 1 in f (!r) + f (!r + 1) end\n"
       (bound "b" "x" 60) (sum "b" 60)
   in
   let app calls =

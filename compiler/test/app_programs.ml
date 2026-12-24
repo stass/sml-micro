@@ -549,7 +549,7 @@ let timers =
         Process.cancel first; Process.cancel first; Process.cancel second;\n\
         if quiet 5 then () else ignore (1 div 0)\n\
         end\n\
-        in one 0; one 1; one 3; one 6; one 9 end");
+        in one 0; one 1; one 2; one 3; one 4; one 5; one 6; one 7; one 9 end");
     program "a slot used again"
       [ class_ "main" "main" ~registrations:1; class_ "peer" "peer" ~mailbox:false ]
       ~shows:

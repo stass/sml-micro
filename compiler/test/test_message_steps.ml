@@ -554,11 +554,11 @@ let kept_option () =
   let check ty receive expected =
     Alcotest.(check (list string)) (receive ^ " of " ^ ty) expected (steps ty receive)
   in
-  check "u32" "receiveBy" [ "RECVBY r1,0" ];
-  check "u32" "receiveFromBy" [ "RECVBY r1,0"; "RESERVE 5"; "ALLOC r6,r6,4" ];
-  check "string" "receiveBy" [ "RESERVE 18"; "RECVBY r1,0" ];
-  check "string" "receiveFromBy" [ "RESERVE 25"; "RECVBY r1,0"; "ALLOC r8,r8,4" ];
-  check "unit" "receiveFromBy" [ "RECVBY r1,0" ]
+  check "u32" "receiveBy" [ "RECVBY r3,0" ];
+  check "u32" "receiveFromBy" [ "RECVBY r3,0"; "RESERVE 5"; "ALLOC r8,r8,4" ];
+  check "string" "receiveBy" [ "RESERVE 18"; "RECVBY r3,0" ];
+  check "string" "receiveFromBy" [ "RESERVE 25"; "RECVBY r3,0"; "ALLOC r10,r10,4" ];
+  check "unit" "receiveFromBy" [ "RECVBY r3,0" ]
 
 (* A receive that tells the origin is the step of one that does not, and to take
    its message alone costs nothing more. *)

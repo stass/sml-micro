@@ -141,6 +141,39 @@ let programs =
     value "two additions of constants inside a bound"
       ("fun f (x : int) = if x > 100 then 0 else if x < 0 then 1 else (x + 5 + 2147483542) mod 997\n"
       ^ over "~3" "103" "f i");
+    value "constants that arithmetic on constants gives, in each type"
+      ("fun rotate (x : u32, n : u32) = U32.orb (U32.shiftLeft (x, n), U32.shiftRight (x, 0w32 - n))\n\
+        fun rotate64 (x : u64, n : u32) = U64.orb (U64.shiftLeft (x, n), U64.shiftRight (x, 0w64 - n))\n\
+        fun low (x : i64) = I64.toInt (x mod 65521)\n\
+        fun wide (x : int, a : i64, b : i64) = low (I64.fromInt x + a * b)\n\
+        fun f (x : int) = U32.toInt (rotate (U32.fromInt x, 0w5) mod 0w997)\n\
+       \  + U32.toInt (rotate (U32.fromInt x, 0w31) mod 0w991)\n\
+       \  + U64.toInt (rotate64 (U64.fromInt x, 0w9) mod 0w983)\n\
+       \  + wide (x, 3000000000, ~2) + wide (x, ~46341, 46341)\n"
+      ^ over "0" "40" "f (i * 53687091)");
+    value "a switch on a number that arithmetic on constants gives"
+      ("fun pick (k : int, a : int, x : int) = case k * a - 1 of 0 => x | 5 => x * 3 | ~1 => ~x | _ => 7\n\
+        fun f (x : int) = pick (1, 1, x) + 10 * pick (2, 3, x) + 100 * pick (0, 9, x) + 1000 * pick (3, 3, x)\n"
+      ^ over "~5" "5" "f i");
+    fault "a sum of two constants beyond int, on one path"
+      "fun add (a : int, b : int) = a + b\n\
+       fun f (x : int) = if x > 3 then add (2147483647, 1) else add (2147483646, 1) - 2147483647\n\
+       fun go (i : int, h : int) = if i > 4 then h else go (i + 1, h + f i)\n\
+       fun main () = go (0, 7)\n";
+    fault "a quotient of constants by zero, its result unread"
+      "fun ratio (a : int, b : int) = a div b\n\
+       fun f (x : int) = if x > 3 then let val _ = ratio (0, 0) in 1 end else ratio (0, 5)\n\
+       fun go (i : int, h : int) = if i > 4 then h else go (i + 1, h + f i)\n\
+       fun main () = go (0, 7)\n";
+    fault "a quotient that is 0 for every divisor but 0"
+      "fun f (x : int) = if x < 0 orelse x > 5 then 1 else 0 div x\n\
+       fun go (i : int, h : int) = if i < 0 then h else go (i - 1, h + f i)\n\
+       fun main () = go (6, 7)\n";
+    fault "the least int divided by minus one"
+      "fun ratio (a : int, b : int) = a div b\n\
+       fun f (x : int) = if x > 3 then ratio (~2147483648, ~1) else ratio (~2147483647, ~1) - 2147483647\n\
+       fun go (i : int, h : int) = if i > 4 then h else go (i + 1, h + f i)\n\
+       fun main () = go (0, 7)\n";
     value "a build\'s fields that a remainder bounds"
       ("fun f (x : int, n : u8) = case Bytes.buildHeap <<(U8.fromInt (x mod 16)):u4, (I8.fromInt (x mod 8 - 4)):i4, 9:u8, _:pad(n * 8)>> of\n\
       \  <<a:u4, b:i4, r:bytes>> => U8.toInt a * 100 + I8.toInt b * 10 + length r | _ => ~1\n"

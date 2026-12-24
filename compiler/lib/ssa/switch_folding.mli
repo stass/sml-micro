@@ -46,6 +46,12 @@ val read_once : Ssa_ir.func -> Core_name.var -> bool
 (** The blocks a terminator goes to, in its order, one named twice twice. *)
 val successors : Ssa_ir.terminator -> Ssa_ir.label list
 
+(** [scalar_target constant cases default]: the block a switch with these
+    value cases goes to where its subject is [constant], an integer, a [bool]
+    or a character; [None] where no case names it and there is no default. *)
+val scalar_target :
+  Core_ir.constant -> Ssa_ir.case list -> Ssa_ir.label option -> Ssa_ir.label option
+
 (** [func] without the blocks its entry does not reach, the others
     renumbered in their order. *)
 val reachable_only : Ssa_ir.func -> Ssa_ir.func

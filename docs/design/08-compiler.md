@@ -546,6 +546,7 @@ Decisions every reader needs:
 **What the ranges decide.**
 
 - *A comparison with one outcome* is that outcome, and the switch on it a jump.
+- *An operation with one result* that cannot fault is that constant, and a switch on it a jump. This is the arithmetic that a copy of a function leaves on the constants its call passes, as `0w32 - n` in a rotation by a constant. A conversion with one result stays a conversion: it takes no step, and the number at its other type could take a longer constant to load.
 - *A check of a build's field* that every value passes is dropped, and a conversion that every value survives takes no step: the truncation of an unsigned field that fills its window is one.
 - *An `i64` that `int` serves for* is computed as an `int`: its range and those of its operands are in `int`, its operands are such values or conversions of shorter types, and every reader can read an `int`. The condition on readers makes each such operation one shorter operation and adds none. A size that can leave `int` stays in 64 bits, where the test that it did not is made.
 - *A product by a power of two* that cannot overflow is a shift. *Two additions of constants* are one where the first cannot overflow and nothing else reads it: the one overflows where the second did.

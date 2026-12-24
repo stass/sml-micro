@@ -1531,7 +1531,8 @@ each test's comment names its seed).
   `Ignore_ranges` = `Driver.options.ranges`; the one place that knows what an
   integer can be: `Interval` = interval of an operation's exact results,
   comparisons decided + operands refined on a branch's edge; `Known_ranges` =
-  one walk in reverse postorder (`instruction`), i64 -> int where every reader
+  one walk in reverse postorder (`instruction`), a result that is always one number ->
+  that constant (`constants`; not a conversion's: costs a wide load), i64 -> int where every reader
   can (`Narrowing`), unread harmless code dropped (`live`). So
   `Bit_fields`, `Bit_parse`, `Build_plan` write every test + extension and ask no
   bound; new bound = a case of `Interval`, never of a caller. Its conversions

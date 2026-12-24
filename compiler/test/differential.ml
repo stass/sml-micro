@@ -5472,7 +5472,9 @@ let code_and_copies runner =
    comparison a function gives is one step with the caller's branch on it,
    where the call kept gives a bool that the caller tests again.  A field a
    copy's match binds is loaded where the caller uses it, not where the
-   caller has no use for it. *)
+   caller has no use for it.  A number that a constant argument settles is
+   computed by the build: a rotation by a constant is two shifts by
+   constants and their union. *)
 let copies_meet_later_passes runner =
   (* a ref that is an object hides what it holds from the ranges *)
   let objects = { Driver.chosen with refs = Keep_refs } in
@@ -5522,7 +5524,20 @@ let copies_meet_later_passes runner =
   let sunk, again = ran options "a match copied, its loads sunk" matched loads in
   expect "two matches copied, every field loaded" early [ 0; 6 ];
   expect "two matches copied, each field at its use" sunk [ 0; 4 ];
-  if answer <> same || also <> again then (
+  let rotated =
+    "fun rotate (x : u32, n : u32) = U32.orb (U32.shiftLeft (x, n), U32.shiftRight (x, 0w32 - n))\n\
+     fun main () = let val r = ref 0wx80000001 in U32.toInt (rotate (!r, 0w5)) end\n"
+  in
+  let steps : Isa.opcode list list =
+    [ [ Opcode_sub ]; [ Opcode_shlv; Opcode_shrv ]; [ Opcode_shl; Opcode_shr ] ]
+  in
+  let computed, rotation =
+    ran { options with ranges = Ignore_ranges } "a rotation copied" rotated steps
+  in
+  let settled, same_rotation = ran options "a rotation copied, its count known" rotated steps in
+  expect "a rotation copied" computed [ 1; 1; 1 ];
+  expect "a rotation copied, its count known" settled [ 0; 0; 2 ];
+  if answer <> same || also <> again || rotation <> same_rotation then (
     prerr_endline "differential: a pass after the copies changed an answer";
     exit 1)
 

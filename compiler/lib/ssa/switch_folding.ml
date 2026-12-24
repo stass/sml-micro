@@ -215,6 +215,14 @@ let skippable counts (func : Ssa_ir.func) =
          | _ -> None)
        func.blocks)
 
+let named_or_default named default constant =
+  match Scalar_map.find_opt constant named with Some target -> Some target | None -> default
+
+let scalar_target constant cases default =
+  match known_of cases default with
+  | Some (Scalars { named; default }) -> named_or_default named default constant
+  | Some (Constructors _) | None -> None
+
 (* The block [known] sends [constant] to, where [constant] is one that [known]
    tells apart and the case passes nothing. *)
 let known_target ~constructor_of known (constant : Core_ir.constant) =
@@ -225,10 +233,8 @@ let known_target ~constructor_of known (constant : Core_ir.constant) =
     | None -> default
   in
   match (known, constant) with
-  | Scalars { named; default }, (Integer _ | Bool _ | Char _) -> (
-      match Scalar_map.find_opt constant named with
-      | Some target -> Some target
-      | None -> default)
+  | Scalars { named; default }, (Integer _ | Bool _ | Char _) ->
+      named_or_default named default constant
   | Constructors { named; default }, Constructed { constructor; payload = _ } ->
       of_constructor named default constructor
   | Constructors { named; default }, Object { object_id; object_type = _ } ->

@@ -34,7 +34,8 @@ type sum = { at : Types.integer; base : Core_ir.operand; added : Exact.t }
 
    The others serve the steps after it:
 
-   - [decided]: what a comparison always gives;
+   - [constants]: the results that are always one constant, each of an
+     instruction that is [harmless];
    - [widened], [narrow]: Narrowing.able's;
    - [harmless]: what an instruction gives that cannot fault and has no
      effect but its result. *)
@@ -42,7 +43,7 @@ type facts = {
   read_once : Core_name.var -> bool;
   mutable same : Core_ir.operand Var_map.t;
   mutable comparisons : comparison Var_map.t;
-  mutable decided : bool Var_map.t;
+  mutable constants : Core_ir.constant Var_map.t;
   mutable sums : sum Var_map.t;
   mutable widened : Var_set.t;
   mutable narrow : Var_set.t;
@@ -157,7 +158,12 @@ let calculated facts ranges result operation at left right =
     && Interval.within right_range right_limit
     && Interval.within given int_range
   in
-  if harmless then facts.harmless <- Var_set.add result facts.harmless;
+  if harmless then begin
+    facts.harmless <- Var_set.add result facts.harmless;
+    if Exact.equal given.least given.greatest then
+      let only = Core_ir.Integer { integer = at; value = given.least } in
+      facts.constants <- Var_map.add result only facts.constants
+  end;
   if same_at_int then facts.narrow <- Var_set.add result facts.narrow;
   if operation = Checked Add && sure then
     Option.iter
@@ -172,7 +178,7 @@ let compared facts ranges var (operation : Infix.operation) integer left right =
   and right_range = range facts ranges integer right in
   facts.harmless <- Var_set.add var facts.harmless;
   match Interval.decided operation left_range right_range with
-  | Some holds -> facts.decided <- Var_map.add var holds facts.decided
+  | Some holds -> facts.constants <- Var_map.add var (Core_ir.Bool holds) facts.constants
   | None ->
       let comparison = { operation; at = integer; left; right } in
       facts.comparisons <- Var_map.add var comparison facts.comparisons;
@@ -312,12 +318,12 @@ let entered facts at_end ranges (block : Ssa_ir.block) edges =
 let settled facts (terminator : Ssa_ir.terminator) : Ssa_ir.terminator =
   match terminator with
   | Switch { subject = Var subject; cases; default } -> (
-      match Var_map.find_opt subject facts.decided with
+      match Var_map.find_opt subject facts.constants with
       | None -> terminator
       | Some value -> (
-          match Branch_fusion.target_of value cases default with
+          match Switch_folding.scalar_target value cases default with
           | Some target -> Jump { target; arguments = [] }
-          | None -> Internal_error.unlocated "a switch on a bool with no case for a value"))
+          | None -> Internal_error.unlocated "a switch with no case for a value of its type"))
   | Switch { subject = Constant _; _ }
   | Compare_branch _ | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _
   | Tail_call_value _ | Fault _ ->
@@ -423,7 +429,7 @@ let func names (func : Ssa_ir.func) =
       read_once = Switch_folding.read_once func;
       same = Var_map.empty;
       comparisons = Var_map.empty;
-      decided = Var_map.empty;
+      constants = Var_map.empty;
       sums = Var_map.empty;
       widened = Var_set.empty;
       narrow = Var_set.empty;
@@ -434,11 +440,11 @@ let func names (func : Ssa_ir.func) =
     Switch_folding.reachable_only
       { func with blocks = Array.to_list (walk facts (Array.of_list func.blocks)) }
   in
-  let constant holds = Core_ir.Constant (Bool holds) in
+  let constant value = Core_ir.Constant value in
   (* What nothing reads would else keep the values it reads wide. *)
   let read =
     live facts.harmless
-      (renamed (Var_map.map constant facts.decided) walked.blocks)
+      (renamed (Var_map.map constant facts.constants) walked.blocks)
   in
   let { Narrowing.blocks; same; made } =
     Narrowing.blocks names

@@ -7,8 +7,9 @@
     asks what a value can be: each writes every test, extension and wide
     computation that its rule asks for, and here
 
-    - a comparison with one possible outcome is that outcome, so a switch
-      on it is a jump;
+    - a comparison with one possible outcome is that outcome, and an
+      operation that cannot fault and has one possible result is that
+      constant, so a switch on either is a jump;
     - a check of a value for a build's field that every value passes is
       dropped, and a conversion that every value survives becomes one that
       takes no step ([Always_fits]);
