@@ -6,9 +6,9 @@ The parser process of the sensor app keeps one piece of state, a drop counter. T
 datatype msg    = Arrived | Stop
 datatype report = Summary of {flags : u8, t : i16, peak : u32}
 
-(* val Stream.watch : Stream.reader * msg mailbox * msg -> Process.token
-   val Stream.take  : Stream.reader * local (local bytes -> int)
-                      -> (int, Stream.takeError) result *)
+(* val Process.watch : 'k Process.device * 'm mailbox * 'm -> Process.token
+   val Stream.take   : Stream.reader * local (local bytes -> int)
+                       -> (int, Stream.Take.error) result *)
 
 (* The bytes used: a frame, one byte of noise, or none of a frame that
    is incomplete and can still fit. *)
@@ -44,7 +44,7 @@ fun loop (self, rx, out, room, drops) =
       ; loop (self, rx, out, room, drops) )
 
 fun main ({rx : Stream.reader}, self) =
-  ( Stream.watch (rx, self, Arrived)
+  ( Process.watch (rx, self, Arrived)
   ; loop (self, rx, Routes.samples, Stream.room rx, Counter.create ()) )
 ```
 

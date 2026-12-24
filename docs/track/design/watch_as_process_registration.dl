@@ -17,5 +17,5 @@ item(id: :watch_as_process_registration, title: "Whether a device's watch is one
     a kind of another structure, a use that nothing decides and a use through a structure's
     alias.
     """).
-  asks(question: "Shall a device's watch be Process.watch (thermo, self, Answered) for every kind, instead of I2c.watch and Stream.watch? It changes the examples of designs 13 and 19. Recommended: yes.").
+  closed(as: :done, note: "The owner answered on 24 December 2026, as recommended: option (a). A device's watch is Process.watch (thermo, self, Answered) for every kind, and no made structure binds a watch. It is typed by one abstract type of devices with the kind as its parameter, 'k Process.device, an ordinary polymorphic type; a condition on the argument's type is rejected in design 13's alternatives. Designs 4, 12, 13, 19 and 20 and the plan's rows M9a.2b and M9a.5 state it.").
 }

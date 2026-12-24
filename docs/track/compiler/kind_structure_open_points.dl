@@ -21,5 +21,5 @@ item(id: :kind_structure_open_points, title: "Whether an error case of a device 
     Until the answer, M9a.2b builds what design 13 states; the answer moves where a case is
     bound and changes nothing else of the row.
     """).
-  asks(question: "Shall an error case of a device be named with its operation, Err I2c.Answer.Timeout instead of Err I2c.Timeout, so that two operations of a structure may share a case? It adds a word to each pattern and changes the examples of designs 13 and 19. Recommended: yes.").
+  closed(as: :done, note: "The owner answered on 24 December 2026, as recommended: option (a). An error case of a device is named with its operation, Err I2c.Answer.Timeout of the type I2c.Answer.error, and two operations of a structure may share a case. Design 13 states the structure so, with its two remaining rules between names (operations of one structure differ; a fill declares no case Callback), and designs 4, 19, 20 and 21 and the plan's row M9a.2b follow.").
 }
