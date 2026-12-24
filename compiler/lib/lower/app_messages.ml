@@ -39,7 +39,9 @@ let check settled ~limit =
       let operated =
         List.filter_map
           (fun (message : Mono.message) ->
-            match message.met with Operation -> Some message.sent | Mailbox _ -> None)
+            match message.met with
+            | Operation | Registration -> Some message.sent
+            | Mailbox _ -> None)
           messages
         |> Type_set.of_list
       in
@@ -57,20 +59,27 @@ type numbered = { number : int; figures : Sendable.figures }
 let numbered t (message : Sendable.t) =
   { number = Descriptors.number_of t.descriptors message; figures = message.figures }
 
-type mailbox = No_mailbox | Never_used | Used of numbered
+type mailbox = No_mailbox | Never_used | Used of { message : numbered; registers : bool }
 
 let mailbox t ~entry =
   let is_entry's (message : Mono.message) =
     match message.met with
     | Mailbox mailbox -> mailbox.entry = entry
-    | Operation -> false
+    | Operation | Registration -> false
   in
-  match List.find_opt is_entry's (Mono.messages t.settled) with
+  let messages = Mono.messages t.settled in
+  let registers sent (message : Mono.message) =
+    match message.met with
+    | Registration -> Closed_type.compare message.sent sent = 0
+    | Operation | Mailbox _ -> false
+  in
+  match List.find_opt is_entry's messages with
   | None -> No_mailbox
   | Some { sent; _ } -> (
       match Type_map.find_opt sent t.checked with
       | None -> Never_used
-      | Some message -> Used (numbered t message))
+      | Some message ->
+          Used { message = numbered t message; registers = List.exists (registers sent) messages })
 
 let describe { error; path; met = _ } = Mono.with_path (Sendable.describe error) path
 let descriptors t = t.descriptors

@@ -2,7 +2,7 @@
    its messages, and the services by which one process names another.  Each
    refusal is the whole diagnostic of a build. *)
 
-let class_ ?(start = 1) ?(slots = start) ?mailbox_bytes ?(registrations = 0) name entry : Manifest.process_class =
+let class_ ?(start = 1) ?(slots = start) ?mailbox_bytes ?registrations name entry : Manifest.process_class =
   {
     name;
     entry = { qualifiers = List.tl (List.rev (String.split_on_char '.' entry)) |> List.rev;

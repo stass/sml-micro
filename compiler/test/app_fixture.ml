@@ -33,7 +33,7 @@ let app ~step_bound (manifest : Manifest.t) text =
       entry = entry_of closed stated;
       start = stated.start;
       slots = stated.slots;
-      registrations = stated.registrations;
+      registrations = Option.value stated.registrations ~default:0;
     }
   in
   or_fail Eval.describe_stop

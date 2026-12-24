@@ -339,6 +339,13 @@ let leaf_text cx (computation : Core_ir.computation) =
         [ operand_text cx deadline ]
   | Message_step (Instant_after duration) ->
       applied "instant after" [ operand_text cx duration ]
+  | Message_step (Timer { duration; repeats; message; value }) ->
+      applied
+        (Printf.sprintf "timer %s %s by descriptor %d"
+           (if repeats then "every" else "after")
+           (operand_text cx duration) message.descriptor)
+        (List.map (operand_text cx) value)
+  | Message_step (Cancel token) -> applied "cancel" [ operand_text cx token ]
   | Message_step Own_address -> "own address"
   | Message_step (Service_address service) -> "address of service " ^ operand_text cx service
   | Match _ -> "match"

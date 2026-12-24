@@ -7,7 +7,7 @@ type t = {
   shows : string list;
 }
 
-let class_ ?(start = 1) ?(ring = 128) ?(heap = 4096) ?(mailbox = true) name entry :
+let class_ ?(start = 1) ?(ring = 128) ?(heap = 4096) ?(mailbox = true) ?registrations name entry :
     Manifest.process_class =
   {
     name;
@@ -19,7 +19,7 @@ let class_ ?(start = 1) ?(ring = 128) ?(heap = 4096) ?(mailbox = true) name entr
     heap_space_bytes = heap;
     scratch_bytes = 1024;
     mailbox_bytes = (if mailbox then Some ring else None);
-    registrations = 0;
+    registrations;
     restart = None;
   }
 
@@ -473,6 +473,161 @@ let timed =
        ignore (Process.receiveBy (self, far)) end";
   ]
 
+(* ---- Timers ---- *)
+
+(* A message of each layout, which a timer delivers and which is then sent once
+   more, so that its words are compared, while another timer of the same message
+   repeats, late, over an allocation. *)
+let delivered_by_timer ?(declarations = "") ?(limit = 64) ?(ring = 192) ~ty ~value name =
+  program ("by a timer: " ^ name) ~limit
+    [ class_ "one" "main" ~ring ~registrations:2 ~heap:8192 ]
+    ~shows:[ "registers timer"; "from timer"; "cancels timer" ]
+    (Printf.sprintf
+       "%s\n\
+        fun value n : %s = %s\n\
+        fun main ((), self : (%s) Process.mailbox) =\n\
+        let val me = Process.self self\n\
+        val period = Time.fromMilliseconds 3\n\
+        fun again () = ignore (Process.send (me, Process.receive self))\n\
+        fun rounds (0, size) = size\n\
+        | rounds (n, size) =\n\
+        let val earlier = Int.toString n ^ \"-\"\n\
+        val every = Process.sendEvery (self, period, value n)\n\
+        val once = Process.sendAfter (self, Time.fromMilliseconds 1, value (n + 1))\n\
+        val () = again ()\n\
+        val () = ignore (Process.receive self)\n\
+        val later = earlier ^ Int.toString size\n\
+        in\n\
+        ignore (Process.receive self);\n\
+        Process.cancel once; Process.cancel every;\n\
+        rounds (n - 1, String.size later mod 7)\n\
+        end\n\
+        in ignore (rounds (3, 1)) end"
+       declarations ty value ty)
+
+let ticks = "fun ms n = Time.fromMilliseconds n\nfun work 0 = () | work n = work (n - 1)\n"
+
+let timers =
+  [
+    program "ticks served late"
+      [ class_ "one" "main" ~registrations:1 ]
+      ~shows:[ "fires 1 times"; "fires 2 times"; "0 missed"; "1 missed"; "2 missed" ]
+      (ticks
+     ^ "fun main ((), self : int Process.mailbox) =\n\
+        let val tick = Process.sendEvery (self, ms 3, 7)\n\
+        fun take 0 = Process.cancel tick\n\
+        | take n = (work (n * 40); ignore (Process.receive self); take (n - 1))\n\
+        in take 9 end");
+    program "cancellations before and after the firing"
+      [ class_ "one" "main" ~registrations:3 ]
+      ~shows:
+        [ "removes the place of a canceled timer"; "receives nothing by its deadline";
+          "process 0.0 returns" ]
+      (ticks
+     ^ "fun main ((), self : int Process.mailbox) =\n\
+        let fun quiet n = case Process.receiveBy (self, Time.deadline (ms n)) of\n\
+        NONE => true | SOME _ => false\n\
+        fun one n =\n\
+        let val first = Process.sendAfter (self, ms 2, n)\n\
+        val second = Process.sendEvery (self, ms 2, n + 100)\n\
+        val () = work (n * 9)\n\
+        in\n\
+        Process.cancel first; Process.cancel first; Process.cancel second;\n\
+        if quiet 5 then () else ignore (1 div 0)\n\
+        end\n\
+        in one 0; one 1; one 3; one 6; one 9 end");
+    program "a slot used again"
+      [ class_ "main" "main" ~registrations:1; class_ "peer" "peer" ~mailbox:false ]
+      ~shows:
+        [ "process 0.0 cancels timer 1"; "from timer 2"; "from timer 3"; "process 0.0 returns" ]
+      (ticks
+     ^ "fun peer () = (ignore (Service.send (Services.main, 50));\n\
+        ignore (Service.send (Services.main, 51)))\n\
+        fun main ((), self : int Process.mailbox) =\n\
+        let val old = Process.sendAfter (self, ms 1, 1)\n\
+        val () = work 12\n\
+        val () = Process.cancel old\n\
+        fun until want = if Process.receive self = want then () else until want\n\
+        val _ = Process.sendAfter (self, ms 1, 2)\n\
+        val () = (Process.cancel old; until 2)\n\
+        val last = Process.sendEvery (self, ms 1, 3)\n\
+        in Process.cancel old; until 3; until 3; Process.cancel last end");
+    program "a message and a tick that arrive together"
+      [ class_ "main" "main" ~registrations:1 ~ring:64; class_ "peer" "peer" ~registrations:1 ]
+      ~shows:[ "from timer"; "sends 05 00 00 00 to Services.main" ]
+      (ticks
+     ^ "fun peer ((), self : unit Process.mailbox) =\n\
+        let val beat = Process.sendEvery (self, ms 4, ())\n\
+        fun go 0 = Process.cancel beat\n\
+        | go n = (Process.receive self; ignore (Service.send (Services.main, n)); go (n - 1))\n\
+        in go 8 end\n\
+        fun main ((), self : int Process.mailbox) =\n\
+        let val tick = Process.sendEvery (self, ms 4, 100)\n\
+        fun take sum = case Process.receive self of\n\
+        1 => Process.cancel tick | 100 => take (sum + 1) | n => (work sum; take (sum + n))\n\
+        in take 0 end");
+    program "a timer beside a deadline"
+      [ class_ "one" "main" ~registrations:2 ]
+      ~shows:[ "from timer"; "receives nothing by its deadline"; "process 0.0 returns" ]
+      (ticks
+     ^ "fun main ((), self : int Process.mailbox) =\n\
+        let val tick = Process.sendEvery (self, ms 2, 1)\n\
+        fun count (n, limit) = case Process.receiveBy (self, limit) of\n\
+        SOME m => if n = 40 then n else count (n + m, limit) | NONE => n\n\
+        val () = work (count (0, Time.deadline (ms 9)))\n\
+        in Process.cancel tick; ignore (count (0, Time.deadline (ms 6))) end");
+    program "no registration is free"
+      [ class_ "one" "one" ~registrations:1; class_ "two" "two" ~registrations:0;
+        class_ "three" "three" ~registrations:1 ]
+      ~shows:
+        [ "process 0.0 registers timer 1"; "process 0.0 ends with the fault Quota";
+          "process 1.0 ends with the fault Quota"; "process 2.0 returns" ]
+      (ticks
+     ^ "fun one ((), self : int Process.mailbox) =\n\
+        (ignore (Process.sendAfter (self, ms 1, 1)); ignore (Process.sendAfter (self, ms 1, 2)))\n\
+        fun two ((), self : int Process.mailbox) = ignore (Process.sendEvery (self, ms 1, 1))\n\
+        fun three ((), self : int Process.mailbox) =\n\
+        (ignore (Process.sendAfter (self, ms 1, 1)); ignore (Process.receive self);\n\
+        ignore (Process.sendAfter (self, ms 1, 2)); ignore (Process.receive self))");
+    program "a message as long as the limit and one longer" ~limit:16
+      [ class_ "one" "main" ~registrations:1 ]
+      ~shows:[ "from timer"; "process 0.0 ends with the fault Quota" ]
+      (ticks
+     ^ "fun main ((), self : string Process.mailbox) =\n\
+        let fun grow (text, 0) = text | grow (text, n) = grow (text ^ \"x\", n - 1)\n\
+        fun go n : unit = (ignore (Process.sendAfter (self, ms 0, grow (\"\", n)));\n\
+        ignore (Process.receive self); go (n + 1))\n\
+        in go 10 end");
+    program "timers as values, and ends that leave them armed"
+      [ class_ "one" "one" ~registrations:4; class_ "two" "two" ~registrations:1 ]
+      ~shows:[ "cancels timer"; "process 0.0 returns"; "process 1.0 returns" ]
+      (ticks
+     ^ "fun each (register, self, messages) =\n\
+        List.map (fn m => register (self, Time.fromSeconds 2147483647, m)) messages\n\
+        fun one ((), self : int Process.mailbox) =\n\
+        let val kept = each (Process.sendEvery, self, [1, 2]) in\n\
+        List.app Process.cancel (each (Process.sendAfter, self, [3, 4]));\n\
+        ignore (Process.sendAfter (self, ms 0, 5));\n\
+        ignore (Process.receive self);\n\
+        List.app Process.cancel kept;\n\
+        ignore (Process.sendEvery (self, ms 1, 6)) end\n\
+        fun two ((), self : string Process.mailbox) =\n\
+        (ignore (each (Process.sendEvery, self, [\"never\"])); work 30)");
+    delivered_by_timer "the unit" ~ty:"unit" ~value:"ignore (n + 0)";
+    delivered_by_timer "a bool" ~ty:"bool" ~value:"n mod 2 = 0";
+    delivered_by_timer "an int" ~ty:"int" ~value:"n * 1000";
+    delivered_by_timer "a u64" ~ty:"u64" ~value:"U64.fromInt n * 0w6000000000";
+    delivered_by_timer "an option" ~ty:"int option" ~value:"if n = 2 then NONE else SOME n";
+    delivered_by_timer "a string" ~ty:"string" ~value:"\"n = \" ^ Int.toString n";
+    delivered_by_timer "two ints and a vector" ~ty:"int * int * int vector"
+      ~value:"(n, n + 1, Vector.tabulate (3, fn i => i * n))";
+    delivered_by_timer "a boxed datatype"
+      ~declarations:"datatype word = Said of string * int | Counted of int * int * int * int"
+      ~ty:"word" ~value:"if n = 3 then Said (\"three\", n) else Counted (n, 2, 3, n)";
+    delivered_by_timer "a walk of several steps" ~limit:256 ~ring:1024 ~ty:"int vector"
+      ~value:"Vector.tabulate (60, fn i => i * n)";
+  ]
+
 let shades = "datatype shade = Red | Green of u8 | Blue of {b : bool, a : int option}\n\
               datatype 'a only = Only of 'a"
 
@@ -503,8 +658,7 @@ let kinds =
 let noted =
   [
     program "One step"
-      [ class_ "main" "main"; class_ "sensor" "sensor";
-        class_ "person" "person" ~mailbox:false; class_ "screen" "screen" ]
+      [ class_ "main" "main" ~registrations:1; class_ "sensor" "sensor"; class_ "screen" "screen" ]
       ~shows:[ "process 0.0 sends 15 00 00 00 to Services.screen"; "process 0.0 returns" ]
       "";
     program "A sequence"

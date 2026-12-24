@@ -2,7 +2,7 @@
    listings show it, the mailbox of each class in the image, and what a build
    refuses.  What the programs mean is the evaluator's to say (test_app_run). *)
 
-let class_ ?(start = 1) ?mailbox_bytes ?(registrations = 0) name entry : Manifest.process_class =
+let class_ ?(start = 1) ?mailbox_bytes ?registrations name entry : Manifest.process_class =
   {
     name;
     entry = { qualifiers = []; name = entry };
@@ -169,6 +169,40 @@ let goldens =
         "  LI r0,1";
         "  LI r1,1";
         "  JMP -21" ];
+    golden "timers"
+      [ class_ "one" "main" ~mailbox_bytes:1024 ~registrations:3 ]
+      "fun main ((), self : int Process.mailbox) =\n\
+       let val every = Process.sendEvery (self, Time.fromMicroseconds 500, 7)\n\
+       in ignore (Process.sendAfter (self, Time.fromMicroseconds 500, 8));\n\
+       ignore (Process.receive self); Process.cancel every end"
+      [ "main.0:";
+        "  LI r0,500";
+        "  MOV r1,r0";
+        "  SAR r1,31";
+        "  MOV r2,r0";
+        "  MOV r3,r1";
+        "  LI r4,1";
+        "  LI r5,7";
+        "  TIMER r2,r5,0";
+        "  MOV r3,r0";
+        "  MOV r4,r1";
+        "  LI r5,0";
+        "  LI r6,8";
+        "  TIMER r3,r6,0";
+        "  RECV r3,0";
+        "  CANCEL r2";
+        "  RET r0,0" ];
+    golden "a timer whose message has no word"
+      [ class_ "one" "main" ~mailbox_bytes:1024 ~registrations:1 ]
+      "fun main ((), self : unit Process.mailbox) =\n\
+       ignore (Process.sendEvery (self, Time.fromMicroseconds 500, ()))"
+      [ "main.0:";
+        "  LI r0,500";
+        "  MOV r1,r0";
+        "  SAR r1,31";
+        "  LI r2,1";
+        "  TIMER r0,r0,0";
+        "  RET r0,0" ];
     golden "a receive in a loop" one loop
       [ "main.0:";
         "  RESERVE 18";
@@ -432,6 +466,20 @@ let refusals =
       [ "process class one: [[process]] mailbox_bytes is 20, and the mailbox needs 24, for \
          its largest message and the markers of 2 registrations" ];
     refused "a ring with its markers" (main ~mailbox_bytes:24 ~registrations:2 ()) receives [];
+    refused "registrations not stated where the program registers"
+      [ class_ "one" "one" ~mailbox_bytes:16; class_ "two" "two" ~mailbox_bytes:16;
+        class_ "three" "three" ~mailbox_bytes:20 ~registrations:0 ]
+      "fun one ((), self : int Process.mailbox) =\n\
+       ignore (Process.sendAfter (self, Time.fromSeconds 1, 1))\n\
+       fun two ((), self : bool Process.mailbox) = ignore (Process.receive self)\n\
+       fun three ((), self : int Process.mailbox) = ignore (Process.receive self)"
+      [ "process class one: [[process]] has no key registrations, which a class states where the \
+         program registers a timer whose message its mailbox takes: the most that a process of it \
+         holds at once, or 0 where it registers none" ];
+    refused "a cancellation alone" (main ~mailbox_bytes:16 ())
+      "fun main ((), self : int Process.mailbox) =\n\
+       let fun stop NONE = () | stop (SOME t) = Process.cancel t in\n\
+       ignore (Process.receive self); stop NONE end" [];
     refused "registrations for a mailbox never used" (main ~registrations:2 ())
       "fun main ((), _ : int Process.mailbox) = ()" [];
     refused "registrations of a unit entry" (main ~registrations:1 ()) "fun main () = ()"

@@ -37,6 +37,11 @@ val written : t list
     an option of each layout taken by a deadline, and the arithmetic of time. *)
 val timed : t list
 
+(** The programs that register timers: ticks served late, cancellations before and
+    after a firing, slots used again, a tick beside a message or a deadline, no
+    registration free, and a message of each layout by a timer. *)
+val timers : t list
+
 (** The messages of each kind of type. *)
 val kinds : t list
 

@@ -1,0 +1,10 @@
+item(id: :recorder_orders_timer_entries, title: "The app recorder states the order of a process's timer entries again", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    `first_registration_timer` in runtime/test/app_record.c computes the timer entry of a process's
+    first registration slot, as the static `first_timer` of runtime/src/peers.c does. If the order
+    of the entries changes in one alone, the comparison of compiled apps fails and seems to blame the
+    engine. One function that runtime/src/peers.h declares would serve both; make it with the
+    next change to that file, which runs the checks of the boards anyway.
+  """).
+}

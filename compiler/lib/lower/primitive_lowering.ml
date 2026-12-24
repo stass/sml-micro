@@ -51,10 +51,11 @@ type form =
   | Receive_in
   | Receive_by
   | Instant_after
+  | Timer of { repeats : bool }
+  | Cancel
   | Own_address
   | Service_address
   | Service_number of { class_name : string }
-  | Not_compiled
   | Body of string
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
@@ -158,8 +159,9 @@ let form : Primitive.t -> form = function
   | Named Service_whereis -> Service_address
   | Named Process_receive_by -> Receive_by
   | Named Time_due -> Instant_after
-  | Named (Process_send_after | Process_send_every | Process_cancel) ->
-      Not_compiled
+  | Named Process_send_after -> Timer { repeats = false }
+  | Named Process_send_every -> Timer { repeats = true }
+  | Named Process_cancel -> Cancel
   | Service { class_name } -> Service_number { class_name }
   | Named Bytes_limit -> Bytes_limit
   | Named Object_too_large_fault -> Fault Object_too_large

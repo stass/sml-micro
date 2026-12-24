@@ -311,6 +311,16 @@ type message_step = private
   | Instant_after of operand
       (** reads the clock and defines the instant, a [u64], this many
           microseconds, a [u64], later *)
+  | Timer of { duration : operand; repeats : bool; message : message; value : operand list }
+      (** registers a timer that delivers a copy of [value], the leaves of
+          [message], to the process itself [duration] microseconds, a [u64],
+          later, and again after each further [duration] where it [repeats];
+          defines the registration's token, a [u32]; it faults with Quota where
+          the process has no free registration or the message is above the app's
+          limit *)
+  | Cancel of operand
+      (** ends the registration whose token this [u32] is, if it is one, and
+          defines nothing *)
   | Own_address  (** defines the address of the process, [address_leaves] *)
   | Service_address of operand
       (** defines the option of the address of the process that the service of
@@ -833,6 +843,13 @@ val receive_by :
   Core_name.authority -> deadline:operand -> message:message -> given:given -> computation
 
 val instant_after : Core_name.authority -> duration:operand -> computation
+
+val timer :
+  Core_name.authority ->
+  duration:operand -> repeats:bool -> message:message -> value:operand list -> computation
+
+val cancel : Core_name.authority -> token:operand -> computation
+
 val own_address : Core_name.authority -> computation
 val service_address : Core_name.authority -> service:operand -> computation
 

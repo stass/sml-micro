@@ -26,9 +26,10 @@
       memory reserved for it: at least 1, and equal to [start] where that is
       not 0, which is its default;
     - [memory], where that memory lies: ["normal"], the default, or ["fast"];
-    - [registrations], the registration slots of each process, 0 by default,
-      each with room for one marker in the ring of the mailbox, and like
-      the ring in no image where the program uses no mailbox of the class: over
+    - [registrations], the registration slots of each process, each with
+      room for one marker in the ring of the mailbox.  [None] is a class that
+      does not state them, which has none; a build refuses it where the program
+      registers a message of the class's type.  They are like the ring in no image where the program uses no mailbox of the class: over
       the app, its most in a class times the process slots are at most 2^32;
     - [on_exit], what follows a return: ["stop"], the default, or ["restart"],
       which a class with [start] 0 may not state;
@@ -54,7 +55,7 @@ type process_class = {
   mailbox_bytes : int option;
       (** of the ring of each process, where the table states it; whether a
           class must, and the least it may, follow from its messages *)
-  registrations : int;
+  registrations : int option;
   restart : Container.restart option;  (** [None] for a class that restarts nothing *)
 }
 

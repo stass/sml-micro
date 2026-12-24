@@ -103,14 +103,14 @@ let timers =
     accepted "a receive with a deadline"
       (box ^ "ignore (Process.receiveBy (box (), Time.deadline (Time.fromSeconds 1)))\n");
     accepted "a receive with a deadline, not applied" (box ^ "fn t => Process.receiveBy (box (), t)\n");
-    refused "a timer" "Process.sendAfter (box (), Time.fromSeconds 1, 1)"
-      "basis/process.sml:110:7: `Process.sendAfter` is not compiled yet; instantiation \
-       path: main.0 -> sendAfter.1 (used at m.sml:4:15)";
-    refused "a timer that repeats" "Process.sendEvery (box (), Time.fromSeconds 1, 1)"
-      "basis/process.sml:112:7: `Process.sendEvery` is not compiled yet; instantiation \
-       path: main.0 -> sendEvery.1 (used at m.sml:4:15)";
-    refused "a cancellation" "fn t => Process.cancel t"
-      "m.sml:4:23: `Process.cancel` is not compiled yet; instantiation path: main.0";
+    accepted "a timer" (box ^ "Process.sendAfter (box (), Time.fromSeconds 1, 1)\n");
+    accepted "a timer that repeats" (box ^ "Process.sendEvery (box (), Time.fromSeconds 1, 1)\n");
+    accepted "a cancellation" (box ^ "fn t => Process.cancel t\n");
+    refused "a function in a timer's message"
+      "fn (b : (int -> int) Process.mailbox) => Process.sendAfter (b, Time.fromSeconds 1, fn n => n)"
+      "basis/process.sml:110:7: a value of type int -> int cannot be a message: it holds a function; send the data the function would be applied to or a constructor that \
+       names what to do, and let the receiver apply its own function; \
+       instantiation path: main.0 -> sendAfter.1 (used at m.sml:4:56)";
     refused "a token sent" "fn (p : Process.token Process.pid, t) => Process.send (p, t)"
       "m.sml:4:56: a value of type token cannot be a message: it holds a token, which \
        only the process that has it can use; instantiation path: main.0";

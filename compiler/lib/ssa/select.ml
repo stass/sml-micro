@@ -867,14 +867,25 @@ let build (scratch : scratch) (build : Core_ir.build) =
   let writes = List.map write build.fields in
   { nothing with parts; scratch = loaded scratch; steps = (reserve :: writes) @ [ seal_step ] }
 
-(* A step on mailboxes or addresses.  A send's address and then its message are
-   placed from the result's place on, where the outcome replaces the first word
-   of the address; a message of no word is read from nowhere, and admission
-   wants the B that the send then does not use to be 0.  The other steps write
-   the run of what they define, or the one option, at the result's place. *)
+(* A step on mailboxes or addresses.  A send's address, or a timer's duration and
+   whether it repeats, and then the message are placed from the result's place on,
+   where the outcome or the token replaces their first word; a message of no word
+   is read from nowhere, and admission wants the B that the step then does not use
+   to be 0.  A cancellation reads its token and writes nothing.  The other steps
+   write the run of what they define, or the one option, at the result's place. *)
 let message_step (scratch : scratch) (step : Core_ir.message_step) =
   let at_result opcode second = { opcode; a = Result_word 0; second } in
   let layout = scratch.layout in
+  let u32 value : Core_ir.operand = Constant (Integer { integer = U32; value }) in
+  let with_message opcode before (message : Core_ir.message) value =
+    let before = List.map (whole layout) before and value = List.map (whole layout) value in
+    let first = if placed_words value = 0 then Immediate 0 else Result_word (placed_words before) in
+    { nothing with
+      parts = before @ value;
+      steps = [ at_result opcode first ];
+      message = Some { descriptor = message.descriptor; taken = 0 };
+    }
+  in
   match step with
   | Send { destination; message; value } ->
       let opcode, address =
@@ -882,13 +893,15 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
         | To_process { slot; generation } -> (Isa_types.Opcode_send, [ slot; generation ])
         | To_service service -> (Isa_types.Opcode_sends, [ service ])
       in
-      let address = List.map (whole layout) address and value = List.map (whole layout) value in
-      let first = if placed_words value = 0 then Immediate 0 else Result_word (placed_words address) in
+      with_message opcode address message value
+  | Timer { duration; repeats; message; value } ->
+      let repeats = u32 (Exact.of_int (Bool.to_int repeats)) in
+      with_message Isa_types.Opcode_timer [ duration; repeats ] message value
+  | Cancel token ->
+      let token = from_slot scratch token 0 in
       { nothing with
-        parts = address @ value;
-        steps = [ at_result opcode first ];
-        message = Some { descriptor = message.descriptor; taken = 0 };
-      }
+        scratch = loaded scratch;
+        steps = [ { opcode = Opcode_cancel; a = token; second = Immediate 0 } ] }
   | Receive { placement; message } ->
       let opcode, taken =
         match placement with
@@ -902,9 +915,8 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
   | Receive_by { deadline; message; given = _ } ->
       (* The deadline and the token stand where the step writes what it gives.
          No reply target closes with the wait, which the token 0 says. *)
-      let no_token : Core_ir.operand = Constant (Integer { integer = U32; value = Exact.zero }) in
       { nothing with
-        parts = [ whole layout deadline; whole layout no_token ];
+        parts = [ whole layout deadline; whole layout (u32 Exact.zero) ];
         steps = [ at_result Isa_types.Opcode_recvby (Immediate 0) ];
         message = Some { descriptor = message.descriptor; taken = message.words };
       }
@@ -920,7 +932,9 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
 let awaited : Ssa_ir.operation -> Core_ir.message option = function
   | Compute (Message_step (Receive_by { message; deadline = _; given = _ })) -> Some message
   | Compute
-      ( Message_step (Send _ | Receive _ | Instant_after _ | Own_address | Service_address _)
+      ( Message_step
+          ( Send _ | Receive _ | Instant_after _ | Timer _ | Cancel _ | Own_address
+          | Service_address _ )
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
       | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _

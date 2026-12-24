@@ -27,14 +27,27 @@ static bool		by_service;
 static uint32_t		service_named;
 
 /*
- * The bytes of the message at the head of a mailbox, which the ring may
- * overwrite once the record is removed.
+ * The bytes of a message, which its ring or its registration may overwrite once
+ * it is taken.  Where a timer fired it, token is the timer's and missed counts
+ * the firings that the message stands for beyond the first.
  */
 typedef struct message_copy message_copy_t;
 struct message_copy {
 	uint8_t		bytes[SMLM_IMAGE_GREATEST_MESSAGE_LIMIT];
 	uint32_t	count;
+	bool		fired;
+	uint32_t	token;
+	uint32_t	missed;
 };
+
+static void
+copy_record(const smlm_record_t *record, message_copy_t *out)
+{
+	out->count = record->bytes;
+	for (uint32_t i = 0; i < out->count; i++)
+		out->bytes[i] = i < record->first_bytes ? record->first[i] :
+		    record->second[i - record->first_bytes];
+}
 
 static bool
 copy_head(const smlm_mailbox_t *m, message_copy_t *out)
@@ -43,11 +56,7 @@ copy_head(const smlm_mailbox_t *m, message_copy_t *out)
 
 	if (smlm_mailbox_head(m, &head) != SMLM_MAILBOX_MESSAGE)
 		return (false);
-	out->count = head.record.bytes;
-	for (uint32_t i = 0; i < out->count; i++)
-		out->bytes[i] = i < head.record.first_bytes ?
-		    head.record.first[i] :
-		    head.record.second[i - head.record.first_bytes];
+	copy_record(&head.record, out);
 	return (true);
 }
 
@@ -184,19 +193,51 @@ waiting_message(const smlm_peers_t *peers, uint32_t slot)
 	const smlm_inbox_t *inbox = peers == NULL ? NULL :
 	    peers->slots[slot].inbox;
 	message_copy_t copy = { .count = 0 };
+	smlm_mailbox_head_t head;
+	smlm_firing_t firing;
 
-	if (inbox != NULL)
-		(void)copy_head(&inbox->mailbox, &copy);
+	if (inbox == NULL || copy_head(&inbox->mailbox, &copy))
+		return (copy);
+	if (smlm_mailbox_head(&inbox->mailbox, &head) == SMLM_MAILBOX_MARKER &&
+	    smlm_registrations_firing(&inbox->registrations, head.slot,
+	    &firing)) {
+		copy_record(&firing.record, &copy);
+		copy.fired = true;
+		copy.token = firing.token;
+		copy.missed = firing.missed;
+	}
 	return (copy);
 }
 
+/* What a receive that was given message did, unless it waits or faults. */
 static void
-print_receive(const smlm_peers_t *peers, uint32_t slot,
-    const message_copy_t *message)
+print_receipt(const smlm_peers_t *peers, uint32_t slot,
+    const message_copy_t *message, smlm_receipt_t receipt)
 {
-	print_actor(peers, slot);
-	fputs("receive ", stdout);
-	print_message(message);
+	switch (receipt) {
+	case SMLM_RECEIPT_TAKEN:
+		print_actor(peers, slot);
+		if (message->fired)
+			printf("tick %" PRIu32 " %" PRIu32 " ", message->token,
+			    message->missed);
+		else
+			fputs("receive ", stdout);
+		print_message(message);
+		break;
+	case SMLM_RECEIPT_TIMED_OUT:
+		print_actor(peers, slot);
+		puts("gave_up");
+		break;
+	case SMLM_RECEIPT_REMOVED:
+		print_actor(peers, slot);
+		puts("removed");
+		break;
+	case SMLM_RECEIPT_BAD_MESSAGE:
+	case SMLM_RECEIPT_WAITING:
+	case SMLM_RECEIPT_BUILD_OPEN:
+	case SMLM_RECEIPT_NO_ROOM:
+		break;
+	}
 }
 
 smlm_receipt_t
@@ -209,8 +250,7 @@ recorded_receive(const smlm_peers_t *peers, uint32_t slot,
 
 	receipt = smlm_peers_receive(peers, slot, objects, space, descriptor,
 	    to);
-	if (receipt == SMLM_RECEIPT_TAKEN)
-		print_receive(peers, slot, &copy);
+	print_receipt(peers, slot, &copy, receipt);
 	return (receipt);
 }
 
@@ -222,12 +262,7 @@ recorded_receive_by(const smlm_peers_t *peers, uint32_t slot,
 	smlm_receipt_t receipt;
 
 	receipt = smlm_peers_receive_by(peers, slot, objects, descriptor, at);
-	if (receipt == SMLM_RECEIPT_TAKEN)
-		print_receive(peers, slot, &copy);
-	else if (receipt == SMLM_RECEIPT_TIMED_OUT) {
-		print_actor(peers, slot);
-		puts("gave_up");
-	}
+	print_receipt(peers, slot, &copy, receipt);
 	return (receipt);
 }
 
@@ -242,6 +277,75 @@ recorded_instant(const smlm_peers_t *peers, uint32_t slot, uint64_t us)
 		printf("instant %" PRIu64 "\n", instant);
 	}
 	return (instant);
+}
+
+/*
+ * The number of the app's timer entry of the process's first registration slot:
+ * those of its slots stand before that of its receive, the last.
+ */
+static uint32_t
+first_registration_timer(const smlm_process_slot_t *s)
+{
+	return (s->timers_end - 1 - s->inbox->registrations.count);
+}
+
+/* When the timer that holds token, which the process has, is due. */
+static uint64_t
+due_of(const smlm_peers_t *peers, const smlm_process_slot_t *s, uint32_t token)
+{
+	const smlm_registrations_t *r = &s->inbox->registrations;
+
+	for (uint32_t i = 0; i < r->count; i++)
+		if (smlm_registrations_token(r, i) == token)
+			return (smlm_timers_due(peers->timers, peers->app,
+			    first_registration_timer(s) + i));
+	abort();
+}
+
+smlm_enrollment_t
+recorded_timer(const smlm_peers_t *peers, uint32_t slot,
+    smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *at)
+{
+	const smlm_enrollment_t how = smlm_peers_timer(peers, slot, objects, pc,
+	    descriptor, message, at);
+
+	if (how == SMLM_ENROLLED) {
+		print_actor(peers, slot);
+		printf("registered %" PRIu32 " %" PRIu64 "\n", *at,
+		    due_of(peers, &peers->slots[slot], *at));
+	}
+	return (how);
+}
+
+void
+recorded_cancel(const smlm_peers_t *peers, uint32_t slot, uint32_t token)
+{
+	smlm_peers_cancel(peers, slot, token);
+	/* A process that is alone has no registration. */
+	if (peers != NULL) {
+		print_actor(peers, slot);
+		printf("canceled %" PRIu32 "\n", token);
+	}
+}
+
+void
+recorded_serve_timer(const smlm_peers_t *peers, uint32_t slot, uint32_t number)
+{
+	const smlm_process_slot_t *s = &peers->slots[slot];
+	const smlm_registration_t *registration = NULL;
+	uint32_t before = 0;
+
+	if (s->process != NULL && number + 1 != s->timers_end) {
+		registration = &s->inbox->registrations.slots[number -
+		    first_registration_timer(s)];
+		before = registration->firings;
+	}
+	smlm_peers_serve_timer(peers, slot, number);
+	if (registration != NULL)
+		printf("fired %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32
+		    "\n", slot, s->generation, registration->token,
+		    registration->firings - before);
 }
 
 void

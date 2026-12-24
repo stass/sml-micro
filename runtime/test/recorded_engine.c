@@ -5,11 +5,13 @@
  */
 
 /*
- * The engine, with the end of a process reported (app_record.h).
+ * The engine, with the end of a process and the firing of a timer reported
+ * (app_record.h).
  */
 
 #include "app_record.h"
 
+#define	smlm_peers_serve_timer	recorded_serve_timer
 /*
  * Stands in the scope of the engine and of the worker whose process has ended,
  * for the number of its slot, which the slot does not hold.

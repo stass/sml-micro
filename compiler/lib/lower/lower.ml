@@ -1863,6 +1863,13 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       lower_receive_by ~name cx builder exp result primitive ~arg_ty deadline
   | Instant_after, [ duration ] ->
       compute builder (Core_ir.instant_after cx.state.authority ~duration)
+  | Timer { repeats }, duration :: value ->
+      let message = message_of cx exp primitive ~arg_ty in
+      define cx builder name exp.span result
+        (Core_ir.timer cx.state.authority ~duration ~repeats ~message ~value)
+  | Cancel, [ token ] ->
+      ignore (define cx builder name exp.span [] (Core_ir.cancel cx.state.authority ~token));
+      []
   | Own_address, [] -> compute builder (Core_ir.own_address cx.state.authority)
   | Service_address, [ service ] ->
       compute builder (Core_ir.service_address cx.state.authority ~service)
@@ -1963,8 +1970,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | View_length _ | View_read _ | View_slice _ | Bit_read | Append_views
       | Bytes_limit | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _
       | Bytes_seal | Bytes_seal_in | Receive | Receive_in | Receive_by
-      | Instant_after | Own_address | Service_address
-      | Service_number _ | Not_compiled ),
+      | Instant_after | Timer _ | Cancel | Own_address | Service_address
+      | Service_number _ ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 

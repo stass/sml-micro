@@ -659,6 +659,11 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
       let received = List.filteri (fun index _ -> index < count) defined in
       native_giving received Process_receive_by [ []; [ deadline ] ]
   | Message_step (Instant_after duration) -> native Time_due [ [ duration ] ]
+  | Message_step (Timer { duration; repeats; message = _; value }) ->
+      native
+        (if repeats then Process_send_every else Process_send_after)
+        [ []; [ duration ]; value ]
+  | Message_step (Cancel token) -> native Process_cancel [ [ token ] ]
   | Message_step Own_address -> native Process_self [ [] ]
   | Message_step (Service_address service) -> native Service_whereis [ [ service ] ]
   | Read_element { indexed; index } ->

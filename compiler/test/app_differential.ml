@@ -68,6 +68,11 @@ let act_of_line classes line =
   in
   match String.split_on_char ' ' line with
   | [ "clock"; value ] -> { event = Observed (number value); found_no_room = None }
+  | [ "fired"; slot; generation; token; count ] ->
+      { event =
+          Fired
+            { process = address slot generation; token = number token; count = number count };
+        found_no_room = None }
   | slot :: generation :: words ->
       let act =
         match words with
@@ -77,6 +82,15 @@ let act_of_line classes line =
             sent (To_service { class_name = service named }) answer
         | [ "receive"; hex ] -> (
             match bytes_of_hex hex with Some bytes -> App_run.Received bytes | None -> bad ())
+        | [ "tick"; token; missed; hex ] -> (
+            match bytes_of_hex hex with
+            | Some bytes ->
+                Received_from_timer { token = number token; missed = number missed; bytes }
+            | None -> bad ())
+        | [ "removed" ] -> Removed_marker
+        | [ "registered"; token; due ] ->
+            Registered { token = number token; due = number due }
+        | [ "canceled"; token ] -> Canceled (number token)
         | [ "gave_up" ] -> Gave_up
         | [ "instant"; ticks ] -> Made_instant (number ticks)
         | [ "whereis"; named; "none" ] ->
@@ -167,12 +181,14 @@ let recorded ~runners ~image classes ({ runner; fuel; options; pace } : run) =
 
 (* ---- What must hold of a record ---- *)
 
-(* The bytes of each slot's ring.  Slots are numbered through the classes that
+(* The bytes of each slot's ring for messages, without those set aside for the
+   markers of its registrations.  Slots are numbered through the classes that
    start processes, in order. *)
 let rings classes =
   List.concat_map
     (fun (stated : Manifest.process_class) ->
-      List.init stated.start (fun _ -> Option.value stated.mailbox_bytes ~default:0))
+      let aside = Image.marker_bytes * Option.value stated.registrations ~default:0 in
+      List.init stated.start (fun _ -> Option.value stated.mailbox_bytes ~default:0 - aside))
     classes
 
 let record_bytes message = Image.record_framing_bytes + ((message + 3) / 4 * 4)
@@ -205,17 +221,16 @@ let mailboxes_hold ({ classes; _ } : App_programs.t) lines =
         if used slot + bytes <= rings.(slot) then
           fail "event %d is refused a mailbox with room" index
     | Received _ -> ignore (Queue.pop queues.(process.slot))
-    | Received_from_timer _ | Removed_marker | Registered _ | Canceled _ ->
-        fail "event %d is of a timer, which no compiled program has" index
     | Returned | Faulted _ -> Queue.clear queues.(process.slot)
-    | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ | Gave_up | Made_instant _ -> ()
+    | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ | Gave_up | Made_instant _
+    | Received_from_timer _ | Removed_marker | Registered _ | Canceled _ ->
+        ()
   in
   List.iteri
     (fun index { event; found_no_room } ->
       match event with
       | Acted { process; act } -> step index process act found_no_room
-      | Observed _ -> ()
-      | Fired _ -> fail "event %d is of a timer, which no compiled program has" index)
+      | Observed _ | Fired _ -> ())
     lines
 
 let acts_of slot (events : App_run.event list) =
@@ -360,25 +375,31 @@ let says tally part = List.exists (contains ~part) tally.said
 
 let seeds =
   [ "outcomes_exchanged"; "fields_exchanged"; "no_wake"; "origin_over_message";
-    "exact_refused"; "outcome_unwritten" ]
+    "exact_refused"; "outcome_unwritten"; "token_kept"; "firing_lost"; "canceled_live" ]
 
 (* The first program whose comparison finds the runner's fault, and what it
    finds.  One that the fault keeps from its end says nothing. *)
 let caught ~runners ~work_dir seed programs =
-  let run = { runner = "app_runner_seed_" ^ seed; fuel = whole_grant; options = 0; pace = 0 } in
+  let runner = "app_runner_seed_" ^ seed in
+  let still = { runner; fuel = whole_grant; options = 0; pace = 0 } in
+  let paced = List.map (fun run -> { run with runner }) paced_runs in
+  let differs (program : App_programs.t) image run =
+    match recorded ~runners ~image program.classes run with
+    | exception Failed _ -> None
+    | { whole = false; _ } -> None
+    | record -> (
+        match judged program (evaluated program) record with
+        | () -> None
+        | exception Failed text -> Some (program.name ^ ": " ^ text))
+  in
   List.find_map
     (fun (program : App_programs.t) ->
       match build Driver.chosen program with
       | Not_built _ -> None
-      | Image bytes -> (
+      | Image bytes ->
           let image = image_file work_dir bytes in
-          match recorded ~runners ~image program.classes run with
-          | exception Failed _ -> None
-          | { whole = false; _ } -> None
-          | record -> (
-              match judged program (evaluated program) record with
-              | () -> None
-              | exception Failed text -> Some (program.name ^ ": " ^ text))))
+          List.find_map (differs program image)
+            (still :: (if reads_the_clock program then paced else [])))
     programs
 
 (* ---- All ---- *)
@@ -423,7 +444,7 @@ let () =
   in
   let total = { runs = 0; events = 0; said = [] } in
   let written =
-    App_programs.written @ App_programs.timed @ App_programs.kinds
+    App_programs.written @ App_programs.timed @ App_programs.timers @ App_programs.kinds
     @ App_programs.of_note (read_file note) @ of_directory directory
   in
   List.iter

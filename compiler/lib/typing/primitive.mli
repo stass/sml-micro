@@ -320,6 +320,9 @@ type t =
     a primitive with a body (Body_only_check). *)
 val body_only : named -> bool
 
+(** Whether a primitive registers a delivery of a message to the process itself. *)
+val registers : t -> bool
+
 (** [message_type primitive ty]: where [primitive] is a message operation,
     the type of its message in a use of it at the function type [ty]: the
     message sent, or the messages of the mailbox or the service it is given. *)

@@ -39,7 +39,6 @@
    [value_instances] and [value_used]. *)
 
 type unsupported =
-  | Time_operation of string
   | Captured_polymorphic_value
 
 (* Mono reads every type through Types.revealed_view, which views an
@@ -532,7 +531,7 @@ type registry = {
 
 (* A message operation a walk met: where it stands, the type of its message,
    closed, the place that type is of and the instance whose walk met it. *)
-type met = Operation | Mailbox of { entry : int }
+type met = Operation | Registration | Mailbox of { entry : int }
 
 type message = {
   operation : Span.t;
@@ -550,11 +549,13 @@ module Message_set = Set.Make (struct
     | 0 -> (
         match Closed_type.compare sent sent' with
         | 0 -> (
-            match (met, met') with
-            | Operation, Operation -> 0
-            | Operation, Mailbox _ -> -1
-            | Mailbox _, Operation -> 1
-            | Mailbox { entry }, Mailbox { entry = entry' } -> Int.compare entry entry')
+            (* An entry's position is not negative. *)
+            let rank = function
+              | Operation -> -2
+              | Registration -> -1
+              | Mailbox { entry } -> entry
+            in
+            Int.compare (rank met) (rank met'))
         | order -> order)
     | order -> order
 end)
@@ -654,8 +655,6 @@ let arity (binding : Typed_tree.function_binding) =
 (* Diagnostics *)
 
 let unsupported_text = function
-  | Time_operation operation ->
-      operation ^ " is not compiled yet"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
        does not stand in is not compiled yet"
@@ -1975,28 +1974,12 @@ let note_message cx span message met =
       :: cx.state.messages
   end
 
-(* What a program calls the primitives over registrations, which nothing lowers yet. *)
-let time_operations =
-  [
-    (Primitive.Process_send_after, "`Process.sendAfter`");
-    (Process_send_every, "`Process.sendEvery`");
-    (Process_cancel, "`Process.cancel`");
-  ]
-
-let time_operation : Primitive.t -> string option = function
-  | Named named as primitive when Primitive_lowering.form primitive = Not_compiled ->
-      Some
-        (Option.value ~default:(Primitive.name named) (List.assoc_opt named time_operations))
-  | Named _ | Overloaded _ | Service _ -> None
-
 (* A use of a primitive, applied or as a value: a message operation is noted
    with the type it sends. *)
 let walk_operation cx (exp : Typed_tree.exp) primitive =
+  let met = if Primitive.registers primitive then Registration else Operation in
   Option.iter
-    (fun operation -> refuse (maker cx) (Unsupported (Time_operation operation)) exp.span)
-    (time_operation primitive);
-  Option.iter
-    (fun message -> note_message cx exp.span message Operation)
+    (fun message -> note_message cx exp.span message met)
     (Primitive.message_type primitive exp.ty)
 
 let rec walk_exp cx (exp : Typed_tree.exp) =

@@ -45,9 +45,9 @@ which they arrived. All its waiting is receiving.
 
 ## One step
 
-The process asks, and goes back to its one `receive`. The answer is a message like
-any other. Between the question and the answer the process takes
-whatever comes, and needs nothing special for it.
+The process asks once a second, and goes back to its one `receive`. The answer is a
+message like any other, and so is the reminder that a second has passed. Between the
+question and the answer the process takes whatever comes, and needs nothing special for it.
 
 ```sml
 datatype message = Show | Celsius of int | Stop
@@ -62,21 +62,24 @@ fun run (self : message Process.mailbox) =
       ; run self )
   | Stop => ()
 
-fun main ((), self) = run self
+fun main ((), self) =
+  ( Process.sendEvery (self, Time.fromSeconds 1, Show)
+  ; run self )
 ```
 
-The rest of the program stands for the sensor, a person who presses a button
-twice, and a screen that switches everything off after two readings:
+`Process.sendEvery (self, time, message)` has the message come to the process
+itself, again and again, each time after that long. The manifest, the file that lists
+the processes of an app and their memory, says `registrations = 1` for `main`: it
+holds one such timer at a time. A process that
+is late finds one `Show` waiting, not one for each second that it missed.
+
+The rest of the program stands for the sensor, and for a screen that switches
+everything off after two readings:
 
 ```sml
 fun sensor ((), self : message Process.pid Process.mailbox) : unit =
   let val client = Process.receive self
   in Process.send (client, Celsius 21); sensor ((), self) end
-
-fun person () =
-  ( Service.send (Services.main, Show)
-  ; Service.send (Services.main, Show)
-  ; () )
 
 fun screen ((), self : int Process.mailbox) =
   ( Process.receive self

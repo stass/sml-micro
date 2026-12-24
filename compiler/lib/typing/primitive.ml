@@ -387,6 +387,28 @@ let body_only = function
   | Time_due | Process_receive_by | Process_send_after | Process_send_every | Process_cancel ->
       false
 
+let registers = function
+  | Named (Process_send_after | Process_send_every) -> true
+  | Named
+      ( Array_zeroed | Array_zeroed_in | Freeze | Bytes_reserve | Bytes_reserve_in
+      | Bytes_copy | Bytes_put_u8 | Bytes_put_char | Bytes_put_last _ | Bytes_seal
+      | Bytes_seal_in | Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
+      | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Overflow_fault
+      | Unreachable_fault | Deref | Assign | Array_make | Array_new_in | Array_try_new_in
+      | Array_from_list | Array_tabulate | Array_sub | Array_update | Array_length
+      | Vector_from_list | Vector_from_list_in | Vector_tabulate | Vector_tabulate_in
+      | Vector_concat | Vector_sub | Vector_length | String_to_bytes | String_of_bytes
+      | Strings_to_bytes | Bytes_length | Bytes_read _ | Bytes_slice | Bytes_to_bits
+      | Bits_length | Bits_sub | Bits_read _ | Bits_slice | String_append | Bytes_limit
+      | Object_too_large_fault | Bytes_concat | Bytes_concat_in | Bytes_concat_with
+      | Bytes_from_list | Bytes_from_chars | Bytes_from_words | Bytes_copy_heap
+      | Bytes_copy_in | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
+      | Integer_to_float _ | Float_to_integer _ | Process_send | Process_receive
+      | Process_receive_in | Process_self | Service_send | Service_whereis | Time_due
+      | Process_receive_by | Process_cancel )
+  | Overloaded _ | Service _ ->
+      false
+
 let message_type primitive ty =
   let unexpected () =
     Internal_error.unlocated "a message operation at a type its scheme does not give"

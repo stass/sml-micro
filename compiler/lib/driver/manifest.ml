@@ -13,7 +13,7 @@ type process_class = {
   heap_space_bytes : int;
   scratch_bytes : int;
   mailbox_bytes : int option;
-  registrations : int;
+  registrations : int option;
   restart : Container.restart option;
 }
 
@@ -249,7 +249,7 @@ let process table =
       (if states table "mailbox_bytes" then Some (size table "mailbox_bytes" ~least:word_bytes)
        else None);
     registrations =
-      (if states table "registrations" then count table "registrations" ~least:0 else 0);
+      (if states table "registrations" then Some (count table "registrations" ~least:0) else None);
     restart = restart table ~start }
 
 let distinct_names tables classes =
@@ -265,11 +265,12 @@ let distinct_names tables classes =
 (* One word names a process slot of the app and a registration slot of it, in
    which every slot has as many numbers as the class of the most registrations. *)
 let slots_told_apart tables classes =
+  let registrations { registrations; _ } = Option.value registrations ~default:0 in
   let slots = List.fold_left (fun sum { slots; _ } -> sum + slots) 0 classes in
-  let most = List.fold_left (fun most { registrations; _ } -> max most registrations) 0 classes in
+  let most = List.fold_left (fun most stated -> max most (registrations stated)) 0 classes in
   if slots * most > size_end then
     let table, _ =
-      List.find (fun (_, { registrations; _ }) -> registrations = most) (List.combine tables classes)
+      List.find (fun (_, stated) -> registrations stated = most) (List.combine tables classes)
     in
     refuse_key table "registrations"
       " is %d, and the app has %d process slots: the two may multiply to at most %d" most slots size_end

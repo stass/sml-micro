@@ -29,8 +29,11 @@ type numbered = { number : int; figures : Sendable.figures }
 (** The mailbox of the entry at the position [entry]: none, where the entry takes
     none; one whose message type no operation of the program names, so no
     process sends to it or receives from it, and it has no descriptor; or one
-    with this descriptor. *)
-type mailbox = No_mailbox | Never_used | Used of numbered
+    with the descriptor of [message].  [registers]: the program registers a
+    delivery of a message of this type, which only a process with such a mailbox
+    can do.  The process that registers may be of another class whose messages
+    have the same type. *)
+type mailbox = No_mailbox | Never_used | Used of { message : numbered; registers : bool }
 
 val mailbox : t -> entry:int -> mailbox
 

@@ -194,7 +194,7 @@ let sendable ~message_limit ~class_names mono =
              let text = App_messages.describe refusal in
              at refusal.error.span
                (match refusal.met with
-               | Operation -> text
+               | Operation | Registration -> text
                | Mailbox { entry } -> (
                    match List.nth_opt class_names entry with
                    | Some name ->
@@ -672,17 +672,24 @@ let build options prepared = caught (fun () -> built options prepared)
 (* The mailbox of the class at the position [entry]: the descriptor of its
    messages, and the ring that the manifest states, which holds the largest
    that a send under [message_limit] lets through.  A mailbox that no
-   operation of the program uses takes no memory: no process sends to it. *)
+   operation of the program uses takes no memory: no process sends to it.  A
+   class states its registrations where the program registers a message of its
+   type, since a count of none by default would be a fault when it runs. *)
 let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
     Container.mailbox option =
   let refuse text = refuse (Printf.sprintf "process class %s: [[process]] %s" stated.name text) in
-  let registrations = stated.registrations in
+  let registrations = Option.value stated.registrations ~default:0 in
   match (App_messages.mailbox messages ~entry, stated.mailbox_bytes) with
   | No_mailbox, None when registrations > 0 ->
       refuse "registrations: the entry of the class takes no mailbox, which a registration delivers to"
   | (No_mailbox | Never_used), None | Never_used, Some _ -> None
   | No_mailbox, Some _ -> refuse "mailbox_bytes: the entry of the class takes no mailbox"
-  | Used { number; figures }, stated_bytes -> (
+  | Used { registers = true; _ }, _ when Option.is_none stated.registrations ->
+      refuse
+        "has no key registrations, which a class states where the program registers a timer whose \
+         message its mailbox takes: the most that a process of it holds at once, or 0 where it \
+         registers none"
+  | Used { message = { number; figures }; registers = _ }, stated_bytes -> (
       let word = (Image.word_info Image_types.Word_function).bytes in
       let largest = min figures.largest message_limit in
       let least =

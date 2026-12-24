@@ -162,7 +162,9 @@ let computation_step layout span (computation : Core_ir.computation) =
       received (placed placement) message
   | Message_step (Receive_by { deadline = _; message; given = _ }) ->
       received Heap_allocation message
-  | Message_step (Send _ | Instant_after _ | Own_address | Service_address _) -> plain
+  | Message_step
+      (Send _ | Instant_after _ | Timer _ | Cancel _ | Own_address | Service_address _) ->
+      plain
   | Call { callee; _ } | Call_with_environment { callee; _ } -> Enters (Named callee)
   | Call_value { callee; _ } -> Enters (Value_of (value_type span callee))
   | Operation _ | Integer_operation _ | Convert _ | Read_ref _ | Write_ref _ | Freeze _

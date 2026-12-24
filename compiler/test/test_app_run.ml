@@ -1,7 +1,7 @@
 (* The processes of an app as the evaluator runs them (App_run): what each act
    carries, what a schedule decides, and how a recorded run compares. *)
 
-let class_ ?(start = 1) ?(registrations = 0) name : Manifest.process_class =
+let class_ ?(start = 1) ?registrations name : Manifest.process_class =
   {
     name;
     entry = { qualifiers = []; name };

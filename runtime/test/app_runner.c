@@ -15,13 +15,19 @@
  * both decimal.  PACE is the count of ticks that the clock moves on by at each
  * reading, 0 where it is absent; when no process can act before a time that one
  * waits for, the clock moves to it.  A reading that moves the clock is the line
- * "clock" and its value.  Each act is a line, which starts with the slot and the
+ * "clock" and its value, and a timer that is served the line "fired", its
+ * process's slot and generation, its token and the count of its due times that it
+ * was served for.  Each act is a line, which starts with the slot and the
  * generation of the process that acted:
  *
  *	S G send process S G ANSWER
  *	S G send service N ANSWER
  *	S G receive BYTES
+ *	S G tick TOKEN MISSED BYTES
+ *	S G removed
  *	S G gave_up
+ *	S G registered TOKEN TICKS
+ *	S G canceled TOKEN
  *	S G instant TICKS
  *	S G whereis N none
  *	S G whereis N W S G
@@ -29,8 +35,12 @@
  *	S G faulted NAME
  *
  * ANSWER is the bytes of the message as the receiver's ring has them; "full"
- * and the count of the bytes that found no room; closed; or too_large.  BYTES are hexadecimal digits, a hyphen for none; W is
- * the word a look-up writes before the address, 1 when a process was found.
+ * and the count of the bytes that found no room; closed; or too_large.  BYTES are
+ * hexadecimal digits, a hyphen for none; a tick is a receive of a timer's message,
+ * which stands for MISSED firings beyond the first; removed is a receive that
+ * found a canceled timer's place.  TICKS are the instant made, or when a timer that
+ * was registered is due.  W is the word a look-up writes before the
+ * address, 1 when a process was found.
  * The last line is "quiet" when no process can act again, or "cut" when the
  * runs reached the most fuel that a program may take.  Exits as engine_start.h
  * states, 0 for both of these.

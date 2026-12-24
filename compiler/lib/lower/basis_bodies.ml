@@ -90,9 +90,8 @@ let resolve basis =
       | Freeze | Same_leaves | View_length _ | View_read _ | View_slice _ | Bit_read
       | Append_views | Bytes_limit
       | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _ | Bytes_seal | Bytes_seal_in
-      | Send | Receive | Receive_in | Receive_by | Instant_after | Own_address
-      | Service_address | Service_number _
-      | Not_compiled ->
+      | Send | Receive | Receive_in | Receive_by | Instant_after | Timer _
+      | Cancel | Own_address | Service_address | Service_number _ ->
           None)
     (List.map (fun named : Primitive.t -> Named named) Primitive.all
     @ Primitive.text_comparisons)

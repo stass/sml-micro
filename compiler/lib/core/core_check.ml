@@ -361,6 +361,9 @@ let message_step_types (step : Core_ir.message_step) : Core_type.leaf list * def
         | Beside_message ->
             Leaves ((Core_type.Integer U32 :: message.leaves) @ Core_ir.origin_leaves)) )
   | Instant_after _ -> ([ Integer U64 ], Leaves [ Integer U64 ])
+  | Timer { duration = _; repeats = _; message; value = _ } ->
+      (Integer U64 :: message.leaves, Leaves [ Integer U32 ])
+  | Cancel _ -> ([ Integer U32 ], Leaves [])
 
 (* [check_passed_region scope span ~callee ~takes region]: a call passes
    a region exactly when [callee], which [takes] one or not, does, and
@@ -993,7 +996,9 @@ and check_computation cx scope span ~result_types
       (match step with
       | Receive { placement; message = _ } ->
           check_placement scope span ~what:"the received message" placement
-      | Send _ | Receive_by _ | Instant_after _ | Own_address | Service_address _ -> ());
+      | Send _ | Receive_by _ | Instant_after _ | Timer _ | Cancel _ | Own_address
+      | Service_address _ ->
+          ());
       let operands, defined = message_step_types step in
       check_operands cx scope span ~what:"the message step's operands" operands
         (Core_ir.message_step_operands step);

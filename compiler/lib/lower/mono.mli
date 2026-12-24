@@ -39,8 +39,6 @@ type entry_error = { entry_name : string; refusal : entry_refusal }
 
 (** What the core IR cannot hold yet; each joins with its feature. *)
 type unsupported =
-  | Time_operation of string
-      (** an operation on the clock or on registrations, as a program calls it *)
   | Captured_polymorphic_value
       (** a use of a polymorphic local value inside a nested function, the
           body of a [fn] or a [while] loop its [val] does not stand in *)
@@ -394,9 +392,10 @@ val max_constant_nodes : int
 val constant :
   t -> place -> Span.t -> Types.t -> Value.t -> constant list
 
-(** What a message type was met at: a message operation, or the mailbox that the
-    entry at the position [entry] of those [program] was given takes. *)
-type met = Operation | Mailbox of { entry : int }
+(** What a message type was met at: a message operation, one that registers a
+    delivery of the message to the process itself, or the mailbox that the entry
+    at the position [entry] of those [program] was given takes. *)
+type met = Operation | Registration | Mailbox of { entry : int }
 
 (** A message operation in the code the entries reach: the use at [operation],
     applied or as a value, met at [sent_at], sends a message of the type

@@ -16,6 +16,8 @@
 #define	smlm_peers_send		recorded_send
 #define	smlm_peers_receive	recorded_receive
 #define	smlm_peers_receive_by	recorded_receive_by
+#define	smlm_peers_timer	recorded_timer
+#define	smlm_peers_cancel	recorded_cancel
 /*
  * Stands in the scope of the step, for the number of the process's slot, which
  * the peers do not hold.

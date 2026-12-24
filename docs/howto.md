@@ -1250,16 +1250,20 @@ each test's comment names its seed).
   the function calling itself w/ `take`, so that `take` becomes code (test_message_steps
   "a wait and its loop by hand"). SML/NJ's shim gives the primitives looser types, so a
   comparison here needs its operand annotated (`instant : u64`). The primitives (`timeDue`, `processReceiveBy`,
-  `processSendAfter`, `processSendEvery`, `processCancel`) type + evaluate;
-  `Mono.time_operations` refuses each until lowered (test_messages "time and
-  timers"): the three over registrations.
+  `processSendAfter`, `processSendEvery`, `processCancel`) type + evaluate + compile.
   Compiled (M8.7d): `timeDue` = `Core_ir.Instant_after` = DUE; `processReceiveBy`
   = `Receive_by` = RECVBY, `Lower.lower_receive_by`: an option w/ its number in
   its own slots (Flat, Enumeration) = the step's span itself (`Whole_option`);
   one that is a reference (Nullable, Boxed) is made on the fall-through after
   one test (`Beside_message`), its object in the RESERVE before the wait
   (`Reservations.counts ~before ~after`, only for RECVBY). Token = 0 until reply
-  targets. A step that places operands at a run of results = `Slots.place_run
+  targets. `processSendAfter`/`Every` = `Core_ir.Timer` = TIMER: duration, a word
+  that says whether it repeats, message = one run from the token's slot
+  (`Select.message_step`, shared w/ the sends); `processCancel` = `Cancel` = CANCEL.
+  Key `registrations` asked for (`Driver.mailbox_of`) where a class has none stated +
+  an operation registers its message type (`Mono.met` `Registration` ->
+  `App_messages.Used {registers}`); by type, so a class that only shares it states 0.
+  A step that places operands at a run of results = `Slots.place_run
   ~shared`.
 * **Compiled apps vs the evaluator** (M8.6e; `make check-differential`):
   `test/app_differential.ml` builds each app (`Driver.app`), runs its image on
@@ -1272,7 +1276,10 @@ each test's comment names its seed).
   what some run must reach; `mailboxes_hold` judges `Full`, which `compare`
   takes as given. Time: the runner's clock moves by PACE a reading (4th argument)
   and to the next wake when nothing runs (`engine_run_on`, also `engine_runner`);
-  lines `clock N`, `S G instant N`, `S G gave_up`; a program w/ "Time." in its text
+  lines `clock N`, `S G instant N`, `S G gave_up`; of timers `S G registered TOKEN DUE`,
+  `S G canceled TOKEN`, `fired S G TOKEN COUNT` (`smlm_peers_serve_timer`), `S G tick
+  TOKEN MISSED BYTES`, `S G removed`; a program that leaves a repeating timer to a
+  process that never ends is `cut`, which fails: cancel it or return; a program w/ "Time." in its text
   runs `paced_runs` too, and `orders` names the order of answer, deadline and turn.
   The programs of `docs/language/waiting.md` run too: `App_programs.of_note` joins
   the `sml` blocks under each `##` heading; `noted` holds the classes + `shows` of
