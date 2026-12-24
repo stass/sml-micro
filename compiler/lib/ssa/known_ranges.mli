@@ -19,10 +19,13 @@
       only where an [int] serves, is computed as an [int] (Narrowing);
     - a quotient and a remainder by a power of two that round down are a
       shift and an and;
-    - a multiplication by a power of two that cannot overflow is a shift,
-      and two additions of constants are one, where the first cannot
-      overflow and nothing else reads it: the one overflows where the
-      second did.
+    - a product by a constant is a shift for a power of two, a sum for 2, or
+      its other operand for 1; a product divided by a constant is one
+      product or one quotient, where one constant divides the other; and an
+      [i64] calculation of [int]s that is brought back to [int] is the
+      checked one at [int], which overflows where the conversion did;
+    - two additions of constants are one, where the first cannot overflow
+      and nothing else reads it: the one overflows where the second did.
 
     What the rewrites leave unread is dropped where it cannot fault.  A
     computation that can fault for some value of its operands' ranges keeps

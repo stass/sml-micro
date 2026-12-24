@@ -110,36 +110,89 @@ let read_here facts (operand : Core_ir.operand) =
   | Var var when facts.read_once var -> Var_map.find_opt var facts.exact
   | Var _ | Constant _ -> None
 
+(* What [operand] is a multiple of, and the factor. *)
+let multiple facts ranges operand =
+  match read_here facts operand with
+  | Some { operation; at; left; right } -> (
+      let right_at = if counts operation then Types.U32 else at in
+      match (operation, known_number facts ranges right_at right) with
+      | Checked Multiply, Some factor -> Some (left, factor)
+      | Bitwise Shift_left, Some count ->
+          Option.map
+            (fun count -> (left, Exact.shift_left (Exact.of_int 1) count))
+            (Exact.to_small_int count)
+      | ( ( Checked (Add | Subtract | Multiply | Floor_divide | Floor_modulo | Float_divide)
+          | Bitwise
+              ( Quotient | Remainder | And | Or | Xor | Shift_left | Shift_right_logical
+              | Shift_right_arithmetic ) ),
+          (Some _ | None) ) ->
+          None)
+  | None -> None
+
+(* [number] over [divisor], where that is a whole number. *)
+let whole_quotient number divisor =
+  Option.bind (Exact.floor_divide number divisor) (fun quotient ->
+      if Exact.equal (Exact.multiply quotient divisor) number then Some quotient else None)
+
+type cheapest =
+  | Operand of Core_ir.operand
+  | Operation of operation * Core_ir.operand * Core_ir.operand
+
 let one = Exact.of_int 1
 
 let shift kind left count =
-  (Bitwise kind, left, integer_constant U32 (Exact.of_int count))
+  Operation (Bitwise kind, left, integer_constant U32 (Exact.of_int count))
 
 (* The steps below give the operation of [left] and the constant [number] in
    a cheaper form that ranges show to give the same, a fault where it
    faults. *)
 
-(* A product that cannot overflow as a shift. *)
+(* A product as a shift, where no overflow is a fault or none can be, or as
+   a sum. *)
 let product facts ranges at left number =
   let whole =
     Interval.arithmetic Multiply (range facts ranges at left)
       (Interval.point number)
   in
-  if Option.fold ~none:false ~some:(never_overflows at) whole then
-    Option.map (shift Shift_left left) (exponent number)
-  else None
-
-(* A quotient rounded down as a shift, which rounds down too. *)
-let quotient at left number =
-  let kind : Core_ir.integer_operation =
-    if (Types.integer_form at).signed then Shift_right_arithmetic else Shift_right_logical
+  let shifts =
+    (not (faults (Checked Multiply) at))
+    || Option.fold ~none:false ~some:(never_overflows at) whole
   in
-  Option.map (shift kind left) (exponent number)
+  match exponent number with
+  | Some count when shifts -> Some (shift Shift_left left count)
+  | Some 1 -> Some (Operation (Checked Add, left, left))
+  | Some _ | None -> if Exact.equal number one then Some (Operand left) else None
+
+(* A quotient rounded down: that of a product by one product or one
+   quotient, else a shift, which rounds down too. *)
+let rec quotient facts ranges at left number =
+  let scaled =
+    Option.bind (multiple facts ranges left) (fun (base, factor) ->
+        match (whole_quotient factor number, whole_quotient number factor) with
+        | Some factor, _ when Integer_arithmetic.fits at factor ->
+            let cheaper = product facts ranges at base factor in
+            Some (Checked Multiply, cheaper, base, factor)
+        | None, Some number when Integer_arithmetic.fits at number ->
+            let cheaper = quotient facts ranges at base number in
+            Some (Checked Floor_divide, cheaper, base, number)
+        | (Some _ | None), (Some _ | None) -> None)
+  in
+  match (scaled, exponent number) with
+  | Some (operation, cheaper, base, number), _ ->
+      Some
+        (Option.value cheaper
+           ~default:(Operation (operation, base, integer_constant at number)))
+  | None, Some count ->
+      let kind : Core_ir.integer_operation =
+        if (Types.integer_form at).signed then Shift_right_arithmetic else Shift_right_logical
+      in
+      Some (shift kind left count)
+  | None, None -> if Exact.equal number one then Some (Operand left) else None
 
 (* What a quotient rounded down leaves, never negative: the low bits. *)
 let remainder at left number =
   Option.map
-    (fun _ -> (Bitwise And, left, integer_constant at (Exact.subtract number one)))
+    (fun _ -> Operation (Bitwise And, left, integer_constant at (Exact.subtract number one)))
     (exponent number)
 
 (* One sum for two. *)
@@ -150,7 +203,7 @@ let sum facts at left number =
       Option.bind (constant right) (fun added ->
           let number = Exact.add added number in
           if Integer_arithmetic.fits at number then
-            Some (operation, base, integer_constant at number)
+            Some (Operation (operation, base, integer_constant at number))
           else None)
   | Some _ | None -> None
 
@@ -170,9 +223,9 @@ let cheaper facts ranges operation at left right =
         match by_constant (product facts ranges at left) with
         | Some _ as found -> found
         | None -> Option.bind (known_number facts ranges at left) (product facts ranges at right))
-    | Checked Floor_divide -> by_constant (quotient at left)
+    | Checked Floor_divide -> by_constant (quotient facts ranges at left)
     | Checked Floor_modulo -> by_constant (remainder at left)
-    | Bitwise Quotient when rounds_down -> by_constant (quotient at left)
+    | Bitwise Quotient when rounds_down -> by_constant (quotient facts ranges at left)
     | Bitwise Remainder when rounds_down -> by_constant (remainder at left)
     | Checked Add -> by_constant (sum facts at left)
     | Checked (Subtract | Float_divide)
@@ -181,7 +234,7 @@ let cheaper facts ranges operation at left right =
         | Shift_right_arithmetic ) ->
         None
   in
-  Option.value found ~default:(operation, left, right)
+  Option.value found ~default:(Operation (operation, left, right))
 
 (* [ranges] after [result] is computed.  A checked result outside its type
    is a fault, a modular one any value of the type. *)
@@ -280,28 +333,96 @@ let before_widening facts (from, source) (operand : Core_ir.operand) =
       | Writer | Function _ ->
           ((from, source), operand))
 
+(* The calculation at [int] that gives what an [i64] one does once it is
+   converted to [int], a fault where the number is none: one of [int]s that
+   cannot overflow at [i64], a shift as the product it is. *)
+let at_int facts ranges operand =
+  let as_int operand : Core_ir.operand option =
+    let origin = origin facts operand in
+    match (known_number facts ranges I64 operand, origin) with
+    | Some value, _ when Integer_arithmetic.fits I32 value ->
+        Some (integer_constant I32 value)
+    | None, Var var when Core_type.equal (Core_name.var_type var) (Integer I32)
+      ->
+        Some origin
+    | (Some _ | None), (Constant _ | Var _) -> None
+  in
+  let both operation left right =
+    match (as_int left, as_int right) with
+    | Some left, Some right -> Some (operation, left, right)
+    | (Some _ | None), (Some _ | None) -> None
+  in
+  match (read_here facts operand, multiple facts ranges operand) with
+  | Some _, Some (base, factor) ->
+      both (Checked Multiply) base (integer_constant I64 factor)
+  | Some { at; operation; left; right }, None
+    when faults operation at && not (divides operation) ->
+      both operation left right
+  | (Some _ | None), (Some _ | None) -> None
+
 (* [ranges] after [instruction], and the instruction from now on: none
    where it is a check that always passes. *)
 let instruction facts ranges (instruction : Ssa_ir.instruction) =
   let compute computation : Ssa_ir.instruction option =
     Some { instruction with operation = Compute computation }
   in
+  let copied ranges result value =
+    facts.copies <- Var_map.add result value facts.copies;
+    facts.harmless <- Var_set.add result facts.harmless;
+    (ranges, Some instruction)
+  in
+  let calculate result operation at left right =
+    match cheaper facts ranges operation at left right with
+    | Operand value ->
+        facts.same <- Var_map.add result (origin facts value) facts.same;
+        copied ranges result value
+    | Operation (operation, left, right) ->
+        ( calculated facts ranges result operation at left right,
+          compute (calculation operation at left right) )
+  in
+  (* The conversion as a constant where it cannot fault and gives one
+     number that one place reads, or as the value it goes back to. *)
+  let convert result (from, source) (into, target) misfit operand =
+    let ranges, misfit =
+      converted facts ranges result ~source ~target misfit operand
+    in
+    let number =
+      if
+        Var_set.mem result facts.harmless
+        && facts.read_once result
+        && Core_type.equal into (Integer target)
+      then known_number facts ranges target (Var result)
+      else None
+    in
+    match number with
+    | Some number -> copied ranges result (integer_constant target number)
+    | None ->
+        if Core_type.equal from into then copied ranges result operand
+        else (ranges, compute (Convert { from; into; misfit; operand }))
+  in
+  let conversion result from into misfit operand =
+    let ((_, source) as from), value = before_widening facts from operand
+    and _, target = into in
+    let given = range facts ranges source value in
+    let fits = Interval.within given (of_type target) in
+    let as_int =
+      if target = I32 && misfit = Core_ir.Fault_overflow && not fits then
+        at_int facts ranges value
+      else None
+    in
+    match as_int with
+    | Some (operation, left, right) ->
+        calculate result operation I32 left right
+    | None -> convert result from into misfit value
+  in
   match work instruction with
   | Calculation { result; operation; at; left; right } ->
-      let operation, left, right = cheaper facts ranges operation at left right in
-      ( calculated facts ranges result operation at left right,
-        compute (calculation operation at left right) )
+      calculate result operation at left right
   | Comparison { result; operation; at; left; right } ->
       compared facts ranges result operation at left right;
       (ranges, Some instruction)
-  | Conversion { result; from; into = into, target; misfit; operand } ->
-      let (narrower, source), value = before_widening facts from operand in
-      let ranges, misfit = converted facts ranges result ~source ~target misfit value in
-      if Core_type.equal narrower into then begin
-        facts.copies <- Var_map.add result value facts.copies;
-        (ranges, Some instruction)
-      end
-      else (ranges, compute (Convert { from = narrower; into; misfit; operand = value }))
+  | Conversion { result; from; into; misfit; operand } ->
+      conversion result from into misfit operand
   | Bits { result; count } ->
       (with_range facts ranges (Var result) (Interval.of_bits count), Some instruction)
   | Field_check { at; field; operand } ->

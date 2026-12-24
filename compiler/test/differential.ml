@@ -5832,6 +5832,11 @@ let copies_meet_later_passes runner =
      fun main () = let val r = ref 1234567 in f (!r) end\n"
     [ [Opcode_div; Opcode_mod]; [Opcode_li; Opcode_lih]; [Opcode_sar; Opcode_zext] ]
     ~computed:[ 2; 4; 0 ] ~settled:[ 0; 2; 2 ];
+  counted "a fixed-point number halved"
+    "fun f (x : int) = Int.fromLarge (Int.toLarge x * 32768 div 65536)\n\
+     fun main () = let val r = ref 1234567 in f (!r) end\n"
+    [ [Opcode_mulo64; Opcode_div64; Opcode_fits64]; [Opcode_sar] ]
+    ~computed:[ 3; 1 ] ~settled:[ 0; 1 ];
   if
     answer <> same || also <> again || rotation <> same_rotation || number <> same_number
   then (

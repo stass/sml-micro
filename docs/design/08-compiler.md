@@ -549,11 +549,14 @@ Decisions every reader needs:
 **What the ranges decide.**
 
 - *A comparison with one outcome* is that outcome, and the switch on it a jump.
-- *An operation with one result* that cannot fault is that constant, and a switch on it a jump. This is the arithmetic that a copy of a function leaves on the constants its call passes, as `0w32 - n` in a rotation by a constant. A conversion with one result stays a conversion: it takes no step, and the number at its other type could take a longer constant to load.
+- *An operation with one result* that cannot fault is that constant, and a switch on it a jump. This is the arithmetic that a copy of a function leaves on the constants its call passes, as `0w32 - n` in a rotation by a constant. A conversion with one result is that constant where one place reads it. Where several do it stays a conversion, since the number at a wider type can take longer to load.
 - *A check of a build's field* that every value passes is dropped, and a conversion that every value survives takes no step: the truncation of an unsigned field that fills its window is one.
 - *An `i64` that `int` serves for* is computed as an `int`: its range and those of its operands are in `int`, its operands are such values or conversions of shorter types, and every reader can read an `int`. The condition on readers makes each such operation one shorter operation and adds none. A size that can leave `int` stays in 64 bits, where the test that it did not is made.
 - *A quotient and a remainder by a power of two* are an arithmetic shift, or a logical one at an unsigned type, and an and: both round down, as `div` and `mod` do, for every number of the type. `quot` and `rem` round toward zero, so they are these only where nothing can be negative; elsewhere they stay divisions, since the correction of a negative number takes two steps more than the division.
-- *A product by a power of two* that cannot overflow is a shift. *Two additions of constants* are one where the first cannot overflow and nothing else reads it: the one overflows where the second did.
+- *A product by a constant* is its other operand for 1; a shift for a power of two, where the product cannot overflow or overflow is no fault; and the operand added to itself for 2 elsewhere, which overflows where the product did.
+- *A product divided by a constant* is one product or one quotient where one of the two constants divides the other, the product cannot overflow and nothing else reads it. So a fixed-point number times a constant one half is a shift by one.
+- *An `i64` calculation brought back to `int` with a test* is the checked calculation at `int`, where its operands are `int`s, it cannot overflow at `i64` and nothing else reads it. The fault keeps its kind and its place, which is the conversion's.
+- *Two additions of constants* are one where the first cannot overflow and nothing else reads it: the one overflows where the second did.
 - *A conversion of a widened number* reads the number at its type before the widening, and is that value where it goes back to that type. So `U8.truncate (U32.toLarge x)`, the one way to write it, loads no high word.
 - What these leave unread and cannot fault is dropped.
 

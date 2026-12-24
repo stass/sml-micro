@@ -165,20 +165,17 @@ let goldens =
        ignore (Process.receive self); Process.cancel every end"
       [ "main.0:";
         "  LI r0,500";
-        "  MOV r1,r0";
-        "  SAR r1,31";
-        "  MOV r2,r0";
-        "  MOV r3,r1";
-        "  LI r4,1";
-        "  LI r5,7";
-        "  TIMER r2,r5,0";
-        "  MOV r3,r0";
-        "  MOV r4,r1";
-        "  LI r5,0";
-        "  LI r6,8";
-        "  TIMER r3,r6,0";
-        "  RECV r3,0";
-        "  CANCEL r2";
+        "  LI r1,0";
+        "  LI r2,1";
+        "  LI r3,7";
+        "  TIMER r0,r3,0";
+        "  LI r1,500";
+        "  LI r2,0";
+        "  LI r3,0";
+        "  LI r4,8";
+        "  TIMER r1,r4,0";
+        "  RECV r1,0";
+        "  CANCEL r0";
         "  RET r0,0" ];
     golden "a timer whose message has no word"
       [ class_ "one" "main" ~mailbox_bytes:1024 ~registrations:1 ]
@@ -186,8 +183,7 @@ let goldens =
        ignore (Process.sendEvery (self, Time.fromMicroseconds 500, ()))"
       [ "main.0:";
         "  LI r0,500";
-        "  MOV r1,r0";
-        "  SAR r1,31";
+        "  LI r1,0";
         "  LI r2,1";
         "  TIMER r0,r0,0";
         "  RET r0,0" ];
