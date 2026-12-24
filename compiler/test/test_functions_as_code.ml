@@ -1355,12 +1355,13 @@ let prepared_once () =
 
 (* A build that falls back is the build of the program as written with every
    call kept, whether copies were asked for or not, and says what refused the
-   other (seed: raise the refusal, and the build stops). *)
+   other (seed: raise the refusal, and the build stops).  Every ref stays an
+   object, so what a program reads from one is a number that no build knows. *)
 let falls_back ?(app = fun options text -> Driver.program options ~path:"t" text) text refusal =
-  let as_written = image (made (app kept text)) in
+  let as_written = image (made (app { kept with refs = Keep_refs } text)) in
   List.iter
     (fun calls ->
-      let program = made (app { given with calls } text) in
+      let program = made (app { given with calls; refs = Keep_refs } text) in
       Alcotest.(check bool) "no code" false (Driver.gives_code program);
       Alcotest.(check bool) "the image as written" true (image program = as_written);
       let listing = made (Driver.listing program) in

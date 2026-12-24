@@ -297,7 +297,12 @@ let components () =
 
 (* The builds of a program *)
 
-let compiled calls text = Driver.program { Driver.chosen with calls; first_tests = Test_in_callee } ~path:"test.sml" text
+(* Every ref stays an object, so what a program reads from one is a number that
+   no build knows. *)
+let compiled calls text =
+  Driver.program
+    { Driver.chosen with calls; first_tests = Test_in_callee; refs = Keep_refs }
+    ~path:"test.sml" text
 
 let refusal_text : Driver.refusal -> string = function
   | Refused texts -> "refused: " ^ String.concat "; " texts
@@ -439,7 +444,9 @@ let stack_of_the_manifest () =
         scratch_bytes = 0; mailbox_bytes = None; registrations = None; restart = None;
       } ] }
     in
-    Driver.app { Driver.chosen with calls; first_tests = Test_in_callee } ~manifest ~path:"test.sml" text
+    Driver.app
+      { Driver.chosen with calls; first_tests = Test_in_callee; refs = Keep_refs }
+      ~manifest ~path:"test.sml" text
   in
   let on = accepted (app (Copy_calls everything)) and off = accepted (app Keep_calls) in
   Alcotest.(check bool) "the image of the off switch" true (image on = image off);
