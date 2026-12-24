@@ -1564,7 +1564,7 @@ each test's comment names its seed).
   float; off switch `Keep_switches` = `Driver.options.switches`; this is
   what removes a contified `not`; `test_emit` "what switch folding leaves
   alone", differential pinned "switch folding through an entry and a loop
-  header"), `Known_ranges` (after folding, same verdict-in/verdict-out;
+  header"), `Known_lengths` (before ranges: a `Length` read once, moved before its loop, or constant; not out of a loop whose call may come back, nor in a function w/ a build open across blocks; trap: a closure's captures are defined in no block; off switch `Read_each_time` = `Driver.options.lengths`, given up first in a refused build; tests `test_known_lengths`, counting test `known_lengths_hold`), `Known_ranges` (after folding, same verdict-in/verdict-out;
   `Ignore_ranges` = `Driver.options.ranges`; the one place that knows what an
   integer can be: `Interval` = interval of an operation's exact results,
   comparisons decided + operands refined on a branch's edge; `Known_ranges` =

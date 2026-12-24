@@ -897,6 +897,7 @@ let off_switches : (string * Driver.options) list =
     ("with all work where the program does it", { Driver.chosen with sinking = Keep_places });
     ("with no work moved but loads", { Driver.chosen with sinking = Sink_loads });
     ("with every value computed where it is used", { Driver.chosen with repeats = Compute_again });
+    ("with every length read where it is written", { Driver.chosen with lengths = Read_each_time });
     ("with every ref an object", { Driver.chosen with refs = Keep_refs; flat_refs = Keep_objects });
     ("with no flat ref", { Driver.chosen with flat_refs = Keep_objects });
     ("with no loop turned", { Driver.chosen with loop_tests = Keep_tests });
@@ -984,6 +985,7 @@ let every_off_switch =
       refs = Keep_refs;
       flat_refs = Keep_objects;
       switches = Keep_switches;
+      lengths = Read_each_time;
       ranges = Ignore_ranges;
       repeats = Compute_again;
       loop_tests = Keep_tests;
@@ -1511,6 +1513,44 @@ fun walk (a, n : int, i : int) =
   if n = 1 then move (a, i)
   else walk (a, n - 1, i) + move (a, i) + walk (a, n - 1, if i = 3 then 0 else i + 1)
 fun main () = let val a = Array.array (4, 7) in walk (a, 3, 0) + walk (a, 5, 2) end
+|} );
+    (* Lengths a loop reads: of an array and a vector from outside, in the
+       loop of another too, in a loop that makes no pass, of a row that each
+       pass chooses, and in one whose pass runs the function again. *)
+    ( "lengths read once",
+      int,
+      {|val primes = Vector.fromList [2, 3, 5, 7, 11]
+fun total (a : int array array, i : int, s : int) =
+  if i = Array.length a then s
+  else
+    let val row = Array.sub (a, i)
+        fun go (j : int, s : int) =
+          if j >= Array.length row then s
+          else go (j + 1, s * Vector.length primes + Array.sub (row, j) mod Array.length a)
+    in total (a, i + 1, go (0, s mod 1000)) end
+fun deep (a : int array, n : int) : int =
+  let fun go (i : int, s : int) =
+        if i = Array.length a then s else go (i + 1, s + (if n = 0 then i else deep (a, n - 1)))
+  in go (0, 0) end
+fun same (n : int) =
+  let val a = Array.array (n, 1) val b = Array.array (4, 1) val v = Array.vector b
+  in Array.length a * 1000 + Array.length b * 100 + Vector.length v * 10 + Array.length a end
+fun main () =
+  let val a = Array.tabulate (3, fn i => Array.tabulate (i * 2, fn j => i * 7 + j))
+      val none = Array.array (0, Array.array (1, 1))
+  in total (a, 0, 1) + total (none, 0, 9) + deep (Array.array (3, 0), 3) + same (Array.length a) end
+|} );
+    ( "lengths of what a closure captured",
+      int,
+      {|fun mk (a : int array) = fn (k : int) =>
+  let fun go (i, s) = if i >= Array.length a then s else go (i + 1, s + Array.sub (a, i) * k) in go (0, 0) end
+fun mk2 (v : int vector) = fn (k : int) =>
+  let fun go (i, s) = if i >= Vector.length v then s + k else go (i + 1, s + Vector.sub (v, i)) in go (0, 0) end
+fun run (fs, x, acc) = case fs of [] => acc | f :: r => run (r, x + 1, acc * 3 + f x)
+fun main () =
+  let val a = Array.tabulate (5, fn i => i)
+      val b = Array.array (0, 1)
+  in run ([mk a, mk2 (Vector.fromList [1,2,3]), mk b, mk2 (Array.vector a), fn y => y], 1, 0) end
 |} );
     ( "loops of one function with a constant for each",
       int,
@@ -5707,6 +5747,41 @@ let copied_loops_hold runner =
       kept copied;
     exit 1)
 
+(* A loop of 40 passes reads the length of its array before the first, be the
+   array given to the function or captured by the closure that loops. *)
+let known_lengths_hold runner =
+  let given =
+    "fun main () =\n\
+    \  let val a = Array.tabulate (40, fn i => i)\n\
+    \      fun go (a, i, s) = if i >= Array.length a then s else go (a, i + 1, s + Array.sub (a, i))\n\
+    \  in go (if Array.sub (a, 1) = 1 then a else Array.array (2, 1), 0, 0) end\n"
+  in
+  let captured =
+    "fun total (a : int array) = fn (k : int) =>\n\
+    \  let fun go (i, s) = if i >= Array.length a then s else go (i + 1, s + Array.sub (a, i))\n\
+    \  in go (0, k) end\n\
+     fun run (fs, s) = case fs of [] => s | f :: rest => run (rest, f s)\n\
+     fun main () = run ([total (Array.tabulate (40, fn i => i)), fn s => s], 0)\n"
+  in
+  let reads text lengths =
+    let compiled, started, _, returned =
+      counted_run runner { Driver.chosen with lengths } ~what:"known lengths" text
+    in
+    (started_of [ Opcode_len ] compiled started, returned)
+  in
+  let check what text =
+    let each, answer = reads text Read_each_time in
+    let once, same = reads text Reuse_lengths in
+    if each <> once + 40 || answer <> same || answer <> [ 780 ] then (
+      Printf.eprintf
+        "differential: a loop of 40 passes over an array %s ran %d LENs as written and %d with \
+         lengths known, for %s; expected 40 fewer and 780\n"
+        what each once (words_text answer);
+      exit 1)
+  in
+  check "given" given;
+  check "captured" captured
+
 (* Functions as code and copies in one program: code is given where the core
    program is made, and calls get their copies in what that made, never the
    other way round.  Each program with its calls run, closures built and calls
@@ -6867,6 +6942,7 @@ let jobs (inputs : inputs) =
       ("copied-calls", fun () -> copied_calls_hold runner);
       ("first-tests", fun () -> first_tests_hold runner);
       ("copied-loops", fun () -> copied_loops_hold runner);
+      ("known-lengths", fun () -> known_lengths_hold runner);
       ("stops", fun () -> stops_hold runner);
       ("code-and-copies", fun () -> code_and_copies runner);
       ("copies-and-later-passes", fun () -> copies_meet_later_passes runner);

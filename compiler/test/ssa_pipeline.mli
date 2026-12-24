@@ -44,6 +44,7 @@ val decided :
 val compiled :
   ?switches:Switch_folding.switch ->
   ?refs:Local_refs.switch ->
+  ?lengths:Known_lengths.switch ->
   ?repeats:Value_numbering.switch ->
   ?constructions:Constant_objects.switch ->
   ?sinking:Sinking.switch ->

@@ -858,7 +858,7 @@ let placement_report () =
     \    58  the region of the block at 7:9: named by the program, checked, length computed \
      ; p.sml:9:18 in f\n\
     \   110  closure call ; p.sml:2:39 in apply\n\
-    \   146  the heap: no region named, 8 bytes, closure of 1 capture ; p.sml:15:33 in f"
+    \   143  the heap: no region named, 8 bytes, closure of 1 capture ; p.sml:15:33 in f"
     part;
   Alcotest.(check string) "the same twice" part
     (placement_part ~path:"p.sml" placements)
@@ -914,7 +914,7 @@ let placement_report_names_no_invented_region () =
     \    92  the region of the block at 10:5: named by the program, 8 bytes, closure of 1 capture \
      ; p.sml:13:20 in f\n\
     \   108  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
-    \   249  the region passed to the function at 2:5: named by the program, 12 bytes \
+    \   237  the region passed to the function at 2:5: named by the program, 12 bytes \
      ; p.sml:2:37 in build"
     (placement_part ~path:"p.sml" more_placements)
 

@@ -597,6 +597,12 @@ Decisions every reader needs:
 - *Ranges to a fixed point over loops.* Not built: it needs a widening rule, and the sizes this pass is for are computed from fields and constants in one arm.
 - *Common subexpressions.* A pattern computes an operation that two of its sizes share once, as its walk goes, since the first computation is always on the path to the second. Two rules that compute the same size are left alone.
 
+## Lengths
+
+**The length of an array or a vector is read once, or not at all.** It never changes, so where one read dominates another the second is the first's value, and the length of a constant vector, or of an array made of a constant count, is that constant. A read that every pass of a loop makes, of an array from outside the loop, is made before the loop, also where the loop then makes no pass: it cannot fault and reads nothing that a program writes. The length takes a slot over the loop, so it does not leave a loop whose call may come back to the function, which would keep the slot once for each activation. A count that is held in a variable does not stand for the length of the array made of it: past the array's making it needs a slot of its own and a move, which costs what the read does.
+
+The pass runs before the ranges, which settle the tests on a constant length. Its off switch reads every length where the program does, and a build that a frame refuses is tried without this pass before any other choice is given up. Each array that a loop asks takes a slot of its own over the loop, so a loop of few passes over tens of arrays can run more steps: 40 arrays and 3 passes, 6% more.
+
 ## Values used again
 
 Decisions every reader needs:

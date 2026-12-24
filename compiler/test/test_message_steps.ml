@@ -258,16 +258,20 @@ let roots () =
   | [ _ ] | [] -> Alcotest.fail "no two reservations"
 
 (* The words of where a message came from are the receive's own: the three slots
-   free below a live value are too few for a message of one word. *)
+   free below a live value, the length read, are too few for a message of one
+   word. *)
 let origin () =
   let text =
     "fun main ((), self : int Process.mailbox) =\n\
      let val me = Process.self self val n = Array.length (Array.array (3, 0)) in\n\
      ignore (Process.send (me, 1)); ignore (100 div (n + Process.receive self)) end"
   in
+  let options = { Driver.chosen with lengths = Read_each_time } in
   Alcotest.(check (list string))
     "the receive" [ "RECV r3,0" ]
-    (List.filter (String.starts_with ~prefix:"RECV") (List.map String.trim (code (built one text))))
+    (List.filter
+       (String.starts_with ~prefix:"RECV")
+       (List.map String.trim (code (built ~options one text))))
 
 (* The mailbox and the ring of each class entry of the image. *)
 let mailboxes () =

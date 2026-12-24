@@ -106,6 +106,7 @@ type options = {
   value_calls : Known_closures.calls;
   refs : Local_refs.switch;
   switches : Switch_folding.switch;
+  lengths : Known_lengths.switch;
   ranges : Known_ranges.switch;
   repeats : Value_numbering.switch;
   constructions : Constant_objects.switch;

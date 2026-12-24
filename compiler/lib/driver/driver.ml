@@ -73,6 +73,7 @@ type options = {
   value_calls : Known_closures.calls;
   refs : Local_refs.switch;
   switches : Switch_folding.switch;
+  lengths : Known_lengths.switch;
   ranges : Known_ranges.switch;
   repeats : Value_numbering.switch;
   constructions : Constant_objects.switch;
@@ -101,6 +102,7 @@ let chosen =
     value_calls = All;
     refs = Hold_values;
     switches = Fold;
+    lengths = Reuse_lengths;
     ranges = Use_ranges;
     repeats = Reuse_values;
     constructions = Hold_in_image;
@@ -322,8 +324,11 @@ let ssa options layout names captures decided =
   let held =
     validated_ssa "after local refs: " (Local_refs.program options.refs names folded)
   in
+  let measured =
+    validated_ssa "after known lengths: " (Known_lengths.program options.lengths held)
+  in
   let ranged =
-    validated_ssa "after known ranges: " (Known_ranges.program options.ranges names held)
+    validated_ssa "after known ranges: " (Known_ranges.program options.ranges names measured)
   in
   let numbered =
     validated_ssa "after value numbering: " (Value_numbering.program options.repeats ranged)
@@ -529,9 +534,13 @@ let with_objects build =
 let with_loads_alone build =
   { build with sinking = Sinking.Sink_loads; jumps = Emit.Jump_as_written }
 
+(* [build] with every length read where it is written: one read before a loop
+   takes a slot over it, for each array that the loop asks. *)
+let with_lengths_read build = { build with lengths = Known_lengths.Read_each_time }
+
 (* [build] with every ref an object, with loads alone, every loop as it is
-   and no value used again: a constant a loop holds takes a slot over the
-   loop, and a value used again one from its first use to its last.  No other
+   and no value or length used again: a constant a loop holds takes a slot over
+   the loop, and a value used again one from its first use to its last.  No other
    choice rests on any of them, so they are given up first, for the same
    program. *)
 let unturned build =
@@ -540,6 +549,7 @@ let unturned build =
     loop_tests = Held_bounds.Keep_tests;
     loop_constants = Loop_constants.Load_at_uses;
     repeats = Value_numbering.Compute_again;
+    lengths = Known_lengths.Read_each_time;
   }
 
 (* The builds of the program as written with every call kept, tried in order
@@ -547,7 +557,8 @@ let unturned build =
    frame.  Only the stages after a choice count what a frame holds, a branch
    spans and an app's stack has room for.
    - [kept]: the choices but for those copies;
-   - then that with objects, with loads alone and unturned, as above;
+   - then that with lengths read, with objects, with loads alone and unturned,
+     as above;
    - [plain]: unturned, and a test made before its branch, since one made at
      it keeps two operands live where one result was, and an added constant
      loaded, since its place can leave a later value less room;
@@ -564,7 +575,7 @@ let simpler_builds options =
     { (unturned kept) with
       branches = Compare_then_branch; additions = Load_constant }
   in
-  [ kept; with_objects kept; with_loads_alone kept; unturned kept; plain;
+  [ kept; with_lengths_read kept; with_objects kept; with_loads_alone kept; unturned kept; plain;
     { plain with bit_tests = Each_rule }; { plain with sinking = Keep_places } ]
 
 (* [builds], each with what it compiles, without each whose options are those
@@ -698,10 +709,11 @@ let built options
   | Ok { build; from; _ } when as_written build ->
       first_accepted run ~refused:[] (distinct ((build, lazy from) :: simpler))
   | Ok { build; from; _ } ->
-      let with_choices = List.map (fun build -> (build, lazy from)) in
+      let with_choices builds = distinct (List.map (fun build -> (build, lazy from)) builds) in
       first_accepted run ~refused:[]
         (with_choices
-           [ build; with_objects build; with_loads_alone build; unturned build ]
+           [ build; with_lengths_read build; with_objects build; with_loads_alone build;
+             unturned build ]
         @ distinct simpler)
   | Error texts -> first_accepted run ~refused:[ (options, texts) ] (distinct simpler)
 

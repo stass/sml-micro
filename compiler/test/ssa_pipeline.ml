@@ -97,7 +97,8 @@ let accepted closed =
 let decided ?(arity = Arity_raising.Raise) closed =
   Result.map (fun (layout, _, _, _, decided) -> (layout, decided)) (core arity closed)
 
-let compiled ?(switches = Switch_folding.Fold) ?(refs = Local_refs.Keep_refs) ?(repeats = Value_numbering.Compute_again)
+let compiled ?(switches = Switch_folding.Fold) ?(refs = Local_refs.Keep_refs) ?(lengths = Known_lengths.Read_each_time)
+    ?(repeats = Value_numbering.Compute_again)
     ?(constructions = Constant_objects.Build_each) ?(sinking = Sinking.Keep_places) self closed =
   let ( let* ) = Result.bind in
   let* layout, shapes, accepted, names, decided = core Keep_arity closed in
@@ -109,9 +110,12 @@ let compiled ?(switches = Switch_folding.Fold) ?(refs = Local_refs.Keep_refs) ?(
   let* held =
     Result.map_error (ssa_refused "after local refs: ") (Local_refs.program refs names folded)
   in
+  let* measured =
+    Result.map_error (ssa_refused "after known lengths: ") (Known_lengths.program lengths held)
+  in
   let* numbered =
     Result.map_error (ssa_refused "after value numbering: ")
-      (Value_numbering.program repeats held)
+      (Value_numbering.program repeats measured)
   in
   let* held =
     Result.map_error

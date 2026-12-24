@@ -1,0 +1,11 @@
+item(id: :length_step_out_of_line, title: "The step that reads an array's length calls a function for each read", severity: :low) {
+  body(text: """
+    `LEN` calls `smlm_object_length` (runtime/src/object.c), 290 bytes out of line on the Alif,
+    where a load of a field or an element tests the common object in the step. A removed read took
+    77 to 129 cycles off eleven tuning programs, where a mean step takes about 32
+    (records:measurements/2026-12-24-inlining-after-held-constants.md@db76061).
+    Loops read their lengths once, so what is left are reads outside loops and of arrays that
+    each pass chooses.
+    """).
+  idea(name: :length_tested_in_the_step, claim: "The common case of a length read in the step, as `LDF` has it, takes 50 cycles or more off each on the Alif; settled by one build on both boards over navier-stokes, rows and splay", verdict: :untested, evidence: "").
+}
