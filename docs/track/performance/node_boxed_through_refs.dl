@@ -1,7 +1,6 @@
 item(id: :node_boxed_through_refs, title: "A datatype changed in place through a ref lies flat in every place that holds it", severity: :medium) {
-  asks(question: "May a datatype that reaches itself through a ref, with a flat payload of two words or more, be an object of its own, as a recursive datatype is? It makes programs that change lists or trees in place 3 to 57% faster on the boards, but for one that is 11% slower on the nRF54L15 at one of four heap sizes, and it refuses programs accepted today: a @noheap function that builds such a node, and a node around a ref of a region unless it is written with at. Options: (a) the rule, for every program; (b) keep the layout; (c) a mark that the programmer writes on the datatype, which is new syntax. Recommended: (a). Astra recommends (b), and (c) if more independent programs show the gain.").
   body(text: """
-    Example: datatype node = End | Node of u32 * node ref. Today its tag and two words lie in every ref,
+    Example: datatype node = End | Node of u32 * node ref. Flat, its tag and two words lie in every ref,
     field, argument and slot that holds one. Figures and programs: records:measurements/2026-12-24-node-objects-on-boards.md@49d31ee;
     the study: records:reviews/2026-12-23-optimizers-art-r8.md@a1caa5b, section 1.
 
@@ -12,19 +11,22 @@ item(id: :node_boxed_through_refs, title: "A datatype changed in place through a
     -18.5, -14.9. Smallest heap: 16 to 21% lower in four programs, the same in towers. Left at the least
     once one step loads several fields: -7.6, -5.7, -20.5, -5.9, -4.4% of steps.
 
-    Cost of (a). The two refusals above, the second also at a call of a helper that builds the node.
-    A chain whose every node is held by one ref takes five words a node for four. A value made and
-    dropped at once allocates where it did not. In its favor: size and allocation are read from the
-    declaration, as for a recursive datatype. A @noheap function may not build the cell of a recursive datatype today either.
+    Cost. Refused where the flat form was accepted, as for the cell of a recursive datatype: a @noheap or
+    @noalloc function that builds a node; a node on the heap around a ref of a region, borrowed (local)
+    data, a region's byte view or a region's closure, unless it is written at r; a ref of a region passed
+    to a function that builds the node on the heap. A chain whose every node is held by one ref takes
+    five words a node for four. A value made and dropped at once allocates where it did not.
+
+    The owner, 24 December 2026: option (a), the rule for every program; and, asked what it further
+    refuses, that such a type follows all the rules of an ordinary recursive datatype. Not chosen: to keep
+    the layout, or a mark that the programmer writes.
 
     Not offered: a choice that the compiler makes over the whole program, object only where no use would
     be refused. It keeps every program accepted, by a second program and a fallback as for functions given
     as code, but a distant @noheap or region would then decide the form of a type everywhere, and with it
     speed, heap need and even an answer: Array.tryNewIn (r, 1, End) in a region of 8 bytes is NONE
     flat and SOME as an object. Decided for each type it depends on the order in which types are tried.
-
-    Work after a yes: spec/layout with cases on both sides (a payload of one word, a cycle through an
-    array, an exempt option of such a node), designs 5 and 6, the compiler with an off switch.
     """).
   idea(name: :object_form_where_nothing_is_refused, claim: "Taking the object form only in programs where no use of the type is then refused keeps every program accepted, gives the whole gain on the tuning programs, and is simple enough to be worth it; a trial compiler, the test programs and a judgment of what a reader must know settle it", verdict: :refuted, evidence: "It refuses nothing, but it lets a distant use change a type's size, and Array.tryNewIn answers by size; two judgments against (records:measurements/2026-12-24-node-objects-on-boards.md@49d31ee, part 2)").
+  closed(as: :done, note: "The rule is in the design, spec/layout and the compiler: steps -5.7 to -27.4% in five tuning programs, the other 36 images unchanged; cycles -5.0 to -37.7% on the Alif, -6.6 to -56.9% on the nRF54L15 but for rows, +12.1%, whose seven collections all fall when its page is full, where three of the flat form's fell just after it was cleared (records:measurements/2026-12-24-node-objects-landed.md@9d19688).").
 }

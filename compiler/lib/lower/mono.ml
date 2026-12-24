@@ -1297,11 +1297,13 @@ let payload maker instance span
    constructors' generic types before any instance is made, so every instance
    of it shares the answer: its payloads, through tuples and records, reach a
    datatype only through one of its own type parameters (abbreviations are
-   already expanded, Types).  A function type, [ref] and [string]
-   lead nowhere; any other named type with constructors, the
-   declaration's own included, is a datatype. *)
-let exempt span constructors =
-  let rec through_parameters ty =
+   already expanded, Types).  A function type, an array, a vector and
+   [string] lead nowhere, and so does a [ref] unless [in_refs]; any other
+   named type with constructors, the declaration's own included, is a
+   datatype. *)
+let exemption span constructors : Core_ir.exemption =
+  let rec through_parameters ~in_refs ty =
+    let through_parameters = through_parameters ~in_refs in
     match Types.revealed_view ty with
     | Variable _ | Function _ -> true
     | Tuple components -> List.for_all through_parameters components
@@ -1309,11 +1311,13 @@ let exempt span constructors =
         List.for_all
           (fun (field : Types.field) -> through_parameters field.field_ty)
           fields
+    | Constructed { tycon = Builtin Ref; args } ->
+        (not in_refs) || List.for_all through_parameters args
     | Constructed
         {
           tycon =
             Builtin
-              ( Integer _ | Float _ | Bool | Char | String | Ref | Array
+              ( Integer _ | Float _ | Bool | Char | String | Array
               | Vector | Bytes | Bits | Pid | Mailbox | Service | Reply_to );
           _;
         } ->
@@ -1322,15 +1326,20 @@ let exempt span constructors =
         false
     | Constructed { tycon = Abstract _; _ } -> revealed_abstract ()
   in
-  List.for_all
-    (fun ((con : Constructor.t), (scheme : Types.scheme)) ->
-      match (con.has_argument, Types.revealed_view scheme.body) with
-      | false, _ -> true
-      | true, Function { domain; _ } -> through_parameters domain
-      | true, (Variable _ | Constructed _ | Tuple _ | Record _) ->
-          Internal_error.at span
-            "a constructor with an argument and no function type")
-    constructors
+  let exempt ~in_refs =
+    List.for_all
+      (fun ((con : Constructor.t), (scheme : Types.scheme)) ->
+        match (con.has_argument, Types.revealed_view scheme.body) with
+        | false, _ -> true
+        | true, Function { domain; _ } -> through_parameters ~in_refs domain
+        | true, (Variable _ | Constructed _ | Tuple _ | Record _) ->
+            Internal_error.at span
+              "a constructor with an argument and no function type")
+      constructors
+  in
+  if exempt ~in_refs:true then Exempt
+  else if exempt ~in_refs:false then Exempt_outside_refs
+  else Not_exempt
 
 (* The payloads of [instance], spread at its declaration: the span a
    payload's refusal, and an instance it makes, are given. *)
@@ -1341,7 +1350,7 @@ let declare_datatype state instance =
   let declaration =
     {
       Core_ir.declared = instance.declared;
-      exempt = exempt span generic;
+      exemption = exemption span generic;
       constructors = List.map (payload maker instance span) generic;
     }
   in

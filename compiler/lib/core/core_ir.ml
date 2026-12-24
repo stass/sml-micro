@@ -262,9 +262,11 @@ type constructor_declaration = {
   payload_types : Core_type.leaf list;
 }
 
+type exemption = Exempt | Exempt_outside_refs | Not_exempt
+
 type datatype_declaration = {
   declared : Core_type.datatype;
-  exempt : bool;
+  exemption : exemption;
   constructors : constructor_declaration list;
 }
 

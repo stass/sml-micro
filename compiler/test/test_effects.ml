@@ -97,7 +97,7 @@ let summary functions =
 let witness_text summary func kind =
   match Effect_summary.witness summary func kind with
   | None -> "none"
-  | Some { calls; operation; span } ->
+  | Some { calls; operation; placed_by = _; span } ->
       let entered = List.map (fun (call : Effect_summary.call) -> Core_name.func_name call.callee) calls in
       Printf.sprintf "%s%s at %d"
         (String.concat "" (List.map (fun name -> name ^ " -> ") entered))
@@ -297,6 +297,14 @@ let violations annotated functions =
   | Ok layout -> checked layout (validated (annotating annotated functions))
   | Error _ -> Alcotest.fail "no layout"
 
+(* What a refusal of [@noheap] ends with. *)
+let instead = "; allocate it in a region, as in `(x :: xs) at r`, or leave @noheap off the function"
+
+(* What a refusal of [@noalloc] ends with. *)
+let nowhere =
+  "; a region does not help, as @noalloc forbids allocation there too: allocate nothing in the \
+   function, or leave @noalloc off it"
+
 let annotations () =
   let both = named "both" and regional = named "regional" in
   let functions =
@@ -304,23 +312,23 @@ let annotations () =
   in
   let check name expected annotated = Alcotest.(check (list string)) name expected (violations annotated functions) in
   check "@noheap through a chain"
-    [ "d is annotated @noheap, but d -> b -> c -> a ref allocates on the heap at test.sml:30:1" ]
+    [ "d is annotated @noheap, but d -> b -> c -> a ref allocates on the heap at test.sml:30:1" ^ instead ]
     [ ("d", [ (Annotation.Noheap, 1) ]) ];
   check "@noheap allows a region" [] [ ("regional", [ (Annotation.Noheap, 2) ]) ];
   check "@noalloc forbids a region"
-    [ "regional is annotated @noalloc, but regional -> a ref allocates in a region at test.sml:100:1" ]
+    [ "regional is annotated @noalloc, but regional -> a ref allocates in a region at test.sml:100:1" ^ nowhere ]
     [ ("regional", [ (Annotation.Noalloc, 3) ]) ];
   check "@noalloc: both kinds, in order"
     [
-      "both is annotated @noalloc, but both -> a ref allocates on the heap at test.sml:101:1";
-      "both is annotated @noalloc, but both -> a ref allocates in a region at test.sml:102:1";
+      "both is annotated @noalloc, but both -> a ref allocates on the heap at test.sml:101:1" ^ nowhere;
+      "both is annotated @noalloc, but both -> a ref allocates in a region at test.sml:102:1" ^ nowhere;
     ]
     [ ("both", [ (Annotation.Noalloc, 4) ]) ];
   check "@nosuspend: no computation waits" [] [ ("both", [ (Annotation.Nosuspend, 5) ]) ];
   check "in the order of the functions, each kind once"
     [
-      "b is annotated @noalloc, but b -> c -> a ref allocates on the heap at test.sml:30:1";
-      "c is annotated @noheap, but c -> a ref allocates on the heap at test.sml:30:1";
+      "b is annotated @noalloc, but b -> c -> a ref allocates on the heap at test.sml:30:1" ^ nowhere;
+      "c is annotated @noheap, but c -> a ref allocates on the heap at test.sml:30:1" ^ instead;
     ]
     [ ("c", [ (Annotation.Noheap, 6) ]); ("regional", [ (Annotation.Noheap, 7) ]);
       ("b", [ (Annotation.Noalloc, 8); (Annotation.Noheap, 9) ]) ]
@@ -445,7 +453,7 @@ let built_in_place () =
       Alcotest.(check (list string)) "rx's violation names decode"
         [
           "rx is annotated @noheap, but rx -> decode -> double -> the constructor Cons allocates on \
-           the heap at test.sml:2:56";
+           the heap at test.sml:2:56" ^ instead;
         ]
         (checked layout accepted)
 

@@ -28,7 +28,14 @@ type kind = Heap_allocation | Region_allocation | Waiting
 
 type call = { callee : Core_name.func; span : Span.t }
 
-type witness = { calls : call list; operation : string; span : Span.t }
+type placed_by = At | In_function
+
+type witness = {
+  calls : call list;
+  operation : string;
+  placed_by : placed_by;
+  span : Span.t;
+}
 
 type violation = {
   func : Core_name.func;
@@ -340,6 +347,11 @@ let description t span built =
   | Message -> "a received message"
   | Receive -> "a receive"
 
+(* A receive builds nothing itself and shares the text of its message. *)
+let placed_by = function
+  | Closure _ | Constructed _ | Ref_cell -> At
+  | Array_object | Bit_string_object | Message | Receive -> In_function
+
 let witness t func kind =
   let sources = sources t kind in
   (* Each call leads to a function the walk reached before the caller, so
@@ -348,7 +360,12 @@ let witness t func kind =
     match Func_map.find_opt func sources with
     | None -> Internal_error.unlocated "effect summaries met a call chain that ends nowhere"
     | Some (Runs own) ->
-        { calls = List.rev calls; operation = description t own.span own.built; span = own.span }
+        {
+          calls = List.rev calls;
+          operation = description t own.span own.built;
+          placed_by = placed_by own.built;
+          span = own.span;
+        }
     | Some (Calls call) -> follow (call :: calls) call.callee
   in
   if Func_map.mem func sources then Some (follow [] func) else None
@@ -393,10 +410,24 @@ let kind_text kind =
   | Region_allocation -> "allocates in a region"
   | Waiting -> "waits for a message"
 
+(* What to write in place of an allocation that the annotation forbids.
+   Only [@noheap] leaves another place to allocate in. *)
+let instead (annotation : Annotation.t) placed_by =
+  match (annotation, placed_by) with
+  | Noheap, At -> "; allocate it in a region, as in `(x :: xs) at r`, or leave @noheap off the function"
+  | Noheap, In_function ->
+      "; allocate it in a region, with a function whose name ends in `In`, or leave @noheap off the \
+       function"
+  | Noalloc, (At | In_function) ->
+      "; a region does not help, as @noalloc forbids allocation there too: allocate nothing in the \
+       function, or leave @noalloc off it"
+  | Nosuspend, (At | In_function) -> ""
+
 let describe { func; annotation; kind; witness } =
   let name = Core_name.func_name func in
   let path = name :: List.map (fun (call : call) -> Core_name.func_name call.callee) witness.calls in
-  Printf.sprintf "%s is annotated %s, but %s -> %s %s at %s" name
+  Printf.sprintf "%s is annotated %s, but %s -> %s %s at %s%s" name
     (Annotation.spelling annotation.annotation)
     (String.concat " -> " path) witness.operation (kind_text kind)
     (Span.describe witness.span)
+    (instead annotation.annotation witness.placed_by)

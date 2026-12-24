@@ -1,6 +1,6 @@
 (* Tests of Layout: the layout
    vectors of spec/layout that leaf types can state, each named by its
-   case file, with the exempt mark the case gives each declaration; the
+   case file, with the exemption the case gives each declaration; the
    words of every scalar leaf; and declarations in any order.
 
    Leaves have no reference type, view or array, so a case's reference
@@ -24,11 +24,11 @@ let supply = Core_type.supply ()
 
 let instance name = Core_type.datatype supply name at ~enumeration:false
 
-let declare ?(exempt = false) declared constructors :
+let declare ?(exemption = Core_ir.Not_exempt) declared constructors :
     Core_ir.datatype_declaration =
   {
     declared;
-    exempt;
+    exemption;
     constructors =
       List.map
         (fun (constructor_name, payload_types) ->
@@ -54,7 +54,7 @@ let leaf datatype : Core_type.leaf = Datatype datatype
 let option_of name payload =
   let datatype = instance name in
   ( datatype,
-    declare ~exempt:true datatype [ ("NONE", []); ("SOME", payload) ] )
+    declare ~exemption:Exempt datatype [ ("NONE", []); ("SOME", payload) ] )
 
 (* The stand-in for a reference: boxed (four words), no nullary
    constructor. *)
@@ -165,7 +165,7 @@ let enumerations () =
     [
       declare level [ ("Low", []); ("Mid", []); ("High", []) ];
       declare send_error [ ("Full", []); ("Closed", []); ("TooLarge", []) ];
-      declare ~exempt:true result [ ("Ok", []); ("Err", [ leaf send_error ]) ];
+      declare ~exemption:Exempt result [ ("Ok", []); ("Err", [ leaf send_error ]) ];
     ]
     [
       (level, "enumeration", "s");
@@ -328,7 +328,7 @@ let presence () =
       node_option_declaration;
       declare node [ ("Node", [ u32; leaf node_option ]) ];
       declare presence [ ("Absent", []); ("Present", [ leaf node ]) ];
-      declare ~exempt:true mnode_maybe
+      declare ~exemption:Exempt mnode_maybe
         [ ("MAbsent", []); ("MPresent", [ leaf mnode ]) ];
       declare mnode [ ("MNode", [ u32; leaf mnode_maybe ]) ];
       declare tnode [ ("TNode", [ u32; leaf tpresence ]) ];
@@ -363,7 +363,7 @@ let wrappers () =
       declare item_tagged [ ("Tagged", [ leaf item_option; u32 ]) ];
       item_option_declaration;
       declare t [ ("T", [ leaf tw_option ]) ];
-      declare ~exempt:true t_w [ ("W", [ leaf t; u32; u32 ]) ];
+      declare ~exemption:Exempt t_w [ ("W", [ leaf t; u32; u32 ]) ];
       tw_option_declaration;
     ]
     [
@@ -520,6 +520,99 @@ let references () =
       (outcome_option_option, "flat tag n", "sn");
     ]
 
+(* The datatypes that reach themselves through a ref, on both sides of the
+   rule: the cases linked, linked_exempt and unlinked. *)
+let linked () =
+  (* linked: node, the disk around an option of itself and page reach
+     themselves through a ref with two payload words, and entry with one. *)
+  let node = instance "node" in
+  let disk = instance "disk" in
+  let disk_option, disk_option_declaration =
+    option_of "disk option" [ leaf disk ]
+  in
+  let page = instance "page" in
+  let entry = instance "entry" in
+  (* One step of the cycle of link and hop passes through no ref; stage has
+     two nullary constructors. *)
+  let link = instance "link" in
+  let hop = instance "hop" in
+  let stage = instance "stage" in
+  vector
+    [
+      declare node [ ("End", []); ("Node", [ u32; Ref [ leaf node ] ]) ];
+      declare disk [ ("Disk", [ u32; Ref [ leaf disk_option ] ]) ];
+      disk_option_declaration;
+      declare page [ ("Page", [ u32; Ref [ leaf entry ] ]) ];
+      declare entry [ ("Entry", [ Ref [ leaf page ] ]) ];
+      declare link [ ("Link", [ leaf hop; u32 ]) ];
+      declare hop [ ("Hop", [ u32; Ref [ leaf link ] ]) ];
+      declare stage
+        [ ("Idle", []); ("Done", []); ("Stage", [ u32; Ref [ leaf stage ] ]) ];
+    ]
+    [
+      (node, "boxed, null 0", "n");
+      (disk, "boxed", "r");
+      (disk_option, "nullable, null 0", "n");
+      (page, "boxed", "r");
+      (entry, "flat r", "r");
+      (link, "boxed", "r");
+      (hop, "boxed", "r");
+      (stage, "boxed, null 0", "n");
+    ];
+  (* linked_exempt: an option of a pair around item reaches itself through
+     item's ref and is exempt there too; 'a cell is exempt outside refs
+     alone. *)
+  let item = instance "item" in
+  let pair_option, pair_option_declaration =
+    option_of "(item * u32) option" [ leaf item; u32 ]
+  in
+  let cell = instance "u32 cell" in
+  vector
+    [
+      declare item [ ("Item", [ u32; Ref [ leaf pair_option ] ]) ];
+      pair_option_declaration;
+      declare ~exemption:Exempt_outside_refs cell
+        [ ("Cell", [ u32; Ref [ leaf cell ] ]) ];
+    ]
+    [
+      (item, "boxed", "r");
+      (pair_option, "flat tag ns", "sns");
+      (cell, "boxed", "r");
+    ];
+  (* unlinked: one payload word, a cycle through an array, an array in the
+     ref, a ref that leads to a cycle and not back, and an instance not
+     exempt in refs whose cycle passes through none. *)
+  let chain = instance "chain" in
+  let step = instance "step" in
+  let grid = instance "grid" in
+  let table = instance "table" in
+  let gauge = instance "gauge" in
+  let int_option, int_option_declaration = option_of "int option" [ u32 ] in
+  let tree = instance "tree" in
+  let tree_entry = instance "tree entry" in
+  vector
+    [
+      declare chain [ ("Stop", []); ("Next", [ Ref [ leaf chain ] ]) ];
+      declare step
+        [ ("Halt", []); ("Skip", []); ("Jump", [ Ref [ leaf step ] ]) ];
+      declare grid [ ("Blank", []); ("Grid", [ u32; Array [ leaf grid ] ]) ];
+      declare table [ ("Table", [ u32; Ref [ Array [ leaf table ] ] ]) ];
+      declare gauge [ ("Off", []); ("Gauge", [ u32; Ref [ leaf chain ] ]) ];
+      int_option_declaration;
+      declare tree [ ("Leaf", []); ("Tree", [ leaf tree_entry ]) ];
+      declare ~exemption:Exempt_outside_refs tree_entry
+        [ ("Entry", [ leaf tree; Ref [ leaf int_option ] ]) ];
+    ]
+    [
+      (chain, "nullable, null 0", "n");
+      (step, "flat tag n", "sn");
+      (grid, "flat tag sn", "ssn");
+      (table, "flat sr", "sr");
+      (gauge, "flat tag sn", "ssn");
+      (tree, "boxed, null 0", "n");
+      (tree_entry, "flat nr", "nr");
+    ]
+
 (* Layout does not depend on the order of the declarations: an instance
    may come before its payload, and a cycle may be entered at an exempt
    instance (Mono enters it where its walk first meets it).  [t = T of t
@@ -579,6 +672,7 @@ let () =
           Alcotest.test_case "zero-slot payload" `Quick zero_slot_payload;
           Alcotest.test_case "option in a cycle" `Quick option_in_cycle;
           Alcotest.test_case "references" `Quick references;
+          Alcotest.test_case "linked" `Quick linked;
         ] );
       ("order", [ Alcotest.test_case "any order" `Quick order ]);
     ]

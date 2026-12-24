@@ -101,4 +101,12 @@ let programs =
       \  in case Buffer.buildInto (w, <<b:bytes, b:bytes>>) of\n\
       \       Ok () => Buffer.buildInto (w, <<c:bytes>>)\n\
       \     | Err e => Err e end end\n\
-       fun main (w : Buffer.writer) = code (both (w, 5))\n" ]
+       fun main (w : Buffer.writer) = code (both (w, 5))\n";
+    program "a writer in nodes of a region"
+      [ ends 3 0 "\x01\x02\x03"; ends 2 2 "\x01\x02"; ends 0 111 "" ]
+      "datatype sink = Shut | Sink of Buffer.writer * sink ref\n\
+       fun put (Sink (w, _), n : u8) = code (Buffer.buildInto (w, <<n:u8>>)) | put (Shut, _) = 9\n\
+       fun main (w : Buffer.writer) = region r limit 64 in\n\
+      \  let val last = ref Shut at r val a = Sink (w, last) at r in\n\
+      \    put (a, 0w1) * 100 + put (a, 0w2) * 10 + put (Sink (w, ref Shut) at r, 0w3)\n\
+      \  end end\n" ]

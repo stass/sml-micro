@@ -39,12 +39,23 @@ type kind = Heap_allocation | Region_allocation | Waiting
 (** A call of [callee], made by the binding at [span]. *)
 type call = { callee : Core_name.func; span : Span.t }
 
+(** [At]: with [at r] after the expression, as for a constructor.
+    [In_function]: with the library function whose name ends in [In], as
+    [Array.newIn] or [Process.receiveIn]. *)
+type placed_by = At | In_function
+
 (** Why a function has an effect: the calls from it, each made in the
     function the call before it enters (the first in the function itself),
     to the operation that has the effect, which [operation] describes (as
     ["the constructor ::"]) and [span] locates.  [calls] is empty where the
-    function runs the operation itself. *)
-type witness = { calls : call list; operation : string; span : Span.t }
+    function runs the operation itself.  [placed_by] is how a program
+    writes the same operation so that it allocates in a region. *)
+type witness = {
+  calls : call list;
+  operation : string;
+  placed_by : placed_by;
+  span : Span.t;
+}
 
 (** The summaries of a program. *)
 type t

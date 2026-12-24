@@ -723,14 +723,21 @@ type constructor_declaration = {
   payload_types : Core_type.leaf list;
 }
 
-(** A datatype instance with its constructors in declaration order.  [exempt]
-    says its source declaration is exempt from boxing on a cycle: its payloads
-    reach a datatype only through its own type parameters, which the leaves no
-    longer show, so Layout never boxes it to break a cycle.  All instances of
-    a declaration share it. *)
+(** Whether a source declaration is exempt from boxing on a cycle: its
+    payloads reach a datatype only through its own type parameters, which
+    the leaves no longer show. *)
+type exemption =
+  | Exempt  (** also where the contents of a [ref] count as payload *)
+  | Exempt_outside_refs
+      (** only where a [ref] leads nowhere: inside one, a payload names a
+          datatype, as ['a cell] does in [Cell of 'a * 'a cell ref] *)
+  | Not_exempt
+
+(** A datatype instance with its constructors in declaration order.  All
+    instances of a declaration share its [exemption]. *)
 type datatype_declaration = {
   declared : Core_type.datatype;
-  exempt : bool;
+  exemption : exemption;
   constructors : constructor_declaration list;
 }
 

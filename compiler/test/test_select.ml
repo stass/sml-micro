@@ -22,7 +22,7 @@ let types = Core_type.supply ()
 let declare name constructors : Core_ir.datatype_declaration =
   {
     declared = Core_type.datatype types name span ~enumeration:false;
-    exempt = false;
+    exemption = Not_exempt;
     constructors =
       List.map
         (fun (constructor_name, payload_types) ->
@@ -46,7 +46,7 @@ let list_type = Core_type.datatype types "list" span ~enumeration:false
 let list : Core_ir.datatype_declaration =
   {
     declared = list_type;
-    exempt = false;
+    exemption = Not_exempt;
     constructors =
       [
         { constructor_name = "N"; payload_types = [] };

@@ -306,7 +306,9 @@ let float_instances () =
    declaration's own type parameters, through tuples and records, are exempt
    (option, result, w, a record wrapper); one naming a datatype is not,
    whatever its type arguments (list, nat, tagged around int, which names
-   option). *)
+   option); one that names a datatype only inside a ref is exempt outside
+   refs alone (cell and disk), and one that reaches its parameter there is
+   exempt (held). *)
 let exemption () =
   let t =
     settled_exn
@@ -315,36 +317,48 @@ let exemption () =
        datatype 'a tagged = Tagged of 'a option * int\n\
        datatype nat = Zero | Succ of nat\n\
        datatype level = Low | High\n\
+       datatype 'a held = Held of 'a ref * int\n\
+       datatype 'a cell = Cell of 'a * 'a cell option ref\n\
+       datatype disk = Disk of int * disk option ref\n\
        fun main () =\n\
       \  (NONE : int list option, W (1, 2, 3), R {first = true, count = 1},\n\
-      \   Tagged (NONE : bool option, 1), Zero, Low, (Ok 1 : (int, bool) result))\n"
+      \   Tagged (NONE : bool option, 1), Zero, Low, (Ok 1 : (int, bool) result),\n\
+      \   Held (ref (NONE : int option), 1), Cell (1, ref NONE), Disk (1, ref NONE))\n"
   in
-  let exempt =
+  let shown : Core_ir.exemption -> string = function
+    | Exempt -> "exempt"
+    | Exempt_outside_refs -> "exempt outside refs"
+    | Not_exempt -> "not exempt"
+  in
+  let exemptions =
     List.map
       (fun (declaration : Core_ir.datatype_declaration) ->
         ( Core_type.datatype_text declaration.declared
           |> String.split_on_char '.' |> List.hd,
-          declaration.exempt ))
+          declaration.exemption ))
       (Mono.datatypes t)
   in
   List.iter
     (fun (name, expected) ->
-      Alcotest.(check (list bool))
-        name [ expected ]
-        (List.sort_uniq Bool.compare
+      Alcotest.(check (list string))
+        name [ shown expected ]
+        (List.sort_uniq String.compare
            (List.filter_map
               (fun (instance, flag) ->
-                if String.equal instance name then Some flag else None)
-              exempt)))
+                if String.equal instance name then Some (shown flag) else None)
+              exemptions)))
     [
-      ("option", true);
-      ("list", false);
-      ("w", true);
-      ("r", true);
-      ("tagged", false);
-      ("nat", false);
-      ("level", true);
-      ("result", true);
+      ("option", Exempt);
+      ("list", Not_exempt);
+      ("w", Exempt);
+      ("r", Exempt);
+      ("tagged", Not_exempt);
+      ("nat", Not_exempt);
+      ("level", Exempt);
+      ("result", Exempt);
+      ("held", Exempt);
+      ("cell", Exempt_outside_refs);
+      ("disk", Exempt_outside_refs);
     ]
 
 (* Instances made are exactly the distinct instantiations: the counting

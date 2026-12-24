@@ -1811,7 +1811,7 @@ let receive_span () =
   let place = Place.v span ~written_in:(Core_name.func names "f" span) ~entered_at:None in
   let options =
     List.filter_map
-      (fun ({ declared; constructors; exempt = _ } : Core_ir.datatype_declaration) ->
+      (fun ({ declared; constructors; exemption = _ } : Core_ir.datatype_declaration) ->
         match constructors with
         | [ { payload_types = []; _ }; { payload_types = _ :: _ as leaves; _ } ] ->
             Some (declared, leaves)

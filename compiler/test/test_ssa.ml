@@ -156,7 +156,7 @@ let base ?(f_blocks = f_blocks) ?(g_blocks = g_blocks)
       [
         {
           declared = opt;
-          exempt = false;
+          exemption = Not_exempt;
           constructors =
             [
               { constructor_name = "None_"; payload_types = [] };

@@ -12,6 +12,153 @@ open Build_programs
 let value name text = { name; text; outcome = Value }
 let fault name text = { name; text; outcome = Fault }
 
+(* Nodes that reach themselves through a ref: each is an object, held by one
+   reference wherever it lies, so a change through one holder is seen through
+   the others, and a region has room for an array of them by that word. *)
+let linked =
+  [
+    value "a list of nodes turned round in place"
+      "datatype node = End | Node of u32 * node ref\n\
+       fun build (n : u32, rest : node) = if n = 0w0 then rest else build (n - 0w1, Node (n, ref rest))\n\
+       fun turn (done : node, End) = done\n\
+      \  | turn (done, this as Node (_, next)) = let val rest = !next in next := done; turn (this, rest) end\n\
+       fun digits (End, sum : u32) = sum | digits (Node (n, next), sum) = digits (!next, sum * 0w10 + n)\n\
+       fun main () = U32.toInt (digits (turn (End, build (0w6, End)), 0w0))";
+    value "a node held in two places and changed through one"
+      "datatype node = End | Node of u32 * node ref\n\
+       fun size (End, n : int) = n | size (Node (_, next), n) = size (!next, n + 1)\n\
+       fun main () =\n\
+      \  let val last = Node (0w2, ref End) val a = ref last val b = Node (0w1, ref last) in\n\
+      \    (case last of Node (_, next) => next := Node (0w3, ref End) | End => ());\n\
+      \    size (!a, 0) * 10 + size (b, 0)\n\
+      \  end";
+    value "disks on a tower of options"
+      "datatype disk = Disk of u32 * disk option ref\n\
+       fun push (tower : disk option array, k : int, disk as Disk (_, next)) =\n\
+      \  (next := Array.sub (tower, k); Array.update (tower, k, SOME disk))\n\
+       fun pop (tower : disk option array, k : int) =\n\
+      \  case Array.sub (tower, k) of\n\
+      \    SOME (disk as Disk (_, next)) => (Array.update (tower, k, !next); next := NONE; disk)\n\
+      \  | NONE => Disk (0w9, ref NONE)\n\
+       fun move (tower, n : int, from : int, onto : int) =\n\
+      \  if n = 0 then 0\n\
+      \  else\n\
+      \    let\n\
+      \      val over = 3 - from - onto\n\
+      \      val a = move (tower, n - 1, from, over)\n\
+      \      val () = push (tower, onto, pop (tower, from))\n\
+      \    in a + 1 + move (tower, n - 1, over, onto) end\n\
+       fun sizes (NONE, sum : u32) = sum | sizes (SOME (Disk (n, next)), sum) = sizes (!next, sum * 0w10 + n)\n\
+       fun main () =\n\
+      \  let val tower = Array.array (3, NONE : disk option) in\n\
+      \    List.app (fn n => push (tower, 0, Disk (n, ref NONE))) [0w3, 0w2, 0w1];\n\
+      \    move (tower, 3, 0, 2) * 10000 + U32.toInt (sizes (Array.sub (tower, 2), 0w0)) * 10\n\
+      \    + (case Array.sub (tower, 0) of NONE => 1 | SOME _ => 0)\n\
+      \  end";
+    value "two datatypes that reach each other through refs"
+      "datatype page = Page of u32 * entry ref\n\
+       and entry = Last | Entry of page ref\n\
+       fun sum (Page (n, next), k : int) =\n\
+      \  if k = 0 then n else case !next of Last => n | Entry page => n + sum (!page, k - 1)\n\
+       fun main () =\n\
+      \  let\n\
+      \    val back = ref Last\n\
+      \    val first = Page (0w5, back)\n\
+      \    val () = back := Entry (ref (Page (0w70, ref (Entry (ref first)))))\n\
+      \  in U32.toInt (sum (first, 4)) end";
+    value "a pair around a node in a ref"
+      "datatype item = Item of u32 * (item * u32) option ref\n\
+       fun walk (Item (n, next), sum : u32) =\n\
+      \  case !next of NONE => sum + n | SOME (item, k) => walk (item, (sum + n) * 0w10 + k)\n\
+       fun main () =\n\
+      \  let val a = ref NONE val item = Item (0w4, a) in\n\
+      \    a := SOME (Item (0w2, ref (SOME (Item (0w1, ref NONE), 0w3))), 0w5); U32.toInt (walk (item, 0w0))\n\
+      \  end";
+    value "a cell of any type"
+      "datatype 'a cell = Cell of 'a * 'a cell option ref\n\
+       fun length (Cell (_, next), n : int) = case !next of NONE => n | SOME cell => length (cell, n + 1)\n\
+       fun main () =\n\
+      \  let\n\
+      \    val a = Cell (0w1, ref NONE) val Cell (_, next) = a\n\
+      \    val u = Cell ((), ref NONE) val Cell ((), after) = u\n\
+      \    val t = Cell ((\"text\", 3), ref (SOME (Cell ((\"\", 4), ref NONE))))\n\
+      \  in\n\
+      \    next := SOME (Cell (0w2, ref (SOME (Cell (0w3, ref NONE)))));\n\
+      \    after := SOME u;\n\
+      \    after := SOME (Cell ((), ref NONE));\n\
+      \    length (a, 1) * 100 + length (u, 1) * 10 + (case t of Cell ((s, n), next) => String.size s + n + length (t, 0))\n\
+      \  end";
+    value "nodes in a region around refs of it"
+      "datatype node = End | Node of u32 * node ref\n\
+       fun link (r, n : u32, next : local node ref) = Node (n, next) at r\n\
+       fun first (Node (n, next)) = (case !next of End => n | Node (m, _) => n * 0w10 + m) | first End = 0w0\n\
+       fun main () =\n\
+      \  region r limit 128 in\n\
+      \    let\n\
+      \      val a = ref End at r\n\
+      \      val b = ref (Node (0w7, ref End)) at r\n\
+      \      val x = Node (0w1, a) at r\n\
+      \    in\n\
+      \      a := Node (0w2, ref End);\n\
+      \      U32.toInt (first x * 0w10000 + first (link (r, 0w3, b)) * 0w100 + first (link (r, 0w4, a)))\n\
+      \    end\n\
+      \  end";
+    value "a constant node beside one that is built"
+      "datatype place = Near of u32 | Far of u32 * place ref\n\
+       val origin = Near 0w3\n\
+       fun sum (Near a) = a | sum (Far (a, next)) = a * 0w10 + sum (!next)\n\
+       fun main () =\n\
+      \  let val next = ref origin val far = Far (0w4, next) val old = sum far in\n\
+      \    next := Far (0w5, ref (Near 0w6)); U32.toInt (old * 0w1000 + sum far * 0w10 + sum origin)\n\
+      \  end";
+    value "a region with room for an array of nodes at a word each"
+      "datatype node = End | Node of u32 * node ref\n\
+       fun main () =\n\
+      \  region r limit 24 in\n\
+      \    let val nodes = Array.newIn (r, 4, End) in\n\
+      \      Array.update (nodes, 3, Node (0w7, ref End));\n\
+      \      case Array.sub (nodes, 3) of End => 0 | Node (n, _) => U32.toInt n\n\
+      \    end\n\
+      \  end";
+    value "nodes in a region around borrowed bytes, a region's bytes and its closures"
+      "datatype hook = Last | View of bytes | Hook of (int -> int) * hook ref\n\
+       fun call (Hook (f, next), x : int) = call (!next, f x)\n\
+      \  | call (View b, x) = x * 10 + Bytes.length b\n\
+      \  | call (Last, x) = x\n\
+       fun borrowed (b : local bytes) = region r limit 32 in call (View b at r, 1) end\n\
+       fun closures (k : int) =\n\
+      \  region r limit 128 in\n\
+      \    let\n\
+      \      val inner = ref (Hook (fn x => x * 2, ref Last)) at r\n\
+      \      val outer = Hook ((fn x => x + k) at r, inner) at r\n\
+      \      val old = call (outer, 1)\n\
+      \    in\n\
+      \      inner := View (Bytes.buildHeap <<1:u8, 2:u8, 3:u8, 4:u8>>);\n\
+      \      old * 1000 + call (outer, 1) * 10 + call (View (Bytes.buildIn (r, <<1:u8, 2:u8>>)) at r, 0)\n\
+      \    end\n\
+      \  end\n\
+       fun main () = borrowed (Bytes.buildHeap <<1:u8, 2:u8, 3:u8>>) * 100000 + closures 3";
+    value "a pair of a tree and a ref that leads elsewhere, built where no object is"
+      "datatype 'a entry = Entry of 'a * int option ref\n\
+       datatype tree = Leaf | Tree of tree entry\n\
+       @noheap fun entry (t : tree, r : int option ref) = Entry (t, r)\n\
+       fun sum (Leaf) = 0\n\
+      \  | sum (Tree (Entry (t, r))) = (case !r of NONE => 1 | SOME n => n) + sum t * 10\n\
+       fun main () =\n\
+      \  let val a = ref NONE val t = Tree (entry (Tree (entry (Leaf, a)), ref (SOME 3))) in\n\
+      \    a := SOME 7; sum t\n\
+      \  end";
+    value "a node that only one of its holders keeps"
+      "datatype node = End | Node of u32 * node ref\n\
+       fun fill (End, n : u32) = End\n\
+      \  | fill (this as Node (_, next), n) = if n = 0w0 then this else (next := Node (n, ref End); fill (!next, n - 0w1))\n\
+       fun last (this as Node (n, next)) = (case !next of End => n | after => last after) | last End = 0w0\n\
+       fun main () =\n\
+      \  let val first = Node (0w9, ref End) val kept = fill (first, 0w5) val again = fill (kept, 0w2) in\n\
+      \    U32.toInt (last first * 0w100 + last kept * 0w10 + last again)\n\
+      \  end";
+  ]
+
 let programs =
   [
     value "a counter of a loop"

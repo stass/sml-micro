@@ -172,7 +172,11 @@ let declarations layout table checked =
     (fun (declaration : Core_ir.datatype_declaration) ->
       let name = Datatype_map.find declaration.declared naming.datatypes in
       Printf.bprintf buffer "datatype(id: :%s) {\n" name;
-      if declaration.exempt then Buffer.add_string buffer "  exempt().\n";
+      Buffer.add_string buffer
+        (match declaration.exemption with
+        | Exempt -> "  exempt().\n"
+        | Exempt_outside_refs -> "  exempt().\n  names_in_ref().\n"
+        | Not_exempt -> "");
       List.iteri
         (fun number (constructor : Core_ir.constructor_declaration) ->
           Printf.bprintf buffer "  constructor(id: :%s, ord: %d) {"

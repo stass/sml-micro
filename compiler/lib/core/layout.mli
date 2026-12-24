@@ -34,7 +34,8 @@ type representation =
           payload words, none for a nullary one *)
   | Boxed of { null : int option; constructor_count : int }
       (** one reference to an object for each value of a constructor with a
-          payload: reaching itself and not exempt, a payload wider than three
+          payload: reaching itself and not exempt, reaching itself through a
+          [ref] with a payload of two words or more, a payload wider than three
           words, or a position that is a scalar under one constructor and a
           reference under another.  [null] numbers its first nullary
           constructor, if it has one, which is null, so the reference is

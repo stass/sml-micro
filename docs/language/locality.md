@@ -68,6 +68,15 @@ datatype for it. A polymorphic function that writes `at` on such a
 constructor can be accepted at one instance and refused at another; the
 message names the instance.
 
+A datatype that reaches itself is boxed, and so is one that reaches itself
+through a `ref` and has a constructor with two words or more to hold, as in
+`datatype node = End | Node of u32 * node ref`. Each `Node (n, next)` is
+then one object, held by one reference wherever it lies, and it follows
+the rules of a list's cell. A `@noheap` function may build one in a
+region only and a `@noalloc` function nowhere, and around a `ref` of a
+region, or anything else that is local, it is written
+`Node (n, next) at r`.
+
 **`...In` functions** take a region as their first argument and allocate
 their result there:
 

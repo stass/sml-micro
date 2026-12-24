@@ -1,0 +1,9 @@
+item(id: :noheap_advice_without_a_region_form, title: "A @noheap refusal advises a region where the operation has no region form", severity: :low) {
+  body(text: """
+    The refusal of a heap allocation says to use a function whose name ends in `In` for arrays,
+    byte strings and received messages. Process.receiveBy, receiveFromBy and receiveUntil have no
+    such form, and of a partial application, as `add 1`, it says to allocate with `at r`, where a
+    written `fn` is needed first. Fix: name the operation to write, from what the witness built.
+    From the review of the object form of datatypes linked through a ref.
+    """).
+}

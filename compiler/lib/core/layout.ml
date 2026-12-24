@@ -2,9 +2,11 @@
    form is spec/layout, whose steps the comments name.
 
    Data flow.  [program] first finds the instances that step 1 boxes,
-   from the declarations alone ([recursive]): the instances of
+   from the declarations alone ([on_cycle]): the instances of
    declarations that are not exempt in a strongly connected component of
-   the graph of payloads that has a cycle.  Then it represents each
+   the graph of payloads that has a cycle; and, in the graph that also
+   looks through refs, those on a cycle through a ref, which step 3 calls
+   linked if a payload has two words or more.  Then it represents each
    instance on demand ([representation_of]), expanding the payload of
    each constructor into words and representing a payload instance first;
    a boxed instance's null constructor is found by occupancy
@@ -67,6 +69,10 @@ type too_large = {
    three slots" (step 3). *)
 let max_flat_payload = 3
 
+(* The same bound of a datatype on a cycle through a ref: with a payload of
+   "two slots or more" it is linked, and so boxed (step 3). *)
+let max_flat_payload_through_ref = 1
+
 let max_object_payload_words = Image.object_payload_words
 
 let representation_words = function
@@ -83,21 +89,32 @@ let leaf_words representation_of (leaf : Core_type.leaf) =
   | Datatype datatype -> representation_words (representation_of datatype)
   | Ref _ | Array _ | Vector _ | Owner | Function _ -> [ Reference ]
 
-(* Step 1 *)
+(* Steps 1 and 3: cycles *)
 
-let payload_instances (declaration : Core_ir.datatype_declaration) =
+(* The two graphs of payloads.  An object holds its leaves apart from the
+   value that refers to it, so step 1 looks through none; step 3 looks
+   through a ref, the object a linked structure is changed in. *)
+type graph = Payloads | Payloads_and_refs
+
+(* An edge of a graph: the instance a payload reaches, and whether inside a
+   ref. *)
+type edge = { reached : Core_type.datatype; in_ref : bool }
+
+let payload_edges graph (declaration : Core_ir.datatype_declaration) =
+  let rec edges ~in_ref (leaf : Core_type.leaf) =
+    match leaf with
+    | Datatype reached -> [ { reached; in_ref } ]
+    | Ref held -> (
+        match graph with
+        | Payloads -> []
+        | Payloads_and_refs -> List.concat_map (edges ~in_ref:true) held)
+    | Integer _ | Float _ | Bool | Char | Array _ | Vector _ | Owner | Writer
+    | Function _ ->
+        []
+  in
   List.concat_map
     (fun (constructor : Core_ir.constructor_declaration) ->
-      List.filter_map
-        (fun (leaf : Core_type.leaf) ->
-          match leaf with
-          | Datatype datatype -> Some datatype
-          (* An object holds its leaves in an object of its own, so step 1
-             does not look through it. *)
-          | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _
-          | Owner | Writer | Function _ ->
-              None)
-        constructor.payload_types)
+      List.concat_map (edges ~in_ref:false) constructor.payload_types)
     declaration.constructors
 
 (* Tarjan's strongly connected components over the payload graph, one
@@ -151,15 +168,16 @@ let rec connect search datatype =
     search.components <- component :: search.components
   end
 
-(* Step 1: the instances of declarations that are not exempt on a cycle
-   through constructor payloads, in a component of two or more or naming
-   themselves.  An edge out of an exempt instance leads into one of its
-   type arguments, a proper part of its type, so no cycle is exempt
-   throughout. *)
-let recursive (declared : Core_ir.datatype_declaration Datatype_map.t) =
-  let successors datatype =
+(* The instances of declarations that are not exempt on a cycle of [graph],
+   one through a ref where [graph] looks through refs.  A cycle takes an
+   edge inside a component, and any edge inside a component lies on a cycle
+   through each of its members.  An edge out of an exempt instance leads
+   into one of its type arguments, a proper part of its type, so no cycle
+   is exempt throughout. *)
+let on_cycle graph (declared : Core_ir.datatype_declaration Datatype_map.t) =
+  let edges datatype =
     match Datatype_map.find_opt datatype declared with
-    | Some declaration -> payload_instances declaration
+    | Some declaration -> payload_edges graph declaration
     | None ->
         Internal_error.at
           (Core_type.datatype_span datatype)
@@ -167,7 +185,7 @@ let recursive (declared : Core_ir.datatype_declaration Datatype_map.t) =
   in
   let search =
     {
-      successors;
+      successors = (fun datatype -> List.map (fun edge -> edge.reached) (edges datatype));
       visits = 0;
       index = Datatype_map.empty;
       low = Datatype_map.empty;
@@ -181,13 +199,22 @@ let recursive (declared : Core_ir.datatype_declaration Datatype_map.t) =
       if not (Datatype_map.mem datatype search.index) then
         connect search datatype)
     declared;
-  let cyclic = function
-    | [ datatype ] ->
-        List.exists (Core_type.same_datatype datatype) (successors datatype)
-    | _ :: _ :: _ -> true
-    | [] -> Internal_error.unlocated "an empty component"
+  let cyclic component =
+    let members = Datatype_set.of_list component in
+    let closes { reached; in_ref } =
+      Datatype_set.mem reached members
+      && match graph with Payloads -> true | Payloads_and_refs -> in_ref
+    in
+    List.exists (fun member -> List.exists closes (edges member)) component
   in
-  let exempt datatype = (Datatype_map.find datatype declared).exempt in
+  let exempt datatype =
+    match ((Datatype_map.find datatype declared).exemption, graph) with
+    | Exempt, (Payloads | Payloads_and_refs) | Exempt_outside_refs, Payloads ->
+        true
+    | Exempt_outside_refs, Payloads_and_refs
+    | Not_exempt, (Payloads | Payloads_and_refs) ->
+        false
+  in
   List.fold_left
     (fun boxed component ->
       match List.filter (fun member -> not (exempt member)) component with
@@ -221,7 +248,9 @@ let rec agree a b =
   | [], _ | _, [] -> true
   | x :: a, y :: b -> equal_word x y && agree a b
 
-let fits payload = List.length payload <= max_flat_payload
+let fits ~through_ref payload =
+  List.length payload
+  <= if through_ref then max_flat_payload_through_ref else max_flat_payload
 
 let nullary payload = List.is_empty payload
 
@@ -250,8 +279,9 @@ let niche = function
   | [] | [ _ ] | _ :: _ :: _ :: _ -> None
 
 (* [payloads]: the expanded payload of each constructor of an instance
-   step 1 did not box, in declaration order (step 2). *)
-let represent span payloads =
+   step 1 did not box, in declaration order (step 2); [through_ref]: it
+   reaches itself through a ref. *)
+let represent span ~through_ref payloads =
   let boxed () =
     Boxed
       {
@@ -259,6 +289,7 @@ let represent span payloads =
         constructor_count = List.length payloads;
       }
   in
+  let fits = fits ~through_ref in
   match payloads with
   | [] -> Internal_error.at span "a datatype instance with no constructor"
   | [ payload ] ->
@@ -406,7 +437,8 @@ let program declarations =
         Datatype_map.add declaration.declared declaration declared)
       Datatype_map.empty declarations
   in
-  let boxed = recursive declared in
+  let boxed = on_cycle Payloads declared in
+  let through_ref = on_cycle Payloads_and_refs declared in
   let occupies = occupancy declared boxed in
   let laid_out = ref Datatype_map.empty in
   let rec representation_of datatype =
@@ -431,6 +463,7 @@ let program declarations =
           else
             represent
               (Core_type.datatype_span datatype)
+              ~through_ref:(Datatype_set.mem datatype through_ref)
               (List.map
                  (fun (constructor : Core_ir.constructor_declaration) ->
                    List.concat_map

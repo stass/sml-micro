@@ -252,9 +252,9 @@ let layouts_of ty =
   let declaration (_, (datatype : Program_gen.datatype)) : Core_ir.datatype_declaration =
     { declared = instance instances datatype;
       (* A generated declaration has no type parameter, so it would be
-         exempt only by naming no datatype, which puts it on no cycle:
-         step 1 decides the same either way. *)
-      exempt = false;
+         exempt only by naming no datatype, which puts it on no cycle,
+         through a ref or not: its layout is the same either way. *)
+      exemption = Not_exempt;
       constructors =
         List.map
           (fun (constructor : Program_gen.constructor) : Core_ir.constructor_declaration ->
@@ -3841,6 +3841,7 @@ let build_programs_hold runner ~vectors =
     Build_programs.written_programs @ Build_programs.run_programs @ Range_programs.programs
     @ Repeat_programs.programs
     @ Ref_programs.programs
+    @ Ref_programs.linked
     @ Loop_programs.programs
   in
   let generated = Build_programs.generated_programs @ Build_programs.generated_run_programs in

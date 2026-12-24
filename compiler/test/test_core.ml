@@ -43,7 +43,7 @@ let color = Core_type.datatype datatypes "color" (at 16) ~enumeration:true
 let color_declaration : Core_ir.datatype_declaration =
   {
     declared = color;
-    exempt = false;
+    exemption = Not_exempt;
     constructors =
       [
         { constructor_name = "Red"; payload_types = [] };
@@ -54,7 +54,7 @@ let color_declaration : Core_ir.datatype_declaration =
 let shape_declaration : Core_ir.datatype_declaration =
   {
     declared = shape;
-    exempt = false;
+    exemption = Not_exempt;
     constructors =
       [
         { constructor_name = "Circle"; payload_types = [ u32 ] };

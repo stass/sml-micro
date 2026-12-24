@@ -139,8 +139,10 @@ let describe x (finding : Locality_check.finding) =
   | Local_in_heap_object { whole; part; origin } ->
       let here = span x.facts whole in
       ( here,
-        Printf.sprintf "this heap object holds %s; %s" (value x ~here part origin)
-          (elsewhere x ~here origin ~built:"value" ~example:"(w :: nil) at r") )
+        Printf.sprintf "this heap object holds %s; %s%s" (value x ~here part origin)
+          (elsewhere x ~here origin ~built:"value" ~example:"(w :: nil) at r")
+          (if holds_writer x origin then ""
+           else ", or build this object in a region, as in `(x :: xs) at r`") )
   | Heap_closure_captures_local { closure; value = v; origin } ->
       let here = span x.facts closure in
       ( here,

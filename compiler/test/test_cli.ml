@@ -1197,7 +1197,8 @@ let locality_diagnostics () =
         \    size (!c)\n\
         \  end" );
       ( "local in heap object",
-        "p.sml:5:46: this heap object holds the value at 5:17, " ^ from_block 4 3 ^ copy,
+        "p.sml:5:46: this heap object holds the value at 5:17, " ^ from_block 4 3
+        ^ copy ^ ", or build this object in a region, as in `(x :: xs) at r`",
         "fun main () =\n\
         \  region r limit 64 in\n\
         \    let val n = Node (Leaf, 2) at r in size (Node (n, 3)) end\n\
@@ -1572,7 +1573,8 @@ let effect_verdict_and_arity () =
             name
             [
               "p.sml:2:1: main is annotated @noheap, but main -> add -> a closure of fn allocates on \
-               the heap at p.sml:1:21";
+               the heap at p.sml:1:21; allocate it in a region, as in `(x :: xs) at r`, or leave @noheap off \
+               the function";
             ]
             lines
       | Error (Internal text) -> Alcotest.fail ("internal: " ^ text)

@@ -1143,10 +1143,15 @@ each test's comment names its seed).
   `operand` / `constant` / `computation` (one spelling in every listing).
   `Layout` (lib `core`; M4.5b) = design 6 "Representation of
   datatypes" over a program's `Core_ir.datatype_declaration`s in any
-  order (`exempt` field = declaration exempt from step 1, set by
-  `Mono.exempt` from the generic constructor types; nothing by name):
-  step 1 boxes non-exempt members of cyclic Tarjan SCCs, then each
-  instance on demand (memoized) from its payloads' words; a step-1-boxed
+  order (`exemption` field = declaration exempt from step 1, and from
+  step 3's walk through refs or not (`Exempt_outside_refs`), set by
+  `Mono.exemption` from the generic constructor types; nothing by name):
+  step 1 boxes non-exempt members of cyclic Tarjan SCCs (`on_cycle
+  Payloads`); step 3 boxes members of a cycle that passes through a
+  `ref` (`Payloads_and_refs`; never an array, vector, function) whose
+  payload has two words or more, as `Node of u32 * node ref`: linked, spec
+  case `linked`, programs `Ref_programs.linked`, `refused/linked_node_*`;
+  then each instance on demand (memoized) from its payloads' words; a step-1-boxed
   instance's null constructor by occupancy (`occupancy`), never by
   expanding its payloads (they may hold it); linear;
   `words` / `count` = frame words of a leaf (`Scalar`, `Reference`,
@@ -2288,7 +2293,8 @@ each test's comment names its seed).
   annotations held" (runs).
   `Core_type.Ref`/`Array`/`Vector` carry the held leaves, `Function`
   its parameter + result leaves; `Layout` =
-  one `Reference` word; step 1 does not look through them. Tests: no
+  one `Reference` word; step 1 does not look through them, step 3 through a
+  `ref` alone. Tests: no
   object op compiles, so a test names the type at `make ()` of `fun make
   () = make ()` (test_lower `wide_elements`). Refusals (`Refused` ->
   Error): `Constant_too_large` (the top-level values

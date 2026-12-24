@@ -87,7 +87,7 @@ and case visit (c : Core_ir.case) =
       tree visit next
 
 let datatype visit
-    ({ declared; exempt = _; constructors } : Core_ir.datatype_declaration) =
+    ({ declared; exemption = _; constructors } : Core_ir.datatype_declaration) =
   let span = Core_type.datatype_span declared in
   List.iter
     (fun ({ constructor_name = _; payload_types } :
