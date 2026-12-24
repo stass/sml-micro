@@ -13,4 +13,5 @@ item(id: :sched_trace_reset_starts, title: "The replay of the scheduler model's 
     Sched_deadline.cfg), and the service test starts resets, one for each device, kept across
     returns.
     """).
+  closed(as: :done, note: "The engine starts resets, and the replay takes StartReset. Expire and RemoveMark are gone from tools/gen/sched_traces.rb and test_sched_replay.c. Sched_witness_deadline ends a holder of two devices on a step that spends the grant of 16, returns with both resets owed and starts them in the next run; Sched_broken_overdraw_deadline is the same script with the fault. test_sched_service.c starts resets, one for each device, kept across returns, and ends the worker of a saved turn by a halt.").
 }

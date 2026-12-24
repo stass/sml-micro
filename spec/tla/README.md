@@ -382,7 +382,7 @@ Values hold no spaces.
 
 | Row | Kind | What the engine's test requires |
 |---|---|---|
-| `Sched_witness_grants.cfg`, `Sched_witness_deadline.cfg`, `Sched_witness_alarm.cfg` | `scenario` | The three review cases. Driven by the environment's actions of the trace, the engine takes the engine's actions of the trace, all of them and in order. The config's only invariant is the negation of the scenario's end (`Scenario...`), so the trace is the shortest behavior of the script that reaches it. `deadline` is a halt's tranche ahead of the turn in flight: no exported row holds a `StartReset`, which the engine does not have (tracker `sched_trace_reset_starts`). |
+| `Sched_witness_grants.cfg`, `Sched_witness_deadline.cfg`, `Sched_witness_alarm.cfg` | `scenario` | The three review cases. Driven by the environment's actions of the trace, the engine takes the engine's actions of the trace, all of them and in order. The config's only invariant is the negation of the scenario's end (`Scenario...`), so the trace is the shortest behavior of the script that reaches it. `deadline` ends a holder of two devices with a step that uses up its grant: the run returns with both resets owed, and the next one starts them. |
 | `Sched_witness_window.cfg` | `scenario` | A stop inside a turn: every grant is 128, a request made in the call is found by the worker's draw (`Stopped`), and a later run resumes the turn with its credit and worker and completes it |
 | `Sched_broken_overdraw_deadline.cfg` | `fault` | The deadline script with a fault, failing an invariant: driven by the environment's actions, the engine departs from the trace at the faulty action, and the test names the action it took instead |
 | `Sched_broken_slot_passed_over_16.cfg` | `loop` | A liveness failure with the assumptions kept: driven round the loop, the engine commits the unit the trace never commits, within a number of rounds the test states |
@@ -395,8 +395,9 @@ config file name contains one) and `tools/gen/sched_traces.rb` turns the
 traces into its test data. The trace's environment actions drive the
 scheduler: Enter's grant, Tick, a stop request or the alarm (the stop
 flag), Change, and the units each worker commits, from the unit lines and
-`pend`; a worker that becomes ready in `pend` is woken. Each scheduler step
-is paired with the trace's next engine action:
+`pend`; a worker that becomes ready in `pend` is woken, and the mandatory queue
+has the work that `mand` states, the cost of its next tranche or 0. Each
+scheduler step is paired with the trace's next engine action:
 
 | Scheduler step | Model action |
 |---|---|
@@ -421,12 +422,6 @@ must depart in its last pass; a loop trace must depart by a dispatch or a
 hand-out to a worker the trace never steps. Seeded faults
 (`SMLM_SCHED_SEED_STOP_AFTER_GRANT`, `_SERVICE_ROUND`, `_SLOT_CURSOR_STUCK`)
 show each check bites.
-
-**Findings of the replay.** The trace does not record the mandatory
-queue's readiness, which the engine's ends and halts decide: the replay
-wakes the queue where the trace's next selection hands out to it, at the
-observation or unit before, and prices its tranche from the next tranche
-line. Tracker `sched_trace_mandatory_ready`.
 
 ### The pair module
 

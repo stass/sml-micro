@@ -259,9 +259,7 @@ struct smlm_sched_step {
  *
  * The entry of a period is not reported here: an observation records it
  * between its clock reading and its admissions, inside env's observe, which
- * decides it.  Nor are tranches: the engine records those of its source of
- * timers itself, and none of the mandatory queue exists yet (tracker
- * trace_tranche_records).
+ * decides it.  Nor are tranches: the engine records its own.
  */
 typedef enum smlm_sched_decision_kind {
 	SMLM_SCHED_DECIDED_ROUND = 1,

@@ -1225,19 +1225,23 @@ RECURSIVE PendStr(_, _)
 PendStr(f, i) ==
     IF i > NP + NS THEN ""
     ELSE UnitStr(f[i]) \o (IF i < NP + NS THEN "," ELSE "") \o PendStr(f, i + 1)
+\* The cost of the mandatory queue's next tranche, 0 while it has no work.
+MandCost == IF MandWork THEN MandNext.c ELSE 0
 TraceArg ==
     LET n == act' IN
     \* Every action that draws a choice records it: `pend` after any action
-    \* that can change a pending unit, `phase` (ticks to the next period
+    \* that can change a pending unit, `mand` after any that can change the
+    \* mandatory queue's work, `phase` (ticks to the next period
     \* boundary) after an observation, and
     \* for a stop request whether it came in a run and the fuel spent.
     CASE n = "Enter" -> [grant |-> grant', deadline |-> rrel', phase |-> prel',
                          pend |-> PendStr(pend', 1)]
       [] n \in {"Step", "Cleanup", "Clear", "Tranche", "Release"} ->
            [w |-> callW, cost |-> pend[callW].c, effect |-> pend[callW].e,
-            pend |-> PendStr(pend', 1)]
+            pend |-> PendStr(pend', 1), mand |-> MandCost']
       [] n \in MandActs ->
-           [p |-> MandNext.p, cost |-> MandNext.c, pend |-> PendStr(pend', 1)]
+           [p |-> MandNext.p, cost |-> MandNext.c, pend |-> PendStr(pend', 1),
+            mand |-> MandCost']
       [] n \in {"RequestStop", "AlarmFire"} ->
            [inrun |-> IF running THEN 1 ELSE 0, spent |-> spent]
       [] n \in {"Dispatch", "RoundDispatch"} ->
@@ -1253,7 +1257,8 @@ TraceArg ==
       [] n \in {"ReturnSTOP", "ReturnDEADLINE", "ReturnIDLE", "ReturnGRANT"} ->
            [spent |-> spent, need |-> need', wake |-> wrel']
       [] n = "Publish" -> [s |-> CHOOSE s \in Srcs : spub'[s] # spub[s]]
-      [] n = "StopApp" -> [app |-> CHOOSE x \in Apps : halted'[x] # halted[x]]
+      [] n = "StopApp" -> [app |-> CHOOSE x \in Apps : halted'[x] # halted[x],
+                           mand |-> MandCost']
       [] n = "Change" -> [p |-> CHOOSE p \in Procs : pend'[p] # pend[p],
                           pend |-> PendStr(pend', 1)]
       [] OTHER -> <<>>   \* no parameters
@@ -1415,13 +1420,6 @@ DlEff   == <<{"more", "end"}>>
 DlDevs  == <<2>>
 DlInit  == <<"live">>
 
-\* Sched_witness_deadline.cfg: the same with a process whose last step halts
-\* its app, so that a tranche of 6 for the other slot is owed.
-DhOwner == <<1, 1>>
-DhCosts == <<{16}, {16}>>
-DhEff   == <<{"more", "halt"}, {"more"}>>
-DhInit  == <<"live", "live">>
-
 \* Sched_alarm.cfg: a run deadline and stops from the alarm.
 AlOwner == <<1>>
 AlW     == <<1>>
@@ -1488,8 +1486,8 @@ CuInit  == <<"live", "free">>
 \* script that reaches the end (README, "Exported traces").
 \* grants: the app steps, and then the source releases its record.
 ScenarioGrants == ~(act = "Release" /\ lastApp = 1)
-\* deadline: a halt's tranche runs ahead of the turn in flight.
-ScenarioHalted == ~(act = "EndHalted")
+\* deadline: every reset that an ended holder owes is started.
+ScenarioResets == ~(act = "StartReset" /\ mq = <<>>)
 \* alarm: a run is stopped by the alarm (the config makes no other stop).
 ScenarioAlarmStop == ~(act = "ReturnSTOP")
 \* window: a turn that a worker's own poll cut off is completed by a later

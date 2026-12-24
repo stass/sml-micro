@@ -324,6 +324,11 @@ drive(void *state SMLM_UNUSED, uint32_t first, uint32_t second SMLM_UNUSED,
 	return (first);
 }
 
+static void
+quiet(void *state SMLM_UNUSED)
+{
+}
+
 /* A class of slots started processes that hold needs pins each. */
 static smlm_class_t
 class_with_pins(uint32_t needs, uint32_t slots, uint32_t stack_bytes)
@@ -362,9 +367,9 @@ engine_with_pins(smlm_unit_t *unit, smlm_arena_t *arena, smlm_engine_t **e)
 {
 	static smlm_device_call_t *const calls[] = { drive };
 	static const smlm_device_t devices[] = {
-	    { &sample_kinds[PIN], calls, NULL },
-	    { &sample_kinds[PIN], calls, NULL },
-	    { &sample_kinds[PIN], calls, NULL } };
+	    { &sample_kinds[PIN], calls, quiet, NULL },
+	    { &sample_kinds[PIN], calls, quiet, NULL },
+	    { &sample_kinds[PIN], calls, quiet, NULL } };
 	const smlm_port_t port = { .now = now, .alarm = alarm,
 	    .tick_hz = 1000000 };
 	const smlm_config_t cfg = { .apps = 1, .normal_bytes = 1u << 15,

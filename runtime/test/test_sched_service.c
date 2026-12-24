@@ -11,16 +11,13 @@
  * the sources.
  *
  * The workers are a synthetic engine, the rig, which keeps what the engine
- * provides: process slots that run, wait and end, scopes with
- * deadlines that each give their holder one mark, the mandatory queue
- * (the expiry of the due scope with
- * the earliest deadline, else the removal of the mark of the first process
- * in the queue), and sources whose records take a number of tranches.  Its
- * clock is the fuel committed, so a schedule is the same in every mode and
- * every division of the grant.  The rig wakes a worker exactly where the
- * design makes it ready: a process by a unit, a source and the mandatory
- * queue at an observation that finds work, and the mandatory queue when a
- * process ends with a mark.
+ * provides: process slots that run, wait and end and that hold devices, a halt
+ * of the app, the mandatory queue (the visit of the next slot of the halted
+ * app, else the start of the next reset of the first process in the queue), and
+ * sources whose records take a number of tranches.  Its clock is the fuel
+ * committed, so a schedule is the same in every mode and every division of the
+ * grant.  The rig wakes a worker exactly where the design makes it ready: a
+ * process by a unit, and a source at an observation that finds a record.
  *
  * Every test also holds the rig's own checks: no unit of a slot or a
  * source commits while the mandatory queue has work ("Mandatory work is
@@ -49,7 +46,6 @@
 #define WINDOW		32
 #define SLOTS		3
 #define SOURCES		3
-#define QUEUE_MAX	(2 * SLOTS)
 #define LOG_MAX		4096
 #define DISPATCH_MAX	64
 #define PERIODS_MAX	16
@@ -67,9 +63,8 @@ typedef struct {
 	uint32_t	end_after;	/* live units before it ends; 0 never */
 	uint32_t	units;		/* live units so far */
 	uint32_t	clean_left;	/* cleanup units left */
-	bool		marked;		/* holds one mark */
-	bool		in_set;		/* its scope's deadline is held */
-	uint64_t	deadline;
+	uint32_t	devices;	/* the slot's, reset at each end */
+	uint32_t	owed;		/* the resets still to start */
 } proc_t;
 
 typedef struct {
@@ -78,8 +73,8 @@ typedef struct {
 	uint32_t	done;		/* of the head record */
 } source_t;
 
-/* A committed unit: a slot's, a source's, an expiry or a mark removal. */
-typedef enum { UNIT_SLOT = 1, UNIT_SOURCE, UNIT_EXPIRE, UNIT_REMOVE } unit_t;
+/* A committed unit: a slot's, a source's, a halt's visit or a reset's start. */
+typedef enum { UNIT_SLOT = 1, UNIT_SOURCE, UNIT_VISIT, UNIT_RESET } unit_t;
 
 typedef struct {
 	unit_t		kind;
@@ -97,12 +92,12 @@ typedef struct {
 	uint32_t		tranche_cost;
 	uint32_t		clean_cost;
 	uint32_t		clean_units;
-	uint32_t		expire_cost;
-	uint32_t		remove_cost;
-	uint32_t		mq[QUEUE_MAX];	/* slots whose marks remain */
+	uint32_t		visit_cost;
+	uint32_t		reset_cost;
+	uint32_t		visited;	/* by the halt; SLOTS without one */
+	uint32_t		mq[SLOTS];	/* slots that owe a reset */
 	uint32_t		mq_len;
 	uint64_t		clock;		/* fuel committed */
-	uint64_t		observed;	/* the engine's clock value */
 	uint64_t		period;		/* the last it entered */
 	uint64_t		period_len;	/* 0: one period */
 	uint32_t		window;		/* a worker polls after each */
@@ -110,6 +105,7 @@ typedef struct {
 	uint32_t		draws;		/* the workers' polls */
 	entry_t			log[LOG_MAX];
 	uint32_t		log_len;
+	uint32_t		ended_at;	/* units before a turn first ended */
 	smlm_sched_worker_t	dispatched[DISPATCH_MAX];
 	uint32_t		dispatch_count;
 	uint64_t		service_spent[PERIODS_MAX];	/* by period */
@@ -128,41 +124,30 @@ typedef struct {
 } rig_t;
 
 static bool
-due(const rig_t *g, uint32_t slot)
-{
-	return (g->procs[slot].in_set && g->procs[slot].deadline <= g->observed);
-}
-
-static bool
 mandatory_work(const rig_t *g)
 {
-	for (uint32_t i = 0; i < SLOTS; i++)
-		if (due(g, i))
-			return (true);
-	return (g->mq_len != 0);
+	return (g->visited < SLOTS || g->mq_len != 0);
 }
 
 /*
- * The next tranche: the expiry of the due scope with the earliest deadline,
- * ties in slot order, else the removal of the first queued process's mark.
+ * The next tranche: the visit of the halted app's next slot, else the start of
+ * a reset that the first queued process owes.
  */
 static entry_t
 mandatory_next(const rig_t *g, uint32_t *cost)
 {
-	entry_t e = { .kind = UNIT_REMOVE, .index = g->mq[0] };
-
-	for (uint32_t i = 0; i < SLOTS; i++)
-		if (due(g, i) && (e.kind != UNIT_EXPIRE ||
-		    g->procs[i].deadline < g->procs[e.index].deadline))
-			e = (entry_t){ .kind = UNIT_EXPIRE, .index = i };
-	*cost = e.kind == UNIT_EXPIRE ? g->expire_cost : g->remove_cost;
-	return (e);
+	if (g->visited < SLOTS) {
+		*cost = g->visit_cost;
+		return ((entry_t){ .kind = UNIT_VISIT, .index = g->visited });
+	}
+	*cost = g->reset_cost;
+	return ((entry_t){ .kind = UNIT_RESET, .index = g->mq[0] });
 }
 
 static void
 commit(rig_t *g, unit_t kind, uint32_t index, uint32_t cost)
 {
-	if (kind != UNIT_EXPIRE && kind != UNIT_REMOVE && mandatory_work(g))
+	if (kind != UNIT_VISIT && kind != UNIT_RESET && mandatory_work(g))
 		g->overtaken = true;
 	if (kind == UNIT_SOURCE) {
 		uint64_t p = g->period_len != 0 ? g->clock / g->period_len : 0;
@@ -177,7 +162,7 @@ commit(rig_t *g, unit_t kind, uint32_t index, uint32_t cost)
 		    .index = index };
 }
 
-/* A process ends: detached, its cleanup pending, queued once if marked. */
+/* A process ends: its cleanup pending, queued once if it has devices. */
 static void
 end_process(rig_t *g, uint32_t slot)
 {
@@ -185,7 +170,8 @@ end_process(rig_t *g, uint32_t slot)
 
 	p->st = PROC_ENDED;
 	p->clean_left = g->clean_units;
-	if (p->marked)
+	p->owed = p->devices;
+	if (p->owed != 0)
 		g->mq[g->mq_len++] = slot;
 }
 
@@ -260,14 +246,13 @@ call_mandatory(rig_t *g, double_fuel_t *fuel)
 			return (answer);
 		commit(g, e.kind, e.index, cost);
 		p = &g->procs[e.index];
-		if (e.kind == UNIT_EXPIRE) {
-			p->in_set = false;
+		if (e.kind == UNIT_VISIT) {
+			g->visited++;
 			if (p->st == PROC_LIVE || p->st == PROC_WAIT) {
 				end_process(g, e.index);
 				smlm_sched_wake(&g->sched, 0, e.index);
 			}
-		} else {
-			p->marked = false;
+		} else if (--p->owed == 0) {
 			memmove(&g->mq[0], &g->mq[1],
 			    (--g->mq_len) * sizeof(g->mq[0]));
 		}
@@ -308,14 +293,13 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	abort();
 }
 
-/* The clock is the fuel committed; a due scope and a record wake. */
+/* The clock is the fuel committed; a record wakes. */
 static bool
 observe(void *ctx)
 {
 	rig_t *g = ctx;
 	uint64_t last = g->period;
 
-	g->observed = g->clock;
 	for (uint32_t i = 0; i < SOURCES; i++)
 		if (g->sources[i].records != 0)
 			smlm_sched_wake_source(&g->sched, i);
@@ -372,6 +356,8 @@ trace(void *ctx, const smlm_sched_t *s, smlm_sched_step_t step)
 		    g->since[SMLM_SCHED_PASS] > 1)
 			g->overworked = true;
 	}
+	if (step.kind == SMLM_SCHED_END && g->ended_at == 0)
+		g->ended_at = g->log_len;
 	if (step.kind == SMLM_SCHED_DISPATCH &&
 	    g->dispatch_count < DISPATCH_MAX)
 		g->dispatched[g->dispatch_count++] = step.worker;
@@ -402,8 +388,9 @@ setup(rig_t *g, bool single_step, uint32_t app_cap, uint32_t service_cap)
 	g->tranche_cost = 4;
 	g->clean_cost = 4;
 	g->clean_units = 1;
-	g->expire_cost = 4;
-	g->remove_cost = 4;
+	g->visit_cost = 4;
+	g->reset_cost = 4;
+	g->visited = SLOTS;
 }
 
 static void
@@ -411,6 +398,13 @@ live(rig_t *g, uint32_t slot)
 {
 	g->procs[slot].st = PROC_LIVE;
 	smlm_sched_wake(&g->sched, 0, slot);
+}
+
+/* The host halts the app between two runs. */
+static void
+halt(rig_t *g)
+{
+	g->visited = 0;
 }
 
 static smlm_sched_result_t
@@ -444,8 +438,8 @@ check_rig(smlm_unit_t *unit, const rig_t *g)
 }
 
 /*
- * "The rule": a process that ends with a mark makes the mandatory queue
- * ready, and its tranche runs before the next unit of the turn in flight,
+ * "The rule": a process that ends with two devices makes the mandatory queue
+ * ready, and its tranches run before the next unit of the turn in flight,
  * paid from the grant alone; the slot keeps the turn for its cleanup ("A
  * process slot stops being ready only by a unit of its own"), and once the
  * cleanup is done the turn's remainder passes to the next ready slot.
@@ -458,16 +452,17 @@ test_mandatory_goes_first(smlm_unit_t *unit)
 	for (int mode = 0; mode < 2; mode++) {
 		setup(&g, mode == 1, 0, 0);
 		g.procs[0].end_after = 3;
-		g.procs[0].marked = true;
-		g.remove_cost = 6;
+		g.procs[0].devices = 2;
+		g.reset_cost = 6;
 		live(&g, 0);
 		live(&g, 1);
 		run(&g, 40);
 		SMLM_CHECK(unit, logged(&g, 0, UNIT_SLOT, 0));
 		SMLM_CHECK(unit, logged(&g, 2, UNIT_SLOT, 0));
-		SMLM_CHECK(unit, logged(&g, 3, UNIT_REMOVE, 0));
-		SMLM_CHECK(unit, logged(&g, 4, UNIT_SLOT, 0));	/* cleanup */
-		SMLM_CHECK(unit, logged(&g, 5, UNIT_SLOT, 1));
+		SMLM_CHECK(unit, logged(&g, 3, UNIT_RESET, 0));
+		SMLM_CHECK(unit, logged(&g, 4, UNIT_RESET, 0));
+		SMLM_CHECK(unit, logged(&g, 5, UNIT_SLOT, 0));	/* cleanup */
+		SMLM_CHECK(unit, logged(&g, 6, UNIT_SLOT, 1));
 		SMLM_CHECK_EQ(unit, g.dispatch_count, 1);
 		check_rig(unit, &g);
 	}
@@ -475,9 +470,10 @@ test_mandatory_goes_first(smlm_unit_t *unit)
 
 /*
  * "Mandatory work is never skipped, never overtaken and never waits for an
- * app's fuel; it can wait for the host's": a due scope's expiry that the
- * grant cannot pay returns GRANT with its cost although a step would fit,
- * and an app asleep on its cap does not hold the tranches back.
+ * app's fuel; it can wait for the host's": a holder's last step spends the
+ * grant, and its resets are kept across returns that cannot pay one, although a
+ * step would fit; and an app asleep on its cap does not hold back the tranches
+ * of its halt.
  */
 static void
 test_mandatory_waits_for_grant_only(smlm_unit_t *unit)
@@ -487,33 +483,38 @@ test_mandatory_waits_for_grant_only(smlm_unit_t *unit)
 
 	for (int mode = 0; mode < 2; mode++) {
 		setup(&g, mode == 1, MAXSTEP, 0);
-		g.expire_cost = 9;
-		g.remove_cost = 6;
+		g.reset_cost = 9;
+		g.procs[0].devices = 2;
+		g.procs[0].end_after = 2;
+		g.procs[1].devices = 1;
 		live(&g, 0);
-		g.procs[1] = (proc_t){ .st = PROC_WAIT, .cost = 4,
-		    .marked = true, .in_set = true, .deadline = 0 };
-		r = run(&g, 8);
-		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
-		SMLM_CHECK_EQ(unit, r.needed.raw, 9);
-		SMLM_CHECK_EQ(unit, r.spent.raw, 0);
-		SMLM_CHECK_EQ(unit, g.log_len, 0);
+		live(&g, 1);
+		for (uint32_t i = 0; i < 2; i++) {
+			r = run(&g, 8);
+			SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+			SMLM_CHECK_EQ(unit, r.needed.raw, 9);
+			SMLM_CHECK_EQ(unit, r.spent.raw, i == 0 ? 8 : 0);
+			SMLM_CHECK_EQ(unit, g.log_len, 2);
+		}
 		r = run(&g, 9);
 		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
-		SMLM_CHECK_EQ(unit, r.needed.raw, 6);
-		SMLM_CHECK(unit, logged(&g, 0, UNIT_EXPIRE, 1));
+		SMLM_CHECK_EQ(unit, r.needed.raw, 9);
+		SMLM_CHECK(unit, logged(&g, 2, UNIT_RESET, 0));
 		/* The app spends its cap and sleeps with work left. */
 		r = run(&g, 100);
 		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_IDLE);
-		SMLM_CHECK(unit, logged(&g, 1, UNIT_REMOVE, 1));
+		SMLM_CHECK(unit, logged(&g, 3, UNIT_RESET, 0));
+		SMLM_CHECK(unit, logged(&g, 4, UNIT_SLOT, 0));
+		SMLM_CHECK(unit, logged(&g, 5, UNIT_SLOT, 1));
+		SMLM_CHECK_EQ(unit, g.log_len, 6);
 		SMLM_CHECK_EQ(unit, g.app.allowance, 0);
-		/* A scope its process opened falls due while it sleeps. */
-		g.procs[0].marked = true;
-		g.procs[0].in_set = true;
-		g.procs[0].deadline = g.clock;
+		halt(&g);
 		r = run(&g, 100);
 		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_IDLE);
-		SMLM_CHECK(unit, logged(&g, g.log_len - 2, UNIT_EXPIRE, 0));
-		SMLM_CHECK(unit, logged(&g, g.log_len - 1, UNIT_REMOVE, 0));
+		for (uint32_t i = 0; i < SLOTS; i++)
+			SMLM_CHECK(unit, logged(&g, 6 + i, UNIT_VISIT, i));
+		SMLM_CHECK(unit, logged(&g, 9, UNIT_RESET, 1));
+		SMLM_CHECK_EQ(unit, g.log_len, 10);
 		SMLM_CHECK_EQ(unit, g.app.allowance, 0);
 		check_rig(unit, &g);
 	}
@@ -659,21 +660,19 @@ test_service_remainder(smlm_unit_t *unit)
 }
 
 /*
- * A turn of slot 0 that a run of 62 saves with a credit of 4, and behind it
- * the slot's scope, due at the next entry, and that of waiting slot 1, due a
- * tranche later.  A cleanup unit costs 12.
+ * A turn of slot 0 that a run of 62 saves with a credit of 4, and then a halt
+ * of the app, whose slots 0 and 1 have a device each.  A cleanup unit costs 12.
  */
 static void
-saved_turn_setup(rig_t *g, bool single_step)
+halted_in_a_turn(rig_t *g, bool single_step)
 {
 	setup(g, single_step, 0, 0);
 	g->clean_cost = 12;
 	live(g, 0);
-	g->procs[0].marked = true;
-	g->procs[0].in_set = true;
-	g->procs[0].deadline = 60;
-	g->procs[1] = (proc_t){ .st = PROC_WAIT, .cost = 4, .marked = true,
-	    .in_set = true, .deadline = 64 };
+	g->procs[0].devices = 1;
+	g->procs[1] = (proc_t){ .st = PROC_WAIT, .cost = 4, .devices = 1 };
+	run(g, 62);
+	halt(g);
 }
 
 /*
@@ -688,21 +687,19 @@ test_mandatory_call_stopped(smlm_unit_t *unit)
 	smlm_sched_result_t r;
 	rig_t cut, bounded;
 
-	saved_turn_setup(&cut, false);
-	saved_turn_setup(&bounded, false);
-	run(&cut, 62);
-	run(&bounded, 62);
+	halted_in_a_turn(&cut, false);
+	halted_in_a_turn(&bounded, false);
 	/* A window of one tranche, so that the queue polls before the next. */
-	cut.window = cut.expire_cost;
+	cut.window = cut.visit_cost;
 	cut.stop_draw = cut.draws + 1;
 	r = run(&cut, 32);
 	cut.window = WINDOW;
 	SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_STOP);
-	SMLM_CHECK_EQ(unit, r.spent.raw, cut.expire_cost);
-	SMLM_CHECK(unit, logged(&cut, 15, UNIT_EXPIRE, 0));
+	SMLM_CHECK_EQ(unit, r.spent.raw, cut.visit_cost);
+	SMLM_CHECK(unit, logged(&cut, 15, UNIT_VISIT, 0));
 	SMLM_CHECK_EQ(unit, cut.sched.phase, SMLM_SCHED_RUNNING);
 	SMLM_CHECK_EQ(unit, cut.sched.turn.credit, 4);
-	r = run(&bounded, bounded.expire_cost);
+	r = run(&bounded, bounded.visit_cost);
 	SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
 	for (int i = 0; i < 2; i++) {
 		SMLM_CHECK_EQ(unit, cut.log_len, bounded.log_len);
@@ -721,14 +718,11 @@ test_mandatory_call_stopped(smlm_unit_t *unit)
 
 /*
  * The turn is judged only when it is
- * next, which shows only when mandatory work ends a turn's worker.  A turn
- * of slot 0 is saved with a credit of 4; at the next entry its scope is
- * due, and the expiry ends it, so its cleanup (12) no longer fits the
- * credit.  The turn is judged after the mark's removal, and the end of the
- * turn observes the clock only then, so the scope of waiting slot 1, due a
- * tranche later, expires after that removal.  A turn judged after every
- * call ends between the two tranches, and the expiry goes first.  The
- * second run's grant is one of 32, two of 16 or single steps.
+ * next, which shows only when mandatory work ends a turn's worker.  The first
+ * visit of a halt ends the worker of a saved turn with a credit of 4, which its
+ * cleanup (12) does not fit.  The turn ends once the whole of the mandatory
+ * work is done, five tranches; one judged after every call ends between two of
+ * them.  The second run's grant is one of 40, of 12 and 28, or single steps.
  */
 static void
 test_turn_judged_when_next(smlm_unit_t *unit)
@@ -736,24 +730,22 @@ test_turn_judged_when_next(smlm_unit_t *unit)
 	static const struct {
 		bool		single;
 		uint32_t	grants[2];
-	} divisions[] = { { false, { 32, 0 } }, { false, { 16, 16 } },
-	    { true, { 32, 0 } } };
-	smlm_sched_result_t r;
+	} divisions[] = { { false, { 40, 0 } }, { false, { 12, 28 } },
+	    { true, { 40, 0 } } };
 	rig_t g;
 
 	for (size_t d = 0; d < sizeof(divisions) / sizeof(divisions[0]);
 	    d++) {
-		saved_turn_setup(&g, divisions[d].single);
-		r = run(&g, 62);
-		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+		halted_in_a_turn(&g, divisions[d].single);
 		SMLM_CHECK_EQ(unit, g.sched.turn.credit, 4);
 		SMLM_CHECK_EQ(unit, g.log_len, 15);
 		for (int i = 0; i < 2 && divisions[d].grants[i] != 0; i++)
 			run(&g, divisions[d].grants[i]);
-		SMLM_CHECK(unit, logged(&g, 15, UNIT_EXPIRE, 0));
-		SMLM_CHECK(unit, logged(&g, 16, UNIT_REMOVE, 0));
-		SMLM_CHECK(unit, logged(&g, 17, UNIT_EXPIRE, 1));
-		SMLM_CHECK(unit, logged(&g, 18, UNIT_REMOVE, 1));
+		for (uint32_t i = 0; i < SLOTS; i++)
+			SMLM_CHECK(unit, logged(&g, 15 + i, UNIT_VISIT, i));
+		SMLM_CHECK(unit, logged(&g, 18, UNIT_RESET, 0));
+		SMLM_CHECK(unit, logged(&g, 19, UNIT_RESET, 1));
+		SMLM_CHECK_EQ(unit, g.ended_at, 20);
 		check_rig(unit, &g);
 	}
 }

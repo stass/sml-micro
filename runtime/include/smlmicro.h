@@ -172,13 +172,28 @@ typedef uint64_t smlm_device_call_t(void *state, uint32_t first,
     uint32_t second, uint32_t third);
 
 /*
+ * A driver's reset of a device, all that tells it that a holder has ended: it
+ * ends what the holder began or had not taken and starts the device's end
+ * policy.  It answers nothing, and the device is busy until it is quiet.  The
+ * engine calls it once for each holder that ends while its time lasts, on the
+ * terms of a call: on its own thread, one at a time, the function never waiting
+ * and neither calling nor reading the engine.  One price pays for it, whatever
+ * the device.  It may come at any time, with an earlier reset of the device
+ * still at work, and then changes nothing that the earlier one settled.  A host
+ * that gives up an engine calls it too, for every device.
+ */
+typedef void smlm_device_reset_t(void *state);
+
+/*
  * A device: the kind it is of, an entry of the configuration's table of kinds;
- * the driver's functions, one for each operation of the kind in their order;
- * and the driver's own state, which the engine passes on and never follows.
+ * the driver's functions, one for each operation of the kind in their order,
+ * and its reset; and the driver's own state, which the engine passes on and
+ * never follows.
  */
 struct smlm_device {
 	const smlm_kind_t		*kind;
 	smlm_device_call_t *const	*calls;
+	smlm_device_reset_t		*reset;
 	void				*state;
 };
 
@@ -310,8 +325,8 @@ SMLM_LAYOUT_CHECK(kind_identification,
 SMLM_LAYOUT_CHECK(kind_size, sizeof(smlm_kind_t) ==
     (SMLM_PTR + 12 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
 SMLM_LAYOUT_CHECK(device_state,
-    offsetof(smlm_device_t, state) == 2 * SMLM_PTR);
-SMLM_LAYOUT_CHECK(device_size, sizeof(smlm_device_t) == 3 * SMLM_PTR);
+    offsetof(smlm_device_t, state) == 3 * SMLM_PTR);
+SMLM_LAYOUT_CHECK(device_size, sizeof(smlm_device_t) == 4 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(binding_device,
     offsetof(smlm_binding_t, device) == SMLM_PTR + 4);
 SMLM_LAYOUT_CHECK(binding_size,

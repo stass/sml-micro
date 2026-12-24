@@ -1,9 +1,10 @@
-item(id: :trace_tranche_records, title: "Tranche records of mandatory work and of the queues are not written, nor service identifiers bounded", severity: :low) {
+item(id: :trace_tranche_records, title: "Tranche records of a halt and of the queues are not written, nor service identifiers bounded", severity: :low) {
   tag(name: :spec).
   body(text: """
     The engine writes a tranche record for each unit of its source of timers, and names a service
-    turn in dispatch and pass by the count of app slots and the source. Mandatory work (scopes,
-    halts, mark removal) and the sources of the queues do not exist yet: when each lands, its
+    turn in dispatch and pass by the count of app slots and the source; and one for the start of
+    each reset, with the app's slot as its account and the device's place in the table as its
+    subject. A halt's visits and the sources of the queues do not exist yet: when each lands, its
     tranches must be written with their kind, source, account, cost and subject. spec/trace bounds
     no identifier of an owner, a worker, a source or a subject (spec/trace README, Findings 16).
     The replay of a trace that holds a service turn is untested until a step arms a timer entry.

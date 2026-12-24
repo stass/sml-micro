@@ -12,4 +12,5 @@ item(id: :sched_trace_mandatory_ready, title: "The G2 model's traces do not reco
     Fix: record MandWork' (as `mand=0|1`) in TraceArg for every action that can change it
     (Enter, the turn ends with Obs, the units), and have the replay wake the queue from it.
     """).
+  closed(as: :done, note: "TraceArg has mand, the cost of the mandatory queue's next tranche or 0, on every action that can change its work (the units and StopApp; an observation makes none), and the replay reads the queue's work and its price from it, so it follows a tranche that is owed across a return.").
 }

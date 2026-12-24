@@ -59,7 +59,10 @@ M0 in progress (repo + skeletons). Today:
   needs for others `sample_devices.h`, image writer
   `smlm_sample_devices_app`, needs changed inside a load
   `changed_classes.c`. A driver linked into a firmware -> its functions on
-  `call_device:` in `stack_targets.txt`.
+  `call_device:` in `stack_targets.txt`, its reset on `reset_tranche:`. A
+  holder's end: one `reset` per device, a mandatory tranche each
+  (`smlm_engine_mandatory` = the app's account); a restart in a test =
+  `smlm_process_block_start` in the slot + `smlm_sched_wake`.
 * Timers of a process (TIMER, CANCEL) = `smlm_peers_timer` (a step of the
   message's walk, `pack_step` shared w/ the send; the last one takes the slot,
   arms, writes the token), `smlm_peers_cancel`, `smlm_peers_serve_timer` (all a
@@ -2432,8 +2435,9 @@ each test's comment names its seed).
   checked + trap; a stopped call -> `stop_found()` (reason + trace record,
   no second load) + `SMLM_SCHED_STOPPED`, on which the scheduler returns
   STOP at once, turn saved; first hand-out arms alarm,
-  return disarms; wake 0 iff `smlm_sched_runnable`; mandatory
-  predicate always false), `smlm_start` wakes started processes (cannot
+  return disarms; wake 0 iff `smlm_sched_runnable`; mandatory queue =
+  `e->resets`, the devices of the one ended holder still to reset:
+  `owe_resets` at an end, `start_resets` its call), `smlm_start` wakes started processes (cannot
   fail), `smlm_request_stop`; internal `smlm_engine_layout(cfg, limit, ...)` =
   the one size computation (limit = target SIZE_MAX; tests pass
   `UINT32_MAX` to check 32-bit arithmetic), `smlm_engine_load(e, demand,
@@ -2503,7 +2507,7 @@ each test's comment names its seed).
   tests: `test_sched` (spec/sched oracle, apps only), `test_sched_counted` = it
   over a scheduler that counts its work (`SMLM_SCHED_COUNTED`,
   `smlm_sched_work`), `test_sched_service`
-  (synthetic engine "rig": slots, scopes, mandatory queue, sources; rig
+  (synthetic engine "rig": slots w/ devices, a halt, mandatory queue, sources; rig
   checks overtaking, books moved by a tranche, hand-outs, pass counts),
   `test_processes` = several real processes of an app + of two apps, each
   ending as alone (end, stack, fuel by the trace) at every grant + stop,

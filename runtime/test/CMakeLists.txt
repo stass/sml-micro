@@ -2032,7 +2032,8 @@ function(smlm_deadline_test name source archive definition)
 	target_compile_definitions(${name} PRIVATE ${definition})
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
-	    smlm_vectors smlm_timer_vectors smlm_container_samples ${archive})
+	    smlm_vectors smlm_timer_vectors smlm_container_samples
+	    smlm_trace_readers ${archive})
 endfunction()
 function(smlm_deadline_case name source program case)
 	add_test(NAME ${name} COMMAND ${program} ${case})
@@ -2078,8 +2079,11 @@ smlm_deadline_seeds(test_own_timers ${own_timer_seeds})
 # with one, which passes only if each of its cases fails on a check of the test:
 # a word trusted to be of its need's kind or to be one of the devices; the
 # driver's part unpaid; the device words left unwritten; a span of an operation
-# or of the device words that may pass the frame; and one device in two apps or
-# in two classes.
+# or of the device words that may pass the frame; one device in two apps or in
+# two classes; and of the resets that a holder's end owes, one for all of its
+# devices, those of the app's first holder alone, those left owed at a return
+# forgotten, all in one call without a poll, the fuel taken from the app's turn,
+# and the fuel in the account of other work.
 set(device_seeds
     "STEPS_SEED_DEVICE_OF_ANY_KIND|test_bad_words"
     "PEERS_SEED_ANY_DEVICE|test_bad_words"
@@ -2089,7 +2093,13 @@ set(device_seeds
     "ADMISSION_SEED_NO_OPERATION_SPAN|test_specified"
     "ADMISSION_SEED_ANY_ARGUMENTS|test_needs_refused"
     "ENGINE_SEED_DEVICE_OF_TWO_APPS|test_bindings"
-    "LOADER_SEED_DEVICE_BOUND_TWICE|test_bindings")
+    "LOADER_SEED_DEVICE_BOUND_TWICE|test_bindings"
+    "ENGINE_SEED_ONE_RESET|test_end_without_fuel|test_restarts|test_many_devices"
+    "ENGINE_SEED_RESET_OF_FIRST_HOLDER|test_restarts|test_busy_after_reset"
+    "ENGINE_SEED_RESETS_DROPPED|test_end_without_fuel|test_books_unmoved"
+    "ENGINE_SEED_RESETS_UNPOLLED|test_stop_between_resets"
+    "SCHED_SEED_MAND_CREDIT|test_books_unmoved"
+    "ENGINE_SEED_RESET_ACCOUNT|test_end_without_fuel|test_restarts")
 foreach(strategy IN ITEMS switch goto tail)
 	string(TOUPPER "${strategy}" definition)
 	smlm_deadline_test(test_devices_${strategy} test_devices

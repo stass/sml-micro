@@ -218,6 +218,12 @@ bool		smlm_engine_ended(const smlm_engine_t *e, uint32_t slot,
  */
 uint64_t	smlm_engine_served(const smlm_engine_t *e, uint32_t slot);
 
+/*
+ * The same of the mandatory work done for the app: the starts of the resets of
+ * its ended processes' devices.
+ */
+uint64_t	smlm_engine_mandatory(const smlm_engine_t *e, uint32_t slot);
+
 /* The scheduler of e, for the tests that compare its books with the rules. */
 const smlm_sched_t *smlm_engine_scheduler(const smlm_engine_t *e);
 

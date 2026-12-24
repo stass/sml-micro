@@ -140,7 +140,7 @@ class TestTrace < Minitest::Test
     codes = ->(l, f) { m.rows(:enum_value, layout: l, field: f).sort_by(&:code).map(&:name) }
     assert_equal %i[retired asleep no_ready_process], codes.call(:verdict, :verdict)
     assert_equal %i[credit yield no_worker], codes.call(:turn_end, :cause)
-    assert_equal %i[expiry halt mark_removal ordinary], codes.call(:tranche, :kind)
+    assert_equal %i[expiry halt reset ordinary], codes.call(:tranche, :kind)
   end
 
   # Each format constraint, broken alone.

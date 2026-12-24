@@ -24,11 +24,9 @@ module Gen
     KINDS = %w[scenario fault loop owes].freeze
 
     # The actions a trace may hold and the parameters each carries: the model's
-    # (spec/tla/Sched.tla, TraceArg) but for StartReset, which the replay does
-    # not take and no exported row has, and the Expire and RemoveMark that the
-    # replay names and the model does not take.
-    UNIT = %w[w cost effect pend].freeze
-    MAND = %w[p cost pend].freeze
+    # (spec/tla/Sched.tla, TraceArg).
+    UNIT = %w[w cost effect pend mand].freeze
+    MAND = %w[p cost pend mand].freeze
     STOP = %w[inrun spent].freeze
     DISPATCH = %w[kind own w credit quantum].freeze
     TURN_END = %w[kind own back phase pend].freeze
@@ -38,7 +36,7 @@ module Gen
       "Enter" => %w[grant deadline phase pend],
       "Step" => UNIT, "Cleanup" => UNIT, "Clear" => UNIT, "Tranche" => UNIT,
       "Release" => UNIT,
-      "Expire" => MAND, "EndHalted" => MAND, "RemoveMark" => MAND,
+      "EndHalted" => MAND, "StartReset" => MAND,
       "RequestStop" => STOP, "AlarmFire" => STOP,
       "Dispatch" => DISPATCH, "RoundDispatch" => DISPATCH,
       "HandOut" => %w[w quantum],
@@ -51,7 +49,7 @@ module Gen
       "ReturnSTOP" => RETURN, "ReturnDEADLINE" => RETURN,
       "ReturnIDLE" => RETURN, "ReturnGRANT" => RETURN,
       "Publish" => %w[s],
-      "StopApp" => %w[app],
+      "StopApp" => %w[app mand],
       "Change" => %w[p pend],
       "NoSettle" => [], "Settle" => [], "EndCall" => [], "Tick" => []
     }.freeze
@@ -192,6 +190,7 @@ module Gen
       end
       items << ".inrun = #{int(line, 'inrun') == 1}" if f.key?("inrun")
       items << ".has_pend = true, .pend = #{array(pend(line, workers))}" if f.key?("pend")
+      items << ".has_mand = true, .mand = #{int(line, 'mand')}" if f.key?("mand")
       "\t{ #{items.join(', ')} },"
     end
 
@@ -273,16 +272,17 @@ module Gen
          * One state of a trace: the action that made it and the parameters it
          * carries, the rest 0.  w is a worker of the model (slots 1 to procs,
          * then the sources; 0 the mandatory queue); pend[i], if has_pend, is
-         * the cost of worker i + 1's pending unit, 0 for none.  number is the
-         * line of the trace file.
+         * the cost of worker i + 1's pending unit, 0 for none; and mand, if
+         * has_mand, that of the mandatory queue's next tranche, 0 while it has
+         * no work.  number is the line of the trace file.
          */
         typedef struct {
         \tsmlm_trace_act_t\tact;
         \tuint32_t\t\tnumber;
         \tuint32_t\t\tw, cost, quantum, credit, own, back, need;
-        \tuint32_t\t\tspent, grant, phase;
+        \tuint32_t\t\tspent, grant, phase, mand;
         \tsmlm_trace_effect_t\teffect;
-        \tbool\t\t\tsvc, inrun, has_pend;
+        \tbool\t\t\tsvc, inrun, has_pend, has_mand;
         \tuint32_t\t\tpend[SMLM_TRACE_WORKERS];
         } smlm_trace_line_t;
 

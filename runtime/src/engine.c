@@ -36,12 +36,13 @@
  * This build is a stopgap behind the scheduler's and the engine's
  * interfaces: an app has weight 1 and no cap, since this build reads no app
  * policy from an image; an ended process has no cleanup, so its end is its
- * slot's last unit; nothing makes mandatory work, because no scope or halt
- * does; and of the service sources, one for each queue and then the source of
- * timers (timers.h), only the last ever has work.  Each queue has its ring
- * (ring.h), into which smlm_post_isr() posts and whose published records every
- * observation admits, in queue order; nothing in this build takes them, so a
- * ring takes queue_records posts and then counts losses.
+ * slot's last unit; the mandatory queue starts the resets of an ended process's
+ * devices and nothing else, because nothing halts an app; and of the service
+ * sources, one for each queue and then the source of timers (timers.h), only
+ * the last ever has work.  Each queue has its ring (ring.h), into which
+ * smlm_post_isr() posts and whose published records every observation admits,
+ * in queue order; nothing in this build takes them, so a ring takes
+ * queue_records posts and then counts losses.
  *
  * The engine writes the replay trace, if anybody reads it, through its one
  * writer (trace_writer.h) to the port's sink: each host call it records
@@ -96,12 +97,13 @@ typedef struct smlm_space smlm_space_t;
  * smlm_start() activates it with the rest.  The scheduler's books of the app
  * are in the engine's books table at the same index, and their rotation counts
  * the app's process slots.  served is the account of the ordinary service work
- * done for it, in fuel, saturating.
+ * done for it and mandatory that of the mandatory work, in fuel, saturating.
  */
 struct smlm_app_slot {
 	const smlm_code_t	*code;
 	const smlm_peers_t	*peers;
 	uint64_t		 served;
+	uint64_t		 mandatory;
 };
 
 /* One arena as the engine takes from it: bytes [0, used) are taken. */
@@ -123,6 +125,19 @@ typedef struct {
 	uint32_t		 spent;		/* at most the run's grant */
 	const smlm_port_t	*port;
 } poll_point_t;
+
+/*
+ * The mandatory queue's work: the resets that the process that ended last owes,
+ * one for each of the devices of holding from started on, which is NULL once
+ * all are started; the process was app's.  One process is enough, since a
+ * process ends only by a unit of its own, and no unit but these runs while a
+ * reset is owed.
+ */
+typedef struct {
+	const smlm_holding_t	*holding;
+	uint32_t		 started;
+	uint32_t		 app;
+} resets_t;
 
 /*
  * An engine.  It sits at the base of its NORMAL arena, and all its state
@@ -151,6 +166,8 @@ struct smlm_engine {
 	smlm_sched_service_t	 service;
 	/* The due times that the source of timers serves. */
 	smlm_timers_t		 timers;
+	/* The resets still to start, kept across returns. */
+	resets_t		 resets;
 	/* The largest clock reading so far, at most SMLM_CLOCK_END. */
 	uint64_t		 clock;
 	/* The period of the configuration's that clock lies in. */
@@ -902,6 +919,12 @@ smlm_engine_served(const smlm_engine_t *e, uint32_t slot)
 	return (slot < e->config.apps ? e->apps[slot].served : 0);
 }
 
+uint64_t
+smlm_engine_mandatory(const smlm_engine_t *e, uint32_t slot)
+{
+	return (slot < e->config.apps ? e->apps[slot].mandatory : 0);
+}
+
 const smlm_sched_t *
 smlm_engine_scheduler(const smlm_engine_t *e)
 {
@@ -1050,9 +1073,9 @@ stop_found(run_t *run)
 /*
  * The engine's poll: the reasons a poll returns for, in their order.  The end
  * of the engine's time and the deadline are those of the clock value of the
- * last observation, and no unit lies between the two: an observation is made
- * at the entry and at the end of a turn, and the scheduler polls before the
- * next step that hands anything out.
+ * last observation, made at the entry or at the end of a turn.  Units can lie
+ * between that and the poll while a turn is open, so the value can be older
+ * than they are; the alarm ends the run in time.
  */
 static bool
 poll(void *ctx)
@@ -1074,11 +1097,13 @@ poll(void *ctx)
 	return (true);
 }
 
-/* Nothing in this build makes mandatory work (the file comment). */
+/* Whether the mandatory queue has work: a reset is owed. */
 static bool
-no_mandatory(void *ctx SMLM_UNUSED)
+mandatory(void *ctx)
 {
-	return (false);
+	const run_t *run = ctx;
+
+	return (run->e->resets.holding != NULL);
 }
 
 /*
@@ -1170,8 +1195,93 @@ serve_timers(run_t *run, smlm_fuel_t quantum)
 }
 
 /*
- * The worker call: the source of timers, or the interpreter on the slot's
- * process, on all the fuel that the turn may spend.
+ * Owes the reset of each device of holding, whose holder, a process of app, has
+ * just ended.
+ */
+static void
+owe_resets(smlm_engine_t *e, uint32_t app, const smlm_holding_t *holding)
+{
+#ifdef SMLM_ENGINE_SEED_RESET_OF_FIRST_HOLDER
+	/* Seeded fault: a device is reset for the first holder alone. */
+	if (e->apps[app].mandatory >=
+	    (uint64_t)holding->count * SMLM_SCHED_RESET_TRANCHE)
+		return;
+#endif
+	if (e->resets.holding != NULL)
+		__builtin_trap();
+	e->resets = (resets_t){ .holding = holding, .app = app };
+}
+
+/*
+ * A tranche of the mandatory queue, which owes a reset: it starts the next one
+ * and keeps nothing of it.  Its account is that of the app whose process held
+ * the device.  It is out of line, so that no other worker's call pays for its
+ * frame, and the call of a driver stands in one function however a build
+ * inlines.
+ */
+[[gnu::noinline]] static void
+reset_tranche(run_t *run)
+{
+	smlm_engine_t *e = run->e;
+	resets_t *r = &e->resets;
+	smlm_app_slot_t *app = &e->apps[r->app];
+	const smlm_device_t *device = r->holding->devices[r->started++];
+	uint64_t *account = &app->mandatory;
+
+	if (r->started == r->holding->count)
+		r->holding = NULL;
+#ifdef SMLM_ENGINE_SEED_ONE_RESET
+	/* Seeded fault: a holder's end resets the first of its devices. */
+	r->holding = NULL;
+#endif
+#ifdef SMLM_ENGINE_SEED_RESET_ACCOUNT
+	/* Seeded fault: the tranche is counted as ordinary work. */
+	account = &app->served;
+#endif
+	count_spent(run, SMLM_SCHED_RESET_TRANCHE);
+	if (ckd_add(account, *account, SMLM_SCHED_RESET_TRANCHE))
+		*account = UINT64_MAX;
+	SMLM_TRACE_WRITE(&e->trace, tranche, e->fuel,
+	    &(smlm_trace_tranche_fields_t){
+	    .kind = SMLM_TRACE_TRANCHE_KIND_RESET, .account = r->app,
+	    .cost = SMLM_SCHED_RESET_TRANCHE,
+	    .subject = (uint32_t)(device - e->config.devices) });
+	device->reset(device->state);
+}
+
+/*
+ * The call of the mandatory queue: a tranche for each reset that is owed, while
+ * they fit, within one window as in serve_timers(), so that a stop is found
+ * between two windows.
+ */
+static smlm_sched_answer_t
+start_resets(run_t *run, smlm_fuel_t quantum)
+{
+#ifndef SMLM_ENGINE_SEED_RESETS_UNPOLLED
+	const uint32_t most = quantum.raw < SMLM_ISA_POLL ? quantum.raw :
+	    SMLM_ISA_POLL;
+#else
+	/* Seeded fault: one call starts them all, with no poll between. */
+	const uint32_t most = quantum.raw;
+#endif
+	uint32_t spent = 0;
+
+	while (mandatory(run)) {
+		if (most - spent < SMLM_SCHED_RESET_TRANCHE)
+			return ((smlm_sched_answer_t){
+			    .kind = SMLM_SCHED_OUT_OF_FUEL,
+			    .spent = smlm_fuel(spent),
+			    .cost = smlm_fuel(SMLM_SCHED_RESET_TRANCHE) });
+		reset_tranche(run);
+		spent += SMLM_SCHED_RESET_TRANCHE;
+	}
+	return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_WAITING,
+	    .spent = smlm_fuel(spent) });
+}
+
+/*
+ * The worker call: the mandatory queue, the source of timers, or the
+ * interpreter on the slot's process, on all the fuel that the worker may spend.
  *
  * Its answer is checked against what the scheduler trusts and does not check
  * (scheduler.h), so that a break of that contract stops the engine instead of
@@ -1180,10 +1290,11 @@ serve_timers(run_t *run, smlm_fuel_t quantum)
  * ready when its process waits or ends.
  *
  * An end answers WAITING: with no cleanup, the step that ends the process is
- * its slot's last unit, the slot keeps the call that ended it, and the deadline
- * of a receive is removed; the due times of its registrations each go by the
- * tranche that finds the process ended.  A call that its own poll stopped is
- * recorded as the engine's poll records a stop, and the flag is not read again.
+ * its slot's last unit, the slot keeps the call that ended it, the resets of
+ * its devices are owed, and the deadline of a receive is removed; the due times
+ * of its registrations each go by the tranche that finds the process ended.  A
+ * call that its own poll stopped is recorded as the engine's poll records a
+ * stop, and the flag is not read again.
  */
 static smlm_sched_answer_t
 call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
@@ -1196,6 +1307,11 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	smlm_call_t c;
 	uint32_t spent;
 
+	if (worker.kind == SMLM_SCHED_MANDATORY) {
+		if (quantum.raw != 0)
+			arm(run);
+		return (start_resets(run, quantum));
+	}
 	if (worker.kind == SMLM_SCHED_SOURCE &&
 	    worker.index == timer_source(e)) {
 		if (quantum.raw != 0)
@@ -1287,6 +1403,8 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		slot->process = NULL;
 		e->apps[worker.app].peers->slots->end = c;
 #endif
+		if (slot->holding != NULL)
+			owe_resets(e, worker.app, slot->holding);
 		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_WAITING,
 		    .spent = smlm_fuel(spent) });
 	}
@@ -1400,7 +1518,7 @@ smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 	run_t run = { .e = e, .deadline = deadline,
 	    .alarm_owed = deadline != SMLM_NEVER };
 	const smlm_sched_env_t env = { .ctx = &run, .call = call,
-	    .observe = observe, .poll = poll, .mandatory = no_mandatory,
+	    .observe = observe, .poll = poll, .mandatory = mandatory,
 #ifdef SMLM_ENGINE_SEED_REPORT_UNREAD
 	    /* Seeded fault: decisions are reported to an unread trace. */
 	    .decided = decided };
@@ -1410,6 +1528,10 @@ smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 	smlm_result_t result = { .wake = SMLM_NEVER };
 	smlm_sched_result_t r;
 
+#ifdef SMLM_ENGINE_SEED_RESETS_DROPPED
+	/* Seeded fault: what a return left owed is forgotten. */
+	e->resets.holding = NULL;
+#endif
 	e->poll_point.spent = 0;
 	SMLM_TRACE_WRITE(&e->trace, run, e->fuel, &(smlm_trace_run_fields_t){
 	    .fuel = fuel, .deadline = deadline });

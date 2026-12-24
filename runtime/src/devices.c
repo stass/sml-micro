@@ -57,7 +57,7 @@ kind_whole(const smlm_kind_t *kind)
 	return (true);
 }
 
-/* Whether device is of an entry of cfg's kinds, with each of its functions. */
+/* Whether device is of an entry of cfg's kinds, with all its functions. */
 static bool
 device_whole(const smlm_config_t *cfg, const smlm_device_t *device)
 {
@@ -65,7 +65,8 @@ device_whole(const smlm_config_t *cfg, const smlm_device_t *device)
 
 	while (kind < cfg->kind_count && device->kind != &cfg->kinds[kind])
 		kind++;
-	if (kind == cfg->kind_count || device->calls == NULL)
+	if (kind == cfg->kind_count || device->calls == NULL ||
+	    device->reset == NULL)
 		return (false);
 	for (uint32_t i = 0; i < device->kind->operation_count; i++)
 		if (device->calls[i] == NULL)

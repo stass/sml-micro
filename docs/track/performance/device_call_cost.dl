@@ -2,10 +2,13 @@ item(id: :device_call_cost, title: "The cycles of a device call are not measured
   tag(name: :hypothesis).
   idea(name: :device_call_near_closure_call, claim: "A device call costs little more than a closure call: one read of the device among its process's devices, one compare of the kind and one indirect call; a loop of Pin.set on each measured board, against a closure call in the same loop, settles it",
        verdict: :untested, evidence: "").
+  idea(name: :reset_start_fits_four, claim: "The start of a reset, the driver's part included, fits the 4 units that spec/sched states for every device; the worst cycles of a tranche on each measured board, with the resets of its drivers, against 4 x that board's R0, settle it, and by the pricing rule of design 16 the price is the least that fits on one of them",
+       verdict: :untested, evidence: "Counted in the machine code (clang 23, -O2, no reader of the trace): one more tranche in a call is 55 instructions on Cortex-M33 and 86 on Cortex-M0+, the driver's function left out. Cycles, not instructions, set a price, and no firmware has a driver yet.").
   body(text: """
     Design 13 (Costs) states the work of a call and no figure. Plan row M9a.1d measures it on each
     board, under design 16's protocol, and qualifies the price the kind's declaration states and the 3 units of the crossing, which
     DEVICE's row in spec/isa states without a measurement. An
-    observation reads one ready flag for each device, counted in B; the same row measures it.
+    observation reads one ready flag for each device, counted in B; the same row measures it. The
+    start of a reset has a hypothesis for a price too, one for every device (spec/sched, reset_tranche).
     """).
 }

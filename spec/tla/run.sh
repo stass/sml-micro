@@ -313,7 +313,7 @@ Sched                 Sched_witness_source_stop.cfg        VIOLATION:WitnessSour
 Sched                 Sched_witness_mand_stop.cfg          VIOLATION:WitnessMandStop                  plain  always
 Sched                 Sched_witness_pass_stop.cfg          VIOLATION:WitnessPassStop                  plain  always
 Sched                 Sched_witness_grants.cfg             VIOLATION:ScenarioGrants                   scenario always
-Sched                 Sched_witness_deadline.cfg           VIOLATION:ScenarioHalted                   scenario always
+Sched                 Sched_witness_deadline.cfg           VIOLATION:ScenarioResets                   scenario always
 Sched                 Sched_witness_alarm.cfg              VIOLATION:ScenarioAlarmStop                scenario always
 Sched                 Sched_witness_window.cfg             VIOLATION:ScenarioResumed                  scenario always
 Sched                 Sched_broken_overdraw_deadline.cfg   VIOLATION:NoOverdraw                       fault  always

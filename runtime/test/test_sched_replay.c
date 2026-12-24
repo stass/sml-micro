@@ -26,9 +26,9 @@
  *   ASK        no action: the model reads the cost it prices
  *
  * Anything else is a departure, which the test names by the trace line and
- * the step taken instead.  The mandatory queue's work is the engine's
- * (scopes, halts): the replay wakes it where the trace's next selection
- * hands out to it, at the observation or unit before.
+ * the step taken instead.  The mandatory queue's work is the engine's (the
+ * resets of an ended holder, halts): the replay has it from the trace, as each
+ * unit leaves it.
  */
 
 #include <stdarg.h>
@@ -54,6 +54,7 @@ typedef struct {
 	uint32_t		 laps;		/* loops taken */
 	bool			 ended;		/* the trace has no more lines */
 	uint32_t		 pend[SMLM_TRACE_WORKERS];
+	uint32_t		 mand;		/* the next tranche, 0 for none */
 	uint32_t		 lag;		/* ticks since the observation */
 	uint32_t		 phase;		/* ticks to the boundary */
 	bool			 stop;
@@ -198,9 +199,8 @@ classify(smlm_trace_act_t act)
 	case SMLM_TRACE_TRANCHE:
 	case SMLM_TRACE_RELEASE:
 		return (ACT_UNIT);
-	case SMLM_TRACE_EXPIRE:
 	case SMLM_TRACE_END_HALTED:
-	case SMLM_TRACE_REMOVE_MARK:
+	case SMLM_TRACE_START_RESET:
 		return (ACT_MANDATORY);
 	case SMLM_TRACE_DISPATCH:
 	case SMLM_TRACE_ROUND_DISPATCH:
@@ -229,36 +229,13 @@ classify(smlm_trace_act_t act)
 	return (ACT_UNSUPPORTED);
 }
 
-/*
- * Whether the trace's next selection hands out to the mandatory queue: its
- * work is the engine's, so the replay reads it from there.
- */
-static bool
-mandatory_ahead(const replay_t *r)
-{
-	for (size_t i = r->at; i < r->t->line_count; i++) {
-		const smlm_trace_line_t *l = &r->t->lines[i];
-
-		if (classify(l->act) == ACT_SELECT)
-			return (l->act == SMLM_TRACE_HAND_OUT && l->w == 0);
-	}
-	return (false);
-}
-
+/* The mandatory queue's work is the engine's, so the replay has it from r. */
 static bool
 mandatory(void *ctx)
 {
-	return (mandatory_ahead(ctx));
-}
+	const replay_t *r = ctx;
 
-/* The cost of the mandatory queue's next tranche in the trace. */
-static uint32_t
-mandatory_cost(const replay_t *r)
-{
-	for (size_t i = r->at; i < r->t->line_count; i++)
-		if (classify(r->t->lines[i].act) == ACT_MANDATORY)
-			return (r->t->lines[i].cost);
-	return (r->t->maxstep);
+	return (r->mand != 0 && !r->departed && !r->ended);
 }
 
 /*
@@ -304,7 +281,7 @@ static bool
 draw_matches(const replay_t *r, const smlm_trace_line_t *l, uint32_t w,
     uint32_t left, uint32_t window)
 {
-	uint32_t cost = w == 0 ? mandatory_cost(r) : r->pend[w - 1];
+	uint32_t cost = w == 0 ? r->mand : r->pend[w - 1];
 
 	return (l->w == w && l->spent == r->spent && cost > window &&
 	    cost <= left && r->stop == (l->act == SMLM_TRACE_STOPPED));
@@ -357,7 +334,7 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	const smlm_trace_line_t *l;
 
 	if (q == 0 || r->departed || r->ended) {
-		uint32_t cost = mand ? mandatory_cost(r) : r->pend[w - 1];
+		uint32_t cost = mand ? r->mand : r->pend[w - 1];
 
 		if (q != 0)
 			return ((smlm_sched_answer_t){
@@ -402,6 +379,8 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		last = l->effect;
 		r->at++;
 		take_pend(r, l, w);
+		if (l->has_mand)
+			r->mand = l->mand;
 		if (last == SMLM_TRACE_YIELD)
 			return ((smlm_sched_answer_t){
 			    .kind = SMLM_SCHED_YIELDED,
@@ -411,8 +390,7 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		r->at++;
 	else if (l != NULL && !r->departed)
 		depart(r, w, "the call of worker %u goes on", w);
-	if (mand ? !mandatory_ahead(r) :
-	    r->pend[w - 1] == 0)
+	if ((mand ? r->mand : r->pend[w - 1]) == 0)
 		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_WAITING,
 		    .spent = smlm_fuel(spent) });
 	if (!mand && last == SMLM_TRACE_END)
@@ -420,7 +398,7 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		    .spent = smlm_fuel(spent) });
 	return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_OUT_OF_FUEL,
 	    .spent = smlm_fuel(spent),
-	    .cost = smlm_fuel(mand ? mandatory_cost(r) : r->pend[w - 1]) });
+	    .cost = smlm_fuel(mand ? r->mand : r->pend[w - 1]) });
 }
 
 /*
@@ -477,7 +455,7 @@ static void
 poll_step(replay_t *r, const smlm_trace_line_t *l)
 {
 	const smlm_sched_t *s = &r->sched;
-	bool none = s->phase == SMLM_SCHED_NONE || mandatory_ahead(r);
+	bool none = s->phase == SMLM_SCHED_NONE || r->mand != 0;
 
 	if (l != NULL && (l->act == SMLM_TRACE_NO_SETTLE ||
 	    l->act == SMLM_TRACE_SETTLE)) {

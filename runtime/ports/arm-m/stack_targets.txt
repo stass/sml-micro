@@ -15,7 +15,7 @@
 
 # The scheduler's environment (smlm_sched_env_t), which smlm_run fills;
 # its step is never set.
-smlm_sched_run: call observe poll no_mandatory decided
+smlm_sched_run: call observe poll mandatory decided
 ask: call
 call_worker: call
 apply: call observe poll decided
@@ -27,7 +27,7 @@ apply_end: decided
 # and trace from the scripted mode alone.
 observe: port_now script_now test_now
 call: port_alarm script_alarm test_alarm
-smlm_run: port_alarm script_alarm test_alarm call observe poll no_mandatory decided
+smlm_run: port_alarm script_alarm test_alarm call observe poll mandatory decided
 tell_port: script_poll
 emit: script_trace
 
@@ -55,11 +55,14 @@ take: required
 leave_sources_running: restart
 first_life: restart
 
-# The drivers' functions (smlm_device_call_t), behind the table of devices that
-# smlm_init is handed.  No firmware here hands it one, so the call reaches no
-# function.  A driver that joins a firmware is named on this line, or the bound
-# refuses the address it takes.
+# The drivers' functions (smlm_device_call_t) and their resets
+# (smlm_device_reset_t), behind the table of devices that smlm_init is handed.
+# No firmware here hands it one, so the two calls reach no function.  A driver
+# that joins a firmware is named on these lines, or the bound refuses the
+# addresses it takes.
 call_device:
+reset_tranche:
+
 # The RP2040's console: TinyUSB calls a class driver through a table of two,
 # the port's (console.c), which it asks first and which opens every
 # interface, and its own for the console; the completion of a control
