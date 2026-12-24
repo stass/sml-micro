@@ -10,7 +10,9 @@
     element, of a window of bytes, is an instruction, and no instruction
     moves.  A read of a leaf of a ref whose value nothing reads is left out:
     it cannot fault, and reading a ref of several leaves for one of them
-    reads them all.
+    reads them all.  An object built in the heap that nothing reads is
+    left out as well, which no program can see; one built in a region stays,
+    since it takes some of the region's memory.
 
     Where a load goes, for a field of the object [s] whose case enters
     block [T]:

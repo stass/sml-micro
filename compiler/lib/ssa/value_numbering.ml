@@ -29,11 +29,13 @@ end)
    one, or what a place holds. *)
 type found = { computation : Core_ir.computation; values : Core_ir.operand list }
 
-(* What a case above says of a value it switched on. *)
+(* What a case above says of a value it switched on, or the construction above
+   of the value it built. *)
 type settled =
   | Equal_to of Core_ir.constant
   | Built_by of { constructor : Core_ir.constructor; fields : (int * Core_ir.operand) list }
-      (* and the payload leaves read from it so far, by their number *)
+      (* and the payload leaves read from it so far, or built into it, by their
+         number *)
 
 (* What holds at a place: [pure] and [held], the computations found, the
    reads of refs and arrays apart from the others; and the values settled. *)
@@ -280,7 +282,15 @@ let step cx facts (instruction : Ssa_ir.instruction) =
           | [] | _ :: _ :: _ -> (facts, Some instruction))
       | Call _ | Call_with_environment _ | Call_value _ | Match _ | Decide _ | Region_block _ ->
           ({ facts with held = written () }, Some instruction)
-      | Fault _ | Fn _ | Construct _ | New_array _ | New_zeroed_array _ | Freeze _ | Length _
+      | Construct { constructor; payload; placement = _ } -> (
+          match instruction.defined with
+          | [ made ] ->
+              let fields = List.mapi (fun number leaf -> (number, leaf)) payload in
+              let built = Built_by { constructor; fields } in
+              ( { facts with settled = Var_map.add made built facts.settled },
+                Some instruction )
+          | [] | _ :: _ :: _ -> (facts, Some instruction))
+      | Fault _ | Fn _ | New_array _ | New_zeroed_array _ | Freeze _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
       | Message_step _ ->
           (facts, Some instruction))

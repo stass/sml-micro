@@ -835,12 +835,12 @@ let placement_report () =
 let more_placements =
   "datatype t = Nil | Cons of int * t\n\
    fun build (buf : region, n : int) = Cons (n, Nil) at buf\n\
-   fun mk (a, b) = (b, a, Cons (1, Nil))\n\
+   fun mk (a, b, k) = (b, a, Cons (k, Nil))\n\
    fun f (n : int) =\n\
   \  let val a = Array.array (n, 1)\n\
   \      val z = Array.array (n, ())\n\
-  \      val (i, _, c1) = mk (n, 1) val (_, _, c2) = mk (2, n)\n\
-  \      val (w, _, _) = mk (0w3, 0w4) val (_, _, _) = mk (0w5, 0w6)\n\
+  \      val (i, _, c1) = mk (n, 1, Array.sub (a, 0)) val (_, _, c2) = mk (2, n, Array.sub (a, 1))\n\
+  \      val (w, _, _) = mk (0w3, 0w4, 1) val (_, _, _) = mk (0w5, 0w6, 2)\n\
   \  in\n\
   \    region r limit 256 in\n\
   \      let val c = build (r, n) val d = build (r, i)\n\
@@ -853,8 +853,7 @@ let more_placements =
   \        + (case d of Cons (x, _) => x | Nil => 0)\n\
   \      end\n\
   \    end + (if w = 0w3 then 1 else 0)\n\
-  \    + (case c1 of Cons (x, _) => x | Nil => 0)\n\
-  \    + (case c2 of Cons (x, _) => x | Nil => 0)\n\
+  \    + (case if Array.sub (a, 2) > 0 then c1 else c2 of Cons (x, _) => x | Nil => 0)\n\
   \  end\n\
    fun main () = f 3\n"
 
@@ -863,8 +862,8 @@ let more_placements =
    array's length computed; the ref k has no site, being a value; the closure's
    ALLOCR to r's block, the one instruction both an allocation site and a
    closure site; the while loop's ALLOCR to r's block, the loop being
-   compiled into f; mk's ALLOC in each of its four copies, one for each
-   call in f, with the call's place beside mk's own; build's
+   compiled into f; mk's ALLOC in the two of its four copies whose object
+   something reads, with the call's place beside mk's own; build's
    ALLOCR to the region passed to it, described by build's line and column
    and not by a region name the program never wrote.  Each object's bytes
    count its header word: a ref cell has one payload word, the closure of
@@ -873,14 +872,12 @@ let placement_report_names_no_invented_region () =
   Alcotest.(check string) "placement report"
     "     8  the heap: no region named, length computed ; p.sml:5:15 in f\n\
     \    17  the heap: no region named, length computed ; p.sml:6:15 in f\n\
-    \    33  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:7:24 in f\n\
-    \    49  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:7:51 in f\n\
-    \    65  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:8:23 in f\n\
-    \    81  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:8:53 in f\n\
-    \   112  the region of the block at 10:5: named by the program, 8 bytes, closure of 1 capture \
+    \    39  the heap: no region named, 12 bytes ; p.sml:3:27 in mk inlined at p.sml:7:24 in f\n\
+    \    61  the heap: no region named, 12 bytes ; p.sml:3:27 in mk inlined at p.sml:7:69 in f\n\
+    \    92  the region of the block at 10:5: named by the program, 8 bytes, closure of 1 capture \
      ; p.sml:13:20 in f\n\
-    \   128  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
-    \   268  the region passed to the function at 2:5: named by the program, 12 bytes \
+    \   108  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
+    \   249  the region passed to the function at 2:5: named by the program, 12 bytes \
      ; p.sml:2:37 in build"
     (placement_part ~path:"p.sml" more_placements)
 

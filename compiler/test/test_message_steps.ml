@@ -148,27 +148,19 @@ let goldens =
         "play.2:";
         "  RECV r0,0";
         "  JEQI r0,0,+8";
-        "  JMP +44";
+        "  JMP +36";
         "  MOV r3,r1";
         "  MOV r4,r2";
         "  LI r5,1";
         "  SEND r3,r5,1";
-        "  JEQI r3,0,+29";
-        "  JEQI r3,1,+35";
-        "  JEQI r3,2,+41";
-        "  LI r0,1";
-        "  LI r1,2";
-        "  JMP -50";
+        "  JEQI r3,0,+21";
+        "  JEQI r3,1,+19";
+        "  JEQI r3,2,+17";
+        "  JMP -42";
         "  RET r0,0";
-        "  LI r0,0";
-        "  LI r1,0";
-        "  JMP -14";
-        "  LI r0,1";
-        "  LI r1,0";
-        "  JMP -25";
-        "  LI r0,1";
-        "  LI r1,1";
-        "  JMP -36" ];
+        "  JMP -6";
+        "  JMP -9";
+        "  JMP -12" ];
     golden "timers"
       [ class_ "one" "main" ~mailbox_bytes:1024 ~registrations:3 ]
       "fun main ((), self : int Process.mailbox) =\n\
@@ -238,27 +230,19 @@ let goldens =
         "  XOR r0,r2";
         "  XOR r1,r3";
         "  OR r0,r1";
-        "  JEQI r0,0,+46";
+        "  JEQI r0,0,+38";
         "  MOV r4,r2";
         "  MOV r5,r3";
         "  LI r6,2";
         "  SEND r4,r6,0";
-        "  JEQI r4,0,+29";
-        "  JEQI r4,1,+35";
-        "  JEQI r4,2,+41";
-        "  LI r0,1";
-        "  LI r1,2";
+        "  JEQI r4,0,+21";
+        "  JEQI r4,1,+19";
+        "  JEQI r4,2,+17";
         "  RET r0,0";
         "  RET r0,0";
-        "  LI r0,0";
-        "  LI r1,0";
-        "  JMP -14";
-        "  LI r0,1";
-        "  LI r1,0";
-        "  JMP -25";
-        "  LI r0,1";
-        "  LI r1,1";
-        "  JMP -36" ] ]
+        "  JMP -6";
+        "  JMP -9";
+        "  JMP -12" ] ]
 
 (* The slots that the collections before the receives keep: both parts of the
    message that lives across the second wait, and none of where it came from. *)

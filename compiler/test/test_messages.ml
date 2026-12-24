@@ -62,7 +62,7 @@ let allocating text =
     | Ok manifest -> manifest
     | Error text -> Alcotest.fail text
   in
-  match Driver.app Driver.chosen ~manifest ~path:"m.sml" text with
+  match Driver.app { Driver.chosen with repeats = Compute_again } ~manifest ~path:"m.sml" text with
   | Error _ -> Alcotest.fail "the program was not built"
   | Ok built -> (
       match Driver.listing built with

@@ -95,6 +95,19 @@ let programs =
        fun pick (n : int, t : s) = let val u = if n > 2 then Busy 8 else if n > 1 then t else Done in case u of Busy k => k + n | Done => 2 | _ => 70 end\n\
        fun main () = sum (23, 1) + 3 * loop (Idle, 0, 1) + 5 * loop (Busy 2, 4, 6) + 11 * spin (Idle, 17) + 13 * spin (Done, 8)\n\
        \  + pick (3, Idle) + pick (2, Busy 6) * 17 + pick (2, Pair (1, Idle)) * 19 + pick (0, Idle)";
+    value "an object matched where it was built"
+      "datatype t = E | T of int * real * t | N of string * int\n\
+       fun size (t : t) = case t of E => 0 | T (n, _, u) => n + size u | N (s, n) => String.size s + n\n\
+       fun held (t : t, n : int) = case t of T (a, x, N (s, b)) => a * 5 + (if x < 2.5 then b else String.size s) + n\n\
+      \  | T (_, _, E) => 2 | N (s, k) => k - String.size s | _ => 3\n\
+       fun f (n : int, m : int, u : t) =\n\
+      \  let val inner = N (\"abc\", n + m)\n\
+      \      val t = if n mod 3 = 0 then inner else T (m, 2.0, inner) in\n\
+      \    held (T (n, 3.0, inner), m) + held (T (m, 1.0, u), n) * 7 + held (inner, n) * 11 + held (t, m) * 13\n\
+      \      + (case T (n, 0.5, t) of T (a, _, v) => a + size v | _ => 1) end\n\
+       fun go (i : int, h : int) = if i > 12 then h\n\
+      \  else go (i + 1, (h * 31 + f (i, 3, E) + f (3, i, T (i, 1.0, E)) + f (i, i, N (\"q\", i))) mod 65521)\n\
+       fun main () = go (0, 7)";
     value "a comparison of floats repeated under its outcome"
       "fun f (x : real, y : real) =\n\
       \  if x < y then (if x < y then 1 else 2) else (if x < y then 3 else if y < x then 4 else 5)\n\

@@ -1,0 +1,10 @@
+item(id: :built_value_known_case, title: "A match on an object that the function has just built tests it and loads its fields", severity: :low) {
+  body(text: """
+    A copied call can match the object that its caller built above it. Value numbering knew what
+    a case says of an object and not what the construction does. Found by a study of other
+    optimizers, records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06ef57a86846a6a2b224d685c385bc8bb87e:62.
+    """).
+  idea(name: :construction_settles, claim: "A construction that settles later matches as a case of its constructor does, and an object in the heap that nothing reads left out, take fewer steps and bytes on the tuning programs", verdict: :implemented,
+       evidence: "over the 41 tuning programs: the matches settled -0.07% of steps and -0.10% of image bytes on the mean, the objects left out a further -0.03% and -0.08%; boyer -1.8% and astar -1.4% of steps, crypto -2.3% of bytes, no program slower").
+  closed(as: :done, note: "value numbering takes a construction as a settled case, load sinking leaves out objects that nothing reads").
+}

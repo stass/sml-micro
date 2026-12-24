@@ -10,7 +10,9 @@
       between may have written a place of its type (Written_places);
     - a constructor case takes the payload leaves that an earlier case of the
       same object took, and takes only the others from the object;
-    - a switch on a value that a case above it settles is a jump.
+    - a switch on a value that a case above it settles is a jump, and so is one
+      on an object built above it, whose payload leaves it takes from the
+      construction.
 
     What is left out is a repeat of a computation that has already run on
     every path to it without a fault, so no fault, write or call is dropped

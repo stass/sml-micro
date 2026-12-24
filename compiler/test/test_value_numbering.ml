@@ -141,6 +141,19 @@ let cases =
       ^ "fun f (t : t) =\n\
         \  case t of E => 0 | T (a, _, _) => a + (case t of T (b, _, _) => b | E => 5)"
       ^ two_trees);
+    left "a match of an object just built" "switch" ~before:4 ~after:3
+      (tree
+      ^ "fun g (t : t, n : int) = case t of E => n | T (a, _, u) => if n > a then n else g (u, n + a)\n\
+         fun f (n : int, m : int) =\n\
+        \  let val t = T (n, m, E) in\n\
+        \    (case t of T (a, b, _) => if a > b then g (t, a) else b | E => 5) end\n\
+         fun main () = f (1, 2) + f (4, 3)");
+    left "a leaf of one of two objects built" "switch" ~before:2 ~after:2
+      (tree
+      ^ "fun f (n : int, m : int) =\n\
+        \  let val t = if n > m then T (n, m, E) else T (m, n, E) in\n\
+        \    (case t of T (a, _, _) => a | E => 5) end\n\
+         fun main () = f (1, 2) + f (4, 3)");
     left "another constructor's arm under a settled case" "field" ~before:4 ~after:4
       "datatype t = A of int * int | B of bool * bool * char | C\n\
        fun f (x : t, k : int) =\n\

@@ -65,16 +65,21 @@ let given_parameters (blocks : Ssa_ir.block array) =
           given)
     (Label_set.singleton 0) blocks
 
-(* The value that [instruction] reads from a ref, which cannot fault, and that
-   ref. *)
-let read_of_ref (instruction : Ssa_ir.instruction) =
+(* The value that [instruction] gives, and what it is made of, where giving it
+   is all that the instruction does: a read of a ref, or an object built in the
+   heap.  One built in a region takes some of the region's memory, which a
+   program can see run out. *)
+let only_gives (instruction : Ssa_ir.instruction) =
   match instruction.operation with
   | Load_field _ | Enter_region _ | Leave_region _ -> None
   | Compute computation -> (
       match (computation, instruction.defined) with
-      | Read_ref { ref; leaf = _ }, [ value ] -> Some (value, ref)
+      | Read_ref { ref; leaf = _ }, [ value ] -> Some (value, [ ref ])
+      | Construct { payload; constructor = _; placement = Heap }, [ value ] ->
+          Some (value, payload)
       | ( ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-          | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
+          | Call_with_environment _ | Fn _ | Call_value _ | Construct { placement = Heap | In _; _ }
+          | New_ref _ | Read_ref _
           | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
           | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _
           | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ),
@@ -82,8 +87,8 @@ let read_of_ref (instruction : Ssa_ir.instruction) =
           None)
 
 (* The values something reads.  A jump's argument is read only where the
-   parameter it is passed to is, or is given, and a ref only where a value
-   read from it is, so the set grows to its least fixed point, and a parameter
+   parameter it is passed to is, or is given, and what a value is read from
+   or built of only where that value is, so the set grows to its least fixed point, and a parameter
    a loop only passes back to itself is not in it.  It counts a read in code
    that a known case never lets run, which liveness does not: the value must be
    defined there too. *)
@@ -111,8 +116,8 @@ let values_read ~given (blocks : Ssa_ir.block array) =
     (fun (block : Ssa_ir.block) ->
       List.iter
         (fun (instruction : Ssa_ir.instruction) ->
-          match read_of_ref instruction with
-          | Some (value, ref) -> add_with value ref
+          match only_gives instruction with
+          | Some (value, operands) -> List.iter (add_with value) operands
           | None ->
               Var_set.iter add
                 (Liveness.var_set
@@ -129,7 +134,8 @@ let values_read ~given (blocks : Ssa_ir.block array) =
   !read
 
 (* [blocks] without the parameters nothing reads, and what each edge passes
-   them, and without the reads of refs whose value nothing reads. *)
+   them, and without the reads of refs and the objects built whose value
+   nothing reads. *)
 let without_dead_values (blocks : Ssa_ir.block array) =
   let given = given_parameters blocks in
   let read = values_read ~given blocks in
@@ -159,7 +165,7 @@ let without_dead_values (blocks : Ssa_ir.block array) =
             terminator
       in
       let stays instruction =
-        match read_of_ref instruction with
+        match only_gives instruction with
         | Some (value, _) -> Var_set.mem value read
         | None -> true
       in

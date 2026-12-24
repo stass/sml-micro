@@ -585,6 +585,7 @@ Decisions every reader needs:
 - *An operation or conversion* with the same operands. One whose result each time only goes to another call, block or run of operands is computed again, since a move of the one result takes the same step; and a comparison is, unless a case above settles it, since a branch compares in its own step.
 - *A read* of a ref's leaf or an element, from a read, a write or the making of the ref.
 - *The leaves of an object matched again.* The later case takes only what no case above took.
+- *The leaves of an object just built.* A construction says what a constructor's case says of its object, with every leaf, so a match on it reads nothing from it and is a jump. The object is still built where something else takes it.
 - *A switch that a case above settles* is a jump, where the leaves its case takes are all read.
 
 A value found while a region is open is not used after the region is left, as the SSA form requires of every value.
@@ -608,7 +609,7 @@ Decisions every reader needs:
 - *Not past a region's entry or leave* where the field is read after it, since a value belongs to the regions open where it is defined (section 5).
 - *Once on every path.* Uses on separate paths get a load each. Where the block of one load could reach another's, or its own again, without passing `T`, one load in the block that dominates them stands for them all. So a load is never moved into a loop from outside it, and no path loads a field twice.
 
-A field nothing reads is not loaded. A block parameter that is dead, a loop's that is only passed back to itself among them, is dropped with the arguments passed to it, so passing a field there is no use of it; and a switch whose one case is known without a test and passes nothing becomes a jump, so it is no use of its subject. Blocks are taken innermost first, so the loads from an object matched inside another's field are the uses that field's own load moves to. A case that several edges reach, and one on a constant object, keep their loads on the edge.
+A field nothing reads is not loaded. An object built in the heap that nothing reads is not built, nor is one that only such an object holds; one built in a region is, since it takes some of the region's memory. A block parameter that is dead, a loop's that is only passed back to itself among them, is dropped with the arguments passed to it, so passing a field there is no use of it; and a switch whose one case is known without a test and passes nothing becomes a jump, so it is no use of its subject. Blocks are taken innermost first, so the loads from an object matched inside another's field are the uses that field's own load moves to. A case that several edges reach, and one on a constant object, keep their loads on the edge.
 
 **Invariants.**
 

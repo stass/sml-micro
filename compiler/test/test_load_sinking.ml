@@ -339,6 +339,48 @@ let between_a_test_and_its_branch () =
 
 (* The generator *)
 
+(* The objects of its datatype that [f] builds, with every load at its match
+   and with each at its use. *)
+let objects_built name built text =
+  Alcotest.test_case name `Quick (fun () ->
+      let count field_loads =
+        let made (instruction : Ssa_ir.instruction) =
+          match instruction.operation with
+          | Compute (Construct _) -> true
+          | Compute
+              ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+              | Call_with_environment _ | Fn _ | Call_value _ | New_ref _ | Read_ref _ | Write_ref _
+              | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+              | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
+              | Message_step _ | Match _ | Decide _ | Region_block _ )
+          | Load_field _ | Enter_region _ | Leave_region _ ->
+              false
+        in
+        let func = function_named (Ssa_check.program (compiled_exn field_loads text)) "f" in
+        List.concat_map
+          (fun (block : Ssa_ir.block) -> List.filter made block.instructions)
+          func.blocks
+        |> List.length
+      in
+      Alcotest.(check (pair int int)) "off and on" built (count Keep_loads, count Sink))
+
+let objects =
+  let lists = "datatype t = E | T of int * int * t\n" and main = "\nfun main () = f 3 + f 4" in
+  [
+    objects_built "an object that only one like it holds" (2, 0)
+      (lists
+      ^ "fun f (n : int) = let val t = T (n, 2, E) val u = T (n, 3, t) in n * 2 end" ^ main);
+    objects_built "an object that a call takes, and one it holds" (2, 2)
+      (lists
+      ^ "fun g (t : t, n : int) = case t of E => n | T (a, _, u) => g (u, n + a)\n\
+         fun f (n : int) = let val t = T (n, 2, E) val u = T (n, 3, t) in g (u, 1) + g (u, 2) end"
+      ^ main);
+    objects_built "an object that takes a region's memory" (1, 1)
+      (lists
+      ^ "fun f (n : int) = region a limit 64 in let val t = T (n, 2, E) at a in n * 2 end end"
+      ^ main);
+  ]
+
 let loads_moved = ref 0
 
 (* Both families of instructions, whose tests take the operands the moved
@@ -395,6 +437,7 @@ let generator_reaches () =
 let () =
   Alcotest.run "load sinking"
     [
+      ("objects", objects);
       ("places", fixed);
       ( "check",
         [
